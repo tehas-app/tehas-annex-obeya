@@ -1257,3 +1257,59 @@ async fn a_stream_says_nothing_more_once_its_session_ends() {
     assert!(!said.contains("private words"), "{said}");
     assert!(said.contains("signed_out"), "{said}");
 }
+
+#[tokio::test]
+async fn the_millwrights_action_reaches_the_chat_without_opening_the_ticket() {
+    let (w, c) = signed_in().await;
+    w.model.says("It waits for a person.");
+    let r = w
+        .call(Method::GET, &format!("{F}/t/431"), None, Some(&c))
+        .await;
+    let cid = r.body["chat"]["cid"].as_str().unwrap().to_owned();
+    w.app.settled().await;
+    // The millwright tries it again, with no press here: the ticket moves
+    // on, and industry's view of it says what the millwright did.
+    let mut v = crate::common::view(431, "running", "Being built", json!([]));
+    v["millwright"]["acts"] =
+        json!([{"what": "The millwright asked the factory to try again.", "at": 1_799_999_000}]);
+    w.industry
+        .set(Method::GET, "/obeya/f/acme/ticket/431", 200, v);
+    let mut t = crate::common::tickets();
+    for row in t["tickets"].as_array_mut().unwrap() {
+        if row["issue"] == 431 {
+            row["state"]["kind"] = json!("running");
+        }
+    }
+    w.industry.set(Method::GET, "/obeya/f/acme/tickets", 200, t);
+    w.call(Method::GET, &format!("{F}/tickets"), None, Some(&c))
+        .await;
+    w.app.settled().await;
+    let got = chat(&w, &c, &cid).await;
+    let notes: Vec<&str> = got["lines"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|l| l["who"] == "note")
+        .filter_map(|l| l["text"].as_str())
+        .collect();
+    assert_eq!(
+        notes
+            .iter()
+            .filter(|t| **t == "The millwright asked the factory to try again.")
+            .count(),
+        1,
+        "{notes:?}"
+    );
+    // Told once: opening the ticket after does not tell it again.
+    w.call(Method::GET, &format!("{F}/t/431/view"), None, Some(&c))
+        .await;
+    w.app.settled().await;
+    let got = chat(&w, &c, &cid).await;
+    let told = got["lines"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|l| l["text"] == "The millwright asked the factory to try again.")
+        .count();
+    assert_eq!(told, 1);
+}

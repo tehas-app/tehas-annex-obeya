@@ -714,7 +714,16 @@ impl App {
             );
         }
         for (n, from, to) in changes {
+            let pressed = self.pressed_lately(factory, n);
             chat::status_change(self, factory, n, &from, &to);
+            // Moved without a press here: the millwright may have done it.
+            if !pressed {
+                let app = Arc::clone(self);
+                let (factory, session) = (factory.to_owned(), session.to_owned());
+                self.spawn(async move {
+                    chat::millwright_round(&app, &factory, &session, n).await;
+                });
+            }
         }
         Ok(fresh)
     }

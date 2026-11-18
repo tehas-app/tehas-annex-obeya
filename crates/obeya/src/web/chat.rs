@@ -405,8 +405,7 @@ async fn status(app: &Arc<App>, login: &str, factory: &str) -> String {
 }
 
 /// Tells the millwright's actions on ticket `n` in `login`'s chat about it,
-/// each once, as note lines (A16). The key of each told action stays with
-/// its line, out of the page's sight.
+/// each once.
 pub(super) fn tell_millwright(app: &App, login: &str, factory: &str, n: u64, view: &Value) {
     let Ok(p) = app.stores.person(login) else {
         return;
@@ -414,15 +413,70 @@ pub(super) fn tell_millwright(app: &App, login: &str, factory: &str, n: u64, vie
     let Ok(Some(c)) = p.chat_about(factory, n) else {
         return;
     };
+    tell_millwright_in(app, login, factory, &c.cid, None, view);
+}
+
+/// Tells the millwright's actions in chat `cid` of `login`, each once. In a
+/// chat about more than this ticket, `n` names it.
+fn tell_millwright_in(
+    app: &App,
+    login: &str,
+    factory: &str,
+    cid: &str,
+    n: Option<u64>,
+    view: &Value,
+) {
+    let Ok(p) = app.stores.person(login) else {
+        return;
+    };
     let told: std::collections::BTreeSet<String> = p
-        .lines(&c.cid)
+        .lines(cid)
         .unwrap_or_default()
         .iter()
         .filter_map(|l| l.data["internal"]["millwright"].as_str().map(str::to_owned))
         .collect();
     for (key, text) in decide::millwright_news(view, &told) {
         let data = json!({"internal": {"millwright": key}});
-        let _ = app.append(login, factory, &c.cid, "note", &text, data);
+        let text = match n {
+            Some(n) => format!("#{n}: {text}"),
+            None => text,
+        };
+        let _ = app.append(login, factory, cid, "note", &text, data);
+    }
+}
+
+/// Reads ticket `n` as `session` and tells what the millwright did on it
+/// in every chat that follows it. The millwright acts without a press, so
+/// a person learns of it in their chats, not only when they open the
+/// ticket.
+pub(super) async fn millwright_round(app: &Arc<App>, factory: &str, session: &str, n: u64) {
+    let watching = app.stores.watchers(factory, n);
+    if watching.is_empty() {
+        return;
+    }
+    let Ok(a) =
+        crate::industry::get(&*app.industry, session, factory, &format!("ticket/{n}")).await
+    else {
+        return;
+    };
+    if !a.ok() || crate::answers::read::<crate::answers::View>(&a.body).is_none() {
+        return;
+    }
+    let mut seen = BTreeSet::new();
+    for (key, cid) in watching {
+        if !seen.insert((key.clone(), cid.clone())) {
+            continue;
+        }
+        let Some(login) = app.stores.login_of(&key) else {
+            continue;
+        };
+        let direct = app
+            .stores
+            .person(&login)
+            .ok()
+            .and_then(|p| p.chat(factory, &cid).ok().flatten())
+            .is_some_and(|c| c.kind == "ticket" && c.ticket == Some(n));
+        tell_millwright_in(app, &login, factory, &cid, (!direct).then_some(n), &a.body);
     }
 }
 
@@ -880,6 +934,7 @@ async fn hint(app: &Arc<App>, factory: &str, session: &str, h: Hint) -> bool {
             {
                 app.hub
                     .to_factory(factory, json!({"kind": "ticket", "n": n}));
+                millwright_round(app, factory, session, n).await;
             }
             if let Err(Down::SignIn) = app.refresh(factory, session).await {
                 return false;
