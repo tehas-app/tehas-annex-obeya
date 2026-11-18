@@ -75,6 +75,12 @@ person moves to another chat.
   `node run.js --built board` runs only the scenarios named "board";
   `OBEYA_BASE_URL=http://127.0.0.1:8766 npm test` uses a fixture already
   serving there.
+- The built Obeya in a real browser: `cd prototype/oracle && npm run
+  test:browser`. It opens every view's address in headless Chromium at
+  390 px and 1280 px and checks for errors, CSP violations, a sideways
+  scroll, focus through the top bar, reload, back and forward. Without a
+  browser it says SKIPPED; install one for yourself with
+  `npx playwright@1.49.1 install chromium`, or name one in `OBEYA_BROWSER`.
 - The program: `cargo fmt --all --check`, `cargo clippy --locked
   --all-targets -- -D warnings` and `cargo test --locked`. The pages:
   `node --test test/*.test.mjs` in `crates/obeya/assets`, and the tsc

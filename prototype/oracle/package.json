@@ -5,9 +5,11 @@
   "description": "Runs the prototype's scenarios headless: the oracle the built Obeya is checked against.",
   "scripts": {
     "test": "node run.js",
-    "test:built": "node run.js --built && node signin-built.js"
+    "test:built": "node run.js --built && node signin-built.js",
+    "test:browser": "node browser-built.js"
   },
   "devDependencies": {
-    "jsdom": "24.1.3"
+    "jsdom": "24.1.3",
+    "playwright-core": "1.49.1"
   }
 }

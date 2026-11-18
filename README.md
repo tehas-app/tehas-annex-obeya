@@ -67,6 +67,15 @@ stand-in for industry, and checks signing in end to end:
 cd prototype/oracle && npm install && npm run test:built
 ```
 
+The same fixture in a real browser, every view at 390 px and 1280 px
+(skipped when no Chromium is installed; `OBEYA_SHOTS=<dir>` keeps a
+screenshot of each view):
+
+```sh
+npx playwright@1.49.1 install chromium
+cd prototype/oracle && npm run test:browser
+```
+
 To click through the sample world, or to replay against a fixture that is
 already serving:
 
