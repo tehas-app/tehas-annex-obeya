@@ -1105,3 +1105,15 @@ async fn a_status_line_reaches_the_chats_about_a_ticket() {
     assert_eq!(line["status"]["from"], "stop");
     assert_eq!(got["chat"]["unread"], "Production");
 }
+
+#[test]
+fn who_is_asking_prints_no_session() {
+    let who = obeya::web::Who {
+        login: "alice".into(),
+        id: "cookie-session-id".into(),
+        industry: "industry-session-id".into(),
+    };
+    let shown = format!("{who:?}");
+    assert!(shown.contains("alice"), "{shown}");
+    assert!(!shown.contains("session-id"), "{shown}");
+}

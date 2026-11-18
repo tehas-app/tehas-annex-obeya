@@ -72,13 +72,22 @@ pub struct Cache {
 }
 
 /// Who is asking, once their session is known.
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub struct Who {
     pub login: String,
     /// The cookie's session id.
     pub id: String,
     /// Industry's frame session.
     pub industry: String,
+}
+
+// The sessions are left out, as `Session`'s are: they never reach a log.
+impl std::fmt::Debug for Who {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Who")
+            .field("login", &self.login)
+            .finish_non_exhaustive()
+    }
 }
 
 pub struct App {
