@@ -1,23 +1,27 @@
 // The oracle: runs the scenarios in scenarios.js through a driver.
 //
-// With OBEYA_BASE_URL unset, the driver is driver-prototype.js: the
-// prototype, ../index.html, in jsdom. With it set, driver-built.js runs the
-// same scenarios against a built Obeya in fixture mode at that address.
+// By default the driver is driver-prototype.js: the prototype,
+// ../index.html, in jsdom. With --built, the program is built and started in
+// fixture mode on a free port (serve-built.js), and driver-built.js runs the
+// same scenarios against it. With OBEYA_BASE_URL set, driver-built.js runs
+// them against a fixture already serving at that address.
 // Each scenario gets a fresh page; any page error fails it.
 //
-// Run: npm install && npm test (from this folder). `npm test -- board` runs
-// only the scenarios whose name holds "board". Exits 1 on any failure.
+// Run: npm install && npm test (from this folder), and npm run test:built.
+// `npm test -- board` runs only the scenarios whose name holds "board".
+// Exits 1 on any failure.
 
 import { scenarios } from "./scenarios.js";
 
-const driver = process.env.OBEYA_BASE_URL
-  ? await import("./driver-built.js").catch(() => {
-    console.error("driver-built.js is not here yet: the built Obeya cannot be checked.");
-    process.exit(1);
-  })
-  : await import("./driver-prototype.js");
+const args = process.argv.slice(2);
+if (args.includes("--built") && !process.env.OBEYA_BASE_URL) {
+  const { startFixture } = await import("./serve-built.js");
+  process.env.OBEYA_BASE_URL = await startFixture();
+}
+const driver = process.env.OBEYA_BASE_URL ? await import("./driver-built.js") : await import("./driver-prototype.js");
+console.log("The oracle on the " + driver.name + (process.env.OBEYA_BASE_URL ? " at " + process.env.OBEYA_BASE_URL : "") + "\n");
 
-const only = process.argv[2] || "";
+const only = args.find((a) => a !== "--built") || "";
 const chosen = scenarios.filter((s) => s.name.includes(only));
 let failed = 0;
 for (const s of chosen) {

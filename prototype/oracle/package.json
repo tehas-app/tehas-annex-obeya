@@ -3,6 +3,11 @@
   "private": true,
   "type": "module",
   "description": "Runs the prototype's scenarios headless: the oracle the built Obeya is checked against.",
-  "scripts": { "test": "node run.js" },
-  "devDependencies": { "jsdom": "24.1.3" }
+  "scripts": {
+    "test": "node run.js",
+    "test:built": "node run.js --built && node signin-built.js"
+  },
+  "devDependencies": {
+    "jsdom": "24.1.3"
+  }
 }

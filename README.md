@@ -11,8 +11,10 @@ turns it on per factory; it reaches factories only through industry. See
 
 ## Status
 
-A clickable prototype, the decisions behind it, and its behaviour as an
-oracle. Nothing is built yet. Start with `docs/handover.md`.
+A clickable prototype, the decisions behind it, its behaviour as an
+oracle, and the program that builds it: `tehas-obeya`, a Rust server with
+its pages, which replays the oracle in fixture mode. Start with
+`docs/handover.md`.
 
 - `prototype/index.html`: the prototype, one file with sample data. It is
   the oracle: the reference for how Obeya behaves and looks.
@@ -55,11 +57,30 @@ npx -y -p typescript@7.0.2 tsc --noEmit --allowJs --checkJs --strict --target es
 node --test test/*.test.mjs
 ```
 
-Replay the oracle against a built Obeya in fixture mode:
+Replay the oracle against the built Obeya. This builds `tehas-obeya`,
+starts it in fixture mode on a free port with a state folder of its own,
+and runs the prototype's scenarios against the served pages. Then it
+starts the program for real, with a config, secrets and key, against a
+stand-in for industry, and checks signing in end to end:
 
 ```sh
-tehas-obeya serve --fixture --state /tmp/obeya-fixture --listen 127.0.0.1:8766
+cd prototype/oracle && npm install && npm run test:built
+```
+
+To click through the sample world, or to replay against a fixture that is
+already serving:
+
+```sh
+cargo run -- serve --fixture --state /tmp/obeya-fixture --listen 0.0.0.0:8766
 cd prototype/oracle && OBEYA_BASE_URL=http://127.0.0.1:8766 npm test
+```
+
+The program's own checks:
+
+```sh
+cargo fmt --all --check
+cargo clippy --locked --all-targets -- -D warnings
+cargo test --locked
 ```
 
 The tehas files the page wears (the beesknees26 theme, the business rules,
