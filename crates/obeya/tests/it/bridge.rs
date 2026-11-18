@@ -12,7 +12,7 @@ fn the_time_is_rfc_3339() {
 
 #[test]
 fn notes_come_from_ticket_state_only() {
-    let (list, _) = decide::tickets_from(&tickets()).unwrap();
+    let (list, _) = decide::tickets_from(&tickets(), &crate::common::places()).unwrap();
     let f = bridge::fragment(
         "acme",
         "http://obeya.example.org",

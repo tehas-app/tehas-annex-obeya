@@ -269,7 +269,8 @@ async fn industry_decides_who_reads_a_factory() {
         Method::GET,
         "/obeya/who?factory=beta",
         200,
-        json!({"login": "alice", "can_read": false}),
+        json!({"login": "alice", "can_read": false, "can_file": false,
+               "visibility": "private", "allowed": false}),
     );
     let r = w
         .call(Method::GET, "/api/f/beta/state", None, Some(&c))
@@ -278,6 +279,70 @@ async fn industry_decides_who_reads_a_factory() {
         (r.status, r.body["error"].as_str().unwrap()),
         (403, "You cannot read this factory's tickets.")
     );
+    // Nor is its page served to them, nor any of its API.
+    for path in [
+        "/f/beta/",
+        "/f/beta/t/431",
+        "/api/f/beta/tickets",
+        "/api/f/beta/releases",
+    ] {
+        let r = w.call(Method::GET, path, None, Some(&c)).await;
+        assert_eq!(r.status, 403, "{path}");
+        assert!(r.text.contains("You cannot read this factory"), "{path}");
+    }
+}
+
+#[tokio::test]
+async fn an_answer_about_reading_that_cannot_be_read_lets_no_one_in() {
+    let (w, c) = signed_in().await;
+    for answer in [
+        json!({"login": "alice", "can_read": true}),
+        json!({"login": "alice", "can_read": "yes", "can_file": true,
+               "visibility": "private", "allowed": true}),
+        json!([]),
+    ] {
+        w.industry
+            .set(Method::GET, "/obeya/who?factory=beta", 200, answer.clone());
+        for path in ["/f/beta/", "/api/f/beta/state"] {
+            let r = w.call(Method::GET, path, None, Some(&c)).await;
+            assert_eq!(r.status, 502, "{answer} {path}");
+        }
+    }
+    // The tracker hides the repository from them: they may not read it.
+    w.industry.set(
+        Method::GET,
+        "/obeya/who?factory=beta",
+        403,
+        json!({"error": "GitHub does not let you read acme/beta"}),
+    );
+    let r = w.call(Method::GET, "/f/beta/", None, Some(&c)).await;
+    assert_eq!(r.status, 403);
+    assert!(!r.text.contains("GitHub"));
+    // Before a sign-in the page is the sign-in alone, and asks nothing.
+    let before = w.industry.seen.lock().unwrap().len();
+    let r = w.call(Method::GET, "/f/beta/", None, None).await;
+    assert_eq!(r.status, 200);
+    assert_eq!(w.industry.seen.lock().unwrap().len(), before);
+}
+
+#[tokio::test]
+async fn a_tracker_that_no_longer_takes_the_sign_in_ends_the_session_wherever_it_is_heard() {
+    let (w, c) = signed_in().await;
+    let r = w
+        .call(Method::GET, &format!("{F}/state"), None, Some(&c))
+        .await;
+    assert_eq!(r.status, 200, "{}", r.text);
+    // A read the page does not wait on: the tickets behind the state.
+    w.industry
+        .fail(Method::GET, "/obeya/f/acme/tickets", Down::SignIn);
+    w.clock
+        .fetch_add(20_000, std::sync::atomic::Ordering::SeqCst);
+    let _ = w
+        .call(Method::GET, &format!("{F}/state"), None, Some(&c))
+        .await;
+    let r = w.call(Method::GET, "/api/me", None, Some(&c)).await;
+    assert_eq!(r.status, 401, "{}", r.text);
+    assert_eq!(r.body["sign_in"], true);
 }
 
 #[tokio::test]
@@ -437,14 +502,18 @@ async fn start_a_new_ticket_asks_idea_or_problem_and_a_choice_answers() {
 #[tokio::test]
 async fn a_ticket_chat_is_made_on_first_open_and_presses_go_to_industry() {
     let (w, c) = signed_in().await;
-    w.industry.set(Method::GET, "/obeya/f/acme/ticket/431", 200, json!({
-        "issue": 431, "title": "Index", "state": {"kind": "needs_person", "says": "Stopped"},
-        "actions": [{"kind": "retry", "text": "Try again", "enabled": true, "why": null}], "logbook": []}));
+    let retry = json!([{"kind": "retry", "text": "Try again", "enabled": true, "why": null}]);
+    w.industry.set(
+        Method::GET,
+        "/obeya/f/acme/ticket/431",
+        200,
+        crate::common::view(431, "needs_person", "Stopped", retry.clone()),
+    );
     w.industry.set(
         Method::POST,
         "/obeya/f/acme/ticket/431/act",
         200,
-        json!({"issue": 431, "state": {"kind": "needs_person"}}),
+        crate::common::view(431, "needs_person", "Stopped", retry),
     );
     w.model.push(calls(
         "It paused on a check. Trying again is the usual fix.",
@@ -852,7 +921,7 @@ async fn define_in_a_chat_saves_a_command() {
 async fn a_comment_on_an_open_ask_is_held_back() {
     let (w, c) = signed_in().await;
     w.industry.set(Method::POST, "/obeya/f/acme/ticket/418/comment", 409,
-        json!({"error": "an ask is open", "ask": {"question": "Per account?", "options": ["Yes", "No"]}}));
+        json!({"error": "The millwright waits for an answer here. This comment will be taken as your answer.", "ask": {"question": "Per account?", "options": ["Yes", "No"]}}));
     let r = w
         .call(
             Method::POST,

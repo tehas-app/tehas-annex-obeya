@@ -141,10 +141,10 @@ fn says(kind: &str) -> &'static str {
 
 fn tone(kind: &str) -> &'static str {
     match kind {
-        "planning" | "running" => "run",
-        "question" => "ask",
-        "needs_person" => "wait",
-        "done" => "go",
+        "planning" | "running" | "refreshing" => "run",
+        "question" | "needs_person" => "ask",
+        "held" | "waits" | "blocked" | "in_review" => "wait",
+        "queued" => "go",
         _ => "idle",
     }
 }
@@ -252,14 +252,23 @@ impl State {
             vec![]
         };
         let labels_owned: Vec<String> = labels.iter().map(|l| (*l).to_owned()).collect();
-        let slot = self.slot_of(n).map(|s| RELEASES[s].0);
+        // Industry names the version of the ticket's milestone, X.Y.Z.
+        let release = self.slot_of(n).map(|s| format!("{}.0", RELEASES[s].2));
+        let epic = i.parent.map(|e| {
+            let part = self
+                .items
+                .get(&e)
+                .and_then(|p| p.parts.iter().position(|x| *x == n))
+                .map_or(1, |k| k + 1);
+            json!({"epic": e, "part": part})
+        });
         json!({
             "issue": n, "title": i.title, "url": format!("https://example.com/acme/acme-web/issues/{n}"),
-            "author": Self::author(n), "createdAt": "2026-11-01T09:00:00Z",
+            "author": Self::author(n), "createdAt": 1_793_523_600,
             "state": {"kind": kind, "says": says(kind), "tone": tone(kind)},
-            "hold": null, "waits": null, "epic": i.parent, "isEpic": i.epic, "parts": i.parts,
-            "release": slot, "queue": null, "place": null, "labels": labels,
-            "urgent": decide::urgent(kind, &labels_owned), "pinned": false, "asked": false,
+            "hold": null, "waits": [], "epic": epic, "isEpic": i.epic, "parts": i.parts,
+            "release": release, "queue": null, "place": null, "labels": labels,
+            "urgent": decide::urgent(kind, &labels_owned), "pinned": false, "asked": n == ASKED && self.asking,
         })
     }
 
@@ -268,10 +277,12 @@ impl State {
         json!({"factory": FACTORY, "managed": true, "generatedAt": "2026-11-18T12:00:00Z", "age": 0, "tickets": rows})
     }
 
+    /// The stage as industry's releases name it.
     fn stage_of(&self, n: u64) -> &'static str {
         match self.items.get(&n).map(|i| i.state.as_str()) {
             Some("ship") => "finished",
-            Some("plan" | "build" | "review") => "underway",
+            Some("plan" | "build") => "underway",
+            Some("review") => "review",
             _ => "open",
         }
     }
@@ -286,6 +297,27 @@ impl State {
             vec![]
         };
         decide::urgent(kind_of(&i.state), &labels)
+    }
+
+    /// Each release's units as a plan's board has them: the pin and each
+    /// ticket's stage and urgency, nothing more.
+    fn plan_units(&self, order: &[Vec<u64>; 3]) -> Vec<Vec<Value>> {
+        self.units(order)
+            .into_iter()
+            .map(|list| {
+                list.into_iter()
+                    .map(|u| {
+                        let tickets: Vec<Value> = u["tickets"]
+                            .as_array()
+                            .into_iter()
+                            .flatten()
+                            .map(|t| json!({"issue": t["issue"], "stage": t["stage"], "urgent": t["urgent"]}))
+                            .collect();
+                        json!({"pin": u["pin"], "tickets": tickets})
+                    })
+                    .collect()
+            })
+            .collect()
     }
 
     /// Each release's units: an epic with its parts, or a loose ticket.
@@ -316,6 +348,7 @@ impl State {
                     units.push(json!({
                         "pin": pin, "title": self.items.get(&g).map(|i| i.title.clone()),
                         "fixed": members.iter().any(|m| self.stage_of(*m) != "open"),
+                        "frozen": members.iter().any(|m| self.stage_of(*m) == "underway"),
                         "urgent": members.iter().any(|m| self.urgent(*m)), "pinned": false, "tickets": tickets,
                     }));
                 }
@@ -540,8 +573,9 @@ impl State {
             "state": {"kind": kind, "says": says(kind), "tone": tone(kind)},
             "lock": if frozen { json!("The factory is working on it. Comments wait until it stops.") } else { Value::Null },
             "waits": null, "question": question, "actions": actions, "chat": [], "logbook": logbook,
+            "assistant": {"on": false, "thinking": false},
             "progress": null, "text": self.body_of(n, i), "walk": {"may_withdraw": false, "may_change": true},
-            "millwright": self.millwright(n), "isEpic": i.epic, "parts": i.parts, "epic": i.parent,
+            "millwright": self.millwright(n),
         }))
     }
 
@@ -687,15 +721,17 @@ fn reply(status: u16, body: Value) -> Result<Reply, Down> {
 impl FixtureIndustry {
     async fn answer(&self, method: Method, path: &str, body: Option<Value>) -> Result<Reply, Down> {
         let w = &self.0;
+        let asks_factory = path.contains("?factory=");
         let path = path.split('?').next().unwrap_or(path);
         let segs: Vec<&str> = path.trim_start_matches('/').split('/').collect();
         let body = body.unwrap_or_else(|| json!({}));
         match (method, segs.as_slice()) {
             (Method::POST, ["obeya", "take"]) => reply(200, json!({"session": "fixture"})),
-            (Method::GET, ["obeya", "who"]) => reply(
+            (Method::GET, ["obeya", "who"]) if asks_factory => reply(
                 200,
                 json!({"login": LOGIN, "can_read": true, "can_file": true, "visibility": "private", "allowed": true}),
             ),
+            (Method::GET, ["obeya", "who"]) => reply(200, json!({"login": LOGIN})),
             (Method::POST, ["obeya", "signout"]) => reply(200, json!({"signed_out": true})),
             (Method::GET, ["obeya", "serves"]) => reply(200, json!({"factories": [FACTORY]})),
             (_, ["obeya", "f", f, ..]) if *f != FACTORY => {
@@ -708,7 +744,7 @@ impl FixtureIndustry {
                 let s = w.lock();
                 let to = s.auto();
                 let (moves, moved, urgent) = s.moves(&to);
-                let units = s.units(&to);
+                let units = s.plan_units(&to);
                 reply(
                     200,
                     json!({"plan": {"board": {"current": units[0], "next": units[1], "backlog": units[2]},
@@ -723,7 +759,7 @@ impl FixtureIndustry {
                     if body["basis"].as_str() != Some(s.basis().as_str()) {
                         return reply(
                             409,
-                            json!({"error": "The releases changed since the plan. Propose it again."}),
+                            json!({"error": "The releases changed since the plan was made. Look at the new plan."}),
                         );
                     }
                     let to = s.auto();
@@ -765,7 +801,7 @@ impl FixtureIndustry {
                         .filter(|m| s.group(*m) == g)
                         .collect();
                     if members.is_empty() {
-                        return reply(404, json!({"error": "no such ticket"}));
+                        return reply(404, json!({"error": "There is nothing here by that name."}));
                     }
                     if members.iter().any(|m| {
                         s.items
@@ -780,7 +816,11 @@ impl FixtureIndustry {
                     for l in &mut s.order {
                         l.retain(|m| !members.contains(m));
                     }
-                    let at = usize::try_from(body["at"].as_u64().unwrap_or(0)).unwrap_or(0);
+                    // No place: the end, as industry reads it.
+                    let at = body["at"]
+                        .as_u64()
+                        .and_then(|a| usize::try_from(a).ok())
+                        .unwrap_or(usize::MAX);
                     let list = s.order[to].clone();
                     let mut starts = Vec::new();
                     let mut seen = BTreeSet::new();
@@ -804,14 +844,14 @@ impl FixtureIndustry {
                 let n: u64 = n.parse().unwrap_or(0);
                 match w.lock().view(n) {
                     Some(v) => reply(200, v),
-                    None => reply(404, json!({"error": "no such ticket"})),
+                    None => reply(404, json!({"error": "There is nothing here by that name."})),
                 }
             }
             (Method::POST, ["obeya", "f", _, "ticket", n, "act"]) => {
                 let n: u64 = n.parse().unwrap_or(0);
                 tokio::time::sleep(PRESS).await;
                 let Some(state) = w.state_of(n) else {
-                    return reply(404, json!({"error": "no such ticket"}));
+                    return reply(404, json!({"error": "There is nothing here by that name."}));
                 };
                 let kind = body["kind"].as_str().unwrap_or("");
                 let next = match (kind, state.as_str()) {
@@ -864,7 +904,7 @@ impl FixtureIndustry {
                 if s.asking && body["answers_ask"] != json!(true) {
                     return reply(
                         409,
-                        json!({"error": "The millwright waits for an answer here.",
+                        json!({"error": "The millwright waits for an answer here. This comment will be taken as your answer.",
                                "ask": {"question": ASK_QUESTION, "options": ASK_OPTIONS}}),
                     );
                 }
@@ -951,7 +991,7 @@ impl FixtureIndustry {
                                   "subs": subs_json, "release": {"slot": RELEASES[slot].0, "title": title}}),
                 )
             }
-            _ => reply(404, json!({"error": "not found"})),
+            _ => reply(404, json!({"error": "There is nothing here by that name."})),
         }
     }
 }

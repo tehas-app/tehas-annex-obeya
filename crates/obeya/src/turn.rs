@@ -190,7 +190,11 @@ pub async fn run(app: Arc<App>, login: String, factory: String, cid: String, mod
     let view = match (chat.ticket, &session) {
         (Some(n), Some(s)) if chat.kind != "wizard" => {
             match crate::industry::get(&*app.industry, s, &factory, &format!("ticket/{n}")).await {
-                Ok(a) if a.ok() => Some(a.body),
+                Ok(a) if a.ok() => {
+                    let mut v = a.body;
+                    crate::plain::view(&mut v);
+                    Some(v)
+                }
                 _ => None,
             }
         }

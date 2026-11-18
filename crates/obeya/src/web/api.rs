@@ -14,9 +14,11 @@ use tokio::sync::mpsc;
 
 use super::chat;
 use super::{App, Out, Who, error, json_reply, ok, sign_in};
+use crate::answers::{self, AskWaits};
 use crate::decide;
 use crate::industry::{self, Down};
 use crate::live::ChannelBody;
+use crate::plain;
 use crate::store::{Chat, Command, Stale};
 use crate::turn::{self, Mode};
 
@@ -140,15 +142,23 @@ async fn session(app: &Arc<App>, body: &Value) -> R {
     if taken.status == 401 {
         return sign_in();
     }
-    let Some(frame) = taken.body["session"].as_str().filter(|s| !s.is_empty()) else {
+    let Some(frame) = answers::read::<answers::Taken>(&taken.body)
+        .filter(|_| taken.ok())
+        .map(|t| t.session)
+        .filter(|s| !s.is_empty())
+    else {
         return error(StatusCode::BAD_GATEWAY, super::DOWN);
     };
+    let frame = frame.as_str();
     let me = match industry::who(&*app.industry, frame, None).await {
         Ok(a) if a.ok() => a,
         Ok(_) | Err(Down::SignIn) => return sign_in(),
         Err(Down::Unreachable) => return error(StatusCode::BAD_GATEWAY, super::DOWN),
     };
-    let Some(login) = me.body["login"].as_str().filter(|l| !l.is_empty()) else {
+    let Some(login) = answers::read::<answers::Me>(&me.body)
+        .map(|m| m.login)
+        .filter(|l| !l.is_empty())
+    else {
         return sign_in();
     };
     let login = login.to_lowercase();
@@ -342,20 +352,38 @@ async fn pass(
         .call(method, &path, Some(&who.industry), body)
         .await
     {
-        Ok(a) if a.ok() => ok(&a.body),
+        // An answer not of its route's shape is unreadable, never passed on.
+        Ok(a) if a.ok() && !readable(rest, &a.body) => error(StatusCode::BAD_GATEWAY, super::DOWN),
+        Ok(mut a) if a.ok() => {
+            plain::answer(&mut a.body);
+            ok(&a.body)
+        }
         Ok(a) if a.status == 409 => {
-            let mut v =
-                json!({"error": a.error().unwrap_or("The releases changed. Read them again.")});
-            v["stale"] = json!(true);
-            json_reply(StatusCode::CONFLICT, &v)
+            let why = a.error().map_or(
+                "The releases changed. Read them again.".to_owned(),
+                plain::sentence,
+            );
+            json_reply(StatusCode::CONFLICT, &json!({"error": why, "stale": true}))
         }
         Ok(a) if a.status == 404 => error(StatusCode::NOT_FOUND, super::NO_OBEYA),
         Ok(a) if a.status == 400 || a.status == 403 => error(
             StatusCode::from_u16(a.status).unwrap_or(StatusCode::BAD_REQUEST),
-            a.error().unwrap_or("That is not allowed."),
+            &a.error()
+                .map_or("That is not allowed.".to_owned(), plain::sentence),
         ),
         Ok(_) => error(StatusCode::BAD_GATEWAY, super::DOWN),
         Err(d) => app.down(who, d),
+    }
+}
+
+/// Whether `body` is of the shape industry's route `rest` answers.
+fn readable(rest: &str, body: &Value) -> bool {
+    match rest {
+        "releases" => answers::read::<answers::ReleasesAnswer>(body).is_some(),
+        "releases/plan" => answers::read::<answers::Planned>(body).is_some(),
+        "releases/apply" => answers::read::<answers::Applied>(body).is_some(),
+        "releases/move" => answers::read::<answers::Placed>(body).is_some(),
+        _ => false,
     }
 }
 
@@ -578,6 +606,9 @@ async fn ticket_chat(app: &Arc<App>, who: &Who, f: &str, n: u64) -> R {
 
 async fn view(app: &Arc<App>, who: &Who, f: &str, n: u64) -> R {
     match industry::get(&*app.industry, &who.industry, f, &format!("ticket/{n}")).await {
+        Ok(a) if a.ok() && answers::read::<answers::View>(&a.body).is_none() => {
+            error(StatusCode::BAD_GATEWAY, super::DOWN)
+        }
         Ok(a) if a.ok() => {
             chat::tell_millwright(app, &who.login, f, n, &a.body);
             ok(&chat::with_stage(app, f, n, &a.body))
@@ -888,7 +919,7 @@ async fn file(
         Err(_) => return error(StatusCode::BAD_GATEWAY, super::DOWN),
     };
     if !a.ok() {
-        let why = a.error().unwrap_or(super::DOWN);
+        let why = a.error().map_or(super::DOWN.to_owned(), plain::sentence);
         let status = if a.status == 409 || a.status == 400 || a.status == 403 {
             StatusCode::CONFLICT
         } else {
@@ -896,17 +927,13 @@ async fn file(
         };
         return json_reply(status, &json!({"error": why, "version": c.version}));
     }
-    let Some(n) = a.body["number"].as_u64() else {
+    let Some(filed) = answers::read::<answers::Filed>(&a.body) else {
         return error(StatusCode::BAD_GATEWAY, super::DOWN);
     };
-    let sub_ns: Vec<u64> = a.body["subs"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(|s| s["number"].as_u64())
-        .collect();
-    let slot = a.body["release"]["slot"].as_str().unwrap_or("").to_owned();
-    let release = a.body["release"]["title"].as_str().unwrap_or("").to_owned();
+    let n = filed.number;
+    let sub_ns: Vec<u64> = filed.subs.iter().map(|s| s.number).collect();
+    let slot = filed.release.slot.clone().unwrap_or_default();
+    let release = filed.release.title.clone();
     let mut d = d;
     d["filed"] = json!({"number": n, "subs": sub_ns});
     let _ = p.set_draft(cid, Some(&d));
@@ -952,7 +979,7 @@ async fn file(
     );
     let version = p.chat(f, cid).ok().flatten().map_or(version, |c| c.version);
     ok(
-        &json!({"number": n, "url": a.body["url"], "subs": sub_ns, "release": release, "version": version}),
+        &json!({"number": n, "url": filed.url, "subs": sub_ns, "release": release, "version": version}),
     )
 }
 
@@ -1113,11 +1140,19 @@ async fn remove(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Value) -> 
         )
         .await
         {
-            Ok(a) if a.ok() => logged = a.body["url"].clone(),
+            Ok(a) if a.ok() => match answers::read::<answers::Commented>(&a.body) {
+                Some(c) => logged = json!(c.url),
+                None => return error(StatusCode::BAD_GATEWAY, super::DOWN),
+            },
             Ok(a) if a.status == 409 => {
-                let mut v = json!({"error": "The millwright waits for an answer here. This logbook entry will be taken as your answer, and it is posted on the ticket where the millwright keeps it."});
-                v["ask"] = a.body["ask"].clone();
-                return json_reply(StatusCode::CONFLICT, &v);
+                return match answers::read::<AskWaits>(&a.body) {
+                    Some(w) => json_reply(
+                        StatusCode::CONFLICT,
+                        &json!({"error": "The millwright waits for an answer here. This logbook entry will be taken as your answer, and it is posted on the ticket where the millwright keeps it.",
+                                "ask": {"question": w.ask.question, "options": w.ask.options}}),
+                    ),
+                    None => error(StatusCode::CONFLICT, &refused_why(&a)),
+                };
             }
             Ok(_) => return error(StatusCode::BAD_GATEWAY, super::DOWN),
             Err(d) => return app.down(who, d),
@@ -1152,6 +1187,9 @@ async fn comment(app: &Arc<App>, who: &Who, f: &str, n: u64, body: &Value) -> R 
     )
     .await
     {
+        Ok(a) if a.ok() && answers::read::<answers::Commented>(&a.body).is_none() => {
+            error(StatusCode::BAD_GATEWAY, super::DOWN)
+        }
         Ok(a) if a.ok() => {
             if let Ok(Some(c)) = app
                 .stores
@@ -1170,17 +1208,27 @@ async fn comment(app: &Arc<App>, who: &Who, f: &str, n: u64, body: &Value) -> R 
             app.hub.to_factory(f, json!({"kind": "ticket", "n": n}));
             ok(&json!({"url": a.body["url"]}))
         }
-        Ok(a) if a.status == 409 => {
-            let mut v = json!({"error": "The millwright waits for an answer here. This comment will be taken as your answer, and it is posted on the ticket where the millwright keeps it."});
-            v["ask"] = a.body["ask"].clone();
-            json_reply(StatusCode::CONFLICT, &v)
-        }
+        Ok(a) if a.status == 409 => match answers::read::<AskWaits>(&a.body) {
+            Some(w) => json_reply(
+                StatusCode::CONFLICT,
+                &json!({"error": "The millwright waits for an answer here. This comment will be taken as your answer, and it is posted on the ticket where the millwright keeps it.",
+                        "ask": {"question": w.ask.question, "options": w.ask.options}}),
+            ),
+            // Refused for another reason, as work under way takes no comment.
+            None => error(StatusCode::CONFLICT, &refused_why(&a)),
+        },
         Ok(a) if a.status == 404 => {
             error(StatusCode::NOT_FOUND, "There is no such open ticket here.")
         }
         Ok(_) => error(StatusCode::BAD_GATEWAY, super::DOWN),
         Err(d) => app.down(who, d),
     }
+}
+
+/// Why industry refused a press, in Obeya's words.
+fn refused_why(a: &industry::Answer) -> String {
+    a.error()
+        .map_or("That is not allowed now.".to_owned(), plain::sentence)
 }
 
 fn search(app: &Arc<App>, who: &Who, f: &str, q: Option<&str>) -> R {

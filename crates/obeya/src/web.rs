@@ -87,7 +87,7 @@ pub struct App {
     pub model: Arc<dyn Model>,
     pub memory: Arc<dyn Memory>,
     pub stores: Arc<Stores>,
-    pub sessions: Sessions,
+    pub sessions: Arc<Sessions>,
     pub hub: Hub,
     clock: Box<dyn Fn() -> i64 + Send + Sync>,
     tickets: Mutex<HashMap<String, Cache>>,
@@ -101,6 +101,47 @@ pub struct App {
     fixture: Option<Arc<fixture::World>>,
     /// How long a canned helper takes, in the fixture.
     delay: Duration,
+}
+
+/// Industry, as every part of Obeya calls it: whatever asks, a 401 for a
+/// person's session ends every Obeya session that holds it, there and then,
+/// so a tracker that no longer takes the person's sign-in signs them out of
+/// every page and every task in the background at once.
+struct Ending {
+    inner: Arc<dyn Industry>,
+    sessions: Arc<Sessions>,
+}
+
+impl Industry for Ending {
+    fn call<'a>(
+        &'a self,
+        method: Method,
+        path: &'a str,
+        session: Option<&'a str>,
+        body: Option<Value>,
+    ) -> crate::Fut<'a, Result<crate::industry::Answer, Down>> {
+        Box::pin(async move {
+            let r = self.inner.call(method, path, session, body).await;
+            if let (Err(Down::SignIn), Some(s)) = (&r, session) {
+                self.sessions.end_industry(s);
+            }
+            r
+        })
+    }
+
+    fn events<'a>(
+        &'a self,
+        session: &'a str,
+        factory: &'a str,
+    ) -> crate::Fut<'a, Result<tokio::sync::mpsc::Receiver<crate::industry::Hint>, Down>> {
+        Box::pin(async move {
+            let r = self.inner.events(session, factory).await;
+            if let Err(Down::SignIn) = &r {
+                self.sessions.end_industry(session);
+            }
+            r
+        })
+    }
 }
 
 /// Counts a background task while it runs, even through a panic.
@@ -223,13 +264,17 @@ impl App {
         stores: Arc<Stores>,
         key: Option<Secret>,
     ) -> App {
+        let sessions = Arc::new(Sessions::default());
         App {
             site,
-            industry,
+            industry: Arc::new(Ending {
+                inner: industry,
+                sessions: Arc::clone(&sessions),
+            }),
             model,
             memory,
             stores,
-            sessions: Sessions::default(),
+            sessions,
             hub: Hub::default(),
             clock: Box::new(crate::now_ms),
             tickets: Mutex::new(HashMap::new()),
@@ -360,9 +405,14 @@ impl App {
                 }
                 r
             }
-            (&Method::GET, ["f", f, ""]) => self.page(f, true),
-            (&Method::GET, ["f", f, "c", cid]) => self.page(f, decide::is_chat_id(cid)),
-            (&Method::GET, ["f", f, "t", n]) => self.page(f, decide::ticket_number(n).is_some()),
+            (&Method::GET, ["f", f, ""]) => self.page(f, true, &headers).await,
+            (&Method::GET, ["f", f, "c", cid]) => {
+                self.page(f, decide::is_chat_id(cid), &headers).await
+            }
+            (&Method::GET, ["f", f, "t", n]) => {
+                self.page(f, decide::ticket_number(n).is_some(), &headers)
+                    .await
+            }
             (&Method::GET, ["assets", rest @ ..]) => return asset(&rest.join("/"), &headers),
             (&Method::GET, ["bridge", file]) => self.bridge(file, &headers),
             (&Method::POST, ["fixture", "reset"]) if self.fixture.is_some() => {
@@ -378,12 +428,31 @@ impl App {
         kit(r)
     }
 
-    fn page(&self, factory: &str, well_formed: bool) -> Response<Out> {
+    /// A factory's page. It holds no data until the person signs in; once
+    /// they have, it is served only to a person industry says may read the
+    /// factory (fail closed: an answer that cannot be had serves no page).
+    async fn page(
+        self: &Arc<Self>,
+        factory: &str,
+        well_formed: bool,
+        headers: &HeaderMap,
+    ) -> Response<Out> {
         let Some(dashboard) = self.site.factories.get(factory) else {
             return page_missing(NO_OBEYA);
         };
         if !well_formed {
             return page_missing("This address names nothing here.");
+        }
+        if let Ok(who) = self.who(headers)
+            && let Err(r) = self.standing(&who, factory).await
+        {
+            match r.status() {
+                // Signed out since: the page asks for a sign-in.
+                StatusCode::UNAUTHORIZED => {}
+                StatusCode::FORBIDDEN => return page_said(StatusCode::FORBIDDEN, NO_READ),
+                StatusCode::NOT_FOUND => return page_missing(NO_OBEYA),
+                _ => return page_said(StatusCode::BAD_GATEWAY, DOWN),
+            }
         }
         let (html, map) = assets::shell(
             factory,
@@ -503,13 +572,23 @@ impl App {
         if a.status == 404 {
             return Err(error(StatusCode::NOT_FOUND, NO_OBEYA));
         }
-        if !a.ok() {
-            return Err(error(StatusCode::BAD_GATEWAY, DOWN));
+        // The tracker would not let the person see the repository: they
+        // may not read it.
+        if a.status == 403 {
+            return Err(error(StatusCode::FORBIDDEN, NO_READ));
         }
+        // An answer that cannot be read lets no one in.
+        let Some(read) = a
+            .ok()
+            .then(|| crate::answers::read::<crate::answers::Standing>(&a.body))
+            .flatten()
+        else {
+            return Err(error(StatusCode::BAD_GATEWAY, DOWN));
+        };
         let st = Standing {
-            can_read: a.body["can_read"] == json!(true),
-            can_file: a.body["can_file"] == json!(true),
-            allowed: a.body["allowed"] == json!(true),
+            can_read: read.can_read,
+            can_file: read.can_file,
+            allowed: read.allowed,
         };
         self.sessions
             .keep_standing(&who.id, factory, st.clone(), now);
@@ -568,11 +647,23 @@ impl App {
     /// and tells what changed: the pages, and the chats about a ticket
     /// whose stage moved.
     pub async fn refresh(self: &Arc<Self>, factory: &str, session: &str) -> Result<Cache, Down> {
-        let a = crate::industry::get(&*self.industry, session, factory, "tickets").await?;
+        // Where each ticket is comes from the releases: the list names only
+        // the version of its milestone.
+        let (a, r) = tokio::join!(
+            crate::industry::get(&*self.industry, session, factory, "tickets"),
+            crate::industry::get(&*self.industry, session, factory, "releases"),
+        );
+        let a = a?;
         if !a.ok() {
             return Err(Down::Unreachable);
         }
-        let (list, generated) = decide::tickets_from(&a.body).map_err(|_| Down::Unreachable)?;
+        let places = match r {
+            Ok(r) if r.ok() => decide::Places::from_releases(&r.body),
+            Err(Down::SignIn) => return Err(Down::SignIn),
+            _ => decide::Places::default(),
+        };
+        let (list, generated) =
+            decide::tickets_from(&a.body, &places).map_err(|_| Down::Unreachable)?;
         let fresh = Cache {
             list,
             generated,
@@ -923,12 +1014,17 @@ fn gate(st: Standing) -> Result<Standing, Response<Out>> {
 }
 
 fn page_missing(why: &str) -> Response<Out> {
+    page_said(StatusCode::NOT_FOUND, why)
+}
+
+/// A page of one sentence, framed by no one.
+fn page_said(status: StatusCode, why: &str) -> Response<Out> {
     let html = format!(
         "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>Tehas obeya</title></head>\
          <body><p>{}</p></body></html>",
         crate::escape(why)
     );
-    let mut r = reply(StatusCode::NOT_FOUND, "text/html; charset=utf-8", html);
+    let mut r = reply(status, "text/html; charset=utf-8", html);
     r.headers_mut().insert(
         header::CONTENT_SECURITY_POLICY,
         HeaderValue::from_static("default-src 'none'; frame-ancestors 'none'"),

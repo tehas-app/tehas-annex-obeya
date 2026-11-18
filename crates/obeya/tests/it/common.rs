@@ -244,17 +244,38 @@ pub fn site() -> Site {
     }
 }
 
-pub const TICKETS: &str = r#"{"factory": "acme", "managed": true, "generatedAt": "2026-11-18T12:00:00Z", "age": 1, "tickets": [
-  {"issue": 418, "title": "Decide what a limit counts", "url": "u", "author": "alice", "state": {"kind": "question", "says": "Waiting on an answer"}, "epic": 415, "isEpic": false, "parts": [], "release": "current", "urgent": true, "pinned": false, "asked": true},
-  {"issue": 415, "title": "Rate limits on the ticket API", "url": "u", "author": "bea", "state": {"kind": "queued", "says": "x"}, "epic": null, "isEpic": true, "parts": [418, 419], "release": "current"},
-  {"issue": 419, "title": "429 answer with Retry-After", "url": "u", "author": "bea", "state": {"kind": "running", "says": "Being worked on"}, "epic": 415, "isEpic": false, "parts": [], "release": "current"},
-  {"issue": 431, "title": "Index ticket titles and bodies", "url": "u", "author": "bea", "state": {"kind": "needs_person", "says": "Stopped, needs a person"}, "epic": null, "isEpic": false, "parts": [], "release": "next"},
-  {"issue": 440, "title": "Footer overlaps the chat on phones", "url": "u", "author": "alice", "state": {"kind": "running", "says": "Being worked on"}, "epic": null, "isEpic": false, "parts": [], "release": "backlog"},
-  {"issue": 457, "title": "Faster first load of the console", "url": "u", "author": "bea", "state": {"kind": "queued", "says": "Waiting its turn"}, "epic": null, "isEpic": false, "parts": [], "release": "backlog"}
-]}"#;
+/// N3 for factory acme, in industry's own shape (its samples are in
+/// `tests/industry-samples/`).
+pub const TICKETS: &str = r#"{"factory": "acme", "managed": true, "generatedAt": "2026-11-18T12:00:00Z", "age": 1, "tickets": [{"issue": 418, "title": "Decide what a limit counts", "url": "u", "author": "alice", "createdAt": 1793781600, "state": {"kind": "question", "says": "Waiting on an answer", "tone": "go"}, "hold": null, "waits": [], "epic": {"epic": 415, "part": 1}, "isEpic": false, "parts": [], "release": "0.9.0", "queue": null, "place": null, "labels": [], "urgent": true, "pinned": false, "asked": true}, {"issue": 415, "title": "Rate limits on the ticket API", "url": "u", "author": "bea", "createdAt": 1793781600, "state": {"kind": "queued", "says": "x", "tone": "go"}, "hold": null, "waits": [], "epic": null, "isEpic": true, "parts": [418, 419], "release": "0.9.0", "queue": null, "place": null, "labels": ["epic"], "urgent": false, "pinned": false, "asked": false}, {"issue": 419, "title": "429 answer with Retry-After", "url": "u", "author": "bea", "createdAt": 1793781600, "state": {"kind": "running", "says": "Being worked on", "tone": "go"}, "hold": null, "waits": [], "epic": {"epic": 415, "part": 2}, "isEpic": false, "parts": [], "release": "0.9.0", "queue": null, "place": null, "labels": [], "urgent": false, "pinned": false, "asked": false}, {"issue": 431, "title": "Index ticket titles and bodies", "url": "u", "author": "bea", "createdAt": 1793781600, "state": {"kind": "needs_person", "says": "Stopped, needs a person", "tone": "go"}, "hold": null, "waits": [], "epic": null, "isEpic": false, "parts": [], "release": "0.10.0", "queue": null, "place": null, "labels": [], "urgent": true, "pinned": false, "asked": false}, {"issue": 440, "title": "Footer overlaps the chat on phones", "url": "u", "author": "alice", "createdAt": 1793781600, "state": {"kind": "running", "says": "Being worked on", "tone": "go"}, "hold": null, "waits": [], "epic": null, "isEpic": false, "parts": [], "release": "0.11.0", "queue": null, "place": null, "labels": [], "urgent": false, "pinned": false, "asked": false}, {"issue": 457, "title": "Faster first load of the console", "url": "u", "author": "bea", "createdAt": 1793781600, "state": {"kind": "queued", "says": "Assigned to be worked on", "tone": "go"}, "hold": null, "waits": [], "epic": null, "isEpic": false, "parts": [], "release": null, "queue": null, "place": null, "labels": [], "urgent": false, "pinned": false, "asked": false}]}"#;
+
+/// R1 for factory acme: where each of [`TICKETS`] is.
+pub const RELEASES: &str = r#"{"live": {"number": 4, "title": "0.8 Hiljainen Hirvi", "version": "0.8"}, "slots": [{"slot": "current", "number": 5, "title": "0.9 Ripeä Ilves", "version": "0.9", "open": 2, "cap": 10, "units": [{"pin": {"epic": 415}, "title": "Rate limits on the ticket API", "fixed": true, "frozen": true, "urgent": true, "pinned": false, "tickets": [{"issue": 418, "title": "Decide what a limit counts", "stage": "open", "urgent": true, "chosen": false}, {"issue": 419, "title": "429 answer with Retry-After", "stage": "underway", "urgent": false, "chosen": false}]}]}, {"slot": "next", "number": 6, "title": "0.10 Utelias Saukko", "version": "0.10", "open": 1, "cap": 10, "units": [{"pin": {"issue": 431}, "title": "Index ticket titles and bodies", "fixed": false, "frozen": false, "urgent": true, "pinned": false, "tickets": [{"issue": 431, "title": "Index ticket titles and bodies", "stage": "open", "urgent": true, "chosen": false}]}]}, {"slot": "backlog", "number": 7, "title": "0.11 Kirkas Kettu", "version": "0.11", "open": 2, "cap": null, "units": [{"pin": {"issue": 440}, "title": "Footer overlaps the chat on phones", "fixed": true, "frozen": true, "urgent": false, "pinned": false, "tickets": [{"issue": 440, "title": "Footer overlaps the chat on phones", "stage": "underway", "urgent": false, "chosen": false}]}, {"pin": {"issue": 457}, "title": "Faster first load of the console", "fixed": false, "frozen": false, "urgent": false, "pinned": false, "tickets": [{"issue": 457, "title": "Faster first load of the console", "stage": "open", "urgent": false, "chosen": false}]}]}], "basis": "0123456789abcdef", "generatedAt": "2026-11-18T12:00:00Z"}"#;
 
 pub fn tickets() -> Value {
     serde_json::from_str(TICKETS).unwrap()
+}
+
+/// A ticket's view as industry answers N6 and N7 act, with `kind` and
+/// `actions`: the fields of its sample `ticket.json`, nothing left out.
+pub fn view(issue: u64, kind: &str, says: &str, actions: Value) -> Value {
+    json!({
+        "factory": "acme", "issue": issue, "title": format!("Ticket {issue}"),
+        "url": format!("https://tracker.example/acme/issues/{issue}"), "you": "alice",
+        "managed": true, "state": {"says": says, "tone": "ask", "kind": kind},
+        "lock": null, "waits": null, "question": null, "actions": actions, "chat": [],
+        "assistant": {"on": false, "thinking": false}, "logbook": [], "progress": null,
+        "walk": {"may_withdraw": false, "may_change": false}, "text": "",
+        "millwright": {"ask": null, "acts": []},
+    })
+}
+
+pub fn releases() -> Value {
+    serde_json::from_str(RELEASES).unwrap()
+}
+
+/// Where each of [`TICKETS`] is, from [`RELEASES`].
+pub fn places() -> obeya::decide::Places {
+    obeya::decide::Places::from_releases(&releases())
 }
 
 impl World {
@@ -291,6 +312,7 @@ impl World {
             );
         }
         industry.set(Method::GET, "/obeya/f/acme/tickets", 200, tickets());
+        industry.set(Method::GET, "/obeya/f/acme/releases", 200, releases());
         World {
             app: Arc::new(app),
             industry,

@@ -37,7 +37,7 @@ fn stages_follow_industry_kinds() {
 
 #[test]
 fn tickets_read_from_industry_with_frozen_epics() {
-    let (list, at) = decide::tickets_from(&tickets()).unwrap();
+    let (list, at) = decide::tickets_from(&tickets(), &crate::common::places()).unwrap();
     assert_eq!(at.as_deref(), Some("2026-11-18T12:00:00Z"));
     let get = |n: u64| list.iter().find(|t| t.n == n).unwrap().clone();
     // 419 is built, so its epic 415 and the epic's other part 418 are frozen.
@@ -49,7 +49,7 @@ fn tickets_read_from_industry_with_frozen_epics() {
     assert_eq!(get(431).stage, Some(Stage::Stop));
     assert_eq!(get(418).release.as_deref(), Some("current"));
     assert!(get(418).urgent && get(418).asked);
-    assert!(decide::tickets_from(&json!({"no": 1})).is_err());
+    assert!(decide::tickets_from(&json!({"no": 1}), &crate::common::places()).is_err());
 }
 
 #[test]
@@ -64,7 +64,7 @@ fn urgent_is_a_problem_a_stop_a_question_or_the_label() {
 
 #[test]
 fn changes_are_only_of_stage_names() {
-    let (before, _) = decide::tickets_from(&tickets()).unwrap();
+    let (before, _) = decide::tickets_from(&tickets(), &crate::common::places()).unwrap();
     let mut now = before.clone();
     now.iter_mut().find(|t| t.n == 440).unwrap().kind = "in_review".into();
     now.iter_mut().find(|t| t.n == 457).unwrap().kind = "waits".into();
@@ -175,7 +175,7 @@ fn a_better_chat_needs_two_words_and_more_than_here() {
 
 #[test]
 fn needs_of_a_person() {
-    let (list, _) = decide::tickets_from(&tickets()).unwrap();
+    let (list, _) = decide::tickets_from(&tickets(), &crate::common::places()).unwrap();
     let watched: BTreeSet<u64> = [431].into();
     let chats = [
         decide::ChatFacts {
@@ -228,7 +228,7 @@ fn limits() {
 
 #[test]
 fn search_finds_words_first_then_meaning() {
-    let (list, _) = decide::tickets_from(&tickets()).unwrap();
+    let (list, _) = decide::tickets_from(&tickets(), &crate::common::places()).unwrap();
     let found = decide::search_tickets("slow", &list);
     assert_eq!(
         found,

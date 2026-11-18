@@ -267,8 +267,10 @@ async fn read_ticket(ctx: &Ctx<'_>, args: &Value) -> Value {
     )
     .await
     {
-        Ok(a) if a.ok() => {
-            let v = &a.body;
+        Ok(a) if a.ok() && crate::answers::read::<crate::answers::View>(&a.body).is_some() => {
+            let mut v = a.body;
+            crate::plain::view(&mut v);
+            let v = &v;
             let comments: Vec<Value> = v["logbook"]
                 .as_array()
                 .map(|l| {
@@ -392,7 +394,7 @@ async fn propose_press(ctx: &Ctx<'_>, left: &mut Left, args: &Value) -> Value {
             .and_then(|l| l.iter().find(|x| x["kind"] == json!(kind)))
     {
         enabled = rule["enabled"].as_bool().unwrap_or(false);
-        why = rule["why"].as_str().map(str::to_owned);
+        why = rule["why"].as_str().map(crate::plain::sentence);
     }
     left.offers.push(Offer {
         label: decide::press_label(kind, choice),

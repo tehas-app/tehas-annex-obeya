@@ -164,73 +164,102 @@ pub fn urgent(kind: &str, labels: &[String]) -> bool {
     problem || matches!(kind, "needs_person" | "question")
 }
 
-fn text_of(v: &Value) -> String {
-    v.as_str().unwrap_or_default().to_owned()
+/// `X.Y` of a version `X.Y` or `X.Y.Z`: how a milestone's version is
+/// matched with a ticket's.
+fn minor_of(version: &str) -> Option<(u64, u64)> {
+    let mut parts = version.split('.');
+    let major = parts.next()?.parse().ok()?;
+    let minor = parts.next()?.parse().ok()?;
+    Some((major, minor))
 }
 
-fn release_of(v: &Value) -> Option<String> {
-    let word = v
-        .as_str()
-        .or_else(|| v["slot"].as_str())
-        .unwrap_or_default();
-    matches!(word, "live" | "current" | "next" | "backlog").then(|| word.to_owned())
+/// Where each ticket is, in Obeya's words, from industry's releases (R1):
+/// every ticket and epic on the board by its slot, and the version of each
+/// slot and of the live release, for a ticket the board does not hold.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Places {
+    on_board: BTreeMap<u64, String>,
+    versions: Vec<((u64, u64), String)>,
 }
 
-/// Obeya's tickets from industry's N3 answer, and when industry read them.
-/// A row without a number is left out; a field that cannot be read is
-/// empty or false, never a guess that it is fine.
-pub fn tickets_from(answer: &Value) -> Result<(Vec<Ticket>, Option<String>), String> {
-    let rows = answer["tickets"]
-        .as_array()
-        .ok_or("the answer has no tickets")?;
-    let mut out: Vec<Ticket> = rows
-        .iter()
-        .filter_map(|r| {
-            let n = r["issue"].as_u64().filter(|n| *n > 0)?;
-            let kind = text_of(&r["state"]["kind"]);
-            let labels: Vec<String> = r["labels"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .filter_map(|l| l.as_str().or_else(|| l["name"].as_str()))
-                .map(str::to_owned)
-                .collect();
-            let hold = r["hold"]
-                .as_str()
-                .or_else(|| r["hold"]["reason"].as_str())
-                .map(|reason| Hold {
-                    reason: reason.to_owned(),
-                });
-            Some(Ticket {
-                n,
-                title: text_of(&r["title"]),
-                url: text_of(&r["url"]),
-                author: text_of(&r["author"]).to_lowercase(),
-                stage: stage(&kind),
-                says: text_of(&r["state"]["says"]),
-                urgent: r["urgent"]
-                    .as_bool()
-                    .unwrap_or_else(|| urgent(&kind, &labels)),
-                frozen: false,
-                pinned: r["pinned"].as_bool().unwrap_or(false),
-                epic: r["epic"].as_u64(),
-                is_epic: r["isEpic"].as_bool().unwrap_or(false),
-                parts: r["parts"]
-                    .as_array()
-                    .into_iter()
-                    .flatten()
-                    .filter_map(Value::as_u64)
-                    .collect(),
-                release: release_of(&r["release"]),
-                hold,
-                asked: r["asked"].as_bool().unwrap_or(false),
-                kind,
-            })
+impl Places {
+    /// The places in industry's R1 answer; none when it is unreadable or
+    /// not made yet.
+    pub fn from_releases(answer: &Value) -> Places {
+        let Some(crate::answers::ReleasesAnswer::Board(r)) = crate::answers::read(answer) else {
+            return Places::default();
+        };
+        let mut out = Places::default();
+        for slot in &r.slots {
+            if !matches!(slot.slot.as_str(), "current" | "next" | "backlog") {
+                continue;
+            }
+            if let Some(v) = slot.version.as_deref().and_then(minor_of) {
+                out.versions.push((v, slot.slot.clone()));
+            }
+            for u in &slot.units {
+                if let crate::answers::Pin::Epic(e) = u.pin {
+                    out.on_board.insert(e, slot.slot.clone());
+                }
+                for t in &u.tickets {
+                    out.on_board.insert(t.issue, slot.slot.clone());
+                }
+            }
+        }
+        if let Some(v) = r.live.as_ref().and_then(|l| minor_of(&l.version)) {
+            out.versions.push((v, "live".to_owned()));
+        }
+        out
+    }
+
+    /// Ticket `n`'s release in Obeya's words, given the version of its
+    /// milestone as N3 names it. None: in none, or unreadable.
+    pub fn of(&self, n: u64, version: Option<&str>) -> Option<String> {
+        if let Some(slot) = self.on_board.get(&n) {
+            return Some(slot.clone());
+        }
+        let v = minor_of(version?)?;
+        self.versions
+            .iter()
+            .find(|(at, _)| *at == v)
+            .map(|(_, slot)| slot.clone())
+    }
+}
+
+/// Obeya's tickets from industry's N3 answer, and when industry read them,
+/// with each one's release from `places` (R1). An answer that is not N3's
+/// shape is unreadable as a whole, never read in part.
+pub fn tickets_from(
+    answer: &Value,
+    places: &Places,
+) -> Result<(Vec<Ticket>, Option<String>), String> {
+    let read: crate::answers::Tickets =
+        crate::answers::read(answer).ok_or("the answer is not industry's list of tickets")?;
+    let mut out: Vec<Ticket> = read
+        .tickets
+        .into_iter()
+        .filter(|r| r.issue > 0)
+        .map(|r| Ticket {
+            n: r.issue,
+            stage: stage(&r.state.kind),
+            says: crate::plain::says(&r.state.kind, &r.state.says),
+            urgent: r.urgent,
+            frozen: false,
+            pinned: r.pinned,
+            epic: r.epic.map(|p| p.epic),
+            is_epic: r.is_epic,
+            parts: r.parts,
+            release: places.of(r.issue, r.release.as_deref()),
+            hold: r.hold.map(|h| Hold { reason: h.reason }),
+            asked: r.asked,
+            title: r.title,
+            url: r.url.unwrap_or_default(),
+            author: r.author.unwrap_or_default().to_lowercase(),
+            kind: r.state.kind,
         })
         .collect();
     mark_frozen(&mut out);
-    let generated = answer["generatedAt"].as_str().map(str::to_owned);
-    Ok((out, generated))
+    Ok((out, read.generated_at))
 }
 
 /// Frozen (A13): a ticket being planned or built, and every ticket of its

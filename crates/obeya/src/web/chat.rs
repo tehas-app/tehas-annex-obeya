@@ -382,29 +382,21 @@ async fn status(app: &Arc<App>, login: &str, factory: &str) -> String {
     let Ok(a) = crate::industry::get(&*app.industry, &session, factory, "releases").await else {
         return unread;
     };
-    let Some(slot) = a.body["slots"]
-        .as_array()
-        .and_then(|s| s.iter().find(|x| x["slot"] == json!("current")))
-    else {
+    let Some(crate::answers::ReleasesAnswer::Board(r)) = crate::answers::read(&a.body) else {
         return unread;
     };
-    let tickets: Vec<&Value> = slot["units"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .flat_map(|u| u["tickets"].as_array().into_iter().flatten())
-        .collect();
-    let done = tickets
-        .iter()
-        .filter(|t| t["stage"] == json!("finished"))
-        .count();
-    let title = slot["title"].as_str().unwrap_or("The current release");
+    let Some(slot) = r.slots.iter().find(|x| x.slot == "current") else {
+        return unread;
+    };
+    let tickets: Vec<&crate::answers::BoardTicket> =
+        slot.units.iter().flat_map(|u| &u.tickets).collect();
+    let done = tickets.iter().filter(|t| t.stage == "finished").count();
+    let title = slot.title.as_deref().unwrap_or("The current release");
     let mut out = format!("**{title}**: {done} of {} tickets finished.", tickets.len());
     let urgent: Vec<String> = tickets
         .iter()
-        .filter(|t| t["urgent"] == json!(true) && t["stage"] != json!("finished"))
-        .filter_map(|t| t["issue"].as_u64())
-        .map(|n| format!("#{n}"))
+        .filter(|t| t.urgent && t.stage != "finished")
+        .map(|t| format!("#{}", t.issue))
         .collect();
     if !urgent.is_empty() {
         out.push_str(&format!(" Urgent: {}.", urgent.join(", ")));
@@ -438,6 +430,7 @@ pub(super) fn tell_millwright(app: &App, login: &str, factory: &str, n: u64, vie
 /// stage and frozen added.
 pub(super) fn with_stage(app: &App, factory: &str, n: u64, view: &Value) -> Value {
     let mut v = view.clone();
+    crate::plain::view(&mut v);
     let kind = v["state"]["kind"].as_str().unwrap_or("").to_owned();
     if v.is_object() {
         v["stage"] = json!(decide::stage(&kind));
@@ -502,10 +495,15 @@ pub(super) async fn press(
         Err(_) => return Err(error(StatusCode::BAD_GATEWAY, super::DOWN)),
     };
     if answer.status == 409 || answer.status == 403 || answer.status == 400 {
-        let why = answer.error().unwrap_or("That press is not allowed now.");
-        return Err(error(StatusCode::CONFLICT, why));
+        let why = answer.error().map_or(
+            "That press is not allowed now.".to_owned(),
+            crate::plain::sentence,
+        );
+        return Err(error(StatusCode::CONFLICT, &why));
     }
-    if !answer.ok() {
+    // The answer to a press is the ticket's view after it; one that cannot
+    // be read is no answer.
+    if !answer.ok() || crate::answers::read::<crate::answers::View>(&answer.body).is_none() {
         return Err(error(StatusCode::BAD_GATEWAY, super::DOWN));
     }
     app.note_press(factory, n);
@@ -597,7 +595,10 @@ pub(super) async fn choose(
             if a.status == 409 {
                 return Err(error(
                     StatusCode::CONFLICT,
-                    a.error().unwrap_or("That move is not allowed now."),
+                    &a.error().map_or(
+                        "That move is not allowed now.".to_owned(),
+                        crate::plain::sentence,
+                    ),
                 ));
             }
             if !a.ok() {
@@ -874,7 +875,9 @@ async fn hint(app: &Arc<App>, factory: &str, session: &str, h: Hint) -> bool {
         }
         "releases" => app.hub.to_factory(factory, json!({"kind": "releases"})),
         "ticket" => {
-            if let Some(n) = h.data["issue"].as_u64().or_else(|| h.data["n"].as_u64()) {
+            if let Some(n) =
+                crate::answers::read::<crate::answers::TicketHint>(&h.data).map(|t| t.issue)
+            {
                 app.hub
                     .to_factory(factory, json!({"kind": "ticket", "n": n}));
             }

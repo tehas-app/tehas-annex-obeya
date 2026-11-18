@@ -23,6 +23,8 @@ use crate::{Fut, Secret};
 
 pub const KEY_HEADER: &str = "x-industry-obeya";
 pub const SESSION_HEADER: &str = "x-industry-session";
+/// Industry's answer when Obeya's key is missing or wrong.
+pub const KEY_REFUSED: &str = "Obeya's key is missing or wrong";
 /// Filing and presses wait on the tracker through industry.
 const TIMEOUT: Duration = Duration::from_secs(60);
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
@@ -161,10 +163,15 @@ impl Industry for HttpIndustry {
             })
             .await
             .map_err(|_| Down::Unreachable)??;
+            let body: Value = serde_json::from_slice(&bytes).unwrap_or_else(|_| json!({}));
             if status == 401 && session.is_some() {
+                // Obeya's own key refused is no reason to sign the person
+                // out: signing in again would not mend it.
+                if body["error"] == KEY_REFUSED {
+                    return Err(Down::Unreachable);
+                }
                 return Err(Down::SignIn);
             }
-            let body = serde_json::from_slice(&bytes).unwrap_or_else(|_| json!({}));
             Ok(Answer { status, body })
         })
     }
@@ -183,7 +190,19 @@ impl Industry for HttpIndustry {
                 .map_err(|_| Down::Unreachable)?;
             match res.status().as_u16() {
                 200 => {}
-                401 => return Err(Down::SignIn),
+                401 => {
+                    let bytes = Limited::new(res.into_body(), ANSWER_MAX)
+                        .collect()
+                        .await
+                        .map(|b| b.to_bytes())
+                        .unwrap_or_default();
+                    let body: Value = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
+                    return Err(if body["error"] == KEY_REFUSED {
+                        Down::Unreachable
+                    } else {
+                        Down::SignIn
+                    });
+                }
                 _ => return Err(Down::Unreachable),
             }
             let (tx, rx) = mpsc::channel(64);
