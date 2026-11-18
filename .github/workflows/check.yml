@@ -1,4 +1,6 @@
-# The gate for the Rust program: formatting, lints as errors, and the tests.
+# The gate: the Rust program's formatting, lints as errors and tests; the
+# pages' types and tests; and the oracle on the prototype and on the built
+# Obeya.
 # No secrets are used or needed.
 name: check
 
@@ -33,3 +35,36 @@ jobs:
         run: cargo clippy --locked --all-targets -- -D warnings
       - name: Tests
         run: cargo test --locked
+
+  pages:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Toolchain from rust-toolchain.toml
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: cargo-pages-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
+      - name: Types of the pages
+        working-directory: crates/obeya/assets
+        run: |
+          npx -y -p typescript@7.0.2 tsc --noEmit --allowJs --checkJs --strict --target es2022 \
+            --module esnext --moduleResolution bundler --moduleDetection force \
+            --lib es2023,dom,dom.iterable $(ls *.js)
+      - name: Tests of the pages
+        working-directory: crates/obeya/assets
+        run: node --test test/*.test.mjs
+      - name: The oracle on the prototype
+        working-directory: prototype/oracle
+        run: npm ci && npm test
+      - name: The oracle on the built Obeya
+        working-directory: prototype/oracle
+        run: npm run test:built
