@@ -582,7 +582,7 @@ impl Refusal {
             Refusal::Empty => "Write something first.",
             Refusal::TooLong => "That message is too long. Keep it under 4000 characters.",
             Refusal::Rate => {
-                "That is a lot of messages in a short time. Wait a few minutes, then send it."
+                "That is a lot of messages in a short time. Wait a while, then send it."
             }
             Refusal::Tokens => "The helper has done all it can for you today. It is back tomorrow.",
             Refusal::Files => "At most five files go with one message.",

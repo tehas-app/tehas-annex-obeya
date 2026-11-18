@@ -356,3 +356,21 @@ fn a_frozen_part_says_its_epic_is_being_worked_on() {
         "its epic is being worked on"
     );
 }
+
+#[test]
+fn a_limit_says_which_and_names_no_timing() {
+    use decide::Refusal;
+    for r in [
+        Refusal::Empty,
+        Refusal::TooLong,
+        Refusal::Rate,
+        Refusal::Tokens,
+        Refusal::Files,
+    ] {
+        let t = r.text();
+        assert!(!t.contains('!'), "{t}");
+        for unit in ["second", "minute", "hour"] {
+            assert!(!t.contains(unit), "{t}");
+        }
+    }
+}
