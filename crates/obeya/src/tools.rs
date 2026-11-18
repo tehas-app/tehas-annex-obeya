@@ -397,7 +397,14 @@ async fn propose_press(ctx: &Ctx<'_>, left: &mut Left, args: &Value) -> Value {
         why = rule["why"].as_str().map(crate::plain::sentence);
     }
     left.offers.push(Offer {
-        label: decide::press_label(kind, choice),
+        label: decide::press_label(
+            kind,
+            if kind == "hold" {
+                action["reason"].as_str()
+            } else {
+                choice
+            },
+        ),
         action: json!({"kind": "press", "n": n, "act": action}),
         enabled,
         why,

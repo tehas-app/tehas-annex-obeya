@@ -276,6 +276,10 @@ fn words() {
         decide::press_label("answer", Some("Per account")),
         "Per account"
     );
+    assert_eq!(
+        decide::press_label("hold", Some("Waiting for the vendor")),
+        "Hold, saying: Waiting for the vendor"
+    );
     assert!(decide::filed_where("backlog", "0.11 Kirkas Kettu", None).contains("backlog"));
     assert!(
         decide::filed_where("next", "0.10", Some((415, "Rate limits"))).contains("epic **#415")

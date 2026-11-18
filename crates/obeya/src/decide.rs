@@ -665,10 +665,14 @@ pub fn press_words(kind: &str) -> &'static str {
     }
 }
 
-/// The label of a press on its button.
-pub fn press_label(kind: &str, choice: Option<&str>) -> String {
-    match (kind, choice) {
+/// The label of a press on its button. `said` is what the press posts
+/// on the ticket: an answer's choice or a hold's reason. A hold's reason
+/// is on the button, so the person sees every word that goes out before
+/// they press (AGENTS rule 3; the helper may have been led by ticket text).
+pub fn press_label(kind: &str, said: Option<&str>) -> String {
+    match (kind, said) {
         ("answer", Some(c)) => c.to_owned(),
+        ("hold", Some(r)) => format!("Hold, saying: {r}"),
         ("start", _) => "Approve".to_owned(),
         ("retry", _) => "Try again".to_owned(),
         ("top", _) => "Move to the front".to_owned(),

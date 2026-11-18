@@ -119,6 +119,36 @@ async fn a_frozen_ticket_gets_no_hold_button() {
 }
 
 #[tokio::test]
+async fn a_hold_the_helper_proposes_shows_every_word_it_posts() {
+    // Ticket text may lead the helper to put words of the person's own
+    // chats into a hold's reason, which goes on the ticket. The button
+    // carries the reason, so nothing goes out that the person did not see.
+    let w = World::new();
+    let c = w.sign_in("alice").await;
+    w.call(Method::GET, &format!("{F}/tickets"), None, Some(&c))
+        .await;
+    w.model.push(calls(
+        "",
+        &[(
+            "propose_press",
+            json!({"number": 457, "kind": "hold", "reason": "Alice said the budget is cut"}),
+        )],
+    ));
+    w.model.says("A hold fits.");
+    let cid = chat_with(&w, &c, "What about the console load").await;
+    let l = lines(&w, &c, &cid).await;
+    let last = l.last().unwrap();
+    assert_eq!(
+        last["choices"]["items"][0]["label"],
+        "Hold, saying: Alice said the budget is cut"
+    );
+    assert_eq!(
+        last["press"]["action"]["reason"],
+        "Alice said the budget is cut"
+    );
+}
+
+#[tokio::test]
 async fn a_failed_model_leaves_one_line_that_offers_to_try_again() {
     let w = World::new();
     let c = w.sign_in("alice").await;
