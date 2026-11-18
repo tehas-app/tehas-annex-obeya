@@ -14,7 +14,7 @@ through industry.
 ## The oracle
 
 The prototype (`prototype/index.html`) is the reference for how Obeya
-behaves and looks, and `prototype/oracle/run.js` holds that behaviour as
+behaves and looks, and `prototype/oracle/scenarios.js` holds that behaviour as
 named scenarios with checks. The built Obeya's end-to-end tests replay the
 same scenarios against its pages. A behaviour changes in the prototype, its
 scenario and `decisions.md` first, then in the build.

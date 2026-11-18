@@ -1,0 +1,41 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { ago, chatKind, chatTitle, cut, minor, ms, ordinal, segs, short, sizeOf, words } from "../obeya-text.js";
+
+const H = 3600e3;
+
+test("ages, long and short, from seconds or milliseconds", () => {
+  const now = 1e12 + 100 * H;
+  assert.equal(ago(now, now), "just now");
+  assert.equal(ago(now - 5 * 60e3, now), "5 min ago");
+  assert.equal(ago(now - 3 * H, now), "3 h ago");
+  assert.equal(ago(now - 24 * H, now), "1 day ago");
+  assert.equal(ago(now - 72 * H, now), "3 days ago");
+  assert.equal(short(now - 5 * 60e3, now), "5m");
+  assert.equal(short(now - 49 * H, now), "2 d");
+  assert.equal(ms(1700000000), 1700000000000);
+});
+
+test("words for a ticket", () => {
+  assert.equal(words({ stage: "build" }), "in progress");
+  assert.equal(words({ stage: "review", kind: "not_ready" }), "waiting for your go-ahead");
+  assert.equal(words({ stage: "stop", kind: "question" }), "waiting on you");
+});
+
+test("small helpers", () => {
+  assert.deepEqual([1, 2, 3, 4, 11, 12, 13, 21].map(ordinal), ["1st", "2nd", "3rd", "4th", "11th", "12th", "13th", "21st"]);
+  assert.equal(minor("0.9 Ripeä Ilves"), "0.9");
+  assert.equal(sizeOf(2048), "2 KB");
+  assert.equal(cut("abcdef", 4), "abc…");
+});
+
+test("a chat's title and kind", () => {
+  const c = { cid: "x", helper: "Apila", title: "Dark mode", kind: "epic", ticket: 421, draft: "none", filed: null };
+  assert.equal(chatTitle(c), "#421 Dark mode");
+  assert.deepEqual(chatKind(c), ["Epic", "obeya-k-epic"]);
+  assert.equal(chatTitle({ ...c, kind: "wizard", title: null }), "New chat");
+});
+
+test("a release as a bar", () => {
+  assert.deepEqual(segs([{ stage: "ship" }, { stage: "build" }, { stage: "review" }, { stage: "stop" }]).map(([, n]) => n), [1, 2, 0, 1]);
+});

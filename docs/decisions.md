@@ -226,6 +226,57 @@ assumptions, listed under "Assumed, for the owner to confirm" at the end.
 - Motion, beyond the theme's busy signs: the reminder shake and the pin's
   flight to Pinned chats, both off where motion is reduced.
 
+## Addresses and names in the prototype
+
+Decided on 2026-11-18, with A4 and A20, and made in the prototype and the
+oracle in the same pull request (AGENTS.md rule 1).
+
+- **Every view has an address.** The prototype reads it on load and on
+  back or forward, and writes it with the History API: a new view pushes a
+  step, a change within one (sorting, filtering, typing a search, closing a
+  dialog, proposing a plan) replaces the step it is on. A reload lands on
+  the same view.
+- **The prototype carries the route after `#`.** It is one static file,
+  served by any static server (`python3 -m http.server`), which knows no
+  paths of the page's own. What follows the `#` is exactly what the built
+  page has after its base, `/f/<factory>`:
+
+  | Prototype | Built |
+  | --- | --- |
+  | `index.html#/` | `/f/<f>/` |
+  | `index.html#/c/<cid>` | `/f/<f>/c/<cid>` |
+  | `index.html#/t/<n>?view=ticket` | `/f/<f>/t/<n>?view=ticket` |
+  | `index.html#/?view=milestones&plan=auto` | `/f/<f>/?view=milestones&plan=auto` |
+  | `index.html#/?list=stage&stage=review&sort=at&dir=desc` | `/f/<f>/?list=stage&stage=review&sort=at&dir=desc` |
+  | `index.html#/?q=slow` | `/f/<f>/?q=slow` |
+  | `index.html#/t/<n>#m-<seq>` | `/f/<f>/t/<n>#m-<seq>` |
+
+- **A ticket's or an epic's chat is named by its number,** `/t/<n>`, from
+  wherever it is opened; `/c/<cid>` of such a chat is rewritten to it. A
+  chat of one's own without a ticket is `/c/<cid>`. A new chat is the base
+  until its first words name it, and then becomes `/c/<cid>`.
+- **Search words are in the address only while their results show.**
+  A click outside folds the results and takes `?q=` out; back in the box,
+  they show again and the words come back. A search's "View all" is
+  `?list=search&in=tickets|chats&q=<words>`.
+- **A chat the address names but the person does not have** shows "This
+  chat is not here." with a link to a new chat. Unknown keys and values
+  drop out of the address.
+- **Anchors and recently opened tickets** are in an object in the page
+  that stands in for the person's store on the server, never in browser
+  storage. The prototype has no server, so a reload starts it afresh, as
+  it starts the sample world; the seeded chats keep fixed ids, so their
+  addresses hold across a reload. A chat made after loading is gone after
+  a reload, as on a server that restarted, and its address then says so.
+- **Every class, id, data attribute and custom property the prototype adds
+  starts with `obeya-`**, as the spec's table says. `topbar`, `mark`,
+  `panel`, `panel-head`, `foot` and `slim` keep their names, to wear the
+  vendored business rules, as do the theme's tokens and the logo's own
+  `bit-column` drawing. Bold in Markdown is `strong`, and nothing inside
+  inline code is formatted. Ticket and chat references, in a person's
+  words and in the helper's, are links to their addresses. Chat ids always hold a letter, and new ticket
+  numbers skip the ones the sample already has.
+
 ## Open questions, assumed for now
 
 Each was settled by an assumption below, for the owner to confirm.

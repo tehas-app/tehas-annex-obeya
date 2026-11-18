@@ -40,3 +40,29 @@ cd prototype/oracle && npm install && npm test
 The name: Obeya is the Toyota "big room", where people see the state of
 the work, talk it through and decide its direction. It sits beside
 yokoten, from the same vocabulary.
+
+## The pages
+
+`crates/obeya/assets/` holds the page the program serves: native ES
+modules with JSDoc types, served as they are, with no build step. Check
+the types and run the tests of the pure parts:
+
+```sh
+cd crates/obeya/assets
+npx -y -p typescript@7.0.2 tsc --noEmit --allowJs --checkJs --strict --target es2022 \
+  --module esnext --moduleResolution bundler --moduleDetection force \
+  --lib es2023,dom,dom.iterable $(ls *.js)
+node --test test/*.test.mjs
+```
+
+Replay the oracle against a built Obeya in fixture mode:
+
+```sh
+tehas-obeya serve --fixture --state /tmp/obeya-fixture --listen 127.0.0.1:8766
+cd prototype/oracle && OBEYA_BASE_URL=http://127.0.0.1:8766 npm test
+```
+
+The tehas files the page wears (the beesknees26 theme, the business rules,
+the logo, the logotype and the fonts) are in `vendor/tehas/`, written only
+by `scripts/tehas.py pull <tag>` and checked against their `MANIFEST` by
+`scripts/tehas.py check`.

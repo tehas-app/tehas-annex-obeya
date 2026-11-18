@@ -13,7 +13,7 @@ several factories, `tehas-app/tehas-industry`). Start a session with
 ## Hard rules
 
 1. **The prototype is the oracle.** `prototype/index.html` is the reference
-   for how Obeya behaves and looks. `prototype/oracle/run.js` holds its
+   for how Obeya behaves and looks. `prototype/oracle/scenarios.js` holds its
    behaviour as named scenarios with checks. The built Obeya replays the
    same scenarios against its own pages. Where the two disagree, the built
    one is wrong, unless a decision in `docs/decisions.md` changes the
