@@ -1,0 +1,19 @@
+/* The look of the Commands view, loaded with it (obeya.css says how). */
+@layer theme, base, kit, page;
+@layer page {
+  obeya-commands { visibility: visible }
+  .obeya-cmd-list { display: grid; gap: 2px; padding-top: 16px }
+  .obeya-cmd-row { display: flex; align-items: center; gap: 12px; padding: 10px 6px; border-bottom: var(--edge) solid var(--rule) }
+  .obeya-cr-main { flex: 1; min-width: 0 }
+  .obeya-cr-main b { font: 600 14px var(--font-code); color: var(--text-cool) }
+  .obeya-cr-main p { margin-top: 2px; font-size: 13px; color: var(--text-quiet) }
+  .obeya-cr-src { flex: none; font-size: 12px; color: var(--text-faint) }
+  .obeya-cr-src.obeya-other { color: var(--stage-proto); font-weight: 600 }
+  .obeya-cmd-row .obeya-btn { padding: 5px 11px; font-size: 12px }
+  .obeya-cmd-form { display: grid; gap: 10px; margin-top: 22px; padding: 16px; border-radius: 16px; background: var(--surface-quiet) }
+  .obeya-cmd-form h3 { margin: 0; font-size: var(--type-small); font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; color: var(--text-faint) }
+  .obeya-cmd-form input:not([type]), .obeya-cmd-form textarea { font: inherit; padding: 9px 12px; border: var(--frame); border-radius: 10px; background: var(--surface); color: var(--text); resize: vertical }
+  .obeya-cmd-form input:focus-visible, .obeya-cmd-form textarea:focus-visible { outline: 0; border-color: var(--good); box-shadow: var(--ring) }
+  .obeya-cmd-share { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--text-quiet) }
+  .obeya-cmd-form .obeya-btn { justify-self: start }
+}

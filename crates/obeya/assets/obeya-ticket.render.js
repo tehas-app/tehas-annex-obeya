@@ -1,13 +1,39 @@
 // Draws the ticket view: placeholders first, then its sections.
-import { button, busy, el, epicId, icon, skeleton, ICON } from "./obeya-kit.js";
+import { button, busy, el, epicId, icon, md, skeleton } from "./obeya-kit.js";
 import { foot, head } from "./obeya-sheet.js";
-import { detail, frozen, line } from "./obeya-progress.js";
+import { frozen, line } from "./obeya-progress.js";
+
+const OUT = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M9 2.5h4.5V7M13.5 2.5 7.5 8.5M12 9.5v3.5a.5.5 0 0 1-.5.5h-8a.5.5 0 0 1-.5-.5v-8a.5.5 0 0 1 .5-.5H7" stroke="currentColor" stroke-width="1.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+
+/** One part of a progress row, as industry's progress gives it. @param {any} p */
+function part(p) {
+  const s = el("span");
+  if (p.kind === "what") s.append(el("span", "obeya-what", p.text));
+  else if (p.kind === "value") s.append(p.pre || "", el("b", null, String(p.value)), p.post || "");
+  else if (p.kind === "link") { const a = el("a", null, p.text); a.href = p.href; a.target = "_blank"; a.rel = "noopener noreferrer"; s.append(p.pre || "", a, p.post || ""); }
+  else if (p.kind === "issues") s.append(p.pre || "", (p.issues || []).map((/** @type {number} */ n) => "#" + n).join(", ") + (p.more ? " and " + p.more + " more" : ""));
+  else if (p.kind === "tokens") s.append(el("b", null, String(p.count)), " tokens");
+  else if (p.kind === "round") s.append("round ", el("b", null, p.at + " of " + p.limit));
+  else if (p.kind === "took") s.append(p.pre || "", el("b", null, Math.max(1, Math.round(p.seconds / 60)) + " min"));
+  else s.append((p.pre || "") + (p.text || ""));
+  return s;
+}
+
+/** The box under the stages: what is happening now, in industry's parts. @param {{ tone: string, rows: any[][], ticks: { at: number, total: number } | null }} d */
+function detail(d) {
+  const box = el("div", "obeya-detail obeya-" + d.tone);
+  for (const row of d.rows) { const dl = el("div", "obeya-dl"); dl.append(...row.map(part)); box.append(dl); }
+  if (d.ticks) {
+    const tk = el("div", "obeya-ticks");
+    for (let i = 1; i <= d.ticks.total; i++) tk.append(el("i", i < d.ticks.at ? "obeya-d" : i === d.ticks.at ? "obeya-n" : ""));
+    box.append(tk);
+  }
+  return box;
+}
 
 /** @param {HTMLElement} host @param {import("./obeya-kit.js").Ctx} ctx */
 export function mount(host, { emit }) {
   const close = () => emit("close");
-  /** @param {string} html @param {string} cls */
-  const md = (html, cls) => { const d = el("div", cls); d.innerHTML = html; return d; };
   return {
     /** @param {any} m */
     update(m) {
@@ -110,7 +136,7 @@ export function mount(host, { emit }) {
         cm.append(row);
       }
       sec("Comments" + (m.comments.length ? " (" + m.comments.length + ")" : ""), cm);
-      const gh = icon(el("a", "obeya-gh"), ICON.out);
+      const gh = icon(el("a", "obeya-gh"), OUT);
       gh.href = m.url;
       gh.target = "_blank";
       gh.rel = "noopener noreferrer";

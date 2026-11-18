@@ -1,12 +1,13 @@
 // Draws the anchored band: stage pills, and each release with its bar.
-import { button, el, icon, mini, ICON } from "./obeya-kit.js";
+import { button, el, icon, mini } from "./obeya-kit.js";
+import { ANCHOR } from "./obeya-mega.render.js";
 
 /** @param {HTMLElement} host @param {import("./obeya-kit.js").Ctx} ctx */
 export function mount(host, { emit }) {
   /** @param {string} which @param {string} label */
   const lead = (which, label) => {
     const l = el("div", "obeya-dock-lead");
-    const un = icon(button("obeya-dock-anchor", null, () => emit("anchor", { which, on: false })), ICON.anchor);
+    const un = icon(button("obeya-dock-anchor", null, () => emit("anchor", { which, on: false })), ANCHOR);
     un.title = "Unanchor " + label;
     un.setAttribute("aria-label", "Unanchor " + label);
     l.append(un, button("obeya-dock-name", label, () => emit("menu", { which })));

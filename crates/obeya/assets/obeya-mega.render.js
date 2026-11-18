@@ -1,5 +1,7 @@
 // Draws a mega menu, in the top layer; placeholders while it is read.
-import { button, el, epicId, icon, inner, mini, skeleton, ICON } from "./obeya-kit.js";
+import { button, el, epicId, icon, inner, mini, skeleton } from "./obeya-kit.js";
+
+export const ANCHOR = '<svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="3.5" r="1.6" stroke="currentColor" stroke-width="1.4" fill="none"/><path d="M8 5.1V14M5 8h6M2.8 10.2c.6 2.2 2.7 3.8 5.2 3.8s4.6-1.6 5.2-3.8" stroke="currentColor" stroke-width="1.4" fill="none" stroke-linecap="round"/></svg>';
 
 /** @param {HTMLElement} host @param {import("./obeya-kit.js").Ctx} ctx */
 export function mount(host, ctx) {
@@ -17,7 +19,7 @@ export function mount(host, ctx) {
   /** @param {any} m @param {string} which */
   const anchor = (m, which) => {
     const on = !!m.anchors[which];
-    const b = icon(button("obeya-btn obeya-anchor" + (on ? " obeya-on" : ""), null, () => emit("anchor", { which, on: !on })), ICON.anchor);
+    const b = icon(button("obeya-btn obeya-anchor" + (on ? " obeya-on" : ""), null, () => emit("anchor", { which, on: !on })), ANCHOR);
     b.append(on ? "Anchored" : "Anchor under the bar");
     b.setAttribute("aria-pressed", String(on));
     b.title = on ? "Stop keeping it open under the bar" : "Keep it open under the bar, just for you";

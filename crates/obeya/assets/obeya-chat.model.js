@@ -21,7 +21,8 @@ function day(at, now) {
 export function model(s, _p, now) {
   const cur = s.cur, c = cur.chat, R = refs(s), tk = ticketOf(s, cur.n || (c && c.kind !== "wizard" ? c.ticket : null));
   /** @type {any} */
-  const m = { mode: cur.missing ? "missing" : cur.loading && !cur.lines.length ? "loading" : !c && !cur.lines.length ? "hello" : "chat", busy: !!(c && c.busy) || !!s.busy["say"], found: cur.found };
+  const m = { mode: cur.missing ? "missing" : cur.loading && !cur.lines.length ? "loading" : !c && !cur.lines.length ? "hello" : "chat", busy: !!(c && c.busy) || !!s.busy["say"], found: cur.found,
+    cid: cur.cid || "", helper: c ? c.helper : "" };
   if (m.mode === "hello") {
     const h = new Date(now - s.skew).getHours(), n = s.needs.length, w = (s.tickets || []).filter((t) => t.stage === "build" || t.stage === "plan").length;
     const cur2 = ((s.releases || {}).slots || []).find((/** @type {any} */ x) => x.slot === "current");

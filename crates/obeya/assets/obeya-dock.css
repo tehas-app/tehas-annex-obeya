@@ -1,0 +1,42 @@
+/* The look of the anchored band, loaded with it (obeya.css says how). */
+@layer theme, base, kit, page;
+@layer page {
+  obeya-dock { visibility: visible }
+  .obeya-dock { grid-row: 2 }
+  .obeya-stage { display: inline-flex; align-items: center; gap: 9px; padding: 6px 14px 6px 10px; border: var(--edge) solid transparent; border-radius: 99px; background: var(--obeya-c-soft); cursor: pointer; white-space: nowrap; font-size: 13px; font-weight: 500; color: var(--text-quiet) }
+  .obeya-stage b { min-width: 22px; padding: 0 6px; border-radius: 99px; background: var(--surface); color: var(--obeya-c); font-weight: 700; text-align: center; font-variant-numeric: tabular-nums }
+  .obeya-stage .obeya-dot { box-shadow: none }
+  .obeya-stage:hover { border-color: color-mix(in srgb, var(--obeya-c) 35%, transparent); color: var(--text) }
+  .obeya-join { flex: 0 1 40px; min-width: 14px; height: 0; border-top: 2px dotted var(--line) }
+  @media (max-width: 1100px) and (min-width: 901px) {
+    .obeya-stage .obeya-lbl { display: none }
+    .obeya-stage { position: relative; padding: 6px 10px }
+    .obeya-stage:focus-visible::after { display: block }
+  }
+  .obeya-dock { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 8px 28px; padding: 10px 28px; background: var(--surface); border-bottom: var(--edge) solid var(--rule) }
+  .obeya-dock-row { display: flex; align-items: center; gap: 14px; min-width: 0 }
+  .obeya-dock-row + .obeya-dock-row { padding-left: 28px; border-left: var(--edge) solid var(--rule) }
+  .obeya-dock-lead { display: flex; align-items: center; gap: 4px }
+  .obeya-dock-anchor { width: 26px; height: 26px; display: grid; place-items: center; border: 0; border-radius: 50%; background: var(--accent); color: var(--text-cool); cursor: pointer }
+  .obeya-dock-anchor svg { width: 14px; height: 14px }
+  .obeya-dock-anchor:hover { background: var(--stage-stop-soft); color: var(--stage-stop) }
+  .obeya-dock-name { border: 0; background: none; padding: 4px 6px; font-size: var(--type-small); font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; color: var(--text-faint); cursor: pointer }
+  .obeya-dock-name:hover { color: var(--text) }
+  .obeya-dock-items { display: flex; align-items: center; gap: 0; min-width: 0; overflow-x: auto; scrollbar-width: none }
+  .obeya-dock-items .obeya-stage { padding: 5px 12px 5px 9px; font-size: 12px }
+  .obeya-dock-items .obeya-join { flex: 0 0 14px }
+  .obeya-dock-rel { display: inline-flex; align-items: center; gap: 8px; margin-right: 6px; padding: 5px 12px; border: var(--frame); border-radius: 99px; background: var(--surface); font-size: 12px; color: var(--text-quiet); white-space: nowrap; cursor: pointer }
+  .obeya-dock-rel b { font-weight: 600; color: var(--text) }
+  .obeya-dock-rel .obeya-mini { width: 60px }
+  .obeya-dock-rel:hover { border-color: var(--good) }
+  @media (max-width: 900px) {
+    .obeya-dock { padding: 8px 16px }
+    .obeya-dock-row + .obeya-dock-row { padding-left: 0; border-left: 0 }
+  }
+  .obeya-ref-chip.obeya-joined { gap: 0 }
+  @media (max-width: 900px) {
+    .obeya-dock { flex-wrap: nowrap; justify-content: flex-start; overflow-x: auto; scrollbar-width: none; gap: 20px }
+    .obeya-dock-row { flex: none }
+    .obeya-dock-name { display: none }
+  }
+}

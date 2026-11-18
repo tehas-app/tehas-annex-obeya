@@ -1,8 +1,10 @@
 // The mega menus' model: three rows a column, "View all" for the rest. Pure.
-import { ABOUT, STAGES, chatKind, chatState, chatTitle, segs, short, words } from "./obeya-text.js";
+import { STAGES, chatKind, chatState, chatTitle, segs, short, words } from "./obeya-text.js";
 import { ticketOf } from "./obeya-store.js";
 
 const ROWS = 3;
+/** @type {Record<string, string>} */
+const ABOUT = { queue: "Waiting for a free lane", plan: "A plan is being written", build: "Being built right now", review: "Waiting for a person to merge", stop: "Paused, needs a look", ship: "Finished in this release" };
 
 /** The tickets of a release in the factory's order, the finished last. @param {import("./obeya-store.js").State} s @param {any} slot */
 export function inRelease(s, slot) {

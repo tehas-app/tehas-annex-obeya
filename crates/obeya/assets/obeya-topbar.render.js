@@ -7,7 +7,8 @@ export function mount(host, ctx) {
   /** @param {string} id @param {string} which */
   const btn = (id, which) => {
     const b = /** @type {HTMLButtonElement} */ (host.querySelector("#" + id));
-    b.addEventListener("click", (e) => { e.stopPropagation(); ctx.emit("menu", { which }); });
+    // A press from the keyboard (no pointer, so no click count) takes focus into the menu.
+    b.addEventListener("click", (e) => { e.stopPropagation(); ctx.emit("menu", { which, key: e.detail === 0 }); });
     return b;
   };
   const tasks = btn("obeya-tasks-btn", "tasks"), ms = btn("obeya-milestones", "milestones"), pins = btn("obeya-pins-btn", "pins");
