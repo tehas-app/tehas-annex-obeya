@@ -22,7 +22,9 @@
 # (ticket, Milestones, Commands, lists), the menus, search results, the
 # draft card and the sign-in card load on first use, with their own
 # stylesheets; the account menu and every press's call load once the first
-# view is drawn. The first view is 94456 and 47582. What is left is what draws the shell, the top bar, Needs you, the
+# view is drawn. The first view was 94456 and 47582; the check in a real
+# browser raised it to 95404 and 47934 (the bar fits 390 px with the Tasks
+# icon, the foot's height, focus in a dialog opened from its address). What is left is what draws the shell, the top bar, Needs you, the
 # chat and the box, as plain modules with JSDoc and comments; going further
 # would mean minifying what is served, or dropping parts of the first view.
 # Two things outside the pages also count in a browser: the shell preloads
@@ -30,8 +32,8 @@
 # first view's, a browser still fetches the parts loaded later at once; and
 # it serves the whole business.css (24778 bytes) rather than the picked
 # rules counted here (build.rs).
-page obeya 94456 47582
-total obeya 186087 79781
+page obeya 95404 47934
+total obeya 187035 80133
 lazy account 4046
 lazy acts 23100
 lazy board 21325

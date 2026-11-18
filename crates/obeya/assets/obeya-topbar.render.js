@@ -15,7 +15,9 @@ export function mount(host, ctx) {
   return {
     /** @param {ReturnType<typeof import("./obeya-topbar.model.js").model>} m */
     update(m) {
-      tasks.replaceChildren(el("span", "obeya-nl", "Tasks"), mini(STAGES.map(([k], i) => ["obeya-s-" + k, m.counts[i]])), el("span", "obeya-total", m.read ? String(m.open) : "–"), el("span", "obeya-caret", "▾"));
+      // On a phone the icon stands for the word.
+      tasks.replaceChildren();
+      icon(tasks, ICON.tasks).append(el("span", "obeya-nl", "Tasks"), mini(STAGES.map(([k], i) => ["obeya-s-" + k, m.counts[i]])), el("span", "obeya-total", m.read ? String(m.open) : "–"), el("span", "obeya-caret", "▾"));
       tasks.setAttribute("aria-label", m.read ? "Tasks, " + m.open + " open" : "Tasks, cannot read the factory now");
       const live = el("span", "obeya-live-tag");
       live.append(el("i"), el("span", "obeya-lt-word", "Live "), m.live ? minor(m.live) : "–");

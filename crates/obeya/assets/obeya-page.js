@@ -77,7 +77,16 @@ function start({ window: w, document: d, fetch }) {
     m.define(w, store);
     ready.add(name);
     busyMarks();
+    settle();
   }));
+  // A dialog opened before its part loaded focused itself; once the part
+  // shows (its stylesheet in), focus goes to the list's filter or the
+  // sheet's close, never to a press.
+  const settle = () => {
+    const late = [...d.querySelectorAll("link[data-obeya-css]")].filter((l) => !(/** @type {HTMLLinkElement} */ (l).sheet));
+    for (const l of late) l.addEventListener("load", settle, { once: true });
+    if (!late.length) for (const dlg of [sheetDlg, listDlg]) if (dlg.open && d.activeElement === dlg) /** @type {HTMLElement | null} */ (dlg.querySelector(dlg === listDlg ? "input" : ".obeya-close"))?.focus();
+  };
   // A dialog whose view has not loaded yet says it is busy.
   const busyMarks = () => {
     const s = S();

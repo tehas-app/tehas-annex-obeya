@@ -112,7 +112,7 @@ export function mount(host, { emit }) {
       if (fresh) { kept.clear(); inner.replaceChildren(); }
       mode = m.mode;
       cid = m.cid;
-      if (m.mode === "hello") return stream.replaceChildren(hello(m.hello, emit));
+      if (m.mode === "hello") { inner.replaceChildren(hello(m.hello, emit)); return stream.replaceChildren(inner); }
       if (m.mode === "loading") return stream.replaceChildren(skeleton(4, "obeya-tall"));
       if (m.mode === "missing") {
         const n = el("div", "obeya-note", "This chat is not here. "), a = el("a", null, "Start a new chat");

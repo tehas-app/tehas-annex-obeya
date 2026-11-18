@@ -72,6 +72,7 @@
   .obeya-page { grid-row: 3 }
   body > .foot { grid-row: 4 }
   .foot a { text-underline-offset: 3px }
+  :root { --obeya-foot-slim: 32px }
   .foot.slim { margin: 0 clamp(16px, 2.4vw, 32px); padding-block: 0; height: var(--obeya-foot-slim); line-height: calc(var(--obeya-foot-slim) - var(--edge)) }
   .topbar { display: flex; align-items: center; gap: 36px; min-height: 64px; padding: 0 28px }
   .mark { display: flex; align-items: center; gap: 12px; white-space: nowrap }
@@ -270,6 +271,7 @@
   .obeya-nav-btn .obeya-total { min-width: 22px; padding: 0 7px; border-radius: 99px; background: var(--surface-quiet); color: var(--text-quiet); font-size: 12px; font-weight: 700; text-align: center; font-variant-numeric: tabular-nums }
   .obeya-nav-btn[aria-expanded="true"] .obeya-total { background: var(--surface) }
   .obeya-nav-btn svg { width: 14px; height: 14px }
+  .obeya-nav-btn .obeya-tasks-ico { display: none; width: 16px; height: 16px }
   #obeya-pins-btn { position: relative }
   #obeya-pins-btn.obeya-news::after { content: ""; position: absolute; top: 5px; right: 8px; width: 8px; height: 8px; border-radius: 50%; background: var(--good); box-shadow: 0 0 0 2px var(--bar) }
   #obeya-pins-btn { margin-left: auto }
@@ -411,6 +413,12 @@
     .obeya-nav { gap: 0 }
     .obeya-nav-btn { padding: 8px; gap: 6px }
     .obeya-nav-btn .obeya-nl { display: none }
+    .obeya-nav-btn .obeya-tasks-ico { display: block }
+    /* The bar fits 390 px. */
+    .topbar { gap: 4px }
+    .obeya-nav-btn { padding: 8px 6px }
+    button.obeya-user { padding: 4px }
+    .obeya-user .obeya-caret { display: none }
     .obeya-search-toggle { display: grid }
     .obeya-search { display: none }
     body.obeya-search-open .obeya-search { display: block; position: absolute; left: 10px; right: 10px; top: 8px; z-index: 12; flex: none }
