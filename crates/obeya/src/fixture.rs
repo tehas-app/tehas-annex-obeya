@@ -777,6 +777,14 @@ impl FixtureIndustry {
             (Method::POST, ["obeya", "f", _, "releases", "move"]) => {
                 let said = {
                     let mut s = w.lock();
+                    if let Some(b) = body["basis"].as_str()
+                        && b != s.basis()
+                    {
+                        return reply(
+                            409,
+                            json!({"error": "The releases changed since you last looked. Look at them again, and move it once more."}),
+                        );
+                    }
                     let n = body["pin"]["issue"]
                         .as_u64()
                         .or_else(|| body["pin"]["epic"].as_u64())

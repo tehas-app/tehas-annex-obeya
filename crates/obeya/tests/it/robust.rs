@@ -882,3 +882,57 @@ async fn one_upstream_stream_per_factory_and_person_however_many_windows() {
     assert_eq!(w.industry.streams.load(Ordering::SeqCst), 3);
     drop(windows);
 }
+
+#[tokio::test]
+async fn a_drag_names_the_board_it_was_made_on_and_is_not_replayed() {
+    let w = World::new();
+    let c = w.sign_in("alice").await;
+    w.industry.set(
+        Method::POST,
+        "/obeya/f/acme/releases/move",
+        200,
+        json!({"ok": true, "said": "#431 is in the next release."}),
+    );
+    let r = w
+        .call(
+            Method::POST,
+            &format!("{F}/releases/move"),
+            Some(
+                json!({"pin": {"issue": 431}, "to": "next", "at": 1, "basis": "0123456789abcdef"}),
+            ),
+            Some(&c),
+        )
+        .await;
+    assert_eq!(r.status, 200, "{}", r.text);
+    let seen = w.industry.calls("/obeya/f/acme/releases/move");
+    assert_eq!(
+        seen.last().unwrap().body,
+        Some(json!({"pin": {"issue": 431}, "to": "next", "at": 1, "basis": "0123456789abcdef"}))
+    );
+    // Someone else moved first: industry refuses, and the page is told
+    // plainly and that the board is stale.
+    w.industry.set(
+        Method::POST,
+        "/obeya/f/acme/releases/move",
+        409,
+        json!({"error": "The releases changed since you last looked. Look at them again, and move it once more."}),
+    );
+    let r = w
+        .call(
+            Method::POST,
+            &format!("{F}/releases/move"),
+            Some(
+                json!({"pin": {"issue": 431}, "to": "next", "at": 1, "basis": "0123456789abcdef"}),
+            ),
+            Some(&c),
+        )
+        .await;
+    assert_eq!(r.status, 409);
+    assert_eq!(r.body["stale"], true);
+    assert!(
+        r.body["error"]
+            .as_str()
+            .unwrap()
+            .starts_with("The releases changed since you last looked.")
+    );
+}

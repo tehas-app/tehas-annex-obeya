@@ -271,7 +271,12 @@ async fn factory(
                 f,
                 Method::POST,
                 "releases/move",
-                Some(json!({"pin": body["pin"], "to": to, "at": at})),
+                // The board the drag was made on, so a move that lands after
+                // someone else's is refused rather than made elsewhere.
+                Some(match body["basis"].as_str() {
+                    Some(b) => json!({"pin": body["pin"], "to": to, "at": at, "basis": b}),
+                    None => json!({"pin": body["pin"], "to": to, "at": at}),
+                }),
             )
             .await;
             if r.status() == StatusCode::OK {

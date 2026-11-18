@@ -246,8 +246,8 @@ export async function apply(P) {
 }
 
 /**
- * A move on the board. One that lands after someone else's is not replayed:
- * the board is read again and the move can be made once more.
+ * A move on the board it was made on: one landing after another's is
+ * refused, and the board read again.
  * @param {Page} P @param {any} pin @param {string} to @param {number} at
  */
 export async function move(P, pin, to, at) {
@@ -256,7 +256,7 @@ export async function move(P, pin, to, at) {
   const slot = slots().find((x) => x.slot === to), n = pin.issue || pin.epic;
   pressed(P, "releases", "t:" + n);
   saving(P, "saving");
-  const a = await P.call("POST", P.api + "/releases/move", { pin, to, at: at < 0 ? (slot ? slot.units.length : 0) : at });
+  const a = await P.call("POST", P.api + "/releases/move", { pin, to, at: at < 0 ? (slot ? slot.units.length : 0) : at, basis: P.S().releases?.basis });
   if (a.status !== 200) { saving(P, "idle"); P.toast(why(a)); return P.loadReleases(); }
   await Promise.all([P.loadReleases(), P.loadTickets()]);
   saving(P, "saved");
