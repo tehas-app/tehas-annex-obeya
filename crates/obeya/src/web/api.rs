@@ -1394,19 +1394,17 @@ fn live(app: &Arc<App>, who: &Who, f: &str) -> R {
         {
             return;
         }
+        // Nothing more reaches a window whose session ended, signed out in
+        // another window or idle too long.
+        let gone = || app2.fixture().is_none() && !app2.sessions.alive(&who2.id, app2.now());
+        let signed_out = || line(json!({"kind": "signed_out", "error": super::SIGN_IN}));
         let end = tokio::time::Instant::now() + STREAM_LIFE;
         let mut keep = tokio::time::interval(KEEP_ALIVE);
         keep.tick().await;
         loop {
             let out = tokio::select! {
                 () = tokio::time::sleep_until(end) => break,
-                _ = keep.tick() => {
-                    if app2.fixture().is_none() && app2.sessions.get(&who2.id, app2.now()).is_none() {
-                        let _ = tx.send(line(json!({"kind": "signed_out", "error": super::SIGN_IN}))).await;
-                        break;
-                    }
-                    Bytes::from_static(b"\n")
-                }
+                _ = keep.tick() => Bytes::from_static(b"\n"),
                 e = mine.recv() => match e {
                     Ok(e) if e.factory == f2 => {
                         let stop = e.value["kind"] == json!("signed_out");
@@ -1422,7 +1420,7 @@ fn live(app: &Arc<App>, who: &Who, f: &str) -> R {
                 },
                 v = facts.recv() => match v {
                     Ok(v) => {
-                        if v["kind"] == json!("tickets") {
+                        if v["kind"] == json!("tickets") && !gone() {
                             let needs = app2.needs(&who2.login, &f2);
                             if tx.send(line(v)).await.is_err() {
                                 break;
@@ -1436,6 +1434,10 @@ fn live(app: &Arc<App>, who: &Who, f: &str) -> R {
                     Err(_) => break,
                 },
             };
+            if gone() {
+                let _ = tx.send(signed_out()).await;
+                break;
+            }
             if tx.send(out).await.is_err() {
                 break;
             }

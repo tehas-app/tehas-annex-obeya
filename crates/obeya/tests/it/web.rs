@@ -1117,3 +1117,47 @@ fn who_is_asking_prints_no_session() {
     assert!(shown.contains("alice"), "{shown}");
     assert!(!shown.contains("session-id"), "{shown}");
 }
+
+#[test]
+fn an_open_stream_does_not_keep_a_session_alive() {
+    use obeya::session::{IDLE_MS, Sessions};
+    let s = Sessions::default();
+    let id = s.start("alice", "frame", 0).unwrap();
+    assert!(s.alive(&id, IDLE_MS - 1));
+    // Asking whether it is alive did not move its idle clock on.
+    assert!(!s.alive(&id, IDLE_MS));
+    assert!(s.get(&id, IDLE_MS - 1).is_none());
+}
+
+#[tokio::test]
+async fn a_stream_says_nothing_more_once_its_session_ends() {
+    use http_body_util::BodyExt as _;
+    let (w, c) = signed_in().await;
+    let req = hyper::Request::builder()
+        .uri(format!("{F}/live"))
+        .header("cookie", &c)
+        .body(http_body_util::Full::new(bytes::Bytes::new()))
+        .unwrap();
+    let mut body = std::sync::Arc::clone(&w.app).handle(req).await.into_body();
+    let first = body.frame().await.unwrap().unwrap().into_data().unwrap();
+    assert!(String::from_utf8_lossy(&first).contains("hello"));
+    let r = w
+        .call(Method::POST, "/api/signout", Some(json!({})), Some(&c))
+        .await;
+    assert_eq!(r.status, 200);
+    w.app.hub.to_person(
+        "alice",
+        "acme",
+        json!({"kind": "line", "cid": "k7m2q9x4a", "line": {"text": "private words"}}),
+    );
+    let mut said = String::new();
+    while let Ok(Some(Ok(frame))) =
+        tokio::time::timeout(std::time::Duration::from_secs(2), body.frame()).await
+    {
+        if let Ok(d) = frame.into_data() {
+            said.push_str(&String::from_utf8_lossy(&d));
+        }
+    }
+    assert!(!said.contains("private words"), "{said}");
+    assert!(said.contains("signed_out"), "{said}");
+}

@@ -88,6 +88,18 @@ impl Sessions {
         Some(s.clone())
     }
 
+    /// Whether the session of `id` is live, its idle clock left as it is:
+    /// an open stream is not a request, so it does not keep a session
+    /// alive past its idle time.
+    pub fn alive(&self, id: &str, now: i64) -> bool {
+        let mut map = self.lock();
+        let alive = map.get(id).is_some_and(|s| now - s.last < IDLE_MS);
+        if !alive {
+            map.remove(id);
+        }
+        alive
+    }
+
     pub fn end(&self, id: &str) -> Option<Session> {
         self.lock().remove(id)
     }
