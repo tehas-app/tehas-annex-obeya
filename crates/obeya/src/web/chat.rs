@@ -463,15 +463,11 @@ pub(super) async fn press(
         && t.frozen
         && decide::frozen_refuses(&kind)
     {
-        let what = if t.kind == "planning" {
-            "planned"
-        } else {
-            "built"
-        };
         return Err(error(
             StatusCode::CONFLICT,
             &format!(
-                "#{n} is frozen while it is being {what}. Work in progress is never pulled from the production line."
+                "#{n} is frozen while {}. Work in progress is never pulled from the production line.",
+                decide::frozen_while(&t.kind)
             ),
         ));
     }

@@ -32,8 +32,8 @@
 # first view's, a browser still fetches the parts loaded later at once; and
 # it serves the whole business.css (24778 bytes) rather than the picked
 # rules counted here (build.rs).
-page obeya 95404 47934
-total obeya 187068 80133
+page obeya 95502 47934
+total obeya 187195 80133
 lazy account 4046
 lazy acts 23100
 lazy board 21360
@@ -44,4 +44,4 @@ lazy list 15079
 lazy mega 15210
 lazy search 7297
 lazy signin 5062
-lazy ticket 18681
+lazy ticket 18710

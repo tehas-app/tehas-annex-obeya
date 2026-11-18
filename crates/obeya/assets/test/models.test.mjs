@@ -166,6 +166,10 @@ test("ticket: industry's presses in Obeya's words; frozen offers no release", ()
   const fz = ticket({ ...s, view: { ...view, issue: 440, frozen: true, stage: "build" }, cur: { ...s.cur, n: 440, chat: C("c1", "Footer", "ticket", 440) } }, {}, NOW);
   assert.equal(fz.frozen, "built");
   assert.equal(fz.release, null);
+  // Frozen because another ticket of its epic is being built: it says so,
+  // not that it is being built itself.
+  const part = ticket({ ...s, view: { ...view, issue: 425, frozen: true, stage: "queue" }, cur: { ...s.cur, n: 425, chat: C("c1", "Part", "ticket", 425) } }, {}, NOW);
+  assert.equal(part.frozen, "epic");
   const d = ticket(state({ sheet: { kind: "ticket" }, cur: { cid: "c2", n: null, chat: C("c2", "S", "wizard", null, { draft: "open" }), lines: [{ seq: 1, at: NOW, who: "helper", text: "", draft: { kind: "problem", title: "Broken", body: "It breaks.", epic: 415, split: false, subs: [], filed: null } }], missing: false, loading: false, found: null } }), {}, NOW);
   assert.ok(d.draft);
   assert.equal(d.file, "File the ticket");

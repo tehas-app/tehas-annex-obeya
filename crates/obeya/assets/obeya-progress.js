@@ -32,10 +32,10 @@ export function line(stages) {
   return ln;
 }
 
-/** @param {number} n @param {string} word "planned" or "built" @param {string} where where comments can be left */
+/** @param {number} n @param {string} word "planned", "built" or "epic" @param {string} where where comments can be left */
 export function frozen(n, word, where) {
   const fz = icon(el("div", "obeya-frozen"), ICON.snow), tx = el("p");
-  tx.append(el("b", null, "#" + n + " is frozen while it is being " + word + "."), " Comments can be left " + where + " and are answered when the work is done. Work in progress is never pulled from the production line.");
+  tx.append(el("b", null, "#" + n + " is frozen while " + (word === "epic" ? "its epic is being worked on." : "it is being " + word + ".")), " Comments can be left " + where + " and are answered when the work is done. Work in progress is never pulled from the production line.");
   fz.append(tx);
   return fz;
 }

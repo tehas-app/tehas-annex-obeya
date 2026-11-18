@@ -688,6 +688,16 @@ pub const PRESS_KINDS: [&str; 8] = [
     "start", "hold", "release", "top", "retry", "plan", "refine", "answer",
 ];
 
+/// Why a frozen ticket is frozen, as a sentence ends: its own work is being
+/// planned or built, or, when it is frozen as a part, its epic's is.
+pub fn frozen_while(kind: &str) -> &'static str {
+    match kind {
+        "planning" => "it is being planned",
+        "running" | "refreshing" => "it is being built",
+        _ => "its epic is being worked on",
+    }
+}
+
 /// Presses Obeya never offers on a frozen ticket.
 pub fn frozen_refuses(kind: &str) -> bool {
     matches!(kind, "hold" | "release" | "top")

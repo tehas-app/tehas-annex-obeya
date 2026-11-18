@@ -40,7 +40,7 @@ export function model(s, _p, now) {
   }
   if (tk && c && c.kind === "ticket") {
     const v = s.view && s.view.issue === tk.n ? s.view : null, k = v && v.millwright && v.millwright.ask;
-    m.progress = { n: tk.n, stages: stages(v, tk.stage), frozen: tk.frozen ? (tk.stage === "plan" ? "planned" : "built") : null,
+    m.progress = { n: tk.n, stages: stages(v, tk.stage), frozen: tk.frozen ? (tk.stage === "plan" ? "planned" : tk.stage === "build" ? "built" : "epic") : null,
       ask: k ? { question: k.question, options: (k.options || []).map((/** @type {string} */ o) => ({ text: o, busy: !!s.busy["answer:" + tk.n] })) } : null };
   }
   const lastDraft = Math.max(0, ...cur.lines.filter((l) => l.draft).map((l) => l.seq));

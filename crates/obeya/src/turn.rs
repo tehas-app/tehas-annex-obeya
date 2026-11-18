@@ -93,9 +93,9 @@ fn system(
                 decide::state_words(&t.kind),
                 t.release.as_deref().unwrap_or("not known"),
                 if t.frozen {
-                    " It is frozen while it is being planned or built."
+                    format!(" It is frozen while {}.", decide::frozen_while(&t.kind))
                 } else {
-                    ""
+                    String::new()
                 }
             ));
             if !t.parts.is_empty() {

@@ -345,3 +345,14 @@ fn names_are_listed_as_a_sentence_lists_them() {
         "#450, #452 and #453"
     );
 }
+
+#[test]
+fn a_frozen_part_says_its_epic_is_being_worked_on() {
+    assert_eq!(decide::frozen_while("planning"), "it is being planned");
+    assert_eq!(decide::frozen_while("running"), "it is being built");
+    assert_eq!(decide::frozen_while("refreshing"), "it is being built");
+    assert_eq!(
+        decide::frozen_while("queued"),
+        "its epic is being worked on"
+    );
+}
