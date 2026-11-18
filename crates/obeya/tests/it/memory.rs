@@ -2,7 +2,7 @@ use std::os::unix::fs::PermissionsExt as _;
 use std::sync::Arc;
 
 use obeya::memory::{Doc, LocalMemory, Memory, VipuneMemory};
-use obeya::store::Stores;
+use obeya::store::{Chat, Stores};
 
 use crate::common::TestDir;
 
@@ -17,8 +17,52 @@ fn doc(cid: &str, seq: u64, text: &str) -> Doc {
     }
 }
 
+/// The stores, with the chats the tests remember lines of.
 fn stores(dir: &TestDir) -> Arc<Stores> {
-    Arc::new(Stores::open(&dir.path().join("state")).unwrap())
+    let s = Arc::new(Stores::open(&dir.path().join("state")).unwrap());
+    for (login, cid) in [
+        ("alice", "aaaaaaaa1"),
+        ("alice", "aaaaaaaa2"),
+        ("bob", "bbbbbbbb1"),
+    ] {
+        s.person(login).unwrap().add_chat(&chat(cid)).unwrap();
+    }
+    s
+}
+
+fn chat(cid: &str) -> Chat {
+    Chat {
+        cid: cid.to_owned(),
+        factory: "acme".to_owned(),
+        helper: "Puolukka".to_owned(),
+        title: None,
+        kind: "wizard".to_owned(),
+        ticket: None,
+        draft: None,
+        kept: false,
+        filed: None,
+        pinned_at: None,
+        unread: None,
+        at: 1,
+        version: 1,
+    }
+}
+
+#[test]
+fn a_line_of_a_chat_that_is_gone_is_not_remembered() {
+    let dir = TestDir::new();
+    let s = stores(&dir);
+    let m = LocalMemory::new(Arc::clone(&s));
+    assert!(s.remove_chat("alice", "acme", "aaaaaaaa1").unwrap());
+    m.add("alice", &doc("aaaaaaaa1", 3, "kept as it went"))
+        .unwrap();
+    m.add("alice", &doc("aaaaaaaa2", 1, "kept here")).unwrap();
+    let left: i64 = s
+        .person("alice")
+        .unwrap()
+        .with(|db| db.query_row("SELECT COUNT(*) FROM memory", [], |r| r.get(0)))
+        .unwrap();
+    assert_eq!(left, 1);
 }
 
 #[test]

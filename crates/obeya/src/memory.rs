@@ -151,9 +151,13 @@ impl Memory for LocalMemory {
             return Ok(());
         }
         let p = self.stores.person(login)?;
+        // Only while the chat is there: a line kept just before its chat
+        // was removed is not remembered after the removal (AGENTS rule 3).
         p.with(|db| {
             db.execute(
-                "INSERT INTO memory (text, factory, cid, seq, at, who) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                "INSERT INTO memory (text, factory, cid, seq, at, who)
+                 SELECT ?1, ?2, ?3, ?4, ?5, ?6
+                 WHERE EXISTS (SELECT 1 FROM chats WHERE factory = ?2 AND cid = ?3)",
                 params![
                     doc.text,
                     doc.factory,
