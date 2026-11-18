@@ -124,6 +124,25 @@ fn open(path: &Path, steps: &[Step]) -> Result<Connection, OpenError> {
     Ok(db)
 }
 
+/// A person's database. Its memory index deletes for real: without FTS5's
+/// own secure delete, a removed line's words stay in the index's segments
+/// after the row is gone (AGENTS rule 3).
+fn open_person(path: &Path) -> Result<Connection, OpenError> {
+    let db = open(path, &PERSON_STEPS)?;
+    db.execute(
+        "INSERT INTO memory (memory, rank) VALUES ('secure-delete', 1)",
+        [],
+    )
+    .map_err(err)?;
+    Ok(db)
+}
+
+/// Writes the log back into the file and empties it, so words just removed
+/// are not left readable in the write-ahead log.
+fn checkpoint(db: &Connection) -> rusqlite::Result<()> {
+    db.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))
+}
+
 /// Brings a file's schema forward to `steps.len()` in one transaction, so
 /// a failed step leaves the file as it was. A file at a higher version is
 /// refused.
@@ -305,7 +324,7 @@ impl Stores {
         for f in files {
             let path = f.map_err(|e| format!("{}: {e}", people.display()))?.path();
             if path.extension().is_some_and(|x| x == "db") && path.is_file() {
-                open(&path, &PERSON_STEPS)?;
+                open_person(&path)?;
             }
         }
         Ok(Stores {
@@ -324,7 +343,7 @@ impl Stores {
             return Ok(Arc::clone(p));
         }
         let path = self.root.join("people").join(format!("{key}.db"));
-        let conn = open(&path, &PERSON_STEPS).map_err(|e| e.why)?;
+        let conn = open_person(&path).map_err(|e| e.why)?;
         let files = self.root.join("people").join(&key).join("files");
         let p = Arc::new(Person {
             key: key.clone(),
@@ -905,6 +924,7 @@ impl Person {
             )?;
             tx.execute("DELETE FROM memory WHERE cid = ?1", [cid])?;
             tx.commit()?;
+            checkpoint(db)?;
             Ok(n > 0)
         })?;
         for id in ids {
@@ -935,7 +955,10 @@ impl Person {
             tx.commit()?;
             Ok(out)
         })?;
-        self.with(|db| db.execute_batch("VACUUM"))?;
+        self.with(|db| {
+            db.execute_batch("VACUUM")?;
+            checkpoint(db)
+        })?;
         let _ = std::fs::remove_dir_all(&self.files);
         Ok(out)
     }

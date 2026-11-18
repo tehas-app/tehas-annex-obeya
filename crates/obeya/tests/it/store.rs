@@ -157,3 +157,49 @@ fn recent_tickets_keep_fifty() {
     assert_eq!(r.len(), 50);
     assert_eq!(r[0].0, 60);
 }
+
+/// Whether any file of the person's store still holds `word`.
+fn on_disk(dir: &std::path::Path, word: &[u8]) -> Vec<String> {
+    std::fs::read_dir(dir.join("people"))
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .filter(|p| p.is_file())
+        .filter(|p| {
+            std::fs::read(p)
+                .unwrap()
+                .windows(word.len())
+                .any(|w| w == word)
+        })
+        .map(|p| p.display().to_string())
+        .collect()
+}
+
+#[test]
+fn removed_words_are_not_left_in_any_file() {
+    let dir = TestDir::new();
+    let s = Stores::open(dir.path()).unwrap();
+    let p = s.person("alice").unwrap();
+    for (cid, word) in [
+        ("k7m2q9x4a", "quixoticzebrafish"),
+        ("k7m2q9x4b", "wobblyaardvark"),
+    ] {
+        p.add_chat(&chat(cid, "acme")).unwrap();
+        p.append(cid, 5, "person", word, json!({})).unwrap();
+        p.with(|db| {
+            db.execute(
+                "INSERT INTO memory (text, factory, cid, seq, at, who) VALUES (?1, 'acme', ?2, 1, 5, 'person')",
+                [word, cid],
+            )
+        })
+        .unwrap();
+    }
+    assert!(!on_disk(dir.path(), b"quixoticzebrafish").is_empty());
+    assert!(s.remove_chat("alice", "acme", "k7m2q9x4a").unwrap());
+    assert_eq!(
+        on_disk(dir.path(), b"quixoticzebrafish"),
+        Vec::<String>::new()
+    );
+    assert!(!on_disk(dir.path(), b"wobblyaardvark").is_empty());
+    s.clear("alice").unwrap();
+    assert_eq!(on_disk(dir.path(), b"wobblyaardvark"), Vec::<String>::new());
+}
