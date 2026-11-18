@@ -1,4 +1,4 @@
-// Draws the account button and its menu, a native popover.
+// Draws the account menu, a native popover. The page draws its button.
 import { button, el, icon, ICON } from "./obeya-kit.js";
 
 const BYE = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3H3.5v10H6M10 5l3 3-3 3M13 8H6.5" stroke="currentColor" stroke-width="1.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>';
@@ -19,8 +19,6 @@ export function mount(host, { emit }) {
     /** @param {any} m */
     update(m) {
       const first = m.login.slice(0, 1).toUpperCase();
-      user.replaceChildren(el("i", null, first), el("span", "obeya-login", m.login), el("span", "obeya-caret", "▾"));
-      user.setAttribute("aria-label", "Signed in as " + m.login + ". Account menu");
       const head = el("div", "obeya-up-head"), who = el("div");
       who.append(el("b", null, "@" + m.login), el("small", null, "Signed in"));
       head.append(el("i", "obeya-up-av", first), who);

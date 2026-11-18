@@ -2,8 +2,6 @@
 
 /** The stages in order, with the names Tasks gives them. */
 export const STAGES = [["queue", "Queued"], ["plan", "Planning"], ["build", "Running"], ["review", "In review"], ["stop", "Stopped"], ["ship", "Merged"]];
-/** @type {Record<string, string>} */
-export const ABOUT = { queue: "Waiting for a free lane", plan: "A plan is being written", build: "Being built right now", review: "Waiting for a person to merge", stop: "Paused, needs a look", ship: "Finished in this release" };
 /** A stage as a status change names it. @type {Record<string, string>} */
 export const CHANGE = { queue: "In line", plan: "Planning", build: "Production", review: "Review", stop: "Paused", ship: "Shipped" };
 /** @type {Record<string, string>} */
@@ -38,17 +36,11 @@ export function short(at, now) {
   return m < 1 ? "now" : m < 60 ? m + "m" : m < 1440 ? Math.round(m / 60) + " h" : Math.round(m / 1440) + " d";
 }
 
-/** @param {number} k */
-export const ordinal = (k) => k + (k % 10 === 1 && k % 100 !== 11 ? "st" : k % 10 === 2 && k % 100 !== 12 ? "nd" : k % 10 === 3 && k % 100 !== 13 ? "rd" : "th");
-
 /** "0.9" of "0.9 Ripeä Ilves". @param {string | null | undefined} title */
 export const minor = (title) => String(title || "").split(" ")[0];
 
 /** @param {number} b */
 export const sizeOf = (b) => (b < 1024 ? b + " B" : b < 1048576 ? Math.round(b / 1024) + " KB" : (b / 1048576).toFixed(1) + " MB");
-
-/** @param {string} t @param {number} n */
-export const cut = (t, n) => (t.length > n ? t.slice(0, n - 1) + "…" : t);
 
 /** @typedef {{ cid: string, helper: string, title: string | null, kind: string, ticket: number | null, draft: string, filed: number | null }} ChatLike */
 
@@ -72,3 +64,6 @@ export function segs(ts) {
   return [["obeya-s-ship", by(["ship"]), "finished"], ["obeya-s-build", by(["plan", "build", "review"]), "in progress"],
     ["obeya-s-queue", by(["queue"]), "in line"], ["obeya-s-stop", by(["stop"]), "waiting on someone"]];
 }
+
+/** Where a command comes from. @param {any} c @param {string} login */
+export const source = (c, login) => (c.builtin ? "built in" : !c.by || c.by === login ? (c.shared ? "yours, shared" : "yours") : "from @" + c.by + (c.cid ? " · chat #" + c.cid : ""));

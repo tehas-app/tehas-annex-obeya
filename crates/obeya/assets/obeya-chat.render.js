@@ -1,10 +1,11 @@
 // Draws the chat. Lines are kept by their number and drawn again only when
 // they change, so a press in one line never redraws the others. Markdown
-// arrives rendered and escaped; copy buttons are added by walking it.
-import { button, busy, copier, copy, el, epicId, face, icon, skeleton, ICON } from "./obeya-kit.js";
+// arrives rendered and escaped; copy buttons are added by walking it. A new
+// line from the helper or the factory in the chat in view is also said in
+// a polite live region. The draft card loads the first time one is drawn.
+import { button, busy, copier, el, face, md, skeleton } from "./obeya-kit.js";
 import { sizeOf } from "./obeya-text.js";
 import { frozen, line } from "./obeya-progress.js";
-import { draft } from "./obeya-draft.js";
 import { hello } from "./obeya-hello.js";
 import { topic } from "./obeya-topic.js";
 
@@ -12,18 +13,14 @@ import { topic } from "./obeya-topic.js";
 export function mount(host, { emit }) {
   /** @param {string} id */
   const $ = (id) => /** @type {HTMLElement} */ (host.querySelector("#" + id));
-  const head = $("obeya-topic"), progress = $("obeya-progress"), stream = $("obeya-stream"), thinking = $("obeya-thinking");
+  const head = $("obeya-topic"), progress = $("obeya-progress"), stream = $("obeya-stream"), thinking = $("obeya-thinking"), said = $("obeya-said");
   const inner = el("div", "obeya-inner");
   /** @type {Map<string, { json: string, node: HTMLElement }>} */
   const kept = new Map();
-  let mode = "", found = /** @type {number | null} */ (null);
+  let mode = "", found = /** @type {number | null} */ (null), cid = "", last = /** @type {any} */ (null);
+  /** @type {typeof import("./obeya-draft.js") | null} */
+  let drafts = null;
 
-  /** @param {string} html @param {string} cls */
-  const md = (html, cls) => {
-    const d = el("div", cls);
-    d.innerHTML = html;
-    return d;
-  };
   /** @param {HTMLElement} m @param {string} text */
   const copies = (m, text) => {
     for (const pre of m.querySelectorAll("pre")) pre.append(copier("obeya-code-copy", "Copy this code", () => (pre.querySelector("code") || pre).textContent || ""));
@@ -77,7 +74,11 @@ export function mount(host, { emit }) {
       c.append(b);
       wrap.append(c);
     }
-    if (v.draft) wrap.append(draft(v.seq, v.draft, emit));
+    if (v.draft && drafts) wrap.append(drafts.draft(v.seq, v.draft, emit));
+    else if (v.draft) {
+      wrap.append(skeleton(3));
+      import("./obeya-draft.js").then((x) => { drafts = x; kept.clear(); inner.replaceChildren(); if (last) view.update(last); });
+    }
     return wrap;
   }
   /** @param {any} p */
@@ -99,15 +100,18 @@ export function mount(host, { emit }) {
     acts.hidden = !p.frozen && !p.ask;
     progress.append(inn, acts);
   }
-  return {
+  const view = {
     /** @param {any} m */
     update(m) {
+      last = m;
       topic(head, m, emit);
       drawProgress(m.progress);
       thinking.hidden = !m.busy;
       host.setAttribute("aria-busy", String(m.mode === "loading"));
-      if (m.mode !== mode || m.mode !== "chat") { kept.clear(); inner.replaceChildren(); }
+      const fresh = m.mode !== mode || m.mode !== "chat" || m.cid !== cid;
+      if (fresh) { kept.clear(); inner.replaceChildren(); }
       mode = m.mode;
+      cid = m.cid;
       if (m.mode === "hello") return stream.replaceChildren(hello(m.hello, emit));
       if (m.mode === "loading") return stream.replaceChildren(skeleton(4, "obeya-tall"));
       if (m.mode === "missing") {
@@ -133,7 +137,11 @@ export function mount(host, { emit }) {
           let k = kept.get(key);
           if (!k || k.json !== json) {
             const node = x.day && !x.who ? el("div", "obeya-day", x.day) : row(x);
-            if (k) k.node.replaceWith(node); else added = true;
+            if (k) k.node.replaceWith(node);
+            else {
+              added = true;
+              if (!fresh && x.who && x.who !== "person" && said) said.textContent = (x.who === "note" ? "" : m.helper + ": ") + x.text.replace(/[*_`>]|^#+ /gm, "");
+            }
             k = { json, node };
             kept.set(key, k);
           }
@@ -154,4 +162,5 @@ export function mount(host, { emit }) {
       found = m.found;
     },
   };
+  return view;
 }

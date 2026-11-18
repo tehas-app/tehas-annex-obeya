@@ -39,29 +39,3 @@ export function frozen(n, word, where) {
   fz.append(tx);
   return fz;
 }
-
-/** One part of a progress row, as industry's progress gives it. @param {any} p */
-function part(p) {
-  const s = el("span");
-  if (p.kind === "what") s.append(el("span", "obeya-what", p.text));
-  else if (p.kind === "value") s.append(p.pre || "", el("b", null, String(p.value)), p.post || "");
-  else if (p.kind === "link") { const a = el("a", null, p.text); a.href = p.href; a.target = "_blank"; a.rel = "noopener noreferrer"; s.append(p.pre || "", a, p.post || ""); }
-  else if (p.kind === "issues") s.append(p.pre || "", (p.issues || []).map((/** @type {number} */ n) => "#" + n).join(", ") + (p.more ? " and " + p.more + " more" : ""));
-  else if (p.kind === "tokens") s.append(el("b", null, String(p.count)), " tokens");
-  else if (p.kind === "round") s.append("round ", el("b", null, p.at + " of " + p.limit));
-  else if (p.kind === "took") s.append(p.pre || "", el("b", null, Math.max(1, Math.round(p.seconds / 60)) + " min"));
-  else s.append((p.pre || "") + (p.text || ""));
-  return s;
-}
-
-/** The box under the stages: what is happening now, in industry's parts. @param {{ tone: string, rows: any[][], ticks: { at: number, total: number } | null }} d */
-export function detail(d) {
-  const box = el("div", "obeya-detail obeya-" + d.tone);
-  for (const row of d.rows) { const dl = el("div", "obeya-dl"); dl.append(...row.map(part)); box.append(dl); }
-  if (d.ticks) {
-    const tk = el("div", "obeya-ticks");
-    for (let i = 1; i <= d.ticks.total; i++) tk.append(el("i", i < d.ticks.at ? "obeya-d" : i === d.ticks.at ? "obeya-n" : ""));
-    box.append(tk);
-  }
-  return box;
-}

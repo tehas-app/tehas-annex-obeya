@@ -3,7 +3,8 @@
 // one-use code it posts back, from that origin and that pop-up alone, is
 // traded for a session with the verifier. SHA-256 is computed here, since
 // crypto.subtle is missing on a page served over plain http, as industry's
-// wizard page does.
+// wizard page does. Loaded when the page is signed out.
+import { button, el, face } from "./obeya-kit.js";
 
 /** @type {number[]} */
 const K = [];
@@ -76,4 +77,31 @@ export function signIn(w, landing, trade) {
     const stop = () => { w.clearInterval(watch); w.removeEventListener("message", take); };
     w.addEventListener("message", take);
   });
+}
+
+/**
+ * The card that asks for a sign-in, over the page; it keeps the address, and
+ * the page starts again behind it once the session is there.
+ * @param {any} P the page's context @param {string} text the server's sentence
+ */
+export function card(P, text) {
+  const box = el("div", "obeya-signed-out"), inner = el("div"), msg = el("p");
+  msg.setAttribute("role", "status");
+  const go = button("obeya-btn obeya-primary", "Sign in", async () => {
+    go.disabled = true;
+    go.setAttribute("aria-busy", "true");
+    const ok = await signIn(P.w, P.landing, async (code, verifier) => (await P.call("POST", "/api/session", { code, verifier })).status === 200);
+    go.disabled = false;
+    go.removeAttribute("aria-busy");
+    if (!ok) { msg.textContent = "The sign-in did not finish. Allow pop-ups for this page, then press Sign in again."; return; }
+    box.remove();
+    P.set({ phase: "loading" });
+    P.boot();
+  });
+  // The server's sentence may already say the chats are kept.
+  const head = (text || "Sign in to carry on.").replace(/\s*Your chats are kept\.\s*$/, "") || "Sign in to carry on.";
+  inner.append(face("obeya-hello-face"), el("h1", null, head), el("p", null, "Your chats are kept."), go, msg);
+  box.append(inner);
+  P.body.append(box);
+  go.focus();
 }

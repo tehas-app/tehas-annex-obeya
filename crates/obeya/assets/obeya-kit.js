@@ -1,7 +1,9 @@
 // What every part of the page draws with: elements, the busy signs, the
-// placeholders, copying, the few icons, and the island element. Follows
-// tehas-industry's workshop kit (kit.js) and chat.js's copying. Text from
-// the tracker, a model or a person is only ever set as text here.
+// placeholders, copying, the few icons, the island element, and the
+// stylesheets of the parts loaded later. Follows tehas-industry's workshop
+// kit (kit.js) and chat.js's copying. Text from the tracker, a model or a
+// person is only ever set as text here, or as Markdown the one renderer
+// has escaped.
 
 /** @type {Document} */
 let D;
@@ -17,6 +19,16 @@ export function el(tag, cls, text) {
   const e = D.createElement(tag);
   if (cls) e.className = cls;
   if (text != null) e.textContent = text;
+  return e;
+}
+
+/**
+ * Markdown the one renderer made, escaped there, in an element.
+ * @param {string} html @param {string} cls
+ */
+export function md(html, cls) {
+  const e = el("div", cls);
+  e.innerHTML = html;
   return e;
 }
 
@@ -115,9 +127,11 @@ export function mini(segs) {
  * @param {string} name
  * @param {(s: any, props: DOMStringMap, now: number) => any} model
  * @param {(host: HTMLElement, ctx: Ctx) => View} mount
+ * @param {boolean} [styled] it has its own stylesheet, `<name>.css`
  */
-export function island(w, store, name, model, mount) {
+export function island(w, store, name, model, mount, styled) {
   if (w.customElements.get(name)) return;
+  if (styled) css(name);
   w.customElements.define(name, class extends w.HTMLElement {
     connectedCallback() {
       /** @type {Ctx} */
@@ -137,16 +151,27 @@ export function island(w, store, name, model, mount) {
   });
 }
 
+/**
+ * Links a stylesheet of a part loaded later, once. Until it applies, the
+ * part stays hidden (obeya.css), so it never shows unstyled.
+ * @param {string} name
+ */
+export function css(name) {
+  if (D.querySelector('link[data-obeya-css="' + name + '"]')) return;
+  const l = el("link");
+  l.rel = "stylesheet";
+  l.href = new URL(name + ".css", import.meta.url).href;
+  l.dataset.obeyaCss = name;
+  D.head.append(l);
+}
+
 /** Icons, drawn with currentColor; trusted constants. */
 export const ICON = {
   pin: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 2h4l-.6 4.2L12 8.5v1H8.6V14L8 14.6 7.4 14V9.5H4v-1l2.6-2.3z" fill="currentColor"/></svg>',
   bin: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.6 8.5h5.8l.6-8.5M7 7v4M9 7v4" stroke="currentColor" stroke-width="1.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>',
   snow: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.5v13M2.4 4.75l11.2 6.5M2.4 11.25l11.2-6.5M6 2.8 8 4.5l2-1.7M6 13.2l2-1.7 2 1.7" stroke="currentColor" stroke-width="1.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>',
   stack: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2 14 5 8 8 2 5z" fill="currentColor"/><path d="M2.5 8 8 11l5.5-3M2.5 11 8 14l5.5-3" stroke="currentColor" stroke-width="1.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>',
-  anchor: '<svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="3.5" r="1.6" stroke="currentColor" stroke-width="1.4" fill="none"/><path d="M8 5.1V14M5 8h6M2.8 10.2c.6 2.2 2.7 3.8 5.2 3.8s4.6-1.6 5.2-3.8" stroke="currentColor" stroke-width="1.4" fill="none" stroke-linecap="round"/></svg>',
   bell: '<svg class="obeya-bell" viewBox="0 0 20 20" aria-hidden="true"><path d="M5 14V9a5 5 0 0 1 10 0v5l1.5 1.5h-13zM8.5 17.5h3" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linejoin="round" stroke-linecap="round"/></svg>',
-  wand: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 13 10 6M9 3.5V2M12.5 7H14M11.5 4.5l1-1M5.5 2.5l.5 1.5 1.5.5-1.5.5-.5 1.5L5 5l-1.5-.5L5 4z" stroke="currentColor" stroke-width="1.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>',
-  out: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M9 2.5h4.5V7M13.5 2.5 7.5 8.5M12 9.5v3.5a.5.5 0 0 1-.5.5h-8a.5.5 0 0 1-.5-.5v-8a.5.5 0 0 1 .5-.5H7" stroke="currentColor" stroke-width="1.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>',
 };
 
 /** An epic's number wears a stack, so a group never reads as one ticket. @param {number} n @param {string} [cls] */

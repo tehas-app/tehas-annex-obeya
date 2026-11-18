@@ -1,10 +1,7 @@
 // The message box's model: what it asks for, and what autocomplete offers.
 // Another person's chat is never offered: only the person's own are here.
-import { chatTitle, words } from "./obeya-text.js";
+import { chatTitle, source, words } from "./obeya-text.js";
 import { ticketOf } from "./obeya-store.js";
-
-/** Where a command comes from. @param {any} c @param {string} login */
-export const source = (c, login) => (c.builtin ? "built in" : !c.by || c.by === login ? (c.shared ? "yours, shared" : "yours") : "from @" + c.by + (c.cid ? " · chat #" + c.cid : ""));
 
 /** @param {import("./obeya-store.js").State} s */
 export function model(s) {

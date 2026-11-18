@@ -3,9 +3,13 @@
    corner is the theme's token; Obeya's own properties are --obeya-. Light
    only. The theme stops all motion; the busy signs and the reminder shake
    come back here, each with its reduced-motion rule, since an !important in
-   a layer beats the theme's unlayered one. Ported from prototype/index.html. */
+   a layer beats the theme's unlayered one. Ported from prototype/index.html.
+   This is the first view's look; each part loaded later links its own,
+   obeya-<part>.css, in the same layers. */
 @layer theme, base, kit, page;
+
 @layer kit {
+  .obeya-sr { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap }
   button { font: inherit; color: inherit }
   :focus-visible { outline: var(--focus); outline-offset: 2px }
   code { font: 0.92em var(--font-code); background: var(--surface-quiet); border: var(--edge) solid var(--rule); border-radius: 4px; padding: 0 5px }
@@ -38,16 +42,8 @@
   .obeya-btn.obeya-danger:hover { color: var(--text-on-good); filter: brightness(1.06) }
   .obeya-mini { display: flex; width: 54px; height: 6px; border-radius: 99px; overflow: hidden; background: var(--rule); gap: 1px }
   .obeya-mini i { display: block; height: 100%; background: var(--obeya-c) }
-  a.obeya-btn { text-decoration: none; color: var(--text) }
   .obeya-mini.obeya-big { width: auto; height: 8px; margin: 8px 6px 4px }
-  .obeya-btn.obeya-anchor { display: inline-flex; align-items: center; gap: 7px }
-  .obeya-btn.obeya-anchor svg { width: 14px; height: 14px }
-  .obeya-btn.obeya-anchor.obeya-on { background: var(--accent); border-color: transparent; color: var(--text-cool); font-weight: 600 }
-  .obeya-mini.obeya-ms-bar { margin: 10px 0 14px }
-  .obeya-btn.obeya-auto { display: inline-flex; align-items: center; gap: 7px; align-self: center; margin-right: 6px; background: var(--stage-proto-soft); border-color: transparent; color: var(--stage-proto); font-weight: 600 }
-  .obeya-btn.obeya-auto svg { width: 15px; height: 15px }
-  .obeya-btn.obeya-auto:hover { border-color: var(--stage-proto); color: var(--stage-proto) }
-  .obeya-btn.obeya-auto:disabled { opacity: 0.5; cursor: default }
+  a.obeya-btn { text-decoration: none; color: var(--text) }
   button[aria-busy="true"] { cursor: progress }
   button[aria-busy="true"]:disabled { opacity: 0.85; cursor: progress }
   button[aria-busy="true"]::after { content: ""; display: inline-block; width: 0.8em; height: 0.8em; margin-left: 0.5em; vertical-align: -0.1em; box-sizing: border-box; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: busy-turn 0.7s linear infinite !important }
@@ -57,37 +53,32 @@
   .obeya-skel:nth-child(3n) { width: 68% }
   .obeya-skel:nth-child(3n + 1) { width: 88% }
   .obeya-skel-wrap.obeya-tall .obeya-skel { height: 56px; border-radius: 12px; width: 100% }
-  .obeya-skel-wrap.obeya-head-skel .obeya-skel { height: 22px; width: 220px; margin-bottom: 14px }
-  .obeya-skel-wrap.obeya-list-skel { padding: 18px 28px }
   @keyframes skel-pulse { 0%, 100% { opacity: 0.5 } 50% { opacity: 1 } }
-  .obeya-row .obeya-spin, .obeya-searching::before { flex: none; display: inline-block; width: 12px; height: 12px; margin-top: 4px; box-sizing: border-box; border: 2px solid var(--good); border-right-color: transparent; border-radius: 50%; animation: busy-turn 0.8s linear infinite !important }
-  .obeya-searching { display: flex; align-items: center; gap: 10px; padding: 16px 12px; font-size: 13px; color: var(--text-faint) }
-  .obeya-searching::before { content: ""; margin-top: 0 }
-  .obeya-save-state.obeya-saving::before { content: ""; display: inline-block; width: 10px; height: 10px; margin-right: 8px; box-sizing: border-box; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: busy-turn 0.7s linear infinite !important }
+  .obeya-row .obeya-spin { flex: none; display: inline-block; width: 12px; height: 12px; margin-top: 4px; box-sizing: border-box; border: 2px solid var(--good); border-right-color: transparent; border-radius: 50%; animation: busy-turn 0.8s linear infinite !important }
+  /* With no motion asked for, the busy signs stand still. In this layer, as
+     an !important in an earlier layer wins over one in a later layer. */
+  @media (prefers-reduced-motion: reduce) {
+    .obeya-dots i { animation: none !important; opacity: 0.6 }
+    button[aria-busy="true"]::after, .obeya-skel, .obeya-row .obeya-spin { animation: none !important }
+  }
 }
 @layer page {
+  /* A part loaded later stays hidden until its own stylesheet shows it. */
+  :where(obeya-mega, obeya-dock, obeya-list, obeya-ticket, obeya-board, obeya-commands, #obeya-results, #obeya-user-pop, .obeya-draft) { visibility: hidden }
   *, *::before, *::after { animation: none !important; transition: none !important; box-sizing: border-box }
   html, body { margin: 0; height: 100%; background: var(--field); color: var(--text); font: 14px/1.5 var(--font); -webkit-font-smoothing: antialiased }
-  h1, h2, h3, p { margin: 0 }
   body { display: grid; grid-template-rows: auto auto minmax(0, 1fr) auto }
   .topbar { grid-row: 1 }
-  .obeya-dock { grid-row: 2 }
   .obeya-page { grid-row: 3 }
   body > .foot { grid-row: 4 }
-  .foot { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px 24px; border-top: var(--edge) solid var(--rule); color: var(--text-faint); font-size: max(var(--type-small), 12px) }
   .foot a { text-underline-offset: 3px }
   .foot.slim { margin: 0 clamp(16px, 2.4vw, 32px); padding-block: 0; height: var(--obeya-foot-slim); line-height: calc(var(--obeya-foot-slim) - var(--edge)) }
-  .topbar { display: flex; align-items: center; gap: 36px; min-height: 64px; padding: 0 28px; background: var(--bar); color: var(--bar-text); box-shadow: var(--stripe) }
+  .topbar { display: flex; align-items: center; gap: 36px; min-height: 64px; padding: 0 28px }
   .mark { display: flex; align-items: center; gap: 12px; white-space: nowrap }
   .mark .obeya-logo { width: 44px; height: 44px; flex: none }
-  .mark .obeya-wordmark { width: auto; height: 26px; flex: none }
+  .mark .obeya-wordmark { width: auto; height: 28px; flex: none }
   .mark small { font-size: var(--type-small); line-height: 1; letter-spacing: 0.16em; text-transform: uppercase; color: var(--text-quiet) }
   .mark .obeya-period { color: var(--good) }
-  .obeya-stage { display: inline-flex; align-items: center; gap: 9px; padding: 6px 14px 6px 10px; border: var(--edge) solid transparent; border-radius: 99px; background: var(--obeya-c-soft); cursor: pointer; white-space: nowrap; font-size: 13px; font-weight: 500; color: var(--text-quiet) }
-  .obeya-stage b { min-width: 22px; padding: 0 6px; border-radius: 99px; background: var(--surface); color: var(--obeya-c); font-weight: 700; text-align: center; font-variant-numeric: tabular-nums }
-  .obeya-stage .obeya-dot { box-shadow: none }
-  .obeya-stage:hover { border-color: color-mix(in srgb, var(--obeya-c) 35%, transparent); color: var(--text) }
-  .obeya-join { flex: 0 1 40px; min-width: 14px; height: 0; border-top: 2px dotted var(--line) }
   .obeya-row { display: flex; align-items: center; gap: 11px; width: 100%; padding: 9px 12px; border: 0; border-radius: 12px; background: none; text-align: left; cursor: pointer }
   .obeya-row:hover { background: var(--surface); box-shadow: var(--shadow-card) }
   .obeya-row[aria-current="true"] { background: var(--accent); box-shadow: none }
@@ -97,7 +88,6 @@
   .obeya-row.obeya-listed .obeya-m, .obeya-row.obeya-listed .obeya-x { margin-top: 1px }
   .obeya-id { flex: none; width: 46px; font: 500 12px/1.65 var(--font-code); color: var(--obeya-c, var(--text-cool)); white-space: nowrap }
   .obeya-id.obeya-chip { width: auto; min-width: 46px; font: 600 10px/1.4 var(--font); letter-spacing: 0.06em; text-transform: uppercase; text-align: center; padding: 2px 0; margin-top: 1px; border-radius: 99px; background: var(--obeya-c-soft, var(--surface-quiet)) }
-  .obeya-hit .obeya-snip .obeya-num { margin-right: 8px }
   .obeya-row .obeya-sub { display: block; font-size: 11px; color: var(--text-faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
   .obeya-row .obeya-m { flex: none; font-size: 12px; color: var(--text-faint); font-variant-numeric: tabular-nums }
   .obeya-page { display: grid; grid-template-columns: 300px minmax(0, 1fr); min-height: 0 }
@@ -142,6 +132,7 @@
   .obeya-day { display: flex; align-items: center; gap: 14px; font-size: 11px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--text-faint) }
   .obeya-day::before, .obeya-day::after { content: ""; flex: 1; border-top: var(--edge) dashed var(--line) }
   .obeya-say { display: flex; gap: 12px; align-items: flex-end; max-width: 88% }
+  .obeya-say .obeya-msg { min-width: 0 }
   .obeya-say.obeya-bot { align-self: flex-start }
   .obeya-face { flex: none; width: 34px; height: 34px }
   .obeya-msg { padding: 13px 17px; border-radius: 20px; font-size: 15px; line-height: 1.6; overflow-wrap: anywhere }
@@ -157,27 +148,7 @@
   .obeya-choice:hover { border-color: var(--good); color: var(--text-cool); background: var(--accent-soft) }
   .obeya-choice.obeya-press { border-color: var(--good); color: var(--text-cool); font-weight: 600 }
   .obeya-choice:disabled { opacity: 0.45; cursor: default; box-shadow: none }
-  .obeya-draft { margin-left: 46px; background: var(--surface); border: var(--frame); border-radius: 20px; box-shadow: var(--shadow-card-up); overflow: hidden }
-  .obeya-draft-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 20px; border-bottom: var(--edge) dashed var(--line); font-size: 12px; color: var(--text-faint) }
-  .obeya-draft-body { padding: 18px 20px; display: grid; gap: 8px }
-  .obeya-draft-body h3 { font-size: 18px; font-weight: 600; letter-spacing: -0.02em }
-  .obeya-draft-body p { color: var(--text-quiet) }
-  .obeya-split { margin: 0 20px 18px; padding: 14px 16px; border-radius: 14px; background: var(--stage-proto-soft) }
-  .obeya-split-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; font-size: 14px }
-  .obeya-split-head b { font-weight: 600; color: var(--stage-proto) }
-  .obeya-link { border: 0; background: none; padding: 0; font-size: 12px; color: var(--text-quiet); text-decoration: underline; text-underline-offset: 3px; cursor: pointer }
-  .obeya-link:hover { color: var(--text) }
-  .obeya-split-why { margin-top: 4px; font-size: 13px; color: var(--text-quiet) }
-  .obeya-subs { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 6px }
-  .obeya-subs label { display: flex; align-items: center; gap: 10px; padding: 8px 12px; border-radius: 10px; background: var(--surface); cursor: pointer; font-size: 14px }
-  .obeya-subs input { accent-color: var(--good); width: 16px; height: 16px; margin: 0 }
-  .obeya-sub-n { flex: none; width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; font-size: 11px; font-weight: 700; color: var(--stage-proto); background: var(--stage-proto-soft) }
-  .obeya-subs .obeya-off { color: var(--text-faint); text-decoration: line-through }
-  .obeya-draft-foot { display: flex; flex-wrap: wrap; gap: 10px; padding: 14px 20px 18px; border-top: var(--edge) solid var(--rule); background: var(--surface-quiet) }
   .obeya-thinking { display: flex; align-items: center; gap: 10px; width: 100%; padding: 0 max(clamp(20px, 3.5vw, 48px), calc((100% - 760px) / 2)) 10px; background: var(--surface-quiet); font-size: 13px; color: var(--text-quiet) }
-  @media (prefers-reduced-motion: reduce) {
-    .obeya-dots i { animation: none !important; opacity: 0.6 }
-  }
   .obeya-composer { padding: 16px clamp(20px, 3.5vw, 48px) 18px; background: var(--surface); border-top: var(--edge) solid var(--rule) }
   .obeya-box { max-width: 760px; margin: 0 auto; display: flex; align-items: flex-end; gap: 12px; padding: 12px 12px 12px 20px; border: var(--frame); border-radius: 22px; background: var(--field) }
   .obeya-box:focus-within { border-color: var(--good); background: var(--surface); box-shadow: var(--ring) }
@@ -191,30 +162,6 @@
   dialog.obeya-list { width: min(920px, calc(100vw - 32px)); max-height: min(720px, calc(100dvh - 48px)); padding: 0; border: var(--frame); border-radius: 24px; background: var(--surface); color: var(--text); box-shadow: var(--shadow-card-up) }
   dialog.obeya-list[open] { display: flex; flex-direction: column }
   dialog.obeya-list::backdrop { background: rgb(15 21 18 / 0.35) }
-  .obeya-list-head { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; padding: 22px 28px 18px; border-bottom: var(--edge) solid var(--rule) }
-  .obeya-list-head h2 { flex: 1; font-size: 20px; font-weight: 700; letter-spacing: -0.03em }
-  .obeya-list-head h2 small { display: block; margin-top: 2px; font-size: 13px; font-weight: 400; letter-spacing: 0; color: var(--text-faint) }
-  .obeya-list-head input { width: 220px; font: inherit; padding: 8px 14px; border: var(--frame); border-radius: 99px; background: var(--field); color: var(--text) }
-  .obeya-list-head input:focus-visible { outline: 0; border-color: var(--good); box-shadow: var(--ring) }
-  .obeya-list-body { overflow: auto }
-  .obeya-list-body table { width: 100%; border-collapse: collapse }
-  .obeya-list-body th { position: sticky; top: 0; z-index: 1; background: var(--surface); text-align: left; padding: 0; border-bottom: var(--edge) solid var(--rule) }
-  .obeya-list-body th button { width: 100%; display: flex; align-items: center; gap: 6px; padding: 12px 18px; border: 0; background: none; cursor: pointer; text-align: left; font-size: var(--type-small); font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--text-faint); white-space: nowrap }
-  .obeya-list-body th button:hover { color: var(--text) }
-  .obeya-list-body th[aria-sort] button { color: var(--text-cool) }
-  .obeya-list-body th[aria-sort="ascending"] button::after { content: "\25B2"; font-size: 9px }
-  .obeya-list-body th[aria-sort="descending"] button::after { content: "\25BC"; font-size: 9px }
-  .obeya-list-body td { padding: 13px 18px; border-bottom: var(--edge) solid var(--rule); font-size: 13px; vertical-align: middle }
-  .obeya-list-body th:first-child button, .obeya-list-body td:first-child { padding-left: 28px }
-  .obeya-list-body th:last-child button, .obeya-list-body td:last-child { padding-right: 28px }
-  .obeya-list-body tbody tr { cursor: pointer }
-  .obeya-list-body tbody tr:hover td { background: var(--surface-quiet) }
-  .obeya-list-body tr[aria-current="true"] td { background: var(--accent) }
-  .obeya-list-body td.obeya-num, .obeya-list-body td.obeya-n { font-variant-numeric: tabular-nums; white-space: nowrap }
-  .obeya-list-body td.obeya-n { color: var(--text-quiet) }
-  .obeya-list-body .obeya-tag { display: inline-block }
-  .obeya-list-foot { padding: 12px 28px; border-top: var(--edge) solid var(--rule); font-size: 12px; color: var(--text-faint) }
-  .obeya-list-none { padding: 24px 28px; color: var(--text-faint) }
   .obeya-user { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 500; color: var(--bar-text); white-space: nowrap }
   .obeya-user i { width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; font-style: normal; font-size: 12px; font-weight: 700; background: var(--stage-proto-soft); color: var(--stage-proto) }
   .obeya-mention { color: var(--text-cool); font-weight: 600 }
@@ -254,19 +201,6 @@
   .obeya-sn.obeya-skip b, .obeya-sn.obeya-skip small, .obeya-sn.obeya-todo b { color: var(--text-faint); font-weight: 500 }
   .obeya-sn.obeya-stop b { color: var(--stage-stop) }
   .obeya-sn.obeya-wait b { color: var(--stage-review) }
-  .obeya-detail { --obeya-c: var(--stage-line); --obeya-c-soft: var(--stage-line-soft); margin-top: 16px; padding: 12px 16px; border-radius: 14px; background: var(--obeya-c-soft); border: 1.5px solid color-mix(in srgb, var(--obeya-c) 40%, transparent); display: grid; gap: 8px }
-  .obeya-detail.obeya-plan { --obeya-c: var(--stage-proto); --obeya-c-soft: var(--stage-proto-soft) }
-  .obeya-detail.obeya-prod { --obeya-c: var(--stage-build); --obeya-c-soft: var(--stage-build-soft) }
-  .obeya-detail.obeya-review { --obeya-c: var(--stage-review); --obeya-c-soft: var(--stage-review-soft) }
-  .obeya-detail.obeya-stop { --obeya-c: var(--stage-stop); --obeya-c-soft: var(--stage-stop-soft) }
-  .obeya-detail.obeya-ship { --obeya-c: var(--stage-ship); --obeya-c-soft: var(--stage-ship-soft) }
-  .obeya-dl { display: flex; flex-wrap: wrap; gap: 4px 18px; align-items: baseline; font-size: 13px; color: var(--text-quiet) }
-  .obeya-dl .obeya-what { font-weight: 600; font-size: 14px; color: var(--obeya-c) }
-  .obeya-dl b { color: var(--text); font-weight: 600 }
-  .obeya-ticks { display: flex; gap: 3px }
-  .obeya-ticks i { flex: 1; height: 6px; border-radius: 3px; background: color-mix(in srgb, var(--obeya-c) 18%, var(--surface)) }
-  .obeya-ticks i.obeya-d { background: var(--obeya-c); opacity: 0.55 }
-  .obeya-ticks i.obeya-n { background: var(--obeya-c) }
   @media (max-width: 700px) {
     .obeya-sn small { display: none }
     .obeya-sn b { font-size: 11px }
@@ -285,31 +219,11 @@
   .obeya-sheet-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; font-size: 13px; color: var(--text-faint) }
   .obeya-sheet-meta .obeya-mention { font-weight: 600 }
   .obeya-sheet-body { overflow: auto; padding: 8px 28px 24px }
-  .obeya-sheet-sec { padding-top: 22px }
-  .obeya-sheet-sec + .obeya-sheet-sec { margin-top: 22px; border-top: var(--edge) solid var(--rule) }
-  .obeya-sheet-sec > h3 { margin: 0 0 12px; font-size: var(--type-small); font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; color: var(--text-faint) }
-  .obeya-sheet-text { font-size: 15px; line-height: 1.65 }
-  .obeya-sheet-text h4 { margin: 14px 0 4px; font-size: 14px; font-weight: 600 }
-  .obeya-sheet-text h4:first-child { margin-top: 0 }
-  .obeya-sheet-text p, .obeya-sheet-text ul { margin: 0 }
-  .obeya-sheet-text ul { padding-left: 22px }
   .obeya-sheet .obeya-progress { padding: 0; border: 0; background: none }
-  .obeya-comments { display: grid; gap: 16px }
-  .obeya-comment { display: flex; gap: 12px }
   .obeya-av { flex: none; width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; font-size: 13px; font-weight: 700; background: var(--stage-proto-soft); color: var(--stage-proto) }
   .obeya-av.obeya-factory { border-radius: 10px; background: var(--accent); color: var(--text-cool) }
-  .obeya-comment-box { flex: 1; min-width: 0; border: var(--frame); border-radius: 14px; overflow: hidden }
-  .obeya-comment-head { display: flex; gap: 8px; align-items: baseline; padding: 8px 14px; background: var(--surface-quiet); border-bottom: var(--edge) solid var(--rule); font-size: 12px; color: var(--text-faint) }
-  .obeya-comment-head b { color: var(--text); font-weight: 600 }
-  .obeya-comment-text { padding: 10px 14px 12px; font-size: 14px; line-height: 1.6 }
   .obeya-no-comments { font-size: 14px; color: var(--text-faint) }
-  .obeya-parts-list { display: grid; gap: 2px }
-  .obeya-parts-list .obeya-row { cursor: default }
-  .obeya-parts-list .obeya-row:hover { background: none; box-shadow: none }
   .obeya-sheet-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 16px 28px; border-top: var(--edge) solid var(--rule); background: var(--surface-quiet); border-radius: 0 0 24px 24px }
-  .obeya-sheet-foot .obeya-gh { display: inline-flex; align-items: center; gap: 8px; margin-right: auto; font-size: 13px; font-weight: 500; color: var(--text-cool); text-decoration: none }
-  .obeya-sheet-foot .obeya-gh:hover { text-decoration: underline; text-underline-offset: 3px }
-  .obeya-sheet-foot .obeya-gh svg { width: 16px; height: 16px }
   .obeya-sheet-foot .obeya-off { margin-right: auto; font-size: 13px; color: var(--text-faint) }
   .obeya-search { position: relative; flex: 0 0 170px }
   .obeya-search:focus-within, .obeya-search:has(input:not(:placeholder-shown)) { flex-basis: 320px }
@@ -319,17 +233,6 @@
   .obeya-search input:focus-visible { outline: 0; border-color: var(--good); box-shadow: var(--ring) }
   .obeya-search kbd { position: absolute; right: 12px; top: 50%; translate: 0 -50%; font: 500 11px var(--font-code); color: var(--text-faint); padding: 0 6px; border: var(--frame); border-radius: 5px; pointer-events: none }
   .obeya-search input:focus ~ kbd, .obeya-search input:not(:placeholder-shown) ~ kbd { display: none }
-  #obeya-results { position: absolute; z-index: 8; top: calc(100% + 10px); right: 0; width: min(460px, calc(100vw - 24px)); max-height: min(70vh, 620px); overflow: auto; padding: 4px 8px 10px; background: var(--surface); border: var(--frame); border-radius: 20px; box-shadow: var(--shadow-card-up) }
-  #obeya-results .obeya-hit:hover { background: var(--surface-quiet); box-shadow: none }
-  .obeya-res-head { display: flex; justify-content: space-between; margin: 18px 12px 6px; font-size: var(--type-small); font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; color: var(--text-faint) }
-  .obeya-res-head span { letter-spacing: 0; font-weight: 500; text-transform: none }
-  .obeya-hit { display: grid; gap: 2px; width: 100%; padding: 9px 12px; border: 0; border-radius: 12px; background: none; text-align: left; cursor: pointer }
-  .obeya-hit:hover { background: var(--surface); box-shadow: var(--shadow-card) }
-  .obeya-hit .obeya-where { display: flex; align-items: center; gap: 8px; font-size: 11px; color: var(--text-faint) }
-  .obeya-hit .obeya-where b { color: var(--text-quiet); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
-  .obeya-hit .obeya-snip { font-size: 13px; color: var(--text); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden }
-  mark { background: var(--accent); color: var(--text-cool); font-weight: 600; border-radius: 3px; padding: 0 2px }
-  .obeya-res-none { padding: 18px 12px; font-size: 13px; color: var(--text-faint); text-align: center }
   .obeya-msg.obeya-found { outline: 2px solid var(--good); outline-offset: 4px }
   .obeya-row.obeya-remind { background: var(--surface); box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--stage-review) 45%, transparent); margin: 2px 0 6px }
   .obeya-row.obeya-remind .obeya-t { white-space: normal }
@@ -354,11 +257,6 @@
   dialog.obeya-confirm .obeya-confirm-note { padding: 10px 14px; border-radius: 12px; background: var(--surface-quiet); font-size: 13px }
   .obeya-confirm-foot { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; margin-top: 20px }
   .obeya-toast { position: fixed; z-index: 9; left: 50%; bottom: 28px; translate: -50% 0; padding: 10px 18px; border-radius: 99px; background: var(--text); color: var(--surface); font-size: 13px; box-shadow: var(--shadow-card-up) }
-  @media (max-width: 1100px) and (min-width: 901px) {
-    .obeya-stage .obeya-lbl { display: none }
-    .obeya-stage { position: relative; padding: 6px 10px }
-    .obeya-stage:focus-visible::after { display: block }
-  }
   .obeya-change { display: inline-flex; align-items: center; gap: 7px; margin-bottom: 6px; padding: 2px 10px 2px 8px; border-radius: 99px; background: var(--obeya-c-soft); color: var(--obeya-c); font-size: 12px; font-weight: 600 }
   .obeya-change s { color: var(--text-faint); font-weight: 500; text-decoration: none }
   .obeya-change .obeya-dot { box-shadow: none }
@@ -389,75 +287,6 @@
   .obeya-act.obeya-on { color: var(--text-cool); background: var(--accent) }
   .obeya-act.obeya-danger:hover { background: var(--stage-stop-soft); border-color: transparent; color: var(--stage-stop) }
   .obeya-topic .obeya-act + .obeya-act { margin-left: -8px }
-  .obeya-mega { position: fixed; z-index: 8; left: 20px; right: 20px; max-height: calc(100dvh - 100px); overflow: auto; padding: 22px 24px 24px; background: var(--surface); border: var(--frame); border-radius: 24px; box-shadow: var(--shadow-card-up) }
-  .obeya-mega-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; flex-wrap: wrap; padding: 0 4px 18px; margin-bottom: 18px; border-bottom: var(--edge) solid var(--rule) }
-  .obeya-mega-head h2 { font-size: 20px; font-weight: 700; letter-spacing: -0.03em }
-  .obeya-mega-head p { margin-top: 2px; font-size: 13px; color: var(--text-faint) }
-  .obeya-mega-actions { display: flex; gap: 8px }
-  .obeya-mega-grid { display: grid; gap: 14px }
-  .obeya-mega-grid.obeya-cols-6 { grid-template-columns: repeat(6, minmax(0, 1fr)) }
-  .obeya-mega-grid.obeya-cols-3 { grid-template-columns: repeat(3, minmax(0, 1fr)) }
-  .obeya-mega-grid.obeya-cols-cards { grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)) }
-  .obeya-mega-col { display: flex; flex-direction: column; gap: 2px; min-width: 0; padding: 14px 10px 10px; border-radius: 16px; background: color-mix(in srgb, var(--obeya-c-soft, var(--surface-quiet)) 70%, var(--surface)) }
-  .obeya-col-head { display: flex; align-items: center; gap: 8px; padding: 0 6px }
-  .obeya-col-head .obeya-dot { box-shadow: none }
-  .obeya-col-head b { font-size: 14px; font-weight: 600; color: var(--obeya-c, var(--text)) }
-  .obeya-col-n { margin-left: auto; min-width: 22px; padding: 0 7px; border-radius: 99px; background: var(--surface); color: var(--obeya-c); font-size: 12px; font-weight: 700; text-align: center }
-  .obeya-col-when { margin-left: auto; font-size: 12px; color: var(--text-faint) }
-  .obeya-col-about { padding: 2px 6px 8px; font-size: 12px; color: var(--text-faint) }
-  .obeya-col-none { padding: 8px 6px; font-size: 13px; color: var(--text-faint) }
-  .obeya-mega-row { display: flex; align-items: baseline; gap: 8px; width: 100%; padding: 8px 6px; border: 0; border-radius: 10px; background: none; text-align: left; cursor: pointer }
-  .obeya-mega-row:hover, .obeya-mega-row:focus-visible { background: var(--surface); box-shadow: var(--shadow-card) }
-  .obeya-mega-row .obeya-id { width: auto; flex: none; font-size: 11px }
-  .obeya-mega-row .obeya-t { flex: 1; min-width: 0; font-size: 13px; line-height: 1.4; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden }
-  .obeya-mega-row .obeya-m { flex: none; font-size: 11px; color: var(--text-faint); white-space: nowrap }
-  .obeya-rel-col .obeya-mega-row .obeya-id { color: var(--obeya-c) }
-  .obeya-col-all { margin-top: auto; align-self: flex-start; padding: 8px 6px 2px; border: 0; background: none; font-size: 12px; font-weight: 600; color: var(--obeya-c, var(--text-cool)); cursor: pointer }
-  .obeya-col-all::after { content: " \2192" }
-  .obeya-col-all:hover { text-decoration: underline; text-underline-offset: 3px }
-  .obeya-rel-col { background: var(--surface-quiet) }
-  .obeya-pin-card { position: relative; display: grid; gap: 6px; align-content: start; padding: 14px 16px; border: var(--frame); border-radius: 16px; background: var(--surface); text-align: left; cursor: pointer }
-  .obeya-pin-card:hover { border-color: color-mix(in srgb, var(--obeya-c) 45%, var(--line)); box-shadow: var(--shadow-card) }
-  .obeya-pin-card[aria-current="true"] { background: var(--accent); border-color: transparent }
-  .obeya-pc-top { display: flex; align-items: center; gap: 8px; padding-right: 18px }
-  .obeya-pc-top .obeya-id { width: auto }
-  .obeya-pc-when { margin-left: auto; font-size: 11px; color: var(--text-faint); white-space: nowrap }
-  .obeya-pin-card.obeya-unread .obeya-pc-when { color: var(--text-cool); font-weight: 600 }
-  .obeya-pc-title { font-size: 15px; font-weight: 600; line-height: 1.35 }
-  .obeya-pc-last { font-size: 13px; color: var(--text-quiet); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden }
-  .obeya-pin-card .obeya-unpin { position: absolute; top: 10px; right: 10px; width: 20px; height: 20px; display: grid; place-items: center; border-radius: 50%; font-size: 14px; color: var(--text-faint) }
-  .obeya-pin-card .obeya-unpin:hover { background: var(--stage-stop-soft); color: var(--stage-stop) }
-  @media (hover: hover) {
-    .obeya-pin-card .obeya-unpin { visibility: hidden }
-    .obeya-pin-card:hover .obeya-unpin, .obeya-pin-card:focus-within .obeya-unpin { visibility: visible }
-  }
-  @media (max-width: 1100px) {
-    .obeya-mega-grid.obeya-cols-6 { grid-template-columns: repeat(3, minmax(0, 1fr)) }
-  }
-  @media (max-width: 700px) {
-    .obeya-mega { left: 10px; right: 10px; padding: 18px 14px }
-    .obeya-mega-grid.obeya-cols-6, .obeya-mega-grid.obeya-cols-3 { grid-template-columns: minmax(0, 1fr) }
-  }
-  .obeya-dock { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 8px 28px; padding: 10px 28px; background: var(--surface); border-bottom: var(--edge) solid var(--rule) }
-  .obeya-dock-row { display: flex; align-items: center; gap: 14px; min-width: 0 }
-  .obeya-dock-row + .obeya-dock-row { padding-left: 28px; border-left: var(--edge) solid var(--rule) }
-  .obeya-dock-lead { display: flex; align-items: center; gap: 4px }
-  .obeya-dock-anchor { width: 26px; height: 26px; display: grid; place-items: center; border: 0; border-radius: 50%; background: var(--accent); color: var(--text-cool); cursor: pointer }
-  .obeya-dock-anchor svg { width: 14px; height: 14px }
-  .obeya-dock-anchor:hover { background: var(--stage-stop-soft); color: var(--stage-stop) }
-  .obeya-dock-name { border: 0; background: none; padding: 4px 6px; font-size: var(--type-small); font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; color: var(--text-faint); cursor: pointer }
-  .obeya-dock-name:hover { color: var(--text) }
-  .obeya-dock-items { display: flex; align-items: center; gap: 0; min-width: 0; overflow-x: auto; scrollbar-width: none }
-  .obeya-dock-items .obeya-stage { padding: 5px 12px 5px 9px; font-size: 12px }
-  .obeya-dock-items .obeya-join { flex: 0 0 14px }
-  .obeya-dock-rel { display: inline-flex; align-items: center; gap: 8px; margin-right: 6px; padding: 5px 12px; border: var(--frame); border-radius: 99px; background: var(--surface); font-size: 12px; color: var(--text-quiet); white-space: nowrap; cursor: pointer }
-  .obeya-dock-rel b { font-weight: 600; color: var(--text) }
-  .obeya-dock-rel .obeya-mini { width: 60px }
-  .obeya-dock-rel:hover { border-color: var(--good) }
-  @media (max-width: 900px) {
-    .obeya-dock { padding: 8px 16px }
-    .obeya-dock-row + .obeya-dock-row { padding-left: 0; border-left: 0 }
-  }
   .obeya-icon-btn { position: relative; flex: none; width: 40px; height: 40px; display: none; place-items: center; border: 0; border-radius: 50%; background: none; color: var(--bar-text); cursor: pointer }
   .obeya-icon-btn:hover { background: var(--surface-quiet) }
   .obeya-icon-btn svg { width: 20px; height: 20px }
@@ -467,16 +296,6 @@
   button.obeya-user { padding: 4px 10px 4px 4px; border: 0; border-radius: 99px; background: none; cursor: pointer }
   button.obeya-user:hover, button.obeya-user[aria-expanded="true"] { background: var(--surface-quiet) }
   button.obeya-user .obeya-caret { font-size: 10px; color: var(--text-faint) }
-  .obeya-user-pop { position: absolute; z-index: 12; top: calc(100% + 10px); right: 0; width: 260px; padding: 8px; background: var(--surface); border: var(--frame); border-radius: 18px; box-shadow: var(--shadow-card-up) }
-  .obeya-up-head { display: flex; align-items: center; gap: 10px; padding: 8px 10px 12px; margin-bottom: 6px; border-bottom: var(--edge) solid var(--rule) }
-  .obeya-up-head b { display: block; font-size: 14px; font-weight: 600; color: var(--text-cool) }
-  .obeya-up-head small { font-size: 12px; color: var(--text-faint) }
-  .obeya-up-av { width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center; font-style: normal; font-weight: 700; background: var(--stage-proto-soft); color: var(--stage-proto) }
-  .obeya-up-item { display: flex; align-items: center; gap: 10px; width: 100%; padding: 9px 10px; border: 0; border-radius: 10px; background: none; font-size: 14px; text-align: left; cursor: pointer }
-  .obeya-up-item svg { width: 16px; height: 16px; color: var(--text-quiet) }
-  .obeya-up-item:hover, .obeya-up-item:focus-visible { background: var(--surface-quiet) }
-  .obeya-up-note { padding: 0 10px 6px 36px; font-size: 11px; color: var(--text-faint) }
-  .obeya-user-pop hr { border: 0; border-top: var(--edge) solid var(--rule); margin: 6px 4px }
   .obeya-purge-list { margin: 8px 0 0; padding-left: 20px; font-size: 14px; color: var(--text) }
   .obeya-purge-list li + li { margin-top: 3px }
   .obeya-signed-out { position: fixed; inset: 0; z-index: 30; display: grid; place-items: center; padding: 24px; background: var(--field) }
@@ -488,74 +307,11 @@
   .obeya-row .obeya-epic-id { min-width: 46px; margin-top: 1px; line-height: 1.5 }
   .obeya-num.obeya-epic-id { font-size: 13px; padding: 1px 8px 1px 6px }
   .obeya-sheet-head h2 .obeya-epic-id { vertical-align: 3px; font-size: 14px; margin-right: 8px }
-  .obeya-ms-top { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap }
-  .obeya-ms-top h3 { margin: 0; font-size: 17px; font-weight: 700; letter-spacing: -0.02em; text-transform: none; color: var(--text) }
-  .obeya-ms-when { font-size: 12px; color: var(--text-faint) }
-  .obeya-ms-count { margin-left: auto; font-size: 12px; color: var(--text-quiet) }
-  dialog.obeya-sheet.obeya-wide { width: calc(100vw - 32px); max-width: none; height: calc(100dvh - 32px); max-height: none }
-  .obeya-board-body { padding: 18px 20px; flex: 1; min-height: 0; overflow: hidden; display: flex; flex-direction: column; gap: 14px }
-  .obeya-board-cols { flex: 1; min-height: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px }
-  .obeya-board-col { display: flex; flex-direction: column; min-height: 0; padding: 14px 12px 12px; border-radius: 18px; background: var(--surface-quiet) }
-  .obeya-board-col .obeya-ms-top { padding: 0 4px }
-  .obeya-board-col .obeya-mini.obeya-ms-bar { margin: 10px 4px 12px }
-  .obeya-board-list { flex: 1; min-height: 80px; overflow: auto; list-style: none; margin: 0; padding: 2px; display: flex; flex-direction: column; gap: 8px; border-radius: 12px }
-  .obeya-board-list.obeya-drop-end { box-shadow: inset 0 -3px 0 var(--good) }
-  .obeya-board-card { position: relative; display: flex; align-items: flex-start; gap: 10px; padding: 10px 10px 10px 8px; background: var(--surface); border: var(--frame); border-left: 3px solid var(--obeya-c); border-radius: 12px; cursor: grab }
-  .obeya-board-card:hover { box-shadow: var(--shadow-card) }
-  .obeya-board-card.obeya-dragging { opacity: 0.4 }
-  .obeya-board-card.obeya-drop-before::before { content: ""; position: absolute; left: 0; right: 0; top: -6px; height: 3px; border-radius: 3px; background: var(--good) }
-  .obeya-bc-rank { flex: none; width: 24px; height: 24px; display: grid; place-items: center; border-radius: 50%; background: var(--surface-quiet); font-size: 12px; font-weight: 700; color: var(--text-quiet); font-variant-numeric: tabular-nums }
-  .obeya-bc-main { flex: 1; min-width: 0; display: grid; gap: 3px }
-  .obeya-bc-title { display: flex; align-items: baseline; gap: 8px; padding: 0; border: 0; background: none; text-align: left; cursor: pointer }
-  .obeya-bc-title .obeya-id { flex: none; font: 500 12px var(--font-code); color: var(--obeya-c) }
-  .obeya-bc-title .obeya-t { font-size: 14px; font-weight: 500; line-height: 1.35 }
-  .obeya-bc-title:hover .obeya-t { text-decoration: underline; text-underline-offset: 3px }
-  .obeya-bc-meta { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 11px; color: var(--text-faint) }
-  .obeya-bc-state { color: var(--obeya-c); font-weight: 600 }
-  .obeya-bc-ctl { flex: none; display: flex; align-items: center; gap: 2px }
-  .obeya-bc-btn { width: 24px; height: 24px; display: grid; place-items: center; border: 0; border-radius: 6px; background: none; font-size: 13px; color: var(--text-faint); cursor: pointer }
-  .obeya-bc-btn:hover:not(:disabled) { background: var(--surface-quiet); color: var(--text) }
-  .obeya-bc-btn:disabled { opacity: 0.3; cursor: default }
-  .obeya-bc-rel { font: inherit; font-size: 11px; padding: 2px 4px; border: var(--frame); border-radius: 6px; background: var(--surface); color: var(--text-quiet) }
-  @media (hover: hover) {
-    .obeya-board-card .obeya-bc-ctl { opacity: 0 }
-    .obeya-board-card:hover .obeya-bc-ctl, .obeya-board-card:focus-within .obeya-bc-ctl { opacity: 1 }
-  }
-  .obeya-board-card.obeya-almost, .obeya-board-card.obeya-done { --obeya-c: var(--good); background: var(--accent); border-color: color-mix(in srgb, var(--good) 35%, transparent); border-left-color: var(--good) }
-  .obeya-board-card.obeya-almost .obeya-bc-rank { background: var(--surface); color: var(--text-cool) }
-  .obeya-board-card.obeya-done { cursor: default; padding-block: 7px }
-  .obeya-board-card.obeya-done .obeya-bc-rank { background: var(--good); color: var(--text-on-good); font-size: 11px }
-  .obeya-board-card.obeya-done .obeya-t { color: var(--text-quiet); font-size: 13px }
-  .obeya-board-card.obeya-almost .obeya-bc-state, .obeya-board-card.obeya-done .obeya-bc-state { color: var(--text-cool) }
-  .obeya-board-sep { display: flex; align-items: center; gap: 10px; margin: 6px 2px 0; font-size: var(--type-small); font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; color: var(--text-cool) }
-  .obeya-board-sep::after { content: ""; flex: 1; border-top: var(--edge) solid color-mix(in srgb, var(--good) 35%, transparent) }
-  .obeya-board-group { list-style: none; padding: 8px; border: 1.5px solid color-mix(in srgb, var(--stage-build) 30%, transparent); border-radius: 14px; background: color-mix(in srgb, var(--stage-build-soft) 60%, var(--surface-quiet)); position: relative }
-  .obeya-board-group.obeya-drop-before::before { content: ""; position: absolute; left: 0; right: 0; top: -6px; height: 3px; border-radius: 3px; background: var(--good) }
-  .obeya-bg-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 0 4px 8px; font-size: 13px }
-  .obeya-bg-head b { font-weight: 600 }
-  .obeya-bg-head > span:last-child { font-size: 11px; color: var(--text-faint) }
-  .obeya-bg-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px }
-  .obeya-board-empty { padding: 18px; border: 1.5px dashed var(--line); border-radius: 12px; text-align: center; font-size: 13px; color: var(--text-faint) }
-  @media (max-width: 900px) {
-    .obeya-board-body { overflow: auto; display: block }
-    .obeya-board-cols { grid-template-columns: minmax(0, 1fr) }
-    .obeya-board-list { overflow: visible }
-  }
-  .obeya-plan-banner { flex: none; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 12px 16px; border-radius: 14px; background: var(--stage-proto-soft) }
-  .obeya-plan-banner p { flex: 1; min-width: 240px; font-size: 14px; color: var(--text-quiet) }
-  .obeya-plan-banner b { color: var(--stage-proto) }
-  .obeya-previewing .obeya-board-card { cursor: default }
-  .obeya-board-card.obeya-moved { border-color: color-mix(in srgb, var(--stage-proto) 50%, transparent); box-shadow: 0 0 0 2px var(--stage-proto-soft) }
-  .obeya-bc-urgent { padding: 0 6px; border-radius: 99px; background: var(--stage-stop-soft); color: var(--stage-stop); font-weight: 700 }
-  .obeya-bc-from { padding: 0 6px; border-radius: 99px; background: var(--stage-proto-soft); color: var(--stage-proto); font-weight: 600 }
   .obeya-live-tag { display: inline-flex; align-items: center; gap: 6px; padding: 1px 9px 1px 7px; border-radius: 99px; background: var(--accent); color: var(--text-cool); font-size: 12px; font-weight: 700 }
   .obeya-live-tag i { width: 7px; height: 7px; border-radius: 50%; background: var(--good); box-shadow: 0 0 0 3px color-mix(in srgb, var(--good) 25%, transparent) }
   .obeya-lt-word { font-weight: 500 }
-  .obeya-t-actions.obeya-in-sheet { max-width: none; margin: 0 }
   .obeya-t-actions { max-width: 760px; margin: 8px auto 0; display: flex; flex-wrap: wrap; align-items: center; gap: 8px }
   .obeya-t-actions .obeya-btn { padding: 6px 13px; font-size: 13px }
-  .obeya-t-rel-l { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-faint) }
-  .obeya-t-rel { font: inherit; font-size: 13px; padding: 5px 8px; border: var(--frame); border-radius: 99px; background: var(--surface); color: var(--text) }
   .obeya-panes { display: grid }
   .obeya-pane { grid-area: 1 / 1; min-width: 0 }
   .obeya-pane.obeya-off { visibility: hidden }
@@ -566,20 +322,13 @@
   .obeya-q-mark { display: block; margin-top: 4px; font-size: 11px; opacity: 0.75 }
   .obeya-msg.obeya-me.obeya-queued .obeya-q-mark { color: var(--stage-line); opacity: 1 }
   .obeya-msg.obeya-me.obeya-queued .obeya-q-mark::before { content: "\23F2 " }
-  .obeya-board-card.obeya-frozen-card { cursor: not-allowed }
-  .obeya-bc-frozen { display: inline-flex; align-items: center; gap: 4px; padding: 0 6px; border-radius: 99px; background: var(--stage-line-soft); color: var(--stage-line); font-weight: 600 }
-  .obeya-bc-frozen svg { width: 11px; height: 11px }
   .obeya-choice[aria-busy="true"], .obeya-choice.obeya-chosen { opacity: 1 !important; border-color: var(--good); color: var(--text-cool); background: var(--accent-soft) }
   .obeya-toast { display: flex; align-items: center; gap: 12px }
   .obeya-toast-act { border: 0; border-radius: 99px; padding: 3px 12px; background: var(--good); color: var(--text-on-good); font-size: 12px; font-weight: 600; cursor: pointer }
-  @media (prefers-reduced-motion: reduce) {
-    button[aria-busy="true"]::after, .obeya-skel, .obeya-row .obeya-spin, .obeya-searching::before, .obeya-save-state.obeya-saving::before { animation: none !important }
-  }
   .obeya-chat-who { flex: none; display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border: var(--frame); border-radius: 99px; background: var(--surface); font-size: 12px; color: var(--text-quiet); cursor: pointer }
   .obeya-chat-who:hover { border-color: var(--good); color: var(--text-cool) }
   .obeya-cw-bot { font-weight: 600; color: var(--text-cool) }
   .obeya-cw-id { margin-left: -6px; font-family: var(--font-code); font-size: 11px; color: var(--text-faint) }
-  .obeya-ref-chip.obeya-joined { gap: 0 }
   .obeya-composer { position: relative }
   .obeya-clip { flex: none; align-self: flex-end; width: 38px; height: 38px; display: grid; place-items: center; margin-left: -8px; border: 0; border-radius: 50%; background: none; color: var(--text-quiet); cursor: pointer }
   .obeya-clip:hover { background: var(--surface-quiet); color: var(--text) }
@@ -609,20 +358,6 @@
   .obeya-ref-chip .obeya-rc-bot { font-family: var(--font) }
   .obeya-ref-chip:hover { background: color-mix(in srgb, var(--text-on-good) 30%, transparent) }
   .obeya-cmd-chip { font: 600 13px var(--font-code); padding: 0 6px; border-radius: 6px; background: color-mix(in srgb, var(--text-on-good) 18%, transparent) }
-  .obeya-cmd-list { display: grid; gap: 2px; padding-top: 16px }
-  .obeya-cmd-row { display: flex; align-items: center; gap: 12px; padding: 10px 6px; border-bottom: var(--edge) solid var(--rule) }
-  .obeya-cr-main { flex: 1; min-width: 0 }
-  .obeya-cr-main b { font: 600 14px var(--font-code); color: var(--text-cool) }
-  .obeya-cr-main p { margin-top: 2px; font-size: 13px; color: var(--text-quiet) }
-  .obeya-cr-src { flex: none; font-size: 12px; color: var(--text-faint) }
-  .obeya-cr-src.obeya-other { color: var(--stage-proto); font-weight: 600 }
-  .obeya-cmd-row .obeya-btn { padding: 5px 11px; font-size: 12px }
-  .obeya-cmd-form { display: grid; gap: 10px; margin-top: 22px; padding: 16px; border-radius: 16px; background: var(--surface-quiet) }
-  .obeya-cmd-form h3 { margin: 0; font-size: var(--type-small); font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; color: var(--text-faint) }
-  .obeya-cmd-form input:not([type]), .obeya-cmd-form textarea { font: inherit; padding: 9px 12px; border: var(--frame); border-radius: 10px; background: var(--surface); color: var(--text); resize: vertical }
-  .obeya-cmd-form input:focus-visible, .obeya-cmd-form textarea:focus-visible { outline: 0; border-color: var(--good); box-shadow: var(--ring) }
-  .obeya-cmd-share { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--text-quiet) }
-  .obeya-cmd-form .obeya-btn { justify-self: start }
   @media (prefers-reduced-motion: reduce) {
     .obeya-att.obeya-uploading .obeya-att-cap small::before { animation: none !important }
   }
@@ -630,7 +365,6 @@
     .obeya-chat-who .obeya-cw-id { display: none }
     .obeya-ac { left: 10px; right: 10px }
   }
-  .obeya-near-tag { margin-left: 8px; padding: 0 7px; border-radius: 99px; background: var(--stage-proto-soft); color: var(--stage-proto); font-size: 10px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; vertical-align: 1px }
   .obeya-md > * + * { margin-top: 8px }
   .obeya-md p, .obeya-md ul, .obeya-md ol, .obeya-md blockquote, .obeya-md h3, .obeya-md h4, .obeya-md pre { margin: 0 }
   .obeya-md h3 { font-size: 1.08em; font-weight: 600 }
@@ -656,30 +390,20 @@
   @media (max-width: 900px) {
     .obeya-page { grid-template-columns: minmax(0, 1fr) }
     .obeya-chat { margin: 10px; border-radius: 20px }
-    .obeya-side { position: fixed; z-index: 7; inset: 64px auto 0 0; width: min(330px, 88vw); background: var(--field); box-shadow: var(--shadow-card-up) }
     body:not(.obeya-side-open) .obeya-side { display: none }
-    .obeya-side-toggle { display: inline-flex }
-    .topbar { gap: 14px; padding: 0 16px }
     .obeya-nav { gap: 2px }
     .obeya-nav-btn { padding: 8px 10px }
     .obeya-nav-btn .obeya-mini { display: none }
-    .obeya-side { inset: 64px auto 0 0 }
     .obeya-search { flex: 1; min-width: 0 }
     .obeya-search kbd { display: none }
     .obeya-say { max-width: 96% }
     .obeya-choices { padding-left: 0 }
-    .obeya-draft { margin-left: 0 }
-  }
-  @media (max-width: 900px) {
     .obeya-side-toggle { display: grid }
     .topbar { position: relative; z-index: 10; gap: 6px; padding: 0 10px 0 6px; min-height: 56px }
     .obeya-side { position: fixed; z-index: 9; inset: 56px auto 0 0; width: min(340px, 88vw); padding-top: 18px; background: var(--field); box-shadow: var(--shadow-card-up) }
     body.obeya-side-open .obeya-side-scrim { display: block; position: fixed; z-index: 8; inset: 56px 0 0; background: rgb(15 21 18 / 0.3) }
     .obeya-user { font-size: 0; gap: 0 }
     .obeya-nav-btn .obeya-caret { display: none }
-    .obeya-dock { flex-wrap: nowrap; justify-content: flex-start; overflow-x: auto; scrollbar-width: none; gap: 20px }
-    .obeya-dock-row { flex: none }
-    .obeya-dock-name { display: none }
   }
   @media (max-width: 700px) {
     .mark .obeya-wordmark, .mark small { display: none }
@@ -691,8 +415,7 @@
     .obeya-search { display: none }
     body.obeya-search-open .obeya-search { display: block; position: absolute; left: 10px; right: 10px; top: 8px; z-index: 12; flex: none }
     body.obeya-search-open .obeya-search input { height: 40px }
-    .obeya-search input, .obeya-box textarea, .obeya-list-head input { font-size: 16px }
-    #obeya-results { position: fixed; left: 8px; right: 8px; top: 60px; width: auto; max-height: calc(100dvh - 72px) }
+    .obeya-search input, .obeya-box textarea { font-size: 16px }
     .obeya-chat { margin: 0; border: 0; border-radius: 0; box-shadow: none }
     .obeya-topic { gap: 8px; padding: 8px 10px 8px 12px }
     .obeya-topic-what, .obeya-topic-open { gap: 8px }
@@ -712,8 +435,6 @@
     .obeya-me { max-width: 88% }
     .obeya-choices { padding-left: 0; gap: 8px }
     .obeya-choice { padding: 10px 14px }
-    .obeya-draft { margin-left: 0; border-radius: 16px }
-    .obeya-split { margin: 0 14px 14px }
     .obeya-hello { gap: 16px }
     .obeya-hello-face { width: 44px; height: 44px }
     .obeya-hello h1 { font-size: 28px }
@@ -726,31 +447,16 @@
     .obeya-box textarea { min-height: 40px; padding: 6px 0 }
     .obeya-send { width: 40px; height: 40px }
     .obeya-hint { display: none }
-    .obeya-mega { left: 0; right: 0; bottom: 0; max-height: none; border-radius: 0; border-width: 0; padding: 16px 14px calc(20px + env(safe-area-inset-bottom)) }
-    .obeya-mega-head { padding-bottom: 12px; margin-bottom: 12px }
-    .obeya-mega-actions { width: 100%; flex-wrap: wrap }
     dialog.obeya-list, dialog.obeya-sheet { width: 100vw; max-width: 100vw; height: 100dvh; max-height: 100dvh; margin: 0; border: 0; border-radius: 0 }
-    .obeya-list-head, .obeya-sheet-head { padding: 16px 16px 12px }
-    .obeya-list-head input { width: 100%; order: 3 }
+    .obeya-sheet-head { padding: 16px 16px 12px }
     .obeya-sheet-body { padding: 4px 16px 20px }
     .obeya-sheet-foot { border-radius: 0; padding: 12px 16px calc(12px + env(safe-area-inset-bottom)) }
-    .obeya-list-body th:first-child button, .obeya-list-body td:first-child { padding-left: 16px }
-    .obeya-list-body th:last-child button, .obeya-list-body td:last-child { padding-right: 16px }
     .obeya-toast { bottom: calc(84px + env(safe-area-inset-bottom)); max-width: calc(100vw - 32px); text-align: center }
   }
-  
-  html, body { height: 100%; }
   .obeya-sprite { position: absolute; }
   obeya-list, obeya-ticket, obeya-board, obeya-commands, obeya-composer, .obeya-turn { display: contents; }
   obeya-search, obeya-account, obeya-side { display: block; }
-  .mark img { width: auto; }
-  .obeya-mega { inset: 74px 20px auto; width: auto; height: auto; margin: 0; color: var(--text); }
-  .obeya-mega::backdrop { background: rgb(247 248 245 / 0.6); }
-  .obeya-user-pop { inset: 60px 16px auto auto; margin: 0; color: var(--text); }
   .obeya-bot .obeya-ref-chip, .obeya-note .obeya-ref-chip { background: var(--accent); color: var(--text-cool); }
-  .obeya-t-hold { display: inline-flex; gap: 6px; }
-  .obeya-t-hold input { font: inherit; font-size: 13px; padding: 5px 10px; border: var(--frame); border-radius: 99px; }
   .obeya-acts { margin: 0; padding-left: 20px; color: var(--text-quiet); }
-  .obeya-parts-list button.obeya-row { cursor: pointer; }
   @media (max-width: 900px) { .obeya-mega { inset: 56px 0 auto; } }
 }

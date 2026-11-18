@@ -1,5 +1,5 @@
 // The Commands view's model. Pure.
-import { source } from "./obeya-composer.model.js";
+import { source } from "./obeya-text.js";
 
 /** @param {import("./obeya-store.js").State} s */
 export function model(s) {

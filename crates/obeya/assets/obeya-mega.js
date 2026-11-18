@@ -4,4 +4,4 @@ import { model } from "./obeya-mega.model.js";
 import { mount } from "./obeya-mega.render.js";
 
 /** @param {Window & typeof globalThis} w @param {import("./obeya-kit.js").Store} store */
-export const define = (w, store) => island(w, store, "obeya-mega", model, mount);
+export const define = (w, store) => island(w, store, "obeya-mega", model, mount, true);

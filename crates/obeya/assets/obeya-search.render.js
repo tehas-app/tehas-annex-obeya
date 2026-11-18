@@ -1,24 +1,13 @@
-// Draws the search box's results. "/" anywhere outside a field focuses it;
-// a click outside folds the results.
+// Draws the search box's results; a click outside folds them. The page
+// reads the box itself, so words typed before this has loaded count.
 import { button, el } from "./obeya-kit.js";
 
 /** @param {HTMLElement} host @param {import("./obeya-kit.js").Ctx} ctx */
 export function mount(host, { emit }) {
   const doc = host.ownerDocument;
   const q = /** @type {HTMLInputElement} */ (host.querySelector("#obeya-q")), res = /** @type {HTMLElement} */ (host.querySelector("#obeya-results"));
-  q.addEventListener("input", () => emit("query", { q: q.value }));
-  q.addEventListener("focus", () => emit("unfold"));
-  q.addEventListener("keydown", (e) => { if (e.key === "Escape") { q.value = ""; emit("query", { q: "" }); q.blur(); } });
-  /** @param {KeyboardEvent} e */
-  const slash = (e) => {
-    const t = /** @type {HTMLElement} */ (e.target);
-    if (e.key !== "/" || e.ctrlKey || e.metaKey || e.altKey || (t.closest && t.closest("input, textarea, dialog"))) return;
-    e.preventDefault();
-    q.focus();
-  };
   /** @param {MouseEvent} e */
   const outside = (e) => { if (!res.hidden && !host.contains(/** @type {Node} */ (e.target))) emit("fold"); };
-  doc.addEventListener("keydown", slash);
   doc.addEventListener("click", outside);
   /** @param {string} title @param {any[]} hits @param {string} kind @param {(h: any) => void} go */
   const group = (title, hits, kind, go) => {
@@ -50,6 +39,6 @@ export function mount(host, { emit }) {
       group("Tickets", m.tickets, "tickets", (x) => emit("open-ticket", { n: x.n }));
       group("In your chats", m.messages, "chats", (x) => emit("open-at", { cid: x.cid, seq: x.seq }));
     },
-    unmount() { doc.removeEventListener("keydown", slash); doc.removeEventListener("click", outside); },
+    unmount() { doc.removeEventListener("click", outside); },
   };
 }

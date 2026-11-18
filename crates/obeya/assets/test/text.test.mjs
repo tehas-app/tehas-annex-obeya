@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { ago, chatKind, chatTitle, cut, minor, ms, ordinal, segs, short, sizeOf, words } from "../obeya-text.js";
+import { ago, chatKind, chatTitle, minor, ms, segs, short, sizeOf, words } from "../obeya-text.js";
+import { ordinal } from "../obeya-acts.js";
 
 const H = 3600e3;
 
@@ -26,7 +27,6 @@ test("small helpers", () => {
   assert.deepEqual([1, 2, 3, 4, 11, 12, 13, 21].map(ordinal), ["1st", "2nd", "3rd", "4th", "11th", "12th", "13th", "21st"]);
   assert.equal(minor("0.9 Ripeä Ilves"), "0.9");
   assert.equal(sizeOf(2048), "2 KB");
-  assert.equal(cut("abcdef", 4), "abc…");
 });
 
 test("a chat's title and kind", () => {

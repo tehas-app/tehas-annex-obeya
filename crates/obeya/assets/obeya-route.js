@@ -69,6 +69,17 @@ export function at(loc, base) {
   return parse((path || "/") + loc.search + loc.hash);
 }
 
+/**
+ * A list's order when its address names none: its column and direction.
+ * @param {ListRoute} l @returns {[string, string]}
+ */
+export function order(l) {
+  const k = l.kind;
+  return k === "chats" ? ["at", "asc"] : k === "recent" ? ["t", "desc"] : k === "needs" ? ["at", "desc"]
+    : k === "search" ? (l.in === "chats" ? ["at", "asc"] : ["n", "asc"])
+    : k === "release" ? [l.release !== "all" ? "stage" : "rel", "asc"] : [k === "stage" ? "n" : "stage", "asc"];
+}
+
 /** @param {Route} r @returns {string} */
 export function href(r) {
   const c = r.chat;

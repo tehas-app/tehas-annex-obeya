@@ -1,0 +1,45 @@
+# The page's byte ceilings, held by test/pages.test.mjs (node --test). They
+# are counted as tehas host/docs/frontend.md counts its pages: raw bytes as
+# served, before compression.
+#
+#   page obeya <script> <style>   the first view: obeya-boot.js and every
+#                                 module it imports statically, each once;
+#                                 obeya.css and the picked business rules,
+#                                 wrapped in the base layer as served
+#   total obeya <script> <style>  every script and stylesheet the page has
+#   lazy <part> <bytes>           a module loaded by import() on first use:
+#                                 what it adds to the first view, with its
+#                                 own obeya-<part>.css
+#
+# A change may lower a line. A change that grows the page raises its line in
+# the same change, and that raise is a person's call, said in the pull
+# request.
+#
+# For the owner: the spec's budget for the first view is 40 KB of script and
+# 30 KB of CSS (section 15, and frontend.md's line for a new page). It is
+# not met. Before this ceiling the first view was 174264 bytes of script and
+# 77708 of style, everything loaded at once. Now the views over the chat
+# (ticket, Milestones, Commands, lists), the menus, search results, the
+# draft card and the sign-in card load on first use, with their own
+# stylesheets; the account menu and every press's call load once the first
+# view is drawn. The first view is 94456 and 47582. What is left is what draws the shell, the top bar, Needs you, the
+# chat and the box, as plain modules with JSDoc and comments; going further
+# would mean minifying what is served, or dropping parts of the first view.
+# Two things outside the pages also count in a browser: the shell preloads
+# every script (crates/obeya/src/assets.rs), so until it preloads only the
+# first view's, a browser still fetches the parts loaded later at once; and
+# it serves the whole business.css (24778 bytes) rather than the picked
+# rules counted here (build.rs).
+page obeya 94456 47582
+total obeya 186087 79781
+lazy account 4046
+lazy acts 23100
+lazy board 21325
+lazy commands 5956
+lazy dock 15489
+lazy draft 5144
+lazy list 15079
+lazy mega 15210
+lazy search 7297
+lazy signin 5062
+lazy ticket 18681

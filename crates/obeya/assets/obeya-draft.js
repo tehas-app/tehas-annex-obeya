@@ -1,8 +1,5 @@
 // The draft card, as the chat draws it under the helper's line.
-import { button, busy, el } from "./obeya-kit.js";
-
-/** @param {string} h rendered, escaped Markdown */
-function html(h) { const x = el("div", "obeya-md"); x.innerHTML = h; return x; }
+import { button, busy, css, el, md } from "./obeya-kit.js";
 
 /**
  * The wizard's ticket before it is filed: its text, its split into
@@ -10,11 +7,12 @@ function html(h) { const x = el("div", "obeya-md"); x.innerHTML = h; return x; }
  * @param {number} seq @param {any} d @param {(verb: string, detail?: any) => void} emit
  */
 export function draft(seq, d, emit) {
+  css("obeya-draft");
   const card = el("div", "obeya-draft"), head = el("div", "obeya-draft-head"), left = el("span");
   left.append(el("span", "obeya-tag " + (d.bug ? "obeya-s-stop" : "obeya-s-plan"), d.bug ? "Problem" : "Idea"), d.epic ? "  part of #" + d.epic : "");
   head.append(left, el("span", null, "Asked by @" + d.login + " · not filed yet"));
   const body = el("div", "obeya-draft-body");
-  body.append(el("h3", null, d.title), html(d.html));
+  body.append(el("h3", null, d.title), md(d.html, "obeya-md"));
   card.append(head, body);
   if (d.subs.length) {
     const sp = el("div", "obeya-split"), h = el("div", "obeya-split-head"), on = d.subs.filter((/** @type {any} */ x) => x.on).length;

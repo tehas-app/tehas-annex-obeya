@@ -1,0 +1,29 @@
+/* The look of search's results, loaded with it (obeya.css says how). */
+@layer theme, base, kit, page;
+@layer kit {
+  .obeya-searching::before { flex: none; display: inline-block; width: 12px; height: 12px; margin-top: 4px; box-sizing: border-box; border: 2px solid var(--good); border-right-color: transparent; border-radius: 50%; animation: busy-turn 0.8s linear infinite !important }
+  .obeya-searching { display: flex; align-items: center; gap: 10px; padding: 16px 12px; font-size: 13px; color: var(--text-faint) }
+  .obeya-searching::before { content: ""; margin-top: 0 }
+  @media (prefers-reduced-motion: reduce) {
+    .obeya-searching::before { animation: none !important }
+  }
+}
+@layer page {
+  #obeya-results { visibility: visible }
+  .obeya-hit .obeya-snip .obeya-num { margin-right: 8px }
+  #obeya-results { position: absolute; z-index: 8; top: calc(100% + 10px); right: 0; width: min(460px, calc(100vw - 24px)); max-height: min(70vh, 620px); overflow: auto; padding: 4px 8px 10px; background: var(--surface); border: var(--frame); border-radius: 20px; box-shadow: var(--shadow-card-up) }
+  #obeya-results .obeya-hit:hover { background: var(--surface-quiet); box-shadow: none }
+  .obeya-res-head { display: flex; justify-content: space-between; margin: 18px 12px 6px; font-size: var(--type-small); font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; color: var(--text-faint) }
+  .obeya-res-head span { letter-spacing: 0; font-weight: 500; text-transform: none }
+  .obeya-hit { display: grid; gap: 2px; width: 100%; padding: 9px 12px; border: 0; border-radius: 12px; background: none; text-align: left; cursor: pointer }
+  .obeya-hit:hover { background: var(--surface); box-shadow: var(--shadow-card) }
+  .obeya-hit .obeya-where { display: flex; align-items: center; gap: 8px; font-size: 11px; color: var(--text-faint) }
+  .obeya-hit .obeya-where b { color: var(--text-quiet); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+  .obeya-hit .obeya-snip { font-size: 13px; color: var(--text); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden }
+  mark { background: var(--accent); color: var(--text-cool); font-weight: 600; border-radius: 3px; padding: 0 2px }
+  .obeya-res-none { padding: 18px 12px; font-size: 13px; color: var(--text-faint); text-align: center }
+  .obeya-near-tag { margin-left: 8px; padding: 0 7px; border-radius: 99px; background: var(--stage-proto-soft); color: var(--stage-proto); font-size: 10px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; vertical-align: 1px }
+  @media (max-width: 700px) {
+    #obeya-results { position: fixed; left: 8px; right: 8px; top: 60px; width: auto; max-height: calc(100dvh - 72px) }
+  }
+}

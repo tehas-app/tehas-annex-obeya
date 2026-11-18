@@ -3,6 +3,8 @@
 import { button, busy, el, epicId, icon, mini, skeleton, ICON } from "./obeya-kit.js";
 import { foot, head } from "./obeya-sheet.js";
 
+const WAND = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 13 10 6M9 3.5V2M12.5 7H14M11.5 4.5l1-1M5.5 2.5l.5 1.5 1.5.5-1.5.5-.5 1.5L5 5l-1.5-.5L5 4z" stroke="currentColor" stroke-width="1.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+
 /** @param {HTMLElement} host @param {import("./obeya-kit.js").Ctx} ctx */
 export function mount(host, { emit }) {
   const close = () => emit("close");
@@ -59,7 +61,7 @@ export function mount(host, { emit }) {
         body.append(cols);
         return host.replaceChildren(head("Milestones", m.error ? null : "Reading the releases…", close), body);
       }
-      const auto = icon(button("obeya-btn obeya-auto", m.planning ? "Planning…" : "Auto release", () => { busy(auto, true); emit("propose"); }), ICON.wand);
+      const auto = icon(button("obeya-btn obeya-auto", m.planning ? "Planning…" : "Auto release", () => { busy(auto, true); emit("propose"); }), WAND);
       auto.title = "Propose a plan: urgent tickets next, the rest balanced across the releases in waves";
       auto.disabled = m.preview;
       if (m.planning) busy(auto, true);
