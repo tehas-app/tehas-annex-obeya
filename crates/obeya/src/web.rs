@@ -6,7 +6,7 @@
 mod api;
 mod chat;
 
-pub(crate) use api::make_chat as make_chat_for_seed;
+pub(crate) use api::make_chat_as as make_chat_for_seed;
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::convert::Infallible;

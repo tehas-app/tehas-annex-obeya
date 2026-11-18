@@ -25,6 +25,9 @@ const PRESS: Duration = Duration::from_millis(800);
 const FILING: Duration = Duration::from_millis(1100);
 const MOVES_AFTER: Duration = Duration::from_millis(1600);
 const CHOICE: Duration = Duration::from_millis(350);
+/// The prototype proposes a plan at once; a short wait still shows the press
+/// is busy, and a reload of a proposed plan shows it within the oracle's look.
+const PLAN: Duration = Duration::from_millis(200);
 const CAP: usize = 10;
 
 /// The prototype's sample news: when, which ticket, its state then.
@@ -680,7 +683,7 @@ impl FixtureIndustry {
             (Method::GET, ["obeya", "f", _, "tickets"]) => reply(200, w.lock().tickets()),
             (Method::GET, ["obeya", "f", _, "releases"]) => reply(200, w.lock().board()),
             (Method::POST, ["obeya", "f", _, "releases", "plan"]) => {
-                tokio::time::sleep(PRESS).await;
+                tokio::time::sleep(PLAN).await;
                 let s = w.lock();
                 let to = s.auto();
                 let (moves, moved, urgent) = s.moves(&to);
@@ -1297,6 +1300,7 @@ pub fn seed(app: &Arc<App>) -> Result<(), String> {
     }
     app.stores.clear(LOGIN)?;
     app.memory.clear(LOGIN)?;
+    p.forget_uses()?;
     p.set_anchors(FACTORY, false, false)?;
     let now = crate::now_ms();
     let h = |hours: i64| now - hours * 3_600_000;
@@ -1320,19 +1324,20 @@ pub fn seed(app: &Arc<App>) -> Result<(), String> {
         }
         Ok(())
     };
-    let chat = |kind: &str, ticket: Option<u64>, t: Option<String>| {
-        crate::web::make_chat_for_seed(app, LOGIN, FACTORY, kind, ticket, t)
+    // The prototype's chat ids, so an address to one holds across resets.
+    let chat = |cid: &str, kind: &str, ticket: Option<u64>, t: Option<String>| {
+        crate::web::make_chat_for_seed(app, LOGIN, FACTORY, cid, kind, ticket, t)
     };
     let ask_kind = "Is this an idea for something new or better, or is something not working?";
     let idea = "An idea for something new or better";
 
-    for (t, hours, ask, filed) in [
-        ("Sign-in feels slow", 520, false, None),
-        ("Can tickets have due dates?", 470, true, None),
-        ("Spreadsheet export", 400, false, Some(450)),
-        ("Release notes", 210, false, Some(445)),
+    for (cid, t, hours, ask, filed) in [
+        ("sg4nf3e7s", "Sign-in feels slow", 520, false, None),
+        ("dvedat2s9", "Can tickets have due dates?", 470, true, None),
+        ("sp3x9rt4e", "Spreadsheet export", 400, false, Some(450)),
+        ("r3ea5en7s", "Release notes", 210, false, Some(445)),
     ] {
-        let c = chat("wizard", None, Some(t.to_owned()))?;
+        let c = chat(cid, "wizard", None, Some(t.to_owned()))?;
         if ask {
             line(&c.cid, h(hours), "person", t, json!({}))?;
             line(
@@ -1359,7 +1364,12 @@ pub fn seed(app: &Arc<App>) -> Result<(), String> {
         }
     }
 
-    let c = chat("wizard", None, Some("Weekly report by email".to_owned()))?;
+    let c = chat(
+        "wk7r3p2tm",
+        "wizard",
+        None,
+        Some("Weekly report by email".to_owned()),
+    )?;
     let at = h(190);
     line(&c.cid, at, "person", "Start a new ticket", json!({}))?;
     let items = json!([{"id": "c1", "label": idea, "enabled": true, "why": null, "action": {"kind": "reply"}},
@@ -1393,7 +1403,15 @@ pub fn seed(app: &Arc<App>) -> Result<(), String> {
     p.set_filed(&c.cid, 436)?;
     app.stores.watch(LOGIN, FACTORY, 436, &c.cid)?;
 
-    let c = chat("epic", Some(421), Some(title(421)))?;
+    // A ticket's chat opens with the helper's word on it, as a new one does.
+    let c = chat("dk4m6de2h", "epic", Some(421), Some(title(421)))?;
+    line(
+        &c.cid,
+        h(26),
+        "helper",
+        &format!("**{}** has three pieces: #422, #423 and #424.", title(421)),
+        json!({}),
+    )?;
     line(
         &c.cid,
         h(26),
@@ -1413,7 +1431,14 @@ pub fn seed(app: &Arc<App>) -> Result<(), String> {
     }
     p.set_pinned(&c.cid, Some(now - 2))?;
 
-    let c = chat("ticket", Some(427), Some(title(427)))?;
+    let c = chat("w4z7rdk2a", "ticket", Some(427), Some(title(427)))?;
+    line(
+        &c.cid,
+        h(22),
+        "helper",
+        &format!("**#427** {} is being built.", title(427)),
+        json!({}),
+    )?;
     line(
         &c.cid,
         h(22),
@@ -1431,7 +1456,12 @@ pub fn seed(app: &Arc<App>) -> Result<(), String> {
     app.stores.watch(LOGIN, FACTORY, 427, &c.cid)?;
     p.set_pinned(&c.cid, Some(now - 1))?;
 
-    let c = chat("wizard", None, Some("Search box for tickets".to_owned()))?;
+    let c = chat(
+        "sb9x4tk3q",
+        "wizard",
+        None,
+        Some("Search box for tickets".to_owned()),
+    )?;
     let at = h(2);
     line(&c.cid, at, "person", "Start a new ticket", json!({}))?;
     line(&c.cid, at, "helper", ask_kind, json!({}))?;

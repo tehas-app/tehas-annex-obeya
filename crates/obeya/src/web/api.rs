@@ -447,6 +447,24 @@ pub(crate) fn make_chat(
 ) -> Result<Chat, String> {
     let p = app.stores.person(login)?;
     let cid = fresh_cid(&p)?;
+    make_chat_as(app, login, f, &cid, kind, ticket, title)
+}
+
+/// A new chat with the id `cid`, which no chat of the person's has yet.
+pub(crate) fn make_chat_as(
+    app: &App,
+    login: &str,
+    f: &str,
+    cid: &str,
+    kind: &str,
+    ticket: Option<u64>,
+    title: Option<String>,
+) -> Result<Chat, String> {
+    let p = app.stores.person(login)?;
+    if !decide::is_chat_id(cid) || p.has_cid(cid)? {
+        return Err("that chat id cannot be used".to_owned());
+    }
+    let cid = cid.to_owned();
     let chats = p.chats(f)?;
     let used: Vec<&str> = chats.iter().map(|c| c.helper.as_str()).collect();
     let c = Chat {

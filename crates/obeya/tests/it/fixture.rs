@@ -337,3 +337,45 @@ async fn reset_brings_the_sample_back() {
     let (_, s) = fx.call(Method::GET, &format!("{F}/state"), None).await;
     assert_eq!(s["chats"].as_array().unwrap().len(), 8);
 }
+
+#[tokio::test]
+async fn the_sample_chats_keep_the_prototypes_ids_and_lines() {
+    let fx = Fx::new();
+    for _ in 0..2 {
+        let (status, got) = fx
+            .call(Method::GET, &format!("{F}/chats/dk4m6de2h"), None)
+            .await;
+        assert_eq!(status, 200);
+        assert_eq!(got["chat"]["ticket"], 421);
+        let (status, got) = fx
+            .call(Method::GET, &format!("{F}/chats/sb9x4tk3q"), None)
+            .await;
+        assert_eq!(status, 200);
+        assert_eq!(got["chat"]["title"], "Search box for tickets");
+        let (_, got) = fx
+            .call(Method::GET, &format!("{F}/chats/wk7r3p2tm"), None)
+            .await;
+        assert_eq!(got["chat"]["filed"], 436);
+        // An address names a line by its number: the prototype's #427 chat
+        // says "ready for review" in its third.
+        let (_, got) = fx.call(Method::GET, &format!("{F}/t/427"), None).await;
+        let third = got["lines"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|l| l["seq"] == 3)
+            .unwrap();
+        assert!(third["text"].as_str().unwrap().contains("ready for review"));
+        fx.call(Method::POST, "/fixture/reset", None).await;
+    }
+}
+
+#[tokio::test]
+async fn reset_forgets_the_message_limit() {
+    let fx = Fx::new();
+    let p = fx.app.stores.person(fixture::LOGIN).unwrap();
+    p.used("message", 30, obeya::now_ms()).unwrap();
+    assert_eq!(p.uses_since("message", 0), 30);
+    fx.call(Method::POST, "/fixture/reset", None).await;
+    assert_eq!(p.uses_since("message", 0), 0);
+}

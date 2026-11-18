@@ -429,7 +429,9 @@ function start({ window: w, document: d, fetch }) {
       set({ phase: "loading" });
       boot();
     });
-    inner.append(face("obeya-hello-face"), el("h1", null, text || "Sign in to carry on."), el("p", null, "Your chats are kept."), go, msg);
+    // The server's sentence may already say the chats are kept.
+    const head = (text || "Sign in to carry on.").replace(/\s*Your chats are kept\.\s*$/, "") || "Sign in to carry on.";
+    inner.append(face("obeya-hello-face"), el("h1", null, head), el("p", null, "Your chats are kept."), go, msg);
     card.append(inner);
     body.append(card);
   }
@@ -588,7 +590,7 @@ function start({ window: w, document: d, fetch }) {
   async function file(seq) {
     const c = S().cur.chat;
     if (!c) return;
-    const b = await chatCall("draft/file", { seq }, "file:" + c.cid);
+    const b = await chatCall("draft/file", {}, "file:" + c.cid);
     if (b) { loadTickets(); reloadChat(); }
   }
   /** @param {string} which @param {boolean} v */

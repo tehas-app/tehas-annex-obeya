@@ -234,9 +234,15 @@ async fn serve_fixture(state: PathBuf, listen: String) -> ExitCode {
         Ok(s) => s,
         Err(code) => return code,
     };
+    // Bound first, so a port of 0 names the one the system gave.
+    let listener = match bind(&listen).await {
+        Ok(l) => l,
+        Err(code) => return code,
+    };
+    let at = listener.local_addr().map_or(listen, |a| a.to_string());
     let world = Arc::new(World::new());
     let site = Site {
-        url: format!("http://{listen}"),
+        url: format!("http://{at}"),
         landing: "http://industry.example.org".to_owned(),
         version: "0.36.1".to_owned(),
         attachments: true,
@@ -259,12 +265,8 @@ async fn serve_fixture(state: PathBuf, listen: String) -> ExitCode {
         eprintln!("tehas-obeya: the fixture could not be seeded: {e}");
         return ExitCode::from(1);
     }
-    let listener = match bind(&listen).await {
-        Ok(l) => l,
-        Err(code) => return code,
-    };
     eprintln!(
-        "tehas-obeya: the fixture serves http://{listen}/f/{}/",
+        "tehas-obeya: the fixture serves http://{at}/f/{}/",
         fixture::FACTORY
     );
     app.serve(listener).await;

@@ -860,6 +860,12 @@ impl Person {
         })
     }
 
+    /// Forgets every use, so the limits count from now. Only the fixture's
+    /// reset does this.
+    pub fn forget_uses(&self) -> Result<(), String> {
+        self.with(|db| db.execute("DELETE FROM uses", []).map(drop))
+    }
+
     /// The sum of `what` since `since`. A count that cannot be read is more
     /// than any limit, never 0.
     pub fn uses_since(&self, what: &str, since: i64) -> u64 {
