@@ -8,9 +8,23 @@ plans Obeya and starts building it.
 - **Done:** a clickable prototype, agreed with the owner over several
   sessions (`prototype/index.html`); the decisions behind it
   (`docs/decisions.md`); a proposal for how it plugs into tehas and
-  industry (`docs/architecture.md`); and the oracle, the prototype's
-  behaviour as eleven scenarios that pass (`prototype/oracle/run.js`).
-- **Not done:** the spec, any code, any change in tehas or tehas-industry.
+  industry (`docs/architecture.md`); the oracle, the prototype's behaviour
+  as eleven scenarios that pass (`prototype/oracle/run.js`); and the spec,
+  `docs/specs/2026-11-18-obeya.md`.
+- **Assumed, for the owner to confirm:** the open questions were settled
+  on 2026-11-18 while the owner was away, as A1 to A21 in
+  `docs/decisions.md`, each with its reason in the spec. The owner reviews
+  them first; a changed assumption changes the spec, the decisions and,
+  where it shows, the prototype and its scenarios in one pull request.
+- **Started on branches, each meant to end as a pull request:** the
+  prototype and oracle renamed to `obeya-` with a URL for every view and
+  two oracle drivers; the program in Rust with its fixture mode; in
+  tehas-industry the release rules in `queue`, `[obeya]` settings and
+  access, the `/obeya/*` routes, the bridge merge and `industry obeya
+  create`; in tehas the `menu[].open` ask. Nothing is merged. Check each
+  repository's open pull requests for what landed and what is left.
+- **Not done:** tehas-e2e, a gateway caller of Obeya's own, the `vipune`
+  memory adapter, and installing an Obeya release from industry.
 - **The repository** is private, `tehas-app/tehas-obeya`. The prototype
   started in tehas-industry and moved here; nothing of it is left there.
 
@@ -52,8 +66,9 @@ plans Obeya and starts building it.
 
 ## A planning session
 
-1. Settle the open questions in `docs/decisions.md` with the owner, one at
-   a time, each with a recommendation. The ones that block the spec:
+1. The open questions below were settled as assumptions (A1 to A21 in
+   `docs/decisions.md`); confirm them with the owner, one at a time. They
+   were:
    - a service of its own, or a part of the workshop shipped from here as a
      crate (`docs/architecture.md`, "Open");
    - the per-person memory: `vipune` with a store per login, or a store of
@@ -90,6 +105,13 @@ From `docs/architecture.md`, "Order of work":
 
 - Dev servers bind to `0.0.0.0` so the owner can open them over the LAN.
   The prototype is usually served on port 8765.
+- The URL always names the view on screen. Opening a chat, a ticket, a
+  release, a "View all" list or a dialog worth returning to updates the
+  address, with an anchor, a path or another durable form, so a copied
+  link, a reload or the back button lands on the same view. Nothing about
+  the view lives only in memory or in browser storage. The prototype does
+  this only for the open chat (`#<chat id>`); the build covers every view,
+  and the spec lists the URL of each (section 3).
 - Every pull request: the oracle passes; a behaviour change updates the
   prototype, its scenario and `docs/decisions.md` together.
 - Nothing merges on its own; the owner merges, tags and deploys.
