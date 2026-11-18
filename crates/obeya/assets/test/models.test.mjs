@@ -132,6 +132,11 @@ test("board: epics as one, the finished last, and a plan's moves", () => {
   assert.ok(p.preview);
   assert.equal(p.cols[0].units[0].cards[0].from, "0.11");
   assert.equal(board(state()).open, false);
+  // A pin on an epic is shown on the epic, as on a loose ticket (A14).
+  const r = state().releases, pinned = { ...r, slots: r.slots.map((x, i) => i ? x : { ...x, units: x.units.map((u, j) => j ? u : { ...u, pinned: true }) }) };
+  const q = board(state({ releases: pinned, sheet: { kind: "milestones" } }));
+  assert.equal(q.cols[0].units[0].epic, 421);
+  assert.equal(q.cols[0].units[0].pinned, true);
 });
 
 test("mega, dock and top bar: counts per stage and the live release", () => {

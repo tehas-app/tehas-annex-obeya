@@ -33,10 +33,10 @@
 # it serves the whole business.css (24778 bytes) rather than the picked
 # rules counted here (build.rs).
 page obeya 95404 47934
-total obeya 187035 80133
+total obeya 187068 80133
 lazy account 4046
 lazy acts 23100
-lazy board 21325
+lazy board 21360
 lazy commands 5956
 lazy dock 15489
 lazy draft 5144

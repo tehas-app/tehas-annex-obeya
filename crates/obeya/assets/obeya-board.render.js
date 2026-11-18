@@ -1,5 +1,5 @@
-// Draws the board. A drag, the arrows or a card's release picker asks
-// industry to move the ticket or its epic; the board is drawn from its answer.
+// Draws the board. A drag, an arrow or a release picker asks industry to
+// move a ticket or its epic; the board is drawn from its answer.
 import { button, busy, el, epicId, icon, mini, skeleton, ICON } from "./obeya-kit.js";
 import { foot, head } from "./obeya-sheet.js";
 
@@ -84,7 +84,7 @@ export function mount(host, { emit }) {
           const cards = u.cards.map((/** @type {any} */ t) => card(m, col, u, ui, t));
           if (!u.epic) return list.append(...cards);
           const g = el("li", "obeya-board-group"), gh = el("div", "obeya-bg-head"), inner = el("ol", "obeya-bg-list");
-          gh.append(epicId(u.epic), el("b", null, u.title), el("span", null, "ships as one" + (u.fin ? " · " + u.fin + " of " + u.all + " finished" : "")));
+          gh.append(epicId(u.epic), el("b", null, u.title), el("span", null, "ships as one" + (u.pinned ? " · Pinned to the front" : "") + (u.fin ? " · " + u.fin + " of " + u.all + " finished" : "")));
           inner.append(...cards);
           g.append(gh, inner);
           list.append(g);
