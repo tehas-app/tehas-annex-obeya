@@ -17,6 +17,9 @@ use crate::web::App;
 
 const SYSTEM_WIZARD: &str = include_str!("system-wizard.md");
 const SYSTEM_TICKET: &str = include_str!("system-ticket.md");
+/// The persona and the decided tone, the same for every helper (the spec's
+/// section 8, "The persona").
+const SYSTEM_VOICE: &str = include_str!("system-voice.md");
 pub const TOOL_ROUNDS: usize = 3;
 pub const TOOLS_PER_ROUND: usize = 3;
 pub const REPLY_CHARS: usize = 2000;
@@ -75,6 +78,7 @@ fn system(
         SYSTEM_TICKET
     };
     let mut out = base.replace("{factory}", factory).replace("{login}", login);
+    out.push_str(SYSTEM_VOICE);
     out.push_str(&format!(
         "\n## This chat\n\nYou are {}, and this chat is #{}.\n",
         chat.helper, chat.cid

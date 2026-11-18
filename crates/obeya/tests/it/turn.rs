@@ -268,3 +268,21 @@ async fn a_long_reply_is_cut() {
     assert!(text.ends_with('\u{2026}'));
     let _ = says("");
 }
+
+#[tokio::test]
+async fn every_helper_is_given_the_decided_voice() {
+    let w = World::new();
+    let c = w.sign_in("alice").await;
+    w.model.says("Noted.");
+    chat_with(&w, &c, "What about limits").await;
+    let asked = w.model.asked.lock().unwrap().clone();
+    let system = asked[0][0]["content"].as_str().unwrap();
+    for words in [
+        "No exclamation marks.",
+        "no apologies and no praise",
+        "Name no tracker",
+        "never the millwright",
+    ] {
+        assert!(system.contains(words), "{words}");
+    }
+}
