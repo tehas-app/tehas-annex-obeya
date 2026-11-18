@@ -272,7 +272,7 @@ async fn factory(
         (&Method::POST, ["chats"]) => new_chat(app, who, f),
         (&Method::GET, ["chats", cid]) => chat_view(app, who, f, cid),
         (&Method::DELETE, ["chats", cid]) => remove(app, who, f, cid, body).await,
-        (&Method::POST, ["chats", cid, "say"]) => say(app, who, f, cid, body),
+        (&Method::POST, ["chats", cid, "say"]) => say(app, who, f, cid, body).await,
         (&Method::POST, ["chats", cid, "choose"]) => choose(app, who, f, cid, body).await,
         (&Method::POST, ["chats", cid, "press"]) => press_line(app, who, f, cid, body).await,
         (&Method::PATCH, ["chats", cid, "draft"]) => draft(app, who, f, cid, body),
@@ -569,10 +569,14 @@ async fn view(app: &Arc<App>, who: &Who, f: &str, n: u64) -> R {
     }
 }
 
-fn say(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Value) -> R {
+async fn say(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Value) -> R {
     let Some((p, c)) = own(app, who, f, cid) else {
         return not_here();
     };
+    // Whether the ticket is frozen is read, not guessed from an empty cache.
+    if c.kind == "ticket" {
+        let _ = app.tickets_fresh(f, &who.industry, 30_000).await;
+    }
     let version = match version_of(body) {
         Ok(v) => v,
         Err(r) => return r,

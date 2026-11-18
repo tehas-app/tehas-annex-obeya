@@ -710,11 +710,7 @@ pub(super) async fn choose(
             }
         }
         _ => {
-            let (line, _) = (
-                app.append(login, factory, cid, "person", &label, json!({})),
-                (),
-            );
-            drop(line);
+            let _ = app.append(login, factory, cid, "person", &label, json!({}));
             let app2 = Arc::clone(app);
             let (l, f, c) = (login.to_owned(), factory.to_owned(), cid.to_owned());
             let delay = app.delay();

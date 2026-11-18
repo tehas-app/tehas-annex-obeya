@@ -309,7 +309,10 @@ impl App {
                     let app = Arc::clone(&app);
                     async move { Ok::<_, Infallible>(app.handle(req).await) }
                 });
+                // A client that never finishes its headers is let go.
                 let _ = hyper::server::conn::http1::Builder::new()
+                    .timer(hyper_util::rt::TokioTimer::new())
+                    .header_read_timeout(Duration::from_secs(30))
                     .keep_alive(true)
                     .serve_connection(io, service)
                     .await;
