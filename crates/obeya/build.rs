@@ -1,7 +1,8 @@
 //! Puts the page's files into the binary: everything under `assets/` (but
-//! tests and notes), and the vendored tehas files when `vendor/tehas` holds
-//! them. Scripts and styles get a name with the hash of the bytes served,
-//! so a browser may keep them for good. The theme is served with its font
+//! tests and notes), and the vendored tehas files, which must all be there:
+//! a build without them stops, so no binary ships without its look. Scripts
+//! and styles get a name with the hash of the bytes served, so a browser may
+//! keep them for good. The theme is served with its font
 //! paths under `/assets/fonts/`, and the business rules wrapped in the
 //! `base` layer, so those bytes are written here and hashed as served.
 
@@ -80,6 +81,18 @@ fn walk(root: &Path, dir: &Path, out: &mut Vec<File>) {
     }
 }
 
+/// Stops the build: the vendored tehas files are pulled, never optional.
+fn missing(what: &str) -> ! {
+    panic!(
+        "vendor/tehas: {what} is missing; run `scripts/tehas.py check`, \
+         and `scripts/tehas.py pull <tag>` if it fails"
+    )
+}
+
+fn vendored_text(vendor: &Path, name: &str) -> String {
+    fs::read_to_string(vendor.join(name)).unwrap_or_else(|_| missing(name))
+}
+
 fn main() {
     let dir = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap_or_default());
     let out_dir = PathBuf::from(std::env::var("OUT_DIR").unwrap_or_default());
@@ -92,7 +105,8 @@ fn main() {
     let mut files = Vec::new();
     walk(&assets, &assets, &mut files);
 
-    if let Ok(theme) = fs::read_to_string(vendor.join("theme-beesknees26.css")) {
+    {
+        let theme = vendored_text(&vendor, "theme-beesknees26.css");
         let served = theme.replace("url(\"/fun/", "url(\"/assets/fonts/");
         let at = out_dir.join("theme-beesknees26.css");
         let _ = fs::write(&at, &served);
@@ -103,7 +117,8 @@ fn main() {
             source: at,
         });
     }
-    if let Ok(business) = fs::read_to_string(vendor.join("business.css")) {
+    {
+        let business = vendored_text(&vendor, "business.css");
         let served = format!("@layer theme, base, kit, page;\n@layer base {{\n{business}\n}}\n");
         let at = out_dir.join("business.css");
         let _ = fs::write(&at, &served);
@@ -116,7 +131,10 @@ fn main() {
     }
     for name in ["favicon.svg", "tehas-logotype.svg"] {
         let at = vendor.join(name);
-        if at.is_file() && !files.iter().any(|f| f.path == name) {
+        if !at.is_file() {
+            missing(name);
+        }
+        if !files.iter().any(|f| f.path == name) {
             files.push(File {
                 path: name.into(),
                 hashed: None,
@@ -125,7 +143,8 @@ fn main() {
             });
         }
     }
-    if let Ok(entries) = fs::read_dir(&vendor) {
+    {
+        let entries = fs::read_dir(&vendor).unwrap_or_else(|_| missing("host/fun"));
         let mut names: Vec<String> = entries
             .filter_map(Result::ok)
             .map(|e| e.file_name().to_string_lossy().into_owned())
@@ -134,6 +153,11 @@ fn main() {
             })
             .collect();
         names.sort();
+        if !names.iter().any(|n| n.ends_with(".woff2"))
+            || !names.iter().any(|n| n == "IBMPlex-OFL.txt")
+        {
+            missing("the IBM Plex fonts and their licence");
+        }
         for name in names {
             files.push(File {
                 path: format!("fonts/{name}"),

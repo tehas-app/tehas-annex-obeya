@@ -1,6 +1,8 @@
 # The gate: the Rust program's formatting, lints as errors and tests; the
-# pages' types and tests; and the oracle on the prototype and on the built
-# Obeya.
+# pages' types and tests; the oracle on the prototype and on the built
+# Obeya; the vendored tehas files against their MANIFEST and their release;
+# and the release's packing and signing with a throwaway key. release.yml
+# runs it again before it builds a release.
 # No secrets are used or needed.
 name: check
 
@@ -8,6 +10,7 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_call:
 
 permissions:
   contents: read
@@ -68,3 +71,24 @@ jobs:
       - name: The oracle on the built Obeya
         working-directory: prototype/oracle
         run: npm run test:built
+
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: The vendored tehas files match their MANIFEST
+        run: python3 scripts/tehas.py check
+      - name: The MANIFEST matches the signed tehas release it names
+        run: python3 scripts/tehas.py check --again
+      - name: minisign at a pinned version, as the release takes it
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/minisign.tar.gz" \
+            https://github.com/jedisct1/minisign/releases/download/0.12/minisign-0.12-linux.tar.gz
+          echo "9a599b48ba6eb7b1e80f12f36b94ceca7c00b7a5173c95c3efc88d9822957e73  $RUNNER_TEMP/minisign.tar.gz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/minisign.tar.gz" -C "$RUNNER_TEMP" minisign-linux/x86_64/minisign
+          echo "$RUNNER_TEMP/minisign-linux/x86_64" >>"$GITHUB_PATH"
+      - name: Packing and signing, with a throwaway key
+        run: |
+          for f in scripts/*.sh; do bash -n "$f"; done
+          scripts/pack-release_test.sh
