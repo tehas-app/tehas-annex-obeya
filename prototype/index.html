@@ -443,7 +443,7 @@ dialog.obeya-confirm .obeya-confirm-note { padding: 10px 14px; border-radius: 12
   .obeya-stage { position: relative; padding: 6px 10px; }
   /* The name shows under the pill at once on hover or focus, without moving
      the others. Not while its list is open: the list says it. */
-  .obeya-stage::after { content: attr(data-name); display: none; position: absolute; z-index: 9; top: calc(100% + 8px); left: 50%; translate: -50% 0; padding: 4px 11px; border-radius: 99px; background: var(--text); color: var(--surface); font-size: 12px; font-weight: 500; white-space: nowrap; pointer-events: none; box-shadow: var(--shadow-card-up); }
+  .obeya-stage::after { content: attr(data-obeya-name); display: none; position: absolute; z-index: 9; top: calc(100% + 8px); left: 50%; translate: -50% 0; padding: 4px 11px; border-radius: 99px; background: var(--text); color: var(--surface); font-size: 12px; font-weight: 500; white-space: nowrap; pointer-events: none; box-shadow: var(--shadow-card-up); }
   .obeya-stage:hover::after, .obeya-stage:focus-visible::after { display: block; }
   .obeya-stage[aria-expanded="true"]::after { display: none; }
   .obeya-pipe-stages { overflow: visible; }
@@ -596,11 +596,6 @@ a.obeya-btn { text-decoration: none; color: var(--text); }
 .obeya-btn.obeya-anchor svg { width: 14px; height: 14px; }
 .obeya-btn.obeya-anchor.obeya-on { background: var(--accent); border-color: transparent; color: var(--text-cool); font-weight: 600; }
 @media (max-width: 900px) { .obeya-dock { padding: 8px 16px; } .obeya-dock-row + .obeya-dock-row { padding-left: 0; border-left: 0; } }
-/* Back to the previous view */
-.obeya-back { flex: none; width: 32px; height: 32px; display: grid; place-items: center; margin: -6px -4px -6px -10px; border: 0; border-radius: 50%; background: none; color: var(--text-quiet); cursor: pointer; }
-.obeya-back svg { width: 18px; height: 18px; }
-.obeya-back:hover:not(:disabled) { background: var(--surface-quiet); color: var(--text); }
-.obeya-back:disabled { color: var(--line); cursor: default; }
 .obeya-fly { position: fixed; z-index: 20; display: inline-flex; align-items: center; gap: 6px; max-width: 240px; padding: 6px 12px; border-radius: 99px; background: var(--surface); border: 1.5px solid var(--good); color: var(--text-cool); font-size: 13px; font-weight: 600; box-shadow: var(--shadow-card-up); pointer-events: none; white-space: nowrap; }
 .obeya-fly span { overflow: hidden; text-overflow: ellipsis; }
 .obeya-fly svg { flex: none; width: 13px; height: 13px; }
@@ -828,6 +823,7 @@ p.obeya-ran { color: var(--text-quiet); font-size: 13px; }
 @media (prefers-reduced-motion: reduce) { .obeya-att.obeya-uploading .obeya-att-cap small::before { animation: none !important; } }
 @media (max-width: 700px) { .obeya-chat-who .obeya-cw-id { display: none; } .obeya-ac { left: 10px; right: 10px; } }
 .obeya-t-link { display: inline; padding: 0; border: 0; background: none; font: inherit; font-weight: 600; color: var(--text-cool); text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--good) 40%, transparent); text-underline-offset: 3px; cursor: pointer; }
+.obeya-md a.obeya-t-link { text-underline-offset: 3px; }
 .obeya-t-link:hover { text-decoration-color: currentColor; }
 .obeya-note .obeya-t-link { font-weight: 600; }
 .obeya-near-tag { margin-left: 8px; padding: 0 7px; border-radius: 99px; background: var(--stage-proto-soft); color: var(--stage-proto); font-size: 10px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; vertical-align: 1px; }
@@ -904,7 +900,6 @@ p.obeya-ran { color: var(--text-quiet); font-size: 13px; }
   /* The chat fills the screen. */
   .obeya-chat { margin: 0; border: 0; border-radius: 0; box-shadow: none; }
   .obeya-topic { gap: 8px; padding: 8px 10px 8px 12px; }
-  .obeya-back { margin: 0 -2px 0 -6px; }
   .obeya-topic-what, .obeya-topic-open { gap: 8px; }
   .obeya-topic-what small, .obeya-topic-open .obeya-view, .obeya-topic .obeya-tag { display: none; }
   .obeya-topic-open { padding: 4px 6px; margin: -4px -6px; }
@@ -1392,8 +1387,18 @@ function add(node, c = current) {
   c.seq = (c.seq || 0) + 1; node.dataset.obeyaSeq = c.seq;
   c.inner.append(node); if (c === current) stream.scrollTop = stream.scrollHeight; return node;
 }
+// A link to a view's address. A plain click opens it in place; a click that
+// asks for a new tab or window is left to the browser, which opens the address.
+function refLink(cls, text, route, go) {
+  const a = el("a", cls, text); a.href = "#" + hrefRoute(route);
+  a.addEventListener("click", (e) => {
+    if (e.button || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+    e.preventDefault(); go();
+  });
+  return a;
+}
 // Ticket numbers and chat ids in what the helper says are links: a ticket
-// opens its chat (or starts one), a chat opens, or shows read-only if shared.
+// opens its chat (or starts one), and a chat of one's own opens.
 function linkify(root) {
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
   const hits = [];
@@ -1403,12 +1408,12 @@ function linkify(root) {
     for (const part of n.nodeValue.split(/(#\d{2,6}\b|(?:[A-ZÄÖ][a-zäö]+)?#(?=[0-9]*[a-z])[a-z0-9]{9}\b)/)) {
       const tm = part.match(/^#(\d{2,6})$/), cm = part.match(/^(?:[A-ZÄÖ][a-zäö]+)?#((?=[0-9]*[a-z])[a-z0-9]{9})$/);
       if (tm && TICKETS[+tm[1]]) {
-        const b = el("button", "obeya-t-link", part); b.type = "button"; b.title = TICKETS[+tm[1]][0] + ", " + words(TICKETS[+tm[1]][1]);
-        b.addEventListener("click", () => pick({ n: +tm[1], title: TICKETS[+tm[1]][0] }));
+        const b = refLink("obeya-t-link", part, { chat: { n: +tm[1] } }, () => pick({ n: +tm[1], title: TICKETS[+tm[1]][0] }));
+        b.title = TICKETS[+tm[1]][0] + ", " + words(TICKETS[+tm[1]][1]);
         frag.append(b);
       } else if (cm && typeof findChat === "function" && findChat(cm[1]) && findChat(cm[1]).mine) {
-        const b = el("button", "obeya-t-link", part); b.type = "button"; b.title = findChat(cm[1]).title;
-        b.addEventListener("click", () => openRef(cm[1]));
+        const b = refLink("obeya-t-link", part, { chat: chatRoute(findChat(cm[1]).c) || { cid: cm[1] } }, () => openRef(cm[1]));
+        b.title = findChat(cm[1]).title;
         frag.append(b);
       } else frag.append(part);
     }
@@ -2977,14 +2982,13 @@ function chipify(root) {
       const cm = part.match(/^(?:[A-ZÄÖ][a-zäö]+)?#((?=[0-9]*[a-z])[a-z0-9]{9})$/), tm = part.match(/^#(\d{2,6})$/), cmd = first && part.match(/^\/([a-z][a-z0-9-]*)$/);
       if (cm && findChat(cm[1]) && findChat(cm[1]).mine) {
         const f2 = findChat(cm[1]);
-        const b = el("a", "obeya-ref-chip obeya-joined"); b.href = "#" + hrefRoute({ chat: chatRoute(f2.c) });
+        const b = refLink("obeya-ref-chip obeya-joined", null, { chat: chatRoute(f2.c) || { cid: cm[1] } }, () => openRef(cm[1]));
         b.append(el("span", "obeya-rc-bot", f2.bot), el("span", null, "#" + cm[1]));
         b.title = f2.title + " (@" + f2.by + ")";
-        b.addEventListener("click", (e) => { e.preventDefault(); openRef(cm[1]); });
         frag.append(b);
       } else if (tm && TICKETS[+tm[1]]) {
-        const b = el("a", "obeya-ref-chip obeya-ticket", part); b.href = "#" + hrefRoute({ chat: { n: +tm[1] } }); b.title = TICKETS[+tm[1]][0];
-        b.addEventListener("click", (e) => { e.preventDefault(); pick({ n: +tm[1], title: TICKETS[+tm[1]][0] }); });
+        const b = refLink("obeya-ref-chip obeya-ticket", part, { chat: { n: +tm[1] } }, () => pick({ n: +tm[1], title: TICKETS[+tm[1]][0] }));
+        b.title = TICKETS[+tm[1]][0];
         frag.append(b);
       } else if (cmd) frag.append(el("span", "obeya-cmd-chip", part));
       else frag.append(part);
@@ -3418,10 +3422,12 @@ let searchTimer = null;
 q.addEventListener("input", () => {
   const res = $("obeya-results");
   clearTimeout(searchTimer);
+  if (!q.value.trim()) drawSearch();
+  else {
+    res.hidden = false; res.replaceChildren(el("p", "obeya-searching", "Searching\u2026"));
+    searchTimer = setTimeout(drawSearch, 300);
+  }
   writeRoute("replace");
-  if (!q.value.trim()) { drawSearch(); return; }
-  res.hidden = false; res.replaceChildren(el("p", "obeya-searching", "Searching\u2026"));
-  searchTimer = setTimeout(drawSearch, 300);
 });
 q.addEventListener("keydown", (e) => { if (e.key === "Escape") { q.value = ""; drawSearch(); q.blur(); writeRoute("replace"); } });
 document.addEventListener("keydown", (e) => {
@@ -3430,9 +3436,14 @@ document.addEventListener("keydown", (e) => {
   e.preventDefault(); q.focus();
 });
 // A click outside the box and its results folds them; back in the box, they
-// come back for the same words.
-document.addEventListener("click", (e) => { if (!$("obeya-search").contains(e.target)) $("obeya-results").hidden = true; });
-q.addEventListener("focus", drawSearch);
+// come back for the same words. The address names the words only while
+// their results show.
+document.addEventListener("click", (e) => {
+  if ($("obeya-search").contains(e.target) || $("obeya-results").hidden) return;
+  $("obeya-results").hidden = true;
+  writeRoute("replace");
+});
+q.addEventListener("focus", () => { drawSearch(); writeRoute("replace"); });
 for (const b of document.querySelectorAll(".obeya-seg button")) b.addEventListener("click", () => {
   for (const x of document.querySelectorAll(".obeya-seg button")) x.setAttribute("aria-selected", x === b);
   for (const pane of document.querySelectorAll(".obeya-pane")) {
@@ -3654,7 +3665,8 @@ function routeNow() {
   return {
     chat: chatRoute(current), view: sheetView, plan: sheetView === "milestones" && !!proposal,
     list: listRoute ? { ...listRoute, sort: sortBy, dir: sortDir > 0 ? "asc" : "desc", filter: $("obeya-list-filter").value.trim() } : null,
-    q: q.value.trim(), m: focusSeq,
+    q: listRoute && listRoute.kind === "search" ? listRoute.words : $("obeya-results").hidden ? "" : q.value.trim(),
+    m: focusSeq,
   };
 }
 // A new view is a step in the history; a change within one (sorting, typing
@@ -3694,6 +3706,7 @@ function applyRoute(r) {
     } else open(blankChat());
 
     if (q.value.trim() !== r.q) { q.value = r.q; drawSearch(); }
+    else if (r.q && $("obeya-results").hidden) drawSearch();
 
     const view = r.view === "ticket" && !hasTicket(current) ? null : r.view;
     if (!view) closeSheet();

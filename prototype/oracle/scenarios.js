@@ -220,6 +220,18 @@ scenario("every view has an address", async (p, check) => {
   check("a line a search hit opened", /^\/t\/421#m-\d+$/.test(p.route()) && !!p.d.querySelector(".obeya-found"));
   p.byText("#obeya-chats .obeya-row", "Search box for tickets").click(); await p.wait(100);
   check("a chat of one's own, by its id", p.route() === "/c/sb9x4tk3q");
+  await p.search("slow");
+  check("search words again", p.route() === "/c/sb9x4tk3q?q=slow");
+  p.d.getElementById("obeya-stream").click(); await p.wait(50);
+  check("folded results take the words out", p.route() === "/c/sb9x4tk3q");
+  p.d.getElementById("obeya-newchat").click(); await p.wait(100);
+  check("a new chat is the base again", p.route() === "/");
+  p.say("Where do the release notes go?"); await p.wait(100);
+  check("a new chat is named by its id once it has words", /^\/c\/(?=[2-9]*[a-z])[abcdefghjkmnpqrstuvwxyz23456789]{9}$/.test(p.route()));
+  p.d.getElementById("obeya-tasks-btn").click(); await p.wait(500);
+  p.byText("#obeya-mega .obeya-btn", "Anchor").click(); await p.wait(50);
+  const kept = (s) => { try { return Object.keys(s); } catch (_) { return []; } };
+  check("nothing of a view is kept in the browser", [...kept(p.w.localStorage), ...kept(p.w.sessionStorage)].every((k) => /draft/i.test(k)));
 });
 
 scenario("a reload lands on the same view", async (p, check) => {
@@ -233,6 +245,13 @@ scenario("a reload lands on the same view", async (p, check) => {
   check("the commands", await at("/?view=commands") === "/?view=commands" && !!p.byText(".obeya-cmd-row", "/check"));
   check("a list, sorted and filtered", await at("/?list=stage&stage=review&sort=title&dir=desc&filter=dark") === "/?list=stage&stage=review&sort=title&dir=desc&filter=dark"
     && p.d.getElementById("obeya-list").open && p.all("#obeya-list-body tbody tr").length === 1 && /Charts read in dark/.test(p.d.getElementById("obeya-list-body").textContent));
+  const list = async (route, title) => await at(route) === route && p.d.getElementById("obeya-list").open
+    && p.d.getElementById("obeya-list-title").textContent.includes(title) && p.all("#obeya-list-body tbody tr").length > 0;
+  check("a release's tickets", await list("/?list=release&release=next&sort=n&dir=asc", "0.10"));
+  check("every chat", await list("/?list=chats&sort=at&dir=asc", "All chats"));
+  check("tickets one opened", await list("/?list=recent&sort=t&dir=desc", "Tickets you opened"));
+  check("what needs one", await list("/?list=needs&sort=at&dir=desc", "Needs you"));
+  check("everything a search found in one's chats", await list("/?list=search&in=chats&sort=at&dir=asc&q=track", "in your chats"));
   check("search results", await at("/?q=slow", 200) === "/?q=slow" && p.all("#obeya-results .obeya-hit").some((h) => /Faster first load/.test(h.textContent)));
   check("a chat that is not here says so", await at("/c/zzzzzzzz2", 200) === "/c/zzzzzzzz2" && /This chat is not here/.test(p.d.getElementById("obeya-stream").textContent));
   check("unknown keys drop out", await at("/t/431?view=nothing&x=1") === "/t/431");
