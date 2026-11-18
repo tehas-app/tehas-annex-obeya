@@ -99,6 +99,19 @@ test("chat: the greeting, then a ticket's progress and its lines", () => {
   assert.deepEqual(stages({ progress: { stages: [{ key: "proto", name: "Prototype", mark: "skip", fact: { text: "none" } }], detail: { at: 0 } } }, "queue"), [{ key: "proto", name: "Prototype", mark: "skip", small: "none" }]);
 });
 
+test("chat: a millwright's open ask on the ticket shows its options in the chat (A15)", () => {
+  const cur = { cid: "c1", n: 431, chat: C("c1", "Index ticket titles", "ticket", 431), lines: [], missing: false, loading: false, found: null };
+  const none = chat(state({ cur }), {}, NOW);
+  assert.equal(none.progress.ask, null);
+  const ask = { question: "Merge or wait?", options: ["Merge", "Wait"] };
+  const m = chat(state({ cur, view: { issue: 431, millwright: { ask, acts: [] } }, busy: { "answer:431": true } }), {}, NOW);
+  assert.equal(m.progress.ask.question, "Merge or wait?");
+  assert.deepEqual(m.progress.ask.options.map((o) => o.text), ["Merge", "Wait"]);
+  assert.ok(m.progress.ask.options[0].busy);
+  const other = chat(state({ cur, view: { issue: 999, millwright: { ask, acts: [] } } }), {}, NOW);
+  assert.equal(other.progress.ask, null);
+});
+
 test("chat: the draft card is the latest draft's, while it is open", () => {
   const d = { kind: "idea", title: "Search", body: "What: a box.", epic: null, split: true, subs: [{ title: "a", on: true }, { title: "b", on: true }, { title: "c", on: false }], filed: null };
   const lines = [{ seq: 4, at: NOW, who: "helper", text: "Old", draft: d }, { seq: 5, at: NOW, who: "helper", text: "New", draft: d }];

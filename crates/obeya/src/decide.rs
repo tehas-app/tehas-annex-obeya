@@ -660,6 +660,33 @@ pub fn frozen_refuses(kind: &str) -> bool {
     matches!(kind, "hold" | "release" | "top")
 }
 
+/// The millwright's actions in a ticket view (A16) that a chat has not told
+/// yet, oldest first, as (key, line). `told` holds the keys of the lines
+/// already there. Industry words each action ("The millwright put a hold on
+/// this.") and tells it by marker, never by login; Obeya only passes it on,
+/// and never hides one.
+pub fn millwright_news(view: &Value, told: &BTreeSet<String>) -> Vec<(String, String)> {
+    let mut seen = BTreeSet::new();
+    view["millwright"]["acts"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|a| {
+            let what = a["what"].as_str()?.trim();
+            if what.is_empty() {
+                return None;
+            }
+            let at = match &a["at"] {
+                Value::Null => String::new(),
+                Value::String(s) => s.clone(),
+                other => other.to_string(),
+            };
+            let key = format!("{at} {what}");
+            (!told.contains(&key) && seen.insert(key.clone())).then(|| (key, what.to_owned()))
+        })
+        .collect()
+}
+
 /// Where a filed ticket went, as the helper says it.
 pub fn filed_where(slot: &str, release: &str, epic: Option<(u64, &str)>) -> String {
     match (epic, slot) {

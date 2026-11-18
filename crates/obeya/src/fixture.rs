@@ -29,6 +29,14 @@ const CHOICE: Duration = Duration::from_millis(350);
 /// is busy, and a reload of a proposed plan shows it within the oracle's look.
 const PLAN: Duration = Duration::from_millis(200);
 const CAP: usize = 10;
+/// The ticket the millwright asks about, and what it did there before. No
+/// scenario of the prototype's looks at it; the ask guard (A15) and the
+/// millwright's actions (A16) are shown on it.
+const ASKED: u64 = 435;
+const ASK_QUESTION: &str =
+    "The review found the scroll place is lost on a slow phone. Merge as it is, or wait for a fix?";
+const ASK_OPTIONS: [&str; 2] = ["Merge as it is", "Wait for a fix"];
+const ASK_ACT: &str = "The millwright asked the factory to try again.";
 
 /// The prototype's sample news: when, which ticket, its state then.
 const NEWS: [(u64, u64, &str); 5] = [
@@ -156,6 +164,8 @@ struct State {
     order: [Vec<u64>; 3],
     news: bool,
     generation: u64,
+    /// Whether the millwright's ask on [`ASKED`] still waits for an answer.
+    asking: bool,
 }
 
 impl State {
@@ -205,6 +215,7 @@ impl State {
             order,
             news: false,
             generation: 0,
+            asking: true,
         }
     }
 
@@ -530,8 +541,18 @@ impl State {
             "lock": if frozen { json!("The factory is working on it. Comments wait until it stops.") } else { Value::Null },
             "waits": null, "question": question, "actions": actions, "chat": [], "logbook": logbook,
             "progress": null, "text": self.body_of(n, i), "walk": {"may_withdraw": false, "may_change": true},
-            "millwright": {"ask": null, "acts": []}, "isEpic": i.epic, "parts": i.parts, "epic": i.parent,
+            "millwright": self.millwright(n), "isEpic": i.epic, "parts": i.parts, "epic": i.parent,
         }))
+    }
+
+    fn millwright(&self, n: u64) -> Value {
+        if n != ASKED {
+            return json!({"ask": null, "acts": []});
+        }
+        let ask = self
+            .asking
+            .then(|| json!({"question": ASK_QUESTION, "options": ASK_OPTIONS}));
+        json!({"ask": ask, "acts": [{"what": ASK_ACT, "at": null}]})
     }
 
     fn free_number(&self, from: u64) -> u64 {
@@ -831,10 +852,25 @@ impl FixtureIndustry {
                 }
                 reply(200, w.lock().view(n).unwrap_or_else(|| json!({})))
             }
-            (Method::POST, ["obeya", "f", _, "ticket", n, "comment"]) => reply(
-                200,
-                json!({"url": format!("https://example.com/acme/acme-web/issues/{n}#new")}),
-            ),
+            (Method::POST, ["obeya", "f", _, "ticket", n, "comment"]) => {
+                let url =
+                    json!({"url": format!("https://example.com/acme/acme-web/issues/{n}#new")});
+                if n.parse::<u64>().ok() != Some(ASKED) {
+                    return reply(200, url);
+                }
+                // A comment on a ticket with an open ask is its answer, so
+                // industry wants that said (A15).
+                let mut s = w.lock();
+                if s.asking && body["answers_ask"] != json!(true) {
+                    return reply(
+                        409,
+                        json!({"error": "The millwright waits for an answer here.",
+                               "ask": {"question": ASK_QUESTION, "options": ASK_OPTIONS}}),
+                    );
+                }
+                s.asking = false;
+                reply(200, url)
+            }
             (Method::POST, ["obeya", "f", _, "file"]) => {
                 tokio::time::sleep(FILING).await;
                 let (n, subs, slot, title) = {

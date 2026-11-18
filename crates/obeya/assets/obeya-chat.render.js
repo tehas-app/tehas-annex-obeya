@@ -88,7 +88,15 @@ export function mount(host, { emit }) {
     const inn = el("div", "obeya-progress-in obeya-compact"), acts = el("div", "obeya-t-actions");
     inn.append(line(p.stages), button("obeya-progress-more", "Details", () => emit("view-ticket")));
     if (p.frozen) acts.append(frozen(p.n, p.frozen, "here"));
-    acts.hidden = !p.frozen;
+    if (p.ask) {
+      acts.append(el("p", "obeya-ask", "The millwright asks: " + p.ask.question));
+      for (const o of p.ask.options) {
+        const b = button("obeya-btn", o.text, () => { busy(b, true); emit("answer", { n: p.n, text: o.text }); });
+        if (o.busy) busy(b, true);
+        acts.append(b);
+      }
+    }
+    acts.hidden = !p.frozen && !p.ask;
     progress.append(inn, acts);
   }
   return {

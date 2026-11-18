@@ -362,9 +362,12 @@ function start({ window: w, document: d, fetch }) {
     const c = S().chats.find((x) => x.cid === cid);
     if (!c) return;
     const n = c.kind === "ticket" ? c.ticket : c.filed, draft = !c.filed && (c.draft === "open" || c.draft === "kept");
-    /** @param {boolean} log */
-    const remove = async (log) => {
-      const a = await call("DELETE", api + "/chats/" + cid, { log });
+    /** @param {boolean} log @param {boolean} [answers] */
+    const remove = async (log, answers = false) => {
+      const a = await call("DELETE", api + "/chats/" + cid, { log, answers_ask: answers });
+      // The millwright asks on this ticket: the logbook entry would be the
+      // answer, so the person chooses (A15). Opened once this dialog closes.
+      if (a.status === 409 && a.body && a.body.ask && n) { w.setTimeout(() => askAnswer(n, a, () => remove(true, true)), 0); return; }
       if (a.status !== 200) return toast(why(a));
       gone(cid);
       toast(log && a.body.logged ? "Added to the logbook of #" + n + ", and the chat is removed." : "The chat is removed.");
@@ -376,6 +379,26 @@ function start({ window: w, document: d, fetch }) {
       el("p", null, "This conversation is kept only here. It is not part of " + (n ? "#" + n + " or its logbook" : "any ticket or logbook") + ", so once it is removed it cannot be brought back."),
       el("p", "obeya-confirm-note", n ? "#" + n + " and its comments stay just as they are." : draft ? "The draft in it has not been filed, so it goes too." : c.kind === "epic" ? "The epic and its tickets stay just as they are." : "No ticket changes.")],
     "Keep it", presses);
+  }
+  /**
+   * A comment would answer the millwright's open ask: its options, or the
+   * comment itself as the answer.
+   * @param {number} n @param {import("./obeya-api.js").Answer} a @param {() => Promise<void>} asAnswer
+   */
+  function askAnswer(n, a, asAnswer) {
+    const k = a.body.ask;
+    /** @type {[string, string, () => Promise<void>][]} */
+    const presses = (k.options || []).map((/** @type {string} */ o) => [o, "Posting…", () => answer(n, o)]);
+    presses.push(["Post it as my answer", "Posting…", asAnswer]);
+    ask("The millwright asks on #" + n, [el("p", "obeya-confirm-what", k.question || ""), el("p", null, why(a))], "Keep it", presses);
+  }
+  /** @param {number} n @param {string} text */
+  async function answer(n, text) {
+    store.busy("answer:" + n, true);
+    const a = await call("POST", api + "/t/" + n + "/comment", { text, answers_ask: true });
+    store.busy("answer:" + n, false);
+    toast(a.status === 200 ? "Your answer is posted on #" + n + "." : why(a));
+    loadView(n);
   }
   function askClear() {
     const s = S(), n = s.chats.filter((c) => c.title || c.kind !== "wizard").length, drafts = s.chats.filter((c) => !c.filed && c.draft === "open").length;
@@ -546,11 +569,8 @@ function start({ window: w, document: d, fetch }) {
     "obeya-ticket:act": (x) => act(x.n, x.action),
     "obeya-ticket:move": (x) => move({ issue: x.n }, x.to, -1),
     "obeya-ticket:open-ticket": (x) => openTicket(x.n),
-    "obeya-ticket:answer": async (x) => {
-      const a = await call("POST", api + "/t/" + x.n + "/comment", { text: x.text, answers_ask: true });
-      toast(a.status === 200 ? "Your answer is posted on #" + x.n + "." : why(a));
-      loadView(x.n);
-    },
+    "obeya-ticket:answer": (x) => answer(x.n, x.text),
+    "obeya-chat:answer": (x) => answer(x.n, x.text),
     "obeya-board:open-ticket": (x) => openTicket(x.n),
     "obeya-board:propose": () => propose(),
     "obeya-board:cancel": () => { set({ sheet: { kind: "milestones", plan: null, save: "idle" } }); write("replace"); },

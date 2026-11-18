@@ -379,3 +379,73 @@ async fn reset_forgets_the_message_limit() {
     fx.call(Method::POST, "/fixture/reset", None).await;
     assert_eq!(p.uses_since("message", 0), 0);
 }
+
+#[tokio::test]
+async fn the_millwrights_ask_holds_a_logbook_entry_until_it_is_the_answer() {
+    let fx = Fx::new();
+    let (_, v) = fx.call(Method::GET, &format!("{F}/t/435/view"), None).await;
+    assert_eq!(
+        v["millwright"]["ask"]["options"].as_array().unwrap().len(),
+        2
+    );
+    assert_eq!(
+        v["millwright"]["acts"][0]["what"],
+        "The millwright asked the factory to try again."
+    );
+    let (status, got) = fx.call(Method::GET, &format!("{F}/t/435"), None).await;
+    assert_eq!(status, 200);
+    fx.app.settled().await;
+    let cid = got["chat"]["cid"].as_str().unwrap().to_owned();
+    // The millwright's action is told in the chat once, however often the
+    // view is read, and its key stays out of the page's sight (A16).
+    for _ in 0..2 {
+        fx.call(Method::GET, &format!("{F}/t/435/view"), None).await;
+    }
+    let (_, got) = fx
+        .call(Method::GET, &format!("{F}/chats/{cid}"), None)
+        .await;
+    let notes: Vec<&Value> = got["lines"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|l| l["text"] == "The millwright asked the factory to try again.")
+        .collect();
+    assert_eq!(notes.len(), 1);
+    assert_eq!(notes[0]["who"], "note");
+    assert!(notes[0].get("internal").is_none());
+    let (status, got) = fx
+        .call(
+            Method::DELETE,
+            &format!("{F}/chats/{cid}"),
+            Some(json!({"log": true})),
+        )
+        .await;
+    assert_eq!(status, 409);
+    assert_eq!(got["ask"]["options"][0], "Merge as it is");
+    // Still there: nothing is removed while the person chooses.
+    let (status, _) = fx
+        .call(Method::GET, &format!("{F}/chats/{cid}"), None)
+        .await;
+    assert_eq!(status, 200);
+    let (status, got) = fx
+        .call(
+            Method::DELETE,
+            &format!("{F}/chats/{cid}"),
+            Some(json!({"log": true, "answers_ask": true})),
+        )
+        .await;
+    assert_eq!(status, 200);
+    assert!(got["logged"].is_string());
+    let (_, v) = fx.call(Method::GET, &format!("{F}/t/435/view"), None).await;
+    assert!(v["millwright"]["ask"].is_null());
+    // A reset asks again.
+    fx.call(Method::POST, "/fixture/reset", None).await;
+    let (status, _) = fx
+        .call(
+            Method::POST,
+            &format!("{F}/t/435/comment"),
+            Some(json!({"text": "Looks fine to me."})),
+        )
+        .await;
+    assert_eq!(status, 409);
+}

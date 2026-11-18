@@ -578,7 +578,10 @@ async fn ticket_chat(app: &Arc<App>, who: &Who, f: &str, n: u64) -> R {
 
 async fn view(app: &Arc<App>, who: &Who, f: &str, n: u64) -> R {
     match industry::get(&*app.industry, &who.industry, f, &format!("ticket/{n}")).await {
-        Ok(a) if a.ok() => ok(&chat::with_stage(app, f, n, &a.body)),
+        Ok(a) if a.ok() => {
+            chat::tell_millwright(app, &who.login, f, n, &a.body);
+            ok(&chat::with_stage(app, f, n, &a.body))
+        }
         Ok(a) if a.status == 404 => {
             error(StatusCode::NOT_FOUND, "There is no such open ticket here.")
         }
@@ -1098,7 +1101,9 @@ async fn remove(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Value) -> 
         };
         let lines = p.lines(cid).unwrap_or_default();
         let text = as_comment(&who.login, &c, &lines);
-        let req = json!({"text": text, "answers_ask": false});
+        // Where the millwright asks, the logbook entry is its answer only
+        // when the person has said so (A15).
+        let req = json!({"text": text, "answers_ask": body["answers_ask"] == json!(true)});
         match industry::post(
             &*app.industry,
             &who.industry,
@@ -1110,7 +1115,7 @@ async fn remove(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Value) -> 
         {
             Ok(a) if a.ok() => logged = a.body["url"].clone(),
             Ok(a) if a.status == 409 => {
-                let mut v = json!({"error": a.error().unwrap_or("The millwright waits for an answer here.")});
+                let mut v = json!({"error": "The millwright waits for an answer here. This logbook entry will be taken as your answer, and it is posted on the ticket where the millwright keeps it."});
                 v["ask"] = a.body["ask"].clone();
                 return json_reply(StatusCode::CONFLICT, &v);
             }

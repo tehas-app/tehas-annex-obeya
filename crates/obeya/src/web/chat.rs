@@ -412,6 +412,28 @@ async fn status(app: &Arc<App>, login: &str, factory: &str) -> String {
     out
 }
 
+/// Tells the millwright's actions on ticket `n` in `login`'s chat about it,
+/// each once, as note lines (A16). The key of each told action stays with
+/// its line, out of the page's sight.
+pub(super) fn tell_millwright(app: &App, login: &str, factory: &str, n: u64, view: &Value) {
+    let Ok(p) = app.stores.person(login) else {
+        return;
+    };
+    let Ok(Some(c)) = p.chat_about(factory, n) else {
+        return;
+    };
+    let told: std::collections::BTreeSet<String> = p
+        .lines(&c.cid)
+        .unwrap_or_default()
+        .iter()
+        .filter_map(|l| l.data["internal"]["millwright"].as_str().map(str::to_owned))
+        .collect();
+    for (key, text) in decide::millwright_news(view, &told) {
+        let data = json!({"internal": {"millwright": key}});
+        let _ = app.append(login, factory, &c.cid, "note", &text, data);
+    }
+}
+
 /// The page's view of a ticket from industry: its answer with Obeya's
 /// stage and frozen added.
 pub(super) fn with_stage(app: &App, factory: &str, n: u64, view: &Value) -> Value {

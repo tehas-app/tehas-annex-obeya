@@ -301,3 +301,31 @@ fn commands() {
     assert!(!decide::is_command_name("new"));
     assert!(!decide::is_command_name("2x"));
 }
+
+#[test]
+fn the_millwrights_actions_are_told_once_each() {
+    let view = json!({"millwright": {"ask": null, "acts": [
+        {"what": "The millwright asked the factory to try again.", "at": "2026-11-18T10:00:00Z"},
+        {"what": "The millwright put a hold on this.", "at": null},
+        {"what": "The millwright put a hold on this.", "at": null},
+        {"what": "  ", "at": null},
+    ]}});
+    let news = decide::millwright_news(&view, &BTreeSet::new());
+    assert_eq!(
+        news.iter().map(|(_, t)| t.as_str()).collect::<Vec<_>>(),
+        [
+            "The millwright asked the factory to try again.",
+            "The millwright put a hold on this."
+        ]
+    );
+    let told: BTreeSet<String> = news.into_iter().map(|(k, _)| k).take(1).collect();
+    let news = decide::millwright_news(&view, &told);
+    assert_eq!(news.len(), 1);
+    assert_eq!(news[0].1, "The millwright put a hold on this.");
+    // The same words at another time are another action.
+    let again = json!({"millwright": {"acts": [
+        {"what": "The millwright asked the factory to try again.", "at": "2026-11-19T10:00:00Z"},
+    ]}});
+    assert_eq!(decide::millwright_news(&again, &told).len(), 1);
+    assert!(decide::millwright_news(&json!({}), &BTreeSet::new()).is_empty());
+}

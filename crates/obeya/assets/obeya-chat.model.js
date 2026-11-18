@@ -38,7 +38,9 @@ export function model(s, _p, now) {
       when: day(c.at, now), own: c.kind !== "wizard" || !!c.title, busyPin: !!s.busy["pin:" + c.cid] };
   }
   if (tk && c && c.kind === "ticket") {
-    m.progress = { n: tk.n, stages: stages(s.view && s.view.issue === tk.n ? s.view : null, tk.stage), frozen: tk.frozen ? (tk.stage === "plan" ? "planned" : "built") : null };
+    const v = s.view && s.view.issue === tk.n ? s.view : null, k = v && v.millwright && v.millwright.ask;
+    m.progress = { n: tk.n, stages: stages(v, tk.stage), frozen: tk.frozen ? (tk.stage === "plan" ? "planned" : "built") : null,
+      ask: k ? { question: k.question, options: (k.options || []).map((/** @type {string} */ o) => ({ text: o, busy: !!s.busy["answer:" + tk.n] })) } : null };
   }
   const lastDraft = Math.max(0, ...cur.lines.filter((l) => l.draft).map((l) => l.seq));
   let prev = "";
