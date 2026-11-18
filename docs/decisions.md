@@ -255,7 +255,10 @@ oracle in the same pull request (AGENTS.md rule 1).
   wherever it is opened; `/c/<cid>` of such a chat is rewritten to it. A
   chat of one's own without a ticket is `/c/<cid>`. A new chat is the base
   until its first words name it, and then becomes `/c/<cid>`.
-- **A search's "View all"** is `?list=search&in=tickets|chats&q=<words>`.
+- **Search words are in the address only while their results show.**
+  A click outside folds the results and takes `?q=` out; back in the box,
+  they show again and the words come back. A search's "View all" is
+  `?list=search&in=tickets|chats&q=<words>`.
 - **A chat the address names but the person does not have** shows "This
   chat is not here." with a link to a new chat. Unknown keys and values
   drop out of the address.
@@ -270,8 +273,8 @@ oracle in the same pull request (AGENTS.md rule 1).
   `panel`, `panel-head`, `foot` and `slim` keep their names, to wear the
   vendored business rules, as do the theme's tokens and the logo's own
   `bit-column` drawing. Bold in Markdown is `strong`, and nothing inside
-  inline code is formatted. A person's ticket and chat references are
-  links to their addresses. Chat ids always hold a letter, and new ticket
+  inline code is formatted. Ticket and chat references, in a person's
+  words and in the helper's, are links to their addresses. Chat ids always hold a letter, and new ticket
   numbers skip the ones the sample already has.
 
 ## Open questions, assumed for now
