@@ -500,8 +500,13 @@ impl App {
         if !self.site.factories.contains_key(factory) {
             return error(StatusCode::NOT_FOUND, NO_OBEYA);
         }
+        let watched = self.hub.watching(factory) > 0;
+        let now = self.now();
         let cache = self.tickets.lock().unwrap_or_else(|e| e.into_inner());
-        let tickets = cache.get(factory).map(|c| c.list.as_slice());
+        let tickets = cache
+            .get(factory)
+            .filter(|c| bridge::notes_fresh(now - c.at, watched))
+            .map(|c| c.list.as_slice());
         ok(&bridge::fragment(
             factory,
             &self.site.url,

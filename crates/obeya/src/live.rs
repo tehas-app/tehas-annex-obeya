@@ -66,6 +66,11 @@ impl Hub {
         self.factory(factory).subscribe()
     }
 
+    /// How many pages are open on `factory`.
+    pub fn watching(&self, factory: &str) -> usize {
+        self.factory(factory).receiver_count()
+    }
+
     /// How many pages of `login` are listening.
     pub fn listening(&self, login: &str) -> usize {
         self.person(login).receiver_count()

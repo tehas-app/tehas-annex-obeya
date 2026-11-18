@@ -10,6 +10,17 @@ use crate::decide::Ticket;
 
 pub const NOTES_MAX: usize = 200;
 pub const NOTE_CHARS: usize = 60;
+/// How old, in milliseconds, Obeya's read of the tickets may be for its
+/// notes to go on the bridge while no page of the factory is open.
+pub const NOTES_FRESH_MS: i64 = 5 * 60_000;
+
+/// Whether the tickets as last read still say how they stand: read within
+/// [`NOTES_FRESH_MS`], or a page of the factory is open, so industry's
+/// stream has them read again on every change. Otherwise nobody reads them
+/// again, and an old note would be shown as current.
+pub fn notes_fresh(age_ms: i64, watched: bool) -> bool {
+    watched || (0..=NOTES_FRESH_MS).contains(&age_ms)
+}
 
 /// `ms` since the epoch as RFC 3339 in UTC, to the second.
 pub fn rfc3339(ms: i64) -> String {

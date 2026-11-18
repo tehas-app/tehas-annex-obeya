@@ -1072,6 +1072,49 @@ async fn the_bridge_needs_industrys_key() {
 }
 
 #[tokio::test]
+async fn the_bridge_leaves_out_notes_nobody_has_read_lately() {
+    use http_body_util::BodyExt as _;
+    let (w, c) = signed_in().await;
+    let notes = || {
+        let app = std::sync::Arc::clone(&w.app);
+        async move {
+            let req = hyper::Request::builder()
+                .uri("/bridge/acme.json")
+                .header("x-industry-obeya", KEY)
+                .body(http_body_util::Full::new(bytes::Bytes::new()))
+                .unwrap();
+            let r = app.handle(req).await;
+            let b = r.into_body().collect().await.unwrap().to_bytes();
+            let v: Value = serde_json::from_slice(&b).unwrap();
+            v["ticketNotes"].as_array().unwrap().len()
+        }
+    };
+    w.call(Method::GET, &format!("{F}/tickets"), None, Some(&c))
+        .await;
+    assert_eq!(notes().await, 2);
+    // Nobody has the factory open and nothing read it again: the notes
+    // could be out of date, so none is shown.
+    w.clock.fetch_add(
+        obeya::bridge::NOTES_FRESH_MS + 1,
+        std::sync::atomic::Ordering::SeqCst,
+    );
+    assert_eq!(notes().await, 0);
+    // A page open on the factory keeps them read on every change.
+    let _page = w.app.hub.listen_factory("acme");
+    assert_eq!(notes().await, 2);
+}
+
+#[test]
+fn notes_are_fresh_while_watched_or_lately_read() {
+    use obeya::bridge::{NOTES_FRESH_MS, notes_fresh};
+    assert!(notes_fresh(0, false));
+    assert!(notes_fresh(NOTES_FRESH_MS, false));
+    assert!(!notes_fresh(NOTES_FRESH_MS + 1, false));
+    assert!(!notes_fresh(-1, false));
+    assert!(notes_fresh(NOTES_FRESH_MS * 100, true));
+}
+
+#[tokio::test]
 async fn the_live_stream_says_hello_first() {
     use http_body_util::BodyExt as _;
     let (w, c) = signed_in().await;
