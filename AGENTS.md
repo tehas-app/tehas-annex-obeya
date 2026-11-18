@@ -1,0 +1,71 @@
+# AGENTS.md
+
+Rules for agents working in this repository.
+
+## What this is
+
+Tehas obeya: a factory's big room. A person sits in, asks how the work
+stands, talks it through, and decides where it goes. It is a pluggable piece
+of tehas (the factory, `tehas-app/tehas`) and tehas-industry (which runs
+several factories, `tehas-app/tehas-industry`). Start a session with
+`docs/handover.md`.
+
+## Hard rules
+
+1. **The prototype is the oracle.** `prototype/index.html` is the reference
+   for how Obeya behaves and looks. `prototype/oracle/run.js` holds its
+   behaviour as named scenarios with checks. The built Obeya replays the
+   same scenarios against its own pages. Where the two disagree, the built
+   one is wrong, unless a decision in `docs/decisions.md` changes the
+   prototype first, and then both change in the same pull request.
+2. **Pluggable, through industry only.** Obeya never touches a factory's
+   files or runs `tehas`. It asks industry, and industry reaches factories
+   only through the factory API. Industry owns the queue, the releases and
+   every press on a ticket; Obeya shows them and asks for changes as the
+   person. It pushes views to a factory's dashboard only through industry's
+   host bridge. If something is needed from tehas or industry, propose it
+   in that repository. See `docs/architecture.md`.
+3. **Private by default.** Chats are one-to-one, each person's own. Search
+   and the helpers draw only on the person's own chats and memory and the
+   factory's tickets, and never quote or hint at another person's. Nothing
+   personal goes into the host bridge, which is public. Removing a chat or
+   clearing one's history removes it from search and memory in the same
+   step.
+4. **Fail closed.** A missing or malformed setting stops Obeya before it
+   serves a page. What cannot be read is shown as unreadable, never guessed.
+5. **Pure decisions are pure functions** with their own tests: no network,
+   clock or files inside them. The release rules (Auto release, the refill,
+   epics as one, the cap of ten) belong in industry's `queue` crate.
+6. **No secrets in the repository,** and no tokens in command lines, logs or
+   pages.
+7. **Nothing merges on its own.** Open a pull request and stop. Tags,
+   releases and deploys are the owner's.
+
+## Style
+
+Plain and direct prose, short sentences, no em dashes, no hype. Comments
+explain why, and only when the code does not say it.
+
+In the product's words: polite and professional, short and plain. No
+exclamation marks, no "glad to help", no apologies or praise, no code
+names, routes or timings. Tracker-agnostic: "File 4 tickets", "Open the
+issue", never "on GitHub".
+
+Native features first: `<dialog>`, `<details>`, `<select>`, form
+validation, `inert`, the History API, the Web Animations API. No framework.
+Pages are JavaScript modules with JSDoc types, as in tehas-industry's
+workshop.
+
+Everything shows it is busy: a press greys out and turns, lists show
+placeholders while they load, and work goes on in the background when the
+person moves to another chat.
+
+## Running things
+
+- The prototype: open `prototype/index.html`, or serve it. Dev servers bind
+  to `0.0.0.0`, so the owner can open them over the LAN:
+  `python3 -m http.server 8765 --bind 0.0.0.0 --directory prototype`.
+- The oracle: `cd prototype/oracle && npm install && npm test`. All
+  scenarios pass before a pull request opens. One scenario waits about 40
+  seconds for the sample news; the whole run takes about two minutes.
+- A change to the prototype adds or updates the scenario that shows it.

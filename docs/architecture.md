@@ -9,6 +9,14 @@ ticket wizard set in tehas-industry: its own program, run by industry, shown
 on a factory's dashboard through the host bridge, reaching factories only
 through industry.
 
+## The oracle
+
+The prototype (`prototype/index.html`) is the reference for how Obeya
+behaves and looks, and `prototype/oracle/run.js` holds that behaviour as
+named scenarios with checks. The built Obeya's end-to-end tests replay the
+same scenarios against its pages. A behaviour changes in the prototype, its
+scenario and `decisions.md` first, then in the build.
+
 ## The rules it keeps
 
 These are tehas-industry's hard rules (its `AGENTS.md`), applied here.

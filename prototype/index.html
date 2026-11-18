@@ -2035,13 +2035,14 @@ function seedChats() {
   note(AT + " filed #436", c);
 
   c = newChat({ topic: { n: 421, title: "Dark mode for the dashboard", epic: true, parts: [422, 423, 424] }, when: "Yesterday", at: 26 });
+  day("Yesterday", c);
+  me("Is dark mode ready for 0.9?", c);
+  bot("<p>Two of three pieces are finished; the last is in review. It is on track for 0.9.</p>", c);
+
   c = newChat({ topic: { n: 427, title: TICKETS[427][0] }, when: "Yesterday", at: 22 });
   day("Yesterday", c);
   me("Will #427 be ready this week?", c);
   bot("<p>It is in progress and should be ready for review in a day or two.</p>", c);
-  day("Yesterday", c);
-  me("Is dark mode ready for 0.9?", c);
-  bot("<p>Two of three pieces are finished; the last is in review. It is on track for 0.9.</p>", c);
 
   c = newChat({ title: "Search box for tickets", topic: null, named: true, when: "Today", at: 2,
     ticket: { title: "Search box for tickets", text: "A search box in the top bar that finds tickets by words in them", epic: 430, bug: false,
