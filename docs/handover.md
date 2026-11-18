@@ -9,7 +9,8 @@ plans Obeya and starts building it.
   sessions (`prototype/index.html`); the decisions behind it
   (`docs/decisions.md`); a proposal for how it plugs into tehas and
   industry (`docs/architecture.md`); the oracle, the prototype's behaviour
-  as eleven scenarios that pass (`prototype/oracle/run.js`); and the spec,
+  as fourteen scenarios that pass (`prototype/oracle/scenarios.js`, run by
+  `run.js`); and the spec,
   `docs/specs/2026-11-18-obeya.md`.
 - **Assumed, for the owner to confirm:** the open questions were settled
   on 2026-11-18 while the owner was away, as A1 to A21 in
@@ -110,8 +111,9 @@ From `docs/architecture.md`, "Order of work":
   address, with an anchor, a path or another durable form, so a copied
   link, a reload or the back button lands on the same view. Nothing about
   the view lives only in memory or in browser storage. The prototype does
-  this only for the open chat (`#<chat id>`); the build covers every view,
-  and the spec lists the URL of each (section 3).
+  this for every view, with the route after `#` (`index.html#/t/431?view=ticket`);
+  the build has the same route under `/f/<factory>`. The spec lists the URL
+  of each view (section 3), and `docs/decisions.md` maps the two forms.
 - Every pull request: the oracle passes; a behaviour change updates the
   prototype, its scenario and `docs/decisions.md` together.
 - Nothing merges on its own; the owner merges, tags and deploys.
