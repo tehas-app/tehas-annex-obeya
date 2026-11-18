@@ -819,19 +819,15 @@ pub(super) fn status_change(app: &Arc<App>, factory: &str, n: u64, from: &str, t
 }
 
 /// The next release was filled from the backlog: a note in the chats about
-/// the tickets that moved, and a word to the pages.
+/// the tickets that moved, and a word to the pages. A hint that does not
+/// read as one is passed over, never guessed.
 fn refill(app: &Arc<App>, factory: &str, data: &Value) {
-    let tickets: Vec<u64> = data["tickets"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(Value::as_u64)
-        .collect();
-    let release = data["release"]
-        .as_str()
-        .or_else(|| data["release"]["title"].as_str())
-        .unwrap_or("")
-        .to_owned();
+    let Some(crate::answers::RefillHint { release, tickets }) = crate::answers::read(data) else {
+        return;
+    };
+    if tickets.is_empty() {
+        return;
+    }
     let named: Vec<String> = tickets.iter().map(|n| format!("#{n}")).collect();
     let text = format!(
         "The next release{} was filled from the backlog with {}, since nobody had chosen tickets for it.",

@@ -238,6 +238,7 @@ fn every_event_of_the_stream_is_one_obeya_knows() {
             "queue",
             "tickets",
             "releases",
+            "refill",
             "signed_out"
         ]
     );
@@ -247,6 +248,12 @@ fn every_event_of_the_stream_is_one_obeya_knows() {
     }
     let t: answers::TicketHint = answers::read(&hints[1].data).unwrap();
     assert_eq!(t.issue, 432);
+    let r: answers::RefillHint = answers::read(&hints[5].data).unwrap();
+    assert_eq!(r.tickets, [432]);
+    assert!(
+        r.release.starts_with("0.11 "),
+        "the next release's title: {r:?}"
+    );
 }
 
 #[test]
@@ -477,6 +484,7 @@ async fn obeyas_client_reads_industrys_answers_over_http() {
             "queue",
             "tickets",
             "releases",
+            "refill",
             "signed_out"
         ]
     );

@@ -378,3 +378,11 @@ pub const HINTS: [&str; 7] = [
 pub struct TicketHint {
     pub issue: u64,
 }
+
+/// A `refill` hint: the milestones pass filled the next release, by its
+/// title, from the backlog with these tickets.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct RefillHint {
+    pub release: String,
+    pub tickets: Vec<u64>,
+}
