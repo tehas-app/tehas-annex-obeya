@@ -1,0 +1,1368 @@
+//! Obeya's API for its pages (spec section 5): JSON in and out, the person
+//! by their cookie, every write from the page itself, every factory read
+//! only for a person industry says may read it. Another person's chat,
+//! line or file is "not here", never "forbidden".
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use bytes::Bytes;
+use hyper::header::{self, HeaderMap, HeaderValue};
+use hyper::{Method, Response, StatusCode};
+use serde_json::{Value, json};
+use tokio::sync::mpsc;
+
+use super::chat;
+use super::{App, Out, Who, error, json_reply, ok, sign_in};
+use crate::decide;
+use crate::industry::{self, Down};
+use crate::live::ChannelBody;
+use crate::store::{Chat, Command, Stale};
+use crate::turn::{self, Mode};
+
+const KEEP_ALIVE: Duration = Duration::from_secs(15);
+const STREAM_LIFE: Duration = Duration::from_secs(600);
+const SEARCH_MAX: usize = 50;
+
+type R = Response<Out>;
+
+fn bad(why: &str) -> R {
+    error(StatusCode::BAD_REQUEST, why)
+}
+
+fn not_here() -> R {
+    error(StatusCode::NOT_FOUND, super::NOT_HERE)
+}
+
+fn stale(version: u32) -> R {
+    json_reply(
+        StatusCode::CONFLICT,
+        &json!({"error": super::STALE, "stale": true, "version": version}),
+    )
+}
+
+fn store_failed() -> R {
+    error(
+        StatusCode::INTERNAL_SERVER_ERROR,
+        "Something went wrong on Obeya's side. Try again soon.",
+    )
+}
+
+/// The request's body as a JSON object; an empty body is `{}`.
+fn object(raw: &[u8]) -> Result<Value, R> {
+    if raw.is_empty() {
+        return Ok(json!({}));
+    }
+    match serde_json::from_slice::<Value>(raw) {
+        Ok(v @ Value::Object(_)) => Ok(v),
+        _ => Err(bad("The request must be a JSON object.")),
+    }
+}
+
+fn version_of(body: &Value) -> Result<u32, R> {
+    body["version"]
+        .as_u64()
+        .and_then(|v| u32::try_from(v).ok())
+        .ok_or_else(|| bad("The request names no version of the chat."))
+}
+
+pub(super) async fn route(
+    app: &Arc<App>,
+    method: &Method,
+    rest: &[String],
+    q: Option<&str>,
+    headers: &HeaderMap,
+    raw: &Bytes,
+) -> R {
+    let s: Vec<&str> = rest.iter().map(String::as_str).collect();
+    let writes = matches!(
+        *method,
+        Method::POST | Method::PUT | Method::PATCH | Method::DELETE
+    );
+    if writes && !app.is_from_page(headers) {
+        return error(StatusCode::FORBIDDEN, super::NOT_FROM_PAGE);
+    }
+    let body = match object(raw) {
+        Ok(b) => b,
+        Err(r) => return r,
+    };
+    if let (&Method::POST, ["session"]) = (method, s.as_slice()) {
+        return session(app, &body).await;
+    }
+    let who = match app.who(headers) {
+        Ok(w) => w,
+        Err(r) => return r,
+    };
+    match (method, s.as_slice()) {
+        (&Method::GET, ["me"]) => ok(&json!({"login": who.login})),
+        (&Method::POST, ["signout"]) => signout(app, &who).await,
+        (&Method::POST, ["history", "clear"]) => clear(app, &who, &body),
+        (_, ["f", f, rest @ ..]) => {
+            let f = (*f).to_owned();
+            let st = match app.standing(&who, &f).await {
+                Ok(st) => st,
+                Err(r) => return r,
+            };
+            factory(app, &who, &f, st, method, rest, q, &body).await
+        }
+        _ => super::not_found(),
+    }
+}
+
+fn with_cookie(mut r: R, cookie: &str) -> R {
+    if let Ok(v) = HeaderValue::from_str(cookie) {
+        r.headers_mut().insert(header::SET_COOKIE, v);
+    }
+    r
+}
+
+fn unreserved(s: &str) -> bool {
+    s.bytes()
+        .all(|b| b.is_ascii_alphanumeric() || b"-._~".contains(&b))
+}
+
+async fn session(app: &Arc<App>, body: &Value) -> R {
+    if let Some(w) = app.fixture() {
+        return ok(&json!({"login": w.login()}));
+    }
+    let code = body["code"].as_str().unwrap_or("");
+    let verifier = body["verifier"].as_str().unwrap_or("");
+    if code.is_empty() || code.len() > 256 || !unreserved(code) {
+        return sign_in();
+    }
+    if !(43..=128).contains(&verifier.len()) || !unreserved(verifier) {
+        return sign_in();
+    }
+    let taken = match industry::take(&*app.industry, code, verifier).await {
+        Ok(a) => a,
+        Err(_) => return error(StatusCode::BAD_GATEWAY, super::DOWN),
+    };
+    if taken.status == 401 {
+        return sign_in();
+    }
+    let Some(frame) = taken.body["session"].as_str().filter(|s| !s.is_empty()) else {
+        return error(StatusCode::BAD_GATEWAY, super::DOWN);
+    };
+    let me = match industry::who(&*app.industry, frame, None).await {
+        Ok(a) if a.ok() => a,
+        Ok(_) | Err(Down::SignIn) => return sign_in(),
+        Err(Down::Unreachable) => return error(StatusCode::BAD_GATEWAY, super::DOWN),
+    };
+    let Some(login) = me.body["login"].as_str().filter(|l| !l.is_empty()) else {
+        return sign_in();
+    };
+    let login = login.to_lowercase();
+    let Ok(id) = app.sessions.start(&login, frame, app.now()) else {
+        return store_failed();
+    };
+    with_cookie(ok(&json!({"login": login})), &app.cookie(&id, None))
+}
+
+async fn signout(app: &Arc<App>, who: &Who) -> R {
+    if app.fixture().is_none() {
+        let _ = industry::signout(&*app.industry, &who.industry).await;
+        app.sessions.end(&who.id);
+    }
+    with_cookie(ok(&json!({"signed_out": true})), &app.cookie("", Some(0)))
+}
+
+fn clear(app: &Arc<App>, who: &Who, body: &Value) -> R {
+    if body["confirm"] != json!("clear") {
+        return bad("Clearing needs its confirmation.");
+    }
+    let gone: Vec<(String, String)> = app
+        .site
+        .factories
+        .keys()
+        .flat_map(|f| {
+            app.stores
+                .person(&who.login)
+                .ok()
+                .and_then(|p| p.chats(f).ok())
+                .unwrap_or_default()
+                .into_iter()
+                .map(|c| (c.factory, c.cid))
+        })
+        .collect();
+    let Ok(out) = app.stores.clear(&who.login) else {
+        return store_failed();
+    };
+    if app.memory.clear(&who.login).is_err() {
+        return store_failed();
+    }
+    for (f, cid) in &gone {
+        app.hub
+            .to_person(&who.login, f, json!({"kind": "gone", "cid": cid}));
+    }
+    for f in app.site.factories.keys() {
+        app.send_needs(&who.login, f);
+    }
+    ok(
+        &json!({"removed": {"chats": out.chats, "drafts": out.drafts, "pins": out.pins, "recent": out.recent}}),
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn factory(
+    app: &Arc<App>,
+    who: &Who,
+    f: &str,
+    st: crate::session::Standing,
+    method: &Method,
+    rest: &[&str],
+    q: Option<&str>,
+    body: &Value,
+) -> R {
+    match (method, rest) {
+        (&Method::GET, ["state"]) => state(app, who, f, &st).await,
+        (&Method::GET, ["tickets"]) => match app.refresh(f, &who.industry).await {
+            Ok(c) => ok(&json!({"tickets": c.list, "generatedAt": c.generated})),
+            Err(d) => app.down(who, d),
+        },
+        (&Method::GET, ["releases"]) => pass(app, who, f, Method::GET, "releases", None).await,
+        (&Method::POST, ["releases", "plan"]) => {
+            pass(app, who, f, Method::POST, "releases/plan", Some(json!({}))).await
+        }
+        (&Method::POST, ["releases", "apply"]) => {
+            let r = pass(
+                app,
+                who,
+                f,
+                Method::POST,
+                "releases/apply",
+                Some(json!({"basis": body["basis"]})),
+            )
+            .await;
+            if r.status() == StatusCode::OK {
+                app.hub.to_factory(f, json!({"kind": "releases"}));
+            }
+            r
+        }
+        (&Method::POST, ["releases", "move"]) => {
+            let to = body["to"].as_str().unwrap_or("");
+            if !matches!(to, "current" | "next" | "backlog") || !body["pin"].is_object() {
+                return bad("A move names a ticket or an epic and a release.");
+            }
+            if let Some(t) = pin_ticket(app, f, &body["pin"])
+                && t.frozen
+            {
+                return error(
+                    StatusCode::CONFLICT,
+                    &format!(
+                        "#{} is being worked on, so it stays where it is. Work in progress is never pulled from the production line.",
+                        t.n
+                    ),
+                );
+            }
+            let at = body["at"].as_u64().unwrap_or(0);
+            let r = pass(
+                app,
+                who,
+                f,
+                Method::POST,
+                "releases/move",
+                Some(json!({"pin": body["pin"], "to": to, "at": at})),
+            )
+            .await;
+            if r.status() == StatusCode::OK {
+                app.hub.to_factory(f, json!({"kind": "releases"}));
+            }
+            r
+        }
+        (&Method::POST, ["chats"]) => new_chat(app, who, f),
+        (&Method::GET, ["chats", cid]) => chat_view(app, who, f, cid),
+        (&Method::DELETE, ["chats", cid]) => remove(app, who, f, cid, body).await,
+        (&Method::POST, ["chats", cid, "say"]) => say(app, who, f, cid, body),
+        (&Method::POST, ["chats", cid, "choose"]) => choose(app, who, f, cid, body).await,
+        (&Method::POST, ["chats", cid, "press"]) => press_line(app, who, f, cid, body).await,
+        (&Method::PATCH, ["chats", cid, "draft"]) => draft(app, who, f, cid, body),
+        (&Method::POST, ["chats", cid, "draft", "file"]) => file(app, who, f, cid, body, &st).await,
+        (&Method::POST, ["chats", cid, "draft", "keep"]) => keep(app, who, f, cid, body),
+        (&Method::POST, ["chats", cid, "pin"]) => pin(app, who, f, cid, body),
+        (&Method::POST, ["chats", cid, "read"]) => read(app, who, f, cid),
+        (&Method::POST, ["chats", cid, "files"]) => upload(app, who, f, cid, body),
+        (&Method::GET, ["t", n]) => match decide::ticket_number(n) {
+            Some(n) => ticket_chat(app, who, f, n).await,
+            None => super::not_found(),
+        },
+        (&Method::GET, ["t", n, "view"]) => match decide::ticket_number(n) {
+            Some(n) => view(app, who, f, n).await,
+            None => super::not_found(),
+        },
+        (&Method::POST, ["t", n, "act"]) => match decide::ticket_number(n) {
+            Some(n) => match chat::press(app, who, f, n, body, None).await {
+                Ok((said, view)) => ok(&json!({"said": said, "view": view})),
+                Err(r) => r,
+            },
+            None => super::not_found(),
+        },
+        (&Method::POST, ["t", n, "comment"]) => match decide::ticket_number(n) {
+            Some(n) => comment(app, who, f, n, body).await,
+            None => super::not_found(),
+        },
+        (&Method::GET, ["search"]) => search(app, who, f, q),
+        (&Method::PUT, ["anchors"]) => {
+            let tasks = body["tasks"].as_bool().unwrap_or(false);
+            let milestones = body["milestones"].as_bool().unwrap_or(false);
+            match app
+                .stores
+                .person(&who.login)
+                .and_then(|p| p.set_anchors(f, tasks, milestones))
+            {
+                Ok(()) => ok(&json!({"tasks": tasks, "milestones": milestones})),
+                Err(_) => store_failed(),
+            }
+        }
+        (&Method::POST, ["commands"]) => add_command(app, who, f, body),
+        (&Method::PATCH, ["commands", name]) => share_command(app, who, f, name, body),
+        (&Method::DELETE, ["commands", name]) => remove_command(app, who, f, name),
+        (&Method::GET, ["live"]) => live(app, who, f),
+        _ => super::not_found(),
+    }
+}
+
+fn pin_ticket(app: &App, f: &str, pin: &Value) -> Option<decide::Ticket> {
+    let n = pin["issue"].as_u64().or_else(|| pin["epic"].as_u64())?;
+    app.ticket(f, n)
+}
+
+/// A call passed to industry as it is, with its status: what industry
+/// refuses, it says why.
+async fn pass(
+    app: &Arc<App>,
+    who: &Who,
+    f: &str,
+    method: Method,
+    rest: &str,
+    body: Option<Value>,
+) -> R {
+    let path = format!("/obeya/f/{f}/{rest}");
+    match app
+        .industry
+        .call(method, &path, Some(&who.industry), body)
+        .await
+    {
+        Ok(a) if a.ok() => ok(&a.body),
+        Ok(a) if a.status == 409 => {
+            let mut v =
+                json!({"error": a.error().unwrap_or("The releases changed. Read them again.")});
+            v["stale"] = json!(true);
+            json_reply(StatusCode::CONFLICT, &v)
+        }
+        Ok(a) if a.status == 404 => error(StatusCode::NOT_FOUND, super::NO_OBEYA),
+        Ok(a) if a.status == 400 || a.status == 403 => error(
+            StatusCode::from_u16(a.status).unwrap_or(StatusCode::BAD_REQUEST),
+            a.error().unwrap_or("That is not allowed."),
+        ),
+        Ok(_) => error(StatusCode::BAD_GATEWAY, super::DOWN),
+        Err(d) => app.down(who, d),
+    }
+}
+
+fn commands(app: &App, login: &str, f: &str) -> Vec<Value> {
+    let mut out: Vec<Value> = decide::BUILTIN
+        .iter()
+        .map(|(n, t)| {
+            Command {
+                name: (*n).to_owned(),
+                text: (*t).to_owned(),
+                by: None,
+                cid: None,
+                shared: false,
+                builtin: true,
+            }
+            .json()
+        })
+        .collect();
+    if let Ok(p) = app.stores.person(login) {
+        out.extend(p.commands(f).unwrap_or_default().iter().map(Command::json));
+    }
+    out.extend(
+        app.stores
+            .shared_commands(f)
+            .iter()
+            .filter(|c| c.by.as_deref() != Some(login))
+            .map(Command::json),
+    );
+    out
+}
+
+async fn state(app: &Arc<App>, who: &Who, f: &str, st: &crate::session::Standing) -> R {
+    // Needs come from the tickets; without them the chats still show.
+    let _ = app.tickets_fresh(f, &who.industry, 15_000).await;
+    let Ok(p) = app.stores.person(&who.login) else {
+        return store_failed();
+    };
+    let chats: Vec<Value> = p
+        .chats(f)
+        .unwrap_or_default()
+        .iter()
+        .take(decide::CHATS_LISTED)
+        .map(|c| app.summary(&who.login, c))
+        .collect();
+    let (tasks, milestones) = p.anchors(f).unwrap_or_default();
+    let recent: Vec<Value> = p
+        .recent(f)
+        .unwrap_or_default()
+        .into_iter()
+        .map(|(n, at)| json!({"n": n, "at": at}))
+        .collect();
+    ok(&json!({
+        "login": who.login, "factory": f, "attachments": app.site.attachments, "canFile": st.can_file,
+        "chats": chats, "pins": p.pins(f).unwrap_or_default(),
+        "anchors": {"tasks": tasks, "milestones": milestones}, "recent": recent,
+        "needs": app.needs(&who.login, f), "commands": commands(app, &who.login, f),
+    }))
+}
+
+fn fresh_cid(p: &crate::store::Person) -> Result<String, String> {
+    for _ in 0..16 {
+        let bytes = crate::random::<36>()?;
+        let mut it = bytes.into_iter();
+        let cid = decide::chat_id(|| {
+            let b: [u8; 4] = [
+                it.next().unwrap_or(0),
+                it.next().unwrap_or(0),
+                it.next().unwrap_or(0),
+                it.next().unwrap_or(0),
+            ];
+            u32::from_le_bytes(b)
+        });
+        if !p.has_cid(&cid)? {
+            return Ok(cid);
+        }
+    }
+    Err("no free chat id".to_owned())
+}
+
+/// A new chat of `kind`, with a helper whose name none of the person's
+/// chats here uses yet, while any is free.
+pub(crate) fn make_chat(
+    app: &App,
+    login: &str,
+    f: &str,
+    kind: &str,
+    ticket: Option<u64>,
+    title: Option<String>,
+) -> Result<Chat, String> {
+    let p = app.stores.person(login)?;
+    let cid = fresh_cid(&p)?;
+    let chats = p.chats(f)?;
+    let used: Vec<&str> = chats.iter().map(|c| c.helper.as_str()).collect();
+    let c = Chat {
+        helper: decide::helper_name(&cid, &used).to_owned(),
+        cid,
+        factory: f.to_owned(),
+        title,
+        kind: kind.to_owned(),
+        ticket,
+        draft: None,
+        kept: false,
+        filed: None,
+        pinned_at: None,
+        unread: None,
+        at: app.now(),
+        version: 1,
+    };
+    p.add_chat(&c)?;
+    Ok(c)
+}
+
+fn new_chat(app: &Arc<App>, who: &Who, f: &str) -> R {
+    let Ok(p) = app.stores.person(&who.login) else {
+        return store_failed();
+    };
+    // The blank chat already there is the new one.
+    let blank = p.chats(f).unwrap_or_default().into_iter().find(|c| {
+        c.kind == "wizard" && c.title.is_none() && p.lines(&c.cid).is_ok_and(|l| l.is_empty())
+    });
+    let c = match blank {
+        Some(c) => c,
+        None => match make_chat(app, &who.login, f, "wizard", None, None) {
+            Ok(c) => c,
+            Err(_) => return store_failed(),
+        },
+    };
+    app.send_chat(&who.login, f, &c.cid);
+    json_reply(
+        StatusCode::CREATED,
+        &json!({"chat": app.summary(&who.login, &c)}),
+    )
+}
+
+fn chat_json(app: &App, login: &str, c: &Chat) -> Value {
+    let lines: Vec<Value> = app
+        .stores
+        .person(login)
+        .ok()
+        .and_then(|p| p.lines(&c.cid).ok())
+        .unwrap_or_default()
+        .iter()
+        .map(crate::store::Line::json)
+        .collect();
+    json!({"chat": app.summary(login, c), "lines": lines, "busy": app.busy(login, &c.cid)})
+}
+
+/// The person's chat `cid` here, or None: another person's is never found.
+fn own(app: &App, who: &Who, f: &str, cid: &str) -> Option<(Arc<crate::store::Person>, Chat)> {
+    if !decide::is_chat_id(cid) {
+        return None;
+    }
+    let p = app.stores.person(&who.login).ok()?;
+    let c = p.chat(f, cid).ok()??;
+    Some((p, c))
+}
+
+fn chat_view(app: &Arc<App>, who: &Who, f: &str, cid: &str) -> R {
+    match own(app, who, f, cid) {
+        Some((_, c)) => ok(&chat_json(app, &who.login, &c)),
+        None => not_here(),
+    }
+}
+
+async fn ticket_chat(app: &Arc<App>, who: &Who, f: &str, n: u64) -> R {
+    let Ok(p) = app.stores.person(&who.login) else {
+        return store_failed();
+    };
+    let _ = p.opened(f, n, app.now());
+    if let Ok(Some(c)) = p.chat_about(f, n) {
+        return ok(&chat_json(app, &who.login, &c));
+    }
+    let known = match app.ticket(f, n) {
+        Some(t) => Some(t),
+        None => match app.refresh(f, &who.industry).await {
+            Ok(c) => c.list.into_iter().find(|t| t.n == n),
+            Err(d) => return app.down(who, d),
+        },
+    };
+    let Some(t) = known else {
+        return error(StatusCode::NOT_FOUND, "There is no such open ticket here.");
+    };
+    let kind = if t.is_epic { "epic" } else { "ticket" };
+    let c = match make_chat(app, &who.login, f, kind, Some(n), Some(t.title.clone())) {
+        Ok(c) => c,
+        Err(_) => return store_failed(),
+    };
+    let _ = app.stores.watch(&who.login, f, n, &c.cid);
+    for part in &t.parts {
+        let _ = app.stores.watch(&who.login, f, *part, &c.cid);
+    }
+    let app2 = Arc::clone(app);
+    let (login, f2, cid) = (who.login.clone(), f.to_owned(), c.cid.clone());
+    let delay = app.delay();
+    app.work(&who.login, f, &c.cid, async move {
+        tokio::time::sleep(delay).await;
+        turn::run(app2, login, f2, cid, Mode::Intro).await
+    });
+    let c = p.chat(f, &c.cid).ok().flatten().unwrap_or(c);
+    ok(&chat_json(app, &who.login, &c))
+}
+
+async fn view(app: &Arc<App>, who: &Who, f: &str, n: u64) -> R {
+    match industry::get(&*app.industry, &who.industry, f, &format!("ticket/{n}")).await {
+        Ok(a) if a.ok() => ok(&chat::with_stage(app, f, n, &a.body)),
+        Ok(a) if a.status == 404 => {
+            error(StatusCode::NOT_FOUND, "There is no such open ticket here.")
+        }
+        Ok(_) => error(StatusCode::BAD_GATEWAY, super::DOWN),
+        Err(d) => app.down(who, d),
+    }
+}
+
+fn say(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Value) -> R {
+    let Some((p, c)) = own(app, who, f, cid) else {
+        return not_here();
+    };
+    let version = match version_of(body) {
+        Ok(v) => v,
+        Err(r) => return r,
+    };
+    let text = body["text"].as_str().unwrap_or("").trim().to_owned();
+    let ids: Vec<String> = body["files"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|v| v.as_str().map(str::to_owned))
+        .collect();
+    let now = app.now();
+    let recent = p.uses_since("message", now - decide::WINDOW_MS);
+    if let Err(r) = decide::may_send(
+        app.site.limits.messages_per_10_minutes,
+        recent,
+        text.chars().count(),
+        ids.len(),
+    ) {
+        let status = match r {
+            decide::Refusal::Empty | decide::Refusal::TooLong | decide::Refusal::Files => {
+                StatusCode::BAD_REQUEST
+            }
+            _ => StatusCode::TOO_MANY_REQUESTS,
+        };
+        return json_reply(status, &json!({"error": r.text(), "limit": r.name()}));
+    }
+    match p.bump(cid, version) {
+        Ok(Ok(_)) => {}
+        Ok(Err(Stale::Changed(v))) => return stale(v),
+        Ok(Err(Stale::Gone)) => return not_here(),
+        Err(_) => return store_failed(),
+    }
+    let files = p.files(cid, &ids).unwrap_or_default();
+    if files.len() != ids.len() {
+        return not_here();
+    }
+    let _ = p.used("message", 1, now);
+    let mut data = json!({});
+    if !files.is_empty() {
+        data["files"] = json!(files);
+    }
+    let frozen_ticket = c.kind == "ticket"
+        && c.ticket
+            .and_then(|n| app.ticket(f, n))
+            .is_some_and(|t| decide::own_frozen(&t.kind));
+    if frozen_ticket {
+        data["queued"] = json!("waiting");
+    }
+    if c.kind == "wizard" && c.title.is_none() && !text.starts_with('/') && text != chat::START {
+        let _ = p.set_title(cid, &decide::title_from(&text));
+    } else if c.kind == "wizard" && c.title.is_none() && text == chat::START {
+        let _ = p.set_title(cid, "New ticket");
+    }
+    let line = match app.append(&who.login, f, cid, "person", &text, data) {
+        Ok(l) => l,
+        Err(_) => return store_failed(),
+    };
+    if frozen_ticket {
+        let lines = p.lines(cid).unwrap_or_default();
+        let first = lines.iter().filter(|l| !l.data["queued"].is_null()).count() == 1;
+        if first {
+            let n = c.ticket.unwrap_or(0);
+            let _ = app.append(
+                &who.login,
+                f,
+                cid,
+                "note",
+                &format!("Saved. #{n} is frozen while the work goes on; this is answered when the work on #{n} is done."),
+                json!({}),
+            );
+        }
+    } else if text.is_empty() {
+        let app2 = Arc::clone(app);
+        let (login, f2, cid2) = (who.login.clone(), f.to_owned(), cid.to_owned());
+        app.work(&who.login, f, cid, async move {
+            tokio::time::sleep(app2.delay()).await;
+            let n = files.len();
+            let what = if n == 1 {
+                "the file".to_owned()
+            } else {
+                format!("{n} files")
+            };
+            let _ = app2.append(
+                &login,
+                &f2,
+                &cid2,
+                "helper",
+                &format!("Received {what}. They stay in this chat."),
+                json!({}),
+            );
+            false
+        });
+    } else {
+        let fut = chat::respond(
+            Arc::clone(app),
+            who.login.clone(),
+            f.to_owned(),
+            cid.to_owned(),
+            line.seq,
+            text,
+        );
+        app.work(&who.login, f, cid, fut);
+    }
+    let version = p
+        .chat(f, cid)
+        .ok()
+        .flatten()
+        .map_or(version + 1, |c| c.version);
+    json_reply(
+        StatusCode::ACCEPTED,
+        &json!({"line": line.json(), "version": version}),
+    )
+}
+
+async fn choose(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Value) -> R {
+    let Some((p, _)) = own(app, who, f, cid) else {
+        return not_here();
+    };
+    let version = match version_of(body) {
+        Ok(v) => v,
+        Err(r) => return r,
+    };
+    let (Some(seq), Some(choice)) = (body["seq"].as_u64(), body["choice"].as_str()) else {
+        return bad("A choice names its line and its choice.");
+    };
+    match p.bump(cid, version) {
+        Ok(Ok(_)) => {}
+        Ok(Err(Stale::Changed(v))) => return stale(v),
+        Ok(Err(Stale::Gone)) => return not_here(),
+        Err(_) => return store_failed(),
+    }
+    match chat::choose(app, who, f, cid, seq, choice).await {
+        Ok(go) => {
+            let version = p.chat(f, cid).ok().flatten().map_or(version, |c| c.version);
+            json_reply(StatusCode::ACCEPTED, &json!({"version": version, "go": go}))
+        }
+        Err(r) => r,
+    }
+}
+
+async fn press_line(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Value) -> R {
+    let Some((p, _)) = own(app, who, f, cid) else {
+        return not_here();
+    };
+    let version = match version_of(body) {
+        Ok(v) => v,
+        Err(r) => return r,
+    };
+    let Some(seq) = body["seq"].as_u64() else {
+        return bad("A press names its line.");
+    };
+    let Ok(Some(line)) = p.line(cid, seq) else {
+        return not_here();
+    };
+    let press = &line.data["press"];
+    let (Some(n), true) = (press["n"].as_u64(), press["action"].is_object()) else {
+        return error(StatusCode::CONFLICT, "There is no press in that line.");
+    };
+    match p.bump(cid, version) {
+        Ok(Ok(_)) => {}
+        Ok(Err(Stale::Changed(v))) => return stale(v),
+        Ok(Err(Stale::Gone)) => return not_here(),
+        Err(_) => return store_failed(),
+    }
+    match chat::press(app, who, f, n, &press["action"], Some(cid)).await {
+        Ok((said, _)) => {
+            let version = p.chat(f, cid).ok().flatten().map_or(version, |c| c.version);
+            ok(&json!({"version": version, "said": said}))
+        }
+        Err(r) => r,
+    }
+}
+
+/// The draft line of a chat: the last one with a draft card.
+fn draft_line(p: &crate::store::Person, cid: &str) -> Option<crate::store::Line> {
+    p.lines(cid)
+        .ok()?
+        .into_iter()
+        .rev()
+        .find(|l| l.data["draft"].is_object())
+}
+
+fn draft(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Value) -> R {
+    let Some((p, c)) = own(app, who, f, cid) else {
+        return not_here();
+    };
+    let version = match version_of(body) {
+        Ok(v) => v,
+        Err(r) => return r,
+    };
+    let Some(mut d) = c.draft.clone().filter(|d| d["filed"].is_null()) else {
+        return error(
+            StatusCode::CONFLICT,
+            "There is no draft to change in this chat.",
+        );
+    };
+    match p.bump(cid, version) {
+        Ok(Ok(_)) => {}
+        Ok(Err(Stale::Changed(v))) => return stale(v),
+        Ok(Err(Stale::Gone)) => return not_here(),
+        Err(_) => return store_failed(),
+    }
+    let has_subs = d["subs"].as_array().is_some_and(|s| !s.is_empty());
+    if let Some(split) = body["split"].as_bool() {
+        d["split"] = json!(split && has_subs);
+    }
+    if let (Some(flags), Some(subs)) = (body["subs"].as_array(), d["subs"].as_array_mut()) {
+        for (s, on) in subs.iter_mut().zip(flags) {
+            if let Some(on) = on.as_bool() {
+                s["on"] = json!(on);
+            }
+        }
+    }
+    if p.set_draft(cid, Some(&d)).is_err() {
+        return store_failed();
+    }
+    if let Some(mut l) = draft_line(&p, cid) {
+        l.data["draft"] = d.clone();
+        app.update_line(&who.login, f, cid, &l);
+    }
+    let version = p.chat(f, cid).ok().flatten().map_or(version, |c| c.version);
+    ok(&json!({"draft": d, "version": version}))
+}
+
+async fn file(
+    app: &Arc<App>,
+    who: &Who,
+    f: &str,
+    cid: &str,
+    body: &Value,
+    st: &crate::session::Standing,
+) -> R {
+    let Some((p, c)) = own(app, who, f, cid) else {
+        return not_here();
+    };
+    let version = match version_of(body) {
+        Ok(v) => v,
+        Err(r) => return r,
+    };
+    if !st.can_file {
+        return error(
+            StatusCode::FORBIDDEN,
+            "You cannot file tickets for this factory.",
+        );
+    }
+    let Some(d) = c.draft.clone().filter(|d| d["filed"].is_null()) else {
+        return error(
+            StatusCode::CONFLICT,
+            "There is nothing to file in this chat.",
+        );
+    };
+    if c.version != version {
+        return stale(c.version);
+    }
+    let key = format!("{}/{cid}", who.login);
+    if !app.filing_start(&key) {
+        return error(StatusCode::CONFLICT, "This draft is being filed.");
+    }
+    let split = d["split"] == json!(true);
+    let subs: Vec<Value> = if split {
+        d["subs"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|s| s["on"] != json!(false))
+            .map(|s| json!({"title": s["title"], "body": s["body"]}))
+            .collect()
+    } else {
+        Vec::new()
+    };
+    let request = json!({
+        "draft": format!("o{}{}", &crate::store::key_of(&who.login)[..8], cid),
+        "kind": d["kind"], "title": d["title"], "body": d["body"], "epic": d["epic"], "subs": subs,
+    });
+    let task = {
+        let app = Arc::clone(app);
+        let (session, f) = (who.industry.clone(), f.to_owned());
+        tokio::spawn(
+            async move { industry::post(&*app.industry, &session, &f, "file", request).await },
+        )
+    };
+    let answer = task.await;
+    app.filing_end(&key);
+    let a = match answer {
+        Ok(Ok(a)) => a,
+        Ok(Err(d)) => return app.down(who, d),
+        Err(_) => return error(StatusCode::BAD_GATEWAY, super::DOWN),
+    };
+    if !a.ok() {
+        let why = a.error().unwrap_or(super::DOWN);
+        let status = if a.status == 409 || a.status == 400 || a.status == 403 {
+            StatusCode::CONFLICT
+        } else {
+            StatusCode::BAD_GATEWAY
+        };
+        return json_reply(status, &json!({"error": why, "version": c.version}));
+    }
+    let Some(n) = a.body["number"].as_u64() else {
+        return error(StatusCode::BAD_GATEWAY, super::DOWN);
+    };
+    let sub_ns: Vec<u64> = a.body["subs"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|s| s["number"].as_u64())
+        .collect();
+    let slot = a.body["release"]["slot"].as_str().unwrap_or("").to_owned();
+    let release = a.body["release"]["title"].as_str().unwrap_or("").to_owned();
+    let mut d = d;
+    d["filed"] = json!({"number": n, "subs": sub_ns});
+    let _ = p.set_draft(cid, Some(&d));
+    let _ = p.set_filed(cid, n);
+    let _ = app.stores.watch(&who.login, f, n, cid);
+    for s in &sub_ns {
+        let _ = app.stores.watch(&who.login, f, *s, cid);
+    }
+    if let Some(mut l) = draft_line(&p, cid) {
+        l.data["draft"] = d.clone();
+        app.update_line(&who.login, f, cid, &l);
+    }
+    let said = if sub_ns.is_empty() {
+        format!("@{} filed #{n}", who.login)
+    } else {
+        let list: Vec<String> = sub_ns.iter().map(|s| format!("#{s}")).collect();
+        format!(
+            "@{} filed #{n} and {} sub-tickets ({})",
+            who.login,
+            sub_ns.len(),
+            list.join(", ")
+        )
+    };
+    let _ = app.append(&who.login, f, cid, "note", &said, json!({}));
+    let refresh = {
+        let app2 = Arc::clone(app);
+        let (session, f2) = (who.industry.clone(), f.to_owned());
+        async move {
+            let _ = app2.refresh(&f2, &session).await;
+        }
+    };
+    app.spawn(refresh);
+    chat::filed(
+        app,
+        &who.login,
+        f,
+        cid,
+        n,
+        &sub_ns,
+        &slot,
+        &release,
+        d["epic"].as_u64(),
+    );
+    let version = p.chat(f, cid).ok().flatten().map_or(version, |c| c.version);
+    ok(
+        &json!({"number": n, "url": a.body["url"], "subs": sub_ns, "release": release, "version": version}),
+    )
+}
+
+fn keep(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Value) -> R {
+    let Some((p, c)) = own(app, who, f, cid) else {
+        return not_here();
+    };
+    let version = match version_of(body) {
+        Ok(v) => v,
+        Err(r) => return r,
+    };
+    if c.draft.as_ref().is_none_or(|d| !d["filed"].is_null()) {
+        return error(
+            StatusCode::CONFLICT,
+            "There is no draft to keep in this chat.",
+        );
+    }
+    if c.version != version {
+        return stale(c.version);
+    }
+    let _ = p.set_kept(cid, true);
+    let _ = app.append(
+        &who.login,
+        f,
+        cid,
+        "note",
+        "Kept as a draft. It is under Chats when you come back.",
+        json!({}),
+    );
+    let version = p.chat(f, cid).ok().flatten().map_or(version, |c| c.version);
+    ok(&json!({"version": version}))
+}
+
+fn pin(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Value) -> R {
+    let Some((p, c)) = own(app, who, f, cid) else {
+        return not_here();
+    };
+    let on = body["on"].as_bool().unwrap_or(false);
+    let pins = p.pins(f).unwrap_or_default();
+    if on && c.pinned_at.is_none() {
+        if pins.len() >= decide::PINS_MAX {
+            return error(StatusCode::CONFLICT, super::PINS_FULL);
+        }
+        let _ = p.set_pinned(cid, Some(app.now()));
+    } else if !on {
+        let _ = p.set_pinned(cid, None);
+    }
+    app.send_chat(&who.login, f, cid);
+    ok(&json!({"pins": p.pins(f).unwrap_or_default()}))
+}
+
+fn read(app: &Arc<App>, who: &Who, f: &str, cid: &str) -> R {
+    let Some((p, c)) = own(app, who, f, cid) else {
+        return not_here();
+    };
+    if c.unread.is_some() {
+        let _ = p.set_unread(cid, None);
+        app.send_chat(&who.login, f, cid);
+    }
+    app.send_needs(&who.login, f);
+    ok(&json!({"ok": true}))
+}
+
+fn kind_of(name: &str) -> &'static str {
+    let ext = name
+        .rsplit_once('.')
+        .map(|(_, e)| e.to_ascii_lowercase())
+        .unwrap_or_default();
+    match ext.as_str() {
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        "gif" => "image/gif",
+        "webp" => "image/webp",
+        "pdf" => "application/pdf",
+        "txt" | "md" | "log" => "text/plain",
+        "csv" => "text/csv",
+        "json" => "application/json",
+        _ => "application/octet-stream",
+    }
+}
+
+fn upload(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Value) -> R {
+    if !app.site.attachments {
+        return error(StatusCode::NOT_FOUND, "Attachments are off here.");
+    }
+    let Some((p, _)) = own(app, who, f, cid) else {
+        return not_here();
+    };
+    let name = body["name"].as_str().unwrap_or("").trim();
+    if name.is_empty() || name.chars().count() > 200 || name.contains(['/', '\\', '\n']) {
+        return bad("A file needs a plain name.");
+    }
+    use base64::Engine as _;
+    let Ok(bytes) =
+        base64::engine::general_purpose::STANDARD.decode(body["data"].as_str().unwrap_or(""))
+    else {
+        return bad("The file did not arrive whole.");
+    };
+    if bytes.len() > decide::FILE_BYTES {
+        return error(
+            StatusCode::PAYLOAD_TOO_LARGE,
+            "A file may be at most 10 MB.",
+        );
+    }
+    let Ok(id) = crate::random::<12>().map(|b| crate::hex(&b)) else {
+        return store_failed();
+    };
+    let kind = kind_of(name);
+    if p.add_file(cid, &id, name, kind, &bytes, app.now()).is_err() {
+        return store_failed();
+    }
+    json_reply(
+        StatusCode::CREATED,
+        &json!({"file": {"id": id, "name": name, "kind": kind, "size": bytes.len()}}),
+    )
+}
+
+/// The chat as one comment, as the person posts it to the ticket.
+fn as_comment(login: &str, c: &Chat, lines: &[crate::store::Line]) -> String {
+    let mut out = format!("A chat about this ticket, added by @{login}:\n");
+    for l in lines {
+        let who = match l.who.as_str() {
+            "person" => format!("@{login}"),
+            "helper" => c.helper.clone(),
+            _ => continue,
+        };
+        if l.text.trim().is_empty() {
+            continue;
+        }
+        out.push_str(&format!("\n**{who}**: {}\n", l.text.trim()));
+    }
+    out
+}
+
+async fn remove(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Value) -> R {
+    let Some((p, c)) = own(app, who, f, cid) else {
+        return not_here();
+    };
+    let mut logged = Value::Null;
+    if body["log"] == json!(true) {
+        let Some(n) = c.ticket.filter(|_| c.kind != "wizard") else {
+            return error(
+                StatusCode::CONFLICT,
+                "Only a chat about a ticket can be added to its logbook.",
+            );
+        };
+        let lines = p.lines(cid).unwrap_or_default();
+        let text = as_comment(&who.login, &c, &lines);
+        let req = json!({"text": text, "answers_ask": false});
+        match industry::post(
+            &*app.industry,
+            &who.industry,
+            f,
+            &format!("ticket/{n}/comment"),
+            req,
+        )
+        .await
+        {
+            Ok(a) if a.ok() => logged = a.body["url"].clone(),
+            Ok(a) if a.status == 409 => {
+                let mut v = json!({"error": a.error().unwrap_or("The millwright waits for an answer here.")});
+                v["ask"] = a.body["ask"].clone();
+                return json_reply(StatusCode::CONFLICT, &v);
+            }
+            Ok(_) => return error(StatusCode::BAD_GATEWAY, super::DOWN),
+            Err(d) => return app.down(who, d),
+        }
+    }
+    match app.stores.remove_chat(&who.login, f, cid) {
+        Ok(true) => {}
+        Ok(false) => return not_here(),
+        Err(_) => return store_failed(),
+    }
+    if app.memory.remove(&who.login, f, cid).is_err() {
+        return store_failed();
+    }
+    app.hub
+        .to_person(&who.login, f, json!({"kind": "gone", "cid": cid}));
+    app.send_needs(&who.login, f);
+    ok(&json!({"removed": true, "logged": logged}))
+}
+
+async fn comment(app: &Arc<App>, who: &Who, f: &str, n: u64, body: &Value) -> R {
+    let text = body["text"].as_str().unwrap_or("").trim();
+    if text.is_empty() || text.chars().count() > 60_000 {
+        return bad("A comment needs words, and not too many.");
+    }
+    let req = json!({"text": text, "answers_ask": body["answers_ask"] == json!(true)});
+    match industry::post(
+        &*app.industry,
+        &who.industry,
+        f,
+        &format!("ticket/{n}/comment"),
+        req,
+    )
+    .await
+    {
+        Ok(a) if a.ok() => {
+            if let Ok(Some(c)) = app
+                .stores
+                .person(&who.login)
+                .and_then(|p| p.chat_about(f, n))
+            {
+                let _ = app.append(
+                    &who.login,
+                    f,
+                    &c.cid,
+                    "note",
+                    &format!("@{} posted a comment on #{n}", who.login),
+                    json!({}),
+                );
+            }
+            app.hub.to_factory(f, json!({"kind": "ticket", "n": n}));
+            ok(&json!({"url": a.body["url"]}))
+        }
+        Ok(a) if a.status == 409 => {
+            let mut v = json!({"error": "The millwright waits for an answer here. This comment will be taken as your answer, and it is posted on the ticket where the millwright keeps it."});
+            v["ask"] = a.body["ask"].clone();
+            json_reply(StatusCode::CONFLICT, &v)
+        }
+        Ok(a) if a.status == 404 => {
+            error(StatusCode::NOT_FOUND, "There is no such open ticket here.")
+        }
+        Ok(_) => error(StatusCode::BAD_GATEWAY, super::DOWN),
+        Err(d) => app.down(who, d),
+    }
+}
+
+fn search(app: &Arc<App>, who: &Who, f: &str, q: Option<&str>) -> R {
+    let words = super::query(q, "q").unwrap_or_default();
+    let words = words.trim();
+    if words.is_empty() || words.chars().count() > 200 {
+        return ok(&json!({"tickets": [], "messages": []}));
+    }
+    let tickets = app.tickets_of(f);
+    let hits: Vec<Value> = decide::search_tickets(words, &tickets)
+        .into_iter()
+        .take(SEARCH_MAX)
+        .filter_map(|h| {
+            let t = tickets.iter().find(|t| t.n == h.n)?;
+            Some(
+                json!({"kind": "ticket", "n": t.n, "title": t.title, "stage": t.stage,
+                        "release": t.release, "related": h.related}),
+            )
+        })
+        .collect();
+    let Ok(p) = app.stores.person(&who.login) else {
+        return store_failed();
+    };
+    let messages: Vec<Value> = app
+        .search_messages(&who.login, f, words, SEARCH_MAX)
+        .into_iter()
+        .filter_map(|h| {
+            let c = p.chat(f, &h.cid).ok()??;
+            let by = match h.who.as_str() {
+                "person" => format!("@{}", who.login),
+                "helper" => c.helper.clone(),
+                _ => "a note".to_owned(),
+            };
+            Some(json!({"kind": "message", "cid": h.cid, "seq": h.seq,
+                        "title": c.title.unwrap_or_else(|| "A new chat".to_owned()),
+                        "who": by, "snippet": h.snippet, "at": h.at, "related": h.related}))
+        })
+        .collect();
+    ok(&json!({"tickets": hits, "messages": messages}))
+}
+
+fn add_command(app: &Arc<App>, who: &Who, f: &str, body: &Value) -> R {
+    let name = body["name"].as_str().unwrap_or("").trim();
+    let text = body["text"].as_str().unwrap_or("").trim();
+    let shared = body["shared"].as_bool().unwrap_or(false);
+    if !decide::is_command_name(name) {
+        return error(
+            StatusCode::CONFLICT,
+            "Use lowercase letters, digits and dashes, and a name not built in.",
+        );
+    }
+    if text.is_empty() || text.chars().count() > 2000 {
+        return bad("A command needs what it does, in at most 2000 characters.");
+    }
+    let Ok(p) = app.stores.person(&who.login) else {
+        return store_failed();
+    };
+    if p.commands(f)
+        .unwrap_or_default()
+        .iter()
+        .any(|c| c.name == name)
+    {
+        return error(
+            StatusCode::CONFLICT,
+            "You have a command of that name already.",
+        );
+    }
+    let c = Command {
+        name: name.to_owned(),
+        text: text.to_owned(),
+        by: Some(who.login.clone()),
+        cid: None,
+        shared,
+        builtin: false,
+    };
+    if p.save_command(f, &c, app.now()).is_err() {
+        return store_failed();
+    }
+    if shared
+        && app
+            .stores
+            .share_command(f, name, &who.login, Some((text, None)), app.now())
+            .is_err()
+    {
+        return store_failed();
+    }
+    json_reply(StatusCode::CREATED, &json!({"command": c.json()}))
+}
+
+fn share_command(app: &Arc<App>, who: &Who, f: &str, name: &str, body: &Value) -> R {
+    let Ok(p) = app.stores.person(&who.login) else {
+        return store_failed();
+    };
+    let Some(mut c) = p
+        .commands(f)
+        .unwrap_or_default()
+        .into_iter()
+        .find(|c| c.name == name)
+    else {
+        return error(
+            StatusCode::NOT_FOUND,
+            "There is no command of yours by that name.",
+        );
+    };
+    c.shared = body["shared"].as_bool().unwrap_or(false);
+    let text = c.text.clone();
+    let shared = c.shared.then_some((text.as_str(), c.cid.as_deref()));
+    if p.save_command(f, &c, app.now()).is_err()
+        || app
+            .stores
+            .share_command(f, name, &who.login, shared, app.now())
+            .is_err()
+    {
+        return store_failed();
+    }
+    ok(&json!({"command": c.json()}))
+}
+
+fn remove_command(app: &Arc<App>, who: &Who, f: &str, name: &str) -> R {
+    let Ok(p) = app.stores.person(&who.login) else {
+        return store_failed();
+    };
+    match p.remove_command(f, name) {
+        Ok(true) => {
+            let _ = app
+                .stores
+                .share_command(f, name, &who.login, None, app.now());
+            ok(&json!({"removed": true}))
+        }
+        Ok(false) => error(
+            StatusCode::NOT_FOUND,
+            "There is no command of yours by that name.",
+        ),
+        Err(_) => store_failed(),
+    }
+}
+
+/// The live stream: NDJSON, one event a line, a blank line to keep it
+/// open, and an end after ten minutes, when the page connects again.
+fn live(app: &Arc<App>, who: &Who, f: &str) -> R {
+    let (tx, rx) = mpsc::channel::<Bytes>(64);
+    let mut mine = app.hub.listen_person(&who.login);
+    let mut facts = app.hub.listen_factory(f);
+    app.upstream(f, &who.login);
+    if let Some(w) = app.fixture() {
+        w.news_start(app);
+    }
+    let app2 = Arc::clone(app);
+    let (who2, f2) = (who.clone(), f.to_owned());
+    tokio::spawn(async move {
+        let line = |v: Value| Bytes::from(format!("{v}\n"));
+        if tx
+            .send(line(json!({"kind": "hello", "at": app2.now()})))
+            .await
+            .is_err()
+        {
+            return;
+        }
+        let end = tokio::time::Instant::now() + STREAM_LIFE;
+        let mut keep = tokio::time::interval(KEEP_ALIVE);
+        keep.tick().await;
+        loop {
+            let out = tokio::select! {
+                () = tokio::time::sleep_until(end) => break,
+                _ = keep.tick() => {
+                    if app2.fixture().is_none() && app2.sessions.get(&who2.id, app2.now()).is_none() {
+                        let _ = tx.send(line(json!({"kind": "signed_out", "error": super::SIGN_IN}))).await;
+                        break;
+                    }
+                    Bytes::from_static(b"\n")
+                }
+                e = mine.recv() => match e {
+                    Ok(e) if e.factory == f2 => {
+                        let stop = e.value["kind"] == json!("signed_out");
+                        if stop {
+                            let _ = tx.send(line(e.value)).await;
+                            break;
+                        }
+                        line(e.value)
+                    }
+                    Ok(_) => continue,
+                    Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
+                    Err(_) => break,
+                },
+                v = facts.recv() => match v {
+                    Ok(v) => {
+                        if v["kind"] == json!("tickets") {
+                            let needs = app2.needs(&who2.login, &f2);
+                            if tx.send(line(v)).await.is_err() {
+                                break;
+                            }
+                            line(json!({"kind": "needs", "needs": needs}))
+                        } else {
+                            line(v)
+                        }
+                    }
+                    Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
+                    Err(_) => break,
+                },
+            };
+            if tx.send(out).await.is_err() {
+                break;
+            }
+        }
+    });
+    let mut r = Response::new(http_body_util::BodyExt::boxed(ChannelBody(rx)));
+    r.headers_mut().insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static("application/x-ndjson"),
+    );
+    r
+}

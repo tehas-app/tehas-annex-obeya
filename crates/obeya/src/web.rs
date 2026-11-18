@@ -1,0 +1,1002 @@
+//! The HTTP side: the page shell, its files, the page API, the live stream
+//! and the bridge fragment (spec sections 3 to 6). No framework: hyper 1
+//! with one task per connection, and [`App::handle`] public so tests call
+//! it without a socket.
+
+mod api;
+mod chat;
+
+pub(crate) use api::make_chat as make_chat_for_seed;
+
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::convert::Infallible;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use bytes::Bytes;
+use http_body_util::combinators::BoxBody;
+use http_body_util::{BodyExt as _, Full, Limited};
+use hyper::body::Body;
+use hyper::header::{self, HeaderMap, HeaderValue};
+use hyper::{Method, Request, Response, StatusCode};
+use serde_json::{Value, json};
+
+use crate::config::Limits;
+use crate::decide::{self, Ticket};
+use crate::gateway::Model;
+use crate::industry::{Down, Industry};
+use crate::live::Hub;
+use crate::memory::{Hit, Memory};
+use crate::session::{Sessions, Standing};
+use crate::store::{Chat, Line, Stores};
+use crate::{Secret, assets, bridge, fixture};
+
+pub type Out = BoxBody<Bytes, Infallible>;
+
+pub const BODY_MAX: usize = 64 << 10;
+/// An attachment of 10 MB, as base64, with room for the JSON around it.
+pub const UPLOAD_MAX: usize = 14 << 20;
+pub const COOKIE: &str = "obeya_session";
+pub const SECURE_COOKIE: &str = "__Host-obeya_session";
+
+pub const SIGN_IN: &str = "Sign in to carry on. Your chats are kept.";
+pub const NOT_FROM_PAGE: &str = "This press must come from the page itself.";
+pub const NO_READ: &str = "You cannot read this factory's tickets.";
+pub const NO_OBEYA: &str = "There is no Obeya here.";
+pub const DOWN: &str = "Obeya cannot reach the factory's records just now. Try again soon.";
+pub const NOT_HERE: &str = "This chat is not here.";
+pub const STALE: &str = "This chat changed in another window. It is shown as it is now.";
+pub const PINS_FULL: &str = "Five chats are pinned. Unpin one first.";
+
+/// What the page and the API are told about this Obeya.
+#[derive(Clone, Debug)]
+pub struct Site {
+    /// Obeya's own origin, `[obeya] url`.
+    pub url: String,
+    /// The landing site's origin, where sign-in comes from.
+    pub landing: String,
+    pub version: String,
+    pub attachments: bool,
+    pub limits: Limits,
+    /// Each factory, and the one origin that may frame its pages.
+    pub factories: BTreeMap<String, Option<String>>,
+}
+
+/// The factory's tickets as Obeya last read them.
+#[derive(Clone, Debug)]
+pub struct Cache {
+    pub list: Vec<Ticket>,
+    pub generated: Option<String>,
+    pub at: i64,
+}
+
+/// Who is asking, once their session is known.
+#[derive(Clone, Debug)]
+pub struct Who {
+    pub login: String,
+    /// The cookie's session id.
+    pub id: String,
+    /// Industry's frame session.
+    pub industry: String,
+}
+
+pub struct App {
+    pub site: Site,
+    pub industry: Arc<dyn Industry>,
+    pub model: Arc<dyn Model>,
+    pub memory: Arc<dyn Memory>,
+    pub stores: Arc<Stores>,
+    pub sessions: Sessions,
+    pub hub: Hub,
+    clock: Box<dyn Fn() -> i64 + Send + Sync>,
+    tickets: Mutex<HashMap<String, Cache>>,
+    pending: Mutex<HashMap<String, usize>>,
+    turn_locks: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
+    pressed: Mutex<HashMap<(String, u64), i64>>,
+    filing: Mutex<HashSet<String>>,
+    upstreams: Mutex<HashSet<(String, String)>>,
+    tasks: Arc<AtomicUsize>,
+    key: Option<Secret>,
+    fixture: Option<Arc<fixture::World>>,
+    /// How long a canned helper takes, in the fixture.
+    delay: Duration,
+}
+
+/// Counts a background task while it runs, even through a panic.
+struct Running(Arc<AtomicUsize>);
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
+fn kit(mut r: Response<Out>) -> Response<Out> {
+    let h = r.headers_mut();
+    h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    h.insert(
+        "x-content-type-options",
+        HeaderValue::from_static("nosniff"),
+    );
+    h.insert("referrer-policy", HeaderValue::from_static("no-referrer"));
+    h.entry(header::CONTENT_SECURITY_POLICY)
+        .or_insert(HeaderValue::from_static(
+            "default-src 'none'; frame-ancestors 'none'",
+        ));
+    r
+}
+
+pub fn body(bytes: impl Into<Bytes>) -> Out {
+    Full::new(bytes.into()).map_err(|e| match e {}).boxed()
+}
+
+pub fn reply(status: StatusCode, kind: &'static str, b: impl Into<Bytes>) -> Response<Out> {
+    let mut r = Response::new(body(b));
+    *r.status_mut() = status;
+    r.headers_mut()
+        .insert(header::CONTENT_TYPE, HeaderValue::from_static(kind));
+    r
+}
+
+pub fn json_reply(status: StatusCode, v: &Value) -> Response<Out> {
+    reply(status, "application/json", v.to_string())
+}
+
+pub fn ok(v: &Value) -> Response<Out> {
+    json_reply(StatusCode::OK, v)
+}
+
+pub fn error(status: StatusCode, why: &str) -> Response<Out> {
+    json_reply(status, &json!({"error": why}))
+}
+
+pub fn sign_in() -> Response<Out> {
+    json_reply(
+        StatusCode::UNAUTHORIZED,
+        &json!({"error": SIGN_IN, "sign_in": true}),
+    )
+}
+
+pub fn not_found() -> Response<Out> {
+    reply(
+        StatusCode::NOT_FOUND,
+        "text/plain; charset=utf-8",
+        "Not found.\n",
+    )
+}
+
+fn segments(path: &str) -> Vec<&str> {
+    path.strip_prefix('/').unwrap_or(path).split('/').collect()
+}
+
+/// One query parameter, percent-decoded.
+pub fn query(q: Option<&str>, name: &str) -> Option<String> {
+    q?.split('&').find_map(|pair| {
+        let (k, v) = pair.split_once('=').unwrap_or((pair, ""));
+        (k == name).then(|| percent_decode(v))
+    })
+}
+
+fn percent_decode(s: &str) -> String {
+    let bytes = s.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'+' => out.push(b' '),
+            b'%' if i + 2 < bytes.len() => {
+                let hex = std::str::from_utf8(&bytes[i + 1..i + 3]).ok();
+                match hex.and_then(|h| u8::from_str_radix(h, 16).ok()) {
+                    Some(b) => {
+                        out.push(b);
+                        i += 2;
+                    }
+                    None => out.push(b'%'),
+                }
+            }
+            b => out.push(b),
+        }
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+fn cookie(headers: &HeaderMap, name: &str) -> Option<String> {
+    headers
+        .get_all(header::COOKIE)
+        .iter()
+        .filter_map(|v| v.to_str().ok())
+        .flat_map(|v| v.split(';'))
+        .find_map(|kv| {
+            let (k, v) = kv.trim().split_once('=')?;
+            (k == name).then(|| v.to_owned())
+        })
+}
+
+impl App {
+    pub fn new(
+        site: Site,
+        industry: Arc<dyn Industry>,
+        model: Arc<dyn Model>,
+        memory: Arc<dyn Memory>,
+        stores: Arc<Stores>,
+        key: Option<Secret>,
+    ) -> App {
+        App {
+            site,
+            industry,
+            model,
+            memory,
+            stores,
+            sessions: Sessions::default(),
+            hub: Hub::default(),
+            clock: Box::new(crate::now_ms),
+            tickets: Mutex::new(HashMap::new()),
+            pending: Mutex::new(HashMap::new()),
+            turn_locks: Mutex::new(HashMap::new()),
+            pressed: Mutex::new(HashMap::new()),
+            filing: Mutex::new(HashSet::new()),
+            upstreams: Mutex::new(HashSet::new()),
+            tasks: Arc::new(AtomicUsize::new(0)),
+            key,
+            fixture: None,
+            delay: Duration::ZERO,
+        }
+    }
+
+    /// The same with another clock, in milliseconds. For tests.
+    pub fn with_clock(mut self, f: impl Fn() -> i64 + Send + Sync + 'static) -> App {
+        self.clock = Box::new(f);
+        self
+    }
+
+    /// The fixture's Obeya: everyone is its person, signed in, and canned
+    /// helpers take `delay`.
+    pub fn with_fixture(mut self, world: Arc<fixture::World>, delay: Duration) -> App {
+        self.fixture = Some(world);
+        self.delay = delay;
+        self
+    }
+
+    pub fn now(&self) -> i64 {
+        (self.clock)()
+    }
+
+    pub(crate) fn fixture(&self) -> Option<&Arc<fixture::World>> {
+        self.fixture.as_ref()
+    }
+
+    /// Runs `fut` in the background, counted for [`App::settled`].
+    pub fn spawn(self: &Arc<Self>, fut: impl Future<Output = ()> + Send + 'static) {
+        self.tasks.fetch_add(1, Ordering::SeqCst);
+        let guard = Running(Arc::clone(&self.tasks));
+        tokio::spawn(async move {
+            let _guard = guard;
+            fut.await;
+        });
+    }
+
+    /// Waits until no background task runs. For tests.
+    pub async fn settled(&self) {
+        while self.tasks.load(Ordering::SeqCst) > 0 {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    }
+
+    /// Forgets what the fixture changes: tickets read, turns, presses.
+    pub(crate) fn forget(&self) {
+        self.tickets
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clear();
+        self.pressed
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clear();
+    }
+
+    pub async fn serve(self: Arc<Self>, listener: tokio::net::TcpListener) {
+        loop {
+            let Ok((stream, _)) = listener.accept().await else {
+                tokio::time::sleep(Duration::from_millis(50)).await;
+                continue;
+            };
+            let app = Arc::clone(&self);
+            tokio::spawn(async move {
+                let io = hyper_util::rt::TokioIo::new(stream);
+                let service = hyper::service::service_fn(move |req| {
+                    let app = Arc::clone(&app);
+                    async move { Ok::<_, Infallible>(app.handle(req).await) }
+                });
+                let _ = hyper::server::conn::http1::Builder::new()
+                    .keep_alive(true)
+                    .serve_connection(io, service)
+                    .await;
+            });
+        }
+    }
+
+    /// Answers one request.
+    pub async fn handle<B>(self: Arc<Self>, req: Request<B>) -> Response<Out>
+    where
+        B: Body + Send + 'static,
+        B::Data: Send,
+        B::Error: Into<Box<dyn std::error::Error + Send + Sync>>,
+    {
+        let method = req.method().clone();
+        let path = req.uri().path().to_owned();
+        let q = req.uri().query().map(str::to_owned);
+        let headers = req.headers().clone();
+        let segs: Vec<String> = segments(&path).into_iter().map(str::to_owned).collect();
+        let s: Vec<&str> = segs.iter().map(String::as_str).collect();
+        let limit = if s.last() == Some(&"files") {
+            UPLOAD_MAX
+        } else {
+            BODY_MAX
+        };
+        let raw = match Limited::new(req.into_body(), limit).collect().await {
+            Ok(b) => b.to_bytes(),
+            Err(_) => {
+                return kit(error(
+                    StatusCode::PAYLOAD_TOO_LARGE,
+                    "That is more than one press may send.",
+                ));
+            }
+        };
+        let r = match (&method, s.as_slice()) {
+            (&Method::GET, ["health"]) => reply(StatusCode::OK, "text/plain; charset=utf-8", "ok"),
+            (&Method::GET, ["f", f]) if self.site.factories.contains_key(*f) => {
+                let mut r = reply(
+                    StatusCode::PERMANENT_REDIRECT,
+                    "text/plain; charset=utf-8",
+                    "",
+                );
+                if let Ok(v) = HeaderValue::from_str(&format!("/f/{f}/")) {
+                    r.headers_mut().insert(header::LOCATION, v);
+                }
+                r
+            }
+            (&Method::GET, ["f", f, ""]) => self.page(f, true),
+            (&Method::GET, ["f", f, "c", cid]) => self.page(f, decide::is_chat_id(cid)),
+            (&Method::GET, ["f", f, "t", n]) => self.page(f, decide::ticket_number(n).is_some()),
+            (&Method::GET, ["assets", rest @ ..]) => return asset(&rest.join("/"), &headers),
+            (&Method::GET, ["bridge", file]) => self.bridge(file, &headers),
+            (&Method::POST, ["fixture", "reset"]) if self.fixture.is_some() => {
+                self.reset().await;
+                ok(&json!({"reset": true}))
+            }
+            (_, ["api", rest @ ..]) => {
+                let rest: Vec<String> = rest.iter().map(|x| (*x).to_owned()).collect();
+                api::route(&self, &method, &rest, q.as_deref(), &headers, &raw).await
+            }
+            _ => not_found(),
+        };
+        kit(r)
+    }
+
+    fn page(&self, factory: &str, well_formed: bool) -> Response<Out> {
+        let Some(dashboard) = self.site.factories.get(factory) else {
+            return page_missing(NO_OBEYA);
+        };
+        if !well_formed {
+            return page_missing("This address names nothing here.");
+        }
+        let (html, map) = assets::shell(
+            factory,
+            &self.site.landing,
+            &self.site.version,
+            self.site.attachments,
+        );
+        let ancestors = dashboard.as_deref().unwrap_or("'none'");
+        let policy = format!(
+            "default-src 'none'; script-src 'self' {map}; style-src 'self'; img-src 'self'; \
+             font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; \
+             form-action 'self'; frame-ancestors {ancestors}"
+        );
+        let mut r = reply(StatusCode::OK, "text/html; charset=utf-8", html);
+        if let Ok(v) = HeaderValue::from_str(&policy) {
+            r.headers_mut().insert(header::CONTENT_SECURITY_POLICY, v);
+        }
+        r
+    }
+
+    fn bridge(&self, file: &str, headers: &HeaderMap) -> Response<Out> {
+        let Some(factory) = file.strip_suffix(".json") else {
+            return not_found();
+        };
+        let given = headers
+            .get(crate::industry::KEY_HEADER)
+            .map(HeaderValue::as_bytes)
+            .unwrap_or_default();
+        let admitted = match &self.key {
+            Some(k) => !given.is_empty() && crate::same(given, k.text().as_bytes()),
+            None => false,
+        };
+        if !admitted {
+            return error(StatusCode::UNAUTHORIZED, "Obeya's key is missing or wrong.");
+        }
+        if !self.site.factories.contains_key(factory) {
+            return error(StatusCode::NOT_FOUND, NO_OBEYA);
+        }
+        let cache = self.tickets.lock().unwrap_or_else(|e| e.into_inner());
+        let tickets = cache.get(factory).map(|c| c.list.as_slice());
+        ok(&bridge::fragment(
+            factory,
+            &self.site.url,
+            self.now(),
+            tickets,
+        ))
+    }
+
+    async fn reset(self: &Arc<Self>) {
+        if let Some(world) = &self.fixture {
+            world.reset();
+            self.forget();
+            let _ = fixture::seed(self);
+        }
+    }
+
+    // ------------------------------------------------------------ people
+
+    /// The person a request is from, or the answer to give instead.
+    pub(crate) fn who(&self, headers: &HeaderMap) -> Result<Who, Response<Out>> {
+        if let Some(w) = &self.fixture {
+            return Ok(Who {
+                login: w.login().to_owned(),
+                id: "fixture".to_owned(),
+                industry: "fixture".to_owned(),
+            });
+        }
+        let id = cookie(headers, SECURE_COOKIE)
+            .or_else(|| cookie(headers, COOKIE))
+            .ok_or_else(sign_in)?;
+        let s = self.sessions.get(&id, self.now()).ok_or_else(sign_in)?;
+        Ok(Who {
+            login: s.login,
+            id,
+            industry: s.industry,
+        })
+    }
+
+    /// Whether a write comes from Obeya's own page.
+    pub(crate) fn is_from_page(&self, headers: &HeaderMap) -> bool {
+        let origin = headers.get(header::ORIGIN).and_then(|v| v.to_str().ok());
+        match &self.fixture {
+            Some(_) => {
+                let host = headers.get(header::HOST).and_then(|v| v.to_str().ok());
+                origin.is_some() && origin.map(str::to_owned) == host.map(|h| format!("http://{h}"))
+            }
+            None => origin == Some(self.site.url.as_str()),
+        }
+    }
+
+    /// The session cookie that holds `id`.
+    pub(crate) fn cookie(&self, id: &str, max_age: Option<u32>) -> String {
+        let age = max_age.map_or(String::new(), |a| format!("; Max-Age={a}"));
+        if self.site.url.starts_with("https://") {
+            format!("{SECURE_COOKIE}={id}; Path=/; HttpOnly; SameSite=Lax; Secure{age}")
+        } else {
+            format!("{COOKIE}={id}; Path=/; HttpOnly; SameSite=Lax{age}")
+        }
+    }
+
+    /// What `who` may do on `factory`, from industry, kept a minute.
+    pub(crate) async fn standing(
+        &self,
+        who: &Who,
+        factory: &str,
+    ) -> Result<Standing, Response<Out>> {
+        if !self.site.factories.contains_key(factory) {
+            return Err(error(StatusCode::NOT_FOUND, NO_OBEYA));
+        }
+        let now = self.now();
+        if let Some(st) = self.sessions.standing(&who.id, factory, now) {
+            return gate(st);
+        }
+        let a = crate::industry::who(&*self.industry, &who.industry, Some(factory))
+            .await
+            .map_err(|d| self.down(who, d))?;
+        if a.status == 404 {
+            return Err(error(StatusCode::NOT_FOUND, NO_OBEYA));
+        }
+        if !a.ok() {
+            return Err(error(StatusCode::BAD_GATEWAY, DOWN));
+        }
+        let st = Standing {
+            can_read: a.body["can_read"] == json!(true),
+            can_file: a.body["can_file"] == json!(true),
+            allowed: a.body["allowed"] == json!(true),
+        };
+        self.sessions
+            .keep_standing(&who.id, factory, st.clone(), now);
+        gate(st)
+    }
+
+    /// The answer to a call industry did not answer: sign in again, or
+    /// try again soon.
+    pub(crate) fn down(&self, who: &Who, d: Down) -> Response<Out> {
+        match d {
+            Down::SignIn => {
+                self.sessions.end_industry(&who.industry);
+                sign_in()
+            }
+            Down::Unreachable => error(StatusCode::BAD_GATEWAY, DOWN),
+        }
+    }
+
+    /// A live industry session of `login`, for work in the background.
+    pub fn session_of(&self, login: &str) -> Option<String> {
+        if self.fixture.is_some() {
+            return Some("fixture".to_owned());
+        }
+        self.sessions.any_of(login, self.now())
+    }
+
+    // ----------------------------------------------------------- tickets
+
+    /// The factory's tickets as last read.
+    pub fn tickets_of(&self, factory: &str) -> Vec<Ticket> {
+        self.tickets
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(factory)
+            .map(|c| c.list.clone())
+            .unwrap_or_default()
+    }
+
+    pub fn ticket(&self, factory: &str, n: u64) -> Option<Ticket> {
+        self.tickets
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(factory)
+            .and_then(|c| c.list.iter().find(|t| t.n == n).cloned())
+    }
+
+    fn cache_age(&self, factory: &str) -> Option<i64> {
+        self.tickets
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(factory)
+            .map(|c| self.now() - c.at)
+    }
+
+    /// Reads the factory's tickets from industry as `session`, keeps them,
+    /// and tells what changed: the pages, and the chats about a ticket
+    /// whose stage moved.
+    pub async fn refresh(self: &Arc<Self>, factory: &str, session: &str) -> Result<Cache, Down> {
+        let a = crate::industry::get(&*self.industry, session, factory, "tickets").await?;
+        if !a.ok() {
+            return Err(Down::Unreachable);
+        }
+        let (list, generated) = decide::tickets_from(&a.body).map_err(|_| Down::Unreachable)?;
+        let fresh = Cache {
+            list,
+            generated,
+            at: self.now(),
+        };
+        let (changes, changed) = {
+            let mut cache = self.tickets.lock().unwrap_or_else(|e| e.into_inner());
+            let old = cache.get(factory);
+            let changes = old
+                .map(|o| decide::changes(&o.list, &fresh.list))
+                .unwrap_or_default();
+            let changed = old.is_none_or(|o| o.list != fresh.list);
+            cache.insert(factory.to_owned(), fresh.clone());
+            (changes, changed)
+        };
+        if changed {
+            self.hub.to_factory(
+                factory,
+                json!({"kind": "tickets", "tickets": fresh.list, "generatedAt": fresh.generated}),
+            );
+        }
+        for (n, from, to) in changes {
+            chat::status_change(self, factory, n, &from, &to);
+        }
+        Ok(fresh)
+    }
+
+    /// The tickets, read again when older than `max_age` milliseconds.
+    pub(crate) async fn tickets_fresh(
+        self: &Arc<Self>,
+        factory: &str,
+        session: &str,
+        max_age: i64,
+    ) -> Result<Cache, Down> {
+        if self.cache_age(factory).is_some_and(|a| a < max_age) {
+            let cache = self.tickets.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some(c) = cache.get(factory) {
+                return Ok(c.clone());
+            }
+        }
+        self.refresh(factory, session).await
+    }
+
+    pub(crate) fn note_press(&self, factory: &str, n: u64) {
+        self.pressed
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert((factory.to_owned(), n), self.now());
+    }
+
+    /// Whether a person pressed on `n` in the last minute, so a change now
+    /// is theirs.
+    pub(crate) fn pressed_lately(&self, factory: &str, n: u64) -> bool {
+        self.pressed
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(&(factory.to_owned(), n))
+            .is_some_and(|at| self.now() - at < 60_000)
+    }
+
+    // ------------------------------------------------------------- chats
+
+    fn key(login: &str, cid: &str) -> String {
+        format!("{login}/{cid}")
+    }
+
+    pub fn turn_lock(&self, login: &str, cid: &str) -> Arc<tokio::sync::Mutex<()>> {
+        let mut map = self.turn_locks.lock().unwrap_or_else(|e| e.into_inner());
+        Arc::clone(map.entry(Self::key(login, cid)).or_default())
+    }
+
+    pub(crate) fn busy(&self, login: &str, cid: &str) -> bool {
+        self.pending
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(&Self::key(login, cid))
+            .is_some_and(|n| *n > 0)
+    }
+
+    fn pending_add(&self, login: &str, cid: &str, by: isize) {
+        let mut map = self.pending.lock().unwrap_or_else(|e| e.into_inner());
+        let k = Self::key(login, cid);
+        let n = map.entry(k.clone()).or_insert(0);
+        *n = n.saturating_add_signed(by);
+        if *n == 0 {
+            map.remove(&k);
+        }
+    }
+
+    /// The page's view of one chat.
+    pub(crate) fn summary(&self, login: &str, c: &Chat) -> Value {
+        let waiting = self
+            .stores
+            .person(login)
+            .ok()
+            .and_then(|p| p.lines(&c.cid).ok())
+            .is_some_and(|l| open_choice(&l));
+        json!({
+            "cid": c.cid, "helper": c.helper, "title": c.title, "kind": c.kind, "ticket": c.ticket,
+            "draft": c.draft_state(), "filed": c.filed, "pinned": c.pinned_at.is_some(),
+            "unread": c.unread, "busy": self.busy(login, &c.cid), "waiting": waiting,
+            "at": c.at, "version": c.version,
+        })
+    }
+
+    /// Tells the person's pages that a chat changed.
+    pub(crate) fn send_chat(&self, login: &str, factory: &str, cid: &str) {
+        let Ok(p) = self.stores.person(login) else {
+            return;
+        };
+        if let Ok(Some(c)) = p.chat(factory, cid) {
+            self.hub.to_person(
+                login,
+                factory,
+                json!({"kind": "chat", "chat": self.summary(login, &c)}),
+            );
+        }
+    }
+
+    /// What needs the person on `factory`, from the tickets as last read.
+    pub(crate) fn needs(&self, login: &str, factory: &str) -> Vec<decide::Need> {
+        let tickets = self.tickets_of(factory);
+        let watched = self.stores.watched(login, factory);
+        let Ok(p) = self.stores.person(login) else {
+            return Vec::new();
+        };
+        let chats = p.chats(factory).unwrap_or_default();
+        let lines: Vec<(String, bool)> = chats
+            .iter()
+            .map(|c| {
+                (
+                    c.cid.clone(),
+                    p.lines(&c.cid).is_ok_and(|l| open_choice(&l)),
+                )
+            })
+            .collect();
+        let facts: Vec<decide::ChatFacts> = chats
+            .iter()
+            .zip(&lines)
+            .map(|(c, (_, open))| decide::ChatFacts {
+                cid: &c.cid,
+                title: c.title.as_deref().unwrap_or("A new chat"),
+                open_choice: *open,
+                unread: c.unread.is_some(),
+                at: c.at,
+            })
+            .collect();
+        decide::needs(login, &tickets, &watched, &facts)
+    }
+
+    pub(crate) fn send_needs(&self, login: &str, factory: &str) {
+        let needs = self.needs(login, factory);
+        self.hub
+            .to_person(login, factory, json!({"kind": "needs", "needs": needs}));
+    }
+
+    /// A line at the end of one of `login`'s chats: kept, remembered, and
+    /// sent to their pages.
+    pub fn append(
+        &self,
+        login: &str,
+        factory: &str,
+        cid: &str,
+        who: &str,
+        text: &str,
+        data: Value,
+    ) -> Result<Line, String> {
+        let p = self.stores.person(login)?;
+        let (line, _) = p.append(cid, self.now(), who, text, data)?;
+        if who != "status" {
+            let doc = crate::memory::Doc {
+                factory: factory.to_owned(),
+                cid: cid.to_owned(),
+                seq: line.seq,
+                at: line.at,
+                who: who.to_owned(),
+                text: text.to_owned(),
+            };
+            if let Err(e) = self.memory.add(login, &doc) {
+                eprintln!(
+                    "tehas-obeya: memory: {}",
+                    e.split(':').next().unwrap_or("failed")
+                );
+            }
+        }
+        self.hub.to_person(
+            login,
+            factory,
+            json!({"kind": "line", "cid": cid, "line": line.json()}),
+        );
+        self.send_chat(login, factory, cid);
+        Ok(line)
+    }
+
+    /// A line's data changed: kept and sent.
+    pub(crate) fn update_line(&self, login: &str, factory: &str, cid: &str, line: &Line) {
+        let Ok(p) = self.stores.person(login) else {
+            return;
+        };
+        if p.set_line_data(cid, line.seq, &line.data).is_ok() {
+            self.hub.to_person(
+                login,
+                factory,
+                json!({"kind": "line", "cid": cid, "line": line.json()}),
+            );
+            self.send_chat(login, factory, cid);
+        }
+    }
+
+    /// Writes the helper's draft into the chat: the chat's draft, and a
+    /// card line.
+    pub fn put_draft(&self, login: &str, factory: &str, cid: &str, draft: Value) {
+        let Ok(p) = self.stores.person(login) else {
+            return;
+        };
+        let _ = p.set_draft(cid, Some(&draft));
+        let _ = p.set_kept(cid, false);
+        if let Ok(Some(c)) = p.chat(factory, cid)
+            && c.title.as_deref().is_none_or(|t| t == "New ticket")
+        {
+            let _ = p.set_title(
+                cid,
+                &decide::title_from(draft["title"].as_str().unwrap_or("")),
+            );
+        }
+        let _ = self.append(login, factory, cid, "helper", "", json!({"draft": draft}));
+    }
+
+    /// Runs helper work for a chat in the background: the chat shows it is
+    /// busy, and when it is done it is marked unread, and the pages hear.
+    pub(crate) fn work<F>(self: &Arc<Self>, login: &str, factory: &str, cid: &str, fut: F)
+    where
+        F: Future<Output = bool> + Send + 'static,
+    {
+        self.pending_add(login, cid, 1);
+        self.send_chat(login, factory, cid);
+        let app = Arc::clone(self);
+        let (login, factory, cid) = (login.to_owned(), factory.to_owned(), cid.to_owned());
+        self.spawn(async move {
+            let decision = fut.await;
+            app.pending_add(&login, &cid, -1);
+            if !app.busy(&login, &cid) {
+                if let Ok(p) = app.stores.person(&login) {
+                    let _ = p.set_unread(&cid, Some("a reply"));
+                }
+                app.hub.to_person(
+                    &login,
+                    &factory,
+                    json!({"kind": "done", "cid": cid, "decision": decision}),
+                );
+            }
+            app.send_chat(&login, &factory, &cid);
+            app.send_needs(&login, &factory);
+        });
+    }
+
+    /// The person's messages that a search finds in `factory`: by words,
+    /// then by meaning, marked related. Only chats that are still there.
+    pub fn search_messages(
+        &self,
+        login: &str,
+        factory: &str,
+        words: &str,
+        limit: usize,
+    ) -> Vec<Hit> {
+        let Ok(p) = self.stores.person(login) else {
+            return Vec::new();
+        };
+        let mut out: Vec<Hit> = Vec::new();
+        let exact = self
+            .memory
+            .search_words(login, words, limit * 2)
+            .unwrap_or_default();
+        let near = self
+            .memory
+            .search_meaning(login, words, limit * 2)
+            .unwrap_or_default();
+        let mut alive: HashMap<String, bool> = HashMap::new();
+        for h in exact.into_iter().chain(near) {
+            if h.factory != factory || out.iter().any(|o| o.cid == h.cid && o.seq == h.seq) {
+                continue;
+            }
+            let here = *alive
+                .entry(h.cid.clone())
+                .or_insert_with(|| p.chat(factory, &h.cid).ok().flatten().is_some());
+            if here {
+                out.push(h);
+            }
+        }
+        out.truncate(limit);
+        out
+    }
+
+    /// Keeps one upstream stream from industry for `factory` and `login`
+    /// while the person has a page open, and turns its hints into reads.
+    pub(crate) fn upstream(self: &Arc<Self>, factory: &str, login: &str) {
+        let k = (factory.to_owned(), login.to_owned());
+        {
+            let mut ups = self.upstreams.lock().unwrap_or_else(|e| e.into_inner());
+            if !ups.insert(k.clone()) {
+                return;
+            }
+        }
+        let app = Arc::clone(self);
+        tokio::spawn(async move {
+            chat::upstream(&app, &k.0, &k.1).await;
+            app.upstreams
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .remove(&k);
+        });
+    }
+
+    pub(crate) fn filing_start(&self, key: &str) -> bool {
+        self.filing
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(key.to_owned())
+    }
+
+    pub(crate) fn filing_end(&self, key: &str) {
+        self.filing
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(key);
+    }
+
+    pub(crate) fn delay(&self) -> Duration {
+        self.delay
+    }
+}
+
+/// Whether the helper's last question in a chat is still open.
+pub fn open_choice(lines: &[Line]) -> bool {
+    lines
+        .iter()
+        .rev()
+        .find(|l| l.data["choices"].is_object())
+        .is_some_and(Line::open_question)
+}
+
+fn gate(st: Standing) -> Result<Standing, Response<Out>> {
+    if st.can_read {
+        Ok(st)
+    } else {
+        Err(error(StatusCode::FORBIDDEN, NO_READ))
+    }
+}
+
+fn page_missing(why: &str) -> Response<Out> {
+    let html = format!(
+        "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>Tehas obeya</title></head>\
+         <body><p>{}</p></body></html>",
+        crate::escape(why)
+    );
+    let mut r = reply(StatusCode::NOT_FOUND, "text/html; charset=utf-8", html);
+    r.headers_mut().insert(
+        header::CONTENT_SECURITY_POLICY,
+        HeaderValue::from_static("default-src 'none'; frame-ancestors 'none'"),
+    );
+    r
+}
+
+static PACKED: Mutex<Option<HashMap<&'static str, Option<Bytes>>>> = Mutex::new(None);
+
+fn accepts_gzip(headers: &HeaderMap) -> bool {
+    headers
+        .get_all(header::ACCEPT_ENCODING)
+        .iter()
+        .filter_map(|v| v.to_str().ok())
+        .flat_map(|v| v.split(','))
+        .any(|item| {
+            let mut parts = item.split(';');
+            let coding = parts.next().unwrap_or("").trim().to_ascii_lowercase();
+            let weight = parts
+                .find_map(|p| p.trim().strip_prefix("q="))
+                .map_or(1.0, |q| q.trim().parse::<f32>().unwrap_or(0.0));
+            (coding == "gzip" || coding == "x-gzip") && weight > 0.0
+        })
+}
+
+fn gzip(bytes: &[u8]) -> Option<Bytes> {
+    use std::io::Write as _;
+    let mut out = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::best());
+    out.write_all(bytes).ok()?;
+    let out = out.finish().ok()?;
+    (out.len() < bytes.len()).then(|| Bytes::from(out))
+}
+
+fn asset(path: &str, headers: &HeaderMap) -> Response<Out> {
+    let Some((a, hashed)) = assets::find(path) else {
+        return kit(not_found());
+    };
+    let mut r = Response::new(body(Bytes::from_static(a.bytes)));
+    let h = r.headers_mut();
+    h.insert(header::CONTENT_TYPE, HeaderValue::from_static(a.kind));
+    h.insert(
+        "x-content-type-options",
+        HeaderValue::from_static("nosniff"),
+    );
+    h.insert("referrer-policy", HeaderValue::from_static("no-referrer"));
+    h.insert(
+        header::CONTENT_SECURITY_POLICY,
+        HeaderValue::from_static("default-src 'none'; frame-ancestors 'none'"),
+    );
+    if hashed {
+        h.insert(
+            header::CACHE_CONTROL,
+            HeaderValue::from_static("public, max-age=31536000, immutable"),
+        );
+        h.insert(header::VARY, HeaderValue::from_static("accept-encoding"));
+        if accepts_gzip(headers) {
+            let packed = {
+                let mut map = PACKED.lock().unwrap_or_else(|e| e.into_inner());
+                map.get_or_insert_with(HashMap::new)
+                    .entry(a.path)
+                    .or_insert_with(|| gzip(a.bytes))
+                    .clone()
+            };
+            if let Some(g) = packed {
+                *r.body_mut() = body(g);
+                r.headers_mut()
+                    .insert(header::CONTENT_ENCODING, HeaderValue::from_static("gzip"));
+            }
+        }
+    } else {
+        h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-cache"));
+    }
+    r
+}

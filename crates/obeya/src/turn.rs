@@ -1,0 +1,376 @@
+//! One helper turn: the model answers one person's message in one chat,
+//! with the tools, in the background (spec section 8). At most one turn
+//! runs in a chat at a time; a message sent while one runs waits for it.
+//!
+//! The model is given the chat's last lines, the ticket for a ticket chat,
+//! and the titles and ids of the person's other chats. Never another
+//! person's anything.
+
+use std::sync::Arc;
+
+use serde_json::{Value, json};
+
+use crate::decide;
+use crate::gateway::Failure;
+use crate::tools::{self, Ctx, Left, Offer};
+use crate::web::App;
+
+const SYSTEM_WIZARD: &str = include_str!("system-wizard.md");
+const SYSTEM_TICKET: &str = include_str!("system-ticket.md");
+pub const TOOL_ROUNDS: usize = 3;
+pub const TOOLS_PER_ROUND: usize = 3;
+pub const REPLY_CHARS: usize = 2000;
+const LINES_GIVEN: usize = 24;
+const OTHER_CHATS: usize = 30;
+const RESULT_BYTES: usize = 24_000;
+
+/// What starts a turn.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Mode {
+    /// The person's last line asks something.
+    Message,
+    /// A ticket chat was just made: say where the ticket stands.
+    Intro,
+    /// The ticket is no longer frozen: answer the comments kept meanwhile.
+    CatchUp(Vec<String>),
+}
+
+pub const CATCH_UP: &str = "Comments left while it was frozen";
+pub const BUSY: &str = "The helper is busy just now. Try again in a moment.";
+pub const FAILED: &str = "The helper could not answer just now. Try again soon.";
+
+/// The words the model is first given.
+fn system(
+    app: &App,
+    login: &str,
+    factory: &str,
+    chat: &crate::store::Chat,
+    view: Option<&Value>,
+) -> String {
+    let base = if chat.kind == "wizard" {
+        SYSTEM_WIZARD
+    } else {
+        SYSTEM_TICKET
+    };
+    let mut out = base.replace("{factory}", factory).replace("{login}", login);
+    out.push_str(&format!(
+        "\n## This chat\n\nYou are {}, and this chat is #{}.\n",
+        chat.helper, chat.cid
+    ));
+    if let Some(n) = chat.ticket {
+        let what = if chat.kind == "epic" {
+            "epic"
+        } else {
+            "ticket"
+        };
+        out.push_str(&format!("This chat is about {what} #{n}.\n"));
+        if let Some(t) = app.ticket(factory, n) {
+            out.push_str(&format!(
+                "Its title: {}. It stands: {}. Release: {}.{}\n",
+                t.title,
+                decide::state_words(&t.kind),
+                t.release.as_deref().unwrap_or("not known"),
+                if t.frozen {
+                    " It is frozen while it is being planned or built."
+                } else {
+                    ""
+                }
+            ));
+            if !t.parts.is_empty() {
+                let parts: Vec<String> = t
+                    .parts
+                    .iter()
+                    .filter_map(|p| app.ticket(factory, *p))
+                    .map(|p| format!("#{} {} ({})", p.n, p.title, decide::state_words(&p.kind)))
+                    .collect();
+                out.push_str(&format!("Its tickets: {}.\n", parts.join("; ")));
+            }
+        }
+        if let Some(v) = view {
+            let mut brief = json!({"says": v["state"]["says"], "text": v["text"], "actions": v["actions"],
+                                   "question": v["question"], "millwright": v["millwright"]});
+            brief["untrusted"] = json!(true);
+            if let Some(b) = crate::turn::fit(&brief, 8000) {
+                out.push_str(&format!("The ticket now, as data: {b}\n"));
+            }
+        }
+    }
+    if let Ok(p) = app.stores.person(login) {
+        let others: Vec<String> = p
+            .chats(factory)
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|c| c.cid != chat.cid)
+            .take(OTHER_CHATS)
+            .map(|c| {
+                format!(
+                    "- {} #{}: {}",
+                    c.helper,
+                    c.cid,
+                    c.title.unwrap_or_else(|| "a new chat".to_owned())
+                )
+            })
+            .collect();
+        if !others.is_empty() {
+            out.push_str("\n## The person's other chats\n\n");
+            out.push_str(&others.join("\n"));
+            out.push('\n');
+        }
+    }
+    out
+}
+
+/// `value` in at most `room` bytes of JSON, its long texts cut, or None.
+pub fn fit(value: &Value, room: usize) -> Option<Value> {
+    if value.to_string().len() <= room {
+        return Some(value.clone());
+    }
+    fn cut(v: &Value, chars: usize) -> Value {
+        match v {
+            Value::String(s) if s.chars().count() > chars => {
+                json!(format!(
+                    "{}\u{2026}",
+                    s.chars().take(chars).collect::<String>()
+                ))
+            }
+            Value::Array(items) => items.iter().map(|x| cut(x, chars)).collect(),
+            Value::Object(fields) => fields
+                .iter()
+                .map(|(k, x)| (k.clone(), cut(x, chars)))
+                .collect(),
+            other => other.clone(),
+        }
+    }
+    let mut chars = 2000;
+    while chars >= 20 {
+        let c = cut(value, chars);
+        if c.to_string().len() <= room {
+            return Some(c);
+        }
+        chars /= 2;
+    }
+    None
+}
+
+fn message_of(line: &crate::store::Line) -> Option<Value> {
+    if line.text.trim().is_empty() && line.data["draft"].is_null() {
+        return None;
+    }
+    Some(match line.who.as_str() {
+        "person" => json!({"role": "user", "content": line.text}),
+        "helper" => {
+            let mut text = line.text.clone();
+            if let Some(items) = line.data["choices"]["items"].as_array() {
+                let labels: Vec<&str> = items.iter().filter_map(|i| i["label"].as_str()).collect();
+                text.push_str(&format!("\n(Choices offered: {})", labels.join(" / ")));
+            }
+            if !line.data["draft"].is_null() {
+                text.push_str(&format!("\n(The draft shown: {})", line.data["draft"]));
+            }
+            json!({"role": "assistant", "content": text})
+        }
+        _ => {
+            json!({"role": "user", "content": format!("(A note in the chat, not from the person: {})", line.text)})
+        }
+    })
+}
+
+/// Runs one turn and writes what it left: a reply, choices, a draft card,
+/// or a note saying it could not answer. Whether a decision is now open.
+pub async fn run(app: Arc<App>, login: String, factory: String, cid: String, mode: Mode) -> bool {
+    let lock = app.turn_lock(&login, &cid);
+    let _held = lock.lock().await;
+    let Ok(p) = app.stores.person(&login) else {
+        return false;
+    };
+    let Ok(Some(chat)) = p.chat(&factory, &cid) else {
+        return false;
+    };
+    let session = app.session_of(&login);
+    let view = match (chat.ticket, &session) {
+        (Some(n), Some(s)) if chat.kind != "wizard" => {
+            match crate::industry::get(&*app.industry, s, &factory, &format!("ticket/{n}")).await {
+                Ok(a) if a.ok() => Some(a.body),
+                _ => None,
+            }
+        }
+        _ => None,
+    };
+    let mut messages = vec![
+        json!({"role": "system", "content": system(&app, &login, &factory, &chat, view.as_ref())}),
+    ];
+    let lines = p.lines(&cid).unwrap_or_default();
+    let from = lines.len().saturating_sub(LINES_GIVEN);
+    messages.extend(lines[from..].iter().filter_map(message_of));
+    match &mode {
+        Mode::Message => {}
+        Mode::Intro => messages.push(json!({"role": "user", "content":
+            "(Obeya, not the person: the person just opened this chat. Say in one to three sentences where it stands and what can be done next, and offer what fits.)"})),
+        Mode::CatchUp(kept) => messages.push(json!({"role": "user", "content": format!(
+            "(Obeya, not the person: the work is done, so the ticket is no longer frozen. Answer these comments left while it was frozen together, starting with \"{CATCH_UP}\": {})",
+            serde_json::to_string(kept).unwrap_or_default())})),
+    }
+    let ctx = Ctx {
+        app: &app,
+        login: &login,
+        factory: &factory,
+        cid: &cid,
+        session: session.clone(),
+    };
+    let mut left = Left::default();
+    let mut reply: Option<String> = None;
+    let mut failed: Option<&str> = None;
+    for round in 0..TOOL_ROUNDS {
+        let last = round + 1 == TOOL_ROUNDS;
+        let offered = if last {
+            tools::last_schemas()
+        } else {
+            tools::schemas()
+        };
+        let now = app.now();
+        let used = p.uses_since("tokens", now - decide::DAY_MS);
+        if let Err(r) = decide::may_call(app.site.limits.tokens_per_person_per_day, used) {
+            failed = Some(r.text());
+            break;
+        }
+        let answer = match app.model.ask(&messages, &offered).await {
+            Ok(a) => a,
+            Err(Failure::Busy) => {
+                failed = Some(BUSY);
+                break;
+            }
+            Err(Failure::Other) => {
+                failed = Some(FAILED);
+                break;
+            }
+        };
+        // A call that cannot be counted ends the turn.
+        if p.used("tokens", answer.tokens, app.now()).is_err() {
+            failed = Some(FAILED);
+            break;
+        }
+        if answer.calls.is_empty() || answer.cut {
+            reply = answer.text.filter(|t| !t.trim().is_empty());
+            if answer.cut && reply.is_none() && !last {
+                continue;
+            }
+            break;
+        }
+        let calls: Vec<Value> = answer
+            .calls
+            .iter()
+            .map(|c| {
+                json!({"id": c.id, "type": "function",
+                            "function": {"name": c.name, "arguments": c.args.to_string()}})
+            })
+            .collect();
+        messages.push(json!({"role": "assistant", "content": answer.text, "tool_calls": calls}));
+        for (i, c) in answer.calls.iter().enumerate() {
+            let result = if i >= TOOLS_PER_ROUND {
+                json!({"error": "three tools a round are enough"})
+            } else {
+                tools::run(&ctx, &mut left, &c.name, &c.args).await
+            };
+            let content = fit(&result, RESULT_BYTES)
+                .unwrap_or_else(|| json!({"error": "the result was too long"}));
+            messages.push(
+                json!({"role": "tool", "tool_call_id": c.id, "content": content.to_string()}),
+            );
+        }
+        reply = answer.text.filter(|t| !t.trim().is_empty());
+        if last {
+            break;
+        }
+    }
+    write(&app, &login, &factory, &cid, &mode, reply, left, failed)
+}
+
+/// Writes the turn's lines; whether a decision is now open in the chat.
+#[allow(clippy::too_many_arguments)]
+fn write(
+    app: &App,
+    login: &str,
+    factory: &str,
+    cid: &str,
+    mode: &Mode,
+    reply: Option<String>,
+    left: Left,
+    failed: Option<&str>,
+) -> bool {
+    if let Some(why) = failed {
+        let _ = app.append(login, factory, cid, "note", why, json!({}));
+        return false;
+    }
+    let mut text = reply.unwrap_or_default();
+    if let Mode::CatchUp(_) = mode
+        && !text.contains(CATCH_UP)
+    {
+        text = format!("{CATCH_UP}:\n\n{text}");
+    }
+    if text.chars().count() > REPLY_CHARS {
+        text = format!(
+            "{}\u{2026}",
+            text.chars().take(REPLY_CHARS).collect::<String>()
+        );
+    }
+    let mut items: Vec<Value> = Vec::new();
+    let mut offer = false;
+    if let Some(choices) = &left.choices {
+        for c in choices {
+            items.push(
+                json!({"id": format!("c{}", items.len() + 1), "label": c, "enabled": true,
+                              "why": null, "action": {"kind": "reply"}}),
+            );
+        }
+    }
+    let press = left
+        .offers
+        .iter()
+        .find(|o| o.action["kind"] == json!("press"))
+        .map(|o| json!({"action": o.action["act"], "label": o.label, "n": o.action["n"]}));
+    if !left.offers.is_empty() {
+        offer = left.choices.is_none();
+        for Offer {
+            label,
+            action,
+            enabled,
+            why,
+        } in &left.offers
+        {
+            items.push(
+                json!({"id": format!("c{}", items.len() + 1), "label": label,
+                              "enabled": enabled, "why": why, "action": action}),
+            );
+        }
+        if offer
+            && !left
+                .offers
+                .iter()
+                .any(|o| o.action["kind"] == json!("keep"))
+        {
+            items.push(
+                json!({"id": format!("c{}", items.len() + 1), "label": "Not now",
+                              "enabled": true, "why": null, "action": {"kind": "reply"}}),
+            );
+        }
+    }
+    let mut data = json!({});
+    if !items.is_empty() {
+        data["choices"] = json!({"offer": offer, "items": items, "chosen": null});
+    }
+    if let Some(p) = press {
+        data["press"] = p;
+    }
+    let decision = !items.is_empty() && !offer;
+    if text.trim().is_empty() && items.is_empty() && left.drafted.is_none() {
+        let _ = app.append(login, factory, cid, "note", FAILED, json!({}));
+        return false;
+    }
+    if !text.trim().is_empty() || !items.is_empty() {
+        let _ = app.append(login, factory, cid, "helper", &text, data);
+    }
+    if let Some(draft) = left.drafted {
+        app.put_draft(login, factory, cid, draft);
+    }
+    decision
+}

@@ -1,0 +1,289 @@
+//! `tehas-obeya`: a factory's big room.
+//!
+//! `serve` reads its config, its gateway key and industry's key, refuses to
+//! start with any of them missing or malformed (78), then serves the pages,
+//! the API and the bridge fragment.
+
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+use std::process::ExitCode;
+use std::sync::Arc;
+use std::time::Duration;
+
+use obeya::config::{self, Config, MemoryKind};
+use obeya::fixture::{self, FixtureIndustry, FixtureModel, World};
+use obeya::gateway::Gateway;
+use obeya::industry::HttpIndustry;
+use obeya::memory::{LocalMemory, Memory, VipuneMemory};
+use obeya::store::Stores;
+use obeya::web::{App, Site};
+use obeya::{GATEWAY_KEY_FILE, KEY_MIN, OBEYA_KEY, Secret};
+
+const USAGE: &str = "usage: tehas-obeya serve --config FILE --state DIR --secrets DIR
+       tehas-obeya serve --fixture --state DIR [--listen ADDR]
+  serve   the Obeya pages, their API and the bridge fragment
+          --config   its config.json, written by industry
+          --state    where it keeps the people's chats, mode 0700
+          --secrets  the secrets as files: INDUSTRY_GATEWAY_KEY_MILLWRIGHT
+          --fixture  the sample world instead of industry, for the oracle
+          --listen   where the fixture listens (default 0.0.0.0:8766)
+  Industry's key for Obeya is INDUSTRY_OBEYA_KEY in the environment, never
+  on a command line.
+exit: 0 done, 1 failed, 64 bad argument, 78 a setting or secret missing or wrong";
+
+const FIXTURE_LISTEN: &str = "0.0.0.0:8766";
+const FIXTURE_DELAY: Duration = Duration::from_millis(800);
+
+#[derive(Debug, PartialEq, Eq)]
+enum Serve {
+    Real {
+        config: PathBuf,
+        state: PathBuf,
+        secrets: PathBuf,
+    },
+    Fixture {
+        state: PathBuf,
+        listen: String,
+    },
+}
+
+fn parse(args: &[String]) -> Result<Serve, String> {
+    let [verb, rest @ ..] = args else {
+        return Err(USAGE.into());
+    };
+    if verb != "serve" {
+        return Err(USAGE.into());
+    }
+    let mut flags: BTreeMap<&str, &str> = BTreeMap::new();
+    let mut fixture = false;
+    let mut it = rest.iter();
+    while let Some(flag) = it.next() {
+        let name = match flag.as_str() {
+            "--fixture" => {
+                if fixture {
+                    return Err("--fixture is given twice".into());
+                }
+                fixture = true;
+                continue;
+            }
+            f @ ("--config" | "--state" | "--secrets" | "--listen") => f,
+            _ => return Err(USAGE.into()),
+        };
+        let value = it
+            .next()
+            .filter(|v| !v.is_empty())
+            .ok_or_else(|| format!("{name} needs a value"))?;
+        if flags.insert(name, value).is_some() {
+            return Err(format!("{name} is given twice"));
+        }
+    }
+    let need = |n: &str| {
+        flags
+            .get(n)
+            .map(PathBuf::from)
+            .ok_or_else(|| format!("serve needs {n}"))
+    };
+    if fixture {
+        if flags.contains_key("--config") || flags.contains_key("--secrets") {
+            return Err("--fixture takes no --config and no --secrets".into());
+        }
+        return Ok(Serve::Fixture {
+            state: need("--state")?,
+            listen: flags
+                .get("--listen")
+                .map_or(FIXTURE_LISTEN, |v| v)
+                .to_owned(),
+        });
+    }
+    if flags.contains_key("--listen") {
+        return Err("--listen is for --fixture; the config names where Obeya listens".into());
+    }
+    Ok(Serve::Real {
+        config: need("--config")?,
+        state: need("--state")?,
+        secrets: need("--secrets")?,
+    })
+}
+
+struct Ready {
+    config: Config,
+    gateway_key: String,
+    obeya_key: String,
+}
+
+fn ready(config: &std::path::Path, secrets: &std::path::Path) -> Result<Ready, Vec<String>> {
+    let mut problems = Vec::new();
+    let config = config::load(config).map_err(|p| problems.extend(p)).ok();
+    let gateway_key = obeya::group_secret(&secrets.join(GATEWAY_KEY_FILE))
+        .map_err(|e| problems.push(e))
+        .unwrap_or_default();
+    // From the environment only, as industry gives it: never a file or an argument.
+    let obeya_key = match std::env::var(OBEYA_KEY).map(|k| k.trim().to_owned()) {
+        Ok(k) if k.chars().count() >= KEY_MIN && !k.contains(char::is_whitespace) => k,
+        Ok(k) if !k.is_empty() => {
+            problems.push(format!(
+                "{OBEYA_KEY} is not one word of {KEY_MIN} characters or more"
+            ));
+            String::new()
+        }
+        _ => {
+            problems.push(format!("{OBEYA_KEY} is not set"));
+            String::new()
+        }
+    };
+    match config {
+        Some(config) if problems.is_empty() => Ok(Ready {
+            config,
+            gateway_key,
+            obeya_key,
+        }),
+        _ => Err(problems),
+    }
+}
+
+fn open_stores(state: &std::path::Path) -> Result<Arc<Stores>, ExitCode> {
+    Stores::open(state).map(Arc::new).map_err(|e| {
+        eprintln!("tehas-obeya: {e}");
+        ExitCode::from(1)
+    })
+}
+
+async fn bind(listen: &str) -> Result<tokio::net::TcpListener, ExitCode> {
+    tokio::net::TcpListener::bind(listen).await.map_err(|e| {
+        eprintln!("tehas-obeya: {listen}: {e}");
+        ExitCode::from(1)
+    })
+}
+
+async fn serve_real(config: PathBuf, state: PathBuf, secrets: PathBuf) -> ExitCode {
+    let r = match ready(&config, &secrets) {
+        Ok(r) => r,
+        Err(problems) => {
+            for p in problems {
+                eprintln!("tehas-obeya: {p}");
+            }
+            return ExitCode::from(78);
+        }
+    };
+    let c = &r.config;
+    let o = &c.obeya;
+    let industry = match HttpIndustry::new(
+        &c.workshop.url,
+        &c.workshop.landing,
+        Secret::new(r.obeya_key.clone()),
+    ) {
+        Ok(i) => i,
+        Err(e) => {
+            eprintln!("tehas-obeya: {e}");
+            return ExitCode::from(78);
+        }
+    };
+    let model = match Gateway::new(
+        &c.gateway_url,
+        &o.pool,
+        Secret::new(r.gateway_key),
+        &o.model,
+    ) {
+        Ok(m) => m,
+        Err(e) => {
+            eprintln!("tehas-obeya: {e}");
+            return ExitCode::from(78);
+        }
+    };
+    let stores = match open_stores(&state) {
+        Ok(s) => s,
+        Err(code) => return code,
+    };
+    let memory: Arc<dyn Memory> = match o.memory {
+        MemoryKind::Local => Arc::new(LocalMemory::new(Arc::clone(&stores))),
+        MemoryKind::Vipune => Arc::new(VipuneMemory::new(
+            Arc::clone(&stores),
+            PathBuf::from("vipune"),
+        )),
+    };
+    let site = Site {
+        url: o.url.clone(),
+        landing: c.workshop.landing.clone(),
+        version: c.industry_version.clone(),
+        attachments: o.attachments,
+        limits: o.limits,
+        factories: c
+            .factories
+            .iter()
+            .map(|(n, f)| (n.clone(), f.dashboard.clone()))
+            .collect(),
+    };
+    let app = Arc::new(App::new(
+        site,
+        Arc::new(industry),
+        Arc::new(model),
+        memory,
+        stores,
+        Some(Secret::new(r.obeya_key)),
+    ));
+    let listener = match bind(&o.listen.to_string()).await {
+        Ok(l) => l,
+        Err(code) => return code,
+    };
+    app.serve(listener).await;
+    ExitCode::SUCCESS
+}
+
+async fn serve_fixture(state: PathBuf, listen: String) -> ExitCode {
+    let stores = match open_stores(&state) {
+        Ok(s) => s,
+        Err(code) => return code,
+    };
+    let world = Arc::new(World::new());
+    let site = Site {
+        url: format!("http://{listen}"),
+        landing: "http://industry.example.org".to_owned(),
+        version: "0.36.1".to_owned(),
+        attachments: true,
+        limits: config::Limits::default(),
+        factories: [(fixture::FACTORY.to_owned(), None)].into_iter().collect(),
+    };
+    let memory = Arc::new(LocalMemory::new(Arc::clone(&stores)));
+    let app = Arc::new(
+        App::new(
+            site,
+            Arc::new(FixtureIndustry(Arc::clone(&world))),
+            Arc::new(FixtureModel(Arc::clone(&world))),
+            memory,
+            stores,
+            None,
+        )
+        .with_fixture(world, FIXTURE_DELAY),
+    );
+    if let Err(e) = fixture::seed(&app) {
+        eprintln!("tehas-obeya: the fixture could not be seeded: {e}");
+        return ExitCode::from(1);
+    }
+    let listener = match bind(&listen).await {
+        Ok(l) => l,
+        Err(code) => return code,
+    };
+    eprintln!(
+        "tehas-obeya: the fixture serves http://{listen}/f/{}/",
+        fixture::FACTORY
+    );
+    app.serve(listener).await;
+    ExitCode::SUCCESS
+}
+
+#[tokio::main]
+async fn main() -> ExitCode {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    match parse(&args) {
+        Ok(Serve::Real {
+            config,
+            state,
+            secrets,
+        }) => serve_real(config, state, secrets).await,
+        Ok(Serve::Fixture { state, listen }) => serve_fixture(state, listen).await,
+        Err(e) => {
+            eprintln!("{e}");
+            ExitCode::from(64)
+        }
+    }
+}

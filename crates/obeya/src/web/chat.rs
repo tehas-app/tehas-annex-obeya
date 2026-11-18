@@ -1,0 +1,959 @@
+//! What happens in a chat after the person says something or presses: the
+//! answers Obeya gives by its own rules (commands, chat mentions, a better
+//! chat), the helper's turn otherwise, the presses a person makes from a
+//! chat, the status lines when a ticket moves, and the stream of hints from
+//! industry that tells Obeya to read again.
+
+use std::collections::BTreeSet;
+use std::sync::Arc;
+use std::time::Duration;
+
+use hyper::{Response, StatusCode};
+use serde_json::{Value, json};
+
+use super::{App, Out, Who, error};
+use crate::decide;
+use crate::industry::{Down, Hint};
+use crate::store::Line;
+use crate::tools::{self, NOT_SHARED};
+use crate::turn::{self, Mode};
+
+pub const ASK_KIND: &str =
+    "Is this an idea for something new or better, or is something not working?";
+pub const IDEA: &str = "An idea for something new or better";
+pub const PROBLEM: &str = "Something isn't working";
+pub const START: &str = "Start a new ticket";
+
+fn item(i: usize, label: &str, action: Value) -> Value {
+    json!({"id": format!("c{}", i + 1), "label": label, "enabled": true, "why": null, "action": action})
+}
+
+/// A helper line with choices: a question (`offer` false) or buttons that
+/// may be left (`offer` true).
+fn helper(
+    app: &App,
+    login: &str,
+    factory: &str,
+    cid: &str,
+    text: &str,
+    items: Vec<(&str, Value)>,
+    offer: bool,
+) {
+    let mut data = json!({});
+    if !items.is_empty() {
+        let list: Vec<Value> = items
+            .iter()
+            .enumerate()
+            .map(|(i, (l, a))| item(i, l, a.clone()))
+            .collect();
+        data["choices"] = json!({"offer": offer, "items": list, "chosen": null});
+    }
+    let _ = app.append(login, factory, cid, "helper", text, data);
+}
+
+fn note(app: &App, login: &str, factory: &str, cid: &str, text: &str) {
+    let _ = app.append(login, factory, cid, "note", text, json!({}));
+}
+
+/// The helper's last line asks the person something they answer by typing.
+fn mid_question(lines: &[Line]) -> bool {
+    lines
+        .iter()
+        .rev()
+        .find(|l| l.who == "helper" && !l.text.trim().is_empty())
+        .is_some_and(|l| l.text.trim_end().ends_with('?'))
+}
+
+/// The first question of shaping a ticket.
+fn ask_kind(app: &App, login: &str, factory: &str, cid: &str) -> bool {
+    let reply = json!({"kind": "reply"});
+    helper(
+        app,
+        login,
+        factory,
+        cid,
+        ASK_KIND,
+        vec![(IDEA, reply.clone()), (PROBLEM, reply)],
+        false,
+    );
+    true
+}
+
+/// What a chat is about, for finding a better one.
+fn subject(app: &App, factory: &str, c: &crate::store::Chat) -> Option<String> {
+    match c.ticket.filter(|_| c.kind != "wizard") {
+        Some(n) => {
+            let t = app.ticket(factory, n);
+            let mut text = c.title.clone().unwrap_or_default();
+            if let Some(t) = t {
+                text = format!("{} {}", t.title, text);
+                for p in &t.parts {
+                    if let Some(part) = app.ticket(factory, *p) {
+                        text.push(' ');
+                        text.push_str(&part.title);
+                    }
+                }
+            }
+            Some(text)
+        }
+        None => c.title.clone(),
+    }
+}
+
+/// Answers the person's line `seq` with `text`: by Obeya's own rules where
+/// one fits, else with a helper turn. Whether a decision is now open.
+pub(super) async fn respond(
+    app: Arc<App>,
+    login: String,
+    factory: String,
+    cid: String,
+    seq: u64,
+    text: String,
+) -> bool {
+    tokio::time::sleep(app.delay()).await;
+    let Ok(p) = app.stores.person(&login) else {
+        return false;
+    };
+    let Ok(Some(chat)) = p.chat(&factory, &cid) else {
+        return false;
+    };
+    let text = text.trim().to_owned();
+    if chat.kind == "wizard" && text == START {
+        return ask_kind(&app, &login, &factory, &cid);
+    }
+    if let Some((name, arg)) = decide::command_of(&text) {
+        return command(&app, &login, &factory, &cid, name, arg).await;
+    }
+    let mut wrote = false;
+    let mut own = Vec::new();
+    for r in decide::chat_refs(&text) {
+        if r == cid {
+            continue;
+        }
+        match p.chat(&factory, &r) {
+            Ok(Some(other)) => {
+                note(
+                    &app,
+                    &login,
+                    &factory,
+                    &other.cid,
+                    &format!("Mentioned in {} #{} by @{login}", chat.helper, cid),
+                );
+                let _ = p.set_unread(&other.cid, Some("mentioned"));
+                app.send_chat(&login, &factory, &other.cid);
+                own.push(r);
+            }
+            _ => {
+                helper(
+                    &app,
+                    &login,
+                    &factory,
+                    &cid,
+                    &format!("#{r} is not a chat of yours here. {NOT_SHARED}"),
+                    vec![],
+                    false,
+                );
+                wrote = true;
+            }
+        }
+    }
+    let refs: Vec<u64> = tools::known_refs(&app, &factory, &text)
+        .into_iter()
+        .filter(|n| chat.ticket != Some(*n))
+        .take(2)
+        .collect();
+    if !refs.is_empty() {
+        let mut items: Vec<(String, Value)> = Vec::new();
+        for n in &refs {
+            match p.chat_about(&factory, *n) {
+                Ok(Some(have)) if have.cid != cid => items.push((
+                    format!("Send this to the #{n} chat"),
+                    json!({"kind": "sendto", "cid": have.cid, "seq": seq}),
+                )),
+                _ => items.push((
+                    format!("Start a chat about #{n}"),
+                    json!({"kind": "open", "n": n}),
+                )),
+            }
+        }
+        let named: Vec<String> = refs.iter().map(|n| format!("#{n}")).collect();
+        let whose = if refs.len() == 1 {
+            "its own chat"
+        } else {
+            "their own chats"
+        };
+        let items: Vec<(&str, Value)> =
+            items.iter().map(|(l, a)| (l.as_str(), a.clone())).collect();
+        helper(
+            &app,
+            &login,
+            &factory,
+            &cid,
+            &format!(
+                "This mentions {}. It may belong in {whose}.",
+                named.join(" and ")
+            ),
+            items,
+            true,
+        );
+        wrote = true;
+    }
+    if wrote && own.is_empty() {
+        return false;
+    }
+    if !wrote && own.is_empty() {
+        let lines = p.lines(&cid).unwrap_or_default();
+        if !mid_question(&lines) {
+            let chats = p.chats(&factory).unwrap_or_default();
+            // A new chat named by this very message is about nothing yet.
+            let fresh = chat.kind == "wizard" && lines.len() <= 1;
+            let texts: Vec<(String, String)> = chats
+                .iter()
+                .filter(|c| !(fresh && c.cid == cid))
+                .filter_map(|c| Some((c.cid.clone(), subject(&app, &factory, c)?)))
+                .collect();
+            let mut subjects: Vec<decide::Subject> = texts
+                .iter()
+                .map(|(c, t)| decide::Subject {
+                    cid: c,
+                    text: t.clone(),
+                })
+                .collect();
+            if !subjects.iter().any(|s| s.cid == cid) {
+                subjects.push(decide::Subject {
+                    cid: &cid,
+                    text: String::new(),
+                });
+            }
+            if let Some(better) = decide::better_chat(&cid, &text, &subjects)
+                && let Ok(Some(other)) = p.chat(&factory, better)
+            {
+                let title = other
+                    .title
+                    .clone()
+                    .unwrap_or_else(|| "a new chat".to_owned());
+                helper(
+                    &app,
+                    &login,
+                    &factory,
+                    &cid,
+                    &format!(
+                        "This sounds like what you discussed in **{} #{}**, \u{201c}{}\u{201d}.",
+                        other.helper, other.cid, title
+                    ),
+                    vec![
+                        (
+                            "Continue there",
+                            json!({"kind": "continue", "cid": other.cid, "seq": seq}),
+                        ),
+                        ("Keep it here", json!({"kind": "keep"})),
+                    ],
+                    true,
+                );
+                return false;
+            }
+        }
+    }
+    turn::run(Arc::clone(&app), login, factory, cid, Mode::Message).await
+}
+
+async fn command(
+    app: &Arc<App>,
+    login: &str,
+    factory: &str,
+    cid: &str,
+    name: &str,
+    arg: &str,
+) -> bool {
+    let say = |text: &str| helper(app, login, factory, cid, text, vec![], false);
+    match name {
+        "new" => return ask_kind(app, login, factory, cid),
+        "needs" => {
+            let needs: Vec<String> = app
+                .needs(login, factory)
+                .into_iter()
+                .filter_map(|n| match n {
+                    decide::Need::Ticket { n, text, .. } => Some(format!("- **#{n}**: {text}")),
+                    decide::Need::Chat { .. } => None,
+                })
+                .collect();
+            if needs.is_empty() {
+                say("Nothing needs you right now.");
+            } else {
+                say(&format!(
+                    "These need you:\n\n{}\n\nPick one under **Needs you** to go through it.",
+                    needs.join("\n")
+                ));
+            }
+        }
+        "status" => say(&status(app, login, factory).await),
+        "define" => match decide::definition(arg) {
+            Some((n, text)) if decide::is_command_name(n) => {
+                let Ok(p) = app.stores.person(login) else {
+                    return false;
+                };
+                let c = crate::store::Command {
+                    name: n.to_owned(),
+                    text: text.to_owned(),
+                    by: Some(login.to_owned()),
+                    cid: Some(cid.to_owned()),
+                    shared: false,
+                    builtin: false,
+                };
+                if p.save_command(factory, &c, app.now()).is_err() {
+                    say("The command could not be saved just now. Try again soon.");
+                    return false;
+                }
+                helper(
+                    app,
+                    login,
+                    factory,
+                    cid,
+                    &format!("Saved **/{n}**. Only you can use it for now."),
+                    vec![(
+                        "Share it with the team",
+                        json!({"kind": "share", "name": n}),
+                    )],
+                    true,
+                );
+            }
+            Some(_) => say("Use lowercase letters, digits and dashes, and a name not built in."),
+            None => say("Write it as **/define name: what it does**, or use the Commands view."),
+        },
+        "find" => {
+            say("Search is at the top: it looks through your chats and the factory's tickets.")
+        }
+        "commands" => say("Commands are listed in the Commands view, in the menu under your name."),
+        _ => {
+            let Ok(p) = app.stores.person(login) else {
+                return false;
+            };
+            let own = p.commands(factory).unwrap_or_default();
+            let found = own.into_iter().find(|c| c.name == name).map(|c| {
+                let src = if c.shared { "yours, shared" } else { "yours" };
+                (c.text, src.to_owned())
+            });
+            let found = found.or_else(|| {
+                app.stores
+                    .shared_commands(factory)
+                    .into_iter()
+                    .find(|c| c.name == name && c.by.as_deref() != Some(login))
+                    .map(|c| {
+                        let by = c.by.unwrap_or_default();
+                        let src = match c.cid {
+                            Some(chat) => format!("from @{by} \u{b7} chat #{chat}"),
+                            None => format!("from @{by}"),
+                        };
+                        (c.text, src)
+                    })
+            });
+            let Some((text, src)) = found else {
+                say(&format!(
+                    "There is no command /{name}. Type / to see them, or define it with /define."
+                ));
+                return false;
+            };
+            note(
+                app,
+                login,
+                factory,
+                cid,
+                &format!("Ran /{name} ({src}): {text}"),
+            );
+            return turn::run(
+                Arc::clone(app),
+                login.to_owned(),
+                factory.to_owned(),
+                cid.to_owned(),
+                Mode::Message,
+            )
+            .await;
+        }
+    }
+    false
+}
+
+/// How the current release stands, from industry's releases.
+async fn status(app: &Arc<App>, login: &str, factory: &str) -> String {
+    let unread = "How the current release stands could not be read just now.".to_owned();
+    let Some(session) = app.session_of(login) else {
+        return unread;
+    };
+    let Ok(a) = crate::industry::get(&*app.industry, &session, factory, "releases").await else {
+        return unread;
+    };
+    let Some(slot) = a.body["slots"]
+        .as_array()
+        .and_then(|s| s.iter().find(|x| x["slot"] == json!("current")))
+    else {
+        return unread;
+    };
+    let tickets: Vec<&Value> = slot["units"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .flat_map(|u| u["tickets"].as_array().into_iter().flatten())
+        .collect();
+    let done = tickets
+        .iter()
+        .filter(|t| t["stage"] == json!("finished"))
+        .count();
+    let title = slot["title"].as_str().unwrap_or("The current release");
+    let mut out = format!("**{title}**: {done} of {} tickets finished.", tickets.len());
+    let urgent: Vec<String> = tickets
+        .iter()
+        .filter(|t| t["urgent"] == json!(true) && t["stage"] != json!("finished"))
+        .filter_map(|t| t["issue"].as_u64())
+        .map(|n| format!("#{n}"))
+        .collect();
+    if !urgent.is_empty() {
+        out.push_str(&format!(" Urgent: {}.", urgent.join(", ")));
+    }
+    out
+}
+
+/// The page's view of a ticket from industry: its answer with Obeya's
+/// stage and frozen added.
+pub(super) fn with_stage(app: &App, factory: &str, n: u64, view: &Value) -> Value {
+    let mut v = view.clone();
+    let kind = v["state"]["kind"].as_str().unwrap_or("").to_owned();
+    if v.is_object() {
+        v["stage"] = json!(decide::stage(&kind));
+        let frozen = app
+            .ticket(factory, n)
+            .map_or(decide::own_frozen(&kind), |t| {
+                t.frozen || decide::own_frozen(&kind)
+            });
+        v["frozen"] = json!(frozen);
+    }
+    v
+}
+
+/// A person's press on ticket `n`, made now through industry's own press
+/// route, in a task of its own so a closed page cannot cut it short. The
+/// sentence said, and the ticket's view after it.
+pub(super) async fn press(
+    app: &Arc<App>,
+    who: &Who,
+    factory: &str,
+    n: u64,
+    act: &Value,
+    here: Option<&str>,
+) -> Result<(String, Value), Response<Out>> {
+    let kind = act["kind"].as_str().unwrap_or("").to_owned();
+    if !decide::PRESS_KINDS.contains(&kind.as_str()) {
+        return Err(error(StatusCode::BAD_REQUEST, "That is not a press."));
+    }
+    if let Some(t) = app.ticket(factory, n)
+        && t.frozen
+        && decide::frozen_refuses(&kind)
+    {
+        let what = if t.kind == "planning" {
+            "planned"
+        } else {
+            "built"
+        };
+        return Err(error(
+            StatusCode::CONFLICT,
+            &format!(
+                "#{n} is frozen while it is being {what}. Work in progress is never pulled from the production line."
+            ),
+        ));
+    }
+    let task = {
+        let app = Arc::clone(app);
+        let (session, factory, act) = (who.industry.clone(), factory.to_owned(), act.clone());
+        tokio::spawn(async move {
+            crate::industry::post(
+                &*app.industry,
+                &session,
+                &factory,
+                &format!("ticket/{n}/act"),
+                act,
+            )
+            .await
+        })
+    };
+    let answer = match task.await {
+        Ok(Ok(a)) => a,
+        Ok(Err(d)) => return Err(app.down(who, d)),
+        Err(_) => return Err(error(StatusCode::BAD_GATEWAY, super::DOWN)),
+    };
+    if answer.status == 409 || answer.status == 403 || answer.status == 400 {
+        let why = answer.error().unwrap_or("That press is not allowed now.");
+        return Err(error(StatusCode::CONFLICT, why));
+    }
+    if !answer.ok() {
+        return Err(error(StatusCode::BAD_GATEWAY, super::DOWN));
+    }
+    app.note_press(factory, n);
+    let said = format!(
+        "@{} pressed {} on #{n}",
+        who.login,
+        decide::press_words(&kind)
+    );
+    if let Ok(p) = app.stores.person(&who.login) {
+        let about = p.chat_about(factory, n).ok().flatten().map(|c| c.cid);
+        let mut chats: Vec<String> = about.into_iter().collect();
+        if let Some(h) = here
+            && !chats.iter().any(|c| c == h)
+        {
+            chats.push(h.to_owned());
+        }
+        for c in chats {
+            note(app, &who.login, factory, &c, &said);
+        }
+    }
+    app.hub
+        .to_factory(factory, json!({"kind": "ticket", "n": n}));
+    let refresh = {
+        let app = Arc::clone(app);
+        let (session, factory) = (who.industry.clone(), factory.to_owned());
+        async move {
+            let _ = app.refresh(&factory, &session).await;
+        }
+    };
+    app.spawn(refresh);
+    Ok((said, with_stage(app, factory, n, &answer.body)))
+}
+
+/// What the person chose in line `seq`, done: a reply goes to the helper,
+/// a press is made, a move is asked of industry. Where the page goes next,
+/// if anywhere.
+pub(super) async fn choose(
+    app: &Arc<App>,
+    who: &Who,
+    factory: &str,
+    cid: &str,
+    seq: u64,
+    choice: &str,
+) -> Result<Value, Response<Out>> {
+    let login = who.login.as_str();
+    let p = app
+        .stores
+        .person(login)
+        .map_err(|_| error(StatusCode::BAD_GATEWAY, super::DOWN))?;
+    let gone = || error(StatusCode::CONFLICT, "That choice is no longer open.");
+    let mut line = p.line(cid, seq).ok().flatten().ok_or_else(gone)?;
+    let choices = &line.data["choices"];
+    if !choices.is_object() || !choices["chosen"].is_null() {
+        return Err(gone());
+    }
+    let it = choices["items"]
+        .as_array()
+        .and_then(|l| l.iter().find(|i| i["id"] == json!(choice)))
+        .cloned()
+        .ok_or_else(gone)?;
+    if it["enabled"] == json!(false) {
+        let why = it["why"].as_str().unwrap_or("That choice is not open now.");
+        return Err(error(StatusCode::CONFLICT, why));
+    }
+    let label = it["label"].as_str().unwrap_or("").to_owned();
+    let action = it["action"].clone();
+    if let Some(w) = app.fixture() {
+        tokio::time::sleep(w.choice_time()).await;
+    }
+    line.data["choices"]["chosen"] = json!(choice);
+    app.update_line(login, factory, cid, &line);
+    let mut go = Value::Null;
+    match action["kind"].as_str().unwrap_or("reply") {
+        "press" => {
+            let n = action["n"].as_u64().unwrap_or(0);
+            press(app, who, factory, n, &action["act"], Some(cid)).await?;
+        }
+        "move" => {
+            let body = json!({"pin": action["pin"], "to": action["to"], "at": 0});
+            let a = crate::industry::post(
+                &*app.industry,
+                &who.industry,
+                factory,
+                "releases/move",
+                body,
+            )
+            .await
+            .map_err(|d| app.down(who, d))?;
+            if a.status == 409 {
+                return Err(error(
+                    StatusCode::CONFLICT,
+                    a.error().unwrap_or("That move is not allowed now."),
+                ));
+            }
+            if !a.ok() {
+                return Err(error(StatusCode::BAD_GATEWAY, super::DOWN));
+            }
+            let n = action["n"].as_u64().unwrap_or(0);
+            let to = action["to"].as_str().unwrap_or("backlog");
+            let place = if to == "backlog" {
+                "the backlog".to_owned()
+            } else {
+                format!("the {to} release")
+            };
+            note(
+                app,
+                login,
+                factory,
+                cid,
+                &format!("@{login} moved #{n} to {place}"),
+            );
+            app.hub.to_factory(factory, json!({"kind": "releases"}));
+        }
+        "plan" => go = json!({"view": "milestones", "plan": "auto"}),
+        "open" => go = json!({"ticket": action["n"]}),
+        "continue" => {
+            let other = action["cid"].as_str().unwrap_or("");
+            let Ok(Some(there)) = p.chat(factory, other) else {
+                return Err(gone());
+            };
+            let Ok(Some(here)) = p.chat(factory, cid) else {
+                return Err(gone());
+            };
+            let moved = action["seq"]
+                .as_u64()
+                .and_then(|s| p.line(cid, s).ok().flatten())
+                .map(|l| l.text)
+                .unwrap_or_default();
+            note(
+                app,
+                login,
+                factory,
+                cid,
+                &format!("Continued in {} #{}", there.helper, there.cid),
+            );
+            note(
+                app,
+                login,
+                factory,
+                other,
+                &format!("Continued here from {} #{}", here.helper, here.cid),
+            );
+            if !moved.is_empty() {
+                let _ = app.append(login, factory, other, "person", &moved, json!({}));
+            }
+            let app2 = Arc::clone(app);
+            let (l, f, c) = (login.to_owned(), factory.to_owned(), other.to_owned());
+            let delay = app.delay();
+            app.work(login, factory, other, async move {
+                tokio::time::sleep(delay).await;
+                turn::run(app2, l, f, c, Mode::Message).await
+            });
+            go = json!({"cid": other});
+        }
+        "keep" => {
+            let app2 = Arc::clone(app);
+            let (l, f, c) = (login.to_owned(), factory.to_owned(), cid.to_owned());
+            let delay = app.delay();
+            app.work(login, factory, cid, async move {
+                tokio::time::sleep(delay).await;
+                turn::run(app2, l, f, c, Mode::Message).await
+            });
+        }
+        "sendto" => {
+            let other = action["cid"].as_str().unwrap_or("");
+            let Ok(Some(_)) = p.chat(factory, other) else {
+                return Err(gone());
+            };
+            let here = p.chat(factory, cid).ok().flatten();
+            let text = action["seq"]
+                .as_u64()
+                .and_then(|s| p.line(cid, s).ok().flatten())
+                .map(|l| l.text)
+                .unwrap_or_default();
+            let from = here
+                .map(|h| format!("{} #{}", h.helper, h.cid))
+                .unwrap_or_default();
+            note(
+                app,
+                login,
+                factory,
+                other,
+                &format!("@{login} sent a message here from {from}"),
+            );
+            if !text.is_empty() {
+                let _ = app.append(login, factory, other, "person", &text, json!({}));
+            }
+            let _ = p.set_unread(other, Some("a message"));
+            app.send_chat(login, factory, other);
+            let n = app
+                .stores
+                .person(login)
+                .ok()
+                .and_then(|p| p.chat(factory, other).ok().flatten())
+                .and_then(|c| c.ticket);
+            note(
+                app,
+                login,
+                factory,
+                cid,
+                &format!("Sent to the #{} chat", n.unwrap_or(0)),
+            );
+        }
+        "share" => {
+            let name = action["name"].as_str().unwrap_or("");
+            let own = p.commands(factory).unwrap_or_default();
+            if let Some(mut c) = own.into_iter().find(|c| c.name == name) {
+                c.shared = true;
+                let _ = p.save_command(factory, &c, app.now());
+                let _ = app.stores.share_command(
+                    factory,
+                    name,
+                    login,
+                    Some((&c.text, c.cid.as_deref())),
+                    app.now(),
+                );
+                note(
+                    app,
+                    login,
+                    factory,
+                    cid,
+                    &format!("@{login} shared /{name}"),
+                );
+            }
+        }
+        _ => {
+            let (line, _) = (
+                app.append(login, factory, cid, "person", &label, json!({})),
+                (),
+            );
+            drop(line);
+            let app2 = Arc::clone(app);
+            let (l, f, c) = (login.to_owned(), factory.to_owned(), cid.to_owned());
+            let delay = app.delay();
+            app.work(login, factory, cid, async move {
+                tokio::time::sleep(delay).await;
+                turn::run(app2, l, f, c, Mode::Message).await
+            });
+        }
+    }
+    app.send_needs(login, factory);
+    Ok(go)
+}
+
+/// Ticket `n` moved from `from` to `to`: a status line in each chat about
+/// it, which comes to the top, marked unread. A ticket chat with comments
+/// kept while it was frozen gets them answered.
+pub(super) fn status_change(app: &Arc<App>, factory: &str, n: u64, from: &str, to: &str) {
+    let by = if app.pressed_lately(factory, n) {
+        "person"
+    } else {
+        "factory"
+    };
+    let title = app.ticket(factory, n).map(|t| t.title).unwrap_or_default();
+    let mut seen = BTreeSet::new();
+    for (key, cid) in app.stores.watchers(factory, n) {
+        if !seen.insert((key.clone(), cid.clone())) {
+            continue;
+        }
+        let Some(login) = app.stores.login_of(&key) else {
+            continue;
+        };
+        let Ok(p) = app.stores.person(&login) else {
+            continue;
+        };
+        let Ok(Some(chat)) = p.chat(factory, &cid) else {
+            continue;
+        };
+        let direct = chat.kind == "ticket" && chat.ticket == Some(n);
+        let said = decide::said(to, n, &login);
+        let text = if direct || title.is_empty() {
+            said
+        } else {
+            format!("{title}: {said}")
+        };
+        let data = json!({"status": {
+            "n": n, "from": decide::stage(from), "to": decide::stage(to), "by": by,
+            "fromName": decide::stage_name(from), "toName": decide::stage_name(to),
+        }});
+        if app
+            .append(&login, factory, &cid, "status", &text, data)
+            .is_err()
+        {
+            continue;
+        }
+        let _ = p.set_unread(&cid, Some(decide::stage_name(to)));
+        app.send_chat(&login, factory, &cid);
+        app.send_needs(&login, factory);
+        if direct && decide::own_frozen(from) && !decide::own_frozen(to) {
+            let lines = p.lines(&cid).unwrap_or_default();
+            let kept: Vec<Line> = lines
+                .into_iter()
+                .filter(|l| l.data["queued"] == json!("waiting"))
+                .collect();
+            if kept.is_empty() {
+                continue;
+            }
+            let texts: Vec<String> = kept.iter().map(|l| l.text.clone()).collect();
+            for mut l in kept {
+                l.data["queued"] = json!("answered");
+                app.update_line(&login, factory, &cid, &l);
+            }
+            let app2 = Arc::clone(app);
+            let (l, f, c) = (login.clone(), factory.to_owned(), cid.clone());
+            let delay = app.delay();
+            app.work(&login, factory, &cid, async move {
+                tokio::time::sleep(delay).await;
+                turn::run(app2, l, f, c, Mode::CatchUp(texts)).await
+            });
+        }
+    }
+}
+
+/// The next release was filled from the backlog: a note in the chats about
+/// the tickets that moved, and a word to the pages.
+fn refill(app: &Arc<App>, factory: &str, data: &Value) {
+    let tickets: Vec<u64> = data["tickets"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_u64)
+        .collect();
+    let release = data["release"]
+        .as_str()
+        .or_else(|| data["release"]["title"].as_str())
+        .unwrap_or("")
+        .to_owned();
+    let named: Vec<String> = tickets.iter().map(|n| format!("#{n}")).collect();
+    let text = format!(
+        "The next release{} was filled from the backlog with {}, since nobody had chosen tickets for it.",
+        if release.is_empty() {
+            String::new()
+        } else {
+            format!(", {release},")
+        },
+        named.join(" and ")
+    );
+    let mut told = BTreeSet::new();
+    for n in &tickets {
+        for (key, cid) in app.stores.watchers(factory, *n) {
+            if !told.insert((key.clone(), cid.clone())) {
+                continue;
+            }
+            if let Some(login) = app.stores.login_of(&key) {
+                note(app, &login, factory, &cid, &text);
+            }
+        }
+    }
+    app.hub.to_factory(
+        factory,
+        json!({"kind": "refill", "release": release, "tickets": tickets}),
+    );
+}
+
+fn signed_out(app: &App, login: &str, factory: &str) {
+    app.hub.to_person(
+        login,
+        factory,
+        json!({"kind": "signed_out", "error": super::SIGN_IN}),
+    );
+}
+
+/// One hint from industry, acted on. False when the session is over.
+async fn hint(app: &Arc<App>, factory: &str, session: &str, h: Hint) -> bool {
+    match h.kind.as_str() {
+        "tickets" | "queue" => {
+            if let Err(Down::SignIn) = app.refresh(factory, session).await {
+                return false;
+            }
+        }
+        "releases" => app.hub.to_factory(factory, json!({"kind": "releases"})),
+        "ticket" => {
+            if let Some(n) = h.data["issue"].as_u64().or_else(|| h.data["n"].as_u64()) {
+                app.hub
+                    .to_factory(factory, json!({"kind": "ticket", "n": n}));
+            }
+            if let Err(Down::SignIn) = app.refresh(factory, session).await {
+                return false;
+            }
+        }
+        "refill" => refill(app, factory, &h.data),
+        "signed_out" => return false,
+        _ => {}
+    }
+    true
+}
+
+/// Industry's stream for one factory and person, while the person has a
+/// page open: each hint read again and passed on.
+pub(super) async fn upstream(app: &Arc<App>, factory: &str, login: &str) {
+    let mut backoff = Duration::from_secs(1);
+    loop {
+        if app.hub.listening(login) == 0 {
+            return;
+        }
+        let Some(session) = app.session_of(login) else {
+            signed_out(app, login, factory);
+            return;
+        };
+        match app.industry.events(&session, factory).await {
+            Err(Down::SignIn) => {
+                app.sessions.end_industry(&session);
+                signed_out(app, login, factory);
+                return;
+            }
+            Err(Down::Unreachable) => {
+                tokio::time::sleep(backoff).await;
+                backoff = (backoff * 2).min(Duration::from_secs(30));
+            }
+            Ok(mut rx) => {
+                backoff = Duration::from_secs(1);
+                let _ = app.refresh(factory, &session).await;
+                loop {
+                    tokio::select! {
+                        h = rx.recv() => match h {
+                            None => break,
+                            Some(h) => {
+                                if !hint(app, factory, &session, h).await {
+                                    app.sessions.end_industry(&session);
+                                    signed_out(app, login, factory);
+                                    return;
+                                }
+                            }
+                        },
+                        () = tokio::time::sleep(Duration::from_secs(15)) => {
+                            if app.hub.listening(login) == 0 {
+                                return;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// What the helper says once a draft is filed: where the tickets are, and
+/// a plan to ask for.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn filed(
+    app: &Arc<App>,
+    login: &str,
+    factory: &str,
+    cid: &str,
+    n: u64,
+    subs: &[u64],
+    slot: &str,
+    release: &str,
+    epic: Option<u64>,
+) {
+    let app2 = Arc::clone(app);
+    let (login2, factory2, cid2) = (login.to_owned(), factory.to_owned(), cid.to_owned());
+    let subs = subs.to_vec();
+    let (slot, release) = (slot.to_owned(), release.to_owned());
+    let delay = app.delay();
+    app.work(login, factory, cid, async move {
+        tokio::time::sleep(delay).await;
+        let first = if subs.is_empty() {
+            format!("Filed as **#{n}**. The next step is a plan. Ask for one?")
+        } else {
+            format!(
+                "Filed as **#{n}**, with {} sub-tickets under it. They are taken in order. Ask for a plan?",
+                subs.len()
+            )
+        };
+        helper(&app2, &login2, &factory2, &cid2, &first, vec![], false);
+        let epic_title = epic.and_then(|e| app2.ticket(&factory2, e).map(|t| (e, t.title)));
+        let where_ = decide::filed_where(&slot, &release, epic_title.as_ref().map(|(e, t)| (*e, t.as_str())));
+        let plan = json!({"kind": "press", "n": n, "act": {"kind": "plan"}});
+        helper(&app2, &login2, &factory2, &cid2, &where_, vec![("Ask for a plan", plan)], true);
+        false
+    });
+}

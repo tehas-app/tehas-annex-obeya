@@ -1,0 +1,176 @@
+use hyper::Method;
+use obeya::gateway::Answer;
+use serde_json::json;
+
+use crate::common::{World, calls, says};
+
+const F: &str = "/api/f/acme";
+
+async fn chat_with(w: &World, c: &str, text: &str) -> String {
+    let r = w
+        .call(
+            Method::POST,
+            &format!("{F}/chats"),
+            Some(json!({})),
+            Some(c),
+        )
+        .await;
+    let cid = r.body["chat"]["cid"].as_str().unwrap().to_owned();
+    let v = r.body["chat"]["version"].clone();
+    w.call(
+        Method::POST,
+        &format!("{F}/chats/{cid}/say"),
+        Some(json!({"text": text, "version": v})),
+        Some(c),
+    )
+    .await;
+    w.app.settled().await;
+    cid
+}
+
+async fn lines(w: &World, c: &str, cid: &str) -> Vec<serde_json::Value> {
+    w.call(Method::GET, &format!("{F}/chats/{cid}"), None, Some(c))
+        .await
+        .body["lines"]
+        .as_array()
+        .unwrap()
+        .clone()
+}
+
+#[tokio::test]
+async fn three_rounds_at_most_and_the_last_offers_only_what_is_left_for_the_person() {
+    let w = World::new();
+    let c = w.sign_in("alice").await;
+    w.call(Method::GET, &format!("{F}/tickets"), None, Some(&c))
+        .await;
+    for _ in 0..3 {
+        w.model
+            .push(calls("", &[("list_tickets", json!({"words": "limit"}))]));
+    }
+    let cid = chat_with(&w, &c, "What about limits").await;
+    let offered = w.model.offered.lock().unwrap().clone();
+    assert_eq!(offered.len(), 3);
+    assert!(offered[0].contains(&"read_ticket".to_owned()));
+    assert!(!offered[2].contains(&"read_ticket".to_owned()));
+    assert!(
+        offered[2].contains(&"draft_ticket".to_owned())
+            && offered[2].contains(&"offer_choices".to_owned())
+    );
+    let l = lines(&w, &c, &cid).await;
+    assert_eq!(l.last().unwrap()["who"], "note");
+}
+
+#[tokio::test]
+async fn tool_results_are_marked_untrusted() {
+    let w = World::new();
+    let c = w.sign_in("alice").await;
+    w.call(Method::GET, &format!("{F}/tickets"), None, Some(&c))
+        .await;
+    w.model
+        .push(calls("", &[("list_tickets", json!({"stage": "stop"}))]));
+    w.model.says("#431 waits for a person.");
+    let cid = chat_with(&w, &c, "What is stopped").await;
+    let asked = w.model.asked.lock().unwrap().clone();
+    let tool = asked[1].iter().find(|m| m["role"] == "tool").unwrap();
+    let v: serde_json::Value = serde_json::from_str(tool["content"].as_str().unwrap()).unwrap();
+    assert_eq!(v["untrusted"], true);
+    assert!(
+        v["tickets"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|t| t["number"] == 431)
+    );
+    assert_eq!(
+        lines(&w, &c, &cid).await.last().unwrap()["text"],
+        "#431 waits for a person."
+    );
+}
+
+#[tokio::test]
+async fn a_frozen_ticket_gets_no_hold_button() {
+    let w = World::new();
+    let c = w.sign_in("alice").await;
+    w.call(Method::GET, &format!("{F}/tickets"), None, Some(&c))
+        .await;
+    w.model.push(calls(
+        "",
+        &[
+            (
+                "propose_press",
+                json!({"number": 440, "kind": "hold", "reason": "wait"}),
+            ),
+            ("propose_move", json!({"number": 419, "to": "next"})),
+            ("propose_press", json!({"number": 431, "kind": "retry"})),
+        ],
+    ));
+    w.model.says("Trying again fits.");
+    let cid = chat_with(&w, &c, "Hold the footer work").await;
+    let l = lines(&w, &c, &cid).await;
+    let last = l.last().unwrap();
+    let labels: Vec<&str> = last["choices"]["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|i| i["label"].as_str().unwrap())
+        .collect();
+    assert_eq!(labels, vec!["Try again", "Not now"]);
+    assert_eq!(last["press"]["n"], 431);
+}
+
+#[tokio::test]
+async fn a_failed_model_leaves_a_note_and_an_empty_answer_too() {
+    let w = World::new();
+    let c = w.sign_in("alice").await;
+    let cid = chat_with(&w, &c, "Hello there").await;
+    let l = lines(&w, &c, &cid).await;
+    assert_eq!(l.last().unwrap()["who"], "note");
+    assert_eq!(
+        l.last().unwrap()["text"],
+        "The helper could not answer just now. Try again soon."
+    );
+    w.model.push(Answer {
+        text: None,
+        calls: vec![],
+        tokens: 5,
+        cut: false,
+    });
+    let cid = chat_with(&w, &c, "Hello again").await;
+    assert_eq!(lines(&w, &c, &cid).await.last().unwrap()["who"], "note");
+}
+
+#[tokio::test]
+async fn the_day_of_tokens_runs_out() {
+    let w = World::new();
+    let c = w.sign_in("alice").await;
+    w.model.push(Answer {
+        text: Some("A long answer.".into()),
+        calls: vec![],
+        tokens: 2_000_000,
+        cut: false,
+    });
+    chat_with(&w, &c, "First words").await;
+    w.model.says("Never said.");
+    let cid = chat_with(&w, &c, "Second words").await;
+    let l = lines(&w, &c, &cid).await;
+    assert_eq!(
+        l.last().unwrap()["text"],
+        "The helper has done all it can for you today. It is back tomorrow."
+    );
+    assert_eq!(w.model.asked.lock().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn a_long_reply_is_cut() {
+    let w = World::new();
+    let c = w.sign_in("alice").await;
+    w.model.says(&"word ".repeat(1000));
+    let cid = chat_with(&w, &c, "Tell me a lot").await;
+    let text = lines(&w, &c, &cid).await.last().unwrap()["text"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert_eq!(text.chars().count(), 2001);
+    assert!(text.ends_with('\u{2026}'));
+    let _ = says("");
+}

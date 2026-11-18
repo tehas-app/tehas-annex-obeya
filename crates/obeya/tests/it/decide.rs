@@ -1,0 +1,303 @@
+use std::collections::BTreeSet;
+
+use obeya::decide::{self, Need, Stage, Subject};
+use serde_json::json;
+
+use crate::common::tickets;
+
+#[test]
+fn stages_follow_industry_kinds() {
+    for (kind, stage) in [
+        ("queued", Stage::Queue),
+        ("waits", Stage::Queue),
+        ("blocked", Stage::Queue),
+        ("held", Stage::Queue),
+        ("not_ready", Stage::Review),
+        ("planning", Stage::Plan),
+        ("running", Stage::Build),
+        ("refreshing", Stage::Build),
+        ("in_review", Stage::Review),
+        ("needs_person", Stage::Stop),
+        ("question", Stage::Stop),
+        ("done", Stage::Ship),
+    ] {
+        assert_eq!(decide::stage(kind), Some(stage), "{kind}");
+    }
+    assert_eq!(decide::stage("something new"), None);
+    assert!(
+        decide::own_frozen("planning")
+            && decide::own_frozen("running")
+            && decide::own_frozen("refreshing")
+    );
+    assert!(!decide::own_frozen("in_review"));
+    assert_eq!(decide::stage_name("running"), "Production");
+    assert_eq!(decide::stage_name("question"), "Waits on you");
+    assert_eq!(decide::stage_name("bogus"), "Unreadable");
+}
+
+#[test]
+fn tickets_read_from_industry_with_frozen_epics() {
+    let (list, at) = decide::tickets_from(&tickets()).unwrap();
+    assert_eq!(at.as_deref(), Some("2026-11-18T12:00:00Z"));
+    let get = |n: u64| list.iter().find(|t| t.n == n).unwrap().clone();
+    // 419 is built, so its epic 415 and the epic's other part 418 are frozen.
+    assert!(get(419).frozen);
+    assert!(get(418).frozen);
+    assert!(get(415).frozen);
+    assert!(!get(431).frozen);
+    assert!(get(440).frozen);
+    assert_eq!(get(431).stage, Some(Stage::Stop));
+    assert_eq!(get(418).release.as_deref(), Some("current"));
+    assert!(get(418).urgent && get(418).asked);
+    assert!(decide::tickets_from(&json!({"no": 1})).is_err());
+}
+
+#[test]
+fn urgent_is_a_problem_a_stop_a_question_or_the_label() {
+    assert!(decide::urgent("queued", &["bug".to_owned()]));
+    assert!(decide::urgent("queued", &["urgent".to_owned()]));
+    assert!(decide::urgent("needs_person", &[]));
+    assert!(decide::urgent("question", &[]));
+    assert!(!decide::urgent("not_ready", &[]));
+    assert!(!decide::urgent("queued", &[]));
+}
+
+#[test]
+fn changes_are_only_of_stage_names() {
+    let (before, _) = decide::tickets_from(&tickets()).unwrap();
+    let mut now = before.clone();
+    now.iter_mut().find(|t| t.n == 440).unwrap().kind = "in_review".into();
+    now.iter_mut().find(|t| t.n == 457).unwrap().kind = "waits".into();
+    assert_eq!(
+        decide::changes(&before, &now),
+        vec![(440, "running".to_owned(), "in_review".to_owned())]
+    );
+    assert!(decide::changes(&[], &now).is_empty());
+}
+
+#[test]
+fn chat_ids_have_a_letter_and_no_look_alikes() {
+    // A source that gives digits first: the id is made again until it has a letter.
+    let mut n = 0u32;
+    let id = decide::chat_id(|| {
+        n += 1;
+        if n <= 9 { 23 } else { n }
+    });
+    assert!(decide::is_chat_id(&id), "{id}");
+    assert!(id.bytes().any(|b| b.is_ascii_lowercase()));
+    assert!(!decide::is_chat_id("234567892"));
+    assert!(!decide::is_chat_id("k7m2q9x4i"));
+    assert!(!decide::is_chat_id("k7m2q9x4"));
+    assert!(decide::is_chat_id("k7m2q9x4a"));
+}
+
+#[test]
+fn ticket_numbers_in_paths() {
+    assert_eq!(decide::ticket_number("431"), Some(431));
+    assert_eq!(decide::ticket_number("0431"), None);
+    assert_eq!(decide::ticket_number("1234567890"), None);
+    assert_eq!(decide::ticket_number("4a"), None);
+}
+
+#[test]
+fn helper_names_are_a_pure_pick_avoiding_used_ones() {
+    let a = decide::helper_name("k7m2q9x4a", &[]);
+    assert_eq!(a, decide::helper_name("k7m2q9x4a", &[]));
+    assert!(decide::FLORA.contains(&a));
+    let b = decide::helper_name("k7m2q9x4a", &[a]);
+    assert_ne!(a, b);
+    let all: Vec<&str> = decide::FLORA.to_vec();
+    assert!(decide::FLORA.contains(&decide::helper_name("k7m2q9x4a", &all)));
+    for name in decide::FLORA {
+        assert!(name.chars().next().unwrap().is_uppercase());
+        assert!(!["Kanerva", "Lilja", "Ruusu", "Vuokko", "Kielo", "Suopursu"].contains(&name));
+    }
+}
+
+#[test]
+fn refs_in_a_message() {
+    assert_eq!(
+        decide::ticket_refs("see #427 and #9 and #427, #1234567890"),
+        vec![427]
+    );
+    assert_eq!(
+        decide::chat_refs("Compare with #j1i2j3123 and Kissankello#k7m2q9x4a and #432"),
+        vec!["j1i2j3123".to_owned(), "k7m2q9x4a".to_owned()]
+    );
+    assert!(decide::chat_refs("#123456789").is_empty());
+}
+
+#[test]
+fn a_better_chat_needs_two_words_and_more_than_here() {
+    let chats = [
+        Subject {
+            cid: "here00000",
+            text: String::new(),
+        },
+        Subject {
+            cid: "dark00000",
+            text: "Dark mode for the dashboard Tokens for the dark set Charts read in dark".into(),
+        },
+        Subject {
+            cid: "srch00000",
+            text: "Search box for tickets".into(),
+        },
+    ];
+    assert_eq!(
+        decide::better_chat(
+            "here00000",
+            "Can the dark theme charts use softer colours?",
+            &chats
+        ),
+        Some("dark00000")
+    );
+    assert_eq!(
+        decide::better_chat("here00000", "How is the weather", &chats),
+        None
+    );
+    assert_eq!(
+        decide::better_chat(
+            "dark00000",
+            "Can the dark theme charts use softer colours?",
+            &chats
+        ),
+        None
+    );
+    assert_eq!(
+        decide::better_chat("here00000", "dark", &chats),
+        Some("dark00000")
+    );
+    assert_eq!(
+        decide::better_chat("here00000", "the and for", &chats),
+        None
+    );
+}
+
+#[test]
+fn needs_of_a_person() {
+    let (list, _) = decide::tickets_from(&tickets()).unwrap();
+    let watched: BTreeSet<u64> = [431].into();
+    let chats = [
+        decide::ChatFacts {
+            cid: "aaaaaaaa1",
+            title: "Left",
+            open_choice: true,
+            unread: false,
+            at: 5,
+        },
+        decide::ChatFacts {
+            cid: "aaaaaaaa2",
+            title: "Waiting",
+            open_choice: true,
+            unread: true,
+            at: 6,
+        },
+        decide::ChatFacts {
+            cid: "aaaaaaaa3",
+            title: "Done",
+            open_choice: false,
+            unread: true,
+            at: 7,
+        },
+    ];
+    let needs = decide::needs("alice", &list, &watched, &chats);
+    let kinds: Vec<&str> = needs
+        .iter()
+        .map(|n| match n {
+            Need::Ticket { kind, .. } | Need::Chat { kind, .. } => *kind,
+        })
+        .collect();
+    assert_eq!(kinds, vec!["ask", "stop", "left", "decision"]);
+    // Another person sees neither 418 (alice's) nor 431 (alice's chat).
+    assert!(decide::needs("bob", &list, &BTreeSet::new(), &[]).is_empty());
+}
+
+#[test]
+fn limits() {
+    assert_eq!(decide::may_send(30, 0, 0, 0), Err(decide::Refusal::Empty));
+    assert_eq!(
+        decide::may_send(30, 0, 4001, 0),
+        Err(decide::Refusal::TooLong)
+    );
+    assert_eq!(decide::may_send(30, 30, 10, 0), Err(decide::Refusal::Rate));
+    assert_eq!(decide::may_send(30, 0, 0, 6), Err(decide::Refusal::Files));
+    assert_eq!(decide::may_send(30, 29, 10, 1), Ok(()));
+    assert_eq!(decide::may_call(100, 100), Err(decide::Refusal::Tokens));
+    assert_eq!(decide::may_call(100, 99), Ok(()));
+}
+
+#[test]
+fn search_finds_words_first_then_meaning() {
+    let (list, _) = decide::tickets_from(&tickets()).unwrap();
+    let found = decide::search_tickets("slow", &list);
+    assert_eq!(
+        found,
+        vec![decide::Found {
+            n: 457,
+            related: true
+        }]
+    );
+    let found = decide::search_tickets("limit", &list);
+    assert_eq!(
+        found[0],
+        decide::Found {
+            n: 418,
+            related: false
+        }
+    );
+    assert!(found.iter().any(|f| f.n == 415 && !f.related));
+    assert!(found.iter().any(|f| f.n == 419 && f.related));
+    assert_eq!(
+        decide::search_tickets("#43", &list),
+        vec![decide::Found {
+            n: 431,
+            related: false
+        }]
+    );
+    assert!(decide::exact_only("#431"));
+    assert!(decide::exact_only("k7m2q9x4a"));
+}
+
+#[test]
+fn snippets_cut_around_the_word() {
+    let text = format!("{}track{}", "a".repeat(60), "b".repeat(100));
+    let s = decide::snippet(&text, "TRACK");
+    assert!(s.starts_with("...") && s.ends_with("..."));
+    assert!(s.contains("track"));
+    assert_eq!(decide::snippet("short text", "none"), "short text");
+}
+
+#[test]
+fn words() {
+    assert_eq!(decide::title_from("  A   search box  "), "A search box");
+    assert_eq!(decide::title_from(&"x".repeat(50)).chars().count(), 41);
+    assert_eq!(decide::press_words("retry"), "try again");
+    assert_eq!(
+        decide::press_label("answer", Some("Per account")),
+        "Per account"
+    );
+    assert!(decide::filed_where("backlog", "0.11 Kirkas Kettu", None).contains("backlog"));
+    assert!(
+        decide::filed_where("next", "0.10", Some((415, "Rate limits"))).contains("epic **#415")
+    );
+    assert!(decide::frozen_refuses("hold") && !decide::frozen_refuses("retry"));
+}
+
+#[test]
+fn commands() {
+    assert_eq!(
+        decide::command_of("/define weekly: x"),
+        Some(("define", "weekly: x"))
+    );
+    assert_eq!(decide::command_of("/check"), Some(("check", "")));
+    assert_eq!(decide::command_of("no"), None);
+    assert_eq!(decide::command_of("/9"), None);
+    assert_eq!(
+        decide::definition("weekly: Summarise the week"),
+        Some(("weekly", "Summarise the week"))
+    );
+    assert_eq!(decide::definition("Weekly: x"), None);
+    assert!(decide::is_command_name("weekly-2"));
+    assert!(!decide::is_command_name("new"));
+    assert!(!decide::is_command_name("2x"));
+}
