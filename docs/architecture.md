@@ -1,9 +1,11 @@
 # How Obeya plugs into tehas and industry
 
 Date: 2026-11-18. Status: proposal for the owner, with the decisions in
-`decisions.md` and the details in `specs/2026-11-18-obeya.md`. Nothing here
-is built yet. Where an assumption (A1 to A21 in `decisions.md`) changed this
-page, it is named.
+`decisions.md` and the details in `specs/2026-11-18-obeya.md`. Built on
+branches in tehas, tehas-industry and here, none merged yet
+(`handover.md`). Where an assumption (A1 to A21) or a call made while
+building (B1 to B12, both in `decisions.md`) changed this page, it is
+named.
 
 Obeya is a pluggable piece. A factory works the same with it or without it,
 and industry can turn it on or off per factory. It follows the pattern the
@@ -14,7 +16,7 @@ through industry.
 ## The oracle
 
 The prototype (`prototype/index.html`) is the reference for how Obeya
-behaves and looks, and `prototype/oracle/run.js` holds that behaviour as
+behaves and looks, and `prototype/oracle/scenarios.js` holds that behaviour as
 named scenarios with checks. The built Obeya's end-to-end tests replay the
 same scenarios against its pages. A behaviour changes in the prototype, its
 scenario and `decisions.md` first, then in the build.
@@ -74,12 +76,17 @@ These are tehas-industry's hard rules (its `AGENTS.md`), applied here.
 - Industry installs and runs it as a unit beside the workshop and the wizard
   (`industry obeya create`, as `industry wizard create`). Upgrades are the
   owner's, as for every industry program.
-- Industry pins the Obeya release it runs. A new release is adopted only
-  once the end-to-end tests are green with it in their manifest.
+- Industry pins the Obeya release it runs (`[obeya.release] tag`) and
+  checks its minisign signature with Obeya's own public key, a file in the
+  settings repository (`[obeya.release] key`, B1). `industry obeya create`
+  downloads, checks and unpacks it; `industry upgrade` does not move the
+  tag. A new release is adopted only once the end-to-end tests are green
+  with it in their manifest (tehas-e2e is not started).
 
 ### 2. Settings in industry
 
-Proposed, beside `[wizard]` in industry's settings (`crates/settings`):
+Beside `[wizard]` in industry's settings (`crates/settings`), as built on
+`obeya/access` and `obeya/install`:
 
 ```toml
 [obeya]
@@ -89,6 +96,10 @@ model = "…"                    # a model of industry's models.json
 pool = "main"                  # the millwright's pool: Obeya shares its gateway key
 attachments = true             # optional, false by default
 memory = "local"               # optional; "vipune" once its adapter is built
+
+[obeya.release]                # industry's alone; never in Obeya's config.json
+tag = "v0.1.0"                 # the release of tehas-obeya to run, vX.Y.Z
+key = "obeya-minisign.pub"     # Obeya's public key, a file in the settings repository
 
 [obeya.limits]                 # optional; defaults in the code
 messages_per_10_minutes = 30   # per person
@@ -103,7 +114,10 @@ industry's, as `[workshop] wizard` works today. Industry has no
 `[factories.<name>]` table.
 
 A malformed value is refused and stops the command before it touches a
-factory.
+factory. Obeya needs a host of its own: industry refuses an `[obeya] url`
+on the landing site's host, a dashboard's or the wizard's, as cookies go
+by host. `memory = "vipune"` passes industry's check, but Obeya refuses it
+until its adapter is finished.
 
 ### 3. Views it pushes to tehas
 
@@ -123,7 +137,9 @@ only that way.
   - a **menu** item, `{"id": "obeya", "label": "Obeya", "url": "<[obeya]
     url>/f/<factory>/"}`, beside "New ticket" and "Releases". Until tehas
     has a menu item that opens a page of its own, it opens in the dock,
-    where Obeya shows "Open in a full page" (A18);
+    where Obeya shows "Open in a full page" (A18). tehas's branch
+    `host-bridge-page-items` adds `menu[].open = "page"`; industry sends
+    it once it vendors a tehas release with it;
   - **ticket notes**, a short text on a ticket's card, from the ticket's
     state only (a question waits, a run stopped). tehas refuses `http://`
     note links, so the workshop links each note to
@@ -132,6 +148,10 @@ only that way.
     (A19);
   - optionally the **ticket link**, so a ticket's card opens its chat in
     Obeya, when the owner prefers that to the ticket page.
+- **Taken strictly.** The workshop polls the fragment in the background
+  and takes only the menu item labelled Obeya at its exact address and the
+  two note texts the spec names, from a fragment at most 120 s old. Obeya
+  sends notes only from a fresh read of the tickets (B8).
 - **Public by construction.** The bridge's answer is the same for every
   visitor of the dashboard, so nothing personal goes into it: no chat's
   words, no person's name, no count of one person's chats. A note says
@@ -202,9 +222,9 @@ only that way.
 ### 8. The look
 
 - The beesknees26 theme and the logo and logotype come from a pinned tehas
-  release (v0.32.0, A20), pulled by a step that writes them with a manifest
-  naming the tag, as `cargo xtask tehas pull` does in tehas-industry. Never
-  edited by hand.
+  release (v0.32.0, A20), pulled by `scripts/tehas.py`, which writes them
+  with a manifest naming the tag in the format `cargo xtask tehas pull`
+  uses in tehas-industry (B2). Never edited by hand.
 - Everything Obeya adds is named `obeya-` (A20).
 - The pages are JavaScript modules with JSDoc types checked by `tsc`, built
   on native features first (`<dialog>`, `<details>`, `inert`, the History
@@ -221,6 +241,8 @@ the helper's name and how a chat finds a better chat, lives here.
 
 ## Order of work
 
+As built: steps 1 to 4 are on branches, not merged; step 5 is not started.
+
 1. This repository: the prototype, the decisions and this proposal. Then
    the spec.
 2. tehas: a menu item kind that opens a page of its own.
@@ -234,5 +256,6 @@ the helper's name and how a chat finds a better chat, lives here.
 
 - Settled for now: a service of its own (A1), at `<[obeya] url>/f/<factory>`
   (A3), on the tailnet only, as industry's other sites are.
-- How industry installs a program released from another repository.
+- How industry installs a program released from another repository:
+  built on `obeya/install`, with the key in the settings repository (B1).
 - The rest is under "Left open" in the spec.
