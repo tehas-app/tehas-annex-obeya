@@ -497,6 +497,12 @@ pub(super) async fn press(
         );
         return Err(error(StatusCode::CONFLICT, &why));
     }
+    if answer.status == 404 {
+        return Err(error(
+            StatusCode::NOT_FOUND,
+            "There is no such open ticket here.",
+        ));
+    }
     // The answer to a press is the ticket's view after it; one that cannot
     // be read is no answer.
     if !answer.ok() || crate::answers::read::<crate::answers::View>(&answer.body).is_none() {

@@ -958,6 +958,59 @@ async fn a_comment_on_an_open_ask_is_held_back() {
 }
 
 #[tokio::test]
+async fn a_comment_industry_does_not_take_says_why_and_is_not_industry_down() {
+    let (w, c) = signed_in().await;
+    w.industry.set(
+        Method::POST,
+        "/obeya/f/acme/ticket/418/comment",
+        400,
+        json!({"error": "That is too long for one comment."}),
+    );
+    let r = w
+        .call(
+            Method::POST,
+            &format!("{F}/t/418/comment"),
+            Some(json!({"text": "per account"})),
+            Some(&c),
+        )
+        .await;
+    assert_eq!(
+        (r.status, r.body["error"].as_str().unwrap()),
+        (409, "That is too long for one comment.")
+    );
+    w.industry.set(
+        Method::POST,
+        "/obeya/f/acme/ticket/418/comment",
+        404,
+        json!({"error": "There is nothing here by that name."}),
+    );
+    let r = w
+        .call(
+            Method::POST,
+            &format!("{F}/t/418/comment"),
+            Some(json!({"text": "per account"})),
+            Some(&c),
+        )
+        .await;
+    assert_eq!(r.status, 404);
+    // Too big for industry's request is refused here, before it is sent.
+    let calls = w.industry.calls("/obeya/f/acme/ticket/418/comment").len();
+    let r = w
+        .call(
+            Method::POST,
+            &format!("{F}/t/418/comment"),
+            Some(json!({"text": "\"".repeat(31_000)})),
+            Some(&c),
+        )
+        .await;
+    assert_eq!(r.status, 400);
+    assert_eq!(
+        w.industry.calls("/obeya/f/acme/ticket/418/comment").len(),
+        calls
+    );
+}
+
+#[tokio::test]
 async fn releases_pass_through_with_industrys_reasons() {
     let (w, c) = signed_in().await;
     w.industry.set(

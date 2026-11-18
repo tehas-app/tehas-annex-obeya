@@ -1106,19 +1106,18 @@ fn upload(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Value) -> R {
 
 /// The chat as one comment, as the person posts it to the ticket.
 fn as_comment(login: &str, c: &Chat, lines: &[crate::store::Line]) -> String {
-    let mut out = format!("A chat about this ticket, added by @{login}:\n");
-    for l in lines {
-        let who = match l.who.as_str() {
-            "person" => format!("@{login}"),
-            "helper" => c.helper.clone(),
-            _ => continue,
-        };
-        if l.text.trim().is_empty() {
-            continue;
-        }
-        out.push_str(&format!("\n**{who}**: {}\n", l.text.trim()));
-    }
-    out
+    let said: Vec<(String, String)> = lines
+        .iter()
+        .filter_map(|l| {
+            let who = match l.who.as_str() {
+                "person" => format!("@{login}"),
+                "helper" => c.helper.clone(),
+                _ => return None,
+            };
+            Some((who, l.text.clone()))
+        })
+        .collect();
+    decide::logbook(login, &said)
 }
 
 async fn remove(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Value) -> R {
@@ -1161,7 +1160,7 @@ async fn remove(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Value) -> 
                     None => error(StatusCode::CONFLICT, &refused_why(&a)),
                 };
             }
-            Ok(_) => return error(StatusCode::BAD_GATEWAY, super::DOWN),
+            Ok(a) => return comment_refused(&a),
             Err(d) => return app.down(who, d),
         }
     }
@@ -1181,7 +1180,7 @@ async fn remove(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Value) -> 
 
 async fn comment(app: &Arc<App>, who: &Who, f: &str, n: u64, body: &Value) -> R {
     let text = body["text"].as_str().unwrap_or("").trim();
-    if text.is_empty() || text.chars().count() > 60_000 {
+    if text.is_empty() || !decide::comment_fits(text) {
         return bad("A comment needs words, and not too many.");
     }
     let req = json!({"text": text, "answers_ask": body["answers_ask"] == json!(true)});
@@ -1224,11 +1223,20 @@ async fn comment(app: &Arc<App>, who: &Who, f: &str, n: u64, body: &Value) -> R 
             // Refused for another reason, as work under way takes no comment.
             None => error(StatusCode::CONFLICT, &refused_why(&a)),
         },
-        Ok(a) if a.status == 404 => {
-            error(StatusCode::NOT_FOUND, "There is no such open ticket here.")
-        }
-        Ok(_) => error(StatusCode::BAD_GATEWAY, super::DOWN),
+        Ok(a) => comment_refused(&a),
         Err(d) => app.down(who, d),
+    }
+}
+
+/// Industry's refusal of a comment that is not about an ask: a ticket that
+/// is gone, or a comment it does not take, said as such. Only what it did
+/// not answer reads as industry being out of reach, since trying again
+/// would not change the rest.
+fn comment_refused(a: &industry::Answer) -> R {
+    match a.status {
+        404 => error(StatusCode::NOT_FOUND, "There is no such open ticket here."),
+        400 | 403 | 409 | 413 => error(StatusCode::CONFLICT, &refused_why(a)),
+        _ => error(StatusCode::BAD_GATEWAY, super::DOWN),
     }
 }
 
