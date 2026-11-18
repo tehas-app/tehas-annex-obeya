@@ -416,8 +416,9 @@ fn commands(app: &App, login: &str, f: &str) -> Vec<Value> {
 }
 
 async fn state(app: &Arc<App>, who: &Who, f: &str, st: &crate::session::Standing) -> R {
-    // Needs come from the tickets; without them the chats still show.
-    let _ = app.tickets_fresh(f, &who.industry, 15_000).await;
+    // Needs come from the tickets; without them the chats still show, and
+    // the page is told the factory cannot be read now.
+    let readable = app.tickets_fresh(f, &who.industry, 15_000).await.is_ok();
     let Ok(p) = app.stores.person(&who.login) else {
         return store_failed();
     };
@@ -437,6 +438,7 @@ async fn state(app: &Arc<App>, who: &Who, f: &str, st: &crate::session::Standing
         .collect();
     ok(&json!({
         "login": who.login, "factory": f, "attachments": app.site.attachments, "canFile": st.can_file,
+        "readable": readable,
         "chats": chats, "pins": p.pins(f).unwrap_or_default(),
         "anchors": {"tasks": tasks, "milestones": milestones}, "recent": recent,
         "needs": app.needs(&who.login, f), "commands": commands(app, &who.login, f),

@@ -48,6 +48,43 @@ CREATE TABLE IF NOT EXISTS files (id TEXT PRIMARY KEY, cid TEXT NOT NULL REFEREN
   name TEXT NOT NULL, kind TEXT NOT NULL, size INTEGER NOT NULL, at INTEGER NOT NULL);
 ";
 
+/// The schema version of the shared file and of each person's file, kept
+/// in SQLite's `user_version`. A file at a higher version was written by a
+/// newer Obeya, and this one refuses it rather than guess at it.
+pub const SHARED_VERSION: i64 = 1;
+pub const PERSON_VERSION: i64 = 1;
+
+/// One step forward: from version `i` to `i + 1` is `steps[i]`.
+type Step = fn(&rusqlite::Transaction) -> rusqlite::Result<()>;
+
+const SHARED_STEPS: [Step; 1] = [|tx| tx.execute_batch(SHARED_SCHEMA)];
+
+const PERSON_STEPS: [Step; 1] = [|tx| {
+    tx.execute_batch(PERSON_SCHEMA)?;
+    // Files from before the version was kept may lack it.
+    add_column(tx, "chats", "kept", "INTEGER NOT NULL DEFAULT 0")
+}];
+
+/// Why the stores could not be opened.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OpenError {
+    /// A file was written by a newer Obeya: a setting to fix, not a fault.
+    pub newer: bool,
+    pub why: String,
+}
+
+impl std::fmt::Display for OpenError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.why)
+    }
+}
+
+impl From<String> for OpenError {
+    fn from(why: String) -> OpenError {
+        OpenError { newer: false, why }
+    }
+}
+
 /// Uses are kept two days: enough for a day's count.
 const USES_KEPT_MS: i64 = 2 * 86_400_000;
 
@@ -67,8 +104,8 @@ fn err(e: impl std::fmt::Display) -> String {
 }
 
 /// A database at `path`: the file made 0600 first, then WAL, a busy wait,
-/// foreign keys and secure delete.
-fn open(path: &Path, schema: &str) -> Result<Connection, String> {
+/// foreign keys and secure delete, then its schema brought to `steps.len()`.
+fn open(path: &Path, steps: &[Step]) -> Result<Connection, OpenError> {
     std::fs::OpenOptions::new()
         .create(true)
         .append(true)
@@ -82,21 +119,51 @@ fn open(path: &Path, schema: &str) -> Result<Connection, String> {
     db.pragma_update(None, "journal_mode", "WAL").map_err(err)?;
     db.pragma_update(None, "foreign_keys", "ON").map_err(err)?;
     db.pragma_update(None, "secure_delete", "ON").map_err(err)?;
-    db.execute_batch(schema).map_err(err)?;
+    let mut db = db;
+    migrate(&mut db, path, steps)?;
     Ok(db)
 }
 
+/// Brings a file's schema forward to `steps.len()` in one transaction, so
+/// a failed step leaves the file as it was. A file at a higher version is
+/// refused.
+fn migrate(db: &mut Connection, path: &Path, steps: &[Step]) -> Result<(), OpenError> {
+    let want = i64::try_from(steps.len()).unwrap_or(i64::MAX);
+    let tx = db
+        .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+        .map_err(err)?;
+    let have: i64 = tx
+        .query_row("PRAGMA user_version", [], |r| r.get(0))
+        .map_err(err)?;
+    if have > want {
+        return Err(OpenError {
+            newer: true,
+            why: format!(
+                "{}: the store is at schema {have}, newer than this Obeya's {want}; run the newer Obeya",
+                path.display()
+            ),
+        });
+    }
+    let from = usize::try_from(have.max(0)).unwrap_or(0);
+    for step in &steps[from..] {
+        step(&tx).map_err(err)?;
+    }
+    if have != want {
+        tx.pragma_update(None, "user_version", want).map_err(err)?;
+    }
+    tx.commit().map_err(err)?;
+    Ok(())
+}
+
 /// Adds `column` to `table` when an older file lacks it.
-pub fn add_column(db: &Connection, table: &str, column: &str, kind: &str) -> Result<(), String> {
-    let has: bool = db
+fn add_column(db: &Connection, table: &str, column: &str, kind: &str) -> rusqlite::Result<()> {
+    let has = db
         .prepare(&format!(
             "SELECT 1 FROM pragma_table_info('{table}') WHERE name = ?1"
-        ))
-        .and_then(|mut s| s.exists([column]))
-        .map_err(err)?;
+        ))?
+        .exists([column])?;
     if !has {
-        db.execute_batch(&format!("ALTER TABLE {table} ADD COLUMN {column} {kind}"))
-            .map_err(err)?;
+        db.execute_batch(&format!("ALTER TABLE {table} ADD COLUMN {column} {kind}"))?;
     }
     Ok(())
 }
@@ -226,11 +293,21 @@ pub struct Cleared {
 }
 
 impl Stores {
-    /// The stores under `root`, made 0700.
-    pub fn open(root: &Path) -> Result<Stores, String> {
+    /// The stores under `root`, made 0700. Every file is brought to this
+    /// Obeya's schema now, so a store a newer Obeya wrote stops it before it
+    /// serves a page, not on some person's first visit.
+    pub fn open(root: &Path) -> Result<Stores, OpenError> {
         dir(root)?;
-        dir(&root.join("people"))?;
-        let shared = open(&root.join("obeya.db"), SHARED_SCHEMA)?;
+        let people = root.join("people");
+        dir(&people)?;
+        let shared = open(&root.join("obeya.db"), &SHARED_STEPS)?;
+        let files = std::fs::read_dir(&people).map_err(|e| format!("{}: {e}", people.display()))?;
+        for f in files {
+            let path = f.map_err(|e| format!("{}: {e}", people.display()))?.path();
+            if path.extension().is_some_and(|x| x == "db") && path.is_file() {
+                open(&path, &PERSON_STEPS)?;
+            }
+        }
         Ok(Stores {
             root: root.to_owned(),
             shared: Mutex::new(shared),
@@ -247,8 +324,7 @@ impl Stores {
             return Ok(Arc::clone(p));
         }
         let path = self.root.join("people").join(format!("{key}.db"));
-        let conn = open(&path, PERSON_SCHEMA)?;
-        add_column(&conn, "chats", "kept", "INTEGER NOT NULL DEFAULT 0")?;
+        let conn = open(&path, &PERSON_STEPS).map_err(|e| e.why)?;
         let files = self.root.join("people").join(&key).join("files");
         let p = Arc::new(Person {
             key: key.clone(),
@@ -626,6 +702,117 @@ impl Person {
             db.query_row("SELECT version FROM chats WHERE cid = ?1", [cid], |r| {
                 r.get(0)
             })
+        })
+    }
+
+    /// Lines at the end of a chat, all or none, with the chat's draft (and
+    /// its title, when given) set in the same transaction: a turn's whole
+    /// answer. The lines kept.
+    pub fn append_all(
+        &self,
+        cid: &str,
+        at: i64,
+        lines: &[(&str, &str, Value)],
+        draft: Option<(&Value, Option<&str>)>,
+    ) -> Result<Vec<Line>, String> {
+        self.with(|db| {
+            let tx = db.transaction()?;
+            let mut seq: i64 = tx.query_row(
+                "SELECT COALESCE(MAX(seq), 0) FROM lines WHERE cid = ?1",
+                [cid],
+                |r| r.get(0),
+            )?;
+            let mut out = Vec::with_capacity(lines.len());
+            for (who, text, data) in lines {
+                seq += 1;
+                let stored =
+                    (!data.as_object().is_none_or(Map::is_empty)).then(|| data.to_string());
+                tx.execute(
+                    "INSERT INTO lines (cid, seq, at, who, text, data) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                    params![cid, seq, at, who, text, stored],
+                )?;
+                out.push(Line {
+                    seq: u64::try_from(seq).unwrap_or(0),
+                    at,
+                    who: (*who).to_owned(),
+                    text: (*text).to_owned(),
+                    data: data.clone(),
+                });
+            }
+            if let Some((d, title)) = draft {
+                tx.execute(
+                    "UPDATE chats SET draft = ?2, kept = 0, title = COALESCE(?3, title) WHERE cid = ?1",
+                    params![cid, d.to_string(), title],
+                )?;
+            }
+            let n = tx.execute(
+                "UPDATE chats SET at = ?2, version = version + 1 WHERE cid = ?1",
+                params![cid, at],
+            )?;
+            if n == 0 {
+                return Err(rusqlite::Error::QueryReturnedNoRows);
+            }
+            tx.commit()?;
+            Ok(out)
+        })
+    }
+
+    /// A turn starts in the chat: kept in the file, so a restart that cuts
+    /// it short can say so. Not a change the page draws, so no new version.
+    pub fn turn_started(&self, cid: &str) -> Result<(), String> {
+        self.with(|db| {
+            db.execute(
+                "UPDATE chats SET waiting = waiting + 1 WHERE cid = ?1",
+                [cid],
+            )
+            .map(drop)
+        })
+    }
+
+    pub fn turn_ended(&self, cid: &str) -> Result<(), String> {
+        self.with(|db| {
+            db.execute(
+                "UPDATE chats SET waiting = MAX(waiting - 1, 0) WHERE cid = ?1",
+                [cid],
+            )
+            .map(drop)
+        })
+    }
+
+    /// The chats with a turn under way, as the file says.
+    pub fn turns_under_way(&self) -> Result<Vec<String>, String> {
+        self.with(|db| {
+            let mut s = db.prepare("SELECT cid FROM chats WHERE waiting > 0 ORDER BY cid")?;
+            let rows = s.query_map([], |r| r.get(0))?;
+            rows.collect()
+        })
+    }
+
+    /// Ends every turn under way with one line `(who, text, data)` each,
+    /// marked unread, in one transaction. The chats it ended.
+    pub fn cut_turns(&self, at: i64, line: (&str, &str, &Value)) -> Result<Vec<String>, String> {
+        let (who, text, data) = line;
+        self.with(|db| {
+            let tx = db.transaction()?;
+            let cids: Vec<String> = {
+                let mut s = tx.prepare("SELECT cid FROM chats WHERE waiting > 0 ORDER BY cid")?;
+                let rows = s.query_map([], |r| r.get(0))?;
+                rows.collect::<rusqlite::Result<_>>()?
+            };
+            for cid in &cids {
+                tx.execute(
+                    "INSERT INTO lines (cid, seq, at, who, text, data) VALUES (?1,
+                     (SELECT COALESCE(MAX(seq), 0) + 1 FROM lines WHERE cid = ?1), ?2, ?3, ?4, ?5)",
+                    params![cid, at, who, text, data.to_string()],
+                )?;
+                tx.execute(
+                    "UPDATE chats SET waiting = 0, unread = 'a reply', at = ?2,
+                     version = version + 1 WHERE cid = ?1",
+                    params![cid, at],
+                )?;
+            }
+            tx.commit()?;
+            Ok(cids)
         })
     }
 

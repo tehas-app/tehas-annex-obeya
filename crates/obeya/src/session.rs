@@ -116,6 +116,13 @@ impl Sessions {
         (now - at < WHO_MS).then(|| st.clone())
     }
 
+    /// The last thing industry said about the session's standing on
+    /// `factory`, however old: what holds while industry cannot be reached.
+    pub fn last_standing(&self, id: &str, factory: &str) -> Option<Standing> {
+        let map = self.lock();
+        map.get(id)?.standing.get(factory).map(|(_, st)| st.clone())
+    }
+
     pub fn keep_standing(&self, id: &str, factory: &str, st: Standing, now: i64) {
         if let Some(s) = self.lock().get_mut(id) {
             s.standing.insert(factory.to_owned(), (now, st));

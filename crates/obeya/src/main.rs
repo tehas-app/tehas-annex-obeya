@@ -29,7 +29,8 @@ const USAGE: &str = "usage: tehas-obeya serve --config FILE --state DIR --secret
           --listen   where the fixture listens (default 0.0.0.0:8766)
   Industry's key for Obeya is INDUSTRY_OBEYA_KEY in the environment, never
   on a command line.
-exit: 0 done, 1 failed, 64 bad argument, 78 a setting or secret missing or wrong";
+exit: 0 done, 1 failed, 64 bad argument, 78 a setting or secret missing or wrong,
+      or a store written by a newer Obeya";
 
 const FIXTURE_LISTEN: &str = "0.0.0.0:8766";
 const FIXTURE_DELAY: Duration = Duration::from_millis(800);
@@ -141,11 +142,23 @@ fn ready(config: &std::path::Path, secrets: &std::path::Path) -> Result<Ready, V
     }
 }
 
+/// The stores, brought to this Obeya's schema, with any turn a restart cut
+/// short marked as failed, so no chat stays busy. A store a newer Obeya
+/// wrote is a setting to fix (78), not a fault.
 fn open_stores(state: &std::path::Path) -> Result<Arc<Stores>, ExitCode> {
-    Stores::open(state).map(Arc::new).map_err(|e| {
+    let stores = Stores::open(state).map(Arc::new).map_err(|e| {
         eprintln!("tehas-obeya: {e}");
-        ExitCode::from(1)
-    })
+        ExitCode::from(if e.newer { 78 } else { 1 })
+    })?;
+    match obeya::turn::recover(&stores, obeya::now_ms()) {
+        Ok(0) => {}
+        Ok(n) => eprintln!("tehas-obeya: {n} turns cut short by a restart are marked failed"),
+        Err(e) => {
+            eprintln!("tehas-obeya: {e}");
+            return Err(ExitCode::from(1));
+        }
+    }
+    Ok(stores)
 }
 
 async fn bind(listen: &str) -> Result<tokio::net::TcpListener, ExitCode> {

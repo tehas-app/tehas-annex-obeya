@@ -1,0 +1,884 @@
+//! The spec's non-functional requirements (section 15) on the server: a
+//! failed or cut turn, industry out of reach, writes from the page only,
+//! the cookie and the CSP, logs, the store's schema version, search time
+//! and one upstream stream per factory and person.
+
+use std::sync::Arc;
+use std::sync::atomic::Ordering;
+use std::time::{Duration, Instant};
+
+use hyper::Method;
+use obeya::industry::Down;
+use obeya::store::{Chat, PERSON_VERSION, SHARED_VERSION, Stores};
+use serde_json::{Value, json};
+
+use crate::common::{NOW, TestDir, URL, World, site};
+
+const F: &str = "/api/f/acme";
+const NOT_FROM_PAGE: &str = "This press must come from the page itself.";
+const DOWN: &str = "Obeya cannot reach the factory's records just now. Try again soon.";
+
+fn chat(cid: &str) -> Chat {
+    Chat {
+        cid: cid.to_owned(),
+        factory: "acme".to_owned(),
+        helper: "Puolukka".to_owned(),
+        title: None,
+        kind: "wizard".to_owned(),
+        ticket: None,
+        draft: None,
+        kept: false,
+        filed: None,
+        pinned_at: None,
+        unread: None,
+        at: 1,
+        version: 1,
+    }
+}
+
+fn user_version(path: &std::path::Path) -> i64 {
+    rusqlite::Connection::open(path)
+        .unwrap()
+        .query_row("PRAGMA user_version", [], |r| r.get(0))
+        .unwrap()
+}
+
+fn person_file(root: &std::path::Path, login: &str) -> std::path::PathBuf {
+    root.join("people")
+        .join(format!("{}.db", obeya::store::key_of(login)))
+}
+
+async fn new_chat(w: &World, c: &str) -> (String, Value) {
+    let r = w
+        .call(
+            Method::POST,
+            &format!("{F}/chats"),
+            Some(json!({})),
+            Some(c),
+        )
+        .await;
+    assert_eq!(r.status, 201, "{}", r.text);
+    (
+        r.body["chat"]["cid"].as_str().unwrap().to_owned(),
+        r.body["chat"]["version"].clone(),
+    )
+}
+
+async fn lines(w: &World, c: &str, cid: &str) -> Vec<Value> {
+    w.call(Method::GET, &format!("{F}/chats/{cid}"), None, Some(c))
+        .await
+        .body["lines"]
+        .as_array()
+        .unwrap()
+        .clone()
+}
+
+// ------------------------------------------------------------ the store
+
+#[test]
+fn a_new_store_is_at_this_obeyas_schema() {
+    let dir = TestDir::new();
+    let s = Stores::open(dir.path()).unwrap();
+    s.person("alice").unwrap();
+    drop(s);
+    assert_eq!(user_version(&dir.path().join("obeya.db")), SHARED_VERSION);
+    assert_eq!(
+        user_version(&person_file(dir.path(), "alice")),
+        PERSON_VERSION
+    );
+}
+
+#[test]
+fn an_older_store_moves_forward_on_start() {
+    let dir = TestDir::new();
+    std::fs::create_dir_all(dir.path().join("people")).unwrap();
+    // A person's file as it was before the version was kept: version 0,
+    // and no `kept` column.
+    let path = person_file(dir.path(), "alice");
+    let old = rusqlite::Connection::open(&path).unwrap();
+    old.execute_batch(
+        "CREATE TABLE chats (cid TEXT PRIMARY KEY, factory TEXT NOT NULL, helper TEXT NOT NULL,
+           title TEXT, kind TEXT NOT NULL, ticket INTEGER, draft TEXT, filed INTEGER, pinned_at INTEGER,
+           unread TEXT, waiting INTEGER NOT NULL DEFAULT 0, at INTEGER NOT NULL, version INTEGER NOT NULL DEFAULT 1);
+         INSERT INTO chats (cid, factory, helper, kind, at) VALUES ('k7m2q9x4a', 'acme', 'Puolukka', 'wizard', 5);",
+    )
+    .unwrap();
+    drop(old);
+    let s = Stores::open(dir.path()).unwrap();
+    // Moved forward on start, before anyone asked for the person.
+    assert_eq!(user_version(&path), PERSON_VERSION);
+    let p = s.person("alice").unwrap();
+    let c = p.chat("acme", "k7m2q9x4a").unwrap().unwrap();
+    assert!(!c.kept);
+    p.set_kept("k7m2q9x4a", true).unwrap();
+}
+
+#[test]
+fn a_failed_migration_leaves_the_file_as_it_was() {
+    let dir = TestDir::new();
+    std::fs::create_dir_all(dir.path().join("people")).unwrap();
+    let path = person_file(dir.path(), "alice");
+    let old = rusqlite::Connection::open(&path).unwrap();
+    // A table where the schema wants an index of the same name: the step
+    // fails part way.
+    old.execute_batch("CREATE TABLE uses_at (x INTEGER);")
+        .unwrap();
+    drop(old);
+    let e = Stores::open(dir.path()).err().unwrap();
+    assert!(!e.newer);
+    let db = rusqlite::Connection::open(&path).unwrap();
+    let tables: i64 = db
+        .query_row(
+            "SELECT COUNT(*) FROM sqlite_master WHERE name IN ('chats', 'lines', 'memory')",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(tables, 0, "nothing of the step stays");
+    assert_eq!(user_version(&path), 0);
+}
+
+#[test]
+fn a_store_a_newer_obeya_wrote_is_refused() {
+    for which in ["shared", "person"] {
+        let dir = TestDir::new();
+        let s = Stores::open(dir.path()).unwrap();
+        s.person("alice").unwrap();
+        drop(s);
+        let path = if which == "shared" {
+            dir.path().join("obeya.db")
+        } else {
+            person_file(dir.path(), "alice")
+        };
+        rusqlite::Connection::open(&path)
+            .unwrap()
+            .pragma_update(None, "user_version", 99)
+            .unwrap();
+        let e = Stores::open(dir.path()).err().unwrap();
+        assert!(e.newer, "{which}: {e}");
+        assert!(e.why.contains("newer"), "{e}");
+        assert!(!e.why.contains("alice"), "no login in the message: {e}");
+        // Left as it was.
+        assert_eq!(user_version(&path), 99);
+    }
+}
+
+#[test]
+fn a_store_a_newer_obeya_wrote_stops_the_program_with_78() {
+    let dir = TestDir::new();
+    let state = dir.path().join("state");
+    drop(Stores::open(&state).unwrap());
+    rusqlite::Connection::open(state.join("obeya.db"))
+        .unwrap()
+        .pragma_update(None, "user_version", 99)
+        .unwrap();
+    let mut child = std::process::Command::new(env!("CARGO_BIN_EXE_tehas-obeya"))
+        .args([
+            "serve",
+            "--fixture",
+            "--state",
+            state.to_str().unwrap(),
+            "--listen",
+            "127.0.0.1:0",
+        ])
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let started = Instant::now();
+    let status = loop {
+        if let Some(s) = child.try_wait().unwrap() {
+            break s;
+        }
+        if started.elapsed() > Duration::from_secs(20) {
+            let _ = child.kill();
+            panic!("it served a store a newer Obeya wrote");
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    assert_eq!(status.code(), Some(78));
+    let mut err = String::new();
+    std::io::Read::read_to_string(&mut child.stderr.take().unwrap(), &mut err).unwrap();
+    assert!(err.contains("newer"), "{err}");
+}
+
+// ---------------------------------------------------------------- turns
+
+/// Lines whose text is `boom` cannot be kept in `login`'s file.
+fn break_lines(stores: &Stores, login: &str) {
+    stores
+        .person(login)
+        .unwrap()
+        .with(|db| {
+            db.execute_batch(
+                "CREATE TEMP TRIGGER boom BEFORE INSERT ON lines WHEN NEW.text = 'boom'
+                 BEGIN SELECT RAISE(ABORT, 'boom'); END;",
+            )
+        })
+        .unwrap();
+}
+
+#[test]
+fn a_turns_lines_and_draft_are_kept_all_or_none() {
+    let dir = TestDir::new();
+    let s = Stores::open(dir.path()).unwrap();
+    let p = s.person("alice").unwrap();
+    p.add_chat(&chat("k7m2q9x4a")).unwrap();
+    p.append("k7m2q9x4a", 2, "person", "hello", json!({}))
+        .unwrap();
+    break_lines(&s, "alice");
+    let draft = json!({"kind": "idea", "title": "A title"});
+    let before = p.chat("acme", "k7m2q9x4a").unwrap().unwrap();
+    let r = p.append_all(
+        "k7m2q9x4a",
+        3,
+        &[("helper", "fine", json!({})), ("helper", "boom", json!({}))],
+        Some((&draft, Some("A title"))),
+    );
+    assert!(r.is_err());
+    assert_eq!(p.lines("k7m2q9x4a").unwrap().len(), 1);
+    assert_eq!(p.chat("acme", "k7m2q9x4a").unwrap().unwrap(), before);
+    let kept = p
+        .append_all(
+            "k7m2q9x4a",
+            3,
+            &[
+                ("helper", "fine", json!({})),
+                ("helper", "", json!({"draft": draft})),
+            ],
+            Some((&draft, Some("A title"))),
+        )
+        .unwrap();
+    assert_eq!(kept.iter().map(|l| l.seq).collect::<Vec<_>>(), vec![2, 3]);
+    let after = p.chat("acme", "k7m2q9x4a").unwrap().unwrap();
+    assert_eq!(after.title.as_deref(), Some("A title"));
+    assert_eq!(after.draft, Some(draft));
+    assert_eq!(after.version, before.version + 1);
+    assert!(p.append_all("nochat", 4, &[], None).is_err());
+}
+
+#[tokio::test]
+async fn half_a_turn_is_never_stored() {
+    let w = World::new();
+    let c = w.sign_in("alice").await;
+    let (cid, v) = new_chat(&w, &c).await;
+    break_lines(&w.app.stores, "alice");
+    // The helper drafts a ticket and answers with a line that cannot be
+    // kept: neither the answer nor the draft is stored.
+    w.model.push(crate::common::calls(
+        "",
+        &[(
+            "draft_ticket",
+            json!({"kind": "idea", "title": "Quieter footer", "body": "Less noise."}),
+        )],
+    ));
+    w.model.says("boom");
+    w.call(
+        Method::POST,
+        &format!("{F}/chats/{cid}/say"),
+        Some(json!({"text": "Make the footer quieter", "version": v})),
+        Some(&c),
+    )
+    .await;
+    w.app.settled().await;
+    let got = w
+        .call(Method::GET, &format!("{F}/chats/{cid}"), None, Some(&c))
+        .await
+        .body;
+    let l = got["lines"].as_array().unwrap();
+    assert_eq!(l.len(), 2, "{l:?}");
+    assert_eq!(l[0]["text"], "Make the footer quieter");
+    assert_eq!(l[1]["failed"], true);
+    assert_eq!(got["chat"]["draft"], "none");
+    let p = w.app.stores.person("alice").unwrap();
+    let row = p.chat("acme", &cid).unwrap().unwrap();
+    assert!(row.draft.is_none());
+    assert_ne!(row.title.as_deref(), Some("Quieter footer"));
+}
+
+#[tokio::test]
+async fn a_turn_in_flight_is_marked_failed_on_start() {
+    let w = World::new();
+    let c = w.sign_in("alice").await;
+    let (cid, v) = new_chat(&w, &c).await;
+    let gate = Arc::new(tokio::sync::Notify::new());
+    *w.model.gate.lock().unwrap() = Some(Arc::clone(&gate));
+    let r = w
+        .call(
+            Method::POST,
+            &format!("{F}/chats/{cid}/say"),
+            Some(json!({"text": "Where does it stand", "version": v})),
+            Some(&c),
+        )
+        .await;
+    assert_eq!(r.status, 202);
+    // Let the turn reach the model, where it waits.
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    assert!(w.model.asked.lock().unwrap().is_empty(), "still waiting");
+    let p = w.app.stores.person("alice").unwrap();
+    assert_eq!(p.turns_under_way().unwrap(), vec![cid.clone()]);
+
+    // Obeya restarts while the turn waits: the same files, opened again.
+    let again = Stores::open(&w.dir.path().join("state")).unwrap();
+    assert_eq!(obeya::turn::recover(&again, NOW + 5).unwrap(), 1);
+    let p2 = again.person("alice").unwrap();
+    assert!(p2.turns_under_way().unwrap().is_empty());
+    let l = p2.lines(&cid).unwrap();
+    assert_eq!(l.len(), 2);
+    assert_eq!(l[0].text, "Where does it stand");
+    assert_eq!(
+        (l[1].who.as_str(), l[1].text.as_str()),
+        ("helper", obeya::turn::FAILED)
+    );
+    assert_eq!(l[1].data["failed"], true);
+    assert_eq!(l[1].data["choices"]["items"][0]["label"], "Try again");
+    let row = p2.chat("acme", &cid).unwrap().unwrap();
+    assert_eq!(row.unread.as_deref(), Some("a reply"));
+    // Nothing more to mark the next time.
+    assert_eq!(obeya::turn::recover(&again, NOW + 6).unwrap(), 0);
+    gate.notify_one();
+}
+
+#[tokio::test]
+async fn a_finished_turn_leaves_nothing_under_way() {
+    let w = World::new();
+    let c = w.sign_in("alice").await;
+    let (cid, v) = new_chat(&w, &c).await;
+    w.model.says("It stands well.");
+    w.call(
+        Method::POST,
+        &format!("{F}/chats/{cid}/say"),
+        Some(json!({"text": "Where does it stand", "version": v})),
+        Some(&c),
+    )
+    .await;
+    w.app.settled().await;
+    let p = w.app.stores.person("alice").unwrap();
+    assert!(p.turns_under_way().unwrap().is_empty());
+    assert_eq!(obeya::turn::recover(&w.app.stores, NOW).unwrap(), 0);
+}
+
+#[tokio::test]
+async fn the_gateway_out_of_reach_keeps_the_message_and_offers_try_again() {
+    let w = World::new();
+    let c = w.sign_in("alice").await;
+    let (cid, v) = new_chat(&w, &c).await;
+    // The scripted model has no answer: the gateway failed.
+    w.call(
+        Method::POST,
+        &format!("{F}/chats/{cid}/say"),
+        Some(json!({"text": "Is the footer fixed", "version": v})),
+        Some(&c),
+    )
+    .await;
+    w.app.settled().await;
+    let l = lines(&w, &c, &cid).await;
+    assert_eq!(l[0]["text"], "Is the footer fixed");
+    assert_eq!(l[1]["text"], obeya::turn::FAILED);
+    assert_eq!(l[1]["choices"]["items"][0]["label"], "Try again");
+    assert_eq!(l.len(), 2);
+}
+
+// ------------------------------------------------------- industry down
+
+#[tokio::test]
+async fn industry_out_of_reach_keeps_chats_and_refuses_presses() {
+    let w = World::new();
+    let c = w.sign_in("alice").await;
+    let r = w
+        .call(Method::GET, &format!("{F}/state"), None, Some(&c))
+        .await;
+    assert_eq!((r.status, &r.body["readable"]), (200, &json!(true)));
+    let (cid, v) = new_chat(&w, &c).await;
+    // Past the minute industry's answer is kept, and industry is gone.
+    w.clock.fetch_add(120_000, Ordering::SeqCst);
+    for path in [
+        "/obeya/who?factory=acme",
+        "/obeya/f/acme/tickets",
+        "/obeya/f/acme/releases",
+        "/obeya/f/acme/ticket/431",
+        "/obeya/f/acme/ticket/431/view",
+    ] {
+        w.industry.fail(Method::GET, path, Down::Unreachable);
+    }
+    w.industry.fail(
+        Method::POST,
+        "/obeya/f/acme/ticket/431/act",
+        Down::Unreachable,
+    );
+    w.industry.fail(
+        Method::POST,
+        "/obeya/f/acme/releases/apply",
+        Down::Unreachable,
+    );
+
+    // The page and the person's chats: readable.
+    assert_eq!(
+        w.call(Method::GET, "/f/acme/", None, Some(&c)).await.status,
+        200
+    );
+    let r = w
+        .call(Method::GET, &format!("{F}/state"), None, Some(&c))
+        .await;
+    assert_eq!(r.status, 200, "{}", r.text);
+    assert_eq!(r.body["readable"], false);
+    assert!(
+        r.body["chats"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|x| x["cid"] == json!(cid))
+    );
+    // And writable: a message is kept and answered.
+    w.model.says("Noted.");
+    let r = w
+        .call(
+            Method::POST,
+            &format!("{F}/chats/{cid}/say"),
+            Some(json!({"text": "Note this down", "version": v})),
+            Some(&c),
+        )
+        .await;
+    assert_eq!(r.status, 202, "{}", r.text);
+    w.app.settled().await;
+    let l = lines(&w, &c, &cid).await;
+    assert_eq!(l.last().unwrap()["text"], "Noted.");
+
+    // The factory's records: unreadable, said plainly.
+    for path in ["tickets", "releases"] {
+        let r = w
+            .call(Method::GET, &format!("{F}/{path}"), None, Some(&c))
+            .await;
+        assert_eq!(
+            (r.status, r.body["error"].as_str()),
+            (502, Some(DOWN)),
+            "{path}"
+        );
+    }
+    // Presses: refused with a plain sentence, never guessed.
+    let r = w
+        .call(
+            Method::POST,
+            &format!("{F}/t/431/act"),
+            Some(json!({"kind": "retry"})),
+            Some(&c),
+        )
+        .await;
+    assert_eq!((r.status, r.body["error"].as_str()), (502, Some(DOWN)));
+    let r = w
+        .call(
+            Method::POST,
+            &format!("{F}/releases/apply"),
+            Some(json!({"basis": "0123456789abcdef"})),
+            Some(&c),
+        )
+        .await;
+    assert_eq!(r.status, 502);
+    assert!(!r.text.contains("frame-"), "no session in an answer");
+}
+
+#[tokio::test]
+async fn industry_out_of_reach_lets_in_no_one_it_never_answered_for() {
+    let w = World::new();
+    let c = w.sign_in("alice").await;
+    w.industry
+        .fail(Method::GET, "/obeya/who?factory=acme", Down::Unreachable);
+    let r = w
+        .call(Method::GET, &format!("{F}/state"), None, Some(&c))
+        .await;
+    assert_eq!((r.status, r.body["error"].as_str()), (502, Some(DOWN)));
+    assert_eq!(
+        w.call(Method::GET, "/f/acme/", None, Some(&c)).await.status,
+        502
+    );
+    // Nor one industry has since said may not read it.
+    w.industry.set(
+        Method::GET,
+        "/obeya/who?factory=beta",
+        200,
+        json!({"login": "alice", "can_read": false, "can_file": false, "visibility": "private", "allowed": false}),
+    );
+    let r = w
+        .call(Method::GET, "/api/f/beta/state", None, Some(&c))
+        .await;
+    assert_eq!(r.status, 403);
+    w.clock.fetch_add(120_000, Ordering::SeqCst);
+    w.industry
+        .fail(Method::GET, "/obeya/who?factory=beta", Down::Unreachable);
+    let r = w
+        .call(Method::GET, "/api/f/beta/state", None, Some(&c))
+        .await;
+    assert_eq!(r.status, 403);
+}
+
+// ------------------------------------------------------------ security
+
+#[tokio::test]
+async fn every_write_checks_the_origin_is_obeyas_own() {
+    let w = World::new();
+    let c = w.sign_in("alice").await;
+    let (cid, _) = new_chat(&w, &c).await;
+    let writes: Vec<(Method, String, Value)> = vec![
+        (
+            Method::POST,
+            "/api/session".to_owned(),
+            json!({"code": "abc", "verifier": "v".repeat(43)}),
+        ),
+        (Method::POST, "/api/signout".to_owned(), json!({})),
+        (
+            Method::POST,
+            "/api/history/clear".to_owned(),
+            json!({"confirm": "clear"}),
+        ),
+        (Method::POST, format!("{F}/chats"), json!({})),
+        (
+            Method::POST,
+            format!("{F}/chats/{cid}/say"),
+            json!({"text": "hi", "version": 1}),
+        ),
+        (
+            Method::PUT,
+            format!("{F}/anchors"),
+            json!({"tasks": true, "milestones": true}),
+        ),
+        (
+            Method::PATCH,
+            format!("{F}/chats/{cid}/draft"),
+            json!({"version": 1}),
+        ),
+        (Method::DELETE, format!("{F}/chats/{cid}"), json!({})),
+        (
+            Method::POST,
+            format!("{F}/t/431/act"),
+            json!({"kind": "retry"}),
+        ),
+        (
+            Method::POST,
+            format!("{F}/releases/apply"),
+            json!({"basis": "x"}),
+        ),
+    ];
+    let origins = [
+        None,
+        Some("null"),
+        Some("http://evil.example"),
+        Some("https://obeya.example.org"),
+        Some("http://obeya.example.org:8080"),
+        Some("http://obeya.example.org.evil.example"),
+        Some("http://obeya.example.org/"),
+    ];
+    let asked = w.industry.seen.lock().unwrap().len();
+    for (m, path, body) in &writes {
+        for o in origins {
+            let r = w
+                .call_with(m.clone(), path, Some(body.clone()), Some(&c), o)
+                .await;
+            assert_eq!(
+                (r.status, r.body["error"].as_str()),
+                (403, Some(NOT_FROM_PAGE)),
+                "{m} {path} from {o:?}"
+            );
+        }
+    }
+    assert_eq!(
+        w.industry.seen.lock().unwrap().len(),
+        asked,
+        "a refused write asks industry nothing"
+    );
+    // Still there, and still signed in.
+    assert_eq!(lines(&w, &c, &cid).await.len(), 0);
+    let r = w
+        .call_with(Method::GET, "/api/me", None, Some(&c), None)
+        .await;
+    assert_eq!(r.status, 200);
+    assert_eq!(URL, "http://obeya.example.org");
+}
+
+#[tokio::test]
+async fn over_https_the_cookie_is_secure_and_host_only() {
+    let mut s = site();
+    s.url = "https://obeya.example.org".to_owned();
+    let w = World::with_site(s);
+    let r = w
+        .call_with(
+            Method::POST,
+            "/api/session",
+            Some(json!({"code": "abc", "verifier": "v".repeat(43)})),
+            None,
+            Some("https://obeya.example.org"),
+        )
+        .await;
+    assert_eq!(r.status, 200, "{}", r.text);
+    let cookie = r.headers["set-cookie"].to_str().unwrap().to_owned();
+    let parts: Vec<&str> = cookie.split("; ").collect();
+    assert!(parts[0].starts_with("__Host-obeya_session="), "{cookie}");
+    for flag in ["HttpOnly", "SameSite=Lax", "Secure", "Path=/"] {
+        assert!(parts.contains(&flag), "{flag} in {cookie}");
+    }
+    assert!(!cookie.contains("Domain"), "{cookie}");
+    let c = parts[0];
+    // The session is never in a page or an answer.
+    let id = c.split_once('=').unwrap().1;
+    let me = w
+        .call_with(Method::GET, "/api/me", None, Some(c), None)
+        .await;
+    assert_eq!(me.status, 200);
+    assert!(!me.text.contains(id));
+    // A write over plain http is not from the page.
+    let r = w
+        .call_with(
+            Method::POST,
+            &format!("{F}/chats"),
+            Some(json!({})),
+            Some(c),
+            Some("http://obeya.example.org"),
+        )
+        .await;
+    assert_eq!(r.status, 403);
+    let r = w
+        .call_with(
+            Method::POST,
+            &format!("{F}/chats"),
+            Some(json!({})),
+            Some(c),
+            Some("https://obeya.example.org"),
+        )
+        .await;
+    assert_eq!(r.status, 201);
+}
+
+fn directives(csp: &str) -> std::collections::BTreeMap<String, String> {
+    csp.split(';')
+        .filter_map(|d| {
+            let d = d.trim();
+            let (k, v) = d.split_once(' ').unwrap_or((d, ""));
+            (!k.is_empty()).then(|| (k.to_owned(), v.trim().to_owned()))
+        })
+        .collect()
+}
+
+#[tokio::test]
+async fn the_csp_allows_only_self_and_framing_by_the_factorys_dashboard() {
+    let w = World::new();
+    let c = w.sign_in("alice").await;
+    let r = w.call(Method::GET, "/f/acme/", None, Some(&c)).await;
+    assert_eq!(r.status, 200);
+    let d = directives(r.headers["content-security-policy"].to_str().unwrap());
+    assert_eq!(d["frame-ancestors"], "http://acme.example.org");
+    assert_eq!(d["default-src"], "'none'");
+    for k in [
+        "style-src",
+        "img-src",
+        "font-src",
+        "connect-src",
+        "form-action",
+    ] {
+        assert_eq!(d[k], "'self'", "{k}");
+    }
+    assert!(d["script-src"].starts_with("'self'"));
+    assert!(!d["script-src"].contains("unsafe"));
+    for v in d.values() {
+        assert!(!v.contains('*') && !v.contains("unsafe-inline"), "{v}");
+    }
+    // Each factory is framed by its own dashboard only, or by none.
+    for (path, want) in [
+        ("/f/acme/c/k7m2q9x4a", "http://acme.example.org"),
+        ("/f/beta/", "'none'"),
+        ("/f/beta/t/431", "'none'"),
+    ] {
+        let r = w.call(Method::GET, path, None, Some(&c)).await;
+        let d = directives(r.headers["content-security-policy"].to_str().unwrap());
+        assert_eq!(d["frame-ancestors"], want, "{path}");
+    }
+    // Everything else may not be framed at all.
+    for path in ["/health", "/api/me", "/f/nope/", "/assets/nothing.js"] {
+        let r = w.call(Method::GET, path, None, Some(&c)).await;
+        let d = directives(r.headers["content-security-policy"].to_str().unwrap());
+        assert_eq!(d["frame-ancestors"], "'none'", "{path}");
+        assert_eq!(d["default-src"], "'none'", "{path}");
+    }
+}
+
+/// Every place the program writes a log line, as source text.
+fn log_calls(text: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    for mac in ["eprintln!(", "println!(", "eprint!(", "print!(", "dbg!("] {
+        let mut from = 0;
+        while let Some(i) = text[from..].find(mac) {
+            let start = from + i;
+            // `eprintln!(` also holds `println!(`: count it once.
+            let whole = start == 0
+                || !text[..start]
+                    .chars()
+                    .next_back()
+                    .is_some_and(|c| c.is_alphanumeric() || c == '_');
+            let mut depth = 0usize;
+            let mut end = start + mac.len() - 1;
+            for (j, ch) in text[end..].char_indices() {
+                match ch {
+                    '(' => depth += 1,
+                    ')' => {
+                        depth -= 1;
+                        if depth == 0 {
+                            end += j;
+                            break;
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            if whole {
+                out.push(text[start..=end].to_owned());
+            }
+            from = end.max(start + 1);
+        }
+    }
+    out
+}
+
+fn sources(dir: &std::path::Path, out: &mut Vec<(String, String)>) {
+    for e in std::fs::read_dir(dir).unwrap() {
+        let p = e.unwrap().path();
+        if p.is_dir() {
+            sources(&p, out);
+        } else if p.extension().is_some_and(|x| x == "rs") {
+            out.push((
+                p.display().to_string(),
+                std::fs::read_to_string(&p).unwrap(),
+            ));
+        }
+    }
+}
+
+#[test]
+fn logs_carry_no_message_text_login_or_session() {
+    let mut files = Vec::new();
+    sources(
+        &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src"),
+        &mut files,
+    );
+    // Names that hold what a person wrote, who they are, or a secret.
+    let forbidden = [
+        "login", "who", "text", "line", "lines", "body", "messages", "session", "sessions",
+        "industry", "cookie", "id", "key", "secret", "token", "draft", "title", "doc", "words",
+        "query", "q", "raw", "headers",
+    ];
+    let mut seen = 0;
+    for (path, text) in &files {
+        for call in log_calls(text) {
+            seen += 1;
+            assert!(!call.starts_with("dbg!"), "{path}: {call}");
+            for word in call.split(|c: char| !(c.is_alphanumeric() || c == '_')) {
+                assert!(
+                    !forbidden.contains(&word),
+                    "{path}: a log line names `{word}`: {call}"
+                );
+            }
+        }
+    }
+    assert!(seen > 0, "the scan found the log lines");
+}
+
+// ---------------------------------------------------------- performance
+
+#[tokio::test]
+async fn search_answers_quickly_for_two_thousand_chats() {
+    let w = World::new();
+    let c = w.sign_in("alice").await;
+    let p = w.app.stores.person("alice").unwrap();
+    // 2000 chats of six lines each, written in one go.
+    p.with(|db| {
+        let tx = db.transaction()?;
+        for i in 0..2000_i64 {
+            let cid = format!("c{i:08}");
+            tx.execute(
+                "INSERT INTO chats (cid, factory, helper, title, kind, at) VALUES (?1, 'acme', 'Puolukka', ?2, 'wizard', ?3)",
+                rusqlite::params![cid, format!("Chat {i} about the footer"), i],
+            )?;
+            for seq in 1..=6_i64 {
+                let (who, text) = if seq % 2 == 1 {
+                    ("person", format!("How do the rate limits work for release {i}, and the footer on phones? Item {seq}."))
+                } else {
+                    ("helper", format!("The limits count messages per person; ticket {} waits for a plan. Step {seq}.", 400 + i % 60))
+                };
+                tx.execute(
+                    "INSERT INTO lines (cid, seq, at, who, text) VALUES (?1, ?2, ?3, ?4, ?5)",
+                    rusqlite::params![cid, seq, i, who, text],
+                )?;
+                tx.execute(
+                    "INSERT INTO memory (text, factory, cid, seq, at, who) VALUES (?1, 'acme', ?2, ?3, ?4, ?5)",
+                    rusqlite::params![text, cid, seq, i, who],
+                )?;
+            }
+        }
+        tx.commit()
+    })
+    .unwrap();
+    let ask = |q: &'static str| {
+        let w = &w;
+        let c = c.clone();
+        async move {
+            let started = Instant::now();
+            let r = w
+                .call(Method::GET, &format!("{F}/search?q={q}"), None, Some(&c))
+                .await;
+            assert_eq!(r.status, 200);
+            (started.elapsed(), r.body)
+        }
+    };
+    let (_, warm) = ask("limits").await;
+    assert!(!warm["messages"].as_array().unwrap().is_empty());
+    let mut slowest = Duration::ZERO;
+    for q in [
+        "limits",
+        "footer+phones",
+        "rate+limit",
+        "plan",
+        "nothinglikethis",
+    ] {
+        let (took, _) = ask(q).await;
+        slowest = slowest.max(took);
+    }
+    // The target is 300 ms on the tailnet; an unoptimised build on a busy
+    // CI runner gets room, and a release build is held to the target.
+    let ceiling = if cfg!(debug_assertions) {
+        Duration::from_millis(1500)
+    } else {
+        Duration::from_millis(300)
+    };
+    eprintln!("search over 2000 chats: slowest {slowest:?}");
+    assert!(slowest < ceiling, "search took {slowest:?}");
+}
+
+#[tokio::test]
+async fn one_upstream_stream_per_factory_and_person_however_many_windows() {
+    let w = World::new();
+    let c = w.sign_in("alice").await;
+    let open = |path: String, cookie: String| {
+        let app = Arc::clone(&w.app);
+        async move {
+            let req = hyper::Request::builder()
+                .uri(path)
+                .header("cookie", cookie)
+                .body(http_body_util::Full::new(bytes::Bytes::new()))
+                .unwrap();
+            app.handle(req).await
+        }
+    };
+    let mut windows = Vec::new();
+    for _ in 0..3 {
+        windows.push(open(format!("{F}/live"), c.clone()).await);
+    }
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    assert_eq!(w.industry.streams.load(Ordering::SeqCst), 1);
+    // Another factory is another stream.
+    windows.push(open("/api/f/beta/live".to_owned(), c.clone()).await);
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    assert_eq!(w.industry.streams.load(Ordering::SeqCst), 2);
+    // Another person is another stream.
+    let bob = w.sign_in("bob").await;
+    windows.push(open(format!("{F}/live"), bob).await);
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    assert_eq!(w.industry.streams.load(Ordering::SeqCst), 3);
+    drop(windows);
+}

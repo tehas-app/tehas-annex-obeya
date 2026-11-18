@@ -661,7 +661,9 @@ pub(super) async fn choose(
             });
             go = json!({"cid": other});
         }
-        "keep" => {
+        // Keep it here, or try a failed turn again: the helper answers the
+        // chat as it stands.
+        "keep" | "again" => {
             let app2 = Arc::clone(app);
             let (l, f, c) = (login.to_owned(), factory.to_owned(), cid.to_owned());
             let delay = app.delay();

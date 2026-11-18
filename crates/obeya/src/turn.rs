@@ -38,6 +38,28 @@ pub enum Mode {
 pub const CATCH_UP: &str = "Comments left while it was frozen";
 pub const BUSY: &str = "The helper is busy just now. Try again in a moment.";
 pub const FAILED: &str = "The helper could not answer just now. Try again soon.";
+pub const TRY_AGAIN: &str = "Try again";
+
+/// The line a turn that could not answer leaves: it says so and offers to
+/// try again. Marked `failed`, so a later turn is not given it as an answer.
+pub fn failed_data() -> Value {
+    json!({"failed": true, "choices": {"offer": true, "chosen": null, "items": [
+        {"id": "c1", "label": TRY_AGAIN, "enabled": true, "why": null, "action": {"kind": "again"}}]}})
+}
+
+/// Marks every turn a restart cut short as failed, with the line a failed
+/// turn leaves, so no chat stays busy. How many it marked.
+pub fn recover(stores: &crate::store::Stores, now: i64) -> Result<usize, String> {
+    let data = failed_data();
+    let mut n = 0;
+    for (_, login) in stores.people() {
+        n += stores
+            .person(&login)?
+            .cut_turns(now, ("helper", FAILED, &data))?
+            .len();
+    }
+    Ok(n)
+}
 
 /// The words the model is first given.
 fn system(
@@ -153,6 +175,9 @@ pub fn fit(value: &Value, room: usize) -> Option<Value> {
 }
 
 fn message_of(line: &crate::store::Line) -> Option<Value> {
+    if line.data["failed"] == json!(true) {
+        return None;
+    }
     if line.text.trim().is_empty() && line.data["draft"].is_null() {
         return None;
     }
@@ -223,7 +248,8 @@ pub async fn run(app: Arc<App>, login: String, factory: String, cid: String, mod
     };
     let mut left = Left::default();
     let mut reply: Option<String> = None;
-    let mut failed: Option<&str> = None;
+    // What the turn could not do, and whether trying again may help.
+    let mut failed: Option<(&str, bool)> = None;
     for round in 0..TOOL_ROUNDS {
         let last = round + 1 == TOOL_ROUNDS;
         let offered = if last {
@@ -234,23 +260,23 @@ pub async fn run(app: Arc<App>, login: String, factory: String, cid: String, mod
         let now = app.now();
         let used = p.uses_since("tokens", now - decide::DAY_MS);
         if let Err(r) = decide::may_call(app.site.limits.tokens_per_person_per_day, used) {
-            failed = Some(r.text());
+            failed = Some((r.text(), false));
             break;
         }
         let answer = match app.model.ask(&messages, &offered).await {
             Ok(a) => a,
             Err(Failure::Busy) => {
-                failed = Some(BUSY);
+                failed = Some((BUSY, true));
                 break;
             }
             Err(Failure::Other) => {
-                failed = Some(FAILED);
+                failed = Some((FAILED, true));
                 break;
             }
         };
         // A call that cannot be counted ends the turn.
         if p.used("tokens", answer.tokens, app.now()).is_err() {
-            failed = Some(FAILED);
+            failed = Some((FAILED, true));
             break;
         }
         if answer.calls.is_empty() || answer.cut {
@@ -289,7 +315,20 @@ pub async fn run(app: Arc<App>, login: String, factory: String, cid: String, mod
     write(&app, &login, &factory, &cid, &mode, reply, left, failed)
 }
 
-/// Writes the turn's lines; whether a decision is now open in the chat.
+/// Leaves the line of a turn that could not answer: a note when trying
+/// again cannot help, else the line that offers it.
+fn could_not(app: &App, login: &str, factory: &str, cid: &str, why: &str, retry: bool) {
+    let (who, data) = if retry {
+        ("helper", failed_data())
+    } else {
+        ("note", json!({}))
+    };
+    let _ = app.append(login, factory, cid, who, why, data);
+}
+
+/// Writes the turn's lines, all or none: when they cannot all be kept, the
+/// chat is left as it was with the line that says it could not answer.
+/// Whether a decision is now open in the chat.
 #[allow(clippy::too_many_arguments)]
 fn write(
     app: &App,
@@ -299,10 +338,10 @@ fn write(
     mode: &Mode,
     reply: Option<String>,
     left: Left,
-    failed: Option<&str>,
+    failed: Option<(&str, bool)>,
 ) -> bool {
-    if let Some(why) = failed {
-        let _ = app.append(login, factory, cid, "note", why, json!({}));
+    if let Some((why, retry)) = failed {
+        could_not(app, login, factory, cid, why, retry);
         return false;
     }
     let mut text = reply.unwrap_or_default();
@@ -367,14 +406,30 @@ fn write(
     }
     let decision = !items.is_empty() && !offer;
     if text.trim().is_empty() && items.is_empty() && left.drafted.is_none() {
-        let _ = app.append(login, factory, cid, "note", FAILED, json!({}));
+        could_not(app, login, factory, cid, FAILED, true);
         return false;
     }
+    let mut lines: Vec<(&str, &str, Value)> = Vec::new();
     if !text.trim().is_empty() || !items.is_empty() {
-        let _ = app.append(login, factory, cid, "helper", &text, data);
+        lines.push(("helper", &text, data));
     }
-    if let Some(draft) = left.drafted {
-        app.put_draft(login, factory, cid, draft);
+    // A draft names a chat that has no name of its own yet.
+    let title = left.drafted.as_ref().and_then(|d| {
+        let untitled = app
+            .stores
+            .person(login)
+            .ok()
+            .and_then(|p| p.chat(factory, cid).ok().flatten())
+            .is_some_and(|c| c.title.as_deref().is_none_or(|t| t == "New ticket"));
+        untitled.then(|| decide::title_from(d["title"].as_str().unwrap_or("")))
+    });
+    if let Some(d) = &left.drafted {
+        lines.push(("helper", "", json!({"draft": d})));
+    }
+    let draft = left.drafted.as_ref().map(|d| (d, title.as_deref()));
+    if app.append_all(login, factory, cid, &lines, draft).is_err() {
+        could_not(app, login, factory, cid, FAILED, true);
+        return false;
     }
     decision
 }

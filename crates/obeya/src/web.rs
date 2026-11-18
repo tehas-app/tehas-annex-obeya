@@ -566,9 +566,16 @@ impl App {
         if let Some(st) = self.sessions.standing(&who.id, factory, now) {
             return gate(st);
         }
-        let a = crate::industry::who(&*self.industry, &who.industry, Some(factory))
-            .await
-            .map_err(|d| self.down(who, d))?;
+        // Industry out of reach keeps what it last said in this session, so
+        // the person's own chats stay readable and writable; the factory's
+        // records stay unreadable, as every read of them still goes to
+        // industry. A person it never answered for is not let in.
+        let a = match crate::industry::who(&*self.industry, &who.industry, Some(factory)).await {
+            Ok(a) if a.status >= 500 => return self.last_standing(who, factory),
+            Ok(a) => a,
+            Err(Down::Unreachable) => return self.last_standing(who, factory),
+            Err(d) => return Err(self.down(who, d)),
+        };
         if a.status == 404 {
             return Err(error(StatusCode::NOT_FOUND, NO_OBEYA));
         }
@@ -593,6 +600,13 @@ impl App {
         self.sessions
             .keep_standing(&who.id, factory, st.clone(), now);
         gate(st)
+    }
+
+    fn last_standing(&self, who: &Who, factory: &str) -> Result<Standing, Response<Out>> {
+        match self.sessions.last_standing(&who.id, factory) {
+            Some(st) => gate(st),
+            None => Err(error(StatusCode::BAD_GATEWAY, DOWN)),
+        }
     }
 
     /// The answer to a call industry did not answer: sign in again, or
@@ -833,14 +847,40 @@ impl App {
     ) -> Result<Line, String> {
         let p = self.stores.person(login)?;
         let (line, _) = p.append(cid, self.now(), who, text, data)?;
-        if who != "status" {
+        self.kept(login, factory, cid, &line);
+        self.send_chat(login, factory, cid);
+        Ok(line)
+    }
+
+    /// Lines at the end of one of `login`'s chats, and the draft they show,
+    /// kept all or none, then remembered and sent to their pages.
+    pub fn append_all(
+        &self,
+        login: &str,
+        factory: &str,
+        cid: &str,
+        lines: &[(&str, &str, Value)],
+        draft: Option<(&Value, Option<&str>)>,
+    ) -> Result<Vec<Line>, String> {
+        let p = self.stores.person(login)?;
+        let kept = p.append_all(cid, self.now(), lines, draft)?;
+        for line in &kept {
+            self.kept(login, factory, cid, line);
+        }
+        self.send_chat(login, factory, cid);
+        Ok(kept)
+    }
+
+    /// A kept line remembered for search and sent to the person's pages.
+    fn kept(&self, login: &str, factory: &str, cid: &str, line: &Line) {
+        if line.who != "status" {
             let doc = crate::memory::Doc {
                 factory: factory.to_owned(),
                 cid: cid.to_owned(),
                 seq: line.seq,
                 at: line.at,
-                who: who.to_owned(),
-                text: text.to_owned(),
+                who: line.who.clone(),
+                text: line.text.clone(),
             };
             if let Err(e) = self.memory.add(login, &doc) {
                 eprintln!(
@@ -854,8 +894,6 @@ impl App {
             factory,
             json!({"kind": "line", "cid": cid, "line": line.json()}),
         );
-        self.send_chat(login, factory, cid);
-        Ok(line)
     }
 
     /// A line's data changed: kept and sent.
@@ -873,25 +911,6 @@ impl App {
         }
     }
 
-    /// Writes the helper's draft into the chat: the chat's draft, and a
-    /// card line.
-    pub fn put_draft(&self, login: &str, factory: &str, cid: &str, draft: Value) {
-        let Ok(p) = self.stores.person(login) else {
-            return;
-        };
-        let _ = p.set_draft(cid, Some(&draft));
-        let _ = p.set_kept(cid, false);
-        if let Ok(Some(c)) = p.chat(factory, cid)
-            && c.title.as_deref().is_none_or(|t| t == "New ticket")
-        {
-            let _ = p.set_title(
-                cid,
-                &decide::title_from(draft["title"].as_str().unwrap_or("")),
-            );
-        }
-        let _ = self.append(login, factory, cid, "helper", "", json!({"draft": draft}));
-    }
-
     /// Runs helper work for a chat in the background: the chat shows it is
     /// busy, and when it is done it is marked unread, and the pages hear.
     pub(crate) fn work<F>(self: &Arc<Self>, login: &str, factory: &str, cid: &str, fut: F)
@@ -899,11 +918,20 @@ impl App {
         F: Future<Output = bool> + Send + 'static,
     {
         self.pending_add(login, cid, 1);
+        // Kept in the file too, so a restart that cuts the work short says
+        // so in the chat instead of leaving it busy.
+        let person = self.stores.person(login).ok();
+        if let Some(p) = &person {
+            let _ = p.turn_started(cid);
+        }
         self.send_chat(login, factory, cid);
         let app = Arc::clone(self);
         let (login, factory, cid) = (login.to_owned(), factory.to_owned(), cid.to_owned());
         self.spawn(async move {
             let decision = fut.await;
+            if let Some(p) = &person {
+                let _ = p.turn_ended(&cid);
+            }
             app.pending_add(&login, &cid, -1);
             if !app.busy(&login, &cid) {
                 if let Ok(p) = app.stores.person(&login) {

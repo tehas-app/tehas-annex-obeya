@@ -66,7 +66,10 @@ pub struct Seen {
 pub struct FakeIndustry {
     answers: Mutex<HashMap<(String, String), Result<Reply, Down>>>,
     pub seen: Mutex<Vec<Seen>>,
-    hints: Mutex<Option<mpsc::Sender<Hint>>>,
+    /// One sender per open upstream stream.
+    hints: Mutex<Vec<mpsc::Sender<Hint>>>,
+    /// How many upstream streams were opened.
+    pub streams: AtomicUsize,
 }
 
 impl FakeIndustry {
@@ -96,12 +99,12 @@ impl FakeIndustry {
 
     #[allow(dead_code)]
     pub async fn hint(&self, kind: &str, data: Value) {
-        let tx = self.hints.lock().unwrap().clone();
-        if let Some(tx) = tx {
+        let all = self.hints.lock().unwrap().clone();
+        for tx in all {
             let _ = tx
                 .send(Hint {
                     kind: kind.to_owned(),
-                    data,
+                    data: data.clone(),
                 })
                 .await;
         }
@@ -142,8 +145,9 @@ impl Industry for FakeIndustry {
         _factory: &'a str,
     ) -> Fut<'a, Result<mpsc::Receiver<Hint>, Down>> {
         Box::pin(async move {
+            self.streams.fetch_add(1, Ordering::SeqCst);
             let (tx, rx) = mpsc::channel(16);
-            *self.hints.lock().unwrap() = Some(tx);
+            self.hints.lock().unwrap().push(tx);
             Ok(rx)
         })
     }
@@ -153,6 +157,8 @@ impl Industry for FakeIndustry {
 #[derive(Default)]
 pub struct Script {
     answers: Mutex<VecDeque<Answer>>,
+    /// When set, every call waits for it first: a turn held in flight.
+    pub gate: Mutex<Option<Arc<tokio::sync::Notify>>>,
     pub asked: Mutex<Vec<Vec<Value>>>,
     pub offered: Mutex<Vec<Vec<String>>>,
 }
@@ -200,6 +206,10 @@ impl Model for Script {
         tools: &'a [Value],
     ) -> Fut<'a, Result<Answer, Failure>> {
         Box::pin(async move {
+            let gate = self.gate.lock().unwrap().clone();
+            if let Some(g) = gate {
+                g.notified().await;
+            }
             self.asked.lock().unwrap().push(messages.to_vec());
             self.offered.lock().unwrap().push(
                 tools
@@ -280,6 +290,11 @@ pub fn places() -> obeya::decide::Places {
 
 impl World {
     pub fn new() -> World {
+        World::with_site(site())
+    }
+
+    /// An Obeya with `site` instead of the usual one.
+    pub fn with_site(site: Site) -> World {
         let dir = TestDir::new();
         let stores = Arc::new(Stores::open(&dir.path().join("state")).unwrap());
         let industry = Arc::new(FakeIndustry::default());
@@ -288,7 +303,7 @@ impl World {
         let c = Arc::clone(&clock);
         let memory = Arc::new(LocalMemory::new(Arc::clone(&stores)));
         let app = App::new(
-            site(),
+            site,
             industry.clone(),
             model.clone(),
             memory,

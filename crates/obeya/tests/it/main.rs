@@ -12,6 +12,7 @@ mod memory;
 mod plain;
 mod privacy;
 mod related;
+mod robust;
 mod serve;
 mod store;
 mod turn;

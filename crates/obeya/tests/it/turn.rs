@@ -57,7 +57,7 @@ async fn three_rounds_at_most_and_the_last_offers_only_what_is_left_for_the_pers
             && offered[2].contains(&"offer_choices".to_owned())
     );
     let l = lines(&w, &c, &cid).await;
-    assert_eq!(l.last().unwrap()["who"], "note");
+    assert_eq!(l.last().unwrap()["failed"], true);
 }
 
 #[tokio::test]
@@ -119,16 +119,78 @@ async fn a_frozen_ticket_gets_no_hold_button() {
 }
 
 #[tokio::test]
-async fn a_failed_model_leaves_a_note_and_an_empty_answer_too() {
+async fn a_failed_model_leaves_one_line_that_offers_to_try_again() {
     let w = World::new();
     let c = w.sign_in("alice").await;
     let cid = chat_with(&w, &c, "Hello there").await;
     let l = lines(&w, &c, &cid).await;
-    assert_eq!(l.last().unwrap()["who"], "note");
+    // The chat as it was, the person's message kept, and one line more.
+    assert_eq!(l.len(), 2, "{l:?}");
     assert_eq!(
-        l.last().unwrap()["text"],
+        (&l[0]["who"], &l[0]["text"]),
+        (&json!("person"), &json!("Hello there"))
+    );
+    let last = &l[1];
+    assert_eq!(last["who"], "helper");
+    assert_eq!(last["failed"], true);
+    assert_eq!(
+        last["text"],
         "The helper could not answer just now. Try again soon."
     );
+    assert_eq!(last["choices"]["offer"], true);
+    assert_eq!(last["choices"]["items"][0]["label"], "Try again");
+    assert!(last["choices"]["items"][0].get("action").is_none());
+    // An offer is not a decision waiting for the person.
+    let state = w
+        .call(Method::GET, &format!("{F}/state"), None, Some(&c))
+        .await;
+    let me = state.body["chats"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|x| x["cid"] == json!(cid))
+        .unwrap()
+        .clone();
+    assert_eq!(
+        (&me["busy"], &me["waiting"]),
+        (&json!(false), &json!(false))
+    );
+
+    // Trying again answers the chat as it stands, without the failed line.
+    w.model.says("Hello. The work stands well.");
+    let version = w
+        .call(Method::GET, &format!("{F}/chats/{cid}"), None, Some(&c))
+        .await
+        .body["chat"]["version"]
+        .clone();
+    let r = w
+        .call(
+            Method::POST,
+            &format!("{F}/chats/{cid}/choose"),
+            Some(json!({"seq": last["seq"], "choice": "c1", "version": version})),
+            Some(&c),
+        )
+        .await;
+    assert_eq!(r.status, 202, "{}", r.text);
+    w.app.settled().await;
+    let l = lines(&w, &c, &cid).await;
+    assert_eq!(l.len(), 3);
+    assert_eq!(l[1]["choices"]["chosen"], "c1");
+    assert_eq!(l[2]["text"], "Hello. The work stands well.");
+    let asked = w.model.asked.lock().unwrap().clone();
+    let last_ask = asked.last().unwrap();
+    assert!(
+        !last_ask.iter().any(|m| m["content"]
+            .as_str()
+            .is_some_and(|t| t.contains("could not answer"))),
+        "{last_ask:?}"
+    );
+}
+
+#[tokio::test]
+async fn an_empty_answer_is_a_failed_turn_too() {
+    let w = World::new();
+    let c = w.sign_in("alice").await;
     w.model.push(Answer {
         text: None,
         calls: vec![],
@@ -136,7 +198,9 @@ async fn a_failed_model_leaves_a_note_and_an_empty_answer_too() {
         cut: false,
     });
     let cid = chat_with(&w, &c, "Hello again").await;
-    assert_eq!(lines(&w, &c, &cid).await.last().unwrap()["who"], "note");
+    let l = lines(&w, &c, &cid).await;
+    assert_eq!(l.len(), 2);
+    assert_eq!(l[1]["failed"], true);
 }
 
 #[tokio::test]
