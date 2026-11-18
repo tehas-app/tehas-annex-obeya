@@ -264,21 +264,17 @@ async fn factory(
                     ),
                 );
             }
-            let at = body["at"].as_u64().unwrap_or(0);
-            let r = pass(
-                app,
-                who,
-                f,
-                Method::POST,
-                "releases/move",
-                // The board the drag was made on, so a move that lands after
-                // someone else's is refused rather than made elsewhere.
-                Some(match body["basis"].as_str() {
-                    Some(b) => json!({"pin": body["pin"], "to": to, "at": at, "basis": b}),
-                    None => json!({"pin": body["pin"], "to": to, "at": at}),
-                }),
-            )
-            .await;
+            let mut ask = json!({"pin": body["pin"], "to": to});
+            // No place given is the end of the release, as industry takes it.
+            if let Some(at) = body["at"].as_u64() {
+                ask["at"] = json!(at);
+            }
+            // The board the drag was made on, so a move that lands after
+            // someone else's is refused rather than made elsewhere.
+            if let Some(b) = body["basis"].as_str() {
+                ask["basis"] = json!(b);
+            }
+            let r = pass(app, who, f, Method::POST, "releases/move", Some(ask)).await;
             if r.status() == StatusCode::OK {
                 app.hub.to_factory(f, json!({"kind": "releases"}));
             }

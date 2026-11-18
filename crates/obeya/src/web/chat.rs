@@ -638,7 +638,8 @@ pub(super) async fn choose(
             press(app, who, factory, n, &action["act"], Some(cid)).await?;
         }
         "move" => {
-            let body = json!({"pin": action["pin"], "to": action["to"], "at": 0});
+            // Another release, at its end: the place in it is the board's.
+            let body = json!({"pin": action["pin"], "to": action["to"]});
             let a = crate::industry::post(
                 &*app.industry,
                 &who.industry,

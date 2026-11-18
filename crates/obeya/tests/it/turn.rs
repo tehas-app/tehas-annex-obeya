@@ -286,3 +286,53 @@ async fn every_helper_is_given_the_decided_voice() {
         assert!(system.contains(words), "{words}");
     }
 }
+
+#[tokio::test]
+async fn a_move_the_helper_proposes_goes_to_the_end_of_the_release() {
+    // As a release picked on the ticket: the place in the release is the
+    // board's, so the move does not jump the tickets already there.
+    let w = World::new();
+    let c = w.sign_in("alice").await;
+    w.call(Method::GET, &format!("{F}/tickets"), None, Some(&c))
+        .await;
+    w.industry.set(
+        Method::POST,
+        "/obeya/f/acme/releases/move",
+        200,
+        json!({"ok": true, "said": "#457 is in the next release."}),
+    );
+    w.model.push(calls(
+        "",
+        &[("propose_move", json!({"number": 457, "to": "next"}))],
+    ));
+    w.model.says("It can go in the next release.");
+    let cid = chat_with(&w, &c, "Move the console work up").await;
+    let l = lines(&w, &c, &cid).await;
+    let last = l.last().unwrap();
+    let item = last["choices"]["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|i| i["label"] == "Move it to the next release")
+        .unwrap()
+        .clone();
+    let version = w
+        .call(Method::GET, &format!("{F}/chats/{cid}"), None, Some(&c))
+        .await
+        .body["chat"]["version"]
+        .clone();
+    let r = w
+        .call(
+            Method::POST,
+            &format!("{F}/chats/{cid}/choose"),
+            Some(json!({"seq": last["seq"], "choice": item["id"], "version": version})),
+            Some(&c),
+        )
+        .await;
+    assert_eq!(r.status, 202, "{}", r.text);
+    let sent = w.industry.calls("/obeya/f/acme/releases/move");
+    assert_eq!(
+        sent.last().unwrap().body,
+        Some(json!({"pin": {"issue": 457}, "to": "next"}))
+    );
+}
