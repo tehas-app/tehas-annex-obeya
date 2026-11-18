@@ -333,3 +333,15 @@ fn the_millwrights_actions_are_told_once_each() {
     assert_eq!(decide::millwright_news(&again, &told).len(), 1);
     assert!(decide::millwright_news(&json!({}), &BTreeSet::new()).is_empty());
 }
+
+#[test]
+fn names_are_listed_as_a_sentence_lists_them() {
+    let n = |xs: &[&str]| xs.iter().map(|x| (*x).to_owned()).collect::<Vec<_>>();
+    assert_eq!(decide::listed(&n(&[])), "");
+    assert_eq!(decide::listed(&n(&["#450"])), "#450");
+    assert_eq!(decide::listed(&n(&["#450", "#452"])), "#450 and #452");
+    assert_eq!(
+        decide::listed(&n(&["#450", "#452", "#453"])),
+        "#450, #452 and #453"
+    );
+}

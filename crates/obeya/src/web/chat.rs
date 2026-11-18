@@ -836,7 +836,7 @@ fn refill(app: &Arc<App>, factory: &str, data: &Value) {
         } else {
             format!(", {release},")
         },
-        named.join(" and ")
+        decide::listed(&named)
     );
     let mut told = BTreeSet::new();
     for n in &tickets {

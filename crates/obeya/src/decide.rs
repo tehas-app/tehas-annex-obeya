@@ -720,6 +720,15 @@ pub fn millwright_news(view: &Value, told: &BTreeSet<String>) -> Vec<(String, St
         .collect()
 }
 
+/// Names as a sentence lists them: "#1", "#1 and #2", "#1, #2 and #3".
+pub fn listed(names: &[String]) -> String {
+    match names {
+        [] => String::new(),
+        [one] => one.clone(),
+        [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
+    }
+}
+
 /// Where a filed ticket went, as the helper says it.
 pub fn filed_where(slot: &str, release: &str, epic: Option<(u64, &str)>) -> String {
     match (epic, slot) {
