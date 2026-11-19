@@ -57,8 +57,10 @@ def fail(why):
 
 
 def check_tag(tag):
-    if not re.fullmatch(r"v\d+\.\d+\.\d+", tag):
-        fail(f"{tag!r} is not a release tag like v0.32.0")
+    # A prerelease is signed and published as a release is, so it may be
+    # pinned: the factories run tehas's betas before 1.0.
+    if not re.fullmatch(r"v\d+\.\d+\.\d+(-(alpha|beta|rc)\.\d+)?", tag):
+        fail(f"{tag!r} is not a release tag like v1.0.0 or v1.0.0-beta.7")
 
 
 def tarball(tag):

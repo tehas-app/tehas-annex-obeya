@@ -11,7 +11,7 @@ assumptions, listed under "Assumed, for the owner to confirm" at the end.
   dashboard's header does: the tehas logo (`favicon.svg`), the logotype
   (`tehas-logotype.svg`) and "OBEYA" as the product tag in small capitals.
   The page title is "Tehas obeya". Obeya vendors the tehas files itself,
-  by a pull step with a manifest, pinned at v0.32.0, the newest stable
+  by a pull step with a manifest, pinned at v1.0.0-beta.7, the newest stable
   release with the logotype (assumed, A20); never by hand.
   Obeya is the Toyota "big room" where people see how the
   work stands, talk it through and decide where it goes. It sits beside
@@ -348,7 +348,7 @@ and the prototype. The spec gives the reason for each.
   item opens in the dock, which shows "Open in a full page".
 - A19. Bridge notes link through the workshop to `/f/<f>/t/<n>`, and come
   from ticket state only.
-- A20. The look: vendored tehas files at v0.32.0; `obeya-` in front of
+- A20. The look: vendored tehas files at v1.0.0-beta.7; `obeya-` in front of
   every class, id, data attribute and custom property Obeya adds; the
   prototype and the oracle renamed in the same pull request; cascade
   layers.
@@ -374,6 +374,11 @@ and the prototype. The spec gives the reason for each.
   or `https`. On a real factory the link waits for a tehas release with
   `previews` in `tehas status --json` (tehas#2507, merged); until then the
   line says only "#431 is ready to merge."
+
+- The vendored tehas files move to v1.0.0-beta.7, the release koala's
+  factories run, for tehas's new wordmark (tehas#2494); the pull step takes
+  tehas's signed prerelease tags. The prototype's inline wordmark is the
+  same file. Owner, 2026-11-19.
 
 ## As built, for the owner to confirm
 
