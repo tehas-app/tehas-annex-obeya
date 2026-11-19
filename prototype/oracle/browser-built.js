@@ -169,6 +169,35 @@ for (const vp of VIEWPORTS) {
     await ctx.close();
   }
 
+  // Focus the first time a part loaded later opens, with its render module
+  // slow to come: the part says it is busy until it is drawn.
+  {
+    const { ctx, p } = await open(vp);
+    await p.route(/\.render\.js$/, async (r) => { if (!/obeya-(topbar|side|chat|composer|parts)\./.test(r.request().url())) await wait(400); await r.continue(); });
+    await p.goto(base + "/t/431"); await wait(SETTLE + 500);
+    await p.focus("#obeya-tasks-btn"); await p.keyboard.press("Enter"); await wait(1200);
+    const mega = await p.evaluate(() => !!document.activeElement?.closest("#obeya-mega"));
+    check(`${vp.name}: Tasks opened by keyboard the first time puts focus in the menu`, mega);
+    await p.keyboard.press("Escape"); await wait(300);
+    /** @type {string[]} */
+    const said = [];
+    await p.click(".obeya-topic-open");
+    for (let i = 0; i < 20; i++) {
+      said.push(await p.evaluate(() => { const d = /** @type {HTMLElement} */ (document.querySelector("#obeya-sheet")); return d.getAttribute("aria-busy") + "/" + !!d.querySelector(".obeya-close"); }));
+      await wait(50);
+    }
+    await wait(500);
+    const sheet = await p.evaluate(() => /** @type {HTMLElement} */ (document.activeElement).matches("#obeya-sheet .obeya-close"));
+    check(`${vp.name}: the ticket view the first time says it is busy until drawn (${[...new Set(said)].join(" ")})`, !said.includes("false/false"));
+    check(`${vp.name}: the ticket view the first time puts focus on its close`, sheet);
+    await p.keyboard.press("Escape"); await wait(300);
+    await p.click("#obeya-tasks-btn"); await wait(600);
+    await p.click("#obeya-mega >> text=View all tasks"); await wait(1500);
+    const list = await p.evaluate(() => ({ id: document.activeElement?.id, inside: !!document.activeElement?.closest("dialog#obeya-list[open]") }));
+    check(`${vp.name}: a list the first time puts focus on its filter (${JSON.stringify(list)})`, list.inside && list.id === "obeya-list-filter");
+    await ctx.close();
+  }
+
   // Back and forward: a chat opened from the list, and the ticket view over a chat.
   {
     const { ctx, p } = await open(vp);

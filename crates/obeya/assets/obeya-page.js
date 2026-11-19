@@ -92,8 +92,16 @@ function start({ window: w, document: d, fetch }) {
   const loaded = {};
   /** @type {Set<string>} */
   const ready = new Set();
+  // A part is ready once its island has drawn.
+  /** @param {keyof typeof LATER} name @returns {Promise<void>} */
+  const drawn = (name) => new Promise((r) => {
+    const e = d.querySelector("obeya-" + (name === "milestones" ? "board" : name)), done = () => !e || e.hasAttribute("data-tehas-mounted");
+    if (done()) return r();
+    const o = new w.MutationObserver(() => { if (done()) { o.disconnect(); r(); } });
+    o.observe(/** @type {Element} */ (e), { attributes: true, attributeFilter: ["data-tehas-mounted"] });
+  });
   /** @param {keyof typeof LATER} name */
-  const need = (name) => (loaded[name] ||= Promise.all([LATER[name](), hear()]).then(() => {
+  const need = (name) => (loaded[name] ||= Promise.all([LATER[name](), hear()]).then(() => drawn(name)).then(() => {
     if (!alive) return;
     ready.add(name);
     busyMarks();
