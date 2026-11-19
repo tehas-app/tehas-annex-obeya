@@ -8,6 +8,7 @@
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { JSDOM, VirtualConsole } from "jsdom";
+import { waits } from "./poll.js";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const SERVER = process.env.OBEYA_BASE_URL.replace(/\/$/, "");
@@ -25,7 +26,24 @@ export async function load(route = "/") {
   const vc = new VirtualConsole();
   vc.on("jsdomError", (e) => errors.push(e.message));
   let dom = null, page = null;
-  const get = (url, init = {}) => fetch(new URL(url, SERVER), { ...init, headers: { ...(init.headers || {}), origin: SERVER } });
+  // What the page has asked and heard, for p.quiet: the calls still out,
+  // and when the last call came back or the live stream last said something.
+  let out = 0, heard = Date.now();
+  const get = async (url, init = {}) => {
+    const live = /x-ndjson/.test(String((init.headers || {}).accept || ""));
+    if (!live) out++;
+    try {
+      const r = await fetch(new URL(url, SERVER), { ...init, headers: { ...(init.headers || {}), origin: SERVER } });
+      if (!live || !r.body) {
+        await r.clone().arrayBuffer().catch(() => {});
+        return r;
+      }
+      const told = new TransformStream({ transform(chunk, c) { heard = Date.now(); c.enqueue(chunk); } });
+      return new Response(r.body.pipeThrough(told), { status: r.status, statusText: r.statusText, headers: r.headers });
+    } finally {
+      if (!live) { out--; heard = Date.now(); }
+    }
+  };
   const boot = async (url) => {
     if (page) page.stop();
     if (dom) dom.window.close();
@@ -56,12 +74,14 @@ export async function load(route = "/") {
   const p = {
     get w() { return dom.window; },
     get d() { return dom.window.document; },
+    get heard() { return out ? Date.now() : heard; },
     errors,
     copied,
     wait: (ms) => new Promise((r) => setTimeout(r, ms)),
     all: (sel) => [...p.d.querySelectorAll(sel)],
     byText: (sel, text) => p.all(sel).find((e) => e.textContent.includes(text)),
-    say(text) {
+    async say(text) {
+      await p.quiet();
       p.d.getElementById("obeya-box").value = text;
       p.d.getElementById("obeya-compose").dispatchEvent(new p.w.Event("submit", { cancelable: true }));
     },
@@ -70,21 +90,16 @@ export async function load(route = "/") {
       b.value = text; b.setSelectionRange(text.length, text.length);
       b.dispatchEvent(new p.w.Event("input"));
     },
-    async search(word) {
-      const q = p.d.getElementById("obeya-q");
-      q.value = word; q.dispatchEvent(new p.w.Event("input"));
-      await p.wait(450);
-      return p.all("#obeya-results .obeya-hit");
-    },
     route() {
       const l = p.w.location, at = l.pathname.startsWith(BASE) ? l.pathname.slice(BASE.length) : l.pathname;
       return (at || "/") + l.search + l.hash;
     },
-    goto(r) { return boot(SERVER + BASE + r); },
-    reload() { return boot(p.w.location.href); },
+    async goto(r) { await boot(SERVER + BASE + r); await p.drawn(); },
+    async reload() { await boot(p.w.location.href); await p.drawn(); },
     back() { p.w.history.back(); },
     forward() { p.w.history.forward(); },
     close() { if (page) page.stop(); dom.window.close(); },
   };
+  Object.assign(p, waits(p));
   return p;
 }

@@ -15,6 +15,7 @@ import http from "node:http";
 import net from "node:net";
 import path from "node:path";
 import { JSDOM, VirtualConsole } from "jsdom";
+import { until } from "./poll.js";
 import { ROOT, binary, scratch, run } from "./serve-built.js";
 
 const { ObeyaPage } = await import(path.join(ROOT, "crates", "obeya", "assets", "obeya-page.js"));
@@ -139,7 +140,8 @@ async function open(url) {
     },
   });
   page = ObeyaPage.start({ window: dom.window, document: dom.window.document, fetch: get });
-  await wait(600);
+  // Drawn once it has read its state, or found it must ask for a sign-in.
+  await until(() => dom.window.document.body.getAttribute("aria-busy") === "false");
 }
 /** The message the landing site's pop-up posts. */
 function post(origin, source, data) {
@@ -152,13 +154,13 @@ const signInButton = () => [...d().querySelectorAll(".obeya-signed-out button")]
 
 try {
   await open(OBEYA + "/f/acme-web/t/431");
-  const card = d().querySelector(".obeya-signed-out");
+  const card = await until(() => signInButton() && d().querySelector(".obeya-signed-out"));
   check("with no session the page asks for a sign-in", !!card && /Sign in to carry on/.test(card.textContent) && /Your chats are kept/.test(card.textContent) && !!signInButton());
   check("it says that its chats are kept once", !!card && card.textContent.split("Your chats are kept").length === 2);
   check("the page keeps its address", dom.window.location.pathname === "/f/acme-web/t/431");
 
   signInButton().click();
-  await wait(50);
+  await until(() => opened);
   const asked = opened && new URL(opened.url);
   challenge = asked && asked.searchParams.get("challenge");
   check("the landing site's sign-in opens in a pop-up", !!asked && asked.origin === landing && asked.pathname === "/auth/frame" && opened.name === "obeya-sign-in");
@@ -170,7 +172,7 @@ try {
   check("a code from another origin or window is not taken", seen.take.length === 0);
 
   post(landing, popup, { code: "code-1" });
-  await wait(1200);
+  await until(() => seen.take.length && !d().querySelector(".obeya-signed-out") && /#431/.test(d().querySelector("#obeya-topic")?.textContent || ""));
   check("the code is traded once, with the verifier of the challenge", seen.take.length === 1);
   const set = setCookies.find((s) => s.startsWith("obeya_session="));
   check("Obeya keeps its own session in an HttpOnly cookie", !!set && /HttpOnly/i.test(set) && /SameSite=Lax/i.test(set) && /Path=\//.test(set));
@@ -179,7 +181,7 @@ try {
   check("every call carried the key and the landing site's host", seen.keyless === 0 && seen.wrongHost === 0);
 
   await open(OBEYA + "/f/acme-web/");
-  check("a reload keeps the session", !d().querySelector(".obeya-signed-out") && /, @alice\.$/.test(d().querySelector(".obeya-hello h1").textContent));
+  check("a reload keeps the session", await until(() => !d().querySelector(".obeya-signed-out") && /, @alice\.$/.test(d().querySelector(".obeya-hello h1").textContent)));
   check("the foot names industry's release", d().querySelector("body > .foot").textContent === "tehas industry v0.36.1");
 
   const out = await get("/api/signout", { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });

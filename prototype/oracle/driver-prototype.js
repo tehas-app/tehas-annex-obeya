@@ -7,6 +7,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { JSDOM, VirtualConsole } from "jsdom";
+import { waits } from "./poll.js";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const PAGE = fs.readFileSync(path.join(HERE, "..", "index.html"), "utf8");
@@ -60,7 +61,8 @@ export async function load(route = "/") {
     wait: (ms) => new Promise((r) => setTimeout(r, ms)),
     all: (sel) => [...p.d.querySelectorAll(sel)],
     byText: (sel, text) => p.all(sel).find((e) => e.textContent.includes(text)),
-    say(text) {
+    async say(text) {
+      await p.quiet();
       p.d.getElementById("obeya-box").value = text;
       p.d.getElementById("obeya-compose").dispatchEvent(new p.w.Event("submit", { cancelable: true }));
     },
@@ -69,19 +71,14 @@ export async function load(route = "/") {
       b.value = text; b.setSelectionRange(text.length, text.length);
       b.dispatchEvent(new p.w.Event("input"));
     },
-    async search(word) {
-      const q = p.d.getElementById("obeya-q");
-      q.value = word; q.dispatchEvent(new p.w.Event("input"));
-      await p.wait(450);
-      return p.all("#obeya-results .obeya-hit");
-    },
     // The route the address names now, in the built page's form.
     route() { const h = p.w.location.hash; return h.startsWith("#/") ? h.slice(1) : "/"; },
-    goto(r) { boot(BASE + "#" + r); },
-    reload() { boot(p.w.location.href); },
+    goto(r) { boot(BASE + "#" + r); return p.drawn(); },
+    reload() { boot(p.w.location.href); return p.drawn(); },
     back() { p.w.history.back(); },
     forward() { p.w.history.forward(); },
     close() { dom.window.close(); },
   };
+  Object.assign(p, waits(p));
   return p;
 }
