@@ -4,7 +4,7 @@ Date: 2026-11-18. Status: proposal for the owner, with the decisions in
 `decisions.md` and the details in `specs/2026-11-18-obeya.md`. Built on
 branches in tehas, tehas-industry and here, none merged yet
 (`handover.md`). Where an assumption (A1 to A21) or a call made while
-building (B1 to B12, both in `decisions.md`) changed this page, it is
+building (B1 to B16, both in `decisions.md`) changed this page, it is
 named.
 
 Obeya is a pluggable piece. A factory works the same with it or without it,

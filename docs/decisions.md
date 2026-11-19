@@ -114,7 +114,9 @@ assumptions, listed under "Assumed, for the owner to confirm" at the end.
   sub-ticket or keep it as one ticket.
 - Nothing is filed until the person presses "File N tickets" (the wizard
   spec's anti-goal holds). One press files the parent and every
-  ticked sub-ticket, linked as sub-issues.
+  ticked sub-ticket, linked as sub-issues. Into an existing epic, the
+  sub-tickets join the epic as its parts and no parent is filed, as the
+  prototype's `fileDraft` has it (B13).
 
 ## The assistant
 
@@ -357,7 +359,7 @@ gives the reason for each.
 - B2. `build.rs` puts the pages into the binary, and `scripts/tehas.py`
   pulls the vendored tehas files. No `cargo xtask`.
 - B3. The pages are over the budget of 40 KB of script and 30 KB of style
-  for the first view: 95502 and 47934 bytes, with the later parts loaded on
+  for the first view: 96432 and 48043 bytes, with the later parts loaded on
   first use and a ceiling in `assets/pages.max` that only a person raises.
 - B4. The refill is done by industry's milestones pass, as the App, once
   per completed release; the millwright's chat gets a note, and Obeya
@@ -379,14 +381,21 @@ gives the reason for each.
 - B11. A chat added to a ticket's logbook keeps its newest lines that fit
   in one comment, and says the earlier ones are left out.
 - B12. A hold the helper proposes shows its reason on the button.
+- B13. Sub-tickets filed into an existing epic join it, with no parent of
+  their own. This was open; rule 1 decides it, as the prototype's
+  `fileDraft` adds them to the epic's parts.
+- B14. The page state says whether the factory can be read; when it
+  cannot, tickets and releases say so and presses to industry are off,
+  while chats and a failed line's Try again stay usable.
+- B15. A ticket frozen only by its epic keeps every press but hold,
+  release, moves and move to the front.
+- B16. The first view fetches only itself: its own modules, the picked
+  business rules, and each part's stylesheet by its hashed name.
 
 ## Open, for the owner
 
 Found while building; each needs the owner's word. The handover gives a
 recommendation for each.
 
-- Filing a ticket with sub-tickets into an existing epic: the parent
-  becomes an epic of its own in industry's queue, so the epic no longer
-  ships as one. The prototype adds the sub-tickets to the epic itself.
 - A chat id from a shared command: the prototype names whose chat it is;
   the spec and the build say only that chats are one-to-one.
