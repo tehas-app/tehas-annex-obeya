@@ -18,6 +18,27 @@ What is left is the owner's: the signing key, the tags, and the deploy
 ("Before a first deploy" below). The sections after it describe the
 branches as they were reviewed; they are kept for the record.
 
+## Branch solid-ui: Solid 2 on the tehas kit (0.2 Kiinteä Kärppä)
+
+Date: 2026-11-19. Not merged; it cannot be until the kit is repinned.
+
+- The islands are drawn in Solid 2 on the tehas kit (kit 1, tehas branch
+  `solid-ui`): element, pure model and `.render.js` per island, one kit
+  page store for the person's state (`obeya-page.state.js`). The page
+  runs under `script-src 'self'`, with no import map.
+- `vendor/tehas/` is a development pull of tehas commit
+  `0377f3d8f7bb9157ebf26fb5105c1b5e710cf8ed` (`scripts/tehas.py pull-dev`).
+  The gate refuses it on purpose: run `scripts/tehas.py pull v1.1.0` (or
+  the first signed tag that holds kit 1) before this merges or is tagged.
+- `pages.max` was raised in its own commit, for the owner to confirm. The
+  chat, the ticket view and the board are over tehas's 12288 bytes for an
+  island's three files.
+- `AGENTS.md` still says "No framework"; that line is the owner's to
+  change for the Solid decision.
+- The server reads, the live stream and the presses still go through the
+  controller's own client (`obeya-api.js`, `obeya-live.js`, `obeya-acts.js`),
+  not through the kit's `feed.js` or Solid's `action`.
+
 ## In short
 
 - The spec (`docs/specs/2026-11-18-obeya.md`) describes Obeya as built.
