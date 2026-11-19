@@ -890,9 +890,9 @@ pub fn press_label(kind: &str, said: Option<&str>) -> String {
         ("retry", _) => "Try again".to_owned(),
         ("top", _) => "Move to the front".to_owned(),
         ("hold", _) => "Hold".to_owned(),
-        ("release", _) => "Release the hold".to_owned(),
+        ("release", _) => "Lift the hold".to_owned(),
         ("plan", _) => "Ask for a plan".to_owned(),
-        ("refine", _) => "Refine it".to_owned(),
+        ("refine", _) => "Refine".to_owned(),
         _ => "Answer".to_owned(),
     }
 }

@@ -87,8 +87,8 @@ pub fn schemas() -> Vec<Value> {
             object(
                 json!({"number": {"type": "integer"},
                        "kind": {"type": "string", "enum": decide::PRESS_KINDS},
-                       "reason": {"type": "string"},
-                       "choice": {"type": "string"}}),
+                       "reason": {"type": "string", "description": "Only for a hold: one plain sentence, shown on the button and posted on the ticket. Other presses carry no words."},
+                       "choice": {"type": "string", "description": "Only for an answer: one of the question's choices, word for word."}}),
                 &["number", "kind"],
             ),
         ),

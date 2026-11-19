@@ -443,6 +443,9 @@ fn words() {
         decide::press_label("hold", Some("Waiting for the vendor")),
         "Hold, saying: Waiting for the vendor"
     );
+    // The helper's buttons read as the ticket view's own presses.
+    assert_eq!(decide::press_label("refine", None), "Refine");
+    assert_eq!(decide::press_label("release", None), "Lift the hold");
     assert!(decide::frozen_refuses("hold") && !decide::frozen_refuses("retry"));
 }
 
