@@ -51,6 +51,11 @@ export function mount(host, { emit }) {
       m.append(ch);
     }
     if (v.text) m.append(md(v.html, "obeya-md"));
+    if (v.try) {
+      const ps = m.querySelectorAll(".obeya-md p"), a = el("a", "obeya-try", v.try.host);
+      a.href = v.try.url; a.target = "_blank"; a.rel = "noopener noreferrer";
+      (ps[ps.length - 1] || m).append(" Try it: ", a);
+    }
     copies(m, v.status ? "" : v.text);
     row.append(face("obeya-face"), m);
     wrap.append(row);

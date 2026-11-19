@@ -1428,3 +1428,134 @@ async fn the_millwrights_action_reaches_the_chat_without_opening_the_ticket() {
         .count();
     assert_eq!(told, 1);
 }
+
+/// A22: a ticket ready to merge says so in its chats, with where to try it
+/// once its preview serves: each address once while it stays ready.
+#[tokio::test]
+async fn a_ticket_ready_to_merge_says_where_to_try_it() {
+    let (w, c) = signed_in().await;
+    w.model.says("It is being built.");
+    let r = w
+        .call(Method::GET, &format!("{F}/t/440"), None, Some(&c))
+        .await;
+    let cid = r.body["chat"]["cid"].as_str().unwrap().to_owned();
+    w.app.settled().await;
+    let read = |kind: &str, preview: Value| {
+        let mut t = crate::common::tickets();
+        for row in t["tickets"].as_array_mut().unwrap() {
+            if row["issue"] == 440 {
+                row["state"]["kind"] = json!(kind);
+                row["preview"] = preview.clone();
+            }
+        }
+        w.industry.set(Method::GET, "/obeya/f/acme/tickets", 200, t);
+    };
+    let statuses = |got: &Value| -> Vec<Value> {
+        got["lines"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|l| l["who"] == "status")
+            .cloned()
+            .collect()
+    };
+    let serving = |url: &str| json!({"url": url, "state": "serving"});
+    w.call(
+        Method::POST,
+        &format!("{F}/chats/{cid}/read"),
+        Some(json!({})),
+        Some(&c),
+    )
+    .await;
+
+    // Ready to merge, the preview still building: the line has no link.
+    read("in_review", json!({"url": null, "state": "building"}));
+    w.call(Method::GET, &format!("{F}/tickets"), None, Some(&c))
+        .await;
+    w.app.settled().await;
+    let got = chat(&w, &c, &cid).await;
+    let s = statuses(&got);
+    assert_eq!(s.len(), 1);
+    assert_eq!(s[0]["text"], "#440 is ready to merge.");
+    assert!(s[0]["status"]["try"].is_null());
+    assert_eq!(got["chat"]["unread"], "Review");
+    w.call(
+        Method::POST,
+        &format!("{F}/chats/{cid}/read"),
+        Some(json!({})),
+        Some(&c),
+    )
+    .await;
+
+    // The preview comes up: one line with the link, the chat unread again.
+    read("in_review", serving("https://uat-470.acme.tehas/"));
+    w.call(Method::GET, &format!("{F}/tickets"), None, Some(&c))
+        .await;
+    let got = chat(&w, &c, &cid).await;
+    let s = statuses(&got);
+    assert_eq!(s.len(), 2);
+    assert_eq!(
+        s[1]["text"],
+        "#440 is ready to merge. Try it: uat-470.acme.tehas"
+    );
+    assert_eq!(
+        s[1]["status"]["try"],
+        json!({"url": "https://uat-470.acme.tehas/", "host": "uat-470.acme.tehas"})
+    );
+    assert_eq!(got["chat"]["unread"], "Review");
+
+    // Refreshed at the same address: not told again.
+    read("in_review", json!({"url": null, "state": "building"}));
+    w.call(Method::GET, &format!("{F}/tickets"), None, Some(&c))
+        .await;
+    read("in_review", serving("https://uat-470.acme.tehas/"));
+    w.call(Method::GET, &format!("{F}/tickets"), None, Some(&c))
+        .await;
+    assert_eq!(statuses(&chat(&w, &c, &cid).await).len(), 2);
+
+    // An address that is not a web address is no link, and nothing is told.
+    read("in_review", serving("javascript:alert(1)"));
+    w.call(Method::GET, &format!("{F}/tickets"), None, Some(&c))
+        .await;
+    assert_eq!(statuses(&chat(&w, &c, &cid).await).len(), 2);
+
+    // A new pull request at a new address is told.
+    read("in_review", serving("http://uat-471.acme.tehas:8080/"));
+    w.call(Method::GET, &format!("{F}/tickets"), None, Some(&c))
+        .await;
+    let s = statuses(&chat(&w, &c, &cid).await);
+    assert_eq!(s.len(), 3);
+    assert_eq!(
+        s[2]["text"],
+        "#440 is ready to merge. Try it: uat-471.acme.tehas:8080"
+    );
+
+    // The ticket view says where to try it while it is ready.
+    let mut v = crate::common::view(440, "in_review", "Waiting for a merge", json!([]));
+    v["preview"] = serving("https://uat-471.acme.tehas/");
+    w.industry
+        .set(Method::GET, "/obeya/f/acme/ticket/440", 200, v);
+    let r = w
+        .call(Method::GET, &format!("{F}/t/440/view"), None, Some(&c))
+        .await;
+    assert_eq!(r.body["tryIt"]["url"], "https://uat-471.acme.tehas/");
+    assert!(r.body.get("preview").is_none());
+
+    // Back to building and ready again with the preview up: the stage line
+    // carries the link, even at an address told before.
+    read("running", Value::Null);
+    w.call(Method::GET, &format!("{F}/tickets"), None, Some(&c))
+        .await;
+    w.app.settled().await;
+    read("in_review", serving("http://uat-471.acme.tehas:8080/"));
+    w.call(Method::GET, &format!("{F}/tickets"), None, Some(&c))
+        .await;
+    w.app.settled().await;
+    let s = statuses(&chat(&w, &c, &cid).await);
+    assert_eq!(s.len(), 5);
+    assert_eq!(
+        s[4]["text"],
+        "#440 is ready to merge. Try it: uat-471.acme.tehas:8080"
+    );
+    assert_eq!(s[4]["status"]["toName"], "Review");
+}

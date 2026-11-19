@@ -41,9 +41,13 @@
 # press that files a draft counts only what it files, a chat whose
 # sub-tickets joined an epic is about the epic, and the millwright's
 # options show only where the person's comment would count (B10). The first
-# view by 412 bytes of script, the parts by 17 to 86 bytes each.
-page obeya 96844 48043
-total obeya 189664 80242
+# view by 412 bytes of script, the parts by 17 to 86 bytes each. Raised
+# again, for the owner to confirm, for A22: a ticket ready to merge says
+# where to try it, as a link in its status line and "Try it" in the ticket
+# view, from an address checked to be http or https. The first view by
+# 1132 bytes of script, the ticket view by 246.
+page obeya 97976 48043
+total obeya 191042 80242
 lazy account 4046
 lazy acts 23128
 lazy board 21437
@@ -54,4 +58,4 @@ lazy list 15289
 lazy mega 15410
 lazy search 7297
 lazy signin 5062
-lazy ticket 19060
+lazy ticket 19306

@@ -109,6 +109,14 @@ const RELEASES: [(&str, &str, &str, u64); 3] = [
 ];
 
 const URGENT: [u64; 3] = [440, 435, 455];
+/// The tickets whose pull request has a preview up, and its address: the
+/// prototype's `PREVIEWS` (A22). The other ticket the news makes ready to
+/// merge, #427, has none.
+const PREVIEWS: [(u64, &str); 3] = [
+    (424, "https://uat-454.acme.tehas/"),
+    (435, "https://uat-465.acme.tehas/"),
+    (440, "https://uat-470.acme.tehas/"),
+];
 /// Tickets the fixture's person filed.
 const ALICES: [u64; 7] = [418, 431, 425, 427, 412, 421, 436];
 
@@ -244,6 +252,44 @@ impl State {
         }
     }
 
+    /// The preview of the ticket's pull request, as industry reports it:
+    /// none once it is merged.
+    fn preview(n: u64, i: &Item) -> Value {
+        PREVIEWS
+            .iter()
+            .find(|(k, _)| *k == n && i.state != "ship")
+            .map_or(
+                Value::Null,
+                |(_, url)| json!({"url": url, "state": decide::PREVIEW_UP}),
+            )
+    }
+
+    /// Ticket `n`'s pull request, as the prototype numbers it.
+    fn pull(n: u64) -> String {
+        format!("https://example.com/acme/acme-web/pull/{}", n + 30)
+    }
+
+    /// Where the work stands, as industry's view has it, for a ticket ready
+    /// to merge: its stages and the link to its pull request. Other stages
+    /// leave it to the page.
+    fn progress(n: u64, i: &Item) -> Value {
+        if i.state != "review" {
+            return Value::Null;
+        }
+        let stage = |key: &str, name: &str, mark: &str, fact: &str| json!({"key": key, "name": name, "mark": mark, "fact": {"text": fact}});
+        json!({
+            "stages": [
+                stage("proto", "Prototype", "skip", "none"), stage("line", "In line", "done", ""),
+                stage("plan", "Planning", "done", ""), stage("prod", "Production", "done", ""),
+                stage("review", "Review", "wait", "waits on a person"), stage("ship", "Shipped", "todo", ""),
+            ],
+            "detail": {"at": 4, "tone": "review", "ask": true, "ticks": null, "rows": [
+                [{"kind": "what", "text": "Waiting for a person to merge"}],
+                [{"kind": "link", "pre": "", "href": Self::pull(n), "text": format!("Pull request #{}", n + 30), "post": ""}],
+            ]},
+        })
+    }
+
     fn row(&self, n: u64, i: &Item) -> Value {
         let kind = kind_of(&i.state);
         let labels: Vec<&str> = if URGENT.contains(&n) {
@@ -269,6 +315,7 @@ impl State {
             "hold": null, "waits": [], "epic": epic, "isEpic": i.epic, "parts": i.parts,
             "release": release, "queue": null, "place": null, "labels": labels,
             "urgent": decide::urgent(kind, &labels_owned), "pinned": false, "asked": n == ASKED && self.asking,
+            "preview": Self::preview(n, i),
         })
     }
 
@@ -574,8 +621,8 @@ impl State {
             "lock": if frozen { json!("The factory is working on it. Comments wait until it stops.") } else { Value::Null },
             "waits": null, "question": question, "actions": actions, "chat": [], "logbook": logbook,
             "assistant": {"on": false, "thinking": false},
-            "progress": null, "text": self.body_of(n, i), "walk": {"may_withdraw": false, "may_change": true},
-            "millwright": self.millwright(n),
+            "progress": Self::progress(n, i), "text": self.body_of(n, i), "walk": {"may_withdraw": false, "may_change": true},
+            "millwright": self.millwright(n), "preview": Self::preview(n, i),
         }))
     }
 

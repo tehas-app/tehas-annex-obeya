@@ -1,7 +1,7 @@
 // The chat's model: its header, the ticket's progress and each line as it
 // is drawn, Markdown already rendered (escaped) by the one renderer. Pure.
 import { render } from "./obeya-markdown.js";
-import { CHANGE, DOWN, fileLabel, minor, ms } from "./obeya-text.js";
+import { CHANGE, DOWN, fileLabel, minor, ms, tryIt } from "./obeya-text.js";
 import { refs, ticketOf } from "./obeya-store.js";
 import { stages } from "./obeya-progress.js";
 
@@ -52,8 +52,13 @@ export function model(s, _p, now) {
     const d = l.at ? day(l.at, now) : "Today";
     if (prev && d !== prev) v.day = d;
     prev = d;
+    // A status line is plain words, as the prototype's. Ready to merge, the
+    // host it ends with is drawn as the link to try it (A22).
+    const t = l.who === "status" && l.status ? tryIt(l.status.try) : null, tail = t ? " Try it: " + t.host : "";
+    const text = tail && l.text.endsWith(tail) ? l.text.slice(0, -tail.length) : l.text;
+    if (text !== l.text) v.try = t;
     if (l.who === "note") v.html = render(l.text, R).replace(/^<p>|<\/p>$/g, "");
-    else v.html = render(l.text, { ...R, cmd: l.who === "person" });
+    else v.html = render(text, l.who === "status" ? {} : { ...R, cmd: l.who === "person" });
     v.text = l.text;
     if (l.files && l.files.length) v.files = l.files.map((f) => ({ name: f.name, size: f.size, kind: f.kind }));
     if (l.queued) v.queued = l.queued;

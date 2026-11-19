@@ -75,6 +75,169 @@ fn changes_are_only_of_stage_names() {
     assert!(decide::changes(&[], &now).is_empty());
 }
 
+fn preview(url: Option<&str>, state: &str) -> obeya::answers::Preview {
+    obeya::answers::Preview {
+        url: url.map(str::to_owned),
+        state: state.to_owned(),
+    }
+}
+
+fn link(url: &str) -> decide::TryIt {
+    decide::try_it(Some(&preview(Some(url), "serving"))).unwrap()
+}
+
+#[test]
+fn a_link_to_try_is_only_a_serving_preview_at_a_web_address() {
+    let up = preview(Some("https://uat-512.acme.tehas/"), "serving");
+    assert_eq!(
+        decide::try_it(Some(&up)),
+        Some(decide::TryIt {
+            url: "https://uat-512.acme.tehas/".into(),
+            host: "uat-512.acme.tehas".into()
+        })
+    );
+    // As reported: http stays http, a port is part of the host shown.
+    assert_eq!(
+        link("http://Preview.Example:8443/a?b#c").host,
+        "preview.example:8443"
+    );
+    assert_eq!(link("https://[::1]:9000/").host, "[::1]:9000");
+    // No preview, not serving, or no address: no link.
+    assert_eq!(decide::try_it(None), None);
+    assert_eq!(
+        decide::try_it(Some(&preview(Some("https://a.example/"), "building"))),
+        None
+    );
+    assert_eq!(decide::try_it(Some(&preview(None, "serving"))), None);
+    for bad in [
+        "",
+        "uat-512.acme.tehas",
+        "//uat-512.acme.tehas/",
+        "ftp://uat.example/",
+        "javascript:alert(1)",
+        "https://",
+        "https:///path",
+        "https://user@uat.example/",
+        "https://uat.example/a b",
+        "https://uat.example/\"x",
+        "https://uat.example/<x>",
+        "https://uat.example\\x/",
+        "https://uat.example/`",
+        "https://-uat.example/",
+        "https://uat..example/",
+        "https://uat.example:/",
+        "https://uat.example:99999999/",
+        "https://uat_1.example/",
+        "https://[zz]/",
+    ] {
+        assert_eq!(decide::web_host(bad), None, "{bad}");
+    }
+}
+
+#[test]
+fn a_ticket_ready_to_merge_says_so_and_where_to_try_it() {
+    assert_eq!(
+        decide::said("in_review", 431, "alice"),
+        "#431 is ready to merge."
+    );
+    assert_eq!(decide::ready_said(431, None), "#431 is ready to merge.");
+    assert_eq!(
+        decide::ready_said(431, Some(&link("https://uat-512.acme.tehas/"))),
+        "#431 is ready to merge. Try it: uat-512.acme.tehas"
+    );
+    for words in [
+        decide::ready_said(431, Some(&link("https://uat-512.acme.tehas/"))),
+        decide::said("in_review", 431, "alice"),
+    ] {
+        assert!(
+            !words.contains("UAT") && !words.to_lowercase().contains("preview"),
+            "{words}"
+        );
+    }
+    assert!(decide::is_ready("in_review"));
+    assert!(
+        !decide::is_ready("not_ready") && !decide::is_ready("running") && !decide::is_ready("done")
+    );
+}
+
+#[test]
+fn a_preview_is_told_when_it_comes_up_on_a_ready_ticket() {
+    let (mut before, _) = decide::tickets_from(&tickets(), &crate::common::places()).unwrap();
+    let at =
+        |list: &mut Vec<decide::Ticket>, n: u64| list.iter_mut().position(|t| t.n == n).unwrap();
+    let k = at(&mut before, 440);
+    before[k].kind = "in_review".into();
+    let mut now = before.clone();
+    // Nothing changed: nothing to tell.
+    assert!(decide::previews_up(&before, &now).is_empty());
+    // The preview came up while it was ready.
+    now[k].try_it = Some(link("https://uat-470.acme.tehas/"));
+    assert_eq!(
+        decide::previews_up(&before, &now),
+        vec![(440, link("https://uat-470.acme.tehas/"))]
+    );
+    // The same address again: not new between these reads.
+    let same = now.clone();
+    assert!(decide::previews_up(&same, &now).is_empty());
+    // A new pull request with a new address is.
+    let mut newer = now.clone();
+    newer[k].try_it = Some(link("https://uat-471.acme.tehas/"));
+    assert_eq!(decide::previews_up(&now, &newer).len(), 1);
+    // Reaching the ready stage is told by the stage line, not here; a
+    // ticket not ready is never told; the first read tells nothing.
+    let mut building = before.clone();
+    building[k].kind = "running".into();
+    assert!(decide::previews_up(&building, &now).is_empty());
+    let mut not_ready = now.clone();
+    not_ready[k].kind = "running".into();
+    assert!(decide::previews_up(&before, &not_ready).is_empty());
+    assert!(decide::previews_up(&[], &now).is_empty());
+    // Gone down: nothing to tell.
+    assert!(decide::previews_up(&now, &before).is_empty());
+}
+
+#[test]
+fn each_address_is_told_once_while_the_ticket_stays_ready() {
+    let a = link("https://uat-470.acme.tehas/");
+    let b = link("https://uat-471.acme.tehas/");
+    let stage = |n: u64, to: &str, url: Option<&str>| {
+        let mut s = json!({"status": {"n": n, "from": "build", "to": to}});
+        if let Some(u) = url {
+            s["status"]["try"] = json!({"url": u, "host": "h"});
+        }
+        s
+    };
+    let up = |n: u64, url: &str| json!({"status": {"n": n, "from": "review", "to": "review", "previewUp": true, "try": {"url": url, "host": "h"}}});
+    // Told when it became ready, with the link: a refreshed preview at the
+    // same address is not told again; a new pull request's is.
+    let lines = vec![
+        stage(440, "review", Some(&a.url)),
+        json!({"queued": "waiting"}),
+    ];
+    let told = decide::told_since_ready(&lines, 440);
+    assert_eq!(told, std::slice::from_ref(&a.url));
+    assert!(!decide::tell_try(&a, &told));
+    assert!(decide::tell_try(&b, &told));
+    // Became ready with no preview, then it came up: told once.
+    let mut lines = vec![stage(440, "review", None)];
+    assert!(decide::tell_try(&a, &decide::told_since_ready(&lines, 440)));
+    lines.push(up(440, &a.url));
+    lines.push(up(427, &b.url));
+    assert!(!decide::tell_try(
+        &a,
+        &decide::told_since_ready(&lines, 440)
+    ));
+    assert!(decide::tell_try(&b, &decide::told_since_ready(&lines, 440)));
+    // Left the ready stage and came back: told again.
+    let lines = vec![
+        stage(440, "review", Some(&a.url)),
+        stage(440, "build", None),
+        stage(440, "review", None),
+    ];
+    assert!(decide::tell_try(&a, &decide::told_since_ready(&lines, 440)));
+    assert!(decide::told_since_ready(&[], 440).is_empty());
+}
+
 #[test]
 fn chat_ids_have_a_letter_and_no_look_alikes() {
     // A source that gives digits first: the id is made again until it has a letter.

@@ -686,8 +686,8 @@ impl App {
     }
 
     /// Reads the factory's tickets from industry as `session`, keeps them,
-    /// and tells what changed: the pages, and the chats about a ticket
-    /// whose stage moved.
+    /// and tells what changed: the pages, the chats about a ticket whose
+    /// stage moved, and those about a ready ticket whose preview came up.
     pub async fn refresh(self: &Arc<Self>, factory: &str, session: &str) -> Result<Cache, Down> {
         // Where each ticket is comes from the releases: the list names only
         // the version of its milestone.
@@ -711,15 +711,18 @@ impl App {
             generated,
             at: self.now(),
         };
-        let (changes, changed) = {
+        let (changes, previews, changed) = {
             let mut cache = self.tickets.lock().unwrap_or_else(|e| e.into_inner());
             let old = cache.get(factory);
             let changes = old
                 .map(|o| decide::changes(&o.list, &fresh.list))
                 .unwrap_or_default();
+            let previews = old
+                .map(|o| decide::previews_up(&o.list, &fresh.list))
+                .unwrap_or_default();
             let changed = old.is_none_or(|o| o.list != fresh.list);
             cache.insert(factory.to_owned(), fresh.clone());
-            (changes, changed)
+            (changes, previews, changed)
         };
         if changed {
             self.hub.to_factory(
@@ -738,6 +741,9 @@ impl App {
                     chat::millwright_round(&app, &factory, &session, n).await;
                 });
             }
+        }
+        for (n, link) in previews {
+            chat::preview_up(self, factory, n, &link);
         }
         Ok(fresh)
     }

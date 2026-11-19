@@ -245,3 +245,32 @@ test("the factory cannot be read: tickets and releases say so, presses are off, 
   const up = chat(state({ cur }), {}, NOW);
   assert.deepEqual(up.lines.map((l) => l.choices.items[0].enabled), [true, true, true]);
 });
+
+test("chat and ticket: a ticket ready to merge offers where to try it, only at a web address (A22)", () => {
+  const ready = (n, text, t) => ({ seq: n, at: NOW, who: "status", text, status: { n: 424, from: "build", to: "review", by: "factory", try: t } });
+  const lines = [ready(1, "#424 is ready to merge. Try it: uat-454.acme.tehas", { url: "https://uat-454.acme.tehas/", host: "uat-454.acme.tehas" }),
+    ready(2, "#424 is ready to merge.", undefined),
+    ready(3, "#424 is ready to merge. Try it: x.test", { url: "javascript:alert(1)", host: "x.test" }),
+    ready(4, "#424 is ready to merge. Try it: other.test", { url: "https://uat-454.acme.tehas/", host: "uat-454.acme.tehas" })];
+  const m = chat(state({ cur: { cid: "c1", n: 424, chat: C("c1", "Charts read in dark", "ticket", 424), lines, missing: false, loading: false, found: null } }), {}, NOW);
+  assert.deepEqual(m.lines[0].try, { url: "https://uat-454.acme.tehas/", host: "uat-454.acme.tehas" });
+  assert.doesNotMatch(m.lines[0].html, /Try it/);
+  assert.match(m.lines[0].html, /is ready to merge\.<\/p>$/);
+  // No preview, an address that is not a web address, or words that do not
+  // end with its host: no link, the words as they are.
+  for (const k of [1, 2, 3]) assert.equal(m.lines[k].try, undefined);
+  assert.match(m.lines[2].html, /Try it: x\.test/);
+  const view = { issue: 424, title: "Charts read in dark", text: "", stage: "review", frozen: false, actions: [], logbook: [], tryIt: { url: "http://uat-454.acme.tehas:8080/", host: "uat-454.acme.tehas:8080" } };
+  const s = state({ sheet: { kind: "ticket" }, view, cur: { cid: "c1", n: 424, chat: C("c1", "Charts", "ticket", 424), lines: [], missing: false, loading: false, found: null } });
+  assert.deepEqual(ticket(s, {}, NOW).tryIt, view.tryIt);
+  assert.equal(ticket({ ...s, view: { ...view, stage: "build" } }, {}, NOW).tryIt, null);
+  assert.equal(ticket({ ...s, view: { ...view, tryIt: { url: "data:text/html,x", host: "x" } } }, {}, NOW).tryIt, null);
+  assert.equal(ticket({ ...s, view: { ...view, tryIt: null } }, {}, NOW).tryIt, null);
+});
+
+test("ticket: the list's place to try it stands in until the view is read again (A22)", () => {
+  const at = { url: "https://uat-454.acme.tehas/", host: "uat-454.acme.tehas" };
+  const view = { issue: 424, title: "Charts read in dark", text: "", stage: "review", frozen: false, actions: [], logbook: [], tryIt: null };
+  const s = state({ tickets: tickets.map((t) => (t.n === 424 ? { ...t, tryIt: at } : t)), sheet: { kind: "ticket" }, view, cur: { cid: "c1", n: 424, chat: C("c1", "Charts", "ticket", 424), lines: [], missing: false, loading: false, found: null } });
+  assert.deepEqual(ticket(s, {}, NOW).tryIt, at);
+});

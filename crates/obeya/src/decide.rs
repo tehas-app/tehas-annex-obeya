@@ -8,7 +8,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use crate::related;
 
@@ -110,9 +110,7 @@ pub fn said(kind: &str, n: u64, login: &str) -> String {
         "running" | "refreshing" => {
             format!("The plan for #{n} is agreed, and building has started.")
         }
-        "in_review" => {
-            format!("#{n} is built and ready for review. A person checks it and merges it next.")
-        }
+        "in_review" => format!("#{n} is ready to merge."),
         "done" => format!("#{n} is finished and merged."),
         "needs_person" => format!("#{n} has paused. Nothing is broken; ask for details."),
         "question" => format!("#{n} has a question for @{login}."),
@@ -147,6 +145,8 @@ pub struct Ticket {
     pub release: Option<String>,
     pub hold: Option<Hold>,
     pub asked: bool,
+    /// Where to try the change, while its pull request's preview is up.
+    pub try_it: Option<TryIt>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -252,6 +252,7 @@ pub fn tickets_from(
             release: places.of(r.issue, r.release.as_deref()),
             hold: r.hold.map(|h| Hold { reason: h.reason }),
             asked: r.asked,
+            try_it: try_it(r.preview.as_ref()),
             title: r.title,
             url: r.url.unwrap_or_default(),
             author: r.author.unwrap_or_default().to_lowercase(),
@@ -303,6 +304,153 @@ pub fn changes(before: &[Ticket], now: &[Ticket]) -> Vec<(u64, String, String)> 
                 .then(|| (t.n, old.to_owned(), t.kind.clone()))
         })
         .collect()
+}
+
+// ---------------------------------------------------------- ready to try
+
+/// The factory's word for a preview that is up and serving.
+pub const PREVIEW_UP: &str = "serving";
+
+/// Where to try a ticket's change (A22): the address the factory reported
+/// for its pull request's preview, and its host, which the line shows.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TryIt {
+    pub url: String,
+    pub host: String,
+}
+
+/// The link to try a change, from the preview the factory reports: only
+/// while the preview is up, and only an absolute `http` or `https` address
+/// with a plain host. Anything else is no link (rule 4); an address is never
+/// made from a pattern.
+pub fn try_it(preview: Option<&crate::answers::Preview>) -> Option<TryIt> {
+    let p = preview?;
+    if p.state != PREVIEW_UP {
+        return None;
+    }
+    let url = p.url.as_deref()?;
+    let host = web_host(url)?;
+    Some(TryIt {
+        url: url.to_owned(),
+        host,
+    })
+}
+
+/// The host (with its port, if any) of an absolute `http` or `https`
+/// address, lowercased; None for any other address. No user part, no space,
+/// quote, angle bracket, backslash or backtick anywhere, and a host of
+/// letters, digits, dots and dashes, or an address in brackets.
+pub fn web_host(url: &str) -> Option<String> {
+    let lower = url.to_ascii_lowercase();
+    let rest = lower
+        .strip_prefix("https://")
+        .or_else(|| lower.strip_prefix("http://"))?;
+    if url
+        .chars()
+        .any(|c| c.is_whitespace() || c.is_control() || "\"'<>\\`".contains(c))
+    {
+        return None;
+    }
+    let end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
+    let authority = &rest[..end];
+    let (host, port) = if let Some(after) = authority.strip_prefix('[') {
+        let close = after.find(']')?;
+        let inner = &after[..close];
+        if inner.is_empty()
+            || !inner
+                .chars()
+                .all(|c| c.is_ascii_hexdigit() || c == ':' || c == '.')
+        {
+            return None;
+        }
+        (&authority[..close + 2], &after[close + 1..])
+    } else {
+        match authority.find(':') {
+            Some(i) => (&authority[..i], &authority[i..]),
+            None => (authority, ""),
+        }
+    };
+    let plain = |h: &str| {
+        !h.is_empty()
+            && h.split('.').all(|label| {
+                !label.is_empty()
+                    && !label.starts_with('-')
+                    && !label.ends_with('-')
+                    && label.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
+            })
+    };
+    if !host.starts_with('[') && !plain(host) {
+        return None;
+    }
+    if !port.is_empty() {
+        let digits = port.strip_prefix(':')?;
+        if digits.is_empty() || digits.len() > 5 || !digits.chars().all(|c| c.is_ascii_digit()) {
+            return None;
+        }
+    }
+    Some(authority.to_owned())
+}
+
+/// What a chat is told when ticket `n` is ready to merge: the stage line,
+/// and where to try it when its preview is up.
+pub fn ready_said(n: u64, try_it: Option<&TryIt>) -> String {
+    match try_it {
+        Some(t) => format!("#{n} is ready to merge. Try it: {}", t.host),
+        None => format!("#{n} is ready to merge."),
+    }
+}
+
+/// Whether `kind` is the ready stage: built, its pull request waiting for
+/// review and merge ("Ready to merge" on the board).
+pub fn is_ready(kind: &str) -> bool {
+    kind == "in_review"
+}
+
+/// Tickets that stayed ready between two reads and now have a place to try
+/// them they did not have before: a preview that came up, or a new address.
+/// The first read tells nothing; a ticket that has just reached the ready
+/// stage is told by its stage line ([`changes`]).
+pub fn previews_up(before: &[Ticket], now: &[Ticket]) -> Vec<(u64, TryIt)> {
+    let was: BTreeMap<u64, &Ticket> = before.iter().map(|t| (t.n, t)).collect();
+    now.iter()
+        .filter_map(|t| {
+            let old = was.get(&t.n)?;
+            let link = t.try_it.as_ref()?;
+            let fresh = is_ready(&old.kind)
+                && is_ready(&t.kind)
+                && old.try_it.as_ref().is_none_or(|o| o.url != link.url);
+            fresh.then(|| (t.n, link.clone()))
+        })
+        .collect()
+}
+
+/// The addresses a chat was told to try ticket `n` at since the ticket last
+/// reached the ready stage, from the chat's lines' data, newest first. The
+/// search goes back over the lines told for a preview that came up
+/// (`previewUp`) and ends at the last stage line about `n`: once a ticket
+/// leaves the ready stage and comes back, it is told again.
+pub fn told_since_ready(lines: &[Value], n: u64) -> Vec<String> {
+    let mut told = Vec::new();
+    for data in lines.iter().rev() {
+        let s = &data["status"];
+        if s["n"].as_u64() != Some(n) {
+            continue;
+        }
+        if let Some(url) = s["try"]["url"].as_str() {
+            told.push(url.to_owned());
+        }
+        if s["previewUp"] != json!(true) {
+            break;
+        }
+    }
+    told
+}
+
+/// Whether a chat about a ready ticket is told to try it at `link`: once
+/// per address, so a preview refreshed at the same address is not told
+/// again, and a new pull request at a new address is.
+pub fn tell_try(link: &TryIt, told: &[String]) -> bool {
+    !told.contains(&link.url)
 }
 
 // ------------------------------------------------------------- chat ids

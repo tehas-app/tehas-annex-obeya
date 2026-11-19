@@ -74,5 +74,15 @@ export function segs(ts) {
     ["obeya-s-queue", by(["queue"]), "in line"], ["obeya-s-stop", by(["stop"]), "waiting on someone"]];
 }
 
+/**
+ * Where to try a change (A22), as the server gives it: only an absolute http
+ * or https address, else no link.
+ * @param {any} t @returns {{ url: string, host: string } | null}
+ */
+export function tryIt(t) {
+  if (!t || typeof t.url !== "string" || typeof t.host !== "string" || !t.host) return null;
+  try { return /^https?:$/.test(new URL(t.url).protocol) ? { url: t.url, host: t.host } : null; } catch { return null; }
+}
+
 /** Where a command comes from. @param {any} c @param {string} login */
 export const source = (c, login) => (c.builtin ? "built in" : !c.by || c.by === login ? (c.shared ? "yours, shared" : "yours") : "from @" + c.by + (c.cid ? " · chat #" + c.cid : ""));

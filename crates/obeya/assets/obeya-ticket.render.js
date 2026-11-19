@@ -103,6 +103,7 @@ export function mount(host, { emit }) {
           row.append(b);
         }
         if (m.pr) { const pr = el("a", "obeya-btn obeya-primary", "Open the pull request"); pr.href = m.pr; pr.target = "_blank"; pr.rel = "noopener noreferrer"; row.append(pr); }
+        if (m.tryIt) { const a = el("a", "obeya-btn obeya-try", "Try it"); a.href = m.tryIt.url; a.target = "_blank"; a.rel = "noopener noreferrer"; row.append(a); }
         if (m.frozen) row.append(frozen(m.n, m.frozen, "in its chat"));
         else if (m.release) {
           const sel = el("select", "obeya-t-rel"), lab = el("label", "obeya-t-rel-l");

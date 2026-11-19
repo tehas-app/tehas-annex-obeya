@@ -143,7 +143,12 @@ fn every_answer_reads_as_its_type() {
     assert!(a.ok);
     let m: answers::Placed = answers::read(&body("move.json")).unwrap();
     assert!(m.ok && m.said.starts_with("#431"));
-    for name in ["ticket.json", "ticket.running.json", "act.json"] {
+    for name in [
+        "ticket.json",
+        "ticket.running.json",
+        "ticket.ready.json",
+        "act.json",
+    ] {
         let v: answers::View =
             answers::read(&body(name)).unwrap_or_else(|| panic!("{name} is not a view"));
         assert!(decide::stage(&v.state.kind).is_some(), "{name}");
@@ -204,7 +209,7 @@ fn the_tickets_read_with_their_epics_and_their_releases_in_obeyas_words() {
     let (list, at) = decide::tickets_from(&body("tickets.json"), &places).unwrap();
     assert_eq!(at.as_deref(), Some("2026-11-18T12:00:00Z"));
     let by: BTreeMap<u64, decide::Ticket> = list.into_iter().map(|t| (t.n, t)).collect();
-    assert_eq!(by.len(), 5, "every ticket is read");
+    assert_eq!(by.len(), 6, "every ticket is read");
     assert_eq!(by[&407].epic, Some(405));
     assert_eq!(by[&406].epic, Some(405));
     assert!(by[&405].is_epic);
@@ -218,6 +223,17 @@ fn the_tickets_read_with_their_epics_and_their_releases_in_obeyas_words() {
     assert_eq!(by[&432].release.as_deref(), Some("backlog"));
     assert!(by[&432].urgent);
     assert!(by[&431].asked);
+    // 433 is ready to merge with its preview serving: the place to try it
+    // (A22). The others report none.
+    assert_eq!(by[&433].stage, Some(Stage::Review));
+    let link = by[&433].try_it.as_ref().expect("433 can be tried");
+    assert_eq!(link.url, "https://uat-512.acme.example/");
+    assert_eq!(link.host, "uat-512.acme.example");
+    assert!(
+        by.values()
+            .filter(|t| t.n != 433)
+            .all(|t| t.try_it.is_none())
+    );
     assert_eq!(by[&406].stage, Some(Stage::Build));
     // 406 is built, so its epic and the epic's other part are frozen.
     assert!(by[&406].frozen && by[&405].frozen && by[&407].frozen);
@@ -384,6 +400,7 @@ fn route(method: &Method, path: &str) -> Option<&'static str> {
         ("GET", _, Some("queue")) => "queue.json",
         ("GET", _, Some("ticket/431")) => "ticket.json",
         ("GET", _, Some("ticket/406")) => "ticket.running.json",
+        ("GET", _, Some("ticket/433")) => "ticket.ready.json",
         ("GET", _, Some("ticket/999")) => "ticket.missing.json",
         ("GET", _, Some("gone")) => "error.session.json",
         ("GET", _, Some("keyless")) => "error.key.json",
@@ -620,10 +637,20 @@ async fn obeya_works_on_industrys_answers_end_to_end() {
     assert_eq!(b["moved"], 1);
     let (status, b, _) = call(&app, Method::GET, &format!("{api}/t/431/view"), None, c).await;
     assert_eq!(status, 200, "{b}");
-    assert_eq!(b["stage"], "queue");
+    assert_eq!(b["stage"], "stop");
     assert_eq!(
         b["millwright"]["ask"]["question"],
         "Per account or per address?"
+    );
+    assert!(b["tryIt"].is_null() && b.get("preview").is_none());
+    // Ready to merge with its preview serving: the view says where to try
+    // it, in place of industry's preview (A22).
+    let (status, b, _) = call(&app, Method::GET, &format!("{api}/t/433/view"), None, c).await;
+    assert_eq!(status, 200, "{b}");
+    assert_eq!(b["stage"], "review");
+    assert_eq!(
+        b["tryIt"],
+        json!({"url": "https://uat-512.acme.example/", "host": "uat-512.acme.example"})
     );
 
     let (status, b, _) = call(

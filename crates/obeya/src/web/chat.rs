@@ -14,7 +14,7 @@ use serde_json::{Value, json};
 use super::{App, Out, Who, error};
 use crate::decide;
 use crate::industry::{Down, Hint};
-use crate::store::Line;
+use crate::store::{Line, Person};
 use crate::tools::{self, NOT_SHARED};
 use crate::turn::{self, Mode};
 
@@ -473,11 +473,17 @@ pub(super) async fn millwright_round(app: &Arc<App>, factory: &str, session: &st
 }
 
 /// The page's view of a ticket from industry: its answer with Obeya's
-/// stage and frozen added.
+/// stage and frozen added, and where to try it in place of the preview:
+/// only while it is ready to merge and its preview is up (A22).
 pub(super) fn with_stage(app: &App, factory: &str, n: u64, view: &Value) -> Value {
     let mut v = view.clone();
     crate::plain::view(&mut v);
     let kind = v["state"]["kind"].as_str().unwrap_or("").to_owned();
+    if let Some(o) = v.as_object_mut() {
+        let preview = o.remove("preview").and_then(|p| crate::answers::read(&p));
+        let link = decide::try_it(preview.as_ref()).filter(|_| decide::is_ready(&kind));
+        o.insert("tryIt".to_owned(), json!(link));
+    }
     if v.is_object() {
         v["stage"] = json!(decide::stage(&kind));
         let frozen = app
@@ -798,17 +804,11 @@ pub(super) async fn choose(
     Ok(go)
 }
 
-/// Ticket `n` moved from `from` to `to`: a status line in each chat about
-/// it, which comes to the top, marked unread. A ticket chat with comments
-/// kept while it was frozen gets them answered.
-pub(super) fn status_change(app: &Arc<App>, factory: &str, n: u64, from: &str, to: &str) {
-    let by = if app.pressed_lately(factory, n) {
-        "person"
-    } else {
-        "factory"
-    };
-    let title = app.ticket(factory, n).map(|t| t.title).unwrap_or_default();
+/// Each chat about ticket `n`, once each: the person's login, their store
+/// and the chat's id, and whether it is the ticket's own chat.
+fn chats_about(app: &App, factory: &str, n: u64) -> Vec<(String, Arc<Person>, String, bool)> {
     let mut seen = BTreeSet::new();
+    let mut out = Vec::new();
     for (key, cid) in app.stores.watchers(factory, n) {
         if !seen.insert((key.clone(), cid.clone())) {
             continue;
@@ -823,25 +823,84 @@ pub(super) fn status_change(app: &Arc<App>, factory: &str, n: u64, from: &str, t
             continue;
         };
         let direct = chat.kind == "ticket" && chat.ticket == Some(n);
-        let said = decide::said(to, n, &login);
-        let text = if direct || title.is_empty() {
-            said
+        out.push((login, p, cid, direct));
+    }
+    out
+}
+
+/// What a status line says in a chat: a chat that is not the ticket's own
+/// names its title first.
+fn headed(direct: bool, title: &str, said: String) -> String {
+    if direct || title.is_empty() {
+        said
+    } else {
+        format!("{title}: {said}")
+    }
+}
+
+/// A status line in one of `login`'s chats, which comes to the top, marked
+/// unread with `unread`. False when it could not be kept.
+fn tell_status(
+    app: &App,
+    factory: &str,
+    at: (&str, &Person, &str),
+    text: &str,
+    data: Value,
+    unread: &str,
+) -> bool {
+    let (login, p, cid) = at;
+    if app
+        .append(login, factory, cid, "status", text, data)
+        .is_err()
+    {
+        return false;
+    }
+    let _ = p.set_unread(cid, Some(unread));
+    app.send_chat(login, factory, cid);
+    app.send_needs(login, factory);
+    true
+}
+
+/// Ticket `n` moved from `from` to `to`: a status line in each chat about
+/// it, which comes to the top, marked unread. A ticket ready to merge says
+/// where to try it, when its preview is up (A22). A ticket chat with
+/// comments kept while it was frozen gets them answered.
+pub(super) fn status_change(app: &Arc<App>, factory: &str, n: u64, from: &str, to: &str) {
+    let by = if app.pressed_lately(factory, n) {
+        "person"
+    } else {
+        "factory"
+    };
+    let ticket = app.ticket(factory, n);
+    let title = ticket.as_ref().map(|t| t.title.clone()).unwrap_or_default();
+    let link = ticket
+        .and_then(|t| t.try_it)
+        .filter(|_| decide::is_ready(to));
+    for (login, p, cid, direct) in chats_about(app, factory, n) {
+        let said = if decide::is_ready(to) {
+            decide::ready_said(n, link.as_ref())
         } else {
-            format!("{title}: {said}")
+            decide::said(to, n, &login)
         };
-        let data = json!({"status": {
+        let mut status = json!({
             "n": n, "from": decide::stage(from), "to": decide::stage(to), "by": by,
             "fromName": decide::stage_name(from), "toName": decide::stage_name(to),
-        }});
-        if app
-            .append(&login, factory, &cid, "status", &text, data)
-            .is_err()
-        {
+        });
+        if let Some(l) = &link {
+            status["try"] = json!(l);
+        }
+        let text = headed(direct, &title, said);
+        let at = (login.as_str(), &*p, cid.as_str());
+        if !tell_status(
+            app,
+            factory,
+            at,
+            &text,
+            json!({"status": status}),
+            decide::stage_name(to),
+        ) {
             continue;
         }
-        let _ = p.set_unread(&cid, Some(decide::stage_name(to)));
-        app.send_chat(&login, factory, &cid);
-        app.send_needs(&login, factory);
         if direct && decide::own_frozen(from) && !decide::own_frozen(to) {
             let lines = p.lines(&cid).unwrap_or_default();
             let kept: Vec<Line> = lines
@@ -864,6 +923,41 @@ pub(super) fn status_change(app: &Arc<App>, factory: &str, n: u64, from: &str, t
                 turn::run(app2, l, f, c, Mode::CatchUp(texts)).await
             });
         }
+    }
+}
+
+/// Ticket `n` stayed ready to merge and its preview came up, or moved to a
+/// new address: a line in each chat about it that was not told this
+/// address since the ticket became ready (A22).
+pub(super) fn preview_up(app: &Arc<App>, factory: &str, n: u64, link: &decide::TryIt) {
+    let title = app.ticket(factory, n).map(|t| t.title).unwrap_or_default();
+    for (login, p, cid, direct) in chats_about(app, factory, n) {
+        let lines: Vec<Value> = p
+            .lines(&cid)
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|l| l.who == "status")
+            .map(|l| l.data)
+            .collect();
+        if !decide::tell_try(link, &decide::told_since_ready(&lines, n)) {
+            continue;
+        }
+        let review = decide::stage("in_review");
+        let data = json!({"status": {
+            "n": n, "from": review, "to": review, "by": "factory",
+            "fromName": decide::stage_name("in_review"), "toName": decide::stage_name("in_review"),
+            "try": link, "previewUp": true,
+        }});
+        let text = headed(direct, &title, decide::ready_said(n, Some(link)));
+        let at = (login.as_str(), &*p, cid.as_str());
+        tell_status(
+            app,
+            factory,
+            at,
+            &text,
+            data,
+            decide::stage_name("in_review"),
+        );
     }
 }
 

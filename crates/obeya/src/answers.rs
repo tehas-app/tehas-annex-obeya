@@ -21,6 +21,17 @@ where
     Option::<T>::deserialize(d)
 }
 
+/// A field that may be missing or may not read: None either way, and the
+/// rest of the answer still reads. For what an older industry or a factory
+/// with the feature off does not send.
+fn lenient<'de, D, T>(d: D) -> Result<Option<T>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: DeserializeOwned,
+{
+    Ok(read(&Value::deserialize(d)?))
+}
+
 /// `value` read as `T`, or None: what cannot be read is unreadable.
 pub fn read<T: DeserializeOwned>(value: &Value) -> Option<T> {
     T::deserialize(value).ok()
@@ -103,6 +114,20 @@ pub struct Row {
     pub urgent: bool,
     pub pinned: bool,
     pub asked: bool,
+    /// The preview of its pull request, as the factory reports it (A22).
+    /// Missing or unreadable is none: a link to try a change is never
+    /// guessed, and the row still reads.
+    #[serde(default, deserialize_with = "lenient")]
+    pub preview: Option<Preview>,
+}
+
+/// The preview of a ticket's pull request, in N3 and N6: the factory's own
+/// word for its state, and its address while it serves.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct Preview {
+    #[serde(deserialize_with = "present")]
+    pub url: Option<String>,
+    pub state: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]

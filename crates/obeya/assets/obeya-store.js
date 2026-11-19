@@ -12,7 +12,7 @@
  *   press?: any, draft?: any, status?: any, queued?: string | null, after?: number, failed?: boolean }} Line
  * @typedef {{ n: number, title: string, url: string, author: string, stage: string, kind: string, says: string, urgent: boolean,
  *   frozen: boolean, pinned: boolean, epic: number | null, isEpic: boolean, parts: number[],
- *   release: string | null, hold: any, asked: boolean }} Ticket
+ *   release: string | null, hold: any, asked: boolean, tryIt?: { url: string, host: string } | null }} Ticket
  * @typedef {{ cid: string | null, n: number | null, chat: Chat | null, lines: Line[], missing: boolean,
  *   loading: boolean, found: number | null, ref?: import("./obeya-route.js").ChatRef }} Open
  * @typedef {{
