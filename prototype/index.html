@@ -1639,7 +1639,7 @@ function ticketActions(n, c) {
   if (st === "stop") press("Try again", () => done("Try again", "build"), true);
   if (st === "approve") press("Approve", () => done("Approve", "queue"), true);
   if (st === "ask") press("Answer the question", () => { const a = ABOUT[n]; if (a) { bot(a[0], c); choices(a[1].filter(([, k]) => k != null).map(([l]) => [l, (l2) => done("answered " + l2, "plan")]), true, c); } }, true);
-  if (st === "review") { const pr = el("a", "obeya-btn obeya-primary", "Open the pull request"); pr.href = REPO.replace("/issues/", "/pull/") + (n + 30); pr.target = "_blank"; pr.rel = "noopener"; row.append(pr); }
+  if (st === "review") { const pr = el("a", "obeya-btn obeya-primary", "Open the pull request"); pr.href = REPO.replace("/issues/", "/pull/") + (n + 30); pr.target = "_blank"; pr.rel = "noopener"; row.append(pr); if (tryUrl(n)) row.append(tryLink(n, "obeya-btn obeya-try", "Try it")); }
   const ri = relIndex(n);
   if (isFrozen(n)) row.append(frozenBand(n));
   else if (st !== "ship" && ri >= 0) {
@@ -1832,6 +1832,21 @@ function draft(step, text, epic, c) {
 // link to the issue on GitHub. A draft has only its text, and says it is
 // not on GitHub yet. Sample text only.
 const REPO = "https://github.com/acme/acme-web/issues/";
+// The preview of a ticket's pull request, as the factory reports it, where
+// a pull request has one. Sample values. A ticket ready to merge offers it
+// as "Try it" only while it is up, and the address is the one reported,
+// never one made from a pattern.
+const PREVIEWS = {
+  424: { url: "https://uat-454.acme.tehas/", state: "up" },
+  435: { url: "https://uat-465.acme.tehas/", state: "up" },
+  440: { url: "https://uat-470.acme.tehas/", state: "up" },
+};
+const tryUrl = (n) => PREVIEWS[n] && PREVIEWS[n].state === "up" ? PREVIEWS[n].url : null;
+function tryLink(n, cls, text) {
+  const a = el("a", cls, text || new URL(tryUrl(n)).host);
+  a.href = tryUrl(n); a.target = "_blank"; a.rel = "noopener";
+  return a;
+}
 function hasTicket(c) { return !!(c.topic || c.ticket || c.filed); }
 const BODIES = {
   418: "<h4>What</h4><p>Rate limits need to know what they count: requests per account, or per internet address.</p><h4>Why</h4><p>#419 and #420 build on the answer.</p><h4>Done when</h4><p>The choice is written down and the limit uses it.</p>",
@@ -3560,12 +3575,13 @@ function signedOut() {
 // Status changes. The factory moves a ticket; every chat that is about it
 // hears it from the helper, in that thread: the ticket's own chat, the chat
 // that filed it, and a chat about its epic. A chat not open is marked unread
-// and comes to the top of the list.
+// and comes to the top of the list. A ticket ready to merge says so, with
+// the link to try it when its preview is up.
 const STAGE_NAME = { queue: "In line", plan: "Planning", build: "Production", review: "Review", stop: "Paused", ship: "Shipped", ask: "Waits on you", approve: "Waits on you" };
 const SAY = {
   plan: (n) => "#" + n + " is being planned. The plan will show here when it is ready.",
   build: (n) => "The plan for #" + n + " is agreed, and building has started.",
-  review: (n) => "#" + n + " is built and ready for review. A person checks it and merges it next.",
+  review: (n) => "#" + n + " is ready to merge.",
   ship: (n) => "#" + n + " is finished and merged.",
   stop: (n) => "#" + n + " has paused. Nothing is broken; ask for details.",
   ask: (n) => "#" + n + " has a question for " + AT + ".",
@@ -3587,6 +3603,8 @@ function setState(n, st) {
     ch.append(el("span", "obeya-dot"), el("s", null, STAGE_NAME[was]), document.createTextNode("\u2192 " + STAGE_NAME[st]));
     const direct = c.topic && !c.topic.epic && c.topic.n === n;
     const p = el("p", null, (direct ? "" : TICKETS[n][0] + ": ") + SAY[st](n));
+    // Ready to merge, with the preview up: the link to try it (A22).
+    if (st === "review" && tryUrl(n)) p.append(" Try it: ", tryLink(n, "obeya-try"));
     m.append(ch, p);
     row.append(face("obeya-face"), m);
     add(row, c);

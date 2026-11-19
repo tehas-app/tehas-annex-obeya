@@ -358,8 +358,14 @@ and the prototype. The spec gives the reason for each.
 - A22. When a ticket reaches the ready stage ("Ready to merge"), its chats
   get one line with the link to try it, when the factory's preview of the
   pull request is up; with no preview reported, the line has no link.
-  Decided by the owner, 2026-11-19. Not built yet: the prototype and its
-  scenario change first, with industry's `preview`, then the program.
+  Decided by the owner, 2026-11-19. The prototype has it: its sample
+  tickets carry the preview of their pull request, the sample news moves
+  #440 to ready with its preview up and #427 with none, so both lines
+  show, and the ticket view offers "Try it" beside "Open the pull
+  request". The scenario "the news: comments wait for the work, and a
+  ticket ready to merge says to try it" checks it. A preview that comes up
+  later, and telling each address once, are the spec's and not shown in
+  the prototype. Not built yet: industry's `preview`, then the program.
 
 ## As built, for the owner to confirm
 

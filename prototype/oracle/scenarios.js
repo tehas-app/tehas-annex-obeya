@@ -96,15 +96,38 @@ scenario("a ticket's chat, its view and a press", async (p, check) => {
   check("frozen while built", !!p.d.querySelector("#obeya-progress .obeya-frozen"));
 });
 
-scenario("comments on a frozen ticket wait for the work", async (p, check) => {
+// One wait for the sample news serves both: it moves #427 to ready to merge
+// with no preview, and #440, whose preview is up.
+scenario("the news: comments wait for the work, and a ticket ready to merge says to try it", async (p, check) => {
   await p.wait(100);
   p.d.getElementById("obeya-tasks-btn").click(); await p.wait(500);
   p.byText("#obeya-mega .obeya-mega-row", "#440").click(); await p.wait(1000);
   p.say("Please keep the footer small"); await p.wait(100);
   check("kept for later", !!p.d.querySelector(".obeya-msg.obeya-me.obeya-queued"));
   check("no answer yet", !p.byText(".obeya-say.obeya-bot .obeya-msg", "Comments left while it was frozen"));
+  p.d.getElementById("obeya-newchat").click(); await p.wait(100);
   await p.wait(36000); // the sample news moves #440 on
+  const row = (title) => p.byText("#obeya-chats .obeya-row", title);
+  check("the chat about a ticket ready to merge comes to the top", p.all("#obeya-chats .obeya-row")[0] === row("Footer overlaps the chat on phones"));
+  check("both chats are marked unread", !!row("Footer overlaps")?.classList.contains("obeya-unread") && !!row("Wizard keeps answers")?.classList.contains("obeya-unread"));
+  row("Footer overlaps").click(); await p.wait(100);
   check("answered when the work is done", !!p.byText(".obeya-say.obeya-bot .obeya-msg", "Comments left while it was frozen"));
+  const ready = p.byText(".obeya-say.obeya-bot .obeya-msg p", "is ready to merge");
+  const link = ready && ready.querySelector("a.obeya-try");
+  check("with its preview up, the line says to try it", !!ready && ready.textContent === "#440 is ready to merge. Try it: uat-470.acme.tehas");
+  check("the link is the preview, named by its host", !!link && link.getAttribute("href") === "https://uat-470.acme.tehas/" && link.textContent === "uat-470.acme.tehas");
+  p.d.querySelector(".obeya-topic-open").click(); await p.wait(600);
+  const tryIt = p.d.querySelector("#obeya-sheet a.obeya-try");
+  const pr = p.byText("#obeya-sheet a.obeya-btn", "Open the pull request");
+  check("the ticket view offers Try it beside the pull request", !!tryIt && !!pr && tryIt.textContent === "Try it" && tryIt.getAttribute("href") === "https://uat-470.acme.tehas/" && tryIt.parentElement === pr.parentElement);
+  p.d.querySelector("#obeya-sheet .obeya-close").click(); await p.wait(50);
+  row("Wizard keeps answers").click(); await p.wait(100);
+  const bare = p.byText(".obeya-say.obeya-bot .obeya-msg p", "is ready to merge");
+  check("with no preview, the line has no link", !!bare && bare.textContent === "#427 is ready to merge." && !bare.querySelector("a"));
+  p.d.querySelector(".obeya-topic-open").click(); await p.wait(600);
+  check("and its ticket view has no Try it", !!p.byText("#obeya-sheet a.obeya-btn", "Open the pull request") && !p.d.querySelector("#obeya-sheet a.obeya-try"));
+  const said = p.d.getElementById("obeya-stream").textContent + (ready ? ready.textContent : "");
+  check("no word of UAT or preview", !/\bUAT\b/.test(said) && !/preview/i.test(said));
 });
 
 // ---- Releases ----
