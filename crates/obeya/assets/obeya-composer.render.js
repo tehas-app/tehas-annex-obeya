@@ -15,7 +15,7 @@ export const mount = view((props, ctx) => {
   const m = useModel(model, props);
   // Words typed into the page's box before this drew its own carry over.
   const typed = /** @type {HTMLTextAreaElement | undefined} */ (ctx.first.flatMap((n) => (n instanceof Element ? [...n.querySelectorAll("textarea")] : []))[0]);
-  let carried = typed && typed.value ? { text: typed.value, at: typed.selectionStart || typed.value.length, focus: document.activeElement === typed } : null;
+  let carried = typed && typed.value ? { text: typed.value, at: typed.selectionStart || typed.value.length, focus: /** @type {any} */ (ctx).had === typed } : null;
   /** @type {{ insert: string, label: string, sub: string, src: string }[]} */
   const none = [];
   const [items, setItems] = createSignal(none);

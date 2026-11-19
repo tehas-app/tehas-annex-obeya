@@ -156,6 +156,19 @@ for (const vp of VIEWPORTS) {
     await ctx.close();
   }
 
+  // Search on a fresh page: the box keeps focus and what is typed while its
+  // results load, on a phone through the bar's toggle.
+  {
+    const { ctx, p } = await open(vp);
+    await p.goto(base + "/"); await wait(SETTLE);
+    if (vp.width < 700) await p.click("#obeya-search-toggle"); else await p.keyboard.press("/");
+    await p.keyboard.type("wiz"); await wait(600);
+    const s = await p.evaluate(() => ({ at: document.activeElement?.id, open: document.body.classList.contains("obeya-search-open"),
+      q: /** @type {HTMLInputElement} */ (document.querySelector("#obeya-q")).value }));
+    check(`${vp.name}: search on a fresh page keeps focus and what is typed (${JSON.stringify(s)})`, s.at === "obeya-q" && s.q === "wiz" && (vp.width >= 700 || s.open));
+    await ctx.close();
+  }
+
   // Back and forward: a chat opened from the list, and the ticket view over a chat.
   {
     const { ctx, p } = await open(vp);

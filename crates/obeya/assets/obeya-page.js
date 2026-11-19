@@ -445,8 +445,9 @@ function start({ window: w, document: d, fetch }) {
   q.addEventListener("input", () => query(q.value));
   q.addEventListener("focus", () => { need("search"); if (S().folded) { set({ folded: false }); write("replace"); } });
   q.addEventListener("keydown", (e) => { if (e.key === "Escape") { q.value = ""; query(""); q.blur(); } });
-  // On a narrow screen the box opens over the bar; it folds away once left empty.
-  q.addEventListener("blur", () => { if (!q.value) body.classList.remove("obeya-search-open"); });
+  // On a narrow screen the box opens over the bar; it folds away once left
+  // empty, not when search's island drawing took focus for a moment.
+  q.addEventListener("blur", () => queueMicrotask(() => { if (!q.value && d.activeElement !== q) body.classList.remove("obeya-search-open"); }));
   const user = $("obeya-user");
 
   // The dialogs follow the store; closing one by Escape takes its view out

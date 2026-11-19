@@ -94,3 +94,20 @@ export function css(name) {
   l.dataset.obeyaCss = name;
   D.head.append(l);
 }
+
+/**
+ * An island's render module, loaded so that focus outlives the mount, which
+ * empties the element: the node that had it, or the one drawn with its id,
+ * gets it back with its caret. The render sees that node as ctx.had.
+ * @param {string} tag @param {() => Promise<any>} load
+ */
+export const keepFocus = (tag, load) => () => load().then((m) => {
+  const a = /** @type {any} */ (D.activeElement), had = a && a.closest(tag) ? a : null;
+  const at = had && typeof had.selectionStart === "number" ? [had.selectionStart, had.selectionEnd] : null;
+  return { ...m, mount(/** @type {HTMLElement} */ host, /** @type {any} */ ctx) {
+    const h = m.mount(host, { ...ctx, had });
+    const to = !had || D.activeElement === had ? null : had.isConnected ? had : had.id && host.querySelector("#" + had.id);
+    if (to) { to.focus({ preventScroll: true }); try { if (at) to.setSelectionRange(at[0], at[1]); } catch (_) { /* no caret here */ } }
+    return h;
+  } };
+});
