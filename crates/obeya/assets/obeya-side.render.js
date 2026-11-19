@@ -1,6 +1,6 @@
 // Draws the side: Needs you, then the chats or the recent tickets. Rows are
 // kept by what they show, so a row that did not change is not drawn again.
-import { For, createRenderEffect, html } from "./kit/vendor/solid.js";
+import { For, createEffect, html } from "./kit/vendor/solid.js";
 import { ICON, icon, inner, num, press, useModel, viewOn } from "./obeya-parts.render.js";
 import { DOWN } from "./obeya-text.js";
 import { model } from "./obeya-side.model.js";
@@ -39,7 +39,7 @@ export const mount = viewOn((props, ctx, host) => {
   const tab = (pane, tickets, label) => html`<button type="button" role="tab" data-obeya-pane=${pane} aria-selected=${() => String(on(tickets)())}
       onClick=${() => emit("tab", { tab: tickets ? "tickets" : "chats" })}>${label}</button>`;
   // The side's own marks, which its stylesheet reads.
-  createRenderEffect(() => [m().nudge, m().needsN], ([nudge, n]) => { host.dataset.obeyaNudge = String(nudge); host.dataset.obeyaNeeds = String(n); });
+  createEffect(() => [m().nudge, m().needsN], ([nudge, n]) => { host.dataset.obeyaNudge = String(nudge); host.dataset.obeyaNeeds = String(n); });
   return html`<button class="obeya-newchat" id="obeya-newchat" type="button" onClick=${() => emit("new-chat")}><span>+</span> New chat</button>
     <section class=${() => "obeya-needs" + (m().needsN ? "" : " obeya-clear")} id="obeya-needs" aria-labelledby="obeya-needs-h">
       <h2 class="obeya-needs-head" id="obeya-needs-h">Needs you <span class="obeya-count" id="obeya-attn-n" data-obeya-n=${() => String(m().needsN)}>${() => String(m().needsN)}</span></h2>
