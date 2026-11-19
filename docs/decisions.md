@@ -348,6 +348,11 @@ and the prototype. The spec gives the reason for each.
 - A21. Markdown: one pure module, escaped first, nothing formatted inside
   inline code, bold as `strong`, ticket and chat references as links.
 
+- A22. When a ticket reaches the ready stage ("Ready to merge"), its chats
+  get one line with the link to try it, when the factory's preview of the
+  pull request is up; with no preview reported, the line has no link.
+  Decided by the owner, 2026-11-19.
+
 ## As built, for the owner to confirm
 
 Calls made while building on 2026-11-18, where the build differs from the
