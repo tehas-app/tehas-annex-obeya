@@ -159,9 +159,22 @@ mod tests {
         assert!(preloaded("obeya-boot.js") && preloaded("obeya-kit.js"));
         assert_eq!(href("obeya-boot.js"), "/assets/obeya-boot.js");
         assert!(!html.contains("importmap") && !html.contains("<script>"));
+        // The first view's islands draw at once: their render modules and
+        // the library are preloaded too, never a later part's.
+        for now in [
+            "obeya-chat.render.js",
+            "obeya-composer.render.js",
+            "obeya-side.render.js",
+            "kit/vendor/solid.js",
+            "kit/island.js",
+        ] {
+            assert!(FIRST.contains(&now) && preloaded(now), "{now}");
+        }
         for later in [
             "obeya-acts.js",
             "obeya-board.js",
+            "obeya-board.render.js",
+            "obeya-draft.render.js",
             "obeya-ticket.js",
             "obeya-signin.js",
         ] {

@@ -1,52 +1,36 @@
-// Draws the list: a table whose column heads sort it; a row opens.
-import { el, skeleton } from "./obeya-kit.js";
+// Draws the list: a table whose column heads sort it; a row opens. Closed,
+// it keeps what it last showed, as the dialog closes over it.
+import { createEffect, html } from "./kit/vendor/solid.js";
+import { view } from "./kit/parts.js";
+import { part, press, skeleton, useModel } from "./obeya-parts.render.js";
 import { DOWN } from "./obeya-text.js";
+import { model } from "./obeya-list.model.js";
 
-/** @param {HTMLElement} host @param {import("./obeya-kit.js").Ctx} ctx */
-export function mount(host, { emit }) {
-  /** @param {string} id */
-  const $ = (id) => /** @type {HTMLElement} */ (host.querySelector("#" + id));
-  const title = $("obeya-list-title"), filter = /** @type {HTMLInputElement} */ ($("obeya-list-filter")), body = $("obeya-list-body");
-  filter.addEventListener("input", () => emit("filter", { filter: filter.value }));
-  $("obeya-list-close").addEventListener("click", () => emit("close"));
-  return {
-    /** @param {any} m */
-    update(m) {
-      if (!m.open) return;
-      title.replaceChildren(m.title, el("small", null, m.sub));
-      if (filter.value !== m.filter) filter.value = m.filter;
-      if (m.down) return body.replaceChildren(el("p", "obeya-list-none", DOWN));
-      if (!m.ready) return body.replaceChildren(skeleton(8, "obeya-list-skel"));
-      if (!m.rows.length) return body.replaceChildren(el("p", "obeya-list-none", "Nothing matches that filter."));
-      const table = el("table"), thead = el("thead"), head = el("tr"), tbody = el("tbody");
-      for (const c of m.cols) {
-        const th = el("th"), b = el("button", null, c.label);
-        th.scope = "col";
-        if (c.key === m.sort) th.setAttribute("aria-sort", m.dir === "desc" ? "descending" : "ascending");
-        b.type = "button";
-        b.addEventListener("click", () => emit("sort", { sort: c.key, dir: c.key === m.sort ? (m.dir === "desc" ? "asc" : "desc") : c.dir || "asc" }));
-        th.append(b);
-        head.append(th);
-      }
-      thead.append(head);
-      for (const r of m.rows) {
-        const tr = el("tr");
-        tr.tabIndex = 0;
-        if (r.current) tr.setAttribute("aria-current", "true");
-        r.cells.forEach((/** @type {any} */ v, /** @type {number} */ i) => {
-          const td = el("td", m.cols[i].cls || null);
-          if (v && v.tag) td.append(el("span", "obeya-tag " + v.cls, v.tag));
-          else if (v && v.mark) td.append(v.mark[0], v.mark[1] ? el("mark", null, v.mark[1]) : "", v.mark[2]);
-          else td.textContent = String(v);
-          tr.append(td);
-        });
-        const go = () => emit("open", r.open);
-        tr.addEventListener("click", go);
-        tr.addEventListener("keydown", (e) => { if (e.key === "Enter") go(); });
-        tbody.append(tr);
-      }
-      table.append(thead, tbody);
-      body.replaceChildren(table);
-    },
-  };
-}
+export const mount = view((props, ctx) => {
+  const { emit } = ctx;
+  const all = useModel(model, props);
+  const m = part((prev) => (all().open || !prev ? /** @type {any} */ (all()) : prev));
+  /** @type {HTMLInputElement | null} */
+  let filter = null;
+  /** @param {any} x */
+  const table = (x) => html`<table><thead><tr>${x.cols.map((/** @type {any} */ c) => html`<th scope="col" aria-sort=${c.key === x.sort ? (x.dir === "desc" ? "descending" : "ascending") : null}><button type="button"
+      onClick=${press(() => emit("sort", { sort: c.key, dir: c.key === x.sort ? (x.dir === "desc" ? "asc" : "desc") : c.dir || "asc" }))}>${c.label}</button></th>`)}</tr></thead>
+    <tbody>${x.rows.map((/** @type {any} */ r) => html`<tr tabindex="0" aria-current=${r.current ? "true" : null} onClick=${() => emit("open", r.open)}
+      onKeyDown=${(/** @type {KeyboardEvent} */ e) => { if (e.key === "Enter") emit("open", r.open); }}>${r.cells.map((/** @type {any} */ v, /** @type {number} */ i) =>
+        html`<td class=${x.cols[i].cls || null}>${v && v.tag ? html`<span class=${"obeya-tag " + v.cls}>${v.tag}</span>` : v && v.mark ? [v.mark[0], v.mark[1] ? html`<mark>${v.mark[1]}</mark>` : null, v.mark[2]] : String(v)}</td>`)}</tr>`)}</tbody></table>`;
+  /** @param {any} x */
+  const body = (x) => !x.open ? null : x.down ? html`<p class="obeya-list-none">${DOWN}</p>` : !x.ready ? skeleton(8, "obeya-list-skel")
+    : !x.rows.length ? html`<p class="obeya-list-none">Nothing matches that filter.</p>` : table(x);
+  createEffect(() => m().filter, (f) => { if (filter && f !== undefined && filter.value !== f) filter.value = f; });
+  return html`<div class="obeya-list-head">
+      <h2 id="obeya-list-title">${() => m().title}<small>${() => m().sub}</small></h2>
+      <input id="obeya-list-filter" type="search" placeholder="Filter" aria-label="Filter the list" ref=${(/** @type {HTMLInputElement} */ f) => {
+        filter = f;
+        // Its own listener: an input event need not bubble to the island.
+        f.addEventListener("input", () => emit("filter", { filter: f.value }));
+      }} />
+      <button class="obeya-close" id="obeya-list-close" type="button" aria-label="Close" onClick=${press(() => emit("close"))}>&times;</button>
+    </div>
+    <div class="obeya-list-body" id="obeya-list-body">${() => body(m())}</div>
+    <div class="obeya-list-foot">Click a column to sort. Click a row to open it.</div>`;
+});

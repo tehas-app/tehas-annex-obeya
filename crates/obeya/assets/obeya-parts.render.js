@@ -1,0 +1,131 @@
+// What Obeya's islands draw with, in Solid (tehas kit): an island's model
+// from the page store, the icons, the placeholders, the helper's face,
+// Markdown the one renderer made, a stage bar, an epic's number, the
+// presses, a ticket's stages and the head and foot of the sheet's views.
+// Text from the tracker, a model or a person is only ever bound as an
+// expression, so it lands as text, or is Markdown the one renderer has
+// escaped.
+import { createMemo, html } from "./kit/vendor/solid.js";
+import { now, view } from "./kit/parts.js";
+import { usePage } from "./obeya-page.state.js";
+import { busy, copier } from "./obeya-kit.js";
+import { sizeOf } from "./obeya-text.js";
+
+/** @typedef {import("./obeya-store.js").State} State */
+
+/**
+ * An island's model, a pure function of the page store, the island's props
+ * and the page's clock (with the server's skew), drawn again only when it
+ * changes.
+ * @template M
+ * @param {(s: State, props: any, now: number) => M} model @param {any} props
+ * @returns {() => M}
+ */
+export function useModel(model, props) {
+  const page = usePage();
+  return part(() => model(page.state, props, now() + (page.state.skew || 0)));
+}
+
+/** A part of a model, changed only when what it holds changes. @template T @param {(prev: T | undefined) => T} fn @returns {() => T} */
+export const part = (fn) => createMemo(fn, { equals: (a, b) => JSON.stringify(a) === JSON.stringify(b) });
+
+/**
+ * The kit's view(), whose component is also handed the island's element,
+ * for the marks the page's stylesheet reads on it.
+ * @param {(props: any, ctx: import("./kit/island.js").Ctx, host: HTMLElement) => unknown} component
+ * @returns {(host: HTMLElement, ctx: import("./kit/island.js").Ctx) => { update: (props: any) => void, unmount: () => void }}
+ */
+export const viewOn = (component) => (host, ctx) => view((props, c) => component(props, c, host))(host, ctx);
+
+/**
+ * A press: the event goes no further than its island, as a button of the
+ * page never closes a menu or folds search by bubbling.
+ * @param {(e: MouseEvent) => void} fn @returns {(e: MouseEvent) => void}
+ */
+export const press = (fn) => (e) => { e.stopPropagation(); fn(e); };
+
+/** A press that greys out and turns at once, then `fn`. @param {(e: MouseEvent) => void} fn */
+export const pressing = (fn) => press((e) => { busy(/** @type {HTMLElement} */ (e.currentTarget), true); fn(e); });
+
+/** Icons, drawn with currentColor; trusted constants. */
+export const ICON = {
+  tasks: '<svg class="obeya-tasks-ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 4h10M3 8h10M3 12h6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>',
+  pin: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 2h4l-.6 4.2L12 8.5v1H8.6V14L8 14.6 7.4 14V9.5H4v-1l2.6-2.3z" fill="currentColor"/></svg>',
+  bin: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.6 8.5h5.8l.6-8.5M7 7v4M9 7v4" stroke="currentColor" stroke-width="1.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  snow: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.5v13M2.4 4.75l11.2 6.5M2.4 11.25l11.2-6.5M6 2.8 8 4.5l2-1.7M6 13.2l2-1.7 2 1.7" stroke="currentColor" stroke-width="1.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  stack: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2 14 5 8 8 2 5z" fill="currentColor"/><path d="M2.5 8 8 11l5.5-3M2.5 11 8 14l5.5-3" stroke="currentColor" stroke-width="1.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  bell: '<svg class="obeya-bell" viewBox="0 0 20 20" aria-hidden="true"><path d="M5 14V9a5 5 0 0 1 10 0v5l1.5 1.5h-13zM8.5 17.5h3" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linejoin="round" stroke-linecap="round"/></svg>',
+  anchor: '<svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="3.5" r="1.6" stroke="currentColor" stroke-width="1.4" fill="none"/><path d="M8 5.1V14M5 8h6M2.8 10.2c.6 2.2 2.7 3.8 5.2 3.8s4.6-1.6 5.2-3.8" stroke="currentColor" stroke-width="1.4" fill="none" stroke-linecap="round"/></svg>',
+};
+
+/** A fresh node of a trusted icon. @param {string} svg @returns {Node} */
+export function icon(svg) {
+  const t = document.createElement("template");
+  t.innerHTML = svg;
+  return /** @type {Node} */ (t.content.firstChild);
+}
+
+/** Placeholder rows while something loads. @param {number} rows @param {string} [cls] */
+export const skeleton = (rows, cls) =>
+  html`<div class=${"obeya-skel-wrap" + (cls ? " " + cls : "")} aria-busy="true" aria-label="Loading">${Array.from({ length: rows }, () => html`<div class="obeya-skel"></div>`)}</div>`;
+
+/** The helper's face, from the shell's symbol. @param {string} cls */
+export const face = (cls) => html`<svg class=${cls} viewBox="0 0 40 40" aria-hidden="true"><use href="#obeya-face"></use></svg>`;
+
+/**
+ * Markdown the one renderer made, escaped there, in an element; in a chat's
+ * line, with a copy button on each code block.
+ * @param {string} h @param {string} cls @param {boolean} [copies]
+ */
+export function md(h, cls, copies) {
+  const e = document.createElement("div");
+  e.className = cls;
+  e.innerHTML = h;
+  if (copies) for (const pre of e.querySelectorAll("pre")) pre.append(copier("obeya-code-copy", "Copy this code", () => (pre.querySelector("code") || pre).textContent || ""));
+  return e;
+}
+
+/** A stage-coloured bar of counts. @param {{ segs: [string, number][], cls?: string }} p */
+export const Mini = (p) => html`<span class=${() => "obeya-mini" + (p.cls ? " " + p.cls : "")} aria-hidden="true">${() =>
+  p.segs.filter(([, n]) => n).map(([cls, n]) => html`<i class=${cls} ref=${(/** @type {HTMLElement} */ i) => i.style.setProperty("--obeya-n", String(n))}></i>`)}</span>`;
+
+/** An epic's number wears a stack, so a group never reads as one ticket. @param {number} n @param {string} [cls] */
+export const epicId = (n, cls) =>
+  html`<span class=${(cls || "obeya-id") + " obeya-epic-id"} title=${"Epic #" + n + ", a group of tickets"}>${icon(ICON.stack)}${"#" + n}</span>`;
+
+/** A ticket's number, or its epic's. @param {number} n @param {boolean} epic @param {string} [cls] */
+export const num = (n, epic, cls) => (epic ? epicId(n, cls) : html`<span class=${cls || "obeya-id"}>${"#" + n}</span>`);
+
+/**
+ * A press inside a row that is itself a button: a span with the button's
+ * role and keys.
+ * @param {string} cls @param {string} label @param {() => void} fn @param {unknown} content @param {string} [title] @param {string} [pressed]
+ */
+export function inner(cls, label, fn, content, title, pressed) {
+  /** @param {Event} e */
+  const go = (e) => { e.stopPropagation(); e.preventDefault(); fn(); };
+  return html`<span class=${cls} role="button" aria-label=${label} aria-pressed=${pressed} title=${title} tabindex="0" onClick=${go}
+    onKeyDown=${(/** @type {KeyboardEvent} */ e) => { if (e.key === "Enter" || e.key === " ") go(e); }}>${content}</span>`;
+}
+
+/** A ticket's stages in a line, drawn the same in the chat and in the ticket view. @param {{ key: string, name: string, mark: string, small: string }[]} stages */
+export const line = (stages) => html`<div class="obeya-line">${stages.map((x) =>
+  html`<div class=${"obeya-sn obeya-" + x.key + " obeya-" + x.mark}><span class="obeya-ring">${x.mark === "done" ? "✓" : x.mark === "stop" ? "!" : ""}</span><b>${x.name}</b><small>${x.small || " "}</small></div>`)}</div>`;
+
+/** The band a frozen ticket shows. @param {number} n @param {string} word "planned", "built" or "epic" @param {string} where where comments can be left */
+export const frozen = (n, word, where) =>
+  html`<div class="obeya-frozen">${icon(ICON.snow)}<p><b>${"#" + n + " is frozen while " + (word === "epic" ? "its epic is being worked on." : "it is being " + word + ".")}</b>${" Comments can be left " + where + " and are answered when the work is done. Work in progress is never pulled from the production line."}</p></div>`;
+
+/**
+ * The head every view in the sheet has: a title, a line under it, the
+ * close button.
+ * @param {unknown} title @param {unknown} meta @param {() => void} close @param {unknown} [extra] put before the close button
+ */
+export const head = (title, meta, close, extra) =>
+  html`<div class="obeya-sheet-head"><div><h2 id="obeya-sheet-title">${title}</h2><div class="obeya-sheet-meta">${meta}</div></div>${extra}<button class="obeya-close" type="button" aria-label="Close" onClick=${press(close)}>×</button></div>`;
+
+/** The foot of a view in the sheet. @param {unknown[]} parts */
+export const foot = (...parts) => html`<div class="obeya-sheet-foot">${parts}</div>`;
+
+/** A file's icon and caption. @param {string} name @param {number} size @param {boolean} [done] */
+export const attachment = (name, size, done = true) => html`<span class="obeya-att-ic">${(name.split(".").pop() || "file").slice(0, 4).toUpperCase()}</span><span class="obeya-att-cap"><b>${name}</b><small>${done ? sizeOf(size) : "Uploading…"}</small></span>`;

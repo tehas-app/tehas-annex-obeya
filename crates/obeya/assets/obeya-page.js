@@ -4,17 +4,19 @@
 // what is on screen (the spec, sections 3 and 12). A press is drawn from
 // the server's answer, never from a guess; only the person's own message
 // shows at once. What the first view does not need, the views over the
-// chat, the menus, the dialogs and their calls, loads on first use.
+// chat, the menus, the dialogs and their calls, loads on first use. The
+// islands are tehas kit islands drawn in Solid (kit/); they read the page
+// store and say what happened by events, which this hears.
 import { button, el, face, use } from "./obeya-kit.js";
 import { client, why } from "./obeya-api.js";
 import { follow } from "./obeya-live.js";
 import { CHAT_ID, at, href, order } from "./obeya-route.js";
 import { DOWN, chatTitle } from "./obeya-text.js";
-import { createStore, ticketOf } from "./obeya-store.js";
-import { define as topbar } from "./obeya-topbar.js";
-import { define as side } from "./obeya-side.js";
-import { define as chat } from "./obeya-chat.js";
-import { define as composer } from "./obeya-composer.js";
+import { ticketOf } from "./obeya-store.js";
+import { blank, usePage } from "./obeya-page.state.js";
+import "./obeya-topbar.js";
+import "./obeya-side.js";
+import "./obeya-chat.js";
 
 /** @typedef {import("./obeya-store.js").State} State */
 /** @typedef {import("./obeya-route.js").Route} Route */
@@ -35,27 +37,46 @@ const acts = () => import("./obeya-acts.js");
 
 /**
  * @param {{ window: Window & typeof globalThis, document: Document, fetch: import("./obeya-api.js").Fetch }} deps
- * @returns {{ stop: () => void, store: ReturnType<typeof createStore> }}
+ * @returns {{ stop: () => void }}
  */
 function start({ window: w, document: d, fetch }) {
   use(d);
   const body = d.body, f = body.dataset.obeyaFactory || "", base = "/f/" + f, landing = body.dataset.obeyaLanding || "";
   const api = "/api/f/" + f;
   /** @type {State} */
-  const init = {
-    login: "", factory: f, base, version: body.dataset.obeyaVersion || "", attachments: body.dataset.obeyaAttachments === "true", canFile: true,
-    phase: "loading", error: "", skew: 0, chats: [], pins: [], anchors: { tasks: false, milestones: false }, recent: [], needs: [], commands: [],
-    tickets: null, readable: true, down: false, releases: null, cur: { cid: null, n: null, chat: null, lines: [], missing: false, loading: false, found: null },
-    view: null, mega: null, tab: "chats", sheet: null, list: null, listQ: "", listHits: null, q: "", hits: null, searching: false, folded: false,
-    busy: {}, uploads: [],
-  };
-  const store = createStore(init);
-  const S = () => store.s;
+  const init = { ...blank(), factory: f, base, version: body.dataset.obeyaVersion || "", attachments: body.dataset.obeyaAttachments === "true" };
+  // The page store holds the state. Its writes land on the next microtask;
+  // until then the controller reads what it wrote from `pending`, so a read
+  // right after a write sees it, as the islands will once it lands. Every
+  // write is of whole top-level parts.
+  const page = usePage();
+  /** @type {Partial<State> | null} */
+  let pending = null;
+  /** @returns {State} */
+  const S = () => (pending ? { ...page.state, ...pending } : page.state);
   /** @param {Partial<State>} p */
-  const set = (p) => store.set(p);
+  const set = (p) => {
+    if (!alive) return;
+    page.actions.patch(p);
+    if (pending) Object.assign(pending, p);
+    else {
+      pending = { ...p };
+      // After the store's own commit, queued by the write above.
+      queueMicrotask(() => { pending = null; if (alive) landed(); });
+    }
+  };
+  const store = {
+    /** @param {string} key @param {boolean} on */
+    busy(key, on) {
+      const b = { ...S().busy };
+      if (on) b[key] = true; else delete b[key];
+      set({ busy: b });
+    },
+  };
   /** @param {Partial<import("./obeya-store.js").Open>} p */
   const setCur = (p) => set({ cur: { ...S().cur, ...p } });
   let alive = true, endLive = () => {}, applying = false, searchTimer = 0;
+  set(init);
   const call = client(fetch, () => signedOut(""));
   /** @param {number} ms */
   const wait = (ms) => new Promise((r) => { w.setTimeout(r, ms); });
@@ -72,9 +93,8 @@ function start({ window: w, document: d, fetch }) {
   /** @type {Set<string>} */
   const ready = new Set();
   /** @param {keyof typeof LATER} name */
-  const need = (name) => (loaded[name] ||= Promise.all([LATER[name](), hear()]).then(([m]) => {
+  const need = (name) => (loaded[name] ||= Promise.all([LATER[name](), hear()]).then(() => {
     if (!alive) return;
-    m.define(w, store);
     ready.add(name);
     busyMarks();
     settle();
@@ -457,7 +477,10 @@ function start({ window: w, document: d, fetch }) {
   const searchToggle = $("obeya-search-toggle");
   if (searchToggle) searchToggle.addEventListener("click", (e) => { e.stopPropagation(); body.classList.add("obeya-search-open"); q.focus(); });
   let login = "";
-  store.subscribe(() => {
+  // What follows the state outside the islands: the parts to load, the
+  // dialogs, the side's button and the body's marks. Run once after each
+  // round of writes has landed.
+  function landed() {
     const s = S(), sh = s.sheet;
     // The account menu, and with it the calls the later parts make, load
     // once the first view is drawn: a press there must answer at once.
@@ -487,9 +510,8 @@ function start({ window: w, document: d, fetch }) {
     }
     body.dataset.obeyaLogin = s.login;
     body.setAttribute("aria-busy", String(s.phase === "loading"));
-  });
+  }
 
-  for (const def of [topbar, side, chat, composer]) def(w, store);
   defineToast(w);
 
   async function boot() {
@@ -512,10 +534,8 @@ function start({ window: w, document: d, fetch }) {
   } else boot();
 
   return {
-    store,
     stop() {
       alive = false;
-      store.close();
       endLive();
       if (P.peers) P.peers.close();
       for (const off of handlers) off();

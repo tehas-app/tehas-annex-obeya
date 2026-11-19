@@ -229,7 +229,19 @@ only that way.
 - Everything Obeya adds is named `obeya-` (A20).
 - The pages are JavaScript modules with JSDoc types checked by `tsc`, built
   on native features first (`<dialog>`, `<details>`, `inert`, the History
-  API), with no framework, as the workshop's pages are.
+  API). From 0.2 (Kiinteä Kärppä) their islands are drawn in Solid 2 on the
+  tehas kit (`host/fun/kit/`, kit 1, tehas `host/docs/frontend.md`), as the
+  owner decided on 19 Nov 2026 for the tehas family: each island is a kit
+  island element (`obeya-<name>.js`), a pure model (`.model.js`, tested in
+  node) and a Solid component (`.render.js`, the only kind of file that
+  imports the library) with `html` tagged templates. The person's state is
+  one kit page store (`obeya-page.state.js`) that the islands read and only
+  the page's controller (`obeya-page.js`) writes; the controller keeps the
+  address, the dialogs, the live stream and the calls to Obeya's server.
+  The kit is pulled with `scripts/tehas.py`; until a signed tehas tag holds
+  it (v1.1.0), it is a development pull of tehas commit `0377f3d8`, which
+  the gate refuses, so this cannot merge until it is pulled again from that
+  tag. The page runs under `script-src 'self'` with no inline script.
 
 ### 9. Where the pure decisions live
 

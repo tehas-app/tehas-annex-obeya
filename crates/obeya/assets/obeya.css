@@ -41,7 +41,7 @@
   .obeya-btn.obeya-danger { background: var(--stage-stop); border-color: var(--stage-stop); color: var(--text-on-good); font-weight: 600 }
   .obeya-btn.obeya-danger:hover { color: var(--text-on-good); filter: brightness(1.06) }
   .obeya-mini { display: flex; width: 54px; height: 6px; border-radius: 99px; overflow: hidden; background: var(--rule); gap: 1px }
-  .obeya-mini i { display: block; height: 100%; background: var(--obeya-c) }
+  .obeya-mini i { display: block; flex: var(--obeya-n, 1); height: 100%; background: var(--obeya-c) }
   .obeya-mini.obeya-big { width: auto; height: 8px; margin: 8px 6px 4px }
   a.obeya-btn { text-decoration: none; color: var(--text) }
   button[aria-busy="true"] { cursor: progress }
@@ -154,7 +154,7 @@
   .obeya-composer { padding: 16px clamp(20px, 3.5vw, 48px) 18px; background: var(--surface); border-top: var(--edge) solid var(--rule) }
   .obeya-box { max-width: 760px; margin: 0 auto; display: flex; align-items: flex-end; gap: 12px; padding: 12px 12px 12px 20px; border: var(--frame); border-radius: 22px; background: var(--field) }
   .obeya-box:focus-within { border-color: var(--good); background: var(--surface); box-shadow: var(--ring) }
-  .obeya-box textarea { flex: 1; min-width: 0; min-height: 52px; max-height: 40vh; resize: none; border: 0; outline: 0; background: none; color: var(--text); font: 15px/1.55 var(--font); padding: 6px 0 }
+  .obeya-box textarea { flex: 1; min-width: 0; height: var(--obeya-box-h, auto); min-height: 52px; max-height: 40vh; resize: none; border: 0; outline: 0; background: none; color: var(--text); font: 15px/1.55 var(--font); padding: 6px 0 }
   .obeya-box textarea::placeholder { color: var(--text-faint) }
   .obeya-send { width: 46px; height: 46px; display: grid; place-items: center; border: 0; border-radius: 50%; background: var(--good); color: var(--text-on-good); cursor: pointer }
   .obeya-send svg { width: 20px; height: 20px }

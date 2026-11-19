@@ -1,45 +1,37 @@
 // Draws the search box's results; a click outside folds them. The page
-// reads the box itself, so words typed before this has loaded count.
-import { button, el } from "./obeya-kit.js";
+// reads the box itself, so words typed before this has loaded count: the
+// box, its icon and its key stay the nodes the page put there.
+import { createEffect, html, onCleanup } from "./kit/vendor/solid.js";
+import { press, useModel, viewOn } from "./obeya-parts.render.js";
+import { model } from "./obeya-search.model.js";
 
-/** @param {HTMLElement} host @param {import("./obeya-kit.js").Ctx} ctx */
-export function mount(host, { emit }) {
-  const doc = host.ownerDocument;
-  const q = /** @type {HTMLInputElement} */ (host.querySelector("#obeya-q")), res = /** @type {HTMLElement} */ (host.querySelector("#obeya-results"));
+export const mount = viewOn((props, ctx, host) => {
+  const { emit } = ctx;
+  const m = useModel(model, props);
+  const kept = ctx.first.filter((n) => !(n instanceof Element && n.id === "obeya-results"));
+  const q = /** @type {HTMLInputElement | undefined} */ (kept.find((n) => n instanceof Element && n.id === "obeya-q"));
+  /** @type {HTMLElement | null} */
+  let res = null;
   /** @param {MouseEvent} e */
-  const outside = (e) => { if (!res.hidden && !host.contains(/** @type {Node} */ (e.target))) emit("fold"); };
-  doc.addEventListener("click", outside);
+  const outside = (e) => { if (res && !res.hidden && !host.contains(/** @type {Node} */ (e.target))) emit("fold"); };
+  document.addEventListener("click", outside);
+  onCleanup(() => document.removeEventListener("click", outside));
   /** @param {any} x */
-  const go = (x) => x.n ? emit("open-ticket", { n: x.n }) : emit("open-at", { cid: x.cid, seq: x.seq });
+  const go = (x) => (x.n ? emit("open-ticket", { n: x.n }) : emit("open-at", { cid: x.cid, seq: x.seq }));
   /** @param {{ title: string, hits: any[], kind: string }} g */
-  const group = ({ title, hits, kind }) => {
-    if (!hits.length) return;
-    const h = el("div", "obeya-res-head", title);
-    h.append(el("span", null, String(hits.length)));
-    res.append(h);
-    for (const x of hits.slice(0, 7)) {
-      const b = button("obeya-hit " + x.cls, null, () => go(x)), w = el("span", "obeya-where"), snip = el("span", "obeya-snip"), t = el("span");
-      w.append(el("span", "obeya-dot"), el("b", null, x.where));
-      if (x.n) snip.append(el("span", "obeya-num", "#" + x.n));
-      t.append(x.snip[0], x.snip[1] ? el("mark", null, x.snip[1]) : "", x.snip[2]);
-      snip.append(t);
-      if (x.related) snip.append(el("span", "obeya-near-tag", "related"));
-      b.append(w, snip);
-      res.append(b);
-    }
-    if (hits.length > 7) res.append(button("obeya-all", "View all " + hits.length, () => emit("list", { in: kind })));
+  const group = (g) => !g.hits.length ? null : [
+    html`<div class="obeya-res-head">${g.title}<span>${String(g.hits.length)}</span></div>`,
+    g.hits.slice(0, 7).map((x) => html`<button class=${"obeya-hit " + x.cls} type="button" onClick=${press(() => go(x))}><span class="obeya-where"><span class="obeya-dot"></span><b>${x.where}</b></span><span class="obeya-snip">${x.n
+      ? html`<span class="obeya-num">${"#" + x.n}</span>` : null}<span>${x.snip[0]}${x.snip[1] ? html`<mark>${x.snip[1]}</mark>` : null}${x.snip[2]}</span>${x.related ? html`<span class="obeya-near-tag">related</span>` : null}</span></button>`),
+    g.hits.length > 7 ? html`<button class="obeya-all" type="button" onClick=${press(() => emit("list", { in: g.kind }))}>${"View all " + g.hits.length}</button>` : null,
+  ];
+  /** @param {any} x */
+  const draw = (x) => {
+    if (!x.open) return null;
+    if (x.searching) return html`<p class="obeya-searching">Searching…</p>`;
+    if (!x.tickets.length && !x.messages.length) return html`<p class="obeya-res-none">${"Nothing found for “" + x.q + "”. Try another word."}</p>`;
+    return x.groups.map(group);
   };
-  return {
-    /** @param {any} m */
-    update(m) {
-      if (q.value.trim() !== m.q && doc.activeElement !== q) q.value = m.q;
-      res.hidden = !m.open;
-      res.replaceChildren();
-      if (!m.open) return;
-      if (m.searching) return res.append(el("p", "obeya-searching", "Searching…"));
-      if (!m.tickets.length && !m.messages.length) return res.append(el("p", "obeya-res-none", "Nothing found for “" + m.q + "”. Try another word."));
-      m.groups.forEach(group);
-    },
-    unmount() { doc.removeEventListener("click", outside); },
-  };
-}
+  createEffect(() => m().q, (text) => { if (q && q.value.trim() !== text && document.activeElement !== q) q.value = text; });
+  return html`${kept}<div id="obeya-results" role="region" aria-label="Search results" ref=${(/** @type {HTMLElement} */ e) => { res = e; }} hidden=${() => !m().open}>${() => draw(m())}</div>`;
+});

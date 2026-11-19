@@ -10,15 +10,15 @@ import { fileURLToPath } from "node:url";
 
 const HERE = join(dirname(fileURLToPath(import.meta.url)), "..");
 const read = (/** @type {string} */ f) => readFileSync(join(HERE, f), "utf8");
-/** The parts the chat draws with say what the chat says. */
-const PART_OF = { "obeya-draft.js": "chat", "obeya-topic.js": "chat", "obeya-hello.js": "chat" };
+/** The draft card the chat draws says what the chat says; the shared parts say nothing. */
+const PART_OF = { "obeya-draft.render.js": "chat", "obeya-parts.render.js": "" };
 const FIRST = ["topbar", "side", "chat", "composer"];
 
 /** "<island>:<verb>" for each event a file emits. */
 function said() {
   const out = new Set();
   for (const f of readdirSync(HERE)) {
-    const island = PART_OF[f] || (f.match(/^obeya-([a-z]+)\.render\.js$/) || [])[1];
+    const island = f in PART_OF ? PART_OF[f] : (f.match(/^obeya-([a-z]+)\.render\.js$/) || [])[1];
     if (!island) continue;
     const src = read(f);
     for (const m of src.matchAll(/(?:emit|go)\("([a-z-]+)"/g)) out.add(island + ":" + m[1]);
