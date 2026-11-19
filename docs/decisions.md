@@ -442,6 +442,9 @@ gives the reason for each.
   being allowed to read the factory and asks again on the next read.
 - B19. The workshop asks Obeya for its bridge fragment on the host, at
   Obeya's own address, so Obeya's key never crosses a network.
+- B20. A press on a choice is taken while the choice is open, whatever
+  chat version the page sent. Only a choice answered in another window or
+  replaced by a newer turn since is refused as stale.
 
 ## Decided on the handover's recommendation
 

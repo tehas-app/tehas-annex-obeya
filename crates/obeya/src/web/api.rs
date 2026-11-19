@@ -19,7 +19,7 @@ use crate::decide;
 use crate::industry::{self, Down};
 use crate::live::ChannelBody;
 use crate::plain;
-use crate::store::{Chat, Command, Stale};
+use crate::store::{Chat, Claim, Command, Stale};
 use crate::turn::{self, Mode};
 
 const KEEP_ALIVE: Duration = Duration::from_secs(15);
@@ -760,13 +760,20 @@ async fn choose(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Value) -> 
     let (Some(seq), Some(choice)) = (body["seq"].as_u64(), body["choice"].as_str()) else {
         return bad("A choice names its line and its choice.");
     };
-    match p.bump(cid, version) {
-        Ok(Ok(_)) => {}
-        Ok(Err(Stale::Changed(v))) => return stale(v),
-        Ok(Err(Stale::Gone)) => return not_here(),
-        Err(_) => return store_failed(),
+    if let Err(r) = chat::choosable(&p, cid, seq, choice) {
+        return r;
     }
-    match chat::choose(app, who, f, cid, seq, choice).await {
+    // Not the whole chat's version: a press depends only on its choice
+    // being open, and the page may not yet have heard of a change that
+    // came with the choice (decide::choice_press).
+    let line = match p.claim_choice(cid, version, seq, choice) {
+        Ok(Ok((line, _))) => line,
+        Ok(Err(Claim::Stale(v))) => return stale(v),
+        Ok(Err(Claim::Closed)) => return error(StatusCode::CONFLICT, chat::CLOSED),
+        Ok(Err(Claim::Gone)) => return not_here(),
+        Err(_) => return store_failed(),
+    };
+    match chat::choose(app, who, f, cid, line, choice).await {
         Ok(go) => {
             let version = p.chat(f, cid).ok().flatten().map_or(version, |c| c.version);
             json_reply(StatusCode::ACCEPTED, &json!({"version": version, "go": go}))

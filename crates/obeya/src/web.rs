@@ -945,13 +945,18 @@ impl App {
             return;
         };
         if p.set_line_data(cid, line.seq, &line.data).is_ok() {
-            self.hub.to_person(
-                login,
-                factory,
-                json!({"kind": "line", "cid": cid, "line": line.json()}),
-            );
-            self.send_chat(login, factory, cid);
+            self.send_line(login, factory, cid, line);
         }
+    }
+
+    /// A line as kept now, and its chat, sent to the person's pages.
+    pub(crate) fn send_line(&self, login: &str, factory: &str, cid: &str, line: &Line) {
+        self.hub.to_person(
+            login,
+            factory,
+            json!({"kind": "line", "cid": cid, "line": line.json()}),
+        );
+        self.send_chat(login, factory, cid);
     }
 
     /// Runs helper work for a chat in the background: the chat shows it is

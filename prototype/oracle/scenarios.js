@@ -71,6 +71,19 @@ scenario("the wizard splits an idea and files it", async (p, check) => {
   check("says it joins the backlog", !!await p.find(".obeya-say.obeya-bot .obeya-msg", "backlog"));
 });
 
+scenario("a choice pressed the moment it shows is taken", async (p, check) => {
+  await p.press(".obeya-start", "Start a new ticket");
+  // At once, not once the page is quiet: the person presses what they see,
+  // and the chat may still be changing in ways the choice does not hang on.
+  const idea = await p.until(() => p.all(".obeya-choice").find((e) => e.textContent.includes("An idea") && !e.disabled));
+  if (!idea) throw new Error("no choice to press");
+  idea.click();
+  const elsewhere = () => p.all(".obeya-toast").find((t) => !t.hidden && t.textContent.includes("another window"));
+  const after = await p.until(() => elsewhere() || p.byText(".obeya-say.obeya-bot .obeya-msg", "What should it do?"));
+  check("nothing says the chat changed elsewhere", !elsewhere());
+  check("the helper answers the choice", !!after && !after.classList.contains("obeya-toast"));
+});
+
 scenario("filing into an epic counts only what is filed", async (p, check) => {
   await p.press("#obeya-chats .obeya-row", "Search box for tickets");
   await p.press(".obeya-choice", "Yes, add it to #430");

@@ -591,15 +591,39 @@ pub(super) async fn press(
     Ok((said, with_stage(app, factory, n, &answer.body)))
 }
 
-/// What the person chose in line `seq`, done: a reply goes to the helper,
-/// a press is made, a move is asked of industry. Where the page goes next,
-/// if anywhere.
+/// What a press on a choice says when the choice is not open.
+pub(super) const CLOSED: &str = "That choice is no longer open.";
+
+/// The choice `choice` in line `seq` is one the line offers and may be
+/// pressed, whether or not it is chosen yet: that is the claim's to say.
+pub(super) fn choosable(
+    p: &crate::store::Person,
+    cid: &str,
+    seq: u64,
+    choice: &str,
+) -> Result<(), Response<Out>> {
+    let gone = || error(StatusCode::CONFLICT, CLOSED);
+    let line = p.line(cid, seq).ok().flatten().ok_or_else(gone)?;
+    let it = line.data["choices"]["items"]
+        .as_array()
+        .and_then(|l| l.iter().find(|i| i["id"] == json!(choice)))
+        .ok_or_else(gone)?;
+    if it["enabled"] == json!(false) {
+        let why = it["why"].as_str().unwrap_or("That choice is not open now.");
+        return Err(error(StatusCode::CONFLICT, why));
+    }
+    Ok(())
+}
+
+/// What the person chose in `line`, claimed and marked chosen already,
+/// done: a reply goes to the helper, a press is made, a move is asked of
+/// industry. Where the page goes next, if anywhere.
 pub(super) async fn choose(
     app: &Arc<App>,
     who: &Who,
     factory: &str,
     cid: &str,
-    seq: u64,
+    line: crate::store::Line,
     choice: &str,
 ) -> Result<Value, Response<Out>> {
     let login = who.login.as_str();
@@ -607,28 +631,18 @@ pub(super) async fn choose(
         .stores
         .person(login)
         .map_err(|_| error(StatusCode::BAD_GATEWAY, super::DOWN))?;
-    let gone = || error(StatusCode::CONFLICT, "That choice is no longer open.");
-    let mut line = p.line(cid, seq).ok().flatten().ok_or_else(gone)?;
-    let choices = &line.data["choices"];
-    if !choices.is_object() || !choices["chosen"].is_null() {
-        return Err(gone());
-    }
-    let it = choices["items"]
+    let gone = || error(StatusCode::CONFLICT, CLOSED);
+    let it = line.data["choices"]["items"]
         .as_array()
         .and_then(|l| l.iter().find(|i| i["id"] == json!(choice)))
         .cloned()
         .ok_or_else(gone)?;
-    if it["enabled"] == json!(false) {
-        let why = it["why"].as_str().unwrap_or("That choice is not open now.");
-        return Err(error(StatusCode::CONFLICT, why));
-    }
     let label = it["label"].as_str().unwrap_or("").to_owned();
     let action = it["action"].clone();
     if let Some(w) = app.fixture() {
         tokio::time::sleep(w.choice_time()).await;
     }
-    line.data["choices"]["chosen"] = json!(choice);
-    app.update_line(login, factory, cid, &line);
+    app.send_line(login, factory, cid, &line);
     let mut go = Value::Null;
     match action["kind"].as_str().unwrap_or("reply") {
         "press" => {

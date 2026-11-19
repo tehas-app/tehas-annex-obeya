@@ -49,7 +49,8 @@ export function waits(p) {
      * `text`, once there is one and the page is quiet, and resolves with it.
      * A press acts on the page as it stands, so it waits until the page has
      * heard what the server said last: the built page sends the version of
-     * the chat it knows, and one a moment old is refused.
+     * the chat it knows, and for every press but a choice one a moment old
+     * is refused.
      */
     async press(sel, text = "") {
       await until(() => enabled(sel, text));
