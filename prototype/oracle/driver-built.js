@@ -4,22 +4,41 @@
 // Node, as they are served, and started against that document with a fetch
 // that resolves the page's paths against the server and says where a press
 // comes from, as a browser would.
+//
+// The islands are drawn by the tehas kit's Solid, which works on the
+// globals a browser has (document, window, HTMLElement, customElements,
+// fetch). So each page sets them to its own jsdom window before its
+// modules load, and imports the modules afresh (fresh.js), as a browser
+// loads them once per page.
 
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { register } from "node:module";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { JSDOM, VirtualConsole } from "jsdom";
 import { waits } from "./poll.js";
+
+register("./fresh.js", import.meta.url);
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const SERVER = process.env.OBEYA_BASE_URL.replace(/\/$/, "");
 const BASE = "/f/acme-web";
-const { ObeyaPage } = await import(path.join(HERE, "..", "..", "crates", "obeya", "assets", "obeya-page.js"));
+const PAGE = pathToFileURL(path.join(HERE, "..", "..", "crates", "obeya", "assets", "obeya-page.js")).href;
+const fetchHere = globalThis.fetch;
+let pages = 0;
+
+/** The globals a browser gives the page's modules, from window `w`. */
+function globalsOf(w, fetch) {
+  const names = ["window", "document", "HTMLElement", "Element", "Node", "customElements", "CustomEvent", "Event", "getComputedStyle",
+    "MutationObserver", "requestAnimationFrame", "cancelAnimationFrame"];
+  for (const n of names) Object.defineProperty(globalThis, n, { value: n === "window" ? w : w[n], configurable: true, writable: true });
+  Object.defineProperty(globalThis, "fetch", { value: fetch, configurable: true, writable: true });
+}
 
 export const name = "built";
 
 /** A page at a route ("/", "/t/431?view=ticket") of a fresh fixture world. */
 export async function load(route = "/") {
-  const reset = await fetch(SERVER + "/fixture/reset", { method: "POST", headers: { origin: SERVER } });
+  const reset = await fetchHere(SERVER + "/fixture/reset", { method: "POST", headers: { origin: SERVER } });
   if (!reset.ok) throw new Error("the fixture would not reset: " + reset.status);
   const errors = [];
   const copied = [];
@@ -33,7 +52,7 @@ export async function load(route = "/") {
     const live = /x-ndjson/.test(String((init.headers || {}).accept || ""));
     if (!live) out++;
     try {
-      const r = await fetch(new URL(url, SERVER), { ...init, headers: { ...(init.headers || {}), origin: SERVER } });
+      const r = await fetchHere(new URL(url, SERVER), { ...init, headers: { ...(init.headers || {}), origin: SERVER } });
       if (!live || !r.body) {
         await r.clone().arrayBuffer().catch(() => {});
         return r;
@@ -44,9 +63,12 @@ export async function load(route = "/") {
       if (!live) { out--; heard = Date.now(); }
     }
   };
+  // A closed page defines no more elements: a part it was still loading
+  // lands after it closed.
+  const shut = (w) => { w.customElements.define = () => {}; w.close(); };
   const boot = async (url) => {
     if (page) page.stop();
-    if (dom) dom.window.close();
+    if (dom) shut(dom.window);
     const html = await (await get(url)).text();
     dom = new JSDOM(html, {
       pretendToBeVisual: true,
@@ -67,6 +89,8 @@ export async function load(route = "/") {
     });
     const w = dom.window;
     w.addEventListener("error", (e) => errors.push(e.message));
+    globalsOf(w, get);
+    const { ObeyaPage } = await import(PAGE + "?obeya-page=" + ++pages);
     page = ObeyaPage.start({ window: w, document: w.document, fetch: get });
   };
   await boot(SERVER + BASE + route);
@@ -98,7 +122,7 @@ export async function load(route = "/") {
     async reload() { await boot(p.w.location.href); await p.drawn(); },
     back() { p.w.history.back(); },
     forward() { p.w.history.forward(); },
-    close() { if (page) page.stop(); dom.window.close(); },
+    close() { if (page) page.stop(); shut(dom.window); },
   };
   Object.assign(p, waits(p));
   return p;
