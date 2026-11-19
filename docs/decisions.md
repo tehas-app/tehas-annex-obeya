@@ -358,7 +358,8 @@ and the prototype. The spec gives the reason for each.
 - A22. When a ticket reaches the ready stage ("Ready to merge"), its chats
   get one line with the link to try it, when the factory's preview of the
   pull request is up; with no preview reported, the line has no link.
-  Decided by the owner, 2026-11-19.
+  Decided by the owner, 2026-11-19. Not built yet: the prototype and its
+  scenario change first, with industry's `preview`, then the program.
 
 ## As built, for the owner to confirm
 

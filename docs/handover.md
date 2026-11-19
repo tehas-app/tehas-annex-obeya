@@ -87,7 +87,7 @@ Worktree `/mnt/bulk/work/wt/ind-obeya`, each based on the one before:
 | 5 | `obeya/bridge` | `dd293b16` | the background poll of Obeya's fragment and its strict merge into `/host/bridge.json`; `/host/obeya/ticket/<n>` 303; the landing page link; the host-bridge spec |
 | 6 | `obeya/install` | `d3024762` | `[obeya.release]` (tag and key file, B1), `release::verify_obeya`, `industry obeya create`, the unit and its drop-in, `deploy/README.md` "Obeya" |
 | 7 | `obeya/contract` | `f9eb036f` | samples of every answer Obeya is handed, in `crates/workshop/tests/samples/obeya/`; a token the tracker refuses on a write ends the person's sessions |
-| 8 | `obeya/refill` | `15f3bd0f` | the milestones pass with Obeya on (four milestones, the roll, strays, the refill, B4) and `release-target.md` "With Obeya on"; N7 withdraw and change, M1 activity; the ask guard counts only writers (B10); every millwright act told; a board move carries its basis (B9); sub-tickets filed into an epic join it with no parent, and every file answer names its `epic` (B13); `obeya/queue-release` merged in again, at its tip; the bridge poll asks Obeya on the host, at its fixed address with `Host` set to `[obeya] url`'s authority (B19, `settings::bridge`); every `/obeya/f/<f>/*` route checks the reader (B18); the ticket view's `millwright.ask.answers`, and the comment's 409 only when the comment would count (B10, B17) |
+| 8 | `obeya/refill` | `776a25fb` | the milestones pass with Obeya on (four milestones, the roll, strays, the refill, B4) and `release-target.md` "With Obeya on"; N7 withdraw and change, M1 activity; the ask guard counts only writers (B10); every millwright act told; a board move carries its basis (B9); sub-tickets filed into an epic join it with no parent, and every file answer names its `epic` (B13); `obeya/queue-release` merged in again, at its tip; the bridge poll asks Obeya on the host, at its fixed address with `Host` set to `[obeya] url`'s authority (B19, `settings::bridge`); every `/obeya/f/<f>/*` route checks the reader (B18); the ticket view's `millwright.ask.answers`, and the comment's 409 only when the comment would count (B10, B17); an ask is open only while it is the millwright's newest decision with no park after it, as `facts.rs` reads it |
 
 - Tests: each reviewer ran `scripts/verify.sh` after their fixes (names,
   fmt, clippy with every warning an error, every workspace test); `cargo
@@ -237,7 +237,7 @@ On a test factory, after the first deploy:
 7. Test by hand, as above.
 8. After the merge, run `crates/obeya/tests/industry-samples/refresh.sh` in
    tehas-obeya against industry's `main`, so the samples' `MANIFEST` names
-   a commit on `main` (today it names `15f3bd0f`, `obeya/refill`'s tip).
+   a commit on `main` (today it names `15f3bd0f` on `obeya/refill`, whose samples are the same at its tip).
 
 Not needed for a first deploy: the tehas page item (the dock works,
 A18), tehas-e2e, the `vipune` adapter, a gateway key of Obeya's own.
@@ -286,8 +286,14 @@ first:
 - Obeya still refuses `memory = "vipune"`, though its adapter now sends
   its words on standard input.
 - Obeya does not call industry's withdraw, change or activity routes yet.
-- The ticket wizard and ticket state specs in tehas-industry are not
-  updated for Obeya; tehas-e2e is not started.
+- A22 (a ticket ready to merge tells the link to try it) is decided but
+  not built: not in the prototype, its scenarios, industry or the program.
+  The prototype and a scenario come first (rule 1), then industry's
+  `preview` on N3 and N6, then the program.
+- The ticket wizard, ticket state and release target specs in
+  tehas-industry are updated for Obeya on the branch `obeya/specs`
+  (worktree `/mnt/bulk/work/wt/ind-specs`, based on `main`), which has no
+  pull request yet. tehas-e2e is not started.
 
 ## Read first, in this order
 
