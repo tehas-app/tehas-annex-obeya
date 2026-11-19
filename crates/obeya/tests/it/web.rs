@@ -49,7 +49,7 @@ async fn health_and_pages() {
         csp.contains("frame-ancestors http://acme.example.org"),
         "{csp}"
     );
-    assert!(csp.contains("script-src 'self' 'sha256-"));
+    assert!(csp.contains("script-src 'self';"), "{csp}");
     assert!(csp.contains("default-src 'none'"));
     assert!(r.text.contains("data-obeya-factory=\"acme\""));
     assert!(r.text.contains("data-obeya-version=\"0.36.1\""));

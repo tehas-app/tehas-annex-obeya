@@ -476,7 +476,7 @@ impl App {
                 _ => return page_said(StatusCode::BAD_GATEWAY, DOWN),
             }
         }
-        let (html, map) = assets::shell(
+        let html = assets::shell(
             factory,
             &self.site.landing,
             &self.site.version,
@@ -484,7 +484,7 @@ impl App {
         );
         let ancestors = dashboard.as_deref().unwrap_or("'none'");
         let policy = format!(
-            "default-src 'none'; script-src 'self' {map}; style-src 'self'; img-src 'self'; \
+            "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; \
              font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; \
              form-action 'self'; frame-ancestors {ancestors}"
         );

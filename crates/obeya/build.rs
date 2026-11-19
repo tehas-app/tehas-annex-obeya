@@ -1,8 +1,12 @@
 //! Puts the page's files into the binary: everything under `assets/` (but
 //! tests and notes), and the vendored tehas files, which must all be there:
-//! a build without them stops, so no binary ships without its look. Scripts
-//! and styles get a name with the hash of the bytes served, so a browser may
-//! keep them for good. The theme is served with its font
+//! a build without them stops, so no binary ships without its look. The
+//! tehas kit (`assets/kit`, a link to `vendor/tehas/host/fun/kit`) is served
+//! under `/assets/kit/` at the paths the modules import it by. Styles get a
+//! name with the hash of the bytes served, so a browser may keep them for
+//! good. Scripts keep their names, revalidated: they import each other by
+//! relative path, and the page has no import map (no inline script). The
+//! theme is served with its font
 //! paths under `/assets/fonts/`, and only the business rules
 //! `assets/business.rules` names, wrapped in the `base` layer, so those
 //! bytes are written here and hashed as served. It also lists the modules
@@ -73,10 +77,8 @@ fn walk(root: &Path, dir: &Path, out: &mut Vec<File>) {
             .to_string_lossy()
             .replace('\\', "/");
         let bytes = fs::read(&path).unwrap_or_default();
-        let script_or_style =
-            name.ends_with(".js") || name.ends_with(".mjs") || name.ends_with(".css");
         out.push(File {
-            hashed: script_or_style.then(|| hashed(&rel, &bytes)),
+            hashed: name.ends_with(".css").then(|| hashed(&rel, &bytes)),
             path: rel,
             kind: k,
             source: path,
@@ -227,6 +229,21 @@ fn main() {
 
     let mut files = Vec::new();
     walk(&assets, &assets, &mut files);
+    for name in ["kit/MANIFEST", "kit/vendor/solid.js", "kit/island.js", "kit/vendor/LICENSES"] {
+        if !assets.join(name).is_file() {
+            missing(&format!("host/fun/{name}"));
+        }
+    }
+    {
+        // The licences of the library the pages carry, served beside it.
+        let at = assets.join("kit/vendor/LICENSES");
+        files.push(File {
+            path: "kit/vendor/LICENSES".into(),
+            hashed: None,
+            kind: "text/plain; charset=utf-8",
+            source: at,
+        });
+    }
 
     {
         let theme = vendored_text(&vendor, "theme-beesknees26.css");
