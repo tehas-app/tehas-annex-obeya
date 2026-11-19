@@ -362,7 +362,7 @@ function ask(P, title, parts, keepLabel, presses) {
 export function askRemove(P, cid) {
   const c = P.S().chats.find((x) => x.cid === cid);
   if (!c) return;
-  const n = c.kind === "ticket" ? c.ticket : c.filed, draft = !c.filed && (c.draft === "open" || c.draft === "kept");
+  const n = c.kind === "ticket" ? c.ticket : c.joined ? null : c.filed, draft = !c.filed && (c.draft === "open" || c.draft === "kept");
   /** @param {boolean} log @param {boolean} [answers] */
   const remove = async (log, answers = false) => {
     const a = await P.call("DELETE", P.api + "/chats/" + cid, { log, answers_ask: answers });
@@ -378,7 +378,7 @@ export function askRemove(P, cid) {
   presses.push(["Remove chat", "Removing…", () => remove(false)]);
   ask(P, "Remove this chat?", [el("p", "obeya-confirm-what", chatTitle(c)),
     el("p", null, "This conversation is kept only here. It is not part of " + (n ? "#" + n + " or its logbook" : "any ticket or logbook") + ", so once it is removed it cannot be brought back."),
-    el("p", "obeya-confirm-note", n ? "#" + n + " and its comments stay just as they are." : draft ? "The draft in it has not been filed, so it goes too." : c.kind === "epic" ? "The epic and its tickets stay just as they are." : "No ticket changes.")],
+    el("p", "obeya-confirm-note", n ? "#" + n + " and its comments stay just as they are." : draft ? "The draft in it has not been filed, so it goes too." : c.kind === "epic" || c.joined ? "The epic and its tickets stay just as they are." : "No ticket changes.")],
   "Keep it", presses);
 }
 

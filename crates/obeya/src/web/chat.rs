@@ -144,15 +144,7 @@ pub(super) async fn respond(
                 own.push(r);
             }
             _ => {
-                helper(
-                    &app,
-                    &login,
-                    &factory,
-                    &cid,
-                    &format!("#{r} is not a chat of yours here. {NOT_SHARED}"),
-                    vec![],
-                    false,
-                );
+                helper(&app, &login, &factory, &cid, NOT_SHARED, vec![], false);
                 wrote = true;
             }
         }
@@ -966,6 +958,9 @@ pub(super) async fn upstream(app: &Arc<App>, factory: &str, login: &str) {
                 signed_out(app, login, factory);
                 return;
             }
+            // The person may no longer read the factory: nothing more of it
+            // is passed on, and their pages find out on their next read.
+            Err(Down::NotReader) => return,
             Err(Down::Unreachable) => {
                 tokio::time::sleep(backoff).await;
                 backoff = (backoff * 2).min(Duration::from_secs(30));

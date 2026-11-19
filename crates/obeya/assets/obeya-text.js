@@ -45,7 +45,7 @@ export const minor = (title) => String(title || "").split(" ")[0];
 /** @param {number} b */
 export const sizeOf = (b) => (b < 1024 ? b + " B" : b < 1048576 ? Math.round(b / 1024) + " KB" : (b / 1048576).toFixed(1) + " MB");
 
-/** @typedef {{ cid: string, helper: string, title: string | null, kind: string, ticket: number | null, draft: string, filed: number | null }} ChatLike */
+/** @typedef {{ cid: string, helper: string, title: string | null, kind: string, ticket: number | null, draft: string, filed: number | null, joined?: boolean }} ChatLike */
 
 /** @param {ChatLike} c */
 export const chatTitle = (c) => (c.kind !== "wizard" && c.ticket ? "#" + c.ticket + " " : "") + (c.title || "New chat");
@@ -57,7 +57,13 @@ export const chatKind = (c) => (c.kind === "epic" ? ["Epic", "obeya-k-epic"] : c
 export function chatState(c) {
   if (c.waiting) return "Waiting on your choice";
   if (c.kind !== "wizard") return c.kind === "epic" ? "About an epic" : "About a ticket";
-  return c.filed ? "Filed #" + c.filed : c.draft === "kept" ? "Draft kept" : c.title ? "In progress" : "New chat";
+  return c.filed ? (c.joined ? "Filed into #" : "Filed #") + c.filed : c.draft === "kept" ? "Draft kept" : c.title ? "In progress" : "New chat";
+}
+
+/** The issues a draft files: sub-tickets joining an epic have no parent. @param {number | null} epic @param {number} on */
+export function fileLabel(epic, on) {
+  const n = on + (on && epic ? 0 : 1);
+  return n > 1 ? "File " + n + " tickets" : "File the ticket";
 }
 
 /** A release's tickets as a bar: finished, in progress, in line, waiting. @param {{ stage: string }[]} ts @returns {[string, number, string][]} */

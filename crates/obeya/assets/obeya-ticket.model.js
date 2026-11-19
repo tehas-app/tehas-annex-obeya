@@ -2,7 +2,7 @@
 // or the chat's draft before it is filed. Text comes rendered by the one
 // Markdown renderer. Pure.
 import { render } from "./obeya-markdown.js";
-import { ago, minor, stageName, words } from "./obeya-text.js";
+import { ago, fileLabel, minor, stageName, words } from "./obeya-text.js";
 import { refs, ticketOf } from "./obeya-store.js";
 import { stages } from "./obeya-progress.js";
 
@@ -24,11 +24,11 @@ export function model(s, _p, now) {
     const on = d.split ? d.subs.filter((/** @type {any} */ x) => x.on).length : 0;
     return { open: true, draft: true, seq: l ? l.seq : 0, title: d.title, kind: d.kind === "problem" ? ["Problem", "obeya-k-ask"] : ["Idea", "obeya-k-wizard"], login: s.login,
       html: render(d.body || "", R) + (d.epic ? "<h4>Part of</h4><p>#" + d.epic + "</p>" : ""), subs: d.split ? d.subs.map((/** @type {any} */ x) => ({ title: x.title, on: x.on })) : null,
-      file: on ? "File " + (on + 1) + " tickets" : "File the ticket", busy: !!(c && s.busy["file:" + c.cid]), can: s.canFile && s.readable };
+      file: fileLabel(d.epic, on), busy: !!(c && s.busy["file:" + c.cid]), can: s.canFile && s.readable };
   }
   const t = ticketOf(s, n), v = s.view && s.view.issue === n ? s.view : null;
   /** @type {any} */
-  const m = { open: true, n, epic: !!(t && t.isEpic) || (c ? c.kind === "epic" : false), title: (v && v.title) || (t && t.title) || (c && c.title) || "#" + n, loading: !v || !s.readable, down: s.down || !s.readable };
+  const m = { open: true, n, epic: !!(t && t.isEpic) || (c ? c.kind === "epic" || !!c.joined : false), title: (v && v.title) || (t && t.title) || (c && c.title) || "#" + n, loading: !v || !s.readable, down: s.down || !s.readable };
   if (m.loading) return m;
   const stage = v.stage || (t && t.stage) || "queue", frozen = !!(v.frozen || (t && t.frozen));
   const link = ((v.progress && v.progress.detail && v.progress.detail.rows) || []).flat().find((/** @type {any} */ p) => p.kind === "link");
@@ -39,7 +39,7 @@ export function model(s, _p, now) {
     frozen: frozen ? (stage === "plan" ? "planned" : stage === "build" ? "built" : "epic") : null,
     actions: m.epic ? null : (v.actions || []).filter((/** @type {any} */ a) => PRESS[a.kind]).map((/** @type {any} */ a) => ({ kind: a.kind, label: PRESS[a.kind], primary: a.kind === "retry" || a.kind === "start", enabled: a.enabled !== false && !(frozen && FROZEN.includes(a.kind)), why: a.why || null, busy: !!s.busy["act:" + n + ":" + a.kind] })),
     question: v.question && v.question.choices ? v.question.choices.map((/** @type {string} */ q) => ({ label: q, busy: !!s.busy["act:" + n + ":answer:" + q], why: v.question.why || null })) : null,
-    ask: v.millwright && v.millwright.ask ? v.millwright.ask : null,
+    ask: v.millwright && v.millwright.ask ? { question: v.millwright.ask.question, options: v.millwright.ask.answers ? v.millwright.ask.options || [] : [] } : null,
     acts: v.millwright && v.millwright.acts ? v.millwright.acts.map((/** @type {any} */ a) => a.what) : [],
     pr: stage === "review" && link ? link.href : null,
     release: !frozen && stage !== "ship" && t && t.release && t.release !== "live" && !m.epic ? t.release : null,

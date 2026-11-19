@@ -36,17 +36,22 @@
 # with its presses off, a helper line that failed shows as failed with its
 # Try again, and the parts' stylesheet map (spec section 15): the first view
 # by 930 bytes of script and 109 of style, and the parts that show tickets
-# by 56 to 346 bytes each.
-page obeya 96432 48043
-total obeya 189078 80242
+# by 56 to 346 bytes each. Raised again, for the owner to confirm, to
+# match the prototype (decisions C1 and C2) and industry's ask guard: the
+# press that files a draft counts only what it files, a chat whose
+# sub-tickets joined an epic is about the epic, and the millwright's
+# options show only where the person's comment would count (B10). The first
+# view by 412 bytes of script, the parts by 17 to 86 bytes each.
+page obeya 96844 48043
+total obeya 189664 80242
 lazy account 4046
-lazy acts 23098
+lazy acts 23128
 lazy board 21437
 lazy commands 5956
-lazy dock 15835
-lazy draft 5200
+lazy dock 15852
+lazy draft 5241
 lazy list 15289
-lazy mega 15393
+lazy mega 15410
 lazy search 7297
 lazy signin 5062
-lazy ticket 18974
+lazy ticket 19060

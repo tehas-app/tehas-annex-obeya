@@ -103,13 +103,18 @@ test("chat: a millwright's open ask on the ticket shows its options in the chat 
   const cur = { cid: "c1", n: 431, chat: C("c1", "Index ticket titles", "ticket", 431), lines: [], missing: false, loading: false, found: null };
   const none = chat(state({ cur }), {}, NOW);
   assert.equal(none.progress.ask, null);
-  const ask = { question: "Merge or wait?", options: ["Merge", "Wait"] };
+  const ask = { question: "Merge or wait?", options: ["Merge", "Wait"], answers: true };
   const m = chat(state({ cur, view: { issue: 431, millwright: { ask, acts: [] } }, busy: { "answer:431": true } }), {}, NOW);
   assert.equal(m.progress.ask.question, "Merge or wait?");
   assert.deepEqual(m.progress.ask.options.map((o) => o.text), ["Merge", "Wait"]);
   assert.ok(m.progress.ask.options[0].busy);
   const other = chat(state({ cur, view: { issue: 999, millwright: { ask, acts: [] } } }), {}, NOW);
   assert.equal(other.progress.ask, null);
+  // A comment of this person's would not be taken as the answer (B10): the
+  // question shows, with nothing to press.
+  const reader = chat(state({ cur, view: { issue: 431, millwright: { ask: { ...ask, answers: false }, acts: [] } } }), {}, NOW);
+  assert.equal(reader.progress.ask.question, "Merge or wait?");
+  assert.deepEqual(reader.progress.ask.options, []);
 });
 
 test("chat: the draft card is the latest draft's, while it is open", () => {
@@ -118,6 +123,20 @@ test("chat: the draft card is the latest draft's, while it is open", () => {
   const m = chat(state({ cur: { cid: "c2", n: null, chat: C("c2", "Search", "wizard", null, { draft: "open" }), lines, missing: false, loading: false, found: null } }), {}, NOW);
   assert.equal(m.lines[0].draft, undefined);
   assert.equal(m.lines[1].draft.file, "File 3 tickets");
+  // Into an epic, only the ticked sub-tickets are filed.
+  const into = chat(state({ cur: { cid: "c2", n: null, chat: C("c2", "Search", "wizard", null, { draft: "open" }), lines: [{ ...lines[1], draft: { ...d, epic: 430 } }], missing: false, loading: false, found: null } }), {}, NOW);
+  assert.equal(into.lines[0].draft.file, "File 2 tickets");
+});
+
+test("chat: sub-tickets filed into an epic make the chat about the epic", () => {
+  const joined = C("c3", "Search", "wizard", null, { draft: "filed", filed: 430, joined: true });
+  const m = chat(state({ cur: { cid: "c3", n: null, chat: joined, lines: [], missing: false, loading: false, found: null } }), {}, NOW);
+  assert.equal(m.topic.label, "View epic ›");
+  const s = side(state({ chats: [joined] }), {}, NOW);
+  assert.equal(s.chats[0].state, "Filed into #430");
+  assert.ok(s.chats[0].epic);
+  const plain = chat(state({ cur: { cid: "c3", n: null, chat: { ...joined, joined: false }, lines: [], missing: false, loading: false, found: null } }), {}, NOW);
+  assert.equal(plain.topic.label, "View ticket ›");
 });
 
 test("board: epics as one, the finished last, and a plan's moves", () => {
@@ -174,6 +193,13 @@ test("ticket: industry's presses in Obeya's words; frozen offers no release", ()
   assert.ok(d.draft);
   assert.equal(d.file, "File the ticket");
   assert.match(d.html, /Part of/);
+  // The millwright's options are offered only where this person's comment
+  // would be taken as the answer (B10).
+  const ask = { question: "Merge or wait?", options: ["Merge", "Wait"], answers: true };
+  assert.deepEqual(ticket({ ...s, view: { ...view, millwright: { ask, acts: [] } } }, {}, NOW).ask.options, ["Merge", "Wait"]);
+  const reader = ticket({ ...s, view: { ...view, millwright: { ask: { ...ask, answers: false }, acts: [] } } }, {}, NOW);
+  assert.equal(reader.ask.question, "Merge or wait?");
+  assert.deepEqual(reader.ask.options, []);
 });
 
 test("commands: built in, one's own and shared, with where they come from", () => {

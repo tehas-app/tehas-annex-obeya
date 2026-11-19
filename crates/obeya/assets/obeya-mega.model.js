@@ -40,7 +40,7 @@ export function model(s, _p, now) {
   if (which === "pins") {
     const cards = s.pins.map((cid) => s.chats.find((c) => c.cid === cid)).filter(Boolean).map((c) => {
       const chat = /** @type {import("./obeya-store.js").Chat} */ (c), [kind, cls] = chatKind(chat);
-      return { cid: chat.cid, kind, cls, n: chat.kind === "wizard" ? chat.filed : chat.ticket, epic: chat.kind === "epic",
+      return { cid: chat.cid, kind, cls, n: chat.kind === "wizard" ? chat.filed : chat.ticket, epic: chat.kind === "epic" || !!chat.joined,
         chip: chat.draft === "open" || chat.draft === "kept" ? "Draft" : "New", title: chat.title || "New chat", name: chatTitle(chat),
         state: chatState(chat), when: chat.unread ? "New: " + chat.unread : short(chat.at, now), unread: !!chat.unread, current: chat.cid === s.cur.cid };
     });

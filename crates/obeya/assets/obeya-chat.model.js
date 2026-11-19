@@ -1,7 +1,7 @@
 // The chat's model: its header, the ticket's progress and each line as it
 // is drawn, Markdown already rendered (escaped) by the one renderer. Pure.
 import { render } from "./obeya-markdown.js";
-import { CHANGE, DOWN, minor, ms } from "./obeya-text.js";
+import { CHANGE, DOWN, fileLabel, minor, ms } from "./obeya-text.js";
 import { refs, ticketOf } from "./obeya-store.js";
 import { stages } from "./obeya-progress.js";
 
@@ -35,13 +35,14 @@ export function model(s, _p, now) {
   if (c) {
     const draft = c.draft === "open" || c.draft === "kept";
     m.topic = { kind: c.kind, n: c.kind === "wizard" ? null : c.ticket, title: c.title || (tk ? tk.title : "New chat"), cid: c.cid, helper: c.helper, pinned: c.pinned,
-      open: c.kind !== "wizard" || draft || !!c.filed, label: c.kind === "epic" ? "View epic ›" : c.kind === "ticket" || c.filed ? "View ticket ›" : "View draft ›",
+      open: c.kind !== "wizard" || draft || !!c.filed, label: c.kind === "epic" || c.joined ? "View epic ›" : c.kind === "ticket" || c.filed ? "View ticket ›" : "View draft ›",
       when: day(c.at, now), own: c.kind !== "wizard" || !!c.title, busyPin: !!s.busy["pin:" + c.cid] };
   }
   if (tk && c && c.kind === "ticket") {
     const v = s.view && s.view.issue === tk.n ? s.view : null, k = v && v.millwright && v.millwright.ask;
     m.progress = { n: tk.n, stages: stages(v, tk.stage), frozen: tk.frozen ? (tk.stage === "plan" ? "planned" : tk.stage === "build" ? "built" : "epic") : null,
-      ask: k ? { question: k.question, options: (k.options || []).map((/** @type {string} */ o) => ({ text: o, busy: !!s.busy["answer:" + tk.n], off: !s.readable })) } : null };
+      // Options only where the comment would count (B10).
+      ask: k ? { question: k.question, options: (k.answers ? k.options || [] : []).map((/** @type {string} */ o) => ({ text: o, busy: !!s.busy["answer:" + tk.n], off: !s.readable })) } : null };
   }
   const lastDraft = Math.max(0, ...cur.lines.filter((l) => l.draft).map((l) => l.seq));
   let prev = "";
@@ -68,7 +69,7 @@ export function model(s, _p, now) {
     if (l.draft && l.seq === lastDraft && c && c.draft === "open" && !l.draft.filed) {
       const dr = l.draft, on = dr.split ? dr.subs.filter((/** @type {any} */ x) => x.on).length : 0;
       v.draft = { bug: dr.kind === "problem", title: dr.title, html: render(dr.body || "", R), epic: dr.epic, split: dr.split, subs: dr.subs.map((/** @type {any} */ x) => ({ title: x.title, on: x.on })),
-        file: on ? "File " + (on + 1) + " tickets" : "File the ticket", login: s.login, busy: !!s.busy["file:" + c.cid], keeping: !!s.busy["keep:" + c.cid], can: s.canFile && s.readable, down: !s.readable };
+        file: fileLabel(dr.epic, on), login: s.login, busy: !!s.busy["file:" + c.cid], keeping: !!s.busy["keep:" + c.cid], can: s.canFile && s.readable, down: !s.readable };
     }
     return v;
   });

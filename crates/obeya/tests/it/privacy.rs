@@ -99,7 +99,11 @@ async fn a_mention_of_another_persons_chat_says_nothing_of_it() {
         .call(Method::GET, &format!("{F}/chats/{mine}"), None, Some(&bob))
         .await;
     let said = got.body["lines"][1]["text"].as_str().unwrap().to_owned();
-    assert!(said.contains("Chats are one-to-one"));
+    assert_eq!(
+        said,
+        "Chats are one-to-one, so that chat is not shared here."
+    );
+    assert!(!said.contains(&cid), "the id is not repeated back");
     // The same words as for an id nobody has.
     let r = w
         .call(
@@ -122,10 +126,7 @@ async fn a_mention_of_another_persons_chat_says_nothing_of_it() {
     let got = w
         .call(Method::GET, &format!("{F}/chats/{other}"), None, Some(&bob))
         .await;
-    assert_eq!(
-        got.body["lines"][1]["text"].as_str().unwrap(),
-        said.replace(&cid, "zzzzzzzzz")
-    );
+    assert_eq!(got.body["lines"][1]["text"].as_str().unwrap(), said);
     // No model was asked for either, so nothing of it went anywhere.
     assert!(w.model.asked.lock().unwrap().iter().all(|m| {
         !m.iter()

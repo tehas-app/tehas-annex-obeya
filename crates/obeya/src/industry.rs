@@ -25,6 +25,9 @@ pub const KEY_HEADER: &str = "x-industry-obeya";
 pub const SESSION_HEADER: &str = "x-industry-session";
 /// Industry's answer when Obeya's key is missing or wrong.
 pub const KEY_REFUSED: &str = "Obeya's key is missing or wrong";
+/// Industry's answer on a factory's route when the person's account cannot
+/// read the factory's repository.
+pub const NOT_READER: &str = "Your account cannot read this factory's repository.";
 /// Filing and presses wait on the tracker through industry.
 const TIMEOUT: Duration = Duration::from_secs(60);
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
@@ -57,6 +60,15 @@ pub enum Down {
     SignIn,
     /// Industry could not be reached, or did not answer in time.
     Unreachable,
+    /// The person may not read the factory: industry refused a factory's
+    /// route with 403 because the tracker hides its repository from them.
+    NotReader,
+}
+
+/// Industry refused a factory's route because the person may not read the
+/// factory.
+fn not_reader(path: &str, status: u16, body: &Value) -> bool {
+    status == 403 && path.starts_with("/obeya/f/") && body["error"] == NOT_READER
 }
 
 /// A hint on industry's stream: something changed, read it again.
@@ -172,6 +184,9 @@ impl Industry for HttpIndustry {
                 }
                 return Err(Down::SignIn);
             }
+            if session.is_some() && not_reader(path, status, &body) {
+                return Err(Down::NotReader);
+            }
             Ok(Answer { status, body })
         })
     }
@@ -190,14 +205,20 @@ impl Industry for HttpIndustry {
                 .map_err(|_| Down::Unreachable)?;
             match res.status().as_u16() {
                 200 => {}
-                401 => {
+                status @ (401 | 403) => {
                     let bytes = Limited::new(res.into_body(), ANSWER_MAX)
                         .collect()
                         .await
                         .map(|b| b.to_bytes())
                         .unwrap_or_default();
                     let body: Value = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
-                    return Err(if body["error"] == KEY_REFUSED {
+                    return Err(if status == 403 {
+                        if not_reader(&path, status, &body) {
+                            Down::NotReader
+                        } else {
+                            Down::Unreachable
+                        }
+                    } else if body["error"] == KEY_REFUSED {
                         Down::Unreachable
                     } else {
                         Down::SignIn

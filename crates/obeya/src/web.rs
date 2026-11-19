@@ -131,8 +131,14 @@ impl Industry for Ending {
     ) -> crate::Fut<'a, Result<crate::industry::Answer, Down>> {
         Box::pin(async move {
             let r = self.inner.call(method, path, session, body).await;
-            if let (Err(Down::SignIn), Some(s)) = (&r, session) {
-                self.sessions.end_industry(s);
+            match (&r, session) {
+                (Err(Down::SignIn), Some(s)) => self.sessions.end_industry(s),
+                (Err(Down::NotReader), Some(s)) => {
+                    if let Some(f) = factory_of(path) {
+                        self.sessions.forget_standing(s, f);
+                    }
+                }
+                _ => {}
             }
             r
         })
@@ -145,12 +151,19 @@ impl Industry for Ending {
     ) -> crate::Fut<'a, Result<tokio::sync::mpsc::Receiver<crate::industry::Hint>, Down>> {
         Box::pin(async move {
             let r = self.inner.events(session, factory).await;
-            if let Err(Down::SignIn) = &r {
-                self.sessions.end_industry(session);
+            match &r {
+                Err(Down::SignIn) => self.sessions.end_industry(session),
+                Err(Down::NotReader) => self.sessions.forget_standing(session, factory),
+                _ => {}
             }
             r
         })
     }
+}
+
+/// The factory a route of industry's is about: `/obeya/f/<f>/...`.
+fn factory_of(path: &str) -> Option<&str> {
+    path.strip_prefix("/obeya/f/")?.split('/').next()
 }
 
 /// Counts a background task while it runs, even through a panic.
@@ -632,6 +645,7 @@ impl App {
                 sign_in()
             }
             Down::Unreachable => error(StatusCode::BAD_GATEWAY, DOWN),
+            Down::NotReader => error(StatusCode::FORBIDDEN, NO_READ),
         }
     }
 
@@ -687,7 +701,7 @@ impl App {
         }
         let places = match r {
             Ok(r) if r.ok() => decide::Places::from_releases(&r.body),
-            Err(Down::SignIn) => return Err(Down::SignIn),
+            Err(d @ (Down::SignIn | Down::NotReader)) => return Err(d),
             _ => decide::Places::default(),
         };
         let (list, generated) =
@@ -800,7 +814,7 @@ impl App {
             .is_some_and(|l| open_choice(&l));
         json!({
             "cid": c.cid, "helper": c.helper, "title": c.title, "kind": c.kind, "ticket": c.ticket,
-            "draft": c.draft_state(), "filed": c.filed, "pinned": c.pinned_at.is_some(),
+            "draft": c.draft_state(), "filed": c.filed, "joined": c.joined(), "pinned": c.pinned_at.is_some(),
             "unread": c.unread, "busy": self.busy(login, &c.cid), "waiting": waiting,
             "at": c.at, "version": c.version,
         })

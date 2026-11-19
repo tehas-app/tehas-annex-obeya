@@ -98,6 +98,7 @@ fn every_answer_reads_as_its_type() {
         ("error.key.json", 401),
         ("error.session.json", 401),
         ("error.not-on.json", 404),
+        ("error.reader.json", 403),
         ("ticket.missing.json", 404),
         ("act.refused.json", 409),
         ("apply.stale.json", 409),
@@ -155,10 +156,14 @@ fn every_answer_reads_as_its_type() {
         }
     }
     let v: answers::View = answers::read(&body("ticket.json")).unwrap();
-    assert_eq!(
-        v.millwright.ask.map(|a| a.options),
-        Some(vec!["Per account".to_owned(), "Per address".to_owned()])
-    );
+    let ask = v.millwright.ask.expect("an open ask");
+    assert_eq!(ask.options, ["Per account", "Per address"]);
+    // The person's comment would be taken as the answer (B10).
+    assert!(ask.answers);
+    // A person who may not read the factory: industry's words, which the
+    // client knows it by.
+    let (_, b) = sample("error.reader.json");
+    assert_eq!(b["error"], industry::NOT_READER);
     let c: answers::Commented = answers::read(&body("comment.json")).unwrap();
     assert!(!c.url.is_empty());
     let (status, b) = sample("comment.ask.json");
@@ -382,6 +387,7 @@ fn route(method: &Method, path: &str) -> Option<&'static str> {
         ("GET", _, Some("ticket/999")) => "ticket.missing.json",
         ("GET", _, Some("gone")) => "error.session.json",
         ("GET", _, Some("keyless")) => "error.key.json",
+        ("GET", _, Some("hidden")) => "error.reader.json",
         ("POST", _, Some("releases/plan")) => "plan.json",
         ("POST", _, Some("releases/apply")) => "apply.json",
         ("POST", _, Some("releases/move")) => "move.json",
@@ -476,6 +482,11 @@ async fn obeyas_client_reads_industrys_answers_over_http() {
     assert_eq!(
         industry::get(&i, s, FACTORY, "gone").await,
         Err(Down::SignIn)
+    );
+    // A factory the person may not read is that, not a sign-in.
+    assert_eq!(
+        industry::get(&i, s, FACTORY, "hidden").await,
+        Err(Down::NotReader)
     );
     let mut rx = i.events(s, FACTORY).await.unwrap();
     let mut kinds = Vec::new();

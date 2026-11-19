@@ -135,6 +135,15 @@ impl Sessions {
         map.get(id)?.standing.get(factory).map(|(_, st)| st.clone())
     }
 
+    /// Forgets what industry said about `factory` for every session holding
+    /// industry's session `industry`: industry has since refused it a read
+    /// of the factory, so the next page asks again.
+    pub fn forget_standing(&self, industry: &str, factory: &str) {
+        for s in self.lock().values_mut().filter(|s| s.industry == industry) {
+            s.standing.remove(factory);
+        }
+    }
+
     pub fn keep_standing(&self, id: &str, factory: &str, st: Standing, now: i64) {
         if let Some(s) = self.lock().get_mut(id) {
             s.standing.insert(factory.to_owned(), (now, st));

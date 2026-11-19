@@ -585,7 +585,7 @@ impl State {
         }
         let ask = self
             .asking
-            .then(|| json!({"question": ASK_QUESTION, "options": ASK_OPTIONS}));
+            .then(|| json!({"question": ASK_QUESTION, "options": ASK_OPTIONS, "answers": true}));
         json!({"ask": ask, "acts": [{"what": ASK_ACT, "at": null}]})
     }
 

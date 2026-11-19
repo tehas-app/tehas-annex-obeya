@@ -232,6 +232,18 @@ impl Chat {
             Some(_) => "open",
         }
     }
+
+    /// The draft's sub-tickets were filed into an existing epic, with no
+    /// parent of their own: `filed` is then the epic, and the chat is about
+    /// it.
+    pub fn joined(&self) -> bool {
+        self.draft.as_ref().is_some_and(|d| {
+            let f = &d["filed"];
+            !f["number"].is_null()
+                && f["number"] == d["epic"]
+                && f["subs"].as_array().is_some_and(|s| !s.is_empty())
+        })
+    }
 }
 
 /// One line of a chat.

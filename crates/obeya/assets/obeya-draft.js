@@ -22,7 +22,7 @@ export function draft(seq, d, emit) {
     sp.append(h);
     if (d.split) {
       const ol = el("ol", "obeya-subs");
-      sp.append(el("p", "obeya-split-why", "Each one is small enough to build and review on its own. They are filed under this ticket, in this order."), ol);
+      sp.append(el("p", "obeya-split-why", "Each one is small enough to build and review on its own. They are filed under " + (d.epic ? "epic #" + d.epic : "this ticket") + ", in this order."), ol);
       d.subs.forEach((/** @type {any} */ x, /** @type {number} */ i) => {
         const li = el("li"), lab = el("label"), cb = el("input");
         cb.type = "checkbox";

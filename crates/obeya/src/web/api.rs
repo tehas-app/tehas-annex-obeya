@@ -153,7 +153,9 @@ async fn session(app: &Arc<App>, body: &Value) -> R {
     let me = match industry::who(&*app.industry, frame, None).await {
         Ok(a) if a.ok() => a,
         Ok(_) | Err(Down::SignIn) => return sign_in(),
-        Err(Down::Unreachable) => return error(StatusCode::BAD_GATEWAY, super::DOWN),
+        Err(Down::Unreachable | Down::NotReader) => {
+            return error(StatusCode::BAD_GATEWAY, super::DOWN);
+        }
     };
     let Some(login) = answers::read::<answers::Me>(&me.body)
         .map(|m| m.login)

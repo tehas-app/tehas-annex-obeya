@@ -346,6 +346,42 @@ async fn a_tracker_that_no_longer_takes_the_sign_in_ends_the_session_wherever_it
 }
 
 #[tokio::test]
+async fn a_factory_industry_will_not_let_the_person_read_is_not_theirs_to_read() {
+    let (w, c) = signed_in().await;
+    let r = w
+        .call(Method::GET, &format!("{F}/state"), None, Some(&c))
+        .await;
+    assert_eq!(r.status, 200, "{}", r.text);
+    let asked = |w: &World| {
+        w.industry
+            .calls("/obeya/who")
+            .iter()
+            .filter(|s| s.path == "/obeya/who?factory=acme")
+            .count()
+    };
+    let before = asked(&w);
+    // Industry refuses a read of the factory: the tracker hides it from the
+    // person since Obeya last asked.
+    w.industry
+        .fail(Method::GET, "/obeya/f/acme/ticket/431", Down::NotReader);
+    let r = w
+        .call(Method::GET, &format!("{F}/t/431/view"), None, Some(&c))
+        .await;
+    assert_eq!(r.status, 403, "{}", r.text);
+    assert_eq!(r.body["error"], "You cannot read this factory's tickets.");
+    // The person stays signed in, and what industry said of their standing
+    // on the factory is asked again on the next read, not kept.
+    assert_eq!(
+        w.call(Method::GET, "/api/me", None, Some(&c)).await.status,
+        200
+    );
+    let _ = w
+        .call(Method::GET, &format!("{F}/state"), None, Some(&c))
+        .await;
+    assert_eq!(asked(&w), before + 1);
+}
+
+#[tokio::test]
 async fn industry_down_or_signed_out() {
     let (w, c) = signed_in().await;
     w.industry
@@ -791,6 +827,9 @@ async fn sub_tickets_filed_into_an_epic_join_it_with_no_parent() {
         "They are part of epic **#415 Rate limits on the ticket API**, in **0.9 Ripeä Ilves**."
     )));
     assert!(!got.to_string().contains("in the backlog"));
+    // The chat is about the epic now: its `filed` is the epic, joined.
+    assert_eq!(got["chat"]["filed"], 415);
+    assert_eq!(got["chat"]["joined"], true);
     // The plan is asked for on the first new sub-ticket, not on the epic.
     let at = lines.iter().position(|l| !l["choices"].is_null()).unwrap();
     w.industry

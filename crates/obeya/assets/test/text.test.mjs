@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { ago, chatKind, chatTitle, minor, ms, segs, short, sizeOf, words } from "../obeya-text.js";
+import { ago, chatKind, chatState, chatTitle, fileLabel, minor, ms, segs, short, sizeOf, words } from "../obeya-text.js";
 import { ordinal } from "../obeya-acts.js";
 
 const H = 3600e3;
@@ -34,6 +34,23 @@ test("a chat's title and kind", () => {
   assert.equal(chatTitle(c), "#421 Dark mode");
   assert.deepEqual(chatKind(c), ["Epic", "obeya-k-epic"]);
   assert.equal(chatTitle({ ...c, kind: "wizard", title: null }), "New chat");
+});
+
+test("the filing press counts what it files", () => {
+  // A new idea files its parent with the ticked sub-tickets.
+  assert.equal(fileLabel(null, 3), "File 4 tickets");
+  assert.equal(fileLabel(null, 0), "File the ticket");
+  // Sub-tickets that join an epic file no parent.
+  assert.equal(fileLabel(430, 3), "File 3 tickets");
+  assert.equal(fileLabel(430, 2), "File 2 tickets");
+  assert.equal(fileLabel(430, 1), "File the ticket");
+  assert.equal(fileLabel(430, 0), "File the ticket");
+});
+
+test("a chat whose sub-tickets joined an epic is filed into it", () => {
+  const c = { cid: "x", helper: "Apila", title: "Search", kind: "wizard", ticket: null, draft: "filed", filed: 430 };
+  assert.equal(chatState(c), "Filed #430");
+  assert.equal(chatState({ ...c, joined: true }), "Filed into #430");
 });
 
 test("a release as a bar", () => {

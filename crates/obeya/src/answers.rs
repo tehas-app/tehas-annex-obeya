@@ -308,7 +308,7 @@ pub struct Walk {
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct Millwright {
     #[serde(deserialize_with = "present")]
-    pub ask: Option<Ask>,
+    pub ask: Option<AskOpen>,
     pub acts: Vec<Act>,
 }
 
@@ -316,6 +316,15 @@ pub struct Millwright {
 pub struct Ask {
     pub question: String,
     pub options: Vec<String>,
+}
+
+/// The ticket view's open ask, with whether this person's comment would be
+/// taken as the answer (B10): only then are its options offered.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct AskOpen {
+    pub question: String,
+    pub options: Vec<String>,
+    pub answers: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]

@@ -23,7 +23,7 @@ export function model(s, _p, now) {
     needsN: nd.length, nudge: nd.some((x) => !!x.cid),
     chats: ch.slice(0, SHOWN).map((c) => {
       const n = c.kind === "wizard" ? c.filed : c.ticket;
-      return { cid: c.cid, cls: chatKind(c)[1], n, epic: c.kind === "epic", chip: c.draft === "open" || c.draft === "kept" ? "Draft" : "New",
+      return { cid: c.cid, cls: chatKind(c)[1], n, epic: c.kind === "epic" || !!c.joined, chip: c.draft === "open" || c.draft === "kept" ? "Draft" : "New",
         title: c.title || "New chat", name: chatTitle(c), busy: c.busy, m: short(c.at, now), unread: c.unread,
         state: chatState(c), pinned: c.pinned, current: c.cid === cur.cid, own: !!(c.title || c.kind !== "wizard") };
     }),

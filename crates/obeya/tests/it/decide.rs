@@ -455,6 +455,25 @@ fn filing_says_what_was_filed_and_where_as_the_prototype() {
         "They are part of epic **#405 Search**, in **0.11**. An epic ships as one."
     );
 
+    // One sub-ticket joining an epic reads as one, as the prototype has it.
+    let one = decide::Filing {
+        number: 405,
+        subs: &[42],
+        epic: Some(405),
+    };
+    assert_eq!(
+        one.note("alice"),
+        "@alice filed 1 sub-ticket of epic #405 (#42)"
+    );
+    assert_eq!(
+        one.said(),
+        "Filed as **#42**. The next step is a plan. Ask for one?"
+    );
+    assert_eq!(
+        one.place("next", "0.11", Some("Search")),
+        "It is part of epic **#405 Search**, in **0.11**. An epic ships as one."
+    );
+
     let into = decide::Filing {
         number: 446,
         subs: &[],

@@ -6,7 +6,7 @@
 
 /**
  * @typedef {{ cid: string, helper: string, title: string | null, kind: string, ticket: number | null,
- *   draft: string, filed: number | null, pinned: boolean, unread: string | null, busy: boolean,
+ *   draft: string, filed: number | null, joined?: boolean, pinned: boolean, unread: string | null, busy: boolean,
  *   waiting: boolean, at: number, version: number }} Chat
  * @typedef {{ seq: number, at: number, who: string, text: string, files?: any[], choices?: any,
  *   press?: any, draft?: any, status?: any, queued?: string | null, after?: number, failed?: boolean }} Line

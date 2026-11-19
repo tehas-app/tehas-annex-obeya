@@ -842,8 +842,9 @@ impl Filing<'_> {
     pub fn note(&self, login: &str) -> String {
         let (n, k) = (self.number, self.subs.len());
         if self.joined() {
+            let s = if k == 1 { "" } else { "s" };
             format!(
-                "@{login} filed {k} sub-tickets of epic #{n} ({})",
+                "@{login} filed {k} sub-ticket{s} of epic #{n} ({})",
                 self.sub_list()
             )
         } else if k == 0 {
@@ -861,10 +862,12 @@ impl Filing<'_> {
         let (n, k) = (self.number, self.subs.len());
         if self.joined() {
             let names: Vec<String> = self.subs.iter().map(|s| format!("**#{s}**")).collect();
-            format!(
-                "Filed as {}. They are taken in order. Ask for a plan?",
-                listed(&names)
-            )
+            let next = if k == 1 {
+                "The next step is a plan. Ask for one?"
+            } else {
+                "They are taken in order. Ask for a plan?"
+            };
+            format!("Filed as {}. {next}", listed(&names))
         } else if k == 0 {
             format!("Filed as **#{n}**. The next step is a plan. Ask for one?")
         } else {
@@ -879,7 +882,11 @@ impl Filing<'_> {
     pub fn place(&self, slot: &str, release: &str, epic_title: Option<&str>) -> String {
         match (self.epic, slot) {
             (Some(e), _) => {
-                let who = if self.joined() { "They are" } else { "It is" };
+                let who = if self.subs.len() > 1 {
+                    "They are"
+                } else {
+                    "It is"
+                };
                 let name = epic_title.map_or(format!("#{e}"), |t| format!("#{e} {t}"));
                 format!("{who} part of epic **{name}**, in **{release}**. An epic ships as one.")
             }
