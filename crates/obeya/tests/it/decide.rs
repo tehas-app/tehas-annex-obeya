@@ -1,0 +1,651 @@
+use std::collections::BTreeSet;
+
+use obeya::decide::{self, Need, Stage, Subject};
+use serde_json::json;
+
+use crate::common::tickets;
+
+#[test]
+fn stages_follow_industry_kinds() {
+    for (kind, stage) in [
+        ("queued", Stage::Queue),
+        ("waits", Stage::Queue),
+        ("blocked", Stage::Queue),
+        ("held", Stage::Queue),
+        ("not_ready", Stage::Review),
+        ("planning", Stage::Plan),
+        ("running", Stage::Build),
+        ("refreshing", Stage::Build),
+        ("in_review", Stage::Review),
+        ("needs_person", Stage::Stop),
+        ("question", Stage::Stop),
+        ("done", Stage::Ship),
+    ] {
+        assert_eq!(decide::stage(kind), Some(stage), "{kind}");
+    }
+    assert_eq!(decide::stage("something new"), None);
+    assert!(
+        decide::own_frozen("planning")
+            && decide::own_frozen("running")
+            && decide::own_frozen("refreshing")
+    );
+    assert!(!decide::own_frozen("in_review"));
+    assert_eq!(decide::stage_name("running"), "Production");
+    assert_eq!(decide::stage_name("question"), "Waits on you");
+    assert_eq!(decide::stage_name("bogus"), "Unreadable");
+}
+
+#[test]
+fn tickets_read_from_industry_with_frozen_epics() {
+    let (list, at) = decide::tickets_from(&tickets(), &crate::common::places()).unwrap();
+    assert_eq!(at.as_deref(), Some("2026-11-18T12:00:00Z"));
+    let get = |n: u64| list.iter().find(|t| t.n == n).unwrap().clone();
+    // 419 is built, so its epic 415 and the epic's other part 418 are frozen.
+    assert!(get(419).frozen);
+    assert!(get(418).frozen);
+    assert!(get(415).frozen);
+    assert!(!get(431).frozen);
+    assert!(get(440).frozen);
+    assert_eq!(get(431).stage, Some(Stage::Stop));
+    assert_eq!(get(418).release.as_deref(), Some("current"));
+    assert!(get(418).urgent && get(418).asked);
+    assert!(decide::tickets_from(&json!({"no": 1}), &crate::common::places()).is_err());
+}
+
+#[test]
+fn urgent_is_a_problem_a_stop_a_question_or_the_label() {
+    assert!(decide::urgent("queued", &["bug".to_owned()]));
+    assert!(decide::urgent("queued", &["urgent".to_owned()]));
+    assert!(decide::urgent("needs_person", &[]));
+    assert!(decide::urgent("question", &[]));
+    assert!(!decide::urgent("not_ready", &[]));
+    assert!(!decide::urgent("queued", &[]));
+}
+
+#[test]
+fn changes_are_only_of_stage_names() {
+    let (before, _) = decide::tickets_from(&tickets(), &crate::common::places()).unwrap();
+    let mut now = before.clone();
+    now.iter_mut().find(|t| t.n == 440).unwrap().kind = "in_review".into();
+    now.iter_mut().find(|t| t.n == 457).unwrap().kind = "waits".into();
+    assert_eq!(
+        decide::changes(&before, &now),
+        vec![(440, "running".to_owned(), "in_review".to_owned())]
+    );
+    assert!(decide::changes(&[], &now).is_empty());
+}
+
+fn preview(url: Option<&str>, state: &str) -> obeya::answers::Preview {
+    obeya::answers::Preview {
+        url: url.map(str::to_owned),
+        state: state.to_owned(),
+    }
+}
+
+fn link(url: &str) -> decide::TryIt {
+    decide::try_it(Some(&preview(Some(url), "serving"))).unwrap()
+}
+
+#[test]
+fn a_link_to_try_is_only_a_serving_preview_at_a_web_address() {
+    let up = preview(Some("https://uat-512.acme.tehas/"), "serving");
+    assert_eq!(
+        decide::try_it(Some(&up)),
+        Some(decide::TryIt {
+            url: "https://uat-512.acme.tehas/".into(),
+            host: "uat-512.acme.tehas".into()
+        })
+    );
+    // As reported: http stays http, a port is part of the host shown.
+    assert_eq!(
+        link("http://Preview.Example:8443/a?b#c").host,
+        "preview.example:8443"
+    );
+    assert_eq!(link("https://[::1]:9000/").host, "[::1]:9000");
+    // No preview, not serving, or no address: no link.
+    assert_eq!(decide::try_it(None), None);
+    assert_eq!(
+        decide::try_it(Some(&preview(Some("https://a.example/"), "building"))),
+        None
+    );
+    assert_eq!(decide::try_it(Some(&preview(None, "serving"))), None);
+    for bad in [
+        "",
+        "uat-512.acme.tehas",
+        "//uat-512.acme.tehas/",
+        "ftp://uat.example/",
+        "javascript:alert(1)",
+        "https://",
+        "https:///path",
+        "https://user@uat.example/",
+        "https://uat.example/a b",
+        "https://uat.example/\"x",
+        "https://uat.example/<x>",
+        "https://uat.example\\x/",
+        "https://uat.example/`",
+        "https://-uat.example/",
+        "https://uat..example/",
+        "https://uat.example:/",
+        "https://uat.example:99999999/",
+        "https://uat_1.example/",
+        "https://[zz]/",
+    ] {
+        assert_eq!(decide::web_host(bad), None, "{bad}");
+    }
+}
+
+#[test]
+fn a_ticket_ready_to_merge_says_so_and_where_to_try_it() {
+    assert_eq!(
+        decide::said("in_review", 431, "alice"),
+        "#431 is ready to merge."
+    );
+    assert_eq!(decide::ready_said(431, None), "#431 is ready to merge.");
+    assert_eq!(
+        decide::ready_said(431, Some(&link("https://uat-512.acme.tehas/"))),
+        "#431 is ready to merge. Try it: uat-512.acme.tehas"
+    );
+    for words in [
+        decide::ready_said(431, Some(&link("https://uat-512.acme.tehas/"))),
+        decide::said("in_review", 431, "alice"),
+    ] {
+        assert!(
+            !words.contains("UAT") && !words.to_lowercase().contains("preview"),
+            "{words}"
+        );
+    }
+    assert!(decide::is_ready("in_review"));
+    assert!(
+        !decide::is_ready("not_ready") && !decide::is_ready("running") && !decide::is_ready("done")
+    );
+}
+
+#[test]
+fn a_preview_is_told_when_it_comes_up_on_a_ready_ticket() {
+    let (mut before, _) = decide::tickets_from(&tickets(), &crate::common::places()).unwrap();
+    let at =
+        |list: &mut Vec<decide::Ticket>, n: u64| list.iter_mut().position(|t| t.n == n).unwrap();
+    let k = at(&mut before, 440);
+    before[k].kind = "in_review".into();
+    let mut now = before.clone();
+    // Nothing changed: nothing to tell.
+    assert!(decide::previews_up(&before, &now).is_empty());
+    // The preview came up while it was ready.
+    now[k].try_it = Some(link("https://uat-470.acme.tehas/"));
+    assert_eq!(
+        decide::previews_up(&before, &now),
+        vec![(440, link("https://uat-470.acme.tehas/"))]
+    );
+    // The same address again: not new between these reads.
+    let same = now.clone();
+    assert!(decide::previews_up(&same, &now).is_empty());
+    // A new pull request with a new address is.
+    let mut newer = now.clone();
+    newer[k].try_it = Some(link("https://uat-471.acme.tehas/"));
+    assert_eq!(decide::previews_up(&now, &newer).len(), 1);
+    // Reaching the ready stage is told by the stage line, not here; a
+    // ticket not ready is never told; the first read tells nothing.
+    let mut building = before.clone();
+    building[k].kind = "running".into();
+    assert!(decide::previews_up(&building, &now).is_empty());
+    let mut not_ready = now.clone();
+    not_ready[k].kind = "running".into();
+    assert!(decide::previews_up(&before, &not_ready).is_empty());
+    assert!(decide::previews_up(&[], &now).is_empty());
+    // Gone down: nothing to tell.
+    assert!(decide::previews_up(&now, &before).is_empty());
+}
+
+#[test]
+fn each_address_is_told_once_while_the_ticket_stays_ready() {
+    let a = link("https://uat-470.acme.tehas/");
+    let b = link("https://uat-471.acme.tehas/");
+    let stage = |n: u64, to: &str, url: Option<&str>| {
+        let mut s = json!({"status": {"n": n, "from": "build", "to": to}});
+        if let Some(u) = url {
+            s["status"]["try"] = json!({"url": u, "host": "h"});
+        }
+        s
+    };
+    let up = |n: u64, url: &str| json!({"status": {"n": n, "from": "review", "to": "review", "previewUp": true, "try": {"url": url, "host": "h"}}});
+    // Told when it became ready, with the link: a refreshed preview at the
+    // same address is not told again; a new pull request's is.
+    let lines = vec![
+        stage(440, "review", Some(&a.url)),
+        json!({"queued": "waiting"}),
+    ];
+    let told = decide::told_since_ready(&lines, 440);
+    assert_eq!(told, std::slice::from_ref(&a.url));
+    assert!(!decide::tell_try(&a, &told));
+    assert!(decide::tell_try(&b, &told));
+    // Became ready with no preview, then it came up: told once.
+    let mut lines = vec![stage(440, "review", None)];
+    assert!(decide::tell_try(&a, &decide::told_since_ready(&lines, 440)));
+    lines.push(up(440, &a.url));
+    lines.push(up(427, &b.url));
+    assert!(!decide::tell_try(
+        &a,
+        &decide::told_since_ready(&lines, 440)
+    ));
+    assert!(decide::tell_try(&b, &decide::told_since_ready(&lines, 440)));
+    // Left the ready stage and came back: told again.
+    let lines = vec![
+        stage(440, "review", Some(&a.url)),
+        stage(440, "build", None),
+        stage(440, "review", None),
+    ];
+    assert!(decide::tell_try(&a, &decide::told_since_ready(&lines, 440)));
+    assert!(decide::told_since_ready(&[], 440).is_empty());
+}
+
+#[test]
+fn chat_ids_have_a_letter_and_no_look_alikes() {
+    // A source that gives digits first: the id is made again until it has a letter.
+    let mut n = 0u32;
+    let id = decide::chat_id(|| {
+        n += 1;
+        if n <= 9 { 23 } else { n }
+    });
+    assert!(decide::is_chat_id(&id), "{id}");
+    assert!(id.bytes().any(|b| b.is_ascii_lowercase()));
+    assert!(!decide::is_chat_id("234567892"));
+    assert!(!decide::is_chat_id("k7m2q9x4i"));
+    assert!(!decide::is_chat_id("k7m2q9x4"));
+    assert!(decide::is_chat_id("k7m2q9x4a"));
+}
+
+#[test]
+fn ticket_numbers_in_paths() {
+    assert_eq!(decide::ticket_number("431"), Some(431));
+    assert_eq!(decide::ticket_number("0431"), None);
+    assert_eq!(decide::ticket_number("1234567890"), None);
+    assert_eq!(decide::ticket_number("4a"), None);
+}
+
+#[test]
+fn helper_names_are_a_pure_pick_avoiding_used_ones() {
+    let a = decide::helper_name("k7m2q9x4a", &[]);
+    assert_eq!(a, decide::helper_name("k7m2q9x4a", &[]));
+    assert!(decide::FLORA.contains(&a));
+    let b = decide::helper_name("k7m2q9x4a", &[a]);
+    assert_ne!(a, b);
+    let all: Vec<&str> = decide::FLORA.to_vec();
+    assert!(decide::FLORA.contains(&decide::helper_name("k7m2q9x4a", &all)));
+    for name in decide::FLORA {
+        assert!(name.chars().next().unwrap().is_uppercase());
+        assert!(!["Kanerva", "Lilja", "Ruusu", "Vuokko", "Kielo", "Suopursu"].contains(&name));
+    }
+}
+
+#[test]
+fn refs_in_a_message() {
+    assert_eq!(
+        decide::ticket_refs("see #427 and #9 and #427, #1234567890"),
+        vec![427]
+    );
+    assert_eq!(
+        decide::chat_refs("Compare with #j1i2j3123 and Kissankello#k7m2q9x4a and #432"),
+        vec!["j1i2j3123".to_owned(), "k7m2q9x4a".to_owned()]
+    );
+    assert!(decide::chat_refs("#123456789").is_empty());
+}
+
+#[test]
+fn a_better_chat_needs_two_words_and_more_than_here() {
+    let chats = [
+        Subject {
+            cid: "here00000",
+            text: String::new(),
+        },
+        Subject {
+            cid: "dark00000",
+            text: "Dark mode for the dashboard Tokens for the dark set Charts read in dark".into(),
+        },
+        Subject {
+            cid: "srch00000",
+            text: "Search box for tickets".into(),
+        },
+    ];
+    assert_eq!(
+        decide::better_chat(
+            "here00000",
+            "Can the dark theme charts use softer colours?",
+            &chats
+        ),
+        Some("dark00000")
+    );
+    assert_eq!(
+        decide::better_chat("here00000", "How is the weather", &chats),
+        None
+    );
+    assert_eq!(
+        decide::better_chat(
+            "dark00000",
+            "Can the dark theme charts use softer colours?",
+            &chats
+        ),
+        None
+    );
+    assert_eq!(
+        decide::better_chat("here00000", "dark", &chats),
+        Some("dark00000")
+    );
+    assert_eq!(
+        decide::better_chat("here00000", "the and for", &chats),
+        None
+    );
+}
+
+#[test]
+fn needs_of_a_person() {
+    let (list, _) = decide::tickets_from(&tickets(), &crate::common::places()).unwrap();
+    let watched: BTreeSet<u64> = [431].into();
+    let chats = [
+        decide::ChatFacts {
+            cid: "aaaaaaaa1",
+            title: "Left",
+            open_choice: true,
+            unread: false,
+            at: 5,
+        },
+        decide::ChatFacts {
+            cid: "aaaaaaaa2",
+            title: "Waiting",
+            open_choice: true,
+            unread: true,
+            at: 6,
+        },
+        decide::ChatFacts {
+            cid: "aaaaaaaa3",
+            title: "Done",
+            open_choice: false,
+            unread: true,
+            at: 7,
+        },
+    ];
+    let needs = decide::needs("alice", &list, &watched, &chats);
+    let kinds: Vec<&str> = needs
+        .iter()
+        .map(|n| match n {
+            Need::Ticket { kind, .. } | Need::Chat { kind, .. } => *kind,
+        })
+        .collect();
+    assert_eq!(kinds, vec!["ask", "stop", "left", "decision"]);
+    // Another person sees neither 418 (alice's) nor 431 (alice's chat).
+    assert!(decide::needs("bob", &list, &BTreeSet::new(), &[]).is_empty());
+}
+
+#[test]
+fn limits() {
+    assert_eq!(decide::may_send(30, 0, 0, 0), Err(decide::Refusal::Empty));
+    assert_eq!(
+        decide::may_send(30, 0, 4001, 0),
+        Err(decide::Refusal::TooLong)
+    );
+    assert_eq!(decide::may_send(30, 30, 10, 0), Err(decide::Refusal::Rate));
+    assert_eq!(decide::may_send(30, 0, 0, 6), Err(decide::Refusal::Files));
+    assert_eq!(decide::may_send(30, 29, 10, 1), Ok(()));
+    assert_eq!(decide::may_call(100, 100), Err(decide::Refusal::Tokens));
+    assert_eq!(decide::may_call(100, 99), Ok(()));
+}
+
+#[test]
+fn search_finds_words_first_then_meaning() {
+    let (list, _) = decide::tickets_from(&tickets(), &crate::common::places()).unwrap();
+    let found = decide::search_tickets("slow", &list);
+    assert_eq!(
+        found,
+        vec![decide::Found {
+            n: 457,
+            related: true
+        }]
+    );
+    let found = decide::search_tickets("limit", &list);
+    assert_eq!(
+        found[0],
+        decide::Found {
+            n: 418,
+            related: false
+        }
+    );
+    assert!(found.iter().any(|f| f.n == 415 && !f.related));
+    assert!(found.iter().any(|f| f.n == 419 && f.related));
+    assert_eq!(
+        decide::search_tickets("#43", &list),
+        vec![decide::Found {
+            n: 431,
+            related: false
+        }]
+    );
+    assert!(decide::exact_only("#431"));
+    assert!(decide::exact_only("k7m2q9x4a"));
+}
+
+#[test]
+fn snippets_cut_around_the_word() {
+    let text = format!("{}track{}", "a".repeat(60), "b".repeat(100));
+    let s = decide::snippet(&text, "TRACK");
+    assert!(s.starts_with("...") && s.ends_with("..."));
+    assert!(s.contains("track"));
+    assert_eq!(decide::snippet("short text", "none"), "short text");
+}
+
+#[test]
+fn words() {
+    assert_eq!(decide::title_from("  A   search box  "), "A search box");
+    assert_eq!(decide::title_from(&"x".repeat(50)).chars().count(), 41);
+    assert_eq!(decide::press_words("retry"), "try again");
+    assert_eq!(
+        decide::press_label("answer", Some("Per account")),
+        "Per account"
+    );
+    assert_eq!(
+        decide::press_label("hold", Some("Waiting for the vendor")),
+        "Hold, saying: Waiting for the vendor"
+    );
+    assert!(decide::frozen_refuses("hold") && !decide::frozen_refuses("retry"));
+}
+
+#[test]
+fn commands() {
+    assert_eq!(
+        decide::command_of("/define weekly: x"),
+        Some(("define", "weekly: x"))
+    );
+    assert_eq!(decide::command_of("/check"), Some(("check", "")));
+    assert_eq!(decide::command_of("no"), None);
+    assert_eq!(decide::command_of("/9"), None);
+    assert_eq!(
+        decide::definition("weekly: Summarise the week"),
+        Some(("weekly", "Summarise the week"))
+    );
+    assert_eq!(decide::definition("Weekly: x"), None);
+    assert!(decide::is_command_name("weekly-2"));
+    assert!(!decide::is_command_name("new"));
+    assert!(!decide::is_command_name("2x"));
+}
+
+#[test]
+fn the_millwrights_actions_are_told_once_each() {
+    let view = json!({"millwright": {"ask": null, "acts": [
+        {"what": "The millwright asked the factory to try again.", "at": "2026-11-18T10:00:00Z"},
+        {"what": "The millwright put a hold on this.", "at": null},
+        {"what": "The millwright put a hold on this.", "at": null},
+        {"what": "  ", "at": null},
+    ]}});
+    let news = decide::millwright_news(&view, &BTreeSet::new());
+    assert_eq!(
+        news.iter().map(|(_, t)| t.as_str()).collect::<Vec<_>>(),
+        [
+            "The millwright asked the factory to try again.",
+            "The millwright put a hold on this."
+        ]
+    );
+    let told: BTreeSet<String> = news.into_iter().map(|(k, _)| k).take(1).collect();
+    let news = decide::millwright_news(&view, &told);
+    assert_eq!(news.len(), 1);
+    assert_eq!(news[0].1, "The millwright put a hold on this.");
+    // The same words at another time are another action.
+    let again = json!({"millwright": {"acts": [
+        {"what": "The millwright asked the factory to try again.", "at": "2026-11-19T10:00:00Z"},
+    ]}});
+    assert_eq!(decide::millwright_news(&again, &told).len(), 1);
+    assert!(decide::millwright_news(&json!({}), &BTreeSet::new()).is_empty());
+}
+
+#[test]
+fn names_are_listed_as_a_sentence_lists_them() {
+    let n = |xs: &[&str]| xs.iter().map(|x| (*x).to_owned()).collect::<Vec<_>>();
+    assert_eq!(decide::listed(&n(&[])), "");
+    assert_eq!(decide::listed(&n(&["#450"])), "#450");
+    assert_eq!(decide::listed(&n(&["#450", "#452"])), "#450 and #452");
+    assert_eq!(
+        decide::listed(&n(&["#450", "#452", "#453"])),
+        "#450, #452 and #453"
+    );
+}
+
+#[test]
+fn a_frozen_part_says_its_epic_is_being_worked_on() {
+    assert_eq!(decide::frozen_while("planning"), "it is being planned");
+    assert_eq!(decide::frozen_while("running"), "it is being built");
+    assert_eq!(decide::frozen_while("refreshing"), "it is being built");
+    assert_eq!(
+        decide::frozen_while("queued"),
+        "its epic is being worked on"
+    );
+}
+
+#[test]
+fn a_limit_says_which_and_names_no_timing() {
+    use decide::Refusal;
+    for r in [
+        Refusal::Empty,
+        Refusal::TooLong,
+        Refusal::Rate,
+        Refusal::Tokens,
+        Refusal::Files,
+    ] {
+        let t = r.text();
+        assert!(!t.contains('!'), "{t}");
+        for unit in ["second", "minute", "hour"] {
+            assert!(!t.contains(unit), "{t}");
+        }
+    }
+}
+
+#[test]
+fn a_logbook_comment_always_fits_and_keeps_the_newest_lines() {
+    let short = vec![
+        ("@alice".to_owned(), "Is it slow?".to_owned()),
+        ("Mustikka".to_owned(), "  ".to_owned()),
+        ("Mustikka".to_owned(), "Yes, on big lists.".to_owned()),
+    ];
+    assert_eq!(
+        decide::logbook("alice", &short),
+        "A chat about this ticket, added by @alice:\n\n**@alice**: Is it slow?\n\n**Mustikka**: Yes, on big lists.\n"
+    );
+    // Quotes and line breaks take two bytes each once sent: the limit counts
+    // them so.
+    let long: Vec<(String, String)> = (0..200)
+        .map(|i| {
+            (
+                "Mustikka".to_owned(),
+                format!("line {i} \"{}\"\n", "\u{e4}x\"".repeat(150)),
+            )
+        })
+        .collect();
+    let text = decide::logbook("alice", &long);
+    assert!(decide::comment_fits(&text));
+    assert!(serde_json::to_string(&text).unwrap().len() <= decide::COMMENT_BYTES + 2);
+    assert!(text.contains("(The earlier lines are left out.)"));
+    assert!(text.contains("line 199 "));
+    assert!(!text.contains("line 0 "));
+    // One line too long alone keeps its start.
+    let one = vec![("@alice".to_owned(), "\"".repeat(80_000))];
+    let text = decide::logbook("alice", &one);
+    assert!(decide::comment_fits(&text));
+    assert!(text.ends_with("\u{2026}\n"));
+    assert!(text.len() > 25_000);
+}
+
+#[test]
+fn filing_says_what_was_filed_and_where_as_the_prototype() {
+    let one = decide::Filing {
+        number: 442,
+        subs: &[],
+        epic: None,
+    };
+    assert_eq!(one.note("alice"), "@alice filed #442");
+    assert_eq!(one.first(), 442);
+    assert!(one.said().contains("The next step is a plan"));
+    assert!(
+        one.place("backlog", "0.11 Kirkas Kettu", None)
+            .contains("in the backlog, **0.11 Kirkas Kettu**")
+    );
+    assert!(one.place("", "", None).contains("could not be read"));
+
+    let parent = decide::Filing {
+        number: 442,
+        subs: &[443, 444],
+        epic: None,
+    };
+    assert!(!parent.joined());
+    assert_eq!(
+        parent.note("alice"),
+        "@alice filed #442 and 2 sub-tickets (#443, #444)"
+    );
+    assert!(parent.said().contains("with 2 sub-tickets under it"));
+
+    // Sub-tickets filed into an epic join it; no parent is filed.
+    let joined = decide::Filing {
+        number: 405,
+        subs: &[42, 43],
+        epic: Some(405),
+    };
+    assert!(joined.joined());
+    assert_eq!(joined.first(), 42);
+    assert_eq!(
+        joined.note("alice"),
+        "@alice filed 2 sub-tickets of epic #405 (#42, #43)"
+    );
+    assert_eq!(
+        joined.said(),
+        "Filed as **#42** and **#43**. They are taken in order. Ask for a plan?"
+    );
+    assert_eq!(
+        joined.place("next", "0.11", Some("Search")),
+        "They are part of epic **#405 Search**, in **0.11**. An epic ships as one."
+    );
+
+    // One sub-ticket joining an epic reads as one, as the prototype has it.
+    let one = decide::Filing {
+        number: 405,
+        subs: &[42],
+        epic: Some(405),
+    };
+    assert_eq!(
+        one.note("alice"),
+        "@alice filed 1 sub-ticket of epic #405 (#42)"
+    );
+    assert_eq!(
+        one.said(),
+        "Filed as **#42**. The next step is a plan. Ask for one?"
+    );
+    assert_eq!(
+        one.place("next", "0.11", Some("Search")),
+        "It is part of epic **#405 Search**, in **0.11**. An epic ships as one."
+    );
+
+    let into = decide::Filing {
+        number: 446,
+        subs: &[],
+        epic: Some(415),
+    };
+    assert!(!into.joined());
+    assert_eq!(into.note("alice"), "@alice filed #446");
+    assert_eq!(
+        into.place("next", "0.10", None),
+        "It is part of epic **#415**, in **0.10**. An epic ships as one."
+    );
+}

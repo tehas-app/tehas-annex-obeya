@@ -1,0 +1,1667 @@
+//! The fixture world (spec section 13): the real program with industry, the
+//! model and the person's store replaced by the prototype's sample data, its
+//! timings and its canned answers. For the oracle, and for the owner to
+//! click through. `tehas-obeya serve --fixture` only; nothing here is
+//! reachable in a real Obeya.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::Duration;
+
+use hyper::Method;
+use serde_json::{Value, json};
+use tokio::sync::{broadcast, mpsc};
+
+use crate::Fut;
+use crate::decide;
+use crate::gateway::{Answer, Call, Failure, Model};
+use crate::industry::{Answer as Reply, Down, Hint, Industry};
+use crate::web::App;
+
+pub const FACTORY: &str = "acme-web";
+pub const LOGIN: &str = "alice";
+const PRESS: Duration = Duration::from_millis(800);
+const FILING: Duration = Duration::from_millis(1100);
+const MOVES_AFTER: Duration = Duration::from_millis(1600);
+const CHOICE: Duration = Duration::from_millis(350);
+/// The prototype proposes a plan at once; a short wait still shows the press
+/// is busy, and a reload of a proposed plan shows it within the oracle's look.
+const PLAN: Duration = Duration::from_millis(200);
+const CAP: usize = 10;
+/// The ticket the millwright asks about, and what it did there before. No
+/// scenario of the prototype's looks at it; the ask guard (A15) and the
+/// millwright's actions (A16) are shown on it.
+const ASKED: u64 = 435;
+const ASK_QUESTION: &str =
+    "The review found the scroll place is lost on a slow phone. Merge as it is, or wait for a fix?";
+const ASK_OPTIONS: [&str; 2] = ["Merge as it is", "Wait for a fix"];
+const ASK_ACT: &str = "The millwright asked the factory to try again.";
+
+/// The prototype's sample news: when, which ticket, its state then.
+const NEWS: [(u64, u64, &str); 5] = [
+    (8000, 427, "review"),
+    (16000, 429, "build"),
+    (26000, 424, "ship"),
+    (36000, 440, "review"),
+    (48000, 427, "ship"),
+];
+
+const TICKETS: [(u64, &str, &str); 30] = [
+    (409, "Wizard reads the repository's labels", "ship"),
+    (410, "Scope question in the first step", "ship"),
+    (411, "Draft shows what is out of scope", "ship"),
+    (427, "Wizard keeps answers across a reload", "build"),
+    (428, "Copy for the scope step", "queue"),
+    (429, "Wizard test for a private repository", "plan"),
+    (416, "Count requests per window", "ship"),
+    (418, "Decide what a limit counts", "ask"),
+    (419, "429 answer with Retry-After", "queue"),
+    (420, "Limit shown on the ticket page", "queue"),
+    (422, "Tokens for the dark set", "ship"),
+    (423, "Mode button remembers the choice", "ship"),
+    (424, "Charts read in dark", "review"),
+    (431, "Index ticket titles and bodies", "stop"),
+    (432, "Search box in the top bar", "queue"),
+    (437, "Collect the week's merged work", "queue"),
+    (440, "Footer overlaps the chat on phones", "build"),
+    (425, "Remove the old wizard route", "approve"),
+    (435, "Theme switch keeps scroll place", "review"),
+    (443, "Ticket page shows who asked", "queue"),
+    (444, "Friendlier empty states", "queue"),
+    (445, "Release notes from merged work", "queue"),
+    (446, "Keyboard shortcuts in the chat", "queue"),
+    (450, "Export tickets to a spreadsheet", "queue"),
+    (451, "Weekly summary in the chat", "queue"),
+    (452, "Notify when a ticket is finished", "queue"),
+    (453, "Sign in with an email link", "queue"),
+    (455, "Undo for a sent message", "queue"),
+    (456, "Show who else is viewing a ticket", "queue"),
+    (457, "Faster first load of the console", "queue"),
+];
+
+const EPICS: [(usize, u64, &str, &[u64]); 9] = [
+    (
+        0,
+        412,
+        "Ticket wizard asks about scope",
+        &[409, 410, 411, 427, 428, 429],
+    ),
+    (
+        0,
+        415,
+        "Rate limits on the ticket API",
+        &[416, 418, 419, 420],
+    ),
+    (0, 421, "Dark mode for the dashboard", &[422, 423, 424]),
+    (1, 430, "Search across tickets and chats", &[431, 432]),
+    (1, 436, "Weekly report by email", &[437, 451]),
+    (2, 447, "Exports and reports", &[445, 450]),
+    (2, 448, "Nicer first visit", &[443, 444]),
+    (2, 449, "Notifications", &[452]),
+    (2, 454, "Easier sign-in", &[453, 446]),
+];
+
+const RELEASES: [(&str, &str, &str, u64); 3] = [
+    ("current", "0.9 Ripeä Ilves", "0.9", 5),
+    ("next", "0.10 Utelias Saukko", "0.10", 6),
+    ("backlog", "0.11 Kirkas Kettu", "0.11", 7),
+];
+
+const URGENT: [u64; 3] = [440, 435, 455];
+/// The tickets whose pull request has a preview up, and its address: the
+/// prototype's `PREVIEWS` (A22). The other ticket the news makes ready to
+/// merge, #427, has none.
+const PREVIEWS: [(u64, &str); 3] = [
+    (424, "https://uat-454.acme.tehas/"),
+    (435, "https://uat-465.acme.tehas/"),
+    (440, "https://uat-470.acme.tehas/"),
+];
+/// Tickets the fixture's person filed.
+const ALICES: [u64; 7] = [418, 431, 425, 427, 412, 421, 436];
+
+/// Industry's state kind for a prototype state.
+fn kind_of(state: &str) -> &'static str {
+    match state {
+        "plan" => "planning",
+        "build" => "running",
+        "review" => "in_review",
+        "stop" => "needs_person",
+        "ship" => "done",
+        "ask" => "question",
+        "approve" => "not_ready",
+        _ => "queued",
+    }
+}
+
+fn says(kind: &str) -> &'static str {
+    match kind {
+        "planning" => "Being planned",
+        "running" => "Being worked on",
+        "in_review" => "Waiting for a merge",
+        "needs_person" => "Stopped, needs a person",
+        "question" => "Waiting on an answer",
+        "not_ready" => "Not assigned",
+        "done" => "Done",
+        _ => "Waiting its turn",
+    }
+}
+
+fn tone(kind: &str) -> &'static str {
+    match kind {
+        "planning" | "running" | "refreshing" => "run",
+        "question" | "needs_person" => "ask",
+        "held" | "waits" | "blocked" | "in_review" => "wait",
+        "queued" => "go",
+        _ => "idle",
+    }
+}
+
+#[derive(Clone)]
+struct Item {
+    title: String,
+    state: String,
+    epic: bool,
+    parts: Vec<u64>,
+    parent: Option<u64>,
+}
+
+struct State {
+    items: BTreeMap<u64, Item>,
+    /// Each release's tickets in work order (epics' parts, not epics).
+    order: [Vec<u64>; 3],
+    news: bool,
+    generation: u64,
+    /// Whether the millwright's ask on [`ASKED`] still waits for an answer.
+    asking: bool,
+}
+
+impl State {
+    fn new() -> State {
+        let mut items = BTreeMap::new();
+        for (n, title, state) in TICKETS {
+            items.insert(
+                n,
+                Item {
+                    title: title.to_owned(),
+                    state: state.to_owned(),
+                    epic: false,
+                    parts: Vec::new(),
+                    parent: None,
+                },
+            );
+        }
+        let mut order: [Vec<u64>; 3] = [Vec::new(), Vec::new(), Vec::new()];
+        for (rel, n, title, parts) in EPICS {
+            items.insert(
+                n,
+                Item {
+                    title: title.to_owned(),
+                    state: "queue".to_owned(),
+                    epic: true,
+                    parts: parts.to_vec(),
+                    parent: None,
+                },
+            );
+            for p in parts {
+                if let Some(i) = items.get_mut(p) {
+                    i.parent = Some(n);
+                }
+            }
+            order[rel].extend_from_slice(parts);
+        }
+        let placed: BTreeSet<u64> = order.iter().flatten().copied().collect();
+        let mut loose: Vec<u64> = TICKETS
+            .iter()
+            .map(|t| t.0)
+            .filter(|n| !placed.contains(n))
+            .collect();
+        loose.sort_unstable();
+        order[2].extend(loose);
+        State {
+            items,
+            order,
+            news: false,
+            generation: 0,
+            asking: true,
+        }
+    }
+
+    fn slot_of(&self, n: u64) -> Option<usize> {
+        let key = self.items.get(&n).and_then(|i| {
+            if i.epic {
+                i.parts.first().copied()
+            } else {
+                Some(n)
+            }
+        })?;
+        self.order.iter().position(|l| l.contains(&key))
+    }
+
+    fn group(&self, n: u64) -> u64 {
+        self.items.get(&n).and_then(|i| i.parent).unwrap_or(n)
+    }
+
+    fn author(n: u64) -> &'static str {
+        if ALICES.contains(&n) || n >= 458 || n == 442 {
+            LOGIN
+        } else if n % 2 == 1 {
+            "bea"
+        } else {
+            "alice"
+        }
+    }
+
+    /// The preview of the ticket's pull request, as industry reports it:
+    /// none once it is merged.
+    fn preview(n: u64, i: &Item) -> Value {
+        PREVIEWS
+            .iter()
+            .find(|(k, _)| *k == n && i.state != "ship")
+            .map_or(
+                Value::Null,
+                |(_, url)| json!({"url": url, "state": decide::PREVIEW_UP}),
+            )
+    }
+
+    /// Ticket `n`'s pull request, as the prototype numbers it.
+    fn pull(n: u64) -> String {
+        format!("https://example.com/acme/acme-web/pull/{}", n + 30)
+    }
+
+    /// Where the work stands, as industry's view has it, for a ticket ready
+    /// to merge: its stages and the link to its pull request. Other stages
+    /// leave it to the page.
+    fn progress(n: u64, i: &Item) -> Value {
+        if i.state != "review" {
+            return Value::Null;
+        }
+        let stage = |key: &str, name: &str, mark: &str, fact: &str| json!({"key": key, "name": name, "mark": mark, "fact": {"text": fact}});
+        json!({
+            "stages": [
+                stage("proto", "Prototype", "skip", "none"), stage("line", "In line", "done", ""),
+                stage("plan", "Planning", "done", ""), stage("prod", "Production", "done", ""),
+                stage("review", "Review", "wait", "waits on a person"), stage("ship", "Shipped", "todo", ""),
+            ],
+            "detail": {"at": 4, "tone": "review", "ask": true, "ticks": null, "rows": [
+                [{"kind": "what", "text": "Waiting for a person to merge"}],
+                [{"kind": "link", "pre": "", "href": Self::pull(n), "text": format!("Pull request #{}", n + 30), "post": ""}],
+            ]},
+        })
+    }
+
+    fn row(&self, n: u64, i: &Item) -> Value {
+        let kind = kind_of(&i.state);
+        let labels: Vec<&str> = if URGENT.contains(&n) {
+            vec!["urgent"]
+        } else {
+            vec![]
+        };
+        let labels_owned: Vec<String> = labels.iter().map(|l| (*l).to_owned()).collect();
+        // Industry names the version of the ticket's milestone, X.Y.Z.
+        let release = self.slot_of(n).map(|s| format!("{}.0", RELEASES[s].2));
+        let epic = i.parent.map(|e| {
+            let part = self
+                .items
+                .get(&e)
+                .and_then(|p| p.parts.iter().position(|x| *x == n))
+                .map_or(1, |k| k + 1);
+            json!({"epic": e, "part": part})
+        });
+        json!({
+            "issue": n, "title": i.title, "url": format!("https://example.com/acme/acme-web/issues/{n}"),
+            "author": Self::author(n), "createdAt": 1_793_523_600,
+            "state": {"kind": kind, "says": says(kind), "tone": tone(kind)},
+            "hold": null, "waits": [], "epic": epic, "isEpic": i.epic, "parts": i.parts,
+            "release": release, "queue": null, "place": null, "labels": labels,
+            "urgent": decide::urgent(kind, &labels_owned), "pinned": false, "asked": n == ASKED && self.asking,
+            "preview": Self::preview(n, i),
+        })
+    }
+
+    fn tickets(&self) -> Value {
+        let rows: Vec<Value> = self.items.iter().map(|(n, i)| self.row(*n, i)).collect();
+        json!({"factory": FACTORY, "managed": true, "generatedAt": "2026-11-18T12:00:00Z", "age": 0, "tickets": rows})
+    }
+
+    /// The stage as industry's releases name it.
+    fn stage_of(&self, n: u64) -> &'static str {
+        match self.items.get(&n).map(|i| i.state.as_str()) {
+            Some("ship") => "finished",
+            Some("plan" | "build") => "underway",
+            Some("review") => "review",
+            _ => "open",
+        }
+    }
+
+    fn urgent(&self, n: u64) -> bool {
+        let Some(i) = self.items.get(&n) else {
+            return false;
+        };
+        let labels: Vec<String> = if URGENT.contains(&n) {
+            vec!["urgent".into()]
+        } else {
+            vec![]
+        };
+        decide::urgent(kind_of(&i.state), &labels)
+    }
+
+    /// Each release's units as a plan's board has them: the pin and each
+    /// ticket's stage and urgency, nothing more.
+    fn plan_units(&self, order: &[Vec<u64>; 3]) -> Vec<Vec<Value>> {
+        self.units(order)
+            .into_iter()
+            .map(|list| {
+                list.into_iter()
+                    .map(|u| {
+                        let tickets: Vec<Value> = u["tickets"]
+                            .as_array()
+                            .into_iter()
+                            .flatten()
+                            .map(|t| json!({"issue": t["issue"], "stage": t["stage"], "urgent": t["urgent"]}))
+                            .collect();
+                        json!({"pin": u["pin"], "tickets": tickets})
+                    })
+                    .collect()
+            })
+            .collect()
+    }
+
+    /// Each release's units: an epic with its parts, or a loose ticket.
+    fn units(&self, order: &[Vec<u64>; 3]) -> Vec<Vec<Value>> {
+        order
+            .iter()
+            .map(|list| {
+                let mut seen = BTreeSet::new();
+                let mut units = Vec::new();
+                for n in list {
+                    let g = self.group(*n);
+                    if !seen.insert(g) {
+                        continue;
+                    }
+                    let members: Vec<u64> = list.iter().copied().filter(|m| self.group(*m) == g).collect();
+                    let tickets: Vec<Value> = members
+                        .iter()
+                        .map(|m| {
+                            json!({"issue": m, "title": self.items.get(m).map(|i| i.title.clone()),
+                                   "stage": self.stage_of(*m), "urgent": self.urgent(*m), "chosen": false})
+                        })
+                        .collect();
+                    let pin = if g == *n && self.items.get(n).is_some_and(|i| i.parent.is_none()) {
+                        json!({"issue": n})
+                    } else {
+                        json!({"epic": g})
+                    };
+                    units.push(json!({
+                        "pin": pin, "title": self.items.get(&g).map(|i| i.title.clone()),
+                        "fixed": members.iter().any(|m| self.stage_of(*m) != "open"),
+                        "frozen": members.iter().any(|m| self.stage_of(*m) == "underway"),
+                        "urgent": members.iter().any(|m| self.urgent(*m)), "pinned": false, "tickets": tickets,
+                    }));
+                }
+                units
+            })
+            .collect()
+    }
+
+    fn basis(&self) -> String {
+        let text = format!(
+            "{:?}{:?}",
+            self.order,
+            self.items
+                .iter()
+                .map(|(n, i)| (n, i.state.clone()))
+                .collect::<Vec<_>>()
+        );
+        crate::hex(&crate::sha256(text.as_bytes()))[..16].to_owned()
+    }
+
+    fn board(&self) -> Value {
+        let units = self.units(&self.order);
+        let slots: Vec<Value> = RELEASES
+            .iter()
+            .enumerate()
+            .map(|(k, (slot, title, version, number))| {
+                let open = self.order[k].iter().filter(|n| self.stage_of(**n) != "finished").count();
+                json!({"slot": slot, "number": number, "title": title, "version": version, "open": open,
+                       "cap": if k < 2 { json!(CAP) } else { Value::Null }, "units": units[k]})
+            })
+            .collect();
+        json!({"live": {"number": 4, "title": "0.8 Hiljainen Hirvi", "version": "0.8"},
+               "slots": slots, "basis": self.basis(), "generatedAt": "2026-11-18T12:00:00Z"})
+    }
+
+    /// Auto release, the prototype's rules (the same as industry's
+    /// `queue::release::auto`): work under way and finished stays, urgent
+    /// units go first to the earliest release with room, the rest are dealt
+    /// in waves, current and next take at most ten open tickets.
+    fn auto(&self) -> [Vec<u64>; 3] {
+        let state = |n: u64| {
+            self.items
+                .get(&n)
+                .map_or("queue".to_owned(), |i| i.state.clone())
+        };
+        let last = 2;
+        let all: Vec<u64> = self.order.iter().flatten().copied().collect();
+        let fixed_group: BTreeSet<u64> = all
+            .iter()
+            .filter(|n| matches!(state(**n).as_str(), "plan" | "build" | "review" | "ship"))
+            .map(|n| self.group(*n))
+            .collect();
+        let fixed: Vec<Vec<u64>> = self
+            .order
+            .iter()
+            .map(|l| {
+                l.iter()
+                    .copied()
+                    .filter(|n| fixed_group.contains(&self.group(*n)))
+                    .collect()
+            })
+            .collect();
+        let mut units: Vec<Vec<u64>> = Vec::new();
+        let mut keys: Vec<u64> = Vec::new();
+        for n in &all {
+            let g = self.group(*n);
+            if fixed_group.contains(&g) {
+                continue;
+            }
+            match keys.iter().position(|k| *k == g) {
+                Some(i) => units[i].push(*n),
+                None => {
+                    keys.push(g);
+                    units.push(vec![*n]);
+                }
+            }
+        }
+        let load: Vec<usize> = fixed
+            .iter()
+            .map(|l| l.iter().filter(|n| state(**n) != "ship").count())
+            .collect();
+        let mut out: [Vec<u64>; 3] = [Vec::new(), Vec::new(), Vec::new()];
+        let fits = |out: &[Vec<u64>; 3], ri: usize, u: &[u64]| {
+            let used = load[ri] + out[ri].len();
+            ri < last && (used + u.len() <= CAP || used == 0)
+        };
+        let (mut front, mut back): (Vec<u64>, Vec<u64>) = (Vec::new(), Vec::new());
+        for u in units.iter().filter(|u| u.iter().any(|n| self.urgent(*n))) {
+            match [0, 1].into_iter().find(|k| fits(&out, *k, u)) {
+                Some(k) => out[k].extend(u),
+                None => front.extend(u),
+            }
+        }
+        let mut wave = 0;
+        for u in units.iter().filter(|u| !u.iter().any(|n| self.urgent(*n))) {
+            match [wave, 1 - wave].into_iter().find(|k| fits(&out, *k, u)) {
+                Some(k) => {
+                    out[k].extend(u);
+                    wave = if k == 0 { 1 } else { 0 };
+                }
+                None => back.extend(u),
+            }
+        }
+        out[last].extend(front);
+        out[last].extend(back);
+        let mut result: [Vec<u64>; 3] = [Vec::new(), Vec::new(), Vec::new()];
+        for k in 0..3 {
+            let busy = fixed[k].iter().copied().filter(|n| state(*n) != "ship");
+            let done: Vec<u64> = fixed[k]
+                .iter()
+                .copied()
+                .filter(|n| state(*n) == "ship")
+                .collect();
+            result[k] = busy.chain(out[k].iter().copied()).chain(done).collect();
+        }
+        result
+    }
+
+    fn moves(&self, to: &[Vec<u64>; 3]) -> (Vec<Value>, usize, usize) {
+        let mut moves = Vec::new();
+        let mut seen = BTreeSet::new();
+        let (mut moved, mut urgent) = (0, 0);
+        for (k, list) in to.iter().enumerate() {
+            for n in list {
+                let from = self.order.iter().position(|l| l.contains(n)).unwrap_or(k);
+                if from == k {
+                    continue;
+                }
+                moved += 1;
+                if self.urgent(*n) {
+                    urgent += 1;
+                }
+                let g = self.group(*n);
+                if seen.insert(g) {
+                    let count = list.iter().filter(|m| self.group(**m) == g).count();
+                    let pin = if g == *n {
+                        json!({"issue": n})
+                    } else {
+                        json!({"epic": g})
+                    };
+                    moves.push(json!({"pin": pin, "from": RELEASES[from].0, "to": RELEASES[k].0,
+                                      "tickets": count, "urgent": list.iter().any(|m| self.group(*m) == g && self.urgent(*m))}));
+                }
+            }
+        }
+        (moves, moved, urgent)
+    }
+
+    fn body_of(&self, n: u64, i: &Item) -> String {
+        match n {
+            418 => "## What\n\nRate limits need to know what they count: requests per account, or per internet address.\n\n## Why\n\n#419 and #420 build on the answer.\n\n## Done when\n\nThe choice is written down and the limit uses it.".to_owned(),
+            431 => "## What\n\nIndex the titles and text of tickets so search can find them by any word.\n\n## Done when\n\n- A search for a word in a ticket's text finds it.\n- The index stays up to date when a ticket changes.".to_owned(),
+            425 => "## What\n\nRemove the old version of the ticket wizard. Nobody has opened it since 0.8.\n\n## Done when\n\nThe old wizard is gone and the new one works as before.".to_owned(),
+            _ if i.epic => format!("## What\n\n{}, in {} pieces. Each piece is a ticket of its own.", i.title, i.parts.len()),
+            _ => format!("## What\n\n{}.\n\n## Done when\n\nIt works the way it is described here.", i.title),
+        }
+    }
+
+    fn view(&self, n: u64) -> Option<Value> {
+        let i = self.items.get(&n)?;
+        let kind = kind_of(&i.state);
+        let frozen = decide::own_frozen(kind);
+        let mut actions = Vec::new();
+        let rule = |k: &str, text: &str, enabled: bool, why: Option<&str>| json!({"kind": k, "text": text, "enabled": enabled, "why": why});
+        match i.state.as_str() {
+            "stop" => actions.push(rule("retry", "Try again", true, None)),
+            "approve" => actions.push(rule("start", "Approve", true, None)),
+            "queue" => actions.push(rule("top", "Move to the front", true, None)),
+            _ => {}
+        }
+        if !i.epic && i.state != "ship" {
+            let why =
+                frozen.then_some("Work in progress is never pulled from the production line.");
+            actions.push(rule("hold", "Hold", !frozen, why));
+        }
+        let question = (i.state == "ask")
+            .then(|| json!({"choices": ["Per account", "Per internet address"], "why": null}));
+        let comments: Vec<(&str, i64, &str)> = match n {
+            418 => vec![(
+                "tehas",
+                30,
+                "The plan has one open question: should a limit count per account or per internet address? Work on #419 and #420 waits for the answer.",
+            )],
+            431 => vec![
+                ("tehas", 26, "Plan agreed. Building in 11 steps."),
+                (
+                    "tehas",
+                    1,
+                    "Paused at step 10: one check took longer than allowed. The change itself passed review.",
+                ),
+            ],
+            425 => vec![
+                (
+                    "bea",
+                    76,
+                    "Checked the numbers: no visits to the old wizard in two months. Good to remove.",
+                ),
+                ("tehas", 70, "Ready to start. Waiting for a go-ahead."),
+            ],
+            427 => vec![
+                ("tehas", 20, "Plan agreed. Building in 11 steps."),
+                (
+                    "alice",
+                    18,
+                    "Thanks. Please keep the answers for a day at most.",
+                ),
+            ],
+            _ => vec![],
+        };
+        let now = crate::now_ms() / 1000;
+        let logbook: Vec<Value> = comments
+            .iter()
+            .enumerate()
+            .map(|(k, (who, hours, text))| {
+                json!({"id": format!("c{k}"), "at": now - hours * 3600, "who": who, "kind": "",
+                       "text": text, "more": 0, "url": format!("https://example.com/acme/acme-web/issues/{n}#c{k}")})
+            })
+            .collect();
+        Some(json!({
+            "factory": FACTORY, "issue": n, "title": i.title,
+            "url": format!("https://example.com/acme/acme-web/issues/{n}"), "you": LOGIN, "managed": true,
+            "state": {"kind": kind, "says": says(kind), "tone": tone(kind)},
+            "lock": if frozen { json!("The factory is working on it. Comments wait until it stops.") } else { Value::Null },
+            "waits": null, "question": question, "actions": actions, "chat": [], "logbook": logbook,
+            "assistant": {"on": false, "thinking": false},
+            "progress": Self::progress(n, i), "text": self.body_of(n, i), "walk": {"may_withdraw": false, "may_change": true},
+            "millwright": self.millwright(n), "preview": Self::preview(n, i),
+        }))
+    }
+
+    fn millwright(&self, n: u64) -> Value {
+        if n != ASKED {
+            return json!({"ask": null, "acts": []});
+        }
+        let ask = self
+            .asking
+            .then(|| json!({"question": ASK_QUESTION, "options": ASK_OPTIONS, "answers": true}));
+        json!({"ask": ask, "acts": [{"what": ASK_ACT, "at": null}]})
+    }
+
+    fn free_number(&self, from: u64) -> u64 {
+        (from..)
+            .find(|n| !self.items.contains_key(n))
+            .unwrap_or(from)
+    }
+}
+
+pub struct World {
+    state: Mutex<State>,
+    events: broadcast::Sender<Hint>,
+    generation: AtomicU64,
+}
+
+impl Default for World {
+    fn default() -> Self {
+        World::new()
+    }
+}
+
+impl World {
+    pub fn new() -> World {
+        World {
+            state: Mutex::new(State::new()),
+            events: broadcast::channel(64).0,
+            generation: AtomicU64::new(0),
+        }
+    }
+
+    fn lock(&self) -> MutexGuard<'_, State> {
+        self.state.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    pub fn login(&self) -> &'static str {
+        LOGIN
+    }
+
+    pub fn choice_time(&self) -> Duration {
+        CHOICE
+    }
+
+    /// A fresh world: the sample data again, and nothing scheduled.
+    pub fn reset(&self) {
+        let g = self.generation.fetch_add(1, Ordering::SeqCst) + 1;
+        let mut s = self.lock();
+        *s = State::new();
+        s.generation = g;
+    }
+
+    fn tell(&self, kind: &str, data: Value) {
+        let _ = self.events.send(Hint {
+            kind: kind.to_owned(),
+            data,
+        });
+    }
+
+    /// Sets a ticket's state, as the factory would, and says so.
+    pub fn set_state(&self, n: u64, state: &str) {
+        let changed = {
+            let mut s = self.lock();
+            match s.items.get_mut(&n) {
+                Some(i) if i.state != state => {
+                    i.state = state.to_owned();
+                    true
+                }
+                _ => false,
+            }
+        };
+        if changed {
+            self.tell("ticket", json!({"issue": n}));
+            self.tell("tickets", json!({}));
+        }
+    }
+
+    /// The sample news, counted from the first live connection after a reset.
+    pub fn news_start(self: &Arc<Self>, _app: &Arc<App>) {
+        let g = {
+            let mut s = self.lock();
+            if s.news {
+                return;
+            }
+            s.news = true;
+            s.generation
+        };
+        for (at, n, state) in NEWS {
+            let world = Arc::clone(self);
+            tokio::spawn(async move {
+                tokio::time::sleep(Duration::from_millis(at)).await;
+                if world.lock().generation == g {
+                    world.set_state(n, state);
+                }
+            });
+        }
+    }
+
+    fn later(self: &Arc<Self>, n: u64, state: &'static str) {
+        let g = self.lock().generation;
+        let world = Arc::clone(self);
+        tokio::spawn(async move {
+            tokio::time::sleep(MOVES_AFTER).await;
+            if world.lock().generation == g {
+                world.set_state(n, state);
+            }
+        });
+    }
+
+    pub fn title(&self, n: u64) -> Option<String> {
+        self.lock().items.get(&n).map(|i| i.title.clone())
+    }
+
+    fn state_of(&self, n: u64) -> Option<String> {
+        self.lock().items.get(&n).map(|i| i.state.clone())
+    }
+
+    fn parts(&self, n: u64) -> Vec<u64> {
+        self.lock()
+            .items
+            .get(&n)
+            .map(|i| i.parts.clone())
+            .unwrap_or_default()
+    }
+}
+
+/// Industry, answered in process from the sample data.
+pub struct FixtureIndustry(pub Arc<World>);
+
+fn reply(status: u16, body: Value) -> Result<Reply, Down> {
+    Ok(Reply { status, body })
+}
+
+impl FixtureIndustry {
+    async fn answer(&self, method: Method, path: &str, body: Option<Value>) -> Result<Reply, Down> {
+        let w = &self.0;
+        let asks_factory = path.contains("?factory=");
+        let path = path.split('?').next().unwrap_or(path);
+        let segs: Vec<&str> = path.trim_start_matches('/').split('/').collect();
+        let body = body.unwrap_or_else(|| json!({}));
+        match (method, segs.as_slice()) {
+            (Method::POST, ["obeya", "take"]) => reply(200, json!({"session": "fixture"})),
+            (Method::GET, ["obeya", "who"]) if asks_factory => reply(
+                200,
+                json!({"login": LOGIN, "can_read": true, "can_file": true, "visibility": "private", "allowed": true}),
+            ),
+            (Method::GET, ["obeya", "who"]) => reply(200, json!({"login": LOGIN})),
+            (Method::POST, ["obeya", "signout"]) => reply(200, json!({"signed_out": true})),
+            (Method::GET, ["obeya", "serves"]) => reply(200, json!({"factories": [FACTORY]})),
+            (_, ["obeya", "f", f, ..]) if *f != FACTORY => {
+                reply(404, json!({"error": "Obeya is not on for that factory"}))
+            }
+            (Method::GET, ["obeya", "f", _, "tickets"]) => reply(200, w.lock().tickets()),
+            (Method::GET, ["obeya", "f", _, "releases"]) => reply(200, w.lock().board()),
+            (Method::POST, ["obeya", "f", _, "releases", "plan"]) => {
+                tokio::time::sleep(PLAN).await;
+                let s = w.lock();
+                let to = s.auto();
+                let (moves, moved, urgent) = s.moves(&to);
+                let units = s.plan_units(&to);
+                reply(
+                    200,
+                    json!({"plan": {"board": {"current": units[0], "next": units[1], "backlog": units[2]},
+                                    "moves": moves, "basis": s.basis()},
+                           "moved": moved, "urgent": urgent}),
+                )
+            }
+            (Method::POST, ["obeya", "f", _, "releases", "apply"]) => {
+                tokio::time::sleep(PRESS).await;
+                let moved = {
+                    let mut s = w.lock();
+                    if body["basis"].as_str() != Some(s.basis().as_str()) {
+                        return reply(
+                            409,
+                            json!({"error": "The releases changed since the plan was made. Look at the new plan."}),
+                        );
+                    }
+                    let to = s.auto();
+                    let (_, moved, _) = s.moves(&to);
+                    s.order = to;
+                    moved
+                };
+                w.tell("releases", json!({}));
+                w.tell("tickets", json!({}));
+                reply(
+                    200,
+                    json!({"ok": true, "said": format!("The plan is applied: {moved} tickets moved. The factory takes them in this order."), "moved": moved}),
+                )
+            }
+            (Method::POST, ["obeya", "f", _, "releases", "move"]) => {
+                let said = {
+                    let mut s = w.lock();
+                    if let Some(b) = body["basis"].as_str()
+                        && b != s.basis()
+                    {
+                        return reply(
+                            409,
+                            json!({"error": "The releases changed since you last looked. Look at them again, and move it once more."}),
+                        );
+                    }
+                    let n = body["pin"]["issue"]
+                        .as_u64()
+                        .or_else(|| body["pin"]["epic"].as_u64())
+                        .unwrap_or(0);
+                    let to = match body["to"].as_str() {
+                        Some("current") => 0,
+                        Some("next") => 1,
+                        Some("backlog") => 2,
+                        _ => {
+                            return reply(
+                                400,
+                                json!({"error": "a release is current, next or backlog"}),
+                            );
+                        }
+                    };
+                    let g = s.group(n);
+                    let members: Vec<u64> = s
+                        .order
+                        .iter()
+                        .flatten()
+                        .copied()
+                        .filter(|m| s.group(*m) == g)
+                        .collect();
+                    if members.is_empty() {
+                        return reply(404, json!({"error": "There is nothing here by that name."}));
+                    }
+                    if members.iter().any(|m| {
+                        s.items
+                            .get(m)
+                            .is_some_and(|i| matches!(i.state.as_str(), "plan" | "build"))
+                    }) {
+                        return reply(
+                            409,
+                            json!({"error": format!("#{n} is being worked on, so its epic stays where it is.")}),
+                        );
+                    }
+                    for l in &mut s.order {
+                        l.retain(|m| !members.contains(m));
+                    }
+                    // No place: the end, as industry reads it.
+                    let at = body["at"]
+                        .as_u64()
+                        .and_then(|a| usize::try_from(a).ok())
+                        .unwrap_or(usize::MAX);
+                    let list = s.order[to].clone();
+                    let mut starts = Vec::new();
+                    let mut seen = BTreeSet::new();
+                    for (i, m) in list.iter().enumerate() {
+                        if seen.insert(s.group(*m)) {
+                            starts.push(i);
+                        }
+                    }
+                    let pos = starts.get(at).copied().unwrap_or(list.len());
+                    let mut new = list[..pos].to_vec();
+                    new.extend(&members);
+                    new.extend_from_slice(&list[pos..]);
+                    s.order[to] = new;
+                    format!("#{n} is in {} now.", RELEASES[to].2)
+                };
+                w.tell("releases", json!({}));
+                w.tell("tickets", json!({}));
+                reply(200, json!({"ok": true, "said": said}))
+            }
+            (Method::GET, ["obeya", "f", _, "ticket", n]) => {
+                let n: u64 = n.parse().unwrap_or(0);
+                match w.lock().view(n) {
+                    Some(v) => reply(200, v),
+                    None => reply(404, json!({"error": "There is nothing here by that name."})),
+                }
+            }
+            (Method::POST, ["obeya", "f", _, "ticket", n, "act"]) => {
+                let n: u64 = n.parse().unwrap_or(0);
+                tokio::time::sleep(PRESS).await;
+                let Some(state) = w.state_of(n) else {
+                    return reply(404, json!({"error": "There is nothing here by that name."}));
+                };
+                let kind = body["kind"].as_str().unwrap_or("");
+                let next = match (kind, state.as_str()) {
+                    ("retry", "stop") => Some("build"),
+                    ("start", "approve") => Some("queue"),
+                    ("answer", "ask") => Some("plan"),
+                    ("top", _) | ("hold", _) | ("release", _) | ("plan", _) | ("refine", _) => None,
+                    _ => {
+                        return reply(
+                            409,
+                            json!({"error": "That press does not fit the ticket's state."}),
+                        );
+                    }
+                };
+                if kind == "hold" && matches!(state.as_str(), "plan" | "build") {
+                    return reply(
+                        409,
+                        json!({"error": "Work in progress is never pulled from the production line."}),
+                    );
+                }
+                if kind == "top" {
+                    let mut s = w.lock();
+                    if let Some(k) = s.slot_of(n) {
+                        let g = s.group(n);
+                        let members: Vec<u64> = s.order[k]
+                            .iter()
+                            .copied()
+                            .filter(|m| s.group(*m) == g)
+                            .collect();
+                        s.order[k].retain(|m| !members.contains(m));
+                        let mut new = members;
+                        new.extend(s.order[k].iter().copied());
+                        s.order[k] = new;
+                    }
+                }
+                if let Some(next) = next {
+                    w.later(n, next);
+                }
+                reply(200, w.lock().view(n).unwrap_or_else(|| json!({})))
+            }
+            (Method::POST, ["obeya", "f", _, "ticket", n, "comment"]) => {
+                let url =
+                    json!({"url": format!("https://example.com/acme/acme-web/issues/{n}#new")});
+                if n.parse::<u64>().ok() != Some(ASKED) {
+                    return reply(200, url);
+                }
+                // A comment on a ticket with an open ask is its answer, so
+                // industry wants that said (A15).
+                let mut s = w.lock();
+                if s.asking && body["answers_ask"] != json!(true) {
+                    return reply(
+                        409,
+                        json!({"error": "The millwright waits for an answer here. This comment will be taken as your answer.",
+                               "ask": {"question": ASK_QUESTION, "options": ASK_OPTIONS}}),
+                    );
+                }
+                s.asking = false;
+                reply(200, url)
+            }
+            (Method::POST, ["obeya", "f", _, "file"]) => {
+                tokio::time::sleep(FILING).await;
+                let (n, subs, epic, slot, title) = {
+                    let mut s = w.lock();
+                    let title = body["title"].as_str().unwrap_or("A new ticket").to_owned();
+                    let epic = body["epic"]
+                        .as_u64()
+                        .filter(|e| s.items.get(e).is_some_and(|i| i.epic));
+                    let subs_in: Vec<String> = body["subs"]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .filter_map(|x| x["title"].as_str().map(str::to_owned))
+                        .collect();
+                    // Sub-tickets filed into an epic join it, and no parent is
+                    // filed: the answer's number is then the epic's.
+                    let joins = epic.is_some() && !subs_in.is_empty();
+                    let n = match epic {
+                        Some(e) if joins => e,
+                        _ => s.free_number(442),
+                    };
+                    let mut subs = Vec::new();
+                    let mut next = n + 1;
+                    for _ in &subs_in {
+                        next = s.free_number(next.max(458));
+                        subs.push(next);
+                        next += 1;
+                    }
+                    if !joins {
+                        s.items.insert(
+                            n,
+                            Item {
+                                title: title.clone(),
+                                state: "queue".to_owned(),
+                                epic: !subs.is_empty(),
+                                parts: subs.clone(),
+                                parent: epic,
+                            },
+                        );
+                    }
+                    for (k, t) in subs.iter().zip(&subs_in) {
+                        s.items.insert(
+                            *k,
+                            Item {
+                                title: t.clone(),
+                                state: "queue".to_owned(),
+                                epic: false,
+                                parts: Vec::new(),
+                                parent: Some(n),
+                            },
+                        );
+                    }
+                    let filed: Vec<u64> = if subs.is_empty() {
+                        vec![n]
+                    } else {
+                        subs.clone()
+                    };
+                    let slot = match epic {
+                        Some(e) => {
+                            // After the epic's other tickets, in its release.
+                            let k = s.slot_of(e).unwrap_or(2);
+                            let parts =
+                                s.items.get(&e).map(|i| i.parts.clone()).unwrap_or_default();
+                            let at = s.order[k]
+                                .iter()
+                                .rposition(|x| parts.contains(x))
+                                .map_or(s.order[k].len(), |i| i + 1);
+                            s.order[k].splice(at..at, filed.iter().copied());
+                            if let Some(i) = s.items.get_mut(&e) {
+                                i.parts.extend(&filed);
+                            }
+                            k
+                        }
+                        None => {
+                            s.order[2].extend(&filed);
+                            2
+                        }
+                    };
+                    (n, subs, epic, slot, RELEASES[slot].1)
+                };
+                w.tell("tickets", json!({}));
+                let subs_json: Vec<Value> = subs
+                    .iter()
+                    .map(|k| json!({"number": k, "url": format!("https://example.com/acme/acme-web/issues/{k}")}))
+                    .collect();
+                reply(
+                    200,
+                    json!({"number": n, "url": format!("https://example.com/acme/acme-web/issues/{n}"),
+                                  "subs": subs_json, "epic": epic, "release": {"slot": RELEASES[slot].0, "title": title}}),
+                )
+            }
+            _ => reply(404, json!({"error": "There is nothing here by that name."})),
+        }
+    }
+}
+
+impl Industry for FixtureIndustry {
+    fn call<'a>(
+        &'a self,
+        method: Method,
+        path: &'a str,
+        _session: Option<&'a str>,
+        body: Option<Value>,
+    ) -> Fut<'a, Result<Reply, Down>> {
+        Box::pin(self.answer(method, path, body))
+    }
+
+    fn events<'a>(
+        &'a self,
+        _session: &'a str,
+        factory: &'a str,
+    ) -> Fut<'a, Result<mpsc::Receiver<Hint>, Down>> {
+        Box::pin(async move {
+            if factory != FACTORY {
+                return Err(Down::Unreachable);
+            }
+            let mut rx = self.0.events.subscribe();
+            let (tx, out) = mpsc::channel(64);
+            tokio::spawn(async move {
+                loop {
+                    match rx.recv().await {
+                        Ok(h) => {
+                            if tx.send(h).await.is_err() {
+                                return;
+                            }
+                        }
+                        Err(broadcast::error::RecvError::Lagged(_)) => continue,
+                        Err(_) => return,
+                    }
+                }
+            });
+            Ok(out)
+        })
+    }
+}
+
+/// Canned helper turns, by the prototype's rules.
+pub struct FixtureModel(pub Arc<World>);
+
+const NEEDS_ME: &str = "Three things need you:\n\n- **#418** needs a decision on how rate limits count.\n- **#431** paused on a check.\n- **#425** is ready to start once approved.\n\nPick one under **Needs you** to go through it.";
+const RELEASE: &str = "**0.9 Ripeä Ilves**: 7 of 13 tickets finished.\n\n- Dark mode needs a final review.\n- The ticket wizard has 3 pieces left.\n- Rate limits wait on one decision from you.";
+
+fn split_of(text: &str, problem: bool) -> Vec<String> {
+    if problem {
+        return Vec::new();
+    }
+    let lower = text.to_lowercase();
+    if lower.contains("search") {
+        return vec![
+            "Search box in the top bar".into(),
+            "Find tickets by the words in their text".into(),
+            "Show the best matches first".into(),
+        ];
+    }
+    if lower.contains("email") || lower.contains("report") || lower.contains("weekly") {
+        return vec![
+            "Collect the week's finished work".into(),
+            "Write the email".into(),
+            "Send it every Friday".into(),
+        ];
+    }
+    let short = decide::title_from(text);
+    vec![
+        format!("{short}, a first version"),
+        "Help text and friendly empty states".into(),
+        "Checks that show it works".into(),
+    ]
+}
+
+fn content(m: &Value) -> &str {
+    m["content"].as_str().unwrap_or("")
+}
+
+fn call(name: &str, args: Value) -> Call {
+    Call {
+        id: format!("fx-{name}"),
+        name: name.to_owned(),
+        args,
+    }
+}
+
+impl FixtureModel {
+    fn answer(&self, messages: &[Value]) -> Answer {
+        let done = |text: String, calls: Vec<Call>| Answer {
+            text: Some(text),
+            calls,
+            tokens: 100,
+            cut: false,
+        };
+        // A second round, after the tools ran: the same words again.
+        if messages.last().is_some_and(|m| m["role"] == json!("tool")) {
+            let said = messages
+                .iter()
+                .rev()
+                .find(|m| m["role"] == json!("assistant"))
+                .map(|m| content(m).to_owned())
+                .unwrap_or_default();
+            return done(said, vec![]);
+        }
+        let system = messages.first().map(content).unwrap_or("");
+        let wizard = system.contains("help them file a good ticket");
+        let about = system
+            .lines()
+            .find_map(|l| l.strip_prefix("This chat is about "))
+            .and_then(|l| l.split('#').nth(1))
+            .and_then(|l| l.trim_end_matches('.').parse::<u64>().ok());
+        let users: Vec<&Value> = messages
+            .iter()
+            .filter(|m| m["role"] == json!("user"))
+            .collect();
+        let u = users.last().map(|m| content(m)).unwrap_or("");
+        let prev = messages
+            .iter()
+            .rev()
+            .find(|m| m["role"] == json!("assistant"))
+            .map(content)
+            .unwrap_or("");
+        if u.starts_with("(Obeya, not the person: the person just opened") {
+            return self.intro(about.unwrap_or(0));
+        }
+        if let Some(rest) = u.strip_prefix("(Obeya, not the person: the work is done") {
+            let list = rest
+                .split_once(": [")
+                .map(|(_, l)| format!("[{l}"))
+                .and_then(|l| serde_json::from_str::<Vec<String>>(l.trim_end_matches(')')).ok())
+                .unwrap_or_default();
+            let items: Vec<String> = list
+                .iter()
+                .map(|t| format!("- \u{201c}{t}\u{201d}"))
+                .collect();
+            let them = if list.len() == 1 { "it" } else { "them" };
+            return done(
+                format!(
+                    "The work on #{} is done. Comments left while it was frozen:\n\n{}\n\nNothing in the work conflicts with {them}. Any of them can become a new ticket.",
+                    about.unwrap_or(0),
+                    items.join("\n")
+                ),
+                vec![],
+            );
+        }
+        if let Some(rest) = u.strip_prefix("(A note in the chat, not from the person: Ran /") {
+            let name = rest.split([' ', '(']).next().unwrap_or("");
+            let text = match name {
+                "check" => {
+                    "- #423 and #424 touch the dashboard's colours; both passed review.\n- #416 changes how requests are counted; the limit itself waits on #418.\n\nNothing that merged looks likely to break the release."
+                }
+                "standup" => {
+                    "- Finished: #424.\n- Started: #429.\n- Stuck: #431, paused on a check."
+                }
+                "risks" => {
+                    "- #419 and #420 wait on the decision in #418.\n- #428 starts only after #427 merges."
+                }
+                _ => "Done. Ask if anything in it needs a closer look.",
+            };
+            return done(text.to_owned(), vec![]);
+        }
+        if u.starts_with("(A note in the chat, not from the person: Continued here from")
+            || prev.is_empty()
+                && users
+                    .iter()
+                    .any(|m| content(m).contains("Continued here from"))
+        {
+            return done(
+                match about {
+                    Some(n) => format!("Picked up here. Looking into it with #{n} in mind."),
+                    None => "Picked up here. Carrying on from where this chat left off.".to_owned(),
+                },
+                vec![],
+            );
+        }
+        let last_two: Vec<&str> = users.iter().rev().take(2).map(|m| content(m)).collect();
+        if last_two
+            .iter()
+            .any(|t| t.starts_with("(A note in the chat, not from the person: Continued here from"))
+        {
+            return done(
+                match about {
+                    Some(n) => format!("Picked up here. Looking into it with #{n} in mind."),
+                    None => "Picked up here. Carrying on from where this chat left off.".to_owned(),
+                },
+                vec![],
+            );
+        }
+        if prev.starts_with("This sounds like what you discussed") {
+            return done(
+                match about {
+                    Some(n) => format!("Looking into it here, with #{n} in mind."),
+                    None => "Answering here.".to_owned(),
+                },
+                vec![],
+            );
+        }
+        if u == "Not now" {
+            return done("It stays as it is.".to_owned(), vec![]);
+        }
+        if u == "What needs me?" {
+            return done(NEEDS_ME.to_owned(), vec![]);
+        }
+        if u == "How is 0.9 going?" {
+            return done(RELEASE.to_owned(), vec![]);
+        }
+        if !wizard {
+            return done(
+                format!(
+                    "Looking into #{}. The answer will follow here.",
+                    about.unwrap_or(0)
+                ),
+                vec![],
+            );
+        }
+        let idea = "An idea for something new or better";
+        let problem = "Something isn't working";
+        match u {
+            "Yes, please" => {
+                return done(
+                    "Is this an idea for something new or better, or is something not working?"
+                        .to_owned(),
+                    vec![call("offer_choices", json!({"choices": [idea, problem]}))],
+                );
+            }
+            "No, just asking" => {
+                return done(
+                    "Ask anything about how the work is going.".to_owned(),
+                    vec![],
+                );
+            }
+            x if x == idea => return done("What should it do?".to_owned(), vec![]),
+            x if x == problem => {
+                return done(
+                    "What happens, and what did you expect instead?".to_owned(),
+                    vec![],
+                );
+            }
+            _ => {}
+        }
+        if prev.starts_with("What should it do?")
+            || prev.starts_with("What happens, and what did you expect instead?")
+        {
+            return done(
+                "This looks related to **Rate limits on the ticket API** (#415). Add it there?"
+                    .to_owned(),
+                vec![call(
+                    "offer_choices",
+                    json!({"choices": ["Yes, add it to #415", "No, something new"]}),
+                )],
+            );
+        }
+        if u.starts_with("Yes, add it to #") || u == "No, something new" {
+            let epic = u
+                .strip_prefix("Yes, add it to #")
+                .and_then(|n| n.parse::<u64>().ok());
+            let is_problem = users.iter().any(|m| content(m) == problem);
+            // What the person said: the message before the question about an epic.
+            let at = messages
+                .iter()
+                .rposition(|m| content(m).starts_with("This looks related to"))
+                .unwrap_or(0);
+            let said = messages[..at]
+                .iter()
+                .rev()
+                .find(|m| m["role"] == json!("user"))
+                .map(|m| content(m).to_owned())
+                .unwrap_or_default();
+            let subs: Vec<Value> = split_of(&said, is_problem)
+                .into_iter()
+                .map(|t| json!({"title": t, "body": ""}))
+                .collect();
+            let text = if subs.is_empty() {
+                "Here is the ticket. Review it, change what you need, and file when ready."
+                    .to_owned()
+            } else {
+                format!(
+                    "This is more than one piece of work, so it is split into **{} sub-tickets** that can be built one at a time. Review them, untick any you do not want, and file when ready.",
+                    subs.len()
+                )
+            };
+            let mut args = json!({
+                "kind": if is_problem { "problem" } else { "idea" },
+                "title": decide::short_title(&said),
+                "body": format!("What: {said}.\n\n## Acceptance criteria\n\n- It works the way it is described here."),
+                "subs": subs,
+            });
+            if let Some(e) = epic {
+                args["epic"] = json!(e);
+            }
+            return done(text, vec![call("draft_ticket", args)]);
+        }
+        done(
+            "Write it up as a ticket?".to_owned(),
+            vec![call(
+                "offer_choices",
+                json!({"choices": ["Yes, please", "No, just asking"]}),
+            )],
+        )
+    }
+
+    fn intro(&self, n: u64) -> Answer {
+        let w = &self.0;
+        let done = |text: String, calls: Vec<Call>| Answer {
+            text: Some(text),
+            calls,
+            tokens: 100,
+            cut: false,
+        };
+        let title = w.title(n).unwrap_or_default();
+        let parts = w.parts(n);
+        if !parts.is_empty() {
+            let finished = parts
+                .iter()
+                .filter(|p| w.state_of(**p).as_deref() == Some("ship"))
+                .count();
+            let left: Vec<String> = parts
+                .iter()
+                .filter(|p| w.state_of(**p).as_deref() != Some("ship"))
+                .map(|p| {
+                    let kind = kind_of(&w.state_of(*p).unwrap_or_default());
+                    format!(
+                        "- **#{p}** {}, {}",
+                        w.title(*p).unwrap_or_default(),
+                        decide::state_words(kind)
+                    )
+                })
+                .collect();
+            return done(
+                format!(
+                    "**{title}**: {finished} of {} pieces are finished. Still to do:\n\n{}",
+                    parts.len(),
+                    left.join("\n")
+                ),
+                vec![call("propose_press", json!({"number": n, "kind": "top"}))],
+            );
+        }
+        match n {
+            418 => done(
+                "Rate limits need one decision: should a limit apply to **each account** or to **each internet address**?\n\nPer account is fairer when many people share one network. Per address also limits anyone not signed in.".to_owned(),
+                vec![
+                    call("propose_press", json!({"number": 418, "kind": "answer", "choice": "Per account"})),
+                    call("propose_press", json!({"number": 418, "kind": "answer", "choice": "Per internet address"})),
+                ],
+            ),
+            431 => done(
+                "#431 paused because an automatic check ran longer than allowed. The change itself passed review; nothing is broken.\n\nTrying again is the usual fix.".to_owned(),
+                vec![call("propose_press", json!({"number": 431, "kind": "retry"}))],
+            ),
+            425 => done(
+                "#425 removes an old version of the ticket wizard that is no longer used. It starts once approved.".to_owned(),
+                vec![call("propose_press", json!({"number": 425, "kind": "start"}))],
+            ),
+            _ => {
+                let kind = kind_of(&w.state_of(n).unwrap_or_default());
+                done(format!("**#{n}** {title} is {}.", decide::state_words(kind)), vec![])
+            }
+        }
+    }
+}
+
+impl Model for FixtureModel {
+    fn ask<'a>(
+        &'a self,
+        messages: &'a [Value],
+        _tools: &'a [Value],
+    ) -> Fut<'a, Result<Answer, Failure>> {
+        Box::pin(async move { Ok(self.answer(messages)) })
+    }
+}
+
+/// The fixture person's store, as the prototype seeds it: their chats, two
+/// pins, recently opened tickets and the commands, the shared ones too.
+pub fn seed(app: &Arc<App>) -> Result<(), String> {
+    let p = app.stores.person(LOGIN)?;
+    for c in p.commands(FACTORY)? {
+        p.remove_command(FACTORY, &c.name)?;
+        app.stores.share_command(FACTORY, &c.name, LOGIN, None, 0)?;
+    }
+    app.stores.clear(LOGIN)?;
+    app.memory.clear(LOGIN)?;
+    p.forget_uses()?;
+    p.set_anchors(FACTORY, false, false)?;
+    let now = crate::now_ms();
+    let h = |hours: i64| now - hours * 3_600_000;
+    let world = app.fixture().cloned().ok_or("not a fixture")?;
+    let title = |n: u64| world.title(n).unwrap_or_default();
+
+    let line = |cid: &str, at: i64, who: &str, text: &str, data: Value| -> Result<(), String> {
+        let (l, _) = p.append(cid, at, who, text, data)?;
+        if who != "status" {
+            app.memory.add(
+                LOGIN,
+                &crate::memory::Doc {
+                    factory: FACTORY.to_owned(),
+                    cid: cid.to_owned(),
+                    seq: l.seq,
+                    at,
+                    who: who.to_owned(),
+                    text: text.to_owned(),
+                },
+            )?;
+        }
+        Ok(())
+    };
+    // The prototype's chat ids, so an address to one holds across resets.
+    let chat = |cid: &str, kind: &str, ticket: Option<u64>, t: Option<String>| {
+        crate::web::make_chat_for_seed(app, LOGIN, FACTORY, cid, kind, ticket, t)
+    };
+    let ask_kind = "Is this an idea for something new or better, or is something not working?";
+    let idea = "An idea for something new or better";
+
+    for (cid, t, hours, ask, filed) in [
+        ("sg4nf3e7s", "Sign-in feels slow", 520, false, None),
+        ("dvedat2s9", "Can tickets have due dates?", 470, true, None),
+        ("sp3x9rt4e", "Spreadsheet export", 400, false, Some(450)),
+        ("r3ea5en7s", "Release notes", 210, false, Some(445)),
+    ] {
+        let c = chat(cid, "wizard", None, Some(t.to_owned()))?;
+        if ask {
+            line(&c.cid, h(hours), "person", t, json!({}))?;
+            line(
+                &c.cid,
+                h(hours),
+                "helper",
+                "Not yet. It can be written up as an idea for the team.",
+                json!({}),
+            )?;
+        } else {
+            line(&c.cid, h(hours), "person", "Start a new ticket", json!({}))?;
+            line(&c.cid, h(hours), "helper", ask_kind, json!({}))?;
+        }
+        if let Some(n) = filed {
+            line(
+                &c.cid,
+                h(hours),
+                "note",
+                &format!("@{LOGIN} filed #{n}"),
+                json!({}),
+            )?;
+            p.set_filed(&c.cid, n)?;
+            app.stores.watch(LOGIN, FACTORY, n, &c.cid)?;
+        }
+    }
+
+    let c = chat(
+        "wk7r3p2tm",
+        "wizard",
+        None,
+        Some("Weekly report by email".to_owned()),
+    )?;
+    let at = h(190);
+    line(&c.cid, at, "person", "Start a new ticket", json!({}))?;
+    let items = json!([{"id": "c1", "label": idea, "enabled": true, "why": null, "action": {"kind": "reply"}},
+                       {"id": "c2", "label": "Something isn't working", "enabled": true, "why": null, "action": {"kind": "reply"}}]);
+    line(
+        &c.cid,
+        at,
+        "helper",
+        ask_kind,
+        json!({"choices": {"offer": false, "items": items, "chosen": "c1"}}),
+    )?;
+    line(&c.cid, at, "person", idea, json!({}))?;
+    line(
+        &c.cid,
+        at,
+        "person",
+        "A short email every Friday with what merged that week",
+        json!({}),
+    )?;
+    line(
+        &c.cid,
+        at,
+        "note",
+        &format!("@{LOGIN} filed #436"),
+        json!({}),
+    )?;
+    let d = json!({"kind": "idea", "title": "Weekly report by email",
+                   "body": "A short email every Friday with what merged that week", "epic": null,
+                   "split": false, "subs": [], "filed": {"number": 436, "subs": []}});
+    p.set_draft(&c.cid, Some(&d))?;
+    p.set_filed(&c.cid, 436)?;
+    app.stores.watch(LOGIN, FACTORY, 436, &c.cid)?;
+
+    // A ticket's chat opens with the helper's word on it, as a new one does.
+    let c = chat("dk4m6de2h", "epic", Some(421), Some(title(421)))?;
+    line(
+        &c.cid,
+        h(26),
+        "helper",
+        &format!("**{}** has three pieces: #422, #423 and #424.", title(421)),
+        json!({}),
+    )?;
+    line(
+        &c.cid,
+        h(26),
+        "person",
+        "Is dark mode ready for 0.9?",
+        json!({}),
+    )?;
+    line(
+        &c.cid,
+        h(26),
+        "helper",
+        "Two of three pieces are finished; the last is in review. It is on track for 0.9.",
+        json!({}),
+    )?;
+    for n in [421, 422, 423, 424] {
+        app.stores.watch(LOGIN, FACTORY, n, &c.cid)?;
+    }
+    p.set_pinned(&c.cid, Some(now - 2))?;
+
+    let c = chat("w4z7rdk2a", "ticket", Some(427), Some(title(427)))?;
+    line(
+        &c.cid,
+        h(22),
+        "helper",
+        &format!("**#427** {} is being built.", title(427)),
+        json!({}),
+    )?;
+    line(
+        &c.cid,
+        h(22),
+        "person",
+        "Will #427 be ready this week?",
+        json!({}),
+    )?;
+    line(
+        &c.cid,
+        h(22),
+        "helper",
+        "It is in progress and should be ready for review in a day or two.",
+        json!({}),
+    )?;
+    app.stores.watch(LOGIN, FACTORY, 427, &c.cid)?;
+    p.set_pinned(&c.cid, Some(now - 1))?;
+
+    let c = chat(
+        "sb9x4tk3q",
+        "wizard",
+        None,
+        Some("Search box for tickets".to_owned()),
+    )?;
+    let at = h(2);
+    line(&c.cid, at, "person", "Start a new ticket", json!({}))?;
+    line(&c.cid, at, "helper", ask_kind, json!({}))?;
+    line(&c.cid, at, "person", idea, json!({}))?;
+    line(
+        &c.cid,
+        at,
+        "person",
+        "A search box in the top bar that finds tickets by words in them",
+        json!({}),
+    )?;
+    let items = json!([{"id": "c1", "label": "Yes, add it to #430", "enabled": true, "why": null, "action": {"kind": "reply"}},
+                       {"id": "c2", "label": "No, something new", "enabled": true, "why": null, "action": {"kind": "reply"}}]);
+    line(
+        &c.cid,
+        at,
+        "helper",
+        "This looks related to **Search across tickets and chats** (#430). Add it there?",
+        json!({"choices": {"offer": false, "items": items, "chosen": null}}),
+    )?;
+
+    for (n, hours) in [
+        (416, 120),
+        (419, 96),
+        (435, 70),
+        (440, 50),
+        (418, 26),
+        (424, 20),
+        (431, 3),
+        (427, 1),
+    ] {
+        p.opened(FACTORY, n, h(hours))?;
+    }
+    let standup = crate::store::Command {
+        name: "standup".to_owned(),
+        text: "Summarise what finished, what started and what is stuck since yesterday.".to_owned(),
+        by: Some(LOGIN.to_owned()),
+        cid: None,
+        shared: false,
+        builtin: false,
+    };
+    p.save_command(FACTORY, &standup, now)?;
+    app.stores.share_command(
+        FACTORY,
+        "check",
+        "bobby",
+        Some(("Check what merged since the last release for anything that could break, and summarise it.", Some("j1i2j3123"))),
+        now,
+    )?;
+    app.stores.share_command(
+        FACTORY,
+        "risks",
+        "sam",
+        Some((
+            "List the open tickets most likely to slip from the current release, and why.",
+            Some("p4k8w2m6r"),
+        )),
+        now,
+    )?;
+    Ok(())
+}

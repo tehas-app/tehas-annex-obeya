@@ -1,0 +1,33 @@
+[package]
+name = "obeya"
+version = "0.1.0"
+description = "tehas-obeya: a factory's big room, where a person asks, talks and decides"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+build = "build.rs"
+
+[[bin]]
+name = "tehas-obeya"
+path = "src/main.rs"
+
+[dependencies]
+base64.workspace = true
+bytes.workspace = true
+flate2.workspace = true
+http-body-util.workspace = true
+hyper.workspace = true
+hyper-rustls.workspace = true
+hyper-util.workspace = true
+ring.workspace = true
+rusqlite.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+
+[build-dependencies]
+sha2.workspace = true
+
+[lints]
+workspace = true

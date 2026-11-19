@@ -1,0 +1,19 @@
+# The tehas files Obeya wears, at one tehas release, written by
+# `scripts/tehas.py pull <tag>`. Never edit this folder by hand:
+# run the step with the new tag. `scripts/tehas.py check --again`
+# pulls the tag again and compares.
+tag v0.32.0
+commit 228875b160e28d48b8d376b49af9e76497f33a4f
+release tehas-v0.32.0-linux-x86_64.tar.gz 158b44a507a60ac974ddf12affaa8e5aba8a9d11fb33fd4e0a2306445b75dc89
+file d0283623ef57e722fd0eb688a8041589670c608ab780cd3612d06ba6f153d3fd host/fun/IBMPlex-OFL.txt
+file 08949f728dc52d528e69b1667d15c89a5686a4ee9a296ff90983985f99c380f7 host/fun/IBMPlexMono-400.woff2
+file 01d285447409c8a588692162439a038b8cbd7871309ee20267b0d2d91c6e8e22 host/fun/IBMPlexMono-500.woff2
+file 3b646991d30055a93a4ecc499713d4347953a74a947ecab435ab72070cbdab0e host/fun/IBMPlexSans-400.woff2
+file 0717336fb31fcdcde4b8deb3675bb4a0f7f6d484864afcd6751ac29975962203 host/fun/IBMPlexSans-500.woff2
+file 8960851d691c054ed38e259bdcf1a6190d157b4203ed5bb32c632a863fb8ec2f host/fun/IBMPlexSans-600.woff2
+file 42e7b0c143c19df9d99fd896e76b48f846edf0902d200bc29796b34d12c33aa7 host/fun/IBMPlexSans-700.woff2
+file 48d783685dd8bd8c2ba770658b4ae0907afe58dcbd6fcea70e21448310a54cc9 host/fun/business.css
+file b36abffe51fcce2c5654875eb5f86df2635604eefba5560b0a6abaf5ed3ef9ab host/fun/favicon.svg
+file 5fe6c5dea06b07c956ff705a46f405a08f784fed6dc8d6fc6ecb9a426438cbd3 host/fun/tehas-logotype.svg
+file 89b39a07e4127bd039e98f69aaea5d9e20d2ab4a75df351d8fd23f236ff8fb1e host/fun/theme-beesknees26.css
+file 7276c02d9a7cd77f4bcaa573c7e9509a31b571f25d584ee91ec8c5c0f7890188 host/release/minisign.pub

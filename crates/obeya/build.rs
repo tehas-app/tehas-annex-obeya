@@ -1,0 +1,321 @@
+//! Puts the page's files into the binary: everything under `assets/` (but
+//! tests and notes), and the vendored tehas files, which must all be there:
+//! a build without them stops, so no binary ships without its look. Scripts
+//! and styles get a name with the hash of the bytes served, so a browser may
+//! keep them for good. The theme is served with its font
+//! paths under `/assets/fonts/`, and only the business rules
+//! `assets/business.rules` names, wrapped in the `base` layer, so those
+//! bytes are written here and hashed as served. It also lists the modules
+//! `obeya-boot.js` reaches by static import, the only ones the shell
+//! preloads; a module loaded by `import()` is fetched on first use.
+
+use std::fmt::Write as _;
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use sha2::{Digest as _, Sha256};
+
+struct File {
+    /// Where it is served under `/assets/`.
+    path: String,
+    hashed: Option<String>,
+    kind: &'static str,
+    source: PathBuf,
+}
+
+fn kind(name: &str) -> Option<&'static str> {
+    let ext = name.rsplit_once('.').map(|(_, e)| e)?;
+    Some(match ext {
+        "js" | "mjs" => "text/javascript; charset=utf-8",
+        "css" => "text/css; charset=utf-8",
+        "html" => "text/html; charset=utf-8",
+        "svg" => "image/svg+xml",
+        "woff2" => "font/woff2",
+        "txt" => "text/plain; charset=utf-8",
+        "png" => "image/png",
+        "json" => "application/json",
+        _ => return None,
+    })
+}
+
+fn hashed(name: &str, bytes: &[u8]) -> String {
+    let digest = Sha256::digest(bytes);
+    let hex: String = digest.iter().take(4).map(|b| format!("{b:02x}")).collect();
+    match name.rsplit_once('.') {
+        Some((stem, ext)) => format!("{stem}.{hex}.{ext}"),
+        None => format!("{name}.{hex}"),
+    }
+}
+
+fn walk(root: &Path, dir: &Path, out: &mut Vec<File>) {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
+    let mut entries: Vec<_> = entries.filter_map(Result::ok).collect();
+    entries.sort_by_key(|e| e.file_name());
+    for e in entries {
+        let name = e.file_name().to_string_lossy().into_owned();
+        let path = e.path();
+        if name.starts_with('.') || name == "test" || name == "node_modules" {
+            continue;
+        }
+        if path.is_dir() {
+            walk(root, &path, out);
+            continue;
+        }
+        if name.contains(".test.") || name.ends_with(".md") {
+            continue;
+        }
+        let Some(k) = kind(&name) else { continue };
+        let rel = path
+            .strip_prefix(root)
+            .unwrap_or(&path)
+            .to_string_lossy()
+            .replace('\\', "/");
+        let bytes = fs::read(&path).unwrap_or_default();
+        let script_or_style =
+            name.ends_with(".js") || name.ends_with(".mjs") || name.ends_with(".css");
+        out.push(File {
+            hashed: script_or_style.then(|| hashed(&rel, &bytes)),
+            path: rel,
+            kind: k,
+            source: path,
+        });
+    }
+}
+
+/// The relative modules `src` imports statically: `import ... from "./x"`,
+/// `export ... from "./x"` and `import "./x"`, never `import("./x")`.
+/// Comments are left out first, so an example in one is not taken.
+fn static_imports(src: &str) -> Vec<String> {
+    let mut code = String::with_capacity(src.len());
+    let mut rest = src;
+    while let Some(i) = rest.find("/*") {
+        code.push_str(&rest[..i]);
+        rest = rest[i + 2..]
+            .find("*/")
+            .map_or("", |j| &rest[i + 2 + j + 2..]);
+    }
+    code.push_str(rest);
+    let code: String = code
+        .lines()
+        .filter(|l| !l.trim_start().starts_with("//"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let mut out = Vec::new();
+    for lead in ["from \"./", "import \"./"] {
+        for (i, _) in code.match_indices(lead) {
+            let name = &code[i + lead.len()..];
+            if let Some(end) = name.find('"') {
+                out.push(name[..end].to_owned());
+            }
+        }
+    }
+    out
+}
+
+/// `root` and every module it reaches by static import, sorted.
+fn first_view(assets: &Path, root: &str) -> Vec<String> {
+    let mut seen: Vec<String> = Vec::new();
+    let mut todo = vec![root.to_owned()];
+    while let Some(name) = todo.pop() {
+        if seen.contains(&name) {
+            continue;
+        }
+        let src = fs::read_to_string(assets.join(&name))
+            .unwrap_or_else(|_| panic!("assets/{name} is imported but not there"));
+        todo.extend(static_imports(&src));
+        seen.push(name);
+    }
+    seen.sort();
+    seen
+}
+
+/// The top-level rules of `css`, comments and at-rules left out, each from
+/// its selector to its closing brace, as industry's web_kit::theme reads
+/// the dashboard's stylesheet and test/pages.test.mjs counts it.
+fn top_level_rules(css: &str) -> Vec<&str> {
+    let bytes = css.as_bytes();
+    let (mut rules, mut depth, mut start, mut at) = (Vec::new(), 0usize, None, false);
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i..].starts_with(b"/*") {
+            i = css[i + 2..].find("*/").map_or_else(
+                || panic!("business.css: a comment that does not end"),
+                |j| i + 2 + j + 2,
+            );
+            continue;
+        }
+        match bytes[i] {
+            b'{' => {
+                if depth == 0 {
+                    at = css[start.unwrap_or(i)..i].trim_start().starts_with('@');
+                }
+                depth += 1;
+            }
+            b'}' => {
+                depth = depth
+                    .checked_sub(1)
+                    .unwrap_or_else(|| panic!("business.css: a brace that closes nothing"));
+                if depth == 0
+                    && let Some(from) = start.take()
+                    && !at
+                {
+                    rules.push(&css[from..=i]);
+                }
+            }
+            b';' if depth == 0 => start = None,
+            b if depth == 0 && start.is_none() && !b.is_ascii_whitespace() => start = Some(i),
+            _ => {}
+        }
+        i += 1;
+    }
+    rules
+}
+
+/// The rules `selectors` name, in the order `css` has them, one to a line,
+/// wrapped in the base layer as they are served.
+fn picked(css: &str, selectors: &[&str]) -> String {
+    let mut found = vec![false; selectors.len()];
+    let mut body = String::new();
+    for rule in top_level_rules(css) {
+        let head = rule[..rule.find('{').unwrap_or(0)]
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ");
+        if let Some(k) = selectors.iter().position(|s| *s == head) {
+            assert!(!found[k], "business.css: {head}: two rules");
+            found[k] = true;
+            body.push_str(rule.trim());
+            body.push('\n');
+        }
+    }
+    let missing: Vec<&str> = selectors
+        .iter()
+        .zip(&found)
+        .filter(|(_, f)| !**f)
+        .map(|(s, _)| *s)
+        .collect();
+    assert!(
+        missing.is_empty(),
+        "business.css has no rule for {}",
+        missing.join(" | ")
+    );
+    format!("@layer theme, base, kit, page;\n@layer base {{\n{body}\n}}\n")
+}
+
+/// Stops the build: the vendored tehas files are pulled, never optional.
+fn missing(what: &str) -> ! {
+    panic!(
+        "vendor/tehas: {what} is missing; run `scripts/tehas.py check`, \
+         and `scripts/tehas.py pull <tag>` if it fails"
+    )
+}
+
+fn vendored_text(vendor: &Path, name: &str) -> String {
+    fs::read_to_string(vendor.join(name)).unwrap_or_else(|_| missing(name))
+}
+
+fn main() {
+    let dir = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap_or_default());
+    let out_dir = PathBuf::from(std::env::var("OUT_DIR").unwrap_or_default());
+    let assets = dir.join("assets");
+    let vendor = dir.join("../../vendor/tehas/host/fun");
+    println!("cargo:rerun-if-changed=assets");
+    println!("cargo:rerun-if-changed=../../vendor/tehas");
+    println!("cargo:rerun-if-changed=build.rs");
+
+    let mut files = Vec::new();
+    walk(&assets, &assets, &mut files);
+
+    {
+        let theme = vendored_text(&vendor, "theme-beesknees26.css");
+        let served = theme.replace("url(\"/fun/", "url(\"/assets/fonts/");
+        let at = out_dir.join("theme-beesknees26.css");
+        let _ = fs::write(&at, &served);
+        files.push(File {
+            path: "theme-beesknees26.css".into(),
+            hashed: Some(hashed("theme-beesknees26.css", served.as_bytes())),
+            kind: "text/css; charset=utf-8",
+            source: at,
+        });
+    }
+    {
+        let business = vendored_text(&vendor, "business.css");
+        let names = fs::read_to_string(assets.join("business.rules"))
+            .unwrap_or_else(|_| panic!("assets/business.rules is missing"));
+        let selectors: Vec<&str> = names
+            .lines()
+            .map(str::trim)
+            .filter(|l| !l.is_empty() && !l.starts_with('#'))
+            .collect();
+        let served = picked(&business, &selectors);
+        let at = out_dir.join("business.css");
+        let _ = fs::write(&at, &served);
+        files.push(File {
+            path: "business.css".into(),
+            hashed: Some(hashed("business.css", served.as_bytes())),
+            kind: "text/css; charset=utf-8",
+            source: at,
+        });
+    }
+    for name in ["favicon.svg", "tehas-logotype.svg"] {
+        let at = vendor.join(name);
+        if !at.is_file() {
+            missing(name);
+        }
+        if !files.iter().any(|f| f.path == name) {
+            files.push(File {
+                path: name.into(),
+                hashed: None,
+                kind: "image/svg+xml",
+                source: at,
+            });
+        }
+    }
+    {
+        let entries = fs::read_dir(&vendor).unwrap_or_else(|_| missing("host/fun"));
+        let mut names: Vec<String> = entries
+            .filter_map(Result::ok)
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .filter(|n| {
+                (n.starts_with("IBMPlex") && n.ends_with(".woff2")) || n == "IBMPlex-OFL.txt"
+            })
+            .collect();
+        names.sort();
+        if !names.iter().any(|n| n.ends_with(".woff2"))
+            || !names.iter().any(|n| n == "IBMPlex-OFL.txt")
+        {
+            missing("the IBM Plex fonts and their licence");
+        }
+        for name in names {
+            files.push(File {
+                path: format!("fonts/{name}"),
+                hashed: None,
+                kind: kind(&name).unwrap_or("application/octet-stream"),
+                source: vendor.join(&name),
+            });
+        }
+    }
+
+    let mut code = String::from(
+        "/// The page's files, as `build.rs` found them.\npub static FILES: &[Asset] = &[\n",
+    );
+    for f in &files {
+        let source = f.source.canonicalize().unwrap_or_else(|_| f.source.clone());
+        let _ = writeln!(
+            code,
+            "    Asset {{ path: {:?}, hashed: {:?}, kind: {:?}, bytes: include_bytes!({:?}) }},",
+            f.path,
+            f.hashed,
+            f.kind,
+            source.to_string_lossy()
+        );
+    }
+    code.push_str("];\n\n/// The modules the first view loads, `obeya-boot.js` and every module it\n/// imports statically.\npub static FIRST: &[&str] = &[\n");
+    for name in first_view(&assets, "obeya-boot.js") {
+        let _ = writeln!(code, "    {name:?},");
+    }
+    code.push_str("];\n");
+    let _ = fs::write(out_dir.join("assets_gen.rs"), code);
+}

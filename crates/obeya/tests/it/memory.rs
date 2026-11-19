@@ -1,0 +1,189 @@
+use std::os::unix::fs::PermissionsExt as _;
+use std::sync::Arc;
+
+use obeya::memory::{Doc, LocalMemory, Memory, VipuneMemory};
+use obeya::store::{Chat, Stores};
+
+use crate::common::TestDir;
+
+fn doc(cid: &str, seq: u64, text: &str) -> Doc {
+    Doc {
+        factory: "acme".into(),
+        cid: cid.into(),
+        seq,
+        at: 1,
+        who: "person".into(),
+        text: text.into(),
+    }
+}
+
+/// The stores, with the chats the tests remember lines of.
+fn stores(dir: &TestDir) -> Arc<Stores> {
+    let s = Arc::new(Stores::open(&dir.path().join("state")).unwrap());
+    for (login, cid) in [
+        ("alice", "aaaaaaaa1"),
+        ("alice", "aaaaaaaa2"),
+        ("bob", "bbbbbbbb1"),
+    ] {
+        s.person(login).unwrap().add_chat(&chat(cid)).unwrap();
+    }
+    s
+}
+
+fn chat(cid: &str) -> Chat {
+    Chat {
+        cid: cid.to_owned(),
+        factory: "acme".to_owned(),
+        helper: "Puolukka".to_owned(),
+        title: None,
+        kind: "wizard".to_owned(),
+        ticket: None,
+        draft: None,
+        kept: false,
+        filed: None,
+        pinned_at: None,
+        unread: None,
+        at: 1,
+        version: 1,
+    }
+}
+
+#[test]
+fn a_line_of_a_chat_that_is_gone_is_not_remembered() {
+    let dir = TestDir::new();
+    let s = stores(&dir);
+    let m = LocalMemory::new(Arc::clone(&s));
+    assert!(s.remove_chat("alice", "acme", "aaaaaaaa1").unwrap());
+    m.add("alice", &doc("aaaaaaaa1", 3, "kept as it went"))
+        .unwrap();
+    m.add("alice", &doc("aaaaaaaa2", 1, "kept here")).unwrap();
+    let left: i64 = s
+        .person("alice")
+        .unwrap()
+        .with(|db| db.query_row("SELECT COUNT(*) FROM memory", [], |r| r.get(0)))
+        .unwrap();
+    assert_eq!(left, 1);
+}
+
+#[test]
+fn words_then_meaning_and_never_another_login() {
+    let dir = TestDir::new();
+    let m = LocalMemory::new(stores(&dir));
+    m.add("alice", &doc("aaaaaaaa1", 1, "Sign-in feels slow today"))
+        .unwrap();
+    m.add(
+        "alice",
+        &doc("aaaaaaaa1", 2, "The console takes ages to load"),
+    )
+    .unwrap();
+    m.add(
+        "alice",
+        &doc("aaaaaaaa2", 1, "Wizard keeps answers across a reload"),
+    )
+    .unwrap();
+    m.add("bob", &doc("bbbbbbbb1", 1, "slow and quiet"))
+        .unwrap();
+    let words = m.search_words("alice", "slow", 10).unwrap();
+    assert_eq!(words.len(), 1);
+    assert_eq!(words[0].seq, 1);
+    assert!(!words[0].related);
+    let meaning = m.search_meaning("alice", "slow", 10).unwrap();
+    assert_eq!(meaning.len(), 1, "{meaning:?}");
+    assert_eq!(
+        (meaning[0].cid.as_str(), meaning[0].seq, meaning[0].related),
+        ("aaaaaaaa1", 2, true)
+    );
+    assert!(m.search_words("bob", "console", 10).unwrap().is_empty());
+    assert!(m.search_meaning("alice", "#431", 10).unwrap().is_empty());
+    // FTS syntax in what a person types is only words.
+    assert!(m.search_words("alice", "slow\" OR text:*", 10).is_ok());
+}
+
+#[test]
+fn removal_and_clearing_reach_the_memory() {
+    let dir = TestDir::new();
+    let m = LocalMemory::new(stores(&dir));
+    m.add("alice", &doc("aaaaaaaa1", 1, "on track for 0.9"))
+        .unwrap();
+    m.add("alice", &doc("aaaaaaaa2", 1, "back on track"))
+        .unwrap();
+    m.remove("alice", "acme", "aaaaaaaa1").unwrap();
+    let hits = m.search_words("alice", "track", 10).unwrap();
+    assert_eq!(hits.len(), 1);
+    assert_eq!(hits[0].cid, "aaaaaaaa2");
+    m.clear("alice").unwrap();
+    assert!(m.search_words("alice", "track", 10).unwrap().is_empty());
+}
+
+/// A stand-in `vipune` that keeps what it is given in its home, one line
+/// each, and answers a search with all of it. The words come on standard
+/// input when the last argument is `-`; every call's arguments are kept in
+/// `args`, so a test sees that no words were among them.
+const VIPUNE: &str = r#"#!/bin/sh
+store="$HOME/kept"
+printf '%s\n' "$*" >> "$HOME/args"
+for last; do :; done
+[ "$last" = "-" ] || exit 9
+words=$(cat)
+case "$1" in
+  add) printf '%s\n' "$words" >> "$store" ;;
+  search)
+    printf '%s\n' "$words" >> "$HOME/asked"
+    printf '{"results":['
+    first=1
+    if [ -f "$store" ]; then
+      while IFS= read -r line; do
+        [ $first -eq 1 ] || printf ','
+        first=0
+        printf '{"content":"%s","similarity":0.5}' "$line"
+      done < "$store"
+    fi
+    printf ']}' ;;
+esac
+"#;
+
+fn write_exe(path: &std::path::Path, text: &str) {
+    // Written by a child, so no handle of this process keeps it busy.
+    let tmp = path.with_extension("tmp");
+    std::fs::write(&tmp, text).unwrap();
+    std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o755)).unwrap();
+    std::process::Command::new("mv")
+        .arg(&tmp)
+        .arg(path)
+        .status()
+        .unwrap();
+}
+
+#[test]
+fn vipune_keeps_a_store_per_person_and_forgets_by_refilling() {
+    let dir = TestDir::new();
+    let bin = dir.path().join("vipune");
+    write_exe(&bin, VIPUNE);
+    let s = stores(&dir);
+    let m = VipuneMemory::new(Arc::clone(&s), bin);
+    m.add("alice", &doc("aaaaaaaa1", 1, "the console is sluggish"))
+        .unwrap();
+    m.add("alice", &doc("aaaaaaaa2", 1, "dark colours"))
+        .unwrap();
+    m.add("bob", &doc("bbbbbbbb1", 1, "bob's own words"))
+        .unwrap();
+    let root = s.person("alice").unwrap().root().join("vipune");
+    let kept = std::fs::read_to_string(root.join("kept")).unwrap();
+    assert!(kept.contains("sluggish") && !kept.contains("bob"));
+    let hits = m.search_meaning("alice", "slow", 10).unwrap();
+    assert_eq!(hits.len(), 2);
+    assert!(hits.iter().all(|h| h.related));
+    // The words went on standard input, never among the arguments.
+    let asked = std::fs::read_to_string(root.join("asked")).unwrap();
+    assert_eq!(asked, "slow\n");
+    let args = std::fs::read_to_string(root.join("args")).unwrap();
+    assert!(!args.is_empty());
+    for word in ["sluggish", "dark", "colours", "slow", "obeya"] {
+        assert!(!args.contains(word), "{word} in {args}");
+    }
+    m.remove("alice", "acme", "aaaaaaaa1").unwrap();
+    let kept = std::fs::read_to_string(root.join("kept")).unwrap();
+    assert!(!kept.contains("sluggish") && kept.contains("dark colours"));
+    m.clear("alice").unwrap();
+    assert!(!root.join("kept").exists());
+}

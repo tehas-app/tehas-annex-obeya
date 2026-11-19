@@ -1,0 +1,61 @@
+# The page's byte ceilings, held by test/pages.test.mjs (node --test). They
+# are counted as tehas host/docs/frontend.md counts its pages: raw bytes as
+# served, before compression.
+#
+#   page obeya <script> <style>   the first view: obeya-boot.js and every
+#                                 module it imports statically, each once;
+#                                 obeya.css and the picked business rules,
+#                                 wrapped in the base layer as served
+#   total obeya <script> <style>  every script and stylesheet the page has
+#   lazy <part> <bytes>           a module loaded by import() on first use:
+#                                 what it adds to the first view, with its
+#                                 own obeya-<part>.css
+#
+# A change may lower a line. A change that grows the page raises its line in
+# the same change, and that raise is a person's call, said in the pull
+# request.
+#
+# For the owner: the spec's budget for the first view is 40 KB of script and
+# 30 KB of CSS (section 15, and frontend.md's line for a new page). It is
+# not met. Before this ceiling the first view was 174264 bytes of script and
+# 77708 of style, everything loaded at once. Now the views over the chat
+# (ticket, Milestones, Commands, lists), the menus, search results, the
+# draft card and the sign-in card load on first use, with their own
+# stylesheets; the account menu and every press's call load once the first
+# view is drawn. The first view was 94456 and 47582; the check in a real
+# browser raised it to 95404 and 47934 (the bar fits 390 px with the Tasks
+# icon, the foot's height, focus in a dialog opened from its address). What is left is what draws the shell, the top bar, Needs you, the
+# chat and the box, as plain modules with JSDoc and comments; going further
+# would mean minifying what is served, or dropping parts of the first view.
+# The shell preloads only the first view's modules, serves only the picked
+# business rules (1958 bytes, not the whole 24778), and the parts' own
+# stylesheets by their hashed names (crates/obeya/build.rs, src/assets.rs),
+# so what a browser fetches first is what is counted here. Raised once more
+# with that change, for the owner to confirm: a factory industry cannot read
+# shows "Cannot read the factory now" in every view of tickets and releases
+# with its presses off, a helper line that failed shows as failed with its
+# Try again, and the parts' stylesheet map (spec section 15): the first view
+# by 930 bytes of script and 109 of style, and the parts that show tickets
+# by 56 to 346 bytes each. Raised again, for the owner to confirm, to
+# match the prototype (decisions C1 and C2) and industry's ask guard: the
+# press that files a draft counts only what it files, a chat whose
+# sub-tickets joined an epic is about the epic, and the millwright's
+# options show only where the person's comment would count (B10). The first
+# view by 412 bytes of script, the parts by 17 to 86 bytes each. Raised
+# again, for the owner to confirm, for A22: a ticket ready to merge says
+# where to try it, as a link in its status line and "Try it" in the ticket
+# view, from an address checked to be http or https. The first view by
+# 1132 bytes of script, the ticket view by 246.
+page obeya 97976 48043
+total obeya 191042 80242
+lazy account 4046
+lazy acts 23128
+lazy board 21437
+lazy commands 5956
+lazy dock 15852
+lazy draft 5241
+lazy list 15289
+lazy mega 15410
+lazy search 7297
+lazy signin 5062
+lazy ticket 19306

@@ -1,0 +1,177 @@
+// The built Obeya in a real browser: the fixture opened by every view's
+// address at a phone's 390 px and at 1280 px, in headless Chromium through
+// playwright-core. The scenarios run in jsdom; this catches what jsdom does
+// not draw: console errors, CSP violations, failed requests, a sideways
+// page scroll, focus through the top bar, a reload that loses the view,
+// and back and forward.
+//
+// Run: npm run test:browser. The browser is OBEYA_BROWSER (a path) when it
+// is set, else playwright's own Chromium if it is installed
+// (npx playwright@1.49.1 install chromium). With neither, or with no
+// playwright-core, or when playwright's own will not start, the run says
+// SKIPPED and exits 0; OBEYA_BROWSER that will not start fails.
+// OBEYA_SHOTS names a folder for a screenshot of each view. OBEYA_BIN names
+// a binary to use instead of building one. Exits 1 on any failure.
+
+import fs from "node:fs";
+import path from "node:path";
+import { startFixture } from "./serve-built.js";
+
+const skip = (why) => { console.log("SKIPPED the browser check: " + why); process.exit(0); };
+
+/** @type {any} */
+let chromium;
+try { ({ chromium } = await import("playwright-core")); } catch (_) { skip("playwright-core is not installed"); }
+const exe = process.env.OBEYA_BROWSER || chromium.executablePath();
+if (!exe || !fs.existsSync(exe)) skip("no Chromium at " + (exe || "playwright's path") + "; set OBEYA_BROWSER or install one");
+let browser;
+try { browser = await chromium.launch({ executablePath: exe }); } catch (e) {
+  const why = "the browser would not start: " + String(e.message).split("\n")[0];
+  // A browser named on purpose must run; one merely found may be skipped.
+  if (process.env.OBEYA_BROWSER) { console.log("FAIL " + why); process.exit(1); }
+  skip(why);
+}
+
+const shots = process.env.OBEYA_SHOTS || "";
+if (shots) fs.mkdirSync(shots, { recursive: true });
+const server = await startFixture();
+const base = server + "/f/acme-web";
+const fails = [];
+const check = (what, ok) => { console.log((ok ? "ok   " : "FAIL ") + what); if (!ok) fails.push(what); };
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const SETTLE = 1500;
+
+/** A fresh fixture world and a page that records what goes wrong. @param {{ width: number, height: number }} vp */
+async function open(vp) {
+  const reset = await fetch(server + "/fixture/reset", { method: "POST", headers: { origin: server } });
+  if (!reset.ok) throw new Error("the fixture would not reset: " + reset.status);
+  const ctx = await browser.newContext({ viewport: vp });
+  const p = await ctx.newPage();
+  /** @type {string[]} */
+  const wrong = [];
+  await p.addInitScript(() => {
+    /** @type {any} */ (window).__csp = [];
+    document.addEventListener("securitypolicyviolation", (e) => /** @type {any} */ (window).__csp.push(e.violatedDirective + " " + e.blockedURI));
+  });
+  p.on("console", (m) => { if (m.type() === "error") wrong.push("console: " + m.text()); });
+  p.on("pageerror", (e) => wrong.push("error: " + e.message));
+  p.on("requestfailed", (r) => { if (!/ERR_ABORTED/.test(r.failure()?.errorText || "")) wrong.push("failed: " + r.url()); });
+  p.on("response", (r) => { if (r.status() >= 400) wrong.push("http " + r.status() + " " + r.url()); });
+  return { ctx, p, wrong };
+}
+
+/** What the screen shows, to compare across a reload. */
+const shown = (p) => p.evaluate(() => JSON.stringify({
+  open: [...document.querySelectorAll("dialog[open]")].map((d) => d.id + ":" + (d.querySelector("h1, h2, h3")?.textContent || "").trim()),
+  topic: (document.querySelector("#obeya-topic")?.textContent || "").replace(/\s+/g, " ").trim(),
+  q: /** @type {HTMLInputElement | null} */ (document.querySelector("#obeya-q"))?.value || "",
+}));
+
+/** Elements past the right edge that nothing clips. @param {number} w */
+const past = (p, w) => p.evaluate((w) => {
+  const out = [];
+  if (document.documentElement.scrollWidth > w) out.push("the page is " + document.documentElement.scrollWidth + " px wide");
+  for (const e of document.querySelectorAll("body *")) {
+    const b = e.getBoundingClientRect();
+    if (!b.width || !b.height || b.right <= w + 1) continue;
+    let clipped = false;
+    for (let a = e.parentElement; a && a !== document.body; a = a.parentElement) {
+      if (getComputedStyle(a).overflowX !== "visible" && a.getBoundingClientRect().right <= w + 1) { clipped = true; break; }
+    }
+    if (!clipped) out.push(e.tagName.toLowerCase() + (e.id ? "#" + e.id : "") + " ends at " + Math.round(b.right));
+  }
+  return out.slice(0, 4);
+}, w);
+
+const VIEWPORTS = [{ name: "phone", width: 390, height: 844 }, { name: "wide", width: 1280, height: 800 }];
+const CID = "sb9x4tk3q"; // the fixture's "Search box for tickets"
+const ROUTES = [
+  ["new chat", "/"], ["a chat", "/c/" + CID], ["a ticket's chat", "/t/431"], ["the ticket view", "/t/431?view=ticket"],
+  ["Milestones", "/?view=milestones"], ["Commands", "/?view=commands"],
+  ...["chats", "recent", "needs", "tasks"].map((k) => ["the list of " + k, "/?list=" + k]),
+  ["a stage's list", "/?list=stage&stage=build"], ["a release's list", "/?list=release&release=current"],
+  ["search's list", "/?q=wizard&list=search&in=tickets"], ["search", "/?q=wizard"], ["a message", "/c/" + CID + "#m-3"],
+];
+
+for (const vp of VIEWPORTS) {
+  for (const [name, route] of ROUTES) {
+    const { ctx, p, wrong } = await open(vp);
+    await p.goto(base + route); await wait(SETTLE);
+    if (shots) await p.screenshot({ path: path.join(shots, vp.name + "-" + name.replace(/\W+/g, "-") + ".png") });
+    const csp = await p.evaluate(() => /** @type {any} */ (window).__csp);
+    check(`${vp.name}, ${name}: no CSP violation ${csp.join("; ")}`, !csp.length);
+    check(`${vp.name}, ${name}: no error or failed request ${wrong.join("; ")}`, !wrong.length);
+    const over = await past(p, vp.width);
+    check(`${vp.name}, ${name}: nothing past the right edge ${over.join("; ")}`, !over.length);
+    const before = await shown(p), at = p.url();
+    await p.reload(); await wait(SETTLE);
+    check(`${vp.name}, ${name}: a reload keeps the view`, p.url() === at && (await shown(p)) === before);
+    await ctx.close();
+  }
+
+  // The top bar by keyboard: every stop visible, in the bar's order.
+  {
+    const { ctx, p } = await open(vp);
+    await p.goto(base + "/"); await wait(SETTLE);
+    const stops = [];
+    for (let i = 0; i < 6; i++) {
+      await p.keyboard.press("Tab");
+      stops.push(await p.evaluate(() => {
+        const e = /** @type {HTMLElement} */ (document.activeElement);
+        return { label: e.getAttribute("aria-label") || e.textContent?.trim() || e.id, bar: !!e.closest(".topbar"), seen: e.getBoundingClientRect().width > 0 };
+      }));
+    }
+    const want = vp.width < 700 ? /^Needs you.*\|Tasks.*\|Milestones.*\|Pinned chats.*\|Search\|Signed in as/ : /^Tasks.*\|Milestones.*\|Pinned chats.*\|Search your chats and tickets\|Signed in as/;
+    const said = stops.filter((s) => s.bar).map((s) => s.label).join("|");
+    check(`${vp.name}: Tab goes through the top bar in order (${said})`, want.test(said) && stops.every((s) => s.seen));
+    await ctx.close();
+  }
+
+  // The wordmark as the prototype draws it, 26 px tall and as wide as the
+  // file's shape makes it; the first view fetches only its own modules, and
+  // a part loaded later links its hashed stylesheet. The presses load once
+  // the first view is drawn, so they are not counted here.
+  {
+    const { ctx, p } = await open(vp);
+    /** @type {string[]} */
+    const got = [];
+    p.on("request", (r) => got.push(new URL(r.url()).pathname));
+    await p.goto(base + "/"); await wait(SETTLE);
+    if (vp.width >= 700) {
+      const mark = await p.evaluate(() => { const b = /** @type {HTMLElement} */ (document.querySelector(".mark .obeya-wordmark")).getBoundingClientRect(); return [b.width, b.height]; });
+      check(`${vp.name}: the wordmark is 26 px tall and keeps its shape (${mark.map(Math.round).join(" by ")})`, mark[1] === 26 && Math.abs(mark[0] - 26 * 1745 / 595) < 1);
+    }
+    const early = got.filter((u) => /obeya-(board|ticket|commands|list)\./.test(u));
+    check(`${vp.name}: the first view fetches no part loaded later ${early.join(" ")}`, !early.length);
+    await p.goto(base + "/?view=milestones"); await wait(SETTLE);
+    const sheet = await p.evaluate(() => /** @type {HTMLLinkElement | null} */ (document.querySelector('link[data-obeya-css="obeya-board"]'))?.getAttribute("href") || "");
+    check(`${vp.name}: Milestones links its hashed stylesheet (${sheet})`, /\/assets\/obeya-board\.[0-9a-f]{8}\.css$/.test(new URL(sheet, base).pathname));
+    await ctx.close();
+  }
+
+  // Back and forward: a chat opened from the list, and the ticket view over a chat.
+  {
+    const { ctx, p } = await open(vp);
+    await p.goto(base + "/"); await wait(SETTLE);
+    const start = p.url();
+    if (vp.width < 700) { await p.click("#obeya-side-toggle"); await wait(300); }
+    await p.locator("#obeya-chats .obeya-row").filter({ hasText: "Search box" }).first().click(); await wait(600);
+    const chat = p.url();
+    check(`${vp.name}: opening a chat names it in the address`, chat.endsWith("/c/" + CID));
+    await p.goBack(); await wait(600);
+    check(`${vp.name}: back returns to the new chat`, p.url() === start && (await p.locator(".obeya-hello h1").count()) === 1);
+    await p.goForward(); await wait(600);
+    check(`${vp.name}: forward returns to the chat`, p.url() === chat && (await shown(p)).includes("Search box for tickets"));
+    await p.goto(base + "/t/431"); await wait(SETTLE);
+    const t = p.url();
+    await p.click(".obeya-topic-open"); await wait(600);
+    check(`${vp.name}: the chat's head opens the ticket view`, (await p.locator("dialog#obeya-sheet[open]").count()) === 1 && p.url().includes("view=ticket"));
+    await p.goBack(); await wait(600);
+    check(`${vp.name}: back closes the ticket view`, (await p.locator("dialog[open]").count()) === 0 && p.url() === t);
+    await ctx.close();
+  }
+}
+
+await browser.close();
+console.log(fails.length ? fails.length + " failed" : "all passed");
+process.exit(fails.length ? 1 : 0);

@@ -65,7 +65,25 @@ person moves to another chat.
 - The prototype: open `prototype/index.html`, or serve it. Dev servers bind
   to `0.0.0.0`, so the owner can open them over the LAN:
   `python3 -m http.server 8765 --bind 0.0.0.0 --directory prototype`.
-- The oracle: `cd prototype/oracle && npm install && npm test`. All
-  scenarios pass before a pull request opens. One scenario waits about 40
-  seconds for the sample news; the whole run takes about two minutes.
+- The oracle on the prototype: `cd prototype/oracle && npm install && npm
+  test`. One scenario waits about 40 seconds for the sample news; the
+  whole run takes about two minutes.
+- The oracle on the built Obeya: `cd prototype/oracle && npm run
+  test:built`. It builds `tehas-obeya` with cargo, starts it in fixture
+  mode on a free port, runs the same scenarios against the built pages,
+  then checks signing in end to end against a stand-in for industry.
+  `node run.js --built board` runs only the scenarios named "board";
+  `OBEYA_BASE_URL=http://127.0.0.1:8766 npm test` uses a fixture already
+  serving there.
+- The built Obeya in a real browser: `cd prototype/oracle && npm run
+  test:browser`. It opens every view's address in headless Chromium at
+  390 px and 1280 px and checks for errors, CSP violations, a sideways
+  scroll, focus through the top bar, reload, back and forward. Without a
+  browser it says SKIPPED; install one for yourself with
+  `npx playwright@1.49.1 install chromium`, or name one in `OBEYA_BROWSER`.
+- The program: `cargo fmt --all --check`, `cargo clippy --locked
+  --all-targets -- -D warnings` and `cargo test --locked`. The pages:
+  `node --test test/*.test.mjs` in `crates/obeya/assets`, and the tsc
+  check in the README.
+- All of these pass, the oracle on both, before a pull request opens.
 - A change to the prototype adds or updates the scenario that shows it.

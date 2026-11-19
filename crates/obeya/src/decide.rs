@@ -1,0 +1,1184 @@
+//! Obeya's pure decisions (AGENTS rule 5): no network, clock or files. The
+//! caller reads, this decides, the caller writes. Each has its own tests in
+//! `tests/it/decide.rs`.
+//!
+//! The release rules (Auto release, the refill, epics as one, the cap of
+//! ten) are not here: they are industry's, in its `queue` crate.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+
+use crate::related;
+
+// ---------------------------------------------------------------- stages
+
+/// Where a ticket stands on the production line, in Obeya's words.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Stage {
+    Queue,
+    Plan,
+    Build,
+    Review,
+    Stop,
+    Ship,
+}
+
+impl Stage {
+    pub const ALL: [Stage; 6] = [
+        Stage::Queue,
+        Stage::Plan,
+        Stage::Build,
+        Stage::Review,
+        Stage::Stop,
+        Stage::Ship,
+    ];
+
+    pub fn word(self) -> &'static str {
+        match self {
+            Stage::Queue => "queue",
+            Stage::Plan => "plan",
+            Stage::Build => "build",
+            Stage::Review => "review",
+            Stage::Stop => "stop",
+            Stage::Ship => "ship",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<Stage> {
+        Stage::ALL.into_iter().find(|st| st.word() == s)
+    }
+}
+
+/// The stage of industry's `state.kind`, or None for a kind Obeya does not
+/// know: that is shown as unreadable, never guessed.
+pub fn stage(kind: &str) -> Option<Stage> {
+    Some(match kind {
+        "queued" | "waits" | "blocked" | "held" => Stage::Queue,
+        "not_ready" | "in_review" => Stage::Review,
+        "planning" => Stage::Plan,
+        "running" | "refreshing" => Stage::Build,
+        "needs_person" | "question" => Stage::Stop,
+        "done" => Stage::Ship,
+        _ => return None,
+    })
+}
+
+/// Whether the work on the ticket itself is under way: being planned or
+/// built. Nothing pulls such a ticket from the production line.
+pub fn own_frozen(kind: &str) -> bool {
+    matches!(kind, "planning" | "running" | "refreshing")
+}
+
+/// The stage's name as a status line shows it.
+pub fn stage_name(kind: &str) -> &'static str {
+    match kind {
+        "question" | "not_ready" => "Waits on you",
+        _ => match stage(kind) {
+            Some(Stage::Queue) => "In line",
+            Some(Stage::Plan) => "Planning",
+            Some(Stage::Build) => "Production",
+            Some(Stage::Review) => "Review",
+            Some(Stage::Stop) => "Paused",
+            Some(Stage::Ship) => "Shipped",
+            None => "Unreadable",
+        },
+    }
+}
+
+/// How a ticket stands, in a few words, for a sentence.
+pub fn state_words(kind: &str) -> &'static str {
+    match kind {
+        "done" => "finished",
+        "running" | "refreshing" => "in progress",
+        "planning" => "being planned",
+        "in_review" => "being reviewed",
+        "needs_person" => "paused",
+        "question" => "waiting on an answer",
+        "not_ready" => "waiting for a go-ahead",
+        "queued" | "waits" | "blocked" | "held" => "waiting its turn",
+        _ => "in a state that could not be read",
+    }
+}
+
+/// What a status line says when ticket `n` reaches `kind`.
+pub fn said(kind: &str, n: u64, login: &str) -> String {
+    match kind {
+        "planning" => format!("#{n} is being planned. The plan will show here when it is ready."),
+        "running" | "refreshing" => {
+            format!("The plan for #{n} is agreed, and building has started.")
+        }
+        "in_review" => format!("#{n} is ready to merge."),
+        "done" => format!("#{n} is finished and merged."),
+        "needs_person" => format!("#{n} has paused. Nothing is broken; ask for details."),
+        "question" => format!("#{n} has a question for @{login}."),
+        "not_ready" => format!("#{n} is ready for a go-ahead."),
+        "queued" | "waits" | "blocked" | "held" => {
+            format!("#{n} is in line and starts as soon as a lane is free.")
+        }
+        _ => format!("#{n} changed, and its state could not be read."),
+    }
+}
+
+// --------------------------------------------------------------- tickets
+
+/// A ticket as Obeya's pages see it: industry's N3 row in Obeya's words.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Ticket {
+    pub n: u64,
+    pub title: String,
+    pub url: String,
+    pub author: String,
+    /// None: the kind could not be read.
+    pub stage: Option<Stage>,
+    pub kind: String,
+    pub says: String,
+    pub urgent: bool,
+    pub frozen: bool,
+    pub pinned: bool,
+    pub epic: Option<u64>,
+    pub is_epic: bool,
+    pub parts: Vec<u64>,
+    pub release: Option<String>,
+    pub hold: Option<Hold>,
+    pub asked: bool,
+    /// Where to try the change, while its pull request's preview is up.
+    pub try_it: Option<TryIt>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Hold {
+    pub reason: String,
+}
+
+/// Urgent (A11): a problem, a paused or stopped run, a wait on a person
+/// other than an approval, or the label `urgent`. A ticket that only waits
+/// for its go-ahead is not urgent.
+pub fn urgent(kind: &str, labels: &[String]) -> bool {
+    let problem = labels
+        .iter()
+        .any(|l| l.eq_ignore_ascii_case("bug") || l.eq_ignore_ascii_case("urgent"));
+    problem || matches!(kind, "needs_person" | "question")
+}
+
+/// `X.Y` of a version `X.Y` or `X.Y.Z`: how a milestone's version is
+/// matched with a ticket's.
+fn minor_of(version: &str) -> Option<(u64, u64)> {
+    let mut parts = version.split('.');
+    let major = parts.next()?.parse().ok()?;
+    let minor = parts.next()?.parse().ok()?;
+    Some((major, minor))
+}
+
+/// Where each ticket is, in Obeya's words, from industry's releases (R1):
+/// every ticket and epic on the board by its slot, and the version of each
+/// slot and of the live release, for a ticket the board does not hold.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Places {
+    on_board: BTreeMap<u64, String>,
+    versions: Vec<((u64, u64), String)>,
+}
+
+impl Places {
+    /// The places in industry's R1 answer; none when it is unreadable or
+    /// not made yet.
+    pub fn from_releases(answer: &Value) -> Places {
+        let Some(crate::answers::ReleasesAnswer::Board(r)) = crate::answers::read(answer) else {
+            return Places::default();
+        };
+        let mut out = Places::default();
+        for slot in &r.slots {
+            if !matches!(slot.slot.as_str(), "current" | "next" | "backlog") {
+                continue;
+            }
+            if let Some(v) = slot.version.as_deref().and_then(minor_of) {
+                out.versions.push((v, slot.slot.clone()));
+            }
+            for u in &slot.units {
+                if let crate::answers::Pin::Epic(e) = u.pin {
+                    out.on_board.insert(e, slot.slot.clone());
+                }
+                for t in &u.tickets {
+                    out.on_board.insert(t.issue, slot.slot.clone());
+                }
+            }
+        }
+        if let Some(v) = r.live.as_ref().and_then(|l| minor_of(&l.version)) {
+            out.versions.push((v, "live".to_owned()));
+        }
+        out
+    }
+
+    /// Ticket `n`'s release in Obeya's words, given the version of its
+    /// milestone as N3 names it. None: in none, or unreadable.
+    pub fn of(&self, n: u64, version: Option<&str>) -> Option<String> {
+        if let Some(slot) = self.on_board.get(&n) {
+            return Some(slot.clone());
+        }
+        let v = minor_of(version?)?;
+        self.versions
+            .iter()
+            .find(|(at, _)| *at == v)
+            .map(|(_, slot)| slot.clone())
+    }
+}
+
+/// Obeya's tickets from industry's N3 answer, and when industry read them,
+/// with each one's release from `places` (R1). An answer that is not N3's
+/// shape is unreadable as a whole, never read in part.
+pub fn tickets_from(
+    answer: &Value,
+    places: &Places,
+) -> Result<(Vec<Ticket>, Option<String>), String> {
+    let read: crate::answers::Tickets =
+        crate::answers::read(answer).ok_or("the answer is not industry's list of tickets")?;
+    let mut out: Vec<Ticket> = read
+        .tickets
+        .into_iter()
+        .filter(|r| r.issue > 0)
+        .map(|r| Ticket {
+            n: r.issue,
+            stage: stage(&r.state.kind),
+            says: crate::plain::says(&r.state.kind, &r.state.says),
+            urgent: r.urgent,
+            frozen: false,
+            pinned: r.pinned,
+            epic: r.epic.map(|p| p.epic),
+            is_epic: r.is_epic,
+            parts: r.parts,
+            release: places.of(r.issue, r.release.as_deref()),
+            hold: r.hold.map(|h| Hold { reason: h.reason }),
+            asked: r.asked,
+            try_it: try_it(r.preview.as_ref()),
+            title: r.title,
+            url: r.url.unwrap_or_default(),
+            author: r.author.unwrap_or_default().to_lowercase(),
+            kind: r.state.kind,
+        })
+        .collect();
+    mark_frozen(&mut out);
+    Ok((out, read.generated_at))
+}
+
+/// Frozen (A13): a ticket being planned or built, and every ticket of its
+/// epic, and the epic itself.
+pub fn mark_frozen(tickets: &mut [Ticket]) {
+    let mut busy_epics = BTreeSet::new();
+    for t in tickets.iter() {
+        if own_frozen(&t.kind) {
+            if let Some(e) = t.epic {
+                busy_epics.insert(e);
+            }
+            if t.is_epic {
+                busy_epics.insert(t.n);
+            }
+        }
+    }
+    for t in tickets.iter() {
+        if t.is_epic
+            && t.parts
+                .iter()
+                .any(|p| tickets.iter().any(|x| x.n == *p && own_frozen(&x.kind)))
+        {
+            busy_epics.insert(t.n);
+        }
+    }
+    for t in tickets.iter_mut() {
+        t.frozen = own_frozen(&t.kind)
+            || t.epic.is_some_and(|e| busy_epics.contains(&e))
+            || (t.is_epic && busy_epics.contains(&t.n));
+    }
+}
+
+/// Tickets whose stage changed between two reads: (number, kind before,
+/// kind now). The first read changes nothing.
+pub fn changes(before: &[Ticket], now: &[Ticket]) -> Vec<(u64, String, String)> {
+    let was: BTreeMap<u64, &str> = before.iter().map(|t| (t.n, t.kind.as_str())).collect();
+    now.iter()
+        .filter_map(|t| {
+            let old = *was.get(&t.n)?;
+            (old != t.kind && stage_name(old) != stage_name(&t.kind))
+                .then(|| (t.n, old.to_owned(), t.kind.clone()))
+        })
+        .collect()
+}
+
+// ---------------------------------------------------------- ready to try
+
+/// The factory's word for a preview that is up and serving.
+pub const PREVIEW_UP: &str = "serving";
+
+/// Where to try a ticket's change (A22): the address the factory reported
+/// for its pull request's preview, and its host, which the line shows.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TryIt {
+    pub url: String,
+    pub host: String,
+}
+
+/// The link to try a change, from the preview the factory reports: only
+/// while the preview is up, and only an absolute `http` or `https` address
+/// with a plain host. Anything else is no link (rule 4); an address is never
+/// made from a pattern.
+pub fn try_it(preview: Option<&crate::answers::Preview>) -> Option<TryIt> {
+    let p = preview?;
+    if p.state != PREVIEW_UP {
+        return None;
+    }
+    let url = p.url.as_deref()?;
+    let host = web_host(url)?;
+    Some(TryIt {
+        url: url.to_owned(),
+        host,
+    })
+}
+
+/// The host (with its port, if any) of an absolute `http` or `https`
+/// address, lowercased; None for any other address. No user part, no space,
+/// quote, angle bracket, backslash or backtick anywhere, and a host of
+/// letters, digits, dots and dashes, or an address in brackets.
+pub fn web_host(url: &str) -> Option<String> {
+    let lower = url.to_ascii_lowercase();
+    let rest = lower
+        .strip_prefix("https://")
+        .or_else(|| lower.strip_prefix("http://"))?;
+    if url
+        .chars()
+        .any(|c| c.is_whitespace() || c.is_control() || "\"'<>\\`".contains(c))
+    {
+        return None;
+    }
+    let end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
+    let authority = &rest[..end];
+    let (host, port) = if let Some(after) = authority.strip_prefix('[') {
+        let close = after.find(']')?;
+        let inner = &after[..close];
+        if inner.is_empty()
+            || !inner
+                .chars()
+                .all(|c| c.is_ascii_hexdigit() || c == ':' || c == '.')
+        {
+            return None;
+        }
+        (&authority[..close + 2], &after[close + 1..])
+    } else {
+        match authority.find(':') {
+            Some(i) => (&authority[..i], &authority[i..]),
+            None => (authority, ""),
+        }
+    };
+    let plain = |h: &str| {
+        !h.is_empty()
+            && h.split('.').all(|label| {
+                !label.is_empty()
+                    && !label.starts_with('-')
+                    && !label.ends_with('-')
+                    && label.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
+            })
+    };
+    if !host.starts_with('[') && !plain(host) {
+        return None;
+    }
+    if !port.is_empty() {
+        let digits = port.strip_prefix(':')?;
+        if digits.is_empty() || digits.len() > 5 || !digits.chars().all(|c| c.is_ascii_digit()) {
+            return None;
+        }
+    }
+    Some(authority.to_owned())
+}
+
+/// What a chat is told when ticket `n` is ready to merge: the stage line,
+/// and where to try it when its preview is up.
+pub fn ready_said(n: u64, try_it: Option<&TryIt>) -> String {
+    match try_it {
+        Some(t) => format!("#{n} is ready to merge. Try it: {}", t.host),
+        None => format!("#{n} is ready to merge."),
+    }
+}
+
+/// Whether `kind` is the ready stage: built, its pull request waiting for
+/// review and merge ("Ready to merge" on the board).
+pub fn is_ready(kind: &str) -> bool {
+    kind == "in_review"
+}
+
+/// Tickets that stayed ready between two reads and now have a place to try
+/// them they did not have before: a preview that came up, or a new address.
+/// The first read tells nothing; a ticket that has just reached the ready
+/// stage is told by its stage line ([`changes`]).
+pub fn previews_up(before: &[Ticket], now: &[Ticket]) -> Vec<(u64, TryIt)> {
+    let was: BTreeMap<u64, &Ticket> = before.iter().map(|t| (t.n, t)).collect();
+    now.iter()
+        .filter_map(|t| {
+            let old = was.get(&t.n)?;
+            let link = t.try_it.as_ref()?;
+            let fresh = is_ready(&old.kind)
+                && is_ready(&t.kind)
+                && old.try_it.as_ref().is_none_or(|o| o.url != link.url);
+            fresh.then(|| (t.n, link.clone()))
+        })
+        .collect()
+}
+
+/// The addresses a chat was told to try ticket `n` at since the ticket last
+/// reached the ready stage, from the chat's lines' data, newest first. The
+/// search goes back over the lines told for a preview that came up
+/// (`previewUp`) and ends at the last stage line about `n`: once a ticket
+/// leaves the ready stage and comes back, it is told again.
+pub fn told_since_ready(lines: &[Value], n: u64) -> Vec<String> {
+    let mut told = Vec::new();
+    for data in lines.iter().rev() {
+        let s = &data["status"];
+        if s["n"].as_u64() != Some(n) {
+            continue;
+        }
+        if let Some(url) = s["try"]["url"].as_str() {
+            told.push(url.to_owned());
+        }
+        if s["previewUp"] != json!(true) {
+            break;
+        }
+    }
+    told
+}
+
+/// Whether a chat about a ready ticket is told to try it at `link`: once
+/// per address, so a preview refreshed at the same address is not told
+/// again, and a new pull request at a new address is.
+pub fn tell_try(link: &TryIt, told: &[String]) -> bool {
+    !told.contains(&link.url)
+}
+
+// ------------------------------------------------------------- chat ids
+
+/// The letters and digits of a chat id: no i, l, o, 0 or 1, which read
+/// alike.
+pub const CHAT_ID_CHARS: &[u8] = b"abcdefghjkmnpqrstuvwxyz23456789";
+pub const CHAT_ID_LEN: usize = 9;
+
+/// A new chat id from a source of random numbers: nine of
+/// [`CHAT_ID_CHARS`], at least one a letter, so it never reads as a ticket.
+pub fn chat_id(mut next: impl FnMut() -> u32) -> String {
+    loop {
+        let id: String = (0..CHAT_ID_LEN)
+            .map(|_| {
+                let i = usize::try_from(next()).unwrap_or(0) % CHAT_ID_CHARS.len();
+                char::from(CHAT_ID_CHARS[i])
+            })
+            .collect();
+        if is_chat_id(&id) {
+            return id;
+        }
+    }
+}
+
+pub fn is_chat_id(s: &str) -> bool {
+    s.len() == CHAT_ID_LEN
+        && s.bytes().all(|b| CHAT_ID_CHARS.contains(&b))
+        && s.bytes().any(|b| b.is_ascii_lowercase())
+}
+
+/// A ticket number in a path: 1 to 999999999, no leading zero.
+pub fn ticket_number(s: &str) -> Option<u64> {
+    (!s.is_empty() && s.len() <= 9 && !s.starts_with('0') && s.bytes().all(|b| b.is_ascii_digit()))
+        .then(|| s.parse().ok())
+        .flatten()
+}
+
+/// The chat ids a message mentions as `#k7m2q9x4a` or `Name#k7m2q9x4a`,
+/// each once, in order. Any nine letters and digits with a letter, so a
+/// mention of someone else's chat is seen too, and refused.
+pub fn chat_refs(text: &str) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for (at, _) in text.match_indices('#') {
+        let rest = &text[at + 1..];
+        let word: String = rest
+            .chars()
+            .take_while(char::is_ascii_alphanumeric)
+            .collect();
+        if word.len() == CHAT_ID_LEN
+            && word
+                .bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
+            && word.bytes().any(|b| b.is_ascii_lowercase())
+            && !out.contains(&word)
+        {
+            out.push(word);
+        }
+    }
+    out
+}
+
+/// The ticket numbers a message mentions as `#123`, each once, in order.
+pub fn ticket_refs(text: &str) -> Vec<u64> {
+    let mut out = Vec::new();
+    for (at, _) in text.match_indices('#') {
+        let rest = &text[at + 1..];
+        let word: String = rest
+            .chars()
+            .take_while(char::is_ascii_alphanumeric)
+            .collect();
+        if (2..=9).contains(&word.len())
+            && word.bytes().all(|b| b.is_ascii_digit())
+            && let Ok(n) = word.parse::<u64>()
+            && !out.contains(&n)
+        {
+            out.push(n);
+        }
+    }
+    out
+}
+
+// --------------------------------------------------------- helper names
+
+/// Finnish flora, one word in the basic form, none a first name or a
+/// surname, nothing poisonous or unpleasant to say. A stand-in until the
+/// list is checked against the name registers by hand (spec, "Left open").
+pub const FLORA: [&str; 15] = [
+    "Puolukka",
+    "Mustikka",
+    "Juolukka",
+    "Karpalo",
+    "Lillukka",
+    "Mesimarja",
+    "Vadelma",
+    "Horsma",
+    "Apila",
+    "Voikukka",
+    "Kissankello",
+    "Käenkaali",
+    "Sananjalka",
+    "Mesiangervo",
+    "Harakankello",
+];
+
+/// The helper's name for chat `cid`: a pure function of the id, avoiding a
+/// name already used by one of the person's chats while any is free.
+pub fn helper_name(cid: &str, used: &[&str]) -> &'static str {
+    let free: Vec<&'static str> = FLORA.into_iter().filter(|w| !used.contains(w)).collect();
+    let from: &[&'static str] = if free.is_empty() { &FLORA } else { &free };
+    let h = cid
+        .chars()
+        .fold(0u32, |h, c| h.wrapping_mul(31).wrapping_add(u32::from(c)));
+    from[usize::try_from(h).unwrap_or(0) % from.len()]
+}
+
+// ------------------------------------------------------------ cross-chat
+
+const STOP: [&str; 20] = [
+    "the", "and", "for", "with", "that", "this", "what", "when", "will", "from", "have", "about",
+    "into", "there", "should", "could", "would", "does", "chat", "ticket",
+];
+
+/// The words of a text that say what it is about: four letters or more,
+/// stop words left out, related words added.
+pub fn keywords(text: &str) -> BTreeSet<String> {
+    let lower = text.to_lowercase();
+    let mut out = BTreeSet::new();
+    for word in lower.split(|c: char| !(c.is_ascii_lowercase() || c == 'ä' || c == 'ö')) {
+        if word.chars().count() < 4 || STOP.contains(&word) {
+            continue;
+        }
+        out.insert(word.to_owned());
+        out.extend(related::expand(word));
+    }
+    out
+}
+
+fn prefix(word: &str, chars: usize) -> &str {
+    word.char_indices()
+        .nth(chars)
+        .map_or(word, |(at, _)| &word[..at])
+}
+
+fn fit(words: &BTreeSet<String>, subject: &BTreeSet<String>) -> usize {
+    words
+        .iter()
+        .filter(|w| subject.iter().any(|s| s.starts_with(prefix(w, 5))))
+        .count()
+}
+
+/// One of the person's chats, as `better_chat` weighs it.
+pub struct Subject<'a> {
+    pub cid: &'a str,
+    /// The ticket's or epic's title (and an epic's parts), or the chat's.
+    pub text: String,
+}
+
+/// A chat whose subject fits `text` better than the chat `here`: a score
+/// of at least 2 and more than here's.
+pub fn better_chat<'a>(here: &str, text: &str, chats: &[Subject<'a>]) -> Option<&'a str> {
+    let words = keywords(text);
+    if words.is_empty() {
+        return None;
+    }
+    let mine = chats
+        .iter()
+        .find(|c| c.cid == here)
+        .map_or(0, |c| fit(&words, &keywords(&c.text)));
+    let mut best = None;
+    let mut score = 0;
+    for c in chats.iter().filter(|c| c.cid != here) {
+        let n = fit(&words, &keywords(&c.text));
+        if n > score {
+            best = Some(c.cid);
+            score = n;
+        }
+    }
+    best.filter(|_| score >= 2 && score > mine)
+}
+
+// ---------------------------------------------------------------- needs
+
+/// One row under "Needs you".
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(untagged)]
+pub enum Need {
+    Ticket {
+        kind: &'static str,
+        n: u64,
+        text: String,
+    },
+    Chat {
+        kind: &'static str,
+        cid: String,
+        text: String,
+        at: i64,
+    },
+}
+
+/// A chat as the needs see it.
+pub struct ChatFacts<'a> {
+    pub cid: &'a str,
+    pub title: &'a str,
+    /// A question of the helper's is open in it.
+    pub open_choice: bool,
+    /// The helper answered while the person was elsewhere.
+    pub unread: bool,
+    pub at: i64,
+}
+
+/// What needs the person: a ticket they filed or have a chat about that
+/// waits on an answer or a person, a ticket of theirs ready for its
+/// go-ahead, and a reminder for each of their chats left with a choice
+/// open or a decision waiting.
+pub fn needs(
+    login: &str,
+    tickets: &[Ticket],
+    watched: &BTreeSet<u64>,
+    chats: &[ChatFacts],
+) -> Vec<Need> {
+    let mut out = Vec::new();
+    for t in tickets.iter().filter(|t| !t.is_epic) {
+        let theirs = t.author == login;
+        let near = theirs || watched.contains(&t.n);
+        let (kind, text) = match t.kind.as_str() {
+            "question" if near => ("ask", "A question waits for an answer"),
+            "needs_person" if near => ("stop", "Stopped, waiting for a person"),
+            "not_ready" if theirs => ("approve", "Ready for your go-ahead"),
+            _ => continue,
+        };
+        out.push(Need::Ticket {
+            kind,
+            n: t.n,
+            text: text.to_owned(),
+        });
+    }
+    for c in chats.iter().filter(|c| c.open_choice) {
+        let (kind, text) = if c.unread {
+            ("decision", "A decision is waiting for you")
+        } else {
+            ("left", "You left a choice open")
+        };
+        out.push(Need::Chat {
+            kind,
+            cid: c.cid.to_owned(),
+            text: format!("{text}: {}", c.title),
+            at: c.at,
+        });
+    }
+    out
+}
+
+// --------------------------------------------------------------- limits
+
+pub const MESSAGE_CHARS: usize = 4000;
+pub const WINDOW_MS: i64 = 600_000;
+pub const DAY_MS: i64 = 86_400_000;
+pub const PINS_MAX: usize = 5;
+pub const FILE_BYTES: usize = 10 << 20;
+pub const FILES_PER_MESSAGE: usize = 5;
+pub const CHATS_LISTED: usize = 200;
+pub const RECENT_MAX: usize = 50;
+
+/// The most one comment on a ticket may take, counted as its bytes once
+/// written as a JSON string. Industry takes a comment of 60000 characters
+/// in a request of 64 KiB; a text within this fits both, whatever its
+/// characters.
+pub const COMMENT_BYTES: usize = 60_000;
+
+/// What `text` takes of [`COMMENT_BYTES`]: its length as a JSON string,
+/// without the quotes. Escapes are per character, so the parts of a text
+/// add up.
+fn json_bytes(text: &str) -> usize {
+    serde_json::to_string(text).map_or(usize::MAX, |s| s.len().saturating_sub(2))
+}
+
+/// Whether `text` fits in one comment on a ticket.
+pub fn comment_fits(text: &str) -> bool {
+    json_bytes(text) <= COMMENT_BYTES
+}
+
+/// A chat as one logbook comment, added by `login`: each `(name, text)` as
+/// a paragraph. A chat too long for one comment keeps its newest lines and
+/// says the earlier ones are left out, so posting it never fails on its
+/// length.
+pub fn logbook(login: &str, said: &[(String, String)]) -> String {
+    let head = format!("A chat about this ticket, added by @{login}:\n");
+    let cut = "\n(The earlier lines are left out.)\n";
+    let parts: Vec<String> = said
+        .iter()
+        .filter(|(_, t)| !t.trim().is_empty())
+        .map(|(who, t)| format!("\n**{who}**: {}\n", t.trim()))
+        .collect();
+    let whole = json_bytes(&head) + parts.iter().map(|p| json_bytes(p)).sum::<usize>();
+    if whole <= COMMENT_BYTES {
+        return head + &parts.concat();
+    }
+    let end = "\u{2026}\n";
+    let mut room = COMMENT_BYTES.saturating_sub(json_bytes(&head) + json_bytes(cut));
+    let mut kept: Vec<String> = Vec::new();
+    for p in parts.iter().rev() {
+        let b = json_bytes(p);
+        if b <= room {
+            room -= b;
+            kept.push(p.clone());
+            continue;
+        }
+        if kept.is_empty() {
+            // The newest line alone is too long: its start is kept.
+            room = room.saturating_sub(json_bytes(end));
+            let mut part = String::new();
+            for ch in p.chars() {
+                let c = json_bytes(ch.encode_utf8(&mut [0; 4]));
+                if c > room {
+                    break;
+                }
+                room -= c;
+                part.push(ch);
+            }
+            part.push_str(end);
+            kept.push(part);
+        }
+        break;
+    }
+    kept.reverse();
+    head + cut + &kept.concat()
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Refusal {
+    Empty,
+    TooLong,
+    Rate,
+    Tokens,
+    Files,
+}
+
+impl Refusal {
+    pub fn text(self) -> &'static str {
+        match self {
+            Refusal::Empty => "Write something first.",
+            Refusal::TooLong => "That message is too long. Keep it under 4000 characters.",
+            Refusal::Rate => {
+                "That is a lot of messages in a short time. Wait a while, then send it."
+            }
+            Refusal::Tokens => "The helper has done all it can for you today. It is back tomorrow.",
+            Refusal::Files => "At most five files go with one message.",
+        }
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Refusal::Empty => "empty",
+            Refusal::TooLong => "message_chars",
+            Refusal::Rate => "messages_per_10_minutes",
+            Refusal::Tokens => "tokens_per_person_per_day",
+            Refusal::Files => "files_per_message",
+        }
+    }
+}
+
+/// Whether a message of `chars` characters with `files` files may be sent
+/// by a person who sent `recent` messages in the last ten minutes.
+pub fn may_send(limit: u32, recent: u64, chars: usize, files: usize) -> Result<(), Refusal> {
+    if chars == 0 && files == 0 {
+        return Err(Refusal::Empty);
+    }
+    if chars > MESSAGE_CHARS {
+        return Err(Refusal::TooLong);
+    }
+    if files > FILES_PER_MESSAGE {
+        return Err(Refusal::Files);
+    }
+    if recent >= u64::from(limit) {
+        return Err(Refusal::Rate);
+    }
+    Ok(())
+}
+
+/// Whether a model call may start for a person who used `used` tokens
+/// today.
+pub fn may_call(limit: u64, used: u64) -> Result<(), Refusal> {
+    if used >= limit {
+        Err(Refusal::Tokens)
+    } else {
+        Ok(())
+    }
+}
+
+// ---------------------------------------------------------------- words
+
+/// A new chat's title from its first words.
+pub fn title_from(text: &str) -> String {
+    let one: String = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    if one.chars().count() > 40 {
+        format!("{}...", one.chars().take(38).collect::<String>())
+    } else {
+        one
+    }
+}
+
+/// A ticket's title from what a person said.
+pub fn short_title(text: &str) -> String {
+    let one: String = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    if one.chars().count() > 60 {
+        format!("{}...", one.chars().take(57).collect::<String>())
+    } else {
+        one
+    }
+}
+
+/// How a note names a press: "@alice pressed try again on #431".
+pub fn press_words(kind: &str) -> &'static str {
+    match kind {
+        "start" => "approve",
+        "retry" => "try again",
+        "top" => "move to the front",
+        "hold" => "hold",
+        "release" => "release",
+        "plan" => "ask for a plan",
+        "refine" => "refine",
+        "answer" => "answer",
+        _ => "a press",
+    }
+}
+
+/// The label of a press on its button. `said` is what the press posts
+/// on the ticket: an answer's choice or a hold's reason. A hold's reason
+/// is on the button, so the person sees every word that goes out before
+/// they press (AGENTS rule 3; the helper may have been led by ticket text).
+pub fn press_label(kind: &str, said: Option<&str>) -> String {
+    match (kind, said) {
+        ("answer", Some(c)) => c.to_owned(),
+        ("hold", Some(r)) => format!("Hold, saying: {r}"),
+        ("start", _) => "Approve".to_owned(),
+        ("retry", _) => "Try again".to_owned(),
+        ("top", _) => "Move to the front".to_owned(),
+        ("hold", _) => "Hold".to_owned(),
+        ("release", _) => "Release the hold".to_owned(),
+        ("plan", _) => "Ask for a plan".to_owned(),
+        ("refine", _) => "Refine it".to_owned(),
+        _ => "Answer".to_owned(),
+    }
+}
+
+pub const PRESS_KINDS: [&str; 8] = [
+    "start", "hold", "release", "top", "retry", "plan", "refine", "answer",
+];
+
+/// Why a frozen ticket is frozen, as a sentence ends: its own work is being
+/// planned or built, or, when it is frozen as a part, its epic's is.
+pub fn frozen_while(kind: &str) -> &'static str {
+    match kind {
+        "planning" => "it is being planned",
+        "running" | "refreshing" => "it is being built",
+        _ => "its epic is being worked on",
+    }
+}
+
+/// Presses Obeya never offers on a frozen ticket.
+pub fn frozen_refuses(kind: &str) -> bool {
+    matches!(kind, "hold" | "release" | "top")
+}
+
+/// The millwright's actions in a ticket view (A16) that a chat has not told
+/// yet, oldest first, as (key, line). `told` holds the keys of the lines
+/// already there. Industry words each action ("The millwright put a hold on
+/// this.") and tells it by marker, never by login; Obeya only passes it on,
+/// and never hides one.
+pub fn millwright_news(view: &Value, told: &BTreeSet<String>) -> Vec<(String, String)> {
+    let mut seen = BTreeSet::new();
+    view["millwright"]["acts"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|a| {
+            let what = a["what"].as_str()?.trim();
+            if what.is_empty() {
+                return None;
+            }
+            let at = match &a["at"] {
+                Value::Null => String::new(),
+                Value::String(s) => s.clone(),
+                other => other.to_string(),
+            };
+            let key = format!("{at} {what}");
+            (!told.contains(&key) && seen.insert(key.clone())).then(|| (key, what.to_owned()))
+        })
+        .collect()
+}
+
+/// Names as a sentence lists them: "#1", "#1 and #2", "#1, #2 and #3".
+pub fn listed(names: &[String]) -> String {
+    match names {
+        [] => String::new(),
+        [one] => one.clone(),
+        [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
+    }
+}
+
+/// What was filed, as industry answers it: `number` is the new ticket, or
+/// the epic its sub-tickets joined (then no parent is filed), and `subs`
+/// the new sub-tickets in order.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Filing<'a> {
+    pub number: u64,
+    pub subs: &'a [u64],
+    pub epic: Option<u64>,
+}
+
+impl Filing<'_> {
+    /// Sub-tickets that joined an existing epic, with no parent of their own.
+    pub fn joined(&self) -> bool {
+        !self.subs.is_empty() && self.epic == Some(self.number)
+    }
+
+    /// The ticket a plan is asked for: the new ticket, or the first of the
+    /// sub-tickets that joined an epic.
+    pub fn first(&self) -> u64 {
+        if self.joined() {
+            self.subs[0]
+        } else {
+            self.number
+        }
+    }
+
+    fn sub_list(&self) -> String {
+        self.subs
+            .iter()
+            .map(|s| format!("#{s}"))
+            .collect::<Vec<_>>()
+            .join(", ")
+    }
+
+    /// The note in the chat that the person filed it.
+    pub fn note(&self, login: &str) -> String {
+        let (n, k) = (self.number, self.subs.len());
+        if self.joined() {
+            let s = if k == 1 { "" } else { "s" };
+            format!(
+                "@{login} filed {k} sub-ticket{s} of epic #{n} ({})",
+                self.sub_list()
+            )
+        } else if k == 0 {
+            format!("@{login} filed #{n}")
+        } else {
+            format!(
+                "@{login} filed #{n} and {k} sub-tickets ({})",
+                self.sub_list()
+            )
+        }
+    }
+
+    /// The helper's first word once it is filed.
+    pub fn said(&self) -> String {
+        let (n, k) = (self.number, self.subs.len());
+        if self.joined() {
+            let names: Vec<String> = self.subs.iter().map(|s| format!("**#{s}**")).collect();
+            let next = if k == 1 {
+                "The next step is a plan. Ask for one?"
+            } else {
+                "They are taken in order. Ask for a plan?"
+            };
+            format!("Filed as {}. {next}", listed(&names))
+        } else if k == 0 {
+            format!("Filed as **#{n}**. The next step is a plan. Ask for one?")
+        } else {
+            format!(
+                "Filed as **#{n}**, with {k} sub-tickets under it. They are taken in order. Ask for a plan?"
+            )
+        }
+    }
+
+    /// Where it went, as the helper says it. `epic_title` is None when the
+    /// epic's title cannot be read; the epic is still named.
+    pub fn place(&self, slot: &str, release: &str, epic_title: Option<&str>) -> String {
+        match (self.epic, slot) {
+            (Some(e), _) => {
+                let who = if self.subs.len() > 1 {
+                    "They are"
+                } else {
+                    "It is"
+                };
+                let name = epic_title.map_or(format!("#{e}"), |t| format!("#{e} {t}"));
+                format!("{who} part of epic **{name}**, in **{release}**. An epic ships as one.")
+            }
+            (None, "backlog") => format!(
+                "It is in the backlog, **{release}**, at the end. It can be moved in **Milestones**."
+            ),
+            (None, "current") => format!("It is in the current release, **{release}**."),
+            (None, "next") => format!("It is in the next release, **{release}**."),
+            _ => "It is filed. Its release could not be read.".to_owned(),
+        }
+    }
+}
+
+// --------------------------------------------------------------- commands
+
+pub const BUILTIN: [(&str, &str); 6] = [
+    ("new", "Start a new ticket"),
+    ("needs", "What needs me"),
+    ("status", "How the current release is going"),
+    ("find", "Search chats and tickets: /find words"),
+    ("define", "Define a command: /define name: what it does"),
+    ("commands", "See and manage commands"),
+];
+
+/// A command's name: lowercase letters, digits and dashes, a letter first,
+/// and not a built-in one.
+pub fn is_command_name(s: &str) -> bool {
+    let mut b = s.bytes();
+    s.len() <= 32
+        && b.next().is_some_and(|c| c.is_ascii_lowercase())
+        && b.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-')
+        && !BUILTIN.iter().any(|(n, _)| *n == s)
+}
+
+/// `/name rest` as (name, rest), when the text starts with a command.
+pub fn command_of(text: &str) -> Option<(&str, &str)> {
+    let rest = text.strip_prefix('/')?;
+    let end = rest
+        .find(|c: char| !(c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-'))
+        .unwrap_or(rest.len());
+    let name = &rest[..end];
+    let first_ok = name.bytes().next().is_some_and(|c| c.is_ascii_lowercase());
+    first_ok.then(|| (name, rest[end..].trim()))
+}
+
+/// `/define name: text` as (name, text).
+pub fn definition(arg: &str) -> Option<(&str, &str)> {
+    let (name, text) = arg.split_once(':')?;
+    let (name, text) = (name.trim(), text.trim());
+    let mut b = name.bytes();
+    let ok = b.next().is_some_and(|c| c.is_ascii_lowercase())
+        && b.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-');
+    (ok && !text.is_empty()).then_some((name, text))
+}
+
+// ---------------------------------------------------------------- search
+
+/// A ticket found by a search.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Found {
+    pub n: u64,
+    pub related: bool,
+}
+
+/// Whether `words` are a ticket number or a chat id, which match exactly
+/// only.
+pub fn exact_only(words: &str) -> bool {
+    let w = words.trim().trim_start_matches('#');
+    (!w.is_empty() && w.bytes().all(|b| b.is_ascii_digit())) || is_chat_id(w)
+}
+
+fn starts_word(text: &str, word: &str) -> bool {
+    text.match_indices(word).any(|(at, _)| {
+        text[..at]
+            .chars()
+            .next_back()
+            .is_none_or(|c| !c.is_alphanumeric())
+    })
+}
+
+/// The tickets a search finds: those whose title holds the words or whose
+/// number is asked, then those whose title holds a related word at a
+/// word's start, marked related.
+pub fn search_tickets(words: &str, tickets: &[Ticket]) -> Vec<Found> {
+    let q = words.trim().to_lowercase();
+    if q.is_empty() {
+        return Vec::new();
+    }
+    let number = q.trim_start_matches('#');
+    let near: Vec<String> = if exact_only(&q) {
+        Vec::new()
+    } else {
+        q.split_whitespace().flat_map(related::expand).collect()
+    };
+    let mut exact = Vec::new();
+    let mut close = Vec::new();
+    for t in tickets {
+        let title = t.title.to_lowercase();
+        let hit = title.contains(&q)
+            || (number.bytes().all(|b| b.is_ascii_digit()) && t.n.to_string().starts_with(number));
+        if hit {
+            exact.push(Found {
+                n: t.n,
+                related: false,
+            });
+        } else if near.iter().any(|w| starts_word(&title, w)) {
+            close.push(Found {
+                n: t.n,
+                related: true,
+            });
+        }
+    }
+    exact.extend(close);
+    exact
+}
+
+/// A short piece of `text` around `word`: 40 characters before, 70 after.
+pub fn snippet(text: &str, word: &str) -> String {
+    let one: String = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let chars: Vec<char> = one.chars().collect();
+    let lower: Vec<char> = one.to_lowercase().chars().collect();
+    let w: Vec<char> = word.to_lowercase().chars().collect();
+    let at = if w.is_empty() || lower.len() != chars.len() {
+        None
+    } else {
+        (0..chars.len().saturating_sub(w.len() - 1)).find(|i| lower[*i..].starts_with(&w))
+    };
+    let Some(at) = at else {
+        let cut: String = chars.iter().take(110).collect();
+        return if chars.len() > 110 {
+            format!("{cut}...")
+        } else {
+            cut
+        };
+    };
+    let from = at.saturating_sub(40);
+    let to = (at + w.len() + 70).min(chars.len());
+    let mut out = String::new();
+    if from > 0 {
+        out.push_str("...");
+    }
+    out.extend(&chars[from..to]);
+    if to < chars.len() {
+        out.push_str("...");
+    }
+    out
+}

@@ -1,0 +1,152 @@
+//! Obeya's sessions, in memory only. A session is a random id in the
+//! person's `obeya_session` cookie, standing for their login and the frame
+//! session industry gave for them. A restart signs everyone out and keeps
+//! every chat. A session idle for 12 hours ends, as industry's do.
+
+use std::collections::HashMap;
+use std::sync::Mutex;
+
+/// How long a session lasts unused, in milliseconds.
+pub const IDLE_MS: i64 = 12 * 3_600_000;
+/// How long industry's answer about a factory is kept, in milliseconds.
+pub const WHO_MS: i64 = 60_000;
+/// The most sessions kept; the oldest go first past it.
+const SESSIONS_MAX: usize = 10_000;
+
+/// What industry said a person may do on a factory.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Standing {
+    pub can_read: bool,
+    pub can_file: bool,
+    /// The login may make presses that need a marker (approve, try again).
+    pub allowed: bool,
+}
+
+#[derive(Clone)]
+pub struct Session {
+    pub login: String,
+    /// Industry's frame session id: never sent to the page.
+    pub industry: String,
+    last: i64,
+    standing: HashMap<String, (i64, Standing)>,
+}
+
+impl std::fmt::Debug for Session {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Session")
+            .field("login", &self.login)
+            .finish_non_exhaustive()
+    }
+}
+
+#[derive(Default)]
+pub struct Sessions {
+    map: Mutex<HashMap<String, Session>>,
+}
+
+impl Sessions {
+    fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<String, Session>> {
+        self.map.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// A new session for `login` holding industry's `industry` session; its
+    /// id.
+    pub fn start(&self, login: &str, industry: &str, now: i64) -> Result<String, String> {
+        let id = crate::random_id()?;
+        let mut map = self.lock();
+        map.retain(|_, s| now - s.last < IDLE_MS);
+        if map.len() >= SESSIONS_MAX
+            && let Some(oldest) = map
+                .iter()
+                .min_by_key(|(_, s)| s.last)
+                .map(|(k, _)| k.clone())
+        {
+            map.remove(&oldest);
+        }
+        map.insert(
+            id.clone(),
+            Session {
+                login: login.to_lowercase(),
+                industry: industry.to_owned(),
+                last: now,
+                standing: HashMap::new(),
+            },
+        );
+        Ok(id)
+    }
+
+    /// The live session of `id`, its idle clock moved on.
+    pub fn get(&self, id: &str, now: i64) -> Option<Session> {
+        let mut map = self.lock();
+        let alive = map.get(id).is_some_and(|s| now - s.last < IDLE_MS);
+        if !alive {
+            map.remove(id);
+            return None;
+        }
+        let s = map.get_mut(id)?;
+        s.last = now;
+        Some(s.clone())
+    }
+
+    /// Whether the session of `id` is live, its idle clock left as it is:
+    /// an open stream is not a request, so it does not keep a session
+    /// alive past its idle time.
+    pub fn alive(&self, id: &str, now: i64) -> bool {
+        let mut map = self.lock();
+        let alive = map.get(id).is_some_and(|s| now - s.last < IDLE_MS);
+        if !alive {
+            map.remove(id);
+        }
+        alive
+    }
+
+    pub fn end(&self, id: &str) -> Option<Session> {
+        self.lock().remove(id)
+    }
+
+    /// Ends every session holding industry's session `industry`: industry
+    /// said it is over.
+    pub fn end_industry(&self, industry: &str) {
+        self.lock().retain(|_, s| s.industry != industry);
+    }
+
+    /// A live industry session of `login`, for work done in the background
+    /// for them (a turn after a ticket changed).
+    pub fn any_of(&self, login: &str, now: i64) -> Option<String> {
+        self.lock()
+            .values()
+            .filter(|s| s.login == login && now - s.last < IDLE_MS)
+            .max_by_key(|s| s.last)
+            .map(|s| s.industry.clone())
+    }
+
+    /// What industry said about the session's standing on `factory`, while
+    /// fresh.
+    pub fn standing(&self, id: &str, factory: &str, now: i64) -> Option<Standing> {
+        let map = self.lock();
+        let (at, st) = map.get(id)?.standing.get(factory)?;
+        (now - at < WHO_MS).then(|| st.clone())
+    }
+
+    /// The last thing industry said about the session's standing on
+    /// `factory`, however old: what holds while industry cannot be reached.
+    pub fn last_standing(&self, id: &str, factory: &str) -> Option<Standing> {
+        let map = self.lock();
+        map.get(id)?.standing.get(factory).map(|(_, st)| st.clone())
+    }
+
+    /// Forgets what industry said about `factory` for every session holding
+    /// industry's session `industry`: industry has since refused it a read
+    /// of the factory, so the next page asks again.
+    pub fn forget_standing(&self, industry: &str, factory: &str) {
+        for s in self.lock().values_mut().filter(|s| s.industry == industry) {
+            s.standing.remove(factory);
+        }
+    }
+
+    pub fn keep_standing(&self, id: &str, factory: &str, st: Standing, now: i64) {
+        if let Some(s) = self.lock().get_mut(id) {
+            s.standing.insert(factory.to_owned(), (now, st));
+        }
+    }
+}

@@ -1,0 +1,116 @@
+# Releasing
+
+How a release of tehas-obeya is made, how tehas-industry takes it, and how
+the vendored tehas files are kept. Tags, releases and deploys are the
+owner's (AGENTS.md, rule 7).
+
+## What a release is
+
+A tag `vX.Y.Z` runs `.github/workflows/release.yml`. It runs the gate
+(`check.yml`), checks that the tag is the version in `crates/obeya/Cargo.toml`,
+pulls the vendored tehas release again and compares, builds `tehas-obeya`
+static (musl) for x86_64 and aarch64, packs and signs each, and publishes
+the tag's release with these assets:
+
+| Asset | What |
+| --- | --- |
+| `tehas-obeya-vX.Y.Z-linux-ARCH.tar.gz` | `tehas-obeya` alone, at the top, 0755, owned by root |
+| `tehas-obeya-vX.Y.Z-linux-ARCH.tar.gz.sha256` | its hash, for `sha256sum -c` |
+| `tehas-obeya-vX.Y.Z-linux-ARCH.tar.gz.minisig` | its minisign signature |
+
+ARCH is `x86_64` or `aarch64`. Each signature's trusted comment is
+`tehas-obeya <tag> <file>`. `industry obeya create` downloads the three
+files of the tag its settings pin, checks the signature and the trusted
+comment with Obeya's public key, and unpacks `tehas-obeya` by that name.
+The pages and the vendored tehas files are inside the program.
+
+The scripts the workflow runs, which also run by hand:
+
+- `scripts/pack-release.sh TAG DIST ARCH PROGRAM` packs one architecture.
+- `scripts/sign-release.sh TAG DIST SECRET_KEY_FILE PUBLIC_KEY_FILE` signs
+  each tarball of TAG in DIST and checks each signature.
+- `scripts/pack-release_test.sh` checks both. With `minisign` on PATH it
+  signs with a throwaway key made in a temporary directory and removed
+  after. The gate runs it.
+
+## The owner's one-time steps
+
+Obeya's releases are signed with Obeya's own key, not industry's and not
+tehas's. Industry never holds its secret half.
+
+`scripts/make-release-key.sh` does steps 1 and 2 in one run and prints the
+public half for step 3. By hand:
+
+1. Make the key pair, on a machine of your own, with minisign 0.12:
+
+   ```
+   minisign -G -W -p obeya-minisign.pub -s obeya-minisign.key
+   ```
+
+   `-W` leaves the secret key without a password, as the workflow signs
+   without asking for one (industry's release does the same). Keep
+   `obeya-minisign.key` where you keep other secrets, and never in a
+   repository.
+
+2. Store both halves in tehas-obeya's settings on GitHub. The secret goes in
+   from a file on standard input, so it is never on a command line:
+
+   ```
+   gh secret set OBEYA_MINISIGN_SECRET_KEY --repo tehas-app/tehas-obeya < obeya-minisign.key
+   gh variable set OBEYA_MINISIGN_PUBLIC_KEY --repo tehas-app/tehas-obeya < obeya-minisign.pub
+   ```
+
+   The secret is the whole key file. The variable is the whole public key
+   file, two lines; the workflow checks every signature with it before it
+   publishes. A release without either stops before it signs.
+
+3. Put the public half in industry's settings repository, as
+   tehas-industry's `deploy/README.md` ("Obeya") says: commit
+   `obeya-minisign.pub` there, and pin the release in `industry.toml`:
+
+   ```toml
+   [obeya.release]
+   tag = "v0.1.0"               # the release of tehas-obeya to run
+   key = "obeya-minisign.pub"   # the file, in the settings repository
+   ```
+
+   Then `sudo industry obeya create` on the host. If tehas-obeya's
+   repository is private, industry reads its releases with its own app's
+   read-only token, so the app needs read access to this repository.
+
+A new key later is the same three steps, and every pinned tag after the
+change must be one signed with the new key.
+
+## Each release
+
+1. In a pull request, set `version` in `crates/obeya/Cargo.toml` to the new
+   version and run `cargo build` so `Cargo.lock` follows. Merge it.
+2. Tag the merge commit `vX.Y.Z` and push the tag. The workflow does the
+   rest; a run that fails publishes nothing, and a draft release it left
+   is removed by hand before the tag runs again.
+3. In industry's settings repository, set `[obeya.release] tag` to it and
+   run `sudo industry obeya create`.
+
+## The vendored tehas files
+
+`vendor/tehas/` holds the tehas files Obeya wears (spec section 12), at one
+tehas release, with a `MANIFEST` in tehas-industry's format (`tag`,
+`commit`, `release`, `file <sha256> <path>`). Only `scripts/tehas.py`
+writes it:
+
+- `scripts/tehas.py pull <tag>` downloads tehas's release tarball of the
+  tag, checks its SHA-256 and its minisign signature (trusted comment
+  `tehas <tag> <file>`) with the vendored `host/release/minisign.pub`,
+  and writes the files and the MANIFEST. The first pull, or a change of
+  tehas's key, takes `--key <file>` with tehas's
+  `host/release/minisign.pub` from a source you trust; the tarball must
+  carry the same key.
+- `scripts/tehas.py check` compares the folder with its MANIFEST: nothing
+  missing, changed or extra. `check --again` also pulls the tag again and
+  compares the files, the commit and the tarball's hash. The gate runs
+  both.
+
+The build stops when a vendored file the pages need is missing, so no
+program is built without its look. To move to a new tehas release, run the
+pull with the new tag in a pull request of its own, and run the oracle on
+the built Obeya, as the theme or the business rules may have changed.

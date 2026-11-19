@@ -1,0 +1,574 @@
+//! The fixture world, as the oracle's built driver uses it.
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use http_body_util::BodyExt as _;
+use hyper::Method;
+use obeya::fixture::{self, FixtureIndustry, FixtureModel, World as Sample};
+use obeya::memory::LocalMemory;
+use obeya::store::Stores;
+use obeya::web::App;
+use serde_json::{Value, json};
+
+use crate::common::{TestDir, site};
+
+struct Fx {
+    app: Arc<App>,
+    _dir: TestDir,
+}
+
+impl Fx {
+    fn new() -> Fx {
+        let dir = TestDir::new();
+        let stores = Arc::new(Stores::open(dir.path()).unwrap());
+        let world = Arc::new(Sample::new());
+        let mut s = site();
+        s.factories = [(fixture::FACTORY.to_owned(), None)].into_iter().collect();
+        let app = Arc::new(
+            App::new(
+                s,
+                Arc::new(FixtureIndustry(Arc::clone(&world))),
+                Arc::new(FixtureModel(Arc::clone(&world))),
+                Arc::new(LocalMemory::new(Arc::clone(&stores))),
+                stores,
+                None,
+            )
+            .with_fixture(world, Duration::from_millis(10)),
+        );
+        fixture::seed(&app).unwrap();
+        Fx { app, _dir: dir }
+    }
+
+    async fn call(&self, method: Method, path: &str, body: Option<Value>) -> (u16, Value) {
+        let req = hyper::Request::builder()
+            .method(method)
+            .uri(path)
+            .header("host", "127.0.0.1:8766")
+            .header("origin", "http://127.0.0.1:8766")
+            .body(http_body_util::Full::new(bytes::Bytes::from(
+                body.map(|b| b.to_string()).unwrap_or_default(),
+            )))
+            .unwrap();
+        let r = Arc::clone(&self.app).handle(req).await;
+        let status = r.status().as_u16();
+        let b = r.into_body().collect().await.unwrap().to_bytes();
+        (status, serde_json::from_slice(&b).unwrap_or(Value::Null))
+    }
+}
+
+const F: &str = "/api/f/acme-web";
+
+#[tokio::test]
+async fn the_sample_person_is_signed_in_with_the_prototypes_store() {
+    let fx = Fx::new();
+    let (status, s) = fx.call(Method::GET, &format!("{F}/state"), None).await;
+    assert_eq!(status, 200);
+    assert_eq!(s["login"], "alice");
+    assert!(s["needs"].as_array().unwrap().len() >= 3);
+    assert_eq!(s["pins"].as_array().unwrap().len(), 2);
+    assert!(
+        s["chats"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|c| c["title"] == "Dark mode for the dashboard")
+    );
+    let cmds: Vec<&str> = s["commands"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|c| c["by"].as_str())
+        .collect();
+    assert!(cmds.contains(&"bobby") && cmds.contains(&"sam") && cmds.contains(&"alice"));
+    let (_, t) = fx.call(Method::GET, &format!("{F}/tickets"), None).await;
+    assert_eq!(
+        t["tickets"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|t| t["isEpic"] == false)
+            .count(),
+        30
+    );
+    let (_, found) = fx
+        .call(Method::GET, &format!("{F}/search?q=slow"), None)
+        .await;
+    assert_eq!(found["tickets"][0]["n"], 457);
+    assert!(!found.to_string().contains("reload"));
+    let (_, found) = fx
+        .call(Method::GET, &format!("{F}/search?q=track"), None)
+        .await;
+    assert_eq!(found["messages"].as_array().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn writes_must_come_from_the_page_host() {
+    let fx = Fx::new();
+    let req = hyper::Request::builder()
+        .method(Method::POST)
+        .uri(format!("{F}/chats"))
+        .header("host", "127.0.0.1:8766")
+        .header("origin", "http://elsewhere")
+        .body(http_body_util::Full::new(bytes::Bytes::from("{}")))
+        .unwrap();
+    assert_eq!(Arc::clone(&fx.app).handle(req).await.status(), 403);
+}
+
+#[tokio::test]
+async fn the_board_proposes_and_applies_within_the_cap() {
+    let fx = Fx::new();
+    let (_, board) = fx.call(Method::GET, &format!("{F}/releases"), None).await;
+    assert_eq!(board["live"]["version"], "0.8");
+    assert_eq!(board["slots"].as_array().unwrap().len(), 3);
+    assert_eq!(board["slots"][2]["slot"], "backlog");
+    let (status, plan) = fx
+        .call(Method::POST, &format!("{F}/releases/plan"), Some(json!({})))
+        .await;
+    assert_eq!(status, 200);
+    assert!(plan["moved"].as_u64().unwrap() > 0);
+    for slot in ["current", "next"] {
+        let open: usize = plan["plan"]["board"][slot]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|u| {
+                u["tickets"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .filter(|t| t["stage"] != "finished")
+                    .count()
+            })
+            .sum();
+        assert!(open <= 10, "{slot}: {open}");
+    }
+    let (status, _) = fx
+        .call(
+            Method::POST,
+            &format!("{F}/releases/apply"),
+            Some(json!({"basis": "old"})),
+        )
+        .await;
+    assert_eq!(status, 409);
+    let (status, applied) = fx
+        .call(
+            Method::POST,
+            &format!("{F}/releases/apply"),
+            Some(json!({"basis": plan["plan"]["basis"]})),
+        )
+        .await;
+    assert_eq!(status, 200);
+    assert!(
+        applied["said"]
+            .as_str()
+            .unwrap()
+            .starts_with("The plan is applied")
+    );
+}
+
+#[tokio::test]
+async fn the_wizard_splits_an_idea_and_files_it() {
+    let fx = Fx::new();
+    let (_, c) = fx
+        .call(Method::POST, &format!("{F}/chats"), Some(json!({})))
+        .await;
+    let cid = c["chat"]["cid"].as_str().unwrap().to_owned();
+    fx.call(
+        Method::POST,
+        &format!("{F}/chats/{cid}/say"),
+        Some(json!({"text": "Start a new ticket", "version": c["chat"]["version"]})),
+    )
+    .await;
+    fx.app.settled().await;
+    let got = fx
+        .call(Method::GET, &format!("{F}/chats/{cid}"), None)
+        .await
+        .1;
+    assert!(
+        got["lines"][1]["text"]
+            .as_str()
+            .unwrap()
+            .starts_with("Is this an idea")
+    );
+    fx.call(
+        Method::POST,
+        &format!("{F}/chats/{cid}/choose"),
+        Some(json!({"seq": 2, "choice": "c1", "version": got["chat"]["version"]})),
+    )
+    .await;
+    fx.app.settled().await;
+    let got = fx
+        .call(Method::GET, &format!("{F}/chats/{cid}"), None)
+        .await
+        .1;
+    fx.call(
+        Method::POST,
+        &format!("{F}/chats/{cid}/say"),
+        Some(
+            json!({"text": "A search box for finding tickets", "version": got["chat"]["version"]}),
+        ),
+    )
+    .await;
+    fx.app.settled().await;
+    let got = fx
+        .call(Method::GET, &format!("{F}/chats/{cid}"), None)
+        .await
+        .1;
+    let last = got["lines"].as_array().unwrap().last().unwrap().clone();
+    assert!(last["text"].as_str().unwrap().contains("#415"));
+    fx.call(
+        Method::POST,
+        &format!("{F}/chats/{cid}/choose"),
+        Some(json!({"seq": last["seq"], "choice": "c2", "version": got["chat"]["version"]})),
+    )
+    .await;
+    fx.app.settled().await;
+    let got = fx
+        .call(Method::GET, &format!("{F}/chats/{cid}"), None)
+        .await
+        .1;
+    let card = got["lines"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|l| l["draft"].is_object())
+        .unwrap()
+        .clone();
+    assert_eq!(card["draft"]["subs"].as_array().unwrap().len(), 3);
+    let (status, filed) = fx
+        .call(
+            Method::POST,
+            &format!("{F}/chats/{cid}/draft/file"),
+            Some(json!({"version": got["chat"]["version"]})),
+        )
+        .await;
+    assert_eq!(status, 200, "{filed}");
+    assert_eq!(filed["number"], 442);
+    fx.app.settled().await;
+    let got = fx
+        .call(Method::GET, &format!("{F}/chats/{cid}"), None)
+        .await
+        .1;
+    let texts: Vec<String> = got["lines"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|l| l["text"].as_str().unwrap().to_owned())
+        .collect();
+    assert!(texts.iter().any(|t| t.contains("and 3 sub-tickets")));
+    assert!(texts.iter().any(|t| t.contains("backlog")));
+}
+
+#[tokio::test]
+async fn the_wizard_files_sub_tickets_into_an_epic_with_no_parent() {
+    let fx = Fx::new();
+    let (_, c) = fx
+        .call(Method::POST, &format!("{F}/chats"), Some(json!({})))
+        .await;
+    fx.call(Method::GET, &format!("{F}/tickets"), None).await;
+    let cid = c["chat"]["cid"].as_str().unwrap().to_owned();
+    fx.call(
+        Method::POST,
+        &format!("{F}/chats/{cid}/say"),
+        Some(json!({"text": "Start a new ticket", "version": c["chat"]["version"]})),
+    )
+    .await;
+    fx.app.settled().await;
+    let got = fx
+        .call(Method::GET, &format!("{F}/chats/{cid}"), None)
+        .await
+        .1;
+    assert!(
+        got["lines"][1]["text"]
+            .as_str()
+            .unwrap()
+            .starts_with("Is this an idea")
+    );
+    fx.call(
+        Method::POST,
+        &format!("{F}/chats/{cid}/choose"),
+        Some(json!({"seq": 2, "choice": "c1", "version": got["chat"]["version"]})),
+    )
+    .await;
+    fx.app.settled().await;
+    let got = fx
+        .call(Method::GET, &format!("{F}/chats/{cid}"), None)
+        .await
+        .1;
+    fx.call(
+        Method::POST,
+        &format!("{F}/chats/{cid}/say"),
+        Some(
+            json!({"text": "A search box for finding tickets", "version": got["chat"]["version"]}),
+        ),
+    )
+    .await;
+    fx.app.settled().await;
+    let got = fx
+        .call(Method::GET, &format!("{F}/chats/{cid}"), None)
+        .await
+        .1;
+    let last = got["lines"].as_array().unwrap().last().unwrap().clone();
+    assert!(last["text"].as_str().unwrap().contains("#415"));
+    fx.call(
+        Method::POST,
+        &format!("{F}/chats/{cid}/choose"),
+        Some(json!({"seq": last["seq"], "choice": "c1", "version": got["chat"]["version"]})),
+    )
+    .await;
+    fx.app.settled().await;
+    let got = fx
+        .call(Method::GET, &format!("{F}/chats/{cid}"), None)
+        .await
+        .1;
+    let card = got["lines"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|l| l["draft"].is_object())
+        .unwrap()
+        .clone();
+    assert_eq!(card["draft"]["subs"].as_array().unwrap().len(), 3);
+    let (status, filed) = fx
+        .call(
+            Method::POST,
+            &format!("{F}/chats/{cid}/draft/file"),
+            Some(json!({"version": got["chat"]["version"]})),
+        )
+        .await;
+    assert_eq!(status, 200, "{filed}");
+    assert_eq!(filed["number"], 415);
+    assert_eq!(filed["epic"], 415);
+    assert_eq!(filed["subs"].as_array().unwrap().len(), 3);
+    fx.app.settled().await;
+    let got = fx
+        .call(Method::GET, &format!("{F}/chats/{cid}"), None)
+        .await
+        .1;
+    let texts: Vec<String> = got["lines"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|l| l["text"].as_str().unwrap().to_owned())
+        .collect();
+    assert!(
+        texts
+            .iter()
+            .any(|t| t.contains("filed 3 sub-tickets of epic #415")),
+        "{texts:?}"
+    );
+    assert!(
+        texts
+            .iter()
+            .any(|t| t.starts_with("They are part of epic **#415"))
+    );
+    assert!(!texts.iter().any(|t| t.contains("backlog")));
+    let (_, tickets) = fx.call(Method::GET, &format!("{F}/tickets"), None).await;
+    let epic = tickets["tickets"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["n"] == 415)
+        .unwrap()
+        .clone();
+    assert_eq!(
+        epic["parts"],
+        json!([416, 418, 419, 420, 458, 459, 460]),
+        "{epic}"
+    );
+    assert!(
+        !tickets.to_string().contains("\"n\":442,"),
+        "no parent is filed"
+    );
+}
+
+#[tokio::test]
+async fn a_chat_about_another_persons_id_and_a_ticket() {
+    let fx = Fx::new();
+    let (_, c) = fx
+        .call(Method::POST, &format!("{F}/chats"), Some(json!({})))
+        .await;
+    let cid = c["chat"]["cid"].as_str().unwrap().to_owned();
+    fx.call(Method::GET, &format!("{F}/tickets"), None).await;
+    fx.call(
+        Method::POST,
+        &format!("{F}/chats/{cid}/say"),
+        Some(json!({"text": "Compare with #j1i2j3123 and #432", "version": c["chat"]["version"]})),
+    )
+    .await;
+    fx.app.settled().await;
+    let (_, got) = fx
+        .call(Method::GET, &format!("{F}/chats/{cid}"), None)
+        .await;
+    let all = got.to_string();
+    assert!(all.contains("Chats are one-to-one"));
+    assert!(all.contains("Start a chat about #432"));
+}
+
+#[tokio::test]
+async fn a_message_in_the_wrong_chat_is_pointed_to_the_right_one() {
+    let fx = Fx::new();
+    let (_, c) = fx
+        .call(Method::POST, &format!("{F}/chats"), Some(json!({})))
+        .await;
+    let cid = c["chat"]["cid"].as_str().unwrap().to_owned();
+    fx.call(Method::GET, &format!("{F}/tickets"), None).await;
+    fx.call(Method::POST, &format!("{F}/chats/{cid}/say"), Some(json!({"text": "Can the dark theme charts use softer colours?", "version": c["chat"]["version"]}))).await;
+    fx.app.settled().await;
+    let (_, got) = fx
+        .call(Method::GET, &format!("{F}/chats/{cid}"), None)
+        .await;
+    let last = got["lines"].as_array().unwrap().last().unwrap().clone();
+    assert!(
+        last["text"]
+            .as_str()
+            .unwrap()
+            .contains("sounds like what you discussed"),
+        "{last}"
+    );
+    let (status, r) = fx
+        .call(
+            Method::POST,
+            &format!("{F}/chats/{cid}/choose"),
+            Some(json!({"seq": last["seq"], "choice": "c1", "version": got["chat"]["version"]})),
+        )
+        .await;
+    assert_eq!(status, 202);
+    let there = r["go"]["cid"].as_str().unwrap().to_owned();
+    fx.app.settled().await;
+    let (_, got) = fx
+        .call(Method::GET, &format!("{F}/chats/{there}"), None)
+        .await;
+    assert_eq!(got["chat"]["title"], "Dark mode for the dashboard");
+    assert!(got.to_string().contains("softer colours"));
+}
+
+#[tokio::test]
+async fn reset_brings_the_sample_back() {
+    let fx = Fx::new();
+    fx.call(
+        Method::POST,
+        "/api/history/clear",
+        Some(json!({"confirm": "clear"})),
+    )
+    .await;
+    let (_, s) = fx.call(Method::GET, &format!("{F}/state"), None).await;
+    assert!(s["chats"].as_array().unwrap().is_empty());
+    let (status, _) = fx.call(Method::POST, "/fixture/reset", None).await;
+    assert_eq!(status, 200);
+    let (_, s) = fx.call(Method::GET, &format!("{F}/state"), None).await;
+    assert_eq!(s["chats"].as_array().unwrap().len(), 8);
+}
+
+#[tokio::test]
+async fn the_sample_chats_keep_the_prototypes_ids_and_lines() {
+    let fx = Fx::new();
+    for _ in 0..2 {
+        let (status, got) = fx
+            .call(Method::GET, &format!("{F}/chats/dk4m6de2h"), None)
+            .await;
+        assert_eq!(status, 200);
+        assert_eq!(got["chat"]["ticket"], 421);
+        let (status, got) = fx
+            .call(Method::GET, &format!("{F}/chats/sb9x4tk3q"), None)
+            .await;
+        assert_eq!(status, 200);
+        assert_eq!(got["chat"]["title"], "Search box for tickets");
+        let (_, got) = fx
+            .call(Method::GET, &format!("{F}/chats/wk7r3p2tm"), None)
+            .await;
+        assert_eq!(got["chat"]["filed"], 436);
+        // An address names a line by its number: the prototype's #427 chat
+        // says "ready for review" in its third.
+        let (_, got) = fx.call(Method::GET, &format!("{F}/t/427"), None).await;
+        let third = got["lines"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|l| l["seq"] == 3)
+            .unwrap();
+        assert!(third["text"].as_str().unwrap().contains("ready for review"));
+        fx.call(Method::POST, "/fixture/reset", None).await;
+    }
+}
+
+#[tokio::test]
+async fn reset_forgets_the_message_limit() {
+    let fx = Fx::new();
+    let p = fx.app.stores.person(fixture::LOGIN).unwrap();
+    p.used("message", 30, obeya::now_ms()).unwrap();
+    assert_eq!(p.uses_since("message", 0), 30);
+    fx.call(Method::POST, "/fixture/reset", None).await;
+    assert_eq!(p.uses_since("message", 0), 0);
+}
+
+#[tokio::test]
+async fn the_millwrights_ask_holds_a_logbook_entry_until_it_is_the_answer() {
+    let fx = Fx::new();
+    let (_, v) = fx.call(Method::GET, &format!("{F}/t/435/view"), None).await;
+    assert_eq!(
+        v["millwright"]["ask"]["options"].as_array().unwrap().len(),
+        2
+    );
+    assert_eq!(
+        v["millwright"]["acts"][0]["what"],
+        "The millwright asked the factory to try again."
+    );
+    let (status, got) = fx.call(Method::GET, &format!("{F}/t/435"), None).await;
+    assert_eq!(status, 200);
+    fx.app.settled().await;
+    let cid = got["chat"]["cid"].as_str().unwrap().to_owned();
+    // The millwright's action is told in the chat once, however often the
+    // view is read, and its key stays out of the page's sight (A16).
+    for _ in 0..2 {
+        fx.call(Method::GET, &format!("{F}/t/435/view"), None).await;
+    }
+    let (_, got) = fx
+        .call(Method::GET, &format!("{F}/chats/{cid}"), None)
+        .await;
+    let notes: Vec<&Value> = got["lines"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|l| l["text"] == "The millwright asked the factory to try again.")
+        .collect();
+    assert_eq!(notes.len(), 1);
+    assert_eq!(notes[0]["who"], "note");
+    assert!(notes[0].get("internal").is_none());
+    let (status, got) = fx
+        .call(
+            Method::DELETE,
+            &format!("{F}/chats/{cid}"),
+            Some(json!({"log": true})),
+        )
+        .await;
+    assert_eq!(status, 409);
+    assert_eq!(got["ask"]["options"][0], "Merge as it is");
+    // Still there: nothing is removed while the person chooses.
+    let (status, _) = fx
+        .call(Method::GET, &format!("{F}/chats/{cid}"), None)
+        .await;
+    assert_eq!(status, 200);
+    let (status, got) = fx
+        .call(
+            Method::DELETE,
+            &format!("{F}/chats/{cid}"),
+            Some(json!({"log": true, "answers_ask": true})),
+        )
+        .await;
+    assert_eq!(status, 200);
+    assert!(got["logged"].is_string());
+    let (_, v) = fx.call(Method::GET, &format!("{F}/t/435/view"), None).await;
+    assert!(v["millwright"]["ask"].is_null());
+    // A reset asks again.
+    fx.call(Method::POST, "/fixture/reset", None).await;
+    let (status, _) = fx
+        .call(
+            Method::POST,
+            &format!("{F}/t/435/comment"),
+            Some(json!({"text": "Looks fine to me."})),
+        )
+        .await;
+    assert_eq!(status, 409);
+}

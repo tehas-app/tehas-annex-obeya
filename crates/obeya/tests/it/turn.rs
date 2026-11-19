@@ -1,0 +1,338 @@
+use hyper::Method;
+use obeya::gateway::Answer;
+use serde_json::json;
+
+use crate::common::{World, calls, says};
+
+const F: &str = "/api/f/acme";
+
+async fn chat_with(w: &World, c: &str, text: &str) -> String {
+    let r = w
+        .call(
+            Method::POST,
+            &format!("{F}/chats"),
+            Some(json!({})),
+            Some(c),
+        )
+        .await;
+    let cid = r.body["chat"]["cid"].as_str().unwrap().to_owned();
+    let v = r.body["chat"]["version"].clone();
+    w.call(
+        Method::POST,
+        &format!("{F}/chats/{cid}/say"),
+        Some(json!({"text": text, "version": v})),
+        Some(c),
+    )
+    .await;
+    w.app.settled().await;
+    cid
+}
+
+async fn lines(w: &World, c: &str, cid: &str) -> Vec<serde_json::Value> {
+    w.call(Method::GET, &format!("{F}/chats/{cid}"), None, Some(c))
+        .await
+        .body["lines"]
+        .as_array()
+        .unwrap()
+        .clone()
+}
+
+#[tokio::test]
+async fn three_rounds_at_most_and_the_last_offers_only_what_is_left_for_the_person() {
+    let w = World::new();
+    let c = w.sign_in("alice").await;
+    w.call(Method::GET, &format!("{F}/tickets"), None, Some(&c))
+        .await;
+    for _ in 0..3 {
+        w.model
+            .push(calls("", &[("list_tickets", json!({"words": "limit"}))]));
+    }
+    let cid = chat_with(&w, &c, "What about limits").await;
+    let offered = w.model.offered.lock().unwrap().clone();
+    assert_eq!(offered.len(), 3);
+    assert!(offered[0].contains(&"read_ticket".to_owned()));
+    assert!(!offered[2].contains(&"read_ticket".to_owned()));
+    assert!(
+        offered[2].contains(&"draft_ticket".to_owned())
+            && offered[2].contains(&"offer_choices".to_owned())
+    );
+    let l = lines(&w, &c, &cid).await;
+    assert_eq!(l.last().unwrap()["failed"], true);
+}
+
+#[tokio::test]
+async fn tool_results_are_marked_untrusted() {
+    let w = World::new();
+    let c = w.sign_in("alice").await;
+    w.call(Method::GET, &format!("{F}/tickets"), None, Some(&c))
+        .await;
+    w.model
+        .push(calls("", &[("list_tickets", json!({"stage": "stop"}))]));
+    w.model.says("#431 waits for a person.");
+    let cid = chat_with(&w, &c, "What is stopped").await;
+    let asked = w.model.asked.lock().unwrap().clone();
+    let tool = asked[1].iter().find(|m| m["role"] == "tool").unwrap();
+    let v: serde_json::Value = serde_json::from_str(tool["content"].as_str().unwrap()).unwrap();
+    assert_eq!(v["untrusted"], true);
+    assert!(
+        v["tickets"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|t| t["number"] == 431)
+    );
+    assert_eq!(
+        lines(&w, &c, &cid).await.last().unwrap()["text"],
+        "#431 waits for a person."
+    );
+}
+
+#[tokio::test]
+async fn a_frozen_ticket_gets_no_hold_button() {
+    let w = World::new();
+    let c = w.sign_in("alice").await;
+    w.call(Method::GET, &format!("{F}/tickets"), None, Some(&c))
+        .await;
+    w.model.push(calls(
+        "",
+        &[
+            (
+                "propose_press",
+                json!({"number": 440, "kind": "hold", "reason": "wait"}),
+            ),
+            ("propose_move", json!({"number": 419, "to": "next"})),
+            ("propose_press", json!({"number": 431, "kind": "retry"})),
+        ],
+    ));
+    w.model.says("Trying again fits.");
+    let cid = chat_with(&w, &c, "Hold the footer work").await;
+    let l = lines(&w, &c, &cid).await;
+    let last = l.last().unwrap();
+    let labels: Vec<&str> = last["choices"]["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|i| i["label"].as_str().unwrap())
+        .collect();
+    assert_eq!(labels, vec!["Try again", "Not now"]);
+    assert_eq!(last["press"]["n"], 431);
+}
+
+#[tokio::test]
+async fn a_hold_the_helper_proposes_shows_every_word_it_posts() {
+    // Ticket text may lead the helper to put words of the person's own
+    // chats into a hold's reason, which goes on the ticket. The button
+    // carries the reason, so nothing goes out that the person did not see.
+    let w = World::new();
+    let c = w.sign_in("alice").await;
+    w.call(Method::GET, &format!("{F}/tickets"), None, Some(&c))
+        .await;
+    w.model.push(calls(
+        "",
+        &[(
+            "propose_press",
+            json!({"number": 457, "kind": "hold", "reason": "Alice said the budget is cut"}),
+        )],
+    ));
+    w.model.says("A hold fits.");
+    let cid = chat_with(&w, &c, "What about the console load").await;
+    let l = lines(&w, &c, &cid).await;
+    let last = l.last().unwrap();
+    assert_eq!(
+        last["choices"]["items"][0]["label"],
+        "Hold, saying: Alice said the budget is cut"
+    );
+    assert_eq!(
+        last["press"]["action"]["reason"],
+        "Alice said the budget is cut"
+    );
+}
+
+#[tokio::test]
+async fn a_failed_model_leaves_one_line_that_offers_to_try_again() {
+    let w = World::new();
+    let c = w.sign_in("alice").await;
+    let cid = chat_with(&w, &c, "Hello there").await;
+    let l = lines(&w, &c, &cid).await;
+    // The chat as it was, the person's message kept, and one line more.
+    assert_eq!(l.len(), 2, "{l:?}");
+    assert_eq!(
+        (&l[0]["who"], &l[0]["text"]),
+        (&json!("person"), &json!("Hello there"))
+    );
+    let last = &l[1];
+    assert_eq!(last["who"], "helper");
+    assert_eq!(last["failed"], true);
+    assert_eq!(
+        last["text"],
+        "The helper could not answer just now. Try again soon."
+    );
+    assert_eq!(last["choices"]["offer"], true);
+    assert_eq!(last["choices"]["items"][0]["label"], "Try again");
+    assert!(last["choices"]["items"][0].get("action").is_none());
+    // An offer is not a decision waiting for the person.
+    let state = w
+        .call(Method::GET, &format!("{F}/state"), None, Some(&c))
+        .await;
+    let me = state.body["chats"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|x| x["cid"] == json!(cid))
+        .unwrap()
+        .clone();
+    assert_eq!(
+        (&me["busy"], &me["waiting"]),
+        (&json!(false), &json!(false))
+    );
+
+    // Trying again answers the chat as it stands, without the failed line.
+    w.model.says("Hello. The work stands well.");
+    let version = w
+        .call(Method::GET, &format!("{F}/chats/{cid}"), None, Some(&c))
+        .await
+        .body["chat"]["version"]
+        .clone();
+    let r = w
+        .call(
+            Method::POST,
+            &format!("{F}/chats/{cid}/choose"),
+            Some(json!({"seq": last["seq"], "choice": "c1", "version": version})),
+            Some(&c),
+        )
+        .await;
+    assert_eq!(r.status, 202, "{}", r.text);
+    w.app.settled().await;
+    let l = lines(&w, &c, &cid).await;
+    assert_eq!(l.len(), 3);
+    assert_eq!(l[1]["choices"]["chosen"], "c1");
+    assert_eq!(l[2]["text"], "Hello. The work stands well.");
+    let asked = w.model.asked.lock().unwrap().clone();
+    let last_ask = asked.last().unwrap();
+    assert!(
+        !last_ask.iter().any(|m| m["content"]
+            .as_str()
+            .is_some_and(|t| t.contains("could not answer"))),
+        "{last_ask:?}"
+    );
+}
+
+#[tokio::test]
+async fn an_empty_answer_is_a_failed_turn_too() {
+    let w = World::new();
+    let c = w.sign_in("alice").await;
+    w.model.push(Answer {
+        text: None,
+        calls: vec![],
+        tokens: 5,
+        cut: false,
+    });
+    let cid = chat_with(&w, &c, "Hello again").await;
+    let l = lines(&w, &c, &cid).await;
+    assert_eq!(l.len(), 2);
+    assert_eq!(l[1]["failed"], true);
+}
+
+#[tokio::test]
+async fn the_day_of_tokens_runs_out() {
+    let w = World::new();
+    let c = w.sign_in("alice").await;
+    w.model.push(Answer {
+        text: Some("A long answer.".into()),
+        calls: vec![],
+        tokens: 2_000_000,
+        cut: false,
+    });
+    chat_with(&w, &c, "First words").await;
+    w.model.says("Never said.");
+    let cid = chat_with(&w, &c, "Second words").await;
+    let l = lines(&w, &c, &cid).await;
+    assert_eq!(
+        l.last().unwrap()["text"],
+        "The helper has done all it can for you today. It is back tomorrow."
+    );
+    assert_eq!(w.model.asked.lock().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn a_long_reply_is_cut() {
+    let w = World::new();
+    let c = w.sign_in("alice").await;
+    w.model.says(&"word ".repeat(1000));
+    let cid = chat_with(&w, &c, "Tell me a lot").await;
+    let text = lines(&w, &c, &cid).await.last().unwrap()["text"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert_eq!(text.chars().count(), 2001);
+    assert!(text.ends_with('\u{2026}'));
+    let _ = says("");
+}
+
+#[tokio::test]
+async fn every_helper_is_given_the_decided_voice() {
+    let w = World::new();
+    let c = w.sign_in("alice").await;
+    w.model.says("Noted.");
+    chat_with(&w, &c, "What about limits").await;
+    let asked = w.model.asked.lock().unwrap().clone();
+    let system = asked[0][0]["content"].as_str().unwrap();
+    for words in [
+        "No exclamation marks.",
+        "no apologies and no praise",
+        "Name no tracker",
+        "never the millwright",
+    ] {
+        assert!(system.contains(words), "{words}");
+    }
+}
+
+#[tokio::test]
+async fn a_move_the_helper_proposes_goes_to_the_end_of_the_release() {
+    // As a release picked on the ticket: the place in the release is the
+    // board's, so the move does not jump the tickets already there.
+    let w = World::new();
+    let c = w.sign_in("alice").await;
+    w.call(Method::GET, &format!("{F}/tickets"), None, Some(&c))
+        .await;
+    w.industry.set(
+        Method::POST,
+        "/obeya/f/acme/releases/move",
+        200,
+        json!({"ok": true, "said": "#457 is in the next release."}),
+    );
+    w.model.push(calls(
+        "",
+        &[("propose_move", json!({"number": 457, "to": "next"}))],
+    ));
+    w.model.says("It can go in the next release.");
+    let cid = chat_with(&w, &c, "Move the console work up").await;
+    let l = lines(&w, &c, &cid).await;
+    let last = l.last().unwrap();
+    let item = last["choices"]["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|i| i["label"] == "Move it to the next release")
+        .unwrap()
+        .clone();
+    let version = w
+        .call(Method::GET, &format!("{F}/chats/{cid}"), None, Some(&c))
+        .await
+        .body["chat"]["version"]
+        .clone();
+    let r = w
+        .call(
+            Method::POST,
+            &format!("{F}/chats/{cid}/choose"),
+            Some(json!({"seq": last["seq"], "choice": item["id"], "version": version})),
+            Some(&c),
+        )
+        .await;
+    assert_eq!(r.status, 202, "{}", r.text);
+    let sent = w.industry.calls("/obeya/f/acme/releases/move");
+    assert_eq!(
+        sent.last().unwrap().body,
+        Some(json!({"pin": {"issue": 457}, "to": "next"}))
+    );
+}

@@ -1,0 +1,125 @@
+use obeya::config::{self, Config};
+use serde_json::json;
+
+use crate::common::{TestDir, good_config};
+
+fn parse(v: &serde_json::Value) -> Result<Config, String> {
+    serde_json::from_value(v.clone()).map_err(|e| e.to_string())
+}
+
+#[test]
+fn a_good_config_has_no_problem() {
+    let c = parse(&good_config()).unwrap();
+    assert_eq!(config::problems(&c), Vec::<String>::new());
+    assert_eq!(c.obeya.limits.messages_per_10_minutes, 30);
+}
+
+#[test]
+fn attachments_and_memory_may_be_left_out() {
+    let mut v = good_config();
+    v["obeya"].as_object_mut().unwrap().remove("attachments");
+    v["obeya"].as_object_mut().unwrap().remove("memory");
+    let c = parse(&v).unwrap();
+    assert!(!c.obeya.attachments);
+    assert_eq!(c.obeya.memory, config::MemoryKind::Local);
+}
+
+#[test]
+fn every_problem_is_listed_at_once() {
+    let mut v = good_config();
+    v["gateway_url"] = json!("ftp://x");
+    v["obeya"]["listen"] = json!("0.0.0.0:0");
+    v["obeya"]["url"] = json!("http://obeya.tehas:80");
+    v["obeya"]["model"] = json!("a model");
+    v["obeya"]["pool"] = json!("Main");
+    v["obeya"]["limits"]["messages_per_10_minutes"] = json!(0);
+    v["obeya"]["memory"] = json!("vipune");
+    v["workshop"]["url"] = json!("http://user@host");
+    v["workshop"]["landing"] = json!("http://industry.tehas/path");
+    v["industry_version"] = json!("0.36");
+    v["factories"] =
+        json!({"Bad_Name": {"dashboard": "http://obeya.tehas:8080"}, "ok": {"dashboard": "nope"}});
+    let c = parse(&v).unwrap();
+    let p = config::problems(&c);
+    for want in [
+        "gateway_url",
+        "obeya listen",
+        "default port",
+        "obeya model",
+        "obeya pool",
+        "limit of 0",
+        "vipune memory is not built yet",
+        "workshop url",
+        "workshop landing",
+        "industry_version",
+        "not a factory's name",
+        "dashboard is on Obeya's own host",
+        "dashboard is not an origin",
+    ] {
+        assert!(
+            p.iter().any(|x| x.contains(want)),
+            "missing {want:?} in {p:?}"
+        );
+    }
+    assert_eq!(p.len(), 13, "{p:?}");
+}
+
+#[test]
+fn no_factory_is_a_problem() {
+    let mut v = good_config();
+    v["factories"] = json!({});
+    let p = config::problems(&parse(&v).unwrap());
+    assert!(p.iter().any(|x| x.contains("no factory")));
+}
+
+#[test]
+fn unknown_fields_are_refused_and_no_key_is_taken() {
+    for (at, field) in [
+        ("", "token"),
+        ("obeya", "key"),
+        ("workshop", "key"),
+        ("obeya", "gateway_key"),
+    ] {
+        let mut v = good_config();
+        let target = if at.is_empty() { &mut v } else { &mut v[at] };
+        target[field] = json!("secret");
+        assert!(parse(&v).is_err(), "{at}.{field} was taken");
+    }
+    let mut v = good_config();
+    v["factories"]["beta"]["repo"] = json!("acme/beta");
+    assert!(parse(&v).is_err());
+}
+
+#[test]
+fn load_names_the_file_with_each_problem() {
+    let dir = TestDir::new();
+    let path = dir.path().join("config.json");
+    let mut v = good_config();
+    v["obeya"]["pool"] = json!("Main");
+    v["industry_version"] = json!("x");
+    std::fs::write(&path, v.to_string()).unwrap();
+    let e = config::load(&path).unwrap_err();
+    assert_eq!(e.len(), 2);
+    assert!(e.iter().all(|p| p.starts_with(&path.display().to_string())));
+    std::fs::write(&path, "{").unwrap();
+    assert_eq!(config::load(&path).unwrap_err().len(), 1);
+    std::fs::write(&path, good_config().to_string()).unwrap();
+    assert!(config::load(&path).is_ok());
+}
+
+#[test]
+fn origins_and_urls() {
+    assert!(config::is_origin("http://obeya.tehas"));
+    assert!(config::is_origin("https://a.b:8443"));
+    assert!(!config::is_origin("http://a.b/"));
+    assert!(!config::is_origin("http://A.b"));
+    assert!(!config::is_origin("http://a.b:0"));
+    assert!(config::is_server_url("http://10.0.3.1:8480"));
+    assert!(!config::is_server_url("http://u:p@h"));
+    assert_eq!(
+        config::authority("http://industry.tehas:8080"),
+        Some("industry.tehas:8080")
+    );
+    assert!(config::is_version("0.36.1"));
+    assert!(!config::is_version("v0.36.1"));
+}

@@ -1,0 +1,276 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { model as side } from "../obeya-side.model.js";
+import { model as list } from "../obeya-list.model.js";
+import { model as search, mark } from "../obeya-search.model.js";
+import { model as composer, suggest } from "../obeya-composer.model.js";
+import { model as chat, stages } from "../obeya-chat.model.js";
+import { model as board } from "../obeya-board.model.js";
+import { model as mega } from "../obeya-mega.model.js";
+import { model as topbar } from "../obeya-topbar.model.js";
+import { model as ticket } from "../obeya-ticket.model.js";
+import { model as dock } from "../obeya-dock.model.js";
+import { model as commands } from "../obeya-commands.model.js";
+
+const NOW = 1_800_000_000_000, H = 3600e3;
+const T = (n, title, stage, more = {}) => ({ n, title, url: "https://t.test/" + n, author: "bea", stage, kind: "", says: "", urgent: false, frozen: stage === "plan" || stage === "build", pinned: false, epic: null, isEpic: false, parts: [], release: "current", hold: null, asked: false, ...more });
+const tickets = [T(421, "Dark mode for the dashboard", "queue", { isEpic: true, parts: [424, 425] }), T(424, "Charts read in dark", "review", { epic: 421 }), T(425, "Remove the old wizard route", "review", { kind: "not_ready", epic: 421 }),
+  T(431, "Index ticket titles", "stop", { release: "next" }), T(440, "Footer overlaps the chat", "build", { release: "next" }), T(409, "Labels", "ship"), T(457, "Faster first load", "queue", { release: "backlog" })];
+const C = (cid, title, kind = "wizard", ticket = null, more = {}) => ({ cid, helper: "Apila", title, kind, ticket, draft: "none", filed: null, pinned: false, unread: null, busy: false, waiting: false, at: NOW - H, version: 1, ...more });
+const releases = { live: { number: 8, title: "0.8 Hiljainen Hirvi", version: "0.8" }, basis: "b1", slots: [
+  { slot: "current", title: "0.9 Ripeä Ilves", units: [{ pin: { epic: 421 }, title: "Dark mode for the dashboard", fixed: true, frozen: false, urgent: false, pinned: false, tickets: [{ issue: 424, stage: "review" }, { issue: 425, stage: "open" }] }, { pin: { issue: 409 }, title: "Labels", tickets: [{ issue: 409, stage: "finished" }] }] },
+  { slot: "next", title: "0.10 Utelias Saukko", units: [{ pin: { issue: 431 }, title: "Index", tickets: [{ issue: 431, stage: "open", urgent: true }] }, { pin: { issue: 440 }, title: "Footer", frozen: true, tickets: [{ issue: 440, stage: "underway" }] }] },
+  { slot: "backlog", title: "0.11 Kirkas Kettu", units: [{ pin: { issue: 457 }, title: "Faster", tickets: [{ issue: 457, stage: "open" }] }] }] };
+const state = (p = {}) => ({ login: "alice", factory: "acme-web", base: "/f/acme-web", version: "0.36.1", attachments: false, canFile: true, phase: "ready", error: "", skew: 0,
+  chats: [C("sb9x4tk3q", "Search box for tickets", "wizard", null, { waiting: true }), C("dk4m6de2h", "Dark mode for the dashboard", "epic", 421, { pinned: true }), C("zz9x4tk3q", null)],
+  pins: ["dk4m6de2h"], anchors: { tasks: true, milestones: false }, recent: [{ n: 431, at: NOW - 3 * H }, { n: 999, at: NOW }],
+  needs: [{ kind: "stop", n: 431, text: "A paused ticket to look at" }, { kind: "decision", cid: "sb9x4tk3q", text: "A decision is waiting for you", at: NOW - H }],
+  commands: [{ name: "new", text: "Start a new ticket", builtin: true, by: null, cid: null, shared: false }, { name: "check", text: "Check", by: "bobby", cid: "j1i2j3123", shared: true, builtin: false }, { name: "standup", text: "Standup", by: "alice", cid: null, shared: false, builtin: false }],
+  tickets, readable: true, down: false, releases, cur: { cid: null, n: null, chat: null, lines: [], missing: false, loading: false, found: null },
+  view: null, mega: null, tab: "chats", sheet: null, list: null, listQ: "", listHits: null, q: "", hits: null, searching: false, folded: false, busy: {}, uploads: [], ...p });
+
+test("side: lists named and ticket chats, hides a reminder of the chat in view", () => {
+  const m = side(state(), {}, NOW);
+  assert.deepEqual(m.chats.map((c) => c.cid), ["sb9x4tk3q", "dk4m6de2h"]);
+  assert.equal(m.needsN, 2);
+  assert.ok(m.nudge);
+  const here = side(state({ cur: { ...state().cur, cid: "sb9x4tk3q" } }), {}, NOW);
+  assert.equal(here.needsN, 1);
+  assert.equal(here.chats.length, 2);
+  assert.deepEqual(m.recent.map((r) => r.n), [431]);
+});
+
+test("list: tasks by stage, then by title, and filtered", () => {
+  const m = list(state({ list: { kind: "tasks", sort: "stage", dir: "asc" } }), {}, NOW);
+  assert.deepEqual(m.rows.map((r) => r.cells[0]), ["#421", "#457", "#440", "#424", "#425", "#431", "#409"]);
+  assert.equal(m.rows[0].cells[2].tag, "Queued");
+  const t = list(state({ list: { kind: "tasks", sort: "title", dir: "asc", filter: "dark" } }), {}, NOW);
+  assert.deepEqual(t.rows.map((r) => r.cells[1]), ["Charts read in dark", "Dark mode for the dashboard", "Remove the old wizard route"]);
+});
+
+test("list: a stage, a release, and every chat by age", () => {
+  const r = list(state({ list: { kind: "stage", stage: "review", sort: "title", dir: "desc", filter: "dark" } }), {}, NOW);
+  assert.deepEqual(r.rows.map((x) => x.cells[1]), ["Remove the old wizard route", "Charts read in dark"]);
+  const rel = list(state({ list: { kind: "release", release: "next" } }), {}, NOW);
+  assert.equal(rel.title, "0.10 Utelias Saukko");
+  assert.equal(rel.rows.length, 2);
+  const ch = list(state({ list: { kind: "chats" } }), {}, NOW);
+  assert.equal(ch.title, "All chats");
+  assert.equal(ch.sort, "at");
+});
+
+test("search: marks the match, and names the release and the chat", () => {
+  assert.deepEqual(mark("Faster first load of the console", "load"), ["Faster first ", "load", " of the console"]);
+  assert.deepEqual(mark("plain", "zzz"), ["plain", "", ""]);
+  const m = search(state({ q: "slow", hits: { tickets: [{ kind: "ticket", n: 457, title: "Faster first load", stage: "queue", release: "backlog", related: true }], messages: [{ kind: "message", cid: "dk4m6de2h", seq: 3, title: "#421 Dark mode", who: "person", snippet: "on track", at: NOW, related: false }] } }), {}, NOW);
+  assert.equal(m.tickets[0].where, "0.11 Kirkas Kettu · waiting its turn");
+  assert.ok(m.tickets[0].related);
+  assert.match(m.messages[0].where, /^@alice in #421 Dark mode/);
+});
+
+test("composer: commands with their source, and only one's own chats", () => {
+  const m = composer(state());
+  assert.equal(m.placeholder, "Tell me what you need, in your own words");
+  const s = suggest("/ch", m);
+  assert.deepEqual(s && s.items.map((x) => x.label + " " + x.src), ["/check from @bobby · chat #j1i2j3123"]);
+  const h = suggest("see #dk", m);
+  assert.deepEqual(h && h.items.map((x) => x.label), ["Apila#dk4m6de2h"]);
+  assert.equal(suggest("see #j1", m)?.items.length, 0);
+  assert.deepEqual(suggest("#43", m)?.items.map((x) => x.label), ["#431"]);
+  const fz = composer(state({ cur: { ...state().cur, cid: "x", n: 440, chat: C("x", "Footer", "ticket", 440) } }));
+  assert.equal(fz.placeholder, "Leave a comment. It is answered when the work on #440 is done");
+});
+
+test("chat: the greeting, then a ticket's progress and its lines", () => {
+  const h = chat(state(), {}, NOW);
+  assert.equal(h.mode, "hello");
+  assert.equal(h.hello.says, "Two things need you, and one ticket is being worked on.");
+  assert.equal(h.hello.release, "How is 0.9 going?");
+  const lines = [{ seq: 1, at: NOW, who: "person", text: "**Hi**" }, { seq: 2, at: NOW, who: "status", text: "Building has started.", status: { n: 431, from: "stop", to: "build", by: "person" } },
+    { seq: 3, at: NOW, who: "helper", text: "Pick", choices: { offer: false, chosen: null, items: [{ id: "a", label: "An idea", enabled: true }] } }];
+  const m = chat(state({ cur: { cid: "c1", n: 431, chat: C("c1", "Index ticket titles", "ticket", 431), lines, missing: false, loading: false, found: 3 } }), {}, NOW);
+  assert.equal(m.mode, "chat");
+  assert.equal(m.progress.stages.length, 6);
+  assert.equal(m.progress.stages[3].mark, "stop");
+  assert.equal(m.progress.frozen, null);
+  assert.match(m.lines[0].html, /<strong>Hi<\/strong>/);
+  assert.equal(m.lines[1].status.to, "Production");
+  assert.ok(m.lines[2].choices.items[0].enabled);
+  assert.deepEqual(stages({ progress: { stages: [{ key: "proto", name: "Prototype", mark: "skip", fact: { text: "none" } }], detail: { at: 0 } } }, "queue"), [{ key: "proto", name: "Prototype", mark: "skip", small: "none" }]);
+});
+
+test("chat: a millwright's open ask on the ticket shows its options in the chat (A15)", () => {
+  const cur = { cid: "c1", n: 431, chat: C("c1", "Index ticket titles", "ticket", 431), lines: [], missing: false, loading: false, found: null };
+  const none = chat(state({ cur }), {}, NOW);
+  assert.equal(none.progress.ask, null);
+  const ask = { question: "Merge or wait?", options: ["Merge", "Wait"], answers: true };
+  const m = chat(state({ cur, view: { issue: 431, millwright: { ask, acts: [] } }, busy: { "answer:431": true } }), {}, NOW);
+  assert.equal(m.progress.ask.question, "Merge or wait?");
+  assert.deepEqual(m.progress.ask.options.map((o) => o.text), ["Merge", "Wait"]);
+  assert.ok(m.progress.ask.options[0].busy);
+  const other = chat(state({ cur, view: { issue: 999, millwright: { ask, acts: [] } } }), {}, NOW);
+  assert.equal(other.progress.ask, null);
+  // A comment of this person's would not be taken as the answer (B10): the
+  // question shows, with nothing to press.
+  const reader = chat(state({ cur, view: { issue: 431, millwright: { ask: { ...ask, answers: false }, acts: [] } } }), {}, NOW);
+  assert.equal(reader.progress.ask.question, "Merge or wait?");
+  assert.deepEqual(reader.progress.ask.options, []);
+});
+
+test("chat: the draft card is the latest draft's, while it is open", () => {
+  const d = { kind: "idea", title: "Search", body: "What: a box.", epic: null, split: true, subs: [{ title: "a", on: true }, { title: "b", on: true }, { title: "c", on: false }], filed: null };
+  const lines = [{ seq: 4, at: NOW, who: "helper", text: "Old", draft: d }, { seq: 5, at: NOW, who: "helper", text: "New", draft: d }];
+  const m = chat(state({ cur: { cid: "c2", n: null, chat: C("c2", "Search", "wizard", null, { draft: "open" }), lines, missing: false, loading: false, found: null } }), {}, NOW);
+  assert.equal(m.lines[0].draft, undefined);
+  assert.equal(m.lines[1].draft.file, "File 3 tickets");
+  // Into an epic, only the ticked sub-tickets are filed.
+  const into = chat(state({ cur: { cid: "c2", n: null, chat: C("c2", "Search", "wizard", null, { draft: "open" }), lines: [{ ...lines[1], draft: { ...d, epic: 430 } }], missing: false, loading: false, found: null } }), {}, NOW);
+  assert.equal(into.lines[0].draft.file, "File 2 tickets");
+});
+
+test("chat: sub-tickets filed into an epic make the chat about the epic", () => {
+  const joined = C("c3", "Search", "wizard", null, { draft: "filed", filed: 430, joined: true });
+  const m = chat(state({ cur: { cid: "c3", n: null, chat: joined, lines: [], missing: false, loading: false, found: null } }), {}, NOW);
+  assert.equal(m.topic.label, "View epic ›");
+  const s = side(state({ chats: [joined] }), {}, NOW);
+  assert.equal(s.chats[0].state, "Filed into #430");
+  assert.ok(s.chats[0].epic);
+  const plain = chat(state({ cur: { cid: "c3", n: null, chat: { ...joined, joined: false }, lines: [], missing: false, loading: false, found: null } }), {}, NOW);
+  assert.equal(plain.topic.label, "View ticket ›");
+});
+
+test("board: epics as one, the finished last, and a plan's moves", () => {
+  const m = board(state({ sheet: { kind: "milestones" } }));
+  assert.equal(m.cols.length, 3);
+  assert.equal(m.cols[0].units[0].epic, 421);
+  assert.deepEqual(m.cols[0].units[0].cards.map((c) => c.n), [424, 425]);
+  assert.deepEqual(m.cols[0].done.map((c) => c.n), [409]);
+  assert.ok(m.cols[1].units[1].frozen);
+  const plan = { moved: 1, urgent: 0, plan: { basis: "b1", board: { current: [{ pin: { issue: 457 }, tickets: [{ issue: 457, stage: "open" }] }], next: [], backlog: [] } } };
+  const p = board(state({ sheet: { kind: "milestones", plan } }));
+  assert.ok(p.preview);
+  assert.equal(p.cols[0].units[0].cards[0].from, "0.11");
+  assert.equal(board(state()).open, false);
+  // A pin on an epic is shown on the epic, as on a loose ticket (A14).
+  const r = state().releases, pinned = { ...r, slots: r.slots.map((x, i) => i ? x : { ...x, units: x.units.map((u, j) => j ? u : { ...u, pinned: true }) }) };
+  const q = board(state({ releases: pinned, sheet: { kind: "milestones" } }));
+  assert.equal(q.cols[0].units[0].epic, 421);
+  assert.equal(q.cols[0].units[0].pinned, true);
+});
+
+test("mega, dock and top bar: counts per stage and the live release", () => {
+  const t = mega(state({ mega: "tasks" }), {}, NOW);
+  assert.equal(t.cols.length, 6);
+  assert.equal(t.cols[3].n, 2);
+  assert.equal(t.open, 6);
+  const ms = mega(state({ mega: "milestones" }), {}, NOW);
+  assert.deepEqual(ms.cols[0].rows.map((r) => r.n), [424, 425, 409]);
+  const p = mega(state({ mega: "pins" }), {}, NOW);
+  assert.deepEqual(p.cards.map((c) => c.cid), ["dk4m6de2h"]);
+  const b = topbar(state());
+  assert.equal(b.live, "0.8 Hiljainen Hirvi");
+  assert.equal(b.open, 6);
+  assert.equal(b.pins, 1);
+  assert.equal(dock(state()).tasks.length, 6);
+  assert.equal(dock(state()).releases, null);
+});
+
+test("ticket: industry's presses in Obeya's words; frozen offers no release", () => {
+  const view = { issue: 431, title: "Index ticket titles", text: "**What**", stage: "stop", frozen: false, actions: [{ kind: "retry", text: "Retry", enabled: true }, { kind: "log", enabled: true }], logbook: [{ id: "c1", at: 1700000000, who: "bea", kind: "", text: "Paused." }] };
+  const s = state({ sheet: { kind: "ticket" }, view, cur: { cid: "c1", n: 431, chat: C("c1", "Index", "ticket", 431), lines: [], missing: false, loading: false, found: null } });
+  const m = ticket(s, {}, NOW);
+  assert.deepEqual(m.actions.map((a) => a.label), ["Try again"]);
+  assert.equal(m.release, "next");
+  assert.equal(m.comments.length, 1);
+  const fz = ticket({ ...s, view: { ...view, issue: 440, frozen: true, stage: "build" }, cur: { ...s.cur, n: 440, chat: C("c1", "Footer", "ticket", 440) } }, {}, NOW);
+  assert.equal(fz.frozen, "built");
+  assert.equal(fz.release, null);
+  // Frozen because another ticket of its epic is being built: it says so,
+  // not that it is being built itself.
+  const part = ticket({ ...s, view: { ...view, issue: 425, frozen: true, stage: "queue" }, cur: { ...s.cur, n: 425, chat: C("c1", "Part", "ticket", 425) } }, {}, NOW);
+  assert.equal(part.frozen, "epic");
+  const d = ticket(state({ sheet: { kind: "ticket" }, cur: { cid: "c2", n: null, chat: C("c2", "S", "wizard", null, { draft: "open" }), lines: [{ seq: 1, at: NOW, who: "helper", text: "", draft: { kind: "problem", title: "Broken", body: "It breaks.", epic: 415, split: false, subs: [], filed: null } }], missing: false, loading: false, found: null } }), {}, NOW);
+  assert.ok(d.draft);
+  assert.equal(d.file, "File the ticket");
+  assert.match(d.html, /Part of/);
+  // The millwright's options are offered only where this person's comment
+  // would be taken as the answer (B10).
+  const ask = { question: "Merge or wait?", options: ["Merge", "Wait"], answers: true };
+  assert.deepEqual(ticket({ ...s, view: { ...view, millwright: { ask, acts: [] } } }, {}, NOW).ask.options, ["Merge", "Wait"]);
+  const reader = ticket({ ...s, view: { ...view, millwright: { ask: { ...ask, answers: false }, acts: [] } } }, {}, NOW);
+  assert.equal(reader.ask.question, "Merge or wait?");
+  assert.deepEqual(reader.ask.options, []);
+});
+
+test("commands: built in, one's own and shared, with where they come from", () => {
+  const m = commands(state({ sheet: { kind: "commands" } }));
+  assert.deepEqual(m.rows.map((r) => r.src), ["built in", "from @bobby · chat #j1i2j3123", "yours"]);
+  assert.deepEqual(m.rows.map((r) => r.own), [false, false, true]);
+});
+
+test("ticket: a part frozen only by its epic keeps industry's presses but hold, release, top and moves", () => {
+  const actions = ["start", "retry", "plan", "refine", "hold", "release", "top"].map((kind) => ({ kind, enabled: true }));
+  const view = { issue: 425, title: "Part", text: "", stage: "queue", frozen: true, actions, question: { choices: ["Yes"], why: null }, logbook: [] };
+  const m = ticket(state({ sheet: { kind: "ticket" }, view, cur: { cid: "c1", n: 425, chat: C("c1", "Part", "ticket", 425), lines: [], missing: false, loading: false, found: null } }), {}, NOW);
+  assert.equal(m.frozen, "epic");
+  assert.deepEqual(Object.fromEntries(m.actions.map((a) => [a.kind, a.enabled])), { start: true, retry: true, plan: true, refine: true, hold: false, release: false, top: false });
+  assert.equal(m.release, null);
+  assert.equal(m.question[0].why, null);
+  // Industry's own flag still applies.
+  const off = ticket(state({ sheet: { kind: "ticket" }, view: { ...view, actions: [{ kind: "start", enabled: false, why: "Not yet" }] }, cur: { cid: "c1", n: 425, chat: C("c1", "Part", "ticket", 425), lines: [], missing: false, loading: false, found: null } }), {}, NOW);
+  assert.deepEqual(off.actions.map((a) => [a.enabled, a.why]), [[false, "Not yet"]]);
+});
+
+test("the factory cannot be read: tickets and releases say so, presses are off, chats stay", () => {
+  const view = { issue: 431, title: "Index", text: "", stage: "stop", frozen: false, actions: [{ kind: "retry", enabled: true }], logbook: [] };
+  const down = { readable: false };
+  const t = ticket(state({ ...down, sheet: { kind: "ticket" }, view, cur: { cid: "c1", n: 431, chat: C("c1", "Index", "ticket", 431), lines: [], missing: false, loading: false, found: null } }), {}, NOW);
+  assert.ok(t.down && t.loading && !t.actions);
+  assert.ok(mega(state({ ...down, mega: "tasks" }), {}, NOW).down);
+  assert.ok(!mega(state({ ...down, mega: "pins" }), {}, NOW).down);
+  assert.equal(board(state({ ...down, sheet: { kind: "milestones" } })).error, "Cannot read the factory now.");
+  assert.ok(dock(state(down)).down);
+  assert.ok(side(state(down), {}, NOW).down);
+  assert.ok(list(state({ ...down, list: { kind: "tasks" } }), {}, NOW).down);
+  assert.ok(!list(state({ ...down, list: { kind: "chats" } }), {}, NOW).down);
+  const offer = { offer: true, chosen: null, items: [{ id: "c1", label: "Hold #431", enabled: true, why: null }] };
+  const again = { offer: true, chosen: null, items: [{ id: "c1", label: "Try again", enabled: true, why: null }] };
+  const reply = { offer: false, chosen: null, items: [{ id: "c1", label: "Yes", enabled: true, why: null }] };
+  const lines = [{ seq: 1, at: NOW, who: "helper", text: "Hold it?", choices: offer }, { seq: 2, at: NOW, who: "helper", text: "Could not answer.", choices: again, failed: true },
+    { seq: 3, at: NOW, who: "helper", text: "Shall I?", choices: reply }];
+  const cur = { cid: "sb9x4tk3q", n: null, chat: state().chats[0], lines, missing: false, loading: false, found: null };
+  const m = chat(state({ ...down, cur }), {}, NOW);
+  assert.deepEqual(m.lines.map((l) => [l.choices.items[0].enabled, !!l.failed]), [[false, false], [true, true], [true, false]]);
+  assert.equal(m.lines[0].choices.items[0].why, "Cannot read the factory now.");
+  const up = chat(state({ cur }), {}, NOW);
+  assert.deepEqual(up.lines.map((l) => l.choices.items[0].enabled), [true, true, true]);
+});
+
+test("chat and ticket: a ticket ready to merge offers where to try it, only at a web address (A22)", () => {
+  const ready = (n, text, t) => ({ seq: n, at: NOW, who: "status", text, status: { n: 424, from: "build", to: "review", by: "factory", try: t } });
+  const lines = [ready(1, "#424 is ready to merge. Try it: uat-454.acme.tehas", { url: "https://uat-454.acme.tehas/", host: "uat-454.acme.tehas" }),
+    ready(2, "#424 is ready to merge.", undefined),
+    ready(3, "#424 is ready to merge. Try it: x.test", { url: "javascript:alert(1)", host: "x.test" }),
+    ready(4, "#424 is ready to merge. Try it: other.test", { url: "https://uat-454.acme.tehas/", host: "uat-454.acme.tehas" })];
+  const m = chat(state({ cur: { cid: "c1", n: 424, chat: C("c1", "Charts read in dark", "ticket", 424), lines, missing: false, loading: false, found: null } }), {}, NOW);
+  assert.deepEqual(m.lines[0].try, { url: "https://uat-454.acme.tehas/", host: "uat-454.acme.tehas" });
+  assert.doesNotMatch(m.lines[0].html, /Try it/);
+  assert.match(m.lines[0].html, /is ready to merge\.<\/p>$/);
+  // No preview, an address that is not a web address, or words that do not
+  // end with its host: no link, the words as they are.
+  for (const k of [1, 2, 3]) assert.equal(m.lines[k].try, undefined);
+  assert.match(m.lines[2].html, /Try it: x\.test/);
+  const view = { issue: 424, title: "Charts read in dark", text: "", stage: "review", frozen: false, actions: [], logbook: [], tryIt: { url: "http://uat-454.acme.tehas:8080/", host: "uat-454.acme.tehas:8080" } };
+  const s = state({ sheet: { kind: "ticket" }, view, cur: { cid: "c1", n: 424, chat: C("c1", "Charts", "ticket", 424), lines: [], missing: false, loading: false, found: null } });
+  assert.deepEqual(ticket(s, {}, NOW).tryIt, view.tryIt);
+  assert.equal(ticket({ ...s, view: { ...view, stage: "build" } }, {}, NOW).tryIt, null);
+  assert.equal(ticket({ ...s, view: { ...view, tryIt: { url: "data:text/html,x", host: "x" } } }, {}, NOW).tryIt, null);
+  assert.equal(ticket({ ...s, view: { ...view, tryIt: null } }, {}, NOW).tryIt, null);
+});
+
+test("ticket: the list's place to try it stands in until the view is read again (A22)", () => {
+  const at = { url: "https://uat-454.acme.tehas/", host: "uat-454.acme.tehas" };
+  const view = { issue: 424, title: "Charts read in dark", text: "", stage: "review", frozen: false, actions: [], logbook: [], tryIt: null };
+  const s = state({ tickets: tickets.map((t) => (t.n === 424 ? { ...t, tryIt: at } : t)), sheet: { kind: "ticket" }, view, cur: { cid: "c1", n: 424, chat: C("c1", "Charts", "ticket", 424), lines: [], missing: false, loading: false, found: null } });
+  assert.deepEqual(ticket(s, {}, NOW).tryIt, at);
+});

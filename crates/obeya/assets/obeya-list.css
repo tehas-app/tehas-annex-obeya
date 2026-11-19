@@ -1,0 +1,39 @@
+/* The look of the list behind "View all", loaded with it (obeya.css says how). */
+@layer theme, base, kit, page;
+@layer kit {
+  .obeya-skel-wrap.obeya-list-skel { padding: 18px 28px }
+}
+@layer page {
+  obeya-list { visibility: visible }
+  .obeya-list-head { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; padding: 22px 28px 18px; border-bottom: var(--edge) solid var(--rule) }
+  .obeya-list-head h2 { flex: 1; font-size: 20px; font-weight: 700; letter-spacing: -0.03em }
+  .obeya-list-head h2 small { display: block; margin-top: 2px; font-size: 13px; font-weight: 400; letter-spacing: 0; color: var(--text-faint) }
+  .obeya-list-head input { width: 220px; font: inherit; padding: 8px 14px; border: var(--frame); border-radius: 99px; background: var(--field); color: var(--text) }
+  .obeya-list-head input:focus-visible { outline: 0; border-color: var(--good); box-shadow: var(--ring) }
+  .obeya-list-body { overflow: auto }
+  .obeya-list-body table { width: 100%; border-collapse: collapse }
+  .obeya-list-body th { position: sticky; top: 0; z-index: 1; background: var(--surface); text-align: left; padding: 0; border-bottom: var(--edge) solid var(--rule) }
+  .obeya-list-body th button { width: 100%; display: flex; align-items: center; gap: 6px; padding: 12px 18px; border: 0; background: none; cursor: pointer; text-align: left; font-size: var(--type-small); font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--text-faint); white-space: nowrap }
+  .obeya-list-body th button:hover { color: var(--text) }
+  .obeya-list-body th[aria-sort] button { color: var(--text-cool) }
+  .obeya-list-body th[aria-sort="ascending"] button::after { content: "\25B2"; font-size: 9px }
+  .obeya-list-body th[aria-sort="descending"] button::after { content: "\25BC"; font-size: 9px }
+  .obeya-list-body td { padding: 13px 18px; border-bottom: var(--edge) solid var(--rule); font-size: 13px; vertical-align: middle }
+  .obeya-list-body th:first-child button, .obeya-list-body td:first-child { padding-left: 28px }
+  .obeya-list-body th:last-child button, .obeya-list-body td:last-child { padding-right: 28px }
+  .obeya-list-body tbody tr { cursor: pointer }
+  .obeya-list-body tbody tr:hover td { background: var(--surface-quiet) }
+  .obeya-list-body tr[aria-current="true"] td { background: var(--accent) }
+  .obeya-list-body td.obeya-num, .obeya-list-body td.obeya-n { font-variant-numeric: tabular-nums; white-space: nowrap }
+  .obeya-list-body td.obeya-n { color: var(--text-quiet) }
+  .obeya-list-body .obeya-tag { display: inline-block }
+  .obeya-list-foot { padding: 12px 28px; border-top: var(--edge) solid var(--rule); font-size: 12px; color: var(--text-faint) }
+  .obeya-list-none { padding: 24px 28px; color: var(--text-faint) }
+  @media (max-width: 700px) {
+    .obeya-list-head input { font-size: 16px }
+    .obeya-list-head { padding: 16px 16px 12px }
+    .obeya-list-head input { width: 100%; order: 3 }
+    .obeya-list-body th:first-child button, .obeya-list-body td:first-child { padding-left: 16px }
+    .obeya-list-body th:last-child button, .obeya-list-body td:last-child { padding-right: 16px }
+  }
+}
