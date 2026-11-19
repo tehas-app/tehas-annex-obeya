@@ -1559,3 +1559,192 @@ async fn a_ticket_ready_to_merge_says_where_to_try_it() {
     );
     assert_eq!(s[4]["status"]["toName"], "Review");
 }
+
+/// A chat asked to start a new ticket, settled: its choice line and the
+/// chat's version as a page reloading it would see them.
+async fn asked_idea_or_problem(w: &World, c: &str) -> (String, u64, u64) {
+    let (cid, v) = new_chat(w, c).await;
+    w.call(
+        Method::POST,
+        &format!("{F}/chats/{cid}/say"),
+        Some(json!({"text": "Start a new ticket", "version": v})),
+        Some(c),
+    )
+    .await;
+    w.app.settled().await;
+    let got = chat(w, c, &cid).await;
+    let seq = got["lines"][1]["seq"].as_u64().unwrap();
+    assert!(got["lines"][1]["choices"].is_object());
+    (cid, seq, version(&got))
+}
+
+#[tokio::test]
+async fn a_choice_pressed_the_moment_its_line_lands_is_taken() {
+    use http_body_util::BodyExt as _;
+    let (w, c) = signed_in().await;
+    let req = hyper::Request::builder()
+        .uri(format!("{F}/live"))
+        .header("cookie", &c)
+        .body(http_body_util::Full::new(bytes::Bytes::new()))
+        .unwrap();
+    let mut body = std::sync::Arc::clone(&w.app).handle(req).await.into_body();
+    body.frame().await.unwrap().unwrap();
+    let (cid, v) = new_chat(&w, &c).await;
+    w.model.says("What should it do?");
+    w.call(
+        Method::POST,
+        &format!("{F}/chats/{cid}/say"),
+        Some(json!({"text": "Start a new ticket", "version": v})),
+        Some(&c),
+    )
+    .await;
+    // As the page does: the version is the last one a `chat` event said,
+    // and the choice is pressed as soon as its `line` event is heard,
+    // before whatever follows it on the stream.
+    let mut known = u64::from(v);
+    let mut pressed = None;
+    'stream: while let Ok(Some(Ok(frame))) =
+        tokio::time::timeout(std::time::Duration::from_secs(5), body.frame()).await
+    {
+        let Ok(d) = frame.into_data() else { continue };
+        for l in String::from_utf8_lossy(&d)
+            .lines()
+            .filter(|l| !l.trim().is_empty())
+        {
+            let e: Value = serde_json::from_str(l).unwrap();
+            if e["kind"] == "chat" && e["chat"]["cid"] == json!(cid) {
+                known = e["chat"]["version"].as_u64().unwrap();
+            }
+            if e["kind"] == "line" && e["line"]["choices"].is_object() {
+                let seq = e["line"]["seq"].as_u64().unwrap();
+                let r = w
+                    .call(
+                        Method::POST,
+                        &format!("{F}/chats/{cid}/choose"),
+                        Some(json!({"seq": seq, "choice": "c1", "version": known})),
+                        Some(&c),
+                    )
+                    .await;
+                pressed = Some((r, known));
+                break 'stream;
+            }
+        }
+    }
+    let (r, known) = pressed.expect("the choice line came over the stream");
+    assert_eq!(r.status, 202, "{}", r.text);
+    w.app.settled().await;
+    let got = chat(&w, &c, &cid).await;
+    // The page's version was behind the chat's, and nothing it pressed on
+    // had changed.
+    assert!(known < version(&got));
+    assert_eq!(got["lines"][1]["choices"]["chosen"], "c1");
+    assert_eq!(got["lines"][3]["text"], "What should it do?");
+}
+
+#[tokio::test]
+async fn a_choice_still_open_is_taken_after_the_chat_was_read() {
+    let (w, c) = signed_in().await;
+    let (cid, seq, v) = asked_idea_or_problem(&w, &c).await;
+    w.call(
+        Method::POST,
+        &format!("{F}/chats/{cid}/read"),
+        Some(json!({})),
+        Some(&c),
+    )
+    .await;
+    assert!(version(&chat(&w, &c, &cid).await) > v);
+    w.model.says("What should it do?");
+    let r = w
+        .call(
+            Method::POST,
+            &format!("{F}/chats/{cid}/choose"),
+            Some(json!({"seq": seq, "choice": "c2", "version": v})),
+            Some(&c),
+        )
+        .await;
+    assert_eq!(r.status, 202, "{}", r.text);
+}
+
+#[tokio::test]
+async fn a_choice_answered_in_another_window_is_refused_as_stale() {
+    let (w, c) = signed_in().await;
+    let (cid, seq, v) = asked_idea_or_problem(&w, &c).await;
+    w.model.says("What should it do?");
+    let r = w
+        .call(
+            Method::POST,
+            &format!("{F}/chats/{cid}/choose"),
+            Some(json!({"seq": seq, "choice": "c1", "version": v})),
+            Some(&c),
+        )
+        .await;
+    assert_eq!(r.status, 202, "{}", r.text);
+    // The other window still shows the choice open, at the old version.
+    let r = w
+        .call(
+            Method::POST,
+            &format!("{F}/chats/{cid}/choose"),
+            Some(json!({"seq": seq, "choice": "c2", "version": v})),
+            Some(&c),
+        )
+        .await;
+    assert_eq!(r.status, 409);
+    assert_eq!(r.body["stale"], true);
+    assert_eq!(r.body["error"], obeya::web::STALE);
+    w.app.settled().await;
+    let got = chat(&w, &c, &cid).await;
+    assert_eq!(got["lines"][1]["choices"]["chosen"], "c1");
+}
+
+#[tokio::test]
+async fn a_choice_a_newer_turn_replaced_is_refused_as_stale() {
+    let (w, c) = signed_in().await;
+    let (cid, seq, v) = asked_idea_or_problem(&w, &c).await;
+    // Another window answers in words instead.
+    w.model.says("Tell me more.");
+    let r = w
+        .call(
+            Method::POST,
+            &format!("{F}/chats/{cid}/say"),
+            Some(json!({"text": "It is about due dates", "version": v})),
+            Some(&c),
+        )
+        .await;
+    assert_eq!(r.status, 202, "{}", r.text);
+    w.app.settled().await;
+    let r = w
+        .call(
+            Method::POST,
+            &format!("{F}/chats/{cid}/choose"),
+            Some(json!({"seq": seq, "choice": "c1", "version": v})),
+            Some(&c),
+        )
+        .await;
+    assert_eq!(r.status, 409);
+    assert_eq!(r.body["stale"], true);
+    assert_eq!(r.body["error"], obeya::web::STALE);
+    assert!(chat(&w, &c, &cid).await["lines"][1]["choices"]["chosen"].is_null());
+}
+
+#[tokio::test]
+async fn two_windows_pressing_one_choice_at_once_take_it_once() {
+    let (w, c) = signed_in().await;
+    let (cid, seq, v) = asked_idea_or_problem(&w, &c).await;
+    w.model.says("What should it do?");
+    let press = |choice: &'static str| {
+        let (w, c, cid) = (&w, c.clone(), cid.clone());
+        async move {
+            w.call(
+                Method::POST,
+                &format!("{F}/chats/{cid}/choose"),
+                Some(json!({"seq": seq, "choice": choice, "version": v})),
+                Some(&c),
+            )
+            .await
+        }
+    };
+    let (a, b) = tokio::join!(press("c1"), press("c2"));
+    let mut got = [a.status, b.status];
+    got.sort_unstable();
+    assert_eq!(got, [202, 409], "{} / {}", a.text, b.text);
+}

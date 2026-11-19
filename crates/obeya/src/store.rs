@@ -296,6 +296,18 @@ pub enum Stale {
     Gone,
 }
 
+/// Why a choice was not taken.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Claim {
+    /// The chat changed since the caller saw it, in a way that touches the
+    /// choice; the version now.
+    Stale(u32),
+    /// The caller saw the chat as it is, and the choice is not open.
+    Closed,
+    /// No such chat.
+    Gone,
+}
+
 /// A command, as the page lists it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Command {
@@ -866,6 +878,66 @@ impl Person {
                 [cid],
             )?;
             Ok(Ok(now + 1))
+        })
+    }
+
+    /// The choice `choice` in line `seq` chosen, when it may be: by
+    /// `decide::choice_press` on the version the caller saw and the chat as
+    /// it is. Checked and marked in one transaction, so two presses never
+    /// both take it. The line as marked and the chat's new version.
+    pub fn claim_choice(
+        &self,
+        cid: &str,
+        seen: u32,
+        seq: u64,
+        choice: &str,
+    ) -> Result<Result<(Line, u32), Claim>, String> {
+        self.with(|db| {
+            let tx = db.transaction()?;
+            let now: Option<u32> = tx
+                .query_row("SELECT version FROM chats WHERE cid = ?1", [cid], |r| {
+                    r.get(0)
+                })
+                .optional()?;
+            let Some(now) = now else {
+                return Ok(Err(Claim::Gone));
+            };
+            let lines: Vec<Line> = {
+                let mut s = tx.prepare(
+                    "SELECT seq, at, who, text, data FROM lines WHERE cid = ?1 ORDER BY seq",
+                )?;
+                let rows = s.query_map([cid], line_of)?;
+                rows.collect::<rusqlite::Result<_>>()?
+            };
+            let facts: Vec<crate::decide::LineFacts> = lines
+                .iter()
+                .map(|l| crate::decide::LineFacts {
+                    seq: l.seq,
+                    who: &l.who,
+                    choices: l.data["choices"].is_object(),
+                    chosen: !l.data["choices"]["chosen"].is_null(),
+                })
+                .collect();
+            let at = crate::decide::choice_now(&facts, seq);
+            match crate::decide::choice_press(seen, now, at) {
+                crate::decide::ChoicePress::Go => {}
+                crate::decide::ChoicePress::Closed => return Ok(Err(Claim::Closed)),
+                crate::decide::ChoicePress::Stale => return Ok(Err(Claim::Stale(now))),
+            }
+            let Some(mut line) = lines.into_iter().find(|l| l.seq == seq) else {
+                return Ok(Err(Claim::Closed));
+            };
+            line.data["choices"]["chosen"] = json!(choice);
+            tx.execute(
+                "UPDATE lines SET data = ?3 WHERE cid = ?1 AND seq = ?2",
+                params![cid, i(seq), line.data.to_string()],
+            )?;
+            tx.execute(
+                "UPDATE chats SET version = version + 1 WHERE cid = ?1",
+                [cid],
+            )?;
+            tx.commit()?;
+            Ok(Ok((line, now + 1)))
         })
     }
 
