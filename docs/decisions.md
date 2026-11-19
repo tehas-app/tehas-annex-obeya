@@ -371,8 +371,8 @@ and the prototype. The spec gives the reason for each.
   the spec says, with the pure decisions in `decide.rs` and the
   prototype's scenario passing against the built pages. A preview counts
   as up only while its state is `serving` and its address is plain `http`
-  or `https`. On a real factory the link waits for tehas to report
-  previews in `tehas status --json`, an ask not filed yet; until then the
+  or `https`. On a real factory the link waits for a tehas release with
+  `previews` in `tehas status --json` (tehas#2507, merged); until then the
   line says only "#431 is ready to merge."
 
 ## As built, for the owner to confirm
