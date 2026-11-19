@@ -1,10 +1,16 @@
-// The Milestones board's model: current, next and the backlog in the
-// factory's order, an epic framed as one, the finished last; with a plan,
-// the plan's board and what it moves. Pure.
-import { DOWN, minor, segs, words } from "./obeya-text.js";
+// The Milestones board's model: current (the latest release, which takes
+// patches), next (the one worked toward) and the backlog in the factory's
+// order, an epic framed as one, the finished last; with a plan, the plan's
+// board and what it moves. Pure.
+import { DOWN, currentSays, minor, segs, words } from "./obeya-text.js";
 import { ticketOf } from "./obeya-store.js";
 
 const SLOTS = ["current", "next", "backlog"];
+
+/** What Auto release does, in a plan's banner: it deals into next only. @param {number} urgent */
+const autoSays = (urgent) => (urgent ? urgent + " urgent ticket" + (urgent === 1 ? " goes" : "s go") + " first; the" : "The")
+  + " rest follow in their order, into the next release while it has room for ten. The current release stays as it is, and so does work under way. Nothing is saved until you apply.";
+const AUTO_TITLE = "Propose a plan for the next release: urgent tickets first, then the rest in their order, up to ten open tickets";
 
 /** @param {any} pin */
 export const pinKey = (pin) => (pin.epic ? "e" + pin.epic : "t" + pin.issue);
@@ -23,7 +29,8 @@ export function model(s) {
   /** @type {Record<string, any>} */
   const shown = {};
   for (const x of slots) for (const u of x.units) shown[pinKey(u.pin)] = u;
-  const title = (/** @type {string} */ slot) => (slots.find((x) => x.slot === slot) || {}).title || slot;
+  const named = (/** @type {string} */ slot) => (slots.find((x) => x.slot === slot) || {}).title || null;
+  const title = (/** @type {string} */ slot) => named(slot) || (slot === "current" ? "No release yet" : slot);
   let rank = 0;
   const cols = SLOTS.map((slot) => {
     /** @type {any[]} */
@@ -47,9 +54,11 @@ export function model(s) {
     return { slot, title: title(slot), open: rank, segs: segs(all).map(([c, n]) => [c, n]), units, done };
   });
   return {
-    open: true, cols, live: r.live ? r.live.title : null, backlog: title("backlog"), save: s.sheet.save || "idle",
-    planning: !!s.busy.plan, applying: !!s.busy.apply, preview: !!plan,
-    moved: plan ? plan.moved : 0, urgent: plan ? plan.urgent : 0,
-    releases: SLOTS.map((x) => ({ slot: x, label: minor(title(x)) })),
+    open: true, cols, save: s.sheet.save || "idle",
+    lead: currentSays(named("current")) + "Drag tickets to set their order: it is the order the factory works in. An epic moves and ships as one. New tickets join the backlog, " + title("backlog") + ", at the end.",
+    planning: !!s.busy.plan, applying: !!s.busy.apply, preview: !!plan, autoTitle: AUTO_TITLE,
+    moved: plan ? plan.moved : 0, urgent: plan ? plan.urgent : 0, plan: plan && plan.moved ? autoSays(plan.urgent) : "Nothing would move.",
+    // Before the first release there is no current release to move to.
+    releases: SLOTS.filter((x) => named(x) || x !== "current").map((x) => ({ slot: x, label: minor(title(x)) })),
   };
 }

@@ -162,10 +162,13 @@ assumptions, listed under "Assumed, for the owner to confirm" at the end.
 
 ## Releases and the work order
 
-- Three releases: **current** (worked on now), **next** (when current is
-  done) and the **backlog**, a release that already has its name but can
-  hold any number of tickets. The last completed release is **live**, and
-  the Milestones button names it.
+- Three releases, in industry's words and the ticket state spec's
+  (option A, decided by the owner, 2026-11-19): **current**, the latest
+  release's minor, which takes patches; **next**, the minor the factory
+  works toward; and the **backlog**, a release that already has its name
+  but can hold any number of tickets. The Milestones button names the
+  current release; before the first release there is none, and nothing
+  moves into it. "live" is no release name.
 - Every ticket is always in a release. A ticket in none joins the backlog,
   at the end of its line.
 - **An epic ships as one.** All of an epic's tickets are in one release.
@@ -175,13 +178,17 @@ assumptions, listed under "Assumed, for the owner to confirm" at the end.
   People set it on the Milestones board by drag and drop, or with the arrows
   and the release picker on each card.
 - Auto release proposes a plan; nothing changes until the person applies it.
-  Current and next take at most 10 open tickets each; the backlog keeps the
-  rest. An epic with any part under way or finished stays where it is,
-  whole; the rest move as units (a ticket, or an epic). Urgent units go
-  first, to the earliest of current and next with room; the rest keep their
-  order and are dealt out in waves between current and next. An epic bigger
-  than the room goes only to a release with nothing else in it. The planner
-  is a pure function with its own tests (AGENTS.md rule 4).
+  It fills next only, up to 10 open tickets; the backlog keeps the rest.
+  What is in current stays there: a person pulls a patch into current, by
+  a drag or the release picker, and Auto release never fills it. In next
+  and the backlog, an epic with any part under way or finished stays where
+  it is, whole; the rest move as units (a ticket, or an epic). Urgent units
+  go first, into next while it has room, else to the front of the backlog;
+  the rest keep their order, into next while it has room, else to the
+  backlog. There are no waves between two minors. An epic bigger than the
+  room goes into next only when nothing else is in it. The planner is a
+  pure function with its own tests (AGENTS.md rule 4), in industry's
+  `queue::release::auto`.
 - **Refilling the next release.** When a release is completed and the next
   release holds nothing, the factory fills the next release from the
   backlog (as built, industry's milestones pass does it as the App, B4) with 1 to 10 tickets, by the same rules as Auto release: urgent
@@ -320,11 +327,14 @@ Each was settled by an assumption below, for the owner to confirm.
 - The per-person memory: a store of Obeya's own per login first, `vipune`
   later behind a setting; chats kept until the person removes them
   (A7).
-- "Current" or "live" for the latest released minor: Obeya's words, mapped
-  onto industry's milestones (A8).
-- The refill's size and who is told (A10).
+- One set of words has to win for the latest released minor, "current" or
+  "live". Settled by the owner, 2026-11-19, in favour of the ticket state
+  spec: current, next and the backlog, as industry names them (A8, option
+  A).
+- The refill's size and who is told (A10). Confirmed by the owner,
+  2026-11-19.
 - The new backlog's name when a release completes: it keeps its name and
-  is retitled one minor up (A9).
+  is retitled one minor up (A9). Confirmed by the owner, 2026-11-19.
 - Where chats, pins, anchors and recent tickets are stored: in the
   person's store on Obeya's server, never in browser storage (A4, A7).
 - What makes a ticket urgent (A11).
@@ -350,13 +360,24 @@ and the prototype. The spec gives the reason for each.
 - A7. Memory behind one interface; first a SQLite store per login with
   word and related search; `vipune` later behind a setting. Chats are kept
   until removed.
-- A8. Words: live, current, next, backlog. Obeya's live is industry's
-  current, Obeya's current is industry's next, Obeya's next is the first
-  later milestone, the backlog the last one.
-- A9. When a release completes, the old next becomes current, the backlog
-  keeps its name and moves one minor up, and a fresh next is made.
-- A10. The refill takes as many tickets as the completed release shipped,
-  1 to 10, and is told as a note in the chats about the tickets it moved.
+- A8. Replaced by the owner's option A, 2026-11-19 (tehas-industry's
+  `docs/plans/2026-11-19-v1.0.0.md`, "One milestone model"). The words are
+  industry's: current is the latest release's minor, which takes patches;
+  next is the minor worked toward; the backlog is the last open one. Live
+  goes as a release name, and Obeya's old next, a later milestone that
+  industry 1.0 no longer keeps, merges into the backlog. Industry's slots
+  map one to one onto Obeya's words. Obeya's API carries the words, so it
+  breaks: a ticket's `release` and the `release=` filter are
+  `current|next|backlog|null`, and the `to` of `POST
+  /api/f/<f>/releases/move` keeps `current|next|backlog`, where current is
+  now the patch release. Auto release fills next only, up to 10 open
+  tickets, then the backlog, with no waves.
+- A9. Confirmed by the owner, 2026-11-19. When a minor is released, the
+  old next becomes current, the backlog keeps its name and moves one minor
+  up, and a fresh next is made. A patch rolls nothing.
+- A10. Confirmed by the owner, 2026-11-19. The refill takes as many
+  tickets as the completed release shipped, 1 to 10, and is told as a note
+  in the chats about the tickets it moved.
 - A11. Urgent: a problem, a paused or stopped run, a wait on a person other
   than approval, or the label `urgent`. Waiting for approval alone is not
   urgent.

@@ -43,8 +43,8 @@ export function model(s, _p, now) {
     acts: v.millwright && v.millwright.acts ? v.millwright.acts.map((/** @type {any} */ a) => a.what) : [],
     pr: stage === "review" && link ? link.href : null,
     tryIt: stage === "review" ? tryIt(v.tryIt || (t && t.tryIt)) : null,
-    release: !frozen && stage !== "ship" && t && t.release && t.release !== "live" && !m.epic ? t.release : null,
-    releases: ((s.releases || {}).slots || []).map((/** @type {any} */ x) => ({ slot: x.slot, label: minor(x.title) + " (" + x.slot + ")" })),
+    release: !frozen && stage !== "ship" && t && t.release && !m.epic ? t.release : null,
+    releases: ((s.releases || {}).slots || []).filter((/** @type {any} */ x) => x.title).map((/** @type {any} */ x) => ({ slot: x.slot, label: minor(x.title) + " (" + x.slot + ")" })),
     parts: (t && t.parts && t.parts.length ? t.parts : []).map((k) => { const p = ticketOf(s, k); return { n: k, title: p ? p.title : "", stage: p ? p.stage : "queue", words: p ? words(p) : "" }; }),
     comments: (v.logbook || []).filter((/** @type {any} */ e) => e.kind !== "opened").map((/** @type {any} */ e) => ({ who: e.who || "", at: ago(e.at, now), html: render(e.text || "", R), bot: /\[bot\]$/.test(e.who || "") })),
   });

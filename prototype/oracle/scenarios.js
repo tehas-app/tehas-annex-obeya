@@ -204,15 +204,22 @@ scenario("the news: comments wait for the work, and a ticket ready to merge says
 // ---- Releases ----
 
 scenario("the board: auto release and epics as one", async (p, check) => {
-  check("milestones shows the live release", await p.until(() => /Live 0\.8/.test(p.d.getElementById("obeya-milestones").textContent)));
+  check("milestones names the current release", await p.until(() => /Current 0\.8/.test(p.d.getElementById("obeya-milestones").textContent)));
+  check("and no live one", !/Live/.test(p.d.getElementById("obeya-milestones").textContent + p.d.getElementById("obeya-milestones").title));
   p.d.getElementById("obeya-milestones").click();
   await p.press("#obeya-mega .obeya-btn", "Open the Milestones view");
-  check("three columns: current, next, backlog", await p.until(() => p.all("#obeya-sheet .obeya-board-col").length === 3 && !!p.byText("#obeya-sheet .obeya-ms-when", "backlog")));
+  const cols = () => p.all("#obeya-sheet .obeya-board-col");
+  check("three columns: current, next, backlog", await p.until(() => cols().length === 3 && cols().map((c) => c.querySelector(".obeya-ms-when")?.textContent).join() === "current,next,backlog"));
+  check("current is the latest release, and takes patches", /^0\.8 /.test(cols()[0].querySelector("h3").textContent) && /which takes patches/.test(p.d.getElementById("obeya-sheet").textContent));
   check("epics framed as one", p.all("#obeya-sheet .obeya-board-group").length > 0);
+  const cards = (c) => [...c.querySelectorAll(".obeya-board-card")].map((x) => x.textContent.match(/#\d+/)?.[0]).join();
+  const patch = cards(cols()[0]);
   await p.press("#obeya-sheet .obeya-btn.obeya-auto");
   check("a plan is proposed, nothing saved", !!await p.find("#obeya-sheet .obeya-plan-banner", "Nothing is saved until you apply"));
-  const open = p.all("#obeya-sheet .obeya-board-col").slice(0, 2).map((c) => c.querySelectorAll(".obeya-board-card:not(.obeya-done)").length);
-  check("current and next take at most ten", open.every((n) => n <= 10));
+  check("it fills the next release, with no waves", !/wave/i.test(p.d.querySelector("#obeya-sheet .obeya-plan-banner").textContent) && /into the next release/.test(p.d.querySelector("#obeya-sheet .obeya-plan-banner").textContent));
+  check("the current release stays as it is", cards(cols()[0]) === patch && !cols()[0].querySelector(".obeya-bc-from"));
+  const open = cols()[1].querySelectorAll(".obeya-board-card:not(.obeya-done)").length;
+  check("next takes at most ten", open <= 10);
   await p.press("#obeya-sheet .obeya-btn", "Apply plan");
   check("applied and saved", await p.until(() => !!p.byText("#obeya-board-save", "saved") || !!p.byText("#obeya-board-save", "Saving")));
   check("ready to merge shows almost done", !!await p.one("#obeya-sheet .obeya-board-card.obeya-almost, #obeya-sheet .obeya-board-card.obeya-done"));
@@ -382,7 +389,7 @@ scenario("a reload lands on the same view", async (p, check) => {
     () => p.d.getElementById("obeya-list").open && p.all("#obeya-list-body tbody tr").length === 1 && /Charts read in dark/.test(p.d.getElementById("obeya-list-body").textContent)));
   const list = (route, title) => at(route, () => p.d.getElementById("obeya-list").open
     && p.d.getElementById("obeya-list-title").textContent.includes(title) && p.all("#obeya-list-body tbody tr").length > 0);
-  check("a release's tickets", await list("/?list=release&release=next&sort=n&dir=asc", "0.10"));
+  check("a release's tickets", await list("/?list=release&release=next&sort=n&dir=asc", "0.9"));
   check("every chat", await list("/?list=chats&sort=at&dir=asc", "All chats"));
   check("tickets one opened", await list("/?list=recent&sort=t&dir=desc", "Tickets you opened"));
   check("what needs one", await list("/?list=needs&sort=at&dir=desc", "Needs you"));

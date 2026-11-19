@@ -13,14 +13,18 @@ import { model as dock } from "../obeya-dock.model.js";
 import { model as commands } from "../obeya-commands.model.js";
 
 const NOW = 1_800_000_000_000, H = 3600e3;
-const T = (n, title, stage, more = {}) => ({ n, title, url: "https://t.test/" + n, author: "bea", stage, kind: "", says: "", urgent: false, frozen: stage === "plan" || stage === "build", pinned: false, epic: null, isEpic: false, parts: [], release: "current", hold: null, asked: false, ...more });
+const T = (n, title, stage, more = {}) => ({ n, title, url: "https://t.test/" + n, author: "bea", stage, kind: "", says: "", urgent: false, frozen: stage === "plan" || stage === "build", pinned: false, epic: null, isEpic: false, parts: [], release: "next", hold: null, asked: false, ...more });
 const tickets = [T(421, "Dark mode for the dashboard", "queue", { isEpic: true, parts: [424, 425] }), T(424, "Charts read in dark", "review", { epic: 421 }), T(425, "Remove the old wizard route", "review", { kind: "not_ready", epic: 421 }),
-  T(431, "Index ticket titles", "stop", { release: "next" }), T(440, "Footer overlaps the chat", "build", { release: "next" }), T(409, "Labels", "ship"), T(457, "Faster first load", "queue", { release: "backlog" })];
+  T(431, "Index ticket titles", "stop", { release: "next" }), T(440, "Footer overlaps the chat", "build", { release: "current" }), T(409, "Labels", "ship"), T(457, "Faster first load", "queue", { release: "backlog" })];
 const C = (cid, title, kind = "wizard", ticket = null, more = {}) => ({ cid, helper: "Apila", title, kind, ticket, draft: "none", filed: null, pinned: false, unread: null, busy: false, waiting: false, at: NOW - H, version: 1, ...more });
-const releases = { live: { number: 8, title: "0.8 Hiljainen Hirvi", version: "0.8" }, basis: "b1", slots: [
-  { slot: "current", title: "0.9 Ripeä Ilves", units: [{ pin: { epic: 421 }, title: "Dark mode for the dashboard", fixed: true, frozen: false, urgent: false, pinned: false, tickets: [{ issue: 424, stage: "review" }, { issue: 425, stage: "open" }] }, { pin: { issue: 409 }, title: "Labels", tickets: [{ issue: 409, stage: "finished" }] }] },
-  { slot: "next", title: "0.10 Utelias Saukko", units: [{ pin: { issue: 431 }, title: "Index", tickets: [{ issue: 431, stage: "open", urgent: true }] }, { pin: { issue: 440 }, title: "Footer", frozen: true, tickets: [{ issue: 440, stage: "underway" }] }] },
-  { slot: "backlog", title: "0.11 Kirkas Kettu", units: [{ pin: { issue: 457 }, title: "Faster", tickets: [{ issue: 457, stage: "open" }] }] }] };
+// Current is the latest release, which takes patches; next the one worked
+// toward; then the backlog.
+const releases = { basis: "b1", slots: [
+  { slot: "current", title: "0.8 Hiljainen Hirvi", cap: null, units: [{ pin: { issue: 440 }, title: "Footer", frozen: true, tickets: [{ issue: 440, stage: "underway" }] }] },
+  { slot: "next", title: "0.9 Ripeä Ilves", cap: 10, units: [{ pin: { epic: 421 }, title: "Dark mode for the dashboard", fixed: true, frozen: false, urgent: false, pinned: false, tickets: [{ issue: 424, stage: "review" }, { issue: 425, stage: "open" }] }, { pin: { issue: 409 }, title: "Labels", tickets: [{ issue: 409, stage: "finished" }] }, { pin: { issue: 431 }, title: "Index", tickets: [{ issue: 431, stage: "open", urgent: true }] }] },
+  { slot: "backlog", title: "0.10 Kirkas Kettu", cap: null, units: [{ pin: { issue: 457 }, title: "Faster", tickets: [{ issue: 457, stage: "open" }] }] }] };
+/** The releases before the first release tag: no current one yet. */
+const first = { ...releases, slots: releases.slots.map((x) => (x.slot === "current" ? { ...x, title: null, units: [] } : x)) };
 const state = (p = {}) => ({ login: "alice", factory: "acme-web", base: "/f/acme-web", version: "0.36.1", attachments: false, canFile: true, phase: "ready", error: "", skew: 0,
   chats: [C("sb9x4tk3q", "Search box for tickets", "wizard", null, { waiting: true }), C("dk4m6de2h", "Dark mode for the dashboard", "epic", 421, { pinned: true }), C("zz9x4tk3q", null)],
   pins: ["dk4m6de2h"], anchors: { tasks: true, milestones: false }, recent: [{ n: 431, at: NOW - 3 * H }, { n: 999, at: NOW }],
@@ -51,9 +55,9 @@ test("list: tasks by stage, then by title, and filtered", () => {
 test("list: a stage, a release, and every chat by age", () => {
   const r = list(state({ list: { kind: "stage", stage: "review", sort: "title", dir: "desc", filter: "dark" } }), {}, NOW);
   assert.deepEqual(r.rows.map((x) => x.cells[1]), ["Remove the old wizard route", "Charts read in dark"]);
-  const rel = list(state({ list: { kind: "release", release: "next" } }), {}, NOW);
-  assert.equal(rel.title, "0.10 Utelias Saukko");
-  assert.equal(rel.rows.length, 2);
+  const rel = list(state({ list: { kind: "release", release: "current" } }), {}, NOW);
+  assert.equal(rel.title, "0.8 Hiljainen Hirvi");
+  assert.deepEqual(rel.rows.map((x) => x.cells[0]), ["#440"]);
   const ch = list(state({ list: { kind: "chats" } }), {}, NOW);
   assert.equal(ch.title, "All chats");
   assert.equal(ch.sort, "at");
@@ -63,7 +67,7 @@ test("search: marks the match, and names the release and the chat", () => {
   assert.deepEqual(mark("Faster first load of the console", "load"), ["Faster first ", "load", " of the console"]);
   assert.deepEqual(mark("plain", "zzz"), ["plain", "", ""]);
   const m = search(state({ q: "slow", hits: { tickets: [{ kind: "ticket", n: 457, title: "Faster first load", stage: "queue", release: "backlog", related: true }], messages: [{ kind: "message", cid: "dk4m6de2h", seq: 3, title: "#421 Dark mode", who: "person", snippet: "on track", at: NOW, related: false }] } }), {}, NOW);
-  assert.equal(m.tickets[0].where, "0.11 Kirkas Kettu · waiting its turn");
+  assert.equal(m.tickets[0].where, "0.10 Kirkas Kettu · waiting its turn");
   assert.ok(m.tickets[0].related);
   assert.match(m.messages[0].where, /^@alice in #421 Dark mode/);
 });
@@ -165,34 +169,65 @@ test("chat: sub-tickets filed into an epic make the chat about the epic", () => 
 
 test("board: epics as one, the finished last, and a plan's moves", () => {
   const m = board(state({ sheet: { kind: "milestones" } }));
-  assert.equal(m.cols.length, 3);
-  assert.equal(m.cols[0].units[0].epic, 421);
-  assert.deepEqual(m.cols[0].units[0].cards.map((c) => c.n), [424, 425]);
-  assert.deepEqual(m.cols[0].done.map((c) => c.n), [409]);
-  assert.ok(m.cols[1].units[1].frozen);
-  const plan = { moved: 1, urgent: 0, plan: { basis: "b1", board: { current: [{ pin: { issue: 457 }, tickets: [{ issue: 457, stage: "open" }] }], next: [], backlog: [] } } };
+  assert.deepEqual(m.cols.map((c) => [c.slot, c.title]), [["current", "0.8 Hiljainen Hirvi"], ["next", "0.9 Ripeä Ilves"], ["backlog", "0.10 Kirkas Kettu"]]);
+  assert.ok(m.cols[0].units[0].frozen);
+  assert.equal(m.cols[1].units[0].epic, 421);
+  assert.deepEqual(m.cols[1].units[0].cards.map((c) => c.n), [424, 425]);
+  assert.deepEqual(m.cols[1].done.map((c) => c.n), [409]);
+  assert.match(m.lead, /^Current release: 0\.8 Hiljainen Hirvi, which takes patches\. Drag tickets/);
+  assert.match(m.lead, /New tickets join the backlog, 0\.10 Kirkas Kettu, at the end\.$/);
+  assert.deepEqual(m.releases.map((x) => x.label), ["0.8", "0.9", "0.10"]);
+  assert.doesNotMatch(m.autoTitle, /wave/);
+  // Auto release deals into next only; the plan leaves current as it was.
+  const plan = { moved: 1, urgent: 1, plan: { basis: "b1", board: { current: releases.slots[0].units, next: [...releases.slots[1].units, { pin: { issue: 457 }, tickets: [{ issue: 457, stage: "open", urgent: true }] }], backlog: [] } } };
   const p = board(state({ sheet: { kind: "milestones", plan } }));
   assert.ok(p.preview);
-  assert.equal(p.cols[0].units[0].cards[0].from, "0.11");
+  assert.equal(p.cols[1].units[2].cards[0].from, "0.10");
+  assert.equal(p.cols[0].units[0].cards[0].from, null);
+  assert.equal(p.plan, "1 urgent ticket goes first; the rest follow in their order, into the next release while it has room for ten. The current release stays as it is, and so does work under way. Nothing is saved until you apply.");
+  assert.equal(board(state({ sheet: { kind: "milestones", plan: { ...plan, moved: 0 } } })).plan, "Nothing would move.");
   assert.equal(board(state()).open, false);
   // A pin on an epic is shown on the epic, as on a loose ticket (A14).
-  const r = state().releases, pinned = { ...r, slots: r.slots.map((x, i) => i ? x : { ...x, units: x.units.map((u, j) => j ? u : { ...u, pinned: true }) }) };
+  const r = state().releases, pinned = { ...r, slots: r.slots.map((x, i) => i !== 1 ? x : { ...x, units: x.units.map((u, j) => j ? u : { ...u, pinned: true }) }) };
   const q = board(state({ releases: pinned, sheet: { kind: "milestones" } }));
-  assert.equal(q.cols[0].units[0].epic, 421);
-  assert.equal(q.cols[0].units[0].pinned, true);
+  assert.equal(q.cols[1].units[0].epic, 421);
+  assert.equal(q.cols[1].units[0].pinned, true);
 });
 
-test("mega, dock and top bar: counts per stage and the live release", () => {
+test("before the first release: no current release, and nothing moves to it", () => {
+  const m = board(state({ releases: first, sheet: { kind: "milestones" } }));
+  assert.equal(m.cols[0].title, "No release yet");
+  assert.match(m.lead, /^No release yet\. Drag tickets/);
+  assert.deepEqual(m.releases.map((x) => x.slot), ["next", "backlog"]);
+  const b = topbar(state({ releases: first }));
+  assert.equal(b.tag, "–");
+  assert.equal(b.label, "Milestones. No release yet");
+  assert.match(b.title, /^No release yet\. Working on 0\.9 Ripeä Ilves: /);
+  const ms = mega(state({ releases: first, mega: "milestones" }), {}, NOW);
+  assert.equal(ms.cols[0].title, "No release yet");
+  assert.match(ms.lead, /^No release yet\. Below/);
+  const view = { issue: 431, title: "Index ticket titles", text: "", stage: "stop", frozen: false, actions: [], logbook: [] };
+  const cur = { cid: "c1", n: 431, chat: C("c1", "Index", "ticket", 431), lines: [], missing: false, loading: false, found: null };
+  assert.deepEqual(ticket(state({ sheet: { kind: "ticket" }, view, cur }), {}, NOW).releases.map((x) => x.label), ["0.8 (current)", "0.9 (next)", "0.10 (backlog)"]);
+  assert.deepEqual(ticket(state({ releases: first, sheet: { kind: "ticket" }, view, cur }), {}, NOW).releases.map((x) => x.slot), ["next", "backlog"]);
+});
+
+test("mega, dock and top bar: counts per stage and the current release", () => {
   const t = mega(state({ mega: "tasks" }), {}, NOW);
   assert.equal(t.cols.length, 6);
   assert.equal(t.cols[3].n, 2);
   assert.equal(t.open, 6);
   const ms = mega(state({ mega: "milestones" }), {}, NOW);
-  assert.deepEqual(ms.cols[0].rows.map((r) => r.n), [424, 425, 409]);
+  assert.deepEqual(ms.cols[1].rows.map((r) => r.n), [424, 425, 431]);
+  assert.equal(ms.lead, "Current release: 0.8 Hiljainen Hirvi, which takes patches. Below, the releases and the tickets in each.");
   const p = mega(state({ mega: "pins" }), {}, NOW);
   assert.deepEqual(p.cards.map((c) => c.cid), ["dk4m6de2h"]);
   const b = topbar(state());
-  assert.equal(b.live, "0.8 Hiljainen Hirvi");
+  assert.equal(b.current, "0.8 Hiljainen Hirvi");
+  assert.equal(b.tag, "0.8");
+  assert.equal(b.label, "Milestones. Current release: 0.8 Hiljainen Hirvi");
+  assert.match(b.title, /^Current release: 0\.8 Hiljainen Hirvi\. Working on 0\.9 Ripeä Ilves: /);
+  assert.equal(topbar(state({ releases: null })).label, "Milestones. Releases not read yet");
   assert.equal(b.open, 6);
   assert.equal(b.pins, 1);
   assert.equal(dock(state()).tasks.length, 6);

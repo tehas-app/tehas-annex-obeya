@@ -61,7 +61,7 @@ export function mount(host, ctx) {
           grid.append(col);
         }
       } else if (m.which === "milestones") {
-        host.replaceChildren(head("Milestones", (m.live ? "Live now: " + m.live + ". " : "") + "Below, the releases the factory works toward and the tickets in each.",
+        host.replaceChildren(head("Milestones", m.lead,
           [anchor(m, "milestones"), button("obeya-btn", "Open the Milestones view", go("board")), button("obeya-btn obeya-primary", "View all tickets", go("list", { kind: "release", release: "all" }))]));
         for (const c of m.cols) {
           const col = el("section", "obeya-mega-col obeya-rel-col"), h = el("div", "obeya-col-head"), bar = mini(c.segs);

@@ -175,7 +175,7 @@ fn minor_of(version: &str) -> Option<(u64, u64)> {
 
 /// Where each ticket is, in Obeya's words, from industry's releases (R1):
 /// every ticket and epic on the board by its slot, and the version of each
-/// slot and of the live release, for a ticket the board does not hold.
+/// slot, for a ticket the board does not hold.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Places {
     on_board: BTreeMap<u64, String>,
@@ -205,9 +205,6 @@ impl Places {
                     out.on_board.insert(t.issue, slot.slot.clone());
                 }
             }
-        }
-        if let Some(v) = r.live.as_ref().and_then(|l| minor_of(&l.version)) {
-            out.versions.push((v, "live".to_owned()));
         }
         out
     }
@@ -1212,7 +1209,9 @@ impl Filing<'_> {
             (None, "backlog") => format!(
                 "It is in the backlog, **{release}**, at the end. It can be moved in **Milestones**."
             ),
-            (None, "current") => format!("It is in the current release, **{release}**."),
+            (None, "current") => {
+                format!("It is in the current release, **{release}**, as a patch.")
+            }
             (None, "next") => format!("It is in the next release, **{release}**."),
             _ => "It is filed. Its release could not be read.".to_owned(),
         }
@@ -1224,7 +1223,7 @@ impl Filing<'_> {
 pub const BUILTIN: [(&str, &str); 6] = [
     ("new", "Start a new ticket"),
     ("needs", "What needs me"),
-    ("status", "How the current release is going"),
+    ("status", "How the next release is going"),
     ("find", "Search chats and tickets: /find words"),
     ("define", "Define a command: /define name: what it does"),
     ("commands", "See and manage commands"),

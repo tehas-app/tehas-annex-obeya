@@ -139,6 +139,14 @@ fn every_answer_reads_as_its_type() {
     let p: answers::Planned = answers::read(&body("plan.json")).unwrap();
     assert_eq!(p.moved, 1);
     assert_eq!(p.plan.moves[0].pin, answers::Pin::Issue(432));
+    // Auto release deals into next only; current is a person's.
+    assert_eq!(p.plan.moves[0].to, "next");
+    assert!(
+        p.plan
+            .moves
+            .iter()
+            .all(|m| m.from != "current" && m.to != "current")
+    );
     let a: answers::Applied = answers::read(&body("apply.json")).unwrap();
     assert!(a.ok);
     let m: answers::Placed = answers::read(&body("move.json")).unwrap();
@@ -211,7 +219,26 @@ fn a_renamed_or_missing_field_is_unreadable_not_empty() {
 
 #[test]
 fn the_tickets_read_with_their_epics_and_their_releases_in_obeyas_words() {
-    let places = Places::from_releases(&body("releases.json"));
+    // Industry's words are Obeya's: current (the latest release's minor,
+    // for patches), next (the one worked toward, the only one with a cap)
+    // and the backlog. There is no live release.
+    let r = body("releases.json");
+    assert!(r.get("live").is_none());
+    let slots: Vec<(&str, &Value)> = r["slots"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|x| (x["slot"].as_str().unwrap(), &x["cap"]))
+        .collect();
+    assert_eq!(
+        slots,
+        [
+            ("current", &Value::Null),
+            ("next", &json!(10)),
+            ("backlog", &Value::Null)
+        ]
+    );
+    let places = Places::from_releases(&r);
     let (list, at) = decide::tickets_from(&body("tickets.json"), &places).unwrap();
     assert_eq!(at.as_deref(), Some("2026-11-18T12:00:00Z"));
     let by: BTreeMap<u64, decide::Ticket> = list.into_iter().map(|t| (t.n, t)).collect();

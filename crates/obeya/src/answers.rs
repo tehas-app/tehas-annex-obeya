@@ -165,23 +165,16 @@ pub enum ReleasesAnswer {
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct Releases {
-    #[serde(deserialize_with = "present")]
-    pub live: Option<Milestone>,
     pub slots: Vec<Slot>,
     pub basis: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
-pub struct Milestone {
-    pub number: u64,
-    pub title: String,
-    /// `X.Y`, as the milestone's title starts.
-    pub version: String,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct Slot {
-    /// `current`, `next` or `backlog`, in Obeya's words.
+    /// `current` (the latest release's minor, which takes patches), `next`
+    /// (the minor worked toward) or `backlog`, in industry's words and
+    /// Obeya's. Current's number, title and version are null before the
+    /// first release.
     pub slot: String,
     #[serde(deserialize_with = "present")]
     pub number: Option<u64>,

@@ -414,7 +414,7 @@
     .mark .obeya-logo { width: 36px; height: 36px }
     .obeya-nav { gap: 0 }
     .obeya-nav-btn { padding: 8px; gap: 6px }
-    .obeya-nav-btn .obeya-nl { display: none }
+    .obeya-nav-btn .obeya-nl, .obeya-lt-word { display: none }
     .obeya-nav-btn .obeya-tasks-ico { display: block }
     /* The bar fits 390 px. */
     .topbar { gap: 4px }

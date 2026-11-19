@@ -42,6 +42,13 @@ export function short(at, now) {
 /** "0.9" of "0.9 Ripeä Ilves". @param {string | null | undefined} title */
 export const minor = (title) => String(title || "").split(" ")[0];
 
+/**
+ * The releases' first words: current, the latest release, takes patches;
+ * there is none before the first release.
+ * @param {string | null | undefined} current
+ */
+export const currentSays = (current) => (current ? "Current release: " + current + ", which takes patches. " : "No release yet. ");
+
 /** @param {number} b */
 export const sizeOf = (b) => (b < 1024 ? b + " B" : b < 1048576 ? Math.round(b / 1024) + " KB" : (b / 1048576).toFixed(1) + " MB");
 

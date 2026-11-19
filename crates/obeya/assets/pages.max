@@ -52,17 +52,23 @@
 # 285, the lists (which share search's model) by 350. Raised again, for
 # the owner to confirm, for "Add to the ticket": the helper line that
 # offers it shows the words it adds before the press. The first view by
-# 284 bytes of script and 35 of style.
-page obeya 98262 48078
-total obeya 191613 80277
+# 284 bytes of script and 35 of style. Raised again, for the owner to
+# confirm, for industry's three releases (decision A8, option A): the
+# Milestones button names the current release, says when there is none
+# yet, and hides its word on a phone; the board and the menu say current
+# takes patches and Auto release fills next only. The first view by 596
+# bytes of script and 16 of style, the board by 577, the menu and the band
+# by 77, the ticket view by 18.
+page obeya 98858 48094
+total obeya 192881 80293
 lazy account 4046
 lazy acts 23128
-lazy board 21437
+lazy board 22014
 lazy commands 5956
-lazy dock 15852
+lazy dock 15929
 lazy draft 5241
 lazy list 15639
-lazy mega 15410
+lazy mega 15487
 lazy search 7582
 lazy signin 5062
-lazy ticket 19306
+lazy ticket 19324
