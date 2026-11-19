@@ -215,6 +215,9 @@ scenario("search: tickets and one's own chats, by meaning too", async (p, check)
   const hits = await p.search("slow");
   check("finds by meaning, marked related", hits.some((h) => /Faster first load/.test(h.textContent) && /related/.test(h.textContent)));
   check("no false match inside a word", !hits.some((h) => /reload/.test(h.textContent)));
+  const both = await p.search("dark"), heads = p.all("#obeya-results .obeya-res-head").map((h) => h.textContent);
+  check("one's own chats list above the tickets", heads.length === 2 && /^In your chats/.test(heads[0]) && /^Tickets/.test(heads[1])
+    && both.length > 1 && !both[0].querySelector(".obeya-num") && !!both[both.length - 1].querySelector(".obeya-num"));
 });
 
 scenario("removing and clearing reach the search too", async (p, check) => {
@@ -301,6 +304,8 @@ scenario("a reload lands on the same view", async (p, check) => {
   check("tickets one opened", await list("/?list=recent&sort=t&dir=desc", "Tickets you opened"));
   check("what needs one", await list("/?list=needs&sort=at&dir=desc", "Needs you"));
   check("everything a search found in one's chats", await list("/?list=search&in=chats&sort=at&dir=asc&q=track", "in your chats"));
+  p.goto("/?list=search&q=track"); await p.wait(800);
+  check("a search's list names one's chats first", p.d.getElementById("obeya-list").open && p.d.getElementById("obeya-list-title").textContent.includes("in your chats"));
   check("search results", await at("/?q=slow", 200) === "/?q=slow" && p.all("#obeya-results .obeya-hit").some((h) => /Faster first load/.test(h.textContent)));
   check("a chat that is not here says so", await at("/c/zzzzzzzz2", 200) === "/c/zzzzzzzz2" && /This chat is not here/.test(p.d.getElementById("obeya-stream").textContent));
   check("unknown keys drop out", await at("/t/431?view=nothing&x=1") === "/t/431");

@@ -184,6 +184,11 @@ assumptions, listed under "Assumed, for the owner to confirm" at the end.
   same (semantic search, as the person's memory store gives): "slow" finds
   "Faster first load". Exact matches come first; matches by meaning are
   marked "related". Ticket numbers and chat ids match exactly only.
+- **One's own chats come first.** Search lists the person's own chats
+  above the factory's tickets, in the top bar's results and in the search
+  list: a search's list whose address names no group shows the chats.
+  Within each, exact matches still come first and matches by meaning after,
+  marked "related". Decided by the owner, 2026-11-19.
 
 ## Feel
 
@@ -267,7 +272,7 @@ oracle in the same pull request (AGENTS.md rule 1).
 - **Search words are in the address only while their results show.**
   A click outside folds the results and takes `?q=` out; back in the box,
   they show again and the words come back. A search's "View all" is
-  `?list=search&in=tickets|chats&q=<words>`.
+  `?list=search&in=chats|tickets&q=<words>`; without `in` it is the chats.
 - **A chat the address names but the person does not have** shows "This
   chat is not here." with a link to a new chat. Unknown keys and values
   drop out of the address.

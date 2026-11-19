@@ -48,7 +48,7 @@ export function parse(text) {
     const l = { kind: p.list };
     if (l.kind === "stage") l.stage = STAGE_IDS.includes(p.stage) ? p.stage : "";
     if (l.kind === "release") l.release = RELEASES.includes(p.release) ? p.release : "all";
-    if (l.kind === "search") l.in = p.in === "chats" ? "chats" : "tickets";
+    if (l.kind === "search") l.in = p.in === "tickets" ? "tickets" : "chats";
     if (/^[a-z]{1,20}$/.test(p.sort || "")) l.sort = p.sort;
     if (p.dir === "asc" || p.dir === "desc") l.dir = p.dir;
     if (p.filter) l.filter = p.filter.slice(0, 200);

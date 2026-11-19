@@ -3354,7 +3354,8 @@ function marked(text, word) {
   return span;
 }
 // Search by meaning, as the person's memory store does: exact matches
-// first, then the ones that mean the same. The mockup stands in for the
+// first, then the ones that mean the same. One's own chats show above the
+// tickets. The mockup stands in for the
 // meaning with a small table of related words. Numbers and ids match exactly.
 const RELATED = [
   ["slow", "fast", "faster", "speed", "load", "quick", "performance"],
@@ -3410,6 +3411,15 @@ function drawSearch() {
   res.replaceChildren();
   const { epics, msgs } = searchAll(word);
   if (!epics.length && !msgs.length) { res.append(el("p", "obeya-res-none", "Nothing found for \u201c" + q.value.trim() + "\u201d. Try another word.")); return; }
+  if (msgs.length) {
+    const h = el("div", "obeya-res-head", "In your chats"); h.append(el("span", null, String(msgs.length))); res.append(h);
+    for (const r of msgs.slice(0, SHOWN)) {
+      const snip = el("span", "obeya-snip"); snip.append(marked(r.text, r.near || word));
+      if (r.near) snip.append(el("span", "obeya-near-tag", "related"));
+      res.append(hitRow((r.mine ? AT : "Helper") + " in " + chatTitle(r.c) + " \u00b7 " + short(r.c.at), chatKind(r.c)[1], snip, () => openAt(r.c, r.m)));
+    }
+    if (msgs.length > SHOWN) allButton(res, msgs.length, () => searchList(q.value.trim(), "chats"));
+  }
   if (epics.length) {
     const h = el("div", "obeya-res-head", "Tickets"); h.append(el("span", null, String(epics.length))); res.append(h);
     for (const { n, rel } of epics.slice(0, SHOWN)) {
@@ -3421,17 +3431,8 @@ function drawSearch() {
     }
     if (epics.length > SHOWN) allButton(res, epics.length, () => searchList(q.value.trim(), "tickets"));
   }
-  if (msgs.length) {
-    const h = el("div", "obeya-res-head", "In your chats"); h.append(el("span", null, String(msgs.length))); res.append(h);
-    for (const r of msgs.slice(0, SHOWN)) {
-      const snip = el("span", "obeya-snip"); snip.append(marked(r.text, r.near || word));
-      if (r.near) snip.append(el("span", "obeya-near-tag", "related"));
-      res.append(hitRow((r.mine ? AT : "Helper") + " in " + chatTitle(r.c) + " \u00b7 " + short(r.c.at), chatKind(r.c)[1], snip, () => openAt(r.c, r.m)));
-    }
-    if (msgs.length > SHOWN) allButton(res, msgs.length, () => searchList(q.value.trim(), "chats"));
-  }
 }
-// "View all" of a search: the tickets found, or the lines in one's chats.
+// "View all" of a search: the lines in one's chats, or the tickets found.
 function searchList(words, where) {
   const word = words.toLowerCase(), { epics, msgs } = searchAll(word);
   if (where === "chats") return showList({ kind: "search", in: "chats", words }, {
@@ -3660,7 +3661,7 @@ function parseRoute(text) {
     const l = { kind: p.list };
     if (l.kind === "stage") l.stage = STAGE_IDS.includes(p.stage) ? p.stage : null;
     if (l.kind === "release") l.release = RELEASE_WORDS.includes(p.release) ? p.release : "all";
-    if (l.kind === "search") l.in = p.in === "chats" ? "chats" : "tickets";
+    if (l.kind === "search") l.in = p.in === "tickets" ? "tickets" : "chats";
     if (/^[a-z]{1,20}$/.test(p.sort || "")) l.sort = p.sort;
     if (p.dir === "asc" || p.dir === "desc") l.dir = p.dir;
     if (p.filter) l.filter = p.filter.slice(0, 200);
