@@ -1,7 +1,11 @@
 # How Obeya plugs into tehas and industry
 
 Date: 2026-11-18. Status: proposal for the owner, with the decisions in
-`decisions.md`. Nothing here is built yet.
+`decisions.md` and the details in `specs/2026-11-18-obeya.md`. Built on
+branches in tehas, tehas-industry and here, none merged yet
+(`handover.md`). Where an assumption (A1 to A22) or a call made while
+building (B1 to B19, both in `decisions.md`) changed this page, it is
+named.
 
 Obeya is a pluggable piece. A factory works the same with it or without it,
 and industry can turn it on or off per factory. It follows the pattern the
@@ -12,7 +16,7 @@ through industry.
 ## The oracle
 
 The prototype (`prototype/index.html`) is the reference for how Obeya
-behaves and looks, and `prototype/oracle/run.js` holds that behaviour as
+behaves and looks, and `prototype/oracle/scenarios.js` holds that behaviour as
 named scenarios with checks. The built Obeya's end-to-end tests replay the
 same scenarios against its pages. A behaviour changes in the prototype, its
 scenario and `decisions.md` first, then in the build.
@@ -63,36 +67,57 @@ These are tehas-industry's hard rules (its `AGENTS.md`), applied here.
 
 ### 1. Its own program, run by industry
 
-- `tehas-obeya` is a program of this repository, released as industry is: a
-  tag `vX.Y.Z` builds, signs and publishes it.
+- `tehas-obeya` is a service of its own (A1), a Rust program of this
+  repository with no dependency on industry's crates (A2), released as
+  industry is: a tag `vX.Y.Z` builds, signs and publishes it.
+- It follows the wizard's program: `tehas-obeya serve --config FILE --state
+  DIR --secrets DIR`, a `config.json` industry writes, the key from the
+  environment, exit codes 0, 1, 64 and 78.
 - Industry installs and runs it as a unit beside the workshop and the wizard
   (`industry obeya create`, as `industry wizard create`). Upgrades are the
   owner's, as for every industry program.
-- Industry pins the Obeya release it runs. A new release is adopted only
-  once the end-to-end tests are green with it in their manifest.
+- Industry pins the Obeya release it runs (`[obeya.release] tag`) and
+  checks its minisign signature with Obeya's own public key, a file in the
+  settings repository (`[obeya.release] key`, B1). `industry obeya create`
+  downloads, checks and unpacks it; `industry upgrade` does not move the
+  tag. A new release is adopted only once the end-to-end tests are green
+  with it in their manifest (tehas-e2e is not started).
 
 ### 2. Settings in industry
 
-Proposed, beside `[wizard]` in industry's settings (`crates/settings`):
+Beside `[wizard]` in industry's settings (`crates/settings`), as built on
+`obeya/access` and `obeya/install`:
 
 ```toml
 [obeya]
 listen = "0.0.0.0:8493"
 url = "http://obeya.tehas"     # an origin, not on any dashboard's host
 model = "…"                    # a model of industry's models.json
-pool = "main"                  # the gateway pool of its model calls
+pool = "main"                  # the millwright's pool: Obeya shares its gateway key
 attachments = true             # optional, false by default
+memory = "local"               # optional; "vipune" once its adapter is built
+
+[obeya.release]                # industry's alone; never in Obeya's config.json
+tag = "v0.1.0"                 # the release of tehas-obeya to run, vX.Y.Z
+key = "obeya-minisign.pub"     # Obeya's public key, a file in the settings repository
 
 [obeya.limits]                 # optional; defaults in the code
 messages_per_10_minutes = 30   # per person
 tokens_per_person_per_day = 2000000
 
-[factories.acme-web]
-obeya = true                   # optional, false by default
+[workshop]
+obeya = true                   # optional, false by default (A17)
 ```
 
+A factory's own `factory.toml` may set `[workshop] obeya` to override
+industry's, as `[workshop] wizard` works today. Industry has no
+`[factories.<name>]` table.
+
 A malformed value is refused and stops the command before it touches a
-factory.
+factory. Obeya needs a host of its own: industry refuses an `[obeya] url`
+on the landing site's host, a dashboard's or the wizard's, as cookies go
+by host. `memory = "vipune"` passes industry's check, but Obeya refuses it
+until its adapter is finished.
 
 ### 3. Views it pushes to tehas
 
@@ -103,19 +128,31 @@ only that way.
 
 - **The channel.** The workshop answers each factory's `/host/bridge.json`.
   Obeya serves a bridge fragment for each factory it serves
-  (`GET <[obeya] url>/bridge/<factory>.json`, with industry's key), and the
+  (`GET /bridge/<factory>.json`, with industry's key, asked on the host at
+  Obeya's own address so the key never crosses a network, B19), and the
   workshop merges it into its answer within the contract's limits (four
   menu items in all, the notes' length). If Obeya is down, slow or answers
   something malformed, its parts are left out and industry's answer is
   sent as it is: fail closed, and the dashboard never waits on Obeya.
 - **What it can push today**, with the contract as it is:
   - a **menu** item, `{"id": "obeya", "label": "Obeya", "url": "<[obeya]
-    url>/f/<factory>"}`, beside "New ticket" and "Releases";
-  - **ticket notes**, a short text and a link on a ticket's card: that a
-    ticket has a decision waiting in Obeya, or that a release plan moved
-    it, linking to the ticket's chat in Obeya;
+    url>/f/<factory>/"}`, beside "New ticket" and "Releases". Until tehas
+    has a menu item that opens a page of its own, it opens in the dock,
+    where Obeya shows "Open in a full page" (A18). tehas's branch
+    `host-bridge-page-items` adds `menu[].open = "page"`; industry sends
+    it once it vendors a tehas release with it;
+  - **ticket notes**, a short text on a ticket's card, from the ticket's
+    state only (a question waits, a run stopped). tehas refuses `http://`
+    note links, so the workshop links each note to
+    `/host/obeya/ticket/<n>` on the factory's site, which answers 303 to
+    the person's chat about the ticket, `<[obeya] url>/f/<factory>/t/<n>`
+    (A19);
   - optionally the **ticket link**, so a ticket's card opens its chat in
     Obeya, when the owner prefers that to the ticket page.
+- **Taken strictly.** The workshop polls the fragment in the background
+  and takes only the menu item labelled Obeya at its exact address and the
+  two note texts the spec names, from a fragment at most 120 s old. Obeya
+  sends notes only from a fresh read of the tickets (B8).
 - **Public by construction.** The bridge's answer is the same for every
   visitor of the dashboard, so nothing personal goes into it: no chat's
   words, no person's name, no count of one person's chats. A note says
@@ -133,8 +170,10 @@ only that way.
 
 - The person signs in through industry's GitHub sign-in, as on the ticket
   page and in the wizard. Obeya holds a session of its own, made from
-  industry's one-use hand-off, and every call it makes to industry names the
-  person, so GitHub decides what their account may do.
+  industry's one-use frame hand-off (`/auth/frame`, then `/obeya/take`),
+  kept in memory behind a host-only cookie, `obeya_session`, so a reload
+  keeps the view (A5). Every call it makes to industry names the person,
+  so GitHub decides what their account may do.
 - Obeya never sees a GitHub token. Industry's App key stays in the workshop.
 
 ### 5. Talking to industry
@@ -155,30 +194,39 @@ only that way.
 ### 6. The helpers
 
 - The chat is the ticket wizard and the ticket assistant in one place.
-  Obeya does not grow a second wizard or a second assistant: it calls the
-  wizard's service to shape and file tickets, and the assistant's turn to
-  explain a ticket and offer presses.
-- What both need from Obeya (the person's other chats, the attachments, the
-  commands) is handed to them as context, not by giving them Obeya's store.
-- Model calls go through industry's gateway, as pi's and the wizard's do.
-  Obeya holds no gateway key of its own.
+- Changed by A6: the helper's turn runs in Obeya, not in the wizard or the
+  workshop. The workshop's assistant writes ticket-chat rows every person's
+  view shares and takes no outside context, and the wizard has no service
+  API; the person's conversation must stay in the person's own store. So
+  Obeya runs the turn, with the wizard's and the assistant's rules in its
+  prompts, and tools that call industry's `/obeya/*` routes.
+- Obeya still grows no second wizard or assistant where it counts: filing
+  goes through industry's filing code (`/obeya/f/<f>/file`), and every
+  press is industry's ticket press (`/obeya/f/<f>/ticket/<n>/act`), the one
+  the ticket page makes, so the factory and the millwright see an ordinary
+  person's press.
+- Model calls go through industry's gateway, with the millwright's gateway
+  key and pool, as the wizard's do. Obeya holds no gateway key of its own.
 
 ### 7. The person's memory
 
 - Each person's chats are kept in a store of their own, keyed by their
   login, behind one interface in Obeya (`Memory`: add, search by words and
   by meaning, remove, clear).
-- The first adapter is `vipune` with a store per person. Never the team's
-  store, never yokoten.
+- The first adapter is a SQLite store of Obeya's own per person, with
+  search by words and a pure expansion for search by meaning (A7). A
+  `vipune` adapter with a store per person comes later, behind a setting.
+  Never the team's store, never yokoten.
 - Removing a chat or clearing one's history removes it from the store and
   its search index in the same step.
 
 ### 8. The look
 
 - The beesknees26 theme and the logo and logotype come from a pinned tehas
-  release, pulled by a step that writes them with a manifest naming the
-  tag, as `cargo xtask tehas pull` does in tehas-industry. Never edited by
-  hand.
+  release (v0.32.0, A20), pulled by `scripts/tehas.py`, which writes them
+  with a manifest naming the tag in the format `cargo xtask tehas pull`
+  uses in tehas-industry (B2). Never edited by hand.
+- Everything Obeya adds is named `obeya-` (A20).
 - The pages are JavaScript modules with JSDoc types checked by `tsc`, built
   on native features first (`<dialog>`, `<details>`, `inert`, the History
   API), with no framework, as the workshop's pages are.
@@ -194,6 +242,8 @@ the helper's name and how a chat finds a better chat, lives here.
 
 ## Order of work
 
+As built: steps 1 to 4 are on branches, not merged; step 5 is not started.
+
 1. This repository: the prototype, the decisions and this proposal. Then
    the spec.
 2. tehas: a menu item kind that opens a page of its own.
@@ -205,9 +255,8 @@ the helper's name and how a chat finds a better chat, lives here.
 
 ## Open
 
-- Whether Obeya is a service of its own or a part of the workshop that
-  ships from this repository as a crate. A service keeps it removable and
-  versioned on its own; a crate saves a unit and a sign-in hand-off.
-- The URL it is exposed at, and whether it is reachable outside the
-  tailnet.
-- The questions in `decisions.md`.
+- Settled for now: a service of its own (A1), at `<[obeya] url>/f/<factory>`
+  (A3), on the tailnet only, as industry's other sites are.
+- How industry installs a program released from another repository:
+  built on `obeya/install`, with the key in the settings repository (B1).
+- The rest is under "Left open" in the spec.

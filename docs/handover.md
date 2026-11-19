@@ -1,97 +1,358 @@
-# Handover: from the prototype to a plan and a build
+# Handover: the overnight build, for the owner's review
 
-Date: 2026-11-18. For the next session, a person's or an agent's, that
-plans Obeya and starts building it.
+Date: 2026-11-18, written for the owner's morning of 2026-11-19, and
+brought up to date with each round since, the last on 2026-11-19. Obeya
+was specified, built and reviewed on branches in three repositories, from
+the prototype and the assumptions A1 to A22. Every branch has an open pull
+request, and nothing is merged. This page is the
+start point: what each branch holds, the pull requests in merge order,
+what to test by hand, what blocks a first deploy, and the questions only
+the owner can answer.
 
-## Where things stand
+## In short
 
-- **Done:** a clickable prototype, agreed with the owner over several
-  sessions (`prototype/index.html`); the decisions behind it
-  (`docs/decisions.md`); a proposal for how it plugs into tehas and
-  industry (`docs/architecture.md`); and the oracle, the prototype's
-  behaviour as eleven scenarios that pass (`prototype/oracle/run.js`).
-- **Not done:** the spec, any code, any change in tehas or tehas-industry.
-- **The repository** is private, `tehas-app/tehas-obeya`. The prototype
-  started in tehas-industry and moved here; nothing of it is left there.
+- The spec (`docs/specs/2026-11-18-obeya.md`) describes Obeya as built.
+  Its "As built, for the owner to confirm" lists B1 to B19, the calls made
+  while building where the build differs from the first draft. Its "Left
+  open" is ordered by what blocks a first deploy.
+- The program (`tehas-obeya`, branch `program`) serves the pages, passes
+  the prototype's 15 scenarios against its fixture, and signs in end to end
+  against a stand-in for industry. It reads every answer of industry's
+  routes from industry's own samples.
+- Industry's side is one queue branch and a stack of six branches: the
+  release rules, settings and access, the `/obeya/*` routes, the bridge
+  merge, `industry obeya create`, the shared samples, and the milestones
+  pass with the refill.
+- tehas has one branch: a host bridge menu item that opens a page of its
+  own.
+- To deploy: review and merge the pull requests, make Obeya's signing key,
+  tag a release, pin it in the settings repository, cut an industry
+  release, and run `obeya create`. The steps are below.
+
+## The pull requests, in merge order
+
+Each has an open pull request: tehas #2499; tehas-industry #1420
+(`obeya/queue-release`) and #1421 to #1426 (the stack); tehas-obeya #1
+(`obeya-spec`), #2 (`prototype-urls`) and #3 (`program`). Merge them in
+this order. Each industry branch after the first of the stack is based on
+the one before it; once one merges, the next one's base becomes `main`.
+
+### 1. tehas: `host-bridge-page-items`
+
+Worktree `/mnt/bulk/work/wt/tehas-page-item`, base `origin/main`
+(`e5b5704a`), tip `2945b41d`, two commits.
+
+- An optional `open` on each host bridge menu item, `dock` (the default)
+  or `page`. A page item is a plain link to a new tab, with no dock and no
+  frame; any other value reads as `dock`. Still `bridge: 1`, additive:
+  schema, samples, `api/surface-1.0.txt`, `host-bridge.js`, `panels.js`,
+  the docs, the host-bridge spec and a changelog fragment.
+- `host/fun/pages.max` rises by 112 bytes (business and floor script
+  lines) and 27 (dashboard) in the same commit: a person's call.
+- Tests (the builder and reviewer): node tests 38 pass, host bridge shell
+  17 pass (1 skipped, no caddy), JSON contract 164, API 26, the byte
+  ratchet 9, surface 8, and `scripts/verify.sh --changed`. Nine install
+  tests failed in one run from a shared temp folder used by other sessions
+  and passed on their own.
+- Look at: the raise, and whether a page item should show that it opens a
+  new tab (question 3 below). Not seen in a real browser yet.
+
+### 2. tehas-industry: `obeya/queue-release`
+
+Worktree `/mnt/bulk/work/wt/ind-queue`, base `main` (`3f17dbfc`, 0.36.1),
+tip `300aeec2`, six commits. Merge it before the stack: `obeya/routes`
+and `obeya/refill` merge it in (`obeya/refill` has its tip).
+
+- `queue::release`, pure, with no clock, files or network: Auto release as
+  a port of the prototype's `autoPlan` (held to the prototype's sample and
+  to 500 generated boards), the cap of ten, epics as one, urgency (A11),
+  the board, `basis`, `place`, strays, writes, `order_after`, the roll
+  (A9), the refill and its size (A10).
+- `queue::apply` refuses to move or pin an epic while a part runs, is
+  planned or has its pull request refreshed (A13, B6). A pinned unit
+  weighs nothing under the cap (A14, B7). `order_after` keeps such a busy
+  epic at its place in the work order when an Auto release plan is
+  applied; the other epics follow the plan around it.
+- Tests: `scripts/verify.sh` passed for the reviewers; `cargo test -p
+  queue` 218 tests at `300aeec2`, the release module about 70.
+
+### 3. to 8. tehas-industry: the stack
+
+Worktree `/mnt/bulk/work/wt/ind-obeya`, each based on the one before:
+
+| # | Branch | Tip | What it adds |
+| --- | --- | --- | --- |
+| 3 | `obeya/access` | `2ad733c4` | `[obeya]` settings, fail closed; `[workshop] obeya` and its per-factory override; `INDUSTRY_OBEYA_KEY` in `init`; `ObeyaAccess`; `/auth/frame` for Obeya's origin; `/obeya/take`, `who`, `signout`, `serves`; Obeya's fixed address and door; Obeya refused on another site's host |
+| 4 | `obeya/routes` | `32fa9ee4` | the `/obeya/f/<f>/...` routes of spec section 7 (tickets, queue, releases with plan, apply and move, the ticket view, act, comment with the ask guard, file with sub-tickets, events) |
+| 5 | `obeya/bridge` | `dd293b16` | the background poll of Obeya's fragment and its strict merge into `/host/bridge.json`; `/host/obeya/ticket/<n>` 303; the landing page link; the host-bridge spec |
+| 6 | `obeya/install` | `d3024762` | `[obeya.release]` (tag and key file, B1), `release::verify_obeya`, `industry obeya create`, the unit and its drop-in, `deploy/README.md` "Obeya" |
+| 7 | `obeya/contract` | `f9eb036f` | samples of every answer Obeya is handed, in `crates/workshop/tests/samples/obeya/`; a token the tracker refuses on a write ends the person's sessions |
+| 8 | `obeya/refill` | `fc53bfcf` | the milestones pass with Obeya on (four milestones, the roll, strays, the refill, B4) and `release-target.md` "With Obeya on"; N7 withdraw and change, M1 activity; the ask guard counts only writers (B10); every millwright act told; a board move carries its basis (B9); sub-tickets filed into an epic join it with no parent, and every file answer names its `epic` (B13); `obeya/queue-release` merged in again, at its tip; the bridge poll asks Obeya on the host, at its fixed address with `Host` set to `[obeya] url`'s authority (B19, `settings::bridge`); every `/obeya/f/<f>/*` route checks the reader (B18); the ticket view's `millwright.ask.answers`, and the comment's 409 only when the comment would count (B10, B17); an ask is open only while it is the millwright's newest decision with no park after it, as `facts.rs` reads it, counting only the millwright's and the factory's own logins; the factory API reads each open pull request's preview from `tehas status --json` (`previews`, optional feature `status-previews`, the whole list dropped when one item is bad), and N3 and N6 carry `preview: {"url","state"} \| null` (A22) |
+
+- Tests: each reviewer ran `scripts/verify.sh` after their fixes (names,
+  fmt, clippy with every warning an error, every workspace test); `cargo
+  test -p industry --test it obeya::` was 25 at `obeya/install`. Browser
+  page tests skip on this machine (no Chromium). `scripts/verify.sh` ran
+  on `obeya/refill` at `caac3156` (names, format, clippy and every
+  workspace test passed), and again after each later round, by the
+  session that made it.
+- Look at: `obeya/routes` and `obeya/refill` are the large ones. If
+  reviewing six pull requests is too many, `obeya/refill` holds the whole
+  stack and can be reviewed as one, after `obeya/queue-release`.
+
+### 9. tehas-obeya: `obeya-spec` (these docs)
+
+Worktree `/mnt/bulk/work/wt/obeya-docs`, base `main` (`867eeed`). The
+spec, `docs/decisions.md` (A1 to A22, B1 to B19, C1 and C2),
+`docs/architecture.md` and this page. It already holds the changes the
+prototype and program branches made to these four files, so it describes
+the final state of all branches.
+
+When merging the next two, git reports conflicts in `docs/handover.md`
+and the spec only (checked with `git merge-tree`); `decisions.md` and
+`architecture.md` merge clean to this branch's text. Keep `main`'s side
+for the two (`git checkout --ours docs/handover.md
+docs/specs/2026-11-18-obeya.md` during the merge): it is the later text. `docs/releasing.md`, `AGENTS.md` and
+`README.md` come with the program and do not conflict.
+
+### 10. tehas-obeya: `prototype-urls`
+
+Worktree `/mnt/bulk/work/wt/obeya-proto`, tip `b5657ba`.
+
+- Every id, class, data attribute and custom property the prototype adds
+  starts with `obeya-` (A20). Every view has an address after `#`, in the
+  form the built page has under `/f/<factory>` (A4). No browser storage.
+  Markdown writes `strong`; references are links.
+- The oracle is split into `scenarios.js`, `driver-prototype.js` and
+  `run.js`, with three new scenarios for addresses, reload and back.
+- Decided on the handover's recommendation (C1, C2): a chat id that is not
+  the person's own, or names no chat, gets "Chats are one-to-one, so that
+  chat is not shared here."; "File N tickets" counts what is filed, and
+  sub-tickets filed into an epic file no parent, with a scenario of their
+  own.
+- A22: a ticket ready to merge says "#440 is ready to merge. Try it:
+  uat-470.acme.tehas" with the link when its preview is up, and only
+  "#427 is ready to merge." when it has none; the ticket view offers "Try
+  it" beside "Open the pull request". The sample `PREVIEWS` give #424,
+  #435 and #440 a preview. The news scenario checks both lines, its name
+  now "the news: comments wait for the work, and a ticket ready to merge
+  says to try it".
+- Tests: `npm test` in `prototype/oracle`, 15 of 15 scenarios.
+
+### 11. tehas-obeya: `program`
+
+Worktree `/mnt/bulk/work/wt/obeya-program`, tip `43fdc9a`. It holds
+`prototype-urls` and the branches `program-server`, `program-pages`,
+`program-slim` and `program-release`, merged in; review `program` alone.
+
+- `crates/obeya`, the binary `tehas-obeya`: config fail closed (exit 78), a
+  store per person with secure delete and a schema version, the `Memory`
+  trait with the local FTS5 adapter, sessions from industry's frame
+  hand-off, the industry client typed by industry's samples, the gateway
+  client, the helper turn and its tools, the page API, the live stream,
+  the bridge fragment and the fixture mode.
+- The pages in `crates/obeya/assets`: ES modules with JSDoc, no framework,
+  later parts loaded on first use, a byte ceiling (B3). The first view
+  preloads only its own modules and gets only the picked business rules
+  (B16). The state's `readable` turns tickets and releases into "Cannot
+  read the factory now" and turns off presses to industry (B14).
+- Filing follows the prototype's `fileDraft` and industry's answer:
+  sub-tickets filed into an epic join it with no parent, the press counts
+  only what it files, the note says "filed 3 sub-tickets of epic #415
+  (...)", and the chat is then about the epic (B13, C2). A chat id that
+  is not the person's gets the one sentence of C1.
+- Industry's checks: the millwright's options show only where the
+  person's comment would count (B17), and industry's 403 for a person who
+  cannot read the factory is shown as that, with the kept standing dropped
+  (B18). The industry samples are from `fc53bfcf`, the tip of
+  `obeya/refill`.
+- A22 as the prototype has it: each read of industry's tickets, on its
+  stream hints and on a page's reads, tells a ticket that reached the
+  ready stage in each chat about it, with the link when its preview
+  serves, and a preview that comes up later once per address. The pure
+  rules are in `decide.rs` (`try_it`, `web_host`, `ready_said`,
+  `previews_up`, `told_since_ready`, `tell_try`). The link is industry's
+  address only, `http` or `https` as reported; anything else is no link.
+  Status lines are now plain words, as in the prototype. The fixture
+  gives #424, #435 and #440 the prototype's previews.
+- `scripts/tehas.py` and `vendor/tehas/` at v0.32.0 (B2).
+- `.github/workflows/check.yml` (the gate) and `release.yml` (signed
+  tarballs for x86_64 and aarch64), `docs/releasing.md`.
+- The oracle's built driver (`npm run test:built`), the sign-in check, and
+  `npm run test:browser` in headless Chromium.
+- Tests, run on `43fdc9a`: `cargo fmt --check` ok, `cargo clippy
+  --all-targets -D warnings` ok, `cargo test` 149 pass, `node
+  --test` 46 pass with the `pages.max` ratchet, tsc strict ok, the
+  prototype oracle 15 of 15, the built oracle 15 of 15 and every sign-in
+  check, and `npm run test:browser` in headless Chromium (named in
+  `OBEYA_BROWSER`) all passed.
+- Look at: `src/plain.rs`,
+  which rewords industry's sentences.
+
+## What to test by hand
+
+In the fixture, before any deploy:
+
+1. `cargo run -- serve --fixture --state /tmp/obeya-fixture --listen
+   0.0.0.0:8766` in the `program` worktree, then open
+   `http://<host>:8766/f/acme-web/` from a laptop and from a phone.
+2. Open a chat, a ticket's view, Milestones, Commands, each "View all" and
+   a search. Copy each address into a new tab, reload, and use back and
+   forward: each lands on the same view.
+3. On Milestones, drag a ticket, then run Auto release and apply it. A
+   ticket being built does not move, and its epic stays whole.
+4. Draft a ticket with the helper, split it into sub-tickets and file it.
+   Then draft one that the helper relates to an epic, say yes, and file
+   it: the press counts only the sub-tickets, they join the epic after
+   its other tickets, no parent is filed, and the chat then says "View
+   epic".
+5. Open #435: the millwright's ask shows in the chat and the ticket view,
+   and the ticket view offers "Try it". Open #440's chat and wait about 40
+   seconds: it comes to the top, unread, with "#440 is ready to merge.
+   Try it: uat-470.acme.tehas"; #427's chat says only "#427 is ready to
+   merge.".
+   Remove that chat with "Add to logbook": it asks whether to post it as
+   the answer.
+6. Remove a chat and search for a word from it: nothing comes back.
+7. Compare each view with `prototype/index.html` by eye, at 390 px wide
+   and on a wide screen.
+
+On a test factory, after the first deploy:
+
+1. The factory's dashboard menu shows Obeya. In the dock it shows "Open in
+   a full page"; the full page asks you to sign in through the pop-up.
+2. A ticket note on the dashboard links through `/host/obeya/ticket/<n>`
+   to your chat about it.
+3. Approve a ticket in Obeya; the ticket page and the millwright see an
+   ordinary press by you.
+4. Sign out in one window; another window stops hearing news.
+5. Stop industry for a minute: your chats stay readable, the factory's
+   tickets show as unreadable and presses are refused.
+6. `sudo industry obeya create` with the key file removed from the
+   settings: it stops with 78 before touching anything.
+7. When a release completes, the next release is refilled once, and the
+   chats about the moved tickets say so.
+8. Once tehas ships page items and industry pulls them: the menu item
+   opens Obeya in a new tab.
+
+## Before a first deploy, in order
+
+1. Review and merge the pull requests above, in order.
+2. Make Obeya's minisign key pair and store it in tehas-obeya's settings
+   on GitHub: the secret `OBEYA_MINISIGN_SECRET_KEY` and the variable
+   `OBEYA_MINISIGN_PUBLIC_KEY` (`docs/releasing.md`, "The owner's one-time
+   steps"). The gate and the release workflow have never run on GitHub, so
+   watch the first run.
+3. Install industry's GitHub App on tehas-obeya while the repository is
+   private, so `obeya create` can read its releases.
+4. Tag tehas-obeya `v0.1.0` (the crate's version) and let the workflow
+   publish the signed tarballs.
+5. In the settings repository: commit `obeya-minisign.pub`, add `[obeya]`
+   (`listen`, `url` on `obeya.<suffix>`, `model`, `pool`), `[obeya.release]`
+   with `tag = "v0.1.0"` and `key = "obeya-minisign.pub"`, and `[workshop]
+   obeya = true` (or per factory in `factory.toml`). Leave `memory` at
+   `local`.
+6. Cut an industry release that holds the stack, upgrade the host, then
+   `sudo industry init`, `sudo industry workshop create`, `sudo industry
+   obeya create` (tehas-industry `deploy/README.md`, "Obeya").
+7. Test by hand, as above.
+8. After the merge, run `crates/obeya/tests/industry-samples/refresh.sh` in
+   tehas-obeya against industry's `main`, so the samples' `MANIFEST` names
+   a commit on `main` (today it names `fc53bfcf`, the tip of
+   `obeya/refill`).
+
+Not needed for a first deploy: the tehas page item (the dock works,
+A18), tehas-e2e, the `vipune` adapter, a gateway key of Obeya's own.
+
+## Questions only the owner can answer
+
+Each with a recommendation. Filing sub-tickets into an existing epic was a
+question here; rule 1 settles it as the prototype's `fileDraft` has it, and
+industry and Obeya now file that way (B13).
+
+1. **A chat id from a shared command.** Decided on the handover's
+   recommendation, 2026-11-19 (decisions C1): the spec's words stay, and
+   the prototype and its scenario now say "Chats are one-to-one, so that
+   chat is not shared here." for any id not the person's own.
+2. **The pages' size.** Decided on 2026-11-19: the first view's 96432
+   bytes of script and 48043 of style are accepted, with the four ceiling
+   raises. The ceiling in `assets/pages.max` keeps it from growing. A
+   fifth raise waits for your word: 412 bytes of script for the first view
+   (to 96844) and 17 to 86 bytes for five later parts, for the build to
+   match C1 and C2 and to offer the millwright's options only to a person
+   whose comment would count (B17). A sixth too: 1132 bytes of script for
+   the first view (to 97976) and 246 for the ticket view, for A22's link
+   and "Try it". *Recommendation:* confirm both; each byte is behaviour
+   the prototype or industry now has.
+3. **tehas's page item.** It raises tehas's byte ceilings by 112 and 27
+   bytes, shows no mark that it opens a new tab, and adds no feature word.
+   *Recommendation:* merge as it is. A feature word cannot be taken back
+   within 1.x and nothing needs it; a mark can come later.
+4. **Obeya's release key in the settings repository** (B1), not vendored
+   into industry. *Recommendation:* keep it. The settings repository is
+   already trusted with everything, and a new key is then a commit, not an
+   industry release.
+5. **The assumptions A1 to A22 and the calls B1 to B19.** *Recommendation:*
+   read A1 (a service of its own), A7 (memory), A8 (the words for
+   releases) and A10 (the refill's size) first, as they shape the most.
+   A changed one changes the spec, the decisions and, where it shows, the
+   prototype and its scenarios in one pull request.
+6. **Millwright words industry cannot tell yet** ("assigned this to be
+   worked on", "put a hold on this" and others, spec section 11).
+   *Recommendation:* ask the millwright to write a marker on each of those
+   acts; until then Obeya leaves them out rather than guess.
+
+## What is not done
+
+The spec's "Left open" has the whole list. The ones most likely to matter
+first:
+
+- Obeya still refuses `memory = "vipune"`, though its adapter now sends
+  its words on standard input.
+- Obeya does not call industry's withdraw, change or activity routes yet.
+- A22 (a ticket ready to merge tells the link to try it) is built in the
+  prototype, industry and the program, but a real factory shows no link
+  yet: tehas does not report previews to programs. The ask for tehas, as
+  a plain host feature, not filed yet: `tehas status --json` lists each
+  open pull request's preview as `previews: [{"number", "state", "url"}]`,
+  `url` only while it serves, under the feature word `status-previews`.
+  Until then the line says only "ready to merge".
+- The ticket wizard, ticket state and release target specs in
+  tehas-industry are updated for Obeya on the branch `obeya/specs`
+  (worktree `/mnt/bulk/work/wt/ind-specs`, based on `main`), which has no
+  pull request yet. tehas-e2e is not started.
 
 ## Read first, in this order
 
 1. `AGENTS.md`: the rules here.
-2. The prototype, in a browser. Click through it with the oracle's
-   scenarios beside you; each names a behaviour.
-3. `docs/decisions.md`: every decision and the open questions.
-4. `docs/architecture.md`: the pieces, the settings, the routes, the host
-   bridge, the order of work.
-5. In tehas-industry (`tehas-app/tehas-industry`), the specs Obeya builds on
-   and changes:
-   - `docs/specs/2026-11-06-ticket-wizard.md`: the wizard Obeya's chat
-     uses for new tickets. Obeya changes its "File it on GitHub" to "File
-     the ticket", adds the split into sub-tickets, and adds a ticket to an
-     epic's release.
-   - `docs/specs/2026-11-05-ticket-state.md`: the ticket page, its
-     assistant, its progress line, and release naming.
-   - `docs/specs/2026-11-12-release-target.md`: releases as the target.
-     Obeya changes it: epics ship as one, a fixed backlog release, a cap of
-     ten in current and next, the refill of the next release.
-   - `docs/specs/2026-11-08-host-bridge.md`: how industry pushes views to a
-     factory's dashboard; Obeya pushes its own the same way.
-   - `docs/specs/2026-10-29-millwright-chat.md`: the chat page Obeya's
-     conversation follows (lines, streams, presence).
-   - `docs/specs/2026-11-02-millwright-brainstorm.md` and
-     `docs/specs/2026-11-17-yokoten-knowledge.md`: `vipune` and yokoten,
-     for the per-person memory.
-6. In tehas-industry's code: `crates/workshop/src/` (`assistant.rs`,
-   `assistant.md`, `ticket_chat.rs`, `attach.rs`, `markdown.rs`,
-   `milestones.rs`, `wizard_api.rs`, `session.rs`), `crates/wizard/`,
-   `crates/queue/src/` (`order.rs`, `milestone.rs`, `epic.rs`, `pick.rs`),
-   `crates/settings/src/lib.rs` (the `[wizard]` table, the pattern for
-   `[obeya]`), and `AGENTS.md` (its gate, its rules).
-7. In tehas (`tehas-app/tehas`): `host/docs/api.md` ("The host bridge",
-   `tehas panel`, `tehas host-message`) and `host/fun/` (the beesknees26
-   theme, `business.css`, `favicon.svg`, `tehas-logotype.svg`).
-
-## A planning session
-
-1. Settle the open questions in `docs/decisions.md` with the owner, one at
-   a time, each with a recommendation. The ones that block the spec:
-   - a service of its own, or a part of the workshop shipped from here as a
-     crate (`docs/architecture.md`, "Open");
-   - the per-person memory: `vipune` with a store per login, or a store of
-     Obeya's own; where it lives, how long it keeps chats;
-   - "current" or "live" for the latest released minor (the ticket state
-     spec and Obeya disagree);
-   - the URL Obeya is exposed at.
-2. Write the spec, `docs/specs/2026-11-18-obeya.md`, in tehas-industry's
-   spec style: why, decided by the owner, goals, non-goals, anti-goals,
-   how it works, order of work, left open. It names the oracle and lists
-   what it changes in the other specs.
-3. List the asks of other repositories as issues there, each standing on
-   its own: in tehas, a menu item that opens a page of its own; in
-   tehas-industry, `[obeya]` settings, the unit, the key, the routes, the
-   bridge merge, the release rules in `queue`.
-4. Break the build into pull requests in the order below, each with the
-   oracle scenarios it makes pass.
-
-## The build, in order
-
-From `docs/architecture.md`, "Order of work":
-
-1. tehas: a menu item kind that opens a page of its own.
-2. tehas-industry: `[obeya]` settings (fail closed), `industry obeya
-   create` and its unit, `INDUSTRY_OBEYA_KEY`, the routes Obeya needs, the
-   merge of Obeya's bridge fragment (designed, not built yet: a separate
-   check), the release rules in `queue` with their tests.
-3. Here: the program; the pages, built from the prototype's parts and
-   checked with the oracle's scenarios; the sign-in hand-off; the
-   per-person memory adapter; commands; attachments behind their setting.
-4. tehas-e2e: Obeya in the manifest and a run that opens it on a factory.
+2. The prototype, in a browser, with the oracle's scenarios
+   (`prototype/oracle/scenarios.js`) beside you; each names a behaviour.
+3. `docs/decisions.md`: every decision, the assumptions and the open
+   questions.
+4. `docs/specs/2026-11-18-obeya.md`: the spec, as built.
+5. `docs/architecture.md`: the pieces, the settings, the host bridge.
+6. `docs/releasing.md` (with the program): how a release is made.
+7. In tehas-industry: `deploy/README.md` ("Obeya"),
+   `docs/specs/2026-11-12-release-target.md` ("With Obeya on"),
+   `docs/specs/2026-11-08-host-bridge.md`, and the samples' README in
+   `crates/workshop/tests/samples/obeya/`.
+8. In tehas: `host/docs/api.md` ("The host bridge") on the page item
+   branch.
 
 ## Working here
 
 - Dev servers bind to `0.0.0.0` so the owner can open them over the LAN.
-  The prototype is usually served on port 8765.
-- Every pull request: the oracle passes; a behaviour change updates the
-  prototype, its scenario and `docs/decisions.md` together.
+  The prototype is usually served on port 8765, the fixture on 8766.
+- The URL always names the view on screen. The prototype does this for
+  every view with the route after `#` (`index.html#/t/431?view=ticket`);
+  the build has the same route under `/f/<factory>`. The spec lists the
+  URL of each view (section 3), and `docs/decisions.md` maps the two
+  forms.
+- Every pull request: `cargo fmt --check`, clippy with `-D warnings`,
+  `cargo test`, `node --test` and the tsc check in `crates/obeya/assets`,
+  and the oracle on both drivers (`npm test` and `npm run test:built` in
+  `prototype/oracle`). A behaviour change updates the prototype, its
+  scenario and `docs/decisions.md` together.
 - Nothing merges on its own; the owner merges, tags and deploys.
 
 ## The owner's preferences, seen in these sessions

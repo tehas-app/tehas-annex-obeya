@@ -1,21 +1,24 @@
 # Obeya: decisions so far
 
 Date: 2026-11-18. Status: notes from the mockup sessions with the owner, the
-input for the spec. Prototype: `prototype/index.html`.
+input for the spec (`docs/specs/2026-11-18-obeya.md`). Prototype:
+`prototype/index.html`. The open questions were settled for now by
+assumptions, listed under "Assumed, for the owner to confirm" at the end.
 
 ## What it is
 
 - The name: **Tehas obeya**. The top bar has the brand as the factory
   dashboard's header does: the tehas logo (`favicon.svg`), the logotype
   (`tehas-logotype.svg`) and "OBEYA" as the product tag in small capitals.
-  The page title is "Tehas obeya". The logotype is not in industry's
-  vendored tehas files yet (pinned at v0.30.0): it comes in with the next
-  `cargo xtask tehas pull` of a release that has it, never by hand.
+  The page title is "Tehas obeya". Obeya vendors the tehas files itself,
+  by a pull step with a manifest, pinned at v0.32.0, the newest stable
+  release with the logotype (assumed, A20); never by hand.
   Obeya is the Toyota "big room" where people see how the
   work stands, talk it through and decide where it goes. It sits beside
   yokoten, from the same vocabulary.
-- A new page on a factory, `/factory/<name>/obeya`: a chat-focused place
-  where a person sits in and works.
+- A page per factory at `<[obeya] url>/f/<factory>/` (assumed, A3): a
+  chat-focused place where a person sits in and works. Every view on it has
+  a URL of its own (the owner's rule; the list is in the spec, A4).
 - The chat is the ticket wizard and the ticket assistant in one place, not
   the millwright. With no ticket picked it is the wizard; with a ticket or an
   epic picked it is the assistant.
@@ -35,6 +38,10 @@ input for the spec. Prototype: `prototype/index.html`.
   recently opened tickets belong to one GitHub login.
 - **Chats are one-to-one,** between a person and their helper. No one else
   reads them, the helper included when it works in another person's chat.
+  A chat id that is not the person's own, one a shared command shows
+  included, gets "Chats are one-to-one, so that chat is not shared here."
+  The same words go for an id that names no chat, so they never say whose
+  a chat is or whether it exists (C1).
 - **A person's helpers share that person's memory.** Every helper working
   in one person's chats can read and search all of that person's chats,
   not only the one it is in. The chats are kept in a memory store per
@@ -109,9 +116,14 @@ input for the spec. Prototype: `prototype/index.html`.
 - Splits an idea bigger than one piece of work into sub-tickets
   automatically. A problem stays one ticket. The person can untick a
   sub-ticket or keep it as one ticket.
-- Nothing is filed until the person presses "File N tickets on GitHub"
-  (the wizard spec's anti-goal holds). One press files the parent and every
-  ticked sub-ticket, linked as sub-issues.
+- Nothing is filed until the person presses "File N tickets" (the wizard
+  spec's anti-goal holds). One press files the parent and every
+  ticked sub-ticket, linked as sub-issues. Into an existing epic, the
+  sub-tickets join the epic as its parts and no parent is filed, as the
+  prototype's `fileDraft` has it (B13).
+- N is the number of issues the press files (C2): the parent and the
+  ticked sub-tickets for a new idea, only the ticked sub-tickets when they
+  join an epic. A press that files one issue reads "File the ticket".
 
 ## The assistant
 
@@ -149,8 +161,8 @@ input for the spec. Prototype: `prototype/index.html`.
   than the room goes only to a release with nothing else in it. The planner
   is a pure function with its own tests (AGENTS.md rule 4).
 - **Refilling the next release.** When a release is completed and the next
-  release holds nothing, the assistant fills the next release from the
-  backlog with 1 to 10 tickets, by the same rules as Auto release: urgent
+  release holds nothing, the factory fills the next release from the
+  backlog (as built, industry's milestones pass does it as the App, B4) with 1 to 10 tickets, by the same rules as Auto release: urgent
   first, then the work in order, epics whole. It does this only when no person has explicitly
   chosen tickets for the next release. A ticket counts as chosen when a
   person put it there (a drag, the release picker, Auto release applied by a
@@ -204,7 +216,7 @@ input for the spec. Prototype: `prototype/index.html`.
   at once: nothing removed turns up in a search or in a helper's answer
   afterwards.
 - Chats can be pinned (up to five) and removed. Removing says the chat is
-  not on GitHub or in a logbook; a ticket chat can be added to its logbook
+  not on the tracker or in a logbook; a ticket chat can be added to its logbook
   first.
 - The account menu: sign out, and clear one's own history, confirmed
   separately.
@@ -213,7 +225,7 @@ input for the spec. Prototype: `prototype/index.html`.
   again, approve, answer, open the pull request), move to the front, and its
   release. The Milestones board sets order and releases too.
 - The chat's header opens the whole ticket: text, progress, comments, and a
-  link to the issue on GitHub. Epics wear a marker wherever they are listed.
+  link to open the issue. Epics wear a marker wherever they are listed.
 - No back arrow: earlier chats are in the side's Chats list, as in other
   chat apps. Each chat opened is still a history step, so the browser's
   back works.
@@ -223,24 +235,228 @@ input for the spec. Prototype: `prototype/index.html`.
 - Motion, beyond the theme's busy signs: the reminder shake and the pin's
   flight to Pinned chats, both off where motion is reduced.
 
-## Open questions
+## Addresses and names in the prototype
 
-- The per-person memory: vipune with a store per login, or a store of the
-  workshop's own? Where it lives, how long it keeps chats, and how the
-  helpers search it (the wizard and millwright specs left vipune's host and
-  store open too).
+Decided on 2026-11-18, with A4 and A20, and made in the prototype and the
+oracle in the same pull request (AGENTS.md rule 1).
 
-- The ticket state spec calls the latest released minor "current" (it
-  takes the patches); the console calls it "live" and "current" the one
-  being worked on. One set of words has to win.
+- **Every view has an address.** The prototype reads it on load and on
+  back or forward, and writes it with the History API: a new view pushes a
+  step, a change within one (sorting, filtering, typing a search, closing a
+  dialog, proposing a plan) replaces the step it is on. A reload lands on
+  the same view.
+- **The prototype carries the route after `#`.** It is one static file,
+  served by any static server (`python3 -m http.server`), which knows no
+  paths of the page's own. What follows the `#` is exactly what the built
+  page has after its base, `/f/<factory>`:
 
-- Refilling the next release: within 1 to 10, what decides the size (the
-  last release's size, the factory's pace, a setting)? Who is told, and
-  where: a note in a chat, an item under Needs you, or both?
-- The release target spec makes a later milestone the next one in turn;
-  with a fixed backlog release, how is the new backlog named when the old
-  one becomes next?
-- Where chats, pins, anchors and recent tickets are stored per login, and
-  for how long.
-- What makes a ticket urgent beyond a problem, a paused run or a wait on a
-  person: a label?
+  | Prototype | Built |
+  | --- | --- |
+  | `index.html#/` | `/f/<f>/` |
+  | `index.html#/c/<cid>` | `/f/<f>/c/<cid>` |
+  | `index.html#/t/<n>?view=ticket` | `/f/<f>/t/<n>?view=ticket` |
+  | `index.html#/?view=milestones&plan=auto` | `/f/<f>/?view=milestones&plan=auto` |
+  | `index.html#/?list=stage&stage=review&sort=at&dir=desc` | `/f/<f>/?list=stage&stage=review&sort=at&dir=desc` |
+  | `index.html#/?q=slow` | `/f/<f>/?q=slow` |
+  | `index.html#/t/<n>#m-<seq>` | `/f/<f>/t/<n>#m-<seq>` |
+
+- **A ticket's or an epic's chat is named by its number,** `/t/<n>`, from
+  wherever it is opened; `/c/<cid>` of such a chat is rewritten to it. A
+  chat of one's own without a ticket is `/c/<cid>`. A new chat is the base
+  until its first words name it, and then becomes `/c/<cid>`.
+- **Search words are in the address only while their results show.**
+  A click outside folds the results and takes `?q=` out; back in the box,
+  they show again and the words come back. A search's "View all" is
+  `?list=search&in=tickets|chats&q=<words>`.
+- **A chat the address names but the person does not have** shows "This
+  chat is not here." with a link to a new chat. Unknown keys and values
+  drop out of the address.
+- **Anchors and recently opened tickets** are in an object in the page
+  that stands in for the person's store on the server, never in browser
+  storage. The prototype has no server, so a reload starts it afresh, as
+  it starts the sample world; the seeded chats keep fixed ids, so their
+  addresses hold across a reload. A chat made after loading is gone after
+  a reload, as on a server that restarted, and its address then says so.
+- **Every class, id, data attribute and custom property the prototype adds
+  starts with `obeya-`**, as the spec's table says. `topbar`, `mark`,
+  `panel`, `panel-head`, `foot` and `slim` keep their names, to wear the
+  vendored business rules, as do the theme's tokens and the logo's own
+  `bit-column` drawing. Bold in Markdown is `strong`, and nothing inside
+  inline code is formatted. Ticket and chat references, in a person's
+  words and in the helper's, are links to their addresses. Chat ids always hold a letter, and new ticket
+  numbers skip the ones the sample already has.
+
+## Open questions, assumed for now
+
+Each was settled by an assumption below, for the owner to confirm.
+
+- The per-person memory: a store of Obeya's own per login first, `vipune`
+  later behind a setting; chats kept until the person removes them
+  (A7).
+- "Current" or "live" for the latest released minor: Obeya's words, mapped
+  onto industry's milestones (A8).
+- The refill's size and who is told (A10).
+- The new backlog's name when a release completes: it keeps its name and
+  is retitled one minor up (A9).
+- Where chats, pins, anchors and recent tickets are stored: in the
+  person's store on Obeya's server, never in browser storage (A4, A7).
+- What makes a ticket urgent (A11).
+
+## Assumed, for the owner to confirm
+
+Made on 2026-11-18 while the owner was away, from the code, the documents
+and the prototype. The spec gives the reason for each.
+
+- A1. Obeya is a service of its own, run by industry as the wizard is:
+  `tehas-obeya serve --config --state --secrets`, exit codes 0/1/64/78.
+- A2. Rust on industry's stack, with no dependency on industry's private
+  crates.
+- A3. The address is `<[obeya] url>/f/<factory>/...`.
+- A4. Every view has a URL: `/f/<f>/`, `/c/<cid>`, `/t/<n>`, `#m-<seq>`,
+  `?view=ticket|milestones|commands`, `?list=…`, `?q=…`. Anchors and recent
+  tickets move to the person's store on the server.
+- A5. Sign-in by industry's frame hand-off, then Obeya's own session in a
+  host-only cookie, `obeya_session`.
+- A6. The helper runs in Obeya, through industry's gateway, with tools
+  that call industry's `/obeya/*` routes. Every press is industry's ticket
+  press, the one the ticket page makes.
+- A7. Memory behind one interface; first a SQLite store per login with
+  word and related search; `vipune` later behind a setting. Chats are kept
+  until removed.
+- A8. Words: live, current, next, backlog. Obeya's live is industry's
+  current, Obeya's current is industry's next, Obeya's next is the first
+  later milestone, the backlog the last one.
+- A9. When a release completes, the old next becomes current, the backlog
+  keeps its name and moves one minor up, and a fresh next is made.
+- A10. The refill takes as many tickets as the completed release shipped,
+  1 to 10, and is told as a note in the chats about the tickets it moved.
+- A11. Urgent: a problem, a paused or stopped run, a wait on a person other
+  than approval, or the label `urgent`. Waiting for approval alone is not
+  urgent.
+- A12. Approve is start.
+- A13. Work in progress is frozen in industry's queue rules too, for a
+  ticket and its whole epic, so the millwright's moves keep it as well.
+- A14. A millwright pin still ranks first; Obeya shows it as "Pinned to the
+  front" and does not count it against the cap.
+- A15. A comment on a ticket with an open millwright ask counts as its
+  answer; Obeya says so and offers the ask's choices.
+- A16. Millwright actions are shown in the chats, recognised by its
+  markers, never by login. Obeya never hides or reverses them.
+- A17. The switch per factory is `[workshop] obeya = true`, overridable in
+  a factory's own settings, as the wizard's is.
+- A18. Until tehas has menu items that open a page of their own, the Obeya
+  item opens in the dock, which shows "Open in a full page".
+- A19. Bridge notes link through the workshop to `/f/<f>/t/<n>`, and come
+  from ticket state only.
+- A20. The look: vendored tehas files at v0.32.0; `obeya-` in front of
+  every class, id, data attribute and custom property Obeya adds; the
+  prototype and the oracle renamed in the same pull request; cascade
+  layers.
+- A21. Markdown: one pure module, escaped first, nothing formatted inside
+  inline code, bold as `strong`, ticket and chat references as links.
+
+- A22. When a ticket reaches the ready stage ("Ready to merge"), its chats
+  get one line with the link to try it, when the factory's preview of the
+  pull request is up; with no preview reported, the line has no link.
+  Decided by the owner, 2026-11-19. The prototype has it: its sample
+  tickets carry the preview of their pull request, the sample news moves
+  #440 to ready with its preview up and #427 with none, so both lines
+  show, and the ticket view offers "Try it" beside "Open the pull
+  request". The scenario "the news: comments wait for the work, and a
+  ticket ready to merge says to try it" checks it. A preview that comes up
+  later, and telling each address once, are the spec's and not shown in
+  the prototype. Built: industry gives N3 and N6 `preview: {"url",
+  "state"} | null` from `tehas status --json`'s `previews` through the
+  factory API (`obeya/refill`, `fc53bfcf`), and the program tells it as
+  the spec says, with the pure decisions in `decide.rs` and the
+  prototype's scenario passing against the built pages. A preview counts
+  as up only while its state is `serving` and its address is plain `http`
+  or `https`. On a real factory the link waits for tehas to report
+  previews in `tehas status --json`, an ask not filed yet; until then the
+  line says only "#431 is ready to merge."
+
+## As built, for the owner to confirm
+
+Calls made while building on 2026-11-18, where the build differs from the
+spec's first draft or settles what it left loose. The spec's "As built"
+gives the reason for each.
+
+- B1. Obeya's release is checked with a public key kept in the settings
+  repository (`[obeya.release] key`), not vendored into industry.
+- B2. `build.rs` puts the pages into the binary, and `scripts/tehas.py`
+  pulls the vendored tehas files. No `cargo xtask`.
+- B3. The pages are over the budget of 40 KB of script and 30 KB of style
+  for the first view: 97976 and 48043 bytes, with the later parts loaded on
+  first use and a ceiling in `assets/pages.max` that only a person raises.
+  The owner accepted 96432 and 48043 on 2026-11-19, with the four raises.
+  A fifth raise, 412 bytes of script, waits for the owner: the build
+  matching C1, C2 and B17. A sixth waits too: 1132 bytes of script for
+  the first view and 246 for the ticket view, for A22.
+- B4. The refill is done by industry's milestones pass, as the App, once
+  per completed release; the millwright's chat gets a note, and Obeya
+  tells it in the chats about the tickets that moved.
+- B5. Obeya does not call industry's ticket withdraw, change or the
+  millwright's activity yet, though industry serves them.
+- B6. Industry's queue freezes an epic while a part runs, is planned or
+  has its change refreshed; a loose ticket only while it runs or is
+  planned, as before.
+- B7. A pinned unit weighs nothing under the cap of ten.
+- B8. Ticket notes on the factory's dashboard go out only from a fresh read
+  of the tickets, and industry takes only the menu item and the two note
+  texts the spec names.
+- B9. A move on the board names the board it was made on, and is refused
+  when the board changed; a move with no place goes to the end of the
+  release.
+- B10. A comment counts as the answer to a millwright's ask only from
+  someone who may write to the repository. Industry asks first only for
+  such a comment; where the tracker cannot tell, the comment counts, so
+  the person is asked.
+- B11. A chat added to a ticket's logbook keeps its newest lines that fit
+  in one comment, and says the earlier ones are left out.
+- B12. A hold the helper proposes shows its reason on the button.
+- B13. Sub-tickets filed into an existing epic join it, with no parent of
+  their own. This was open; rule 1 decides it, as the prototype's
+  `fileDraft` adds them to the epic's parts.
+- B14. The page state says whether the factory can be read; when it
+  cannot, tickets and releases say so and presses to industry are off,
+  while chats and a failed line's Try again stay usable.
+- B15. A ticket frozen only by its epic keeps every press but hold,
+  release, moves and move to the front.
+- B16. The first view fetches only itself: its own modules, the picked
+  business rules, and each part's stylesheet by its hashed name.
+- B17. The millwright's options are offered only to a person whose comment
+  would answer the ask; industry's ticket view says so for each person.
+  To anyone else the question shows with no presses.
+- B18. Industry checks on every factory route that the person may read
+  the factory, and refuses with 403 otherwise. Obeya shows that as not
+  being allowed to read the factory and asks again on the next read.
+- B19. The workshop asks Obeya for its bridge fragment on the host, at
+  Obeya's own address, so Obeya's key never crosses a network.
+
+## Decided on the handover's recommendation
+
+The owner's go-ahead on 2026-11-19 was to act on the handover's
+recommendations. Each of these is decided on the handover's
+recommendation, 2026-11-19, and the prototype and its scenarios changed
+with it.
+
+- C1. A chat id that is not the person's own, one a shared command shows
+  included, gets "Chats are one-to-one, so that chat is not shared here."
+  An id that names no chat gets the same words, so they never say whose a
+  chat is or whether it exists. The prototype named the other person; it
+  now says what the spec and the build say.
+- C2. "File N tickets" counts the issues the press files. Sub-tickets that
+  join an existing epic file no parent, so N is the ticked sub-tickets; a
+  new idea with sub-tickets files its parent too; one issue reads "File
+  the ticket". The prototype counted a parent it did not file, and filed
+  one beside the epic; it now files only the sub-tickets, and the chat is
+  about the epic.
+
+The built Obeya follows both in the same round: its reply to such a chat id
+is the sentence alone, its filing press counts what it files, and a chat
+whose sub-tickets joined an epic is about the epic.
+
+## Open, for the owner
+
+Found while building; each needs the owner's word. The handover gives a
+recommendation for each. None is open here now.
