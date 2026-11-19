@@ -9,8 +9,10 @@ export function mount(host, { emit }) {
   /** @param {MouseEvent} e */
   const outside = (e) => { if (!res.hidden && !host.contains(/** @type {Node} */ (e.target))) emit("fold"); };
   doc.addEventListener("click", outside);
-  /** @param {string} title @param {any[]} hits @param {string} kind @param {(h: any) => void} go */
-  const group = (title, hits, kind, go) => {
+  /** @param {any} x */
+  const go = (x) => x.n ? emit("open-ticket", { n: x.n }) : emit("open-at", { cid: x.cid, seq: x.seq });
+  /** @param {{ title: string, hits: any[], kind: string }} g */
+  const group = ({ title, hits, kind }) => {
     if (!hits.length) return;
     const h = el("div", "obeya-res-head", title);
     h.append(el("span", null, String(hits.length)));
@@ -36,8 +38,7 @@ export function mount(host, { emit }) {
       if (!m.open) return;
       if (m.searching) return res.append(el("p", "obeya-searching", "Searching…"));
       if (!m.tickets.length && !m.messages.length) return res.append(el("p", "obeya-res-none", "Nothing found for “" + m.q + "”. Try another word."));
-      group("Tickets", m.tickets, "tickets", (x) => emit("open-ticket", { n: x.n }));
-      group("In your chats", m.messages, "chats", (x) => emit("open-at", { cid: x.cid, seq: x.seq }));
+      m.groups.forEach(group);
     },
     unmount() { doc.removeEventListener("click", outside); },
   };

@@ -68,6 +68,15 @@ test("search: marks the match, and names the release and the chat", () => {
   assert.match(m.messages[0].where, /^@alice in #421 Dark mode/);
 });
 
+test("search: one's own chats list above the tickets, exact ones first in each", () => {
+  const T = (n, related) => ({ kind: "ticket", n, title: "Wizard " + n, stage: "queue", release: "backlog", related });
+  const M = (seq, related) => ({ kind: "message", cid: "sb9x4tk3q", seq, title: "Search box for tickets", who: "person", snippet: "the wizard", at: NOW, related });
+  const m = search(state({ q: "wizard", hits: { tickets: [T(1, true), T(2, false)], messages: [M(1, true), M(2, false)] } }), {}, NOW);
+  assert.deepEqual(m.groups.map((g) => [g.title, g.kind]), [["In your chats", "chats"], ["Tickets", "tickets"]]);
+  assert.deepEqual(m.groups[0].hits.map((x) => [x.seq, x.related]), [[2, false], [1, true]]);
+  assert.deepEqual(m.groups[1].hits.map((x) => [x.n, x.related]), [[2, false], [1, true]]);
+});
+
 test("composer: commands with their source, and only one's own chats", () => {
   const m = composer(state());
   assert.equal(m.placeholder, "Tell me what you need, in your own words");

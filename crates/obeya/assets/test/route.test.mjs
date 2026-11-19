@@ -22,6 +22,12 @@ test("unknown keys and values drop out", () => {
   assert.equal(round("/t/0431"), "/c/");
 });
 
+test("a search's list without a group names one's chats", () => {
+  assert.equal(parse("/?list=search&q=track").list?.in, "chats");
+  assert.equal(parse("/?list=search&in=tickets&q=track").list?.in, "tickets");
+  assert.equal(parse("/?list=search&in=nope&q=track").list?.in, "chats");
+});
+
 test("search words and filters are encoded", () => {
   assert.equal(round("/?q=dark%20mode"), "/?q=dark%20mode");
   assert.equal(parse("/?q=a+b").q, "a b");
