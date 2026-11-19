@@ -3,8 +3,8 @@
 Date: 2026-11-18. Status: proposal for the owner, with the decisions in
 `decisions.md` and the details in `specs/2026-11-18-obeya.md`. Built on
 branches in tehas, tehas-industry and here, none merged yet
-(`handover.md`). Where an assumption (A1 to A21) or a call made while
-building (B1 to B16, both in `decisions.md`) changed this page, it is
+(`handover.md`). Where an assumption (A1 to A22) or a call made while
+building (B1 to B19, both in `decisions.md`) changed this page, it is
 named.
 
 Obeya is a pluggable piece. A factory works the same with it or without it,
@@ -128,7 +128,8 @@ only that way.
 
 - **The channel.** The workshop answers each factory's `/host/bridge.json`.
   Obeya serves a bridge fragment for each factory it serves
-  (`GET <[obeya] url>/bridge/<factory>.json`, with industry's key), and the
+  (`GET /bridge/<factory>.json`, with industry's key, asked on the host at
+  Obeya's own address so the key never crosses a network, B19), and the
   workshop merges it into its answer within the contract's limits (four
   menu items in all, the notes' length). If Obeya is down, slow or answers
   something malformed, its parts are left out and industry's answer is

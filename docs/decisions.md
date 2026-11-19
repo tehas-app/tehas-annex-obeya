@@ -355,6 +355,12 @@ and the prototype. The spec gives the reason for each.
 - A21. Markdown: one pure module, escaped first, nothing formatted inside
   inline code, bold as `strong`, ticket and chat references as links.
 
+- A22. When a ticket reaches the ready stage ("Ready to merge"), its chats
+  get one line with the link to try it, when the factory's preview of the
+  pull request is up; with no preview reported, the line has no link.
+  Decided by the owner, 2026-11-19. Not built yet: the prototype and its
+  scenario change first, with industry's `preview`, then the program.
+
 ## As built, for the owner to confirm
 
 Calls made while building on 2026-11-18, where the build differs from the
@@ -366,8 +372,11 @@ gives the reason for each.
 - B2. `build.rs` puts the pages into the binary, and `scripts/tehas.py`
   pulls the vendored tehas files. No `cargo xtask`.
 - B3. The pages are over the budget of 40 KB of script and 30 KB of style
-  for the first view: 96432 and 48043 bytes, with the later parts loaded on
+  for the first view: 96844 and 48043 bytes, with the later parts loaded on
   first use and a ceiling in `assets/pages.max` that only a person raises.
+  The owner accepted 96432 and 48043 on 2026-11-19, with the four raises.
+  A fifth raise, 412 bytes of script, waits for the owner: the build
+  matching C1, C2 and B17.
 - B4. The refill is done by industry's milestones pass, as the App, once
   per completed release; the millwright's chat gets a note, and Obeya
   tells it in the chats about the tickets that moved.
@@ -384,7 +393,9 @@ gives the reason for each.
   when the board changed; a move with no place goes to the end of the
   release.
 - B10. A comment counts as the answer to a millwright's ask only from
-  someone who may write to the repository.
+  someone who may write to the repository. Industry asks first only for
+  such a comment; where the tracker cannot tell, the comment counts, so
+  the person is asked.
 - B11. A chat added to a ticket's logbook keeps its newest lines that fit
   in one comment, and says the earlier ones are left out.
 - B12. A hold the helper proposes shows its reason on the button.
@@ -398,6 +409,14 @@ gives the reason for each.
   release, moves and move to the front.
 - B16. The first view fetches only itself: its own modules, the picked
   business rules, and each part's stylesheet by its hashed name.
+- B17. The millwright's options are offered only to a person whose comment
+  would answer the ask; industry's ticket view says so for each person.
+  To anyone else the question shows with no presses.
+- B18. Industry checks on every factory route that the person may read
+  the factory, and refuses with 403 otherwise. Obeya shows that as not
+  being allowed to read the factory and asks again on the next read.
+- B19. The workshop asks Obeya for its bridge fragment on the host, at
+  Obeya's own address, so Obeya's key never crosses a network.
 
 ## Decided on the handover's recommendation
 
@@ -417,6 +436,10 @@ with it.
   the ticket". The prototype counted a parent it did not file, and filed
   one beside the epic; it now files only the sub-tickets, and the chat is
   about the epic.
+
+The built Obeya follows both in the same round: its reply to such a chat id
+is the sentence alone, its filing press counts what it files, and a chat
+whose sub-tickets joined an epic is about the epic.
 
 ## Open, for the owner
 
