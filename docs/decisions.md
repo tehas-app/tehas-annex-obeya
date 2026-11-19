@@ -114,7 +114,9 @@ assumptions, listed under "Assumed, for the owner to confirm" at the end.
   sub-ticket or keep it as one ticket.
 - Nothing is filed until the person presses "File N tickets" (the wizard
   spec's anti-goal holds). One press files the parent and every
-  ticked sub-ticket, linked as sub-issues.
+  ticked sub-ticket, linked as sub-issues. Into an existing epic, the
+  sub-tickets join the epic as its parts and no parent is filed, as the
+  prototype's `fileDraft` has it (B13).
 
 ## The assistant
 
@@ -152,8 +154,8 @@ assumptions, listed under "Assumed, for the owner to confirm" at the end.
   than the room goes only to a release with nothing else in it. The planner
   is a pure function with its own tests (AGENTS.md rule 4).
 - **Refilling the next release.** When a release is completed and the next
-  release holds nothing, the assistant fills the next release from the
-  backlog with 1 to 10 tickets, by the same rules as Auto release: urgent
+  release holds nothing, the factory fills the next release from the
+  backlog (as built, industry's milestones pass does it as the App, B4) with 1 to 10 tickets, by the same rules as Auto release: urgent
   first, then the work in order, epics whole. It does this only when no person has explicitly
   chosen tickets for the next release. A ticket counts as chosen when a
   person put it there (a drag, the release picker, Auto release applied by a
@@ -345,3 +347,55 @@ and the prototype. The spec gives the reason for each.
   layers.
 - A21. Markdown: one pure module, escaped first, nothing formatted inside
   inline code, bold as `strong`, ticket and chat references as links.
+
+## As built, for the owner to confirm
+
+Calls made while building on 2026-11-18, where the build differs from the
+spec's first draft or settles what it left loose. The spec's "As built"
+gives the reason for each.
+
+- B1. Obeya's release is checked with a public key kept in the settings
+  repository (`[obeya.release] key`), not vendored into industry.
+- B2. `build.rs` puts the pages into the binary, and `scripts/tehas.py`
+  pulls the vendored tehas files. No `cargo xtask`.
+- B3. The pages are over the budget of 40 KB of script and 30 KB of style
+  for the first view: 96432 and 48043 bytes, with the later parts loaded on
+  first use and a ceiling in `assets/pages.max` that only a person raises.
+- B4. The refill is done by industry's milestones pass, as the App, once
+  per completed release; the millwright's chat gets a note, and Obeya
+  tells it in the chats about the tickets that moved.
+- B5. Obeya does not call industry's ticket withdraw, change or the
+  millwright's activity yet, though industry serves them.
+- B6. Industry's queue freezes an epic while a part runs, is planned or
+  has its change refreshed; a loose ticket only while it runs or is
+  planned, as before.
+- B7. A pinned unit weighs nothing under the cap of ten.
+- B8. Ticket notes on the factory's dashboard go out only from a fresh read
+  of the tickets, and industry takes only the menu item and the two note
+  texts the spec names.
+- B9. A move on the board names the board it was made on, and is refused
+  when the board changed; a move with no place goes to the end of the
+  release.
+- B10. A comment counts as the answer to a millwright's ask only from
+  someone who may write to the repository.
+- B11. A chat added to a ticket's logbook keeps its newest lines that fit
+  in one comment, and says the earlier ones are left out.
+- B12. A hold the helper proposes shows its reason on the button.
+- B13. Sub-tickets filed into an existing epic join it, with no parent of
+  their own. This was open; rule 1 decides it, as the prototype's
+  `fileDraft` adds them to the epic's parts.
+- B14. The page state says whether the factory can be read; when it
+  cannot, tickets and releases say so and presses to industry are off,
+  while chats and a failed line's Try again stay usable.
+- B15. A ticket frozen only by its epic keeps every press but hold,
+  release, moves and move to the front.
+- B16. The first view fetches only itself: its own modules, the picked
+  business rules, and each part's stylesheet by its hashed name.
+
+## Open, for the owner
+
+Found while building; each needs the owner's word. The handover gives a
+recommendation for each.
+
+- A chat id from a shared command: the prototype names whose chat it is;
+  the spec and the build say only that chats are one-to-one.
