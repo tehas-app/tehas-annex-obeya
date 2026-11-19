@@ -46,16 +46,20 @@ yokoten, from the same vocabulary.
 ## The pages
 
 `crates/obeya/assets/` holds the page the program serves: native ES
-modules with JSDoc types, served as they are, with no build step. Check
-the types and run the tests of the pure parts:
+modules with JSDoc types, served as they are, with no build step. The
+islands are drawn in Solid 2 on the tehas kit (`assets/kit`, a link to
+`vendor/tehas/host/fun/kit`). Check the types and run the tests of the pure
+parts:
 
 ```sh
 cd crates/obeya/assets
-npx -y -p typescript@7.0.2 tsc --noEmit --allowJs --checkJs --strict --target es2022 \
-  --module esnext --moduleResolution bundler --moduleDetection force \
-  --lib es2023,dom,dom.iterable $(ls *.js)
+node test/tsc.mjs
 node --test test/*.test.mjs
 ```
+
+`test/tsc.mjs` runs `typescript@7.0.2` strict over every module, with the
+kit read from its types in `test/types/kit/`: the kit is vendored untyped
+and its Solid is one minified bundle.
 
 Replay the oracle against the built Obeya. This builds `tehas-obeya`,
 starts it in fixture mode on a free port with a state folder of its own,
