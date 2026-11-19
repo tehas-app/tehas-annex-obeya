@@ -358,8 +358,22 @@ and the prototype. The spec gives the reason for each.
 - A22. When a ticket reaches the ready stage ("Ready to merge"), its chats
   get one line with the link to try it, when the factory's preview of the
   pull request is up; with no preview reported, the line has no link.
-  Decided by the owner, 2026-11-19. Not built yet: the prototype and its
-  scenario change first, with industry's `preview`, then the program.
+  Decided by the owner, 2026-11-19. The prototype has it: its sample
+  tickets carry the preview of their pull request, the sample news moves
+  #440 to ready with its preview up and #427 with none, so both lines
+  show, and the ticket view offers "Try it" beside "Open the pull
+  request". The scenario "the news: comments wait for the work, and a
+  ticket ready to merge says to try it" checks it. A preview that comes up
+  later, and telling each address once, are the spec's and not shown in
+  the prototype. Built: industry gives N3 and N6 `preview: {"url",
+  "state"} | null` from `tehas status --json`'s `previews` through the
+  factory API (`obeya/refill`, `fc53bfcf`), and the program tells it as
+  the spec says, with the pure decisions in `decide.rs` and the
+  prototype's scenario passing against the built pages. A preview counts
+  as up only while its state is `serving` and its address is plain `http`
+  or `https`. On a real factory the link waits for tehas to report
+  previews in `tehas status --json`, an ask not filed yet; until then the
+  line says only "#431 is ready to merge."
 
 ## As built, for the owner to confirm
 
@@ -372,11 +386,12 @@ gives the reason for each.
 - B2. `build.rs` puts the pages into the binary, and `scripts/tehas.py`
   pulls the vendored tehas files. No `cargo xtask`.
 - B3. The pages are over the budget of 40 KB of script and 30 KB of style
-  for the first view: 96844 and 48043 bytes, with the later parts loaded on
+  for the first view: 97976 and 48043 bytes, with the later parts loaded on
   first use and a ceiling in `assets/pages.max` that only a person raises.
   The owner accepted 96432 and 48043 on 2026-11-19, with the four raises.
   A fifth raise, 412 bytes of script, waits for the owner: the build
-  matching C1, C2 and B17.
+  matching C1, C2 and B17. A sixth waits too: 1132 bytes of script for
+  the first view and 246 for the ticket view, for A22.
 - B4. The refill is done by industry's milestones pass, as the App, once
   per completed release; the millwright's chat gets a note, and Obeya
   tells it in the chats about the tickets that moved.
