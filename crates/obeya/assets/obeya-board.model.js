@@ -1,7 +1,7 @@
 // The Milestones board's model: current, next and the backlog in the
 // factory's order, an epic framed as one, the finished last; with a plan,
 // the plan's board and what it moves. Pure.
-import { minor, segs, words } from "./obeya-text.js";
+import { DOWN, minor, segs, words } from "./obeya-text.js";
 import { ticketOf } from "./obeya-store.js";
 
 const SLOTS = ["current", "next", "backlog"];
@@ -13,6 +13,7 @@ export const pinKey = (pin) => (pin.epic ? "e" + pin.epic : "t" + pin.issue);
 export function model(s) {
   if (!s.sheet || s.sheet.kind !== "milestones") return { open: false };
   const r = s.releases, plan = s.sheet.plan;
+  if (!s.readable) return { open: true, loading: false, error: DOWN };
   if (!r || !r.slots) return { open: true, loading: !s.releasesError, error: s.releasesError || "" };
   /** @type {any[]} */
   const slots = r.slots;

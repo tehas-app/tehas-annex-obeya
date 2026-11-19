@@ -9,7 +9,7 @@
  *   draft: string, filed: number | null, pinned: boolean, unread: string | null, busy: boolean,
  *   waiting: boolean, at: number, version: number }} Chat
  * @typedef {{ seq: number, at: number, who: string, text: string, files?: any[], choices?: any,
- *   press?: any, draft?: any, status?: any, queued?: string | null, after?: number }} Line
+ *   press?: any, draft?: any, status?: any, queued?: string | null, after?: number, failed?: boolean }} Line
  * @typedef {{ n: number, title: string, url: string, author: string, stage: string, kind: string, says: string, urgent: boolean,
  *   frozen: boolean, pinned: boolean, epic: number | null, isEpic: boolean, parts: number[],
  *   release: string | null, hold: any, asked: boolean }} Ticket
@@ -20,7 +20,7 @@
  *   phase: string, error: string, skew: number,
  *   chats: Chat[], pins: string[], anchors: { tasks: boolean, milestones: boolean },
  *   recent: { n: number, at: number }[], needs: any[], commands: any[],
- *   tickets: Ticket[] | null, down: boolean, releases: any, releasesError?: string,
+ *   tickets: Ticket[] | null, readable: boolean, down: boolean, releases: any, releasesError?: string,
  *   cur: Open, view: any, mega: string | null, tab: string,
  *   sheet: { kind: string, plan?: any, want?: boolean, save?: string } | null,
  *   list: import("./obeya-route.js").ListRoute | null, listQ: string, listHits: any,

@@ -152,15 +152,15 @@ export function island(w, store, name, model, mount, styled) {
 }
 
 /**
- * Links a stylesheet of a part loaded later, once. Until it applies, the
- * part stays hidden (obeya.css), so it never shows unstyled.
+ * Links a stylesheet of a part loaded later, once, at the hashed path the
+ * shell maps it to. Until it applies, the part stays hidden (obeya.css).
  * @param {string} name
  */
 export function css(name) {
   if (D.querySelector('link[data-obeya-css="' + name + '"]')) return;
   const l = el("link");
   l.rel = "stylesheet";
-  l.href = new URL(name + ".css", import.meta.url).href;
+  l.href = new URL(JSON.parse(D.body.dataset.obeyaCss || "{}")[name] || name + ".css", import.meta.url).href;
   l.dataset.obeyaCss = name;
   D.head.append(l);
 }

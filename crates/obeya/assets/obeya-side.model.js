@@ -32,6 +32,6 @@ export function model(s, _p, now) {
       const tk = /** @type {import("./obeya-store.js").Ticket} */ (t);
       return { n: r.n, title: tk.title, stage: tk.stage, words: words(tk), m: short(r.at, now), current: cur.n === r.n };
     }),
-    recentN: recent.length,
+    recentN: recent.length, down: !s.readable,
   };
 }

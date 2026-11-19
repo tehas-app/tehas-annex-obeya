@@ -8,6 +8,8 @@ import { stages } from "./obeya-progress.js";
 
 /** @type {Record<string, string>} */
 const PRESS = { retry: "Try again", start: "Approve", top: "Move to the front", hold: "Hold", release: "Lift the hold", plan: "Ask for a plan", refine: "Refine" };
+/** The presses the frozen rule rules out, with moves (A13); the others are industry's call alone, by its own enabled flag. */
+const FROZEN = ["hold", "release", "top"];
 /** @type {Record<string, string>} */
 const PILL = { done: "done", ship: "done", build: "run", plan: "run", stop: "ask", review: "wait", queue: "go" };
 
@@ -22,12 +24,12 @@ export function model(s, _p, now) {
     const on = d.split ? d.subs.filter((/** @type {any} */ x) => x.on).length : 0;
     return { open: true, draft: true, seq: l ? l.seq : 0, title: d.title, kind: d.kind === "problem" ? ["Problem", "obeya-k-ask"] : ["Idea", "obeya-k-wizard"], login: s.login,
       html: render(d.body || "", R) + (d.epic ? "<h4>Part of</h4><p>#" + d.epic + "</p>" : ""), subs: d.split ? d.subs.map((/** @type {any} */ x) => ({ title: x.title, on: x.on })) : null,
-      file: on ? "File " + (on + 1) + " tickets" : "File the ticket", busy: !!(c && s.busy["file:" + c.cid]), can: s.canFile };
+      file: on ? "File " + (on + 1) + " tickets" : "File the ticket", busy: !!(c && s.busy["file:" + c.cid]), can: s.canFile && s.readable };
   }
   const t = ticketOf(s, n), v = s.view && s.view.issue === n ? s.view : null;
   /** @type {any} */
-  const m = { open: true, n, epic: !!(t && t.isEpic) || (c ? c.kind === "epic" : false), title: (v && v.title) || (t && t.title) || (c && c.title) || "#" + n, loading: !v, down: s.down };
-  if (!v) return m;
+  const m = { open: true, n, epic: !!(t && t.isEpic) || (c ? c.kind === "epic" : false), title: (v && v.title) || (t && t.title) || (c && c.title) || "#" + n, loading: !v || !s.readable, down: s.down || !s.readable };
+  if (m.loading) return m;
   const stage = v.stage || (t && t.stage) || "queue", frozen = !!(v.frozen || (t && t.frozen));
   const link = ((v.progress && v.progress.detail && v.progress.detail.rows) || []).flat().find((/** @type {any} */ p) => p.kind === "link");
   Object.assign(m, {
@@ -35,7 +37,7 @@ export function model(s, _p, now) {
     html: render(v.text || "", R), stages: m.epic ? null : stages(v, stage).map((x, i) => ({ ...x, small: v.progress && v.progress.stages && v.progress.stages[i] && v.progress.stages[i].fact ? v.progress.stages[i].fact.text : x.small })),
     detail: v.progress && v.progress.detail ? { tone: v.progress.detail.tone, rows: v.progress.detail.rows || [], ticks: v.progress.detail.ticks || null } : null,
     frozen: frozen ? (stage === "plan" ? "planned" : stage === "build" ? "built" : "epic") : null,
-    actions: m.epic ? null : (v.actions || []).filter((/** @type {any} */ a) => PRESS[a.kind]).map((/** @type {any} */ a) => ({ kind: a.kind, label: PRESS[a.kind], primary: a.kind === "retry" || a.kind === "start", enabled: a.enabled !== false && !frozen, why: a.why || null, busy: !!s.busy["act:" + n + ":" + a.kind] })),
+    actions: m.epic ? null : (v.actions || []).filter((/** @type {any} */ a) => PRESS[a.kind]).map((/** @type {any} */ a) => ({ kind: a.kind, label: PRESS[a.kind], primary: a.kind === "retry" || a.kind === "start", enabled: a.enabled !== false && !(frozen && FROZEN.includes(a.kind)), why: a.why || null, busy: !!s.busy["act:" + n + ":" + a.kind] })),
     question: v.question && v.question.choices ? v.question.choices.map((/** @type {string} */ q) => ({ label: q, busy: !!s.busy["act:" + n + ":answer:" + q], why: v.question.why || null })) : null,
     ask: v.millwright && v.millwright.ask ? v.millwright.ask : null,
     acts: v.millwright && v.millwright.acts ? v.millwright.acts.map((/** @type {any} */ a) => a.what) : [],

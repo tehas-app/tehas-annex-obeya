@@ -1,5 +1,6 @@
 // Draws a mega menu, in the top layer; placeholders while it is read.
 import { button, el, epicId, icon, inner, mini, skeleton } from "./obeya-kit.js";
+import { DOWN } from "./obeya-text.js";
 
 export const ANCHOR = '<svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="3.5" r="1.6" stroke="currentColor" stroke-width="1.4" fill="none"/><path d="M8 5.1V14M5 8h6M2.8 10.2c.6 2.2 2.7 3.8 5.2 3.8s4.6-1.6 5.2-3.8" stroke="currentColor" stroke-width="1.4" fill="none" stroke-linecap="round"/></svg>';
 
@@ -41,6 +42,7 @@ export function mount(host, ctx) {
       if (pop.showPopover && !host.matches(":popover-open")) pop.showPopover();
       host.setAttribute("aria-label", { tasks: "Tasks", milestones: "Milestones", pins: "Pinned chats" }[/** @type {"tasks"} */ (m.which)]);
       const grid = el("div", "obeya-mega-grid obeya-cols-" + ({ tasks: "6", milestones: "3", pins: "cards" }[/** @type {"tasks"} */ (m.which)]));
+      if (m.down) return host.replaceChildren(el("p", "obeya-col-none", DOWN));
       if (!m.ready) {
         for (let i = 0; i < (m.which === "tasks" ? 6 : 3); i++) { const c = el("div", "obeya-mega-col"); c.append(skeleton(4)); grid.append(c); }
         host.replaceChildren(skeleton(1, "obeya-head-skel"), grid);

@@ -4,7 +4,7 @@
 // line from the helper or the factory in the chat in view is also said in
 // a polite live region. The draft card loads the first time one is drawn.
 import { button, busy, copier, el, face, md, skeleton } from "./obeya-kit.js";
-import { sizeOf } from "./obeya-text.js";
+import { DOWN, sizeOf } from "./obeya-text.js";
 import { frozen, line } from "./obeya-progress.js";
 import { hello } from "./obeya-hello.js";
 import { topic } from "./obeya-topic.js";
@@ -44,7 +44,7 @@ export function mount(host, { emit }) {
     }
     const wrap = el("div", "obeya-turn");
     wrap.dataset.obeyaSeq = v.seq;
-    const row = el("div", "obeya-say obeya-bot"), m = el("div", "obeya-msg");
+    const row = el("div", "obeya-say obeya-bot"), m = el("div", "obeya-msg" + (v.failed ? " obeya-failed" : ""));
     if (v.status) {
       const ch = el("span", "obeya-change " + v.status.cls);
       ch.append(el("span", "obeya-dot"), el("s", null, v.status.from), "→ " + v.status.to);
@@ -71,6 +71,7 @@ export function mount(host, { emit }) {
     } else if (v.press) {
       const c = el("div", "obeya-choices obeya-offer"), b = button("obeya-choice obeya-press", v.press.label, () => { busy(b, true); emit("press", { seq: v.seq }); });
       if (v.press.busy) busy(b, true);
+      if (v.press.off) { b.disabled = true; b.title = DOWN; }
       c.append(b);
       wrap.append(c);
     }
@@ -94,6 +95,7 @@ export function mount(host, { emit }) {
       for (const o of p.ask.options) {
         const b = button("obeya-btn", o.text, () => { busy(b, true); emit("answer", { n: p.n, text: o.text }); });
         if (o.busy) busy(b, true);
+        if (o.off) { b.disabled = true; b.title = DOWN; }
         acts.append(b);
       }
     }

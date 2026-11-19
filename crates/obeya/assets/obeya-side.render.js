@@ -1,5 +1,6 @@
 // Draws the side: Needs you, then the chats or the recent tickets.
 import { button, el, epicId, icon, inner, ICON } from "./obeya-kit.js";
+import { DOWN } from "./obeya-text.js";
 
 /** @param {HTMLElement} host @param {import("./obeya-kit.js").Ctx} ctx */
 export function mount(host, { emit }) {
@@ -66,6 +67,7 @@ export function mount(host, { emit }) {
       }
       all(chats, m.chatsN, "chats");
       recent.replaceChildren();
+      if (m.down) return recent.append(el("p", "obeya-empty", DOWN));
       if (!m.recentN) recent.append(el("p", "obeya-empty", "Tickets you open show here, so you can get back to them."));
       for (const t of m.recent) {
         const r = button("obeya-row obeya-listed obeya-s-" + t.stage, null, () => emit("open-ticket", { n: t.n }));

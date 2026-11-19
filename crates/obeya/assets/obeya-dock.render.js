@@ -1,5 +1,6 @@
 // Draws the anchored band: stage pills, and each release with its bar.
 import { button, el, icon, mini } from "./obeya-kit.js";
+import { DOWN } from "./obeya-text.js";
 import { ANCHOR } from "./obeya-mega.render.js";
 
 /** @param {HTMLElement} host @param {import("./obeya-kit.js").Ctx} ctx */
@@ -18,6 +19,7 @@ export function mount(host, { emit }) {
     update(m) {
       host.replaceChildren();
       host.hidden = !m.tasks && !m.releases;
+      if (m.down) return host.append(el("p", "obeya-dock-row", DOWN));
       if (m.tasks) {
         const row = el("div", "obeya-dock-row"), items = el("div", "obeya-dock-items");
         m.tasks.forEach((/** @type {any} */ x, /** @type {number} */ i) => {

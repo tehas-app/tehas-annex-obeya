@@ -9,7 +9,7 @@ import { button, el, face, use } from "./obeya-kit.js";
 import { client, why } from "./obeya-api.js";
 import { follow } from "./obeya-live.js";
 import { CHAT_ID, at, href, order } from "./obeya-route.js";
-import { chatTitle } from "./obeya-text.js";
+import { DOWN, chatTitle } from "./obeya-text.js";
 import { createStore, ticketOf } from "./obeya-store.js";
 import { define as topbar } from "./obeya-topbar.js";
 import { define as side } from "./obeya-side.js";
@@ -45,7 +45,7 @@ function start({ window: w, document: d, fetch }) {
   const init = {
     login: "", factory: f, base, version: body.dataset.obeyaVersion || "", attachments: body.dataset.obeyaAttachments === "true", canFile: true,
     phase: "loading", error: "", skew: 0, chats: [], pins: [], anchors: { tasks: false, milestones: false }, recent: [], needs: [], commands: [],
-    tickets: null, down: false, releases: null, cur: { cid: null, n: null, chat: null, lines: [], missing: false, loading: false, found: null },
+    tickets: null, readable: true, down: false, releases: null, cur: { cid: null, n: null, chat: null, lines: [], missing: false, loading: false, found: null },
     view: null, mega: null, tab: "chats", sheet: null, list: null, listQ: "", listHits: null, q: "", hits: null, searching: false, folded: false,
     busy: {}, uploads: [],
   };
@@ -119,19 +119,19 @@ function start({ window: w, document: d, fetch }) {
     const a = await call("GET", api + "/state"), b = a.body;
     if (a.status === 200) {
       set({ login: b.login, canFile: b.canFile !== false, attachments: !!b.attachments, chats: sortChats(b.chats || []), pins: b.pins || [], anchors: b.anchors || init.anchors,
-        recent: b.recent || [], needs: b.needs || [], commands: b.commands || [], phase: "ready" });
+        recent: b.recent || [], needs: b.needs || [], commands: b.commands || [], readable: b.readable !== false, phase: "ready" });
     } else if (a.status !== 401) set({ phase: "down", error: why(a) });
     return a.status === 200;
   }
   async function loadTickets() {
     const a = await call("GET", api + "/tickets");
-    if (a.status === 200) set({ tickets: a.body.tickets || [], down: false });
-    else set({ down: true });
+    if (a.status === 200) set({ tickets: a.body.tickets || [], readable: true });
+    else set({ readable: false });
   }
   async function loadReleases() {
     const a = await call("GET", api + "/releases");
     if (a.status === 200 && a.body.slots) set({ releases: a.body, releasesError: "" });
-    else set({ releasesError: a.status === 200 ? a.body.error || "The releases are not made yet." : "Cannot read the factory now." });
+    else set({ releasesError: a.status === 200 ? a.body.error || "The releases are not made yet." : DOWN });
   }
   /** @param {number} n */
   async function loadView(n) {
@@ -279,7 +279,7 @@ function start({ window: w, document: d, fetch }) {
       if (e.decision) try { w.navigator.vibrate && w.navigator.vibrate([60, 40, 60]); } catch (_) { /* no vibration here */ }
     } else if (e.kind === "needs") set({ needs: e.needs || [] });
     else if (e.kind === "tickets") {
-      set({ tickets: e.tickets || [], down: false });
+      set({ tickets: e.tickets || [], readable: true, down: false });
       const was = ticketOf(s, open), now = ticketOf(S(), open);
       if (open) (await acts()).told(P, open, was, now, "row");
     } else if (e.kind === "releases") {

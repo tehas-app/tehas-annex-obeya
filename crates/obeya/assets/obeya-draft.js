@@ -1,5 +1,6 @@
 // The draft card, as the chat draws it under the helper's line.
 import { button, busy, css, el, md } from "./obeya-kit.js";
+import { DOWN } from "./obeya-text.js";
 
 /**
  * The wizard's ticket before it is filed: its text, its split into
@@ -37,7 +38,7 @@ export function draft(seq, d, emit) {
   const foot = el("div", "obeya-draft-foot");
   const file = button("obeya-btn obeya-primary", d.busy ? "Filing…" : d.file, () => { busy(file, true); file.textContent = "Filing…"; emit("file", { seq: seq }); });
   if (d.busy) busy(file, true);
-  if (!d.can) { file.disabled = true; file.title = "You cannot file tickets in this factory."; }
+  if (!d.can) { file.disabled = true; file.title = d.down ? DOWN : "You cannot file tickets in this factory."; }
   const keep = button("obeya-btn", "Keep as draft", () => { busy(keep, true); emit("keep", { seq: seq }); });
   if (d.keeping) busy(keep, true);
   foot.append(file, button("obeya-btn", "Change it", () => emit("change")), keep);

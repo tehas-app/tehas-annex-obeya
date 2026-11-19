@@ -26,7 +26,7 @@ const state = (p = {}) => ({ login: "alice", factory: "acme-web", base: "/f/acme
   pins: ["dk4m6de2h"], anchors: { tasks: true, milestones: false }, recent: [{ n: 431, at: NOW - 3 * H }, { n: 999, at: NOW }],
   needs: [{ kind: "stop", n: 431, text: "A paused ticket to look at" }, { kind: "decision", cid: "sb9x4tk3q", text: "A decision is waiting for you", at: NOW - H }],
   commands: [{ name: "new", text: "Start a new ticket", builtin: true, by: null, cid: null, shared: false }, { name: "check", text: "Check", by: "bobby", cid: "j1i2j3123", shared: true, builtin: false }, { name: "standup", text: "Standup", by: "alice", cid: null, shared: false, builtin: false }],
-  tickets, down: false, releases, cur: { cid: null, n: null, chat: null, lines: [], missing: false, loading: false, found: null },
+  tickets, readable: true, down: false, releases, cur: { cid: null, n: null, chat: null, lines: [], missing: false, loading: false, found: null },
   view: null, mega: null, tab: "chats", sheet: null, list: null, listQ: "", listHits: null, q: "", hits: null, searching: false, folded: false, busy: {}, uploads: [], ...p });
 
 test("side: lists named and ticket chats, hides a reminder of the chat in view", () => {
@@ -180,4 +180,42 @@ test("commands: built in, one's own and shared, with where they come from", () =
   const m = commands(state({ sheet: { kind: "commands" } }));
   assert.deepEqual(m.rows.map((r) => r.src), ["built in", "from @bobby · chat #j1i2j3123", "yours"]);
   assert.deepEqual(m.rows.map((r) => r.own), [false, false, true]);
+});
+
+test("ticket: a part frozen only by its epic keeps industry's presses but hold, release, top and moves", () => {
+  const actions = ["start", "retry", "plan", "refine", "hold", "release", "top"].map((kind) => ({ kind, enabled: true }));
+  const view = { issue: 425, title: "Part", text: "", stage: "queue", frozen: true, actions, question: { choices: ["Yes"], why: null }, logbook: [] };
+  const m = ticket(state({ sheet: { kind: "ticket" }, view, cur: { cid: "c1", n: 425, chat: C("c1", "Part", "ticket", 425), lines: [], missing: false, loading: false, found: null } }), {}, NOW);
+  assert.equal(m.frozen, "epic");
+  assert.deepEqual(Object.fromEntries(m.actions.map((a) => [a.kind, a.enabled])), { start: true, retry: true, plan: true, refine: true, hold: false, release: false, top: false });
+  assert.equal(m.release, null);
+  assert.equal(m.question[0].why, null);
+  // Industry's own flag still applies.
+  const off = ticket(state({ sheet: { kind: "ticket" }, view: { ...view, actions: [{ kind: "start", enabled: false, why: "Not yet" }] }, cur: { cid: "c1", n: 425, chat: C("c1", "Part", "ticket", 425), lines: [], missing: false, loading: false, found: null } }), {}, NOW);
+  assert.deepEqual(off.actions.map((a) => [a.enabled, a.why]), [[false, "Not yet"]]);
+});
+
+test("the factory cannot be read: tickets and releases say so, presses are off, chats stay", () => {
+  const view = { issue: 431, title: "Index", text: "", stage: "stop", frozen: false, actions: [{ kind: "retry", enabled: true }], logbook: [] };
+  const down = { readable: false };
+  const t = ticket(state({ ...down, sheet: { kind: "ticket" }, view, cur: { cid: "c1", n: 431, chat: C("c1", "Index", "ticket", 431), lines: [], missing: false, loading: false, found: null } }), {}, NOW);
+  assert.ok(t.down && t.loading && !t.actions);
+  assert.ok(mega(state({ ...down, mega: "tasks" }), {}, NOW).down);
+  assert.ok(!mega(state({ ...down, mega: "pins" }), {}, NOW).down);
+  assert.equal(board(state({ ...down, sheet: { kind: "milestones" } })).error, "Cannot read the factory now.");
+  assert.ok(dock(state(down)).down);
+  assert.ok(side(state(down), {}, NOW).down);
+  assert.ok(list(state({ ...down, list: { kind: "tasks" } }), {}, NOW).down);
+  assert.ok(!list(state({ ...down, list: { kind: "chats" } }), {}, NOW).down);
+  const offer = { offer: true, chosen: null, items: [{ id: "c1", label: "Hold #431", enabled: true, why: null }] };
+  const again = { offer: true, chosen: null, items: [{ id: "c1", label: "Try again", enabled: true, why: null }] };
+  const reply = { offer: false, chosen: null, items: [{ id: "c1", label: "Yes", enabled: true, why: null }] };
+  const lines = [{ seq: 1, at: NOW, who: "helper", text: "Hold it?", choices: offer }, { seq: 2, at: NOW, who: "helper", text: "Could not answer.", choices: again, failed: true },
+    { seq: 3, at: NOW, who: "helper", text: "Shall I?", choices: reply }];
+  const cur = { cid: "sb9x4tk3q", n: null, chat: state().chats[0], lines, missing: false, loading: false, found: null };
+  const m = chat(state({ ...down, cur }), {}, NOW);
+  assert.deepEqual(m.lines.map((l) => [l.choices.items[0].enabled, !!l.failed]), [[false, false], [true, true], [true, false]]);
+  assert.equal(m.lines[0].choices.items[0].why, "Cannot read the factory now.");
+  const up = chat(state({ cur }), {}, NOW);
+  assert.deepEqual(up.lines.map((l) => l.choices.items[0].enabled), [true, true, true]);
 });

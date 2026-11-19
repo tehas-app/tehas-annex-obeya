@@ -1,5 +1,6 @@
 // Draws the list: a table whose column heads sort it; a row opens.
 import { el, skeleton } from "./obeya-kit.js";
+import { DOWN } from "./obeya-text.js";
 
 /** @param {HTMLElement} host @param {import("./obeya-kit.js").Ctx} ctx */
 export function mount(host, { emit }) {
@@ -14,6 +15,7 @@ export function mount(host, { emit }) {
       if (!m.open) return;
       title.replaceChildren(m.title, el("small", null, m.sub));
       if (filter.value !== m.filter) filter.value = m.filter;
+      if (m.down) return body.replaceChildren(el("p", "obeya-list-none", DOWN));
       if (!m.ready) return body.replaceChildren(skeleton(8, "obeya-list-skel"));
       if (!m.rows.length) return body.replaceChildren(el("p", "obeya-list-none", "Nothing matches that filter."));
       const table = el("table"), thead = el("thead"), head = el("tr"), tbody = el("tbody");

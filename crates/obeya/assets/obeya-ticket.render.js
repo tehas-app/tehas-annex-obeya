@@ -2,6 +2,7 @@
 import { button, busy, el, epicId, icon, md, skeleton } from "./obeya-kit.js";
 import { foot, head } from "./obeya-sheet.js";
 import { frozen, line } from "./obeya-progress.js";
+import { DOWN } from "./obeya-text.js";
 
 const OUT = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M9 2.5h4.5V7M13.5 2.5 7.5 8.5M12 9.5v3.5a.5.5 0 0 1-.5.5h-8a.5.5 0 0 1-.5-.5v-8a.5.5 0 0 1 .5-.5H7" stroke="currentColor" stroke-width="1.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 
@@ -45,7 +46,7 @@ export function mount(host, { emit }) {
       if (m.n) title.append(m.epic ? epicId(m.n, "obeya-num") : el("span", "obeya-num", "#" + m.n));
       title.append(m.title);
       if (m.loading) {
-        body.append(m.down ? el("p", "obeya-no-comments", "Cannot read the factory now.") : skeleton(3), skeleton(5));
+        body.append(m.down ? el("p", "obeya-no-comments", DOWN) : skeleton(3), skeleton(5));
         return host.replaceChildren(head(title, m.down ? null : "Reading the ticket…", close), body);
       }
       const meta = el("span"), pill = el("span", "obeya-pill", m.draft ? "draft, not filed yet" : m.says);

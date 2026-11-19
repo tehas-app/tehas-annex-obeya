@@ -14,9 +14,8 @@ import { fileURLToPath } from "node:url";
 const HERE = join(dirname(fileURLToPath(import.meta.url)), "..");
 const BUSINESS = join(HERE, "..", "..", "..", "vendor", "tehas", "host", "fun", "business.css");
 
-/** The dashboard's rules the pages share, as industry's web_kit::theme::SHARED. */
-export const SHARED = ["*", "[hidden]", "html", "body", "a", "a:focus-visible, button:focus-visible", "h1, h2, h3, p", "b",
-  ".topbar", ".mark", ".mark img", ".mark small", ".panel", ".panel-head", ".panel-head h2", ".panel-head > span", ".foot"];
+/** The dashboard's rules the first view takes, from business.rules, which build.rs serves too. */
+export const SHARED = readFileSync(join(HERE, "business.rules"), "utf8").split("\n").map((l) => l.trim()).filter((l) => l && !l.startsWith("#"));
 
 /** @param {string} name */
 const bytes = (name) => readFileSync(join(HERE, name)).length;

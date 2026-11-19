@@ -84,5 +84,5 @@ export function model(s, _p, now) {
     const x = a.sort[sort], y = b.sort[sort];
     return (typeof x === "number" && typeof y === "number" ? x - y : String(x).localeCompare(String(y))) * k;
   });
-  return { open: true, ready: sp.ready, title: sp.title, sub: sp.sub, filter: l.filter || "", sort, dir, cols: sp.cols, rows: rows.map((r) => ({ cells: sp.cols.map((c) => r.cells[c.key] ?? ""), current: !!r.current, open: r.open })) };
+  return { open: true, down: !s.readable && !(l.kind === "chats" || (l.kind === "search" && l.in === "chats")), ready: sp.ready, title: sp.title, sub: sp.sub, filter: l.filter || "", sort, dir, cols: sp.cols, rows: rows.map((r) => ({ cells: sp.cols.map((c) => r.cells[c.key] ?? ""), current: !!r.current, open: r.open })) };
 }

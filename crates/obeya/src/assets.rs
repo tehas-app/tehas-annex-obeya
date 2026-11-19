@@ -6,10 +6,14 @@
 //!
 //! - `{{factory}}`, `{{landing}}`, `{{version}}`, `{{attachments}}`: the
 //!   values `<body>` carries as `data-obeya-*`.
+//! - `{{css}}`: the stylesheets of the parts loaded later, as JSON from
+//!   each name (`obeya-board`) to its hashed path, which `<body>` carries
+//!   as `data-obeya-css`, so a part links the hashed file a browser keeps.
 //! - `{{importmap}}`: the one inline `<script type="importmap">`, mapping
 //!   each script's plain path under `/assets/` to its hashed one, so modules
 //!   import each other by relative path.
-//! - `{{preloads}}`: a `modulepreload` link for each script.
+//! - `{{preloads}}`: a `modulepreload` link for each module of the first
+//!   view ([`FIRST`]), never for one loaded later.
 //! - `{{styles}}`: the stylesheets in their order: the theme, the business
 //!   rules, then `obeya.css`.
 //! - `{{asset:NAME}}`: the path NAME is served at (hashed for scripts and
@@ -42,7 +46,7 @@ const FALLBACK_SHELL: &str = "<!doctype html>
 {{preloads}}
 <script type=\"module\" src=\"{{asset:obeya-boot.js}}\"></script>
 </head>
-<body data-obeya-factory=\"{{factory}}\" data-obeya-landing=\"{{landing}}\" data-obeya-version=\"{{version}}\" data-obeya-attachments=\"{{attachments}}\">
+<body data-obeya-factory=\"{{factory}}\" data-obeya-landing=\"{{landing}}\" data-obeya-version=\"{{version}}\" data-obeya-attachments=\"{{attachments}}\" data-obeya-css=\"{{css}}\">
 <main id=\"obeya-main\"></main>
 <footer class=\"foot slim\">tehas industry v{{version}}</footer>
 </body>
@@ -93,6 +97,24 @@ pub fn import_map() -> String {
         .replace('<', "\\u003c")
 }
 
+/// The stylesheets the shell links, in their order.
+const STYLES: [&str; 3] = ["theme-beesknees26.css", "business.css", "obeya.css"];
+
+/// Each later part's stylesheet by name, to its hashed path, as JSON.
+pub fn css_map() -> String {
+    let map: serde_json::Map<String, serde_json::Value> = FILES
+        .iter()
+        .filter(|a| a.kind.starts_with("text/css") && !STYLES.contains(&a.path))
+        .filter_map(|a| {
+            Some((
+                a.path.strip_suffix(".css")?.to_owned(),
+                format!("/assets/{}", a.hashed?).into(),
+            ))
+        })
+        .collect();
+    serde_json::Value::Object(map).to_string()
+}
+
 /// The policy source that allows one inline script by its text.
 pub fn hash_source(text: &str) -> String {
     use base64::Engine as _;
@@ -111,6 +133,7 @@ pub fn shell(factory: &str, landing: &str, version: &str, attachments: bool) -> 
         .unwrap_or(FALLBACK_SHELL);
     let map = import_map();
     let preloads: String = scripts()
+        .filter(|a| FIRST.contains(&a.path))
         .map(|a| {
             format!(
                 "<link rel=\"modulepreload\" href=\"{}\">\n",
@@ -118,7 +141,7 @@ pub fn shell(factory: &str, landing: &str, version: &str, attachments: bool) -> 
             )
         })
         .collect();
-    let styles: String = ["theme-beesknees26.css", "business.css", "obeya.css"]
+    let styles: String = STYLES
         .iter()
         .filter(|n| FILES.iter().any(|a| a.path == **n))
         .map(|n| {
@@ -140,6 +163,7 @@ pub fn shell(factory: &str, landing: &str, version: &str, attachments: bool) -> 
             "{{importmap}}",
             &format!("<script type=\"importmap\">{map}</script>"),
         )
+        .replace("{{css}}", &crate::escape(&css_map()))
         .replace("{{preloads}}", &preloads)
         .replace("{{styles}}", &styles);
     while let Some(start) = out.find("{{asset:") {
@@ -151,4 +175,51 @@ pub fn shell(factory: &str, landing: &str, version: &str, attachments: bool) -> 
     }
     let source = hash_source(&map);
     (out, source)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_shell_preloads_only_the_first_view_and_maps_the_later_styles() {
+        let (html, _) = shell("acme", "http://i.test", "1.0.0", false);
+        let preloaded =
+            |name: &str| html.contains(&format!("rel=\"modulepreload\" href=\"{}\"", href(name)));
+        assert!(FIRST.contains(&"obeya-boot.js") && FIRST.contains(&"obeya-kit.js"));
+        assert!(preloaded("obeya-boot.js") && preloaded("obeya-kit.js"));
+        for later in [
+            "obeya-acts.js",
+            "obeya-board.js",
+            "obeya-ticket.js",
+            "obeya-signin.js",
+        ] {
+            assert!(!FIRST.contains(&later), "{later}");
+            assert!(!preloaded(later), "{later}");
+        }
+        let map: serde_json::Value = serde_json::from_str(&css_map()).unwrap();
+        let board = map["obeya-board"].as_str().unwrap();
+        assert_eq!(board, href("obeya-board.css"));
+        assert!(board != "/assets/obeya-board.css");
+        assert!(map.get("obeya").is_none() && map.get("business").is_none());
+        assert!(html.contains(&format!("data-obeya-css=\"{}\"", crate::escape(&css_map()))));
+        assert!(matches!(
+            find(board.trim_start_matches("/assets/")),
+            Some((_, true))
+        ));
+    }
+
+    #[test]
+    fn business_css_is_only_the_picked_rules_in_the_base_layer() {
+        let a = FILES.iter().find(|a| a.path == "business.css").unwrap();
+        let text = std::str::from_utf8(a.bytes).unwrap();
+        assert!(text.starts_with("@layer theme, base, kit, page;\n@layer base {\n"));
+        assert!(text.contains("\n.topbar {") && text.contains("\n.foot {"));
+        assert!(
+            !text.contains("@media"),
+            "rules inside an at-rule are not taken"
+        );
+        let whole = include_str!("../../../vendor/tehas/host/fun/business.css");
+        assert!(text.len() < whole.len());
+    }
 }

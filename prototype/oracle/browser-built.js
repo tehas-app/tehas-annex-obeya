@@ -127,6 +127,28 @@ for (const vp of VIEWPORTS) {
     await ctx.close();
   }
 
+  // The wordmark as the prototype draws it, 26 px tall and as wide as the
+  // file's shape makes it; the first view fetches only its own modules, and
+  // a part loaded later links its hashed stylesheet. The presses load once
+  // the first view is drawn, so they are not counted here.
+  {
+    const { ctx, p } = await open(vp);
+    /** @type {string[]} */
+    const got = [];
+    p.on("request", (r) => got.push(new URL(r.url()).pathname));
+    await p.goto(base + "/"); await wait(SETTLE);
+    if (vp.width >= 700) {
+      const mark = await p.evaluate(() => { const b = /** @type {HTMLElement} */ (document.querySelector(".mark .obeya-wordmark")).getBoundingClientRect(); return [b.width, b.height]; });
+      check(`${vp.name}: the wordmark is 26 px tall and keeps its shape (${mark.map(Math.round).join(" by ")})`, mark[1] === 26 && Math.abs(mark[0] - 26 * 1745 / 595) < 1);
+    }
+    const early = got.filter((u) => /obeya-(board|ticket|commands|list)\./.test(u));
+    check(`${vp.name}: the first view fetches no part loaded later ${early.join(" ")}`, !early.length);
+    await p.goto(base + "/?view=milestones"); await wait(SETTLE);
+    const sheet = await p.evaluate(() => /** @type {HTMLLinkElement | null} */ (document.querySelector('link[data-obeya-css="obeya-board"]'))?.getAttribute("href") || "");
+    check(`${vp.name}: Milestones links its hashed stylesheet (${sheet})`, /\/assets\/obeya-board\.[0-9a-f]{8}\.css$/.test(new URL(sheet, base).pathname));
+    await ctx.close();
+  }
+
   // Back and forward: a chat opened from the list, and the ticket view over a chat.
   {
     const { ctx, p } = await open(vp);

@@ -77,7 +77,7 @@
   .topbar { display: flex; align-items: center; gap: 36px; min-height: 64px; padding: 0 28px }
   .mark { display: flex; align-items: center; gap: 12px; white-space: nowrap }
   .mark .obeya-logo { width: 44px; height: 44px; flex: none }
-  .mark .obeya-wordmark { width: auto; height: 28px; flex: none }
+  .mark .obeya-wordmark { width: auto; height: 26px; flex: none }
   .mark small { font-size: var(--type-small); line-height: 1; letter-spacing: 0.16em; text-transform: uppercase; color: var(--text-quiet) }
   .mark .obeya-period { color: var(--good) }
   .obeya-row { display: flex; align-items: center; gap: 11px; width: 100%; padding: 9px 12px; border: 0; border-radius: 12px; background: none; text-align: left; cursor: pointer }
@@ -138,6 +138,7 @@
   .obeya-face { flex: none; width: 34px; height: 34px }
   .obeya-msg { padding: 13px 17px; border-radius: 20px; font-size: 15px; line-height: 1.6; overflow-wrap: anywhere }
   .obeya-bot .obeya-msg { background: var(--surface); border: var(--edge) solid var(--rule); border-bottom-left-radius: 6px; box-shadow: var(--shadow-card) }
+  .obeya-bot .obeya-msg.obeya-failed { border-color: var(--stage-stop); background: var(--stage-stop-soft) }
   .obeya-me { align-self: flex-end; max-width: 80%; background: var(--good); color: var(--text-on-good); border-bottom-right-radius: 6px }
   .obeya-msg ul { margin: 8px 0 0; padding-left: 20px }
   .obeya-msg li + li { margin-top: 3px }

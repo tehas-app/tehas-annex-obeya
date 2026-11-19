@@ -19,7 +19,8 @@ export function model(s, _p, now) {
   const which = s.mega, ts = s.tickets || [], r = s.releases || {};
   const slots = r.slots || [];
   /** @type {any} */
-  const m = { which, ready: false, anchors: s.anchors };
+  const m = { which, ready: false, anchors: s.anchors, down: !s.readable && which !== "pins" };
+  if (m.down) return m;
   if (which === "tasks" && s.tickets) {
     const cols = STAGES.map(([k, name]) => {
       const here = ts.filter((t) => t.stage === k);

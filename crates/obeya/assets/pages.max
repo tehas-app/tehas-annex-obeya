@@ -27,21 +27,26 @@
 # icon, the foot's height, focus in a dialog opened from its address). What is left is what draws the shell, the top bar, Needs you, the
 # chat and the box, as plain modules with JSDoc and comments; going further
 # would mean minifying what is served, or dropping parts of the first view.
-# Two things outside the pages also count in a browser: the shell preloads
-# every script (crates/obeya/src/assets.rs), so until it preloads only the
-# first view's, a browser still fetches the parts loaded later at once; and
-# it serves the whole business.css (24778 bytes) rather than the picked
-# rules counted here (build.rs).
-page obeya 95502 47934
-total obeya 187195 80133
+# The shell preloads only the first view's modules, serves only the picked
+# business rules (1958 bytes, not the whole 24778), and the parts' own
+# stylesheets by their hashed names (crates/obeya/build.rs, src/assets.rs),
+# so what a browser fetches first is what is counted here. Raised once more
+# with that change, for the owner to confirm: a factory industry cannot read
+# shows "Cannot read the factory now" in every view of tickets and releases
+# with its presses off, a helper line that failed shows as failed with its
+# Try again, and the parts' stylesheet map (spec section 15): the first view
+# by 930 bytes of script and 109 of style, and the parts that show tickets
+# by 56 to 346 bytes each.
+page obeya 96432 48043
+total obeya 189078 80242
 lazy account 4046
-lazy acts 23100
-lazy board 21360
+lazy acts 23098
+lazy board 21437
 lazy commands 5956
-lazy dock 15489
-lazy draft 5144
-lazy list 15079
-lazy mega 15210
+lazy dock 15835
+lazy draft 5200
+lazy list 15289
+lazy mega 15393
 lazy search 7297
 lazy signin 5062
-lazy ticket 18710
+lazy ticket 18974

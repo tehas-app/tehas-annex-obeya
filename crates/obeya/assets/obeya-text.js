@@ -7,6 +7,9 @@ export const CHANGE = { queue: "In line", plan: "Planning", build: "Production",
 /** @type {Record<string, string>} */
 const WORDS = { ship: "finished", build: "in progress", plan: "being planned", queue: "waiting its turn", review: "being reviewed", stop: "paused" };
 
+/** What shows in place of tickets and releases industry cannot give now. */
+export const DOWN = "Cannot read the factory now.";
+
 /** @param {string} stage */
 export const stageName = (stage) => (STAGES.find(([k]) => k === stage) || ["", stage])[1];
 

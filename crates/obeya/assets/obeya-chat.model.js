@@ -1,7 +1,7 @@
 // The chat's model: its header, the ticket's progress and each line as it
 // is drawn, Markdown already rendered (escaped) by the one renderer. Pure.
 import { render } from "./obeya-markdown.js";
-import { CHANGE, minor, ms } from "./obeya-text.js";
+import { CHANGE, DOWN, minor, ms } from "./obeya-text.js";
 import { refs, ticketOf } from "./obeya-store.js";
 import { stages } from "./obeya-progress.js";
 
@@ -41,7 +41,7 @@ export function model(s, _p, now) {
   if (tk && c && c.kind === "ticket") {
     const v = s.view && s.view.issue === tk.n ? s.view : null, k = v && v.millwright && v.millwright.ask;
     m.progress = { n: tk.n, stages: stages(v, tk.stage), frozen: tk.frozen ? (tk.stage === "plan" ? "planned" : tk.stage === "build" ? "built" : "epic") : null,
-      ask: k ? { question: k.question, options: (k.options || []).map((/** @type {string} */ o) => ({ text: o, busy: !!s.busy["answer:" + tk.n] })) } : null };
+      ask: k ? { question: k.question, options: (k.options || []).map((/** @type {string} */ o) => ({ text: o, busy: !!s.busy["answer:" + tk.n], off: !s.readable })) } : null };
   }
   const lastDraft = Math.max(0, ...cur.lines.filter((l) => l.draft).map((l) => l.seq));
   let prev = "";
@@ -57,14 +57,18 @@ export function model(s, _p, now) {
     if (l.files && l.files.length) v.files = l.files.map((f) => ({ name: f.name, size: f.size, kind: f.kind }));
     if (l.queued) v.queued = l.queued;
     if (l.status) v.status = { cls: "obeya-s-" + l.status.to, from: CHANGE[l.status.from] || l.status.from, to: CHANGE[l.status.to] || l.status.to };
-    const ch = l.choices;
+    const ch = l.choices, failed = !!l.failed;
+    if (failed) v.failed = true;
+    // A press goes to industry, so none is offered while the factory cannot
+    // be read; trying a failed turn again asks only the helper.
+    const off = !!(ch && ch.offer) && !failed && !s.readable;
     if (ch && ch.items && ch.items.length) {
-      v.choices = { offer: !!ch.offer, chosen: ch.chosen, items: ch.items.map((/** @type {any} */ it) => ({ id: it.id, label: it.label, enabled: it.enabled !== false && !ch.chosen && !!c, why: it.why || null, busy: !!s.busy["choose:" + l.seq + ":" + it.id] })) };
-    } else if (l.press && !ch) v.press = { label: l.press.label, busy: !!s.busy["press:" + l.seq] };
+      v.choices = { offer: !!ch.offer, chosen: ch.chosen, items: ch.items.map((/** @type {any} */ it) => ({ id: it.id, label: it.label, enabled: it.enabled !== false && !ch.chosen && !!c && !off, why: off ? DOWN : it.why || null, busy: !!s.busy["choose:" + l.seq + ":" + it.id] })) };
+    } else if (l.press && !ch) v.press = { label: l.press.label, busy: !!s.busy["press:" + l.seq], off: !s.readable };
     if (l.draft && l.seq === lastDraft && c && c.draft === "open" && !l.draft.filed) {
       const dr = l.draft, on = dr.split ? dr.subs.filter((/** @type {any} */ x) => x.on).length : 0;
       v.draft = { bug: dr.kind === "problem", title: dr.title, html: render(dr.body || "", R), epic: dr.epic, split: dr.split, subs: dr.subs.map((/** @type {any} */ x) => ({ title: x.title, on: x.on })),
-        file: on ? "File " + (on + 1) + " tickets" : "File the ticket", login: s.login, busy: !!s.busy["file:" + c.cid], keeping: !!s.busy["keep:" + c.cid], can: s.canFile };
+        file: on ? "File " + (on + 1) + " tickets" : "File the ticket", login: s.login, busy: !!s.busy["file:" + c.cid], keeping: !!s.busy["keep:" + c.cid], can: s.canFile && s.readable, down: !s.readable };
     }
     return v;
   });
