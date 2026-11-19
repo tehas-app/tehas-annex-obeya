@@ -121,6 +121,47 @@ scenario("a ticket's chat, its view and a press", async (p, check) => {
   check("frozen while built", !!await p.one("#obeya-progress .obeya-frozen"));
 });
 
+// A refine reads only a ticket's title and text, so a point settled in the
+// chat goes into the text only by the person's press, shown first.
+scenario("a point agreed in the chat is added to the ticket's text by a press", async (p, check) => {
+  await p.goto("/t/444");
+  await p.find(".obeya-say.obeya-bot .obeya-msg", "#444");
+  const first = "An empty list should say what to do next";
+  await p.say(first);
+  const offer = await p.reply(first);
+  check("the helper says a refine would not see it, and that it ends a go-ahead", !!offer && /refine would not see it/.test(offer.textContent) && /ends any earlier go-ahead/.test(offer.textContent));
+  const adds = await p.one(".obeya-adds");
+  check("the words it adds show before the press", !!adds && adds.textContent.includes("Agreed in the chat") && adds.querySelector("blockquote")?.textContent === first + ".");
+  check("nothing is written before the press", !p.byText(".obeya-note", "added a point"));
+  await p.press(".obeya-choice", "Add to the ticket");
+  check("the thread notes it", !!await p.find(".obeya-note", "added a point to #444's text"));
+  const second = "Each empty list should have one button to start";
+  await p.say(second);
+  await p.reply(second);
+  await p.press(".obeya-choice", "Add to the ticket");
+  await p.until(() => p.all(".obeya-note").filter((n) => n.textContent.includes("added a point to #444's text")).length === 2);
+  await p.press(".obeya-topic-open");
+  const text = await p.until(() => {
+    const t = p.d.querySelector("#obeya-sheet .obeya-sheet-text");
+    return t && t.textContent.includes(second) ? t : null;
+  });
+  const heads = text ? [...text.querySelectorAll("h3, h4")].filter((h) => h.textContent === "Agreed in the chat") : [];
+  const items = text ? [...text.querySelectorAll("li")].map((li) => li.textContent) : [];
+  check("the ticket view shows both points under one heading", heads.length === 1 && items.includes(first + ".") && items.includes(second + "."));
+  check("the earlier text is kept", !!text && text.textContent.includes("Friendlier empty states"));
+  p.d.querySelector("#obeya-sheet .obeya-close").click();
+  await p.until(() => !p.d.getElementById("obeya-sheet").open);
+  // #428's epic has a ticket being built, so its text is frozen too (A13).
+  await p.goto("/t/428");
+  await p.find(".obeya-say.obeya-bot .obeya-msg", "#428");
+  const frozen = "The scope step should say what is left out";
+  await p.say(frozen);
+  const no = await p.reply(frozen);
+  const said = no && (no.querySelector(".obeya-md") || no).textContent.trim();
+  check("refused while its epic is being worked on, in a plain sentence", said === "#428 is frozen while its epic is being worked on, so its text stays as it is until that ends.");
+  check("and no press is offered", !p.all(".obeya-choice").some((b) => b.textContent.includes("Add to the ticket")));
+});
+
 // One wait for the sample news serves both: it moves #427 to ready to merge
 // with no preview, and #440, whose preview is up.
 scenario("the news: comments wait for the work, and a ticket ready to merge says to try it", async (p, check) => {

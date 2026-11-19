@@ -171,6 +171,12 @@ fn every_answer_reads_as_its_type() {
     assert_eq!(b["error"], industry::NOT_READER);
     let c: answers::Commented = answers::read(&body("comment.json")).unwrap();
     assert!(!c.url.is_empty());
+    // A point added to a ticket's text, and its refusal while frozen (A13).
+    let t: answers::TextAdded = answers::read(&body("text.json")).unwrap();
+    assert!(t.ok && !t.url.is_empty());
+    let (status, b) = sample("text.frozen.json");
+    assert_eq!(status, 409);
+    assert!(b["error"].as_str().is_some_and(|e| !e.is_empty()));
     let (status, b) = sample("comment.ask.json");
     assert_eq!(status, 409);
     let w: answers::AskWaits = answers::read(&b).unwrap();
@@ -412,6 +418,8 @@ fn route(method: &Method, path: &str) -> Option<&'static str> {
         ("POST", _, Some("ticket/406/act")) => "act.refused.json",
         ("POST", _, Some("ticket/431/comment")) => "comment.ask.json",
         ("POST", _, Some("ticket/432/comment")) => "comment.json",
+        ("POST", _, Some("ticket/432/text")) => "text.json",
+        ("POST", _, Some("ticket/433/text")) => "text.frozen.json",
         ("POST", _, Some("file")) => "file.json",
         ("GET", _, Some("events")) => "events.sse",
         _ => return None,
@@ -707,6 +715,97 @@ async fn obeya_works_on_industrys_answers_end_to_end() {
     }
 }
 
+/// "Add to the ticket" over HTTP, on industry's own answers: the point is
+/// sent as the person, and industry's refusal while frozen is said in
+/// Obeya's plain words.
+#[tokio::test]
+async fn a_point_for_the_text_reaches_industry_end_to_end() {
+    let heard: Heard = Arc::default();
+    let base = stand_in(Arc::clone(&heard)).await;
+    let dir = TestDir::new();
+    let stores = Arc::new(Stores::open(&dir.path().join("state")).unwrap());
+    let model = Arc::new(Script::default());
+    for n in [432, 433] {
+        let offer = crate::common::calls(
+            "That is not in the ticket's text yet.",
+            &[(
+                "propose_text",
+                json!({"number": n, "point": "Keep the last words."}),
+            )],
+        );
+        model.push(offer);
+        model.says("That is not in the ticket's text yet.");
+    }
+    let app = Arc::new(App::new(
+        site(),
+        Arc::new(HttpIndustry::new(&base, LANDING, Secret::new(KEY)).unwrap()),
+        model,
+        Arc::new(LocalMemory::new(Arc::clone(&stores))),
+        stores,
+        Some(Secret::new(KEY)),
+    ));
+    let (status, b, h) = call(
+        &app,
+        Method::POST,
+        "/api/session",
+        Some(json!({"code": "abc", "verifier": "v".repeat(43)})),
+        None,
+    )
+    .await;
+    assert_eq!(status, 200, "{b}");
+    let cookie = h["set-cookie"]
+        .to_str()
+        .unwrap()
+        .split(';')
+        .next()
+        .unwrap()
+        .to_owned();
+    let c = Some(cookie.as_str());
+    let api = format!("/api/f/{FACTORY}");
+    let mut answers = Vec::new();
+    for n in [432, 433] {
+        let (status, b, _) = call(&app, Method::GET, &format!("{api}/t/{n}"), None, c).await;
+        assert_eq!(status, 200, "{b}");
+        let cid = b["chat"]["cid"].as_str().unwrap().to_owned();
+        app.settled().await;
+        let (_, got, _) = call(&app, Method::GET, &format!("{api}/chats/{cid}"), None, c).await;
+        let line = &got["lines"][0];
+        assert_eq!(line["adds"]["point"], "Keep the last words.", "{got}");
+        let (status, b, _) = call(
+            &app,
+            Method::POST,
+            &format!("{api}/chats/{cid}/choose"),
+            Some(json!({"seq": line["seq"], "choice": "c1", "version": got["chat"]["version"]})),
+            c,
+        )
+        .await;
+        answers.push((status, b));
+    }
+    assert_eq!(answers[0].0, 202, "{}", answers[0].1);
+    assert_eq!(answers[1].0, 409, "{}", answers[1].1);
+    assert!(
+        answers[1].1["error"]
+            .as_str()
+            .is_some_and(|e| e.contains("keep their text")),
+        "{}",
+        answers[1].1
+    );
+    let sent: Vec<_> = heard
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|(m, p, ..)| m == "POST" && p.ends_with("/text"))
+        .map(|(_, p, _, keyed, session)| (p.clone(), *keyed, *session))
+        .collect();
+    assert_eq!(
+        sent,
+        [
+            (format!("/obeya/f/{FACTORY}/ticket/432/text"), true, true),
+            (format!("/obeya/f/{FACTORY}/ticket/433/text"), true, true),
+        ]
+    );
+}
+
 // ------------------------------------------------ the fixture's shapes
 
 /// Every field `want` has, `got` has, of the same kind, all the way down:
@@ -756,7 +855,7 @@ async fn the_fixture_answers_in_industrys_shapes() {
     let world = Arc::new(FixtureWorld::new());
     let i = FixtureIndustry(Arc::clone(&world));
     let f = format!("/obeya/f/{}", obeya::fixture::FACTORY);
-    let calls: [(Method, String, Option<Value>, &str); 13] = [
+    let calls: [(Method, String, Option<Value>, &str); 15] = [
         (
             Method::POST,
             "/obeya/take".into(),
@@ -803,6 +902,18 @@ async fn the_fixture_answers_in_industrys_shapes() {
             format!("{f}/ticket/432/comment"),
             Some(json!({"text": "Fine."})),
             "comment.json",
+        ),
+        (
+            Method::POST,
+            format!("{f}/ticket/444/text"),
+            Some(json!({"append": "An empty list says what to do next."})),
+            "text.json",
+        ),
+        (
+            Method::POST,
+            format!("{f}/ticket/428/text"),
+            Some(json!({"append": "The scope step says what is left out."})),
+            "text.frozen.json",
         ),
         (
             Method::POST,

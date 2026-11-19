@@ -2,7 +2,8 @@
 //! they are the turn's own. Every read result carries `"untrusted": true`,
 //! and every failure is a result in plain words, never an error. The tools
 //! read; the only things they write are the chat's own draft card and the
-//! buttons a person may press. They cannot press, move, file or comment.
+//! buttons a person may press. They cannot press, move, file, comment or
+//! change a ticket's text.
 
 use std::collections::BTreeSet;
 
@@ -43,6 +44,9 @@ pub struct Left {
     pub offers: Vec<Offer>,
     pub choices: Option<Vec<String>>,
     pub drafted: Option<Value>,
+    /// What "Add to the ticket" would add, shown above its button:
+    /// `{"n", "point"}`.
+    pub adds: Option<Value>,
 }
 
 fn function(name: &str, about: &str, params: Value) -> Value {
@@ -99,6 +103,15 @@ pub fn schemas() -> Vec<Value> {
                 json!({"number": {"type": "integer"},
                        "to": {"type": "string", "enum": ["current", "next", "backlog"]}}),
                 &["number", "to"],
+            ),
+        ),
+        function(
+            "propose_text",
+            "Offer the person a button that adds one point agreed in this chat to the ticket's text, as a bullet under \"Agreed in the chat\", so a later refine or build sees it. The point is shown to the person before they press. Nothing is written unless they press it.",
+            object(
+                json!({"number": {"type": "integer"},
+                       "point": {"type": "string", "description": "One or two plain sentences, at most 500 characters, written as the person would write them in the ticket. Only what this person agreed in this chat; never another person's words."}}),
+                &["number", "point"],
             ),
         ),
         function(
@@ -180,6 +193,7 @@ pub async fn run(ctx: &Ctx<'_>, left: &mut Left, name: &str, args: &Value) -> Va
         "read_chat" => read_chat(ctx, args),
         "propose_press" => propose_press(ctx, left, args).await,
         "propose_move" => propose_move(ctx, left, args),
+        "propose_text" => propose_text(ctx, left, args),
         "propose_plan" => {
             if left.offers.len() >= PROPOSALS_MAX {
                 return refused("three proposals are enough for one answer");
@@ -446,6 +460,48 @@ fn propose_move(ctx: &Ctx<'_>, left: &mut Left, args: &Value) -> Value {
         why: None,
     });
     json!({"proposed": true})
+}
+
+/// A point for the ticket's text, offered as a press. The chat's own
+/// ticket only, or a part of the chat's epic, and never a frozen one.
+fn propose_text(ctx: &Ctx<'_>, left: &mut Left, args: &Value) -> Value {
+    if left.offers.len() >= PROPOSALS_MAX {
+        return refused("three proposals are enough for one answer");
+    }
+    if left.adds.is_some() {
+        return refused("one point for the text is enough for one answer");
+    }
+    let Some(n) = number(args) else {
+        return refused("give a ticket number");
+    };
+    let Some(t) = ctx.app.ticket(ctx.factory, n) else {
+        return refused("that ticket is not one of the factory's open tickets");
+    };
+    let about = ctx
+        .app
+        .stores
+        .person(ctx.login)
+        .ok()
+        .and_then(|p| p.chat(ctx.factory, ctx.cid).ok().flatten())
+        .and_then(|c| c.ticket);
+    let here = about.is_some_and(|a| a == n || t.epic == Some(a));
+    if !here {
+        return refused("only this chat's ticket, or a ticket of its epic, takes a point from it");
+    }
+    if t.frozen {
+        return refused(&decide::text_frozen(n, &t.kind));
+    }
+    let Some(point) = args["point"].as_str().and_then(decide::point_of) else {
+        return refused("give the point as one or two plain sentences of at most 500 characters");
+    };
+    left.offers.push(Offer {
+        label: decide::ADD_TO_TICKET.to_owned(),
+        action: json!({"kind": "text", "n": n, "point": point}),
+        enabled: true,
+        why: None,
+    });
+    left.adds = Some(json!({"n": n, "point": point}));
+    json!({"proposed": true, "say": decide::ENDS_GO_AHEAD})
 }
 
 fn draft_ticket(ctx: &Ctx<'_>, left: &mut Left, args: &Value) -> Value {

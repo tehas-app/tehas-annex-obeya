@@ -363,3 +363,19 @@ async fn a_move_the_helper_proposes_goes_to_the_end_of_the_release() {
         Some(json!({"pin": {"issue": 457}, "to": "next"}))
     );
 }
+
+#[test]
+fn a_ticket_helper_offers_to_add_a_point_a_refine_would_not_see() {
+    let system = include_str!("../../src/system-ticket.md");
+    for words in [
+        "read only the ticket's title and text",
+        "`propose_text` offers \"Add to the ticket\"",
+        "would change what a refine or a build does, and it is not in the ticket's text yet",
+        "never another person's words",
+        "The person sees the point before pressing.",
+        "Say in one plain sentence that adding it changes the ticket's text, which ends any earlier go-ahead.",
+        "refused while the ticket or its epic is being planned or built",
+    ] {
+        assert!(system.contains(words), "{words}");
+    }
+}

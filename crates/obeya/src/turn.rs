@@ -408,6 +408,9 @@ fn write(
     if let Some(p) = press {
         data["press"] = p;
     }
+    if let Some(a) = &left.adds {
+        data["adds"] = a.clone();
+    }
     let decision = !items.is_empty() && !offer;
     if text.trim().is_empty() && items.is_empty() && left.drafted.is_none() {
         could_not(app, login, factory, cid, FAILED, true);

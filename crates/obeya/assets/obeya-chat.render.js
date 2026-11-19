@@ -56,6 +56,7 @@ export function mount(host, { emit }) {
       a.href = v.try.url; a.target = "_blank"; a.rel = "noopener noreferrer";
       (ps[ps.length - 1] || m).append(" Try it: ", a);
     }
+    if (v.adds) { const a = el("div", "obeya-md obeya-adds"); a.append(el("p", null, "Adds to #" + v.adds.n + "'s text, under “Agreed in the chat”:"), el("blockquote", null, v.adds.point)); m.append(a); }
     copies(m, v.status ? "" : v.text);
     row.append(face("obeya-face"), m);
     wrap.append(row);

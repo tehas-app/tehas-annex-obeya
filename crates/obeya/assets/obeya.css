@@ -369,6 +369,7 @@
     .obeya-ac { left: 10px; right: 10px }
   }
   .obeya-md > * + * { margin-top: 8px }
+  .obeya-adds { margin-top: 10px }
   .obeya-md p, .obeya-md ul, .obeya-md ol, .obeya-md blockquote, .obeya-md h3, .obeya-md h4, .obeya-md pre { margin: 0 }
   .obeya-md h3 { font-size: 1.08em; font-weight: 600 }
   .obeya-md ul, .obeya-md ol { padding-left: 22px }

@@ -137,6 +137,28 @@ assumptions, listed under "Assumed, for the owner to confirm" at the end.
 - When a ticket's status changes, it says so in that ticket's thread, in the
   chat that filed it, and in a chat about its epic. A chat not open is marked
   unread and comes to the top.
+- **Add to the ticket** (owner, 2026-11-19). The helper may offer a press
+  "Add to the ticket" that adds a point agreed in the chat to the ticket's
+  text, as the person, so a later refine uses it. Why: the factory's refine
+  reads only the ticket's title and text, never its comments, so a rule
+  settled only in the chat never reaches it. The rules:
+  - The line that offers the press shows the exact point it adds before
+    the person presses. Nothing is written without the press.
+  - The point goes under a short heading, "## Agreed in the chat", one
+    bullet a point. When the heading is there, the bullet goes under it.
+    The text already there is never rewritten.
+  - Refused while the ticket is frozen, being planned or built, or its
+    epic is: the same rule as every move (A13), with a plain sentence:
+    "#428 is frozen while its epic is being worked on, so its text stays
+    as it is until that ends."
+  - Changing the text ends any earlier go-ahead, as the factory already
+    treats a text change, and the helper says so in one plain sentence when
+    it offers the press.
+  - The words are tracker-agnostic and plain. Nothing personal beyond what
+    the person pressed reaches the tracker.
+  - A point is at most 500 characters, one or two sentences, written by
+    the helper as the person would write it, from this person's chat
+    only, never quoting another person.
 
 ## Releases and the work order
 
@@ -406,7 +428,9 @@ gives the reason for each.
   per completed release; the millwright's chat gets a note, and Obeya
   tells it in the chats about the tickets that moved.
 - B5. Obeya does not call industry's ticket withdraw, change or the
-  millwright's activity yet, though industry serves them.
+  millwright's activity yet, though industry serves them. It calls
+  industry's text route only for "Add to the ticket", which adds a point
+  and never rewrites the text.
 - B6. Industry's queue freezes an epic while a part runs, is planned or
   has its change refreshed; a loose ticket only while it runs or is
   planned, as before.

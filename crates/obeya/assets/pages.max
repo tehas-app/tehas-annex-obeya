@@ -49,9 +49,12 @@
 # owner to confirm, for search listing one's own chats above the tickets,
 # exact ones first in each, and a search's list naming one's chats when its
 # address names no group: the first view by 2 bytes of script, search by
-# 285, the lists (which share search's model) by 350.
-page obeya 97978 48043
-total obeya 191329 80242
+# 285, the lists (which share search's model) by 350. Raised again, for
+# the owner to confirm, for "Add to the ticket": the helper line that
+# offers it shows the words it adds before the press. The first view by
+# 284 bytes of script and 35 of style.
+page obeya 98262 48078
+total obeya 191613 80277
 lazy account 4046
 lazy acts 23128
 lazy board 21437
