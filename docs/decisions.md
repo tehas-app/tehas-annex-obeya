@@ -361,6 +361,7 @@ gives the reason for each.
 - B3. The pages are over the budget of 40 KB of script and 30 KB of style
   for the first view: 96432 and 48043 bytes, with the later parts loaded on
   first use and a ceiling in `assets/pages.max` that only a person raises.
+  The owner accepted this size on 2026-11-19, with the four raises.
 - B4. The refill is done by industry's milestones pass, as the App, once
   per completed release; the millwright's chat gets a note, and Obeya
   tells it in the chats about the tickets that moved.

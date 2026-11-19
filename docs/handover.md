@@ -157,7 +157,7 @@ Worktree `/mnt/bulk/work/wt/obeya-program`, tip `3aef34f`. It holds
   the prototype oracle 14 of 14, the built oracle 14 of 14 and every
   sign-in check, and `npm run test:browser` in headless Chromium (named in
   `OBEYA_BROWSER`) all passed.
-- Look at: the four `pages.max` raises (question 2), and `src/plain.rs`,
+- Look at: `src/plain.rs`,
   which rewords industry's sentences.
 
 ## What to test by hand
@@ -240,15 +240,9 @@ industry and Obeya now file that way (B13).
    that chat is not shared here." *Recommendation:* keep the spec's words
    and change the prototype and its scenario: they do not say whether
    another person's chat exists.
-2. **The pages' size.** The first view is 96432 bytes of script and 48043
-   of style against a budget of 40 KB and 30 KB, and four ceiling raises
-   (+35, +98 and +29, +948 and +352, and +930 and +109 for the first view
-   with +56 to +346 for six later parts) wait for your word. The shell now
-   preloads only the first view's modules and serves only the picked
-   business rules, so a browser fetches what is counted.
-   *Recommendation:* confirm the raises, which are for correctness, and
-   deploy with the ceiling as it is; then decide on minifying in
-   `build.rs`.
+2. **The pages' size.** Decided on 2026-11-19: the first view's 96432
+   bytes of script and 48043 of style are accepted, with the four ceiling
+   raises. The ceiling in `assets/pages.max` keeps it from growing.
 3. **tehas's page item.** It raises tehas's byte ceilings by 112 and 27
    bytes, shows no mark that it opens a new tab, and adds no feature word.
    *Recommendation:* merge as it is. A feature word cannot be taken back
