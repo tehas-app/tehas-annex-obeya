@@ -1972,4 +1972,9 @@ async fn a_point_goes_only_to_the_chats_own_ticket_and_once_an_answer() {
     assert!(second[1]["error"].is_string());
     let got = chat(&w, &c, &cid).await;
     assert_eq!(got["lines"][0]["adds"]["point"], "First.");
+    // The model did not say it: the line says a go-ahead ends all the same.
+    assert_eq!(
+        got["lines"][0]["text"],
+        "One point. Adding it changes the ticket's text, which ends any earlier go-ahead."
+    );
 }

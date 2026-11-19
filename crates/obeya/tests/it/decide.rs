@@ -783,3 +783,14 @@ fn a_point_goes_under_one_heading_and_changes_nothing_else() {
         "## Agreed in the chat\n\n- One.\n```\n## Not a heading\n```\n- Two.\n"
     );
 }
+
+#[test]
+fn an_offer_to_add_to_the_text_always_says_it_ends_a_go_ahead() {
+    let said = "That is not in #444's text yet. Adding it changes the ticket's text, which ends any earlier go-ahead.";
+    assert_eq!(decide::says_go_ahead(said), said);
+    assert_eq!(
+        decide::says_go_ahead("That is not in #444's text yet.\n"),
+        "That is not in #444's text yet. Adding it changes the ticket's text, which ends any earlier go-ahead."
+    );
+    assert_eq!(decide::says_go_ahead("  "), decide::ENDS_GO_AHEAD);
+}

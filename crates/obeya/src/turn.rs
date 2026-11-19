@@ -354,6 +354,9 @@ fn write(
     {
         text = format!("{CATCH_UP}:\n\n{text}");
     }
+    if left.adds.is_some() {
+        text = decide::says_go_ahead(&text);
+    }
     if text.chars().count() > REPLY_CHARS {
         text = format!(
             "{}\u{2026}",

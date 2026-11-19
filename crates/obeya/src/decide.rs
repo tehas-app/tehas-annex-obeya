@@ -1005,6 +1005,21 @@ pub const POINT_CHARS: usize = 500;
 pub const ENDS_GO_AHEAD: &str =
     "Adding it changes the ticket's text, which ends any earlier go-ahead.";
 
+/// The helper's words on a line that offers "Add to the ticket", with
+/// [`ENDS_GO_AHEAD`] after them when they do not say it already: the
+/// person is told of the go-ahead whatever the model wrote.
+pub fn says_go_ahead(text: &str) -> String {
+    if text.contains("go-ahead") {
+        return text.to_owned();
+    }
+    let said = text.trim_end();
+    if said.is_empty() {
+        ENDS_GO_AHEAD.to_owned()
+    } else {
+        format!("{said} {ENDS_GO_AHEAD}")
+    }
+}
+
 /// A point for a ticket's text as one line, its white space made single
 /// spaces. None when it is empty or longer than [`POINT_CHARS`].
 pub fn point_of(text: &str) -> Option<String> {
