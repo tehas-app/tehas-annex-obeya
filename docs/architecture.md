@@ -223,7 +223,7 @@ only that way.
 ### 8. The look
 
 - The beesknees26 theme and the logo and logotype come from a pinned tehas
-  release (v0.32.0, A20), pulled by `scripts/tehas.py`, which writes them
+  release (v1.0.0-beta.7, A20), pulled by `scripts/tehas.py`, which writes them
   with a manifest naming the tag in the format `cargo xtask tehas pull`
   uses in tehas-industry (B2). Never edited by hand.
 - Everything Obeya adds is named `obeya-` (A20).

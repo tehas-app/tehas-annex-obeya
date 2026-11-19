@@ -17,6 +17,13 @@ import fs from "node:fs";
 import path from "node:path";
 import { startFixture } from "./serve-built.js";
 
+// The logotype's shape, from the vendored file the built page serves.
+const LOGOTYPE_RATIO = (() => {
+  const svg = fs.readFileSync(new URL("../../vendor/tehas/host/fun/tehas-logotype.svg", import.meta.url), "utf8");
+  const [, , w, h] = (/viewBox="([^"]+)"/.exec(svg) || [, "0 0 1 1"])[1].split(/\s+/).map(Number);
+  return w / h;
+})();
+
 const skip = (why) => { console.log("SKIPPED the browser check: " + why); process.exit(0); };
 
 /** @type {any} */
@@ -139,7 +146,7 @@ for (const vp of VIEWPORTS) {
     await p.goto(base + "/"); await wait(SETTLE);
     if (vp.width >= 700) {
       const mark = await p.evaluate(() => { const b = /** @type {HTMLElement} */ (document.querySelector(".mark .obeya-wordmark")).getBoundingClientRect(); return [b.width, b.height]; });
-      check(`${vp.name}: the wordmark is 26 px tall and keeps its shape (${mark.map(Math.round).join(" by ")})`, mark[1] === 26 && Math.abs(mark[0] - 26 * 1745 / 595) < 1);
+      check(`${vp.name}: the wordmark is 26 px tall and keeps its shape (${mark.map(Math.round).join(" by ")})`, mark[1] === 26 && Math.abs(mark[0] - 26 * LOGOTYPE_RATIO) < 1);
     }
     const early = got.filter((u) => /obeya-(board|ticket|commands|list)\./.test(u));
     check(`${vp.name}: the first view fetches no part loaded later ${early.join(" ")}`, !early.length);

@@ -184,7 +184,7 @@ Worktree `/mnt/bulk/work/wt/obeya-program`, tip `43fdc9a`. It holds
   address only, `http` or `https` as reported; anything else is no link.
   Status lines are now plain words, as in the prototype. The fixture
   gives #424, #435 and #440 the prototype's previews.
-- `scripts/tehas.py` and `vendor/tehas/` at v0.32.0 (B2).
+- `scripts/tehas.py` and `vendor/tehas/` at v1.0.0-beta.7 (B2).
 - `.github/workflows/check.yml` (the gate) and `release.yml` (signed
   tarballs for x86_64 and aarch64), `docs/releasing.md`.
 - The oracle's built driver (`npm run test:built`), the sign-in check, and
