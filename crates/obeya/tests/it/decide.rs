@@ -280,10 +280,6 @@ fn words() {
         decide::press_label("hold", Some("Waiting for the vendor")),
         "Hold, saying: Waiting for the vendor"
     );
-    assert!(decide::filed_where("backlog", "0.11 Kirkas Kettu", None).contains("backlog"));
-    assert!(
-        decide::filed_where("next", "0.10", Some((415, "Rate limits"))).contains("epic **#415")
-    );
     assert!(decide::frozen_refuses("hold") && !decide::frozen_refuses("retry"));
 }
 
@@ -408,4 +404,66 @@ fn a_logbook_comment_always_fits_and_keeps_the_newest_lines() {
     assert!(decide::comment_fits(&text));
     assert!(text.ends_with("\u{2026}\n"));
     assert!(text.len() > 25_000);
+}
+
+#[test]
+fn filing_says_what_was_filed_and_where_as_the_prototype() {
+    let one = decide::Filing {
+        number: 442,
+        subs: &[],
+        epic: None,
+    };
+    assert_eq!(one.note("alice"), "@alice filed #442");
+    assert_eq!(one.first(), 442);
+    assert!(one.said().contains("The next step is a plan"));
+    assert!(
+        one.place("backlog", "0.11 Kirkas Kettu", None)
+            .contains("in the backlog, **0.11 Kirkas Kettu**")
+    );
+    assert!(one.place("", "", None).contains("could not be read"));
+
+    let parent = decide::Filing {
+        number: 442,
+        subs: &[443, 444],
+        epic: None,
+    };
+    assert!(!parent.joined());
+    assert_eq!(
+        parent.note("alice"),
+        "@alice filed #442 and 2 sub-tickets (#443, #444)"
+    );
+    assert!(parent.said().contains("with 2 sub-tickets under it"));
+
+    // Sub-tickets filed into an epic join it; no parent is filed.
+    let joined = decide::Filing {
+        number: 405,
+        subs: &[42, 43],
+        epic: Some(405),
+    };
+    assert!(joined.joined());
+    assert_eq!(joined.first(), 42);
+    assert_eq!(
+        joined.note("alice"),
+        "@alice filed 2 sub-tickets of epic #405 (#42, #43)"
+    );
+    assert_eq!(
+        joined.said(),
+        "Filed as **#42** and **#43**. They are taken in order. Ask for a plan?"
+    );
+    assert_eq!(
+        joined.place("next", "0.11", Some("Search")),
+        "They are part of epic **#405 Search**, in **0.11**. An epic ships as one."
+    );
+
+    let into = decide::Filing {
+        number: 446,
+        subs: &[],
+        epic: Some(415),
+    };
+    assert!(!into.joined());
+    assert_eq!(into.note("alice"), "@alice filed #446");
+    assert_eq!(
+        into.place("next", "0.10", None),
+        "It is part of epic **#415**, in **0.10**. An epic ships as one."
+    );
 }

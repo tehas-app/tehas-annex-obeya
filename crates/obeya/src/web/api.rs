@@ -937,6 +937,11 @@ async fn file(
     let sub_ns: Vec<u64> = filed.subs.iter().map(|s| s.number).collect();
     let slot = filed.release.slot.clone().unwrap_or_default();
     let release = filed.release.title.clone();
+    let filing = decide::Filing {
+        number: n,
+        subs: &sub_ns,
+        epic: filed.epic,
+    };
     let mut d = d;
     d["filed"] = json!({"number": n, "subs": sub_ns});
     let _ = p.set_draft(cid, Some(&d));
@@ -949,18 +954,14 @@ async fn file(
         l.data["draft"] = d.clone();
         app.update_line(&who.login, f, cid, &l);
     }
-    let said = if sub_ns.is_empty() {
-        format!("@{} filed #{n}", who.login)
-    } else {
-        let list: Vec<String> = sub_ns.iter().map(|s| format!("#{s}")).collect();
-        format!(
-            "@{} filed #{n} and {} sub-tickets ({})",
-            who.login,
-            sub_ns.len(),
-            list.join(", ")
-        )
-    };
-    let _ = app.append(&who.login, f, cid, "note", &said, json!({}));
+    let _ = app.append(
+        &who.login,
+        f,
+        cid,
+        "note",
+        &filing.note(&who.login),
+        json!({}),
+    );
     let refresh = {
         let app2 = Arc::clone(app);
         let (session, f2) = (who.industry.clone(), f.to_owned());
@@ -969,20 +970,10 @@ async fn file(
         }
     };
     app.spawn(refresh);
-    chat::filed(
-        app,
-        &who.login,
-        f,
-        cid,
-        n,
-        &sub_ns,
-        &slot,
-        &release,
-        d["epic"].as_u64(),
-    );
+    chat::filed(app, &who.login, f, cid, filing, &slot, &release);
     let version = p.chat(f, cid).ok().flatten().map_or(version, |c| c.version);
     ok(
-        &json!({"number": n, "url": filed.url, "subs": sub_ns, "release": release, "version": version}),
+        &json!({"number": n, "url": filed.url, "subs": sub_ns, "epic": filed.epic, "release": release, "version": version}),
     )
 }
 

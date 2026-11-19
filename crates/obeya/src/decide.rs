@@ -804,18 +804,92 @@ pub fn listed(names: &[String]) -> String {
     }
 }
 
-/// Where a filed ticket went, as the helper says it.
-pub fn filed_where(slot: &str, release: &str, epic: Option<(u64, &str)>) -> String {
-    match (epic, slot) {
-        (Some((n, title)), _) => {
-            format!("It is part of epic **#{n} {title}**, in **{release}**. An epic ships as one.")
+/// What was filed, as industry answers it: `number` is the new ticket, or
+/// the epic its sub-tickets joined (then no parent is filed), and `subs`
+/// the new sub-tickets in order.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Filing<'a> {
+    pub number: u64,
+    pub subs: &'a [u64],
+    pub epic: Option<u64>,
+}
+
+impl Filing<'_> {
+    /// Sub-tickets that joined an existing epic, with no parent of their own.
+    pub fn joined(&self) -> bool {
+        !self.subs.is_empty() && self.epic == Some(self.number)
+    }
+
+    /// The ticket a plan is asked for: the new ticket, or the first of the
+    /// sub-tickets that joined an epic.
+    pub fn first(&self) -> u64 {
+        if self.joined() {
+            self.subs[0]
+        } else {
+            self.number
         }
-        (None, "backlog") => format!(
-            "It is in the backlog, **{release}**, at the end. It can be moved in **Milestones**."
-        ),
-        (None, "current") => format!("It is in the current release, **{release}**."),
-        (None, "next") => format!("It is in the next release, **{release}**."),
-        _ => "It is filed. Its release could not be read.".to_owned(),
+    }
+
+    fn sub_list(&self) -> String {
+        self.subs
+            .iter()
+            .map(|s| format!("#{s}"))
+            .collect::<Vec<_>>()
+            .join(", ")
+    }
+
+    /// The note in the chat that the person filed it.
+    pub fn note(&self, login: &str) -> String {
+        let (n, k) = (self.number, self.subs.len());
+        if self.joined() {
+            format!(
+                "@{login} filed {k} sub-tickets of epic #{n} ({})",
+                self.sub_list()
+            )
+        } else if k == 0 {
+            format!("@{login} filed #{n}")
+        } else {
+            format!(
+                "@{login} filed #{n} and {k} sub-tickets ({})",
+                self.sub_list()
+            )
+        }
+    }
+
+    /// The helper's first word once it is filed.
+    pub fn said(&self) -> String {
+        let (n, k) = (self.number, self.subs.len());
+        if self.joined() {
+            let names: Vec<String> = self.subs.iter().map(|s| format!("**#{s}**")).collect();
+            format!(
+                "Filed as {}. They are taken in order. Ask for a plan?",
+                listed(&names)
+            )
+        } else if k == 0 {
+            format!("Filed as **#{n}**. The next step is a plan. Ask for one?")
+        } else {
+            format!(
+                "Filed as **#{n}**, with {k} sub-tickets under it. They are taken in order. Ask for a plan?"
+            )
+        }
+    }
+
+    /// Where it went, as the helper says it. `epic_title` is None when the
+    /// epic's title cannot be read; the epic is still named.
+    pub fn place(&self, slot: &str, release: &str, epic_title: Option<&str>) -> String {
+        match (self.epic, slot) {
+            (Some(e), _) => {
+                let who = if self.joined() { "They are" } else { "It is" };
+                let name = epic_title.map_or(format!("#{e}"), |t| format!("#{e} {t}"));
+                format!("{who} part of epic **{name}**, in **{release}**. An epic ships as one.")
+            }
+            (None, "backlog") => format!(
+                "It is in the backlog, **{release}**, at the end. It can be moved in **Milestones**."
+            ),
+            (None, "current") => format!("It is in the current release, **{release}**."),
+            (None, "next") => format!("It is in the next release, **{release}**."),
+            _ => "It is filed. Its release could not be read.".to_owned(),
+        }
     }
 }
 

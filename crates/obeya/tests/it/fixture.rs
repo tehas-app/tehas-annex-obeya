@@ -261,6 +261,129 @@ async fn the_wizard_splits_an_idea_and_files_it() {
 }
 
 #[tokio::test]
+async fn the_wizard_files_sub_tickets_into_an_epic_with_no_parent() {
+    let fx = Fx::new();
+    let (_, c) = fx
+        .call(Method::POST, &format!("{F}/chats"), Some(json!({})))
+        .await;
+    fx.call(Method::GET, &format!("{F}/tickets"), None).await;
+    let cid = c["chat"]["cid"].as_str().unwrap().to_owned();
+    fx.call(
+        Method::POST,
+        &format!("{F}/chats/{cid}/say"),
+        Some(json!({"text": "Start a new ticket", "version": c["chat"]["version"]})),
+    )
+    .await;
+    fx.app.settled().await;
+    let got = fx
+        .call(Method::GET, &format!("{F}/chats/{cid}"), None)
+        .await
+        .1;
+    assert!(
+        got["lines"][1]["text"]
+            .as_str()
+            .unwrap()
+            .starts_with("Is this an idea")
+    );
+    fx.call(
+        Method::POST,
+        &format!("{F}/chats/{cid}/choose"),
+        Some(json!({"seq": 2, "choice": "c1", "version": got["chat"]["version"]})),
+    )
+    .await;
+    fx.app.settled().await;
+    let got = fx
+        .call(Method::GET, &format!("{F}/chats/{cid}"), None)
+        .await
+        .1;
+    fx.call(
+        Method::POST,
+        &format!("{F}/chats/{cid}/say"),
+        Some(
+            json!({"text": "A search box for finding tickets", "version": got["chat"]["version"]}),
+        ),
+    )
+    .await;
+    fx.app.settled().await;
+    let got = fx
+        .call(Method::GET, &format!("{F}/chats/{cid}"), None)
+        .await
+        .1;
+    let last = got["lines"].as_array().unwrap().last().unwrap().clone();
+    assert!(last["text"].as_str().unwrap().contains("#415"));
+    fx.call(
+        Method::POST,
+        &format!("{F}/chats/{cid}/choose"),
+        Some(json!({"seq": last["seq"], "choice": "c1", "version": got["chat"]["version"]})),
+    )
+    .await;
+    fx.app.settled().await;
+    let got = fx
+        .call(Method::GET, &format!("{F}/chats/{cid}"), None)
+        .await
+        .1;
+    let card = got["lines"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|l| l["draft"].is_object())
+        .unwrap()
+        .clone();
+    assert_eq!(card["draft"]["subs"].as_array().unwrap().len(), 3);
+    let (status, filed) = fx
+        .call(
+            Method::POST,
+            &format!("{F}/chats/{cid}/draft/file"),
+            Some(json!({"version": got["chat"]["version"]})),
+        )
+        .await;
+    assert_eq!(status, 200, "{filed}");
+    assert_eq!(filed["number"], 415);
+    assert_eq!(filed["epic"], 415);
+    assert_eq!(filed["subs"].as_array().unwrap().len(), 3);
+    fx.app.settled().await;
+    let got = fx
+        .call(Method::GET, &format!("{F}/chats/{cid}"), None)
+        .await
+        .1;
+    let texts: Vec<String> = got["lines"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|l| l["text"].as_str().unwrap().to_owned())
+        .collect();
+    assert!(
+        texts
+            .iter()
+            .any(|t| t.contains("filed 3 sub-tickets of epic #415")),
+        "{texts:?}"
+    );
+    assert!(
+        texts
+            .iter()
+            .any(|t| t.starts_with("They are part of epic **#415"))
+    );
+    assert!(!texts.iter().any(|t| t.contains("backlog")));
+    let (_, tickets) = fx.call(Method::GET, &format!("{F}/tickets"), None).await;
+    let epic = tickets["tickets"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["n"] == 415)
+        .unwrap()
+        .clone();
+    assert_eq!(
+        epic["parts"],
+        json!([416, 418, 419, 420, 458, 459, 460]),
+        "{epic}"
+    );
+    assert!(
+        !tickets.to_string().contains("\"n\":442,"),
+        "no parent is filed"
+    );
+}
+
+#[tokio::test]
 async fn a_chat_about_another_persons_id_and_a_ticket() {
     let fx = Fx::new();
     let (_, c) = fx

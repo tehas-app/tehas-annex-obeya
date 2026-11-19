@@ -999,38 +999,51 @@ pub(super) async fn upstream(app: &Arc<App>, factory: &str, login: &str) {
 
 /// What the helper says once a draft is filed: where the tickets are, and
 /// a plan to ask for.
-#[allow(clippy::too_many_arguments)]
 pub(super) fn filed(
     app: &Arc<App>,
     login: &str,
     factory: &str,
     cid: &str,
-    n: u64,
-    subs: &[u64],
+    filing: decide::Filing<'_>,
     slot: &str,
     release: &str,
-    epic: Option<u64>,
 ) {
     let app2 = Arc::clone(app);
     let (login2, factory2, cid2) = (login.to_owned(), factory.to_owned(), cid.to_owned());
-    let subs = subs.to_vec();
+    let subs = filing.subs.to_vec();
+    let (number, epic) = (filing.number, filing.epic);
     let (slot, release) = (slot.to_owned(), release.to_owned());
     let delay = app.delay();
     app.work(login, factory, cid, async move {
         tokio::time::sleep(delay).await;
-        let first = if subs.is_empty() {
-            format!("Filed as **#{n}**. The next step is a plan. Ask for one?")
-        } else {
-            format!(
-                "Filed as **#{n}**, with {} sub-tickets under it. They are taken in order. Ask for a plan?",
-                subs.len()
-            )
+        let filing = decide::Filing {
+            number,
+            subs: &subs,
+            epic,
         };
-        helper(&app2, &login2, &factory2, &cid2, &first, vec![], false);
-        let epic_title = epic.and_then(|e| app2.ticket(&factory2, e).map(|t| (e, t.title)));
-        let where_ = decide::filed_where(&slot, &release, epic_title.as_ref().map(|(e, t)| (*e, t.as_str())));
-        let plan = json!({"kind": "press", "n": n, "act": {"kind": "plan"}});
-        helper(&app2, &login2, &factory2, &cid2, &where_, vec![("Ask for a plan", plan)], true);
+        helper(
+            &app2,
+            &login2,
+            &factory2,
+            &cid2,
+            &filing.said(),
+            vec![],
+            false,
+        );
+        let title = epic
+            .and_then(|e| app2.ticket(&factory2, e))
+            .map(|t| t.title);
+        let where_ = filing.place(&slot, &release, title.as_deref());
+        let plan = json!({"kind": "press", "n": filing.first(), "act": {"kind": "plan"}});
+        helper(
+            &app2,
+            &login2,
+            &factory2,
+            &cid2,
+            &where_,
+            vec![("Ask for a plan", plan)],
+            true,
+        );
         false
     });
 }

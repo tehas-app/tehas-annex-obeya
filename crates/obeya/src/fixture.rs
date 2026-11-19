@@ -921,9 +921,8 @@ impl FixtureIndustry {
             }
             (Method::POST, ["obeya", "f", _, "file"]) => {
                 tokio::time::sleep(FILING).await;
-                let (n, subs, slot, title) = {
+                let (n, subs, epic, slot, title) = {
                     let mut s = w.lock();
-                    let n = s.free_number(442);
                     let title = body["title"].as_str().unwrap_or("A new ticket").to_owned();
                     let epic = body["epic"]
                         .as_u64()
@@ -934,6 +933,13 @@ impl FixtureIndustry {
                         .flatten()
                         .filter_map(|x| x["title"].as_str().map(str::to_owned))
                         .collect();
+                    // Sub-tickets filed into an epic join it, and no parent is
+                    // filed: the answer's number is then the epic's.
+                    let joins = epic.is_some() && !subs_in.is_empty();
+                    let n = match epic {
+                        Some(e) if joins => e,
+                        _ => s.free_number(442),
+                    };
                     let mut subs = Vec::new();
                     let mut next = n + 1;
                     for _ in &subs_in {
@@ -941,20 +947,18 @@ impl FixtureIndustry {
                         subs.push(next);
                         next += 1;
                     }
-                    s.items.insert(
-                        n,
-                        Item {
-                            title: title.clone(),
-                            state: "queue".to_owned(),
-                            epic: !subs.is_empty() && epic.is_none(),
-                            parts: if epic.is_none() {
-                                subs.clone()
-                            } else {
-                                Vec::new()
+                    if !joins {
+                        s.items.insert(
+                            n,
+                            Item {
+                                title: title.clone(),
+                                state: "queue".to_owned(),
+                                epic: !subs.is_empty(),
+                                parts: subs.clone(),
+                                parent: epic,
                             },
-                            parent: epic,
-                        },
-                    );
+                        );
+                    }
                     for (k, t) in subs.iter().zip(&subs_in) {
                         s.items.insert(
                             *k,
@@ -963,7 +967,7 @@ impl FixtureIndustry {
                                 state: "queue".to_owned(),
                                 epic: false,
                                 parts: Vec::new(),
-                                parent: Some(epic.unwrap_or(n)),
+                                parent: Some(n),
                             },
                         );
                     }
@@ -974,11 +978,18 @@ impl FixtureIndustry {
                     };
                     let slot = match epic {
                         Some(e) => {
+                            // After the epic's other tickets, in its release.
                             let k = s.slot_of(e).unwrap_or(2);
+                            let parts =
+                                s.items.get(&e).map(|i| i.parts.clone()).unwrap_or_default();
+                            let at = s.order[k]
+                                .iter()
+                                .rposition(|x| parts.contains(x))
+                                .map_or(s.order[k].len(), |i| i + 1);
+                            s.order[k].splice(at..at, filed.iter().copied());
                             if let Some(i) = s.items.get_mut(&e) {
                                 i.parts.extend(&filed);
                             }
-                            s.order[k].extend(&filed);
                             k
                         }
                         None => {
@@ -986,7 +997,7 @@ impl FixtureIndustry {
                             2
                         }
                     };
-                    (n, subs, slot, RELEASES[slot].1)
+                    (n, subs, epic, slot, RELEASES[slot].1)
                 };
                 w.tell("tickets", json!({}));
                 let subs_json: Vec<Value> = subs
@@ -996,7 +1007,7 @@ impl FixtureIndustry {
                 reply(
                     200,
                     json!({"number": n, "url": format!("https://example.com/acme/acme-web/issues/{n}"),
-                                  "subs": subs_json, "release": {"slot": RELEASES[slot].0, "title": title}}),
+                                  "subs": subs_json, "epic": epic, "release": {"slot": RELEASES[slot].0, "title": title}}),
                 )
             }
             _ => reply(404, json!({"error": "There is nothing here by that name."})),

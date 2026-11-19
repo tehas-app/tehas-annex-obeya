@@ -165,11 +165,17 @@ fn every_answer_reads_as_its_type() {
     assert_eq!(status, 409);
     let w: answers::AskWaits = answers::read(&b).unwrap();
     assert_eq!(w.ask.question, "Per account or per address?");
+    // Sub-tickets filed into an epic join it: the answer names the epic.
     let f: answers::Filed = answers::read(&body("file.json")).unwrap();
     assert_eq!(f.subs.len(), 2);
+    assert_eq!(f.epic, Some(f.number));
     assert_eq!(f.release.slot.as_deref(), Some("next"));
     let f: answers::Filed = answers::read(&body("file.problem.json")).unwrap();
     assert!(f.subs.is_empty());
+    assert_eq!(f.epic, None);
+    let mut no_epic = body("file.problem.json");
+    no_epic.as_object_mut().unwrap().remove("epic");
+    assert!(answers::read::<answers::Filed>(&no_epic).is_none());
     assert_eq!(f.release.slot.as_deref(), Some("backlog"));
     assert!(body("queue.json")["order"].is_object());
 }

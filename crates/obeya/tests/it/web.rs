@@ -684,7 +684,7 @@ async fn a_draft_is_filed_with_the_ticked_sub_tickets() {
     assert_eq!(r.status, 200, "{}", r.text);
     assert_eq!(r.body["draft"]["subs"][1]["on"], false);
     w.industry.set(Method::POST, "/obeya/f/acme/file", 200, json!({"number": 442, "url": "u",
-        "subs": [{"number": 443, "url": "u"}, {"number": 444, "url": "u"}], "release": {"slot": "backlog", "title": "0.11 Kirkas Kettu"}}));
+        "subs": [{"number": 443, "url": "u"}, {"number": 444, "url": "u"}], "epic": null, "release": {"slot": "backlog", "title": "0.11 Kirkas Kettu"}}));
     let v = r.body["version"].as_u64().unwrap();
     let r = w
         .call(
@@ -729,6 +729,82 @@ async fn a_draft_is_filed_with_the_ticked_sub_tickets() {
         )
         .await;
     assert_eq!(again.status, 409);
+}
+
+#[tokio::test]
+async fn sub_tickets_filed_into_an_epic_join_it_with_no_parent() {
+    let (w, c) = signed_in().await;
+    w.call(Method::GET, &format!("{F}/tickets"), None, Some(&c))
+        .await;
+    let (cid, v) = new_chat(&w, &c).await;
+    w.model.push(calls(
+        "It is split into two.",
+        &[(
+            "draft_ticket",
+            json!({
+        "kind": "idea", "title": "Limits per key", "body": "Limit each key.", "epic": 415,
+        "subs": [{"title": "Count"}, {"title": "Answer"}]}),
+        )],
+    ));
+    w.model.says("It is split into two.");
+    w.call(
+        Method::POST,
+        &format!("{F}/chats/{cid}/say"),
+        Some(json!({"text": "Limits per key", "version": v})),
+        Some(&c),
+    )
+    .await;
+    w.app.settled().await;
+    let got = chat(&w, &c, &cid).await;
+    w.industry.set(
+        Method::POST,
+        "/obeya/f/acme/file",
+        200,
+        json!({"number": 415, "url": "u",
+        "subs": [{"number": 446, "url": "u"}, {"number": 447, "url": "u"}], "epic": 415,
+        "release": {"slot": "current", "title": "0.9 Ripeä Ilves"}}),
+    );
+    let r = w
+        .call(
+            Method::POST,
+            &format!("{F}/chats/{cid}/draft/file"),
+            Some(json!({"version": version(&got)})),
+            Some(&c),
+        )
+        .await;
+    assert_eq!(r.status, 200, "{}", r.text);
+    assert_eq!(r.body["epic"], 415);
+    let filed = w.industry.calls("/obeya/f/acme/file");
+    assert_eq!(filed[0].body.as_ref().unwrap()["epic"], 415);
+    w.app.settled().await;
+    let got = chat(&w, &c, &cid).await;
+    let lines = got["lines"].as_array().unwrap();
+    let texts: Vec<&str> = lines.iter().map(|l| l["text"].as_str().unwrap()).collect();
+    assert!(
+        texts.contains(&"@alice filed 2 sub-tickets of epic #415 (#446, #447)"),
+        "{texts:?}"
+    );
+    assert!(
+        texts.contains(&"Filed as **#446** and **#447**. They are taken in order. Ask for a plan?")
+    );
+    assert!(texts.iter().any(|t| t.starts_with(
+        "They are part of epic **#415 Rate limits on the ticket API**, in **0.9 Ripeä Ilves**."
+    )));
+    assert!(!got.to_string().contains("in the backlog"));
+    // The plan is asked for on the first new sub-ticket, not on the epic.
+    let at = lines.iter().position(|l| !l["choices"].is_null()).unwrap();
+    w.industry
+        .set(Method::POST, "/obeya/f/acme/ticket/446/act", 200, json!({}));
+    w.call(
+        Method::POST,
+        &format!("{F}/chats/{cid}/choose"),
+        Some(json!({"seq": lines[at]["seq"], "choice": "c1", "version": version(&got)})),
+        Some(&c),
+    )
+    .await;
+    w.app.settled().await;
+    assert_eq!(w.industry.calls("/obeya/f/acme/ticket/446/act").len(), 1);
+    assert!(w.industry.calls("/obeya/f/acme/ticket/415/act").is_empty());
 }
 
 #[tokio::test]

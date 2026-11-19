@@ -338,12 +338,16 @@ pub struct AskWaits {
     pub ask: Ask,
 }
 
-/// N13 `POST /obeya/f/<f>/file`.
+/// N13 `POST /obeya/f/<f>/file`. Sub-tickets filed into an epic join it
+/// with no parent: then `number` and `url` are the epic's.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct Filed {
     pub number: u64,
     pub url: String,
     pub subs: Vec<FiledSub>,
+    /// The epic it was filed into; null for none, never left out.
+    #[serde(deserialize_with = "present")]
+    pub epic: Option<u64>,
     pub release: FiledRelease,
 }
 
