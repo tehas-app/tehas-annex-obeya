@@ -2,8 +2,8 @@
 // program, not the fixture, with its config, secrets and key, against a
 // stand-in for industry served here over HTTP. The page is the server's
 // shell in jsdom with the page's modules imported in Node, as in
-// driver-built.js; the landing site's pop-up is stood in for by the window
-// the page opens and the message it would post.
+// driver-built.js (page.js); the landing site's pop-up is stood in for by
+// the window the page opens and the message it would post.
 //
 // Run: node signin-built.js (npm run test:built runs it after the
 // scenarios). OBEYA_BIN names a binary to use instead of building one.
@@ -16,9 +16,8 @@ import net from "node:net";
 import path from "node:path";
 import { JSDOM, VirtualConsole } from "jsdom";
 import { until } from "./poll.js";
-import { ROOT, binary, scratch, run } from "./serve-built.js";
-
-const { ObeyaPage } = await import(path.join(ROOT, "crates", "obeya", "assets", "obeya-page.js"));
+import { binary, scratch, run } from "./serve-built.js";
+import { fetchHere as fetch, pageFor, shut } from "./page.js";
 
 const fails = [];
 const check = (what, ok) => { console.log((ok ? "ok   " : "FAIL ") + what); if (!ok) fails.push(what); };
@@ -126,7 +125,7 @@ let dom = null, page = null, opened = null;
 const popup = { closed: false, close() { this.closed = true; } };
 async function open(url) {
   if (page) page.stop();
-  if (dom) dom.window.close();
+  if (dom) shut(dom.window);
   const vc = new VirtualConsole();
   vc.on("jsdomError", (e) => errors.push(e.message));
   dom = new JSDOM(await (await get(url)).text(), {
@@ -139,7 +138,7 @@ async function open(url) {
       w.open = (u, name) => { opened = { url: u, name }; return popup; };
     },
   });
-  page = ObeyaPage.start({ window: dom.window, document: dom.window.document, fetch: get });
+  page = (await pageFor(dom.window, get)).start({ window: dom.window, document: dom.window.document, fetch: get });
   // Drawn once it has read its state, or found it must ask for a sign-in.
   await until(() => dom.window.document.body.getAttribute("aria-busy") === "false");
 }
@@ -195,7 +194,7 @@ try {
   check("threw: " + e.message, false);
 } finally {
   if (page) page.stop();
-  if (dom) dom.window.close();
+  if (dom) shut(dom.window);
   industry.closeAllConnections();
   industry.close();
 }

@@ -4,35 +4,15 @@
 // Node, as they are served, and started against that document with a fetch
 // that resolves the page's paths against the server and says where a press
 // comes from, as a browser would.
-//
-// The islands are drawn by the tehas kit's Solid, which works on the
-// globals a browser has (document, window, HTMLElement, customElements,
-// fetch). So each page sets them to its own jsdom window before its
-// modules load, and imports the modules afresh (fresh.js), as a browser
-// loads them once per page.
+// Each page gets a fresh copy of the page's modules on its own window's
+// globals (page.js), as the tehas kit's Solid needs.
 
-import path from "node:path";
-import { register } from "node:module";
-import { fileURLToPath, pathToFileURL } from "node:url";
 import { JSDOM, VirtualConsole } from "jsdom";
 import { waits } from "./poll.js";
+import { fetchHere, pageFor, shut } from "./page.js";
 
-register("./fresh.js", import.meta.url);
-
-const HERE = path.dirname(fileURLToPath(import.meta.url));
 const SERVER = process.env.OBEYA_BASE_URL.replace(/\/$/, "");
 const BASE = "/f/acme-web";
-const PAGE = pathToFileURL(path.join(HERE, "..", "..", "crates", "obeya", "assets", "obeya-page.js")).href;
-const fetchHere = globalThis.fetch;
-let pages = 0;
-
-/** The globals a browser gives the page's modules, from window `w`. */
-function globalsOf(w, fetch) {
-  const names = ["window", "document", "HTMLElement", "Element", "Node", "customElements", "CustomEvent", "Event", "getComputedStyle",
-    "MutationObserver", "requestAnimationFrame", "cancelAnimationFrame"];
-  for (const n of names) Object.defineProperty(globalThis, n, { value: n === "window" ? w : w[n], configurable: true, writable: true });
-  Object.defineProperty(globalThis, "fetch", { value: fetch, configurable: true, writable: true });
-}
 
 export const name = "built";
 
@@ -63,9 +43,6 @@ export async function load(route = "/") {
       if (!live) { out--; heard = Date.now(); }
     }
   };
-  // A closed page defines no more elements: a part it was still loading
-  // lands after it closed.
-  const shut = (w) => { w.customElements.define = () => {}; w.close(); };
   const boot = async (url) => {
     if (page) page.stop();
     if (dom) shut(dom.window);
@@ -89,8 +66,7 @@ export async function load(route = "/") {
     });
     const w = dom.window;
     w.addEventListener("error", (e) => errors.push(e.message));
-    globalsOf(w, get);
-    const { ObeyaPage } = await import(PAGE + "?obeya-page=" + ++pages);
+    const ObeyaPage = await pageFor(w, get);
     page = ObeyaPage.start({ window: w, document: w.document, fetch: get });
   };
   await boot(SERVER + BASE + route);
