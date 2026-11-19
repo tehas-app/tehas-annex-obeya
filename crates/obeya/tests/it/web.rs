@@ -1748,3 +1748,233 @@ async fn two_windows_pressing_one_choice_at_once_take_it_once() {
     got.sort_unstable();
     assert_eq!(got, [202, 409], "{} / {}", a.text, b.text);
 }
+
+/// A ticket chat about `n` whose intro offers "Add to the ticket" with
+/// `point`: its id and the chat.
+async fn offered_text(w: &World, c: &str, n: u64, point: &str) -> (String, Value) {
+    w.model.push(calls(
+        "That is not in the ticket's text yet. Adding it changes the ticket's text, which ends any earlier go-ahead.",
+        &[("propose_text", json!({"number": n, "point": point}))],
+    ));
+    w.model.says(
+        "That is not in the ticket's text yet. Adding it changes the ticket's text, which ends any earlier go-ahead.",
+    );
+    let r = w
+        .call(Method::GET, &format!("{F}/t/{n}"), None, Some(c))
+        .await;
+    assert_eq!(r.status, 200, "{}", r.text);
+    let cid = r.body["chat"]["cid"].as_str().unwrap().to_owned();
+    w.app.settled().await;
+    let got = chat(w, c, &cid).await;
+    (cid, got)
+}
+
+#[tokio::test]
+async fn a_point_agreed_in_the_chat_goes_into_the_text_only_by_the_press() {
+    let (w, c) = signed_in().await;
+    w.call(Method::GET, &format!("{F}/tickets"), None, Some(&c))
+        .await;
+    w.industry.set(
+        Method::POST,
+        "/obeya/f/acme/ticket/457/text",
+        200,
+        json!({"ok": true, "url": "https://tracker.example/acme/issues/457"}),
+    );
+    let (cid, got) = offered_text(&w, &c, 457, "  Keep the first load\n under one second.  ").await;
+    let line = &got["lines"][0];
+    // The words it adds show before the press, as one line.
+    assert_eq!(
+        line["adds"],
+        json!({"n": 457, "point": "Keep the first load under one second."})
+    );
+    let labels: Vec<&str> = line["choices"]["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|i| i["label"].as_str().unwrap())
+        .collect();
+    assert_eq!(labels, ["Add to the ticket", "Not now"]);
+    assert_eq!(line["choices"]["offer"], true);
+    assert!(line["choices"]["items"][0].get("action").is_none());
+    // The helper's turn was told what to say of a go-ahead.
+    let asked = w.model.asked.lock().unwrap().clone();
+    let tool = asked[1].iter().find(|m| m["role"] == "tool").unwrap();
+    assert!(
+        tool["content"]
+            .as_str()
+            .unwrap()
+            .contains("ends any earlier go-ahead")
+    );
+    // Nothing is written before the press.
+    assert!(w.industry.calls("/obeya/f/acme/ticket/457/text").is_empty());
+    let r = w
+        .call(
+            Method::POST,
+            &format!("{F}/chats/{cid}/choose"),
+            Some(json!({"seq": line["seq"], "choice": "c1", "version": version(&got)})),
+            Some(&c),
+        )
+        .await;
+    assert_eq!(r.status, 202, "{}", r.text);
+    let sent = w.industry.calls("/obeya/f/acme/ticket/457/text");
+    assert_eq!(sent.len(), 1);
+    assert_eq!(
+        sent[0].body,
+        Some(json!({"append": "Keep the first load under one second."}))
+    );
+    assert_eq!(sent[0].session.as_deref(), Some("frame-alice"));
+    let got = chat(&w, &c, &cid).await;
+    let notes: Vec<&str> = got["lines"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|l| l["who"] == "note")
+        .map(|l| l["text"].as_str().unwrap())
+        .collect();
+    assert_eq!(notes, ["@alice added a point to #457's text"]);
+}
+
+#[tokio::test]
+async fn industrys_refusal_of_a_point_is_said_in_plain_words() {
+    let (w, c) = signed_in().await;
+    w.call(Method::GET, &format!("{F}/tickets"), None, Some(&c))
+        .await;
+    w.industry.set(
+        Method::POST,
+        "/obeya/f/acme/ticket/431/text",
+        409,
+        json!({"error": "#431 is closed on GitHub."}),
+    );
+    let (cid, got) = offered_text(&w, &c, 431, "Index the comments too.").await;
+    let r = w
+        .call(
+            Method::POST,
+            &format!("{F}/chats/{cid}/choose"),
+            Some(json!({"seq": got["lines"][0]["seq"], "choice": "c1", "version": version(&got)})),
+            Some(&c),
+        )
+        .await;
+    assert_eq!(r.status, 409, "{}", r.text);
+    let why = r.body["error"].as_str().unwrap();
+    assert!(!why.contains("GitHub"), "{why}");
+    let got = chat(&w, &c, &cid).await;
+    assert!(
+        !got["lines"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|l| l["who"] == "note")
+    );
+}
+
+#[tokio::test]
+async fn a_frozen_ticket_keeps_its_text() {
+    let (w, c) = signed_in().await;
+    w.call(Method::GET, &format!("{F}/tickets"), None, Some(&c))
+        .await;
+    // #418's epic has a ticket being built: the helper is refused, and says so.
+    w.model.push(calls(
+        "",
+        &[(
+            "propose_text",
+            json!({"number": 418, "point": "Count per account."}),
+        )],
+    ));
+    w.model.says("It is frozen.");
+    let r = w
+        .call(Method::GET, &format!("{F}/t/418"), None, Some(&c))
+        .await;
+    let cid = r.body["chat"]["cid"].as_str().unwrap().to_owned();
+    w.app.settled().await;
+    let asked = w.model.asked.lock().unwrap().clone();
+    let tool = asked[1].iter().find(|m| m["role"] == "tool").unwrap();
+    let v: Value = serde_json::from_str(tool["content"].as_str().unwrap()).unwrap();
+    assert_eq!(
+        v["error"],
+        "#418 is frozen while its epic is being worked on, so its text stays as it is until that ends."
+    );
+    let got = chat(&w, &c, &cid).await;
+    assert!(got["lines"][0].get("adds").is_none());
+    assert!(got["lines"][0].get("choices").is_none());
+
+    // Offered while it was not frozen, pressed once it is: refused before
+    // industry is asked.
+    let (cid, got) = offered_text(&w, &c, 457, "Keep it fast.").await;
+    let mut t = crate::common::tickets();
+    for x in t["tickets"].as_array_mut().unwrap() {
+        if x["issue"] == 457 {
+            x["state"]["kind"] = json!("planning");
+        }
+    }
+    w.industry.set(Method::GET, "/obeya/f/acme/tickets", 200, t);
+    w.call(Method::GET, &format!("{F}/tickets"), None, Some(&c))
+        .await;
+    let r = w
+        .call(
+            Method::POST,
+            &format!("{F}/chats/{cid}/choose"),
+            Some(json!({"seq": got["lines"][0]["seq"], "choice": "c1", "version": version(&got)})),
+            Some(&c),
+        )
+        .await;
+    assert_eq!(r.status, 409, "{}", r.text);
+    assert_eq!(
+        r.body["error"],
+        "#457 is frozen while it is being planned, so its text stays as it is until that ends."
+    );
+    assert!(w.industry.calls("/obeya/f/acme/ticket/457/text").is_empty());
+}
+
+#[tokio::test]
+async fn a_point_goes_only_to_the_chats_own_ticket_and_once_an_answer() {
+    let (w, c) = signed_in().await;
+    w.call(Method::GET, &format!("{F}/tickets"), None, Some(&c))
+        .await;
+    w.model.push(calls(
+        "",
+        &[
+            (
+                "propose_text",
+                json!({"number": 431, "point": "Elsewhere."}),
+            ),
+            ("propose_text", json!({"number": 457, "point": ""})),
+            (
+                "propose_text",
+                json!({"number": 457, "point": "x".repeat(501)}),
+            ),
+        ],
+    ));
+    w.model.push(calls(
+        "",
+        &[
+            ("propose_text", json!({"number": 457, "point": "First."})),
+            ("propose_text", json!({"number": 457, "point": "Second."})),
+        ],
+    ));
+    w.model.says("One point.");
+    let r = w
+        .call(Method::GET, &format!("{F}/t/457"), None, Some(&c))
+        .await;
+    let cid = r.body["chat"]["cid"].as_str().unwrap().to_owned();
+    w.app.settled().await;
+    let asked = w.model.asked.lock().unwrap().clone();
+    let results = |round: usize| -> Vec<Value> {
+        asked[round]
+            .iter()
+            .filter(|m| m["role"] == "tool")
+            .map(|m| serde_json::from_str(m["content"].as_str().unwrap()).unwrap())
+            .collect()
+    };
+    let first = results(1);
+    assert!(first.iter().all(|v| v["error"].is_string()), "{first:?}");
+    let second: Vec<Value> = results(2).into_iter().skip(3).collect();
+    assert_eq!(second[0]["proposed"], true);
+    assert!(second[1]["error"].is_string());
+    let got = chat(&w, &c, &cid).await;
+    assert_eq!(got["lines"][0]["adds"]["point"], "First.");
+    // The model did not say it: the line says a go-ahead ends all the same.
+    assert_eq!(
+        got["lines"][0]["text"],
+        "One point. Adding it changes the ticket's text, which ends any earlier go-ahead."
+    );
+}

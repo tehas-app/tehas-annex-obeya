@@ -711,3 +711,86 @@ fn a_press_on_a_choice_depends_on_the_choice_not_the_whole_chat() {
     assert_eq!(choice_press(5, 7, N::Replaced), P::Stale);
     assert_eq!(choice_press(5, 7, N::Missing), P::Stale);
 }
+
+#[test]
+fn a_point_for_the_text_is_one_line_of_at_most_500_characters() {
+    assert_eq!(
+        decide::point_of("  Keep the first load\n\tunder one second.  ").as_deref(),
+        Some("Keep the first load under one second.")
+    );
+    assert_eq!(decide::point_of(" \n "), None);
+    assert!(decide::point_of(&"é".repeat(500)).is_some());
+    assert_eq!(decide::point_of(&"é".repeat(501)), None);
+    assert_eq!(decide::ADD_TO_TICKET, "Add to the ticket");
+    assert!(decide::ENDS_GO_AHEAD.contains("ends any earlier go-ahead"));
+}
+
+#[test]
+fn a_frozen_tickets_text_says_why_it_stays() {
+    assert_eq!(
+        decide::text_frozen(440, "running"),
+        "#440 is frozen while it is being built, so its text stays as it is until that ends."
+    );
+    assert_eq!(
+        decide::text_frozen(429, "planning"),
+        "#429 is frozen while it is being planned, so its text stays as it is until that ends."
+    );
+    assert_eq!(
+        decide::text_frozen(428, "queued"),
+        "#428 is frozen while its epic is being worked on, so its text stays as it is until that ends."
+    );
+}
+
+#[test]
+fn a_point_goes_under_one_heading_and_changes_nothing_else() {
+    let body = "## What\n\nA box.\n\n## Done when\n\nIt finds tickets.";
+    let once = decide::append_agreed(body, "Keep the last words.");
+    assert_eq!(
+        once,
+        "## What\n\nA box.\n\n## Done when\n\nIt finds tickets.\n\n## Agreed in the chat\n\n- Keep the last words.\n"
+    );
+    let twice = decide::append_agreed(&once, "Show ten at most.");
+    assert_eq!(
+        twice,
+        "## What\n\nA box.\n\n## Done when\n\nIt finds tickets.\n\n## Agreed in the chat\n\n- Keep the last words.\n- Show ten at most.\n"
+    );
+    assert_eq!(twice.matches("## Agreed in the chat").count(), 1);
+    // A section in the middle: the bullet ends it, the rest stays.
+    let middle = "## Agreed in the chat\n\n- One.\n\n## Notes\n\nKept.\n";
+    assert_eq!(
+        decide::append_agreed(middle, "Two."),
+        "## Agreed in the chat\n\n- One.\n- Two.\n\n## Notes\n\nKept.\n"
+    );
+    // A heading with nothing under it yet.
+    assert_eq!(
+        decide::append_agreed("## Agreed in the chat\n", "One."),
+        "## Agreed in the chat\n\n- One.\n"
+    );
+    assert_eq!(
+        decide::append_agreed("", "One."),
+        "## Agreed in the chat\n\n- One.\n"
+    );
+    // A heading inside a code block is not the section.
+    let code = "```\n## Agreed in the chat\n```";
+    assert_eq!(
+        decide::append_agreed(code, "One."),
+        "```\n## Agreed in the chat\n```\n\n## Agreed in the chat\n\n- One.\n"
+    );
+    // A code block inside the section does not end it.
+    let inside = "## Agreed in the chat\n\n- One.\n```\n## Not a heading\n```\n";
+    assert_eq!(
+        decide::append_agreed(inside, "Two."),
+        "## Agreed in the chat\n\n- One.\n```\n## Not a heading\n```\n- Two.\n"
+    );
+}
+
+#[test]
+fn an_offer_to_add_to_the_text_always_says_it_ends_a_go_ahead() {
+    let said = "That is not in #444's text yet. Adding it changes the ticket's text, which ends any earlier go-ahead.";
+    assert_eq!(decide::says_go_ahead(said), said);
+    assert_eq!(
+        decide::says_go_ahead("That is not in #444's text yet.\n"),
+        "That is not in #444's text yet. Adding it changes the ticket's text, which ends any earlier go-ahead."
+    );
+    assert_eq!(decide::says_go_ahead("  "), decide::ENDS_GO_AHEAD);
+}

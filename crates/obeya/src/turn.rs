@@ -354,6 +354,9 @@ fn write(
     {
         text = format!("{CATCH_UP}:\n\n{text}");
     }
+    if left.adds.is_some() {
+        text = decide::says_go_ahead(&text);
+    }
     if text.chars().count() > REPLY_CHARS {
         text = format!(
             "{}\u{2026}",
@@ -407,6 +410,9 @@ fn write(
     }
     if let Some(p) = press {
         data["press"] = p;
+    }
+    if let Some(a) = &left.adds {
+        data["adds"] = a.clone();
     }
     let decision = !items.is_empty() && !offer;
     if text.trim().is_empty() && items.is_empty() && left.drafted.is_none() {

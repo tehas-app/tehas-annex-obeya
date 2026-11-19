@@ -62,6 +62,7 @@ export function model(s, _p, now) {
     v.text = l.text;
     if (l.files && l.files.length) v.files = l.files.map((f) => ({ name: f.name, size: f.size, kind: f.kind }));
     if (l.queued) v.queued = l.queued;
+    if (l.adds) v.adds = l.adds;
     if (l.status) v.status = { cls: "obeya-s-" + l.status.to, from: CHANGE[l.status.from] || l.status.from, to: CHANGE[l.status.to] || l.status.to };
     const ch = l.choices, failed = !!l.failed;
     if (failed) v.failed = true;

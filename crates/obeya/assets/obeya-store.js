@@ -9,7 +9,8 @@
  *   draft: string, filed: number | null, joined?: boolean, pinned: boolean, unread: string | null, busy: boolean,
  *   waiting: boolean, at: number, version: number }} Chat
  * @typedef {{ seq: number, at: number, who: string, text: string, files?: any[], choices?: any,
- *   press?: any, draft?: any, status?: any, queued?: string | null, after?: number, failed?: boolean }} Line
+ *   press?: any, adds?: { n: number, point: string }, draft?: any, status?: any, queued?: string | null, after?: number,
+ *   failed?: boolean }} Line
  * @typedef {{ n: number, title: string, url: string, author: string, stage: string, kind: string, says: string, urgent: boolean,
  *   frozen: boolean, pinned: boolean, epic: number | null, isEpic: boolean, parts: number[],
  *   release: string | null, hold: any, asked: boolean, tryIt?: { url: string, host: string } | null }} Ticket

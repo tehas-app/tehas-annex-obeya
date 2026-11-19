@@ -829,6 +829,8 @@ p.obeya-ran { color: var(--text-quiet); font-size: 13px; }
 .obeya-near-tag { margin-left: 8px; padding: 0 7px; border-radius: 99px; background: var(--stage-proto-soft); color: var(--stage-proto); font-size: 10px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; vertical-align: 1px; }
 /* Markdown in messages */
 .obeya-md > * + * { margin-top: 8px; }
+/* What a press would add to a ticket's text, word for word, in the line that offers it. */
+.obeya-adds { margin-top: 10px; }
 .obeya-md p, .obeya-md ul, .obeya-md ol, .obeya-md blockquote, .obeya-md h3, .obeya-md h4, .obeya-md pre { margin: 0; }
 .obeya-md h3 { font-size: 1.08em; font-weight: 600; }
 .obeya-md ul, .obeya-md ol { padding-left: 22px; }
@@ -1863,7 +1865,7 @@ function ticketOf(c) {
     const title = known ? known[0] : c.ticket ? c.ticket.title : c.title;
     const subNums = c.ticket && c.ticket.subNums && c.ticket.subNums.length ? c.ticket.subNums : null;
     return { kind: ["Ticket", "obeya-k-ticket"], n, title, filed: true, state: known ? known[1] : null, parts: subNums, partsLabel: "Sub-tickets",
-      text: BODIES[n] || (c.ticket ? draftText(c.ticket) : "<h4>What</h4><p>" + title + ".</p><h4>Done when</h4><p>It works the way it is described here.</p>"),
+      text: withAgreed(n, BODIES[n] || (c.ticket ? draftText(c.ticket) : "<h4>What</h4><p>" + title + ".</p><h4>Done when</h4><p>It works the way it is described here.</p>")),
       comments: COMMENTS[n] || (c.topic ? [] : [["tehas", "factory", Math.max(1, c.at - 1), "Filed. It waits for a plan."]]),
       by: c.topic ? (n % 2 ? "bea" : "alice") : LOGIN, at: c.topic ? age(n) + 40 : c.at };
   }
@@ -2047,6 +2049,37 @@ const ABOUT = {
   425: ["<p>#425 removes an old version of the ticket wizard that is no longer used. It starts once approved.</p>",
         [["Approve", 425], ["Not now", null]]],
 };
+// A point settled in a ticket's chat that is not in its text: a refine reads
+// only the title and the text, so the helper offers to add it there. The
+// press shows the words it adds before it is pressed, adds them under one
+// heading, one bullet a point, and changes nothing else. Nothing is written
+// without the press, and nothing while the ticket or its epic is frozen.
+const AGREED = "Agreed in the chat";
+const ADDED = {};
+// One line, at most 500 characters, as the person would write it.
+function pointOf(text) {
+  const p = text.replace(/\s+/g, " ").trim();
+  return !p || p.length > 500 ? null : /[.?!]$/.test(p) ? p : p + ".";
+}
+const textFrozen = (n) => "#" + n + " is frozen while " + (isFrozen(n) ? "it is being " + frozenWord(n) : "its epic is being worked on") + ", so its text stays as it is until that ends.";
+function withAgreed(n, html) {
+  const list = ADDED[n];
+  return list ? html + "<h4>" + AGREED + "</h4><ul>" + list.map((p) => "<li>" + esc(p) + "</li>").join("") + "</ul>" : html;
+}
+function offerText(c, text) {
+  const n = c.topic.n, point = pointOf(text);
+  if (!point) return bot("<p>Looking into #" + n + ". The answer will follow here.</p>", c);
+  if (groupMembers(n).some(isFrozen)) return bot("<p>" + textFrozen(n) + "</p>", c);
+  const said = bot("<p>That is not in #" + n + "'s text yet, so a refine would not see it. Press Add to the ticket to add it under " + AGREED + ". Adding it changes the ticket's text, which ends any earlier go-ahead.</p>", c);
+  const adds = el("div", "obeya-md obeya-adds"), m = said.querySelector(".obeya-msg");
+  adds.append(el("p", null, "Adds to #" + n + "'s text, under \u201c" + AGREED + "\u201d:"), el("blockquote", null, point));
+  m.insertBefore(adds, m.querySelector(".obeya-msg-copy"));
+  choices([["Add to the ticket", () => {
+    if (groupMembers(n).some(isFrozen)) { toast(textFrozen(n)); return; }
+    (ADDED[n] = ADDED[n] || []).push(point);
+    note(AT + " added a point to #" + n + "'s text", c);
+  }], ["Not now", (l) => { me(l, c); think((c) => bot("<p>It stays as it is.</p>", c)); }]], true, c);
+}
 function pick(t) {
   if (!t.epic) touchTicket(t.n);
   const have = chats.find((c) => c.topic && c.topic.n === t.n && !!c.topic.epic === !!t.epic);
@@ -2940,6 +2973,8 @@ $("obeya-compose").addEventListener("submit", (e) => {
   if (tickets.length) return think((c) => suggestFor(c, tickets));
   if (better) return think((c) => pointTo(c, better, text));
   think((c) => {
+    // A sample rule: a line with "should" in a ticket's chat settles a point.
+    if (c.topic && !c.topic.epic && /\bshould\b/i.test(text)) return offerText(c, text);
     if (c.topic) return bot("<p>Looking into #" + c.topic.n + ". The answer will follow here.</p>", c);
     bot("<p>Write it up as a ticket?</p>", c);
     choices([["Yes, please", () => wizard(c)], ["No, just asking", (l) => { me(l, c); think((c) => bot("<p>Ask anything about how the work is going.</p>", c)); }]], false, c);

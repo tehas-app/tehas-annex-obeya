@@ -591,6 +591,89 @@ pub(super) async fn press(
     Ok((said, with_stage(app, factory, n, &answer.body)))
 }
 
+/// A point agreed in chat `cid` added to ticket `n`'s text, as the person,
+/// through industry's own route, in a task of its own so a closed page
+/// cannot cut it short. Refused while the ticket or its epic is frozen
+/// (A13). The note it leaves names no words of the point: those are on
+/// the ticket now, and in the line that offered it.
+pub(super) async fn add_text(
+    app: &Arc<App>,
+    who: &Who,
+    factory: &str,
+    n: u64,
+    point: &str,
+    cid: &str,
+) -> Result<(), Response<Out>> {
+    let Some(point) = decide::point_of(point) else {
+        return Err(error(
+            StatusCode::BAD_REQUEST,
+            "A point is one or two sentences.",
+        ));
+    };
+    // Whether the ticket is frozen is read, not guessed from an old list.
+    let _ = app.tickets_fresh(factory, &who.industry, 30_000).await;
+    if let Some(t) = app.ticket(factory, n)
+        && t.frozen
+    {
+        return Err(error(
+            StatusCode::CONFLICT,
+            &decide::text_frozen(n, &t.kind),
+        ));
+    }
+    let task = {
+        let app = Arc::clone(app);
+        let (session, factory) = (who.industry.clone(), factory.to_owned());
+        tokio::spawn(async move {
+            crate::industry::post(
+                &*app.industry,
+                &session,
+                &factory,
+                &format!("ticket/{n}/text"),
+                json!({"append": point}),
+            )
+            .await
+        })
+    };
+    let answer = match task.await {
+        Ok(Ok(a)) => a,
+        Ok(Err(d)) => return Err(app.down(who, d)),
+        Err(_) => return Err(error(StatusCode::BAD_GATEWAY, super::DOWN)),
+    };
+    match answer.status {
+        400 | 403 | 409 => {
+            let why = answer.error().map_or(
+                "The ticket's text cannot be changed now.".to_owned(),
+                crate::plain::sentence,
+            );
+            return Err(error(StatusCode::CONFLICT, &why));
+        }
+        404 => {
+            return Err(error(
+                StatusCode::NOT_FOUND,
+                "There is no such open ticket here.",
+            ));
+        }
+        _ => {}
+    }
+    if !answer.ok() || crate::answers::read::<crate::answers::TextAdded>(&answer.body).is_none() {
+        return Err(error(StatusCode::BAD_GATEWAY, super::DOWN));
+    }
+    let said = format!("@{} added a point to #{n}'s text", who.login);
+    let mut chats = vec![cid.to_owned()];
+    if let Ok(p) = app.stores.person(&who.login)
+        && let Ok(Some(c)) = p.chat_about(factory, n)
+        && c.cid != cid
+    {
+        chats.push(c.cid);
+    }
+    for c in chats {
+        note(app, &who.login, factory, &c, &said);
+    }
+    app.hub
+        .to_factory(factory, json!({"kind": "ticket", "n": n}));
+    Ok(())
+}
+
 /// What a press on a choice says when the choice is not open.
 pub(super) const CLOSED: &str = "That choice is no longer open.";
 
@@ -648,6 +731,11 @@ pub(super) async fn choose(
         "press" => {
             let n = action["n"].as_u64().unwrap_or(0);
             press(app, who, factory, n, &action["act"], Some(cid)).await?;
+        }
+        "text" => {
+            let n = action["n"].as_u64().unwrap_or(0);
+            let point = action["point"].as_str().unwrap_or("");
+            add_text(app, who, factory, n, point, cid).await?;
         }
         "move" => {
             // Another release, at its end: the place in it is the board's.

@@ -126,6 +126,21 @@ test("chat: a millwright's open ask on the ticket shows its options in the chat 
   assert.deepEqual(reader.progress.ask.options, []);
 });
 
+test("chat: an offer to add a point to the ticket's text shows the point before the press", () => {
+  const items = [{ id: "c1", label: "Add to the ticket", enabled: true }, { id: "c2", label: "Not now", enabled: true }];
+  const lines = [{ seq: 6, at: NOW, who: "helper", text: "Press Add to the ticket.", adds: { n: 431, point: "Keep the last words." }, choices: { offer: true, chosen: null, items } }];
+  const cur = { cid: "c1", n: 431, chat: C("c1", "Index ticket titles", "ticket", 431), lines, missing: false, loading: false, found: null };
+  const m = chat(state({ cur }), {}, NOW);
+  assert.deepEqual(m.lines[0].adds, { n: 431, point: "Keep the last words." });
+  assert.ok(m.lines[0].choices.offer && m.lines[0].choices.items[0].enabled);
+  // The factory cannot be read: the press is off, and the point still shows.
+  const down = chat(state({ cur, readable: false }), {}, NOW);
+  assert.equal(down.lines[0].adds.point, "Keep the last words.");
+  assert.ok(!down.lines[0].choices.items[0].enabled);
+  const plain = chat(state({ cur: { ...cur, lines: [{ seq: 7, at: NOW, who: "helper", text: "Done." }] } }), {}, NOW);
+  assert.equal(plain.lines[0].adds, undefined);
+});
+
 test("chat: the draft card is the latest draft's, while it is open", () => {
   const d = { kind: "idea", title: "Search", body: "What: a box.", epic: null, split: true, subs: [{ title: "a", on: true }, { title: "b", on: true }, { title: "c", on: false }], filed: null };
   const lines = [{ seq: 4, at: NOW, who: "helper", text: "Old", draft: d }, { seq: 5, at: NOW, who: "helper", text: "New", draft: d }];

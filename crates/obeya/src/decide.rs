@@ -992,6 +992,101 @@ pub fn frozen_refuses(kind: &str) -> bool {
     matches!(kind, "hold" | "release" | "top")
 }
 
+// ------------------------------------------------- a point in the text
+
+/// The press that adds a point agreed in a chat to a ticket's text.
+pub const ADD_TO_TICKET: &str = "Add to the ticket";
+/// The heading the points go under, in the ticket's text.
+pub const AGREED: &str = "Agreed in the chat";
+/// The most characters a point has, as industry takes it.
+pub const POINT_CHARS: usize = 500;
+/// What the helper says when it offers the press: a text change ends a
+/// go-ahead, as the factory treats one.
+pub const ENDS_GO_AHEAD: &str =
+    "Adding it changes the ticket's text, which ends any earlier go-ahead.";
+
+/// The helper's words on a line that offers "Add to the ticket", with
+/// [`ENDS_GO_AHEAD`] after them when they do not say it already: the
+/// person is told of the go-ahead whatever the model wrote.
+pub fn says_go_ahead(text: &str) -> String {
+    if text.contains("go-ahead") {
+        return text.to_owned();
+    }
+    let said = text.trim_end();
+    if said.is_empty() {
+        ENDS_GO_AHEAD.to_owned()
+    } else {
+        format!("{said} {ENDS_GO_AHEAD}")
+    }
+}
+
+/// A point for a ticket's text as one line, its white space made single
+/// spaces. None when it is empty or longer than [`POINT_CHARS`].
+pub fn point_of(text: &str) -> Option<String> {
+    let one = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    (!one.is_empty() && one.chars().count() <= POINT_CHARS).then_some(one)
+}
+
+/// Why a frozen ticket's text is not changed now (A13): its own work, or
+/// its epic's, is under way. `kind` is the ticket's own state kind.
+pub fn text_frozen(n: u64, kind: &str) -> String {
+    format!(
+        "#{n} is frozen while {}, so its text stays as it is until that ends.",
+        frozen_while(kind)
+    )
+}
+
+/// A ticket's text with `point` added as a bullet under "## Agreed in the
+/// chat": at the end of that section when the heading is there, outside
+/// code blocks, else under a new heading at the end. Nothing else changes.
+/// Industry does this for a real ticket; the fixture does it with this.
+pub fn append_agreed(body: &str, point: &str) -> String {
+    let heading = format!("## {AGREED}");
+    let bullet = format!("- {point}");
+    let lines: Vec<&str> = body.lines().collect();
+    let mut fence = false;
+    let mut at = None;
+    for (i, l) in lines.iter().enumerate() {
+        if l.trim_start().starts_with("```") {
+            fence = !fence;
+            continue;
+        }
+        if fence {
+            continue;
+        }
+        match at {
+            None if l.trim_end() == heading => at = Some((i, lines.len())),
+            Some((h, _)) if l.starts_with("# ") || l.starts_with("## ") => {
+                at = Some((h, i));
+                break;
+            }
+            _ => {}
+        }
+    }
+    let Some((h, end)) = at else {
+        let kept = body.trim_end();
+        return if kept.is_empty() {
+            format!("{heading}\n\n{bullet}\n")
+        } else {
+            format!("{kept}\n\n{heading}\n\n{bullet}\n")
+        };
+    };
+    // After the section's last line with words, before any blank lines.
+    let last = (h + 1..end)
+        .rev()
+        .find(|i| !lines[*i].trim().is_empty())
+        .unwrap_or(h);
+    let mut out: Vec<String> = lines[..=last].iter().map(|l| (*l).to_owned()).collect();
+    if last == h {
+        out.push(String::new());
+    }
+    out.push(bullet);
+    out.extend(lines[last + 1..].iter().map(|l| (*l).to_owned()));
+    let mut text = out.join("\n");
+    text.push('\n');
+    text
+}
+
 /// The millwright's actions in a ticket view (A16) that a chat has not told
 /// yet, oldest first, as (key, line). `told` holds the keys of the lines
 /// already there. Industry words each action ("The millwright put a hold on

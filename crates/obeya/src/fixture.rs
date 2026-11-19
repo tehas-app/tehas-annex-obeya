@@ -174,6 +174,8 @@ struct State {
     generation: u64,
     /// Whether the millwright's ask on [`ASKED`] still waits for an answer.
     asking: bool,
+    /// The points people added to a ticket's text, in order.
+    points: BTreeMap<u64, Vec<String>>,
 }
 
 impl State {
@@ -224,6 +226,7 @@ impl State {
             news: false,
             generation: 0,
             asking: true,
+            points: BTreeMap::new(),
         }
     }
 
@@ -240,6 +243,15 @@ impl State {
 
     fn group(&self, n: u64) -> u64 {
         self.items.get(&n).and_then(|i| i.parent).unwrap_or(n)
+    }
+
+    /// A ticket whose text stays as it is (A13): it, or a ticket of its
+    /// epic, is being planned or built.
+    fn text_frozen(&self, n: u64) -> bool {
+        let g = self.group(n);
+        self.items
+            .iter()
+            .any(|(k, i)| self.group(*k) == g && matches!(i.state.as_str(), "plan" | "build"))
     }
 
     fn author(n: u64) -> &'static str {
@@ -545,6 +557,15 @@ impl State {
     }
 
     fn body_of(&self, n: u64, i: &Item) -> String {
+        let base = self.base_body(n, i);
+        self.points
+            .get(&n)
+            .into_iter()
+            .flatten()
+            .fold(base, |b, p| decide::append_agreed(&b, p))
+    }
+
+    fn base_body(&self, n: u64, i: &Item) -> String {
         match n {
             418 => "## What\n\nRate limits need to know what they count: requests per account, or per internet address.\n\n## Why\n\n#419 and #420 build on the answer.\n\n## Done when\n\nThe choice is written down and the limit uses it.".to_owned(),
             431 => "## What\n\nIndex the titles and text of tickets so search can find them by any word.\n\n## Done when\n\n- A search for a word in a ticket's text finds it.\n- The index stays up to date when a ticket changes.".to_owned(),
@@ -947,6 +968,35 @@ impl FixtureIndustry {
                 }
                 reply(200, w.lock().view(n).unwrap_or_else(|| json!({})))
             }
+            (Method::POST, ["obeya", "f", _, "ticket", n, "text"]) => {
+                let n: u64 = n.parse().unwrap_or(0);
+                tokio::time::sleep(PRESS).await;
+                let point = body["append"].as_str().unwrap_or("").trim();
+                if point.is_empty() || point.chars().count() > decide::POINT_CHARS {
+                    return reply(
+                        400,
+                        json!({"error": "A point is one or two sentences, at most 500 characters."}),
+                    );
+                }
+                {
+                    let mut s = w.lock();
+                    if !s.items.contains_key(&n) {
+                        return reply(404, json!({"error": "There is nothing here by that name."}));
+                    }
+                    if s.text_frozen(n) {
+                        return reply(
+                            409,
+                            json!({"error": format!("#{n} is being planned or built, or a part of its epic is. Its text stays as it is until that ends.")}),
+                        );
+                    }
+                    s.points.entry(n).or_default().push(point.to_owned());
+                }
+                w.tell("ticket", json!({"issue": n}));
+                reply(
+                    200,
+                    json!({"ok": true, "url": format!("https://example.com/acme/acme-web/issues/{n}")}),
+                )
+            }
             (Method::POST, ["obeya", "f", _, "ticket", n, "comment"]) => {
                 let url =
                     json!({"url": format!("https://example.com/acme/acme-web/issues/{n}#new")});
@@ -1155,8 +1205,21 @@ impl FixtureModel {
             tokens: 100,
             cut: false,
         };
-        // A second round, after the tools ran: the same words again.
+        // A second round, after the tools ran: the same words again, or,
+        // when the point for the text was refused, why.
         if messages.last().is_some_and(|m| m["role"] == json!("tool")) {
+            let refused = messages
+                .iter()
+                .rev()
+                .take_while(|m| m["role"] == json!("tool"))
+                .filter(|m| m["tool_call_id"] == json!("fx-propose_text"))
+                .find_map(|m| {
+                    let v: Value = serde_json::from_str(content(m)).ok()?;
+                    v["error"].as_str().map(str::to_owned)
+                });
+            if let Some(why) = refused {
+                return done(why, vec![]);
+            }
             let said = messages
                 .iter()
                 .rev()
@@ -1266,6 +1329,29 @@ impl FixtureModel {
         }
         if u == "How is 0.9 going?" {
             return done(RELEASE.to_owned(), vec![]);
+        }
+        // A sample rule, as the prototype's: a line with "should" in a
+        // ticket's chat settles a point its text does not have.
+        if !wizard
+            && let Some(n) = about
+            && u.split(|c: char| !c.is_alphanumeric())
+                .any(|w| w.eq_ignore_ascii_case("should"))
+            && let Some(point) = decide::point_of(u)
+        {
+            let point = if point.ends_with(['.', '?', '!']) {
+                point
+            } else {
+                format!("{point}.")
+            };
+            return done(
+                format!(
+                    "That is not in #{n}'s text yet, so a refine would not see it. Press {} to add it under {}. {}",
+                    decide::ADD_TO_TICKET,
+                    decide::AGREED,
+                    decide::ENDS_GO_AHEAD
+                ),
+                vec![call("propose_text", json!({"number": n, "point": point}))],
+            );
         }
         if !wizard {
             return done(

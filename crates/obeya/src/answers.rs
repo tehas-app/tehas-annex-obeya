@@ -365,6 +365,14 @@ pub struct Commented {
     pub url: String,
 }
 
+/// N7 `POST /obeya/f/<f>/ticket/<n>/text`: a point added to the ticket's
+/// text, as the person.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct TextAdded {
+    pub ok: bool,
+    pub url: String,
+}
+
 /// N7 comment's 409 where the millwright waits on an answer.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct AskWaits {
