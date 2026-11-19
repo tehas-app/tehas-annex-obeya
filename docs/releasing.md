@@ -38,6 +38,9 @@ The scripts the workflow runs, which also run by hand:
 Obeya's releases are signed with Obeya's own key, not industry's and not
 tehas's. Industry never holds its secret half.
 
+`scripts/make-release-key.sh` does steps 1 and 2 in one run and prints the
+public half for step 3. By hand:
+
 1. Make the key pair, on a machine of your own, with minisign 0.12:
 
    ```
