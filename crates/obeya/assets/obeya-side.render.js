@@ -37,10 +37,10 @@ export const mount = viewOn((props, ctx, host) => {
       aria-hidden=${() => (on(tickets)() ? null : "true")} inert=${() => !on(tickets)()}>${body}</div>`;
   /** @param {string} pane @param {boolean} tickets @param {string} label */
   const tab = (pane, tickets, label) => html`<button type="button" role="tab" data-obeya-pane=${pane} aria-selected=${() => String(on(tickets)())}
-      onClick=${press(() => emit("tab", { tab: tickets ? "tickets" : "chats" }))}>${label}</button>`;
+      onClick=${() => emit("tab", { tab: tickets ? "tickets" : "chats" })}>${label}</button>`;
   // The side's own marks, which its stylesheet reads.
   createRenderEffect(() => [m().nudge, m().needsN], ([nudge, n]) => { host.dataset.obeyaNudge = String(nudge); host.dataset.obeyaNeeds = String(n); });
-  return html`<button class="obeya-newchat" id="obeya-newchat" type="button" onClick=${press(() => emit("new-chat"))}><span>+</span> New chat</button>
+  return html`<button class="obeya-newchat" id="obeya-newchat" type="button" onClick=${() => emit("new-chat")}><span>+</span> New chat</button>
     <section class=${() => "obeya-needs" + (m().needsN ? "" : " obeya-clear")} id="obeya-needs" aria-labelledby="obeya-needs-h">
       <h2 class="obeya-needs-head" id="obeya-needs-h">Needs you <span class="obeya-count" id="obeya-attn-n" data-obeya-n=${() => String(m().needsN)}>${() => String(m().needsN)}</span></h2>
       <div id="obeya-attn">${() => (m().needsN ? null : html`<p class="obeya-empty">Nothing needs you right now.</p>`)}${rows(() => m().needs, need)}${() => all(m().needsN, "needs")}</div>

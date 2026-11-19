@@ -198,6 +198,19 @@ for (const vp of VIEWPORTS) {
     await ctx.close();
   }
 
+  // A side tab pressed while a menu is open closes the menu, as any click
+  // outside it does. On a phone the menu covers the side.
+  if (vp.width >= 700) {
+    const { ctx, p } = await open(vp);
+    await p.goto(base + "/"); await wait(SETTLE);
+    await p.click("#obeya-tasks-btn"); await wait(600);
+    check(`${vp.name}: Tasks opens its menu`, await p.evaluate(() => document.querySelector("#obeya-tasks-btn")?.getAttribute("aria-expanded") === "true"));
+    await p.click('#obeya-side [role="tab"][data-obeya-pane="obeya-epics"]', ); await wait(300);
+    const shut = await p.evaluate(() => document.querySelector("#obeya-tasks-btn")?.getAttribute("aria-expanded") === "false");
+    check(`${vp.name}: a side tab closes an open menu`, shut);
+    await ctx.close();
+  }
+
   // Back and forward: a chat opened from the list, and the ticket view over a chat.
   {
     const { ctx, p } = await open(vp);
