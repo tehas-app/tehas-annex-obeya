@@ -1,13 +1,22 @@
-# Handover: the overnight build, for the owner's review
+# Handover: Obeya, merged and ready to release
 
-Date: 2026-11-18, written for the owner's morning of 2026-11-19, and
-brought up to date with each round since, the last on 2026-11-19. Obeya
-was specified, built and reviewed on branches in three repositories, from
-the prototype and the assumptions A1 to A22. Every branch has an open pull
-request, and nothing is merged. This page is the
-start point: what each branch holds, the pull requests in merge order,
-what to test by hand, what blocks a first deploy, and the questions only
-the owner can answer.
+Date: 2026-11-18, brought up to date on 2026-11-19. Obeya was specified,
+built and reviewed overnight from the prototype and the assumptions A1 to
+A22, and on 2026-11-19 every pull request was merged with the owner's
+go-ahead:
+
+- tehas: #2499 (a menu item that opens a page of its own) and #2507
+  (`tehas status --json` reports previews).
+- tehas-industry: #1420 (the release rules), #1426 (Obeya's whole side,
+  which carries the stack #1421 to #1425), #1430 (the specs), #1431
+  (version 0.37.0, not yet tagged).
+- tehas-obeya: #1 (spec and docs), #2 (prototype), #3 (the program), #4
+  (industry's samples now name industry's `main`, 5158d1d0).
+- Draft: tehas-settings#92 turns Obeya on for tehas-lab. It merges last.
+
+What is left is the owner's: the signing key, the tags, and the deploy
+("Before a first deploy" below). The sections after it describe the
+branches as they were reviewed; they are kept for the record.
 
 ## In short
 
@@ -237,32 +246,35 @@ On a test factory, after the first deploy:
 
 ## Before a first deploy, in order
 
-1. Review and merge the pull requests above, in order.
-2. Make Obeya's minisign key pair and store it in tehas-obeya's settings
-   on GitHub: the secret `OBEYA_MINISIGN_SECRET_KEY` and the variable
-   `OBEYA_MINISIGN_PUBLIC_KEY` (`docs/releasing.md`, "The owner's one-time
-   steps"). The gate and the release workflow have never run on GitHub, so
-   watch the first run.
-3. Install industry's GitHub App on tehas-obeya while the repository is
-   private, so `obeya create` can read its releases.
-4. Tag tehas-obeya `v0.1.0` (the crate's version) and let the workflow
-   publish the signed tarballs.
-5. In the settings repository: commit `obeya-minisign.pub`, add `[obeya]`
-   (`listen`, `url` on `obeya.<suffix>`, `model`, `pool`), `[obeya.release]`
-   with `tag = "v0.1.0"` and `key = "obeya-minisign.pub"`, and `[workshop]
-   obeya = true` (or per factory in `factory.toml`). Leave `memory` at
-   `local`.
-6. Cut an industry release that holds the stack, upgrade the host, then
-   `sudo industry init`, `sudo industry workshop create`, `sudo industry
-   obeya create` (tehas-industry `deploy/README.md`, "Obeya").
-7. Test by hand, as above.
-8. After the merge, run `crates/obeya/tests/industry-samples/refresh.sh` in
-   tehas-obeya against industry's `main`, so the samples' `MANIFEST` names
-   a commit on `main` (today it names `fc53bfcf`, the tip of
-   `obeya/refill`).
+Done: every pull request merged; industry's samples refreshed against
+`main`; the industry release bumped to 0.37.0 (#1431); the settings drafted
+(tehas-settings#92, checked with industry's own settings load: its one
+problem is the key file step 2 adds). Industry's GitHub App (`tehas-app`)
+is installed on all of the organisation's repositories, so `obeya create`
+can read tehas-obeya's releases.
 
-Not needed for a first deploy: the tehas page item (the dock works,
-A18), tehas-e2e, the `vipune` adapter, a gateway key of Obeya's own.
+1. Make Obeya's release key and store it in tehas-obeya's settings on
+   GitHub: `scripts/make-release-key.sh` (needs minisign 0.12 and `gh`).
+   It keeps the secret at `~/.minisign/obeya-minisign.key` and prints the
+   public half.
+2. Commit that public half as `industry/obeya-minisign.pub` on
+   tehas-settings#92's branch, `obeya-on-tehas-lab`.
+3. Tag tehas-obeya `v0.1.0` on `main` and push the tag. The release
+   workflow builds both architectures, signs and publishes; it is its
+   first run on GitHub, so watch it.
+4. Tag tehas-industry `v0.37.0` on `main` (c9c2f3ec, "release: industry
+   0.37.0 (#1431)") as `industry v0.37.0`, as the earlier tags are, and
+   let its release run.
+5. Upgrade koala to industry 0.37.0 (`sudo industry upgrade`).
+6. Merge tehas-settings#92, pull the settings on koala, then `sudo
+   industry init`, `sudo industry workshop create`, `sudo industry obeya
+   create` (tehas-industry `deploy/README.md`, "Obeya").
+7. Test by hand on tehas-lab, as above.
+
+Not needed for a first deploy: a tehas release with #2499 and #2507 (until
+then Obeya's menu item opens in the dock with "Open in a full page", and a
+ready ticket's line carries no link), tehas-e2e (tehas-e2e#13), the
+millwright's markers (tehas-industry#1429), the `vipune` adapter.
 
 ## Questions only the owner can answer
 
