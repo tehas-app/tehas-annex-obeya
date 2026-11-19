@@ -235,11 +235,10 @@ Each with a recommendation. Filing sub-tickets into an existing epic was a
 question here; rule 1 settles it as the prototype's `fileDraft` has it, and
 industry and Obeya now file that way (B13).
 
-1. **A chat id from a shared command.** The prototype says "#cid is
-   @bobby's chat"; the spec and the build say "Chats are one-to-one, so
-   that chat is not shared here." *Recommendation:* keep the spec's words
-   and change the prototype and its scenario: they do not say whether
-   another person's chat exists.
+1. **A chat id from a shared command.** Decided on the handover's
+   recommendation, 2026-11-19 (decisions C1): the spec's words stay, and
+   the prototype and its scenario now say "Chats are one-to-one, so that
+   chat is not shared here." for any id not the person's own.
 2. **The pages' size.** The first view is 96432 bytes of script and 48043
    of style against a budget of 40 KB and 30 KB, and four ceiling raises
    (+35, +98 and +29, +948 and +352, and +930 and +109 for the first view
@@ -278,8 +277,6 @@ first:
   person may read the factory.
 - Obeya still refuses `memory = "vipune"`, though its adapter now sends
   its words on standard input.
-- "File N tickets" counts a parent that is not filed when sub-tickets join
-  an epic; the prototype says the same, so both change together.
 - Obeya does not call industry's withdraw, change or activity routes yet.
 - The bridge poll sends Obeya's key to `[obeya] url`, in clear on an
   `http://` url.

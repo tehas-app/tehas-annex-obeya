@@ -59,6 +59,27 @@ scenario("the wizard splits an idea and files it", async (p, check) => {
   check("says it joins the backlog", !!p.byText(".obeya-say.obeya-bot .obeya-msg", "backlog"));
 });
 
+scenario("filing into an epic counts only what is filed", async (p, check) => {
+  await p.wait(100);
+  p.byText("#obeya-chats .obeya-row", "Search box for tickets").click(); await p.wait(200);
+  p.byText(".obeya-choice", "Yes, add it to #430").click(); await p.wait(1500);
+  check("draft split into sub-tickets", p.all(".obeya-draft .obeya-subs li").length === 3);
+  const file = () => p.byText(".obeya-draft .obeya-btn.obeya-primary", "File");
+  check("joining an epic files no parent, so the press counts the sub-tickets", file() && file().textContent === "File 3 tickets");
+  const box = (i) => p.all(".obeya-draft .obeya-subs input[type=checkbox]")[i];
+  box(2).click(); await p.wait(50);
+  check("unticking one counts one less", file() && file().textContent === "File 2 tickets");
+  box(1).click(); await p.wait(50);
+  check("one sub-ticket is one ticket", file() && file().textContent === "File the ticket");
+  box(1).click(); await p.wait(50);
+  file().click(); await p.wait(2600);
+  const filed = p.byText(".obeya-note", "filed 2 sub-tickets of epic #430");
+  check("files the sub-tickets into the epic, with no parent", !!filed && (filed.textContent.match(/#\d+/g) || []).length === 3);
+  check("names the sub-tickets it filed", !!p.byText(".obeya-say.obeya-bot .obeya-md", "Filed as #") && / and #\d+\. They are taken in order/.test(p.byText(".obeya-say.obeya-bot .obeya-md", "Filed as #").textContent));
+  check("says they are part of the epic", !!p.byText(".obeya-say.obeya-bot .obeya-msg", "part of epic"));
+  check("the chat is now about the epic", !!p.byText("#obeya-topic .obeya-view", "View epic"));
+});
+
 // ---- The assistant and the ticket view ----
 
 scenario("a ticket's chat, its view and a press", async (p, check) => {
@@ -136,7 +157,12 @@ scenario("mentions, commands and privacy", async (p, check) => {
   p.type("see #j1");
   check("another person's chat is never suggested", !p.byText(".obeya-ac-row", "#j1i2j3123"));
   p.say("Compare with #j1i2j3123 and #432"); await p.wait(1300);
-  check("another person's chat is not shared", !!p.byText(".obeya-say.obeya-bot .obeya-msg", "Chats are one-to-one"));
+  const notShared = p.byText(".obeya-say.obeya-bot .obeya-md", "Chats are one-to-one");
+  check("another person's chat is not shared", !!notShared && notShared.textContent.trim() === "Chats are one-to-one, so that chat is not shared here.");
+  check("never says whose chat it is", !!notShared && !/bobby/.test(notShared.textContent));
+  p.say("Compare with #zz9zz9zz9"); await p.wait(1300);
+  const none = p.all(".obeya-say.obeya-bot .obeya-md").find((m) => m !== notShared && /one-to-one/.test(m.textContent));
+  check("a chat that is not there reads the same, so it never says whether one exists", !!none && none.textContent.trim() === notShared.textContent.trim());
   check("offers to take a related ticket to its chat", !!p.byText(".obeya-choice", "Start a chat about #432"));
   p.say("/define weekly: Summarise the week"); await p.wait(1200);
   p.say("/commands"); await p.wait(300);

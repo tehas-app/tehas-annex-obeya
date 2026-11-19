@@ -38,6 +38,10 @@ assumptions, listed under "Assumed, for the owner to confirm" at the end.
   recently opened tickets belong to one GitHub login.
 - **Chats are one-to-one,** between a person and their helper. No one else
   reads them, the helper included when it works in another person's chat.
+  A chat id that is not the person's own, one a shared command shows
+  included, gets "Chats are one-to-one, so that chat is not shared here."
+  The same words go for an id that names no chat, so they never say whose
+  a chat is or whether it exists (C1).
 - **A person's helpers share that person's memory.** Every helper working
   in one person's chats can read and search all of that person's chats,
   not only the one it is in. The chats are kept in a memory store per
@@ -117,6 +121,9 @@ assumptions, listed under "Assumed, for the owner to confirm" at the end.
   ticked sub-ticket, linked as sub-issues. Into an existing epic, the
   sub-tickets join the epic as its parts and no parent is filed, as the
   prototype's `fileDraft` has it (B13).
+- N is the number of issues the press files (C2): the parent and the
+  ticked sub-tickets for a new idea, only the ticked sub-tickets when they
+  join an epic. A press that files one issue reads "File the ticket".
 
 ## The assistant
 
@@ -392,10 +399,26 @@ gives the reason for each.
 - B16. The first view fetches only itself: its own modules, the picked
   business rules, and each part's stylesheet by its hashed name.
 
+## Decided on the handover's recommendation
+
+The owner's go-ahead on 2026-11-19 was to act on the handover's
+recommendations. Each of these is decided on the handover's
+recommendation, 2026-11-19, and the prototype and its scenarios changed
+with it.
+
+- C1. A chat id that is not the person's own, one a shared command shows
+  included, gets "Chats are one-to-one, so that chat is not shared here."
+  An id that names no chat gets the same words, so they never say whose a
+  chat is or whether it exists. The prototype named the other person; it
+  now says what the spec and the build say.
+- C2. "File N tickets" counts the issues the press files. Sub-tickets that
+  join an existing epic file no parent, so N is the ticked sub-tickets; a
+  new idea with sub-tickets files its parent too; one issue reads "File
+  the ticket". The prototype counted a parent it did not file, and filed
+  one beside the epic; it now files only the sub-tickets, and the chat is
+  about the epic.
+
 ## Open, for the owner
 
 Found while building; each needs the owner's word. The handover gives a
-recommendation for each.
-
-- A chat id from a shared command: the prototype names whose chat it is;
-  the spec and the build say only that chats are one-to-one.
+recommendation for each. None is open here now.

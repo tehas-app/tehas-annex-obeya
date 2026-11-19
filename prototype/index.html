@@ -1226,6 +1226,8 @@ function epicId(n, cls) {
   s2.title = "Epic #" + n + ", a group of tickets";
   return s2;
 }
+// The epic a chat's sub-tickets were filed into, with no parent of their own.
+const joinedEpic = (c) => (c.ticket && c.ticket.joined) || null;
 const isEpicChat = (c) => !!((c.topic && c.topic.epic) || (c.ticket && c.ticket.subNums && c.ticket.subNums.length));
 function chatId(c) {
   const n = c.topic ? c.topic.n : c.filed;
@@ -1494,7 +1496,7 @@ function drawTopic() {
   if (hasTicket(c)) {
     const b = el("button", "obeya-topic-open"); b.type = "button";
     b.title = "Open the whole ticket";
-    b.append(...what.childNodes, el("span", "obeya-view", c.topic && c.topic.epic ? "View epic \u203a" : c.filed || c.topic ? "View ticket \u203a" : "View draft \u203a"));
+    b.append(...what.childNodes, el("span", "obeya-view", (c.topic && c.topic.epic) || joinedEpic(c) ? "View epic \u203a" : c.filed || c.topic ? "View ticket \u203a" : "View draft \u203a"));
     b.addEventListener("click", () => showTicket(c));
     t.append(b);
   } else t.append(what);
@@ -1527,13 +1529,13 @@ function drawTopic() {
 const confirmDlg = $("obeya-confirm");
 function askRemove(c) {
   confirmDlg.replaceChildren();
-  const ticketN = c.topic && !c.topic.epic ? c.topic.n : c.filed || null;
+  const ticketN = c.topic && !c.topic.epic ? c.topic.n : !joinedEpic(c) && c.filed || null;
   const draftOpen = !c.filed && c.ticket;
   const h = el("h2", null, "Remove this chat?"); h.id = "obeya-confirm-title";
   const what = el("p", "obeya-confirm-what", chatTitle(c));
   const why = el("p", null, "This conversation is kept only here. It is not part of " + (ticketN ? "#" + ticketN + " or its logbook" : "any ticket or logbook") + ", so once it is removed it cannot be brought back.");
   const extra = el("p", "obeya-confirm-note", ticketN ? "#" + ticketN + " and its comments stay just as they are."
-    : draftOpen ? "The draft in it has not been filed, so it goes too." : c.topic ? "The epic and its tickets stay just as they are." : "No ticket changes.");
+    : draftOpen ? "The draft in it has not been filed, so it goes too." : c.topic || joinedEpic(c) ? "The epic and its tickets stay just as they are." : "No ticket changes.");
   const foot = el("div", "obeya-confirm-foot");
   const keep = el("button", "obeya-btn", "Keep it"); keep.type = "button";
   keep.addEventListener("click", () => confirmDlg.close());
@@ -1794,7 +1796,7 @@ function draft(step, text, epic, c) {
   function drawSplit() {
     split.replaceChildren();
     const on = c.ticket.split ? c.ticket.subs.filter((x) => x.on).length : 0;
-    file.textContent = on ? "File " + (on + 1) + " tickets" : "File the ticket";
+    file.textContent = fileLabel(c.ticket.epic, on);
     if (!subs.length) { split.hidden = true; return; }
     split.hidden = false;
     const h = el("div", "obeya-split-head");
@@ -1804,7 +1806,7 @@ function draft(step, text, epic, c) {
     h.append(toggle);
     split.append(h);
     if (!c.ticket.split) return;
-    split.append(el("p", "obeya-split-why", "Each one is small enough to build and review on its own. They are filed under this ticket, in this order."));
+    split.append(el("p", "obeya-split-why", "Each one is small enough to build and review on its own. They are filed under " + (filesInto(c.ticket.epic) ? "epic #" + c.ticket.epic : "this ticket") + ", in this order."));
     const ol = el("ol", "obeya-subs");
     c.ticket.subs.forEach((x, i) => {
       const li = el("li"); const lab = el("label");
@@ -1843,8 +1845,8 @@ const COMMENTS = {
   427: [["tehas", "factory", 20, "Plan agreed. Building in 11 steps."], ["alice", "", 18, "Thanks! Please keep the answers for a day at most."]],
 };
 function ticketOf(c) {
-  if (c.topic && c.topic.epic) {
-    const ep = c.topic;
+  if ((c.topic && c.topic.epic) || joinedEpic(c)) {
+    const ep = joinedEpic(c) || c.topic;
     return { kind: ["Epic", "obeya-k-epic"], n: ep.n, title: ep.title, filed: true, state: null, parts: ep.parts,
       text: "<h4>What</h4><p>" + ep.title + ", in " + ep.parts.length + " pieces. Each piece is a ticket of its own.</p>",
       comments: [["alice", "", 120, "Let's aim for " + epicOf(ep.parts[0])[1] + "."]], by: "alice", at: 300 };
@@ -1953,7 +1955,7 @@ function renderTicket(c) {
     const change = el("button", "obeya-btn", "Change it in the chat"); change.type = "button";
     change.addEventListener("click", () => { closeSheet(); box.value = "Change the ticket: "; box.focus(); });
     const on = t.draftSubs ? t.draftSubs.filter((x) => x.on).length : 0;
-    const file = el("button", "obeya-btn obeya-primary", on ? "File " + (on + 1) + " tickets" : "File the ticket"); file.type = "button";
+    const file = el("button", "obeya-btn obeya-primary", fileLabel(t.epic, on)); file.type = "button";
     file.addEventListener("click", () => busyThen(file, "Filing\u2026", LAG.long, () => { closeSheet(); fileDraft(c); }));
     foot.append(change, file);
   }
@@ -1978,13 +1980,24 @@ function freeNumber() {
   while (taken(nextNumber)) nextNumber++;
   return nextNumber++;
 }
+// The epic a draft is added to, when it names one that is there.
+const filesInto = (epic) => epic ? EPICS.flatMap(([, , l]) => l).find((ep) => ep.n === epic) || null : null;
+// The press names the issues it files. Sub-tickets that join an epic have the
+// epic as their parent, so only they are filed; a new idea's sub-tickets are
+// filed with a parent of their own.
+function fileLabel(epic, on) {
+  const count = on ? on + (filesInto(epic) ? 0 : 1) : 1;
+  return count > 1 ? "File " + count + " tickets" : "File the ticket";
+}
 function fileDraft(c) {
-  const t = c.ticket, n = freeNumber();
+  const t = c.ticket;
   if (c.draftNode) c.draftNode.remove();
   const subs = t.split ? (t.subs || []).filter((x) => x.on) : [];
+  const joinEpic = filesInto(t.epic);
+  const n = subs.length && joinEpic ? null : freeNumber();
   t.subNums = subs.map((x) => { const k = freeNumber(); TICKETS[k] = [x.title, "queue"]; return k; });
-  const joinEpic = t.epic ? EPICS.flatMap(([, , l]) => l).find((ep) => ep.n === t.epic) : null;
-  if (t.subNums.length && !joinEpic) {
+  if (n === null) t.joined = joinEpic;
+  else if (t.subNums.length && !joinEpic) {
     // The parent holds its sub-tickets as an epic does, so it is listed with the epics.
     let group = EPICS.find(([rel]) => rel === "No release");
     if (!group) { group = ["No release", "fills free lanes", []]; EPICS.push(group); }
@@ -1997,17 +2010,24 @@ function fileDraft(c) {
     joinEpic.parts.push(...filedNs);
     ORDER[ri].splice(lastAt + 1, 0, ...filedNs);
   } else filedNs.forEach(autoRelease);
-  c.filed = n; c.draft = false;
-  note(AT + " filed #" + n + (t.subNums.length ? " and " + t.subNums.length + " sub-tickets (" + t.subNums.map((k) => "#" + k).join(", ") + ")" : ""), c);
+  // Joined to an epic, the chat is about the epic and a plan is asked for
+  // on the first sub-ticket.
+  const k = t.subNums.length, listed = t.subNums.map((x) => "#" + x).join(", ");
+  const first = n === null ? t.subNums[0] : n;
+  c.filed = n === null ? joinEpic.n : n; c.draft = false;
+  note(n === null ? AT + " filed " + k + " sub-ticket" + (k === 1 ? "" : "s") + " of epic #" + joinEpic.n + " (" + listed + ")"
+    : AT + " filed #" + n + (t.subNums.length ? " and " + t.subNums.length + " sub-tickets (" + listed + ")" : ""), c);
   drawTopic(); drawSide(); drawPipe();
   think((c) => {
-    bot(t.subNums.length
+    bot(n === null
+      ? "<p>Filed as " + t.subNums.map((x, i) => (i && i === k - 1 ? " and " : i ? ", " : "") + "<b>#" + x + "</b>").join("") + ". " + (k === 1 ? "The next step is a plan. Ask for one?" : "They are taken in order. Ask for a plan?") + "</p>"
+      : t.subNums.length
       ? "<p>Filed as <b>#" + n + "</b>, with " + t.subNums.length + " sub-tickets under it. They are taken in order. Ask for a plan?</p>"
       : "<p>Filed as <b>#" + n + "</b>. The next step is a plan. Ask for one?</p>", c);
     bot(joinEpic
-      ? "<p>It is part of epic <b>#" + joinEpic.n + " " + joinEpic.title + "</b>, in <b>" + RELEASES[relIndex(filedNs[0])].name + "</b>. An epic ships as one.</p>"
+      ? "<p>" + (filedNs.length > 1 ? "They are" : "It is") + " part of epic <b>#" + joinEpic.n + " " + joinEpic.title + "</b>, in <b>" + RELEASES[relIndex(filedNs[0])].name + "</b>. An epic ships as one.</p>"
       : "<p>It is in the backlog, <b>" + RELEASES[AUTO].name + "</b>, at the end. It can be moved in <b>Milestones</b>.</p>", c);
-    choices([["Ask for a plan", () => note(AT + " asked for a plan on #" + n, c)]], true, c);
+    choices([["Ask for a plan", () => note(AT + " asked for a plan on #" + first, c)]], true, c);
   });
 }
 
@@ -2113,7 +2133,7 @@ function seedChats() {
 const SHOWN = 7;
 const isCurrent = (t, epic) => !!(current && current.topic && !!current.topic.epic === epic && current.topic.n === t);
 const chatKind = (c) => isEpicChat(c) ? ["Epic", "obeya-k-epic"] : c.topic ? ["Ticket", "obeya-k-ticket"] : ["New ticket", "obeya-k-wizard"];
-const chatState = (c) => pendingIn(c) && c !== current ? "Waiting on your choice" : c.topic ? (c.topic.epic ? "About an epic" : "About a ticket") : c.filed ? "Filed #" + c.filed : c.draft ? "Draft kept" : c.named ? "In progress" : "New chat";
+const chatState = (c) => pendingIn(c) && c !== current ? "Waiting on your choice" : c.topic ? (c.topic.epic ? "About an epic" : "About a ticket") : c.filed ? (joinedEpic(c) ? "Filed into #" : "Filed #") + c.filed : c.draft ? "Draft kept" : c.named ? "In progress" : "New chat";
 const chatTitle = (c) => c.topic ? "#" + c.topic.n + " " + c.topic.title : c.title;
 const listed = () => chats.filter((c) => c.topic || c.named || c === current);
 function allButton(into, n, show) {
@@ -3026,9 +3046,10 @@ function meRich(text, files, c = current) {
 }
 function openRef(cid) {
   const f2 = findChat(cid);
-  if (!f2) return toast("There is no chat #" + cid + " of yours.");
-  if (f2.mine) return open(f2.c);
-  toast("#" + cid + " is @" + f2.by + "'s chat. Chats are one-to-one, so it is not shown.");
+  if (f2 && f2.mine) return open(f2.c);
+  // The same words whether the chat is someone else's or does not exist, so
+  // they never tell whose it is or that it is there.
+  toast("Chats are one-to-one, so that chat is not shared here.");
 }
 
 // ---- Other people's chats ----
@@ -3044,11 +3065,10 @@ const SHARED = [
 function bringIn(c, refs, tickets) {
   for (const cid of refs) {
     const f2 = findChat(cid);
-    if (!f2) { bot("<p>There is no chat #" + cid + " of yours.</p>", c); continue; }
-    if (!f2.mine) { bot("<p>#" + cid + " is @" + f2.by + "'s chat. Chats are one-to-one, so it is not shared here.</p>", c); continue; }
+    if (!f2 || !f2.mine) { bot("<p>Chats are one-to-one, so that chat is not shared here.</p>", c); continue; }
     const said = [...f2.c.inner.querySelectorAll(".obeya-msg")].slice(-2).map(msgText).join(" ");
     bot("<p>Read <b>" + f2.bot + " #" + cid + "</b>, \u201c" + f2.title + "\u201d by @" + f2.by + ". In short: " + said.slice(0, 180).replace(/[<>&]/g, "") + (said.length > 180 ? "\u2026" : "") + "</p><p>That is taken into account here.</p>", c);
-    if (f2.mine && f2.c !== c) {
+    if (f2.c !== c) {
       const back = el("div", "obeya-note"); back.textContent = "Mentioned in " + c.bot + " #" + c.cid + " by " + AT;
       add(back, f2.c);
       if (f2.c !== current) f2.c.unread = "mentioned";
