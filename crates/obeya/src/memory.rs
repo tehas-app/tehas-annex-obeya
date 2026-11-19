@@ -6,6 +6,8 @@
 //! The local adapter keeps an FTS5 index in the person's own database. The
 //! vipune adapter keeps the same index for words and asks `vipune` for
 //! meaning, with a store root of the person's own, passed on every call.
+//! The words go to `vipune` on standard input, named by `-`, never as
+//! arguments, which other local users could read.
 
 use std::path::PathBuf;
 use std::process::Stdio;
@@ -218,6 +220,8 @@ impl Memory for LocalMemory {
 /// How long `vipune` gets for one call, and the most it may print.
 const VIPUNE_TIMEOUT: Duration = Duration::from_secs(5);
 const VIPUNE_OUT_MAX: usize = 1 << 20;
+/// Keeps one line, read from standard input.
+const ADD: &[&str] = &["add", "--memory-type", "fact", "-"];
 
 /// Memory with meaning from `vipune`. Each person has a store of their own
 /// under `<state>/people/<key>/vipune`, set as the program's home on every
@@ -244,7 +248,10 @@ impl VipuneMemory {
         Ok(self.stores.person(login)?.root().join("vipune"))
     }
 
-    fn run(&self, login: &str, args: &[&str]) -> Option<Vec<u8>> {
+    /// Runs `vipune` with `args`, which name no words of the person's, and
+    /// gives it `input` on standard input. What it printed, if it ended well
+    /// in time.
+    fn run(&self, login: &str, args: &[&str], input: &str) -> Option<Vec<u8>> {
         let root = self.root(login).ok()?;
         std::fs::create_dir_all(&root).ok()?;
         let mut cmd = std::process::Command::new(&self.bin);
@@ -254,17 +261,32 @@ impl VipuneMemory {
             .env("XDG_CONFIG_HOME", root.join("config"))
             .current_dir(&root)
             .args(args)
-            .stdin(Stdio::null())
+            .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null());
         let mut child = cmd.spawn().ok()?;
+        // Written and read beside the wait, so neither pipe fills and holds
+        // the child; dropping the input closes it, which ends what it reads.
+        let mut stdin = child.stdin.take()?;
+        let input = input.as_bytes().to_vec();
+        std::thread::spawn(move || std::io::Write::write_all(&mut stdin, &input));
+        let pipe = child.stdout.take()?;
+        let reader = std::thread::spawn(move || {
+            let mut out = Vec::new();
+            std::io::Read::read_to_end(
+                &mut std::io::Read::take(
+                    pipe,
+                    u64::try_from(VIPUNE_OUT_MAX + 1).unwrap_or(u64::MAX),
+                ),
+                &mut out,
+            )
+            .map(|_| out)
+        });
         let started = std::time::Instant::now();
         loop {
             match child.try_wait() {
                 Ok(Some(status)) => {
-                    let mut out = Vec::new();
-                    let mut pipe = child.stdout.take()?;
-                    std::io::Read::read_to_end(&mut pipe, &mut out).ok()?;
+                    let out = reader.join().ok()?.ok()?;
                     return (status.success() && out.len() <= VIPUNE_OUT_MAX).then_some(out);
                 }
                 Ok(None) if started.elapsed() < VIPUNE_TIMEOUT => {
@@ -329,7 +351,7 @@ impl VipuneMemory {
         })?;
         for d in docs {
             let text = Self::tagged(&d);
-            self.run(login, &["add", "--memory-type", "fact", "--", &text]);
+            self.run(login, ADD, &text);
         }
         Ok(())
     }
@@ -340,7 +362,7 @@ impl Memory for VipuneMemory {
         self.local.add(login, doc)?;
         let text = Self::tagged(doc);
         // Without vipune the words are still found; meaning is then empty.
-        self.run(login, &["add", "--memory-type", "fact", "--", &text]);
+        self.run(login, ADD, &text);
         Ok(())
     }
 
@@ -370,9 +392,9 @@ impl Memory for VipuneMemory {
                 &n,
                 "--no-touch",
                 "--json",
-                "--",
-                words,
+                "-",
             ],
+            words,
         ) else {
             return Ok(Vec::new());
         };

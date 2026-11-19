@@ -116,12 +116,19 @@ fn removal_and_clearing_reach_the_memory() {
 }
 
 /// A stand-in `vipune` that keeps what it is given in its home, one line
-/// each, and answers a search with all of it.
+/// each, and answers a search with all of it. The words come on standard
+/// input when the last argument is `-`; every call's arguments are kept in
+/// `args`, so a test sees that no words were among them.
 const VIPUNE: &str = r#"#!/bin/sh
 store="$HOME/kept"
+printf '%s\n' "$*" >> "$HOME/args"
+for last; do :; done
+[ "$last" = "-" ] || exit 9
+words=$(cat)
 case "$1" in
-  add) shift 4; printf '%s\n' "$1" >> "$store" ;;
+  add) printf '%s\n' "$words" >> "$store" ;;
   search)
+    printf '%s\n' "$words" >> "$HOME/asked"
     printf '{"results":['
     first=1
     if [ -f "$store" ]; then
@@ -166,6 +173,14 @@ fn vipune_keeps_a_store_per_person_and_forgets_by_refilling() {
     let hits = m.search_meaning("alice", "slow", 10).unwrap();
     assert_eq!(hits.len(), 2);
     assert!(hits.iter().all(|h| h.related));
+    // The words went on standard input, never among the arguments.
+    let asked = std::fs::read_to_string(root.join("asked")).unwrap();
+    assert_eq!(asked, "slow\n");
+    let args = std::fs::read_to_string(root.join("args")).unwrap();
+    assert!(!args.is_empty());
+    for word in ["sluggish", "dark", "colours", "slow", "obeya"] {
+        assert!(!args.contains(word), "{word} in {args}");
+    }
     m.remove("alice", "acme", "aaaaaaaa1").unwrap();
     let kept = std::fs::read_to_string(root.join("kept")).unwrap();
     assert!(!kept.contains("sluggish") && kept.contains("dark colours"));
