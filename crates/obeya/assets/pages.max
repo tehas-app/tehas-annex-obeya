@@ -67,29 +67,35 @@
 # account by 128, list by 113, search by 265 and the draft card by 54. The
 # others went down. The chat, the ticket view and the board are over the
 # 12288 bytes tehas's frontend.md gives an island's three files.
+# Raised again, for the owner to confirm, for focus across a mount: the
+# kit's mount empties the element, so search, the box and a list's filter
+# give focus and the caret back (keepFocus in obeya-kit.js), and a part
+# loaded later counts as ready only once its island has drawn. The first
+# view by 1681 bytes of script, search by 38, the list by 36 and the
+# composer's island by 79.
 library solid 123689
-page obeya 115546 48137
-total obeya 212352 80336
+page obeya 117227 48137
+total obeya 214107 80336
 lazy account 4174
 lazy acts 23128
 lazy board 20933
 lazy commands 5087
 lazy dock 9569
 lazy draft 5295
-lazy list 15752
+lazy list 15788
 lazy mega 14902
-lazy search 7847
+lazy search 7885
 lazy signin 5062
 lazy ticket 18061
 island account 2630
 island board 13064
 island chat 18026
 island commands 3494
-island composer 10382
+island composer 10461
 island dock 3175
-island list 10462
+island list 10498
 island mega 9072
-island search 5079
+island search 5117
 island side 7638
 island ticket 14277
 island topbar 3378
