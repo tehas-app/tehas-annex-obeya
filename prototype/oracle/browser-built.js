@@ -198,6 +198,20 @@ for (const vp of VIEWPORTS) {
     await ctx.close();
   }
 
+  // Milestones opened again starts at the top of each column. On a phone
+  // the columns do not scroll on their own.
+  if (vp.width >= 700) {
+    const { ctx, p } = await open(vp);
+    await p.goto(base + "/?view=milestones"); await wait(SETTLE);
+    const was = await p.evaluate(() => { const l = /** @type {HTMLElement} */ (document.querySelector(".obeya-board-list")); l.scrollTop = 120; l.dispatchEvent(new Event("scroll")); return l.scrollTop; });
+    await p.keyboard.press("Escape"); await wait(400);
+    await p.click("#obeya-milestones"); await wait(600);
+    await p.click("#obeya-mega >> text=Open the Milestones view"); await wait(800);
+    const now = await p.evaluate(() => /** @type {HTMLElement} */ (document.querySelector(".obeya-board-list")).scrollTop);
+    check(`${vp.name}: Milestones opened again starts at the top (was ${was}, now ${now})`, was > 0 && now === 0);
+    await ctx.close();
+  }
+
   // A side tab pressed while a menu is open closes the menu, as any click
   // outside it does. On a phone the menu covers the side.
   if (vp.width >= 700) {
