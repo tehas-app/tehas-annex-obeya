@@ -1834,14 +1834,14 @@ function draft(step, text, epic, c) {
 const REPO = "https://github.com/acme/acme-web/issues/";
 // The preview of a ticket's pull request, as the factory reports it, where
 // a pull request has one. Sample values. A ticket ready to merge offers it
-// as "Try it" only while it is up, and the address is the one reported,
-// never one made from a pattern.
+// as "Try it" only while it is "serving", the factory's own word, and the
+// address is the one reported, never one made from a pattern.
 const PREVIEWS = {
-  424: { url: "https://uat-454.acme.tehas/", state: "up" },
-  435: { url: "https://uat-465.acme.tehas/", state: "up" },
-  440: { url: "https://uat-470.acme.tehas/", state: "up" },
+  424: { url: "https://uat-454.acme.tehas/", state: "serving" },
+  435: { url: "https://uat-465.acme.tehas/", state: "serving" },
+  440: { url: "https://uat-470.acme.tehas/", state: "serving" },
 };
-const tryUrl = (n) => PREVIEWS[n] && PREVIEWS[n].state === "up" ? PREVIEWS[n].url : null;
+const tryUrl = (n) => PREVIEWS[n] && PREVIEWS[n].state === "serving" ? PREVIEWS[n].url : null;
 function tryLink(n, cls, text) {
   const a = el("a", cls, text || new URL(tryUrl(n)).host);
   a.href = tryUrl(n); a.target = "_blank"; a.rel = "noopener";
