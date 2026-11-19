@@ -35,9 +35,22 @@ Date: 2026-11-19. Not merged; it cannot be until the kit is repinned.
   island's three files.
 - `AGENTS.md` still says "No framework"; that line is the owner's to
   change for the Solid decision.
-- The server reads, the live stream and the presses still go through the
-  controller's own client (`obeya-api.js`, `obeya-live.js`, `obeya-acts.js`),
-  not through the kit's `feed.js` or Solid's `action`.
+- The port is not complete for data (B21). The server reads, the live
+  stream and the presses still go through the controller's own client
+  (`obeya-api.js`, `obeya-live.js`, `obeya-acts.js`), not through the
+  kit's `feed.js` or Solid's `action` and `createOptimistic`, and nothing
+  is drawn through `Loading` or `Errored`. The controller keeps its own
+  `pending` overlay and a `landed()` call after each commit, which is in
+  effect the hand-written observer tehas's frontend.md rules out. Open
+  work for 0.2: extend the kit's `feed.js` to keep the server's sentence,
+  the 401 path and pushed data, then move the reads onto it.
+- Scripts are no longer hashed or immutable (B22). Without an import map
+  a module's relative imports need plain names, so `build.rs` hashes only
+  the stylesheets, and every script, the 123689 bytes of `solid.js` among
+  them, is served `no-cache` with no ETag and no gzip: each load fetches
+  all of them again. Follow-up: an ETag (or a hashed directory name for
+  the whole asset tree) and gzip for plain names. No inline import map:
+  the policy forbids it. The spec's route table still says JS is hashed.
 
 ## In short
 

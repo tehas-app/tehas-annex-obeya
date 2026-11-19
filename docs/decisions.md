@@ -469,6 +469,18 @@ gives the reason for each.
 - B20. A press on a choice is taken while the choice is open, whatever
   chat version the page sent. Only a choice answered in another window or
   replaced by a newer turn since is refused as stale.
+- B21. Branch solid-ui: the islands draw in Solid 2, but the data does not
+  follow tehas's island contract yet. The state, tickets, releases, the
+  views, the live stream and every press go through the controller's own
+  client, not the kit's `feed.js`, `action` or `createOptimistic`, with no
+  `Loading` or `Errored`, and the controller's `pending` overlay and
+  `landed()` call stand in for an observer. The kit's feed has no place
+  yet for the server's sentence, the 401 path or pushed data. Open work
+  for 0.2.
+- B22. Branch solid-ui: scripts are served by plain names, `no-cache`,
+  with no ETag and no gzip, since the policy forbids the inline import map
+  that let hashed names work. Only stylesheets are hashed and immutable.
+  A follow-up adds an ETag or hashed directory names.
 
 ## Decided on the handover's recommendation
 
