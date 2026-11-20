@@ -21,6 +21,9 @@ const SYSTEM_TICKET: &str = include_str!("system-ticket.md");
 /// section 8, "The persona").
 const SYSTEM_VOICE: &str = include_str!("system-voice.md");
 pub const TOOL_ROUNDS: usize = 3;
+
+/// Sent back with an answer that speaks of a button no tool offered.
+const PHANTOM: &str = "(Obeya, not the person: your answer speaks of a button to press, but no button was offered, so the person sees none. Call the tool that offers it, if it fits, and answer again; or answer again without speaking of a button.)";
 pub const TOOLS_PER_ROUND: usize = 3;
 pub const REPLY_CHARS: usize = 2000;
 const LINES_GIVEN: usize = 24;
@@ -252,6 +255,8 @@ pub async fn run(app: Arc<App>, login: String, factory: String, cid: String, mod
     };
     let mut left = Left::default();
     let mut reply: Option<String> = None;
+    // An answer that speaks of a button it did not offer is sent back once.
+    let mut nudged = false;
     // What the turn could not do, and whether trying again may help.
     let mut failed: Option<(&str, bool)> = None;
     for round in 0..TOOL_ROUNDS {
@@ -286,6 +291,18 @@ pub async fn run(app: Arc<App>, login: String, factory: String, cid: String, mod
         if answer.calls.is_empty() || answer.cut {
             reply = answer.text.filter(|t| !t.trim().is_empty());
             if answer.cut && reply.is_none() && !last {
+                continue;
+            }
+            if !answer.cut
+                && !last
+                && !nudged
+                && left.offers.is_empty()
+                && left.choices.is_none()
+                && reply.as_deref().is_some_and(decide::speaks_of_press)
+            {
+                nudged = true;
+                messages.push(json!({"role": "assistant", "content": reply.take()}));
+                messages.push(json!({"role": "user", "content": PHANTOM}));
                 continue;
             }
             break;

@@ -154,6 +154,26 @@ pub struct Hold {
     pub reason: String,
 }
 
+/// Whether an answer speaks of a button for the person to press: the word
+/// "button", or "press", "tap" or "click" before a capitalised name or a
+/// quoted one, as in `Press "Lift the hold"` or `press Refine`. An answer
+/// that does so must come with the button, or the person looks for one that
+/// is not there.
+pub fn speaks_of_press(text: &str) -> bool {
+    if text.to_lowercase().contains("button") {
+        return true;
+    }
+    let words: Vec<&str> = text.split_whitespace().collect();
+    words.windows(2).any(|w| {
+        let verb = w[0]
+            .trim_matches(|c: char| !c.is_alphabetic())
+            .to_lowercase();
+        let next = w[1].trim_start_matches(['"', '\u{201c}', '\u{2018}', '\'', '*', '`']);
+        ["press", "tap", "click"].contains(&verb.as_str())
+            && (next.starts_with(char::is_uppercase) || w[1].starts_with(['"', '\u{201c}']))
+    })
+}
+
 /// Urgent (A11): a problem, a paused or stopped run, a wait on a person
 /// other than an approval, or the label `urgent`. A ticket that only waits
 /// for its go-ahead is not urgent.
