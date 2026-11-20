@@ -206,11 +206,14 @@ for (const vp of VIEWPORTS) {
   if (vp.width >= 700) {
     const { ctx, p } = await open(vp);
     await p.goto(base + "/?view=milestones"); await wait(SETTLE);
-    const was = await p.evaluate(() => { const l = /** @type {HTMLElement} */ (document.querySelector(".obeya-board-list")); l.scrollTop = 120; l.dispatchEvent(new Event("scroll")); return l.scrollTop; });
+    // The column with the most to scroll: current holds only patches.
+    const tallest = () => { const ls = /** @type {HTMLElement[]} */ ([...document.querySelectorAll(".obeya-board-list")]); return ls.reduce((a, l, i) => (l.scrollHeight - l.clientHeight > ls[a].scrollHeight - ls[a].clientHeight ? i : a), 0); };
+    const col = await p.evaluate(`(${tallest})()`);
+    const was = await p.evaluate((i) => { const l = /** @type {HTMLElement} */ (document.querySelectorAll(".obeya-board-list")[i]); l.scrollTop = 120; l.dispatchEvent(new Event("scroll")); return l.scrollTop; }, col);
     await p.keyboard.press("Escape"); await wait(400);
     await p.click("#obeya-milestones"); await wait(600);
     await p.click("#obeya-mega >> text=Open the Milestones view"); await wait(800);
-    const now = await p.evaluate(() => /** @type {HTMLElement} */ (document.querySelector(".obeya-board-list")).scrollTop);
+    const now = await p.evaluate((i) => /** @type {HTMLElement} */ (document.querySelectorAll(".obeya-board-list")[i]).scrollTop, col);
     check(`${vp.name}: Milestones opened again starts at the top (was ${was}, now ${now})`, was > 0 && now === 0);
     await ctx.close();
   }
