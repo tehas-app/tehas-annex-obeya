@@ -477,6 +477,10 @@ function start({ window: w, document: d }) {
   // person put it away; the stylesheet shows the column on a wide screen.
   const pageEl = /** @type {HTMLElement} */ (d.querySelector(".obeya-page"));
   roots.push(follow(logShown, (on) => { pageEl.classList.toggle("obeya-has-log", on); }));
+  // Beside the wordmark, the name of the repository the factory's tickets
+  // live in, read from a ticket's address; the factory's name until then.
+  const repoEl = $("obeya-repo");
+  if (repoEl) roots.push(follow(() => repoName((((tickets().data() || {}).tickets) || [])[0]?.url), (name) => { if (name) repoEl.textContent = name; }));
   roots.push(follow(() => [S().sheet?.kind || "", !!S().list], ([kind, list]) => {
     busyMarks();
     if (kind && !sheetDlg.open) modal(sheetDlg);
@@ -560,6 +564,15 @@ function defineToast(w) {
       t.timer = w.setTimeout(() => { this.hidden = true; }, act ? 6000 : 3500);
     }
   });
+}
+
+/**
+ * The repository a ticket's address names: the path's second part, as in
+ * host/owner/repository/issues/n. Null when it names none.
+ * @param {string | undefined} url
+ */
+export function repoName(url) {
+  try { const p = new URL(url || "").pathname.split("/").filter(Boolean); return p.length >= 2 ? p[1] : null; } catch { return null; }
 }
 
 export const ObeyaPage = { start };

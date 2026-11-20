@@ -42,6 +42,9 @@ export function events(P) {
     "ticket:change": () => change(P),
     "ticket board commands:close": () => P.closeSheet(),
     "ticket:answer": (x) => answer(P, x.n, x.text),
+    // The ticket view keeps its presses too, beside the ones under the box.
+    "ticket:act": (x) => act(P, x.n, x.action),
+    "ticket:move": (x) => move(P, { issue: x.n }, x.to, -1),
     "board:propose": () => proposing(P),
     "board:cancel": () => { set({ sheet: { kind: "milestones", plan: null, save: "idle" } }); P.write("replace"); },
     "board:apply": () => apply(P),

@@ -187,6 +187,20 @@
   .obeya-composer { padding: 16px clamp(20px, 3.5vw, 48px) 0; background: var(--surface); border-top: var(--edge) solid var(--rule) }
   /* Under the box: the presses of what the chat is about, then the hint. */
   .obeya-below { padding: 0 clamp(20px, 3.5vw, 48px) 18px; background: var(--surface) }
+  /* The chat's actions, under the message box: their name, a rule, then the presses. */
+  .obeya-acts-panel { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding: 8px clamp(20px, 3.5vw, 48px) 0; background: var(--surface) }
+  .obeya-acts-panel:has(> .obeya-presses[hidden]) { display: none }
+  .obeya-acts-h { align-self: stretch; display: flex; align-items: center; padding-right: 12px; border-right: var(--edge) solid var(--rule); margin: 0; font-size: var(--type-small); font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; color: var(--text-faint) }
+  .obeya-acts-panel .obeya-presses { margin: 0 }
+  .obeya-repo { padding-left: 12px; border-left: var(--edge) solid var(--rule); font-size: 15px; font-weight: 600; color: var(--text-quiet); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 24ch; align-self: center }
+  @media (max-width: 700px) { .obeya-repo { display: none } }
+  /* The preview of a pull request: drawn at desktop size, scaled to fit. */
+  dialog.obeya-sheet.obeya-preview { width: min(1400px, calc(100vw - 32px)); height: calc(100dvh - 32px); max-height: none }
+  dialog.obeya-preview .obeya-sheet-head { align-items: center }
+  .obeya-pv-stage { position: relative; flex: 1; min-height: 0; margin: 0 20px; overflow: hidden; border: var(--frame); border-radius: 14px; background: var(--surface-quiet) }
+  .obeya-pv-frame { position: absolute; top: 0; left: 0; width: 1440px; height: 900px; border: 0; background: #fff; transform-origin: 0 0 }
+  .obeya-pv-note { margin: 8px 20px 14px; font-size: 12px; color: var(--text-faint) }
+  .obeya-topic-ships { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-faint) }
   .obeya-t-actions.obeya-presses { margin: 8px 0 0; gap: 6px }
   .obeya-t-actions.obeya-presses .obeya-btn { padding: 4px 11px; font-size: 12px }
   .obeya-t-actions.obeya-presses .obeya-frozen { flex-basis: 100% }

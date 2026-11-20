@@ -489,7 +489,7 @@ impl App {
         let policy = format!(
             "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; \
              font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; \
-             form-action 'self'; frame-ancestors {ancestors}"
+             form-action 'self'; frame-src http: https:; frame-ancestors {ancestors}"
         );
         let mut r = reply(StatusCode::OK, "text/html; charset=utf-8", html);
         if let Ok(v) = HeaderValue::from_str(&policy) {

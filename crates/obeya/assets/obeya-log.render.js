@@ -57,7 +57,7 @@ export const mount = viewOn((props, ctx) => {
     // The parts drawn again only when they change, so the clock moving the
     // comments' ages leaves the text, and whether it is held, as it is.
     const top = part(() => { const x = mv(); return { n: x.n, url: x.url }; });
-    const meta = part(() => { const x = mv(); return x.loading ? (x.down ? { down: true } : null) : { pill: x.pill, says: x.says, by: x.by, at: x.at }; });
+    const meta = part(() => { const x = mv(); return x.loading ? (x.down ? { down: true } : null) : { pill: x.pill, says: x.says, by: x.by, at: x.at, labels: x.labels }; });
     const body = part(() => { const x = mv(); return x.loading ? null : { html: x.html, held: x.comments.length > 0 }; });
     const said = part(() => { const x = mv(); return x.loading ? null : x.comments; });
     /** @param {boolean} down */
@@ -66,9 +66,10 @@ export const mount = viewOn((props, ctx) => {
       return html`${() => head(m())}<div class="obeya-log-body">${down ? html`<p class="obeya-no-comments">${DOWN}</p>` : skeleton(5)}</div>`;
     };
     return html`<${Errored} fallback=${() => waiting(true)}><${Loading} fallback=${() => waiting(false)}>${() => head(top())}<div class="obeya-log-body">${() => {
-      const x = meta();
+      const x = /** @type {any} */ (meta());
       if (x && x.down) return html`<p class="obeya-no-comments">${DOWN}</p>`;
-      return x ? html`<div class="obeya-log-meta"><span class="obeya-pill" data-obeya-state=${x.pill}>${x.says}</span><span>${x.by ? html`<b>${x.by}</b>` : null}${" opened this" + (x.at ? " " + x.at : "")}</span></div>` : skeleton(5);
+      return x ? html`<div class="obeya-log-meta"><span class="obeya-pill" data-obeya-state=${x.pill}>${x.says}</span><span>${x.by ? html`<b>${x.by}</b>` : null}${" opened this" + (x.at ? " " + x.at : "")}</span></div>${x.labels.length
+        ? html`<ul class="obeya-log-labels" aria-label="Labels">${x.labels.map((/** @type {string} */ l) => html`<li class="obeya-log-label">${l}</li>`)}</ul>` : null}` : skeleton(5);
     }}${() => { const b = body(); return b ? text(b.html, b.held) : null; }}${() => {
       const c = said();
       return !c ? null : c.length ? html`<ol class="obeya-log-tl">${c.map(comment)}</ol>` : html`<p class="obeya-no-comments">No comments yet.</p>`;

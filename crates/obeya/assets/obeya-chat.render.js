@@ -110,9 +110,11 @@ export const mount = viewOn((props, ctx, host) => {
         : btn("obeya-btn" + (a.primary ? " obeya-primary" : ""), a.label, pressing(() => emit("act", { n: x.n, action: { kind: a.kind } })), { disabled: !a.enabled, busy: a.busy, title: a.why })),
       (x.question || []).map((/** @type {any} */ q) => btn("obeya-btn obeya-primary", q.label, pressing(() => emit("act", { n: x.n, action: { kind: "answer", choice: q.label } })), { disabled: !!q.why, busy: q.busy, title: q.why })),
       x.pr ? out(x.pr, "obeya-btn obeya-primary", "Open the pull request") : null,
-      x.tryIt ? out(x.tryIt.url, "obeya-btn obeya-try", "Try it") : null,
+      x.tryIt ? html`<button class="obeya-btn obeya-try" type="button" onClick=${press(() => { import("./obeya-preview.js").then((m) => m.openPreview(x.tryIt.url, x.n)); })}>Open preview</button>` : null,
       x.inRelease ? prio(x) : null,
-      x.frozen ? (x.band ? frozen(x.n, x.frozen, "in its chat") : null) : x.release && x.ships ? html`<span class="obeya-t-rel-l">Ships with epic ${epicId(x.ships.epic)}${" in " + x.ships.in}</span>` : x.release ? release(x, "Release of #" + x.n) : null,
+      // A ticket in an epic says which release it ships in at the foot of
+      // the chat's head instead (ships, below), not among the presses.
+      x.frozen ? (x.band ? frozen(x.n, x.frozen, "in its chat") : null) : x.release && x.ships ? null : x.release ? release(x, "Release of #" + x.n) : null,
     ];
   };
 
@@ -127,7 +129,12 @@ export const mount = viewOn((props, ctx, host) => {
     const text = v.text ? md(v.html, "obeya-md", true) : null;
     if (text && v.try) {
       const ps = text.querySelectorAll("p"), at = ps[ps.length - 1] || text;
-      at.append(" Try it: ", /** @type {Node} */ (html`<a class="obeya-try" href=${v.try.url} target="_blank" rel="noopener noreferrer">${v.try.host}</a>`));
+      at.append(" Try it: ", /** @type {Node} */ (html`<a class="obeya-try" href=${v.try.url} target="_blank" rel="noopener noreferrer" onClick=${(/** @type {MouseEvent} */ e) => {
+        // A plain press opens the preview here; a modified one opens a tab.
+        if (e.button || e.metaKey || e.ctrlKey || e.shiftKey) return;
+        e.preventDefault();
+        import("./obeya-preview.js").then((m) => m.openPreview(v.try.url));
+      }}>${v.try.host}</a>`));
     }
     return html`<div class="obeya-turn" data-obeya-seq=${v.seq}><div class="obeya-say obeya-bot">${face("obeya-face")}<div class=${"obeya-msg" + (v.failed ? " obeya-failed" : "")}>${v.status
       ? html`<span class=${"obeya-change " + v.status.cls}><span class="obeya-dot"></span><s>${v.status.from}</s>${"→ " + v.status.to}</span>` : null}${text}${v.adds
@@ -213,6 +220,20 @@ export const mount = viewOn((props, ctx, host) => {
   });
   const epicRow = useModel((s) => pressesOf(s), props);
   /**
+   * "Ships with epic #n in 0.x", for a ticket in an epic, at the bottom right
+   * of the chat's head: read from the same view of the ticket as its presses.
+   * @param {number} n
+   */
+  const shipsOf = (n) => {
+    const v = view(n);
+    const pr = part(() => pressesOf({ ...input(page.state), ...viewOf(latest(() => v.data()), n) }));
+    return html`<${Errored} fallback=${() => null}><${Loading} fallback=${null}>${() => {
+      const x = /** @type {any} */ (pr());
+      return x && x.release && x.ships && !x.frozen ? html`<span class="obeya-topic-ships">Ships with epic ${epicId(x.ships.epic)}${" in " + x.ships.in}</span>` : null;
+    }}<//><//>`;
+  };
+  const ships = () => { const a = about(); return untrack(() => (a && a[0] === "t" ? shipsOf(+a.slice(1)) : null)); };
+  /**
    * The presses of ticket `n`, under a boundary of their own: none until
    * its view is read, or when it could not be.
    * @param {number} n
@@ -228,7 +249,7 @@ export const mount = viewOn((props, ctx, host) => {
   const fill = () => { if (held) held.hidden = !held.querySelector("button, select, a, .obeya-frozen, .obeya-t-rel-l"); };
   const mode = part(() => m().mode);
   const greeting = part(() => m().hello || null);
-  return html`<div class="obeya-topic" id="obeya-topic">${() => topic(t().topic, t().mode)}</div>
+  return html`<div class="obeya-topic" id="obeya-topic">${() => topic(t().topic, t().mode)}${ships}</div>
     <div class="obeya-progress" id="obeya-progress" hidden=${() => !p()}>${() => { const n = pn(); return untrack(() => (n ? viewed(n) : null)); }}</div>
     <div class="obeya-stream" id="obeya-stream" ref=${(/** @type {HTMLElement} */ e) => { stream = e; }}
       onScroll=${(/** @type {Event} */ e) => { const s = /** @type {HTMLElement} */ (e.currentTarget); near = s.scrollHeight - s.scrollTop - s.clientHeight < 80; }}>${() =>
@@ -239,12 +260,13 @@ export const mount = viewOn((props, ctx, host) => {
     <p class="obeya-sr" id="obeya-said" aria-live="polite">${said}</p>
     <div class="obeya-thinking" id="obeya-thinking" hidden=${() => !m().busy}><span class="obeya-dots"><i></i><i></i><i></i></span>One moment</div>
     ${composer}
-    <div class="obeya-below"><div class="obeya-t-actions obeya-presses" id="obeya-presses" role="group" aria-label="Actions" hidden ref=${(/** @type {HTMLElement} */ e) => {
+    <section class="obeya-acts-panel" aria-labelledby="obeya-acts-h"><h3 class="obeya-acts-h" id="obeya-acts-h">Actions</h3><div class="obeya-t-actions obeya-presses" id="obeya-presses" role="group" aria-label="Actions" hidden ref=${(/** @type {HTMLElement} */ e) => {
       held = e;
       new MutationObserver(fill).observe(e, { childList: true, subtree: true });
       queueMicrotask(fill);
     }}>${() => {
       const a = about();
       return untrack(() => (!a ? null : a[0] === "e" ? () => pressRow(epicRow()) : ticketRow(+a.slice(1))));
-    }}</div><p class="obeya-hint">Only you see this chat. Nothing is filed or changed until you press for it. Type / for commands, # for tickets and chats.</p></div>`;
+    }}</div></section>
+    <div class="obeya-below"><p class="obeya-hint">Only you see this chat. Nothing is filed or changed until you press for it. Type / for commands, # for tickets and chats.</p></div>`;
 });

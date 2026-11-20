@@ -19,7 +19,7 @@
 </svg>
 <header class="topbar">
   <button class="obeya-icon-btn obeya-side-toggle" id="obeya-side-toggle" type="button" aria-label="Needs you, chats and tickets" aria-controls="obeya-side" aria-expanded="false"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3.5 6h13M3.5 10h13M3.5 14h13" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg><span class="obeya-badge-n" id="obeya-side-n" hidden></span></button>
-  <div class="mark" aria-label="Tehas obeya"><img class="obeya-logo" src="{{asset:favicon.svg}}" width="44" height="44" alt=""><img class="obeya-wordmark" src="{{asset:tehas-logotype.svg}}" height="26" alt="tehas"></div>
+  <div class="mark" aria-label="Tehas obeya"><img class="obeya-logo" src="{{asset:favicon.svg}}" width="44" height="44" alt=""><img class="obeya-wordmark" src="{{asset:tehas-logotype.svg}}" height="26" alt="tehas"><span class="obeya-repo" id="obeya-repo" title="{{factory}}">{{factory}}</span></div>
   <obeya-topbar class="obeya-nav" role="navigation" aria-label="Factory">
     <button class="obeya-nav-btn" id="obeya-tasks-btn" type="button" aria-expanded="false" aria-controls="obeya-mega">Tasks</button>
     <button class="obeya-nav-btn" id="obeya-milestones" type="button" aria-expanded="false" aria-controls="obeya-mega">Milestones</button>
@@ -77,7 +77,8 @@
         </div>
       </form>
     </obeya-composer>
-    <div class="obeya-below"><div class="obeya-t-actions obeya-presses" id="obeya-presses" role="group" aria-label="Actions" hidden></div><p class="obeya-hint">Only you see this chat. Nothing is filed or changed until you press for it. Type / for commands, # for tickets and chats.</p></div>
+    <section class="obeya-acts-panel" aria-labelledby="obeya-acts-h"><h3 class="obeya-acts-h" id="obeya-acts-h">Actions</h3><div class="obeya-t-actions obeya-presses" id="obeya-presses" role="group" aria-label="Actions" hidden></div></section>
+    <div class="obeya-below"><p class="obeya-hint">Only you see this chat. Nothing is filed or changed until you press for it. Type / for commands, # for tickets and chats.</p></div>
   </obeya-chat>
 </div>
 <footer class="foot slim">tehas industry v{{version}}</footer>
