@@ -67,27 +67,12 @@ export function peek(f) {
 const mark = (f) => ({ m: f.meta(), e: f.error() });
 
 /**
- * Asks `f` again and resolves once that answer has landed, whether it
- * changed anything, failed or timed out. A poll already out is followed
- * by the one asked for before the feed settles (feed.js), so it is that
- * one's answer that resolves it.
+ * Asks `f` again and resolves once that answer has landed and is drawn,
+ * whether it changed anything, failed or timed out: the kit's refresh
+ * promise, which never rejects.
  * @param {Feed} f @returns {Promise<void>}
  */
-export function again(f) {
-  /** @type {{ m: any, e: any } | null} */
-  let was = null;
-  try { was = untrack(() => mark(f)); } catch (_) { /* no answer yet */ }
-  f.refresh();
-  return new Promise((done) => {
-    createRoot((dispose) => {
-      const land = () => { dispose(); done(); };
-      createEffect(() => mark(f), {
-        effect: (now) => { if (!was || now.m !== was.m || now.e !== was.e) land(); },
-        error: () => { land(); },
-      });
-    });
-  });
-}
+export const again = async (f) => { await f.refresh(); };
 
 /**
  * One request to Obeya's server, as a kit press: its status and its JSON,
@@ -114,12 +99,16 @@ export async function call(method, path, body) {
 /** The sentence of an answer. @param {Answer} a */
 export const said = (a) => why(a.body);
 
-const LIVE = { format: /** @type {"ndjson"} */ ("ndjson"), credentials: ASK.credentials, headers: { accept: "application/x-ndjson" } };
+/** A 4xx ends the live stream for good; the kit would ask again. Defined once: it is part of the stream's key. @param {number} status */
+const refused = (status) => status >= 400 && status < 500;
+// After the server ends the stream it is asked for again at once, as the
+// page's own client did; after a failure the kit backs off from 1 s to 30 s.
+const LIVE = { format: /** @type {"ndjson"} */ ("ndjson"), credentials: ASK.credentials, headers: { accept: "application/x-ndjson" }, end: refused, ended: 0 };
 
 /**
  * The live stream, JSON lines, heard by each of `on` while the root that
- * asked lives. A 4xx closes it, where the kit would try again, and `out`
- * gets the status and the server's sentence.
+ * asked lives. A 4xx ends it, and `out` gets the status and the server's
+ * sentence, read from the refused answer's body.
  * @param {((e: { data: any }) => void)[]} on @param {(status: number, text: string) => void} out
  * @returns {() => void} closes it
  */
@@ -127,13 +116,11 @@ export function live(on, out) {
   return createRoot((dispose) => {
     // One connection: the listeners differ, the options do not.
     const [s] = on.map((fn) => stream(api("/live"), { ...LIVE, on: fn }));
-    createEffect(() => s.status(), (status) => {
-      if (status < 400 || status > 499) return;
+    createEffect(() => (s.state() === "closed" && refused(s.status()) ? s.status() : 0), (status) => {
+      if (!status) return;
+      const body = /** @type {any} */ (untrack(() => s.error()))?.data;
       dispose();
-      // The kit's stream keeps no body; the sentence is asked for once.
-      press(api("/live"), { ...ASK, method: "GET", signal: AbortSignal.timeout(5000) })
-        .then(() => "", (e) => (e && e.data && typeof e.data.error === "string" ? e.data.error : ""))
-        .then((text) => out(status, text));
+      out(status, body && typeof body.error === "string" ? body.error : "");
     });
     return dispose;
   });

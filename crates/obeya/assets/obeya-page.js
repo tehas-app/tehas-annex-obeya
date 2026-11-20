@@ -265,7 +265,9 @@ function start({ window: w, document: d }) {
       if (e.decision) try { w.navigator.vibrate && w.navigator.vibrate([60, 40, 60]); } catch (_) { /* no vibration here */ }
     } else if (e.kind === "tickets") {
       const was = ticketNow(open);
-      await again(tickets());
+      // The event carries the list: into the feed, with no second read.
+      if (Array.isArray(e.tickets)) { tickets().put({ tickets: e.tickets, generatedAt: e.generatedAt ?? null }); land(); }
+      else await again(tickets());
       if (open && alive) (await acts()).told(P, open, was, ticketNow(open), "row");
     } else if (e.kind === "releases") {
       await again(releases());

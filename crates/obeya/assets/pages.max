@@ -108,11 +108,18 @@
 # bytes of script and 16 of style, the total by 1295 and 16, the board by
 # 574, the dock by 231, the menu by 119, the ticket view by 18, and the
 # islands board by 574, mega by 119, ticket by 18 and topbar by 257.
+# Raised again, for the owner to confirm, for the kit of tehas d8260f3e
+# and Obeya's workarounds moved onto it: the stream ends on a 4xx with the
+# server's sentence from its body, a feed asked again waits on its refresh
+# promise, and a press's view and a live list of tickets go into the feeds
+# with put(). The first view and the total by 8162 and 8307 bytes of
+# script, nearly all of it the kit's feed.js and stream.js; the presses
+# (acts) by 145.
 library solid 123689
-page obeya 151928 48153
-total obeya 248461 80433
+page obeya 160090 48153
+total obeya 256768 80433
 lazy account 4174
-lazy acts 24122
+lazy acts 24267
 lazy board 22303
 lazy commands 5087
 lazy dock 9928

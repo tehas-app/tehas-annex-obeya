@@ -294,8 +294,10 @@ const acting = action(function* (/** @type {Page} */ P, /** @type {number} */ n,
   pressed(P, "t:" + n);
   mark("act:" + n + ":" + act.kind + (act.choice ? ":" + act.choice : ""));
   const a = yield P.call("POST", P.api + "/t/" + n + "/act", act);
-  // The truth, with the action: the view and the row as they are now.
-  view(n).refresh();
+  // The truth, with the action: the view the press answered, with no
+  // second read, and the row as it is now. A refused press reads the view.
+  if (a.status === 200 && a.body.view) view(n).put(a.body.view);
+  else view(n).refresh();
   tickets().refresh();
   return a;
 });

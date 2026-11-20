@@ -17,5 +17,6 @@ export function feed(
   error: () => unknown;
   at: () => number;
   meta: () => Meta | null;
-  refresh: () => void;
+  refresh: () => Promise<{ ok: true; status: number; data: any } | { ok: false; status: number; error: unknown }>;
+  put: (value: any) => void;
 };

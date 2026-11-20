@@ -522,26 +522,20 @@ gives the reason for each.
   dialogs, the parts to load and the side's marks. Left as they were, for
   the owner to confirm: the chat in view and search are one request each,
   made with the kit's press as a GET and kept in the page store, since
-  the live stream changes the chat line by line; the tickets a live
-  `tickets` event carries are read again from `/tickets`, one request
-  more, since a feed takes no pushed data, and a press on a ticket reads
-  its view again rather than taking the one the press answered, one GET
-  more for the same reason; the kit's requests are sent with `cache:
-  "no-store"`, so the browser adds `Cache-Control: no-cache` and `Pragma:
-  no-cache` to each; when the server ends the live stream, the kit waits
-  its first backoff, 1 s, before it connects again, where the old client
-  connected at once. A 4xx on the live stream closes it, where the kit
-  would try again: Obeya asks `/live` once more for the server's sentence
-  (the kit's stream keeps no body) and asks for a sign-in on a 401 or
-  says the sentence otherwise, as the old client did. A stop rule and the
-  answer's body in the kit's stream are the tehas owner's to add.
-  `/state`, and a feed asked again after a press or a live event, are
-  heard on each answer, the same as the last or not, failed or timed
-  out: a feed keeps its value when the answer has not changed, so each
-  waits for the answer's `meta()` or `error()` to be new
-  (`obeya-data.render.js`, `again` and `each`, with node tests). A
-  promise-returning refresh in the kit would say this more plainly; that
-  too is the tehas owner's call.
+  the live stream changes the chat line by line; and the kit's requests
+  are sent with `cache: "no-store"`, so the browser adds `Cache-Control:
+  no-cache` and `Pragma: no-cache` to each. On the kit of tehas d8260f3e
+  (kit 1's options for a page moved from a client of its own), the rest
+  is as the old client did: the tickets a live `tickets` event carries,
+  and the view a press on a ticket answers, go into their feeds with
+  `put()`, with no second read; the live stream ends for good on a 4xx
+  (`end`), and Obeya reads the server's sentence from the refused
+  answer's body, then asks for a sign-in on a 401 or says the sentence
+  otherwise; when the server ends the stream it connects again at once
+  (`ended: 0`). A feed asked again after a press or a live event waits on
+  the kit's refresh promise, which settles with that answer, the same as
+  the last or not, failed or timed out (`again`). `/state` is heard on
+  each answer by its `meta()` or `error()` being new (`each`).
 - B22. Branch solid-ui: scripts are served by plain names, `no-cache`,
   with no ETag and no gzip, since the policy forbids the inline import map
   that let hashed names work. Only stylesheets are hashed and immutable.
