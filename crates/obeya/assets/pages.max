@@ -91,9 +91,12 @@
 # bytes of script, the total by 1262 of script and 81 of style; the board
 # by 544, the menus by 185, the anchored band by 128, and the islands board
 # by 463 and mega by 185.
+# Raised again, for the owner to confirm, for reading the feeds through
+# latest (B21): the first view by 115 bytes of script, the total by 137,
+# the ticket view by 22, the islands chat and ticket by 22 each.
 library solid 123689
-page obeya 149018 48137
-total obeya 244568 80417
+page obeya 149133 48137
+total obeya 244705 80417
 lazy account 4174
 lazy acts 24115
 lazy board 21729
@@ -104,10 +107,10 @@ lazy list 15788
 lazy mega 15087
 lazy search 7885
 lazy signin 5062
-lazy ticket 19358
+lazy ticket 19380
 island account 2630
 island board 13779
-island chat 19209
+island chat 19231
 island commands 3494
 island composer 10461
 island dock 3175
@@ -115,5 +118,5 @@ island list 10498
 island mega 9257
 island search 5117
 island side 7638
-island ticket 15574
+island ticket 15596
 island topbar 3378
