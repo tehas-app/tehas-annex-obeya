@@ -5,7 +5,7 @@ import { model as list } from "../obeya-list.model.js";
 import { model as search, mark } from "../obeya-search.model.js";
 import { model as composer, suggest } from "../obeya-composer.model.js";
 import { model as chat, presses, progress, stages } from "../obeya-chat.model.js";
-import { landing, model as board } from "../obeya-board.model.js";
+import { dropOf, landing, model as board } from "../obeya-board.model.js";
 import { model as mega } from "../obeya-mega.model.js";
 import { model as topbar } from "../obeya-topbar.model.js";
 import { model as ticket } from "../obeya-ticket.model.js";
@@ -220,6 +220,22 @@ test("board: where a held card or epic lands when let go", () => {
   assert.equal(landing({ slot: "backlog", at: 0 }, "next", 0), 0);
   // A place it could not find is no move.
   assert.equal(landing({ slot: "backlog", at: 0 }, "next", -1), null);
+});
+
+test("board: a drop is read from the board as it is when let go", () => {
+  const unit = (key, frozen = false) => ({ key, pin: { issue: +key.slice(1) }, frozen });
+  const x = { cols: [{ slot: "current", units: [unit("t1")] }, { slot: "next", units: [unit("t2"), unit("t3"), unit("e4", true)] }, { slot: "backlog", units: [] }] };
+  // Found by its key wherever it is now, not where it was when lifted.
+  assert.deepEqual(dropOf(x, "t3", { slot: "next", before: 0 }), { pin: { issue: 3 }, to: "next", at: 0 });
+  assert.deepEqual(dropOf(x, "t1", { slot: "backlog", before: 0 }), { pin: { issue: 1 }, to: "backlog", at: 0 });
+  // Let go where it is: no move.
+  assert.equal(dropOf(x, "t3", { slot: "next", before: 2 }), null);
+  assert.equal(dropOf(x, "t2", { slot: "next", before: 0 }), null);
+  // Frozen since, gone, or a plan shown: no move.
+  assert.equal(dropOf(x, "e4", { slot: "backlog", before: 0 }), null);
+  assert.equal(dropOf(x, "t9", { slot: "next", before: 0 }), null);
+  assert.equal(dropOf({ ...x, preview: true }, "t3", { slot: "next", before: 0 }), null);
+  assert.equal(dropOf({ open: true }, "t3", { slot: "next", before: 0 }), null);
 });
 
 test("before the first release: no current release, and nothing moves to it", () => {

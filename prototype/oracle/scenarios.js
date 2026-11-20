@@ -361,9 +361,10 @@ async function openBoard(p) {
   await p.press("#obeya-mega .obeya-btn", "Open the Milestones view");
   return p.until(() => cols(p).length === 3 && p.all("#obeya-sheet .obeya-board-card").length > 5 && p.d.getElementById("obeya-sheet").open);
 }
-const pointer = (p, node, type, x = 10, y = 10, id = 1) => {
-  const e = new p.w.MouseEvent(type, { bubbles: true, cancelable: true, button: 0, clientX: x, clientY: y });
+const pointer = (p, node, type, x = 10, y = 10, id = 1, o = {}) => {
+  const e = new p.w.MouseEvent(type, { bubbles: true, cancelable: true, button: 0, buttons: o.buttons ?? (type === "pointerup" ? 0 : 1), clientX: x, clientY: y });
   Object.defineProperty(e, "pointerId", { value: id });
+  if (o.kind) Object.defineProperty(e, "pointerType", { value: o.kind });
   return node.dispatchEvent(e);
 };
 /** Makes `list` what lies under every point, as the browser's hit test would say. */
@@ -383,6 +384,35 @@ async function holdAndDrop(p, node, list, hold = 1100, from = node.querySelector
   await p.wait(20);
   pointer(p, node, "pointerup", 200, 400);
   return lifted;
+}
+/**
+ * Lays each part of a list out 70 px high, from 100 px down, as a browser
+ * would, so a drop can land before a unit and not only at the end.
+ */
+function laid(p) {
+  const H = p.w.HTMLElement.prototype, rect = H.getBoundingClientRect;
+  const spot = (e) => !!e.parentElement?.classList.contains("obeya-board-list");
+  H.getBoundingClientRect = function () {
+    if (!spot(this)) return rect.call(this);
+    const t = 100 + 70 * [...this.parentElement.children].indexOf(this);
+    return { top: t, bottom: t + 70, left: 0, right: 300, width: 300, height: 70, x: 0, y: t };
+  };
+  Object.defineProperty(H, "offsetHeight", { configurable: true, get() { return spot(this) ? 70 : 0; } });
+}
+/** The top of the unit that holds ticket `n`, as laid out. */
+const topOf = (p, n) => { const c = cardOf(p, n); return (c.closest(".obeya-board-group") || c).getBoundingClientRect().top; };
+/** The open tickets of a column, in order. */
+const orderOf = (p, slot) => [...col(p, slot).querySelectorAll(".obeya-board-card:not(.obeya-done)")].map((c) => c.dataset.obeyaN).join(" ");
+/** Whether a toast says anything of ticket `n`. */
+const toasted = (p, n) => p.all(".obeya-toast").some((t) => !t.hidden && t.textContent.includes("#" + n + " "));
+/** Holds ticket `n` by its rank until it lifts, then moves to `y`. */
+async function lift(p, n, y) {
+  const c = cardOf(p, n);
+  pointer(p, c.querySelector(".obeya-bc-rank"), "pointerdown", 10, 10);
+  await p.wait(1100);
+  const up = c.classList.contains("obeya-armed");
+  pointer(p, c, "pointermove", 200, y);
+  return up;
 }
 // Columns as tall as their contents, in a board 1000 px high: a card 70 px,
 // an epic's head 40, anything else 30. Next fits; the backlog does not.
@@ -539,6 +569,116 @@ scenario("a card or an epic drags only after a held press", async (p, check) => 
   check("a frozen card held for a second does not lift", !await holdAndDrop(p, cardOf(p, 440), list("next")));
   await p.wait(300);
   check("and does not move", !inCol(p, "next", 440) && !!cardOf(p, 440));
+});
+
+scenario("a drag lands before a unit, in its own column or another, and let go in place it moves nothing", async (p, check) => {
+  await p.drawn();
+  await openBoard(p);
+  laid(p);
+  const list = (slot) => col(p, slot).querySelector(".obeya-board-list");
+  const was = orderOf(p, "backlog");
+  // Let go where it is, just below its own middle: no move and no word of one.
+  under(p, list("backlog"));
+  check("a held card lifts", await lift(p, 456, topOf(p, 456) + 10));
+  check("the drop line is never on the lifted card", !cardOf(p, 456).classList.contains("obeya-drop-before") && cardOf(p, 457).classList.contains("obeya-drop-before"));
+  pointer(p, cardOf(p, 456), "pointerup", 200, topOf(p, 456) + 10);
+  await p.wait(500);
+  await p.quiet();
+  check("let go in place, nothing moves", orderOf(p, "backlog") === was);
+  check("and nothing says it did", !toasted(p, 456) && !p.byText("#obeya-board-save", "Saving") && !p.byText("#obeya-board-save", "All changes saved"));
+  // Before a unit higher in its own column.
+  check("a card lifts again", await lift(p, 456, topOf(p, 455) + 10));
+  check("the drop line shows above the unit", cardOf(p, 455).classList.contains("obeya-drop-before"));
+  pointer(p, cardOf(p, 456), "pointerup", 200, topOf(p, 455) + 10);
+  check("it lands before that unit", await p.until(() => / 456 455 457$/.test(orderOf(p, "backlog"))));
+  // Before a unit of another column.
+  await p.quiet();
+  under(p, list("next"));
+  check("a card lifts once more", await lift(p, 457, topOf(p, 424) + 10));
+  pointer(p, cardOf(p, 457), "pointerup", 200, topOf(p, 424) + 10);
+  check("it lands in the other column, before that unit", await p.until(() => / 457 424$/.test(orderOf(p, "next")) && !inCol(p, "backlog", 457)));
+});
+
+scenario("a new drawing of the board ends a hold or a drag, and moves nothing", async (p, check) => {
+  await p.drawn();
+  await openBoard(p);
+  const list = (slot) => col(p, slot).querySelector(".obeya-board-list");
+  // An arrow on another card moves it, and the board is drawn again.
+  const redraw = async (held) => { (await p.until(() => p.d.querySelector('#obeya-sheet [aria-label="Move #435 up"]:not([disabled])'))).click(); return p.until(() => !held.isConnected); };
+  under(p, list("next"));
+  // Drawn again while held: it never lifts.
+  const held = cardOf(p, 456);
+  pointer(p, held.querySelector(".obeya-bc-rank"), "pointerdown", 10, 10);
+  await p.wait(200);
+  check("drawn again during the hold", await redraw(held) && held.classList.contains("obeya-holding") === false);
+  check("the hold ended with it", !p.d.querySelector("#obeya-sheet .obeya-holding, #obeya-sheet .obeya-armed"));
+  under(p, list("next"));
+  await p.wait(1100);
+  await p.quiet();
+  // A browser sends the pointer's events to what is under it now.
+  pointer(p, cardOf(p, 456), "pointermove", 200, 400);
+  check("nothing lifts after", !held.classList.contains("obeya-armed") && !p.d.querySelector(".obeya-armed, .obeya-ghost, .obeya-drop-end, .obeya-drop-before"));
+  pointer(p, cardOf(p, 456), "pointerup", 200, 400);
+  await p.wait(500);
+  await p.quiet();
+  check("and let go, nothing moves", inCol(p, "backlog", 456) && !inCol(p, "next", 456) && !toasted(p, 456));
+  // Drawn again while lifted: the copy and the drop line go, and nothing moves.
+  const up = cardOf(p, 456);
+  under(p, list("next"));
+  check("a card lifts and is carried", await lift(p, 456, 400) && !!p.d.querySelector("#obeya-sheet .obeya-ghost") && list("next").classList.contains("obeya-drop-end"));
+  check("drawn again while lifted", await redraw(up));
+  under(p, list("next"));
+  check("the drag ends with it", !p.d.querySelector(".obeya-ghost, .obeya-armed, .obeya-dragging, .obeya-drop-end, .obeya-drop-before"));
+  // Let go once the arrow's move is answered, so a move then would be taken.
+  await p.quiet();
+  pointer(p, cardOf(p, 456), "pointermove", 210, 400);
+  pointer(p, cardOf(p, 456), "pointerup", 210, 400);
+  await p.wait(500);
+  await p.quiet();
+  check("and let go, nothing moves", inCol(p, "backlog", 456) && !inCol(p, "next", 456) && !toasted(p, 456));
+});
+
+scenario("a hold is not a click, even one that comes later", async (p, check) => {
+  await p.drawn();
+  await openBoard(p);
+  const open = () => p.d.getElementById("obeya-sheet").open && p.route() === "/?view=milestones";
+  const title = () => cardOf(p, 456).querySelector(".obeya-bc-title");
+  under(p, null);
+  // Let go over nothing, and the browser's click comes a task later.
+  const c = cardOf(p, 456);
+  pointer(p, title(), "pointerdown", 10, 10);
+  await p.wait(1100);
+  check("a held card lifts", c.classList.contains("obeya-armed"));
+  pointer(p, title(), "pointerup", 10, 10);
+  await p.wait(50);
+  title().click();
+  await p.wait(300);
+  check("a click after a hold opens nothing", open());
+  // Put back with Escape, then let go: the click opens nothing either.
+  check("a held card lifts again", await lift(p, 456, 400));
+  p.d.dispatchEvent(new p.w.KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+  pointer(p, title(), "pointerup", 10, 10);
+  await p.wait(50);
+  title().click();
+  await p.wait(300);
+  check("a click after Escape opens nothing", open() && !cardOf(p, 456).classList.contains("obeya-armed"));
+  // A mouse let go outside the window comes back with no button down: the hold ends.
+  pointer(p, title(), "pointerdown", 10, 10, 1, { kind: "mouse" });
+  await p.wait(200);
+  pointer(p, title(), "pointermove", 12, 10, 1, { kind: "mouse", buttons: 0 });
+  await p.wait(1100);
+  check("a mouse let go outside the window lifts nothing", !p.d.querySelector("#obeya-sheet .obeya-armed, #obeya-sheet .obeya-holding"));
+  // A Ctrl-press is a Mac's menu, never a hold.
+  const e = new p.w.MouseEvent("pointerdown", { bubbles: true, cancelable: true, button: 0, buttons: 1, ctrlKey: true, clientX: 10, clientY: 10 });
+  Object.defineProperty(e, "pointerId", { value: 1 });
+  title().dispatchEvent(e);
+  check("a Ctrl-press does not hold", !cardOf(p, 456).classList.contains("obeya-holding"));
+  pointer(p, title(), "pointerup", 10, 10);
+  // The next plain press is a click again.
+  pointer(p, title(), "pointerdown", 10, 10);
+  pointer(p, title(), "pointerup", 10, 10);
+  title().click();
+  check("the next press opens the ticket as usual", await p.until(() => p.route() === "/t/456"));
 });
 
 scenario("a ticket in an epic ships with its epic", async (p, check) => {

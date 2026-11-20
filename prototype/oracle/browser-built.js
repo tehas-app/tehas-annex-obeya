@@ -421,6 +421,73 @@ for (const vp of VIEWPORTS) {
     await ctx.close();
   }
 
+  // Escape while a card is lifted puts it back and keeps the board open; a
+  // new drawing of the board during a hold ends it, with no copy left
+  // behind and nothing moved. A mouse at either width.
+  {
+    const { ctx, p, wrong } = await open(vp);
+    await p.goto(base + "/?view=milestones"); await wait(SETTLE);
+    // A loose card that moves, and an arrow in another list to press while it is held.
+    const at = await p.evaluate(() => {
+      const lists = [...document.querySelectorAll(".obeya-board-list")];
+      const loose = (/** @type {Element} */ l) => l.querySelector(":scope > .obeya-board-card:not(.obeya-frozen-card):not(.obeya-done)");
+      const li = lists.findIndex((l) => loose(l) && lists.some((k) => k !== l && k.querySelector(".obeya-board-card:not(.obeya-frozen-card):not(.obeya-done) .obeya-bc-btn:not([disabled])")));
+      return li < 0 ? null : { li, n: /** @type {HTMLElement} */ (loose(lists[li])).dataset.obeyaN || "" };
+    });
+    const order = () => p.evaluate((li) => [...document.querySelectorAll(".obeya-board-list")[li].querySelectorAll(".obeya-board-card:not(.obeya-done)")]
+      .map((c) => /** @type {HTMLElement} */ (c).dataset.obeyaN).join(" "), at ? at.li : 0);
+    const left = () => p.evaluate(() => [...document.querySelectorAll(".obeya-ghost, .obeya-armed, .obeya-holding, .obeya-dragging, .obeya-drop-before, .obeya-drop-end")].map((e) => e.className).join("; "));
+    const where = () => p.evaluate((n) => {
+      const c = document.querySelector('.obeya-board-card[data-obeya-n="' + n + '"]');
+      c?.scrollIntoView({ block: "center" });
+      const r = c?.querySelector(".obeya-bc-rank")?.getBoundingClientRect();
+      return r ? { x: r.x + r.width / 2, y: r.y + r.height / 2 } : null;
+    }, at?.n);
+    /** @param {{ x: number, y: number }} a */
+    const carry = async (a) => { for (let k = 1; k <= 6; k++) { await p.mouse.move(a.x + k * 4, a.y + k * 30); await wait(30); } };
+    let esc = { lifted: false, ghost: false, after: "?", open: false, was: "", now: "" };
+    let redraw = { drawn: false, after: "?", was: "", now: "" };
+    if (at) {
+      // Escape.
+      let a = await where(); await wait(300); a = await where();
+      esc.was = await order();
+      if (a) {
+        await p.mouse.move(a.x, a.y); await p.mouse.down(); await wait(1200);
+        esc.lifted = await p.evaluate(() => !!document.querySelector(".obeya-board-card.obeya-armed"));
+        await carry(a);
+        esc.ghost = await p.evaluate(() => !!document.querySelector(".obeya-ghost"));
+        await p.keyboard.press("Escape"); await wait(200);
+        esc.after = await left();
+        await p.mouse.up(); await wait(1200);
+        esc.open = (await p.locator("dialog#obeya-sheet[open]").count()) === 1 && /view=milestones/.test(p.url());
+        esc.now = await order();
+      }
+      // A new drawing during the hold: an arrow pressed in another list.
+      a = await where(); await wait(300); a = await where();
+      redraw.was = await order();
+      if (a) {
+        await p.mouse.move(a.x, a.y); await p.mouse.down(); await wait(300);
+        await p.evaluate((li) => {
+          const w = /** @type {any} */ (window);
+          w.__held = document.querySelector(".obeya-board-card.obeya-holding");
+          const other = [...document.querySelectorAll(".obeya-board-list")].find((l, k) => k !== li && l.querySelector(".obeya-board-card:not(.obeya-frozen-card):not(.obeya-done) .obeya-bc-btn:not([disabled])"));
+          /** @type {HTMLElement} */ (other?.querySelector(".obeya-board-card:not(.obeya-frozen-card):not(.obeya-done) .obeya-bc-btn:not([disabled])"))?.click();
+        }, at.li);
+        await p.waitForFunction(() => !(/** @type {any} */ (window).__held?.isConnected), null, { timeout: 5000 }).catch(() => {});
+        redraw.drawn = await p.evaluate(() => !!(/** @type {any} */ (window).__held) && !(/** @type {any} */ (window).__held.isConnected));
+        await wait(1200);
+        await carry(a);
+        redraw.after = await left();
+        await p.mouse.up(); await wait(1500);
+        redraw.now = await order();
+      }
+    }
+    check(`${vp.name}: Escape puts a lifted card back and keeps the board open (${JSON.stringify(esc)})`, !!at && esc.lifted && esc.ghost && esc.after === "" && esc.open && esc.now === esc.was);
+    check(`${vp.name}: a new drawing of the board during a hold leaves no copy and moves nothing (${JSON.stringify(redraw)})`, !!at && redraw.drawn && redraw.after === "" && redraw.now === redraw.was);
+    check(`${vp.name}: and nothing went wrong ${wrong.join("; ")}`, !wrong.length);
+    await ctx.close();
+  }
+
   // A side tab pressed while a menu is open closes the menu, as any click
   // outside it does. On a phone the menu covers the side.
   if (vp.width >= 700) {
