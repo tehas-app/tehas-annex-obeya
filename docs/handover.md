@@ -55,16 +55,17 @@ the kit is repinned.
   404 on with `planned: false`; the prototype has `?sample=no-releases`,
   the fixture `POST /fixture/reset {"releases": "none"}`, and the
   scenario holds both.
-- `pages.max` was raised in commits of their own, for the owner to
-  confirm: the kit's new files in the total, and the first view by what
+- `pages.max` was raised in commits of their own, confirmed by the owner
+  on 2026-11-20: the kit's new files in the total, and the first view by what
   the kit's feed, stream, press and request modules and Obeya's sources
   add to it. The chat, the ticket view and the board are over tehas's
-  12288 bytes for an island's three files.
+  12288 bytes for an island's three files, accepted by the owner.
 - tehas's kit 1 changes "one feed source per address" to "per address and
   options" (an open point for tehas's owner). Obeya gives one set of
   options per address, so it has one source per address either way.
-- `AGENTS.md` still says "No framework"; that line is the owner's to
-  change for the Solid decision.
+- `AGENTS.md` names Solid as the chosen front-end library (the owner,
+  2026-11-20), and keeps islands as custom elements on native features as
+  the architecture, whatever library draws inside them.
 - Scripts are no longer hashed or immutable (B22). Without an import map
   a module's relative imports need plain names, so `build.rs` hashes only
   the stylesheets, and every script, the 123689 bytes of `solid.js` among
@@ -215,7 +216,7 @@ Worktree `/mnt/bulk/work/wt/obeya-program`, tip `43fdc9a`. It holds
   hand-off, the industry client typed by industry's samples, the gateway
   client, the helper turn and its tools, the page API, the live stream,
   the bridge fragment and the fixture mode.
-- The pages in `crates/obeya/assets`: ES modules with JSDoc, no framework,
+- The pages in `crates/obeya/assets`: ES modules with JSDoc, Solid in the islands,
   later parts loaded on first use, a byte ceiling (B3). The first view
   preloads only its own modules and gets only the picked business rules
   (B16). The state's `readable` turns tickets and releases into "Cannot
