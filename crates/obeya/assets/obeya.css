@@ -115,7 +115,7 @@
   .obeya-topic-what b { font-weight: 600; font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
   .obeya-topic-what small { font-size: 12px; color: var(--text-faint); white-space: nowrap }
   .obeya-stream { flex: 1; min-height: 0; overflow: auto; padding: 32px clamp(20px, 3.5vw, 48px) 16px; background: var(--surface-quiet) }
-  .obeya-inner { max-width: 760px; margin: 0 auto; display: flex; flex-direction: column; gap: 20px; min-height: 100% }
+  .obeya-inner { max-width: none; margin: 0 auto; display: flex; flex-direction: column; gap: 20px; min-height: 100% }
   .obeya-inner > :first-child { margin-top: auto }
   .obeya-hello { display: grid; gap: 22px; padding: 8px 0 12px }
   .obeya-inner > .obeya-hello:only-child { margin-block: auto; padding-bottom: 8vh }
@@ -150,15 +150,15 @@
   .obeya-choice:hover { border-color: var(--good); color: var(--text-cool); background: var(--accent-soft) }
   .obeya-choice.obeya-press { border-color: var(--good); color: var(--text-cool); font-weight: 600 }
   .obeya-choice:disabled { opacity: 0.45; cursor: default; box-shadow: none }
-  .obeya-thinking { display: flex; align-items: center; gap: 10px; width: 100%; padding: 0 max(clamp(20px, 3.5vw, 48px), calc((100% - 760px) / 2)) 10px; background: var(--surface-quiet); font-size: 13px; color: var(--text-quiet) }
+  .obeya-thinking { display: flex; align-items: center; gap: 10px; width: 100%; padding: 0 clamp(20px, 3.5vw, 48px) 10px; background: var(--surface-quiet); font-size: 13px; color: var(--text-quiet) }
   .obeya-composer { padding: 16px clamp(20px, 3.5vw, 48px) 18px; background: var(--surface); border-top: var(--edge) solid var(--rule) }
-  .obeya-box { max-width: 760px; margin: 0 auto; display: flex; align-items: flex-end; gap: 12px; padding: 12px 12px 12px 20px; border: var(--frame); border-radius: 22px; background: var(--field) }
+  .obeya-box { max-width: none; margin: 0 auto; display: flex; align-items: flex-end; gap: 12px; padding: 12px 12px 12px 20px; border: var(--frame); border-radius: 22px; background: var(--field) }
   .obeya-box:focus-within { border-color: var(--good); background: var(--surface); box-shadow: var(--ring) }
   .obeya-box textarea { flex: 1; min-width: 0; height: var(--obeya-box-h, auto); min-height: 52px; max-height: 40vh; resize: none; border: 0; outline: 0; background: none; color: var(--text); font: 15px/1.55 var(--font); padding: 6px 0 }
   .obeya-box textarea::placeholder { color: var(--text-faint) }
   .obeya-send { width: 46px; height: 46px; display: grid; place-items: center; border: 0; border-radius: 50%; background: var(--good); color: var(--text-on-good); cursor: pointer }
   .obeya-send svg { width: 20px; height: 20px }
-  .obeya-hint { max-width: 760px; margin: 10px auto 0; font-size: 12px; color: var(--text-faint); text-align: center }
+  .obeya-hint { max-width: none; margin: 10px auto 0; font-size: 12px; color: var(--text-faint); text-align: center }
   .obeya-all { display: block; width: calc(100% - 24px); margin: 6px 12px 0; padding: 8px; border: var(--edge) dashed var(--line); border-radius: 12px; background: none; font-size: 13px; font-weight: 500; color: var(--text-cool); cursor: pointer }
   .obeya-all:hover { background: var(--accent-soft); border-color: var(--good) }
   dialog.obeya-list { width: min(920px, calc(100vw - 32px)); max-height: min(720px, calc(100dvh - 48px)); padding: 0; border: var(--frame); border-radius: 24px; background: var(--surface); color: var(--text); box-shadow: var(--shadow-card-up) }
@@ -179,7 +179,7 @@
   .obeya-progress-more { flex: none; border: 0; background: none; padding: 0; font-size: 12px; font-weight: 500; color: var(--text-cool); cursor: pointer }
   .obeya-progress-more:hover { text-decoration: underline; text-underline-offset: 3px }
   .obeya-progress { padding: 12px clamp(20px, 3.5vw, 48px) 12px; background: var(--surface); border-bottom: var(--edge) solid var(--rule) }
-  .obeya-progress-in { max-width: 760px; margin: 0 auto }
+  .obeya-progress-in { max-width: none; margin: 0 auto }
   .obeya-line { display: flex; align-items: flex-start }
   .obeya-sn { --obeya-c: var(--stage-line); --obeya-c-soft: var(--stage-line-soft); flex: 1; display: flex; flex-direction: column; align-items: center; position: relative; min-width: 0; text-align: center }
   .obeya-sn.obeya-proto { --obeya-c: var(--stage-proto); --obeya-c-soft: var(--stage-proto-soft) }
@@ -313,7 +313,7 @@
   .obeya-live-tag { display: inline-flex; align-items: center; gap: 6px; padding: 1px 9px 1px 7px; border-radius: 99px; background: var(--accent); color: var(--text-cool); font-size: 12px; font-weight: 700 }
   .obeya-live-tag i { width: 7px; height: 7px; border-radius: 50%; background: var(--good); box-shadow: 0 0 0 3px color-mix(in srgb, var(--good) 25%, transparent) }
   .obeya-lt-word { font-weight: 500 }
-  .obeya-t-actions { max-width: 760px; margin: 8px auto 0; display: flex; flex-wrap: wrap; align-items: center; gap: 8px }
+  .obeya-t-actions { max-width: none; margin: 8px auto 0; display: flex; flex-wrap: wrap; align-items: center; gap: 8px }
   .obeya-t-actions .obeya-btn { padding: 6px 13px; font-size: 13px }
   .obeya-panes { display: grid }
   .obeya-pane { grid-area: 1 / 1; min-width: 0 }
@@ -336,14 +336,14 @@
   .obeya-clip { flex: none; align-self: flex-end; width: 38px; height: 38px; display: grid; place-items: center; margin-left: -8px; border: 0; border-radius: 50%; background: none; color: var(--text-quiet); cursor: pointer }
   .obeya-clip:hover { background: var(--surface-quiet); color: var(--text) }
   .obeya-clip svg { width: 20px; height: 20px }
-  .obeya-ac { position: absolute; z-index: 9; left: max(clamp(20px, 3.5vw, 48px), calc((100% - 760px) / 2)); right: max(clamp(20px, 3.5vw, 48px), calc((100% - 760px) / 2)); bottom: calc(100% - 8px); max-height: 320px; overflow: auto; padding: 6px; background: var(--surface); border: var(--frame); border-radius: 16px; box-shadow: var(--shadow-card-up) }
+  .obeya-ac { position: absolute; z-index: 9; left: clamp(20px, 3.5vw, 48px); right: clamp(20px, 3.5vw, 48px); bottom: calc(100% - 8px); max-height: 320px; overflow: auto; padding: 6px; background: var(--surface); border: var(--frame); border-radius: 16px; box-shadow: var(--shadow-card-up) }
   .obeya-ac-row { display: flex; align-items: center; gap: 12px; width: 100%; padding: 8px 10px; border: 0; border-radius: 10px; background: none; text-align: left; cursor: pointer }
   .obeya-ac-row[aria-selected="true"], .obeya-ac-row:hover { background: var(--accent-soft) }
   .obeya-ac-main { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 10px }
   .obeya-ac-main b { flex: none; font: 600 13px var(--font-code); color: var(--text-cool) }
   .obeya-ac-main span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; color: var(--text-quiet) }
   .obeya-ac-src { flex: none; font-size: 11px; color: var(--text-faint) }
-  .obeya-tray { max-width: 760px; margin: 0 auto 8px; display: flex; flex-wrap: wrap; gap: 8px }
+  .obeya-tray { max-width: none; margin: 0 auto 8px; display: flex; flex-wrap: wrap; gap: 8px }
   .obeya-att { position: relative; display: flex; align-items: center; gap: 8px; max-width: 240px; padding: 6px 10px 6px 6px; border: var(--frame); border-radius: 12px; background: var(--surface); color: var(--text) }
   .obeya-att img { width: 40px; height: 40px; object-fit: cover; border-radius: 8px }
   .obeya-att-ic { width: 40px; height: 40px; display: grid; place-items: center; border-radius: 8px; background: var(--surface-quiet); font: 700 10px var(--font-code); color: var(--text-quiet) }
