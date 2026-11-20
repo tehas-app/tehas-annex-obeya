@@ -67,7 +67,7 @@ export function closure(root) {
 
 export const LIBRARY = "kit/vendor/solid.js";
 /** The kit's files that draw, which may import the library. */
-const KIT_DRAWS = ["kit/feed.js", "kit/parts.js", "kit/state.js"];
+const KIT_DRAWS = ["kit/feed.js", "kit/parts.js", "kit/state.js", "kit/stream.js"];
 /** The library's export list in kit 1, the only names a page may import. */
 export const EXPORTS = ["createSignal", "createMemo", "createStore", "createRoot", "createEffect", "createRenderEffect", "onCleanup", "onSettled", "untrack", "flush",
   "isPending", "latest", "refresh", "action", "createOptimistic", "createOptimisticStore", "snapshot", "getOwner", "runWithOwner", "For", "Show", "Switch", "Match",
@@ -354,13 +354,14 @@ test("the kit is as its MANIFEST says, every file listed", () => {
 });
 
 test("the kit's types name what the kit exports", () => {
-  const types = (/** @type {string} */ f) => [...readFileSync(join(HERE, "test", "types", f), "utf8").matchAll(/^export (?:function|const) (\w+)/gm)].map((m) => m[1]).sort();
+  // An overload is one name.
+  const types = (/** @type {string} */ f) => [...new Set([...readFileSync(join(HERE, "test", "types", f), "utf8").matchAll(/^export (?:function|const|class) (\w+)/gm)].map((m) => m[1]))].sort();
   const lib = text(LIBRARY).match(/export\{([^}]*)\}/);
   assert.ok(lib, "the library has one export list");
   assert.deepEqual(lib[1].split(",").map((x) => x.split(" as ").pop().trim()).sort(), [...EXPORTS].sort());
   assert.deepEqual(types("kit/vendor/solid.d.ts"), [...EXPORTS].sort());
-  for (const f of ["island", "feed", "state", "parts"]) {
-    const js = [...code("kit/" + f + ".js").matchAll(/^export (?:async )?(?:function|const) (\w+)/gm)].map((m) => m[1]).sort();
+  for (const f of ["island", "feed", "state", "parts", "stream", "press", "request"]) {
+    const js = [...code("kit/" + f + ".js").matchAll(/^export (?:async )?(?:function|const|class) (\w+)/gm)].map((m) => m[1]).sort();
     assert.deepEqual(types("kit/" + f + ".d.ts"), js, f);
   }
 });

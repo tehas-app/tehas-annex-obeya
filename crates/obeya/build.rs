@@ -264,6 +264,12 @@ fn main() {
         "kit/MANIFEST",
         "kit/vendor/solid.js",
         "kit/island.js",
+        "kit/feed.js",
+        "kit/stream.js",
+        "kit/press.js",
+        "kit/request.js",
+        "kit/state.js",
+        "kit/parts.js",
         "kit/vendor/LICENSES",
     ] {
         if !assets.join(name).is_file() {
