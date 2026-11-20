@@ -1,22 +1,22 @@
-// The page's controller: it reads the person's state and the live stream
-// into the store, turns what the islands say into calls to Obeya's server
-// and into addresses, and keeps the dialogs and the address in step with
-// what is on screen (the spec, sections 3 and 12). A press is drawn from
-// the server's answer, never from a guess; only the person's own message
-// shows at once. What the first view does not need, the views over the
-// chat, the menus, the dialogs and their calls, loads on first use.
+// The page's controller: it turns what the islands say into requests to
+// Obeya's server and into addresses, and keeps the dialogs and the address
+// in step with what is on screen (the spec, sections 3 and 12). What the
+// page reads comes from the tehas kit's feeds and the live stream
+// (obeya-data.render.js), into the page store; the islands read both. A
+// press is a Solid action (obeya-acts.render.js): it is drawn from the
+// server's answer, never from a guess, but for the person's own message,
+// which shows at once. What the first view does not need, the views over
+// the chat, the menus, the dialogs and their presses, loads on first use.
 import { button, el, face, use } from "./obeya-kit.js";
-import { client, why } from "./obeya-api.js";
-import { follow } from "./obeya-live.js";
+import { again, api as apiOf, call, each, follow, land, live, onSignIn, peek, person, releases, said, tickets, view, when } from "./obeya-data.render.js";
 import { CHAT_ID, at, href, order } from "./obeya-route.js";
-import { DOWN, chatTitle } from "./obeya-text.js";
-import { createStore, ticketOf } from "./obeya-store.js";
-import { define as topbar } from "./obeya-topbar.js";
-import { define as side } from "./obeya-side.js";
-import { define as chat } from "./obeya-chat.js";
-import { define as composer } from "./obeya-composer.js";
+import { chatTitle } from "./obeya-text.js";
+import { usePage } from "./obeya-page.state.js";
+import "./obeya-topbar.js";
+import "./obeya-side.js";
+import "./obeya-chat.js";
 
-/** @typedef {import("./obeya-store.js").State} State */
+/** @typedef {import("./obeya-store.js").Person} State */
 /** @typedef {import("./obeya-route.js").Route} Route */
 /** @typedef {"push" | "replace"} Mode */
 
@@ -31,50 +31,56 @@ const LATER = {
   commands: () => import("./obeya-commands.js"),
   list: () => import("./obeya-list.js"),
 };
-const acts = () => import("./obeya-acts.js");
+const acts = () => import("./obeya-acts.render.js");
 
 /**
- * @param {{ window: Window & typeof globalThis, document: Document, fetch: import("./obeya-api.js").Fetch }} deps
- * @returns {{ stop: () => void, store: ReturnType<typeof createStore> }}
+ * @param {{ window: Window & typeof globalThis, document: Document }} deps
+ * @returns {{ stop: () => void }}
  */
-function start({ window: w, document: d, fetch }) {
+function start({ window: w, document: d }) {
   use(d);
   const body = d.body, f = body.dataset.obeyaFactory || "", base = "/f/" + f, landing = body.dataset.obeyaLanding || "";
-  const api = "/api/f/" + f;
-  /** @type {State} */
-  const init = {
-    login: "", factory: f, base, version: body.dataset.obeyaVersion || "", attachments: body.dataset.obeyaAttachments === "true", canFile: true,
-    phase: "loading", error: "", skew: 0, chats: [], pins: [], anchors: { tasks: false, milestones: false }, recent: [], needs: [], commands: [],
-    tickets: null, readable: true, down: false, releases: null, cur: { cid: null, n: null, chat: null, lines: [], missing: false, loading: false, found: null },
-    view: null, mega: null, tab: "chats", sheet: null, list: null, listQ: "", listHits: null, q: "", hits: null, searching: false, folded: false,
-    busy: {}, uploads: [],
-  };
-  const store = createStore(init);
-  const S = () => store.s;
+  const api = apiOf("");
+  // The page store holds the person's state. The controller lands each
+  // write at once, so what it reads next is what it wrote; inside a
+  // press's action the writes are held until the action ends.
+  const page = usePage();
+  /** @returns {State} */
+  const S = () => page.state;
   /** @param {Partial<State>} p */
-  const set = (p) => store.set(p);
+  const set = (p) => { if (alive) { page.actions.patch(p); land(); } };
   /** @param {Partial<import("./obeya-store.js").Open>} p */
-  const setCur = (p) => set({ cur: { ...S().cur, ...p } });
+  const setCur = (p) => { if (alive) { page.actions.cur(p); land(); } };
   let alive = true, endLive = () => {}, applying = false, searchTimer = 0;
-  const call = client(fetch, () => signedOut(""));
-  /** @param {number} ms */
-  const wait = (ms) => new Promise((r) => { w.setTimeout(r, ms); });
+  set({ factory: f, base, version: body.dataset.obeyaVersion || "", attachments: body.dataset.obeyaAttachments === "true" });
+  onSignIn(() => signedOut(""));
+  /** A ticket as /tickets last said it. @param {number | null | undefined} n */
+  const ticketNow = (n) => ((peek(tickets()) || {}).tickets || []).find((/** @type {any} */ t) => t.n === n) || null;
   const toastEl = /** @type {any} */ (d.querySelector("obeya-toast"));
   /** @param {string} text @param {{ label: string, fn: () => void }} [act] */
   const toast = (text, act) => toastEl && toastEl.say(text, act);
   /** @param {string} id */
   const $ = (id) => /** @type {HTMLElement} */ (d.getElementById(id));
   const sheetDlg = /** @type {HTMLDialogElement} */ ($("obeya-sheet")), listDlg = /** @type {HTMLDialogElement} */ ($("obeya-list"));
+  /** What the page follows outside the islands, disposed when it stops. @type {(() => void)[]} */
+  const roots = [];
 
   // ---- Loading on first use ----
   /** @type {Record<string, Promise<void>>} */
   const loaded = {};
   /** @type {Set<string>} */
   const ready = new Set();
+  // A part is ready once its island has drawn.
+  /** @param {keyof typeof LATER} name @returns {Promise<void>} */
+  const drawn = (name) => new Promise((r) => {
+    const e = d.querySelector("obeya-" + (name === "milestones" ? "board" : name)), done = () => !e || e.hasAttribute("data-tehas-mounted");
+    if (done()) return r();
+    const o = new w.MutationObserver(() => { if (done()) { o.disconnect(); r(); } });
+    o.observe(/** @type {Element} */ (e), { attributes: true, attributeFilter: ["data-tehas-mounted"] });
+  });
   /** @param {keyof typeof LATER} name */
-  const need = (name) => (loaded[name] ||= Promise.all([LATER[name](), hear()]).then(([m]) => {
+  const need = (name) => (loaded[name] ||= Promise.all([LATER[name](), hear()]).then(() => drawn(name)).then(() => {
     if (!alive) return;
-    m.define(w, store);
     ready.add(name);
     busyMarks();
     settle();
@@ -112,62 +118,42 @@ function start({ window: w, document: d, fetch }) {
     try { w.history[mode === "push" ? "pushState" : "replaceState"](null, "", to); } catch (_) { /* no history here */ }
   }
 
-  // ---- Loading ----
-  /** @param {any[]} cs */
-  const sortChats = (cs) => [...cs].sort((a, b) => b.at - a.at);
-  async function loadState() {
-    const a = await call("GET", api + "/state"), b = a.body;
-    if (a.status === 200) {
-      set({ login: b.login, canFile: b.canFile !== false, attachments: !!b.attachments, chats: sortChats(b.chats || []), pins: b.pins || [], anchors: b.anchors || init.anchors,
-        recent: b.recent || [], needs: b.needs || [], commands: b.commands || [], readable: b.readable !== false, phase: "ready" });
-    } else if (a.status !== 401) set({ phase: "down", error: why(a) });
-    return a.status === 200;
-  }
-  async function loadTickets() {
-    const a = await call("GET", api + "/tickets");
-    if (a.status === 200) set({ tickets: a.body.tickets || [], readable: true });
-    else set({ readable: false });
-  }
-  async function loadReleases() {
-    const a = await call("GET", api + "/releases");
-    if (a.status === 200 && a.body.slots) set({ releases: a.body, releasesError: "" });
-    else set({ releasesError: a.status === 200 ? a.body.error || "The releases are not made yet." : DOWN });
-  }
+  // ---- Asking again ----
+  // The feeds answer the islands; after a press or a change on the live
+  // stream they are asked again. A view read for the first time is asked by
+  // making its feed.
+  const loadState = () => person().refresh();
+  const loadTickets = () => tickets().refresh();
+  const loadReleases = () => releases().refresh();
+  /** @type {Set<number>} */
+  const viewed = new Set();
   /** @param {number} n */
-  async function loadView(n) {
-    const a = await call("GET", api + "/t/" + n + "/view");
-    if (a.status === 200) set({ view: { ...a.body, issue: a.body.issue || n } });
-    else if (S().sheet?.kind === "ticket") set({ view: null, down: true });
-  }
+  const loadView = (n) => { if (viewed.has(n)) view(n).refresh(); else { viewed.add(n); view(n); } };
 
   // ---- Chats ----
   /** A chat's answer from the server, into the chat in view. @param {any} b @param {number | null} found */
   function takeChat(b, found) {
-    const c = b.chat, lines = /** @type {any[]} */ (b.lines || []);
-    upsertChat(c);
-    const pending = S().cur.lines.filter((l) => !l.seq && !lines.some((x) => x.who === "person" && x.text === l.text && x.seq > (l.after || 0)));
-    setCur({ cid: c.cid, n: c.kind !== "wizard" ? c.ticket : null, chat: c, lines: lines.concat(pending), loading: false, missing: false, found });
+    const c = b.chat;
+    page.actions.chat(c);
+    setCur({ cid: c.cid, n: c.kind !== "wizard" ? c.ticket : null, chat: c, lines: b.lines || [], loading: false, missing: false, found });
     if (c.unread) markRead(c.cid);
   }
   /** @param {any} c */
   function upsertChat(c) {
-    const s = S(), cs = s.chats.filter((x) => x.cid !== c.cid).concat([c]);
-    const pins = c.pinned ? (s.pins.includes(c.cid) ? s.pins : s.pins.concat([c.cid])) : s.pins.filter((p) => p !== c.cid);
-    set({ chats: sortChats(cs), pins });
-    if (s.cur.cid !== c.cid) return;
-    setCur({ chat: c });
+    page.actions.chat(c);
+    land();
     // News in the chat in view is read as it arrives.
-    if (c.unread) markRead(c.cid);
+    if (S().cur.cid === c.cid && c.unread) markRead(c.cid);
   }
   /** @param {string} cid */
   function markRead(cid) {
     const c = S().chats.find((x) => x.cid === cid);
-    if (c && c.unread) upsertChat({ ...c, unread: null });
+    if (c && c.unread) { page.actions.chat({ ...c, unread: null }); land(); }
     call("POST", api + "/chats/" + cid + "/read", {});
   }
   /** What is open, and how the address follows it. @param {Partial<import("./obeya-store.js").Open>} cur @param {Mode} mode @param {Partial<State>} [more] */
   function show(cur, mode, more) {
-    set({ cur: { cid: null, n: null, chat: null, lines: [], missing: false, loading: false, found: null, ...cur }, view: null, mega: null, sheet: null, list: null, ...more });
+    set({ cur: { cid: null, n: null, chat: null, lines: [], missing: false, loading: false, found: null, ...cur }, mega: null, sheet: null, list: null, ...more });
     body.classList.remove("obeya-side-open");
     write(mode);
   }
@@ -179,7 +165,7 @@ function start({ window: w, document: d, fetch }) {
     const a = await call("GET", api + "/chats/" + cid);
     if (S().cur.cid !== cid) return;
     if (a.status === 404) return missing({ cid });
-    if (a.status !== 200) { setCur({ loading: false }); return toast(why(a)); }
+    if (a.status !== 200) { setCur({ loading: false }); return toast(said(a)); }
     takeChat(a.body, seq);
     const n = S().cur.n;
     if (n) { write("replace"); loadView(n); }
@@ -188,12 +174,12 @@ function start({ window: w, document: d, fetch }) {
   async function openTicket(n, seq = null, mode = "push") {
     const s = S(), c = s.chats.find((x) => x.kind !== "wizard" && x.ticket === n);
     show({ cid: c ? c.cid : null, n, chat: c || null, loading: true, found: seq }, mode,
-      { view: s.view && s.view.issue === n ? s.view : null, recent: [{ n, at: Date.now() + s.skew }].concat(s.recent.filter((r) => r.n !== n)).slice(0, 50) });
+      { recent: [{ n, at: Date.now() + s.skew }].concat(s.recent.filter((r) => r.n !== n)).slice(0, 50) });
     loadView(n);
     const a = await call("GET", api + "/t/" + n);
     if (S().cur.n !== n) return;
     if (a.status === 404) return missing({ n });
-    if (a.status !== 200) { setCur({ loading: false }); return toast(why(a)); }
+    if (a.status !== 200) { setCur({ loading: false }); return toast(said(a)); }
     takeChat(a.body, seq);
   }
   /** @param {import("./obeya-route.js").ChatRef} ref */
@@ -208,7 +194,8 @@ function start({ window: w, document: d, fetch }) {
   }
   /** @param {string} cid */
   function gone(cid) {
-    set({ chats: S().chats.filter((c) => c.cid !== cid), pins: S().pins.filter((p) => p !== cid), needs: S().needs.filter((x) => x.cid !== cid) });
+    page.actions.gone(cid);
+    land();
     if (S().q) query(S().q, true);
     if (S().cur.cid === cid) newChat("replace");
   }
@@ -217,7 +204,7 @@ function start({ window: w, document: d, fetch }) {
   function openSheet(kind, plan = null) {
     set({ sheet: { kind, plan: null, want: plan === true, save: "idle" }, mega: null });
     write("push");
-    if (kind === "ticket") { const n = sheetTicket(); set({ down: false }); if (n) loadView(n); }
+    if (kind === "ticket") { const n = sheetTicket(); if (n) loadView(n); }
     if (kind === "milestones") { loadReleases(); if (plan === true) acts().then((x) => x.propose(P)); }
     if (kind === "commands") loadState();
   }
@@ -228,7 +215,6 @@ function start({ window: w, document: d, fetch }) {
     if (l.kind === "search") { set({ listQ: q, listHits: null }); searchFor(q).then((h) => set({ listHits: h })); }
     const [sort, dir] = order(l);
     set({ list: { ...l, sort: l.sort || sort, dir: l.dir || dir }, mega: null });
-    if (!S().releases) loadReleases();
     write(mode);
   }
   function closeList() { if (!S().list) return; set({ list: null }); write("replace"); }
@@ -263,38 +249,39 @@ function start({ window: w, document: d, fetch }) {
   }
 
   // ---- The live stream ----
-  /** @param {any} e */
-  async function live(e) {
+  // The stream's events land in the page store through its action; what
+  // the page does beyond the store is heard here: the views it asks again,
+  // the lines that say what changed and who did it.
+  /** @param {{ data: any }} event */
+  async function news({ data: e }) {
+    // The store's own write of this event first.
+    land();
     const s = S(), open = s.cur.n || sheetTicket();
-    if (e.kind === "hello" && typeof e.at === "number") set({ skew: e.at - Date.now() });
-    else if (e.kind === "chat") upsertChat(e.chat);
-    else if (e.kind === "line" && e.cid === s.cur.cid) {
-      const l = e.line, lines = s.cur.lines, i = lines.findIndex((x) => x.seq === l.seq);
-      const pend = l.who === "person" ? lines.findIndex((x) => !x.seq && x.text === l.text) : -1;
-      setCur({ lines: i >= 0 ? lines.map((x, k) => (k === i ? l : x)) : pend >= 0 ? lines.map((x, k) => (k === pend ? l : x)) : lines.concat([l]) });
-    } else if (e.kind === "gone") gone(e.cid);
+    if (e.kind === "chat" && e.chat.cid === s.cur.cid && e.chat.unread) markRead(e.chat.cid);
+    else if (e.kind === "gone") { if (s.q) query(s.q, true); if (s.cur.cid === e.cid) newChat("replace"); }
     else if (e.kind === "done" && e.cid !== s.cur.cid) {
       const c = s.chats.find((x) => x.cid === e.cid);
       if (c) toast((e.decision ? "A decision is waiting in " : "Reply in ") + chatTitle(c), { label: "Open", fn: () => openChat(c.cid) });
       if (e.decision) try { w.navigator.vibrate && w.navigator.vibrate([60, 40, 60]); } catch (_) { /* no vibration here */ }
-    } else if (e.kind === "needs") set({ needs: e.needs || [] });
-    else if (e.kind === "tickets") {
-      set({ tickets: e.tickets || [], readable: true, down: false });
-      const was = ticketOf(s, open), now = ticketOf(S(), open);
-      if (open) (await acts()).told(P, open, was, now, "row");
+    } else if (e.kind === "tickets") {
+      const was = ticketNow(open);
+      // The event carries the list: into the feed, with no second read.
+      if (Array.isArray(e.tickets)) { tickets().put({ tickets: e.tickets, generatedAt: e.generatedAt ?? null }); land(); }
+      else await again(tickets());
+      if (open && alive) (await acts()).told(P, open, was, ticketNow(open), "row");
     } else if (e.kind === "releases") {
-      await loadReleases();
-      if (S().sheet?.kind === "milestones") (await acts()).told(P, 0, null, null, "releases");
+      await again(releases());
+      if (alive && S().sheet?.kind === "milestones") (await acts()).told(P, 0, null, null, "releases");
     } else if (e.kind === "ticket" && e.n === open) {
-      const was = s.view && s.view.issue === e.n ? s.view : null;
-      await loadView(e.n);
-      (await acts()).told(P, e.n, was, S().view, "view");
+      const was = peek(view(e.n));
+      viewed.add(e.n);
+      await again(view(e.n));
+      if (alive) (await acts()).told(P, e.n, was, peek(view(e.n)), "view");
     } else if (e.kind === "signed_out") signedOut(e.error || "");
   }
   function startLive() {
     endLive();
-    endLive = follow({ fetch, url: api + "/live", each: live, alive: () => alive && !!d.defaultView, wait,
-      stop: (text, status) => { if (status === 401) signedOut(text); else if (text) toast(text); } });
+    endLive = live([page.actions.live, news], (status, text) => { if (status === 401) signedOut(text); else if (text) toast(text); });
   }
 
   // ---- Showing what an address names ----
@@ -323,7 +310,7 @@ function start({ window: w, document: d, fetch }) {
   }
 
   // ---- What the islands say ----
-  /** @param {(m: typeof import("./obeya-acts.js"), x: any) => any} fn @returns {(x: any) => Promise<any>} */
+  /** @param {(m: typeof import("./obeya-acts.render.js"), x: any) => any} fn @returns {(x: any) => Promise<any>} */
   const later = (fn) => async (x) => fn(await acts(), x);
   /**
    * What the first view's islands say, by event: "<islands>:<verb>", the
@@ -348,7 +335,7 @@ function start({ window: w, document: d, fetch }) {
     "composer:send": later((m, x) => m.say(P, x.text)),
     "composer:wait": () => toast("A file is still uploading. It is sent as soon as it is done."),
     "composer:too-big": (x) => toast(x.name + " is larger than 10 MB, so it was not added."),
-    "composer:detach": (x) => set({ uploads: S().uploads.filter((u) => u.key !== x.key) }),
+    "composer:detach": (x) => { page.actions.upload({ key: x.key }, true); land(); },
     "composer:attach": later((m, x) => m.attach(P, x)),
     "chat:choose": later((m, x) => m.choose(P, x)),
     "chat:press": later((m, x) => m.press(P, x.seq)),
@@ -380,7 +367,7 @@ function start({ window: w, document: d, fetch }) {
   const hear = () => acts().then((m) => { if (!heard && alive) { heard = true; listen(m.events(P)); } });
 
   /** What the parts loaded later work with. @type {any} */
-  const P = { w, d, body, f, S, set, setCur, store, call, api, landing, toast, write, modal, planning: null, peers: null, here: new Map(), there: new Map(), endLive: () => endLive(), boot: () => boot(),
+  const P = { w, d, body, f, S, set, setCur, page, call, api, landing, toast, write, modal, ticketNow, releasesNow: () => peek(releases()), planning: null, peers: null, here: new Map(), there: new Map(), endLive: () => endLive(), boot: () => boot(),
     signedOut, loadState, loadTickets, loadReleases, loadView, upsertChat, openChat, openTicket, openSheet, openList, closeList, newChat, closeSheet, reloadChat,
     gone, query, clearSearch };
 
@@ -425,8 +412,9 @@ function start({ window: w, document: d, fetch }) {
   q.addEventListener("input", () => query(q.value));
   q.addEventListener("focus", () => { need("search"); if (S().folded) { set({ folded: false }); write("replace"); } });
   q.addEventListener("keydown", (e) => { if (e.key === "Escape") { q.value = ""; query(""); q.blur(); } });
-  // On a narrow screen the box opens over the bar; it folds away once left empty.
-  q.addEventListener("blur", () => { if (!q.value) body.classList.remove("obeya-search-open"); });
+  // On a narrow screen the box opens over the bar; it folds away once left
+  // empty, not when search's island drawing took focus for a moment.
+  q.addEventListener("blur", () => queueMicrotask(() => { if (!q.value && d.activeElement !== q) body.classList.remove("obeya-search-open"); }));
   const user = $("obeya-user");
 
   // The dialogs follow the store; closing one by Escape takes its view out
@@ -457,50 +445,58 @@ function start({ window: w, document: d, fetch }) {
   const searchToggle = $("obeya-search-toggle");
   if (searchToggle) searchToggle.addEventListener("click", (e) => { e.stopPropagation(); body.classList.add("obeya-search-open"); q.focus(); });
   let login = "";
-  store.subscribe(() => {
+  // What follows the store outside the islands: the parts to load, the
+  // dialogs, the side's button and the body's marks.
+  roots.push(follow(() => {
     const s = S(), sh = s.sheet;
-    // The account menu, and with it the calls the later parts make, load
+    return [s.login ? "account" : "", s.mega ? "mega" : "", s.anchors.tasks || s.anchors.milestones ? "dock" : "", s.q || s.folded ? "search" : "", sh ? sh.kind : "", s.list ? "list" : ""].filter(Boolean);
+  }, (parts) => {
+    // The account menu, and with it the presses the later parts make, load
     // once the first view is drawn: a press there must answer at once.
-    if (s.login) need("account");
-    if (s.mega) need("mega");
-    if (s.anchors.tasks || s.anchors.milestones) need("dock");
-    if (s.q || s.folded) need("search");
-    if (sh) need(/** @type {keyof typeof LATER} */ (sh.kind));
-    if (s.list) need("list");
+    for (const p of parts) need(/** @type {keyof typeof LATER} */ (p));
+  }));
+  roots.push(follow(() => [S().sheet?.kind || "", !!S().list], ([kind, list]) => {
     busyMarks();
-    if (sh && !sheetDlg.open) modal(sheetDlg);
-    if (!sh && sheetDlg.open) sheetDlg.close();
-    sheetDlg.classList.toggle("obeya-wide", sh?.kind === "milestones");
-    if (s.list && !listDlg.open) modal(listDlg);
-    if (!s.list && listDlg.open) listDlg.close();
-    const needs = s.needs.filter((x) => !x.cid || x.cid !== s.cur.cid), waiting = needs.filter((x) => x.cid).length;
-    if (sideN) { sideN.hidden = !needs.length; sideN.textContent = String(needs.length); }
+    if (kind && !sheetDlg.open) modal(sheetDlg);
+    if (!kind && sheetDlg.open) sheetDlg.close();
+    sheetDlg.classList.toggle("obeya-wide", kind === "milestones");
+    if (list && !listDlg.open) modal(listDlg);
+    if (!list && listDlg.open) listDlg.close();
+  }));
+  roots.push(follow(() => { const s = S(), needs = s.needs.filter((x) => !x.cid || x.cid !== s.cur.cid); return [needs.length, needs.filter((x) => x.cid).length]; }, ([n, waiting]) => {
+    if (sideN) { sideN.hidden = !n; sideN.textContent = String(n); }
     if (sideToggle) {
       sideToggle.classList.toggle("obeya-nudge", waiting > 0);
       // The shake is not the only sign: the button says it too.
-      sideToggle.setAttribute("aria-label", "Needs you, chats and tickets" + (needs.length ? ": " + needs.length + " need you" + (waiting ? ", " + waiting + " waiting in your chats" : "") : ""));
+      sideToggle.setAttribute("aria-label", "Needs you, chats and tickets" + (n ? ": " + n + " need you" + (waiting ? ", " + waiting + " waiting in your chats" : "") : ""));
     }
-    if (s.login !== login) {
-      login = s.login;
+  }));
+  roots.push(follow(() => [S().login, S().phase], ([who, phase]) => {
+    if (who !== login) {
+      login = who;
       user.replaceChildren(el("i", null, login.slice(0, 1).toUpperCase()), el("span", "obeya-login", login), el("span", "obeya-caret", "▾"));
       user.setAttribute("aria-label", "Signed in as " + login + ". Account menu");
     }
-    body.dataset.obeyaLogin = s.login;
-    body.setAttribute("aria-busy", String(s.phase === "loading"));
-  });
+    body.dataset.obeyaLogin = who;
+    body.setAttribute("aria-busy", String(phase === "loading"));
+  }));
 
-  for (const def of [topbar, side, chat, composer]) def(w, store);
   defineToast(w);
 
+  let booted = false;
   async function boot() {
     const first = at(w.location, base);
     // A plan named by the address is asked for at once: it takes the longest.
     if (first.view === "milestones" && first.plan) P.planning = call("POST", api + "/releases/plan", {});
-    const ok = await Promise.all([loadState(), loadTickets(), loadReleases()]).then(([x]) => x);
-    if (!ok || !alive) return;
+    // The first answers; after a sign-in, asked again.
+    for (const f of [person(), tickets(), releases()]) if (booted) f.refresh();
+    booted = true;
+    const ok = await when(() => (S().phase === "loading" ? null : { ready: S().phase === "ready" }));
+    if (!ok || !ok.ready || !alive) return;
     await apply(at(w.location, base));
     startLive();
   }
+  roots.push(each((b) => page.actions.took(b), (why) => set({ phase: "down", error: why })));
   if (w.self !== w.top) {
     const card = el("div", "obeya-signed-out"), inner = el("div"), a = el("a", "obeya-btn obeya-primary", "Open in a full page");
     a.href = w.location.href;
@@ -512,11 +508,10 @@ function start({ window: w, document: d, fetch }) {
   } else boot();
 
   return {
-    store,
     stop() {
       alive = false;
-      store.close();
       endLive();
+      for (const off of roots) off();
       if (P.peers) P.peers.close();
       for (const off of handlers) off();
       d.removeEventListener("click", inPage);

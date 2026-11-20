@@ -109,6 +109,18 @@ writes it:
   missing, changed or extra. `check --again` also pulls the tag again and
   compares the files, the commit and the tarball's hash. The gate runs
   both.
+- `scripts/tehas.py pull-dev <tehas checkout> <commit>` is for development
+  only, while no signed tag holds what Obeya needs yet. It takes the same
+  files from one commit of a local tehas checkout, named by its full
+  40-hex sha (never a branch or a tag), and writes a MANIFEST whose first
+  line is `dev <sha>`. `check` and `check --again` refuse it, so the gate
+  fails and nothing with it merges or is tagged; `check --dev` compares
+  the folder with it. Pull a signed tag before the branch merges.
+  `scripts/tehas_test.py` checks all three, with no network.
+
+A pull takes the theme, the business rules, the logo and logotype, the
+fonts, tehas's key and the front-end kit (`host/fun/kit/`, tehas
+`host/docs/frontend.md`), which must match its own MANIFEST.
 
 The build stops when a vendored file the pages need is missing, so no
 program is built without its look. To move to a new tehas release, run the

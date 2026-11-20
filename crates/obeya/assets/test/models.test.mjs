@@ -4,7 +4,7 @@ import { model as side } from "../obeya-side.model.js";
 import { model as list } from "../obeya-list.model.js";
 import { model as search, mark } from "../obeya-search.model.js";
 import { model as composer, suggest } from "../obeya-composer.model.js";
-import { model as chat, stages } from "../obeya-chat.model.js";
+import { model as chat, progress, stages } from "../obeya-chat.model.js";
 import { model as board } from "../obeya-board.model.js";
 import { model as mega } from "../obeya-mega.model.js";
 import { model as topbar } from "../obeya-topbar.model.js";
@@ -114,20 +114,22 @@ test("chat: the greeting, then a ticket's progress and its lines", () => {
 
 test("chat: a millwright's open ask on the ticket shows its options in the chat (A15)", () => {
   const cur = { cid: "c1", n: 431, chat: C("c1", "Index ticket titles", "ticket", 431), lines: [], missing: false, loading: false, found: null };
+  // The chat's own model has no view: the stages show from the ticket's row.
   const none = chat(state({ cur }), {}, NOW);
   assert.equal(none.progress.ask, null);
+  assert.deepEqual(none.progress, progress(state({ cur }), null));
   const ask = { question: "Merge or wait?", options: ["Merge", "Wait"], answers: true };
-  const m = chat(state({ cur, view: { issue: 431, millwright: { ask, acts: [] } }, busy: { "answer:431": true } }), {}, NOW);
-  assert.equal(m.progress.ask.question, "Merge or wait?");
-  assert.deepEqual(m.progress.ask.options.map((o) => o.text), ["Merge", "Wait"]);
-  assert.ok(m.progress.ask.options[0].busy);
-  const other = chat(state({ cur, view: { issue: 999, millwright: { ask, acts: [] } } }), {}, NOW);
-  assert.equal(other.progress.ask, null);
+  const m = progress(state({ cur, busy: { "answer:431": true } }), { issue: 431, millwright: { ask, acts: [] } });
+  assert.equal(m.ask.question, "Merge or wait?");
+  assert.deepEqual(m.ask.options.map((o) => o.text), ["Merge", "Wait"]);
+  assert.ok(m.ask.options[0].busy);
+  const other = progress(state({ cur }), { issue: 999, millwright: { ask, acts: [] } });
+  assert.equal(other.ask, null);
   // A comment of this person's would not be taken as the answer (B10): the
   // question shows, with nothing to press.
-  const reader = chat(state({ cur, view: { issue: 431, millwright: { ask: { ...ask, answers: false }, acts: [] } } }), {}, NOW);
-  assert.equal(reader.progress.ask.question, "Merge or wait?");
-  assert.deepEqual(reader.progress.ask.options, []);
+  const reader = progress(state({ cur }), { issue: 431, millwright: { ask: { ...ask, answers: false }, acts: [] } });
+  assert.equal(reader.ask.question, "Merge or wait?");
+  assert.deepEqual(reader.ask.options, []);
 });
 
 test("chat: an offer to add a point to the ticket's text shows the point before the press", () => {
@@ -165,6 +167,14 @@ test("chat: sub-tickets filed into an epic make the chat about the epic", () => 
   assert.ok(s.chats[0].epic);
   const plain = chat(state({ cur: { cid: "c3", n: null, chat: { ...joined, joined: false }, lines: [], missing: false, loading: false, found: null } }), {}, NOW);
   assert.equal(plain.topic.label, "View ticket ›");
+});
+
+test("board: a factory that plans no releases shows an empty board in industry's words, not DOWN (#13)", () => {
+  const none = "This factory plans no releases.";
+  const m = board(state({ sheet: { kind: "milestones", plan: null, save: "idle" }, releases: null, releasesError: "", noReleases: none }));
+  assert.deepEqual(m, { open: true, loading: false, error: "", none });
+  const menu = mega(state({ mega: "milestones", releases: null, noReleases: none }), {}, NOW);
+  assert.deepEqual([menu.ready, menu.down, menu.none, menu.cols], [true, false, none, []]);
 });
 
 test("board: epics as one, the finished last, and a plan's moves", () => {

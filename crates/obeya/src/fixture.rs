@@ -174,6 +174,9 @@ struct Item {
     parent: Option<u64>,
 }
 
+/// Industry's words for a factory that plans no releases.
+const NO_RELEASES: &str = "This factory plans no releases.";
+
 struct State {
     items: BTreeMap<u64, Item>,
     /// Each release's tickets in work order (epics' parts, not epics).
@@ -184,6 +187,9 @@ struct State {
     asking: bool,
     /// The points people added to a ticket's text, in order.
     points: BTreeMap<u64, Vec<String>>,
+    /// A factory that plans no releases: industry answers its release
+    /// routes with a 404 that says so.
+    unplanned: bool,
 }
 
 impl State {
@@ -235,6 +241,7 @@ impl State {
             generation: 0,
             asking: true,
             points: BTreeMap::new(),
+            unplanned: false,
         }
     }
 
@@ -698,12 +705,14 @@ impl World {
         CHOICE
     }
 
-    /// A fresh world: the sample data again, and nothing scheduled.
-    pub fn reset(&self) {
+    /// A fresh world: the sample data again, and nothing scheduled. With
+    /// `unplanned`, the factory plans no releases.
+    pub fn reset(&self, unplanned: bool) {
         let g = self.generation.fetch_add(1, Ordering::SeqCst) + 1;
         let mut s = self.lock();
         *s = State::new();
         s.generation = g;
+        s.unplanned = unplanned;
     }
 
     fn tell(&self, kind: &str, data: Value) {
@@ -807,6 +816,9 @@ impl FixtureIndustry {
                 reply(404, json!({"error": "Obeya is not on for that factory"}))
             }
             (Method::GET, ["obeya", "f", _, "tickets"]) => reply(200, w.lock().tickets()),
+            (_, ["obeya", "f", _, "releases", ..]) if w.lock().unplanned => {
+                reply(404, json!({"error": NO_RELEASES}))
+            }
             (Method::GET, ["obeya", "f", _, "releases"]) => reply(200, w.lock().board()),
             (Method::POST, ["obeya", "f", _, "releases", "plan"]) => {
                 tokio::time::sleep(PLAN).await;

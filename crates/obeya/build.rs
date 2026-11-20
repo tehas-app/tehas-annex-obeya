@@ -1,13 +1,19 @@
 //! Puts the page's files into the binary: everything under `assets/` (but
 //! tests and notes), and the vendored tehas files, which must all be there:
-//! a build without them stops, so no binary ships without its look. Scripts
-//! and styles get a name with the hash of the bytes served, so a browser may
-//! keep them for good. The theme is served with its font
+//! a build without them stops, so no binary ships without its look. The
+//! tehas kit (`assets/kit`, a link to `vendor/tehas/host/fun/kit`) is served
+//! under `/assets/kit/` at the paths the modules import it by. Styles get a
+//! name with the hash of the bytes served, so a browser may keep them for
+//! good. Scripts keep their names, revalidated: they import each other by
+//! relative path, and the page has no import map (no inline script). The
+//! theme is served with its font
 //! paths under `/assets/fonts/`, and only the business rules
 //! `assets/business.rules` names, wrapped in the `base` layer, so those
 //! bytes are written here and hashed as served. It also lists the modules
-//! `obeya-boot.js` reaches by static import, the only ones the shell
-//! preloads; a module loaded by `import()` is fetched on first use.
+//! `obeya-boot.js` reaches by static import, with the render module of each
+//! island it defines (`<name>.js` beside `<name>.render.js`, which it loads
+//! at once), the only ones the shell preloads; any other module loaded by
+//! `import()` is fetched on first use.
 
 use std::fmt::Write as _;
 use std::fs;
@@ -73,10 +79,8 @@ fn walk(root: &Path, dir: &Path, out: &mut Vec<File>) {
             .to_string_lossy()
             .replace('\\', "/");
         let bytes = fs::read(&path).unwrap_or_default();
-        let script_or_style =
-            name.ends_with(".js") || name.ends_with(".mjs") || name.ends_with(".css");
         out.push(File {
-            hashed: script_or_style.then(|| hashed(&rel, &bytes)),
+            hashed: name.ends_with(".css").then(|| hashed(&rel, &bytes)),
             path: rel,
             kind: k,
             source: path,
@@ -114,7 +118,20 @@ fn static_imports(src: &str) -> Vec<String> {
     out
 }
 
-/// `root` and every module it reaches by static import, sorted.
+/// The relative modules `src` loads by `import("./x")`.
+fn dynamic_imports(src: &str) -> Vec<String> {
+    let lead = "import(\"./";
+    src.match_indices(lead)
+        .filter_map(|(i, _)| {
+            let name = &src[i + lead.len()..];
+            name.find('"').map(|end| name[..end].to_owned())
+        })
+        .collect()
+}
+
+/// `root` and every module it reaches by static import, sorted, each by its
+/// path under `assets/`: an import is relative to the module that makes it.
+/// An island's element file brings its render module, and what that imports.
 fn first_view(assets: &Path, root: &str) -> Vec<String> {
     let mut seen: Vec<String> = Vec::new();
     let mut todo = vec![root.to_owned()];
@@ -124,7 +141,23 @@ fn first_view(assets: &Path, root: &str) -> Vec<String> {
         }
         let src = fs::read_to_string(assets.join(&name))
             .unwrap_or_else(|_| panic!("assets/{name} is imported but not there"));
-        todo.extend(static_imports(&src));
+        let dir = name.rsplit_once('/').map_or("", |(d, _)| d);
+        let mut next = static_imports(&src);
+        let render = name.strip_suffix(".js").map(|s| format!("{s}.render.js"));
+        if !name.ends_with(".render.js") && render.is_some_and(|r| assets.join(r).is_file()) {
+            next.extend(
+                dynamic_imports(&src)
+                    .into_iter()
+                    .filter(|i| i.ends_with(".render.js")),
+            );
+        }
+        todo.extend(next.into_iter().map(|i| {
+            if dir.is_empty() {
+                i
+            } else {
+                format!("{dir}/{i}")
+            }
+        }));
         seen.push(name);
     }
     seen.sort();
@@ -227,6 +260,32 @@ fn main() {
 
     let mut files = Vec::new();
     walk(&assets, &assets, &mut files);
+    for name in [
+        "kit/MANIFEST",
+        "kit/vendor/solid.js",
+        "kit/island.js",
+        "kit/feed.js",
+        "kit/stream.js",
+        "kit/press.js",
+        "kit/request.js",
+        "kit/state.js",
+        "kit/parts.js",
+        "kit/vendor/LICENSES",
+    ] {
+        if !assets.join(name).is_file() {
+            missing(&format!("host/fun/{name}"));
+        }
+    }
+    {
+        // The licences of the library the pages carry, served beside it.
+        let at = assets.join("kit/vendor/LICENSES");
+        files.push(File {
+            path: "kit/vendor/LICENSES".into(),
+            hashed: None,
+            kind: "text/plain; charset=utf-8",
+            source: at,
+        });
+    }
 
     {
         let theme = vendored_text(&vendor, "theme-beesknees26.css");

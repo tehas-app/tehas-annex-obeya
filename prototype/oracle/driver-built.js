@@ -4,23 +4,32 @@
 // Node, as they are served, and started against that document with a fetch
 // that resolves the page's paths against the server and says where a press
 // comes from, as a browser would.
+// Each page gets a fresh copy of the page's modules on its own window's
+// globals (page.js), as the tehas kit's Solid needs.
 
-import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { JSDOM, VirtualConsole } from "jsdom";
 import { waits } from "./poll.js";
+import { fetchHere, pageFor, shut } from "./page.js";
 
-const HERE = path.dirname(fileURLToPath(import.meta.url));
 const SERVER = process.env.OBEYA_BASE_URL.replace(/\/$/, "");
 const BASE = "/f/acme-web";
-const { ObeyaPage } = await import(path.join(HERE, "..", "..", "crates", "obeya", "assets", "obeya-page.js"));
 
 export const name = "built";
 
+/**
+ * A fresh fixture world; with `sample` "no-releases", of a factory that
+ * plans no releases.
+ * @param {string} [sample]
+ */
+async function fresh(sample) {
+  const body = sample === "no-releases" ? JSON.stringify({ releases: "none" }) : undefined;
+  const reset = await fetchHere(SERVER + "/fixture/reset", { method: "POST", headers: { origin: SERVER }, body });
+  if (!reset.ok) throw new Error("the fixture would not reset: " + reset.status);
+}
+
 /** A page at a route ("/", "/t/431?view=ticket") of a fresh fixture world. */
 export async function load(route = "/") {
-  const reset = await fetch(SERVER + "/fixture/reset", { method: "POST", headers: { origin: SERVER } });
-  if (!reset.ok) throw new Error("the fixture would not reset: " + reset.status);
+  await fresh();
   const errors = [];
   const copied = [];
   const vc = new VirtualConsole();
@@ -33,7 +42,7 @@ export async function load(route = "/") {
     const live = /x-ndjson/.test(String((init.headers || {}).accept || ""));
     if (!live) out++;
     try {
-      const r = await fetch(new URL(url, SERVER), { ...init, headers: { ...(init.headers || {}), origin: SERVER } });
+      const r = await fetchHere(new URL(url, SERVER), { ...init, headers: { ...(init.headers || {}), origin: SERVER } });
       if (!live || !r.body) {
         await r.clone().arrayBuffer().catch(() => {});
         return r;
@@ -46,7 +55,7 @@ export async function load(route = "/") {
   };
   const boot = async (url) => {
     if (page) page.stop();
-    if (dom) dom.window.close();
+    if (dom) shut(dom.window);
     const html = await (await get(url)).text();
     dom = new JSDOM(html, {
       pretendToBeVisual: true,
@@ -67,6 +76,7 @@ export async function load(route = "/") {
     });
     const w = dom.window;
     w.addEventListener("error", (e) => errors.push(e.message));
+    const ObeyaPage = await pageFor(w, get);
     page = ObeyaPage.start({ window: w, document: w.document, fetch: get });
   };
   await boot(SERVER + BASE + route);
@@ -94,11 +104,11 @@ export async function load(route = "/") {
       const l = p.w.location, at = l.pathname.startsWith(BASE) ? l.pathname.slice(BASE.length) : l.pathname;
       return (at || "/") + l.search + l.hash;
     },
-    async goto(r) { await boot(SERVER + BASE + r); await p.drawn(); },
+    async goto(r, sample) { if (sample) await fresh(sample); await boot(SERVER + BASE + r); await p.drawn(); },
     async reload() { await boot(p.w.location.href); await p.drawn(); },
     back() { p.w.history.back(); },
     forward() { p.w.history.forward(); },
-    close() { if (page) page.stop(); dom.window.close(); },
+    close() { if (page) page.stop(); shut(dom.window); },
   };
   Object.assign(p, waits(p));
   return p;

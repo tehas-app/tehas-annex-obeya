@@ -17,6 +17,20 @@ function day(at, now) {
   return k === 0 ? "Today" : k === 1 ? "Yesterday" : new Date(ms(at)).toLocaleDateString("en-GB", { day: "numeric", month: "long" });
 }
 
+/**
+ * A ticket chat's progress: the ticket's stages, a frozen ticket's band and
+ * the millwright's ask, from industry's view of it once that is read.
+ * @param {import("./obeya-store.js").State} s @param {any} v the view, or null
+ */
+export function progress(s, v) {
+  const cur = s.cur, c = cur.chat, tk = ticketOf(s, cur.n || (c && c.kind !== "wizard" ? c.ticket : null));
+  if (!tk || !c || c.kind !== "ticket") return null;
+  const k = v && v.issue === tk.n && v.millwright && v.millwright.ask;
+  return { n: tk.n, stages: stages(v && v.issue === tk.n ? v : null, tk.stage), frozen: tk.frozen ? (tk.stage === "plan" ? "planned" : tk.stage === "build" ? "built" : "epic") : null,
+    // Options only where the comment would count (B10).
+    ask: k ? { question: k.question, options: (k.answers ? k.options || [] : []).map((/** @type {string} */ o) => ({ text: o, busy: !!s.busy["answer:" + tk.n], off: !s.readable })) } : null };
+}
+
 /** @param {import("./obeya-store.js").State} s @param {DOMStringMap} _p @param {number} now */
 export function model(s, _p, now) {
   const cur = s.cur, c = cur.chat, R = refs(s), tk = ticketOf(s, cur.n || (c && c.kind !== "wizard" ? c.ticket : null));
@@ -38,12 +52,7 @@ export function model(s, _p, now) {
       open: c.kind !== "wizard" || draft || !!c.filed, label: c.kind === "epic" || c.joined ? "View epic ›" : c.kind === "ticket" || c.filed ? "View ticket ›" : "View draft ›",
       when: day(c.at, now), own: c.kind !== "wizard" || !!c.title, busyPin: !!s.busy["pin:" + c.cid] };
   }
-  if (tk && c && c.kind === "ticket") {
-    const v = s.view && s.view.issue === tk.n ? s.view : null, k = v && v.millwright && v.millwright.ask;
-    m.progress = { n: tk.n, stages: stages(v, tk.stage), frozen: tk.frozen ? (tk.stage === "plan" ? "planned" : tk.stage === "build" ? "built" : "epic") : null,
-      // Options only where the comment would count (B10).
-      ask: k ? { question: k.question, options: (k.answers ? k.options || [] : []).map((/** @type {string} */ o) => ({ text: o, busy: !!s.busy["answer:" + tk.n], off: !s.readable })) } : null };
-  }
+  m.progress = progress(s, null);
   const lastDraft = Math.max(0, ...cur.lines.filter((l) => l.draft).map((l) => l.seq));
   let prev = "";
   m.lines = cur.lines.map((l) => {

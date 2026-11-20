@@ -1,7 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { ago, chatKind, chatState, chatTitle, fileLabel, minor, ms, segs, short, sizeOf, words } from "../obeya-text.js";
-import { ordinal } from "../obeya-acts.js";
+import { ago, chatKind, chatState, chatTitle, fileLabel, minor, ms, ordinal, segs, short, sizeOf, words } from "../obeya-text.js";
 
 const H = 3600e3;
 

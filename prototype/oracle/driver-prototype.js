@@ -73,7 +73,7 @@ export async function load(route = "/") {
     },
     // The route the address names now, in the built page's form.
     route() { const h = p.w.location.hash; return h.startsWith("#/") ? h.slice(1) : "/"; },
-    goto(r) { boot(BASE + "#" + r); return p.drawn(); },
+    goto(r, sample) { boot(BASE + (sample ? "?sample=" + sample : "") + "#" + r); return p.drawn(); },
     reload() { boot(p.w.location.href); return p.drawn(); },
     back() { p.w.history.back(); },
     forward() { p.w.history.forward(); },

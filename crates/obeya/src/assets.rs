@@ -9,15 +9,16 @@
 //! - `{{css}}`: the stylesheets of the parts loaded later, as JSON from
 //!   each name (`obeya-board`) to its hashed path, which `<body>` carries
 //!   as `data-obeya-css`, so a part links the hashed file a browser keeps.
-//! - `{{importmap}}`: the one inline `<script type="importmap">`, mapping
-//!   each script's plain path under `/assets/` to its hashed one, so modules
-//!   import each other by relative path.
 //! - `{{preloads}}`: a `modulepreload` link for each module of the first
 //!   view ([`FIRST`]), never for one loaded later.
 //! - `{{styles}}`: the stylesheets in their order: the theme, the business
 //!   rules, then `obeya.css`.
-//! - `{{asset:NAME}}`: the path NAME is served at (hashed for scripts and
-//!   styles).
+//! - `{{asset:NAME}}`: the path NAME is served at (hashed for styles).
+//!
+//! There is no import map and no inline script: the policy is
+//! `script-src 'self'`. Scripts are served by their plain names, revalidated,
+//! so a module's relative imports, the tehas kit's among them, find the
+//! files a browser fetched.
 //!
 //! Without an `obeya.html` a plain shell stands in, which loads
 //! `obeya-boot.js`.
@@ -26,7 +27,7 @@
 pub struct Asset {
     /// Where it is served under `/assets/`.
     pub path: &'static str,
-    /// The name with its hash, for scripts and styles.
+    /// The name with its hash, for styles.
     pub hashed: Option<&'static str>,
     pub kind: &'static str,
     pub bytes: &'static [u8],
@@ -42,7 +43,6 @@ const FALLBACK_SHELL: &str = "<!doctype html>
 <title>Tehas obeya</title>
 <link rel=\"icon\" href=\"{{asset:favicon.svg}}\">
 {{styles}}
-{{importmap}}
 {{preloads}}
 <script type=\"module\" src=\"{{asset:obeya-boot.js}}\"></script>
 </head>
@@ -81,22 +81,6 @@ fn scripts() -> impl Iterator<Item = &'static Asset> {
         .filter(|a| a.kind.starts_with("text/javascript"))
 }
 
-/// The import map's JSON: each script's plain path to its hashed path. No
-/// `<` in it, so it stays inside its script element.
-pub fn import_map() -> String {
-    let map: serde_json::Map<String, serde_json::Value> = scripts()
-        .filter_map(|a| {
-            Some((
-                format!("/assets/{}", a.path),
-                format!("/assets/{}", a.hashed?).into(),
-            ))
-        })
-        .collect();
-    serde_json::json!({ "imports": map })
-        .to_string()
-        .replace('<', "\\u003c")
-}
-
 /// The stylesheets the shell links, in their order.
 const STYLES: [&str; 3] = ["theme-beesknees26.css", "business.css", "obeya.css"];
 
@@ -115,23 +99,13 @@ pub fn css_map() -> String {
     serde_json::Value::Object(map).to_string()
 }
 
-/// The policy source that allows one inline script by its text.
-pub fn hash_source(text: &str) -> String {
-    use base64::Engine as _;
-    format!(
-        "'sha256-{}'",
-        base64::engine::general_purpose::STANDARD.encode(crate::sha256(text.as_bytes()))
-    )
-}
-
-/// The page shell for `factory`, and the hash source of its import map.
-pub fn shell(factory: &str, landing: &str, version: &str, attachments: bool) -> (String, String) {
+/// The page shell for `factory`.
+pub fn shell(factory: &str, landing: &str, version: &str, attachments: bool) -> String {
     let template = FILES
         .iter()
         .find(|a| a.path == "obeya.html")
         .and_then(|a| std::str::from_utf8(a.bytes).ok())
         .unwrap_or(FALLBACK_SHELL);
-    let map = import_map();
     let preloads: String = scripts()
         .filter(|a| FIRST.contains(&a.path))
         .map(|a| {
@@ -159,10 +133,6 @@ pub fn shell(factory: &str, landing: &str, version: &str, attachments: bool) -> 
             "{{attachments}}",
             if attachments { "true" } else { "false" },
         )
-        .replace(
-            "{{importmap}}",
-            &format!("<script type=\"importmap\">{map}</script>"),
-        )
         .replace("{{css}}", &crate::escape(&css_map()))
         .replace("{{preloads}}", &preloads)
         .replace("{{styles}}", &styles);
@@ -173,8 +143,7 @@ pub fn shell(factory: &str, landing: &str, version: &str, attachments: bool) -> 
         let name = out[start + 8..start + len].to_owned();
         out.replace_range(start..start + len + 2, &crate::escape(&href(&name)));
     }
-    let source = hash_source(&map);
-    (out, source)
+    out
 }
 
 #[cfg(test)]
@@ -183,14 +152,29 @@ mod tests {
 
     #[test]
     fn the_shell_preloads_only_the_first_view_and_maps_the_later_styles() {
-        let (html, _) = shell("acme", "http://i.test", "1.0.0", false);
+        let html = shell("acme", "http://i.test", "1.0.0", false);
         let preloaded =
             |name: &str| html.contains(&format!("rel=\"modulepreload\" href=\"{}\"", href(name)));
         assert!(FIRST.contains(&"obeya-boot.js") && FIRST.contains(&"obeya-kit.js"));
         assert!(preloaded("obeya-boot.js") && preloaded("obeya-kit.js"));
+        assert_eq!(href("obeya-boot.js"), "/assets/obeya-boot.js");
+        assert!(!html.contains("importmap") && !html.contains("<script>"));
+        // The first view's islands draw at once: their render modules and
+        // the library are preloaded too, never a later part's.
+        for now in [
+            "obeya-chat.render.js",
+            "obeya-composer.render.js",
+            "obeya-side.render.js",
+            "kit/vendor/solid.js",
+            "kit/island.js",
+        ] {
+            assert!(FIRST.contains(&now) && preloaded(now), "{now}");
+        }
         for later in [
-            "obeya-acts.js",
+            "obeya-acts.render.js",
             "obeya-board.js",
+            "obeya-board.render.js",
+            "obeya-draft.render.js",
             "obeya-ticket.js",
             "obeya-signin.js",
         ] {
@@ -207,6 +191,32 @@ mod tests {
             find(board.trim_start_matches("/assets/")),
             Some((_, true))
         ));
+    }
+
+    #[test]
+    fn the_tehas_kit_is_served_by_the_paths_the_modules_import() {
+        for name in [
+            "kit/vendor/solid.js",
+            "kit/island.js",
+            "kit/feed.js",
+            "kit/stream.js",
+            "kit/press.js",
+            "kit/request.js",
+            "kit/state.js",
+            "kit/parts.js",
+            "kit/vendor/LICENSES",
+        ] {
+            let Some((a, hashed)) = find(name) else {
+                panic!("{name} is not served")
+            };
+            assert!(!hashed && a.hashed.is_none(), "{name}");
+        }
+        assert!(find("kit/MANIFEST").is_none());
+        let solid = FILES
+            .iter()
+            .find(|a| a.path == "kit/vendor/solid.js")
+            .unwrap();
+        assert!(solid.bytes.starts_with(b"/*! The kit's Solid 2"));
     }
 
     #[test]

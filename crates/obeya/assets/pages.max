@@ -2,14 +2,20 @@
 # are counted as tehas host/docs/frontend.md counts its pages: raw bytes as
 # served, before compression.
 #
+#   library solid <bytes>         the tehas kit's Solid, kit/vendor/solid.js,
+#                                 counted once here and in no other line
 #   page obeya <script> <style>   the first view: obeya-boot.js and every
-#                                 module it imports statically, each once;
-#                                 obeya.css and the picked business rules,
-#                                 wrapped in the base layer as served
-#   total obeya <script> <style>  every script and stylesheet the page has
-#   lazy <part> <bytes>           a module loaded by import() on first use:
+#                                 module it imports statically, each once,
+#                                 with the render module of each island it
+#                                 defines; obeya.css and the picked business
+#                                 rules, wrapped in the base layer as served
+#   total obeya <script> <style>  every script and stylesheet the page has,
+#                                 the kit's modules among them
+#   lazy <part> <bytes>           a part loaded by import() on first use:
 #                                 what it adds to the first view, with its
 #                                 own obeya-<part>.css
+#   island <name> <bytes>         an island's three files: obeya-<name>.js,
+#                                 .model.js and .render.js
 #
 # A change may lower a line. A change that grows the page raises its line in
 # the same change, and that raise is a person's call, said in the pull
@@ -53,22 +59,85 @@
 # the owner to confirm, for "Add to the ticket": the helper line that
 # offers it shows the words it adds before the press. The first view by
 # 284 bytes of script and 35 of style. Raised again, for the owner to
-# confirm, for industry's three releases (decision A8, option A): the
-# Milestones button names the current release, says when there is none
-# yet, and hides its word on a phone; the board and the menu say current
-# takes patches and Auto release fills next only. The first view by 596
-# bytes of script and 16 of style, the board by 577, the menu and the band
-# by 77, the ticket view by 18.
-page obeya 98858 48094
-total obeya 192881 80293
-lazy account 4046
-lazy acts 23128
-lazy board 22014
-lazy commands 5956
-lazy dock 15929
-lazy draft 5241
-lazy list 15639
-lazy mega 15487
-lazy search 7582
+# confirm, for 0.2 (Kiinteä Kärppä): the islands drawn in Solid 2 on the
+# tehas kit. The library is its own line, counted once. The first view by
+# 17284 bytes of script, mostly the kit's island base, page store and parts
+# (12091) and Obeya's shared Solid parts, and by 59 of style (a stage bar
+# and the box's height through custom properties); the parts that grew are
+# account by 128, list by 113, search by 265 and the draft card by 54. The
+# others went down. The chat, the ticket view and the board are over the
+# 12288 bytes tehas's frontend.md gives an island's three files.
+# Raised again, for the owner to confirm, for focus across a mount: the
+# kit's mount empties the element, so search, the box and a list's filter
+# give focus and the caret back (keepFocus in obeya-kit.js), and a part
+# loaded later counts as ready only once its island has drawn. The first
+# view by 1681 bytes of script, search by 38, the list by 36 and the
+# composer's island by 79.
+# Raised again, for the owner to confirm, for kit 1's new files at tehas
+# e08a1687 (feed.js grown by its request options, request.js, stream.js and
+# press.js): the total by 16783 bytes of script. They are served whether
+# or not a module imports them, as the kit is copied whole.
+# Raised again, for the owner to confirm, for the data on the kit (B21):
+# the first view now loads the kit's feed.js, stream.js, press.js and
+# request.js (21210 bytes) and Obeya's sources (obeya-data.render.js and
+# obeya-answers.js, 8419), with what the controller and the islands spend
+# on Loading, Errored and the actions: the first view by 31177 bytes of
+# script, the total by 12416; the presses (acts) by 987, the ticket view
+# by 1297, the board by 252, and the islands chat by 1183, ticket by 1297
+# and board by 252.
+# Raised again, for the owner to confirm, for a factory that plans no
+# releases (B23, tehas-obeya#13): its sentence read from industry's 404 and
+# shown on the board and in the Milestones menu. The first view by 614
+# bytes of script, the total by 1262 of script and 81 of style; the board
+# by 544, the menus by 185, the anchored band by 128, and the islands board
+# by 463 and mega by 185.
+# Raised again, for the owner to confirm, for reading the feeds through
+# latest (B21): the first view by 115 bytes of script, the total by 137,
+# the ticket view by 22, the islands chat and ticket by 22 each.
+# Raised again, for the owner to confirm, for the review of B21: /state
+# and a feed asked again heard on each answer, every status that is not
+# 2xx shown in place, a ticket's view under a boundary of its own for a
+# request that could not be made, a 4xx closing the live stream with the
+# server's sentence, and a press keeping its status: the first view by
+# 2211 bytes of script, the total by 2461, the presses (acts) by 7, the
+# ticket view by 243, and the islands chat by 87 and ticket by 243.
+# Raised again, for the owner to confirm, for industry's three releases
+# merged from main (tehas-obeya#12, decision A8 option A): the Milestones
+# button names the current release, and the board and the menu say current
+# takes patches and Auto release fills next only. The first view by 584
+# bytes of script and 16 of style, the total by 1295 and 16, the board by
+# 574, the dock by 231, the menu by 119, the ticket view by 18, and the
+# islands board by 574, mega by 119, ticket by 18 and topbar by 257.
+# Raised again, for the owner to confirm, for the kit of tehas d8260f3e
+# and Obeya's workarounds moved onto it: the stream ends on a 4xx with the
+# server's sentence from its body, a feed asked again waits on its refresh
+# promise, and a press's view and a live list of tickets go into the feeds
+# with put(). The first view and the total by 8162 and 8307 bytes of
+# script, nearly all of it the kit's feed.js and stream.js; the presses
+# (acts) by 145.
+library solid 123689
+page obeya 160090 48153
+total obeya 256768 80433
+lazy account 4174
+lazy acts 24267
+lazy board 22303
+lazy commands 5087
+lazy dock 9928
+lazy draft 5295
+lazy list 15788
+lazy mega 15206
+lazy search 7885
 lazy signin 5062
-lazy ticket 19324
+lazy ticket 19641
+island account 2630
+island board 14353
+island chat 19318
+island commands 3494
+island composer 10461
+island dock 3175
+island list 10498
+island mega 9376
+island search 5117
+island side 7638
+island ticket 15857
+island topbar 3635

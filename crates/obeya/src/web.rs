@@ -438,7 +438,10 @@ impl App {
             (&Method::GET, ["assets", rest @ ..]) => return asset(&rest.join("/"), &headers),
             (&Method::GET, ["bridge", file]) => self.bridge(file, &headers),
             (&Method::POST, ["fixture", "reset"]) if self.fixture.is_some() => {
-                self.reset().await;
+                // `{"releases": "none"}`: a factory that plans no releases.
+                let unplanned =
+                    serde_json::from_slice::<Value>(&raw).is_ok_and(|b| b["releases"] == "none");
+                self.reset(unplanned).await;
                 ok(&json!({"reset": true}))
             }
             (_, ["api", rest @ ..]) => {
@@ -476,7 +479,7 @@ impl App {
                 _ => return page_said(StatusCode::BAD_GATEWAY, DOWN),
             }
         }
-        let (html, map) = assets::shell(
+        let html = assets::shell(
             factory,
             &self.site.landing,
             &self.site.version,
@@ -484,7 +487,7 @@ impl App {
         );
         let ancestors = dashboard.as_deref().unwrap_or("'none'");
         let policy = format!(
-            "default-src 'none'; script-src 'self' {map}; style-src 'self'; img-src 'self'; \
+            "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; \
              font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; \
              form-action 'self'; frame-ancestors {ancestors}"
         );
@@ -528,9 +531,9 @@ impl App {
         ))
     }
 
-    async fn reset(self: &Arc<Self>) {
+    async fn reset(self: &Arc<Self>, unplanned: bool) {
         if let Some(world) = &self.fixture {
-            world.reset();
+            world.reset(unplanned);
             self.forget();
             let _ = fixture::seed(self);
         }

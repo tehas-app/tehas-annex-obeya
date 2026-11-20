@@ -49,7 +49,7 @@ async fn health_and_pages() {
         csp.contains("frame-ancestors http://acme.example.org"),
         "{csp}"
     );
-    assert!(csp.contains("script-src 'self' 'sha256-"));
+    assert!(csp.contains("script-src 'self';"), "{csp}");
     assert!(csp.contains("default-src 'none'"));
     assert!(r.text.contains("data-obeya-factory=\"acme\""));
     assert!(r.text.contains("data-obeya-version=\"0.36.1\""));
@@ -405,6 +405,56 @@ async fn industry_down_or_signed_out() {
         w.call(Method::GET, "/api/me", None, Some(&c)).await.status,
         401
     );
+}
+
+#[tokio::test]
+async fn a_factory_that_plans_no_releases_is_told_so_not_that_it_is_down() {
+    let (w, c) = signed_in().await;
+    w.industry.set(
+        Method::GET,
+        "/obeya/f/acme/releases",
+        404,
+        json!({"error": "This factory plans no releases."}),
+    );
+    let r = w
+        .call(Method::GET, &format!("{F}/releases"), None, Some(&c))
+        .await;
+    assert_eq!(r.status, 404);
+    assert_eq!(
+        r.body,
+        json!({"error": "This factory plans no releases.", "planned": false})
+    );
+    // Another 404 of the releases, such as Obeya not on for the factory, is
+    // not an empty plan.
+    w.industry.set(
+        Method::GET,
+        "/obeya/f/acme/releases",
+        404,
+        json!({"error": "Obeya is not on for that factory"}),
+    );
+    let r = w
+        .call(Method::GET, &format!("{F}/releases"), None, Some(&c))
+        .await;
+    assert_eq!(r.status, 404);
+    assert_eq!(r.body, json!({"error": "There is no Obeya here."}));
+    // A press on the releases that industry does not find is still not here.
+    w.industry.set(
+        Method::POST,
+        "/obeya/f/acme/releases/plan",
+        404,
+        json!({"error": "This factory plans no releases."}),
+    );
+    let r = w
+        .call(
+            Method::POST,
+            &format!("{F}/releases/plan"),
+            Some(json!({})),
+            Some(&c),
+        )
+        .await;
+    assert_eq!(r.status, 404);
+    assert_eq!(r.body["error"], "There is no Obeya here.");
+    assert!(r.body.get("planned").is_none());
 }
 
 #[tokio::test]

@@ -150,9 +150,84 @@ for (const vp of VIEWPORTS) {
     }
     const early = got.filter((u) => /obeya-(board|ticket|commands|list)\./.test(u));
     check(`${vp.name}: the first view fetches no part loaded later ${early.join(" ")}`, !early.length);
+    // Every island that reads an address reads the one feed of the page.
+    const asked = ["state", "tickets", "releases", "live"].map((k) => got.filter((u) => u.endsWith("/" + k)).length);
+    check(`${vp.name}: the first view asks for its state, tickets, releases and live stream once each (${asked.join(" ")})`, asked.every((n) => n === 1));
     await p.goto(base + "/?view=milestones"); await wait(SETTLE);
     const sheet = await p.evaluate(() => /** @type {HTMLLinkElement | null} */ (document.querySelector('link[data-obeya-css="obeya-board"]'))?.getAttribute("href") || "");
     check(`${vp.name}: Milestones links its hashed stylesheet (${sheet})`, /\/assets\/obeya-board\.[0-9a-f]{8}\.css$/.test(new URL(sheet, base).pathname));
+    await ctx.close();
+  }
+
+  // Search on a fresh page: the box keeps focus and what is typed while its
+  // results load, on a phone through the bar's toggle.
+  {
+    const { ctx, p } = await open(vp);
+    await p.goto(base + "/"); await wait(SETTLE);
+    if (vp.width < 700) await p.click("#obeya-search-toggle"); else await p.keyboard.press("/");
+    await p.keyboard.type("wiz"); await wait(600);
+    const s = await p.evaluate(() => ({ at: document.activeElement?.id, open: document.body.classList.contains("obeya-search-open"),
+      q: /** @type {HTMLInputElement} */ (document.querySelector("#obeya-q")).value }));
+    check(`${vp.name}: search on a fresh page keeps focus and what is typed (${JSON.stringify(s)})`, s.at === "obeya-q" && s.q === "wiz" && (vp.width >= 700 || s.open));
+    await ctx.close();
+  }
+
+  // Focus the first time a part loaded later opens, with its render module
+  // slow to come: the part says it is busy until it is drawn.
+  {
+    const { ctx, p } = await open(vp);
+    await p.route(/\.render\.js$/, async (r) => { if (!/obeya-(topbar|side|chat|composer|parts)\./.test(r.request().url())) await wait(400); await r.continue(); });
+    await p.goto(base + "/t/431"); await wait(SETTLE + 500);
+    await p.focus("#obeya-tasks-btn"); await p.keyboard.press("Enter"); await wait(1200);
+    const mega = await p.evaluate(() => !!document.activeElement?.closest("#obeya-mega"));
+    check(`${vp.name}: Tasks opened by keyboard the first time puts focus in the menu`, mega);
+    await p.keyboard.press("Escape"); await wait(300);
+    /** @type {string[]} */
+    const said = [];
+    await p.click(".obeya-topic-open");
+    for (let i = 0; i < 20; i++) {
+      said.push(await p.evaluate(() => { const d = /** @type {HTMLElement} */ (document.querySelector("#obeya-sheet")); return d.getAttribute("aria-busy") + "/" + !!d.querySelector(".obeya-close"); }));
+      await wait(50);
+    }
+    await wait(500);
+    const sheet = await p.evaluate(() => /** @type {HTMLElement} */ (document.activeElement).matches("#obeya-sheet .obeya-close"));
+    check(`${vp.name}: the ticket view the first time says it is busy until drawn (${[...new Set(said)].join(" ")})`, !said.includes("false/false"));
+    check(`${vp.name}: the ticket view the first time puts focus on its close`, sheet);
+    await p.keyboard.press("Escape"); await wait(300);
+    await p.click("#obeya-tasks-btn"); await wait(600);
+    await p.click("#obeya-mega >> text=View all tasks"); await wait(1500);
+    const list = await p.evaluate(() => ({ id: document.activeElement?.id, inside: !!document.activeElement?.closest("dialog#obeya-list[open]") }));
+    check(`${vp.name}: a list the first time puts focus on its filter (${JSON.stringify(list)})`, list.inside && list.id === "obeya-list-filter");
+    await ctx.close();
+  }
+
+  // Milestones opened again starts at the top of each column. On a phone
+  // the columns do not scroll on their own.
+  if (vp.width >= 700) {
+    const { ctx, p } = await open(vp);
+    await p.goto(base + "/?view=milestones"); await wait(SETTLE);
+    // The column with the most to scroll: current holds only patches.
+    const tallest = () => { const ls = /** @type {HTMLElement[]} */ ([...document.querySelectorAll(".obeya-board-list")]); return ls.reduce((a, l, i) => (l.scrollHeight - l.clientHeight > ls[a].scrollHeight - ls[a].clientHeight ? i : a), 0); };
+    const col = await p.evaluate(`(${tallest})()`);
+    const was = await p.evaluate((i) => { const l = /** @type {HTMLElement} */ (document.querySelectorAll(".obeya-board-list")[i]); l.scrollTop = 120; l.dispatchEvent(new Event("scroll")); return l.scrollTop; }, col);
+    await p.keyboard.press("Escape"); await wait(400);
+    await p.click("#obeya-milestones"); await wait(600);
+    await p.click("#obeya-mega >> text=Open the Milestones view"); await wait(800);
+    const now = await p.evaluate((i) => /** @type {HTMLElement} */ (document.querySelectorAll(".obeya-board-list")[i]).scrollTop, col);
+    check(`${vp.name}: Milestones opened again starts at the top (was ${was}, now ${now})`, was > 0 && now === 0);
+    await ctx.close();
+  }
+
+  // A side tab pressed while a menu is open closes the menu, as any click
+  // outside it does. On a phone the menu covers the side.
+  if (vp.width >= 700) {
+    const { ctx, p } = await open(vp);
+    await p.goto(base + "/"); await wait(SETTLE);
+    await p.click("#obeya-tasks-btn"); await wait(600);
+    check(`${vp.name}: Tasks opens its menu`, await p.evaluate(() => document.querySelector("#obeya-tasks-btn")?.getAttribute("aria-expanded") === "true"));
+    await p.click('#obeya-side [role="tab"][data-obeya-pane="obeya-epics"]', ); await wait(300);
+    const shut = await p.evaluate(() => document.querySelector("#obeya-tasks-btn")?.getAttribute("aria-expanded") === "false");
+    check(`${vp.name}: a side tab closes an open menu`, shut);
     await ctx.close();
   }
 

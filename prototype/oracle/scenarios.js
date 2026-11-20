@@ -12,7 +12,9 @@
 //   p.copied            what was copied, last last
 //   p.route()           the view's address, as the built page has it under
 //                       its base: "/t/431?view=ticket"
-//   p.goto(route)       open a fresh page at an address, once it is drawn
+//   p.goto(route, sample) open a fresh page at an address, once it is drawn;
+//                       with sample "no-releases", in a fresh world of a
+//                       factory that plans no releases
 //   p.reload()          reload the page at its address, once it is drawn
 //   p.back(), p.forward() the browser's buttons
 //
@@ -226,6 +228,20 @@ scenario("the board: auto release and epics as one", async (p, check) => {
 });
 
 // ---- Chats ----
+
+scenario("a factory that plans no releases has an empty board, not one that cannot be read", async (p, check) => {
+  await p.goto("/?view=milestones", "no-releases");
+  const none = await p.find("#obeya-sheet .obeya-board-none", "This factory plans no releases.");
+  const sheet = p.d.getElementById("obeya-sheet");
+  check("the board says the factory plans no releases", !!none && none.textContent === "This factory plans no releases.");
+  check("not that the factory cannot be read", !/Cannot read the factory|cannot reach/.test(sheet.textContent));
+  check("nothing to drag and nothing to plan", !sheet.querySelector(".obeya-board-col, .obeya-auto"));
+  await p.press("#obeya-sheet .obeya-btn", "Done");
+  await p.until(() => !sheet.open);
+  await p.press("#obeya-milestones");
+  const menu = await p.find("#obeya-mega .obeya-col-none", "This factory plans no releases.");
+  check("the Milestones menu says so too", !!menu && !p.byText("#obeya-mega", "Cannot read the factory"));
+});
 
 scenario("a chat that needs a decision keeps running in the background", async (p, check) => {
   await p.press(".obeya-start", "Start a new ticket");

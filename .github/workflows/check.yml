@@ -58,10 +58,7 @@ jobs:
           key: cargo-pages-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
       - name: Types of the pages
         working-directory: crates/obeya/assets
-        run: |
-          npx -y -p typescript@7.0.2 tsc --noEmit --allowJs --checkJs --strict --target es2022 \
-            --module esnext --moduleResolution bundler --moduleDetection force \
-            --lib es2023,dom,dom.iterable $(ls *.js)
+        run: node test/tsc.mjs
       - name: Tests of the pages
         working-directory: crates/obeya/assets
         run: node --test test/*.test.mjs
@@ -77,7 +74,9 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
-      - name: The vendored tehas files match their MANIFEST
+      - name: The pull of the tehas files, without the network
+        run: python3 -I scripts/tehas_test.py
+      - name: The vendored tehas files match their MANIFEST, which names a signed release
         run: python3 scripts/tehas.py check
       - name: The MANIFEST matches the signed tehas release it names
         run: python3 scripts/tehas.py check --again

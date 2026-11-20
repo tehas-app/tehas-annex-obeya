@@ -51,10 +51,21 @@ exclamation marks, no "glad to help", no apologies or praise, no code
 names, routes or timings. Tracker-agnostic: "File 4 tickets", "Open the
 issue", never "on GitHub".
 
-Native features first: `<dialog>`, `<details>`, `<select>`, form
-validation, `inert`, the History API, the Web Animations API. No framework.
-Pages are JavaScript modules with JSDoc types, as in tehas-industry's
-workshop.
+The architecture is the browser's own, whatever library draws the page:
+islands, each a custom element (a web component) that loads its render
+module when it is needed, on a page of native features first: `<dialog>`,
+`<details>`, `<select>`, form validation, `inert`, the History API, the Web
+Animations API. Pages are JavaScript modules with JSDoc types, as in
+tehas-industry's workshop, with no build step.
+
+Solid (Solid 2, from the tehas kit) is the chosen front-end library. It
+draws inside the islands with the `html` template, keeps interface state
+in the kit's page store, and reads the server through the kit's feeds,
+stream and presses (tehas `host/docs/frontend.md`). It was chosen because
+it supports this architecture: no virtual DOM, no shadow DOM, no router or
+build of its own, and nothing that replaces a native element. Use no other
+framework, and nothing of Solid's that would take over what the browser or
+the islands already do.
 
 Everything shows it is busy: a press greys out and turns, lists show
 placeholders while they load, and work goes on in the background when the

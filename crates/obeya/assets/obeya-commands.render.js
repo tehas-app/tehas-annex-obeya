@@ -1,50 +1,34 @@
 // Draws the Commands view: each command, and a form for a new one.
-import { button, busy, el } from "./obeya-kit.js";
-import { foot, head } from "./obeya-sheet.js";
+import { html } from "./kit/vendor/solid.js";
+import { foot, head, press, pressing, useModel, viewOn } from "./obeya-parts.render.js";
+import { busy } from "./obeya-kit.js";
+import { model } from "./obeya-commands.model.js";
 
-/** @param {HTMLElement} host @param {import("./obeya-kit.js").Ctx} ctx */
-export function mount(host, { emit }) {
+export const mount = viewOn((props, ctx) => {
+  const { emit } = ctx;
+  const m = useModel(model, props);
   const close = () => emit("close");
-  return {
-    /** @param {any} m */
-    update(m) {
-      if (!m.open) return host.replaceChildren();
-      const body = el("div", "obeya-sheet-body"), list = el("div", "obeya-cmd-list");
-      for (const c of m.rows) {
-        const r = el("div", "obeya-cmd-row"), t = el("div", "obeya-cr-main");
-        t.append(el("b", null, "/" + c.name), el("p", null, c.text));
-        r.append(t, el("span", "obeya-cr-src" + (c.other ? " obeya-other" : ""), c.src));
-        if (c.own) {
-          const sh = button("obeya-btn", c.shared ? "Stop sharing" : "Share", () => { busy(sh, true); emit("share", { name: c.name, shared: !c.shared }); });
-          const del = button("obeya-btn", "Delete", () => { busy(del, true); emit("delete", { name: c.name }); });
-          if (c.busy) { busy(sh, true); busy(del, true); }
-          r.append(sh, del);
-        }
-        list.append(r);
-      }
-      const form = el("form", "obeya-cmd-form"), nm = el("input"), tx = el("textarea"), shl = el("label", "obeya-cmd-share"), cb = el("input");
-      const save = el("button", "obeya-btn obeya-primary", m.saving ? "Saving…" : "Save command");
-      nm.placeholder = "name, like weekly";
-      nm.setAttribute("aria-label", "Command name");
-      nm.pattern = "[a-z][a-z0-9-]*";
-      nm.required = true;
-      tx.placeholder = "What it does, as you would ask it in a chat";
-      tx.setAttribute("aria-label", "What the command does");
-      tx.required = true;
-      tx.rows = 2;
-      cb.type = "checkbox";
-      shl.append(cb, " Share with the team");
-      save.type = "submit";
-      if (m.saving) busy(save, true);
-      form.append(el("h3", null, "New command"), nm, tx, shl, save);
-      form.addEventListener("submit", (e) => {
-        e.preventDefault();
-        busy(save, true);
-        emit("save", { name: nm.value.trim().toLowerCase(), text: tx.value.trim(), shared: cb.checked });
-      });
-      body.append(list, form);
-      host.replaceChildren(head("Commands", "Type / in any chat to use one. Shared commands show who made them.", close), body,
-        foot(el("span", "obeya-off", "A shared command can be used by everyone in this factory."), button("obeya-btn", "Done", close)));
-    },
+  /** @param {SubmitEvent} e */
+  const save = (e) => {
+    e.preventDefault();
+    const f = /** @type {HTMLFormElement} */ (e.currentTarget);
+    const field = (/** @type {string} */ sel) => /** @type {HTMLInputElement} */ (f.querySelector(sel));
+    busy(field("button"), true);
+    emit("save", { name: field("input[type=text], input:not([type])").value.trim().toLowerCase(), text: field("textarea").value.trim(), shared: field("input[type=checkbox]").checked });
   };
-}
+  /** @param {any} x */
+  const draw = (x) => !x.open ? null : [
+    head("Commands", "Type / in any chat to use one. Shared commands show who made them.", close),
+    html`<div class="obeya-sheet-body"><div class="obeya-cmd-list">${x.rows.map((/** @type {any} */ c) => html`<div class="obeya-cmd-row"><div class="obeya-cr-main"><b>${"/" + c.name}</b><p>${c.text}</p></div><span
+        class=${"obeya-cr-src" + (c.other ? " obeya-other" : "")}>${c.src}</span>${c.own ? [
+        html`<button class="obeya-btn" type="button" disabled=${c.busy} aria-busy=${c.busy ? "true" : null} onClick=${pressing(() => emit("share", { name: c.name, shared: !c.shared }))}>${c.shared ? "Stop sharing" : "Share"}</button>`,
+        html`<button class="obeya-btn" type="button" disabled=${c.busy} aria-busy=${c.busy ? "true" : null} onClick=${pressing(() => emit("delete", { name: c.name }))}>Delete</button>`,
+      ] : null}</div>`)}</div>
+      <form class="obeya-cmd-form" onSubmit=${save}><h3>New command</h3><input placeholder="name, like weekly" aria-label="Command name" pattern="[a-z][a-z0-9-]*" required />
+        <textarea placeholder="What it does, as you would ask it in a chat" aria-label="What the command does" required rows="2"></textarea>
+        <label class="obeya-cmd-share"><input type="checkbox" /> Share with the team</label>
+        <button class="obeya-btn obeya-primary" type="submit" disabled=${x.saving} aria-busy=${x.saving ? "true" : null}>${x.saving ? "Saving…" : "Save command"}</button></form></div>`,
+    foot(html`<span class="obeya-off">A shared command can be used by everyone in this factory.</span>`, html`<button class="obeya-btn" type="button" onClick=${press(close)}>Done</button>`),
+  ];
+  return html`${() => draw(m())}`;
+});

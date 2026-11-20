@@ -675,8 +675,7 @@ async fn the_csp_allows_only_self_and_framing_by_the_factorys_dashboard() {
     ] {
         assert_eq!(d[k], "'self'", "{k}");
     }
-    assert!(d["script-src"].starts_with("'self'"));
-    assert!(!d["script-src"].contains("unsafe"));
+    assert_eq!(d["script-src"], "'self'");
     for v in d.values() {
         assert!(!v.contains('*') && !v.contains("unsafe-inline"), "{v}");
     }

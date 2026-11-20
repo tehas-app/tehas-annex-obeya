@@ -490,6 +490,70 @@ gives the reason for each.
 - B20. A press on a choice is taken while the choice is open, whatever
   chat version the page sent. Only a choice answered in another window or
   replaced by a newer turn since is refused as stale.
+- B21. Branch solid-ui: the data follows tehas's island contract, on kit
+  1 as tehas commit `e08a1687` has it. `/state`, `/tickets`, `/releases`
+  and each ticket's view are kit feeds (`obeya-data.render.js`), one per
+  address with the same options wherever they are read, so each address
+  has one source. They live as long as the page, under its owner, so the
+  controller can ask one again after a press. Every status that is not
+  2xx is data through the feed's `accept`, as the page read it before:
+  "cannot be read now" with the server's sentence, or "nothing" (B23), so
+  a view says so in place and the rest of the page goes on. Only a
+  request that could not be made at all throws, and a ticket's view has
+  a boundary of its own for that. The islands draw inside `<Loading>`, where the
+  server's HTML stands until the feeds they read have answered, inside
+  `<Errored>`, which says the factory cannot be read now and asks again.
+  A ticket's view is read under a boundary of its own for each ticket, in
+  the ticket view and in the chat's progress, so the chat never waits for
+  it. The islands read the feeds through `latest`: a plain read made every
+  write to the store wait while a feed was asked again, so a live event
+  that asks for the tickets again held the chat's new lines back. The live stream is the kit's stream: its events go into the page
+  store through the store's `live` action, and a second listener does
+  what goes beyond the store (asking a feed again, the line that says who
+  changed a view). Every press is a Solid `action` around the kit's press.
+  Its busy mark is a write to an optimistic store, shown at once and gone
+  when the action ends, so today's signs stay: the press greys out and
+  turns. The person's message is an optimistic line over the chat's lines
+  (`createOptimisticStore`) until the server's line replaces it.
+  `isPending` marks the board and the ticket view busy while their feed is
+  asked again. The controller's `pending` overlay, its `landed()` call,
+  `obeya-api.js` and `obeya-live.js` are gone: the controller lands its
+  own writes with `flush()` and follows the store with effects for the
+  dialogs, the parts to load and the side's marks. Left as they were, for
+  the owner to confirm: the chat in view and search are one request each,
+  made with the kit's press as a GET and kept in the page store, since
+  the live stream changes the chat line by line; and the kit's requests
+  are sent with `cache: "no-store"`, so the browser adds `Cache-Control:
+  no-cache` and `Pragma: no-cache` to each. On the kit of tehas d8260f3e
+  (kit 1's options for a page moved from a client of its own), the rest
+  is as the old client did: the tickets a live `tickets` event carries,
+  and the view a press on a ticket answers, go into their feeds with
+  `put()`, with no second read; the live stream ends for good on a 4xx
+  (`end`), and Obeya reads the server's sentence from the refused
+  answer's body, then asks for a sign-in on a 401 or says the sentence
+  otherwise; when the server ends the stream it connects again at once
+  (`ended: 0`). A feed asked again after a press or a live event waits on
+  the kit's refresh promise, which settles with that answer, the same as
+  the last or not, failed or timed out (`again`). `/state` is heard on
+  each answer by its `meta()` or `error()` being new (`each`).
+- B22. Branch solid-ui: scripts are served by plain names, `no-cache`,
+  with no ETag and no gzip, since the policy forbids the inline import map
+  that let hashed names work. Only stylesheets are hashed and immutable.
+  A follow-up adds an ETag or hashed directory names.
+- B23. A factory that plans no releases, its milestones kept by hand or
+  none at all, is an empty plan, not a factory Obeya cannot reach
+  (tehas-obeya#13, after tehas-industry#1479). Industry answers its
+  releases with a 404 and "This factory plans no releases."; Obeya's
+  server passes that sentence on for `GET releases` as a 404 with
+  `planned: false`, and the board and the Milestones menu show it in
+  place of the releases, with nothing to drag or plan. Industry's
+  sentence is the only mark of that 404, so only a 404 that says it is
+  passed on: any other 404 of a release route, such as Obeya not on for
+  the factory, is still "There is no Obeya here.". A field of its own on
+  industry's answer would be firmer; that is industry's to add. The prototype shows
+  the same with `?sample=no-releases`, the fixture with
+  `POST /fixture/reset {"releases": "none"}`, and the scenario "a factory
+  that plans no releases has an empty board" holds both.
 
 ## Decided on the handover's recommendation
 

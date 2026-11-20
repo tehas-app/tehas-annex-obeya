@@ -18,6 +18,62 @@ What is left is the owner's: the signing key, the tags, and the deploy
 ("Before a first deploy" below). The sections after it describe the
 branches as they were reviewed; they are kept for the record.
 
+## Branch solid-ui: Solid 2 on the tehas kit (0.2 Kiinteä Kärppä)
+
+Date: 2026-11-19, round 2 on 2026-11-20. Not merged; it cannot be until
+the kit is repinned.
+
+- The islands are drawn in Solid 2 on the tehas kit (kit 1, tehas branch
+  `solid-ui`): element, pure model and `.render.js` per island, one kit
+  page store for the person's state (`obeya-page.state.js`). The page
+  runs under `script-src 'self'`, with no import map.
+- `vendor/tehas/` is a development pull of tehas commit
+  `e08a1687479ee6b7403577e7e56aa0562000edc0` (`scripts/tehas.py
+  pull-dev`), the kit with its feed options, `stream.js`, `press.js` and
+  `request.js`. The gate refuses it on purpose: run `scripts/tehas.py
+  pull v1.1.0` (or the first signed tag that holds kit 1) before this
+  merges or is tagged.
+- The data follows the kit's contract (B21, round 2): `/state`,
+  `/tickets`, `/releases` and a ticket's view are kit feeds
+  (`obeya-data.render.js`), the live stream is the kit's stream into the
+  page store's `live` action, and every press is a Solid `action` around
+  the kit's press, with the person's message and the busy marks as
+  optimistic writes. The islands draw inside `<Loading>` and `<Errored>`;
+  `isPending` marks the board and the ticket view while they are read
+  again. `obeya-api.js`, `obeya-live.js`, the `pending` overlay and
+  `landed()` are gone; `obeya-acts.js` is `obeya-acts.render.js`, since
+  it imports Solid's `action`. Left for the owner in B21: the chat in
+  view and search stay one-shot reads (the kit's press as a GET), a live
+  `tickets` event reads `/tickets` again and a ticket press its view, a
+  4xx on the stream is asked once more for its sentence, and the stream
+  waits 1 s after the server ends it. Asks of the tehas kit, the owner's
+  call: a promise-returning refresh, a stop rule and the answer's body
+  for a stream, and a way to seed a feed from a press's answer.
+- tehas-obeya#13 is fixed on this branch (B23): a factory that plans no
+  releases shows industry's sentence on the board and in the Milestones
+  menu, not "Cannot read the factory now". The server passes industry's
+  404 on with `planned: false`; the prototype has `?sample=no-releases`,
+  the fixture `POST /fixture/reset {"releases": "none"}`, and the
+  scenario holds both.
+- `pages.max` was raised in commits of their own, confirmed by the owner
+  on 2026-11-20: the kit's new files in the total, and the first view by what
+  the kit's feed, stream, press and request modules and Obeya's sources
+  add to it. The chat, the ticket view and the board are over tehas's
+  12288 bytes for an island's three files, accepted by the owner.
+- tehas's kit 1 changes "one feed source per address" to "per address and
+  options" (an open point for tehas's owner). Obeya gives one set of
+  options per address, so it has one source per address either way.
+- `AGENTS.md` names Solid as the chosen front-end library (the owner,
+  2026-11-20), and keeps islands as custom elements on native features as
+  the architecture, whatever library draws inside them.
+- Scripts are no longer hashed or immutable (B22). Without an import map
+  a module's relative imports need plain names, so `build.rs` hashes only
+  the stylesheets, and every script, the 123689 bytes of `solid.js` among
+  them, is served `no-cache` with no ETag and no gzip: each load fetches
+  all of them again. Follow-up: an ETag (or a hashed directory name for
+  the whole asset tree) and gzip for plain names. No inline import map:
+  the policy forbids it. The spec's route table still says JS is hashed.
+
 ## In short
 
 - The spec (`docs/specs/2026-11-18-obeya.md`) describes Obeya as built.
@@ -160,7 +216,7 @@ Worktree `/mnt/bulk/work/wt/obeya-program`, tip `43fdc9a`. It holds
   hand-off, the industry client typed by industry's samples, the gateway
   client, the helper turn and its tools, the page API, the live stream,
   the bridge fragment and the fixture mode.
-- The pages in `crates/obeya/assets`: ES modules with JSDoc, no framework,
+- The pages in `crates/obeya/assets`: ES modules with JSDoc, Solid in the islands,
   later parts loaded on first use, a byte ceiling (B3). The first view
   preloads only its own modules and gets only the picked business rules
   (B16). The state's `readable` turns tickets and releases into "Cannot
