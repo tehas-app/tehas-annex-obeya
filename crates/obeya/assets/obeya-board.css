@@ -30,7 +30,9 @@
   .obeya-board-card.obeya-dragging, .obeya-board-group.obeya-dragging { opacity: 0.4 }
   /* Hold to drag: the press is held, then the card or the epic lifts. */
   .obeya-board-card, .obeya-board-group { touch-action: pan-y; -webkit-user-select: none; user-select: none }
-  .obeya-board-card.obeya-armed, .obeya-board-group.obeya-armed { cursor: grabbing; transform: scale(1.02); box-shadow: var(--shadow-card-up); z-index: 2 }
+  .obeya-board-card.obeya-armed, .obeya-board-group.obeya-armed { cursor: grabbing; transform: scale(1.02); box-shadow: var(--shadow-card-up); z-index: 2; touch-action: none }
+  /* Lifted, a light copy follows the pointer. */
+  .obeya-ghost { position: fixed; z-index: 10; margin: 0; box-sizing: border-box; pointer-events: none; opacity: 0.92; box-shadow: var(--shadow-card-up); cursor: grabbing }
   .obeya-board-card.obeya-holding { box-shadow: var(--shadow-card) }
   .obeya-board-card.obeya-drop-before::before { content: ""; position: absolute; left: 0; right: 0; top: -6px; height: 3px; border-radius: 3px; background: var(--good) }
   .obeya-bc-rank { flex: none; width: 24px; height: 24px; display: grid; place-items: center; border-radius: 50%; background: var(--surface-quiet); font-size: 12px; font-weight: 700; color: var(--text-quiet); font-variant-numeric: tabular-nums }

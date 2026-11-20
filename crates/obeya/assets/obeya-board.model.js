@@ -15,6 +15,38 @@ const AUTO_TITLE = "Propose a plan for the next release: urgent tickets first, t
 /** @param {any} pin */
 export const pinKey = (pin) => (pin.epic ? "e" + pin.epic : "t" + pin.issue);
 
+/**
+ * Where a unit let go lands: its place in the column it was dropped on, or
+ * null when that is where it already was. `before` is the unit it was let
+ * go above, or the column's length for its end.
+ * @param {{ slot: string, at: number }} from @param {string} slot @param {number} before
+ * @returns {number | null}
+ */
+export function landing(from, slot, before) {
+  if (before < 0) return null;
+  const at = from.slot === slot && from.at < before ? before - 1 : before;
+  return from.slot === slot && from.at === at ? null : at;
+}
+
+/**
+ * What letting go of a lifted unit asks for, read from the board as it is
+ * at the drop: the move, or null when the unit is let go where it is, is
+ * frozen or gone, or a plan is shown. The unit is found by its pin's key.
+ * @param {any} x the board's model @param {string} key
+ * @param {{ slot: string, before: number }} aim the column it was let go on and the unit it went before
+ * @returns {{ pin: any, to: string, at: number } | null}
+ */
+export function dropOf(x, key, aim) {
+  if (!x.cols || x.preview) return null;
+  for (const c of x.cols) {
+    const at = c.units.findIndex((/** @type {any} */ u) => u.key === key);
+    if (at < 0) continue;
+    const u = c.units[at], to = u.frozen ? null : landing({ slot: c.slot, at }, aim.slot, aim.before);
+    return to == null ? null : { pin: u.pin, to: aim.slot, at: to };
+  }
+  return null;
+}
+
 /** @param {import("./obeya-store.js").State} s */
 export function model(s) {
   if (!s.sheet || s.sheet.kind !== "milestones") return { open: false };
