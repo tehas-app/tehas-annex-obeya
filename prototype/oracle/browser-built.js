@@ -215,6 +215,27 @@ for (const vp of VIEWPORTS) {
     await p.click("#obeya-mega >> text=Open the Milestones view"); await wait(800);
     const now = await p.evaluate((i) => /** @type {HTMLElement} */ (document.querySelectorAll(".obeya-board-list")[i]).scrollTop, col);
     check(`${vp.name}: Milestones opened again starts at the top (was ${was}, now ${now})`, was > 0 && now === 0);
+    // Epics fold by the real layout: a column that fits shows them open,
+    // one that does not starts with them folded.
+    const folds = await p.evaluate(() => [...document.querySelectorAll(".obeya-board-list")].map((l) => {
+      const ds = /** @type {HTMLDetailsElement[]} */ ([...l.querySelectorAll("details.obeya-bg")]);
+      return !ds.length ? "none" : ds.every((d) => !d.open) ? "folded" : ds.every((d) => d.open) && l.scrollHeight <= l.clientHeight + 1 ? "open" : "wrong";
+    }));
+    check(`${vp.name}: Milestones folds the epics of a column that does not fit (${folds.join(" ")})`, !folds.includes("wrong") && folds.includes("folded"));
+    // A card held for a second lifts, and not before.
+    const rank = '.obeya-board-list > .obeya-board-card[draggable="true"] .obeya-bc-rank';
+    await p.evaluate((sel) => document.querySelector(sel)?.scrollIntoView({ block: "center" }), rank); await wait(300);
+    const box = await p.evaluate((sel) => { const r = document.querySelector(sel)?.getBoundingClientRect(); return r ? { x: r.x + r.width / 2, y: r.y + r.height / 2 } : null; }, rank);
+    const lifted = () => p.evaluate(() => !!document.querySelector(".obeya-board-card.obeya-armed"));
+    let quick = true, held = false;
+    if (box) {
+      await p.mouse.move(box.x, box.y); await p.mouse.down(); await wait(300);
+      quick = await lifted();
+      await wait(1000);
+      held = await lifted();
+      await p.mouse.up();
+    }
+    check(`${vp.name}: a card lifts only once held for a second`, !!box && !quick && held);
     await ctx.close();
   }
 

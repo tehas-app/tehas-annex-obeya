@@ -284,6 +284,178 @@ scenario("the board: auto release and epics as one", async (p, check) => {
   check("ready to merge shows almost done", !!await p.one("#obeya-sheet .obeya-board-card.obeya-almost, #obeya-sheet .obeya-board-card.obeya-done"));
 });
 
+// The board's parts, and a pointer's presses and drags on them. jsdom has
+// no layout, pointer or drag events: a press is a mouse event of the
+// pointer's type, and a drag carries a stand-in for its data.
+const cols = (p) => p.all("#obeya-sheet .obeya-board-col");
+const col = (p, slot) => cols(p).find((c) => c.querySelector(".obeya-ms-when")?.textContent === slot);
+const cardOf = (p, n) => p.d.querySelector('#obeya-sheet .obeya-board-card[data-obeya-n="' + n + '"]');
+const foldOf = (p, n) => p.d.querySelector('#obeya-sheet details.obeya-bg[data-obeya-epic="' + n + '"]');
+const inCol = (p, slot, n) => !!col(p, slot)?.querySelector('.obeya-board-card[data-obeya-n="' + n + '"]');
+async function openBoard(p) {
+  p.d.getElementById("obeya-milestones").click();
+  await p.press("#obeya-mega .obeya-btn", "Open the Milestones view");
+  return p.until(() => cols(p).length === 3 && p.all("#obeya-sheet .obeya-board-card").length > 5 && p.d.getElementById("obeya-sheet").open);
+}
+const pointer = (p, node, type, x = 10) => node.dispatchEvent(new p.w.MouseEvent(type, { bubbles: true, cancelable: true, button: 0, clientX: x, clientY: 10 }));
+/** Drags `node` to the end of `list`, each event in a task of its own as a browser sends them; false when the drag would not start. */
+async function dragTo(p, node, list) {
+  const data = { effectAllowed: "", dropEffect: "", files: [], setData() {}, getData: () => "" };
+  const ev = (type) => { const e = new p.w.Event(type, { bubbles: true, cancelable: true }); Object.defineProperty(e, "dataTransfer", { value: data }); return e; };
+  const start = ev("dragstart");
+  node.dispatchEvent(start);
+  if (start.defaultPrevented) return false;
+  for (const [at, type] of [[list, "dragover"], [list, "drop"], [node, "dragend"]]) { await p.wait(20); at.dispatchEvent(ev(type)); }
+  return true;
+}
+// Columns as tall as their contents, in a board 1000 px high: a card 70 px,
+// an epic's head 40, anything else 30. Next fits; the backlog does not.
+function tall(p) {
+  const H = p.w.HTMLElement.prototype, list = (e) => e.classList.contains("obeya-board-list");
+  const high = (e) => [...e.children].reduce((h, c) => h + (c.matches(".obeya-board-group")
+    ? 40 + (c.querySelector("details")?.open === false ? 0 : 70 * c.querySelectorAll(".obeya-board-card").length)
+    : c.matches(".obeya-board-card:not(.obeya-done)") ? 70 : 30), 0);
+  Object.defineProperty(H, "scrollHeight", { configurable: true, get() { return list(this) ? high(this) : 0; } });
+  Object.defineProperty(H, "clientHeight", { configurable: true, get() { return list(this) ? 1000 : 0; } });
+}
+
+scenario("prioritize opens Milestones at the ticket", async (p, check) => {
+  await p.goto("/t/452?view=ticket");
+  tall(p);
+  const seen = { scrolled: null, wiggled: null };
+  p.w.Element.prototype.scrollIntoView = function (o) { seen.scrolled = [this, o]; };
+  const animate = p.w.Element.prototype.animate;
+  p.w.Element.prototype.animate = function (k, o) { if (o && o.iterations === 2) seen.wiggled = this; return animate.call(this, k, o); };
+  const prio = await p.find("#obeya-sheet .obeya-t-actions .obeya-btn", "Prioritize");
+  check("a ticket in a release has Prioritize in its actions", !!prio);
+  await p.press("#obeya-sheet .obeya-t-actions .obeya-btn", "Prioritize");
+  check("the whole Milestones view opens, with its address", await p.until(() => p.route() === "/t/452?view=milestones" && cols(p).length === 3));
+  const card = await p.until(() => cardOf(p, 452)?.classList.contains("obeya-found") && cardOf(p, 452));
+  check("the ticket's card is outlined", !!card);
+  check("its folded epic is opened", foldOf(p, 449)?.open === true);
+  check("the other epics of its column stay folded", foldOf(p, 436)?.open === false);
+  // The board may be drawn again meanwhile, so the card is named by its number.
+  check("the card is scrolled to the middle of its column", seen.scrolled?.[0]?.dataset.obeyaN === "452" && seen.scrolled?.[1]?.block === "center");
+  check("its title has focus", await p.until(() => p.d.activeElement === cardOf(p, 452)?.querySelector(".obeya-bc-title")));
+  check("it wiggles twice", await p.until(() => seen.wiggled?.dataset.obeyaN === "452"));
+  check("the outline goes after a moment", await p.until(() => cardOf(p, 452) && !cardOf(p, 452).classList.contains("obeya-found")));
+  p.back();
+  check("back returns to the ticket's view", await p.until(() => p.route() === "/t/452?view=ticket" && !!p.byText("#obeya-sheet .obeya-sheet-sec h3", "Actions")));
+});
+
+scenario("back and forward go through Milestones and lists", async (p, check) => {
+  const sheet = () => p.d.getElementById("obeya-sheet"), list = () => p.d.getElementById("obeya-list");
+  await p.drawn();
+  await openBoard(p);
+  check("the board has its address", p.route() === "/?view=milestones");
+  (await p.until(() => cardOf(p, 455)?.querySelector(".obeya-bc-title"))).click();
+  check("a card opens its ticket's chat", await p.until(() => p.route() === "/t/455" && !sheet().open));
+  p.back();
+  check("back returns to the board", await p.until(() => p.route() === "/?view=milestones" && sheet().open && !!cardOf(p, 455)));
+  p.forward();
+  check("forward opens the ticket's chat again", await p.until(() => p.route() === "/t/455" && !sheet().open));
+  await openBoard(p);
+  await p.until(() => p.route() === "/t/455?view=milestones");
+  await p.press("#obeya-sheet .obeya-btn", "Done");
+  check("Done takes the board out of the address", await p.until(() => p.route() === "/t/455" && !sheet().open));
+  p.back();
+  await p.wait(300);
+  check("so back does not open it again", p.route() === "/t/455" && !sheet().open);
+  p.forward();
+  await p.wait(300);
+  p.d.getElementById("obeya-pins-btn").click();
+  await p.press("#obeya-mega .obeya-btn", "View all chats");
+  const at = await p.until(() => list().open && p.route().startsWith("/t/455?list=chats") && p.all("#obeya-list-body tbody tr").length > 0 && p.route());
+  check("a list opened", !!at);
+  p.all("#obeya-list-body tbody tr").find((r) => r.getAttribute("aria-current") !== "true").click();
+  const to = await p.until(() => !list().open && !/list=/.test(p.route()) && p.route() !== "/t/455" && p.route());
+  check("a row opens its chat", !!to);
+  p.back();
+  check("back returns to the list", await p.until(() => list().open && p.route() === at));
+  p.forward();
+  check("forward opens the chat again", await p.until(() => !list().open && p.route() === to));
+});
+
+scenario("epics fold on the board, and the person's choice holds", async (p, check) => {
+  await p.drawn();
+  tall(p);
+  await openBoard(p);
+  const folds = (slot) => [...(col(p, slot)?.querySelectorAll("details.obeya-bg") || [])];
+  check("each epic is a details whose head is its summary", folds("next").length === 3 && folds("next").every((d) => d.firstElementChild?.matches("summary.obeya-bg-head")));
+  check("a column whose tickets fit shows its epics open", await p.until(() => folds("next").every((d) => d.open)));
+  check("one that needs scrolling starts with them folded", await p.until(() => folds("backlog").length === 6 && folds("backlog").every((d) => !d.open)));
+  const head = foldOf(p, 436).querySelector("summary");
+  check("the head has the epic's id, title and that it ships as one", /#436/.test(head.textContent) && /Weekly report by email/.test(head.textContent) && /ships as one/.test(head.textContent));
+  check("and how many tickets it folds", head.querySelector(".obeya-bg-count")?.textContent === "2 tickets");
+  head.click();
+  foldOf(p, 415).querySelector("summary").click();
+  check("a press on the head opens or folds it", foldOf(p, 436).open && !foldOf(p, 415).open);
+  await p.wait(100);
+  await p.press("#obeya-sheet .obeya-btn", "Done");
+  await p.until(() => !p.d.getElementById("obeya-sheet").open);
+  await openBoard(p);
+  check("the person's choice holds", await p.until(() => foldOf(p, 436)?.open === true && foldOf(p, 415)?.open === false && foldOf(p, 412)?.open === true && foldOf(p, 447)?.open === false));
+});
+
+scenario("a card or an epic drags only after a held press", async (p, check) => {
+  await p.drawn();
+  await openBoard(p);
+  const list = (slot) => col(p, slot).querySelector(".obeya-board-list");
+  // Held for a second, a card arms; moved or let go before that, it does not.
+  const held = cardOf(p, 456), moved = cardOf(p, 457), frozen = cardOf(p, 440);
+  pointer(p, held.querySelector(".obeya-bc-title"), "pointerdown");
+  pointer(p, moved.querySelector(".obeya-bc-rank"), "pointerdown");
+  pointer(p, moved.querySelector(".obeya-bc-rank"), "pointermove", 30);
+  pointer(p, frozen.querySelector(".obeya-bc-rank"), "pointerdown");
+  check("a held card wiggles first", held.classList.contains("obeya-holding") && !held.classList.contains("obeya-armed"));
+  await p.wait(1100);
+  check("then it lifts", held.classList.contains("obeya-armed") && !held.classList.contains("obeya-holding"));
+  check("a press that moved does not arm", !moved.classList.contains("obeya-armed"));
+  check("a frozen card does not arm", !frozen.classList.contains("obeya-armed") && !frozen.classList.contains("obeya-holding"));
+  pointer(p, held.querySelector(".obeya-bc-title"), "pointerup");
+  held.querySelector(".obeya-bc-title").click();
+  await p.wait(300);
+  check("a completed hold is not also a click", p.d.getElementById("obeya-sheet").open && p.route() === "/?view=milestones");
+  // A quick drag does not move; a held one does.
+  pointer(p, cardOf(p, 455).querySelector(".obeya-bc-rank"), "pointerdown");
+  check("a quick drag does not start", !await dragTo(p, cardOf(p, 455), list("next")));
+  await p.quiet();
+  await p.wait(300);
+  check("and nothing moves", inCol(p, "backlog", 455) && !inCol(p, "next", 455));
+  pointer(p, cardOf(p, 455).querySelector(".obeya-bc-rank"), "pointerdown");
+  await p.wait(1100);
+  check("a held card drags", await dragTo(p, cardOf(p, 455), list("next")));
+  check("and moves", await p.until(() => inCol(p, "next", 455) && !inCol(p, "backlog", 455)));
+  // Held by its head, the whole epic drags, and moves as one.
+  await p.quiet();
+  const g = await p.until(() => foldOf(p, 436)?.closest(".obeya-board-group"));
+  pointer(p, g.querySelector("summary b"), "pointerdown");
+  await p.wait(1100);
+  check("an epic held by its head lifts", g.classList.contains("obeya-armed"));
+  check("and drags", await dragTo(p, g, list("next")));
+  check("with all its tickets", await p.until(() => inCol(p, "next", 437) && inCol(p, "next", 451) && !inCol(p, "backlog", 437)));
+});
+
+scenario("a ticket in an epic ships with its epic", async (p, check) => {
+  await p.goto("/t/418?view=ticket");
+  const acts = await p.until(() => p.byText("#obeya-sheet .obeya-sheet-sec", "Actions")?.querySelector(".obeya-t-actions"));
+  check("its view says it ships with its epic", await p.until(() => /Ships with epic #415 in 0\.9/.test(acts.textContent)));
+  check("with no release to choose", !acts.querySelector("select"));
+  await p.goto("/t/455?view=ticket");
+  check("a ticket on its own has its release to choose", !!await p.one('#obeya-sheet .obeya-t-actions select[aria-label="Release of #455"]'));
+  await p.goto("/");
+  await openBoard(p);
+  const card = cardOf(p, 418);
+  check("on the board its card has no release choice", !card.querySelector("select") && card.querySelectorAll(".obeya-bc-ctl .obeya-bc-btn").length === 2);
+  check("a card on its own has one", !!cardOf(p, 455).querySelector('select[aria-label="Release of #455"]'));
+  const sel = foldOf(p, 415).querySelector('summary select[aria-label="Release of epic #415"]');
+  check("the epic's head has the release", !!sel);
+  const to = [...sel.options].find((o) => /^0\.10/.test(o.textContent));
+  sel.value = to.value;
+  sel.dispatchEvent(new p.w.Event("change", { bubbles: true }));
+  check("which moves the whole epic", await p.until(() => [418, 419, 420].every((n) => inCol(p, "backlog", n))));
+});
+
 // ---- Chats ----
 
 scenario("a factory that plans no releases has an empty board, not one that cannot be read", async (p, check) => {

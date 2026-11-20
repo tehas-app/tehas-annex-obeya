@@ -51,7 +51,8 @@ export function events(P) {
     "list:close": () => P.closeList(),
     "list:sort": (x) => { const l = S().list; if (l) { set({ list: { ...l, sort: x.sort, dir: x.dir } }); P.write("replace"); } },
     "list:filter": (x) => { const l = S().list; if (l) { set({ list: { ...l, filter: x.filter.trim() || undefined } }); P.write("replace"); } },
-    "list:open": (x) => { set({ list: null }); if (x.cid) P.openChat(x.cid, x.seq || null, "replace"); else P.openTicket(x.n, null, "replace"); P.write("replace"); },
+    // Leaving a list by a row keeps the list's address in the history, for back.
+    "list:open": (x) => { set({ list: null }); if (x.cid) P.openChat(x.cid, x.seq || null); else P.openTicket(x.n); },
     "search:fold": () => { if (!S().folded) { set({ folded: true }); P.write("replace"); } },
     "search:open-at": (x) => { P.clearSearch(); P.openChat(x.cid, x.seq); },
     "search:list": (x) => { const q = S().q; P.clearSearch(); P.openList({ kind: "search", in: x.in }, q); },

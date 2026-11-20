@@ -3,7 +3,8 @@ import { Errored, Loading, createEffect, html, isPending, latest, untrack } from
 import { usePage } from "./obeya-page.state.js";
 import { view } from "./obeya-data.render.js";
 import { viewOf } from "./obeya-answers.js";
-import { foot, frozen, head, icon, line, md, num, part as memo, press, pressing, skeleton, useModel, viewOn } from "./obeya-parts.render.js";
+import { epicId, foot, frozen, head, icon, line, md, num, part as memo, press, pressing, skeleton, useModel, viewOn } from "./obeya-parts.render.js";
+import { PRIO, prioritize } from "./obeya-prioritize.js";
 import { busy } from "./obeya-kit.js";
 import { DOWN } from "./obeya-text.js";
 import { model } from "./obeya-ticket.model.js";
@@ -76,11 +77,12 @@ export const mount = viewOn((props, ctx, host) => {
         (x.question || []).map((/** @type {any} */ q) => btn("obeya-btn obeya-primary", q.label, pressing(() => emit("act", { n: x.n, action: { kind: "answer", choice: q.label } })), { disabled: !!q.why, busy: q.busy, title: q.why })),
         x.pr ? out(x.pr, "obeya-btn obeya-primary", "Open the pull request") : null,
         x.tryIt ? out(x.tryIt.url, "obeya-btn obeya-try", "Try it") : null,
-        x.frozen ? frozen(x.n, x.frozen, "in its chat") : x.release ? html`<label class="obeya-t-rel-l">Release <select class="obeya-t-rel" aria-label=${"Release of #" + x.n}
+        x.inRelease ? html`<button class="obeya-btn obeya-prio-btn" type="button" onClick=${press(() => prioritize(x.n))}>${icon(PRIO)}Prioritize</button>` : null,
+        x.frozen ? frozen(x.n, x.frozen, "in its chat") : x.release && x.ships ? html`<span class="obeya-t-rel-l">Ships with epic ${epicId(x.ships.epic)}${" in " + x.ships.in}</span>` : x.release ? html`<label class="obeya-t-rel-l">Release <select class="obeya-t-rel" aria-label=${"Release of #" + x.n}
           onChange=${(/** @type {Event} */ e) => emit("move", { n: x.n, to: /** @type {HTMLSelectElement} */ (e.currentTarget).value })}>${x.releases.map((/** @type {any} */ r) =>
             html`<option value=${r.slot} selected=${r.slot === x.release}>${r.label}</option>`)}</select></label>` : null,
       ];
-      const empty = !x.actions.length && !(x.question || []).length && !x.pr && !x.tryIt && !x.frozen && !x.release;
+      const empty = !x.actions.length && !(x.question || []).length && !x.pr && !x.tryIt && !x.inRelease && !x.frozen && !x.release;
       return html`<div class="obeya-t-actions obeya-in-sheet">${row}${empty ? html`<p class="obeya-no-comments">Nothing to do here right now.</p>` : null}</div>`;
     })());
     const gh = out(x.url, "obeya-gh", [icon(OUT), "Open issue #" + x.n]);
