@@ -44,8 +44,11 @@ the kit is repinned.
   `landed()` are gone; `obeya-acts.js` is `obeya-acts.render.js`, since
   it imports Solid's `action`. Left for the owner in B21: the chat in
   view and search stay one-shot reads (the kit's press as a GET), a live
-  `tickets` event reads `/tickets` again, and the stream's 401 has no
-  server sentence.
+  `tickets` event reads `/tickets` again and a ticket press its view, a
+  4xx on the stream is asked once more for its sentence, and the stream
+  waits 1 s after the server ends it. Asks of the tehas kit, the owner's
+  call: a promise-returning refresh, a stop rule and the answer's body
+  for a stream, and a way to seed a feed from a press's answer.
 - tehas-obeya#13 is fixed on this branch (B23): a factory that plans no
   releases shows industry's sentence on the board and in the Milestones
   menu, not "Cannot read the factory now". The server passes industry's

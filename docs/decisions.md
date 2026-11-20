@@ -474,10 +474,12 @@ gives the reason for each.
   and each ticket's view are kit feeds (`obeya-data.render.js`), one per
   address with the same options wherever they are read, so each address
   has one source. They live as long as the page, under its owner, so the
-  controller can ask one again after a press. A status that means "cannot
-  be read now" (502, and 404 for a view) or "nothing" (B23) is data
-  through the feed's `accept`, so a view says so in place and the rest of
-  the page goes on. The islands draw inside `<Loading>`, where the
+  controller can ask one again after a press. Every status that is not
+  2xx is data through the feed's `accept`, as the page read it before:
+  "cannot be read now" with the server's sentence, or "nothing" (B23), so
+  a view says so in place and the rest of the page goes on. Only a
+  request that could not be made at all throws, and a ticket's view has
+  a boundary of its own for that. The islands draw inside `<Loading>`, where the
   server's HTML stands until the feeds they read have answered, inside
   `<Errored>`, which says the factory cannot be read now and asks again.
   A ticket's view is read under a boundary of its own for each ticket, in
@@ -501,10 +503,24 @@ gives the reason for each.
   made with the kit's press as a GET and kept in the page store, since
   the live stream changes the chat line by line; the tickets a live
   `tickets` event carries are read again from `/tickets`, one request
-  more, since a feed takes no pushed data; a 401 on the live stream asks
-  for a sign-in without the server's sentence, and another 4xx there is
-  tried again with the kit's backoff, where the old client stopped and
-  said why.
+  more, since a feed takes no pushed data, and a press on a ticket reads
+  its view again rather than taking the one the press answered, one GET
+  more for the same reason; the kit's requests are sent with `cache:
+  "no-store"`, so the browser adds `Cache-Control: no-cache` and `Pragma:
+  no-cache` to each; when the server ends the live stream, the kit waits
+  its first backoff, 1 s, before it connects again, where the old client
+  connected at once. A 4xx on the live stream closes it, where the kit
+  would try again: Obeya asks `/live` once more for the server's sentence
+  (the kit's stream keeps no body) and asks for a sign-in on a 401 or
+  says the sentence otherwise, as the old client did. A stop rule and the
+  answer's body in the kit's stream are the tehas owner's to add.
+  `/state`, and a feed asked again after a press or a live event, are
+  heard on each answer, the same as the last or not, failed or timed
+  out: a feed keeps its value when the answer has not changed, so each
+  waits for the answer's `meta()` or `error()` to be new
+  (`obeya-data.render.js`, `again` and `each`, with node tests). A
+  promise-returning refresh in the kit would say this more plainly; that
+  too is the tehas owner's call.
 - B22. Branch solid-ui: scripts are served by plain names, `no-cache`,
   with no ETag and no gzip, since the policy forbids the inline import map
   that let hashed names work. Only stylesheets are hashed and immutable.
