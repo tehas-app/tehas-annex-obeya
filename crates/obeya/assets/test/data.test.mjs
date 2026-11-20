@@ -1,0 +1,90 @@
+// The page's sources on the tehas kit (obeya-data.render.js), against a
+// stand-in fetch: what reaches the controller when /state answers, when a
+// feed is asked again, a press and the live stream. The library reads the
+// document when it loads, so a bare one stands in for it.
+import { test, beforeEach } from "node:test";
+import assert from "node:assert/strict";
+
+globalThis.document = /** @type {any} */ ({ createTreeWalker: () => ({}), createElement: () => ({ content: { textContent: "" }, innerHTML: "" }) });
+
+const { again, each, person, tickets } = await import("../obeya-data.render.js");
+const { resetPage } = await import("../kit/state.js");
+const { DOWN } = await import("../obeya-text.js");
+
+/** @type {Record<string, (init: any) => Response | Promise<Response>>} */
+let routes = {};
+let asked = 0;
+globalThis.fetch = /** @type {any} */ (async (/** @type {string} */ url, /** @type {any} */ init) => {
+  asked++;
+  await new Promise((r) => setTimeout(r, 2));
+  const path = url.replace(/^\/api\/f\/[^/]*/, "");
+  const fn = routes[path];
+  if (!fn) throw new TypeError("no route " + path);
+  return fn(init);
+});
+const json = (status, body) => () => new Response(JSON.stringify(body), { status });
+const settle = (ms = 30) => new Promise((r) => setTimeout(r, ms));
+
+beforeEach(() => { resetPage(); routes = {}; asked = 0; });
+
+test("/state asked again is heard even when it answers the same (a sign-in partway through)", async () => {
+  routes["/state"] = json(200, { login: "ada", chats: [] });
+  /** @type {string[]} */
+  const heard = [];
+  const stop = each((b) => { heard.push("took " + b.login); }, (why) => { heard.push("failed " + why); });
+  await settle();
+  person().refresh();
+  await settle();
+  assert.deepEqual(heard, ["took ada", "took ada"]);
+  stop();
+});
+
+test("/state that fails says why, and a 401 is left to the sign-in", async () => {
+  routes["/state"] = json(401, { error: "Sign in." });
+  /** @type {string[]} */
+  const heard = [];
+  const stop = each(() => { heard.push("took"); }, (why) => { heard.push(why); });
+  await settle();
+  assert.deepEqual(heard, []);
+  routes["/state"] = json(500, { error: "The store could not be read." });
+  person().refresh();
+  await settle();
+  routes["/state"] = () => { throw new TypeError("offline"); };
+  person().refresh();
+  await settle();
+  assert.equal(heard[0], "The store could not be read.");
+  assert.equal(heard[1], DOWN);
+  stop();
+});
+
+test("a feed asked again resolves once that answer lands, failed or not", async () => {
+  routes["/tickets"] = json(200, { tickets: [] });
+  const stop = each(() => {}, () => {});
+  tickets();
+  await settle();
+  routes["/tickets"] = () => { throw new TypeError("offline"); };
+  let done = false;
+  again(tickets()).then(() => { done = true; });
+  await settle();
+  assert.equal(done, true, "resolved after a network failure");
+  // A poll already out: the answer asked for is the one after it.
+  routes["/tickets"] = () => new Promise((r) => setTimeout(() => r(new Response(JSON.stringify({ tickets: [] }), { status: 200 })), 20));
+  tickets().refresh();
+  await settle(5);
+  const n = asked;
+  done = false;
+  again(tickets()).then(() => { done = true; });
+  await settle(35);
+  assert.equal(done, false, "not on the older answer");
+  await settle(40);
+  assert.equal(done, true);
+  assert.equal(asked, n + 1);
+  stop();
+});
+
+test("a status that is not 2xx is shown in place for tickets, never thrown", async () => {
+  routes["/tickets"] = json(403, { error: "Your account cannot read this factory's repository." });
+  const t = tickets();
+  await settle();
+  assert.deepEqual(t.data(), { down: true, error: "Your account cannot read this factory's repository." });
+});

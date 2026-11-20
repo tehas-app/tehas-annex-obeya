@@ -3,7 +3,7 @@
 // data, so a view says so in place.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { RELEASES, TICKETS, VIEW, factory, noReleases, unreadable, viewOf, why } from "../obeya-answers.js";
+import { RELEASES, STATE, TICKETS, VIEW, factory, noReleases, unreadable, viewOf, why } from "../obeya-answers.js";
 import { DOWN } from "../obeya-text.js";
 
 const NONE = "This factory plans no releases.";
@@ -35,4 +35,17 @@ test("a ticket's view, or nothing to show when it cannot be read", () => {
   assert.equal(why({ error: "Said." }), "Said.");
   assert.equal(why(null), DOWN);
   assert.equal(unreadable("").down, true);
+});
+
+test("every status that is not 2xx is shown in place, as the page did before the feeds", () => {
+  const no = JSON.stringify({ error: "Your account cannot read this factory's repository." });
+  for (const status of [400, 401, 403, 500, 502, 503, 599]) {
+    assert.equal(factory(TICKETS[status](no), null).readable, false, "tickets " + status);
+    assert.equal(VIEW[status](no).down, true, "view " + status);
+  }
+  assert.equal(factory(null, RELEASES[403](no)).releasesError, DOWN);
+  for (const status of [200, 204, 399, 600]) assert.equal(Object.hasOwn(TICKETS, status), false);
+  // /state: the server's sentence, and a 401 left to the sign-in.
+  assert.deepEqual(STATE[500](JSON.stringify({ error: "The store could not be read." })), { down: true, error: "The store could not be read." });
+  assert.deepEqual(STATE[401](""), { down: true, signIn: true });
 });

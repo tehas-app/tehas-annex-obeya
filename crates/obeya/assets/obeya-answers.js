@@ -24,12 +24,22 @@ export function noReleases(text) {
   return b && b.planned === false ? { none: why(b) } : unreadable(text);
 }
 
+/**
+ * Every status from 400 to 599, each read by `fn`: what does not answer
+ * 2xx is shown in place, as the page did before the feeds, never thrown
+ * into an island. A 401 asks for a sign-in all the same (the feed's meta).
+ * @param {(text: string) => any} fn
+ */
+const failing = (fn) => Object.fromEntries(Array.from({ length: 200 }, (_, i) => [400 + i, fn]));
+
+/** The statuses of /state that are data: a 401 is a sign-in, the rest the server's sentence. */
+export const STATE = { ...failing(unreadable), 401: () => ({ down: true, signIn: true }) };
 /** The statuses of /tickets that are data. */
-export const TICKETS = { 502: unreadable };
+export const TICKETS = failing(unreadable);
 /** The statuses of /releases that are data. */
-export const RELEASES = { 404: noReleases, 502: unreadable };
+export const RELEASES = { ...failing(unreadable), 404: noReleases };
 /** The statuses of a ticket's view that are data. */
-export const VIEW = { 404: unreadable, 502: unreadable };
+export const VIEW = failing(unreadable);
 
 /**
  * What the models take from the answers of /tickets and /releases:

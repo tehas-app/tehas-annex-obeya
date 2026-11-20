@@ -3,12 +3,12 @@
 // read, the live stream, and the requests a press makes. The feeds live as
 // long as the page, under its owner (kit/state.js), so the page can ask one
 // again after a press; the islands read them under <Loading> and <Errored>.
-import { createEffect, createOptimisticStore, createRoot, flush, isPending, untrack } from "./kit/vendor/solid.js";
+import { createEffect, createOptimisticStore, createRoot, flush, untrack } from "./kit/vendor/solid.js";
 import { feed } from "./kit/feed.js";
 import { stream } from "./kit/stream.js";
 import { press } from "./kit/press.js";
 import { shared } from "./kit/state.js";
-import { RELEASES, TICKETS, VIEW, why } from "./obeya-answers.js";
+import { RELEASES, STATE, TICKETS, VIEW, why } from "./obeya-answers.js";
 import { DOWN } from "./obeya-text.js";
 import { usePage } from "./obeya-page.state.js";
 
@@ -34,7 +34,7 @@ const source = (path, accept) => shared("obeya:" + path, () => {
 });
 
 /** The person's state: their chats, pins, anchors, needs and commands. */
-export const person = () => source("/state");
+export const person = () => source("/state", STATE);
 /** The factory's open tickets. */
 export const tickets = () => source("/tickets", TICKETS);
 /** The current release, the next one and the backlog. */
@@ -63,20 +63,27 @@ export function peek(f) {
   try { return untrack(() => f.data()); } catch (_) { return null; }
 }
 
+/** What is new with each answer of `f`: meta() with each that came, error() with each that did not. @param {Feed} f */
+const mark = (f) => ({ m: f.meta(), e: f.error() });
+
 /**
- * Asks `f` again and resolves once its answer has landed, whether or not
- * it changed anything.
+ * Asks `f` again and resolves once that answer has landed, whether it
+ * changed anything, failed or timed out. A poll already out is followed
+ * by the one asked for before the feed settles (feed.js), so it is that
+ * one's answer that resolves it.
  * @param {Feed} f @returns {Promise<void>}
  */
 export function again(f) {
-  const was = untrack(() => f.meta());
+  /** @type {{ m: any, e: any } | null} */
+  let was = null;
+  try { was = untrack(() => mark(f)); } catch (_) { /* no answer yet */ }
   f.refresh();
   return new Promise((done) => {
     createRoot((dispose) => {
-      createEffect(() => f.meta() !== was && !isPending(() => f.data()), (landed) => {
-        if (!landed) return;
-        dispose();
-        done();
+      const land = () => { dispose(); done(); };
+      createEffect(() => mark(f), {
+        effect: (now) => { if (!was || now.m !== was.m || now.e !== was.e) land(); },
+        error: () => { land(); },
       });
     });
   });
@@ -130,12 +137,18 @@ export function live(on, out) {
 export const follow = (read, fn) => createRoot((dispose) => { createEffect(read, fn); return dispose; });
 
 /**
- * The person's state, each time /state answers, into `took`; a first answer
- * that fails into `failed`.
- * @param {(b: any) => void} took @param {(e: any) => void} failed
+ * The person's state into `took` each time /state answers 200, the same
+ * as before or not, so a sign-in that asks again is always heard. An
+ * answer that failed goes into `failed` with its sentence; a 401 into
+ * neither, since it asks for a sign-in.
+ * @param {(b: any) => void} took @param {(why: string) => void} failed
  */
 export const each = (took, failed) => createRoot((dispose) => {
-  createEffect(() => person().data(), { effect: (b) => took(b), error: (e) => failed(e) });
+  const f = person();
+  createEffect(() => ({ b: f.data(), ...mark(f) }), {
+    effect: ({ b, e }) => { if (e) failed(DOWN); else if (b.signIn) return; else if (b.down) failed(b.error); else took(b); },
+    error: () => { failed(DOWN); },
+  });
   return dispose;
 });
 

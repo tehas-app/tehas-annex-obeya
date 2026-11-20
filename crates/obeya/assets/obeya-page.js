@@ -10,7 +10,7 @@
 import { button, el, face, use } from "./obeya-kit.js";
 import { again, api as apiOf, call, each, follow, land, live, onSignIn, peek, person, releases, said, tickets, view, when } from "./obeya-data.render.js";
 import { CHAT_ID, at, href, order } from "./obeya-route.js";
-import { DOWN, chatTitle } from "./obeya-text.js";
+import { chatTitle } from "./obeya-text.js";
 import { usePage } from "./obeya-page.state.js";
 import "./obeya-topbar.js";
 import "./obeya-side.js";
@@ -494,7 +494,7 @@ function start({ window: w, document: d }) {
     await apply(at(w.location, base));
     startLive();
   }
-  roots.push(each((b) => page.actions.took(b), (e) => { if (e && e.status !== 401) set({ phase: "down", error: DOWN }); }));
+  roots.push(each((b) => page.actions.took(b), (why) => set({ phase: "down", error: why })));
   if (w.self !== w.top) {
     const card = el("div", "obeya-signed-out"), inner = el("div"), a = el("a", "obeya-btn obeya-primary", "Open in a full page");
     a.href = w.location.href;

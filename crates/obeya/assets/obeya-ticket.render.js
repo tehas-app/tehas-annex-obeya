@@ -1,5 +1,5 @@
 // Draws the ticket view: placeholders first, then its sections.
-import { Loading, createEffect, html, isPending, latest, untrack } from "./kit/vendor/solid.js";
+import { Errored, Loading, createEffect, html, isPending, latest, untrack } from "./kit/vendor/solid.js";
 import { usePage } from "./obeya-page.state.js";
 import { view } from "./obeya-data.render.js";
 import { viewOf } from "./obeya-answers.js";
@@ -96,7 +96,8 @@ export const mount = viewOn((props, ctx, host) => {
   };
   /**
    * Ticket `n` with industry's view of it, under a boundary of its own for
-   * each ticket: placeholders until its view is read.
+   * each ticket: placeholders until its view is read, and a view that
+   * could not be asked at all is one that cannot be read now.
    * @param {number} n
    */
   const one = (n) => {
@@ -105,7 +106,7 @@ export const mount = viewOn((props, ctx, host) => {
     createEffect(() => isPending(() => v.data()), (busy) => { host.setAttribute("aria-busy", String(busy)); });
     const mv = useModel((s, p, now) => model({ ...s, ...viewOf(latest(() => v.data()), n) }, p, now), props);
     const title = () => { const c = page.state.cur.chat; return (c && c.title) || "#" + n; };
-    return html`<${Loading} fallback=${() => draw({ open: true, n, epic: false, title: title(), loading: true, down: false })}>${() => draw(mv())}<//>`;
+    return html`<${Errored} fallback=${() => { const dm = useModel((s, p, now) => model({ ...s, view: null, down: true }, p, now), props); return () => draw(dm()); }}><${Loading} fallback=${() => draw({ open: true, n, epic: false, title: title(), loading: true, down: false })}>${() => draw(mv())}<//><//>`;
   };
   return html`${() => { const n = which(); return untrack(() => (n ? one(n) : html`${() => draw(m())}`)); }}`;
 });

@@ -188,6 +188,17 @@ try {
   const after = await get("/api/f/acme-web/state");
   const said = await after.json();
   check("after it the page's calls ask for a sign-in", after.status === 401 && said.sign_in === true);
+
+  // Signed in again partway through: /state answers as it did before the
+  // session ended, and the page still comes back.
+  check("the open page asks for a sign-in once its session ends", !!(await until(() => signInButton())));
+  opened = null;
+  signInButton().click();
+  await until(() => opened);
+  challenge = new URL(opened.url).searchParams.get("challenge");
+  post(landing, popup, { code: "code-1" });
+  check("signed in again, the page comes back with the same state", !!(await until(() => seen.take.length === 2 && !d().querySelector(".obeya-signed-out")
+    && d().body.getAttribute("aria-busy") === "false" && /, @alice\.$/.test(d().querySelector(".obeya-hello h1")?.textContent || ""))));
   check("nothing went wrong on the page", errors.length === 0);
   for (const e of errors) console.log("       page error: " + e);
 } catch (e) {
