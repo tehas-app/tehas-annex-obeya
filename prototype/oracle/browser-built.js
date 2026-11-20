@@ -231,6 +231,51 @@ for (const vp of VIEWPORTS) {
     await ctx.close();
   }
 
+  // The chat's head and, on a wide screen, the logbook column: what jsdom
+  // does not lay out. The column folds into the chat's corner and comes
+  // back, a reload keeps it put away, and the side's handle resizes it by
+  // keyboard.
+  {
+    const { ctx, p } = await open(vp);
+    await p.goto(base + "/t/427"); await wait(SETTLE);
+    const head = await p.evaluate(() => {
+      const t = /** @type {HTMLElement} */ (document.querySelector("#obeya-topic .obeya-topic-title")), fs = parseFloat(getComputedStyle(t).fontSize);
+      const tag = document.querySelector("#obeya-topic .obeya-tag.obeya-k-ticket"), who = document.querySelector("#obeya-topic .obeya-chat-who");
+      return { fs, tag: !!tag && getComputedStyle(tag).display, who: !!who && getComputedStyle(who).display };
+    });
+    check(`${vp.name}: the chat's title is 20 to 26 px, with no Ticket tag and no chat id (${JSON.stringify(head)})`, head.fs >= 20 && head.fs <= 26 && head.tag === "none" && head.who === "none");
+    if (vp.width >= 1200) {
+      const cols = () => p.evaluate(() => {
+        const log = /** @type {HTMLElement} */ (document.getElementById("obeya-log")).getBoundingClientRect(), chat = /** @type {HTMLElement} */ (document.querySelector(".obeya-chat")).getBoundingClientRect();
+        const named = [...document.querySelectorAll("#obeya-progress .obeya-sn b")].filter((b) => getComputedStyle(b).visibility === "visible").map((b) => b.textContent);
+        const show = document.querySelector("#obeya-topic .obeya-log-show");
+        return { log: Math.round(log.width), right: Math.round(log.right), chat: Math.round(chat.width), named, more: document.querySelector("#obeya-log .obeya-log-more")?.textContent || "",
+          show: show ? Math.round(show.getBoundingClientRect().width) : 0, ghosts: document.querySelectorAll(".obeya-log-ghost").length, kept: localStorage.getItem("obeya-log-hidden") };
+      });
+      const shown = await cols();
+      check(`${vp.name}: a filed ticket's chat has its logbook at the right edge (${JSON.stringify(shown)})`, shown.log >= 280 && shown.right <= vp.width - 20 && shown.right >= vp.width - 30);
+      check(`${vp.name}: beside it the tracker names only the stage the ticket is at (${shown.named.join(", ")})`, shown.named.length === 1);
+      check(`${vp.name}: a long text with comments below is held, with a press to read it all`, shown.more === "Show the whole ticket");
+      await p.click("#obeya-log .obeya-log-hide"); await wait(1400);
+      const hidden = await cols();
+      check(`${vp.name}: put away, it folds into the chat's corner and the chat widens (${JSON.stringify(hidden)})`, hidden.log === 0 && hidden.show > 0 && hidden.chat > shown.chat + 200 && hidden.ghosts === 0 && hidden.kept === "1");
+      await p.reload(); await wait(SETTLE);
+      const again = await cols();
+      check(`${vp.name}: a reload keeps it put away`, again.log === 0 && again.show > 0);
+      await p.click("#obeya-topic .obeya-log-show"); await wait(1000);
+      const back = await cols();
+      check(`${vp.name}: brought back, the chat narrows again (${JSON.stringify(back)})`, back.log === shown.log && back.chat === shown.chat && back.show === 0 && back.kept === null);
+      const side = () => p.evaluate(() => Math.round(/** @type {HTMLElement} */ (document.getElementById("obeya-side")).getBoundingClientRect().width));
+      const was = await side();
+      await p.focus("#obeya-grip-side"); await p.keyboard.press("ArrowRight"); await p.keyboard.press("Shift+ArrowRight"); await wait(200);
+      const now = await side();
+      await p.dblclick("#obeya-grip-side"); await wait(200);
+      const reset = await side();
+      check(`${vp.name}: the side's handle widens it by keyboard, and a double click puts it back (${was}, ${now}, ${reset})`, now === was + 80 && reset === was);
+    }
+    await ctx.close();
+  }
+
   // Back and forward: a chat opened from the list, and the ticket view over a chat.
   {
     const { ctx, p } = await open(vp);

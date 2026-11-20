@@ -164,6 +164,63 @@ scenario("a point agreed in the chat is added to the ticket's text by a press", 
   check("and no press is offered", !p.all(".obeya-choice").some((b) => b.textContent.includes("Add to the ticket")));
 });
 
+// ---- The chat's head and the logbook ----
+
+scenario("the chat's head: the title on top, its presses in the corner", async (p, check) => {
+  await p.goto("/t/427");
+  const open = await p.one("#obeya-topic .obeya-topic-top > h2.obeya-topic-title > .obeya-topic-open");
+  check("the title is the press that opens the ticket", !!open && open.title === "Open the ticket" && open.textContent.replace(/\s+/g, " ").trim() === "#427 Wizard keeps answers across a reload");
+  check("the ticket's id leads it", !!open && open.querySelector(".obeya-num")?.textContent === "#427");
+  check("no View ticket label", !p.d.querySelector("#obeya-topic .obeya-view"));
+  const names = p.all("#obeya-topic .obeya-topic-top > .obeya-act").map((b) => b.title).join("|");
+  check("Prioritize, pin and remove in the corner, named on hover (" + names + ")", /^Prioritize #427 in Milestones\|(Pin to top|Unpin)\|Remove chat$/.test(names));
+  check("the chat's id stays for mentions", !!p.d.querySelector("#obeya-topic .obeya-chat-who"));
+  await p.goto("/t/421");
+  const epic = await p.one('#obeya-topic .obeya-topic-title > .obeya-topic-open[title="Open the epic"]');
+  check("an epic's title wears its marker", !!epic && !!epic.querySelector(".obeya-epic-id") && /Dark mode/.test(epic.textContent));
+  check("an epic is not prioritized on its own", !p.d.querySelector("#obeya-topic .obeya-prio"));
+});
+
+scenario("the logbook: a filed ticket's issue beside its chat", async (p, check) => {
+  await p.goto("/t/427");
+  const log = await p.until(() => p.d.querySelector("#obeya-log .obeya-log-tl") && p.d.getElementById("obeya-log"));
+  check("the page makes room for it", p.d.querySelector(".obeya-page").classList.contains("obeya-has-log"));
+  const h = log && log.querySelector(".obeya-log-head h2");
+  check("headed Logbook, with the tracker's mark", !!h && h.textContent.trim() === "Logbook" && !!h.querySelector("svg.obeya-log-mark"));
+  const a = log && log.querySelector(".obeya-log-head a.obeya-gh");
+  check("a link opens the issue", !!a && a.textContent.trim() === "Open issue #427" && /\/issues\/427$/.test(a.href) && a.target === "_blank");
+  check("a press hides it", !!log && !!log.querySelector('.obeya-log-head .obeya-log-hide[aria-label="Hide the logbook"]'));
+  const meta = log && log.querySelector(".obeya-log-meta");
+  check("the issue's state and who opened it", !!meta && !!meta.querySelector(".obeya-pill") && / opened this/.test(meta.textContent));
+  check("the issue's text as a document", !!log && /reload/.test(log.querySelector(".obeya-log-text")?.textContent || ""));
+  const evs = log ? [...log.querySelectorAll(".obeya-log-tl > .obeya-log-ev")] : [];
+  check("its comments in order on a timeline", evs.length === 2 && /Plan agreed/.test(evs[0].textContent) && / commented /.test(evs[1].querySelector(".obeya-log-ev-head").textContent));
+  await p.goto("/");
+  await p.one(".obeya-hello h1");
+  check("a new chat has none", !p.d.querySelector(".obeya-page").classList.contains("obeya-has-log") && !p.d.querySelector("#obeya-log .obeya-log-head"));
+});
+
+scenario("the logbook folds into the chat's corner and comes back", async (p, check) => {
+  await p.goto("/t/427");
+  await p.press("#obeya-log .obeya-log-hide");
+  check("put away, the chat has the room", await p.until(() => !p.d.querySelector(".obeya-page").classList.contains("obeya-has-log")));
+  const show = await p.one('#obeya-topic .obeya-topic-top > .obeya-log-show[title="Show the logbook"]');
+  check("a press with the tracker's mark leads the corner", !!show && !!show.querySelector("svg.obeya-log-mark") && show === p.d.querySelector("#obeya-topic .obeya-topic-top > .obeya-act"));
+  check("this browser keeps the choice", p.w.localStorage.getItem("obeya-log-hidden") === "1");
+  await p.press("#obeya-topic .obeya-log-show");
+  check("brought back", !!await p.until(() => p.d.querySelector(".obeya-page").classList.contains("obeya-has-log") && p.d.querySelector("#obeya-log .obeya-log-head")));
+  check("the press leaves the corner", !p.d.querySelector("#obeya-topic .obeya-log-show"));
+  check("and this browser forgets the choice", p.w.localStorage.getItem("obeya-log-hidden") === null);
+});
+
+scenario("the tracker in a chat keeps the name of the stage the ticket is at", async (p, check) => {
+  await p.goto("/t/427");
+  const line = await p.one("#obeya-progress .obeya-progress-in.obeya-compact .obeya-line");
+  const at = line ? [...line.querySelectorAll(".obeya-sn")].filter((x) => /\bobeya-(now|wait|stop)\b/.test(x.className)) : [];
+  check("one stage is where the ticket is, and named", at.length === 1 && !!at[0].querySelector("b").textContent.trim());
+  check("the others are there to be hidden when narrow", !!line && line.querySelectorAll(".obeya-sn").length === 6);
+});
+
 // One wait for the sample news serves both: it moves #427 to ready to merge
 // with no preview, and #440, whose preview is up.
 scenario("the news: comments wait for the work, and a ticket ready to merge says to try it", async (p, check) => {

@@ -118,27 +118,43 @@
 # Raised for the kit of the signed tehas v1.1.0: its stream caps every
 # wait and takes broken. The first view and the total by 647 bytes of
 # script, all of it the kit's stream.js.
+# Raised again, for the owner to confirm, for the chat's head and the
+# logbook column of the prototype (decision D1): the title on its own line
+# with its id, Pin, Remove, Prioritize and the logbook's press as icons in
+# the corner, the tracker naming only the current stage when narrow, and
+# the grid and handles of the columns. The first view by 3827 bytes of
+# script and 5417 of style: the head is drawn there, and the column's frame
+# and the handles are laid out there, so a ticket's chat opened by its
+# address does not shift once the logbook loads. The total by 20224 and
+# 9260. New lines: the logbook (log, an island with its stylesheet), the
+# handles and the folding (columns, loaded once the first view is drawn)
+# and Prioritize (a placeholder until the board's port). The island chat
+# by 1372.
 library solid 123689
-page obeya 160737 48153
-total obeya 257415 80433
+page obeya 164564 53570
+total obeya 277639 89693
 lazy account 4174
 lazy acts 24267
 lazy board 22303
+lazy columns 8828
 lazy commands 5087
 lazy dock 9928
 lazy draft 5295
 lazy list 15788
+lazy log 11180
 lazy mega 15206
+lazy prioritize 232
 lazy search 7885
 lazy signin 5062
 lazy ticket 19641
 island account 2630
 island board 14353
-island chat 19318
+island chat 20690
 island commands 3494
 island composer 10461
 island dock 3175
 island list 10498
+island log 7337
 island mega 9376
 island search 5117
 island side 7638

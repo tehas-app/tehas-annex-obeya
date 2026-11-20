@@ -36,23 +36,35 @@ export const mount = viewOn((props, ctx, host) => {
   const hello = (h) => html`<div class="obeya-hello">${face("obeya-hello-face")}<h1>${h.greet + ", "}<span class="obeya-mention">${"@" + h.login}</span><span class="obeya-period">.</span></h1><p>${h.says}</p>
     <div class="obeya-starts">${STARTS.map(([cls, ic, title, sub]) => html`<button class=${"obeya-start " + cls} type="button" onClick=${press(() => emit("start", { text: title || h.release }))}><span class="obeya-ic">${icon(ic)}</span><b>${title || h.release}</b><small>${sub}</small></button>`)}</div></div>`;
 
-  /** The header: what the chat is about, the helper's name and id to copy, and the chat's presses. @param {any} t @param {string} mode */
+  /**
+   * The header: the title on its own line, the filed ticket's id leading
+   * it, and the chat's presses as icons in the window's corner; under it
+   * the chat's kind, and the helper's name and id to copy.
+   * @param {any} t @param {string} mode
+   */
   const topic = (t, mode) => {
-    if (!t) return html`<div class="obeya-topic-what"><span class="obeya-tag obeya-k-wizard">New</span><b>${mode === "missing" ? "This chat is not here" : "New chat"}</b></div>`;
+    if (!t) {
+      return [html`<div class="obeya-topic-top"><h2 class="obeya-topic-title">${mode === "missing" ? "This chat is not here" : "New chat"}</h2></div>`,
+        html`<div class="obeya-topic-what">${mode === "missing" ? null : html`<span class="obeya-tag obeya-k-wizard">New</span>`}</div>`];
+    }
     const what = t.kind === "wizard"
-      ? [html`<span class="obeya-tag obeya-k-wizard">New</span>`, html`<b>${t.title}</b>`, html`<small>${t.when}</small>`]
-      : [html`<span class=${"obeya-tag obeya-k-" + t.kind}>${t.kind === "epic" ? "Epic" : "Ticket"}</span>`, num(t.n, t.kind === "epic", "obeya-num"), html`<b>${t.title}</b>`];
+      ? [html`<span class="obeya-tag obeya-k-wizard">New</span>`, html`<small>${t.when}</small>`]
+      : html`<span class=${"obeya-tag obeya-k-" + t.kind}>${t.kind === "epic" ? "Epic" : "Ticket"}</span>`;
+    const title = [t.n ? [num(t.n, t.epic, "obeya-num"), " "] : null, t.title];
     const ref = t.helper + "#" + t.cid;
+    /** A press in the corner, named on hover. @param {string} cls @param {string} label @param {string} svg @param {() => void} fn @param {string} [name] */
+    const corner = (cls, label, svg, fn, name = label) => html`<button class=${"obeya-act " + cls} type="button" title=${name} aria-label=${label} onClick=${press(fn)}>${icon(svg)}</button>`;
     return [
-      t.open
-        ? html`<button class="obeya-topic-open" type="button" title="Open the whole ticket" onClick=${press(() => emit("view-ticket"))}>${what}<span class="obeya-view">${t.label}</span></button>`
-        : html`<div class="obeya-topic-what">${what}</div>`,
-      html`<button class="obeya-chat-who" type="button" title="Copy this chat's id, to mention it in another chat" onClick=${press(async () => emit("copied", { ref, ok: await copy(ref) }))}><span class="obeya-cw-bot">${t.helper}</span><span class="obeya-cw-id">${"#" + t.cid}</span></button>`,
-      t.own ? [
-        html`<button class=${"obeya-act" + (t.pinned ? " obeya-on" : "")} type="button" aria-label=${t.pinned ? "Unpin" : "Pin to top"} aria-pressed=${String(t.pinned)}
+      html`<div class="obeya-topic-top"><h2 class="obeya-topic-title">${t.open
+        ? html`<button class="obeya-topic-open" type="button" title=${t.opens} onClick=${press(() => emit("view-ticket"))}>${title}</button>` : title}</h2>${t.logShow
+        ? corner("obeya-log-show", "Show the logbook", ICON.tracker, () => emit("log-show")) : null}${t.prio
+        ? corner("obeya-prio", "Prioritize #" + t.prio, ICON.prio, () => emit("prioritize", { n: t.prio }), "Prioritize #" + t.prio + " in Milestones") : null}${t.own ? [
+        html`<button class=${"obeya-act" + (t.pinned ? " obeya-on" : "")} type="button" title=${t.pinned ? "Unpin" : "Pin to top"} aria-label=${t.pinned ? "Unpin" : "Pin to top"} aria-pressed=${String(t.pinned)}
           aria-busy=${t.busyPin ? "true" : null} disabled=${t.busyPin} onClick=${press(() => emit("pin", { cid: t.cid, on: !t.pinned }))}>${icon(ICON.pin)}<span class="obeya-al">${t.pinned ? "Unpin" : "Pin to top"}</span></button>`,
-        html`<button class="obeya-act obeya-danger" type="button" aria-label="Remove chat" onClick=${press(() => emit("remove", { cid: t.cid }))}>${icon(ICON.bin)}<span class="obeya-al">Remove chat</span></button>`,
-      ] : null,
+        html`<button class="obeya-act obeya-danger" type="button" title="Remove chat" aria-label="Remove chat" onClick=${press(() => emit("remove", { cid: t.cid }))}>${icon(ICON.bin)}<span class="obeya-al">Remove chat</span></button>`,
+      ] : null}</div>`,
+      html`<div class="obeya-topic-what">${what}</div>`,
+      html`<button class="obeya-chat-who" type="button" title="Copy this chat's id, to mention it in another chat" onClick=${press(async () => emit("copied", { ref, ok: await copy(ref) }))}><span class="obeya-cw-bot">${t.helper}</span><span class="obeya-cw-id">${"#" + t.cid}</span></button>`,
     ];
   };
 

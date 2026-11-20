@@ -11,6 +11,8 @@ import { model as topbar } from "../obeya-topbar.model.js";
 import { model as ticket } from "../obeya-ticket.model.js";
 import { model as dock } from "../obeya-dock.model.js";
 import { model as commands } from "../obeya-commands.model.js";
+import { logOf, model as logbook } from "../obeya-log.model.js";
+import { fold, width } from "../obeya-columns.js";
 
 const NOW = 1_800_000_000_000, H = 3600e3;
 const T = (n, title, stage, more = {}) => ({ n, title, url: "https://t.test/" + n, author: "bea", stage, kind: "", says: "", urgent: false, frozen: stage === "plan" || stage === "build", pinned: false, epic: null, isEpic: false, parts: [], release: "next", hold: null, asked: false, ...more });
@@ -161,12 +163,14 @@ test("chat: the draft card is the latest draft's, while it is open", () => {
 test("chat: sub-tickets filed into an epic make the chat about the epic", () => {
   const joined = C("c3", "Search", "wizard", null, { draft: "filed", filed: 430, joined: true });
   const m = chat(state({ cur: { cid: "c3", n: null, chat: joined, lines: [], missing: false, loading: false, found: null } }), {}, NOW);
-  assert.equal(m.topic.label, "View epic ›");
+  assert.equal(m.topic.opens, "Open the epic");
+  // A filed draft's title leads with the id it was filed as; an epic is moved whole, never prioritized.
+  assert.deepEqual([m.topic.n, m.topic.epic, m.topic.prio], [430, false, null]);
   const s = side(state({ chats: [joined] }), {}, NOW);
   assert.equal(s.chats[0].state, "Filed into #430");
   assert.ok(s.chats[0].epic);
   const plain = chat(state({ cur: { cid: "c3", n: null, chat: { ...joined, joined: false }, lines: [], missing: false, loading: false, found: null } }), {}, NOW);
-  assert.equal(plain.topic.label, "View ticket ›");
+  assert.equal(plain.topic.opens, "Open the ticket");
 });
 
 test("board: a factory that plans no releases shows an empty board in industry's words, not DOWN (#13)", () => {
@@ -342,4 +346,48 @@ test("ticket: the list's place to try it stands in until the view is read again 
   const view = { issue: 424, title: "Charts read in dark", text: "", stage: "review", frozen: false, actions: [], logbook: [], tryIt: null };
   const s = state({ tickets: tickets.map((t) => (t.n === 424 ? { ...t, tryIt: at } : t)), sheet: { kind: "ticket" }, view, cur: { cid: "c1", n: 424, chat: C("c1", "Charts", "ticket", 424), lines: [], missing: false, loading: false, found: null } });
   assert.deepEqual(ticket(s, {}, NOW).tryIt, at);
+});
+
+test("chat: the head's title leads with the ticket's id, and its corner has Prioritize and the logbook's press", () => {
+  const tc = C("t4", "Index ticket titles", "ticket", 431);
+  const open = (c, p = {}) => chat(state({ cur: { cid: c.cid, n: c.ticket, chat: c, lines: [], missing: false, loading: false, found: null }, ...p }), {}, NOW).topic;
+  const t = open(tc);
+  assert.deepEqual([t.n, t.epic, t.opens, t.prio, t.logShow], [431, false, "Open the ticket", 431, false]);
+  // Put away, the logbook comes back by a press in the corner.
+  assert.equal(open(tc, { logHidden: true }).logShow, true);
+  // Not in a release: nothing to prioritize.
+  assert.equal(open(C("t5", "Labels", "ticket", 409), { tickets: tickets.map((x) => (x.n === 409 ? { ...x, release: null } : x)) }).prio, null);
+  const e = open(C("dk4m6de2h", "Dark mode for the dashboard", "epic", 421));
+  assert.deepEqual([e.n, e.epic, e.opens, e.prio], [421, true, "Open the epic", null]);
+  // A draft not filed yet has no id and no logbook.
+  const d = open(C("w1", "Search", "wizard", null, { draft: "open" }), { logHidden: true });
+  assert.deepEqual([d.n, d.opens, d.logShow], [null, "Open the draft", false]);
+});
+
+test("logbook: the filed ticket's issue, who opened it, its text and its comments", () => {
+  const tc = C("t4", "Index ticket titles", "ticket", 431);
+  const at = (c, p = {}) => state({ cur: { cid: c ? c.cid : null, n: c ? c.ticket : null, chat: c, lines: [], missing: false, loading: false, found: null }, ...p });
+  assert.equal(logOf(at(tc)), 431);
+  assert.equal(logOf(at(C("w1", "Search", "wizard", null, { filed: 460 }))), 460);
+  assert.equal(logOf(at(C("w2", "Search"))), null);
+  assert.deepEqual(logbook(at(tc, { logHidden: true }), {}, NOW), { open: false });
+  assert.deepEqual(logbook(at(tc), {}, NOW), { open: true, n: 431, url: "https://t.test/431", loading: true, down: false });
+  const view = { issue: 431, title: "Index", url: "https://t.test/issues/431", text: "**What**", stage: "stop", logbook: [
+    { id: "opened", at: (NOW - 5 * H) / 1000, who: "bea", kind: "opened", text: "x" }, { id: "c1", at: (NOW - 2 * H) / 1000, who: "tehas[bot]", kind: "", text: "Paused." }] };
+  const m = logbook(at(tc, { view }), {}, NOW);
+  assert.deepEqual([m.url, m.pill, m.by, m.at, m.html], ["https://t.test/issues/431", "ask", "bea", "5 h ago", "<p><strong>What</strong></p>"]);
+  assert.deepEqual(m.comments, [{ who: "tehas[bot]", bot: true, at: "2 h ago", html: "<p>Paused.</p>" }]);
+  // With no opened entry, the ticket's author opened it.
+  assert.equal(logbook(at(tc, { view: { ...view, logbook: [] } }), {}, NOW).by, "bea");
+});
+
+test("columns: a width within its bounds and the room left, and a box folded onto a press", () => {
+  assert.equal(width(1000, 220, 480, 2000), 480);
+  assert.equal(width(100, 220, 480, 2000), 220);
+  assert.equal(width(400, 220, 480, 300), 300);
+  assert.equal(width(300.4, 220, 480, 2000), 300);
+  const [a, b] = fold({ left: 100, top: 50, width: 400, height: 600 }, { left: 900, top: 20, width: 40, height: 40 });
+  assert.equal(a.transform, "translate(0, 0) scale(1, 1)");
+  assert.equal(b.transform, "translate(800px, -30px) scale(0.1, 0.06666666666666667)");
+  assert.equal(b.borderRadius, "200px");
 });
