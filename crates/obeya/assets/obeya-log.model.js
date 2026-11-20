@@ -32,6 +32,7 @@ export function model(s, _p, now) {
   return Object.assign(m, {
     pill: PILL[stage] || "go", says: t ? words(t) : (v.state && v.state.says) || stageName(stage),
     by: (opened && opened.who) || (t && t.author) || "", at: opened && opened.at ? ago(opened.at, now) : "",
+    labels: (t && Array.isArray(t.labels) ? t.labels : []).filter((l) => typeof l === "string" && l),
     html: render(v.text || "", R),
     comments: log.filter((e) => e.kind !== "opened").map((e) => ({ who: e.who || "", bot: /\[bot\]$/.test(e.who || ""), at: ago(e.at, now), html: render(e.text || "", R) })),
   });

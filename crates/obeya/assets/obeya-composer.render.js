@@ -116,6 +116,5 @@ export const mount = viewOn((props, ctx) => {
         onPaste=${(/** @type {ClipboardEvent} */ e) => { const fs = [...(e.clipboardData ? e.clipboardData.files : [])]; if (fs.length && m().attachments) { e.preventDefault(); add(fs); } }}></textarea>
       <button class="obeya-send" type="submit" aria-label="Send">${icon(SEND)}</button>
     </div>
-    <p class="obeya-hint">Only you see this chat. Nothing is filed or changed until you press for it. Type / for commands, # for tickets and chats.</p>
   </form>`;
 });

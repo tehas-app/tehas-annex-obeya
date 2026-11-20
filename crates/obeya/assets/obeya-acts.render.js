@@ -1,5 +1,5 @@
 // What the page does when the person presses: sending, choosing, filing,
-// the presses of the ticket view and the board, the Auto release plan,
+// the presses under the chat's box and on the board, the Auto release plan,
 // anchors, commands, files, and the dialogs that ask first. Loaded once the
 // first view is drawn. Each press is a Solid action around the tehas kit's
 // press (obeya-data.render.js, call): its busy mark is an optimistic write,
@@ -41,9 +41,10 @@ export function events(P) {
     "ticket:file": () => file(P),
     "ticket:change": () => change(P),
     "ticket board commands:close": () => P.closeSheet(),
+    "ticket:answer": (x) => answer(P, x.n, x.text),
+    // The ticket view keeps its presses too, beside the ones under the box.
     "ticket:act": (x) => act(P, x.n, x.action),
     "ticket:move": (x) => move(P, { issue: x.n }, x.to, -1),
-    "ticket:answer": (x) => answer(P, x.n, x.text),
     "board:propose": () => proposing(P),
     "board:cancel": () => { set({ sheet: { kind: "milestones", plan: null, save: "idle" } }); P.write("replace"); },
     "board:apply": () => apply(P),
@@ -289,6 +290,15 @@ export async function move(P, pin, to, at) {
   const place = s2 ? s2.units.findIndex((/** @type {any} */ u) => (u.pin.issue || u.pin.epic) === n) + 1 : 0;
   P.toast(a.body.said || (pin.epic ? "Epic #" + n + " moved with its tickets, since an epic ships as one." : "#" + n + " is in " + minor(s2 ? s2.title : to) + " now" + (place ? ", " + ordinal(place) + " in line." : ".")));
 }
+
+/**
+ * A move pressed under the chat's box: the ticket's or the epic's presses
+ * there show it busy until the move ends.
+ */
+export const shift = action(function* (/** @type {Page} */ P, /** @type {any} */ pin, /** @type {string} */ to, /** @type {number} */ at) {
+  mark("move:" + (pin.issue || pin.epic));
+  yield move(P, pin, to, at);
+});
 
 /** A press on a ticket, as industry's ticket page makes it. */
 const acting = action(function* (/** @type {Page} */ P, /** @type {number} */ n, /** @type {any} */ act) {

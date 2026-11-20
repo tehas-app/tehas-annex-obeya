@@ -184,7 +184,26 @@
   .obeya-choice.obeya-press { border-color: var(--good); color: var(--text-cool); font-weight: 600 }
   .obeya-choice:disabled { opacity: 0.45; cursor: default; box-shadow: none }
   .obeya-thinking { display: flex; align-items: center; gap: 10px; width: 100%; padding: 0 clamp(20px, 3.5vw, 48px) 10px; background: var(--surface-quiet); font-size: 13px; color: var(--text-quiet) }
-  .obeya-composer { padding: 16px clamp(20px, 3.5vw, 48px) 18px; background: var(--surface); border-top: var(--edge) solid var(--rule) }
+  .obeya-composer { padding: 16px clamp(20px, 3.5vw, 48px) 0; background: var(--surface); border-top: var(--edge) solid var(--rule) }
+  /* Under the box: the presses of what the chat is about, then the hint. */
+  .obeya-below { padding: 0 clamp(20px, 3.5vw, 48px) 18px; background: var(--surface) }
+  /* The chat's actions, under the message box: their name, a rule, then the presses. */
+  .obeya-acts-panel { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding: 8px clamp(20px, 3.5vw, 48px) 0; background: var(--surface) }
+  .obeya-acts-panel:has(> .obeya-presses[hidden]) { display: none }
+  .obeya-acts-h { align-self: stretch; display: flex; align-items: center; padding-right: 12px; border-right: var(--edge) solid var(--rule); margin: 0; font-size: var(--type-small); font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; color: var(--text-faint) }
+  .obeya-acts-panel .obeya-presses { margin: 0 }
+  .obeya-repo { padding-left: 12px; border-left: var(--edge) solid var(--rule); font-size: 15px; font-weight: 600; color: var(--text-quiet); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 24ch; align-self: center }
+  @media (max-width: 700px) { .obeya-repo { display: none } }
+  /* The preview of a pull request: drawn at desktop size, scaled to fit. */
+  dialog.obeya-sheet.obeya-preview { width: min(1400px, calc(100vw - 32px)); height: calc(100dvh - 32px); max-height: none }
+  dialog.obeya-preview .obeya-sheet-head { align-items: center }
+  .obeya-pv-stage { position: relative; flex: 1; min-height: 0; margin: 0 20px; overflow: hidden; border: var(--frame); border-radius: 14px; background: var(--surface-quiet) }
+  .obeya-pv-frame { position: absolute; top: 0; left: 0; width: 1440px; height: 900px; border: 0; background: #fff; transform-origin: 0 0 }
+  .obeya-pv-note { margin: 8px 20px 14px; font-size: 12px; color: var(--text-faint) }
+  .obeya-topic-ships { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-faint) }
+  .obeya-t-actions.obeya-presses { margin: 8px 0 0; gap: 6px }
+  .obeya-t-actions.obeya-presses .obeya-btn { padding: 4px 11px; font-size: 12px }
+  .obeya-t-actions.obeya-presses .obeya-frozen { flex-basis: 100% }
   .obeya-box { max-width: none; margin: 0 auto; display: flex; align-items: flex-end; gap: 12px; padding: 12px 12px 12px 20px; border: var(--frame); border-radius: 22px; background: var(--field) }
   .obeya-box:focus-within { border-color: var(--good); background: var(--surface); box-shadow: var(--ring) }
   .obeya-box textarea { flex: 1; min-width: 0; height: var(--obeya-box-h, auto); min-height: 52px; max-height: 40vh; resize: none; border: 0; outline: 0; background: none; color: var(--text); font: 15px/1.55 var(--font); padding: 6px 0 }
@@ -380,6 +399,12 @@
   .obeya-lt-word { font-weight: 500 }
   .obeya-t-actions { max-width: none; margin: 8px auto 0; display: flex; flex-wrap: wrap; align-items: center; gap: 8px }
   .obeya-t-actions .obeya-btn { padding: 6px 13px; font-size: 13px }
+  .obeya-prio-btn { display: inline-flex; align-items: center; gap: 6px }
+  .obeya-prio-btn svg { width: 14px; height: 14px }
+  .obeya-t-rel-l { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-faint) }
+  .obeya-t-rel { font: inherit; font-size: 12px; padding: 3px 8px; border: var(--frame); border-radius: 99px; background: var(--surface); color: var(--text) }
+  .obeya-t-hold { display: inline-flex; gap: 6px; }
+  .obeya-t-hold input { font: inherit; font-size: 12px; padding: 3px 10px; border: var(--frame); border-radius: 99px; min-width: 0 }
   .obeya-panes { display: grid }
   .obeya-pane { grid-area: 1 / 1; min-width: 0 }
   .obeya-pane.obeya-off { visibility: hidden }
@@ -517,7 +542,9 @@
     .obeya-starts { grid-template-columns: minmax(0, 1fr); gap: 10px }
     .obeya-start { grid-template-columns: auto 1fr; align-items: center; column-gap: 12px; row-gap: 2px; padding: 14px; border-radius: 16px }
     .obeya-start .obeya-ic { grid-row: span 2 }
-    .obeya-composer { padding: 8px 10px calc(10px + env(safe-area-inset-bottom)) }
+    .obeya-composer { padding: 8px 10px 0 }
+    .obeya-acts-panel { padding: 8px 10px 0 }
+    .obeya-below { padding: 0 10px calc(10px + env(safe-area-inset-bottom)) }
     .obeya-box { padding: 6px 6px 6px 14px; border-radius: 22px }
     .obeya-box textarea { min-height: 40px; padding: 6px 0 }
     .obeya-send { width: 40px; height: 40px }

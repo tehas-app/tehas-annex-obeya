@@ -676,6 +676,10 @@ async fn the_csp_allows_only_self_and_framing_by_the_factorys_dashboard() {
         assert_eq!(d[k], "'self'", "{k}");
     }
     assert_eq!(d["script-src"], "'self'");
+    // A pull request's preview may be shown in a frame (decision D3): any
+    // web address, never a script, data or blob one. The frame itself is
+    // sandboxed by the page.
+    assert_eq!(d["frame-src"], "http: https:");
     for v in d.values() {
         assert!(!v.contains('*') && !v.contains("unsafe-inline"), "{v}");
     }

@@ -10,7 +10,7 @@
 import { button, el, face, use } from "./obeya-kit.js";
 import { again, api as apiOf, call, each, follow, land, live, onSignIn, peek, person, releases, said, tickets, view, when } from "./obeya-data.render.js";
 import { CHAT_ID, at, href, order } from "./obeya-route.js";
-import { chatTitle } from "./obeya-text.js";
+import { chatTitle, repoName } from "./obeya-text.js";
 import { usePage } from "./obeya-page.state.js";
 import "./obeya-topbar.js";
 import "./obeya-side.js";
@@ -357,7 +357,10 @@ function start({ window: w, document: d }) {
     "prioritize:open": () => openSheet("milestones"),
     "chat:copied": (x) => toast(x.ok ? "Copied " + x.ref + ". Mention it in another chat to bring this one in." : "Copy this to mention the chat: " + x.ref),
     "chat:answer": later((m, x) => m.answer(P, x.n, x.text)),
-    "chat:prioritize": (x) => { import("./obeya-prioritize.js").then((m) => m.prioritize(x.n)); },
+    "chat:prioritize": (x) => { import("./obeya-prioritize.js").then((m) => m.prioritize(x.n, !!x.epic)); },
+    // The presses under the box, on the ticket or the epic the chat is about.
+    "chat:act": later((m, x) => m.act(P, x.n, x.action)),
+    "chat:move": later((m, x) => m.shift(P, x.epic ? { epic: x.n } : { issue: x.n }, x.to, x.at)),
     "chat:log-show": () => { cols().then((m) => m.hideLog(P, false)); },
     "log:hide": () => { cols().then((m) => m.hideLog(P, true)); },
   };
@@ -474,6 +477,10 @@ function start({ window: w, document: d }) {
   // person put it away; the stylesheet shows the column on a wide screen.
   const pageEl = /** @type {HTMLElement} */ (d.querySelector(".obeya-page"));
   roots.push(follow(logShown, (on) => { pageEl.classList.toggle("obeya-has-log", on); }));
+  // Beside the wordmark, the name of the repository the factory's tickets
+  // live in, read from a ticket's address; the factory's name until then.
+  const repoEl = $("obeya-repo");
+  if (repoEl) roots.push(follow(() => repoName((((tickets().data() || {}).tickets) || [])[0]?.url), (name) => { if (name) repoEl.textContent = name; }));
   roots.push(follow(() => [S().sheet?.kind || "", !!S().list], ([kind, list]) => {
     busyMarks();
     if (kind && !sheetDlg.open) modal(sheetDlg);

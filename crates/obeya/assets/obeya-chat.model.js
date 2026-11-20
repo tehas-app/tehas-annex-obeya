@@ -31,6 +31,64 @@ export function progress(s, v) {
     ask: k ? { question: k.question, options: (k.answers ? k.options || [] : []).map((/** @type {string} */ o) => ({ text: o, busy: !!s.busy["answer:" + tk.n], off: !s.readable })) } : null };
 }
 
+/** @type {Record<string, string>} */
+const PRESS = { retry: "Try again", start: "Approve", top: "Move to the front", hold: "Hold", release: "Lift the hold", plan: "Ask for a plan", refine: "Refine" };
+/** The presses the frozen rule rules out, with moves (A13); the others are industry's call alone, by its own enabled flag. */
+const FROZEN = ["hold", "release", "top"];
+
+/**
+ * The presses of what the chat is about, drawn under the box. For a filed
+ * ticket: industry's, its place on Milestones and its release, from
+ * industry's view of it (`s.view`) once that is read. For an epic: its
+ * own, from the releases. None for a draft or a factory that cannot be
+ * read. A ticket's chat shows its frozen band over the stream, so only
+ * another chat about the ticket shows it here.
+ * @param {import("./obeya-store.js").State} s
+ */
+export function presses(s) {
+  const c = s.cur.chat, n = c ? (c.kind === "wizard" ? c.filed : c.ticket) : s.cur.n;
+  if (!n || !s.readable) return null;
+  const t = ticketOf(s, n), v = s.view && s.view.issue === n ? s.view : null;
+  if ((t && t.isEpic) || (c && (c.kind === "epic" || c.joined))) return epicPresses(s, n);
+  if (!v) return null;
+  const stage = v.stage || (t && t.stage) || "queue", frozen = !!(v.frozen || (t && t.frozen));
+  const link = ((v.progress && v.progress.detail && v.progress.detail.rows) || []).flat().find((/** @type {any} */ p) => p.kind === "link");
+  return {
+    n, frozen: frozen ? (stage === "plan" ? "planned" : stage === "build" ? "built" : "epic") : null, band: !(c && c.kind === "ticket"),
+    actions: (v.actions || []).filter((/** @type {any} */ a) => PRESS[a.kind]).map((/** @type {any} */ a) => ({ kind: a.kind, label: PRESS[a.kind], primary: a.kind === "retry" || a.kind === "start", enabled: a.enabled !== false && !(frozen && FROZEN.includes(a.kind)), why: a.why || null, busy: !!s.busy["act:" + n + ":" + a.kind] })),
+    question: v.question && v.question.choices ? v.question.choices.map((/** @type {string} */ q) => ({ label: q, busy: !!s.busy["act:" + n + ":answer:" + q], why: v.question.why || null })) : null,
+    pr: stage === "review" && link ? link.href : null,
+    tryIt: stage === "review" ? tryIt(v.tryIt || (t && t.tryIt)) : null,
+    release: !frozen && stage !== "ship" && t && t.release ? t.release : null,
+    // A ticket in a release can be found on the board; one in an epic ships
+    // with its epic, so it has no release of its own to choose.
+    inRelease: !!(t && t.release),
+    ships: t && t.epic && t.release ? { epic: t.epic, in: minor((((s.releases || {}).slots || []).find((/** @type {any} */ x) => x.slot === t.release) || {}).title || t.release) } : null,
+    releases: releaseChoices(s), moving: !!s.busy["move:" + n],
+  };
+}
+
+/** The releases a ticket or an epic can be moved to. @param {import("./obeya-store.js").State} s */
+const releaseChoices = (s) => ((s.releases || {}).slots || []).filter((/** @type {any} */ x) => x.title).map((/** @type {any} */ x) => ({ slot: x.slot, label: minor(x.title) + " (" + x.slot + ")" }));
+
+/**
+ * An epic's own presses, as its head on Milestones has them: its release,
+ * the front of that release, and Prioritize. An epic being worked on stays
+ * where it is. None for an epic in no release.
+ * @param {import("./obeya-store.js").State} s @param {number} n
+ */
+function epicPresses(s, n) {
+  /** @type {any[]} */
+  const slots = (s.releases || {}).slots || [];
+  const col = slots.find((x) => (x.units || []).some((/** @type {any} */ u) => u.pin && u.pin.epic === n));
+  if (!col) return null;
+  const ui = col.units.findIndex((/** @type {any} */ u) => u.pin && u.pin.epic === n), u = col.units[ui];
+  // The front is the first place a move can take: before the first unit not being worked on.
+  const first = col.units.findIndex((/** @type {any} */ x) => !x.frozen);
+  return { n, epic: true, frozen: !!u.frozen, release: u.frozen ? null : col.slot, front: !u.frozen && first >= 0 && first < ui ? first : null,
+    releases: releaseChoices(s), moving: !!s.busy["move:" + n] };
+}
+
 /** @param {import("./obeya-store.js").State} s @param {DOMStringMap} _p @param {number} now */
 export function model(s, _p, now) {
   const cur = s.cur, c = cur.chat, R = refs(s), tk = ticketOf(s, cur.n || (c && c.kind !== "wizard" ? c.ticket : null));

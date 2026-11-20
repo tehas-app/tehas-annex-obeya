@@ -14,7 +14,7 @@ register("./fresh.js", import.meta.url);
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const PAGE = pathToFileURL(path.join(HERE, "..", "..", "crates", "obeya", "assets", "obeya-page.js")).href;
 const NAMES = ["window", "document", "HTMLElement", "Element", "Node", "customElements", "CustomEvent", "Event", "getComputedStyle",
-  "MutationObserver", "requestAnimationFrame", "cancelAnimationFrame"];
+  "MutationObserver", "ResizeObserver", "requestAnimationFrame", "cancelAnimationFrame"];
 let pages = 0;
 
 /** Node's own fetch, for the harness's calls. */

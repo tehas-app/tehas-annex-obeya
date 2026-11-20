@@ -53,9 +53,12 @@ pub fn live() -> bool {
 /// The bytes to serve for a file: as built, or as its source is now when
 /// the pages are live. A source that cannot be read serves the built bytes.
 pub fn bytes_now(a: &Asset) -> std::borrow::Cow<'static, [u8]> {
-    if live()
-        && let Ok(b) = std::fs::read(a.source)
-    {
+    read(a, live())
+}
+
+/// The bytes of `a`: as its source is now when `live`, else as built.
+fn read(a: &Asset, live: bool) -> std::borrow::Cow<'static, [u8]> {
+    if live && let Ok(b) = std::fs::read(a.source) {
         return std::borrow::Cow::Owned(b);
     }
     std::borrow::Cow::Borrowed(a.bytes)
@@ -150,11 +153,21 @@ pub fn css_map() -> String {
 
 /// The page shell for `factory`.
 pub fn shell(factory: &str, landing: &str, version: &str, attachments: bool) -> String {
-    let template = FILES
+    fill(&template(live()), factory, landing, version, attachments)
+}
+
+/// The shell's template: `obeya.html` as built, or as its source is now
+/// when `live`, so an edit to it shows on a reload as a script's does.
+fn template(live: bool) -> String {
+    FILES
         .iter()
         .find(|a| a.path == "obeya.html")
-        .and_then(|a| std::str::from_utf8(a.bytes).ok())
-        .unwrap_or(FALLBACK_SHELL);
+        .and_then(|a| String::from_utf8(read(a, live).into_owned()).ok())
+        .unwrap_or_else(|| FALLBACK_SHELL.to_owned())
+}
+
+/// The shell from `template`, filled in for `factory`.
+fn fill(template: &str, factory: &str, landing: &str, version: &str, attachments: bool) -> String {
     let preloads: String = scripts()
         .filter(|a| FIRST.contains(&a.path))
         .map(|a| {
@@ -240,6 +253,41 @@ mod tests {
             find(board.trim_start_matches("/assets/")),
             Some((_, true))
         ));
+    }
+
+    #[test]
+    fn live_pages_read_the_shell_and_the_files_from_their_sources() {
+        let dir = std::env::temp_dir().join(format!("obeya-live-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("obeya.html");
+        std::fs::write(&path, "<p>edited</p>").unwrap();
+        let source: &'static str = Box::leak(path.to_string_lossy().into_owned().into_boxed_str());
+        let a = Asset {
+            path: "obeya.html",
+            hashed: None,
+            kind: "text/html; charset=utf-8",
+            bytes: b"<p>built</p>",
+            source,
+        };
+        assert_eq!(&*read(&a, false), b"<p>built</p>");
+        assert_eq!(&*read(&a, true), b"<p>edited</p>");
+        std::fs::remove_dir_all(&dir).unwrap();
+        // A source that is gone serves the built bytes.
+        assert_eq!(&*read(&a, true), b"<p>built</p>");
+        // The shell's template is obeya.html: as built, or live from its
+        // source, which is the file in assets/.
+        let built = FILES.iter().find(|a| a.path == "obeya.html").unwrap();
+        assert_eq!(template(false).as_bytes(), built.bytes);
+        assert_eq!(
+            template(true),
+            std::fs::read_to_string(built.source).unwrap()
+        );
+        assert!(built.source.ends_with("assets/obeya.html"));
+        // And the shell is filled in from the template it is given.
+        assert_eq!(
+            fill("<b>{{factory}}</b> v{{version}}", "a&b", "", "1.2.3", false),
+            "<b>a&amp;b</b> v1.2.3"
+        );
     }
 
     #[test]

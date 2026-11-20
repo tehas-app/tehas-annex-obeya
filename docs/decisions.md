@@ -589,6 +589,44 @@ whose sub-tickets joined an epic is about the epic.
   so that is GitHub's mark; a factory on another tracker shows that
   tracker's mark, and the words beside it stay the same. The owner's call,
   2026-11-20; the prototype and the built Obeya show it the same.
+- D2. A chat's actions sit under its message box. The presses of what the
+  chat is about are one quiet row of small buttons right under the box, on
+  its edges and above the hint, wrapping on a phone. A ticket's chat has
+  the ticket's presses (industry's, Prioritize, Open the pull request, Try
+  it, its release or the epic it ships with); the ticket view has no
+  Actions section any more. An epic's chat has the epic's own: Move to the
+  front of its release, Prioritize, which opens Milestones at its group,
+  and its release, which moves the whole epic. An epic being worked on
+  stays where it is, so it has only Prioritize. A chat with nothing filed
+  has none. The frozen band and the millwright's question stay over the
+  stream, as notes about the ticket. The owner's call, 2026-11-20; the
+  prototype and the built Obeya show it the same.
+- D3. The owner's design round on D2, tried live and kept. The row under
+  the box is named: "Actions", with a rule, then the presses beside it.
+  "Ships with epic #n in 0.x" leaves the presses for the bottom right of
+  the chat's head; a ticket on its own keeps its release to choose among
+  them. The top bar names the repository beside the wordmark, read from a
+  ticket's address, the factory's name until then, and not on a phone.
+  The logbook shows the issue's labels as chips under its state line.
+  The ticket view has its presses again, as well as the chat: its progress
+  and presses are one block pinned between its head and its text, which
+  never scrolls while the text does, with the compact tracker, its
+  details folded under it, and the presses in one row with no heading,
+  absent when there is nothing to press (no "Nothing to do here"). "Open
+  preview" takes the place of "Try it", in the chat, in the ticket view
+  and on a plain press of the status line's link (a press with a modifier
+  key still opens a tab): a dialog draws the preview at 1440 by 900,
+  scaled to fit and centred, with "Open in a full window" and a close.
+  For that the page's policy gains `frame-src http: https:`: any web
+  address may be framed, never a script, data or blob one, and only
+  addresses the factory reports as its preview are. The frame is
+  sandboxed (`allow-scripts allow-same-origin allow-forms allow-popups`,
+  never top navigation), so the preview cannot move or reach the Obeya
+  page; `allow-same-origin` is the preview's own origin, which is never
+  Obeya's. It sends no referrer. A preview that refuses to be framed
+  stays blank, and the dialog says to open it in a full window. The
+  owner's call, 2026-11-20; the prototype and the built Obeya show it the
+  same.
 
 ## Open, for the owner
 

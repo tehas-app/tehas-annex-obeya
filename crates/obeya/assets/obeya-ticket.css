@@ -43,4 +43,13 @@
   .obeya-t-hold { display: inline-flex; gap: 6px; }
   .obeya-t-hold input { font: inherit; font-size: 13px; padding: 5px 10px; border: var(--frame); border-radius: 99px; }
   .obeya-parts-list button.obeya-row { cursor: pointer; }
+  /* The ticket's progress and presses sit in the view's head, joined to
+     its title with no gap; the text and comments scroll below them. */
+  .obeya-sheet-head:has(+ .obeya-sheet-pin) { border-bottom: 0; padding-bottom: 10px }
+  .obeya-sheet-pin { flex: none; display: grid; gap: 10px; padding: 0 28px 14px; background: var(--surface); border-bottom: var(--edge) solid var(--rule) }
+  .obeya-sheet-pin .obeya-progress { padding: 0; border: 0; background: none }
+  .obeya-sheet-pin .obeya-pin-more { font-size: 12px }
+  .obeya-sheet-pin .obeya-pin-more > summary { cursor: pointer; color: var(--text-cool); font-weight: 500 }
+  .obeya-sheet-pin .obeya-t-actions .obeya-frozen { flex-basis: 100%; padding: 8px 12px; font-size: 12px }
+  @media (max-width: 700px) { .obeya-sheet-pin { padding: 0 16px 12px } }
 }

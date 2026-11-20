@@ -147,6 +147,9 @@ pub struct Ticket {
     pub asked: bool,
     /// Where to try the change, while its pull request's preview is up.
     pub try_it: Option<TryIt>,
+    /// The issue's labels, as the tracker has them, for its logbook.
+    #[serde(default)]
+    pub labels: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -270,6 +273,7 @@ pub fn tickets_from(
             hold: r.hold.map(|h| Hold { reason: h.reason }),
             asked: r.asked,
             try_it: try_it(r.preview.as_ref()),
+            labels: r.labels,
             title: r.title,
             url: r.url.unwrap_or_default(),
             author: r.author.unwrap_or_default().to_lowercase(),

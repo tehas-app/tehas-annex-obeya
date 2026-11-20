@@ -44,7 +44,7 @@ export const mount = viewOn((props, ctx, host) => {
   /** @param {string} cls @param {string} text @param {(e: MouseEvent) => void} fn @param {{ disabled?: boolean, busy?: boolean, title?: string | null }} [o] */
   const btn = (cls, text, fn, o = {}) => html`<button class=${cls} type="button" disabled=${!!(o.disabled || o.busy)} aria-busy=${o.busy ? "true" : null} title=${o.title || null} onClick=${fn}>${text}</button>`;
   /** @param {string} title @param {unknown} node */
-  const sec = (title, node) => html`<section class="obeya-sheet-sec"><h3>${title}</h3>${node}</section>`;
+  const sec = (title, node, cls = "") => html`<section class=${"obeya-sheet-sec" + (cls ? " " + cls : "")}><h3>${title}</h3>${node}</section>`;
   /** @param {any} x */
   const draw = (x) => {
     if (!x.open) return null;
@@ -64,7 +64,8 @@ export const mount = viewOn((props, ctx, host) => {
         foot(html`<span class="obeya-off">${"Not filed yet. Only @" + x.login + " sees this draft."}</span>`, btn("obeya-btn", "Change it in the chat", press(() => emit("change"))),
           btn("obeya-btn obeya-primary", x.file, pressing(() => emit("file", { seq: x.seq })), { busy: x.busy, disabled: !x.can }))];
     }
-    const actions = !x.actions ? null : sec("Actions", (() => {
+    // The presses, as one compact row under the progress (no heading).
+    const actions = !x.actions ? null : (() => {
       const row = [
         x.actions.map((/** @type {any} */ a) => a.kind === "hold"
           ? html`<form class="obeya-t-hold" onSubmit=${(/** @type {SubmitEvent} */ e) => {
@@ -76,18 +77,22 @@ export const mount = viewOn((props, ctx, host) => {
           : btn("obeya-btn" + (a.primary ? " obeya-primary" : ""), a.label, pressing(() => emit("act", { n: x.n, action: { kind: a.kind } })), { disabled: !a.enabled, busy: a.busy, title: a.why })),
         (x.question || []).map((/** @type {any} */ q) => btn("obeya-btn obeya-primary", q.label, pressing(() => emit("act", { n: x.n, action: { kind: "answer", choice: q.label } })), { disabled: !!q.why, busy: q.busy, title: q.why })),
         x.pr ? out(x.pr, "obeya-btn obeya-primary", "Open the pull request") : null,
-        x.tryIt ? out(x.tryIt.url, "obeya-btn obeya-try", "Try it") : null,
+        x.tryIt ? html`<button class="obeya-btn obeya-try" type="button" onClick=${press(() => { import("./obeya-preview.js").then((m) => m.openPreview(x.tryIt.url, x.n)); })}>Open preview</button>` : null,
         x.inRelease ? html`<button class="obeya-btn obeya-prio-btn" type="button" onClick=${press(() => prioritize(x.n))}>${icon(PRIO)}Prioritize</button>` : null,
         x.frozen ? frozen(x.n, x.frozen, "in its chat") : x.release && x.ships ? html`<span class="obeya-t-rel-l">Ships with epic ${epicId(x.ships.epic)}${" in " + x.ships.in}</span>` : x.release ? html`<label class="obeya-t-rel-l">Release <select class="obeya-t-rel" aria-label=${"Release of #" + x.n}
           onChange=${(/** @type {Event} */ e) => emit("move", { n: x.n, to: /** @type {HTMLSelectElement} */ (e.currentTarget).value })}>${x.releases.map((/** @type {any} */ r) =>
             html`<option value=${r.slot} selected=${r.slot === x.release}>${r.label}</option>`)}</select></label>` : null,
       ];
       const empty = !x.actions.length && !(x.question || []).length && !x.pr && !x.tryIt && !x.inRelease && !x.frozen && !x.release;
-      return html`<div class="obeya-t-actions obeya-in-sheet">${row}${empty ? html`<p class="obeya-no-comments">Nothing to do here right now.</p>` : null}</div>`;
-    })());
+      return empty ? null : html`<div class="obeya-t-actions obeya-in-sheet" role="group" aria-label="Actions">${row}</div>`;
+    })();
     const gh = out(x.url, "obeya-gh", [icon(OUT), "Open issue #" + x.n]);
-    return [head(title, meta, close), html`<div class="obeya-sheet-body">${text}${x.stages
-      ? sec("Progress", html`<div class="obeya-progress"><div class="obeya-progress-in">${line(x.stages)}${x.detail && x.detail.rows.length ? detail(x.detail) : null}</div></div>`) : null}${actions}${x.ask
+    // The progress and the presses belong to the view's head, which never
+    // scrolls: only the text and the comments below them do.
+    const pin = x.stages || actions ? html`<section class="obeya-sheet-pin" aria-label="Progress and actions">${x.stages
+      ? html`<div class="obeya-progress"><div class="obeya-progress-in obeya-compact">${line(x.stages)}</div>${x.detail && x.detail.rows.length
+        ? html`<details class="obeya-pin-more"><summary>Details</summary>${detail(x.detail)}</details>` : null}</div>` : null}${actions}</section>` : null;
+    return [head(title, meta, close), pin, html`<div class="obeya-sheet-body">${text}${x.ask
       ? sec("A question from the millwright", html`<div class="obeya-t-actions obeya-in-sheet"><p class="obeya-ask">${"The millwright asks: " + x.ask.question}</p>${(x.ask.options || []).map((/** @type {string} */ o) =>
           btn("obeya-btn", o, press(() => emit("answer", { n: x.n, text: o }))))}</div>`) : null}${x.parts.length
       ? sec(x.epic ? "Pieces" : "Sub-tickets", html`<div class="obeya-parts-list">${x.parts.map((/** @type {any} */ p) => html`<button class=${"obeya-row obeya-s-" + p.stage} type="button" onClick=${press(() => emit("open-ticket", { n: p.n }))}><span class="obeya-dot"></span><span class="obeya-num">${"#" + p.n}</span><span class="obeya-t">${p.title}</span><span class="obeya-m">${p.words}</span></button>`)}</div>`) : null}${x.acts.length

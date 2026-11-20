@@ -140,33 +140,59 @@
 # Prioritize), the total by 9434 of script and 1522 of style; the presses
 # (acts) by 34, the board by 7161, the ticket view by 3732, and the islands
 # board by 5666 and ticket by 739.
+# Raised again, for the owner to confirm, for a chat's actions under the
+# box: a ticket's presses (industry's, Prioritize, its release) move out of
+# the ticket view into the chat, under the message box and above the hint,
+# and an epic's chat gets the epic's own (the front of its release,
+# Prioritize at its group, its release). They are drawn by the chat, in the
+# first view, with their styles: the first view by 9336 bytes of script and
+# 1001 of style, the total by 5455 and 563; the island chat by 9242, the
+# presses (acts) by 240 for the move's busy mark, the board by 135 for an
+# epic found, and Prioritize by 374 for finding an epic. The ticket view
+# went down by 7935 (it no longer loads Prioritize or draws the presses),
+# its island by 4495, and the composer's by 152 (the hint is the chat's).
+# Account, commands, list and side are lowered to what they measure.
+# Raised again, for the owner to confirm, for the owner's design round of
+# decision D3: the chat's actions named under the box, the release a
+# ticket ships with in the chat's head, the repository's name beside the
+# wordmark, the issue's labels in the logbook, the ticket view's presses
+# back in one block pinned with its progress between its head and its
+# text, and the preview of a pull request in a dialog. The first view by
+# 2130 bytes of script and 1803 of style (the head's line, the name of
+# the actions, the repository, and the preview's and the actions' styles,
+# which the first view draws), the total by 10703 and 3479; the presses
+# (acts) by 186, the logbook by 618 and the ticket view by 9662 (its
+# presses again, with Prioritize, which it loads at once); the preview is
+# a new line, loaded on first use. The islands chat by 1416, log by 326
+# and ticket by 5037.
 library solid 123689
-page obeya 164692 53570
-total obeya 286841 91314
-lazy account 4174
-lazy acts 24301
-lazy board 29464
+page obeya 176158 56374
+total obeya 302999 95356
+lazy account 4145
+lazy acts 24727
+lazy board 29599
 lazy columns 8828
-lazy commands 5087
+lazy commands 5058
 lazy dock 9928
 lazy draft 5295
-lazy list 15788
-lazy log 11180
+lazy list 15759
+lazy log 11798
 lazy mega 15206
-lazy prioritize 2867
+lazy preview 3024
+lazy prioritize 3241
 lazy search 7885
 lazy signin 5062
-lazy ticket 23373
-island account 2630
+lazy ticket 25100
+island account 2601
 island board 20019
-island chat 20690
-island commands 3494
-island composer 10461
+island chat 31348
+island commands 3465
+island composer 10280
 island dock 3175
-island list 10498
-island log 7337
+island list 10469
+island log 7663
 island mega 9376
 island search 5117
-island side 7638
-island ticket 16596
+island side 7612
+island ticket 17138
 island topbar 3635

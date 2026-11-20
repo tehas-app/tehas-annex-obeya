@@ -319,12 +319,19 @@ impl State {
 
     fn row(&self, n: u64, i: &Item) -> Value {
         let kind = kind_of(&i.state);
-        let labels: Vec<&str> = if URGENT.contains(&n) {
+        let mut labels: Vec<&str> = if URGENT.contains(&n) {
             vec!["urgent"]
         } else {
             vec![]
         };
         let labels_owned: Vec<String> = labels.iter().map(|l| (*l).to_owned()).collect();
+        // Sample labels a tracker might carry, so the logbook shows some.
+        // Added after `urgent` is decided from the real rule's labels.
+        labels.extend(match n % 3 {
+            0 => &["enhancement", "frontend"][..],
+            1 => &["enhancement"][..],
+            _ => &["search", "backend"][..],
+        });
         // Industry names the version of the ticket's milestone, X.Y.Z.
         let release = self.slot_of(n).map(|s| format!("{}.0", RELEASES[s].2));
         let epic = i.parent.map(|e| {
