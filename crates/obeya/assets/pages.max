@@ -77,12 +77,20 @@
 # e08a1687 (feed.js grown by its request options, request.js, stream.js and
 # press.js): the total by 16783 bytes of script. They are served whether
 # or not a module imports them, as the kit is copied whole.
+# Raised again, for the owner to confirm, for the data on the kit (B21):
+# the first view now loads the kit's feed.js, stream.js, press.js and
+# request.js (21210 bytes) and Obeya's sources (obeya-data.render.js and
+# obeya-answers.js, 8419), with what the controller and the islands spend
+# on Loading, Errored and the actions: the first view by 31177 bytes of
+# script, the total by 12416; the presses (acts) by 987, the ticket view
+# by 1297, the board by 252, and the islands chat by 1183, ticket by 1297
+# and board by 252.
 library solid 123689
-page obeya 117227 48137
-total obeya 230890 80336
+page obeya 148404 48137
+total obeya 243306 80336
 lazy account 4174
-lazy acts 23128
-lazy board 20933
+lazy acts 24115
+lazy board 21185
 lazy commands 5087
 lazy dock 9569
 lazy draft 5295
@@ -90,10 +98,10 @@ lazy list 15788
 lazy mega 14902
 lazy search 7885
 lazy signin 5062
-lazy ticket 18061
+lazy ticket 19358
 island account 2630
-island board 13064
-island chat 18026
+island board 13316
+island chat 19209
 island commands 3494
 island composer 10461
 island dock 3175
@@ -101,5 +109,5 @@ island list 10498
 island mega 9072
 island search 5117
 island side 7638
-island ticket 14277
+island ticket 15574
 island topbar 3378
