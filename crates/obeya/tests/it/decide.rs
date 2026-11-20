@@ -831,3 +831,25 @@ fn the_places_are_industrys_three_releases_and_no_live_one() {
     assert_eq!(places.of(1, Some("0.9.0")).as_deref(), Some("next"));
     assert_eq!(places.of(1, Some("0.8.0")), None);
 }
+
+#[test]
+fn an_answer_speaks_of_a_press_only_by_a_button_or_a_named_press() {
+    use obeya::decide::speaks_of_press;
+    for yes in [
+        "Press \"Lift the hold\" to put #431 back in the line.",
+        "Press Refine to have #94 rewritten.",
+        "The buttons are underneath.",
+        "You can click Approve when ready.",
+        "Tap \u{201c}Try again\u{201d} below.",
+    ] {
+        assert!(speaks_of_press(yes), "{yes}");
+    }
+    for no in [
+        "The press release went out on Monday.",
+        "Under pressure the check took longer.",
+        "#431 is paused; a person needs to look at it.",
+        "Pressing matters first: the review waits.",
+    ] {
+        assert!(!speaks_of_press(no), "{no}");
+    }
+}

@@ -379,3 +379,50 @@ fn a_ticket_helper_offers_to_add_a_point_a_refine_would_not_see() {
         assert!(system.contains(words), "{words}");
     }
 }
+
+#[tokio::test]
+async fn an_answer_that_speaks_of_a_button_it_did_not_offer_is_sent_back_once() {
+    let w = World::new();
+    let c = w.sign_in("alice").await;
+    w.call(Method::GET, &format!("{F}/tickets"), None, Some(&c))
+        .await;
+    w.model
+        .says("Press \"Lift the hold\" to put #431 back in the line.");
+    w.model.says("#431 waits for a person to lift its hold.");
+    let cid = chat_with(&w, &c, "What about 431").await;
+    let asked = w.model.asked.lock().unwrap().clone();
+    assert_eq!(asked.len(), 2, "sent back once");
+    let back = asked[1].last().unwrap();
+    assert_eq!(back["role"], "user");
+    assert!(
+        back["content"]
+            .as_str()
+            .unwrap()
+            .contains("no button was offered")
+    );
+    assert_eq!(
+        lines(&w, &c, &cid).await.last().unwrap()["text"],
+        "#431 waits for a person to lift its hold."
+    );
+}
+
+#[tokio::test]
+async fn a_second_answer_that_still_speaks_of_a_button_is_kept() {
+    let w = World::new();
+    let c = w.sign_in("alice").await;
+    w.call(Method::GET, &format!("{F}/tickets"), None, Some(&c))
+        .await;
+    w.model.says("Press Approve when ready.");
+    w.model
+        .says("Press Approve when ready, as the ticket waits.");
+    let cid = chat_with(&w, &c, "Can it start").await;
+    assert_eq!(
+        w.model.asked.lock().unwrap().len(),
+        2,
+        "never sent back twice"
+    );
+    assert_eq!(
+        lines(&w, &c, &cid).await.last().unwrap()["text"],
+        "Press Approve when ready, as the ticket waits."
+    );
+}
