@@ -279,7 +279,7 @@ function start({ window: w, document: d }) {
   }
   function startLive() {
     endLive();
-    endLive = live([page.actions.live, news], () => signedOut(""));
+    endLive = live([page.actions.live, news], (status, text) => { if (status === 401) signedOut(text); else if (text) toast(text); });
   }
 
   // ---- Showing what an address names ----

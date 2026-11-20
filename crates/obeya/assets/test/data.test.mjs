@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 
 globalThis.document = /** @type {any} */ ({ createTreeWalker: () => ({}), createElement: () => ({ content: { textContent: "" }, innerHTML: "" }) });
 
-const { again, each, person, tickets } = await import("../obeya-data.render.js");
+const { again, each, live, person, tickets } = await import("../obeya-data.render.js");
 const { resetPage } = await import("../kit/state.js");
 const { usePage } = await import("../obeya-page.state.js");
 const { DOWN } = await import("../obeya-text.js");
@@ -100,4 +100,16 @@ test("the server's line of a send goes only into the chat it was sent in", async
   p.actions.line("b", { seq: 3, at: 0, who: "person", text: "hi" });
   await settle(1);
   assert.equal(p.state.cur.lines.length, 1);
+});
+
+test("the live stream stops on a 4xx and says why, where the kit would try again", async () => {
+  routes["/live"] = json(403, { error: "Your account cannot read this factory's repository." });
+  /** @type {any[]} */
+  const out = [];
+  live([() => {}], (status, text) => { out.push([status, text]); });
+  await settle(100);
+  assert.deepEqual(out, [[403, "Your account cannot read this factory's repository."]]);
+  const n = asked;
+  await settle(1200);
+  assert.equal(asked, n, "not tried again");
 });

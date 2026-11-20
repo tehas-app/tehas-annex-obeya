@@ -115,15 +115,23 @@ const LIVE = { format: /** @type {"ndjson"} */ ("ndjson"), credentials: ASK.cred
 
 /**
  * The live stream, JSON lines, heard by each of `on` while the root that
- * asked lives. `out` is called when it answers 401.
- * @param {((e: { data: any }) => void)[]} on @param {() => void} out
+ * asked lives. A 4xx closes it, where the kit would try again, and `out`
+ * gets the status and the server's sentence.
+ * @param {((e: { data: any }) => void)[]} on @param {(status: number, text: string) => void} out
  * @returns {() => void} closes it
  */
 export function live(on, out) {
   return createRoot((dispose) => {
     // One connection: the listeners differ, the options do not.
     const [s] = on.map((fn) => stream(api("/live"), { ...LIVE, on: fn }));
-    createEffect(() => s.status(), (status) => { if (status === 401) out(); });
+    createEffect(() => s.status(), (status) => {
+      if (status < 400 || status > 499) return;
+      dispose();
+      // The kit's stream keeps no body; the sentence is asked for once.
+      press(api("/live"), { ...ASK, method: "GET", signal: AbortSignal.timeout(5000) })
+        .then(() => "", (e) => (e && e.data && typeof e.data.error === "string" ? e.data.error : ""))
+        .then((text) => out(status, text));
+    });
     return dispose;
   });
 }
