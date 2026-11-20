@@ -18,6 +18,7 @@ export function stream(
     max?: number;
     grow?: "double" | "fixed";
     ended?: number;
+    broken?: "end";
     end?: number[] | ((status: number, type: string) => boolean);
     on?: (event: StreamEvent) => void;
   },

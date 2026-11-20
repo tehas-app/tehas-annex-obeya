@@ -114,10 +114,13 @@
 # promise, and a press's view and a live list of tickets go into the feeds
 # with put(). The first view and the total by 8162 and 8307 bytes of
 # script, nearly all of it the kit's feed.js and stream.js; the presses
-# (acts) by 145.
+# (acts) by 145. The owner accepted these.
+# Raised for the kit of the signed tehas v1.1.0: its stream caps every
+# wait and takes broken. The first view and the total by 647 bytes of
+# script, all of it the kit's stream.js.
 library solid 123689
-page obeya 160090 48153
-total obeya 256768 80433
+page obeya 160737 48153
+total obeya 257415 80433
 lazy account 4174
 lazy acts 24267
 lazy board 22303
