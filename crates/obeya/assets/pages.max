@@ -94,11 +94,18 @@
 # Raised again, for the owner to confirm, for reading the feeds through
 # latest (B21): the first view by 115 bytes of script, the total by 137,
 # the ticket view by 22, the islands chat and ticket by 22 each.
+# Raised again, for the owner to confirm, for the review of B21: /state
+# and a feed asked again heard on each answer, every status that is not
+# 2xx shown in place, a ticket's view under a boundary of its own for a
+# request that could not be made, a 4xx closing the live stream with the
+# server's sentence, and a press keeping its status: the first view by
+# 2211 bytes of script, the total by 2461, the presses (acts) by 7, the
+# ticket view by 243, and the islands chat by 87 and ticket by 243.
 library solid 123689
-page obeya 149133 48137
-total obeya 244705 80417
+page obeya 151344 48137
+total obeya 247166 80417
 lazy account 4174
-lazy acts 24115
+lazy acts 24122
 lazy board 21729
 lazy commands 5087
 lazy dock 9697
@@ -107,10 +114,10 @@ lazy list 15788
 lazy mega 15087
 lazy search 7885
 lazy signin 5062
-lazy ticket 19380
+lazy ticket 19623
 island account 2630
 island board 13779
-island chat 19231
+island chat 19318
 island commands 3494
 island composer 10461
 island dock 3175
@@ -118,5 +125,5 @@ island list 10498
 island mega 9257
 island search 5117
 island side 7638
-island ticket 15596
+island ticket 15839
 island topbar 3378
