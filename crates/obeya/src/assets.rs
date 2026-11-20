@@ -31,6 +31,55 @@ pub struct Asset {
     pub hashed: Option<&'static str>,
     pub kind: &'static str,
     pub bytes: &'static [u8],
+    /// The file the bytes were read from when the program was built.
+    pub source: &'static str,
+}
+
+/// Live pages, for building them: the fixture reads each page file from
+/// its source on every request, so a change to a script or a style shows
+/// on a reload, with no new build. Never on in a real Obeya.
+static LIVE: std::sync::OnceLock<()> = std::sync::OnceLock::new();
+
+/// Turns live pages on, for the fixture's `--live`.
+pub fn set_live() {
+    let _ = LIVE.set(());
+}
+
+/// Whether the pages are read live from their sources.
+pub fn live() -> bool {
+    LIVE.get().is_some()
+}
+
+/// The bytes to serve for a file: as built, or as its source is now when
+/// the pages are live. A source that cannot be read serves the built bytes.
+pub fn bytes_now(a: &Asset) -> std::borrow::Cow<'static, [u8]> {
+    if live()
+        && let Ok(b) = std::fs::read(a.source)
+    {
+        return std::borrow::Cow::Owned(b);
+    }
+    std::borrow::Cow::Borrowed(a.bytes)
+}
+
+/// With live pages, a script or style added since the build, read from the
+/// page folder this program was built from: its bytes and its kind.
+pub fn new_file(path: &str) -> Option<(Vec<u8>, &'static str)> {
+    if !live()
+        || path
+            .split('/')
+            .any(|p| p.is_empty() || p == "." || p == "..")
+    {
+        return None;
+    }
+    let kind = if path.ends_with(".js") {
+        "text/javascript; charset=utf-8"
+    } else if path.ends_with(".css") {
+        "text/css; charset=utf-8"
+    } else {
+        return None;
+    };
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets");
+    std::fs::read(root.join(path)).ok().map(|b| (b, kind))
 }
 
 include!(concat!(env!("OUT_DIR"), "/assets_gen.rs"));

@@ -44,6 +44,10 @@ export function model(s, _p, now) {
     pr: stage === "review" && link ? link.href : null,
     tryIt: stage === "review" ? tryIt(v.tryIt || (t && t.tryIt)) : null,
     release: !frozen && stage !== "ship" && t && t.release && !m.epic ? t.release : null,
+    // A ticket in a release can be found on the board; one in an epic ships
+    // with its epic, so it has no release of its own to choose.
+    inRelease: !!(t && t.release),
+    ships: t && t.epic && t.release ? { epic: t.epic, in: minor((((s.releases || {}).slots || []).find((/** @type {any} */ x) => x.slot === t.release) || {}).title || t.release) } : null,
     releases: ((s.releases || {}).slots || []).filter((/** @type {any} */ x) => x.title).map((/** @type {any} */ x) => ({ slot: x.slot, label: minor(x.title) + " (" + x.slot + ")" })),
     parts: (t && t.parts && t.parts.length ? t.parts : []).map((k) => { const p = ticketOf(s, k); return { n: k, title: p ? p.title : "", stage: p ? p.stage : "queue", words: p ? words(p) : "" }; }),
     comments: (v.logbook || []).filter((/** @type {any} */ e) => e.kind !== "opened").map((/** @type {any} */ e) => ({ who: e.who || "", at: ago(e.at, now), html: render(e.text || "", R), bot: /\[bot\]$/.test(e.who || "") })),

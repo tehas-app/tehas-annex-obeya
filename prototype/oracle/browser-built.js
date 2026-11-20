@@ -215,6 +215,27 @@ for (const vp of VIEWPORTS) {
     await p.click("#obeya-mega >> text=Open the Milestones view"); await wait(800);
     const now = await p.evaluate((i) => /** @type {HTMLElement} */ (document.querySelectorAll(".obeya-board-list")[i]).scrollTop, col);
     check(`${vp.name}: Milestones opened again starts at the top (was ${was}, now ${now})`, was > 0 && now === 0);
+    // Epics fold by the real layout: a column that fits shows them open,
+    // one that does not starts with them folded.
+    const folds = await p.evaluate(() => [...document.querySelectorAll(".obeya-board-list")].map((l) => {
+      const ds = /** @type {HTMLDetailsElement[]} */ ([...l.querySelectorAll("details.obeya-bg")]);
+      return !ds.length ? "none" : ds.every((d) => !d.open) ? "folded" : ds.every((d) => d.open) && l.scrollHeight <= l.clientHeight + 1 ? "open" : "wrong";
+    }));
+    check(`${vp.name}: Milestones folds the epics of a column that does not fit (${folds.join(" ")})`, !folds.includes("wrong") && folds.includes("folded"));
+    // A card held for a second lifts, and not before.
+    const rank = '.obeya-board-list > .obeya-board-card[draggable="true"] .obeya-bc-rank';
+    await p.evaluate((sel) => document.querySelector(sel)?.scrollIntoView({ block: "center" }), rank); await wait(300);
+    const box = await p.evaluate((sel) => { const r = document.querySelector(sel)?.getBoundingClientRect(); return r ? { x: r.x + r.width / 2, y: r.y + r.height / 2 } : null; }, rank);
+    const lifted = () => p.evaluate(() => !!document.querySelector(".obeya-board-card.obeya-armed"));
+    let quick = true, held = false;
+    if (box) {
+      await p.mouse.move(box.x, box.y); await p.mouse.down(); await wait(300);
+      quick = await lifted();
+      await wait(1000);
+      held = await lifted();
+      await p.mouse.up();
+    }
+    check(`${vp.name}: a card lifts only once held for a second`, !!box && !quick && held);
     await ctx.close();
   }
 
@@ -228,6 +249,51 @@ for (const vp of VIEWPORTS) {
     await p.click('#obeya-side [role="tab"][data-obeya-pane="obeya-epics"]', ); await wait(300);
     const shut = await p.evaluate(() => document.querySelector("#obeya-tasks-btn")?.getAttribute("aria-expanded") === "false");
     check(`${vp.name}: a side tab closes an open menu`, shut);
+    await ctx.close();
+  }
+
+  // The chat's head and, on a wide screen, the logbook column: what jsdom
+  // does not lay out. The column folds into the chat's corner and comes
+  // back, a reload keeps it put away, and the side's handle resizes it by
+  // keyboard.
+  {
+    const { ctx, p } = await open(vp);
+    await p.goto(base + "/t/427"); await wait(SETTLE);
+    const head = await p.evaluate(() => {
+      const t = /** @type {HTMLElement} */ (document.querySelector("#obeya-topic .obeya-topic-title")), fs = parseFloat(getComputedStyle(t).fontSize);
+      const tag = document.querySelector("#obeya-topic .obeya-tag.obeya-k-ticket"), who = document.querySelector("#obeya-topic .obeya-chat-who");
+      return { fs, tag: !!tag && getComputedStyle(tag).display, who: !!who && getComputedStyle(who).display };
+    });
+    check(`${vp.name}: the chat's title is 20 to 26 px, with no Ticket tag and no chat id (${JSON.stringify(head)})`, head.fs >= 20 && head.fs <= 26 && head.tag === "none" && head.who === "none");
+    if (vp.width >= 1200) {
+      const cols = () => p.evaluate(() => {
+        const log = /** @type {HTMLElement} */ (document.getElementById("obeya-log")).getBoundingClientRect(), chat = /** @type {HTMLElement} */ (document.querySelector(".obeya-chat")).getBoundingClientRect();
+        const named = [...document.querySelectorAll("#obeya-progress .obeya-sn b")].filter((b) => getComputedStyle(b).visibility === "visible").map((b) => b.textContent);
+        const show = document.querySelector("#obeya-topic .obeya-log-show");
+        return { log: Math.round(log.width), right: Math.round(log.right), chat: Math.round(chat.width), named, more: document.querySelector("#obeya-log .obeya-log-more")?.textContent || "",
+          show: show ? Math.round(show.getBoundingClientRect().width) : 0, ghosts: document.querySelectorAll(".obeya-log-ghost").length, kept: localStorage.getItem("obeya-log-hidden") };
+      });
+      const shown = await cols();
+      check(`${vp.name}: a filed ticket's chat has its logbook at the right edge (${JSON.stringify(shown)})`, shown.log >= 280 && shown.right <= vp.width - 20 && shown.right >= vp.width - 30);
+      check(`${vp.name}: beside it the tracker names only the stage the ticket is at (${shown.named.join(", ")})`, shown.named.length === 1);
+      check(`${vp.name}: a long text with comments below is held, with a press to read it all`, shown.more === "Show the whole ticket");
+      await p.click("#obeya-log .obeya-log-hide"); await wait(1400);
+      const hidden = await cols();
+      check(`${vp.name}: put away, it folds into the chat's corner and the chat widens (${JSON.stringify(hidden)})`, hidden.log === 0 && hidden.show > 0 && hidden.chat > shown.chat + 200 && hidden.ghosts === 0 && hidden.kept === "1");
+      await p.reload(); await wait(SETTLE);
+      const again = await cols();
+      check(`${vp.name}: a reload keeps it put away`, again.log === 0 && again.show > 0);
+      await p.click("#obeya-topic .obeya-log-show"); await wait(1000);
+      const back = await cols();
+      check(`${vp.name}: brought back, the chat narrows again (${JSON.stringify(back)})`, back.log === shown.log && back.chat === shown.chat && back.show === 0 && back.kept === null);
+      const side = () => p.evaluate(() => Math.round(/** @type {HTMLElement} */ (document.getElementById("obeya-side")).getBoundingClientRect().width));
+      const was = await side();
+      await p.focus("#obeya-grip-side"); await p.keyboard.press("ArrowRight"); await p.keyboard.press("Shift+ArrowRight"); await wait(200);
+      const now = await side();
+      await p.dblclick("#obeya-grip-side"); await wait(200);
+      const reset = await side();
+      check(`${vp.name}: the side's handle widens it by keyboard, and a double click puts it back (${was}, ${now}, ${reset})`, now === was + 80 && reset === was);
+    }
     await ctx.close();
   }
 

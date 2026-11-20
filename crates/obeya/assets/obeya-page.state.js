@@ -15,7 +15,7 @@ export const blank = () => ({
   phase: "loading", error: "", skew: 0, chats: [], pins: [], anchors: { tasks: false, milestones: false }, recent: [], needs: [], commands: [],
   cur: { cid: null, n: null, chat: null, lines: [], missing: false, loading: false, found: null },
   mega: null, tab: "chats", sheet: null, list: null, listQ: "", listHits: null, q: "", hits: null, searching: false, folded: false,
-  uploads: [], prefill: null,
+  uploads: [], prefill: null, logHidden: false,
 });
 
 /** @param {Chat[]} cs */

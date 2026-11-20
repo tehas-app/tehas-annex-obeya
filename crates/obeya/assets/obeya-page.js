@@ -30,8 +30,10 @@ const LATER = {
   milestones: () => import("./obeya-board.js"),
   commands: () => import("./obeya-commands.js"),
   list: () => import("./obeya-list.js"),
+  log: () => import("./obeya-log.js"),
 };
 const acts = () => import("./obeya-acts.render.js");
+const cols = () => import("./obeya-columns.js");
 
 /**
  * @param {{ window: Window & typeof globalThis, document: Document }} deps
@@ -52,7 +54,13 @@ function start({ window: w, document: d }) {
   /** @param {Partial<import("./obeya-store.js").Open>} p */
   const setCur = (p) => { if (alive) { page.actions.cur(p); land(); } };
   let alive = true, endLive = () => {}, applying = false, searchTimer = 0;
+  /** @type {(() => void) | null} */
+  let stopCols = null;
   set({ factory: f, base, version: body.dataset.obeyaVersion || "", attachments: body.dataset.obeyaAttachments === "true" });
+  // Whether the person put the logbook away is this browser's, kept by
+  // obeya-columns.js; read before the first view draws, so it does not show
+  // for a moment.
+  try { set({ logHidden: w.localStorage.getItem("obeya-log-hidden") === "1" }); } catch (_) { /* shown */ }
   onSignIn(() => signedOut(""));
   /** A ticket as /tickets last said it. @param {number | null | undefined} n */
   const ticketNow = (n) => ((peek(tickets()) || {}).tickets || []).find((/** @type {any} */ t) => t.n === n) || null;
@@ -209,6 +217,7 @@ function start({ window: w, document: d }) {
     if (kind === "commands") loadState();
   }
   const sheetTicket = () => { const c = S().cur.chat; return c ? (c.kind === "wizard" ? c.filed : c.ticket) : S().cur.n; };
+  const logShown = () => !!sheetTicket() && !S().cur.missing && !S().logHidden;
   function closeSheet() { if (!S().sheet) return; set({ sheet: null }); write("replace"); }
   /** @param {import("./obeya-route.js").ListRoute} l @param {string} [q] @param {Mode} [mode] */
   function openList(l, q = "", mode = "push") {
@@ -344,8 +353,13 @@ function start({ window: w, document: d }) {
     "chat:keep": later((m) => m.keep(P)),
     "chat:change": later((m) => m.change(P)),
     "chat:view-ticket": () => openSheet("ticket"),
+    // Prioritize (obeya-prioritize.js) opens the board with its address.
+    "prioritize:open": () => openSheet("milestones"),
     "chat:copied": (x) => toast(x.ok ? "Copied " + x.ref + ". Mention it in another chat to bring this one in." : "Copy this to mention the chat: " + x.ref),
     "chat:answer": later((m, x) => m.answer(P, x.n, x.text)),
+    "chat:prioritize": (x) => { import("./obeya-prioritize.js").then((m) => m.prioritize(x.n)); },
+    "chat:log-show": () => { cols().then((m) => m.hideLog(P, false)); },
+    "log:hide": () => { cols().then((m) => m.hideLog(P, true)); },
   };
   /** @type {(() => void)[]} */
   const handlers = [];
@@ -449,12 +463,17 @@ function start({ window: w, document: d }) {
   // dialogs, the side's button and the body's marks.
   roots.push(follow(() => {
     const s = S(), sh = s.sheet;
-    return [s.login ? "account" : "", s.mega ? "mega" : "", s.anchors.tasks || s.anchors.milestones ? "dock" : "", s.q || s.folded ? "search" : "", sh ? sh.kind : "", s.list ? "list" : ""].filter(Boolean);
+    return [s.login ? "account" : "", s.mega ? "mega" : "", s.anchors.tasks || s.anchors.milestones ? "dock" : "", s.q || s.folded ? "search" : "", sh ? sh.kind : "", s.list ? "list" : "",
+      logShown() ? "log" : ""].filter(Boolean);
   }, (parts) => {
     // The account menu, and with it the presses the later parts make, load
     // once the first view is drawn: a press there must answer at once.
     for (const p of parts) need(/** @type {keyof typeof LATER} */ (p));
   }));
+  // A chat about a filed ticket has its logbook beside it, unless the
+  // person put it away; the stylesheet shows the column on a wide screen.
+  const pageEl = /** @type {HTMLElement} */ (d.querySelector(".obeya-page"));
+  roots.push(follow(logShown, (on) => { pageEl.classList.toggle("obeya-has-log", on); }));
   roots.push(follow(() => [S().sheet?.kind || "", !!S().list], ([kind, list]) => {
     busyMarks();
     if (kind && !sheetDlg.open) modal(sheetDlg);
@@ -495,6 +514,7 @@ function start({ window: w, document: d }) {
     if (!ok || !ok.ready || !alive) return;
     await apply(at(w.location, base));
     startLive();
+    if (!stopCols) cols().then((m) => { if (alive && !stopCols) stopCols = m.columns(P); });
   }
   roots.push(each((b) => page.actions.took(b), (why) => set({ phase: "down", error: why })));
   if (w.self !== w.top) {
@@ -511,6 +531,7 @@ function start({ window: w, document: d }) {
     stop() {
       alive = false;
       endLive();
+      if (stopCols) stopCols();
       for (const off of roots) off();
       if (P.peers) P.peers.close();
       for (const off of handlers) off();

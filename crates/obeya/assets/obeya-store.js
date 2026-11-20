@@ -25,7 +25,8 @@
  *   sheet: { kind: string, plan?: any, want?: boolean, save?: string } | null,
  *   list: import("./obeya-route.js").ListRoute | null, listQ: string, listHits: any,
  *   q: string, hits: any, searching: boolean, folded: boolean,
- *   busy: Record<string, boolean>, uploads: any[], prefill?: { text: string, k: number } | null
+ *   busy: Record<string, boolean>, uploads: any[], prefill?: { text: string, k: number } | null,
+ *   logHidden: boolean
  * }} State
  * @typedef {Omit<State, "busy" | "tickets" | "readable" | "releases" | "releasesError" | "noReleases" | "view" | "down">} Person
  */

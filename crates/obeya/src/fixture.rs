@@ -575,6 +575,7 @@ impl State {
 
     fn base_body(&self, n: u64, i: &Item) -> String {
         match n {
+            427 => "## What\n\nThe ticket wizard forgets every answer when the page reloads. Someone halfway through filing a ticket who reloads, or whose laptop sleeps and the tab is reloaded, has to start again from the first question.\n\nKeep the answers given so far, so a reload lands on the same question with the earlier answers in place.\n\n## Why\n\nSupport counted 14 people last month who started a ticket twice. Three of them gave up and wrote an email instead, which then had to be filed by hand. Long answers, such as steps to reproduce a problem, are the ones lost most often, and the ones that take longest to write again.\n\n## How it should work\n\n- Each answer is kept as soon as it is given, in the browser only.\n- A reload, or opening the wizard again in the same browser, offers to continue: “Continue where you left off” or “Start again”.\n- Filing the ticket, or pressing “Start again”, clears what was kept.\n- Answers are kept for one day at most, then cleared without asking.\n- Nothing is sent anywhere until the ticket is filed.\n\n## Done when\n\n- A reload in the middle of the wizard lands on the same question, with the earlier answers in place.\n- A filed ticket leaves nothing behind in the browser.\n- Answers older than a day are gone.\n- A second tab of the wizard does not overwrite the first one's answers.\n\n## Out of scope\n\nKeeping answers across devices, and drafts that last longer than a day. Both need an account to keep them in, which is a ticket of its own.\n\n## Notes\n\nAttachments are not kept: a file chosen before the reload has to be chosen again, and the wizard says so on the question it belongs to.".to_owned(),
             418 => "## What\n\nRate limits need to know what they count: requests per account, or per internet address.\n\n## Why\n\n#419 and #420 build on the answer.\n\n## Done when\n\nThe choice is written down and the limit uses it.".to_owned(),
             431 => "## What\n\nIndex the titles and text of tickets so search can find them by any word.\n\n## Done when\n\n- A search for a word in a ticket's text finds it.\n- The index stays up to date when a ticket changes.".to_owned(),
             425 => "## What\n\nRemove the old version of the ticket wizard. Nobody has opened it since 0.8.\n\n## Done when\n\nThe old wizard is gone and the new one works as before.".to_owned(),
@@ -635,13 +636,14 @@ impl State {
             _ => vec![],
         };
         let now = crate::now_ms() / 1000;
-        let logbook: Vec<Value> = comments
-            .iter()
-            .enumerate()
-            .map(|(k, (who, hours, text))| {
+        // Industry's logbook starts with the issue as it was opened, by whom.
+        let opened = json!({"id": "opened", "at": now - 40 * 3600, "who": Self::author(n), "kind": "opened",
+                            "text": i.title, "more": 0, "url": format!("https://example.com/acme/acme-web/issues/{n}")});
+        let logbook: Vec<Value> = std::iter::once(opened)
+            .chain(comments.iter().enumerate().map(|(k, (who, hours, text))| {
                 json!({"id": format!("c{k}"), "at": now - hours * 3600, "who": who, "kind": "",
                        "text": text, "more": 0, "url": format!("https://example.com/acme/acme-web/issues/{n}#c{k}")})
-            })
+            }))
             .collect();
         Some(json!({
             "factory": FACTORY, "issue": n, "title": i.title,

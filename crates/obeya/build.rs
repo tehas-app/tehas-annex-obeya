@@ -364,10 +364,11 @@ fn main() {
         let source = f.source.canonicalize().unwrap_or_else(|_| f.source.clone());
         let _ = writeln!(
             code,
-            "    Asset {{ path: {:?}, hashed: {:?}, kind: {:?}, bytes: include_bytes!({:?}) }},",
+            "    Asset {{ path: {:?}, hashed: {:?}, kind: {:?}, bytes: include_bytes!({:?}), source: {:?} }},",
             f.path,
             f.hashed,
             f.kind,
+            source.to_string_lossy(),
             source.to_string_lossy()
         );
     }

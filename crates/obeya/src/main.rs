@@ -12,7 +12,7 @@ use std::time::Duration;
 
 use obeya::config::{self, Config, MemoryKind};
 use obeya::fixture::{self, FixtureIndustry, FixtureModel, World};
-use obeya::gateway::Gateway;
+use obeya::gateway::{Gateway, Model};
 use obeya::industry::HttpIndustry;
 use obeya::memory::{LocalMemory, Memory, VipuneMemory};
 use obeya::store::Stores;
@@ -21,12 +21,18 @@ use obeya::{GATEWAY_KEY_FILE, KEY_MIN, OBEYA_KEY, Secret};
 
 const USAGE: &str = "usage: tehas-obeya serve --config FILE --state DIR --secrets DIR
        tehas-obeya serve --fixture --state DIR [--listen ADDR]
+                         [--gateway URL --pool NAME --model ID --secrets DIR] [--live]
   serve   the Obeya pages, their API and the bridge fragment
           --config   its config.json, written by industry
           --state    where it keeps the people's chats, mode 0700
           --secrets  the secrets as files: INDUSTRY_GATEWAY_KEY_MILLWRIGHT
           --fixture  the sample world instead of industry, for the oracle
           --listen   where the fixture listens (default 0.0.0.0:8766)
+          --gateway  with --fixture: the chats and helpers ask this model
+                     gateway, in --pool, for --model, with the key in
+                     --secrets, instead of the canned answers
+          --live     with --fixture: each page file is read from its source
+                     on every request, so a reload shows a change unbuilt
   Industry's key for Obeya is INDUSTRY_OBEYA_KEY in the environment, never
   on a command line.
 exit: 0 done, 1 failed, 64 bad argument, 78 a setting or secret missing or wrong,
@@ -45,7 +51,18 @@ enum Serve {
     Fixture {
         state: PathBuf,
         listen: String,
+        gateway: Option<RealModel>,
+        live: bool,
     },
+}
+
+/// The real model for the fixture: where it is, and the secrets folder.
+#[derive(Debug, PartialEq, Eq)]
+struct RealModel {
+    url: String,
+    pool: String,
+    model: String,
+    secrets: PathBuf,
 }
 
 fn parse(args: &[String]) -> Result<Serve, String> {
@@ -57,6 +74,7 @@ fn parse(args: &[String]) -> Result<Serve, String> {
     }
     let mut flags: BTreeMap<&str, &str> = BTreeMap::new();
     let mut fixture = false;
+    let mut live = false;
     let mut it = rest.iter();
     while let Some(flag) = it.next() {
         let name = match flag.as_str() {
@@ -67,7 +85,15 @@ fn parse(args: &[String]) -> Result<Serve, String> {
                 fixture = true;
                 continue;
             }
-            f @ ("--config" | "--state" | "--secrets" | "--listen") => f,
+            "--live" => {
+                if live {
+                    return Err("--live is given twice".into());
+                }
+                live = true;
+                continue;
+            }
+            f @ ("--config" | "--state" | "--secrets" | "--listen" | "--gateway" | "--pool"
+            | "--model") => f,
             _ => return Err(USAGE.into()),
         };
         let value = it
@@ -84,17 +110,48 @@ fn parse(args: &[String]) -> Result<Serve, String> {
             .map(PathBuf::from)
             .ok_or_else(|| format!("serve needs {n}"))
     };
+    let real_model = ["--gateway", "--pool", "--model"];
     if fixture {
-        if flags.contains_key("--config") || flags.contains_key("--secrets") {
-            return Err("--fixture takes no --config and no --secrets".into());
+        if flags.contains_key("--config") {
+            return Err("--fixture takes no --config".into());
         }
+        let given = real_model
+            .iter()
+            .chain(&["--secrets"])
+            .filter(|n| flags.contains_key(*n))
+            .count();
+        let gateway = match given {
+            0 => None,
+            4 => Some(RealModel {
+                url: flags["--gateway"].to_owned(),
+                pool: flags["--pool"].to_owned(),
+                model: flags["--model"].to_owned(),
+                secrets: need("--secrets")?,
+            }),
+            _ => {
+                return Err(
+                    "--fixture takes --gateway, --pool, --model and --secrets together or none"
+                        .into(),
+                );
+            }
+        };
         return Ok(Serve::Fixture {
+            live,
+            gateway,
             state: need("--state")?,
             listen: flags
                 .get("--listen")
                 .map_or(FIXTURE_LISTEN, |v| v)
                 .to_owned(),
         });
+    }
+    if live {
+        return Err("--live is for --fixture".into());
+    }
+    if let Some(n) = real_model.iter().find(|n| flags.contains_key(*n)) {
+        return Err(format!(
+            "{n} is for --fixture; the config names the gateway"
+        ));
     }
     if flags.contains_key("--listen") {
         return Err("--listen is for --fixture; the config names where Obeya listens".into());
@@ -242,7 +299,28 @@ async fn serve_real(config: PathBuf, state: PathBuf, secrets: PathBuf) -> ExitCo
     ExitCode::SUCCESS
 }
 
-async fn serve_fixture(state: PathBuf, listen: String) -> ExitCode {
+async fn serve_fixture(state: PathBuf, listen: String, gateway: Option<RealModel>) -> ExitCode {
+    let world = Arc::new(World::new());
+    let model: Arc<dyn Model> = match gateway {
+        None => Arc::new(FixtureModel(Arc::clone(&world))),
+        Some(g) => {
+            let made = obeya::group_secret(&g.secrets.join(GATEWAY_KEY_FILE))
+                .and_then(|key| Gateway::new(&g.url, &g.pool, Secret::new(key), &g.model));
+            match made {
+                Ok(m) => {
+                    eprintln!(
+                        "tehas-obeya: the fixture asks the model {} at {}",
+                        g.model, g.url
+                    );
+                    Arc::new(m)
+                }
+                Err(e) => {
+                    eprintln!("tehas-obeya: {e}");
+                    return ExitCode::from(78);
+                }
+            }
+        }
+    };
     let stores = match open_stores(&state) {
         Ok(s) => s,
         Err(code) => return code,
@@ -253,7 +331,6 @@ async fn serve_fixture(state: PathBuf, listen: String) -> ExitCode {
         Err(code) => return code,
     };
     let at = listener.local_addr().map_or(listen, |a| a.to_string());
-    let world = Arc::new(World::new());
     let site = Site {
         url: format!("http://{at}"),
         landing: "http://industry.example.org".to_owned(),
@@ -267,7 +344,7 @@ async fn serve_fixture(state: PathBuf, listen: String) -> ExitCode {
         App::new(
             site,
             Arc::new(FixtureIndustry(Arc::clone(&world))),
-            Arc::new(FixtureModel(Arc::clone(&world))),
+            model,
             memory,
             stores,
             None,
@@ -295,7 +372,21 @@ async fn main() -> ExitCode {
             state,
             secrets,
         }) => serve_real(config, state, secrets).await,
-        Ok(Serve::Fixture { state, listen }) => serve_fixture(state, listen).await,
+        Ok(Serve::Fixture {
+            state,
+            listen,
+            gateway,
+            live,
+        }) => {
+            if live {
+                obeya::assets::set_live();
+                eprintln!(
+                    "tehas-obeya: the pages are read live from {}",
+                    env!("CARGO_MANIFEST_DIR")
+                );
+            }
+            serve_fixture(state, listen, gateway).await
+        }
         Err(e) => {
             eprintln!("{e}");
             ExitCode::from(64)

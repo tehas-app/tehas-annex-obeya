@@ -10,8 +10,8 @@ import { fileURLToPath } from "node:url";
 
 const HERE = join(dirname(fileURLToPath(import.meta.url)), "..");
 const read = (/** @type {string} */ f) => readFileSync(join(HERE, f), "utf8");
-/** The draft card the chat draws says what the chat says; the shared parts say nothing. */
-const PART_OF = { "obeya-draft.render.js": "chat", "obeya-parts.render.js": "" };
+/** The draft card the chat draws says what the chat says; the shared parts say nothing; Prioritize, pressed from several islands, says its own. */
+const PART_OF = { "obeya-draft.render.js": "chat", "obeya-parts.render.js": "", "obeya-prioritize.js": "prioritize" };
 const FIRST = ["topbar", "side", "chat", "composer"];
 
 /** "<island>:<verb>" for each event a file emits. */

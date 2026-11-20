@@ -48,9 +48,15 @@ export function model(s, _p, now) {
   }
   if (c) {
     const draft = c.draft === "open" || c.draft === "kept";
-    m.topic = { kind: c.kind, n: c.kind === "wizard" ? null : c.ticket, title: c.title || (tk ? tk.title : "New chat"), cid: c.cid, helper: c.helper, pinned: c.pinned,
-      open: c.kind !== "wizard" || draft || !!c.filed, label: c.kind === "epic" || c.joined ? "View epic ›" : c.kind === "ticket" || c.filed ? "View ticket ›" : "View draft ›",
-      when: day(c.at, now), own: c.kind !== "wizard" || !!c.title, busyPin: !!s.busy["pin:" + c.cid] };
+    // The filed ticket the chat is about: its id leads the title, and its
+    // logbook stands beside the chat.
+    const filed = c.kind === "wizard" ? c.filed : c.ticket, ft = ticketOf(s, filed);
+    m.topic = { kind: c.kind, n: filed, epic: c.kind === "epic", title: c.title || (tk ? tk.title : "New chat"), cid: c.cid, helper: c.helper, pinned: c.pinned,
+      open: c.kind !== "wizard" || draft || !!c.filed, opens: c.kind === "epic" || c.joined ? "Open the epic" : c.kind === "ticket" || c.filed ? "Open the ticket" : "Open the draft",
+      when: day(c.at, now), own: c.kind !== "wizard" || !!c.title, busyPin: !!s.busy["pin:" + c.cid],
+      // A ticket in a release can be prioritized on Milestones; an epic is moved whole there.
+      prio: ft && !ft.isEpic && ft.release && c.kind !== "epic" && !c.joined ? ft.n : null,
+      logShow: !!filed && !!s.logHidden };
   }
   m.progress = progress(s, null);
   const lastDraft = Math.max(0, ...cur.lines.filter((l) => l.draft).map((l) => l.seq));

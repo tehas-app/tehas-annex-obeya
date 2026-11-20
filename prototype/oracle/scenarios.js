@@ -47,7 +47,7 @@ const scenario = (name, run) => scenarios.push({ name, run });
 scenario("the brand and the greeting", async (p, check) => {
   await p.until(() => p.d.querySelector(".obeya-hello h1") && p.all("#obeya-attn .obeya-row").length >= 3);
   check("page title", p.d.title === "Tehas obeya");
-  check("logo, logotype and the OBEYA tag", !!p.d.querySelector(".mark .obeya-logo") && !!p.d.querySelector(".mark .obeya-wordmark") && p.d.querySelector(".mark small").textContent === "Obeya");
+  check("logo and logotype, with no product tag", !!p.d.querySelector(".mark .obeya-logo") && !!p.d.querySelector(".mark .obeya-wordmark") && !p.d.querySelector(".mark small"));
   check("greets the person by login", /, @alice\.$/.test(p.d.querySelector(".obeya-hello h1").textContent));
   check("the foot names the release", /^tehas industry v\d+\.\d+\.\d+$/.test(p.d.querySelector("body > .foot").textContent));
   check("needs you lists three things", p.all("#obeya-attn .obeya-row").length >= 3);
@@ -106,7 +106,7 @@ scenario("filing into an epic counts only what is filed", async (p, check) => {
   const named = await p.find(".obeya-say.obeya-bot .obeya-md", "Filed as #");
   check("names the sub-tickets it filed", !!named && / and #\d+\. They are taken in order/.test(named.textContent));
   check("says they are part of the epic", !!await p.find(".obeya-say.obeya-bot .obeya-msg", "part of epic"));
-  check("the chat is now about the epic", !!await p.find("#obeya-topic .obeya-view", "View epic"));
+  check("the chat is now about the epic", !!await p.until(() => p.d.querySelector('#obeya-topic .obeya-topic-open[title="Open the epic"]')));
 });
 
 // ---- The assistant and the ticket view ----
@@ -162,6 +162,63 @@ scenario("a point agreed in the chat is added to the ticket's text by a press", 
   const said = no && (no.querySelector(".obeya-md") || no).textContent.trim();
   check("refused while its epic is being worked on, in a plain sentence", said === "#428 is frozen while its epic is being worked on, so its text stays as it is until that ends.");
   check("and no press is offered", !p.all(".obeya-choice").some((b) => b.textContent.includes("Add to the ticket")));
+});
+
+// ---- The chat's head and the logbook ----
+
+scenario("the chat's head: the title on top, its presses in the corner", async (p, check) => {
+  await p.goto("/t/427");
+  const open = await p.one("#obeya-topic .obeya-topic-top > h2.obeya-topic-title > .obeya-topic-open");
+  check("the title is the press that opens the ticket", !!open && open.title === "Open the ticket" && open.textContent.replace(/\s+/g, " ").trim() === "#427 Wizard keeps answers across a reload");
+  check("the ticket's id leads it", !!open && open.querySelector(".obeya-num")?.textContent === "#427");
+  check("no View ticket label", !p.d.querySelector("#obeya-topic .obeya-view"));
+  const names = p.all("#obeya-topic .obeya-topic-top > .obeya-act").map((b) => b.title).join("|");
+  check("Prioritize, pin and remove in the corner, named on hover (" + names + ")", /^Prioritize #427 in Milestones\|(Pin to top|Unpin)\|Remove chat$/.test(names));
+  check("the chat's id stays for mentions", !!p.d.querySelector("#obeya-topic .obeya-chat-who"));
+  await p.goto("/t/421");
+  const epic = await p.one('#obeya-topic .obeya-topic-title > .obeya-topic-open[title="Open the epic"]');
+  check("an epic's title wears its marker", !!epic && !!epic.querySelector(".obeya-epic-id") && /Dark mode/.test(epic.textContent));
+  check("an epic is not prioritized on its own", !p.d.querySelector("#obeya-topic .obeya-prio"));
+});
+
+scenario("the logbook: a filed ticket's issue beside its chat", async (p, check) => {
+  await p.goto("/t/427");
+  const log = await p.until(() => p.d.querySelector("#obeya-log .obeya-log-tl") && p.d.getElementById("obeya-log"));
+  check("the page makes room for it", p.d.querySelector(".obeya-page").classList.contains("obeya-has-log"));
+  const h = log && log.querySelector(".obeya-log-head h2");
+  check("headed Logbook, with the tracker's mark", !!h && h.textContent.trim() === "Logbook" && !!h.querySelector("svg.obeya-log-mark"));
+  const a = log && log.querySelector(".obeya-log-head a.obeya-gh");
+  check("a link opens the issue", !!a && a.textContent.trim() === "Open issue #427" && /\/issues\/427$/.test(a.href) && a.target === "_blank");
+  check("a press hides it", !!log && !!log.querySelector('.obeya-log-head .obeya-log-hide[aria-label="Hide the logbook"]'));
+  const meta = log && log.querySelector(".obeya-log-meta");
+  check("the issue's state and who opened it", !!meta && !!meta.querySelector(".obeya-pill") && / opened this/.test(meta.textContent));
+  check("the issue's text as a document", !!log && /reload/.test(log.querySelector(".obeya-log-text")?.textContent || ""));
+  const evs = log ? [...log.querySelectorAll(".obeya-log-tl > .obeya-log-ev")] : [];
+  check("its comments in order on a timeline", evs.length === 2 && /Plan agreed/.test(evs[0].textContent) && / commented /.test(evs[1].querySelector(".obeya-log-ev-head").textContent));
+  await p.goto("/");
+  await p.one(".obeya-hello h1");
+  check("a new chat has none", !p.d.querySelector(".obeya-page").classList.contains("obeya-has-log") && !p.d.querySelector("#obeya-log .obeya-log-head"));
+});
+
+scenario("the logbook folds into the chat's corner and comes back", async (p, check) => {
+  await p.goto("/t/427");
+  await p.press("#obeya-log .obeya-log-hide");
+  check("put away, the chat has the room", await p.until(() => !p.d.querySelector(".obeya-page").classList.contains("obeya-has-log")));
+  const show = await p.one('#obeya-topic .obeya-topic-top > .obeya-log-show[title="Show the logbook"]');
+  check("a press with the tracker's mark leads the corner", !!show && !!show.querySelector("svg.obeya-log-mark") && show === p.d.querySelector("#obeya-topic .obeya-topic-top > .obeya-act"));
+  check("this browser keeps the choice", p.w.localStorage.getItem("obeya-log-hidden") === "1");
+  await p.press("#obeya-topic .obeya-log-show");
+  check("brought back", !!await p.until(() => p.d.querySelector(".obeya-page").classList.contains("obeya-has-log") && p.d.querySelector("#obeya-log .obeya-log-head")));
+  check("the press leaves the corner", !p.d.querySelector("#obeya-topic .obeya-log-show"));
+  check("and this browser forgets the choice", p.w.localStorage.getItem("obeya-log-hidden") === null);
+});
+
+scenario("the tracker in a chat keeps the name of the stage the ticket is at", async (p, check) => {
+  await p.goto("/t/427");
+  const line = await p.one("#obeya-progress .obeya-progress-in.obeya-compact .obeya-line");
+  const at = line ? [...line.querySelectorAll(".obeya-sn")].filter((x) => /\bobeya-(now|wait|stop)\b/.test(x.className)) : [];
+  check("one stage is where the ticket is, and named", at.length === 1 && !!at[0].querySelector("b").textContent.trim());
+  check("the others are there to be hidden when narrow", !!line && line.querySelectorAll(".obeya-sn").length === 6);
 });
 
 // One wait for the sample news serves both: it moves #427 to ready to merge
@@ -227,6 +284,178 @@ scenario("the board: auto release and epics as one", async (p, check) => {
   check("ready to merge shows almost done", !!await p.one("#obeya-sheet .obeya-board-card.obeya-almost, #obeya-sheet .obeya-board-card.obeya-done"));
 });
 
+// The board's parts, and a pointer's presses and drags on them. jsdom has
+// no layout, pointer or drag events: a press is a mouse event of the
+// pointer's type, and a drag carries a stand-in for its data.
+const cols = (p) => p.all("#obeya-sheet .obeya-board-col");
+const col = (p, slot) => cols(p).find((c) => c.querySelector(".obeya-ms-when")?.textContent === slot);
+const cardOf = (p, n) => p.d.querySelector('#obeya-sheet .obeya-board-card[data-obeya-n="' + n + '"]');
+const foldOf = (p, n) => p.d.querySelector('#obeya-sheet details.obeya-bg[data-obeya-epic="' + n + '"]');
+const inCol = (p, slot, n) => !!col(p, slot)?.querySelector('.obeya-board-card[data-obeya-n="' + n + '"]');
+async function openBoard(p) {
+  p.d.getElementById("obeya-milestones").click();
+  await p.press("#obeya-mega .obeya-btn", "Open the Milestones view");
+  return p.until(() => cols(p).length === 3 && p.all("#obeya-sheet .obeya-board-card").length > 5 && p.d.getElementById("obeya-sheet").open);
+}
+const pointer = (p, node, type, x = 10) => node.dispatchEvent(new p.w.MouseEvent(type, { bubbles: true, cancelable: true, button: 0, clientX: x, clientY: 10 }));
+/** Drags `node` to the end of `list`, each event in a task of its own as a browser sends them; false when the drag would not start. */
+async function dragTo(p, node, list) {
+  const data = { effectAllowed: "", dropEffect: "", files: [], setData() {}, getData: () => "" };
+  const ev = (type) => { const e = new p.w.Event(type, { bubbles: true, cancelable: true }); Object.defineProperty(e, "dataTransfer", { value: data }); return e; };
+  const start = ev("dragstart");
+  node.dispatchEvent(start);
+  if (start.defaultPrevented) return false;
+  for (const [at, type] of [[list, "dragover"], [list, "drop"], [node, "dragend"]]) { await p.wait(20); at.dispatchEvent(ev(type)); }
+  return true;
+}
+// Columns as tall as their contents, in a board 1000 px high: a card 70 px,
+// an epic's head 40, anything else 30. Next fits; the backlog does not.
+function tall(p) {
+  const H = p.w.HTMLElement.prototype, list = (e) => e.classList.contains("obeya-board-list");
+  const high = (e) => [...e.children].reduce((h, c) => h + (c.matches(".obeya-board-group")
+    ? 40 + (c.querySelector("details")?.open === false ? 0 : 70 * c.querySelectorAll(".obeya-board-card").length)
+    : c.matches(".obeya-board-card:not(.obeya-done)") ? 70 : 30), 0);
+  Object.defineProperty(H, "scrollHeight", { configurable: true, get() { return list(this) ? high(this) : 0; } });
+  Object.defineProperty(H, "clientHeight", { configurable: true, get() { return list(this) ? 1000 : 0; } });
+}
+
+scenario("prioritize opens Milestones at the ticket", async (p, check) => {
+  await p.goto("/t/452?view=ticket");
+  tall(p);
+  const seen = { scrolled: null, wiggled: null };
+  p.w.Element.prototype.scrollIntoView = function (o) { seen.scrolled = [this, o]; };
+  const animate = p.w.Element.prototype.animate;
+  p.w.Element.prototype.animate = function (k, o) { if (o && o.iterations === 2) seen.wiggled = this; return animate.call(this, k, o); };
+  const prio = await p.find("#obeya-sheet .obeya-t-actions .obeya-btn", "Prioritize");
+  check("a ticket in a release has Prioritize in its actions", !!prio);
+  await p.press("#obeya-sheet .obeya-t-actions .obeya-btn", "Prioritize");
+  check("the whole Milestones view opens, with its address", await p.until(() => p.route() === "/t/452?view=milestones" && cols(p).length === 3));
+  const card = await p.until(() => cardOf(p, 452)?.classList.contains("obeya-found") && cardOf(p, 452));
+  check("the ticket's card is outlined", !!card);
+  check("its folded epic is opened", foldOf(p, 449)?.open === true);
+  check("the other epics of its column stay folded", foldOf(p, 436)?.open === false);
+  // The board may be drawn again meanwhile, so the card is named by its number.
+  check("the card is scrolled to the middle of its column", seen.scrolled?.[0]?.dataset.obeyaN === "452" && seen.scrolled?.[1]?.block === "center");
+  check("its title has focus", await p.until(() => p.d.activeElement === cardOf(p, 452)?.querySelector(".obeya-bc-title")));
+  check("it wiggles twice", await p.until(() => seen.wiggled?.dataset.obeyaN === "452"));
+  check("the outline goes after a moment", await p.until(() => cardOf(p, 452) && !cardOf(p, 452).classList.contains("obeya-found")));
+  p.back();
+  check("back returns to the ticket's view", await p.until(() => p.route() === "/t/452?view=ticket" && !!p.byText("#obeya-sheet .obeya-sheet-sec h3", "Actions")));
+});
+
+scenario("back and forward go through Milestones and lists", async (p, check) => {
+  const sheet = () => p.d.getElementById("obeya-sheet"), list = () => p.d.getElementById("obeya-list");
+  await p.drawn();
+  await openBoard(p);
+  check("the board has its address", p.route() === "/?view=milestones");
+  (await p.until(() => cardOf(p, 455)?.querySelector(".obeya-bc-title"))).click();
+  check("a card opens its ticket's chat", await p.until(() => p.route() === "/t/455" && !sheet().open));
+  p.back();
+  check("back returns to the board", await p.until(() => p.route() === "/?view=milestones" && sheet().open && !!cardOf(p, 455)));
+  p.forward();
+  check("forward opens the ticket's chat again", await p.until(() => p.route() === "/t/455" && !sheet().open));
+  await openBoard(p);
+  await p.until(() => p.route() === "/t/455?view=milestones");
+  await p.press("#obeya-sheet .obeya-btn", "Done");
+  check("Done takes the board out of the address", await p.until(() => p.route() === "/t/455" && !sheet().open));
+  p.back();
+  await p.wait(300);
+  check("so back does not open it again", p.route() === "/t/455" && !sheet().open);
+  p.forward();
+  await p.wait(300);
+  p.d.getElementById("obeya-pins-btn").click();
+  await p.press("#obeya-mega .obeya-btn", "View all chats");
+  const at = await p.until(() => list().open && p.route().startsWith("/t/455?list=chats") && p.all("#obeya-list-body tbody tr").length > 0 && p.route());
+  check("a list opened", !!at);
+  p.all("#obeya-list-body tbody tr").find((r) => r.getAttribute("aria-current") !== "true").click();
+  const to = await p.until(() => !list().open && !/list=/.test(p.route()) && p.route() !== "/t/455" && p.route());
+  check("a row opens its chat", !!to);
+  p.back();
+  check("back returns to the list", await p.until(() => list().open && p.route() === at));
+  p.forward();
+  check("forward opens the chat again", await p.until(() => !list().open && p.route() === to));
+});
+
+scenario("epics fold on the board, and the person's choice holds", async (p, check) => {
+  await p.drawn();
+  tall(p);
+  await openBoard(p);
+  const folds = (slot) => [...(col(p, slot)?.querySelectorAll("details.obeya-bg") || [])];
+  check("each epic is a details whose head is its summary", folds("next").length === 3 && folds("next").every((d) => d.firstElementChild?.matches("summary.obeya-bg-head")));
+  check("a column whose tickets fit shows its epics open", await p.until(() => folds("next").every((d) => d.open)));
+  check("one that needs scrolling starts with them folded", await p.until(() => folds("backlog").length === 6 && folds("backlog").every((d) => !d.open)));
+  const head = foldOf(p, 436).querySelector("summary");
+  check("the head has the epic's id, title and that it ships as one", /#436/.test(head.textContent) && /Weekly report by email/.test(head.textContent) && /ships as one/.test(head.textContent));
+  check("and how many tickets it folds", head.querySelector(".obeya-bg-count")?.textContent === "2 tickets");
+  head.click();
+  foldOf(p, 415).querySelector("summary").click();
+  check("a press on the head opens or folds it", foldOf(p, 436).open && !foldOf(p, 415).open);
+  await p.wait(100);
+  await p.press("#obeya-sheet .obeya-btn", "Done");
+  await p.until(() => !p.d.getElementById("obeya-sheet").open);
+  await openBoard(p);
+  check("the person's choice holds", await p.until(() => foldOf(p, 436)?.open === true && foldOf(p, 415)?.open === false && foldOf(p, 412)?.open === true && foldOf(p, 447)?.open === false));
+});
+
+scenario("a card or an epic drags only after a held press", async (p, check) => {
+  await p.drawn();
+  await openBoard(p);
+  const list = (slot) => col(p, slot).querySelector(".obeya-board-list");
+  // Held for a second, a card arms; moved or let go before that, it does not.
+  const held = cardOf(p, 456), moved = cardOf(p, 457), frozen = cardOf(p, 440);
+  pointer(p, held.querySelector(".obeya-bc-title"), "pointerdown");
+  pointer(p, moved.querySelector(".obeya-bc-rank"), "pointerdown");
+  pointer(p, moved.querySelector(".obeya-bc-rank"), "pointermove", 30);
+  pointer(p, frozen.querySelector(".obeya-bc-rank"), "pointerdown");
+  check("a held card wiggles first", held.classList.contains("obeya-holding") && !held.classList.contains("obeya-armed"));
+  await p.wait(1100);
+  check("then it lifts", held.classList.contains("obeya-armed") && !held.classList.contains("obeya-holding"));
+  check("a press that moved does not arm", !moved.classList.contains("obeya-armed"));
+  check("a frozen card does not arm", !frozen.classList.contains("obeya-armed") && !frozen.classList.contains("obeya-holding"));
+  pointer(p, held.querySelector(".obeya-bc-title"), "pointerup");
+  held.querySelector(".obeya-bc-title").click();
+  await p.wait(300);
+  check("a completed hold is not also a click", p.d.getElementById("obeya-sheet").open && p.route() === "/?view=milestones");
+  // A quick drag does not move; a held one does.
+  pointer(p, cardOf(p, 455).querySelector(".obeya-bc-rank"), "pointerdown");
+  check("a quick drag does not start", !await dragTo(p, cardOf(p, 455), list("next")));
+  await p.quiet();
+  await p.wait(300);
+  check("and nothing moves", inCol(p, "backlog", 455) && !inCol(p, "next", 455));
+  pointer(p, cardOf(p, 455).querySelector(".obeya-bc-rank"), "pointerdown");
+  await p.wait(1100);
+  check("a held card drags", await dragTo(p, cardOf(p, 455), list("next")));
+  check("and moves", await p.until(() => inCol(p, "next", 455) && !inCol(p, "backlog", 455)));
+  // Held by its head, the whole epic drags, and moves as one.
+  await p.quiet();
+  const g = await p.until(() => foldOf(p, 436)?.closest(".obeya-board-group"));
+  pointer(p, g.querySelector("summary b"), "pointerdown");
+  await p.wait(1100);
+  check("an epic held by its head lifts", g.classList.contains("obeya-armed"));
+  check("and drags", await dragTo(p, g, list("next")));
+  check("with all its tickets", await p.until(() => inCol(p, "next", 437) && inCol(p, "next", 451) && !inCol(p, "backlog", 437)));
+});
+
+scenario("a ticket in an epic ships with its epic", async (p, check) => {
+  await p.goto("/t/418?view=ticket");
+  const acts = await p.until(() => p.byText("#obeya-sheet .obeya-sheet-sec", "Actions")?.querySelector(".obeya-t-actions"));
+  check("its view says it ships with its epic", await p.until(() => /Ships with epic #415 in 0\.9/.test(acts.textContent)));
+  check("with no release to choose", !acts.querySelector("select"));
+  await p.goto("/t/455?view=ticket");
+  check("a ticket on its own has its release to choose", !!await p.one('#obeya-sheet .obeya-t-actions select[aria-label="Release of #455"]'));
+  await p.goto("/");
+  await openBoard(p);
+  const card = cardOf(p, 418);
+  check("on the board its card has no release choice", !card.querySelector("select") && card.querySelectorAll(".obeya-bc-ctl .obeya-bc-btn").length === 2);
+  check("a card on its own has one", !!cardOf(p, 455).querySelector('select[aria-label="Release of #455"]'));
+  const sel = foldOf(p, 415).querySelector('summary select[aria-label="Release of epic #415"]');
+  check("the epic's head has the release", !!sel);
+  const to = [...sel.options].find((o) => /^0\.10/.test(o.textContent));
+  sel.value = to.value;
+  sel.dispatchEvent(new p.w.Event("change", { bubbles: true }));
+  check("which moves the whole epic", await p.until(() => [418, 419, 420].every((n) => inCol(p, "backlog", n))));
+});
+
 // ---- Chats ----
 
 scenario("a factory that plans no releases has an empty board, not one that cannot be read", async (p, check) => {
@@ -261,7 +490,7 @@ scenario("a message in the wrong chat is pointed to the right one", async (p, ch
   await p.say("Can the dark theme charts use softer colours?");
   check("points to the dark mode chat", !!await p.find(".obeya-say.obeya-bot .obeya-msg", "sounds like what you discussed"));
   await p.press(".obeya-choice", "Continue there");
-  check("continued there", await p.until(() => /Dark mode/.test(p.d.querySelector("#obeya-topic b").textContent) && !!p.byText(".obeya-msg.obeya-me", "softer colours")));
+  check("continued there", await p.until(() => /Dark mode/.test(p.d.querySelector("#obeya-topic .obeya-topic-title").textContent) && !!p.byText(".obeya-msg.obeya-me", "softer colours")));
   await p.reply("softer colours"); // the helper picks it up there first
   await p.say("How is the weather");
   const answer = await p.reply("How is the weather");
@@ -397,7 +626,7 @@ scenario("a reload lands on the same view", async (p, check) => {
   const at = async (route, shows, want = route) => { await p.goto(route); return p.until(() => p.route() === want && shows()); };
   check("a ticket's view", await at("/t/431?view=ticket",
     () => p.d.getElementById("obeya-sheet").open && !!p.byText("#obeya-sheet .obeya-sheet-sec h3", "Actions") && /#431/.test(p.d.querySelector("#obeya-topic").textContent)));
-  check("an epic's chat, by its chat id, keeps one address", await at("/c/dk4m6de2h", () => /Dark mode/.test(p.d.querySelector("#obeya-topic b").textContent), "/t/421"));
+  check("an epic's chat, by its chat id, keeps one address", await at("/c/dk4m6de2h", () => /Dark mode/.test(p.d.querySelector("#obeya-topic .obeya-topic-title").textContent), "/t/421"));
   check("a line in a chat", await at("/t/427#m-3", () => /ready for review/.test(p.d.querySelector(".obeya-found").textContent)));
   check("the board with a plan proposed", await at("/?view=milestones&plan=auto", () => !!p.byText("#obeya-sheet .obeya-plan-banner", "Nothing is saved until you apply")));
   check("the commands", await at("/?view=commands", () => !!p.byText(".obeya-cmd-row", "/check")));

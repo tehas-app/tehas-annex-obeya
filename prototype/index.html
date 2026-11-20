@@ -116,7 +116,7 @@ body { display: grid; grid-template-rows: auto auto minmax(0, 1fr) auto; }
 .obeya-row .obeya-badge { flex: none; width: 28px; height: 28px; border-radius: 9px; display: grid; place-items: center; background: var(--obeya-c-soft, var(--surface-quiet)); color: var(--obeya-c, var(--text-faint)); font-size: 13px; font-weight: 700; }
 
 /* The page */
-.obeya-page { display: grid; grid-template-columns: 300px minmax(0, 1fr); min-height: 0; }
+.obeya-page { position: relative; display: grid; grid-template-columns: var(--side-w, 300px) minmax(0, 1fr); min-height: 0; }
 .obeya-side { overflow: auto; padding: 24px 8px 32px 20px; }
 .obeya-newchat { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; padding: 11px; border: 0; border-radius: 14px; background: var(--good); color: var(--text-on-good); font-weight: 600; cursor: pointer; box-shadow: var(--shadow-card); }
 .obeya-newchat:hover { filter: brightness(1.06); }
@@ -152,6 +152,68 @@ body { display: grid; grid-template-rows: auto auto minmax(0, 1fr) auto; }
 /* The chat */
 /* The chat is one card: its header, the ticket's progress, the lines and
    the box, apart from the side and the bar. */
+/* On a wide screen, a chat about a ticket shows the ticket's logbook (the
+   issue's comments) in a column of its own at the right edge. */
+.obeya-log { display: none; }
+/* The handles between the columns: drag, or focus and use the arrow keys;
+   a double click puts the column back to its width. */
+.obeya-grip { display: none; position: absolute; z-index: 3; top: 20px; bottom: 20px; width: 12px; cursor: col-resize; touch-action: none; user-select: none; }
+.obeya-grip::after { content: ""; position: absolute; top: 24px; bottom: 24px; left: 5px; width: 2px; border-radius: 2px; }
+.obeya-grip:hover::after, .obeya-grip:focus-visible::after, .obeya-grip.obeya-dragging::after { background: var(--good); }
+.obeya-grip:focus-visible { outline: none; }
+#obeya-grip-side { left: var(--side-w, 300px); }
+#obeya-grip-log { right: calc(var(--log-w, clamp(300px, 26vw, 440px)) - 12px); }
+@media (min-width: 901px) { #obeya-grip-side { display: block; } }
+@media (min-width: 1200px) { .obeya-has-log #obeya-grip-log { display: block; } }
+body.obeya-resizing { cursor: col-resize; user-select: none; }
+/* The logbook's track is a registered length, so it can be animated. */
+@property --log-track { syntax: "<length>"; inherits: false; initial-value: 0px; }
+@media (min-width: 1200px) {
+  .obeya-page { --log-track: 0px; grid-template-columns: var(--side-w, 300px) minmax(0, 1fr) var(--log-track); }
+  .obeya-page.obeya-has-log { --log-track: var(--log-w, clamp(300px, 26vw, 440px)); }
+  .obeya-has-log .obeya-chat { margin-right: 0; }
+  /* Hiding or showing the logbook resizes the columns slowly; the logbook
+     keeps its width meanwhile, so its text does not reflow. The theme
+     turns CSS transitions off, so this runs on the Web Animations API. */
+  .obeya-page.obeya-log-moving { overflow: clip; }
+  .obeya-log-moving.obeya-has-log .obeya-log { width: var(--log-final); justify-self: start; }
+  .obeya-has-log .obeya-log { order: 1; display: flex; flex-direction: column; min-height: 0; margin: 20px 24px 20px 12px; background: var(--surface); border: var(--frame); border-radius: 26px; box-shadow: var(--shadow-card-up); overflow: hidden; }
+}
+.obeya-log-head { display: flex; align-items: baseline; gap: 12px; padding: 18px 22px 12px; border-bottom: var(--edge) solid var(--rule); }
+.obeya-log-head h2 { display: inline-flex; align-items: center; gap: 8px; margin: 0; font-size: var(--type-small); font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; color: var(--text-faint); }
+.obeya-prio-btn { display: inline-flex; align-items: center; gap: 6px; }
+.obeya-prio-btn svg { width: 14px; height: 14px; }
+.obeya-log-ghost { flex-direction: column; overflow: hidden; background: var(--surface); border: var(--frame); box-shadow: var(--shadow-card-up); }
+.obeya-log-ghost > * { flex: none; width: 100%; }
+.obeya-log-hide { display: inline-grid; place-items: center; width: 36px; height: 36px; margin: -10px -12px -10px 4px; padding: 0; font-size: 26px; font-weight: 400; line-height: 1; }
+.obeya-log-show { display: none; }
+@media (min-width: 1200px) { .obeya-log-show { display: inline-flex; } }
+.obeya-log-show .obeya-log-mark { width: 14px; height: 14px; color: currentColor; }
+.obeya-log-mark { width: 16px; height: 16px; flex: none; color: var(--text); }
+.obeya-log-head .obeya-gh { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 500; color: var(--text-cool); text-decoration: none; }
+.obeya-log-head .obeya-gh:hover { text-decoration: underline; text-underline-offset: 3px; }
+.obeya-log-head .obeya-gh svg { width: 14px; height: 14px; }
+.obeya-log-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; font-size: 13px; color: var(--text-faint); }
+.obeya-log-meta b { color: var(--text); font-weight: 600; }
+.obeya-log-meta .obeya-pill { padding: 2px 10px; border-radius: 99px; font-size: 12px; font-weight: 600; background: var(--accent); color: var(--text-cool); }
+.obeya-log-meta .obeya-pill[data-obeya-state="run"] { background: var(--stage-build-soft); color: var(--stage-build); }
+.obeya-log-meta .obeya-pill[data-obeya-state="ask"] { background: var(--stage-proto-soft); color: var(--stage-proto); }
+.obeya-log-meta .obeya-pill[data-obeya-state="done"] { background: var(--good); color: var(--text-on-good); }
+.obeya-log-text { margin: 14px 0 0; padding-bottom: 18px; border-bottom: var(--edge) solid var(--rule); font-size: 14px; }
+.obeya-log-text p + p, .obeya-log-text p + ul, .obeya-log-text ul + p { margin-top: 10px; }
+.obeya-log-text li + li { margin-top: 4px; }
+.obeya-log-body { container-type: size; }
+.obeya-log-text.obeya-held { max-height: 50cqh; overflow: hidden; -webkit-mask-image: linear-gradient(#000 calc(100% - 64px), transparent); mask-image: linear-gradient(#000 calc(100% - 64px), transparent); }
+.obeya-log-more { display: block; margin: 8px 0 0; padding: 6px 12px; border: var(--frame); border-radius: 99px; background: var(--surface); font-size: 12px; font-weight: 600; color: var(--text-cool); cursor: pointer; }
+.obeya-log-more:hover { border-color: var(--good); }
+.obeya-log-tl { list-style: none; margin: 0; padding: 18px 0 0; position: relative; display: grid; gap: 18px; }
+.obeya-log-tl::before { content: ""; position: absolute; top: 18px; bottom: 0; left: 15px; border-left: 2px solid var(--rule); }
+.obeya-log-ev { position: relative; display: grid; grid-template-columns: 32px minmax(0, 1fr); column-gap: 12px; row-gap: 2px; }
+.obeya-log-ev .obeya-av { grid-row: span 2; position: relative; box-shadow: 0 0 0 3px var(--surface); }
+.obeya-log-ev-head { font-size: 12px; color: var(--text-faint); line-height: 1.4; padding-top: 6px; }
+.obeya-log-ev-head b { color: var(--text); font-weight: 600; }
+.obeya-log-ev-text { font-size: 14px; line-height: 1.6; }
+.obeya-log-body { flex: 1; min-height: 0; overflow: auto; padding: 16px 22px 22px; }
 .obeya-chat { display: flex; flex-direction: column; min-height: 0; margin: 20px 24px 20px 12px; background: var(--surface); border: var(--frame); border-radius: 26px; box-shadow: var(--shadow-card-up); overflow: hidden; }
 .obeya-topic { display: flex; align-items: center; gap: 14px; padding: 16px clamp(20px, 3.5vw, 48px); border-bottom: var(--edge) solid var(--rule); background: var(--surface); }
 .obeya-topic-what { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; overflow: hidden; }
@@ -159,7 +221,7 @@ body { display: grid; grid-template-rows: auto auto minmax(0, 1fr) auto; }
 .obeya-topic-what small { font-size: 12px; color: var(--text-faint); white-space: nowrap; }
 .obeya-tag { flex: none; font-size: 11px; font-weight: 600; padding: 2px 10px; border-radius: 99px; color: var(--obeya-c); background: var(--obeya-c-soft); }
 .obeya-stream { flex: 1; min-height: 0; overflow: auto; padding: 32px clamp(20px, 3.5vw, 48px) 16px; background: var(--surface-quiet); }
-.obeya-inner { max-width: 760px; margin: 0 auto; display: flex; flex-direction: column; gap: 20px; min-height: 100%; }
+.obeya-inner { max-width: none; margin: 0 auto; display: flex; flex-direction: column; gap: 20px; min-height: 100%; }
 .obeya-inner > :first-child { margin-top: auto; }
 
 /* The greeting at the top of a new conversation */
@@ -220,7 +282,7 @@ body { display: grid; grid-template-rows: auto auto minmax(0, 1fr) auto; }
 .obeya-btn { font-size: 13px; font-weight: 500; padding: 8px 15px; border: var(--frame); border-radius: 99px; background: var(--surface); cursor: pointer; }
 .obeya-btn:hover { border-color: var(--good); color: var(--text-cool); }
 .obeya-btn.obeya-primary { background: var(--good); border-color: var(--good); color: var(--text-on-good); font-weight: 600; }
-.obeya-thinking { display: flex; align-items: center; gap: 10px; width: 100%; padding: 0 max(clamp(20px, 3.5vw, 48px), calc((100% - 760px) / 2)) 10px; background: var(--surface-quiet); font-size: 13px; color: var(--text-quiet); }
+.obeya-thinking { display: flex; align-items: center; gap: 10px; width: 100%; padding: 0 clamp(20px, 3.5vw, 48px) 10px; background: var(--surface-quiet); font-size: 13px; color: var(--text-quiet); }
 .obeya-dots { display: inline-flex; gap: 4px; }
 .obeya-dots i { width: 7px; height: 7px; border-radius: 50%; background: var(--good); animation: busy-dot 1.2s ease-in-out infinite !important; }
 .obeya-dots i:nth-child(2) { animation-delay: 0.15s !important; }
@@ -228,13 +290,13 @@ body { display: grid; grid-template-rows: auto auto minmax(0, 1fr) auto; }
 @keyframes busy-dot { 0%, 60%, 100% { opacity: 0.3; transform: translateY(0); } 30% { opacity: 1; transform: translateY(-3px); } }
 @media (prefers-reduced-motion: reduce) { .obeya-dots i { animation: none !important; opacity: 0.6; } }
 .obeya-composer { padding: 16px clamp(20px, 3.5vw, 48px) 18px; background: var(--surface); border-top: var(--edge) solid var(--rule); }
-.obeya-box { max-width: 760px; margin: 0 auto; display: flex; align-items: flex-end; gap: 12px; padding: 12px 12px 12px 20px; border: var(--frame); border-radius: 22px; background: var(--field); }
+.obeya-box { max-width: none; margin: 0 auto; display: flex; align-items: flex-end; gap: 12px; padding: 12px 12px 12px 20px; border: var(--frame); border-radius: 22px; background: var(--field); }
 .obeya-box:focus-within { border-color: var(--good); background: var(--surface); box-shadow: var(--ring); }
 .obeya-box textarea { flex: 1; min-width: 0; min-height: 52px; max-height: 40vh; resize: none; border: 0; outline: 0; background: none; color: var(--text); font: 15px/1.55 var(--font); padding: 6px 0; }
 .obeya-box textarea::placeholder { color: var(--text-faint); }
 .obeya-send { width: 46px; height: 46px; display: grid; place-items: center; border: 0; border-radius: 50%; background: var(--good); color: var(--text-on-good); cursor: pointer; }
 .obeya-send svg { width: 20px; height: 20px; }
-.obeya-hint { max-width: 760px; margin: 10px auto 0; font-size: 12px; color: var(--text-faint); text-align: center; }
+.obeya-hint { max-width: none; margin: 10px auto 0; font-size: 12px; color: var(--text-faint); text-align: center; }
 
 /* More than seven in a menu: the rest are one press away, in a list. */
 .obeya-all { display: block; width: calc(100% - 24px); margin: 6px 12px 0; padding: 8px; border: var(--edge) dashed var(--line); border-radius: 12px; background: none; font-size: 13px; font-weight: 500; color: var(--text-cool); cursor: pointer; }
@@ -291,7 +353,14 @@ dialog.obeya-list::backdrop { background: rgb(15 21 18 / 0.35); }
 .obeya-progress-more { flex: none; border: 0; background: none; padding: 0; font-size: 12px; font-weight: 500; color: var(--text-cool); cursor: pointer; }
 .obeya-progress-more:hover { text-decoration: underline; text-underline-offset: 3px; }
 .obeya-progress { padding: 12px clamp(20px, 3.5vw, 48px) 12px; background: var(--surface); border-bottom: var(--edge) solid var(--rule); }
-.obeya-progress-in { max-width: 760px; margin: 0 auto; }
+.obeya-progress-in { max-width: none; margin: 0 auto; }
+/* When the tracker has little room, as beside the logbook, only the stage
+   the ticket is at keeps its name, as on a phone. */
+.obeya-chat .obeya-progress { container-type: inline-size; }
+@container (max-width: 640px) {
+  .obeya-progress-in.obeya-compact .obeya-sn:not(.obeya-now):not(.obeya-wait):not(.obeya-stop) b,
+  .obeya-progress-in.obeya-compact .obeya-sn:not(.obeya-now):not(.obeya-wait):not(.obeya-stop) small { visibility: hidden; }
+}
 .obeya-progress-top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; font-size: var(--type-small); font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; color: var(--text-faint); }
 .obeya-progress-top button { border: 0; background: none; padding: 0; font-size: 12px; font-weight: 500; letter-spacing: 0; text-transform: none; color: var(--text-faint); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
 .obeya-progress-top button:hover { color: var(--text); }
@@ -529,6 +598,28 @@ dialog.obeya-confirm .obeya-confirm-note { padding: 10px 14px; border-radius: 12
 .obeya-act.obeya-on { color: var(--text-cool); background: var(--accent); }
 .obeya-act.obeya-danger:hover { background: var(--stage-stop-soft); border-color: transparent; color: var(--stage-stop); }
 .obeya-topic .obeya-act + .obeya-act { margin-left: -8px; }
+/* The head keeps to the title: pin and remove are icons, named on hover,
+   and the chat's id is quiet until pointed at. */
+.obeya-topic .obeya-act { padding: 8px; }
+.obeya-topic .obeya-act .obeya-al { display: none; }
+.obeya-topic .obeya-act + .obeya-act { margin-left: -10px; }
+.obeya-topic .obeya-chat-who { display: none !important; }
+/* The id in the title already says it is a ticket. */
+.obeya-topic-what .obeya-tag.obeya-k-ticket { display: none; }
+.obeya-topic .obeya-chat-who { border-color: transparent; background: none; color: var(--text-faint); }
+.obeya-topic .obeya-chat-who:hover { border-color: var(--rule); color: var(--text-quiet); }
+.obeya-topic { flex-wrap: wrap; row-gap: 4px; padding-top: 28px; padding-bottom: 12px; }
+.obeya-topic-top { flex: 0 0 100%; min-width: 0; display: flex; align-items: flex-start; gap: 8px; }
+.obeya-topic-top .obeya-act:first-of-type { margin-left: auto; }
+/* Pin and remove sit in the window's top right corner, past the padding. */
+.obeya-topic-top { flex-basis: calc(100% + clamp(20px, 3.5vw, 48px) - 10px); margin-right: calc(10px - clamp(20px, 3.5vw, 48px)); }
+.obeya-topic-top .obeya-act { margin-top: -18px; padding: 10px; }
+.obeya-topic-top .obeya-act svg, .obeya-topic-top .obeya-act .obeya-log-mark { width: 19px; height: 19px; }
+.obeya-topic-top .obeya-act + .obeya-act { margin-left: -4px; }
+.obeya-topic-title .obeya-topic-open { display: block; width: 100%; flex: none; margin: 0; padding: 0; background: none; cursor: pointer; border-radius: 6px; font: inherit; color: inherit; letter-spacing: inherit; text-align: left; }
+.obeya-topic-title .obeya-topic-open:hover { background: none; text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 5px; }
+.obeya-topic-title { flex: 1 1 auto; min-width: 0; margin: 0; font-size: clamp(20px, 2.2vw, 26px); font-weight: 650; line-height: 1.25; letter-spacing: -0.01em; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow-wrap: anywhere; }
+.obeya-topic-title .obeya-num { font-size: inherit; font-weight: 600; color: var(--text-faint); }
 /* The mega menu: one wide panel under the top bar, in columns. */
 .obeya-scrim { position: fixed; inset: 64px 0 0; z-index: 7; background: rgb(247 248 245 / 0.6); }
 .obeya-mega { position: fixed; z-index: 8; left: 20px; right: 20px; max-height: calc(100dvh - 100px); overflow: auto; padding: 22px 24px 24px; background: var(--surface); border: var(--frame); border-radius: 24px; box-shadow: var(--shadow-card-up); }
@@ -632,6 +723,10 @@ button.obeya-user .obeya-caret { font-size: 10px; color: var(--text-faint); }
 .obeya-row .obeya-epic-id, .obeya-tp-row .obeya-epic-id { min-width: 46px; margin-top: 1px; line-height: 1.5; }
 .obeya-num.obeya-epic-id { font-size: 13px; padding: 1px 8px 1px 6px; }
 .obeya-sheet-head h2 .obeya-epic-id { vertical-align: 3px; font-size: 14px; margin-right: 8px; }
+/* In a title, a ticket's or an epic's id is as large as the title. */
+.obeya-sheet-head h2 .obeya-num { font-size: inherit; font-weight: 600; color: var(--text-faint); margin-right: 8px; }
+.obeya-sheet-head h2 .obeya-epic-id, .obeya-topic-title .obeya-epic-id { font-size: inherit; vertical-align: baseline; gap: 6px; margin-right: 6px; padding: 0 12px 0 10px; }
+.obeya-sheet-head h2 .obeya-epic-id svg, .obeya-topic-title .obeya-epic-id svg { width: 0.75em; height: 0.75em; }
 /* The Milestones view */
 .obeya-ms-top { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
 .obeya-ms-top h3 { margin: 0; font-size: 17px; font-weight: 700; letter-spacing: -0.02em; text-transform: none; color: var(--text); }
@@ -655,9 +750,12 @@ dialog.obeya-sheet.obeya-wide { width: calc(100vw - 32px); max-width: none; heig
 .obeya-board-col .obeya-mini.obeya-ms-bar { margin: 10px 4px 12px; }
 .obeya-board-list { flex: 1; min-height: 80px; overflow: auto; list-style: none; margin: 0; padding: 2px; display: flex; flex-direction: column; gap: 8px; border-radius: 12px; }
 .obeya-board-list.obeya-drop-end { box-shadow: inset 0 -3px 0 var(--good); }
-.obeya-board-card { position: relative; display: flex; align-items: flex-start; gap: 10px; padding: 10px 10px 10px 8px; background: var(--surface); border: var(--frame); border-left: 3px solid var(--obeya-c); border-radius: 12px; cursor: grab; }
+.obeya-board-card { position: relative; display: flex; align-items: flex-start; gap: 10px; padding: 10px 10px 10px 8px; background: var(--surface); border: var(--frame); border-left: 3px solid var(--obeya-c); border-radius: 12px; cursor: default; }
 .obeya-board-card:hover { box-shadow: var(--shadow-card); }
-.obeya-board-card.obeya-dragging { opacity: 0.4; }
+.obeya-board-card.obeya-dragging, .obeya-board-group.obeya-dragging { opacity: 0.4; }
+.obeya-board-card, .obeya-board-group { touch-action: pan-y; -webkit-user-select: none; user-select: none; }
+.obeya-board-card.obeya-armed, .obeya-board-group.obeya-armed { cursor: grabbing; transform: scale(1.02); box-shadow: var(--shadow-card-up); z-index: 2; }
+.obeya-board-card.obeya-holding { box-shadow: var(--shadow-card); }
 .obeya-board-card.obeya-drop-before::before { content: ""; position: absolute; left: 0; right: 0; top: -6px; height: 3px; border-radius: 3px; background: var(--good); }
 .obeya-bc-rank { flex: none; width: 24px; height: 24px; display: grid; place-items: center; border-radius: 50%; background: var(--surface-quiet); font-size: 12px; font-weight: 700; color: var(--text-quiet); font-variant-numeric: tabular-nums; }
 .obeya-bc-main { flex: 1; min-width: 0; display: grid; gap: 3px; }
@@ -685,9 +783,17 @@ dialog.obeya-sheet.obeya-wide { width: calc(100vw - 32px); max-width: none; heig
 /* An epic on the board: its tickets framed together, moved as one. */
 .obeya-board-group { list-style: none; padding: 8px; border: 1.5px solid color-mix(in srgb, var(--stage-build) 30%, transparent); border-radius: 14px; background: color-mix(in srgb, var(--stage-build-soft) 60%, var(--surface-quiet)); position: relative; }
 .obeya-board-group.obeya-drop-before::before { content: ""; position: absolute; left: 0; right: 0; top: -6px; height: 3px; border-radius: 3px; background: var(--good); }
-.obeya-bg-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 0 4px 8px; font-size: 13px; }
+.obeya-bg-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 0 4px 8px; font-size: 13px; list-style: none; cursor: pointer; border-radius: 8px; }
+.obeya-bg-head::-webkit-details-marker { display: none; }
+.obeya-bg-head::before { content: ""; flex: none; width: 7px; height: 7px; margin: 0 2px 0 2px; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: rotate(-45deg); color: var(--text-faint); }
+.obeya-bg[open] > .obeya-bg-head::before { transform: rotate(45deg); margin-top: -3px; }
+.obeya-bg:not([open]) > .obeya-bg-head { padding-bottom: 0; }
+.obeya-bg-rel { font-size: 11px; }
+.obeya-bg-count { margin-left: auto; font-size: 11px; color: var(--text-faint); }
+.obeya-bg[open] .obeya-bg-count { display: none; }
+.obeya-bg-head:focus-visible { outline: 2px solid var(--good); outline-offset: 2px; }
 .obeya-bg-head b { font-weight: 600; }
-.obeya-bg-head > span:last-child { font-size: 11px; color: var(--text-faint); }
+.obeya-bg-head > span:not(.obeya-bg-count):not(.obeya-epic-id) { font-size: 11px; color: var(--text-faint); }
 .obeya-bg-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
 .obeya-board-empty { padding: 18px; border: 1.5px dashed var(--line); border-radius: 12px; text-align: center; font-size: 13px; color: var(--text-faint); }
 .obeya-board-none { padding: 18px; font-size: 14px; color: var(--text-faint); }
@@ -706,6 +812,7 @@ dialog.obeya-sheet.obeya-wide { width: calc(100vw - 32px); max-width: none; heig
 .obeya-plan-banner p { flex: 1; min-width: 240px; font-size: 14px; color: var(--text-quiet); }
 .obeya-plan-banner b { color: var(--stage-proto); }
 .obeya-previewing .obeya-board-card { cursor: default; }
+.obeya-board-card.obeya-found { border-color: var(--good); box-shadow: 0 0 0 3px color-mix(in srgb, var(--good) 35%, transparent), var(--shadow-card); }
 .obeya-board-card.obeya-moved { border-color: color-mix(in srgb, var(--stage-proto) 50%, transparent); box-shadow: 0 0 0 2px var(--stage-proto-soft); }
 .obeya-bc-urgent { padding: 0 6px; border-radius: 99px; background: var(--stage-stop-soft); color: var(--stage-stop); font-weight: 700; }
 .obeya-bc-from { padding: 0 6px; border-radius: 99px; background: var(--stage-proto-soft); color: var(--stage-proto); font-weight: 600; }
@@ -715,7 +822,7 @@ dialog.obeya-sheet.obeya-wide { width: calc(100vw - 32px); max-width: none; heig
 .obeya-lt-word { font-weight: 500; }
 /* A ticket's presses in its chat */
 .obeya-t-actions.obeya-in-sheet { max-width: none; margin: 0; }
-.obeya-t-actions { max-width: 760px; margin: 8px auto 0; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.obeya-t-actions { max-width: none; margin: 8px auto 0; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .obeya-t-actions .obeya-btn { padding: 6px 13px; font-size: 13px; }
 .obeya-t-rel-l { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-faint); }
 .obeya-t-rel { font: inherit; font-size: 13px; padding: 5px 8px; border: var(--frame); border-radius: 99px; background: var(--surface); color: var(--text); }
@@ -773,14 +880,14 @@ button[aria-busy="true"]::after { content: ""; display: inline-block; width: 0.8
 .obeya-clip { flex: none; align-self: flex-end; width: 38px; height: 38px; display: grid; place-items: center; margin-left: -8px; border: 0; border-radius: 50%; background: none; color: var(--text-quiet); cursor: pointer; }
 .obeya-clip:hover { background: var(--surface-quiet); color: var(--text); }
 .obeya-clip svg { width: 20px; height: 20px; }
-.obeya-ac { position: absolute; z-index: 9; left: max(clamp(20px, 3.5vw, 48px), calc((100% - 760px) / 2)); right: max(clamp(20px, 3.5vw, 48px), calc((100% - 760px) / 2)); bottom: calc(100% - 8px); max-height: 320px; overflow: auto; padding: 6px; background: var(--surface); border: var(--frame); border-radius: 16px; box-shadow: var(--shadow-card-up); }
+.obeya-ac { position: absolute; z-index: 9; left: clamp(20px, 3.5vw, 48px); right: clamp(20px, 3.5vw, 48px); bottom: calc(100% - 8px); max-height: 320px; overflow: auto; padding: 6px; background: var(--surface); border: var(--frame); border-radius: 16px; box-shadow: var(--shadow-card-up); }
 .obeya-ac-row { display: flex; align-items: center; gap: 12px; width: 100%; padding: 8px 10px; border: 0; border-radius: 10px; background: none; text-align: left; cursor: pointer; }
 .obeya-ac-row[aria-selected="true"], .obeya-ac-row:hover { background: var(--accent-soft); }
 .obeya-ac-main { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 10px; }
 .obeya-ac-main b { flex: none; font: 600 13px var(--font-code); color: var(--text-cool); }
 .obeya-ac-main span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; color: var(--text-quiet); }
 .obeya-ac-src { flex: none; font-size: 11px; color: var(--text-faint); }
-.obeya-tray { max-width: 760px; margin: 0 auto 8px; display: flex; flex-wrap: wrap; gap: 8px; }
+.obeya-tray { max-width: none; margin: 0 auto 8px; display: flex; flex-wrap: wrap; gap: 8px; }
 .obeya-att { position: relative; display: flex; align-items: center; gap: 8px; max-width: 240px; padding: 6px 10px 6px 6px; border: var(--frame); border-radius: 12px; background: var(--surface); color: var(--text); }
 .obeya-att img { width: 40px; height: 40px; object-fit: cover; border-radius: 8px; }
 .obeya-att-ic { width: 40px; height: 40px; display: grid; place-items: center; border-radius: 8px; background: var(--surface-quiet); font: 700 10px var(--font-code); color: var(--text-quiet); }
@@ -998,7 +1105,6 @@ p.obeya-ran { color: var(--text-quiet); font-size: 13px; }
 <path d="M 1332.629 642.273 Q 1310.206 642.273 1295.351 628.259 Q 1280.496 614.245 1276.572 590.701 L 1273.209 590.701 Q 1266.482 619.290 1243.499 634.145 Q 1220.516 649.000 1186.882 649.000 Q 1142.597 649.000 1119.053 625.456 Q 1095.510 601.913 1095.510 563.234 Q 1095.510 516.707 1129.424 494.004 Q 1163.338 471.301 1221.637 471.301 L 1268.164 471.301 L 1268.164 452.803 Q 1268.164 431.501 1256.953 418.889 Q 1245.741 406.276 1219.395 406.276 Q 1194.730 406.276 1180.155 416.927 Q 1165.580 427.577 1156.051 441.031 L 1106.721 397.307 Q 1124.659 370.961 1151.846 356.106 Q 1179.034 341.251 1225.561 341.251 Q 1288.344 341.251 1319.736 368.718 Q 1351.128 396.186 1351.128 448.879 L 1351.128 577.808 L 1378.596 577.808 L 1378.596 642.273 Z M 1217.713 591.262 Q 1238.454 591.262 1253.309 582.293 Q 1268.164 573.324 1268.164 553.144 L 1268.164 518.389 L 1227.803 518.389 Q 1179.034 518.389 1179.034 551.462 L 1179.034 559.870 Q 1179.034 576.127 1189.124 583.694 Q 1199.214 591.262 1217.713 591.262 Z"/>
 <path d="M 1533.873 649.000 Q 1491.269 649.000 1462.120 635.266 Q 1432.971 621.532 1409.987 596.307 L 1458.757 546.977 Q 1474.452 564.355 1493.512 574.445 Q 1512.571 584.535 1536.675 584.535 Q 1561.340 584.535 1570.870 576.968 Q 1580.400 569.400 1580.400 556.507 Q 1580.400 535.766 1550.690 531.842 L 1518.737 527.918 Q 1419.517 515.586 1419.517 437.107 Q 1419.517 415.806 1427.645 398.148 Q 1435.773 380.490 1450.628 367.877 Q 1465.483 355.265 1486.505 348.258 Q 1507.526 341.251 1533.873 341.251 Q 1556.856 341.251 1574.514 344.334 Q 1592.171 347.417 1605.905 353.303 Q 1619.639 359.189 1631.131 367.877 Q 1642.622 376.566 1653.834 387.217 L 1606.186 435.986 Q 1592.171 421.972 1574.514 413.844 Q 1556.856 405.715 1538.357 405.715 Q 1517.056 405.715 1508.086 412.442 Q 1499.117 419.169 1499.117 430.380 Q 1499.117 442.152 1505.564 448.599 Q 1512.010 455.045 1529.949 457.848 L 1563.022 462.332 Q 1660.000 475.225 1660.000 550.901 Q 1660.000 572.203 1651.031 590.141 Q 1642.062 608.079 1625.525 621.252 Q 1608.988 634.425 1585.725 641.713 Q 1562.461 649.000 1533.873 649.000 Z"/>
 </g></svg>
-    <small>Obeya</small>
   </div>
   <nav class="obeya-nav" aria-label="Factory">
     <button class="obeya-nav-btn" id="obeya-tasks-btn" type="button" aria-expanded="false" aria-controls="obeya-mega"></button>
@@ -1043,6 +1149,10 @@ p.obeya-ran { color: var(--text-quiet); font-size: 13px; }
     </div>
     </div>
   </aside>
+
+  <aside class="obeya-log" id="obeya-log" aria-label="Logbook"></aside>
+  <div class="obeya-grip" id="obeya-grip-side" role="separator" aria-orientation="vertical" aria-label="Width of the list of chats" tabindex="0"></div>
+  <div class="obeya-grip" id="obeya-grip-log" role="separator" aria-orientation="vertical" aria-label="Width of the logbook" tabindex="0"></div>
 
   <section class="obeya-chat" aria-label="Chat">
     <div class="obeya-topic" id="obeya-topic"></div>
@@ -1481,7 +1591,9 @@ function drawTopic() {
     what.append(el("b", null, c.title));
     box.placeholder = "Tell me what you need, in your own words";
     t.append(what);
+    liftTitle(t);
     drawProgress();
+    drawLog();
     return;
   } else {
     what.append(el("span", "obeya-tag obeya-k-wizard", "New"), el("b", null, c.title), el("small", null, c.when));
@@ -1489,10 +1601,9 @@ function drawTopic() {
   }
   if (hasTicket(c)) {
     const b = el("button", "obeya-topic-open"); b.type = "button";
-    b.title = "Open the whole ticket";
-    b.append(...what.childNodes, el("span", "obeya-view", (c.topic && c.topic.epic) || joinedEpic(c) ? "View epic \u203a" : c.filed || c.topic ? "View ticket \u203a" : "View draft \u203a"));
+    b.title = (c.topic && c.topic.epic) || joinedEpic(c) ? "Open the epic" : c.filed || c.topic ? "Open the ticket" : "Open the draft";
     b.addEventListener("click", () => showTicket(c));
-    t.append(b);
+    t.append(what, b);
   } else t.append(what);
   const who = el("button", "obeya-chat-who"); who.type = "button";
   who.title = "Copy this chat's id, to mention it in another chat";
@@ -1506,15 +1617,50 @@ function drawTopic() {
   if (c.topic || c.named) {
     const pin = el("button", "obeya-act" + (c.pinned ? " obeya-on" : "")); pin.type = "button";
     pin.innerHTML = PIN; pin.append(el("span", "obeya-al", c.pinned ? "Unpin" : "Pin to top")); pin.setAttribute("aria-label", c.pinned ? "Unpin" : "Pin to top");
-    pin.setAttribute("aria-pressed", !!c.pinned);
+    pin.setAttribute("aria-pressed", !!c.pinned); pin.title = c.pinned ? "Unpin" : "Pin to top";
     pin.addEventListener("click", () => togglePin(c, pin));
     t.append(pin);
     const x = el("button", "obeya-act obeya-danger"); x.type = "button";
-    x.innerHTML = BIN; x.append(el("span", "obeya-al", "Remove chat")); x.setAttribute("aria-label", "Remove chat");
+    x.innerHTML = BIN; x.append(el("span", "obeya-al", "Remove chat")); x.setAttribute("aria-label", "Remove chat"); x.title = "Remove chat";
     x.addEventListener("click", () => askRemove(c));
     t.append(x);
   }
+  liftTitle(t);
   drawProgress();
+  drawLog();
+}
+
+// The chat's title stands on its own line at the top, over the details,
+// with pin and remove at the top right.
+function liftTitle(t) {
+  const b = t.querySelector(".obeya-topic-what b");
+  if (!b) return;
+  const h = el("h2", "obeya-topic-title");
+  // A ticket's or an epic's id leads the title, and a filed draft's ticket.
+  const num = t.querySelector(".obeya-num")
+    || (current.filed && !current.topic ? el("span", "obeya-num", "#" + current.filed) : null);
+  if (num) h.append(num, " ");
+  // With a ticket, the title is the press that opens it.
+  const opens = t.querySelector("button.obeya-topic-open");
+  if (opens) { opens.append(...h.childNodes, b.textContent); h.append(opens); } else h.append(b.textContent);
+  b.remove();
+  const top = el("div", "obeya-topic-top");
+  const acts = [...t.querySelectorAll(":scope > .obeya-act")];
+  const tk = hasTicket(current) ? ticketOf(current) : null;
+  if (tk && tk.filed && tk.kind[0] === "Ticket" && relIndex(tk.n) >= 0) {
+    const pr = el("button", "obeya-act obeya-prio"); pr.type = "button";
+    pr.innerHTML = PRIO; pr.title = "Prioritize #" + tk.n + " in Milestones"; pr.setAttribute("aria-label", "Prioritize #" + tk.n);
+    pr.addEventListener("click", () => prioritize(tk.n));
+    acts.unshift(pr);
+  }
+  if (logHidden && hasTicket(current) && ticketOf(current).filed) {
+    const show = el("button", "obeya-act obeya-log-show"); show.type = "button";
+    show.innerHTML = TRACKER_MARK; show.title = "Show the logbook"; show.setAttribute("aria-label", "Show the logbook");
+    show.addEventListener("click", () => hideLog(false));
+    acts.unshift(show);
+  }
+  top.append(h, ...acts);
+  t.prepend(top);
 }
 
 // Removing a chat. It is kept only here, never on GitHub or in a ticket's
@@ -1635,6 +1781,12 @@ function ticketActions(n, c) {
   if (st === "ask") press("Answer the question", () => { const a = ABOUT[n]; if (a) { bot(a[0], c); choices(a[1].filter(([, k]) => k != null).map(([l]) => [l, (l2) => done("answered " + l2, "plan")]), true, c); } }, true);
   if (st === "review") { const pr = el("a", "obeya-btn obeya-primary", "Open the pull request"); pr.href = REPO.replace("/issues/", "/pull/") + (n + 30); pr.target = "_blank"; pr.rel = "noopener"; row.append(pr); if (tryUrl(n)) row.append(tryLink(n, "obeya-btn obeya-try", "Try it")); }
   const ri = relIndex(n);
+  if (ri >= 0) {
+    const pb = el("button", "obeya-btn obeya-prio-btn"); pb.type = "button";
+    pb.innerHTML = PRIO; pb.append("Prioritize");
+    pb.addEventListener("click", () => prioritize(n));
+    row.append(pb);
+  }
   if (isFrozen(n)) row.append(frozenBand(n));
   else if (st !== "ship" && ri >= 0) {
     if (st === "queue") press("Move to the front", () => {
@@ -1642,6 +1794,16 @@ function ticketActions(n, c) {
       moveTicket(n, ri, first ?? null);
       note(AT + " moved #" + n + " to the front of " + RELEASES[ri].name.split(" ")[0], c);
     });
+    // A ticket in an epic ships with its epic, so it has no release of its
+    // own to choose: the epic is moved, on Milestones.
+    const [inEpic] = epicOf(n);
+    if (inEpic) {
+      const lab = el("span", "obeya-t-rel-l");
+      lab.append("Ships with epic ", epicId(inEpic.n), " in " + RELEASES[ri].name.split(" ")[0]);
+      row.append(lab);
+      if (!row.children.length) row.append(el("p", "obeya-no-comments", "Nothing to do here right now."));
+      return row;
+    }
     const sel = el("select", "obeya-t-rel"); sel.setAttribute("aria-label", "Release of #" + n);
     RELEASES.forEach(({ name, when }, k) => { const o = el("option", null, name.split(" ")[0] + " (" + when + ")"); o.value = k; o.selected = k === ri; sel.append(o); });
     sel.addEventListener("change", () => {
@@ -1843,6 +2005,13 @@ function tryLink(n, cls, text) {
 }
 function hasTicket(c) { return !!(c.topic || c.ticket || c.filed); }
 const BODIES = {
+  427: "<h4>What</h4><p>The ticket wizard forgets every answer when the page reloads. Someone halfway through filing a ticket who reloads, or whose laptop sleeps and the tab is reloaded, has to start again from the first question.</p>"
+    + "<p>Keep the answers given so far, so a reload lands on the same question with the earlier answers in place.</p>"
+    + "<h4>Why</h4><p>Support counted 14 people last month who started a ticket twice. Three of them gave up and wrote an email instead, which then had to be filed by hand. Long answers, such as steps to reproduce a problem, are the ones lost most often, and the ones that take longest to write again.</p>"
+    + "<h4>How it should work</h4><ul><li>Each answer is kept as soon as it is given, in the browser only.</li><li>A reload, or opening the wizard again in the same browser, offers to continue: “Continue where you left off” or “Start again”.</li><li>Filing the ticket, or pressing “Start again”, clears what was kept.</li><li>Answers are kept for one day at most, then cleared without asking.</li><li>Nothing is sent anywhere until the ticket is filed.</li></ul>"
+    + "<h4>Done when</h4><ul><li>A reload in the middle of the wizard lands on the same question, with the earlier answers in place.</li><li>A filed ticket leaves nothing behind in the browser.</li><li>Answers older than a day are gone.</li><li>A second tab of the wizard does not overwrite the first one's answers.</li></ul>"
+    + "<h4>Out of scope</h4><p>Keeping answers across devices, and drafts that last longer than a day. Both need an account to keep them in, which is a ticket of its own.</p>"
+    + "<h4>Notes</h4><p>Attachments are not kept: a file chosen before the reload has to be chosen again, and the wizard says so on the question it belongs to.</p>",
   418: "<h4>What</h4><p>Rate limits need to know what they count: requests per account, or per internet address.</p><h4>Why</h4><p>#419 and #420 build on the answer.</p><h4>Done when</h4><p>The choice is written down and the limit uses it.</p>",
   431: "<h4>What</h4><p>Index the titles and text of tickets so search can find them by any word.</p><h4>Done when</h4><ul><li>A search for a word in a ticket's text finds it.</li><li>The index stays up to date when a ticket changes.</li></ul>",
   425: "<h4>What</h4><p>Remove the old version of the ticket wizard. Nobody has opened it since 0.8.</p><h4>Done when</h4><p>The old wizard is gone and the new one works as before.</p>",
@@ -1879,7 +2048,186 @@ function draftText(t) {
 }
 function epicByN(n) { for (const [, , l] of EPICS) for (const ep of l) if (ep.n === n) return ep.title; return null; }
 const GH = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M9 2.5h4.5V7M13.5 2.5 7.5 8.5M12 9.5v3.5a.5.5 0 0 1-.5.5h-8a.5.5 0 0 1-.5-.5v-8a.5.5 0 0 1 .5-.5H7" stroke="currentColor" stroke-width="1.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+// The tracker's mark beside "Logbook": the issues live on GitHub in this
+// sample. A factory on another tracker would show that tracker's mark.
+const TRACKER_MARK = '<svg class="obeya-log-mark" viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg>';
+// Resizing the columns. The widths are this browser's own and kept in it.
+(function columns() {
+  const page = document.querySelector(".obeya-page");
+  const sides = {
+    side: { handle: $("obeya-grip-side"), prop: "--side-w", min: 220, max: 480,
+      now: () => $("obeya-side").getBoundingClientRect().width,
+      at: (x, box) => x - box.left },
+    log: { handle: $("obeya-grip-log"), prop: "--log-w", min: 280, max: 760,
+      now: () => $("obeya-log").getBoundingClientRect().width + 36,
+      at: (x, box) => box.right - x },
+  };
+  const key = (k) => "obeya-col-" + k;
+  const set = (s, w, keep) => {
+    const room = page.getBoundingClientRect().width - 480;
+    const v = Math.round(Math.max(s.min, Math.min(s.max, room, w)));
+    page.style.setProperty(s.prop, v + "px");
+    s.handle.setAttribute("aria-valuenow", v);
+    if (keep) try { localStorage.setItem(key(s.prop), v); } catch (_) {}
+  };
+  for (const s of Object.values(sides)) {
+    s.handle.setAttribute("aria-valuemin", s.min); s.handle.setAttribute("aria-valuemax", s.max);
+    try { const v = Number(localStorage.getItem(key(s.prop))); if (v) page.style.setProperty(s.prop, v + "px"); } catch (_) {}
+    s.handle.addEventListener("mousedown", (e) => e.preventDefault());
+    s.handle.addEventListener("pointerdown", (e) => {
+      e.preventDefault();
+      getSelection().removeAllRanges();
+      s.handle.setPointerCapture(e.pointerId);
+      s.handle.classList.add("obeya-dragging"); document.body.classList.add("obeya-resizing");
+      const move = (m) => {
+        const w = s.at(m.clientX, page.getBoundingClientRect());
+        if (s === sides.log && w < s.min - 80) { up(); page.style.removeProperty(s.prop); hideLog(true); return; }
+        set(s, w, false);
+      };
+      let done = false;
+      const up = () => {
+        if (done) return; done = true;
+        s.handle.removeEventListener("pointermove", move);
+        s.handle.classList.remove("obeya-dragging"); document.body.classList.remove("obeya-resizing");
+        if (!logHidden || s !== sides.log) set(s, s.now(), true);
+      };
+      s.handle.addEventListener("pointermove", move);
+      s.handle.addEventListener("pointerup", up, { once: true });
+      s.handle.addEventListener("pointercancel", up, { once: true });
+    });
+    s.handle.addEventListener("keydown", (e) => {
+      const step = e.shiftKey ? 64 : 16;
+      const grow = s === sides.side ? { ArrowRight: step, ArrowLeft: -step } : { ArrowLeft: step, ArrowRight: -step };
+      if (!(e.key in grow)) return;
+      e.preventDefault();
+      set(s, s.now() + grow[e.key], true);
+    });
+    s.handle.addEventListener("dblclick", () => {
+      page.style.removeProperty(s.prop);
+      s.handle.removeAttribute("aria-valuenow");
+      try { localStorage.removeItem(key(s.prop)); } catch (_) {}
+    });
+  }
+})();
+
 const sheet = $("obeya-sheet");
+// A ticket's comments, as the ticket view and the logbook column show them.
+function commentsNode(t) {
+  const cm = el("div", "obeya-comments");
+  if (!t.filed) cm.append(el("p", "obeya-no-comments", "No comments yet. People can comment once it is filed."));
+  else if (!t.comments.length) cm.append(el("p", "obeya-no-comments", "No comments yet."));
+  for (const [who, kind, at, words2] of t.comments) {
+    const row = el("div", "obeya-comment");
+    const box2 = el("div", "obeya-comment-box"), ch = el("div", "obeya-comment-head");
+    ch.append(el("b", null, who), el("span", null, kind === "factory" ? "the factory" : ""), el("span", null, ago(at)));
+    box2.append(ch, el("div", "obeya-comment-text", words2));
+    row.append(el("span", "obeya-av" + (kind === "factory" ? " obeya-factory" : ""), who.slice(0, 1).toUpperCase()), box2);
+    cm.append(row);
+  }
+  return cm;
+}
+
+// Whether the person has put the logbook away, kept in this browser.
+let logHidden = false;
+try { logHidden = localStorage.getItem("obeya-log-hidden") === "1"; } catch (_) {}
+// Putting it away, the column folds into the button that brings it back,
+// and bringing it back unfolds it from there (Web Animations API).
+function hideLog(hide) {
+  const log = $("obeya-log");
+  const shown = document.querySelector(".obeya-page").classList.contains("obeya-has-log");
+  const from = shown ? log.getBoundingClientRect() : null;
+  const ghost = hide && from && from.width ? log.cloneNode(true) : null;
+  const page = document.querySelector(".obeya-page");
+  const still = matchMedia("(prefers-reduced-motion: reduce)").matches || innerWidth < 1200;
+  const track = () => getComputedStyle(page).getPropertyValue("--log-track").trim() || "0px";
+  const before = track();
+  logHidden = hide;
+  try { hide ? localStorage.setItem("obeya-log-hidden", "1") : localStorage.removeItem("obeya-log-hidden"); } catch (_) {}
+  drawTopic();
+  if (still) return;
+  // The chat widens or narrows slowly as the logbook's track changes.
+  const after = track();
+  if (before !== after) {
+    const w = parseFloat(page.style.getPropertyValue("--log-w")) || Math.max(300, Math.min(440, innerWidth * 0.26));
+    page.style.setProperty("--log-final", (w - 36) + "px");
+    page.classList.add("obeya-log-moving");
+    page.getAnimations().forEach((a) => a.cancel());
+    const slide = page.animate([{ "--log-track": before }, { "--log-track": after }], { duration: hide ? 900 : 650, easing: "cubic-bezier(.4, 0, .2, 1)" });
+    slide.finished.then(() => page.classList.remove("obeya-log-moving"), () => {});
+    page.querySelector(".obeya-chat").animate([{ marginRight: hide ? "0px" : "24px" }, { marginRight: hide ? "24px" : "0px" }], { duration: hide ? 900 : 650, easing: "cubic-bezier(.4, 0, .2, 1)" });
+  }
+  const fold = (box, to) => [
+    { transform: "translate(0, 0) scale(1, 1)", borderRadius: "26px" },
+    { transform: "translate(" + (to.left - box.left) + "px, " + (to.top - box.top) + "px) scale(" + to.width / box.width + ", " + to.height / box.height + ")", borderRadius: Math.max(to.width, to.height) / 2 * box.width / to.width + "px" },
+  ];
+  if (ghost) {
+    const btn = document.querySelector(".obeya-log-show");
+    if (!btn) return;
+    ghost.removeAttribute("id"); ghost.setAttribute("aria-hidden", "true"); ghost.inert = true;
+    Object.assign(ghost.style, { display: "flex", position: "fixed", left: from.left + "px", top: from.top + "px", width: from.width + "px", height: from.height + "px", margin: "0", zIndex: "20", transformOrigin: "0 0", pointerEvents: "none" });
+    ghost.classList.add("obeya-log-ghost");
+    document.body.append(ghost);
+    const anim = ghost.animate(fold(from, btn.getBoundingClientRect()), { duration: 650, easing: "cubic-bezier(.55,0,.7,.2)", fill: "forwards" });
+    anim.finished.then(() => ghost.remove(), () => ghost.remove());
+    btn.animate([{ transform: "scale(.6)" }, { transform: "scale(1.25)", offset: 0.7 }, { transform: "scale(1)" }], { duration: 280, delay: 590, easing: "ease-out", fill: "backwards" });
+  }
+}
+
+// The logbook column: the issue of the open chat's ticket as it stands on
+// the tracker, its body first and then its comments, and the way to it. A chat with no filed ticket has none, and the column goes.
+function drawLog() {
+  const page = document.querySelector(".obeya-page"), log = $("obeya-log");
+  const c = current;
+  const t = c && hasTicket(c) ? ticketOf(c) : null;
+  page.classList.toggle("obeya-has-log", !!(t && t.filed) && !logHidden);
+  log.replaceChildren();
+  if (!t || !t.filed || logHidden) return;
+  const head = el("div", "obeya-log-head");
+  const lh = el("h2"); lh.innerHTML = TRACKER_MARK; lh.append("Logbook");
+  head.append(lh);
+  const a = el("a", "obeya-gh"); a.href = REPO + t.n; a.target = "_blank"; a.rel = "noopener";
+  a.innerHTML = GH; a.append(document.createTextNode("Open issue #" + t.n));
+  const shut = el("button", "obeya-act obeya-log-hide"); shut.type = "button";
+  shut.textContent = "\u00d7"; shut.title = "Hide the logbook"; shut.setAttribute("aria-label", "Hide the logbook");
+  shut.addEventListener("click", () => hideLog(true));
+  head.append(a, shut);
+  const body = el("div", "obeya-log-body");
+  // The issue as the tracker has it: its state and opener, its body as a
+  // document, then its comments in order on a timeline.
+  const meta = el("div", "obeya-log-meta");
+  const st = el("span", "obeya-pill"); st.textContent = t.state ? words(t.state) : "open";
+  st.dataset.obeyaState = { ship: "done", build: "run", plan: "run", stop: "ask", ask: "ask", approve: "wait", review: "wait" }[t.state] || "go";
+  const by = el("span"); by.append(el("b", null, t.by), document.createTextNode(" opened this " + ago(t.at)));
+  meta.append(st, by);
+  const text = el("div", "obeya-log-text obeya-sheet-text"); text.innerHTML = t.text; // sample text only
+  body.append(meta, text);
+  // With comments below, a long body is held to half the column, with a
+  // press to read it all, so the comments stay in sight.
+  if (t.comments.length) {
+    text.classList.add("obeya-held");
+    const more = el("button", "obeya-log-more", "Show the whole ticket"); more.type = "button";
+    more.setAttribute("aria-expanded", "false");
+    more.addEventListener("click", () => {
+      const open = text.classList.toggle("obeya-held");
+      more.textContent = open ? "Show the whole ticket" : "Show less";
+      more.setAttribute("aria-expanded", String(!open));
+    });
+    body.append(more);
+    requestAnimationFrame(() => { if (text.scrollHeight <= text.clientHeight + 1) { text.classList.remove("obeya-held"); more.remove(); } });
+  }
+  const tl = el("ol", "obeya-log-tl");
+  for (const [who, kind, at, said] of t.comments) {
+    const ev = el("li", "obeya-log-ev");
+    const eh = el("div", "obeya-log-ev-head");
+    eh.append(el("b", null, who), document.createTextNode(" " + (kind === "factory" ? "the factory, " : "") + "commented " + ago(at)));
+    ev.append(el("span", "obeya-av" + (kind === "factory" ? " obeya-factory" : ""), who.slice(0, 1).toUpperCase()), eh, el("div", "obeya-log-ev-text", said));
+    tl.append(ev);
+  }
+  if (t.comments.length) body.append(tl);
+  else body.append(el("p", "obeya-no-comments", "No comments yet."));
+  log.append(head, body);
+}
+
 function showTicket(c) {
   const t = ticketOf(c);
   sheet.classList.remove("obeya-wide");
@@ -1939,17 +2287,7 @@ function renderTicket(c) {
     });
     sec("Sub-tickets, filed with it", pl);
   }
-  const cm = el("div", "obeya-comments");
-  if (!t.filed) cm.append(el("p", "obeya-no-comments", "No comments yet. People can comment once it is filed."));
-  else if (!t.comments.length) cm.append(el("p", "obeya-no-comments", "No comments yet."));
-  for (const [who, kind, at, words2] of t.comments) {
-    const row = el("div", "obeya-comment");
-    const box2 = el("div", "obeya-comment-box"), ch = el("div", "obeya-comment-head");
-    ch.append(el("b", null, who), el("span", null, kind === "factory" ? "the factory" : ""), el("span", null, ago(at)));
-    box2.append(ch, el("div", "obeya-comment-text", words2));
-    row.append(el("span", "obeya-av" + (kind === "factory" ? " obeya-factory" : ""), who.slice(0, 1).toUpperCase()), box2);
-    cm.append(row);
-  }
+  const cm = commentsNode(t);
   sec("Comments" + (t.comments.length ? " (" + t.comments.length + ")" : ""), cm);
 
   const foot = el("div", "obeya-sheet-foot");
@@ -1979,6 +2317,13 @@ function closeSheet() {
   sheetView = null; sheetFor = null; proposal = null;
   sheet.close();
   writeRoute("replace");
+}
+// Leaving a sheet by a link in it keeps the sheet's address in the history,
+// so back comes to it again: the next view pushes its own address.
+function leaveSheet() {
+  if (!sheet.open) return;
+  sheetView = null; sheetFor = null; proposal = null;
+  sheet.close();
 }
 function clsOfStage(st) { return "obeya-s-" + stageOf(st); }
 // The tracker numbers tickets and epics from one count: a new one takes the
@@ -2391,7 +2736,8 @@ function drawList() {
       if (v instanceof Node) td.append(v); else td.textContent = v;
       tr.append(td);
     }
-    const go = () => { closeList(); r.open(); };
+    // Leaving by a row keeps the list's address in the history, for back.
+    const go = () => { listRoute = null; dlg.close(); r.open(); };
     tr.addEventListener("click", go);
     tr.addEventListener("keydown", (e) => { if (e.key === "Enter") go(); });
     tbody.append(tr);
@@ -2619,6 +2965,28 @@ function showMilestonesView() {
   writeRoute("push");
   setTimeout(() => { if (sheet.open && sheetView === "milestones") drawBoard(); }, 450);
 }
+// Prioritize: the whole Milestones view opens at the ticket, whose card is
+// scrolled to the middle of its column and wiggles, so it is quick to find.
+const PRIO = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5 13V3M5 3 2.5 5.5M5 3l2.5 2.5M11 3v10M11 13l-2.5-2.5M11 13l2.5-2.5" stroke="currentColor" stroke-width="1.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+function prioritize(n) {
+  showMilestonesView();
+  const until = performance.now() + 4000;
+  (function find() {
+    const card = sheet.open && sheetView === "milestones" && sheet.querySelector('.obeya-board-card[data-obeya-n="' + n + '"]');
+    if (!card) { if (performance.now() < until) requestAnimationFrame(find); return; }
+    const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const fold = card.closest("details.obeya-bg"); if (fold && !fold.open) fold.open = true;
+    card.scrollIntoView({ block: "center", inline: "nearest", behavior: still ? "auto" : "smooth" });
+    card.classList.add("obeya-found");
+    const title = card.querySelector(".obeya-bc-title"); if (title) title.focus({ preventScroll: true });
+    if (!still) setTimeout(() => card.animate([
+      { transform: "rotate(0)" }, { transform: "rotate(-2.5deg)" }, { transform: "rotate(2.5deg)" },
+      { transform: "rotate(-2deg)" }, { transform: "rotate(2deg)" }, { transform: "rotate(-1deg)" }, { transform: "rotate(0)" },
+    ], { duration: 650, iterations: 2, easing: "ease-in-out" }), 350);
+    setTimeout(() => card.classList.remove("obeya-found"), 3200);
+  })();
+}
+
 sheet.addEventListener("close", () => {
   sheet.classList.remove("obeya-wide"); proposal = null;
   if (sheetView) { sheetView = null; sheetFor = null; writeRoute("replace"); }
@@ -2745,11 +3113,35 @@ function drawBoard() {
       const [ep] = epicOf(u.ns[0]);
       if (!ep) { list.append(...cards); return; }
       const g = el("li", "obeya-board-group");
-      const gh = el("div", "obeya-bg-head");
+      const gStuck = u.ns.some((k) => groupMembers(k).some(isFrozen));
+      if (!proposal && !gStuck) {
+        g.draggable = true;
+        // Held by its head, the whole epic drags; a card in it drags itself.
+        const ownG = (t) => !t.closest(".obeya-board-card") && t.closest(".obeya-board-group") === g;
+        holdToDrag(g, u.ns[0], ownG);
+        g.addEventListener("dragstart", (e) => { if (!ownG(e.target)) return; dragN = u.ns[0]; g.classList.add("obeya-dragging"); e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", "#" + ep.n); });
+        g.addEventListener("dragend", () => { dragN = null; g.classList.remove("obeya-dragging"); for (const c of sheet.querySelectorAll(".obeya-drop-before, .obeya-drop-end")) c.classList.remove("obeya-drop-before", "obeya-drop-end"); });
+      }
+      // An epic folds to its head (a native <details>). The person's own
+      // choice holds; otherwise the column decides once it is drawn.
+      const fold = el("details", "obeya-bg");
+      fold.dataset.obeyaEpic = ep.n;
+      if (EPIC_OPEN.has(ep.n)) fold.open = EPIC_OPEN.get(ep.n); else fold.open = true;
+      fold.addEventListener("toggle", () => { if (!foldingByCode) EPIC_OPEN.set(ep.n, fold.open); });
+      const gh = el("summary", "obeya-bg-head");
       const all = ep.parts.length, fin = ep.parts.filter((k) => TICKETS[k][1] === "ship").length;
-      gh.append(epicId(ep.n), el("b", null, ep.title), el("span", null, "ships as one" + (fin ? " \u00b7 " + fin + " of " + all + " finished" : "")));
+      gh.append(epicId(ep.n), el("b", null, ep.title), el("span", null, "ships as one" + (fin ? " \u00b7 " + fin + " of " + all + " finished" : "")), el("span", "obeya-bg-count", u.ns.length + (u.ns.length === 1 ? " ticket" : " tickets")));
+      if (!proposal && !gStuck) {
+        const es = el("select", "obeya-bc-rel obeya-bg-rel"); es.setAttribute("aria-label", "Release of epic #" + ep.n);
+        RELEASES.forEach(({ name }, k) => { const o = el("option", null, name.split(" ")[0]); o.value = k; o.selected = k === ri; es.append(o); });
+        es.addEventListener("click", (e) => { e.stopPropagation(); e.preventDefault(); });
+        es.addEventListener("mousedown", (e) => e.stopPropagation());
+        es.addEventListener("change", () => moveTicket(u.ns[0], +es.value, null));
+        gh.append(es);
+      }
       const inner = el("ol", "obeya-bg-list"); inner.append(...cards);
-      g.append(gh, inner);
+      fold.append(gh, inner);
+      g.append(fold);
       list.append(g);
     });
     if (!open.length) list.append(el("li", "obeya-board-empty", "Drop a ticket here"));
@@ -2781,7 +3173,7 @@ function drawBoard() {
         const li = el("li", "obeya-board-card obeya-done");
         const t = el("button", "obeya-bc-title"); t.type = "button";
         t.append(el("span", "obeya-id", "#" + n), el("span", "obeya-t", TICKETS[n][0]));
-        t.addEventListener("click", () => { closeSheet(); pick({ n, title: TICKETS[n][0] }); });
+        t.addEventListener("click", () => { leaveSheet(); pick({ n, title: TICKETS[n][0] }); });
         const main = el("div", "obeya-bc-main"); const meta = el("div", "obeya-bc-meta"); meta.append(el("span", "obeya-bc-state", "\u2713 Finished"));
         main.append(t, meta);
         li.append(el("span", "obeya-bc-rank", "\u2713"), main);
@@ -2799,20 +3191,62 @@ function drawBoard() {
   const done = el("button", "obeya-btn", "Done"); done.type = "button"; done.addEventListener("click", () => closeSheet());
   foot.append(done);
   sheet.append(head, body, foot);
+  // A column whose tickets all fit shows its epics open; one that does not
+  // fits starts with them folded. An epic the person opened or folded keeps
+  // that.
+  foldingByCode = true;
+  for (const l of sheet.querySelectorAll(".obeya-board-list")) {
+    const folds = [...l.querySelectorAll("details.obeya-bg")].filter((d) => !EPIC_OPEN.has(+d.dataset.obeyaEpic));
+    if (folds.length && l.scrollHeight > l.clientHeight + 1) for (const d of folds) d.open = false;
+  }
+  setTimeout(() => { foldingByCode = false; });
   sheet.querySelectorAll(".obeya-board-list").forEach((x, i) => { x.scrollTop = scroll[i] || 0; });
 }
+const EPIC_OPEN = new Map();
+let foldingByCode = false;
+// Hold to drag: a press held for a second wiggles the ticket or the epic
+// and then lifts it, and only then does it drag. A press let go or moved
+// before that is a press or a scroll, never a move.
+const HOLD = 1000;
+const WIGGLE = [{ transform: "rotate(0)" }, { transform: "rotate(-1.6deg)" }, { transform: "rotate(1.6deg)" }, { transform: "rotate(0)" }];
+function holdToDrag(node, n, own) {
+  let timer = 0, wig = null, armed = false, x0 = 0, y0 = 0, swallow = false;
+  const still = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const stop = () => { clearTimeout(timer); timer = 0; if (wig) { wig.cancel(); wig = null; } };
+  const reset = () => { stop(); armed = false; node.classList.remove("obeya-armed", "obeya-holding"); };
+  const mine = (e) => own(e.target);
+  node.addEventListener("pointerdown", (e) => {
+    if (e.button !== 0 || !mine(e) || e.target.closest(".obeya-bc-ctl, select")) return;
+    reset(); swallow = false; x0 = e.clientX; y0 = e.clientY;
+    node.classList.add("obeya-holding");
+    if (!still()) wig = node.animate(WIGGLE, { duration: 240, iterations: Infinity, easing: "ease-in-out", delay: 150 });
+    timer = setTimeout(() => { stop(); armed = true; swallow = true; node.classList.remove("obeya-holding"); node.classList.add("obeya-armed"); }, HOLD);
+  });
+  node.addEventListener("pointermove", (e) => { if (timer && Math.hypot(e.clientX - x0, e.clientY - y0) > 6) reset(); });
+  node.addEventListener("pointerup", () => { reset(); });
+  node.addEventListener("pointercancel", () => { if (!armed) reset(); });
+  node.addEventListener("click", (e) => { if (swallow) { swallow = false; e.preventDefault(); e.stopPropagation(); } }, true);
+  node.addEventListener("dragstart", (e) => {
+    if (!mine(e)) return;
+    if (!armed) { e.preventDefault(); e.stopImmediatePropagation(); reset(); return; }
+    stop();
+  });
+  node.addEventListener("dragend", () => { reset(); swallow = false; });
+}
+
 function boardCard(n, ri, rank, preview, firstUnit, lastUnit) {
   const st = TICKETS[n][1], [ep] = epicOf(n);
   const from = relIndex(n);
   const stuck = groupMembers(n).some(isFrozen);
   const li = el("li", "obeya-board-card " + clsOfStage(st) + (st === "review" ? " obeya-almost" : "") + (stuck ? " obeya-frozen-card" : "") + (preview && from !== ri ? " obeya-moved" : "")); li.draggable = !preview && !stuck;
   li.dataset.obeyaN = n;
+  if (li.draggable) holdToDrag(li, n, (t) => t.closest(".obeya-board-card") === li);
   li.addEventListener("dragstart", (e) => { dragN = n; li.classList.add("obeya-dragging"); e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", "#" + n); });
   li.addEventListener("dragend", () => { dragN = null; li.classList.remove("obeya-dragging"); for (const c of sheet.querySelectorAll(".obeya-drop-before, .obeya-drop-end")) c.classList.remove("obeya-drop-before", "obeya-drop-end"); });
   const main = el("div", "obeya-bc-main");
   const title = el("button", "obeya-bc-title"); title.type = "button";
   title.append(el("span", "obeya-id", "#" + n), el("span", "obeya-t", TICKETS[n][0]));
-  title.addEventListener("click", () => { closeSheet(); pick({ n, title: TICKETS[n][0] }); });
+  title.addEventListener("click", () => { leaveSheet(); pick({ n, title: TICKETS[n][0] }); });
   const meta = el("div", "obeya-bc-meta");
   meta.append(el("span", "obeya-bc-state", st === "review" ? "\u2713 Ready to merge" : words(st)));
   if (isUrgent(n)) meta.append(el("span", "obeya-bc-urgent", "Urgent"));
@@ -2828,7 +3262,9 @@ function boardCard(n, ri, rank, preview, firstUnit, lastUnit) {
   const sel = el("select", "obeya-bc-rel"); sel.setAttribute("aria-label", "Release of #" + n);
   RELEASES.forEach(({ name }, k) => { const o = el("option", null, name.split(" ")[0]); o.value = k; o.selected = k === ri; sel.append(o); });
   sel.addEventListener("change", () => moveTicket(n, +sel.value, null));
-  ctl.append(up, down, sel);
+  // In an epic, the release is the epic's, chosen on its head.
+  ctl.append(up, down);
+  if (!ep) ctl.append(sel);
   if (preview || stuck) ctl.hidden = true;
   li.append(el("span", "obeya-bc-rank", String(rank)), main, ctl);
   return li;

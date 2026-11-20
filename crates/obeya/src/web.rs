@@ -1129,6 +1129,25 @@ fn accepts_gzip(headers: &HeaderMap) -> bool {
         })
 }
 
+/// A page file read live, for the fixture's `--live`: never kept, so a
+/// reload always brings what is on disk.
+fn live_asset(bytes: Bytes, kind: &'static str) -> Response<Out> {
+    let mut r = Response::new(body(bytes));
+    let h = r.headers_mut();
+    h.insert(header::CONTENT_TYPE, HeaderValue::from_static(kind));
+    h.insert(
+        "x-content-type-options",
+        HeaderValue::from_static("nosniff"),
+    );
+    h.insert("referrer-policy", HeaderValue::from_static("no-referrer"));
+    h.insert(
+        header::CONTENT_SECURITY_POLICY,
+        HeaderValue::from_static("default-src 'none'; frame-ancestors 'none'"),
+    );
+    h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    r
+}
+
 fn gzip(bytes: &[u8]) -> Option<Bytes> {
     use std::io::Write as _;
     let mut out = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::best());
@@ -1139,8 +1158,14 @@ fn gzip(bytes: &[u8]) -> Option<Bytes> {
 
 fn asset(path: &str, headers: &HeaderMap) -> Response<Out> {
     let Some((a, hashed)) = assets::find(path) else {
-        return kit(not_found());
+        return match assets::new_file(path) {
+            Some((bytes, kind)) => live_asset(Bytes::from(bytes), kind),
+            None => kit(not_found()),
+        };
     };
+    if assets::live() {
+        return live_asset(Bytes::from(assets::bytes_now(a).into_owned()), a.kind);
+    }
     let mut r = Response::new(body(Bytes::from_static(a.bytes)));
     let h = r.headers_mut();
     h.insert(header::CONTENT_TYPE, HeaderValue::from_static(a.kind));

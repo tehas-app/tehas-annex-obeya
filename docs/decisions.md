@@ -8,9 +8,10 @@ assumptions, listed under "Assumed, for the owner to confirm" at the end.
 ## What it is
 
 - The name: **Tehas obeya**. The top bar has the brand as the factory
-  dashboard's header does: the tehas logo (`favicon.svg`), the logotype
-  (`tehas-logotype.svg`) and "OBEYA" as the product tag in small capitals.
-  The page title is "Tehas obeya". Obeya vendors the tehas files itself,
+  dashboard's header does: the tehas logo (`favicon.svg`) and the logotype
+  (`tehas-logotype.svg`). It had "OBEYA" as a product tag in small capitals
+  beside them; the owner took it out on 2026-11-20. The page title is
+  "Tehas obeya". Obeya vendors the tehas files itself,
   by a pull step with a manifest, pinned at v1.0.0-beta.7, the newest stable
   release with the logotype (assumed, A20); never by hand.
   Obeya is the Toyota "big room" where people see how the
@@ -577,6 +578,17 @@ with it.
 The built Obeya follows both in the same round: its reply to such a chat id
 is the sentence alone, its filing press counts what it files, and a chat
 whose sub-tickets joined an epic is about the epic.
+
+## Decided by the owner
+
+- D1. The logbook wears its tracker's mark. Obeya's words stay
+  tracker-agnostic ("Open the issue", never "on GitHub"), but the logbook
+  column beside a ticket's chat, and the press in the chat's corner that
+  brings it back, show the mark of the tracker the issue lives on, so it is
+  clear where the logbook comes from. The factories' issues are on GitHub,
+  so that is GitHub's mark; a factory on another tracker shows that
+  tracker's mark, and the words beside it stay the same. The owner's call,
+  2026-11-20; the prototype and the built Obeya show it the same.
 
 ## Open, for the owner
 
