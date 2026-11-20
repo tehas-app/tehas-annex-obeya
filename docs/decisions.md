@@ -515,8 +515,11 @@ gives the reason for each.
   releases with a 404 and "This factory plans no releases."; Obeya's
   server passes that sentence on for `GET releases` as a 404 with
   `planned: false`, and the board and the Milestones menu show it in
-  place of the releases, with nothing to drag or plan. Any other 404 of a
-  release route is still "There is no Obeya here.". The prototype shows
+  place of the releases, with nothing to drag or plan. Industry's
+  sentence is the only mark of that 404, so only a 404 that says it is
+  passed on: any other 404 of a release route, such as Obeya not on for
+  the factory, is still "There is no Obeya here.". A field of its own on
+  industry's answer would be firmer; that is industry's to add. The prototype shows
   the same with `?sample=no-releases`, the fixture with
   `POST /fixture/reset {"releases": "none"}`, and the scenario "a factory
   that plans no releases has an empty board" holds both.

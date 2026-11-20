@@ -424,6 +424,19 @@ async fn a_factory_that_plans_no_releases_is_told_so_not_that_it_is_down() {
         r.body,
         json!({"error": "This factory plans no releases.", "planned": false})
     );
+    // Another 404 of the releases, such as Obeya not on for the factory, is
+    // not an empty plan.
+    w.industry.set(
+        Method::GET,
+        "/obeya/f/acme/releases",
+        404,
+        json!({"error": "Obeya is not on for that factory"}),
+    );
+    let r = w
+        .call(Method::GET, &format!("{F}/releases"), None, Some(&c))
+        .await;
+    assert_eq!(r.status, 404);
+    assert_eq!(r.body, json!({"error": "There is no Obeya here."}));
     // A press on the releases that industry does not find is still not here.
     w.industry.set(
         Method::POST,
