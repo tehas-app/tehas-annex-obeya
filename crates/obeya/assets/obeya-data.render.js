@@ -98,8 +98,11 @@ export function again(f) {
 export async function call(method, path, body) {
   let a;
   try {
-    const r = await press(path, { ...ASK, method, body });
-    a = { status: r.status, body: r.data ?? {} };
+    // As text: a 2xx whose body is not JSON keeps its status, with {}.
+    const r = await press(path, { ...ASK, method, body, parse: "text" });
+    let b = null;
+    try { b = JSON.parse(r.data); } catch (_) { /* not JSON */ }
+    a = { status: r.status, body: b && typeof b === "object" ? b : {} };
   } catch (e) {
     const err = /** @type {any} */ (e);
     a = typeof err.status === "number" ? { status: err.status, body: err.data && typeof err.data === "object" ? err.data : {} } : { status: 0, body: { error: DOWN } };

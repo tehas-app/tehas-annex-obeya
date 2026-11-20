@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 
 globalThis.document = /** @type {any} */ ({ createTreeWalker: () => ({}), createElement: () => ({ content: { textContent: "" }, innerHTML: "" }) });
 
-const { again, each, live, person, tickets } = await import("../obeya-data.render.js");
+const { again, call, each, live, person, tickets } = await import("../obeya-data.render.js");
 const { resetPage } = await import("../kit/state.js");
 const { usePage } = await import("../obeya-page.state.js");
 const { DOWN } = await import("../obeya-text.js");
@@ -90,16 +90,11 @@ test("a status that is not 2xx is shown in place for tickets, never thrown", asy
   assert.deepEqual(t.data(), { down: true, error: "Your account cannot read this factory's repository." });
 });
 
-test("the server's line of a send goes only into the chat it was sent in", async () => {
-  const p = usePage();
-  p.actions.cur({ cid: "b", lines: [] });
-  await settle(1);
-  p.actions.line("a", { seq: 3, at: 0, who: "person", text: "hi" });
-  await settle(1);
-  assert.deepEqual(p.state.cur.lines, []);
-  p.actions.line("b", { seq: 3, at: 0, who: "person", text: "hi" });
-  await settle(1);
-  assert.equal(p.state.cur.lines.length, 1);
+test("a press keeps its status when a 2xx body is not JSON", async () => {
+  routes["/x"] = () => new Response("ok", { status: 200 });
+  assert.deepEqual(await call("POST", "/api/f//x", {}), { status: 200, body: {} });
+  routes["/y"] = () => { throw new TypeError("offline"); };
+  assert.equal((await call("POST", "/api/f//y", {})).status, 0);
 });
 
 test("the live stream stops on a 4xx and says why, where the kit would try again", async () => {
@@ -112,4 +107,16 @@ test("the live stream stops on a 4xx and says why, where the kit would try again
   const n = asked;
   await settle(1200);
   assert.equal(asked, n, "not tried again");
+});
+
+test("the server's line of a send goes only into the chat it was sent in", async () => {
+  const p = usePage();
+  p.actions.cur({ cid: "b", lines: [] });
+  await settle(1);
+  p.actions.line("a", { seq: 3, at: 0, who: "person", text: "hi" });
+  await settle(1);
+  assert.deepEqual(p.state.cur.lines, []);
+  p.actions.line("b", { seq: 3, at: 0, who: "person", text: "hi" });
+  await settle(1);
+  assert.equal(p.state.cur.lines.length, 1);
 });
