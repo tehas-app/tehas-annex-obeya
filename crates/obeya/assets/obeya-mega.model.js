@@ -29,7 +29,8 @@ export function model(s, _p, now) {
     const cur = slots.find((/** @type {any} */ x) => x.slot === "current");
     Object.assign(m, { ready: true, open: ts.filter((t) => t.stage !== "ship").length, toward: cur ? cur.title : "", cols });
   }
-  if (which === "milestones" && s.tickets && s.releases) {
+  if (which === "milestones" && s.noReleases) Object.assign(m, { ready: true, live: null, cols: [], none: s.noReleases });
+  else if (which === "milestones" && s.tickets && s.releases) {
     const cols = slots.map((/** @type {any} */ x) => {
       const here = inRelease(s, x), sg = segs(here);
       return { slot: x.slot, title: x.title || "Cannot read this release", segs: sg.map(([c, n]) => [c, n]), done: sg[0][1], total: here.length,

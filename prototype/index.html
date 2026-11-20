@@ -690,6 +690,7 @@ dialog.obeya-sheet.obeya-wide { width: calc(100vw - 32px); max-width: none; heig
 .obeya-bg-head > span:last-child { font-size: 11px; color: var(--text-faint); }
 .obeya-bg-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
 .obeya-board-empty { padding: 18px; border: 1.5px dashed var(--line); border-radius: 12px; text-align: center; font-size: 13px; color: var(--text-faint); }
+.obeya-board-none { padding: 18px; font-size: 14px; color: var(--text-faint); }
 .obeya-board-done { margin-top: 10px; padding: 0 4px; font-size: 12px; color: var(--text-faint); }
 .obeya-board-done summary { cursor: pointer; font-weight: 600; }
 .obeya-board-done ul { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 4px; }
@@ -1127,6 +1128,11 @@ TICKETS[457] = ["Faster first load of the console", "queue"];
 const RELEASES = EPICS.map(([name, when]) => ({ name, when }));
 // The release people use now: the last one completed. Sample.
 const LIVE = { name: "0.8 Hiljainen Hirvi", at: "12 November" };
+// The sample of a factory that plans no releases (?sample=no-releases):
+// its milestones are kept by hand, or it has none. Industry says so, and
+// the board and the Milestones menu say it in industry's words, not that
+// the factory cannot be read (decision B23).
+const NO_RELEASES = new URLSearchParams(location.search).get("sample") === "no-releases" ? "This factory plans no releases." : "";
 const ORDER = EPICS.map(([, , list]) => list.flatMap((ep) => ep.parts));
 const AUTO = Math.min(2, RELEASES.length - 1);
 // Urgent: a problem, a paused run, a ticket waiting on a person, or one
@@ -2547,6 +2553,10 @@ function megaLink(text, fn) {
 
 function megaMilestones(box) {
   const open = megaButton("Open the Milestones view", showMilestonesView);
+  if (NO_RELEASES) {
+    box.append(megaHead("Milestones", "Below, the releases the factory works toward and the tickets in each.", [anchorButton("milestones"), open]), el("p", "obeya-col-none", NO_RELEASES));
+    return;
+  }
   box.append(megaHead("Milestones", "Live now: " + LIVE.name + ", released " + LIVE.at + ". Below, the releases the factory works toward and the tickets in each.",
     [anchorButton("milestones"), open, megaButton("View all tickets", () => allReleaseTickets(null), true)]));
   const grid = el("div", "obeya-mega-grid obeya-cols-3");
@@ -2579,6 +2589,23 @@ function megaMilestones(box) {
 // or to another release to move it; the arrows and the release picker on
 // each card do the same without a mouse.
 let dragN = null, proposal = null;
+// The board of a factory that plans no releases: industry's sentence, and
+// nothing to drag or plan.
+function drawNoBoard() {
+  sheet.replaceChildren();
+  const head = el("div", "obeya-sheet-head"), hd = el("div");
+  const h2 = el("h2", null, "Milestones"); h2.id = "obeya-sheet-title";
+  hd.append(h2, el("div", "obeya-sheet-meta"));
+  const close = el("button", "obeya-close", "×"); close.type = "button"; close.setAttribute("aria-label", "Close");
+  close.addEventListener("click", () => closeSheet());
+  head.append(hd, close);
+  const body = el("div", "obeya-sheet-body obeya-board-body");
+  body.append(el("p", "obeya-board-none", NO_RELEASES));
+  const foot = el("div", "obeya-sheet-foot"), done = el("button", "obeya-btn", "Done"); done.type = "button";
+  done.addEventListener("click", () => closeSheet());
+  foot.append(el("span"), done);
+  sheet.append(head, body, foot);
+}
 function showMilestonesView() {
   proposal = null; saveState = "idle";
   sheetView = "milestones"; sheetFor = null;
@@ -2678,6 +2705,7 @@ function moveUnit(n, ri, dir) {
   placed(n, ri, groupMembers(n));
 }
 function drawBoard() {
+  if (NO_RELEASES) return drawNoBoard();
   const keep = sheet.querySelector(".obeya-board-cols");
   const scroll = keep ? [...keep.querySelectorAll(".obeya-board-list")].map((x) => x.scrollTop) : [];
   sheet.replaceChildren();

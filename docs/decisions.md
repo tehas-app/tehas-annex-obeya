@@ -481,6 +481,17 @@ gives the reason for each.
   with no ETag and no gzip, since the policy forbids the inline import map
   that let hashed names work. Only stylesheets are hashed and immutable.
   A follow-up adds an ETag or hashed directory names.
+- B23. A factory that plans no releases, its milestones kept by hand or
+  none at all, is an empty plan, not a factory Obeya cannot reach
+  (tehas-obeya#13, after tehas-industry#1479). Industry answers its
+  releases with a 404 and "This factory plans no releases."; Obeya's
+  server passes that sentence on for `GET releases` as a 404 with
+  `planned: false`, and the board and the Milestones menu show it in
+  place of the releases, with nothing to drag or plan. Any other 404 of a
+  release route is still "There is no Obeya here.". The prototype shows
+  the same with `?sample=no-releases`, the fixture with
+  `POST /fixture/reset {"releases": "none"}`, and the scenario "a factory
+  that plans no releases has an empty board" holds both.
 
 ## Decided on the handover's recommendation
 

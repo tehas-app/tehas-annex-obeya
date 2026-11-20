@@ -14,6 +14,8 @@ export function model(s) {
   if (!s.sheet || s.sheet.kind !== "milestones") return { open: false };
   const r = s.releases, plan = s.sheet.plan;
   if (!s.readable) return { open: true, loading: false, error: DOWN };
+  // A factory that plans no releases has an empty board, in industry's words.
+  if (s.noReleases) return { open: true, loading: false, error: "", none: s.noReleases };
   if (!r || !r.slots) return { open: true, loading: !s.releasesError, error: s.releasesError || "" };
   /** @type {any[]} */
   const slots = r.slots;

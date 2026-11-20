@@ -75,6 +75,10 @@ export const mount = viewOn((props, ctx, board) => {
   /** @param {any} x */
   const draw = (x) => {
     if (!x.open) return null;
+    if (x.none) {
+      return [head("Milestones", null, close), html`<div class="obeya-sheet-body obeya-board-body"><p class="obeya-board-none">${x.none}</p></div>`,
+        foot(html`<span></span>`, html`<button class="obeya-btn" type="button" onClick=${press(close)}>Done</button>`)];
+    }
     if (!x.cols) {
       return [head("Milestones", x.error ? null : "Reading the releases…", close), html`<div class="obeya-sheet-body obeya-board-body">${x.error ? html`<p class="obeya-no-comments">${x.error}</p>` : null}<div class="obeya-board-cols">${x.error
         ? null : Array.from({ length: 3 }, () => html`<div class="obeya-board-col">${skeleton(7, "obeya-tall")}</div>`)}</div></div>`];

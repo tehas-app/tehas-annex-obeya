@@ -408,6 +408,43 @@ async fn industry_down_or_signed_out() {
 }
 
 #[tokio::test]
+async fn a_factory_that_plans_no_releases_is_told_so_not_that_it_is_down() {
+    let (w, c) = signed_in().await;
+    w.industry.set(
+        Method::GET,
+        "/obeya/f/acme/releases",
+        404,
+        json!({"error": "This factory plans no releases."}),
+    );
+    let r = w
+        .call(Method::GET, &format!("{F}/releases"), None, Some(&c))
+        .await;
+    assert_eq!(r.status, 404);
+    assert_eq!(
+        r.body,
+        json!({"error": "This factory plans no releases.", "planned": false})
+    );
+    // A press on the releases that industry does not find is still not here.
+    w.industry.set(
+        Method::POST,
+        "/obeya/f/acme/releases/plan",
+        404,
+        json!({"error": "This factory plans no releases."}),
+    );
+    let r = w
+        .call(
+            Method::POST,
+            &format!("{F}/releases/plan"),
+            Some(json!({})),
+            Some(&c),
+        )
+        .await;
+    assert_eq!(r.status, 404);
+    assert_eq!(r.body["error"], "There is no Obeya here.");
+    assert!(r.body.get("planned").is_none());
+}
+
+#[tokio::test]
 async fn state_holds_chats_needs_and_commands() {
     let (w, c) = signed_in().await;
     let r = w

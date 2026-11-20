@@ -30,6 +30,7 @@ export function input(st) {
     readable: { get: () => t().readable, enumerable: true },
     releases: { get: () => r().releases, enumerable: true },
     releasesError: { get: () => r().releasesError, enumerable: true },
+    noReleases: { get: () => r().noReleases, enumerable: true },
   });
   return s;
 }

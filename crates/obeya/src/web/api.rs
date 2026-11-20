@@ -339,6 +339,10 @@ fn pin_ticket(app: &App, f: &str, pin: &Value) -> Option<decide::Ticket> {
     app.ticket(f, n)
 }
 
+/// What a factory that plans no releases is told, when industry gives no
+/// sentence of its own.
+const NO_RELEASES: &str = "This factory plans no releases.";
+
 /// A call passed to industry as it is, with its status: what industry
 /// refuses, it says why.
 async fn pass(
@@ -350,6 +354,7 @@ async fn pass(
     body: Option<Value>,
 ) -> R {
     let path = format!("/obeya/f/{f}/{rest}");
+    let read = method == Method::GET;
     match app
         .industry
         .call(method, &path, Some(&who.industry), body)
@@ -368,6 +373,13 @@ async fn pass(
             );
             json_reply(StatusCode::CONFLICT, &json!({"error": why, "stale": true}))
         }
+        // A factory that plans no releases, its milestones kept by hand or
+        // none at all: industry says so with a 404 on purpose. The page reads
+        // it as an empty plan, not as a factory it cannot reach.
+        Ok(a) if a.status == 404 && read && rest == "releases" => json_reply(
+            StatusCode::NOT_FOUND,
+            &json!({"error": a.error().map_or(NO_RELEASES.to_owned(), plain::sentence), "planned": false}),
+        ),
         Ok(a) if a.status == 404 => error(StatusCode::NOT_FOUND, super::NO_OBEYA),
         Ok(a) if a.status == 400 || a.status == 403 => error(
             StatusCode::from_u16(a.status).unwrap_or(StatusCode::BAD_REQUEST),

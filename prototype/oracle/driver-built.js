@@ -16,10 +16,20 @@ const BASE = "/f/acme-web";
 
 export const name = "built";
 
+/**
+ * A fresh fixture world; with `sample` "no-releases", of a factory that
+ * plans no releases.
+ * @param {string} [sample]
+ */
+async function fresh(sample) {
+  const body = sample === "no-releases" ? JSON.stringify({ releases: "none" }) : undefined;
+  const reset = await fetchHere(SERVER + "/fixture/reset", { method: "POST", headers: { origin: SERVER }, body });
+  if (!reset.ok) throw new Error("the fixture would not reset: " + reset.status);
+}
+
 /** A page at a route ("/", "/t/431?view=ticket") of a fresh fixture world. */
 export async function load(route = "/") {
-  const reset = await fetchHere(SERVER + "/fixture/reset", { method: "POST", headers: { origin: SERVER } });
-  if (!reset.ok) throw new Error("the fixture would not reset: " + reset.status);
+  await fresh();
   const errors = [];
   const copied = [];
   const vc = new VirtualConsole();
@@ -94,7 +104,7 @@ export async function load(route = "/") {
       const l = p.w.location, at = l.pathname.startsWith(BASE) ? l.pathname.slice(BASE.length) : l.pathname;
       return (at || "/") + l.search + l.hash;
     },
-    async goto(r) { await boot(SERVER + BASE + r); await p.drawn(); },
+    async goto(r, sample) { if (sample) await fresh(sample); await boot(SERVER + BASE + r); await p.drawn(); },
     async reload() { await boot(p.w.location.href); await p.drawn(); },
     back() { p.w.history.back(); },
     forward() { p.w.history.forward(); },

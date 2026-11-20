@@ -165,6 +165,14 @@ test("chat: sub-tickets filed into an epic make the chat about the epic", () => 
   assert.equal(plain.topic.label, "View ticket ›");
 });
 
+test("board: a factory that plans no releases shows an empty board in industry's words, not DOWN (#13)", () => {
+  const none = "This factory plans no releases.";
+  const m = board(state({ sheet: { kind: "milestones", plan: null, save: "idle" }, releases: null, releasesError: "", noReleases: none }));
+  assert.deepEqual(m, { open: true, loading: false, error: "", none });
+  const menu = mega(state({ mega: "milestones", releases: null, noReleases: none }), {}, NOW);
+  assert.deepEqual([menu.ready, menu.down, menu.none, menu.cols], [true, false, none, []]);
+});
+
 test("board: epics as one, the finished last, and a plan's moves", () => {
   const m = board(state({ sheet: { kind: "milestones" } }));
   assert.equal(m.cols.length, 3);
