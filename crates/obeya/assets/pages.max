@@ -85,28 +85,34 @@
 # script, the total by 12416; the presses (acts) by 987, the ticket view
 # by 1297, the board by 252, and the islands chat by 1183, ticket by 1297
 # and board by 252.
+# Raised again, for the owner to confirm, for a factory that plans no
+# releases (B23, tehas-obeya#13): its sentence read from industry's 404 and
+# shown on the board and in the Milestones menu. The first view by 614
+# bytes of script, the total by 1262 of script and 81 of style; the board
+# by 544, the menus by 185, the anchored band by 128, and the islands board
+# by 463 and mega by 185.
 library solid 123689
-page obeya 148404 48137
-total obeya 243306 80336
+page obeya 149018 48137
+total obeya 244568 80417
 lazy account 4174
 lazy acts 24115
-lazy board 21185
+lazy board 21729
 lazy commands 5087
-lazy dock 9569
+lazy dock 9697
 lazy draft 5295
 lazy list 15788
-lazy mega 14902
+lazy mega 15087
 lazy search 7885
 lazy signin 5062
 lazy ticket 19358
 island account 2630
-island board 13316
+island board 13779
 island chat 19209
 island commands 3494
 island composer 10461
 island dock 3175
 island list 10498
-island mega 9072
+island mega 9257
 island search 5117
 island side 7638
 island ticket 15574
