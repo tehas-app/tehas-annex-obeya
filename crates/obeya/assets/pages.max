@@ -118,12 +118,20 @@
 # Raised for the kit of the signed tehas v1.1.0: its stream caps every
 # wait and takes broken. The first view and the total by 647 bytes of
 # script, all of it the kit's stream.js.
+# Raised again, for the owner to confirm, for the board's changes in the
+# prototype: Prioritize (obeya-prioritize.js, with its press in the ticket
+# view), epics that fold on Milestones as native <details>, hold to drag,
+# an epic's release chosen on its head, and a list left by a row kept in
+# the history. The first view by 128 bytes of script (the page hears
+# Prioritize), the total by 9434 of script and 1522 of style; the presses
+# (acts) by 34, the board by 7161, the ticket view by 3732, and the islands
+# board by 5666 and ticket by 739.
 library solid 123689
-page obeya 160737 48153
-total obeya 257415 80433
+page obeya 160865 48153
+total obeya 266849 81955
 lazy account 4174
-lazy acts 24267
-lazy board 22303
+lazy acts 24301
+lazy board 29464
 lazy commands 5087
 lazy dock 9928
 lazy draft 5295
@@ -131,9 +139,9 @@ lazy list 15788
 lazy mega 15206
 lazy search 7885
 lazy signin 5062
-lazy ticket 19641
+lazy ticket 23373
 island account 2630
-island board 14353
+island board 20019
 island chat 19318
 island commands 3494
 island composer 10461
@@ -142,5 +150,5 @@ island list 10498
 island mega 9376
 island search 5117
 island side 7638
-island ticket 15857
+island ticket 16596
 island topbar 3635
