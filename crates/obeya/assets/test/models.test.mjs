@@ -5,7 +5,7 @@ import { model as list } from "../obeya-list.model.js";
 import { model as search, mark } from "../obeya-search.model.js";
 import { model as composer, suggest } from "../obeya-composer.model.js";
 import { model as chat, presses, progress, stages } from "../obeya-chat.model.js";
-import { model as board } from "../obeya-board.model.js";
+import { landing, model as board } from "../obeya-board.model.js";
 import { model as mega } from "../obeya-mega.model.js";
 import { model as topbar } from "../obeya-topbar.model.js";
 import { model as ticket } from "../obeya-ticket.model.js";
@@ -206,6 +206,20 @@ test("board: epics as one, the finished last, and a plan's moves", () => {
   const q = board(state({ releases: pinned, sheet: { kind: "milestones" } }));
   assert.equal(q.cols[1].units[0].epic, 421);
   assert.equal(q.cols[1].units[0].pinned, true);
+});
+
+test("board: where a held card or epic lands when let go", () => {
+  // Let go above itself or just below itself, nothing moves.
+  assert.equal(landing({ slot: "next", at: 2 }, "next", 2), null);
+  assert.equal(landing({ slot: "next", at: 2 }, "next", 3), null);
+  // Down its own column: the gap it leaves closes.
+  assert.equal(landing({ slot: "next", at: 0 }, "next", 3), 2);
+  assert.equal(landing({ slot: "next", at: 3 }, "next", 1), 1);
+  // Into another column, at the end or before a unit.
+  assert.equal(landing({ slot: "backlog", at: 4 }, "next", 3), 3);
+  assert.equal(landing({ slot: "backlog", at: 0 }, "next", 0), 0);
+  // A place it could not find is no move.
+  assert.equal(landing({ slot: "backlog", at: 0 }, "next", -1), null);
 });
 
 test("before the first release: no current release, and nothing moves to it", () => {

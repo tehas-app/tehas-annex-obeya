@@ -15,6 +15,19 @@ const AUTO_TITLE = "Propose a plan for the next release: urgent tickets first, t
 /** @param {any} pin */
 export const pinKey = (pin) => (pin.epic ? "e" + pin.epic : "t" + pin.issue);
 
+/**
+ * Where a unit let go lands: its place in the column it was dropped on, or
+ * null when that is where it already was. `before` is the unit it was let
+ * go above, or the column's length for its end.
+ * @param {{ slot: string, at: number }} from @param {string} slot @param {number} before
+ * @returns {number | null}
+ */
+export function landing(from, slot, before) {
+  if (before < 0) return null;
+  const at = from.slot === slot && from.at < before ? before - 1 : before;
+  return from.slot === slot && from.at === at ? null : at;
+}
+
 /** @param {import("./obeya-store.js").State} s */
 export function model(s) {
   if (!s.sheet || s.sheet.kind !== "milestones") return { open: false };

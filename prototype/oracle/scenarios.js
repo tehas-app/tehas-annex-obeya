@@ -347,28 +347,42 @@ scenario("the board: auto release and epics as one", async (p, check) => {
 });
 
 // The board's parts, and a pointer's presses and drags on them. jsdom has
-// no layout, pointer or drag events: a press is a mouse event of the
-// pointer's type, and a drag carries a stand-in for its data.
+// no layout and no pointer events: a press is a mouse event of the
+// pointer's type with a pointer id, and what lies under a point is the list
+// `under` names.
 const cols = (p) => p.all("#obeya-sheet .obeya-board-col");
 const col = (p, slot) => cols(p).find((c) => c.querySelector(".obeya-ms-when")?.textContent === slot);
 const cardOf = (p, n) => p.d.querySelector('#obeya-sheet .obeya-board-card[data-obeya-n="' + n + '"]');
 const foldOf = (p, n) => p.d.querySelector('#obeya-sheet details.obeya-bg[data-obeya-epic="' + n + '"]');
+const slotOf = (p, n) => cardOf(p, n)?.closest(".obeya-board-col")?.querySelector(".obeya-ms-when")?.textContent;
 const inCol = (p, slot, n) => !!col(p, slot)?.querySelector('.obeya-board-card[data-obeya-n="' + n + '"]');
 async function openBoard(p) {
   p.d.getElementById("obeya-milestones").click();
   await p.press("#obeya-mega .obeya-btn", "Open the Milestones view");
   return p.until(() => cols(p).length === 3 && p.all("#obeya-sheet .obeya-board-card").length > 5 && p.d.getElementById("obeya-sheet").open);
 }
-const pointer = (p, node, type, x = 10) => node.dispatchEvent(new p.w.MouseEvent(type, { bubbles: true, cancelable: true, button: 0, clientX: x, clientY: 10 }));
-/** Drags `node` to the end of `list`, each event in a task of its own as a browser sends them; false when the drag would not start. */
-async function dragTo(p, node, list) {
-  const data = { effectAllowed: "", dropEffect: "", files: [], setData() {}, getData: () => "" };
-  const ev = (type) => { const e = new p.w.Event(type, { bubbles: true, cancelable: true }); Object.defineProperty(e, "dataTransfer", { value: data }); return e; };
-  const start = ev("dragstart");
-  node.dispatchEvent(start);
-  if (start.defaultPrevented) return false;
-  for (const [at, type] of [[list, "dragover"], [list, "drop"], [node, "dragend"]]) { await p.wait(20); at.dispatchEvent(ev(type)); }
-  return true;
+const pointer = (p, node, type, x = 10, y = 10, id = 1) => {
+  const e = new p.w.MouseEvent(type, { bubbles: true, cancelable: true, button: 0, clientX: x, clientY: y });
+  Object.defineProperty(e, "pointerId", { value: id });
+  return node.dispatchEvent(e);
+};
+/** Makes `list` what lies under every point, as the browser's hit test would say. */
+const under = (p, list) => { p.d.elementFromPoint = () => list; };
+/**
+ * Presses `node` at `from`, holds it for `hold` ms while the hand wanders
+ * by a few pixels, then moves over `list` and lets go there, each event in
+ * a task of its own as a browser sends them. Says whether it lifted.
+ */
+async function holdAndDrop(p, node, list, hold = 1100, from = node.querySelector(".obeya-bc-rank, summary b")) {
+  under(p, list);
+  pointer(p, from, "pointerdown", 10, 10);
+  for (const [dx, dy] of [[3, 2], [7, -2], [2, 5], [8, 4], [-3, 6]]) { await p.wait(Math.min(150, hold / 6)); pointer(p, from, "pointermove", 10 + dx, 10 + dy); }
+  await p.wait(Math.max(0, hold - 5 * Math.min(150, hold / 6)));
+  const lifted = node.classList.contains("obeya-armed");
+  for (const [x, y] of [[60, 120], [200, 400]]) { await p.wait(20); pointer(p, node, "pointermove", x, y); }
+  await p.wait(20);
+  pointer(p, node, "pointerup", 200, 400);
+  return lifted;
 }
 // Columns as tall as their contents, in a board 1000 px high: a card 70 px,
 // an epic's head 40, anything else 30. Next fits; the backlog does not.
@@ -463,39 +477,68 @@ scenario("a card or an epic drags only after a held press", async (p, check) => 
   await p.drawn();
   await openBoard(p);
   const list = (slot) => col(p, slot).querySelector(".obeya-board-list");
-  // Held for a second, a card arms; moved or let go before that, it does not.
-  const held = cardOf(p, 456), moved = cardOf(p, 457), frozen = cardOf(p, 440);
-  pointer(p, held.querySelector(".obeya-bc-title"), "pointerdown");
-  pointer(p, moved.querySelector(".obeya-bc-rank"), "pointerdown");
-  pointer(p, moved.querySelector(".obeya-bc-rank"), "pointermove", 30);
-  pointer(p, frozen.querySelector(".obeya-bc-rank"), "pointerdown");
+  // Held for a second, a card arms, though the hand wanders a little; moved
+  // further or let go before that, it does not.
+  const held = cardOf(p, 456), moved = cardOf(p, 457), frozen = cardOf(p, 440), home = slotOf(p, 456);
+  pointer(p, held.querySelector(".obeya-bc-title"), "pointerdown", 10, 10, 1);
+  pointer(p, moved.querySelector(".obeya-bc-rank"), "pointerdown", 10, 10, 2);
+  pointer(p, moved.querySelector(".obeya-bc-rank"), "pointermove", 30, 10, 2);
+  pointer(p, frozen.querySelector(".obeya-bc-rank"), "pointerdown", 10, 10, 3);
   check("a held card wiggles first", held.classList.contains("obeya-holding") && !held.classList.contains("obeya-armed"));
-  await p.wait(1100);
+  await p.wait(300);
+  pointer(p, held.querySelector(".obeya-bc-title"), "pointermove", 16, 14, 1);
+  check("a hand that wanders a few pixels still holds", held.classList.contains("obeya-holding"));
+  await p.wait(800);
   check("then it lifts", held.classList.contains("obeya-armed") && !held.classList.contains("obeya-holding"));
-  check("a press that moved does not arm", !moved.classList.contains("obeya-armed"));
+  check("a press that moved does not arm", !moved.classList.contains("obeya-armed") && !moved.classList.contains("obeya-holding"));
   check("a frozen card does not arm", !frozen.classList.contains("obeya-armed") && !frozen.classList.contains("obeya-holding"));
-  pointer(p, held.querySelector(".obeya-bc-title"), "pointerup");
+  check("nothing on the board drags the browser's way", !p.d.querySelector("#obeya-sheet [draggable=\"true\"]"));
+  pointer(p, held.querySelector(".obeya-bc-title"), "pointerup", 16, 14, 1);
   held.querySelector(".obeya-bc-title").click();
   await p.wait(300);
   check("a completed hold is not also a click", p.d.getElementById("obeya-sheet").open && p.route() === "/?view=milestones");
-  // A quick drag does not move; a held one does.
-  pointer(p, cardOf(p, 455).querySelector(".obeya-bc-rank"), "pointerdown");
-  check("a quick drag does not start", !await dragTo(p, cardOf(p, 455), list("next")));
+  check("let go where it was, it stays", home !== "next" && slotOf(p, 456) === home && !held.classList.contains("obeya-armed"));
+  // A quick drag does not move.
+  check("a quick drag does not lift", !await holdAndDrop(p, cardOf(p, 455), list("next"), 200));
   await p.quiet();
   await p.wait(300);
   check("and nothing moves", inCol(p, "backlog", 455) && !inCol(p, "next", 455));
-  pointer(p, cardOf(p, 455).querySelector(".obeya-bc-rank"), "pointerdown");
+  // Held, with the hand wandering a few pixels, a card follows the pointer and lands where it is let go.
+  const card = cardOf(p, 455), target = list("next");
+  under(p, target);
+  pointer(p, card.querySelector(".obeya-bc-rank"), "pointerdown", 10, 10);
+  for (const [dx, dy] of [[3, 2], [7, -2], [2, 5], [8, 4]]) { await p.wait(150); pointer(p, card.querySelector(".obeya-bc-rank"), "pointermove", 10 + dx, 10 + dy); }
+  await p.wait(600);
+  check("a held card lifts though the hand wandered", card.classList.contains("obeya-armed"));
+  pointer(p, card, "pointermove", 200, 400);
+  check("then a light copy of it follows the pointer", !!p.d.querySelector("#obeya-sheet .obeya-ghost[data-obeya-n=\"455\"]") && card.classList.contains("obeya-dragging"));
+  check("and the board shows where it would land", target.classList.contains("obeya-drop-end"));
+  pointer(p, card, "pointerup", 200, 400);
+  check("let go, the copy goes", !p.d.querySelector("#obeya-sheet .obeya-ghost") && !p.d.querySelector("#obeya-sheet .obeya-drop-end, #obeya-sheet .obeya-drop-before"));
+  check("and the card moves", await p.until(() => inCol(p, "next", 455) && !inCol(p, "backlog", 455)));
+  // Escape puts a lifted card back.
+  await p.quiet();
+  const back = cardOf(p, 456);
+  under(p, list("next"));
+  pointer(p, back.querySelector(".obeya-bc-rank"), "pointerdown", 10, 10);
   await p.wait(1100);
-  check("a held card drags", await dragTo(p, cardOf(p, 455), list("next")));
-  check("and moves", await p.until(() => inCol(p, "next", 455) && !inCol(p, "backlog", 455)));
-  // Held by its head, the whole epic drags, and moves as one.
+  pointer(p, back, "pointermove", 200, 400);
+  check("a lifted card can be put back", back.classList.contains("obeya-armed") && list("next").classList.contains("obeya-drop-end"));
+  p.d.dispatchEvent(new p.w.KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+  check("Escape puts it back", !back.classList.contains("obeya-armed") && !p.d.querySelector("#obeya-sheet .obeya-ghost, #obeya-sheet .obeya-drop-end"));
+  pointer(p, back, "pointerup", 200, 400);
+  await p.wait(300);
+  check("without closing the board or moving it", p.d.getElementById("obeya-sheet").open && slotOf(p, 456) === home);
+  // Held by its head, the whole epic lifts, and moves as one.
   await p.quiet();
   const g = await p.until(() => foldOf(p, 436)?.closest(".obeya-board-group"));
-  pointer(p, g.querySelector("summary b"), "pointerdown");
-  await p.wait(1100);
-  check("an epic held by its head lifts", g.classList.contains("obeya-armed"));
-  check("and drags", await dragTo(p, g, list("next")));
-  check("with all its tickets", await p.until(() => inCol(p, "next", 437) && inCol(p, "next", 451) && !inCol(p, "backlog", 437)));
+  check("an epic held by its head lifts", await holdAndDrop(p, g, list("next"), 1100, g.querySelector("summary b")));
+  check("and moves with all its tickets", await p.until(() => inCol(p, "next", 437) && inCol(p, "next", 451) && !inCol(p, "backlog", 437)));
+  // A frozen card held for a second never lifts or moves.
+  await p.quiet();
+  check("a frozen card held for a second does not lift", !await holdAndDrop(p, cardOf(p, 440), list("next")));
+  await p.wait(300);
+  check("and does not move", !inCol(p, "next", 440) && !!cardOf(p, 440));
 });
 
 scenario("a ticket in an epic ships with its epic", async (p, check) => {

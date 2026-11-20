@@ -48,11 +48,14 @@ const check = (what, ok) => { console.log((ok ? "ok   " : "FAIL ") + what); if (
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const SETTLE = 1500;
 
-/** A fresh fixture world and a page that records what goes wrong. @param {{ width: number, height: number }} vp */
-async function open(vp) {
+/**
+ * A fresh fixture world and a page that records what goes wrong.
+ * @param {{ width: number, height: number }} vp @param {{ touch?: boolean }} [o] touch: a phone's touch screen
+ */
+async function open(vp, o = {}) {
   const reset = await fetch(server + "/fixture/reset", { method: "POST", headers: { origin: server } });
   if (!reset.ok) throw new Error("the fixture would not reset: " + reset.status);
-  const ctx = await browser.newContext({ viewport: vp });
+  const ctx = await browser.newContext(o.touch ? { viewport: vp, hasTouch: true, isMobile: true, deviceScaleFactor: 2 } : { viewport: vp });
   const p = await ctx.newPage();
   /** @type {string[]} */
   const wrong = [];
@@ -304,7 +307,7 @@ for (const vp of VIEWPORTS) {
     }));
     check(`${vp.name}: Milestones folds the epics of a column that does not fit (${folds.join(" ")})`, !folds.includes("wrong") && folds.includes("folded"));
     // A card held for a second lifts, and not before.
-    const rank = '.obeya-board-list > .obeya-board-card[draggable="true"] .obeya-bc-rank';
+    const rank = ".obeya-board-list > .obeya-board-card:not(.obeya-frozen-card):not(.obeya-done) .obeya-bc-rank";
     await p.evaluate((sel) => document.querySelector(sel)?.scrollIntoView({ block: "center" }), rank); await wait(300);
     const box = await p.evaluate((sel) => { const r = document.querySelector(sel)?.getBoundingClientRect(); return r ? { x: r.x + r.width / 2, y: r.y + r.height / 2 } : null; }, rank);
     const lifted = () => p.evaluate(() => !!document.querySelector(".obeya-board-card.obeya-armed"));
@@ -317,6 +320,104 @@ for (const vp of VIEWPORTS) {
       await p.mouse.up();
     }
     check(`${vp.name}: a card lifts only once held for a second`, !!box && !quick && held);
+    await ctx.close();
+  }
+
+  // Hold to drag where a hand is never still: the press wanders 3 to 8 px
+  // while it is held, as a real one does, then the card is carried below
+  // the unit after it and let go. A mouse on a wide screen, a finger on a
+  // phone's touch screen. (A browser's own drag and drop started at the
+  // first few pixels and lost such a press.)
+  {
+    const touch = vp.width < 700;
+    const { ctx, p, wrong } = await open(vp, { touch });
+    await p.goto(base + "/?view=milestones"); await wait(SETTLE);
+    // A list with a loose card that can move and a unit after it.
+    const pick = () => p.evaluate(() => {
+      const spot = (/** @type {Element} */ c) => c.matches(".obeya-board-group, .obeya-board-card:not(.obeya-done)");
+      const key = (/** @type {Element} */ c) => /** @type {HTMLElement} */ (c.matches(".obeya-board-card") ? c : c.querySelector(".obeya-board-card"))?.dataset.obeyaN || "";
+      const lists = [...document.querySelectorAll(".obeya-board-list")];
+      for (let li = 0; li < lists.length; li++) {
+        const all = [...lists[li].children].filter(spot);
+        const i = all.findIndex((c, k) => k < all.length - 1 && c.matches(".obeya-board-card:not(.obeya-frozen-card)"));
+        if (i >= 0) return { li, n: key(all[i]), next: key(all[i + 1]) };
+      }
+      return null;
+    });
+    const order = (/** @type {number} */ li) => p.evaluate((li) => [...document.querySelectorAll(".obeya-board-list")[li].children]
+      .filter((c) => c.matches(".obeya-board-group, .obeya-board-card:not(.obeya-done)"))
+      .map((c) => /** @type {HTMLElement} */ (c.matches(".obeya-board-card") ? c : c.querySelector(".obeya-board-card"))?.dataset.obeyaN || ""), li);
+    const at = await pick();
+    let lifted = false, before = /** @type {string[]} */ ([]), after = /** @type {string[]} */ ([]), route = "";
+    if (at) {
+      before = await order(at.li);
+      const box = (/** @type {string} */ n) => p.evaluate((n) => {
+        const c = /** @type {HTMLElement} */ (document.querySelector('.obeya-board-card[data-obeya-n="' + n + '"]'));
+        const u = /** @type {HTMLElement} */ (c.closest(".obeya-board-group") || c);
+        const r = u.getBoundingClientRect(), k = c.querySelector(".obeya-bc-rank")?.getBoundingClientRect() || r;
+        return { x: k.x + k.width / 2, y: k.y + k.height / 2, top: r.top, bottom: r.bottom, left: r.left + 20 };
+      }, n);
+      await p.evaluate((n) => document.querySelector('.obeya-board-card[data-obeya-n="' + n + '"]')?.scrollIntoView({ block: "center" }), at.n); await wait(400);
+      const a = await box(at.n), b = await box(at.next);
+      // Below the middle of the unit after it: it lands after that unit.
+      const to = { x: b.left + 30, y: b.top + (b.bottom - b.top) * 0.75 };
+      const jitter = [[3, 2], [-4, 5], [6, -3], [8, 2], [-2, -6], [5, 5]];
+      const path = Array.from({ length: 8 }, (_, k) => ({ x: a.x + (to.x - a.x) * (k + 1) / 8, y: a.y + (to.y - a.y) * (k + 1) / 8 }));
+      const armed = () => p.evaluate((n) => !!document.querySelector('.obeya-board-card.obeya-armed[data-obeya-n="' + n + '"]'), at.n);
+      if (!touch) {
+        await p.mouse.move(a.x, a.y); await p.mouse.down();
+        for (const [dx, dy] of jitter) { await wait(170); await p.mouse.move(a.x + dx, a.y + dy); }
+        await wait(200);
+        lifted = await armed();
+        for (const q of path) { await p.mouse.move(q.x, q.y); await wait(30); }
+        await wait(100);
+        await p.mouse.up();
+      } else {
+        const cdp = await ctx.newCDPSession(p);
+        /** @param {string} type @param {{ x: number, y: number }[]} pts */
+        const touchAt = (type, pts) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: pts.map((q) => ({ x: q.x, y: q.y, id: 1 })) });
+        await touchAt("touchStart", [a]);
+        for (const [dx, dy] of jitter) { await wait(170); await touchAt("touchMove", [{ x: a.x + dx, y: a.y + dy }]); }
+        await wait(200);
+        lifted = await armed();
+        for (const q of path) { await touchAt("touchMove", [q]); await wait(30); }
+        await wait(100);
+        await touchAt("touchEnd", []);
+      }
+      await wait(1500);
+      after = await order(at.li);
+      route = p.url();
+    }
+    const was = at ? before.indexOf(at.next) : -1;
+    check(`${vp.name}: a card held with a wandering ${touch ? "finger" : "mouse"} lifts after a second`, !!at && lifted);
+    check(`${vp.name}: carried below the next unit and let go, it lands after it (${before.join(" ")} -> ${after.join(" ")})`,
+      !!at && was >= 0 && after.indexOf(at.n) === after.indexOf(at.next) + 1 && after.length === before.length);
+    check(`${vp.name}: the hold opened nothing and left nothing behind ${wrong.join("; ")}`, /view=milestones/.test(route) && !wrong.length
+      && await p.evaluate(() => !document.querySelector(".obeya-ghost, .obeya-armed, .obeya-holding, .obeya-dragging, .obeya-drop-before, .obeya-drop-end")));
+    // A finger that moves before the hold ends scrolls the board and drags nothing.
+    if (touch) {
+      const cdp = await ctx.newCDPSession(p);
+      const body = () => p.evaluate(() => /** @type {HTMLElement} */ (document.querySelector(".obeya-board-body")).scrollTop);
+      const c = await p.evaluate(() => {
+        const k = document.querySelector(".obeya-board-list > .obeya-board-card:not(.obeya-frozen-card):not(.obeya-done) .obeya-bc-rank");
+        k?.scrollIntoView({ block: "center" });
+        const r = k?.getBoundingClientRect();
+        return r ? { x: r.x + r.width / 2, y: r.y + r.height / 2 } : null;
+      });
+      await wait(300);
+      const s0 = await body();
+      let moved = false;
+      if (c) {
+        await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: c.x, y: c.y, id: 2 }] });
+        for (let k = 1; k <= 8; k++) { await wait(16); await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: c.x, y: c.y - k * 20, id: 2 }] }); }
+        await wait(1200);
+        moved = await p.evaluate(() => !!document.querySelector(".obeya-armed, .obeya-ghost"));
+        await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+      }
+      await wait(400);
+      const s1 = await body();
+      check(`${vp.name}: a finger that moves before the hold scrolls the board and lifts nothing (${s0} -> ${s1})`, !!c && !moved && s1 > s0);
+    }
     await ctx.close();
   }
 
