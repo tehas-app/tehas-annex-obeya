@@ -73,9 +73,13 @@
 # loaded later counts as ready only once its island has drawn. The first
 # view by 1681 bytes of script, search by 38, the list by 36 and the
 # composer's island by 79.
+# Raised again, for the owner to confirm, for kit 1's new files at tehas
+# e08a1687 (feed.js grown by its request options, request.js, stream.js and
+# press.js): the total by 16783 bytes of script. They are served whether
+# or not a module imports them, as the kit is copied whole.
 library solid 123689
 page obeya 117227 48137
-total obeya 214107 80336
+total obeya 230890 80336
 lazy account 4174
 lazy acts 23128
 lazy board 20933
