@@ -1,7 +1,7 @@
 use std::collections::BTreeSet;
 
 use obeya::decide::{self, Need, Stage, Subject};
-use serde_json::json;
+use serde_json::{Value, json};
 
 use crate::common::tickets;
 
@@ -586,6 +586,15 @@ fn filing_says_what_was_filed_and_where_as_the_prototype() {
         one.place("backlog", "0.11 Kirkas Kettu", None)
             .contains("in the backlog, **0.11 Kirkas Kettu**")
     );
+    assert_eq!(
+        one.place("current", "0.8 Hiljainen Hirvi", None),
+        "It is in the current release, **0.8 Hiljainen Hirvi**, as a patch."
+    );
+    assert_eq!(
+        one.place("next", "0.9 Ripeä Ilves", None),
+        "It is in the next release, **0.9 Ripeä Ilves**."
+    );
+    assert!(one.place("live", "0.8", None).contains("could not be read"));
     assert!(one.place("", "", None).contains("could not be read"));
 
     let parent = decide::Filing {
@@ -793,4 +802,29 @@ fn an_offer_to_add_to_the_text_always_says_it_ends_a_go_ahead() {
         "That is not in #444's text yet. Adding it changes the ticket's text, which ends any earlier go-ahead."
     );
     assert_eq!(decide::says_go_ahead("  "), decide::ENDS_GO_AHEAD);
+}
+
+#[test]
+fn the_places_are_industrys_three_releases_and_no_live_one() {
+    // Current is the latest release's minor, which takes patches. A ticket
+    // the board does not hold is placed by its version among the three,
+    // and a version of none of them is in no release Obeya names.
+    let r = json!({"slots": [
+        {"slot": "current", "number": 4, "title": "0.8 Hiljainen Hirvi", "version": "0.8", "open": 0, "cap": null, "units": []},
+        {"slot": "next", "number": 5, "title": "0.9 Ripeä Ilves", "version": "0.9", "open": 0, "cap": 10, "units": []},
+        {"slot": "backlog", "number": 7, "title": "0.10 Kirkas Kettu", "version": "0.10", "open": 0, "cap": null, "units": []}],
+        "basis": "b", "generatedAt": "2026-11-19T12:00:00Z"});
+    let places = decide::Places::from_releases(&r);
+    assert_eq!(places.of(1, Some("0.8.1")).as_deref(), Some("current"));
+    assert_eq!(places.of(1, Some("0.9.0")).as_deref(), Some("next"));
+    assert_eq!(places.of(1, Some("0.10.0")).as_deref(), Some("backlog"));
+    assert_eq!(places.of(1, Some("0.7.0")), None);
+    // Before the first release current has no version, and still reads.
+    let mut first = r.clone();
+    first["slots"][0]["number"] = Value::Null;
+    first["slots"][0]["title"] = Value::Null;
+    first["slots"][0]["version"] = Value::Null;
+    let places = decide::Places::from_releases(&first);
+    assert_eq!(places.of(1, Some("0.9.0")).as_deref(), Some("next"));
+    assert_eq!(places.of(1, Some("0.8.0")), None);
 }

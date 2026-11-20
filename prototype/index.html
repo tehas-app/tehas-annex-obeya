@@ -498,7 +498,7 @@ dialog.obeya-confirm .obeya-confirm-note { padding: 10px 14px; border-radius: 12
 .obeya-tp-foot { margin: 8px 2px 0; padding-top: 8px; border-top: var(--edge) solid var(--rule); }
 .obeya-tp-foot .obeya-all { width: 100%; margin: 0; }
 .obeya-tp-none { padding: 18px 10px 14px; font-size: 13px; color: var(--text-faint); text-align: center; }
-/* Milestones, coded as Tasks is: the current release's tickets by state. */
+/* Milestones, coded as Tasks is: the next release's tickets by state. */
 .obeya-rel-name { font-size: 12px; font-weight: 700; color: var(--text-cool); background: var(--accent); padding: 0 8px; border-radius: 99px; }
 /* Pinned chats: one button in the top bar, the chats in its dropdown. */
 .obeya-nav-btn svg { width: 14px; height: 14px; }
@@ -708,7 +708,7 @@ dialog.obeya-sheet.obeya-wide { width: calc(100vw - 32px); max-width: none; heig
 .obeya-board-card.obeya-moved { border-color: color-mix(in srgb, var(--stage-proto) 50%, transparent); box-shadow: 0 0 0 2px var(--stage-proto-soft); }
 .obeya-bc-urgent { padding: 0 6px; border-radius: 99px; background: var(--stage-stop-soft); color: var(--stage-stop); font-weight: 700; }
 .obeya-bc-from { padding: 0 6px; border-radius: 99px; background: var(--stage-proto-soft); color: var(--stage-proto); font-weight: 600; }
-/* The live release on the Milestones button */
+/* The current release on the Milestones button */
 .obeya-live-tag { display: inline-flex; align-items: center; gap: 6px; padding: 1px 9px 1px 7px; border-radius: 99px; background: var(--accent); color: var(--text-cool); font-size: 12px; font-weight: 700; }
 .obeya-live-tag i { width: 7px; height: 7px; border-radius: 50%; background: var(--good); box-shadow: 0 0 0 3px color-mix(in srgb, var(--good) 25%, transparent); }
 .obeya-lt-word { font-weight: 500; }
@@ -891,7 +891,7 @@ p.obeya-ran { color: var(--text-quiet); font-size: 13px; }
   .mark .obeya-logo { width: 36px; height: 36px; }
   .obeya-nav { gap: 0; }
   .obeya-nav-btn { padding: 8px; gap: 6px; }
-  .obeya-nav-btn .obeya-nl { display: none; }
+  .obeya-nav-btn .obeya-nl, .obeya-lt-word { display: none; }
   #obeya-tasks-btn::before { content: ""; width: 16px; height: 16px; background: currentColor; -webkit-mask: url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path d="M3 4h10M3 8h10M3 12h6" stroke="black" stroke-width="1.8" stroke-linecap="round"/></svg>') center / contain no-repeat; mask: url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path d="M3 4h10M3 8h10M3 12h6" stroke="black" stroke-width="1.8" stroke-linecap="round"/></svg>') center / contain no-repeat; }
   .obeya-search-toggle { display: grid; }
   .obeya-search { display: none; }
@@ -1102,32 +1102,35 @@ const age = (n) => ((n * 37) % 90) + 1;
 function short(h) { return h < 1 ? "now" : h < 24 ? h + " h" : Math.round(h / 24) + " d"; }
 function ago(h) { return h < 1 ? "just now" : h < 24 ? h + " h ago" : Math.round(h / 24) + (h < 48 ? " day ago" : " days ago"); }
 const EPICS = [
-  ["0.9 Ripeä Ilves", "current", [
+  ["0.8 Hiljainen Hirvi", "current", []],
+  ["0.9 Ripeä Ilves", "next", [
     { n: 412, title: "Ticket wizard asks about scope", parts: [409, 410, 411, 427, 428, 429] },
     { n: 415, title: "Rate limits on the ticket API", parts: [416, 418, 419, 420] },
     { n: 421, title: "Dark mode for the dashboard", parts: [422, 423, 424] }]],
-  ["0.10 Utelias Saukko", "next", [
+  ["0.10 Kirkas Kettu", "backlog", [
     { n: 430, title: "Search across tickets and chats", parts: [431, 432] },
-    { n: 436, title: "Weekly report by email", parts: [437, 451] }]],
-  ["0.11 Kirkas Kettu", "backlog", [
+    { n: 436, title: "Weekly report by email", parts: [437, 451] },
     { n: 447, title: "Exports and reports", parts: [445, 450] },
     { n: 448, title: "Nicer first visit", parts: [443, 444] },
     { n: 449, title: "Notifications", parts: [452] },
     { n: 454, title: "Easier sign-in", parts: [453, 446] }]],
 ];
 // Releases and the order of the tickets in each. Every ticket is in a
-// release: current (worked on now), next (when current is done) and the
-// backlog, a named release that can hold any number. One in none joins the
-// backlog, at the end. An epic's tickets are always in one release: an epic
-// ships as one.
+// release: current (the latest release, which takes patches), next (the
+// release the factory works toward) and the backlog, a named release that
+// can hold any number. One in none joins the backlog, at the end. An epic's
+// tickets are always in one release: an epic ships as one.
 // The order within a release is the order the factory works in.
 TICKETS[455] = ["Undo for a sent message", "queue"];
 TICKETS[456] = ["Show who else is viewing a ticket", "queue"];
 TICKETS[457] = ["Faster first load of the console", "queue"];
 const RELEASES = EPICS.map(([name, when]) => ({ name, when }));
-// The release people use now: the last one completed. Sample.
-const LIVE = { name: "0.8 Hiljainen Hirvi", at: "12 November" };
-const ORDER = EPICS.map(([, , list]) => list.flatMap((ep) => ep.parts));
+// When the current release was made. Sample.
+const RELEASED_AT = "12 November";
+// A patch a person pulled into the current release. Auto release never
+// fills it.
+const PATCHES = [440];
+const ORDER = EPICS.map(([, , list], k) => (k === 0 ? PATCHES.slice() : []).concat(list.flatMap((ep) => ep.parts)));
 const AUTO = Math.min(2, RELEASES.length - 1);
 // Urgent: a problem, a paused run, a ticket waiting on a person, or one
 // marked urgent. Sample markings only.
@@ -1140,46 +1143,38 @@ const frozenWord = (n) => TICKETS[n][1] === "plan" ? "planned" : "built";
 const SNOW = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.5v13M2.4 4.75l11.2 6.5M2.4 11.25l11.2-6.5M6 2.8 8 4.5l2-1.7M6 13.2l2-1.7 2 1.7" stroke="currentColor" stroke-width="1.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 const isUrgent = (n) => MARKED_URGENT.has(+n) || ["stop", "ask", "approve"].includes(TICKETS[n][1]);
 // Auto release, a pure function: the order now, each ticket's state and
-// urgency in; a new order out. Work under way and finished work stay where
-// they are. Urgent tickets go next, at the front of the earliest release
-// with room. The rest keep their order and are dealt out in waves, one to
-// each release with room in turn, so the releases carry about the same.
+// urgency in; a new order out. It deals into the next release only: what is
+// in current stays there, and nothing is put there. In next and the
+// backlog, work under way and finished work stay where they are. Urgent
+// units go first, to next while it has room, else to the front of the
+// backlog; the rest keep their order, to next while it has room, else to
+// the backlog.
 function autoPlan(order, stateOf, urgent, groupOf, cap) {
-  const last = order.length - 1;
-  const all = order.flat();
+  const [cur, next, backlog] = [0, 1, 2];
+  const movable = order.slice(next).flat();
   // An epic with any part under way or finished stays where it is, whole.
-  const fixedGroup = new Set(all.filter((n) => ["plan", "build", "review", "ship"].includes(stateOf(n))).map(groupOf));
+  const fixedGroup = new Set(movable.filter((n) => ["plan", "build", "review", "ship"].includes(stateOf(n))).map(groupOf));
   const fixed = order.map((l) => l.filter((n) => fixedGroup.has(groupOf(n))));
   // The rest move as units: a ticket, or an epic's tickets together, in the order they stand.
   const units = [], byKey = new Map();
-  for (const n of all) {
+  for (const n of movable) {
     if (fixedGroup.has(groupOf(n))) continue;
     let u = byKey.get(groupOf(n));
     if (!u) { u = []; byKey.set(groupOf(n), u); units.push(u); }
     u.push(n);
   }
-  const load = fixed.map((l) => l.filter((n) => stateOf(n) !== "ship").length);
-  const out = order.map(() => []);
-  // Current and next take at most `cap` open tickets; an epic bigger than
-  // that goes in only to a release with nothing else. The backlog takes any.
-  const used = (ri) => load[ri] + out[ri].length;
-  const fits = (ri, u) => ri < last && (used(ri) + u.length <= cap || used(ri) === 0);
-  const working = [0, 1].filter((k) => k < last);
+  // Next takes at most `cap` open tickets; an epic bigger than that goes in
+  // only when next has nothing else. The backlog takes any.
+  const load = fixed[next].filter((n) => stateOf(n) !== "ship").length, into = [];
+  const fits = (u) => { const used = load + into.length; return used + u.length <= cap || used === 0; };
   const front = [], back = [];
-  for (const u of units.filter((u) => u.some(urgent))) {
-    const k = working.find((k) => fits(k, u));
-    if (k === undefined) front.push(...u); else out[k].push(...u);
-  }
-  let wave = 0;
-  for (const u of units.filter((u) => !u.some(urgent))) {
-    const k = [wave, 1 - wave].filter((x) => working.includes(x)).find((x) => fits(x, u));
-    if (k === undefined) back.push(...u);
-    else { out[k].push(...u); wave = k === 0 ? 1 : 0; }
-  }
-  out[last] = out[last].concat(front, back);
-  return order.map((_, k) => {
+  for (const u of units.filter((u) => u.some(urgent))) (fits(u) ? into : front).push(...u);
+  for (const u of units.filter((u) => !u.some(urgent))) (fits(u) ? into : back).push(...u);
+  const dealt = { [next]: into, [backlog]: front.concat(back) };
+  return order.map((l, k) => {
+    if (k === cur) return l.slice();
     const busy = fixed[k].filter((n) => stateOf(n) !== "ship"), done = fixed[k].filter((n) => stateOf(n) === "ship");
-    return busy.concat(out[k], done);
+    return busy.concat(dealt[k], done);
   });
 }
 const RELEASE_CAP = 10;
@@ -2467,13 +2462,13 @@ function drawPipe() {
   const t = $("obeya-tasks-btn"); t.replaceChildren();
   t.append(el("span", "obeya-nl", "Tasks"), miniBar(STAGES.map(([, cls], i) => [cls, counts[i]])), el("span", "obeya-total", String(open)), el("span", "obeya-caret", "▾"));
   t.setAttribute("aria-label", "Tasks, " + open + " open");
-  const rel = RELEASES[0].name;
-  const segs = releaseSegs(ORDER[0]);
+  const rel = RELEASES[1].name, cur = RELEASES[0].name;
+  const segs = releaseSegs(ORDER[1]);
   const m = $("obeya-milestones"); m.replaceChildren();
-  const live = el("span", "obeya-live-tag"); live.append(el("i"), el("span", "obeya-lt-word", "Live "), document.createTextNode(LIVE.name.split(" ")[0]));
+  const live = el("span", "obeya-live-tag"); live.append(el("i"), el("span", "obeya-lt-word", "Current "), document.createTextNode(cur.split(" ")[0]));
   m.append(el("span", "obeya-nl", "Milestones"), live, el("span", "obeya-caret", "▾"));
-  m.title = "Live now: " + LIVE.name + ", released " + LIVE.at + ". Working on " + rel + ": " + segs.map(([, n, w]) => n + " " + w).join(", ");
-  m.setAttribute("aria-label", "Milestones. Live: " + LIVE.name);
+  m.title = "Current release: " + cur + ", released " + RELEASED_AT + ". Working on " + rel + ": " + segs.map(([, n, w]) => n + " " + w).join(", ");
+  m.setAttribute("aria-label", "Milestones. Current release: " + cur);
   if (mega === "tasks" || mega === "milestones") drawMega();
   if (typeof drawDock === "function") drawDock();
 }
@@ -2547,7 +2542,7 @@ function megaLink(text, fn) {
 
 function megaMilestones(box) {
   const open = megaButton("Open the Milestones view", showMilestonesView);
-  box.append(megaHead("Milestones", "Live now: " + LIVE.name + ", released " + LIVE.at + ". Below, the releases the factory works toward and the tickets in each.",
+  box.append(megaHead("Milestones", "Current release: " + RELEASES[0].name + ", released " + RELEASED_AT + ", which takes patches. Below, the releases and the tickets in each.",
     [anchorButton("milestones"), open, megaButton("View all tickets", () => allReleaseTickets(null), true)]));
   const grid = el("div", "obeya-mega-grid obeya-cols-3");
   RELEASES.forEach(({ name: rel, when }, ri) => {
@@ -2683,11 +2678,11 @@ function drawBoard() {
   sheet.replaceChildren();
   const head = el("div", "obeya-sheet-head"), hd = el("div");
   const h2 = el("h2", null, "Milestones"); h2.id = "obeya-sheet-title";
-  hd.append(h2, el("div", "obeya-sheet-meta", "Live now: " + LIVE.name + ". Drag tickets to set their order: it is the order the factory works in. An epic moves and ships as one. New tickets join the backlog, " + RELEASES[AUTO].name + ", at the end."));
+  hd.append(h2, el("div", "obeya-sheet-meta", "Current release: " + RELEASES[0].name + ", which takes patches. Drag tickets to set their order: it is the order the factory works in. An epic moves and ships as one. New tickets join the backlog, " + RELEASES[AUTO].name + ", at the end."));
   const close = el("button", "obeya-close", "×"); close.type = "button"; close.setAttribute("aria-label", "Close");
   close.addEventListener("click", () => closeSheet());
   const auto = el("button", "obeya-btn obeya-auto"); auto.type = "button"; auto.innerHTML = WAND; auto.append("Auto release");
-  auto.title = "Propose a plan: urgent tickets next, the rest balanced across the releases in waves";
+  auto.title = "Propose a plan for the next release: urgent tickets first, then the rest in their order, up to ten open tickets";
   auto.disabled = !!proposal;
   auto.addEventListener("click", () => busyThen(auto, "Planning\u2026", LAG.mid, proposeAuto));
   head.append(hd, auto, close);
@@ -2698,7 +2693,7 @@ function drawBoard() {
     banner = el("div", "obeya-plan-banner");
     const txt = el("p");
     txt.append(el("b", null, moved ? "Auto release proposes " + moved + " moves." : "Everything is already in place."),
-      document.createTextNode(moved ? " " + (urgent ? urgent + " urgent ticket" + (urgent === 1 ? " goes" : "s go") + " next; the" : " The") + " rest are balanced across the releases in waves. Work under way stays put. Nothing is saved until you apply." : " Nothing would move."));
+      document.createTextNode(moved ? " " + (urgent ? urgent + " urgent ticket" + (urgent === 1 ? " goes" : "s go") + " first; the" : "The") + " rest follow in their order, into the next release while it has room for ten. The current release stays as it is, and so does work under way. Nothing is saved until you apply." : " Nothing would move."));
     const cancel = el("button", "obeya-btn", "Cancel"); cancel.type = "button";
     cancel.addEventListener("click", () => { proposal = null; drawBoard(); writeRoute("replace"); });
     const apply = el("button", "obeya-btn obeya-primary", "Apply plan"); apply.type = "button"; apply.disabled = !moved;
@@ -3185,7 +3180,7 @@ function suggestFor(c, tickets) {
 const BUILTIN = [
   { name: "new", text: "Start a new ticket", run: () => { const c = current; wizard(c); } },
   { name: "needs", text: "What needs me", run: (c) => think((c) => bot(needsMe, c)) },
-  { name: "status", text: "How the current release is going", run: (c) => think((c) => bot(release, c)) },
+  { name: "status", text: "How the next release is going", run: (c) => think((c) => bot(release, c)) },
   { name: "find", text: "Search chats and tickets: /find words", run: (c, arg) => { const q2 = $("obeya-q"); document.body.classList.add("obeya-search-open"); q2.value = arg || ""; q2.focus(); q2.dispatchEvent(new Event("input")); } },
   { name: "define", text: "Define a command: /define name: what it does", run: (c, arg) => defineFromChat(c, arg) },
   { name: "commands", text: "See and manage commands", run: () => showCommands() },
@@ -3193,7 +3188,7 @@ const BUILTIN = [
 let COMMANDS = [
   { name: "check", text: "Check what merged since the last release for anything that could break, and summarise it.", by: "bobby", cid: "j1i2j3123", shared: true },
   { name: "standup", text: "Summarise what finished, what started and what is stuck since yesterday.", by: LOGIN, cid: null, shared: false },
-  { name: "risks", text: "List the open tickets most likely to slip from the current release, and why.", by: "sam", cid: "p4k8w2m6r", shared: true },
+  { name: "risks", text: "List the open tickets most likely to slip from the next release, and why.", by: "sam", cid: "p4k8w2m6r", shared: true },
 ];
 const visibleCommands = () => COMMANDS.filter((x) => x.by === LOGIN || x.shared);
 function cmdSource(x) { return x.by === LOGIN ? (x.shared ? "yours, shared" : "yours") : "from @" + x.by + (x.cid ? " \u00b7 chat #" + x.cid : ""); }

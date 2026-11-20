@@ -71,7 +71,7 @@ pub fn schemas() -> Vec<Value> {
             object(
                 json!({"words": {"type": "string"},
                        "stage": {"type": "string", "enum": ["queue", "plan", "build", "review", "stop", "ship"]},
-                       "release": {"type": "string", "enum": ["current", "next", "backlog", "live"]}}),
+                       "release": {"type": "string", "enum": ["current", "next", "backlog"], "description": "current: the latest release, which takes patches. next: the release the factory works toward. backlog: the rest."}}),
                 &[],
             ),
         ),
@@ -98,7 +98,7 @@ pub fn schemas() -> Vec<Value> {
         ),
         function(
             "propose_move",
-            "Offer the person a button that moves a ticket, with its whole epic, to another release.",
+            "Offer the person a button that moves a ticket, with its whole epic, to another release: current, the latest release, for a patch; next, the release the factory works toward; or the backlog.",
             object(
                 json!({"number": {"type": "integer"},
                        "to": {"type": "string", "enum": ["current", "next", "backlog"]}}),
@@ -449,7 +449,7 @@ fn propose_move(ctx: &Ctx<'_>, left: &mut Left, args: &Value) -> Value {
         (false, None) => json!({"issue": n}),
     };
     let label = match to {
-        "current" => "Move it to the current release",
+        "current" => "Move it to the current release, as a patch",
         "next" => "Move it to the next release",
         _ => "Move it to the backlog",
     };

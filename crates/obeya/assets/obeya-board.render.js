@@ -62,13 +62,13 @@ export function mount(host, { emit }) {
         return host.replaceChildren(head("Milestones", m.error ? null : "Reading the releases…", close), body);
       }
       const auto = icon(button("obeya-btn obeya-auto", m.planning ? "Planning…" : "Auto release", () => { busy(auto, true); emit("propose"); }), WAND);
-      auto.title = "Propose a plan: urgent tickets next, the rest balanced across the releases in waves";
+      auto.title = m.autoTitle;
       auto.disabled = m.preview;
       if (m.planning) busy(auto, true);
       if (m.preview) {
         const b = el("div", "obeya-plan-banner"), p = el("p");
         p.append(el("b", null, m.moved ? "Auto release proposes " + m.moved + " moves." : "Everything is already in place."),
-          m.moved ? " " + (m.urgent ? m.urgent + " urgent ticket" + (m.urgent === 1 ? " goes" : "s go") + " next; the" : " The") + " rest are balanced across the releases in waves. Work under way stays put. Nothing is saved until you apply." : " Nothing would move.");
+          " " + m.plan);
         const apply = button("obeya-btn obeya-primary", m.applying ? "Applying…" : "Apply plan", () => { busy(apply, true); emit("apply"); });
         apply.disabled = !m.moved;
         if (m.applying) busy(apply, true);
@@ -120,7 +120,7 @@ export function mount(host, { emit }) {
       body.append(cols);
       const save = el("span", "obeya-off obeya-save-state" + (m.save === "saving" ? " obeya-saving" : ""), m.save === "saving" ? "Saving…" : m.save === "saved" ? "✓ All changes saved" : "Changes are saved as you make them.");
       save.id = "obeya-board-save";
-      host.replaceChildren(head("Milestones", (m.live ? "Live now: " + m.live + ". " : "") + "Drag tickets to set their order: it is the order the factory works in. An epic moves and ships as one. New tickets join the backlog, " + m.backlog + ", at the end.", close, [auto]),
+      host.replaceChildren(head("Milestones", m.lead, close, [auto]),
         body, foot(save, button("obeya-btn", "Done", close)));
       host.querySelectorAll(".obeya-board-list").forEach((x, i) => { x.scrollTop = keep[i] || 0; });
     },

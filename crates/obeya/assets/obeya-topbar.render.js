@@ -1,6 +1,6 @@
 // Draws the top bar's three buttons; each opens its mega menu.
 import { el, icon, mini, ICON } from "./obeya-kit.js";
-import { STAGES, minor } from "./obeya-text.js";
+import { STAGES } from "./obeya-text.js";
 
 /** @param {HTMLElement} host @param {import("./obeya-kit.js").Ctx} ctx */
 export function mount(host, ctx) {
@@ -20,10 +20,10 @@ export function mount(host, ctx) {
       icon(tasks, ICON.tasks).append(el("span", "obeya-nl", "Tasks"), mini(STAGES.map(([k], i) => ["obeya-s-" + k, m.counts[i]])), el("span", "obeya-total", m.read ? String(m.open) : "–"), el("span", "obeya-caret", "▾"));
       tasks.setAttribute("aria-label", m.read ? "Tasks, " + m.open + " open" : "Tasks, cannot read the factory now");
       const live = el("span", "obeya-live-tag");
-      live.append(el("i"), el("span", "obeya-lt-word", "Live "), m.live ? minor(m.live) : "–");
+      live.append(el("i"), el("span", "obeya-lt-word", "Current "), m.tag);
       ms.replaceChildren(el("span", "obeya-nl", "Milestones"), live, el("span", "obeya-caret", "▾"));
-      ms.title = (m.live ? "Live now: " + m.live + ". " : "") + (m.current ? "Working on " + m.current + ": " + m.segs : "");
-      ms.setAttribute("aria-label", "Milestones. Live: " + (m.live || "not read yet"));
+      ms.title = m.title;
+      ms.setAttribute("aria-label", m.label);
       pins.replaceChildren();
       icon(pins, ICON.pin).append(el("span", "obeya-nl", "Pinned chats"), el("span", "obeya-total", String(m.pins)), el("span", "obeya-caret", "▾"));
       pins.classList.toggle("obeya-news", m.news);
