@@ -39,11 +39,11 @@ export function model(s, _p, now) {
     cid: cur.cid || "", helper: c ? c.helper : "" };
   if (m.mode === "hello") {
     const h = new Date(now - s.skew).getHours(), n = s.needs.length, w = (s.tickets || []).filter((t) => t.stage === "build" || t.stage === "plan").length;
-    const cur2 = ((s.releases || {}).slots || []).find((/** @type {any} */ x) => x.slot === "current");
+    const next = ((s.releases || {}).slots || []).find((/** @type {any} */ x) => x.slot === "next");
     m.hello = {
       greet: h < 12 ? "Good morning" : h < 18 ? "Good afternoon" : "Good evening", login: s.login,
       says: (n ? (NUM[n] || n) + (n === 1 ? " thing needs" : " things need") : "Nothing needs") + " you, and " + (w ? (NUM[w] || w).toString().toLowerCase() + (w === 1 ? " ticket is" : " tickets are") : "no ticket is") + " being worked on.",
-      release: cur2 && cur2.title ? "How is " + minor(cur2.title) + " going?" : "How is the current release going?",
+      release: next && next.title ? "How is " + minor(next.title) + " going?" : "How is the next release going?",
     };
   }
   if (c) {

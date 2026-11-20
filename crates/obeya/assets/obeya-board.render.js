@@ -83,14 +83,13 @@ export const mount = viewOn((props, ctx, board) => {
       return [head("Milestones", x.error ? null : "Reading the releases…", close), html`<div class="obeya-sheet-body obeya-board-body">${x.error ? html`<p class="obeya-no-comments">${x.error}</p>` : null}<div class="obeya-board-cols">${x.error
         ? null : Array.from({ length: 3 }, () => html`<div class="obeya-board-col">${skeleton(7, "obeya-tall")}</div>`)}</div></div>`];
     }
-    const auto = html`<button class="obeya-btn obeya-auto" type="button" title="Propose a plan: urgent tickets next, the rest balanced across the releases in waves" disabled=${x.preview || x.planning}
+    const auto = html`<button class="obeya-btn obeya-auto" type="button" title=${x.autoTitle} disabled=${x.preview || x.planning}
       aria-busy=${x.planning ? "true" : null} onClick=${pressing(() => emit("propose"))}>${icon(WAND)}${x.planning ? "Planning…" : "Auto release"}</button>`;
-    const banner = !x.preview ? null : html`<div class="obeya-plan-banner"><p><b>${x.moved ? "Auto release proposes " + x.moved + " moves." : "Everything is already in place."}</b>${x.moved
-      ? " " + (x.urgent ? x.urgent + " urgent ticket" + (x.urgent === 1 ? " goes" : "s go") + " next; the" : " The") + " rest are balanced across the releases in waves. Work under way stays put. Nothing is saved until you apply." : " Nothing would move."}</p><button
+    const banner = !x.preview ? null : html`<div class="obeya-plan-banner"><p><b>${x.moved ? "Auto release proposes " + x.moved + " moves." : "Everything is already in place."}</b>${" " + x.plan}</p><button
       class="obeya-btn" type="button" onClick=${press(() => emit("cancel"))}>Cancel</button><button class="obeya-btn obeya-primary" type="button" disabled=${!x.moved || x.applying} aria-busy=${x.applying ? "true" : null}
       onClick=${pressing(() => emit("apply"))}>${x.applying ? "Applying…" : "Apply plan"}</button></div>`;
     const save = html`<span class=${"obeya-off obeya-save-state" + (x.save === "saving" ? " obeya-saving" : "")} id="obeya-board-save">${x.save === "saving" ? "Saving…" : x.save === "saved" ? "✓ All changes saved" : "Changes are saved as you make them."}</span>`;
-    return [head("Milestones", (x.live ? "Live now: " + x.live + ". " : "") + "Drag tickets to set their order: it is the order the factory works in. An epic moves and ships as one. New tickets join the backlog, " + x.backlog + ", at the end.", close, auto),
+    return [head("Milestones", x.lead, close, auto),
       html`<div class="obeya-sheet-body obeya-board-body">${banner}<div class=${"obeya-board-cols" + (x.preview ? " obeya-previewing" : "")}>${x.cols.map((/** @type {any} */ col, /** @type {number} */ ci) => column(x, col, ci))}</div></div>`,
       foot(save, html`<button class="obeya-btn" type="button" onClick=${press(close)}>Done</button>`)];
   };

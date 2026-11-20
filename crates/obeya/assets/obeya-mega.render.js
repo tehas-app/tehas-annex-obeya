@@ -40,7 +40,7 @@ export const mount = viewOn((props, ctx, host) => {
           ? btn("obeya-col-all", "View all " + c.n, go("list", { kind: "stage", stage: c.k })) : null}</section>`))];
     }
     if (x.which === "milestones") {
-      return [head("Milestones", (x.live ? "Live now: " + x.live + ". " : "") + "Below, the releases the factory works toward and the tickets in each.",
+      return [head("Milestones", x.lead,
         [anchor(x, "milestones"), btn("obeya-btn", "Open the Milestones view", go("board")), btn("obeya-btn obeya-primary", "View all tickets", go("list", { kind: "release", release: "all" }))]),
       x.none ? html`<p class="obeya-col-none">${x.none}</p>` : grid(x.cols.map((/** @type {any} */ c) => html`<section class="obeya-mega-col obeya-rel-col"><div class="obeya-col-head"><b>${c.title}</b><span class="obeya-col-when">${c.slot}</span></div>
         <${Mini} segs=${c.segs} cls="obeya-big" /><p class="obeya-col-about">${c.done + " of " + c.total + " tickets finished"}</p>${c.rows.map((/** @type {any} */ t) => row(t.n, t.title, "obeya-s-" + t.stage, t.words))}${c.total > c.rows.length

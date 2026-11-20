@@ -1083,6 +1083,26 @@ async fn define_in_a_chat_saves_a_command() {
 }
 
 #[tokio::test]
+async fn status_tells_how_the_next_release_stands() {
+    // Next is the release worked toward; current only takes patches.
+    let (w, c) = signed_in().await;
+    let (cid, v) = new_chat(&w, &c).await;
+    w.call(
+        Method::POST,
+        &format!("{F}/chats/{cid}/say"),
+        Some(json!({"text": "/status", "version": v})),
+        Some(&c),
+    )
+    .await;
+    w.app.settled().await;
+    let got = chat(&w, &c, &cid).await;
+    assert_eq!(
+        got["lines"][1]["text"],
+        "**0.10 Utelias Saukko**: 0 of 1 tickets finished. Urgent: #431."
+    );
+}
+
+#[tokio::test]
 async fn a_comment_on_an_open_ask_is_held_back() {
     let (w, c) = signed_in().await;
     w.industry.set(Method::POST, "/obeya/f/acme/ticket/418/comment", 409,

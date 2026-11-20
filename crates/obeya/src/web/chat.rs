@@ -365,9 +365,10 @@ async fn command(
     false
 }
 
-/// How the current release stands, from industry's releases.
+/// How the next release stands, the one the factory works toward, from
+/// industry's releases.
 async fn status(app: &Arc<App>, login: &str, factory: &str) -> String {
-    let unread = "How the current release stands could not be read just now.".to_owned();
+    let unread = "How the next release stands could not be read just now.".to_owned();
     let Some(session) = app.session_of(login) else {
         return unread;
     };
@@ -377,13 +378,13 @@ async fn status(app: &Arc<App>, login: &str, factory: &str) -> String {
     let Some(crate::answers::ReleasesAnswer::Board(r)) = crate::answers::read(&a.body) else {
         return unread;
     };
-    let Some(slot) = r.slots.iter().find(|x| x.slot == "current") else {
+    let Some(slot) = r.slots.iter().find(|x| x.slot == "next") else {
         return unread;
     };
     let tickets: Vec<&crate::answers::BoardTicket> =
         slot.units.iter().flat_map(|u| &u.tickets).collect();
     let done = tickets.iter().filter(|t| t.stage == "finished").count();
-    let title = slot.title.as_deref().unwrap_or("The current release");
+    let title = slot.title.as_deref().unwrap_or("The next release");
     let mut out = format!("**{title}**: {done} of {} tickets finished.", tickets.len());
     let urgent: Vec<String> = tickets
         .iter()
@@ -763,10 +764,10 @@ pub(super) async fn choose(
             }
             let n = action["n"].as_u64().unwrap_or(0);
             let to = action["to"].as_str().unwrap_or("backlog");
-            let place = if to == "backlog" {
-                "the backlog".to_owned()
-            } else {
-                format!("the {to} release")
+            let place = match to {
+                "backlog" => "the backlog".to_owned(),
+                "current" => "the current release, as a patch".to_owned(),
+                _ => format!("the {to} release"),
             };
             note(
                 app,

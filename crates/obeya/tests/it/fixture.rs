@@ -119,30 +119,51 @@ async fn writes_must_come_from_the_page_host() {
 async fn the_board_proposes_and_applies_within_the_cap() {
     let fx = Fx::new();
     let (_, board) = fx.call(Method::GET, &format!("{F}/releases"), None).await;
-    assert_eq!(board["live"]["version"], "0.8");
+    assert!(board.get("live").is_none());
     assert_eq!(board["slots"].as_array().unwrap().len(), 3);
+    assert_eq!(board["slots"][0]["slot"], "current");
+    assert_eq!(board["slots"][0]["version"], "0.8");
+    assert_eq!(board["slots"][0]["cap"], Value::Null);
+    assert_eq!(board["slots"][1]["slot"], "next");
+    assert_eq!(board["slots"][1]["cap"], 10);
     assert_eq!(board["slots"][2]["slot"], "backlog");
+    assert_eq!(board["slots"][2]["cap"], Value::Null);
     let (status, plan) = fx
         .call(Method::POST, &format!("{F}/releases/plan"), Some(json!({})))
         .await;
     assert_eq!(status, 200);
     assert!(plan["moved"].as_u64().unwrap() > 0);
-    for slot in ["current", "next"] {
-        let open: usize = plan["plan"]["board"][slot]
+    let pins = |units: &Value| -> Vec<Value> {
+        units
             .as_array()
             .unwrap()
             .iter()
-            .map(|u| {
-                u["tickets"]
-                    .as_array()
-                    .unwrap()
-                    .iter()
-                    .filter(|t| t["stage"] != "finished")
-                    .count()
-            })
-            .sum();
-        assert!(open <= 10, "{slot}: {open}");
+            .map(|u| u["pin"].clone())
+            .collect()
+    };
+    assert_eq!(
+        pins(&plan["plan"]["board"]["current"]),
+        pins(&board["slots"][0]["units"]),
+        "Auto release leaves the current release as it is"
+    );
+    for m in plan["plan"]["moves"].as_array().unwrap() {
+        assert_ne!(m["from"], "current");
+        assert_ne!(m["to"], "current");
     }
+    let open: usize = plan["plan"]["board"]["next"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|u| {
+            u["tickets"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter(|t| t["stage"] != "finished")
+                .count()
+        })
+        .sum();
+    assert!(open <= 10, "next: {open}");
     let (status, _) = fx
         .call(
             Method::POST,

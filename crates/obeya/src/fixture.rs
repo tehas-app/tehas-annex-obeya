@@ -29,6 +29,8 @@ const CHOICE: Duration = Duration::from_millis(350);
 /// is busy, and a reload of a proposed plan shows it within the oracle's look.
 const PLAN: Duration = Duration::from_millis(200);
 const CAP: usize = 10;
+/// The release Auto release fills, the only one with a cap.
+const NEXT: usize = 1;
 /// The ticket the millwright asks about, and what it did there before. No
 /// scenario of the prototype's looks at it; the ask guard (A15) and the
 /// millwright's actions (A16) are shown on it.
@@ -82,31 +84,37 @@ const TICKETS: [(u64, &str, &str); 30] = [
 
 const EPICS: [(usize, u64, &str, &[u64]); 9] = [
     (
-        0,
+        1,
         412,
         "Ticket wizard asks about scope",
         &[409, 410, 411, 427, 428, 429],
     ),
     (
-        0,
+        1,
         415,
         "Rate limits on the ticket API",
         &[416, 418, 419, 420],
     ),
-    (0, 421, "Dark mode for the dashboard", &[422, 423, 424]),
-    (1, 430, "Search across tickets and chats", &[431, 432]),
-    (1, 436, "Weekly report by email", &[437, 451]),
+    (1, 421, "Dark mode for the dashboard", &[422, 423, 424]),
+    (2, 430, "Search across tickets and chats", &[431, 432]),
+    (2, 436, "Weekly report by email", &[437, 451]),
     (2, 447, "Exports and reports", &[445, 450]),
     (2, 448, "Nicer first visit", &[443, 444]),
     (2, 449, "Notifications", &[452]),
     (2, 454, "Easier sign-in", &[453, 446]),
 ];
 
+/// The prototype's releases: current, the latest release, which takes
+/// patches; next, the minor the factory works toward; and the backlog.
 const RELEASES: [(&str, &str, &str, u64); 3] = [
-    ("current", "0.9 Ripeä Ilves", "0.9", 5),
-    ("next", "0.10 Utelias Saukko", "0.10", 6),
-    ("backlog", "0.11 Kirkas Kettu", "0.11", 7),
+    ("current", "0.8 Hiljainen Hirvi", "0.8", 4),
+    ("next", "0.9 Ripeä Ilves", "0.9", 5),
+    ("backlog", "0.10 Kirkas Kettu", "0.10", 7),
 ];
+
+/// The patch a person pulled into the current release: the prototype's
+/// `PATCHES`.
+const PATCHES: [u64; 1] = [440];
 
 const URGENT: [u64; 3] = [440, 435, 455];
 /// The tickets whose pull request has a preview up, and its address: the
@@ -199,7 +207,7 @@ impl State {
                 },
             );
         }
-        let mut order: [Vec<u64>; 3] = [Vec::new(), Vec::new(), Vec::new()];
+        let mut order: [Vec<u64>; 3] = [PATCHES.to_vec(), Vec::new(), Vec::new()];
         for (rel, n, title, parts) in EPICS {
             items.insert(
                 n,
@@ -443,26 +451,25 @@ impl State {
             .map(|(k, (slot, title, version, number))| {
                 let open = self.order[k].iter().filter(|n| self.stage_of(**n) != "finished").count();
                 json!({"slot": slot, "number": number, "title": title, "version": version, "open": open,
-                       "cap": if k < 2 { json!(CAP) } else { Value::Null }, "units": units[k]})
+                       "cap": if k == NEXT { json!(CAP) } else { Value::Null }, "units": units[k]})
             })
             .collect();
-        json!({"live": {"number": 4, "title": "0.8 Hiljainen Hirvi", "version": "0.8"},
-               "slots": slots, "basis": self.basis(), "generatedAt": "2026-11-18T12:00:00Z"})
+        json!({"slots": slots, "basis": self.basis(), "generatedAt": "2026-11-18T12:00:00Z"})
     }
 
     /// Auto release, the prototype's rules (the same as industry's
-    /// `queue::release::auto`): work under way and finished stays, urgent
-    /// units go first to the earliest release with room, the rest are dealt
-    /// in waves, current and next take at most ten open tickets.
+    /// `queue::release::auto`): it deals into next only. What is in current
+    /// stays, and nothing is put there. In next and the backlog, work under
+    /// way and finished stays; the rest move as units, urgent ones first,
+    /// to next while it has room for ten open tickets, else to the backlog.
     fn auto(&self) -> [Vec<u64>; 3] {
         let state = |n: u64| {
             self.items
                 .get(&n)
                 .map_or("queue".to_owned(), |i| i.state.clone())
         };
-        let last = 2;
-        let all: Vec<u64> = self.order.iter().flatten().copied().collect();
-        let fixed_group: BTreeSet<u64> = all
+        let movable: Vec<u64> = self.order[NEXT..].iter().flatten().copied().collect();
+        let fixed_group: BTreeSet<u64> = movable
             .iter()
             .filter(|n| matches!(state(**n).as_str(), "plan" | "build" | "review" | "ship"))
             .map(|n| self.group(*n))
@@ -479,7 +486,7 @@ impl State {
             .collect();
         let mut units: Vec<Vec<u64>> = Vec::new();
         let mut keys: Vec<u64> = Vec::new();
-        for n in &all {
+        for n in &movable {
             let g = self.group(*n);
             if fixed_group.contains(&g) {
                 continue;
@@ -492,43 +499,37 @@ impl State {
                 }
             }
         }
-        let load: Vec<usize> = fixed
-            .iter()
-            .map(|l| l.iter().filter(|n| state(**n) != "ship").count())
-            .collect();
-        let mut out: [Vec<u64>; 3] = [Vec::new(), Vec::new(), Vec::new()];
-        let fits = |out: &[Vec<u64>; 3], ri: usize, u: &[u64]| {
-            let used = load[ri] + out[ri].len();
-            ri < last && (used + u.len() <= CAP || used == 0)
+        let load = fixed[NEXT].iter().filter(|n| state(**n) != "ship").count();
+        let mut next: Vec<u64> = Vec::new();
+        let fits = |next: &[u64], u: &[u64]| {
+            let used = load + next.len();
+            used + u.len() <= CAP || used == 0
         };
         let (mut front, mut back): (Vec<u64>, Vec<u64>) = (Vec::new(), Vec::new());
         for u in units.iter().filter(|u| u.iter().any(|n| self.urgent(*n))) {
-            match [0, 1].into_iter().find(|k| fits(&out, *k, u)) {
-                Some(k) => out[k].extend(u),
-                None => front.extend(u),
+            if fits(&next, u) {
+                next.extend(u);
+            } else {
+                front.extend(u);
             }
         }
-        let mut wave = 0;
         for u in units.iter().filter(|u| !u.iter().any(|n| self.urgent(*n))) {
-            match [wave, 1 - wave].into_iter().find(|k| fits(&out, *k, u)) {
-                Some(k) => {
-                    out[k].extend(u);
-                    wave = if k == 0 { 1 } else { 0 };
-                }
-                None => back.extend(u),
+            if fits(&next, u) {
+                next.extend(u);
+            } else {
+                back.extend(u);
             }
         }
-        out[last].extend(front);
-        out[last].extend(back);
-        let mut result: [Vec<u64>; 3] = [Vec::new(), Vec::new(), Vec::new()];
-        for k in 0..3 {
+        let dealt: [Vec<u64>; 3] = [Vec::new(), next, front.into_iter().chain(back).collect()];
+        let mut result: [Vec<u64>; 3] = [self.order[0].clone(), Vec::new(), Vec::new()];
+        for k in NEXT..3 {
             let busy = fixed[k].iter().copied().filter(|n| state(*n) != "ship");
             let done: Vec<u64> = fixed[k]
                 .iter()
                 .copied()
                 .filter(|n| state(*n) == "ship")
                 .collect();
-            result[k] = busy.chain(out[k].iter().copied()).chain(done).collect();
+            result[k] = busy.chain(dealt[k].iter().copied()).chain(done).collect();
         }
         result
     }
@@ -922,7 +923,11 @@ impl FixtureIndustry {
                     new.extend(&members);
                     new.extend_from_slice(&list[pos..]);
                     s.order[to] = new;
-                    format!("#{n} is in {} now.", RELEASES[to].2)
+                    if to == 0 {
+                        format!("#{n} is in {} now, as a patch.", RELEASES[to].2)
+                    } else {
+                        format!("#{n} is in {} now.", RELEASES[to].2)
+                    }
                 };
                 w.tell("releases", json!({}));
                 w.tell("tickets", json!({}));
@@ -1756,7 +1761,7 @@ pub fn seed(app: &Arc<App>) -> Result<(), String> {
         "risks",
         "sam",
         Some((
-            "List the open tickets most likely to slip from the current release, and why.",
+            "List the open tickets most likely to slip from the next release, and why.",
             Some("p4k8w2m6r"),
         )),
         now,

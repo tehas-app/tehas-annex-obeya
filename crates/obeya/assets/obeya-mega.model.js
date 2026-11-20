@@ -1,5 +1,5 @@
 // The mega menus' model: three rows a column, "View all" for the rest. Pure.
-import { STAGES, chatKind, chatState, chatTitle, segs, short, words } from "./obeya-text.js";
+import { STAGES, chatKind, chatState, chatTitle, currentSays, segs, short, words } from "./obeya-text.js";
 import { ticketOf } from "./obeya-store.js";
 
 const ROWS = 3;
@@ -26,17 +26,18 @@ export function model(s, _p, now) {
       const here = ts.filter((t) => t.stage === k);
       return { k, name, about: ABOUT[k], n: here.length, rows: here.slice(0, ROWS).map((t) => ({ n: t.n, title: t.title })) };
     });
-    const cur = slots.find((/** @type {any} */ x) => x.slot === "current");
-    Object.assign(m, { ready: true, open: ts.filter((t) => t.stage !== "ship").length, toward: cur ? cur.title : "", cols });
+    const next = slots.find((/** @type {any} */ x) => x.slot === "next");
+    Object.assign(m, { ready: true, open: ts.filter((t) => t.stage !== "ship").length, toward: next ? next.title || "" : "", cols });
   }
-  if (which === "milestones" && s.noReleases) Object.assign(m, { ready: true, live: null, cols: [], none: s.noReleases });
+  if (which === "milestones" && s.noReleases) Object.assign(m, { ready: true, lead: "Below, the releases and the tickets in each.", cols: [], none: s.noReleases });
   else if (which === "milestones" && s.tickets && s.releases) {
     const cols = slots.map((/** @type {any} */ x) => {
       const here = inRelease(s, x), sg = segs(here);
-      return { slot: x.slot, title: x.title || "Cannot read this release", segs: sg.map(([c, n]) => [c, n]), done: sg[0][1], total: here.length,
+      return { slot: x.slot, title: x.title || (x.slot === "current" ? "No release yet" : "Cannot read this release"), segs: sg.map(([c, n]) => [c, n]), done: sg[0][1], total: here.length,
         rows: here.slice(0, ROWS).map((t) => ({ n: t.n, title: t.title, stage: t.stage, words: words(t) })) };
     });
-    Object.assign(m, { ready: true, live: r.live ? r.live.title : null, cols });
+    const cur = slots.find((/** @type {any} */ x) => x.slot === "current");
+    Object.assign(m, { ready: true, lead: currentSays(cur && cur.title) + "Below, the releases and the tickets in each.", cols });
   }
   if (which === "pins") {
     const cards = s.pins.map((cid) => s.chats.find((c) => c.cid === cid)).filter(Boolean).map((c) => {
