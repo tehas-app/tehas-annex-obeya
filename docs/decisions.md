@@ -589,6 +589,18 @@ whose sub-tickets joined an epic is about the epic.
   so that is GitHub's mark; a factory on another tracker shows that
   tracker's mark, and the words beside it stay the same. The owner's call,
   2026-11-20; the prototype and the built Obeya show it the same.
+- D2. A chat's actions sit under its message box. The presses of what the
+  chat is about are one quiet row of small buttons right under the box, on
+  its edges and above the hint, wrapping on a phone. A ticket's chat has
+  the ticket's presses (industry's, Prioritize, Open the pull request, Try
+  it, its release or the epic it ships with); the ticket view has no
+  Actions section any more. An epic's chat has the epic's own: Move to the
+  front of its release, Prioritize, which opens Milestones at its group,
+  and its release, which moves the whole epic. An epic being worked on
+  stays where it is, so it has only Prioritize. A chat with nothing filed
+  has none. The frozen band and the millwright's question stay over the
+  stream, as notes about the ticket. The owner's call, 2026-11-20; the
+  prototype and the built Obeya show it the same.
 
 ## Open, for the owner
 

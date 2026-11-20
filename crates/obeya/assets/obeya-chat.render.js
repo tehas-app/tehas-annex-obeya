@@ -5,11 +5,11 @@
 // draft card loads the first time one is drawn. The message box, an island
 // of its own, stays where the page put it.
 import { Errored, For, Loading, createEffect, createSignal, html, latest, untrack } from "./kit/vendor/solid.js";
-import { ICON, attachment, face, frozen, icon, input, line, md, num, part, press, pressing, skeleton, useModel, viewOn } from "./obeya-parts.render.js";
+import { ICON, attachment, epicId, face, frozen, icon, input, line, md, num, part, press, pressing, skeleton, useModel, viewOn } from "./obeya-parts.render.js";
 import { usePage } from "./obeya-page.state.js";
 import { busy, copier, copy } from "./obeya-kit.js";
 import { DOWN } from "./obeya-text.js";
-import { model, progress as progressOf } from "./obeya-chat.model.js";
+import { model, presses as pressesOf, progress as progressOf } from "./obeya-chat.model.js";
 import { view } from "./obeya-data.render.js";
 import { viewOf } from "./obeya-answers.js";
 // The box is defined once the chat is drawn, so it is drawn once, where the
@@ -77,6 +77,44 @@ export const mount = viewOn((props, ctx, host) => {
         onClick=${pressing(() => emit("answer", { n: p.n, text: o.text }))}>${o.text}</button>`),
     ] : null}</div>`,
   ];
+
+  /** @param {string} cls @param {string} text @param {(e: MouseEvent) => void} fn @param {{ disabled?: boolean, busy?: boolean, title?: string | null }} [o] */
+  const btn = (cls, text, fn, o = {}) => html`<button class=${cls} type="button" disabled=${!!(o.disabled || o.busy)} aria-busy=${o.busy ? "true" : null} title=${o.title || null} onClick=${fn}>${text}</button>`;
+  /** @param {string} href @param {string} cls @param {string} text */
+  const out = (href, cls, text) => html`<a class=${cls} href=${href} target="_blank" rel="noopener noreferrer">${text}</a>`;
+  /** @param {any} x @param {string} label */
+  const release = (x, label) => html`<label class="obeya-t-rel-l">Release <select class="obeya-t-rel" aria-label=${label} disabled=${x.moving} aria-busy=${x.moving ? "true" : null}
+    onChange=${(/** @type {Event} */ e) => emit("move", { n: x.n, epic: !!x.epic, to: /** @type {HTMLSelectElement} */ (e.currentTarget).value, at: -1 })}>${x.releases.map((/** @type {any} */ r) =>
+      html`<option value=${r.slot} selected=${r.slot === x.release}>${r.label}</option>`)}</select></label>`;
+  /** @param {any} x */
+  const prio = (x) => html`<button class="obeya-btn obeya-prio-btn" type="button" onClick=${press(() => emit("prioritize", { n: x.n, epic: !!x.epic }))}>${icon(ICON.prio)}Prioritize</button>`;
+  /**
+   * The presses of what the chat is about, under the box: a ticket's as the
+   * ticket view had them, or an epic's as its head on Milestones has them.
+   * @param {any} x
+   */
+  const pressRow = (x) => {
+    if (!x) return null;
+    if (x.epic) {
+      return [x.front != null ? btn("obeya-btn", "Move to the front", pressing(() => emit("move", { n: x.n, epic: true, to: x.release, at: x.front })), { busy: x.moving }) : null,
+        prio(x), x.release ? release(x, "Release of epic #" + x.n) : null];
+    }
+    return [
+      x.actions.map((/** @type {any} */ a) => a.kind === "hold"
+        ? html`<form class="obeya-t-hold" onSubmit=${(/** @type {SubmitEvent} */ e) => {
+            e.preventDefault();
+            const f = /** @type {HTMLFormElement} */ (e.currentTarget), b = /** @type {HTMLElement} */ (f.querySelector("button"));
+            busy(b, true);
+            emit("act", { n: x.n, action: { kind: "hold", reason: /** @type {HTMLInputElement} */ (f.querySelector("input")).value.trim() } });
+          }}><input placeholder="Why hold it?" required maxlength="300" aria-label=${"Why hold #" + x.n} /><button class="obeya-btn" type="submit" disabled=${!a.enabled || a.busy} aria-busy=${a.busy ? "true" : null}>Hold</button></form>`
+        : btn("obeya-btn" + (a.primary ? " obeya-primary" : ""), a.label, pressing(() => emit("act", { n: x.n, action: { kind: a.kind } })), { disabled: !a.enabled, busy: a.busy, title: a.why })),
+      (x.question || []).map((/** @type {any} */ q) => btn("obeya-btn obeya-primary", q.label, pressing(() => emit("act", { n: x.n, action: { kind: "answer", choice: q.label } })), { disabled: !!q.why, busy: q.busy, title: q.why })),
+      x.pr ? out(x.pr, "obeya-btn obeya-primary", "Open the pull request") : null,
+      x.tryIt ? out(x.tryIt.url, "obeya-btn obeya-try", "Try it") : null,
+      x.inRelease ? prio(x) : null,
+      x.frozen ? (x.band ? frozen(x.n, x.frozen, "in its chat") : null) : x.release && x.ships ? html`<span class="obeya-t-rel-l">Ships with epic ${epicId(x.ships.epic)}${" in " + x.ships.in}</span>` : x.release ? release(x, "Release of #" + x.n) : null,
+    ];
+  };
 
   /** One line, as it is now. @param {any} v */
   function row(v) {
@@ -148,6 +186,7 @@ export const mount = viewOn((props, ctx, host) => {
     was = { mode: now.mode, cid: now.cid, found: now.found };
   });
   createEffect(() => m().mode === "loading", (loading) => { host.setAttribute("aria-busy", String(loading)); });
+  const page = usePage();
 
   const t = part(() => ({ topic: m().topic, mode: m().mode === "missing" ? "missing" : "" }));
   const p = part(() => m().progress || null);
@@ -159,11 +198,34 @@ export const mount = viewOn((props, ctx, host) => {
    * @param {number} n
    */
   const viewed = (n) => {
-    const v = view(n), page = usePage();
+    const v = view(n);
     const pv = part(() => progressOf(input(page.state), viewOf(latest(() => v.data()), n).view));
     const row = () => progress(untrack(p));
     return html`<${Errored} fallback=${row}><${Loading} fallback=${row}>${() => progress(pv())}<//><//>`;
   };
+  /**
+   * What the presses under the box are about: a filed ticket ("t"), read
+   * from industry's view of it, or an epic ("e"), from the releases.
+   */
+  const about = part(() => {
+    const s = page.state, c = s.cur.chat, n = c ? (c.kind === "wizard" ? c.filed : c.ticket) : s.cur.n;
+    return n ? ((c && (c.kind === "epic" || c.joined)) ? "e" : "t") + n : null;
+  });
+  const epicRow = useModel((s) => pressesOf(s), props);
+  /**
+   * The presses of ticket `n`, under a boundary of their own: none until
+   * its view is read, or when it could not be.
+   * @param {number} n
+   */
+  const ticketRow = (n) => {
+    const v = view(n);
+    const pr = part(() => pressesOf({ ...input(page.state), ...viewOf(latest(() => v.data()), n) }));
+    return html`<${Errored} fallback=${() => null}><${Loading} fallback=${null}>${() => pressRow(pr())}<//><//>`;
+  };
+  /** @type {HTMLElement | null} */
+  let held = null;
+  // Shown only when it holds a press.
+  const fill = () => { if (held) held.hidden = !held.querySelector("button, select, a, .obeya-frozen, .obeya-t-rel-l"); };
   const mode = part(() => m().mode);
   const greeting = part(() => m().hello || null);
   return html`<div class="obeya-topic" id="obeya-topic">${() => topic(t().topic, t().mode)}</div>
@@ -176,5 +238,13 @@ export const mount = viewOn((props, ctx, host) => {
         : lines}</div>`}</div>
     <p class="obeya-sr" id="obeya-said" aria-live="polite">${said}</p>
     <div class="obeya-thinking" id="obeya-thinking" hidden=${() => !m().busy}><span class="obeya-dots"><i></i><i></i><i></i></span>One moment</div>
-    ${composer}`;
+    ${composer}
+    <div class="obeya-below"><div class="obeya-t-actions obeya-presses" id="obeya-presses" role="group" aria-label="Actions" hidden ref=${(/** @type {HTMLElement} */ e) => {
+      held = e;
+      new MutationObserver(fill).observe(e, { childList: true, subtree: true });
+      queueMicrotask(fill);
+    }}>${() => {
+      const a = about();
+      return untrack(() => (!a ? null : a[0] === "e" ? () => pressRow(epicRow()) : ticketRow(+a.slice(1))));
+    }}</div><p class="obeya-hint">Only you see this chat. Nothing is filed or changed until you press for it. Type / for commands, # for tickets and chats.</p></div>`;
 });

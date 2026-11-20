@@ -86,6 +86,7 @@
   .obeya-previewing .obeya-board-card { cursor: default }
   /* Prioritize: the card it opened at, for a moment. */
   .obeya-board-card.obeya-found { border-color: var(--good); box-shadow: 0 0 0 3px color-mix(in srgb, var(--good) 35%, transparent), var(--shadow-card) }
+  .obeya-board-group.obeya-found { border-color: var(--good); box-shadow: 0 0 0 3px color-mix(in srgb, var(--good) 35%, transparent) }
   .obeya-board-card.obeya-moved { border-color: color-mix(in srgb, var(--stage-proto) 50%, transparent); box-shadow: 0 0 0 2px var(--stage-proto-soft) }
   .obeya-bc-urgent { padding: 0 6px; border-radius: 99px; background: var(--stage-stop-soft); color: var(--stage-stop); font-weight: 700 }
   .obeya-bc-from { padding: 0 6px; border-radius: 99px; background: var(--stage-proto-soft); color: var(--stage-proto); font-weight: 600 }

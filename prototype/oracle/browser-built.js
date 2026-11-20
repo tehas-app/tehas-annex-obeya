@@ -116,6 +116,23 @@ for (const vp of VIEWPORTS) {
     await ctx.close();
   }
 
+  // A ticket's and an epic's actions: one row right under the box, on its
+  // edges, above the hint.
+  for (const [what, route] of [["a ticket's", "/t/431"], ["an epic's", "/t/421"]]) {
+    const { ctx, p } = await open(vp);
+    await p.goto(base + route); await wait(SETTLE);
+    const at = await p.evaluate(() => {
+      const r = document.getElementById("obeya-presses"), b = document.querySelector(".obeya-box"), h = document.querySelector(".obeya-hint");
+      if (!r || !b || r.hidden) return null;
+      const rb = r.getBoundingClientRect(), bb = b.getBoundingClientRect();
+      const hint = h && getComputedStyle(h).display !== "none" ? h.getBoundingClientRect().top : null;
+      return { gap: rb.top - bb.bottom, left: rb.left - bb.left, right: bb.right - rb.right, hint: hint == null ? null : hint - rb.bottom };
+    });
+    check(`${vp.name}: ${what} actions sit right under the box, on its edges (${JSON.stringify(at)})`,
+      !!at && at.gap >= 0 && at.gap <= 16 && Math.abs(at.left) <= 1 && at.right >= -1 && (at.hint == null || at.hint >= 0));
+    await ctx.close();
+  }
+
   // The top bar by keyboard: every stop visible, in the bar's order.
   {
     const { ctx, p } = await open(vp);

@@ -289,7 +289,12 @@ body.obeya-resizing { cursor: col-resize; user-select: none; }
 .obeya-dots i:nth-child(3) { animation-delay: 0.3s !important; }
 @keyframes busy-dot { 0%, 60%, 100% { opacity: 0.3; transform: translateY(0); } 30% { opacity: 1; transform: translateY(-3px); } }
 @media (prefers-reduced-motion: reduce) { .obeya-dots i { animation: none !important; opacity: 0.6; } }
-.obeya-composer { padding: 16px clamp(20px, 3.5vw, 48px) 18px; background: var(--surface); border-top: var(--edge) solid var(--rule); }
+.obeya-composer { padding: 16px clamp(20px, 3.5vw, 48px) 0; background: var(--surface); border-top: var(--edge) solid var(--rule); }
+/* Under the box: the presses of what the chat is about, then the hint. */
+.obeya-below { padding: 0 clamp(20px, 3.5vw, 48px) 18px; background: var(--surface); }
+.obeya-t-actions.obeya-presses { margin: 8px 0 0; gap: 6px; }
+.obeya-t-actions.obeya-presses .obeya-btn { padding: 4px 11px; font-size: 12px; }
+.obeya-t-actions.obeya-presses .obeya-frozen { flex-basis: 100%; }
 .obeya-box { max-width: none; margin: 0 auto; display: flex; align-items: flex-end; gap: 12px; padding: 12px 12px 12px 20px; border: var(--frame); border-radius: 22px; background: var(--field); }
 .obeya-box:focus-within { border-color: var(--good); background: var(--surface); box-shadow: var(--ring); }
 .obeya-box textarea { flex: 1; min-width: 0; min-height: 52px; max-height: 40vh; resize: none; border: 0; outline: 0; background: none; color: var(--text); font: 15px/1.55 var(--font); padding: 6px 0; }
@@ -813,6 +818,7 @@ dialog.obeya-sheet.obeya-wide { width: calc(100vw - 32px); max-width: none; heig
 .obeya-plan-banner b { color: var(--stage-proto); }
 .obeya-previewing .obeya-board-card { cursor: default; }
 .obeya-board-card.obeya-found { border-color: var(--good); box-shadow: 0 0 0 3px color-mix(in srgb, var(--good) 35%, transparent), var(--shadow-card); }
+.obeya-board-group.obeya-found { border-color: var(--good); box-shadow: 0 0 0 3px color-mix(in srgb, var(--good) 35%, transparent); }
 .obeya-board-card.obeya-moved { border-color: color-mix(in srgb, var(--stage-proto) 50%, transparent); box-shadow: 0 0 0 2px var(--stage-proto-soft); }
 .obeya-bc-urgent { padding: 0 6px; border-radius: 99px; background: var(--stage-stop-soft); color: var(--stage-stop); font-weight: 700; }
 .obeya-bc-from { padding: 0 6px; border-radius: 99px; background: var(--stage-proto-soft); color: var(--stage-proto); font-weight: 600; }
@@ -825,7 +831,7 @@ dialog.obeya-sheet.obeya-wide { width: calc(100vw - 32px); max-width: none; heig
 .obeya-t-actions { max-width: none; margin: 8px auto 0; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .obeya-t-actions .obeya-btn { padding: 6px 13px; font-size: 13px; }
 .obeya-t-rel-l { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-faint); }
-.obeya-t-rel { font: inherit; font-size: 13px; padding: 5px 8px; border: var(--frame); border-radius: 99px; background: var(--surface); color: var(--text); }
+.obeya-t-rel { font: inherit; font-size: 12px; padding: 3px 8px; border: var(--frame); border-radius: 99px; background: var(--surface); color: var(--text); }
 .obeya-t-gh { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 500; color: var(--text-cool); text-decoration: none; }
 .obeya-t-gh svg { width: 14px; height: 14px; }
 .obeya-t-gh:hover { text-decoration: underline; text-underline-offset: 3px; }
@@ -1036,7 +1042,8 @@ p.obeya-ran { color: var(--text-quiet); font-size: 13px; }
   .obeya-starts { grid-template-columns: minmax(0, 1fr); gap: 10px; }
   .obeya-start { grid-template-columns: auto 1fr; align-items: center; column-gap: 12px; row-gap: 2px; padding: 14px; border-radius: 16px; }
   .obeya-start .obeya-ic { grid-row: span 2; }
-  .obeya-composer { padding: 8px 10px calc(10px + env(safe-area-inset-bottom)); }
+  .obeya-composer { padding: 8px 10px 0; }
+  .obeya-below { padding: 0 10px calc(10px + env(safe-area-inset-bottom)); }
   .obeya-box { padding: 6px 6px 6px 14px; border-radius: 22px; }
   .obeya-box textarea { min-height: 40px; padding: 6px 0; }
   .obeya-send { width: 40px; height: 40px; }
@@ -1168,8 +1175,8 @@ p.obeya-ran { color: var(--text-quiet); font-size: 13px; }
         <textarea id="obeya-box" rows="2" aria-label="Message" aria-autocomplete="list" aria-controls="obeya-ac"></textarea>
         <button class="obeya-send" type="submit" aria-label="Send"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 16V4M4.5 9.5 10 4l5.5 5.5" stroke="currentColor" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
       </div>
-      <p class="obeya-hint">Only you see this chat. Nothing is filed or changed until you press for it. Type / for commands, # for tickets and chats.</p>
     </form>
+    <div class="obeya-below"><div class="obeya-t-actions obeya-presses" id="obeya-presses" role="group" aria-label="Actions" hidden></div><p class="obeya-hint">Only you see this chat. Nothing is filed or changed until you press for it. Type / for commands, # for tickets and chats.</p></div>
   </section>
 </div>
 <footer class="foot slim">tehas industry v0.36.1</footer>
@@ -1736,6 +1743,7 @@ function progressOf(n, st) {
   }
 }
 function drawProgress() {
+  drawPresses();
   const box = $("obeya-progress");
   const t = current && current.topic;
   if (!t || t.epic) { box.hidden = true; return; }
@@ -1761,15 +1769,26 @@ function chatExtras(n) {
   row.hidden = !row.children.length;
   return row;
 }
-// A ticket's actions, in the ticket view only: the presses that fit its
-// state, its place in line and its release. A press closes the view, and
-// the chat about the ticket says what happened.
-function ticketActions(n, c) {
+// The presses of what the chat is about, under the box: for a filed
+// ticket, those that fit its state, its place in line and its release; for
+// an epic, its own, as its head on Milestones has them. None for a chat
+// with nothing filed. The chat says what happened.
+function drawPresses() {
+  const row = $("obeya-presses");
+  row.replaceChildren();
+  const c = current;
+  if (c && !c.missing && hasTicket(c)) {
+    const t = ticketOf(c);
+    if (t.kind[0] === "Epic") epicActions(t, c, row);
+    else if (t.n && t.state) ticketActions(t.n, c, row);
+  }
+  row.hidden = !row.children.length;
+}
+function ticketActions(n, c, row) {
   const st = TICKETS[n][1];
-  const row = el("div", "obeya-t-actions obeya-in-sheet");
   const press = (label, fn, primary) => {
     const b = el("button", "obeya-btn" + (primary ? " obeya-primary" : ""), label); b.type = "button";
-    b.addEventListener("click", () => busyThen(b, null, LAG.mid, () => { closeSheet(); if (current !== c) open(c); fn(); })); row.append(b);
+    b.addEventListener("click", () => busyThen(b, null, LAG.mid, () => { closeSheet(); if (current !== c) open(c); fn(); drawPresses(); })); row.append(b);
   };
   const done = (label, next) => {
     note(AT + " pressed " + label.toLowerCase() + " on #" + n, c);
@@ -1787,7 +1806,8 @@ function ticketActions(n, c) {
     pb.addEventListener("click", () => prioritize(n));
     row.append(pb);
   }
-  if (isFrozen(n)) row.append(frozenBand(n));
+  // A ticket's chat shows the frozen band over the stream already.
+  if (isFrozen(n)) { if (!c.topic) row.append(frozenBand(n)); }
   else if (st !== "ship" && ri >= 0) {
     if (st === "queue") press("Move to the front", () => {
       const first = ORDER[ri].find((k) => TICKETS[k][1] !== "ship" && !groupMembers(n).includes(k));
@@ -1801,8 +1821,7 @@ function ticketActions(n, c) {
       const lab = el("span", "obeya-t-rel-l");
       lab.append("Ships with epic ", epicId(inEpic.n), " in " + RELEASES[ri].name.split(" ")[0]);
       row.append(lab);
-      if (!row.children.length) row.append(el("p", "obeya-no-comments", "Nothing to do here right now."));
-      return row;
+      return;
     }
     const sel = el("select", "obeya-t-rel"); sel.setAttribute("aria-label", "Release of #" + n);
     RELEASES.forEach(({ name, when }, k) => { const o = el("option", null, name.split(" ")[0] + " (" + when + ")"); o.value = k; o.selected = k === ri; sel.append(o); });
@@ -1810,11 +1829,42 @@ function ticketActions(n, c) {
       const k = +sel.value; closeSheet(); if (current !== c) open(c);
       moveTicket(n, k, null);
       note(AT + " moved #" + n + " to " + RELEASES[k].name.split(" ")[0], c);
+      drawPresses();
     });
     const lab = el("label", "obeya-t-rel-l"); lab.append("Release ", sel); row.append(lab);
   }
-  if (!row.children.length) row.append(el("p", "obeya-no-comments", "Nothing to do here right now."));
-  return row;
+}
+// An epic's own presses: the front of its release, Prioritize and its
+// release. An epic being worked on stays where it is.
+function epicActions(t, c, row) {
+  const members = (t.parts || []).filter((k) => relIndex(k) >= 0);
+  if (!members.length) return;
+  const ri = relIndex(members[0]), rel = RELEASES[ri].name.split(" ")[0], stuck = members.some(isFrozen);
+  const units = unitsOf(ORDER[ri].filter((k) => TICKETS[k][1] !== "ship"));
+  const at = units.findIndex((u) => u.ns.some((k) => members.includes(k))), free = units.findIndex((u) => !u.ns.some(isFrozen));
+  if (!stuck && free >= 0 && free < at) {
+    const b = el("button", "obeya-btn", "Move to the front"); b.type = "button";
+    b.addEventListener("click", () => busyThen(b, null, LAG.mid, () => {
+      moveTicket(members[0], ri, units[free].ns[0]);
+      note(AT + " moved epic #" + t.n + " to the front of " + rel, c);
+      drawPresses();
+    }));
+    row.append(b);
+  }
+  const pb = el("button", "obeya-btn obeya-prio-btn"); pb.type = "button";
+  pb.innerHTML = PRIO; pb.append("Prioritize");
+  pb.addEventListener("click", () => prioritize(t.n, true));
+  row.append(pb);
+  if (stuck) return;
+  const sel = el("select", "obeya-t-rel"); sel.setAttribute("aria-label", "Release of epic #" + t.n);
+  RELEASES.forEach(({ name, when }, k) => { const o = el("option", null, name.split(" ")[0] + " (" + when + ")"); o.value = k; o.selected = k === ri; sel.append(o); });
+  sel.addEventListener("change", () => {
+    const k = +sel.value;
+    moveTicket(members[0], k, null);
+    note(AT + " moved epic #" + t.n + " to " + RELEASES[k].name.split(" ")[0], c);
+    drawPresses();
+  });
+  const lab = el("label", "obeya-t-rel-l"); lab.append("Release ", sel); row.append(lab);
 }
 // `full` is the ticket modal's: every stage's note and the box of details.
 // The chat's is the stages alone, with a note under the current one only.
@@ -2268,7 +2318,7 @@ function renderTicket(c) {
   const text = el("div", "obeya-sheet-text"); text.innerHTML = t.text; // sample text only
   sec("Ticket", text);
   if (t.state) { const pw = el("div", "obeya-progress"); pw.append(progressNode(t.n, true)); sec("Progress", pw); }
-  if (t.state && t.kind[0] === "Ticket") sec("Actions", ticketActions(t.n, c));
+  // A ticket's presses are under the chat's box (drawPresses), not here.
   if (t.parts) {
     const pl = el("div", "obeya-parts-list");
     for (const n of t.parts) {
@@ -2966,19 +3016,21 @@ function showMilestonesView() {
   setTimeout(() => { if (sheet.open && sheetView === "milestones") drawBoard(); }, 450);
 }
 // Prioritize: the whole Milestones view opens at the ticket, whose card is
-// scrolled to the middle of its column and wiggles, so it is quick to find.
+// scrolled to the middle of its column and wiggles, so it is quick to find;
+// or at an epic, whose group is unfolded and found so.
 const PRIO = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5 13V3M5 3 2.5 5.5M5 3l2.5 2.5M11 3v10M11 13l-2.5-2.5M11 13l2.5-2.5" stroke="currentColor" stroke-width="1.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>';
-function prioritize(n) {
+function prioritize(n, epic = false) {
   showMilestonesView();
   const until = performance.now() + 4000;
   (function find() {
-    const card = sheet.open && sheetView === "milestones" && sheet.querySelector('.obeya-board-card[data-obeya-n="' + n + '"]');
+    const on = sheet.open && sheetView === "milestones";
+    const card = on && (epic ? sheet.querySelector('details.obeya-bg[data-obeya-epic="' + n + '"]')?.closest(".obeya-board-group") : sheet.querySelector('.obeya-board-card[data-obeya-n="' + n + '"]'));
     if (!card) { if (performance.now() < until) requestAnimationFrame(find); return; }
     const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
-    const fold = card.closest("details.obeya-bg"); if (fold && !fold.open) fold.open = true;
+    const fold = epic ? card.querySelector("details.obeya-bg") : card.closest("details.obeya-bg"); if (fold && !fold.open) fold.open = true;
     card.scrollIntoView({ block: "center", inline: "nearest", behavior: still ? "auto" : "smooth" });
     card.classList.add("obeya-found");
-    const title = card.querySelector(".obeya-bc-title"); if (title) title.focus({ preventScroll: true });
+    const title = card.querySelector(epic ? "summary" : ".obeya-bc-title"); if (title) title.focus({ preventScroll: true });
     if (!still) setTimeout(() => card.animate([
       { transform: "rotate(0)" }, { transform: "rotate(-2.5deg)" }, { transform: "rotate(2.5deg)" },
       { transform: "rotate(-2deg)" }, { transform: "rotate(2deg)" }, { transform: "rotate(-1deg)" }, { transform: "rotate(0)" },

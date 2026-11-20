@@ -115,9 +115,11 @@ scenario("a ticket's chat, its view and a press", async (p, check) => {
   await p.press("#obeya-attn .obeya-row", "#431");
   check("progress line in the chat", !!await p.one("#obeya-progress .obeya-progress-in.obeya-compact"));
   await p.press(".obeya-topic-open");
-  check("the ticket view has text, actions and comments", await p.until(() => !!p.byText("#obeya-sheet .obeya-sheet-sec h3", "Ticket") && !!p.byText("#obeya-sheet .obeya-sheet-sec h3", "Actions") && !!p.byText("#obeya-sheet .obeya-sheet-sec h3", "Comments")));
-  await p.press("#obeya-sheet .obeya-btn", "Try again");
-  check("the press closes the view", await p.until(() => !p.d.getElementById("obeya-sheet").open));
+  check("the ticket view has text and comments", await p.until(() => !!p.byText("#obeya-sheet .obeya-sheet-sec h3", "Ticket") && !!p.byText("#obeya-sheet .obeya-sheet-sec h3", "Comments")));
+  check("and no actions: they are under the box", !p.byText("#obeya-sheet .obeya-sheet-sec h3", "Actions") && !p.d.querySelector("#obeya-sheet .obeya-t-actions .obeya-btn.obeya-primary"));
+  await p.press("#obeya-sheet .obeya-close");
+  check("the view closes", await p.until(() => !p.d.getElementById("obeya-sheet").open));
+  await p.press("#obeya-presses .obeya-btn", "Try again");
   check("the thread notes the press", !!await p.find(".obeya-note", "pressed try again on #431"));
   check("the status change is said in the thread", !!await p.find(".obeya-say.obeya-bot .obeya-change", "Production"));
   check("frozen while built", !!await p.one("#obeya-progress .obeya-frozen"));
@@ -244,18 +246,14 @@ scenario("the news: comments wait for the work, and a ticket ready to merge says
   const link = ready && ready.querySelector("a.obeya-try");
   check("with its preview up, the line says to try it", !!ready && ready.textContent === "#440 is ready to merge. Try it: uat-470.acme.tehas");
   check("the link is the preview, named by its host", !!link && link.getAttribute("href") === "https://uat-470.acme.tehas/" && link.textContent === "uat-470.acme.tehas");
-  await p.press(".obeya-topic-open");
-  const pr = await p.find("#obeya-sheet a.obeya-btn", "Open the pull request");
-  const tryIt = p.d.querySelector("#obeya-sheet a.obeya-try");
-  check("the ticket view offers Try it beside the pull request", !!tryIt && !!pr && tryIt.textContent === "Try it" && tryIt.getAttribute("href") === "https://uat-470.acme.tehas/" && tryIt.parentElement === pr.parentElement);
-  p.d.querySelector("#obeya-sheet .obeya-close").click();
-  await p.until(() => !p.d.getElementById("obeya-sheet").open);
+  const pr = await p.find("#obeya-presses a.obeya-btn", "Open the pull request");
+  const tryIt = p.d.querySelector("#obeya-presses a.obeya-try");
+  check("its actions offer Try it beside the pull request", !!tryIt && !!pr && tryIt.textContent === "Try it" && tryIt.getAttribute("href") === "https://uat-470.acme.tehas/" && tryIt.parentElement === pr.parentElement);
   row("Wizard keeps answers").click();
   const bare = await p.find(".obeya-say.obeya-bot .obeya-msg p", "#427 is ready to merge");
   check("with no preview, the line has no link", !!bare && bare.textContent === "#427 is ready to merge." && !bare.querySelector("a"));
-  await p.press(".obeya-topic-open");
-  await p.until(() => p.d.getElementById("obeya-sheet").open && /#427/.test(p.d.getElementById("obeya-sheet").textContent) && p.byText("#obeya-sheet a.obeya-btn", "Open the pull request"));
-  check("and its ticket view has no Try it", !!p.byText("#obeya-sheet a.obeya-btn", "Open the pull request") && !p.d.querySelector("#obeya-sheet a.obeya-try"));
+  await p.until(() => /#427/.test(p.d.getElementById("obeya-topic").textContent) && p.byText("#obeya-presses a.obeya-btn", "Open the pull request"));
+  check("and its actions have no Try it", !!p.byText("#obeya-presses a.obeya-btn", "Open the pull request") && !p.d.querySelector("#obeya-presses a.obeya-try"));
   const said = p.d.getElementById("obeya-stream").textContent + (ready ? ready.textContent : "");
   check("no word of UAT or preview", !/\bUAT\b/.test(said) && !/preview/i.test(said));
 });
@@ -320,15 +318,15 @@ function tall(p) {
 }
 
 scenario("prioritize opens Milestones at the ticket", async (p, check) => {
-  await p.goto("/t/452?view=ticket");
+  await p.goto("/t/452");
   tall(p);
   const seen = { scrolled: null, wiggled: null };
   p.w.Element.prototype.scrollIntoView = function (o) { seen.scrolled = [this, o]; };
   const animate = p.w.Element.prototype.animate;
   p.w.Element.prototype.animate = function (k, o) { if (o && o.iterations === 2) seen.wiggled = this; return animate.call(this, k, o); };
-  const prio = await p.find("#obeya-sheet .obeya-t-actions .obeya-btn", "Prioritize");
+  const prio = await p.find("#obeya-presses .obeya-btn", "Prioritize");
   check("a ticket in a release has Prioritize in its actions", !!prio);
-  await p.press("#obeya-sheet .obeya-t-actions .obeya-btn", "Prioritize");
+  await p.press("#obeya-presses .obeya-btn", "Prioritize");
   check("the whole Milestones view opens, with its address", await p.until(() => p.route() === "/t/452?view=milestones" && cols(p).length === 3));
   const card = await p.until(() => cardOf(p, 452)?.classList.contains("obeya-found") && cardOf(p, 452));
   check("the ticket's card is outlined", !!card);
@@ -340,7 +338,7 @@ scenario("prioritize opens Milestones at the ticket", async (p, check) => {
   check("it wiggles twice", await p.until(() => seen.wiggled?.dataset.obeyaN === "452"));
   check("the outline goes after a moment", await p.until(() => cardOf(p, 452) && !cardOf(p, 452).classList.contains("obeya-found")));
   p.back();
-  check("back returns to the ticket's view", await p.until(() => p.route() === "/t/452?view=ticket" && !!p.byText("#obeya-sheet .obeya-sheet-sec h3", "Actions")));
+  check("back returns to the ticket's chat", await p.until(() => p.route() === "/t/452" && !p.d.getElementById("obeya-sheet").open && !!p.byText("#obeya-presses .obeya-btn", "Prioritize")));
 });
 
 scenario("back and forward go through Milestones and lists", async (p, check) => {
@@ -437,12 +435,12 @@ scenario("a card or an epic drags only after a held press", async (p, check) => 
 });
 
 scenario("a ticket in an epic ships with its epic", async (p, check) => {
-  await p.goto("/t/418?view=ticket");
-  const acts = await p.until(() => p.byText("#obeya-sheet .obeya-sheet-sec", "Actions")?.querySelector(".obeya-t-actions"));
-  check("its view says it ships with its epic", await p.until(() => /Ships with epic #415 in 0\.9/.test(acts.textContent)));
+  await p.goto("/t/418");
+  const acts = await p.one("#obeya-presses");
+  check("its actions say it ships with its epic", await p.until(() => /Ships with epic #415 in 0\.9/.test(acts.textContent)));
   check("with no release to choose", !acts.querySelector("select"));
-  await p.goto("/t/455?view=ticket");
-  check("a ticket on its own has its release to choose", !!await p.one('#obeya-sheet .obeya-t-actions select[aria-label="Release of #455"]'));
+  await p.goto("/t/455");
+  check("a ticket on its own has its release to choose", !!await p.one('#obeya-presses select[aria-label="Release of #455"]'));
   await p.goto("/");
   await openBoard(p);
   const card = cardOf(p, 418);
@@ -457,6 +455,53 @@ scenario("a ticket in an epic ships with its epic", async (p, check) => {
 });
 
 // ---- Chats ----
+
+scenario("a ticket's actions sit under the message box", async (p, check) => {
+  await p.goto("/t/431");
+  check("a ticket's chat has its presses", !!await p.find("#obeya-presses .obeya-btn", "Try again"));
+  const after = (a, b) => !!a && !!b && a.isConnected && b.isConnected && !!(a.compareDocumentPosition(b) & p.w.Node.DOCUMENT_POSITION_FOLLOWING);
+  const placed = () => {
+    const row = p.d.getElementById("obeya-presses"), box = p.d.querySelector(".obeya-box"), hint = p.d.querySelector(".obeya-hint");
+    return !!row && !row.hidden && after(box, row) && after(row, hint) && !box.contains(row) && row;
+  };
+  const row = await p.until(placed);
+  check("right under the box, shown, above the hint", !!row);
+  check("outside the box's form, so a press there sends no message", !!row && !row.closest("form#obeya-compose") && !row.closest("#obeya-sheet"));
+  check("with Prioritize and the release it ships in", !!p.byText("#obeya-presses .obeya-btn", "Prioritize") && /Ships with epic #430 in 0\.10/.test(p.d.getElementById("obeya-presses").textContent));
+  await p.press(".obeya-topic-open");
+  check("the ticket view opens", await p.until(() => p.d.getElementById("obeya-sheet").open && !!p.byText("#obeya-sheet .obeya-sheet-sec h3", "Comments")));
+  check("and has no actions of its own", !p.byText("#obeya-sheet .obeya-sheet-sec h3", "Actions") && !p.byText("#obeya-sheet .obeya-btn", "Try again"));
+  await p.goto("/");
+  check("a new chat has none", await p.until(() => { const r = p.d.getElementById("obeya-presses"); return !!r && r.hidden && !r.querySelector("button, select"); }));
+  await p.say("Where do the release notes go?");
+  check("nor a chat with nothing filed", await p.until(() => /^\/c\//.test(p.route())) && p.d.getElementById("obeya-presses").hidden);
+});
+
+scenario("an epic's chat has the epic's own actions", async (p, check) => {
+  await p.goto("/t/421");
+  const sel = await p.one('#obeya-presses select[aria-label="Release of epic #421"]');
+  check("its release to choose, as on its head on Milestones", !!sel);
+  check("Prioritize", !!p.byText("#obeya-presses .obeya-btn", "Prioritize"));
+  check("and no ticket's presses", !["Try again", "Approve", "Hold", "Ask for a plan", "Open the pull request"].some((t) => p.byText("#obeya-presses .obeya-btn", t))
+    && !p.d.querySelector('#obeya-presses select[aria-label^="Release of #"]'));
+  // Behind Rate limits, which is not being worked on, it can go to the front.
+  await p.press("#obeya-presses .obeya-btn", "Move to the front");
+  check("Move to the front goes once it is there", await p.until(() => !p.byText("#obeya-presses .obeya-btn", "Move to the front") && !!p.d.querySelector('#obeya-presses select[aria-label="Release of epic #421"]')));
+  await p.press("#obeya-presses .obeya-btn", "Prioritize");
+  check("Prioritize opens Milestones at the epic", await p.until(() => p.route() === "/t/421?view=milestones" && cols(p).length === 3));
+  const group = await p.until(() => foldOf(p, 421)?.closest(".obeya-board-group")?.classList.contains("obeya-found") && foldOf(p, 421).closest(".obeya-board-group"));
+  check("its group is outlined and open", !!group && foldOf(p, 421).open);
+  check("the epic moved to the front of 0.9", !!foldOf(p, 415) && !!(foldOf(p, 421).compareDocumentPosition(foldOf(p, 415)) & p.w.Node.DOCUMENT_POSITION_FOLLOWING));
+  p.back();
+  check("back returns to the epic's chat", await p.until(() => p.route() === "/t/421" && !p.d.getElementById("obeya-sheet").open));
+  const s2 = await p.one('#obeya-presses select[aria-label="Release of epic #421"]');
+  const to = [...s2.options].find((o) => /^0\.10/.test(o.textContent));
+  s2.value = to.value;
+  s2.dispatchEvent(new p.w.Event("change", { bubbles: true }));
+  check("its release moves the whole epic", await p.until(() => /0\.10/.test(p.d.querySelector('#obeya-presses select[aria-label="Release of epic #421"]')?.selectedOptions[0]?.textContent || "")));
+  await openBoard(p);
+  check("with its tickets", await p.until(() => inCol(p, "backlog", 424) && !inCol(p, "next", 424)));
+});
 
 scenario("a factory that plans no releases has an empty board, not one that cannot be read", async (p, check) => {
   await p.goto("/?view=milestones", "no-releases");
@@ -625,7 +670,7 @@ scenario("a reload lands on the same view", async (p, check) => {
   // Opens a fresh page at `route`, and waits until `shows` holds and the address is `want`.
   const at = async (route, shows, want = route) => { await p.goto(route); return p.until(() => p.route() === want && shows()); };
   check("a ticket's view", await at("/t/431?view=ticket",
-    () => p.d.getElementById("obeya-sheet").open && !!p.byText("#obeya-sheet .obeya-sheet-sec h3", "Actions") && /#431/.test(p.d.querySelector("#obeya-topic").textContent)));
+    () => p.d.getElementById("obeya-sheet").open && !!p.byText("#obeya-sheet .obeya-sheet-sec h3", "Comments") && /#431/.test(p.d.querySelector("#obeya-topic").textContent)));
   check("an epic's chat, by its chat id, keeps one address", await at("/c/dk4m6de2h", () => /Dark mode/.test(p.d.querySelector("#obeya-topic .obeya-topic-title").textContent), "/t/421"));
   check("a line in a chat", await at("/t/427#m-3", () => /ready for review/.test(p.d.querySelector(".obeya-found").textContent)));
   check("the board with a plan proposed", await at("/?view=milestones&plan=auto", () => !!p.byText("#obeya-sheet .obeya-plan-banner", "Nothing is saved until you apply")));

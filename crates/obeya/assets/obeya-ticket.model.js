@@ -2,14 +2,10 @@
 // or the chat's draft before it is filed. Text comes rendered by the one
 // Markdown renderer. Pure.
 import { render } from "./obeya-markdown.js";
-import { ago, fileLabel, minor, stageName, tryIt, words } from "./obeya-text.js";
+import { ago, fileLabel, stageName, words } from "./obeya-text.js";
 import { refs, ticketOf } from "./obeya-store.js";
 import { stages } from "./obeya-progress.js";
 
-/** @type {Record<string, string>} */
-const PRESS = { retry: "Try again", start: "Approve", top: "Move to the front", hold: "Hold", release: "Lift the hold", plan: "Ask for a plan", refine: "Refine" };
-/** The presses the frozen rule rules out, with moves (A13); the others are industry's call alone, by its own enabled flag. */
-const FROZEN = ["hold", "release", "top"];
 /** @type {Record<string, string>} */
 const PILL = { done: "done", ship: "done", build: "run", plan: "run", stop: "ask", review: "wait", queue: "go" };
 
@@ -30,25 +26,14 @@ export function model(s, _p, now) {
   /** @type {any} */
   const m = { open: true, n, epic: !!(t && t.isEpic) || (c ? c.kind === "epic" || !!c.joined : false), title: (v && v.title) || (t && t.title) || (c && c.title) || "#" + n, loading: !v || !s.readable, down: s.down || !s.readable };
   if (m.loading) return m;
-  const stage = v.stage || (t && t.stage) || "queue", frozen = !!(v.frozen || (t && t.frozen));
-  const link = ((v.progress && v.progress.detail && v.progress.detail.rows) || []).flat().find((/** @type {any} */ p) => p.kind === "link");
+  // The ticket's presses are drawn under the chat's box (obeya-chat.model.js, presses).
+  const stage = v.stage || (t && t.stage) || "queue";
   Object.assign(m, {
     url: v.url || (t && t.url) || "", pill: PILL[stage] || "go", says: t ? words(t) : (v.state && v.state.says) || stageName(stage), author: t ? t.author : "",
     html: render(v.text || "", R), stages: m.epic ? null : stages(v, stage).map((x, i) => ({ ...x, small: v.progress && v.progress.stages && v.progress.stages[i] && v.progress.stages[i].fact ? v.progress.stages[i].fact.text : x.small })),
     detail: v.progress && v.progress.detail ? { tone: v.progress.detail.tone, rows: v.progress.detail.rows || [], ticks: v.progress.detail.ticks || null } : null,
-    frozen: frozen ? (stage === "plan" ? "planned" : stage === "build" ? "built" : "epic") : null,
-    actions: m.epic ? null : (v.actions || []).filter((/** @type {any} */ a) => PRESS[a.kind]).map((/** @type {any} */ a) => ({ kind: a.kind, label: PRESS[a.kind], primary: a.kind === "retry" || a.kind === "start", enabled: a.enabled !== false && !(frozen && FROZEN.includes(a.kind)), why: a.why || null, busy: !!s.busy["act:" + n + ":" + a.kind] })),
-    question: v.question && v.question.choices ? v.question.choices.map((/** @type {string} */ q) => ({ label: q, busy: !!s.busy["act:" + n + ":answer:" + q], why: v.question.why || null })) : null,
     ask: v.millwright && v.millwright.ask ? { question: v.millwright.ask.question, options: v.millwright.ask.answers ? v.millwright.ask.options || [] : [] } : null,
     acts: v.millwright && v.millwright.acts ? v.millwright.acts.map((/** @type {any} */ a) => a.what) : [],
-    pr: stage === "review" && link ? link.href : null,
-    tryIt: stage === "review" ? tryIt(v.tryIt || (t && t.tryIt)) : null,
-    release: !frozen && stage !== "ship" && t && t.release && !m.epic ? t.release : null,
-    // A ticket in a release can be found on the board; one in an epic ships
-    // with its epic, so it has no release of its own to choose.
-    inRelease: !!(t && t.release),
-    ships: t && t.epic && t.release ? { epic: t.epic, in: minor((((s.releases || {}).slots || []).find((/** @type {any} */ x) => x.slot === t.release) || {}).title || t.release) } : null,
-    releases: ((s.releases || {}).slots || []).filter((/** @type {any} */ x) => x.title).map((/** @type {any} */ x) => ({ slot: x.slot, label: minor(x.title) + " (" + x.slot + ")" })),
     parts: (t && t.parts && t.parts.length ? t.parts : []).map((k) => { const p = ticketOf(s, k); return { n: k, title: p ? p.title : "", stage: p ? p.stage : "queue", words: p ? words(p) : "" }; }),
     comments: (v.logbook || []).filter((/** @type {any} */ e) => e.kind !== "opened").map((/** @type {any} */ e) => ({ who: e.who || "", at: ago(e.at, now), html: render(e.text || "", R), bot: /\[bot\]$/.test(e.who || "") })),
   });
