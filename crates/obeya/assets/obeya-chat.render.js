@@ -4,7 +4,7 @@
 // factory in the chat in view is also said in a polite live region. The
 // draft card loads the first time one is drawn. The message box, an island
 // of its own, stays where the page put it.
-import { For, Loading, createEffect, createSignal, html, untrack } from "./kit/vendor/solid.js";
+import { For, Loading, createEffect, createSignal, html, latest, untrack } from "./kit/vendor/solid.js";
 import { ICON, attachment, face, frozen, icon, input, line, md, num, part, press, pressing, skeleton, useModel, viewOn } from "./obeya-parts.render.js";
 import { usePage } from "./obeya-page.state.js";
 import { busy, copier, copy } from "./obeya-kit.js";
@@ -148,7 +148,7 @@ export const mount = viewOn((props, ctx, host) => {
    */
   const viewed = (n) => {
     const v = view(n), page = usePage();
-    const pv = part(() => progressOf(input(page.state), viewOf(v.data(), n).view));
+    const pv = part(() => progressOf(input(page.state), viewOf(latest(() => v.data()), n).view));
     return html`<${Loading} fallback=${() => progress(untrack(p))}>${() => progress(pv())}<//>`;
   };
   const mode = part(() => m().mode);

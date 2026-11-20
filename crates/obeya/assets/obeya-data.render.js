@@ -114,9 +114,8 @@ const LIVE = { format: /** @type {"ndjson"} */ ("ndjson"), credentials: ASK.cred
  */
 export function live(on, out) {
   return createRoot((dispose) => {
-    let live = null;
-    for (const fn of on) live = stream(api("/live"), { ...LIVE, on: fn });
-    const s = /** @type {NonNullable<typeof live>} */ (live);
+    // One connection: the listeners differ, the options do not.
+    const [s] = on.map((fn) => stream(api("/live"), { ...LIVE, on: fn }));
     createEffect(() => s.status(), (status) => { if (status === 401) out(); });
     return dispose;
   });

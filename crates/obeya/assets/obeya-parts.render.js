@@ -5,7 +5,7 @@
 // ticket's stages and the head and foot of the sheet's views. Text from
 // the tracker, a model or a person is only ever bound as an expression, so
 // it lands as text, or is Markdown the one renderer has escaped.
-import { Errored, Loading, createMemo, html, untrack } from "./kit/vendor/solid.js";
+import { Errored, Loading, createMemo, html, latest, untrack } from "./kit/vendor/solid.js";
 import { now, view } from "./kit/parts.js";
 import { usePage } from "./obeya-page.state.js";
 import { presses, releases, shown, tickets } from "./obeya-data.render.js";
@@ -20,11 +20,12 @@ import { DOWN, sizeOf } from "./obeya-text.js";
  * person's message before the server has it (obeya-data.render.js), and
  * the factory's tickets and releases, read from their feeds only when a
  * model asks for them, so an island waits for no feed it does not show.
+ * Read through `latest`, so a feed asked again holds back no store write.
  * @param {import("./obeya-store.js").Person} st @returns {State}
  */
 export function input(st) {
   const s = /** @type {State} */ ({ ...st, busy: presses()[0], cur: { ...st.cur, lines: shown()[0].lines } });
-  const t = () => factory(tickets().data(), null), r = () => factory(null, releases().data());
+  const t = () => factory(latest(() => tickets().data()), null), r = () => factory(null, latest(() => releases().data()));
   Object.defineProperties(s, {
     tickets: { get: () => t().tickets, enumerable: true },
     readable: { get: () => t().readable, enumerable: true },

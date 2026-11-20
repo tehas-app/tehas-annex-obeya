@@ -482,7 +482,9 @@ gives the reason for each.
   `<Errored>`, which says the factory cannot be read now and asks again.
   A ticket's view is read under a boundary of its own for each ticket, in
   the ticket view and in the chat's progress, so the chat never waits for
-  it. The live stream is the kit's stream: its events go into the page
+  it. The islands read the feeds through `latest`: a plain read made every
+  write to the store wait while a feed was asked again, so a live event
+  that asks for the tickets again held the chat's new lines back. The live stream is the kit's stream: its events go into the page
   store through the store's `live` action, and a second listener does
   what goes beyond the store (asking a feed again, the line that says who
   changed a view). Every press is a Solid `action` around the kit's press.
