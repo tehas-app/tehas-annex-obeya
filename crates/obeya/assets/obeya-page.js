@@ -10,7 +10,7 @@
 import { button, el, face, use } from "./obeya-kit.js";
 import { again, api as apiOf, call, each, follow, land, live, onSignIn, peek, person, releases, said, tickets, view, when } from "./obeya-data.render.js";
 import { CHAT_ID, at, href, order } from "./obeya-route.js";
-import { chatTitle } from "./obeya-text.js";
+import { chatTitle, repoName } from "./obeya-text.js";
 import { usePage } from "./obeya-page.state.js";
 import "./obeya-topbar.js";
 import "./obeya-side.js";
@@ -564,15 +564,6 @@ function defineToast(w) {
       t.timer = w.setTimeout(() => { this.hidden = true; }, act ? 6000 : 3500);
     }
   });
-}
-
-/**
- * The repository a ticket's address names: the path's second part, as in
- * host/owner/repository/issues/n. Null when it names none.
- * @param {string | undefined} url
- */
-export function repoName(url) {
-  try { const p = new URL(url || "").pathname.split("/").filter(Boolean); return p.length >= 2 ? p[1] : null; } catch { return null; }
 }
 
 export const ObeyaPage = { start };

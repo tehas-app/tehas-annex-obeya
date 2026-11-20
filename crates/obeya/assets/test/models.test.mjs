@@ -255,8 +255,22 @@ test("ticket: industry's presses in Obeya's words; frozen offers no release", ()
   assert.deepEqual(m.actions.map((a) => a.label), ["Try again"]);
   assert.equal(m.release, "next");
   assert.equal(ticket(s, {}, NOW).comments.length, 1);
-  // The ticket view has no presses: they are under the chat's box.
-  assert.equal(ticket(s, {}, NOW).actions, undefined);
+  // The ticket view has the same presses as the chat's box.
+  const tv = ticket(s, {}, NOW);
+  assert.deepEqual(tv.actions.map((a) => [a.kind, a.label, a.primary, a.enabled]), [["retry", "Try again", true, true]]);
+  assert.deepEqual([tv.release, tv.inRelease, tv.ships, tv.frozen, tv.pr, tv.tryIt], ["next", true, null, null, null, null]);
+  assert.deepEqual(tv.releases.map((r) => r.label), ["0.8 (current)", "0.9 (next)", "0.10 (backlog)"]);
+  // Pressed, it shows it is busy.
+  assert.equal(ticket({ ...s, busy: { "act:431:retry": true } }, {}, NOW).actions[0].busy, true);
+  // Frozen: the band, and no release or moves.
+  const tf = ticket({ ...s, view: { ...view, issue: 440, frozen: true, stage: "build", actions: [{ kind: "hold", enabled: true }, { kind: "top", enabled: true }] }, cur: { ...s.cur, n: 440, chat: C("c1", "Footer", "ticket", 440) } }, {}, NOW);
+  assert.deepEqual([tf.frozen, tf.release, tf.actions.map((a) => a.enabled)], ["built", null, [false, false]]);
+  // In an epic: it ships with the epic, and has no release of its own to choose.
+  const te = ticket({ ...s, view: { ...view, issue: 424, stage: "review", actions: [] }, cur: { ...s.cur, n: 424, chat: C("c1", "Charts", "ticket", 424) } }, {}, NOW);
+  assert.deepEqual([te.release, te.ships], ["next", { epic: 421, in: "0.9" }]);
+  // An epic's view has no ticket's presses.
+  const ep = ticket({ ...s, view: { ...view, issue: 421, stage: "queue" }, cur: { ...s.cur, n: 421, chat: C("c1", "Dark mode", "epic", 421) } }, {}, NOW);
+  assert.deepEqual([ep.epic, ep.actions, ep.stages], [true, null, null]);
   const fz = presses({ ...s, view: { ...view, issue: 440, frozen: true, stage: "build" }, cur: { ...s.cur, n: 440, chat: C("c1", "Footer", "ticket", 440) } });
   assert.equal(fz.frozen, "built");
   assert.equal(fz.release, null);
@@ -339,6 +353,11 @@ test("chat and ticket: a ticket ready to merge offers where to try it, only at a
   const view = { issue: 424, title: "Charts read in dark", text: "", stage: "review", frozen: false, actions: [], logbook: [], tryIt: { url: "http://uat-454.acme.tehas:8080/", host: "uat-454.acme.tehas:8080" } };
   const s = state({ sheet: { kind: "ticket" }, view, cur: { cid: "c1", n: 424, chat: C("c1", "Charts", "ticket", 424), lines: [], missing: false, loading: false, found: null } });
   assert.deepEqual(presses(s).tryIt, view.tryIt);
+  // The ticket view offers the same preview, and the pull request from its progress.
+  const link = { kind: "link", href: "https://t.test/pull/454", text: "Pull request #454" };
+  const tr = ticket({ ...s, view: { ...view, progress: { detail: { tone: "review", rows: [[link]] } } } }, {}, NOW);
+  assert.deepEqual([tr.tryIt, tr.pr], [view.tryIt, "https://t.test/pull/454"]);
+  assert.equal(ticket({ ...s, view: { ...view, stage: "build" } }, {}, NOW).tryIt, null);
   assert.equal(presses({ ...s, view: { ...view, stage: "build" } }).tryIt, null);
   assert.equal(presses({ ...s, view: { ...view, tryIt: { url: "data:text/html,x", host: "x" } } }).tryIt, null);
   assert.equal(presses({ ...s, view: { ...view, tryIt: null } }).tryIt, null);
@@ -394,6 +413,12 @@ test("logbook: the filed ticket's issue, who opened it, its text and its comment
   const m = logbook(at(tc, { view }), {}, NOW);
   assert.deepEqual([m.url, m.pill, m.by, m.at, m.html], ["https://t.test/issues/431", "ask", "bea", "5 h ago", "<p><strong>What</strong></p>"]);
   assert.deepEqual(m.comments, [{ who: "tehas[bot]", bot: true, at: "2 h ago", html: "<p>Paused.</p>" }]);
+  // The issue's labels, as the tracker has them; none, or anything else, is none.
+  assert.deepEqual(m.labels, []);
+  const labelled = (labels) => logbook(at(tc, { view, tickets: tickets.map((x) => (x.n === 431 ? { ...x, labels } : x)) }), {}, NOW).labels;
+  assert.deepEqual(labelled(["bug", "search"]), ["bug", "search"]);
+  assert.deepEqual(labelled(["bug", "", 7, null]), ["bug"]);
+  assert.deepEqual(labelled("bug"), []);
   // With no opened entry, the ticket's author opened it.
   assert.equal(logbook(at(tc, { view: { ...view, logbook: [] } }), {}, NOW).by, "bea");
 });

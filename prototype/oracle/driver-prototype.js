@@ -21,8 +21,8 @@ export const name = "prototype";
  * One page, at a route ("/", "/t/431?view=ticket"). A reload or a new route
  * makes a fresh document; `p.d` and `p.w` always name the one in view.
  * The browser features jsdom lacks are stood in for: <dialog>, matchMedia,
- * scrolling, the Web Animations API, and copying, which records what was
- * copied.
+ * scrolling, ResizeObserver, the Web Animations API, and copying, which
+ * records what was copied.
  */
 export async function load(route = "/") {
   const errors = [];
@@ -42,6 +42,8 @@ export async function load(route = "/") {
         w.HTMLDialogElement.prototype.close = function () { this.open = false; this.dispatchEvent(new w.Event("close")); };
         w.matchMedia = () => ({ matches: false, addEventListener() {} });
         w.Element.prototype.scrollIntoView = function () {};
+        // No layout here, so nothing to observe.
+        w.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} };
         w.Element.prototype.animate = function () { const a = { onfinish: null, cancel() {} }; setTimeout(() => a.onfinish && a.onfinish(), 10); return a; };
         w.document.execCommand = (cmd) => {
           const f = w.document.querySelector("textarea.obeya-copy-field[readonly]");

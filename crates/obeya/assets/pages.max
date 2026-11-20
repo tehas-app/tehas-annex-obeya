@@ -152,33 +152,47 @@
 # went down by 7935 (it no longer loads Prioritize or draws the presses),
 # its island by 4495, and the composer's by 152 (the hint is the chat's).
 # Account, commands, list and side are lowered to what they measure.
+# Raised again, for the owner to confirm, for the owner's design round of
+# decision D3: the chat's actions named under the box, the release a
+# ticket ships with in the chat's head, the repository's name beside the
+# wordmark, the issue's labels in the logbook, the ticket view's presses
+# back in one block pinned with its progress between its head and its
+# text, and the preview of a pull request in a dialog. The first view by
+# 2130 bytes of script and 1803 of style (the head's line, the name of
+# the actions, the repository, and the preview's and the actions' styles,
+# which the first view draws), the total by 10703 and 3479; the presses
+# (acts) by 186, the logbook by 618 and the ticket view by 9662 (its
+# presses again, with Prioritize, which it loads at once); the preview is
+# a new line, loaded on first use. The islands chat by 1416, log by 326
+# and ticket by 5037.
 library solid 123689
-page obeya 174028 54571
-total obeya 292296 91877
+page obeya 176158 56374
+total obeya 302999 95356
 lazy account 4145
-lazy acts 24541
+lazy acts 24727
 lazy board 29599
 lazy columns 8828
 lazy commands 5058
 lazy dock 9928
 lazy draft 5295
 lazy list 15759
-lazy log 11180
+lazy log 11798
 lazy mega 15206
+lazy preview 3024
 lazy prioritize 3241
 lazy search 7885
 lazy signin 5062
-lazy ticket 15438
+lazy ticket 25100
 island account 2601
 island board 20019
-island chat 29932
+island chat 31348
 island commands 3465
 island composer 10280
 island dock 3175
 island list 10469
-island log 7337
+island log 7663
 island mega 9376
 island search 5117
 island side 7612
-island ticket 12101
+island ticket 17138
 island topbar 3635

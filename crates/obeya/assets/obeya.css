@@ -543,6 +543,7 @@
     .obeya-start { grid-template-columns: auto 1fr; align-items: center; column-gap: 12px; row-gap: 2px; padding: 14px; border-radius: 16px }
     .obeya-start .obeya-ic { grid-row: span 2 }
     .obeya-composer { padding: 8px 10px 0 }
+    .obeya-acts-panel { padding: 8px 10px 0 }
     .obeya-below { padding: 0 10px calc(10px + env(safe-area-inset-bottom)) }
     .obeya-box { padding: 6px 6px 6px 14px; border-radius: 22px }
     .obeya-box textarea { min-height: 40px; padding: 6px 0 }

@@ -601,6 +601,32 @@ whose sub-tickets joined an epic is about the epic.
   has none. The frozen band and the millwright's question stay over the
   stream, as notes about the ticket. The owner's call, 2026-11-20; the
   prototype and the built Obeya show it the same.
+- D3. The owner's design round on D2, tried live and kept. The row under
+  the box is named: "Actions", with a rule, then the presses beside it.
+  "Ships with epic #n in 0.x" leaves the presses for the bottom right of
+  the chat's head; a ticket on its own keeps its release to choose among
+  them. The top bar names the repository beside the wordmark, read from a
+  ticket's address, the factory's name until then, and not on a phone.
+  The logbook shows the issue's labels as chips under its state line.
+  The ticket view has its presses again, as well as the chat: its progress
+  and presses are one block pinned between its head and its text, which
+  never scrolls while the text does, with the compact tracker, its
+  details folded under it, and the presses in one row with no heading,
+  absent when there is nothing to press (no "Nothing to do here"). "Open
+  preview" takes the place of "Try it", in the chat, in the ticket view
+  and on a plain press of the status line's link (a press with a modifier
+  key still opens a tab): a dialog draws the preview at 1440 by 900,
+  scaled to fit and centred, with "Open in a full window" and a close.
+  For that the page's policy gains `frame-src http: https:`: any web
+  address may be framed, never a script, data or blob one, and only
+  addresses the factory reports as its preview are. The frame is
+  sandboxed (`allow-scripts allow-same-origin allow-forms allow-popups`,
+  never top navigation), so the preview cannot move or reach the Obeya
+  page; `allow-same-origin` is the preview's own origin, which is never
+  Obeya's. It sends no referrer. A preview that refuses to be framed
+  stays blank, and the dialog says to open it in a full window. The
+  owner's call, 2026-11-20; the prototype and the built Obeya show it the
+  same.
 
 ## Open, for the owner
 

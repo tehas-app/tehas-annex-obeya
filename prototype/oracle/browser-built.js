@@ -117,19 +117,83 @@ for (const vp of VIEWPORTS) {
   }
 
   // A ticket's and an epic's actions: one row right under the box, on its
-  // edges, above the hint.
+  // edges, above the hint: their name, a rule, then the presses beside it.
   for (const [what, route] of [["a ticket's", "/t/431"], ["an epic's", "/t/421"]]) {
     const { ctx, p } = await open(vp);
     await p.goto(base + route); await wait(SETTLE);
     const at = await p.evaluate(() => {
       const r = document.getElementById("obeya-presses"), b = document.querySelector(".obeya-box"), h = document.querySelector(".obeya-hint");
-      if (!r || !b || r.hidden) return null;
-      const rb = r.getBoundingClientRect(), bb = b.getBoundingClientRect();
+      const name = document.querySelector(".obeya-acts-panel > .obeya-acts-h");
+      if (!r || !b || !name || r.hidden) return null;
+      const rb = r.getBoundingClientRect(), bb = b.getBoundingClientRect(), nb = name.getBoundingClientRect();
       const hint = h && getComputedStyle(h).display !== "none" ? h.getBoundingClientRect().top : null;
-      return { gap: rb.top - bb.bottom, left: rb.left - bb.left, right: bb.right - rb.right, hint: hint == null ? null : hint - rb.bottom };
+      // On a narrow screen the presses may wrap onto a line of their own, under the name.
+      const under = rb.top >= nb.bottom - 1 && Math.abs(rb.left - bb.left) <= 1;
+      return { gap: Math.min(rb.top, nb.top) - bb.bottom, left: nb.left - bb.left, right: bb.right - rb.right, beside: under ? "under" : Math.round(rb.left - nb.right),
+        rule: getComputedStyle(name).borderRightStyle, hint: hint == null ? null : hint - Math.max(rb.bottom, nb.bottom) };
     });
-    check(`${vp.name}: ${what} actions sit right under the box, on its edges (${JSON.stringify(at)})`,
-      !!at && at.gap >= 0 && at.gap <= 16 && Math.abs(at.left) <= 1 && at.right >= -1 && (at.hint == null || at.hint >= 0));
+    check(`${vp.name}: ${what} actions sit right under the box, on its edges, named, the presses beside their name (${JSON.stringify(at)})`,
+      !!at && at.gap >= 0 && at.gap <= 16 && Math.abs(at.left) <= 1 && at.right >= -1 && (at.beside > 0 || (vp.width < 700 && at.beside === "under")) && at.rule === "solid" && (at.hint == null || at.hint >= 0));
+    await ctx.close();
+  }
+
+  // The ticket view: its progress and presses are one block between its
+  // head and its text, which never scrolls while the text does.
+  {
+    const { ctx, p } = await open({ width: vp.width, height: Math.min(vp.height, 640) });
+    await p.goto(base + "/t/427?view=ticket"); await wait(SETTLE);
+    const where = () => p.evaluate(() => {
+      const box = (/** @type {string} */ s) => { const e = document.querySelector("#obeya-sheet " + s); return e ? e.getBoundingClientRect() : null; };
+      const head = box(".obeya-sheet-head"), pin = box(".obeya-sheet-pin"), body = box(".obeya-sheet-body");
+      const b = /** @type {HTMLElement | null} */ (document.querySelector("#obeya-sheet .obeya-sheet-body"));
+      const pe = /** @type {HTMLElement | null} */ (document.querySelector("#obeya-sheet .obeya-sheet-pin"));
+      if (!head || !pin || !body || !b || !pe) return null;
+      return { top: Math.round(pin.top), height: Math.round(pin.height), joined: Math.round(pin.top - head.bottom), under: Math.round(body.top - pin.bottom),
+        scrolls: b.scrollHeight > b.clientHeight + 1, still: pe.scrollHeight <= pe.clientHeight + 1, scrolled: b.scrollTop };
+    });
+    const before = await where();
+    await p.evaluate(() => { const b = /** @type {HTMLElement} */ (document.querySelector("#obeya-sheet .obeya-sheet-body")); b.scrollTop = b.scrollHeight; });
+    await wait(300);
+    const after = await where();
+    check(`${vp.name}: the ticket view's progress and presses sit between its head and its text, with no gap (${JSON.stringify(before)})`,
+      !!before && before.height > 0 && Math.abs(before.joined) <= 1 && Math.abs(before.under) <= 1 && before.still);
+    check(`${vp.name}: the text scrolls under them, and they stay put (${JSON.stringify(after)})`,
+      !!before && !!after && before.scrolls && after.scrolled > 0 && after.top === before.top && after.height === before.height);
+    await ctx.close();
+  }
+
+  // The preview of a ticket ready to merge: the app drawn at 1440 by 900,
+  // scaled to fit its dialog whole and centred, again when the window
+  // changes. The preview's own address is answered here.
+  {
+    const { ctx, p } = await open(vp);
+    await p.route(/^https:\/\/uat-454\.acme\.tehas\//, (r) => r.fulfill({ status: 200, contentType: "text/html", body: "<!doctype html><title>The preview</title><body style=\"margin:0;background:#cde\">Preview</body>" }));
+    await p.goto(base + "/t/424"); await wait(SETTLE);
+    await p.locator("#obeya-presses button", { hasText: "Open preview" }).click(); await wait(800);
+    const fit = () => p.evaluate(() => {
+      const st = document.querySelector("dialog.obeya-preview[open] .obeya-pv-stage"), f = document.querySelector("dialog.obeya-preview[open] iframe");
+      if (!st || !f) return null;
+      // The stage's inner box, inside its border, is what the frame fits.
+      const o = st.getBoundingClientRect(), b = f.getBoundingClientRect(), d = /** @type {HTMLElement} */ (st.closest("dialog")).getBoundingClientRect();
+      const s = { left: o.left + st.clientLeft, top: o.top + st.clientTop, width: st.clientWidth, height: st.clientHeight, right: o.left + st.clientLeft + st.clientWidth, bottom: o.top + st.clientTop + st.clientHeight };
+      const k = Math.min(s.width / 1440, s.height / 900, 1);
+      return { k: +k.toFixed(3), w: Math.round(b.width), h: Math.round(b.height), want: [Math.round(1440 * k), Math.round(900 * k)],
+        inside: b.left >= s.left - 1 && b.right <= s.right + 1 && b.top >= s.top - 1 && b.bottom <= s.bottom + 1 && d.right <= innerWidth + 1 && d.bottom <= innerHeight + 1,
+        centred: Math.abs((b.left - s.left) - (s.right - b.right)) <= 1.5 && Math.abs((b.top - s.top) - (s.bottom - b.bottom)) <= 1.5,
+        fills: Math.abs(b.width - s.width) <= 1.5 || Math.abs(b.height - s.height) <= 1.5 };
+    });
+    const ok = (/** @type {any} */ x) => !!x && Math.abs(x.w - x.want[0]) <= 1 && Math.abs(x.h - x.want[1]) <= 1 && x.inside && x.centred && x.fills;
+    const first = await fit();
+    check(`${vp.name}: the preview is drawn at 1440 by 900 and scaled to fit, centred (${JSON.stringify(first)})`, ok(first));
+    const shown = p.frames().find((f) => /uat-454/.test(f.url()));
+    check(`${vp.name}: the preview's app loads in it`, !!shown && (await shown.title()) === "The preview");
+    await p.setViewportSize({ width: Math.round(vp.width * 0.8), height: Math.round(vp.height * 0.7) }); await wait(500);
+    const second = await fit();
+    check(`${vp.name}: and fits again when the window changes (${JSON.stringify(second)})`, ok(second) && !!first && second.k !== first.k);
+    const csp = await p.evaluate(() => /** @type {any} */ (window).__csp);
+    check(`${vp.name}: the preview breaks no CSP rule ${csp.join("; ")}`, !csp.length);
+    await p.keyboard.press("Escape"); await wait(300);
+    check(`${vp.name}: Escape closes the preview`, (await p.locator("dialog.obeya-preview[open]").count()) === 0);
     await ctx.close();
   }
 

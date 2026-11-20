@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { ago, chatKind, chatState, chatTitle, fileLabel, minor, ms, ordinal, segs, short, sizeOf, words } from "../obeya-text.js";
+import { ago, chatKind, chatState, chatTitle, fileLabel, minor, ms, ordinal, repoName, segs, short, sizeOf, words } from "../obeya-text.js";
 
 const H = 3600e3;
 
@@ -54,4 +54,12 @@ test("a chat whose sub-tickets joined an epic is filed into it", () => {
 
 test("a release as a bar", () => {
   assert.deepEqual(segs([{ stage: "ship" }, { stage: "build" }, { stage: "review" }, { stage: "stop" }]).map(([, n]) => n), [1, 2, 0, 1]);
+});
+
+test("the repository by the wordmark, from a ticket's address", () => {
+  assert.equal(repoName("https://github.com/acme/acme-web/issues/427"), "acme-web");
+  assert.equal(repoName("https://example.com/acme/acme-web/pull/461"), "acme-web");
+  // An address that names no repository, or no address: none, so the
+  // factory's name stays.
+  for (const u of ["https://example.com/acme", "https://example.com/", "not an address", "", undefined]) assert.equal(repoName(u), null, String(u));
 });

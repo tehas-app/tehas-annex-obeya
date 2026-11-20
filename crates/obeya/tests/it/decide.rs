@@ -49,6 +49,9 @@ fn tickets_read_from_industry_with_frozen_epics() {
     assert_eq!(get(431).stage, Some(Stage::Stop));
     assert_eq!(get(418).release.as_deref(), Some("current"));
     assert!(get(418).urgent && get(418).asked);
+    // The issue's labels as industry's row has them, for the logbook.
+    assert_eq!(get(415).labels, ["epic"]);
+    assert!(get(431).labels.is_empty());
     assert!(decide::tickets_from(&json!({"no": 1}), &crate::common::places()).is_err());
 }
 
