@@ -469,14 +469,40 @@ gives the reason for each.
 - B20. A press on a choice is taken while the choice is open, whatever
   chat version the page sent. Only a choice answered in another window or
   replaced by a newer turn since is refused as stale.
-- B21. Branch solid-ui: the islands draw in Solid 2, but the data does not
-  follow tehas's island contract yet. The state, tickets, releases, the
-  views, the live stream and every press go through the controller's own
-  client, not the kit's `feed.js`, `action` or `createOptimistic`, with no
-  `Loading` or `Errored`, and the controller's `pending` overlay and
-  `landed()` call stand in for an observer. The kit's feed has no place
-  yet for the server's sentence, the 401 path or pushed data. Open work
-  for 0.2.
+- B21. Branch solid-ui: the data follows tehas's island contract, on kit
+  1 as tehas commit `e08a1687` has it. `/state`, `/tickets`, `/releases`
+  and each ticket's view are kit feeds (`obeya-data.render.js`), one per
+  address with the same options wherever they are read, so each address
+  has one source. They live as long as the page, under its owner, so the
+  controller can ask one again after a press. A status that means "cannot
+  be read now" (502, and 404 for a view) or "nothing" (B23) is data
+  through the feed's `accept`, so a view says so in place and the rest of
+  the page goes on. The islands draw inside `<Loading>`, where the
+  server's HTML stands until the feeds they read have answered, inside
+  `<Errored>`, which says the factory cannot be read now and asks again.
+  A ticket's view is read under a boundary of its own for each ticket, in
+  the ticket view and in the chat's progress, so the chat never waits for
+  it. The live stream is the kit's stream: its events go into the page
+  store through the store's `live` action, and a second listener does
+  what goes beyond the store (asking a feed again, the line that says who
+  changed a view). Every press is a Solid `action` around the kit's press.
+  Its busy mark is a write to an optimistic store, shown at once and gone
+  when the action ends, so today's signs stay: the press greys out and
+  turns. The person's message is an optimistic line over the chat's lines
+  (`createOptimisticStore`) until the server's line replaces it.
+  `isPending` marks the board and the ticket view busy while their feed is
+  asked again. The controller's `pending` overlay, its `landed()` call,
+  `obeya-api.js` and `obeya-live.js` are gone: the controller lands its
+  own writes with `flush()` and follows the store with effects for the
+  dialogs, the parts to load and the side's marks. Left as they were, for
+  the owner to confirm: the chat in view and search are one request each,
+  made with the kit's press as a GET and kept in the page store, since
+  the live stream changes the chat line by line; the tickets a live
+  `tickets` event carries are read again from `/tickets`, one request
+  more, since a feed takes no pushed data; a 401 on the live stream asks
+  for a sign-in without the server's sentence, and another 4xx there is
+  tried again with the kit's backoff, where the old client stopped and
+  said why.
 - B22. Branch solid-ui: scripts are served by plain names, `no-cache`,
   with no ETag and no gzip, since the policy forbids the inline import map
   that let hashed names work. Only stylesheets are hashed and immutable.

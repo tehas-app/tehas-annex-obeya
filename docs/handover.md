@@ -20,30 +20,48 @@ branches as they were reviewed; they are kept for the record.
 
 ## Branch solid-ui: Solid 2 on the tehas kit (0.2 Kiinteä Kärppä)
 
-Date: 2026-11-19. Not merged; it cannot be until the kit is repinned.
+Date: 2026-11-19, round 2 on 2026-11-20. Not merged; it cannot be until
+the kit is repinned.
 
 - The islands are drawn in Solid 2 on the tehas kit (kit 1, tehas branch
   `solid-ui`): element, pure model and `.render.js` per island, one kit
   page store for the person's state (`obeya-page.state.js`). The page
   runs under `script-src 'self'`, with no import map.
 - `vendor/tehas/` is a development pull of tehas commit
-  `0377f3d8f7bb9157ebf26fb5105c1b5e710cf8ed` (`scripts/tehas.py pull-dev`).
-  The gate refuses it on purpose: run `scripts/tehas.py pull v1.1.0` (or
-  the first signed tag that holds kit 1) before this merges or is tagged.
-- `pages.max` was raised in its own commit, for the owner to confirm. The
-  chat, the ticket view and the board are over tehas's 12288 bytes for an
-  island's three files.
+  `e08a1687479ee6b7403577e7e56aa0562000edc0` (`scripts/tehas.py
+  pull-dev`), the kit with its feed options, `stream.js`, `press.js` and
+  `request.js`. The gate refuses it on purpose: run `scripts/tehas.py
+  pull v1.1.0` (or the first signed tag that holds kit 1) before this
+  merges or is tagged.
+- The data follows the kit's contract (B21, round 2): `/state`,
+  `/tickets`, `/releases` and a ticket's view are kit feeds
+  (`obeya-data.render.js`), the live stream is the kit's stream into the
+  page store's `live` action, and every press is a Solid `action` around
+  the kit's press, with the person's message and the busy marks as
+  optimistic writes. The islands draw inside `<Loading>` and `<Errored>`;
+  `isPending` marks the board and the ticket view while they are read
+  again. `obeya-api.js`, `obeya-live.js`, the `pending` overlay and
+  `landed()` are gone; `obeya-acts.js` is `obeya-acts.render.js`, since
+  it imports Solid's `action`. Left for the owner in B21: the chat in
+  view and search stay one-shot reads (the kit's press as a GET), a live
+  `tickets` event reads `/tickets` again, and the stream's 401 has no
+  server sentence.
+- tehas-obeya#13 is fixed on this branch (B23): a factory that plans no
+  releases shows industry's sentence on the board and in the Milestones
+  menu, not "Cannot read the factory now". The server passes industry's
+  404 on with `planned: false`; the prototype has `?sample=no-releases`,
+  the fixture `POST /fixture/reset {"releases": "none"}`, and the
+  scenario holds both.
+- `pages.max` was raised in commits of their own, for the owner to
+  confirm: the kit's new files in the total, and the first view by what
+  the kit's feed, stream, press and request modules and Obeya's sources
+  add to it. The chat, the ticket view and the board are over tehas's
+  12288 bytes for an island's three files.
+- tehas's kit 1 changes "one feed source per address" to "per address and
+  options" (an open point for tehas's owner). Obeya gives one set of
+  options per address, so it has one source per address either way.
 - `AGENTS.md` still says "No framework"; that line is the owner's to
   change for the Solid decision.
-- The port is not complete for data (B21). The server reads, the live
-  stream and the presses still go through the controller's own client
-  (`obeya-api.js`, `obeya-live.js`, `obeya-acts.js`), not through the
-  kit's `feed.js` or Solid's `action` and `createOptimistic`, and nothing
-  is drawn through `Loading` or `Errored`. The controller keeps its own
-  `pending` overlay and a `landed()` call after each commit, which is in
-  effect the hand-written observer tehas's frontend.md rules out. Open
-  work for 0.2: extend the kit's `feed.js` to keep the server's sentence,
-  the 401 path and pushed data, then move the reads onto it.
 - Scripts are no longer hashed or immutable (B22). Without an import map
   a module's relative imports need plain names, so `build.rs` hashes only
   the stylesheets, and every script, the 123689 bytes of `solid.js` among
