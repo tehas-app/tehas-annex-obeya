@@ -47,7 +47,7 @@ const scenario = (name, run) => scenarios.push({ name, run });
 scenario("the brand and the greeting", async (p, check) => {
   await p.until(() => p.d.querySelector(".obeya-hello h1") && p.all("#obeya-attn .obeya-row").length >= 3);
   check("page title", p.d.title === "Tehas obeya");
-  check("logo, logotype and the OBEYA tag", !!p.d.querySelector(".mark .obeya-logo") && !!p.d.querySelector(".mark .obeya-wordmark") && p.d.querySelector(".mark small").textContent === "Obeya");
+  check("logo and logotype, with no product tag", !!p.d.querySelector(".mark .obeya-logo") && !!p.d.querySelector(".mark .obeya-wordmark") && !p.d.querySelector(".mark small"));
   check("greets the person by login", /, @alice\.$/.test(p.d.querySelector(".obeya-hello h1").textContent));
   check("the foot names the release", /^tehas industry v\d+\.\d+\.\d+$/.test(p.d.querySelector("body > .foot").textContent));
   check("needs you lists three things", p.all("#obeya-attn .obeya-row").length >= 3);
@@ -106,7 +106,7 @@ scenario("filing into an epic counts only what is filed", async (p, check) => {
   const named = await p.find(".obeya-say.obeya-bot .obeya-md", "Filed as #");
   check("names the sub-tickets it filed", !!named && / and #\d+\. They are taken in order/.test(named.textContent));
   check("says they are part of the epic", !!await p.find(".obeya-say.obeya-bot .obeya-msg", "part of epic"));
-  check("the chat is now about the epic", !!await p.find("#obeya-topic .obeya-view", "View epic"));
+  check("the chat is now about the epic", !!await p.until(() => p.d.querySelector('#obeya-topic .obeya-topic-open[title="Open the epic"]')));
 });
 
 // ---- The assistant and the ticket view ----
@@ -261,7 +261,7 @@ scenario("a message in the wrong chat is pointed to the right one", async (p, ch
   await p.say("Can the dark theme charts use softer colours?");
   check("points to the dark mode chat", !!await p.find(".obeya-say.obeya-bot .obeya-msg", "sounds like what you discussed"));
   await p.press(".obeya-choice", "Continue there");
-  check("continued there", await p.until(() => /Dark mode/.test(p.d.querySelector("#obeya-topic b").textContent) && !!p.byText(".obeya-msg.obeya-me", "softer colours")));
+  check("continued there", await p.until(() => /Dark mode/.test(p.d.querySelector("#obeya-topic .obeya-topic-title").textContent) && !!p.byText(".obeya-msg.obeya-me", "softer colours")));
   await p.reply("softer colours"); // the helper picks it up there first
   await p.say("How is the weather");
   const answer = await p.reply("How is the weather");
@@ -397,7 +397,7 @@ scenario("a reload lands on the same view", async (p, check) => {
   const at = async (route, shows, want = route) => { await p.goto(route); return p.until(() => p.route() === want && shows()); };
   check("a ticket's view", await at("/t/431?view=ticket",
     () => p.d.getElementById("obeya-sheet").open && !!p.byText("#obeya-sheet .obeya-sheet-sec h3", "Actions") && /#431/.test(p.d.querySelector("#obeya-topic").textContent)));
-  check("an epic's chat, by its chat id, keeps one address", await at("/c/dk4m6de2h", () => /Dark mode/.test(p.d.querySelector("#obeya-topic b").textContent), "/t/421"));
+  check("an epic's chat, by its chat id, keeps one address", await at("/c/dk4m6de2h", () => /Dark mode/.test(p.d.querySelector("#obeya-topic .obeya-topic-title").textContent), "/t/421"));
   check("a line in a chat", await at("/t/427#m-3", () => /ready for review/.test(p.d.querySelector(".obeya-found").textContent)));
   check("the board with a plan proposed", await at("/?view=milestones&plan=auto", () => !!p.byText("#obeya-sheet .obeya-plan-banner", "Nothing is saved until you apply")));
   check("the commands", await at("/?view=commands", () => !!p.byText(".obeya-cmd-row", "/check")));
