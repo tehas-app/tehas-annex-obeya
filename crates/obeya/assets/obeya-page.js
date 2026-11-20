@@ -344,6 +344,8 @@ function start({ window: w, document: d }) {
     "chat:keep": later((m) => m.keep(P)),
     "chat:change": later((m) => m.change(P)),
     "chat:view-ticket": () => openSheet("ticket"),
+    // Prioritize (obeya-prioritize.js) opens the board with its address.
+    "prioritize:open": () => openSheet("milestones"),
     "chat:copied": (x) => toast(x.ok ? "Copied " + x.ref + ". Mention it in another chat to bring this one in." : "Copy this to mention the chat: " + x.ref),
     "chat:answer": later((m, x) => m.answer(P, x.n, x.text)),
   };

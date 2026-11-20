@@ -36,6 +36,8 @@
   .obeya-sheet-foot .obeya-gh:hover { text-decoration: underline; text-underline-offset: 3px }
   .obeya-sheet-foot .obeya-gh svg { width: 16px; height: 16px }
   .obeya-t-actions.obeya-in-sheet { max-width: none; margin: 0 }
+  .obeya-prio-btn { display: inline-flex; align-items: center; gap: 6px }
+  .obeya-prio-btn svg { width: 14px; height: 14px }
   .obeya-t-rel-l { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-faint) }
   .obeya-t-rel { font: inherit; font-size: 13px; padding: 5px 8px; border: var(--frame); border-radius: 99px; background: var(--surface); color: var(--text) }
   .obeya-t-hold { display: inline-flex; gap: 6px; }

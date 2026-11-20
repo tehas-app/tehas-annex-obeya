@@ -25,9 +25,13 @@
   .obeya-board-col .obeya-mini.obeya-ms-bar { margin: 10px 4px 12px }
   .obeya-board-list { flex: 1; min-height: 80px; overflow: auto; list-style: none; margin: 0; padding: 2px; display: flex; flex-direction: column; gap: 8px; border-radius: 12px }
   .obeya-board-list.obeya-drop-end { box-shadow: inset 0 -3px 0 var(--good) }
-  .obeya-board-card { position: relative; display: flex; align-items: flex-start; gap: 10px; padding: 10px 10px 10px 8px; background: var(--surface); border: var(--frame); border-left: 3px solid var(--obeya-c); border-radius: 12px; cursor: grab }
+  .obeya-board-card { position: relative; display: flex; align-items: flex-start; gap: 10px; padding: 10px 10px 10px 8px; background: var(--surface); border: var(--frame); border-left: 3px solid var(--obeya-c); border-radius: 12px; cursor: default }
   .obeya-board-card:hover { box-shadow: var(--shadow-card) }
-  .obeya-board-card.obeya-dragging { opacity: 0.4 }
+  .obeya-board-card.obeya-dragging, .obeya-board-group.obeya-dragging { opacity: 0.4 }
+  /* Hold to drag: the press is held, then the card or the epic lifts. */
+  .obeya-board-card, .obeya-board-group { touch-action: pan-y; -webkit-user-select: none; user-select: none }
+  .obeya-board-card.obeya-armed, .obeya-board-group.obeya-armed { cursor: grabbing; transform: scale(1.02); box-shadow: var(--shadow-card-up); z-index: 2 }
+  .obeya-board-card.obeya-holding { box-shadow: var(--shadow-card) }
   .obeya-board-card.obeya-drop-before::before { content: ""; position: absolute; left: 0; right: 0; top: -6px; height: 3px; border-radius: 3px; background: var(--good) }
   .obeya-bc-rank { flex: none; width: 24px; height: 24px; display: grid; place-items: center; border-radius: 50%; background: var(--surface-quiet); font-size: 12px; font-weight: 700; color: var(--text-quiet); font-variant-numeric: tabular-nums }
   .obeya-bc-main { flex: 1; min-width: 0; display: grid; gap: 3px }
@@ -56,9 +60,18 @@
   .obeya-board-sep::after { content: ""; flex: 1; border-top: var(--edge) solid color-mix(in srgb, var(--good) 35%, transparent) }
   .obeya-board-group { list-style: none; padding: 8px; border: 1.5px solid color-mix(in srgb, var(--stage-build) 30%, transparent); border-radius: 14px; background: color-mix(in srgb, var(--stage-build-soft) 60%, var(--surface-quiet)); position: relative }
   .obeya-board-group.obeya-drop-before::before { content: ""; position: absolute; left: 0; right: 0; top: -6px; height: 3px; border-radius: 3px; background: var(--good) }
-  .obeya-bg-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 0 4px 8px; font-size: 13px }
+  /* An epic folds to its head, a native <details>. */
+  .obeya-bg-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 0 4px 8px; font-size: 13px; list-style: none; cursor: pointer; border-radius: 8px }
+  .obeya-bg-head::-webkit-details-marker { display: none }
+  .obeya-bg-head::before { content: ""; flex: none; width: 7px; height: 7px; margin: 0 2px; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: rotate(-45deg); color: var(--text-faint) }
+  .obeya-bg[open] > .obeya-bg-head::before { transform: rotate(45deg); margin-top: -3px }
+  .obeya-bg:not([open]) > .obeya-bg-head { padding-bottom: 0 }
+  .obeya-bg-rel { font-size: 11px }
+  .obeya-bg-count { margin-left: auto; font-size: 11px; color: var(--text-faint) }
+  .obeya-bg[open] .obeya-bg-count { display: none }
+  .obeya-bg-head:focus-visible { outline: 2px solid var(--good); outline-offset: 2px }
   .obeya-bg-head b { font-weight: 600 }
-  .obeya-bg-head > span:last-child { font-size: 11px; color: var(--text-faint) }
+  .obeya-bg-head > span:not(.obeya-bg-count):not(.obeya-epic-id) { font-size: 11px; color: var(--text-faint) }
   .obeya-bg-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px }
   .obeya-board-empty { padding: 18px; border: 1.5px dashed var(--line); border-radius: 12px; text-align: center; font-size: 13px; color: var(--text-faint) }
   .obeya-board-none { padding: 18px; font-size: 14px; color: var(--text-faint) }
@@ -71,6 +84,8 @@
   .obeya-plan-banner p { flex: 1; min-width: 240px; font-size: 14px; color: var(--text-quiet) }
   .obeya-plan-banner b { color: var(--stage-proto) }
   .obeya-previewing .obeya-board-card { cursor: default }
+  /* Prioritize: the card it opened at, for a moment. */
+  .obeya-board-card.obeya-found { border-color: var(--good); box-shadow: 0 0 0 3px color-mix(in srgb, var(--good) 35%, transparent), var(--shadow-card) }
   .obeya-board-card.obeya-moved { border-color: color-mix(in srgb, var(--stage-proto) 50%, transparent); box-shadow: 0 0 0 2px var(--stage-proto-soft) }
   .obeya-bc-urgent { padding: 0 6px; border-radius: 99px; background: var(--stage-stop-soft); color: var(--stage-stop); font-weight: 700 }
   .obeya-bc-from { padding: 0 6px; border-radius: 99px; background: var(--stage-proto-soft); color: var(--stage-proto); font-weight: 600 }
