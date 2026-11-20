@@ -4,11 +4,14 @@
 // factory in the chat in view is also said in a polite live region. The
 // draft card loads the first time one is drawn. The message box, an island
 // of its own, stays where the page put it.
-import { For, createEffect, createSignal, html } from "./kit/vendor/solid.js";
-import { ICON, attachment, face, frozen, icon, line, md, num, part, press, pressing, skeleton, useModel, viewOn } from "./obeya-parts.render.js";
+import { For, Loading, createEffect, createSignal, html, untrack } from "./kit/vendor/solid.js";
+import { ICON, attachment, face, frozen, icon, input, line, md, num, part, press, pressing, skeleton, useModel, viewOn } from "./obeya-parts.render.js";
+import { usePage } from "./obeya-page.state.js";
 import { busy, copier, copy } from "./obeya-kit.js";
 import { DOWN } from "./obeya-text.js";
-import { model } from "./obeya-chat.model.js";
+import { model, progress as progressOf } from "./obeya-chat.model.js";
+import { view } from "./obeya-data.render.js";
+import { viewOf } from "./obeya-answers.js";
 // The box is defined once the chat is drawn, so it is drawn once, where the
 // chat keeps it.
 import "./obeya-composer.js";
@@ -136,10 +139,22 @@ export const mount = viewOn((props, ctx, host) => {
 
   const t = part(() => ({ topic: m().topic, mode: m().mode === "missing" ? "missing" : "" }));
   const p = part(() => m().progress || null);
+  const pn = part(() => m().progress?.n || null);
+  /**
+   * The progress of ticket `n` with industry's view of it, under a boundary
+   * of its own: the chat does not wait for the view, and the stages show
+   * from the ticket's row until it is read.
+   * @param {number} n
+   */
+  const viewed = (n) => {
+    const v = view(n), page = usePage();
+    const pv = part(() => progressOf(input(page.state), viewOf(v.data(), n).view));
+    return html`<${Loading} fallback=${() => progress(untrack(p))}>${() => progress(pv())}<//>`;
+  };
   const mode = part(() => m().mode);
   const greeting = part(() => m().hello || null);
   return html`<div class="obeya-topic" id="obeya-topic">${() => topic(t().topic, t().mode)}</div>
-    <div class="obeya-progress" id="obeya-progress" hidden=${() => !p()}>${() => progress(p())}</div>
+    <div class="obeya-progress" id="obeya-progress" hidden=${() => !p()}>${() => { const n = pn(); return untrack(() => (n ? viewed(n) : null)); }}</div>
     <div class="obeya-stream" id="obeya-stream" ref=${(/** @type {HTMLElement} */ e) => { stream = e; }}
       onScroll=${(/** @type {Event} */ e) => { const s = /** @type {HTMLElement} */ (e.currentTarget); near = s.scrollHeight - s.scrollTop - s.clientHeight < 80; }}>${() =>
       mode() === "loading" ? skeleton(4, "obeya-tall")

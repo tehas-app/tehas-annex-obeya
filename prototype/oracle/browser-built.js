@@ -150,6 +150,9 @@ for (const vp of VIEWPORTS) {
     }
     const early = got.filter((u) => /obeya-(board|ticket|commands|list)\./.test(u));
     check(`${vp.name}: the first view fetches no part loaded later ${early.join(" ")}`, !early.length);
+    // Every island that reads an address reads the one feed of the page.
+    const asked = ["state", "tickets", "releases", "live"].map((k) => got.filter((u) => u.endsWith("/" + k)).length);
+    check(`${vp.name}: the first view asks for its state, tickets, releases and live stream once each (${asked.join(" ")})`, asked.every((n) => n === 1));
     await p.goto(base + "/?view=milestones"); await wait(SETTLE);
     const sheet = await p.evaluate(() => /** @type {HTMLLinkElement | null} */ (document.querySelector('link[data-obeya-css="obeya-board"]'))?.getAttribute("href") || "");
     check(`${vp.name}: Milestones links its hashed stylesheet (${sheet})`, /\/assets\/obeya-board\.[0-9a-f]{8}\.css$/.test(new URL(sheet, base).pathname));

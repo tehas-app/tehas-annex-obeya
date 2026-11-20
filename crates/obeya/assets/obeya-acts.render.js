@@ -1,12 +1,17 @@
 // What the page does when the person presses: sending, choosing, filing,
 // the presses of the ticket view and the board, the Auto release plan,
 // anchors, commands, files, and the dialogs that ask first. Loaded once the
-// first view is drawn. Each takes the page's context, P. A refused or stale
-// press reads its view again and says why in industry's words.
+// first view is drawn. Each press is a Solid action around the tehas kit's
+// press (obeya-data.render.js, call): its busy mark is an optimistic write,
+// shown at once and gone when the action ends, and what the server answers
+// is written in the same action, with the feeds it changed asked again.
+// Only the person's own message shows before the server has it. A refused
+// or stale press reads its view again and says why in industry's words.
+import { action } from "./kit/vendor/solid.js";
 import { button, el } from "./obeya-kit.js";
-import { why } from "./obeya-api.js";
-import { chatTitle, minor, stageName } from "./obeya-text.js";
-import { ticketOf } from "./obeya-store.js";
+import { again, presses, releases, said, shown, tickets, view } from "./obeya-data.render.js";
+import { usePage } from "./obeya-page.state.js";
+import { chatTitle, minor, ordinal, stageName } from "./obeya-text.js";
 import { note } from "./obeya-change.js";
 
 /**
@@ -39,7 +44,7 @@ export function events(P) {
     "ticket:act": (x) => act(P, x.n, x.action),
     "ticket:move": (x) => move(P, { issue: x.n }, x.to, -1),
     "ticket:answer": (x) => answer(P, x.n, x.text),
-    "board:propose": () => propose(P),
+    "board:propose": () => proposing(P),
     "board:cancel": () => { set({ sheet: { kind: "milestones", plan: null, save: "idle" } }); P.write("replace"); },
     "board:apply": () => apply(P),
     "board:move": (x) => move(P, x.pin, x.to, x.at),
@@ -56,7 +61,7 @@ export function events(P) {
     "commands:delete": (x) => command(P, "DELETE", x.name, undefined, "/" + x.name + " is deleted."),
     "account:commands": () => P.openSheet("commands"),
     "account:clear": () => askClear(P),
-    "account:signout": async () => { await P.call("POST", "/api/signout", {}); P.signedOut("You are signed out."); },
+    "account:signout": async () => { await sent(P, "POST", "/api/signout", {}); P.signedOut("You are signed out."); },
   };
 }
 
@@ -69,6 +74,18 @@ function pressed(P, ...keys) {
 }
 /** @param {Map<string, number>} m @param {string[]} keys */
 const recent = (m, keys) => keys.some((k) => Date.now() - (m.get(k) || 0) < RECENT);
+
+/**
+ * A press with nothing to show before the server answers: what it says
+ * and what follows are the caller's.
+ */
+const sent = action(function* (/** @type {Page} */ P, /** @type {string} */ method, /** @type {string} */ path, /** @type {any} */ b) {
+  return yield P.call(method, path, b);
+});
+
+/** Marks `key` busy while the action that calls it runs. @param {string} key */
+const mark = (key) => presses()[1]((d) => { d[key] = true; });
+const page = () => usePage();
 
 /**
  * The open view changed under the person: a quiet note says what and who.
@@ -87,72 +104,81 @@ export function told(P, n, was, now, from) {
 
 // ---- Presses in the chat ----
 
-/** The chat in view, made on the server if it is new. @param {Page} P @returns {Promise<any>} */
-async function ensureChat(P) {
-  const c = P.S().cur;
-  if (c.chat) return c.chat;
-  const a = await P.call("POST", P.api + "/chats", {});
-  if (a.status !== 201 && a.status !== 200) { P.toast(why(a)); return null; }
-  P.upsertChat(a.body.chat);
-  P.setCur({ cid: a.body.chat.cid, chat: a.body.chat });
-  P.write("replace");
+/** The chat in view, made on the server if it is new. @param {Page} P @returns {Generator<any, any, any>} */
+function* ensureChat(P) {
+  const c = P.S().cur.chat;
+  if (c) return c;
+  const a = yield P.call("POST", P.api + "/chats", {});
+  if (a.status !== 201 && a.status !== 200) { P.toast(said(a)); return null; }
+  page().actions.chat(a.body.chat);
+  page().actions.cur({ cid: a.body.chat.cid, chat: a.body.chat });
   return a.body.chat;
 }
 
-/** The person's message: shown at once, then sent; a stale version is sent once more. @param {Page} P @param {string} text */
+/** A message the server refused: the box gets it back. */
+class Refused extends Error {}
+
+/**
+ * The person's message: shown at once, then sent, a stale version sent once
+ * more; the server's line takes its place.
+ */
+const sending = action(function* (/** @type {Page} */ P, /** @type {string} */ text, /** @type {boolean} */ frozen) {
+  const s = P.S(), last = Math.max(0, ...s.cur.lines.map((l) => l.seq));
+  shown()[1]((d) => { d.lines.push({ seq: 0, at: Date.now() + s.skew, who: "person", text, queued: frozen ? "waiting" : null, after: last }); });
+  if (!frozen) mark("say");
+  const files = s.uploads.filter((u) => u.id).map((u) => u.id);
+  page().actions.patch({ uploads: [] });
+  const c = yield* ensureChat(P);
+  if (!c) throw new Refused("");
+  if (!frozen) page().actions.chat({ ...c, busy: true, at: Date.now() + s.skew });
+  let version = c.version;
+  for (let i = 0; i < 2; i++) {
+    const a = yield P.call("POST", P.api + "/chats/" + c.cid + "/say", { text, files, version });
+    if (a.status === 202 || a.status === 200) {
+      if (a.body.line) page().actions.line(a.body.line);
+      if (a.body.version) page().actions.version(c.cid, a.body.version);
+      return;
+    }
+    if (a.status === 409 && a.body.stale) { version = a.body.version; page().actions.version(c.cid, version); continue; }
+    page().actions.chat({ ...c, busy: false });
+    throw new Refused(said(a));
+  }
+});
+
+/** @param {Page} P @param {string} text */
 export async function say(P, text) {
-  const { S, set, setCur, store } = P, s = S();
+  const s = P.S();
   if (text === "/commands" || text.startsWith("/commands ")) return P.openSheet("commands");
   const find = text.match(/^\/find\s*(.*)$/s);
   if (find) return P.query(find[1], true);
   if (s.cur.missing) P.newChat("replace");
-  const t = ticketOf(s, s.cur.n), frozen = !!(t && t.frozen && (!s.cur.chat || s.cur.chat.kind === "ticket"));
-  const last = Math.max(0, ...S().cur.lines.map((l) => l.seq));
-  setCur({ lines: S().cur.lines.concat([{ seq: 0, at: Date.now() + s.skew, who: "person", text, queued: frozen ? "waiting" : null, after: last }]) });
-  store.busy("say", !frozen);
-  const files = S().uploads.filter((u) => u.id).map((u) => u.id);
-  set({ uploads: [] });
-  const c = await ensureChat(P);
-  if (!c) return store.busy("say", false);
-  if (!frozen) P.upsertChat({ ...c, busy: true, at: Date.now() + S().skew });
-  for (let i = 0; i < 2; i++) {
-    const ch = S().chats.find((x) => x.cid === c.cid) || c;
-    const a = await P.call("POST", P.api + "/chats/" + c.cid + "/say", { text, files, version: ch.version });
-    if (a.status === 202 || a.status === 200) {
-      store.busy("say", false);
-      const lines = S().cur.lines;
-      if (S().cur.cid === c.cid && a.body.line && !lines.some((l) => l.seq === a.body.line.seq)) {
-        const i2 = lines.findIndex((l) => !l.seq && l.text === text);
-        setCur({ lines: i2 < 0 ? lines.concat([a.body.line]) : lines.map((l, k) => (k === i2 ? a.body.line : l)) });
-      }
-      if (a.body.version) P.upsertChat({ ...(S().chats.find((x) => x.cid === c.cid) || c), version: a.body.version });
-      return;
-    }
-    if (a.status === 409 && a.body.stale) { P.upsertChat({ ...ch, version: a.body.version }); continue; }
-    store.busy("say", false);
-    P.upsertChat({ ...ch, busy: false });
-    setCur({ lines: S().cur.lines.filter((l) => l.seq || l.text !== text) });
-    set({ prefill: { text, k: Date.now() } });
-    return P.toast(why(a));
+  const cur = P.S().cur, t = P.ticketNow(cur.n), frozen = !!(t && t.frozen && (!cur.chat || cur.chat.kind === "ticket"));
+  try {
+    await sending(P, text, frozen);
+    P.write("replace");
+  } catch (e) {
+    P.write("replace");
+    const why = e instanceof Refused ? e.message : "";
+    if (!why) return;
+    P.set({ prefill: { text, k: Date.now() } });
+    P.toast(why);
   }
 }
 
 /**
- * A call about the chat in view that carries its version; a refused one
- * reads the chat again.
- * @param {Page} P @param {string} path @param {any} b @param {string} key
+ * A press about the chat in view that carries its version; a refused one
+ * reads the chat again. Resolves with the server's answer, or null.
  */
-async function chatCall(P, path, b, key) {
+const chatCall = action(function* (/** @type {Page} */ P, /** @type {string} */ path, /** @type {any} */ b, /** @type {string} */ key) {
   const c = P.S().cur.chat;
   if (!c) return null;
   if (c.ticket) pressed(P, "t:" + c.ticket);
-  P.store.busy(key, true);
-  const a = await P.call(path === "draft" ? "PATCH" : "POST", P.api + "/chats/" + c.cid + "/" + path, { ...b, version: c.version });
-  P.store.busy(key, false);
-  if (a.body && a.body.version) { const now = P.S().chats.find((x) => x.cid === c.cid); if (now) P.upsertChat({ ...now, version: a.body.version }); }
-  if (a.status >= 300) { P.toast(why(a)); P.reloadChat(); return null; }
+  mark(key);
+  const a = yield P.call(path === "draft" ? "PATCH" : "POST", P.api + "/chats/" + c.cid + "/" + path, { ...b, version: c.version });
+  if (a.body && a.body.version) page().actions.version(c.cid, a.body.version);
+  if (a.status >= 300) { P.toast(said(a)); P.reloadChat(); return null; }
   return a.body;
-}
+});
 
 /** @param {Page} P @param {number} seq */
 export async function press(P, seq) {
@@ -183,65 +209,63 @@ export function change(P) {
   P.set({ prefill: { text: "Change the ticket: ", k: Date.now() } });
 }
 
-/** An answer to the millwright's open ask. @param {Page} P @param {number} n @param {string} text */
-export async function answer(P, n, text) {
+/** An answer to the millwright's open ask. */
+export const answer = action(function* (/** @type {Page} */ P, /** @type {number} */ n, /** @type {string} */ text) {
   pressed(P, "t:" + n);
-  P.store.busy("answer:" + n, true);
-  const a = await P.call("POST", P.api + "/t/" + n + "/comment", { text, answers_ask: true });
-  P.store.busy("answer:" + n, false);
-  P.toast(a.status === 200 ? "Your answer is posted on #" + n + "." : why(a));
-  P.loadView(n);
-}
+  mark("answer:" + n);
+  const a = yield P.call("POST", P.api + "/t/" + n + "/comment", { text, answers_ask: true });
+  P.toast(a.status === 200 ? "Your answer is posted on #" + n + "." : said(a));
+  view(n).refresh();
+});
 
-/** @param {Page} P @param {string} cid @param {boolean} on */
-export async function pin(P, cid, on) {
-  const { S, set } = P;
-  P.store.busy("pin:" + cid, true);
-  const a = await P.call("POST", P.api + "/chats/" + cid + "/pin", { on });
-  P.store.busy("pin:" + cid, false);
-  if (a.status !== 200) { P.toast(why(a)); return P.loadState(); }
-  const pins = a.body.pins || [], c = S().cur.chat;
-  set({ pins, chats: S().chats.map((x) => ({ ...x, pinned: pins.includes(x.cid) })) });
-  if (c) P.setCur({ chat: { ...c, pinned: pins.includes(c.cid) } });
-}
+/** Pins a chat, or unpins it. */
+export const pin = action(function* (/** @type {Page} */ P, /** @type {string} */ cid, /** @type {boolean} */ on) {
+  mark("pin:" + cid);
+  const a = yield P.call("POST", P.api + "/chats/" + cid + "/pin", { on });
+  if (a.status !== 200) { P.toast(said(a)); P.loadState(); return; }
+  const pins = a.body.pins || [];
+  page().actions.patch({ pins });
+  for (const c of P.S().chats) if (c.pinned !== pins.includes(c.cid)) page().actions.chat({ ...c, pinned: pins.includes(c.cid) });
+});
 
 // ---- The views over the chat ----
 
-/** "1st", "2nd", "11th". @param {number} k */
-export const ordinal = (k) => k + (k % 10 === 1 && k % 100 !== 11 ? "st" : k % 10 === 2 && k % 100 !== 12 ? "nd" : k % 10 === 3 && k % 100 !== 13 ? "rd" : "th");
+/** Asks industry for an Auto release plan of the board. */
+export const propose = action(function* (/** @type {Page} */ P) {
+  mark("plan");
+  const a = yield (P.planning || P.call("POST", P.api + "/releases/plan", {}));
+  P.planning = null;
+  const sh = P.S().sheet;
+  if (a.status !== 200 || !a.body.plan) {
+    if (sh?.want) page().actions.patch({ sheet: { kind: "milestones", plan: null, save: "idle" } });
+    P.toast(said(a));
+  } else if (sh?.kind === "milestones") page().actions.patch({ sheet: { kind: "milestones", plan: a.body, save: "idle" } });
+});
 
 /** @param {Page} P */
-export async function propose(P) {
-  const { S, set, store } = P;
-  store.busy("plan", true);
-  const a = await (P.planning || P.call("POST", P.api + "/releases/plan", {}));
-  P.planning = null;
-  store.busy("plan", false);
-  if (a.status !== 200 || !a.body.plan) {
-    if (S().sheet?.want) set({ sheet: { kind: "milestones", plan: null, save: "idle" } });
-    P.write("replace");
-    return P.toast(why(a));
-  }
-  if (S().sheet?.kind === "milestones") { set({ sheet: { kind: "milestones", plan: a.body, save: "idle" } }); P.write("replace"); }
-}
+const proposing = async (P) => { await propose(P); P.write("replace"); };
 
 /** @param {Page} P @param {string} saved */
 const saving = (P, saved) => { const sh = P.S().sheet; P.set({ sheet: sh ? { ...sh, save: saved } : null }); };
 
-/** The plan, applied on the board it was made from; 409 when that board changed. @param {Page} P */
+/** The plan, applied on the board it was made from; 409 when that board changed. */
+const applying = action(function* (/** @type {Page} */ P, /** @type {any} */ plan) {
+  pressed(P, "releases");
+  mark("apply");
+  return yield P.call("POST", P.api + "/releases/apply", { basis: plan.plan.basis });
+});
+
+/** @param {Page} P */
 export async function apply(P) {
   const sh = P.S().sheet;
   if (!sh || !sh.plan) return;
-  pressed(P, "releases");
-  P.store.busy("apply", true);
-  const a = await P.call("POST", P.api + "/releases/apply", { basis: sh.plan.plan.basis });
-  P.store.busy("apply", false);
-  if (a.status === 409) { P.toast(why(a)); await P.loadReleases(); return propose(P); }
-  if (a.status !== 200) { P.toast(why(a)); return P.loadReleases(); }
+  const a = await applying(P, sh.plan);
+  if (a.status === 409) { P.toast(said(a)); await again(releases()); return proposing(P); }
+  if (a.status !== 200) { P.toast(said(a)); return P.loadReleases(); }
   P.set({ sheet: { kind: "milestones", plan: null, save: "saving" } });
   P.write("replace");
   P.toast(a.body.said || "The plan is applied: " + (a.body.moved || 0) + " tickets moved. The factory takes them in this order.");
-  await Promise.all([P.loadReleases(), P.loadTickets()]);
+  await Promise.all([again(releases()), again(tickets())]);
   saving(P, "saved");
 }
 
@@ -252,31 +276,36 @@ export async function apply(P) {
  */
 export async function move(P, pin, to, at) {
   /** @returns {any[]} */
-  const slots = () => (P.S().releases || {}).slots || [];
+  const slots = () => (P.releasesNow() || {}).slots || [];
   const slot = slots().find((x) => x.slot === to), n = pin.issue || pin.epic;
   pressed(P, "releases", "t:" + n);
   saving(P, "saving");
-  const a = await P.call("POST", P.api + "/releases/move", { pin, to, at: at < 0 ? (slot ? slot.units.length : 0) : at, basis: P.S().releases?.basis });
-  if (a.status !== 200) { saving(P, "idle"); P.toast(why(a)); return P.loadReleases(); }
-  await Promise.all([P.loadReleases(), P.loadTickets()]);
+  const a = await sent(P, "POST", P.api + "/releases/move", { pin, to, at: at < 0 ? (slot ? slot.units.length : 0) : at, basis: (P.releasesNow() || {}).basis });
+  if (a.status !== 200) { saving(P, "idle"); P.toast(said(a)); return P.loadReleases(); }
+  await Promise.all([again(releases()), again(tickets())]);
   saving(P, "saved");
   const s2 = slots().find((x) => x.slot === to);
   const place = s2 ? s2.units.findIndex((/** @type {any} */ u) => (u.pin.issue || u.pin.epic) === n) + 1 : 0;
   P.toast(a.body.said || (pin.epic ? "Epic #" + n + " moved with its tickets, since an epic ships as one." : "#" + n + " is in " + minor(s2 ? s2.title : to) + " now" + (place ? ", " + ordinal(place) + " in line." : ".")));
 }
 
-/** A press on a ticket, as industry's ticket page makes it. @param {Page} P @param {number} n @param {any} action */
-export async function act(P, n, action) {
-  const key = "act:" + n + ":" + action.kind + (action.choice ? ":" + action.choice : "");
+/** A press on a ticket, as industry's ticket page makes it. */
+const acting = action(function* (/** @type {Page} */ P, /** @type {number} */ n, /** @type {any} */ act) {
   pressed(P, "t:" + n);
-  P.store.busy(key, true);
-  const a = await P.call("POST", P.api + "/t/" + n + "/act", action);
-  P.store.busy(key, false);
-  if (a.status !== 200) { P.toast(why(a)); return Promise.all([P.loadView(n), P.loadTickets()]); }
-  if (a.body.view) P.set({ view: { ...a.body.view, issue: a.body.view.issue || n } });
+  mark("act:" + n + ":" + act.kind + (act.choice ? ":" + act.choice : ""));
+  const a = yield P.call("POST", P.api + "/t/" + n + "/act", act);
+  // The truth, with the action: the view and the row as they are now.
+  view(n).refresh();
+  tickets().refresh();
+  return a;
+});
+
+/** @param {Page} P @param {number} n @param {any} action */
+export async function act(P, n, action) {
+  const a = await acting(P, n, action);
+  if (a.status !== 200) return P.toast(said(a));
   P.closeSheet();
   if (P.S().cur.n !== n) P.openTicket(n);
-  P.loadTickets();
 }
 
 /** A choice in a line; where it leads opens. @param {Page} P @param {any} x */
@@ -289,48 +318,51 @@ export async function choose(P, x) {
   else if (go.view === "milestones") P.openSheet("milestones", go.plan === "auto" ? true : null);
 }
 
-/** @param {Page} P @param {string} which @param {boolean} v */
-export async function anchor(P, which, v) {
-  const a = await P.call("PUT", P.api + "/anchors", { ...P.S().anchors, [which]: v });
-  if (a.status !== 200) { P.toast(why(a)); return P.loadState(); }
-  P.set({ anchors: { tasks: !!a.body.tasks, milestones: !!a.body.milestones } });
+/** Anchors a menu under the bar, or lets it go. */
+export const anchor = action(function* (/** @type {Page} */ P, /** @type {string} */ which, /** @type {boolean} */ v) {
+  const a = yield P.call("PUT", P.api + "/anchors", { ...P.S().anchors, [which]: v });
+  if (a.status !== 200) { P.toast(said(a)); P.loadState(); return; }
+  page().actions.patch({ anchors: { tasks: !!a.body.tasks, milestones: !!a.body.milestones } });
   P.toast(v ? (which === "tasks" ? "Tasks" : "Milestones") + " stays open under the bar for you." : "Unanchored.");
-}
+});
 
-/** @param {Page} P @param {{ name: string, text: string, shared?: boolean }} x */
-export async function saveCommand(P, x) {
-  const { S, set, store } = P;
-  if (!/^[a-z][a-z0-9-]*$/.test(x.name) || S().commands.some((c) => c.builtin && c.name === x.name)) {
-    store.busy("cmd:new", false);
-    set({ commands: [...S().commands] });
-    return P.toast("Use lowercase letters, digits and dashes, and a name not built in.");
+/** A new command of the person's. */
+export const saveCommand = action(function* (/** @type {Page} */ P, /** @type {{ name: string, text: string, shared?: boolean }} */ x) {
+  mark("cmd:new");
+  if (!/^[a-z][a-z0-9-]*$/.test(x.name) || P.S().commands.some((c) => c.builtin && c.name === x.name)) {
+    // Long enough for the form to be drawn busy, then as it was.
+    yield Promise.resolve();
+    P.toast("Use lowercase letters, digits and dashes, and a name not built in.");
+    return;
   }
-  store.busy("cmd:new", true);
-  const a = await P.call("POST", P.api + "/commands", x);
-  store.busy("cmd:new", false);
-  if (a.status !== 201 && a.status !== 200) { set({ commands: [...S().commands] }); P.toast(why(a)); return P.loadState(); }
-  P.toast("Saved /" + x.name + ".");
+  const a = yield P.call("POST", P.api + "/commands", x);
+  if (a.status !== 201 && a.status !== 200) P.toast(said(a));
+  else P.toast("Saved /" + x.name + ".");
   P.loadState();
-}
+});
 
-/** @param {Page} P @param {string} method @param {string} name @param {any} b @param {string} said */
-export async function command(P, method, name, b, said) {
-  P.store.busy("cmd:" + name, true);
-  const a = await P.call(method, P.api + "/commands/" + encodeURIComponent(name), b);
-  P.store.busy("cmd:" + name, false);
-  P.toast(a.status === 200 ? said : why(a));
+/** A command shared, kept to oneself, or deleted. */
+export const command = action(function* (/** @type {Page} */ P, /** @type {string} */ method, /** @type {string} */ name, /** @type {any} */ b, /** @type {string} */ said_) {
+  mark("cmd:" + name);
+  const a = yield P.call(method, P.api + "/commands/" + encodeURIComponent(name), b);
+  P.toast(a.status === 200 ? said_ : said(a));
   P.loadState();
-}
+});
 
 /** A file for the chat in view, uploaded at once. @param {Page} P @param {{ key: string, name: string, size: number, data: string }} x */
 export async function attach(P, x) {
-  const { S, set } = P;
-  set({ uploads: S().uploads.concat([{ key: x.key, name: x.name, size: x.size, id: null }]) });
-  const c = await ensureChat(P);
-  const a = c ? await P.call("POST", P.api + "/chats/" + c.cid + "/files", { name: x.name, data: x.data }) : { status: 0, body: {} };
-  if (a.status !== 201) { P.toast(why(a)); return set({ uploads: S().uploads.filter((u) => u.key !== x.key) }); }
-  set({ uploads: S().uploads.map((u) => (u.key === x.key ? { ...u, id: a.body.file.id } : u)) });
+  page().actions.upload({ key: x.key, name: x.name, size: x.size, id: null });
+  P.write("replace");
+  const a = await uploading(P, x);
+  P.write("replace");
+  if (a.status !== 201) { P.toast(said(a)); page().actions.upload({ key: x.key }, true); return; }
+  page().actions.upload({ key: x.key, id: a.body.file.id });
 }
+
+const uploading = action(function* (/** @type {Page} */ P, /** @type {{ name: string, data: string }} */ x) {
+  const c = yield* ensureChat(P);
+  return c ? yield P.call("POST", P.api + "/chats/" + c.cid + "/files", { name: x.name, data: x.data }) : { status: 0, body: {} };
+});
 
 // ---- Asking first ----
 
@@ -365,11 +397,11 @@ export function askRemove(P, cid) {
   const n = c.kind === "ticket" ? c.ticket : c.joined ? null : c.filed, draft = !c.filed && (c.draft === "open" || c.draft === "kept");
   /** @param {boolean} log @param {boolean} [answers] */
   const remove = async (log, answers = false) => {
-    const a = await P.call("DELETE", P.api + "/chats/" + cid, { log, answers_ask: answers });
+    const a = await sent(P, "DELETE", P.api + "/chats/" + cid, { log, answers_ask: answers });
     // The millwright asks on this ticket: the logbook entry would be the
     // answer, so the person chooses (A15). Opened once this dialog closes.
     if (a.status === 409 && a.body && a.body.ask && n) { P.w.setTimeout(() => askAnswer(P, n, a, () => remove(true, true)), 0); return; }
-    if (a.status !== 200) return P.toast(why(a));
+    if (a.status !== 200) return P.toast(said(a));
     P.gone(cid);
     P.toast(log && a.body.logged ? "Added to the logbook of #" + n + ", and the chat is removed." : "The chat is removed.");
   };
@@ -385,14 +417,14 @@ export function askRemove(P, cid) {
 /**
  * A comment would answer the millwright's open ask: its options, or the
  * comment itself as the answer.
- * @param {Page} P @param {number} n @param {import("./obeya-api.js").Answer} a @param {() => Promise<void>} asAnswer
+ * @param {Page} P @param {number} n @param {import("./obeya-data.render.js").Answer} a @param {() => Promise<void>} asAnswer
  */
 function askAnswer(P, n, a, asAnswer) {
   const k = a.body.ask;
   /** @type {[string, string, () => Promise<void>][]} */
   const presses = (k.options || []).map((/** @type {string} */ o) => [o, "Posting…", () => answer(P, n, o)]);
   presses.push(["Post it as my answer", "Posting…", asAnswer]);
-  ask(P, "The millwright asks on #" + n, [el("p", "obeya-confirm-what", k.question || ""), el("p", null, why(a))], "Keep it", presses);
+  ask(P, "The millwright asks on #" + n, [el("p", "obeya-confirm-what", k.question || ""), el("p", null, said(a))], "Keep it", presses);
 }
 
 /** @param {Page} P */
@@ -404,8 +436,8 @@ export function askClear(P) {
     el("p", null, "None of this is part of any ticket or logbook, so once it is cleared it cannot be brought back."),
     el("p", "obeya-confirm-note", "Tickets, comments and logbooks stay just as they are. Your anchored menus stay too.")],
   "Keep my history", [["Clear all my history", "Clearing…", async () => {
-    const a = await P.call("POST", "/api/history/clear", { confirm: "clear" });
-    if (a.status !== 200) return P.toast(why(a));
+    const a = await sent(P, "POST", "/api/history/clear", { confirm: "clear" });
+    if (a.status !== 200) return P.toast(said(a));
     P.set({ chats: [], pins: [], recent: [], needs: P.S().needs.filter((x) => !x.cid) });
     P.clearSearch();
     P.newChat("replace");

@@ -3,14 +3,13 @@
 // What is typed stays the box's own; the page store gives what the box asks
 // for and what autocomplete offers.
 import { createEffect, createSignal, flush, html } from "./kit/vendor/solid.js";
-import { view } from "./kit/parts.js";
-import { attachment, icon, press, useModel } from "./obeya-parts.render.js";
+import { attachment, icon, press, useModel, viewOn } from "./obeya-parts.render.js";
 import { model, suggest } from "./obeya-composer.model.js";
 
 const CLIP = '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M14.5 9.5 9.6 14.4a3.2 3.2 0 0 1-4.5-4.5l5.6-5.6a2.1 2.1 0 0 1 3 3L8.1 12.9a1.1 1.1 0 0 1-1.5-1.5l4.9-4.9" stroke="currentColor" stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 const SEND = '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 16V4M4.5 9.5 10 4l5.5 5.5" stroke="currentColor" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 
-export const mount = view((props, ctx) => {
+export const mount = viewOn((props, ctx) => {
   const { emit } = ctx;
   const m = useModel(model, props);
   // Words typed into the page's box before this drew its own carry over.

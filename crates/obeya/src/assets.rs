@@ -171,7 +171,7 @@ mod tests {
             assert!(FIRST.contains(&now) && preloaded(now), "{now}");
         }
         for later in [
-            "obeya-acts.js",
+            "obeya-acts.render.js",
             "obeya-board.js",
             "obeya-board.render.js",
             "obeya-draft.render.js",

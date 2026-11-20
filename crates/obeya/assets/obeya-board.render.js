@@ -1,6 +1,7 @@
 // Draws the board. A drag, an arrow or a release picker asks industry to
 // move a ticket or its epic; the board is drawn from its answer.
-import { createEffect, createSignal, html } from "./kit/vendor/solid.js";
+import { createEffect, createSignal, html, isPending } from "./kit/vendor/solid.js";
+import { releases } from "./obeya-data.render.js";
 import { ICON, Mini, epicId, foot, head, icon, press, pressing, skeleton, useModel, viewOn } from "./obeya-parts.render.js";
 import { model } from "./obeya-board.model.js";
 
@@ -89,6 +90,8 @@ export const mount = viewOn((props, ctx, board) => {
       html`<div class="obeya-sheet-body obeya-board-body">${banner}<div class=${"obeya-board-cols" + (x.preview ? " obeya-previewing" : "")}>${x.cols.map((/** @type {any} */ col, /** @type {number} */ ci) => column(x, col, ci))}</div></div>`,
       foot(save, html`<button class="obeya-btn" type="button" onClick=${press(close)}>Done</button>`)];
   };
+  // Asked again after a move or a change: the board says it is busy.
+  createEffect(() => isPending(() => releases().data()), (busy) => { board.setAttribute("aria-busy", String(busy)); });
   createEffect(() => m(), () => { board.querySelectorAll(".obeya-board-list").forEach((l, i) => { l.scrollTop = scrolled[i] || 0; }); });
   return html`${() => draw(m())}`;
 });

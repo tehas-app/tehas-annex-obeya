@@ -1,11 +1,10 @@
 // Draws the top bar's three buttons; each opens its mega menu.
 import { html } from "./kit/vendor/solid.js";
-import { view } from "./kit/parts.js";
-import { ICON, Mini, icon, useModel } from "./obeya-parts.render.js";
+import { ICON, icon, Mini, useModel, viewOn } from "./obeya-parts.render.js";
 import { STAGES, minor } from "./obeya-text.js";
 import { model } from "./obeya-topbar.model.js";
 
-export const mount = view((props, ctx) => {
+export const mount = viewOn((props, ctx) => {
   const m = useModel(model, props);
   // A press from the keyboard (no pointer, so no click count) takes focus into the menu.
   /** @param {string} which */

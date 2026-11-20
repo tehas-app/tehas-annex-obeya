@@ -1,29 +1,50 @@
 // What Obeya's islands draw with, in Solid (tehas kit): an island's model
-// from the page store, the icons, the placeholders, the helper's face,
-// Markdown the one renderer made, a stage bar, an epic's number, the
-// presses, a ticket's stages and the head and foot of the sheet's views.
-// Text from the tracker, a model or a person is only ever bound as an
-// expression, so it lands as text, or is Markdown the one renderer has
-// escaped.
-import { createMemo, html } from "./kit/vendor/solid.js";
+// from the page store and the page's feeds, the boundary every island
+// draws in, the icons, the placeholders, the helper's face, Markdown the
+// one renderer made, a stage bar, an epic's number, the presses, a
+// ticket's stages and the head and foot of the sheet's views. Text from
+// the tracker, a model or a person is only ever bound as an expression, so
+// it lands as text, or is Markdown the one renderer has escaped.
+import { Errored, Loading, createMemo, html, untrack } from "./kit/vendor/solid.js";
 import { now, view } from "./kit/parts.js";
 import { usePage } from "./obeya-page.state.js";
+import { presses, releases, shown, tickets } from "./obeya-data.render.js";
+import { factory } from "./obeya-answers.js";
 import { busy, copier } from "./obeya-kit.js";
-import { sizeOf } from "./obeya-text.js";
+import { DOWN, sizeOf } from "./obeya-text.js";
 
 /** @typedef {import("./obeya-store.js").State} State */
 
 /**
- * An island's model, a pure function of the page store, the island's props
- * and the page's clock (with the server's skew), drawn again only when it
- * changes.
+ * What the models take: the page store, the presses on their way and the
+ * person's message before the server has it (obeya-data.render.js), and
+ * the factory's tickets and releases, read from their feeds only when a
+ * model asks for them, so an island waits for no feed it does not show.
+ * @param {import("./obeya-store.js").Person} st @returns {State}
+ */
+export function input(st) {
+  const s = /** @type {State} */ ({ ...st, busy: presses()[0], cur: { ...st.cur, lines: shown()[0].lines } });
+  const t = () => factory(tickets().data(), null), r = () => factory(null, releases().data());
+  Object.defineProperties(s, {
+    tickets: { get: () => t().tickets, enumerable: true },
+    readable: { get: () => t().readable, enumerable: true },
+    releases: { get: () => r().releases, enumerable: true },
+    releasesError: { get: () => r().releasesError, enumerable: true },
+  });
+  return s;
+}
+
+/**
+ * An island's model, a pure function of what the page knows, the island's
+ * props and the page's clock (with the server's skew), drawn again only
+ * when it changes.
  * @template M
  * @param {(s: State, props: any, now: number) => M} model @param {any} props
  * @returns {() => M}
  */
 export function useModel(model, props) {
   const page = usePage();
-  return part(() => model(page.state, props, now() + (page.state.skew || 0)));
+  return part(() => model(input(page.state), props, now() + (page.state.skew || 0)));
 }
 
 /** A part of a model, changed only when what it holds changes. @template T @param {(prev: T | undefined) => T} fn @returns {() => T} */
@@ -31,11 +52,17 @@ export const part = (fn) => createMemo(fn, { equals: (a, b) => JSON.stringify(a)
 
 /**
  * The kit's view(), whose component is also handed the island's element,
- * for the marks the page's stylesheet reads on it.
+ * for the marks the page's stylesheet reads on it. It draws inside
+ * <Loading>, which shows `fallback` (the server's HTML, unless another is
+ * given) until the feeds it reads have answered, inside <Errored>, which
+ * says the factory cannot be read now, with a press to ask again.
  * @param {(props: any, ctx: import("./kit/island.js").Ctx, host: HTMLElement) => unknown} component
+ * @param {(ctx: import("./kit/island.js").Ctx) => unknown} [fallback]
  * @returns {(host: HTMLElement, ctx: import("./kit/island.js").Ctx) => { update: (props: any) => void, unmount: () => void }}
  */
-export const viewOn = (component) => (host, ctx) => view((props, c) => component(props, c, host))(host, ctx);
+export const viewOn = (component, fallback = (ctx) => ctx.first) => (host, ctx) => view((props, c) =>
+  html`<${Errored} fallback=${(/** @type {unknown} */ _e, /** @type {() => void} */ reset) => html`<div class="obeya-failed" role="alert"><p class="obeya-empty">${DOWN}</p><button class="obeya-btn" type="button"
+    onClick=${press(() => { tickets().refresh(); releases().refresh(); reset(); })}>Try again</button></div>`}><${Loading} fallback=${() => fallback(c)}>${() => untrack(() => component(props, c, host))}<//><//>`)(host, ctx);
 
 /**
  * A press: the event goes no further than its island, as a button of the

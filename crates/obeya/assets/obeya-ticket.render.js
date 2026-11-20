@@ -1,7 +1,9 @@
 // Draws the ticket view: placeholders first, then its sections.
-import { html } from "./kit/vendor/solid.js";
-import { view } from "./kit/parts.js";
-import { foot, frozen, head, icon, line, md, num, press, pressing, skeleton, useModel } from "./obeya-parts.render.js";
+import { Loading, createEffect, html, isPending, untrack } from "./kit/vendor/solid.js";
+import { usePage } from "./obeya-page.state.js";
+import { view } from "./obeya-data.render.js";
+import { viewOf } from "./obeya-answers.js";
+import { foot, frozen, head, icon, line, md, num, part as memo, press, pressing, skeleton, useModel, viewOn } from "./obeya-parts.render.js";
 import { busy } from "./obeya-kit.js";
 import { DOWN } from "./obeya-text.js";
 import { model } from "./obeya-ticket.model.js";
@@ -28,9 +30,15 @@ const detail = (d) => html`<div class=${"obeya-detail obeya-" + d.tone}>${d.rows
 /** @param {string} href @param {string} cls @param {unknown} body */
 const out = (href, cls, body) => html`<a class=${cls} href=${href} target="_blank" rel="noopener noreferrer">${body}</a>`;
 
-export const mount = view((props, ctx) => {
+export const mount = viewOn((props, ctx, host) => {
   const { emit } = ctx;
   const m = useModel(model, props);
+  const page = usePage();
+  /** The filed ticket the view shows, or null for a draft or no view. */
+  const which = memo(() => {
+    const s = page.state, c = s.cur.chat;
+    return s.sheet && s.sheet.kind === "ticket" ? (c ? (c.kind === "wizard" ? c.filed : c.ticket) : s.cur.n) || null : null;
+  });
   const close = () => emit("close");
   /** @param {string} cls @param {string} text @param {(e: MouseEvent) => void} fn @param {{ disabled?: boolean, busy?: boolean, title?: string | null }} [o] */
   const btn = (cls, text, fn, o = {}) => html`<button class=${cls} type="button" disabled=${!!(o.disabled || o.busy)} aria-busy=${o.busy ? "true" : null} title=${o.title || null} onClick=${fn}>${text}</button>`;
@@ -86,5 +94,18 @@ export const mount = view((props, ctx) => {
           html`<div class="obeya-comment"><span class=${"obeya-av" + (c.bot ? " obeya-factory" : "")}>${c.who.slice(0, 1).toUpperCase()}</span><div class="obeya-comment-box"><div class="obeya-comment-head"><b>${c.who}</b><span>${c.at}</span></div>${md(c.html, "obeya-comment-text obeya-md")}</div></div>`)}</div>`)}</div>`,
       foot(gh, btn("obeya-btn", "Close", press(close)))];
   };
-  return html`${() => draw(m())}`;
+  /**
+   * Ticket `n` with industry's view of it, under a boundary of its own for
+   * each ticket: placeholders until its view is read.
+   * @param {number} n
+   */
+  const one = (n) => {
+    const v = view(n);
+    // Asked again after a press or a change: the view says it is busy.
+    createEffect(() => isPending(() => v.data()), (busy) => { host.setAttribute("aria-busy", String(busy)); });
+    const mv = useModel((s, p, now) => model({ ...s, ...viewOf(v.data(), n) }, p, now), props);
+    const title = () => { const c = page.state.cur.chat; return (c && c.title) || "#" + n; };
+    return html`<${Loading} fallback=${() => draw({ open: true, n, epic: false, title: title(), loading: true, down: false })}>${() => draw(mv())}<//>`;
+  };
+  return html`${() => { const n = which(); return untrack(() => (n ? one(n) : html`${() => draw(m())}`)); }}`;
 });

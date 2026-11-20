@@ -1,12 +1,11 @@
 // Draws the list: a table whose column heads sort it; a row opens. Closed,
 // it keeps what it last showed, as the dialog closes over it.
 import { createEffect, html } from "./kit/vendor/solid.js";
-import { view } from "./kit/parts.js";
-import { part, press, skeleton, useModel } from "./obeya-parts.render.js";
+import { part, press, skeleton, useModel, viewOn } from "./obeya-parts.render.js";
 import { DOWN } from "./obeya-text.js";
 import { model } from "./obeya-list.model.js";
 
-export const mount = view((props, ctx) => {
+export const mount = viewOn((props, ctx) => {
   const { emit } = ctx;
   const all = useModel(model, props);
   const m = part((prev) => (all().open || !prev ? /** @type {any} */ (all()) : prev));

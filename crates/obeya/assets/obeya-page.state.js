@@ -1,27 +1,99 @@
 // The person's state as the page knows it, one tehas kit page store
-// (kit/state.js): what /state and the live stream said, what is open, and
-// which presses are on their way. Islands read it reactively; only the
-// page's controller writes it, through `patch`. Writes land together on the
-// next microtask, so a press can show it is busy on the very button pressed
-// before anything is drawn again.
+// (kit/state.js): what /state and the live stream said, and what is open.
+// The factory's tickets, its releases and a ticket's view are not here:
+// they are the kit's feeds (obeya-data.render.js). Islands read the store
+// reactively; it is written only through its actions, by the page's
+// controller and by the live stream.
 import { pageStore } from "./kit/state.js";
 
-/** @typedef {import("./obeya-store.js").State} State */
+/** @typedef {import("./obeya-store.js").Person} State */
+/** @typedef {import("./obeya-store.js").Chat} Chat */
 
 /** The state before /state is read. @returns {State} */
 export const blank = () => ({
   login: "", factory: "", base: "", version: "", attachments: false, canFile: true,
   phase: "loading", error: "", skew: 0, chats: [], pins: [], anchors: { tasks: false, milestones: false }, recent: [], needs: [], commands: [],
-  tickets: null, readable: true, down: false, releases: null, releasesError: "",
   cur: { cid: null, n: null, chat: null, lines: [], missing: false, loading: false, found: null },
-  view: null, mega: null, tab: "chats", sheet: null, list: null, listQ: "", listHits: null, q: "", hits: null, searching: false, folded: false,
-  busy: {}, uploads: [], prefill: null,
+  mega: null, tab: "chats", sheet: null, list: null, listQ: "", listHits: null, q: "", hits: null, searching: false, folded: false,
+  uploads: [], prefill: null,
 });
+
+/** @param {Chat[]} cs */
+const sortChats = (cs) => [...cs].sort((a, b) => b.at - a.at);
+
+/**
+ * A chat as the server last said it, into the list, the pins and the chat
+ * in view. @param {State} d @param {Chat} c
+ */
+function upsert(d, c) {
+  d.chats = sortChats(d.chats.filter((x) => x.cid !== c.cid).concat([c]));
+  d.pins = c.pinned ? (d.pins.includes(c.cid) ? d.pins : d.pins.concat([c.cid])) : d.pins.filter((p) => p !== c.cid);
+  if (d.cur.cid === c.cid) d.cur = { ...d.cur, chat: c };
+}
 
 export const usePage = pageStore("obeya-page", {
   state: blank,
   actions: (set) => ({
     /** Replaces the named top-level parts of the state. @param {Partial<State>} p */
     patch(p) { set((d) => { Object.assign(d, p); }); },
+    /** Merges `p` into what is open. @param {Partial<State["cur"]>} p */
+    cur(p) { set((d) => { d.cur = { ...d.cur, ...p }; }); },
+    /** A line of the chat in view, in place of the one with its number or after the last. @param {import("./obeya-store.js").Line} l */
+    line(l) {
+      set((d) => {
+        const lines = d.cur.lines, i = lines.findIndex((x) => x.seq === l.seq);
+        d.cur = { ...d.cur, lines: i >= 0 ? lines.map((x, k) => (k === i ? l : x)) : lines.concat([l]) };
+      });
+    },
+    /** A chat's version, as the server's last answer about it gave it. @param {string} cid @param {number} version */
+    version(cid, version) {
+      set((d) => {
+        const c = d.chats.find((x) => x.cid === cid);
+        if (c) upsert(d, { ...c, version });
+      });
+    },
+    /** A file of the box's tray, added, uploaded (with its id) or taken out. @param {{ key: string, name?: string, size?: number, id?: string | null }} u @param {boolean} [out] */
+    upload(u, out) {
+      set((d) => {
+        const here = d.uploads.some((x) => x.key === u.key);
+        d.uploads = out ? d.uploads.filter((x) => x.key !== u.key) : here ? d.uploads.map((x) => (x.key === u.key ? { ...x, ...u } : x)) : d.uploads.concat([{ id: null, ...u }]);
+      });
+    },
+    /** What /state said. @param {any} b */
+    took(b) {
+      set((d) => {
+        Object.assign(d, { login: b.login, canFile: b.canFile !== false, attachments: !!b.attachments, chats: sortChats(b.chats || []), pins: b.pins || [],
+          anchors: b.anchors || d.anchors, recent: b.recent || [], needs: b.needs || [], commands: b.commands || [], phase: "ready" });
+      });
+    },
+    /** A chat as the server says it now. @param {Chat} c */
+    chat(c) { set((d) => { upsert(d, c); }); },
+    /** A chat removed here or in another window. @param {string} cid */
+    gone(cid) {
+      set((d) => {
+        d.chats = d.chats.filter((c) => c.cid !== cid);
+        d.pins = d.pins.filter((p) => p !== cid);
+        d.needs = d.needs.filter((x) => x.cid !== cid);
+      });
+    },
+    /**
+     * What the live stream says that is the person's state: the clock, a
+     * chat, a line in the chat in view, a chat gone, what needs them.
+     * @param {{ data: any }} event
+     */
+    live({ data: e }) {
+      set((d) => {
+        if (e.kind === "hello" && typeof e.at === "number") d.skew = e.at - Date.now();
+        else if (e.kind === "chat") upsert(d, e.chat);
+        else if (e.kind === "line" && e.cid === d.cur.cid) {
+          const l = e.line, lines = d.cur.lines, i = lines.findIndex((x) => x.seq === l.seq);
+          d.cur = { ...d.cur, lines: i >= 0 ? lines.map((x, k) => (k === i ? l : x)) : lines.concat([l]) };
+        } else if (e.kind === "gone") {
+          d.chats = d.chats.filter((c) => c.cid !== e.cid);
+          d.pins = d.pins.filter((p) => p !== e.cid);
+          d.needs = d.needs.filter((x) => x.cid !== e.cid);
+        } else if (e.kind === "needs") d.needs = e.needs || [];
+      });
+    },
   }),
 });

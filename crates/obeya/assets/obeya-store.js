@@ -1,6 +1,7 @@
-// The shape of the person's state as the page knows it, and the lookups the
-// models make in it. Pure: the state itself is a page store,
-// obeya-page.state.js.
+// The shape of what the models take, and the lookups they make in it. Pure:
+// the person's state is a page store (obeya-page.state.js), the factory's
+// tickets and releases are feeds (obeya-data.render.js), and the islands
+// put them together (obeya-parts.render.js).
 
 /**
  * @typedef {{ cid: string, helper: string, title: string | null, kind: string, ticket: number | null,
@@ -19,13 +20,14 @@
  *   phase: string, error: string, skew: number,
  *   chats: Chat[], pins: string[], anchors: { tasks: boolean, milestones: boolean },
  *   recent: { n: number, at: number }[], needs: any[], commands: any[],
- *   tickets: Ticket[] | null, readable: boolean, down: boolean, releases: any, releasesError?: string,
- *   cur: Open, view: any, mega: string | null, tab: string,
+ *   tickets: Ticket[] | null, readable: boolean, releases: any, releasesError?: string, view?: any, down?: boolean,
+ *   cur: Open, mega: string | null, tab: string,
  *   sheet: { kind: string, plan?: any, want?: boolean, save?: string } | null,
  *   list: import("./obeya-route.js").ListRoute | null, listQ: string, listHits: any,
  *   q: string, hits: any, searching: boolean, folded: boolean,
  *   busy: Record<string, boolean>, uploads: any[], prefill?: { text: string, k: number } | null
  * }} State
+ * @typedef {Omit<State, "busy" | "tickets" | "readable" | "releases" | "releasesError" | "view" | "down">} Person
  */
 
 /** One ticket by number, from the tickets as last read. @param {State} s @param {number | null | undefined} n */

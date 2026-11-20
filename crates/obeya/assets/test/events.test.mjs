@@ -35,7 +35,7 @@ function heard(f) {
 }
 
 test("every event an island says is heard", () => {
-  const page = heard("obeya-page.js"), acts = heard("obeya-acts.js"), lost = [];
+  const page = heard("obeya-page.js"), acts = heard("obeya-acts.render.js"), lost = [];
   for (const e of said()) {
     const first = FIRST.includes(e.split(":")[0]);
     if (first ? !page.has(e) : !page.has(e) && !acts.has(e)) lost.push(e);
@@ -44,6 +44,6 @@ test("every event an island says is heard", () => {
 });
 
 test("nothing is heard that no island says", () => {
-  const s = said(), extra = [...heard("obeya-page.js"), ...heard("obeya-acts.js")].filter((e) => !s.has(e));
+  const s = said(), extra = [...heard("obeya-page.js"), ...heard("obeya-acts.render.js")].filter((e) => !s.has(e));
   assert.deepEqual(extra, []);
 });

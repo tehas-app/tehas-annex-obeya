@@ -1,14 +1,13 @@
 // Draws the account menu, a native popover. The page draws its button,
 // which stays the node the page put there.
 import { createSignal, html } from "./kit/vendor/solid.js";
-import { view } from "./kit/parts.js";
-import { ICON, icon, useModel } from "./obeya-parts.render.js";
+import { ICON, icon, useModel, viewOn } from "./obeya-parts.render.js";
 import { model } from "./obeya-account.model.js";
 
 const BYE = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3H3.5v10H6M10 5l3 3-3 3M13 8H6.5" stroke="currentColor" stroke-width="1.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 const SLASH = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5 12.5 11 3.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>';
 
-export const mount = view((props, ctx) => {
+export const mount = viewOn((props, ctx) => {
   const { emit } = ctx;
   const m = useModel(model, props);
   const user = ctx.first.filter((n) => n instanceof Element && n.id === "obeya-user");

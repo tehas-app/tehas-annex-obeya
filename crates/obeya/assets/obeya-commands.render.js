@@ -1,11 +1,10 @@
 // Draws the Commands view: each command, and a form for a new one.
 import { html } from "./kit/vendor/solid.js";
-import { view } from "./kit/parts.js";
-import { foot, head, press, pressing, useModel } from "./obeya-parts.render.js";
+import { foot, head, press, pressing, useModel, viewOn } from "./obeya-parts.render.js";
 import { busy } from "./obeya-kit.js";
 import { model } from "./obeya-commands.model.js";
 
-export const mount = view((props, ctx) => {
+export const mount = viewOn((props, ctx) => {
   const { emit } = ctx;
   const m = useModel(model, props);
   const close = () => emit("close");
