@@ -38,9 +38,14 @@ export const usePage = pageStore("obeya-page", {
     patch(p) { set((d) => { Object.assign(d, p); }); },
     /** Merges `p` into what is open. @param {Partial<State["cur"]>} p */
     cur(p) { set((d) => { d.cur = { ...d.cur, ...p }; }); },
-    /** A line of the chat in view, in place of the one with its number or after the last. @param {import("./obeya-store.js").Line} l */
-    line(l) {
+    /**
+     * A line of chat `cid`, in place of the one with its number or after
+     * the last, when that chat is still the one in view.
+     * @param {string} cid @param {import("./obeya-store.js").Line} l
+     */
+    line(cid, l) {
       set((d) => {
+        if (d.cur.cid !== cid) return;
         const lines = d.cur.lines, i = lines.findIndex((x) => x.seq === l.seq);
         d.cur = { ...d.cur, lines: i >= 0 ? lines.map((x, k) => (k === i ? l : x)) : lines.concat([l]) };
       });

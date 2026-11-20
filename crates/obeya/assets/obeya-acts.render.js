@@ -135,7 +135,7 @@ const sending = action(function* (/** @type {Page} */ P, /** @type {string} */ t
   for (let i = 0; i < 2; i++) {
     const a = yield P.call("POST", P.api + "/chats/" + c.cid + "/say", { text, files, version });
     if (a.status === 202 || a.status === 200) {
-      if (a.body.line) page().actions.line(a.body.line);
+      if (a.body.line) page().actions.line(c.cid, a.body.line);
       if (a.body.version) page().actions.version(c.cid, a.body.version);
       return;
     }

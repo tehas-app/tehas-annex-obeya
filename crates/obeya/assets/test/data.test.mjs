@@ -9,6 +9,7 @@ globalThis.document = /** @type {any} */ ({ createTreeWalker: () => ({}), create
 
 const { again, each, person, tickets } = await import("../obeya-data.render.js");
 const { resetPage } = await import("../kit/state.js");
+const { usePage } = await import("../obeya-page.state.js");
 const { DOWN } = await import("../obeya-text.js");
 
 /** @type {Record<string, (init: any) => Response | Promise<Response>>} */
@@ -87,4 +88,16 @@ test("a status that is not 2xx is shown in place for tickets, never thrown", asy
   const t = tickets();
   await settle();
   assert.deepEqual(t.data(), { down: true, error: "Your account cannot read this factory's repository." });
+});
+
+test("the server's line of a send goes only into the chat it was sent in", async () => {
+  const p = usePage();
+  p.actions.cur({ cid: "b", lines: [] });
+  await settle(1);
+  p.actions.line("a", { seq: 3, at: 0, who: "person", text: "hi" });
+  await settle(1);
+  assert.deepEqual(p.state.cur.lines, []);
+  p.actions.line("b", { seq: 3, at: 0, who: "person", text: "hi" });
+  await settle(1);
+  assert.equal(p.state.cur.lines.length, 1);
 });
