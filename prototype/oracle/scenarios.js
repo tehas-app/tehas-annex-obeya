@@ -845,6 +845,8 @@ scenario("search: tickets and one's own chats, by meaning too", async (p, check)
   const hits = await p.search("slow");
   check("finds by meaning, marked related", hits.some((h) => /Faster first load/.test(h.textContent) && /related/.test(h.textContent)));
   check("no false match inside a word", !hits.some((h) => /reload/.test(h.textContent)));
+  const byPull = await p.search("470");
+  check("a pull request's number finds its ticket", byPull.length === 1 && /#440/.test(byPull[0].textContent) && /pull request #470/.test(byPull[0].textContent));
   const both = await p.search("dark"), heads = p.all("#obeya-results .obeya-res-head").map((h) => h.textContent);
   check("one's own chats list above the tickets", heads.length === 2 && /^In your chats/.test(heads[0]) && /^Tickets/.test(heads[1])
     && both.length > 1 && !both[0].querySelector(".obeya-num") && !!both[both.length - 1].querySelector(".obeya-num"));

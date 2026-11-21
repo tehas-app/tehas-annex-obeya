@@ -400,7 +400,8 @@ fn search_finds_words_first_then_meaning() {
         found,
         vec![decide::Found {
             n: 457,
-            related: true
+            related: true,
+            pull: None
         }]
     );
     let found = decide::search_tickets("limit", &list);
@@ -408,7 +409,8 @@ fn search_finds_words_first_then_meaning() {
         found[0],
         decide::Found {
             n: 418,
-            related: false
+            related: false,
+            pull: None
         }
     );
     assert!(found.iter().any(|f| f.n == 415 && !f.related));
@@ -417,8 +419,26 @@ fn search_finds_words_first_then_meaning() {
         decide::search_tickets("#43", &list),
         vec![decide::Found {
             n: 431,
-            related: false
+            related: false,
+            pull: None
         }]
+    );
+    let mut by_pull = list.clone();
+    by_pull[0].pulls = vec![38];
+    assert_eq!(
+        decide::search_tickets("38", &by_pull),
+        vec![decide::Found {
+            n: by_pull[0].n,
+            related: false,
+            pull: Some(38)
+        }],
+        "a pull request's number finds its ticket"
+    );
+    assert!(
+        decide::search_tickets("3", &by_pull)
+            .iter()
+            .all(|f| f.pull.is_none()),
+        "a pull request matches whole"
     );
     assert!(decide::exact_only("#431"));
     assert!(decide::exact_only("k7m2q9x4a"));

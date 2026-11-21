@@ -150,6 +150,9 @@ pub struct Ticket {
     /// The issue's labels, as the tracker has them, for its logbook.
     #[serde(default)]
     pub labels: Vec<String>,
+    /// Its open pull requests, so a search by one's number finds it.
+    #[serde(default)]
+    pub pulls: Vec<u64>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -274,6 +277,7 @@ pub fn tickets_from(
             asked: r.asked,
             try_it: try_it(r.preview.as_ref()),
             labels: r.labels,
+            pulls: r.pulls,
             title: r.title,
             url: r.url.unwrap_or_default(),
             author: r.author.unwrap_or_default().to_lowercase(),
@@ -1291,6 +1295,9 @@ pub fn definition(arg: &str) -> Option<(&str, &str)> {
 pub struct Found {
     pub n: u64,
     pub related: bool,
+    /// The pull request whose number was asked, when the ticket was found
+    /// by it.
+    pub pull: Option<u64>,
 }
 
 /// Whether `words` are a ticket number or a chat id, which match exactly
@@ -1309,15 +1316,20 @@ fn starts_word(text: &str, word: &str) -> bool {
     })
 }
 
-/// The tickets a search finds: those whose title holds the words or whose
-/// number is asked, then those whose title holds a related word at a
-/// word's start, marked related.
+/// The tickets a search finds: those whose title holds the words, whose
+/// number starts with the one asked, or whose pull request is the one
+/// asked, then those whose title holds a related word at a word's start,
+/// marked related.
 pub fn search_tickets(words: &str, tickets: &[Ticket]) -> Vec<Found> {
     let q = words.trim().to_lowercase();
     if q.is_empty() {
         return Vec::new();
     }
     let number = q.trim_start_matches('#');
+    let asked: Option<u64> = number
+        .parse()
+        .ok()
+        .filter(|_| number.bytes().all(|b| b.is_ascii_digit()));
     let near: Vec<String> = if exact_only(&q) {
         Vec::new()
     } else {
@@ -1327,17 +1339,21 @@ pub fn search_tickets(words: &str, tickets: &[Ticket]) -> Vec<Found> {
     let mut close = Vec::new();
     for t in tickets {
         let title = t.title.to_lowercase();
+        let pull = asked.filter(|a| t.pulls.contains(a));
         let hit = title.contains(&q)
-            || (number.bytes().all(|b| b.is_ascii_digit()) && t.n.to_string().starts_with(number));
+            || (asked.is_some() && t.n.to_string().starts_with(number))
+            || pull.is_some();
         if hit {
             exact.push(Found {
                 n: t.n,
                 related: false,
+                pull,
             });
         } else if near.iter().any(|w| starts_word(&title, w)) {
             close.push(Found {
                 n: t.n,
                 related: true,
+                pull: None,
             });
         }
     }

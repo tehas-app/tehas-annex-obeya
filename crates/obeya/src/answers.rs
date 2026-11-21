@@ -111,6 +111,9 @@ pub struct Row {
     #[serde(deserialize_with = "present")]
     pub release: Option<String>,
     pub labels: Vec<String>,
+    /// Its open pull requests. An industry before them sends none.
+    #[serde(default)]
+    pub pulls: Vec<u64>,
     pub urgent: bool,
     pub pinned: bool,
     pub asked: bool,

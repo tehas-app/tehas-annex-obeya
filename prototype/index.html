@@ -2091,6 +2091,8 @@ const REPO = "https://github.com/acme/acme-web/issues/";
 // a pull request has one. Sample values. A ticket ready to merge offers it
 // as "Try it" only while it is "serving", the factory's own word, and the
 // address is the one reported, never one made from a pattern.
+// Each one's open pull request, so a search by its number finds the ticket.
+const PULLS = { 424: [454], 435: [465], 440: [470] };
 const PREVIEWS = {
   424: { url: "https://uat-454.acme.tehas/", state: "serving" },
   435: { url: "https://uat-465.acme.tehas/", state: "serving" },
@@ -4155,11 +4157,12 @@ function meaningOf(word) {
 }
 function searchAll(word) {
   const epics = [], msgs = [];
-  const near = /^#?\d+$/.test(word) ? [] : meaningOf(word);
+  const number = /^#?\d+$/.test(word), near = number ? [] : meaningOf(word);
   const related = (t) => near.find((x) => new RegExp("(^|[^a-z])" + x).test(t));
   for (const k of Object.keys(TICKETS)) {
     const t = TICKETS[k][0].toLowerCase();
-    if (t.includes(word) || ("#" + k).includes(word)) epics.push({ n: +k, rel: epicOf(k)[1] });
+    const pull = number ? (PULLS[k] || []).find((x) => String(x) === word.replace("#", "")) : undefined;
+    if (t.includes(word) || ("#" + k).includes(word) || pull) epics.push({ n: +k, rel: epicOf(k)[1], pull });
     else { const r = related(t); if (r) epics.push({ n: +k, rel: epicOf(k)[1], near: r }); }
   }
   for (const c of listed()) {
@@ -4206,7 +4209,7 @@ function drawSearch() {
       const hit = epics.find((x) => x.n === n);
       const snip = el("span", "obeya-snip"); snip.append(el("span", "obeya-num", "#" + n), marked(TICKETS[n][0], hit.near || word));
       if (hit.near) snip.append(el("span", "obeya-near-tag", "related"));
-      res.append(hitRow(rel + " \u00b7 " + words(st), clsOfStage(st), snip, () => { q.value = ""; drawSearch(); pick({ n, title: TICKETS[n][0] }); }));
+      res.append(hitRow(rel + " \u00b7 " + words(st) + (hit.pull ? " \u00b7 pull request #" + hit.pull : ""), clsOfStage(st), snip, () => { q.value = ""; drawSearch(); pick({ n, title: TICKETS[n][0] }); }));
     }
     if (epics.length > SHOWN) allButton(res, epics.length, () => searchList(q.value.trim(), "tickets"));
   }

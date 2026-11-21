@@ -1272,7 +1272,7 @@ fn search(app: &Arc<App>, who: &Who, f: &str, q: Option<&str>) -> R {
             let t = tickets.iter().find(|t| t.n == h.n)?;
             Some(
                 json!({"kind": "ticket", "n": t.n, "title": t.title, "stage": t.stage,
-                        "release": t.release, "related": h.related}),
+                        "release": t.release, "related": h.related, "pull": h.pull}),
             )
         })
         .collect();

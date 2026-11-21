@@ -181,7 +181,7 @@
 # the board by 3057, and the island board by 3057.
 library solid 123689
 page obeya 176158 56374
-total obeya 308860 95599
+total obeya 308908 95599
 lazy account 4145
 lazy acts 24727
 lazy board 35703
@@ -189,12 +189,12 @@ lazy columns 8828
 lazy commands 5058
 lazy dock 9928
 lazy draft 5295
-lazy list 15759
+lazy list 15807
 lazy log 11798
 lazy mega 15206
 lazy preview 3024
 lazy prioritize 3241
-lazy search 7885
+lazy search 7933
 lazy signin 5062
 lazy ticket 25100
 island account 2601
@@ -206,7 +206,7 @@ island dock 3175
 island list 10469
 island log 7663
 island mega 9376
-island search 5117
+island search 5165
 island side 7612
 island ticket 17138
 island topbar 3635

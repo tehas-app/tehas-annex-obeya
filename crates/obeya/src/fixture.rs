@@ -349,8 +349,18 @@ impl State {
             "hold": null, "waits": [], "epic": epic, "isEpic": i.epic, "parts": i.parts,
             "release": release, "queue": null, "place": null, "labels": labels,
             "urgent": decide::urgent(kind, &labels_owned), "pinned": false, "asked": n == ASKED && self.asking,
-            "preview": Self::preview(n, i),
+            "pulls": Self::pulls(n, i), "preview": Self::preview(n, i),
         })
+    }
+
+    /// The open pull requests of ticket `n`: those with a preview, as the
+    /// prototype's `PULLS` numbers them.
+    fn pulls(n: u64, i: &Item) -> Vec<u64> {
+        if PREVIEWS.iter().any(|(k, _)| *k == n) && i.state != "ship" {
+            vec![n + 30]
+        } else {
+            Vec::new()
+        }
     }
 
     fn tickets(&self) -> Value {
