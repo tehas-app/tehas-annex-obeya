@@ -343,6 +343,7 @@ pattern = '^\s*pub(\s*\([^)]*\))?\s+(async\s+)?(fn|struct|enum|trait|const|stati
 files = ["crates/obeya/src/**/*.rs"]
 comment = "//"
 top = 8
+why = "Counts pub(crate) and pub(super) too, since #46: a crate-wide item is surface between modules, and O7's crates turn it into a crate's surface."
 
 [[report]]
 id = "page-exports"

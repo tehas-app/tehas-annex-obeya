@@ -245,6 +245,44 @@ class Base(unittest.TestCase):
         self.assertIn("routes (R1): pattern changed from the base without a new why", out)
         self.assertIn("| `routes` | R1 | 1 | 0 | 0 | rescoped |", out)
 
+    def test_a_removed_report_fails(self):
+        r = base_repo()
+        r.commit()
+        r.write("architecture.toml", config().split("[[report]]")[0])
+        code, out = r.run("--base", "main")
+        self.assertEqual(code, 1)
+        self.assertIn("pub (R5): the report is in the base and gone here", out)
+
+    def test_a_narrowed_report_needs_a_new_why(self):
+        r = base_repo()
+        r.commit()
+        r.write("architecture.toml", config().replace("pattern = '^pub '", "pattern = '^pub fn '"))
+        code, out = r.run("--base", "main")
+        self.assertEqual(code, 1)
+        self.assertIn("pub (R5): pattern changed from the base without a new why", out)
+
+    def test_a_lowered_top_needs_a_new_why(self):
+        r = base_repo()
+        r.commit()
+        r.write("architecture.toml", config().replace('files = ["src/**"]\n', 'files = ["src/**"]\ntop = 3\n'))
+        code, out = r.run("--base", "main")
+        self.assertEqual(code, 1)
+        self.assertIn("pub (R5): top changed from the base without a new why", out)
+
+    def test_a_rescoped_report_with_a_why_holds(self):
+        r = base_repo()
+        r.commit()
+        r.write("architecture.toml", config().replace("pattern = '^pub '", "pattern = '^pub fn '") + 'why = "functions only, as the types are counted elsewhere"\n')
+        code, out = r.run("--base", "main")
+        self.assertEqual(code, 0, out)
+
+    def test_a_report_top_written_at_its_default_is_not_a_change(self):
+        r = base_repo()
+        r.commit()
+        r.write("architecture.toml", config() + "top = 10\n")
+        code, out = r.run("--base", "main")
+        self.assertEqual(code, 0, out)
+
     def test_a_key_written_at_its_default_is_not_a_change(self):
         r = base_repo()
         r.commit()
