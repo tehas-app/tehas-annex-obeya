@@ -5,7 +5,7 @@ import { model as list } from "../obeya-list.model.js";
 import { model as search, mark } from "../obeya-search.model.js";
 import { model as composer, suggest } from "../obeya-composer.model.js";
 import { model as chat, presses, progress, stages } from "../obeya-chat.model.js";
-import { dropOf, landing, model as board } from "../obeya-board.model.js";
+import { dropOf, landing, model as board, refuses } from "../obeya-board.model.js";
 import { model as mega } from "../obeya-mega.model.js";
 import { model as topbar } from "../obeya-topbar.model.js";
 import { model as ticket } from "../obeya-ticket.model.js";
@@ -13,6 +13,7 @@ import { model as dock } from "../obeya-dock.model.js";
 import { model as commands } from "../obeya-commands.model.js";
 import { logOf, model as logbook } from "../obeya-log.model.js";
 import { fold, width } from "../obeya-columns.js";
+import { planOf, planSaid } from "../obeya-text.js";
 
 const NOW = 1_800_000_000_000, H = 3600e3;
 const T = (n, title, stage, more = {}) => ({ n, title, url: "https://t.test/" + n, author: "bea", stage, kind: "", says: "", urgent: false, frozen: stage === "plan" || stage === "build", pinned: false, epic: null, isEpic: false, parts: [], release: "next", hold: null, asked: false, ...more });
@@ -413,6 +414,44 @@ test("presses under the box: an epic's own, none for a new ticket's chat", () =>
   const busy = { ...releases, slots: releases.slots.map((x) => (x.slot === "next" ? { ...x, units: [x.units[1], { ...x.units[0], frozen: true }, x.units[2]] } : x)) };
   assert.deepEqual([presses(epic({ releases: busy })).release, presses(epic({ releases: busy })).front, presses(epic({ releases: busy })).frozen], ["next", 0, true]);
   assert.equal(presses(state({ cur: { cid: "c2", n: null, chat: C("c2", "New", "wizard", null), lines: [], missing: false, loading: false, found: null } })), null);
+});
+
+test("an epic never goes into the current release; a ticket on its own does (D6)", () => {
+  const epic = (more = {}) => state({ cur: { cid: "dk4m6de2h", n: 421, chat: C("dk4m6de2h", "Dark mode", "epic", 421), lines: [], missing: false, loading: false, found: null }, ...more });
+  assert.deepEqual(presses(epic()).releases.map((/** @type {any} */ r) => r.slot), ["next", "backlog"]);
+  // One already in current keeps it, to move within it or out.
+  const there = { ...releases, slots: releases.slots.map((x) => (x.slot === "current" ? { ...x, units: [...x.units, releases.slots[1].units[0]] } : x.slot === "next" ? { ...x, units: x.units.slice(1) } : x)) };
+  assert.deepEqual(presses(epic({ releases: there })).releases.map((/** @type {any} */ r) => r.slot), ["current", "next", "backlog"]);
+  const b = board(state({ sheet: { kind: "milestones", plan: null } }));
+  assert.deepEqual(b.cols.map((/** @type {any} */ c) => c.epicReleases.map((/** @type {any} */ r) => r.slot).join(" ")), ["current next backlog", "next backlog", "next backlog"]);
+  assert.deepEqual(b.releases.map((/** @type {any} */ r) => r.slot), ["current", "next", "backlog"]);
+  assert.equal(b.patchesOnly, "The current release takes bugs and chores only.");
+  // Held over current, an epic has no drop; a ticket on its own has.
+  assert.equal(refuses(b, "e421", "current"), true);
+  assert.equal(dropOf(b, "e421", { slot: "current", before: 0 }), null);
+  assert.equal(refuses(b, "e421", "backlog"), false);
+  assert.deepEqual(dropOf(b, "t457", { slot: "current", before: 0 }), { pin: { issue: 457 }, to: "current", at: 0 });
+  const inCur = board(state({ releases: there, sheet: { kind: "milestones", plan: null } }));
+  assert.equal(refuses(inCur, "e421", "current"), false);
+});
+
+test("an epic's Ask for a plan: its tickets not started, and why the others are left out (D7)", () => {
+  const of = (/** @type {any[]} */ ts) => (/** @type {number} */ k) => ts.find((t) => t.n === k) || null;
+  const parts = [T(1, "a", "queue"), T(2, "b", "queue", { hold: { reason: "x" } }), T(3, "c", "queue", { frozen: true }), T(4, "d", "build"), T(5, "e", "ship"), T(6, "f", "ship"), T(7, "g", "queue")];
+  const p = planOf({ n: 9, parts: [7, 1, 2, 3, 4, 5, 6, 8] }, of(parts));
+  assert.deepEqual(p.parts, [7, 1], "in the epic's order");
+  assert.equal(p.left, "1 is already further along, 2 are finished, 1 is on hold and 1 is frozen while the epic is worked on");
+  assert.equal(p.why, null);
+  assert.equal(planSaid(9, 2, p.left, []), "Asked for a plan for 2 tickets of epic #9. " + p.left + ".");
+  assert.equal(planSaid(9, 1, "", [{ n: 7, why: "It is held. Release it first." }]), "Asked for a plan for 1 ticket of epic #9. #7 was refused: It is held. Release it first.");
+  assert.equal(planSaid(9, 0, "", [{ n: 7, why: "No." }]), "No plan was asked for on epic #9. #7 was refused: No.");
+  assert.equal(planOf({ n: 9, parts: [4, 5] }, of(parts)).why, "No ticket of epic #9 waits for a plan: 1 is already further along and 1 is finished.");
+  assert.equal(planOf({ n: 9, parts: [] }, of(parts)).why, "Epic #9 has no tickets yet.");
+  // Under the box: off with its reason when nothing qualifies, busy while it asks.
+  const epic = (more = {}) => state({ cur: { cid: "dk4m6de2h", n: 421, chat: C("dk4m6de2h", "Dark mode", "epic", 421), lines: [], missing: false, loading: false, found: null }, ...more });
+  assert.deepEqual(presses(epic()).plan, { parts: [], left: "2 are already further along", why: "No ticket of epic #421 waits for a plan: 2 are already further along.", busy: false });
+  const queued = tickets.map((t) => (t.n === 424 ? { ...t, stage: "queue", frozen: false } : t));
+  assert.deepEqual([presses(epic({ tickets: queued, busy: { "epicplan:421": true } })).plan.parts, presses(epic({ tickets: queued, busy: { "epicplan:421": true } })).plan.busy], [[424], true]);
 });
 
 test("chat: the head's title leads with the ticket's id, and its corner has Prioritize and the logbook's press", () => {

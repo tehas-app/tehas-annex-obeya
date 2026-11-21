@@ -1018,6 +1018,20 @@ pub fn frozen_refuses(kind: &str) -> bool {
     matches!(kind, "hold" | "release")
 }
 
+/// Why a move to release slot `to` is refused, in industry's words, or
+/// None (D6): an epic never goes into the current release, which takes
+/// patches only. `epic` is the epic that moves, a ticket of an epic moving
+/// it whole, and `from` the slot it is in now: one already in current may
+/// still move within it or out.
+pub fn epic_refused(epic: Option<u64>, from: Option<&str>, to: &str) -> Option<String> {
+    let e = epic?;
+    (to == "current" && from != Some("current")).then(|| {
+        format!(
+            "Epic #{e} goes to the next release or later: the current release takes bugs and chores only."
+        )
+    })
+}
+
 // ------------------------------------------------- a point in the text
 
 /// The press that adds a point agreed in a chat to a ticket's text.

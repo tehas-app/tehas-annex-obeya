@@ -11,7 +11,7 @@ import { action } from "./kit/vendor/solid.js";
 import { button, el } from "./obeya-kit.js";
 import { again, presses, releases, said, shown, tickets, view } from "./obeya-data.render.js";
 import { usePage } from "./obeya-page.state.js";
-import { chatTitle, minor, ordinal, stageName } from "./obeya-text.js";
+import { chatTitle, minor, ordinal, planOf, planSaid, stageName } from "./obeya-text.js";
 import { note } from "./obeya-change.js";
 
 /**
@@ -320,6 +320,35 @@ export async function act(P, n, action) {
   if (a.status !== 200) return P.toast(said(a));
   P.closeSheet();
   if (P.S().cur.n !== n) P.openTicket(n);
+}
+
+/**
+ * Industry's plan for each ticket of epic `n` not started, one at a time in
+ * the epic's order (D7). Its press is busy until the last answer.
+ */
+const planning = action(function* (/** @type {Page} */ P, /** @type {number} */ n, /** @type {number[]} */ parts) {
+  mark("epicplan:" + n);
+  /** @type {{ n: number, why: string }[]} */
+  const refused = [];
+  let asked = 0;
+  for (const k of parts) {
+    pressed(P, "t:" + k);
+    const a = yield P.call("POST", P.api + "/t/" + k + "/act", { kind: "plan" });
+    if (a.status === 200) asked++;
+    else refused.push({ n: k, why: said(a) });
+  }
+  tickets().refresh();
+  return { asked, refused };
+});
+
+/** An epic's Ask for a plan: says how many were asked, and why the others were not. @param {Page} P @param {number} n */
+export async function planEpic(P, n) {
+  const t = P.ticketNow(n);
+  if (!t) return;
+  const plan = planOf(t, (k) => P.ticketNow(k));
+  if (!plan.parts.length) return P.toast(plan.why);
+  const r = await planning(P, n, plan.parts);
+  P.toast(planSaid(n, r.asked, plan.left, r.refused));
 }
 
 /** A choice in a line; where it leads opens. @param {Page} P @param {any} x */

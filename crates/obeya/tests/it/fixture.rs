@@ -593,3 +593,76 @@ async fn the_millwrights_ask_holds_a_logbook_entry_until_it_is_the_answer() {
         .await;
     assert_eq!(status, 409);
 }
+
+#[tokio::test]
+async fn an_epic_never_goes_into_the_current_release() {
+    let fx = Fx::new();
+    let refused = "Epic #415 goes to the next release or later: the current release takes bugs and chores only.";
+    // By the epic, or by one of its tickets, which moves it whole (D6).
+    for pin in [json!({"epic": 415}), json!({"issue": 419})] {
+        let (status, r) = fx
+            .call(
+                Method::POST,
+                &format!("{F}/releases/move"),
+                Some(json!({"pin": pin, "to": "current", "at": 0})),
+            )
+            .await;
+        assert_eq!(status, 409, "{r}");
+        assert_eq!(r["error"], refused);
+    }
+    let (_, board) = fx.call(Method::GET, &format!("{F}/releases"), None).await;
+    let current = board["slots"][0]["units"].as_array().unwrap();
+    assert!(current.iter().all(|u| u["pin"].get("epic").is_none()));
+    // Auto release never puts one there either.
+    let (_, plan) = fx
+        .call(Method::POST, &format!("{F}/releases/plan"), Some(json!({})))
+        .await;
+    for u in plan["plan"]["board"]["current"].as_array().unwrap() {
+        assert!(u["pin"].get("epic").is_none(), "{u}");
+    }
+    // A loose ticket goes in as a patch, and an epic still moves elsewhere.
+    let (status, r) = fx
+        .call(
+            Method::POST,
+            &format!("{F}/releases/move"),
+            Some(json!({"pin": {"issue": 455}, "to": "current", "at": 0})),
+        )
+        .await;
+    assert_eq!(status, 200, "{r}");
+    let (status, r) = fx
+        .call(
+            Method::POST,
+            &format!("{F}/releases/move"),
+            Some(json!({"pin": {"epic": 415}, "to": "backlog", "at": 0})),
+        )
+        .await;
+    assert_eq!(status, 200, "{r}");
+}
+
+#[tokio::test]
+async fn a_plan_is_asked_only_for_a_ticket_not_started() {
+    let fx = Fx::new();
+    let (status, r) = fx
+        .call(
+            Method::POST,
+            &format!("{F}/t/419/act"),
+            Some(json!({"kind": "plan"})),
+        )
+        .await;
+    assert_eq!(status, 200, "{r}");
+    for (n, why) in [
+        (416, "This ticket is done."),
+        (418, "A question waits for an answer first."),
+        (424, "Its change waits for a merge."),
+    ] {
+        let (status, r) = fx
+            .call(
+                Method::POST,
+                &format!("{F}/t/{n}/act"),
+                Some(json!({"kind": "plan"})),
+            )
+            .await;
+        assert_eq!(status, 409, "{n}: {r}");
+        assert_eq!(r["error"], why, "{n}");
+    }
+}

@@ -839,6 +839,9 @@ dialog.obeya-sheet.obeya-wide { width: calc(100vw - 32px); max-width: none; heig
 .obeya-bg-head > span:not(.obeya-bg-count):not(.obeya-epic-id) { font-size: 11px; color: var(--text-faint); }
 .obeya-bg-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
 .obeya-board-empty { padding: 18px; border: 1.5px dashed var(--line); border-radius: 12px; text-align: center; font-size: 13px; color: var(--text-faint); }
+/* Why an epic held over current has nowhere to land there (D6). */
+.obeya-board-why { margin: 0 4px 10px; padding: 8px 12px; border: 1.5px dashed var(--line); border-radius: 12px; font-size: 13px; color: var(--text-quiet); }
+.obeya-board-why[hidden] { display: none; }
 .obeya-board-none { padding: 18px; font-size: 14px; color: var(--text-faint); }
 .obeya-board-done { margin-top: 10px; padding: 0 4px; font-size: 12px; color: var(--text-faint); }
 .obeya-board-done summary { cursor: pointer; font-weight: 600; }
@@ -2004,6 +2007,27 @@ function askHold(n, c) {
   confirmDlg.showModal();
   why.focus();
 }
+// An epic's Ask for a plan (D7): its tickets not started, in the epic's
+// order, and why the others are left out. Not started is in line, not
+// frozen and not finished.
+function planOf(t) {
+  const c = { further: 0, finished: 0, frozen: 0 }, parts = [], all = t.parts || [];
+  for (const k of all) {
+    const st = TICKETS[k] && TICKETS[k][1];
+    if (!st) continue;
+    if (st === "ship") c.finished++;
+    else if (st !== "queue") c.further++;
+    else if (groupMembers(k).some(isFrozen)) c.frozen++;
+    else parts.push(k);
+  }
+  const be = (k, what) => (k ? [k + (k === 1 ? " is " : " are ") + what] : []);
+  const bits = [...be(c.further, "already further along"), ...be(c.finished, "finished"), ...be(c.frozen, "frozen while the epic is worked on")];
+  const left = bits.length < 2 ? bits.join("") : bits.slice(0, -1).join(", ") + " and " + bits[bits.length - 1];
+  return { parts, left, why: parts.length ? null : !all.length ? "Epic #" + t.n + " has no tickets yet." : "No ticket of epic #" + t.n + " waits for a plan" + (left ? ": " + left : "") + "." };
+}
+function planSaid(n, asked, left) {
+  return [asked ? "Asked for a plan for " + asked + (asked === 1 ? " ticket" : " tickets") + " of epic #" + n + "." : "No plan was asked for on epic #" + n + ".", left ? left + "." : ""].filter(Boolean).join(" ");
+}
 // An epic's own presses: Prioritize, the front of its release and its
 // release. An epic being worked on moves too; its work goes on (D4).
 function epicActions(t, c, row) {
@@ -2016,6 +2040,15 @@ function epicActions(t, c, row) {
   pb.innerHTML = PRIO; pb.append("Prioritize");
   pb.addEventListener("click", () => prioritize(t.n, true));
   row.append(pb);
+  // Ask for a plan asks for one for each ticket of the epic not started (D7).
+  const plan = planOf(t);
+  const ab = el("button", "obeya-btn", "Ask for a plan"); ab.type = "button";
+  if (plan.why) { ab.disabled = true; ab.title = plan.why; }
+  ab.addEventListener("click", () => busyThen(ab, null, LAG.mid * Math.max(1, plan.parts.length), () => {
+    toast(planSaid(t.n, plan.parts.length, plan.left));
+    drawPresses();
+  }));
+  row.append(ab);
   if (at > 0) {
     const b = el("button", "obeya-btn", "Move to the front"); b.type = "button";
     b.addEventListener("click", () => busyThen(b, null, LAG.mid, () => {
@@ -2026,7 +2059,7 @@ function epicActions(t, c, row) {
     row.append(b);
   }
   const sel = el("select", "obeya-t-rel"); sel.setAttribute("aria-label", "Release of epic #" + t.n);
-  RELEASES.forEach(({ name, when }, k) => { const o = el("option", null, name.split(" ")[0] + " (" + when + ")"); o.value = k; o.selected = k === ri; sel.append(o); });
+  RELEASES.forEach(({ name, when }, k) => { if (!epicTakes(k, ri)) return; const o = el("option", null, name.split(" ")[0] + " (" + when + ")"); o.value = k; o.selected = k === ri; sel.append(o); });
   sel.addEventListener("change", () => {
     const k = +sel.value;
     moveTicket(members[0], k, null);
@@ -3386,7 +3419,9 @@ function placed(n, ri, group) {
     : "#" + n + " is in " + rel + " now, " + ordinal(place) + " in line.");
 }
 function moveTicket(n, ri, before) {
-  const group = groupMembers(n);
+  const group = groupMembers(n), [inEpic] = epicOf(n);
+  // As industry refuses it (D6).
+  if (inEpic && !epicTakes(ri, relIndex(n))) return toast("Epic #" + inEpic.n + " goes to the next release or later: the current release takes bugs and chores only.");
   if (before != null && group.includes(+before)) return;
   for (const k of group) { const r = relIndex(k); if (r >= 0) ORDER[r].splice(ORDER[r].indexOf(k), 1); }
   const open = ORDER[ri].filter((k) => TICKETS[k][1] !== "ship"), done = ORDER[ri].filter((k) => TICKETS[k][1] === "ship");
@@ -3474,7 +3509,8 @@ function drawBoard() {
       gh.append(epicId(ep.n), el("b", null, ep.title), el("span", null, "ships as one" + (fin ? " \u00b7 " + fin + " of " + all + " finished" : "")), el("span", "obeya-bg-count", u.ns.length + (u.ns.length === 1 ? " ticket" : " tickets")));
       if (!proposal) {
         const es = el("select", "obeya-bc-rel obeya-bg-rel"); es.setAttribute("aria-label", "Release of epic #" + ep.n);
-        RELEASES.forEach(({ name }, k) => { const o = el("option", null, name.split(" ")[0]); o.value = k; o.selected = k === ri; es.append(o); });
+        // An epic never goes into current, which takes patches only, unless it is there (D6).
+        RELEASES.forEach(({ name }, k) => { if (!epicTakes(k, ri)) return; const o = el("option", null, name.split(" ")[0]); o.value = k; o.selected = k === ri; es.append(o); });
         es.addEventListener("click", (e) => { e.stopPropagation(); e.preventDefault(); });
         es.addEventListener("mousedown", (e) => e.stopPropagation());
         es.addEventListener("change", () => moveTicket(u.ns[0], +es.value, null));
@@ -3487,7 +3523,9 @@ function drawBoard() {
     });
     if (!open.length) list.append(el("li", "obeya-board-empty", "Drop a ticket here"));
     list.dataset.obeyaRi = ri;
-    col.append(top, bar, list);
+    col.append(top, bar);
+    if (ri === 0) { const why = el("p", "obeya-board-why", PATCHES_ONLY); why.setAttribute("role", "status"); why.hidden = true; col.append(why); }
+    col.append(list);
     // Finished tickets stay in sight, in the "almost done" green, under the open ones.
     if (done.length) {
       list.append(el("li", "obeya-board-sep", "Finished \u00b7 " + done.length));
@@ -3527,12 +3565,21 @@ const EPIC_OPEN = new Map();
 // and the ticket it goes before (null for the end). Whole units only: a
 // drop lands before a ticket on its own or before an epic's frame.
 let aim = null;
-const clearDrop = () => { for (const c of sheet.querySelectorAll(".obeya-drop-before, .obeya-drop-end")) c.classList.remove("obeya-drop-before", "obeya-drop-end"); };
+const clearDrop = () => {
+  for (const c of sheet.querySelectorAll(".obeya-drop-before, .obeya-drop-end")) c.classList.remove("obeya-drop-before", "obeya-drop-end");
+  for (const w of sheet.querySelectorAll(".obeya-board-why")) w.hidden = true;
+};
+// The current release takes patches only: an epic never goes there, unless
+// it is there already and moves within it or out (D6).
+const PATCHES_ONLY = "The current release takes bugs and chores only.";
+const epicTakes = (k, from) => k !== 0 || from === 0;
 function aimAt(x, y) {
   clearDrop();
   aim = null;
   const list = document.elementFromPoint?.(x, y)?.closest(".obeya-board-list");
   if (dragN == null || !list || !sheet.contains(list)) return;
+  // A column that refuses the epic shows no place to land, and says why.
+  if (epicOf(dragN)[0] && !epicTakes(+list.dataset.obeyaRi, relIndex(dragN))) { list.parentElement.querySelector(".obeya-board-why").hidden = false; return; }
   const mine = new Set(groupMembers(dragN).map(String));
   const spots = [...list.children].filter((c) => (c.matches(".obeya-board-card:not(.obeya-done)") || c.matches(".obeya-board-group")) && !mine.has(c.dataset.obeyaN || (c.querySelector(".obeya-board-card") || {}).dataset?.obeyaN));
   const at = spots.findIndex((c) => y < c.getBoundingClientRect().top + c.offsetHeight / 2);

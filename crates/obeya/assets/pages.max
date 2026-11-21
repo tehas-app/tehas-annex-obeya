@@ -188,12 +188,20 @@
 # script and 1102 of style, the total by 6942 and 2020; the presses (acts)
 # by 1310 for the hold's dialog, the logbook by 2341 and the preview by 379
 # for the scaled preview it shares, and the island log by 1361.
+# Raised again, for the owner to confirm, for decisions D6 and D7: an
+# epic's release never offers current, and the board's current column
+# refuses an epic held over it and says why; an epic's Ask for a plan asks
+# for each of its tickets not started, with the words that say how many
+# and why the others were left out (obeya-text.js, which the first view
+# loads). The first view by 3113 bytes of script, the total by 5562 and
+# 274 of style; the presses (acts) by 1086, the board by 1537, and the
+# island board by 1325.
 library solid 123689
-page obeya 180630 57476
-total obeya 315850 97619
+page obeya 183743 57476
+total obeya 321412 97893
 lazy account 4145
-lazy acts 26037
-lazy board 35703
+lazy acts 27123
+lazy board 37240
 lazy columns 8828
 lazy commands 5058
 lazy dock 9928
@@ -207,7 +215,7 @@ lazy search 7933
 lazy signin 5062
 lazy ticket 25100
 island account 2601
-island board 25880
+island board 27205
 island chat 31348
 island commands 3465
 island composer 10280

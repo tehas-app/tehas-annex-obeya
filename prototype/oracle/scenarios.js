@@ -885,7 +885,7 @@ scenario("an epic's chat has the epic's own actions", async (p, check) => {
   const sel = await p.one('#obeya-presses select[aria-label="Release of epic #421"]');
   check("its release to choose, as on its head on Milestones", !!sel);
   check("Prioritize", !!p.byText("#obeya-presses .obeya-btn", "Prioritize"));
-  check("and no ticket's presses", !["Try again", "Approve", "Hold", "Ask for a plan", "Open the pull request"].some((t) => p.byText("#obeya-presses .obeya-btn", t))
+  check("and no ticket's presses", !["Try again", "Approve", "Hold", "Open the pull request"].some((t) => p.byText("#obeya-presses .obeya-btn", t))
     && !p.d.querySelector('#obeya-presses select[aria-label^="Release of #"]'));
   // Behind Rate limits, which is not being worked on, it can go to the front.
   await p.press("#obeya-presses .obeya-btn", "Move to the front");
@@ -904,6 +904,58 @@ scenario("an epic's chat has the epic's own actions", async (p, check) => {
   check("its release moves the whole epic", await p.until(() => /0\.10/.test(p.d.querySelector('#obeya-presses select[aria-label="Release of epic #421"]')?.selectedOptions[0]?.textContent || "")));
   await openBoard(p);
   check("with its tickets", await p.until(() => inCol(p, "backlog", 424) && !inCol(p, "next", 424)));
+});
+
+/** The releases a picker offers, by their minor. @param {HTMLSelectElement | null} sel */
+const offers = (sel) => (sel ? [...sel.options].map((o) => o.textContent.split(" ")[0]).join(" ") : "");
+
+scenario("an epic never goes into the current release, which takes bugs and chores only", async (p, check) => {
+  await p.goto("/t/415");
+  const sel = await p.one('#obeya-presses select[aria-label="Release of epic #415"]');
+  check("an epic's release offers next and the backlog, not current (" + offers(sel) + ")", offers(sel) === "0.9 0.10");
+  await p.goto("/t/455");
+  const own = await p.one('#obeya-presses select[aria-label="Release of #455"]');
+  check("a ticket on its own keeps current as a choice", offers(own) === "0.8 0.9 0.10");
+  await p.goto("/");
+  await openBoard(p);
+  check("on the board an epic's head offers no current", offers(foldOf(p, 436).querySelector("summary select")) === "0.9 0.10");
+  check("a card on its own does", offers(cardOf(p, 455).querySelector("select")) === "0.8 0.9 0.10");
+  // Held over current, an epic has no place to land there, and the column says why.
+  const current = col(p, "current").querySelector(".obeya-board-list"), why = () => col(p, "current").querySelector(".obeya-board-why");
+  check("the current column says nothing until then", !!why() && why().hidden);
+  const g = foldOf(p, 436).closest(".obeya-board-group");
+  under(p, current);
+  pointer(p, g.querySelector("summary b"), "pointerdown", 10, 10);
+  await p.wait(1100);
+  check("an epic held by its head lifts", g.classList.contains("obeya-armed"));
+  pointer(p, g, "pointermove", 200, 400);
+  check("over current it shows no drop line", !current.classList.contains("obeya-drop-end") && !p.d.querySelector("#obeya-sheet .obeya-drop-before"));
+  check("and the column says why, once", !why().hidden && why().textContent === "The current release takes bugs and chores only." && p.all("#obeya-sheet .obeya-board-why").length === 1);
+  pointer(p, g, "pointerup", 200, 400);
+  check("let go, the words go", why().hidden);
+  await p.wait(500);
+  await p.quiet();
+  check("and the epic stays where it was", inCol(p, "backlog", 437) && !inCol(p, "current", 437) && !toasted(p, 436));
+  // A ticket on its own still goes in, as a patch.
+  check("a card on its own held over current lifts", await holdAndDrop(p, cardOf(p, 455), col(p, "current").querySelector(".obeya-board-list")));
+  check("and lands there", await p.until(() => inCol(p, "current", 455)));
+});
+
+scenario("an epic's Ask for a plan asks for each of its tickets not started", async (p, check) => {
+  const row = () => p.d.getElementById("obeya-presses");
+  await p.goto("/t/415");
+  const ask = await p.find("#obeya-presses .obeya-btn", "Ask for a plan");
+  check("an epic with tickets in line has Ask for a plan, after Prioritize", !!ask && !ask.disabled
+    && !!await p.until(() => pressNames(row()).join("|") === "Prioritize|Ask for a plan|Move to the front|Release"));
+  await p.press("#obeya-presses .obeya-btn", "Ask for a plan");
+  check("it shows it is busy while it asks", !!await p.until(() => p.byText("#obeya-presses .obeya-btn", "Ask for a plan")?.getAttribute("aria-busy") === "true"));
+  check("then says how many it asked for, and why the others were left out", !!await p.until(() => p.all(".obeya-toast").some((t) => !t.hidden
+    && t.textContent === "Asked for a plan for 2 tickets of epic #415. 1 is already further along and 1 is finished.")));
+  check("and is free again", !!await p.until(() => { const b = p.byText("#obeya-presses .obeya-btn", "Ask for a plan"); return b && !b.disabled && b.getAttribute("aria-busy") !== "true"; }));
+  await p.goto("/t/421");
+  const none = await p.find("#obeya-presses .obeya-btn", "Ask for a plan");
+  check("an epic with no ticket in line has it off, and says why", !!none && none.disabled
+    && none.title === "No ticket of epic #421 waits for a plan: 1 is already further along and 2 are finished.");
 });
 
 scenario("a factory that plans no releases has an empty board, not one that cannot be read", async (p, check) => {
