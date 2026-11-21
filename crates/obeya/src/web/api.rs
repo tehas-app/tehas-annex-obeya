@@ -326,6 +326,15 @@ async fn factory(
                 Err(_) => store_failed(),
             }
         }
+        // The tour was offered: it opens on its own only once.
+        (&Method::POST, ["toured"]) => match app
+            .stores
+            .person(&who.login)
+            .and_then(|p| p.set_toured(Some(crate::now_ms())))
+        {
+            Ok(()) => ok(&json!({"toured": true})),
+            Err(_) => store_failed(),
+        },
         (&Method::POST, ["commands"]) => add_command(app, who, f, body),
         (&Method::PATCH, ["commands", name]) => share_command(app, who, f, name, body),
         (&Method::DELETE, ["commands", name]) => remove_command(app, who, f, name),
@@ -460,6 +469,9 @@ async fn state(app: &Arc<App>, who: &Who, f: &str, st: &crate::session::Standing
         "readable": readable,
         "chats": chats, "pins": p.pins(f).unwrap_or_default(),
         "anchors": {"tasks": tasks, "milestones": milestones}, "recent": recent,
+        // A mark that cannot be read offers no tour: it is never pressed on
+        // a person twice.
+        "toured": p.toured().unwrap_or(true),
         "needs": app.needs(&who.login, f), "commands": commands(app, &who.login, f),
     }))
 }

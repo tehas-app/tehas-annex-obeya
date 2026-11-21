@@ -98,3 +98,7 @@ person moves to another chat.
   check in the README.
 - All of these pass, the oracle on both, before a pull request opens.
 - A change to the prototype adds or updates the scenario that shows it.
+- The tour is Obeya's documentation (decision D4). A change that adds,
+  moves or renames a part of the page updates its part of the tour, `TOUR`
+  in the prototype and in `crates/obeya/assets/obeya-tour.js`, in the same
+  pull request. The tour scenario fails while a step points at nothing.

@@ -628,6 +628,46 @@ whose sub-tickets joined an epic is about the epic.
   owner's call, 2026-11-20; the prototype and the built Obeya show it the
   same.
 
+- D4. The tour: Obeya's documentation is in the page. Asked for by the
+  owner, 2026-11-21: a step-by-step overview, once for each person, in
+  parts by function, kept up to date as Obeya grows, and found again in
+  the account menu as "Take the tour".
+  - It opens on its own once, on a person's first sign-in, in whichever
+    factory that is. The person's store keeps that it was offered
+    (`toured`, the person's schema 2); clearing one's history keeps it, as
+    it keeps anchors. A page that opens on a dialog (a link to a ticket's
+    view, say) leaves it for the next visit. A mark that cannot be read
+    offers no tour, so it is never pressed on anyone twice.
+  - Parts, each a few steps: Obeya (what it is), Chats (the chat, the box,
+    the actions under it), Your list (Needs you, chats and tickets), Tasks,
+    Milestones (the releases, the board, prioritizing, setting releases,
+    Auto release), Pinned chats, Search, Your account. Every part is one
+    press away from any step, so it doubles as the documentation of one
+    function.
+  - A step points at an area and says what it is for ("Here are the
+    actions you can take", "Here you find your pinned chats"), never at
+    each button. It explains what is Obeya's own (the three releases, the
+    work order, epics as one, Auto release, privacy), not what any page
+    has. Research on tutorials finds they rarely help with ordinary
+    controls and that a tour forced on people is left; so it is short per
+    part, skippable at once ("Not now", "Leave the tour", Escape), and
+    never comes back unasked.
+  - It opens the real menus and the Milestones board as it goes, quietly:
+    the address keeps naming the view under it, nothing is changed, and
+    what it opened is closed when it ends. The tour itself has no address;
+    it is a guide over the views, not a view.
+  - A modal `<dialog>` with a clear backdrop; a hole lights up the part and
+    dims the rest, and the card sits beside the part where there is room.
+    Focus is in the card, Back and Next (and the arrow keys) move, and each
+    step's words are said aloud, since the light is not seen by everyone.
+    On a phone the card sits at the foot and the part is scrolled to the
+    top. The hole does not glide where motion is reduced.
+  - Kept current (AGENTS.md): a change that adds, moves or renames a part
+    of the page changes its part of the tour, `TOUR` in the prototype and
+    in `crates/obeya/assets/obeya-tour.js`, in the same pull request. The
+    oracle's tour scenario walks every step and fails while one points at
+    nothing.
+
 ## Open, for the owner
 
 Found while building; each needs the owner's word. The handover gives a
