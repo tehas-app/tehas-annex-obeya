@@ -2003,11 +2003,6 @@ impl Shaping {
             }
         }
     }
-
-    /// What a kept draft records of it.
-    pub fn json(&self) -> Value {
-        json!({"skills": self.skills, "labels": self.labels})
-    }
 }
 
 /// Whether industry's answer of plugin skills holds together, so it may be
