@@ -16,12 +16,19 @@ The count is a ratchet:
   data further;
 - below its `max`, the check fails too, and says the new number: the pull
   request that lowers a count lowers its `max`, so it cannot rise again;
+- a check whose `max` is above 0 must say `why`: the reason the count is
+  not 0 yet, and what lowers it;
 - with `--base REF` (the pull request's base), a `max` raised over the
-  base's must come with a `why` that differs from the base's, and a check
-  that is in the base must still be here.
+  base's must come with a `why` that differs from the base's, and so must
+  a check whose scope changed: any key that decides what is counted
+  (`pattern`, `files`, `allowed`, `mode`, `start`, `end`, `comment`), whose
+  `why` must also not be empty, even at a `max` of 0. A check that is in
+  the base must still be here.
 
 A `[[report]]` counts and lists without failing, for what is judged in
-review rather than checked (public items per module, for example).
+review rather than checked (public items per module, for example). With
+`--base`, a report in the base must still be here, and one whose scope
+changed (its `top` included) must come with a new, non-empty `why`.
 
 Nothing here knows a language or a repository. Modes: `lines` (default)
 counts each line that matches. `spans` counts each span of lines that
@@ -54,7 +61,11 @@ import tomllib
 
 CHECK_KEYS = {"id", "rule", "what", "pattern", "files", "allowed", "max", "why", "mode", "comment", "start", "end"}
 CHECK_REQUIRED = {"id", "rule", "what", "pattern", "files", "max"}
-REPORT_KEYS = {"id", "rule", "what", "pattern", "files", "allowed", "top", "mode", "comment", "start", "end"}
+# Every key but these decides what a check counts, so changing it moves
+# the count as surely as raising max does.
+NOT_SCOPE = {"id", "rule", "what", "max", "why"}
+SCOPE_DEFAULTS = {"allowed": [], "mode": "lines", "top": 10}
+REPORT_KEYS = {"id", "rule", "what", "pattern", "files", "allowed", "top", "mode", "comment", "start", "end", "why"}
 REPORT_REQUIRED = {"id", "rule", "what", "pattern", "files"}
 TOP_KEYS = {"version", "method", "review", "check", "report"}
 STANDARD_FILE = ".tehas/coding-standard"
@@ -166,6 +177,20 @@ def parse(text, where):
     return doc
 
 
+def scope(entry, known=CHECK_KEYS):
+    """What decides a check's count (or a report's list), with the defaults
+    written out, so a key left out and the same key at its default compare
+    equal."""
+    keys = (known - NOT_SCOPE) | (entry.keys() - NOT_SCOPE)
+    return {k: entry.get(k, SCOPE_DEFAULTS.get(k)) for k in sorted(keys)}
+
+
+def rescoped(entry, base, known=CHECK_KEYS):
+    """The scope keys that differ between a check (or a report) and its base."""
+    a, b = scope(entry, known), scope(base, known)
+    return [k for k in sorted(a.keys() | b.keys()) if a.get(k) != b.get(k)]
+
+
 def units(text, entry):
     """(line number, text) for each line, or for each span."""
     comment = entry.get("comment")
@@ -222,20 +247,24 @@ def reader(root):
 
 
 def run(root, config_path, base, summary):
-    text = open(os.path.join(root, config_path), encoding="utf-8").read()
+    with open(os.path.join(root, config_path), encoding="utf-8") as f:
+        text = f.read()
     doc = parse(text, config_path)
     files = tracked(root)
     read = reader(root)
     failures, rows, notes = [], [], []
 
     base_checks = None
+    base_reports = None
     if base:
         try:
             base_text = git("show", f"{base}:{config_path}", cwd=root)
         except ConfigError:
             notes.append(f"The base {base} has no {config_path}; nothing to compare with.")
         else:
-            base_checks = {c["id"]: c for c in parse(base_text, f"{base}:{config_path}").get("check", [])}
+            base_doc = parse(base_text, f"{base}:{config_path}")
+            base_checks = {c["id"]: c for c in base_doc.get("check", [])}
+            base_reports = {r["id"]: r for r in base_doc.get("report", [])}
 
     for c in doc.get("check", []):
         hits = count(c, files, read)
@@ -251,11 +280,20 @@ def run(root, config_path, base, summary):
         elif now < limit:
             state = "fell"
             failures.append(f"{c['id']} ({c['rule']}): {now} places, fewer than {limit}. Set max = {now} in {config_path}, so it cannot rise again.")
+        if limit > 0 and not c.get("why", "").strip():
+            state = "no why"
+            failures.append(f"{c['id']} ({c['rule']}): max is {limit} with no why. Write in its why why the count is not 0 yet, and the step that lowers it.")
         if base_checks is not None and c["id"] in base_checks:
             b = base_checks[c["id"]]
-            if limit > b["max"] and c.get("why", "") == b.get("why", ""):
+            same_why = c.get("why", "").strip() == b.get("why", "").strip()
+            if limit > b["max"] and same_why:
                 state = "raised"
                 failures.append(f"{c['id']} ({c['rule']}): max raised from {b['max']} to {limit} without a new why. Write the reason in its why, or keep the count down.")
+            changed = rescoped(c, b)
+            # A rescope explains itself even at max 0, where "no why" does not apply.
+            if changed and (same_why or not c.get("why", "").strip()):
+                state = "rescoped"
+                failures.append(f"{c['id']} ({c['rule']}): {', '.join(changed)} changed from the base without a new why. Write in its why what the new scope counts and why, or keep the base's.")
         rows.append((c["id"], c["rule"], str(base_checks[c["id"]]["max"]) if base_checks and c["id"] in base_checks else "", str(limit), str(now), state))
 
     if base_checks is not None:
@@ -263,6 +301,20 @@ def run(root, config_path, base, summary):
         for cid, b in base_checks.items():
             if cid not in here:
                 failures.append(f"{cid} ({b['rule']}): the check is in the base and gone here. Keep it; a departure is a raised max with its why.")
+
+    if base_reports is not None:
+        # A report is judged in review, not counted against a max, but what
+        # it lists is still a measure: dropping or narrowing it is written.
+        here = {r["id"]: r for r in doc.get("report", [])}
+        for rid, b in base_reports.items():
+            if rid not in here:
+                failures.append(f"{rid} ({b['rule']}): the report is in the base and gone here. Keep it, or write why in a new check or report.")
+                continue
+            r = here[rid]
+            changed = rescoped(r, b, REPORT_KEYS)
+            why = r.get("why", "").strip()
+            if changed and (not why or why == b.get("why", "").strip()):
+                failures.append(f"{rid} ({r['rule']}): {', '.join(changed)} changed from the base without a new why. Write in its why what the report now lists and why, or keep the base's.")
 
     reports = []
     for r in doc.get("report", []):
