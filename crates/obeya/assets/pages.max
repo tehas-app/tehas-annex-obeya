@@ -282,9 +282,13 @@
 # to the sizes measured then (the first view, the total, acts and the
 # island chat); and the chat's progress kept for a closed ticket once it has
 # left the open list, read from its view.
+# Raised again, for the owner to confirm, for tehas v1.2.0's kit (v0.6.3):
+# the kit is typed now, with JSDoc in its modules, so the first view grows
+# by 7315 bytes of script and the total by the same, all of it the kit's
+# own files under vendor/tehas. Obeya's own code is unchanged.
 library solid 123689
-page obeya 195600 59537
-total obeya 385893 109290
+page obeya 202915 59537
+total obeya 393208 109290
 lazy account 4470
 lazy acts 41616
 lazy board 46555

@@ -2,9 +2,9 @@
 # `scripts/tehas.py pull <tag>`. Never edit this folder by hand:
 # run the step with the new tag. `scripts/tehas.py check --again`
 # pulls the tag again and compares.
-tag v1.1.0
-commit 051cd62c536aea2cd2d9ea3bd4f1a8b76869eddb
-release tehas-v1.1.0-linux-x86_64.tar.gz aec92002f2e0c3d4e82b475b1bef2c6a2bc942682e62c84b4d0b06896dbca558
+tag v1.2.0
+commit c91ab986efe02f2ea06fe82726272050da231abd
+release tehas-v1.2.0-linux-x86_64.tar.gz bbc82570ed6e733b5d8db63d3c4774279f69b956d38bc1e7d05397a14c639055
 file d0283623ef57e722fd0eb688a8041589670c608ab780cd3612d06ba6f153d3fd host/fun/IBMPlex-OFL.txt
 file 08949f728dc52d528e69b1667d15c89a5686a4ee9a296ff90983985f99c380f7 host/fun/IBMPlexMono-400.woff2
 file 01d285447409c8a588692162439a038b8cbd7871309ee20267b0d2d91c6e8e22 host/fun/IBMPlexMono-500.woff2
@@ -14,16 +14,17 @@ file 8960851d691c054ed38e259bdcf1a6190d157b4203ed5bb32c632a863fb8ec2f host/fun/I
 file 42e7b0c143c19df9d99fd896e76b48f846edf0902d200bc29796b34d12c33aa7 host/fun/IBMPlexSans-700.woff2
 file 48d783685dd8bd8c2ba770658b4ae0907afe58dcbd6fcea70e21448310a54cc9 host/fun/business.css
 file b36abffe51fcce2c5654875eb5f86df2635604eefba5560b0a6abaf5ed3ef9ab host/fun/favicon.svg
-file f076cf5c3e304f732a7900637f96cda57e046e868382fda3960768a1f422e009 host/fun/kit/MANIFEST
-file 8420e8918109b3c82dc858e3db8bde2a4d5b076d11fdd7fc4d7412ef44247b40 host/fun/kit/feed.js
-file 2f9c8d0ebe00d8429c7730603c1b6d1653e4bf16bebe53dda643f9822966b21a host/fun/kit/island.js
+file e1b1c2980d2965dea6cc524ad4f804bc5885cbf1e578dc4fa059f064ee895280 host/fun/kit/MANIFEST
+file 7f9c4e66ded2899fc499eec5809ec50f27c7c45d483e9d6b9a9d64d4218842c9 host/fun/kit/feed.js
+file d131794e53cd91bac789fdf73867fbea65f5aa370a93b603bd14ec7b8060bd17 host/fun/kit/island.js
 file 2c23133c667ad3aed838b84819d345df755073b01fce6f58d3805108695fc23a host/fun/kit/kit.css
-file 42e6cac8aaf1368ddbd8901501ae365401fcc11b8f9b85f7d320f71d2dbf028c host/fun/kit/parts.js
-file 783b4c910f53dc3e9eacab484dfd58266f4a33464b622b8a180194dc4b330fce host/fun/kit/press.js
-file b23687664108d7bc349ff86402baba97b66eb492730d02b90af77b224e77a24c host/fun/kit/request.js
-file 4778e78af303c587cec4bf707f3f54d51592cb9073d4449b13305f08c6d8fd25 host/fun/kit/state.js
-file a9a9e33d66d7b66b34237044fb80792e290369cc45220f2f982d4b5e23fb153f host/fun/kit/stream.js
+file b37375272f71710308cff761214268a9b7c79cafe8ec388a06edfb75c5213a3d host/fun/kit/parts.js
+file aa2bb391df002f6cdd4625092da19d52f5c75f6e3e4801108479f934b1a511ec host/fun/kit/press.js
+file 1b7f4ba3bdb65c0aa43593ae27a695ed23d789710cfa600edf48fbd0ab2dc17d host/fun/kit/request.js
+file b369a912a152959844ee9061be48968450073d6aa503e177f6716134d6d8bded host/fun/kit/state.js
+file 832ae2f5c19c368f5e376d1c68e86483be4f05582eacd5cfbdb4566bc0ce6938 host/fun/kit/stream.js
 file 335d7b7693bb192a060ca0e040c83ce1914709c12804ca854034daa16c9bbeda host/fun/kit/vendor/LICENSES
+file ff2e1d30f437ade06cfce28aea2f963f2b0448f4d7ee8a5c4f13e904af2ceac1 host/fun/kit/vendor/solid.d.ts
 file 445e62f1c0070e63b5b45d0717f08e5522c16169b5b8cf9e88d7fd43dc430643 host/fun/kit/vendor/solid.js
 file 62e50ae9d0356035646d95fc411df29054d469ed7b60d95aa801c72eb2292fef host/fun/tehas-logotype.svg
 file 89b39a07e4127bd039e98f69aaea5d9e20d2ab4a75df351d8fd23f236ff8fb1e host/fun/theme-beesknees26.css
