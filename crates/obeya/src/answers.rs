@@ -111,6 +111,9 @@ pub struct Row {
     #[serde(deserialize_with = "present")]
     pub release: Option<String>,
     pub labels: Vec<String>,
+    /// Its open pull requests. An industry before them sends none.
+    #[serde(default)]
+    pub pulls: Vec<u64>,
     pub urgent: bool,
     pub pinned: bool,
     pub asked: bool,
@@ -268,6 +271,107 @@ pub struct Placed {
     pub said: String,
 }
 
+/// R1's `release` (tehas-industry#1504): the minor and the patch release a
+/// person may make, each in two presses, prepare and release. An industry
+/// before it sends no `release` at all.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct Offers {
+    pub minor: Offer,
+    pub patch: Offer,
+}
+
+/// One kind of release as industry offers it. Every key is always there.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct Offer {
+    /// What the press makes, `X.Y.Z`; null when there is none to make.
+    #[serde(deserialize_with = "present")]
+    pub version: Option<String>,
+    pub state: OfferState,
+    pub prepare: Can,
+    pub release: Can,
+    /// The version bump's pull request while prepared.
+    #[serde(deserialize_with = "present")]
+    pub pull: Option<PullRef>,
+    pub changes: Vec<ReleaseChange>,
+    #[serde(deserialize_with = "present")]
+    pub notes: Option<String>,
+    /// The version bump's preview, as the factory reports it.
+    #[serde(deserialize_with = "present")]
+    pub uat: Option<Preview>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum OfferState {
+    None,
+    Prepared,
+}
+
+/// Whether a press can be made now, and why not.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct Can {
+    pub can: bool,
+    #[serde(deserialize_with = "present")]
+    pub why: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct PullRef {
+    pub number: u64,
+    pub url: String,
+}
+
+/// A line of a prepared release's changelog.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct ReleaseChange {
+    pub issue: u64,
+    pub title: String,
+    pub kind: ChangeKind,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ChangeKind {
+    Bug,
+    Chore,
+    Feature,
+    Other,
+}
+
+impl Offers {
+    /// Whether the offers hang together: a prepared release names its
+    /// version bump, and a press that cannot be made says why.
+    pub fn sound(&self) -> bool {
+        [&self.minor, &self.patch].iter().all(|o| {
+            (o.state == OfferState::None || o.pull.is_some())
+                && [&o.prepare, &o.release]
+                    .iter()
+                    .all(|c| c.can || c.why.is_some())
+        })
+    }
+}
+
+/// The release presses of an R1 answer as the page may read them. A
+/// `release` that does not read, or does not hang together, is null: the
+/// page shows both presses off and says they cannot be read, never on. One
+/// left out stays out, as an industry before the presses sends it. Pure.
+pub fn release_presses(body: &mut Value) {
+    if let Some(r) = body.get_mut("release")
+        && !read::<Offers>(r).is_some_and(|o| o.sound())
+    {
+        *r = Value::Null;
+    }
+}
+
+/// R5 `POST /obeya/f/<f>/releases/prepare` and R6 `.../releases/release`.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct ReleasePressed {
+    pub ok: bool,
+    pub said: String,
+    pub version: String,
+    pub pull: PullRef,
+}
+
 /// N6 `GET /obeya/f/<f>/ticket/<n>`, and N7 act's answer: the ticket page's
 /// view with Obeya's parts. Only what Obeya reads is named.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
@@ -364,6 +468,14 @@ pub struct Commented {
 pub struct TextAdded {
     pub ok: bool,
     pub url: String,
+}
+
+/// `POST /obeya/f/<f>/ticket/<n>/change`: the ticket's title and text
+/// changed, as the person.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct Changed {
+    pub number: u64,
+    pub changed: bool,
 }
 
 /// N7 comment's 409 where the millwright waits on an answer.

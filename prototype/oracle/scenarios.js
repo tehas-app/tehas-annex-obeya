@@ -16,7 +16,9 @@
 //                       with sample "first-sign-in", of a person not yet
 //                       offered the tour;
 //                       with sample "no-releases", in a fresh world of a
-//                       factory that plans no releases
+//                       factory that plans no releases; with
+//                       "no-release-press", of an industry before the
+//                       release presses
 //   p.reload()          reload the page at its address, once it is drawn
 //   p.back(), p.forward() the browser's buttons
 //
@@ -67,7 +69,7 @@ scenario("the wizard splits an idea and files it", async (p, check) => {
   await p.find(".obeya-say.obeya-bot .obeya-msg", "What should it do?");
   await p.say("A search box for finding tickets");
   await p.press(".obeya-choice", "No, something new");
-  check("draft split into sub-tickets", await p.until(() => p.all(".obeya-draft .obeya-subs li").length === 3));
+  check("draft split into sub-tickets", await p.until(() => p.all(".obeya-draft .obeya-subs > li").length === 3));
   const file = await p.find(".obeya-draft .obeya-btn.obeya-primary", "File");
   check("file button counts the tickets, names no tracker", file && file.textContent === "File 4 tickets");
   const filing = await p.press(".obeya-draft .obeya-btn.obeya-primary", "File");
@@ -94,7 +96,7 @@ scenario("a choice pressed the moment it shows is taken", async (p, check) => {
 scenario("filing into an epic counts only what is filed", async (p, check) => {
   await p.press("#obeya-chats .obeya-row", "Search box for tickets");
   await p.press(".obeya-choice", "Yes, add it to #430");
-  check("draft split into sub-tickets", await p.until(() => p.all(".obeya-draft .obeya-subs li").length === 3));
+  check("draft split into sub-tickets", await p.until(() => p.all(".obeya-draft .obeya-subs > li").length === 3));
   const file = () => p.byText(".obeya-draft .obeya-btn.obeya-primary", "File");
   const says = (text) => p.until(() => file()?.textContent === text);
   check("joining an epic files no parent, so the press counts the sub-tickets", await says("File 3 tickets"));
@@ -112,6 +114,48 @@ scenario("filing into an epic counts only what is filed", async (p, check) => {
   check("names the sub-tickets it filed", !!named && / and #\d+\. They are taken in order/.test(named.textContent));
   check("says they are part of the epic", !!await p.find(".obeya-say.obeya-bot .obeya-msg", "part of epic"));
   check("the chat is now about the epic", !!await p.until(() => p.d.querySelector('#obeya-topic .obeya-topic-open[title="Open the epic"]')));
+});
+
+scenario("a large request is drafted as an epic with its tasks in the first answer", async (p, check) => {
+  await p.drawn();
+  const asked = "Add a team calendar: show each person's days off, let people add their own, warn when half the team is away, and show it on the dashboard";
+  await p.say(asked);
+  const said = await p.find(".obeya-say.obeya-bot .obeya-msg", "piece of work");
+  check("the first answer recommends an epic and names its size", !!said && /drafted as an epic of 4 tickets, built in this order/.test(said.textContent));
+  check("it asks no question first", !p.d.querySelector(".obeya-choices:not(.obeya-offer) button"));
+  check("the draft holds the tasks in the order they are built", await p.until(() => p.all(".obeya-draft .obeya-subs > li").length === 4)
+    && p.all(".obeya-draft .obeya-subs > li label")[0].textContent.includes("Show each person's days off")
+    && p.all(".obeya-draft .obeya-subs > li label")[3].textContent.includes("Show it on the dashboard"));
+  const texts = p.all(".obeya-draft .obeya-subs > li details.obeya-sub-text");
+  check("each task says what it is and when it is done, folded", texts.length === 4 && texts.every((x) => !x.open
+    && x.querySelector("summary").textContent === "What and Done when" && /What/.test(x.textContent) && /Done when/.test(x.textContent)));
+  const file = await p.find(".obeya-draft .obeya-btn.obeya-primary", "File");
+  check("the epic's own text says what and when it is done", !!p.byText(".obeya-draft-body", "What: " + asked + ".")
+    && !!p.byText(".obeya-draft-body", "Done when: it works the way you described."));
+  check("the epic and its tasks are filed by one press", !!file && file.textContent === "File 5 tickets");
+  await p.wait(300);
+  check("nothing is filed until it is pressed", !p.byText(".obeya-note", "filed"));
+});
+
+scenario("a small request stays one ticket, and the helper says so", async (p, check) => {
+  await p.drawn();
+  await p.say("Add a print button to each ticket");
+  const said = await p.find(".obeya-say.obeya-bot .obeya-msg", "piece of work");
+  check("says it is one piece of work, so one ticket", !!said && /one piece of work, so it stays one ticket/.test(said.textContent));
+  const file = await p.find(".obeya-draft .obeya-btn.obeya-primary", "File");
+  check("a single ticket, with no sub-tickets", !!file && file.textContent === "File the ticket" && !p.all(".obeya-draft .obeya-subs > li").length);
+  check("the draft says what is asked", !!p.byText(".obeya-draft-body", "print button"));
+});
+
+scenario("a request with \"and\" but no list of parts stays one ticket", async (p, check) => {
+  await p.drawn();
+  await p.say("Make the logo bigger and bolder");
+  const said = await p.find(".obeya-say.obeya-bot .obeya-msg", "piece of work");
+  check("says it is one piece of work, so one ticket", !!said && /one piece of work, so it stays one ticket/.test(said.textContent));
+  const file = await p.find(".obeya-draft .obeya-btn.obeya-primary", "File");
+  check("a single ticket, not split at the and", !!file && file.textContent === "File the ticket" && !p.all(".obeya-draft .obeya-subs > li").length);
+  check("its text says what and when it is done", !!p.byText(".obeya-draft-body", "What: Make the logo bigger and bolder.")
+    && !!p.byText(".obeya-draft-body", "Done when: it works the way you described."));
 });
 
 // ---- The assistant and the ticket view ----
@@ -151,7 +195,7 @@ scenario("the ticket view pins its progress and actions between its head and its
   // Shipped: only Prioritize is left, and nothing says there is nothing else.
   await p.goto("/t/422?view=ticket");
   const done = await p.until(() => p.d.querySelector("#obeya-sheet .obeya-sheet-pin .obeya-t-actions") && p.d.querySelector("#obeya-sheet .obeya-sheet-pin"));
-  const left = done ? [...done.querySelector(".obeya-t-actions").children].map((x) => x.textContent.trim()) : [];
+  const left = done ? [...done.querySelector(".obeya-t-actions").children].filter((x) => !x.matches(".obeya-more")).map((x) => x.textContent.trim()) : [];
   check("a shipped ticket has only Prioritize, and no word that there is nothing to do (" + left.join("|") + ")", left.join("|") === "Prioritize" && !/Nothing to do/.test(p.d.getElementById("obeya-sheet").textContent));
 });
 
@@ -194,6 +238,166 @@ scenario("a point agreed in the chat is added to the ticket's text by a press", 
   const said = no && (no.querySelector(".obeya-md") || no).textContent.trim();
   check("refused while its epic is being worked on, in a plain sentence", said === "#428 is frozen while its epic is being worked on, so its text stays as it is until that ends.");
   check("and no press is offered", !p.all(".obeya-choice").some((b) => b.textContent.includes("Add to the ticket")));
+});
+
+// ---- Frozen work: answered at once, never paused (D6) ----
+
+const answerText = (m) => (m ? (m.querySelector(".obeya-md") || m).textContent.trim() : "");
+
+scenario("a question about work being built is answered at once and says it cannot be paused", async (p, check) => {
+  await p.goto("/t/440");
+  await p.find(".obeya-say.obeya-bot .obeya-msg", "#440");
+  const q = "How far along is it?";
+  await p.say(q);
+  const a = await p.reply(q);
+  const text = answerText(a);
+  const mine = p.all(".obeya-msg.obeya-me").filter((m) => m.textContent.includes(q)).pop();
+  check("the question is not kept for later", !!mine && !mine.classList.contains("obeya-queued"));
+  check("it says where the work stands and that it cannot be paused (" + text + ")", /step 6 of 11/.test(text) && /cannot be paused/.test(text));
+  const h = text.match(/at least (\d+) hours/);
+  check("an estimate of at least three hours, five in the sample", !!h && +h[1] >= 3 && +h[1] === 5);
+  check("that may take longer, with no time of day or date", /It may take longer/.test(text) && !/\b(today|tomorrow|day or two|\d+:\d\d)\b/i.test(text));
+});
+
+scenario("an estimate for work whose blueprint is drawn", async (p, check) => {
+  await p.goto("/t/429");
+  await p.find(".obeya-say.obeya-bot .obeya-msg", "#429");
+  const band = await p.one("#obeya-progress .obeya-frozen p b");
+  check("the band says its blueprint is drawn (" + (band ? band.textContent : "") + ")", !!band && band.textContent === "#429 is frozen while its blueprint is drawn.");
+  const now = await p.one("#obeya-progress .obeya-line .obeya-sn.obeya-now b");
+  check("the progress line names the stage Blueprint", !!now && now.textContent === "Blueprint");
+  const q = "When will it be done?";
+  await p.say(q);
+  const text = answerText(await p.reply(q));
+  check("its blueprint is being drawn, cannot be paused, at least 5 hours (" + text + ")", /#429's blueprint is being drawn/.test(text) && /cannot be paused/.test(text) && /at least 5 hours/.test(text));
+  // Before the sample news moves #429 on to be built.
+  p.d.getElementById("obeya-milestones").click();
+  await p.press("#obeya-mega .obeya-btn", "Open the Milestones view");
+  check("on the board it reads Frozen while blueprinted", await p.until(() => p.all("#obeya-sheet .obeya-board-card").some((x) => x.querySelector(".obeya-bc-title .obeya-id")?.textContent === "#429" && /Frozen while blueprinted$/.test(x.querySelector(".obeya-bc-frozen")?.textContent.trim() || ""))));
+  await p.press("#obeya-sheet .obeya-close");
+  await p.until(() => !p.d.getElementById("obeya-sheet").open);
+});
+
+scenario("frozen work says it cannot be paused", async (p, check) => {
+  await p.goto("/t/440");
+  const band = await p.one("#obeya-progress .obeya-frozen p");
+  check("the band says it cannot be paused, and to ask how it goes (" + (band ? band.textContent : "") + ")", !!band
+    && band.textContent === "#440 is frozen while it is being built. It cannot be paused or held until the work is done. Ask here how it is going; a change you ask for is kept and answered when the work is done.");
+  const hold = await p.find("#obeya-presses .obeya-btn", "Hold");
+  // How it is drawn is read in a real browser, by browser-built.js.
+  check("Hold is off", !!hold && hold.disabled);
+  const view = await p.find("#obeya-progress .obeya-frozen .obeya-btn", "View session");
+  check("the band offers to view the session", !!view);
+  if (view) {
+    view.click();
+    const log = await p.until(() => { const l = p.d.querySelector("dialog.obeya-session[open] .obeya-session-log"); return l && /\[step 8 of 11\] checking the page/.test(l.textContent) ? l : null; });
+    check("the session shows the work's console, to its latest line", !!log && /work-440-1: started on #440/.test(log.textContent));
+    check("it says the work goes on", /^Live/.test(p.d.querySelector("dialog.obeya-session .obeya-sheet-meta")?.textContent || ""));
+    p.d.querySelector("dialog.obeya-session .obeya-close")?.click();
+    check("it closes", await p.until(() => !p.d.querySelector("dialog.obeya-session")));
+  }
+  // Under jsdom the built page's box can keep its first words on the very
+  // first load of a fresh world, so it is read once the page is loaded
+  // again; browser-built.js reads it on a first load in a real browser.
+  await p.reload();
+  check("the box asks how it is going", await p.until(() => p.d.getElementById("obeya-box")?.placeholder === "Ask how the work on #440 is going"));
+});
+
+scenario("the seeded answer about #427 gives no hopeful date", async (p, check) => {
+  await p.goto("/t/427");
+  const m = await p.find(".obeya-say.obeya-bot .obeya-msg", "at least 5 hours");
+  check("the answer gives the estimate", !!m && /cannot be paused/.test(m.textContent));
+  check("and no day or two", !p.byText(".obeya-say.obeya-bot .obeya-msg", "day or two"));
+});
+
+// ---- A change to what a ticket does (D6) ----
+
+scenario("a ticket's chat answers what the ticket does, from its text", async (p, check) => {
+  await p.goto("/t/443");
+  await p.find(".obeya-say.obeya-bot .obeya-msg", "#443");
+  const q = "What does it do?";
+  await p.say(q);
+  const text = answerText(await p.reply(q));
+  check("it quotes the text (" + text + ")", text === "#443's text says: \u201cTicket page shows who asked.\u201d It is done when \u201cIt works the way it is described here.\u201d");
+  check("and offers no press and makes no note", !p.all(".obeya-choice").some((b) => /Change the ticket|Add to the ticket/.test(b.textContent)) && !p.byText(".obeya-note", "#443"));
+});
+
+/** Asks for a change on the ticket chat in view; the helper's answer. */
+async function askChange(p, text) {
+  await p.say(text);
+  return p.reply(text);
+}
+
+scenario("a change to what a ticket does is shown first, and made by a press", async (p, check) => {
+  await p.goto("/t/443");
+  await p.find(".obeya-say.obeya-bot .obeya-msg", "#443");
+  const a = await askChange(p, "Change it so the page also says when they asked");
+  const text = answerText(a);
+  check("the helper names the press and the go-ahead (" + text + ")", /Change the ticket/.test(text) && /ends any earlier go-ahead/.test(text));
+  const card = await p.one(".obeya-edit");
+  check("the card heads the change as not made yet", !!card && card.querySelector(".obeya-edit-head")?.textContent === "Proposed change to #443 \u00b7 not changed yet");
+  check("the line taken out and the line put in", !!card && [...card.querySelectorAll("del.obeya-edit-out")].some((d) => d.textContent === "It works the way it is described here.")
+    && [...card.querySelectorAll("ins.obeya-edit-in")].some((d) => d.textContent === "The page also says when they asked."));
+  check("the lines that stay fold away", !!card && !!card.querySelector("details.obeya-edit-same summary"));
+  check("nothing is written before the press", !p.byText(".obeya-note", "changed #443"));
+  await p.press(".obeya-choice", "Change the ticket");
+  check("the thread notes it, with no words of it", !!await p.find(".obeya-note", "changed #443's text") && p.byText(".obeya-note", "changed #443's text").textContent.trim() === "@alice changed #443's text");
+  // The card is drawn again as its line changes: it is found again.
+  check("the card reads Changed, with its presses gone", await p.until(() => { const now = p.all(".obeya-edit").pop(); return !!now && now.querySelector(".obeya-edit-head")?.textContent === "Changed" && !now.querySelector(".obeya-edit-foot")
+    && !p.all(".obeya-choice").some((b) => b.textContent === "Change the ticket"); }));
+  await p.press(".obeya-topic-open");
+  const t = await p.until(() => { const x = p.d.querySelector("#obeya-sheet .obeya-sheet-text"); return x && x.textContent.includes("when they asked") ? x : null; });
+  check("the ticket's text has the new line and not the old one", !!t && !t.textContent.includes("It works the way it is described here."));
+});
+
+scenario("Change it on the change card, and a later proposal replaces it", async (p, check) => {
+  await p.goto("/t/443");
+  // The box is read after a reload, as in "frozen work says it cannot be paused".
+  await p.reload();
+  await p.find(".obeya-say.obeya-bot .obeya-msg", "#443");
+  await askChange(p, "Change it so the page also says when they asked");
+  await p.one(".obeya-edit");
+  await p.press(".obeya-edit .obeya-btn", "Change it");
+  check("Change it starts a request in the box", await p.until(() => p.d.getElementById("obeya-box").value === "Change the ticket: "));
+  p.d.getElementById("obeya-box").value = "";
+  await askChange(p, "Change it so the page names who asked first");
+  check("a new card is drawn", await p.until(() => p.all(".obeya-edit").length === 2));
+  check("the first reads replaced, with no presses", await p.until(() => { const first = p.all(".obeya-edit")[0]; return !!first && first.querySelector(".obeya-edit-head")?.textContent === "Replaced by a later proposal" && !first.querySelector(".obeya-edit-foot"); }));
+  check("only the new one can be pressed", p.all(".obeya-choice").filter((b) => b.textContent === "Change the ticket" && !b.disabled).length === 1);
+});
+
+scenario("a change proposed on text that changed since is refused", async (p, check) => {
+  await p.goto("/t/443");
+  await p.find(".obeya-say.obeya-bot .obeya-msg", "#443");
+  await askChange(p, "Change it so the page also says when they asked");
+  await p.one(".obeya-edit");
+  const point = "The name should link to their profile";
+  await p.say(point);
+  await p.reply(point);
+  await p.press(".obeya-choice", "Add to the ticket");
+  await p.find(".obeya-note", "added a point to #443's text");
+  await p.press(".obeya-choice", "Change the ticket");
+  const toast = await p.until(() => p.all(".obeya-toast").find((t) => !t.hidden && /changed since this was proposed/.test(t.textContent)));
+  check("the press is refused, saying the text changed since", !!toast && /^#443's text changed since this was proposed\. Ask again/.test(toast.textContent.trim()));
+  await p.press(".obeya-topic-open");
+  const t = await p.until(() => { const x = p.d.querySelector("#obeya-sheet .obeya-sheet-text"); return x && x.textContent.includes("profile") ? x : null; });
+  check("the text keeps the point and lacks the change", !!t && !t.textContent.includes("when they asked"));
+});
+
+scenario("a frozen ticket's text is not changed; the request is kept for later", async (p, check) => {
+  await p.goto("/t/428");
+  await p.find(".obeya-say.obeya-bot .obeya-msg", "#428");
+  const ask = "Change it so the scope step lists what is left out";
+  const text = answerText(await askChange(p, ask));
+  check("frozen through its epic, it is kept and said so (" + text + ")", text === "Kept. #428 is frozen while its epic is being worked on, so its text stays as it is until that ends. This is answered when that work is done.");
+  check("with no Change the ticket and no card", !p.all(".obeya-choice").some((b) => b.textContent === "Change the ticket") && !p.d.querySelector(".obeya-edit"));
+  check("the line is marked kept", await p.until(() => { const m = p.all(".obeya-msg.obeya-me").filter((x) => x.textContent.includes("left out")).pop(); return !!m && m.classList.contains("obeya-queued"); }));
+  await p.goto("/t/440");
+  await p.find(".obeya-say.obeya-bot .obeya-msg", "#440");
+  const own = "Change it so the footer is smaller";
+  const kept = answerText(await askChange(p, own));
+  check("its own work under way: kept, with no card (" + kept + ")", /^Kept\. #440 is being built/.test(kept) && !p.d.querySelector(".obeya-edit")
+    && await p.until(() => p.all(".obeya-msg.obeya-me.obeya-queued").some((x) => x.textContent.includes("smaller"))));
 });
 
 // ---- The chat's head and the logbook ----
@@ -266,7 +470,9 @@ scenario("the news: comments wait for the work, and a ticket ready to merge says
   await p.until(() => /#440/.test(p.d.getElementById("obeya-topic").textContent) && !p.d.querySelector("#obeya-stream .obeya-skel-wrap"));
   await p.say("Please keep the footer small");
   check("kept for later", !!await p.one(".obeya-msg.obeya-me.obeya-queued"));
-  check("no answer yet", !p.byText(".obeya-say.obeya-bot .obeya-msg", "Comments left while it was frozen"));
+  const keptSaid = answerText(await p.reply("Please keep the footer small"));
+  check("answered at once: kept, and it cannot be paused", /^Kept\. #440 is being built/.test(keptSaid) && /cannot be paused/.test(keptSaid));
+  check("no answer to it yet", !p.byText(".obeya-say.obeya-bot .obeya-msg", "What you asked while it was frozen"));
   p.d.getElementById("obeya-newchat").click();
   const row = (title) => p.byText("#obeya-chats .obeya-row", title);
   const unread = (title) => !!row(title)?.classList.contains("obeya-unread");
@@ -276,7 +482,7 @@ scenario("the news: comments wait for the work, and a ticket ready to merge says
   check("the chat about a ticket ready to merge comes to the top", p.all("#obeya-chats .obeya-row")[0] === row("Footer overlaps the chat on phones"));
   check("both chats are marked unread", unread("Footer overlaps") && unread("Wizard keeps answers"));
   row("Footer overlaps").click();
-  check("answered when the work is done", !!await p.find(".obeya-say.obeya-bot .obeya-msg", "Comments left while it was frozen"));
+  check("answered when the work is done", !!await p.find(".obeya-say.obeya-bot .obeya-msg", "What you asked while it was frozen"));
   const ready = await p.find(".obeya-say.obeya-bot .obeya-msg p", "#440 is ready to merge");
   const link = ready && ready.querySelector("a.obeya-try");
   check("with its preview up, the line says to try it", !!ready && ready.textContent === "#440 is ready to merge. Try it: uat-470.acme.tehas");
@@ -322,6 +528,30 @@ scenario("a ticket ready to merge opens its preview in a dialog", async (p, chec
   await p.press(".obeya-topic-open");
   await p.press("#obeya-sheet .obeya-sheet-pin .obeya-btn", "Open preview");
   check("the ticket view offers it too", !!await p.one("dialog.obeya-preview[open]") && p.d.querySelector("dialog.obeya-preview h2")?.textContent === "Preview of #424");
+});
+
+scenario("a ticket ready to merge shows its preview at the foot of the logbook", async (p, check) => {
+  await p.goto("/t/424");
+  const pv = await p.one('#obeya-log section.obeya-log-pv[aria-label="Preview of #424"]');
+  check("under the logbook's text and comments", !!pv && pv === p.d.getElementById("obeya-log").lastElementChild && !!pv.previousElementSibling?.matches(".obeya-log-body"));
+  const head = pv && pv.querySelector(".obeya-log-pv-head");
+  check("headed Preview", head?.querySelector("h3")?.textContent === "Preview");
+  const full = head && head.querySelector("a.obeya-gh");
+  check("with a way to open it in a window of its own", !!full && full.textContent.trim() === "Open in a full window" && full.getAttribute("href") === "https://uat-454.acme.tehas/" && full.target === "_blank" && /noopener/.test(full.rel));
+  const f = await p.one("#obeya-log .obeya-log-pv .obeya-pv-stage.obeya-log-pv-stage > iframe.obeya-pv-frame");
+  const sandbox = (f?.getAttribute("sandbox") || "").split(/\s+/);
+  check("the app drawn at a desktop's size, scaled to the column", !!f && f.getAttribute("src") === "https://uat-454.acme.tehas/" && f.getAttribute("width") === "1440" && f.getAttribute("height") === "900"
+    && f.title === "Preview of uat-454.acme.tehas" && f.getAttribute("loading") === "lazy");
+  check("sandboxed as the dialog's is", sandbox.includes("allow-scripts") && !sandbox.some((x) => /top-navigation/.test(x)) && f?.getAttribute("referrerpolicy") === "no-referrer");
+  const big = head && [...head.querySelectorAll("button.obeya-log-pv-big")].find((b) => b.textContent === "Enlarge");
+  big?.click();
+  const dlg = await p.one("dialog.obeya-preview[open]");
+  check("Enlarge opens the preview's dialog", !!big && !!dlg && dlg.querySelector("h2")?.textContent === "Preview of #424");
+  dlg?.querySelector(".obeya-close").click();
+  await p.until(() => !p.d.querySelector("dialog.obeya-preview[open]"));
+  await p.goto("/t/427");
+  await p.until(() => p.d.querySelector("#obeya-log .obeya-log-body"));
+  check("a ticket not ready to merge has none", !p.d.querySelector("#obeya-log .obeya-log-pv"));
 });
 
 // ---- Releases ----
@@ -511,11 +741,10 @@ scenario("a card or an epic drags only after a held press", async (p, check) => 
   const list = (slot) => col(p, slot).querySelector(".obeya-board-list");
   // Held for a second, a card arms, though the hand wanders a little; moved
   // further or let go before that, it does not.
-  const held = cardOf(p, 456), moved = cardOf(p, 457), frozen = cardOf(p, 440), home = slotOf(p, 456);
+  const held = cardOf(p, 456), moved = cardOf(p, 457), home = slotOf(p, 456);
   pointer(p, held.querySelector(".obeya-bc-title"), "pointerdown", 10, 10, 1);
   pointer(p, moved.querySelector(".obeya-bc-rank"), "pointerdown", 10, 10, 2);
   pointer(p, moved.querySelector(".obeya-bc-rank"), "pointermove", 30, 10, 2);
-  pointer(p, frozen.querySelector(".obeya-bc-rank"), "pointerdown", 10, 10, 3);
   check("a held card wiggles first", held.classList.contains("obeya-holding") && !held.classList.contains("obeya-armed"));
   await p.wait(300);
   pointer(p, held.querySelector(".obeya-bc-title"), "pointermove", 16, 14, 1);
@@ -523,7 +752,6 @@ scenario("a card or an epic drags only after a held press", async (p, check) => 
   await p.wait(800);
   check("then it lifts", held.classList.contains("obeya-armed") && !held.classList.contains("obeya-holding"));
   check("a press that moved does not arm", !moved.classList.contains("obeya-armed") && !moved.classList.contains("obeya-holding"));
-  check("a frozen card does not arm", !frozen.classList.contains("obeya-armed") && !frozen.classList.contains("obeya-holding"));
   check("nothing on the board drags the browser's way", !p.d.querySelector("#obeya-sheet [draggable=\"true\"]"));
   pointer(p, held.querySelector(".obeya-bc-title"), "pointerup", 16, 14, 1);
   held.querySelector(".obeya-bc-title").click();
@@ -566,11 +794,6 @@ scenario("a card or an epic drags only after a held press", async (p, check) => 
   const g = await p.until(() => foldOf(p, 436)?.closest(".obeya-board-group"));
   check("an epic held by its head lifts", await holdAndDrop(p, g, list("next"), 1100, g.querySelector("summary b")));
   check("and moves with all its tickets", await p.until(() => inCol(p, "next", 437) && inCol(p, "next", 451) && !inCol(p, "backlog", 437)));
-  // A frozen card held for a second never lifts or moves.
-  await p.quiet();
-  check("a frozen card held for a second does not lift", !await holdAndDrop(p, cardOf(p, 440), list("next")));
-  await p.wait(300);
-  check("and does not move", !inCol(p, "next", 440) && !!cardOf(p, 440));
 });
 
 scenario("a drag lands before a unit, in its own column or another, and let go in place it moves nothing", async (p, check) => {
@@ -709,6 +932,135 @@ scenario("a ticket in an epic ships with its epic", async (p, check) => {
   check("which moves the whole epic", await p.until(() => [418, 419, 420].every((n) => inCol(p, "backlog", n))));
 });
 
+// ---- The actions row ----
+
+/** The presses of a row as the person reads them, the release by its name, More actions left out. */
+const pressNames = (row) => [...row.children].filter((k) => !k.matches(".obeya-more"))
+  .map((k) => (k.querySelector("select") ? "Release" : k.textContent.replace(/\s+/g, " ").trim()));
+
+scenario("the actions row: the safe and common presses first, the decisive ones last", async (p, check) => {
+  const row = () => p.d.getElementById("obeya-presses");
+  const names = (want) => p.until(() => { const r = row(); const x = r && !r.hidden ? pressNames(r).join("|") : ""; return x === want ? x : null; });
+  await p.goto("/t/455");
+  check("a ticket in line: Prioritize, Hold, Move to the front, its release", !!await names("Prioritize|Hold|Move to the front|Release"));
+  const more = row().querySelector(":scope > .obeya-more");
+  check("More actions closes the row, hidden while everything fits", !!more && more === row().lastElementChild && more.hidden
+    && more.querySelector("button.obeya-more-btn")?.textContent === "More actions" && more.querySelector("button")?.getAttribute("aria-expanded") === "false");
+  check("Hold asks nothing in the row itself", !row().querySelector("input"));
+  await p.goto("/t/431");
+  check("a paused ticket: Try again comes last", !!await names("Prioritize|Hold|Try again"));
+  await p.goto("/t/424");
+  check("a ticket ready to merge: the preview, then the pull request", !!await names("Prioritize|Hold|Open preview|Open the pull request"));
+  const pr = p.byText("#obeya-presses a.obeya-btn", "Open the pull request");
+  check("the pull request is a plain press, not the leading one", !!pr && !pr.classList.contains("obeya-primary"));
+  await p.press(".obeya-topic-open");
+  const sheetRow = await p.until(() => { const r = p.d.querySelector("#obeya-sheet .obeya-sheet-pin .obeya-t-actions"); return r && pressNames(r).length === 5 ? r : null; });
+  const inView = sheetRow ? pressNames(sheetRow) : [];
+  check("the ticket view has the same order, with the epic it ships with in the release's place (" + inView.join("|") + ")",
+    inView[0] === "Prioritize" && inView[1] === "Hold" && /^Ships with epic #421 in 0\.9$/.test(inView[2]) && inView[3] === "Open preview" && inView[4] === "Open the pull request");
+});
+
+scenario("presses that do not fit one line go into More actions", async (p, check) => {
+  await p.goto("/t/455");
+  await p.find("#obeya-presses .obeya-btn", "Move to the front");
+  // jsdom has no layout: three things fit on a line of the ticket view's
+  // row, and the rest would wrap onto a second.
+  const H = p.w.HTMLElement.prototype;
+  const inRow = (e) => !!e.parentElement?.matches("#obeya-sheet .obeya-t-actions");
+  Object.defineProperty(H, "offsetTop", { configurable: true, get() {
+    if (!inRow(this)) return 0;
+    const shown = [...this.parentElement.children].filter((k) => !k.classList.contains("obeya-over") && !k.hidden);
+    return shown.indexOf(this) >= 3 ? 40 : 0;
+  } });
+  Object.defineProperty(H, "offsetHeight", { configurable: true, get() { return inRow(this) ? 30 : 0; } });
+  await p.press(".obeya-topic-open");
+  const wrap = await p.until(() => { const w = p.d.querySelector("#obeya-sheet .obeya-sheet-pin .obeya-t-actions > .obeya-more"); return w && !w.hidden && w.parentElement.querySelectorAll(".obeya-over").length === 2 ? w : null; });
+  const row = wrap && wrap.parentElement;
+  const shown = row ? pressNames(row).filter((_, i) => !row.children[i].classList.contains("obeya-over")) : [];
+  check("the first stay in the row (" + shown.join("|") + ")", shown.join("|") === "Prioritize|Hold");
+  check("the rest leave it", !!row && [...row.querySelectorAll(":scope > .obeya-over")].map((k) => (k.querySelector("select") ? "Release" : k.textContent.trim())).join("|") === "Move to the front|Release");
+  const btn = wrap && wrap.querySelector("button.obeya-more-btn"), menu = wrap && wrap.querySelector(".obeya-more-menu");
+  check("More actions closes the row and names its menu, a plain group of presses", !!btn && !!menu && wrap === row.lastElementChild && btn.getAttribute("aria-controls") === menu.id && menu.getAttribute("role") === "group" && menu.getAttribute("aria-label") === "More actions");
+  const isOpen = () => (typeof menu.showPopover === "function" ? menu.matches(":popover-open") : !menu.hidden);
+  check("the menu starts shut, and says so", !!menu && !isOpen() && btn.getAttribute("aria-expanded") === "false");
+  btn?.click();
+  check("a press opens it, and says so", !!menu && isOpen() && await p.until(() => btn.getAttribute("aria-expanded") === "true"));
+  const item = menu && [...menu.querySelectorAll("button.obeya-more-item")].find((b) => b.textContent === "Move to the front");
+  const rel = menu && menu.querySelector("label.obeya-more-rel select");
+  check("with a stand-in for each press left out, in order", !!item && !item.hasAttribute("role") && !!rel && /^Release/.test(rel.parentElement.textContent)
+    && !!(item.compareDocumentPosition(rel) & p.w.Node.DOCUMENT_POSITION_FOLLOWING));
+  item?.click();
+  check("More actions turns busy while the press it holds is on its way", await p.until(() => btn.getAttribute("aria-busy") === "true"));
+  check("a stand-in presses the real one", !!await p.until(() => /#455/.test(p.byText(".obeya-note", "to the front")?.textContent || "")
+    && !p.d.getElementById("obeya-sheet").open));
+});
+
+scenario("Hold asks why in a dialog", async (p, check) => {
+  await p.goto("/t/455");
+  const dlg = p.d.getElementById("obeya-confirm");
+  await p.press("#obeya-presses .obeya-btn", "Hold");
+  const form = await p.until(() => dlg.open && dlg.querySelector("form.obeya-hold-form"));
+  const why = form && form.querySelector("input.obeya-hold-why");
+  check("a dialog asks why, before anything is held", !!form && form.querySelector("h2")?.textContent === "Hold #455" && dlg.getAttribute("aria-labelledby") === form.querySelector("h2").id
+    && /reason is posted on the ticket/.test(form.textContent));
+  check("the reason is required, and short", !!why && why.required && why.placeholder === "Why hold it?" && why.maxLength === 300 && why.getAttribute("aria-label") === "Why hold #455");
+  check("the reason box has the focus", !!why && p.d.activeElement === why);
+  const keep = p.byText("#obeya-confirm .obeya-btn", "Keep it going");
+  keep?.click();
+  check("Keep it going closes it and holds nothing", await p.until(() => !dlg.open) && !p.byText(".obeya-note", "pressed hold"));
+  const again = p.byText("#obeya-presses .obeya-btn", "Hold");
+  check("and Hold is ready to press again", !!again && !again.disabled && again.getAttribute("aria-busy") !== "true");
+  await p.press("#obeya-presses .obeya-btn", "Hold");
+  const go = await p.until(() => dlg.open && [...dlg.querySelectorAll("button[type=submit]")].find((b) => b.textContent === "Hold"));
+  go?.click();
+  await p.wait(300);
+  check("with no reason it is not held", dlg.open && !p.byText(".obeya-note", "pressed hold"));
+  const box = dlg.querySelector("input.obeya-hold-why");
+  box.value = "Waiting on the design review";
+  box.dispatchEvent(new p.w.Event("input", { bubbles: true }));
+  go.click();
+  check("held, the press says it is busy", go.getAttribute("aria-busy") === "true" && go.disabled);
+  check("then the dialog closes", await p.until(() => !dlg.open));
+  check("and the chat notes the hold", !!await p.find(".obeya-note", "pressed hold on #455"));
+});
+
+scenario("frozen work is the person's to move and prioritize; its hold stays off", async (p, check) => {
+  // On the board a frozen card lifts and moves as any other (D5). A board
+  // drawn again during the hold, as when other news comes, ends it; then
+  // it is held once more.
+  await p.drawn();
+  await openBoard(p);
+  check("a frozen card has its arrows and its release", !cardOf(p, 440).querySelector(".obeya-bc-ctl").hidden && !!cardOf(p, 440).querySelector('select[aria-label="Release of #440"]'));
+  let up = false;
+  for (let i = 0; i < 3 && !up; i++) { await p.quiet(); up = await holdAndDrop(p, cardOf(p, 440), col(p, "next").querySelector(".obeya-board-list")); }
+  check("a frozen card held for a second lifts", up);
+  check("and moves", await p.until(() => inCol(p, "next", 440) && !inCol(p, "current", 440)));
+  await p.press("#obeya-sheet .obeya-btn", "Done");
+  await p.until(() => !p.d.getElementById("obeya-sheet").open);
+  await p.goto("/t/440");
+  const row = () => p.d.getElementById("obeya-presses");
+  check("a ticket being built has Prioritize, Hold and its release", !!await p.until(() => !row().hidden && pressNames(row()).join("|") === "Prioritize|Hold|Release"));
+  const hold = p.byText("#obeya-presses .obeya-btn", "Hold");
+  check("Hold is off, and says why", !!hold && hold.disabled && hold.title === "Work in progress is never pulled from the production line.");
+  check("the frozen band stays over the stream, not in the row", !!p.d.querySelector("#obeya-progress .obeya-frozen") && !row().querySelector(".obeya-frozen"));
+  await p.press(".obeya-topic-open");
+  const pinRow = await p.until(() => p.d.querySelector("#obeya-sheet .obeya-sheet-pin .obeya-t-actions select") && p.d.querySelector("#obeya-sheet .obeya-sheet-pin .obeya-t-actions"));
+  check("the ticket view has its release too, the frozen band over its presses", !!pinRow && !!pinRow.previousElementSibling?.matches(".obeya-frozen") && !pinRow.querySelector(".obeya-frozen")
+    && !!p.byText("#obeya-sheet .obeya-sheet-pin .obeya-btn", "Hold")?.disabled);
+  await p.press("#obeya-sheet .obeya-close");
+  await p.until(() => !p.d.getElementById("obeya-sheet").open);
+  const sel = await p.one('#obeya-presses select[aria-label="Release of #440"]');
+  const to = sel && [...sel.options].find((o) => /^0\.10/.test(o.textContent));
+  sel.value = to.value;
+  sel.dispatchEvent(new p.w.Event("change", { bubbles: true }));
+  check("its release moves it", await p.until(() => /^0\.10/.test(p.d.querySelector('#obeya-presses select[aria-label="Release of #440"]')?.selectedOptions[0]?.textContent || "")));
+  await openBoard(p);
+  check("on the board it is there", await p.until(() => inCol(p, "backlog", 440) && !inCol(p, "next", 440)));
+  await p.press("#obeya-sheet .obeya-btn", "Done");
+  await p.goto("/t/412");
+  check("an epic being worked on has its release to choose", !!await p.one('#obeya-presses select[aria-label="Release of epic #412"]') && !!p.byText("#obeya-presses .obeya-btn", "Prioritize"));
+});
+
 // ---- Chats ----
 
 scenario("a ticket's actions sit under the message box", async (p, check) => {
@@ -732,9 +1084,10 @@ scenario("a ticket's actions sit under the message box", async (p, check) => {
   check("and has the actions too", !!await p.find("#obeya-sheet .obeya-sheet-pin .obeya-btn", "Try again") && !!p.byText("#obeya-sheet .obeya-sheet-pin .obeya-btn", "Prioritize"));
   await p.press("#obeya-sheet .obeya-close");
   await p.goto("/");
-  check("a new chat has none", await p.until(() => { const r = p.d.getElementById("obeya-presses"); return !!r && r.hidden && !r.querySelector("button, select"); }));
+  check("a new chat has none", await p.until(() => { const r = p.d.getElementById("obeya-presses"); return !!r && r.hidden && !r.querySelector("button:not(.obeya-more-btn), select"); }));
   await p.say("Where do the release notes go?");
-  check("nor a chat with nothing filed", await p.until(() => /^\/c\//.test(p.route())) && p.d.getElementById("obeya-presses").hidden);
+  // The row hides once the new chat is drawn, a moment after its address.
+  check("nor a chat with nothing filed", await p.until(() => /^\/c\//.test(p.route()) && p.d.getElementById("obeya-presses").hidden));
 });
 
 scenario("an epic's chat has the epic's own actions", async (p, check) => {
@@ -742,7 +1095,7 @@ scenario("an epic's chat has the epic's own actions", async (p, check) => {
   const sel = await p.one('#obeya-presses select[aria-label="Release of epic #421"]');
   check("its release to choose, as on its head on Milestones", !!sel);
   check("Prioritize", !!p.byText("#obeya-presses .obeya-btn", "Prioritize"));
-  check("and no ticket's presses", !["Try again", "Approve", "Hold", "Ask for a plan", "Open the pull request"].some((t) => p.byText("#obeya-presses .obeya-btn", t))
+  check("and no ticket's presses", !["Try again", "Approve", "Hold", "Open the pull request"].some((t) => p.byText("#obeya-presses .obeya-btn", t))
     && !p.d.querySelector('#obeya-presses select[aria-label^="Release of #"]'));
   // Behind Rate limits, which is not being worked on, it can go to the front.
   await p.press("#obeya-presses .obeya-btn", "Move to the front");
@@ -761,6 +1114,177 @@ scenario("an epic's chat has the epic's own actions", async (p, check) => {
   check("its release moves the whole epic", await p.until(() => /0\.10/.test(p.d.querySelector('#obeya-presses select[aria-label="Release of epic #421"]')?.selectedOptions[0]?.textContent || "")));
   await openBoard(p);
   check("with its tickets", await p.until(() => inCol(p, "backlog", 424) && !inCol(p, "next", 424)));
+});
+
+/** The releases a picker offers, by their minor. @param {HTMLSelectElement | null} sel */
+const offers = (sel) => (sel ? [...sel.options].map((o) => o.textContent.split(" ")[0]).join(" ") : "");
+
+scenario("an epic never goes into the current release, which takes bugs and chores only", async (p, check) => {
+  await p.goto("/t/415");
+  const sel = await p.one('#obeya-presses select[aria-label="Release of epic #415"]');
+  check("an epic's release offers next and the backlog, not current (" + offers(sel) + ")", offers(sel) === "0.9 0.10");
+  await p.goto("/t/455");
+  const own = await p.one('#obeya-presses select[aria-label="Release of #455"]');
+  check("a ticket on its own keeps current as a choice", offers(own) === "0.8 0.9 0.10");
+  await p.goto("/");
+  await openBoard(p);
+  check("on the board an epic's head offers no current", offers(foldOf(p, 436).querySelector("summary select")) === "0.9 0.10");
+  check("a card on its own does", offers(cardOf(p, 455).querySelector("select")) === "0.8 0.9 0.10");
+  // Held over current, an epic has no place to land there, and the column says why.
+  const current = col(p, "current").querySelector(".obeya-board-list"), why = () => col(p, "current").querySelector(".obeya-board-why");
+  check("the current column says nothing until then", !!why() && why().hidden);
+  const g = foldOf(p, 436).closest(".obeya-board-group");
+  under(p, current);
+  pointer(p, g.querySelector("summary b"), "pointerdown", 10, 10);
+  await p.wait(1100);
+  check("an epic held by its head lifts", g.classList.contains("obeya-armed"));
+  pointer(p, g, "pointermove", 200, 400);
+  const copied = p.d.querySelector("#obeya-sheet .obeya-ghost select"), chosen = g.querySelector("select");
+  check("the lifted copy shows the epic's release as chosen (" + (copied && copied.selectedOptions[0]?.textContent) + ")", !!copied && !!chosen
+    && copied.value === chosen.value && /^0\.10\b/.test(copied.selectedOptions[0]?.textContent || ""));
+  check("over current it shows no drop line", !current.classList.contains("obeya-drop-end") && !p.d.querySelector("#obeya-sheet .obeya-drop-before"));
+  check("and the column says why, once", !why().hidden && why().textContent === "The current release takes bugs and chores only." && p.all("#obeya-sheet .obeya-board-why").length === 1);
+  pointer(p, g, "pointerup", 200, 400);
+  check("let go, the words go", why().hidden);
+  await p.wait(500);
+  await p.quiet();
+  check("and the epic stays where it was", inCol(p, "backlog", 437) && !inCol(p, "current", 437) && !toasted(p, 436));
+  // A ticket on its own still goes in, as a patch.
+  check("a card on its own held over current lifts", await holdAndDrop(p, cardOf(p, 455), col(p, "current").querySelector(".obeya-board-list")));
+  check("and lands there", await p.until(() => inCol(p, "current", 455)));
+});
+
+scenario("an epic's Ask for a blueprint asks for each of its tickets not started", async (p, check) => {
+  const row = () => p.d.getElementById("obeya-presses");
+  await p.goto("/t/415");
+  const ask = await p.find("#obeya-presses .obeya-btn", "Ask for a blueprint");
+  check("an epic with tickets in line has Ask for a blueprint, after Prioritize", !!ask && !ask.disabled
+    && !!await p.until(() => pressNames(row()).join("|") === "Prioritize|Ask for a blueprint|Move to the front|Release"));
+  await p.press("#obeya-presses .obeya-btn", "Ask for a blueprint");
+  check("it shows it is busy while it asks", !!await p.until(() => p.byText("#obeya-presses .obeya-btn", "Ask for a blueprint")?.getAttribute("aria-busy") === "true"));
+  check("then says how many it asked for, and why the others were left out", !!await p.until(() => p.all(".obeya-toast").some((t) => !t.hidden
+    && t.textContent === "Asked for a blueprint for 2 tickets of epic #415. 1 is already further along and 1 is finished.")));
+  check("and is free again", !!await p.until(() => { const b = p.byText("#obeya-presses .obeya-btn", "Ask for a blueprint"); return b && !b.disabled && b.getAttribute("aria-busy") !== "true"; }));
+  await p.goto("/t/421");
+  const none = await p.find("#obeya-presses .obeya-btn", "Ask for a blueprint");
+  check("an epic with no ticket in line has it off, and says why", !!none && none.disabled
+    && none.title === "No ticket of epic #421 waits for a blueprint: 1 is already further along and 2 are finished.");
+  // A ticket on hold is left out, and the words say so.
+  await p.goto("/t/447");
+  await p.press("#obeya-presses .obeya-btn", "Ask for a blueprint");
+  check("a ticket on hold is left out, and said so", !!await p.until(() => p.all(".obeya-toast").some((t) => !t.hidden
+    && t.textContent === "Asked for a blueprint for 1 ticket of epic #447. 1 is on hold.")));
+  await p.goto("/t/450");
+  check("the held ticket offers to lift the hold, not to hold it", !!await p.find("#obeya-presses .obeya-btn", "Lift the hold")
+    && !pressNames(row()).includes("Hold"));
+});
+
+// ---- The release presses (D10) ----
+
+const relPress = (p, slot) => col(p, slot)?.querySelector(".obeya-rel-press");
+const relWhy = (p, slot) => col(p, slot)?.querySelector(".obeya-ms-release-why");
+const toastSays = (p, text) => p.until(() => p.all(".obeya-toast").some((t) => !t.hidden && t.textContent === text));
+/** Milestones, once its release presses are drawn. */
+async function boardPresses(p, sample) {
+  await p.goto("/?view=milestones", sample);
+  return p.until(() => cols(p).length === 3 && relPress(p, "next") && relPress(p, "current"));
+}
+/** Prepares the sample's patch, past its question, until the press reads Approve. */
+async function preparePatch(p) {
+  await boardPresses(p);
+  await p.until(() => !relPress(p, "current").disabled);
+  relPress(p, "current").click();
+  await p.press("#obeya-confirm .obeya-btn", "Prepare patch 0.8.1");
+  return p.until(() => relPress(p, "current")?.textContent === "Approve patch 0.8.1" && !relPress(p, "current").disabled);
+}
+
+scenario("the release presses are always there, off with a reason until one can be made", async (p, check) => {
+  check("Milestones draws a press on next's head and on current's", !!await boardPresses(p));
+  const minor = relPress(p, "next"), patch = relPress(p, "current");
+  check("next's is Prepare release 0.9, off while next has open tickets (" + minor.textContent + ")", minor.textContent === "Prepare release 0.9" && minor.disabled);
+  check("its reason is its title and one quiet line under it (" + minor.title + ")", /^\d+ tickets in 0\.9 are still open\.$/.test(minor.title)
+    && relWhy(p, "next")?.textContent === minor.title && col(p, "next").querySelectorAll(".obeya-ms-release-why").length === 1);
+  check("current's is Prepare patch 0.8.1, on, with no reason", patch.textContent === "Prepare patch 0.8.1" && !patch.disabled && !patch.title && !relWhy(p, "current"));
+  check("the backlog has none", !col(p, "backlog").querySelector(".obeya-rel-press"));
+});
+
+scenario("Prepare asks first, and then the press turns into Approve", async (p, check) => {
+  await boardPresses(p);
+  await p.until(() => !relPress(p, "current").disabled);
+  const dlg = p.d.getElementById("obeya-confirm");
+  relPress(p, "current").click();
+  check("it asks first", !!await p.until(() => dlg.open && dlg.querySelector("h2")?.textContent === "Prepare patch 0.8.1?"));
+  check("in plain words", dlg.textContent.includes("This opens a version bump for 0.8.1. Nothing is released until you approve it."));
+  await p.press("#obeya-confirm .obeya-btn", "Not yet");
+  check("Not yet leaves it as it was", !dlg.open && relPress(p, "current").textContent === "Prepare patch 0.8.1");
+  relPress(p, "current").click();
+  await p.press("#obeya-confirm .obeya-btn", "Prepare patch 0.8.1");
+  check("the pressed button shows it is busy", !!await p.until(() => p.byText("#obeya-confirm .obeya-btn", "Preparing")?.getAttribute("aria-busy") === "true"
+    || relPress(p, "current")?.getAttribute("aria-busy") === "true"));
+  check("then says it is prepared", !!await toastSays(p, "The release of 0.8.1 is prepared."));
+  check("and the press reads Approve patch 0.8.1", !!await p.until(() => relPress(p, "current")?.textContent === "Approve patch 0.8.1" && !relPress(p, "current").disabled));
+  check("only one release can be pending: the minor says why", !!await p.until(() => relPress(p, "next").disabled && relPress(p, "next").title === "A version bump waits to be released."));
+});
+
+scenario("the Approve dialog shows the changelog grouped and the UAT link", async (p, check) => {
+  check("the patch is prepared", !!await preparePatch(p));
+  relPress(p, "current").click();
+  const dlg = p.d.getElementById("obeya-release");
+  check("Approve opens a dialog of its own", !!await p.until(() => dlg.open && dlg.querySelector("h2")?.textContent === "Approve patch 0.8.1"));
+  const pull = dlg.querySelector("a.obeya-rel-pull");
+  check("with the version and a link to its version bump", dlg.querySelector(".obeya-confirm-what")?.textContent.startsWith("Version 0.8.1")
+    && !!pull && pull.textContent === "Open the version bump #480" && pull.href.endsWith("/pull/480") && pull.target === "_blank");
+  const groups = [...dlg.querySelectorAll(".obeya-rel-log h4")].map((h) => h.textContent);
+  check("the changelog grouped, a patch's as Bugs and Chores only (" + groups.join(", ") + ")", groups.join("|") === "Bugs|Chores");
+  const lines = (i) => [...dlg.querySelectorAll(".obeya-rel-log ul")][i]?.textContent.split("#").filter(Boolean).map((t) => "#" + t.trim()) || [];
+  check("each line #n and its title (" + lines(0).join(", ") + ")", lines(0).join("|") === "#406 Copy keeps the line breaks"
+    && lines(1).join("|") === "#407 Newer browser for the checks");
+  const done = [...(col(p, "current")?.querySelectorAll(".obeya-board-card.obeya-done .obeya-id") || [])].map((x) => x.textContent);
+  check("each of them finished in the current release on the board (" + done.join(", ") + ")", done.includes("#406") && done.includes("#407"));
+  check("the notes as Markdown", dlg.querySelector(".obeya-rel-notes strong")?.textContent === "0.8.0");
+  const full = p.byText("#obeya-release a.obeya-btn", "Open in a full window");
+  check("the UAT link while it serves", !!p.byText("#obeya-release .obeya-btn", "Open UAT") && !!full && full.href === "https://uat-480.acme.tehas/" && full.target === "_blank");
+  const go = p.byText("#obeya-release .obeya-confirm-foot .obeya-btn", "Approve");
+  check("and Approve, on", !!go && !go.disabled);
+  p.byText("#obeya-release .obeya-btn", "Open UAT").click();
+  const pv = await p.until(() => { const d = p.d.querySelector("dialog.obeya-preview"); return d && d.open ? d : null; });
+  check("Open UAT opens the preview's dialog", !!pv && pv.querySelector("iframe")?.getAttribute("src") === "https://uat-480.acme.tehas/");
+  pv?.close();
+  p.byText("#obeya-release .obeya-rel-line", "#406").click();
+  check("a line opens its ticket in Obeya", !!await p.until(() => p.route().startsWith("/t/406")) && !dlg.open);
+});
+
+scenario("Approve asks first, then releases", async (p, check) => {
+  await preparePatch(p);
+  relPress(p, "current").click();
+  const dlg = p.d.getElementById("obeya-release"), ask = p.d.getElementById("obeya-confirm");
+  await p.until(() => dlg.open);
+  await p.press("#obeya-release .obeya-confirm-foot .obeya-btn", "Approve");
+  check("it asks first", !!await p.until(() => ask.open && ask.querySelector("h2")?.textContent === "Release 0.8.1?"));
+  check("in plain words", ask.textContent.includes("This merges the version bump as you. The release is tagged."));
+  await p.press("#obeya-confirm .obeya-btn", "Not yet");
+  check("Not yet keeps the release where it is", !ask.open && dlg.open);
+  await p.press("#obeya-release .obeya-confirm-foot .obeya-btn", "Approve");
+  await p.press("#obeya-confirm .obeya-btn", "Release 0.8.1");
+  check("the pressed button shows it is busy", !!await p.until(() => p.byText("#obeya-confirm .obeya-btn", "Releasing")?.getAttribute("aria-busy") === "true"
+    || relPress(p, "current")?.getAttribute("aria-busy") === "true"));
+  const under = p.byText("#obeya-release .obeya-confirm-foot .obeya-btn", "Releasing");
+  check("while it runs, Approve under it is busy and off, so it is not pressed twice", !!under && under.disabled && under.getAttribute("aria-busy") === "true");
+  check("and the question stays: Not yet is off and Escape does not close it", p.byText("#obeya-confirm .obeya-btn", "Not yet")?.disabled === true
+    && !ask.dispatchEvent(new p.w.Event("cancel", { cancelable: true })) && ask.open);
+  check("then says it is merged", !!await toastSays(p, "The version bump to 0.8.1 is merged. The release is tagged next."));
+  check("the dialogs close", !!await p.until(() => !dlg.open && !ask.open));
+  check("and the board offers the next patch", !!await p.until(() => relPress(p, "current")?.textContent === "Prepare patch 0.8.2" && !relPress(p, "current").disabled));
+});
+
+scenario("an industry without the release presses shows both, off", async (p, check) => {
+  check("both are there", !!await boardPresses(p, "no-release-press"));
+  const say = "This factory cannot make releases from here yet.";
+  for (const [slot, label] of [["next", "Prepare release"], ["current", "Prepare patch"]]) {
+    const b = relPress(p, slot);
+    check(slot + "'s is " + label + ", off, and says why (" + b.textContent + ")", b.textContent === label && b.disabled && b.title === say && relWhy(p, slot)?.textContent === say);
+  }
+  check("the board still reads", p.all("#obeya-sheet .obeya-board-card").length > 5);
 });
 
 scenario("a factory that plans no releases has an empty board, not one that cannot be read", async (p, check) => {
@@ -847,6 +1371,8 @@ scenario("search: tickets and one's own chats, by meaning too", async (p, check)
   const hits = await p.search("slow");
   check("finds by meaning, marked related", hits.some((h) => /Faster first load/.test(h.textContent) && /related/.test(h.textContent)));
   check("no false match inside a word", !hits.some((h) => /reload/.test(h.textContent)));
+  const byPull = await p.search("470");
+  check("a pull request's number finds its ticket", byPull.length === 1 && /#440/.test(byPull[0].textContent) && /pull request #470/.test(byPull[0].textContent));
   const both = await p.search("dark"), heads = p.all("#obeya-results .obeya-res-head").map((h) => h.textContent);
   check("one's own chats list above the tickets", heads.length === 2 && /^In your chats/.test(heads[0]) && /^Tickets/.test(heads[1])
     && both.length > 1 && !both[0].querySelector(".obeya-num") && !!both[both.length - 1].querySelector(".obeya-num"));
@@ -996,7 +1522,7 @@ scenario("a reload lands on the same view", async (p, check) => {
   check("a ticket's view", await at("/t/431?view=ticket",
     () => p.d.getElementById("obeya-sheet").open && !!p.byText("#obeya-sheet .obeya-sheet-sec h3", "Comments") && /#431/.test(p.d.querySelector("#obeya-topic").textContent)));
   check("an epic's chat, by its chat id, keeps one address", await at("/c/dk4m6de2h", () => /Dark mode/.test(p.d.querySelector("#obeya-topic .obeya-topic-title").textContent), "/t/421"));
-  check("a line in a chat", await at("/t/427#m-3", () => /ready for review/.test(p.d.querySelector(".obeya-found").textContent)));
+  check("a line in a chat", await at("/t/427#m-3", () => /at least 5 hours/.test(p.d.querySelector(".obeya-found").textContent)));
   check("the board with a plan proposed", await at("/?view=milestones&plan=auto", () => !!p.byText("#obeya-sheet .obeya-plan-banner", "Nothing is saved until you apply")));
   check("the commands", await at("/?view=commands", () => !!p.byText(".obeya-cmd-row", "/check")));
   check("a list, sorted and filtered", await at("/?list=stage&stage=review&sort=title&dir=desc&filter=dark",

@@ -40,6 +40,21 @@ const ASK_QUESTION: &str =
 const ASK_OPTIONS: [&str; 2] = ["Merge as it is", "Wait for a fix"];
 const ASK_ACT: &str = "The millwright asked the factory to try again.";
 
+/// How long the sample's finished tickets took, planning and production, in
+/// seconds: the prototype's `PAST`, which its estimate goes by (D6).
+const TOOK: [(u64, i64, i64); 6] = [
+    (409, 1800, 6000),
+    (410, 2100, 7800),
+    (411, 2460, 8760),
+    (416, 2400, 10200),
+    (422, 3000, 13800),
+    (423, 3600, 15600),
+];
+
+/// The seeded answer about #427: where it stands and the estimate, with no
+/// hopeful date (D6).
+const SEEDED_427: &str = "#427 is being built: writing the code, at step 6 of 11. It cannot be paused or pulled from the production line until the work is done. Going by the last 6 finished tickets, it takes at least 5 hours more. It may take longer.";
+
 /// The prototype's sample news: when, which ticket, its state then.
 const NEWS: [(u64, u64, &str); 5] = [
     (8000, 427, "review"),
@@ -49,7 +64,9 @@ const NEWS: [(u64, u64, &str); 5] = [
     (48000, 427, "ship"),
 ];
 
-const TICKETS: [(u64, &str, &str); 30] = [
+const TICKETS: [(u64, &str, &str); 32] = [
+    (406, "Copy keeps the line breaks", "ship"),
+    (407, "Newer browser for the checks", "ship"),
     (409, "Wizard reads the repository's labels", "ship"),
     (410, "Scope question in the first step", "ship"),
     (411, "Draft shows what is out of scope", "ship"),
@@ -112,9 +129,9 @@ const RELEASES: [(&str, &str, &str, u64); 3] = [
     ("backlog", "0.10 Kirkas Kettu", "0.10", 7),
 ];
 
-/// The patch a person pulled into the current release: the prototype's
-/// `PATCHES`.
-const PATCHES: [u64; 1] = [440];
+/// The patches in the current release: the prototype's `PATCHES`, a bug and
+/// a chore finished since it was made, and one a person pulled in.
+const PATCHES: [u64; 3] = [406, 407, 440];
 
 const URGENT: [u64; 3] = [440, 435, 455];
 /// The tickets whose pull request has a preview up, and its address: the
@@ -174,8 +191,42 @@ struct Item {
     parent: Option<u64>,
 }
 
+/// Why industry's queue refuses a plan or a refine on a ticket in prototype
+/// state `now`, in its words.
+fn refused_why(now: &str) -> &'static str {
+    match now {
+        "ask" => "A question waits for an answer first.",
+        "stop" => "It stopped. Try it again first.",
+        "review" => "Its pull request waits for a merge.",
+        _ => "This ticket is done.",
+    }
+}
+
 /// Industry's words for a factory that plans no releases.
 const NO_RELEASES: &str = "This factory plans no releases.";
+
+/// The release presses (D10), in industry's words (`milestones::offers`).
+const WAITS: &str = "A version bump waits to be released.";
+const OTHER_WAITS: &str = "Another version bump waits to be released.";
+const PREPARE_FIRST: &str = "Prepare the release first.";
+/// The version bump a press prepares, and its preview.
+const BUMP: u64 = 480;
+const BUMP_UAT: &str = "https://uat-480.acme.tehas/";
+/// What the sample's patch holds once prepared, by its tickets' kinds:
+/// current's own finished bug and chore, as a patch takes no features (D8).
+const PATCH_CHANGES: [(u64, &str); 2] = [(406, "bug"), (407, "chore")];
+/// The sample patch's notes. Industry's bump writes none; the fixture does,
+/// so the page's Markdown for them is shown.
+const PATCH_NOTES: &str = "Fixes merged since **0.8.0**.";
+
+/// Industry's sentence for a minor while next has open tickets.
+fn open_said(n: usize, release: &str) -> String {
+    if n == 1 {
+        format!("1 ticket in {release} is still open.")
+    } else {
+        format!("{n} tickets in {release} are still open.")
+    }
+}
 
 struct State {
     items: BTreeMap<u64, Item>,
@@ -187,10 +238,26 @@ struct State {
     asking: bool,
     /// The points people added to a ticket's text, in order.
     points: BTreeMap<u64, Vec<String>>,
+    /// A ticket's text as a person changed it, the points before it in it.
+    bodies: BTreeMap<u64, String>,
     /// A factory that plans no releases: industry answers its release
     /// routes with a 404 that says so.
     unplanned: bool,
+    /// An industry before the release presses: no `release` on the board,
+    /// and no routes for them.
+    no_presses: bool,
+    /// The kind of release whose version bump is open: "minor" or "patch".
+    pending: Option<&'static str>,
+    /// The patches released since the sample's 0.8.0.
+    patches: u64,
+    /// The tickets on hold, and why: the prototype's `HELD`.
+    held: BTreeMap<u64, String>,
 }
+
+/// The sample's ticket on hold, and why.
+const HELD: (u64, &str) = (450, "Waits on the export format");
+/// Industry's refusal of a plan or a refine on a held ticket.
+const HELD_REFUSED: &str = "It is on hold. Lift the hold first.";
 
 impl State {
     fn new() -> State {
@@ -241,7 +308,12 @@ impl State {
             generation: 0,
             asking: true,
             points: BTreeMap::new(),
+            bodies: BTreeMap::new(),
             unplanned: false,
+            no_presses: false,
+            pending: None,
+            patches: 0,
+            held: BTreeMap::from([(HELD.0, HELD.1.to_owned())]),
         }
     }
 
@@ -300,14 +372,60 @@ impl State {
     /// to merge: its stages and the link to its pull request. Other stages
     /// leave it to the page.
     fn progress(n: u64, i: &Item) -> Value {
-        if i.state != "review" {
-            return Value::Null;
-        }
         let stage = |key: &str, name: &str, mark: &str, fact: &str| json!({"key": key, "name": name, "mark": mark, "fact": {"text": fact}});
+        let now = crate::now_ms() / 1000;
+        let stages = |marks: [&str; 6], facts: [&str; 6]| -> Vec<Value> {
+            [
+                ("proto", "Prototype"),
+                ("line", "In line"),
+                ("plan", "Blueprint"),
+                ("prod", "Production"),
+                ("review", "Review"),
+                ("ship", "Shipped"),
+            ]
+            .iter()
+            .zip(marks.iter().zip(facts))
+            .map(|((k, name), (m, f))| stage(k, name, m, f))
+            .collect()
+        };
+        // As industry's production() and planning() build them: the step's
+        // or the turn's start, which the page counts up from.
+        match i.state.as_str() {
+            "build" if !i.epic => {
+                return json!({
+                    "stages": stages(["skip", "done", "done", "now", "todo", "todo"], ["none", "", "", "step 6 of 11", "", ""]),
+                    "detail": {"at": 3, "tone": "prod", "ask": false, "ticks": {"at": 6, "total": 11}, "rows": [
+                        [{"kind": "what", "text": "Writing the code"}, {"kind": "since", "pre": "this step ", "at": now - 1080}],
+                    ]},
+                });
+            }
+            "plan" if !i.epic => {
+                return json!({
+                    "stages": stages(["skip", "done", "now", "todo", "todo", "todo"], ["none", "", "turn 2", "", "", ""]),
+                    "detail": {"at": 2, "tone": "plan", "ask": false, "ticks": null, "rows": [
+                        [{"kind": "what", "text": "Drawing the blueprint"}, {"kind": "value", "pre": "turn ", "value": "2", "post": ""}, {"kind": "since", "pre": "this turn ", "at": now - 720}],
+                    ]},
+                });
+            }
+            "ship" if !i.epic => {
+                let Some((_, plan, prod)) = TOOK.iter().find(|(k, _, _)| *k == n) else {
+                    return Value::Null;
+                };
+                return json!({
+                    "stages": stages(["skip", "done", "done", "done", "done", "done"], ["none", "", "", "", "merged", ""]),
+                    "detail": {"at": 5, "tone": "ship", "ask": false, "ticks": null, "rows": [
+                        [{"kind": "what", "text": "Shipped"}],
+                        [{"kind": "took", "pre": "blueprint ", "seconds": plan}, {"kind": "took", "pre": "production ", "seconds": prod}],
+                    ]},
+                });
+            }
+            "review" => {}
+            _ => return Value::Null,
+        }
         json!({
             "stages": [
                 stage("proto", "Prototype", "skip", "none"), stage("line", "In line", "done", ""),
-                stage("plan", "Planning", "done", ""), stage("prod", "Production", "done", ""),
+                stage("plan", "Blueprint", "done", ""), stage("prod", "Production", "done", ""),
                 stage("review", "Review", "wait", "waits on a person"), stage("ship", "Shipped", "todo", ""),
             ],
             "detail": {"at": 4, "tone": "review", "ask": true, "ticks": null, "rows": [
@@ -346,11 +464,21 @@ impl State {
             "issue": n, "title": i.title, "url": format!("https://example.com/acme/acme-web/issues/{n}"),
             "author": Self::author(n), "createdAt": 1_793_523_600,
             "state": {"kind": kind, "says": says(kind), "tone": tone(kind)},
-            "hold": null, "waits": [], "epic": epic, "isEpic": i.epic, "parts": i.parts,
+            "hold": self.held.get(&n).map(|r| json!({"reason": r})), "waits": [], "epic": epic, "isEpic": i.epic, "parts": i.parts,
             "release": release, "queue": null, "place": null, "labels": labels,
             "urgent": decide::urgent(kind, &labels_owned), "pinned": false, "asked": n == ASKED && self.asking,
-            "preview": Self::preview(n, i),
+            "pulls": Self::pulls(n, i), "preview": Self::preview(n, i),
         })
+    }
+
+    /// The open pull requests of ticket `n`: those with a preview, as the
+    /// prototype's `PULLS` numbers them.
+    fn pulls(n: u64, i: &Item) -> Vec<u64> {
+        if PREVIEWS.iter().any(|(k, _)| *k == n) && i.state != "ship" {
+            vec![n + 30]
+        } else {
+            Vec::new()
+        }
     }
 
     fn tickets(&self) -> Value {
@@ -461,7 +589,88 @@ impl State {
                        "cap": if k == NEXT { json!(CAP) } else { Value::Null }, "units": units[k]})
             })
             .collect();
-        json!({"slots": slots, "basis": self.basis(), "generatedAt": "2026-11-18T12:00:00Z"})
+        let mut v =
+            json!({"slots": slots, "basis": self.basis(), "generatedAt": "2026-11-18T12:00:00Z"});
+        if !self.no_presses {
+            v["release"] = json!({"minor": self.offer("minor"), "patch": self.offer("patch")});
+        }
+        v
+    }
+
+    /// What release `kind` makes now: `X.Y.Z`.
+    fn version(&self, kind: &str) -> String {
+        if kind == "patch" {
+            format!("{}.{}", RELEASES[0].2, self.patches + 1)
+        } else {
+            format!("{}.0", RELEASES[NEXT].2)
+        }
+    }
+
+    /// Whether release `kind` can be prepared now, as industry's
+    /// `milestones::offers` says: no bump pending, and for a minor no open
+    /// ticket in next.
+    fn can_prepare(&self, kind: &str) -> Result<(), String> {
+        if self.pending.is_some() {
+            return Err(WAITS.to_owned());
+        }
+        let open = self.order[NEXT]
+            .iter()
+            .filter(|n| self.stage_of(**n) != "finished")
+            .count();
+        if kind == "minor" && open > 0 {
+            return Err(open_said(open, RELEASES[NEXT].2));
+        }
+        Ok(())
+    }
+
+    /// Whether release `kind` can be released now: its bump is the one
+    /// pending, and its checks pass.
+    fn can_release(&self, kind: &str) -> Result<(), &'static str> {
+        match self.pending {
+            Some(k) if k == kind => Ok(()),
+            Some(_) => Err(OTHER_WAITS),
+            None => Err(PREPARE_FIRST),
+        }
+    }
+
+    /// The changelog of a prepared `kind`: for a patch the sample's, for a
+    /// minor next's finished tickets.
+    fn changes(&self, kind: &str) -> Vec<Value> {
+        let title = |n: u64| self.items.get(&n).map(|i| i.title.clone());
+        if kind == "patch" {
+            return PATCH_CHANGES
+                .iter()
+                .map(|(n, k)| json!({"issue": n, "title": title(*n), "kind": k}))
+                .collect();
+        }
+        self.order[NEXT]
+            .iter()
+            .filter(|n| self.stage_of(**n) == "finished")
+            .map(|n| json!({"issue": n, "title": title(*n), "kind": "feature"}))
+            .collect()
+    }
+
+    /// Release `kind` as industry offers it on the board.
+    fn offer(&self, kind: &str) -> Value {
+        let can = |r: Result<(), String>| match r {
+            Ok(()) => json!({"can": true, "why": null}),
+            Err(why) => json!({"can": false, "why": why}),
+        };
+        let prepared = self.pending == Some(kind);
+        json!({
+            "version": self.version(kind),
+            "state": if prepared { "prepared" } else { "none" },
+            "prepare": can(self.can_prepare(kind)),
+            "release": can(self.can_release(kind).map_err(str::to_owned)),
+            "pull": if prepared { Self::bump() } else { Value::Null },
+            "changes": if prepared { self.changes(kind) } else { Vec::new() },
+            "notes": if prepared && kind == "patch" { json!(PATCH_NOTES) } else { Value::Null },
+            "uat": if prepared { json!({"url": BUMP_UAT, "state": "serving"}) } else { Value::Null },
+        })
+    }
+
+    fn bump() -> Value {
+        json!({"number": BUMP, "url": format!("https://example.com/acme/acme-web/pull/{BUMP}")})
     }
 
     /// Auto release, the prototype's rules (the same as industry's
@@ -572,7 +781,11 @@ impl State {
     }
 
     fn body_of(&self, n: u64, i: &Item) -> String {
-        let base = self.base_body(n, i);
+        let base = self
+            .bodies
+            .get(&n)
+            .cloned()
+            .unwrap_or_else(|| self.base_body(n, i));
         self.points
             .get(&n)
             .into_iter()
@@ -606,7 +819,11 @@ impl State {
         if !i.epic && i.state != "ship" {
             let why =
                 frozen.then_some("Work in progress is never pulled from the production line.");
-            actions.push(rule("hold", "Hold", !frozen, why));
+            if self.held.contains_key(&n) {
+                actions.push(rule("release", "Lift the hold", !frozen, why));
+            } else {
+                actions.push(rule("hold", "Hold", !frozen, why));
+            }
         }
         let question = (i.state == "ask")
             .then(|| json!({"choices": ["Per account", "Per internet address"], "why": null}));
@@ -715,13 +932,15 @@ impl World {
     }
 
     /// A fresh world: the sample data again, and nothing scheduled. With
-    /// `unplanned`, the factory plans no releases.
-    pub fn reset(&self, unplanned: bool) {
+    /// `unplanned`, the factory plans no releases; without `presses`, it is
+    /// an industry before the release presses.
+    pub fn reset(&self, unplanned: bool, presses: bool) {
         let g = self.generation.fetch_add(1, Ordering::SeqCst) + 1;
         let mut s = self.lock();
         *s = State::new();
         s.generation = g;
         s.unplanned = unplanned;
+        s.no_presses = !presses;
     }
 
     fn tell(&self, kind: &str, data: Value) {
@@ -801,6 +1020,31 @@ impl World {
 /// Industry, answered in process from the sample data.
 pub struct FixtureIndustry(pub Arc<World>);
 
+/// A sample console of the work on ticket `n`, as a factory's agent writes
+/// it, read from `offset`, or its last part when none is asked.
+fn session_console(n: u64, state: &str, offset: Option<usize>) -> Value {
+    let what = if state == "plan" { "plan" } else { "work" };
+    let mut lines = vec![format!("{what}-{n}-1: started on #{n}")];
+    let steps = [
+        "reading the issue and its comments",
+        "looking at the code around the change",
+        "writing the change",
+        "running the tests: 214 passed",
+        "running the linter: clean",
+        "writing the tests for the change",
+        "running the tests: 221 passed",
+        "checking the page at three widths",
+    ];
+    let end = if state == "plan" { 3 } else { steps.len() };
+    for (i, s) in steps[..end].iter().enumerate() {
+        lines.push(format!("[step {} of 11] {s}", i + 1));
+    }
+    let text = lines.join("\n") + "\n";
+    let size = text.len();
+    let from = offset.unwrap_or(0).min(size);
+    json!({"run": format!("{what}-{n}-1"), "live": true, "offset": from, "next": size, "size": size, "text": &text[from..]})
+}
+
 fn reply(status: u16, body: Value) -> Result<Reply, Down> {
     Ok(Reply { status, body })
 }
@@ -809,6 +1053,10 @@ impl FixtureIndustry {
     async fn answer(&self, method: Method, path: &str, body: Option<Value>) -> Result<Reply, Down> {
         let w = &self.0;
         let asks_factory = path.contains("?factory=");
+        let offset: Option<usize> = path
+            .split_once("offset=")
+            .and_then(|(_, v)| v.split('&').next())
+            .and_then(|v| v.parse().ok());
         let path = path.split('?').next().unwrap_or(path);
         let segs: Vec<&str> = path.trim_start_matches('/').split('/').collect();
         let body = body.unwrap_or_else(|| json!({}));
@@ -829,6 +1077,47 @@ impl FixtureIndustry {
                 reply(404, json!({"error": NO_RELEASES}))
             }
             (Method::GET, ["obeya", "f", _, "releases"]) => reply(200, w.lock().board()),
+            (Method::POST, ["obeya", "f", _, "releases", "prepare" | "release"])
+                if w.lock().no_presses =>
+            {
+                reply(404, json!({"error": "There is nothing here by that name."}))
+            }
+            (Method::POST, ["obeya", "f", _, "releases", step @ ("prepare" | "release")]) => {
+                let kind = match body["kind"].as_str() {
+                    Some("minor") => "minor",
+                    Some("patch") => "patch",
+                    _ => {
+                        return reply(400, json!({"error": "The press names no kind of release."}));
+                    }
+                };
+                tokio::time::sleep(PRESS).await;
+                let answer = {
+                    let mut s = w.lock();
+                    let version = s.version(kind);
+                    if *step == "prepare" {
+                        if let Err(why) = s.can_prepare(kind) {
+                            return reply(409, json!({"error": why}));
+                        }
+                        s.pending = Some(kind);
+                        json!({"ok": true, "said": format!("The release of {version} is prepared."),
+                               "version": version, "pull": State::bump()})
+                    } else {
+                        if let Err(why) = s.can_release(kind) {
+                            return reply(409, json!({"error": why}));
+                        }
+                        // Merged and tagged. A patch rolls nothing; the
+                        // sample's next never empties, so no minor rolls.
+                        s.pending = None;
+                        if kind == "patch" {
+                            s.patches += 1;
+                        }
+                        json!({"ok": true, "said": format!("The version bump to {version} is merged. The release is tagged next."),
+                               "version": version, "pull": State::bump()})
+                    }
+                };
+                w.tell("releases", json!({}));
+                reply(200, answer)
+            }
             (Method::POST, ["obeya", "f", _, "releases", "plan"]) => {
                 tokio::time::sleep(PLAN).await;
                 let s = w.lock();
@@ -901,16 +1190,14 @@ impl FixtureIndustry {
                     if members.is_empty() {
                         return reply(404, json!({"error": "There is nothing here by that name."}));
                     }
-                    if members.iter().any(|m| {
-                        s.items
-                            .get(m)
-                            .is_some_and(|i| matches!(i.state.as_str(), "plan" | "build"))
-                    }) {
-                        return reply(
-                            409,
-                            json!({"error": format!("#{n} is being worked on, so its epic stays where it is.")}),
-                        );
+                    // An epic never joins current (D8), as industry's
+                    // `queue::release::place` refuses it.
+                    let epic = s.items.get(&g).filter(|i| i.epic).map(|_| g);
+                    let from = s.slot_of(members[0]).map(|k| RELEASES[k].0);
+                    if let Some(why) = decide::epic_refused(epic, from, RELEASES[to].0) {
+                        return reply(409, json!({"error": why}));
                     }
+                    // Frozen work moves too (D5), as industry takes it.
                     for l in &mut s.order {
                         l.retain(|m| !members.contains(m));
                     }
@@ -942,6 +1229,14 @@ impl FixtureIndustry {
                 w.tell("tickets", json!({}));
                 reply(200, json!({"ok": true, "said": said}))
             }
+            (Method::GET, ["obeya", "f", _, "ticket", n, "session"]) => {
+                let n: u64 = n.parse().unwrap_or(0);
+                match w.state_of(n) {
+                    None => reply(404, json!({"error": "There is no such open ticket here."})),
+                    Some(st) if st != "build" && st != "plan" => reply(200, json!({"run": null})),
+                    Some(st) => reply(200, session_console(n, &st, offset)),
+                }
+            }
             (Method::GET, ["obeya", "f", _, "ticket", n]) => {
                 let n: u64 = n.parse().unwrap_or(0);
                 match w.lock().view(n) {
@@ -960,7 +1255,16 @@ impl FixtureIndustry {
                     ("retry", "stop") => Some("build"),
                     ("start", "approve") => Some("queue"),
                     ("answer", "ask") => Some("plan"),
-                    ("top", _) | ("hold", _) | ("release", _) | ("plan", _) | ("refine", _) => None,
+                    // A plan or a refine, as industry's queue takes them:
+                    // only for a ticket not ready or in line, and not held.
+                    ("plan" | "refine", _) if w.lock().held.contains_key(&n) => {
+                        return reply(409, json!({"error": HELD_REFUSED}));
+                    }
+                    ("plan" | "refine", "queue" | "approve") => None,
+                    ("plan" | "refine", now) => {
+                        return reply(409, json!({"error": refused_why(now)}));
+                    }
+                    ("top", _) | ("hold", _) | ("release", _) => None,
                     _ => {
                         return reply(
                             409,
@@ -973,6 +1277,13 @@ impl FixtureIndustry {
                         409,
                         json!({"error": "Work in progress is never pulled from the production line."}),
                     );
+                }
+                if kind == "hold" {
+                    let reason = body["reason"].as_str().unwrap_or("").trim().to_owned();
+                    w.lock().held.insert(n, reason);
+                }
+                if kind == "release" {
+                    w.lock().held.remove(&n);
                 }
                 if kind == "top" {
                     let mut s = w.lock();
@@ -1022,6 +1333,47 @@ impl FixtureIndustry {
                     200,
                     json!({"ok": true, "url": format!("https://example.com/acme/acme-web/issues/{n}")}),
                 )
+            }
+            (Method::POST, ["obeya", "f", _, "ticket", n, "change"]) => {
+                let n: u64 = n.parse().unwrap_or(0);
+                tokio::time::sleep(PRESS).await;
+                let title = body["title"].as_str().unwrap_or("").trim();
+                let text = body["body"].as_str().unwrap_or("");
+                if title.is_empty() || title.chars().count() > 256 || title.contains('\n') {
+                    return reply(
+                        400,
+                        json!({"error": "A title is one line of 1 to 256 characters."}),
+                    );
+                }
+                if text.len() > 60_000 {
+                    return reply(
+                        400,
+                        json!({"error": "The text is longer than 60000 bytes."}),
+                    );
+                }
+                let changed = {
+                    let mut s = w.lock();
+                    if !s.items.contains_key(&n) {
+                        return reply(404, json!({"error": "There is nothing here by that name."}));
+                    }
+                    if s.text_frozen(n) {
+                        return reply(
+                            409,
+                            json!({"error": format!("#{n} is being planned or built, or a part of its epic is. Its text stays as it is until that ends.")}),
+                        );
+                    }
+                    let was = s.items.get(&n).map(|i| (i.title.clone(), s.body_of(n, i)));
+                    let changed = was.as_ref().is_none_or(|(t, b)| t != title || b != text);
+                    s.points.remove(&n);
+                    s.bodies.insert(n, text.to_owned());
+                    if let Some(i) = s.items.get_mut(&n) {
+                        i.title = title.to_owned();
+                    }
+                    changed
+                };
+                w.tell("ticket", json!({"issue": n}));
+                w.tell("tickets", json!({}));
+                reply(200, json!({"number": n, "changed": changed}))
             }
             (Method::POST, ["obeya", "f", _, "ticket", n, "comment"]) => {
                 let url =
@@ -1211,6 +1563,138 @@ fn split_of(text: &str, problem: bool) -> Vec<String> {
     ]
 }
 
+/// The line of a sample ticket's text a sample change replaces.
+const DONE_LINE: &str = "It works the way it is described here.";
+
+/// A sample change asked for: a line that starts with "change", without its
+/// lead, as a sentence. None for any other line.
+fn change_asked(u: &str) -> Option<String> {
+    let t = u.trim();
+    if !t.to_lowercase().starts_with("change") {
+        return None;
+    }
+    let lower = t.to_lowercase();
+    let rest = [
+        "change it so that ",
+        "change it so ",
+        "change the ticket: ",
+        "change the ticket so ",
+        "change it: ",
+        "change ",
+    ]
+    .iter()
+    .find(|p| lower.starts_with(*p))
+    .map_or(t, |p| &t[p.len()..])
+    .trim();
+    let mut c = rest.chars();
+    let first: String = c.next()?.to_uppercase().collect();
+    let s = format!("{first}{}", c.as_str());
+    Some(if s.ends_with(['.', '?', '!']) {
+        s
+    } else {
+        format!("{s}.")
+    })
+}
+
+/// The ticket's text in the brief the helper is given.
+fn brief_text(system: &str) -> String {
+    system
+        .lines()
+        .find_map(|l| l.strip_prefix("The ticket now, as data: "))
+        .and_then(|b| serde_json::from_str::<Value>(b).ok())
+        .and_then(|v| v["text"].as_str().map(str::to_owned))
+        .unwrap_or_default()
+}
+
+/// The first line under a heading of a ticket's text.
+fn under(text: &str, heading: &str) -> Option<String> {
+    let mut lines = text
+        .lines()
+        .skip_while(|l| l.trim() != format!("## {heading}"));
+    lines.next()?;
+    lines
+        .map(str::trim)
+        .find(|l| !l.is_empty())
+        .filter(|l| !l.starts_with('#'))
+        .map(|l| l.trim_start_matches("- ").to_owned())
+}
+
+/// A sample answer to a question about a ticket, from its text.
+fn text_answer(n: u64, text: &str) -> String {
+    match (under(text, "What"), under(text, "Done when")) {
+        (Some(w), Some(d)) => {
+            format!("#{n}'s text says: \u{201c}{w}\u{201d} It is done when \u{201c}{d}\u{201d}")
+        }
+        (Some(w), None) => {
+            format!("#{n}'s text says: \u{201c}{w}\u{201d} It does not say when it is done.")
+        }
+        _ => format!("#{n}'s text does not say what it does."),
+    }
+}
+
+/// When a sample draft is done, in the prototype's words.
+const DRAFT_DONE: &str = "Done when: it works the way you described.";
+
+/// A sample sub-ticket's text: what it is, and when it is done (D11).
+fn sub_body(title: &str) -> String {
+    format!(
+        "## What\n\n{title}.\n\n## Done when\n\n- It can be tried on its own, and what was built before it still works."
+    )
+}
+
+fn subs_json(titles: &[String]) -> Vec<Value> {
+    titles
+        .iter()
+        .map(|t| json!({"title": t, "body": sub_body(t)}))
+        .collect()
+}
+
+/// A sample rule, as the prototype's: a new chat's first words that ask for
+/// something to be built are drafted at once (D11). The words after a colon,
+/// split at commas and "and", are its parts: two or more make an epic of
+/// them, at most ten, and one stays one ticket. With no colon it stays one
+/// ticket, and a fix is a problem, never split. The real helper judges the
+/// size itself. Gives the kind, the title and the parts.
+fn first_draft(text: &str) -> Option<(&'static str, String, Vec<String>)> {
+    let lower = text.to_lowercase();
+    let wants = [
+        "add ",
+        "build ",
+        "make ",
+        "fix ",
+        "we need ",
+        "i want ",
+        "i would like ",
+        "let people ",
+    ];
+    if !wants.iter().any(|w| lower.starts_with(w)) {
+        return None;
+    }
+    let problem = lower.starts_with("fix ");
+    let (head, rest) = text.split_once(':').unwrap_or((text, ""));
+    let parts: Vec<String> = rest
+        .replace(", and ", ",")
+        .replace(" and ", ",")
+        .replace(';', ",")
+        .split(',')
+        .map(|p| p.trim().trim_end_matches('.'))
+        .filter(|p| !p.is_empty())
+        .map(|p| {
+            let mut c = p.chars();
+            c.next()
+                .map(|f| f.to_uppercase().chain(c).collect())
+                .unwrap_or_default()
+        })
+        .collect();
+    let parts = if problem || parts.len() < 2 {
+        Vec::new()
+    } else {
+        parts.into_iter().take(decide::SUBS_MAX).collect()
+    };
+    let kind = if problem { "problem" } else { "idea" };
+    Some((kind, head.trim().trim_end_matches('.').to_owned(), parts))
+}
+
 fn content(m: &Value) -> &str {
     m["content"].as_str().unwrap_or("")
 }
@@ -1234,15 +1718,23 @@ impl FixtureModel {
         // A second round, after the tools ran: the same words again, or,
         // when the point for the text was refused, why.
         if messages.last().is_some_and(|m| m["role"] == json!("tool")) {
-            let refused = messages
+            let results: Vec<(String, Value)> = messages
                 .iter()
                 .rev()
                 .take_while(|m| m["role"] == json!("tool"))
-                .filter(|m| m["tool_call_id"] == json!("fx-propose_text"))
-                .find_map(|m| {
+                .filter_map(|m| {
                     let v: Value = serde_json::from_str(content(m)).ok()?;
-                    v["error"].as_str().map(str::to_owned)
-                });
+                    Some((m["tool_call_id"].as_str().unwrap_or("").to_owned(), v))
+                })
+                .collect();
+            let refused = results.iter().find_map(|(id, v)| {
+                matches!(
+                    id.as_str(),
+                    "fx-propose_text" | "fx-propose_change" | "fx-read_progress"
+                )
+                .then(|| v["error"].as_str().map(str::to_owned))
+                .flatten()
+            });
             if let Some(why) = refused {
                 return done(why, vec![]);
             }
@@ -1252,6 +1744,11 @@ impl FixtureModel {
                 .find(|m| m["role"] == json!("assistant"))
                 .map(|m| content(m).to_owned())
                 .unwrap_or_default();
+            if said.trim().is_empty()
+                && let Some(say) = results.iter().find_map(|(_, v)| v["say"].as_str())
+            {
+                return done(say.to_owned(), vec![]);
+            }
             return done(said, vec![]);
         }
         let system = messages.first().map(content).unwrap_or("");
@@ -1288,7 +1785,7 @@ impl FixtureModel {
             let them = if list.len() == 1 { "it" } else { "them" };
             return done(
                 format!(
-                    "The work on #{} is done. Comments left while it was frozen:\n\n{}\n\nNothing in the work conflicts with {them}. Any of them can become a new ticket.",
+                    "The work on #{} is done. What you asked while it was frozen:\n\n{}\n\nNothing in the work conflicts with {them}. Any of them can become a new ticket.",
                     about.unwrap_or(0),
                     items.join("\n")
                 ),
@@ -1356,6 +1853,42 @@ impl FixtureModel {
         if u == "How is 0.9 going?" {
             return done(RELEASE.to_owned(), vec![]);
         }
+        // Sample rules, as the prototype's, for a ticket's chat (not an
+        // epic's). While its own work goes on, a question is answered from
+        // where it stands and a change asked for is kept for later (D6).
+        let ticket_chat = !wizard && !system.contains("This chat is about epic #");
+        if ticket_chat && let Some(n) = about {
+            // Its own work: being built, or its blueprint drawn; not its epic's.
+            if system.contains(" It is frozen while it is being")
+                || system.contains(" It is frozen while its blueprint")
+            {
+                if decide::asks(u) {
+                    return done(
+                        String::new(),
+                        vec![call("read_progress", json!({"number": n}))],
+                    );
+                }
+                return done(String::new(), vec![call("keep_for_later", json!({}))]);
+            }
+            if let Some(ask) = change_asked(u) {
+                if system.contains(" It is frozen while ") {
+                    return done(String::new(), vec![call("keep_for_later", json!({}))]);
+                }
+                let text = brief_text(system);
+                let body = if text.contains(DONE_LINE) {
+                    text.replacen(DONE_LINE, &ask, 1)
+                } else {
+                    format!("{}\n\n{ask}", text.trim_end())
+                };
+                return done(
+                    format!(
+                        "This changes #{n}'s text as shown. Press {} to make the change; nothing is written before.",
+                        decide::CHANGE_TICKET
+                    ),
+                    vec![call("propose_change", json!({"number": n, "body": body}))],
+                );
+            }
+        }
         // A sample rule, as the prototype's: a line with "should" in a
         // ticket's chat settles a point its text does not have.
         if !wizard
@@ -1378,6 +1911,12 @@ impl FixtureModel {
                 ),
                 vec![call("propose_text", json!({"number": n, "point": point}))],
             );
+        }
+        if ticket_chat
+            && let Some(n) = about
+            && decide::asks(u)
+        {
+            return done(text_answer(n, &brief_text(system)), vec![]);
         }
         if !wizard {
             return done(
@@ -1441,10 +1980,7 @@ impl FixtureModel {
                 .find(|m| m["role"] == json!("user"))
                 .map(|m| content(m).to_owned())
                 .unwrap_or_default();
-            let subs: Vec<Value> = split_of(&said, is_problem)
-                .into_iter()
-                .map(|t| json!({"title": t, "body": ""}))
-                .collect();
+            let subs = subs_json(&split_of(&said, is_problem));
             let text = if subs.is_empty() {
                 "Here is the ticket. Review it, change what you need, and file when ready."
                     .to_owned()
@@ -1457,12 +1993,31 @@ impl FixtureModel {
             let mut args = json!({
                 "kind": if is_problem { "problem" } else { "idea" },
                 "title": decide::short_title(&said),
-                "body": format!("What: {said}.\n\n## Acceptance criteria\n\n- It works the way it is described here."),
+                "body": format!("What: {said}.\n\n{DRAFT_DONE}"),
                 "subs": subs,
             });
             if let Some(e) = epic {
                 args["epic"] = json!(e);
             }
+            return done(text, vec![call("draft_ticket", args)]);
+        }
+        if prev.is_empty()
+            && let Some((kind, title, parts)) = first_draft(u)
+        {
+            let text = if parts.is_empty() {
+                "This is one piece of work, so it stays one ticket. Review it, change what you need, and file when ready.".to_owned()
+            } else {
+                format!(
+                    "This is more than one piece of work, so it is drafted as an epic of **{} tickets**, built in this order. Review them, untick any you do not want, and file when ready.",
+                    parts.len()
+                )
+            };
+            let args = json!({
+                "kind": kind,
+                "title": decide::short_title(&title),
+                "body": format!("What: {}.\n\n{DRAFT_DONE}", u.trim_end_matches('.')),
+                "subs": subs_json(&parts),
+            });
             return done(text, vec![call("draft_ticket", args)]);
         }
         done(
@@ -1702,13 +2257,7 @@ pub fn seed(app: &Arc<App>, first: bool) -> Result<(), String> {
         "Will #427 be ready this week?",
         json!({}),
     )?;
-    line(
-        &c.cid,
-        h(22),
-        "helper",
-        "It is in progress and should be ready for review in a day or two.",
-        json!({}),
-    )?;
+    line(&c.cid, h(22), "helper", SEEDED_427, json!({}))?;
     app.stores.watch(LOGIN, FACTORY, 427, &c.cid)?;
     p.set_pinned(&c.cid, Some(now - 1))?;
 

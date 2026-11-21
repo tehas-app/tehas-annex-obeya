@@ -18,7 +18,8 @@ export function draft(seq, d, emit) {
       html`<p class="obeya-split-why">${"Each one is small enough to build and review on its own. They are filed under " + (d.epic ? "epic #" + d.epic : "this ticket") + ", in this order."}</p>`,
       html`<ol class="obeya-subs">${d.subs.map((/** @type {any} */ x, /** @type {number} */ i) => html`<li><label><input type="checkbox" checked=${x.on}
         onChange=${(/** @type {Event} */ e) => emit("draft", { seq, split: true, subs: d.subs.map((/** @type {any} */ y, /** @type {number} */ k) => (k === i ? /** @type {HTMLInputElement} */ (e.currentTarget).checked : y.on)) })} /><span
-        class="obeya-sub-n">${String(i + 1)}</span><span class=${x.on ? "" : "obeya-off"}>${x.title}</span></label></li>`)}</ol>`,
+        class="obeya-sub-n">${String(i + 1)}</span><span class=${x.on ? "" : "obeya-off"}>${x.title}</span></label>${x.html
+        ? html`<details class="obeya-sub-text"><summary>What and Done when</summary>${md(x.html, "obeya-md")}</details>` : null}</li>`)}</ol>`,
     ] : null}</div>`;
   return html`<div class="obeya-draft"><div class="obeya-draft-head"><span><span class=${"obeya-tag " + (d.bug ? "obeya-s-stop" : "obeya-s-plan")}>${d.bug ? "Problem" : "Idea"}</span>${d.epic ? "  part of #" + d.epic : ""}</span><span>${"Asked by @" + d.login + " · not filed yet"}</span></div>
     <div class="obeya-draft-body"><h3>${d.title}</h3>${md(d.html, "obeya-md")}</div>${split}

@@ -675,6 +675,130 @@ pub(super) async fn add_text(
     Ok(())
 }
 
+/// The change shown in `line` made to its ticket's title and text, as the
+/// person, through industry's own route, in a task of its own. The words
+/// are the line's as kept, never the page's. Refused while the ticket or
+/// its epic is frozen, and when the text changed since it was proposed.
+/// The note it leaves names no words of the change.
+async fn change_text(
+    app: &Arc<App>,
+    who: &Who,
+    factory: &str,
+    cid: &str,
+    line: &Line,
+) -> Result<(), Response<Out>> {
+    let e = &line.data["edit"];
+    let (Some(n), Some(title), Some(body), Some(base)) = (
+        e["n"].as_u64(),
+        e["title"].as_str(),
+        e["body"].as_str(),
+        e["base"].as_str(),
+    ) else {
+        return Err(error(StatusCode::CONFLICT, CLOSED));
+    };
+    if e["state"] != json!("open") {
+        return Err(error(StatusCode::CONFLICT, CLOSED));
+    }
+    let mark = |state: &str| {
+        let mut l = line.clone();
+        l.data["edit"]["state"] = json!(state);
+        app.update_line(&who.login, factory, cid, &l);
+    };
+    // Whether the ticket is frozen is read, not guessed from an old list.
+    let _ = app.tickets_fresh(factory, &who.industry, 30_000).await;
+    if let Some(t) = app.ticket(factory, n)
+        && t.frozen
+    {
+        return Err(error(
+            StatusCode::CONFLICT,
+            &decide::text_frozen(n, &t.kind),
+        ));
+    }
+    let now = crate::industry::get(
+        &*app.industry,
+        &who.industry,
+        factory,
+        &format!("ticket/{n}"),
+    )
+    .await
+    .map_err(|d| app.down(who, d))?;
+    if now.status == 404 {
+        return Err(error(
+            StatusCode::NOT_FOUND,
+            "There is no such open ticket here.",
+        ));
+    }
+    let Some(view) = now
+        .ok()
+        .then(|| crate::answers::read::<crate::answers::View>(&now.body))
+        .flatten()
+    else {
+        return Err(error(StatusCode::BAD_GATEWAY, super::DOWN));
+    };
+    if !view.walk.may_change {
+        return Err(error(StatusCode::FORBIDDEN, &decide::not_yours(n)));
+    }
+    if decide::text_base(&view.title, &view.text) != base {
+        mark("stale");
+        return Err(error(StatusCode::CONFLICT, &decide::text_stale(n)));
+    }
+    let task = {
+        let app = Arc::clone(app);
+        let (session, factory) = (who.industry.clone(), factory.to_owned());
+        let body = json!({"title": title, "body": body});
+        tokio::spawn(async move {
+            crate::industry::post(
+                &*app.industry,
+                &session,
+                &factory,
+                &format!("ticket/{n}/change"),
+                body,
+            )
+            .await
+        })
+    };
+    let answer = match task.await {
+        Ok(Ok(a)) => a,
+        Ok(Err(d)) => return Err(app.down(who, d)),
+        Err(_) => return Err(error(StatusCode::BAD_GATEWAY, super::DOWN)),
+    };
+    match answer.status {
+        403 => return Err(error(StatusCode::FORBIDDEN, &decide::not_yours(n))),
+        400 | 409 => {
+            let why = answer.error().map_or(
+                "The ticket's text cannot be changed now.".to_owned(),
+                crate::plain::sentence,
+            );
+            return Err(error(StatusCode::CONFLICT, &why));
+        }
+        404 => {
+            return Err(error(
+                StatusCode::NOT_FOUND,
+                "There is no such open ticket here.",
+            ));
+        }
+        _ => {}
+    }
+    if !answer.ok() || crate::answers::read::<crate::answers::Changed>(&answer.body).is_none() {
+        return Err(error(StatusCode::BAD_GATEWAY, super::DOWN));
+    }
+    mark("made");
+    let said = format!("@{} changed #{n}'s text", who.login);
+    let mut chats = vec![cid.to_owned()];
+    if let Ok(p) = app.stores.person(&who.login)
+        && let Ok(Some(c)) = p.chat_about(factory, n)
+        && c.cid != cid
+    {
+        chats.push(c.cid);
+    }
+    for c in chats {
+        note(app, &who.login, factory, &c, &said);
+    }
+    app.hub
+        .to_factory(factory, json!({"kind": "ticket", "n": n}));
+    Ok(())
+}
+
 /// What a press on a choice says when the choice is not open.
 pub(super) const CLOSED: &str = "That choice is no longer open.";
 
@@ -738,6 +862,7 @@ pub(super) async fn choose(
             let point = action["point"].as_str().unwrap_or("");
             add_text(app, who, factory, n, point, cid).await?;
         }
+        "change" => change_text(app, who, factory, cid, &line).await?,
         "move" => {
             // Another release, at its end: the place in it is the board's.
             let body = json!({"pin": action["pin"], "to": action["to"]});
@@ -967,7 +1092,7 @@ fn tell_status(
 /// Ticket `n` moved from `from` to `to`: a status line in each chat about
 /// it, which comes to the top, marked unread. A ticket ready to merge says
 /// where to try it, when its preview is up (A22). A ticket chat with
-/// comments kept while it was frozen gets them answered.
+/// requests kept while it was frozen gets them answered.
 pub(super) fn status_change(app: &Arc<App>, factory: &str, n: u64, from: &str, to: &str) {
     let by = if app.pressed_lately(factory, n) {
         "person"
@@ -1004,29 +1129,64 @@ pub(super) fn status_change(app: &Arc<App>, factory: &str, n: u64, from: &str, t
         ) {
             continue;
         }
-        if direct && decide::own_frozen(from) && !decide::own_frozen(to) {
-            let lines = p.lines(&cid).unwrap_or_default();
-            let kept: Vec<Line> = lines
-                .into_iter()
-                .filter(|l| l.data["queued"] == json!("waiting"))
-                .collect();
-            if kept.is_empty() {
-                continue;
-            }
-            let texts: Vec<String> = kept.iter().map(|l| l.text.clone()).collect();
-            for mut l in kept {
-                l.data["queued"] = json!("answered");
-                app.update_line(&login, factory, &cid, &l);
-            }
-            let app2 = Arc::clone(app);
-            let (l, f, c) = (login.clone(), factory.to_owned(), cid.clone());
-            let delay = app.delay();
-            app.work(&login, factory, &cid, async move {
-                tokio::time::sleep(delay).await;
-                turn::run(app2, l, f, c, Mode::CatchUp(texts)).await
-            });
+        // Still frozen through its epic: the epic's last work to end
+        // answers its kept lines, below.
+        if direct
+            && decide::own_frozen(from)
+            && !decide::own_frozen(to)
+            && app.ticket(factory, n).is_none_or(|t| !t.frozen)
+        {
+            catch_up(app, factory, (&login, &p, &cid));
         }
     }
+    // The work on `n` ended, so its epic's other tickets may be free too:
+    // their kept lines are answered once nothing of the epic is frozen.
+    if decide::own_frozen(from) && !decide::own_frozen(to) {
+        let epic = app
+            .ticket(factory, n)
+            .and_then(|t| t.epic.or(t.is_epic.then_some(t.n)));
+        if let Some(e) = epic {
+            let mut group = vec![e];
+            group.extend(app.ticket(factory, e).map(|t| t.parts).unwrap_or_default());
+            for k in group.into_iter().filter(|k| *k != n) {
+                if app.ticket(factory, k).is_none_or(|t| t.frozen) {
+                    continue;
+                }
+                for (login, p, cid, direct) in chats_about(app, factory, k) {
+                    if direct {
+                        catch_up(app, factory, (&login, &p, &cid));
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// The lines kept in a chat while its ticket was frozen, answered together
+/// by one turn, once the ticket is no longer frozen.
+fn catch_up(app: &Arc<App>, factory: &str, at: (&str, &Person, &str)) {
+    let (login, p, cid) = at;
+    let kept: Vec<Line> = p
+        .lines(cid)
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|l| l.data["queued"] == json!("waiting"))
+        .collect();
+    if kept.is_empty() {
+        return;
+    }
+    let texts: Vec<String> = kept.iter().map(|l| l.text.clone()).collect();
+    for mut l in kept {
+        l.data["queued"] = json!("answered");
+        app.update_line(login, factory, cid, &l);
+    }
+    let app2 = Arc::clone(app);
+    let (l, f, c) = (login.to_owned(), factory.to_owned(), cid.to_owned());
+    let delay = app.delay();
+    app.work(login, factory, cid, async move {
+        tokio::time::sleep(delay).await;
+        turn::run(app2, l, f, c, Mode::CatchUp(texts)).await
+    });
 }
 
 /// Ticket `n` stayed ready to merge and its preview came up, or moved to a
@@ -1190,7 +1350,7 @@ pub(super) async fn upstream(app: &Arc<App>, factory: &str, login: &str) {
 }
 
 /// What the helper says once a draft is filed: where the tickets are, and
-/// a plan to ask for.
+/// a blueprint to ask for.
 pub(super) fn filed(
     app: &Arc<App>,
     login: &str,
@@ -1233,7 +1393,7 @@ pub(super) fn filed(
             &factory2,
             &cid2,
             &where_,
-            vec![("Ask for a plan", plan)],
+            vec![("Ask for a blueprint", plan)],
             true,
         );
         false

@@ -664,15 +664,18 @@ async fn a_frozen_ticket_is_not_held_and_its_comments_wait() {
     assert_eq!(r.status, 409);
     assert!(r.body["error"].as_str().unwrap().contains("frozen"));
     assert!(w.industry.calls("/obeya/f/acme/ticket/440/act").is_empty());
-    let r = w
-        .call(
-            Method::POST,
-            &format!("{F}/releases/move"),
-            Some(json!({"pin": {"issue": 440}, "to": "next", "at": 0})),
-            Some(&c),
-        )
-        .await;
-    assert_eq!(r.status, 409);
+    // Its place is still the person's to choose (D5): the move goes to industry.
+    w.call(
+        Method::POST,
+        &format!("{F}/releases/move"),
+        Some(json!({"pin": {"issue": 440}, "to": "next", "at": 0})),
+        Some(&c),
+    )
+    .await;
+    assert_eq!(
+        w.industry.calls("/obeya/f/acme/releases/move")[0].body,
+        Some(json!({"pin": {"issue": 440}, "to": "next", "at": 0}))
+    );
     w.model.says("It is being built.");
     let r = w
         .call(Method::GET, &format!("{F}/t/440"), None, Some(&c))
@@ -680,6 +683,8 @@ async fn a_frozen_ticket_is_not_held_and_its_comments_wait() {
     let cid = r.body["chat"]["cid"].as_str().unwrap().to_owned();
     w.app.settled().await;
     let got = chat(&w, &c, &cid).await;
+    w.model.push(calls("", &[("keep_for_later", json!({}))]));
+    w.model.says(&obeya::decide::kept_said(440, "running"));
     let r = w
         .call(
             Method::POST,
@@ -692,9 +697,20 @@ async fn a_frozen_ticket_is_not_held_and_its_comments_wait() {
     w.app.settled().await;
     let got = chat(&w, &c, &cid).await;
     let lines = got["lines"].as_array().unwrap();
+    // A turn runs at once (D6): the helper keeps the change for later.
     assert_eq!(lines[1]["queued"], "waiting");
-    assert_eq!(lines[2]["who"], "note");
-    assert_eq!(lines.len(), 3, "no turn runs while frozen");
+    assert_eq!(lines[2]["who"], "helper");
+    assert!(
+        lines[2]["text"]
+            .as_str()
+            .unwrap()
+            .starts_with("Kept. #440 is being built")
+    );
+    assert!(
+        !lines.iter().any(|l| l["who"] == "note"),
+        "no note says it was saved"
+    );
+    assert_eq!(lines.len(), 3);
     // The work is done: one turn answers the kept comments.
     let mut t = crate::common::tickets();
     for row in t["tickets"].as_array_mut().unwrap() {
@@ -704,7 +720,7 @@ async fn a_frozen_ticket_is_not_held_and_its_comments_wait() {
     }
     w.industry.set(Method::GET, "/obeya/f/acme/tickets", 200, t);
     w.model
-        .says("Comments left while it was frozen: the footer stays small.");
+        .says("What you asked while it was frozen: the footer stays small.");
     w.call(Method::GET, &format!("{F}/tickets"), None, Some(&c))
         .await;
     w.app.settled().await;
@@ -717,7 +733,7 @@ async fn a_frozen_ticket_is_not_held_and_its_comments_wait() {
         lines.last().unwrap()["text"]
             .as_str()
             .unwrap()
-            .starts_with("Comments left while it was frozen")
+            .starts_with("What you asked while it was frozen")
     );
     let asked = w.model.asked.lock().unwrap();
     let last = asked.last().unwrap().last().unwrap()["content"]
@@ -737,7 +753,7 @@ async fn a_draft_is_filed_with_the_ticked_sub_tickets() {
             "draft_ticket",
             json!({
         "kind": "idea", "title": "Search box", "body": "Find tickets.",
-        "subs": [{"title": "Box"}, {"title": "Index"}, {"title": "Rank"}]}),
+        "subs": [{"title": "Box", "body": "## What\n\nIt.\n\n## Done when\n\n- It works."}, {"title": "Index", "body": "## What\n\nIt.\n\n## Done when\n\n- It works."}, {"title": "Rank", "body": "## What\n\nIt.\n\n## Done when\n\n- It works."}]}),
         )],
     ));
     w.model.says("It is split into three.");
@@ -829,7 +845,7 @@ async fn sub_tickets_filed_into_an_epic_join_it_with_no_parent() {
             "draft_ticket",
             json!({
         "kind": "idea", "title": "Limits per key", "body": "Limit each key.", "epic": 415,
-        "subs": [{"title": "Count"}, {"title": "Answer"}]}),
+        "subs": [{"title": "Count", "body": "## What\n\nIt.\n\n## Done when\n\n- It works."}, {"title": "Answer", "body": "## What\n\nIt.\n\n## Done when\n\n- It works."}]}),
         )],
     ));
     w.model.says("It is split into two.");
@@ -870,9 +886,9 @@ async fn sub_tickets_filed_into_an_epic_join_it_with_no_parent() {
         texts.contains(&"@alice filed 2 sub-tickets of epic #415 (#446, #447)"),
         "{texts:?}"
     );
-    assert!(
-        texts.contains(&"Filed as **#446** and **#447**. They are taken in order. Ask for a plan?")
-    );
+    assert!(texts.contains(
+        &"Filed as **#446** and **#447**. They are taken in order. Ask for a blueprint?"
+    ));
     assert!(texts.iter().any(|t| t.starts_with(
         "They are part of epic **#415 Rate limits on the ticket API**, in **0.9 Ripeä Ilves**."
     )));
@@ -1380,7 +1396,7 @@ async fn a_status_line_reaches_the_chats_about_a_ticket() {
     assert_eq!(line["who"], "status");
     assert_eq!(
         line["text"],
-        "The plan for #431 is agreed, and building has started."
+        "The blueprint for #431 is agreed, and building has started."
     );
     assert_eq!(line["status"]["by"], "factory");
     assert_eq!(line["status"]["from"], "stop");
@@ -1990,7 +2006,7 @@ async fn a_frozen_ticket_keeps_its_text() {
     assert_eq!(r.status, 409, "{}", r.text);
     assert_eq!(
         r.body["error"],
-        "#457 is frozen while it is being planned, so its text stays as it is until that ends."
+        "#457 is frozen while its blueprint is drawn, so its text stays as it is until that ends."
     );
     assert!(w.industry.calls("/obeya/f/acme/ticket/457/text").is_empty());
 }

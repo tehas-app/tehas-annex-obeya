@@ -374,7 +374,7 @@ fn a_ticket_helper_offers_to_add_a_point_a_refine_would_not_see() {
         "never another person's words",
         "The person sees the point before pressing.",
         "Say in one plain sentence that adding it changes the ticket's text, which ends any earlier go-ahead.",
-        "refused while the ticket or its epic is being planned or built",
+        "refused while the ticket or its epic is being blueprinted or built",
     ] {
         assert!(system.contains(words), "{words}");
     }

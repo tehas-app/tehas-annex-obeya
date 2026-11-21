@@ -7,9 +7,9 @@ import { refs, ticketOf } from "./obeya-store.js";
 import { stages } from "./obeya-progress.js";
 
 /** @type {Record<string, string>} */
-const PRESS = { retry: "Try again", start: "Approve", top: "Move to the front", hold: "Hold", release: "Lift the hold", plan: "Ask for a plan", refine: "Refine" };
-/** The presses the frozen rule rules out, with moves (A13); the others are industry's call alone, by its own enabled flag. */
-const FROZEN = ["hold", "release", "top"];
+const PRESS = { retry: "Try again", start: "Approve", top: "Move to the front", hold: "Hold", release: "Lift the hold", plan: "Ask for a blueprint", refine: "Refine" };
+/** The presses the frozen rule rules out (A13, D5): a hold and its lifting. Moves stay the person's; the others are industry's call alone, by its own enabled flag. */
+const FROZEN = ["hold", "release"];
 /** @type {Record<string, string>} */
 const PILL = { done: "done", ship: "done", build: "run", plan: "run", stop: "ask", review: "wait", queue: "go" };
 
@@ -35,7 +35,7 @@ export function model(s, _p, now) {
   Object.assign(m, {
     url: v.url || (t && t.url) || "", pill: PILL[stage] || "go", says: t ? words(t) : (v.state && v.state.says) || stageName(stage), author: t ? t.author : "",
     html: render(v.text || "", R), stages: m.epic ? null : stages(v, stage).map((x, i) => ({ ...x, small: v.progress && v.progress.stages && v.progress.stages[i] && v.progress.stages[i].fact ? v.progress.stages[i].fact.text : x.small })),
-    detail: v.progress && v.progress.detail ? { tone: v.progress.detail.tone, rows: v.progress.detail.rows || [], ticks: v.progress.detail.ticks || null } : null,
+    detail: v.progress && v.progress.detail ? { tone: v.progress.detail.tone, rows: (v.progress.detail.rows || []).map((/** @type {any[]} */ row) => row.map((p) => (p.kind === "since" ? { kind: "since", pre: p.pre, minutes: Math.max(1, Math.round((now / 1000 - p.at) / 60)) } : p))), ticks: v.progress.detail.ticks || null } : null,
     frozen: frozen ? (stage === "plan" ? "planned" : stage === "build" ? "built" : "epic") : null,
     actions: m.epic ? null : (v.actions || []).filter((/** @type {any} */ a) => PRESS[a.kind]).map((/** @type {any} */ a) => ({ kind: a.kind, label: PRESS[a.kind], primary: a.kind === "retry" || a.kind === "start", enabled: a.enabled !== false && !(frozen && FROZEN.includes(a.kind)), why: a.why || null, busy: !!s.busy["act:" + n + ":" + a.kind] })),
     question: v.question && v.question.choices ? v.question.choices.map((/** @type {string} */ q) => ({ label: q, busy: !!s.busy["act:" + n + ":answer:" + q], why: v.question.why || null })) : null,
@@ -43,7 +43,7 @@ export function model(s, _p, now) {
     acts: v.millwright && v.millwright.acts ? v.millwright.acts.map((/** @type {any} */ a) => a.what) : [],
     pr: stage === "review" && link ? link.href : null,
     tryIt: stage === "review" ? tryIt(v.tryIt || (t && t.tryIt)) : null,
-    release: !frozen && stage !== "ship" && t && t.release && !m.epic ? t.release : null,
+    release: stage !== "ship" && t && t.release && !m.epic ? t.release : null,
     // A ticket in a release can be found on the board; one in an epic ships
     // with its epic, so it has no release of its own to choose.
     inRelease: !!(t && t.release),

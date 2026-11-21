@@ -25,7 +25,7 @@ export const TOUR = [
   { key: "chats", name: "Chats", steps: [
     { at: [".obeya-chat"], title: "Your chat with the helper", text: "Each chat is between you and your helper, and no one else reads it. Ask how a ticket stands, describe an idea or a problem, or think a plan through. Work goes on while you are in another chat." },
     { at: ["#obeya-compose"], title: "Writing a message", text: "Type # to name a ticket or one of your chats, and / for a command. Images and files can go with a message. Nothing is filed or changed until you press for it." },
-    { at: [".obeya-acts-panel", "#obeya-compose"], title: "Here are the actions you can take", text: "In a chat about a ticket or an epic, its actions sit under the box: answer, approve, try again, open a preview, prioritize, or choose its release. The chat's head opens the whole ticket, and the logbook beside it shows the issue's history." },
+    { at: [".obeya-acts-panel", "#obeya-compose"], title: "Here are the actions you can take", text: "In a chat about a ticket or an epic, its actions sit in one row under the box, the safe ones first: prioritize, hold, ask for a blueprint, move to the front, choose its release, open a preview, answer, approve or try again. Those that do not fit are under More actions. The chat's head opens the whole ticket, and the logbook beside it shows the issue's history." },
   ] },
   { key: "side", name: "Your list", side: true, steps: [
     { at: ["#obeya-needs"], title: "What needs you", text: "Tickets waiting on your answer or your approval, and chats you left with a choice open." },
@@ -37,7 +37,7 @@ export const TOUR = [
   { key: "milestones", name: "Milestones", steps: [
     { at: ["#obeya-mega"], show: { mega: "milestones" }, title: "The releases", text: "Every ticket is in one of three releases: current, the release out now, which takes patches; next, which the factory works toward; and the backlog, which new tickets join." },
     { at: [".obeya-board-cols"], show: { board: true }, title: "The Milestones view", text: "Each release is a column, and the order in a column is the order the factory works in." },
-    { at: [".obeya-board-col:nth-child(2) .obeya-board-list"], show: { board: true }, title: "Prioritizing", text: "Drag a ticket up or down to change its place, or use the arrows on its card. An epic's tickets sit together and move as one. Work being planned or built stays where it is." },
+    { at: [".obeya-board-col:nth-child(2) .obeya-board-list"], show: { board: true }, title: "Prioritizing", text: "Drag a ticket up or down to change its place, or use the arrows on its card. An epic's tickets sit together and move as one. A ticket being blueprinted or built moves too, and its work goes on." },
     { at: [".obeya-board-col:nth-child(3)"], show: { board: true }, title: "Setting releases", text: "Drag a ticket into another release, or choose the release on its card. An epic ships as one, so moving one of its tickets moves the whole epic." },
     { at: [".obeya-auto"], show: { board: true }, title: "Auto release", text: "Auto release proposes a plan for the next release: urgent tickets first, then the rest in their order, up to ten. Nothing moves until you apply it." },
   ] },

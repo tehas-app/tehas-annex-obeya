@@ -27,6 +27,14 @@
   .obeya-log-text > :first-child { margin-top: 0 }
   .obeya-log-text p + p, .obeya-log-text p + ul, .obeya-log-text ul + p { margin-top: 10px }
   .obeya-log-text li + li { margin-top: 4px }
+  /* The pull request's preview at the column's foot, the app scaled whole. */
+  .obeya-log-pv { flex: none; padding: 12px 22px 18px; border-top: var(--edge) solid var(--rule) }
+  .obeya-log-pv-head { display: flex; align-items: center; gap: 12px; margin-bottom: 10px }
+  .obeya-log-pv-head h3 { margin: 0; font-size: var(--type-small); font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; color: var(--text-faint) }
+  .obeya-log-pv-head .obeya-gh { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 500; color: var(--text-cool); text-decoration: none }
+  .obeya-log-pv-head .obeya-gh svg { width: 14px; height: 14px }
+  .obeya-log-pv-big { padding: 3px 10px; border: var(--frame); border-radius: 99px; background: var(--surface); font: inherit; font-size: 12px; font-weight: 600; color: var(--text-cool); cursor: pointer }
+  .obeya-log-pv .obeya-log-pv-stage { margin: 0; aspect-ratio: 1440 / 900; flex: none }
   .obeya-log-body { flex: 1; min-height: 0; overflow: auto; padding: 16px 22px 22px; container-type: size }
   .obeya-log-text.obeya-held { max-height: 50cqh; overflow: hidden; -webkit-mask-image: linear-gradient(#000 calc(100% - 64px), transparent); mask-image: linear-gradient(#000 calc(100% - 64px), transparent) }
   .obeya-log-more { display: block; margin: 8px 0 0; padding: 6px 12px; border: var(--frame); border-radius: 99px; background: var(--surface); font-size: 12px; font-weight: 600; color: var(--text-cool); cursor: pointer }

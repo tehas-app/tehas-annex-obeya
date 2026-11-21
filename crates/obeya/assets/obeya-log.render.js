@@ -3,7 +3,7 @@
 // who opened it, its text as a document and its comments on a timeline.
 // With comments below, a long text is held to half the column, with a
 // press to read it all, so the comments stay in sight.
-import { Errored, Loading, html, latest, untrack } from "./kit/vendor/solid.js";
+import { Errored, Loading, html, latest, onCleanup, untrack } from "./kit/vendor/solid.js";
 import { usePage } from "./obeya-page.state.js";
 import { view } from "./obeya-data.render.js";
 import { viewOf } from "./obeya-answers.js";
@@ -46,6 +46,18 @@ export const mount = viewOn((props, ctx) => {
   const comment = (c) => html`<li class="obeya-log-ev"><span class=${"obeya-av" + (c.bot ? " obeya-factory" : "")}>${c.who.slice(0, 1).toUpperCase()}</span><div class="obeya-log-ev-head"><b>${c.who}</b>${" " + (c.bot ? "the factory, " : "") + "commented " + c.at}</div>${md(c.html, "obeya-log-ev-text obeya-md")}</li>`;
 
   /**
+   * The preview of the ticket's pull request, scaled to the column, with
+   * the dialog and a window of its own a press away.
+   * @param {number} n @param {{ url: string, host: string }} p
+   */
+  const preview = (n, p) => html`<section class="obeya-log-pv" aria-label=${"Preview of #" + n}><div class="obeya-log-pv-head"><h3>Preview</h3><button class="obeya-log-pv-big" type="button"
+    onClick=${press(() => { import("./obeya-preview.js").then((m) => m.openPreview(p.url, n)); })}>Enlarge</button><a class="obeya-gh" href=${p.url} target="_blank" rel="noopener noreferrer">${icon(OUT)}Open in a full window</a></div><div class="obeya-pv-stage obeya-log-pv-stage" ref=${(/** @type {HTMLElement} */ st) => {
+      /** @type {ResizeObserver | null} */
+      let w = null, gone = false;
+      onCleanup(() => { gone = true; if (w) w.disconnect(); });
+      import("./obeya-preview.js").then((m) => { if (!gone) w = m.scaled(st, p.url, p.host); });
+    }}></div></section>`;
+  /**
    * Ticket `n`'s logbook, from industry's view of it, under a boundary of
    * its own: placeholders until the view is read, and a view that could
    * not be read says so.
@@ -60,6 +72,7 @@ export const mount = viewOn((props, ctx) => {
     const meta = part(() => { const x = mv(); return x.loading ? (x.down ? { down: true } : null) : { pill: x.pill, says: x.says, by: x.by, at: x.at, labels: x.labels }; });
     const body = part(() => { const x = mv(); return x.loading ? null : { html: x.html, held: x.comments.length > 0 }; });
     const said = part(() => { const x = mv(); return x.loading ? null : x.comments; });
+    const pv = part(() => { const x = mv(); return x.loading || !x.preview ? null : { url: x.preview.url, host: x.preview.host }; });
     /** @param {boolean} down */
     const waiting = (down) => {
       const m = useModel((s, p, now) => model({ ...s, view: null, down }, p, now), props);
@@ -73,7 +86,7 @@ export const mount = viewOn((props, ctx) => {
     }}${() => { const b = body(); return b ? text(b.html, b.held) : null; }}${() => {
       const c = said();
       return !c ? null : c.length ? html`<ol class="obeya-log-tl">${c.map(comment)}</ol>` : html`<p class="obeya-no-comments">No comments yet.</p>`;
-    }}</div><//><//>`;
+    }}</div>${() => { const p = /** @type {any} */ (pv()); return p ? preview(n, p) : null; }}<//><//>`;
   };
   return html`${() => { const n = which(); return untrack(() => (n ? one(n) : null)); }}`;
 });

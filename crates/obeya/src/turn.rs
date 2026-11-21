@@ -37,11 +37,11 @@ pub enum Mode {
     Message,
     /// A ticket chat was just made: say where the ticket stands.
     Intro,
-    /// The ticket is no longer frozen: answer the comments kept meanwhile.
+    /// The ticket is no longer frozen: answer the requests kept meanwhile.
     CatchUp(Vec<String>),
 }
 
-pub const CATCH_UP: &str = "Comments left while it was frozen";
+pub const CATCH_UP: &str = "What you asked while it was frozen";
 pub const BUSY: &str = "The helper is busy just now. Try again in a moment.";
 pub const FAILED: &str = "The helper could not answer just now. Try again soon.";
 pub const TRY_AGAIN: &str = "Try again";
@@ -118,6 +118,14 @@ fn system(
         if let Some(v) = view {
             let mut brief = json!({"says": v["state"]["says"], "text": v["text"], "actions": v["actions"],
                                    "question": v["question"], "millwright": v["millwright"]});
+            if let Some(t) = app.ticket(factory, n)
+                && t.frozen
+            {
+                brief["frozen"] = json!(decide::FROZEN_CANNOT);
+                if decide::own_frozen(&t.kind) {
+                    brief["progress"] = decide::progress_facts(v).json();
+                }
+            }
             brief["untrusted"] = json!(true);
             if let Some(b) = crate::turn::fit(&brief, 8000) {
                 out.push_str(&format!("The ticket now, as data: {b}\n"));
@@ -199,6 +207,14 @@ fn message_of(line: &crate::store::Line) -> Option<Value> {
             if !line.data["draft"].is_null() {
                 text.push_str(&format!("\n(The draft shown: {})", line.data["draft"]));
             }
+            if let Some(e) = line.data["edit"].as_object() {
+                text.push_str(&format!(
+                    "\n(The change shown to #{}, now {}: {})",
+                    e.get("n").cloned().unwrap_or_default(),
+                    e.get("state").and_then(Value::as_str).unwrap_or(""),
+                    e.get("body").cloned().unwrap_or_default()
+                ));
+            }
             json!({"role": "assistant", "content": text})
         }
         _ => {
@@ -243,7 +259,7 @@ pub async fn run(app: Arc<App>, login: String, factory: String, cid: String, mod
         Mode::Intro => messages.push(json!({"role": "user", "content":
             "(Obeya, not the person: the person just opened this chat. Say in one to three sentences where it stands and what can be done next, and offer what fits.)"})),
         Mode::CatchUp(kept) => messages.push(json!({"role": "user", "content": format!(
-            "(Obeya, not the person: the work is done, so the ticket is no longer frozen. Answer these comments left while it was frozen together, starting with \"{CATCH_UP}\": {})",
+            "(Obeya, not the person: the work is done, so the ticket is no longer frozen. Answer these requests the person made while it was frozen together, starting with \"{CATCH_UP}\": {})",
             serde_json::to_string(kept).unwrap_or_default())})),
     }
     let ctx = Ctx {
@@ -262,9 +278,9 @@ pub async fn run(app: Arc<App>, login: String, factory: String, cid: String, mod
     for round in 0..TOOL_ROUNDS {
         let last = round + 1 == TOOL_ROUNDS;
         let offered = if last {
-            tools::last_schemas()
+            tools::last_schemas(&chat.kind)
         } else {
-            tools::schemas()
+            tools::schemas_for(&chat.kind)
         };
         let now = app.now();
         let used = p.uses_since("tokens", now - decide::DAY_MS);
@@ -347,6 +363,23 @@ fn could_not(app: &App, login: &str, factory: &str, cid: &str, why: &str, retry:
     let _ = app.append(login, factory, cid, who, why, data);
 }
 
+/// A new change to ticket `n`'s text, kept from line `before` on, replaces
+/// the open ones before it: they can no longer be pressed.
+fn replace_edits(app: &App, login: &str, factory: &str, cid: &str, n: u64, before: u64) {
+    let Ok(p) = app.stores.person(login) else {
+        return;
+    };
+    for mut l in p.lines(cid).unwrap_or_default() {
+        if l.seq < before
+            && l.data["edit"]["state"] == json!("open")
+            && l.data["edit"]["n"] == json!(n)
+        {
+            l.data["edit"]["state"] = json!("replaced");
+            app.update_line(login, factory, cid, &l);
+        }
+    }
+}
+
 /// Writes the turn's lines, all or none: when they cannot all be kept, the
 /// chat is left as it was with the line that says it could not answer.
 /// Whether a decision is now open in the chat.
@@ -373,6 +406,9 @@ fn write(
     }
     if left.adds.is_some() {
         text = decide::says_go_ahead(&text);
+    }
+    if left.edit.is_some() {
+        text = decide::says_go_ahead_for(&text, decide::CHANGE_ENDS_GO_AHEAD);
     }
     if text.chars().count() > REPLY_CHARS {
         text = format!(
@@ -431,6 +467,9 @@ fn write(
     if let Some(a) = &left.adds {
         data["adds"] = a.clone();
     }
+    if let Some(e) = &left.edit {
+        data["edit"] = e.clone();
+    }
     let decision = !items.is_empty() && !offer;
     if text.trim().is_empty() && items.is_empty() && left.drafted.is_none() {
         could_not(app, login, factory, cid, FAILED, true);
@@ -454,9 +493,14 @@ fn write(
         lines.push(("helper", "", json!({"draft": d})));
     }
     let draft = left.drafted.as_ref().map(|d| (d, title.as_deref()));
-    if app.append_all(login, factory, cid, &lines, draft).is_err() {
+    let Ok(kept) = app.append_all(login, factory, cid, &lines, draft) else {
         could_not(app, login, factory, cid, FAILED, true);
         return false;
+    };
+    // Only once the new change is kept: else the earlier one stays open.
+    let edited = left.edit.as_ref().and_then(|e| e["n"].as_u64());
+    if let (Some(n), Some(first)) = (edited, kept.first()) {
+        replace_edits(app, login, factory, cid, n, first.seq);
     }
     decision
 }

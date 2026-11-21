@@ -10,14 +10,16 @@ import { fileURLToPath } from "node:url";
 
 const HERE = join(dirname(fileURLToPath(import.meta.url)), "..");
 const read = (/** @type {string} */ f) => readFileSync(join(HERE, f), "utf8");
-/** The draft card the chat draws says what the chat says; the shared parts say nothing; Prioritize, pressed from several islands, says its own. */
-const PART_OF = { "obeya-draft.render.js": "chat", "obeya-parts.render.js": "", "obeya-prioritize.js": "prioritize" };
+/** The draft and change cards the chat draws say what the chat says; the shared parts say nothing; Prioritize, pressed from several islands, says its own. */
+const PART_OF = { "obeya-draft.render.js": "chat", "obeya-edit.render.js": "chat", "obeya-parts.render.js": "", "obeya-prioritize.js": "prioritize" };
 const FIRST = ["topbar", "side", "chat", "composer"];
 
 /** "<island>:<verb>" for each event a file emits. */
 function said() {
   const out = new Set();
   for (const f of readdirSync(HERE)) {
+    // A press may also send its event by name, as the frozen band's View session does.
+    if (/^obeya-.*\.js$/.test(f)) for (const m of read(f).matchAll(/new CustomEvent\("obeya-([a-z]+):([a-z-]+)"/g)) out.add(m[1] + ":" + m[2]);
     const island = f in PART_OF ? PART_OF[f] : (f.match(/^obeya-([a-z]+)\.render\.js$/) || [])[1];
     if (!island) continue;
     const src = read(f);

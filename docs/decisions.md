@@ -131,10 +131,12 @@ assumptions, listed under "Assumed, for the owner to confirm" at the end.
 - Reads and explains; offers presses as buttons the person makes. Writes
   nothing on its own.
 - **Work in progress is frozen.** While a ticket is being planned or built,
-  nothing pulls it from the production line: no hold, no release change, no
-  move on the board, for it or for its epic. Its chat says so. People can
-  still comment; the comments are kept and answered in the same thread when
-  the work is done.
+  nothing pulls it from the production line: no hold, for it or for its
+  epic, and its text stays as it is. Its place in line and its release stay
+  the person's to change (D5). Its chat says so. People can
+  still ask about the work and get an answer at once, from where it stands,
+  with an estimate (D6). A change they ask for is kept and answered in the
+  same thread when the work is done.
 - When a ticket's status changes, it says so in that ticket's thread, in the
   chat that filed it, and in a chat about its epic. A chat not open is marked
   unread and comes to the top.
@@ -149,7 +151,7 @@ assumptions, listed under "Assumed, for the owner to confirm" at the end.
     bullet a point. When the heading is there, the bullet goes under it.
     The text already there is never rewritten.
   - Refused while the ticket is frozen, being planned or built, or its
-    epic is: the same rule as every move (A13), with a plain sentence:
+    epic is: the same rule as a hold (A13, D5), with a plain sentence:
     "#428 is frozen while its epic is being worked on, so its text stays
     as it is until that ends."
   - Changing the text ends any earlier go-ahead, as the factory already
@@ -385,6 +387,7 @@ and the prototype. The spec gives the reason for each.
 - A12. Approve is start.
 - A13. Work in progress is frozen in industry's queue rules too, for a
   ticket and its whole epic, so the millwright's moves keep it as well.
+  Amended by D5: a person's own moves of frozen work are taken.
 - A14. A millwright pin still ranks first; Obeya shows it as "Pinned to the
   front" and does not count it against the cap.
 - A15. A comment on a ticket with an open millwright ask counts as its
@@ -476,8 +479,8 @@ gives the reason for each.
 - B14. The page state says whether the factory can be read; when it
   cannot, tickets and releases say so and presses to industry are off,
   while chats and a failed line's Try again stay usable.
-- B15. A ticket frozen only by its epic keeps every press but hold,
-  release, moves and move to the front.
+- B15. A ticket frozen only by its epic keeps every press but hold and
+  release (Lift the hold). Its moves and Move to the front stay (D5).
 - B16. The first view fetches only itself: its own modules, the picked
   business rules, and each part's stylesheet by its hashed name.
 - B17. The millwright's options are offered only to a person whose comment
@@ -668,7 +671,249 @@ whose sub-tickets joined an epic is about the epic.
     oracle's tour scenario walks every step and fails while one points at
     nothing.
 
+- D5. Frozen work is the person's to move and prioritize, and the actions
+  are one row, the safe ones first. The owner's calls, 2026-11-21; the
+  prototype and the built Obeya show them the same.
+  - A ticket or an epic being planned or built may be moved by a person: on
+    the board it lifts and drags, its arrows and its release are there, and
+    in its chat and its view Move to the front and its release are offered.
+    Its work goes on where it is put. Hold and Lift the hold stay off while
+    it is frozen, and its text stays frozen. This amends A13 and the frozen
+    rule above: Auto release still leaves work under way where it is, and
+    the helper does not offer to move it. Industry's queue takes the moves
+    (tehas-industry#1501).
+  - The presses under the chat's box and in the ticket view are in one
+    order: Prioritize, Hold, Ask for a plan, Refine, Move to the front, the
+    release (or "Ships with epic #n in 0.x" in the ticket view), Open
+    preview, Open the pull request, the millwright's question's answers,
+    then Lift the hold, Approve and Try again. The common and safe ones are
+    first from the left. The row keeps to one line: what does not fit goes,
+    from the end, into "More actions" at the row's end, a menu whose items
+    press the real ones. The presses sit centred in the panel, and the
+    frozen band is a note over the stream, or over the presses in the
+    ticket view, never in the row.
+  - Hold asks why in a dialog of its own, "Hold #n", with the reason
+    required, up to 300 characters, and "Keep it going" to leave it. The
+    row has no reason box any more. The reason is posted on the ticket.
+  - A ticket ready to merge whose preview serves shows it at the foot of
+    the logbook column, headed "Preview": the app drawn at 1440 by 900 and
+    scaled whole to the column, with Enlarge, which opens the preview's
+    dialog (D3), and "Open in a full window". It is framed as the dialog
+    frames it.
+
+- D6. A ticket's chat talks about the ticket as it stands: frozen work is
+  answered at once and never paused, and a change to what a ticket does is
+  shown first and made by a press. The owner's calls, 2026-11-21; the
+  prototype and the built Obeya show them the same.
+  - **Frozen work answers at once.** Every message in a chat about a ticket
+    being planned or built gets the helper's answer right away, shown busy
+    like any chat; nothing is kept up front, and no "Saved." note is left.
+    A question about how it goes is answered from the ticket's progress:
+    what it is doing, the step or the turn, and the estimate. Every answer
+    about frozen work says once that it cannot be paused or pulled from the
+    production line until the work is done. A change the person asks for
+    is kept, the line marked "Answered when the work is done", and the
+    answer says so: "Kept. #440 is being built, so its work cannot be paused
+    or changed now. This is answered when the work is done." The kept lines
+    are answered together once the ticket is no longer frozen, and for a
+    ticket frozen through its epic once nothing of the epic is. The band
+    reads "#440 is frozen while it is being built. It cannot be paused or
+    held until the work is done. Ask here how it is going; a change you ask
+    for is kept and answered when the work is done." The box asks "Ask how
+    the work on #440 is going".
+  - **The one timing Obeya says** is the estimate, and only as "at least N
+    hours", followed by "It may take longer": N is whole hours rounded up,
+    never under 3. It goes by the planning plus production time of up to
+    the last ten finished tickets (the highest numbers stand for the
+    newest): their upper quartile, less what has run, or that span's share
+    of the steps left if that is more. With nothing to go by it is 3 hours,
+    and it says so; past the usual span it is 3 hours and says the work is
+    taking longer than tickets usually do. Never a time of day, a date or
+    "about". What has run is counted from the start of the step or the
+    turn, which industry sends, so the estimate errs long. This amends the
+    voice's "no timings" for this one sentence (`decide::estimate`,
+    `decide::estimate_said`).
+  - **Change the ticket.** In a ticket's chat the helper answers what the
+    ticket does from its text, quoting it, and says what the text does not
+    say. When the person wants what the ticket does changed, removed or
+    replaced, the helper proposes the ticket's whole text with that change
+    as a card under its line: "Proposed change to #443 · not changed yet",
+    the lines taken out struck, the lines put in marked, the lines that
+    stay folded, and "Change it", which starts "Change the ticket: " in the
+    box. Its presses are "Change the ticket" and "Not now", and the line
+    says that changing the ticket's text ends any earlier go-ahead. The
+    press writes the title and text as shown, as the person, through
+    industry's change route, and notes "@alice changed #443's text" with no
+    words of the change; the card then reads "Changed" with its presses
+    gone. A later proposal replaces an open one ("Replaced by a later
+    proposal"). The press is refused when the text changed since the
+    proposal ("#443's text changed since this was proposed. Ask again, and
+    the change is made on the text as it is now."), when the person may not
+    change it ("Only the person who filed #443, or someone who may triage
+    it, can change its text."), and while the ticket or its epic is frozen;
+    a change asked for then is kept, as above. "Add to the ticket" stays
+    for one settled point. A ticket's or an epic's chat drafts no new
+    ticket, and the wizard changes no ticket's text.
+- D7. View session on frozen work (2026-11-21).
+
+The band of a ticket being planned or built has a "View session" press. It
+opens a dialog with the console of the work, as industry reads it from the
+factory as the person (`GET .../ticket/<n>/session`). The dialog opens on
+the latest piece and follows the end while the work runs; scrolling up stops
+following, and "Jump to the latest" starts it again. When the work ends, the
+dialog says so and keeps the last session. Industry hides secrets and
+removes control characters, and Obeya removes control characters again and
+binds the text only as text. The view only reads: work in progress is never
+pulled from the production line. An industry without the route answers it
+as not found, and the dialog says the ticket is not open here.
+
+- D8. An epic never goes into the current release. Current takes patches
+  only, bugs and chores; an epic is new work for a release to come. The
+  owner's call, 2026-11-21; industry refuses the move since v0.37.9
+  (`queue::release::place`: "Epic #n goes to the next release or later:
+  the current release takes bugs and chores only."), and the fixture
+  refuses it the same way.
+  - An epic's release, under its chat's box and on its head on Milestones,
+    offers next and the backlog, not current, unless the epic is there
+    already: one in current may still move within it or out.
+  - Held over current on Milestones, an epic shows no drop line, and
+    letting go there moves nothing. While it is held over it, the current
+    column says why in one line: "The current release takes bugs and
+    chores only."
+  - Auto release never puts an epic in current: it never fills current at
+    all. A ticket on its own keeps current as a choice, as a patch. The
+    helper does not offer to move an epic, or a ticket of one, there.
+- D9. An epic's "Ask for a plan" asks for a plan for every ticket of the
+  epic that is not started: in line, not held and not finished. A ticket
+  frozen only because another of its epic is being built still waits in
+  line, and is asked too; one being planned or built itself is further
+  along. The owner's call, 2026-11-21. Industry's plan works one ticket at
+  a time, so Obeya sends it for each such ticket, in the epic's order, as
+  the person.
+  - The press is among the epic's own, after Prioritize, as D5 orders
+    them. It is on only when at least one ticket qualifies; otherwise it is
+    off, and its title says why ("No ticket of epic #421 waits for a plan:
+    1 is already further along and 2 are finished.").
+  - It shows it is busy while it sends, then says how many were asked for
+    and why the others were left out, in one short sentence ("Asked for a
+    plan for 2 tickets of epic #415. 1 is already further along and 1 is
+    finished."). A ticket industry refuses is named with its reason, never
+    hidden.
+  - The epic's ticket view has no presses, so the press is only under its
+    chat's box.
+
+- D10. A release is made from Obeya's Milestones in two presses, both the
+  person's, and every one asks first. The owner's call, 2026-11-21:
+  "always visible, but not enabled by default"; "first prepare release,
+  and then it becomes approve release, but that opens a modal with the
+  change log and an UAT link"; "all release buttons require a
+  confirmation". Industry offers them on the board's answer and takes
+  them as the person (tehas-industry#1504: `release` on
+  `GET .../releases`, `POST .../releases/prepare` and
+  `.../releases/release`, each `{"kind": "minor" | "patch"}`); the fixture
+  plays them the same way.
+  - Next's head has "Prepare release X.Y", the minor; current's has
+    "Prepare patch X.Y.Z". Both are always there and off unless industry
+    says the release can be prepared now. Off, the press says why as its
+    title and in one quiet line under it, in industry's words ("4 tickets
+    in 0.9 are still open."). Only one release can be pending; the other
+    press says so in industry's words.
+  - Prepare asks first ("Prepare release 0.11? This opens a version bump
+    for 0.11.0. Nothing is released until you approve it."). Once
+    prepared, the same press reads "Approve release X.Y" (or "Approve
+    patch X.Y.Z") and opens a dialog of its own: the version and a link to
+    the version bump, the changelog grouped as Features, Bugs, Chores and
+    Other (a patch's as Bugs and Chores only, D8), each line "#n title" opening the ticket in Obeya, the notes as
+    Markdown when there are any, and the UAT preview: "Open UAT", which
+    opens the preview's dialog (D3), and "Open in a full window" while it
+    serves, else a quiet line that it is not up yet, with its state in
+    plain words. Approve is on only when industry says the release can be
+    made, else off with why.
+  - Approve asks first ("Release 0.11.0? This merges the version bump as
+    you. The release is tagged and the milestones roll."; a patch rolls
+    nothing, so it says only that the release is tagged). The pressed
+    button shows it is busy, and so does the press on the board; then
+    industry's sentence shows, and the board is read again. A refusal
+    shows industry's sentence.
+  - An industry before the presses sends no `release`: both presses are
+    there and off, with "This factory cannot make releases from here yet."
+    A `release` that does not read, or does not hang together, is off with
+    "The release presses cannot be read now.", never on: Obeya's server
+    passes it on as null, and the page checks it again.
+
+- D11. The helper sizes a request itself and drafts it in one go, so
+  planning takes less back and forth. The owner's call, 2026-11-21: "make
+  sure the obeya chat recommends and maybe builds the epic + tasks for
+  large features itself".
+  - A large feature, one with several parts that can be built and reviewed
+    apart, more than one change, or more than about a day of work, is
+    recommended as an epic and drafted at once with its tasks as
+    sub-tickets, in the order they are built. Each has a short title and a
+    text with a What and a Done when. The helper says in the same answer
+    that it is more than one piece of work, so it is drafted as an epic of
+    that many tickets.
+  - A small one, a problem, a chore or one change, stays one ticket, and
+    the helper says so: it is one piece of work, so it stays one ticket.
+  - The helper asks at most one question before the draft, and only when
+    something essential is missing; asking whether to add it to an open
+    epic counts as that question. What it assumed it says, so the person
+    can change it. The steps of the wizard still run in order, but a step
+    the person already answered is skipped.
+  - The draft is one card: the epic's text, its tasks, each with its What
+    and Done when folded under its title, and one press that files them
+    all ("File 5 tickets"). Nothing is filed until the person presses it;
+    a change asked in the chat rewrites the whole draft.
+  - The draft tool takes the sub-tickets in the same call. Obeya's server
+    holds a draft to its shape, a pure rule (`decide::draft_shape`): a
+    problem is never split, one part alone is the ticket itself, at most
+    ten parts, and each part names its What and its Done when; a draft
+    that does not hold is refused with why, so the helper writes it again.
+  - The prototype and the fixture show it by a sample rule: a new chat's
+    first words that ask for something to be built ("Add a team calendar:
+    show each person's days off, let people add their own, warn when half
+    the team is away, and show it on the dashboard") are drafted at once,
+    the parts after the colon as its tasks, at most ten; "Add a print
+    button to each ticket" stays one ticket, and so does a request with no
+    colon, "and" or not. The real helper judges the size from the
+    words and the factory's tickets.
+
+- D12. "Blueprint" names the step where the factory works out how to build
+  a ticket; "plan" was not clear to people. The owner's call, 2026-11-21.
+  The press is "Ask for a blueprint", for a ticket and for an epic; the
+  stage is "Blueprint" on the progress line and in the lists; frozen work
+  reads "frozen while its blueprint is drawn" and "Frozen while
+  blueprinted"; the helper says "#n's blueprint is being drawn" and "The
+  blueprint for #n is agreed". Auto release's plan keeps its name, and so
+  do the code's names, the API's kinds and keys, and industry's own words,
+  which Obeya shows as industry sends them. The entries above keep the
+  words of their day. The prototype and the built Obeya say it the same.
+
 ## Open, for the owner
 
 Found while building; each needs the owner's word. The handover gives a
-recommendation for each. None is open here now.
+recommendation for each.
+
+- **Industry, for D6.** These are tehas-industry's to add; Obeya works
+  without them, as said:
+  - The progress of work being built carries only the start of the current
+    step. Industry knows when the run began; sending it would make the
+    estimate tighter. Until then Obeya counts from the step's start, which
+    errs long.
+  - There is no list of finished tickets' durations. Obeya reads the view
+    of each finished ticket it knows from the ticket list, at most ten,
+    once each. If industry does not serve a closed ticket's view, or the
+    list drops shipped tickets, the estimate is always "at least 3 hours".
+  - The change route (`/obeya/f/<f>/ticket/<n>/change`, through the
+    wizard's change) does not check the epic's freeze as the text route
+    does (`rules::text_frozen`), and takes no condition on the text it
+    overwrites. Obeya checks both itself, from a fresh read just before
+    the press, which leaves a short window. Recommended: industry checks
+    the freeze, and takes an optional hash of the title and text the
+    change was made from, answering 409 when they differ.
+- **For the owner, D6.** Whether very long estimates say days past 48
+  hours (recommended: hours always, for now); whether a change may be
+  offered on a ticket already in review (industry allows it; recommended:
+  yes, and the helper says it reaches the work only through Refine and a
+  new build); whether a kept request should go to the ticket as a comment
+  (recommended: no, it stays in the person's own chat, as a comment would
+  answer an open question of the millwright's).

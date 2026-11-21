@@ -185,35 +185,85 @@
 # with its own stylesheet; the first view by 346 bytes of script (the page
 # offers it once /state says it was not), the total by 14515 and 2933,
 # the presses (acts) by 81, and account by 325, as is the island account.
+# Raised again, for the owner to confirm, for decision D5: one order for
+# the actions, the safe and common ones first, in one line with "More
+# actions" for those that do not fit (obeya-fit.js, which the first view
+# draws with the chat's presses); Hold asking why in a dialog; frozen work
+# moved and prioritized by a person; and a ticket ready to merge showing
+# its preview at the foot of the logbook. The first view by 4472 bytes of
+# script and 1102 of style, the total by 6942 and 2020; the presses (acts)
+# by 1310 for the hold's dialog, the logbook by 2341 and the preview by 379
+# for the scaled preview it shares, and the island log by 1361.
+# Raised again, for the owner to confirm, for decision D6: a frozen
+# ticket's chat answers at once and says it cannot be paused, and a change
+# to what a ticket does is shown first, line by line, and made by a press.
+# The first view by 731 bytes of script and 13 of style (the chat draws the
+# change card's place and passes its words on, the band's new words), the
+# total by 4412 and 1328; the change card is a new line, loaded on first
+# use (obeya-edit.render.js, its model and its stylesheet), and the island
+# composer by 19 for its placeholder.
+# Raised again, for the owner to confirm, for decisions D8 and D9: an
+# epic's release never offers current, and the board's current column
+# refuses an epic held over it and says why; an epic's Ask for a plan asks
+# for each of its tickets not started, with the words that say how many
+# and why the others were left out (obeya-text.js, which the first view
+# loads). The first view by 3113 bytes of script, the total by 5562 and
+# 274 of style; the presses (acts) by 1086, the board by 1537, and the
+# island board by 1325.
+# Raised again, for the owner to confirm, for decision D10: the release
+# presses on the heads of next and current, read and checked from the
+# board's answer (off, with why, unless industry says they can be made),
+# Prepare and Approve asking first, and the Approve dialog with the
+# version bump, the changelog grouped, the notes and the UAT preview. The
+# first view does not grow. The total by 9553 bytes of script and 1380 of
+# style; the presses (acts) by 4349 for the dialogs, the board by 6584
+# with its styles, and the island board by 5204.
+# Raised again, for the owner to confirm, for decision D11: the draft card
+# shows each sub-ticket's What and Done when, folded under its title. The
+# first view by 39 bytes of script, the total by 176 of script and 343 of
+# style, the draft card by 480 with its styles.
+# Raised again, for the owner to confirm, for the review of D8 to D11 on top
+# of D6: the island chat by 479, for D6's frozen and change work and D9's
+# plan words in one bundle; Approve and its question kept busy while a
+# release runs, held and unreadable parts of an epic said, and the lifted
+# card's release shown as chosen. The first view by 143 bytes of script,
+# the total by 1077, the presses (acts) by 445, the board and the island
+# board by 281.
+# Raised again, for the owner to confirm, for decision D12: "blueprint"
+# for the step that works out how a ticket is built, and the tour's words on
+# the actions row. The first view by 101 bytes of script, the total by 263,
+# the tour by 145, the island chat by 15, and the rest by 3 to 5.
 library solid 123689
-page obeya 176504 56374
-total obeya 323375 98532
+page obeya 186632 59007
+total obeya 357210 105396
 lazy account 4470
-lazy acts 24808
-lazy board 35703
+lazy acts 32004
+lazy board 44114
 lazy columns 8828
 lazy commands 5058
-lazy dock 9928
-lazy draft 5295
-lazy list 15759
-lazy log 11798
-lazy mega 15206
-lazy preview 3024
+lazy dock 9931
+lazy edit 5080
+lazy draft 5775
+lazy list 15807
+lazy log 14139
+lazy mega 15209
+lazy preview 3403
 lazy prioritize 3241
-lazy search 7885
-lazy signin 5062
+lazy session 3873
+lazy search 7933
+lazy signin 5335
 lazy ticket 25100
-lazy tour 16696
+lazy tour 16841
 island account 2926
-island board 25880
-island chat 31348
+island board 32698
+island chat 31842
 island commands 3465
-island composer 10280
+island composer 10299
 island dock 3175
 island list 10469
-island log 7663
-island mega 9376
-island search 5117
+island log 9024
+island mega 9379
+island search 5165
 island side 7612
 island ticket 17138
 island topbar 3635

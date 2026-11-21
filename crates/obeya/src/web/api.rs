@@ -250,22 +250,34 @@ async fn factory(
             }
             r
         }
+        // The two presses of a release (D10), as the person: neither merges
+        // on its own.
+        (&Method::POST, ["releases", step @ ("prepare" | "release")]) => {
+            let kind = body["kind"].as_str().unwrap_or("");
+            if !matches!(kind, "minor" | "patch") {
+                return bad("A release press names a minor or a patch.");
+            }
+            let r = pass(
+                app,
+                who,
+                f,
+                Method::POST,
+                &format!("releases/{step}"),
+                Some(json!({"kind": kind})),
+            )
+            .await;
+            if r.status() == StatusCode::OK {
+                app.hub.to_factory(f, json!({"kind": "releases"}));
+            }
+            r
+        }
         (&Method::POST, ["releases", "move"]) => {
             let to = body["to"].as_str().unwrap_or("");
             if !matches!(to, "current" | "next" | "backlog") || !body["pin"].is_object() {
                 return bad("A move names a ticket or an epic and a release.");
             }
-            if let Some(t) = pin_ticket(app, f, &body["pin"])
-                && t.frozen
-            {
-                return error(
-                    StatusCode::CONFLICT,
-                    &format!(
-                        "#{} is being worked on, so it stays where it is. Work in progress is never pulled from the production line.",
-                        t.n
-                    ),
-                );
-            }
+            // Frozen work is the person's to move too (D5): industry keeps
+            // its work going wherever it is put.
             let mut ask = json!({"pin": body["pin"], "to": to});
             // No place given is the end of the release, as industry takes it.
             if let Some(at) = body["at"].as_u64() {
@@ -300,6 +312,10 @@ async fn factory(
         },
         (&Method::GET, ["t", n, "view"]) => match decide::ticket_number(n) {
             Some(n) => view(app, who, f, n).await,
+            None => super::not_found(),
+        },
+        (&Method::GET, ["t", n, "session"]) => match decide::ticket_number(n) {
+            Some(n) => session_log(app, who, f, n, q).await,
             None => super::not_found(),
         },
         (&Method::POST, ["t", n, "act"]) => match decide::ticket_number(n) {
@@ -343,11 +359,6 @@ async fn factory(
     }
 }
 
-fn pin_ticket(app: &App, f: &str, pin: &Value) -> Option<decide::Ticket> {
-    let n = pin["issue"].as_u64().or_else(|| pin["epic"].as_u64())?;
-    app.ticket(f, n)
-}
-
 /// Industry's sentence on the 404 of a factory that plans no releases.
 const NO_RELEASES: &str = "This factory plans no releases.";
 
@@ -372,6 +383,9 @@ async fn pass(
         Ok(a) if a.ok() && !readable(rest, &a.body) => error(StatusCode::BAD_GATEWAY, super::DOWN),
         Ok(mut a) if a.ok() => {
             plain::answer(&mut a.body);
+            if rest == "releases" {
+                presses_plain(&mut a.body);
+            }
             ok(&a.body)
         }
         Ok(a) if a.status == 409 => {
@@ -404,6 +418,19 @@ async fn pass(
     }
 }
 
+/// The release presses as the page may read them (D10): one that does not
+/// read is null, so both are off, and each reason is in Obeya's words.
+fn presses_plain(body: &mut Value) {
+    answers::release_presses(body);
+    for kind in ["minor", "patch"] {
+        for press in ["prepare", "release"] {
+            if let Some(why) = body["release"][kind][press]["why"].as_str() {
+                body["release"][kind][press]["why"] = json!(plain::sentence(why));
+            }
+        }
+    }
+}
+
 /// Whether `body` is of the shape industry's route `rest` answers.
 fn readable(rest: &str, body: &Value) -> bool {
     match rest {
@@ -411,6 +438,9 @@ fn readable(rest: &str, body: &Value) -> bool {
         "releases/plan" => answers::read::<answers::Planned>(body).is_some(),
         "releases/apply" => answers::read::<answers::Applied>(body).is_some(),
         "releases/move" => answers::read::<answers::Placed>(body).is_some(),
+        "releases/prepare" | "releases/release" => {
+            answers::read::<answers::ReleasePressed>(body).is_some()
+        }
         _ => false,
     }
 }
@@ -637,6 +667,29 @@ async fn ticket_chat(app: &Arc<App>, who: &Who, f: &str, n: u64) -> R {
     ok(&chat_json(app, &who.login, &c))
 }
 
+/// The console of the work on ticket `n`, a piece at a time, as industry
+/// reads it from the factory as the person: from `offset`, or the latest
+/// piece when none is asked. What does not read is the factory not being
+/// reachable, never a guess.
+async fn session_log(app: &Arc<App>, who: &Who, f: &str, n: u64, q: Option<&str>) -> R {
+    let offset = super::query(q, "offset").and_then(|o| o.parse::<u64>().ok());
+    let rest = match offset {
+        Some(o) => format!("ticket/{n}/session?offset={o}"),
+        None => format!("ticket/{n}/session"),
+    };
+    match industry::get(&*app.industry, &who.industry, f, &rest).await {
+        Ok(a) if a.ok() => match decide::session_piece(&a.body) {
+            Some(p) => ok(&p),
+            None => error(StatusCode::BAD_GATEWAY, super::DOWN),
+        },
+        Ok(a) if a.status == 404 => {
+            error(StatusCode::NOT_FOUND, "There is no such open ticket here.")
+        }
+        Ok(_) => error(StatusCode::BAD_GATEWAY, super::DOWN),
+        Err(d) => app.down(who, d),
+    }
+}
+
 async fn view(app: &Arc<App>, who: &Who, f: &str, n: u64) -> R {
     match industry::get(&*app.industry, &who.industry, f, &format!("ticket/{n}")).await {
         Ok(a) if a.ok() && answers::read::<answers::View>(&a.body).is_none() => {
@@ -704,13 +757,6 @@ async fn say(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Value) -> R {
     if !files.is_empty() {
         data["files"] = json!(files);
     }
-    let frozen_ticket = c.kind == "ticket"
-        && c.ticket
-            .and_then(|n| app.ticket(f, n))
-            .is_some_and(|t| decide::own_frozen(&t.kind));
-    if frozen_ticket {
-        data["queued"] = json!("waiting");
-    }
     if c.kind == "wizard" && c.title.is_none() && !text.starts_with('/') && text != chat::START {
         let _ = p.set_title(cid, &decide::title_from(&text));
     } else if c.kind == "wizard" && c.title.is_none() && text == chat::START {
@@ -720,21 +766,7 @@ async fn say(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Value) -> R {
         Ok(l) => l,
         Err(_) => return store_failed(),
     };
-    if frozen_ticket {
-        let lines = p.lines(cid).unwrap_or_default();
-        let first = lines.iter().filter(|l| !l.data["queued"].is_null()).count() == 1;
-        if first {
-            let n = c.ticket.unwrap_or(0);
-            let _ = app.append(
-                &who.login,
-                f,
-                cid,
-                "note",
-                &format!("Saved. #{n} is frozen while the work goes on; this is answered when the work on #{n} is done."),
-                json!({}),
-            );
-        }
-    } else if text.is_empty() {
+    if text.is_empty() {
         let app2 = Arc::clone(app);
         let (login, f2, cid2) = (who.login.clone(), f.to_owned(), cid.to_owned());
         app.work(&who.login, f, cid, async move {
@@ -1284,7 +1316,7 @@ fn search(app: &Arc<App>, who: &Who, f: &str, q: Option<&str>) -> R {
             let t = tickets.iter().find(|t| t.n == h.n)?;
             Some(
                 json!({"kind": "ticket", "n": t.n, "title": t.title, "stage": t.stage,
-                        "release": t.release, "related": h.related}),
+                        "release": t.release, "related": h.related, "pull": h.pull}),
             )
         })
         .collect();

@@ -49,6 +49,18 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const SETTLE = 1500;
 
 /**
+ * Presses `text` in the row at `row`: the press itself when it is in sight,
+ * else its stand-in in the row's More actions, as a person would.
+ * @param {any} p @param {string} row @param {string} text
+ */
+async function pressIn(p, row, text) {
+  const real = p.locator(row + " > button:not(.obeya-over)", { hasText: text });
+  if (await real.count()) return real.first().click();
+  await p.locator(row + " > .obeya-more > button.obeya-more-btn").click();
+  await p.locator(row + " > .obeya-more .obeya-more-item", { hasText: text }).click();
+}
+
+/**
  * A fresh fixture world and a page that records what goes wrong.
  * @param {{ width: number, height: number }} vp @param {{ touch?: boolean }} [o] touch: a phone's touch screen
  */
@@ -165,6 +177,22 @@ for (const vp of VIEWPORTS) {
     await ctx.close();
   }
 
+  // Frozen work: Hold is off, and drawn so, beside a press that is on.
+  {
+    const { ctx, p } = await open(vp);
+    await p.goto(base + "/t/440"); await wait(SETTLE);
+    const look = await p.evaluate(() => {
+      const bs = [...document.querySelectorAll("#obeya-presses > button.obeya-btn")];
+      const hold = bs.find((b) => b.textContent.trim() === "Hold"), on = bs.find((b) => !(/** @type {HTMLButtonElement} */ (b)).disabled);
+      if (!hold || !on) return null;
+      const st = (/** @type {Element} */ b) => { const c = getComputedStyle(b); return { off: /** @type {HTMLButtonElement} */ (b).disabled, opacity: +c.opacity, cursor: c.cursor }; };
+      return { hold: st(hold), on: st(on) };
+    });
+    check(`${vp.name}: a frozen ticket's Hold is greyed out, unlike its other presses (${JSON.stringify(look)})`,
+      !!look && look.hold.off && look.hold.opacity < 0.6 && look.hold.cursor === "default" && look.on.opacity === 1 && look.on.cursor === "pointer");
+    await ctx.close();
+  }
+
   // The preview of a ticket ready to merge: the app drawn at 1440 by 900,
   // scaled to fit its dialog whole and centred, again when the window
   // changes. The preview's own address is answered here.
@@ -172,7 +200,7 @@ for (const vp of VIEWPORTS) {
     const { ctx, p } = await open(vp);
     await p.route(/^https:\/\/uat-454\.acme\.tehas\//, (r) => r.fulfill({ status: 200, contentType: "text/html", body: "<!doctype html><title>The preview</title><body style=\"margin:0;background:#cde\">Preview</body>" }));
     await p.goto(base + "/t/424"); await wait(SETTLE);
-    await p.locator("#obeya-presses button", { hasText: "Open preview" }).click(); await wait(800);
+    await pressIn(p, "#obeya-presses", "Open preview"); await wait(800);
     const fit = () => p.evaluate(() => {
       const st = document.querySelector("dialog.obeya-preview[open] .obeya-pv-stage"), f = document.querySelector("dialog.obeya-preview[open] iframe");
       if (!st || !f) return null;
@@ -188,6 +216,10 @@ for (const vp of VIEWPORTS) {
     const ok = (/** @type {any} */ x) => !!x && Math.abs(x.w - x.want[0]) <= 1 && Math.abs(x.h - x.want[1]) <= 1 && x.inside && x.centred && x.fills;
     const first = await fit();
     check(`${vp.name}: the preview is drawn at 1440 by 900 and scaled to fit, centred (${JSON.stringify(first)})`, ok(first));
+    if (vp.width < 700) {
+      const box = await p.evaluate(() => { const d = document.querySelector("dialog.obeya-preview[open]"); if (!d) return null; const b = d.getBoundingClientRect(); return [b.left, b.top, b.width, b.height, innerWidth, innerHeight].map(Math.round); });
+      check(`${vp.name}: the preview fills the screen (${JSON.stringify(box)})`, !!box && box[0] === 0 && box[1] === 0 && box[2] === box[4] && box[3] === box[5]);
+    }
     const shown = p.frames().find((f) => /uat-454/.test(f.url()));
     check(`${vp.name}: the preview's app loads in it`, !!shown && (await shown.title()) === "The preview");
     await p.setViewportSize({ width: Math.round(vp.width * 0.8), height: Math.round(vp.height * 0.7) }); await wait(500);
@@ -197,6 +229,48 @@ for (const vp of VIEWPORTS) {
     check(`${vp.name}: the preview breaks no CSP rule ${csp.join("; ")}`, !csp.length);
     await p.keyboard.press("Escape"); await wait(300);
     check(`${vp.name}: Escape closes the preview`, (await p.locator("dialog.obeya-preview[open]").count()) === 0);
+    await ctx.close();
+  }
+
+  // The actions keep to one line; what does not fit is in More actions,
+  // whose menu opens in sight. A ticket ready to merge shows its preview
+  // whole at the foot of the logbook, where there is room for one.
+  {
+    const { ctx, p } = await open(vp);
+    await p.route(/^https:\/\/uat-454\.acme\.tehas\//, (r) => r.fulfill({ status: 200, contentType: "text/html", body: "<!doctype html><title>The preview</title><body style=\"margin:0;background:#cde\">Preview</body>" }));
+    await p.goto(base + "/t/424"); await wait(SETTLE);
+    const row = await p.evaluate(() => {
+      const r = document.getElementById("obeya-presses");
+      if (!r || r.hidden) return null;
+      const shown = [...r.children].filter((k) => getComputedStyle(k).display !== "none").map((k) => k.getBoundingClientRect());
+      const over = r.querySelectorAll(":scope > .obeya-over").length;
+      return { shown: shown.length, over, lines: new Set(shown.map((b) => Math.round(b.top + b.height / 2))).size, right: Math.max(...shown.map((b) => b.right)) <= r.getBoundingClientRect().right + 1 };
+    });
+    check(`${vp.name}: the actions keep to one line (${JSON.stringify(row)})`, !!row && row.shown > 0 && row.lines === 1 && row.right);
+    if (row && row.over) {
+      await p.locator("#obeya-presses > .obeya-more > button.obeya-more-btn").click(); await wait(300);
+      const menu = await p.evaluate(() => {
+        const m = document.querySelector("#obeya-presses .obeya-more-menu");
+        if (!m) return null;
+        const b = m.getBoundingClientRect();
+        return { items: m.querySelectorAll(".obeya-more-item, select").length, seen: b.width > 0 && b.left >= 0 && b.right <= innerWidth + 1 && b.top >= 0 && b.bottom <= innerHeight + 1 };
+      });
+      check(`${vp.name}: More actions opens its menu in sight, a stand-in for each press left out (${JSON.stringify(menu)})`, !!menu && menu.seen && menu.items === row.over);
+      await p.keyboard.press("Escape"); await wait(200);
+    }
+    const log = await p.evaluate(() => {
+      const l = document.getElementById("obeya-log");
+      if (!l || getComputedStyle(l).display === "none") return { shown: false };
+      const st = l.querySelector(".obeya-log-pv-stage"), f = st && st.querySelector("iframe");
+      if (!st || !f) return { shown: true, stage: false };
+      const o = st.getBoundingClientRect(), b = f.getBoundingClientRect(), lb = l.getBoundingClientRect();
+      return { shown: true, stage: true, w: Math.round(b.width), h: Math.round(b.height), sw: st.clientWidth, sh: st.clientHeight,
+        inside: b.left >= o.left - 1 && b.right <= o.right + 1 && b.top >= o.top - 1 && b.bottom <= o.bottom + 1 && o.bottom <= lb.bottom + 1 };
+    });
+    if (log.shown) check(`${vp.name}: the logbook's preview is the app scaled whole to its column (${JSON.stringify(log)})`,
+      !!log.stage && !!log.inside && Math.abs(log.w - log.sw) <= 2 && Math.abs(log.h - Math.round(log.sw * 900 / 1440)) <= 2);
+    const csp = await p.evaluate(() => /** @type {any} */ (window).__csp);
+    check(`${vp.name}: the actions and the logbook's preview break no CSP rule ${csp.join("; ")}`, !csp.length);
     await ctx.close();
   }
 
@@ -238,6 +312,10 @@ for (const vp of VIEWPORTS) {
     const asked = ["state", "tickets", "releases", "live"].map((k) => got.filter((u) => u.endsWith("/" + k)).length);
     check(`${vp.name}: the first view asks for its state, tickets, releases and live stream once each (${asked.join(" ")})`, asked.every((n) => n === 1));
     await p.goto(base + "/?view=milestones"); await wait(SETTLE);
+    if (vp.width < 700) {
+      const box = await p.evaluate(() => { const d = document.querySelector("dialog.obeya-wide[open]"); if (!d) return null; const b = d.getBoundingClientRect(); return [b.left, b.top, b.width, b.height, innerWidth, innerHeight].map(Math.round); });
+      check(`${vp.name}: Milestones fills the screen (${JSON.stringify(box)})`, !!box && box[0] === 0 && box[1] === 0 && box[2] === box[4] && box[3] === box[5]);
+    }
     const sheet = await p.evaluate(() => /** @type {HTMLLinkElement | null} */ (document.querySelector('link[data-obeya-css="obeya-board"]'))?.getAttribute("href") || "");
     check(`${vp.name}: Milestones links its hashed stylesheet (${sheet})`, /\/assets\/obeya-board\.[0-9a-f]{8}\.css$/.test(new URL(sheet, base).pathname));
     await ctx.close();
@@ -543,6 +621,62 @@ for (const vp of VIEWPORTS) {
       const reset = await side();
       check(`${vp.name}: the side's handle widens it by keyboard, and a double click puts it back (${was}, ${now}, ${reset})`, now === was + 80 && reset === was);
     }
+    await ctx.close();
+  }
+
+  // Frozen work and a change to a ticket's text (D6), on a first load of a
+  // fresh world: the box asks how it goes, and the change card draws, its
+  // Change it starting a request in the box.
+  if (vp.width >= 700) {
+    const { ctx, p, wrong } = await open(vp);
+    await p.goto(base + "/t/440"); await wait(SETTLE);
+    const ph = await p.locator("#obeya-box").getAttribute("placeholder");
+    check(`${vp.name}: a frozen ticket's box asks how the work goes, on a first load (${ph})`, ph === "Ask how the work on #440 is going");
+    await p.goto(base + "/t/443"); await wait(SETTLE);
+    await p.locator("#obeya-box").fill("Change it so the page also says when they asked");
+    await p.keyboard.press("Enter");
+    await p.locator(".obeya-edit ins.obeya-edit-in").first().waitFor({ timeout: 15000 }).catch(() => {});
+    const card = await p.evaluate(() => {
+      const c = document.querySelector(".obeya-edit");
+      return c && { out: [...c.querySelectorAll("del")].map((d) => d.textContent), in: [...c.querySelectorAll("ins")].map((d) => d.textContent), shown: getComputedStyle(c).visibility };
+    });
+    check(`${vp.name}: the change card marks the line out and the line in (${JSON.stringify(card)})`, !!card && card.shown === "visible"
+      && card.out.includes("It works the way it is described here.") && card.in.includes("The page also says when they asked."));
+    await p.locator(".obeya-edit .obeya-btn", { hasText: "Change it" }).click(); await wait(300);
+    const box = await p.locator("#obeya-box").inputValue();
+    check(`${vp.name}: Change it on the card starts a request in the box (${box})`, box === "Change the ticket: ");
+    check(`${vp.name}: the change card breaks nothing ${wrong.join("; ")}`, !wrong.length);
+    await ctx.close();
+  }
+
+  // The release presses (D10): Prepare asks first, then Approve opens its
+  // dialog over the board, whole within the screen, and its UAT preview
+  // frames within the page's policy.
+  {
+    const { ctx, p, wrong } = await open(vp);
+    await p.goto(base + "/?view=milestones"); await wait(SETTLE);
+    const patch = p.locator(".obeya-board-col .obeya-rel-press", { hasText: "Prepare patch" });
+    const off = await p.locator(".obeya-board-col .obeya-rel-press", { hasText: "Prepare release" }).isDisabled().catch(() => false);
+    check(`${vp.name}: Milestones shows both release presses, the minor off`, (await patch.count()) === 1 && off);
+    await patch.click(); await wait(300);
+    await p.locator("#obeya-confirm .obeya-btn", { hasText: "Prepare patch 0.8.1" }).click();
+    const approve = p.locator(".obeya-board-col .obeya-rel-press", { hasText: "Approve patch 0.8.1" });
+    await approve.waitFor({ timeout: 15000 }).catch(() => {});
+    check(`${vp.name}: once prepared, the press reads Approve`, (await approve.count()) === 1);
+    if (await approve.count()) {
+      await approve.click(); await wait(400);
+      const dlg = p.locator("dialog#obeya-release[open]");
+      check(`${vp.name}: Approve opens its dialog, with the changelog`, (await dlg.count()) === 1 && (await dlg.locator(".obeya-rel-log h4").count()) === 2);
+      const out = await past(p, vp.width);
+      check(`${vp.name}: the Approve dialog fits the screen (${out.join("; ")})`, !out.length);
+      await dlg.locator(".obeya-btn", { hasText: "Open UAT" }).click(); await wait(800);
+      check(`${vp.name}: Open UAT opens the preview over it`, (await p.locator("dialog.obeya-preview[open] iframe").count()) === 1);
+      const csp = await p.evaluate(() => /** @type {any} */ (window).__csp);
+      check(`${vp.name}: the release presses break no policy (${csp.join("; ")})`, !csp.length);
+    }
+    // The sample's UAT address serves nothing here.
+    const bad = wrong.filter((w) => !/uat-480/.test(w));
+    check(`${vp.name}: the release presses log nothing wrong (${bad.join("; ")})`, !bad.length);
     await ctx.close();
   }
 

@@ -1,0 +1,568 @@
+//! A ticket's chat while its work goes on (D6), and a change to what a
+//! ticket does, shown first and made by the person's press.
+
+use hyper::Method;
+use obeya::decide;
+use serde_json::{Value, json};
+
+use crate::common::{NOW, World, calls};
+
+const F: &str = "/api/f/acme";
+const TEXT: &str = "## What\n\nFaster first load.\n\n## Done when\n\nIt is fast.";
+const CHANGED: &str = "## What\n\nFaster first load.\n\n## Done when\n\nIt loads in one second.";
+const TITLE: &str = "Faster first load of the console";
+
+async fn signed_in() -> (World, String) {
+    let w = World::new();
+    let c = w.sign_in("alice").await;
+    w.call(Method::GET, &format!("{F}/tickets"), None, Some(&c))
+        .await;
+    (w, c)
+}
+
+async fn chat(w: &World, c: &str, cid: &str) -> Value {
+    w.call(Method::GET, &format!("{F}/chats/{cid}"), None, Some(c))
+        .await
+        .body
+}
+
+fn version(v: &Value) -> u64 {
+    v["chat"]["version"].as_u64().unwrap()
+}
+
+/// Industry's view of #457 with `text`, which the person may change or not.
+fn view_457(text: &str, may: bool) -> Value {
+    let mut v = crate::common::view(457, "queued", "Assigned to be worked on", json!([]));
+    v["title"] = json!(TITLE);
+    v["text"] = json!(text);
+    v["walk"]["may_change"] = json!(may);
+    v
+}
+
+/// Opens the chat about `n`, whose intro is the model's next answers: its
+/// id and the chat.
+async fn open(w: &World, c: &str, n: u64) -> (String, Value) {
+    let r = w
+        .call(Method::GET, &format!("{F}/t/{n}"), None, Some(c))
+        .await;
+    assert_eq!(r.status, 200, "{}", r.text);
+    let cid = r.body["chat"]["cid"].as_str().unwrap().to_owned();
+    w.app.settled().await;
+    let got = chat(w, c, &cid).await;
+    (cid, got)
+}
+
+/// What each tool answered in the turns so far, in order.
+fn tool_results(w: &World) -> Vec<Value> {
+    let asked = w.model.asked.lock().unwrap().clone();
+    let mut out: Vec<Value> = Vec::new();
+    let mut seen = std::collections::BTreeSet::new();
+    for round in asked {
+        for (i, m) in round.iter().enumerate() {
+            if m["role"] == "tool"
+                && seen.insert((m["tool_call_id"].to_string(), i, m["content"].to_string()))
+            {
+                out.push(serde_json::from_str(m["content"].as_str().unwrap()).unwrap());
+            }
+        }
+    }
+    out
+}
+
+async fn say(w: &World, c: &str, cid: &str, text: &str) {
+    let got = chat(w, c, cid).await;
+    let r = w
+        .call(
+            Method::POST,
+            &format!("{F}/chats/{cid}/say"),
+            Some(json!({"text": text, "version": version(&got)})),
+            Some(c),
+        )
+        .await;
+    assert_eq!(r.status, 202, "{}", r.text);
+    w.app.settled().await;
+}
+
+async fn choose(w: &World, c: &str, cid: &str, seq: &Value, extra: Value) -> crate::common::Got {
+    let got = chat(w, c, cid).await;
+    let mut body = json!({"seq": seq, "choice": "c1", "version": version(&got)});
+    for (k, v) in extra.as_object().unwrap() {
+        body[k] = v.clone();
+    }
+    w.call(
+        Method::POST,
+        &format!("{F}/chats/{cid}/choose"),
+        Some(body),
+        Some(c),
+    )
+    .await
+}
+
+/// The chat about #457, whose intro proposes [`CHANGED`].
+async fn proposed(w: &World, c: &str) -> (String, Value) {
+    w.industry.set(
+        Method::GET,
+        "/obeya/f/acme/ticket/457",
+        200,
+        view_457(TEXT, true),
+    );
+    w.model.push(calls(
+        "Press Change the ticket to have it load in one second.",
+        &[("propose_change", json!({"number": 457, "body": CHANGED}))],
+    ));
+    w.model
+        .says("Press Change the ticket to have it load in one second.");
+    open(w, c, 457).await
+}
+
+#[tokio::test]
+async fn a_change_to_what_a_ticket_does_is_shown_first_and_made_by_the_press() {
+    let (w, c) = signed_in().await;
+    w.industry.set(
+        Method::POST,
+        "/obeya/f/acme/ticket/457/change",
+        200,
+        json!({"number": 457, "changed": true}),
+    );
+    let (cid, got) = proposed(&w, &c).await;
+    let line = &got["lines"][0];
+    assert_eq!(line["edit"]["state"], "open");
+    assert_eq!(line["edit"]["was"], TEXT);
+    assert_eq!(line["edit"]["body"], CHANGED);
+    assert_eq!(line["edit"]["title"], TITLE);
+    assert!(
+        line["text"]
+            .as_str()
+            .unwrap()
+            .ends_with(decide::CHANGE_ENDS_GO_AHEAD)
+    );
+    let labels: Vec<&str> = line["choices"]["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|i| i["label"].as_str().unwrap())
+        .collect();
+    assert_eq!(labels, ["Change the ticket", "Not now"]);
+    // Nothing is written before the press.
+    assert!(
+        w.industry
+            .calls("/obeya/f/acme/ticket/457/change")
+            .is_empty()
+    );
+    // The words sent are the line's as kept, never the page's.
+    let r = choose(
+        &w,
+        &c,
+        &cid,
+        &line["seq"],
+        json!({"body": "Something else."}),
+    )
+    .await;
+    assert_eq!(r.status, 202, "{}", r.text);
+    let sent = w.industry.calls("/obeya/f/acme/ticket/457/change");
+    assert_eq!(sent.len(), 1);
+    assert_eq!(sent[0].body, Some(json!({"title": TITLE, "body": CHANGED})));
+    assert_eq!(sent[0].session.as_deref(), Some("frame-alice"));
+    let got = chat(&w, &c, &cid).await;
+    let lines = got["lines"].as_array().unwrap();
+    assert_eq!(lines[0]["edit"]["state"], "made");
+    let notes: Vec<&str> = lines
+        .iter()
+        .filter(|l| l["who"] == "note")
+        .map(|l| l["text"].as_str().unwrap())
+        .collect();
+    // The note names no words of the change.
+    assert_eq!(notes, ["@alice changed #457's text"]);
+    // Pressed once, it cannot be pressed again.
+    let r = choose(&w, &c, &cid, &lines[0]["seq"], json!({})).await;
+    assert_eq!(r.status, 409, "{}", r.text);
+    assert_eq!(w.industry.calls("/obeya/f/acme/ticket/457/change").len(), 1);
+}
+
+#[tokio::test]
+async fn a_change_on_text_that_changed_since_is_refused() {
+    let (w, c) = signed_in().await;
+    let (cid, got) = proposed(&w, &c).await;
+    w.industry.set(
+        Method::GET,
+        "/obeya/f/acme/ticket/457",
+        200,
+        view_457("## What\n\nSomething else now.", true),
+    );
+    let r = choose(&w, &c, &cid, &got["lines"][0]["seq"], json!({})).await;
+    assert_eq!(r.status, 409, "{}", r.text);
+    assert_eq!(r.body["error"], decide::text_stale(457));
+    assert!(
+        w.industry
+            .calls("/obeya/f/acme/ticket/457/change")
+            .is_empty()
+    );
+    let got = chat(&w, &c, &cid).await;
+    assert_eq!(got["lines"][0]["edit"]["state"], "stale");
+}
+
+#[tokio::test]
+async fn industrys_refusal_of_a_change_is_said_plainly() {
+    let (w, c) = signed_in().await;
+    w.industry.set(
+        Method::POST,
+        "/obeya/f/acme/ticket/457/change",
+        403,
+        json!({"error": "only the author or a triager may change this issue on GitHub"}),
+    );
+    let (cid, got) = proposed(&w, &c).await;
+    let r = choose(&w, &c, &cid, &got["lines"][0]["seq"], json!({})).await;
+    assert_eq!(r.status, 403, "{}", r.text);
+    assert_eq!(r.body["error"], decide::not_yours(457));
+    w.industry.set(
+        Method::POST,
+        "/obeya/f/acme/ticket/457/change",
+        409,
+        json!({"error": "the issue is closed on GitHub"}),
+    );
+    let got = chat(&w, &c, &cid).await;
+    let r = choose(&w, &c, &cid, &got["lines"][0]["seq"], json!({})).await;
+    assert_eq!(r.status, 409, "{}", r.text);
+    assert!(!r.body["error"].as_str().unwrap().contains("GitHub"));
+}
+
+#[tokio::test]
+async fn a_later_proposal_replaces_the_open_one() {
+    let (w, c) = signed_in().await;
+    let (cid, got) = proposed(&w, &c).await;
+    let first = got["lines"][0]["seq"].clone();
+    w.model.push(calls(
+        "Press Change the ticket.",
+        &[(
+            "propose_change",
+            json!({"number": 457, "body": format!("{CHANGED}\n\nOn a phone too.")}),
+        )],
+    ));
+    w.model.says("Press Change the ticket.");
+    say(&w, &c, &cid, "On a phone too").await;
+    let got = chat(&w, &c, &cid).await;
+    let lines = got["lines"].as_array().unwrap();
+    assert_eq!(lines[0]["edit"]["state"], "replaced");
+    assert_eq!(lines.last().unwrap()["edit"]["state"], "open");
+    let r = choose(&w, &c, &cid, &first, json!({})).await;
+    assert_eq!(r.status, 409, "{}", r.text);
+    assert!(
+        w.industry
+            .calls("/obeya/f/acme/ticket/457/change")
+            .is_empty()
+    );
+}
+
+#[tokio::test]
+async fn a_change_is_refused_where_it_does_not_belong() {
+    let (w, c) = signed_in().await;
+    w.industry.set(
+        Method::GET,
+        "/obeya/f/acme/ticket/457",
+        200,
+        view_457(TEXT, true),
+    );
+    let long = "x".repeat(decide::CHANGE_CHARS + 1);
+    w.model.push(calls(
+        "",
+        &[
+            ("propose_change", json!({"number": 431, "body": CHANGED})),
+            ("propose_change", json!({"number": 457, "body": TEXT})),
+            ("propose_change", json!({"number": 457, "body": long})),
+        ],
+    ));
+    w.model.says("It stays as it is.");
+    let (_, got) = open(&w, &c, 457).await;
+    assert!(got["lines"][0].get("edit").is_none());
+    // Frozen: the ticket is being built.
+    w.model.push(calls(
+        "",
+        &[("propose_change", json!({"number": 440, "body": CHANGED}))],
+    ));
+    w.model.says("It is frozen.");
+    open(&w, &c, 440).await;
+    // Not the person's to change.
+    let mut v = view_457(TEXT, false);
+    v["issue"] = json!(431);
+    w.industry
+        .set(Method::GET, "/obeya/f/acme/ticket/431", 200, v);
+    w.model.push(calls(
+        "",
+        &[("propose_change", json!({"number": 431, "body": CHANGED}))],
+    ));
+    w.model.says("Only its author can.");
+    open(&w, &c, 431).await;
+    let errors: Vec<String> = tool_results(&w)
+        .iter()
+        .map(|v| v["error"].as_str().unwrap_or("").to_owned())
+        .collect();
+    assert_eq!(
+        errors,
+        [
+            "only this chat's ticket, or a ticket of its epic, is changed from it".to_owned(),
+            "that is the text as it is".to_owned(),
+            "the text is too long".to_owned(),
+            decide::text_frozen(440, "running"),
+            decide::not_yours(431),
+        ]
+    );
+}
+
+#[tokio::test]
+async fn a_tickets_chat_drafts_no_new_ticket() {
+    let (w, c) = signed_in().await;
+    w.model.push(calls(
+        "",
+        &[(
+            "draft_ticket",
+            json!({"kind": "idea", "title": "Something new", "body": "New."}),
+        )],
+    ));
+    w.model.says("It stays as it is.");
+    let (_, got) = open(&w, &c, 457).await;
+    assert!(
+        got["lines"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|l| l.get("draft").is_none())
+    );
+    assert_eq!(
+        tool_results(&w)[0]["error"],
+        "that tool is not for this chat"
+    );
+    let offered = w.model.offered.lock().unwrap().clone();
+    assert!(!offered[0].iter().any(|t| t == "draft_ticket"));
+    assert!(offered[0].iter().any(|t| t == "propose_change"));
+}
+
+/// The factory's tickets with six finished ones, the sample's spans.
+fn with_finished(w: &World) {
+    let mut t = crate::common::tickets();
+    let base = t["tickets"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["issue"] == 457)
+        .unwrap()
+        .clone();
+    for (n, plan, prod) in [
+        (409, 1800, 6000),
+        (410, 2100, 7800),
+        (411, 2460, 8760),
+        (416, 2400, 10200),
+        (422, 3000, 13800),
+        (423, 3600, 15600),
+    ] {
+        let mut row = base.clone();
+        row["issue"] = json!(n);
+        row["state"] = json!({"kind": "done", "says": "Done", "tone": "go"});
+        t["tickets"].as_array_mut().unwrap().push(row);
+        let mut v = crate::common::view(n, "done", "Done", json!([]));
+        v["progress"] = json!({"stages": [], "detail": {"at": 5, "tone": "ship", "ask": false, "ticks": null, "rows": [
+            [{"kind": "what", "text": "Shipped"}],
+            [{"kind": "took", "pre": "planning ", "seconds": plan}, {"kind": "took", "pre": "production ", "seconds": prod}]]}});
+        w.industry
+            .set(Method::GET, &format!("/obeya/f/acme/ticket/{n}"), 200, v);
+    }
+    w.industry.set(Method::GET, "/obeya/f/acme/tickets", 200, t);
+}
+
+#[tokio::test]
+async fn a_question_about_work_being_built_is_answered_with_an_estimate() {
+    let w = World::new();
+    let c = w.sign_in("alice").await;
+    with_finished(&w);
+    w.call(Method::GET, &format!("{F}/tickets"), None, Some(&c))
+        .await;
+    let mut v = crate::common::view(440, "running", "Being worked on", json!([]));
+    v["progress"] = json!({"stages": [], "detail": {"at": 3, "tone": "prod", "ask": false, "ticks": {"at": 6, "total": 11}, "rows": [
+        [{"kind": "what", "text": "Writing the code"}, {"kind": "since", "pre": "this step ", "at": NOW / 1000 - 1080}]]}});
+    w.industry
+        .set(Method::GET, "/obeya/f/acme/ticket/440", 200, v);
+    w.model.push(calls(
+        "",
+        &[
+            ("read_progress", json!({"number": 440})),
+            ("read_progress", json!({"number": 457})),
+        ],
+    ));
+    w.model.says("It is being built.");
+    let (cid, got) = open(&w, &c, 440).await;
+    let results = tool_results(&w);
+    let p = &results[0];
+    assert_eq!(
+        p["estimate"],
+        json!({"atLeastHours": 5, "from": 6, "longerThanUsual": false})
+    );
+    assert_eq!(p["progress"]["step"], json!({"at": 6, "total": 11}));
+    assert_eq!(p["cannot"], decide::FROZEN_CANNOT);
+    assert_eq!(
+        p["say"],
+        "#440 is being built: writing the code, at step 6 of 11. It cannot be paused or pulled from the production line until the work is done. Going by the last 6 finished tickets, it takes at least 5 hours more. It may take longer."
+    );
+    assert_eq!(
+        results[1]["error"],
+        "the ticket is not being blueprinted or built now"
+    );
+    // The brief says it cannot be paused, and where it stands.
+    let asked = w.model.asked.lock().unwrap().clone();
+    let system = asked[0][0]["content"].as_str().unwrap();
+    assert!(system.contains(decide::FROZEN_CANNOT));
+    assert!(system.contains("Writing the code"));
+    assert!(got["lines"][0]["text"] == "It is being built.");
+    // A finished ticket's span is read once.
+    w.model
+        .push(calls("", &[("read_progress", json!({"number": 440}))]));
+    w.model.says("Still being built.");
+    say(&w, &c, &cid, "How far along is it?").await;
+    assert_eq!(w.industry.calls("/obeya/f/acme/ticket/409").len(), 1);
+}
+
+#[tokio::test]
+async fn nothing_is_kept_for_later_outside_frozen_work() {
+    let (w, c) = signed_in().await;
+    w.model.push(calls("", &[("keep_for_later", json!({}))]));
+    w.model.says("It stays as it is.");
+    let (_, got) = open(&w, &c, 457).await;
+    assert_eq!(
+        tool_results(&w)[0]["error"],
+        "only while the work on this ticket goes on"
+    );
+    assert!(
+        got["lines"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|l| l["queued"].is_null())
+    );
+}
+
+#[tokio::test]
+async fn a_line_kept_while_the_epic_was_frozen_is_answered_when_it_ends() {
+    let (w, c) = signed_in().await;
+    // #418 is frozen while its epic's #419 is built.
+    w.model.says("It waits for the epic.");
+    let (cid, _) = open(&w, &c, 418).await;
+    w.model.push(calls("", &[("keep_for_later", json!({}))]));
+    w.model.says(&decide::kept_said(418, "question"));
+    say(&w, &c, &cid, "Change it so it counts per account").await;
+    let got = chat(&w, &c, &cid).await;
+    let lines = got["lines"].as_array().unwrap();
+    let kept = lines.iter().find(|l| l["who"] == "person").unwrap();
+    assert_eq!(kept["queued"], "waiting");
+    assert!(
+        lines.last().unwrap()["text"]
+            .as_str()
+            .unwrap()
+            .starts_with("Kept. #418 is frozen while its epic is being worked on")
+    );
+    let mut t = crate::common::tickets();
+    for row in t["tickets"].as_array_mut().unwrap() {
+        if row["issue"] == 419 {
+            row["state"]["kind"] = json!("in_review");
+        }
+    }
+    w.industry.set(Method::GET, "/obeya/f/acme/tickets", 200, t);
+    w.model
+        .says("What you asked while it was frozen: it counts per account.");
+    w.call(Method::GET, &format!("{F}/tickets"), None, Some(&c))
+        .await;
+    w.app.settled().await;
+    let got = chat(&w, &c, &cid).await;
+    let lines = got["lines"].as_array().unwrap();
+    let kept = lines.iter().find(|l| l["who"] == "person").unwrap();
+    assert_eq!(kept["queued"], "answered");
+    assert!(
+        lines.last().unwrap()["text"]
+            .as_str()
+            .unwrap()
+            .starts_with(obeya::turn::CATCH_UP)
+    );
+}
+
+#[tokio::test]
+async fn a_part_whose_work_ends_waits_for_the_rest_of_its_epic() {
+    let (w, c) = signed_in().await;
+    let state = |kinds: &[(u64, &str)]| {
+        let mut t = crate::common::tickets();
+        for row in t["tickets"].as_array_mut().unwrap() {
+            for (n, k) in kinds {
+                if row["issue"] == *n {
+                    row["state"]["kind"] = json!(k);
+                }
+            }
+        }
+        t
+    };
+    // #418 and #419 are both being built.
+    w.industry.set(
+        Method::GET,
+        "/obeya/f/acme/tickets",
+        200,
+        state(&[(418, "running")]),
+    );
+    w.call(Method::GET, &format!("{F}/tickets"), None, Some(&c))
+        .await;
+    w.app.settled().await;
+    w.model.says("It is being built.");
+    let (cid, _) = open(&w, &c, 418).await;
+    w.model.push(calls("", &[("keep_for_later", json!({}))]));
+    w.model.says(&decide::kept_said(418, "running"));
+    say(&w, &c, &cid, "Change it so it counts per account").await;
+    let waiting = |got: &Value| {
+        got["lines"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|l| l["who"] == "person")
+            .unwrap()["queued"]
+            .clone()
+    };
+    assert_eq!(waiting(&chat(&w, &c, &cid).await), "waiting");
+    // #418's own work ends, but #419 is still built: #418 stays frozen.
+    w.industry.set(
+        Method::GET,
+        "/obeya/f/acme/tickets",
+        200,
+        state(&[(418, "in_review")]),
+    );
+    w.call(Method::GET, &format!("{F}/tickets"), None, Some(&c))
+        .await;
+    w.app.settled().await;
+    assert_eq!(waiting(&chat(&w, &c, &cid).await), "waiting");
+    // Once #419's ends too, nothing of the epic is frozen.
+    w.industry.set(
+        Method::GET,
+        "/obeya/f/acme/tickets",
+        200,
+        state(&[(418, "in_review"), (419, "in_review")]),
+    );
+    w.model.says("What you asked: it counts per account.");
+    w.call(Method::GET, &format!("{F}/tickets"), None, Some(&c))
+        .await;
+    w.app.settled().await;
+    assert_eq!(waiting(&chat(&w, &c, &cid).await), "answered");
+}
+
+#[tokio::test]
+async fn the_helper_does_not_offer_to_move_frozen_work() {
+    let (w, c) = signed_in().await;
+    w.model.push(calls(
+        "",
+        &[("propose_press", json!({"number": 440, "kind": "top"}))],
+    ));
+    w.model.says("It stays where it is.");
+    let (_, got) = open(&w, &c, 440).await;
+    assert_eq!(
+        tool_results(&w)[0]["error"],
+        "work in progress is never pulled from the production line, so it is not offered a move"
+    );
+    assert!(
+        got["lines"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|l| l["choices"].is_null())
+    );
+}

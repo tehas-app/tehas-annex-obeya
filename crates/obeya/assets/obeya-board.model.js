@@ -2,7 +2,7 @@
 // patches), next (the one worked toward) and the backlog in the factory's
 // order, an epic framed as one, the finished last; with a plan, the plan's
 // board and what it moves. Pure.
-import { DOWN, currentSays, minor, segs, words } from "./obeya-text.js";
+import { DOWN, PATCHES_ONLY, currentSays, minor, segs, words } from "./obeya-text.js";
 import { ticketOf } from "./obeya-store.js";
 
 const SLOTS = ["current", "next", "backlog"];
@@ -29,22 +29,93 @@ export function landing(from, slot, before) {
 }
 
 /**
+ * Whether the column `slot` refuses the unit of pin key `key`: an epic
+ * never goes into the current release, which takes patches only, unless it
+ * is there already and moves within it (D8).
+ * @param {any} x the board's model @param {string} key @param {string} slot
+ */
+export function refuses(x, key, slot) {
+  if (slot !== "current" || !key.startsWith("e") || !x.cols) return false;
+  const cur = x.cols.find((/** @type {any} */ c) => c.slot === "current");
+  return !(cur && cur.units.some((/** @type {any} */ u) => u.key === key));
+}
+
+/**
  * What letting go of a lifted unit asks for, read from the board as it is
  * at the drop: the move, or null when the unit is let go where it is, is
- * frozen or gone, or a plan is shown. The unit is found by its pin's key.
+ * gone, a plan is shown, or the column refuses it. Frozen work moves too (D5). The unit is found by its pin's key.
  * @param {any} x the board's model @param {string} key
  * @param {{ slot: string, before: number }} aim the column it was let go on and the unit it went before
  * @returns {{ pin: any, to: string, at: number } | null}
  */
 export function dropOf(x, key, aim) {
-  if (!x.cols || x.preview) return null;
+  if (!x.cols || x.preview || refuses(x, key, aim.slot)) return null;
   for (const c of x.cols) {
     const at = c.units.findIndex((/** @type {any} */ u) => u.key === key);
     if (at < 0) continue;
-    const u = c.units[at], to = u.frozen ? null : landing({ slot: c.slot, at }, aim.slot, aim.before);
+    const u = c.units[at], to = landing({ slot: c.slot, at }, aim.slot, aim.before);
     return to == null ? null : { pin: u.pin, to: aim.slot, at: to };
   }
   return null;
+}
+
+/** An industry before the release presses sends none (D10). */
+export const NO_PRESSES = "This factory cannot make releases from here yet.";
+/** Presses that do not read are off, never on. */
+export const PRESSES_UNREAD = "The release presses cannot be read now.";
+const GROUPS = [["feature", "Features"], ["bug", "Bugs"], ["chore", "Chores"], ["other", "Other"]];
+/** A UAT preview's state, in plain words. @type {Record<string, string>} */
+const UAT_WORDS = { building: "it is being built", starting: "it is starting", pending: "it waits to start", waiting: "it waits to start", queued: "it waits to start", failed: "it failed to start", stopped: "it is stopped" };
+
+/** @param {any} c */
+const can = (c) => !!c && typeof c === "object" && typeof c.can === "boolean" && (c.why === null || typeof c.why === "string") && (c.can || !!c.why);
+/**
+ * Whether a release kind as industry offers it reads whole: every key there,
+ * and a prepared one names its version bump.
+ * @param {any} o
+ */
+export function soundOffer(o) {
+  if (!o || typeof o !== "object" || !["none", "prepared"].includes(o.state) || !can(o.prepare) || !can(o.release)) return false;
+  if (!(o.version === null || typeof o.version === "string") || !(o.notes === null || typeof o.notes === "string") || !Array.isArray(o.changes)) return false;
+  if (!o.changes.every((/** @type {any} */ c) => c && Number.isInteger(c.issue) && typeof c.title === "string" && typeof c.kind === "string")) return false;
+  const pull = o.pull === null || (o.pull && Number.isInteger(o.pull.number) && typeof o.pull.url === "string");
+  return !!pull && (o.state === "none" || !!o.pull) && (o.uat === null || (!!o.uat && typeof o.uat === "object" && typeof o.uat.state === "string"));
+}
+
+/** An http or https address, else null. @param {any} u */
+const web = (u) => { try { return typeof u === "string" && /^https?:$/.test(new URL(u).protocol) ? u : null; } catch { return null; } };
+
+/**
+ * A release press on Milestones (D10): "minor" on next's head, "patch" on
+ * current's. Always there; on only when it can be prepared now, or, once
+ * prepared, to open what Approve shows. `rel` is the board's `release`,
+ * undefined from an industry before the presses, null when it did not read.
+ * @param {any} rel @param {"minor" | "patch"} kind @param {boolean} [busy]
+ */
+export function pressOf(rel, kind, busy = false) {
+  const word = kind === "minor" ? "release" : "patch", o = rel && typeof rel === "object" ? rel[kind] : null;
+  if (!soundOffer(o)) return { kind, label: "Prepare " + word, on: false, busy: false, why: rel === undefined ? NO_PRESSES : PRESSES_UNREAD, approve: null };
+  // A minor is named by its minor, 0.11; a patch whole, 0.10.1.
+  const v = o.version ? (kind === "minor" ? o.version.split(".").slice(0, 2).join(".") : o.version) : "";
+  const prepared = o.state === "prepared", name = word + (v ? " " + v : "");
+  const on = prepared || o.prepare.can;
+  return { kind, label: (prepared ? "Approve " : "Prepare ") + name, name, version: o.version || v, on: on && !busy, busy, why: on ? null : o.prepare.why,
+    approve: prepared ? approveOf(o, kind, name) : null };
+}
+
+/**
+ * What the Approve dialog shows of a prepared release: its version bump,
+ * the changelog grouped, the notes, its UAT preview, and whether it can be
+ * released now.
+ * @param {any} o @param {"minor" | "patch"} kind @param {string} name
+ */
+export function approveOf(o, kind, name) {
+  const groups = GROUPS.map(([k, label]) => ({ label, lines: o.changes.filter((/** @type {any} */ c) => (GROUPS.some(([g]) => g === c.kind) ? c.kind : "other") === k).map((/** @type {any} */ c) => ({ n: c.issue, title: c.title })) }))
+    .filter((g) => g.lines.length);
+  const url = o.uat ? web(o.uat.url) : null, state = o.uat ? String(o.uat.state) : "";
+  return { kind, title: "Approve " + name, version: o.version, pull: { number: o.pull.number, url: web(o.pull.url) }, groups, notes: o.notes || null,
+    uat: url, uatSays: url ? null : "The UAT preview is not up yet" + (!state ? "." : UAT_WORDS[state] ? ": " + UAT_WORDS[state] + "." : ": its state is " + state.replace(/[_-]+/g, " ") + "."),
+    can: o.release.can, why: o.release.can ? null : o.release.why, rolls: kind === "minor" };
 }
 
 /** @param {import("./obeya-store.js").State} s */
@@ -65,6 +136,8 @@ export function model(s) {
   for (const x of slots) for (const u of x.units) shown[pinKey(u.pin)] = u;
   const named = (/** @type {string} */ slot) => (slots.find((x) => x.slot === slot) || {}).title || null;
   const title = (/** @type {string} */ slot) => named(slot) || (slot === "current" ? "No release yet" : slot);
+  // Before the first release there is no current release to move to.
+  const releases = SLOTS.filter((x) => named(x) || x !== "current").map((x) => ({ slot: x, label: minor(title(x)) }));
   let rank = 0;
   const cols = SLOTS.map((slot) => {
     /** @type {any[]} */
@@ -85,14 +158,16 @@ export function model(s) {
         cards: tickets.filter((t) => t.stage !== "ship").map((t) => ({ ...t, rank: ++rank })) };
     }).filter((u) => u.cards.length);
     const all = units.flatMap((u) => u.cards).concat(done);
-    return { slot, title: title(slot), open: rank, segs: segs(all).map(([c, n]) => [c, n]), units, done };
+    // An epic's release is never current unless it is there (D8).
+    return { slot, title: title(slot), open: rank, segs: segs(all).map(([c, n]) => [c, n]), units, done, epicReleases: slot === "current" ? releases : releases.filter((r) => r.slot !== "current") };
   });
   return {
-    open: true, cols, save: s.sheet.save || "idle",
+    open: true, cols, save: s.sheet.save || "idle", patchesOnly: PATCHES_ONLY,
     lead: currentSays(named("current")) + "Drag tickets to set their order: it is the order the factory works in. An epic moves and ships as one. New tickets join the backlog, " + title("backlog") + ", at the end.",
     planning: !!s.busy.plan, applying: !!s.busy.apply, preview: !!plan, autoTitle: AUTO_TITLE,
     moved: plan ? plan.moved : 0, urgent: plan ? plan.urgent : 0, plan: plan && plan.moved ? autoSays(plan.urgent) : "Nothing would move.",
-    // Before the first release there is no current release to move to.
-    releases: SLOTS.filter((x) => named(x) || x !== "current").map((x) => ({ slot: x, label: minor(title(x)) })),
+    releases,
+    // The release presses on the heads of next and current (D10).
+    presses: { next: pressOf(r.release, "minor", !!s.busy["release:minor"]), current: pressOf(r.release, "patch", !!s.busy["release:patch"]) },
   };
 }

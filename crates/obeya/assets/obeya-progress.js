@@ -2,7 +2,7 @@
 // (obeya-parts.render.js). Pure.
 
 const KEYS = ["proto", "line", "plan", "prod", "review", "ship"];
-const NAMES = ["Prototype", "In line", "Planning", "Production", "Review", "Shipped"];
+const NAMES = ["Prototype", "In line", "Blueprint", "Production", "Review", "Shipped"];
 /** @type {Record<string, string[]>} */
 const MARKS = { queue: ["skip", "now"], plan: ["skip", "done", "now"], build: ["skip", "done", "done", "now"], review: ["skip", "done", "done", "done", "wait"], stop: ["skip", "done", "done", "stop"], ship: ["skip", "done", "done", "done", "done", "done"] };
 

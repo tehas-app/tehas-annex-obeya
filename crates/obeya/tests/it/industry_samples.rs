@@ -185,6 +185,9 @@ fn every_answer_reads_as_its_type() {
     let (status, b) = sample("text.frozen.json");
     assert_eq!(status, 409);
     assert!(b["error"].as_str().is_some_and(|e| !e.is_empty()));
+    // A change to a ticket's title and text, as the person.
+    let ch: answers::Changed = answers::read(&body("change.json")).unwrap();
+    assert!(ch.number > 0 && ch.changed);
     let (status, b) = sample("comment.ask.json");
     assert_eq!(status, 409);
     let w: answers::AskWaits = answers::read(&b).unwrap();
@@ -882,7 +885,7 @@ async fn the_fixture_answers_in_industrys_shapes() {
     let world = Arc::new(FixtureWorld::new());
     let i = FixtureIndustry(Arc::clone(&world));
     let f = format!("/obeya/f/{}", obeya::fixture::FACTORY);
-    let calls: [(Method, String, Option<Value>, &str); 15] = [
+    let calls: [(Method, String, Option<Value>, &str); 16] = [
         (
             Method::POST,
             "/obeya/take".into(),
@@ -941,6 +944,14 @@ async fn the_fixture_answers_in_industrys_shapes() {
             format!("{f}/ticket/428/text"),
             Some(json!({"append": "The scope step says what is left out."})),
             "text.frozen.json",
+        ),
+        (
+            Method::POST,
+            format!("{f}/ticket/443/change"),
+            Some(
+                json!({"title": "Ticket page shows who asked", "body": "## What\n\nTicket page shows who asked, and when."}),
+            ),
+            "change.json",
         ),
         (
             Method::POST,

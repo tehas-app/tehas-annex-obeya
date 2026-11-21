@@ -1,7 +1,7 @@
 // The chat's model: its header, the ticket's progress and each line as it
 // is drawn, Markdown already rendered (escaped) by the one renderer. Pure.
 import { render } from "./obeya-markdown.js";
-import { CHANGE, DOWN, fileLabel, minor, ms, tryIt } from "./obeya-text.js";
+import { CHANGE, DOWN, fileLabel, minor, ms, planOf, tryIt } from "./obeya-text.js";
 import { refs, ticketOf } from "./obeya-store.js";
 import { stages } from "./obeya-progress.js";
 
@@ -32,17 +32,17 @@ export function progress(s, v) {
 }
 
 /** @type {Record<string, string>} */
-const PRESS = { retry: "Try again", start: "Approve", top: "Move to the front", hold: "Hold", release: "Lift the hold", plan: "Ask for a plan", refine: "Refine" };
-/** The presses the frozen rule rules out, with moves (A13); the others are industry's call alone, by its own enabled flag. */
-const FROZEN = ["hold", "release", "top"];
+const PRESS = { retry: "Try again", start: "Approve", top: "Move to the front", hold: "Hold", release: "Lift the hold", plan: "Ask for a blueprint", refine: "Refine" };
+/** The presses the frozen rule rules out (A13, D5): a hold and its lifting. Moves stay the person's; the others are industry's call alone, by its own enabled flag. */
+const FROZEN = ["hold", "release"];
 
 /**
  * The presses of what the chat is about, drawn under the box. For a filed
  * ticket: industry's, its place on Milestones and its release, from
  * industry's view of it (`s.view`) once that is read. For an epic: its
  * own, from the releases. None for a draft or a factory that cannot be
- * read. A ticket's chat shows its frozen band over the stream, so only
- * another chat about the ticket shows it here.
+ * read. The frozen band is never among the presses (D5): it is a note over
+ * the stream in a ticket's chat, and over the presses in the ticket view.
  * @param {import("./obeya-store.js").State} s
  */
 export function presses(s) {
@@ -54,12 +54,12 @@ export function presses(s) {
   const stage = v.stage || (t && t.stage) || "queue", frozen = !!(v.frozen || (t && t.frozen));
   const link = ((v.progress && v.progress.detail && v.progress.detail.rows) || []).flat().find((/** @type {any} */ p) => p.kind === "link");
   return {
-    n, frozen: frozen ? (stage === "plan" ? "planned" : stage === "build" ? "built" : "epic") : null, band: !(c && c.kind === "ticket"),
+    n, frozen: frozen ? (stage === "plan" ? "planned" : stage === "build" ? "built" : "epic") : null,
     actions: (v.actions || []).filter((/** @type {any} */ a) => PRESS[a.kind]).map((/** @type {any} */ a) => ({ kind: a.kind, label: PRESS[a.kind], primary: a.kind === "retry" || a.kind === "start", enabled: a.enabled !== false && !(frozen && FROZEN.includes(a.kind)), why: a.why || null, busy: !!s.busy["act:" + n + ":" + a.kind] })),
     question: v.question && v.question.choices ? v.question.choices.map((/** @type {string} */ q) => ({ label: q, busy: !!s.busy["act:" + n + ":answer:" + q], why: v.question.why || null })) : null,
     pr: stage === "review" && link ? link.href : null,
     tryIt: stage === "review" ? tryIt(v.tryIt || (t && t.tryIt)) : null,
-    release: !frozen && stage !== "ship" && t && t.release ? t.release : null,
+    release: stage !== "ship" && t && t.release ? t.release : null,
     // A ticket in a release can be found on the board; one in an epic ships
     // with its epic, so it has no release of its own to choose.
     inRelease: !!(t && t.release),
@@ -73,8 +73,10 @@ const releaseChoices = (s) => ((s.releases || {}).slots || []).filter((/** @type
 
 /**
  * An epic's own presses, as its head on Milestones has them: its release,
- * the front of that release, and Prioritize. An epic being worked on stays
- * where it is. None for an epic in no release.
+ * the front of that release, and Prioritize; and Ask for a blueprint, for each
+ * of its tickets not started (D9). An epic being worked on moves where it
+ * is. Its release is never current, which takes patches only, unless it
+ * is there already (D8). None for an epic in no release.
  * @param {import("./obeya-store.js").State} s @param {number} n
  */
 function epicPresses(s, n) {
@@ -82,11 +84,10 @@ function epicPresses(s, n) {
   const slots = (s.releases || {}).slots || [];
   const col = slots.find((x) => (x.units || []).some((/** @type {any} */ u) => u.pin && u.pin.epic === n));
   if (!col) return null;
-  const ui = col.units.findIndex((/** @type {any} */ u) => u.pin && u.pin.epic === n), u = col.units[ui];
-  // The front is the first place a move can take: before the first unit not being worked on.
-  const first = col.units.findIndex((/** @type {any} */ x) => !x.frozen);
-  return { n, epic: true, frozen: !!u.frozen, release: u.frozen ? null : col.slot, front: !u.frozen && first >= 0 && first < ui ? first : null,
-    releases: releaseChoices(s), moving: !!s.busy["move:" + n] };
+  const ui = col.units.findIndex((/** @type {any} */ u) => u.pin && u.pin.epic === n), u = col.units[ui], t = ticketOf(s, n);
+  return { n, epic: true, frozen: !!u.frozen, release: col.slot, front: ui > 0 ? 0 : null,
+    plan: t ? { ...planOf(t, (k) => ticketOf(s, k)), busy: !!s.busy["epicplan:" + n] } : null,
+    releases: releaseChoices(s).filter((/** @type {any} */ r) => r.slot !== "current" || col.slot === "current"), moving: !!s.busy["move:" + n] };
 }
 
 /** @param {import("./obeya-store.js").State} s @param {DOMStringMap} _p @param {number} now */
@@ -136,18 +137,21 @@ export function model(s, _p, now) {
     if (l.files && l.files.length) v.files = l.files.map((f) => ({ name: f.name, size: f.size, kind: f.kind }));
     if (l.queued) v.queued = l.queued;
     if (l.adds) v.adds = l.adds;
+    // A change shown first: its presses go once it is made, replaced or stale.
+    if (l.edit) v.edit = { n: l.edit.n, titleWas: l.edit.titleWas, title: l.edit.title, was: l.edit.was, body: l.edit.body, state: l.edit.state };
+    const shut = !!l.edit && l.edit.state !== "open";
     if (l.status) v.status = { cls: "obeya-s-" + l.status.to, from: CHANGE[l.status.from] || l.status.from, to: CHANGE[l.status.to] || l.status.to };
     const ch = l.choices, failed = !!l.failed;
     if (failed) v.failed = true;
     // A press goes to industry, so none is offered while the factory cannot
     // be read; trying a failed turn again asks only the helper.
     const off = !!(ch && ch.offer) && !failed && !s.readable;
-    if (ch && ch.items && ch.items.length) {
+    if (ch && ch.items && ch.items.length && !shut) {
       v.choices = { offer: !!ch.offer, chosen: ch.chosen, items: ch.items.map((/** @type {any} */ it) => ({ id: it.id, label: it.label, enabled: it.enabled !== false && !ch.chosen && !!c && !off, why: off ? DOWN : it.why || null, busy: !!s.busy["choose:" + l.seq + ":" + it.id] })) };
     } else if (l.press && !ch) v.press = { label: l.press.label, busy: !!s.busy["press:" + l.seq], off: !s.readable };
     if (l.draft && l.seq === lastDraft && c && c.draft === "open" && !l.draft.filed) {
       const dr = l.draft, on = dr.split ? dr.subs.filter((/** @type {any} */ x) => x.on).length : 0;
-      v.draft = { bug: dr.kind === "problem", title: dr.title, html: render(dr.body || "", R), epic: dr.epic, split: dr.split, subs: dr.subs.map((/** @type {any} */ x) => ({ title: x.title, on: x.on })),
+      v.draft = { bug: dr.kind === "problem", title: dr.title, html: render(dr.body || "", R), epic: dr.epic, split: dr.split, subs: dr.subs.map((/** @type {any} */ x) => ({ title: x.title, on: x.on, html: x.body ? render(x.body, R) : "" })),
         file: fileLabel(dr.epic, on), login: s.login, busy: !!s.busy["file:" + c.cid], keeping: !!s.busy["keep:" + c.cid], can: s.canFile && s.readable, down: !s.readable };
     }
     return v;
