@@ -12,8 +12,15 @@
 //! The gateway's answers are industry's, and they are not recorded yet.
 //! Until they are, the answers here are written by hand.
 //!
-//! To record the samples again, run this file's tests with
-//! `OBEYA_RECORD_GATEWAY_SAMPLES=1`, then write the `MANIFEST` by hand.
+//! The samples are v0.6.3's bytes, the oracle the later steps are held
+//! to, so they are recorded on that commit only, never on a branch that
+//! is being checked against them. `tests/gateway-samples/record.sh` does
+//! it: it unpacks the commit the `MANIFEST` names into a directory of its
+//! own, puts this file in with the few changes that commit needs (the
+//! chat's kind as a word, the fake industry's start written out), runs
+//! the tests with `OBEYA_RECORD_GATEWAY_SAMPLES` set to that directory,
+//! and compares what they wrote with the `MANIFEST`. While recording,
+//! [`holds`] writes there and nowhere else.
 
 use std::collections::{BTreeSet, VecDeque};
 use std::convert::Infallible;
@@ -53,18 +60,27 @@ fn text(name: &str) -> String {
     std::fs::read_to_string(Path::new(DIR).join(name)).unwrap_or_else(|e| panic!("{name}: {e}"))
 }
 
-fn recording() -> bool {
-    std::env::var_os(RECORD).is_some()
+/// Where a recording goes: the directory `OBEYA_RECORD_GATEWAY_SAMPLES`
+/// names. Never the samples' own, so a run cannot make its own bytes the
+/// oracle.
+fn recording() -> Option<std::path::PathBuf> {
+    let out = std::path::PathBuf::from(std::env::var_os(RECORD)?);
+    std::fs::create_dir_all(&out).unwrap();
+    let ours = Path::new(DIR).canonicalize().ok();
+    assert!(
+        out.canonicalize().ok() != ours,
+        "{RECORD} names the samples' own directory; record into another one with record.sh"
+    );
+    Some(out)
 }
 
 /// `got`, one request a line, equals the sample `name`; or, while
-/// recording, becomes it.
+/// recording, is written to the recording's directory.
 fn holds(name: &str, got: &[String]) {
     let mut whole = got.join("\n");
     whole.push('\n');
-    if recording() {
-        std::fs::create_dir_all(DIR).unwrap();
-        std::fs::write(Path::new(DIR).join(name), whole).unwrap();
+    if let Some(out) = recording() {
+        std::fs::write(out.join(name), whole).unwrap();
         return;
     }
     let want = text(name);

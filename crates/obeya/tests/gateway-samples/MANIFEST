@@ -1,5 +1,7 @@
-# Obeya's own requests to the gateway, recorded by tests/it/gateway_samples.rs
-# with OBEYA_RECORD_GATEWAY_SAMPLES=1 on the commit below (v0.6.3). Do not edit.
+# Obeya's own requests to the gateway, recorded on the commit below (v0.6.3)
+# by record.sh: that commit's code, with tests/it/gateway_samples.rs put in
+# and changed only where the commit needs it. Record on this commit only,
+# with record.sh, which compares and does not copy. Do not edit.
 obeya a38547a3056b2e71c47a3d9bb7a41bf320804973
 c36d784d2316ac7f4e116439f7dfc31fe4316a39ee68ed73b9ef8ad86bd5b0e1  catch-up.jsonl
 f291e09139a01d842afe8c30ba18c21ef1cd576a5e05c32474732407fabb4364  intro.jsonl
