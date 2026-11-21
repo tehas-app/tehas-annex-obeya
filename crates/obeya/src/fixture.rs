@@ -17,7 +17,7 @@ use crate::Fut;
 use crate::decide;
 use crate::gateway::{Answer, Call, Failure, Model};
 use crate::industry::{Answer as Reply, Down, Hint, Industry};
-use crate::store::{Action, Choice, Choices, Draft, Filed, LineData, Speaker};
+use crate::store::{Action, ChatKind, Choice, Choices, Draft, Filed, LineData, Speaker};
 use crate::web::App;
 
 pub const FACTORY: &str = "acme-web";
@@ -2976,7 +2976,7 @@ pub fn seed(app: &Arc<App>, first: bool) -> Result<(), String> {
             Ok(())
         };
     // The prototype's chat ids, so an address to one holds across resets.
-    let chat = |cid: &str, kind: &str, ticket: Option<u64>, t: Option<String>| {
+    let chat = |cid: &str, kind: ChatKind, ticket: Option<u64>, t: Option<String>| {
         crate::web::make_chat_for_seed(app, LOGIN, FACTORY, cid, kind, ticket, t)
     };
     let ask_kind = "Is this an idea for something new or better, or is something not working?";
@@ -2988,7 +2988,7 @@ pub fn seed(app: &Arc<App>, first: bool) -> Result<(), String> {
         ("sp3x9rt4e", "Spreadsheet export", 400, false, Some(450)),
         ("r3ea5en7s", "Release notes", 210, false, Some(445)),
     ] {
-        let c = chat(cid, "wizard", None, Some(t.to_owned()))?;
+        let c = chat(cid, ChatKind::Wizard, None, Some(t.to_owned()))?;
         if ask {
             line(&c.cid, h(hours), Speaker::Person, t, LineData::default())?;
             line(
@@ -3029,7 +3029,7 @@ pub fn seed(app: &Arc<App>, first: bool) -> Result<(), String> {
 
     let c = chat(
         "wk7r3p2tm",
-        "wizard",
+        ChatKind::Wizard,
         None,
         Some("Weekly report by email".to_owned()),
     )?;
@@ -3085,7 +3085,7 @@ pub fn seed(app: &Arc<App>, first: bool) -> Result<(), String> {
     app.stores.watch(LOGIN, FACTORY, 436, &c.cid)?;
 
     // A ticket's chat opens with the helper's word on it, as a new one does.
-    let c = chat("dk4m6de2h", "epic", Some(421), Some(title(421)))?;
+    let c = chat("dk4m6de2h", ChatKind::Epic, Some(421), Some(title(421)))?;
     line(
         &c.cid,
         h(26),
@@ -3112,7 +3112,7 @@ pub fn seed(app: &Arc<App>, first: bool) -> Result<(), String> {
     }
     p.set_pinned(&c.cid, Some(now - 2))?;
 
-    let c = chat("w4z7rdk2a", "ticket", Some(427), Some(title(427)))?;
+    let c = chat("w4z7rdk2a", ChatKind::Ticket, Some(427), Some(title(427)))?;
     line(
         &c.cid,
         h(22),
@@ -3139,7 +3139,7 @@ pub fn seed(app: &Arc<App>, first: bool) -> Result<(), String> {
 
     let c = chat(
         "sb9x4tk3q",
-        "wizard",
+        ChatKind::Wizard,
         None,
         Some("Search box for tickets".to_owned()),
     )?;
@@ -3218,7 +3218,7 @@ pub fn seed(app: &Arc<App>, first: bool) -> Result<(), String> {
         OTHER,
         FACTORY,
         OTHER_CHAT,
-        "ticket",
+        ChatKind::Ticket,
         Some(431),
         Some(title(431)),
     )?;

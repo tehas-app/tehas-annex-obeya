@@ -19,7 +19,7 @@ use crate::decide;
 use crate::industry::{self, Down};
 use crate::live::ChannelBody;
 use crate::plain;
-use crate::store::{Chat, Claim, Command, File, Filed, LineData, Speaker, Stale};
+use crate::store::{Chat, ChatKind, Claim, Command, File, Filed, LineData, Speaker, Stale};
 use crate::turn::{self, Mode};
 
 const KEEP_ALIVE: Duration = Duration::from_secs(15);
@@ -554,7 +554,7 @@ pub(crate) fn make_chat(
     app: &App,
     login: &str,
     f: &str,
-    kind: &str,
+    kind: ChatKind,
     ticket: Option<u64>,
     title: Option<String>,
 ) -> Result<Chat, String> {
@@ -569,7 +569,7 @@ pub(crate) fn make_chat_as(
     login: &str,
     f: &str,
     cid: &str,
-    kind: &str,
+    kind: ChatKind,
     ticket: Option<u64>,
     title: Option<String>,
 ) -> Result<Chat, String> {
@@ -585,7 +585,7 @@ pub(crate) fn make_chat_as(
         cid,
         factory: f.to_owned(),
         title,
-        kind: kind.to_owned(),
+        kind,
         ticket,
         draft: None,
         kept: false,
@@ -605,11 +605,13 @@ fn new_chat(app: &Arc<App>, who: &Who, f: &str) -> R {
     };
     // The blank chat already there is the new one.
     let blank = p.chats(f).unwrap_or_default().into_iter().find(|c| {
-        c.kind == "wizard" && c.title.is_none() && p.lines(&c.cid).is_ok_and(|l| l.is_empty())
+        c.kind == ChatKind::Wizard
+            && c.title.is_none()
+            && p.lines(&c.cid).is_ok_and(|l| l.is_empty())
     });
     let c = match blank {
         Some(c) => c,
-        None => match make_chat(app, &who.login, f, "wizard", None, None) {
+        None => match make_chat(app, &who.login, f, ChatKind::Wizard, None, None) {
             Ok(c) => c,
             Err(_) => return store_failed(),
         },
@@ -666,7 +668,11 @@ async fn ticket_chat(app: &Arc<App>, who: &Who, f: &str, n: u64) -> R {
     let Some(t) = known else {
         return error(StatusCode::NOT_FOUND, "There is no such open ticket here.");
     };
-    let kind = if t.is_epic { "epic" } else { "ticket" };
+    let kind = if t.is_epic {
+        ChatKind::Epic
+    } else {
+        ChatKind::Ticket
+    };
     let c = match make_chat(app, &who.login, f, kind, Some(n), Some(t.title.clone())) {
         Ok(c) => c,
         Err(_) => return store_failed(),
@@ -731,7 +737,7 @@ async fn say(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Value) -> R {
         return not_here();
     };
     // Whether the ticket is frozen is read, not guessed from an empty cache.
-    if c.kind == "ticket" {
+    if c.kind == ChatKind::Ticket {
         let _ = app.tickets_fresh(f, &who.industry, 30_000).await;
     }
     let version = match version_of(body) {
@@ -776,9 +782,13 @@ async fn say(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Value) -> R {
     if !files.is_empty() {
         data.files = Some(files.clone());
     }
-    if c.kind == "wizard" && c.title.is_none() && !text.starts_with('/') && text != chat::START {
+    if c.kind == ChatKind::Wizard
+        && c.title.is_none()
+        && !text.starts_with('/')
+        && text != chat::START
+    {
         let _ = p.set_title(cid, &decide::title_from(&text));
-    } else if c.kind == "wizard" && c.title.is_none() && text == chat::START {
+    } else if c.kind == ChatKind::Wizard && c.title.is_none() && text == chat::START {
         let _ = p.set_title(cid, "New ticket");
     }
     let line = match app.append(&who.login, f, cid, Speaker::Person, &text, data) {
@@ -1210,7 +1220,7 @@ async fn remove(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Value) -> 
     };
     let mut logged = Value::Null;
     if body["log"] == json!(true) {
-        let Some(n) = c.ticket.filter(|_| c.kind != "wizard") else {
+        let Some(n) = c.ticket.filter(|_| c.kind != ChatKind::Wizard) else {
             return error(
                 StatusCode::CONFLICT,
                 "Only a chat about a ticket can be added to its logbook.",

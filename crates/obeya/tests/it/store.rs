@@ -10,7 +10,7 @@ fn chat(cid: &str, factory: &str) -> Chat {
         factory: factory.to_owned(),
         helper: "Puolukka".to_owned(),
         title: None,
-        kind: "wizard".to_owned(),
+        kind: obeya::store::ChatKind::Wizard,
         ticket: None,
         draft: None,
         kept: false,

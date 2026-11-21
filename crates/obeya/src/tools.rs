@@ -11,7 +11,9 @@ use std::collections::BTreeSet;
 use serde_json::{Value, json};
 
 use crate::decide::{self, Stage, Ticket};
-use crate::store::{Act, Action, Adds, Draft, Edit, EditState, Pin, Queued, Shaped, Speaker, Sub};
+use crate::store::{
+    Act, Action, Adds, ChatKind, Draft, Edit, EditState, Pin, Queued, Shaped, Speaker, Sub,
+};
 use crate::web::App;
 
 /// The most proposals one turn makes.
@@ -188,15 +190,15 @@ fn choices_schema() -> Value {
 
 /// The tools of a kind of chat: the wizard drafts and changes no ticket's
 /// text; a ticket's or an epic's chat drafts no new ticket.
-pub fn schemas_for(kind: &str) -> Vec<Value> {
+pub fn schemas_for(kind: ChatKind) -> Vec<Value> {
     schemas()
         .into_iter()
         .filter(|s| fits(kind, s["function"]["name"].as_str().unwrap_or("")))
         .collect()
 }
 
-fn fits(kind: &str, name: &str) -> bool {
-    if kind == "wizard" {
+fn fits(kind: ChatKind, name: &str) -> bool {
+    if kind == ChatKind::Wizard {
         !matches!(
             name,
             "propose_text" | "propose_change" | "keep_for_later" | "read_progress"
@@ -208,7 +210,7 @@ fn fits(kind: &str, name: &str) -> bool {
 
 /// The tools offered on a turn's last round: those that leave something
 /// for the person.
-pub fn last_schemas(kind: &str) -> Vec<Value> {
+pub fn last_schemas(kind: ChatKind) -> Vec<Value> {
     schemas_for(kind)
         .into_iter()
         .filter(|s| {
@@ -237,8 +239,8 @@ fn ticket_json(t: &Ticket) -> Value {
 
 /// Runs one tool call. Never fails: a problem is the result.
 pub async fn run(ctx: &Ctx<'_>, left: &mut Left, name: &str, args: &Value) -> Value {
-    let kind = this_chat(ctx).map_or_else(|| "wizard".to_owned(), |c| c.kind);
-    if !fits(&kind, name) {
+    let kind = this_chat(ctx).map_or(ChatKind::Wizard, |c| c.kind);
+    if !fits(kind, name) {
         return refused("that tool is not for this chat");
     }
     match name {
@@ -859,7 +861,7 @@ pub fn own_turn(ctx: &Ctx<'_>, n: u64, kind: &str, since: Option<i64>, view: &Va
 /// the work on the ticket is done, while it is frozen.
 fn keep_for_later(ctx: &Ctx<'_>) -> Value {
     const ONLY: &str = "only while the work on this ticket goes on";
-    let Some(chat) = this_chat(ctx).filter(|c| c.kind == "ticket") else {
+    let Some(chat) = this_chat(ctx).filter(|c| c.kind == ChatKind::Ticket) else {
         return refused(ONLY);
     };
     let Some(t) = chat.ticket.and_then(|n| ctx.app.ticket(ctx.factory, n)) else {

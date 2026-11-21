@@ -231,8 +231,7 @@ pub struct Chat {
     pub factory: String,
     pub helper: String,
     pub title: Option<String>,
-    /// `wizard`, `ticket` or `epic`.
-    pub kind: String,
+    pub kind: ChatKind,
     pub ticket: Option<u64>,
     pub draft: Option<Draft>,
     pub kept: bool,
@@ -241,6 +240,35 @@ pub struct Chat {
     pub unread: Option<String>,
     pub at: i64,
     pub version: u32,
+}
+
+/// What a chat is about: a new ticket to shape (the wizard's), or one
+/// ticket or epic.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ChatKind {
+    Wizard,
+    Ticket,
+    Epic,
+}
+
+impl ChatKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            ChatKind::Wizard => "wizard",
+            ChatKind::Ticket => "ticket",
+            ChatKind::Epic => "epic",
+        }
+    }
+
+    fn of(word: &str) -> Option<ChatKind> {
+        Some(match word {
+            "wizard" => ChatKind::Wizard,
+            "ticket" => ChatKind::Ticket,
+            "epic" => ChatKind::Epic,
+            _ => return None,
+        })
+    }
 }
 
 impl Chat {
@@ -927,14 +955,24 @@ pub struct Person {
     root: PathBuf,
 }
 
+/// A word in a row that names none of the words its column holds.
+fn unknown(column: usize, word: &str) -> rusqlite::Error {
+    rusqlite::Error::FromSqlConversionFailure(
+        column,
+        rusqlite::types::Type::Text,
+        format!("no such word {word:?}").into(),
+    )
+}
+
 fn chat_of(r: &rusqlite::Row) -> rusqlite::Result<Chat> {
     let draft: Option<String> = r.get(6)?;
+    let kind: String = r.get(4)?;
     Ok(Chat {
         cid: r.get(0)?,
         factory: r.get(1)?,
         helper: r.get(2)?,
         title: r.get(3)?,
-        kind: r.get(4)?,
+        kind: ChatKind::of(&kind).ok_or_else(|| unknown(4, &kind))?,
         ticket: r
             .get::<_, Option<i64>>(5)?
             .and_then(|n| u64::try_from(n).ok()),
@@ -956,13 +994,7 @@ const CHAT_COLUMNS: &str =
 fn line_of(r: &rusqlite::Row) -> rusqlite::Result<Line> {
     let data: Option<String> = r.get(4)?;
     let who: String = r.get(2)?;
-    let who = Speaker::of(&who).ok_or_else(|| {
-        rusqlite::Error::FromSqlConversionFailure(
-            2,
-            rusqlite::types::Type::Text,
-            format!("no speaker {who:?}").into(),
-        )
-    })?;
+    let who = Speaker::of(&who).ok_or_else(|| unknown(2, &who))?;
     Ok(Line {
         seq: u64::try_from(r.get::<_, i64>(0)?).unwrap_or(0),
         at: r.get(1)?,
@@ -1046,7 +1078,7 @@ impl Person {
                     c.factory,
                     c.helper,
                     c.title,
-                    c.kind,
+                    c.kind.as_str(),
                     c.ticket.map(i),
                     c.draft.as_ref().map(|d| json!(d).to_string()),
                     c.filed.map(i),
@@ -1763,6 +1795,15 @@ mod tests {
         for unread in [None, Some("{"), Some("[1]"), Some("null")] {
             assert_eq!(LineData::of(unread), LineData::default());
         }
+    }
+
+    #[test]
+    fn a_chat_kind_reads_as_it_is_written() {
+        for k in [ChatKind::Wizard, ChatKind::Ticket, ChatKind::Epic] {
+            assert_eq!(ChatKind::of(k.as_str()), Some(k));
+            assert_eq!(json!(k), json!(k.as_str()));
+        }
+        assert_eq!(ChatKind::of("Wizard"), None);
     }
 
     #[test]

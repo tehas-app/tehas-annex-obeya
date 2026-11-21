@@ -566,7 +566,7 @@ fn clearing_ones_history_clears_the_records() {
         factory: "acme".into(),
         helper: "Mustikka".into(),
         title: None,
-        kind: "ticket".into(),
+        kind: obeya::store::ChatKind::Ticket,
         ticket: Some(431),
         draft: None,
         kept: false,

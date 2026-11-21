@@ -16,8 +16,8 @@ use super::{App, Out, Who, error};
 use crate::decide;
 use crate::industry::{Down, Hint};
 use crate::store::{
-    Act, Action, Choice, Choices, EditState, Internal, Line, LineData, Person, Pressed, Queued,
-    Speaker, Status,
+    Act, Action, ChatKind, Choice, Choices, EditState, Internal, Line, LineData, Person, Pressed,
+    Queued, Speaker, Status,
 };
 use crate::tools::{self, NOT_SHARED};
 use crate::turn::{self, Mode};
@@ -100,7 +100,7 @@ fn ask_kind(app: &App, login: &str, factory: &str, cid: &str) -> bool {
 
 /// What a chat is about, for finding a better one.
 fn subject(app: &App, factory: &str, c: &crate::store::Chat) -> Option<String> {
-    match c.ticket.filter(|_| c.kind != "wizard") {
+    match c.ticket.filter(|_| c.kind != ChatKind::Wizard) {
         Some(n) => {
             let t = app.ticket(factory, n);
             let mut text = c.title.clone().unwrap_or_default();
@@ -137,7 +137,7 @@ pub(super) async fn respond(
         return false;
     };
     let text = text.trim().to_owned();
-    if chat.kind == "wizard" && text == START {
+    if chat.kind == ChatKind::Wizard && text == START {
         return ask_kind(&app, &login, &factory, &cid);
     }
     if let Some((name, arg)) = decide::command_of(&text) {
@@ -214,7 +214,7 @@ pub(super) async fn respond(
         if !mid_question(&lines) {
             let chats = p.chats(&factory).unwrap_or_default();
             // A new chat named by this very message is about nothing yet.
-            let fresh = chat.kind == "wizard" && lines.len() <= 1;
+            let fresh = chat.kind == ChatKind::Wizard && lines.len() <= 1;
             let texts: Vec<(String, String)> = chats
                 .iter()
                 .filter(|c| !(fresh && c.cid == cid))
@@ -490,7 +490,7 @@ pub(super) async fn millwright_round(app: &Arc<App>, factory: &str, session: &st
             .person(&login)
             .ok()
             .and_then(|p| p.chat(factory, &cid).ok().flatten())
-            .is_some_and(|c| c.kind == "ticket" && c.ticket == Some(n));
+            .is_some_and(|c| c.kind == ChatKind::Ticket && c.ticket == Some(n));
         tell_millwright_in(app, &login, factory, &cid, (!direct).then_some(n), &a.body);
     }
 }
@@ -1242,7 +1242,7 @@ fn chats_about(app: &App, factory: &str, n: u64) -> Vec<(String, Arc<Person>, St
         let Ok(Some(chat)) = p.chat(factory, &cid) else {
             continue;
         };
-        let direct = chat.kind == "ticket" && chat.ticket == Some(n);
+        let direct = chat.kind == ChatKind::Ticket && chat.ticket == Some(n);
         out.push((login, p, cid, direct));
     }
     out

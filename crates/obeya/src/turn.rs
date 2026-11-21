@@ -12,7 +12,7 @@ use serde_json::{Value, json};
 
 use crate::decide;
 use crate::gateway::Failure;
-use crate::store::{Action, Choice, Choices, EditState, LineData, Press, Speaker};
+use crate::store::{Action, ChatKind, Choice, Choices, EditState, LineData, Press, Speaker};
 use crate::tools::{self, Ctx, Left, Offer};
 use crate::web::App;
 
@@ -88,7 +88,7 @@ fn system(
     shaping: &decide::Shaping,
 ) -> (String, Option<Value>) {
     let mut given = None;
-    let base = if chat.kind == "wizard" {
+    let base = if chat.kind == ChatKind::Wizard {
         SYSTEM_WIZARD
     } else {
         SYSTEM_TICKET
@@ -102,7 +102,7 @@ fn system(
         chat.helper, chat.cid
     ));
     if let Some(n) = chat.ticket {
-        let what = if chat.kind == "epic" {
+        let what = if chat.kind == ChatKind::Epic {
             "epic"
         } else {
             "ticket"
@@ -281,7 +281,7 @@ pub async fn run(app: Arc<App>, login: String, factory: String, cid: String, mod
     let session = app.session_of(&login);
     let view = async {
         match (chat.ticket, &session) {
-            (Some(n), Some(s)) if chat.kind != "wizard" => {
+            (Some(n), Some(s)) if chat.kind != ChatKind::Wizard => {
                 match crate::industry::get(&*app.industry, s, &factory, &format!("ticket/{n}"))
                     .await
                 {
@@ -356,9 +356,9 @@ pub async fn run(app: Arc<App>, login: String, factory: String, cid: String, mod
     for round in 0..TOOL_ROUNDS {
         let last = round + 1 == TOOL_ROUNDS;
         let offered = if last {
-            tools::last_schemas(&chat.kind)
+            tools::last_schemas(chat.kind)
         } else {
-            tools::schemas_for(&chat.kind)
+            tools::schemas_for(chat.kind)
         };
         let now = app.now();
         let used = p.uses_since("tokens", now - decide::DAY_MS);
