@@ -219,6 +219,39 @@ const PATCH_CHANGES: [(u64, &str); 2] = [(406, "bug"), (407, "chore")];
 /// so the page's Markdown for them is shown.
 const PATCH_NOTES: &str = "Fixes merged since **0.8.0**.";
 
+/// The release roll (D13, tehas-industry#1512), in industry's words.
+const ROLL_OFF: &str = "A person prepares each release: rolling forward is off.";
+const NOTHING_CLOSED: &str = "Nothing is closed since the latest release.";
+const PATCH_FIRST: &str = "The patch release goes first.";
+/// How long before the sample's reset its patch was prepared on its own.
+const ROLLED_AGO: i64 = 12 * 60_000;
+/// The ticket that moved on to the next release before the patch rolled.
+const MOVED_ON: u64 = 440;
+
+/// The samples of a factory whose releases roll forward on their own (D13).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Rolling {
+    /// A person prepares each release.
+    #[default]
+    Off,
+    /// `[release] roll = "prepare"`.
+    On,
+    /// Rolls, and the patch was prepared on its own a while ago, once #440
+    /// moved on to the next release and 0.8 was done.
+    Rolled,
+}
+
+/// Industry's refusal of an automatic bump whose release gained `n` tickets
+/// since it was prepared: the bump is closed.
+fn gained_said(release: &str, n: usize) -> String {
+    let what = if n == 1 {
+        "a ticket".to_owned()
+    } else {
+        format!("{n} tickets")
+    };
+    format!("{release} gained {what} since the bump was prepared. The bump is closed.")
+}
+
 /// Industry's sentence for a minor while next has open tickets.
 fn open_said(n: usize, release: &str) -> String {
     if n == 1 {
@@ -250,8 +283,15 @@ struct State {
     pending: Option<&'static str>,
     /// The patches released since the sample's 0.8.0.
     patches: u64,
+    /// Whether the releases roll forward on their own.
+    rolls: bool,
+    /// Whether the bump pending was prepared on its own, and when (ms).
+    auto: bool,
+    prepared_at: Option<i64>,
     /// The tickets on hold, and why: the prototype's `HELD`.
     held: BTreeMap<u64, String>,
+    /// The plugin skills the factory serves.
+    plugins: Plugins,
     /// An industry before closing a ticket (D15): no close among the
     /// actions, and the press refused.
     no_close: bool,
@@ -268,6 +308,37 @@ struct Closed {
     note: String,
     at: i64,
 }
+
+/// The plugin skills the sample factory serves (D14): none, the sample
+/// plugin, or an industry that cannot read them, which answers 503.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Plugins {
+    #[default]
+    None,
+    Sample,
+    Down,
+}
+
+/// The sample plugin's skills, as industry serves them: the prototype's
+/// "Spec interview".
+fn sample_skills() -> Value {
+    let skill = |id: &str, about: &str, text: &str| {
+        json!({"plugin": "specs", "label": "Spec interview", "commit": "0123456789abcdef0123456789abcdef01234567",
+               "id": id, "about": about, "chats": ["obeya"], "text": text,
+               "sha256": crate::hex(&crate::sha256(text.as_bytes()))})
+    };
+    json!({"api": 1, "chat": "obeya", "skills": [
+        skill("grill", "Interview the person until the ticket has no open decision",
+              "## Interview until nothing is assumed\n\nAsk one question at a time, with your recommended answer first.\n"),
+        skill("spec", "Write the agreed ticket as a specification",
+              "## Write the ticket as a specification\n\nProblem, solution, who it is for, decisions, out of scope, acceptance criteria.\n"),
+    ]})
+}
+
+/// What the sample helper adds to a draft's words in a turn the sample
+/// plugin shapes: a link, which the page shows as text.
+const SHAPED_SAID: &str =
+    " It is written as a specification, as [the spec guide](https://example.org/spec-guide) asks.";
 
 /// The sample's ticket on hold, and why.
 const HELD: (u64, &str) = (450, "Waits on the export format");
@@ -328,7 +399,11 @@ impl State {
             no_presses: false,
             pending: None,
             patches: 0,
+            rolls: false,
+            auto: false,
+            prepared_at: None,
             held: BTreeMap::from([(HELD.0, HELD.1.to_owned())]),
+            plugins: Plugins::None,
             no_close: false,
             closed: BTreeMap::new(),
         }
@@ -700,6 +775,63 @@ impl State {
             .collect()
     }
 
+    /// The release of `kind`: current for a patch, next for a minor.
+    fn slot_for(kind: &str) -> usize {
+        if kind == "patch" { 0 } else { NEXT }
+    }
+
+    /// The open tickets of release `k`.
+    fn open_in(&self, k: usize) -> usize {
+        self.order[k]
+            .iter()
+            .filter(|n| self.stage_of(**n) != "finished")
+            .count()
+    }
+
+    /// What keeps release `kind` from being done, as industry's
+    /// `release::NotYet` says it, or None when it is done.
+    fn not_yet(&self, kind: &str) -> Option<String> {
+        let k = Self::slot_for(kind);
+        let (open, all) = (self.open_in(k), self.order[k].len());
+        if open > 0 {
+            return Some(open_said(open, RELEASES[k].2));
+        }
+        if kind == "patch" {
+            return (self.patches > 0 || all == 0).then(|| NOTHING_CLOSED.to_owned());
+        }
+        (all == 0).then(|| format!("{} holds no finished ticket yet.", RELEASES[k].2))
+    }
+
+    /// Release `kind`'s roll as industry sends it (`milestones::offers`).
+    fn roll(&self, kind: &str) -> Value {
+        if !self.rolls {
+            return json!({"mode": "off", "state": "off", "at": null, "why": ROLL_OFF, "auto": false});
+        }
+        if self.pending == Some(kind) {
+            let at = self.prepared_at.map(crate::bridge::rfc3339);
+            return json!({"mode": "prepare", "state": "prepared", "at": at, "why": null, "auto": self.auto});
+        }
+        let why = if self.pending.is_some() {
+            Some(OTHER_WAITS.to_owned())
+        } else {
+            self.can_prepare(kind)
+                .err()
+                .or_else(|| self.not_yet(kind))
+                .or_else(|| {
+                    (kind == "minor" && self.not_yet("patch").is_none())
+                        .then(|| PATCH_FIRST.to_owned())
+                })
+        };
+        match why {
+            Some(why) => {
+                json!({"mode": "prepare", "state": "waiting", "at": null, "why": why, "auto": false})
+            }
+            None => {
+                json!({"mode": "prepare", "state": "due", "at": null, "why": null, "auto": false})
+            }
+        }
+    }
+
     /// Release `kind` as industry offers it on the board.
     fn offer(&self, kind: &str) -> Value {
         let can = |r: Result<(), String>| match r {
@@ -716,6 +848,7 @@ impl State {
             "changes": if prepared { self.changes(kind) } else { Vec::new() },
             "notes": if prepared && kind == "patch" { json!(PATCH_NOTES) } else { Value::Null },
             "uat": if prepared { json!({"url": BUMP_UAT, "state": "serving"}) } else { Value::Null },
+            "roll": self.roll(kind),
         })
     }
 
@@ -1015,8 +1148,18 @@ impl World {
     /// A fresh world: the sample data again, and nothing scheduled. With
     /// `unplanned`, the factory plans no releases; without `presses`, it is
     /// an industry before the release presses, and without `close`, one
-    /// before closing a ticket.
-    pub fn reset(&self, unplanned: bool, presses: bool, close: bool) {
+    /// before closing a ticket; `rolling` says whether its releases roll on
+    /// their own, `now` (ms) being when it is reset; `plugins`, the plugin
+    /// skills it serves.
+    pub fn reset(
+        &self,
+        unplanned: bool,
+        presses: bool,
+        close: bool,
+        rolling: Rolling,
+        now: i64,
+        plugins: Plugins,
+    ) {
         let g = self.generation.fetch_add(1, Ordering::SeqCst) + 1;
         let mut s = self.lock();
         *s = State::new();
@@ -1024,6 +1167,15 @@ impl World {
         s.unplanned = unplanned;
         s.no_presses = !presses;
         s.no_close = !close;
+        s.rolls = rolling != Rolling::Off;
+        if rolling == Rolling::Rolled {
+            s.order[0].retain(|n| *n != MOVED_ON);
+            s.order[NEXT].push(MOVED_ON);
+            s.pending = Some("patch");
+            s.auto = true;
+            s.prepared_at = Some(now - ROLLED_AGO);
+        }
+        s.plugins = plugins;
     }
 
     fn tell(&self, kind: &str, data: Value) {
@@ -1232,6 +1384,14 @@ impl FixtureIndustry {
                 reply(404, json!({"error": "Obeya is not on for that factory"}))
             }
             (Method::GET, ["obeya", "f", _, "tickets"]) => reply(200, w.lock().tickets()),
+            (Method::GET, ["obeya", "f", _, "skills"]) => match w.lock().plugins {
+                Plugins::None => reply(200, json!({"api": 1, "chat": "obeya", "skills": []})),
+                Plugins::Sample => reply(200, sample_skills()),
+                Plugins::Down => reply(
+                    503,
+                    json!({"error": "The factory's plugins cannot be read just now."}),
+                ),
+            },
             (_, ["obeya", "f", _, "releases", ..]) if w.lock().unplanned => {
                 reply(404, json!({"error": NO_RELEASES}))
             }
@@ -1258,15 +1418,29 @@ impl FixtureIndustry {
                             return reply(409, json!({"error": why}));
                         }
                         s.pending = Some(kind);
+                        s.auto = false;
+                        s.prepared_at = Some(crate::now_ms());
                         json!({"ok": true, "said": format!("The release of {version} is prepared."),
                                "version": version, "pull": State::bump()})
                     } else {
                         if let Err(why) = s.can_release(kind) {
                             return reply(409, json!({"error": why}));
                         }
+                        // An automatic bump whose release gained a ticket
+                        // since it was prepared is closed, not merged
+                        // (industry's `milestones::release_bump`).
+                        let k = State::slot_for(kind);
+                        let more = if s.auto { s.open_in(k) } else { 0 };
+                        s.pending = None;
+                        s.auto = false;
+                        s.prepared_at = None;
+                        if more > 0 {
+                            drop(s);
+                            w.tell("releases", json!({}));
+                            return reply(409, json!({"error": gained_said(RELEASES[k].2, more)}));
+                        }
                         // Merged and tagged. A patch rolls nothing; the
                         // sample's next never empties, so no minor rolls.
-                        s.pending = None;
                         if kind == "patch" {
                             s.patches += 1;
                         }
@@ -1877,8 +2051,12 @@ impl FixtureModel {
             tokens: 100,
             cut: false,
         };
+        let system = messages.first().map(content).unwrap_or("");
+        // A turn the sample plugin shapes (D14).
+        let shaped = system.contains("\n## From the plugin ");
         // A second round, after the tools ran: the same words again, or,
-        // when the point for the text was refused, why.
+        // when the point for the text was refused, why; in a shaped turn,
+        // also why a press was refused.
         if messages.last().is_some_and(|m| m["role"] == json!("tool")) {
             let results: Vec<(String, Value)> = messages
                 .iter()
@@ -1890,12 +2068,12 @@ impl FixtureModel {
                 })
                 .collect();
             let refused = results.iter().find_map(|(id, v)| {
-                matches!(
+                (matches!(
                     id.as_str(),
                     "fx-propose_text" | "fx-propose_change" | "fx-read_progress"
-                )
-                .then(|| v["error"].as_str().map(str::to_owned))
-                .flatten()
+                ) || shaped && id == "fx-propose_press")
+                    .then(|| v["error"].as_str().map(str::to_owned))
+                    .flatten()
             });
             if let Some(why) = refused {
                 return done(why, vec![]);
@@ -1913,7 +2091,6 @@ impl FixtureModel {
             }
             return done(said, vec![]);
         }
-        let system = messages.first().map(content).unwrap_or("");
         let wizard = system.contains("help them file a good ticket");
         let about = system
             .lines()
@@ -2032,6 +2209,17 @@ impl FixtureModel {
                 }
                 return done(String::new(), vec![call("keep_for_later", json!({}))]);
             }
+            // A sample rule of the plugin's sample: "Hold it: why" asks for a
+            // hold with that reason, which a shaped turn does not offer.
+            if shaped && let Some(why) = u.strip_prefix("Hold it: ") {
+                return done(
+                    String::new(),
+                    vec![call(
+                        "propose_press",
+                        json!({"number": n, "kind": "hold", "reason": why}),
+                    )],
+                );
+            }
             if let Some(ask) = change_asked(u) {
                 if system.contains(" It is frozen while ") {
                     return done(String::new(), vec![call("keep_for_later", json!({}))]);
@@ -2143,7 +2331,7 @@ impl FixtureModel {
                 .map(|m| content(m).to_owned())
                 .unwrap_or_default();
             let subs = subs_json(&split_of(&said, is_problem));
-            let text = if subs.is_empty() {
+            let mut text = if subs.is_empty() {
                 "Here is the ticket. Review it, change what you need, and file when ready."
                     .to_owned()
             } else {
@@ -2152,6 +2340,9 @@ impl FixtureModel {
                     subs.len()
                 )
             };
+            if shaped {
+                text.push_str(SHAPED_SAID);
+            }
             let mut args = json!({
                 "kind": if is_problem { "problem" } else { "idea" },
                 "title": decide::short_title(&said),
@@ -2166,7 +2357,7 @@ impl FixtureModel {
         if prev.is_empty()
             && let Some((kind, title, parts)) = first_draft(u)
         {
-            let text = if parts.is_empty() {
+            let mut text = if parts.is_empty() {
                 "This is one piece of work, so it stays one ticket. Review it, change what you need, and file when ready.".to_owned()
             } else {
                 format!(
@@ -2174,6 +2365,9 @@ impl FixtureModel {
                     parts.len()
                 )
             };
+            if shaped {
+                text.push_str(SHAPED_SAID);
+            }
             let args = json!({
                 "kind": kind,
                 "title": decide::short_title(&title),

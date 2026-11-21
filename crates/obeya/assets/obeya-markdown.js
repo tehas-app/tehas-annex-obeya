@@ -3,14 +3,16 @@
 // blocks, lists, quotes, headings and paragraphs, then inline code, strong,
 // em and links. Inline code and links are set aside first, so nothing in
 // them is formatted. A known ticket number and one's own chat id become
-// links to their addresses. Pure: lookups are passed in.
+// links to their addresses. With `links: false` a link is shown as the text
+// written, as a reply a plugin shaped is (D14). Pure: lookups are passed in.
 
 /**
  * @typedef {{
  *   base?: string,
  *   ticket?: (n: number) => string | null | undefined,
  *   chat?: (cid: string) => { helper: string, title: string } | null | undefined,
- *   cmd?: boolean
+ *   cmd?: boolean,
+ *   links?: boolean
  * }} Refs
  */
 
@@ -30,7 +32,7 @@ function inline(t, o) {
   const base = o.base || "";
   t = t
     .replace(/`([^`]+)`/g, (_, c) => keep("<code>" + c + "</code>"))
-    .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, (_, x, u) => keep('<a href="' + u + '" target="_blank" rel="noopener noreferrer">' + x + "</a>"))
+    .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, (m, x, u) => o.links === false ? keep(m) : keep('<a href="' + u + '" target="_blank" rel="noopener noreferrer">' + x + "</a>"))
     .replace(CHAT, (m, pre, name, cid) => {
       const c = o.chat && o.chat(cid);
       if (!c) return m;

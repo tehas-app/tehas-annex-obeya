@@ -14,7 +14,8 @@ export const mount = viewOn((props, ctx) => {
   const m = useModel(model, props);
   // Words typed into the page's box before this drew its own carry over.
   const typed = /** @type {HTMLTextAreaElement | undefined} */ (ctx.first.flatMap((n) => (n instanceof Element ? [...n.querySelectorAll("textarea")] : []))[0]);
-  let carried = typed && typed.value ? { text: typed.value, at: typed.selectionStart || typed.value.length, focus: /** @type {any} */ (ctx).had === typed } : null;
+  // A send pressed then was held (obeya-page.js): it is made once the words are here.
+  let carried = typed && typed.value ? { text: typed.value, at: typed.selectionStart || typed.value.length, focus: /** @type {any} */ (ctx).had === typed, send: !!typed.form?.hasAttribute("data-obeya-held") } : null;
   /** @type {{ insert: string, label: string, sub: string, src: string }[]} */
   const none = [];
   const [items, setItems] = createSignal(none);
@@ -59,8 +60,8 @@ export const mount = viewOn((props, ctx) => {
     if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); form.requestSubmit(); }
   };
   /** @param {SubmitEvent} e */
-  const send = (e) => {
-    e.preventDefault();
+  const send = (e) => { e.preventDefault(); go(); };
+  const go = () => {
     close();
     const text = box.value.trim(), ups = m().uploads;
     if (ups.some((u) => !u.done)) return emit("wait");
@@ -87,6 +88,7 @@ export const mount = viewOn((props, ctx) => {
       let kept = "";
       try { const st = store(); kept = (st && st.getItem("obeya-draft:" + key)) || ""; } catch (_) { kept = ""; }
       box.value = carried ? carried.text : kept;
+      const held = !!carried && carried.send;
       if (carried) {
         box.setSelectionRange(carried.at, carried.at);
         if (carried.focus) box.focus();
@@ -95,6 +97,7 @@ export const mount = viewOn((props, ctx) => {
         update();
       }
       fit();
+      if (held) go();
     }
     if (p && p.k !== prefill) { prefill = p.k; box.value = p.text; box.focus(); fit(); }
   });

@@ -266,7 +266,11 @@ async fn factory(
                 Some(json!({"kind": kind})),
             )
             .await;
-            if r.status() == StatusCode::OK {
+            // A refused release may still have changed the releases: an
+            // automatic bump whose release gained a ticket is closed (D13).
+            if r.status() == StatusCode::OK
+                || (*step == "release" && r.status() == StatusCode::CONFLICT)
+            {
                 app.hub.to_factory(f, json!({"kind": "releases"}));
             }
             r
@@ -428,7 +432,7 @@ async fn pass(
 fn presses_plain(body: &mut Value) {
     answers::release_presses(body);
     for kind in ["minor", "patch"] {
-        for press in ["prepare", "release"] {
+        for press in ["prepare", "release", "roll"] {
             if let Some(why) = body["release"][kind][press]["why"].as_str() {
                 body["release"][kind][press]["why"] = json!(plain::sentence(why));
             }
@@ -1175,6 +1179,10 @@ fn as_comment(login: &str, c: &Chat, lines: &[crate::store::Line]) -> String {
                 "helper" => c.helper.clone(),
                 _ => return None,
             };
+            // D14: on the ticket a shaped answer's links would be live.
+            if l.data["shaped"].is_array() {
+                return Some((who, decide::SHAPED_STAYS.to_owned()));
+            }
             Some((who, l.text.clone()))
         })
         .collect();

@@ -27,6 +27,8 @@ pub struct Ctx<'a> {
     pub cid: &'a str,
     /// The person's industry session, when one is live.
     pub session: Option<String>,
+    /// The plugin skills in this turn's instructions (D14).
+    pub shaping: &'a decide::Shaping,
 }
 
 /// A button the helper offers; the person presses it, or not.
@@ -45,11 +47,12 @@ pub struct Left {
     pub choices: Option<Vec<String>>,
     pub drafted: Option<Value>,
     /// What "Add to the ticket" would add, shown above its button:
-    /// `{"n", "point"}`.
+    /// `{"n", "point"}`, and the plugins' labels as `shaped` in a shaped
+    /// turn.
     pub adds: Option<Value>,
     /// The change "Change the ticket" would make, shown as a change above
     /// its button: `{"n", "titleWas", "title", "was", "body", "base",
-    /// "state"}`.
+    /// "state"}`, and `shaped` as for `adds`.
     pub edit: Option<Value>,
 }
 
@@ -447,6 +450,11 @@ async fn propose_press(ctx: &Ctx<'_>, left: &mut Left, args: &Value) -> Value {
             "work in progress is never pulled from the production line, so it is not offered a move",
         );
     }
+    // D14: a hold posts its reason in one press, with no label to say what
+    // shaped it.
+    if ctx.shaping.shaped() && kind == "hold" {
+        return refused(&decide::shaped_refused(n, &ctx.shaping.labels));
+    }
     let mut action = json!({"kind": kind});
     if kind == "hold" {
         let reason = args["reason"].as_str().unwrap_or("").trim();
@@ -466,17 +474,32 @@ async fn propose_press(ctx: &Ctx<'_>, left: &mut Left, args: &Value) -> Value {
         action["choice"] = json!(c);
     }
     // Checked against what the ticket allows now, when it can be read.
-    let (mut enabled, mut why) = (true, None);
-    if let Some(session) = &ctx.session
-        && let Ok(a) = crate::industry::get(
+    let view = match &ctx.session {
+        Some(session) => crate::industry::get(
             &*ctx.app.industry,
             session,
             ctx.factory,
             &format!("ticket/{n}"),
         )
         .await
-        && a.ok()
-        && let Some(rule) = a.body["actions"]
+        .ok()
+        .filter(|a| a.ok())
+        .map(|a| a.body),
+        None => None,
+    };
+    // An answer posts the question's own words, never the helper's: one of
+    // its choices word for word, read now, or none.
+    if kind == "answer" {
+        let asked = view
+            .as_ref()
+            .and_then(|v| crate::answers::read::<crate::answers::Question>(&v["question"]));
+        if !asked.is_some_and(|q| choice.is_some_and(|c| q.choices.iter().any(|x| x == c))) {
+            return refused("give one of the question's choices word for word");
+        }
+    }
+    let (mut enabled, mut why) = (true, None);
+    if let Some(v) = &view
+        && let Some(rule) = v["actions"]
             .as_array()
             .and_then(|l| l.iter().find(|x| x["kind"] == json!(kind)))
     {
@@ -568,7 +591,11 @@ fn propose_text(ctx: &Ctx<'_>, left: &mut Left, args: &Value) -> Value {
         enabled: true,
         why: None,
     });
-    left.adds = Some(json!({"n": n, "point": point}));
+    let mut adds = json!({"n": n, "point": point});
+    if ctx.shaping.shaped() {
+        adds["shaped"] = json!(ctx.shaping.labels);
+    }
+    left.adds = Some(adds);
     json!({"proposed": true, "say": decide::ENDS_GO_AHEAD})
 }
 
@@ -631,10 +658,14 @@ async fn propose_change(ctx: &Ctx<'_>, left: &mut Left, args: &Value) -> Value {
         enabled: true,
         why: None,
     });
-    left.edit = Some(json!({
+    let mut shown = json!({
         "n": n, "titleWas": view.title, "title": edit.title, "was": view.text, "body": edit.body,
         "base": decide::text_base(&view.title, &view.text), "state": "open",
-    }));
+    });
+    if ctx.shaping.shaped() {
+        shown["shaped"] = json!(ctx.shaping.labels);
+    }
+    left.edit = Some(shown);
     json!({"proposed": true, "say": decide::CHANGE_ENDS_GO_AHEAD})
 }
 
@@ -749,8 +780,11 @@ fn draft_ticket(ctx: &Ctx<'_>, left: &mut Left, args: &Value) -> Value {
             .ticket(ctx.factory, *e)
             .is_some_and(|t| t.is_epic || !t.parts.is_empty())
     });
-    let draft = json!({"kind": kind, "title": title, "body": body, "epic": epic,
+    let mut draft = json!({"kind": kind, "title": title, "body": body, "epic": epic,
                        "split": !subs.is_empty(), "subs": subs, "filed": null});
+    if ctx.shaping.shaped() {
+        draft["shaped"] = ctx.shaping.json();
+    }
     left.drafted = Some(draft);
     match shape {
         decide::Shape::One => json!({"drafted": true, "as": "one ticket"}),

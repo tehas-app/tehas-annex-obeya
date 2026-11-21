@@ -956,3 +956,58 @@ async fn a_ticket_is_closed_by_industrys_rules_and_leaves_the_open_list() {
     let (status, _) = close(455, json!({"kind": "close", "reason": "completed"})).await;
     assert_eq!(status, 409);
 }
+
+/// The lines of a new chat whose first words are `text`, in a world reset
+/// with `sample`.
+async fn first_words(fx: &Fx, sample: Value, text: &str) -> Vec<Value> {
+    fx.call(Method::POST, "/fixture/reset", Some(sample)).await;
+    let (_, c) = fx
+        .call(Method::POST, &format!("{F}/chats"), Some(json!({})))
+        .await;
+    let cid = c["chat"]["cid"].as_str().unwrap().to_owned();
+    fx.call(
+        Method::POST,
+        &format!("{F}/chats/{cid}/say"),
+        Some(json!({"text": text, "version": c["chat"]["version"]})),
+    )
+    .await;
+    fx.app.settled().await;
+    let (_, got) = fx
+        .call(Method::GET, &format!("{F}/chats/{cid}"), None)
+        .await;
+    got["lines"].as_array().unwrap().clone()
+}
+
+#[tokio::test]
+async fn the_sample_plugin_shapes_a_turn_and_a_503_means_no_skills() {
+    let fx = Fx::new();
+    let asked = "Add a print button to each ticket";
+    let lines = first_words(&fx, json!({"skills": "plugin"}), asked).await;
+    let draft = lines.iter().find(|l| l["draft"].is_object()).unwrap();
+    assert_eq!(
+        draft["draft"]["shaped"]["labels"],
+        json!(["Spec interview"])
+    );
+    let said = lines
+        .iter()
+        .find(|l| l["who"] == "helper" && l["text"] != "")
+        .unwrap();
+    assert_eq!(said["shaped"], json!(["Spec interview"]));
+    assert!(
+        said["text"]
+            .as_str()
+            .unwrap()
+            .contains("(https://example.org/spec-guide)")
+    );
+    for sample in [json!({"skills": "down"}), json!({})] {
+        let lines = first_words(&fx, sample, asked).await;
+        let draft = lines.iter().find(|l| l["draft"].is_object()).unwrap();
+        assert!(draft["draft"].get("shaped").is_none());
+        assert!(lines.iter().all(|l| l.get("shaped").is_none()));
+        assert!(
+            !lines
+                .iter()
+                .any(|l| l["text"].as_str().unwrap().contains("spec-guide"))
+        );
+    }
+}

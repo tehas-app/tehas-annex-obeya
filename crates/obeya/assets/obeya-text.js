@@ -117,6 +117,9 @@ export function fileLabel(epic, on) {
   return n > 1 ? "File " + n + " tickets" : "File the ticket";
 }
 
+/** "Shaped with <labels>" for what a plugin shaped (D14), or null. @param {unknown} labels */
+export const shapedWith = (labels) => (Array.isArray(labels) && labels.length ? "Shaped with " + labels.join(", ") : null);
+
 /** A release's tickets as a bar: finished, in progress, in line, waiting. @param {{ stage: string }[]} ts @returns {[string, number, string][]} */
 export function segs(ts) {
   /** @param {string[]} st */

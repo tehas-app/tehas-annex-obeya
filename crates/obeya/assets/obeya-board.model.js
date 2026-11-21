@@ -2,7 +2,7 @@
 // patches), next (the one worked toward) and the backlog in the factory's
 // order, an epic framed as one, the finished last; with a plan, the plan's
 // board and what it moves. Pure.
-import { DOWN, PATCHES_ONLY, currentSays, minor, segs, words } from "./obeya-text.js";
+import { DOWN, PATCHES_ONLY, ago, currentSays, minor, segs, words } from "./obeya-text.js";
 import { ticketOf } from "./obeya-store.js";
 
 const SLOTS = ["current", "next", "backlog"];
@@ -85,41 +85,69 @@ export function soundOffer(o) {
 /** An http or https address, else null. @param {any} u */
 const web = (u) => { try { return typeof u === "string" && /^https?:$/.test(new URL(u).protocol) ? u : null; } catch { return null; } };
 
+const ROLL_STATES = ["off", "waiting", "due", "prepared"];
+/**
+ * Whether an offer's release roll reads whole (D13, tehas-industry#1512).
+ * One that does not is left out, never taken as on.
+ * @param {any} r
+ */
+export const soundRoll = (r) => !!r && typeof r === "object" && ["off", "prepare"].includes(r.mode) && ROLL_STATES.includes(r.state) && (r.at === null || typeof r.at === "string")
+  && (r.why === null || typeof r.why === "string") && (r.state === "off" || r.mode === "prepare") && (r.state !== "waiting" || !!r.why);
+/** " 12 min ago", or nothing when the roll gives no time that reads. @param {any} r @param {number} now */
+const rollAgo = (r, now) => { const t = Date.parse(r.at || ""); return Number.isNaN(t) ? "" : " " + ago(t, now); };
+
+/**
+ * The quiet line under a press of a factory whose releases roll forward on
+ * their own: why it waits, that it is done, or that it was prepared on its
+ * own. A why the press already says under it is not said twice. A factory
+ * that does not roll says nothing.
+ * @param {any} o a sound offer @param {string | null} why what the press says under it @param {number} now
+ */
+export function rollSays(o, why, now) {
+  const r = o.roll;
+  if (!soundRoll(r) || r.mode !== "prepare") return null;
+  if (r.state === "waiting") return "Rolls on its own once it is done" + (r.why === why ? "." : ": " + r.why);
+  if (r.state === "due" && o.state === "none") return "Done. The version bump is prepared on the next pass.";
+  if (r.state === "prepared" && o.state === "prepared" && r.auto !== false) return "Prepared on its own" + rollAgo(r, now) + ". Approve it to release.";
+  return null;
+}
+
 /**
  * A release press on Milestones (D10): "minor" on next's head, "patch" on
  * current's. Always there; on only when it can be prepared now, or, once
  * prepared, to open what Approve shows. `rel` is the board's `release`,
  * undefined from an industry before the presses, null when it did not read.
- * @param {any} rel @param {"minor" | "patch"} kind @param {boolean} [busy]
+ * @param {any} rel @param {"minor" | "patch"} kind @param {boolean} [busy] @param {number} [now]
  */
-export function pressOf(rel, kind, busy = false) {
+export function pressOf(rel, kind, busy = false, now = 0) {
   const word = kind === "minor" ? "release" : "patch", o = rel && typeof rel === "object" ? rel[kind] : null;
-  if (!soundOffer(o)) return { kind, label: "Prepare " + word, on: false, busy: false, why: rel === undefined ? NO_PRESSES : PRESSES_UNREAD, approve: null };
+  if (!soundOffer(o)) return { kind, label: "Prepare " + word, on: false, busy: false, why: rel === undefined ? NO_PRESSES : PRESSES_UNREAD, roll: null, approve: null };
   // A minor is named by its minor, 0.11; a patch whole, 0.10.1.
   const v = o.version ? (kind === "minor" ? o.version.split(".").slice(0, 2).join(".") : o.version) : "";
   const prepared = o.state === "prepared", name = word + (v ? " " + v : "");
-  const on = prepared || o.prepare.can;
-  return { kind, label: (prepared ? "Approve " : "Prepare ") + name, name, version: o.version || v, on: on && !busy, busy, why: on ? null : o.prepare.why,
-    approve: prepared ? approveOf(o, kind, name) : null };
+  const on = prepared || o.prepare.can, why = on ? null : o.prepare.why;
+  return { kind, label: (prepared ? "Approve " : "Prepare ") + name, name, version: o.version || v, on: on && !busy, busy, why, roll: rollSays(o, why, now),
+    approve: prepared ? approveOf(o, kind, name, now) : null };
 }
 
 /**
  * What the Approve dialog shows of a prepared release: its version bump,
- * the changelog grouped, the notes, its UAT preview, and whether it can be
- * released now.
- * @param {any} o @param {"minor" | "patch"} kind @param {string} name
+ * whether it was prepared on its own, the changelog grouped, the notes, its
+ * UAT preview, and whether it can be released now.
+ * @param {any} o @param {"minor" | "patch"} kind @param {string} name @param {number} [now]
  */
-export function approveOf(o, kind, name) {
+export function approveOf(o, kind, name, now = 0) {
+  const r = o.roll, auto = soundRoll(r) && r.mode === "prepare" && r.state === "prepared" && r.auto !== false ? "The version bump was prepared on its own" + rollAgo(r, now) + ", once the release was done." : null;
   const groups = GROUPS.map(([k, label]) => ({ label, lines: o.changes.filter((/** @type {any} */ c) => (GROUPS.some(([g]) => g === c.kind) ? c.kind : "other") === k).map((/** @type {any} */ c) => ({ n: c.issue, title: c.title })) }))
     .filter((g) => g.lines.length);
   const url = o.uat ? web(o.uat.url) : null, state = o.uat ? String(o.uat.state) : "";
   return { kind, title: "Approve " + name, version: o.version, pull: { number: o.pull.number, url: web(o.pull.url) }, groups, notes: o.notes || null,
     uat: url, uatSays: url ? null : "The UAT preview is not up yet" + (!state ? "." : UAT_WORDS[state] ? ": " + UAT_WORDS[state] + "." : ": its state is " + state.replace(/[_-]+/g, " ") + "."),
-    can: o.release.can, why: o.release.can ? null : o.release.why, rolls: kind === "minor" };
+    can: o.release.can, why: o.release.can ? null : o.release.why, rolls: kind === "minor", auto };
 }
 
-/** @param {import("./obeya-store.js").State} s */
-export function model(s) {
+/** @param {import("./obeya-store.js").State} s @param {any} [_props] @param {number} [now] */
+export function model(s, _props, now = 0) {
   if (!s.sheet || s.sheet.kind !== "milestones") return { open: false };
   const r = s.releases, plan = s.sheet.plan;
   if (!s.readable) return { open: true, loading: false, error: DOWN };
@@ -168,6 +196,6 @@ export function model(s) {
     moved: plan ? plan.moved : 0, urgent: plan ? plan.urgent : 0, plan: plan && plan.moved ? autoSays(plan.urgent) : "Nothing would move.",
     releases,
     // The release presses on the heads of next and current (D10).
-    presses: { next: pressOf(r.release, "minor", !!s.busy["release:minor"]), current: pressOf(r.release, "patch", !!s.busy["release:patch"]) },
+    presses: { next: pressOf(r.release, "minor", !!s.busy["release:minor"], now), current: pressOf(r.release, "patch", !!s.busy["release:patch"], now) },
   };
 }

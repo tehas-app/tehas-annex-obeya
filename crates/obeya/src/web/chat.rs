@@ -1075,7 +1075,13 @@ pub(super) async fn choose(
             }
         }
         _ => {
-            let _ = app.append(login, factory, cid, "person", &label, json!({}));
+            // A choice a shaped turn offered is its words: shaped too (D14).
+            let data = if line.data["shaped"].is_array() {
+                json!({"shaped": line.data["shaped"]})
+            } else {
+                json!({})
+            };
+            let _ = app.append(login, factory, cid, "person", &label, data);
             let app2 = Arc::clone(app);
             let (l, f, c) = (login.to_owned(), factory.to_owned(), cid.to_owned());
             let delay = app.delay();

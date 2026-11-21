@@ -298,6 +298,53 @@ pub struct Offer {
     /// The version bump's preview, as the factory reports it.
     #[serde(deserialize_with = "present")]
     pub uat: Option<Preview>,
+    /// Whether it rolls forward on its own (tehas-industry#1512, D13). An
+    /// industry before it sends none, and one that does not read is none.
+    #[serde(default, deserialize_with = "lenient")]
+    pub roll: Option<Roll>,
+}
+
+/// Where a release stands on rolling forward on its own: the factory's
+/// setting, the state, when that state was reached as far as industry
+/// knows, and why it waits, in industry's words.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct Roll {
+    pub mode: RollMode,
+    pub state: RollState,
+    #[serde(deserialize_with = "present")]
+    pub at: Option<String>,
+    #[serde(deserialize_with = "present")]
+    pub why: Option<String>,
+}
+
+/// `[release] roll`: off, or a finished release's bump prepared on its own.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum RollMode {
+    Off,
+    Prepare,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum RollState {
+    /// It does not roll on its own.
+    Off,
+    /// Something keeps it back, which `why` says.
+    Waiting,
+    /// Done: the next pass prepares it.
+    Due,
+    /// Its bump is open, waiting on its checks or a person's Release press.
+    Prepared,
+}
+
+impl Roll {
+    /// Whether it hangs together: only a factory that rolls has a state
+    /// other than off, and one that waits says why.
+    pub fn sound(&self) -> bool {
+        (self.state == RollState::Off || self.mode == RollMode::Prepare)
+            && (self.state != RollState::Waiting || self.why.is_some())
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
@@ -354,12 +401,24 @@ impl Offers {
 /// The release presses of an R1 answer as the page may read them. A
 /// `release` that does not read, or does not hang together, is null: the
 /// page shows both presses off and says they cannot be read, never on. One
-/// left out stays out, as an industry before the presses sends it. Pure.
+/// left out stays out, as an industry before the presses sends it. A roll
+/// that does not read, or does not hang together, is left out of its offer:
+/// the page then says nothing of it, never that it rolls (D13). Pure.
 pub fn release_presses(body: &mut Value) {
-    if let Some(r) = body.get_mut("release")
-        && !read::<Offers>(r).is_some_and(|o| o.sound())
-    {
+    let Some(r) = body.get_mut("release") else {
+        return;
+    };
+    if !read::<Offers>(r).is_some_and(|o| o.sound()) {
         *r = Value::Null;
+        return;
+    }
+    for kind in ["minor", "patch"] {
+        if let Some(o) = r.get_mut(kind).and_then(Value::as_object_mut)
+            && o.get("roll")
+                .is_some_and(|x| !read::<Roll>(x).is_some_and(|x| x.sound()))
+        {
+            o.remove("roll");
+        }
     }
 }
 
@@ -555,4 +614,25 @@ pub struct TicketHint {
 pub struct RefillHint {
     pub release: String,
     pub tickets: Vec<u64>,
+}
+
+/// `GET /obeya/f/<f>/skills`: the plugin skills the factory's people granted
+/// for Obeya's chat, in order. An empty list for a factory without plugins.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct Skills {
+    pub api: u64,
+    pub chat: String,
+    pub skills: Vec<Skill>,
+}
+
+/// One plugin skill: instruction text, named by its plugin and pin.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct Skill {
+    pub plugin: String,
+    pub label: String,
+    pub commit: String,
+    pub id: String,
+    pub chats: Vec<String>,
+    pub text: String,
+    pub sha256: String,
 }

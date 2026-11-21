@@ -3,7 +3,7 @@
 # run the step with the new tag. `scripts/tehas.py check --again`
 # pulls the tag again and compares.
 tag v1.1.0
-commit 2dc11e7fc002deced10a99482d7792041673e13b
+commit 051cd62c536aea2cd2d9ea3bd4f1a8b76869eddb
 release tehas-v1.1.0-linux-x86_64.tar.gz aec92002f2e0c3d4e82b475b1bef2c6a2bc942682e62c84b4d0b06896dbca558
 file d0283623ef57e722fd0eb688a8041589670c608ab780cd3612d06ba6f153d3fd host/fun/IBMPlex-OFL.txt
 file 08949f728dc52d528e69b1667d15c89a5686a4ee9a296ff90983985f99c380f7 host/fun/IBMPlexMono-400.woff2

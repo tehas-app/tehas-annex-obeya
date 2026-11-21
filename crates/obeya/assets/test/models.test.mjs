@@ -5,7 +5,7 @@ import { model as list } from "../obeya-list.model.js";
 import { model as search, mark } from "../obeya-search.model.js";
 import { model as composer, suggest } from "../obeya-composer.model.js";
 import { model as chat, presses, progress, stages } from "../obeya-chat.model.js";
-import { NO_PRESSES, PRESSES_UNREAD, approveOf, dropOf, landing, model as board, pressOf, refuses, soundOffer } from "../obeya-board.model.js";
+import { NO_PRESSES, PRESSES_UNREAD, approveOf, dropOf, landing, model as board, pressOf, refuses, rollSays, soundOffer, soundRoll } from "../obeya-board.model.js";
 import { model as mega } from "../obeya-mega.model.js";
 import { model as topbar } from "../obeya-topbar.model.js";
 import { model as ticket } from "../obeya-ticket.model.js";
@@ -141,7 +141,7 @@ test("chat: an offer to add a point to the ticket's text shows the point before 
   const lines = [{ seq: 6, at: NOW, who: "helper", text: "Press Add to the ticket.", adds: { n: 431, point: "Keep the last words." }, choices: { offer: true, chosen: null, items } }];
   const cur = { cid: "c1", n: 431, chat: C("c1", "Index ticket titles", "ticket", 431), lines, missing: false, loading: false, found: null };
   const m = chat(state({ cur }), {}, NOW);
-  assert.deepEqual(m.lines[0].adds, { n: 431, point: "Keep the last words." });
+  assert.deepEqual(m.lines[0].adds, { n: 431, point: "Keep the last words.", shaped: null });
   assert.ok(m.lines[0].choices.offer && m.lines[0].choices.items[0].enabled);
   // The factory cannot be read: the press is off, and the point still shows.
   const down = chat(state({ cur, readable: false }), {}, NOW);
@@ -149,6 +149,32 @@ test("chat: an offer to add a point to the ticket's text shows the point before 
   assert.ok(!down.lines[0].choices.items[0].enabled);
   const plain = chat(state({ cur: { ...cur, lines: [{ seq: 7, at: NOW, who: "helper", text: "Done." }] } }), {}, NOW);
   assert.equal(plain.lines[0].adds, undefined);
+});
+
+test("chat: a turn a plugin shaped names it on every proposal, and its links are text (D14)", () => {
+  const link = "See [the guide](https://x.test/g).";
+  const items = [{ id: "c1", label: "Add to the ticket", enabled: true }];
+  const lines = [{ seq: 6, at: NOW, who: "helper", text: link, shaped: ["Spec interview"], adds: { n: 431, point: "Keep the last words.", shaped: ["Spec interview"] }, choices: { offer: true, chosen: null, items } },
+    { seq: 7, at: NOW, who: "helper", text: link }];
+  const cur = { cid: "c1", n: 431, chat: C("c1", "Index ticket titles", "ticket", 431), lines, missing: false, loading: false, found: null };
+  const m = chat(state({ cur }), {}, NOW);
+  assert.deepEqual(m.lines[0].adds, { n: 431, point: "Keep the last words.", shaped: "Shaped with Spec interview" });
+  assert.doesNotMatch(m.lines[0].html, /<a /);
+  assert.match(m.lines[0].html, /\[the guide\]\(https:\/\/x\.test\/g\)/);
+  assert.match(m.lines[1].html, /<a href="https:\/\/x\.test\/g"/);
+  const edit = chat(state({ cur: { ...cur, lines: [{ seq: 8, at: NOW, who: "helper", text: "Change it.", shaped: ["Spec interview"], edit: { n: 431, titleWas: "a", title: "a", was: "x", body: "y", state: "open" } }] } }), {}, NOW);
+  assert.equal(edit.lines[0].edit.shaped, "Shaped with Spec interview");
+  // The draft card says it in its head, and its text's links are text too.
+  const d = { kind: "idea", title: "Print", body: link, epic: null, split: false, subs: [], filed: null, shaped: { skills: ["specs@0123:grill"], labels: ["Spec interview"] } };
+  const w = { cid: "c2", n: null, chat: C("c2", "Print", "wizard", null, { draft: "open" }), lines: [{ seq: 4, at: NOW, who: "helper", text: "", shaped: ["Spec interview"], draft: d }], missing: false, loading: false, found: null };
+  const card = chat(state({ cur: w }), {}, NOW).lines[0].draft;
+  assert.equal(card.shaped, "Shaped with Spec interview");
+  assert.doesNotMatch(card.html, /<a /);
+  // Its ticket view shows no File press: it is filed from the card, whole.
+  const view = ticket(state({ sheet: { kind: "ticket" }, cur: w }), {}, NOW);
+  assert.equal(view.file, null);
+  assert.equal(view.shaped, "Shaped with Spec interview");
+  assert.doesNotMatch(view.html, /<a /);
 });
 
 test("chat: the draft card is the latest draft's, while it is open", () => {
@@ -607,4 +633,39 @@ test("the release presses: always there, off unless they can be made, Approve on
   assert.deepEqual([b.presses.next.label, b.presses.current.label], ["Prepare release 0.9", "Approve patch 0.8.1"]);
   const old = board(state({ sheet: { kind: "milestones", plan: null } }));
   assert.deepEqual([old.presses.next.why, old.presses.current.why], [NO_PRESSES, NO_PRESSES]);
+});
+
+test("the release roll: one quiet line under a press of a factory that rolls, nothing when it does not read (D13)", () => {
+  const now = Date.parse("2026-11-18T12:00:00Z");
+  const roll = (state, why = null, at = null, mode = "prepare") => ({ mode, state, at, why });
+  const offer = (more = {}) => ({ version: "0.9.0", state: "none", prepare: { can: true, why: null }, release: { can: false, why: "Prepare the release first." }, pull: null, changes: [], notes: null, uat: null, ...more });
+  const prepared = offer({ state: "prepared", prepare: { can: false, why: "A version bump waits to be released." }, release: { can: true, why: null }, pull: { number: 480, url: "https://t.test/pull/480" } });
+  const says = (o, kind = "minor") => pressOf({ minor: o, patch: o }, kind, false, now).roll;
+  // Waiting: why, in industry's words; a why the press already says is not said twice.
+  assert.equal(says(offer({ roll: roll("waiting", "#51 in 0.9 is held.") })), "Rolls on its own once it is done: #51 in 0.9 is held.");
+  const off = offer({ prepare: { can: false, why: "2 tickets in 0.9 are still open." }, roll: roll("waiting", "2 tickets in 0.9 are still open.") });
+  assert.deepEqual([pressOf({ minor: off, patch: off }, "minor", false, now).why, says(off)], ["2 tickets in 0.9 are still open.", "Rolls on its own once it is done."]);
+  assert.equal(says(offer({ roll: roll("due") })), "Done. The version bump is prepared on the next pass.");
+  // Prepared on its own: the line, and the Approve dialog says it once.
+  const auto = { ...prepared, roll: roll("prepared", null, "2026-11-18T11:48:00Z") };
+  assert.equal(says(auto), "Prepared on its own 12 min ago. Approve it to release.");
+  assert.equal(pressOf({ minor: auto, patch: auto }, "patch", false, now).approve.auto, "The version bump was prepared on its own 12 min ago, once the release was done.");
+  assert.equal(says({ ...prepared, roll: roll("prepared", null, "soon") }), "Prepared on its own. Approve it to release.");
+  // A bump a person prepared, while the factory rolls, is not "on its own".
+  const own = { ...prepared, roll: { ...roll("prepared", null, "2026-11-18T11:48:00Z"), auto: false } };
+  assert.equal(says(own), null);
+  assert.equal(pressOf({ minor: own, patch: own }, "patch", false, now).approve.auto, null);
+  assert.equal(says({ ...auto, roll: { ...auto.roll, auto: true } }), "Prepared on its own 12 min ago. Approve it to release.");
+  assert.equal(pressOf({ minor: prepared, patch: prepared }, "patch", false, now).approve.auto, null, "a person's bump says nothing of it");
+  // A factory that does not roll, an industry before the roll, and a roll that does not read: nothing.
+  for (const o of [offer({ roll: roll("off", "A person prepares each release: rolling forward is off.", null, "off") }), offer(), offer({ roll: "prepare" }),
+    offer({ roll: roll("due", null, null, "release") }), offer({ roll: roll("ready") }), offer({ roll: roll("prepared", null, null, "off") }), offer({ roll: roll("waiting") }),
+    offer({ roll: { mode: "prepare", state: "due", at: 5, why: null } }), offer({ roll: roll("prepared") }), { ...prepared, roll: roll("due") }]) {
+    assert.equal(says(o), null, JSON.stringify(o.roll));
+  }
+  assert.equal(soundRoll(roll("waiting", "1.4 holds no finished ticket yet.")), true);
+  assert.equal(rollSays(offer({ roll: roll("waiting", "The patch release goes first.") }), null, now), "Rolls on its own once it is done: The patch release goes first.");
+  // On the board, by the page's clock.
+  const b = board(state({ releases: { ...releases, release: { minor: offer({ roll: roll("due") }), patch: auto } }, sheet: { kind: "milestones", plan: null } }), null, now);
+  assert.deepEqual([b.presses.next.roll, b.presses.current.roll], ["Done. The version bump is prepared on the next pass.", "Prepared on its own 12 min ago. Approve it to release."]);
 });

@@ -2,7 +2,7 @@
 // or the chat's draft before it is filed. Text comes rendered by the one
 // Markdown renderer. Pure.
 import { render } from "./obeya-markdown.js";
-import { ago, closeReasons, closedOf, closedStages, fileLabel, minor, stageName, tryIt, words } from "./obeya-text.js";
+import { ago, closeReasons, closedOf, closedStages, fileLabel, minor, shapedWith, stageName, tryIt, words } from "./obeya-text.js";
 import { refs, ticketOf } from "./obeya-store.js";
 import { stages } from "./obeya-progress.js";
 
@@ -21,10 +21,12 @@ export function model(s, _p, now) {
   if (!n) {
     const l = [...s.cur.lines].reverse().find((x) => x.draft), d = l && l.draft;
     if (!d) return { open: true, loading: true, title: c ? c.title || "" : "" };
-    const on = d.split ? d.subs.filter((/** @type {any} */ x) => x.on).length : 0;
+    // A draft a plugin shaped is filed from its card in the chat, where its
+    // whole text shows with the label; this view shows sub-tickets by title.
+    const on = d.split ? d.subs.filter((/** @type {any} */ x) => x.on).length : 0, shaped = shapedWith(d.shaped && d.shaped.labels);
     return { open: true, draft: true, seq: l ? l.seq : 0, title: d.title, kind: d.kind === "problem" ? ["Problem", "obeya-k-ask"] : ["Idea", "obeya-k-wizard"], login: s.login,
-      html: render(d.body || "", R) + (d.epic ? "<h4>Part of</h4><p>#" + d.epic + "</p>" : ""), subs: d.split ? d.subs.map((/** @type {any} */ x) => ({ title: x.title, on: x.on })) : null,
-      file: fileLabel(d.epic, on), busy: !!(c && s.busy["file:" + c.cid]), can: s.canFile && s.readable };
+      html: render(d.body || "", shaped ? { ...R, links: false } : R) + (d.epic ? "<h4>Part of</h4><p>#" + d.epic + "</p>" : ""), subs: d.split ? d.subs.map((/** @type {any} */ x) => ({ title: x.title, on: x.on })) : null,
+      file: shaped ? null : fileLabel(d.epic, on), shaped, busy: !!(c && s.busy["file:" + c.cid]), can: s.canFile && s.readable };
   }
   const t = ticketOf(s, n), v = s.view && s.view.issue === n ? s.view : null;
   /** @type {any} */

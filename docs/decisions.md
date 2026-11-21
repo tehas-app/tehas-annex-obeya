@@ -888,6 +888,91 @@ as not found, and the dialog says the ticket is not open here.
   which Obeya shows as industry sends them. The entries above keep the
   words of their day. The prototype and the built Obeya say it the same.
 
+- D13. Milestones shows industry's automatic release roll under each
+  release press (tehas-industry#1512, industry 1.0.0-beta.3). A factory
+  with `[release] roll = "prepare"` has the next pass prepare a release's
+  version bump on its own once the release is done; a person still
+  approves it with the Release press (D10). Industry sends where each
+  release stands on every offer of `GET .../releases`:
+  `"roll": {"mode", "state", "at", "why"}`.
+  - One quiet line under the press, only while the factory rolls: waiting,
+    "Rolls on its own once it is done: " and industry's why ("1 ticket in
+    0.8 is still open."); a why the press already says under it is not
+    said twice, so the line is then "Rolls on its own once it is done.".
+    Due: "Done. The version bump is prepared on the next pass." Prepared:
+    "Prepared on its own 12 min ago. Approve it to release.", by the page's
+    clock from `at`, without the time when `at` does not read.
+  - A factory that does not roll says nothing of it, nor does an industry
+    before the roll. Industry's why when roll is off names a setting, not
+    something the person can act on here, so it is not shown either.
+  - The Approve dialog of a bump prepared on its own says so once, under the
+    version: "The version bump was prepared on its own 12 min ago, once
+    the release was done."
+  - Approving an automatic bump whose release gained a ticket since it was
+    prepared is refused, and industry closes the bump: "0.8 gained a ticket
+    since the bump was prepared. The bump is closed." It shows as any
+    refusal does, and the board is read again, for every page of the
+    factory.
+  - Fail closed: a roll that does not read, or does not hang together (a
+    state other than off while the setting is off, a wait with no why, a
+    mode or state Obeya does not know), is left out of its offer by Obeya's
+    server, and the page checks it again. It is never read as on. The
+    presses themselves still read.
+  - Industry's roll does not say who prepared a bump: while a factory
+    rolls, a bump a person prepared is "prepared" too. Obeya reads
+    "prepared" as prepared on its own. Recommended for tehas-industry: send
+    whether the pending bump is automatic (its `Pending.auto`) on the roll,
+    and Obeya says "on its own" only then.
+  - The prototype shows it in two samples, `?sample=rolling` and
+    `?sample=rolled` (the patch prepared on its own 12 minutes before, once
+    #440 moved on to 0.9); the fixture plays them the same way
+    (`/fixture/reset` with `{"roll": "prepare"}` or
+    `{"roll": "prepared"}`). The sample's due release is not prepared by a
+    pass: there is none.
+
+- D14. A plugin's skills can shape the chat, and nothing a shaped turn
+  wrote leaves the chat unseen. From the tehas plugin spec, v2 chats
+  part, 2026-11-21. A plugin skill is instruction text the factory's
+  people granted. At each turn's start Obeya asks industry for them as the
+  person (`GET /obeya/f/<f>/skills`), sending nothing more than every call
+  sends. The answer is used only when it holds together: API 1, for
+  Obeya's chat, each skill granted for it, its sha256 its text's, and no
+  control character but a newline. Otherwise, and on a 503 or a slow
+  answer, there are none, in one log line, and the turn runs; an industry
+  without the route (404) has none, quietly. They go into the helper's instructions after
+  Obeya's own rules, which come first, and before the chat's data: one
+  section per plugin, headed with its label, its name and its pin, at most
+  8192 bytes of skill text, the first skill that does not fit leaving the
+  rest out whole. A turn whose instructions hold one is shaped, and so is
+  every later turn of a chat whose lines or draft a plugin shaped, even
+  when its skills cannot be read. Every way its text leaves the chat:
+  - The draft (`draft_ticket`): its card's head says "Shaped with
+    <label>", with the whole text as before. The kept draft records each
+    skill as `<plugin>@<commit>:<id>` and the labels. Its ticket view shows
+    sub-tickets by title only, so it has no File press there: it is filed
+    from the card.
+  - A point for the text (`propose_text`): shown whole beside "Add to the
+    ticket", with the label.
+  - A change to the text (`propose_change`): its card's head has the
+    label; the whole text was shown already.
+  - A hold (`propose_press` with a reason) posts its reason in one press,
+    with no label to say what shaped it: refused. The helper is told why,
+    and the person gets no button; the actions under the box still hold.
+  - An answer to the millwright's question is offered, in any turn, only
+    when it is one of the question's choices word for word, as read just
+    then, so it posts the question's own words; any other is refused, and
+    the helper is told to give one of them.
+  - The helper's answer: its links are shown as the text written, never
+    live, in the chat and on its draft. A choice it offered is shaped too
+    once the person presses it.
+  - The logbook: a chat added to the ticket's logbook leaves a shaped
+    answer out, with one line saying it stays in the chat.
+  - Moves, the other presses and the plan carry no words, and choices,
+    "Continue there" and sending a message stay among the person's own
+    chats, so they are as before.
+  The fixture serves the sample plugin "Spec interview" for the oracle's
+  `plugin` sample, and a 503 when its plugins cannot be read.
+
 - D15. A ticket can be closed from Obeya, as done, not planned or a
   duplicate, with a note, and the logbook shows it. The owner's call,
   2026-11-21 (tehas-obeya#29): "tickets should be able to be closed from

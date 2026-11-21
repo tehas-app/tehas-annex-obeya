@@ -233,6 +233,11 @@
 # for the step that works out how a ticket is built, and the tour's words on
 # the actions row. The first view by 101 bytes of script, the total by 263,
 # the tour by 145, the island chat by 15, and the rest by 3 to 5.
+# Raised again, for the owner to confirm, for decision D14: a turn a plugin
+# shaped names it on its proposals and shows its links as text. The first
+# view by 789 bytes of script and 62 of style, the total by 1263 and 62,
+# the island chat by 401, the island ticket by 84, the ticket by 84, the
+# edit card by 61 and the draft card by 38.
 # Raised again, for the owner to confirm, for decision D15: a ticket or an
 # epic closed from Obeya as done, not planned or a duplicate. The press
 # last in the row, read and checked from industry's actions (the shared
@@ -251,16 +256,16 @@
 # of script, the total by 2138, acts by 626, the ticket view by 194, and the
 # islands chat by 381 and ticket by 194.
 library solid 123689
-page obeya 190354 59007
-total obeya 368950 106591
+page obeya 191914 59069
+total obeya 373193 106941
 lazy account 4470
-lazy acts 39397
-lazy board 44114
+lazy acts 39453
+lazy board 46555
 lazy columns 8828
 lazy commands 5058
 lazy dock 9931
-lazy edit 5080
-lazy draft 5775
+lazy edit 5141
+lazy draft 5813
 lazy list 15807
 lazy log 15386
 lazy mega 15209
@@ -269,18 +274,18 @@ lazy prioritize 3241
 lazy session 3873
 lazy search 7933
 lazy signin 5335
-lazy ticket 25334
+lazy ticket 25708
 lazy tour 16897
 island account 2926
-island board 32698
-island chat 33343
+island board 34851
+island chat 33744
 island commands 3465
-island composer 10299
+island composer 10533
 island dock 3175
 island list 10469
 island log 10171
 island mega 9379
 island search 5165
 island side 7612
-island ticket 17372
+island ticket 17746
 island topbar 3635
