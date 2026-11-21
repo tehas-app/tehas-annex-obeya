@@ -2,9 +2,9 @@
 # to R10 and the grading are in tehas-docs, wiki/decisions/architecture-method.md;
 # scripts/architecture.py is the same in every repository and reads this file.
 #
-# Each max is today's count, a ratchet: a pull request may not raise it
-# without a new `why`, and the pull request that lowers a count lowers its
-# max. The aim for most is 0 (see docs/architecture-review.md for the
+# Each max is today's count, a ratchet: a pull request may not raise it,
+# or change what a check counts, without a new `why`, and the pull request
+# that lowers a count lowers its max. A max above 0 always says why. The aim for most is 0 (see docs/architecture-review.md for the
 # questions a reviewer answers on every pull request).
 
 version = 1
@@ -38,13 +38,13 @@ why = "The map at the fork (O1): industry::get and post add /obeya/f/<f>/, so in
 [[check]]
 id = "industry-calls"
 rule = "R2"
-what = "code outside the adapter asks industry by Obeya's needs, not through the transport helpers industry::get, post, take, who, signout and skills"
-pattern = '\bindustry::(get|post|take|who|signout|skills)\('
+what = "code outside the adapter asks industry by Obeya's needs, not through the transport helpers industry::get, post, take, who, signout and skills, nor the port's call(method, path, ...) directly"
+pattern = '\bindustry::(get|post|take|who|signout|skills)\(|\.call\(\s*((hyper::)?Method::\w+|method)\s*,'
 files = ["crates/obeya/src/**/*.rs"]
 allowed = ["crates/obeya/src/industry.rs"]
 comment = "//"
-max = 28
-why = "The map at the fork (O1): web/api.rs 11, web/chat.rs 7, web.rs 4, tools.rs 4, turn.rs 2. Step O4 replaces the helpers with one method per thing Obeya asks."
+max = 30
+why = "The map at the fork (O1): web/api.rs 11, web/chat.rs 7, web.rs 4, tools.rs 4, turn.rs 2. Step O4 replaces the helpers with one method per thing Obeya asks. The ratchet pull request (obeya-v2-ratchet) also counts the port's call(method, path, ...) made directly: web/api.rs:400 (pass, the relay that is O4's design question) and web.rs:141 (the Ending decorator, which forwards every call). O4 lowers both with the helpers."
 
 [[check]]
 id = "industry-statuses"
@@ -92,12 +92,12 @@ why = "The baseline at f9df0c64: the fixture matches on paths. #38 (v0.6.2) adde
 id = "tests-industry-paths"
 rule = "R7"
 what = "the integration tests drive the industry port, not industry's /obeya/ paths; the adapter's contract tests on the samples are the exception"
-pattern = '/obeya/'
+pattern = '/obeya/|\b(VIEW|ACT|SKILLS)\b'
 files = ["crates/obeya/tests/it/**/*.rs"]
 allowed = ["crates/obeya/tests/it/industry_samples.rs"]
 comment = "//"
-max = 115
-why = "The map at the fork (O1): FakeIndustry (tests/it/common.rs) keys its answers by method and path, and the tests set and assert industry's paths. web.rs 56, frozen.rs 20, robust.rs 17, common.rs 7, shaped.rs 7, blueprint.rs 6, turn.rs 2. Step O2 moves FakeIndustry to the typed port with FixtureIndustry."
+max = 129
+why = "The map at the fork (O1): FakeIndustry (tests/it/common.rs) keys its answers by method and path, and the tests set and assert industry's paths. web.rs 56, frozen.rs 20, robust.rs 17, common.rs 7, shaped.rs 7, blueprint.rs 6, turn.rs 2. Step O2 moves FakeIndustry to the typed port with FixtureIndustry. The ratchet pull request (obeya-v2-ratchet) also counts each use of the tests' path constants, which the pattern names: blueprint.rs VIEW and ACT 9, shaped.rs SKILLS 5. A new constant holding a path is counted where it is written; name it here to count its uses. A local binding (robust.rs:1092,1119, web.rs:2071) counts once, where it is bound."
 
 [[check]]
 id = "industry-headers"
@@ -168,25 +168,59 @@ comment = "//"
 max = 12
 why = "The baseline at f9df0c64: the industry and gateway answers and the live hints carry Value. #38 (v0.6.2) added two: debug.rs events and answers.rs rest. Steps O3 to O5 type them. The ratchet pull request (obeya-v2-ratchet) counts the fixture too; it has no public Value field today, and step O2 keeps it so."
 
+[[check]]
+id = "pages-untyped"
+rule = "R4"
+what = "the pages' JSDoc types say what crosses a seam, never any or object"
+pattern = '@(param|returns?|type|typedef|property|prop)\s*\{[^}]*\b(any|object|Object)\b'
+files = ["crates/obeya/assets/**/*.js"]
+allowed = ["crates/obeya/assets/test/**"]
+comment = "//"
+max = 228
+why = "Added by the ratchet pull request (obeya-v2-ratchet), at today's count. The page context P, the island events and the feeds' data are typed any, and casts write any to pass tsc: obeya-board.model.js 24, obeya-acts.render.js 20, obeya-chat.render.js 18, obeya-board.render.js 16, obeya-chat.model.js 15, obeya-page.js 11, and 124 in 33 more modules. Steps O3 and O4 give the line and industry's answers types the pages can name, and O8 types P and the feeds."
+
+[[check]]
+id = "pages-json-parse"
+rule = "R4"
+what = "the pages parse JSON only in their one client (obeya-data.render.js), at the edge"
+pattern = '\bJSON\.parse\('
+files = ["crates/obeya/assets/**/*.js"]
+allowed = ["crates/obeya/assets/obeya-data.render.js", "crates/obeya/assets/test/**"]
+comment = "//"
+max = 2
+why = "Added by the ratchet pull request (obeya-v2-ratchet), at today's count: obeya-answers.js:8 parses an error answer's text again for its sentence, and obeya-kit.js:93 parses the shell's CSS map from a data attribute. Step O8 gives both readings to the data module."
+
 # R3, R8: the pure core stays pure and depends inward.
 
 [[check]]
 id = "core-effects"
 rule = "R3"
-what = "the core (decide, plain, bridge, related) uses no network, clock, file, process or environment"
-pattern = '\b(tokio|hyper|rusqlite|std::fs|std::net|std::process|std::env|SystemTime|Instant::now|now_ms\(\))'
-files = ["crates/obeya/src/decide.rs", "crates/obeya/src/plain.rs", "crates/obeya/src/bridge.rs", "crates/obeya/src/related.rs"]
+what = "the core (decide, plain, bridge, related, and any module under them) uses no network, clock, randomness, file, process or environment, nor lib.rs's helpers that do (now_ms, random, random_id, group_secret, scrubbed)"
+pattern = '\b(tokio|hyper|rusqlite|ring::rand|std::fs|std::net|std::process|std::env|SystemTime|Instant::now|now_ms\(\))|\b(now_ms|random|random_id|group_secret|scrubbed)\b\s*(::\s*<[^>]*>\s*)?\(|crate::(\{[^}]*\b)?(now_ms|random|random_id|group_secret|scrubbed)\b'
+files = [
+  "crates/obeya/src/decide.rs", "crates/obeya/src/decide/**",
+  "crates/obeya/src/plain.rs", "crates/obeya/src/plain/**",
+  "crates/obeya/src/bridge.rs", "crates/obeya/src/bridge/**",
+  "crates/obeya/src/related.rs", "crates/obeya/src/related/**",
+]
 comment = "//"
 max = 0
+why = "The ratchet pull request (obeya-v2-ratchet) widens the check to the core's directories, so a split decide/ (O6) stays covered, and to lib.rs's helpers that reach the clock, randomness, files or the environment (now_ms, random, random_id, group_secret, scrubbed); the core uses only the pure hex and sha256. Still 0."
 
 [[check]]
 id = "core-inward"
 rule = "R8"
-what = "the core uses no module of the shell or the adapters"
-pattern = 'crate::(\{[^}]*\b)?(web|industry|gateway|store|fixture|turn|tools|session|live|memory|config|assets)\b'
-files = ["crates/obeya/src/decide.rs", "crates/obeya/src/plain.rs", "crates/obeya/src/bridge.rs", "crates/obeya/src/related.rs"]
+what = "the core (decide, plain, bridge, related, and any module under them) uses no module of the shell or the adapters, industry's answer types (answers) among them"
+pattern = 'crate::(\{[^}]*\b)?(web|industry|gateway|answers|store|fixture|turn|tools|session|live|memory|config|assets|debug|mask)\b'
+files = [
+  "crates/obeya/src/decide.rs", "crates/obeya/src/decide/**",
+  "crates/obeya/src/plain.rs", "crates/obeya/src/plain/**",
+  "crates/obeya/src/bridge.rs", "crates/obeya/src/bridge/**",
+  "crates/obeya/src/related.rs", "crates/obeya/src/related/**",
+]
 comment = "//"
-max = 0
+max = 9
+why = "The ratchet pull request (obeya-v2-ratchet) widens the check to crate::answers, debug and mask, and to the core's directories, so a split decide/ (O6) stays covered. The 9 are decide.rs's uses of industry's answer types (read, ReleasesAnswer, Pin, Tickets, Preview, Pending, Skills, Skill) at 225, 237, 269, 270, 361, 1194, 1201, 2008 and 2025, the R8 break found by the O1 grade. Step O4 makes them the port's own types in Obeya's terms, O6 moves the core off read and Value, and O7 puts the types in a crate the core may depend on."
 
 # R1: Obeya's own names, each known in one module.
 
@@ -303,8 +337,18 @@ max = 0
 [[report]]
 id = "public-items"
 rule = "R5"
-what = "public items per module; a module whose surface grows faster than what it hides is a question in review"
-pattern = '^\s*pub\s+(async\s+)?(fn|struct|enum|trait|const|static|type|mod)\b'
+what = "public items per module, pub(crate) and pub(super) among them; a module whose surface grows faster than what it hides is a question in review"
+pattern = '^\s*pub(\s*\([^)]*\))?\s+(async\s+)?(fn|struct|enum|trait|const|static|type|mod)\b'
 files = ["crates/obeya/src/**/*.rs"]
+comment = "//"
+top = 8
+
+[[report]]
+id = "page-exports"
+rule = "R5"
+what = "exports per page module; a module whose surface grows faster than what it hides is a question in review"
+pattern = '^\s*export\s+(default\s+)?(async\s+)?(function|const|let|var|class)\b|^\s*export\s*\{'
+files = ["crates/obeya/assets/**/*.js"]
+allowed = ["crates/obeya/assets/test/**"]
 comment = "//"
 top = 8
