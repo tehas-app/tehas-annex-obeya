@@ -33,7 +33,7 @@ export function progress(s, v) {
 
 /** @type {Record<string, string>} */
 const PRESS = { retry: "Try again", start: "Approve", top: "Move to the front", hold: "Hold", release: "Lift the hold", plan: "Ask for a plan", refine: "Refine" };
-/** The presses the frozen rule rules out (A13, D4): a hold and its lifting. Moves stay the person's; the others are industry's call alone, by its own enabled flag. */
+/** The presses the frozen rule rules out (A13, D5): a hold and its lifting. Moves stay the person's; the others are industry's call alone, by its own enabled flag. */
 const FROZEN = ["hold", "release"];
 
 /**
@@ -41,7 +41,7 @@ const FROZEN = ["hold", "release"];
  * ticket: industry's, its place on Milestones and its release, from
  * industry's view of it (`s.view`) once that is read. For an epic: its
  * own, from the releases. None for a draft or a factory that cannot be
- * read. The frozen band is never among the presses (D4): it is a note over
+ * read. The frozen band is never among the presses (D5): it is a note over
  * the stream in a ticket's chat, and over the presses in the ticket view.
  * @param {import("./obeya-store.js").State} s
  */
@@ -74,9 +74,9 @@ const releaseChoices = (s) => ((s.releases || {}).slots || []).filter((/** @type
 /**
  * An epic's own presses, as its head on Milestones has them: its release,
  * the front of that release, and Prioritize; and Ask for a plan, for each
- * of its tickets not started (D7). An epic being worked on moves where it
+ * of its tickets not started (D9). An epic being worked on moves where it
  * is. Its release is never current, which takes patches only, unless it
- * is there already (D6). None for an epic in no release.
+ * is there already (D8). None for an epic in no release.
  * @param {import("./obeya-store.js").State} s @param {number} n
  */
 function epicPresses(s, n) {

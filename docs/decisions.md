@@ -133,9 +133,9 @@ assumptions, listed under "Assumed, for the owner to confirm" at the end.
 - **Work in progress is frozen.** While a ticket is being planned or built,
   nothing pulls it from the production line: no hold, for it or for its
   epic, and its text stays as it is. Its place in line and its release stay
-  the person's to change (D4). Its chat says so. People can
+  the person's to change (D5). Its chat says so. People can
   still ask about the work and get an answer at once, from where it stands,
-  with an estimate (D5). A change they ask for is kept and answered in the
+  with an estimate (D6). A change they ask for is kept and answered in the
   same thread when the work is done.
 - When a ticket's status changes, it says so in that ticket's thread, in the
   chat that filed it, and in a chat about its epic. A chat not open is marked
@@ -151,7 +151,7 @@ assumptions, listed under "Assumed, for the owner to confirm" at the end.
     bullet a point. When the heading is there, the bullet goes under it.
     The text already there is never rewritten.
   - Refused while the ticket is frozen, being planned or built, or its
-    epic is: the same rule as a hold (A13, D4), with a plain sentence:
+    epic is: the same rule as a hold (A13, D5), with a plain sentence:
     "#428 is frozen while its epic is being worked on, so its text stays
     as it is until that ends."
   - Changing the text ends any earlier go-ahead, as the factory already
@@ -387,7 +387,7 @@ and the prototype. The spec gives the reason for each.
 - A12. Approve is start.
 - A13. Work in progress is frozen in industry's queue rules too, for a
   ticket and its whole epic, so the millwright's moves keep it as well.
-  Amended by D4: a person's own moves of frozen work are taken.
+  Amended by D5: a person's own moves of frozen work are taken.
 - A14. A millwright pin still ranks first; Obeya shows it as "Pinned to the
   front" and does not count it against the cap.
 - A15. A comment on a ticket with an open millwright ask counts as its
@@ -480,7 +480,7 @@ gives the reason for each.
   cannot, tickets and releases say so and presses to industry are off,
   while chats and a failed line's Try again stay usable.
 - B15. A ticket frozen only by its epic keeps every press but hold and
-  release (Lift the hold). Its moves and Move to the front stay (D4).
+  release (Lift the hold). Its moves and Move to the front stay (D5).
 - B16. The first view fetches only itself: its own modules, the picked
   business rules, and each part's stylesheet by its hashed name.
 - B17. The millwright's options are offered only to a person whose comment
@@ -631,7 +631,7 @@ whose sub-tickets joined an epic is about the epic.
   owner's call, 2026-11-20; the prototype and the built Obeya show it the
   same.
 
-- D4. Frozen work is the person's to move and prioritize, and the actions
+- D5. Frozen work is the person's to move and prioritize, and the actions
   are one row, the safe ones first. The owner's calls, 2026-11-21; the
   prototype and the built Obeya show them the same.
   - A ticket or an epic being planned or built may be moved by a person: on
@@ -661,7 +661,7 @@ whose sub-tickets joined an epic is about the epic.
     dialog (D3), and "Open in a full window". It is framed as the dialog
     frames it.
 
-- D5. A ticket's chat talks about the ticket as it stands: frozen work is
+- D6. A ticket's chat talks about the ticket as it stands: frozen work is
   answered at once and never paused, and a change to what a ticket does is
   shown first and made by a press. The owner's calls, 2026-11-21; the
   prototype and the built Obeya show them the same.
@@ -714,7 +714,7 @@ whose sub-tickets joined an epic is about the epic.
     a change asked for then is kept, as above. "Add to the ticket" stays
     for one settled point. A ticket's or an epic's chat drafts no new
     ticket, and the wizard changes no ticket's text.
-- D6. An epic never goes into the current release. Current takes patches
+- D8. An epic never goes into the current release. Current takes patches
   only, bugs and chores; an epic is new work for a release to come. The
   owner's call, 2026-11-21; industry refuses the move since v0.37.9
   (`queue::release::place`: "Epic #n goes to the next release or later:
@@ -730,12 +730,12 @@ whose sub-tickets joined an epic is about the epic.
   - Auto release never puts an epic in current: it never fills current at
     all. A ticket on its own keeps current as a choice, as a patch. The
     helper does not offer to move an epic, or a ticket of one, there.
-- D7. An epic's "Ask for a plan" asks for a plan for every ticket of the
+- D9. An epic's "Ask for a plan" asks for a plan for every ticket of the
   epic that is not started: in line, not frozen, not held and not
   finished. The owner's call, 2026-11-21. Industry's plan works one ticket
   at a time, so Obeya sends it for each such ticket, in the epic's order,
   as the person.
-  - The press is among the epic's own, after Prioritize, as D4 orders
+  - The press is among the epic's own, after Prioritize, as D5 orders
     them. It is on only when at least one ticket qualifies; otherwise it is
     off, and its title says why ("No ticket of epic #421 waits for a plan:
     1 is already further along and 2 are finished.").
@@ -747,7 +747,7 @@ whose sub-tickets joined an epic is about the epic.
   - The epic's ticket view has no presses, so the press is only under its
     chat's box.
 
-- D8. A release is made from Obeya's Milestones in two presses, both the
+- D10. A release is made from Obeya's Milestones in two presses, both the
   person's, and every one asks first. The owner's call, 2026-11-21:
   "always visible, but not enabled by default"; "first prepare release,
   and then it becomes approve release, but that opens a modal with the
@@ -768,7 +768,7 @@ whose sub-tickets joined an epic is about the epic.
     prepared, the same press reads "Approve release X.Y" (or "Approve
     patch X.Y.Z") and opens a dialog of its own: the version and a link to
     the version bump, the changelog grouped as Features, Bugs, Chores and
-    Other (a patch's as Bugs and Chores only, D6), each line "#n title" opening the ticket in Obeya, the notes as
+    Other (a patch's as Bugs and Chores only, D8), each line "#n title" opening the ticket in Obeya, the notes as
     Markdown when there are any, and the UAT preview: "Open UAT", which
     opens the preview's dialog (D3), and "Open in a full window" while it
     serves, else a quiet line that it is not up yet, with its state in
@@ -786,7 +786,7 @@ whose sub-tickets joined an epic is about the epic.
     "The release presses cannot be read now.", never on: Obeya's server
     passes it on as null, and the page checks it again.
 
-- D9. The helper sizes a request itself and drafts it in one go, so
+- D11. The helper sizes a request itself and drafts it in one go, so
   planning takes less back and forth. The owner's call, 2026-11-21: "make
   sure the obeya chat recommends and maybe builds the epic + tasks for
   large features itself".
@@ -827,7 +827,7 @@ whose sub-tickets joined an epic is about the epic.
 Found while building; each needs the owner's word. The handover gives a
 recommendation for each.
 
-- **Industry, for D5.** These are tehas-industry's to add; Obeya works
+- **Industry, for D6.** These are tehas-industry's to add; Obeya works
   without them, as said:
   - The progress of work being built carries only the start of the current
     step. Industry knows when the run began; sending it would make the
@@ -844,7 +844,7 @@ recommendation for each.
     the press, which leaves a short window. Recommended: industry checks
     the freeze, and takes an optional hash of the title and text the
     change was made from, answering 409 when they differ.
-- **For the owner, D5.** Whether very long estimates say days past 48
+- **For the owner, D6.** Whether very long estimates say days past 48
   hours (recommended: hours always, for now); whether a change may be
   offered on a ticket already in review (industry allows it; recommended:
   yes, and the helper says it reaches the work only through Refine and a

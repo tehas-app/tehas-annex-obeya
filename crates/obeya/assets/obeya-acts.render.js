@@ -326,7 +326,7 @@ export async function act(P, n, action) {
 
 /**
  * Industry's plan for each ticket of epic `n` not started, one at a time in
- * the epic's order (D7). Its press is busy until the last answer.
+ * the epic's order (D9). Its press is busy until the last answer.
  */
 const planning = action(function* (/** @type {Page} */ P, /** @type {number} */ n, /** @type {number[]} */ parts) {
   mark("epicplan:" + n);
@@ -353,7 +353,7 @@ export async function planEpic(P, n) {
   P.toast(planSaid(n, r.asked, plan.left, r.refused));
 }
 
-// ---- The release presses (D8) ----
+// ---- The release presses (D10) ----
 
 /** A release's step, as the person: neither merges on its own. */
 const releasing = action(function* (/** @type {Page} */ P, /** @type {"prepare" | "release"} */ step, /** @type {string} */ kind) {

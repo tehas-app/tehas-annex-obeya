@@ -556,7 +556,7 @@ async fn the_sample_chats_keep_the_prototypes_ids_and_lines() {
             .await;
         assert_eq!(got["chat"]["filed"], 436);
         // An address names a line by its number: the prototype's #427 chat
-        // gives the estimate in its third, and no hopeful date (D5).
+        // gives the estimate in its third, and no hopeful date (D6).
         let (_, got) = fx.call(Method::GET, &format!("{F}/t/427"), None).await;
         let third = got["lines"]
             .as_array()
@@ -654,7 +654,7 @@ async fn the_millwrights_ask_holds_a_logbook_entry_until_it_is_the_answer() {
 async fn an_epic_never_goes_into_the_current_release() {
     let fx = Fx::new();
     let refused = "Epic #415 goes to the next release or later: the current release takes bugs and chores only.";
-    // By the epic, or by one of its tickets, which moves it whole (D6).
+    // By the epic, or by one of its tickets, which moves it whole (D8).
     for pin in [json!({"epic": 415}), json!({"issue": 419})] {
         let (status, r) = fx
             .call(

@@ -159,7 +159,7 @@ test("chat: the draft card is the latest draft's, while it is open", () => {
   // Into an epic, only the ticked sub-tickets are filed.
   const into = chat(state({ cur: { cid: "c2", n: null, chat: C("c2", "Search", "wizard", null, { draft: "open" }), lines: [{ ...lines[1], draft: { ...d, epic: 430 } }], missing: false, loading: false, found: null } }), {}, NOW);
   assert.equal(into.lines[0].draft.file, "File 2 tickets");
-  // Each sub-ticket's What and Done when is drawn under its title (D9).
+  // Each sub-ticket's What and Done when is drawn under its title (D11).
   const told = { ...d, subs: [{ title: "a", body: "## What\n\nA box.\n\n## Done when\n\n- It finds.", on: true }, { title: "b", on: true }] };
   const shown = chat(state({ cur: { cid: "c2", n: null, chat: C("c2", "Search", "wizard", null, { draft: "open" }), lines: [{ ...lines[1], draft: told }], missing: false, loading: false, found: null } }), {}, NOW);
   const [a, b] = shown.lines[0].draft.subs;
@@ -238,7 +238,7 @@ test("board: a drop is read from the board as it is when let go", () => {
   // Let go where it is: no move.
   assert.equal(dropOf(x, "t3", { slot: "next", before: 2 }), null);
   assert.equal(dropOf(x, "t2", { slot: "next", before: 0 }), null);
-  // Frozen work moves too (D4).
+  // Frozen work moves too (D5).
   assert.deepEqual(dropOf(x, "e4", { slot: "backlog", before: 0 }), { pin: { issue: 4 }, to: "backlog", at: 0 });
   // Gone: no move.
   assert.equal(dropOf(x, "t9", { slot: "backlog", before: 0 }), null);
@@ -301,7 +301,7 @@ test("ticket: industry's presses in Obeya's words; frozen keeps its release, not
   assert.deepEqual(tv.releases.map((r) => r.label), ["0.8 (current)", "0.9 (next)", "0.10 (backlog)"]);
   // Pressed, it shows it is busy.
   assert.equal(ticket({ ...s, busy: { "act:431:retry": true } }, {}, NOW).actions[0].busy, true);
-  // Frozen: the band, and its release and moves still the person's (D4); no hold.
+  // Frozen: the band, and its release and moves still the person's (D5); no hold.
   const tf = ticket({ ...s, view: { ...view, issue: 440, frozen: true, stage: "build", actions: [{ kind: "hold", enabled: true }, { kind: "top", enabled: true }] }, cur: { ...s.cur, n: 440, chat: C("c1", "Footer", "ticket", 440) } }, {}, NOW);
   assert.deepEqual([tf.frozen, tf.release, tf.actions.map((a) => a.enabled)], ["built", "current", [false, true]]);
   // In an epic: it ships with the epic, and has no release of its own to choose.
@@ -416,13 +416,13 @@ test("presses under the box: an epic's own, none for a new ticket's chat", () =>
   // Behind another unit of its release, it can move to the front.
   const later = { ...releases, slots: releases.slots.map((x) => (x.slot === "next" ? { ...x, units: [x.units[1], x.units[0], x.units[2]] } : x)) };
   assert.equal(presses(epic({ releases: later })).front, 0);
-  // Being worked on, it moves too (D4): to the very front, before work under way.
+  // Being worked on, it moves too (D5): to the very front, before work under way.
   const busy = { ...releases, slots: releases.slots.map((x) => (x.slot === "next" ? { ...x, units: [x.units[1], { ...x.units[0], frozen: true }, x.units[2]] } : x)) };
   assert.deepEqual([presses(epic({ releases: busy })).release, presses(epic({ releases: busy })).front, presses(epic({ releases: busy })).frozen], ["next", 0, true]);
   assert.equal(presses(state({ cur: { cid: "c2", n: null, chat: C("c2", "New", "wizard", null), lines: [], missing: false, loading: false, found: null } })), null);
 });
 
-test("an epic never goes into the current release; a ticket on its own does (D6)", () => {
+test("an epic never goes into the current release; a ticket on its own does (D8)", () => {
   const epic = (more = {}) => state({ cur: { cid: "dk4m6de2h", n: 421, chat: C("dk4m6de2h", "Dark mode", "epic", 421), lines: [], missing: false, loading: false, found: null }, ...more });
   assert.deepEqual(presses(epic()).releases.map((/** @type {any} */ r) => r.slot), ["next", "backlog"]);
   // One already in current keeps it, to move within it or out.
@@ -441,7 +441,7 @@ test("an epic never goes into the current release; a ticket on its own does (D6)
   assert.equal(refuses(inCur, "e421", "current"), false);
 });
 
-test("an epic's Ask for a plan: its tickets not started, and why the others are left out (D7)", () => {
+test("an epic's Ask for a plan: its tickets not started, and why the others are left out (D9)", () => {
   const of = (/** @type {any[]} */ ts) => (/** @type {number} */ k) => ts.find((t) => t.n === k) || null;
   const parts = [T(1, "a", "queue"), T(2, "b", "queue", { hold: { reason: "x" } }), T(3, "c", "queue", { frozen: true }), T(4, "d", "build"), T(5, "e", "ship"), T(6, "f", "ship"), T(7, "g", "queue")];
   const p = planOf({ n: 9, parts: [7, 1, 2, 3, 4, 5, 6, 8] }, of(parts));
@@ -513,7 +513,7 @@ test("columns: a width within its bounds and the room left, and a box folded ont
   assert.equal(b.borderRadius, "200px");
 });
 
-test("the release presses: always there, off unless they can be made, Approve once prepared (D8)", () => {
+test("the release presses: always there, off unless they can be made, Approve once prepared (D10)", () => {
   const offer = (more = {}) => ({ version: "0.9.0", state: "none", prepare: { can: false, why: "4 tickets in 0.9 are still open." }, release: { can: false, why: "Prepare the release first." }, pull: null, changes: [], notes: null, uat: null, ...more });
   const prepared = offer({ version: "0.8.1", state: "prepared", prepare: { can: false, why: "A version bump waits to be released." }, release: { can: true, why: null },
     pull: { number: 480, url: "https://t.test/pull/480" }, notes: "Fixes since **0.8.0**.", uat: { url: "https://uat.test/", state: "serving" },

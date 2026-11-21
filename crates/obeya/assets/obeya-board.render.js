@@ -268,7 +268,7 @@ export const mount = viewOn((props, ctx, board) => {
         ? rel(x, col, u, "obeya-bc-rel obeya-bg-rel", "Release of epic #" + u.epic, true) : null}</summary><ol class="obeya-bg-list">${cards}</ol></details></li>`;
   }
   /**
-   * A release press on a column's head (D8): always there, off unless it can
+   * A release press on a column's head (D10): always there, off unless it can
    * be made, with why under it; once prepared, it opens Approve.
    * @param {any} p
    */

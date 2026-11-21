@@ -41,7 +41,7 @@ const ASK_OPTIONS: [&str; 2] = ["Merge as it is", "Wait for a fix"];
 const ASK_ACT: &str = "The millwright asked the factory to try again.";
 
 /// How long the sample's finished tickets took, planning and production, in
-/// seconds: the prototype's `PAST`, which its estimate goes by (D5).
+/// seconds: the prototype's `PAST`, which its estimate goes by (D6).
 const TOOK: [(u64, i64, i64); 6] = [
     (409, 1800, 6000),
     (410, 2100, 7800),
@@ -52,7 +52,7 @@ const TOOK: [(u64, i64, i64); 6] = [
 ];
 
 /// The seeded answer about #427: where it stands and the estimate, with no
-/// hopeful date (D5).
+/// hopeful date (D6).
 const SEEDED_427: &str = "#427 is being built: writing the code, at step 6 of 11. It cannot be paused or pulled from the production line until the work is done. Going by the last 6 finished tickets, it takes at least 5 hours more. It may take longer.";
 
 /// The prototype's sample news: when, which ticket, its state then.
@@ -205,7 +205,7 @@ fn refused_why(now: &str) -> &'static str {
 /// Industry's words for a factory that plans no releases.
 const NO_RELEASES: &str = "This factory plans no releases.";
 
-/// The release presses (D8), in industry's words (`milestones::offers`).
+/// The release presses (D10), in industry's words (`milestones::offers`).
 const WAITS: &str = "A version bump waits to be released.";
 const OTHER_WAITS: &str = "Another version bump waits to be released.";
 const PREPARE_FIRST: &str = "Prepare the release first.";
@@ -213,7 +213,7 @@ const PREPARE_FIRST: &str = "Prepare the release first.";
 const BUMP: u64 = 480;
 const BUMP_UAT: &str = "https://uat-480.acme.tehas/";
 /// What the sample's patch holds once prepared, by its tickets' kinds:
-/// current's own finished bug and chore, as a patch takes no features (D6).
+/// current's own finished bug and chore, as a patch takes no features (D8).
 const PATCH_CHANGES: [(u64, &str); 2] = [(406, "bug"), (407, "chore")];
 /// The sample patch's notes. Industry's bump writes none; the fixture does,
 /// so the page's Markdown for them is shown.
@@ -1161,14 +1161,14 @@ impl FixtureIndustry {
                     if members.is_empty() {
                         return reply(404, json!({"error": "There is nothing here by that name."}));
                     }
-                    // An epic never joins current (D6), as industry's
+                    // An epic never joins current (D8), as industry's
                     // `queue::release::place` refuses it.
                     let epic = s.items.get(&g).filter(|i| i.epic).map(|_| g);
                     let from = s.slot_of(members[0]).map(|k| RELEASES[k].0);
                     if let Some(why) = decide::epic_refused(epic, from, RELEASES[to].0) {
                         return reply(409, json!({"error": why}));
                     }
-                    // Frozen work moves too (D4), as industry takes it.
+                    // Frozen work moves too (D5), as industry takes it.
                     for l in &mut s.order {
                         l.retain(|m| !members.contains(m));
                     }
@@ -1598,7 +1598,7 @@ fn text_answer(n: u64, text: &str) -> String {
 /// When a sample draft is done, in the prototype's words.
 const DRAFT_DONE: &str = "Done when: it works the way you described.";
 
-/// A sample sub-ticket's text: what it is, and when it is done (D9).
+/// A sample sub-ticket's text: what it is, and when it is done (D11).
 fn sub_body(title: &str) -> String {
     format!(
         "## What\n\n{title}.\n\n## Done when\n\n- It can be tried on its own, and what was built before it still works."
@@ -1613,7 +1613,7 @@ fn subs_json(titles: &[String]) -> Vec<Value> {
 }
 
 /// A sample rule, as the prototype's: a new chat's first words that ask for
-/// something to be built are drafted at once (D9). The words after a colon,
+/// something to be built are drafted at once (D11). The words after a colon,
 /// split at commas and "and", are its parts: two or more make an epic of
 /// them, at most ten, and one stays one ticket. With no colon it stays one
 /// ticket, and a fix is a problem, never split. The real helper judges the
@@ -1818,7 +1818,7 @@ impl FixtureModel {
         }
         // Sample rules, as the prototype's, for a ticket's chat (not an
         // epic's). While its own work goes on, a question is answered from
-        // where it stands and a change asked for is kept for later (D5).
+        // where it stands and a change asked for is kept for later (D6).
         let ticket_chat = !wizard && !system.contains("This chat is about epic #");
         if ticket_chat && let Some(n) = about {
             if system.contains(" It is frozen while it is being") {

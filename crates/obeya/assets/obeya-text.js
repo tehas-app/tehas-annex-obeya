@@ -106,7 +106,7 @@ export function repoName(url) {
   try { const p = new URL(url || "").pathname.split("/").filter(Boolean); return p.length >= 2 ? p[1] : null; } catch { return null; }
 }
 
-/** What the current release takes, said where an epic is held over it (D6). */
+/** What the current release takes, said where an epic is held over it (D8). */
 export const PATCHES_ONLY = "The current release takes bugs and chores only.";
 
 /**
@@ -122,7 +122,7 @@ export function leftOut(c) {
 }
 
 /**
- * An epic's Ask for a plan (D7): its tickets not started, in the epic's
+ * An epic's Ask for a plan (D9): its tickets not started, in the epic's
  * order, and why the others are left out. Not started is in line, not
  * frozen, not held and not finished. A ticket that cannot be read is left
  * out and said so, never guessed. `why` says why there is nothing to ask.

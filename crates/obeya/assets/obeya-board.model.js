@@ -31,7 +31,7 @@ export function landing(from, slot, before) {
 /**
  * Whether the column `slot` refuses the unit of pin key `key`: an epic
  * never goes into the current release, which takes patches only, unless it
- * is there already and moves within it (D6).
+ * is there already and moves within it (D8).
  * @param {any} x the board's model @param {string} key @param {string} slot
  */
 export function refuses(x, key, slot) {
@@ -43,7 +43,7 @@ export function refuses(x, key, slot) {
 /**
  * What letting go of a lifted unit asks for, read from the board as it is
  * at the drop: the move, or null when the unit is let go where it is, is
- * gone, a plan is shown, or the column refuses it. Frozen work moves too (D4). The unit is found by its pin's key.
+ * gone, a plan is shown, or the column refuses it. Frozen work moves too (D5). The unit is found by its pin's key.
  * @param {any} x the board's model @param {string} key
  * @param {{ slot: string, before: number }} aim the column it was let go on and the unit it went before
  * @returns {{ pin: any, to: string, at: number } | null}
@@ -59,7 +59,7 @@ export function dropOf(x, key, aim) {
   return null;
 }
 
-/** An industry before the release presses sends none (D8). */
+/** An industry before the release presses sends none (D10). */
 export const NO_PRESSES = "This factory cannot make releases from here yet.";
 /** Presses that do not read are off, never on. */
 export const PRESSES_UNREAD = "The release presses cannot be read now.";
@@ -86,7 +86,7 @@ export function soundOffer(o) {
 const web = (u) => { try { return typeof u === "string" && /^https?:$/.test(new URL(u).protocol) ? u : null; } catch { return null; } };
 
 /**
- * A release press on Milestones (D8): "minor" on next's head, "patch" on
+ * A release press on Milestones (D10): "minor" on next's head, "patch" on
  * current's. Always there; on only when it can be prepared now, or, once
  * prepared, to open what Approve shows. `rel` is the board's `release`,
  * undefined from an industry before the presses, null when it did not read.
@@ -158,7 +158,7 @@ export function model(s) {
         cards: tickets.filter((t) => t.stage !== "ship").map((t) => ({ ...t, rank: ++rank })) };
     }).filter((u) => u.cards.length);
     const all = units.flatMap((u) => u.cards).concat(done);
-    // An epic's release is never current unless it is there (D6).
+    // An epic's release is never current unless it is there (D8).
     return { slot, title: title(slot), open: rank, segs: segs(all).map(([c, n]) => [c, n]), units, done, epicReleases: slot === "current" ? releases : releases.filter((r) => r.slot !== "current") };
   });
   return {
@@ -167,7 +167,7 @@ export function model(s) {
     planning: !!s.busy.plan, applying: !!s.busy.apply, preview: !!plan, autoTitle: AUTO_TITLE,
     moved: plan ? plan.moved : 0, urgent: plan ? plan.urgent : 0, plan: plan && plan.moved ? autoSays(plan.urgent) : "Nothing would move.",
     releases,
-    // The release presses on the heads of next and current (D8).
+    // The release presses on the heads of next and current (D10).
     presses: { next: pressOf(r.release, "minor", !!s.busy["release:minor"]), current: pressOf(r.release, "patch", !!s.busy["release:patch"]) },
   };
 }

@@ -250,7 +250,7 @@ async fn factory(
             }
             r
         }
-        // The two presses of a release (D8), as the person: neither merges
+        // The two presses of a release (D10), as the person: neither merges
         // on its own.
         (&Method::POST, ["releases", step @ ("prepare" | "release")]) => {
             let kind = body["kind"].as_str().unwrap_or("");
@@ -276,7 +276,7 @@ async fn factory(
             if !matches!(to, "current" | "next" | "backlog") || !body["pin"].is_object() {
                 return bad("A move names a ticket or an epic and a release.");
             }
-            // Frozen work is the person's to move too (D4): industry keeps
+            // Frozen work is the person's to move too (D5): industry keeps
             // its work going wherever it is put.
             let mut ask = json!({"pin": body["pin"], "to": to});
             // No place given is the end of the release, as industry takes it.
@@ -405,7 +405,7 @@ async fn pass(
     }
 }
 
-/// The release presses as the page may read them (D8): one that does not
+/// The release presses as the page may read them (D10): one that does not
 /// read is null, so both are off, and each reason is in Obeya's words.
 fn presses_plain(body: &mut Value) {
     answers::release_presses(body);

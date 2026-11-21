@@ -444,7 +444,7 @@ impl App {
             (&Method::POST, ["fixture", "reset"]) if self.fixture.is_some() => {
                 // `{"releases": "none"}`: a factory that plans no releases;
                 // `{"presses": "none"}`: an industry before the release
-                // presses (D8).
+                // presses (D10).
                 let b = serde_json::from_slice::<Value>(&raw).unwrap_or(Value::Null);
                 self.reset(b["releases"] == "none", b["presses"] != "none")
                     .await;

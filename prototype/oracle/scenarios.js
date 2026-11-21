@@ -238,7 +238,7 @@ scenario("a point agreed in the chat is added to the ticket's text by a press", 
   check("and no press is offered", !p.all(".obeya-choice").some((b) => b.textContent.includes("Add to the ticket")));
 });
 
-// ---- Frozen work: answered at once, never paused (D5) ----
+// ---- Frozen work: answered at once, never paused (D6) ----
 
 const answerText = (m) => (m ? (m.querySelector(".obeya-md") || m).textContent.trim() : "");
 
@@ -288,7 +288,7 @@ scenario("the seeded answer about #427 gives no hopeful date", async (p, check) 
   check("and no day or two", !p.byText(".obeya-say.obeya-bot .obeya-msg", "day or two"));
 });
 
-// ---- A change to what a ticket does (D5) ----
+// ---- A change to what a ticket does (D6) ----
 
 scenario("a ticket's chat answers what the ticket does, from its text", async (p, check) => {
   await p.goto("/t/443");
@@ -1003,7 +1003,7 @@ scenario("Hold asks why in a dialog", async (p, check) => {
 });
 
 scenario("frozen work is the person's to move and prioritize; its hold stays off", async (p, check) => {
-  // On the board a frozen card lifts and moves as any other (D4). A board
+  // On the board a frozen card lifts and moves as any other (D5). A board
   // drawn again during the hold, as when other news comes, ends it; then
   // it is held once more.
   await p.drawn();
@@ -1156,7 +1156,7 @@ scenario("an epic's Ask for a plan asks for each of its tickets not started", as
     && !pressNames(row()).includes("Hold"));
 });
 
-// ---- The release presses (D8) ----
+// ---- The release presses (D10) ----
 
 const relPress = (p, slot) => col(p, slot)?.querySelector(".obeya-rel-press");
 const relWhy = (p, slot) => col(p, slot)?.querySelector(".obeya-ms-release-why");

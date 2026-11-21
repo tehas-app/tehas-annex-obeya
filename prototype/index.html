@@ -845,7 +845,7 @@ dialog.obeya-sheet.obeya-wide { width: calc(100vw - 32px); max-width: none; heig
 .obeya-bg-head > span:not(.obeya-bg-count):not(.obeya-epic-id) { font-size: 11px; color: var(--text-faint); }
 .obeya-bg-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
 .obeya-board-empty { padding: 18px; border: 1.5px dashed var(--line); border-radius: 12px; text-align: center; font-size: 13px; color: var(--text-faint); }
-/* Why an epic held over current has nowhere to land there (D6). */
+/* Why an epic held over current has nowhere to land there (D8). */
 .obeya-board-why { margin: 0 4px 10px; padding: 8px 12px; border: 1.5px dashed var(--line); border-radius: 12px; font-size: 13px; color: var(--text-quiet); }
 .obeya-board-why[hidden] { display: none; }
 .obeya-board-none { padding: 18px; font-size: 14px; color: var(--text-faint); }
@@ -873,7 +873,7 @@ dialog.obeya-sheet.obeya-wide { width: calc(100vw - 32px); max-width: none; heig
 .obeya-live-tag { display: inline-flex; align-items: center; gap: 6px; padding: 1px 9px 1px 7px; border-radius: 99px; background: var(--accent); color: var(--text-cool); font-size: 12px; font-weight: 700; }
 .obeya-live-tag i { width: 7px; height: 7px; border-radius: 50%; background: var(--good); box-shadow: 0 0 0 3px color-mix(in srgb, var(--good) 25%, transparent); }
 .obeya-lt-word { font-weight: 500; }
-/* The release presses on the heads of next and current, and Approve (D8). */
+/* The release presses on the heads of next and current, and Approve (D10). */
 .obeya-ms-release { display: grid; justify-items: start; gap: 4px; margin: 0 4px 12px; }
 .obeya-btn.obeya-rel-press:disabled { opacity: 0.55; cursor: default; }
 .obeya-ms-release-why { margin: 0; font-size: 12px; line-height: 1.4; color: var(--text-faint); }
@@ -1976,7 +1976,7 @@ function drawPresses() {
 // one order: Prioritize and the safe, common presses first (Hold, Move to
 // the front), its release, the preview and the pull request, then the
 // decisive ones. A frozen ticket is still the person's to move; only its
-// hold stays off (D4). Gives the line that says which epic it ships with,
+// hold stays off (D5). Gives the line that says which epic it ships with,
 // which the chat puts in its head and the view keeps among the presses.
 function ticketActions(n, c, row, inSheet) {
   const st = TICKETS[n][1];
@@ -2068,7 +2068,7 @@ function askHold(n, c) {
   confirmDlg.showModal();
   why.focus();
 }
-// An epic's Ask for a plan (D7): its tickets not started, in the epic's
+// An epic's Ask for a plan (D9): its tickets not started, in the epic's
 // order, and why the others are left out. Not started is in line, not
 // frozen, not held and not finished. One that cannot be read is left out
 // and said so.
@@ -2095,7 +2095,7 @@ function planSaid(n, asked, left, refused) {
     left ? left + "." : "", ...refused.map((r) => "#" + r.n + " was refused: " + r.why)].filter(Boolean).join(" ");
 }
 // An epic's own presses: Prioritize, the front of its release and its
-// release. An epic being worked on moves too; its work goes on (D4).
+// release. An epic being worked on moves too; its work goes on (D5).
 function epicActions(t, c, row) {
   const members = (t.parts || []).filter((k) => relIndex(k) >= 0);
   if (!members.length) return;
@@ -2106,7 +2106,7 @@ function epicActions(t, c, row) {
   pb.innerHTML = PRIO; pb.append("Prioritize");
   pb.addEventListener("click", () => prioritize(t.n, true));
   row.append(pb);
-  // Ask for a plan asks for one for each ticket of the epic not started (D7).
+  // Ask for a plan asks for one for each ticket of the epic not started (D9).
   const plan = planOf(t);
   const ab = el("button", "obeya-btn", "Ask for a plan"); ab.type = "button";
   if (plan.why) { ab.disabled = true; ab.title = plan.why; }
@@ -2256,11 +2256,11 @@ function splitOf(text, bug) {
   return [short + ", a first version", "Help text and friendly empty states", "Checks that show it works"];
 }
 const shortTitle = (text) => text.length > 60 ? text.slice(0, 57) + "..." : text;
-// A sample sub-ticket's text: what it is, and when it is done (D9).
+// A sample sub-ticket's text: what it is, and when it is done (D11).
 const subBody = (title) => "## What\n\n" + title + ".\n\n## Done when\n\n- It can be tried on its own, and what was built before it still works.";
 const subsOf = (titles) => titles.map((title) => ({ title, body: subBody(title), on: true }));
 // A sample rule, as the fixture's: a new chat's first words that ask for
-// something to be built are drafted at once (D9). The words after a colon,
+// something to be built are drafted at once (D11). The words after a colon,
 // split at commas and "and", are its parts: two or more make an epic of
 // them, at most ten, and one stays one ticket. With no colon it stays one
 // ticket, and a fix is a problem, never split. The real helper judges the
@@ -2897,7 +2897,7 @@ function offerText(c, text) {
   }], ["Not now", (l) => { me(l, c); think((c) => bot("<p>It stays as it is.</p>", c)); }]], true, c);
 }
 
-// ---- Frozen work: where it is, how long (D5) ----
+// ---- Frozen work: where it is, how long (D6) ----
 // A copy of decide::estimate: at least N whole hours, never under 3, from
 // the upper quartile of up to ten finished tickets' planning plus
 // production time, less what has run, or the share of steps left if more.
@@ -3668,7 +3668,7 @@ function placed(n, ri, group) {
 }
 function moveTicket(n, ri, before) {
   const group = groupMembers(n), [inEpic] = epicOf(n);
-  // As industry refuses it (D6).
+  // As industry refuses it (D8).
   if (inEpic && !epicTakes(ri, relIndex(n))) return toast("Epic #" + inEpic.n + " goes to the next release or later: the current release takes bugs and chores only.");
   if (before != null && group.includes(+before)) return;
   for (const k of group) { const r = relIndex(k); if (r >= 0) ORDER[r].splice(ORDER[r].indexOf(k), 1); }
@@ -3735,7 +3735,7 @@ function drawBoard() {
       const [ep] = epicOf(u.ns[0]);
       if (!ep) { list.append(...cards); return; }
       const g = el("li", "obeya-board-group");
-      // Frozen work moves too (D4): its work goes on where it is put.
+      // Frozen work moves too (D5): its work goes on where it is put.
       if (!proposal) {
         // Held by its head, the whole epic drags; a card in it drags itself.
         const ownG = (t) => !t.closest(".obeya-board-card") && t.closest(".obeya-board-group") === g;
@@ -3757,7 +3757,7 @@ function drawBoard() {
       gh.append(epicId(ep.n), el("b", null, ep.title), el("span", null, "ships as one" + (fin ? " \u00b7 " + fin + " of " + all + " finished" : "")), el("span", "obeya-bg-count", u.ns.length + (u.ns.length === 1 ? " ticket" : " tickets")));
       if (!proposal) {
         const es = el("select", "obeya-bc-rel obeya-bg-rel"); es.setAttribute("aria-label", "Release of epic #" + ep.n);
-        // An epic never goes into current, which takes patches only, unless it is there (D6).
+        // An epic never goes into current, which takes patches only, unless it is there (D8).
         RELEASES.forEach(({ name }, k) => { if (!epicTakes(k, ri)) return; const o = el("option", null, name.split(" ")[0]); o.value = k; o.selected = k === ri; es.append(o); });
         es.addEventListener("click", (e) => { e.stopPropagation(); e.preventDefault(); });
         es.addEventListener("mousedown", (e) => e.stopPropagation());
@@ -3819,11 +3819,11 @@ const clearDrop = () => {
   for (const w of sheet.querySelectorAll(".obeya-board-why")) w.hidden = true;
 };
 // The current release takes patches only: an epic never goes there, unless
-// it is there already and moves within it or out (D6).
+// it is there already and moves within it or out (D8).
 const PATCHES_ONLY = "The current release takes bugs and chores only.";
 const epicTakes = (k, from) => k !== 0 || from === 0;
 
-// ---- The release presses (D8) ----
+// ---- The release presses (D10) ----
 // A minor on next's head, a patch on current's: always there, off unless
 // industry says it can be made now, with why under it. A release takes two
 // presses, both the person's and each asked first: Prepare opens the
@@ -3838,7 +3838,7 @@ const PRESSES_UNREAD = "The release presses cannot be read now.";
 const REL = { pending: null, patches: 0, busy: null };
 const BUMP = { number: 480, url: "https://example.com/acme/acme-web/pull/480" }, BUMP_UAT = "https://uat-480.acme.tehas/";
 // What the sample's patch holds once prepared: current's own finished bug
-// and chore, as a patch takes no features (D6).
+// and chore, as a patch takes no features (D8).
 const PATCH_CHANGES = [[406, "bug"], [407, "chore"]];
 const PATCH_NOTES = "Fixes merged since **0.8.0**.";
 const relVersion = (kind) => kind === "patch" ? RELEASES[0].name.split(" ")[0] + "." + (REL.patches + 1) : RELEASES[1].name.split(" ")[0] + ".0";
@@ -4319,7 +4319,7 @@ $("obeya-compose").addEventListener("submit", (e) => {
   const t = current.topic;
   if (t && !t.epic && isFrozen(t.n)) {
     // While the work goes on, a question is answered from where it stands;
-    // anything else is kept for when the work is done, and said so (D5).
+    // anything else is kept for when the work is done, and said so (D6).
     const m = meRich(text, files);
     if (asks(text)) return think((c) => bot(progressReply(t.n), c));
     keep(current, text, m);

@@ -624,7 +624,7 @@ for (const vp of VIEWPORTS) {
     await ctx.close();
   }
 
-  // Frozen work and a change to a ticket's text (D5), on a first load of a
+  // Frozen work and a change to a ticket's text (D6), on a first load of a
   // fresh world: the box asks how it goes, and the change card draws, its
   // Change it starting a request in the box.
   if (vp.width >= 700) {
@@ -649,7 +649,7 @@ for (const vp of VIEWPORTS) {
     await ctx.close();
   }
 
-  // The release presses (D8): Prepare asks first, then Approve opens its
+  // The release presses (D10): Prepare asks first, then Approve opens its
   // dialog over the board, whole within the screen, and its UAT preview
   // frames within the page's policy.
   {

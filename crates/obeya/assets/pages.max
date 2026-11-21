@@ -179,7 +179,7 @@
 # time, the click after a hold is swallowed until it comes, and a mouse let
 # go outside the window ends the hold. The total by 3057 bytes of script,
 # the board by 3057, and the island board by 3057.
-# Raised again, for the owner to confirm, for decision D4: one order for
+# Raised again, for the owner to confirm, for decision D5: one order for
 # the actions, the safe and common ones first, in one line with "More
 # actions" for those that do not fit (obeya-fit.js, which the first view
 # draws with the chat's presses); Hold asking why in a dialog; frozen work
@@ -188,7 +188,7 @@
 # script and 1102 of style, the total by 6942 and 2020; the presses (acts)
 # by 1310 for the hold's dialog, the logbook by 2341 and the preview by 379
 # for the scaled preview it shares, and the island log by 1361.
-# Raised again, for the owner to confirm, for decision D5: a frozen
+# Raised again, for the owner to confirm, for decision D6: a frozen
 # ticket's chat answers at once and says it cannot be paused, and a change
 # to what a ticket does is shown first, line by line, and made by a press.
 # The first view by 731 bytes of script and 13 of style (the chat draws the
@@ -196,7 +196,7 @@
 # total by 4412 and 1328; the change card is a new line, loaded on first
 # use (obeya-edit.render.js, its model and its stylesheet), and the island
 # composer by 19 for its placeholder.
-# Raised again, for the owner to confirm, for decisions D6 and D7: an
+# Raised again, for the owner to confirm, for decisions D8 and D9: an
 # epic's release never offers current, and the board's current column
 # refuses an epic held over it and says why; an epic's Ask for a plan asks
 # for each of its tickets not started, with the words that say how many
@@ -204,7 +204,7 @@
 # loads). The first view by 3113 bytes of script, the total by 5562 and
 # 274 of style; the presses (acts) by 1086, the board by 1537, and the
 # island board by 1325.
-# Raised again, for the owner to confirm, for decision D8: the release
+# Raised again, for the owner to confirm, for decision D10: the release
 # presses on the heads of next and current, read and checked from the
 # board's answer (off, with why, unless industry says they can be made),
 # Prepare and Approve asking first, and the Approve dialog with the
@@ -212,12 +212,12 @@
 # first view does not grow. The total by 9553 bytes of script and 1380 of
 # style; the presses (acts) by 4349 for the dialogs, the board by 6584
 # with its styles, and the island board by 5204.
-# Raised again, for the owner to confirm, for decision D9: the draft card
+# Raised again, for the owner to confirm, for decision D11: the draft card
 # shows each sub-ticket's What and Done when, folded under its title. The
 # first view by 39 bytes of script, the total by 176 of script and 343 of
 # style, the draft card by 480 with its styles.
-# Raised again, for the owner to confirm, for the review of D6 to D9 on top
-# of D5: the island chat by 479, for D5's frozen and change work and D7's
+# Raised again, for the owner to confirm, for the review of D8 to D11 on top
+# of D6: the island chat by 479, for D6's frozen and change work and D9's
 # plan words in one bundle; Approve and its question kept busy while a
 # release runs, held and unreadable parts of an epic said, and the lifted
 # card's release shown as chosen. The first view by 143 bytes of script,

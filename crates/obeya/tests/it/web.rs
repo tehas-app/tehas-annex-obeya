@@ -664,7 +664,7 @@ async fn a_frozen_ticket_is_not_held_and_its_comments_wait() {
     assert_eq!(r.status, 409);
     assert!(r.body["error"].as_str().unwrap().contains("frozen"));
     assert!(w.industry.calls("/obeya/f/acme/ticket/440/act").is_empty());
-    // Its place is still the person's to choose (D4): the move goes to industry.
+    // Its place is still the person's to choose (D5): the move goes to industry.
     w.call(
         Method::POST,
         &format!("{F}/releases/move"),
@@ -697,7 +697,7 @@ async fn a_frozen_ticket_is_not_held_and_its_comments_wait() {
     w.app.settled().await;
     let got = chat(&w, &c, &cid).await;
     let lines = got["lines"].as_array().unwrap();
-    // A turn runs at once (D5): the helper keeps the change for later.
+    // A turn runs at once (D6): the helper keeps the change for later.
     assert_eq!(lines[1]["queued"], "waiting");
     assert_eq!(lines[2]["who"], "helper");
     assert!(
