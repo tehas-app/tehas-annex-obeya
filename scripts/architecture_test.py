@@ -217,10 +217,15 @@ class Standard(unittest.TestCase):
         code, _ = self.breaking("# the architecture method\n\nv2").run()
         self.assertEqual(code, 1)
 
-    def test_another_value_is_refused(self):
+    def test_a_later_standard_needs_a_later_script(self):
         code, out = self.breaking("v3").run()
         self.assertEqual(code, 2)
-        self.assertIn("'v3' is not a coding standard", out)
+        self.assertIn("coding standard v3 is newer than this script", out)
+
+    def test_another_value_is_refused(self):
+        code, out = self.breaking("strict").run()
+        self.assertEqual(code, 2)
+        self.assertIn("'strict' is not a coding standard", out)
 
     def test_an_empty_file_is_refused(self):
         code, out = self.breaking("# nothing").run()

@@ -33,7 +33,9 @@ the check's `comment` prefix are skipped.
 
 The repository says which coding standard it follows in
 `.tehas/coding-standard`, one line: `v1` (the code as it was, before its
-first refactoring runs) or `v2` (the architecture method). The checks are
+first refactoring runs) or `v2` (the architecture method as the wiki page defines it; a
+later standard, v3 or more, comes with the version of this script that
+enforces it, and this one refuses it). The checks are
 enforced only at `v2`. At `v1`, or with no such file, the test says it is
 skipped and passes; `--force` runs it anyway, to see the counts while the
 refactoring runs. Any other value is refused.
@@ -301,6 +303,9 @@ def standard(root):
     for line in text.splitlines():
         line = line.strip()
         if line and not line.startswith("#"):
+            if re.fullmatch(r"v[1-9][0-9]*", line) and line not in STANDARDS:
+                raise ConfigError(f"{STANDARD_FILE}: coding standard {line} is newer than this script, "
+                                  f"which knows {', '.join(sorted(STANDARDS))}; take the architecture.py that defines {line}")
             if line not in STANDARDS:
                 raise ConfigError(f"{STANDARD_FILE}: {line!r} is not a coding standard; write one of {', '.join(sorted(STANDARDS))}")
             return line
