@@ -54,27 +54,28 @@ pub fn own_events(login: &str, chats: &[Chat]) -> Vec<Value> {
                 _ => ("Obeya".to_owned(), "note"),
             };
             e.insert("text".into(), json!(l.text));
-            if let Some(files) = l.data["files"].as_array() {
+            let data = l.typed();
+            if let Some(files) = &data.files {
                 // A file by its name and size only, never its body.
                 let named: Vec<Value> = files
                     .iter()
-                    .map(|f| json!({"name": f["name"], "size": f["size"]}))
+                    .map(|f| json!({"name": f.name, "size": f.size}))
                     .collect();
                 e.insert("files".into(), json!(named));
             }
-            if let Some(items) = l.data["choices"]["items"].as_array() {
-                let labels: Vec<&str> = items.iter().filter_map(|i| i["label"].as_str()).collect();
+            if let Some(c) = &data.choices {
+                let labels: Vec<&str> = c.items.iter().map(|i| i.label.as_str()).collect();
                 e.insert("offered".into(), json!(labels));
-                let chosen = l.data["choices"]["chosen"].as_str().and_then(|id| {
-                    items
+                let chosen = c.chosen.as_ref().and_then(|id| {
+                    c.items
                         .iter()
-                        .find(|i| i["id"] == json!(id))
-                        .and_then(|i| i["label"].as_str())
+                        .find(|i| &i.id == id)
+                        .map(|i| i.label.as_str())
                 });
                 e.insert("chosen".into(), json!(chosen));
             }
-            if let Some(s) = l.data["status"].as_object() {
-                e.insert("status".into(), Value::Object(s.clone()));
+            if let Some(s) = &data.status {
+                e.insert("status".into(), json!(s));
             }
             events.push((l.at, event(l.at, &who, kind, e)));
         }

@@ -1374,14 +1374,22 @@ fn catch_up(app: &Arc<App>, factory: &str, at: (&str, &Person, &str)) {
 pub(super) fn preview_up(app: &Arc<App>, factory: &str, n: u64, link: &decide::TryIt) {
     let title = app.ticket(factory, n).map(|t| t.title).unwrap_or_default();
     for (login, p, cid, direct) in chats_about(app, factory, n) {
-        let lines: Vec<Value> = p
+        let lines: Vec<crate::store::Status> = p
             .lines(&cid)
             .unwrap_or_default()
             .into_iter()
             .filter(|l| l.who == "status")
-            .map(|l| l.data)
+            .filter_map(|l| l.typed().status)
             .collect();
-        if !decide::tell_try(link, &decide::told_since_ready(&lines, n)) {
+        let told: Vec<decide::Told> = lines
+            .iter()
+            .map(|s| decide::Told {
+                n: s.n,
+                url: s.try_it.as_ref().map(|t| t.url.as_str()),
+                preview_up: s.preview_up == Some(true),
+            })
+            .collect();
+        if !decide::tell_try(link, &decide::told_since_ready(&told, n)) {
             continue;
         }
         let review = decide::stage("in_review");

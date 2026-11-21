@@ -115,7 +115,8 @@ fn the_events_are_merged_oldest_first_with_their_time_and_who() {
             "helper",
             "Answer it here.",
             json!({"choices": {"offer": false, "chosen": "c2", "items": [
-                 {"id": "c1", "label": "Per account"}, {"id": "c2", "label": "Per address"}]}}),
+                 {"id": "c1", "label": "Per account", "enabled": true, "why": null, "action": {"kind": "reply"}},
+                 {"id": "c2", "label": "Per address", "enabled": true, "why": null, "action": {"kind": "reply"}}]}}),
         ),
         line(
             3,

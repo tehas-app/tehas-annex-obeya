@@ -201,42 +201,38 @@ fn a_preview_is_told_when_it_comes_up_on_a_ready_ticket() {
 
 #[test]
 fn each_address_is_told_once_while_the_ticket_stays_ready() {
-    let a = link("https://uat-470.acme.tehas/");
-    let b = link("https://uat-471.acme.tehas/");
-    let stage = |n: u64, to: &str, url: Option<&str>| {
-        let mut s = json!({"status": {"n": n, "from": "build", "to": to}});
-        if let Some(u) = url {
-            s["status"]["try"] = json!({"url": u, "host": "h"});
-        }
-        s
+    const A: &str = "https://uat-470.acme.tehas/";
+    const B: &str = "https://uat-471.acme.tehas/";
+    let (a, b) = (link(A), link(B));
+    let stage = |n: u64, url: Option<&'static str>| decide::Told {
+        n,
+        url,
+        preview_up: false,
     };
-    let up = |n: u64, url: &str| json!({"status": {"n": n, "from": "review", "to": "review", "previewUp": true, "try": {"url": url, "host": "h"}}});
+    let up = |n: u64, url: &'static str| decide::Told {
+        n,
+        url: Some(url),
+        preview_up: true,
+    };
     // Told when it became ready, with the link: a refreshed preview at the
     // same address is not told again; a new pull request's is.
-    let lines = vec![
-        stage(440, "review", Some(&a.url)),
-        json!({"queued": "waiting"}),
-    ];
+    let lines = vec![stage(440, Some(A))];
     let told = decide::told_since_ready(&lines, 440);
     assert_eq!(told, std::slice::from_ref(&a.url));
     assert!(!decide::tell_try(&a, &told));
     assert!(decide::tell_try(&b, &told));
     // Became ready with no preview, then it came up: told once.
-    let mut lines = vec![stage(440, "review", None)];
+    let mut lines = vec![stage(440, None)];
     assert!(decide::tell_try(&a, &decide::told_since_ready(&lines, 440)));
-    lines.push(up(440, &a.url));
-    lines.push(up(427, &b.url));
+    lines.push(up(440, A));
+    lines.push(up(427, B));
     assert!(!decide::tell_try(
         &a,
         &decide::told_since_ready(&lines, 440)
     ));
     assert!(decide::tell_try(&b, &decide::told_since_ready(&lines, 440)));
     // Left the ready stage and came back: told again.
-    let lines = vec![
-        stage(440, "review", Some(&a.url)),
-        stage(440, "build", None),
-        stage(440, "review", None),
-    ];
+    let lines = vec![stage(440, Some(A)), stage(440, None), stage(440, None)];
     assert!(decide::tell_try(&a, &decide::told_since_ready(&lines, 440)));
     assert!(decide::told_since_ready(&[], 440).is_empty());
 }
