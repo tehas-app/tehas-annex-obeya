@@ -274,7 +274,7 @@ export const mount = viewOn((props, ctx, board) => {
    */
   const release = (p) => html`<div class="obeya-ms-release"><button class=${"obeya-btn obeya-rel-press" + (p.approve ? " obeya-primary" : "")} type="button" disabled=${!p.on}
     title=${p.why || null} aria-busy=${p.busy ? "true" : null} onClick=${press(() => (p.approve ? emit("approve", p.approve) : emit("prepare", { kind: p.kind, name: p.name, version: p.version })))}>${p.busy
-      ? (p.approve ? "Releasing…" : "Preparing…") : p.label}</button>${p.why ? html`<p class="obeya-ms-release-why">${p.why}</p>` : null}</div>`;
+      ? (p.approve ? "Releasing…" : "Preparing…") : p.label}</button>${p.why ? html`<p class="obeya-ms-release-why">${p.why}</p>` : null}${p.roll ? html`<p class="obeya-ms-roll">${p.roll}</p>` : null}</div>`;
   /** @param {any} x @param {any} col @param {number} ci */
   function column(x, col, ci) {
     const units = col.units.map((/** @type {any} */ u, /** @type {number} */ ui) => {
