@@ -1663,11 +1663,11 @@ scenario("a turn a plugin shapes shows the whole text of every press, with the p
   await askChange(p, "Change it so the page also says when they asked");
   const edit = await p.one(".obeya-edit .obeya-edit-head");
   check("the change card's head says what shaped it", !!edit && edit.textContent === "Proposed change to #443 · not changed yet · Shaped with Spec interview");
-  // The millwright's question: an answer posts words in one press, so none is offered.
+  // The millwright's question: an answer is one of its own choices, word for word.
   await p.goto("/t/418", "plugin");
-  const asked = await p.find(".obeya-say.obeya-bot .obeya-msg", "#418");
-  check("#418's opening offers no answer, and says why", answerText(asked) === "Answering #418 would post the answer on the ticket in one press, without saying it was shaped with Spec interview, so it is not offered here. Answer it from the actions under the box."
-    && !p.all(".obeya-choice").some((b) => /Per account|Per internet address/.test(b.textContent)));
+  await p.find(".obeya-say.obeya-bot .obeya-msg", "Rate limits need one decision");
+  const offered = await p.until(() => { const l = p.all(".obeya-choice").map((b) => b.textContent.trim()); return l.includes("Per internet address") ? l : null; });
+  check("#418's opening offers its question's exact choices", !!offered && offered.includes("Per account") && offered.includes("Per internet address"));
 });
 
 scenario("a draft a plugin shaped is filed from its card, where its whole text shows", async (p, check) => {

@@ -1807,20 +1807,13 @@ pub fn shaping(skills: &[crate::answers::Skill], cap: usize) -> Shaping {
 /// What the logbook says in place of an answer a plugin shaped.
 pub const SHAPED_STAYS: &str = "(An answer shaped by a plugin stays in the chat.)";
 
-/// Why a press that posts words on ticket `n` (a hold's reason, an answer)
-/// is not offered in a turn shaped with `labels`: it posts them in one
-/// press, with no label to say what shaped them.
-pub fn shaped_refused(n: u64, kind: &str, labels: &[String]) -> String {
-    let with = labels.join(", ");
-    if kind == "hold" {
-        format!(
-            "Holding #{n} would post its reason on the ticket in one press, without saying it was shaped with {with}, so it is not offered here. Hold it from the actions under the box, with a reason of your own."
-        )
-    } else {
-        format!(
-            "Answering #{n} would post the answer on the ticket in one press, without saying it was shaped with {with}, so it is not offered here. Answer it from the actions under the box."
-        )
-    }
+/// Why a hold on ticket `n` is not offered in a turn shaped with `labels`:
+/// it posts its reason in one press, with no label to say what shaped it.
+pub fn shaped_refused(n: u64, labels: &[String]) -> String {
+    format!(
+        "Holding #{n} would post its reason on the ticket in one press, without saying it was shaped with {}, so it is not offered here. Hold it from the actions under the box, with a reason of your own.",
+        labels.join(", ")
+    )
 }
 
 // ------------------------------------------------ a change to the text

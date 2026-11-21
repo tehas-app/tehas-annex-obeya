@@ -450,9 +450,10 @@ async fn propose_press(ctx: &Ctx<'_>, left: &mut Left, args: &Value) -> Value {
             "work in progress is never pulled from the production line, so it is not offered a move",
         );
     }
-    // D14: these post words in one press, with no whole view of them first.
-    if ctx.shaping.shaped() && matches!(kind, "hold" | "answer") {
-        return refused(&decide::shaped_refused(n, kind, &ctx.shaping.labels));
+    // D14: a hold posts its reason in one press, with no label to say what
+    // shaped it.
+    if ctx.shaping.shaped() && kind == "hold" {
+        return refused(&decide::shaped_refused(n, &ctx.shaping.labels));
     }
     let mut action = json!({"kind": kind});
     if kind == "hold" {
@@ -473,17 +474,32 @@ async fn propose_press(ctx: &Ctx<'_>, left: &mut Left, args: &Value) -> Value {
         action["choice"] = json!(c);
     }
     // Checked against what the ticket allows now, when it can be read.
-    let (mut enabled, mut why) = (true, None);
-    if let Some(session) = &ctx.session
-        && let Ok(a) = crate::industry::get(
+    let view = match &ctx.session {
+        Some(session) => crate::industry::get(
             &*ctx.app.industry,
             session,
             ctx.factory,
             &format!("ticket/{n}"),
         )
         .await
-        && a.ok()
-        && let Some(rule) = a.body["actions"]
+        .ok()
+        .filter(|a| a.ok())
+        .map(|a| a.body),
+        None => None,
+    };
+    // An answer posts the question's own words, never the helper's: one of
+    // its choices word for word, read now, or none.
+    if kind == "answer" {
+        let asked = view
+            .as_ref()
+            .and_then(|v| crate::answers::read::<crate::answers::Question>(&v["question"]));
+        if !asked.is_some_and(|q| choice.is_some_and(|c| q.choices.iter().any(|x| x == c))) {
+            return refused("give one of the question's choices word for word");
+        }
+    }
+    let (mut enabled, mut why) = (true, None);
+    if let Some(v) = &view
+        && let Some(rule) = v["actions"]
             .as_array()
             .and_then(|l| l.iter().find(|x| x["kind"] == json!(kind)))
     {

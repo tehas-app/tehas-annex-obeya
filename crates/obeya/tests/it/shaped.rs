@@ -187,26 +187,86 @@ async fn a_shaped_point_for_the_text_is_shown_whole_with_the_label() {
 }
 
 #[tokio::test]
-async fn a_shaped_turn_offers_no_hold_and_no_answer() {
-    for (args, why) in [
-        (
+async fn a_shaped_turn_offers_no_hold() {
+    let (w, c) = shaped().await;
+    let why = decide::shaped_refused(457, &["Spec interview".to_owned()]);
+    assert_eq!(
+        why,
+        "Holding #457 would post its reason on the ticket in one press, without saying it was shaped with Spec interview, so it is not offered here. Hold it from the actions under the box, with a reason of your own."
+    );
+    w.model.push(calls(
+        "",
+        &[(
+            "propose_press",
             json!({"number": 457, "kind": "hold", "reason": "Wait for the copy"}),
-            "Holding #457 would post its reason on the ticket in one press, without saying it was shaped with Spec interview, so it is not offered here. Hold it from the actions under the box, with a reason of your own.",
-        ),
-        (
-            json!({"number": 457, "kind": "answer", "choice": "Merge as it is"}),
-            "Answering #457 would post the answer on the ticket in one press, without saying it was shaped with Spec interview, so it is not offered here. Answer it from the actions under the box.",
-        ),
-    ] {
-        let (w, c) = shaped().await;
-        w.model.push(calls("", &[("propose_press", args)]));
-        w.model.says(why);
-        let (_, got) = open(&w, &c, 457).await;
-        assert_eq!(first_tool_result(&w), json!({"error": why}));
-        let line = &got["lines"][0];
-        assert_eq!(line["text"], why);
-        assert!(line.get("choices").is_none() && line.get("press").is_none());
-    }
+        )],
+    ));
+    w.model.says(&why);
+    let (_, got) = open(&w, &c, 457).await;
+    assert_eq!(first_tool_result(&w), json!({"error": why}));
+    let line = &got["lines"][0];
+    assert_eq!(line["text"], why);
+    assert!(line.get("choices").is_none() && line.get("press").is_none());
+}
+
+#[tokio::test]
+async fn a_shaped_turn_offers_an_answer_only_word_for_word_from_the_question() {
+    let (w, c) = shaped().await;
+    let mut v = crate::common::view(457, "question", "Waiting on an answer", json!([]));
+    v["question"] = json!({"choices": ["Merge as it is", "Wait for a fix"], "why": null});
+    w.industry
+        .set(Method::GET, "/obeya/f/acme/ticket/457", 200, v.clone());
+    w.industry
+        .set(Method::POST, "/obeya/f/acme/ticket/457/act", 200, v);
+    w.model.push(calls(
+        "",
+        &[
+            (
+                "propose_press",
+                json!({"number": 457, "kind": "answer", "choice": "Merge it as it is"}),
+            ),
+            (
+                "propose_press",
+                json!({"number": 457, "kind": "answer", "choice": "Merge as it is"}),
+            ),
+        ],
+    ));
+    w.model.says("Merge it, or wait?");
+    let (cid, got) = open(&w, &c, 457).await;
+    let asked = w.model.asked.lock().unwrap().clone();
+    let results: Vec<Value> = asked[1]
+        .iter()
+        .filter(|m| m["role"] == "tool")
+        .map(|m| serde_json::from_str(m["content"].as_str().unwrap()).unwrap())
+        .collect();
+    assert_eq!(
+        results[0],
+        json!({"error": "give one of the question's choices word for word"})
+    );
+    assert_eq!(results[1]["proposed"], true);
+    let line = &got["lines"][0];
+    let labels: Vec<&str> = line["choices"]["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|i| i["label"].as_str().unwrap())
+        .collect();
+    assert_eq!(labels, ["Merge as it is", "Not now"]);
+    let r = w
+        .call(
+            Method::POST,
+            &format!("{F}/chats/{cid}/choose"),
+            Some(json!({"seq": line["seq"], "choice": "c1", "version": got["chat"]["version"]})),
+            Some(&c),
+        )
+        .await;
+    assert_eq!(r.status, 202, "{}", r.text);
+    w.app.settled().await;
+    let act = w.industry.calls("/obeya/f/acme/ticket/457/act");
+    assert_eq!(
+        act[0].body,
+        Some(json!({"kind": "answer", "choice": "Merge as it is"}))
+    );
 }
 
 #[tokio::test]
@@ -306,10 +366,6 @@ async fn a_chat_once_shaped_stays_shaped_when_its_skills_cannot_be_read() {
                 "propose_press",
                 json!({"number": 457, "kind": "hold", "reason": "Wait"}),
             ),
-            (
-                "propose_press",
-                json!({"number": 457, "kind": "answer", "choice": "Merge as it is"}),
-            ),
         ],
     ));
     w.model.says("See [the guide](https://x.test/g).");
@@ -328,10 +384,7 @@ async fn a_chat_once_shaped_stays_shaped_when_its_skills_cannot_be_read() {
         .collect();
     assert_eq!(
         errors,
-        [
-            decide::shaped_refused(457, "hold", &["Spec interview".to_owned()]),
-            decide::shaped_refused(457, "answer", &["Spec interview".to_owned()]),
-        ]
+        [decide::shaped_refused(457, &["Spec interview".to_owned()])]
     );
     let lines = w
         .call(Method::GET, &format!("{F}/chats/{cid}"), None, Some(&c))

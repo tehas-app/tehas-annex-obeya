@@ -955,10 +955,13 @@ as not found, and the dialog says the ticket is not open here.
     ticket", with the label.
   - A change to the text (`propose_change`): its card's head has the
     label; the whole text was shown already.
-  - A hold (`propose_press` with a reason) and an answer to the
-    millwright's question post words in one press with no whole view:
-    refused. The helper is told why, and the person gets no button; the
-    actions under the box still hold and answer.
+  - A hold (`propose_press` with a reason) posts its reason in one press,
+    with no label to say what shaped it: refused. The helper is told why,
+    and the person gets no button; the actions under the box still hold.
+  - An answer to the millwright's question is offered, in any turn, only
+    when it is one of the question's choices word for word, as read just
+    then, so it posts the question's own words; any other is refused, and
+    the helper is told to give one of them.
   - The helper's answer: its links are shown as the text written, never
     live, in the chat and on its draft. A choice it offered is shaped too
     once the person presses it.
