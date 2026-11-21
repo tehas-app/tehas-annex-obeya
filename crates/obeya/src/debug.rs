@@ -54,7 +54,7 @@ pub fn own_events(login: &str, chats: &[Chat]) -> Vec<Value> {
                 _ => ("Obeya".to_owned(), "note"),
             };
             e.insert("text".into(), json!(l.text));
-            let data = l.typed();
+            let data = &l.data;
             if let Some(files) = &data.files {
                 // A file by its name and size only, never its body.
                 let named: Vec<Value> = files

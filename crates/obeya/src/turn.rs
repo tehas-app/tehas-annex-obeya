@@ -12,7 +12,7 @@ use serde_json::{Value, json};
 
 use crate::decide;
 use crate::gateway::Failure;
-use crate::store::{Action, Choice, Choices, EditState, LineData, Press};
+use crate::store::{Action, Choice, Choices, EditState, LineData, Press, Speaker};
 use crate::tools::{self, Ctx, Left, Offer};
 use crate::web::App;
 
@@ -66,12 +66,12 @@ pub fn failed_data() -> LineData {
 /// Marks every turn a restart cut short as failed, with the line a failed
 /// turn leaves, so no chat stays busy. How many it marked.
 pub fn recover(stores: &crate::store::Stores, now: i64) -> Result<usize, String> {
-    let data = failed_data().value();
+    let data = failed_data();
     let mut n = 0;
     for (_, login) in stores.people() {
         n += stores
             .person(&login)?
-            .cut_turns(now, ("helper", FAILED, &data))?
+            .cut_turns(now, (Speaker::Helper, FAILED, &data))?
             .len();
     }
     Ok(n)
@@ -233,7 +233,7 @@ pub fn fit(value: &Value, room: usize) -> Option<Value> {
 }
 
 fn message_of(line: &crate::store::Line) -> Option<Value> {
-    let data = line.typed();
+    let data = &line.data;
     if data.failed {
         return None;
     }
@@ -317,11 +317,15 @@ pub async fn run(app: Arc<App>, login: String, factory: String, cid: String, mod
     let lines = p.lines(&cid).unwrap_or_default();
     // A chat once shaped stays shaped: its earlier lines and its draft may
     // hold a plugin's words, whatever this turn's skills read.
-    let draft = chat.draft_typed().and_then(|d| d.shaped).map(|s| s.labels);
+    let draft = chat
+        .draft
+        .as_ref()
+        .and_then(|d| d.shaped.as_ref())
+        .map(|s| s.labels.clone());
     shaping.keep(
         lines
             .iter()
-            .filter_map(|l| l.typed().shaped)
+            .filter_map(|l| l.data.shaped.clone())
             .chain(draft)
             .flatten(),
     );
@@ -454,11 +458,11 @@ async fn shaping(app: &App, session: Option<&str>, factory: &str) -> decide::Sha
 /// again cannot help, else the line that offers it.
 fn could_not(app: &App, login: &str, factory: &str, cid: &str, why: &str, retry: bool) {
     let (who, data) = if retry {
-        ("helper", failed_data())
+        (Speaker::Helper, failed_data())
     } else {
-        ("note", LineData::default())
+        (Speaker::Note, LineData::default())
     };
-    let _ = app.append(login, factory, cid, who, why, data.value());
+    let _ = app.append(login, factory, cid, who, why, data);
 }
 
 /// A new change to ticket `n`'s text, kept from line `before` on, replaces
@@ -468,13 +472,12 @@ fn replace_edits(app: &App, login: &str, factory: &str, cid: &str, n: u64, befor
         return;
     };
     for mut l in p.lines(cid).unwrap_or_default() {
-        let mut data = l.typed();
-        let Some(e) = data.edit.as_mut() else {
+        let seq = l.seq;
+        let Some(e) = l.data.edit.as_mut() else {
             continue;
         };
-        if l.seq < before && e.state == EditState::Open && e.n == n {
+        if seq < before && e.state == EditState::Open && e.n == n {
             e.state = EditState::Replaced;
-            l.data = data.value();
             app.update_line(login, factory, cid, &l);
         }
     }
@@ -572,9 +575,9 @@ fn write(
         could_not(app, login, factory, cid, FAILED, true);
         return false;
     }
-    let mut lines: Vec<(&str, &str, Value)> = Vec::new();
+    let mut lines: Vec<(Speaker, &str, LineData)> = Vec::new();
     if !text.trim().is_empty() || !items.is_empty() {
-        lines.push(("helper", &text, data.value()));
+        lines.push((Speaker::Helper, &text, data));
     }
     // A draft names a chat that has no name of its own yet.
     let title = left.drafted.as_ref().and_then(|d| {
@@ -591,10 +594,9 @@ fn write(
             draft: Some(d.clone()),
             ..LineData::default()
         };
-        lines.push(("helper", "", card.value()));
+        lines.push((Speaker::Helper, "", card));
     }
-    let drafted = left.drafted.as_ref().map(|d| json!(d));
-    let draft = drafted.as_ref().map(|d| (d, title.as_deref()));
+    let draft = left.drafted.as_ref().map(|d| (d, title.as_deref()));
     let Ok(kept) = app.append_all(login, factory, cid, &lines, draft) else {
         could_not(app, login, factory, cid, FAILED, true);
         return false;

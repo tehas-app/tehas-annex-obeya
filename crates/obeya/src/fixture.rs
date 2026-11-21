@@ -17,7 +17,7 @@ use crate::Fut;
 use crate::decide;
 use crate::gateway::{Answer, Call, Failure, Model};
 use crate::industry::{Answer as Reply, Down, Hint, Industry};
-use crate::store::{Action, Choice, Choices, Draft, Filed, LineData};
+use crate::store::{Action, Choice, Choices, Draft, Filed, LineData, Speaker};
 use crate::web::App;
 
 pub const FACTORY: &str = "acme-web";
@@ -2957,23 +2957,24 @@ pub fn seed(app: &Arc<App>, first: bool) -> Result<(), String> {
     let world = app.fixture().cloned().ok_or("not a fixture")?;
     let title = |n: u64| world.title(n).unwrap_or_default();
 
-    let line = |cid: &str, at: i64, who: &str, text: &str, data: LineData| -> Result<(), String> {
-        let (l, _) = p.append(cid, at, who, text, data.value())?;
-        if who != "status" {
-            app.memory.add(
-                LOGIN,
-                &crate::memory::Doc {
-                    factory: FACTORY.to_owned(),
-                    cid: cid.to_owned(),
-                    seq: l.seq,
-                    at,
-                    who: who.to_owned(),
-                    text: text.to_owned(),
-                },
-            )?;
-        }
-        Ok(())
-    };
+    let line =
+        |cid: &str, at: i64, who: Speaker, text: &str, data: LineData| -> Result<(), String> {
+            let (l, _) = p.append(cid, at, who, text, data)?;
+            if who != Speaker::Status {
+                app.memory.add(
+                    LOGIN,
+                    &crate::memory::Doc {
+                        factory: FACTORY.to_owned(),
+                        cid: cid.to_owned(),
+                        seq: l.seq,
+                        at,
+                        who: who.as_str().to_owned(),
+                        text: text.to_owned(),
+                    },
+                )?;
+            }
+            Ok(())
+        };
     // The prototype's chat ids, so an address to one holds across resets.
     let chat = |cid: &str, kind: &str, ticket: Option<u64>, t: Option<String>| {
         crate::web::make_chat_for_seed(app, LOGIN, FACTORY, cid, kind, ticket, t)
@@ -2989,11 +2990,11 @@ pub fn seed(app: &Arc<App>, first: bool) -> Result<(), String> {
     ] {
         let c = chat(cid, "wizard", None, Some(t.to_owned()))?;
         if ask {
-            line(&c.cid, h(hours), "person", t, LineData::default())?;
+            line(&c.cid, h(hours), Speaker::Person, t, LineData::default())?;
             line(
                 &c.cid,
                 h(hours),
-                "helper",
+                Speaker::Helper,
                 "Not yet. It can be written up as an idea for the team.",
                 LineData::default(),
             )?;
@@ -3001,17 +3002,23 @@ pub fn seed(app: &Arc<App>, first: bool) -> Result<(), String> {
             line(
                 &c.cid,
                 h(hours),
-                "person",
+                Speaker::Person,
                 "Start a new ticket",
                 LineData::default(),
             )?;
-            line(&c.cid, h(hours), "helper", ask_kind, LineData::default())?;
+            line(
+                &c.cid,
+                h(hours),
+                Speaker::Helper,
+                ask_kind,
+                LineData::default(),
+            )?;
         }
         if let Some(n) = filed {
             line(
                 &c.cid,
                 h(hours),
-                "note",
+                Speaker::Note,
                 &format!("@{LOGIN} filed #{n}"),
                 LineData::default(),
             )?;
@@ -3030,7 +3037,7 @@ pub fn seed(app: &Arc<App>, first: bool) -> Result<(), String> {
     line(
         &c.cid,
         at,
-        "person",
+        Speaker::Person,
         "Start a new ticket",
         LineData::default(),
     )?;
@@ -3038,19 +3045,25 @@ pub fn seed(app: &Arc<App>, first: bool) -> Result<(), String> {
         Choice::new(0, idea, Action::Reply),
         Choice::new(1, "Something isn't working", Action::Reply),
     ];
-    line(&c.cid, at, "helper", ask_kind, asked(items, Some("c1")))?;
-    line(&c.cid, at, "person", idea, LineData::default())?;
     line(
         &c.cid,
         at,
-        "person",
+        Speaker::Helper,
+        ask_kind,
+        asked(items, Some("c1")),
+    )?;
+    line(&c.cid, at, Speaker::Person, idea, LineData::default())?;
+    line(
+        &c.cid,
+        at,
+        Speaker::Person,
         "A short email every Friday with what merged that week",
         LineData::default(),
     )?;
     line(
         &c.cid,
         at,
-        "note",
+        Speaker::Note,
         &format!("@{LOGIN} filed #436"),
         LineData::default(),
     )?;
@@ -3067,7 +3080,7 @@ pub fn seed(app: &Arc<App>, first: bool) -> Result<(), String> {
         }),
         shaped: None,
     };
-    p.set_draft(&c.cid, Some(&json!(d)))?;
+    p.set_draft(&c.cid, Some(&d))?;
     p.set_filed(&c.cid, 436)?;
     app.stores.watch(LOGIN, FACTORY, 436, &c.cid)?;
 
@@ -3076,21 +3089,21 @@ pub fn seed(app: &Arc<App>, first: bool) -> Result<(), String> {
     line(
         &c.cid,
         h(26),
-        "helper",
+        Speaker::Helper,
         &format!("**{}** has three pieces: #422, #423 and #424.", title(421)),
         LineData::default(),
     )?;
     line(
         &c.cid,
         h(26),
-        "person",
+        Speaker::Person,
         "Is dark mode ready for 0.9?",
         LineData::default(),
     )?;
     line(
         &c.cid,
         h(26),
-        "helper",
+        Speaker::Helper,
         "Two of three pieces are finished; the last is in review. It is on track for 0.9.",
         LineData::default(),
     )?;
@@ -3103,18 +3116,24 @@ pub fn seed(app: &Arc<App>, first: bool) -> Result<(), String> {
     line(
         &c.cid,
         h(22),
-        "helper",
+        Speaker::Helper,
         &format!("**#427** {} is being built.", title(427)),
         LineData::default(),
     )?;
     line(
         &c.cid,
         h(22),
-        "person",
+        Speaker::Person,
         "Will #427 be ready this week?",
         LineData::default(),
     )?;
-    line(&c.cid, h(22), "helper", SEEDED_427, LineData::default())?;
+    line(
+        &c.cid,
+        h(22),
+        Speaker::Helper,
+        SEEDED_427,
+        LineData::default(),
+    )?;
     app.stores.watch(LOGIN, FACTORY, 427, &c.cid)?;
     p.set_pinned(&c.cid, Some(now - 1))?;
 
@@ -3128,16 +3147,16 @@ pub fn seed(app: &Arc<App>, first: bool) -> Result<(), String> {
     line(
         &c.cid,
         at,
-        "person",
+        Speaker::Person,
         "Start a new ticket",
         LineData::default(),
     )?;
-    line(&c.cid, at, "helper", ask_kind, LineData::default())?;
-    line(&c.cid, at, "person", idea, LineData::default())?;
+    line(&c.cid, at, Speaker::Helper, ask_kind, LineData::default())?;
+    line(&c.cid, at, Speaker::Person, idea, LineData::default())?;
     line(
         &c.cid,
         at,
-        "person",
+        Speaker::Person,
         "A search box in the top bar that finds tickets by words in them",
         LineData::default(),
     )?;
@@ -3148,7 +3167,7 @@ pub fn seed(app: &Arc<App>, first: bool) -> Result<(), String> {
     line(
         &c.cid,
         at,
-        "helper",
+        Speaker::Helper,
         "This looks related to **Search across tickets and chats** (#430). Add it there?",
         asked(items, None),
     )?;
@@ -3206,9 +3225,9 @@ pub fn seed(app: &Arc<App>, first: bool) -> Result<(), String> {
     app.stores.person(OTHER)?.append(
         &c.cid,
         h(5),
-        "person",
+        Speaker::Person,
         OTHER_SAID,
-        LineData::default().value(),
+        LineData::default(),
     )?;
     Ok(())
 }

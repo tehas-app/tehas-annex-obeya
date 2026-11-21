@@ -11,7 +11,7 @@ use std::collections::BTreeSet;
 use serde_json::{Value, json};
 
 use crate::decide::{self, Stage, Ticket};
-use crate::store::{Act, Action, Adds, Draft, Edit, EditState, Pin, Queued, Shaped, Sub};
+use crate::store::{Act, Action, Adds, Draft, Edit, EditState, Pin, Queued, Shaped, Speaker, Sub};
 use crate::web::App;
 
 /// The most proposals one turn makes.
@@ -475,7 +475,7 @@ fn person_said(ctx: &Ctx<'_>) -> Vec<String> {
         .and_then(|p| p.lines(ctx.cid).ok())
         .unwrap_or_default()
         .into_iter()
-        .filter(|l| l.who == "person")
+        .filter(|l| l.who == Speaker::Person)
         .map(|l| l.text)
         .collect()
 }
@@ -872,13 +872,11 @@ fn keep_for_later(ctx: &Ctx<'_>) -> Value {
         return refused(ONLY);
     };
     let lines = p.lines(ctx.cid).unwrap_or_default();
-    let Some(mut l) = lines.into_iter().rev().find(|l| l.who == "person") else {
+    let Some(mut l) = lines.into_iter().rev().find(|l| l.who == Speaker::Person) else {
         return refused("there is nothing to keep");
     };
-    let mut data = l.typed();
-    if data.queued != Some(Queued::Waiting) {
-        data.queued = Some(Queued::Waiting);
-        l.data = data.value();
+    if l.data.queued != Some(Queued::Waiting) {
+        l.data.queued = Some(Queued::Waiting);
         ctx.app.update_line(ctx.login, ctx.factory, ctx.cid, &l);
     }
     json!({"kept": true, "say": decide::kept_said(t.n, &t.kind)})

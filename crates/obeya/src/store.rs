@@ -234,7 +234,7 @@ pub struct Chat {
     /// `wizard`, `ticket` or `epic`.
     pub kind: String,
     pub ticket: Option<u64>,
-    pub draft: Option<Value>,
+    pub draft: Option<Draft>,
     pub kept: bool,
     pub filed: Option<u64>,
     pub pinned_at: Option<i64>,
@@ -248,7 +248,7 @@ impl Chat {
     pub fn draft_state(&self) -> &'static str {
         match &self.draft {
             None => "none",
-            Some(d) if !d["filed"].is_null() => "filed",
+            Some(d) if d.filed.is_some() => "filed",
             Some(_) if self.kept => "kept",
             Some(_) => "open",
         }
@@ -258,40 +258,34 @@ impl Chat {
     /// parent of their own: `filed` is then the epic, and the chat is about
     /// it.
     pub fn joined(&self) -> bool {
-        self.draft.as_ref().is_some_and(|d| {
-            let f = &d["filed"];
-            !f["number"].is_null()
-                && f["number"] == d["epic"]
-                && f["subs"].as_array().is_some_and(|s| !s.is_empty())
-        })
-    }
-
-    /// The draft as its type; one that does not read is none.
-    pub fn draft_typed(&self) -> Option<Draft> {
-        self.draft
-            .as_ref()
-            .and_then(|d| serde_json::from_value(d.clone()).ok())
+        self.draft.as_ref().is_some_and(Draft::joined)
     }
 }
 
-/// One line of a chat.
+/// One line of a chat. It serialises as the page reads it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Line {
     pub seq: u64,
     pub at: i64,
-    /// `person`, `helper`, `note` or `status`.
-    pub who: String,
+    pub who: Speaker,
     pub text: String,
     /// Files, choices, a press, a draft, a status change, a queued mark.
-    pub data: Value,
+    pub data: LineData,
+}
+
+impl Serialize for Line {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        self.page().serialize(s)
+    }
 }
 
 impl Line {
-    /// The line as the page reads it. A choice's action stays here.
-    pub fn json(&self) -> Value {
+    /// The line as the page reads it: its data's fields beside its own,
+    /// as stored. A choice's action and Obeya's own marks stay here.
+    fn page(&self) -> Value {
         let mut v = json!({"seq": self.seq, "at": self.at, "who": self.who, "text": self.text});
-        if let Value::Object(fields) = &self.data {
-            for (k, field) in fields {
+        if let Value::Object(fields) = self.data.value() {
+            for (k, field) in &fields {
                 if k == "choices" {
                     let mut c = field.clone();
                     if let Some(items) = c["items"].as_array_mut() {
@@ -312,16 +306,10 @@ impl Line {
 
     /// The helper's choices in it, not yet chosen and not an offer.
     pub fn open_question(&self) -> bool {
-        let c = &self.data["choices"];
-        c.is_object() && c["chosen"].is_null() && c["offer"] != json!(true)
-    }
-
-    /// The line's data as its type.
-    pub fn typed(&self) -> LineData {
-        match &self.data {
-            Value::Object(map) => LineData::of(map.clone()),
-            _ => LineData::default(),
-        }
+        self.data
+            .choices
+            .as_ref()
+            .is_some_and(|c| c.chosen.is_none() && !c.offer)
     }
 }
 
@@ -346,7 +334,6 @@ impl Speaker {
         }
     }
 
-    #[cfg_attr(not(test), allow(dead_code))]
     fn of(word: &str) -> Option<Speaker> {
         Some(match word {
             "person" => Speaker::Person,
@@ -416,17 +403,25 @@ fn is_false(b: &bool) -> bool {
 
 impl LineData {
     /// Stored data read: as its type, or, when it does not read so, kept
-    /// whole as it was, with no field read from it.
-    fn of(map: Map<String, Value>) -> LineData {
+    /// whole as it was, with no field read from it. Data that is not a JSON
+    /// object reads as none, as unreadable data always has.
+    fn of(stored: Option<&str>) -> LineData {
+        let Some(Ok(Value::Object(map))) = stored.map(serde_json::from_str) else {
+            return LineData::default();
+        };
         serde_json::from_value(Value::Object(map.clone())).unwrap_or_else(|_| LineData {
             rest: Rest(map),
             ..LineData::default()
         })
     }
 
-    /// The data as stored.
-    pub fn value(&self) -> Value {
+    fn value(&self) -> Value {
         serde_json::to_value(self).unwrap_or_else(|_| json!({}))
+    }
+
+    /// The data as stored: none when there is none.
+    fn stored(&self) -> Option<String> {
+        (*self != LineData::default()).then(|| self.value().to_string())
     }
 }
 
@@ -960,14 +955,20 @@ const CHAT_COLUMNS: &str =
 
 fn line_of(r: &rusqlite::Row) -> rusqlite::Result<Line> {
     let data: Option<String> = r.get(4)?;
+    let who: String = r.get(2)?;
+    let who = Speaker::of(&who).ok_or_else(|| {
+        rusqlite::Error::FromSqlConversionFailure(
+            2,
+            rusqlite::types::Type::Text,
+            format!("no speaker {who:?}").into(),
+        )
+    })?;
     Ok(Line {
         seq: u64::try_from(r.get::<_, i64>(0)?).unwrap_or(0),
         at: r.get(1)?,
-        who: r.get(2)?,
+        who,
         text: r.get(3)?,
-        data: data
-            .and_then(|d| serde_json::from_str(&d).ok())
-            .unwrap_or_else(|| json!({})),
+        data: LineData::of(data.as_deref()),
     })
 }
 
@@ -1047,7 +1048,7 @@ impl Person {
                     c.title,
                     c.kind,
                     c.ticket.map(i),
-                    c.draft.as_ref().map(Value::to_string),
+                    c.draft.as_ref().map(|d| json!(d).to_string()),
                     c.filed.map(i),
                     c.pinned_at,
                     c.unread,
@@ -1087,9 +1088,9 @@ impl Person {
         &self,
         cid: &str,
         at: i64,
-        who: &str,
+        who: Speaker,
         text: &str,
-        data: Value,
+        data: LineData,
     ) -> Result<(Line, u32), String> {
         self.with(|db| {
             let tx = db.transaction()?;
@@ -1098,10 +1099,9 @@ impl Person {
                 [cid],
                 |r| r.get(0),
             )?;
-            let stored = (!data.as_object().is_none_or(Map::is_empty)).then(|| data.to_string());
             tx.execute(
                 "INSERT INTO lines (cid, seq, at, who, text, data) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-                params![cid, seq, at, who, text, stored],
+                params![cid, seq, at, who.as_str(), text, data.stored()],
             )?;
             tx.execute(
                 "UPDATE chats SET at = ?2, version = version + 1 WHERE cid = ?1",
@@ -1116,7 +1116,7 @@ impl Person {
                 Line {
                     seq: u64::try_from(seq).unwrap_or(0),
                     at,
-                    who: who.to_owned(),
+                    who,
                     text: text.to_owned(),
                     data,
                 },
@@ -1126,11 +1126,11 @@ impl Person {
     }
 
     /// A line's data replaced, and the chat's version up.
-    pub fn set_line_data(&self, cid: &str, seq: u64, data: &Value) -> Result<u32, String> {
+    pub fn set_line_data(&self, cid: &str, seq: u64, data: &LineData) -> Result<u32, String> {
         self.with(|db| {
             db.execute(
                 "UPDATE lines SET data = ?3 WHERE cid = ?1 AND seq = ?2",
-                params![cid, i(seq), data.to_string()],
+                params![cid, i(seq), data.value().to_string()],
             )?;
             db.execute(
                 "UPDATE chats SET version = version + 1 WHERE cid = ?1",
@@ -1149,8 +1149,8 @@ impl Person {
         &self,
         cid: &str,
         at: i64,
-        lines: &[(&str, &str, Value)],
-        draft: Option<(&Value, Option<&str>)>,
+        lines: &[(Speaker, &str, LineData)],
+        draft: Option<(&Draft, Option<&str>)>,
     ) -> Result<Vec<Line>, String> {
         self.with(|db| {
             let tx = db.transaction()?;
@@ -1162,16 +1162,14 @@ impl Person {
             let mut out = Vec::with_capacity(lines.len());
             for (who, text, data) in lines {
                 seq += 1;
-                let stored =
-                    (!data.as_object().is_none_or(Map::is_empty)).then(|| data.to_string());
                 tx.execute(
                     "INSERT INTO lines (cid, seq, at, who, text, data) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-                    params![cid, seq, at, who, text, stored],
+                    params![cid, seq, at, who.as_str(), text, data.stored()],
                 )?;
                 out.push(Line {
                     seq: u64::try_from(seq).unwrap_or(0),
                     at,
-                    who: (*who).to_owned(),
+                    who: *who,
                     text: (*text).to_owned(),
                     data: data.clone(),
                 });
@@ -1179,7 +1177,7 @@ impl Person {
             if let Some((d, title)) = draft {
                 tx.execute(
                     "UPDATE chats SET draft = ?2, kept = 0, title = COALESCE(?3, title) WHERE cid = ?1",
-                    params![cid, d.to_string(), title],
+                    params![cid, json!(d).to_string(), title],
                 )?;
             }
             let n = tx.execute(
@@ -1227,7 +1225,11 @@ impl Person {
 
     /// Ends every turn under way with one line `(who, text, data)` each,
     /// marked unread, in one transaction. The chats it ended.
-    pub fn cut_turns(&self, at: i64, line: (&str, &str, &Value)) -> Result<Vec<String>, String> {
+    pub fn cut_turns(
+        &self,
+        at: i64,
+        line: (Speaker, &str, &LineData),
+    ) -> Result<Vec<String>, String> {
         let (who, text, data) = line;
         self.with(|db| {
             let tx = db.transaction()?;
@@ -1240,7 +1242,7 @@ impl Person {
                 tx.execute(
                     "INSERT INTO lines (cid, seq, at, who, text, data) VALUES (?1,
                      (SELECT COALESCE(MAX(seq), 0) + 1 FROM lines WHERE cid = ?1), ?2, ?3, ?4, ?5)",
-                    params![cid, at, who, text, data.to_string()],
+                    params![cid, at, who.as_str(), text, data.value().to_string()],
                 )?;
                 tx.execute(
                     "UPDATE chats SET waiting = 0, unread = 'a reply', at = ?2,
@@ -1307,9 +1309,9 @@ impl Person {
                 .iter()
                 .map(|l| crate::decide::LineFacts {
                     seq: l.seq,
-                    who: &l.who,
-                    choices: l.data["choices"].is_object(),
-                    chosen: !l.data["choices"]["chosen"].is_null(),
+                    who: l.who.as_str(),
+                    choices: l.data.choices.is_some(),
+                    chosen: l.data.choices.as_ref().is_some_and(|c| c.chosen.is_some()),
                 })
                 .collect();
             let at = crate::decide::choice_now(&facts, seq);
@@ -1321,10 +1323,13 @@ impl Person {
             let Some(mut line) = lines.into_iter().find(|l| l.seq == seq) else {
                 return Ok(Err(Claim::Closed));
             };
-            line.data["choices"]["chosen"] = json!(choice);
+            let Some(choices) = line.data.choices.as_mut() else {
+                return Ok(Err(Claim::Closed));
+            };
+            choices.chosen = Some(choice.to_owned());
             tx.execute(
                 "UPDATE lines SET data = ?3 WHERE cid = ?1 AND seq = ?2",
-                params![cid, i(seq), line.data.to_string()],
+                params![cid, i(seq), line.data.value().to_string()],
             )?;
             tx.execute(
                 "UPDATE chats SET version = version + 1 WHERE cid = ?1",
@@ -1356,8 +1361,8 @@ impl Person {
         self.set(cid, "unread", &unread)
     }
 
-    pub fn set_draft(&self, cid: &str, draft: Option<&Value>) -> Result<u32, String> {
-        self.set(cid, "draft", &draft.map(Value::to_string))
+    pub fn set_draft(&self, cid: &str, draft: Option<&Draft>) -> Result<u32, String> {
+        self.set(cid, "draft", &draft.map(|d| json!(d).to_string()))
     }
 
     pub fn set_kept(&self, cid: &str, kept: bool) -> Result<u32, String> {
@@ -1682,11 +1687,8 @@ mod tests {
 
     /// A line's data as stored, read and written again.
     fn again(stored: &str) -> (LineData, String) {
-        let Ok(Value::Object(map)) = serde_json::from_str(stored) else {
-            panic!("not an object: {stored}");
-        };
-        let data = LineData::of(map);
-        let back = data.value().to_string();
+        let data = LineData::of(Some(stored));
+        let back = data.stored().unwrap_or_default();
         (data, back)
     }
 
@@ -1757,7 +1759,10 @@ mod tests {
             assert!(data.choices.is_none() && !data.failed);
             assert_eq!(back, odd);
         }
-        assert_eq!(LineData::default().value(), json!({}));
+        assert_eq!(LineData::default().stored(), None);
+        for unread in [None, Some("{"), Some("[1]"), Some("null")] {
+            assert_eq!(LineData::of(unread), LineData::default());
+        }
     }
 
     #[test]

@@ -17,7 +17,7 @@ use crate::decide;
 use crate::industry::{Down, Hint};
 use crate::store::{
     Act, Action, Choice, Choices, EditState, Internal, Line, LineData, Person, Pressed, Queued,
-    Status,
+    Speaker, Status,
 };
 use crate::tools::{self, NOT_SHARED};
 use crate::turn::{self, Mode};
@@ -52,7 +52,7 @@ fn helper(
             chosen: None,
         });
     }
-    let _ = app.append(login, factory, cid, "helper", text, data.value());
+    let _ = app.append(login, factory, cid, Speaker::Helper, text, data);
 }
 
 fn note(app: &App, login: &str, factory: &str, cid: &str, text: &str) {
@@ -60,9 +60,9 @@ fn note(app: &App, login: &str, factory: &str, cid: &str, text: &str) {
         login,
         factory,
         cid,
-        "note",
+        Speaker::Note,
         text,
-        LineData::default().value(),
+        LineData::default(),
     );
 }
 
@@ -70,8 +70,8 @@ fn note(app: &App, login: &str, factory: &str, cid: &str, text: &str) {
 /// ticket `n`: its kind, an answer's choice and when (ms).
 pub(crate) fn newest_press(lines: &[Line], n: u64) -> Option<(String, Option<String>, i64)> {
     lines.iter().rev().find_map(|l| {
-        let p = l.typed().pressed?;
-        (l.who == "note" && p.n == n).then_some((p.kind, p.choice, p.at))
+        let p = l.data.pressed.as_ref()?;
+        (l.who == Speaker::Note && p.n == n).then(|| (p.kind.clone(), p.choice.clone(), p.at))
     })
 }
 
@@ -80,7 +80,7 @@ fn mid_question(lines: &[Line]) -> bool {
     lines
         .iter()
         .rev()
-        .find(|l| l.who == "helper" && !l.text.trim().is_empty())
+        .find(|l| l.who == Speaker::Helper && !l.text.trim().is_empty())
         .is_some_and(|l| l.text.trim_end().ends_with('?'))
 }
 
@@ -445,19 +445,18 @@ fn tell_millwright_in(
         .lines(cid)
         .unwrap_or_default()
         .iter()
-        .filter_map(|l| l.typed().internal.map(|i| i.millwright))
+        .filter_map(|l| l.data.internal.as_ref().map(|i| i.millwright.clone()))
         .collect();
     for (key, text) in decide::millwright_news(view, &told) {
         let data = LineData {
             internal: Some(Internal { millwright: key }),
             ..LineData::default()
-        }
-        .value();
+        };
         let text = match n {
             Some(n) => format!("#{n}: {text}"),
             None => text,
         };
-        let _ = app.append(login, factory, cid, "note", &text, data);
+        let _ = app.append(login, factory, cid, Speaker::Note, &text, data);
     }
 }
 
@@ -741,7 +740,7 @@ fn pressed(
             chats.push(h.to_owned());
         }
         for c in chats {
-            let _ = app.append(&who.login, factory, &c, "note", said, data.value());
+            let _ = app.append(&who.login, factory, &c, Speaker::Note, said, data.clone());
             if let Some(w) = &waits {
                 note(app, &who.login, factory, &c, w);
             }
@@ -860,8 +859,7 @@ async fn change_text(
     cid: &str,
     line: &Line,
 ) -> Result<(), Response<Out>> {
-    let data = line.typed();
-    let Some(e) = &data.edit else {
+    let Some(e) = &line.data.edit else {
         return Err(error(StatusCode::CONFLICT, CLOSED));
     };
     let (n, title, body, base) = (e.n, &e.title, &e.body, &e.base);
@@ -870,11 +868,9 @@ async fn change_text(
     }
     let mark = |state: EditState| {
         let mut l = line.clone();
-        let mut d = data.clone();
-        if let Some(e) = d.edit.as_mut() {
+        if let Some(e) = l.data.edit.as_mut() {
             e.state = state;
         }
-        l.data = d.value();
         app.update_line(&who.login, factory, cid, &l);
     };
     // Whether the ticket is frozen is read, not guessed from an old list.
@@ -992,7 +988,7 @@ pub(super) fn choosable(
     let gone = || error(StatusCode::CONFLICT, CLOSED);
     let line = p.line(cid, seq).ok().flatten().ok_or_else(gone)?;
     let it = line
-        .typed()
+        .data
         .choices
         .and_then(|c| c.items.into_iter().find(|i| i.id == choice))
         .ok_or_else(gone)?;
@@ -1020,8 +1016,8 @@ pub(super) async fn choose(
         .person(login)
         .map_err(|_| error(StatusCode::BAD_GATEWAY, super::DOWN))?;
     let gone = || error(StatusCode::CONFLICT, CLOSED);
-    let data = line.typed();
-    let it = data
+    let it = line
+        .data
         .choices
         .as_ref()
         .and_then(|c| c.items.iter().find(|i| i.id == choice))
@@ -1113,9 +1109,9 @@ pub(super) async fn choose(
                     login,
                     factory,
                     other,
-                    "person",
+                    Speaker::Person,
                     &moved,
-                    LineData::default().value(),
+                    LineData::default(),
                 );
             }
             let app2 = Arc::clone(app);
@@ -1165,9 +1161,9 @@ pub(super) async fn choose(
                     login,
                     factory,
                     other,
-                    "person",
+                    Speaker::Person,
                     &text,
-                    LineData::default().value(),
+                    LineData::default(),
                 );
             }
             let _ = p.set_unread(other, Some("a message"));
@@ -1211,10 +1207,10 @@ pub(super) async fn choose(
         Action::Reply => {
             // A choice a shaped turn offered is its words: shaped too (D14).
             let said = LineData {
-                shaped: data.shaped.clone(),
+                shaped: line.data.shaped.clone(),
                 ..LineData::default()
             };
-            let _ = app.append(login, factory, cid, "person", &label, said.value());
+            let _ = app.append(login, factory, cid, Speaker::Person, &label, said);
             let app2 = Arc::clone(app);
             let (l, f, c) = (login.to_owned(), factory.to_owned(), cid.to_owned());
             let delay = app.delay();
@@ -1278,7 +1274,7 @@ fn tell_status(
         ..LineData::default()
     };
     if app
-        .append(login, factory, cid, "status", text, data.value())
+        .append(login, factory, cid, Speaker::Status, text, data)
         .is_err()
     {
         return false;
@@ -1373,16 +1369,14 @@ fn catch_up(app: &Arc<App>, factory: &str, at: (&str, &Person, &str)) {
         .lines(cid)
         .unwrap_or_default()
         .into_iter()
-        .filter(|l| l.typed().queued == Some(Queued::Waiting))
+        .filter(|l| l.data.queued == Some(Queued::Waiting))
         .collect();
     if kept.is_empty() {
         return;
     }
     let texts: Vec<String> = kept.iter().map(|l| l.text.clone()).collect();
     for mut l in kept {
-        let mut data = l.typed();
-        data.queued = Some(Queued::Answered);
-        l.data = data.value();
+        l.data.queued = Some(Queued::Answered);
         app.update_line(login, factory, cid, &l);
     }
     let app2 = Arc::clone(app);
@@ -1404,8 +1398,8 @@ pub(super) fn preview_up(app: &Arc<App>, factory: &str, n: u64, link: &decide::T
             .lines(&cid)
             .unwrap_or_default()
             .into_iter()
-            .filter(|l| l.who == "status")
-            .filter_map(|l| l.typed().status)
+            .filter(|l| l.who == Speaker::Status)
+            .filter_map(|l| l.data.status)
             .collect();
         let told: Vec<decide::Told> = lines
             .iter()

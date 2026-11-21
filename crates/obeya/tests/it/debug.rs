@@ -10,7 +10,7 @@ use obeya::answers::{self, Flow};
 use obeya::debug;
 use obeya::fixture::{self, FixtureIndustry, FixtureModel, World as Sample};
 use obeya::memory::LocalMemory;
-use obeya::store::{Line, Stores};
+use obeya::store::{Line, Speaker, Stores};
 use obeya::web::App;
 use serde_json::{Value, json};
 
@@ -62,13 +62,14 @@ fn ms(at: &str) -> i64 {
     base + (m * 60 + s) * 1000
 }
 
-fn line(seq: u64, at: &str, who: &str, text: &str, data: Value) -> Line {
+/// A line as the store reads it, its data as stored.
+fn line(seq: u64, at: &str, who: Speaker, text: &str, data: Value) -> Line {
     Line {
         seq,
         at: ms(at),
-        who: who.to_owned(),
+        who,
         text: text.to_owned(),
-        data,
+        data: serde_json::from_value(data).unwrap(),
     }
 }
 
@@ -105,14 +106,14 @@ fn the_events_are_merged_oldest_first_with_their_time_and_who() {
         line(
             1,
             "2026-11-20T10:04:30Z",
-            "person",
+            Speaker::Person,
             &format!("Is it answered? My token is {ghp}"),
             json!({"files": [{"id": "f1", "name": "shot.png", "kind": "image", "size": 1234, "data": "AAAA"}]}),
         ),
         line(
             2,
             "2026-11-20T10:05:30Z",
-            "helper",
+            Speaker::Helper,
             "Answer it here.",
             json!({"choices": {"offer": false, "chosen": "c2", "items": [
                  {"id": "c1", "label": "Per account", "enabled": true, "why": null, "action": {"kind": "reply"}},
@@ -121,9 +122,9 @@ fn the_events_are_merged_oldest_first_with_their_time_and_who() {
         line(
             3,
             "2026-11-20T10:06:00Z",
-            "note",
+            Speaker::Note,
             "@janit answered Per address on #431",
-            json!({"pressed": {"n": 431}}),
+            json!({"pressed": {"n": 431, "kind": "answer", "choice": "Per address", "at": 1}}),
         ),
     ];
     let records = vec![

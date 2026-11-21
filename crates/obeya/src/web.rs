@@ -30,7 +30,7 @@ use crate::industry::{Down, Industry};
 use crate::live::Hub;
 use crate::memory::{Hit, Memory};
 use crate::session::{Sessions, Standing};
-use crate::store::{Chat, Line, Stores};
+use crate::store::{Chat, Draft, Line, LineData, Speaker, Stores};
 use crate::{Secret, assets, bridge, fixture};
 
 pub type Out = BoxBody<Bytes, Infallible>;
@@ -991,9 +991,9 @@ impl App {
         login: &str,
         factory: &str,
         cid: &str,
-        who: &str,
+        who: Speaker,
         text: &str,
-        data: Value,
+        data: LineData,
     ) -> Result<Line, String> {
         let p = self.stores.person(login)?;
         let (line, _) = p.append(cid, self.now(), who, text, data)?;
@@ -1009,8 +1009,8 @@ impl App {
         login: &str,
         factory: &str,
         cid: &str,
-        lines: &[(&str, &str, Value)],
-        draft: Option<(&Value, Option<&str>)>,
+        lines: &[(Speaker, &str, LineData)],
+        draft: Option<(&Draft, Option<&str>)>,
     ) -> Result<Vec<Line>, String> {
         let p = self.stores.person(login)?;
         let kept = p.append_all(cid, self.now(), lines, draft)?;
@@ -1023,13 +1023,13 @@ impl App {
 
     /// A kept line remembered for search and sent to the person's pages.
     fn kept(&self, login: &str, factory: &str, cid: &str, line: &Line) {
-        if line.who != "status" {
+        if line.who != Speaker::Status {
             let doc = crate::memory::Doc {
                 factory: factory.to_owned(),
                 cid: cid.to_owned(),
                 seq: line.seq,
                 at: line.at,
-                who: line.who.clone(),
+                who: line.who.as_str().to_owned(),
                 text: line.text.clone(),
             };
             if let Err(e) = self.memory.add(login, &doc) {
@@ -1042,7 +1042,7 @@ impl App {
         self.hub.to_person(
             login,
             factory,
-            json!({"kind": "line", "cid": cid, "line": line.json()}),
+            json!({"kind": "line", "cid": cid, "line": line}),
         );
     }
 
@@ -1061,7 +1061,7 @@ impl App {
         self.hub.to_person(
             login,
             factory,
-            json!({"kind": "line", "cid": cid, "line": line.json()}),
+            json!({"kind": "line", "cid": cid, "line": line}),
         );
         self.send_chat(login, factory, cid);
     }
@@ -1184,7 +1184,7 @@ pub fn open_choice(lines: &[Line]) -> bool {
     lines
         .iter()
         .rev()
-        .find(|l| l.typed().choices.is_some())
+        .find(|l| l.data.choices.is_some())
         .is_some_and(Line::open_question)
 }
 

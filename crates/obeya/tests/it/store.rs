@@ -1,7 +1,6 @@
 use std::os::unix::fs::PermissionsExt as _;
 
-use obeya::store::{self, Chat, Stale, Stores};
-use serde_json::json;
+use obeya::store::{self, Chat, Choices, Draft, LineData, Speaker, Stale, Stores};
 
 use crate::common::TestDir;
 
@@ -70,16 +69,29 @@ fn lines_versions_and_stale_writes() {
     let p = s.person("alice").unwrap();
     p.add_chat(&chat("k7m2q9x4a", "acme")).unwrap();
     let (l, v) = p
-        .append("k7m2q9x4a", 5, "person", "hello", json!({}))
+        .append(
+            "k7m2q9x4a",
+            5,
+            Speaker::Person,
+            "hello",
+            LineData::default(),
+        )
         .unwrap();
     assert_eq!((l.seq, v), (1, 2));
     let (l, _) = p
         .append(
             "k7m2q9x4a",
             6,
-            "helper",
+            Speaker::Helper,
             "hi",
-            json!({"choices": {"offer": false, "items": [], "chosen": null}}),
+            LineData {
+                choices: Some(Choices {
+                    offer: false,
+                    items: vec![],
+                    chosen: None,
+                }),
+                ..LineData::default()
+            },
         )
         .unwrap();
     assert_eq!(l.seq, 2);
@@ -99,8 +111,14 @@ fn removing_a_chat_takes_everything_of_it() {
     let s = Stores::open(dir.path()).unwrap();
     let p = s.person("alice").unwrap();
     p.add_chat(&chat("k7m2q9x4a", "acme")).unwrap();
-    p.append("k7m2q9x4a", 5, "person", "hello", json!({}))
-        .unwrap();
+    p.append(
+        "k7m2q9x4a",
+        5,
+        Speaker::Person,
+        "hello",
+        LineData::default(),
+    )
+    .unwrap();
     p.add_file("k7m2q9x4a", "f1", "a.txt", "text/plain", b"abc", 5)
         .unwrap();
     p.with(|db| db.execute("INSERT INTO memory (text, factory, cid, seq, at, who) VALUES ('hello', 'acme', 'k7m2q9x4a', 1, 5, 'person')", []))
@@ -124,7 +142,16 @@ fn clearing_keeps_anchors_commands_and_the_tour() {
     let p = s.person("alice").unwrap();
     let mut c = chat("k7m2q9x4a", "acme");
     c.pinned_at = Some(1);
-    c.draft = Some(json!({"title": "x", "filed": null}));
+    c.draft = Some(Draft {
+        kind: "idea".into(),
+        title: "x".into(),
+        body: String::new(),
+        epic: None,
+        split: false,
+        subs: vec![],
+        filed: None,
+        shaped: None,
+    });
     p.add_chat(&c).unwrap();
     p.add_chat(&chat("k7m2q9x4b", "beta")).unwrap();
     p.opened("acme", 431, 1).unwrap();
@@ -201,7 +228,8 @@ fn removed_words_are_not_left_in_any_file() {
         ("k7m2q9x4b", "wobblyaardvark"),
     ] {
         p.add_chat(&chat(cid, "acme")).unwrap();
-        p.append(cid, 5, "person", word, json!({})).unwrap();
+        p.append(cid, 5, Speaker::Person, word, LineData::default())
+            .unwrap();
         p.with(|db| {
             db.execute(
                 "INSERT INTO memory (text, factory, cid, seq, at, who) VALUES (?1, 'acme', ?2, 1, 5, 'person')",
