@@ -447,18 +447,26 @@ impl App {
                 // the tour; `{"presses": "none"}`: an industry before the
                 // release presses (D10); `{"roll": "prepare"}`: releases
                 // that roll on their own, and `{"roll": "prepared"}`, one
-                // prepared on its own a while ago (D13).
+                // prepared on its own a while ago (D13); `{"skills":
+                // "plugin"}`: a factory with the sample plugin, and `"down"`,
+                // one whose plugins cannot be read (D14).
                 let b = serde_json::from_slice::<Value>(&raw).unwrap_or(Value::Null);
                 let rolling = match b["roll"].as_str() {
                     Some("prepare") => fixture::Rolling::On,
                     Some("prepared") => fixture::Rolling::Rolled,
                     _ => fixture::Rolling::Off,
                 };
+                let plugins = match b["skills"].as_str() {
+                    Some("plugin") => fixture::Plugins::Sample,
+                    Some("down") => fixture::Plugins::Down,
+                    _ => fixture::Plugins::None,
+                };
                 self.reset(
                     b["releases"] == "none",
                     b["person"] == "first-sign-in",
                     b["presses"] != "none",
                     rolling,
+                    plugins,
                 )
                 .await;
                 ok(&json!({"reset": true}))
@@ -556,9 +564,10 @@ impl App {
         first: bool,
         presses: bool,
         rolling: fixture::Rolling,
+        plugins: fixture::Plugins,
     ) {
         if let Some(world) = &self.fixture {
-            world.reset(unplanned, presses, rolling, self.now());
+            world.reset(unplanned, presses, rolling, self.now(), plugins);
             self.forget();
             let _ = fixture::seed(self, first);
         }

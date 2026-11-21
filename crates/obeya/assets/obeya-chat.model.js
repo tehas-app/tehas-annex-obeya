@@ -1,7 +1,7 @@
 // The chat's model: its header, the ticket's progress and each line as it
 // is drawn, Markdown already rendered (escaped) by the one renderer. Pure.
 import { render } from "./obeya-markdown.js";
-import { CHANGE, DOWN, fileLabel, minor, ms, planOf, tryIt } from "./obeya-text.js";
+import { CHANGE, DOWN, fileLabel, minor, ms, planOf, shapedWith, tryIt } from "./obeya-text.js";
 import { refs, ticketOf } from "./obeya-store.js";
 import { stages } from "./obeya-progress.js";
 
@@ -131,14 +131,16 @@ export function model(s, _p, now) {
     const t = l.who === "status" && l.status ? tryIt(l.status.try) : null, tail = t ? " Try it: " + t.host : "";
     const text = tail && l.text.endsWith(tail) ? l.text.slice(0, -tail.length) : l.text;
     if (text !== l.text) v.try = t;
+    // A turn a plugin shaped: its proposals say so, and its links are text (D14).
+    const shaped = shapedWith(l.shaped), RL = shaped ? { ...R, links: false } : R;
     if (l.who === "note") v.html = render(l.text, R).replace(/^<p>|<\/p>$/g, "");
-    else v.html = render(text, l.who === "status" ? {} : { ...R, cmd: l.who === "person" });
+    else v.html = render(text, l.who === "status" ? {} : { ...RL, cmd: l.who === "person" });
     v.text = l.text;
     if (l.files && l.files.length) v.files = l.files.map((f) => ({ name: f.name, size: f.size, kind: f.kind }));
     if (l.queued) v.queued = l.queued;
-    if (l.adds) v.adds = l.adds;
+    if (l.adds) v.adds = { n: l.adds.n, point: l.adds.point, shaped };
     // A change shown first: its presses go once it is made, replaced or stale.
-    if (l.edit) v.edit = { n: l.edit.n, titleWas: l.edit.titleWas, title: l.edit.title, was: l.edit.was, body: l.edit.body, state: l.edit.state };
+    if (l.edit) v.edit = { n: l.edit.n, titleWas: l.edit.titleWas, title: l.edit.title, was: l.edit.was, body: l.edit.body, state: l.edit.state, shaped };
     const shut = !!l.edit && l.edit.state !== "open";
     if (l.status) v.status = { cls: "obeya-s-" + l.status.to, from: CHANGE[l.status.from] || l.status.from, to: CHANGE[l.status.to] || l.status.to };
     const ch = l.choices, failed = !!l.failed;
@@ -150,8 +152,8 @@ export function model(s, _p, now) {
       v.choices = { offer: !!ch.offer, chosen: ch.chosen, items: ch.items.map((/** @type {any} */ it) => ({ id: it.id, label: it.label, enabled: it.enabled !== false && !ch.chosen && !!c && !off, why: off ? DOWN : it.why || null, busy: !!s.busy["choose:" + l.seq + ":" + it.id] })) };
     } else if (l.press && !ch) v.press = { label: l.press.label, busy: !!s.busy["press:" + l.seq], off: !s.readable };
     if (l.draft && l.seq === lastDraft && c && c.draft === "open" && !l.draft.filed) {
-      const dr = l.draft, on = dr.split ? dr.subs.filter((/** @type {any} */ x) => x.on).length : 0;
-      v.draft = { bug: dr.kind === "problem", title: dr.title, html: render(dr.body || "", R), epic: dr.epic, split: dr.split, subs: dr.subs.map((/** @type {any} */ x) => ({ title: x.title, on: x.on, html: x.body ? render(x.body, R) : "" })),
+      const dr = l.draft, on = dr.split ? dr.subs.filter((/** @type {any} */ x) => x.on).length : 0, by = shapedWith(dr.shaped && dr.shaped.labels), DR = by ? { ...R, links: false } : R;
+      v.draft = { bug: dr.kind === "problem", title: dr.title, html: render(dr.body || "", DR), epic: dr.epic, split: dr.split, subs: dr.subs.map((/** @type {any} */ x) => ({ title: x.title, on: x.on, html: x.body ? render(x.body, DR) : "" })), shaped: by,
         file: fileLabel(dr.epic, on), login: s.login, busy: !!s.busy["file:" + c.cid], keeping: !!s.busy["keep:" + c.cid], can: s.canFile && s.readable, down: !s.readable };
     }
     return v;

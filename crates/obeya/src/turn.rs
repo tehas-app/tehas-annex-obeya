@@ -74,6 +74,7 @@ fn system(
     factory: &str,
     chat: &crate::store::Chat,
     view: Option<&Value>,
+    shaping: &decide::Shaping,
 ) -> String {
     let base = if chat.kind == "wizard" {
         SYSTEM_WIZARD
@@ -82,6 +83,8 @@ fn system(
     };
     let mut out = base.replace("{factory}", factory).replace("{login}", login);
     out.push_str(SYSTEM_VOICE);
+    // After Obeya's own rules, which come first, and before the chat's data.
+    out.push_str(&shaping.section);
     out.push_str(&format!(
         "\n## This chat\n\nYou are {}, and this chat is #{}.\n",
         chat.helper, chat.cid
@@ -235,23 +238,41 @@ pub async fn run(app: Arc<App>, login: String, factory: String, cid: String, mod
         return false;
     };
     let session = app.session_of(&login);
-    let view = match (chat.ticket, &session) {
-        (Some(n), Some(s)) if chat.kind != "wizard" => {
-            match crate::industry::get(&*app.industry, s, &factory, &format!("ticket/{n}")).await {
-                Ok(a) if a.ok() => {
-                    let mut v = a.body;
-                    crate::plain::view(&mut v);
-                    Some(v)
+    let view = async {
+        match (chat.ticket, &session) {
+            (Some(n), Some(s)) if chat.kind != "wizard" => {
+                match crate::industry::get(&*app.industry, s, &factory, &format!("ticket/{n}"))
+                    .await
+                {
+                    Ok(a) if a.ok() => {
+                        let mut v = a.body;
+                        crate::plain::view(&mut v);
+                        Some(v)
+                    }
+                    _ => None,
                 }
-                _ => None,
             }
+            _ => None,
         }
-        _ => None,
     };
+    let (view, mut shaping) = tokio::join!(view, shaping(&app, session.as_deref(), &factory));
     let mut messages = vec![
-        json!({"role": "system", "content": system(&app, &login, &factory, &chat, view.as_ref())}),
+        json!({"role": "system", "content": system(&app, &login, &factory, &chat, view.as_ref(), &shaping)}),
     ];
     let lines = p.lines(&cid).unwrap_or_default();
+    // A chat once shaped stays shaped: its earlier lines and its draft may
+    // hold a plugin's words, whatever this turn's skills read.
+    let draft = chat.draft.as_ref().map(|d| &d["shaped"]["labels"]);
+    shaping.keep(
+        lines
+            .iter()
+            .map(|l| &l.data["shaped"])
+            .chain(draft)
+            .filter_map(Value::as_array)
+            .flatten()
+            .filter_map(Value::as_str)
+            .map(str::to_owned),
+    );
     let from = lines.len().saturating_sub(LINES_GIVEN);
     messages.extend(lines[from..].iter().filter_map(message_of));
     match &mode {
@@ -268,6 +289,7 @@ pub async fn run(app: Arc<App>, login: String, factory: String, cid: String, mod
         factory: &factory,
         cid: &cid,
         session: session.clone(),
+        shaping: &shaping,
     };
     let mut left = Left::default();
     let mut reply: Option<String> = None;
@@ -349,7 +371,31 @@ pub async fn run(app: Arc<App>, login: String, factory: String, cid: String, mod
             break;
         }
     }
-    write(&app, &login, &factory, &cid, &mode, reply, left, failed)
+    write(
+        &app, &login, &factory, &cid, &mode, reply, left, failed, &shaping,
+    )
+}
+
+/// The plugin skills for this turn. Any failure means none: one line in the
+/// log, and the turn runs. An industry without the route (404) has none,
+/// quietly.
+async fn shaping(app: &App, session: Option<&str>, factory: &str) -> decide::Shaping {
+    let Some(s) = session else {
+        return decide::Shaping::default();
+    };
+    let why = match crate::industry::skills(&*app.industry, s, factory).await {
+        Ok(a) if a.ok() => match crate::answers::read::<crate::answers::Skills>(&a.body) {
+            Some(k) if decide::skills_hold(&k) => {
+                return decide::shaping(&k.skills, decide::SKILL_BYTES);
+            }
+            _ => "did not read".to_owned(),
+        },
+        Ok(a) if a.status == 404 => return decide::Shaping::default(),
+        Ok(a) => format!("answered {}", a.status),
+        Err(_) => "could not be reached".to_owned(),
+    };
+    eprintln!("tehas-obeya: the plugin skills of {factory} {why}; this turn runs without them");
+    decide::Shaping::default()
 }
 
 /// Leaves the line of a turn that could not answer: a note when trying
@@ -393,6 +439,7 @@ fn write(
     reply: Option<String>,
     left: Left,
     failed: Option<(&str, bool)>,
+    shaping: &decide::Shaping,
 ) -> bool {
     if let Some((why, retry)) = failed {
         could_not(app, login, factory, cid, why, retry);
@@ -469,6 +516,11 @@ fn write(
     }
     if let Some(e) = &left.edit {
         data["edit"] = e.clone();
+    }
+    // A shaped reply: the page shows its links as text, and the logbook
+    // leaves it out (D14).
+    if shaping.shaped() {
+        data["shaped"] = json!(shaping.labels);
     }
     let decision = !items.is_empty() && !offer;
     if text.trim().is_empty() && items.is_empty() && left.drafted.is_none() {

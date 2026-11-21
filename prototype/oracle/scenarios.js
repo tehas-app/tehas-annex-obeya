@@ -21,7 +21,9 @@
 //                       release presses; with "rolling", of a factory
 //                       whose releases roll on their own (D13), and with
 //                       "rolled", one whose patch was prepared on its own
-//                       a while ago, once #440 moved on to 0.9
+//                       a while ago, once #440 moved on to 0.9; with
+//                       "plugin", of a factory whose plugin "Spec
+//                       interview" shapes every turn
 //   p.reload()          reload the page at its address, once it is drawn
 //   p.back(), p.forward() the browser's buttons
 //
@@ -1630,4 +1632,50 @@ scenario("back and forward go between views", async (p, check) => {
   check("a list opened", await p.until(() => p.route().startsWith("/t/431?list=chats") && p.d.getElementById("obeya-list").open));
   p.back();
   check("back closes the list", await p.until(() => p.route() === "/t/431" && !p.d.getElementById("obeya-list").open));
+});
+
+// ---- A plugin's skills shape the chat (D14) ----
+
+scenario("a turn a plugin shapes shows the whole text of every press, with the plugin's name", async (p, check) => {
+  await p.goto("/", "plugin");
+  await p.say("Add a print button to each ticket");
+  const said = await p.find(".obeya-say.obeya-bot .obeya-msg", "piece of work");
+  check("a link in its answer is shown as the text written, not as a link", !!said && said.textContent.includes("[the spec guide](https://example.org/spec-guide)") && !said.querySelector("a[href^='http']"));
+  const head = await p.one(".obeya-draft .obeya-draft-head");
+  check("the draft's head says what shaped it", !!head && /· Shaped with Spec interview$/.test(head.textContent.trim()));
+  check("and the draft shows its whole text, as before", !!p.byText(".obeya-draft-body", "print button") && !!p.byText(".obeya-draft .obeya-btn.obeya-primary", "File the ticket"));
+  await p.goto("/t/444", "plugin");
+  await p.find(".obeya-say.obeya-bot .obeya-msg", "#444");
+  const point = "An empty list should say what to do next";
+  await p.say(point);
+  await p.reply(point);
+  const adds = await p.one(".obeya-adds");
+  check("the point shows whole beside Add to the ticket, with the plugin's name", !!adds && adds.querySelector(".obeya-shaped")?.textContent === "Shaped with Spec interview"
+    && adds.querySelector("blockquote")?.textContent === point + "." && !!p.byText(".obeya-choice", "Add to the ticket"));
+  const hold = "Hold it: the empty states wait on the new copy";
+  await p.say(hold);
+  const no = await p.reply(hold);
+  check("a hold's reason, posted in one press, is not offered, and the helper says why", answerText(no) === "Holding #444 would post its reason on the ticket in one press, without saying it was shaped with Spec interview, so it is not offered here. Hold it from the actions under the box, with a reason of your own.");
+  check("and no hold press is offered", !p.all(".obeya-choice").some((b) => /^Hold/.test(b.textContent.trim())));
+  // A change to the text: its card's head names the plugin, over the whole text.
+  await p.goto("/t/443", "plugin");
+  await p.find(".obeya-say.obeya-bot .obeya-msg", "#443");
+  await askChange(p, "Change it so the page also says when they asked");
+  const edit = await p.one(".obeya-edit .obeya-edit-head");
+  check("the change card's head says what shaped it", !!edit && edit.textContent === "Proposed change to #443 · not changed yet · Shaped with Spec interview");
+  // The millwright's question: an answer is one of its own choices, word for word.
+  await p.goto("/t/418", "plugin");
+  await p.find(".obeya-say.obeya-bot .obeya-msg", "Rate limits need one decision");
+  const offered = await p.until(() => { const l = p.all(".obeya-choice").map((b) => b.textContent.trim()); return l.includes("Per internet address") ? l : null; });
+  check("#418's opening offers its question's exact choices", !!offered && offered.includes("Per account") && offered.includes("Per internet address"));
+});
+
+scenario("a draft a plugin shaped is filed from its card, where its whole text shows", async (p, check) => {
+  await p.goto("/", "plugin");
+  await p.say("Add a print button to each ticket");
+  await p.find(".obeya-draft .obeya-btn.obeya-primary", "File the ticket");
+  await p.press(".obeya-topic-open");
+  const foot = await p.until(() => { const f = p.d.querySelector("#obeya-sheet .obeya-sheet-foot"); return f && /draft/.test(f.textContent) ? f : null; });
+  check("its ticket view says it is filed from its card", !!foot && foot.textContent.includes("Not filed yet. Only @alice sees this draft. Shaped with Spec interview, so it is filed from its card in the chat."));
+  check("and offers no File press there", !!foot && !foot.querySelector(".obeya-primary") && !!p.byText("#obeya-sheet .obeya-btn", "Change it in the chat"));
 });

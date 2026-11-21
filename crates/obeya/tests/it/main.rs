@@ -15,6 +15,7 @@ mod privacy;
 mod related;
 mod robust;
 mod serve;
+mod shaped;
 mod store;
 mod turn;
 mod web;

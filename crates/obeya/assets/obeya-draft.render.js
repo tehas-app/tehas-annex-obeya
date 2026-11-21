@@ -21,7 +21,7 @@ export function draft(seq, d, emit) {
         class="obeya-sub-n">${String(i + 1)}</span><span class=${x.on ? "" : "obeya-off"}>${x.title}</span></label>${x.html
         ? html`<details class="obeya-sub-text"><summary>What and Done when</summary>${md(x.html, "obeya-md")}</details>` : null}</li>`)}</ol>`,
     ] : null}</div>`;
-  return html`<div class="obeya-draft"><div class="obeya-draft-head"><span><span class=${"obeya-tag " + (d.bug ? "obeya-s-stop" : "obeya-s-plan")}>${d.bug ? "Problem" : "Idea"}</span>${d.epic ? "  part of #" + d.epic : ""}</span><span>${"Asked by @" + d.login + " · not filed yet"}</span></div>
+  return html`<div class="obeya-draft"><div class="obeya-draft-head"><span><span class=${"obeya-tag " + (d.bug ? "obeya-s-stop" : "obeya-s-plan")}>${d.bug ? "Problem" : "Idea"}</span>${d.epic ? "  part of #" + d.epic : ""}</span><span>${"Asked by @" + d.login + " · not filed yet" + (d.shaped ? " · " + d.shaped : "")}</span></div>
     <div class="obeya-draft-body"><h3>${d.title}</h3>${md(d.html, "obeya-md")}</div>${split}
     <div class="obeya-draft-foot"><button class="obeya-btn obeya-primary" type="button" disabled=${d.busy || !d.can} aria-busy=${d.busy ? "true" : null} title=${d.can ? null : d.down ? DOWN : "You cannot file tickets in this factory."}
       onClick=${pressing((e) => { /** @type {HTMLElement} */ (e.currentTarget).textContent = "Filing…"; emit("file", { seq }); })}>${d.busy ? "Filing…" : d.file}</button><button class="obeya-btn" type="button"

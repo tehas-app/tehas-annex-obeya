@@ -140,7 +140,7 @@ test("chat: an offer to add a point to the ticket's text shows the point before 
   const lines = [{ seq: 6, at: NOW, who: "helper", text: "Press Add to the ticket.", adds: { n: 431, point: "Keep the last words." }, choices: { offer: true, chosen: null, items } }];
   const cur = { cid: "c1", n: 431, chat: C("c1", "Index ticket titles", "ticket", 431), lines, missing: false, loading: false, found: null };
   const m = chat(state({ cur }), {}, NOW);
-  assert.deepEqual(m.lines[0].adds, { n: 431, point: "Keep the last words." });
+  assert.deepEqual(m.lines[0].adds, { n: 431, point: "Keep the last words.", shaped: null });
   assert.ok(m.lines[0].choices.offer && m.lines[0].choices.items[0].enabled);
   // The factory cannot be read: the press is off, and the point still shows.
   const down = chat(state({ cur, readable: false }), {}, NOW);
@@ -148,6 +148,32 @@ test("chat: an offer to add a point to the ticket's text shows the point before 
   assert.ok(!down.lines[0].choices.items[0].enabled);
   const plain = chat(state({ cur: { ...cur, lines: [{ seq: 7, at: NOW, who: "helper", text: "Done." }] } }), {}, NOW);
   assert.equal(plain.lines[0].adds, undefined);
+});
+
+test("chat: a turn a plugin shaped names it on every proposal, and its links are text (D14)", () => {
+  const link = "See [the guide](https://x.test/g).";
+  const items = [{ id: "c1", label: "Add to the ticket", enabled: true }];
+  const lines = [{ seq: 6, at: NOW, who: "helper", text: link, shaped: ["Spec interview"], adds: { n: 431, point: "Keep the last words.", shaped: ["Spec interview"] }, choices: { offer: true, chosen: null, items } },
+    { seq: 7, at: NOW, who: "helper", text: link }];
+  const cur = { cid: "c1", n: 431, chat: C("c1", "Index ticket titles", "ticket", 431), lines, missing: false, loading: false, found: null };
+  const m = chat(state({ cur }), {}, NOW);
+  assert.deepEqual(m.lines[0].adds, { n: 431, point: "Keep the last words.", shaped: "Shaped with Spec interview" });
+  assert.doesNotMatch(m.lines[0].html, /<a /);
+  assert.match(m.lines[0].html, /\[the guide\]\(https:\/\/x\.test\/g\)/);
+  assert.match(m.lines[1].html, /<a href="https:\/\/x\.test\/g"/);
+  const edit = chat(state({ cur: { ...cur, lines: [{ seq: 8, at: NOW, who: "helper", text: "Change it.", shaped: ["Spec interview"], edit: { n: 431, titleWas: "a", title: "a", was: "x", body: "y", state: "open" } }] } }), {}, NOW);
+  assert.equal(edit.lines[0].edit.shaped, "Shaped with Spec interview");
+  // The draft card says it in its head, and its text's links are text too.
+  const d = { kind: "idea", title: "Print", body: link, epic: null, split: false, subs: [], filed: null, shaped: { skills: ["specs@0123:grill"], labels: ["Spec interview"] } };
+  const w = { cid: "c2", n: null, chat: C("c2", "Print", "wizard", null, { draft: "open" }), lines: [{ seq: 4, at: NOW, who: "helper", text: "", shaped: ["Spec interview"], draft: d }], missing: false, loading: false, found: null };
+  const card = chat(state({ cur: w }), {}, NOW).lines[0].draft;
+  assert.equal(card.shaped, "Shaped with Spec interview");
+  assert.doesNotMatch(card.html, /<a /);
+  // Its ticket view shows no File press: it is filed from the card, whole.
+  const view = ticket(state({ sheet: { kind: "ticket" }, cur: w }), {}, NOW);
+  assert.equal(view.file, null);
+  assert.equal(view.shaped, "Shaped with Spec interview");
+  assert.doesNotMatch(view.html, /<a /);
 });
 
 test("chat: the draft card is the latest draft's, while it is open", () => {
