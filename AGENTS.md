@@ -72,6 +72,22 @@ Everything shows it is busy: a press greys out and turns, lists show
 placeholders while they load, and work goes on in the background when the
 person moves to another chat.
 
+## How UI work goes
+
+The owner's method for changing the interface, in three steps:
+
+1. **Bring the prototype up to the code first, if it is behind.** Where the
+   built Obeya has moved on, make `prototype/index.html` show it as built,
+   so the design starts from what people see.
+2. **Design in the prototype, fast.** Make the interface change there and
+   show it to the owner over the LAN, round after round. Do not stop for
+   deep checks between rounds: the aim is velocity while the design moves.
+3. **Then build it in the codebase, with every check.** Once the design is
+   settled, build the change in the built Obeya, with its scenarios in
+   the oracle, and the full checks below before the pull request opens.
+   The prototype and the built Obeya agree again when it merges (hard
+   rule 1).
+
 ## Running things
 
 - The prototype: open `prototype/index.html`, or serve it. Dev servers bind
