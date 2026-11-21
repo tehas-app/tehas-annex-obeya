@@ -25,6 +25,60 @@ max = 2
 why = "The baseline at f9df0c64: web.rs and web/api.rs pass page paths on to industry. Step O4 of the plan moves them behind the port."
 
 [[check]]
+id = "industry-rests"
+rule = "R1"
+what = "industry's route rests under /obeya/f/<f>/ (ticket/<n>..., releases/...) are written only in the industry adapter"
+pattern = '"ticket/\{|format!\("ticket/|"releases/'
+files = ["crates/obeya/src/**/*.rs"]
+allowed = ["crates/obeya/src/industry.rs", "crates/obeya/src/fixture.rs"]
+comment = "//"
+max = 26
+why = "The map at the fork (O1): industry::get and post add /obeya/f/<f>/, so industry-routes does not see the rests. web/api.rs 14, web/chat.rs 6, tools.rs 4, turn.rs 1, web.rs 1. Step O4 moves them behind named methods of the port."
+
+[[check]]
+id = "industry-calls"
+rule = "R2"
+what = "code outside the adapter asks industry by Obeya's needs, not through the transport helpers industry::get, post, take, who, signout and skills"
+pattern = '\bindustry::(get|post|take|who|signout|skills)\('
+files = ["crates/obeya/src/**/*.rs"]
+allowed = ["crates/obeya/src/industry.rs"]
+comment = "//"
+max = 28
+why = "The map at the fork (O1): web/api.rs 11, web/chat.rs 7, web.rs 4, tools.rs 4, turn.rs 2. Step O4 replaces the helpers with one method per thing Obeya asks."
+
+[[check]]
+id = "industry-statuses"
+rule = "R6"
+what = "industry's HTTP statuses are read only in the industry adapter, which answers a few named outcomes"
+pattern = '\.status\s*(==|!=|>=|<=|>|<)\s*[0-9]{3}'
+files = ["crates/obeya/src/**/*.rs"]
+allowed = ["crates/obeya/src/industry.rs", "crates/obeya/src/fixture.rs"]
+comment = "//"
+max = 19
+why = "The map at the fork (O1): callers branch on 400, 401, 403, 404, 409 and 500 themselves. web/api.rs 11, web/chat.rs 4, web.rs 3, turn.rs 1. Step O4 turns them into the outcomes of Down and the port's answers."
+
+[[check]]
+id = "industry-sentences"
+rule = "R1"
+what = "industry's refusal sentences are matched only in the industry adapter (and the fixture, which plays industry)"
+pattern = '"This factory plans no releases|"Your account cannot read this factory|"Obeya.s key is missing or wrong"'
+files = ["crates/obeya/src/**/*.rs"]
+allowed = ["crates/obeya/src/industry.rs", "crates/obeya/src/fixture.rs"]
+comment = "//"
+max = 1
+why = "The map at the fork (O1): web/api.rs:384 keeps its own NO_RELEASES and compares industry's error with it. Step O4 makes it a named outcome of the port."
+
+[[check]]
+id = "industry-in-pages"
+rule = "R2"
+what = "the pages name no industry route; the sign-in hand-off's /auth/frame lives in obeya-signin.js alone"
+pattern = '/obeya/|/auth/frame'
+files = ["crates/obeya/assets/**/*.js"]
+allowed = ["crates/obeya/assets/obeya-signin.js"]
+comment = "//"
+max = 0
+
+[[check]]
 id = "fixture-routes"
 rule = "R7"
 what = "the fixture answers the industry port, not industry's paths"
@@ -56,6 +110,27 @@ allowed = ["crates/obeya/src/gateway.rs", "crates/obeya/src/fixture.rs"]
 comment = "//"
 max = 29
 why = "The baseline at f9df0c64: turn, tools, store and chat build the gateway messages. #38 (v0.6.2) added three, each an answer's question \"choices\" the pattern also matches (debug.rs, tools.rs). Step O5 moves the wire behind the model port and narrows the pattern."
+
+[[check]]
+id = "gateway-tools-wire"
+rule = "R2"
+what = "the gateway's tool wire ({type: function, function: {name, arguments, parameters}}) is written only in the gateway adapter"
+pattern = '"(function|parameters|additionalProperties)"'
+files = ["crates/obeya/src/**/*.rs"]
+allowed = ["crates/obeya/src/gateway.rs", "crates/obeya/src/fixture.rs"]
+comment = "//"
+max = 6
+why = "The map at the fork (O1): gateway-wire does not see the tool schema and the tool calls. tools.rs 4 (schemas and their filters), turn.rs 2 (the assistant's tool_calls). Step O5 makes the tools and the calls Obeya's types."
+
+[[check]]
+id = "gateway-route"
+rule = "R1"
+what = "the gateway's route /<pool>/v1/chat/completions is written only in the gateway adapter"
+pattern = 'chat/completions'
+files = ["crates/obeya/src/**/*.rs"]
+allowed = ["crates/obeya/src/gateway.rs"]
+comment = "//"
+max = 0
 
 # R4: no untyped JSON across a seam.
 
@@ -101,6 +176,106 @@ rule = "R8"
 what = "the core uses no module of the shell or the adapters"
 pattern = 'crate::(web|industry|gateway|store|fixture|turn|tools|session|live|memory|config|assets)\b'
 files = ["crates/obeya/src/decide.rs", "crates/obeya/src/plain.rs", "crates/obeya/src/bridge.rs", "crates/obeya/src/related.rs"]
+comment = "//"
+max = 0
+
+# R1: Obeya's own names, each known in one module.
+
+[[check]]
+id = "page-api-routes"
+rule = "R1"
+what = "the page API's routes are written only in the page's one client (obeya-data.render.js)"
+pattern = 'P\.api \+|\bapi \+ "|"/api/|source\("/|api\("/'
+files = ["crates/obeya/assets/**/*.js"]
+allowed = ["crates/obeya/assets/obeya-data.render.js"]
+comment = "//"
+max = 29
+why = "The map at the fork (O1): obeya-acts.render.js 18, obeya-page.js 6, obeya-debug.js 2, obeya-session.js 1, obeya-signin.js 1, obeya-tour.js 1. Step O8 gives the routes one owner."
+
+[[check]]
+id = "page-addresses"
+rule = "R1"
+what = "the page's own addresses /c/<cid> and /t/<n> are built only in obeya-route.js"
+pattern = '\bbase \+ "/[tc]/"'
+files = ["crates/obeya/assets/**/*.js"]
+allowed = ["crates/obeya/assets/obeya-route.js"]
+comment = "//"
+max = 3
+why = "The map at the fork (O1): obeya-markdown.js 2, obeya-log.model.js 1. Step O8 builds them with obeya-route.js."
+
+[[check]]
+id = "chat-kinds"
+rule = "R1"
+what = "a chat's kind words (wizard, ticket, epic) are compared only in the store, which owns the chat"
+pattern = '\.kind\s*(==|!=)\s*"(wizard|ticket|epic)"'
+files = ["crates/obeya/src/**/*.rs"]
+allowed = ["crates/obeya/src/store.rs"]
+comment = "//"
+max = 14
+why = "The map at the fork (O1): Chat.kind is a String. web/chat.rs 5, web/api.rs 5, turn.rs 3, tools.rs 1. Step O3 types the chat with the line."
+
+[[check]]
+id = "live-event-kinds"
+rule = "R1"
+what = "the pages' live event kinds are written in one module, not at every send"
+pattern = '"kind": "(hello|chat|line|gone|needs|done|tickets|releases|ticket|signed_out|refill)"'
+files = ["crates/obeya/src/**/*.rs"]
+allowed = ["crates/obeya/src/fixture.rs"]
+comment = "//"
+max = 24
+why = "The map at the fork (O1): web/api.rs 10, web/chat.rs 8, web.rs 6; one of web/api.rs's is a search hit of the same form (web/api.rs:1466). live.rs carries Value. Step O3, with the typed line the events carry, gives live.rs an event type."
+
+[[check]]
+id = "store-sql"
+rule = "R1"
+what = "the stores' tables are named in SQL, and rusqlite is used, only in the store"
+pattern = '\brusqlite\b|\b(FROM|INTO|UPDATE|TABLE|JOIN)\s+(people|watch|commands|chats|lines|memory|anchors|recent|uses|files|toured|records)\b'
+files = ["crates/obeya/src/**/*.rs"]
+allowed = ["crates/obeya/src/store.rs"]
+comment = "//"
+max = 7
+why = "The map at the fork (O1): memory.rs reads and writes the memory index and reads chats through Person::with, which hands out the connection. Step O7 puts memory and the store in crates of their own, and memory asks the store by method."
+
+[[check]]
+id = "shell-clock"
+rule = "R3"
+what = "the shell takes the time from App's clock, which tests set; only the composition root and the clock itself read the wall clock"
+pattern = '\bnow_ms\(\)'
+files = ["crates/obeya/src/**/*.rs"]
+allowed = ["crates/obeya/src/lib.rs", "crates/obeya/src/main.rs", "crates/obeya/src/web.rs", "crates/obeya/src/fixture.rs"]
+comment = "//"
+max = 2
+why = "The map at the fork (O1): store.rs:403 stamps people.seen and web/api.rs:370 stamps the tour. Step O3, which changes the store's interface, passes the time in."
+
+# R1: the contract's names stay in their owners (docs/architecture.md, "Contract").
+
+[[check]]
+id = "cli-flags"
+rule = "R1"
+what = "the tehas-obeya serve flags are written only in main.rs"
+pattern = '"--(config|state|secrets|fixture|listen|gateway|pool|model|live)"'
+files = ["crates/obeya/src/**/*.rs"]
+allowed = ["crates/obeya/src/main.rs"]
+comment = "//"
+max = 0
+
+[[check]]
+id = "exit-codes"
+rule = "R1"
+what = "the exit codes are chosen only in main.rs"
+pattern = 'ExitCode::|process::exit\('
+files = ["crates/obeya/src/**/*.rs"]
+allowed = ["crates/obeya/src/main.rs"]
+comment = "//"
+max = 0
+
+[[check]]
+id = "bridge-fragment"
+rule = "R1"
+what = "the bridge fragment's fields are written only in bridge.rs"
+pattern = '"(ticketNotes|fragment)"'
+files = ["crates/obeya/src/**/*.rs"]
+allowed = ["crates/obeya/src/bridge.rs"]
 comment = "//"
 max = 0
 

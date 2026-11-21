@@ -344,3 +344,4 @@ of main, each grade.
 | 2026-11-21 | The owner: released as a trio; the branch stays unmerged until it, main ships 0.6.x patches | tehas-docs 1f05324 |
 | 2026-11-21 | Fork: `refactor/coding-standard-v2` at v0.6.3. The commit ids cited here are unchanged | a38547a3 |
 | 2026-11-21 | Counts at the fork: #38 raised `fixture-routes` 22 to 25, `gateway-wire` 26 to 29, `untyped-signatures` 106 to 123, `untyped-fields` 10 to 12; #40 and #41 moved none | |
+| 2026-11-21 | O1 written: the knowledge map, the contract and the grades in `docs/architecture.md`, `docs/architecture-rubric.md`, and new checks `industry-rests`, `industry-calls`, `industry-statuses`, `industry-sentences`, `industry-in-pages`, `gateway-tools-wire`, `gateway-route`, `page-api-routes`, `page-addresses`, `chat-kinds`, `live-event-kinds`, `store-sql`, `shell-clock`, `cli-flags`, `exit-codes`, `bridge-fragment` | branch obeya-v2-o1 |

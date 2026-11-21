@@ -340,3 +340,250 @@ As built: steps 1 to 4 are on branches, not merged; step 5 is not started.
 - How industry installs a program released from another repository:
   built on `obeya/install`, with the key in the settings repository (B1).
 - The rest is under "Left open" in the spec.
+
+## Knowledge map
+
+Step O1 of `docs/plans/2026-11-21-coding-standard-v2.md`, read at the fork
+(v0.6.3, a38547a3). Each piece of knowledge, its owner, and where else it
+is known. Counts are lines from a grep at the fork; a count held by a
+check names the check in `architecture.toml`. "Step" is the plan step
+that moves the break. Paths are under `crates/obeya/` unless they say
+otherwise.
+
+### Outside names
+
+| Name | Supplier | Owner | Known elsewhere | Check | Step |
+| --- | --- | --- | --- | --- | --- |
+| Industry's routes `/obeya/take`, `/obeya/who[?factory=]`, `/obeya/signout`, `/obeya/f/<f>/events`, the prefix `/obeya/f/<f>/` | industry | `src/industry.rs` | 2: `src/web.rs:174` (the Ending decorator parses the path back), `src/web/api.rs:396` (`pass` builds it from the page's path) | `industry-routes` | O4 |
+| Industry's route rests: `tickets`, `releases`, `releases/{plan,apply,move,prepare,release}`, `ticket/<n>[/session,/debug,/act,/text,/change,/comment]`, `file`, `report`, `skills` | industry | none; `src/industry.rs` writes only `skills` | 26: web/api.rs 14, web/chat.rs 6, tools.rs 4, turn.rs 1, web.rs 1; bare `"tickets"`, `"releases"`, `"file"`, `"report"` besides, in web.rs, web/api.rs, web/chat.rs | `industry-rests` | O4 |
+| The transport helpers `industry::get`, `post`, `take`, `who`, `signout`, `skills` | industry | `src/industry.rs` | 28 calls: web/api.rs 11, web/chat.rs 7, web.rs 4, tools.rs 4, turn.rs 2 | `industry-calls` | O4 |
+| Headers `x-industry-obeya`, `x-industry-session`; `Host` is the landing's authority | industry | `src/industry.rs:24-25,110` | `src/web.rs:560` reads `KEY_HEADER` on the inbound bridge call; `src/config.rs:320` documents `authority` as a Host header | `industry-headers` | O4 |
+| What industry's statuses mean (400, 401, 403, 404, 409, 5xx) | industry | `src/industry.rs` maps 401 and the NOT_READER 403 to `Down` | 19 branches: web/api.rs 11, web/chat.rs 4, web.rs 3, turn.rs 1 | `industry-statuses` | O4 |
+| Industry's sentences `KEY_REFUSED`, `NOT_READER`, `NO_RELEASES` | industry | `src/industry.rs` (two of three) | `NO_RELEASES` at `src/web/api.rs:384`, compared at 424; also `src/fixture.rs:206` | `industry-sentences` | O4 |
+| Industry's answer shapes (N1 to N13, R1 to R6, D17, skills) | industry | `src/answers.rs`, typed, tested on 51 samples at industry 9e2458b0 | the ticket view read raw by key: tools.rs 11, turn.rs 3, decide.rs 2, web/chat.rs 2, web.rs 1; parsed to check and then used raw at tools.rs:356, web/api.rs:458-463,717,1278, web/chat.rs:471,600,817,946; the session piece untyped (`src/decide.rs:2153`); the flow events read by key in `src/debug.rs:175-247` | `untyped-signatures`, `untyped-fields` | O4, O6 |
+| Industry's releases and view as the page reads them (passed through at `src/web/api.rs:234,715-722`) | industry | `src/answers.rs` | releases fields (`.slots`, `.units`, `pin.issue/epic`, `.basis`): 39 lines in 10 JS files; view fields (`.millwright`, `.logbook`, `.pending`, `.progress.stages/detail`, `.question.choices`): 13 lines in 5; `roll.auto` read at `assets/obeya-board.model.js:111,140` has no field in `Roll` | none | O4 decides, O8 |
+| Industry's request bodies (take, text, change, move, apply, prepare, release, comment, file, report, close) | industry | none | web/api.rs, web/chat.rs, tools.rs (the move body, kept in the offer and sent by web/chat.rs:1032), `decide::close_request` | none | O4 |
+| Industry's stream: `event:`/`data:` framing, the hint kinds | industry | `src/industry.rs` (framing), `answers::HINTS` (kinds) | `src/web/chat.rs:1452-1476` matches the kinds again; `chat` falls to `_` | none | O4 |
+| Industry's word sets: state kinds, release slots, board stages | industry | none; `answers.rs` types them as `String` | state kinds: decide.rs 39, fixture.rs 32, tools.rs 6, web/chat.rs 5, plain.rs 4, web/api.rs 2, web.rs 2, bridge.rs 2, turn.rs 1; slots `current/next/backlog`: tools.rs 9, fixture.rs 8, decide.rs 7, web/chat.rs 4, web/api.rs 1; quoted in 7 JS modules | none | O4 (enums in answers.rs), O6 |
+| Industry's sign-in hand-off `<landing>/auth/frame` | industry's landing | `assets/obeya-signin.js` | none | `industry-in-pages` | none |
+| The gateway's chat wire (messages, roles, `tool_calls`, `tool_call_id`) | gateway | `src/gateway.rs` | `gateway-wire` 29: 10 are the wire, all in turn.rs; 19 are a line's or an answer's `"choices"` (store.rs 6, tools.rs 4, turn.rs 3, web/chat.rs 3, debug.rs 2, web.rs 1) | `gateway-wire` | O5 (narrows the pattern) |
+| The gateway's tool wire (`type: function`, `parameters`, `arguments`) | gateway | none; `src/tools.rs` | 6: tools.rs 4, turn.rs 2; the test model reads `t["function"]["name"]` (`tests/it/common.rs:217`) | `gateway-tools-wire` | O5 |
+| The gateway's route, auth and busy statuses | gateway | `src/gateway.rs:86,93-100,139` | none | `gateway-route` | none |
+| `config.json` keys | industry writes it | `src/config.rs`, tested on industry's sample | `web::Site` restates the fields (`src/web.rs:57-69`), copied field by field at `src/main.rs:274-286`; `decide.rs:920-921` returns two key names as refusal names | none | O7 (Site), O6 (refusal names) |
+| The `serve` command line and exit codes | industry's unit | `src/main.rs` | none | `cli-flags`, `exit-codes` | none |
+| Environment and secrets: `INDUSTRY_OBEYA_KEY`, the file `INDUSTRY_GATEWAY_KEY_MILLWRIGHT`, the `INDUSTRY_*KEY*` scrub | industry's install | split: names in `src/lib.rs:42-58`, rules in `src/main.rs:179-191` | `src/memory.rs` scrubs the child's environment through `lib::scrubbed` | none | O7 |
+| State files: `<state>/obeya.db`, `people/<key>.db`, `people/<key>/files/<id>`, `people/<key>/vipune/` | filesystem | `src/store.rs` | `src/memory.rs:248,260-261` builds the vipune folders from `Person::root()`; `src/web/api.rs:998` leans on the key's form for a draft id | none | O7 |
+| The SQLite stores' tables | SQLite | `src/store.rs` | 7 in `src/memory.rs` (rusqlite, the memory index, a read of `chats`) through `Person::with`, which hands out the connection; tests write SQL the same way (`tests/it/store.rs`, `tests/it/memory.rs`, `tests/it/robust.rs`) | `store-sql` | O7 |
+| The memory store: the FTS5 index; vipune's command line and environment | vipune | `src/memory.rs` | the index is created in `store.rs` and its rows removed twice: `Stores::remove_chat` and `clear` (`store.rs:1029,1057`), then `Memory::remove` and `clear`; the program name is chosen at `src/main.rs:271` | `store-sql` | O7 |
+| The host bridge: `GET /bridge/<f>.json`, the fragment's fields, the note sentences | industry's workshop | `src/bridge.rs` (fields), `src/web.rs:457,555-586` (route, key) | the note sentences again at `src/decide.rs:715-716`; `rfc3339` lives in bridge.rs and is used by debug.rs and fixture.rs | `bridge-fragment` | O6 |
+| The page API's routes | Obeya's pages | `src/web/api.rs:91-380`; `assets/obeya-data.render.js` on the page | 29 in JS: obeya-acts.render.js 18, obeya-page.js 6, obeya-debug.js 2, obeya-session.js 1, obeya-signin.js 1, obeya-tour.js 1 | `page-api-routes` | O8 |
+| The page's addresses `/f/<f>/`, `/c/<cid>`, `/t/<n>` | Obeya's pages | `src/web.rs:437-455`; `assets/obeya-route.js` | `/f/{f}/` also at `src/main.rs:363`, `src/bridge.rs:75`; in JS obeya-markdown.js 2, obeya-log.model.js 1 | `page-addresses` | O8 |
+| The live stream `/api/f/<f>/live`, NDJSON, its event kinds | Obeya's pages | none; `src/live.rs` carries `Value` | 24 writes: web/api.rs 10 (one a search hit of the same form), web/chat.rs 8, web.rs 6; read by kind in `assets/obeya-page.js`, `obeya-page.state.js`; `refill` has no reader | `live-event-kinds` | O3 |
+| The shell's `data-obeya-*` attributes | Obeya's pages | `src/assets.rs:101`, `assets/obeya.html` | `FALLBACK_SHELL` (`src/assets.rs:90-106`); the factory read twice (`obeya-data.render.js:19`, `obeya-page.js:44`) | none | O8 |
+| The kit (`vendor/tehas` v1.2.0, `host/fun/kit`, linked as `assets/kit`) | tehas | `vendor/tehas/MANIFEST`, written by `scripts/tehas.py` | hand copies of its types in `assets/test/types/kit/`, drifted (`stream.d.ts:21`, `island.d.ts:6-7`); its file list again in `build.rs:263-274`, `src/assets.rs:295-305`, `scripts/tehas.py:47-55` | none | O8 (the kit of tehas-factory) |
+| Browser storage keys, `BroadcastChannel obeya-presses:<f>` | browser | none | `localStorage` 6 lines in obeya-columns.js, obeya-composer.render.js, obeya-page.js; `obeya-log-hidden` in two | none | O8 |
+| `GET /health`, `POST /fixture/reset` | the unit, the oracle | `src/web.rs:436,458-500` | the fixture's world constants in `src/main.rs:335-345` | none | O7 |
+| Release assets, tehas's release downloads | industry, tehas | `scripts/pack-release.sh`, `scripts/tehas.py` | none | none | none |
+
+### Obeya's own knowledge
+
+| Piece | Owner, or proposed owner | Known elsewhere | Check | Step |
+| --- | --- | --- | --- | --- |
+| A chat line's data (choices, press, pressed, edit, status, queued, shaped, internal, failed, adds) | the store, as one `Line` type; none today (`Line.data: Value`, `src/store.rs:278`) | `data["..."]`: turn.rs 15, web/chat.rs 11, web/api.rs 6, store.rs 4, debug.rs 4, tools.rs 2, decide.rs 1, web.rs 1; choice items built at turn.rs:54,517,537,548 and web/chat.rs:29; JS models and renders | none | O3 |
+| A chat's kind words (wizard, ticket, epic) | the store (`Chat.kind: String`) | 14: web/chat.rs 5, web/api.rs 5, turn.rs 3, tools.rs 1 | `chat-kinds` | O3 |
+| A line's speaker words (person, helper, note, status) | the store | compared at web/chat.rs 3, tools.rs 2, decide.rs 1, web.rs 1; mapped to roles at debug.rs:50, turn.rs:234, web/api.rs:1190,1479 | none | O3 |
+| The draft card, and its `joined` rule | the store (`Chat.draft: Option<Value>`) | `joined` at `store.rs:259-266` and `decide.rs:1486-1488` | none | O3 |
+| Debug record kinds (`given`, `sent`) | the store | `pub type Record = (i64, String, Value)` (`store.rs:53`) hides `Value` from `untyped-signatures`; read in debug.rs, web/api.rs | none | O3 |
+| Use kinds (`message`, `tokens`) | the store | turn.rs:354,371; web/api.rs:752,777 | none | O3 |
+| The time | `App::now()` (`src/web.rs:309`) | `crate::now_ms()` at `store.rs:403`, `web/api.rs:370`; 10 in fixture.rs | `shell-clock` | O3, O2 |
+| Helper tool names | `src/tools.rs`, no enum | lines: tools.rs 29, fixture.rs 20; the prompts | none | O5, O2 |
+| The prompt's sentences | `src/turn.rs` | the fake model parses them back (`src/fixture.rs:2349-2694`) | none | O2 |
+| Stage words and names | `decide::Stage` | `src/tools.rs:81`; the names again in `assets/obeya-text.js`, `obeya-progress.js` | none | O6, O8 |
+| Press kinds and labels; close reasons; the note limit; input limits; chat id and ticket number forms | `src/decide.rs` | the page writes them again (obeya-text.js, obeya-fit.js, obeya-acts.render.js, obeya-composer.render.js, obeya-markdown.js, obeya-route.js), and some have drifted: the command name's 32 characters, the chat id at `obeya-markdown.js:23`, a leading zero at `obeya-acts.render.js:613` | none | O8 |
+| Offer rules (one point, one change, three proposals) | `src/tools.rs`, mixed with I/O (`tools.rs:481-650,870-919`) | none | none | O5 |
+| The release cap of ten and Auto release | industry's `queue` crate (AGENTS rule 5) | `src/fixture.rs:31,996-1071` plays it; the page's words at `obeya-board.model.js:12-13`, `obeya-tour.js:42` | none | O2 |
+
+### Ports
+
+| Port | Methods | Adapters | Fake | Obeya's terms | Untyped `Value` across it | Step |
+| --- | --- | --- | --- | --- | --- | --- |
+| `Industry` (`src/industry.rs:81`) | `call(Method, path, session, Option<Value>) -> Answer{status, body}`, `events(session, factory) -> Hint{kind, data}`; helpers `take`, `who`, `signout`, `get`, `post`, `skills` | `HttpIndustry`; the `Ending` decorator (`src/web.rs:127-170`) | `FixtureIndustry` (`src/fixture.rs:2239`, by path); `FakeIndustry` (`tests/it/common.rs:64-156`, by method and path); a stand-in server on the samples (`tests/it/industry_samples.rs:438-536`) | no; `hyper::Method` is part of it | body in, `Answer.body`, `Hint.data`; industry.rs 5 signatures, 2 fields | O4, O2 |
+| Industry's answers (`answers::read<T>(&Value)`) | `read`, `release_presses`, `closed`, `Offers::sound`, `Roll::sound` | serde types | contract tests on the samples | the types are industry's, not Obeya's | `read` takes `&Value`; `FlowEvent.rest`; answers.rs 3 signatures, 1 field | O4 |
+| `Model` (`src/gateway.rs:56`) | `ask(&[Value] messages, &[Value] tools) -> Answer{text, calls, tokens, cut}` | `Gateway` | `FixtureModel` (`src/fixture.rs:2280`, reads the wire and the prompt); `Script` (`tests/it/common.rs:202`); no test of `gateway::read` on a sample | no | messages, tools, `Call.args`; gateway.rs 4 signatures, 1 field | O5, O2 |
+| Helper tools (`tools::run`, `src/tools.rs:240`) | `run(ctx, left, name, &Value) -> Value`, `schemas_for`, `last_schemas` | `src/tools.rs` | none | no | args, results, schemas, `Offer.action`, three `Left` fields; tools.rs 26 signatures, 4 fields | O5 |
+| `Memory` (`src/memory.rs:23`) | `add`, `search_words`, `search_meaning`, `remove`, `clear` | `LocalMemory`, `VipuneMemory` | none; `LocalMemory` on a temporary store; a fake vipune program (`tests/it/memory.rs:163`) | yes | none; errors are `String` | O7 |
+| `Stores` and `Person` (`src/store.rs:220,553`) | no trait; 71 public items | SQLite | none; a real store in a temporary folder | yes, but `with` hands out the connection | lines, drafts, records, files; store.rs 9 signatures, 2 fields, the `Record` alias | O3, O7 |
+| The live hub (`src/live.rs:27`) | `to_person`, `to_factory`, `listen_person`, `listen_factory`, `watching`, `listening` | tokio broadcast; `ChannelBody` | none; tests read the stream through `App::handle` | yes | every event; live.rs 4 signatures, 1 field | O3 |
+| The page API, inbound (`App::handle`, `src/web.rs:409`; `api::route`, `src/web/api.rs:71`) | `handle(Request) -> Response` | hyper | tests call `App::handle` | yes | request bodies read by key; web/api.rs 23 signatures, web.rs 6, web/chat.rs 13 | O3, O4 |
+| The turn's context (`crate::web::App` in turn.rs and tools.rs) | `append`, `ticket`, `stores`, `industry`, `model`, and more | `src/web.rs` | none | no; the turn depends on the shell (R8) | `append(.., Value)`, `append_all`; turn.rs 5 signatures | O7 |
+| Sessions (`src/session.rs:43`) | `start`, `get`, `alive`, `end`, standing | in memory | not needed | yes | none | none |
+| The clock (`App.clock`, `src/web.rs:309`) and randomness (`src/lib.rs:102-122`) | `now()`; `random`, `random_id` | `SystemTime`; ring | the clock is set in tests; randomness is not | yes | none | O3 (the clock's bypasses) |
+| The config (`config::load`, `src/config.rs:243`) | `load`, `problems` | serde from the file | industry's sample `config.json` | yes | none | none |
+| Secrets (`src/lib.rs:142-158`, `src/main.rs:179-191`) | `group_secret`, the environment | `std::fs`, `std::env` | tests write files with modes | yes | none | O7 |
+| The host bridge out (`bridge::fragment`, `src/bridge.rs:60`) | `fragment`, `notes_fresh`, `note_of` | `src/web.rs:555-586` | pure; `fragment.json` sample | yes | returns `Value`; bridge.rs 1 signature | O6 |
+| The fixture's control (`World`, `src/fixture.rs:1317`, via `App::fixture()`) | `reset`, `set_state`, `choice_time`, and more | called from web.rs, web/api.rs, web/chat.rs:1014, main.rs | it is the fake | no; the shell depends on it (R7, R8) | `World::filed() -> Vec<Value>` | O2, O7 |
+| The page files (`src/assets.rs`) | `find`, `href`, `shell`, `live` | `build.rs`; the filesystem in live mode | none | yes | none | none |
+| The page's client (`call`, `assets/obeya-data.render.js:83`, handed on as `P.call`) | `call(method, path, body) -> {status, body}` | the kit's `press` | `assets/test/data.test.mjs` fakes `fetch` by path | no | `body: any`; callers compare raw statuses | O8 |
+| The page's feeds (`person`, `tickets`, `releases`, `view(n)`) | kit feeds with the accept maps of `obeya-answers.js` | the kit's `feed` | `data.test.mjs`, `answers.test.mjs` | yes | `data: any`; releases and view are industry's JSON | O4, O8 |
+| The page's live stream (`live`, `obeya-data.render.js:115`) | `live(on, out)` | the kit's `stream` | `data.test.mjs`, `events.test.mjs` | yes | `e.data: any` | O3, O8 |
+| The sign-in hand-off (`signIn`, `assets/obeya-signin.js:60`) | `signIn(w, landing, trade)` | `window.open`, `postMessage` | the oracle's `signin-built.js` | yes | `card(P: any)` | none |
+| The page context `P` (`assets/obeya-page.js:391-394`) and island events (`emit`) | every helper of the page, typed `any`; `emit(verb, detail)` | the controller; the kit's `island` | `events.test.mjs` for the events | yes | `any` throughout | O8 |
+| The kit (`assets/kit`) | `feed`, `press`, `stream`, `shared`, `island`, `view` | tehas | `resetPage` | tehas's terms | `data: any` | O8 |
+| Browser storage, other windows, the clipboard, the preview | `localStorage`, `BroadcastChannel`, `copy`, `openPreview` | the browser | none | storage and channel are used directly | none | O8 |
+
+### Found on the way
+
+Not refactoring: each changes what happens, so each is the owner's call
+before a step takes it.
+
+| Where | What |
+| --- | --- |
+| `src/web/api.rs:777` | `let _ = p.used("message", 1, now)`: a failed write of the message use is dropped, so the message limit fails open. The token count fails closed. |
+| `src/industry.rs:285` | An event whose data is not JSON becomes a hint with `Null` data, not an unreadable one. |
+| `src/web/api.rs:1630` | Events the page's stream lags behind on are skipped, and the page is not told. |
+| `src/store.rs:416-549,572,594-596` | Database errors become empty answers, an unparsable draft becomes none and unparsable line data `{}`: unreadable is guessed. |
+| `src/memory.rs:354,365,401` | `VipuneMemory` ignores the outcome of each add, and unparsable search output is no hits. |
+| `src/web/api.rs:1592-1650` | Plausible: a page's live stream keeps the factory's broadcast for up to ten minutes after the person loses read access; it checks only that the session lives. |
+| `src/web/chat.rs:346-352`, `src/store.rs:505-539` | Plausible: a shared command carries its author's chat id to other people, and clearing history keeps it. |
+| `src/answers.rs:74-76`, `src/web/api.rs:99` | `/obeya/serves` is typed and faked but never called; `/api/me` has no page caller. |
+
+### Owners to settle
+
+The readers named different owners for the same knowledge. Proposed:
+industry's word sets (state, slot, stage, hint kinds) as enums in
+`answers.rs`; a line's data shapes (status, choices, edit, queued,
+pressed) in a typed `Line` in `store.rs`; the live event kinds as an
+enum in `live.rs`; the fixture's constants in `fixture.rs`; `rfc3339` in
+a time helper, not the bridge.
+
+## Contract
+
+What v1.0.0 freezes: the list under "Contracts that do not move" in the
+plan. Each is frozen in the form it has at v0.6.3, the fork. "First in"
+is the first release that had it, from the tags. A change to any of
+these is the owner's, and goes in parallel steps (R9).
+
+### Industry's `/obeya/*` routes, as Obeya calls them
+
+Every call carries `x-industry-obeya` (Obeya's key) and, as a person,
+`x-industry-session`; `Host` is the landing's authority; bodies are
+JSON. Industry's answers are those `src/answers.rs` types, as recorded
+in `tests/industry-samples/` (industry 9e2458b0). Obeya reads 401 as
+"sign in" and a 403 with `NOT_READER` as "cannot read this factory",
+and matches the sentences `KEY_REFUSED`, `NOT_READER` and
+`NO_RELEASES`.
+
+| Method | Route | What Obeya sends | First in |
+| --- | --- | --- | --- |
+| POST | `/obeya/take` | `{code, verifier}` | v0.1.0 |
+| GET | `/obeya/who`, `/obeya/who?factory=<f>` | | v0.1.0 |
+| POST | `/obeya/signout` | `{}` | v0.1.0 |
+| GET | `/obeya/f/<f>/events` | the stream: `event:` and `data:` lines; kinds `queue`, `tickets`, `releases`, `ticket`, `chat`, `refill`, `signed_out` | v0.1.0 |
+| GET | `/obeya/f/<f>/tickets` | | v0.1.0 |
+| GET | `/obeya/f/<f>/releases` | | v0.1.0 |
+| POST | `/obeya/f/<f>/releases/plan` | `{}` | v0.1.0 |
+| POST | `/obeya/f/<f>/releases/apply` | `{basis}` | v0.1.0 |
+| POST | `/obeya/f/<f>/releases/move` | `{pin: {issue} or {epic}, to: current, next or backlog, at?, basis?}` | v0.1.0 |
+| POST | `/obeya/f/<f>/releases/prepare`, `/releases/release` | `{kind: minor or patch}` | v0.6.0 |
+| GET | `/obeya/f/<f>/ticket/<n>` | | v0.1.0 |
+| GET | `/obeya/f/<f>/ticket/<n>/session[?offset=<o>]` | | v0.6.0 |
+| GET | `/obeya/f/<f>/ticket/<n>/debug` | only with `[obeya] experimental` | v0.6.2 |
+| POST | `/obeya/f/<f>/ticket/<n>/act` | a press `{kind, ...}`; a close `{kind: close, reason, of?, note?}` (v0.6.2) | v0.1.0 |
+| POST | `/obeya/f/<f>/ticket/<n>/text` | `{append}` | v0.1.5 |
+| POST | `/obeya/f/<f>/ticket/<n>/change` | `{title, body}` | v0.6.0 |
+| POST | `/obeya/f/<f>/ticket/<n>/comment` | `{text, answers_ask}` | v0.1.0 |
+| POST | `/obeya/f/<f>/file` | `{draft, kind, title, body, epic?, subs?}` | v0.1.0 |
+| GET, POST | `/obeya/f/<f>/report` | POST `{title, expected, instead, body}` | v0.6.2 |
+| GET | `/obeya/f/<f>/skills` | | v0.6.2 |
+
+`/obeya/serves` is in the samples but Obeya does not call it, so it is
+not frozen here.
+
+### The gateway's wire
+
+First in v0.1.0. `POST <gateway_url>/<pool>/v1/chat/completions`, with
+`Authorization: Bearer <INDUSTRY_GATEWAY_KEY_MILLWRIGHT>` and
+`Content-Type: application/json`.
+
+| Part | Fields |
+| --- | --- |
+| Request | `model`, `stream: false`, `max_tokens`, `temperature`, `messages`, `tools` (when there are any) |
+| A message | `role` (system, user, assistant, tool), `content`, `tool_calls[{id, type: function, function: {name, arguments}}]`, `tool_call_id` |
+| A tool | `{type: function, function: {name, description, parameters}}` |
+| Answer | `choices[0].message.content`, `choices[0].message.tool_calls`, `choices[0].finish_reason` (stop, tool_calls), `usage.total_tokens` |
+| Busy | 429 or 503 |
+
+### `config.json`
+
+Written by industry; every table refuses unknown keys (`src/config.rs:14-81`).
+
+| Key | Type | First in |
+| --- | --- | --- |
+| `obeya.listen` | socket address | v0.1.0 |
+| `obeya.url` | origin, no default port | v0.1.0 |
+| `obeya.model`, `obeya.pool` | names | v0.1.0 |
+| `obeya.limits.messages_per_10_minutes`, `obeya.limits.tokens_per_person_per_day` | numbers above 0 | v0.1.0 |
+| `obeya.attachments` | bool, default false | v0.1.0 |
+| `obeya.memory` | `local` (`vipune` refused until built), default `local` | v0.1.0 |
+| `obeya.experimental` | bool, default false | v0.6.2 |
+| `gateway_url` | http(s) URL | v0.1.0 |
+| `workshop.url`, `workshop.landing` | URL; origin | v0.1.0 |
+| `industry_version` | `X.Y.Z`; `-beta.N` and `-rc.N` from v0.5.2 | v0.1.0 |
+| `factories.<f>.dashboard` | origin or null | v0.1.0 |
+
+### The `tehas-obeya serve` command line and exit codes
+
+| Part | Form | First in |
+| --- | --- | --- |
+| Serve | `tehas-obeya serve --config FILE --state DIR --secrets DIR` | v0.1.0 |
+| The fixture | `serve --fixture --state DIR [--listen ADDR]` | v0.1.0 |
+| The fixture on a real model | `[--gateway URL --pool NAME --model ID --secrets DIR] [--live]` | v0.4.0 |
+| Industry's key | `INDUSTRY_OBEYA_KEY` in the environment, at least 32 characters, one word | v0.1.0 |
+| The gateway key | the file `INDUSTRY_GATEWAY_KEY_MILLWRIGHT` in `--secrets`, mode 600, or 640 and root's | v0.1.0 |
+| Exit codes | 0 done; 1 failed; 64 bad argument; 78 a setting or secret missing or wrong, or a store written by a newer Obeya | v0.1.0 |
+
+### The bridge fragment
+
+First in v0.1.0. `GET /bridge/<factory>.json` with Obeya's key in
+`x-industry-obeya`; 401 without it, 404 for a factory not served
+(`src/web.rs:555-586`).
+
+```
+{"fragment": 1, "factory": "<f>", "time": "<RFC 3339>",
+ "menu": [{"id": "obeya", "label": "Obeya", "url": "<obeya url>/f/<f>/", "open": "page"}],
+ "ticketNotes": [{"issue": <n>, "text": "<note>"}]}
+```
+
+At most 200 notes of 60 characters, sent only from a read of the tickets
+under 5 minutes old or while a page of the factory is open. The notes
+are "A question waits for an answer" and "Stopped, waiting for a person"
+(`src/bridge.rs:10-77`).
+
+### The stores' schema
+
+Under `--state`: `obeya.db`, shared, and `people/<key>.db` per person,
+`<key>` the first 32 hex of the SHA-256 of the lower-cased login;
+attached files at `people/<key>/files/<id>`. Folders 0700, files 0600.
+The version is SQLite's `user_version`; a file at a higher version is
+refused with exit 78 (`src/store.rs:18-86`).
+
+| File | Version | Tables | First in |
+| --- | --- | --- | --- |
+| `obeya.db` | 1 | `people(key, login, seen)`; `watch(key, factory, issue, cid)`, index `watch_issue`; `commands(factory, name, text, by, cid, at)` | v0.1.0 |
+| `people/<key>.db` | 1 | `chats(cid, factory, helper, title, kind, ticket, draft, filed, pinned_at, unread, waiting, at, version, kept)`, index `chats_factory`; `lines(cid, seq, at, who, text, data)`; `memory` (FTS5: `text`, `factory`, `cid`, `seq`, `at`, `who`); `anchors(factory, tasks, milestones)`; `recent(factory, issue, at)`; `commands(factory, name, text, shared, cid, at)`; `uses(at, what, amount)`, index `uses_at`; `files(id, cid, name, kind, size, at)` | v0.1.0 |
+| `people/<key>.db` | 2 | `toured(at)` | v0.5.2 |
+| `people/<key>.db` | 3 | `records(cid, at, kind, data)`, index `records_cid` | v0.6.2 |
+
+The JSON in `lines.data`, `chats.draft` and `records.data` is the
+store's own business (O3), not part of the schema frozen here.
+
+## Grades
+
+The grade at each point the plan names: the end of O1, the end of O4,
+and before the final pull request. The grader sees only the code at the
+commit and `docs/architecture-rubric.md`. This section stays last, so it
+can be cut for a grader.
+
+| Date | Commit | Grader | R1 | R2 | R3 | R4 | R5 | R6 | R7 | R8 | R9 | R10 | Pass line | Notes |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 2026-11-21 | f9df0c64 | the session that wrote the plan; not a fresh reviewer | partial | partial | mostly | partial | partial | partial | partial | partial | absent | not graded | below adopting | Baseline from the plan. R9 absent: no contract written (O1 writes it). |
