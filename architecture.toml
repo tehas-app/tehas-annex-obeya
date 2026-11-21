@@ -50,12 +50,12 @@ why = "The map at the fork (O1): web/api.rs 11, web/chat.rs 7, web.rs 4, tools.r
 id = "industry-statuses"
 rule = "R6"
 what = "industry's HTTP statuses are read only in the industry adapter, which answers a few named outcomes"
-pattern = '\.status\s*(==|!=|>=|<=|>|<)\s*[0-9]{3}'
+pattern = '\.status\s*(==|!=|>=|<=|>|<)\s*[0-9]{3}|\bmatch\s+\w+\.status\s*\{|matches!\(\w+\.status\b|from_u16\(\w+\.status\)|format!\("[^"]*", \w+\.status\)'
 files = ["crates/obeya/src/**/*.rs"]
 allowed = ["crates/obeya/src/industry.rs", "crates/obeya/src/fixture.rs"]
 comment = "//"
-max = 19
-why = "The map at the fork (O1): callers branch on 400, 401, 403, 404, 409 and 500 themselves. web/api.rs 11, web/chat.rs 4, web.rs 3, turn.rs 1. Step O4 turns them into the outcomes of Down and the port's answers."
+max = 26
+why = "The map at the fork (O1): callers branch on 400, 401, 403, 404, 409, 413 and 500 themselves, by comparison, by match and matches!, and pass the status on to the page (from_u16) or into a note (format!). A match counts once, not per arm. web/api.rs 15, web/chat.rs 6, web.rs 3, turn.rs 2. Step O4 turns them into the outcomes of Down and the port's answers."
 
 [[check]]
 id = "industry-sentences"
@@ -87,6 +87,17 @@ files = ["crates/obeya/src/**/*.rs"]
 comment = "//"
 max = 25
 why = "The baseline at f9df0c64: the fixture matches on paths. #38 (v0.6.2) added three: the debug and report routes. Step O2 makes it answer the port."
+
+[[check]]
+id = "tests-industry-paths"
+rule = "R7"
+what = "the integration tests drive the industry port, not industry's /obeya/ paths; the adapter's contract tests on the samples are the exception"
+pattern = '/obeya/'
+files = ["crates/obeya/tests/it/**/*.rs"]
+allowed = ["crates/obeya/tests/it/industry_samples.rs"]
+comment = "//"
+max = 115
+why = "The map at the fork (O1): FakeIndustry (tests/it/common.rs) keys its answers by method and path, and the tests set and assert industry's paths. web.rs 56, frozen.rs 20, robust.rs 17, common.rs 7, shaped.rs 7, blueprint.rs 6, turn.rs 2. Step O2 moves FakeIndustry to the typed port with FixtureIndustry."
 
 [[check]]
 id = "industry-headers"
@@ -174,7 +185,7 @@ max = 0
 id = "core-inward"
 rule = "R8"
 what = "the core uses no module of the shell or the adapters"
-pattern = 'crate::(web|industry|gateway|store|fixture|turn|tools|session|live|memory|config|assets)\b'
+pattern = 'crate::(\{[^}]*\b)?(web|industry|gateway|store|fixture|turn|tools|session|live|memory|config|assets)\b'
 files = ["crates/obeya/src/decide.rs", "crates/obeya/src/plain.rs", "crates/obeya/src/bridge.rs", "crates/obeya/src/related.rs"]
 comment = "//"
 max = 0
@@ -195,24 +206,35 @@ why = "The map at the fork (O1): obeya-acts.render.js 18, obeya-page.js 6, obeya
 [[check]]
 id = "page-addresses"
 rule = "R1"
-what = "the page's own addresses /c/<cid> and /t/<n> are built only in obeya-route.js"
-pattern = '\bbase \+ "/[tc]/"'
+what = "the page's own addresses /f/<f>, /c/<cid> and /t/<n> are built only in obeya-route.js"
+pattern = '\bbase \+ "/[tc]/"|"/f/" \+'
 files = ["crates/obeya/assets/**/*.js"]
 allowed = ["crates/obeya/assets/obeya-route.js"]
 comment = "//"
-max = 3
-why = "The map at the fork (O1): obeya-markdown.js 2, obeya-log.model.js 1. Step O8 builds them with obeya-route.js."
+max = 4
+why = "The map at the fork (O1): obeya-markdown.js 2, obeya-log.model.js 1, and obeya-page.js 1, which builds the /f/<f> base that obeya-route.js takes as a parameter. Step O8 builds them with obeya-route.js."
 
 [[check]]
 id = "chat-kinds"
 rule = "R1"
-what = "a chat's kind words (wizard, ticket, epic) are compared only in the store, which owns the chat"
-pattern = '\.kind\s*(==|!=)\s*"(wizard|ticket|epic)"'
+what = "a chat's kind words (wizard, ticket, epic) are compared and written only in the store, which owns the chat"
+pattern = '\bkind\s*(==|!=)\s*"(wizard|ticket|epic)"|make_chat\([^)]*"(wizard|ticket|epic)"|"(wizard|ticket|epic)"\.to_owned\(\)|\bis_epic \{ "epic" \}'
 files = ["crates/obeya/src/**/*.rs"]
 allowed = ["crates/obeya/src/store.rs"]
 comment = "//"
-max = 14
-why = "The map at the fork (O1): Chat.kind is a String. web/chat.rs 5, web/api.rs 5, turn.rs 3, tools.rs 1. Step O3 types the chat with the line."
+max = 18
+why = "The map at the fork (O1): Chat.kind is a String. Compared: web/chat.rs 5, web/api.rs 5, turn.rs 3, tools.rs 2. Written: web/api.rs 2 (make_chat's wizard, the epic-or-ticket choice), tools.rs 1 (the wizard default). Step O3 types the chat with the line."
+
+[[check]]
+id = "chat-kinds-pages"
+rule = "R1"
+what = "the pages compare a chat's kind words (wizard, ticket, epic) only in obeya-text.js, whose chatKind and chatTitle read them"
+pattern = '\b(c|x|t|chat)\.kind\s*(===|!==)\s*"(wizard|ticket|epic)"|\bkind: "wizard"'
+files = ["crates/obeya/assets/**/*.js"]
+allowed = ["crates/obeya/assets/obeya-text.js", "crates/obeya/assets/test/**"]
+comment = "//"
+max = 36
+why = "The map at the fork (O1): obeya-chat.model.js 11, obeya-side.model.js 5, obeya-chat.render.js 4, obeya-page.js 4, obeya-acts.render.js 3, obeya-composer.model.js 3, obeya-ticket.model.js 2, one each in obeya-account.model.js, obeya-log.model.js, obeya-mega.model.js and obeya-ticket.render.js. Step O8 gives the page one reading of a chat's kind."
 
 [[check]]
 id = "live-event-kinds"
@@ -239,10 +261,10 @@ why = "The map at the fork (O1): memory.rs reads and writes the memory index and
 [[check]]
 id = "shell-clock"
 rule = "R3"
-what = "the shell takes the time from App's clock, which tests set; only the composition root and the clock itself read the wall clock"
-pattern = '\bnow_ms\(\)'
+what = "the shell takes the time from App's clock, which tests set; only the composition root (main.rs) and the clock itself (lib.rs's now_ms) read the wall clock"
+pattern = '\bnow_ms\(\)|SystemTime::now|UNIX_EPOCH'
 files = ["crates/obeya/src/**/*.rs"]
-allowed = ["crates/obeya/src/lib.rs", "crates/obeya/src/main.rs", "crates/obeya/src/web.rs", "crates/obeya/src/fixture.rs"]
+allowed = ["crates/obeya/src/lib.rs", "crates/obeya/src/main.rs", "crates/obeya/src/fixture.rs"]
 comment = "//"
 max = 2
 why = "The map at the fork (O1): store.rs:403 stamps people.seen and web/api.rs:370 stamps the tour. Step O3, which changes the store's interface, passes the time in."

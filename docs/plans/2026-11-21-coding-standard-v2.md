@@ -210,10 +210,11 @@ architecture test holds with the new checks.
 ### O2. Fakes at the ports
 
 `FixtureIndustry` and `FixtureModel` answer the typed ports of O4 and O5,
-not paths and JSON. Done in the same pull requests as O4 and O5: a port
-and its fake change together.
+not paths and JSON. `FakeIndustry` in the integration tests moves to the
+typed industry port with them. Done in the same pull requests as O4 and
+O5: a port and its fake change together.
 
-Done when: `fixture-routes` is 0.
+Done when: `fixture-routes` and `tests-industry-paths` are 0.
 
 ### O3. The chat line
 
