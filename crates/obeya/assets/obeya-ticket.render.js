@@ -62,8 +62,8 @@ export const mount = viewOn((props, ctx, host) => {
       return [head(title, meta, close), html`<div class="obeya-sheet-body">${text}${x.subs ? sec("Sub-tickets, filed with it", html`<div class="obeya-parts-list">${x.subs.map((/** @type {any} */ s, /** @type {number} */ i) =>
           html`<div class="obeya-row obeya-k-wizard"><span class="obeya-dot"></span><span class="obeya-num">${String(i + 1)}</span><span class="obeya-t">${s.title}</span><span class="obeya-m">${s.on ? "draft" : "left out"}</span></div>`)}</div>`) : null}${sec("Comments",
           html`<p class="obeya-no-comments">No comments yet. People can comment once it is filed.</p>`)}</div>`,
-        foot(html`<span class="obeya-off">${"Not filed yet. Only @" + x.login + " sees this draft."}</span>`, btn("obeya-btn", "Change it in the chat", press(() => emit("change"))),
-          btn("obeya-btn obeya-primary", x.file, pressing(() => emit("file", { seq: x.seq })), { busy: x.busy, disabled: !x.can }))];
+        foot(html`<span class="obeya-off">${"Not filed yet. Only @" + x.login + " sees this draft." + (x.shaped ? " " + x.shaped + ", so it is filed from its card in the chat." : "")}</span>`, btn("obeya-btn", "Change it in the chat", press(() => emit("change"))),
+          x.file ? btn("obeya-btn obeya-primary", x.file, pressing(() => emit("file", { seq: x.seq })), { busy: x.busy, disabled: !x.can }) : null)];
     }
     // The presses, as one compact row under the progress (no heading).
     const actions = !x.actions ? null : (() => {

@@ -47,3 +47,8 @@ test("a leading command is marked only when asked", () => {
   assert.match(render("/check now", { cmd: true }), /^<p><span class="obeya-cmd-chip">\/check<\/span> now<\/p>$/);
   assert.equal(render("/check now"), "<p>/check now</p>");
 });
+
+test("with links off, a link is the text written", () => {
+  assert.equal(render("[x](https://x.test/a_b_c)", { links: false }), "<p>[x](https://x.test/a_b_c)</p>");
+  assert.match(render("#427 [x](https://x.test)", { ticket: () => "T", links: false }), /obeya-ref-chip[^]*\[x\]\(https:\/\/x\.test\)<\/p>$/);
+});

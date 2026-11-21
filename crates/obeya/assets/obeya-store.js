@@ -8,7 +8,7 @@
  *   draft: string, filed: number | null, joined?: boolean, pinned: boolean, unread: string | null, busy: boolean,
  *   waiting: boolean, at: number, version: number }} Chat
  * @typedef {{ seq: number, at: number, who: string, text: string, files?: any[], choices?: any,
- *   press?: any, adds?: { n: number, point: string }, edit?: { n: number, titleWas: string, title: string, was: string, body: string, base: string, state: string }, draft?: any, status?: any, queued?: string | null, after?: number,
+ *   press?: any, adds?: { n: number, point: string }, edit?: { n: number, titleWas: string, title: string, was: string, body: string, base: string, state: string }, draft?: any, shaped?: string[], status?: any, queued?: string | null, after?: number,
  *   failed?: boolean }} Line
  * @typedef {{ n: number, title: string, url: string, author: string, stage: string, kind: string, says: string, urgent: boolean,
  *   frozen: boolean, pinned: boolean, epic: number | null, isEpic: boolean, parts: number[],

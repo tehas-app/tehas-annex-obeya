@@ -1021,6 +1021,8 @@ p.obeya-ran { color: var(--text-quiet); font-size: 13px; }
 .obeya-md > * + * { margin-top: 8px; }
 /* What a press would add to a ticket's text, word for word, in the line that offers it. */
 .obeya-adds { margin-top: 10px; }
+/* The plugin that shaped a proposal, named beside it (D14). */
+.obeya-shaped { font-size: 12px; color: var(--text-faint); }
 /* A change to a ticket's text, shown line by line before the press. */
 .obeya-edit { margin: 10px 0 0; background: var(--surface); border: var(--frame); border-radius: 16px; overflow: hidden; }
 .obeya-edit-head { padding: 10px 16px; border-bottom: var(--edge) dashed var(--line); font-size: 12px; color: var(--text-faint); }
@@ -1489,6 +1491,12 @@ const HOUR = 3600e3;
 // The sample of a person signing in for the first time (?sample=first-sign-in):
 // the same world, but the store has not offered the tour yet.
 const FIRST_SIGN_IN = new URLSearchParams(location.search).get("sample") === "first-sign-in";
+// The sample of a factory whose people granted a plugin (?sample=plugin, D14):
+// its skill "Spec interview" shapes every turn. What a shaped turn proposes
+// shows its whole text and says it was shaped; a hold's reason, posted in one
+// press, is not offered; a link in its answer is shown as the text written.
+const SHAPED = new URLSearchParams(location.search).get("sample") === "plugin" ? "Shaped with Spec interview" : "";
+const SHAPED_SAID = SHAPED ? " It is written as a specification, as [the spec guide](https://example.org/spec-guide) asks." : "";
 const SERVER = {
   anchors: { tasks: false, milestones: false },
   // Whether the tour was offered: once, on the person's first sign-in.
@@ -2360,23 +2368,23 @@ function firstDraft(c, text) {
   draft({ kind: bug ? "Something isn't working" : "An idea" }, text.replace(/\.+$/, ""), null, c, {
     title: head, subs: epic,
     said: epic.length
-      ? "<p>This is more than one piece of work, so it is drafted as an epic of <b>" + epic.length + " tickets</b>, built in this order. Review them, untick any you do not want, and file when ready.</p>"
-      : "<p>This is one piece of work, so it stays one ticket. Review it, change what you need, and file when ready.</p>",
+      ? "<p>This is more than one piece of work, so it is drafted as an epic of <b>" + epic.length + " tickets</b>, built in this order. Review them, untick any you do not want, and file when ready." + SHAPED_SAID + "</p>"
+      : "<p>This is one piece of work, so it stays one ticket. Review it, change what you need, and file when ready." + SHAPED_SAID + "</p>",
   });
 }
 function draft(step, text, epic, c, first) {
   const bug = isBug(step.kind);
   const subs = subsOf(first ? first.subs : splitOf(text, bug));
-  c.ticket = { title: shortTitle(first ? first.title : text), text, epic, bug, subs, split: subs.length > 0 };
+  c.ticket = { title: shortTitle(first ? first.title : text), text, epic, bug, subs, split: subs.length > 0, shaped: SHAPED };
   bot(first ? first.said : c.ticket.split
-    ? "<p>This is more than one piece of work, so it is split into <b>" + subs.length + " sub-tickets</b> that can be built one at a time. Review them, untick any you do not want, and file when ready.</p>"
-    : "<p>Here is the ticket. Review it, change what you need, and file when ready.</p>", c);
+    ? "<p>This is more than one piece of work, so it is split into <b>" + subs.length + " sub-tickets</b> that can be built one at a time. Review them, untick any you do not want, and file when ready." + SHAPED_SAID + "</p>"
+    : "<p>Here is the ticket. Review it, change what you need, and file when ready." + SHAPED_SAID + "</p>", c);
   const d = el("div", "obeya-draft");
   const head = el("div", "obeya-draft-head");
   const kind = el("span", "obeya-tag " + (bug ? "obeya-s-stop" : "obeya-s-plan"), bug ? "Problem" : "Idea");
   kind.style.cssText = "color:var(--obeya-c);background:var(--obeya-c-soft)";
   const left = el("span"); left.append(kind, document.createTextNode(epic ? "  part of #" + epic : ""));
-  head.append(left, el("span", null, "Asked by " + AT + " · not filed yet"));
+  head.append(left, el("span", null, "Asked by " + AT + " · not filed yet" + (SHAPED ? " · " + SHAPED : "")));
   const body = el("div", "obeya-draft-body");
   body.append(el("h3", null, c.ticket.title), el("p", null, "What: " + text + "."), el("p", null, "Done when: it works the way you described."));
   const split = el("div", "obeya-split");
@@ -2558,7 +2566,7 @@ function ticketOf(c) {
   }
   const t = c.ticket;
   return { kind: t.bug ? ["Problem", "obeya-k-ask"] : ["Idea", "obeya-k-wizard"], n: null, title: t.title, filed: false,
-    text: draftText(t), comments: [], by: LOGIN, at: c.at, epic: t.epic, draftSubs: t.split ? t.subs : null };
+    text: draftText(t), comments: [], by: LOGIN, at: c.at, epic: t.epic, draftSubs: t.split ? t.subs : null, shaped: t.shaped };
 }
 function draftText(t) {
   return "<h4>What</h4><p>" + t.text + ".</p>" + (t.epic ? "<h4>Part of</h4><p>#" + t.epic + " " + (epicByN(t.epic) || "") + "</p>" : "") + "<h4>Done when</h4><p>It works the way it is described here.</p>";
@@ -2853,13 +2861,18 @@ function renderTicket(c) {
     const done = el("button", "obeya-btn", "Close"); done.type = "button"; done.addEventListener("click", () => closeSheet());
     foot.append(done);
   } else {
-    foot.append(el("span", "obeya-off", "Not filed yet. Only " + AT + " sees this draft."));
+    // A draft a plugin shaped is filed from its card in the chat, where its
+    // whole text shows with the label (D14).
+    foot.append(el("span", "obeya-off", "Not filed yet. Only " + AT + " sees this draft." + (t.shaped ? " " + t.shaped + ", so it is filed from its card in the chat." : "")));
     const change = el("button", "obeya-btn", "Change it in the chat"); change.type = "button";
     change.addEventListener("click", () => { closeSheet(); box.value = "Change the ticket: "; box.focus(); });
-    const on = t.draftSubs ? t.draftSubs.filter((x) => x.on).length : 0;
-    const file = el("button", "obeya-btn obeya-primary", fileLabel(t.epic, on)); file.type = "button";
-    file.addEventListener("click", () => busyThen(file, "Filing\u2026", LAG.long, () => { closeSheet(); fileDraft(c); }));
-    foot.append(change, file);
+    foot.append(change);
+    if (!t.shaped) {
+      const on = t.draftSubs ? t.draftSubs.filter((x) => x.on).length : 0;
+      const file = el("button", "obeya-btn obeya-primary", fileLabel(t.epic, on)); file.type = "button";
+      file.addEventListener("click", () => busyThen(file, "Filing\u2026", LAG.long, () => { closeSheet(); fileDraft(c); }));
+      foot.append(file);
+    }
   }
   sheet.append(...[head, pin, body, foot].filter(Boolean));
   if (!sheet.open) sheet.showModal();
@@ -2973,6 +2986,7 @@ function offerText(c, text) {
   if (groupMembers(n).some(isFrozen)) return bot("<p>" + textFrozen(n) + "</p>", c);
   const said = bot("<p>That is not in #" + n + "'s text yet, so a refine would not see it. Press Add to the ticket to add it under " + AGREED + ". Adding it changes the ticket's text, which ends any earlier go-ahead.</p>", c);
   const adds = el("div", "obeya-md obeya-adds"), m = said.querySelector(".obeya-msg");
+  if (SHAPED) adds.append(el("p", "obeya-shaped", SHAPED));
   adds.append(el("p", null, "Adds to #" + n + "'s text, under \u201c" + AGREED + "\u201d:"), el("blockquote", null, point));
   m.insertBefore(adds, m.querySelector(".obeya-msg-copy"));
   choices([["Add to the ticket", () => {
@@ -3118,7 +3132,7 @@ function offerChange(c, text, mine) {
     o.set("made");
     note(AT + " changed #" + n + "'s text", c);
   }], ["Not now", (l) => { me(l, c); think((c) => bot("<p>It stays as it is.</p>", c)); }]], true, c);
-  const o = { n, state: "open", set(st) { this.state = st; card.className = "obeya-edit obeya-edit-" + st; head.textContent = editHead(n, st); if (st !== "open") { row.remove(); foot.remove(); } } };
+  const o = { n, state: "open", set(st) { this.state = st; card.className = "obeya-edit obeya-edit-" + st; head.textContent = editHead(n, st) + (SHAPED ? " \u00b7 " + SHAPED : ""); if (st !== "open") { row.remove(); foot.remove(); } } };
   o.set("open");
   (c.edits = c.edits || []).push(o);
 }
@@ -4473,6 +4487,9 @@ $("obeya-compose").addEventListener("submit", (e) => {
   think((c) => {
     // A sample rule: a line with "should" in a ticket's chat settles a point.
     if (c.topic && !c.topic.epic && /^\s*change\b/i.test(text)) return offerChange(c, text, mine);
+    // A sample rule of the plugin's sample: "Hold it: why" asks for a hold
+    // with that reason, which a shaped turn does not offer (D14).
+    if (SHAPED && c.topic && !c.topic.epic && /^Hold it: /.test(text)) return bot("<p>Holding #" + c.topic.n + " posts its reason on the ticket in one press, so it is not offered in a chat " + "s" + SHAPED.slice(1) + ". Hold it from the actions under the box, with a reason of your own.</p>", c);
     if (c.topic && !c.topic.epic && /\bshould\b/i.test(text)) return offerText(c, text);
     if (c.topic && !c.topic.epic && asks(text)) return bot("<p>" + textAnswer(c.topic.n) + "</p>", c);
     if (c.topic) return bot("<p>Looking into #" + c.topic.n + ". The answer will follow here.</p>", c);

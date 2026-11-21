@@ -336,3 +336,15 @@ pub async fn post(
     let path = format!("/obeya/f/{factory}/{rest}");
     i.call(Method::POST, &path, Some(session), Some(body)).await
 }
+
+/// How long a turn waits for the plugin skills before it runs without them.
+const SKILLS_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// The plugin skills granted for Obeya's chat in `factory`, as the person,
+/// with nothing of theirs beyond what every call sends. A slow answer is
+/// none.
+pub async fn skills(i: &dyn Industry, session: &str, factory: &str) -> Result<Answer, Down> {
+    tokio::time::timeout(SKILLS_TIMEOUT, get(i, session, factory, "skills"))
+        .await
+        .map_err(|_| Down::Unreachable)?
+}

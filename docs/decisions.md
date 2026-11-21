@@ -930,6 +930,41 @@ as not found, and the dialog says the ticket is not open here.
     `{"roll": "prepared"}`). The sample's due release is not prepared by a
     pass: there is none.
 
+- D14. A plugin's skills can shape the chat, and nothing a shaped turn
+  wrote leaves the chat unseen. From the tehas plugin spec, v2 chats
+  part, 2026-11-21. A plugin skill is instruction text the factory's
+  people granted. At each turn's start Obeya asks industry for them as the
+  person (`GET /obeya/f/<f>/skills`), sending nothing more than every call
+  sends; a 503, a slow or an unreadable answer means none, in one log
+  line, and the turn runs. They go into the helper's instructions after
+  Obeya's own rules, which come first, and before the chat's data: one
+  section per plugin, headed with its label, its name and its pin, at most
+  8192 bytes of skill text, the first skill that does not fit leaving the
+  rest out whole. A turn whose instructions hold one is shaped. Every way
+  its text leaves the chat:
+  - The draft (`draft_ticket`): its card's head says "Shaped with
+    <label>", with the whole text as before. The kept draft records each
+    skill as `<plugin>@<commit>:<id>` and the labels. Its ticket view shows
+    sub-tickets by title only, so it has no File press there: it is filed
+    from the card.
+  - A point for the text (`propose_text`): shown whole beside "Add to the
+    ticket", with the label.
+  - A change to the text (`propose_change`): its card's head has the
+    label; the whole text was shown already.
+  - A hold (`propose_press` with a reason) and an answer to the
+    millwright's question post words in one press with no whole view:
+    refused. The helper is told why, and the person gets no button; the
+    actions under the box still hold and answer.
+  - The helper's answer: its links are shown as the text written, never
+    live, in the chat and on its draft.
+  - The logbook: a chat added to the ticket's logbook leaves a shaped
+    answer out, with one line saying it stays in the chat.
+  - Moves, the other presses and the plan carry no words, and choices,
+    "Continue there" and sending a message stay among the person's own
+    chats, so they are as before.
+  The fixture serves the sample plugin "Spec interview" for the oracle's
+  `plugin` sample, and a 503 when its plugins cannot be read.
+
 ## Open, for the owner
 
 Found while building; each needs the owner's word. The handover gives a

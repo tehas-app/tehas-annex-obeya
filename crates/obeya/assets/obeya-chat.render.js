@@ -137,7 +137,7 @@ export const mount = viewOn((props, ctx, host) => {
     }
     return html`<div class="obeya-turn" data-obeya-seq=${v.seq}><div class="obeya-say obeya-bot">${face("obeya-face")}<div class=${"obeya-msg" + (v.failed ? " obeya-failed" : "")}>${v.status
       ? html`<span class=${"obeya-change " + v.status.cls}><span class="obeya-dot"></span><s>${v.status.from}</s>${"→ " + v.status.to}</span>` : null}${text}${v.adds
-      ? html`<div class="obeya-md obeya-adds"><p>${"Adds to #" + v.adds.n + "'s text, under “Agreed in the chat”:"}</p><blockquote>${v.adds.point}</blockquote></div>` : null}${v.edit ? () => {
+      ? html`<div class="obeya-md obeya-adds">${v.adds.shaped ? html`<p class="obeya-shaped">${v.adds.shaped}</p>` : null}<p>${"Adds to #" + v.adds.n + "'s text, under “Agreed in the chat”:"}</p><blockquote>${v.adds.point}</blockquote></div>` : null}${v.edit ? () => {
         const d = edits();
         if (d) return d.edit(v.edit, emit);
         import("./obeya-edit.render.js").then(setEdits);

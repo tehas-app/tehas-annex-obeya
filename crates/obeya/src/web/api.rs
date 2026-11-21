@@ -1174,6 +1174,10 @@ fn as_comment(login: &str, c: &Chat, lines: &[crate::store::Line]) -> String {
                 "helper" => c.helper.clone(),
                 _ => return None,
             };
+            // D14: on the ticket a shaped answer's links would be live.
+            if l.data["shaped"].is_array() {
+                return Some((who, decide::SHAPED_STAYS.to_owned()));
+            }
             Some((who, l.text.clone()))
         })
         .collect();

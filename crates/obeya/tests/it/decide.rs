@@ -1204,3 +1204,52 @@ fn a_large_idea_is_an_epic_of_its_parts_and_a_small_one_one_ticket() {
         Ok(Shape::Epic(decide::SUBS_MAX))
     );
 }
+
+fn skill(plugin: &str, label: &str, id: &str, text: &str) -> obeya::answers::Skill {
+    obeya::answers::Skill {
+        plugin: plugin.to_owned(),
+        label: label.to_owned(),
+        commit: format!("{plugin:a<40}"),
+        id: id.to_owned(),
+        text: text.to_owned(),
+    }
+}
+
+#[test]
+fn plugin_skills_are_one_section_per_plugin_in_order_within_the_cap() {
+    let list = [
+        skill("specs", "Spec interview", "grill", "Ask.\n"),
+        skill("docs", "Docs", "find", "Find."),
+        skill("specs", "Spec interview", "spec", "Write."),
+    ];
+    let s = decide::shaping(&list, decide::SKILL_BYTES);
+    assert_eq!(
+        s.section,
+        format!(
+            "\n## From the plugin Spec interview (specs at specsaaaaaaa)\n\n{0}\n\nAsk.\n\nWrite.\n\n## From the plugin Docs (docs at docsaaaaaaaa)\n\n{0}\n\nFind.\n",
+            decide::FROM_A_PLUGIN
+        )
+    );
+    assert_eq!(s.labels, ["Spec interview", "Docs"]);
+    assert_eq!(s.skills[1], format!("docs@{:a<40}:find", "docs"));
+    assert!(s.shaped());
+    // The first skill that does not fit ends the list; none is cut.
+    let s = decide::shaping(&list, 9);
+    assert_eq!(s.skills.len(), 2);
+    assert!(!s.section.contains("Write."));
+    let s = decide::shaping(&list, 3);
+    assert_eq!(s, decide::Shaping::default());
+    assert!(!s.shaped());
+    // Exactly at the cap still fits.
+    assert_eq!(decide::shaping(&list[..1], 4).skills.len(), 1);
+    // A name that could start a heading of its own leaves the list unread.
+    let bad = [skill("specs", "Spec\n## Your voice", "grill", "Ask.")];
+    assert_eq!(
+        decide::shaping(&bad, decide::SKILL_BYTES),
+        decide::Shaping::default()
+    );
+    assert_eq!(
+        decide::shaping(&[], decide::SKILL_BYTES),
+        decide::Shaping::default()
+    );
+}

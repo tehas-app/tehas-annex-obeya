@@ -290,7 +290,40 @@ struct State {
     prepared_at: Option<i64>,
     /// The tickets on hold, and why: the prototype's `HELD`.
     held: BTreeMap<u64, String>,
+    /// The plugin skills the factory serves.
+    plugins: Plugins,
 }
+
+/// The plugin skills the sample factory serves (D14): none, the sample
+/// plugin, or an industry that cannot read them, which answers 503.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Plugins {
+    #[default]
+    None,
+    Sample,
+    Down,
+}
+
+/// The sample plugin's skills, as industry serves them: the prototype's
+/// "Spec interview".
+fn sample_skills() -> Value {
+    let skill = |id: &str, about: &str, text: &str| {
+        json!({"plugin": "specs", "label": "Spec interview", "commit": "0123456789abcdef0123456789abcdef01234567",
+               "id": id, "about": about, "chats": ["obeya"], "text": text,
+               "sha256": crate::hex(&crate::sha256(text.as_bytes()))})
+    };
+    json!({"api": 1, "chat": "obeya", "skills": [
+        skill("grill", "Interview the person until the ticket has no open decision",
+              "## Interview until nothing is assumed\n\nAsk one question at a time, with your recommended answer first.\n"),
+        skill("spec", "Write the agreed ticket as a specification",
+              "## Write the ticket as a specification\n\nProblem, solution, who it is for, decisions, out of scope, acceptance criteria.\n"),
+    ]})
+}
+
+/// What the sample helper adds to a draft's words in a turn the sample
+/// plugin shapes: a link, which the page shows as text.
+const SHAPED_SAID: &str =
+    " It is written as a specification, as [the spec guide](https://example.org/spec-guide) asks.";
 
 /// The sample's ticket on hold, and why.
 const HELD: (u64, &str) = (450, "Waits on the export format");
@@ -355,6 +388,7 @@ impl State {
             auto: false,
             prepared_at: None,
             held: BTreeMap::from([(HELD.0, HELD.1.to_owned())]),
+            plugins: Plugins::None,
         }
     }
 
@@ -1033,8 +1067,16 @@ impl World {
     /// A fresh world: the sample data again, and nothing scheduled. With
     /// `unplanned`, the factory plans no releases; without `presses`, it is
     /// an industry before the release presses; `rolling` says whether its
-    /// releases roll on their own, `now` (ms) being when it is reset.
-    pub fn reset(&self, unplanned: bool, presses: bool, rolling: Rolling, now: i64) {
+    /// releases roll on their own, `now` (ms) being when it is reset;
+    /// `plugins`, the plugin skills it serves.
+    pub fn reset(
+        &self,
+        unplanned: bool,
+        presses: bool,
+        rolling: Rolling,
+        now: i64,
+        plugins: Plugins,
+    ) {
         let g = self.generation.fetch_add(1, Ordering::SeqCst) + 1;
         let mut s = self.lock();
         *s = State::new();
@@ -1049,6 +1091,7 @@ impl World {
             s.auto = true;
             s.prepared_at = Some(now - ROLLED_AGO);
         }
+        s.plugins = plugins;
     }
 
     fn tell(&self, kind: &str, data: Value) {
@@ -1181,6 +1224,14 @@ impl FixtureIndustry {
                 reply(404, json!({"error": "Obeya is not on for that factory"}))
             }
             (Method::GET, ["obeya", "f", _, "tickets"]) => reply(200, w.lock().tickets()),
+            (Method::GET, ["obeya", "f", _, "skills"]) => match w.lock().plugins {
+                Plugins::None => reply(200, json!({"api": 1, "chat": "obeya", "skills": []})),
+                Plugins::Sample => reply(200, sample_skills()),
+                Plugins::Down => reply(
+                    503,
+                    json!({"error": "The factory's plugins cannot be read just now."}),
+                ),
+            },
             (_, ["obeya", "f", _, "releases", ..]) if w.lock().unplanned => {
                 reply(404, json!({"error": NO_RELEASES}))
             }
@@ -1837,8 +1888,12 @@ impl FixtureModel {
             tokens: 100,
             cut: false,
         };
+        let system = messages.first().map(content).unwrap_or("");
+        // A turn the sample plugin shapes (D14).
+        let shaped = system.contains("\n## From the plugin ");
         // A second round, after the tools ran: the same words again, or,
-        // when the point for the text was refused, why.
+        // when the point for the text was refused, why; in a shaped turn,
+        // also why a press was refused.
         if messages.last().is_some_and(|m| m["role"] == json!("tool")) {
             let results: Vec<(String, Value)> = messages
                 .iter()
@@ -1850,12 +1905,12 @@ impl FixtureModel {
                 })
                 .collect();
             let refused = results.iter().find_map(|(id, v)| {
-                matches!(
+                (matches!(
                     id.as_str(),
                     "fx-propose_text" | "fx-propose_change" | "fx-read_progress"
-                )
-                .then(|| v["error"].as_str().map(str::to_owned))
-                .flatten()
+                ) || shaped && id == "fx-propose_press")
+                    .then(|| v["error"].as_str().map(str::to_owned))
+                    .flatten()
             });
             if let Some(why) = refused {
                 return done(why, vec![]);
@@ -1873,7 +1928,6 @@ impl FixtureModel {
             }
             return done(said, vec![]);
         }
-        let system = messages.first().map(content).unwrap_or("");
         let wizard = system.contains("help them file a good ticket");
         let about = system
             .lines()
@@ -1992,6 +2046,17 @@ impl FixtureModel {
                 }
                 return done(String::new(), vec![call("keep_for_later", json!({}))]);
             }
+            // A sample rule of the plugin's sample: "Hold it: why" asks for a
+            // hold with that reason, which a shaped turn does not offer.
+            if shaped && let Some(why) = u.strip_prefix("Hold it: ") {
+                return done(
+                    String::new(),
+                    vec![call(
+                        "propose_press",
+                        json!({"number": n, "kind": "hold", "reason": why}),
+                    )],
+                );
+            }
             if let Some(ask) = change_asked(u) {
                 if system.contains(" It is frozen while ") {
                     return done(String::new(), vec![call("keep_for_later", json!({}))]);
@@ -2103,7 +2168,7 @@ impl FixtureModel {
                 .map(|m| content(m).to_owned())
                 .unwrap_or_default();
             let subs = subs_json(&split_of(&said, is_problem));
-            let text = if subs.is_empty() {
+            let mut text = if subs.is_empty() {
                 "Here is the ticket. Review it, change what you need, and file when ready."
                     .to_owned()
             } else {
@@ -2112,6 +2177,9 @@ impl FixtureModel {
                     subs.len()
                 )
             };
+            if shaped {
+                text.push_str(SHAPED_SAID);
+            }
             let mut args = json!({
                 "kind": if is_problem { "problem" } else { "idea" },
                 "title": decide::short_title(&said),
@@ -2126,7 +2194,7 @@ impl FixtureModel {
         if prev.is_empty()
             && let Some((kind, title, parts)) = first_draft(u)
         {
-            let text = if parts.is_empty() {
+            let mut text = if parts.is_empty() {
                 "This is one piece of work, so it stays one ticket. Review it, change what you need, and file when ready.".to_owned()
             } else {
                 format!(
@@ -2134,6 +2202,9 @@ impl FixtureModel {
                     parts.len()
                 )
             };
+            if shaped {
+                text.push_str(SHAPED_SAID);
+            }
             let args = json!({
                 "kind": kind,
                 "title": decide::short_title(&title),

@@ -21,7 +21,8 @@ export const name = "built";
  * offered the tour; with "no-releases", of a factory that plans no
  * releases; with "no-release-press", of an industry before the release
  * presses; with "rolling", of a factory whose releases roll on their own,
- * and with "rolled", one whose patch was prepared on its own.
+ * and with "rolled", one whose patch was prepared on its own; with
+ * "plugin", of a factory whose plugin shapes the chat.
  * @param {string} [sample]
  */
 async function fresh(sample) {
@@ -29,7 +30,8 @@ async function fresh(sample) {
     : sample === "first-sign-in" ? JSON.stringify({ person: "first-sign-in" })
     : sample === "no-release-press" ? JSON.stringify({ presses: "none" })
     : sample === "rolling" ? JSON.stringify({ roll: "prepare" })
-    : sample === "rolled" ? JSON.stringify({ roll: "prepared" }) : undefined;
+    : sample === "rolled" ? JSON.stringify({ roll: "prepared" })
+    : sample === "plugin" ? JSON.stringify({ skills: "plugin" }) : undefined;
   const reset = await fetchHere(SERVER + "/fixture/reset", { method: "POST", headers: { origin: SERVER }, body });
   if (!reset.ok) throw new Error("the fixture would not reset: " + reset.status);
 }

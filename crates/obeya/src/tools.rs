@@ -27,6 +27,8 @@ pub struct Ctx<'a> {
     pub cid: &'a str,
     /// The person's industry session, when one is live.
     pub session: Option<String>,
+    /// The plugin skills in this turn's instructions (D14).
+    pub shaping: &'a decide::Shaping,
 }
 
 /// A button the helper offers; the person presses it, or not.
@@ -45,11 +47,12 @@ pub struct Left {
     pub choices: Option<Vec<String>>,
     pub drafted: Option<Value>,
     /// What "Add to the ticket" would add, shown above its button:
-    /// `{"n", "point"}`.
+    /// `{"n", "point"}`, and the plugins' labels as `shaped` in a shaped
+    /// turn.
     pub adds: Option<Value>,
     /// The change "Change the ticket" would make, shown as a change above
     /// its button: `{"n", "titleWas", "title", "was", "body", "base",
-    /// "state"}`.
+    /// "state"}`, and `shaped` as for `adds`.
     pub edit: Option<Value>,
 }
 
@@ -447,6 +450,10 @@ async fn propose_press(ctx: &Ctx<'_>, left: &mut Left, args: &Value) -> Value {
             "work in progress is never pulled from the production line, so it is not offered a move",
         );
     }
+    // D14: these post words in one press, with no whole view of them first.
+    if ctx.shaping.shaped() && matches!(kind, "hold" | "answer") {
+        return refused(&decide::shaped_refused(n, kind, &ctx.shaping.labels));
+    }
     let mut action = json!({"kind": kind});
     if kind == "hold" {
         let reason = args["reason"].as_str().unwrap_or("").trim();
@@ -568,7 +575,11 @@ fn propose_text(ctx: &Ctx<'_>, left: &mut Left, args: &Value) -> Value {
         enabled: true,
         why: None,
     });
-    left.adds = Some(json!({"n": n, "point": point}));
+    let mut adds = json!({"n": n, "point": point});
+    if ctx.shaping.shaped() {
+        adds["shaped"] = json!(ctx.shaping.labels);
+    }
+    left.adds = Some(adds);
     json!({"proposed": true, "say": decide::ENDS_GO_AHEAD})
 }
 
@@ -631,10 +642,14 @@ async fn propose_change(ctx: &Ctx<'_>, left: &mut Left, args: &Value) -> Value {
         enabled: true,
         why: None,
     });
-    left.edit = Some(json!({
+    let mut shown = json!({
         "n": n, "titleWas": view.title, "title": edit.title, "was": view.text, "body": edit.body,
         "base": decide::text_base(&view.title, &view.text), "state": "open",
-    }));
+    });
+    if ctx.shaping.shaped() {
+        shown["shaped"] = json!(ctx.shaping.labels);
+    }
+    left.edit = Some(shown);
     json!({"proposed": true, "say": decide::CHANGE_ENDS_GO_AHEAD})
 }
 
@@ -749,8 +764,11 @@ fn draft_ticket(ctx: &Ctx<'_>, left: &mut Left, args: &Value) -> Value {
             .ticket(ctx.factory, *e)
             .is_some_and(|t| t.is_epic || !t.parts.is_empty())
     });
-    let draft = json!({"kind": kind, "title": title, "body": body, "epic": epic,
+    let mut draft = json!({"kind": kind, "title": title, "body": body, "epic": epic,
                        "split": !subs.is_empty(), "subs": subs, "filed": null});
+    if ctx.shaping.shaped() {
+        draft["shaped"] = ctx.shaping.json();
+    }
     left.drafted = Some(draft);
     match shape {
         decide::Shape::One => json!({"drafted": true, "as": "one ticket"}),
