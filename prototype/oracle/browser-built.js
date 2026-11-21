@@ -600,6 +600,37 @@ for (const vp of VIEWPORTS) {
     await ctx.close();
   }
 
+  // The release presses (D8): Prepare asks first, then Approve opens its
+  // dialog over the board, whole within the screen, and its UAT preview
+  // frames within the page's policy.
+  {
+    const { ctx, p, wrong } = await open(vp);
+    await p.goto(base + "/?view=milestones"); await wait(SETTLE);
+    const patch = p.locator(".obeya-board-col .obeya-rel-press", { hasText: "Prepare patch" });
+    const off = await p.locator(".obeya-board-col .obeya-rel-press", { hasText: "Prepare release" }).isDisabled().catch(() => false);
+    check(`${vp.name}: Milestones shows both release presses, the minor off`, (await patch.count()) === 1 && off);
+    await patch.click(); await wait(300);
+    await p.locator("#obeya-confirm .obeya-btn", { hasText: "Prepare patch 0.8.1" }).click();
+    const approve = p.locator(".obeya-board-col .obeya-rel-press", { hasText: "Approve patch 0.8.1" });
+    await approve.waitFor({ timeout: 15000 }).catch(() => {});
+    check(`${vp.name}: once prepared, the press reads Approve`, (await approve.count()) === 1);
+    if (await approve.count()) {
+      await approve.click(); await wait(400);
+      const dlg = p.locator("dialog#obeya-release[open]");
+      check(`${vp.name}: Approve opens its dialog, with the changelog`, (await dlg.count()) === 1 && (await dlg.locator(".obeya-rel-log h4").count()) === 4);
+      const out = await past(p, vp.width);
+      check(`${vp.name}: the Approve dialog fits the screen (${out.join("; ")})`, !out.length);
+      await dlg.locator(".obeya-btn", { hasText: "Open UAT" }).click(); await wait(800);
+      check(`${vp.name}: Open UAT opens the preview over it`, (await p.locator("dialog.obeya-preview[open] iframe").count()) === 1);
+      const csp = await p.evaluate(() => /** @type {any} */ (window).__csp);
+      check(`${vp.name}: the release presses break no policy (${csp.join("; ")})`, !csp.length);
+    }
+    // The sample's UAT address serves nothing here.
+    const bad = wrong.filter((w) => !/uat-480/.test(w));
+    check(`${vp.name}: the release presses log nothing wrong (${bad.join("; ")})`, !bad.length);
+    await ctx.close();
+  }
+
   // Back and forward: a chat opened from the list, and the ticket view over a chat.
   {
     const { ctx, p } = await open(vp);

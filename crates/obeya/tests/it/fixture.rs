@@ -666,3 +666,127 @@ async fn a_plan_is_asked_only_for_a_ticket_not_started() {
         assert_eq!(r["error"], why, "{n}");
     }
 }
+
+#[tokio::test]
+async fn a_release_is_prepared_then_released_in_two_presses() {
+    let fx = Fx::new();
+    let fx = &fx;
+    let board = || async { fx.call(Method::GET, &format!("{F}/releases"), None).await.1 };
+    let b = board().await;
+    let mut release = b["release"].clone();
+    assert!(
+        obeya::answers::read::<obeya::answers::Offers>(&release).is_some_and(|o| o.sound()),
+        "{release}"
+    );
+    // Next has open tickets: the minor is off and says why; the patch is on.
+    assert_eq!(release["minor"]["version"], "0.9.0");
+    assert_eq!(release["minor"]["prepare"]["can"], false);
+    assert!(
+        release["minor"]["prepare"]["why"]
+            .as_str()
+            .unwrap()
+            .ends_with("tickets in 0.9 are still open."),
+        "{release}"
+    );
+    assert_eq!(release["patch"]["version"], "0.8.1");
+    assert_eq!(
+        release["patch"]["prepare"],
+        json!({"can": true, "why": null})
+    );
+    assert_eq!(
+        release["patch"]["release"],
+        json!({"can": false, "why": "Prepare the release first."})
+    );
+    let press = |step: &'static str, kind: &'static str| async move {
+        fx.call(
+            Method::POST,
+            &format!("{F}/releases/{step}"),
+            Some(json!({"kind": kind})),
+        )
+        .await
+    };
+    let (status, r) = press("release", "patch").await;
+    assert_eq!(
+        (status, r["error"].as_str()),
+        (409, Some("Prepare the release first."))
+    );
+    let (status, r) = press("prepare", "minor").await;
+    assert_eq!(status, 409);
+    assert_eq!(r["error"], release["minor"]["prepare"]["why"]);
+    let (status, r) = fx
+        .call(
+            Method::POST,
+            &format!("{F}/releases/prepare"),
+            Some(json!({"kind": "major"})),
+        )
+        .await;
+    assert_eq!(status, 400, "{r}");
+
+    // Prepared: the patch has its bump, its changes and its preview.
+    let (status, r) = press("prepare", "patch").await;
+    assert_eq!(status, 200, "{r}");
+    assert_eq!(r["said"], "The release of 0.8.1 is prepared.");
+    assert_eq!(r["pull"]["number"], 480);
+    release = board().await["release"].clone();
+    let patch = &release["patch"];
+    assert_eq!(patch["state"], "prepared");
+    assert_eq!(patch["release"]["can"], true);
+    assert_eq!(patch["changes"].as_array().unwrap().len(), 5);
+    assert_eq!(
+        patch["changes"][0],
+        json!({"issue": 423, "title": "Mode button remembers the choice", "kind": "bug"})
+    );
+    assert_eq!(
+        patch["uat"],
+        json!({"url": "https://uat-480.acme.tehas/", "state": "serving"})
+    );
+    assert!(patch["notes"].is_string());
+    // Only one release can be pending.
+    assert_eq!(
+        release["minor"]["prepare"]["why"],
+        "A version bump waits to be released."
+    );
+    assert_eq!(
+        release["minor"]["release"]["why"],
+        "Another version bump waits to be released."
+    );
+    assert_eq!(press("prepare", "patch").await.0, 409);
+
+    // Released: merged, and the next patch is the one offered.
+    let (status, r) = press("release", "patch").await;
+    assert_eq!(status, 200, "{r}");
+    assert_eq!(
+        r["said"],
+        "The version bump to 0.8.1 is merged. The release is tagged next."
+    );
+    release = board().await["release"].clone();
+    assert_eq!(release["patch"]["state"], "none");
+    assert_eq!(release["patch"]["version"], "0.8.2");
+    assert_eq!(release["patch"]["prepare"]["can"], true);
+    assert!(release["patch"]["changes"].as_array().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn an_industry_before_the_release_presses_sends_none() {
+    let fx = Fx::new();
+    let (status, _) = fx
+        .call(
+            Method::POST,
+            "/fixture/reset",
+            Some(json!({"presses": "none"})),
+        )
+        .await;
+    assert_eq!(status, 200);
+    let (status, b) = fx.call(Method::GET, &format!("{F}/releases"), None).await;
+    assert_eq!(status, 200);
+    assert!(b.get("release").is_none(), "{b}");
+    assert!(b["slots"].is_array());
+    let (status, _) = fx
+        .call(
+            Method::POST,
+            &format!("{F}/releases/prepare"),
+            Some(json!({"kind": "patch"})),
+        )
+        .await;
+    assert_eq!(status, 404);
+}

@@ -264,6 +264,14 @@ export const mount = viewOn((props, ctx, board) => {
     return html`<li class="obeya-board-group" ref=${(/** @type {HTMLElement} */ g) => { if (moves) holdToDrag(g, (k) => ownG(k, g), mover(u)); }}><details class="obeya-bg" data-obeya-epic=${key} ref=${fold}><summary class="obeya-bg-head">${epicId(u.epic)}<b>${u.title}</b><span>${"ships as one" + (u.pinned ? " · Pinned to the front" : "") + (u.fin ? " · " + u.fin + " of " + u.all + " finished" : "")}</span><span class="obeya-bg-count">${u.cards.length + (u.cards.length === 1 ? " ticket" : " tickets")}</span>${moves
         ? rel(x, col, u, "obeya-bc-rel obeya-bg-rel", "Release of epic #" + u.epic, true) : null}</summary><ol class="obeya-bg-list">${cards}</ol></details></li>`;
   }
+  /**
+   * A release press on a column's head (D8): always there, off unless it can
+   * be made, with why under it; once prepared, it opens Approve.
+   * @param {any} p
+   */
+  const release = (p) => html`<div class="obeya-ms-release"><button class=${"obeya-btn obeya-rel-press" + (p.approve ? " obeya-primary" : "")} type="button" disabled=${!p.on}
+    title=${p.why || null} aria-busy=${p.busy ? "true" : null} onClick=${press(() => (p.approve ? emit("approve", p.approve) : emit("prepare", { kind: p.kind, name: p.name, version: p.version })))}>${p.busy
+      ? (p.approve ? "Releasing…" : "Preparing…") : p.label}</button>${p.why ? html`<p class="obeya-ms-release-why">${p.why}</p>` : null}</div>`;
   /** @param {any} x @param {any} col @param {number} ci */
   function column(x, col, ci) {
     const units = col.units.map((/** @type {any} */ u, /** @type {number} */ ui) => {
@@ -271,7 +279,7 @@ export const mount = viewOn((props, ctx, board) => {
       return !u.epic ? cards : epic(x, col, u, ui, cards);
     });
     return html`<section class="obeya-board-col" aria-label=${col.title}><div class="obeya-ms-top"><h3>${col.title}</h3><span class="obeya-ms-when">${col.slot}</span><span class="obeya-ms-count">${col.open + " open"}</span></div>
-      <${Mini} segs=${col.segs} cls="obeya-big obeya-ms-bar" />${col.slot === "current" ? html`<p class="obeya-board-why" role="status" hidden>${x.patchesOnly}</p>` : null}<ol class="obeya-board-list" data-obeya-slot=${col.slot}
+      <${Mini} segs=${col.segs} cls="obeya-big obeya-ms-bar" />${x.presses[col.slot] ? release(x.presses[col.slot]) : null}${col.slot === "current" ? html`<p class="obeya-board-why" role="status" hidden>${x.patchesOnly}</p>` : null}<ol class="obeya-board-list" data-obeya-slot=${col.slot}
         onScroll=${(/** @type {Event} */ e) => { scrolled[ci] = /** @type {HTMLElement} */ (e.currentTarget).scrollTop; }}>${units}${col.units.length ? null : html`<li class="obeya-board-empty">Drop a ticket here</li>`}${col.done.length
           ? [html`<li class="obeya-board-sep">${"Finished · " + col.done.length}</li>`, col.done.map((/** @type {any} */ t) => card(x, col, null, 0, t))] : null}</ol></section>`;
   }

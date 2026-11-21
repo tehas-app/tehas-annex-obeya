@@ -693,6 +693,45 @@ whose sub-tickets joined an epic is about the epic.
   - The epic's ticket view has no presses, so the press is only under its
     chat's box.
 
+- D8. A release is made from Obeya's Milestones in two presses, both the
+  person's, and every one asks first. The owner's call, 2026-11-21:
+  "always visible, but not enabled by default"; "first prepare release,
+  and then it becomes approve release, but that opens a modal with the
+  change log and an UAT link"; "all release buttons require a
+  confirmation". Industry offers them on the board's answer and takes
+  them as the person (tehas-industry#1504: `release` on
+  `GET .../releases`, `POST .../releases/prepare` and
+  `.../releases/release`, each `{"kind": "minor" | "patch"}`); the fixture
+  plays them the same way.
+  - Next's head has "Prepare release X.Y", the minor; current's has
+    "Prepare patch X.Y.Z". Both are always there and off unless industry
+    says the release can be prepared now. Off, the press says why as its
+    title and in one quiet line under it, in industry's words ("4 tickets
+    in 0.9 are still open."). Only one release can be pending; the other
+    press says so in industry's words.
+  - Prepare asks first ("Prepare release 0.11? This opens a version bump
+    for 0.11.0. Nothing is released until you approve it."). Once
+    prepared, the same press reads "Approve release X.Y" (or "Approve
+    patch X.Y.Z") and opens a dialog of its own: the version and a link to
+    the version bump, the changelog grouped as Features, Bugs, Chores and
+    Other, each line "#n title" opening the ticket in Obeya, the notes as
+    Markdown when there are any, and the UAT preview: "Open UAT", which
+    opens the preview's dialog (D3), and "Open in a full window" while it
+    serves, else a quiet line that it is not up yet, with its state in
+    plain words. Approve is on only when industry says the release can be
+    made, else off with why.
+  - Approve asks first ("Release 0.11.0? This merges the version bump as
+    you. The release is tagged and the milestones roll."; a patch rolls
+    nothing, so it says only that the release is tagged). The pressed
+    button shows it is busy, and so does the press on the board; then
+    industry's sentence shows, and the board is read again. A refusal
+    shows industry's sentence.
+  - An industry before the presses sends no `release`: both presses are
+    there and off, with "This factory cannot make releases from here yet."
+    A `release` that does not read, or does not hang together, is off with
+    "The release presses cannot be read now.", never on: Obeya's server
+    passes it on as null, and the page checks it again.
+
 ## Open, for the owner
 
 Found while building; each needs the owner's word. The handover gives a

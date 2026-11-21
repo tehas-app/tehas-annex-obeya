@@ -18,11 +18,12 @@ export const name = "built";
 
 /**
  * A fresh fixture world; with `sample` "no-releases", of a factory that
- * plans no releases.
+ * plans no releases; with "no-release-press", of an industry before the
+ * release presses.
  * @param {string} [sample]
  */
 async function fresh(sample) {
-  const body = sample === "no-releases" ? JSON.stringify({ releases: "none" }) : undefined;
+  const body = sample === "no-releases" ? JSON.stringify({ releases: "none" }) : sample === "no-release-press" ? JSON.stringify({ presses: "none" }) : undefined;
   const reset = await fetchHere(SERVER + "/fixture/reset", { method: "POST", headers: { origin: SERVER }, body });
   if (!reset.ok) throw new Error("the fixture would not reset: " + reset.status);
 }

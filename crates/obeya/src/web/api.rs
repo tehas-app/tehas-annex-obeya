@@ -250,6 +250,27 @@ async fn factory(
             }
             r
         }
+        // The two presses of a release (D8), as the person: neither merges
+        // on its own.
+        (&Method::POST, ["releases", step @ ("prepare" | "release")]) => {
+            let kind = body["kind"].as_str().unwrap_or("");
+            if !matches!(kind, "minor" | "patch") {
+                return bad("A release press names a minor or a patch.");
+            }
+            let r = pass(
+                app,
+                who,
+                f,
+                Method::POST,
+                &format!("releases/{step}"),
+                Some(json!({"kind": kind})),
+            )
+            .await;
+            if r.status() == StatusCode::OK {
+                app.hub.to_factory(f, json!({"kind": "releases"}));
+            }
+            r
+        }
         (&Method::POST, ["releases", "move"]) => {
             let to = body["to"].as_str().unwrap_or("");
             if !matches!(to, "current" | "next" | "backlog") || !body["pin"].is_object() {
@@ -349,6 +370,9 @@ async fn pass(
         Ok(a) if a.ok() && !readable(rest, &a.body) => error(StatusCode::BAD_GATEWAY, super::DOWN),
         Ok(mut a) if a.ok() => {
             plain::answer(&mut a.body);
+            if rest == "releases" {
+                presses_plain(&mut a.body);
+            }
             ok(&a.body)
         }
         Ok(a) if a.status == 409 => {
@@ -381,6 +405,19 @@ async fn pass(
     }
 }
 
+/// The release presses as the page may read them (D8): one that does not
+/// read is null, so both are off, and each reason is in Obeya's words.
+fn presses_plain(body: &mut Value) {
+    answers::release_presses(body);
+    for kind in ["minor", "patch"] {
+        for press in ["prepare", "release"] {
+            if let Some(why) = body["release"][kind][press]["why"].as_str() {
+                body["release"][kind][press]["why"] = json!(plain::sentence(why));
+            }
+        }
+    }
+}
+
 /// Whether `body` is of the shape industry's route `rest` answers.
 fn readable(rest: &str, body: &Value) -> bool {
     match rest {
@@ -388,6 +425,9 @@ fn readable(rest: &str, body: &Value) -> bool {
         "releases/plan" => answers::read::<answers::Planned>(body).is_some(),
         "releases/apply" => answers::read::<answers::Applied>(body).is_some(),
         "releases/move" => answers::read::<answers::Placed>(body).is_some(),
+        "releases/prepare" | "releases/release" => {
+            answers::read::<answers::ReleasePressed>(body).is_some()
+        }
         _ => false,
     }
 }

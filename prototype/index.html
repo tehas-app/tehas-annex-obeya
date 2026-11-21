@@ -867,6 +867,19 @@ dialog.obeya-sheet.obeya-wide { width: calc(100vw - 32px); max-width: none; heig
 .obeya-live-tag { display: inline-flex; align-items: center; gap: 6px; padding: 1px 9px 1px 7px; border-radius: 99px; background: var(--accent); color: var(--text-cool); font-size: 12px; font-weight: 700; }
 .obeya-live-tag i { width: 7px; height: 7px; border-radius: 50%; background: var(--good); box-shadow: 0 0 0 3px color-mix(in srgb, var(--good) 25%, transparent); }
 .obeya-lt-word { font-weight: 500; }
+/* The release presses on the heads of next and current, and Approve (D8). */
+.obeya-ms-release { display: grid; justify-items: start; gap: 4px; margin: 0 4px 12px; }
+.obeya-btn.obeya-rel-press:disabled { opacity: 0.55; cursor: default; }
+.obeya-ms-release-why { margin: 0; font-size: 12px; line-height: 1.4; color: var(--text-faint); }
+dialog.obeya-release { width: min(560px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); overflow: auto; }
+.obeya-rel-log h3 { margin-top: 18px; font-size: 12px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--text-faint); }
+.obeya-rel-log h4 { margin: 12px 0 4px; font-size: 14px; font-weight: 600; }
+.obeya-rel-log ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.obeya-rel-line { display: flex; align-items: baseline; gap: 8px; width: 100%; padding: 4px 6px; border: 0; border-radius: 8px; background: none; color: var(--text); font: inherit; font-size: 14px; text-align: left; cursor: pointer; }
+.obeya-rel-line:hover { background: var(--surface-quiet); }
+.obeya-rel-line .obeya-id { flex: none; font: 500 12px var(--font-code); color: var(--text-faint); }
+.obeya-rel-uat { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin-top: 18px; }
+dialog.obeya-release .obeya-rel-why { font-size: 13px; color: var(--text-faint); text-align: right; }
 /* A ticket's presses in its chat */
 .obeya-t-actions.obeya-in-sheet { max-width: none; margin: 0; }
 /* The ticket's progress and presses sit in the view's head, joined to its
@@ -1244,6 +1257,7 @@ p.obeya-ran { color: var(--text-quiet); font-size: 13px; }
 </dialog>
 
 <dialog class="obeya-sheet" id="obeya-sheet" aria-labelledby="obeya-sheet-title"></dialog>
+<dialog class="obeya-confirm obeya-release" id="obeya-release" aria-labelledby="obeya-release-title"></dialog>
 <dialog class="obeya-confirm" id="obeya-confirm" aria-labelledby="obeya-confirm-title"></dialog>
 <div class="obeya-toast" id="obeya-toast" role="status" hidden></div>
 
@@ -3524,6 +3538,7 @@ function drawBoard() {
     if (!open.length) list.append(el("li", "obeya-board-empty", "Drop a ticket here"));
     list.dataset.obeyaRi = ri;
     col.append(top, bar);
+    if (ri < 2) col.append(releasePress(ri === 1 ? "minor" : "patch"));
     if (ri === 0) { const why = el("p", "obeya-board-why", PATCHES_ONLY); why.setAttribute("role", "status"); why.hidden = true; col.append(why); }
     col.append(list);
     // Finished tickets stay in sight, in the "almost done" green, under the open ones.
@@ -3573,6 +3588,168 @@ const clearDrop = () => {
 // it is there already and moves within it or out (D6).
 const PATCHES_ONLY = "The current release takes bugs and chores only.";
 const epicTakes = (k, from) => k !== 0 || from === 0;
+
+// ---- The release presses (D8) ----
+// A minor on next's head, a patch on current's: always there, off unless
+// industry says it can be made now, with why under it. A release takes two
+// presses, both the person's and each asked first: Prepare opens the
+// version bump, and then the same press reads Approve, which opens the
+// bump, its changelog and its UAT preview, with the press that merges it.
+// Industry offers them on the board's answer (tehas-industry#1504); the
+// sample of an industry before them (?sample=no-release-press) sends none.
+const NO_PRESSES_SAMPLE = new URLSearchParams(location.search).get("sample") === "no-release-press";
+const NO_PRESSES = "This factory cannot make releases from here yet.";
+const PRESSES_UNREAD = "The release presses cannot be read now.";
+// Sample: the kind whose version bump is open, and the patches made since 0.8.0.
+const REL = { pending: null, patches: 0, busy: null };
+const BUMP = { number: 480, url: "https://example.com/acme/acme-web/pull/480" }, BUMP_UAT = "https://uat-480.acme.tehas/";
+// What the sample's patch holds once prepared, in the order industry lists it.
+const PATCH_CHANGES = [[423, "bug"], [422, "feature"], [416, "chore"], [409, "feature"], [410, "other"]];
+const PATCH_NOTES = "Fixes merged since **0.8.0**, and the dark set's tokens.";
+const relVersion = (kind) => kind === "patch" ? RELEASES[0].name.split(" ")[0] + "." + (REL.patches + 1) : RELEASES[1].name.split(" ")[0] + ".0";
+// Industry's words (`milestones::offers`): no bump pending, and for a minor
+// no open ticket in next.
+function canPrepare(kind) {
+  if (REL.pending) return "A version bump waits to be released.";
+  const open = ORDER[1].filter((n) => TICKETS[n][1] !== "ship").length, v = RELEASES[1].name.split(" ")[0];
+  if (kind === "minor" && open) return open === 1 ? "1 ticket in " + v + " is still open." : open + " tickets in " + v + " are still open.";
+  return null;
+}
+const canRelease = (kind) => REL.pending === kind ? null : REL.pending ? "Another version bump waits to be released." : "Prepare the release first.";
+function offerOf(kind) {
+  const prepared = REL.pending === kind, yes = (why) => ({ can: !why, why: why || null });
+  return { version: relVersion(kind), state: prepared ? "prepared" : "none", prepare: yes(canPrepare(kind)), release: yes(canRelease(kind)), pull: prepared ? { ...BUMP } : null,
+    changes: !prepared ? [] : kind === "patch" ? PATCH_CHANGES.map(([n, k]) => ({ issue: n, title: TICKETS[n][0], kind: k }))
+      : ORDER[1].filter((n) => TICKETS[n][1] === "ship").map((n) => ({ issue: n, title: TICKETS[n][0], kind: "feature" })),
+    notes: prepared && kind === "patch" ? PATCH_NOTES : null, uat: prepared ? { url: BUMP_UAT, state: "serving" } : null };
+}
+const offers = () => NO_PRESSES_SAMPLE ? undefined : { minor: offerOf("minor"), patch: offerOf("patch") };
+// A press made, as industry answers it: what it said, or why it refused.
+function relStep(step, kind) {
+  const v = relVersion(kind);
+  if (step === "prepare") {
+    const why = canPrepare(kind);
+    if (why) return { ok: false, said: why };
+    REL.pending = kind;
+    return { ok: true, said: "The release of " + v + " is prepared." };
+  }
+  const why = canRelease(kind);
+  if (why) return { ok: false, said: why };
+  REL.pending = null;
+  if (kind === "patch") REL.patches++;
+  return { ok: true, said: "The version bump to " + v + " is merged. The release is tagged next." };
+}
+// The built page's model of a press and of Approve (obeya-board.model.js):
+// a release that does not read is off, never on.
+const GROUPS = [["feature", "Features"], ["bug", "Bugs"], ["chore", "Chores"], ["other", "Other"]];
+const UAT_WORDS = { building: "it is being built", starting: "it is starting", pending: "it waits to start", waiting: "it waits to start", queued: "it waits to start", failed: "it failed to start", stopped: "it is stopped" };
+const canOk = (c) => !!c && typeof c === "object" && typeof c.can === "boolean" && (c.why === null || typeof c.why === "string") && (c.can || !!c.why);
+function soundOffer(o) {
+  if (!o || typeof o !== "object" || !["none", "prepared"].includes(o.state) || !canOk(o.prepare) || !canOk(o.release)) return false;
+  if (!(o.version === null || typeof o.version === "string") || !(o.notes === null || typeof o.notes === "string") || !Array.isArray(o.changes)) return false;
+  if (!o.changes.every((c) => c && Number.isInteger(c.issue) && typeof c.title === "string" && typeof c.kind === "string")) return false;
+  const pull = o.pull === null || (o.pull && Number.isInteger(o.pull.number) && typeof o.pull.url === "string");
+  return !!pull && (o.state === "none" || !!o.pull) && (o.uat === null || (!!o.uat && typeof o.uat === "object" && typeof o.uat.state === "string"));
+}
+const webUrl = (u) => { try { return typeof u === "string" && /^https?:$/.test(new URL(u).protocol) ? u : null; } catch (_) { return null; } };
+function pressOf(rel, kind, busy) {
+  const word = kind === "minor" ? "release" : "patch", o = rel && typeof rel === "object" ? rel[kind] : null;
+  if (!soundOffer(o)) return { kind, label: "Prepare " + word, on: false, busy: false, why: rel === undefined ? NO_PRESSES : PRESSES_UNREAD, approve: null };
+  const v = o.version ? (kind === "minor" ? o.version.split(".").slice(0, 2).join(".") : o.version) : "";
+  const prepared = o.state === "prepared", name = word + (v ? " " + v : ""), on = prepared || o.prepare.can;
+  return { kind, label: (prepared ? "Approve " : "Prepare ") + name, name, version: o.version || v, on: on && !busy, busy, why: on ? null : o.prepare.why, approve: prepared ? approveOf(o, kind, name) : null };
+}
+function approveOf(o, kind, name) {
+  const groups = GROUPS.map(([k, label]) => ({ label, lines: o.changes.filter((c) => (GROUPS.some(([g]) => g === c.kind) ? c.kind : "other") === k).map((c) => ({ n: c.issue, title: c.title })) })).filter((g) => g.lines.length);
+  const url = o.uat ? webUrl(o.uat.url) : null, state = o.uat ? String(o.uat.state) : "";
+  return { kind, title: "Approve " + name, version: o.version, pull: { number: o.pull.number, url: webUrl(o.pull.url) }, groups, notes: o.notes || null,
+    uat: url, uatSays: url ? null : "The UAT preview is not up yet" + (!state ? "." : UAT_WORDS[state] ? ": " + UAT_WORDS[state] + "." : ": its state is " + state.replace(/[_-]+/g, " ") + "."),
+    can: o.release.can, why: o.release.can ? null : o.release.why, rolls: kind === "minor" };
+}
+function releasePress(kind) {
+  const p = pressOf(offers(), kind, REL.busy === kind);
+  const box = el("div", "obeya-ms-release");
+  const b = el("button", "obeya-btn obeya-rel-press" + (p.approve ? " obeya-primary" : ""), p.busy ? (p.approve ? "Releasing\u2026" : "Preparing\u2026") : p.label); b.type = "button";
+  b.disabled = !p.on;
+  if (p.why) b.title = p.why;
+  if (p.busy) b.setAttribute("aria-busy", "true");
+  b.addEventListener("click", () => (p.approve ? openRelease(p.approve) : askPrepare(p)));
+  box.append(b);
+  if (p.why) box.append(el("p", "obeya-ms-release-why", p.why));
+  return box;
+}
+const redrawBoard = () => { if (sheet.open && sheetView === "milestones") drawBoard(); };
+// Each release press asks first, in the confirm dialog.
+function askFirst(title, text, label, fn) {
+  confirmDlg.replaceChildren();
+  const h = el("h2", null, title); h.id = "obeya-confirm-title";
+  const foot = el("div", "obeya-confirm-foot");
+  const keep = el("button", "obeya-btn", "Not yet"); keep.type = "button";
+  keep.addEventListener("click", () => confirmDlg.close());
+  const go = el("button", "obeya-btn obeya-primary", label); go.type = "button";
+  go.addEventListener("click", () => fn(go));
+  foot.append(keep, go);
+  confirmDlg.append(h, el("p", null, text), foot);
+  confirmDlg.showModal();
+  keep.focus();
+}
+// The press is busy on the board and in the dialog until industry answers.
+function pressRelease(go, busyLabel, step, kind, done) {
+  REL.busy = kind; redrawBoard();
+  busyThen(go, busyLabel, LAG.mid, () => {
+    const r = relStep(step, kind);
+    REL.busy = null;
+    confirmDlg.close();
+    if (r.ok && done) done();
+    redrawBoard();
+    toast(r.said);
+  });
+}
+function askPrepare(p) {
+  askFirst("Prepare " + p.name + "?", "This opens a version bump for " + p.version + ". Nothing is released until you approve it.", "Prepare " + p.name,
+    (go) => pressRelease(go, "Preparing\u2026", "prepare", p.kind));
+}
+const relDlg = $("obeya-release");
+function openRelease(x) {
+  const h = el("h2", null, x.title); h.id = "obeya-release-title";
+  const what = el("p", "obeya-confirm-what", "Version " + x.version);
+  if (x.pull.url) {
+    const a = el("a", "obeya-rel-pull", "Open the version bump #" + x.pull.number);
+    a.href = x.pull.url; a.target = "_blank"; a.rel = "noopener noreferrer";
+    what.append(" \u00b7 ", a);
+  }
+  const log = el("section", "obeya-rel-log"); log.setAttribute("aria-label", "Changelog");
+  log.append(el("h3", null, "Changelog"));
+  if (!x.groups.length) log.append(el("p", "obeya-off", "No change is listed for it."));
+  for (const g of x.groups) {
+    const ul = el("ul");
+    for (const c of g.lines) {
+      const b = el("button", "obeya-rel-line"); b.type = "button";
+      b.append(el("span", "obeya-id", "#" + c.n), " " + c.title);
+      b.addEventListener("click", () => { relDlg.close(); leaveSheet(); pick({ n: c.n, title: c.title }); });
+      const li = el("li"); li.append(b); ul.append(li);
+    }
+    log.append(el("h4", null, g.label), ul);
+  }
+  if (x.notes) { const notes = el("div", "obeya-rel-notes obeya-md"); notes.innerHTML = md(x.notes); log.append(notes); }
+  const uat = el("div", "obeya-rel-uat");
+  if (x.uat) {
+    const open = el("button", "obeya-btn", "Open UAT"); open.type = "button";
+    open.addEventListener("click", () => openPreview(x.uat));
+    const full = el("a", "obeya-btn", "Open in a full window");
+    full.href = x.uat; full.target = "_blank"; full.rel = "noopener noreferrer";
+    uat.append(open, full);
+  } else uat.append(el("p", "obeya-off", x.uatSays));
+  const foot = el("div", "obeya-confirm-foot");
+  const close = el("button", "obeya-btn", "Close"); close.type = "button"; close.addEventListener("click", () => relDlg.close());
+  const go = el("button", "obeya-btn obeya-primary", "Approve"); go.type = "button"; go.disabled = !x.can;
+  if (x.why) go.title = x.why;
+  go.addEventListener("click", () => askFirst("Release " + x.version + "?", "This merges the version bump as you. " + (x.rolls ? "The release is tagged and the milestones roll." : "The release is tagged."),
+    "Release " + x.version, (b) => pressRelease(b, "Releasing\u2026", "release", x.kind, () => relDlg.close())));
+  foot.append(close, go);
+  relDlg.replaceChildren(h, what, log, uat, ...(x.why ? [el("p", "obeya-rel-why", x.why)] : []), foot);
+  relDlg.showModal();
+}
 function aimAt(x, y) {
   clearDrop();
   aim = null;

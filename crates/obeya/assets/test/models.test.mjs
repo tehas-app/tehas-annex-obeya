@@ -5,7 +5,7 @@ import { model as list } from "../obeya-list.model.js";
 import { model as search, mark } from "../obeya-search.model.js";
 import { model as composer, suggest } from "../obeya-composer.model.js";
 import { model as chat, presses, progress, stages } from "../obeya-chat.model.js";
-import { dropOf, landing, model as board, refuses } from "../obeya-board.model.js";
+import { NO_PRESSES, PRESSES_UNREAD, approveOf, dropOf, landing, model as board, pressOf, refuses, soundOffer } from "../obeya-board.model.js";
 import { model as mega } from "../obeya-mega.model.js";
 import { model as topbar } from "../obeya-topbar.model.js";
 import { model as ticket } from "../obeya-ticket.model.js";
@@ -502,4 +502,45 @@ test("columns: a width within its bounds and the room left, and a box folded ont
   assert.equal(a.transform, "translate(0, 0) scale(1, 1)");
   assert.equal(b.transform, "translate(800px, -30px) scale(0.1, 0.06666666666666667)");
   assert.equal(b.borderRadius, "200px");
+});
+
+test("the release presses: always there, off unless they can be made, Approve once prepared (D8)", () => {
+  const offer = (more = {}) => ({ version: "0.9.0", state: "none", prepare: { can: false, why: "4 tickets in 0.9 are still open." }, release: { can: false, why: "Prepare the release first." }, pull: null, changes: [], notes: null, uat: null, ...more });
+  const prepared = offer({ version: "0.8.1", state: "prepared", prepare: { can: false, why: "A version bump waits to be released." }, release: { can: true, why: null },
+    pull: { number: 480, url: "https://t.test/pull/480" }, notes: "Fixes since **0.8.0**.", uat: { url: "https://uat.test/", state: "serving" },
+    changes: [{ issue: 423, title: "Mode", kind: "bug" }, { issue: 422, title: "Tokens", kind: "feature" }, { issue: 416, title: "Count", kind: "chore" }, { issue: 409, title: "Labels", kind: "feature" }, { issue: 410, title: "Scope", kind: "docs" }] });
+  // Off with industry's why; a minor is named by its minor.
+  const minor = pressOf({ minor: offer(), patch: offer({ version: "0.8.1", prepare: { can: true, why: null } }) }, "minor");
+  assert.deepEqual([minor.label, minor.on, minor.why, minor.approve], ["Prepare release 0.9", false, "4 tickets in 0.9 are still open.", null]);
+  const patch = pressOf({ minor: offer(), patch: offer({ version: "0.8.1", prepare: { can: true, why: null } }) }, "patch");
+  assert.deepEqual([patch.label, patch.on, patch.why, patch.name, patch.version], ["Prepare patch 0.8.1", true, null, "patch 0.8.1", "0.8.1"]);
+  assert.equal(pressOf({ minor: offer(), patch: offer({ prepare: { can: true, why: null } }) }, "patch", true).on, false, "busy, it is off");
+  // An industry before the presses: both off, said so. One that does not read: off, never on.
+  for (const k of /** @type {const} */ (["minor", "patch"])) {
+    assert.deepEqual([pressOf(undefined, k).on, pressOf(undefined, k).why], [false, NO_PRESSES]);
+    for (const bad of [null, "yes", { [k]: { ...offer(), prepare: { can: "yes" } } }, { [k]: offer({ state: "pending" }) }, { [k]: offer({ state: "prepared", release: { can: true, why: null } }) },
+      { [k]: offer({ prepare: { can: false, why: null } }) }, { [k]: { ...offer(), uat: undefined } }]) {
+      assert.deepEqual([pressOf(bad, k).on, pressOf(bad, k).why], [false, PRESSES_UNREAD], JSON.stringify(bad));
+    }
+  }
+  assert.equal(soundOffer(prepared), true);
+  // Prepared: Approve, on, with the changelog grouped and the UAT link.
+  const p = pressOf({ minor: offer(), patch: prepared }, "patch");
+  assert.deepEqual([p.label, p.on, p.why], ["Approve patch 0.8.1", true, null]);
+  assert.deepEqual(p.approve.groups, [{ label: "Features", lines: [{ n: 422, title: "Tokens" }, { n: 409, title: "Labels" }] }, { label: "Bugs", lines: [{ n: 423, title: "Mode" }] },
+    { label: "Chores", lines: [{ n: 416, title: "Count" }] }, { label: "Other", lines: [{ n: 410, title: "Scope" }] }]);
+  assert.deepEqual([p.approve.title, p.approve.version, p.approve.pull, p.approve.uat, p.approve.uatSays, p.approve.can, p.approve.notes, p.approve.rolls],
+    ["Approve patch 0.8.1", "0.8.1", { number: 480, url: "https://t.test/pull/480" }, "https://uat.test/", null, true, "Fixes since **0.8.0**.", false]);
+  // A preview not serving says so in plain words; one with no web address is not served.
+  assert.equal(approveOf({ ...prepared, uat: { url: null, state: "building" } }, "minor", "release 0.9").uatSays, "The UAT preview is not up yet: it is being built.");
+  assert.equal(approveOf({ ...prepared, uat: { url: "javascript:alert(1)", state: "serving" } }, "minor", "release 0.9").uat, null);
+  assert.equal(approveOf({ ...prepared, uat: null }, "minor", "release 0.9").uatSays, "The UAT preview is not up yet.");
+  assert.equal(approveOf({ ...prepared, uat: { url: null, state: "cold_start" } }, "minor", "release 0.9").uatSays, "The UAT preview is not up yet: its state is cold start.");
+  const no = approveOf({ ...prepared, release: { can: false, why: "The checks of the version bump have not passed yet." } }, "minor", "release 0.9");
+  assert.deepEqual([no.can, no.why, no.rolls], [false, "The checks of the version bump have not passed yet.", true]);
+  // On the board: next's head has the minor, current's the patch.
+  const b = board(state({ releases: { ...releases, release: { minor: offer(), patch: prepared } }, sheet: { kind: "milestones", plan: null } }));
+  assert.deepEqual([b.presses.next.label, b.presses.current.label], ["Prepare release 0.9", "Approve patch 0.8.1"]);
+  const old = board(state({ sheet: { kind: "milestones", plan: null } }));
+  assert.deepEqual([old.presses.next.why, old.presses.current.why], [NO_PRESSES, NO_PRESSES]);
 });
