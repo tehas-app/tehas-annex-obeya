@@ -10,6 +10,7 @@ mod debug;
 mod decide;
 mod fixture;
 mod frozen;
+mod gateway_samples;
 mod industry_samples;
 mod memory;
 mod plain;
