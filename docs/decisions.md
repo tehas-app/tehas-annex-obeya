@@ -1250,10 +1250,11 @@ as not found, and the dialog says the ticket is not open here.
     `(status, bytes)` to the typed outcome, used by the adapter, the
     fixture and the fake, so the fixture's answers pass the same reading
     as industry's; word-set enums at the request edge (`Slot`,
-    `ReleaseKind`, `PressKind`, `CloseReason`, each tied to `decide`'s
+    `ReleaseKind`, `CloseReason`, each tied to `decide`'s
     words by a test); the "a field dropped is unreadable" and "statuses
     by name" contract tests; the check `industry-port-untyped`. From
-    o4-relay: the rule that keeps `Down::NotReader` to a person's call on
+    o4-relay: `PressKind`, beside third's word-set enums; the rule that
+    keeps `Down::NotReader` to a person's call on
     a factory route (`Route::is_factorys()`), so `access` answers a 403
     as `Access::Hidden` and `Ending` forgets no standing it keeps today;
     the fixture's unplanned world spelled out (GET releases is
@@ -1327,7 +1328,13 @@ as not found, and the dialog says the ticket is not open here.
     refused, an unknown name, string and object arguments, a result cut
     as too long, the nudge, intro, catch-up, shaped), and a test that the
     turn asks what v0.6.3 asked, through `App::handle` and a `Gateway` on
-    a stand-in.
+    a stand-in. The privacy tests search the bytes `Gateway::request`
+    writes, what would leave Obeya, not a hand-made concatenation of the
+    messages. The prompt's sentences the fixture reads back become consts
+    of turn.rs and decide.rs, and a new check `prompt-sentences` (R1) holds
+    them there: 13 in fixture.rs when added, 0 once the fixture compares
+    with the consts. The words stay in turn.rs; B's `prompt.rs` waits
+    until O3 types the line.
   - **The wire byte for byte.** `draft_ticket.subs` writes `maxItems`
     before `description` and `items`; `offer_choices.choices` writes
     `items` before `maxItems`. The gateway's wire does not move, so the
@@ -1336,17 +1343,21 @@ as not found, and the dialog says the ticket is not open here.
     the keys is not taken.
   - **The order**, each its own pull request: 1. the samples and the
     contract tests, recorded from v0.6.3's code (new checks
-    `gateway-imports` at 5 and `tests-gateway-wire` at 14); 2. the port's
+    `gateway-imports` at 5, `tests-gateway-wire` at 14 and
+    `prompt-sentences` at 13); 2. the port's
     types beside the old, with temporary converters; 3. the tools as
     `ToolSpec` and `Tool` (`gateway-tools-wire` 6 to 2, `tool-names` in
     at 20); 4. arguments as `Args`; 5. the turn's messages as `Message`
     (`gateway-wire` 29 to 19, `gateway-tools-wire` 2 to 0); 6. the trait
     in Obeya's terms (`untyped-fields` down 1, `gateway-imports` 5 to 2);
     7. the fixture's model at the port (`tool-names` 20 to 0,
+    `prompt-sentences` 13 to 0,
     `gateway-imports` 2 to 1); 8. the tests' model at the port
     (`tests-gateway-wire` 14 to 0, `gateway-imports` 1 to 0); 9. contract:
     the converters go, the `gateway-wire` pattern is narrowed to the
-    wire's own names (the 19 hits left are a line's `"choices"`, O3's) and
+    wire's own names (of the 19 hits left, 15 are a chat line's
+    `"choices"`, O3's, 3 the `offer_choices` tool's own parameter, O5's,
+    and 1 industry's `question.choices`, O6's) and
     the fixture leaves its allowed list: `gateway-wire` 0.
     `untyped-signatures` falls by 12 over the nine. The gateway's answer
     samples are asked of tehas-industry.
