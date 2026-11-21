@@ -123,3 +123,22 @@ fn origins_and_urls() {
     assert!(config::is_version("0.36.1"));
     assert!(!config::is_version("v0.36.1"));
 }
+
+#[test]
+fn a_beta_or_release_candidate_of_industry_is_a_version() {
+    assert!(config::is_version("1.0.0-beta.1"));
+    assert!(config::is_version("1.0.0-rc.12"));
+    for bad in [
+        "1.0.0-",
+        "1.0.0-beta",
+        "1.0.0-beta.",
+        "1.0.0-beta.x",
+        "1.0.0-alpha.1",
+        "1.0.0-beta.1.2",
+        "1.0-beta.1",
+        "v1.0.0-rc.1",
+        "1.0.0+build.1",
+    ] {
+        assert!(!config::is_version(bad), "{bad}");
+    }
+}

@@ -167,13 +167,24 @@ pub fn host(origin: &str) -> &str {
     rest.split(':').next().unwrap_or(rest)
 }
 
-/// `X.Y.Z`, numbers only.
+/// `X.Y.Z`, numbers only, or a pre-release of it: `X.Y.Z-beta.N` or
+/// `X.Y.Z-rc.N`, as industry's 1.0 betas and release candidates are named.
 pub fn is_version(s: &str) -> bool {
-    let parts: Vec<&str> = s.split('.').collect();
-    parts.len() == 3
-        && parts
-            .iter()
-            .all(|p| !p.is_empty() && p.len() <= 9 && p.bytes().all(|b| b.is_ascii_digit()))
+    let number = |p: &str| !p.is_empty() && p.len() <= 9 && p.bytes().all(|b| b.is_ascii_digit());
+    let (base, pre) = match s.split_once('-') {
+        Some((b, p)) => (b, Some(p)),
+        None => (s, None),
+    };
+    let parts: Vec<&str> = base.split('.').collect();
+    let base_ok = parts.len() == 3 && parts.iter().all(|p| number(p));
+    let pre_ok = match pre {
+        None => true,
+        Some(p) => match p.split_once('.') {
+            Some(("beta" | "rc", n)) => number(n),
+            _ => false,
+        },
+    };
+    base_ok && pre_ok
 }
 
 pub fn problems(c: &Config) -> Vec<String> {
