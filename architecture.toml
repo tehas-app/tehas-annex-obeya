@@ -156,8 +156,8 @@ pattern = '\bValue\b'
 files = ["crates/obeya/src/**/*.rs"]
 allowed = ["crates/obeya/src/fixture.rs"]
 comment = "//"
-max = 110
-why = "The baseline at f9df0c64, 106. #38 (v0.6.2) added 17: debug.rs 8, tools.rs 3, web/chat.rs 2, one each in decide, mask, store and web/api. O3 typed the chat line, 123 to 110; store.rs keeps 4, two of them its own JSON column (Line::page, LineData::value) and the debug records. Steps O4 and O5 type the ports and the core."
+max = 109
+why = "The baseline at f9df0c64, 106. #38 (v0.6.2) added 17: debug.rs 8, tools.rs 3, web/chat.rs 2, one each in decide, mask, store and web/api. O3 typed the chat line, 123 to 109; store.rs keeps 4, two of them its own JSON column (Line::page, LineData::value) and the debug records. Steps O4 and O5 type the ports and the core."
 
 [[check]]
 id = "untyped-fields"
