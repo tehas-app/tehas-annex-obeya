@@ -288,6 +288,10 @@ body.obeya-resizing { cursor: col-resize; user-select: none; }
 .obeya-subs input { accent-color: var(--good); width: 16px; height: 16px; margin: 0; }
 .obeya-sub-n { flex: none; width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; font-size: 11px; font-weight: 700; color: var(--stage-proto); background: var(--stage-proto-soft); }
 .obeya-subs .obeya-off { color: var(--text-faint); text-decoration: line-through; }
+.obeya-subs li { border-radius: 10px; background: var(--surface); }
+.obeya-sub-text { padding: 0 12px 8px 44px; font-size: 13px; color: var(--text-quiet); }
+.obeya-sub-text summary { cursor: pointer; font-size: 12px; color: var(--text-faint); }
+.obeya-sub-text :is(h1, h2, h3, h4) { margin: 6px 0 2px; font-size: 13px; font-weight: 600; }
 .obeya-draft-foot { display: flex; flex-wrap: wrap; gap: 10px; padding: 14px 20px 18px; border-top: var(--edge) solid var(--rule); background: var(--surface-quiet); }
 .obeya-btn { font-size: 13px; font-weight: 500; padding: 8px 15px; border: var(--frame); border-radius: 99px; background: var(--surface); cursor: pointer; }
 .obeya-btn:hover:not(:disabled) { border-color: var(--good); color: var(--text-cool); }
@@ -2234,11 +2238,33 @@ function splitOf(text, bug) {
   return [short + ", a first version", "Help text and friendly empty states", "Checks that show it works"];
 }
 const shortTitle = (text) => text.length > 60 ? text.slice(0, 57) + "..." : text;
-function draft(step, text, epic, c) {
+// A sample sub-ticket's text: what it is, and when it is done (D9).
+const subBody = (title) => "## What\n\n" + title + ".\n\n## Done when\n\n- It can be tried on its own, and what was built before it still works.";
+const subsOf = (titles) => titles.map((title) => ({ title, body: subBody(title), on: true }));
+// A sample rule, as the fixture's: a new chat's first words that ask for
+// something to be built are drafted at once (D9). The words after a colon,
+// split at commas and "and", are its parts: two or more make an epic of
+// them, one stays one ticket, and a fix is a problem, never split. The real
+// helper judges the size itself.
+const WANTS = /^(add|build|make|fix|we need|i want|i would like|let people) /i;
+function firstDraft(c, text) {
+  const bug = /^fix /i.test(text), at = text.indexOf(":");
+  const head = (at > 0 ? text.slice(0, at) : text).trim().replace(/\.+$/, "");
+  const parts = (at > 0 ? text.slice(at + 1) : text).replace(/, and /g, ",").replace(/ and /g, ",").replace(/;/g, ",")
+    .split(",").map((x) => x.trim().replace(/\.+$/, "")).filter(Boolean).map((x) => x[0].toUpperCase() + x.slice(1));
+  const epic = !bug && parts.length >= 2 ? parts : [];
+  draft({ kind: bug ? "Something isn't working" : "An idea" }, text.replace(/\.+$/, ""), null, c, {
+    title: head, subs: epic,
+    said: epic.length
+      ? "<p>This is more than one piece of work, so it is drafted as an epic of <b>" + epic.length + " tickets</b>, built in this order. Review them, untick any you do not want, and file when ready.</p>"
+      : "<p>This is one piece of work, so it stays one ticket. Review it, change what you need, and file when ready.</p>",
+  });
+}
+function draft(step, text, epic, c, first) {
   const bug = isBug(step.kind);
-  const subs = splitOf(text, bug).map((title) => ({ title, on: true }));
-  c.ticket = { title: shortTitle(text), text, epic, bug, subs, split: subs.length > 0 };
-  bot(c.ticket.split
+  const subs = subsOf(first ? first.subs : splitOf(text, bug));
+  c.ticket = { title: shortTitle(first ? first.title : text), text, epic, bug, subs, split: subs.length > 0 };
+  bot(first ? first.said : c.ticket.split
     ? "<p>This is more than one piece of work, so it is split into <b>" + subs.length + " sub-tickets</b> that can be built one at a time. Review them, untick any you do not want, and file when ready.</p>"
     : "<p>Here is the ticket. Review it, change what you need, and file when ready.</p>", c);
   const d = el("div", "obeya-draft");
@@ -2274,7 +2300,14 @@ function draft(step, text, epic, c) {
       const cb = el("input"); cb.type = "checkbox"; cb.checked = x.on;
       cb.addEventListener("change", () => { x.on = cb.checked; drawSplit(); });
       lab.append(cb, el("span", "obeya-sub-n", String(i + 1)), el("span", x.on ? "" : "obeya-off", x.title));
-      li.append(lab); ol.append(li);
+      li.append(lab);
+      if (x.body) {
+        const more = el("details", "obeya-sub-text"), text = el("div", "obeya-md");
+        text.innerHTML = md(x.body);
+        more.append(el("summary", null, "What and Done when"), text);
+        li.append(more);
+      }
+      ol.append(li);
     });
     split.append(ol);
   }
@@ -3065,7 +3098,7 @@ function seedChats() {
 
   c = newChat({ cid: "sb9x4tk3q", title: "Search box for tickets", topic: null, named: true, when: "Today", at: 2,
     ticket: { title: "Search box for tickets", text: "A search box in the top bar that finds tickets by words in them", epic: 430, bug: false,
-      split: true, subs: splitOf("search", false).map((title) => ({ title, on: true })) } });
+      split: true, subs: subsOf(splitOf("search", false)) } });
   day("Today", c);
   me("Start a new ticket", c);
   bot("<p>Is this an idea for something new or better, or is something not working?</p>", c);
@@ -4277,6 +4310,7 @@ $("obeya-compose").addEventListener("submit", (e) => {
     if (c.topic && !c.topic.epic && /\bshould\b/i.test(text)) return offerText(c, text);
     if (c.topic && !c.topic.epic && asks(text)) return bot("<p>" + textAnswer(c.topic.n) + "</p>", c);
     if (c.topic) return bot("<p>Looking into #" + c.topic.n + ". The answer will follow here.</p>", c);
+    if (WANTS.test(text) && !c.inner.querySelector(".obeya-say.obeya-bot")) return firstDraft(c, text);
     bot("<p>Write it up as a ticket?</p>", c);
     choices([["Yes, please", () => wizard(c)], ["No, just asking", (l) => { me(l, c); think((c) => bot("<p>Ask anything about how the work is going.</p>", c)); }]], false, c);
   });

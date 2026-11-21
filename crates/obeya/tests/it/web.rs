@@ -753,7 +753,7 @@ async fn a_draft_is_filed_with_the_ticked_sub_tickets() {
             "draft_ticket",
             json!({
         "kind": "idea", "title": "Search box", "body": "Find tickets.",
-        "subs": [{"title": "Box"}, {"title": "Index"}, {"title": "Rank"}]}),
+        "subs": [{"title": "Box", "body": "## What\n\nIt.\n\n## Done when\n\n- It works."}, {"title": "Index", "body": "## What\n\nIt.\n\n## Done when\n\n- It works."}, {"title": "Rank", "body": "## What\n\nIt.\n\n## Done when\n\n- It works."}]}),
         )],
     ));
     w.model.says("It is split into three.");
@@ -845,7 +845,7 @@ async fn sub_tickets_filed_into_an_epic_join_it_with_no_parent() {
             "draft_ticket",
             json!({
         "kind": "idea", "title": "Limits per key", "body": "Limit each key.", "epic": 415,
-        "subs": [{"title": "Count"}, {"title": "Answer"}]}),
+        "subs": [{"title": "Count", "body": "## What\n\nIt.\n\n## Done when\n\n- It works."}, {"title": "Answer", "body": "## What\n\nIt.\n\n## Done when\n\n- It works."}]}),
         )],
     ));
     w.model.says("It is split into two.");

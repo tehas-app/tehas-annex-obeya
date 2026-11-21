@@ -1577,6 +1577,66 @@ fn text_answer(n: u64, text: &str) -> String {
     }
 }
 
+/// A sample sub-ticket's text: what it is, and when it is done (D9).
+fn sub_body(title: &str) -> String {
+    format!(
+        "## What\n\n{title}.\n\n## Done when\n\n- It can be tried on its own, and what was built before it still works."
+    )
+}
+
+fn subs_json(titles: &[String]) -> Vec<Value> {
+    titles
+        .iter()
+        .map(|t| json!({"title": t, "body": sub_body(t)}))
+        .collect()
+}
+
+/// A sample rule, as the prototype's: a new chat's first words that ask for
+/// something to be built are drafted at once (D9). The words after a colon,
+/// split at commas and "and", are its parts: two or more make an epic of
+/// them, one stays one ticket, and a fix is a problem, never split. The
+/// real helper judges the size itself. Gives the kind, the title and the
+/// parts.
+fn first_draft(text: &str) -> Option<(&'static str, String, Vec<String>)> {
+    let lower = text.to_lowercase();
+    let wants = [
+        "add ",
+        "build ",
+        "make ",
+        "fix ",
+        "we need ",
+        "i want ",
+        "i would like ",
+        "let people ",
+    ];
+    if !wants.iter().any(|w| lower.starts_with(w)) {
+        return None;
+    }
+    let problem = lower.starts_with("fix ");
+    let (head, rest) = text.split_once(':').unwrap_or((text, text));
+    let parts: Vec<String> = rest
+        .replace(", and ", ",")
+        .replace(" and ", ",")
+        .replace(';', ",")
+        .split(',')
+        .map(|p| p.trim().trim_end_matches('.'))
+        .filter(|p| !p.is_empty())
+        .map(|p| {
+            let mut c = p.chars();
+            c.next()
+                .map(|f| f.to_uppercase().chain(c).collect())
+                .unwrap_or_default()
+        })
+        .collect();
+    let parts = if problem || parts.len() < 2 {
+        Vec::new()
+    } else {
+        parts
+    };
+    let kind = if problem { "problem" } else { "idea" };
+    Some((kind, head.trim().trim_end_matches('.').to_owned(), parts))
+}
+
 fn content(m: &Value) -> &str {
     m["content"].as_str().unwrap_or("")
 }
@@ -1859,10 +1919,7 @@ impl FixtureModel {
                 .find(|m| m["role"] == json!("user"))
                 .map(|m| content(m).to_owned())
                 .unwrap_or_default();
-            let subs: Vec<Value> = split_of(&said, is_problem)
-                .into_iter()
-                .map(|t| json!({"title": t, "body": ""}))
-                .collect();
+            let subs = subs_json(&split_of(&said, is_problem));
             let text = if subs.is_empty() {
                 "Here is the ticket. Review it, change what you need, and file when ready."
                     .to_owned()
@@ -1881,6 +1938,25 @@ impl FixtureModel {
             if let Some(e) = epic {
                 args["epic"] = json!(e);
             }
+            return done(text, vec![call("draft_ticket", args)]);
+        }
+        if prev.is_empty()
+            && let Some((kind, title, parts)) = first_draft(u)
+        {
+            let text = if parts.is_empty() {
+                "This is one piece of work, so it stays one ticket. Review it, change what you need, and file when ready.".to_owned()
+            } else {
+                format!(
+                    "This is more than one piece of work, so it is drafted as an epic of **{} tickets**, built in this order. Review them, untick any you do not want, and file when ready.",
+                    parts.len()
+                )
+            };
+            let args = json!({
+                "kind": kind,
+                "title": decide::short_title(&title),
+                "body": format!("What: {}.\n\n## Acceptance criteria\n\n- It works the way it is described here.", u.trim_end_matches('.')),
+                "subs": subs_json(&parts),
+            });
             return done(text, vec![call("draft_ticket", args)]);
         }
         done(

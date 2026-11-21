@@ -67,7 +67,7 @@ scenario("the wizard splits an idea and files it", async (p, check) => {
   await p.find(".obeya-say.obeya-bot .obeya-msg", "What should it do?");
   await p.say("A search box for finding tickets");
   await p.press(".obeya-choice", "No, something new");
-  check("draft split into sub-tickets", await p.until(() => p.all(".obeya-draft .obeya-subs li").length === 3));
+  check("draft split into sub-tickets", await p.until(() => p.all(".obeya-draft .obeya-subs > li").length === 3));
   const file = await p.find(".obeya-draft .obeya-btn.obeya-primary", "File");
   check("file button counts the tickets, names no tracker", file && file.textContent === "File 4 tickets");
   const filing = await p.press(".obeya-draft .obeya-btn.obeya-primary", "File");
@@ -94,7 +94,7 @@ scenario("a choice pressed the moment it shows is taken", async (p, check) => {
 scenario("filing into an epic counts only what is filed", async (p, check) => {
   await p.press("#obeya-chats .obeya-row", "Search box for tickets");
   await p.press(".obeya-choice", "Yes, add it to #430");
-  check("draft split into sub-tickets", await p.until(() => p.all(".obeya-draft .obeya-subs li").length === 3));
+  check("draft split into sub-tickets", await p.until(() => p.all(".obeya-draft .obeya-subs > li").length === 3));
   const file = () => p.byText(".obeya-draft .obeya-btn.obeya-primary", "File");
   const says = (text) => p.until(() => file()?.textContent === text);
   check("joining an epic files no parent, so the press counts the sub-tickets", await says("File 3 tickets"));
@@ -112,6 +112,35 @@ scenario("filing into an epic counts only what is filed", async (p, check) => {
   check("names the sub-tickets it filed", !!named && / and #\d+\. They are taken in order/.test(named.textContent));
   check("says they are part of the epic", !!await p.find(".obeya-say.obeya-bot .obeya-msg", "part of epic"));
   check("the chat is now about the epic", !!await p.until(() => p.d.querySelector('#obeya-topic .obeya-topic-open[title="Open the epic"]')));
+});
+
+scenario("a large request is drafted as an epic with its tasks in the first answer", async (p, check) => {
+  await p.drawn();
+  const asked = "Add a team calendar: show each person's days off, let people add their own, warn when half the team is away, and show it on the dashboard";
+  await p.say(asked);
+  const said = await p.find(".obeya-say.obeya-bot .obeya-msg", "piece of work");
+  check("the first answer recommends an epic and names its size", !!said && /drafted as an epic of 4 tickets, built in this order/.test(said.textContent));
+  check("it asks no question first", !p.d.querySelector(".obeya-choices:not(.obeya-offer) button"));
+  check("the draft holds the tasks in the order they are built", await p.until(() => p.all(".obeya-draft .obeya-subs > li").length === 4)
+    && p.all(".obeya-draft .obeya-subs > li label")[0].textContent.includes("Show each person's days off")
+    && p.all(".obeya-draft .obeya-subs > li label")[3].textContent.includes("Show it on the dashboard"));
+  const texts = p.all(".obeya-draft .obeya-subs > li details.obeya-sub-text");
+  check("each task says what it is and when it is done, folded", texts.length === 4 && texts.every((x) => !x.open
+    && x.querySelector("summary").textContent === "What and Done when" && /What/.test(x.textContent) && /Done when/.test(x.textContent)));
+  const file = await p.find(".obeya-draft .obeya-btn.obeya-primary", "File");
+  check("the epic and its tasks are filed by one press", !!file && file.textContent === "File 5 tickets");
+  await p.wait(300);
+  check("nothing is filed until it is pressed", !p.byText(".obeya-note", "filed"));
+});
+
+scenario("a small request stays one ticket, and the helper says so", async (p, check) => {
+  await p.drawn();
+  await p.say("Add a print button to each ticket");
+  const said = await p.find(".obeya-say.obeya-bot .obeya-msg", "piece of work");
+  check("says it is one piece of work, so one ticket", !!said && /one piece of work, so it stays one ticket/.test(said.textContent));
+  const file = await p.find(".obeya-draft .obeya-btn.obeya-primary", "File");
+  check("a single ticket, with no sub-tickets", !!file && file.textContent === "File the ticket" && !p.all(".obeya-draft .obeya-subs > li").length);
+  check("the draft says what is asked", !!p.byText(".obeya-draft-body", "print button"));
 });
 
 // ---- The assistant and the ticket view ----
