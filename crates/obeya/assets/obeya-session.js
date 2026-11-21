@@ -42,7 +42,7 @@ export function openSession(P, n) {
   dlg.append(head, log, el(d, "p", "obeya-pv-note", "Work in progress is never pulled from the production line. This view only reads it."));
   d.body.append(dlg);
 
-  let next = /** @type {number | null} */ (null), follow = true, open = true, timer = 0;
+  let next = /** @type {number | null} */ (null), run = "", follow = true, open = true, timer = 0;
   const atEnd = () => log.scrollHeight - log.scrollTop - log.clientHeight < 24;
   log.addEventListener("scroll", () => { follow = atEnd(); latest.hidden = follow; });
   latest.addEventListener("click", () => { follow = true; latest.hidden = true; log.scrollTop = log.scrollHeight; });
@@ -59,6 +59,9 @@ export function openSession(P, n) {
     if (a.status !== 200) { state.textContent = a.status === 404 ? "This ticket is not open here." : DOWN; return; }
     const b = a.body || {};
     if (!b.run) { state.textContent = "Nothing is being worked on for #" + n + " now."; return; }
+    // A new run started: its console starts afresh, from its latest piece.
+    if (run && b.run !== run && next != null) { run = b.run; next = null; log.textContent = ""; return read(); }
+    run = b.run;
     if (b.text) {
       log.append(d.createTextNode(b.text));
       if ((log.textContent || "").length > KEEP) log.textContent = (log.textContent || "").slice(-KEEP);
