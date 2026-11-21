@@ -7,6 +7,7 @@ mod bridge;
 mod config;
 mod decide;
 mod fixture;
+mod frozen;
 mod industry_samples;
 mod memory;
 mod plain;

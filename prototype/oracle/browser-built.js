@@ -600,6 +600,31 @@ for (const vp of VIEWPORTS) {
     await ctx.close();
   }
 
+  // Frozen work and a change to a ticket's text (D5), on a first load of a
+  // fresh world: the box asks how it goes, and the change card draws, its
+  // Change it starting a request in the box.
+  if (vp.width >= 700) {
+    const { ctx, p, wrong } = await open(vp);
+    await p.goto(base + "/t/440"); await wait(SETTLE);
+    const ph = await p.locator("#obeya-box").getAttribute("placeholder");
+    check(`${vp.name}: a frozen ticket's box asks how the work goes, on a first load (${ph})`, ph === "Ask how the work on #440 is going");
+    await p.goto(base + "/t/443"); await wait(SETTLE);
+    await p.locator("#obeya-box").fill("Change it so the page also says when they asked");
+    await p.keyboard.press("Enter");
+    await p.locator(".obeya-edit ins.obeya-edit-in").first().waitFor({ timeout: 15000 }).catch(() => {});
+    const card = await p.evaluate(() => {
+      const c = document.querySelector(".obeya-edit");
+      return c && { out: [...c.querySelectorAll("del")].map((d) => d.textContent), in: [...c.querySelectorAll("ins")].map((d) => d.textContent), shown: getComputedStyle(c).visibility };
+    });
+    check(`${vp.name}: the change card marks the line out and the line in (${JSON.stringify(card)})`, !!card && card.shown === "visible"
+      && card.out.includes("It works the way it is described here.") && card.in.includes("The page also says when they asked."));
+    await p.locator(".obeya-edit .obeya-btn", { hasText: "Change it" }).click(); await wait(300);
+    const box = await p.locator("#obeya-box").inputValue();
+    check(`${vp.name}: Change it on the card starts a request in the box (${box})`, box === "Change the ticket: ");
+    check(`${vp.name}: the change card breaks nothing ${wrong.join("; ")}`, !wrong.length);
+    await ctx.close();
+  }
+
   // Back and forward: a chat opened from the list, and the ticket view over a chat.
   {
     const { ctx, p } = await open(vp);

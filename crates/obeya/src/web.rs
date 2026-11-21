@@ -103,6 +103,9 @@ pub struct App {
     pending: Mutex<HashMap<String, usize>>,
     turn_locks: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
     pressed: Mutex<HashMap<(String, u64), i64>>,
+    /// How long each finished ticket's work took, by factory and number:
+    /// it does not change once the ticket is finished, so it never expires.
+    took: Mutex<HashMap<(String, u64), Option<i64>>>,
     filing: Mutex<HashSet<String>>,
     upstreams: Mutex<HashSet<(String, String)>>,
     tasks: Arc<AtomicUsize>,
@@ -303,6 +306,7 @@ impl App {
             pending: Mutex::new(HashMap::new()),
             turn_locks: Mutex::new(HashMap::new()),
             pressed: Mutex::new(HashMap::new()),
+            took: Mutex::new(HashMap::new()),
             filing: Mutex::new(HashSet::new()),
             upstreams: Mutex::new(HashSet::new()),
             tasks: Arc::new(AtomicUsize::new(0)),
@@ -678,6 +682,56 @@ impl App {
             .unwrap_or_else(|e| e.into_inner())
             .get(factory)
             .and_then(|c| c.list.iter().find(|t| t.n == n).cloned())
+    }
+
+    /// The planning plus production seconds of the factory's last finished
+    /// tickets, newest last, at most [`decide::ESTIMATE_PAST_MAX`]: the
+    /// highest numbers stand for the newest. Factory data only, read as
+    /// `session`; a view that cannot be read is left out and read again
+    /// next time.
+    pub async fn past_durations(&self, factory: &str, session: &str) -> Vec<i64> {
+        let mut done: Vec<u64> = self
+            .tickets_of(factory)
+            .iter()
+            .filter(|t| !t.is_epic && t.stage == Some(decide::Stage::Ship))
+            .map(|t| t.n)
+            .collect();
+        done.sort_unstable_by(|a, b| b.cmp(a));
+        done.truncate(decide::ESTIMATE_PAST_MAX);
+        let mut out = Vec::new();
+        for n in done {
+            let key = (factory.to_owned(), n);
+            let known = self
+                .took
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .get(&key)
+                .copied();
+            let span = match known {
+                Some(s) => s,
+                None => match crate::industry::get(
+                    &*self.industry,
+                    session,
+                    factory,
+                    &format!("ticket/{n}"),
+                )
+                .await
+                {
+                    Ok(a) if a.ok() && a.body["state"]["kind"] == json!("done") => {
+                        let s = decide::took(&a.body);
+                        self.took
+                            .lock()
+                            .unwrap_or_else(|e| e.into_inner())
+                            .insert(key, s);
+                        s
+                    }
+                    _ => None,
+                },
+            };
+            out.extend(span);
+        }
+        out.reverse();
+        out
     }
 
     fn cache_age(&self, factory: &str) -> Option<i64> {

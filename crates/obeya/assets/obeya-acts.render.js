@@ -124,15 +124,15 @@ class Refused extends Error {}
  * The person's message: shown at once, then sent, a stale version sent once
  * more; the server's line takes its place.
  */
-const sending = action(function* (/** @type {Page} */ P, /** @type {string} */ text, /** @type {boolean} */ frozen) {
+const sending = action(function* (/** @type {Page} */ P, /** @type {string} */ text) {
   const s = P.S(), last = Math.max(0, ...s.cur.lines.map((l) => l.seq));
-  shown()[1]((d) => { d.lines.push({ seq: 0, at: Date.now() + s.skew, who: "person", text, queued: frozen ? "waiting" : null, after: last }); });
-  if (!frozen) mark("say");
+  shown()[1]((d) => { d.lines.push({ seq: 0, at: Date.now() + s.skew, who: "person", text, queued: null, after: last }); });
+  mark("say");
   const files = s.uploads.filter((u) => u.id).map((u) => u.id);
   page().actions.patch({ uploads: [] });
   const c = yield* ensureChat(P);
   if (!c) throw new Refused("");
-  if (!frozen) page().actions.chat({ ...c, busy: true, at: Date.now() + s.skew });
+  page().actions.chat({ ...c, busy: true, at: Date.now() + s.skew });
   let version = c.version;
   for (let i = 0; i < 2; i++) {
     const a = yield P.call("POST", P.api + "/chats/" + c.cid + "/say", { text, files, version });
@@ -154,9 +154,8 @@ export async function say(P, text) {
   const find = text.match(/^\/find\s*(.*)$/s);
   if (find) return P.query(find[1], true);
   if (s.cur.missing) P.newChat("replace");
-  const cur = P.S().cur, t = P.ticketNow(cur.n), frozen = !!(t && t.frozen && (!cur.chat || cur.chat.kind === "ticket"));
   try {
-    await sending(P, text, frozen);
+    await sending(P, text);
     P.write("replace");
   } catch (e) {
     P.write("replace");

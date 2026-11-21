@@ -194,6 +194,143 @@ scenario("a point agreed in the chat is added to the ticket's text by a press", 
   check("and no press is offered", !p.all(".obeya-choice").some((b) => b.textContent.includes("Add to the ticket")));
 });
 
+// ---- Frozen work: answered at once, never paused (D5) ----
+
+const answerText = (m) => (m ? (m.querySelector(".obeya-md") || m).textContent.trim() : "");
+
+scenario("a question about work being built is answered at once and says it cannot be paused", async (p, check) => {
+  await p.goto("/t/440");
+  await p.find(".obeya-say.obeya-bot .obeya-msg", "#440");
+  const q = "How far along is it?";
+  await p.say(q);
+  const a = await p.reply(q);
+  const text = answerText(a);
+  const mine = p.all(".obeya-msg.obeya-me").filter((m) => m.textContent.includes(q)).pop();
+  check("the question is not kept for later", !!mine && !mine.classList.contains("obeya-queued"));
+  check("it says where the work stands and that it cannot be paused (" + text + ")", /step 6 of 11/.test(text) && /cannot be paused/.test(text));
+  const h = text.match(/at least (\d+) hours/);
+  check("an estimate of at least three hours, five in the sample", !!h && +h[1] >= 3 && +h[1] === 5);
+  check("that may take longer, with no time of day or date", /It may take longer/.test(text) && !/\b(today|tomorrow|day or two|\d+:\d\d)\b/i.test(text));
+});
+
+scenario("an estimate for work being planned", async (p, check) => {
+  await p.goto("/t/429");
+  await p.find(".obeya-say.obeya-bot .obeya-msg", "#429");
+  const q = "When will it be done?";
+  await p.say(q);
+  const text = answerText(await p.reply(q));
+  check("it is being planned, cannot be paused, at least 5 hours (" + text + ")", /being planned/.test(text) && /cannot be paused/.test(text) && /at least 5 hours/.test(text));
+});
+
+scenario("frozen work says it cannot be paused", async (p, check) => {
+  await p.goto("/t/440");
+  const band = await p.one("#obeya-progress .obeya-frozen p");
+  check("the band says it cannot be paused, and to ask how it goes (" + (band ? band.textContent : "") + ")", !!band
+    && band.textContent === "#440 is frozen while it is being built. It cannot be paused or held until the work is done. Ask here how it is going; a change you ask for is kept and answered when the work is done.");
+  // Under jsdom the built page's box can keep its first words on the very
+  // first load of a fresh world, so it is read once the page is loaded
+  // again; browser-built.js reads it on a first load in a real browser.
+  await p.reload();
+  check("the box asks how it is going", await p.until(() => p.d.getElementById("obeya-box")?.placeholder === "Ask how the work on #440 is going"));
+});
+
+scenario("the seeded answer about #427 gives no hopeful date", async (p, check) => {
+  await p.goto("/t/427");
+  const m = await p.find(".obeya-say.obeya-bot .obeya-msg", "at least 5 hours");
+  check("the answer gives the estimate", !!m && /cannot be paused/.test(m.textContent));
+  check("and no day or two", !p.byText(".obeya-say.obeya-bot .obeya-msg", "day or two"));
+});
+
+// ---- A change to what a ticket does (D5) ----
+
+scenario("a ticket's chat answers what the ticket does, from its text", async (p, check) => {
+  await p.goto("/t/443");
+  await p.find(".obeya-say.obeya-bot .obeya-msg", "#443");
+  const q = "What does it do?";
+  await p.say(q);
+  const text = answerText(await p.reply(q));
+  check("it quotes the text (" + text + ")", text === "#443's text says: \u201cTicket page shows who asked.\u201d It is done when \u201cIt works the way it is described here.\u201d");
+  check("and offers no press and makes no note", !p.all(".obeya-choice").some((b) => /Change the ticket|Add to the ticket/.test(b.textContent)) && !p.byText(".obeya-note", "#443"));
+});
+
+/** Asks for a change on the ticket chat in view; the helper's answer. */
+async function askChange(p, text) {
+  await p.say(text);
+  return p.reply(text);
+}
+
+scenario("a change to what a ticket does is shown first, and made by a press", async (p, check) => {
+  await p.goto("/t/443");
+  await p.find(".obeya-say.obeya-bot .obeya-msg", "#443");
+  const a = await askChange(p, "Change it so the page also says when they asked");
+  const text = answerText(a);
+  check("the helper names the press and the go-ahead (" + text + ")", /Change the ticket/.test(text) && /ends any earlier go-ahead/.test(text));
+  const card = await p.one(".obeya-edit");
+  check("the card heads the change as not made yet", !!card && card.querySelector(".obeya-edit-head")?.textContent === "Proposed change to #443 \u00b7 not changed yet");
+  check("the line taken out and the line put in", !!card && [...card.querySelectorAll("del.obeya-edit-out")].some((d) => d.textContent === "It works the way it is described here.")
+    && [...card.querySelectorAll("ins.obeya-edit-in")].some((d) => d.textContent === "The page also says when they asked."));
+  check("the lines that stay fold away", !!card && !!card.querySelector("details.obeya-edit-same summary"));
+  check("nothing is written before the press", !p.byText(".obeya-note", "changed #443"));
+  await p.press(".obeya-choice", "Change the ticket");
+  check("the thread notes it, with no words of it", !!await p.find(".obeya-note", "changed #443's text") && p.byText(".obeya-note", "changed #443's text").textContent.trim() === "@alice changed #443's text");
+  // The card is drawn again as its line changes: it is found again.
+  check("the card reads Changed, with its presses gone", await p.until(() => { const now = p.all(".obeya-edit").pop(); return !!now && now.querySelector(".obeya-edit-head")?.textContent === "Changed" && !now.querySelector(".obeya-edit-foot")
+    && !p.all(".obeya-choice").some((b) => b.textContent === "Change the ticket"); }));
+  await p.press(".obeya-topic-open");
+  const t = await p.until(() => { const x = p.d.querySelector("#obeya-sheet .obeya-sheet-text"); return x && x.textContent.includes("when they asked") ? x : null; });
+  check("the ticket's text has the new line and not the old one", !!t && !t.textContent.includes("It works the way it is described here."));
+});
+
+scenario("Change it on the change card, and a later proposal replaces it", async (p, check) => {
+  await p.goto("/t/443");
+  // The box is read after a reload, as in "frozen work says it cannot be paused".
+  await p.reload();
+  await p.find(".obeya-say.obeya-bot .obeya-msg", "#443");
+  await askChange(p, "Change it so the page also says when they asked");
+  await p.one(".obeya-edit");
+  await p.press(".obeya-edit .obeya-btn", "Change it");
+  check("Change it starts a request in the box", await p.until(() => p.d.getElementById("obeya-box").value === "Change the ticket: "));
+  p.d.getElementById("obeya-box").value = "";
+  await askChange(p, "Change it so the page names who asked first");
+  check("a new card is drawn", await p.until(() => p.all(".obeya-edit").length === 2));
+  check("the first reads replaced, with no presses", await p.until(() => { const first = p.all(".obeya-edit")[0]; return !!first && first.querySelector(".obeya-edit-head")?.textContent === "Replaced by a later proposal" && !first.querySelector(".obeya-edit-foot"); }));
+  check("only the new one can be pressed", p.all(".obeya-choice").filter((b) => b.textContent === "Change the ticket" && !b.disabled).length === 1);
+});
+
+scenario("a change proposed on text that changed since is refused", async (p, check) => {
+  await p.goto("/t/443");
+  await p.find(".obeya-say.obeya-bot .obeya-msg", "#443");
+  await askChange(p, "Change it so the page also says when they asked");
+  await p.one(".obeya-edit");
+  const point = "The name should link to their profile";
+  await p.say(point);
+  await p.reply(point);
+  await p.press(".obeya-choice", "Add to the ticket");
+  await p.find(".obeya-note", "added a point to #443's text");
+  await p.press(".obeya-choice", "Change the ticket");
+  const toast = await p.until(() => p.all(".obeya-toast").find((t) => !t.hidden && /changed since this was proposed/.test(t.textContent)));
+  check("the press is refused, saying the text changed since", !!toast && /^#443's text changed since this was proposed\. Ask again/.test(toast.textContent.trim()));
+  await p.press(".obeya-topic-open");
+  const t = await p.until(() => { const x = p.d.querySelector("#obeya-sheet .obeya-sheet-text"); return x && x.textContent.includes("profile") ? x : null; });
+  check("the text keeps the point and lacks the change", !!t && !t.textContent.includes("when they asked"));
+});
+
+scenario("a frozen ticket's text is not changed; the request is kept for later", async (p, check) => {
+  await p.goto("/t/428");
+  await p.find(".obeya-say.obeya-bot .obeya-msg", "#428");
+  const ask = "Change it so the scope step lists what is left out";
+  const text = answerText(await askChange(p, ask));
+  check("frozen through its epic, it is kept and said so (" + text + ")", text === "Kept. #428 is frozen while its epic is being worked on, so its text stays as it is until that ends. This is answered when that work is done.");
+  check("with no Change the ticket and no card", !p.all(".obeya-choice").some((b) => b.textContent === "Change the ticket") && !p.d.querySelector(".obeya-edit"));
+  check("the line is marked kept", await p.until(() => { const m = p.all(".obeya-msg.obeya-me").filter((x) => x.textContent.includes("left out")).pop(); return !!m && m.classList.contains("obeya-queued"); }));
+  await p.goto("/t/440");
+  await p.find(".obeya-say.obeya-bot .obeya-msg", "#440");
+  const own = "Change it so the footer is smaller";
+  const kept = answerText(await askChange(p, own));
+  check("its own work under way: kept, with no card (" + kept + ")", /^Kept\. #440 is being built/.test(kept) && !p.d.querySelector(".obeya-edit")
+    && await p.until(() => p.all(".obeya-msg.obeya-me.obeya-queued").some((x) => x.textContent.includes("smaller"))));
+});
+
 // ---- The chat's head and the logbook ----
 
 scenario("the chat's head: the title on top, its presses in the corner", async (p, check) => {
@@ -264,7 +401,9 @@ scenario("the news: comments wait for the work, and a ticket ready to merge says
   await p.until(() => /#440/.test(p.d.getElementById("obeya-topic").textContent) && !p.d.querySelector("#obeya-stream .obeya-skel-wrap"));
   await p.say("Please keep the footer small");
   check("kept for later", !!await p.one(".obeya-msg.obeya-me.obeya-queued"));
-  check("no answer yet", !p.byText(".obeya-say.obeya-bot .obeya-msg", "Comments left while it was frozen"));
+  const keptSaid = answerText(await p.reply("Please keep the footer small"));
+  check("answered at once: kept, and it cannot be paused", /^Kept\. #440 is being built/.test(keptSaid) && /cannot be paused/.test(keptSaid));
+  check("no answer to it yet", !p.byText(".obeya-say.obeya-bot .obeya-msg", "Comments left while it was frozen"));
   p.d.getElementById("obeya-newchat").click();
   const row = (title) => p.byText("#obeya-chats .obeya-row", title);
   const unread = (title) => !!row(title)?.classList.contains("obeya-unread");
@@ -1077,7 +1216,7 @@ scenario("a reload lands on the same view", async (p, check) => {
   check("a ticket's view", await at("/t/431?view=ticket",
     () => p.d.getElementById("obeya-sheet").open && !!p.byText("#obeya-sheet .obeya-sheet-sec h3", "Comments") && /#431/.test(p.d.querySelector("#obeya-topic").textContent)));
   check("an epic's chat, by its chat id, keeps one address", await at("/c/dk4m6de2h", () => /Dark mode/.test(p.d.querySelector("#obeya-topic .obeya-topic-title").textContent), "/t/421"));
-  check("a line in a chat", await at("/t/427#m-3", () => /ready for review/.test(p.d.querySelector(".obeya-found").textContent)));
+  check("a line in a chat", await at("/t/427#m-3", () => /at least 5 hours/.test(p.d.querySelector(".obeya-found").textContent)));
   check("the board with a plan proposed", await at("/?view=milestones&plan=auto", () => !!p.byText("#obeya-sheet .obeya-plan-banner", "Nothing is saved until you apply")));
   check("the commands", await at("/?view=commands", () => !!p.byText(".obeya-cmd-row", "/check")));
   check("a list, sorted and filtered", await at("/?list=stage&stage=review&sort=title&dir=desc&filter=dark",

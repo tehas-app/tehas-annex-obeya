@@ -93,7 +93,7 @@ test("composer: commands with their source, and only one's own chats", () => {
   assert.equal(suggest("see #j1", m)?.items.length, 0);
   assert.deepEqual(suggest("#43", m)?.items.map((x) => x.label), ["#431"]);
   const fz = composer(state({ cur: { ...state().cur, cid: "x", n: 440, chat: C("x", "Footer", "ticket", 440) } }));
-  assert.equal(fz.placeholder, "Leave a comment. It is answered when the work on #440 is done");
+  assert.equal(fz.placeholder, "Ask how the work on #440 is going");
 });
 
 test("chat: the greeting, then a ticket's progress and its lines", () => {

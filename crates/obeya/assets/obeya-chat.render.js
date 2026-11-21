@@ -28,6 +28,7 @@ export const mount = viewOn((props, ctx, host) => {
   const composer = ctx.first.filter((n) => n.nodeName === "OBEYA-COMPOSER");
   /** @type {[() => typeof import("./obeya-draft.render.js") | null, (v: any) => any]} */
   const [drafts, setDrafts] = createSignal(/** @type {typeof import("./obeya-draft.render.js") | null} */ (null));
+  const [edits, setEdits] = createSignal(/** @type {typeof import("./obeya-edit.render.js") | null} */ (null));
   const [said, setSaid] = createSignal("");
   /** @type {HTMLElement | null} */
   let stream = null;
@@ -135,7 +136,12 @@ export const mount = viewOn((props, ctx, host) => {
     }
     return html`<div class="obeya-turn" data-obeya-seq=${v.seq}><div class="obeya-say obeya-bot">${face("obeya-face")}<div class=${"obeya-msg" + (v.failed ? " obeya-failed" : "")}>${v.status
       ? html`<span class=${"obeya-change " + v.status.cls}><span class="obeya-dot"></span><s>${v.status.from}</s>${"→ " + v.status.to}</span>` : null}${text}${v.adds
-      ? html`<div class="obeya-md obeya-adds"><p>${"Adds to #" + v.adds.n + "'s text, under “Agreed in the chat”:"}</p><blockquote>${v.adds.point}</blockquote></div>` : null}${copyOf(v.status ? "" : v.text)}</div></div>${v.choices
+      ? html`<div class="obeya-md obeya-adds"><p>${"Adds to #" + v.adds.n + "'s text, under “Agreed in the chat”:"}</p><blockquote>${v.adds.point}</blockquote></div>` : null}${v.edit ? () => {
+        const d = edits();
+        if (d) return d.edit(v.edit, emit);
+        import("./obeya-edit.render.js").then(setEdits);
+        return skeleton(3);
+      } : null}${copyOf(v.status ? "" : v.text)}</div></div>${v.choices
       ? html`<div class=${"obeya-choices" + (v.choices.offer ? " obeya-offer" : "")}>${v.choices.items.map((/** @type {any} */ it) =>
         html`<button class=${"obeya-choice" + (v.choices.offer ? " obeya-press" : "") + (v.choices.chosen === it.id ? " obeya-chosen" : "")} type="button" disabled=${!it.enabled || it.busy}
           aria-busy=${it.busy ? "true" : null} title=${it.why} onClick=${press((e) => {

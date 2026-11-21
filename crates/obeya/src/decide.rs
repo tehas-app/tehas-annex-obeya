@@ -1035,14 +1035,20 @@ pub const ENDS_GO_AHEAD: &str =
 /// [`ENDS_GO_AHEAD`] after them when they do not say it already: the
 /// person is told of the go-ahead whatever the model wrote.
 pub fn says_go_ahead(text: &str) -> String {
+    says_go_ahead_for(text, ENDS_GO_AHEAD)
+}
+
+/// The helper's words with `sentence` after them when they do not speak of
+/// the go-ahead already.
+pub fn says_go_ahead_for(text: &str, sentence: &str) -> String {
     if text.contains("go-ahead") {
         return text.to_owned();
     }
     let said = text.trim_end();
     if said.is_empty() {
-        ENDS_GO_AHEAD.to_owned()
+        sentence.to_owned()
     } else {
-        format!("{said} {ENDS_GO_AHEAD}")
+        format!("{said} {sentence}")
     }
 }
 
@@ -1392,4 +1398,317 @@ pub fn snippet(text: &str, word: &str) -> String {
         out.push_str("...");
     }
     out
+}
+
+// ------------------------------------- frozen work: where it is, how long
+
+/// The fewest hours an estimate says (D5).
+pub const ESTIMATE_FLOOR_HOURS: u64 = 3;
+/// The most finished tickets an estimate goes by.
+pub const ESTIMATE_PAST_MAX: usize = 10;
+/// What a frozen ticket's chat keeps saying.
+pub const FROZEN_CANNOT: &str =
+    "It cannot be paused or pulled from the production line until the work is done.";
+
+/// How long the work on a frozen ticket takes yet, at the least (D5).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Estimate {
+    #[serde(rename = "atLeastHours")]
+    pub hours: u64,
+    /// How many finished tickets it went by.
+    pub from: usize,
+    /// The work has run longer than tickets usually take.
+    pub longer_than_usual: bool,
+}
+
+/// The estimate for work under way, never under [`ESTIMATE_FLOOR_HOURS`].
+/// `past` holds the planning plus production seconds of finished tickets,
+/// newest last; `elapsed` the seconds this ticket's work has run, None when
+/// not known; `steps` the step it is on and how many there are. The
+/// typical span is the upper quartile of the last ten, so one slow ticket
+/// does not decide it and it still errs long. What is left is the typical
+/// span less what has run, or the share of steps left if that is more.
+pub fn estimate(past: &[i64], elapsed: Option<i64>, steps: Option<(u32, u32)>) -> Estimate {
+    let kept: Vec<i64> = past.iter().copied().filter(|s| *s > 0).collect();
+    let mut last = kept[kept.len().saturating_sub(ESTIMATE_PAST_MAX)..].to_vec();
+    if last.is_empty() {
+        return Estimate {
+            hours: ESTIMATE_FLOOR_HOURS,
+            from: 0,
+            longer_than_usual: false,
+        };
+    }
+    last.sort_unstable();
+    let rank = (3 * last.len()).div_ceil(4).max(1);
+    let typical = last[rank - 1];
+    // Unknown counts as nothing run yet: the longer side.
+    let by_time = typical.saturating_sub(elapsed.unwrap_or(0).max(0));
+    let by_steps = match steps {
+        Some((at, total)) if at >= 1 && at <= total => {
+            let left = i64::from(total - at + 1);
+            let total = i64::from(total);
+            typical.saturating_mul(left).saturating_add(total - 1) / total
+        }
+        _ => 0,
+    };
+    let left = by_time.max(by_steps);
+    if left <= 0 {
+        return Estimate {
+            hours: ESTIMATE_FLOOR_HOURS,
+            from: last.len(),
+            longer_than_usual: true,
+        };
+    }
+    let hours = u64::try_from(left)
+        .unwrap_or(u64::MAX)
+        .div_ceil(3600)
+        .max(ESTIMATE_FLOOR_HOURS);
+    Estimate {
+        hours,
+        from: last.len(),
+        longer_than_usual: false,
+    }
+}
+
+/// The estimate in the product's words: the one timing Obeya says (D5).
+pub fn estimate_said(e: &Estimate) -> String {
+    let hours = format!("at least {} hours more", e.hours);
+    let lead = if e.from == 0 {
+        format!("There is no finished ticket to go by yet, so it takes {hours}.")
+    } else if e.longer_than_usual {
+        format!("It is taking longer than tickets usually do; it takes {hours}.")
+    } else if e.from == 1 {
+        format!("Going by the last finished ticket, it takes {hours}.")
+    } else {
+        format!(
+            "Going by the last {} finished tickets, it takes {hours}.",
+            e.from
+        )
+    };
+    format!("{lead} It may take longer.")
+}
+
+/// How long a finished ticket's work took, planning plus production, in
+/// seconds, from industry's view of it. None when it is not finished or the
+/// view does not say.
+pub fn took(view: &Value) -> Option<i64> {
+    if view["state"]["kind"] != json!("done") {
+        return None;
+    }
+    let spans: Vec<i64> = view["progress"]["detail"]["rows"]
+        .as_array()?
+        .iter()
+        .filter_map(Value::as_array)
+        .flatten()
+        .filter(|p| p["kind"] == json!("took"))
+        .filter_map(|p| p["seconds"].as_i64())
+        .collect();
+    (!spans.is_empty()).then(|| spans.iter().sum())
+}
+
+/// Where the work on a ticket stands, as industry's view says it. What
+/// cannot be read stays None, never guessed.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Progress {
+    pub doing: Option<String>,
+    pub step: Option<(u32, u32)>,
+    pub turn: Option<u32>,
+    pub round: Option<(u32, Option<u32>)>,
+    /// When the step or the turn began, in seconds since the epoch.
+    pub since: Option<i64>,
+}
+
+impl Progress {
+    pub fn json(&self) -> Value {
+        json!({
+            "doing": self.doing,
+            "step": self.step.map(|(at, total)| json!({"at": at, "total": total})),
+            "turn": self.turn,
+            "round": self.round.map(|(at, limit)| json!({"at": at, "limit": limit})),
+        })
+    }
+}
+
+fn small(v: &Value) -> Option<u32> {
+    v.as_u64().and_then(|x| u32::try_from(x).ok())
+}
+
+/// The facts of industry's progress box: what it is doing, the step, the
+/// turn, the round and since when.
+pub fn progress_facts(view: &Value) -> Progress {
+    let d = &view["progress"]["detail"];
+    let parts: Vec<&Value> = d["rows"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_array)
+        .flatten()
+        .collect();
+    let first = d["rows"][0].as_array();
+    let doing = first
+        .into_iter()
+        .flatten()
+        .find(|p| p["kind"] == json!("what"))
+        .and_then(|p| p["text"].as_str())
+        .map(str::trim)
+        .filter(|t| !t.is_empty())
+        .map(str::to_owned);
+    let step = match (small(&d["ticks"]["at"]), small(&d["ticks"]["total"])) {
+        (Some(at), Some(total)) if at >= 1 && at <= total => Some((at, total)),
+        _ => None,
+    };
+    let turn = parts
+        .iter()
+        .find(|p| p["kind"] == json!("value") && p["pre"] == json!("turn "))
+        .and_then(|p| p["value"].as_str())
+        .and_then(|v| v.trim().parse().ok());
+    let round = parts
+        .iter()
+        .find(|p| p["kind"] == json!("round"))
+        .and_then(|p| Some((small(&p["at"])?, small(&p["limit"]))));
+    let since = parts
+        .iter()
+        .find(|p| p["kind"] == json!("since"))
+        .and_then(|p| p["at"].as_i64());
+    Progress {
+        doing,
+        step,
+        turn,
+        round,
+        since,
+    }
+}
+
+/// Where frozen ticket `n` stands, in one or two sentences, ending with
+/// [`FROZEN_CANNOT`]. `kind` is its own state kind.
+pub fn progress_said(n: u64, kind: &str, p: &Progress) -> String {
+    let mut s = if kind == "planning" {
+        format!("#{n} is being planned")
+    } else {
+        format!("#{n} is being built")
+    };
+    if kind != "planning"
+        && let Some(d) = &p.doing
+    {
+        let mut c = d.chars();
+        let first: String = c
+            .next()
+            .map(|f| f.to_lowercase().collect())
+            .unwrap_or_default();
+        s.push_str(&format!(": {first}{}", c.as_str()));
+    }
+    match (p.step, p.turn) {
+        (Some((at, total)), _) => s.push_str(&format!(", at step {at} of {total}")),
+        (None, Some(t)) => s.push_str(&format!(", on turn {t}")),
+        _ => {}
+    }
+    format!("{s}. {FROZEN_CANNOT}")
+}
+
+/// Whether a line asks something: it ends in a question mark or starts
+/// with a question word.
+pub fn asks(text: &str) -> bool {
+    let t = text.trim();
+    if t.ends_with('?') {
+        return true;
+    }
+    let first = t
+        .split(|c: char| !c.is_alphanumeric())
+        .next()
+        .unwrap_or("")
+        .to_lowercase();
+    matches!(
+        first.as_str(),
+        "how" | "when" | "what" | "where" | "why" | "is" | "will" | "can" | "does" | "who"
+    )
+}
+
+/// What the helper says when it keeps a person's line for when the work on
+/// ticket `n` is done. `kind` is the ticket's own state kind.
+pub fn kept_said(n: u64, kind: &str) -> String {
+    if own_frozen(kind) {
+        let word = if kind == "planning" {
+            "planned"
+        } else {
+            "built"
+        };
+        format!(
+            "Kept. #{n} is being {word}, so its work cannot be paused or changed now. This is answered when the work is done."
+        )
+    } else {
+        format!(
+            "Kept. {} This is answered when that work is done.",
+            text_frozen(n, kind)
+        )
+    }
+}
+
+// ------------------------------------------------ a change to the text
+
+/// The press that changes what a ticket does, as shown first.
+pub const CHANGE_TICKET: &str = "Change the ticket";
+/// What the helper says when it offers that press.
+pub const CHANGE_ENDS_GO_AHEAD: &str = "Changing the ticket's text ends any earlier go-ahead.";
+/// The most characters a changed text has: a draft's limit, under
+/// industry's 60,000 bytes.
+pub const CHANGE_CHARS: usize = 20_000;
+
+/// A ticket's title and text as a change would leave them.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Edit {
+    pub title: String,
+    pub body: String,
+}
+
+/// The change asked for, checked: a title of one line of 1 to 256
+/// characters (the one there when none is given), a text of at most
+/// [`CHANGE_CHARS`], and something that differs from what is there.
+pub fn edit_of(
+    title_was: &str,
+    was: &str,
+    title: Option<&str>,
+    body: &str,
+) -> Result<Edit, &'static str> {
+    let title = title
+        .map(str::trim)
+        .filter(|t| !t.is_empty())
+        .unwrap_or(title_was.trim());
+    if title.is_empty() || title.chars().count() > 256 || title.contains('\n') {
+        return Err("give a title of one line, at most 256 characters");
+    }
+    let body = body.trim();
+    if body.is_empty() {
+        return Err("give the ticket's whole text, with the change");
+    }
+    if body.chars().count() > CHANGE_CHARS {
+        return Err("the text is too long");
+    }
+    if title == title_was.trim() && body == was.trim() {
+        return Err("that is the text as it is");
+    }
+    Ok(Edit {
+        title: title.to_owned(),
+        body: body.to_owned(),
+    })
+}
+
+/// What a change was made from, to tell later whether the text changed
+/// since: the SHA-256 of the title and the text, in hex.
+pub fn text_base(title: &str, text: &str) -> String {
+    crate::hex(&crate::sha256(
+        format!("{}\n{}", title.trim(), text.trim()).as_bytes(),
+    ))
+}
+
+/// Why a change proposed earlier is not made now.
+pub fn text_stale(n: u64) -> String {
+    format!(
+        "#{n}'s text changed since this was proposed. Ask again, and the change is made on the text as it is now."
+    )
+}
+
+/// Why a person may not change ticket `n`'s text.
+pub fn not_yours(n: u64) -> String {
+    format!("Only the person who filed #{n}, or someone who may triage it, can change its text.")
 }

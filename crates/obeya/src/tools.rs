@@ -1,9 +1,9 @@
 //! The helper's tools (spec section 8). No tool takes a factory or a login:
 //! they are the turn's own. Every read result carries `"untrusted": true`,
 //! and every failure is a result in plain words, never an error. The tools
-//! read; the only things they write are the chat's own draft card and the
-//! buttons a person may press. They cannot press, move, file, comment or
-//! change a ticket's text.
+//! read; the only things they write are the chat's own draft card, the
+//! buttons a person may press and the mark on a line kept for later. They
+//! cannot press, move, file, comment or change a ticket's text.
 
 use std::collections::BTreeSet;
 
@@ -47,6 +47,10 @@ pub struct Left {
     /// What "Add to the ticket" would add, shown above its button:
     /// `{"n", "point"}`.
     pub adds: Option<Value>,
+    /// The change "Change the ticket" would make, shown as a change above
+    /// its button: `{"n", "titleWas", "title", "was", "body", "base",
+    /// "state"}`.
+    pub edit: Option<Value>,
 }
 
 fn function(name: &str, about: &str, params: Value) -> Value {
@@ -115,6 +119,26 @@ pub fn schemas() -> Vec<Value> {
             ),
         ),
         function(
+            "propose_change",
+            "Offer the person the ticket's whole text with what they asked changed and nothing else; it is shown as a change before they press \"Change the ticket\". Nothing is written unless they press it.",
+            object(
+                json!({"number": {"type": "integer"},
+                       "title": {"type": "string", "description": "Only when they asked for a new title: one line."},
+                       "body": {"type": "string", "description": "The ticket's whole text as it would be, at most 20,000 characters."}}),
+                &["number", "body"],
+            ),
+        ),
+        function(
+            "read_progress",
+            "Read where the work on a ticket being planned or built stands, and an estimate of how long it takes yet.",
+            object(json!({"number": {"type": "integer"}}), &["number"]),
+        ),
+        function(
+            "keep_for_later",
+            "Keep the person's last line in this ticket's chat for when the work on it is done, while it is frozen. It is answered then.",
+            object(json!({}), &[]),
+        ),
+        function(
             "propose_plan",
             "Offer the person a button that opens the releases with Auto release proposed.",
             object(json!({}), &[]),
@@ -156,14 +180,35 @@ fn choices_schema() -> Value {
     )
 }
 
+/// The tools of a kind of chat: the wizard drafts and changes no ticket's
+/// text; a ticket's or an epic's chat drafts no new ticket.
+pub fn schemas_for(kind: &str) -> Vec<Value> {
+    schemas()
+        .into_iter()
+        .filter(|s| fits(kind, s["function"]["name"].as_str().unwrap_or("")))
+        .collect()
+}
+
+fn fits(kind: &str, name: &str) -> bool {
+    if kind == "wizard" {
+        !matches!(
+            name,
+            "propose_text" | "propose_change" | "keep_for_later" | "read_progress"
+        )
+    } else {
+        name != "draft_ticket"
+    }
+}
+
 /// The tools offered on a turn's last round: those that leave something
 /// for the person.
-pub fn last_schemas() -> Vec<Value> {
-    schemas()
+pub fn last_schemas(kind: &str) -> Vec<Value> {
+    schemas_for(kind)
         .into_iter()
         .filter(|s| {
             let name = s["function"]["name"].as_str().unwrap_or("");
-            name.starts_with("propose_") || name == "draft_ticket" || name == "offer_choices"
+            name.starts_with("propose_")
+                || matches!(name, "draft_ticket" | "offer_choices" | "keep_for_later")
         })
         .collect()
 }
@@ -186,6 +231,10 @@ fn ticket_json(t: &Ticket) -> Value {
 
 /// Runs one tool call. Never fails: a problem is the result.
 pub async fn run(ctx: &Ctx<'_>, left: &mut Left, name: &str, args: &Value) -> Value {
+    let kind = this_chat(ctx).map_or_else(|| "wizard".to_owned(), |c| c.kind);
+    if !fits(&kind, name) {
+        return refused("that tool is not for this chat");
+    }
     match name {
         "read_ticket" => read_ticket(ctx, args).await,
         "list_tickets" => list_tickets(ctx, args),
@@ -194,6 +243,9 @@ pub async fn run(ctx: &Ctx<'_>, left: &mut Left, name: &str, args: &Value) -> Va
         "propose_press" => propose_press(ctx, left, args).await,
         "propose_move" => propose_move(ctx, left, args),
         "propose_text" => propose_text(ctx, left, args),
+        "propose_change" => propose_change(ctx, left, args).await,
+        "read_progress" => read_progress(ctx, args).await,
+        "keep_for_later" => keep_for_later(ctx),
         "propose_plan" => {
             if left.offers.len() >= PROPOSALS_MAX {
                 return refused("three proposals are enough for one answer");
@@ -248,6 +300,19 @@ pub async fn run(ctx: &Ctx<'_>, left: &mut Left, name: &str, args: &Value) -> Va
         }
         _ => refused("there is no such tool"),
     }
+}
+
+fn this_chat(ctx: &Ctx<'_>) -> Option<crate::store::Chat> {
+    let p = ctx.app.stores.person(ctx.login).ok()?;
+    p.chat(ctx.factory, ctx.cid).ok()?
+}
+
+/// Whether ticket `t` is this chat's to change: its own ticket, or a ticket
+/// of its epic.
+fn here(ctx: &Ctx<'_>, t: &Ticket) -> bool {
+    this_chat(ctx)
+        .and_then(|c| c.ticket)
+        .is_some_and(|a| a == t.n || t.epic == Some(a))
 }
 
 fn own_chat(ctx: &Ctx<'_>, cid: &str) -> Option<String> {
@@ -477,15 +542,7 @@ fn propose_text(ctx: &Ctx<'_>, left: &mut Left, args: &Value) -> Value {
     let Some(t) = ctx.app.ticket(ctx.factory, n) else {
         return refused("that ticket is not one of the factory's open tickets");
     };
-    let about = ctx
-        .app
-        .stores
-        .person(ctx.login)
-        .ok()
-        .and_then(|p| p.chat(ctx.factory, ctx.cid).ok().flatten())
-        .and_then(|c| c.ticket);
-    let here = about.is_some_and(|a| a == n || t.epic == Some(a));
-    if !here {
+    if !here(ctx, &t) {
         return refused("only this chat's ticket, or a ticket of its epic, takes a point from it");
     }
     if t.frozen {
@@ -502,6 +559,144 @@ fn propose_text(ctx: &Ctx<'_>, left: &mut Left, args: &Value) -> Value {
     });
     left.adds = Some(json!({"n": n, "point": point}));
     json!({"proposed": true, "say": decide::ENDS_GO_AHEAD})
+}
+
+/// The ticket's whole text with a change, offered as a press and shown as
+/// a change first. This chat's ticket, or a ticket of its epic, which the
+/// person may change, and never a frozen one: its request is kept instead.
+async fn propose_change(ctx: &Ctx<'_>, left: &mut Left, args: &Value) -> Value {
+    if left.offers.len() >= PROPOSALS_MAX {
+        return refused("three proposals are enough for one answer");
+    }
+    if left.edit.is_some() {
+        return refused("one change to the text is enough for one answer");
+    }
+    let Some(n) = number(args) else {
+        return refused("give a ticket number");
+    };
+    let Some(t) = ctx.app.ticket(ctx.factory, n) else {
+        return refused("that ticket is not one of the factory's open tickets");
+    };
+    if !here(ctx, &t) {
+        return refused("only this chat's ticket, or a ticket of its epic, is changed from it");
+    }
+    if t.frozen {
+        return json!({"error": decide::text_frozen(n, &t.kind),
+                      "next": "keep the request for when that work is done, with keep_for_later"});
+    }
+    let Some(session) = &ctx.session else {
+        return refused("the factory's records cannot be reached just now");
+    };
+    let view = match crate::industry::get(
+        &*ctx.app.industry,
+        session,
+        ctx.factory,
+        &format!("ticket/{n}"),
+    )
+    .await
+    {
+        Ok(a) if a.ok() => match crate::answers::read::<crate::answers::View>(&a.body) {
+            Some(v) => v,
+            None => return refused("that ticket could not be read"),
+        },
+        Ok(_) => return refused("that ticket could not be read"),
+        Err(_) => return refused("the factory's records cannot be reached just now"),
+    };
+    if !view.walk.may_change {
+        return refused(&decide::not_yours(n));
+    }
+    let edit = match decide::edit_of(
+        &view.title,
+        &view.text,
+        args["title"].as_str(),
+        args["body"].as_str().unwrap_or(""),
+    ) {
+        Ok(e) => e,
+        Err(why) => return refused(why),
+    };
+    left.offers.push(Offer {
+        label: decide::CHANGE_TICKET.to_owned(),
+        action: json!({"kind": "change", "n": n}),
+        enabled: true,
+        why: None,
+    });
+    left.edit = Some(json!({
+        "n": n, "titleWas": view.title, "title": edit.title, "was": view.text, "body": edit.body,
+        "base": decide::text_base(&view.title, &view.text), "state": "open",
+    }));
+    json!({"proposed": true, "say": decide::CHANGE_ENDS_GO_AHEAD})
+}
+
+/// Where the work on a ticket being planned or built stands, with the
+/// estimate (D5): read from its view, and the factory's finished tickets.
+async fn read_progress(ctx: &Ctx<'_>, args: &Value) -> Value {
+    let Some(n) = number(args) else {
+        return refused("give a ticket number");
+    };
+    let Some(t) = ctx.app.ticket(ctx.factory, n) else {
+        return refused("that ticket is not one of the factory's open tickets");
+    };
+    if !decide::own_frozen(&t.kind) {
+        return refused("the ticket is not being planned or built now");
+    }
+    let Some(session) = &ctx.session else {
+        return refused("the factory's records cannot be reached just now");
+    };
+    let view = match crate::industry::get(
+        &*ctx.app.industry,
+        session,
+        ctx.factory,
+        &format!("ticket/{n}"),
+    )
+    .await
+    {
+        Ok(a) if a.ok() => a.body,
+        Ok(_) => return refused("that ticket could not be read"),
+        Err(_) => return refused("the factory's records cannot be reached just now"),
+    };
+    let p = decide::progress_facts(&view);
+    let past = ctx.app.past_durations(ctx.factory, session).await;
+    // From when the step or turn began: shorter than the whole run, so the
+    // estimate errs long.
+    let elapsed = p.since.map(|s| ctx.app.now() / 1000 - s);
+    let e = decide::estimate(&past, elapsed, p.step);
+    let mut out = read(
+        json!({"number": n, "says": view["state"]["says"], "progress": p.json(),
+                              "cannot": decide::FROZEN_CANNOT, "estimate": e}),
+    );
+    out["say"] = json!(format!(
+        "{} {}",
+        decide::progress_said(n, &t.kind, &p),
+        decide::estimate_said(&e)
+    ));
+    out
+}
+
+/// Marks the person's last line in this ticket's chat to be answered when
+/// the work on the ticket is done, while it is frozen.
+fn keep_for_later(ctx: &Ctx<'_>) -> Value {
+    const ONLY: &str = "only while the work on this ticket goes on";
+    let Some(chat) = this_chat(ctx).filter(|c| c.kind == "ticket") else {
+        return refused(ONLY);
+    };
+    let Some(t) = chat.ticket.and_then(|n| ctx.app.ticket(ctx.factory, n)) else {
+        return refused(ONLY);
+    };
+    if !t.frozen {
+        return refused(ONLY);
+    }
+    let Ok(p) = ctx.app.stores.person(ctx.login) else {
+        return refused(ONLY);
+    };
+    let lines = p.lines(ctx.cid).unwrap_or_default();
+    let Some(mut l) = lines.into_iter().rev().find(|l| l.who == "person") else {
+        return refused("there is nothing to keep");
+    };
+    if l.data["queued"] != json!("waiting") {
+        l.data["queued"] = json!("waiting");
+        ctx.app.update_line(ctx.login, ctx.factory, ctx.cid, &l);
+    }
+    json!({"kept": true, "say": decide::kept_said(t.n, &t.kind)})
 }
 
 fn draft_ticket(ctx: &Ctx<'_>, left: &mut Left, args: &Value) -> Value {

@@ -188,15 +188,24 @@
 # script and 1102 of style, the total by 6942 and 2020; the presses (acts)
 # by 1310 for the hold's dialog, the logbook by 2341 and the preview by 379
 # for the scaled preview it shares, and the island log by 1361.
+# Raised again, for the owner to confirm, for decision D5: a frozen
+# ticket's chat answers at once and says it cannot be paused, and a change
+# to what a ticket does is shown first, line by line, and made by a press.
+# The first view by 731 bytes of script and 13 of style (the chat draws the
+# change card's place and passes its words on, the band's new words), the
+# total by 4412 and 1328; the change card is a new line, loaded on first
+# use (obeya-edit.render.js, its model and its stylesheet), and the island
+# composer by 19 for its placeholder.
 library solid 123689
-page obeya 180630 57476
-total obeya 315850 97619
+page obeya 181361 57489
+total obeya 320262 98947
 lazy account 4145
 lazy acts 26037
 lazy board 35703
 lazy columns 8828
 lazy commands 5058
 lazy dock 9928
+lazy edit 5080
 lazy draft 5295
 lazy list 15807
 lazy log 14139
@@ -210,7 +219,7 @@ island account 2601
 island board 25880
 island chat 31348
 island commands 3465
-island composer 10280
+island composer 10299
 island dock 3175
 island list 10469
 island log 9024

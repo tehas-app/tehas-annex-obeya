@@ -118,6 +118,14 @@ fn system(
         if let Some(v) = view {
             let mut brief = json!({"says": v["state"]["says"], "text": v["text"], "actions": v["actions"],
                                    "question": v["question"], "millwright": v["millwright"]});
+            if let Some(t) = app.ticket(factory, n)
+                && t.frozen
+            {
+                brief["frozen"] = json!(decide::FROZEN_CANNOT);
+                if decide::own_frozen(&t.kind) {
+                    brief["progress"] = decide::progress_facts(v).json();
+                }
+            }
             brief["untrusted"] = json!(true);
             if let Some(b) = crate::turn::fit(&brief, 8000) {
                 out.push_str(&format!("The ticket now, as data: {b}\n"));
@@ -199,6 +207,14 @@ fn message_of(line: &crate::store::Line) -> Option<Value> {
             if !line.data["draft"].is_null() {
                 text.push_str(&format!("\n(The draft shown: {})", line.data["draft"]));
             }
+            if let Some(e) = line.data["edit"].as_object() {
+                text.push_str(&format!(
+                    "\n(The change shown to #{}, now {}: {})",
+                    e.get("n").cloned().unwrap_or_default(),
+                    e.get("state").and_then(Value::as_str).unwrap_or(""),
+                    e.get("body").cloned().unwrap_or_default()
+                ));
+            }
             json!({"role": "assistant", "content": text})
         }
         _ => {
@@ -262,9 +278,9 @@ pub async fn run(app: Arc<App>, login: String, factory: String, cid: String, mod
     for round in 0..TOOL_ROUNDS {
         let last = round + 1 == TOOL_ROUNDS;
         let offered = if last {
-            tools::last_schemas()
+            tools::last_schemas(&chat.kind)
         } else {
-            tools::schemas()
+            tools::schemas_for(&chat.kind)
         };
         let now = app.now();
         let used = p.uses_since("tokens", now - decide::DAY_MS);
@@ -347,6 +363,20 @@ fn could_not(app: &App, login: &str, factory: &str, cid: &str, why: &str, retry:
     let _ = app.append(login, factory, cid, who, why, data);
 }
 
+/// A new change to ticket `n`'s text replaces the open ones before it: they
+/// can no longer be pressed.
+fn replace_edits(app: &App, login: &str, factory: &str, cid: &str, n: u64) {
+    let Ok(p) = app.stores.person(login) else {
+        return;
+    };
+    for mut l in p.lines(cid).unwrap_or_default() {
+        if l.data["edit"]["state"] == json!("open") && l.data["edit"]["n"] == json!(n) {
+            l.data["edit"]["state"] = json!("replaced");
+            app.update_line(login, factory, cid, &l);
+        }
+    }
+}
+
 /// Writes the turn's lines, all or none: when they cannot all be kept, the
 /// chat is left as it was with the line that says it could not answer.
 /// Whether a decision is now open in the chat.
@@ -373,6 +403,9 @@ fn write(
     }
     if left.adds.is_some() {
         text = decide::says_go_ahead(&text);
+    }
+    if left.edit.is_some() {
+        text = decide::says_go_ahead_for(&text, decide::CHANGE_ENDS_GO_AHEAD);
     }
     if text.chars().count() > REPLY_CHARS {
         text = format!(
@@ -431,6 +464,9 @@ fn write(
     if let Some(a) = &left.adds {
         data["adds"] = a.clone();
     }
+    if let Some(e) = &left.edit {
+        data["edit"] = e.clone();
+    }
     let decision = !items.is_empty() && !offer;
     if text.trim().is_empty() && items.is_empty() && left.drafted.is_none() {
         could_not(app, login, factory, cid, FAILED, true);
@@ -454,6 +490,10 @@ fn write(
         lines.push(("helper", "", json!({"draft": d})));
     }
     let draft = left.drafted.as_ref().map(|d| (d, title.as_deref()));
+    let edited = left.edit.as_ref().and_then(|e| e["n"].as_u64());
+    if let Some(n) = edited {
+        replace_edits(app, login, factory, cid, n);
+    }
     if app.append_all(login, factory, cid, &lines, draft).is_err() {
         could_not(app, login, factory, cid, FAILED, true);
         return false;

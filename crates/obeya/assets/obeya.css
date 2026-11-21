@@ -66,7 +66,7 @@
 }
 @layer page {
   /* A part loaded later stays hidden until its own stylesheet shows it. */
-  :where(obeya-mega, obeya-dock, obeya-log, obeya-list, obeya-ticket, obeya-board, obeya-commands, #obeya-results, #obeya-user-pop, .obeya-draft) { visibility: hidden }
+  :where(obeya-mega, obeya-dock, obeya-log, obeya-list, obeya-ticket, obeya-board, obeya-commands, #obeya-results, #obeya-user-pop, .obeya-draft, .obeya-edit) { visibility: hidden }
   *, *::before, *::after { animation: none !important; transition: none !important; box-sizing: border-box }
   html, body { margin: 0; height: 100%; background: var(--field); color: var(--text); font: 14px/1.5 var(--font); -webkit-font-smoothing: antialiased }
   body { display: grid; grid-template-rows: auto auto minmax(0, 1fr) auto }

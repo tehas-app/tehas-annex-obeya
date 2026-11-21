@@ -134,13 +134,16 @@ export function model(s, _p, now) {
     if (l.files && l.files.length) v.files = l.files.map((f) => ({ name: f.name, size: f.size, kind: f.kind }));
     if (l.queued) v.queued = l.queued;
     if (l.adds) v.adds = l.adds;
+    // A change shown first: its presses go once it is made, replaced or stale.
+    if (l.edit) v.edit = { n: l.edit.n, titleWas: l.edit.titleWas, title: l.edit.title, was: l.edit.was, body: l.edit.body, state: l.edit.state };
+    const shut = !!l.edit && l.edit.state !== "open";
     if (l.status) v.status = { cls: "obeya-s-" + l.status.to, from: CHANGE[l.status.from] || l.status.from, to: CHANGE[l.status.to] || l.status.to };
     const ch = l.choices, failed = !!l.failed;
     if (failed) v.failed = true;
     // A press goes to industry, so none is offered while the factory cannot
     // be read; trying a failed turn again asks only the helper.
     const off = !!(ch && ch.offer) && !failed && !s.readable;
-    if (ch && ch.items && ch.items.length) {
+    if (ch && ch.items && ch.items.length && !shut) {
       v.choices = { offer: !!ch.offer, chosen: ch.chosen, items: ch.items.map((/** @type {any} */ it) => ({ id: it.id, label: it.label, enabled: it.enabled !== false && !ch.chosen && !!c && !off, why: off ? DOWN : it.why || null, busy: !!s.busy["choose:" + l.seq + ":" + it.id] })) };
     } else if (l.press && !ch) v.press = { label: l.press.label, busy: !!s.busy["press:" + l.seq], off: !s.readable };
     if (l.draft && l.seq === lastDraft && c && c.draft === "open" && !l.draft.filed) {

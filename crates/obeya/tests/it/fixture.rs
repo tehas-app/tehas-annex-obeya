@@ -501,7 +501,7 @@ async fn the_sample_chats_keep_the_prototypes_ids_and_lines() {
             .await;
         assert_eq!(got["chat"]["filed"], 436);
         // An address names a line by its number: the prototype's #427 chat
-        // says "ready for review" in its third.
+        // gives the estimate in its third, and no hopeful date (D5).
         let (_, got) = fx.call(Method::GET, &format!("{F}/t/427"), None).await;
         let third = got["lines"]
             .as_array()
@@ -509,7 +509,8 @@ async fn the_sample_chats_keep_the_prototypes_ids_and_lines() {
             .iter()
             .find(|l| l["seq"] == 3)
             .unwrap();
-        assert!(third["text"].as_str().unwrap().contains("ready for review"));
+        let said = third["text"].as_str().unwrap();
+        assert!(said.contains("at least 5 hours") && !said.contains("day or two"));
         fx.call(Method::POST, "/fixture/reset", None).await;
     }
 }

@@ -7,7 +7,7 @@ import { ticketOf } from "./obeya-store.js";
 export function model(s) {
   const c = s.cur.chat, n = c && c.kind !== "wizard" ? c.ticket : s.cur.n, t = ticketOf(s, n);
   return {
-    placeholder: n ? (t && t.frozen && c && c.kind === "ticket" ? "Leave a comment. It is answered when the work on #" + n + " is done" : "Ask anything about #" + n) : "Tell me what you need, in your own words",
+    placeholder: n ? (t && t.frozen && (t.stage === "plan" || t.stage === "build") && c && c.kind === "ticket" ? "Ask how the work on #" + n + " is going" : "Ask anything about #" + n) : "Tell me what you need, in your own words",
     key: s.factory + ":" + (s.cur.cid || (n ? "t" + n : "new")),
     attachments: s.attachments,
     commands: s.commands.map((x) => ({ name: x.name, text: x.text, src: source(x, s.login) })),

@@ -678,13 +678,6 @@ async fn say(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Value) -> R {
     if !files.is_empty() {
         data["files"] = json!(files);
     }
-    let frozen_ticket = c.kind == "ticket"
-        && c.ticket
-            .and_then(|n| app.ticket(f, n))
-            .is_some_and(|t| decide::own_frozen(&t.kind));
-    if frozen_ticket {
-        data["queued"] = json!("waiting");
-    }
     if c.kind == "wizard" && c.title.is_none() && !text.starts_with('/') && text != chat::START {
         let _ = p.set_title(cid, &decide::title_from(&text));
     } else if c.kind == "wizard" && c.title.is_none() && text == chat::START {
@@ -694,21 +687,7 @@ async fn say(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Value) -> R {
         Ok(l) => l,
         Err(_) => return store_failed(),
     };
-    if frozen_ticket {
-        let lines = p.lines(cid).unwrap_or_default();
-        let first = lines.iter().filter(|l| !l.data["queued"].is_null()).count() == 1;
-        if first {
-            let n = c.ticket.unwrap_or(0);
-            let _ = app.append(
-                &who.login,
-                f,
-                cid,
-                "note",
-                &format!("Saved. #{n} is frozen while the work goes on; this is answered when the work on #{n} is done."),
-                json!({}),
-            );
-        }
-    } else if text.is_empty() {
+    if text.is_empty() {
         let app2 = Arc::clone(app);
         let (login, f2, cid2) = (who.login.clone(), f.to_owned(), cid.to_owned());
         app.work(&who.login, f, cid, async move {

@@ -1,0 +1,17 @@
+/* The look of the change card, loaded with it (obeya.css says how). */
+@layer theme, base, kit, page;
+@layer page {
+  .obeya-edit { visibility: visible }
+  .obeya-edit { margin: 10px 0 0; background: var(--surface); border: var(--frame); border-radius: 16px; overflow: hidden }
+  .obeya-edit-head { padding: 10px 16px; border-bottom: var(--edge) dashed var(--line); font-size: 12px; color: var(--text-faint) }
+  .obeya-edit-body { padding: 12px 16px; display: grid; gap: 8px }
+  .obeya-edit-body h3 { font-size: 15px; font-weight: 600 }
+  .obeya-edit-lines { display: grid; font-size: 13px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere }
+  .obeya-edit-out { display: block; text-decoration: line-through; color: var(--text-quiet); background: var(--stage-stop-soft) }
+  .obeya-edit-in { display: block; text-decoration: none; background: var(--stage-ship-soft) }
+  h3 .obeya-edit-out, h3 .obeya-edit-in { display: inline }
+  .obeya-edit-kept, .obeya-edit-same div { color: var(--text-quiet) }
+  .obeya-edit-same summary { cursor: pointer; font-size: 12px; color: var(--text-faint) }
+  .obeya-edit-foot { display: flex; gap: 10px; padding: 10px 16px 12px; border-top: var(--edge) solid var(--rule); background: var(--surface-quiet) }
+  .obeya-edit-replaced, .obeya-edit-stale { opacity: 0.7 }
+}

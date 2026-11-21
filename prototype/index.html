@@ -991,6 +991,18 @@ p.obeya-ran { color: var(--text-quiet); font-size: 13px; }
 .obeya-md > * + * { margin-top: 8px; }
 /* What a press would add to a ticket's text, word for word, in the line that offers it. */
 .obeya-adds { margin-top: 10px; }
+/* A change to a ticket's text, shown line by line before the press. */
+.obeya-edit { margin: 10px 0 0; background: var(--surface); border: var(--frame); border-radius: 16px; overflow: hidden; }
+.obeya-edit-head { padding: 10px 16px; border-bottom: var(--edge) dashed var(--line); font-size: 12px; color: var(--text-faint); }
+.obeya-edit-body { padding: 12px 16px; display: grid; gap: 8px; }
+.obeya-edit-body h3 { font-size: 15px; font-weight: 600; }
+.obeya-edit-lines { display: grid; font-size: 13px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+.obeya-edit-out { display: block; text-decoration: line-through; color: var(--text-quiet); background: var(--stage-stop-soft); }
+.obeya-edit-in { display: block; text-decoration: none; background: var(--stage-ship-soft); }
+.obeya-edit-kept, .obeya-edit-same div { color: var(--text-quiet); }
+.obeya-edit-same summary { cursor: pointer; font-size: 12px; color: var(--text-faint); }
+.obeya-edit-foot { display: flex; gap: 10px; padding: 10px 16px 12px; border-top: var(--edge) solid var(--rule); background: var(--surface-quiet); }
+.obeya-edit-replaced, .obeya-edit-stale { opacity: 0.7; }
 .obeya-md p, .obeya-md ul, .obeya-md ol, .obeya-md blockquote, .obeya-md h3, .obeya-md h4, .obeya-md pre { margin: 0; }
 .obeya-md h3 { font-size: 1.08em; font-weight: 600; }
 .obeya-md ul, .obeya-md ol { padding-left: 22px; }
@@ -1641,7 +1653,7 @@ function drawTopic() {
     const tag = el("span", "obeya-tag " + (c.topic.epic ? "obeya-k-epic" : "obeya-k-ticket"), c.topic.epic ? "Epic" : "Ticket");
     what.append(tag, c.topic.epic ? epicId(c.topic.n, "obeya-num") : el("span", "obeya-num", "#" + c.topic.n), el("b", null, c.topic.title));
     box.placeholder = !c.topic.epic && isFrozen(c.topic.n)
-      ? "Leave a comment. It is answered when the work on #" + c.topic.n + " is done"
+      ? "Ask how the work on #" + c.topic.n + " is going"
       : "Ask anything about #" + c.topic.n;
   } else if (c.missing) {
     what.append(el("b", null, c.title));
@@ -1803,12 +1815,12 @@ function drawProgress() {
 // only those that fit its state. Each goes the same way as there, and the
 // thread says what happened.
 // While a ticket is planned or built, its chat says it is frozen.
-function frozenBand(n) {
+function frozenBand(n, where = "here") {
   const fz = el("div", "obeya-frozen");
   fz.innerHTML = SNOW;
   const tx = el("p");
   tx.append(el("b", null, "#" + n + " is frozen while it is being " + frozenWord(n) + "."),
-    document.createTextNode(" Comments can be left here and are answered when the work is done. Work in progress is never pulled from the production line."));
+    document.createTextNode(" It cannot be paused or held until the work is done. Ask " + where + " how it is going; a change you ask for is kept and answered when the work is done."));
   fz.append(tx);
   return fz;
 }
@@ -2336,7 +2348,7 @@ function ticketOf(c) {
     const title = known ? known[0] : c.ticket ? c.ticket.title : c.title;
     const subNums = c.ticket && c.ticket.subNums && c.ticket.subNums.length ? c.ticket.subNums : null;
     return { kind: ["Ticket", "obeya-k-ticket"], n, title, filed: true, state: known ? known[1] : null, parts: subNums, partsLabel: "Sub-tickets",
-      text: withAgreed(n, BODIES[n] || (c.ticket ? draftText(c.ticket) : "<h4>What</h4><p>" + title + ".</p><h4>Done when</h4><p>It works the way it is described here.</p>")),
+      text: withAgreed(n, EDITED[n] ? linesHtml(EDITED[n]) : BODIES[n] || (c.ticket ? draftText(c.ticket) : "<h4>What</h4><p>" + title + ".</p><h4>Done when</h4><p>It works the way it is described here.</p>")),
       comments: COMMENTS[n] || (c.topic ? [] : [["tehas", "factory", Math.max(1, c.at - 1), "Filed. It waits for a plan."]]),
       by: c.topic ? (n % 2 ? "bea" : "alice") : LOGIN, at: c.topic ? age(n) + 40 : c.at };
   }
@@ -2601,7 +2613,7 @@ function renderTicket(c) {
     ticketActions(t.n, c, row, true);
     pin.append(progressNode(t.n, true));
     // The frozen band is a note about the ticket, over its presses.
-    if (isFrozen(t.n)) pin.append(frozenBand(t.n));
+    if (isFrozen(t.n)) pin.append(frozenBand(t.n, "in its chat"));
     if (row.children.length) { pin.append(row); fitRow(row); }
   }
   const body = el("div", "obeya-sheet-body");
@@ -2765,6 +2777,156 @@ function offerText(c, text) {
     note(AT + " added a point to #" + n + "'s text", c);
   }], ["Not now", (l) => { me(l, c); think((c) => bot("<p>It stays as it is.</p>", c)); }]], true, c);
 }
+
+// ---- Frozen work: where it is, how long (D5) ----
+// A copy of decide::estimate: at least N whole hours, never under 3, from
+// the upper quartile of up to ten finished tickets' planning plus
+// production time, less what has run, or the share of steps left if more.
+const PAST = [7800, 9900, 11220, 12600, 16800, 19200];
+const FROZEN_CANNOT = "It cannot be paused or pulled from the production line until the work is done.";
+function estimate(past, elapsed, steps) {
+  const last = past.filter((s) => s > 0).slice(-10).sort((a, b) => a - b);
+  if (!last.length) return { hours: 3, from: 0, longer: false };
+  const typical = last[Math.max(1, Math.ceil(3 * last.length / 4)) - 1];
+  const byTime = typical - Math.max(0, elapsed || 0);
+  const bySteps = steps && steps[0] >= 1 && steps[0] <= steps[1] ? Math.ceil(typical * (steps[1] - steps[0] + 1) / steps[1]) : 0;
+  const left = Math.max(byTime, bySteps);
+  if (left <= 0) return { hours: 3, from: last.length, longer: true };
+  return { hours: Math.max(3, Math.ceil(left / 3600)), from: last.length, longer: false };
+}
+function estimateSaid(e) {
+  const h = "at least " + e.hours + " hours more";
+  const lead = !e.from ? "There is no finished ticket to go by yet, so it takes " + h + "."
+    : e.longer ? "It is taking longer than tickets usually do; it takes " + h + "."
+    : e.from === 1 ? "Going by the last finished ticket, it takes " + h + "." : "Going by the last " + e.from + " finished tickets, it takes " + h + ".";
+  return lead + " It may take longer.";
+}
+// The sample's progress: this step 18 min, this turn 12 min (progressOf).
+function progressReply(n) {
+  const plan = TICKETS[n][1] === "plan";
+  const where = plan ? "#" + n + " is being planned, on turn 2." : "#" + n + " is being built: writing the code, at step 6 of 11.";
+  return "<p>" + where + " " + FROZEN_CANNOT + " " + estimateSaid(estimate(PAST, plan ? 720 : 1080, plan ? null : [6, 11])) + "</p>";
+}
+function asks(text) {
+  const t = text.trim();
+  return /\?$/.test(t) || /^(how|when|what|where|why|is|will|can|does|who)\b/i.test(t);
+}
+const keptSaid = (n) => isFrozen(n)
+  ? "Kept. #" + n + " is being " + frozenWord(n) + ", so its work cannot be paused or changed now. This is answered when the work is done."
+  : "Kept. " + textFrozen(n) + " This is answered when that work is done.";
+// A line kept for when the work is done, marked as such.
+function keep(c, text, node) {
+  node.classList.add("obeya-queued");
+  node.append(el("span", "obeya-q-mark", "Answered when the work is done"));
+  (c.waiting = c.waiting || []).push({ text, node });
+}
+function answerKept(c, n) {
+  if (!c.waiting || !c.waiting.length) return;
+  const list = c.waiting.map((w) => "<li>\u201c" + w.text.replace(/[<>&]/g, "") + "\u201d</li>").join("");
+  bot("<p>The work on #" + n + " is done. Comments left while it was frozen:</p><ul>" + list + "</ul><p>Nothing in the work conflicts with " + (c.waiting.length === 1 ? "it" : "them") + ". Any of them can become a new ticket.</p>", c);
+  for (const w of c.waiting) { w.node.classList.remove("obeya-queued"); const q = w.node.querySelector(".obeya-q-mark"); if (q) q.textContent = "Answered"; }
+  c.waiting = [];
+}
+
+// ---- A change to what a ticket does, shown first ----
+// The helper proposes the ticket's whole text with the change; the card
+// marks it line by line, and "Change the ticket" makes it, as the person.
+// Refused while the ticket or its epic is frozen: the request is kept.
+const EDITED = {};
+// A ticket's text as lines, as the tracker keeps it.
+function textLines(n) {
+  const t = ticketOf({ topic: { n, title: TICKETS[n][0] } });
+  const d = el("div"); d.innerHTML = t.text;
+  const out = [];
+  for (const x of d.children) {
+    if (out.length) out.push("");
+    if (x.tagName === "H4") out.push("## " + x.textContent);
+    else if (x.tagName === "UL") out.push(...[...x.children].map((li) => "- " + li.textContent));
+    else out.push(x.textContent);
+  }
+  return out;
+}
+function linesHtml(lines) {
+  let h = "", list = false;
+  for (const l of lines) {
+    if (l.startsWith("- ")) { if (!list) { h += "<ul>"; list = true; } h += "<li>" + esc(l.slice(2)) + "</li>"; continue; }
+    if (list) { h += "</ul>"; list = false; }
+    if (l.startsWith("## ")) h += "<h4>" + esc(l.slice(3)) + "</h4>";
+    else if (l.trim()) h += "<p>" + esc(l) + "</p>";
+  }
+  return h + (list ? "</ul>" : "");
+}
+// A copy of obeya-edit.model.js lines(): runs kept, taken out, put in.
+function editRuns(a, b) {
+  const n = a.length, m = b.length, t = Array.from({ length: n + 1 }, () => new Array(m + 1).fill(0)), ops = [];
+  for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) t[i][j] = a[i] === b[j] ? t[i + 1][j + 1] + 1 : Math.max(t[i + 1][j], t[i][j + 1]);
+  let i = 0, j = 0;
+  while (i < n || j < m) {
+    if (i < n && j < m && a[i] === b[j]) { ops.push(["same", a[i]]); i++; j++; }
+    else if (j < m && (i >= n || t[i][j + 1] > t[i + 1][j])) { ops.push(["in", b[j]]); j++; }
+    else { ops.push(["out", a[i]]); i++; }
+  }
+  const runs = [];
+  for (const [k, l] of ops) { const r = runs[runs.length - 1]; if (r && r.kind === k) r.lines.push(l); else runs.push({ kind: k, lines: [l] }); }
+  return runs;
+}
+const textStale = (n) => "#" + n + "'s text changed since this was proposed. Ask again, and the change is made on the text as it is now.";
+function editHead(n, state) {
+  return state === "made" ? "Changed" : state === "replaced" ? "Replaced by a later proposal"
+    : state === "stale" ? "Not changed: #" + n + "'s text changed since this was proposed" : "Proposed change to #" + n + " \u00b7 not changed yet";
+}
+function changeAsked(text) {
+  const rest = text.trim().replace(/^change (it so that |it so |the ticket: |the ticket so |it: )?/i, "").trim();
+  if (!rest) return null;
+  const s = rest[0].toUpperCase() + rest.slice(1);
+  return /[.?!]$/.test(s) ? s : s + ".";
+}
+function offerChange(c, text, mine) {
+  const n = c.topic.n, ask = changeAsked(text);
+  if (!ask) return bot("<p>Looking into #" + n + ". The answer will follow here.</p>", c);
+  if (groupMembers(n).some(isFrozen)) { keep(c, text, mine); return bot("<p>" + keptSaid(n) + "</p>", c); }
+  const was = textLines(n), at = was.indexOf("It works the way it is described here.");
+  const now = at >= 0 ? was.map((l, i) => (i === at ? ask : l)) : [...was, "", ask];
+  const base = JSON.stringify(was);
+  for (const o of c.edits || []) if (o.n === n && o.state === "open") o.set("replaced");
+  const said = bot("<p>This changes #" + n + "'s text as shown. Press Change the ticket to make the change; nothing is written before. Changing the ticket's text ends any earlier go-ahead.</p>", c);
+  const card = el("div", "obeya-edit"), head = el("div", "obeya-edit-head"), body = el("div", "obeya-edit-body"), lines = el("div", "obeya-edit-lines");
+  body.append(el("h3", null, TICKETS[n][0]), lines);
+  for (const r of editRuns(was, now)) {
+    if (r.kind !== "same") { for (const l of r.lines) lines.append(el(r.kind === "out" ? "del" : "ins", r.kind === "out" ? "obeya-edit-out" : "obeya-edit-in", l || " ")); continue; }
+    if (r.lines.length <= 2) { for (const l of r.lines) lines.append(el("div", "obeya-edit-kept", l || " ")); continue; }
+    const fold = el("details", "obeya-edit-same");
+    fold.append(el("summary", null, r.lines.length + " lines unchanged"), ...r.lines.map((l) => el("div", null, l || " ")));
+    lines.append(fold);
+  }
+  const foot = el("div", "obeya-edit-foot"), again = el("button", "obeya-btn", "Change it");
+  again.type = "button";
+  again.addEventListener("click", () => { box.value = "Change the ticket: "; box.focus(); });
+  foot.append(again);
+  card.append(head, body, foot);
+  const m = said.querySelector(".obeya-msg");
+  m.insertBefore(card, m.querySelector(".obeya-msg-copy"));
+  const row = choices([["Change the ticket", () => {
+    if (o.state !== "open") return;
+    if (groupMembers(n).some(isFrozen)) { toast(textFrozen(n)); return; }
+    if (JSON.stringify(textLines(n)) !== base) { o.set("stale"); toast(textStale(n)); return; }
+    EDITED[n] = now; delete ADDED[n];
+    o.set("made");
+    note(AT + " changed #" + n + "'s text", c);
+  }], ["Not now", (l) => { me(l, c); think((c) => bot("<p>It stays as it is.</p>", c)); }]], true, c);
+  const o = { n, state: "open", set(st) { this.state = st; card.className = "obeya-edit obeya-edit-" + st; head.textContent = editHead(n, st); if (st !== "open") { row.remove(); foot.remove(); } } };
+  o.set("open");
+  (c.edits = c.edits || []).push(o);
+}
+// A question about a ticket, answered from its text.
+function textAnswer(n) {
+  const d = el("div"); d.innerHTML = ticketOf({ topic: { n, title: TICKETS[n][0] } }).text;
+  const under = (h) => { const x = [...d.querySelectorAll("h4")].find((e) => e.textContent === h); const y = x && x.nextElementSibling; return y ? (y.tagName === "UL" ? y.firstElementChild?.textContent : y.textContent) : null; };
+  const what = under("What"), done = under("Done when");
+  return !what ? "#" + n + "'s text does not say what it does."
+    : "#" + n + "'s text says: \u201c" + what + "\u201d " + (done ? "It is done when \u201c" + done + "\u201d" : "It does not say when it is done.");
+}
+
 function pick(t) {
   if (!t.epic) touchTicket(t.n);
   const have = chats.find((c) => c.topic && c.topic.n === t.n && !!c.topic.epic === !!t.epic);
@@ -2832,7 +2994,7 @@ function seedChats() {
   c = newChat({ cid: "w4z7rdk2a", topic: { n: 427, title: TICKETS[427][0] }, when: "Yesterday", at: 22 });
   day("Yesterday", c);
   me("Will #427 be ready this week?", c);
-  bot("<p>It is in progress and should be ready for review in a day or two.</p>", c);
+  bot("<p>#427 is being built: writing the code, at step 6 of 11. " + FROZEN_CANNOT + " " + estimateSaid(estimate(PAST, 1080, [6, 11])) + "</p>", c);
 
   c = newChat({ cid: "sb9x4tk3q", title: "Search box for tickets", topic: null, named: true, when: "Today", at: 2,
     ticket: { title: "Search box for tickets", text: "A search box in the top bar that finds tickets by words in them", epic: 430, bug: false,
@@ -3853,22 +4015,23 @@ $("obeya-compose").addEventListener("submit", (e) => {
   name(text);
   const t = current.topic;
   if (t && !t.epic && isFrozen(t.n)) {
-    // Kept for when the work is done; no answer now.
+    // While the work goes on, a question is answered from where it stands;
+    // anything else is kept for when the work is done, and said so (D5).
     const m = meRich(text, files);
-    m.classList.add("obeya-queued");
-    m.append(el("span", "obeya-q-mark", "Answered when the work is done"));
-    (current.waiting = current.waiting || []).push({ text, node: m });
-    if (current.waiting.length === 1) note("Saved. I will answer when #" + t.n + " is done.");
-    return;
+    if (asks(text)) return think((c) => bot(progressReply(t.n), c));
+    keep(current, text, m);
+    return think((c) => bot("<p>" + keptSaid(t.n) + "</p>", c));
   }
-  meRich(text, files);
+  const mine = meRich(text, files);
   const refs = chatRefs(text), tickets = ticketRefs(text).filter((n) => !(current.topic && current.topic.n === n));
   if (refs.length) return think((c) => bringIn(c, refs, tickets));
   if (tickets.length) return think((c) => suggestFor(c, tickets));
   if (better) return think((c) => pointTo(c, better, text));
   think((c) => {
     // A sample rule: a line with "should" in a ticket's chat settles a point.
+    if (c.topic && !c.topic.epic && /^\s*change\b/i.test(text)) return offerChange(c, text, mine);
     if (c.topic && !c.topic.epic && /\bshould\b/i.test(text)) return offerText(c, text);
+    if (c.topic && !c.topic.epic && asks(text)) return bot("<p>" + textAnswer(c.topic.n) + "</p>", c);
     if (c.topic) return bot("<p>Looking into #" + c.topic.n + ". The answer will follow here.</p>", c);
     bot("<p>Write it up as a ticket?</p>", c);
     choices([["Yes, please", () => wizard(c)], ["No, just asking", (l) => { me(l, c); think((c) => bot("<p>Ask anything about how the work is going.</p>", c)); }]], false, c);
@@ -4534,11 +4697,14 @@ function setState(n, st) {
     chats.splice(chats.indexOf(c), 1); chats.unshift(c);
     if (c !== current) c.unread = STAGE_NAME[st];
     // The work is done: the comments left while it was frozen get answered.
-    if (direct && ["plan", "build"].includes(was) && !isFrozen(n) && c.waiting && c.waiting.length) {
-      const list = c.waiting.map((w) => "<li>\u201c" + w.text.replace(/[<>&]/g, "") + "\u201d</li>").join("");
-      bot("<p>The work on #" + n + " is done. Comments left while it was frozen:</p><ul>" + list + "</ul><p>Nothing in the work conflicts with " + (c.waiting.length === 1 ? "it" : "them") + ". Any of them can become a new ticket.</p>", c);
-      for (const w of c.waiting) { w.node.classList.remove("obeya-queued"); const q = w.node.querySelector(".obeya-q-mark"); if (q) q.textContent = "Answered"; }
-      c.waiting = [];
+    if (direct && ["plan", "build"].includes(was) && !isFrozen(n)) answerKept(c, n);
+  }
+  // Its epic's other tickets are free once nothing of the epic is frozen.
+  if (["plan", "build"].includes(was) && !isFrozen(n)) {
+    for (const c of chats) {
+      const k = c.topic && !c.topic.epic ? c.topic.n : null;
+      if (k == null || k === n || !groupMembers(k).includes(n) || groupMembers(k).some(isFrozen)) continue;
+      answerKept(c, k);
     }
   }
   drawPipe(); drawSide();

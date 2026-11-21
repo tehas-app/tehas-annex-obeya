@@ -134,8 +134,9 @@ assumptions, listed under "Assumed, for the owner to confirm" at the end.
   nothing pulls it from the production line: no hold, for it or for its
   epic, and its text stays as it is. Its place in line and its release stay
   the person's to change (D4). Its chat says so. People can
-  still comment; the comments are kept and answered in the same thread when
-  the work is done.
+  still ask about the work and get an answer at once, from where it stands,
+  with an estimate (D5). A change they ask for is kept and answered in the
+  same thread when the work is done.
 - When a ticket's status changes, it says so in that ticket's thread, in the
   chat that filed it, and in a chat about its epic. A chat not open is marked
   unread and comes to the top.
@@ -660,7 +661,86 @@ whose sub-tickets joined an epic is about the epic.
     dialog (D3), and "Open in a full window". It is framed as the dialog
     frames it.
 
+- D5. A ticket's chat talks about the ticket as it stands: frozen work is
+  answered at once and never paused, and a change to what a ticket does is
+  shown first and made by a press. The owner's calls, 2026-11-21; the
+  prototype and the built Obeya show them the same.
+  - **Frozen work answers at once.** Every message in a chat about a ticket
+    being planned or built gets the helper's answer right away, shown busy
+    like any chat; nothing is kept up front, and no "Saved." note is left.
+    A question about how it goes is answered from the ticket's progress:
+    what it is doing, the step or the turn, and the estimate. Every answer
+    about frozen work says once that it cannot be paused or pulled from the
+    production line until the work is done. A change the person asks for
+    is kept, the line marked "Answered when the work is done", and the
+    answer says so: "Kept. #440 is being built, so its work cannot be paused
+    or changed now. This is answered when the work is done." The kept lines
+    are answered together once the ticket is no longer frozen, and for a
+    ticket frozen through its epic once nothing of the epic is. The band
+    reads "#440 is frozen while it is being built. It cannot be paused or
+    held until the work is done. Ask here how it is going; a change you ask
+    for is kept and answered when the work is done." The box asks "Ask how
+    the work on #440 is going".
+  - **The one timing Obeya says** is the estimate, and only as "at least N
+    hours", followed by "It may take longer": N is whole hours rounded up,
+    never under 3. It goes by the planning plus production time of up to
+    the last ten finished tickets (the highest numbers stand for the
+    newest): their upper quartile, less what has run, or that span's share
+    of the steps left if that is more. With nothing to go by it is 3 hours,
+    and it says so; past the usual span it is 3 hours and says the work is
+    taking longer than tickets usually do. Never a time of day, a date or
+    "about". What has run is counted from the start of the step or the
+    turn, which industry sends, so the estimate errs long. This amends the
+    voice's "no timings" for this one sentence (`decide::estimate`,
+    `decide::estimate_said`).
+  - **Change the ticket.** In a ticket's chat the helper answers what the
+    ticket does from its text, quoting it, and says what the text does not
+    say. When the person wants what the ticket does changed, removed or
+    replaced, the helper proposes the ticket's whole text with that change
+    as a card under its line: "Proposed change to #443 · not changed yet",
+    the lines taken out struck, the lines put in marked, the lines that
+    stay folded, and "Change it", which starts "Change the ticket: " in the
+    box. Its presses are "Change the ticket" and "Not now", and the line
+    says that changing the ticket's text ends any earlier go-ahead. The
+    press writes the title and text as shown, as the person, through
+    industry's change route, and notes "@alice changed #443's text" with no
+    words of the change; the card then reads "Changed" with its presses
+    gone. A later proposal replaces an open one ("Replaced by a later
+    proposal"). The press is refused when the text changed since the
+    proposal ("#443's text changed since this was proposed. Ask again, and
+    the change is made on the text as it is now."), when the person may not
+    change it ("Only the person who filed #443, or someone who may triage
+    it, can change its text."), and while the ticket or its epic is frozen;
+    a change asked for then is kept, as above. "Add to the ticket" stays
+    for one settled point. A ticket's or an epic's chat drafts no new
+    ticket, and the wizard changes no ticket's text.
+
 ## Open, for the owner
 
 Found while building; each needs the owner's word. The handover gives a
-recommendation for each. None is open here now.
+recommendation for each.
+
+- **Industry, for D5.** These are tehas-industry's to add; Obeya works
+  without them, as said:
+  - The progress of work being built carries only the start of the current
+    step. Industry knows when the run began; sending it would make the
+    estimate tighter. Until then Obeya counts from the step's start, which
+    errs long.
+  - There is no list of finished tickets' durations. Obeya reads the view
+    of each finished ticket it knows from the ticket list, at most ten,
+    once each. If industry does not serve a closed ticket's view, or the
+    list drops shipped tickets, the estimate is always "at least 3 hours".
+  - The change route (`/obeya/f/<f>/ticket/<n>/change`, through the
+    wizard's change) does not check the epic's freeze as the text route
+    does (`rules::text_frozen`), and takes no condition on the text it
+    overwrites. Obeya checks both itself, from a fresh read just before
+    the press, which leaves a short window. Recommended: industry checks
+    the freeze, and takes an optional hash of the title and text the
+    change was made from, answering 409 when they differ.
+- **For the owner, D5.** Whether very long estimates say days past 48
+  hours (recommended: hours always, for now); whether a change may be
+  offered on a ticket already in review (industry allows it; recommended:
+  yes, and the helper says it reaches the work only through Refine and a
+  new build); whether a kept request should go to the ticket as a comment
+  (recommended: no, it stays in the person's own chat, as a comment would
+  answer an open question of the millwright's).

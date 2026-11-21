@@ -683,6 +683,8 @@ async fn a_frozen_ticket_is_not_held_and_its_comments_wait() {
     let cid = r.body["chat"]["cid"].as_str().unwrap().to_owned();
     w.app.settled().await;
     let got = chat(&w, &c, &cid).await;
+    w.model.push(calls("", &[("keep_for_later", json!({}))]));
+    w.model.says(&obeya::decide::kept_said(440, "running"));
     let r = w
         .call(
             Method::POST,
@@ -695,9 +697,20 @@ async fn a_frozen_ticket_is_not_held_and_its_comments_wait() {
     w.app.settled().await;
     let got = chat(&w, &c, &cid).await;
     let lines = got["lines"].as_array().unwrap();
+    // A turn runs at once (D5): the helper keeps the change for later.
     assert_eq!(lines[1]["queued"], "waiting");
-    assert_eq!(lines[2]["who"], "note");
-    assert_eq!(lines.len(), 3, "no turn runs while frozen");
+    assert_eq!(lines[2]["who"], "helper");
+    assert!(
+        lines[2]["text"]
+            .as_str()
+            .unwrap()
+            .starts_with("Kept. #440 is being built")
+    );
+    assert!(
+        !lines.iter().any(|l| l["who"] == "note"),
+        "no note says it was saved"
+    );
+    assert_eq!(lines.len(), 3);
     // The work is done: one turn answers the kept comments.
     let mut t = crate::common::tickets();
     for row in t["tickets"].as_array_mut().unwrap() {
