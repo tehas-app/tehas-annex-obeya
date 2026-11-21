@@ -4,8 +4,9 @@
 #
 # Each max is today's count, a ratchet: a pull request may not raise it,
 # or change what a check counts, without a new `why`, and the pull request
-# that lowers a count lowers its max. A max above 0 always says why. The aim for most is 0 (see docs/architecture-review.md for the
-# questions a reviewer answers on every pull request).
+# that lowers a count lowers its max. A max above 0 always says why. The
+# aim for most is 0 (see docs/architecture-review.md for the questions a
+# reviewer answers on every pull request).
 
 version = 1
 method = "tehas-docs wiki/decisions/architecture-method.md"
@@ -30,10 +31,10 @@ rule = "R1"
 what = "industry's route rests under /obeya/f/<f>/ (ticket/<n>..., releases/...) are written only in the industry adapter"
 pattern = '"ticket/\{|format!\("ticket/|"releases/'
 files = ["crates/obeya/src/**/*.rs"]
-allowed = ["crates/obeya/src/industry.rs", "crates/obeya/src/fixture.rs"]
+allowed = ["crates/obeya/src/industry.rs"]
 comment = "//"
 max = 26
-why = "The map at the fork (O1): industry::get and post add /obeya/f/<f>/, so industry-routes does not see the rests. web/api.rs 14, web/chat.rs 6, tools.rs 4, turn.rs 1, web.rs 1. Step O4 moves them behind named methods of the port."
+why = "The map at the fork (O1): industry::get and post add /obeya/f/<f>/, so industry-routes does not see the rests. web/api.rs 14, web/chat.rs 6, tools.rs 4, turn.rs 1, web.rs 1. Step O4 moves them behind named methods of the port. The ratchet pull request (obeya-v2-ratchet) counts the fixture too; it writes none of the rests today, and step O2 keeps it so."
 
 [[check]]
 id = "industry-calls"
@@ -52,10 +53,10 @@ rule = "R6"
 what = "industry's HTTP statuses are read only in the industry adapter, which answers a few named outcomes"
 pattern = '\.status\s*(==|!=|>=|<=|>|<)\s*[0-9]{3}|\bmatch\s+\w+\.status\s*\{|matches!\(\w+\.status\b|from_u16\(\w+\.status\)|format!\("[^"]*", \w+\.status\)'
 files = ["crates/obeya/src/**/*.rs"]
-allowed = ["crates/obeya/src/industry.rs", "crates/obeya/src/fixture.rs"]
+allowed = ["crates/obeya/src/industry.rs"]
 comment = "//"
 max = 26
-why = "The map at the fork (O1): callers branch on 400, 401, 403, 404, 409, 413 and 500 themselves, by comparison, by match and matches!, and pass the status on to the page (from_u16) or into a note (format!). A match counts once, not per arm. web/api.rs 15, web/chat.rs 6, web.rs 3, turn.rs 2. Step O4 turns them into the outcomes of Down and the port's answers."
+why = "The map at the fork (O1): callers branch on 400, 401, 403, 404, 409, 413 and 500 themselves, by comparison, by match and matches!, and pass the status on to the page (from_u16) or into a note (format!). A match counts once, not per arm. web/api.rs 15, web/chat.rs 6, web.rs 3, turn.rs 2. Step O4 turns them into the outcomes of Down and the port's answers. The ratchet pull request (obeya-v2-ratchet) counts the fixture too; it reads none of the statuses today, and step O2 keeps it so."
 
 [[check]]
 id = "industry-sentences"
@@ -120,7 +121,7 @@ files = ["crates/obeya/src/**/*.rs"]
 allowed = ["crates/obeya/src/gateway.rs"]
 comment = "//"
 max = 43
-why = "The baseline at f9df0c64: turn, tools, store and chat build the gateway messages. #38 (v0.6.2) added three, each an answer's question \"choices\" the pattern also matches (debug.rs, tools.rs). Step O5 moves the wire behind the model port and narrows the pattern. The ratchet pull request (obeya-v2-ratchet) counts the fixture: 14, of which FixtureModel reads the wire's role and tool_call_id on 7 and the answers it plays write \"choices\" on 7; step O2 makes FixtureModel answer the typed model port."
+why = "The baseline at f9df0c64: turn, tools, store and chat build the gateway messages. #38 (v0.6.2) added three, each an answer's question \"choices\" the pattern also matches (debug.rs, tools.rs). Step O5 moves the wire behind the model port and narrows the pattern. The ratchet pull request (obeya-v2-ratchet) counts the fixture: 14. FixtureModel reads the wire's role and tool_call_id on 7 and writes \"choices\" in the answers it plays on 3; step O2 makes FixtureModel answer the typed model port. The ticket view the fixture's industry serves (State::view, State::blueprinted) writes a question's \"choices\" on 2, an industry shape that O2 and O4 lower. The seeded chat lines write a line's \"choices\" on 2, which O5's narrowed pattern no longer matches."
 
 [[check]]
 id = "gateway-tools-wire"
@@ -295,10 +296,10 @@ rule = "R3"
 what = "the shell takes the time from App's clock, which tests set; only the composition root (main.rs) and the clock itself (lib.rs's now_ms) read the wall clock"
 pattern = '\bnow_ms\(\)|SystemTime::now|UNIX_EPOCH'
 files = ["crates/obeya/src/**/*.rs"]
-allowed = ["crates/obeya/src/lib.rs", "crates/obeya/src/main.rs", "crates/obeya/src/fixture.rs"]
+allowed = ["crates/obeya/src/lib.rs", "crates/obeya/src/main.rs"]
 comment = "//"
-max = 2
-why = "The map at the fork (O1): store.rs:403 stamps people.seen and web/api.rs:370 stamps the tour. Step O3, which changes the store's interface, passes the time in."
+max = 12
+why = "The map at the fork (O1): store.rs:403 stamps people.seen and web/api.rs:370 stamps the tour. Step O3, which changes the store's interface, passes the time in. The ratchet pull request (obeya-v2-ratchet) counts the fixture: it reads the wall clock on 10 lines (fixture.rs 536 to 2941) for its world's stamps; step O2 gives the fixture App's clock, and O3 the store's two."
 
 # R1: the contract's names stay in their owners (docs/architecture.md, "Contract").
 

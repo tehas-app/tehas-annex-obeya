@@ -216,15 +216,34 @@ class Base(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("routes (R1): files, pattern changed from the base without a new why", out)
 
-    def test_a_changed_mode_start_end_and_comment_need_a_new_why(self):
+    def test_a_changed_start_end_and_comment_need_a_new_why(self):
         r = base_repo()
         r.commit()
-        text = config().replace("end = '[{;]'", "end = '[{]'").replace('comment = "//"', 'comment = "#"')
+        text = (config().replace("end = '[{;]'", "end = '[{]'").replace('comment = "//"', 'comment = "#"')
+                .replace("start = '\\bfn\\s+\\w+'", "start = '\\bfn\\b'"))
         r.write("architecture.toml", text)
         code, out = r.run("--base", "main")
         self.assertEqual(code, 1)
         self.assertIn("routes (R1): comment changed from the base without a new why", out)
-        self.assertIn("untyped (R4): end changed from the base without a new why", out)
+        self.assertIn("untyped (R4): end, start changed from the base without a new why", out)
+
+    def test_a_changed_mode_needs_a_new_why(self):
+        r = base_repo()
+        r.commit()
+        r.write("architecture.toml", config().replace('mode = "spans"\n', 'mode = "lines"\n')
+                .replace("start = '\\bfn\\s+\\w+'\n", "").replace("end = '[{;]'\n", ""))
+        code, out = r.run("--base", "main")
+        self.assertEqual(code, 1)
+        self.assertIn("untyped (R4): end, mode, start changed from the base without a new why", out)
+
+    def test_a_narrowed_scope_at_max_0_without_a_why_fails(self):
+        r = base_repo()
+        r.commit()
+        r.write("architecture.toml", config(routes=0, why="").replace("pattern = '/api/'", "pattern = '/api/zzz'"))
+        code, out = r.run("--base", "main")
+        self.assertEqual(code, 1)
+        self.assertIn("routes (R1): pattern changed from the base without a new why", out)
+        self.assertIn("| `routes` | R1 | 1 | 0 | 0 | rescoped |", out)
 
     def test_a_key_written_at_its_default_is_not_a_change(self):
         r = base_repo()

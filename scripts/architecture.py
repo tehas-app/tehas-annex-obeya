@@ -21,8 +21,9 @@ The count is a ratchet:
 - with `--base REF` (the pull request's base), a `max` raised over the
   base's must come with a `why` that differs from the base's, and so must
   a check whose scope changed: any key that decides what is counted
-  (`pattern`, `files`, `allowed`, `mode`, `start`, `end`, `comment`). A
-  check that is in the base must still be here.
+  (`pattern`, `files`, `allowed`, `mode`, `start`, `end`, `comment`), whose
+  `why` must also not be empty, even at a `max` of 0. A check that is in
+  the base must still be here.
 
 A `[[report]]` counts and lists without failing, for what is judged in
 review rather than checked (public items per module, for example).
@@ -283,7 +284,8 @@ def run(root, config_path, base, summary):
                 state = "raised"
                 failures.append(f"{c['id']} ({c['rule']}): max raised from {b['max']} to {limit} without a new why. Write the reason in its why, or keep the count down.")
             changed = rescoped(c, b)
-            if changed and same_why:
+            # A rescope explains itself even at max 0, where "no why" does not apply.
+            if changed and (same_why or not c.get("why", "").strip()):
                 state = "rescoped"
                 failures.append(f"{c['id']} ({c['rule']}): {', '.join(changed)} changed from the base without a new why. Write in its why what the new scope counts and why, or keep the base's.")
         rows.append((c["id"], c["rule"], str(base_checks[c["id"]]["max"]) if base_checks and c["id"] in base_checks else "", str(limit), str(now), state))
