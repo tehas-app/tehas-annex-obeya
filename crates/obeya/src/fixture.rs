@@ -1148,17 +1148,25 @@ impl State {
         } else {
             Value::Null
         };
+        // The oracle's row: industry's disabled start is left out, so Reply
+        // to the planner keeps its place beside the boxes.
         if asks && let Some(list) = v["actions"].as_array_mut() {
-            list.insert(
-                0,
-                rule(
-                    "start",
-                    "Approve",
-                    false,
-                    Some("A question waits for an answer first."),
-                ),
-            );
             list.push(rule("reply", decide::REPLY, true, None));
+        }
+        // While the question waits, the blueprint stage waits on the person,
+        // as the prototype's strip has it, and the box says what it waits for.
+        if asks {
+            let stage = |key: &str, name: &str, mark: &str, fact: &str| json!({"key": key, "name": name, "mark": mark, "fact": {"text": fact}});
+            v["progress"] = json!({
+                "stages": [
+                    stage("proto", "Prototype", "skip", "none"), stage("line", "In line", "done", ""),
+                    stage("plan", "Blueprint", "wait", &format!("waits on @{LOGIN}")), stage("prod", "Production", "todo", ""),
+                    stage("review", "Review", "todo", ""), stage("ship", "Shipped", "todo", ""),
+                ],
+                "detail": {"at": 2, "tone": "review", "ask": true, "ticks": null, "rows": [
+                    [{"kind": "what", "text": "Waiting on an answer"}, {"kind": "text", "text": format!("the blueprint has one question for @{LOGIN}, in the chat below")}],
+                ]},
+            });
         }
         if let Some(log) = v["logbook"].as_array_mut() {
             let url = format!("https://example.com/acme/acme-web/issues/{BLUEPRINTED}");

@@ -251,7 +251,20 @@ fn the_rules_of_a_press_that_waits_and_of_a_reply() {
     assert!(decide::reply_of(&"a".repeat(4000)).is_some());
     assert_eq!(decide::reply_of(&"a".repeat(4001)), None);
     assert!(decide::own_words(
-        "A look  and\nconfirm by eye",
+        "A look  and\nconfirm by eye, please.",
+        &["Hm. A look and confirm by eye, please."]
+    ));
+    assert!(decide::own_words(
+        "Hm. A look and confirm by eye, please.",
+        &["Hm.  A look and\nconfirm by eye, please."]
+    ));
+    // A part of a sentence is not their words: it may say the opposite.
+    assert!(!decide::own_words(
+        "drop the cache layer",
+        &["Do not drop the cache layer"]
+    ));
+    assert!(!decide::own_words(
+        "A look and confirm by eye",
         &["Hm. A look and confirm by eye, please."]
     ));
     assert!(!decide::own_words(
@@ -292,37 +305,80 @@ fn a_session_is_open_while_the_blueprint_is_drawn_or_its_question_waits() {
 fn the_turn_the_persons_own_press_started_is_theirs() {
     let now = 1_793_781_600_000_i64;
     let s = Some(now / 1000 + 60);
-    assert!(decide::own_turn("planning", Some(("reply", None, now)), s));
-    assert!(decide::own_turn(
-        "planning",
-        Some(("answer", Some(decide::UPDATE_ISSUE), now)),
-        s
-    ));
     assert!(decide::own_turn(
         "planning",
         Some(("reply", None, now)),
-        None
+        s,
+        &[]
+    ));
+    assert!(decide::own_turn(
+        "planning",
+        Some(("answer", Some(decide::UPDATE_ISSUE), now)),
+        s,
+        &[]
+    ));
+    // When the turn began is not known, it is not said to be theirs.
+    assert!(!decide::own_turn(
+        "planning",
+        Some(("reply", None, now)),
+        None,
+        &[]
     ));
     // The end of the session runs no turn, and a turn is only while planning.
     assert!(!decide::own_turn(
         "planning",
         Some(("answer", Some(decide::END_SESSION), now)),
-        s
+        s,
+        &[]
     ));
-    assert!(!decide::own_turn("question", Some(("reply", None, now)), s));
-    assert!(!decide::own_turn("planning", Some(("retry", None, now)), s));
-    assert!(!decide::own_turn("planning", None, s));
+    assert!(!decide::own_turn(
+        "question",
+        Some(("reply", None, now)),
+        s,
+        &[]
+    ));
+    assert!(!decide::own_turn(
+        "planning",
+        Some(("retry", None, now)),
+        s,
+        &[]
+    ));
+    assert!(!decide::own_turn("planning", None, s, &[]));
     // A turn that began before the press, or long after it, is not its.
     assert!(!decide::own_turn(
         "planning",
         Some(("reply", None, now)),
-        Some(now / 1000 - 300)
+        Some(now / 1000 - 300),
+        &[]
     ));
     assert!(!decide::own_turn(
         "planning",
         Some(("reply", None, now)),
-        Some(now / 1000 + 3600)
+        Some(now / 1000 + 3600),
+        &[]
     ));
+    // Someone else pressed after the person and before the turn: it is
+    // theirs to start, not the person's. A press before the person's, or
+    // after the turn began, does not count.
+    assert!(!decide::own_turn(
+        "planning",
+        Some(("reply", None, now)),
+        s,
+        &[now / 1000 + 30]
+    ));
+    assert!(decide::own_turn(
+        "planning",
+        Some(("reply", None, now)),
+        s,
+        &[now / 1000 - 600, now / 1000 + 600]
+    ));
+    let view = serde_json::json!({"chat": [
+        {"kind": "press", "who": "bea", "at": 5},
+        {"kind": "press", "who": "alice", "at": 6},
+        {"kind": "say", "who": "carol", "at": 7}
+    ]});
+    assert_eq!(decide::others_pressed(&view, "alice"), [5]);
+    assert!(decide::others_pressed(&serde_json::json!({}), "alice").is_empty());
 }
 
 #[test]

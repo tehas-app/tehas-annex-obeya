@@ -1089,7 +1089,9 @@ impl Person {
                 Ok((
                     r.get(0)?,
                     r.get(1)?,
-                    serde_json::from_str(&data).unwrap_or(Value::Null),
+                    // A row that does not parse is kept as unread, so
+                    // what shows it can say so.
+                    serde_json::from_str(&data).unwrap_or_else(|_| json!({"unread": true})),
                 ))
             })?;
             rows.collect()

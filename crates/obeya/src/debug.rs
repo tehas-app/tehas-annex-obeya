@@ -305,6 +305,10 @@ pub fn line(e: &Value) -> String {
             more.push(rest.to_string());
         }
     }
+    // A record Obeya kept but cannot read now says so, never guessed at.
+    if e["unread"] == json!(true) {
+        more.push("This record could not be read.".to_owned());
+    }
     let body: Vec<String> = more
         .iter()
         .filter(|m| !m.is_empty())

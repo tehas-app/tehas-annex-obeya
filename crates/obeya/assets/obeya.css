@@ -33,6 +33,7 @@
   .obeya-btn:hover:not(:disabled) { border-color: var(--good); color: var(--text-cool) }
   .obeya-btn:disabled:not([aria-busy="true"]) { opacity: 0.45; cursor: default; box-shadow: none }
   .obeya-btn.obeya-primary { background: var(--good); border-color: var(--good); color: var(--text-on-good); font-weight: 600 }
+  .obeya-btn.obeya-primary:hover:not(:disabled) { color: var(--text-on-good); border-color: var(--good); filter: brightness(1.06) }
   .obeya-dots { display: inline-flex; gap: 4px }
   .obeya-dots i { width: 7px; height: 7px; border-radius: 50%; background: var(--good); animation: busy-dot 1.2s ease-in-out infinite !important }
   .obeya-dots i:nth-child(2) { animation-delay: 0.15s !important }
@@ -203,6 +204,8 @@
   .obeya-more-rel { display: flex; align-items: center; gap: 8px; padding: 7px 12px; font-size: 13px }
   .obeya-hold-why { width: 100%; margin-top: 14px; font: inherit; font-size: 14px; padding: 8px 14px; border: var(--frame); border-radius: 12px; background: var(--surface); color: var(--text) }
   .obeya-reply-text { resize: vertical; min-height: 96px }
+  .obeya-reply-said { margin: 10px 0 0; font-size: 14px; color: var(--stage-stop) }
+  .obeya-reply-said:empty { display: none }
   .obeya-pending { margin: 0; font-size: 13px; color: var(--text-faint) }
   .obeya-repo { padding-left: 12px; border-left: var(--edge) solid var(--rule); font-size: 15px; font-weight: 600; color: var(--text-quiet); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 24ch; align-self: center }
   @media (max-width: 700px) { .obeya-repo { display: none } }

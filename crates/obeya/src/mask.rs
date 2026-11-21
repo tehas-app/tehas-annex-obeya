@@ -10,12 +10,25 @@ use serde_json::Value;
 /// What stands where a secret was.
 pub const HIDDEN: &str = "[hidden]";
 
-/// Every string in `v`, its keys left as they are, masked by [`mask_secrets`].
+/// Every string in `v`, its keys left as they are, masked by
+/// [`mask_secrets`], and the value of a field whose name names a secret
+/// (`{"token": "..."}`) hidden whole when it is a string, number or
+/// boolean: the rules on text never see a field's name.
 pub fn mask_value(v: &mut Value) {
     match v {
         Value::String(s) => *s = mask_secrets(s),
         Value::Array(items) => items.iter_mut().for_each(mask_value),
-        Value::Object(fields) => fields.values_mut().for_each(mask_value),
+        Value::Object(fields) => {
+            for (k, f) in fields.iter_mut() {
+                if names_secret(k)
+                    && matches!(f, Value::String(_) | Value::Number(_) | Value::Bool(_))
+                {
+                    *f = Value::String(HIDDEN.to_owned());
+                } else {
+                    mask_value(f);
+                }
+            }
+        }
         _ => {}
     }
 }

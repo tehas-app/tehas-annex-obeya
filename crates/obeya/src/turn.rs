@@ -155,6 +155,7 @@ fn system(
                     .as_ref()
                     .map(|(k, c, at)| (k.as_str(), c.as_deref(), *at)),
                 decide::progress_facts(v).since,
+                &decide::others_pressed(v, login),
             ) {
                 brief["turn"] =
                     json!({"started_by": "the person's own press", "say": decide::OWN_TURN});

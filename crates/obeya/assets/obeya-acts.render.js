@@ -573,16 +573,29 @@ function askReply(P, n) {
   words.setAttribute("aria-label", "Your reply to the planner on #" + n);
   const ft = el("div", "obeya-confirm-foot"), go = /** @type {HTMLButtonElement} */ (el("button", "obeya-btn obeya-primary", "Send the reply"));
   go.type = "submit";
+  // A refusal shows here, and the words stay, so nothing is typed again.
+  const why = el("p", "obeya-reply-said");
+  why.setAttribute("role", "alert");
   ft.append(button("obeya-btn", "Keep it", () => dlg.close()), go);
-  f.append(h, el("p", null, "Your words are posted on the ticket as yours. The planner reads them on its next turn."), words, ft);
+  f.append(h, el("p", null, "Your words are posted on the ticket as yours. The planner reads them on its next turn."), words, why, ft);
   f.addEventListener("submit", async (e) => {
     e.preventDefault();
     if (!words.value.trim()) return;
+    why.textContent = "";
     go.disabled = true;
     go.setAttribute("aria-busy", "true");
     go.textContent = "Sending…";
-    await act(P, n, { kind: "reply", text: words.value.trim() });
+    const a = await acting(P, n, { kind: "reply", text: words.value.trim() });
+    if (a.status !== 200) {
+      go.disabled = false;
+      go.removeAttribute("aria-busy");
+      go.textContent = "Send the reply";
+      why.textContent = said(a);
+      return;
+    }
     dlg.close();
+    P.closeSheet();
+    if (P.S().cur.n !== n) P.openTicket(n);
   });
   dlg.replaceChildren(f);
   P.modal(dlg);

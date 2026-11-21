@@ -235,6 +235,56 @@ fn the_events_are_merged_oldest_first_with_their_time_and_who() {
 }
 
 #[test]
+fn a_field_named_as_a_secret_is_hidden_whatever_its_value_looks_like() {
+    let mut v = industry_sample();
+    v["events"][0]["token"] = json!("abc123def");
+    v["events"][0]["meta"] = json!({"apiKey": 4242, "plain": "kept"});
+    let flow: Flow = answers::read(&v).unwrap();
+    let records = vec![(
+        ms("2026-11-20T10:04:31Z"),
+        "given".to_owned(),
+        json!({"n": 431, "state": {"says": "Waits on you", "password": "hunter2xyz"}}),
+    )];
+    let chats = [debug::Chat {
+        name: "Mustikka#s6jm98q59".into(),
+        helper: "Mustikka",
+        lines: &[],
+        records: &records,
+    }];
+    let own = debug::own_events("janit", &chats);
+    let out = debug::output("acme-web", 431, &flow, own, ms("2026-11-20T10:30:00Z"));
+    for form in [&out.text, &out.flow, &out.markdown, &out.jsonl] {
+        for secret in ["abc123def", "4242", "hunter2xyz"] {
+            assert!(!form.contains(secret), "{secret} in {form}");
+        }
+    }
+    assert!(out.jsonl.contains("\"token\":\"[hidden]\""));
+    assert!(out.jsonl.contains("\"plain\":\"kept\""));
+}
+
+#[test]
+fn a_record_that_cannot_be_read_says_so() {
+    let flow: Flow = answers::read(&industry_sample()).unwrap();
+    // The store keeps a row that does not parse as unread.
+    let records = vec![(
+        ms("2026-11-20T10:04:31Z"),
+        "given".to_owned(),
+        json!({"unread": true}),
+    )];
+    let chats = [debug::Chat {
+        name: "Mustikka#s6jm98q59".into(),
+        helper: "Mustikka",
+        lines: &[],
+        records: &records,
+    }];
+    let own = debug::own_events("janit", &chats);
+    let out = debug::output("acme-web", 431, &flow, own, ms("2026-11-20T10:30:00Z"));
+    assert!(out.text.contains(
+        "given to the helper in Mustikka#s6jm98q59, about #none\n    null\n    This record could not be read."
+    ), "{}", out.text);
+}
+
+#[test]
 fn a_short_record_says_where_it_begins_and_what_was_not_read() {
     let mut v = industry_sample();
     v["events"] = json!([]);

@@ -1093,12 +1093,37 @@ fn one_line(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-/// Whether `words` are the person's own: found as they are, white space
-/// aside, in one of the lines they wrote. The helper offers a reply to the
-/// planner only in the person's words, never its own.
+/// The sentences of a line made one: each runs to a full stop, question
+/// or exclamation mark followed by a space, or to the end.
+fn sentences(line: &str) -> Vec<&str> {
+    let mut out = Vec::new();
+    let mut from = 0;
+    let b = line.as_bytes();
+    for (i, c) in line.char_indices() {
+        if matches!(c, '.' | '?' | '!') && b.get(i + 1) == Some(&b' ') {
+            out.push(&line[from..=i]);
+            from = i + 2;
+        }
+    }
+    if from < line.len() {
+        out.push(&line[from..]);
+    }
+    out
+}
+
+/// Whether `words` are the person's own: one of the lines they wrote, or
+/// one or more whole sentences of it in a row, white space aside. Never a
+/// part of a sentence, which could say the opposite of what they meant
+/// ("drop the cache" out of "Do not drop the cache"). The helper offers a
+/// reply to the planner only in the person's words, never its own.
 pub fn own_words(words: &str, said: &[&str]) -> bool {
     let w = one_line(words);
-    !w.is_empty() && said.iter().any(|s| one_line(s).contains(&w))
+    !w.is_empty()
+        && said.iter().any(|s| {
+            let line = one_line(s);
+            let parts = sentences(&line);
+            (0..parts.len()).any(|i| (i + 1..=parts.len()).any(|j| parts[i..j].join(" ") == w))
+        })
 }
 
 /// Whether `pending` is the press `kind` with `choice`: the same kind, and
@@ -1166,21 +1191,45 @@ pub fn session_text(n: u64) -> String {
 /// Whether the turn of the blueprint running on a ticket of state `kind`
 /// was started by the person's own press: `newest` is the newest press
 /// they made on it from their chats, its kind, an answer's choice and when
-/// (ms), and `since` when the turn began (s), when known. A reply runs a
-/// new turn, and so does an answer other than the end of the session. The
-/// factory takes a press up at its next look, so the turn began after the
-/// press, a minute's difference in clocks aside, and within
-/// [`PENDING_STALE_MS`] of it.
-pub fn own_turn(kind: &str, newest: Option<(&str, Option<&str>, i64)>, since: Option<i64>) -> bool {
-    let Some((press, choice, at)) = newest else {
+/// (ms), `since` when the turn began (s), and `others` when anyone else
+/// pressed on the ticket (s), as industry's view lists them. A reply runs
+/// a new turn, and so does an answer other than the end of the session.
+/// The factory takes a press up at its next look, so the turn began after
+/// the press, a minute's difference in clocks aside, and within
+/// [`PENDING_STALE_MS`] of it. When the turn's start is not known, or
+/// someone else pressed between the press and the turn, it is not said to
+/// be the person's.
+pub fn own_turn(
+    kind: &str,
+    newest: Option<(&str, Option<&str>, i64)>,
+    since: Option<i64>,
+    others: &[i64],
+) -> bool {
+    let (Some((press, choice, at)), Some(s)) = (newest, since) else {
         return false;
     };
     let starts = press == "reply" || (press == "answer" && choice != Some(END_SESSION));
-    let near = since.is_none_or(|s| {
-        let began = s.saturating_mul(1000);
-        at <= began + 60_000 && began - at <= PENDING_STALE_MS
-    });
-    kind == "planning" && starts && near
+    let began = s.saturating_mul(1000);
+    let near = at <= began + 60_000 && began - at <= PENDING_STALE_MS;
+    // A press in the same second as the person's counts as between.
+    let between = others
+        .iter()
+        .any(|o| o.saturating_mul(1000) > at - 1000 && o.saturating_mul(1000) <= began + 60_000);
+    kind == "planning" && starts && near && !between
+}
+
+/// When anyone other than `login` pressed on a ticket (s), from the chat
+/// of its view: industry lists everyone's presses there.
+pub fn others_pressed(view: &Value, login: &str) -> Vec<i64> {
+    view["chat"]
+        .as_array()
+        .map(|rows| {
+            rows.iter()
+                .filter(|r| r["kind"] == "press" && r["who"].as_str() != Some(login))
+                .filter_map(|r| r["at"].as_i64())
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 /// How long industry keeps a press pending before it is stale: 30 minutes.

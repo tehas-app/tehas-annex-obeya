@@ -1711,6 +1711,11 @@ scenario("a press waiting for the factory reads as sent, and is not made or offe
   const end = await p.find("#obeya-presses .obeya-btn", "End this planning session");
   check("the question's boxes and Reply to the planner are presses under the box", !!end && !!p.byText("#obeya-presses .obeya-btn", "Update this issue")
     && !!p.byText("#obeya-presses .obeya-btn", "Reply to the planner"));
+  // The strip: the blueprint waits on the person, and nothing is paused.
+  const cur = p.d.querySelector("#obeya-progress .obeya-line .obeya-sn.obeya-wait, #obeya-progress .obeya-line .obeya-sn.obeya-now, #obeya-progress .obeya-line .obeya-sn.obeya-stop");
+  check("the strip's current stage is Blueprint, waiting on the person (" + (cur ? cur.textContent : "") + ")", !!cur && cur.classList.contains("obeya-wait")
+    && cur.querySelector("b")?.textContent === "Blueprint" && cur.querySelector("small")?.textContent === "waits on @alice");
+  check("and nothing reads as paused", !p.all("#obeya-progress .obeya-sn b").some((b) => /paused/.test(b.textContent)));
   await p.press("#obeya-presses .obeya-btn", "End this planning session");
   check("the thread notes the answer", !!await p.find(".obeya-note", "answered End this planning session on #443"));
   const waits = (n) => /is sent\. The factory acts on it at its next look\.$/.test(n.textContent);
@@ -1718,6 +1723,10 @@ scenario("a press waiting for the factory reads as sent, and is not made or offe
     && p.all(".obeya-note").find(waits)?.textContent === "The answer “End this planning session” is sent. The factory acts on it at its next look.");
   const sent = await p.find("#obeya-presses .obeya-btn", "Sent, waiting for the factory");
   check("its own button reads that it is sent, and is off", !!sent && sent.disabled);
+  const row = p.all("#obeya-presses .obeya-btn").map((b) => b.textContent.trim());
+  const at = (t) => row.findIndex((x) => x.startsWith(t));
+  check("the row keeps Reply to the planner after the sent press, with no Approve (" + row.join(" / ") + ")", at("Sent, waiting") >= 0 && at("Reply to the planner") > at("Sent, waiting")
+    && !row.includes("Approve"));
   check("the other box goes with the tick", !p.byText("#obeya-presses .obeya-btn", "Update this issue"));
   await p.press(".obeya-topic-open");
   const there = await p.find("#obeya-sheet .obeya-sheet-pin .obeya-btn", "Sent, waiting for the factory");
@@ -1735,6 +1744,31 @@ scenario("a press waiting for the factory reads as sent, and is not made or offe
   check("a stale press says the factory has not acted on it yet", !!stale && stale.textContent === "The factory has not acted on your reply to the planner yet. It can be sent again.");
   const again = await p.find("#obeya-presses .obeya-btn", "Reply to the planner");
   check("and it may be pressed again", !!again && !again.disabled);
+});
+
+scenario("a refused reply keeps the person's words and the form open", async (p, check) => {
+  await p.goto("/t/443", "blueprint");
+  await p.find(".obeya-say.obeya-bot .obeya-msg", "#443");
+  const dlg = p.d.getElementById("obeya-confirm");
+  await p.press("#obeya-presses .obeya-btn", "Reply to the planner");
+  const form = await p.until(() => dlg.open && dlg.querySelector("form.obeya-reply-form"));
+  const area = form && form.querySelector("textarea");
+  const go = form && [...form.querySelectorAll("button[type=submit]")].find((b) => b.textContent === "Send the reply");
+  if (!area || !go) return check("the reply form opens", false);
+  // Longer than a reply may be, as a paste past the field's limit would be.
+  const long = "Show nothing for the factory. " + "x".repeat(4000);
+  area.value = long;
+  area.dispatchEvent(new p.w.Event("input", { bubbles: true }));
+  go.click();
+  const why = await p.until(() => { const w = form.querySelector(".obeya-reply-said"); return w && w.textContent ? w : null; });
+  check("the refusal shows in the form (" + (why ? why.textContent : "") + ")", !!why && why.textContent === "A reply to the planner is 1 to 4000 characters.");
+  check("the form stays open, with the words as they were", dlg.open && area.value === long);
+  check("and Send is on again", await p.until(() => !go.disabled && go.getAttribute("aria-busy") !== "true" && go.textContent === "Send the reply"));
+  check("nothing was sent", !p.byText(".obeya-note", "replied to the planner"));
+  area.value = "Show nothing for the factory.";
+  area.dispatchEvent(new p.w.Event("input", { bubbles: true }));
+  go.click();
+  check("shortened, it is sent and the form closes", await p.until(() => !dlg.open) && !!await p.find(".obeya-note", "replied to the planner on #443"));
 });
 
 scenario("End this planning session ticks its box and posts no comment", async (p, check) => {

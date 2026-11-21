@@ -624,3 +624,16 @@ test("chat and ticket: Debug output is among a ticket's presses only where the s
   assert.equal(ticket(state({ view, cur, sheet }), {}, NOW).debug, false);
   assert.equal(ticket(state({ view, cur, sheet, experimental: true }), {}, NOW).debug, true);
 });
+
+test("chat and ticket: a view that is not frozen thaws a ticket an older list still has frozen (D16)", () => {
+  // The list, read before, has #440 being built; its fresh view says the
+  // label was taken off by hand and it is paused now.
+  const view = { issue: 440, title: "Footer overlaps the chat", text: "", stage: "stop", frozen: false, actions: [{ kind: "hold", enabled: true }], logbook: [] };
+  const cur = { cid: "c1", n: 440, chat: C("c1", "Footer", "ticket", 440), lines: [], missing: false, loading: false, found: null };
+  assert.equal(tickets.find((t) => t.n === 440).frozen, true);
+  const s = state({ view, cur, sheet: { kind: "ticket" } });
+  assert.equal(presses(s).frozen, null);
+  assert.equal(progress(s, view).frozen, null);
+  const tv = ticket(s, {}, NOW);
+  assert.deepEqual([tv.frozen, tv.actions.map((a) => a.enabled)], [null, [true]]);
+});

@@ -990,10 +990,12 @@ as not found, and the dialog says the ticket is not open here.
     A repeat meanwhile is refused in industry's words: "That is sent
     already. The factory acts on it at its next look."
   - "Reply to the planner" opens a small form, 1 to 4000 characters, and
-    sends the person's words as a reply. The helper offers it only with the
-    person's own words, found as they wrote them in this chat, labelled
-    "Reply to the planner: <their words>", and only when they asked to
-    answer an open point in words. Nothing is sent until pressed.
+    sends the person's words as a reply. A refusal shows in the form, and
+    the words stay. The helper offers it only with the person's own words:
+    a line they wrote in this chat, or whole sentences of it, never a part
+    of a sentence, which could say the opposite. It is labelled "Reply to
+    the planner: <their words>", and offered only when they asked to answer
+    an open point in words. Nothing is sent until pressed.
   - The helper is told of a pending press and never offers it again while
     it waits. When a drafted blueprint waits (the choices hold "Update this
     issue"), it is given the factory's newest question as the draft, and
@@ -1005,18 +1007,24 @@ as not found, and the dialog says the ticket is not open here.
     until the session ends. The helper offers Reply to the planner instead,
     and says a change to the text reaches only a later refine or build.
   - When the person's own press started the turn running now (their reply,
-    or an answer other than the end, just before the turn began), the
-    helper says "Your answer started a new turn of the blueprint; it ends
-    when that turn ends", and never puts it on the factory's maintainer.
+    or an answer other than the end, just before the turn began, with no
+    press by anyone else between), the helper says "Your answer started a
+    new turn of the blueprint; it ends when that turn ends", and never puts
+    it on the factory's maintainer. When the turn's start is not known, it
+    is not said to be theirs.
   - The helper's words name the press "Ask for a blueprint", never "Ask for
     a plan". A status line names each state as Obeya does ("Waits on you"
     for a question) and adds the factory's own words for where it stands.
     A ticket's view is frozen by its own fresh state, so a label taken off
     by hand thaws it at once, and the band that says a change is answered
-    when the work is done goes with it.
+    when the work is done goes with it. This part is the built Obeya's
+    only: the prototype keeps one record of each ticket, so its list and
+    its view never disagree. The Rust and page model tests cover it.
   The prototype shows it in `?sample=blueprint`, #443 with its drafted
-  blueprint and tehas's two boxes, and `?sample=blueprint-stale`, with a
-  reply sent long ago; the fixture plays both (`/fixture/reset` with
+  blueprint and tehas's two boxes, its strip at Blueprint waiting on the
+  person, and `?sample=blueprint-stale`, with a reply sent long ago; the
+  fixture plays both, and leaves out industry's disabled Start, as the
+  prototype's row does (`/fixture/reset` with
   `{"blueprint": "on"}` or `{"blueprint": "stale"}`), and starts a turn a
   few seconds after a reply. Industry's samples for the new presses are
   inlined in the tests: copying them in would bring other changes too.
@@ -1049,7 +1057,9 @@ as not found, and the dialog says the ticket is not open here.
     with the person's history when they clear it.
   - Only the viewer's own chats are read, never another person's (rule 3).
     Every string is masked again, with industry's rules: tokens and keys
-    never show. A file is named with its size, never its body.
+    never show, and a field named as a secret is hidden whole. A file is
+    named with its size, never its body. A chat or record that cannot be
+    read stops the output, or says so, never left out in silence.
   - "File as a GitHub ticket" shows in the same dialog only when industry
     says the person may open issues in tehas-app/tehas-obeya; otherwise it
     is not shown at all, and Copy still is. It always files there, with no

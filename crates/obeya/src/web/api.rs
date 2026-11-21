@@ -1310,6 +1310,9 @@ const OUTPUT_MAX: usize = 2 << 20;
 /// What a person says in each of the two fields of a filing, at most.
 const SAID_MAX: usize = 4000;
 
+/// A chat of the viewer's with its lines and records.
+type Kept = (Chat, Vec<crate::store::Line>, Vec<crate::store::Record>);
+
 /// Ticket `n`'s debug output (D17): industry's flow of it merged with
 /// Obeya's record of the viewer's own chats about it, in its forms, and
 /// whether the viewer may file it. Another person's chats are never read:
@@ -1343,15 +1346,20 @@ async fn debug_output(app: &Arc<App>, who: &Who, f: &str, n: u64) -> R {
     let Ok(chats) = p.chats(f) else {
         return store_failed();
     };
-    let mine: Vec<(Chat, Vec<crate::store::Line>, Vec<crate::store::Record>)> = chats
+    // A chat that cannot be read stops the output: one silently left out
+    // would read, and be filed, as complete.
+    let mine: Result<Vec<Kept>, String> = chats
         .into_iter()
         .filter(|c| c.ticket == Some(n) || c.filed == Some(n))
         .map(|c| {
-            let lines = p.lines(&c.cid).unwrap_or_default();
-            let records = p.records(&c.cid).unwrap_or_default();
-            (c, lines, records)
+            let lines = p.lines(&c.cid)?;
+            let records = p.records(&c.cid)?;
+            Ok((c, lines, records))
         })
         .collect();
+    let Ok(mine) = mine else {
+        return store_failed();
+    };
     let named: Vec<crate::debug::Chat> = mine
         .iter()
         .rev()

@@ -810,7 +810,7 @@ async fn read_progress(ctx: &Ctx<'_>, args: &Value) -> Value {
     );
     // The person's own press started this turn: said as such, never put on
     // anyone else.
-    if own_turn(ctx, n, &t.kind, p.since) {
+    if own_turn(ctx, n, &t.kind, p.since, &view) {
         say = format!("{} {say}", decide::OWN_TURN);
         out["started_by"] = json!("the person's own press");
     }
@@ -819,8 +819,9 @@ async fn read_progress(ctx: &Ctx<'_>, args: &Value) -> Value {
 }
 
 /// Whether the turn of the blueprint running on ticket `n` was started by
-/// the person's own press, by the presses noted in this chat.
-pub fn own_turn(ctx: &Ctx<'_>, n: u64, kind: &str, since: Option<i64>) -> bool {
+/// the person's own press, by the presses noted in this chat and everyone's
+/// presses in its `view`.
+pub fn own_turn(ctx: &Ctx<'_>, n: u64, kind: &str, since: Option<i64>, view: &Value) -> bool {
     let lines = ctx
         .app
         .stores
@@ -835,6 +836,7 @@ pub fn own_turn(ctx: &Ctx<'_>, n: u64, kind: &str, since: Option<i64>) -> bool {
             .as_ref()
             .map(|(k, c, at)| (k.as_str(), c.as_deref(), *at)),
         since,
+        &decide::others_pressed(view, ctx.login),
     )
 }
 

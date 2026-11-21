@@ -193,6 +193,29 @@ for (const vp of VIEWPORTS) {
     await ctx.close();
   }
 
+  // A primary press keeps its label readable on hover: light on green,
+  // never the plain press's dark hover colour.
+  {
+    const { ctx, p } = await open(vp);
+    await p.goto(base + "/t/431"); await wait(SETTLE);
+    await pressIn(p, "#obeya-presses", "Hold"); await wait(600);
+    const go = p.locator("dialog#obeya-confirm[open] button.obeya-primary");
+    if (await go.count()) await go.first().hover();
+    await wait(300);
+    const look = await p.evaluate(() => {
+      const b = document.querySelector("dialog#obeya-confirm[open] button.obeya-primary");
+      if (!b) return null;
+      const probe = document.createElement("span");
+      probe.style.color = "var(--text-on-good)";
+      b.parentElement?.append(probe);
+      const want = getComputedStyle(probe).color;
+      probe.remove();
+      return { hovered: b.matches(":hover"), color: getComputedStyle(b).color, want };
+    });
+    check(`${vp.name}: a hovered primary press keeps its light label (${JSON.stringify(look)})`, !!look && look.hovered && look.color === look.want);
+    await ctx.close();
+  }
+
   // The preview of a ticket ready to merge: the app drawn at 1440 by 900,
   // scaled to fit its dialog whole and centred, again when the window
   // changes. The preview's own address is answered here.

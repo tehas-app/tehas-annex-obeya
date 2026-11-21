@@ -297,6 +297,7 @@ body.obeya-resizing { cursor: col-resize; user-select: none; }
 .obeya-btn:hover:not(:disabled) { border-color: var(--good); color: var(--text-cool); }
 .obeya-btn:disabled:not([aria-busy="true"]) { opacity: 0.45; cursor: default; box-shadow: none; }
 .obeya-btn.obeya-primary { background: var(--good); border-color: var(--good); color: var(--text-on-good); font-weight: 600; }
+.obeya-btn.obeya-primary:hover:not(:disabled) { color: var(--text-on-good); border-color: var(--good); filter: brightness(1.06); }
 .obeya-thinking { display: flex; align-items: center; gap: 10px; width: 100%; padding: 0 clamp(20px, 3.5vw, 48px) 10px; background: var(--surface-quiet); font-size: 13px; color: var(--text-quiet); }
 .obeya-dots { display: inline-flex; gap: 4px; }
 .obeya-dots i { width: 7px; height: 7px; border-radius: 50%; background: var(--good); animation: busy-dot 1.2s ease-in-out infinite !important; }
@@ -326,6 +327,8 @@ body.obeya-resizing { cursor: col-resize; user-select: none; }
 .obeya-more-rel { display: flex; align-items: center; gap: 8px; padding: 7px 12px; font-size: 13px; }
 .obeya-hold-why { width: 100%; margin-top: 14px; font: inherit; font-size: 14px; padding: 8px 14px; border: var(--frame); border-radius: 12px; background: var(--surface); color: var(--text); }
 .obeya-reply-text { resize: vertical; min-height: 96px; }
+.obeya-reply-said { margin: 10px 0 0; font-size: 14px; color: var(--stage-stop); }
+.obeya-reply-said:empty { display: none; }
 .obeya-pending { margin: 0; font-size: 13px; color: var(--text-faint); }
 /* Beside the wordmark, the repository the factory's tickets live in. */
 .obeya-repo { padding-left: 12px; border-left: var(--edge) solid var(--rule); font-size: 15px; font-weight: 600; color: var(--text-quiet); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 24ch; align-self: center; }
@@ -2434,14 +2437,20 @@ function askReply(n, c) {
   const keep = el("button", "obeya-btn", "Keep it"); keep.type = "button";
   keep.addEventListener("click", () => confirmDlg.close());
   const go = el("button", "obeya-btn obeya-primary", "Send the reply"); go.type = "submit";
+  // A refusal shows here, and the words stay, so nothing is typed again.
+  const why = el("p", "obeya-reply-said"); why.setAttribute("role", "alert");
   ft.append(keep, go);
-  f.append(h, el("p", null, "Your words are posted on the ticket as yours. The planner reads them on its next turn."), words, ft);
+  f.append(h, el("p", null, "Your words are posted on the ticket as yours. The planner reads them on its next turn."), words, why, ft);
   f.addEventListener("submit", (e) => {
     e.preventDefault();
-    if (!words.value.trim()) return;
+    const text = words.value.trim();
+    if (!text) return;
+    why.textContent = "";
     busyThen(go, "Sending…", LAG.mid, () => {
+      if (text.length > 4000) { why.textContent = "A reply to the planner is 1 to 4000 characters."; return; }
+      if (waits("reply", null)) { why.textContent = SENT_ALREADY; return; }
       confirmDlg.close(); closeSheet(); if (current !== c) open(c);
-      bpPress("reply", words.value.trim(), c);
+      bpPress("reply", text, c);
       drawPresses();
     });
   });

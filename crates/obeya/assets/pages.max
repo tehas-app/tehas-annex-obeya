@@ -252,11 +252,16 @@
 # with its own stylesheet (debug, 9298). The first view by 704 bytes of
 # script (the press, the setting in the page's state, and the page hearing
 # it), the total by 8297 and 1881, and the island chat by 66.
+# Raised again, for the owner to confirm, for the review of D16 and D17:
+# Reply to the planner keeps the person's words and shows a refusal in its
+# form, and a primary press keeps its light label on hover. The first view
+# by 260 bytes of style, the total by 450 and 260, the presses (acts) by
+# 450.
 library solid 123689
-page obeya 191521 59277
-total obeya 373394 107835
+page obeya 191521 59537
+total obeya 373844 108095
 lazy account 4470
-lazy acts 33687
+lazy acts 34137
 lazy board 46555
 lazy columns 8828
 lazy commands 5058
