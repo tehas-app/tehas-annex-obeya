@@ -12,7 +12,7 @@ use obeya::industry::Down;
 use obeya::store::{Chat, PERSON_VERSION, SHARED_VERSION, Stores};
 use serde_json::{Value, json};
 
-use crate::common::{NOW, TestDir, URL, World, site};
+use crate::common::{self, NOW, TestDir, URL, World, site};
 
 const F: &str = "/api/f/acme";
 const NOT_FROM_PAGE: &str = "This press must come from the page itself.";
@@ -938,4 +938,144 @@ async fn a_drag_names_the_board_it_was_made_on_and_is_not_replayed() {
             .unwrap()
             .starts_with("The releases changed since you last looked.")
     );
+}
+
+/// The release presses of industry's sample (tehas-industry#1504,
+/// `releases.prepared.json`): a minor prepared, a patch waiting on it.
+fn offers_prepared() -> Value {
+    json!({
+        "minor": {"version": "0.11.0", "state": "prepared",
+                  "prepare": {"can": false, "why": "A version bump waits to be released."},
+                  "release": {"can": true, "why": null},
+                  "pull": {"number": 77, "url": "https://github.com/acme/acme-web/pull/77"},
+                  "changes": [{"issue": 440, "title": "feat: dark mode", "kind": "feature"}],
+                  "notes": null, "uat": {"url": null, "state": "building"}},
+        "patch": {"version": "0.10.1", "state": "none",
+                  "prepare": {"can": false, "why": "A version bump waits to be released."},
+                  "release": {"can": false, "why": "Another version bump waits to be released."},
+                  "pull": null, "changes": [], "notes": null, "uat": null}
+    })
+}
+
+#[tokio::test]
+async fn the_release_presses_read_whole_or_not_at_all() {
+    let w = World::new();
+    let c = w.sign_in("alice").await;
+    let board = |release: Option<Value>| {
+        let mut b = common::releases();
+        if let Some(r) = release {
+            b["release"] = r;
+        }
+        b
+    };
+    let read = |b: Value| {
+        w.industry
+            .set(Method::GET, "/obeya/f/acme/releases", 200, b);
+        async {
+            w.call(Method::GET, &format!("{F}/releases"), None, Some(&c))
+                .await
+        }
+    };
+    // Industry's own: passed on as it is.
+    let r = read(board(Some(offers_prepared()))).await;
+    assert_eq!(r.status, 200, "{}", r.text);
+    assert_eq!(r.body["release"], offers_prepared());
+    // An industry before the presses: none, and the board still reads.
+    let r = read(board(None)).await;
+    assert_eq!(r.status, 200);
+    assert!(r.body.get("release").is_none());
+    assert!(r.body["slots"].is_array());
+    // Malformed, or not hanging together: null, so the page shows the
+    // presses off, never on. The board still reads.
+    let mut no_kind = offers_prepared();
+    no_kind["patch"]["state"] = json!("pending");
+    let mut no_pull = offers_prepared();
+    no_pull["minor"]["pull"] = Value::Null;
+    let mut no_why = offers_prepared();
+    no_why["patch"]["prepare"]["why"] = Value::Null;
+    let mut gone = offers_prepared();
+    gone["minor"].as_object_mut().unwrap().remove("uat");
+    for bad in [
+        json!("yes"),
+        json!({"minor": {}}),
+        no_kind,
+        no_pull,
+        no_why,
+        gone,
+    ] {
+        let r = read(board(Some(bad.clone()))).await;
+        assert_eq!(r.status, 200, "{bad}");
+        assert!(r.body["release"].is_null(), "{bad}: {}", r.body["release"]);
+        assert!(r.body["slots"].is_array());
+    }
+}
+
+#[tokio::test]
+async fn a_release_press_goes_to_industry_as_the_person_and_names_only_its_kind() {
+    let w = World::new();
+    let c = w.sign_in("alice").await;
+    for step in ["prepare", "release"] {
+        let path = format!("/obeya/f/acme/releases/{step}");
+        w.industry.set(
+            Method::POST,
+            &path,
+            200,
+            json!({"ok": true, "said": "The release of 0.10.1 is prepared.", "version": "0.10.1",
+                   "pull": {"number": 77, "url": "https://example.com/acme/acme-web/pull/77"}}),
+        );
+        let r = w
+            .call(
+                Method::POST,
+                &format!("{F}/releases/{step}"),
+                Some(json!({"kind": "patch", "force": true})),
+                Some(&c),
+            )
+            .await;
+        assert_eq!(r.status, 200, "{}", r.text);
+        assert_eq!(r.body["version"], "0.10.1");
+        let seen = w.industry.calls(&path);
+        assert_eq!(seen.last().unwrap().body, Some(json!({"kind": "patch"})));
+        // A kind industry does not make is refused here.
+        let r = w
+            .call(
+                Method::POST,
+                &format!("{F}/releases/{step}"),
+                Some(json!({"kind": "major"})),
+                Some(&c),
+            )
+            .await;
+        assert_eq!(r.status, 400);
+        assert_eq!(w.industry.calls(&path).len(), 1);
+        // Industry's refusal, in its words.
+        w.industry.set(
+            Method::POST,
+            &path,
+            409,
+            json!({"error": "Prepare the release first."}),
+        );
+        let r = w
+            .call(
+                Method::POST,
+                &format!("{F}/releases/{step}"),
+                Some(json!({"kind": "minor"})),
+                Some(&c),
+            )
+            .await;
+        assert_eq!(
+            (r.status, r.body["error"].as_str()),
+            (409, Some("Prepare the release first."))
+        );
+        // An answer not of the route's shape is unreadable.
+        w.industry
+            .set(Method::POST, &path, 200, json!({"ok": true}));
+        let r = w
+            .call(
+                Method::POST,
+                &format!("{F}/releases/{step}"),
+                Some(json!({"kind": "minor"})),
+                Some(&c),
+            )
+            .await;
+        assert_eq!(r.status, 502);
+    }
 }

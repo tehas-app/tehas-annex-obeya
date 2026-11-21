@@ -14,7 +14,9 @@
 //                       its base: "/t/431?view=ticket"
 //   p.goto(route, sample) open a fresh page at an address, once it is drawn;
 //                       with sample "no-releases", in a fresh world of a
-//                       factory that plans no releases
+//                       factory that plans no releases; with
+//                       "no-release-press", of an industry before the
+//                       release presses
 //   p.reload()          reload the page at its address, once it is drawn
 //   p.back(), p.forward() the browser's buttons
 //
@@ -1099,6 +1101,108 @@ scenario("an epic's Ask for a plan asks for each of its tickets not started", as
   const none = await p.find("#obeya-presses .obeya-btn", "Ask for a plan");
   check("an epic with no ticket in line has it off, and says why", !!none && none.disabled
     && none.title === "No ticket of epic #421 waits for a plan: 1 is already further along and 2 are finished.");
+});
+
+// ---- The release presses (D8) ----
+
+const relPress = (p, slot) => col(p, slot)?.querySelector(".obeya-rel-press");
+const relWhy = (p, slot) => col(p, slot)?.querySelector(".obeya-ms-release-why");
+const toastSays = (p, text) => p.until(() => p.all(".obeya-toast").some((t) => !t.hidden && t.textContent === text));
+/** Milestones, once its release presses are drawn. */
+async function boardPresses(p, sample) {
+  await p.goto("/?view=milestones", sample);
+  return p.until(() => cols(p).length === 3 && relPress(p, "next") && relPress(p, "current"));
+}
+/** Prepares the sample's patch, past its question, until the press reads Approve. */
+async function preparePatch(p) {
+  await boardPresses(p);
+  await p.until(() => !relPress(p, "current").disabled);
+  relPress(p, "current").click();
+  await p.press("#obeya-confirm .obeya-btn", "Prepare patch 0.8.1");
+  return p.until(() => relPress(p, "current")?.textContent === "Approve patch 0.8.1" && !relPress(p, "current").disabled);
+}
+
+scenario("the release presses are always there, off with a reason until one can be made", async (p, check) => {
+  check("Milestones draws a press on next's head and on current's", !!await boardPresses(p));
+  const minor = relPress(p, "next"), patch = relPress(p, "current");
+  check("next's is Prepare release 0.9, off while next has open tickets (" + minor.textContent + ")", minor.textContent === "Prepare release 0.9" && minor.disabled);
+  check("its reason is its title and one quiet line under it (" + minor.title + ")", /^\d+ tickets in 0\.9 are still open\.$/.test(minor.title)
+    && relWhy(p, "next")?.textContent === minor.title && col(p, "next").querySelectorAll(".obeya-ms-release-why").length === 1);
+  check("current's is Prepare patch 0.8.1, on, with no reason", patch.textContent === "Prepare patch 0.8.1" && !patch.disabled && !patch.title && !relWhy(p, "current"));
+  check("the backlog has none", !col(p, "backlog").querySelector(".obeya-rel-press"));
+});
+
+scenario("Prepare asks first, and then the press turns into Approve", async (p, check) => {
+  await boardPresses(p);
+  await p.until(() => !relPress(p, "current").disabled);
+  const dlg = p.d.getElementById("obeya-confirm");
+  relPress(p, "current").click();
+  check("it asks first", !!await p.until(() => dlg.open && dlg.querySelector("h2")?.textContent === "Prepare patch 0.8.1?"));
+  check("in plain words", dlg.textContent.includes("This opens a version bump for 0.8.1. Nothing is released until you approve it."));
+  await p.press("#obeya-confirm .obeya-btn", "Not yet");
+  check("Not yet leaves it as it was", !dlg.open && relPress(p, "current").textContent === "Prepare patch 0.8.1");
+  relPress(p, "current").click();
+  await p.press("#obeya-confirm .obeya-btn", "Prepare patch 0.8.1");
+  check("the pressed button shows it is busy", !!await p.until(() => p.byText("#obeya-confirm .obeya-btn", "Preparing")?.getAttribute("aria-busy") === "true"
+    || relPress(p, "current")?.getAttribute("aria-busy") === "true"));
+  check("then says it is prepared", !!await toastSays(p, "The release of 0.8.1 is prepared."));
+  check("and the press reads Approve patch 0.8.1", !!await p.until(() => relPress(p, "current")?.textContent === "Approve patch 0.8.1" && !relPress(p, "current").disabled));
+  check("only one release can be pending: the minor says why", !!await p.until(() => relPress(p, "next").disabled && relPress(p, "next").title === "A version bump waits to be released."));
+});
+
+scenario("the Approve dialog shows the changelog grouped and the UAT link", async (p, check) => {
+  check("the patch is prepared", !!await preparePatch(p));
+  relPress(p, "current").click();
+  const dlg = p.d.getElementById("obeya-release");
+  check("Approve opens a dialog of its own", !!await p.until(() => dlg.open && dlg.querySelector("h2")?.textContent === "Approve patch 0.8.1"));
+  const pull = dlg.querySelector("a.obeya-rel-pull");
+  check("with the version and a link to its version bump", dlg.querySelector(".obeya-confirm-what")?.textContent.startsWith("Version 0.8.1")
+    && !!pull && pull.textContent === "Open the version bump #480" && pull.href.endsWith("/pull/480") && pull.target === "_blank");
+  const groups = [...dlg.querySelectorAll(".obeya-rel-log h4")].map((h) => h.textContent);
+  check("the changelog grouped as Features, Bugs, Chores and Other (" + groups.join(", ") + ")", groups.join("|") === "Features|Bugs|Chores|Other");
+  const lines = (i) => [...dlg.querySelectorAll(".obeya-rel-log ul")][i]?.textContent.split("#").filter(Boolean).map((t) => "#" + t.trim()) || [];
+  check("each line #n and its title (" + lines(0).join(", ") + ")", lines(0).join("|") === "#422 Tokens for the dark set|#409 Wizard reads the repository's labels"
+    && lines(1).join("|") === "#423 Mode button remembers the choice");
+  check("the notes as Markdown", dlg.querySelector(".obeya-rel-notes strong")?.textContent === "0.8.0");
+  const full = p.byText("#obeya-release a.obeya-btn", "Open in a full window");
+  check("the UAT link while it serves", !!p.byText("#obeya-release .obeya-btn", "Open UAT") && !!full && full.href === "https://uat-480.acme.tehas/" && full.target === "_blank");
+  const go = p.byText("#obeya-release .obeya-confirm-foot .obeya-btn", "Approve");
+  check("and Approve, on", !!go && !go.disabled);
+  p.byText("#obeya-release .obeya-btn", "Open UAT").click();
+  const pv = await p.until(() => { const d = p.d.querySelector("dialog.obeya-preview"); return d && d.open ? d : null; });
+  check("Open UAT opens the preview's dialog", !!pv && pv.querySelector("iframe")?.getAttribute("src") === "https://uat-480.acme.tehas/");
+  pv?.close();
+  p.byText("#obeya-release .obeya-rel-line", "#422").click();
+  check("a line opens its ticket in Obeya", !!await p.until(() => p.route().startsWith("/t/422")) && !dlg.open);
+});
+
+scenario("Approve asks first, then releases", async (p, check) => {
+  await preparePatch(p);
+  relPress(p, "current").click();
+  const dlg = p.d.getElementById("obeya-release"), ask = p.d.getElementById("obeya-confirm");
+  await p.until(() => dlg.open);
+  await p.press("#obeya-release .obeya-confirm-foot .obeya-btn", "Approve");
+  check("it asks first", !!await p.until(() => ask.open && ask.querySelector("h2")?.textContent === "Release 0.8.1?"));
+  check("in plain words", ask.textContent.includes("This merges the version bump as you. The release is tagged."));
+  await p.press("#obeya-confirm .obeya-btn", "Not yet");
+  check("Not yet keeps the release where it is", !ask.open && dlg.open);
+  await p.press("#obeya-release .obeya-confirm-foot .obeya-btn", "Approve");
+  await p.press("#obeya-confirm .obeya-btn", "Release 0.8.1");
+  check("the pressed button shows it is busy", !!await p.until(() => p.byText("#obeya-confirm .obeya-btn", "Releasing")?.getAttribute("aria-busy") === "true"
+    || relPress(p, "current")?.getAttribute("aria-busy") === "true"));
+  check("then says it is merged", !!await toastSays(p, "The version bump to 0.8.1 is merged. The release is tagged next."));
+  check("the dialogs close", !!await p.until(() => !dlg.open && !ask.open));
+  check("and the board offers the next patch", !!await p.until(() => relPress(p, "current")?.textContent === "Prepare patch 0.8.2" && !relPress(p, "current").disabled));
+});
+
+scenario("an industry without the release presses shows both, off", async (p, check) => {
+  check("both are there", !!await boardPresses(p, "no-release-press"));
+  const say = "This factory cannot make releases from here yet.";
+  for (const [slot, label] of [["next", "Prepare release"], ["current", "Prepare patch"]]) {
+    const b = relPress(p, slot);
+    check(slot + "'s is " + label + ", off, and says why (" + b.textContent + ")", b.textContent === label && b.disabled && b.title === say && relWhy(p, slot)?.textContent === say);
+  }
+  check("the board still reads", p.all("#obeya-sheet .obeya-board-card").length > 5);
 });
 
 scenario("a factory that plans no releases has an empty board, not one that cannot be read", async (p, check) => {

@@ -12,6 +12,7 @@ import { button, el } from "./obeya-kit.js";
 import { again, presses, releases, said, shown, tickets, view } from "./obeya-data.render.js";
 import { usePage } from "./obeya-page.state.js";
 import { chatTitle, minor, ordinal, planOf, planSaid, stageName } from "./obeya-text.js";
+import { render as markdown } from "./obeya-markdown.js";
 import { note } from "./obeya-change.js";
 
 /**
@@ -49,6 +50,8 @@ export function events(P) {
     "board:cancel": () => { set({ sheet: { kind: "milestones", plan: null, save: "idle" } }); P.write("replace"); },
     "board:apply": () => apply(P),
     "board:move": (x) => move(P, x.pin, x.to, x.at),
+    "board:prepare": (x) => askPrepare(P, x),
+    "board:approve": (x) => openRelease(P, x),
     "list:close": () => P.closeList(),
     "list:sort": (x) => { const l = S().list; if (l) { set({ list: { ...l, sort: x.sort, dir: x.dir } }); P.write("replace"); } },
     "list:filter": (x) => { const l = S().list; if (l) { set({ list: { ...l, filter: x.filter.trim() || undefined } }); P.write("replace"); } },
@@ -350,6 +353,91 @@ export async function planEpic(P, n) {
   P.toast(planSaid(n, r.asked, plan.left, r.refused));
 }
 
+// ---- The release presses (D8) ----
+
+/** A release's step, as the person: neither merges on its own. */
+const releasing = action(function* (/** @type {Page} */ P, /** @type {"prepare" | "release"} */ step, /** @type {string} */ kind) {
+  pressed(P, "releases");
+  mark("release:" + kind);
+  const a = yield P.call("POST", P.api + "/releases/" + step, { kind });
+  // The board as it is now, with the press's busy mark until it is read.
+  yield Promise.all([again(releases()), again(tickets())]);
+  return a;
+});
+
+/**
+ * A release press made: what industry said, or why it refused.
+ * @param {Page} P @param {"prepare" | "release"} step @param {string} kind @returns {Promise<boolean>}
+ */
+async function releaseStep(P, step, kind) {
+  const a = await releasing(P, step, kind);
+  P.toast(a.status === 200 && typeof a.body.said === "string" ? a.body.said : said(a));
+  return a.status === 200;
+}
+
+/** Prepare asks first: it opens a version bump. @param {Page} P @param {{ kind: string, name: string, version: string }} x */
+function askPrepare(P, x) {
+  ask(P, "Prepare " + x.name + "?", [el("p", null, "This opens a version bump for " + x.version + ". Nothing is released until you approve it.")],
+    "Not yet", [["Prepare " + x.name, "Preparing…", async () => { await releaseStep(P, "prepare", x.kind); }]], "obeya-primary");
+}
+
+/**
+ * Approve: a prepared release's version bump, changelog and UAT preview,
+ * with the press that releases it, which asks first.
+ * @param {Page} P @param {any} x what the board's model shows of it (approveOf)
+ */
+function openRelease(P, x) {
+  const dlg = /** @type {HTMLDialogElement} */ (P.d.getElementById("obeya-release"));
+  const h = el("h2", null, x.title);
+  h.id = "obeya-release-title";
+  const what = el("p", "obeya-confirm-what", "Version " + x.version);
+  if (x.pull.url) {
+    const a = /** @type {HTMLAnchorElement} */ (el("a", "obeya-rel-pull", "Open the version bump #" + x.pull.number));
+    Object.assign(a, { href: x.pull.url, target: "_blank", rel: "noopener noreferrer" });
+    what.append(" · ", a);
+  }
+  const log = el("section", "obeya-rel-log");
+  log.setAttribute("aria-label", "Changelog");
+  log.append(el("h3", null, "Changelog"));
+  if (!x.groups.length) log.append(el("p", "obeya-off", "No change is listed for it."));
+  for (const g of x.groups) {
+    const ul = el("ul");
+    for (const c of g.lines) {
+      const b = button("obeya-rel-line", "", () => { dlg.close(); P.openTicket(c.n); });
+      b.append(el("span", "obeya-id", "#" + c.n), " " + c.title);
+      const li = el("li");
+      li.append(b);
+      ul.append(li);
+    }
+    log.append(el("h4", null, g.label), ul);
+  }
+  if (x.notes) {
+    const notes = el("div", "obeya-rel-notes obeya-md");
+    notes.innerHTML = markdown(x.notes);
+    log.append(notes);
+  }
+  const uat = el("div", "obeya-rel-uat");
+  if (x.uat) {
+    const full = /** @type {HTMLAnchorElement} */ (el("a", "obeya-btn", "Open in a full window"));
+    Object.assign(full, { href: x.uat, target: "_blank", rel: "noopener noreferrer" });
+    uat.append(button("obeya-btn", "Open UAT", () => { import("./obeya-preview.js").then((m) => m.openPreview(x.uat)); }), full);
+  } else uat.append(el("p", "obeya-off", x.uatSays));
+  const ft = el("div", "obeya-confirm-foot"), go = button("obeya-btn obeya-primary", "Approve", () => askApprove(P, x));
+  go.disabled = !x.can;
+  if (x.why) go.title = x.why;
+  ft.append(button("obeya-btn", "Close", () => dlg.close()), go);
+  dlg.replaceChildren(h, what, log, uat, ...(x.why ? [el("p", "obeya-rel-why", x.why)] : []), ft);
+  P.modal(dlg);
+}
+
+/** Approve asks first: it merges the version bump as the person. @param {Page} P @param {any} x */
+function askApprove(P, x) {
+  ask(P, "Release " + x.version + "?", [el("p", null, "This merges the version bump as you. " + (x.rolls ? "The release is tagged and the milestones roll." : "The release is tagged."))],
+    "Not yet", [["Release " + x.version, "Releasing…", async () => {
+      if (await releaseStep(P, "release", x.kind)) /** @type {HTMLDialogElement} */ (P.d.getElementById("obeya-release")).close();
+    }]], "obeya-primary");
+}
+
 /** A choice in a line; where it leads opens. @param {Page} P @param {any} x */
 export async function choose(P, x) {
   const b = await chatCall(P, "choose", { seq: x.seq, choice: x.choice }, "choose:" + x.seq + ":" + x.choice);
@@ -411,14 +499,15 @@ const uploading = action(function* (/** @type {Page} */ P, /** @type {{ name: st
 /**
  * @param {Page} P @param {string} title @param {(string | Node)[]} parts @param {string} keepLabel
  * @param {[string, string, () => Promise<void>][]} presses label, busy label, what it does; the last is the one to think twice about
+ * @param {string} [last] the last press's look
  */
-function ask(P, title, parts, keepLabel, presses) {
+function ask(P, title, parts, keepLabel, presses, last = "obeya-danger") {
   const dlg = /** @type {HTMLDialogElement} */ (P.d.getElementById("obeya-confirm"));
   const h = el("h2", null, title), ft = el("div", "obeya-confirm-foot"), keep = button("obeya-btn", keepLabel, () => dlg.close());
   h.id = "obeya-confirm-title";
   ft.append(keep);
   presses.forEach(([label, busyLabel, fn], i) => {
-    const b = button("obeya-btn" + (i === presses.length - 1 ? " obeya-danger" : ""), label, async () => {
+    const b = button("obeya-btn" + (i === presses.length - 1 ? " " + last : ""), label, async () => {
       b.disabled = true;
       b.setAttribute("aria-busy", "true");
       b.textContent = busyLabel;

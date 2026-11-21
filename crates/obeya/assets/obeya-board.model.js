@@ -59,6 +59,65 @@ export function dropOf(x, key, aim) {
   return null;
 }
 
+/** An industry before the release presses sends none (D8). */
+export const NO_PRESSES = "This factory cannot make releases from here yet.";
+/** Presses that do not read are off, never on. */
+export const PRESSES_UNREAD = "The release presses cannot be read now.";
+const GROUPS = [["feature", "Features"], ["bug", "Bugs"], ["chore", "Chores"], ["other", "Other"]];
+/** A UAT preview's state, in plain words. @type {Record<string, string>} */
+const UAT_WORDS = { building: "it is being built", starting: "it is starting", pending: "it waits to start", waiting: "it waits to start", queued: "it waits to start", failed: "it failed to start", stopped: "it is stopped" };
+
+/** @param {any} c */
+const can = (c) => !!c && typeof c === "object" && typeof c.can === "boolean" && (c.why === null || typeof c.why === "string") && (c.can || !!c.why);
+/**
+ * Whether a release kind as industry offers it reads whole: every key there,
+ * and a prepared one names its version bump.
+ * @param {any} o
+ */
+export function soundOffer(o) {
+  if (!o || typeof o !== "object" || !["none", "prepared"].includes(o.state) || !can(o.prepare) || !can(o.release)) return false;
+  if (!(o.version === null || typeof o.version === "string") || !(o.notes === null || typeof o.notes === "string") || !Array.isArray(o.changes)) return false;
+  if (!o.changes.every((/** @type {any} */ c) => c && Number.isInteger(c.issue) && typeof c.title === "string" && typeof c.kind === "string")) return false;
+  const pull = o.pull === null || (o.pull && Number.isInteger(o.pull.number) && typeof o.pull.url === "string");
+  return !!pull && (o.state === "none" || !!o.pull) && (o.uat === null || (!!o.uat && typeof o.uat === "object" && typeof o.uat.state === "string"));
+}
+
+/** An http or https address, else null. @param {any} u */
+const web = (u) => { try { return typeof u === "string" && /^https?:$/.test(new URL(u).protocol) ? u : null; } catch { return null; } };
+
+/**
+ * A release press on Milestones (D8): "minor" on next's head, "patch" on
+ * current's. Always there; on only when it can be prepared now, or, once
+ * prepared, to open what Approve shows. `rel` is the board's `release`,
+ * undefined from an industry before the presses, null when it did not read.
+ * @param {any} rel @param {"minor" | "patch"} kind @param {boolean} [busy]
+ */
+export function pressOf(rel, kind, busy = false) {
+  const word = kind === "minor" ? "release" : "patch", o = rel && typeof rel === "object" ? rel[kind] : null;
+  if (!soundOffer(o)) return { kind, label: "Prepare " + word, on: false, busy: false, why: rel === undefined ? NO_PRESSES : PRESSES_UNREAD, approve: null };
+  // A minor is named by its minor, 0.11; a patch whole, 0.10.1.
+  const v = o.version ? (kind === "minor" ? o.version.split(".").slice(0, 2).join(".") : o.version) : "";
+  const prepared = o.state === "prepared", name = word + (v ? " " + v : "");
+  const on = prepared || o.prepare.can;
+  return { kind, label: (prepared ? "Approve " : "Prepare ") + name, name, version: o.version || v, on: on && !busy, busy, why: on ? null : o.prepare.why,
+    approve: prepared ? approveOf(o, kind, name) : null };
+}
+
+/**
+ * What the Approve dialog shows of a prepared release: its version bump,
+ * the changelog grouped, the notes, its UAT preview, and whether it can be
+ * released now.
+ * @param {any} o @param {"minor" | "patch"} kind @param {string} name
+ */
+export function approveOf(o, kind, name) {
+  const groups = GROUPS.map(([k, label]) => ({ label, lines: o.changes.filter((/** @type {any} */ c) => (GROUPS.some(([g]) => g === c.kind) ? c.kind : "other") === k).map((/** @type {any} */ c) => ({ n: c.issue, title: c.title })) }))
+    .filter((g) => g.lines.length);
+  const url = o.uat ? web(o.uat.url) : null, state = o.uat ? String(o.uat.state) : "";
+  return { kind, title: "Approve " + name, version: o.version, pull: { number: o.pull.number, url: web(o.pull.url) }, groups, notes: o.notes || null,
+    uat: url, uatSays: url ? null : "The UAT preview is not up yet" + (!state ? "." : UAT_WORDS[state] ? ": " + UAT_WORDS[state] + "." : ": its state is " + state.replace(/[_-]+/g, " ") + "."),
+    can: o.release.can, why: o.release.can ? null : o.release.why, rolls: kind === "minor" };
+}
+
 /** @param {import("./obeya-store.js").State} s */
 export function model(s) {
   if (!s.sheet || s.sheet.kind !== "milestones") return { open: false };
@@ -108,5 +167,7 @@ export function model(s) {
     planning: !!s.busy.plan, applying: !!s.busy.apply, preview: !!plan, autoTitle: AUTO_TITLE,
     moved: plan ? plan.moved : 0, urgent: plan ? plan.urgent : 0, plan: plan && plan.moved ? autoSays(plan.urgent) : "Nothing would move.",
     releases,
+    // The release presses on the heads of next and current (D8).
+    presses: { next: pressOf(r.release, "minor", !!s.busy["release:minor"]), current: pressOf(r.release, "patch", !!s.busy["release:patch"]) },
   };
 }

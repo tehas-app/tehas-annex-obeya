@@ -203,6 +203,35 @@ fn refused_why(now: &str) -> &'static str {
 /// Industry's words for a factory that plans no releases.
 const NO_RELEASES: &str = "This factory plans no releases.";
 
+/// The release presses (D8), in industry's words (`milestones::offers`).
+const WAITS: &str = "A version bump waits to be released.";
+const OTHER_WAITS: &str = "Another version bump waits to be released.";
+const PREPARE_FIRST: &str = "Prepare the release first.";
+/// The version bump a press prepares, and its preview.
+const BUMP: u64 = 480;
+const BUMP_UAT: &str = "https://uat-480.acme.tehas/";
+/// What the sample's patch holds once prepared, by its tickets' kinds: in
+/// the order industry lists them, not grouped.
+const PATCH_CHANGES: [(u64, &str); 5] = [
+    (423, "bug"),
+    (422, "feature"),
+    (416, "chore"),
+    (409, "feature"),
+    (410, "other"),
+];
+/// The sample patch's notes. Industry's bump writes none; the fixture does,
+/// so the page's Markdown for them is shown.
+const PATCH_NOTES: &str = "Fixes merged since **0.8.0**, and the dark set's tokens.";
+
+/// Industry's sentence for a minor while next has open tickets.
+fn open_said(n: usize, release: &str) -> String {
+    if n == 1 {
+        format!("1 ticket in {release} is still open.")
+    } else {
+        format!("{n} tickets in {release} are still open.")
+    }
+}
+
 struct State {
     items: BTreeMap<u64, Item>,
     /// Each release's tickets in work order (epics' parts, not epics).
@@ -218,6 +247,13 @@ struct State {
     /// A factory that plans no releases: industry answers its release
     /// routes with a 404 that says so.
     unplanned: bool,
+    /// An industry before the release presses: no `release` on the board,
+    /// and no routes for them.
+    no_presses: bool,
+    /// The kind of release whose version bump is open: "minor" or "patch".
+    pending: Option<&'static str>,
+    /// The patches released since the sample's 0.8.0.
+    patches: u64,
 }
 
 impl State {
@@ -271,6 +307,9 @@ impl State {
             points: BTreeMap::new(),
             bodies: BTreeMap::new(),
             unplanned: false,
+            no_presses: false,
+            pending: None,
+            patches: 0,
         }
     }
 
@@ -546,7 +585,88 @@ impl State {
                        "cap": if k == NEXT { json!(CAP) } else { Value::Null }, "units": units[k]})
             })
             .collect();
-        json!({"slots": slots, "basis": self.basis(), "generatedAt": "2026-11-18T12:00:00Z"})
+        let mut v =
+            json!({"slots": slots, "basis": self.basis(), "generatedAt": "2026-11-18T12:00:00Z"});
+        if !self.no_presses {
+            v["release"] = json!({"minor": self.offer("minor"), "patch": self.offer("patch")});
+        }
+        v
+    }
+
+    /// What release `kind` makes now: `X.Y.Z`.
+    fn version(&self, kind: &str) -> String {
+        if kind == "patch" {
+            format!("{}.{}", RELEASES[0].2, self.patches + 1)
+        } else {
+            format!("{}.0", RELEASES[NEXT].2)
+        }
+    }
+
+    /// Whether release `kind` can be prepared now, as industry's
+    /// `milestones::offers` says: no bump pending, and for a minor no open
+    /// ticket in next.
+    fn can_prepare(&self, kind: &str) -> Result<(), String> {
+        if self.pending.is_some() {
+            return Err(WAITS.to_owned());
+        }
+        let open = self.order[NEXT]
+            .iter()
+            .filter(|n| self.stage_of(**n) != "finished")
+            .count();
+        if kind == "minor" && open > 0 {
+            return Err(open_said(open, RELEASES[NEXT].2));
+        }
+        Ok(())
+    }
+
+    /// Whether release `kind` can be released now: its bump is the one
+    /// pending, and its checks pass.
+    fn can_release(&self, kind: &str) -> Result<(), &'static str> {
+        match self.pending {
+            Some(k) if k == kind => Ok(()),
+            Some(_) => Err(OTHER_WAITS),
+            None => Err(PREPARE_FIRST),
+        }
+    }
+
+    /// The changelog of a prepared `kind`: for a patch the sample's, for a
+    /// minor next's finished tickets.
+    fn changes(&self, kind: &str) -> Vec<Value> {
+        let title = |n: u64| self.items.get(&n).map(|i| i.title.clone());
+        if kind == "patch" {
+            return PATCH_CHANGES
+                .iter()
+                .map(|(n, k)| json!({"issue": n, "title": title(*n), "kind": k}))
+                .collect();
+        }
+        self.order[NEXT]
+            .iter()
+            .filter(|n| self.stage_of(**n) == "finished")
+            .map(|n| json!({"issue": n, "title": title(*n), "kind": "feature"}))
+            .collect()
+    }
+
+    /// Release `kind` as industry offers it on the board.
+    fn offer(&self, kind: &str) -> Value {
+        let can = |r: Result<(), String>| match r {
+            Ok(()) => json!({"can": true, "why": null}),
+            Err(why) => json!({"can": false, "why": why}),
+        };
+        let prepared = self.pending == Some(kind);
+        json!({
+            "version": self.version(kind),
+            "state": if prepared { "prepared" } else { "none" },
+            "prepare": can(self.can_prepare(kind)),
+            "release": can(self.can_release(kind).map_err(str::to_owned)),
+            "pull": if prepared { Self::bump() } else { Value::Null },
+            "changes": if prepared { self.changes(kind) } else { Vec::new() },
+            "notes": if prepared && kind == "patch" { json!(PATCH_NOTES) } else { Value::Null },
+            "uat": if prepared { json!({"url": BUMP_UAT, "state": "serving"}) } else { Value::Null },
+        })
+    }
+
+    fn bump() -> Value {
+        json!({"number": BUMP, "url": format!("https://example.com/acme/acme-web/pull/{BUMP}")})
     }
 
     /// Auto release, the prototype's rules (the same as industry's
@@ -804,13 +924,15 @@ impl World {
     }
 
     /// A fresh world: the sample data again, and nothing scheduled. With
-    /// `unplanned`, the factory plans no releases.
-    pub fn reset(&self, unplanned: bool) {
+    /// `unplanned`, the factory plans no releases; without `presses`, it is
+    /// an industry before the release presses.
+    pub fn reset(&self, unplanned: bool, presses: bool) {
         let g = self.generation.fetch_add(1, Ordering::SeqCst) + 1;
         let mut s = self.lock();
         *s = State::new();
         s.generation = g;
         s.unplanned = unplanned;
+        s.no_presses = !presses;
     }
 
     fn tell(&self, kind: &str, data: Value) {
@@ -918,6 +1040,47 @@ impl FixtureIndustry {
                 reply(404, json!({"error": NO_RELEASES}))
             }
             (Method::GET, ["obeya", "f", _, "releases"]) => reply(200, w.lock().board()),
+            (Method::POST, ["obeya", "f", _, "releases", "prepare" | "release"])
+                if w.lock().no_presses =>
+            {
+                reply(404, json!({"error": "There is nothing here by that name."}))
+            }
+            (Method::POST, ["obeya", "f", _, "releases", step @ ("prepare" | "release")]) => {
+                let kind = match body["kind"].as_str() {
+                    Some("minor") => "minor",
+                    Some("patch") => "patch",
+                    _ => {
+                        return reply(400, json!({"error": "The press names no kind of release."}));
+                    }
+                };
+                tokio::time::sleep(PRESS).await;
+                let answer = {
+                    let mut s = w.lock();
+                    let version = s.version(kind);
+                    if *step == "prepare" {
+                        if let Err(why) = s.can_prepare(kind) {
+                            return reply(409, json!({"error": why}));
+                        }
+                        s.pending = Some(kind);
+                        json!({"ok": true, "said": format!("The release of {version} is prepared."),
+                               "version": version, "pull": State::bump()})
+                    } else {
+                        if let Err(why) = s.can_release(kind) {
+                            return reply(409, json!({"error": why}));
+                        }
+                        // Merged and tagged. A patch rolls nothing; the
+                        // sample's next never empties, so no minor rolls.
+                        s.pending = None;
+                        if kind == "patch" {
+                            s.patches += 1;
+                        }
+                        json!({"ok": true, "said": format!("The version bump to {version} is merged. The release is tagged next."),
+                               "version": version, "pull": State::bump()})
+                    }
+                };
+                w.tell("releases", json!({}));
+                reply(200, answer)
+            }
             (Method::POST, ["obeya", "f", _, "releases", "plan"]) => {
                 tokio::time::sleep(PLAN).await;
                 let s = w.lock();
