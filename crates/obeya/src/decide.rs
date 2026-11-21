@@ -78,7 +78,7 @@ pub fn stage_name(kind: &str) -> &'static str {
         "question" | "not_ready" => "Waits on you",
         _ => match stage(kind) {
             Some(Stage::Queue) => "In line",
-            Some(Stage::Plan) => "Planning",
+            Some(Stage::Plan) => "Blueprint",
             Some(Stage::Build) => "Production",
             Some(Stage::Review) => "Review",
             Some(Stage::Stop) => "Paused",
@@ -93,7 +93,7 @@ pub fn state_words(kind: &str) -> &'static str {
     match kind {
         "done" => "finished",
         "running" | "refreshing" => "in progress",
-        "planning" => "being planned",
+        "planning" => "being blueprinted",
         "in_review" => "being reviewed",
         "needs_person" => "paused",
         "question" => "waiting on an answer",
@@ -106,9 +106,11 @@ pub fn state_words(kind: &str) -> &'static str {
 /// What a status line says when ticket `n` reaches `kind`.
 pub fn said(kind: &str, n: u64, login: &str) -> String {
     match kind {
-        "planning" => format!("#{n} is being planned. The plan will show here when it is ready."),
+        "planning" => {
+            format!("#{n}'s blueprint is being drawn. It will show here when it is ready.")
+        }
         "running" | "refreshing" => {
-            format!("The plan for #{n} is agreed, and building has started.")
+            format!("The blueprint for #{n} is agreed, and building has started.")
         }
         "in_review" => format!("#{n} is ready to merge."),
         "done" => format!("#{n} is finished and merged."),
@@ -1017,7 +1019,7 @@ pub fn press_words(kind: &str) -> &'static str {
         "top" => "move to the front",
         "hold" => "hold",
         "release" => "release",
-        "plan" => "ask for a plan",
+        "plan" => "ask for a blueprint",
         "refine" => "refine",
         "answer" => "answer",
         _ => "a press",
@@ -1037,7 +1039,7 @@ pub fn press_label(kind: &str, said: Option<&str>) -> String {
         ("top", _) => "Move to the front".to_owned(),
         ("hold", _) => "Hold".to_owned(),
         ("release", _) => "Lift the hold".to_owned(),
-        ("plan", _) => "Ask for a plan".to_owned(),
+        ("plan", _) => "Ask for a blueprint".to_owned(),
         ("refine", _) => "Refine".to_owned(),
         _ => "Answer".to_owned(),
     }
@@ -1051,7 +1053,7 @@ pub const PRESS_KINDS: [&str; 8] = [
 /// planned or built, or, when it is frozen as a part, its epic's is.
 pub fn frozen_while(kind: &str) -> &'static str {
     match kind {
-        "planning" => "it is being planned",
+        "planning" => "its blueprint is drawn",
         "running" | "refreshing" => "it is being built",
         _ => "its epic is being worked on",
     }
@@ -1230,7 +1232,7 @@ impl Filing<'_> {
         !self.subs.is_empty() && self.epic == Some(self.number)
     }
 
-    /// The ticket a plan is asked for: the new ticket, or the first of the
+    /// The ticket a blueprint is asked for: the new ticket, or the first of the
     /// sub-tickets that joined an epic.
     pub fn first(&self) -> u64 {
         if self.joined() {
@@ -1273,16 +1275,16 @@ impl Filing<'_> {
         if self.joined() {
             let names: Vec<String> = self.subs.iter().map(|s| format!("**#{s}**")).collect();
             let next = if k == 1 {
-                "The next step is a plan. Ask for one?"
+                "The next step is a blueprint. Ask for one?"
             } else {
-                "They are taken in order. Ask for a plan?"
+                "They are taken in order. Ask for a blueprint?"
             };
             format!("Filed as {}. {next}", listed(&names))
         } else if k == 0 {
-            format!("Filed as **#{n}**. The next step is a plan. Ask for one?")
+            format!("Filed as **#{n}**. The next step is a blueprint. Ask for one?")
         } else {
             format!(
-                "Filed as **#{n}**, with {k} sub-tickets under it. They are taken in order. Ask for a plan?"
+                "Filed as **#{n}**, with {k} sub-tickets under it. They are taken in order. Ask for a blueprint?"
             )
         }
     }
@@ -1643,7 +1645,7 @@ pub fn progress_facts(view: &Value) -> Progress {
 /// [`FROZEN_CANNOT`]. `kind` is its own state kind.
 pub fn progress_said(n: u64, kind: &str, p: &Progress) -> String {
     let mut s = if kind == "planning" {
-        format!("#{n} is being planned")
+        format!("#{n}'s blueprint is being drawn")
     } else {
         format!("#{n} is being built")
     };
@@ -1687,13 +1689,13 @@ pub fn asks(text: &str) -> bool {
 /// ticket `n` is done. `kind` is the ticket's own state kind.
 pub fn kept_said(n: u64, kind: &str) -> String {
     if own_frozen(kind) {
-        let word = if kind == "planning" {
-            "planned"
+        let what = if kind == "planning" {
+            "'s blueprint is being drawn"
         } else {
-            "built"
+            " is being built"
         };
         format!(
-            "Kept. #{n} is being {word}, so its work cannot be paused or changed now. This is answered when the work is done."
+            "Kept. #{n}{what}, so its work cannot be paused or changed now. This is answered when the work is done."
         )
     } else {
         format!(

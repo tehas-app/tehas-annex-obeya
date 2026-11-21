@@ -233,7 +233,7 @@ export const mount = viewOn((props, ctx, board) => {
     return html`<li class=${cls} data-obeya-n=${String(t.n)}
       ref=${(/** @type {HTMLElement} */ li) => { if (moves) holdToDrag(li, (k) => k.closest(".obeya-board-card") === li, mover(u)); }}>
       <span class="obeya-bc-rank">${String(t.rank)}</span><div class="obeya-bc-main">${title}<div class="obeya-bc-meta"><span class="obeya-bc-state">${t.stage === "review" ? "✓ Ready to merge" : t.words}</span>${t.urgent
-        ? html`<span class="obeya-bc-urgent">Urgent</span>` : null}${t.frozen ? html`<span class="obeya-bc-frozen">${icon(ICON.snow)}${"Frozen while " + (t.stage === "plan" ? "planned" : "built")}</span>` : null}${u.pinned && !u.epic
+        ? html`<span class="obeya-bc-urgent">Urgent</span>` : null}${t.frozen ? html`<span class="obeya-bc-frozen">${icon(ICON.snow)}${"Frozen while " + (t.stage === "plan" ? "blueprinted" : "built")}</span>` : null}${u.pinned && !u.epic
         ? html`<span class="obeya-bc-from">Pinned to the front</span>` : null}${t.from ? html`<span class="obeya-bc-from">${"from " + t.from}</span>` : null}</div></div>
       <div class="obeya-bc-ctl" hidden=${x.preview}><button class="obeya-bc-btn" type="button" aria-label=${"Move " + who + " up"} disabled=${ui === 0}
         onClick=${press(() => emit("move", { pin: u.pin, to: col.slot, at: ui - 1 }))}>↑</button><button class="obeya-bc-btn" type="button" aria-label=${"Move " + who + " down"} disabled=${ui === col.units.length - 1}

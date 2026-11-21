@@ -886,9 +886,9 @@ async fn sub_tickets_filed_into_an_epic_join_it_with_no_parent() {
         texts.contains(&"@alice filed 2 sub-tickets of epic #415 (#446, #447)"),
         "{texts:?}"
     );
-    assert!(
-        texts.contains(&"Filed as **#446** and **#447**. They are taken in order. Ask for a plan?")
-    );
+    assert!(texts.contains(
+        &"Filed as **#446** and **#447**. They are taken in order. Ask for a blueprint?"
+    ));
     assert!(texts.iter().any(|t| t.starts_with(
         "They are part of epic **#415 Rate limits on the ticket API**, in **0.9 Ripeä Ilves**."
     )));
@@ -1396,7 +1396,7 @@ async fn a_status_line_reaches_the_chats_about_a_ticket() {
     assert_eq!(line["who"], "status");
     assert_eq!(
         line["text"],
-        "The plan for #431 is agreed, and building has started."
+        "The blueprint for #431 is agreed, and building has started."
     );
     assert_eq!(line["status"]["by"], "factory");
     assert_eq!(line["status"]["from"], "stop");
@@ -2006,7 +2006,7 @@ async fn a_frozen_ticket_keeps_its_text() {
     assert_eq!(r.status, 409, "{}", r.text);
     assert_eq!(
         r.body["error"],
-        "#457 is frozen while it is being planned, so its text stays as it is until that ends."
+        "#457 is frozen while its blueprint is drawn, so its text stays as it is until that ends."
     );
     assert!(w.industry.calls("/obeya/f/acme/ticket/457/text").is_empty());
 }

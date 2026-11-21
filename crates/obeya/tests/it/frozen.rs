@@ -403,7 +403,7 @@ async fn a_question_about_work_being_built_is_answered_with_an_estimate() {
     );
     assert_eq!(
         results[1]["error"],
-        "the ticket is not being planned or built now"
+        "the ticket is not being blueprinted or built now"
     );
     // The brief says it cannot be paused, and where it stands.
     let asked = w.model.asked.lock().unwrap().clone();

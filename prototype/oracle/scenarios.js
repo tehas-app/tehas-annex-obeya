@@ -259,13 +259,23 @@ scenario("a question about work being built is answered at once and says it cann
   check("that may take longer, with no time of day or date", /It may take longer/.test(text) && !/\b(today|tomorrow|day or two|\d+:\d\d)\b/i.test(text));
 });
 
-scenario("an estimate for work being planned", async (p, check) => {
+scenario("an estimate for work whose blueprint is drawn", async (p, check) => {
   await p.goto("/t/429");
   await p.find(".obeya-say.obeya-bot .obeya-msg", "#429");
+  const band = await p.one("#obeya-progress .obeya-frozen p b");
+  check("the band says its blueprint is drawn (" + (band ? band.textContent : "") + ")", !!band && band.textContent === "#429 is frozen while its blueprint is drawn.");
+  const now = await p.one("#obeya-progress .obeya-line .obeya-sn.obeya-now b");
+  check("the progress line names the stage Blueprint", !!now && now.textContent === "Blueprint");
   const q = "When will it be done?";
   await p.say(q);
   const text = answerText(await p.reply(q));
-  check("it is being planned, cannot be paused, at least 5 hours (" + text + ")", /being planned/.test(text) && /cannot be paused/.test(text) && /at least 5 hours/.test(text));
+  check("its blueprint is being drawn, cannot be paused, at least 5 hours (" + text + ")", /#429's blueprint is being drawn/.test(text) && /cannot be paused/.test(text) && /at least 5 hours/.test(text));
+  // Before the sample news moves #429 on to be built.
+  p.d.getElementById("obeya-milestones").click();
+  await p.press("#obeya-mega .obeya-btn", "Open the Milestones view");
+  check("on the board it reads Frozen while blueprinted", await p.until(() => p.all("#obeya-sheet .obeya-board-card").some((x) => x.querySelector(".obeya-bc-title .obeya-id")?.textContent === "#429" && /Frozen while blueprinted$/.test(x.querySelector(".obeya-bc-frozen")?.textContent.trim() || ""))));
+  await p.press("#obeya-sheet .obeya-close");
+  await p.until(() => !p.d.getElementById("obeya-sheet").open);
 });
 
 scenario("frozen work says it cannot be paused", async (p, check) => {
@@ -1143,26 +1153,26 @@ scenario("an epic never goes into the current release, which takes bugs and chor
   check("and lands there", await p.until(() => inCol(p, "current", 455)));
 });
 
-scenario("an epic's Ask for a plan asks for each of its tickets not started", async (p, check) => {
+scenario("an epic's Ask for a blueprint asks for each of its tickets not started", async (p, check) => {
   const row = () => p.d.getElementById("obeya-presses");
   await p.goto("/t/415");
-  const ask = await p.find("#obeya-presses .obeya-btn", "Ask for a plan");
-  check("an epic with tickets in line has Ask for a plan, after Prioritize", !!ask && !ask.disabled
-    && !!await p.until(() => pressNames(row()).join("|") === "Prioritize|Ask for a plan|Move to the front|Release"));
-  await p.press("#obeya-presses .obeya-btn", "Ask for a plan");
-  check("it shows it is busy while it asks", !!await p.until(() => p.byText("#obeya-presses .obeya-btn", "Ask for a plan")?.getAttribute("aria-busy") === "true"));
+  const ask = await p.find("#obeya-presses .obeya-btn", "Ask for a blueprint");
+  check("an epic with tickets in line has Ask for a blueprint, after Prioritize", !!ask && !ask.disabled
+    && !!await p.until(() => pressNames(row()).join("|") === "Prioritize|Ask for a blueprint|Move to the front|Release"));
+  await p.press("#obeya-presses .obeya-btn", "Ask for a blueprint");
+  check("it shows it is busy while it asks", !!await p.until(() => p.byText("#obeya-presses .obeya-btn", "Ask for a blueprint")?.getAttribute("aria-busy") === "true"));
   check("then says how many it asked for, and why the others were left out", !!await p.until(() => p.all(".obeya-toast").some((t) => !t.hidden
-    && t.textContent === "Asked for a plan for 2 tickets of epic #415. 1 is already further along and 1 is finished.")));
-  check("and is free again", !!await p.until(() => { const b = p.byText("#obeya-presses .obeya-btn", "Ask for a plan"); return b && !b.disabled && b.getAttribute("aria-busy") !== "true"; }));
+    && t.textContent === "Asked for a blueprint for 2 tickets of epic #415. 1 is already further along and 1 is finished.")));
+  check("and is free again", !!await p.until(() => { const b = p.byText("#obeya-presses .obeya-btn", "Ask for a blueprint"); return b && !b.disabled && b.getAttribute("aria-busy") !== "true"; }));
   await p.goto("/t/421");
-  const none = await p.find("#obeya-presses .obeya-btn", "Ask for a plan");
+  const none = await p.find("#obeya-presses .obeya-btn", "Ask for a blueprint");
   check("an epic with no ticket in line has it off, and says why", !!none && none.disabled
-    && none.title === "No ticket of epic #421 waits for a plan: 1 is already further along and 2 are finished.");
+    && none.title === "No ticket of epic #421 waits for a blueprint: 1 is already further along and 2 are finished.");
   // A ticket on hold is left out, and the words say so.
   await p.goto("/t/447");
-  await p.press("#obeya-presses .obeya-btn", "Ask for a plan");
+  await p.press("#obeya-presses .obeya-btn", "Ask for a blueprint");
   check("a ticket on hold is left out, and said so", !!await p.until(() => p.all(".obeya-toast").some((t) => !t.hidden
-    && t.textContent === "Asked for a plan for 1 ticket of epic #447. 1 is on hold.")));
+    && t.textContent === "Asked for a blueprint for 1 ticket of epic #447. 1 is on hold.")));
   await p.goto("/t/450");
   check("the held ticket offers to lift the hold, not to hold it", !!await p.find("#obeya-presses .obeya-btn", "Lift the hold")
     && !pressNames(row()).includes("Hold"));

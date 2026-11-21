@@ -877,6 +877,17 @@ as not found, and the dialog says the ticket is not open here.
     colon, "and" or not. The real helper judges the size from the
     words and the factory's tickets.
 
+- D12. "Blueprint" names the step where the factory works out how to build
+  a ticket; "plan" was not clear to people. The owner's call, 2026-11-21.
+  The press is "Ask for a blueprint", for a ticket and for an epic; the
+  stage is "Blueprint" on the progress line and in the lists; frozen work
+  reads "frozen while its blueprint is drawn" and "Frozen while
+  blueprinted"; the helper says "#n's blueprint is being drawn" and "The
+  blueprint for #n is agreed". Auto release's plan keeps its name, and so
+  do the code's names, the API's kinds and keys, and industry's own words,
+  which Obeya shows as industry sends them. The entries above keep the
+  words of their day. The prototype and the built Obeya say it the same.
+
 ## Open, for the owner
 
 Found while building; each needs the owner's word. The handover gives a

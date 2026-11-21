@@ -229,36 +229,40 @@
 # card's release shown as chosen. The first view by 143 bytes of script,
 # the total by 1077, the presses (acts) by 445, the board and the island
 # board by 281.
+# Raised again, for the owner to confirm, for decision D12: "blueprint"
+# for the step that works out how a ticket is built, and the tour's words on
+# the actions row. The first view by 101 bytes of script, the total by 263,
+# the tour by 145, the island chat by 15, and the rest by 3 to 5.
 library solid 123689
-page obeya 186531 59007
-total obeya 356947 105396
+page obeya 186632 59007
+total obeya 357210 105396
 lazy account 4470
-lazy acts 31999
-lazy board 44110
+lazy acts 32004
+lazy board 44114
 lazy columns 8828
 lazy commands 5058
-lazy dock 9928
+lazy dock 9931
 lazy edit 5080
 lazy draft 5775
 lazy list 15807
 lazy log 14139
-lazy mega 15206
+lazy mega 15209
 lazy preview 3403
 lazy prioritize 3241
 lazy session 3873
 lazy search 7933
 lazy signin 5335
 lazy ticket 25100
-lazy tour 16696
+lazy tour 16841
 island account 2926
-island board 32694
-island chat 31827
+island board 32698
+island chat 31842
 island commands 3465
 island composer 10299
 island dock 3175
 island list 10469
 island log 9024
-island mega 9376
+island mega 9379
 island search 5165
 island side 7612
 island ticket 17138

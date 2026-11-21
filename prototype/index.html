@@ -1383,6 +1383,9 @@ const HELD = new Map([[450, "Waits on the export format"]]);
 const HELD_REFUSED = "It is on hold. Lift the hold first.";
 const isFrozen = (n) => !!TICKETS[n] && ["plan", "build"].includes(TICKETS[n][1]);
 const frozenWord = (n) => TICKETS[n][1] === "plan" ? "planned" : "built";
+// What the frozen work is, as "frozen while ..." ends, and as a sentence starts.
+const frozenWhile = (n) => TICKETS[n][1] === "plan" ? "its blueprint is drawn" : "it is being built";
+const beingWorked = (n) => "#" + n + (TICKETS[n][1] === "plan" ? "'s blueprint is being drawn" : " is being built");
 const SNOW = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.5v13M2.4 4.75l11.2 6.5M2.4 11.25l11.2-6.5M6 2.8 8 4.5l2-1.7M6 13.2l2-1.7 2 1.7" stroke="currentColor" stroke-width="1.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 const isUrgent = (n) => MARKED_URGENT.has(+n) || ["stop", "ask", "approve"].includes(TICKETS[n][1]);
 // Auto release, a pure function: the order now, each ticket's state and
@@ -1431,7 +1434,7 @@ function epicOf(n) {
   return [null, rel];
 }
 const STAGES = [
-  ["queue", "obeya-s-queue", "Queued"], ["plan", "obeya-s-plan", "Planning"], ["build", "obeya-s-build", "Running"],
+  ["queue", "obeya-s-queue", "Queued"], ["plan", "obeya-s-plan", "Blueprint"], ["build", "obeya-s-build", "Running"],
   ["review", "obeya-s-review", "In review"], ["stop", "obeya-s-stop", "Stopped"], ["ship", "obeya-s-ship", "Merged"],
 ];
 let attention = [
@@ -1533,7 +1536,7 @@ function face(cls) {
   s.append(u); return s;
 }
 const stageOf = (s) => ({ ask: "stop", approve: "review" }[s] || s);
-const words = (s) => ({ ship: "finished", build: "in progress", plan: "being planned", queue: "waiting its turn", review: "being reviewed", stop: "paused", ask: "waiting on you", approve: "waiting for your go-ahead" }[s]);
+const words = (s) => ({ ship: "finished", build: "in progress", plan: "being blueprinted", queue: "waiting its turn", review: "being reviewed", stop: "paused", ask: "waiting on you", approve: "waiting for your go-ahead" }[s]);
 const isBug = (k) => k.startsWith("Something isn");
 
 // Chats. Each keeps its own conversation, so leaving one and coming back
@@ -1846,7 +1849,7 @@ function toast(text, action) {
 
 // The progress panel. Stages and words are the ticket page's
 // (progress.rs STAGES), said the console's way. Sample states only.
-const PSTAGES = [["proto", "Prototype"], ["line", "In line"], ["plan", "Planning"], ["prod", "Production"], ["review", "Review"], ["ship", "Shipped"]];
+const PSTAGES = [["proto", "Prototype"], ["line", "In line"], ["plan", "Blueprint"], ["prod", "Production"], ["review", "Review"], ["ship", "Shipped"]];
 function progressOf(n, st) {
   const ahead = Object.keys(TICKETS).filter((k) => TICKETS[k][1] === "queue" && +k < n).length;
   const place = ahead + 1, nth = place + (place === 1 ? "st" : place === 2 ? "nd" : place === 3 ? "rd" : "th");
@@ -1856,9 +1859,9 @@ function progressOf(n, st) {
     case "approve": return { marks: ["skip", "wait"], smalls: ["none", "waits on " + AT], kind: "review",
       lines: [["<span class=obeya-what>Ready for your go-ahead</span>", "it starts once <b>" + AT + "</b> approves it"]] };
     case "plan": return { marks: ["skip", "done", "now"], smalls: ["none", "", "turn 2"], kind: "plan",
-      lines: [["<span class=obeya-what>Writing the plan</span>", "turn <b>2</b>", "this turn <b>12 min</b>"]] };
+      lines: [["<span class=obeya-what>Drawing the blueprint</span>", "turn <b>2</b>", "this turn <b>12 min</b>"]] };
     case "ask": return { marks: ["skip", "done", "wait"], smalls: ["none", "", "waits on " + AT], kind: "review",
-      lines: [["<span class=obeya-what>Waiting on an answer</span>", "the plan has one question for <b>" + AT + "</b>, in the chat below"]] };
+      lines: [["<span class=obeya-what>Waiting on an answer</span>", "the blueprint has one question for <b>" + AT + "</b>, in the chat below"]] };
     case "build": return { marks: ["skip", "done", "done", "now"], smalls: ["none", "", "3 turns", "step 6 of 11"], kind: "prod", ticks: [11, 6],
       lines: [["<span class=obeya-what>Writing the code</span>", "step <b>6 of 11</b>", "this step <b>18 min</b>"]] };
     case "review": return { marks: ["skip", "done", "done", "done", "wait"], smalls: ["none", "", "2 turns", "11 steps", "waits on a person"], kind: "review",
@@ -1866,7 +1869,7 @@ function progressOf(n, st) {
     case "stop": return { marks: ["skip", "done", "done", "stop"], smalls: ["none", "", "3 turns", "paused at step 10 of 11"], kind: "stop",
       lines: [["<span class=obeya-what>Paused while checking the work</span>", "<b>1 h</b> ago"], ["one check took longer than allowed. Nothing is broken; try again from the chat."]] };
     default: return { marks: ["skip", "done", "done", "done", "done", "done"], smalls: ["none", "", "2 turns", "11 steps", "merged", "today 14:05"], kind: "ship",
-      lines: [["<span class=obeya-what>Shipped</span>", "in <b>0.9 Ripeä Ilves</b>"], ["planning <b>41 min</b>", "production <b>2 h 26 min</b>"]] };
+      lines: [["<span class=obeya-what>Shipped</span>", "in <b>0.9 Ripeä Ilves</b>"], ["blueprint <b>41 min</b>", "production <b>2 h 26 min</b>"]] };
   }
 }
 function drawProgress() {
@@ -1880,12 +1883,12 @@ function drawProgress() {
 // The ticket's presses in its chat, as on the ticket page and the board:
 // only those that fit its state. Each goes the same way as there, and the
 // thread says what happened.
-// While a ticket is planned or built, its chat says it is frozen.
+// While a ticket's blueprint is drawn or it is built, its chat says it is frozen.
 function frozenBand(n, where = "here") {
   const fz = el("div", "obeya-frozen");
   fz.innerHTML = SNOW;
   const tx = el("p");
-  tx.append(el("b", null, "#" + n + " is frozen while it is being " + frozenWord(n) + "."),
+  tx.append(el("b", null, "#" + n + " is frozen while " + frozenWhile(n) + "."),
     document.createTextNode(" It cannot be paused or held until the work is done. Ask " + where + " how it is going; a change you ask for is kept and answered when the work is done."));
   const view = el("button", "obeya-btn obeya-session-btn", "View session"); view.type = "button";
   view.addEventListener("click", () => openSession(n));
@@ -2141,7 +2144,7 @@ function askHold(n, c) {
   confirmDlg.showModal();
   why.focus();
 }
-// An epic's Ask for a plan (D9): its tickets not started, in the epic's
+// An epic's Ask for a blueprint (D9): its tickets not started, in the epic's
 // order, and why the others are left out. Not started is in line, not
 // frozen, not held and not finished. One that cannot be read is left out
 // and said so.
@@ -2159,12 +2162,12 @@ function planOf(t) {
   const be = (k, what) => (k ? [k + (k === 1 ? " is " : " are ") + what] : []);
   const bits = [...be(c.further, "already further along"), ...be(c.finished, "finished"), ...be(c.held, "on hold"), ...be(c.frozen, "frozen while the epic is worked on"), ...be(c.unread, "not readable now")];
   const left = bits.length < 2 ? bits.join("") : bits.slice(0, -1).join(", ") + " and " + bits[bits.length - 1];
-  return { parts, left, why: parts.length ? null : !all.length ? "Epic #" + t.n + " has no tickets yet." : "No ticket of epic #" + t.n + " waits for a plan" + (left ? ": " + left : "") + "." };
+  return { parts, left, why: parts.length ? null : !all.length ? "Epic #" + t.n + " has no tickets yet." : "No ticket of epic #" + t.n + " waits for a blueprint" + (left ? ": " + left : "") + "." };
 }
 // Once sent: how many were asked, why the others were left out, and each
 // that industry refused, in its words.
 function planSaid(n, asked, left, refused) {
-  return [asked ? "Asked for a plan for " + asked + (asked === 1 ? " ticket" : " tickets") + " of epic #" + n + "." : "No plan was asked for on epic #" + n + ".",
+  return [asked ? "Asked for a blueprint for " + asked + (asked === 1 ? " ticket" : " tickets") + " of epic #" + n + "." : "No blueprint was asked for on epic #" + n + ".",
     left ? left + "." : "", ...refused.map((r) => "#" + r.n + " was refused: " + r.why)].filter(Boolean).join(" ");
 }
 // An epic's own presses: Prioritize, the front of its release and its
@@ -2179,12 +2182,12 @@ function epicActions(t, c, row) {
   pb.innerHTML = PRIO; pb.append("Prioritize");
   pb.addEventListener("click", () => prioritize(t.n, true));
   row.append(pb);
-  // Ask for a plan asks for one for each ticket of the epic not started (D9).
+  // Ask for a blueprint asks for one for each ticket of the epic not started (D9).
   const plan = planOf(t);
-  const ab = el("button", "obeya-btn", "Ask for a plan"); ab.type = "button";
+  const ab = el("button", "obeya-btn", "Ask for a blueprint"); ab.type = "button";
   if (plan.why) { ab.disabled = true; ab.title = plan.why; }
   ab.addEventListener("click", () => busyThen(ab, null, LAG.mid * Math.max(1, plan.parts.length), () => {
-    // Industry refuses a plan for a ticket held since the press was drawn.
+    // Industry refuses a blueprint for a ticket held since the press was drawn.
     const refused = plan.parts.filter((k) => HELD.has(k)).map((k) => ({ n: k, why: HELD_REFUSED }));
     toast(planSaid(t.n, plan.parts.length - refused.length, plan.left, refused));
     drawPresses();
@@ -2917,14 +2920,14 @@ function fileDraft(c) {
   drawTopic(); drawSide(); drawPipe();
   think((c) => {
     bot(n === null
-      ? "<p>Filed as " + t.subNums.map((x, i) => (i && i === k - 1 ? " and " : i ? ", " : "") + "<b>#" + x + "</b>").join("") + ". " + (k === 1 ? "The next step is a plan. Ask for one?" : "They are taken in order. Ask for a plan?") + "</p>"
+      ? "<p>Filed as " + t.subNums.map((x, i) => (i && i === k - 1 ? " and " : i ? ", " : "") + "<b>#" + x + "</b>").join("") + ". " + (k === 1 ? "The next step is a blueprint. Ask for one?" : "They are taken in order. Ask for a blueprint?") + "</p>"
       : t.subNums.length
-      ? "<p>Filed as <b>#" + n + "</b>, with " + t.subNums.length + " sub-tickets under it. They are taken in order. Ask for a plan?</p>"
-      : "<p>Filed as <b>#" + n + "</b>. The next step is a plan. Ask for one?</p>", c);
+      ? "<p>Filed as <b>#" + n + "</b>, with " + t.subNums.length + " sub-tickets under it. They are taken in order. Ask for a blueprint?</p>"
+      : "<p>Filed as <b>#" + n + "</b>. The next step is a blueprint. Ask for one?</p>", c);
     bot(joinEpic
       ? "<p>" + (filedNs.length > 1 ? "They are" : "It is") + " part of epic <b>#" + joinEpic.n + " " + joinEpic.title + "</b>, in <b>" + RELEASES[relIndex(filedNs[0])].name + "</b>. An epic ships as one.</p>"
       : "<p>It is in the backlog, <b>" + RELEASES[AUTO].name + "</b>, at the end. It can be moved in <b>Milestones</b>.</p>", c);
-    choices([["Ask for a plan", () => note(AT + " asked for a plan on #" + first, c)]], true, c);
+    choices([["Ask for a blueprint", () => note(AT + " asked for a blueprint on #" + first, c)]], true, c);
   });
 }
 
@@ -2950,7 +2953,7 @@ function pointOf(text) {
   const p = text.replace(/\s+/g, " ").trim();
   return !p || p.length > 500 ? null : /[.?!]$/.test(p) ? p : p + ".";
 }
-const textFrozen = (n) => "#" + n + " is frozen while " + (isFrozen(n) ? "it is being " + frozenWord(n) : "its epic is being worked on") + ", so its text stays as it is until that ends.";
+const textFrozen = (n) => "#" + n + " is frozen while " + (isFrozen(n) ? frozenWhile(n) : "its epic is being worked on") + ", so its text stays as it is until that ends.";
 function withAgreed(n, html) {
   const list = ADDED[n];
   return list ? html + "<h4>" + AGREED + "</h4><ul>" + list.map((p) => "<li>" + esc(p) + "</li>").join("") + "</ul>" : html;
@@ -2996,7 +2999,7 @@ function estimateSaid(e) {
 // The sample's progress: this step 18 min, this turn 12 min (progressOf).
 function progressReply(n) {
   const plan = TICKETS[n][1] === "plan";
-  const where = plan ? "#" + n + " is being planned, on turn 2." : "#" + n + " is being built: writing the code, at step 6 of 11.";
+  const where = plan ? "#" + n + "'s blueprint is being drawn, on turn 2." : "#" + n + " is being built: writing the code, at step 6 of 11.";
   return "<p>" + where + " " + FROZEN_CANNOT + " " + estimateSaid(estimate(PAST, plan ? 720 : 1080, plan ? null : [6, 11])) + "</p>";
 }
 function asks(text) {
@@ -3004,7 +3007,7 @@ function asks(text) {
   return /\?$/.test(t) || /^(how|when|what|where|why|is|will|can|does|who)\b/i.test(t);
 }
 const keptSaid = (n) => isFrozen(n)
-  ? "Kept. #" + n + " is being " + frozenWord(n) + ", so its work cannot be paused or changed now. This is answered when the work is done."
+  ? "Kept. " + beingWorked(n) + ", so its work cannot be paused or changed now. This is answered when the work is done."
   : "Kept. " + textFrozen(n) + " This is answered when that work is done.";
 // A line kept for when the work is done, marked as such.
 function keep(c, text, node) {
@@ -3487,7 +3490,7 @@ function allAttention() {
 let mega = null;
 const MEGA_ROWS = 3;
 function inStage(id) { return Object.keys(TICKETS).filter((n) => stageOf(TICKETS[n][1]) === id); }
-const STAGE_ABOUT = { queue: "Waiting for a free lane", plan: "A plan is being written", build: "Being built right now", review: "Waiting for a person to merge", stop: "Paused, needs a look", ship: "Finished in this release" };
+const STAGE_ABOUT = { queue: "Waiting for a free lane", plan: "A blueprint is being drawn", build: "Being built right now", review: "Waiting for a person to merge", stop: "Paused, needs a look", ship: "Finished in this release" };
 
 // The buttons. Closed, Tasks and Milestones each show a thin bar in the
 // stage colours, so they say how things stand without being opened.
@@ -4223,7 +4226,7 @@ function boardCard(n, ri, rank, preview, firstUnit, lastUnit) {
   const meta = el("div", "obeya-bc-meta");
   meta.append(el("span", "obeya-bc-state", st === "review" ? "\u2713 Ready to merge" : words(st)));
   if (isUrgent(n)) meta.append(el("span", "obeya-bc-urgent", "Urgent"));
-  if (isFrozen(n)) { const fz = el("span", "obeya-bc-frozen"); fz.innerHTML = SNOW; fz.append("Frozen while " + (st === "plan" ? "planned" : "built")); meta.append(fz); }
+  if (isFrozen(n)) { const fz = el("span", "obeya-bc-frozen"); fz.innerHTML = SNOW; fz.append("Frozen while " + (st === "plan" ? "blueprinted" : "built")); meta.append(fz); }
   if (preview && from !== ri) meta.append(el("span", "obeya-bc-from", "from " + RELEASES[from].name.split(" ")[0]));
   main.append(title, meta);
   const ctl = el("div", "obeya-bc-ctl");
@@ -5045,10 +5048,10 @@ function signedOut() {
 // that filed it, and a chat about its epic. A chat not open is marked unread
 // and comes to the top of the list. A ticket ready to merge says so, with
 // the link to try it when its preview is up.
-const STAGE_NAME = { queue: "In line", plan: "Planning", build: "Production", review: "Review", stop: "Paused", ship: "Shipped", ask: "Waits on you", approve: "Waits on you" };
+const STAGE_NAME = { queue: "In line", plan: "Blueprint", build: "Production", review: "Review", stop: "Paused", ship: "Shipped", ask: "Waits on you", approve: "Waits on you" };
 const SAY = {
-  plan: (n) => "#" + n + " is being planned. The plan will show here when it is ready.",
-  build: (n) => "The plan for #" + n + " is agreed, and building has started.",
+  plan: (n) => "#" + n + "'s blueprint is being drawn. It will show here when it is ready.",
+  build: (n) => "The blueprint for #" + n + " is agreed, and building has started.",
   review: (n) => "#" + n + " is ready to merge.",
   ship: (n) => "#" + n + " is finished and merged.",
   stop: (n) => "#" + n + " has paused. Nothing is broken; ask for details.",
@@ -5264,7 +5267,7 @@ const TOUR = [
   { key: "chats", name: "Chats", steps: [
     { at: [".obeya-chat"], title: "Your chat with the helper", text: "Each chat is between you and your helper, and no one else reads it. Ask how a ticket stands, describe an idea or a problem, or think a plan through. Work goes on while you are in another chat." },
     { at: ["#obeya-compose"], title: "Writing a message", text: "Type # to name a ticket or one of your chats, and / for a command. Images and files can go with a message. Nothing is filed or changed until you press for it." },
-    { at: [".obeya-acts-panel", "#obeya-compose"], title: "Here are the actions you can take", text: "In a chat about a ticket or an epic, its actions sit under the box: answer, approve, try again, open a preview, prioritize, or choose its release. The chat's head opens the whole ticket, and the logbook beside it shows the issue's history." },
+    { at: [".obeya-acts-panel", "#obeya-compose"], title: "Here are the actions you can take", text: "In a chat about a ticket or an epic, its actions sit in one row under the box, the safe ones first: prioritize, hold, ask for a blueprint, move to the front, choose its release, open a preview, answer, approve or try again. Those that do not fit are under More actions. The chat's head opens the whole ticket, and the logbook beside it shows the issue's history." },
   ] },
   { key: "side", name: "Your list", side: true, steps: [
     { at: ["#obeya-needs"], title: "What needs you", text: "Tickets waiting on your answer or your approval, and chats you left with a choice open." },
@@ -5276,7 +5279,7 @@ const TOUR = [
   { key: "milestones", name: "Milestones", steps: [
     { at: ["#obeya-mega"], show: { mega: "milestones" }, title: "The releases", text: "Every ticket is in one of three releases: current, the release out now, which takes patches; next, which the factory works toward; and the backlog, which new tickets join." },
     { at: [".obeya-board-cols"], show: { board: true }, title: "The Milestones view", text: "Each release is a column, and the order in a column is the order the factory works in." },
-    { at: [".obeya-board-col:nth-child(2) .obeya-board-list"], show: { board: true }, title: "Prioritizing", text: "Drag a ticket up or down to change its place, or use the arrows on its card. An epic's tickets sit together and move as one. Work being planned or built stays where it is." },
+    { at: [".obeya-board-col:nth-child(2) .obeya-board-list"], show: { board: true }, title: "Prioritizing", text: "Drag a ticket up or down to change its place, or use the arrows on its card. An epic's tickets sit together and move as one. A ticket being blueprinted or built moves too, and its work goes on." },
     { at: [".obeya-board-col:nth-child(3)"], show: { board: true }, title: "Setting releases", text: "Drag a ticket into another release, or choose the release on its card. An epic ships as one, so moving one of its tickets moves the whole epic." },
     { at: [".obeya-auto"], show: { board: true }, title: "Auto release", text: "Auto release proposes a plan for the next release: urgent tickets first, then the rest in their order, up to ten. Nothing moves until you apply it." },
   ] },

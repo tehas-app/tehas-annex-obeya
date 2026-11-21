@@ -344,7 +344,7 @@ const planning = action(function* (/** @type {Page} */ P, /** @type {number} */ 
   return { asked, refused };
 });
 
-/** An epic's Ask for a plan: says how many were asked, and why the others were not. @param {Page} P @param {number} n */
+/** An epic's Ask for a blueprint: says how many were asked, and why the others were not. @param {Page} P @param {number} n */
 export async function planEpic(P, n) {
   const t = P.ticketNow(n);
   if (!t) return;

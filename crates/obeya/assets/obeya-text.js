@@ -1,11 +1,11 @@
 // Obeya's short wording: stage names, ages, a chat's title and kind. Pure.
 
 /** The stages in order, with the names Tasks gives them. */
-export const STAGES = [["queue", "Queued"], ["plan", "Planning"], ["build", "Running"], ["review", "In review"], ["stop", "Stopped"], ["ship", "Merged"]];
+export const STAGES = [["queue", "Queued"], ["plan", "Blueprint"], ["build", "Running"], ["review", "In review"], ["stop", "Stopped"], ["ship", "Merged"]];
 /** A stage as a status change names it. @type {Record<string, string>} */
-export const CHANGE = { queue: "In line", plan: "Planning", build: "Production", review: "Review", stop: "Paused", ship: "Shipped" };
+export const CHANGE = { queue: "In line", plan: "Blueprint", build: "Production", review: "Review", stop: "Paused", ship: "Shipped" };
 /** @type {Record<string, string>} */
-const WORDS = { ship: "finished", build: "in progress", plan: "being planned", queue: "waiting its turn", review: "being reviewed", stop: "paused" };
+const WORDS = { ship: "finished", build: "in progress", plan: "being blueprinted", queue: "waiting its turn", review: "being reviewed", stop: "paused" };
 
 /** What shows in place of tickets and releases industry cannot give now. */
 export const DOWN = "Cannot read the factory now.";
@@ -110,7 +110,7 @@ export function repoName(url) {
 export const PATCHES_ONLY = "The current release takes bugs and chores only.";
 
 /**
- * Why tickets of an epic are left out of its plan, as one sentence's words
+ * Why tickets of an epic are left out of its blueprint, as one sentence's words
  * ("1 is already further along and 2 are finished"), or "" for none.
  * @param {{ further: number, finished: number, held: number, frozen: number, unread: number }} c
  */
@@ -122,7 +122,7 @@ export function leftOut(c) {
 }
 
 /**
- * An epic's Ask for a plan (D9): its tickets not started, in the epic's
+ * An epic's Ask for a blueprint (D9): its tickets not started, in the epic's
  * order, and why the others are left out. Not started is in line, not
  * frozen, not held and not finished. A ticket that cannot be read is left
  * out and said so, never guessed. `why` says why there is nothing to ask.
@@ -144,15 +144,15 @@ export function planOf(epic, of) {
   }
   const left = leftOut(c);
   return { parts, left, why: parts.length ? null : !all.length ? "Epic #" + epic.n + " has no tickets yet."
-    : "No ticket of epic #" + epic.n + " waits for a plan" + (left ? ": " + left : "") + "." };
+    : "No ticket of epic #" + epic.n + " waits for a blueprint" + (left ? ": " + left : "") + "." };
 }
 
 /**
- * What an epic's Ask for a plan says once sent: how many were asked, why
+ * What an epic's Ask for a blueprint says once sent: how many were asked, why
  * the others were left out, and each that industry refused, in its words.
  * @param {number} n the epic @param {number} asked @param {string} left leftOut's words @param {{ n: number, why: string }[]} refused
  */
 export function planSaid(n, asked, left, refused) {
-  return [asked ? "Asked for a plan for " + asked + (asked === 1 ? " ticket" : " tickets") + " of epic #" + n + "." : "No plan was asked for on epic #" + n + ".",
+  return [asked ? "Asked for a blueprint for " + asked + (asked === 1 ? " ticket" : " tickets") + " of epic #" + n + "." : "No blueprint was asked for on epic #" + n + ".",
     left ? left + "." : "", ...refused.map((r) => "#" + r.n + " was refused: " + r.why)].filter(Boolean).join(" ");
 }

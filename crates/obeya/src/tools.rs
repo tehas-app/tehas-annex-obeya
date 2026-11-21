@@ -130,7 +130,7 @@ pub fn schemas() -> Vec<Value> {
         ),
         function(
             "read_progress",
-            "Read where the work on a ticket being planned or built stands, and an estimate of how long it takes yet.",
+            "Read where the work on a ticket being blueprinted or built stands, and an estimate of how long it takes yet.",
             object(json!({"number": {"type": "integer"}}), &["number"]),
         ),
         function(
@@ -438,7 +438,7 @@ async fn propose_press(ctx: &Ctx<'_>, left: &mut Left, args: &Value) -> Value {
     };
     if t.frozen && decide::frozen_refuses(kind) {
         return refused(
-            "the ticket is frozen while it or its epic is being planned or built, so it is not held",
+            "the ticket is frozen while it or its epic is being blueprinted or built, so it is not held",
         );
     }
     // D5: the person may move frozen work, but the helper does not offer to.
@@ -638,7 +638,7 @@ async fn propose_change(ctx: &Ctx<'_>, left: &mut Left, args: &Value) -> Value {
     json!({"proposed": true, "say": decide::CHANGE_ENDS_GO_AHEAD})
 }
 
-/// Where the work on a ticket being planned or built stands, with the
+/// Where the work on a ticket being blueprinted or built stands, with the
 /// estimate (D6): read from its view, and the factory's finished tickets.
 async fn read_progress(ctx: &Ctx<'_>, args: &Value) -> Value {
     let Some(n) = number(args) else {
@@ -648,7 +648,7 @@ async fn read_progress(ctx: &Ctx<'_>, args: &Value) -> Value {
         return refused("that ticket is not one of the factory's open tickets");
     };
     if !decide::own_frozen(&t.kind) {
-        return refused("the ticket is not being planned or built now");
+        return refused("the ticket is not being blueprinted or built now");
     }
     let Some(session) = &ctx.session else {
         return refused("the factory's records cannot be reached just now");

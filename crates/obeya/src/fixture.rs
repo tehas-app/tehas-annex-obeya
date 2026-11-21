@@ -378,7 +378,7 @@ impl State {
             [
                 ("proto", "Prototype"),
                 ("line", "In line"),
-                ("plan", "Planning"),
+                ("plan", "Blueprint"),
                 ("prod", "Production"),
                 ("review", "Review"),
                 ("ship", "Shipped"),
@@ -403,7 +403,7 @@ impl State {
                 return json!({
                     "stages": stages(["skip", "done", "now", "todo", "todo", "todo"], ["none", "", "turn 2", "", "", ""]),
                     "detail": {"at": 2, "tone": "plan", "ask": false, "ticks": null, "rows": [
-                        [{"kind": "what", "text": "Drafting the plan"}, {"kind": "value", "pre": "turn ", "value": "2", "post": ""}, {"kind": "since", "pre": "this turn ", "at": now - 720}],
+                        [{"kind": "what", "text": "Drawing the blueprint"}, {"kind": "value", "pre": "turn ", "value": "2", "post": ""}, {"kind": "since", "pre": "this turn ", "at": now - 720}],
                     ]},
                 });
             }
@@ -415,7 +415,7 @@ impl State {
                     "stages": stages(["skip", "done", "done", "done", "done", "done"], ["none", "", "", "", "merged", ""]),
                     "detail": {"at": 5, "tone": "ship", "ask": false, "ticks": null, "rows": [
                         [{"kind": "what", "text": "Shipped"}],
-                        [{"kind": "took", "pre": "planning ", "seconds": plan}, {"kind": "took", "pre": "production ", "seconds": prod}],
+                        [{"kind": "took", "pre": "blueprint ", "seconds": plan}, {"kind": "took", "pre": "production ", "seconds": prod}],
                     ]},
                 });
             }
@@ -425,7 +425,7 @@ impl State {
         json!({
             "stages": [
                 stage("proto", "Prototype", "skip", "none"), stage("line", "In line", "done", ""),
-                stage("plan", "Planning", "done", ""), stage("prod", "Production", "done", ""),
+                stage("plan", "Blueprint", "done", ""), stage("prod", "Production", "done", ""),
                 stage("review", "Review", "wait", "waits on a person"), stage("ship", "Shipped", "todo", ""),
             ],
             "detail": {"at": 4, "tone": "review", "ask": true, "ticks": null, "rows": [
@@ -1858,7 +1858,10 @@ impl FixtureModel {
         // where it stands and a change asked for is kept for later (D6).
         let ticket_chat = !wizard && !system.contains("This chat is about epic #");
         if ticket_chat && let Some(n) = about {
-            if system.contains(" It is frozen while it is being") {
+            // Its own work: being built, or its blueprint drawn; not its epic's.
+            if system.contains(" It is frozen while it is being")
+                || system.contains(" It is frozen while its blueprint")
+            {
                 if decide::asks(u) {
                     return done(
                         String::new(),

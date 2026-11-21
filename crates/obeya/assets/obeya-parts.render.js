@@ -149,7 +149,7 @@ export const line = (stages) => html`<div class="obeya-line">${stages.map((x) =>
 
 /** The band a frozen ticket shows (D6). @param {number} n @param {string} word "planned", "built" or "epic" @param {string} where where to ask */
 export const frozen = (n, word, where) =>
-  html`<div class="obeya-frozen">${icon(ICON.snow)}<p><b>${"#" + n + " is frozen while " + (word === "epic" ? "its epic is being worked on." : "it is being " + word + ".")}</b>${" It cannot be paused or held until the work is done. Ask " + where + " how it is going; a change you ask for is kept and answered when the work is done."}</p>${word === "epic" ? null : html`<button class="obeya-btn obeya-session-btn" type="button"
+  html`<div class="obeya-frozen">${icon(ICON.snow)}<p><b>${"#" + n + " is frozen while " + (word === "epic" ? "its epic is being worked on." : word === "planned" ? "its blueprint is drawn." : "it is being " + word + ".")}</b>${" It cannot be paused or held until the work is done. Ask " + where + " how it is going; a change you ask for is kept and answered when the work is done."}</p>${word === "epic" ? null : html`<button class="obeya-btn obeya-session-btn" type="button"
     onClick=${press(() => document.dispatchEvent(new CustomEvent("obeya-session:open", { detail: { n } })))}>View session</button>`}</div>`;
 
 /**

@@ -32,7 +32,7 @@ export function progress(s, v) {
 }
 
 /** @type {Record<string, string>} */
-const PRESS = { retry: "Try again", start: "Approve", top: "Move to the front", hold: "Hold", release: "Lift the hold", plan: "Ask for a plan", refine: "Refine" };
+const PRESS = { retry: "Try again", start: "Approve", top: "Move to the front", hold: "Hold", release: "Lift the hold", plan: "Ask for a blueprint", refine: "Refine" };
 /** The presses the frozen rule rules out (A13, D5): a hold and its lifting. Moves stay the person's; the others are industry's call alone, by its own enabled flag. */
 const FROZEN = ["hold", "release"];
 
@@ -73,7 +73,7 @@ const releaseChoices = (s) => ((s.releases || {}).slots || []).filter((/** @type
 
 /**
  * An epic's own presses, as its head on Milestones has them: its release,
- * the front of that release, and Prioritize; and Ask for a plan, for each
+ * the front of that release, and Prioritize; and Ask for a blueprint, for each
  * of its tickets not started (D9). An epic being worked on moves where it
  * is. Its release is never current, which takes patches only, unless it
  * is there already (D8). None for an epic in no release.

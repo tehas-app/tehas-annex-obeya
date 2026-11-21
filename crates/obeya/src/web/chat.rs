@@ -1350,7 +1350,7 @@ pub(super) async fn upstream(app: &Arc<App>, factory: &str, login: &str) {
 }
 
 /// What the helper says once a draft is filed: where the tickets are, and
-/// a plan to ask for.
+/// a blueprint to ask for.
 pub(super) fn filed(
     app: &Arc<App>,
     login: &str,
@@ -1393,7 +1393,7 @@ pub(super) fn filed(
             &factory2,
             &cid2,
             &where_,
-            vec![("Ask for a plan", plan)],
+            vec![("Ask for a blueprint", plan)],
             true,
         );
         false

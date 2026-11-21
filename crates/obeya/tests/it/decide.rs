@@ -559,7 +559,7 @@ fn names_are_listed_as_a_sentence_lists_them() {
 
 #[test]
 fn a_frozen_part_says_its_epic_is_being_worked_on() {
-    assert_eq!(decide::frozen_while("planning"), "it is being planned");
+    assert_eq!(decide::frozen_while("planning"), "its blueprint is drawn");
     assert_eq!(decide::frozen_while("running"), "it is being built");
     assert_eq!(decide::frozen_while("refreshing"), "it is being built");
     assert_eq!(
@@ -630,7 +630,7 @@ fn filing_says_what_was_filed_and_where_as_the_prototype() {
     };
     assert_eq!(one.note("alice"), "@alice filed #442");
     assert_eq!(one.first(), 442);
-    assert!(one.said().contains("The next step is a plan"));
+    assert!(one.said().contains("The next step is a blueprint"));
     assert!(
         one.place("backlog", "0.11 Kirkas Kettu", None)
             .contains("in the backlog, **0.11 Kirkas Kettu**")
@@ -672,7 +672,7 @@ fn filing_says_what_was_filed_and_where_as_the_prototype() {
     );
     assert_eq!(
         joined.said(),
-        "Filed as **#42** and **#43**. They are taken in order. Ask for a plan?"
+        "Filed as **#42** and **#43**. They are taken in order. Ask for a blueprint?"
     );
     assert_eq!(
         joined.place("next", "0.11", Some("Search")),
@@ -691,7 +691,7 @@ fn filing_says_what_was_filed_and_where_as_the_prototype() {
     );
     assert_eq!(
         one.said(),
-        "Filed as **#42**. The next step is a plan. Ask for one?"
+        "Filed as **#42**. The next step is a blueprint. Ask for one?"
     );
     assert_eq!(
         one.place("next", "0.11", Some("Search")),
@@ -791,7 +791,7 @@ fn a_frozen_tickets_text_says_why_it_stays() {
     );
     assert_eq!(
         decide::text_frozen(429, "planning"),
-        "#429 is frozen while it is being planned, so its text stays as it is until that ends."
+        "#429 is frozen while its blueprint is drawn, so its text stays as it is until that ends."
     );
     assert_eq!(
         decide::text_frozen(428, "queued"),
@@ -1046,7 +1046,8 @@ fn where_the_work_stands_is_read_never_guessed() {
     let p = decide::progress_facts(&plan);
     assert_eq!((p.turn, p.step), (Some(2), None));
     assert!(
-        decide::progress_said(429, "planning", &p).starts_with("#429 is being planned, on turn 2.")
+        decide::progress_said(429, "planning", &p)
+            .starts_with("#429's blueprint is being drawn, on turn 2.")
     );
     assert_eq!(
         decide::progress_facts(&json!({"progress": null})),
@@ -1080,6 +1081,10 @@ fn a_kept_line_says_it_is_answered_when_the_work_is_done() {
     assert_eq!(
         decide::kept_said(440, "running"),
         "Kept. #440 is being built, so its work cannot be paused or changed now. This is answered when the work is done."
+    );
+    assert_eq!(
+        decide::kept_said(429, "planning"),
+        "Kept. #429's blueprint is being drawn, so its work cannot be paused or changed now. This is answered when the work is done."
     );
     assert_eq!(
         decide::kept_said(428, "queued"),

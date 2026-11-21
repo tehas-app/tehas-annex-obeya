@@ -441,7 +441,7 @@ test("an epic never goes into the current release; a ticket on its own does (D8)
   assert.equal(refuses(inCur, "e421", "current"), false);
 });
 
-test("an epic's Ask for a plan: its tickets not started, and why the others are left out (D9)", () => {
+test("an epic's Ask for a blueprint: its tickets not started, and why the others are left out (D9)", () => {
   const of = (/** @type {any[]} */ ts) => (/** @type {number} */ k) => ts.find((t) => t.n === k) || null;
   const parts = [T(1, "a", "queue"), T(2, "b", "queue", { hold: { reason: "x" } }), T(3, "c", "queue", { frozen: true }), T(4, "d", "build"), T(5, "e", "ship"), T(6, "f", "ship"), T(7, "g", "queue")];
   const p = planOf({ n: 9, parts: [7, 1, 2, 3, 4, 5, 6, 8] }, of(parts));
@@ -449,16 +449,16 @@ test("an epic's Ask for a plan: its tickets not started, and why the others are 
   assert.equal(p.left, "1 is already further along, 2 are finished, 1 is on hold and 1 is not readable now");
   // A part the list does not hold is left out and said so, never guessed.
   assert.equal(planOf({ n: 9, parts: [1, 8, 7] }, of(parts)).left, "1 is not readable now");
-  assert.equal(planOf({ n: 9, parts: [8] }, of(parts)).why, "No ticket of epic #9 waits for a plan: 1 is not readable now.");
+  assert.equal(planOf({ n: 9, parts: [8] }, of(parts)).why, "No ticket of epic #9 waits for a blueprint: 1 is not readable now.");
   assert.equal(p.why, null);
-  assert.equal(planSaid(9, 2, p.left, []), "Asked for a plan for 2 tickets of epic #9. " + p.left + ".");
-  assert.equal(planSaid(9, 1, "", [{ n: 7, why: "It is held. Release it first." }]), "Asked for a plan for 1 ticket of epic #9. #7 was refused: It is held. Release it first.");
-  assert.equal(planSaid(9, 0, "", [{ n: 7, why: "No." }]), "No plan was asked for on epic #9. #7 was refused: No.");
-  assert.equal(planOf({ n: 9, parts: [4, 5] }, of(parts)).why, "No ticket of epic #9 waits for a plan: 1 is already further along and 1 is finished.");
+  assert.equal(planSaid(9, 2, p.left, []), "Asked for a blueprint for 2 tickets of epic #9. " + p.left + ".");
+  assert.equal(planSaid(9, 1, "", [{ n: 7, why: "It is held. Release it first." }]), "Asked for a blueprint for 1 ticket of epic #9. #7 was refused: It is held. Release it first.");
+  assert.equal(planSaid(9, 0, "", [{ n: 7, why: "No." }]), "No blueprint was asked for on epic #9. #7 was refused: No.");
+  assert.equal(planOf({ n: 9, parts: [4, 5] }, of(parts)).why, "No ticket of epic #9 waits for a blueprint: 1 is already further along and 1 is finished.");
   assert.equal(planOf({ n: 9, parts: [] }, of(parts)).why, "Epic #9 has no tickets yet.");
   // Under the box: off with its reason when nothing qualifies, busy while it asks.
   const epic = (more = {}) => state({ cur: { cid: "dk4m6de2h", n: 421, chat: C("dk4m6de2h", "Dark mode", "epic", 421), lines: [], missing: false, loading: false, found: null }, ...more });
-  assert.deepEqual(presses(epic()).plan, { parts: [], left: "2 are already further along", why: "No ticket of epic #421 waits for a plan: 2 are already further along.", busy: false });
+  assert.deepEqual(presses(epic()).plan, { parts: [], left: "2 are already further along", why: "No ticket of epic #421 waits for a blueprint: 2 are already further along.", busy: false });
   const queued = tickets.map((t) => (t.n === 424 ? { ...t, stage: "queue", frozen: false } : t));
   assert.deepEqual([presses(epic({ tickets: queued, busy: { "epicplan:421": true } })).plan.parts, presses(epic({ tickets: queued, busy: { "epicplan:421": true } })).plan.busy], [[424], true]);
 });
