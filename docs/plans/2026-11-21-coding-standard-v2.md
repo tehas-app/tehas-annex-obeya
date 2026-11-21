@@ -1,7 +1,7 @@
 # Handover: Obeya to coding standard v2, for v1.0.0
 
-Date: 2026-11-21. Status: ready to start. Start a session on this work
-here, not in `docs/handover.md`.
+Date: 2026-11-21. Status: waiting for v0.6.3 ("Before the fork"). Start
+a session on this work here, not in `docs/handover.md`.
 
 The owner's direction (2026-11-21): tehas-obeya is the first codebase of
 the tehas system to move to **coding standard v2**, the architecture
@@ -19,19 +19,37 @@ The aim is a more resilient architecture, **not a new code style**. The
 style in `AGENTS.md` stays as it is. Keep it light: no rules on function
 length or naming, no rewrite.
 
+## Before the fork
+
+The owner's call (2026-11-21): the open work lands first, then a
+release, and the branch forks from that release.
+
+1. **Merge #38** (answers-debug: answers tick, replies, pending presses,
+   the experimental debug output) into main. It fixes #33 and #34.
+2. **Merge #24** (rooms: shared chats) into main. Its base is
+   `design/round-4`, not main, and it conflicts today: retarget it to
+   main, bring it up to date and resolve the conflicts in its own branch,
+   and let it pass every check before it merges.
+3. **Wait for Obeya v0.6.3.** The release that carries both is the
+   owner's to tag (AGENTS rule 7, `docs/releasing.md`). Do not fork
+   before the tag `v0.6.3` exists.
+
 ## How the work runs
 
-1. **Fork.** Create `refactor/coding-standard-v2` from the latest
-   `origin/main` and push it. Write the fork commit in the log at the end
-   of this file.
+1. **Fork.** Create `refactor/coding-standard-v2` from the commit tagged
+   `v0.6.3` and push it. Write the fork commit in the log at the end of
+   this file. The counts in `architecture.toml` were taken at f9df0c64:
+   run `python3 -I scripts/architecture.py --force` on the fork first
+   and, if #38 or #24 moved a count, set the new numbers in the first
+   pull request into the branch, each raised `max` with a `why` naming
+   the pull request.
 2. **Work in pull requests into the branch.** Each step below is one or
    more pull requests whose base is `refactor/coding-standard-v2`, each
    small, behaviour-keeping and green on its own. CI runs on them as on
    any pull request (`check.yml` runs for every base). Merge them into
    the branch as they pass (squash is fine there).
-3. **New work stays off Obeya meanwhile** (the owner, 2026-11-21). Open
-   pull requests wait: #38 (answers-debug) and #24 (group chats), and the
-   issues #33 and #34. Nothing new is started on main.
+3. **New work stays off Obeya meanwhile** (the owner, 2026-11-21), from
+   the fork until the branch merges. Nothing new is started on main.
 4. **Port what lands on main.** If anything does reach main (a fix the
    owner lets through, a tehas vendor pull), merge `origin/main` into the
    branch in a pull request of its own, "Port main @ <sha>", as soon as it
@@ -284,8 +302,7 @@ the owner's tag.
 
 - `serve --fixture` in the released binary (before O7).
 - The crate cut of O7, once O6 shows the modules.
-- What happens to #38 and #24 during the freeze: wait and be rebased on
-  the result, or merge first and be ported. Default: they wait.
+- The tag v0.6.3, which starts the work.
 
 ## Log
 
@@ -295,3 +312,4 @@ of main, each grade.
 | Date | What | Commit or PR |
 | --- | --- | --- |
 | 2026-11-21 | Plan written; architecture test on main, Obeya at `v1` | #37, 8bc5f6d7 |
+| 2026-11-21 | The owner: merge #38 and #24 first, fork from v0.6.3 | |
