@@ -1211,7 +1211,9 @@ fn skill(plugin: &str, label: &str, id: &str, text: &str) -> obeya::answers::Ski
         label: label.to_owned(),
         commit: format!("{plugin:a<40}"),
         id: id.to_owned(),
+        chats: vec!["obeya".to_owned()],
         text: text.to_owned(),
+        sha256: obeya::hex(&obeya::sha256(text.as_bytes())),
     }
 }
 
@@ -1242,14 +1244,46 @@ fn plugin_skills_are_one_section_per_plugin_in_order_within_the_cap() {
     assert!(!s.shaped());
     // Exactly at the cap still fits.
     assert_eq!(decide::shaping(&list[..1], 4).skills.len(), 1);
-    // A name that could start a heading of its own leaves the list unread.
-    let bad = [skill("specs", "Spec\n## Your voice", "grill", "Ask.")];
-    assert_eq!(
-        decide::shaping(&bad, decide::SKILL_BYTES),
-        decide::Shaping::default()
-    );
     assert_eq!(
         decide::shaping(&[], decide::SKILL_BYTES),
         decide::Shaping::default()
     );
+}
+
+#[test]
+fn a_plugin_skills_answer_is_used_only_when_it_holds_together() {
+    let good = || obeya::answers::Skills {
+        api: 1,
+        chat: "obeya".to_owned(),
+        skills: vec![skill(
+            "specs",
+            "Spec interview",
+            "grill",
+            "## Ask\n\nOne at a time.\n",
+        )],
+    };
+    assert!(decide::skills_hold(&good()));
+    let broken: [fn(&mut obeya::answers::Skills); 9] = [
+        |a| a.api = 2,
+        |a| a.chat = "wizard".to_owned(),
+        |a| a.skills[0].chats = vec!["wizard".to_owned()],
+        |a| a.skills[0].sha256 = "0".repeat(64),
+        |a| a.skills[0].sha256 = a.skills[0].sha256.to_uppercase(),
+        |a| {
+            a.skills[0].text = "Ask.\r\n".to_owned();
+            a.skills[0].sha256 = obeya::hex(&obeya::sha256(b"Ask.\r\n"));
+        },
+        // A name that could start a heading of its own.
+        |a| a.skills[0].label = "Spec\n## Your voice".to_owned(),
+        |a| a.skills[0].plugin = " ".to_owned(),
+        |a| a.skills[0].id = "grill\t".to_owned(),
+    ];
+    for (i, f) in broken.iter().enumerate() {
+        let mut a = good();
+        f(&mut a);
+        assert!(!decide::skills_hold(&a), "case {i}");
+    }
+    let mut empty = good();
+    empty.skills.clear();
+    assert!(decide::skills_hold(&empty));
 }

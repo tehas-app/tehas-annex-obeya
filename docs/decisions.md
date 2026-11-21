@@ -935,13 +935,17 @@ as not found, and the dialog says the ticket is not open here.
   part, 2026-11-21. A plugin skill is instruction text the factory's
   people granted. At each turn's start Obeya asks industry for them as the
   person (`GET /obeya/f/<f>/skills`), sending nothing more than every call
-  sends; a 503, a slow or an unreadable answer means none, in one log
-  line, and the turn runs. They go into the helper's instructions after
+  sends. The answer is used only when it holds together: API 1, for
+  Obeya's chat, each skill granted for it, its sha256 its text's, and no
+  control character but a newline. Otherwise, and on a 503 or a slow
+  answer, there are none, in one log line, and the turn runs; an industry
+  without the route (404) has none, quietly. They go into the helper's instructions after
   Obeya's own rules, which come first, and before the chat's data: one
   section per plugin, headed with its label, its name and its pin, at most
   8192 bytes of skill text, the first skill that does not fit leaving the
-  rest out whole. A turn whose instructions hold one is shaped. Every way
-  its text leaves the chat:
+  rest out whole. A turn whose instructions hold one is shaped, and so is
+  every later turn of a chat whose lines or draft a plugin shaped, even
+  when its skills cannot be read. Every way its text leaves the chat:
   - The draft (`draft_ticket`): its card's head says "Shaped with
     <label>", with the whole text as before. The kept draft records each
     skill as `<plugin>@<commit>:<id>` and the labels. Its ticket view shows
@@ -956,7 +960,8 @@ as not found, and the dialog says the ticket is not open here.
     refused. The helper is told why, and the person gets no button; the
     actions under the box still hold and answer.
   - The helper's answer: its links are shown as the text written, never
-    live, in the chat and on its draft.
+    live, in the chat and on its draft. A choice it offered is shaped too
+    once the person presses it.
   - The logbook: a chat added to the ticket's logbook leaves a shaped
     answer out, with one line saying it stays in the chat.
   - Moves, the other presses and the plan carry no words, and choices,

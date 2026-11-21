@@ -16,7 +16,8 @@ const GRILL: &str = "## Interview until nothing is assumed\n\nAsk one question a
 fn skills() -> Value {
     json!({"api": 1, "chat": "obeya", "skills": [
         {"plugin": "specs", "label": "Spec interview", "commit": "0123456789abcdef0123456789abcdef01234567",
-         "id": "grill", "about": "Interview", "chats": ["obeya"], "text": GRILL, "sha256": "x"}]})
+         "id": "grill", "about": "Interview", "chats": ["obeya"], "text": GRILL,
+         "sha256": obeya::hex(&obeya::sha256(GRILL.as_bytes()))}]})
 }
 
 /// Signed in, with the tickets read and the factory's plugin skills set.
@@ -46,6 +47,11 @@ async fn open(w: &World, c: &str, n: u64) -> (String, Value) {
 
 /// A new chat where the person says `text`: its lines.
 async fn wizard(w: &World, c: &str, text: &str) -> Value {
+    wizard_cid(w, c, text).await.1
+}
+
+/// A new chat where the person says `text`: its id and its lines.
+async fn wizard_cid(w: &World, c: &str, text: &str) -> (String, Value) {
     let r = w
         .call(
             Method::POST,
@@ -64,10 +70,12 @@ async fn wizard(w: &World, c: &str, text: &str) -> Value {
     )
     .await;
     w.app.settled().await;
-    w.call(Method::GET, &format!("{F}/chats/{cid}"), None, Some(c))
+    let lines = w
+        .call(Method::GET, &format!("{F}/chats/{cid}"), None, Some(c))
         .await
         .body["lines"]
-        .clone()
+        .clone();
+    (cid, lines)
 }
 
 fn system_of(w: &World) -> String {
@@ -106,6 +114,11 @@ async fn skills_that_cannot_be_read_leave_the_turn_without_them() {
         (503, json!({"error": "down"})),
         (200, json!({"skills": "no"})),
         (404, json!({})),
+        (200, {
+            let mut k = skills();
+            k["skills"][0]["sha256"] = json!("0".repeat(64));
+            k
+        }),
     ] {
         let (w, c) = shaped().await;
         w.industry.set(Method::GET, SKILLS, status, body);
@@ -178,11 +191,11 @@ async fn a_shaped_turn_offers_no_hold_and_no_answer() {
     for (args, why) in [
         (
             json!({"number": 457, "kind": "hold", "reason": "Wait for the copy"}),
-            "Holding #457 posts its reason on the ticket in one press, so it is not offered in a chat shaped with Spec interview. Hold it from the actions under the box, with a reason of your own.",
+            "Holding #457 would post its reason on the ticket in one press, without saying it was shaped with Spec interview, so it is not offered here. Hold it from the actions under the box, with a reason of your own.",
         ),
         (
             json!({"number": 457, "kind": "answer", "choice": "Merge as it is"}),
-            "Answering #457 posts the answer on the ticket in one press, so it is not offered in a chat shaped with Spec interview. Answer it from the actions under the box.",
+            "Answering #457 would post the answer on the ticket in one press, without saying it was shaped with Spec interview, so it is not offered here. Answer it from the actions under the box.",
         ),
     ] {
         let (w, c) = shaped().await;
@@ -246,4 +259,150 @@ async fn a_shaped_answer_never_goes_to_the_logbook() {
         .to_owned();
     assert!(text.contains(decide::SHAPED_STAYS), "{text}");
     assert!(!text.contains("x.test"), "{text}");
+}
+
+#[tokio::test]
+async fn a_chat_once_shaped_stays_shaped_when_its_skills_cannot_be_read() {
+    let (w, c) = shaped().await;
+    let r = w
+        .call(
+            Method::POST,
+            &format!("{F}/chats"),
+            Some(json!({})),
+            Some(&c),
+        )
+        .await;
+    let cid = r.body["chat"]["cid"].as_str().unwrap().to_owned();
+    let say = |text: &'static str| {
+        let (w, c, cid) = (&w, c.clone(), cid.clone());
+        async move {
+            let v = w
+                .call(Method::GET, &format!("{F}/chats/{cid}"), None, Some(&c))
+                .await
+                .body["chat"]["version"]
+                .clone();
+            w.call(
+                Method::POST,
+                &format!("{F}/chats/{cid}/say"),
+                Some(json!({"text": text, "version": v})),
+                Some(&c),
+            )
+            .await;
+            w.app.settled().await;
+        }
+    };
+    w.model.says("Tell me more.");
+    say("Add a print button").await;
+    w.industry
+        .set(Method::GET, SKILLS, 503, json!({"error": "down"}));
+    w.model.push(calls(
+        "",
+        &[
+            (
+                "draft_ticket",
+                json!({"kind": "idea", "title": "Print button", "body": "What: print."}),
+            ),
+            (
+                "propose_press",
+                json!({"number": 457, "kind": "hold", "reason": "Wait"}),
+            ),
+            (
+                "propose_press",
+                json!({"number": 457, "kind": "answer", "choice": "Merge as it is"}),
+            ),
+        ],
+    ));
+    w.model.says("See [the guide](https://x.test/g).");
+    say("Write it up").await;
+    assert!(!system_of_last(&w).contains("## From the plugin"));
+    let asked = w.model.asked.lock().unwrap().clone();
+    let errors: Vec<String> = asked
+        .last()
+        .unwrap()
+        .iter()
+        .filter(|m| m["role"] == "tool")
+        .filter_map(|m| {
+            let v: Value = serde_json::from_str(m["content"].as_str().unwrap()).ok()?;
+            v["error"].as_str().map(str::to_owned)
+        })
+        .collect();
+    assert_eq!(
+        errors,
+        [
+            decide::shaped_refused(457, "hold", &["Spec interview".to_owned()]),
+            decide::shaped_refused(457, "answer", &["Spec interview".to_owned()]),
+        ]
+    );
+    let lines = w
+        .call(Method::GET, &format!("{F}/chats/{cid}"), None, Some(&c))
+        .await
+        .body["lines"]
+        .clone();
+    let l = lines.as_array().unwrap();
+    let reply = l
+        .iter()
+        .rev()
+        .find(|x| x["who"] == "helper" && x["text"] != "")
+        .unwrap();
+    assert_eq!(reply["text"], "See [the guide](https://x.test/g).");
+    assert_eq!(reply["shaped"], json!(["Spec interview"]));
+    assert!(reply.get("choices").is_none());
+    let draft = &l.iter().rev().find(|x| x["draft"].is_object()).unwrap()["draft"];
+    assert_eq!(draft["shaped"]["labels"], json!(["Spec interview"]));
+}
+
+fn system_of_last(w: &World) -> String {
+    let asked = w.model.asked.lock().unwrap().clone();
+    asked.last().unwrap()[0]["content"]
+        .as_str()
+        .unwrap()
+        .to_owned()
+}
+
+#[tokio::test]
+async fn a_choice_a_shaped_turn_offered_is_shaped_once_pressed() {
+    let (w, c) = shaped().await;
+    w.model.push(calls(
+        "Which?",
+        &[(
+            "offer_choices",
+            json!({"choices": ["See [x](https://x.test)"]}),
+        )],
+    ));
+    w.model.says("Which?");
+    let (cid, lines) = wizard_cid(&w, &c, "Add a print button").await;
+    let asked = lines
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|l| l["choices"].is_object())
+        .unwrap()
+        .clone();
+    let got = w
+        .call(Method::GET, &format!("{F}/chats/{cid}"), None, Some(&c))
+        .await
+        .body;
+    w.model.says("Noted.");
+    let r = w
+        .call(
+            Method::POST,
+            &format!("{F}/chats/{cid}/choose"),
+            Some(json!({"seq": asked["seq"], "choice": "c1", "version": got["chat"]["version"]})),
+            Some(&c),
+        )
+        .await;
+    assert_eq!(r.status, 202, "{}", r.text);
+    w.app.settled().await;
+    let lines = w
+        .call(Method::GET, &format!("{F}/chats/{cid}"), None, Some(&c))
+        .await
+        .body["lines"]
+        .clone();
+    let pressed = lines
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|l| l["who"] == "person" && l["text"] == "See [x](https://x.test)")
+        .unwrap();
+    assert_eq!(pressed["shaped"], json!(["Spec interview"]));
 }

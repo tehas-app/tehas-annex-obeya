@@ -601,6 +601,8 @@ pub struct RefillHint {
 /// for Obeya's chat, in order. An empty list for a factory without plugins.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct Skills {
+    pub api: u64,
+    pub chat: String,
     pub skills: Vec<Skill>,
 }
 
@@ -611,5 +613,7 @@ pub struct Skill {
     pub label: String,
     pub commit: String,
     pub id: String,
+    pub chats: Vec<String>,
     pub text: String,
+    pub sha256: String,
 }

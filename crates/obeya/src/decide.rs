@@ -1730,25 +1730,44 @@ impl Shaping {
         !self.labels.is_empty()
     }
 
+    /// Adds the labels an earlier turn of the chat was shaped with: a chat
+    /// once shaped stays shaped, even when this turn's skills cannot be read.
+    pub fn keep(&mut self, earlier: impl IntoIterator<Item = String>) {
+        for l in earlier {
+            if !self.labels.contains(&l) {
+                self.labels.push(l);
+            }
+        }
+    }
+
     /// What a kept draft records of it.
     pub fn json(&self) -> Value {
         json!({"skills": self.skills, "labels": self.labels})
     }
 }
 
+/// Whether industry's answer of plugin skills holds together, so it may be
+/// used: API 1, for Obeya's chat, each skill granted for it, its text as its
+/// sha256 says and with no control character but a newline, and its names
+/// not empty and with none at all, so none starts a heading of its own.
+pub fn skills_hold(a: &crate::answers::Skills) -> bool {
+    let name = |s: &str| !s.trim().is_empty() && !s.chars().any(char::is_control);
+    a.api == 1
+        && a.chat == "obeya"
+        && a.skills.iter().all(|s| {
+            s.chats.iter().any(|c| c == "obeya")
+                && s.sha256 == crate::hex(&crate::sha256(s.text.as_bytes()))
+                && !s.text.chars().any(|c| c.is_control() && c != '\n')
+                && [&s.plugin, &s.label, &s.commit, &s.id]
+                    .iter()
+                    .all(|x| name(x))
+        })
+}
+
 /// The section for `skills`, with at most `cap` bytes of their text: taken
 /// in order while they fit, so the first that does not ends the list and no
-/// skill is cut. A skill whose names do not read (empty, or with a control
-/// character, which could start a heading of its own) leaves the whole list
-/// unread, so the turn has none.
+/// skill is cut.
 pub fn shaping(skills: &[crate::answers::Skill], cap: usize) -> Shaping {
-    let bad = |s: &str| s.trim().is_empty() || s.chars().any(char::is_control);
-    if skills
-        .iter()
-        .any(|s| bad(&s.plugin) || bad(&s.label) || bad(&s.commit) || bad(&s.id))
-    {
-        return Shaping::default();
-    }
     let mut taken = Vec::new();
     let mut used = 0;
     for s in skills {
@@ -1788,18 +1807,18 @@ pub fn shaping(skills: &[crate::answers::Skill], cap: usize) -> Shaping {
 /// What the logbook says in place of an answer a plugin shaped.
 pub const SHAPED_STAYS: &str = "(An answer shaped by a plugin stays in the chat.)";
 
-/// Why a press that posts words on ticket `n` in one press, with no whole
-/// view of them first (a hold's reason, an answer), is not offered in a
-/// turn shaped with `labels`.
+/// Why a press that posts words on ticket `n` (a hold's reason, an answer)
+/// is not offered in a turn shaped with `labels`: it posts them in one
+/// press, with no label to say what shaped them.
 pub fn shaped_refused(n: u64, kind: &str, labels: &[String]) -> String {
     let with = labels.join(", ");
     if kind == "hold" {
         format!(
-            "Holding #{n} posts its reason on the ticket in one press, so it is not offered in a chat shaped with {with}. Hold it from the actions under the box, with a reason of your own."
+            "Holding #{n} would post its reason on the ticket in one press, without saying it was shaped with {with}, so it is not offered here. Hold it from the actions under the box, with a reason of your own."
         )
     } else {
         format!(
-            "Answering #{n} posts the answer on the ticket in one press, so it is not offered in a chat shaped with {with}. Answer it from the actions under the box."
+            "Answering #{n} would post the answer on the ticket in one press, without saying it was shaped with {with}, so it is not offered here. Answer it from the actions under the box."
         )
     }
 }

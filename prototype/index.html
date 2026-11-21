@@ -1496,6 +1496,11 @@ const FIRST_SIGN_IN = new URLSearchParams(location.search).get("sample") === "fi
 // shows its whole text and says it was shaped; a hold's reason, posted in one
 // press, is not offered; a link in its answer is shown as the text written.
 const SHAPED = new URLSearchParams(location.search).get("sample") === "plugin" ? "Shaped with Spec interview" : "";
+// A press that posts words in one press, with no label to say what shaped
+// them, is not offered: a hold's reason, an answer (decide::shaped_refused).
+const shapedRefused = (n, kind) => kind === "hold"
+  ? "Holding #" + n + " would post its reason on the ticket in one press, without saying it was shaped with Spec interview, so it is not offered here. Hold it from the actions under the box, with a reason of your own."
+  : "Answering #" + n + " would post the answer on the ticket in one press, without saying it was shaped with Spec interview, so it is not offered here. Answer it from the actions under the box.";
 const SHAPED_SAID = SHAPED ? " It is written as a specification, as [the spec guide](https://example.org/spec-guide) asks." : "";
 const SERVER = {
   anchors: { tasks: false, milestones: false },
@@ -3160,6 +3165,9 @@ function intro(c, t) {
     const left = t.parts.filter((n) => TICKETS[n][1] !== "ship").map((n) => "<li><b>#" + n + "</b> " + TICKETS[n][0] + ", " + words(TICKETS[n][1]) + "</li>").join("");
     bot("<p><b>" + t.title + "</b>: " + done + " of " + t.parts.length + " pieces are finished. Still to do:</p><ul>" + left + "</ul>", c);
     choices([["Move it to the front of the line", () => note(AT + " moved epic #" + t.n + " to the front of the line", c)]], true, c);
+  } else if (SHAPED && t.n === 418) {
+    // Its answers post words in one press, so a shaped turn offers none.
+    bot("<p>" + shapedRefused(418, "answer") + "</p>", c);
   } else if (ABOUT[t.n]) {
     const [html, list] = ABOUT[t.n];
     bot(html, c);
@@ -4489,7 +4497,7 @@ $("obeya-compose").addEventListener("submit", (e) => {
     if (c.topic && !c.topic.epic && /^\s*change\b/i.test(text)) return offerChange(c, text, mine);
     // A sample rule of the plugin's sample: "Hold it: why" asks for a hold
     // with that reason, which a shaped turn does not offer (D14).
-    if (SHAPED && c.topic && !c.topic.epic && /^Hold it: /.test(text)) return bot("<p>Holding #" + c.topic.n + " posts its reason on the ticket in one press, so it is not offered in a chat " + "s" + SHAPED.slice(1) + ". Hold it from the actions under the box, with a reason of your own.</p>", c);
+    if (SHAPED && c.topic && !c.topic.epic && /^Hold it: /.test(text)) return bot("<p>" + shapedRefused(c.topic.n, "hold") + "</p>", c);
     if (c.topic && !c.topic.epic && /\bshould\b/i.test(text)) return offerText(c, text);
     if (c.topic && !c.topic.epic && asks(text)) return bot("<p>" + textAnswer(c.topic.n) + "</p>", c);
     if (c.topic) return bot("<p>Looking into #" + c.topic.n + ". The answer will follow here.</p>", c);

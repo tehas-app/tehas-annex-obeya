@@ -1655,6 +1655,27 @@ scenario("a turn a plugin shapes shows the whole text of every press, with the p
   const hold = "Hold it: the empty states wait on the new copy";
   await p.say(hold);
   const no = await p.reply(hold);
-  check("a hold's reason, posted in one press, is not offered, and the helper says why", answerText(no) === "Holding #444 posts its reason on the ticket in one press, so it is not offered in a chat shaped with Spec interview. Hold it from the actions under the box, with a reason of your own.");
+  check("a hold's reason, posted in one press, is not offered, and the helper says why", answerText(no) === "Holding #444 would post its reason on the ticket in one press, without saying it was shaped with Spec interview, so it is not offered here. Hold it from the actions under the box, with a reason of your own.");
   check("and no hold press is offered", !p.all(".obeya-choice").some((b) => /^Hold/.test(b.textContent.trim())));
+  // A change to the text: its card's head names the plugin, over the whole text.
+  await p.goto("/t/443", "plugin");
+  await p.find(".obeya-say.obeya-bot .obeya-msg", "#443");
+  await askChange(p, "Change it so the page also says when they asked");
+  const edit = await p.one(".obeya-edit .obeya-edit-head");
+  check("the change card's head says what shaped it", !!edit && edit.textContent === "Proposed change to #443 · not changed yet · Shaped with Spec interview");
+  // The millwright's question: an answer posts words in one press, so none is offered.
+  await p.goto("/t/418", "plugin");
+  const asked = await p.find(".obeya-say.obeya-bot .obeya-msg", "#418");
+  check("#418's opening offers no answer, and says why", answerText(asked) === "Answering #418 would post the answer on the ticket in one press, without saying it was shaped with Spec interview, so it is not offered here. Answer it from the actions under the box."
+    && !p.all(".obeya-choice").some((b) => /Per account|Per internet address/.test(b.textContent)));
+});
+
+scenario("a draft a plugin shaped is filed from its card, where its whole text shows", async (p, check) => {
+  await p.goto("/", "plugin");
+  await p.say("Add a print button to each ticket");
+  await p.find(".obeya-draft .obeya-btn.obeya-primary", "File the ticket");
+  await p.press(".obeya-topic-open");
+  const foot = await p.until(() => { const f = p.d.querySelector("#obeya-sheet .obeya-sheet-foot"); return f && /draft/.test(f.textContent) ? f : null; });
+  check("its ticket view says it is filed from its card", !!foot && foot.textContent.includes("Not filed yet. Only @alice sees this draft. Shaped with Spec interview, so it is filed from its card in the chat."));
+  check("and offers no File press there", !!foot && !foot.querySelector(".obeya-primary") && !!p.byText("#obeya-sheet .obeya-btn", "Change it in the chat"));
 });
