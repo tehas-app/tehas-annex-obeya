@@ -17,6 +17,7 @@ use crate::Fut;
 use crate::decide;
 use crate::gateway::{Answer, Call, Failure, Model};
 use crate::industry::{Answer as Reply, Down, Hint, Industry};
+use crate::store::{Action, ChatKind, Choice, Choices, Draft, Filed, LineData, Speaker};
 use crate::web::App;
 
 pub const FACTORY: &str = "acme-web";
@@ -2927,6 +2928,18 @@ impl Model for FixtureModel {
 
 /// The fixture person's store, as the prototype seeds it: their chats, two
 /// pins, recently opened tickets and the commands, the shared ones too.
+/// A helper's question with `items`, and the one chosen.
+fn asked(items: Vec<Choice>, chosen: Option<&str>) -> LineData {
+    LineData {
+        choices: Some(Choices {
+            offer: false,
+            items,
+            chosen: chosen.map(str::to_owned),
+        }),
+        ..LineData::default()
+    }
+}
+
 /// The tour was offered already, unless `first`: a first sign-in.
 pub fn seed(app: &Arc<App>, first: bool) -> Result<(), String> {
     let p = app.stores.person(LOGIN)?;
@@ -2944,25 +2957,26 @@ pub fn seed(app: &Arc<App>, first: bool) -> Result<(), String> {
     let world = app.fixture().cloned().ok_or("not a fixture")?;
     let title = |n: u64| world.title(n).unwrap_or_default();
 
-    let line = |cid: &str, at: i64, who: &str, text: &str, data: Value| -> Result<(), String> {
-        let (l, _) = p.append(cid, at, who, text, data)?;
-        if who != "status" {
-            app.memory.add(
-                LOGIN,
-                &crate::memory::Doc {
-                    factory: FACTORY.to_owned(),
-                    cid: cid.to_owned(),
-                    seq: l.seq,
-                    at,
-                    who: who.to_owned(),
-                    text: text.to_owned(),
-                },
-            )?;
-        }
-        Ok(())
-    };
+    let line =
+        |cid: &str, at: i64, who: Speaker, text: &str, data: LineData| -> Result<(), String> {
+            let (l, _) = p.append(cid, at, who, text, data)?;
+            if who != Speaker::Status {
+                app.memory.add(
+                    LOGIN,
+                    &crate::memory::Doc {
+                        factory: FACTORY.to_owned(),
+                        cid: cid.to_owned(),
+                        seq: l.seq,
+                        at,
+                        who: who.as_str().to_owned(),
+                        text: text.to_owned(),
+                    },
+                )?;
+            }
+            Ok(())
+        };
     // The prototype's chat ids, so an address to one holds across resets.
-    let chat = |cid: &str, kind: &str, ticket: Option<u64>, t: Option<String>| {
+    let chat = |cid: &str, kind: ChatKind, ticket: Option<u64>, t: Option<String>| {
         crate::web::make_chat_for_seed(app, LOGIN, FACTORY, cid, kind, ticket, t)
     };
     let ask_kind = "Is this an idea for something new or better, or is something not working?";
@@ -2974,27 +2988,39 @@ pub fn seed(app: &Arc<App>, first: bool) -> Result<(), String> {
         ("sp3x9rt4e", "Spreadsheet export", 400, false, Some(450)),
         ("r3ea5en7s", "Release notes", 210, false, Some(445)),
     ] {
-        let c = chat(cid, "wizard", None, Some(t.to_owned()))?;
+        let c = chat(cid, ChatKind::Wizard, None, Some(t.to_owned()))?;
         if ask {
-            line(&c.cid, h(hours), "person", t, json!({}))?;
+            line(&c.cid, h(hours), Speaker::Person, t, LineData::default())?;
             line(
                 &c.cid,
                 h(hours),
-                "helper",
+                Speaker::Helper,
                 "Not yet. It can be written up as an idea for the team.",
-                json!({}),
+                LineData::default(),
             )?;
         } else {
-            line(&c.cid, h(hours), "person", "Start a new ticket", json!({}))?;
-            line(&c.cid, h(hours), "helper", ask_kind, json!({}))?;
+            line(
+                &c.cid,
+                h(hours),
+                Speaker::Person,
+                "Start a new ticket",
+                LineData::default(),
+            )?;
+            line(
+                &c.cid,
+                h(hours),
+                Speaker::Helper,
+                ask_kind,
+                LineData::default(),
+            )?;
         }
         if let Some(n) = filed {
             line(
                 &c.cid,
                 h(hours),
-                "note",
+                Speaker::Note,
                 &format!("@{LOGIN} filed #{n}"),
-                json!({}),
+                LineData::default(),
             )?;
             p.set_filed(&c.cid, n)?;
             app.stores.watch(LOGIN, FACTORY, n, &c.cid)?;
@@ -3003,115 +3029,147 @@ pub fn seed(app: &Arc<App>, first: bool) -> Result<(), String> {
 
     let c = chat(
         "wk7r3p2tm",
-        "wizard",
+        ChatKind::Wizard,
         None,
         Some("Weekly report by email".to_owned()),
     )?;
     let at = h(190);
-    line(&c.cid, at, "person", "Start a new ticket", json!({}))?;
-    let items = json!([{"id": "c1", "label": idea, "enabled": true, "why": null, "action": {"kind": "reply"}},
-                       {"id": "c2", "label": "Something isn't working", "enabled": true, "why": null, "action": {"kind": "reply"}}]);
     line(
         &c.cid,
         at,
-        "helper",
+        Speaker::Person,
+        "Start a new ticket",
+        LineData::default(),
+    )?;
+    let items = vec![
+        Choice::new(0, idea, Action::Reply),
+        Choice::new(1, "Something isn't working", Action::Reply),
+    ];
+    line(
+        &c.cid,
+        at,
+        Speaker::Helper,
         ask_kind,
-        json!({"choices": {"offer": false, "items": items, "chosen": "c1"}}),
+        asked(items, Some("c1")),
     )?;
-    line(&c.cid, at, "person", idea, json!({}))?;
+    line(&c.cid, at, Speaker::Person, idea, LineData::default())?;
     line(
         &c.cid,
         at,
-        "person",
+        Speaker::Person,
         "A short email every Friday with what merged that week",
-        json!({}),
+        LineData::default(),
     )?;
     line(
         &c.cid,
         at,
-        "note",
+        Speaker::Note,
         &format!("@{LOGIN} filed #436"),
-        json!({}),
+        LineData::default(),
     )?;
-    let d = json!({"kind": "idea", "title": "Weekly report by email",
-                   "body": "A short email every Friday with what merged that week", "epic": null,
-                   "split": false, "subs": [], "filed": {"number": 436, "subs": []}});
+    let d = Draft {
+        kind: "idea".to_owned(),
+        title: "Weekly report by email".to_owned(),
+        body: "A short email every Friday with what merged that week".to_owned(),
+        epic: None,
+        split: false,
+        subs: Vec::new(),
+        filed: Some(Filed {
+            number: 436,
+            subs: Vec::new(),
+        }),
+        shaped: None,
+    };
     p.set_draft(&c.cid, Some(&d))?;
     p.set_filed(&c.cid, 436)?;
     app.stores.watch(LOGIN, FACTORY, 436, &c.cid)?;
 
     // A ticket's chat opens with the helper's word on it, as a new one does.
-    let c = chat("dk4m6de2h", "epic", Some(421), Some(title(421)))?;
+    let c = chat("dk4m6de2h", ChatKind::Epic, Some(421), Some(title(421)))?;
     line(
         &c.cid,
         h(26),
-        "helper",
+        Speaker::Helper,
         &format!("**{}** has three pieces: #422, #423 and #424.", title(421)),
-        json!({}),
+        LineData::default(),
     )?;
     line(
         &c.cid,
         h(26),
-        "person",
+        Speaker::Person,
         "Is dark mode ready for 0.9?",
-        json!({}),
+        LineData::default(),
     )?;
     line(
         &c.cid,
         h(26),
-        "helper",
+        Speaker::Helper,
         "Two of three pieces are finished; the last is in review. It is on track for 0.9.",
-        json!({}),
+        LineData::default(),
     )?;
     for n in [421, 422, 423, 424] {
         app.stores.watch(LOGIN, FACTORY, n, &c.cid)?;
     }
     p.set_pinned(&c.cid, Some(now - 2))?;
 
-    let c = chat("w4z7rdk2a", "ticket", Some(427), Some(title(427)))?;
+    let c = chat("w4z7rdk2a", ChatKind::Ticket, Some(427), Some(title(427)))?;
     line(
         &c.cid,
         h(22),
-        "helper",
+        Speaker::Helper,
         &format!("**#427** {} is being built.", title(427)),
-        json!({}),
+        LineData::default(),
     )?;
     line(
         &c.cid,
         h(22),
-        "person",
+        Speaker::Person,
         "Will #427 be ready this week?",
-        json!({}),
+        LineData::default(),
     )?;
-    line(&c.cid, h(22), "helper", SEEDED_427, json!({}))?;
+    line(
+        &c.cid,
+        h(22),
+        Speaker::Helper,
+        SEEDED_427,
+        LineData::default(),
+    )?;
     app.stores.watch(LOGIN, FACTORY, 427, &c.cid)?;
     p.set_pinned(&c.cid, Some(now - 1))?;
 
     let c = chat(
         "sb9x4tk3q",
-        "wizard",
+        ChatKind::Wizard,
         None,
         Some("Search box for tickets".to_owned()),
     )?;
     let at = h(2);
-    line(&c.cid, at, "person", "Start a new ticket", json!({}))?;
-    line(&c.cid, at, "helper", ask_kind, json!({}))?;
-    line(&c.cid, at, "person", idea, json!({}))?;
     line(
         &c.cid,
         at,
-        "person",
-        "A search box in the top bar that finds tickets by words in them",
-        json!({}),
+        Speaker::Person,
+        "Start a new ticket",
+        LineData::default(),
     )?;
-    let items = json!([{"id": "c1", "label": "Yes, add it to #430", "enabled": true, "why": null, "action": {"kind": "reply"}},
-                       {"id": "c2", "label": "No, something new", "enabled": true, "why": null, "action": {"kind": "reply"}}]);
+    line(&c.cid, at, Speaker::Helper, ask_kind, LineData::default())?;
+    line(&c.cid, at, Speaker::Person, idea, LineData::default())?;
     line(
         &c.cid,
         at,
-        "helper",
+        Speaker::Person,
+        "A search box in the top bar that finds tickets by words in them",
+        LineData::default(),
+    )?;
+    let items = vec![
+        Choice::new(0, "Yes, add it to #430", Action::Reply),
+        Choice::new(1, "No, something new", Action::Reply),
+    ];
+    line(
+        &c.cid,
+        at,
+        Speaker::Helper,
         "This looks related to **Search across tickets and chats** (#430). Add it there?",
-        json!({"choices": {"offer": false, "items": items, "chosen": null}}),
+        asked(items, None),
     )?;
 
     for (n, hours) in [
@@ -3160,13 +3218,17 @@ pub fn seed(app: &Arc<App>, first: bool) -> Result<(), String> {
         OTHER,
         FACTORY,
         OTHER_CHAT,
-        "ticket",
+        ChatKind::Ticket,
         Some(431),
         Some(title(431)),
     )?;
-    app.stores
-        .person(OTHER)?
-        .append(&c.cid, h(5), "person", OTHER_SAID, json!({}))?;
+    app.stores.person(OTHER)?.append(
+        &c.cid,
+        h(5),
+        Speaker::Person,
+        OTHER_SAID,
+        LineData::default(),
+    )?;
     Ok(())
 }
 

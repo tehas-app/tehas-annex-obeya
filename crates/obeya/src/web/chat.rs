@@ -15,7 +15,10 @@ use serde_json::{Value, json};
 use super::{App, Out, Who, error};
 use crate::decide;
 use crate::industry::{Down, Hint};
-use crate::store::{Line, Person};
+use crate::store::{
+    Act, Action, ChatKind, Choice, Choices, EditState, Internal, Line, LineData, Person, Pressed,
+    Queued, Speaker, Status,
+};
 use crate::tools::{self, NOT_SHARED};
 use crate::turn::{self, Mode};
 
@@ -25,10 +28,6 @@ pub const IDEA: &str = "An idea for something new or better";
 pub const PROBLEM: &str = "Something isn't working";
 pub const START: &str = "Start a new ticket";
 
-fn item(i: usize, label: &str, action: Value) -> Value {
-    json!({"id": format!("c{}", i + 1), "label": label, "enabled": true, "why": null, "action": action})
-}
-
 /// A helper line with choices: a question (`offer` false) or buttons that
 /// may be left (`offer` true).
 fn helper(
@@ -37,37 +36,42 @@ fn helper(
     factory: &str,
     cid: &str,
     text: &str,
-    items: Vec<(&str, Value)>,
+    items: Vec<(&str, Action)>,
     offer: bool,
 ) {
-    let mut data = json!({});
+    let mut data = LineData::default();
     if !items.is_empty() {
-        let list: Vec<Value> = items
-            .iter()
+        let list: Vec<Choice> = items
+            .into_iter()
             .enumerate()
-            .map(|(i, (l, a))| item(i, l, a.clone()))
+            .map(|(i, (l, a))| Choice::new(i, l, a))
             .collect();
-        data["choices"] = json!({"offer": offer, "items": list, "chosen": null});
+        data.choices = Some(Choices {
+            offer,
+            items: list,
+            chosen: None,
+        });
     }
-    let _ = app.append(login, factory, cid, "helper", text, data);
+    let _ = app.append(login, factory, cid, Speaker::Helper, text, data);
 }
 
 fn note(app: &App, login: &str, factory: &str, cid: &str, text: &str) {
-    let _ = app.append(login, factory, cid, "note", text, json!({}));
+    let _ = app.append(
+        login,
+        factory,
+        cid,
+        Speaker::Note,
+        text,
+        LineData::default(),
+    );
 }
 
 /// The press a note in a chat records, newest first among `lines`, on
 /// ticket `n`: its kind, an answer's choice and when (ms).
 pub(crate) fn newest_press(lines: &[Line], n: u64) -> Option<(String, Option<String>, i64)> {
     lines.iter().rev().find_map(|l| {
-        let p = &l.data["pressed"];
-        (l.who == "note" && p["n"] == json!(n)).then(|| {
-            (
-                p["kind"].as_str().unwrap_or("").to_owned(),
-                p["choice"].as_str().map(str::to_owned),
-                p["at"].as_i64().unwrap_or(0),
-            )
-        })
+        let p = l.data.pressed.as_ref()?;
+        (l.who == Speaker::Note && p.n == n).then(|| (p.kind.clone(), p.choice.clone(), p.at))
     })
 }
 
@@ -76,20 +80,19 @@ fn mid_question(lines: &[Line]) -> bool {
     lines
         .iter()
         .rev()
-        .find(|l| l.who == "helper" && !l.text.trim().is_empty())
+        .find(|l| l.who == Speaker::Helper && !l.text.trim().is_empty())
         .is_some_and(|l| l.text.trim_end().ends_with('?'))
 }
 
 /// The first question of shaping a ticket.
 fn ask_kind(app: &App, login: &str, factory: &str, cid: &str) -> bool {
-    let reply = json!({"kind": "reply"});
     helper(
         app,
         login,
         factory,
         cid,
         ASK_KIND,
-        vec![(IDEA, reply.clone()), (PROBLEM, reply)],
+        vec![(IDEA, Action::Reply), (PROBLEM, Action::Reply)],
         false,
     );
     true
@@ -97,7 +100,7 @@ fn ask_kind(app: &App, login: &str, factory: &str, cid: &str) -> bool {
 
 /// What a chat is about, for finding a better one.
 fn subject(app: &App, factory: &str, c: &crate::store::Chat) -> Option<String> {
-    match c.ticket.filter(|_| c.kind != "wizard") {
+    match c.ticket.filter(|_| c.kind != ChatKind::Wizard) {
         Some(n) => {
             let t = app.ticket(factory, n);
             let mut text = c.title.clone().unwrap_or_default();
@@ -134,7 +137,7 @@ pub(super) async fn respond(
         return false;
     };
     let text = text.trim().to_owned();
-    if chat.kind == "wizard" && text == START {
+    if chat.kind == ChatKind::Wizard && text == START {
         return ask_kind(&app, &login, &factory, &cid);
     }
     if let Some((name, arg)) = decide::command_of(&text) {
@@ -171,17 +174,14 @@ pub(super) async fn respond(
         .take(2)
         .collect();
     if !refs.is_empty() {
-        let mut items: Vec<(String, Value)> = Vec::new();
+        let mut items: Vec<(String, Action)> = Vec::new();
         for n in &refs {
             match p.chat_about(&factory, *n) {
                 Ok(Some(have)) if have.cid != cid => items.push((
                     format!("Send this to the #{n} chat"),
-                    json!({"kind": "sendto", "cid": have.cid, "seq": seq}),
+                    Action::Sendto { cid: have.cid, seq },
                 )),
-                _ => items.push((
-                    format!("Start a chat about #{n}"),
-                    json!({"kind": "open", "n": n}),
-                )),
+                _ => items.push((format!("Start a chat about #{n}"), Action::Open { n: *n })),
             }
         }
         let named: Vec<String> = refs.iter().map(|n| format!("#{n}")).collect();
@@ -190,7 +190,7 @@ pub(super) async fn respond(
         } else {
             "their own chats"
         };
-        let items: Vec<(&str, Value)> =
+        let items: Vec<(&str, Action)> =
             items.iter().map(|(l, a)| (l.as_str(), a.clone())).collect();
         helper(
             &app,
@@ -214,7 +214,7 @@ pub(super) async fn respond(
         if !mid_question(&lines) {
             let chats = p.chats(&factory).unwrap_or_default();
             // A new chat named by this very message is about nothing yet.
-            let fresh = chat.kind == "wizard" && lines.len() <= 1;
+            let fresh = chat.kind == ChatKind::Wizard && lines.len() <= 1;
             let texts: Vec<(String, String)> = chats
                 .iter()
                 .filter(|c| !(fresh && c.cid == cid))
@@ -252,9 +252,12 @@ pub(super) async fn respond(
                     vec![
                         (
                             "Continue there",
-                            json!({"kind": "continue", "cid": other.cid, "seq": seq}),
+                            Action::Continue {
+                                cid: other.cid.clone(),
+                                seq: Some(seq),
+                            },
                         ),
-                        ("Keep it here", json!({"kind": "keep"})),
+                        ("Keep it here", Action::Keep),
                     ],
                     true,
                 );
@@ -320,7 +323,7 @@ async fn command(
                     &format!("Saved **/{n}**. Only you can use it for now."),
                     vec![(
                         "Share it with the team",
-                        json!({"kind": "share", "name": n}),
+                        Action::Share { name: n.to_owned() },
                     )],
                     true,
                 );
@@ -442,15 +445,18 @@ fn tell_millwright_in(
         .lines(cid)
         .unwrap_or_default()
         .iter()
-        .filter_map(|l| l.data["internal"]["millwright"].as_str().map(str::to_owned))
+        .filter_map(|l| l.data.internal.as_ref().map(|i| i.millwright.clone()))
         .collect();
     for (key, text) in decide::millwright_news(view, &told) {
-        let data = json!({"internal": {"millwright": key}});
+        let data = LineData {
+            internal: Some(Internal { millwright: key }),
+            ..LineData::default()
+        };
         let text = match n {
             Some(n) => format!("#{n}: {text}"),
             None => text,
         };
-        let _ = app.append(login, factory, cid, "note", &text, data);
+        let _ = app.append(login, factory, cid, Speaker::Note, &text, data);
     }
 }
 
@@ -484,7 +490,7 @@ pub(super) async fn millwright_round(app: &Arc<App>, factory: &str, session: &st
             .person(&login)
             .ok()
             .and_then(|p| p.chat(factory, &cid).ok().flatten())
-            .is_some_and(|c| c.kind == "ticket" && c.ticket == Some(n));
+            .is_some_and(|c| c.kind == ChatKind::Ticket && c.ticket == Some(n));
         tell_millwright_in(app, &login, factory, &cid, (!direct).then_some(n), &a.body);
     }
 }
@@ -614,7 +620,15 @@ async fn press_sent(
         .and_then(|v| v.pending)
         .filter(|p| !p.stale && decide::same_press(p, &kind, choice.as_deref()))
         .map(|_| decide::pending_said(&kind, choice.as_deref()));
-    let data = json!({"pressed": {"n": n, "kind": kind, "choice": choice, "at": app.now()}});
+    let data = LineData {
+        pressed: Some(Pressed {
+            n,
+            kind: kind.clone(),
+            choice,
+            at: app.now(),
+        }),
+        ..LineData::default()
+    };
     pressed(app, who, factory, n, (&said, data, waits), here);
     Ok((said, with_stage(app, factory, n, &answer.body)))
 }
@@ -644,7 +658,7 @@ pub(super) async fn close(
         n,
         (
             &format!("@{} closed #{n} as {words}", who.login),
-            json!({}),
+            LineData::default(),
             None,
         ),
         None,
@@ -713,7 +727,7 @@ fn pressed(
     who: &Who,
     factory: &str,
     n: u64,
-    (said, data, waits): (&str, Value, Option<String>),
+    (said, data, waits): (&str, LineData, Option<String>),
     here: Option<&str>,
 ) {
     app.note_press(factory, n);
@@ -726,7 +740,7 @@ fn pressed(
             chats.push(h.to_owned());
         }
         for c in chats {
-            let _ = app.append(&who.login, factory, &c, "note", said, data.clone());
+            let _ = app.append(&who.login, factory, &c, Speaker::Note, said, data.clone());
             if let Some(w) = &waits {
                 note(app, &who.login, factory, &c, w);
             }
@@ -845,21 +859,18 @@ async fn change_text(
     cid: &str,
     line: &Line,
 ) -> Result<(), Response<Out>> {
-    let e = &line.data["edit"];
-    let (Some(n), Some(title), Some(body), Some(base)) = (
-        e["n"].as_u64(),
-        e["title"].as_str(),
-        e["body"].as_str(),
-        e["base"].as_str(),
-    ) else {
+    let Some(e) = &line.data.edit else {
         return Err(error(StatusCode::CONFLICT, CLOSED));
     };
-    if e["state"] != json!("open") {
+    let (n, title, body, base) = (e.n, &e.title, &e.body, &e.base);
+    if e.state != EditState::Open {
         return Err(error(StatusCode::CONFLICT, CLOSED));
     }
-    let mark = |state: &str| {
+    let mark = |state: EditState| {
         let mut l = line.clone();
-        l.data["edit"]["state"] = json!(state);
+        if let Some(e) = l.data.edit.as_mut() {
+            e.state = state;
+        }
         app.update_line(&who.login, factory, cid, &l);
     };
     // Whether the ticket is frozen is read, not guessed from an old list.
@@ -902,8 +913,8 @@ async fn change_text(
     if !view.walk.may_change {
         return Err(error(StatusCode::FORBIDDEN, &decide::not_yours(n)));
     }
-    if decide::text_base(&view.title, &view.text) != base {
-        mark("stale");
+    if decide::text_base(&view.title, &view.text) != *base {
+        mark(EditState::Stale);
         return Err(error(StatusCode::CONFLICT, &decide::text_stale(n)));
     }
     let task = {
@@ -946,7 +957,7 @@ async fn change_text(
     if !answer.ok() || crate::answers::read::<crate::answers::Changed>(&answer.body).is_none() {
         return Err(error(StatusCode::BAD_GATEWAY, super::DOWN));
     }
-    mark("made");
+    mark(EditState::Made);
     let said = format!("@{} changed #{n}'s text", who.login);
     let mut chats = vec![cid.to_owned()];
     if let Ok(p) = app.stores.person(&who.login)
@@ -976,12 +987,13 @@ pub(super) fn choosable(
 ) -> Result<(), Response<Out>> {
     let gone = || error(StatusCode::CONFLICT, CLOSED);
     let line = p.line(cid, seq).ok().flatten().ok_or_else(gone)?;
-    let it = line.data["choices"]["items"]
-        .as_array()
-        .and_then(|l| l.iter().find(|i| i["id"] == json!(choice)))
+    let it = line
+        .data
+        .choices
+        .and_then(|c| c.items.into_iter().find(|i| i.id == choice))
         .ok_or_else(gone)?;
-    if it["enabled"] == json!(false) {
-        let why = it["why"].as_str().unwrap_or("That choice is not open now.");
+    if !it.enabled {
+        let why = it.why.as_deref().unwrap_or("That choice is not open now.");
         return Err(error(StatusCode::CONFLICT, why));
     }
     Ok(())
@@ -1004,32 +1016,31 @@ pub(super) async fn choose(
         .person(login)
         .map_err(|_| error(StatusCode::BAD_GATEWAY, super::DOWN))?;
     let gone = || error(StatusCode::CONFLICT, CLOSED);
-    let it = line.data["choices"]["items"]
-        .as_array()
-        .and_then(|l| l.iter().find(|i| i["id"] == json!(choice)))
+    let it = line
+        .data
+        .choices
+        .as_ref()
+        .and_then(|c| c.items.iter().find(|i| i.id == choice))
         .cloned()
         .ok_or_else(gone)?;
-    let label = it["label"].as_str().unwrap_or("").to_owned();
-    let action = it["action"].clone();
+    let label = it.label;
+    let action = it.action;
     if let Some(w) = app.fixture() {
         tokio::time::sleep(w.choice_time()).await;
     }
     app.send_line(login, factory, cid, &line);
     let mut go = Value::Null;
-    match action["kind"].as_str().unwrap_or("reply") {
-        "press" => {
-            let n = action["n"].as_u64().unwrap_or(0);
-            press(app, who, factory, n, &action["act"], Some(cid)).await?;
+    match action {
+        Action::Press { n, act } => {
+            press(app, who, factory, n, &json!(act), Some(cid)).await?;
         }
-        "text" => {
-            let n = action["n"].as_u64().unwrap_or(0);
-            let point = action["point"].as_str().unwrap_or("");
-            add_text(app, who, factory, n, point, cid).await?;
+        Action::Text { n, point } => {
+            add_text(app, who, factory, n, &point, cid).await?;
         }
-        "change" => change_text(app, who, factory, cid, &line).await?,
-        "move" => {
+        Action::Change { .. } => change_text(app, who, factory, cid, &line).await?,
+        Action::Move { pin, to, n } => {
             // Another release, at its end: the place in it is the board's.
-            let body = json!({"pin": action["pin"], "to": action["to"]});
+            let body = json!({"pin": pin, "to": to});
             let a = crate::industry::post(
                 &*app.industry,
                 &who.industry,
@@ -1051,9 +1062,7 @@ pub(super) async fn choose(
             if !a.ok() {
                 return Err(error(StatusCode::BAD_GATEWAY, super::DOWN));
             }
-            let n = action["n"].as_u64().unwrap_or(0);
-            let to = action["to"].as_str().unwrap_or("backlog");
-            let place = match to {
+            let place = match to.as_str() {
                 "backlog" => "the backlog".to_owned(),
                 "current" => "the current release, as a patch".to_owned(),
                 _ => format!("the {to} release"),
@@ -1067,18 +1076,17 @@ pub(super) async fn choose(
             );
             app.hub.to_factory(factory, json!({"kind": "releases"}));
         }
-        "plan" => go = json!({"view": "milestones", "plan": "auto"}),
-        "open" => go = json!({"ticket": action["n"]}),
-        "continue" => {
-            let other = action["cid"].as_str().unwrap_or("");
+        Action::Plan => go = json!({"view": "milestones", "plan": "auto"}),
+        Action::Open { n } => go = json!({"ticket": n}),
+        Action::Continue { cid: other, seq } => {
+            let other = other.as_str();
             let Ok(Some(there)) = p.chat(factory, other) else {
                 return Err(gone());
             };
             let Ok(Some(here)) = p.chat(factory, cid) else {
                 return Err(gone());
             };
-            let moved = action["seq"]
-                .as_u64()
+            let moved = seq
                 .and_then(|s| p.line(cid, s).ok().flatten())
                 .map(|l| l.text)
                 .unwrap_or_default();
@@ -1097,7 +1105,14 @@ pub(super) async fn choose(
                 &format!("Continued here from {} #{}", here.helper, here.cid),
             );
             if !moved.is_empty() {
-                let _ = app.append(login, factory, other, "person", &moved, json!({}));
+                let _ = app.append(
+                    login,
+                    factory,
+                    other,
+                    Speaker::Person,
+                    &moved,
+                    LineData::default(),
+                );
             }
             let app2 = Arc::clone(app);
             let (l, f, c) = (login.to_owned(), factory.to_owned(), other.to_owned());
@@ -1110,7 +1125,7 @@ pub(super) async fn choose(
         }
         // Keep it here, or try a failed turn again: the helper answers the
         // chat as it stands.
-        "keep" | "again" => {
+        Action::Keep | Action::Again => {
             let app2 = Arc::clone(app);
             let (l, f, c) = (login.to_owned(), factory.to_owned(), cid.to_owned());
             let delay = app.delay();
@@ -1119,15 +1134,16 @@ pub(super) async fn choose(
                 turn::run(app2, l, f, c, Mode::Message).await
             });
         }
-        "sendto" => {
-            let other = action["cid"].as_str().unwrap_or("");
+        Action::Sendto { cid: other, seq } => {
+            let other = other.as_str();
             let Ok(Some(_)) = p.chat(factory, other) else {
                 return Err(gone());
             };
             let here = p.chat(factory, cid).ok().flatten();
-            let text = action["seq"]
-                .as_u64()
-                .and_then(|s| p.line(cid, s).ok().flatten())
+            let text = p
+                .line(cid, seq)
+                .ok()
+                .flatten()
                 .map(|l| l.text)
                 .unwrap_or_default();
             let from = here
@@ -1141,7 +1157,14 @@ pub(super) async fn choose(
                 &format!("@{login} sent a message here from {from}"),
             );
             if !text.is_empty() {
-                let _ = app.append(login, factory, other, "person", &text, json!({}));
+                let _ = app.append(
+                    login,
+                    factory,
+                    other,
+                    Speaker::Person,
+                    &text,
+                    LineData::default(),
+                );
             }
             let _ = p.set_unread(other, Some("a message"));
             app.send_chat(login, factory, other);
@@ -1159,8 +1182,8 @@ pub(super) async fn choose(
                 &format!("Sent to the #{} chat", n.unwrap_or(0)),
             );
         }
-        "share" => {
-            let name = action["name"].as_str().unwrap_or("");
+        Action::Share { name } => {
+            let name = name.as_str();
             let own = p.commands(factory).unwrap_or_default();
             if let Some(mut c) = own.into_iter().find(|c| c.name == name) {
                 c.shared = true;
@@ -1181,14 +1204,13 @@ pub(super) async fn choose(
                 );
             }
         }
-        _ => {
+        Action::Reply => {
             // A choice a shaped turn offered is its words: shaped too (D14).
-            let data = if line.data["shaped"].is_array() {
-                json!({"shaped": line.data["shaped"]})
-            } else {
-                json!({})
+            let said = LineData {
+                shaped: line.data.shaped.clone(),
+                ..LineData::default()
             };
-            let _ = app.append(login, factory, cid, "person", &label, data);
+            let _ = app.append(login, factory, cid, Speaker::Person, &label, said);
             let app2 = Arc::clone(app);
             let (l, f, c) = (login.to_owned(), factory.to_owned(), cid.to_owned());
             let delay = app.delay();
@@ -1220,7 +1242,7 @@ fn chats_about(app: &App, factory: &str, n: u64) -> Vec<(String, Arc<Person>, St
         let Ok(Some(chat)) = p.chat(factory, &cid) else {
             continue;
         };
-        let direct = chat.kind == "ticket" && chat.ticket == Some(n);
+        let direct = chat.kind == ChatKind::Ticket && chat.ticket == Some(n);
         out.push((login, p, cid, direct));
     }
     out
@@ -1243,12 +1265,16 @@ fn tell_status(
     factory: &str,
     at: (&str, &Person, &str),
     text: &str,
-    data: Value,
+    status: Status,
     unread: &str,
 ) -> bool {
     let (login, p, cid) = at;
+    let data = LineData {
+        status: Some(status),
+        ..LineData::default()
+    };
     if app
-        .append(login, factory, cid, "status", text, data)
+        .append(login, factory, cid, Speaker::Status, text, data)
         .is_err()
     {
         return false;
@@ -1286,26 +1312,20 @@ pub(super) fn status_change(app: &Arc<App>, factory: &str, n: u64, from: &str, t
         } else {
             decide::said(to, n, &login)
         };
-        let mut status = json!({
-            "n": n, "from": decide::stage(from), "to": decide::stage(to), "by": by,
-            "fromName": decide::stage_name(from), "toName": decide::stage_name(to),
-        });
-        if let Some(w) = &says {
-            status["says"] = json!(w);
-        }
-        if let Some(l) = &link {
-            status["try"] = json!(l);
-        }
+        let status = Status {
+            n,
+            from: decide::stage(from),
+            to: decide::stage(to),
+            by: by.to_owned(),
+            from_name: decide::stage_name(from).to_owned(),
+            to_name: decide::stage_name(to).to_owned(),
+            says: says.clone(),
+            try_it: link.clone(),
+            preview_up: None,
+        };
         let text = headed(direct, &title, said);
         let at = (login.as_str(), &*p, cid.as_str());
-        if !tell_status(
-            app,
-            factory,
-            at,
-            &text,
-            json!({"status": status}),
-            decide::stage_name(to),
-        ) {
+        if !tell_status(app, factory, at, &text, status, decide::stage_name(to)) {
             continue;
         }
         // Still frozen through its epic: the epic's last work to end
@@ -1349,14 +1369,14 @@ fn catch_up(app: &Arc<App>, factory: &str, at: (&str, &Person, &str)) {
         .lines(cid)
         .unwrap_or_default()
         .into_iter()
-        .filter(|l| l.data["queued"] == json!("waiting"))
+        .filter(|l| l.data.queued == Some(Queued::Waiting))
         .collect();
     if kept.is_empty() {
         return;
     }
     let texts: Vec<String> = kept.iter().map(|l| l.text.clone()).collect();
     for mut l in kept {
-        l.data["queued"] = json!("answered");
+        l.data.queued = Some(Queued::Answered);
         app.update_line(login, factory, cid, &l);
     }
     let app2 = Arc::clone(app);
@@ -1374,22 +1394,36 @@ fn catch_up(app: &Arc<App>, factory: &str, at: (&str, &Person, &str)) {
 pub(super) fn preview_up(app: &Arc<App>, factory: &str, n: u64, link: &decide::TryIt) {
     let title = app.ticket(factory, n).map(|t| t.title).unwrap_or_default();
     for (login, p, cid, direct) in chats_about(app, factory, n) {
-        let lines: Vec<Value> = p
+        let lines: Vec<crate::store::Status> = p
             .lines(&cid)
             .unwrap_or_default()
             .into_iter()
-            .filter(|l| l.who == "status")
-            .map(|l| l.data)
+            .filter(|l| l.who == Speaker::Status)
+            .filter_map(|l| l.data.status)
             .collect();
-        if !decide::tell_try(link, &decide::told_since_ready(&lines, n)) {
+        let told: Vec<decide::Told> = lines
+            .iter()
+            .map(|s| decide::Told {
+                n: s.n,
+                url: s.try_it.as_ref().map(|t| t.url.as_str()),
+                preview_up: s.preview_up == Some(true),
+            })
+            .collect();
+        if !decide::tell_try(link, &decide::told_since_ready(&told, n)) {
             continue;
         }
         let review = decide::stage("in_review");
-        let data = json!({"status": {
-            "n": n, "from": review, "to": review, "by": "factory",
-            "fromName": decide::stage_name("in_review"), "toName": decide::stage_name("in_review"),
-            "try": link, "previewUp": true,
-        }});
+        let data = Status {
+            n,
+            from: review,
+            to: review,
+            by: "factory".to_owned(),
+            from_name: decide::stage_name("in_review").to_owned(),
+            to_name: decide::stage_name("in_review").to_owned(),
+            says: None,
+            try_it: Some(link.clone()),
+            preview_up: Some(true),
+        };
         let text = headed(direct, &title, decide::ready_said(n, Some(link)));
         let at = (login.as_str(), &*p, cid.as_str());
         tell_status(
@@ -1565,7 +1599,10 @@ pub(super) fn filed(
             .and_then(|e| app2.ticket(&factory2, e))
             .map(|t| t.title);
         let where_ = filing.place(&slot, &release, title.as_deref());
-        let plan = json!({"kind": "press", "n": filing.first(), "act": {"kind": "plan"}});
+        let plan = Action::Press {
+            n: filing.first(),
+            act: Act::of("plan"),
+        };
         helper(
             &app2,
             &login2,

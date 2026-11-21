@@ -1,7 +1,8 @@
 use std::os::unix::fs::PermissionsExt as _;
 
-use obeya::store::{self, Chat, Stale, Stores};
-use serde_json::json;
+use obeya::store::{
+    self, Action, Chat, Choices, Draft, Line, LineData, Queued, Rest, Speaker, Stale, Stores,
+};
 
 use crate::common::TestDir;
 
@@ -11,7 +12,7 @@ fn chat(cid: &str, factory: &str) -> Chat {
         factory: factory.to_owned(),
         helper: "Puolukka".to_owned(),
         title: None,
-        kind: "wizard".to_owned(),
+        kind: obeya::store::ChatKind::Wizard,
         ticket: None,
         draft: None,
         kept: false,
@@ -70,16 +71,29 @@ fn lines_versions_and_stale_writes() {
     let p = s.person("alice").unwrap();
     p.add_chat(&chat("k7m2q9x4a", "acme")).unwrap();
     let (l, v) = p
-        .append("k7m2q9x4a", 5, "person", "hello", json!({}))
+        .append(
+            "k7m2q9x4a",
+            5,
+            Speaker::Person,
+            "hello",
+            LineData::default(),
+        )
         .unwrap();
     assert_eq!((l.seq, v), (1, 2));
     let (l, _) = p
         .append(
             "k7m2q9x4a",
             6,
-            "helper",
+            Speaker::Helper,
             "hi",
-            json!({"choices": {"offer": false, "items": [], "chosen": null}}),
+            LineData {
+                choices: Some(Choices {
+                    offer: false,
+                    items: vec![],
+                    chosen: None,
+                }),
+                ..LineData::default()
+            },
         )
         .unwrap();
     assert_eq!(l.seq, 2);
@@ -99,8 +113,14 @@ fn removing_a_chat_takes_everything_of_it() {
     let s = Stores::open(dir.path()).unwrap();
     let p = s.person("alice").unwrap();
     p.add_chat(&chat("k7m2q9x4a", "acme")).unwrap();
-    p.append("k7m2q9x4a", 5, "person", "hello", json!({}))
-        .unwrap();
+    p.append(
+        "k7m2q9x4a",
+        5,
+        Speaker::Person,
+        "hello",
+        LineData::default(),
+    )
+    .unwrap();
     p.add_file("k7m2q9x4a", "f1", "a.txt", "text/plain", b"abc", 5)
         .unwrap();
     p.with(|db| db.execute("INSERT INTO memory (text, factory, cid, seq, at, who) VALUES ('hello', 'acme', 'k7m2q9x4a', 1, 5, 'person')", []))
@@ -124,7 +144,16 @@ fn clearing_keeps_anchors_commands_and_the_tour() {
     let p = s.person("alice").unwrap();
     let mut c = chat("k7m2q9x4a", "acme");
     c.pinned_at = Some(1);
-    c.draft = Some(json!({"title": "x", "filed": null}));
+    c.draft = Some(Draft {
+        kind: "idea".into(),
+        title: "x".into(),
+        body: String::new(),
+        epic: None,
+        split: false,
+        subs: vec![],
+        filed: None,
+        shaped: None,
+    });
     p.add_chat(&c).unwrap();
     p.add_chat(&chat("k7m2q9x4b", "beta")).unwrap();
     p.opened("acme", 431, 1).unwrap();
@@ -201,7 +230,8 @@ fn removed_words_are_not_left_in_any_file() {
         ("k7m2q9x4b", "wobblyaardvark"),
     ] {
         p.add_chat(&chat(cid, "acme")).unwrap();
-        p.append(cid, 5, "person", word, json!({})).unwrap();
+        p.append(cid, 5, Speaker::Person, word, LineData::default())
+            .unwrap();
         p.with(|db| {
             db.execute(
                 "INSERT INTO memory (text, factory, cid, seq, at, who) VALUES (?1, 'acme', ?2, 1, 5, 'person')",
@@ -219,4 +249,189 @@ fn removed_words_are_not_left_in_any_file() {
     assert!(!on_disk(dir.path(), b"wobblyaardvark").is_empty());
     s.clear("alice").unwrap();
     assert_eq!(on_disk(dir.path(), b"wobblyaardvark"), Vec::<String>::new());
+}
+
+/// A line stored with `data` as its JSON column, as an older or this Obeya
+/// wrote it: the line read, and the column after the store writes the line
+/// back.
+fn stored_again(data: Option<&str>) -> (Line, Option<String>) {
+    let dir = TestDir::new();
+    let s = Stores::open(dir.path()).unwrap();
+    let p = s.person("alice").unwrap();
+    p.add_chat(&chat("k7m2q9x4a", "acme")).unwrap();
+    p.with(|db| {
+        db.execute(
+            "INSERT INTO lines (cid, seq, at, who, text, data) VALUES ('k7m2q9x4a', 1, 5, 'helper', 'hi', ?1)",
+            [data],
+        )
+    })
+    .unwrap();
+    let l = p.line("k7m2q9x4a", 1).unwrap().unwrap();
+    p.set_line_data("k7m2q9x4a", 1, &l.data).unwrap();
+    let back = p
+        .with(|db| {
+            db.query_row(
+                "SELECT data FROM lines WHERE cid = 'k7m2q9x4a' AND seq = 1",
+                [],
+                |r| r.get(0),
+            )
+        })
+        .unwrap();
+    (l, back)
+}
+
+/// The shapes the writers store, each read as its type with nothing left
+/// over, and written back as it was.
+#[test]
+fn stored_lines_read_as_their_types_and_write_back_the_same() {
+    let stored = [
+        // A helper's answer: a question, a press, a point and a change,
+        // shaped (turn.rs).
+        r#"{"choices":{"offer":false,"items":[{"id":"c1","label":"Yes","enabled":true,"why":null,"action":{"kind":"reply"}},{"id":"c2","label":"Hold it","enabled":false,"why":"It is frozen.","action":{"kind":"press","n":431,"act":{"kind":"hold","reason":"Waits on the design"}}}],"chosen":null},"press":{"action":{"kind":"hold","reason":"Waits on the design"},"label":"Hold it","n":431},"adds":{"n":431,"point":"Say when.","shaped":["Spec interview"]},"edit":{"n":431,"titleWas":"Old","title":"New","was":"Was.","body":"Is.","base":"b1","state":"open","shaped":["Spec interview"]},"shaped":["Spec interview"]}"#,
+        // Every action a choice has had.
+        r#"{"choices":{"offer":true,"items":[{"id":"c1","label":"a","enabled":true,"why":null,"action":{"kind":"again"}},{"id":"c2","label":"b","enabled":true,"why":null,"action":{"kind":"keep"}},{"id":"c3","label":"c","enabled":true,"why":null,"action":{"kind":"plan"}},{"id":"c4","label":"d","enabled":true,"why":null,"action":{"kind":"change","n":5}},{"id":"c5","label":"e","enabled":true,"why":null,"action":{"kind":"text","n":5,"point":"P."}},{"id":"c6","label":"f","enabled":true,"why":null,"action":{"kind":"move","pin":{"epic":421},"to":"next","n":422}},{"id":"c7","label":"g","enabled":true,"why":null,"action":{"kind":"move","pin":{"issue":7},"to":"backlog","n":7}},{"id":"c8","label":"h","enabled":true,"why":null,"action":{"kind":"open","n":9}},{"id":"c9","label":"i","enabled":true,"why":null,"action":{"kind":"continue","cid":"k7m2q9x4a"}},{"id":"c10","label":"j","enabled":true,"why":null,"action":{"kind":"continue","cid":"k7m2q9x4a","seq":3}},{"id":"c11","label":"k","enabled":true,"why":null,"action":{"kind":"sendto","cid":"k7m2q9x4a","seq":3}},{"id":"c12","label":"l","enabled":true,"why":null,"action":{"kind":"share","name":"standup"}},{"id":"c13","label":"m","enabled":true,"why":null,"action":{"kind":"press","n":3,"act":{"kind":"answer","choice":"Yes"}}},{"id":"c14","label":"n","enabled":true,"why":null,"action":{"kind":"press","n":3,"act":{"kind":"reply","text":"Fine."}}}],"chosen":"c2"}}"#,
+        // The draft card (turn.rs, web/api.rs), filed.
+        r#"{"draft":{"kind":"idea","title":"T","body":"B","epic":null,"split":true,"subs":[{"title":"a","body":"b","on":false}],"filed":{"number":436,"subs":[437]},"shaped":{"skills":["p@c:i"],"labels":["Spec"]}}}"#,
+        r#"{"draft":{"kind":"problem","title":"T","body":"B","epic":421,"split":false,"subs":[],"filed":null}}"#,
+        // The person's line with files, kept for later (web/api.rs, tools.rs).
+        r#"{"files":[{"id":"f1","name":"a.png","kind":"image/png","size":12}],"queued":"waiting"}"#,
+        r#"{"shaped":["Spec"],"queued":"answered"}"#,
+        // Notes (web/chat.rs).
+        r#"{"pressed":{"n":431,"kind":"answer","choice":"Yes","at":5}}"#,
+        r#"{"pressed":{"n":431,"kind":"top","choice":null,"at":5}}"#,
+        r#"{"internal":{"millwright":"m-1"}}"#,
+        // Status lines (web/chat.rs).
+        r#"{"status":{"n":440,"from":"build","to":"review","by":"person","fromName":"Being built","toName":"Ready to merge","says":"Waits on a review","try":{"url":"https://p.test/440","host":"p.test"}}}"#,
+        r#"{"status":{"n":440,"from":"review","to":"review","by":"factory","fromName":"Ready to merge","toName":"Ready to merge","try":{"url":"https://p.test/440","host":"p.test"},"previewUp":true}}"#,
+        r#"{"status":{"n":440,"from":null,"to":"queue","by":"factory","fromName":"Somewhere","toName":"In the queue"}}"#,
+    ];
+    for s in stored {
+        let (l, back) = stored_again(Some(s));
+        assert_eq!(l.data.rest, Rest::default(), "all of it read: {s}");
+        assert_eq!(back.as_deref(), Some(s));
+    }
+}
+
+/// A failed turn's line was written with `chosen` before `items`: it reads
+/// the same, and is written back in the order of the others.
+#[test]
+fn a_failed_line_reads_and_writes_its_choices_in_one_order() {
+    let (l, back) = stored_again(Some(
+        r#"{"failed":true,"choices":{"offer":true,"chosen":null,"items":[{"id":"c1","label":"Try again","enabled":true,"why":null,"action":{"kind":"again"}}]}}"#,
+    ));
+    assert!(l.data.failed);
+    assert_eq!(
+        l.data.choices.map(|c| c.items[0].action.clone()),
+        Some(Action::Again)
+    );
+    assert_eq!(
+        back.as_deref(),
+        Some(
+            r#"{"failed":true,"choices":{"offer":true,"items":[{"id":"c1","label":"Try again","enabled":true,"why":null,"action":{"kind":"again"}}],"chosen":null}}"#
+        )
+    );
+}
+
+/// A key this Obeya does not know is kept; data that does not read is kept
+/// whole and none of it is read; data that is no JSON object is none, as
+/// unreadable data has always been.
+#[test]
+fn what_does_not_read_is_kept_as_it_was() {
+    let (l, back) = stored_again(Some(r#"{"queued":"waiting","later":{"x":1}}"#));
+    assert_eq!(l.data.queued, Some(Queued::Waiting));
+    assert!(!l.data.unread());
+    assert_eq!(
+        back.as_deref(),
+        Some(r#"{"queued":"waiting","later":{"x":1}}"#)
+    );
+    for odd in [
+        r#"{"choices":{"offer":"no"},"queued":"waiting"}"#,
+        r#"{"choices":{"offer":true,"items":[{"id":"c1","label":"a","enabled":true,"why":null,"action":{"kind":"dance"}}],"chosen":null}}"#,
+        r#"{"failed":"yes"}"#,
+    ] {
+        let (l, back) = stored_again(Some(odd));
+        assert_eq!(l.data.queued, None);
+        assert!(l.data.choices.is_none() && !l.data.failed);
+        assert_eq!(back.as_deref(), Some(odd));
+    }
+    // A field set on data that did not read is what is stored.
+    let dir = TestDir::new();
+    let s = Stores::open(dir.path()).unwrap();
+    let p = s.person("alice").unwrap();
+    p.add_chat(&chat("k7m2q9x4a", "acme")).unwrap();
+    p.with(|db| {
+        db.execute(
+            "INSERT INTO lines (cid, seq, at, who, text, data) VALUES ('k7m2q9x4a', 1, 5, 'person', 'hi', ?1)",
+            [r#"{"files":[{"id":"f1"}],"queued":"answered"}"#],
+        )
+    })
+    .unwrap();
+    let mut l = p.line("k7m2q9x4a", 1).unwrap().unwrap();
+    assert_eq!(l.data.queued, None);
+    assert!(l.data.unread());
+    l.data.queued = Some(Queued::Waiting);
+    p.set_line_data("k7m2q9x4a", 1, &l.data).unwrap();
+    let back: String = p
+        .with(|db| {
+            db.query_row(
+                "SELECT data FROM lines WHERE cid = 'k7m2q9x4a' AND seq = 1",
+                [],
+                |r| r.get(0),
+            )
+        })
+        .unwrap();
+    assert_eq!(back, r#"{"queued":"waiting","files":[{"id":"f1"}]}"#);
+    assert_eq!(
+        p.line("k7m2q9x4a", 1).unwrap().unwrap().data.queued,
+        None,
+        "the line still does not read, so its fields read as absent"
+    );
+    for unread in [None, Some("{"), Some("[1]"), Some("null")] {
+        let (l, _) = stored_again(unread);
+        assert_eq!(l.data, LineData::default());
+    }
+}
+
+/// The page is sent a line's data beside its own fields, as stored, without
+/// a choice's action or Obeya's own marks; data kept unread is sent as it
+/// was.
+#[test]
+fn a_line_is_sent_to_the_page_as_it_was_stored() {
+    let (l, _) = stored_again(Some(
+        r#"{"choices":{"offer":false,"items":[{"id":"c1","label":"Yes","enabled":true,"why":null,"action":{"kind":"reply"}}],"chosen":null},"shaped":["Spec"],"internal":{"millwright":"m-1"},"later":1}"#,
+    ));
+    assert_eq!(
+        serde_json::to_string(&l).unwrap(),
+        r#"{"seq":1,"at":5,"who":"helper","text":"hi","choices":{"offer":false,"items":[{"id":"c1","label":"Yes","enabled":true,"why":null}],"chosen":null},"shaped":["Spec"],"later":1}"#
+    );
+    let (l, _) = stored_again(Some(
+        r#"{"choices":{"offer":"no","items":[{"id":"c1","action":{}}]},"internal":1}"#,
+    ));
+    assert_eq!(
+        serde_json::to_string(&l).unwrap(),
+        r#"{"seq":1,"at":5,"who":"helper","text":"hi","choices":{"offer":"no","items":[{"id":"c1"}]}}"#
+    );
+    let (l, _) = stored_again(None);
+    assert_eq!(
+        serde_json::to_string(&l).unwrap(),
+        r#"{"seq":1,"at":5,"who":"helper","text":"hi"}"#
+    );
+}
+
+/// A line or a chat with a word its column never holds does not read.
+#[test]
+fn a_row_with_an_unknown_word_does_not_read() {
+    let dir = TestDir::new();
+    let s = Stores::open(dir.path()).unwrap();
+    let p = s.person("alice").unwrap();
+    p.add_chat(&chat("k7m2q9x4a", "acme")).unwrap();
+    p.with(|db| {
+        db.execute_batch(
+            "INSERT INTO lines (cid, seq, at, who, text) VALUES ('k7m2q9x4a', 1, 5, 'robot', 'hi');
+             INSERT INTO chats (cid, factory, helper, kind, at) VALUES ('k7m2q9x4b', 'acme', 'P', 'room', 1);",
+        )
+    })
+    .unwrap();
+    assert!(p.lines("k7m2q9x4a").is_err());
+    assert!(p.chat("acme", "k7m2q9x4b").is_err());
 }

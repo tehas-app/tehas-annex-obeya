@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 
 use hyper::Method;
 use obeya::industry::Down;
-use obeya::store::{Chat, PERSON_VERSION, SHARED_VERSION, Stores};
+use obeya::store::{Chat, Draft, LineData, PERSON_VERSION, SHARED_VERSION, Speaker, Stores};
 use serde_json::{Value, json};
 
 use crate::common::{self, NOW, TestDir, URL, World, site};
@@ -24,7 +24,7 @@ fn chat(cid: &str) -> Chat {
         factory: "acme".to_owned(),
         helper: "Puolukka".to_owned(),
         title: None,
-        kind: "wizard".to_owned(),
+        kind: obeya::store::ChatKind::Wizard,
         ticket: None,
         draft: None,
         kept: false,
@@ -224,15 +224,34 @@ fn a_turns_lines_and_draft_are_kept_all_or_none() {
     let s = Stores::open(dir.path()).unwrap();
     let p = s.person("alice").unwrap();
     p.add_chat(&chat("k7m2q9x4a")).unwrap();
-    p.append("k7m2q9x4a", 2, "person", "hello", json!({}))
-        .unwrap();
+    p.append(
+        "k7m2q9x4a",
+        2,
+        Speaker::Person,
+        "hello",
+        LineData::default(),
+    )
+    .unwrap();
     break_lines(&s, "alice");
-    let draft = json!({"kind": "idea", "title": "A title"});
+    let draft = Draft {
+        kind: "idea".into(),
+        title: "A title".into(),
+        body: String::new(),
+        epic: None,
+        split: false,
+        subs: vec![],
+        filed: None,
+        shaped: None,
+    };
+    let none = LineData::default;
     let before = p.chat("acme", "k7m2q9x4a").unwrap().unwrap();
     let r = p.append_all(
         "k7m2q9x4a",
         3,
-        &[("helper", "fine", json!({})), ("helper", "boom", json!({}))],
+        &[
+            (Speaker::Helper, "fine", none()),
+            (Speaker::Helper, "boom", none()),
+        ],
         Some((&draft, Some("A title"))),
     );
     assert!(r.is_err());
@@ -243,8 +262,15 @@ fn a_turns_lines_and_draft_are_kept_all_or_none() {
             "k7m2q9x4a",
             3,
             &[
-                ("helper", "fine", json!({})),
-                ("helper", "", json!({"draft": draft})),
+                (Speaker::Helper, "fine", none()),
+                (
+                    Speaker::Helper,
+                    "",
+                    LineData {
+                        draft: Some(draft.clone()),
+                        ..none()
+                    },
+                ),
             ],
             Some((&draft, Some("A title"))),
         )
@@ -330,8 +356,14 @@ async fn a_turn_in_flight_is_marked_failed_on_start() {
         (l[1].who.as_str(), l[1].text.as_str()),
         ("helper", obeya::turn::FAILED)
     );
-    assert_eq!(l[1].data["failed"], true);
-    assert_eq!(l[1].data["choices"]["items"][0]["label"], "Try again");
+    assert!(l[1].data.failed);
+    assert_eq!(
+        l[1].data
+            .choices
+            .as_ref()
+            .map(|c| c.items[0].label.as_str()),
+        Some("Try again")
+    );
     let row = p2.chat("acme", &cid).unwrap().unwrap();
     assert_eq!(row.unread.as_deref(), Some("a reply"));
     // Nothing more to mark the next time.

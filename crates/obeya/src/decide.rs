@@ -459,22 +459,30 @@ pub fn previews_up(before: &[Ticket], now: &[Ticket]) -> Vec<(u64, TryIt)> {
         .collect()
 }
 
+/// What a chat's status line told: the ticket it is about, the address to
+/// try it at, if any, and whether it told only that a preview came up.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Told<'a> {
+    pub n: u64,
+    pub url: Option<&'a str>,
+    pub preview_up: bool,
+}
+
 /// The addresses a chat was told to try ticket `n` at since the ticket last
-/// reached the ready stage, from the chat's lines' data, newest first. The
-/// search goes back over the lines told for a preview that came up
-/// (`previewUp`) and ends at the last stage line about `n`: once a ticket
-/// leaves the ready stage and comes back, it is told again.
-pub fn told_since_ready(lines: &[Value], n: u64) -> Vec<String> {
+/// reached the ready stage, from the chat's status lines in order, newest
+/// first. The search goes back over the lines told for a preview that came
+/// up and ends at the last stage line about `n`: once a ticket leaves the
+/// ready stage and comes back, it is told again.
+pub fn told_since_ready(lines: &[Told], n: u64) -> Vec<String> {
     let mut told = Vec::new();
-    for data in lines.iter().rev() {
-        let s = &data["status"];
-        if s["n"].as_u64() != Some(n) {
+    for s in lines.iter().rev() {
+        if s.n != n {
             continue;
         }
-        if let Some(url) = s["try"]["url"].as_str() {
+        if let Some(url) = s.url {
             told.push(url.to_owned());
         }
-        if s["previewUp"] != json!(true) {
+        if !s.preview_up {
             break;
         }
     }
@@ -742,9 +750,10 @@ pub fn needs(
 // --------------------------------------------------------------- choices
 
 /// A line of a chat as a press on a choice sees it.
-pub struct LineFacts<'a> {
+pub struct LineFacts {
     pub seq: u64,
-    pub who: &'a str,
+    /// The person said it.
+    pub person: bool,
     /// It offers choices.
     pub choices: bool,
     /// One of them is chosen.
@@ -776,10 +785,7 @@ pub fn choice_now(lines: &[LineFacts], seq: u64) -> ChoiceNow {
     if line.chosen {
         return ChoiceNow::Answered;
     }
-    if lines[at + 1..]
-        .iter()
-        .any(|l| l.who == "person" || l.choices)
-    {
+    if lines[at + 1..].iter().any(|l| l.person || l.choices) {
         return ChoiceNow::Replaced;
     }
     ChoiceNow::Open
@@ -1993,11 +1999,6 @@ impl Shaping {
                 self.labels.push(l);
             }
         }
-    }
-
-    /// What a kept draft records of it.
-    pub fn json(&self) -> Value {
-        json!({"skills": self.skills, "labels": self.labels})
     }
 }
 

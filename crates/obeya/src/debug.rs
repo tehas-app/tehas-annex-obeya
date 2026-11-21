@@ -10,7 +10,7 @@ use serde_json::{Map, Value, json};
 use crate::answers::Flow;
 use crate::bridge::rfc3339;
 use crate::mask::{mask_secrets, mask_value};
-use crate::store::{Line, Record};
+use crate::store::{Line, Record, Speaker};
 
 /// One of the viewer's chats about the ticket: its name as a mention gives
 /// it (`Mustikka#s6jm98q59`), its helper's name, its lines and its records.
@@ -47,34 +47,35 @@ pub fn own_events(login: &str, chats: &[Chat]) -> Vec<Value> {
         for l in c.lines {
             let mut e = Map::new();
             e.insert("chat".into(), json!(c.name));
-            let (who, kind) = match l.who.as_str() {
-                "person" => (login.to_owned(), "message"),
-                "helper" => (c.helper.to_owned(), "reply"),
-                "status" => ("Obeya".to_owned(), "status"),
-                _ => ("Obeya".to_owned(), "note"),
+            let (who, kind) = match l.who {
+                Speaker::Person => (login.to_owned(), "message"),
+                Speaker::Helper => (c.helper.to_owned(), "reply"),
+                Speaker::Status => ("Obeya".to_owned(), "status"),
+                Speaker::Note => ("Obeya".to_owned(), "note"),
             };
             e.insert("text".into(), json!(l.text));
-            if let Some(files) = l.data["files"].as_array() {
+            let data = &l.data;
+            if let Some(files) = &data.files {
                 // A file by its name and size only, never its body.
                 let named: Vec<Value> = files
                     .iter()
-                    .map(|f| json!({"name": f["name"], "size": f["size"]}))
+                    .map(|f| json!({"name": f.name, "size": f.size}))
                     .collect();
                 e.insert("files".into(), json!(named));
             }
-            if let Some(items) = l.data["choices"]["items"].as_array() {
-                let labels: Vec<&str> = items.iter().filter_map(|i| i["label"].as_str()).collect();
+            if let Some(c) = &data.choices {
+                let labels: Vec<&str> = c.items.iter().map(|i| i.label.as_str()).collect();
                 e.insert("offered".into(), json!(labels));
-                let chosen = l.data["choices"]["chosen"].as_str().and_then(|id| {
-                    items
+                let chosen = c.chosen.as_ref().and_then(|id| {
+                    c.items
                         .iter()
-                        .find(|i| i["id"] == json!(id))
-                        .and_then(|i| i["label"].as_str())
+                        .find(|i| &i.id == id)
+                        .map(|i| i.label.as_str())
                 });
                 e.insert("chosen".into(), json!(chosen));
             }
-            if let Some(s) = l.data["status"].as_object() {
-                e.insert("status".into(), Value::Object(s.clone()));
+            if let Some(s) = &data.status {
+                e.insert("status".into(), json!(s));
             }
             events.push((l.at, event(l.at, &who, kind, e)));
         }

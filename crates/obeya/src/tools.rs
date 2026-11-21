@@ -11,6 +11,9 @@ use std::collections::BTreeSet;
 use serde_json::{Value, json};
 
 use crate::decide::{self, Stage, Ticket};
+use crate::store::{
+    Act, Action, Adds, ChatKind, Draft, Edit, EditState, Pin, Queued, Shaped, Speaker, Sub,
+};
 use crate::web::App;
 
 /// The most proposals one turn makes.
@@ -36,7 +39,7 @@ pub struct Ctx<'a> {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Offer {
     pub label: String,
-    pub action: Value,
+    pub action: Action,
     pub enabled: bool,
     pub why: Option<String>,
 }
@@ -46,15 +49,13 @@ pub struct Offer {
 pub struct Left {
     pub offers: Vec<Offer>,
     pub choices: Option<Vec<String>>,
-    pub drafted: Option<Value>,
-    /// What "Add to the ticket" would add, shown above its button:
-    /// `{"n", "point"}`, and the plugins' labels as `shaped` in a shaped
-    /// turn.
-    pub adds: Option<Value>,
+    pub drafted: Option<Draft>,
+    /// What "Add to the ticket" would add, shown above its button, with
+    /// the plugins' labels in a shaped turn.
+    pub adds: Option<Adds>,
     /// The change "Change the ticket" would make, shown as a change above
-    /// its button: `{"n", "titleWas", "title", "was", "body", "base",
-    /// "state"}`, and `shaped` as for `adds`.
-    pub edit: Option<Value>,
+    /// its button, with the plugins' labels as for `adds`.
+    pub edit: Option<Edit>,
 }
 
 fn function(name: &str, about: &str, params: Value) -> Value {
@@ -189,15 +190,15 @@ fn choices_schema() -> Value {
 
 /// The tools of a kind of chat: the wizard drafts and changes no ticket's
 /// text; a ticket's or an epic's chat drafts no new ticket.
-pub fn schemas_for(kind: &str) -> Vec<Value> {
+pub fn schemas_for(kind: ChatKind) -> Vec<Value> {
     schemas()
         .into_iter()
         .filter(|s| fits(kind, s["function"]["name"].as_str().unwrap_or("")))
         .collect()
 }
 
-fn fits(kind: &str, name: &str) -> bool {
-    if kind == "wizard" {
+fn fits(kind: ChatKind, name: &str) -> bool {
+    if kind == ChatKind::Wizard {
         !matches!(
             name,
             "propose_text" | "propose_change" | "keep_for_later" | "read_progress"
@@ -209,7 +210,7 @@ fn fits(kind: &str, name: &str) -> bool {
 
 /// The tools offered on a turn's last round: those that leave something
 /// for the person.
-pub fn last_schemas(kind: &str) -> Vec<Value> {
+pub fn last_schemas(kind: ChatKind) -> Vec<Value> {
     schemas_for(kind)
         .into_iter()
         .filter(|s| {
@@ -238,8 +239,8 @@ fn ticket_json(t: &Ticket) -> Value {
 
 /// Runs one tool call. Never fails: a problem is the result.
 pub async fn run(ctx: &Ctx<'_>, left: &mut Left, name: &str, args: &Value) -> Value {
-    let kind = this_chat(ctx).map_or_else(|| "wizard".to_owned(), |c| c.kind);
-    if !fits(&kind, name) {
+    let kind = this_chat(ctx).map_or(ChatKind::Wizard, |c| c.kind);
+    if !fits(kind, name) {
         return refused("that tool is not for this chat");
     }
     match name {
@@ -259,7 +260,7 @@ pub async fn run(ctx: &Ctx<'_>, left: &mut Left, name: &str, args: &Value) -> Va
             }
             left.offers.push(Offer {
                 label: "Open the releases with a plan".to_owned(),
-                action: json!({"kind": "plan"}),
+                action: Action::Plan,
                 enabled: true,
                 why: None,
             });
@@ -290,13 +291,16 @@ pub async fn run(ctx: &Ctx<'_>, left: &mut Left, name: &str, args: &Value) -> Va
                 Some(title) if cid != ctx.cid => {
                     left.offers.push(Offer {
                         label: "Continue there".to_owned(),
-                        action: json!({"kind": "continue", "cid": cid}),
+                        action: Action::Continue {
+                            cid: cid.to_owned(),
+                            seq: None,
+                        },
                         enabled: true,
                         why: None,
                     });
                     left.offers.push(Offer {
                         label: "Keep it here".to_owned(),
-                        action: json!({"kind": "keep"}),
+                        action: Action::Keep,
                         enabled: true,
                         why: None,
                     });
@@ -473,7 +477,7 @@ fn person_said(ctx: &Ctx<'_>) -> Vec<String> {
         .and_then(|p| p.lines(ctx.cid).ok())
         .unwrap_or_default()
         .into_iter()
-        .filter(|l| l.who == "person")
+        .filter(|l| l.who == Speaker::Person)
         .map(|l| l.text)
         .collect()
 }
@@ -508,13 +512,13 @@ async fn propose_press(ctx: &Ctx<'_>, left: &mut Left, args: &Value) -> Value {
     if ctx.shaping.shaped() && kind == "hold" {
         return refused(&decide::shaped_refused(n, &ctx.shaping.labels));
     }
-    let mut action = json!({"kind": kind});
+    let mut action = Act::of(kind);
     if kind == "hold" {
         let reason = args["reason"].as_str().unwrap_or("").trim();
         if reason.is_empty() || reason.chars().count() > 300 {
             return refused("a hold needs a reason of one line");
         }
-        action["reason"] = json!(reason);
+        action.reason = Some(reason.to_owned());
     }
     let choice = args["choice"]
         .as_str()
@@ -524,7 +528,7 @@ async fn propose_press(ctx: &Ctx<'_>, left: &mut Left, args: &Value) -> Value {
         let Some(c) = choice else {
             return refused("an answer needs one of the question's choices");
         };
-        action["choice"] = json!(c);
+        action.choice = Some(c.to_owned());
     }
     // A reply sends the person's own words to the planner, quoted from what
     // they wrote here, never the helper's.
@@ -540,7 +544,7 @@ async fn propose_press(ctx: &Ctx<'_>, left: &mut Left, args: &Value) -> Value {
                 "a reply to the planner carries only the person's own words, quoted as they wrote them in this chat",
             );
         }
-        action["text"] = json!(w);
+        action.text = Some(w.clone());
     }
     // Checked against what the ticket allows now, when it can be read.
     let view = match &ctx.session {
@@ -598,12 +602,12 @@ async fn propose_press(ctx: &Ctx<'_>, left: &mut Left, args: &Value) -> Value {
         label: decide::press_label(
             kind,
             match kind {
-                "hold" => action["reason"].as_str(),
+                "hold" => action.reason.as_deref(),
                 "reply" => words.as_deref(),
                 _ => choice,
             },
         ),
-        action: json!({"kind": "press", "n": n, "act": action}),
+        action: Action::Press { n, act: action },
         enabled,
         why,
     });
@@ -628,11 +632,15 @@ fn propose_move(ctx: &Ctx<'_>, left: &mut Left, args: &Value) -> Value {
         return refused("work in progress is never pulled from the production line");
     }
     let pin = match (t.is_epic, t.epic) {
-        (true, _) => json!({"epic": n}),
-        (false, Some(e)) => json!({"epic": e}),
-        (false, None) => json!({"issue": n}),
+        (true, _) => Pin::Epic(n),
+        (false, Some(e)) => Pin::Epic(e),
+        (false, None) => Pin::Issue(n),
     };
-    if let Some(why) = decide::epic_refused(pin["epic"].as_u64(), t.release.as_deref(), to) {
+    let epic = match pin {
+        Pin::Epic(e) => Some(e),
+        Pin::Issue(_) => None,
+    };
+    if let Some(why) = decide::epic_refused(epic, t.release.as_deref(), to) {
         return refused(&why);
     }
     let label = match to {
@@ -642,7 +650,11 @@ fn propose_move(ctx: &Ctx<'_>, left: &mut Left, args: &Value) -> Value {
     };
     left.offers.push(Offer {
         label: label.to_owned(),
-        action: json!({"kind": "move", "pin": pin, "to": to, "n": n}),
+        action: Action::Move {
+            pin,
+            to: to.to_owned(),
+            n,
+        },
         enabled: true,
         why: None,
     });
@@ -680,15 +692,18 @@ fn propose_text(ctx: &Ctx<'_>, left: &mut Left, args: &Value) -> Value {
     };
     left.offers.push(Offer {
         label: decide::ADD_TO_TICKET.to_owned(),
-        action: json!({"kind": "text", "n": n, "point": point}),
+        action: Action::Text {
+            n,
+            point: point.clone(),
+        },
         enabled: true,
         why: None,
     });
-    let mut adds = json!({"n": n, "point": point});
-    if ctx.shaping.shaped() {
-        adds["shaped"] = json!(ctx.shaping.labels);
-    }
-    left.adds = Some(adds);
+    left.adds = Some(Adds {
+        n,
+        point,
+        shaped: ctx.shaping.shaped().then(|| ctx.shaping.labels.clone()),
+    });
     json!({"proposed": true, "say": decide::ENDS_GO_AHEAD})
 }
 
@@ -751,18 +766,20 @@ async fn propose_change(ctx: &Ctx<'_>, left: &mut Left, args: &Value) -> Value {
     };
     left.offers.push(Offer {
         label: decide::CHANGE_TICKET.to_owned(),
-        action: json!({"kind": "change", "n": n}),
+        action: Action::Change { n },
         enabled: true,
         why: None,
     });
-    let mut shown = json!({
-        "n": n, "titleWas": view.title, "title": edit.title, "was": view.text, "body": edit.body,
-        "base": decide::text_base(&view.title, &view.text), "state": "open",
+    left.edit = Some(Edit {
+        n,
+        base: decide::text_base(&view.title, &view.text),
+        title_was: view.title,
+        title: edit.title,
+        was: view.text,
+        body: edit.body,
+        state: EditState::Open,
+        shaped: ctx.shaping.shaped().then(|| ctx.shaping.labels.clone()),
     });
-    if ctx.shaping.shaped() {
-        shown["shaped"] = json!(ctx.shaping.labels);
-    }
-    left.edit = Some(shown);
     json!({"proposed": true, "say": decide::CHANGE_ENDS_GO_AHEAD})
 }
 
@@ -844,7 +861,7 @@ pub fn own_turn(ctx: &Ctx<'_>, n: u64, kind: &str, since: Option<i64>, view: &Va
 /// the work on the ticket is done, while it is frozen.
 fn keep_for_later(ctx: &Ctx<'_>) -> Value {
     const ONLY: &str = "only while the work on this ticket goes on";
-    let Some(chat) = this_chat(ctx).filter(|c| c.kind == "ticket") else {
+    let Some(chat) = this_chat(ctx).filter(|c| c.kind == ChatKind::Ticket) else {
         return refused(ONLY);
     };
     let Some(t) = chat.ticket.and_then(|n| ctx.app.ticket(ctx.factory, n)) else {
@@ -857,11 +874,14 @@ fn keep_for_later(ctx: &Ctx<'_>) -> Value {
         return refused(ONLY);
     };
     let lines = p.lines(ctx.cid).unwrap_or_default();
-    let Some(mut l) = lines.into_iter().rev().find(|l| l.who == "person") else {
+    let Some(mut l) = lines.into_iter().rev().find(|l| l.who == Speaker::Person) else {
         return refused("there is nothing to keep");
     };
-    if l.data["queued"] != json!("waiting") {
-        l.data["queued"] = json!("waiting");
+    if l.data.unread() {
+        return refused("there is nothing to keep");
+    }
+    if l.data.queued != Some(Queued::Waiting) {
+        l.data.queued = Some(Queued::Waiting);
         ctx.app.update_line(ctx.login, ctx.factory, ctx.cid, &l);
     }
     json!({"kept": true, "say": decide::kept_said(t.n, &t.kind)})
@@ -897,21 +917,32 @@ fn draft_ticket(ctx: &Ctx<'_>, left: &mut Left, args: &Value) -> Value {
         Ok(s) => s,
         Err(why) => return refused(why),
     };
-    let subs: Vec<Value> = parts
+    let subs: Vec<Sub> = parts
         .iter()
-        .map(|(t, b)| json!({"title": t, "body": b, "on": true}))
+        .map(|(t, b)| Sub {
+            title: (*t).to_owned(),
+            body: (*b).to_owned(),
+            on: true,
+        })
         .collect();
     let epic = args["epic"].as_u64().filter(|e| {
         ctx.app
             .ticket(ctx.factory, *e)
             .is_some_and(|t| t.is_epic || !t.parts.is_empty())
     });
-    let mut draft = json!({"kind": kind, "title": title, "body": body, "epic": epic,
-                       "split": !subs.is_empty(), "subs": subs, "filed": null});
-    if ctx.shaping.shaped() {
-        draft["shaped"] = ctx.shaping.json();
-    }
-    left.drafted = Some(draft);
+    left.drafted = Some(Draft {
+        kind: kind.to_owned(),
+        title: title.to_owned(),
+        body: body.to_owned(),
+        epic,
+        split: !subs.is_empty(),
+        subs,
+        filed: None,
+        shaped: ctx.shaping.shaped().then(|| Shaped {
+            skills: ctx.shaping.skills.clone(),
+            labels: ctx.shaping.labels.clone(),
+        }),
+    });
     match shape {
         decide::Shape::One => json!({"drafted": true, "as": "one ticket"}),
         decide::Shape::Epic(n) => json!({"drafted": true, "as": format!("an epic of {n} tickets")}),
