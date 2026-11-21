@@ -1,7 +1,7 @@
 // The chat's model: its header, the ticket's progress and each line as it
 // is drawn, Markdown already rendered (escaped) by the one renderer. Pure.
 import { render } from "./obeya-markdown.js";
-import { CHANGE, DOWN, fileLabel, minor, ms, planOf, shapedWith, ticketPresses, tryIt } from "./obeya-text.js";
+import { CHANGE, DOWN, closeReasons, closedOf, closedStages, fileLabel, minor, ms, planOf, shapedWith, ticketPresses, tryIt } from "./obeya-text.js";
 import { refs, ticketOf } from "./obeya-store.js";
 import { stages } from "./obeya-progress.js";
 
@@ -23,9 +23,15 @@ function day(at, now) {
  * @param {import("./obeya-store.js").State} s @param {any} v the view, or null
  */
 export function progress(s, v) {
-  const cur = s.cur, c = cur.chat, tk = ticketOf(s, cur.n || (c && c.kind !== "wizard" ? c.ticket : null));
-  if (!tk || !c || c.kind !== "ticket") return null;
-  const mine = v && v.issue === tk.n ? v : null, k = mine && mine.millwright && mine.millwright.ask;
+  const cur = s.cur, c = cur.chat, n = cur.n || (c && c.kind !== "wizard" ? c.ticket : null), tk = ticketOf(s, n);
+  if (!n || !c || c.kind !== "ticket") return null;
+  const mine = v && v.issue === n ? v : null;
+  // A closed ticket (D15) has left the open list; its stages show with none
+  // current, from its view, read or being read.
+  const closed = closedOf(mine || (s.view && s.view.issue === n ? s.view : null));
+  if (closed) return { n, stages: closedStages(stages(mine, (tk && tk.stage) || "queue")), frozen: null, stale: null, ask: null };
+  if (!tk) return null;
+  const k = mine && mine.millwright && mine.millwright.ask;
   // The view's own word on frozen, read with its state, before an older row's.
   const fz = mine && "frozen" in mine ? !!mine.frozen : tk.frozen, stage = (mine && mine.stage) || tk.stage;
   return { n: tk.n, stages: stages(mine, tk.stage), frozen: fz ? (stage === "plan" ? "planned" : stage === "build" ? "built" : "epic") : null,
@@ -87,7 +93,10 @@ function epicPresses(s, n) {
   const col = slots.find((x) => (x.units || []).some((/** @type {any} */ u) => u.pin && u.pin.epic === n));
   if (!col) return null;
   const ui = col.units.findIndex((/** @type {any} */ u) => u.pin && u.pin.epic === n), u = col.units[ui], t = ticketOf(s, n);
+  // Close, from industry's view of the epic once it is read (D15).
+  const v = s.view && s.view.issue === n ? s.view : null, a = v && (v.actions || []).find((/** @type {any} */ x) => x.kind === "close"), reasons = closeReasons(a);
   return { n, epic: true, frozen: !!u.frozen, release: col.slot, front: ui > 0 ? 0 : null,
+    close: reasons ? { kind: "close", label: "Close epic", enabled: a.enabled !== false, why: a.why || null, busy: !!s.busy["act:" + n + ":close"], reasons } : null,
     plan: t ? { ...planOf(t, (k) => ticketOf(s, k)), busy: !!s.busy["epicplan:" + n] } : null,
     releases: releaseChoices(s).filter((/** @type {any} */ r) => r.slot !== "current" || col.slot === "current"), moving: !!s.busy["move:" + n] };
 }
@@ -120,6 +129,9 @@ export function model(s, _p, now) {
       logShow: !!filed && !!s.logHidden };
   }
   m.progress = progress(s, null);
+  // The ticket the progress is about, kept once a closed ticket has left the
+  // open list (D15): its view, read below, still shows its stages.
+  m.progressOf = m.progress ? m.progress.n : c && c.kind === "ticket" ? cur.n || c.ticket || null : null;
   const lastDraft = Math.max(0, ...cur.lines.filter((l) => l.draft).map((l) => l.seq));
   let prev = "";
   m.lines = cur.lines.map((l) => {

@@ -973,6 +973,75 @@ as not found, and the dialog says the ticket is not open here.
   The fixture serves the sample plugin "Spec interview" for the oracle's
   `plugin` sample, and a 503 when its plugins cannot be read.
 
+- D15. A ticket can be closed from Obeya, as done, not planned or a
+  duplicate, with a note, and the logbook shows it. The owner's call,
+  2026-11-21 (tehas-obeya#29): "tickets should be able to be closed from
+  the interface"; "put a text box and type (duplicate, etc.)"; "add it to
+  the work log". Industry takes it on its ticket press as the person
+  (tehas-industry#1521: `POST .../ticket/<n>/act` with `{"kind": "close",
+  "reason": "completed" | "not_planned" | "duplicate", "of": <n>, "note":
+  ...}`). It lists the press last among a ticket's actions as `{"kind":
+  "close", "text": "Close", "enabled", "why", "reasons": [...]}`, and
+  answers 200 with the ticket's view and its sentence beside it as
+  `said`, or 409 with its refusal. As the person it posts one comment:
+  "Duplicate of #m." first for a duplicate, then the note, then "<login>
+  closed this as completed." ("as not planned", "as a duplicate of #m").
+  The fixture plays it the same way.
+  - "Close ticket" ("Close epic" in an epic's chat) is the last of the
+    presses, after Approve and Try again, under the chat's box and in the
+    ticket view. It is a plain press; the danger look is for the press
+    that closes. It is offered only when industry lists `close` among the
+    actions with the ways it takes (`reasons`); a list that does not read
+    offers none, and an industry without it offers none. Off, it says
+    industry's why as its title: "#440 is being worked on. It can be closed
+    once that ends.", "Epic #415 has 3 open tickets. Close them first." An
+    epic's ticket view has no presses (D9), so Close epic is only in its
+    chat.
+  - It opens a dialog of its own, "Close #n": "Close it as" with Done, Not
+    planned and Duplicate as radio buttons, none chosen and one required;
+    with Duplicate, a required "Duplicate of" that takes "#123" or a few
+    words and suggests up to eight of the factory's open tickets, by number
+    or title, in a native `<datalist>`; "Note (optional)", at most 2000
+    characters, posted on the ticket as the person's comment; "Keep it
+    open" and "Close #n", the danger. A duplicate of nothing or of itself
+    is caught by the form's own validation ("Name the ticket it
+    duplicates.", "#n cannot duplicate itself."). Until Duplicate is
+    chosen the field is off as well as hidden, so a message it held never
+    holds back Done or Not planned. Choosing a way leaves focus on the
+    radio buttons, so arrowing through them stays there; an empty
+    "Duplicate of" takes focus when the form asks for it.
+  - "Close #n" asks first, as every decisive press does: "Close #n as
+    done?", "as not planned?", "as a duplicate of #m?", saying it leaves
+    the factory's line and its release, and that one comment is posted on
+    the ticket: "Duplicate of #m" and the note when there are, then who
+    closed it and how.
+    The press is busy while it goes, and so are the dialog's "Close #n"
+    and the one in the row. After it, both dialogs close, focus goes to
+    the chat's box (the press that opened them goes with the close),
+    industry's sentence shows ("#424 is closed as not planned. Its
+    change #454 stays open.", its "completed" said as "done"), the chat
+    notes "@alice closed #n as done",
+    and the view, the tickets and the releases are read again. A refusal
+    shows industry's sentence in the dialog, which stays open.
+  - A closed ticket leaves its release and the open list; its chat and its
+    logbook stay. The logbook's pill reads "Closed (done)", "Closed (not
+    planned)" or "Closed (duplicate)", industry's comment shows as the
+    comment it is, and the closing as a line of its own ("alice closed this as a
+    duplicate") with "Duplicate of #m" linking to that ticket in Obeya.
+    Its stages, in its chat and its view, have no current one, no place
+    in line and no fact, and none is ticked: closing is not shipping, as
+    done, not planned or a duplicate alike. A ticket counts as closed
+    only while its view says so and no reopening follows its last
+    closing; a closing is never kept on a guess.
+  - Obeya's server holds the request to industry's shape before it goes
+    out (`decide::close_request`): a known reason, `of` only and always
+    for a duplicate and never the ticket itself, a note of at most 2000
+    characters, nothing else. Industry refuses the same ("Only a duplicate
+    names another ticket.", "A note is at most 2000 characters.") and
+    more ("There is no ticket #m here.", "The work order has not been
+    read yet."), each shown in its words. Closing is not one of the helper's presses:
+    the helper never offers it, and only the page's dialog sends it.
+
 - D16. A blueprint's question is answered by a tick, a reply goes to the
   planner in the person's own words, and a press waits as pending until
   the factory acts. From tehas-obeya#33 and industry's #1526, 2026-11-21.
@@ -1099,6 +1168,19 @@ recommendation for each.
     the press, which leaves a short window. Recommended: industry checks
     the freeze, and takes an optional hash of the title and text the
     change was made from, answering 409 when they differ.
+- **Industry, for D15.** The logbook is the issue's text and its
+  comments; it has no entry for the closing itself, and the view of a
+  closed ticket says only "done". Obeya shows how it was closed from a
+  logbook entry `{"kind": "closed", "who", "at", "reason", "of"}`, which
+  the fixture sends; until industry sends it, a closed ticket's pill reads
+  as industry's state says, and its comment ("Duplicate of #m.", the
+  note, "<login> closed this as ...") shows as the comment it is.
+  Recommended: industry adds that entry from the issue's timeline (its
+  closing, with the state reason, and the duplicate's target, and a
+  reopening as `{"kind": "reopened", "who", "at"}`, so a ticket reopened
+  is not shown closed). Industry answers a close with the view and
+  `said` beside it (tehas-industry#1521); Obeya reads a bare view too, and
+  then says its own sentence.
 - **For the owner, D6.** Whether very long estimates say days past 48
   hours (recommended: hours always, for now); whether a change may be
   offered on a ticket already in review (industry allows it; recommended:

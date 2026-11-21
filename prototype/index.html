@@ -330,6 +330,15 @@ body.obeya-resizing { cursor: col-resize; user-select: none; }
 .obeya-reply-said { margin: 10px 0 0; font-size: 14px; color: var(--stage-stop); }
 .obeya-reply-said:empty { display: none; }
 .obeya-pending { margin: 0; font-size: 13px; color: var(--text-faint); }
+.obeya-close-form fieldset { display: flex; flex-wrap: wrap; gap: 6px 18px; margin-top: 14px; padding: 0; border: 0; }
+.obeya-close-form legend { margin-bottom: 6px; font-size: 13px; font-weight: 600; color: var(--text); }
+.obeya-close-kind { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; }
+.obeya-close-field { display: block; margin-top: 14px; font-size: 13px; font-weight: 600; color: var(--text); }
+.obeya-close-field[hidden] { display: none; }
+.obeya-close-field input, .obeya-close-field textarea { display: block; width: 100%; margin-top: 6px; font: inherit; font-size: 14px; font-weight: 400; padding: 8px 14px; border: var(--frame); border-radius: 12px; background: var(--surface); color: var(--text); }
+.obeya-close-field textarea { min-height: 84px; resize: vertical; }
+dialog.obeya-confirm p.obeya-close-error { padding: 10px 14px; border-radius: 12px; background: var(--stage-stop-soft); color: var(--stage-stop); font-size: 13px; }
+.obeya-log-closed .obeya-log-ev-text { font-size: 13px; }
 /* Beside the wordmark, the repository the factory's tickets live in. */
 .obeya-repo { padding-left: 12px; border-left: var(--edge) solid var(--rule); font-size: 15px; font-weight: 600; color: var(--text-quiet); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 24ch; align-self: center; }
 @media (max-width: 700px) { .obeya-repo { display: none; } }
@@ -1336,6 +1345,7 @@ dialog.obeya-tour.obeya-tour-free { background: rgb(15 21 18 / 0.4); }
 
 <dialog class="obeya-sheet" id="obeya-sheet" aria-labelledby="obeya-sheet-title"></dialog>
 <dialog class="obeya-confirm obeya-release" id="obeya-release" aria-labelledby="obeya-release-title"></dialog>
+<dialog class="obeya-confirm obeya-closing" id="obeya-closing" aria-labelledby="obeya-closing-title"></dialog>
 <dialog class="obeya-confirm" id="obeya-confirm" aria-labelledby="obeya-confirm-title"></dialog>
 <dialog class="obeya-tour" id="obeya-tour" aria-labelledby="obeya-tour-title"></dialog>
 <div class="obeya-toast" id="obeya-toast" role="status" hidden></div>
@@ -1418,6 +1428,28 @@ const MARKED_URGENT = new Set([440, 435, 455]);
 // lifted. Sample: #450 waits on a decision.
 const HELD = new Map([[450, "Waits on the export format"]]);
 const HELD_REFUSED = "It is on hold. Lift the hold first.";
+// Tickets a person closed (D15): how, as what, the note posted with it and
+// when, in hours ago. A closed ticket leaves its release and the lists; its
+// chat, its view and its logbook stay.
+const CLOSED = new Map();
+const isOpen = (n) => !CLOSED.has(+n);
+// The ways to close a ticket, as the tracker names them: its word, its
+// label in the dialog and how it reads after "closed as".
+const CLOSE_AS = [["completed", "Done", "done"], ["not_planned", "Not planned", "not planned"], ["duplicate", "Duplicate", "a duplicate"]];
+const closeWords = (reason, of) => reason === "duplicate" ? "a duplicate of #" + of : (CLOSE_AS.find(([k]) => k === reason) || [, , "closed"])[2];
+const NOTE_MAX = 2000;
+// Why industry lists Close off, or refuses it, in its words, or null: work
+// under way is closed once it ends, an epic once its tickets are.
+function closeRefused(n, epic) {
+  if (!epic && CLOSED.has(+n)) return "It is closed already.";
+  if (!epic && TICKETS[n] && TICKETS[n][1] === "ship") return "It is closed already.";
+  if (!epic && isFrozen(n)) return "#" + n + " is being worked on. It can be closed once that ends.";
+  if (epic) {
+    const open = (epic.parts || []).filter((k) => TICKETS[k] && TICKETS[k][1] !== "ship" && isOpen(k)).length;
+    if (open) return "Epic #" + n + " has " + open + (open === 1 ? " open ticket" : " open tickets") + ". Close " + (open === 1 ? "it" : "them") + " first.";
+  }
+  return null;
+}
 const isFrozen = (n) => !!TICKETS[n] && ["plan", "build"].includes(TICKETS[n][1]);
 const frozenWord = (n) => TICKETS[n][1] === "plan" ? "planned" : "built";
 // What the frozen work is, as "frozen while ..." ends, and as a sentence starts.
@@ -2318,6 +2350,8 @@ function drawPresses() {
 // hold stays off (D5). Gives the line that says which epic it ships with,
 // which the chat puts in its head and the view keeps among the presses.
 function ticketActions(n, c, row, inSheet) {
+  // A closed ticket has nothing left to press.
+  if (!isOpen(n)) return null;
   const st = TICKETS[n][1];
   const press = (label, fn, primary) => {
     const b = el("button", "obeya-btn" + (primary ? " obeya-primary" : ""), label); b.type = "button";
@@ -2390,6 +2424,7 @@ function ticketActions(n, c, row, inSheet) {
   } else if (st === "ask") press("Answer the question", () => { const a = ABOUT[n]; if (a) { bot(a[0], c); choices(a[1].filter(([, k]) => k != null).map(([l]) => [l, (l2) => done("answered " + l2, "plan")]), true, c); } }, true);
   if (st === "approve") press("Approve", () => done("Approve", "queue"), true);
   if (st === "stop") press("Try again", () => done("Try again", "build"), true);
+  if (st !== "ship" && isOpen(n)) row.append(closePress(n, c, null));
   // The ticket's debug output, last, only where the setting is on (D17).
   if (DEBUG) {
     const db = el("button", "obeya-btn obeya-debug-btn", "Debug output"); db.type = "button";
@@ -2397,6 +2432,125 @@ function ticketActions(n, c, row, inSheet) {
     row.append(db);
   }
   return inSheet ? null : ships;
+}
+// Close, the last of the presses (D15): offered only where industry lists
+// it, off with its reason while the work is under way or an epic has open
+// tickets. An industry without it offers none (?sample=no-close).
+const NO_CLOSE = new URLSearchParams(location.search).get("sample") === "no-close";
+function closePress(n, c, epic) {
+  if (NO_CLOSE) return document.createTextNode("");
+  const b = el("button", "obeya-btn", epic ? "Close epic" : "Close ticket"); b.type = "button";
+  const why = closeRefused(n, epic);
+  if (why) { b.disabled = true; b.title = why; }
+  b.addEventListener("click", () => askClose(n, c, epic, b));
+  return b;
+}
+// The open tickets a duplicate may name, matching what is typed: its number
+// or words of its title, at most eight.
+function dupMatches(n, typed) {
+  const w = typed.trim().toLowerCase().replace(/^#/, "");
+  return Object.keys(TICKETS).filter((k) => +k !== +n && isOpen(k) && TICKETS[k][1] !== "ship")
+    .filter((k) => !w || k.startsWith(w) || w.split(/\s+/).every((x) => TICKETS[k][0].toLowerCase().includes(x))).slice(0, 8);
+}
+// The ticket a "Duplicate of" names: "#123", "123" or a suggestion, which
+// starts with its number.
+const dupOf = (v) => { const m = /^\s*#?(\d{1,9})\b/.exec(v); return m ? +m[1] : null; };
+// Close asks how, and a note, in a dialog of its own, then asks first. The
+// note is posted on the ticket; a refusal shows in the dialog.
+const closingDlg = $("obeya-closing");
+closingDlg.addEventListener("cancel", (e) => { if (closingDlg.querySelector("button[aria-busy=true]")) e.preventDefault(); });
+function askClose(n, c, epic, from) {
+  closingDlg.replaceChildren();
+  const f = el("form", "obeya-close-form"), h = el("h2", null, "Close #" + n); h.id = "obeya-closing-title";
+  f.noValidate = false;
+  const set = el("fieldset"), lg = el("legend", null, "Close it as");
+  set.append(lg);
+  for (const [k, label] of CLOSE_AS) {
+    const l = el("label", "obeya-close-kind"), r = el("input");
+    Object.assign(r, { type: "radio", name: "obeya-close-as", value: k, required: true });
+    l.append(r, label); set.append(l);
+  }
+  const dupL = el("label", "obeya-close-field obeya-close-dup", "Duplicate of"); dupL.hidden = true;
+  const dup = el("input"), list = el("datalist");
+  // Off until Duplicate is chosen: a hidden field is still validated, a
+  // disabled one is not.
+  dup.disabled = true;
+  list.id = "obeya-close-dups";
+  Object.assign(dup, { type: "text", placeholder: "#123 or a few words of its title", autocomplete: "off" });
+  dup.setAttribute("list", list.id);
+  dupL.append(dup, list);
+  const fill = () => list.replaceChildren(...dupMatches(n, dup.value).map((k) => { const o = el("option"); o.value = "#" + k + " " + TICKETS[k][0]; return o; }));
+  dup.addEventListener("input", () => { dup.setCustomValidity(""); fill(); });
+  const noteL = el("label", "obeya-close-field", "Note (optional)"), note2 = el("textarea");
+  Object.assign(note2, { maxLength: NOTE_MAX, rows: 3, placeholder: "Posted on the ticket as a comment" });
+  noteL.append(note2);
+  const err = el("p", "obeya-close-error"); err.setAttribute("role", "alert"); err.hidden = true;
+  const ft = el("div", "obeya-confirm-foot");
+  const keep = el("button", "obeya-btn", "Keep it open"); keep.type = "button";
+  keep.addEventListener("click", () => closingDlg.close());
+  const go = el("button", "obeya-btn obeya-danger", "Close #" + n); go.type = "submit";
+  ft.append(keep, go);
+  f.append(h, el("p", null, "Closed, it leaves the factory's line and its release."), set, dupL, noteL, err, ft);
+  set.addEventListener("change", () => {
+    const d = f.elements["obeya-close-as"].value === "duplicate";
+    dupL.hidden = !d; dup.required = d; dup.disabled = !d;
+    // Focus stays on the radio: arrowing through the ways must not leave
+    // them. An empty field takes focus when the form asks for it.
+    dup.setCustomValidity("");
+    if (d) fill();
+  });
+  f.addEventListener("submit", (e) => {
+    e.preventDefault();
+    err.hidden = true;
+    const reason = f.elements["obeya-close-as"].value, of = dupOf(dup.value);
+    dup.setCustomValidity(reason !== "duplicate" ? "" : of == null ? "Name the ticket it duplicates." : of === +n ? "#" + n + " cannot duplicate itself." : "");
+    if (!f.reportValidity()) return;
+    const text = note2.value.trim(), as = closeWords(reason, of);
+    // Industry posts one comment as the person: the duplicate's line and
+    // the note first, then who closed it and how.
+    const first = [reason === "duplicate" ? "\u201cDuplicate of #" + of + "\u201d" : "", text ? "the note" : ""].filter(Boolean);
+    const posted = "One comment is posted on the ticket: " + (first.length ? first.join(", ") + ", then " : "") + "who closed it and how.";
+    confirmDlg.replaceChildren();
+    const ch = el("h2", null, "Close #" + n + " as " + as + "?"); ch.id = "obeya-confirm-title";
+    const cf = el("div", "obeya-confirm-foot");
+    const no = el("button", "obeya-btn", "Keep it open"); no.type = "button";
+    no.addEventListener("click", () => confirmDlg.close());
+    const yes = el("button", "obeya-btn obeya-danger", "Close #" + n); yes.type = "button";
+    yes.addEventListener("click", () => {
+      // Busy while it goes: the question's press, the dialog's, and the
+      // one in the row that opened them.
+      const was = from && from.isConnected ? from.disabled : null;
+      no.disabled = true; go.disabled = true; go.setAttribute("aria-busy", "true");
+      if (was != null) { from.disabled = true; from.setAttribute("aria-busy", "true"); }
+      busyThen(yes, "Closing\u2026", LAG.mid, () => {
+        go.disabled = false; go.removeAttribute("aria-busy");
+        if (was != null && from.isConnected) { from.disabled = was; from.removeAttribute("aria-busy"); }
+        confirmDlg.close();
+        // Industry's rules again, as it takes the press: the ticket may
+        // have moved on since the dialog opened.
+        const why = closeRefused(n, epic) || (reason === "duplicate" && !TICKETS[of] ? "There is no ticket #" + of + " here." : null);
+        if (why) { err.textContent = why; err.hidden = false; return; }
+        const st = TICKETS[n] ? TICKETS[n][1] : null;
+        CLOSED.set(+n, { reason, of: reason === "duplicate" ? of : null, note: text, at: 0 });
+        for (const l of ORDER) { const i = l.indexOf(+n); if (i >= 0) l.splice(i, 1); }
+        attention = attention.filter((x) => x.n !== +n);
+        closingDlg.close(); closeSheet(); if (current !== c) open(c);
+        note(AT + " closed #" + n + " as " + as, c);
+        toast("#" + n + " is closed as " + as + "." + (st === "review" ? " Its change #" + (+n + 30) + " stays open." : ""));
+        drawPresses(); drawLog(); drawSide(); drawPipe();
+        // The press that opened the dialog goes with the close, so focus
+        // goes to the chat's box rather than to the page.
+        setTimeout(() => $("obeya-box").focus(), 0);
+      });
+    });
+    cf.append(no, yes);
+    confirmDlg.append(ch, el("p", null, "It leaves the factory's line and its release. " + posted), cf);
+    confirmDlg.showModal();
+    no.focus();
+  });
+  closingDlg.append(f);
+  closingDlg.showModal();
+  f.querySelector("input[type=radio]").focus();
 }
 // Hold asks why first: the reason goes on the ticket.
 function askHold(n, c) {
@@ -2487,6 +2641,7 @@ function planSaid(n, asked, left, refused) {
 // An epic's own presses: Prioritize, the front of its release and its
 // release. An epic being worked on moves too; its work goes on (D5).
 function epicActions(t, c, row) {
+  if (!isOpen(t.n)) return;
   const members = (t.parts || []).filter((k) => relIndex(k) >= 0);
   if (!members.length) return;
   const ri = relIndex(members[0]), rel = RELEASES[ri].name.split(" ")[0];
@@ -2525,12 +2680,16 @@ function epicActions(t, c, row) {
     drawPresses();
   });
   const lab = el("label", "obeya-t-rel-l"); lab.append("Release ", sel); row.append(lab);
+  if (isOpen(t.n)) row.append(closePress(t.n, c, t));
 }
 // `full` is the ticket modal's: every stage's note, and the box of details
 // folded under the stages. The chat's is the stages alone, with a note
 // under the current one only. Both are the compact line.
 function progressNode(n, full) {
-  const pr = progressOf(n, TICKETS[n][1]);
+  // A closed ticket (D15) has left the line: no stage is current or ticked,
+  // Shipped least of all, and nothing has a place in line or a fact.
+  const pr0 = progressOf(n, TICKETS[n][1]);
+  const pr = CLOSED.has(+n) ? { marks: pr0.marks.map((m) => (m === "skip" ? "skip" : "todo")), smalls: [], kind: pr0.kind, lines: [], ticks: null } : pr0;
   const inner = el("div", "obeya-progress-in obeya-compact");
   const line = el("div", "obeya-line");
   const at = Math.max(...pr.marks.map((m, i) => (m === "skip" || m === "todo" ? -1 : i)));
@@ -2849,7 +3008,7 @@ function ticketOf(c) {
     const ep = joinedEpic(c) || c.topic;
     return { kind: ["Epic", "obeya-k-epic"], n: ep.n, title: ep.title, filed: true, state: null, parts: ep.parts,
       text: "<h4>What</h4><p>" + ep.title + ", in " + ep.parts.length + " pieces. Each piece is a ticket of its own.</p>",
-      comments: [["alice", "", 120, "Let's aim for " + epicOf(ep.parts[0])[1] + "."]], by: "alice", at: 300 };
+      comments: [["alice", "", 120, "Let's aim for " + epicOf(ep.parts[0])[1] + "."]].concat(closingNote(ep.n)), by: "alice", at: 300 };
   }
   const n = c.topic ? c.topic.n : c.filed;
   if (n) {
@@ -2858,14 +3017,25 @@ function ticketOf(c) {
     const subNums = c.ticket && c.ticket.subNums && c.ticket.subNums.length ? c.ticket.subNums : null;
     return { kind: ["Ticket", "obeya-k-ticket"], n, title, filed: true, state: known ? known[1] : null, parts: subNums, partsLabel: "Sub-tickets",
       text: withAgreed(n, EDITED[n] ? linesHtml(EDITED[n]) : BODIES[n] || (c.ticket ? draftText(c.ticket) : "<h4>What</h4><p>" + title + ".</p><h4>Done when</h4><p>It works the way it is described here.</p>")),
-      comments: BP && n === BP_N ? [["tehas", "factory", 2, bpQuestion(BP.ticked)], ...BP.replies.map((r) => [LOGIN, "", 0, r])]
-        : COMMENTS[n] || (c.topic ? [] : [["tehas", "factory", Math.max(1, c.at - 1), "Filed. It waits for a plan."]]),
+      comments: (BP && n === BP_N ? [["tehas", "factory", 2, bpQuestion(BP.ticked)], ...BP.replies.map((r) => [LOGIN, "", 0, r])]
+        : COMMENTS[n] || (c.topic ? [] : [["tehas", "factory", Math.max(1, c.at - 1), "Filed. It waits for a plan."]])).concat(closingNote(n)),
       by: c.topic ? (n % 2 ? "bea" : "alice") : LOGIN, at: c.topic ? age(n) + 40 : c.at };
   }
   const t = c.ticket;
   return { kind: t.bug ? ["Problem", "obeya-k-ask"] : ["Idea", "obeya-k-wizard"], n: null, title: t.title, filed: false,
     text: draftText(t), comments: [], by: LOGIN, at: c.at, epic: t.epic, draftSubs: t.split ? t.subs : null, shaped: t.shaped };
 }
+// The one comment industry posts as the person on a closing (D15): for a
+// duplicate the line that names the ticket it duplicates, the note, and
+// who closed it and how, in industry's words.
+function closingNote(n) {
+  const x = CLOSED.get(+n);
+  if (!x) return [];
+  const how = x.reason === "duplicate" ? "a duplicate of #" + x.of : x.reason === "not_planned" ? "not planned" : "completed";
+  return [[LOGIN, "", x.at, [x.reason === "duplicate" ? "Duplicate of #" + x.of + "." : "", x.note, LOGIN + " closed this as " + how + "."].filter(Boolean).join("\n\n")]];
+}
+// The pill of a closed ticket names how it was closed.
+const closedPill = (n) => { const x = CLOSED.get(+n); return x ? "Closed (" + (CLOSE_AS.find(([k]) => k === x.reason) || [, "done"])[1].toLowerCase() + ")" : null; };
 function draftText(t) {
   return "<h4>What</h4><p>" + t.text + ".</p>" + (t.epic ? "<h4>Part of</h4><p>#" + t.epic + " " + (epicByN(t.epic) || "") + "</p>" : "") + "<h4>Done when</h4><p>It works the way it is described here.</p>";
 }
@@ -3020,8 +3190,8 @@ function drawLog() {
   // The issue as the tracker has it: its state and opener, its body as a
   // document, then its comments in order on a timeline.
   const meta = el("div", "obeya-log-meta");
-  const st = el("span", "obeya-pill"); st.textContent = t.state ? words(t.state) : "open";
-  st.dataset.obeyaState = { ship: "done", build: "run", plan: "run", stop: "ask", ask: "ask", approve: "wait", review: "wait" }[t.state] || "go";
+  const st = el("span", "obeya-pill"); st.textContent = closedPill(t.n) || (t.state ? words(t.state) : "open");
+  st.dataset.obeyaState = CLOSED.has(+t.n) ? "done" : { ship: "done", build: "run", plan: "run", stop: "ask", ask: "ask", approve: "wait", review: "wait" }[t.state] || "go";
   const by = el("span"); by.append(el("b", null, t.by), document.createTextNode(" opened this " + ago(t.at)));
   meta.append(st, by);
   body.append(meta);
@@ -3056,7 +3226,21 @@ function drawLog() {
     ev.append(el("span", "obeya-av" + (kind === "factory" ? " obeya-factory" : ""), who.slice(0, 1).toUpperCase()), eh, el("div", "obeya-log-ev-text", said));
     tl.append(ev);
   }
-  if (t.comments.length) body.append(tl);
+  // The closing, after the comment its note is: who closed it, as what, and
+  // the ticket it duplicates, which opens here.
+  const cx = CLOSED.get(+t.n);
+  if (cx) {
+    const ev = el("li", "obeya-log-ev obeya-log-closed"), eh = el("div", "obeya-log-ev-head");
+    eh.append(el("b", null, LOGIN), document.createTextNode(" closed this as " + (cx.reason === "duplicate" ? "a duplicate" : closeWords(cx.reason)) + " " + ago(cx.at)));
+    ev.append(el("span", "obeya-av", LOGIN.slice(0, 1).toUpperCase()), eh);
+    if (cx.reason === "duplicate") {
+      const d = el("div", "obeya-log-ev-text obeya-log-dup", "Duplicate of ");
+      d.append(refLink("obeya-t-link", "#" + cx.of, { chat: { n: cx.of } }, () => pick({ n: cx.of, title: TICKETS[cx.of][0] })));
+      ev.append(d);
+    }
+    tl.append(ev);
+  }
+  if (tl.children.length) body.append(tl);
   else body.append(el("p", "obeya-no-comments", "No comments yet."));
   log.append(head, body);
   // The pull request's preview while it serves, at the column's foot: the
@@ -3103,8 +3287,8 @@ function renderTicket(c) {
   h2.append(document.createTextNode(t.title));
   const meta = el("div", "obeya-sheet-meta");
   meta.append(el("span", "obeya-tag " + t.kind[1], t.kind[0]));
-  const st = el("span", "obeya-pill"); st.textContent = t.filed ? (t.state ? words(t.state) : "open") : "draft, not filed yet";
-  st.dataset.obeyaState = !t.filed ? "wait" : { ship: "done", build: "run", plan: "run", stop: "ask", ask: "ask", approve: "wait", review: "wait" }[t.state] || "go";
+  const st = el("span", "obeya-pill"); st.textContent = t.filed ? closedPill(t.n) || (t.state ? words(t.state) : "open") : "draft, not filed yet";
+  st.dataset.obeyaState = !t.filed ? "wait" : CLOSED.has(+t.n) ? "done" : { ship: "done", build: "run", plan: "run", stop: "ask", ask: "ask", approve: "wait", review: "wait" }[t.state] || "go";
   const by = el("span"); by.append(document.createTextNode(t.filed ? "opened by " : "written by "), el("span", "obeya-mention", "@" + t.by), document.createTextNode(" " + ago(t.at)));
   meta.append(st, by);
   hd.append(h2, meta);
@@ -3813,7 +3997,7 @@ function allAttention() {
 // menu. Lists in it stay short, and "View all" opens the sortable list.
 let mega = null;
 const MEGA_ROWS = 3;
-function inStage(id) { return Object.keys(TICKETS).filter((n) => stageOf(TICKETS[n][1]) === id); }
+function inStage(id) { return Object.keys(TICKETS).filter((n) => isOpen(n) && stageOf(TICKETS[n][1]) === id); }
 const STAGE_ABOUT = { queue: "Waiting for a free lane", plan: "A blueprint is being drawn", build: "Being built right now", review: "Waiting for a person to merge", stop: "Paused, needs a look", ship: "Finished in this release" };
 
 // The buttons. Closed, Tasks and Milestones each show a thin bar in the
@@ -4732,7 +4916,7 @@ function drawDock() {
 // Every ticket, in the sortable list
 function allTasks() {
   const order = Object.fromEntries(STAGES.map(([id], i) => [id, i]));
-  const ns = Object.keys(TICKETS);
+  const ns = Object.keys(TICKETS).filter(isOpen);
   showList({ kind: "tasks" }, { title: "All tasks", sub: ns.length + " tickets, by stage", sort: "stage",
     cols: [{ key: "n", label: "#", cls: "obeya-num" }, { key: "title", label: "Ticket" }, { key: "stage", label: "Stage" }, { key: "epic", label: "Epic" }, { key: "rel", label: "Release" }, { key: "at", label: "Since", cls: "obeya-n", dir: -1 }],
     rows: ns.map((n) => {
@@ -5257,7 +5441,7 @@ function searchAll(word) {
   const epics = [], msgs = [];
   const number = /^#?\d+$/.test(word), near = number ? [] : meaningOf(word);
   const related = (t) => near.find((x) => new RegExp("(^|[^a-z])" + x).test(t));
-  for (const k of Object.keys(TICKETS)) {
+  for (const k of Object.keys(TICKETS).filter(isOpen)) {
     const t = TICKETS[k][0].toLowerCase();
     const pull = number ? (PULLS[k] || []).find((x) => String(x) === word.replace("#", "")) : undefined;
     if (t.includes(word) || ("#" + k).includes(word) || pull) epics.push({ n: +k, rel: epicOf(k)[1], pull });
@@ -5676,7 +5860,7 @@ const TOUR = [
   { key: "chats", name: "Chats", steps: [
     { at: [".obeya-chat"], title: "Your chat with the helper", text: "Each chat is between you and your helper, and no one else reads it. Ask how a ticket stands, describe an idea or a problem, or think a plan through. Work goes on while you are in another chat." },
     { at: ["#obeya-compose"], title: "Writing a message", text: "Type # to name a ticket or one of your chats, and / for a command. Images and files can go with a message. Nothing is filed or changed until you press for it." },
-    { at: [".obeya-acts-panel", "#obeya-compose"], title: "Here are the actions you can take", text: "In a chat about a ticket or an epic, its actions sit in one row under the box, the safe ones first: prioritize, hold, ask for a blueprint, move to the front, choose its release, open a preview, answer, approve or try again. Those that do not fit are under More actions. The chat's head opens the whole ticket, and the logbook beside it shows the issue's history." },
+    { at: [".obeya-acts-panel", "#obeya-compose"], title: "Here are the actions you can take", text: "In a chat about a ticket or an epic, its actions sit in one row under the box, the safe ones first: prioritize, hold, ask for a blueprint, move to the front, choose its release, open a preview, answer, approve or try again, and last, close it as done, not planned or a duplicate. Those that do not fit are under More actions. The chat's head opens the whole ticket, and the logbook beside it shows the issue's history." },
   ] },
   { key: "side", name: "Your list", side: true, steps: [
     { at: ["#obeya-needs"], title: "What needs you", text: "Tickets waiting on your answer or your approval, and chats you left with a choice open." },

@@ -228,6 +228,22 @@ const ROLLED_AGO: i64 = 12 * 60_000;
 /// The ticket that moved on to the next release before the patch rolled.
 const MOVED_ON: u64 = 440;
 
+/// The sample a fresh world plays (`/fixture/reset`). With `unplanned`,
+/// the factory plans no releases; without `presses`, it is an industry
+/// before the release presses, and without `close`, one before closing a
+/// ticket (D15); `rolling` says whether its releases roll on their own;
+/// `plugins`, the plugin skills it serves; `blueprint`, the sample of a
+/// drafted blueprint whose question waits (D16).
+#[derive(Clone, Copy, Debug)]
+pub struct Sample {
+    pub unplanned: bool,
+    pub presses: bool,
+    pub close: bool,
+    pub rolling: Rolling,
+    pub plugins: Plugins,
+    pub blueprint: Blueprint,
+}
+
 /// The samples of a ticket whose blueprint is drafted and whose question
 /// waits (D16): off, on, or on with the person's reply to the planner sent
 /// long ago and not acted on yet.
@@ -347,6 +363,21 @@ struct State {
     presses: Vec<(u64, Value)>,
     /// The debug outputs filed, as they were asked.
     filed: Vec<Value>,
+    /// An industry before closing a ticket (D15): no close among the
+    /// actions, and the press refused.
+    no_close: bool,
+    /// The tickets a person closed: the prototype's `CLOSED`.
+    closed: BTreeMap<u64, Closed>,
+}
+
+/// A ticket a person closed (D15): as what, the ticket a duplicate names,
+/// the note posted with it, by whom and when, in seconds.
+#[derive(Clone)]
+struct Closed {
+    reason: &'static str,
+    of: Option<u64>,
+    note: String,
+    at: i64,
 }
 
 /// The one repository a debug output is filed in, as industry names it.
@@ -382,6 +413,16 @@ fn sample_skills() -> Value {
 /// plugin shapes: a link, which the page shows as text.
 const SHAPED_SAID: &str =
     " It is written as a specification, as [the spec guide](https://example.org/spec-guide) asks.";
+
+/// How industry says a closing after "closed": "as completed", "as not
+/// planned", "as a duplicate of #m".
+fn industry_how(reason: &str, of: Option<u64>) -> String {
+    match (reason, of) {
+        ("duplicate", Some(m)) => format!("as a duplicate of #{m}"),
+        ("not_planned", _) => "as not planned".to_owned(),
+        _ => "as completed".to_owned(),
+    }
+}
 
 /// The sample's ticket on hold, and why.
 const HELD: (u64, &str) = (450, "Waits on the export format");
@@ -452,6 +493,35 @@ impl State {
             reporter: true,
             presses: Vec::new(),
             filed: Vec::new(),
+            no_close: false,
+            closed: BTreeMap::new(),
+        }
+    }
+
+    /// Why industry lists Close off on ticket `n`, or refuses it, in its
+    /// words, or None: work under way is closed once it ends, an epic once
+    /// its tickets are. The prototype's `closeRefused`.
+    fn close_refused(&self, n: u64) -> Option<String> {
+        let i = self.items.get(&n)?;
+        if self.closed.contains_key(&n) || (!i.epic && i.state == "ship") {
+            return Some("It is closed already.".to_owned());
+        }
+        if !i.epic && matches!(i.state.as_str(), "plan" | "build") {
+            return Some(format!(
+                "#{n} is being worked on. It can be closed once that ends."
+            ));
+        }
+        let open = i
+            .parts
+            .iter()
+            .filter(|k| {
+                self.items.get(k).is_some_and(|p| p.state != "ship") && !self.closed.contains_key(k)
+            })
+            .count();
+        match open {
+            0 => None,
+            1 => Some(format!("Epic #{n} has 1 open ticket. Close it first.")),
+            k => Some(format!("Epic #{n} has {k} open tickets. Close them first.")),
         }
     }
 
@@ -668,7 +738,13 @@ impl State {
     }
 
     fn tickets(&self) -> Value {
-        let rows: Vec<Value> = self.items.iter().map(|(n, i)| self.row(*n, i)).collect();
+        // A closed ticket leaves the open list (D15).
+        let rows: Vec<Value> = self
+            .items
+            .iter()
+            .filter(|(n, _)| !self.closed.contains_key(n))
+            .map(|(n, i)| self.row(*n, i))
+            .collect();
         json!({"factory": FACTORY, "managed": true, "generatedAt": "2026-11-18T12:00:00Z", "age": 0, "tickets": rows})
     }
 
@@ -1054,13 +1130,18 @@ impl State {
         let frozen = decide::own_frozen(kind);
         let mut actions = Vec::new();
         let rule = |k: &str, text: &str, enabled: bool, why: Option<&str>| json!({"kind": k, "text": text, "enabled": enabled, "why": why});
-        match i.state.as_str() {
+        let closed = self.closed.get(&n);
+        match if closed.is_some() {
+            "closed"
+        } else {
+            i.state.as_str()
+        } {
             "stop" => actions.push(rule("retry", "Try again", true, None)),
             "approve" => actions.push(rule("start", "Approve", true, None)),
             "queue" => actions.push(rule("top", "Move to the front", true, None)),
             _ => {}
         }
-        if !i.epic && i.state != "ship" {
+        if !i.epic && i.state != "ship" && closed.is_none() {
             let why =
                 frozen.then_some("Work in progress is never pulled from the production line.");
             if self.held.contains_key(&n) {
@@ -1069,7 +1150,15 @@ impl State {
                 actions.push(rule("hold", "Hold", !frozen, why));
             }
         }
-        let question = (i.state == "ask")
+        // Close, last, unless closed already (D15).
+        if !self.no_close && closed.is_none() && (i.epic || i.state != "ship") {
+            let why = self.close_refused(n);
+            actions.push(
+                json!({"kind": "close", "text": "Close", "enabled": why.is_none(), "why": why,
+                                "reasons": decide::CLOSE_REASONS}),
+            );
+        }
+        let question = (i.state == "ask" && closed.is_none())
             .then(|| json!({"choices": ["Per account", "Per internet address"], "why": null}));
         let comments: Vec<(&str, i64, &str)> = match n {
             418 => vec![(
@@ -1107,17 +1196,34 @@ impl State {
         // Industry's logbook starts with the issue as it was opened, by whom.
         let opened = json!({"id": "opened", "at": now - 40 * 3600, "who": Self::author(n), "kind": "opened",
                             "text": i.title, "more": 0, "url": format!("https://example.com/acme/acme-web/issues/{n}")});
-        let logbook: Vec<Value> = std::iter::once(opened)
+        let mut logbook: Vec<Value> = std::iter::once(opened)
             .chain(comments.iter().enumerate().map(|(k, (who, hours, text))| {
                 json!({"id": format!("c{k}"), "at": now - hours * 3600, "who": who, "kind": "",
                        "text": text, "more": 0, "url": format!("https://example.com/acme/acme-web/issues/{n}#c{k}")})
             }))
             .collect();
+        // The closing (D15): the one comment industry posts as the person,
+        // "Duplicate of #m." first for a duplicate, then the note, then who
+        // closed it and how; then the closing itself, as industry is asked
+        // to send it: who, as what, and the ticket a duplicate duplicates.
+        if let Some(c) = closed {
+            let dup = c.of.map(|m| format!("Duplicate of #{m}."));
+            let by = format!("{LOGIN} closed this {}.", industry_how(c.reason, c.of));
+            let text: Vec<&str> = [dup.as_deref(), Some(c.note.as_str()), Some(by.as_str())]
+                .into_iter()
+                .flatten()
+                .filter(|t| !t.is_empty())
+                .collect();
+            logbook.push(json!({"id": "closing", "at": c.at, "who": LOGIN, "kind": "", "text": text.join("\n\n"), "more": 0,
+                                "url": format!("https://example.com/acme/acme-web/issues/{n}#closing")}));
+            logbook.push(json!({"id": "closed", "at": c.at, "who": LOGIN, "kind": "closed", "text": "", "more": 0,
+                                "reason": c.reason, "of": c.of, "url": format!("https://example.com/acme/acme-web/issues/{n}")}));
+        }
         let mut v = json!({
             "factory": FACTORY, "issue": n, "title": i.title,
             "url": format!("https://example.com/acme/acme-web/issues/{n}"), "you": LOGIN, "managed": true,
-            "state": {"kind": kind, "says": says(kind), "tone": tone(kind)},
-            "lock": if frozen { json!("The factory is working on it. Comments wait until it stops.") } else { Value::Null },
+            "state": if closed.is_some() { json!({"kind": "done", "says": says("done"), "tone": tone("done")}) } else { json!({"kind": kind, "says": says(kind), "tone": tone(kind)}) },
+            "lock": if frozen && closed.is_none() { json!("The factory is working on it. Comments wait until it stops.") } else { Value::Null },
             "waits": null, "question": question, "actions": actions, "chat": [], "logbook": logbook,
             "assistant": {"on": false, "thinking": false},
             "progress": Self::progress(n, i), "text": self.body_of(n, i), "walk": {"may_withdraw": false, "may_change": true},
@@ -1281,27 +1387,24 @@ impl World {
         CHOICE
     }
 
-    /// A fresh world: the sample data again, and nothing scheduled. With
-    /// `unplanned`, the factory plans no releases; without `presses`, it is
-    /// an industry before the release presses; `rolling` says whether its
-    /// releases roll on their own, `now` (ms) being when it is reset;
-    /// `plugins`, the plugin skills it serves; `blueprint`, the sample of a
-    /// drafted blueprint whose question waits (D16).
-    pub fn reset(
-        &self,
-        unplanned: bool,
-        presses: bool,
-        rolling: Rolling,
-        now: i64,
-        plugins: Plugins,
-        blueprint: Blueprint,
-    ) {
+    /// A fresh world: the sample data again, and nothing scheduled, playing
+    /// `sample`, `now` (ms) being when it is reset.
+    pub fn reset(&self, sample: Sample, now: i64) {
+        let Sample {
+            unplanned,
+            presses,
+            close,
+            rolling,
+            plugins,
+            blueprint,
+        } = sample;
         let g = self.generation.fetch_add(1, Ordering::SeqCst) + 1;
         let mut s = self.lock();
         *s = State::new();
         s.generation = g;
         s.unplanned = unplanned;
         s.no_presses = !presses;
+        s.no_close = !close;
         s.rolls = rolling != Rolling::Off;
         if rolling == Rolling::Rolled {
             s.order[0].retain(|n| *n != MOVED_ON);
@@ -1455,6 +1558,89 @@ impl World {
                 world.set_state(n, state);
             }
         });
+    }
+
+    /// Closes ticket `n`, now in prototype state `state`, as industry's act
+    /// takes `{"kind": "close", ...}` (D15): its rules and refusals, then
+    /// the ticket leaves its release and the open list, and the answer is
+    /// industry's sentence with the view after it.
+    fn close(&self, n: u64, state: &str, body: &Value) -> Result<Reply, Down> {
+        let Some(reason) = body["reason"]
+            .as_str()
+            .and_then(|r| decide::CLOSE_REASONS.into_iter().find(|k| *k == r))
+        else {
+            return reply(400, json!({"error": "Choose how it is closed."}));
+        };
+        let note = body["note"].as_str().unwrap_or("").trim().to_owned();
+        let said = {
+            let mut s = self.lock();
+            if s.no_close {
+                return reply(
+                    400,
+                    json!({"error": "That press does not fit the ticket's state."}),
+                );
+            }
+            if let Some(why) = s.close_refused(n) {
+                return reply(409, json!({"error": why}));
+            }
+            if note.chars().count() > decide::CLOSE_NOTE_CHARS {
+                return reply(409, json!({"error": "A note is at most 2000 characters."}));
+            }
+            let of = if reason == "duplicate" {
+                let Some(m) = body["of"].as_u64() else {
+                    return reply(409, json!({"error": "Name the ticket it duplicates."}));
+                };
+                if m == n {
+                    return reply(
+                        409,
+                        json!({"error": format!("#{n} cannot duplicate itself.")}),
+                    );
+                }
+                if !s.items.contains_key(&m) {
+                    return reply(
+                        409,
+                        json!({"error": format!("There is no ticket #{m} here.")}),
+                    );
+                }
+                Some(m)
+            } else if body["of"].is_null() {
+                None
+            } else {
+                return reply(
+                    409,
+                    json!({"error": "Only a duplicate names another ticket."}),
+                );
+            };
+            let at = crate::now_ms() / 1000;
+            s.closed.insert(
+                n,
+                Closed {
+                    reason,
+                    of,
+                    note,
+                    at,
+                },
+            );
+            for l in &mut s.order {
+                l.retain(|k| *k != n);
+            }
+            let how = industry_how(reason, of);
+            if state == "review" {
+                format!(
+                    "#{n} is closed {how}. Its pull request #{} stays open.",
+                    n + 30
+                )
+            } else {
+                format!("#{n} is closed {how}.")
+            }
+        };
+        self.tell("ticket", json!({"issue": n}));
+        self.tell("tickets", json!({}));
+        self.tell("releases", json!({}));
+        // Industry's answer is the view, with its sentence beside it.
+        let mut view = self.lock().view(n).unwrap_or_else(|| json!({}));
+        view["said"] = json!(said);
+        reply(200, view)
     }
 
     pub fn title(&self, n: u64) -> Option<String> {
@@ -1788,6 +1974,9 @@ impl FixtureIndustry {
                         return reply(404, json!({"error": "There is nothing here by that name."}));
                     };
                     let kind = body["kind"].as_str().unwrap_or("");
+                    if kind == "close" {
+                        return w.close(n, &state, &body);
+                    }
                     if n == BLUEPRINTED
                         && matches!(kind, "answer" | "reply")
                         && let Some(r) = w.blueprint_act(kind, &body)

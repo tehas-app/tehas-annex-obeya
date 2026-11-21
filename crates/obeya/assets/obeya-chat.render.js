@@ -97,12 +97,12 @@ export const mount = viewOn((props, ctx, host) => {
    */
   const pressRow = (x) => {
     if (!x) return null;
-    /** One of industry's presses; Hold asks why in a dialog of its own. @param {any} a */
-    const act = (a) => btn("obeya-btn" + (a.primary ? " obeya-primary" : ""), a.label, (a.kind === "hold" || a.kind === "reply" ? press : pressing)(() => emit("act", { n: x.n, action: { kind: a.kind } })), { disabled: !a.enabled, busy: a.busy, title: a.why });
+    /** One of industry's presses; Hold, Reply and Close ask in a dialog of their own. @param {any} a */
+    const act = (a) => btn("obeya-btn" + (a.primary ? " obeya-primary" : ""), a.label, (a.kind === "hold" || a.kind === "reply" || a.kind === "close" ? press : pressing)(() => emit("act", { n: x.n, action: a.kind === "close" ? { kind: a.kind, reasons: a.reasons } : { kind: a.kind } })), { disabled: !a.enabled, busy: a.busy, title: a.why });
     if (x.epic) {
       return [prio(x), x.plan ? btn("obeya-btn", "Ask for a blueprint", pressing(() => emit("plan-epic", { n: x.n })), { disabled: !x.plan.parts.length, busy: x.plan.busy, title: x.plan.why }) : null,
         x.front != null ? btn("obeya-btn", "Move to the front", pressing(() => emit("move", { n: x.n, epic: true, to: x.release, at: x.front })), { busy: x.moving }) : null,
-        x.release ? release(x, "Release of epic #" + x.n) : null];
+        x.release ? release(x, "Release of epic #" + x.n) : null, x.close ? act(x.close) : null];
     }
     return [
       x.inRelease ? prio(x) : null,
@@ -202,7 +202,7 @@ export const mount = viewOn((props, ctx, host) => {
 
   const t = part(() => ({ topic: m().topic, mode: m().mode === "missing" ? "missing" : "" }));
   const p = part(() => m().progress || null);
-  const pn = part(() => m().progress?.n || null);
+  const pn = part(() => m().progressOf || null);
   /**
    * The progress of ticket `n` with industry's view of it, under a boundary
    * of its own: the chat does not wait for the view, and the stages show
@@ -248,6 +248,17 @@ export const mount = viewOn((props, ctx, host) => {
     const pr = part(() => pressesOf({ ...input(page.state), ...viewOf(latest(() => v.data()), n) }));
     return html`<${Errored} fallback=${() => null}><${Loading} fallback=${null}>${() => pressRow(pr())}<//><//>`;
   };
+  /**
+   * The presses of epic `n`: its own from the releases at once, and Close
+   * once industry's view of it is read (D15).
+   * @param {number} n
+   */
+  const epicRowOf = (n) => {
+    const v = view(n);
+    const pr = part(() => pressesOf({ ...input(page.state), ...viewOf(latest(() => v.data()), n) }));
+    const plain = () => pressRow(epicRow());
+    return html`<${Errored} fallback=${plain}><${Loading} fallback=${plain}>${() => pressRow(pr())}<//><//>`;
+  };
   /** @type {HTMLElement | null} */
   let held = null;
   // Shown only when it holds a press.
@@ -255,7 +266,7 @@ export const mount = viewOn((props, ctx, host) => {
   const mode = part(() => m().mode);
   const greeting = part(() => m().hello || null);
   return html`<div class="obeya-topic" id="obeya-topic">${() => topic(t().topic, t().mode)}${ships}</div>
-    <div class="obeya-progress" id="obeya-progress" hidden=${() => !p()}>${() => { const n = pn(); return untrack(() => (n ? viewed(n) : null)); }}</div>
+    <div class="obeya-progress" id="obeya-progress" hidden=${() => !pn()}>${() => { const n = pn(); return untrack(() => (n ? viewed(n) : null)); }}</div>
     <div class="obeya-stream" id="obeya-stream" ref=${(/** @type {HTMLElement} */ e) => { stream = e; }}
       onScroll=${(/** @type {Event} */ e) => { const s = /** @type {HTMLElement} */ (e.currentTarget); near = s.scrollHeight - s.scrollTop - s.clientHeight < 80; }}>${() =>
       mode() === "loading" ? skeleton(4, "obeya-tall")
@@ -272,7 +283,7 @@ export const mount = viewOn((props, ctx, host) => {
       queueMicrotask(fill);
     }}>${() => {
       const a = about();
-      return untrack(() => (!a ? null : a[0] === "e" ? () => pressRow(epicRow()) : ticketRow(+a.slice(1))));
+      return untrack(() => (!a ? null : a[0] === "e" ? epicRowOf(+a.slice(1)) : ticketRow(+a.slice(1))));
     }}</div></section>
     <div class="obeya-below"><p class="obeya-hint">Only you see this chat. Nothing is filed or changed until you press for it. Type / for commands, # for tickets and chats.</p></div>`;
 });

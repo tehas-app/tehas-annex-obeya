@@ -594,9 +594,81 @@ async fn press_sent(
             ),
         ));
     }
+    let answer = act_on(app, who, factory, n, act.clone()).await?;
+    // The answer to a press is the ticket's view after it; one that cannot
+    // be read is no answer.
+    if crate::answers::read::<crate::answers::View>(&answer.body).is_none() {
+        return Err(error(StatusCode::BAD_GATEWAY, super::DOWN));
+    }
+    let said = match (kind.as_str(), choice.as_deref()) {
+        ("answer", Some(c)) => format!("@{} answered {c} on #{n}", who.login),
+        ("reply", _) => format!("@{} replied to the planner on #{n}", who.login),
+        _ => format!(
+            "@{} pressed {} on #{n}",
+            who.login,
+            decide::press_words(&kind)
+        ),
+    };
+    // The press waits for the factory's next look: said once, quietly (D16).
+    let waits = crate::answers::read::<crate::answers::View>(&answer.body)
+        .and_then(|v| v.pending)
+        .filter(|p| !p.stale && decide::same_press(p, &kind, choice.as_deref()))
+        .map(|_| decide::pending_said(&kind, choice.as_deref()));
+    let data = json!({"pressed": {"n": n, "kind": kind, "choice": choice, "at": app.now()}});
+    pressed(app, who, factory, n, (&said, data, waits), here);
+    Ok((said, with_stage(app, factory, n, &answer.body)))
+}
+
+/// A person's close of ticket `n` (D15), from the page's own dialog only,
+/// which asked first: never from a helper's line. It goes out held to
+/// industry's shape, as the person. The sentence said, industry's own when
+/// it says one, and the ticket's view after it.
+pub(super) async fn close(
+    app: &Arc<App>,
+    who: &Who,
+    factory: &str,
+    n: u64,
+    act: &Value,
+) -> Result<(String, Value), Response<Out>> {
+    let body = decide::close_request(n, act).map_err(|why| error(StatusCode::BAD_REQUEST, &why))?;
+    let answer = act_on(app, who, factory, n, body.clone()).await?;
+    let Some((theirs, view)) = crate::answers::closed(&answer.body) else {
+        return Err(error(StatusCode::BAD_GATEWAY, super::DOWN));
+    };
+    let reason = body["reason"].as_str().unwrap_or("");
+    let words = decide::close_words(reason, body["of"].as_u64());
+    pressed(
+        app,
+        who,
+        factory,
+        n,
+        (
+            &format!("@{} closed #{n} as {words}", who.login),
+            json!({}),
+            None,
+        ),
+        None,
+    );
+    let said = theirs.map_or_else(
+        || format!("#{n} is closed as {words}."),
+        |s| crate::plain::sentence(&decide::close_said(&s)),
+    );
+    Ok((said, with_stage(app, factory, n, &view)))
+}
+
+/// Act `act` on ticket `n` through industry's press route, as the person,
+/// in a task of its own so a closed page cannot cut it short: industry's
+/// answer, or the refusal in its words.
+async fn act_on(
+    app: &Arc<App>,
+    who: &Who,
+    factory: &str,
+    n: u64,
+    act: Value,
+) -> Result<crate::industry::Answer, Response<Out>> {
     let task = {
         let app = Arc::clone(app);
-        let (session, factory, act) = (who.industry.clone(), factory.to_owned(), act.clone());
+        let (session, factory) = (who.industry.clone(), factory.to_owned());
         tokio::spawn(async move {
             crate::industry::post(
                 &*app.industry,
@@ -626,26 +698,25 @@ async fn press_sent(
             "There is no such open ticket here.",
         ));
     }
-    // The answer to a press is the ticket's view after it; one that cannot
-    // be read is no answer.
-    if !answer.ok() || crate::answers::read::<crate::answers::View>(&answer.body).is_none() {
+    if !answer.ok() {
         return Err(error(StatusCode::BAD_GATEWAY, super::DOWN));
     }
+    Ok(answer)
+}
+
+/// What follows a press industry took: the note `said`, with its `data`,
+/// in the person's chat about the ticket and in `here`, and the quiet line
+/// of a press that waits for the factory after it (D16); the factory's
+/// pages told, and the tickets read again.
+fn pressed(
+    app: &Arc<App>,
+    who: &Who,
+    factory: &str,
+    n: u64,
+    (said, data, waits): (&str, Value, Option<String>),
+    here: Option<&str>,
+) {
     app.note_press(factory, n);
-    let said = match (kind.as_str(), choice.as_deref()) {
-        ("answer", Some(c)) => format!("@{} answered {c} on #{n}", who.login),
-        ("reply", _) => format!("@{} replied to the planner on #{n}", who.login),
-        _ => format!(
-            "@{} pressed {} on #{n}",
-            who.login,
-            decide::press_words(&kind)
-        ),
-    };
-    // The press waits for the factory's next look: said once, quietly (D16).
-    let waits = crate::answers::read::<crate::answers::View>(&answer.body)
-        .and_then(|v| v.pending)
-        .filter(|p| !p.stale && decide::same_press(p, &kind, choice.as_deref()));
-    let pressed = json!({"pressed": {"n": n, "kind": kind, "choice": choice, "at": app.now()}});
     if let Ok(p) = app.stores.person(&who.login) {
         let about = p.chat_about(factory, n).ok().flatten().map(|c| c.cid);
         let mut chats: Vec<String> = about.into_iter().collect();
@@ -655,15 +726,9 @@ async fn press_sent(
             chats.push(h.to_owned());
         }
         for c in chats {
-            let _ = app.append(&who.login, factory, &c, "note", &said, pressed.clone());
-            if waits.is_some() {
-                note(
-                    app,
-                    &who.login,
-                    factory,
-                    &c,
-                    &decide::pending_said(&kind, choice.as_deref()),
-                );
+            let _ = app.append(&who.login, factory, &c, "note", said, data.clone());
+            if let Some(w) = &waits {
+                note(app, &who.login, factory, &c, w);
             }
         }
     }
@@ -677,7 +742,6 @@ async fn press_sent(
         }
     };
     app.spawn(refresh);
-    Ok((said, with_stage(app, factory, n, &answer.body)))
 }
 
 /// A point agreed in chat `cid` added to ticket `n`'s text, as the person,

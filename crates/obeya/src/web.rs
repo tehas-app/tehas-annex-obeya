@@ -463,9 +463,11 @@ impl App {
                 // that roll on their own, and `{"roll": "prepared"}`, one
                 // prepared on its own a while ago (D13); `{"skills":
                 // "plugin"}`: a factory with the sample plugin, and `"down"`,
-                // one whose plugins cannot be read (D14); `{"experimental":
-                // "on"}`: the debug output and its filing (D17), with
-                // `"report": "none"` for a person who may not file.
+                // one whose plugins cannot be read (D14); `{"close":
+                // "none"}`: an industry before closing a ticket (D15);
+                // `{"experimental": "on"}`: the debug output and its filing
+                // (D17), with `"report": "none"` for a person who may not
+                // file.
                 let b = serde_json::from_slice::<Value>(&raw).unwrap_or(Value::Null);
                 let rolling = match b["roll"].as_str() {
                     Some("prepare") => fixture::Rolling::On,
@@ -482,15 +484,15 @@ impl App {
                     Some("stale") => fixture::Blueprint::Stale,
                     _ => fixture::Blueprint::Off,
                 };
-                self.reset(
-                    b["releases"] == "none",
-                    b["person"] == "first-sign-in",
-                    b["presses"] != "none",
+                let sample = fixture::Sample {
+                    unplanned: b["releases"] == "none",
+                    presses: b["presses"] != "none",
+                    close: b["close"] != "none",
                     rolling,
                     plugins,
                     blueprint,
-                )
-                .await;
+                };
+                self.reset(sample, b["person"] == "first-sign-in").await;
                 if let Some(w) = &self.fixture {
                     w.set_debug(b["experimental"] == "on", b["report"] != "none");
                 }
@@ -583,17 +585,9 @@ impl App {
         ))
     }
 
-    async fn reset(
-        self: &Arc<Self>,
-        unplanned: bool,
-        first: bool,
-        presses: bool,
-        rolling: fixture::Rolling,
-        plugins: fixture::Plugins,
-        blueprint: fixture::Blueprint,
-    ) {
+    async fn reset(self: &Arc<Self>, sample: fixture::Sample, first: bool) {
         if let Some(world) = &self.fixture {
-            world.reset(unplanned, presses, rolling, self.now(), plugins, blueprint);
+            world.reset(sample, self.now());
             self.forget();
             let _ = fixture::seed(self, first);
         }

@@ -238,6 +238,26 @@
 # view by 789 bytes of script and 62 of style, the total by 1263 and 62,
 # the island chat by 401, the island ticket by 84, the ticket by 84, the
 # edit card by 61 and the draft card by 38.
+# Raised again, for the owner to confirm, for decision D15: a ticket or an
+# epic closed from Obeya as done, not planned or a duplicate. The press
+# last in the row, read and checked from industry's actions (the shared
+# words in obeya-text.js and the order in obeya-fit.js, which the first
+# view loads, and an epic's row reading its view): the first view by 2397
+# bytes of script. The dialog, its suggestions and its question in the
+# presses (acts) by 6767, with its own stylesheet; the closing in the
+# logbook by 1247, the ticket view by 40 and the tour's words by 56. The
+# total by 9602 of script and 1195 of style; the islands chat by 1120,
+# log by 1147 and ticket by 40.
+# Raised again with the review of D15: a closed ticket's stages with none
+# current or ticked, in the chat and the ticket view, a closing counted only
+# while the view says closed and no reopening follows (obeya-text.js, which
+# the first view loads), and the dialog's hidden field off, focus kept on
+# the ways and given to the box after a close. The first view by 1325 bytes
+# of script, the total by 2138, acts by 626, the ticket view by 194, and the
+# islands chat by 381 and ticket by 194.
+# Raised again, merged with D13 and D14, to the sizes measured then; and for
+# industry's close (tehas-industry#1521), the question saying the one
+# comment industry posts: acts and the total by 86 bytes of script.
 # Raised again, for the owner to confirm, for decision D16: a press the
 # factory has not acted on yet reads "Sent, waiting for the factory" on its
 # own button, under the box and in the ticket view, and a stale one says so
@@ -257,11 +277,16 @@
 # form, and a primary press keeps its light label on hover. The first view
 # by 260 bytes of style, the total by 450 and 260, the presses (acts) by
 # 450.
+# Raised again, merged with D15: closing tickets beside D16 and D17, the
+# close press read by the one shared function of a ticket's presses, set
+# to the sizes measured then (the first view, the total, acts and the
+# island chat); and the chat's progress kept for a closed ticket once it has
+# left the open list, read from its view.
 library solid 123689
-page obeya 191521 59537
-total obeya 373844 108095
+page obeya 195600 59537
+total obeya 385893 109290
 lazy account 4470
-lazy acts 34137
+lazy acts 41616
 lazy board 46555
 lazy columns 8828
 lazy commands 5058
@@ -270,25 +295,25 @@ lazy dock 9931
 lazy edit 5141
 lazy draft 5813
 lazy list 15807
-lazy log 14139
+lazy log 15386
 lazy mega 15209
 lazy preview 3403
 lazy prioritize 3241
 lazy session 3873
 lazy search 7933
 lazy signin 5335
-lazy ticket 25184
-lazy tour 16841
+lazy ticket 25708
+lazy tour 16897
 island account 2926
 island board 34851
-island chat 32309
+island chat 33967
 island commands 3465
 island composer 10533
 island dock 3175
 island list 10469
-island log 9024
+island log 10171
 island mega 9379
 island search 5165
 island side 7612
-island ticket 17222
+island ticket 17746
 island topbar 3635
