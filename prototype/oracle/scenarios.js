@@ -1144,7 +1144,10 @@ scenario("closing as a duplicate needs the ticket, and refuses itself", async (p
   await p.goto("/t/446");
   await p.press("#obeya-presses .obeya-btn", "Close ticket");
   const dlg = await closing(p);
+  const dupRadio = dlg.querySelector('input[value="duplicate"]');
+  dupRadio?.focus();
   closeAs(p, dlg, "Duplicate");
+  check("choosing it keeps focus on the radio", p.d.activeElement === dupRadio);
   const wrap = dlg.querySelector(".obeya-close-dup"), dup = wrap && wrap.querySelector("input");
   check("Duplicate of shows, and is required", !!dup && !wrap.hidden && dup.required && /^Duplicate of/.test(wrap.textContent));
   const list = dup && p.d.getElementById(dup.getAttribute("list") || "");
@@ -1159,13 +1162,20 @@ scenario("closing as a duplicate needs the ticket, and refuses itself", async (p
   submitClose(p, dlg);
   await p.wait(300);
   check("with no ticket named it says so and asks nothing", dup.validationMessage === "Name the ticket it duplicates." && !p.d.getElementById("obeya-confirm").open);
+  closeAs(p, dlg, "Done");
+  submitClose(p, dlg);
+  let q = await asked(p);
+  check("choosing Done then, the hidden field no longer holds it back", q?.querySelector("h2")?.textContent === "Close #446 as done?");
+  p.byText("#obeya-confirm .obeya-btn", "Keep it open")?.click();
+  await p.until(() => !p.d.getElementById("obeya-confirm").open);
+  closeAs(p, dlg, "Duplicate");
   fill(p, dup, "#446");
   submitClose(p, dlg);
   await p.wait(300);
   check("it cannot duplicate itself", dup.validationMessage === "#446 cannot duplicate itself." && !p.d.getElementById("obeya-confirm").open);
   fill(p, dup, "#999");
   submitClose(p, dlg);
-  let q = await asked(p);
+  q = await asked(p);
   check("a number asks first", q?.querySelector("h2")?.textContent === "Close #446 as a duplicate of #999?");
   p.byText("#obeya-confirm .obeya-btn.obeya-danger", "Close #446")?.click();
   const err = await p.until(() => { const e = dlg.querySelector(".obeya-close-error"); return e && !e.hidden && e.textContent ? e : null; });
@@ -1182,8 +1192,51 @@ scenario("closing as a duplicate needs the ticket, and refuses itself", async (p
   check("the comment says what it duplicates", !!p.all("#obeya-log .obeya-log-ev:not(.obeya-log-closed)").find((e) => /Duplicate of #432\./.test(e.textContent)));
   const link = ev && ev.querySelector(".obeya-log-dup a");
   check("and the closing links to that ticket here", !!ev && /closed this as a duplicate/.test(ev.textContent) && /^Duplicate of #432$/.test(ev.querySelector(".obeya-log-dup")?.textContent.trim() || "") && !!link && !link.target);
+  // Closed, it has left the line: no stage is current, and none shipped.
+  const shut = (sel) => { const sn = p.all(sel + " .obeya-sn"); return sn.length > 0 && !sn.some((x) => /\bobeya-(now|wait|stop|done)\b/.test(x.className)); };
+  check("the chat's stages: none current, none ticked", !!await p.until(() => shut("#obeya-progress")));
+  await p.press(".obeya-topic-open");
+  check("nor in the ticket view", !!await p.until(() => p.d.getElementById("obeya-sheet").open && shut("#obeya-sheet .obeya-sheet-pin")));
+  check("whose pill reads Closed (duplicate)", !!await p.until(() => p.byText("#obeya-sheet .obeya-sheet-meta .obeya-pill", "Closed (duplicate)")));
+  await p.press("#obeya-sheet .obeya-close");
+  await p.until(() => !p.d.getElementById("obeya-sheet").open);
   link?.click();
   check("which opens it", await p.until(() => p.route() === "/t/432"));
+});
+
+scenario("closing a ticket in review as not planned, from the ticket view", async (p, check) => {
+  await p.goto("/t/424");
+  await p.press(".obeya-topic-open");
+  await p.press("#obeya-sheet .obeya-sheet-pin .obeya-btn", "Close ticket");
+  let dlg = await closing(p);
+  closeAs(p, dlg, "Not planned");
+  submitClose(p, dlg);
+  let q = await asked(p);
+  check("it asks first: Close #424 as not planned?", q?.querySelector("h2")?.textContent === "Close #424 as not planned?");
+  check("with no note, nothing else is posted", !!q && /Nothing else is posted on the ticket\./.test(q.textContent));
+  p.byText("#obeya-confirm .obeya-btn.obeya-danger", "Close #424")?.click();
+  check("the dialogs and the ticket view close", await p.until(() => !dlg.open && !p.d.getElementById("obeya-confirm").open && !p.d.getElementById("obeya-sheet").open));
+  check("industry's sentence says its change stays open", !!await p.until(() => p.all(".obeya-toast").find((t) => !t.hidden && t.textContent.includes("#424 is closed as not planned.") && t.textContent.includes("Its change #454 stays open."))));
+  check("the logbook's pill reads Closed (not planned)", !!await p.until(() => p.d.querySelector("#obeya-log .obeya-log-meta .obeya-pill")?.textContent === "Closed (not planned)"));
+  p.d.getElementById("obeya-tasks-btn").click();
+  await p.press("#obeya-mega .obeya-btn", "View all tasks");
+  const rows = await p.until(() => { const r = p.all("#obeya-list-body tbody tr"); return p.d.getElementById("obeya-list").open && r.length ? r : null; });
+  const nums = (rows || []).map((r) => (r.cells[0]?.textContent || "").trim());
+  check("it leaves All tasks (" + nums.join(", ") + ")", !nums.includes("#424") && nums.includes("#431"));
+  p.d.getElementById("obeya-list-close").click();
+  await p.until(() => !p.d.getElementById("obeya-list").open);
+  // A ticket that needs the person leaves Needs you once closed.
+  const need = await p.until(() => p.byText("#obeya-attn .obeya-row", "#431"));
+  check("#431 needs the person", !!need);
+  need?.click();
+  await p.until(() => /#431/.test(p.d.getElementById("obeya-topic").textContent));
+  await p.press("#obeya-presses .obeya-btn", "Close ticket");
+  dlg = await closing(p);
+  closeAs(p, dlg, "Done");
+  submitClose(p, dlg);
+  q = await asked(p);
+  p.byText("#obeya-confirm .obeya-btn.obeya-danger", "Close #431")?.click();
+  check("closed, it leaves Needs you", await p.until(() => !dlg.open && !p.byText("#obeya-attn .obeya-row", "#431")));
 });
 
 scenario("an industry without Close offers no press", async (p, check) => {

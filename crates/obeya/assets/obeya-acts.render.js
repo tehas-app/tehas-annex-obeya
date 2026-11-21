@@ -601,6 +601,9 @@ function askClose(P, n, reasons) {
   }
   const dupL = el("label", "obeya-close-field obeya-close-dup", "Duplicate of"), dup = /** @type {HTMLInputElement} */ (el("input")), list = el("datalist");
   dupL.hidden = true;
+  // Off until Duplicate is chosen: a hidden field is still validated, a
+  // disabled one is not.
+  dup.disabled = true;
   list.id = "obeya-close-dups";
   Object.assign(dup, { type: "text", placeholder: "#123 or a few words of its title", autocomplete: "off" });
   dup.setAttribute("list", list.id);
@@ -623,7 +626,11 @@ function askClose(P, n, reasons) {
     const d = chosen() === "duplicate";
     dupL.hidden = !d;
     dup.required = d;
-    if (d) { fill(); dup.focus(); }
+    dup.disabled = !d;
+    // Focus stays on the radio: arrowing through the ways must not leave
+    // them. An empty field takes focus when the form asks for it.
+    dup.setCustomValidity("");
+    if (d) fill();
   });
   // While the close is on its way, Escape does not close the dialog.
   dlg.oncancel = (e) => { if (go.getAttribute("aria-busy") === "true") e.preventDefault(); };
@@ -631,7 +638,7 @@ function askClose(P, n, reasons) {
     e.preventDefault();
     err.hidden = true;
     const reason = chosen(), of = dupOf(dup.value);
-    if (reason === "duplicate") dup.setCustomValidity(of == null ? "Name the ticket it duplicates." : of === n ? "#" + n + " cannot duplicate itself." : "");
+    dup.setCustomValidity(reason !== "duplicate" ? "" : of == null ? "Name the ticket it duplicates." : of === n ? "#" + n + " cannot duplicate itself." : "");
     if (!f.reportValidity()) return;
     const text = noteBox.value.trim(), as = closeWords(reason, of);
     const posted = text && reason === "duplicate" ? "The note and “Duplicate of #" + of + "” are posted on the ticket." : text ? "The note is posted on the ticket."
@@ -644,10 +651,14 @@ function askClose(P, n, reasons) {
       go.removeAttribute("aria-busy");
       if (a.status !== 200) { err.textContent = said(a); err.hidden = false; return; }
       releases().refresh();
+      /** @type {HTMLDialogElement} */ (P.d.getElementById("obeya-confirm")).close();
       dlg.close();
       P.closeSheet();
       P.toast(a.body.said || "#" + n + " is closed as " + as + ".");
       if (P.S().cur.n !== n) P.openTicket(n);
+      // The press that opened the dialog goes with the close, so focus goes
+      // to the chat's box rather than to the page.
+      P.w.setTimeout(() => /** @type {HTMLElement | null} */ (P.d.getElementById("obeya-box"))?.focus(), 0);
     }]]);
   });
   dlg.replaceChildren(f);

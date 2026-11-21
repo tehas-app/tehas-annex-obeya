@@ -2161,7 +2161,7 @@ function closePress(n, c, epic) {
   const b = el("button", "obeya-btn", epic ? "Close epic" : "Close ticket"); b.type = "button";
   const why = closeRefused(n, epic);
   if (why) { b.disabled = true; b.title = why; }
-  b.addEventListener("click", () => askClose(n, c, epic));
+  b.addEventListener("click", () => askClose(n, c, epic, b));
   return b;
 }
 // The open tickets a duplicate may name, matching what is typed: its number
@@ -2178,7 +2178,7 @@ const dupOf = (v) => { const m = /^\s*#?(\d{1,9})\b/.exec(v); return m ? +m[1] :
 // note is posted on the ticket; a refusal shows in the dialog.
 const closingDlg = $("obeya-closing");
 closingDlg.addEventListener("cancel", (e) => { if (closingDlg.querySelector("button[aria-busy=true]")) e.preventDefault(); });
-function askClose(n, c, epic) {
+function askClose(n, c, epic, from) {
   closingDlg.replaceChildren();
   const f = el("form", "obeya-close-form"), h = el("h2", null, "Close #" + n); h.id = "obeya-closing-title";
   f.noValidate = false;
@@ -2191,6 +2191,9 @@ function askClose(n, c, epic) {
   }
   const dupL = el("label", "obeya-close-field obeya-close-dup", "Duplicate of"); dupL.hidden = true;
   const dup = el("input"), list = el("datalist");
+  // Off until Duplicate is chosen: a hidden field is still validated, a
+  // disabled one is not.
+  dup.disabled = true;
   list.id = "obeya-close-dups";
   Object.assign(dup, { type: "text", placeholder: "#123 or a few words of its title", autocomplete: "off" });
   dup.setAttribute("list", list.id);
@@ -2209,14 +2212,17 @@ function askClose(n, c, epic) {
   f.append(h, el("p", null, "Closed, it leaves the factory's line and its release."), set, dupL, noteL, err, ft);
   set.addEventListener("change", () => {
     const d = f.elements["obeya-close-as"].value === "duplicate";
-    dupL.hidden = !d; dup.required = d;
-    if (d) { fill(); dup.focus(); }
+    dupL.hidden = !d; dup.required = d; dup.disabled = !d;
+    // Focus stays on the radio: arrowing through the ways must not leave
+    // them. An empty field takes focus when the form asks for it.
+    dup.setCustomValidity("");
+    if (d) fill();
   });
   f.addEventListener("submit", (e) => {
     e.preventDefault();
     err.hidden = true;
     const reason = f.elements["obeya-close-as"].value, of = dupOf(dup.value);
-    if (reason === "duplicate") dup.setCustomValidity(of == null ? "Name the ticket it duplicates." : of === +n ? "#" + n + " cannot duplicate itself." : "");
+    dup.setCustomValidity(reason !== "duplicate" ? "" : of == null ? "Name the ticket it duplicates." : of === +n ? "#" + n + " cannot duplicate itself." : "");
     if (!f.reportValidity()) return;
     const text = note2.value.trim(), as = closeWords(reason, of);
     const posted = text && reason === "duplicate" ? "The note and \u201cDuplicate of #" + of + "\u201d are posted on the ticket." : text ? "The note is posted on the ticket."
@@ -2228,9 +2234,14 @@ function askClose(n, c, epic) {
     no.addEventListener("click", () => confirmDlg.close());
     const yes = el("button", "obeya-btn obeya-danger", "Close #" + n); yes.type = "button";
     yes.addEventListener("click", () => {
+      // Busy while it goes: the question's press, the dialog's, and the
+      // one in the row that opened them.
+      const was = from && from.isConnected ? from.disabled : null;
       no.disabled = true; go.disabled = true; go.setAttribute("aria-busy", "true");
+      if (was != null) { from.disabled = true; from.setAttribute("aria-busy", "true"); }
       busyThen(yes, "Closing\u2026", LAG.mid, () => {
         go.disabled = false; go.removeAttribute("aria-busy");
+        if (was != null && from.isConnected) { from.disabled = was; from.removeAttribute("aria-busy"); }
         confirmDlg.close();
         // Industry's rules again, as it takes the press: the ticket may
         // have moved on since the dialog opened.
@@ -2244,6 +2255,9 @@ function askClose(n, c, epic) {
         note(AT + " closed #" + n + " as " + as, c);
         toast("#" + n + " is closed as " + as + "." + (st === "review" ? " Its change #" + (+n + 30) + " stays open." : ""));
         drawPresses(); drawLog(); drawSide(); drawPipe();
+        // The press that opened the dialog goes with the close, so focus
+        // goes to the chat's box rather than to the page.
+        setTimeout(() => $("obeya-box").focus(), 0);
       });
     });
     cf.append(no, yes);
@@ -2356,7 +2370,10 @@ function epicActions(t, c, row) {
 // folded under the stages. The chat's is the stages alone, with a note
 // under the current one only. Both are the compact line.
 function progressNode(n, full) {
-  const pr = progressOf(n, TICKETS[n][1]);
+  // A closed ticket (D15) has left the line: no stage is current or ticked,
+  // Shipped least of all, and nothing has a place in line or a fact.
+  const pr0 = progressOf(n, TICKETS[n][1]);
+  const pr = CLOSED.has(+n) ? { marks: pr0.marks.map((m) => (m === "skip" ? "skip" : "todo")), smalls: [], kind: pr0.kind, lines: [], ticks: null } : pr0;
   const inner = el("div", "obeya-progress-in obeya-compact");
   const line = el("div", "obeya-line");
   const at = Math.max(...pr.marks.map((m, i) => (m === "skip" || m === "todo" ? -1 : i)));

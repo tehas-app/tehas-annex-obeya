@@ -243,11 +243,18 @@
 # logbook by 1247, the ticket view by 40 and the tour's words by 56. The
 # total by 9602 of script and 1195 of style; the islands chat by 1120,
 # log by 1147 and ticket by 40.
+# Raised again with the review of D15: a closed ticket's stages with none
+# current or ticked, in the chat and the ticket view, a closing counted only
+# while the view says closed and no reopening follows (obeya-text.js, which
+# the first view loads), and the dialog's hidden field off, focus kept on
+# the ways and given to the box after a close. The first view by 1325 bytes
+# of script, the total by 2138, acts by 626, the ticket view by 194, and the
+# islands chat by 381 and ticket by 194.
 library solid 123689
-page obeya 189029 59007
-total obeya 366812 106591
+page obeya 190354 59007
+total obeya 368950 106591
 lazy account 4470
-lazy acts 38771
+lazy acts 39397
 lazy board 44114
 lazy columns 8828
 lazy commands 5058
@@ -262,11 +269,11 @@ lazy prioritize 3241
 lazy session 3873
 lazy search 7933
 lazy signin 5335
-lazy ticket 25140
+lazy ticket 25334
 lazy tour 16897
 island account 2926
 island board 32698
-island chat 32962
+island chat 33343
 island commands 3465
 island composer 10299
 island dock 3175
@@ -275,5 +282,5 @@ island log 10171
 island mega 9379
 island search 5165
 island side 7612
-island ticket 17178
+island ticket 17372
 island topbar 3635

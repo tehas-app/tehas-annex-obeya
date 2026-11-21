@@ -712,6 +712,26 @@ for (const vp of VIEWPORTS) {
       await p.keyboard.press("Escape"); await wait(200);
       check(`${vp.name}: Escape leaves both, and closes nothing`, (await p.locator("dialog#obeya-closing[open], dialog#obeya-confirm[open]").count()) === 0
         && (await p.locator(".obeya-note", { hasText: "closed #446" }).count()) === 0);
+      // By keyboard: arrowing through the ways keeps focus on them, and
+      // once it is closed focus is somewhere real, not lost to the page.
+      await pressIn(p, "#obeya-presses", "Close ticket"); await wait(400);
+      await p.keyboard.press("ArrowDown"); await p.keyboard.press("ArrowDown"); await wait(100);
+      const way = await p.evaluate(() => { const a = /** @type {HTMLInputElement} */ (document.activeElement); return a && a.type === "radio" ? a.value : a ? a.tagName : ""; });
+      check(`${vp.name}: arrowing to Duplicate keeps focus on the ways (${way})`, way === "duplicate");
+      await p.keyboard.press("Enter"); await wait(300);
+      const stuck = await p.evaluate(() => ({ asked: /** @type {HTMLDialogElement} */ (document.getElementById("obeya-confirm")).open, at: document.activeElement?.matches(".obeya-close-dup input") }));
+      check(`${vp.name}: an empty Duplicate of takes focus and asks nothing (${JSON.stringify(stuck)})`, !stuck.asked && !!stuck.at);
+      await p.keyboard.down("Shift"); await p.keyboard.press("Tab"); await p.keyboard.up("Shift");
+      await p.keyboard.press("ArrowUp"); await p.keyboard.press("ArrowUp"); await wait(100);
+      await dlg.locator("button[type=submit]").press("Enter"); await wait(300);
+      const asked = p.locator("dialog#obeya-confirm[open] h2");
+      check(`${vp.name}: switched to Done, the hidden field holds nothing back`, (await asked.count()) === 1 && (await asked.textContent()) === "Close #446 as done?");
+      await p.locator("dialog#obeya-confirm[open] .obeya-danger").press("Enter");
+      for (let i = 0; i < 50 && await p.evaluate(() => !!document.querySelector("dialog#obeya-closing[open], dialog#obeya-confirm[open]")); i++) await wait(100);
+      await wait(300);
+      const focus = await p.evaluate(() => document.activeElement && document.activeElement !== document.body ? document.activeElement.id || document.activeElement.className : "body");
+      // The press that opened it is gone with the close; the chat's box has it.
+      check(`${vp.name}: once closed, focus is on the chat's box, not lost (${focus})`, focus === "obeya-box");
     }
     const csp = await p.evaluate(() => /** @type {any} */ (window).__csp);
     check(`${vp.name}: the Close dialog breaks no policy (${csp.join("; ")})`, !csp.length);

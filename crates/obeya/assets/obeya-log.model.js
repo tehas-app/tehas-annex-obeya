@@ -3,7 +3,7 @@
 // text, then its comments in order. Text comes rendered by the one Markdown
 // renderer. Pure.
 import { render } from "./obeya-markdown.js";
-import { ago, closedOf, stageName, tryIt, words } from "./obeya-text.js";
+import { ago, closeWordsOf, closedOf, stageName, tryIt, words } from "./obeya-text.js";
 import { refs, ticketOf } from "./obeya-store.js";
 
 /** @type {Record<string, string>} */
@@ -26,7 +26,7 @@ export function logOf(s) {
  */
 function closing(s, e, now) {
   const of = e.reason === "duplicate" && Number.isInteger(e.of) && e.of > 0 ? e.of : null;
-  return { closed: true, who: e.who || "", bot: /\[bot\]$/.test(e.who || ""), at: ago(e.at, now), as: /** @type {any} */ (closedOf([e])).as, dup: of ? { n: of, href: s.base + "/t/" + of } : null };
+  return { closed: true, who: e.who || "", bot: /\[bot\]$/.test(e.who || ""), at: ago(e.at, now), as: closeWordsOf(e).as, dup: of ? { n: of, href: s.base + "/t/" + of } : null };
 }
 
 /** @param {import("./obeya-store.js").State} s @param {DOMStringMap} _p @param {number} now */
@@ -40,7 +40,7 @@ export function model(s, _p, now) {
   const stage = v.stage || (t && t.stage) || "queue", log = /** @type {any[]} */ (v.logbook || []);
   const opened = log.find((e) => e.kind === "opened");
   // A closing (D15): its pill names how.
-  const closed = closedOf(log);
+  const closed = closedOf(v);
   return Object.assign(m, {
     pill: closed ? "done" : PILL[stage] || "go", says: closed ? closed.says : t ? words(t) : (v.state && v.state.says) || stageName(stage),
     by: (opened && opened.who) || (t && t.author) || "", at: opened && opened.at ? ago(opened.at, now) : "",

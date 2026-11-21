@@ -13,7 +13,7 @@ import { model as dock } from "../obeya-dock.model.js";
 import { model as commands } from "../obeya-commands.model.js";
 import { logOf, model as logbook } from "../obeya-log.model.js";
 import { fold, width } from "../obeya-columns.js";
-import { closeReasons, closedOf, planOf, planSaid } from "../obeya-text.js";
+import { closeReasons, closedOf, closedStages, planOf, planSaid } from "../obeya-text.js";
 import { rest } from "../obeya-fit.js";
 
 const NOW = 1_800_000_000_000, H = 3600e3;
@@ -522,9 +522,19 @@ test("closing (D15): offered only as industry lists it, last, and the logbook sa
   assert.equal(ep(null).close, null);
   assert.deepEqual([ep({ issue: 421, actions: [{ kind: "close", enabled: true, why: null, reasons: ALL }] }).close.label], ["Close epic"]);
   // The logbook: the pill names how it was closed, the note is a comment, and the closing links to the ticket it duplicates.
-  assert.equal(closedOf([{ kind: "" }]), null);
-  assert.deepEqual(closedOf([{ kind: "closed", reason: "not_planned" }]), { says: "Closed (not planned)", as: "not planned" });
-  assert.deepEqual(closedOf([{ kind: "closed", reason: "someday" }]), { says: "Closed", as: "" });
+  const shut = (logbook, state = { kind: "done" }) => ({ issue: 431, state, logbook });
+  assert.equal(closedOf(shut([{ kind: "" }])), null);
+  assert.equal(closedOf(null), null);
+  assert.deepEqual(closedOf(shut([{ kind: "closed", reason: "not_planned" }])), { says: "Closed (not planned)", as: "not planned" });
+  assert.deepEqual(closedOf(shut([{ kind: "closed", reason: "someday" }])), { says: "Closed", as: "" });
+  // Only while the view says it is closed, and never once it was reopened:
+  // a ticket back in the line is not shown closed on its old closing.
+  assert.equal(closedOf(shut([{ kind: "closed", reason: "completed" }], { kind: "queue" })), null);
+  assert.equal(closedOf(shut([{ kind: "closed", reason: "completed" }, { kind: "reopened" }])), null);
+  assert.deepEqual(closedOf(shut([{ kind: "closed", reason: "completed" }, { kind: "reopened" }, { kind: "closed", reason: "duplicate" }])).as, "a duplicate");
+  // A closed ticket's stages: none current, none ticked, Shipped least of all, and no facts.
+  assert.deepEqual(closedStages([{ key: "proto", name: "Prototype", mark: "skip", small: "none" }, { key: "line", name: "In line", mark: "done", small: "" }, { key: "prod", name: "Production, paused", mark: "stop", small: "3 turns" }, { key: "ship", name: "Shipped", mark: "done", small: "today" }]),
+    [{ key: "proto", name: "Prototype", mark: "skip", small: "" }, { key: "line", name: "In line", mark: "todo", small: "" }, { key: "prod", name: "Production", mark: "todo", small: "" }, { key: "ship", name: "Shipped", mark: "todo", small: "" }]);
   const view = { issue: 431, title: "Index", stage: "ship", text: "", logbook: [
     { id: "opened", at: (NOW - 5 * H) / 1000, who: "bea", kind: "opened", text: "x" }, { id: "c1", at: (NOW - H) / 1000, who: "alice", kind: "", text: "Same as the other.\n\nDuplicate of #457." },
     { id: "closed", at: (NOW - H) / 1000, who: "alice", kind: "closed", reason: "duplicate", of: 457, text: "" }] };
@@ -538,6 +548,13 @@ test("closing (D15): offered only as industry lists it, last, and the logbook sa
   // The ticket view: the same pill, and the closing is not a comment.
   const tv = /** @type {any} */ (ticket(at({ view, sheet: { kind: "ticket" } }), {}, NOW));
   assert.deepEqual([tv.pill, tv.says, tv.comments.length], ["done", "Closed (duplicate)", 1]);
+  // Its stages have no current one and no Shipped tick, and no detail; nor does the chat's progress.
+  const prog = { stages: [{ key: "proto", name: "Prototype", mark: "skip" }, { key: "line", name: "In line", mark: "now", fact: { text: "9th in line" } }, { key: "ship", name: "Shipped", mark: "todo" }], detail: { at: 1, tone: "line", rows: [] } };
+  const tc2 = /** @type {any} */ (ticket(at({ view: { ...view, progress: prog }, sheet: { kind: "ticket" } }), {}, NOW));
+  assert.deepEqual(tc2.stages.map((x) => [x.mark, x.small]), [["skip", ""], ["todo", ""], ["todo", ""]]);
+  assert.equal(tc2.detail, null);
+  const cp = /** @type {any} */ (progress(at({ tickets: [] }), { ...view, progress: prog }));
+  assert.deepEqual([cp.n, cp.stages.map((x) => x.mark).join()], [431, "skip,todo,todo"]);
 });
 
 test("columns: a width within its bounds and the room left, and a box folded onto a press", () => {

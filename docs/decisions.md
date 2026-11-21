@@ -915,12 +915,18 @@ as not found, and the dialog says the ticket is not open here.
     characters, posted on the ticket as the person's comment; "Keep it
     open" and "Close #n", the danger. A duplicate of nothing or of itself
     is caught by the form's own validation ("Name the ticket it
-    duplicates.", "#n cannot duplicate itself.").
+    duplicates.", "#n cannot duplicate itself."). Until Duplicate is
+    chosen the field is off as well as hidden, so a message it held never
+    holds back Done or Not planned. Choosing a way leaves focus on the
+    radio buttons, so arrowing through them stays there; an empty
+    "Duplicate of" takes focus when the form asks for it.
   - "Close #n" asks first, as every decisive press does: "Close #n as
     done?", "as not planned?", "as a duplicate of #m?", saying it leaves
     the factory's line and its release, and what is posted on the ticket.
-    The press is busy while it goes, and so is the one in the row. After
-    it, industry's sentence shows ("#424 is closed as not planned. Its
+    The press is busy while it goes, and so are the dialog's "Close #n"
+    and the one in the row. After it, both dialogs close, focus goes to
+    the chat's box (the press that opened them goes with the close),
+    industry's sentence shows ("#424 is closed as not planned. Its
     change #454 stays open."), the chat notes "@alice closed #n as done",
     and the view, the tickets and the releases are read again. A refusal
     shows industry's sentence in the dialog, which stays open.
@@ -929,6 +935,11 @@ as not found, and the dialog says the ticket is not open here.
     planned)" or "Closed (duplicate)", the note shows as the comment it
     is, and the closing as a line of its own ("alice closed this as a
     duplicate") with "Duplicate of #m" linking to that ticket in Obeya.
+    Its stages, in its chat and its view, have no current one, no place
+    in line and no fact, and none is ticked: closing is not shipping, as
+    done, not planned or a duplicate alike. A ticket counts as closed
+    only while its view says so and no reopening follows its last
+    closing; a closing is never kept on a guess.
   - Obeya's server holds the request to industry's shape before it goes
     out (`decide::close_request`): a known reason, `of` only and always
     for a duplicate and never the ticket itself, a note of at most 2000
@@ -965,7 +976,8 @@ recommendation for each.
   as industry's state says, and the note and "Duplicate of #m." show as
   the comment they are. Recommended: industry adds that entry from the
   issue's timeline (its closing, with the state reason, and the
-  duplicate's target), and answers a close with `{"said", "view"}` as its
+  duplicate's target, and a reopening as `{"kind": "reopened", "who",
+  "at"}`, so a ticket reopened is not shown closed), and answers a close with `{"said", "view"}` as its
   contract says; Obeya reads a bare view too, and then says its own
   sentence.
 - **For the owner, D6.** Whether very long estimates say days past 48

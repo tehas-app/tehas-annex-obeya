@@ -21,17 +21,35 @@ export function closeReasons(a) {
 }
 
 /**
- * A ticket's last closing in its logbook, or null: the pill's words, which
- * name how when industry says, and how it reads after "closed as". A way
- * industry does not name is not guessed.
- * @param {any[]} log
+ * How a closing entry reads: the pill's words, which name how when industry
+ * says, and how it reads after "closed as". A way industry does not name is
+ * not guessed.
+ * @param {any} e a logbook entry of kind "closed"
  */
-export function closedOf(log) {
-  const e = [...log].reverse().find((x) => x && x.kind === "closed");
-  if (!e) return null;
+export function closeWordsOf(e) {
   const as = CLOSE_AS.find(([k]) => k === e.reason);
   return { says: "Closed" + (as ? " (" + as[1].toLowerCase() + ")" : ""), as: as ? as[2] : "" };
 }
+
+/**
+ * A ticket's closing, or null: only while the view itself says the ticket
+ * is closed, and only from its last closing that no reopening followed. A
+ * ticket reopened is in the line again, whatever its logbook once said.
+ * @param {any} v industry's view of the ticket, or null
+ */
+export function closedOf(v) {
+  if (!v || !(v.stage === "ship" || (v.state && v.state.kind === "done"))) return null;
+  const log = Array.isArray(v.logbook) ? v.logbook : [];
+  const e = [...log].reverse().find((x) => x && (x.kind === "closed" || x.kind === "reopened"));
+  return e && e.kind === "closed" ? closeWordsOf(e) : null;
+}
+
+/**
+ * A closed ticket's stages: none is current, none has a place in line or a
+ * fact, and none is ticked, Shipped least of all: closing is not shipping.
+ * @param {{ key: string, name: string, mark: string, small: string }[]} list
+ */
+export const closedStages = (list) => list.map((x) => ({ key: x.key, name: x.name.replace(/, paused$/, ""), mark: x.mark === "skip" ? "skip" : "todo", small: "" }));
 
 /** What shows in place of tickets and releases industry cannot give now. */
 export const DOWN = "Cannot read the factory now.";
