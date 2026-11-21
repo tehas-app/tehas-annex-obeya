@@ -439,7 +439,7 @@ async fn propose_press(ctx: &Ctx<'_>, left: &mut Left, args: &Value) -> Value {
             "the ticket is frozen while it or its epic is being planned or built, so it is not held",
         );
     }
-    // D4: the person may move frozen work, but the helper does not offer to.
+    // D5: the person may move frozen work, but the helper does not offer to.
     if t.frozen && kind == "top" {
         return refused(
             "work in progress is never pulled from the production line, so it is not offered a move",
@@ -634,7 +634,7 @@ async fn propose_change(ctx: &Ctx<'_>, left: &mut Left, args: &Value) -> Value {
 }
 
 /// Where the work on a ticket being planned or built stands, with the
-/// estimate (D5): read from its view, and the factory's finished tickets.
+/// estimate (D6): read from its view, and the factory's finished tickets.
 async fn read_progress(ctx: &Ctx<'_>, args: &Value) -> Value {
     let Some(n) = number(args) else {
         return refused("give a ticket number");

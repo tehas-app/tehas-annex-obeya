@@ -41,7 +41,7 @@ const ASK_OPTIONS: [&str; 2] = ["Merge as it is", "Wait for a fix"];
 const ASK_ACT: &str = "The millwright asked the factory to try again.";
 
 /// How long the sample's finished tickets took, planning and production, in
-/// seconds: the prototype's `PAST`, which its estimate goes by (D5).
+/// seconds: the prototype's `PAST`, which its estimate goes by (D6).
 const TOOK: [(u64, i64, i64); 6] = [
     (409, 1800, 6000),
     (410, 2100, 7800),
@@ -52,7 +52,7 @@ const TOOK: [(u64, i64, i64); 6] = [
 ];
 
 /// The seeded answer about #427: where it stands and the estimate, with no
-/// hopeful date (D5).
+/// hopeful date (D6).
 const SEEDED_427: &str = "#427 is being built: writing the code, at step 6 of 11. It cannot be paused or pulled from the production line until the work is done. Going by the last 6 finished tickets, it takes at least 5 hours more. It may take longer.";
 
 /// The prototype's sample news: when, which ticket, its state then.
@@ -1008,7 +1008,7 @@ impl FixtureIndustry {
                     if members.is_empty() {
                         return reply(404, json!({"error": "There is nothing here by that name."}));
                     }
-                    // Frozen work moves too (D4), as industry takes it.
+                    // Frozen work moves too (D5), as industry takes it.
                     for l in &mut s.order {
                         l.retain(|m| !members.contains(m));
                     }
@@ -1587,7 +1587,7 @@ impl FixtureModel {
         }
         // Sample rules, as the prototype's, for a ticket's chat (not an
         // epic's). While its own work goes on, a question is answered from
-        // where it stands and a change asked for is kept for later (D5).
+        // where it stands and a change asked for is kept for later (D6).
         let ticket_chat = !wizard && !system.contains("This chat is about epic #");
         if ticket_chat && let Some(n) = about {
             if system.contains(" It is frozen while it is being") {
@@ -1814,7 +1814,8 @@ impl Model for FixtureModel {
 
 /// The fixture person's store, as the prototype seeds it: their chats, two
 /// pins, recently opened tickets and the commands, the shared ones too.
-pub fn seed(app: &Arc<App>) -> Result<(), String> {
+/// The tour was offered already, unless `first`: a first sign-in.
+pub fn seed(app: &Arc<App>, first: bool) -> Result<(), String> {
     let p = app.stores.person(LOGIN)?;
     for c in p.commands(FACTORY)? {
         p.remove_command(FACTORY, &c.name)?;
@@ -1825,6 +1826,7 @@ pub fn seed(app: &Arc<App>) -> Result<(), String> {
     p.forget_uses()?;
     p.set_anchors(FACTORY, false, false)?;
     let now = crate::now_ms();
+    p.set_toured((!first).then_some(now))?;
     let h = |hours: i64| now - hours * 3_600_000;
     let world = app.fixture().cloned().ok_or("not a fixture")?;
     let title = |n: u64| world.title(n).unwrap_or_default();

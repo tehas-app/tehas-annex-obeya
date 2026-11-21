@@ -62,6 +62,7 @@ export function events(P) {
     "commands:share": (x) => command(P, "PATCH", x.name, { shared: x.shared }, x.shared ? "/" + x.name + " is shared with the team." : "/" + x.name + " is yours only."),
     "commands:delete": (x) => command(P, "DELETE", x.name, undefined, "/" + x.name + " is deleted."),
     "account:commands": () => P.openSheet("commands"),
+    "account:tour": () => { import("./obeya-tour.js").then((m) => m.tour(P)); },
     "account:clear": () => askClear(P),
     "account:signout": async () => { await sent(P, "POST", "/api/signout", {}); P.signedOut("You are signed out."); },
   };

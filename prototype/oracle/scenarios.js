@@ -13,6 +13,8 @@
 //   p.route()           the view's address, as the built page has it under
 //                       its base: "/t/431?view=ticket"
 //   p.goto(route, sample) open a fresh page at an address, once it is drawn;
+//                       with sample "first-sign-in", of a person not yet
+//                       offered the tour;
 //                       with sample "no-releases", in a fresh world of a
 //                       factory that plans no releases
 //   p.reload()          reload the page at its address, once it is drawn
@@ -194,7 +196,7 @@ scenario("a point agreed in the chat is added to the ticket's text by a press", 
   check("and no press is offered", !p.all(".obeya-choice").some((b) => b.textContent.includes("Add to the ticket")));
 });
 
-// ---- Frozen work: answered at once, never paused (D5) ----
+// ---- Frozen work: answered at once, never paused (D6) ----
 
 const answerText = (m) => (m ? (m.querySelector(".obeya-md") || m).textContent.trim() : "");
 
@@ -254,7 +256,7 @@ scenario("the seeded answer about #427 gives no hopeful date", async (p, check) 
   check("and no day or two", !p.byText(".obeya-say.obeya-bot .obeya-msg", "day or two"));
 });
 
-// ---- A change to what a ticket does (D5) ----
+// ---- A change to what a ticket does (D6) ----
 
 scenario("a ticket's chat answers what the ticket does, from its text", async (p, check) => {
   await p.goto("/t/443");
@@ -969,7 +971,7 @@ scenario("Hold asks why in a dialog", async (p, check) => {
 });
 
 scenario("frozen work is the person's to move and prioritize; its hold stays off", async (p, check) => {
-  // On the board a frozen card lifts and moves as any other (D4). A board
+  // On the board a frozen card lifts and moves as any other (D5). A board
   // drawn again during the hold, as when other news comes, ends it; then
   // it is held once more.
   await p.drawn();
@@ -1163,6 +1165,70 @@ scenario("removing and clearing reach the search too", async (p, check) => {
   await p.press(".obeya-up-item", "Clear my history");
   await p.press("#obeya-confirm[open] .obeya-btn.obeya-danger");
   check("history cleared", await p.until(() => p.all("#obeya-chats .obeya-row").length <= 1));
+});
+
+// ---- The tour ----
+// Obeya's documentation in the page: a part per part of the page, opened
+// once on a first sign-in and again from the account menu. Every step must
+// point at something on the page, so a part that moves or goes away fails
+// here until the tour says so.
+
+scenario("the tour opens once, on a first sign-in", async (p, check) => {
+  await p.drawn();
+  await p.wait(900);
+  check("a person who has had it does not get it again", !p.d.getElementById("obeya-tour").open);
+  await p.goto("/", "first-sign-in");
+  const tour = p.d.getElementById("obeya-tour");
+  check("a first sign-in opens it", await p.until(() => tour.open));
+  check("it starts by saying what Obeya is", !!await p.find("#obeya-tour h2", "A tour of Obeya"));
+  check("it can be left at once", !!p.byText("#obeya-tour .obeya-tour-foot button", "Not now"));
+  check("the address is the page's", p.route() === "/");
+  await p.press("#obeya-tour .obeya-tour-foot button", "Not now");
+  check("Not now closes it", await p.until(() => !tour.open));
+  await p.press("#obeya-user");
+  check("the account menu offers it again", !!await p.find(".obeya-up-item", "Take the tour"));
+});
+
+scenario("the tour shows each part and leaves the page as it was", async (p, check) => {
+  await p.drawn();
+  await p.press("#obeya-user");
+  await p.press(".obeya-up-item", "Take the tour");
+  const tour = p.d.getElementById("obeya-tour");
+  check("it opens from the account menu", await p.until(() => tour.open));
+  const names = p.all("#obeya-tour .obeya-tour-parts button").map((b) => b.textContent);
+  for (const part of ["Chats", "Your list", "Tasks", "Milestones", "Pinned chats", "Search", "Your account"]) check("a part for " + part, names.includes(part));
+  // A menu is open while its button says so, on both pages.
+  const menuOpen = () => p.all(".obeya-nav-btn").some((b) => b.getAttribute("aria-expanded") === "true");
+  const seen = [];
+  for (let i = 0; i < 40 && tour.open; i++) {
+    const points = await p.until(() => tour.dataset.obeyaPoints !== "no" && tour.dataset.obeyaPoints);
+    const step = tour.dataset.obeyaStep, title = p.d.getElementById("obeya-tour-title").textContent;
+    seen.push(step);
+    check("\"" + title + "\" points at a part on the page", !!points);
+    check("\"" + title + "\" leaves the address alone", p.route() === "/");
+    if (step.startsWith("milestones-") && step !== "milestones-1") check("\"" + title + "\" shows the board", p.d.getElementById("obeya-sheet").open && !!p.d.querySelector("#obeya-sheet .obeya-board-cols"));
+    if (step.startsWith("tasks-") || step === "milestones-1" || step.startsWith("pins-")) check("\"" + title + "\" opens its menu", await p.until(menuOpen));
+    await p.press("#obeya-tour .obeya-tour-foot .obeya-primary");
+  }
+  check("every part is shown", ["start", "chats", "side", "tasks", "milestones", "pins", "search", "account"].every((k) => seen.some((s) => s.startsWith(k + "-"))));
+  check("Done closes it", await p.until(() => !tour.open));
+  check("and what it opened is closed again", await p.until(() => !p.d.getElementById("obeya-sheet").open && !menuOpen()));
+  check("the address is as it was", p.route() === "/");
+});
+
+scenario("a part of the tour is one press away", async (p, check) => {
+  await p.drawn();
+  await p.press("#obeya-user");
+  await p.press(".obeya-up-item", "Take the tour");
+  const tour = p.d.getElementById("obeya-tour");
+  await p.press("#obeya-tour .obeya-tour-parts button", "Milestones");
+  check("a part opens at its first step", await p.until(() => tour.dataset.obeyaStep === "milestones-1"));
+  check("its step is marked", p.byText("#obeya-tour .obeya-tour-parts button", "Milestones").getAttribute("aria-current") === "step");
+  await p.press("#obeya-tour .obeya-tour-foot .obeya-btn", "Back");
+  check("Back goes to the part before", await p.until(() => tour.dataset.obeyaStep === "tasks-1"));
+  tour.dispatchEvent(new p.w.Event("cancel", { cancelable: true }));
+  check("Escape leaves it", await p.until(() => !tour.open));
+  check("the menu it opened is closed", await p.until(() => !p.all(".obeya-nav-btn").some((b) => b.getAttribute("aria-expanded") === "true")));
 });
 
 // ---- Addresses ----

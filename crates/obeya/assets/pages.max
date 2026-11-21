@@ -179,7 +179,13 @@
 # time, the click after a hold is swallowed until it comes, and a mouse let
 # go outside the window ends the hold. The total by 3057 bytes of script,
 # the board by 3057, and the island board by 3057.
-# Raised again, for the owner to confirm, for decision D4: one order for
+# Raised again, for the owner to confirm, for the tour (decision D4):
+# Obeya's documentation in the page, offered once on a first sign-in and
+# again from the account menu. The tour is a new line, loaded on first use
+# with its own stylesheet; the first view by 346 bytes of script (the page
+# offers it once /state says it was not), the total by 14515 and 2933,
+# the presses (acts) by 81, and account by 325, as is the island account.
+# Raised again, for the owner to confirm, for decision D5: one order for
 # the actions, the safe and common ones first, in one line with "More
 # actions" for those that do not fit (obeya-fit.js, which the first view
 # draws with the chat's presses); Hold asking why in a dialog; frozen work
@@ -188,7 +194,7 @@
 # script and 1102 of style, the total by 6942 and 2020; the presses (acts)
 # by 1310 for the hold's dialog, the logbook by 2341 and the preview by 379
 # for the scaled preview it shares, and the island log by 1361.
-# Raised again, for the owner to confirm, for decision D5: a frozen
+# Raised again, for the owner to confirm, for decision D6: a frozen
 # ticket's chat answers at once and says it cannot be paused, and a change
 # to what a ticket does is shown first, line by line, and made by a press.
 # The first view by 731 bytes of script and 13 of style (the chat draws the
@@ -197,10 +203,10 @@
 # use (obeya-edit.render.js, its model and its stylesheet), and the island
 # composer by 19 for its placeholder.
 library solid 123689
-page obeya 182835 59007
-total obeya 326004 100465
-lazy account 4145
-lazy acts 26037
+page obeya 183181 59007
+total obeya 340519 103398
+lazy account 4470
+lazy acts 26118
 lazy board 35703
 lazy columns 8828
 lazy commands 5058
@@ -216,7 +222,8 @@ lazy session 3873
 lazy search 7933
 lazy signin 5335
 lazy ticket 25100
-island account 2601
+lazy tour 16696
+island account 2926
 island board 25880
 island chat 31348
 island commands 3465

@@ -33,7 +33,7 @@ export function progress(s, v) {
 
 /** @type {Record<string, string>} */
 const PRESS = { retry: "Try again", start: "Approve", top: "Move to the front", hold: "Hold", release: "Lift the hold", plan: "Ask for a plan", refine: "Refine" };
-/** The presses the frozen rule rules out (A13, D4): a hold and its lifting. Moves stay the person's; the others are industry's call alone, by its own enabled flag. */
+/** The presses the frozen rule rules out (A13, D5): a hold and its lifting. Moves stay the person's; the others are industry's call alone, by its own enabled flag. */
 const FROZEN = ["hold", "release"];
 
 /**
@@ -41,7 +41,7 @@ const FROZEN = ["hold", "release"];
  * ticket: industry's, its place on Milestones and its release, from
  * industry's view of it (`s.view`) once that is read. For an epic: its
  * own, from the releases. None for a draft or a factory that cannot be
- * read. The frozen band is never among the presses (D4): it is a note over
+ * read. The frozen band is never among the presses (D5): it is a note over
  * the stream in a ticket's chat, and over the presses in the ticket view.
  * @param {import("./obeya-store.js").State} s
  */

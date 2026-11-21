@@ -133,9 +133,9 @@ assumptions, listed under "Assumed, for the owner to confirm" at the end.
 - **Work in progress is frozen.** While a ticket is being planned or built,
   nothing pulls it from the production line: no hold, for it or for its
   epic, and its text stays as it is. Its place in line and its release stay
-  the person's to change (D4). Its chat says so. People can
+  the person's to change (D5). Its chat says so. People can
   still ask about the work and get an answer at once, from where it stands,
-  with an estimate (D5). A change they ask for is kept and answered in the
+  with an estimate (D6). A change they ask for is kept and answered in the
   same thread when the work is done.
 - When a ticket's status changes, it says so in that ticket's thread, in the
   chat that filed it, and in a chat about its epic. A chat not open is marked
@@ -151,7 +151,7 @@ assumptions, listed under "Assumed, for the owner to confirm" at the end.
     bullet a point. When the heading is there, the bullet goes under it.
     The text already there is never rewritten.
   - Refused while the ticket is frozen, being planned or built, or its
-    epic is: the same rule as a hold (A13, D4), with a plain sentence:
+    epic is: the same rule as a hold (A13, D5), with a plain sentence:
     "#428 is frozen while its epic is being worked on, so its text stays
     as it is until that ends."
   - Changing the text ends any earlier go-ahead, as the factory already
@@ -387,7 +387,7 @@ and the prototype. The spec gives the reason for each.
 - A12. Approve is start.
 - A13. Work in progress is frozen in industry's queue rules too, for a
   ticket and its whole epic, so the millwright's moves keep it as well.
-  Amended by D4: a person's own moves of frozen work are taken.
+  Amended by D5: a person's own moves of frozen work are taken.
 - A14. A millwright pin still ranks first; Obeya shows it as "Pinned to the
   front" and does not count it against the cap.
 - A15. A comment on a ticket with an open millwright ask counts as its
@@ -480,7 +480,7 @@ gives the reason for each.
   cannot, tickets and releases say so and presses to industry are off,
   while chats and a failed line's Try again stay usable.
 - B15. A ticket frozen only by its epic keeps every press but hold and
-  release (Lift the hold). Its moves and Move to the front stay (D4).
+  release (Lift the hold). Its moves and Move to the front stay (D5).
 - B16. The first view fetches only itself: its own modules, the picked
   business rules, and each part's stylesheet by its hashed name.
 - B17. The millwright's options are offered only to a person whose comment
@@ -631,7 +631,47 @@ whose sub-tickets joined an epic is about the epic.
   owner's call, 2026-11-20; the prototype and the built Obeya show it the
   same.
 
-- D4. Frozen work is the person's to move and prioritize, and the actions
+- D4. The tour: Obeya's documentation is in the page. Asked for by the
+  owner, 2026-11-21: a step-by-step overview, once for each person, in
+  parts by function, kept up to date as Obeya grows, and found again in
+  the account menu as "Take the tour".
+  - It opens on its own once, on a person's first sign-in, in whichever
+    factory that is. The person's store keeps that it was offered
+    (`toured`, the person's schema 2); clearing one's history keeps it, as
+    it keeps anchors. A page that opens on a dialog (a link to a ticket's
+    view, say) leaves it for the next visit. A mark that cannot be read
+    offers no tour, so it is never pressed on anyone twice.
+  - Parts, each a few steps: Obeya (what it is), Chats (the chat, the box,
+    the actions under it), Your list (Needs you, chats and tickets), Tasks,
+    Milestones (the releases, the board, prioritizing, setting releases,
+    Auto release), Pinned chats, Search, Your account. Every part is one
+    press away from any step, so it doubles as the documentation of one
+    function.
+  - A step points at an area and says what it is for ("Here are the
+    actions you can take", "Here you find your pinned chats"), never at
+    each button. It explains what is Obeya's own (the three releases, the
+    work order, epics as one, Auto release, privacy), not what any page
+    has. Research on tutorials finds they rarely help with ordinary
+    controls and that a tour forced on people is left; so it is short per
+    part, skippable at once ("Not now", "Leave the tour", Escape), and
+    never comes back unasked.
+  - It opens the real menus and the Milestones board as it goes, quietly:
+    the address keeps naming the view under it, nothing is changed, and
+    what it opened is closed when it ends. The tour itself has no address;
+    it is a guide over the views, not a view.
+  - A modal `<dialog>` with a clear backdrop; a hole lights up the part and
+    dims the rest, and the card sits beside the part where there is room.
+    Focus is in the card, Back and Next (and the arrow keys) move, and each
+    step's words are said aloud, since the light is not seen by everyone.
+    On a phone the card sits at the foot and the part is scrolled to the
+    top. The hole does not glide where motion is reduced.
+  - Kept current (AGENTS.md): a change that adds, moves or renames a part
+    of the page changes its part of the tour, `TOUR` in the prototype and
+    in `crates/obeya/assets/obeya-tour.js`, in the same pull request. The
+    oracle's tour scenario walks every step and fails while one points at
+    nothing.
+
+- D5. Frozen work is the person's to move and prioritize, and the actions
   are one row, the safe ones first. The owner's calls, 2026-11-21; the
   prototype and the built Obeya show them the same.
   - A ticket or an epic being planned or built may be moved by a person: on
@@ -661,7 +701,7 @@ whose sub-tickets joined an epic is about the epic.
     dialog (D3), and "Open in a full window". It is framed as the dialog
     frames it.
 
-- D5. A ticket's chat talks about the ticket as it stands: frozen work is
+- D6. A ticket's chat talks about the ticket as it stands: frozen work is
   answered at once and never paused, and a change to what a ticket does is
   shown first and made by a press. The owner's calls, 2026-11-21; the
   prototype and the built Obeya show them the same.
@@ -720,7 +760,7 @@ whose sub-tickets joined an epic is about the epic.
 Found while building; each needs the owner's word. The handover gives a
 recommendation for each.
 
-- **Industry, for D5.** These are tehas-industry's to add; Obeya works
+- **Industry, for D6.** These are tehas-industry's to add; Obeya works
   without them, as said:
   - The progress of work being built carries only the start of the current
     step. Industry knows when the run began; sending it would make the
@@ -737,7 +777,7 @@ recommendation for each.
     the press, which leaves a short window. Recommended: industry checks
     the freeze, and takes an optional hash of the title and text the
     change was made from, answering 409 when they differ.
-- **For the owner, D5.** Whether very long estimates say days past 48
+- **For the owner, D6.** Whether very long estimates say days past 48
   hours (recommended: hours always, for now); whether a change may be
   offered on a ticket already in review (industry allows it; recommended:
   yes, and the helper says it reaches the work only through Refine and a
@@ -745,7 +785,7 @@ recommendation for each.
   (recommended: no, it stays in the person's own chat, as a comment would
   answer an open question of the millwright's).
 
-## D10. View session on frozen work (2026-11-21)
+- D7. View session on frozen work (2026-11-21).
 
 The band of a ticket being planned or built has a "View session" press. It
 opens a dialog with the console of the work, as industry reads it from the

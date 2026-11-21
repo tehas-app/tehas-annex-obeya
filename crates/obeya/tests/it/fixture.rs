@@ -36,7 +36,7 @@ impl Fx {
             )
             .with_fixture(world, Duration::from_millis(10)),
         );
-        fixture::seed(&app).unwrap();
+        fixture::seed(&app, false).unwrap();
         Fx { app, _dir: dir }
     }
 
@@ -501,7 +501,7 @@ async fn the_sample_chats_keep_the_prototypes_ids_and_lines() {
             .await;
         assert_eq!(got["chat"]["filed"], 436);
         // An address names a line by its number: the prototype's #427 chat
-        // gives the estimate in its third, and no hopeful date (D5).
+        // gives the estimate in its third, and no hopeful date (D6).
         let (_, got) = fx.call(Method::GET, &format!("{F}/t/427"), None).await;
         let third = got["lines"]
             .as_array()

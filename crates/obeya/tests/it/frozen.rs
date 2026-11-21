@@ -1,4 +1,4 @@
-//! A ticket's chat while its work goes on (D5), and a change to what a
+//! A ticket's chat while its work goes on (D6), and a change to what a
 //! ticket does, shown first and made by the person's press.
 
 use hyper::Method;

@@ -1013,7 +1013,7 @@ pub fn frozen_while(kind: &str) -> &'static str {
 }
 
 /// Presses Obeya never offers on a frozen ticket: a hold and its lifting.
-/// Its place in line stays the person's to change (D4).
+/// Its place in line stays the person's to change (D5).
 pub fn frozen_refuses(kind: &str) -> bool {
     matches!(kind, "hold" | "release")
 }
@@ -1402,7 +1402,7 @@ pub fn snippet(text: &str, word: &str) -> String {
 
 // ------------------------------------- frozen work: where it is, how long
 
-/// The fewest hours an estimate says (D5).
+/// The fewest hours an estimate says (D6).
 pub const ESTIMATE_FLOOR_HOURS: u64 = 3;
 /// The most finished tickets an estimate goes by.
 pub const ESTIMATE_PAST_MAX: usize = 10;
@@ -1410,7 +1410,7 @@ pub const ESTIMATE_PAST_MAX: usize = 10;
 pub const FROZEN_CANNOT: &str =
     "It cannot be paused or pulled from the production line until the work is done.";
 
-/// How long the work on a frozen ticket takes yet, at the least (D5).
+/// How long the work on a frozen ticket takes yet, at the least (D6).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Estimate {
@@ -1471,7 +1471,7 @@ pub fn estimate(past: &[i64], elapsed: Option<i64>, steps: Option<(u32, u32)>) -
     }
 }
 
-/// The estimate in the product's words: the one timing Obeya says (D5).
+/// The estimate in the product's words: the one timing Obeya says (D6).
 pub fn estimate_said(e: &Estimate) -> String {
     let hours = format!("at least {} hours more", e.hours);
     let lead = if e.from == 0 {

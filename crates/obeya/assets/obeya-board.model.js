@@ -31,7 +31,7 @@ export function landing(from, slot, before) {
 /**
  * What letting go of a lifted unit asks for, read from the board as it is
  * at the drop: the move, or null when the unit is let go where it is, is
- * gone, or a plan is shown. Frozen work moves too (D4). The unit is found by its pin's key.
+ * gone, or a plan is shown. Frozen work moves too (D5). The unit is found by its pin's key.
  * @param {any} x the board's model @param {string} key
  * @param {{ slot: string, before: number }} aim the column it was let go on and the unit it went before
  * @returns {{ pin: any, to: string, at: number } | null}
