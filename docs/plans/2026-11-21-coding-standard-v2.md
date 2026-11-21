@@ -1,0 +1,315 @@
+# Handover: Obeya to coding standard v2, for v1.0.0
+
+Date: 2026-11-21. Status: waiting for v0.6.3 ("Before the fork"). Start
+a session on this work here, not in `docs/handover.md`.
+
+The owner's direction (2026-11-21): tehas-obeya is the first codebase of
+the tehas system to move to **coding standard v2**, the architecture
+method, and lands its **v1.0.0** in that structure. tehas and
+tehas-industry follow in their v2.0.0; every other codebase over time.
+
+- **v1** is whatever the code is now. There was no formal definition.
+- **v2** is the architecture method: the rules R1 to R10 below, enforced
+  by the architecture test and reviewed against
+  `docs/architecture-review.md`. Its definition is in tehas-docs,
+  `wiki/decisions/architecture-method.md`. This file carries what the
+  work here needs, so a session can do it without that repository.
+
+The aim is a more resilient architecture, **not a new code style**. The
+style in `AGENTS.md` stays as it is. Keep it light: no rules on function
+length or naming, no rewrite.
+
+## Before the fork
+
+The owner's call (2026-11-21): the open work lands first, then a
+release, and the branch forks from that release.
+
+1. **Merge #38** (answers-debug: answers tick, replies, pending presses,
+   the experimental debug output) into main. It fixes #33 and #34.
+2. **Merge #24** (rooms: shared chats) into main. Its base is
+   `design/round-4`, not main, and it conflicts today: retarget it to
+   main, bring it up to date and resolve the conflicts in its own branch,
+   and let it pass every check before it merges.
+3. **Wait for Obeya v0.6.3.** The release that carries both is the
+   owner's to tag (AGENTS rule 7, `docs/releasing.md`). Do not fork
+   before the tag `v0.6.3` exists.
+
+## How the work runs
+
+1. **Fork.** Create `refactor/coding-standard-v2` from the commit tagged
+   `v0.6.3` and push it. Write the fork commit in the log at the end of
+   this file. The counts in `architecture.toml` were taken at f9df0c64:
+   run `python3 -I scripts/architecture.py --force` on the fork first
+   and, if #38 or #24 moved a count, set the new numbers in the first
+   pull request into the branch, each raised `max` with a `why` naming
+   the pull request.
+2. **Work in pull requests into the branch.** Each step below is one or
+   more pull requests whose base is `refactor/coding-standard-v2`, each
+   small, behaviour-keeping and green on its own. CI runs on them as on
+   any pull request (`check.yml` runs for every base). Merge them into
+   the branch as they pass (squash is fine there).
+3. **New work stays off Obeya meanwhile** (the owner, 2026-11-21), from
+   the fork until the branch merges. Nothing new is started on main.
+4. **Port what lands on main.** If anything does reach main (a fix the
+   owner lets through, a tehas vendor pull), merge `origin/main` into the
+   branch in a pull request of its own, "Port main @ <sha>", as soon as it
+   lands. Never rebase or force-push the branch: others' pull requests
+   are based on it. Write each port in the log.
+5. **Finish.** The last pull request into the branch writes `v2` in
+   `.tehas/coding-standard` (below, "Done"). Then one pull request from
+   `refactor/coding-standard-v2` into `main`, merged with **a merge
+   commit**, not squashed, so the steps stay in main's history. Then the
+   version becomes 1.0.0 in `crates/obeya/Cargo.toml` in a pull request
+   of its own. The tag and the release are the owner's (AGENTS rule 7,
+   `docs/releasing.md`).
+
+While the branch is open, `.tehas/coding-standard` says `v1`, so CI
+skips the architecture test. Run it yourself on every pull request into
+the branch:
+
+```
+python3 -I scripts/architecture.py --force --base origin/refactor/coding-standard-v2
+```
+
+and keep `architecture.toml` honest: the pull request that lowers a
+count lowers its `max` (the test says the new number). A `max` is never
+raised without a new `why`.
+
+## What must keep passing
+
+Every pull request, as `AGENTS.md` says: `cargo fmt --all --check`,
+`cargo clippy --locked --all-targets -- -D warnings`, `cargo test
+--locked`, the pages' tsc check and `node --test test/*.test.mjs`, the
+oracle on the prototype and on the built Obeya (`npm test`, `npm run
+test:built`), and the browser check where a browser is at hand. **The
+oracle is the arbiter of behaviour**: a refactoring step that changes a
+scenario's outcome is wrong. Nothing a person sees changes in this work.
+
+Hard rules that bind every step (AGENTS.md): Obeya reaches factories only
+through industry; private by default; fail closed; pure decisions are
+pure functions; no secrets; nothing merges into main on its own.
+
+**Contracts that do not move.** The `/obeya/*` routes Obeya calls are
+industry's; this work changes how Obeya calls them inside, never what it
+sends or expects. The same for the gateway's wire, `config.json`, the
+`tehas-obeya serve` command line and exit codes, the bridge fragment and
+the stores' schema. If a step seems to need one of these to change, stop
+and ask the owner.
+
+## The rules (coding standard v2)
+
+| Rule | Must hold |
+| --- | --- |
+| R1 One owner per piece of knowledge | A supplier's paths, fields, headers; a file's layout; a set of state words: each written in one module |
+| R2 Ports in our terms | Outside systems behind traits named for what Obeya needs, not `call(method, path, Value)`; the adapter alone knows the supplier |
+| R3 Pure core | Decisions are pure functions; effects at the edge |
+| R4 Typed seams | No `serde_json::Value` across a seam; parse at the edge, every read field required, refuse what does not parse |
+| R5 Deep modules (should) | Small public surface against what a module hides; group by knowledge, not by kind of code; no pass-throughs |
+| R6 Failures in the adapter | Time limits, retries, edge cases as normal answers inside the adapter; a few named outcomes out of it |
+| R7 Tests at the interface | Tests and the fixture drive the ports, never the supplier's paths; adapters have contract tests on recorded samples |
+| R8 Inward dependencies | The core uses nothing of the shell or the adapters; the crate graph holds it once there are crates |
+| R9 Expand, then contract | A new form beside the old, callers moved, the old removed |
+| R10 Small steps | Behaviour kept; each step its own pull request |
+
+## Where Obeya starts (at f9df0c64, v0.6.1)
+
+The review behind this plan. Counts from grep, approximate.
+
+**Already as v2 asks:** `answers.rs` parses industry's answers into types
+with required fields and is tested on industry's own samples; `Memory` is
+a port in Obeya's terms with two adapters; `decide`, `plain`, `bridge`,
+`related` are pure; `config` fails closed; the web side is tested through
+`App::handle`.
+
+**Where it departs:**
+
+- The `Industry` port is a transport: `call(method, path, session,
+  Option<Value>) -> Answer { status, body: Value }` (src/industry.rs:81).
+  Routes are written in industry.rs, web.rs and web/api.rs; web/api.rs:384
+  builds `/obeya/f/{f}/{rest}` from the page's own path.
+- `FixtureIndustry` answers by taking paths and query strings apart
+  (src/fixture.rs:1380).
+- `Model::ask` takes messages and tools as `&[Value]` (src/gateway.rs:56);
+  the gateway's fields are built in turn.rs, tools.rs, store.rs and
+  web/chat.rs.
+- The core reads `Value` in places: `Places::from_releases`
+  (decide.rs:216), `told_since_ready` (decide.rs:459).
+- A chat line has no single type: the store hands lines, drafts and files
+  out as `Value`, read again in web/api.rs, web/chat.rs, turn.rs, decide.
+- `decide.rs` has about 140 public items grouped as "pure"; `store.rs`
+  about 70.
+- One crate; nothing but review holds the dependency direction.
+- The fixture (2.7k lines) is in the program, behind `serve --fixture`.
+
+**The architecture test's counts at the start** (`architecture.toml`):
+
+| Check | Rule | Start | Aim |
+| --- | --- | --- | --- |
+| `industry-routes` | R1 | 2 | 0 |
+| `industry-headers` | R1 | 0 | 0 |
+| `fixture-routes` | R7 | 22 | 0 |
+| `gateway-wire` | R2 | 26 | 0 |
+| `untyped-signatures` | R4 | 106 | 0, or a floor written in `docs/architecture.md` |
+| `untyped-fields` | R4 | 10 | 0, or a floor written |
+| `core-effects` | R3 | 0 | 0 |
+| `core-inward` | R8 | 0 | 0 |
+
+A floor above 0 is allowed only where `Value` is the honest type (the
+adapter's own parsing, the stored JSON column inside the store) and is
+written down with its reason.
+
+## The steps
+
+In this order; O3 to O6 may overlap where a type and its port go
+together. Each "Done when" is checked before the next step leans on it.
+
+### O1. Map, contract and rubric
+
+- A section **Knowledge map** in `docs/architecture.md` (the file keeps
+  its plug-in design): each piece of knowledge, its owner, where else it
+  is known today with counts; each port, its adapters, its fake.
+- A section **Contract** in `docs/architecture.md`: what v1.0.0 freezes
+  (the list under "Contracts that do not move"), each with the release
+  it is frozen from.
+- `docs/architecture-rubric.md`: the grading below, copied as is.
+- A **Grades** table in `docs/architecture.md`, with the baseline grade
+  (below) as its first row.
+- More checks in `architecture.toml` where the map finds a name a grep
+  can hold (the page API's routes in the JavaScript, for one).
+
+Done when: the map lists every port and every outside name, and the
+architecture test holds with the new checks.
+
+### O2. Fakes at the ports
+
+`FixtureIndustry` and `FixtureModel` answer the typed ports of O4 and O5,
+not paths and JSON. Done in the same pull requests as O4 and O5: a port
+and its fake change together.
+
+Done when: `fixture-routes` is 0.
+
+### O3. The chat line
+
+One `Line` type (and `Draft`, and the attached file) owned by the store,
+used by web/chat.rs, web/api.rs, turn.rs and decide. The store keeps its
+JSON column as its own business.
+
+Done when: no `Value` for a line, a draft or a file outside store.rs.
+
+### O4. The industry port in Obeya's terms
+
+One method per thing Obeya asks of industry: who the person is, take a
+session, sign out, a factory's tickets, its releases, a ticket, a press,
+filing, the stream. Each answers the types of `answers.rs` and the
+outcomes of `Down`. `HttpIndustry` alone knows routes, headers, time
+limits and body limits.
+
+The pass-through at web/api.rs:384 is the design question of this step.
+Draft both forms (named methods, or one typed relay inside the adapter),
+have a fresh reviewer read both, then choose. Write the choice in
+`docs/decisions.md`.
+
+Done when: `industry-routes` and `untyped-signatures` in the port are 0,
+and the oracle passes on the built Obeya unchanged.
+
+### O5. The model port in Obeya's terms
+
+A turn's messages and the tools as Obeya's types; the gateway's JSON
+written in gateway.rs alone.
+
+Done when: `gateway-wire` is 0 outside gateway.rs (and the fixture, until
+O2 moves it).
+
+### O6. decide by knowledge
+
+The pure functions of decide.rs split into modules by what they know:
+stages and states, releases, chat references, choices, limits, text.
+Each with a small surface. Still pure; the tests in tests/it/decide.rs
+follow their functions. The `Value` it reads becomes the types of O3 and
+O4.
+
+Done when: no module of the core reads `Value`, and the public-items
+report shows no module grouped by kind.
+
+### O7. Crates by dependency
+
+A workspace of a few crates so the compiler holds R8. A starting cut, to
+be settled in the step: a pure core (decide, plain, related, bridge),
+the ports and their types, the adapters (industry, gateway, memory), the
+store, and the program (web, sessions, main). The release still builds
+one binary, `tehas-obeya`.
+
+Ask the owner before this step: whether the released binary keeps
+`serve --fixture` (the oracle runs it on the built Obeya, and the owner
+clicks through it), or the fixture moves behind a cargo feature that the
+release leaves out. Until the owner says, keep it in.
+
+Done when: the crate graph holds the direction and `core-inward` is 0
+by construction.
+
+### O8. The pages
+
+The same survey for the JavaScript in `crates/obeya/assets`: the page
+API's routes known in one module (today in obeya-data.render.js,
+obeya-acts.render.js and obeya-signin.js); the `.model.js` modules kept
+pure; the kit's feeds the only reader. Light: the islands already split
+element, model and render.
+
+Done when: the page API's routes have one owner, held by a check in
+`architecture.toml`.
+
+## Grading
+
+Each rule gets one band. The grade is the ten bands, never a sum.
+
+| Band | Score | Means |
+| --- | --- | --- |
+| `absent` | 0 | The code breaks the rule widely, and nothing measures it |
+| `partial` | 0.25 | Holds in some modules; the breaks are not listed |
+| `mostly` | 0.75 | Holds except listed breaks, each counted in the test or written in `docs/architecture.md` |
+| `met` | 1 | Holds, or holds to a written floor, and CI checks it where it can |
+
+Pass lines: **adopting**, every rule `partial` or better with the test in
+CI and the map written; **conformant**, R1 to R4 and R6 to R10 `met` and
+R5 `mostly` or better.
+
+The baseline, the session's reading at f9df0c64, not yet graded by a
+fresh reviewer: R1 partial, R2 partial, R3 mostly, R4 partial, R5
+partial, R6 partial, R7 partial, R8 partial, R9 absent (no contract
+file; O1 writes it), R10 not graded.
+
+Grade at the end of O1, at the end of O4, and before the final pull
+request. The reviewer who grades sees only the code at that commit and
+the rubric, not this plan or the session that wrote the code. Each band
+names its evidence: a count, a file and line, a test. A person confirms.
+
+## Done
+
+All of these, in the last pull request into the branch:
+
+- every count in `architecture.toml` at 0 or at a floor written in
+  `docs/architecture.md`;
+- a fresh grade at **conformant**, confirmed by the owner;
+- `.tehas/coding-standard` says `v2`, and the architecture test passes
+  without `--force`, against the base;
+- everything under "What must keep passing" passes, the oracle on both
+  unchanged.
+
+Then the pull request into main (merge commit), the version 1.0.0, and
+the owner's tag.
+
+## Open, for the owner
+
+- `serve --fixture` in the released binary (before O7).
+- The crate cut of O7, once O6 shows the modules.
+- The tag v0.6.3, which starts the work.
+
+## Log
+
+Append a line per event: the fork, each step's pull requests, each port
+of main, each grade.
+
+| Date | What | Commit or PR |
+| --- | --- | --- |
+| 2026-11-21 | Plan written; architecture test on main, Obeya at `v1` | #37, 8bc5f6d7 |
+| 2026-11-21 | The owner: merge #38 and #24 first, fork from v0.6.3 | |

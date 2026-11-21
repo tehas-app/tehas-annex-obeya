@@ -1,5 +1,12 @@
 # Handover: Obeya, merged and ready to release
 
+> **2026-11-21: Obeya is moving to coding standard v2 for its v1.0.0.**
+> #38 and #24 merge first and ship in v0.6.3; then the work runs on the
+> branch `refactor/coding-standard-v2`, forked from v0.6.3, and new work
+> stays off Obeya until it is merged. Start a session on it with
+> `docs/plans/2026-11-21-coding-standard-v2.md`. What follows is the
+> record of how Obeya was built.
+
 Date: 2026-11-18, brought up to date on 2026-11-19. Obeya was specified,
 built and reviewed overnight from the prototype and the assumptions A1 to
 A22, and on 2026-11-19 every pull request was merged with the owner's
