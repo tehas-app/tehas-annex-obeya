@@ -80,8 +80,10 @@ class Repo:
         return code, out.getvalue() + err.getvalue()
 
 
-def base_repo(**kw):
+def base_repo(standard="v2", **kw):
     r = Repo()
+    if standard:
+        r.write(".tehas/coding-standard", standard + "\n")
     r.write("architecture.toml", config(**kw))
     r.write("src/adapter.rs", 'fn get() { call("/api/a"); call("/api/b") }\n')
     r.write("src/web.rs", '// a comment naming /api/x is not counted\nfn page(v: Value) {\n  call("/api/c")\n}\n')
@@ -176,6 +178,7 @@ class Base(unittest.TestCase):
 
     def test_a_base_without_the_file_is_noted(self):
         r = Repo()
+        r.write(".tehas/coding-standard", "v2\n")
         r.write("readme", "x\n")
         r.commit()
         r.write("architecture.toml", config(routes=0, untyped=0))
@@ -185,9 +188,50 @@ class Base(unittest.TestCase):
         self.assertIn("has no architecture.toml", out)
 
 
+class Standard(unittest.TestCase):
+    def breaking(self, standard):
+        r = base_repo(standard=standard)
+        r.write("src/core.rs", 'fn x() { call("/api/d") }\n')
+        return r
+
+    def test_v2_is_enforced(self):
+        code, out = self.breaking("v2").run()
+        self.assertEqual(code, 1, out)
+
+    def test_v1_is_skipped(self):
+        code, out = self.breaking("v1").run()
+        self.assertEqual(code, 0, out)
+        self.assertIn("Skipped: this repository's coding standard is v1", out)
+
+    def test_no_file_is_skipped(self):
+        code, out = self.breaking(None).run()
+        self.assertEqual(code, 0, out)
+        self.assertIn("is not set (.tehas/coding-standard is missing)", out)
+
+    def test_force_runs_the_checks_at_v1(self):
+        code, out = self.breaking("v1").run("--force")
+        self.assertEqual(code, 1, out)
+        self.assertIn("routes (R1): 2 places, 1 allowed", out)
+
+    def test_comments_and_blank_lines_before_the_value(self):
+        code, _ = self.breaking("# the architecture method\n\nv2").run()
+        self.assertEqual(code, 1)
+
+    def test_another_value_is_refused(self):
+        code, out = self.breaking("v3").run()
+        self.assertEqual(code, 2)
+        self.assertIn("'v3' is not a coding standard", out)
+
+    def test_an_empty_file_is_refused(self):
+        code, out = self.breaking("# nothing").run()
+        self.assertEqual(code, 2)
+        self.assertIn("empty", out)
+
+
 class Config(unittest.TestCase):
     def test_every_problem_at_once_and_exit_2(self):
         r = Repo()
+        r.write(".tehas/coding-standard", "v2\n")
         r.write("architecture.toml", 'version = 1\nextra = 1\n[[check]]\nid = "a"\nrule = "R11"\nmode = "spans"\npattern = "("\n')
         code, out = r.run()
         self.assertEqual(code, 2)
@@ -197,6 +241,7 @@ class Config(unittest.TestCase):
 
     def test_the_wrong_version_is_refused(self):
         r = Repo()
+        r.write(".tehas/coding-standard", "v2\n")
         r.write("architecture.toml", "version = 2\n")
         code, out = r.run()
         self.assertEqual(code, 2)
@@ -204,6 +249,7 @@ class Config(unittest.TestCase):
 
     def test_start_and_end_belong_to_spans(self):
         r = Repo()
+        r.write(".tehas/coding-standard", "v2\n")
         r.write("architecture.toml", config().replace('mode = "spans"\n', ""))
         code, out = r.run()
         self.assertEqual(code, 2)

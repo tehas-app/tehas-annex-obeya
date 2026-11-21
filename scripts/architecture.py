@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The architecture test: the mechanical checks of the architecture method.
 
-    scripts/architecture.py [--config FILE] [--base REF] [--summary FILE]
+    scripts/architecture.py [--config FILE] [--base REF] [--summary FILE] [--force]
 
 The method is one for every codebase of the tehas system (tehas-docs,
 wiki/decisions/architecture-method.md, section 5). This script is the same
@@ -31,7 +31,14 @@ opens on a line matching `start` and closes on the first line matching
 text from the `end` match on is left out. Lines whose first characters are
 the check's `comment` prefix are skipped.
 
-Exit codes: 0 every check holds, 1 a check fails, 2 the configuration or
+The repository says which coding standard it follows in
+`.tehas/coding-standard`, one line: `v1` (the code as it was, before its
+first refactoring runs) or `v2` (the architecture method). The checks are
+enforced only at `v2`. At `v1`, or with no such file, the test says it is
+skipped and passes; `--force` runs it anyway, to see the counts while the
+refactoring runs. Any other value is refused.
+
+Exit codes: 0 every check holds or the test is skipped, 1 a check fails, 2 the configuration or
 the repository cannot be read. Needs python3 (3.11 or later) and git. No
 network.
 """
@@ -48,6 +55,9 @@ CHECK_REQUIRED = {"id", "rule", "what", "pattern", "files", "max"}
 REPORT_KEYS = {"id", "rule", "what", "pattern", "files", "allowed", "top", "mode", "comment", "start", "end"}
 REPORT_REQUIRED = {"id", "rule", "what", "pattern", "files"}
 TOP_KEYS = {"version", "method", "review", "check", "report"}
+STANDARD_FILE = ".tehas/coding-standard"
+STANDARDS = {"v1", "v2"}
+ENFORCED = "v2"
 MODES = {"lines", "spans"}
 RULE = re.compile(r"R([1-9]|10)")
 SHOWN = 20
@@ -279,14 +289,48 @@ def run(root, config_path, base, summary):
     return 1 if failures else 0
 
 
+def standard(root):
+    """The repository's coding standard: `v1`, `v2`, or None with no file.
+    The first line that is not empty and not a `#` comment."""
+    path = os.path.join(root, STANDARD_FILE)
+    try:
+        with open(path, encoding="utf-8") as f:
+            text = f.read()
+    except FileNotFoundError:
+        return None
+    for line in text.splitlines():
+        line = line.strip()
+        if line and not line.startswith("#"):
+            if line not in STANDARDS:
+                raise ConfigError(f"{STANDARD_FILE}: {line!r} is not a coding standard; write one of {', '.join(sorted(STANDARDS))}")
+            return line
+    raise ConfigError(f"{STANDARD_FILE}: empty; write one of {', '.join(sorted(STANDARDS))}")
+
+
+def skipped(found, summary):
+    said = f"is {found}" if found else f"is not set ({STANDARD_FILE} is missing)"
+    text = (f"## Architecture test\n\nSkipped: this repository's coding standard {said}. "
+            f"The checks are enforced at {ENFORCED}; write `{ENFORCED}` in `{STANDARD_FILE}` "
+            f"once the first refactoring runs are done. `--force` shows the counts now.\n")
+    print(text)
+    if summary:
+        with open(summary, "a", encoding="utf-8") as f:
+            f.write(text)
+    return 0
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--config", default="architecture.toml")
     ap.add_argument("--base", help="the pull request's base, as a git ref")
     ap.add_argument("--summary", default=os.environ.get("GITHUB_STEP_SUMMARY"), help="a file to append the summary to")
     ap.add_argument("--root", default=".")
+    ap.add_argument("--force", action="store_true", help=f"run the checks below coding standard {ENFORCED}")
     a = ap.parse_args(argv)
     try:
+        found = standard(a.root)
+        if found != ENFORCED and not a.force:
+            return skipped(found, a.summary)
         return run(a.root, a.config, a.base, a.summary)
     except (ConfigError, OSError) as e:
         print(f"architecture: {e}", file=sys.stderr)

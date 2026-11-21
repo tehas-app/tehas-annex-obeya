@@ -100,7 +100,10 @@ person moves to another chat.
   `--base origin/main` as CI runs it on a pull request), with its own
   tests in `scripts/architecture_test.py`. It holds the counts in
   `architecture.toml`: a count may not rise, and the pull request that
-  lowers one lowers its `max`. Review every pull request against
+  lowers one lowers its `max`. It is enforced only once
+  `.tehas/coding-standard` says `v2`; at `v1`, as now, it is skipped
+  until the first refactoring runs are done, and `--force` shows the
+  counts. From `v2` on, review every pull request against
   `docs/architecture-review.md`.
 - All of these pass, the oracle on both, before a pull request opens.
 - A change to the prototype adds or updates the scenario that shows it.
