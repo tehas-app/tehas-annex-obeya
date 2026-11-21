@@ -721,11 +721,11 @@ impl State {
     /// Release `kind`'s roll as industry sends it (`milestones::offers`).
     fn roll(&self, kind: &str) -> Value {
         if !self.rolls {
-            return json!({"mode": "off", "state": "off", "at": null, "why": ROLL_OFF});
+            return json!({"mode": "off", "state": "off", "at": null, "why": ROLL_OFF, "auto": false});
         }
         if self.pending == Some(kind) {
             let at = self.prepared_at.map(crate::bridge::rfc3339);
-            return json!({"mode": "prepare", "state": "prepared", "at": at, "why": null});
+            return json!({"mode": "prepare", "state": "prepared", "at": at, "why": null, "auto": self.auto});
         }
         let why = if self.pending.is_some() {
             Some(OTHER_WAITS.to_owned())
@@ -739,8 +739,12 @@ impl State {
                 })
         };
         match why {
-            Some(why) => json!({"mode": "prepare", "state": "waiting", "at": null, "why": why}),
-            None => json!({"mode": "prepare", "state": "due", "at": null, "why": null}),
+            Some(why) => {
+                json!({"mode": "prepare", "state": "waiting", "at": null, "why": why, "auto": false})
+            }
+            None => {
+                json!({"mode": "prepare", "state": "due", "at": null, "why": null, "auto": false})
+            }
         }
     }
 
