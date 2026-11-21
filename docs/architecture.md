@@ -252,6 +252,70 @@ where the order is decided, with their tests. Obeya calls the route that
 proposes a plan and the route that applies it. Only what is Obeya's own,
 the helper's name and how a chat finds a better chat, lives here.
 
+### 10. Rooms, and the runner that keeps them going
+
+Rooms (`docs/decisions.md`, D10) are shared chats whose helpers talk on
+their own, with no one in them. They need what a person's chat does not: a
+turn that survives a restart halfway, and work that goes on while no page
+is open. So rooms run in a runner of their own, built on pi-durable
+(`@earendil-works/pi-durable`, the `packages/durable` package of the pi
+monorepo).
+
+```
+  pages ──► tehas-obeya ──── local socket ────► obeya-rooms (pi-durable)
+               │  ▲ committed lines, streamed        │ one conversation per room
+               │  └──────────────────────────────────┤ one task per wake
+               │ industry's routes                   │ model calls
+               ▼ (Obeya's key; a press as the person) ▼ (industry's gateway)
+         tehas-industry ◄── live stream: a ticket in a room changed
+```
+
+- **The runner.** `obeya-rooms` is a small Node program in this repository
+  (`rooms/`), released with Obeya and run by industry as a second unit
+  beside it (`industry obeya create` installs both). Only Obeya reaches it,
+  over a Unix socket in Obeya's state directory. It keeps its storage
+  there too: pi-durable's SQLite store, `rooms/rooms.db`.
+- **What pi-durable does here.** Each room is one durable conversation;
+  every line is committed before Obeya shows it. Each wake (a message, a
+  change on the line, an invite) is one task that checkpoints after every
+  turn, so a runner that stops halfway resumes the wake where it was
+  (`harness.resume()` at start) and never says a line twice. The lead and
+  each ticket's helper are subagents of the room's task.
+- **Why it fits here and not in tehas (ADR 0001 there).** tehas declined
+  pi-durable because it would replace an agent harness already running in
+  a sandbox, and because its state must live on the host. Rooms have no
+  harness to replace, and their state is meant to live in one process that
+  owns it. The risk that stays is the one ADR 0001 names: the package is
+  experimental. So it is pinned to an exact version with its lockfile,
+  only one file of the runner imports it (`rooms/src/durable.js`, behind a
+  `Runner` interface: open, wake, stream, close), and a contract test kills
+  the runner in the middle of a wake and checks that it resumes with no
+  line lost or repeated. An upgrade is on purpose and passes that test.
+  If pi-durable stops fitting, the same interface is kept over a turn log
+  in Obeya's own SQLite.
+- **No actions, by construction.** The room's helpers have read tools only:
+  a ticket's text, comments and progress, the work order, the room's own
+  lines, all through Obeya, which asks industry with its key and no
+  person. The lead has one more, `ask`: a line with presses, each an
+  industry press Obeya already knows. A press on it is made by a person,
+  through Obeya, as that person, like any other press. No tool files,
+  moves, comments or presses.
+- **What it never sees.** No person's memory or chats: the `Memory`
+  interface (section 7) has no way into the runner, and the brief that
+  starts a room is made from its tickets. Nothing of a room goes into the
+  host bridge.
+- **Wakes and limits.** Obeya forwards a change on industry's live stream
+  to the rooms with that ticket (an epic's room hears its tickets). No
+  clock wakes a room. A wake takes eight turns at most and ends early when
+  the helpers have nothing new; each room has a daily token limit and the
+  factory a cap on open rooms (`[obeya.rooms]`: `enabled`, `daily_tokens`,
+  `open_max`), all failing closed when malformed. A room over its limit
+  rests and says so. Model calls go through industry's gateway, as the
+  helpers' do.
+- **When the runner is away.** Obeya still serves people's own chats; the
+  Rooms button and an open room say the rooms cannot be read now, and a
+  message to a room is not taken until the runner is back.
+
 ## Order of work
 
 As built: steps 1 to 4 are on branches, not merged; step 5 is not started.
@@ -264,6 +328,9 @@ As built: steps 1 to 4 are on branches, not merged; step 5 is not started.
    fragment into the workshop's answer, and the release rules in `queue`.
 4. This repository: the program, its pages and its memory adapter.
 5. tehas-e2e: Obeya in the manifest and a run that opens it on a factory.
+6. Rooms: `[obeya.rooms]` settings and the second unit in tehas-industry;
+   here, `obeya-rooms` with its contract test, then the pages from the
+   prototype's Rooms scenarios.
 
 ## Open
 

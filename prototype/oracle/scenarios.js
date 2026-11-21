@@ -1308,3 +1308,84 @@ scenario("back and forward go between views", async (p, check) => {
   p.back();
   check("back closes the list", await p.until(() => p.route() === "/t/431" && !p.d.getElementById("obeya-list").open));
 });
+
+
+// ---- Rooms ----
+
+scenario("rooms sit at the foot of the side and open upward", async (p, check) => {
+  await p.drawn();
+  const side = p.d.getElementById("obeya-side"), rooms = p.d.getElementById("obeya-rooms");
+  check("the rooms button is the last thing in the side", !!rooms && rooms.parentElement === side && side.lastElementChild === rooms);
+  const btn = p.d.getElementById("obeya-rooms-btn"), pop = p.d.getElementById("obeya-rooms-pop");
+  check("its list sits above the button and starts closed", pop.nextElementSibling === btn && pop.hidden && btn.getAttribute("aria-expanded") === "false");
+  check("it counts the open rooms", p.d.getElementById("obeya-rooms-n").textContent === "2");
+  btn.click();
+  check("pressed, it lists every room, whoever opened it", await p.until(() => !pop.hidden && p.all("#obeya-rooms-list .obeya-row").length === 2));
+  check("it says how a room starts", /starts from a chat/.test(pop.textContent) && /\/invite/.test(pop.textContent));
+  (await p.find("#obeya-rooms-list .obeya-row", "Rate limits")).click();
+  check("a room has an address of its own", await p.until(() => p.route() === "/r/rm7q2kx4b"));
+  check("the list folds away once a room opens", pop.hidden);
+  const head = p.d.getElementById("obeya-topic").textContent;
+  check("the head names the room, who opened it and its helpers", /Room/.test(head) && /@bobby/.test(head) && /#412/.test(head) && /#415/.test(head));
+  check("two epics and no one over them: the room's own lead", /Lead: \S+, follows and asks for presses/.test(head));
+  check("another person's message shows their login", !!p.byText(".obeya-other .obeya-by", "@bobby"));
+  check("each helper says which ticket it speaks for", !!p.byText(".obeya-voice .obeya-by", "for epic #412") && !!p.byText(".obeya-voice .obeya-by", "for epic #415"));
+  check("the hint says everyone sees it", /Everyone in this factory sees this room/.test(p.d.querySelector(".obeya-hint").textContent));
+  await p.reload();
+  check("a reload lands in the room", await p.until(() => p.route() === "/r/rm7q2kx4b" && /@bobby/.test(p.d.getElementById("obeya-topic").textContent)));
+});
+
+scenario("a room is opened from a chat, with a brief made from the tickets alone", async (p, check) => {
+  await p.press("#obeya-chats .obeya-row", "Dark mode");
+  await p.until(() => p.route() === "/t/421");
+  await p.say("This depends on #418, and the secret plan is ours");
+  check("the helper suggests a room", !!await p.find(".obeya-choice", "Talk it through in a room"));
+  await p.press(".obeya-choice", "Talk it through in a room");
+  const brief = await p.find(".obeya-say.obeya-bot blockquote", "Talk through");
+  check("the brief names the tickets and nothing from the chat", !!brief && /#421 and #415/.test(brief.textContent) && !/secret/.test(brief.textContent));
+  check("a sub-ticket comes in as its epic", !!brief && !/#418\b/.test(brief.textContent));
+  check("nothing opens before the press", p.route() === "/t/421");
+  await p.press(".obeya-choice", "Open the room");
+  check("the room opens at its address", await p.until(() => /^\/r\/[a-z0-9]{9}$/.test(p.route())));
+  check("it says the epic speaks for its ticket", !!await p.find(".obeya-note", "#418 belongs to epic #415"));
+  check("the helpers talk on their own", !!await p.find(".obeya-voice .obeya-md", "for a person to make"));
+  const move = await p.find(".obeya-choice.obeya-press", "Move #421 before #415");
+  const lead = [...p.all(".obeya-voice")].pop();
+  check("only the room's lead asks for a press", !!lead && /the room's lead/.test(lead.querySelector(".obeya-by").textContent) && !/for epic/.test(lead.querySelector(".obeya-by").textContent));
+  check("nothing moved before the press", !!move && !p.byText(".obeya-note", "moved #421"));
+  await p.press(".obeya-choice", "Move #421 before #415");
+  check("the press is the person's", !!await p.find(".obeya-note", "@alice moved #421 before #415"));
+  check("the room is listed for everyone", p.d.getElementById("obeya-rooms-n").textContent === "3");
+  p.d.querySelector("#obeya-topic .obeya-act.obeya-danger").click();
+  await p.press("#obeya-confirm .obeya-primary", "Close the room");
+  check("closed, it stays readable and stops", !!await p.find(".obeya-note", "closed the room") && p.d.getElementById("obeya-rooms-n").textContent === "2");
+});
+
+scenario("/invite starts a room from a chat; in a room only /invite works", async (p, check) => {
+  await p.press("#obeya-chats .obeya-row", "Dark mode");
+  await p.until(() => p.route() === "/t/421");
+  await p.say("/invite #440 #423");
+  const brief = await p.find(".obeya-say.obeya-bot blockquote", "Talk through");
+  check("the chat's own epic joins, and its sub-ticket folds into it", !!brief && /#421 and #440/.test(brief.textContent) && !/#423/.test(brief.textContent));
+  await p.press(".obeya-choice", "Open the room");
+  await p.until(() => /^\/r\//.test(p.route()));
+  check("one epic in the room: its helper leads", await p.until(() => /Lead: \S+, for epic #421/.test(p.d.getElementById("obeya-topic").textContent)));
+  await p.quiet();
+  await p.say("/needs");
+  check("a command that answers from one's own work stays out", !!await p.find(".obeya-note", "only /invite works"));
+  await p.say("/invite #452");
+  check("more tickets can join", !!await p.find(".obeya-note", "@alice invited #449") && !!await p.find(".obeya-voice .obeya-by", "for epic #449"));
+});
+
+scenario("rooms run with no one in them", async (p, check) => {
+  await p.drawn();
+  const btn = p.d.getElementById("obeya-rooms-btn");
+  check("no unread room at first", !btn.classList.contains("obeya-unread"));
+  // The sample news moves #427 at about eight seconds: #412's helper hears it.
+  check("a change on the line wakes a room no one has open", await p.until(() => btn.classList.contains("obeya-unread"), 20000));
+  btn.click();
+  const row = await p.find("#obeya-rooms-list .obeya-row.obeya-unread", "Ticket wizard");
+  check("the room that talked is marked", !!row);
+  row.click();
+  check("it says what moved", !!await p.find(".obeya-voice .obeya-md", "#427 moved from"));
+});

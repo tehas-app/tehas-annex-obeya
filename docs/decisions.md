@@ -37,8 +37,9 @@ assumptions, listed under "Assumed, for the owner to confirm" at the end.
 
 - **Each person has their own history.** Chats, drafts, pins, anchors and
   recently opened tickets belong to one GitHub login.
-- **Chats are one-to-one,** between a person and their helper. No one else
-  reads them, the helper included when it works in another person's chat.
+- **Chats are one-to-one,** between a person and their helper. Rooms (D10)
+  are the one kind of chat that is shared, and draw on no one's own chats.
+  No one else reads a person's own chats, the helper included when it works in another person's chat.
   A chat id that is not the person's own, one a shared command shows
   included, gets "Chats are one-to-one, so that chat is not shared here."
   The same words go for an id that names no chat, so they never say whose
@@ -766,6 +767,61 @@ whose sub-tickets joined an epic is about the epic.
     the parts after the colon as its tasks; "Add a print button to each
     ticket" stays one ticket. The real helper judges the size from the
     words and the factory's tickets.
+
+- D10. Rooms: a chat shared by everyone in the factory, where the helpers
+  of several tickets and epics talk a question through, with people in it
+  or without. The owner's direction, 2026-11-21; the details are Claude's
+  recommendations, taken as decisions.
+  - **Where.** A Rooms button pinned at the foot of the left column, with
+    the count of open rooms, "Talking" while any room is, and a dot while
+    one has news unread. Pressed, its list opens upward over the column:
+    every room, whoever opened it, seven at most, and a line on how a room
+    starts. A room's address is `/r/<id>`; its id is a chat id.
+  - **Who.** Everyone signed in to the factory's Obeya reads every room and
+    writes in it. In a public Obeya (tehas-industry#1497), only people with
+    write access write or open one; the others read.
+  - **Always from a person's chat.** A room never opens by itself. In a
+    ticket's or an epic's chat, when the talk names another ticket, the
+    helper offers "Talk it through in a room" beside its other offers; or
+    the person types `/invite #418 #421` (tickets, epics or their own
+    ticket chats' ids), and the chat's own ticket comes along. The helper
+    shows the brief the room starts with and opens it only on "Open the
+    room". A room needs two tickets or epics at least; `/invite` in a room
+    brings in more.
+  - **The brief is made from the tickets alone.** The room's helpers see its
+    tickets (text, comments, progress, the work order) and what is written
+    in the room, never anyone's own chats or memory. So the brief names the
+    tickets and the question, and nothing from the chat it came from; the
+    room says who opened it, not from which chat.
+  - **One voice for each ticket or epic, and the epic speaks for what it
+    owns.** Each has a helper with a flora name, unique in the room, and
+    every line says whose it is ("Mustikka, for epic #421"). Inviting a
+    sub-ticket brings in its epic's helper instead, and the room says so
+    ("#418 belongs to epic #415. The epic's helper speaks for it."). A
+    sub-ticket never has a voice of its own beside its epic.
+  - **A lead, and no actions.** A room's helpers never act: no press, no
+    filing, no move, no comment. The room's lead is its one epic's helper;
+    a room with no epic, or with several, gets a lead of its own that
+    follows the talk without speaking. When the talk calls for a change,
+    only the lead asks, with ordinary presses under its line ("Move #421
+    before #415", "Keep the order"). Any person who may press presses it as
+    themselves, and the room notes who did.
+  - **It runs without anyone.** A room wakes when someone writes in it,
+    when a ticket in it changes on the line, or when a ticket is invited;
+    its helpers then take a few turns and rest. A room that talked while
+    no one had it open is marked unread. No clock wakes a room. On the real
+    page a durable runner keeps rooms going across restarts
+    (`docs/architecture.md`, "10. Rooms").
+  - **In a room, only `/invite`.** Every other command answers from one's
+    own work, so it stays in one's own chats; the room says so.
+  - **Closing.** Anyone who may press closes a room, after a question. Its
+    helpers stop; it stays readable and drops out of the count.
+  - **Removing.** Removing one's own message, or clearing one's history,
+    replaces one's lines in rooms with "Removed by @login" in the same
+    step. (The build covers this; the prototype does not show it.)
+  - **Not in this round.** Search does not cover rooms yet; it stays on one's
+    own chats and the tickets. "View all" for more than seven rooms comes
+    with the build. Nothing from a room goes into the host bridge.
 
 ## Open, for the owner
 
