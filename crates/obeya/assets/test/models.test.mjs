@@ -570,6 +570,11 @@ test("the release roll: one quiet line under a press of a factory that rolls, no
   assert.equal(says(auto), "Prepared on its own 12 min ago. Approve it to release.");
   assert.equal(pressOf({ minor: auto, patch: auto }, "patch", false, now).approve.auto, "The version bump was prepared on its own 12 min ago, once the release was done.");
   assert.equal(says({ ...prepared, roll: roll("prepared", null, "soon") }), "Prepared on its own. Approve it to release.");
+  // A bump a person prepared, while the factory rolls, is not "on its own".
+  const own = { ...prepared, roll: { ...roll("prepared", null, "2026-11-18T11:48:00Z"), auto: false } };
+  assert.equal(says(own), null);
+  assert.equal(pressOf({ minor: own, patch: own }, "patch", false, now).approve.auto, null);
+  assert.equal(says({ ...auto, roll: { ...auto.roll, auto: true } }), "Prepared on its own 12 min ago. Approve it to release.");
   assert.equal(pressOf({ minor: prepared, patch: prepared }, "patch", false, now).approve.auto, null, "a person's bump says nothing of it");
   // A factory that does not roll, an industry before the roll, and a roll that does not read: nothing.
   for (const o of [offer({ roll: roll("off", "A person prepares each release: rolling forward is off.", null, "off") }), offer(), offer({ roll: "prepare" }),

@@ -3959,10 +3959,10 @@ function notYet(kind) {
   return done ? null : v + " holds no finished ticket yet.";
 }
 function rollOf(kind) {
-  if (!ROLLS) return { mode: "off", state: "off", at: null, why: ROLL_OFF };
-  if (REL.pending === kind) return { mode: "prepare", state: "prepared", at: REL.at ? new Date(REL.at).toISOString().replace(/\.\d+Z$/, "Z") : null, why: null };
+  if (!ROLLS) return { mode: "off", state: "off", at: null, why: ROLL_OFF, auto: false };
+  if (REL.pending === kind) return { mode: "prepare", state: "prepared", at: REL.at ? new Date(REL.at).toISOString().replace(/\.\d+Z$/, "Z") : null, why: null, auto: REL.auto };
   const why = REL.pending ? "Another version bump waits to be released." : canPrepare(kind) || notYet(kind) || (kind === "minor" && !notYet("patch") ? "The patch release goes first." : null);
-  return why ? { mode: "prepare", state: "waiting", at: null, why } : { mode: "prepare", state: "due", at: null, why: null };
+  return why ? { mode: "prepare", state: "waiting", at: null, why, auto: false } : { mode: "prepare", state: "due", at: null, why: null, auto: false };
 }
 // Industry's refusal of an automatic bump whose release gained a ticket
 // since it was prepared: it closes the bump.
@@ -4021,7 +4021,8 @@ function rollSays(o, why, now) {
   if (!soundRoll(r) || r.mode !== "prepare") return null;
   if (r.state === "waiting") return "Rolls on its own once it is done" + (r.why === why ? "." : ": " + r.why);
   if (r.state === "due" && o.state === "none") return "Done. The version bump is prepared on the next pass.";
-  if (r.state === "prepared" && o.state === "prepared") return "Prepared on its own" + rollAgo(r, now) + ". Approve it to release.";
+  // Industry says whether the roll prepared it; a person's own bump is not "on its own".
+  if (r.state === "prepared" && o.state === "prepared" && r.auto !== false) return "Prepared on its own" + rollAgo(r, now) + ". Approve it to release.";
   return null;
 }
 function pressOf(rel, kind, busy, now = Date.now()) {
@@ -4032,7 +4033,7 @@ function pressOf(rel, kind, busy, now = Date.now()) {
   return { kind, label: (prepared ? "Approve " : "Prepare ") + name, name, version: o.version || v, on: on && !busy, busy, why, roll: rollSays(o, why, now), approve: prepared ? approveOf(o, kind, name, now) : null };
 }
 function approveOf(o, kind, name, now = Date.now()) {
-  const r = o.roll, auto = soundRoll(r) && r.mode === "prepare" && r.state === "prepared" ? "The version bump was prepared on its own" + rollAgo(r, now) + ", once the release was done." : null;
+  const r = o.roll, auto = soundRoll(r) && r.mode === "prepare" && r.state === "prepared" && r.auto !== false ? "The version bump was prepared on its own" + rollAgo(r, now) + ", once the release was done." : null;
   const groups = GROUPS.map(([k, label]) => ({ label, lines: o.changes.filter((c) => (GROUPS.some(([g]) => g === c.kind) ? c.kind : "other") === k).map((c) => ({ n: c.issue, title: c.title })) })).filter((g) => g.lines.length);
   const url = o.uat ? webUrl(o.uat.url) : null, state = o.uat ? String(o.uat.state) : "";
   return { kind, title: "Approve " + name, version: o.version, pull: { number: o.pull.number, url: webUrl(o.pull.url) }, groups, notes: o.notes || null,

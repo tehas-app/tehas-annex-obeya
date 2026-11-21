@@ -108,7 +108,7 @@ export function rollSays(o, why, now) {
   if (!soundRoll(r) || r.mode !== "prepare") return null;
   if (r.state === "waiting") return "Rolls on its own once it is done" + (r.why === why ? "." : ": " + r.why);
   if (r.state === "due" && o.state === "none") return "Done. The version bump is prepared on the next pass.";
-  if (r.state === "prepared" && o.state === "prepared") return "Prepared on its own" + rollAgo(r, now) + ". Approve it to release.";
+  if (r.state === "prepared" && o.state === "prepared" && r.auto !== false) return "Prepared on its own" + rollAgo(r, now) + ". Approve it to release.";
   return null;
 }
 
@@ -137,7 +137,7 @@ export function pressOf(rel, kind, busy = false, now = 0) {
  * @param {any} o @param {"minor" | "patch"} kind @param {string} name @param {number} [now]
  */
 export function approveOf(o, kind, name, now = 0) {
-  const r = o.roll, auto = soundRoll(r) && r.mode === "prepare" && r.state === "prepared" ? "The version bump was prepared on its own" + rollAgo(r, now) + ", once the release was done." : null;
+  const r = o.roll, auto = soundRoll(r) && r.mode === "prepare" && r.state === "prepared" && r.auto !== false ? "The version bump was prepared on its own" + rollAgo(r, now) + ", once the release was done." : null;
   const groups = GROUPS.map(([k, label]) => ({ label, lines: o.changes.filter((/** @type {any} */ c) => (GROUPS.some(([g]) => g === c.kind) ? c.kind : "other") === k).map((/** @type {any} */ c) => ({ n: c.issue, title: c.title })) }))
     .filter((g) => g.lines.length);
   const url = o.uat ? web(o.uat.url) : null, state = o.uat ? String(o.uat.state) : "";

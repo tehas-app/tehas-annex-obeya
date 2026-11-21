@@ -235,10 +235,10 @@
 # the tour by 145, the island chat by 15, and the rest by 3 to 5.
 library solid 123689
 page obeya 187403 59007
-total obeya 360150 105684
+total obeya 360190 105684
 lazy account 4470
 lazy acts 32060
-lazy board 46515
+lazy board 46555
 lazy columns 8828
 lazy commands 5058
 lazy dock 9931
@@ -255,7 +255,7 @@ lazy signin 5335
 lazy ticket 25100
 lazy tour 16841
 island account 2926
-island board 34811
+island board 34851
 island chat 31842
 island commands 3465
 island composer 10533
