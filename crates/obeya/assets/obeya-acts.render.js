@@ -315,6 +315,7 @@ const acting = action(function* (/** @type {Page} */ P, /** @type {number} */ n,
 
 /** @param {Page} P @param {number} n @param {any} action */
 export async function act(P, n, action) {
+  if (action.kind === "hold" && !action.reason) return askHold(P, n);
   const a = await acting(P, n, action);
   if (a.status !== 200) return P.toast(said(a));
   P.closeSheet();
@@ -401,6 +402,31 @@ function ask(P, title, parts, keepLabel, presses) {
   dlg.replaceChildren(h, ...parts, ft);
   P.modal(dlg);
   keep.focus();
+}
+
+/** Hold asks why first: the reason goes on the ticket. @param {Page} P @param {number} n */
+function askHold(P, n) {
+  const dlg = /** @type {HTMLDialogElement} */ (P.d.getElementById("obeya-confirm"));
+  const f = /** @type {HTMLFormElement} */ (el("form", "obeya-hold-form")), h = el("h2", null, "Hold #" + n);
+  const why = /** @type {HTMLInputElement} */ (el("input", "obeya-hold-why"));
+  h.id = "obeya-confirm-title";
+  Object.assign(why, { placeholder: "Why hold it?", required: true, maxLength: 300 });
+  why.setAttribute("aria-label", "Why hold #" + n);
+  const ft = el("div", "obeya-confirm-foot"), go = /** @type {HTMLButtonElement} */ (el("button", "obeya-btn obeya-primary", "Hold"));
+  go.type = "submit";
+  ft.append(button("obeya-btn", "Keep it going", () => dlg.close()), go);
+  f.append(h, el("p", null, "The factory leaves it until the hold is lifted. The reason is posted on the ticket."), why, ft);
+  f.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    go.disabled = true;
+    go.setAttribute("aria-busy", "true");
+    go.textContent = "Holding…";
+    await act(P, n, { kind: "hold", reason: why.value.trim() });
+    dlg.close();
+  });
+  dlg.replaceChildren(f);
+  P.modal(dlg);
+  why.focus();
 }
 
 /** @param {Page} P @param {string} cid */

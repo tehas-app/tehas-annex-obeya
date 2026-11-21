@@ -8,8 +8,8 @@ import { stages } from "./obeya-progress.js";
 
 /** @type {Record<string, string>} */
 const PRESS = { retry: "Try again", start: "Approve", top: "Move to the front", hold: "Hold", release: "Lift the hold", plan: "Ask for a plan", refine: "Refine" };
-/** The presses the frozen rule rules out, with moves (A13); the others are industry's call alone, by its own enabled flag. */
-const FROZEN = ["hold", "release", "top"];
+/** The presses the frozen rule rules out (A13, D4): a hold and its lifting. Moves stay the person's; the others are industry's call alone, by its own enabled flag. */
+const FROZEN = ["hold", "release"];
 /** @type {Record<string, string>} */
 const PILL = { done: "done", ship: "done", build: "run", plan: "run", stop: "ask", review: "wait", queue: "go" };
 
@@ -43,7 +43,7 @@ export function model(s, _p, now) {
     acts: v.millwright && v.millwright.acts ? v.millwright.acts.map((/** @type {any} */ a) => a.what) : [],
     pr: stage === "review" && link ? link.href : null,
     tryIt: stage === "review" ? tryIt(v.tryIt || (t && t.tryIt)) : null,
-    release: !frozen && stage !== "ship" && t && t.release && !m.epic ? t.release : null,
+    release: stage !== "ship" && t && t.release && !m.epic ? t.release : null,
     // A ticket in a release can be found on the board; one in an epic ships
     // with its epic, so it has no release of its own to choose.
     inRelease: !!(t && t.release),

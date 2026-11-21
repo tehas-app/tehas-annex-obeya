@@ -43,25 +43,36 @@ export function openPreview(url, n) {
   close.addEventListener("click", () => dlg?.close());
   head.append(hd, full, close);
   const stage = el("div", "obeya-pv-stage");
+  const note = el("p", "obeya-pv-note", "If the preview stays blank, it does not allow being shown here: open it in a full window.");
+  dlg.replaceChildren(head, stage, note);
+  if (watch) watch.disconnect();
+  watch = scaled(stage, url, host);
+  if (!dlg.open) dlg.showModal();
+}
+
+/**
+ * The app at `url` drawn into `stage` at a desktop size, its picture scaled
+ * to fit the stage whole: the app keeps its desktop layout.
+ * @param {HTMLElement} stage @param {string} url @param {string} host
+ * @returns {ResizeObserver} what keeps it fitted; disconnect it when done
+ */
+export function scaled(stage, url, host) {
   const frame = /** @type {HTMLIFrameElement} */ (el("iframe", "obeya-pv-frame"));
   frame.title = "Preview of " + host;
   frame.src = url;
   frame.width = String(W); frame.height = String(H);
   frame.setAttribute("sandbox", "allow-scripts allow-same-origin allow-forms allow-popups");
   frame.setAttribute("referrerpolicy", "no-referrer");
-  const note = el("p", "obeya-pv-note", "If the preview stays blank, it does not allow being shown here: open it in a full window.");
-  stage.append(frame);
-  dlg.replaceChildren(head, stage, note);
-  // The app keeps its desktop layout; only its picture is scaled.
+  frame.setAttribute("loading", "lazy");
+  stage.replaceChildren(frame);
   const fit = () => {
     const s = Math.min(stage.clientWidth / W, stage.clientHeight / H, 1);
     frame.style.transform = "scale(" + s + ")";
     frame.style.left = Math.max(0, (stage.clientWidth - W * s) / 2) + "px";
     frame.style.top = Math.max(0, (stage.clientHeight - H * s) / 2) + "px";
   };
-  if (watch) watch.disconnect();
-  watch = new ResizeObserver(fit);
+  const watch = new ResizeObserver(fit);
   watch.observe(stage);
-  if (!dlg.open) dlg.showModal();
   fit();
+  return watch;
 }

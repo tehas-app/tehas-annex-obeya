@@ -31,7 +31,7 @@ export function landing(from, slot, before) {
 /**
  * What letting go of a lifted unit asks for, read from the board as it is
  * at the drop: the move, or null when the unit is let go where it is, is
- * frozen or gone, or a plan is shown. The unit is found by its pin's key.
+ * gone, or a plan is shown. Frozen work moves too (D4). The unit is found by its pin's key.
  * @param {any} x the board's model @param {string} key
  * @param {{ slot: string, before: number }} aim the column it was let go on and the unit it went before
  * @returns {{ pin: any, to: string, at: number } | null}
@@ -41,7 +41,7 @@ export function dropOf(x, key, aim) {
   for (const c of x.cols) {
     const at = c.units.findIndex((/** @type {any} */ u) => u.key === key);
     if (at < 0) continue;
-    const u = c.units[at], to = u.frozen ? null : landing({ slot: c.slot, at }, aim.slot, aim.before);
+    const u = c.units[at], to = landing({ slot: c.slot, at }, aim.slot, aim.before);
     return to == null ? null : { pin: u.pin, to: aim.slot, at: to };
   }
   return null;

@@ -33,8 +33,8 @@ export function progress(s, v) {
 
 /** @type {Record<string, string>} */
 const PRESS = { retry: "Try again", start: "Approve", top: "Move to the front", hold: "Hold", release: "Lift the hold", plan: "Ask for a plan", refine: "Refine" };
-/** The presses the frozen rule rules out, with moves (A13); the others are industry's call alone, by its own enabled flag. */
-const FROZEN = ["hold", "release", "top"];
+/** The presses the frozen rule rules out (A13, D4): a hold and its lifting. Moves stay the person's; the others are industry's call alone, by its own enabled flag. */
+const FROZEN = ["hold", "release"];
 
 /**
  * The presses of what the chat is about, drawn under the box. For a filed
@@ -59,7 +59,7 @@ export function presses(s) {
     question: v.question && v.question.choices ? v.question.choices.map((/** @type {string} */ q) => ({ label: q, busy: !!s.busy["act:" + n + ":answer:" + q], why: v.question.why || null })) : null,
     pr: stage === "review" && link ? link.href : null,
     tryIt: stage === "review" ? tryIt(v.tryIt || (t && t.tryIt)) : null,
-    release: !frozen && stage !== "ship" && t && t.release ? t.release : null,
+    release: stage !== "ship" && t && t.release ? t.release : null,
     // A ticket in a release can be found on the board; one in an epic ships
     // with its epic, so it has no release of its own to choose.
     inRelease: !!(t && t.release),
@@ -73,7 +73,7 @@ const releaseChoices = (s) => ((s.releases || {}).slots || []).filter((/** @type
 
 /**
  * An epic's own presses, as its head on Milestones has them: its release,
- * the front of that release, and Prioritize. An epic being worked on stays
+ * the front of that release, and Prioritize. An epic being worked on moves
  * where it is. None for an epic in no release.
  * @param {import("./obeya-store.js").State} s @param {number} n
  */
@@ -83,9 +83,7 @@ function epicPresses(s, n) {
   const col = slots.find((x) => (x.units || []).some((/** @type {any} */ u) => u.pin && u.pin.epic === n));
   if (!col) return null;
   const ui = col.units.findIndex((/** @type {any} */ u) => u.pin && u.pin.epic === n), u = col.units[ui];
-  // The front is the first place a move can take: before the first unit not being worked on.
-  const first = col.units.findIndex((/** @type {any} */ x) => !x.frozen);
-  return { n, epic: true, frozen: !!u.frozen, release: u.frozen ? null : col.slot, front: !u.frozen && first >= 0 && first < ui ? first : null,
+  return { n, epic: true, frozen: !!u.frozen, release: col.slot, front: ui > 0 ? 0 : null,
     releases: releaseChoices(s), moving: !!s.busy["move:" + n] };
 }
 

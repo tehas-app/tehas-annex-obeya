@@ -217,13 +217,13 @@ export const mount = viewOn((props, ctx, board) => {
     if (!u) return html`<li class="obeya-board-card obeya-done"><span class="obeya-bc-rank">✓</span><div class="obeya-bc-main">${title}<div class="obeya-bc-meta"><span class="obeya-bc-state">✓ Finished</span></div></div></li>`;
     const who = u.epic ? "epic #" + u.epic : "#" + t.n;
     const cls = "obeya-board-card obeya-s-" + t.stage + (t.stage === "review" ? " obeya-almost" : "") + (u.frozen ? " obeya-frozen-card" : "") + (t.from ? " obeya-moved" : "");
-    const moves = !x.preview && !u.frozen;
+    const moves = !x.preview;
     return html`<li class=${cls} data-obeya-n=${String(t.n)}
       ref=${(/** @type {HTMLElement} */ li) => { if (moves) holdToDrag(li, (k) => k.closest(".obeya-board-card") === li, mover(u)); }}>
       <span class="obeya-bc-rank">${String(t.rank)}</span><div class="obeya-bc-main">${title}<div class="obeya-bc-meta"><span class="obeya-bc-state">${t.stage === "review" ? "✓ Ready to merge" : t.words}</span>${t.urgent
         ? html`<span class="obeya-bc-urgent">Urgent</span>` : null}${t.frozen ? html`<span class="obeya-bc-frozen">${icon(ICON.snow)}${"Frozen while " + (t.stage === "plan" ? "planned" : "built")}</span>` : null}${u.pinned && !u.epic
         ? html`<span class="obeya-bc-from">Pinned to the front</span>` : null}${t.from ? html`<span class="obeya-bc-from">${"from " + t.from}</span>` : null}</div></div>
-      <div class="obeya-bc-ctl" hidden=${x.preview || u.frozen}><button class="obeya-bc-btn" type="button" aria-label=${"Move " + who + " up"} disabled=${ui === 0}
+      <div class="obeya-bc-ctl" hidden=${x.preview}><button class="obeya-bc-btn" type="button" aria-label=${"Move " + who + " up"} disabled=${ui === 0}
         onClick=${press(() => emit("move", { pin: u.pin, to: col.slot, at: ui - 1 }))}>↑</button><button class="obeya-bc-btn" type="button" aria-label=${"Move " + who + " down"} disabled=${ui === col.units.length - 1}
         onClick=${press(() => emit("move", { pin: u.pin, to: col.slot, at: ui + 1 }))}>↓</button>${u.epic ? null : rel(x, col, u, "obeya-bc-rel", "Release of #" + t.n)}</div></li>`;
   }
@@ -242,7 +242,7 @@ export const mount = viewOn((props, ctx, board) => {
    * @param {any} x @param {any} col @param {any} u @param {number} ui @param {unknown} cards
    */
   function epic(x, col, u, ui, cards) {
-    const moves = !x.preview && !u.frozen, key = String(u.epic);
+    const moves = !x.preview, key = String(u.epic);
     /** @param {Element} k @param {HTMLElement} g */
     const ownG = (k, g) => !k.closest(".obeya-board-card") && k.closest(".obeya-board-group") === g;
     /** @param {HTMLDetailsElement} d */
