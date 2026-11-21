@@ -1086,7 +1086,8 @@ scenario("a ticket's actions sit under the message box", async (p, check) => {
   await p.goto("/");
   check("a new chat has none", await p.until(() => { const r = p.d.getElementById("obeya-presses"); return !!r && r.hidden && !r.querySelector("button:not(.obeya-more-btn), select"); }));
   await p.say("Where do the release notes go?");
-  check("nor a chat with nothing filed", await p.until(() => /^\/c\//.test(p.route())) && p.d.getElementById("obeya-presses").hidden);
+  // The row hides once the new chat is drawn, a moment after its address.
+  check("nor a chat with nothing filed", await p.until(() => /^\/c\//.test(p.route()) && p.d.getElementById("obeya-presses").hidden));
 });
 
 scenario("an epic's chat has the epic's own actions", async (p, check) => {
