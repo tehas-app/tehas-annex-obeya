@@ -31,8 +31,8 @@ what = "the fixture answers the industry port, not industry's paths"
 pattern = '\["obeya",'
 files = ["crates/obeya/src/**/*.rs"]
 comment = "//"
-max = 22
-why = "The baseline at f9df0c64: the fixture matches on paths. Step O2 makes it answer the port."
+max = 25
+why = "The baseline at f9df0c64: the fixture matches on paths. #38 (v0.6.2) added three: the debug and report routes. Step O2 makes it answer the port."
 
 [[check]]
 id = "industry-headers"
@@ -54,8 +54,8 @@ pattern = '"(role|choices|tool_calls|tool_call_id)"'
 files = ["crates/obeya/src/**/*.rs"]
 allowed = ["crates/obeya/src/gateway.rs", "crates/obeya/src/fixture.rs"]
 comment = "//"
-max = 26
-why = "The baseline at f9df0c64: turn, tools, store and chat build the gateway messages. Step O5 moves them behind the model port."
+max = 29
+why = "The baseline at f9df0c64: turn, tools, store and chat build the gateway messages. #38 (v0.6.2) added three, each an answer's question \"choices\" the pattern also matches (debug.rs, tools.rs). Step O5 moves the wire behind the model port and narrows the pattern."
 
 # R4: no untyped JSON across a seam.
 
@@ -70,8 +70,8 @@ pattern = '\bValue\b'
 files = ["crates/obeya/src/**/*.rs"]
 allowed = ["crates/obeya/src/fixture.rs"]
 comment = "//"
-max = 106
-why = "The baseline at f9df0c64. Steps O3 to O5 type the ports, the chat line and the core."
+max = 123
+why = "The baseline at f9df0c64, 106. #38 (v0.6.2) added 17: debug.rs 8, tools.rs 3, web/chat.rs 2, one each in decide, mask, store and web/api. Steps O3 to O5 type the ports, the chat line and the core."
 
 [[check]]
 id = "untyped-fields"
@@ -81,8 +81,8 @@ pattern = '^\s*pub\s+\w+\s*:.*\bValue\b'
 files = ["crates/obeya/src/**/*.rs"]
 allowed = ["crates/obeya/src/fixture.rs"]
 comment = "//"
-max = 10
-why = "The baseline at f9df0c64: the industry and gateway answers and the live hints carry Value."
+max = 12
+why = "The baseline at f9df0c64: the industry and gateway answers and the live hints carry Value. #38 (v0.6.2) added two: debug.rs events and answers.rs rest. Steps O3 to O5 type them."
 
 # R3, R8: the pure core stays pure and depends inward.
 

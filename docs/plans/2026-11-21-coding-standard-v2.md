@@ -1,6 +1,6 @@
 # Handover: Obeya to coding standard v2, for v1.0.0
 
-Date: 2026-11-21. Status: waiting for v0.6.3 ("Before the fork"). Start
+Date: 2026-11-21. Status: forked from v0.6.3 (a38547a3), at O1. Start
 a session on this work here, not in `docs/handover.md`.
 
 The owner's direction (2026-11-21): tehas-obeya is the first codebase of
@@ -56,12 +56,39 @@ release, and the branch forks from that release.
    lands. Never rebase or force-push the branch: others' pull requests
    are based on it. Write each port in the log.
 5. **Finish.** The last pull request into the branch writes `v2` in
-   `.tehas/coding-standard` (below, "Done"). Then one pull request from
-   `refactor/coding-standard-v2` into `main`, merged with **a merge
-   commit**, not squashed, so the steps stay in main's history. Then the
-   version becomes 1.0.0 in `crates/obeya/Cargo.toml` in a pull request
-   of its own. The tag and the release are the owner's (AGENTS rule 7,
-   `docs/releasing.md`).
+   `.tehas/coding-standard` (below, "Done"). The branch then stays
+   unmerged until the trio is tagged (below, "Released as a trio").
+   Release candidates `1.0.0-rc.N` are tagged from the branch. When the
+   trio is tagged, one pull request from `refactor/coding-standard-v2`
+   into `main` is merged with **a merge commit**, not squashed, so the
+   steps stay in main's history.
+
+### Released as a trio
+
+The owner changed the goal on 2026-11-21 (tehas-docs,
+`wiki/decisions/architecture-method.md` §10.1). tehas-obeya 1.0.0,
+tehas-industry 2.0.0 and tehas 2.0.0 are tagged together, as one trio.
+For Obeya:
+
+- **Main stays the stable line.** It keeps 0.6.x and ships patch
+  releases (0.6.4 and on). Each is merged into the branch as a "Port
+  main" pull request. The branch stays unmerged until the trio, even
+  after it reaches `v2`.
+- **Frozen until the trio.** New Obeya work stays off until the trio is
+  tagged, so the 1.0.0 that ships is the one tested with the other two.
+  Release candidates of 1.0.0 are tagged from the branch. The final
+  1.0.0 waits for the owner's go-ahead together with the other two.
+- **The gate.** Every rule at **conformant** in all three, graded by a
+  fresh reviewer and confirmed by a person, with no departure or raised
+  floor written to make a date. The contracts between the three are
+  final: industry's `/obeya/*` routes, the host bridge and the gateway's
+  wire as Obeya reads them. tehas-e2e passes the three tagged versions
+  together.
+- **Late inputs are expected.** A change industry makes to `/obeya/*`,
+  the host bridge or the gateway's wire reaches Obeya as an issue before
+  industry merges it, and lands on the branch before the trio. Obeya
+  takes the kit of the tehas 2.0.0 it ships with, under its new name,
+  tehas-factory.
 
 While the branch is open, `.tehas/coding-standard` says `v1`, so CI
 skips the architecture test. Run it yourself on every pull request into
@@ -295,14 +322,14 @@ All of these, in the last pull request into the branch:
 - everything under "What must keep passing" passes, the oracle on both
   unchanged.
 
-Then the pull request into main (merge commit), the version 1.0.0, and
-the owner's tag.
+Then release candidates from the branch, and at the trio the version
+1.0.0, the pull request into main (merge commit) and the tag, on the
+owner's go-ahead.
 
 ## Open, for the owner
 
 - `serve --fixture` in the released binary (before O7).
 - The crate cut of O7, once O6 shows the modules.
-- The tag v0.6.3, which starts the work.
 
 ## Log
 
@@ -313,3 +340,7 @@ of main, each grade.
 | --- | --- | --- |
 | 2026-11-21 | Plan written; architecture test on main, Obeya at `v1` | #37, 8bc5f6d7 |
 | 2026-11-21 | The owner: merge #38 and #24 first, fork from v0.6.3 | |
+| 2026-11-21 | #38 merged as v0.6.2; #40 (rooms, D18) replaced #24 and merged; v0.6.3 tagged on tehas v1.2.0's kit | ea386b25, a547a577, a38547a3 |
+| 2026-11-21 | The owner: released as a trio; the branch stays unmerged until it, main ships 0.6.x patches | tehas-docs 1f05324 |
+| 2026-11-21 | Fork: `refactor/coding-standard-v2` at v0.6.3. The commit ids cited here are unchanged | a38547a3 |
+| 2026-11-21 | Counts at the fork: #38 raised `fixture-routes` 22 to 25, `gateway-wire` 26 to 29, `untyped-signatures` 106 to 123, `untyped-fields` 10 to 12; #40 and #41 moved none | |
