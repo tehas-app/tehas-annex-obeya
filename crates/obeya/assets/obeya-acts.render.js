@@ -8,10 +8,10 @@
 // Only the person's own message shows before the server has it. A refused
 // or stale press reads its view again and says why in industry's words.
 import { action } from "./kit/vendor/solid.js";
-import { button, el } from "./obeya-kit.js";
-import { again, presses, releases, said, shown, tickets, view } from "./obeya-data.render.js";
+import { button, css, el } from "./obeya-kit.js";
+import { again, peek, presses, releases, said, shown, tickets, view } from "./obeya-data.render.js";
 import { usePage } from "./obeya-page.state.js";
-import { chatTitle, minor, ordinal, planOf, planSaid, stageName } from "./obeya-text.js";
+import { CLOSE_AS, chatTitle, minor, ordinal, planOf, planSaid, stageName } from "./obeya-text.js";
 import { render as markdown } from "./obeya-markdown.js";
 import { note } from "./obeya-change.js";
 
@@ -319,6 +319,7 @@ const acting = action(function* (/** @type {Page} */ P, /** @type {number} */ n,
 /** @param {Page} P @param {number} n @param {any} action */
 export async function act(P, n, action) {
   if (action.kind === "hold" && !action.reason) return askHold(P, n);
+  if (action.kind === "close") return askClose(P, n, action.reasons || []);
   const a = await acting(P, n, action);
   if (a.status !== 200) return P.toast(said(a));
   P.closeSheet();
@@ -555,6 +556,103 @@ function askHold(P, n) {
   dlg.replaceChildren(f);
   P.modal(dlg);
   why.focus();
+}
+
+// ---- Closing a ticket (D15) ----
+
+/** The most characters a closing's note has, as industry takes it. */
+const NOTE_MAX = 2000;
+/** How a closing reads after "closed as". @param {string} reason @param {number | null} of */
+const closeWords = (reason, of) => (reason === "duplicate" ? "a duplicate of #" + of : (CLOSE_AS.find(([k]) => k === reason) || ["", "", "closed"])[2]);
+/** The ticket a "Duplicate of" names: "#123", "123" or a suggestion, which starts with its number. @param {string} v */
+const dupOf = (v) => { const m = /^\s*#?(\d{1,9})\b/.exec(v); return m ? +m[1] : null; };
+
+/**
+ * The open tickets a duplicate of `n` may name, matching what is typed: its
+ * number or words of its title, at most eight.
+ * @param {Page} P @param {number} n @param {string} typed
+ */
+function dupMatches(P, n, typed) {
+  const w = typed.trim().toLowerCase().replace(/^#/, "");
+  /** @type {any[]} */
+  const open = (peek(tickets()) || {}).tickets || [];
+  return open.filter((t) => t.n !== n && !t.isEpic && t.stage !== "ship")
+    .filter((t) => !w || String(t.n).startsWith(w) || w.split(/\s+/).every((x) => t.title.toLowerCase().includes(x))).slice(0, 8);
+}
+
+/**
+ * Close asks how, and a note, in a dialog of its own, then asks first. The
+ * note is posted on the ticket; a refusal shows in the dialog, which stays.
+ * Only the ways industry lists are offered.
+ * @param {Page} P @param {number} n @param {string[]} reasons
+ */
+function askClose(P, n, reasons) {
+  css("obeya-acts");
+  const dlg = /** @type {HTMLDialogElement} */ (P.d.getElementById("obeya-closing"));
+  const f = /** @type {HTMLFormElement} */ (el("form", "obeya-close-form")), h = el("h2", null, "Close #" + n);
+  h.id = "obeya-closing-title";
+  const set = el("fieldset");
+  set.append(el("legend", null, "Close it as"));
+  for (const [k, label] of CLOSE_AS.filter(([k]) => reasons.includes(k))) {
+    const l = el("label", "obeya-close-kind"), r = /** @type {HTMLInputElement} */ (el("input"));
+    Object.assign(r, { type: "radio", name: "obeya-close-as", value: k, required: true });
+    l.append(r, label);
+    set.append(l);
+  }
+  const dupL = el("label", "obeya-close-field obeya-close-dup", "Duplicate of"), dup = /** @type {HTMLInputElement} */ (el("input")), list = el("datalist");
+  dupL.hidden = true;
+  list.id = "obeya-close-dups";
+  Object.assign(dup, { type: "text", placeholder: "#123 or a few words of its title", autocomplete: "off" });
+  dup.setAttribute("list", list.id);
+  dupL.append(dup, list);
+  const fill = () => list.replaceChildren(...dupMatches(P, n, dup.value).map((t) => { const o = /** @type {HTMLOptionElement} */ (el("option")); o.value = "#" + t.n + " " + t.title; return o; }));
+  dup.addEventListener("input", () => { dup.setCustomValidity(""); fill(); });
+  const noteL = el("label", "obeya-close-field", "Note (optional)"), noteBox = /** @type {HTMLTextAreaElement} */ (el("textarea"));
+  Object.assign(noteBox, { maxLength: NOTE_MAX, rows: 3, placeholder: "Posted on the ticket as a comment" });
+  noteL.append(noteBox);
+  const err = el("p", "obeya-close-error");
+  err.setAttribute("role", "alert");
+  err.hidden = true;
+  const ft = el("div", "obeya-confirm-foot"), go = /** @type {HTMLButtonElement} */ (el("button", "obeya-btn obeya-danger", "Close #" + n));
+  go.type = "submit";
+  ft.append(button("obeya-btn", "Keep it open", () => dlg.close()), go);
+  f.append(h, el("p", null, "Closed, it leaves the factory's line and its release."), set, dupL, noteL, err, ft);
+  /** The way chosen, or "". */
+  const chosen = () => { const r = /** @type {HTMLInputElement | null} */ (f.querySelector("input[name=obeya-close-as]:checked")); return r ? r.value : ""; };
+  set.addEventListener("change", () => {
+    const d = chosen() === "duplicate";
+    dupL.hidden = !d;
+    dup.required = d;
+    if (d) { fill(); dup.focus(); }
+  });
+  // While the close is on its way, Escape does not close the dialog.
+  dlg.oncancel = (e) => { if (go.getAttribute("aria-busy") === "true") e.preventDefault(); };
+  f.addEventListener("submit", (e) => {
+    e.preventDefault();
+    err.hidden = true;
+    const reason = chosen(), of = dupOf(dup.value);
+    if (reason === "duplicate") dup.setCustomValidity(of == null ? "Name the ticket it duplicates." : of === n ? "#" + n + " cannot duplicate itself." : "");
+    if (!f.reportValidity()) return;
+    const text = noteBox.value.trim(), as = closeWords(reason, of);
+    const posted = text && reason === "duplicate" ? "The note and “Duplicate of #" + of + "” are posted on the ticket." : text ? "The note is posted on the ticket."
+      : reason === "duplicate" ? "“Duplicate of #" + of + "” is posted on the ticket." : "Nothing else is posted on the ticket.";
+    ask(P, "Close #" + n + " as " + as + "?", [el("p", null, "It leaves the factory's line and its release. " + posted)], "Keep it open", [["Close #" + n, "Closing…", async () => {
+      go.disabled = true;
+      go.setAttribute("aria-busy", "true");
+      const a = await acting(P, n, { kind: "close", reason, of: reason === "duplicate" ? of : null, note: text || null });
+      go.disabled = false;
+      go.removeAttribute("aria-busy");
+      if (a.status !== 200) { err.textContent = said(a); err.hidden = false; return; }
+      releases().refresh();
+      dlg.close();
+      P.closeSheet();
+      P.toast(a.body.said || "#" + n + " is closed as " + as + ".");
+      if (P.S().cur.n !== n) P.openTicket(n);
+    }]]);
+  });
+  dlg.replaceChildren(f);
+  P.modal(dlg);
+  /** @type {HTMLInputElement} */ (f.querySelector("input[type=radio]") || go).focus();
 }
 
 /** @param {Page} P @param {string} cid */

@@ -233,11 +233,21 @@
 # for the step that works out how a ticket is built, and the tour's words on
 # the actions row. The first view by 101 bytes of script, the total by 263,
 # the tour by 145, the island chat by 15, and the rest by 3 to 5.
+# Raised again, for the owner to confirm, for decision D15: a ticket or an
+# epic closed from Obeya as done, not planned or a duplicate. The press
+# last in the row, read and checked from industry's actions (the shared
+# words in obeya-text.js and the order in obeya-fit.js, which the first
+# view loads, and an epic's row reading its view): the first view by 2397
+# bytes of script. The dialog, its suggestions and its question in the
+# presses (acts) by 6767, with its own stylesheet; the closing in the
+# logbook by 1247, the ticket view by 40 and the tour's words by 56. The
+# total by 9602 of script and 1195 of style; the islands chat by 1120,
+# log by 1147 and ticket by 40.
 library solid 123689
-page obeya 186632 59007
-total obeya 357210 105396
+page obeya 189029 59007
+total obeya 366812 106591
 lazy account 4470
-lazy acts 32004
+lazy acts 38771
 lazy board 44114
 lazy columns 8828
 lazy commands 5058
@@ -245,25 +255,25 @@ lazy dock 9931
 lazy edit 5080
 lazy draft 5775
 lazy list 15807
-lazy log 14139
+lazy log 15386
 lazy mega 15209
 lazy preview 3403
 lazy prioritize 3241
 lazy session 3873
 lazy search 7933
 lazy signin 5335
-lazy ticket 25100
-lazy tour 16841
+lazy ticket 25140
+lazy tour 16897
 island account 2926
 island board 32698
-island chat 31842
+island chat 32962
 island commands 3465
 island composer 10299
 island dock 3175
 island list 10469
-island log 9024
+island log 10171
 island mega 9379
 island search 5165
 island side 7612
-island ticket 17138
+island ticket 17178
 island topbar 3635

@@ -1,7 +1,7 @@
 // The chat's model: its header, the ticket's progress and each line as it
 // is drawn, Markdown already rendered (escaped) by the one renderer. Pure.
 import { render } from "./obeya-markdown.js";
-import { CHANGE, DOWN, fileLabel, minor, ms, planOf, tryIt } from "./obeya-text.js";
+import { CHANGE, DOWN, closeReasons, fileLabel, minor, ms, planOf, tryIt } from "./obeya-text.js";
 import { refs, ticketOf } from "./obeya-store.js";
 import { stages } from "./obeya-progress.js";
 
@@ -32,7 +32,7 @@ export function progress(s, v) {
 }
 
 /** @type {Record<string, string>} */
-const PRESS = { retry: "Try again", start: "Approve", top: "Move to the front", hold: "Hold", release: "Lift the hold", plan: "Ask for a blueprint", refine: "Refine" };
+const PRESS = { retry: "Try again", start: "Approve", top: "Move to the front", hold: "Hold", release: "Lift the hold", plan: "Ask for a blueprint", refine: "Refine", close: "Close ticket" };
 /** The presses the frozen rule rules out (A13, D5): a hold and its lifting. Moves stay the person's; the others are industry's call alone, by its own enabled flag. */
 const FROZEN = ["hold", "release"];
 
@@ -55,7 +55,7 @@ export function presses(s) {
   const link = ((v.progress && v.progress.detail && v.progress.detail.rows) || []).flat().find((/** @type {any} */ p) => p.kind === "link");
   return {
     n, frozen: frozen ? (stage === "plan" ? "planned" : stage === "build" ? "built" : "epic") : null,
-    actions: (v.actions || []).filter((/** @type {any} */ a) => PRESS[a.kind]).map((/** @type {any} */ a) => ({ kind: a.kind, label: PRESS[a.kind], primary: a.kind === "retry" || a.kind === "start", enabled: a.enabled !== false && !(frozen && FROZEN.includes(a.kind)), why: a.why || null, busy: !!s.busy["act:" + n + ":" + a.kind] })),
+    actions: (v.actions || []).filter((/** @type {any} */ a) => PRESS[a.kind] && (a.kind !== "close" || closeReasons(a))).map((/** @type {any} */ a) => ({ kind: a.kind, label: PRESS[a.kind], primary: a.kind === "retry" || a.kind === "start", enabled: a.enabled !== false && !(frozen && FROZEN.includes(a.kind)), why: a.why || null, busy: !!s.busy["act:" + n + ":" + a.kind], reasons: a.kind === "close" ? closeReasons(a) : null })),
     question: v.question && v.question.choices ? v.question.choices.map((/** @type {string} */ q) => ({ label: q, busy: !!s.busy["act:" + n + ":answer:" + q], why: v.question.why || null })) : null,
     pr: stage === "review" && link ? link.href : null,
     tryIt: stage === "review" ? tryIt(v.tryIt || (t && t.tryIt)) : null,
@@ -85,7 +85,10 @@ function epicPresses(s, n) {
   const col = slots.find((x) => (x.units || []).some((/** @type {any} */ u) => u.pin && u.pin.epic === n));
   if (!col) return null;
   const ui = col.units.findIndex((/** @type {any} */ u) => u.pin && u.pin.epic === n), u = col.units[ui], t = ticketOf(s, n);
+  // Close, from industry's view of the epic once it is read (D15).
+  const v = s.view && s.view.issue === n ? s.view : null, a = v && (v.actions || []).find((/** @type {any} */ x) => x.kind === "close"), reasons = closeReasons(a);
   return { n, epic: true, frozen: !!u.frozen, release: col.slot, front: ui > 0 ? 0 : null,
+    close: reasons ? { kind: "close", label: "Close epic", enabled: a.enabled !== false, why: a.why || null, busy: !!s.busy["act:" + n + ":close"], reasons } : null,
     plan: t ? { ...planOf(t, (k) => ticketOf(s, k)), busy: !!s.busy["epicplan:" + n] } : null,
     releases: releaseChoices(s).filter((/** @type {any} */ r) => r.slot !== "current" || col.slot === "current"), moving: !!s.busy["move:" + n] };
 }

@@ -392,6 +392,25 @@ pub struct View {
     pub millwright: Millwright,
 }
 
+/// N7 act's answer to a close (D15): industry's sentence and the ticket's
+/// view after it.
+#[derive(Deserialize)]
+struct Closed {
+    said: String,
+    view: Value,
+}
+
+/// The answer to a close: industry's sentence, if it said one, and the
+/// view after it. An industry that answers a close as any other press,
+/// with the view alone, says nothing of its own. None when the view does
+/// not read.
+pub fn closed(body: &Value) -> Option<(Option<String>, Value)> {
+    if let Some(c) = read::<Closed>(body) {
+        return read::<View>(&c.view).map(|_| (Some(c.said), c.view));
+    }
+    read::<View>(body).map(|_| (None, body.clone()))
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct ViewState {
     pub kind: String,

@@ -524,9 +524,67 @@ pub(super) async fn press(
             ),
         ));
     }
+    let answer = act_on(app, who, factory, n, act.clone()).await?;
+    // The answer to a press is the ticket's view after it; one that cannot
+    // be read is no answer.
+    if crate::answers::read::<crate::answers::View>(&answer.body).is_none() {
+        return Err(error(StatusCode::BAD_GATEWAY, super::DOWN));
+    }
+    let said = format!(
+        "@{} pressed {} on #{n}",
+        who.login,
+        decide::press_words(&kind)
+    );
+    pressed(app, who, factory, n, &said, here);
+    Ok((said, with_stage(app, factory, n, &answer.body)))
+}
+
+/// A person's close of ticket `n` (D15), from the page's own dialog only,
+/// which asked first: never from a helper's line. It goes out held to
+/// industry's shape, as the person. The sentence said, industry's own when
+/// it says one, and the ticket's view after it.
+pub(super) async fn close(
+    app: &Arc<App>,
+    who: &Who,
+    factory: &str,
+    n: u64,
+    act: &Value,
+) -> Result<(String, Value), Response<Out>> {
+    let body = decide::close_request(n, act).map_err(|why| error(StatusCode::BAD_REQUEST, &why))?;
+    let answer = act_on(app, who, factory, n, body.clone()).await?;
+    let Some((theirs, view)) = crate::answers::closed(&answer.body) else {
+        return Err(error(StatusCode::BAD_GATEWAY, super::DOWN));
+    };
+    let reason = body["reason"].as_str().unwrap_or("");
+    let words = decide::close_words(reason, body["of"].as_u64());
+    pressed(
+        app,
+        who,
+        factory,
+        n,
+        &format!("@{} closed #{n} as {words}", who.login),
+        None,
+    );
+    let said = theirs.map_or_else(
+        || format!("#{n} is closed as {words}."),
+        |s| crate::plain::sentence(&s),
+    );
+    Ok((said, with_stage(app, factory, n, &view)))
+}
+
+/// Act `act` on ticket `n` through industry's press route, as the person,
+/// in a task of its own so a closed page cannot cut it short: industry's
+/// answer, or the refusal in its words.
+async fn act_on(
+    app: &Arc<App>,
+    who: &Who,
+    factory: &str,
+    n: u64,
+    act: Value,
+) -> Result<crate::industry::Answer, Response<Out>> {
     let task = {
         let app = Arc::clone(app);
-        let (session, factory, act) = (who.industry.clone(), factory.to_owned(), act.clone());
+        let (session, factory) = (who.industry.clone(), factory.to_owned());
         tokio::spawn(async move {
             crate::industry::post(
                 &*app.industry,
@@ -556,17 +614,17 @@ pub(super) async fn press(
             "There is no such open ticket here.",
         ));
     }
-    // The answer to a press is the ticket's view after it; one that cannot
-    // be read is no answer.
-    if !answer.ok() || crate::answers::read::<crate::answers::View>(&answer.body).is_none() {
+    if !answer.ok() {
         return Err(error(StatusCode::BAD_GATEWAY, super::DOWN));
     }
+    Ok(answer)
+}
+
+/// What follows a press industry took: the note `said` in the person's
+/// chat about the ticket and in `here`, the factory's pages told, and the
+/// tickets read again.
+fn pressed(app: &Arc<App>, who: &Who, factory: &str, n: u64, said: &str, here: Option<&str>) {
     app.note_press(factory, n);
-    let said = format!(
-        "@{} pressed {} on #{n}",
-        who.login,
-        decide::press_words(&kind)
-    );
     if let Ok(p) = app.stores.person(&who.login) {
         let about = p.chat_about(factory, n).ok().flatten().map(|c| c.cid);
         let mut chats: Vec<String> = about.into_iter().collect();
@@ -576,7 +634,7 @@ pub(super) async fn press(
             chats.push(h.to_owned());
         }
         for c in chats {
-            note(app, &who.login, factory, &c, &said);
+            note(app, &who.login, factory, &c, said);
         }
     }
     app.hub
@@ -589,7 +647,6 @@ pub(super) async fn press(
         }
     };
     app.spawn(refresh);
-    Ok((said, with_stage(app, factory, n, &answer.body)))
 }
 
 /// A point agreed in chat `cid` added to ticket `n`'s text, as the person,

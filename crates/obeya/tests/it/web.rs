@@ -2064,3 +2064,133 @@ async fn a_point_goes_only_to_the_chats_own_ticket_and_once_an_answer() {
         "One point. Adding it changes the ticket's text, which ends any earlier go-ahead."
     );
 }
+
+#[tokio::test]
+async fn a_close_goes_to_industry_held_to_its_shape_and_says_industrys_sentence() {
+    let (w, c) = signed_in().await;
+    let path = "/obeya/f/acme/ticket/457/act";
+    let closed = crate::common::view(457, "done", "Done", json!([]));
+    // Industry's sentence with the view after it.
+    w.industry.set(
+        Method::POST,
+        path,
+        200,
+        json!({"said": "#457 is closed as not planned.", "view": closed.clone()}),
+    );
+    let r = w
+        .call(
+            Method::POST,
+            &format!("{F}/t/457/act"),
+            Some(json!({"kind": "close", "reason": "not_planned", "note": " Not needed now. ", "of": null, "extra": true})),
+            Some(&c),
+        )
+        .await;
+    assert_eq!(r.status, 200, "{}", r.text);
+    assert_eq!(r.body["said"], "#457 is closed as not planned.");
+    assert_eq!(r.body["view"]["issue"], 457);
+    assert_eq!(r.body["view"]["stage"], "ship");
+    let sent = w.industry.calls(path);
+    assert_eq!(
+        sent[0].body,
+        Some(json!({"kind": "close", "reason": "not_planned", "note": "Not needed now."}))
+    );
+    assert_eq!(sent[0].session.as_deref(), Some("frame-alice"));
+    // An industry that answers with the view alone: Obeya's own sentence.
+    w.industry.set(Method::POST, path, 200, closed);
+    let r = w
+        .call(
+            Method::POST,
+            &format!("{F}/t/457/act"),
+            Some(json!({"kind": "close", "reason": "duplicate", "of": 431})),
+            Some(&c),
+        )
+        .await;
+    assert_eq!(r.status, 200, "{}", r.text);
+    assert_eq!(r.body["said"], "#457 is closed as a duplicate of #431.");
+    // A request that does not hold is refused here, and never sent.
+    for (bad, why) in [
+        (
+            json!({"kind": "close", "reason": "duplicate", "of": 457}),
+            "#457 cannot duplicate itself.",
+        ),
+        (
+            json!({"kind": "close", "reason": "duplicate"}),
+            "Name the ticket it duplicates.",
+        ),
+        (
+            json!({"kind": "close", "reason": "completed", "note": "x".repeat(2001)}),
+            "A note is at most 2000 characters.",
+        ),
+    ] {
+        let r = w
+            .call(Method::POST, &format!("{F}/t/457/act"), Some(bad), Some(&c))
+            .await;
+        assert_eq!((r.status, r.body["error"].as_str()), (400, Some(why)));
+    }
+    assert_eq!(w.industry.calls(path).len(), 2);
+    // Industry's refusal, in its words.
+    w.industry.set(
+        Method::POST,
+        path,
+        409,
+        json!({"error": "Epic #415 has 3 open tickets. Close them first."}),
+    );
+    let r = w
+        .call(
+            Method::POST,
+            &format!("{F}/t/457/act"),
+            Some(json!({"kind": "close", "reason": "completed"})),
+            Some(&c),
+        )
+        .await;
+    assert_eq!(
+        (r.status, r.body["error"].as_str()),
+        (409, Some("Epic #415 has 3 open tickets. Close them first."))
+    );
+    // An answer whose view does not read is unreadable, never guessed.
+    for junk in [
+        json!({"said": "Closed.", "view": {"issue": 457}}),
+        json!({"ok": true}),
+    ] {
+        w.industry.set(Method::POST, path, 200, junk.clone());
+        let r = w
+            .call(
+                Method::POST,
+                &format!("{F}/t/457/act"),
+                Some(json!({"kind": "close", "reason": "completed"})),
+                Some(&c),
+            )
+            .await;
+        assert_eq!(r.status, 502, "{junk}");
+    }
+}
+
+#[tokio::test]
+async fn the_helper_cannot_offer_a_close() {
+    let (w, c) = signed_in().await;
+    w.industry.set(
+        Method::GET,
+        "/obeya/f/acme/ticket/431",
+        200,
+        crate::common::view(431, "needs_person", "Stopped", json!([])),
+    );
+    w.model.push(calls(
+        "Closing it is one way.",
+        &[("propose_press", json!({"number": 431, "kind": "close"}))],
+    ));
+    w.model.says("Closing it is one way.");
+    let r = w
+        .call(Method::GET, &format!("{F}/t/431"), None, Some(&c))
+        .await;
+    let cid = r.body["chat"]["cid"].as_str().unwrap().to_owned();
+    w.app.settled().await;
+    let got = chat(&w, &c, &cid).await;
+    assert!(
+        got["lines"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|l| l["press"].is_null() && l["choices"].is_null()),
+        "{got}"
+    );
+}

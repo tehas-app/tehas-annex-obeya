@@ -7,6 +7,32 @@ export const CHANGE = { queue: "In line", plan: "Blueprint", build: "Production"
 /** @type {Record<string, string>} */
 const WORDS = { ship: "finished", build: "in progress", plan: "being blueprinted", queue: "waiting its turn", review: "being reviewed", stop: "paused" };
 
+/** The ways to close a ticket (D15): the tracker's word, the dialog's label, and how it reads after "closed as". */
+export const CLOSE_AS = [["completed", "Done", "done"], ["not_planned", "Not planned", "not planned"], ["duplicate", "Duplicate", "a duplicate"]];
+/**
+ * The ways industry lists a close as taking, or null when the list does not
+ * read: a close is never offered on a guess.
+ * @param {any} a an action of industry's view
+ * @returns {string[] | null}
+ */
+export function closeReasons(a) {
+  const r = a && Array.isArray(a.reasons) ? a.reasons : null;
+  return r && r.length && new Set(r).size === r.length && r.every((/** @type {any} */ x) => CLOSE_AS.some(([k]) => k === x)) ? r : null;
+}
+
+/**
+ * A ticket's last closing in its logbook, or null: the pill's words, which
+ * name how when industry says, and how it reads after "closed as". A way
+ * industry does not name is not guessed.
+ * @param {any[]} log
+ */
+export function closedOf(log) {
+  const e = [...log].reverse().find((x) => x && x.kind === "closed");
+  if (!e) return null;
+  const as = CLOSE_AS.find(([k]) => k === e.reason);
+  return { says: "Closed" + (as ? " (" + as[1].toLowerCase() + ")" : ""), as: as ? as[2] : "" };
+}
+
 /** What shows in place of tickets and releases industry cannot give now. */
 export const DOWN = "Cannot read the factory now.";
 

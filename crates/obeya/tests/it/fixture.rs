@@ -846,3 +846,113 @@ async fn an_industry_before_the_release_presses_sends_none() {
         .await;
     assert_eq!(status, 404);
 }
+
+#[tokio::test]
+async fn a_ticket_is_closed_by_industrys_rules_and_leaves_the_open_list() {
+    let fx = Fx::new();
+    let close = |n: u64, body: Value| {
+        let fx = &fx;
+        async move {
+            fx.call(Method::POST, &format!("{F}/t/{n}/act"), Some(body))
+                .await
+        }
+    };
+    let actions = |v: &Value| v["actions"].as_array().cloned().unwrap_or_default();
+    let close_of = |v: &Value| actions(v).into_iter().find(|a| a["kind"] == "close");
+    // Offered, and off with why for work under way and an epic with open tickets.
+    let (_, v) = fx.call(Method::GET, &format!("{F}/t/440/view"), None).await;
+    let a = close_of(&v).expect("close is listed");
+    assert_eq!(a["enabled"], false);
+    assert_eq!(
+        a["why"],
+        "#440 is being worked on. It can be closed once that ends."
+    );
+    assert_eq!(
+        a["reasons"],
+        json!(["completed", "not_planned", "duplicate"])
+    );
+    let (_, v) = fx.call(Method::GET, &format!("{F}/t/415/view"), None).await;
+    assert_eq!(
+        close_of(&v).unwrap()["why"],
+        "Epic #415 has 3 open tickets. Close them first."
+    );
+    for (n, body, why) in [
+        (
+            440,
+            json!({"kind": "close", "reason": "completed"}),
+            "#440 is being worked on. It can be closed once that ends.",
+        ),
+        (
+            415,
+            json!({"kind": "close", "reason": "completed"}),
+            "Epic #415 has 3 open tickets. Close them first.",
+        ),
+        (
+            416,
+            json!({"kind": "close", "reason": "completed"}),
+            "It is closed already.",
+        ),
+        (
+            446,
+            json!({"kind": "close", "reason": "duplicate", "of": 999}),
+            "There is no ticket #999 here.",
+        ),
+    ] {
+        let (status, r) = close(n, body).await;
+        assert_eq!((status, r["error"].as_str()), (409, Some(why)), "{n}");
+    }
+    // A ticket in review keeps its pull request.
+    let (status, r) = close(424, json!({"kind": "close", "reason": "not_planned"})).await;
+    assert_eq!(status, 200, "{r}");
+    // Industry says "pull request"; Obeya names no tracker's parts.
+    assert_eq!(
+        r["said"],
+        "#424 is closed as not planned. Its change #454 stays open."
+    );
+    let (status, r) = close(446, json!({"kind": "close", "reason": "duplicate", "of": 432, "note": "Same as the search box."})).await;
+    assert_eq!(status, 200, "{r}");
+    assert_eq!(r["said"], "#446 is closed as a duplicate of #432.");
+    let log = r["view"]["logbook"].as_array().unwrap();
+    let n = log.len();
+    assert_eq!(log[n - 2]["kind"], "");
+    assert_eq!(
+        log[n - 2]["text"],
+        "Same as the search box.\n\nDuplicate of #432."
+    );
+    assert_eq!(log[n - 1]["kind"], "closed");
+    assert_eq!(
+        (log[n - 1]["reason"].as_str(), log[n - 1]["of"].as_u64()),
+        (Some("duplicate"), Some(432))
+    );
+    assert!(close_of(&r["view"]).is_none(), "nothing left to close");
+    assert!(actions(&r["view"]).is_empty());
+    let (_, t) = fx.call(Method::GET, &format!("{F}/tickets"), None).await;
+    let listed: Vec<u64> = t["tickets"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|x| x["n"].as_u64())
+        .collect();
+    assert!(
+        !listed.contains(&446) && !listed.contains(&424) && listed.contains(&432),
+        "{listed:?}"
+    );
+    let (status, r) = close(446, json!({"kind": "close", "reason": "completed"})).await;
+    assert_eq!(
+        (status, r["error"].as_str()),
+        (409, Some("It is closed already."))
+    );
+    // An industry before closing lists none and refuses it.
+    let (status, _) = fx
+        .call(
+            Method::POST,
+            "/fixture/reset",
+            Some(json!({"close": "none"})),
+        )
+        .await;
+    assert_eq!(status, 200);
+    let (_, v) = fx.call(Method::GET, &format!("{F}/t/455/view"), None).await;
+    assert!(close_of(&v).is_none(), "{v}");
+    let (status, _) = close(455, json!({"kind": "close", "reason": "completed"})).await;
+    assert_eq!(status, 409);
+}

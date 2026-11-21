@@ -13,7 +13,8 @@ import { model as dock } from "../obeya-dock.model.js";
 import { model as commands } from "../obeya-commands.model.js";
 import { logOf, model as logbook } from "../obeya-log.model.js";
 import { fold, width } from "../obeya-columns.js";
-import { planOf, planSaid } from "../obeya-text.js";
+import { closeReasons, closedOf, planOf, planSaid } from "../obeya-text.js";
+import { rest } from "../obeya-fit.js";
 
 const NOW = 1_800_000_000_000, H = 3600e3;
 const T = (n, title, stage, more = {}) => ({ n, title, url: "https://t.test/" + n, author: "bea", stage, kind: "", says: "", urgent: false, frozen: stage === "plan" || stage === "build", pinned: false, epic: null, isEpic: false, parts: [], release: "next", hold: null, asked: false, ...more });
@@ -500,6 +501,43 @@ test("logbook: the filed ticket's issue, who opened it, its text and its comment
   assert.deepEqual(labelled("bug"), []);
   // With no opened entry, the ticket's author opened it.
   assert.equal(logbook(at(tc, { view: { ...view, logbook: [] } }), {}, NOW).by, "bea");
+});
+
+test("closing (D15): offered only as industry lists it, last, and the logbook says how", () => {
+  const ALL = ["completed", "not_planned", "duplicate"];
+  assert.deepEqual(closeReasons({ kind: "close", reasons: ALL }), ALL);
+  for (const bad of [{}, { reasons: [] }, { reasons: "completed" }, { reasons: ["completed", "wontfix"] }, { reasons: ["completed", "completed"] }, null]) assert.equal(closeReasons(bad), null, JSON.stringify(bad));
+  assert.deepEqual(rest([{ kind: "close" }, { kind: "retry" }, { kind: "answer" }, { kind: "start" }]).map((a) => a.kind), ["start", "retry", "answer", "close"]);
+  const tc = C("t4", "Index ticket titles", "ticket", 431);
+  const at = (p = {}) => state({ cur: { cid: tc.cid, n: 431, chat: tc, lines: [], missing: false, loading: false, found: null }, ...p });
+  const act = (more) => ({ issue: 431, stage: "stop", actions: [{ kind: "retry", enabled: true, why: null }, { kind: "close", enabled: false, why: "Not now.", ...more }] });
+  const ps = /** @type {any} */ (presses(at({ view: act({ reasons: ALL }) })));
+  assert.deepEqual(ps.actions.map((a) => [a.kind, a.label, a.enabled, a.why]), [["retry", "Try again", true, null], ["close", "Close ticket", false, "Not now."]]);
+  assert.deepEqual(ps.actions[1].reasons, ALL);
+  // A close whose ways do not read is not offered: never guessed.
+  assert.deepEqual(/** @type {any} */ (presses(at({ view: act({ reasons: ["sometime"] }) }))).actions.map((a) => a.kind), ["retry"]);
+  // An epic's chat offers Close epic once its view is read.
+  const ec = C("dk4m6de2h", "Dark mode for the dashboard", "epic", 421);
+  const ep = (view) => /** @type {any} */ (presses(state({ cur: { cid: ec.cid, n: 421, chat: ec, lines: [], missing: false, loading: false, found: null }, view })));
+  assert.equal(ep(null).close, null);
+  assert.deepEqual([ep({ issue: 421, actions: [{ kind: "close", enabled: true, why: null, reasons: ALL }] }).close.label], ["Close epic"]);
+  // The logbook: the pill names how it was closed, the note is a comment, and the closing links to the ticket it duplicates.
+  assert.equal(closedOf([{ kind: "" }]), null);
+  assert.deepEqual(closedOf([{ kind: "closed", reason: "not_planned" }]), { says: "Closed (not planned)", as: "not planned" });
+  assert.deepEqual(closedOf([{ kind: "closed", reason: "someday" }]), { says: "Closed", as: "" });
+  const view = { issue: 431, title: "Index", stage: "ship", text: "", logbook: [
+    { id: "opened", at: (NOW - 5 * H) / 1000, who: "bea", kind: "opened", text: "x" }, { id: "c1", at: (NOW - H) / 1000, who: "alice", kind: "", text: "Same as the other.\n\nDuplicate of #457." },
+    { id: "closed", at: (NOW - H) / 1000, who: "alice", kind: "closed", reason: "duplicate", of: 457, text: "" }] };
+  const m = logbook(at({ view }), {}, NOW);
+  assert.deepEqual([m.pill, m.says], ["done", "Closed (duplicate)"]);
+  assert.equal(m.comments.length, 2);
+  assert.match(m.comments[0].html, /Duplicate of <a class="obeya-ref-chip obeya-ticket" href="\/f\/acme-web\/t\/457"/);
+  assert.deepEqual(m.comments[1], { closed: true, who: "alice", bot: false, at: "1 h ago", as: "a duplicate", dup: { n: 457, href: "/f/acme-web/t/457" } });
+  // A duplicate's target that does not read links nowhere.
+  assert.equal(logbook(at({ view: { ...view, logbook: [{ ...view.logbook[2], of: "457" }] } }), {}, NOW).comments[0].dup, null);
+  // The ticket view: the same pill, and the closing is not a comment.
+  const tv = /** @type {any} */ (ticket(at({ view, sheet: { kind: "ticket" } }), {}, NOW));
+  assert.deepEqual([tv.pill, tv.says, tv.comments.length], ["done", "Closed (duplicate)", 1]);
 });
 
 test("columns: a width within its bounds and the room left, and a box folded onto a press", () => {

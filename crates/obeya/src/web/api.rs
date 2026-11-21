@@ -319,6 +319,11 @@ async fn factory(
             None => super::not_found(),
         },
         (&Method::POST, ["t", n, "act"]) => match decide::ticket_number(n) {
+            // Closing has its own checks, and only the page's dialog sends it.
+            Some(n) if body["kind"] == "close" => match chat::close(app, who, f, n, body).await {
+                Ok((said, view)) => ok(&json!({"said": said, "view": view})),
+                Err(r) => r,
+            },
             Some(n) => match chat::press(app, who, f, n, body, None).await {
                 Ok((said, view)) => ok(&json!({"said": said, "view": view})),
                 Err(r) => r,

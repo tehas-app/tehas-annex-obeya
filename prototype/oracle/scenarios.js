@@ -18,7 +18,8 @@
 //                       with sample "no-releases", in a fresh world of a
 //                       factory that plans no releases; with
 //                       "no-release-press", of an industry before the
-//                       release presses
+//                       release presses; with "no-close", of one before
+//                       closing a ticket
 //   p.reload()          reload the page at its address, once it is drawn
 //   p.back(), p.forward() the browser's buttons
 //
@@ -942,22 +943,22 @@ scenario("the actions row: the safe and common presses first, the decisive ones 
   const row = () => p.d.getElementById("obeya-presses");
   const names = (want) => p.until(() => { const r = row(); const x = r && !r.hidden ? pressNames(r).join("|") : ""; return x === want ? x : null; });
   await p.goto("/t/455");
-  check("a ticket in line: Prioritize, Hold, Move to the front, its release", !!await names("Prioritize|Hold|Move to the front|Release"));
+  check("a ticket in line: Prioritize, Hold, Move to the front, its release, Close ticket", !!await names("Prioritize|Hold|Move to the front|Release|Close ticket"));
   const more = row().querySelector(":scope > .obeya-more");
   check("More actions closes the row, hidden while everything fits", !!more && more === row().lastElementChild && more.hidden
     && more.querySelector("button.obeya-more-btn")?.textContent === "More actions" && more.querySelector("button")?.getAttribute("aria-expanded") === "false");
   check("Hold asks nothing in the row itself", !row().querySelector("input"));
   await p.goto("/t/431");
-  check("a paused ticket: Try again comes last", !!await names("Prioritize|Hold|Try again"));
+  check("a paused ticket: Try again, then Close ticket last", !!await names("Prioritize|Hold|Try again|Close ticket"));
   await p.goto("/t/424");
-  check("a ticket ready to merge: the preview, then the pull request", !!await names("Prioritize|Hold|Open preview|Open the pull request"));
+  check("a ticket ready to merge: the preview, then the pull request", !!await names("Prioritize|Hold|Open preview|Open the pull request|Close ticket"));
   const pr = p.byText("#obeya-presses a.obeya-btn", "Open the pull request");
   check("the pull request is a plain press, not the leading one", !!pr && !pr.classList.contains("obeya-primary"));
   await p.press(".obeya-topic-open");
-  const sheetRow = await p.until(() => { const r = p.d.querySelector("#obeya-sheet .obeya-sheet-pin .obeya-t-actions"); return r && pressNames(r).length === 5 ? r : null; });
+  const sheetRow = await p.until(() => { const r = p.d.querySelector("#obeya-sheet .obeya-sheet-pin .obeya-t-actions"); return r && pressNames(r).length === 6 ? r : null; });
   const inView = sheetRow ? pressNames(sheetRow) : [];
   check("the ticket view has the same order, with the epic it ships with in the release's place (" + inView.join("|") + ")",
-    inView[0] === "Prioritize" && inView[1] === "Hold" && /^Ships with epic #421 in 0\.9$/.test(inView[2]) && inView[3] === "Open preview" && inView[4] === "Open the pull request");
+    inView[0] === "Prioritize" && inView[1] === "Hold" && /^Ships with epic #421 in 0\.9$/.test(inView[2]) && inView[3] === "Open preview" && inView[4] === "Open the pull request" && inView[5] === "Close ticket");
 });
 
 scenario("presses that do not fit one line go into More actions", async (p, check) => {
@@ -974,11 +975,11 @@ scenario("presses that do not fit one line go into More actions", async (p, chec
   } });
   Object.defineProperty(H, "offsetHeight", { configurable: true, get() { return inRow(this) ? 30 : 0; } });
   await p.press(".obeya-topic-open");
-  const wrap = await p.until(() => { const w = p.d.querySelector("#obeya-sheet .obeya-sheet-pin .obeya-t-actions > .obeya-more"); return w && !w.hidden && w.parentElement.querySelectorAll(".obeya-over").length === 2 ? w : null; });
+  const wrap = await p.until(() => { const w = p.d.querySelector("#obeya-sheet .obeya-sheet-pin .obeya-t-actions > .obeya-more"); return w && !w.hidden && w.parentElement.querySelectorAll(".obeya-over").length === 3 ? w : null; });
   const row = wrap && wrap.parentElement;
   const shown = row ? pressNames(row).filter((_, i) => !row.children[i].classList.contains("obeya-over")) : [];
   check("the first stay in the row (" + shown.join("|") + ")", shown.join("|") === "Prioritize|Hold");
-  check("the rest leave it", !!row && [...row.querySelectorAll(":scope > .obeya-over")].map((k) => (k.querySelector("select") ? "Release" : k.textContent.trim())).join("|") === "Move to the front|Release");
+  check("the rest leave it", !!row && [...row.querySelectorAll(":scope > .obeya-over")].map((k) => (k.querySelector("select") ? "Release" : k.textContent.trim())).join("|") === "Move to the front|Release|Close ticket");
   const btn = wrap && wrap.querySelector("button.obeya-more-btn"), menu = wrap && wrap.querySelector(".obeya-more-menu");
   check("More actions closes the row and names its menu, a plain group of presses", !!btn && !!menu && wrap === row.lastElementChild && btn.getAttribute("aria-controls") === menu.id && menu.getAttribute("role") === "group" && menu.getAttribute("aria-label") === "More actions");
   const isOpen = () => (typeof menu.showPopover === "function" ? menu.matches(":popover-open") : !menu.hidden);
@@ -1039,7 +1040,7 @@ scenario("frozen work is the person's to move and prioritize; its hold stays off
   await p.until(() => !p.d.getElementById("obeya-sheet").open);
   await p.goto("/t/440");
   const row = () => p.d.getElementById("obeya-presses");
-  check("a ticket being built has Prioritize, Hold and its release", !!await p.until(() => !row().hidden && pressNames(row()).join("|") === "Prioritize|Hold|Release"));
+  check("a ticket being built has Prioritize, Hold, its release and Close ticket", !!await p.until(() => !row().hidden && pressNames(row()).join("|") === "Prioritize|Hold|Release|Close ticket"));
   const hold = p.byText("#obeya-presses .obeya-btn", "Hold");
   check("Hold is off, and says why", !!hold && hold.disabled && hold.title === "Work in progress is never pulled from the production line.");
   check("the frozen band stays over the stream, not in the row", !!p.d.querySelector("#obeya-progress .obeya-frozen") && !row().querySelector(".obeya-frozen"));
@@ -1059,6 +1060,143 @@ scenario("frozen work is the person's to move and prioritize; its hold stays off
   await p.press("#obeya-sheet .obeya-btn", "Done");
   await p.goto("/t/412");
   check("an epic being worked on has its release to choose", !!await p.one('#obeya-presses select[aria-label="Release of epic #412"]') && !!p.byText("#obeya-presses .obeya-btn", "Prioritize"));
+});
+
+// ---- Closing a ticket (D15) ----
+
+/** The Close dialog, once open. @param {any} p */
+const closing = (p) => p.until(() => { const d = p.d.getElementById("obeya-closing"); return d && d.open && d.querySelector("form.obeya-close-form") ? d : null; });
+/** Chooses how to close it, as a person clicks the radio. @param {any} p @param {HTMLDialogElement} dlg @param {string} label */
+function closeAs(p, dlg, label) {
+  const l = [...dlg.querySelectorAll("label.obeya-close-kind")].find((x) => x.textContent.trim() === label);
+  l?.querySelector("input")?.click();
+  return l;
+}
+/** Sets a field as typing would. @param {any} p @param {HTMLInputElement | HTMLTextAreaElement} f @param {string} v */
+function fill(p, f, v) { f.value = v; f.dispatchEvent(new p.w.Event("input", { bubbles: true })); }
+/** Presses the dialog's Close #n, which asks first. @param {any} p @param {HTMLDialogElement} dlg */
+const submitClose = (p, dlg) => dlg.querySelector("form").dispatchEvent(new p.w.Event("submit", { cancelable: true }));
+/** The question that asks first, once open. @param {any} p */
+const asked = (p) => p.until(() => { const d = p.d.getElementById("obeya-confirm"); return d.open && d.querySelector("h2") ? d : null; });
+
+scenario("Close ticket is offered last, off with why for work under way and for an epic with open tickets", async (p, check) => {
+  await p.goto("/t/440");
+  const off = await p.find("#obeya-presses .obeya-btn", "Close ticket");
+  check("work being built offers Close ticket, off, and says why", !!off && off.disabled && off.title === "#440 is being worked on. It can be closed once that ends.");
+  await p.press(".obeya-topic-open");
+  const inView = await p.find("#obeya-sheet .obeya-sheet-pin .obeya-btn", "Close ticket");
+  check("the ticket view offers it the same", !!inView && inView.disabled && inView.title === off?.title);
+  await p.press("#obeya-sheet .obeya-close");
+  await p.goto("/t/415");
+  const epic = await p.find("#obeya-presses .obeya-btn", "Close epic");
+  check("an epic with open tickets offers Close epic, off, and says why (" + epic?.title + ")", !!epic && epic.disabled && epic.title === "Epic #415 has 3 open tickets. Close them first.");
+  check("as the last of the epic's presses", !!epic && epic === [...p.d.getElementById("obeya-presses").children].filter((k) => !k.matches(".obeya-more")).pop());
+  await p.goto("/t/455");
+  const on = await p.find("#obeya-presses .obeya-btn", "Close ticket");
+  check("a ticket in line can be closed", !!on && !on.disabled && !on.classList.contains("obeya-primary"));
+});
+
+scenario("closing a ticket as done with a note asks first, and shows in the logbook", async (p, check) => {
+  await p.goto("/t/455");
+  await p.press("#obeya-presses .obeya-btn", "Close ticket");
+  let dlg = await closing(p);
+  const h = dlg && dlg.querySelector("h2");
+  check("a dialog of its own, named Close #455", !!h && h.textContent === "Close #455" && dlg.getAttribute("aria-labelledby") === h.id);
+  const kinds = dlg ? [...dlg.querySelectorAll("label.obeya-close-kind")] : [];
+  check("the type as three radio buttons, one to choose", kinds.map((l) => l.textContent.trim()).join("|") === "Done|Not planned|Duplicate"
+    && kinds.every((l) => { const r = l.querySelector("input"); return r.type === "radio" && r.required && !r.checked; }));
+  const note = dlg && dlg.querySelector("textarea");
+  check("a note, optional and at most 2000 characters", !!note && !note.required && note.maxLength === 2000 && note.closest("label")?.textContent.startsWith("Note (optional)"));
+  check("no Duplicate of until Duplicate is chosen", !!dlg && dlg.querySelector(".obeya-close-dup").hidden);
+  const go = dlg && [...dlg.querySelectorAll(".obeya-confirm-foot button")].find((b) => b.textContent === "Close #455");
+  check("Keep it open and Close #455, which is the danger", !!dlg && !!p.byText("#obeya-closing .obeya-confirm-foot .obeya-btn", "Keep it open") && !!go && go.classList.contains("obeya-danger"));
+  p.byText("#obeya-closing .obeya-btn", "Keep it open")?.click();
+  check("Keep it open closes it and closes nothing", await p.until(() => !p.d.getElementById("obeya-closing").open) && !p.byText(".obeya-note", "closed #455"));
+  await p.press("#obeya-presses .obeya-btn", "Close ticket");
+  dlg = await closing(p);
+  submitClose(p, dlg);
+  await p.wait(300);
+  check("with no type chosen it asks nothing yet", dlg.open && !p.d.getElementById("obeya-confirm").open);
+  closeAs(p, dlg, "Done");
+  fill(p, dlg.querySelector("textarea"), "Done in #446 along the way.");
+  submitClose(p, dlg);
+  const q = await asked(p);
+  check("it asks first: Close #455 as done?", q?.querySelector("h2")?.textContent === "Close #455 as done?" && /The note is posted on the ticket\./.test(q.textContent));
+  const yes = q && [...q.querySelectorAll("button")].find((b) => b.textContent === "Close #455");
+  check("Keep it open or Close #455 there too, the danger last", !!yes && yes.classList.contains("obeya-danger") && !!p.byText("#obeya-confirm .obeya-btn", "Keep it open"));
+  yes?.click();
+  check("the press shows it is busy", !!yes && yes.getAttribute("aria-busy") === "true" && yes.disabled);
+  check("then both dialogs close", await p.until(() => !p.d.getElementById("obeya-confirm").open && !p.d.getElementById("obeya-closing").open));
+  check("industry's sentence shows", !!await p.until(() => p.all(".obeya-toast").find((t) => !t.hidden && t.textContent.includes("#455 is closed as done."))));
+  check("the chat notes it", !!await p.find(".obeya-note", "closed #455 as done"));
+  const pill = await p.until(() => { const x = p.d.querySelector("#obeya-log .obeya-log-meta .obeya-pill"); return x && x.textContent === "Closed (done)" ? x : null; });
+  check("the logbook's pill reads Closed (done)", !!pill);
+  const evs = p.all("#obeya-log .obeya-log-tl > .obeya-log-ev");
+  const last = evs[evs.length - 1], before = evs[evs.length - 2];
+  check("the note shows as the comment it is", !!before && / commented /.test(before.querySelector(".obeya-log-ev-head")?.textContent || "") && /Done in #446 along the way\./.test(before.textContent));
+  check("then the closing, by whom and as what", !!last && last.classList.contains("obeya-log-closed") && /alice closed this as done/.test(last.textContent));
+  check("nothing is left to close", await p.until(() => !p.byText("#obeya-presses .obeya-btn", "Close ticket")));
+  await openBoard(p);
+  check("it leaves its release", !cardOf(p, 455) && !!cardOf(p, 456));
+});
+
+scenario("closing as a duplicate needs the ticket, and refuses itself", async (p, check) => {
+  await p.goto("/t/446");
+  await p.press("#obeya-presses .obeya-btn", "Close ticket");
+  const dlg = await closing(p);
+  closeAs(p, dlg, "Duplicate");
+  const wrap = dlg.querySelector(".obeya-close-dup"), dup = wrap && wrap.querySelector("input");
+  check("Duplicate of shows, and is required", !!dup && !wrap.hidden && dup.required && /^Duplicate of/.test(wrap.textContent));
+  const list = dup && p.d.getElementById(dup.getAttribute("list") || "");
+  check("it suggests from a list of its own", !!list && list.tagName === "DATALIST");
+  fill(p, dup, "search box");
+  const opts = await p.until(() => { const o = [...list.querySelectorAll("option")].map((x) => x.value); return o.length ? o : null; });
+  check("a few words suggest the open tickets that match (" + (opts || []).join(", ") + ")", (opts || []).join() === "#432 Search box in the top bar");
+  fill(p, dup, "#44");
+  const nums = await p.until(() => { const o = [...list.querySelectorAll("option")].map((x) => x.value); return o.length ? o : null; });
+  check("a number suggests by its digits, never the ticket itself (" + (nums || []).join(", ") + ")", !!nums && nums.every((v) => v.startsWith("#44")) && !nums.some((v) => v.startsWith("#446 ")) && nums.some((v) => v.startsWith("#443 ")));
+  fill(p, dup, "");
+  submitClose(p, dlg);
+  await p.wait(300);
+  check("with no ticket named it says so and asks nothing", dup.validationMessage === "Name the ticket it duplicates." && !p.d.getElementById("obeya-confirm").open);
+  fill(p, dup, "#446");
+  submitClose(p, dlg);
+  await p.wait(300);
+  check("it cannot duplicate itself", dup.validationMessage === "#446 cannot duplicate itself." && !p.d.getElementById("obeya-confirm").open);
+  fill(p, dup, "#999");
+  submitClose(p, dlg);
+  let q = await asked(p);
+  check("a number asks first", q?.querySelector("h2")?.textContent === "Close #446 as a duplicate of #999?");
+  p.byText("#obeya-confirm .obeya-btn.obeya-danger", "Close #446")?.click();
+  const err = await p.until(() => { const e = dlg.querySelector(".obeya-close-error"); return e && !e.hidden && e.textContent ? e : null; });
+  check("a refusal shows its sentence in the dialog, which stays", !!err && err.textContent === "There is no ticket #999 here." && dlg.open && !p.d.getElementById("obeya-confirm").open);
+  fill(p, dup, "#432 Search box in the top bar");
+  submitClose(p, dlg);
+  q = await asked(p);
+  check("a suggestion names its ticket", q?.querySelector("h2")?.textContent === "Close #446 as a duplicate of #432?" && /“Duplicate of #432” is posted on the ticket\./.test(q.textContent));
+  p.byText("#obeya-confirm .obeya-btn.obeya-danger", "Close #446")?.click();
+  check("closed, the dialog goes", await p.until(() => !dlg.open));
+  check("industry's sentence shows", !!await p.until(() => p.all(".obeya-toast").find((t) => !t.hidden && t.textContent.includes("#446 is closed as a duplicate of #432."))));
+  check("the logbook's pill reads Closed (duplicate)", !!await p.until(() => p.d.querySelector("#obeya-log .obeya-log-meta .obeya-pill")?.textContent === "Closed (duplicate)"));
+  const ev = await p.until(() => p.d.querySelector("#obeya-log .obeya-log-closed"));
+  check("the comment says what it duplicates", !!p.all("#obeya-log .obeya-log-ev:not(.obeya-log-closed)").find((e) => /Duplicate of #432\./.test(e.textContent)));
+  const link = ev && ev.querySelector(".obeya-log-dup a");
+  check("and the closing links to that ticket here", !!ev && /closed this as a duplicate/.test(ev.textContent) && /^Duplicate of #432$/.test(ev.querySelector(".obeya-log-dup")?.textContent.trim() || "") && !!link && !link.target);
+  link?.click();
+  check("which opens it", await p.until(() => p.route() === "/t/432"));
+});
+
+scenario("an industry without Close offers no press", async (p, check) => {
+  await p.goto("/t/455", "no-close");
+  const row = () => p.d.getElementById("obeya-presses");
+  check("a ticket's presses, with no Close", !!await p.until(() => !row().hidden && pressNames(row()).join("|") === "Prioritize|Hold|Move to the front|Release"));
+  await p.press(".obeya-topic-open");
+  const sheetRow = await p.until(() => { const r = p.d.querySelector("#obeya-sheet .obeya-sheet-pin .obeya-t-actions"); return r && pressNames(r).length ? r : null; });
+  check("nor in the ticket view", !!sheetRow && !pressNames(sheetRow).some((x) => /^Close/.test(x)));
+  await p.press("#obeya-sheet .obeya-close");
+  await p.goto("/t/415", "no-close");
+  await p.find("#obeya-presses .obeya-btn", "Prioritize");
+  check("nor on an epic", !p.byText("#obeya-presses .obeya-btn", "Close epic"));
 });
 
 // ---- Chats ----
@@ -1160,8 +1298,8 @@ scenario("an epic's Ask for a blueprint asks for each of its tickets not started
   const row = () => p.d.getElementById("obeya-presses");
   await p.goto("/t/415");
   const ask = await p.find("#obeya-presses .obeya-btn", "Ask for a blueprint");
-  check("an epic with tickets in line has Ask for a blueprint, after Prioritize", !!ask && !ask.disabled
-    && !!await p.until(() => pressNames(row()).join("|") === "Prioritize|Ask for a blueprint|Move to the front|Release"));
+  check("an epic with tickets in line has Ask for a blueprint, after Prioritize, and Close epic last", !!ask && !ask.disabled
+    && !!await p.until(() => pressNames(row()).join("|") === "Prioritize|Ask for a blueprint|Move to the front|Release|Close epic"));
   await p.press("#obeya-presses .obeya-btn", "Ask for a blueprint");
   check("it shows it is busy while it asks", !!await p.until(() => p.byText("#obeya-presses .obeya-btn", "Ask for a blueprint")?.getAttribute("aria-busy") === "true"));
   check("then says how many it asked for, and why the others were left out", !!await p.until(() => p.all(".obeya-toast").some((t) => !t.hidden

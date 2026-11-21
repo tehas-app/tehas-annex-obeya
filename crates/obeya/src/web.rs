@@ -445,12 +445,14 @@ impl App {
                 // `{"releases": "none"}`: a factory that plans no releases;
                 // `{"person": "first-sign-in"}`: a person not yet offered
                 // the tour; `{"presses": "none"}`: an industry before the
-                // release presses (D10).
+                // release presses (D10); `{"close": "none"}`: one before
+                // closing a ticket (D15).
                 let b = serde_json::from_slice::<Value>(&raw).unwrap_or(Value::Null);
                 self.reset(
                     b["releases"] == "none",
                     b["person"] == "first-sign-in",
                     b["presses"] != "none",
+                    b["close"] != "none",
                 )
                 .await;
                 ok(&json!({"reset": true}))
@@ -542,9 +544,9 @@ impl App {
         ))
     }
 
-    async fn reset(self: &Arc<Self>, unplanned: bool, first: bool, presses: bool) {
+    async fn reset(self: &Arc<Self>, unplanned: bool, first: bool, presses: bool, close: bool) {
         if let Some(world) = &self.fixture {
-            world.reset(unplanned, presses);
+            world.reset(unplanned, presses, close);
             self.forget();
             let _ = fixture::seed(self, first);
         }
