@@ -40,8 +40,7 @@ R5 `mostly` or better.
 Each band names its evidence: a count, a file and line, a test. A person
 confirms the grade.
 
-R10 is the exception to "the code at one commit": whether behaviour was
-kept and each step was its own pull request is not in the code. A person
-grades R10, outside the fresh reviewer's pass, from the list of merged
-pull requests for the plan's steps and the oracle run on each. The fresh
-reviewer leaves R10 `not graded`.
+R10 is measured by review of the pull requests since the last grade.
+With the code, the grader gets those pull requests' diffs (the plan
+left out) and the oracle's result on each, and grades R10 from them like
+any other band. A person confirms it, as every band.
