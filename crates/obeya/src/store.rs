@@ -1341,7 +1341,7 @@ impl Person {
                 .iter()
                 .map(|l| crate::decide::LineFacts {
                     seq: l.seq,
-                    who: l.who.as_str(),
+                    person: l.who == Speaker::Person,
                     choices: l.data.choices.is_some(),
                     chosen: l.data.choices.as_ref().is_some_and(|c| c.chosen.is_some()),
                 })

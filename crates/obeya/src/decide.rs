@@ -750,9 +750,10 @@ pub fn needs(
 // --------------------------------------------------------------- choices
 
 /// A line of a chat as a press on a choice sees it.
-pub struct LineFacts<'a> {
+pub struct LineFacts {
     pub seq: u64,
-    pub who: &'a str,
+    /// The person said it.
+    pub person: bool,
     /// It offers choices.
     pub choices: bool,
     /// One of them is chosen.
@@ -786,7 +787,7 @@ pub fn choice_now(lines: &[LineFacts], seq: u64) -> ChoiceNow {
     }
     if lines[at + 1..]
         .iter()
-        .any(|l| l.who == "person" || l.choices)
+        .any(|l| l.person || l.choices)
     {
         return ChoiceNow::Replaced;
     }

@@ -710,9 +710,9 @@ fn filing_says_what_was_filed_and_where_as_the_prototype() {
 #[test]
 fn a_choice_stands_open_until_chosen_or_replaced() {
     use decide::{ChoiceNow, LineFacts, choice_now};
-    let line = |seq, who, choices, chosen| LineFacts {
+    let line = |seq, who: &str, choices, chosen| LineFacts {
         seq,
-        who,
+        person: who == "person",
         choices,
         chosen,
     };

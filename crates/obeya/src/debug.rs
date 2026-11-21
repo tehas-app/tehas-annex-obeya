@@ -10,7 +10,7 @@ use serde_json::{Map, Value, json};
 use crate::answers::Flow;
 use crate::bridge::rfc3339;
 use crate::mask::{mask_secrets, mask_value};
-use crate::store::{Line, Record};
+use crate::store::{Line, Record, Speaker};
 
 /// One of the viewer's chats about the ticket: its name as a mention gives
 /// it (`Mustikka#s6jm98q59`), its helper's name, its lines and its records.
@@ -47,11 +47,11 @@ pub fn own_events(login: &str, chats: &[Chat]) -> Vec<Value> {
         for l in c.lines {
             let mut e = Map::new();
             e.insert("chat".into(), json!(c.name));
-            let (who, kind) = match l.who.as_str() {
-                "person" => (login.to_owned(), "message"),
-                "helper" => (c.helper.to_owned(), "reply"),
-                "status" => ("Obeya".to_owned(), "status"),
-                _ => ("Obeya".to_owned(), "note"),
+            let (who, kind) = match l.who {
+                Speaker::Person => (login.to_owned(), "message"),
+                Speaker::Helper => (c.helper.to_owned(), "reply"),
+                Speaker::Status => ("Obeya".to_owned(), "status"),
+                Speaker::Note => ("Obeya".to_owned(), "note"),
             };
             e.insert("text".into(), json!(l.text));
             let data = &l.data;

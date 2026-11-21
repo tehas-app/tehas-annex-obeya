@@ -240,9 +240,9 @@ fn message_of(line: &crate::store::Line) -> Option<Value> {
     if line.text.trim().is_empty() && data.draft.is_none() {
         return None;
     }
-    Some(match line.who.as_str() {
-        "person" => json!({"role": "user", "content": line.text}),
-        "helper" => {
+    Some(match line.who {
+        Speaker::Person => json!({"role": "user", "content": line.text}),
+        Speaker::Helper => {
             let mut text = line.text.clone();
             if let Some(c) = &data.choices {
                 let labels: Vec<&str> = c.items.iter().map(|i| i.label.as_str()).collect();
@@ -261,7 +261,7 @@ fn message_of(line: &crate::store::Line) -> Option<Value> {
             }
             json!({"role": "assistant", "content": text})
         }
-        _ => {
+        Speaker::Note | Speaker::Status => {
             json!({"role": "user", "content": format!("(A note in the chat, not from the person: {})", line.text)})
         }
     })
