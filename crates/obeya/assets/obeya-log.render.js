@@ -43,7 +43,8 @@ export const mount = viewOn((props, ctx) => {
   };
 
   /** @param {any} c */
-  const comment = (c) => html`<li class="obeya-log-ev"><span class=${"obeya-av" + (c.bot ? " obeya-factory" : "")}>${c.who.slice(0, 1).toUpperCase()}</span><div class="obeya-log-ev-head"><b>${c.who}</b>${" " + (c.bot ? "the factory, " : "") + "commented " + c.at}</div>${md(c.html, "obeya-log-ev-text obeya-md")}</li>`;
+  const comment = (c) => c.closed ? html`<li class="obeya-log-ev obeya-log-closed"><span class=${"obeya-av" + (c.bot ? " obeya-factory" : "")}>${c.who.slice(0, 1).toUpperCase()}</span><div class="obeya-log-ev-head"><b>${c.who}</b>${" closed this" + (c.as ? " as " + c.as : "") + " " + c.at}</div>${c.dup
+    ? html`<div class="obeya-log-ev-text obeya-log-dup">Duplicate of <a class="obeya-ref-chip obeya-ticket" href=${c.dup.href}>${"#" + c.dup.n}</a></div>` : null}</li>` : html`<li class="obeya-log-ev"><span class=${"obeya-av" + (c.bot ? " obeya-factory" : "")}>${c.who.slice(0, 1).toUpperCase()}</span><div class="obeya-log-ev-head"><b>${c.who}</b>${" " + (c.bot ? "the factory, " : "") + "commented " + c.at}</div>${md(c.html, "obeya-log-ev-text obeya-md")}</li>`;
 
   /**
    * The preview of the ticket's pull request, scaled to the column, with

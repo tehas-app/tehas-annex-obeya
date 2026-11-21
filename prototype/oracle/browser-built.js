@@ -680,6 +680,65 @@ for (const vp of VIEWPORTS) {
     await ctx.close();
   }
 
+  // Closing a ticket (D15): its dialog fits the screen, Duplicate asks for
+  // the ticket with the browser's own validation and suggestions, and
+  // "Close #n" asks first, over the dialog.
+  {
+    const { ctx, p, wrong } = await open(vp);
+    await p.goto(base + "/t/446"); await wait(SETTLE);
+    await pressIn(p, "#obeya-presses", "Close ticket"); await wait(400);
+    const dlg = p.locator("dialog#obeya-closing[open]");
+    check(`${vp.name}: Close ticket opens its dialog`, (await dlg.count()) === 1);
+    if (await dlg.count()) {
+      await dlg.locator("label.obeya-close-kind", { hasText: "Duplicate" }).click();
+      const dup = dlg.locator(".obeya-close-dup input");
+      await dup.fill("search"); await wait(200);
+      const look = await p.evaluate(() => {
+        const d = /** @type {HTMLElement} */ (document.querySelector("dialog#obeya-closing")), i = /** @type {HTMLInputElement} */ (d.querySelector(".obeya-close-dup input"));
+        const b = d.getBoundingClientRect();
+        return { inside: b.left >= 0 && b.top >= 0 && b.right <= innerWidth + 1 && b.bottom <= innerHeight + 1, shown: i.offsetWidth > 0, options: i.list ? i.list.options.length : 0 };
+      });
+      check(`${vp.name}: the Close dialog fits the screen, with Duplicate of and its suggestions (${JSON.stringify(look)})`, look.inside && look.shown && look.options >= 1);
+      await dup.fill("");
+      await dlg.locator("button[type=submit]").click(); await wait(300);
+      const held = await p.evaluate(() => ({ invalid: !!document.querySelector("dialog#obeya-closing .obeya-close-dup input:invalid"), asked: /** @type {HTMLDialogElement} */ (document.getElementById("obeya-confirm")).open }));
+      check(`${vp.name}: with no ticket named the browser says so and nothing is asked (${JSON.stringify(held)})`, held.invalid && !held.asked);
+      await dup.fill("#432"); await dlg.locator("button[type=submit]").click(); await wait(300);
+      const q = p.locator("dialog#obeya-confirm[open] h2");
+      check(`${vp.name}: Close #446 asks first, over the dialog`, (await q.count()) === 1 && (await q.textContent()) === "Close #446 as a duplicate of #432?");
+      const out = await past(p, vp.width);
+      check(`${vp.name}: the question fits the screen (${out.join("; ")})`, !out.length);
+      await p.keyboard.press("Escape"); await wait(200);
+      await p.keyboard.press("Escape"); await wait(200);
+      check(`${vp.name}: Escape leaves both, and closes nothing`, (await p.locator("dialog#obeya-closing[open], dialog#obeya-confirm[open]").count()) === 0
+        && (await p.locator(".obeya-note", { hasText: "closed #446" }).count()) === 0);
+      // By keyboard: arrowing through the ways keeps focus on them, and
+      // once it is closed focus is somewhere real, not lost to the page.
+      await pressIn(p, "#obeya-presses", "Close ticket"); await wait(400);
+      await p.keyboard.press("ArrowDown"); await p.keyboard.press("ArrowDown"); await wait(100);
+      const way = await p.evaluate(() => { const a = /** @type {HTMLInputElement} */ (document.activeElement); return a && a.type === "radio" ? a.value : a ? a.tagName : ""; });
+      check(`${vp.name}: arrowing to Duplicate keeps focus on the ways (${way})`, way === "duplicate");
+      await p.keyboard.press("Enter"); await wait(300);
+      const stuck = await p.evaluate(() => ({ asked: /** @type {HTMLDialogElement} */ (document.getElementById("obeya-confirm")).open, at: document.activeElement?.matches(".obeya-close-dup input") }));
+      check(`${vp.name}: an empty Duplicate of takes focus and asks nothing (${JSON.stringify(stuck)})`, !stuck.asked && !!stuck.at);
+      await p.keyboard.down("Shift"); await p.keyboard.press("Tab"); await p.keyboard.up("Shift");
+      await p.keyboard.press("ArrowUp"); await p.keyboard.press("ArrowUp"); await wait(100);
+      await dlg.locator("button[type=submit]").press("Enter"); await wait(300);
+      const asked = p.locator("dialog#obeya-confirm[open] h2");
+      check(`${vp.name}: switched to Done, the hidden field holds nothing back`, (await asked.count()) === 1 && (await asked.textContent()) === "Close #446 as done?");
+      await p.locator("dialog#obeya-confirm[open] .obeya-danger").press("Enter");
+      for (let i = 0; i < 50 && await p.evaluate(() => !!document.querySelector("dialog#obeya-closing[open], dialog#obeya-confirm[open]")); i++) await wait(100);
+      await wait(300);
+      const focus = await p.evaluate(() => document.activeElement && document.activeElement !== document.body ? document.activeElement.id || document.activeElement.className : "body");
+      // The press that opened it is gone with the close; the chat's box has it.
+      check(`${vp.name}: once closed, focus is on the chat's box, not lost (${focus})`, focus === "obeya-box");
+    }
+    const csp = await p.evaluate(() => /** @type {any} */ (window).__csp);
+    check(`${vp.name}: the Close dialog breaks no policy (${csp.join("; ")})`, !csp.length);
+    check(`${vp.name}: the Close dialog logs nothing wrong (${wrong.join("; ")})`, !wrong.length);
+    await ctx.close();
+  }
+
   // Back and forward: a chat opened from the list, and the ticket view over a chat.
   {
     const { ctx, p } = await open(vp);

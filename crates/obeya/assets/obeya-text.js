@@ -7,6 +7,50 @@ export const CHANGE = { queue: "In line", plan: "Blueprint", build: "Production"
 /** @type {Record<string, string>} */
 const WORDS = { ship: "finished", build: "in progress", plan: "being blueprinted", queue: "waiting its turn", review: "being reviewed", stop: "paused" };
 
+/** The ways to close a ticket (D15): the tracker's word, the dialog's label, and how it reads after "closed as". */
+export const CLOSE_AS = [["completed", "Done", "done"], ["not_planned", "Not planned", "not planned"], ["duplicate", "Duplicate", "a duplicate"]];
+/**
+ * The ways industry lists a close as taking, or null when the list does not
+ * read: a close is never offered on a guess.
+ * @param {any} a an action of industry's view
+ * @returns {string[] | null}
+ */
+export function closeReasons(a) {
+  const r = a && Array.isArray(a.reasons) ? a.reasons : null;
+  return r && r.length && new Set(r).size === r.length && r.every((/** @type {any} */ x) => CLOSE_AS.some(([k]) => k === x)) ? r : null;
+}
+
+/**
+ * How a closing entry reads: the pill's words, which name how when industry
+ * says, and how it reads after "closed as". A way industry does not name is
+ * not guessed.
+ * @param {any} e a logbook entry of kind "closed"
+ */
+export function closeWordsOf(e) {
+  const as = CLOSE_AS.find(([k]) => k === e.reason);
+  return { says: "Closed" + (as ? " (" + as[1].toLowerCase() + ")" : ""), as: as ? as[2] : "" };
+}
+
+/**
+ * A ticket's closing, or null: only while the view itself says the ticket
+ * is closed, and only from its last closing that no reopening followed. A
+ * ticket reopened is in the line again, whatever its logbook once said.
+ * @param {any} v industry's view of the ticket, or null
+ */
+export function closedOf(v) {
+  if (!v || !(v.stage === "ship" || (v.state && v.state.kind === "done"))) return null;
+  const log = Array.isArray(v.logbook) ? v.logbook : [];
+  const e = [...log].reverse().find((x) => x && (x.kind === "closed" || x.kind === "reopened"));
+  return e && e.kind === "closed" ? closeWordsOf(e) : null;
+}
+
+/**
+ * A closed ticket's stages: none is current, none has a place in line or a
+ * fact, and none is ticked, Shipped least of all: closing is not shipping.
+ * @param {{ key: string, name: string, mark: string, small: string }[]} list
+ */
+export const closedStages = (list) => list.map((x) => ({ key: x.key, name: x.name.replace(/, paused$/, ""), mark: x.mark === "skip" ? "skip" : "todo", small: "" }));
+
 /** What shows in place of tickets and releases industry cannot give now. */
 export const DOWN = "Cannot read the factory now.";
 

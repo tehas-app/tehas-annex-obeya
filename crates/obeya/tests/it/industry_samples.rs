@@ -102,7 +102,7 @@ fn every_answer_reads_as_its_type() {
         ("ticket.missing.json", 404),
         ("act.refused.json", 409),
         ("apply.stale.json", 409),
-        ("move.frozen.json", 409),
+        ("act.close.refused.json", 409),
     ] {
         let (got, b) = sample(name);
         assert_eq!(got, status, "{name}");
@@ -162,11 +162,26 @@ fn every_answer_reads_as_its_type() {
         assert!(decide::stage(&v.state.kind).is_some(), "{name}");
         for a in &v.actions {
             assert!(
-                decide::PRESS_KINDS.contains(&a.kind.as_str()),
+                decide::PRESS_KINDS.contains(&a.kind.as_str()) || a.kind == "close",
                 "{name}: a press Obeya knows: {}",
                 a.kind
             );
         }
+    }
+    // A close (D15): the view with industry's sentence beside it, and its
+    // press last among the actions with the ways it takes.
+    let (said, v) = answers::closed(&body("act.close.json")).expect("a close reads");
+    assert_eq!(
+        said.as_deref(),
+        Some("#433 is closed as not planned. Its pull request #512 stays open.")
+    );
+    assert!(v.get("said").is_none());
+    for name in ["ticket.json", "act.close.json"] {
+        let b = body(name);
+        let last = b["actions"].as_array().unwrap().last().unwrap().clone();
+        assert_eq!(last["kind"], "close", "{name}");
+        assert_eq!(last["text"], "Close", "{name}");
+        assert_eq!(last["reasons"], json!(decide::CLOSE_REASONS), "{name}");
     }
     let v: answers::View = answers::read(&body("ticket.json")).unwrap();
     let ask = v.millwright.ask.expect("an open ask");
@@ -446,6 +461,8 @@ fn route(method: &Method, path: &str) -> Option<&'static str> {
         ("POST", _, Some("releases/move")) => "move.json",
         ("POST", _, Some("ticket/432/act")) => "act.json",
         ("POST", _, Some("ticket/406/act")) => "act.refused.json",
+        ("POST", _, Some("ticket/433/act")) => "act.close.json",
+        ("POST", _, Some("ticket/407/act")) => "act.close.refused.json",
         ("POST", _, Some("ticket/431/comment")) => "comment.ask.json",
         ("POST", _, Some("ticket/432/comment")) => "comment.json",
         ("POST", _, Some("ticket/432/text")) => "text.json",
@@ -715,6 +732,39 @@ async fn obeya_works_on_industrys_answers_end_to_end() {
         "{b}"
     );
 
+    // A close, and its refusal, in industry's words and then Obeya's.
+    let (status, b, _) = call(
+        &app,
+        Method::POST,
+        &format!("{api}/t/433/act"),
+        Some(json!({"kind": "close", "reason": "not_planned"})),
+        c,
+    )
+    .await;
+    assert_eq!(status, 200, "{b}");
+    assert_eq!(
+        b["said"],
+        "#433 is closed as not planned. Its change #512 stays open."
+    );
+    assert_eq!(b["view"]["issue"], 433);
+    assert!(b["view"].get("said").is_none());
+    let (status, b, _) = call(
+        &app,
+        Method::POST,
+        &format!("{api}/t/407/act"),
+        Some(json!({"kind": "close", "reason": "completed"})),
+        c,
+    )
+    .await;
+    assert_eq!(
+        (status, b["error"].as_str()),
+        (
+            409,
+            Some("#406 is being worked on. It can be closed once that ends.")
+        ),
+        "{b}"
+    );
+
     let (status, b, _) = call(
         &app,
         Method::POST,
@@ -885,7 +935,7 @@ async fn the_fixture_answers_in_industrys_shapes() {
     let world = Arc::new(FixtureWorld::new());
     let i = FixtureIndustry(Arc::clone(&world));
     let f = format!("/obeya/f/{}", obeya::fixture::FACTORY);
-    let calls: [(Method, String, Option<Value>, &str); 16] = [
+    let calls: [(Method, String, Option<Value>, &str); 18] = [
         (
             Method::POST,
             "/obeya/take".into(),
@@ -952,6 +1002,18 @@ async fn the_fixture_answers_in_industrys_shapes() {
                 json!({"title": "Ticket page shows who asked", "body": "## What\n\nTicket page shows who asked, and when."}),
             ),
             "change.json",
+        ),
+        (
+            Method::POST,
+            format!("{f}/ticket/424/act"),
+            Some(json!({"kind": "close", "reason": "not_planned"})),
+            "act.close.json",
+        ),
+        (
+            Method::POST,
+            format!("{f}/ticket/440/act"),
+            Some(json!({"kind": "close", "reason": "completed"})),
+            "act.close.refused.json",
         ),
         (
             Method::POST,

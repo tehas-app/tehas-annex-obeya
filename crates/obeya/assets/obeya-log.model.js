@@ -3,7 +3,7 @@
 // text, then its comments in order. Text comes rendered by the one Markdown
 // renderer. Pure.
 import { render } from "./obeya-markdown.js";
-import { ago, stageName, tryIt, words } from "./obeya-text.js";
+import { ago, closeWordsOf, closedOf, stageName, tryIt, words } from "./obeya-text.js";
 import { refs, ticketOf } from "./obeya-store.js";
 
 /** @type {Record<string, string>} */
@@ -19,6 +19,16 @@ export function logOf(s) {
   return (c ? (c.kind === "wizard" ? c.filed : c.ticket) : s.cur.n) || null;
 }
 
+/**
+ * A closing in the logbook: who closed it, as what, and the ticket a
+ * duplicate duplicates, which opens here.
+ * @param {import("./obeya-store.js").State} s @param {any} e @param {number} now
+ */
+function closing(s, e, now) {
+  const of = e.reason === "duplicate" && Number.isInteger(e.of) && e.of > 0 ? e.of : null;
+  return { closed: true, who: e.who || "", bot: /\[bot\]$/.test(e.who || ""), at: ago(e.at, now), as: closeWordsOf(e).as, dup: of ? { n: of, href: s.base + "/t/" + of } : null };
+}
+
 /** @param {import("./obeya-store.js").State} s @param {DOMStringMap} _p @param {number} now */
 export function model(s, _p, now) {
   const n = logOf(s);
@@ -29,13 +39,16 @@ export function model(s, _p, now) {
   if (!v) return m;
   const stage = v.stage || (t && t.stage) || "queue", log = /** @type {any[]} */ (v.logbook || []);
   const opened = log.find((e) => e.kind === "opened");
+  // A closing (D15): its pill names how.
+  const closed = closedOf(v);
   return Object.assign(m, {
-    pill: PILL[stage] || "go", says: t ? words(t) : (v.state && v.state.says) || stageName(stage),
+    pill: closed ? "done" : PILL[stage] || "go", says: closed ? closed.says : t ? words(t) : (v.state && v.state.says) || stageName(stage),
     by: (opened && opened.who) || (t && t.author) || "", at: opened && opened.at ? ago(opened.at, now) : "",
     labels: (t && Array.isArray(t.labels) ? t.labels : []).filter((l) => typeof l === "string" && l),
     // The pull request's preview while it serves, under the logbook.
     preview: stage === "review" ? tryIt(v.tryIt || (t && t.tryIt)) : null,
     html: render(v.text || "", R),
-    comments: log.filter((e) => e.kind !== "opened").map((e) => ({ who: e.who || "", bot: /\[bot\]$/.test(e.who || ""), at: ago(e.at, now), html: render(e.text || "", R) })),
+    comments: log.filter((e) => e.kind !== "opened").map((e) => e.kind === "closed" ? closing(s, e, now)
+      : { who: e.who || "", bot: /\[bot\]$/.test(e.who || ""), at: ago(e.at, now), html: render(e.text || "", R) }),
   });
 }

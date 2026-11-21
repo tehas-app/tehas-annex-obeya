@@ -1049,6 +1049,68 @@ pub const PRESS_KINDS: [&str; 8] = [
     "start", "hold", "release", "top", "retry", "plan", "refine", "answer",
 ];
 
+// ---------------------------------------------------------------- closing
+
+/// The ways a person closes a ticket (D15), as the tracker names them.
+/// Closing is not among [`PRESS_KINDS`]: the helper never offers it, and
+/// only the page's own dialog sends it, after asking first.
+pub const CLOSE_REASONS: [&str; 3] = ["completed", "not_planned", "duplicate"];
+/// The most characters a closing's note has, as industry takes it.
+pub const CLOSE_NOTE_CHARS: usize = 2000;
+
+/// A close of ticket `n` as the page sent it, held to industry's shape
+/// before it goes out: a known reason, the ticket a duplicate duplicates
+/// (required for one, and no other), and a note of at most
+/// [`CLOSE_NOTE_CHARS`] characters, left out when empty. Only these keys go
+/// to industry. Err is why, as the person reads it.
+pub fn close_request(n: u64, act: &Value) -> Result<Value, String> {
+    let Some(reason) = act["reason"].as_str().filter(|r| CLOSE_REASONS.contains(r)) else {
+        return Err("Choose how it is closed: done, not planned or a duplicate.".to_owned());
+    };
+    let note = match &act["note"] {
+        Value::Null => "",
+        Value::String(t) => t.trim(),
+        _ => return Err("A note is text.".to_owned()),
+    };
+    if note.chars().count() > CLOSE_NOTE_CHARS {
+        return Err(format!("A note is at most {CLOSE_NOTE_CHARS} characters."));
+    }
+    let of = &act["of"];
+    let mut out = json!({"kind": "close", "reason": reason});
+    if reason == "duplicate" {
+        let Some(m) = of.as_u64().filter(|m| *m > 0) else {
+            return Err("Name the ticket it duplicates.".to_owned());
+        };
+        if m == n {
+            return Err(format!("#{n} cannot duplicate itself."));
+        }
+        out["of"] = json!(m);
+    } else if !of.is_null() {
+        return Err("Only a duplicate names another ticket.".to_owned());
+    }
+    if !note.is_empty() {
+        out["note"] = json!(note);
+    }
+    Ok(out)
+}
+
+/// How a closing reads after "closed as": "done", "not planned", "a
+/// duplicate of #m". `reason` is one of [`CLOSE_REASONS`].
+pub fn close_words(reason: &str, of: Option<u64>) -> String {
+    match (reason, of) {
+        ("duplicate", Some(m)) => format!("a duplicate of #{m}"),
+        ("duplicate", None) => "a duplicate".to_owned(),
+        ("not_planned", _) => "not planned".to_owned(),
+        _ => "done".to_owned(),
+    }
+}
+
+/// Industry's sentence after a close, in Obeya's words: it says
+/// "completed" where the person chose Done.
+pub fn close_said(theirs: &str) -> String {
+    theirs.replacen(" is closed as completed", " is closed as done", 1)
+}
+
 /// Why a frozen ticket is frozen, as a sentence ends: its own work is being
 /// planned or built, or, when it is frozen as a part, its epic's is.
 pub fn frozen_while(kind: &str) -> &'static str {

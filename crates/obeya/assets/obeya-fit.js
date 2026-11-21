@@ -6,8 +6,9 @@
 export const FIRST = ["hold", "plan", "refine", "top"];
 /** Industry's presses of `kinds`, in that order. @template {{ kind: string }} T @param {T[]} xs @param {string[]} kinds @returns {T[]} */
 export const ofKinds = (xs, kinds) => kinds.flatMap((k) => xs.filter((a) => a.kind === k));
-/** Industry's presses not among the first, the decisive ones last. @template {{ kind: string }} T @param {T[]} xs @returns {T[]} */
-export const rest = (xs) => ofKinds(xs, ["release", "start", "retry"]).concat(xs.filter((a) => !FIRST.includes(a.kind) && !["release", "start", "retry"].includes(a.kind)));
+const LAST = ["release", "start", "retry"];
+/** Industry's presses not among the first, the decisive ones last, and Close last of all (D15). @template {{ kind: string }} T @param {T[]} xs @returns {T[]} */
+export const rest = (xs) => ofKinds(xs, LAST).concat(xs.filter((a) => !FIRST.includes(a.kind) && !LAST.includes(a.kind) && a.kind !== "close"), ofKinds(xs, ["close"]));
 
 let seq = 0;
 
