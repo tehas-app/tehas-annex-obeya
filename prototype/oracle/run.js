@@ -22,9 +22,12 @@ const driver = process.env.OBEYA_BASE_URL ? await import("./driver-built.js") : 
 console.log("The oracle on the " + driver.name + (process.env.OBEYA_BASE_URL ? " at " + process.env.OBEYA_BASE_URL : "") + "\n");
 
 const only = args.find((a) => a !== "--built") || "";
+const built = !!process.env.OBEYA_BASE_URL;
 const chosen = scenarios.filter((s) => s.name.includes(only));
-let failed = 0;
+let failed = 0, notBuilt = 0;
 for (const s of chosen) {
+  // A design shown in the prototype only: said, not run, on the built Obeya.
+  if (built && s.built === false) { notBuilt++; console.log("not built  " + s.name + " (designed in the prototype only)"); continue; }
   const p = await driver.load("/");
   const fails = [];
   const check = (what, ok) => { if (!ok) fails.push(what); };
@@ -34,5 +37,6 @@ for (const s of chosen) {
   failed += fails.length ? 1 : 0;
   console.log((fails.length ? "FAIL " : "ok   ") + s.name + (fails.length ? "\n       " + fails.join("\n       ") : ""));
 }
-console.log(failed ? "\n" + failed + " of " + chosen.length + " scenarios failed" : "\nall " + chosen.length + " scenarios pass");
+const ran = chosen.length - notBuilt, rest = notBuilt ? "; " + notBuilt + " designed in the prototype only, not built" : "";
+console.log((failed ? "\n" + failed + " of " + ran + " scenarios failed" : "\nall " + ran + " scenarios pass") + rest);
 process.exit(failed ? 1 : 0);
