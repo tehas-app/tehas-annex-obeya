@@ -1,8 +1,8 @@
 # The gate: the Rust program's formatting, lints as errors and tests; the
 # pages' types and tests; the oracle on the prototype and on the built
 # Obeya; the architecture test; the vendored tehas files against their
-# MANIFEST and their release; and the release's packing and signing with a throwaway key. release.yml
-# runs it again before it builds a release.
+# MANIFEST and their release; and the release's packing and signing with
+# a throwaway key. release.yml runs it again before it builds a release.
 # No secrets are used or needed.
 name: check
 
