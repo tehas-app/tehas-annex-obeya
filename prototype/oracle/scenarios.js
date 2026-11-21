@@ -54,9 +54,12 @@
 // prototype is the reference unless a decision in docs/decisions.md changes
 // it first.
 
-/** @type {{ name: string, run: (p: any, check: (what: string, ok: boolean) => void) => Promise<void> }[]} */
+/** @type {{ name: string, run: (p: any, check: (what: string, ok: boolean) => void) => Promise<void>, built?: boolean }[]} */
 export const scenarios = [];
 const scenario = (name, run) => scenarios.push({ name, run });
+// A design the prototype shows and the built Obeya has not yet: it runs on
+// the prototype, and the built run lists it as not built, never silently.
+const designed = (name, run) => scenarios.push({ name, run, built: false });
 
 
 // ---- The page ----
@@ -2183,11 +2186,11 @@ scenario("the chat log can be left out of what is filed", async (p, check) => {
     && !body.includes(words) && !/ message in | reply in | given to the helper /.test(body));
   await p.press("dialog.obeya-debug .obeya-debug-go", "File it");
   check("and it is filed", !!await p.until(() => dlg.querySelector(".obeya-debug-said a.obeya-debug-link")));
-
+});
 
 // ---- Rooms ----
 
-scenario("rooms sit at the foot of the side and open upward", async (p, check) => {
+designed("rooms sit at the foot of the side and open upward", async (p, check) => {
   await p.drawn();
   const side = p.d.getElementById("obeya-side"), rooms = p.d.getElementById("obeya-rooms");
   check("the rooms button is the last thing in the side", !!rooms && rooms.parentElement === side && side.lastElementChild === rooms);
@@ -2210,7 +2213,7 @@ scenario("rooms sit at the foot of the side and open upward", async (p, check) =
   check("a reload lands in the room", await p.until(() => p.route() === "/r/rm7q2kx4b" && /@bobby/.test(p.d.getElementById("obeya-topic").textContent)));
 });
 
-scenario("a room is opened from a chat, with a brief made from the tickets alone", async (p, check) => {
+designed("a room is opened from a chat, with a brief made from the tickets alone", async (p, check) => {
   await p.press("#obeya-chats .obeya-row", "Dark mode");
   await p.until(() => p.route() === "/t/421");
   await p.say("This depends on #418, and the secret plan is ours");
@@ -2236,7 +2239,7 @@ scenario("a room is opened from a chat, with a brief made from the tickets alone
   check("closed, it stays readable and stops", !!await p.find(".obeya-note", "closed the room") && p.d.getElementById("obeya-rooms-n").textContent === "2");
 });
 
-scenario("/invite starts a room from a chat; in a room only /invite works", async (p, check) => {
+designed("/invite starts a room from a chat; in a room only /invite works", async (p, check) => {
   await p.press("#obeya-chats .obeya-row", "Dark mode");
   await p.until(() => p.route() === "/t/421");
   await p.say("/invite #440 #423");
@@ -2252,7 +2255,7 @@ scenario("/invite starts a room from a chat; in a room only /invite works", asyn
   check("more tickets can join", !!await p.find(".obeya-note", "@alice invited #449") && !!await p.find(".obeya-voice .obeya-by", "for epic #449"));
 });
 
-scenario("rooms run with no one in them", async (p, check) => {
+designed("rooms run with no one in them", async (p, check) => {
   await p.drawn();
   const btn = p.d.getElementById("obeya-rooms-btn");
   check("no unread room at first", !btn.classList.contains("obeya-unread"));
