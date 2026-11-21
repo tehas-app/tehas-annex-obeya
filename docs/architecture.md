@@ -455,7 +455,7 @@ Breaks the graders found that the map above did not list:
 - **R8:** the core reads industry's answer types: `decide.rs` uses
   `crate::answers` (`read`, `ReleasesAnswer`, `Pin`, `Tickets`,
   `Preview`, `Pending`, `Skills`) at 225, 237, 269, 270, 361, 1194, 1201,
-  2008 and 2025. `core-inward` does not hold `answers`. O4 makes these
+  2008 and 2025. `core-inward` now counts them (9). O4 makes these
   the port's own types, in Obeya's terms. O6 moves the core off `read`
   and `Value`, and O7 puts the types in a crate the core may depend on.
 - **R4:** the `lenient` fields in `answers.rs`, under "Found on the way".
