@@ -101,6 +101,9 @@
   .obeya-ms-release { display: grid; justify-items: start; gap: 4px; margin: 0 4px 12px }
   .obeya-btn.obeya-rel-press:disabled { opacity: 0.55; cursor: default }
   .obeya-ms-release-why { margin: 0; font-size: 12px; line-height: 1.4; color: var(--text-faint) }
+  /* Where the release's automatic roll stands, under its press (D13). */
+  .obeya-ms-roll { margin: 0; font-size: 12px; line-height: 1.4; color: var(--text-faint); font-style: italic }
+  dialog.obeya-release .obeya-rel-auto { margin: 4px 0 0; font-size: 13px; color: var(--text-faint) }
   dialog.obeya-release { width: min(560px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); overflow: auto }
   .obeya-rel-log h3 { margin-top: 18px; font-size: 12px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--text-faint) }
   .obeya-rel-log h4 { margin: 12px 0 4px; font-size: 14px; font-weight: 600 }

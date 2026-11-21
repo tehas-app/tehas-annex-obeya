@@ -219,6 +219,39 @@ const PATCH_CHANGES: [(u64, &str); 2] = [(406, "bug"), (407, "chore")];
 /// so the page's Markdown for them is shown.
 const PATCH_NOTES: &str = "Fixes merged since **0.8.0**.";
 
+/// The release roll (D13, tehas-industry#1512), in industry's words.
+const ROLL_OFF: &str = "A person prepares each release: rolling forward is off.";
+const NOTHING_CLOSED: &str = "Nothing is closed since the latest release.";
+const PATCH_FIRST: &str = "The patch release goes first.";
+/// How long before the sample's reset its patch was prepared on its own.
+const ROLLED_AGO: i64 = 12 * 60_000;
+/// The ticket that moved on to the next release before the patch rolled.
+const MOVED_ON: u64 = 440;
+
+/// The samples of a factory whose releases roll forward on their own (D13).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Rolling {
+    /// A person prepares each release.
+    #[default]
+    Off,
+    /// `[release] roll = "prepare"`.
+    On,
+    /// Rolls, and the patch was prepared on its own a while ago, once #440
+    /// moved on to the next release and 0.8 was done.
+    Rolled,
+}
+
+/// Industry's refusal of an automatic bump whose release gained `n` tickets
+/// since it was prepared: the bump is closed.
+fn gained_said(release: &str, n: usize) -> String {
+    let what = if n == 1 {
+        "a ticket".to_owned()
+    } else {
+        format!("{n} tickets")
+    };
+    format!("{release} gained {what} since the bump was prepared. The bump is closed.")
+}
+
 /// Industry's sentence for a minor while next has open tickets.
 fn open_said(n: usize, release: &str) -> String {
     if n == 1 {
@@ -250,6 +283,11 @@ struct State {
     pending: Option<&'static str>,
     /// The patches released since the sample's 0.8.0.
     patches: u64,
+    /// Whether the releases roll forward on their own.
+    rolls: bool,
+    /// Whether the bump pending was prepared on its own, and when (ms).
+    auto: bool,
+    prepared_at: Option<i64>,
     /// The tickets on hold, and why: the prototype's `HELD`.
     held: BTreeMap<u64, String>,
 }
@@ -313,6 +351,9 @@ impl State {
             no_presses: false,
             pending: None,
             patches: 0,
+            rolls: false,
+            auto: false,
+            prepared_at: None,
             held: BTreeMap::from([(HELD.0, HELD.1.to_owned())]),
         }
     }
@@ -650,6 +691,59 @@ impl State {
             .collect()
     }
 
+    /// The release of `kind`: current for a patch, next for a minor.
+    fn slot_for(kind: &str) -> usize {
+        if kind == "patch" { 0 } else { NEXT }
+    }
+
+    /// The open tickets of release `k`.
+    fn open_in(&self, k: usize) -> usize {
+        self.order[k]
+            .iter()
+            .filter(|n| self.stage_of(**n) != "finished")
+            .count()
+    }
+
+    /// What keeps release `kind` from being done, as industry's
+    /// `release::NotYet` says it, or None when it is done.
+    fn not_yet(&self, kind: &str) -> Option<String> {
+        let k = Self::slot_for(kind);
+        let (open, all) = (self.open_in(k), self.order[k].len());
+        if open > 0 {
+            return Some(open_said(open, RELEASES[k].2));
+        }
+        if kind == "patch" {
+            return (self.patches > 0 || all == 0).then(|| NOTHING_CLOSED.to_owned());
+        }
+        (all == 0).then(|| format!("{} holds no finished ticket yet.", RELEASES[k].2))
+    }
+
+    /// Release `kind`'s roll as industry sends it (`milestones::offers`).
+    fn roll(&self, kind: &str) -> Value {
+        if !self.rolls {
+            return json!({"mode": "off", "state": "off", "at": null, "why": ROLL_OFF});
+        }
+        if self.pending == Some(kind) {
+            let at = self.prepared_at.map(crate::bridge::rfc3339);
+            return json!({"mode": "prepare", "state": "prepared", "at": at, "why": null});
+        }
+        let why = if self.pending.is_some() {
+            Some(OTHER_WAITS.to_owned())
+        } else {
+            self.can_prepare(kind)
+                .err()
+                .or_else(|| self.not_yet(kind))
+                .or_else(|| {
+                    (kind == "minor" && self.not_yet("patch").is_none())
+                        .then(|| PATCH_FIRST.to_owned())
+                })
+        };
+        match why {
+            Some(why) => json!({"mode": "prepare", "state": "waiting", "at": null, "why": why}),
+            None => json!({"mode": "prepare", "state": "due", "at": null, "why": null}),
+        }
+    }
+
     /// Release `kind` as industry offers it on the board.
     fn offer(&self, kind: &str) -> Value {
         let can = |r: Result<(), String>| match r {
@@ -666,6 +760,7 @@ impl State {
             "changes": if prepared { self.changes(kind) } else { Vec::new() },
             "notes": if prepared && kind == "patch" { json!(PATCH_NOTES) } else { Value::Null },
             "uat": if prepared { json!({"url": BUMP_UAT, "state": "serving"}) } else { Value::Null },
+            "roll": self.roll(kind),
         })
     }
 
@@ -933,14 +1028,23 @@ impl World {
 
     /// A fresh world: the sample data again, and nothing scheduled. With
     /// `unplanned`, the factory plans no releases; without `presses`, it is
-    /// an industry before the release presses.
-    pub fn reset(&self, unplanned: bool, presses: bool) {
+    /// an industry before the release presses; `rolling` says whether its
+    /// releases roll on their own, `now` (ms) being when it is reset.
+    pub fn reset(&self, unplanned: bool, presses: bool, rolling: Rolling, now: i64) {
         let g = self.generation.fetch_add(1, Ordering::SeqCst) + 1;
         let mut s = self.lock();
         *s = State::new();
         s.generation = g;
         s.unplanned = unplanned;
         s.no_presses = !presses;
+        s.rolls = rolling != Rolling::Off;
+        if rolling == Rolling::Rolled {
+            s.order[0].retain(|n| *n != MOVED_ON);
+            s.order[NEXT].push(MOVED_ON);
+            s.pending = Some("patch");
+            s.auto = true;
+            s.prepared_at = Some(now - ROLLED_AGO);
+        }
     }
 
     fn tell(&self, kind: &str, data: Value) {
@@ -1099,15 +1203,29 @@ impl FixtureIndustry {
                             return reply(409, json!({"error": why}));
                         }
                         s.pending = Some(kind);
+                        s.auto = false;
+                        s.prepared_at = Some(crate::now_ms());
                         json!({"ok": true, "said": format!("The release of {version} is prepared."),
                                "version": version, "pull": State::bump()})
                     } else {
                         if let Err(why) = s.can_release(kind) {
                             return reply(409, json!({"error": why}));
                         }
+                        // An automatic bump whose release gained a ticket
+                        // since it was prepared is closed, not merged
+                        // (industry's `milestones::release_bump`).
+                        let k = State::slot_for(kind);
+                        let more = if s.auto { s.open_in(k) } else { 0 };
+                        s.pending = None;
+                        s.auto = false;
+                        s.prepared_at = None;
+                        if more > 0 {
+                            drop(s);
+                            w.tell("releases", json!({}));
+                            return reply(409, json!({"error": gained_said(RELEASES[k].2, more)}));
+                        }
                         // Merged and tagged. A patch rolls nothing; the
                         // sample's next never empties, so no minor rolls.
-                        s.pending = None;
                         if kind == "patch" {
                             s.patches += 1;
                         }

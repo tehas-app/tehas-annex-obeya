@@ -18,7 +18,10 @@
 //                       with sample "no-releases", in a fresh world of a
 //                       factory that plans no releases; with
 //                       "no-release-press", of an industry before the
-//                       release presses
+//                       release presses; with "rolling", of a factory
+//                       whose releases roll on their own (D13), and with
+//                       "rolled", one whose patch was prepared on its own
+//                       a while ago, once #440 moved on to 0.9
 //   p.reload()          reload the page at its address, once it is drawn
 //   p.back(), p.forward() the browser's buttons
 //
@@ -1208,6 +1211,7 @@ scenario("the release presses are always there, off with a reason until one can 
     && relWhy(p, "next")?.textContent === minor.title && col(p, "next").querySelectorAll(".obeya-ms-release-why").length === 1);
   check("current's is Prepare patch 0.8.1, on, with no reason", patch.textContent === "Prepare patch 0.8.1" && !patch.disabled && !patch.title && !relWhy(p, "current"));
   check("the backlog has none", !col(p, "backlog").querySelector(".obeya-rel-press"));
+  check("a factory whose releases do not roll on their own says nothing of it", !p.d.querySelector("#obeya-sheet .obeya-ms-roll"));
 });
 
 scenario("Prepare asks first, and then the press turns into Approve", async (p, check) => {
@@ -1287,6 +1291,63 @@ scenario("an industry without the release presses shows both, off", async (p, ch
     check(slot + "'s is " + label + ", off, and says why (" + b.textContent + ")", b.textContent === label && b.disabled && b.title === say && relWhy(p, slot)?.textContent === say);
   }
   check("the board still reads", p.all("#obeya-sheet .obeya-board-card").length > 5);
+});
+
+// ---- The release roll (D13) ----
+const rollOf = (p, slot) => col(p, slot)?.querySelector(".obeya-ms-roll");
+/** Moves #n on the board to the release whose name starts with `to`, by its card's release picker. */
+function moveCard(p, n, to) {
+  const sel = cardOf(p, n)?.querySelector('select[aria-label="Release of #' + n + '"]');
+  const o = sel && [...sel.options].find((x) => x.textContent === to || x.textContent.startsWith(to + " "));
+  if (!o) return false;
+  sel.value = o.value;
+  sel.dispatchEvent(new p.w.Event("change", { bubbles: true }));
+  return true;
+}
+
+scenario("a release that rolls on its own says under its press why it waits, and once it is done", async (p, check) => {
+  check("both presses are there", !!await boardPresses(p, "rolling"));
+  const patch = await p.until(() => rollOf(p, "current"));
+  check("current's patch waits, in industry's words (" + patch?.textContent + ")", patch?.textContent === "Rolls on its own once it is done: 1 ticket in 0.8 is still open."
+    && relPress(p, "current").textContent === "Prepare patch 0.8.1" && !relPress(p, "current").disabled);
+  const minor = rollOf(p, "next"), why = relWhy(p, "next")?.textContent || "";
+  check("next's minor waits too, and the reason its press says is not said twice (" + minor?.textContent + ")", /^\d+ tickets in 0\.9 are still open\.$/.test(why)
+    && minor?.textContent === "Rolls on its own once it is done." && col(p, "next").querySelectorAll(".obeya-ms-roll").length === 1);
+  check("one quiet line each, under the press", relPress(p, "current").parentElement.contains(patch) && patch.matches("p") && rollOf(p, "backlog") == null);
+  check("#440 moves on to 0.9", moveCard(p, 440, "0.9") && await p.until(() => inCol(p, "next", 440)));
+  check("then the patch is done, and is prepared on the next pass", !!await p.until(() => rollOf(p, "current")?.textContent === "Done. The version bump is prepared on the next pass."));
+});
+
+scenario("a release prepared on its own says so, and so does its Approve, once", async (p, check) => {
+  check("both presses are there", !!await boardPresses(p, "rolled"));
+  check("current's press is Approve patch 0.8.1", !!await p.until(() => relPress(p, "current")?.textContent === "Approve patch 0.8.1" && !relPress(p, "current").disabled));
+  check("under it, when it was prepared on its own (" + rollOf(p, "current")?.textContent + ")", rollOf(p, "current")?.textContent === "Prepared on its own 12 min ago. Approve it to release.");
+  check("the minor waits on it", rollOf(p, "next")?.textContent === "Rolls on its own once it is done: Another version bump waits to be released."
+    && relPress(p, "next").title === "A version bump waits to be released.");
+  relPress(p, "current").click();
+  const dlg = p.d.getElementById("obeya-release");
+  check("Approve opens its dialog", !!await p.until(() => dlg.open && dlg.querySelector("h2")?.textContent === "Approve patch 0.8.1"));
+  const said = [...dlg.querySelectorAll(".obeya-rel-auto")].map((x) => x.textContent);
+  check("which says once that it was prepared on its own (" + said.join(" | ") + ")", said.length === 1 && said[0] === "The version bump was prepared on its own 12 min ago, once the release was done."
+    && (dlg.textContent.match(/on its own/g) || []).length === 1);
+  await p.press("#obeya-release .obeya-btn", "Close");
+  check("Close leaves it as it was", !dlg.open && relPress(p, "current").textContent === "Approve patch 0.8.1");
+});
+
+scenario("an automatic bump whose release gained a ticket is closed, not released", async (p, check) => {
+  await boardPresses(p, "rolled");
+  await p.until(() => relPress(p, "current")?.textContent === "Approve patch 0.8.1");
+  check("#440 comes back into 0.8", moveCard(p, 440, "0.8") && await p.until(() => inCol(p, "current", 440)));
+  await p.until(() => !relPress(p, "current").disabled);
+  relPress(p, "current").click();
+  const dlg = p.d.getElementById("obeya-release");
+  await p.until(() => dlg.open);
+  await p.press("#obeya-release .obeya-confirm-foot .obeya-btn", "Approve");
+  await p.press("#obeya-confirm .obeya-btn", "Release 0.8.1");
+  check("industry's refusal shows, like any other", !!await toastSays(p, "0.8 gained a ticket since the bump was prepared. The bump is closed."));
+  await p.press("#obeya-release .obeya-btn", "Close");
+  check("the board offers the patch again", !!await p.until(() => relPress(p, "current")?.textContent === "Prepare patch 0.8.1"));
+  check("which waits for #440 to roll", !!await p.until(() => rollOf(p, "current")?.textContent === "Rolls on its own once it is done: 1 ticket in 0.8 is still open."));
 });
 
 scenario("a factory that plans no releases has an empty board, not one that cannot be read", async (p, check) => {

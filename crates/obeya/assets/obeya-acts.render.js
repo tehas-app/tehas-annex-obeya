@@ -427,7 +427,7 @@ function openRelease(P, x) {
   go.disabled = !x.can;
   if (x.why) go.title = x.why;
   ft.append(button("obeya-btn", "Close", () => dlg.close()), go);
-  dlg.replaceChildren(h, what, log, uat, ...(x.why ? [el("p", "obeya-rel-why", x.why)] : []), ft);
+  dlg.replaceChildren(h, what, ...(x.auto ? [el("p", "obeya-rel-auto", x.auto)] : []), log, uat, ...(x.why ? [el("p", "obeya-rel-why", x.why)] : []), ft);
   P.modal(dlg);
 }
 

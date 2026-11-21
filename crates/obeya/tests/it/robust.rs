@@ -1010,6 +1010,107 @@ async fn the_release_presses_read_whole_or_not_at_all() {
     }
 }
 
+/// The rolling release presses of industry's sample (tehas-industry#1512,
+/// `releases.rolling.json`): both roll on their own and wait, each says why.
+fn offers_rolling() -> Value {
+    json!({
+        "minor": {"version": "0.11.0", "state": "none",
+                  "prepare": {"can": true, "why": null},
+                  "release": {"can": false, "why": "Prepare the release first."},
+                  "pull": null, "changes": [], "notes": null,
+                  "roll": {"mode": "prepare", "state": "waiting", "at": "2026-11-18T11:06:40Z",
+                           "why": "#407 is closed, but pull request #77 for it is still open."},
+                  "uat": null},
+        "patch": {"version": "0.10.1", "state": "none",
+                  "prepare": {"can": true, "why": null},
+                  "release": {"can": false, "why": "Prepare the release first."},
+                  "pull": null, "changes": [], "notes": null,
+                  "roll": {"mode": "prepare", "state": "waiting", "at": null,
+                           "why": "Nothing is closed since the latest release."},
+                  "uat": null}
+    })
+}
+
+#[tokio::test]
+async fn a_release_roll_reads_whole_or_is_left_out_never_on() {
+    let w = World::new();
+    let c = w.sign_in("alice").await;
+    let read = |release: Value| {
+        let mut b = common::releases();
+        b["release"] = release;
+        w.industry
+            .set(Method::GET, "/obeya/f/acme/releases", 200, b);
+        async {
+            w.call(Method::GET, &format!("{F}/releases"), None, Some(&c))
+                .await
+        }
+    };
+    // Industry's own: passed on, each why in Obeya's words.
+    let r = read(offers_rolling()).await;
+    assert_eq!(r.status, 200, "{}", r.text);
+    let mut said = offers_rolling();
+    said["minor"]["roll"]["why"] = json!("#407 is closed, but change #77 for it is still open.");
+    assert_eq!(r.body["release"], said);
+    // Malformed, or not hanging together: that offer's roll is left out,
+    // and the presses still read.
+    let roll = |v: Value| {
+        let mut o = offers_rolling();
+        o["minor"]["roll"] = v;
+        o
+    };
+    for bad in [
+        json!("prepare"),
+        json!({"mode": "release", "state": "due", "at": null, "why": null}),
+        json!({"mode": "prepare", "state": "ready", "at": null, "why": null}),
+        json!({"mode": "off", "state": "prepared", "at": null, "why": null}),
+        json!({"mode": "prepare", "state": "waiting", "at": null, "why": null}),
+        json!({"mode": "prepare", "state": "due", "why": null}),
+        json!({"mode": "prepare", "state": "due", "at": 5, "why": null}),
+    ] {
+        let r = read(roll(bad.clone())).await;
+        assert_eq!(r.status, 200, "{bad}");
+        assert!(
+            r.body["release"]["minor"].get("roll").is_none(),
+            "{bad}: {}",
+            r.body["release"]["minor"]
+        );
+        assert_eq!(r.body["release"]["minor"]["prepare"]["can"], true, "{bad}");
+        assert_eq!(r.body["release"]["patch"], offers_rolling()["patch"]);
+    }
+    // An industry before the roll: the presses read without it.
+    let mut before = offers_prepared();
+    assert!(before["minor"].get("roll").is_none());
+    before["patch"].as_object_mut().unwrap().remove("roll");
+    let r = read(before.clone()).await;
+    assert_eq!(r.body["release"], before);
+}
+
+#[tokio::test]
+async fn an_automatic_bump_that_gained_a_ticket_is_refused_in_industrys_words() {
+    let w = World::new();
+    let c = w.sign_in("alice").await;
+    let path = "/obeya/f/acme/releases/release";
+    w.industry.set(
+        Method::POST,
+        path,
+        409,
+        json!({"error": "0.11 gained a ticket since the bump was prepared. The bump is closed."}),
+    );
+    let r = w
+        .call(
+            Method::POST,
+            &format!("{F}/releases/release"),
+            Some(json!({"kind": "minor"})),
+            Some(&c),
+        )
+        .await;
+    assert_eq!(r.status, 409, "{}", r.text);
+    assert_eq!(
+        r.body["error"],
+        "0.11 gained a ticket since the bump was prepared. The bump is closed."
+    );
+}
+
 #[tokio::test]
 async fn a_release_press_goes_to_industry_as_the_person_and_names_only_its_kind() {
     let w = World::new();

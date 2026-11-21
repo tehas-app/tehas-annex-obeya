@@ -882,6 +882,9 @@ dialog.obeya-sheet.obeya-wide { width: calc(100vw - 32px); max-width: none; heig
 .obeya-ms-release { display: grid; justify-items: start; gap: 4px; margin: 0 4px 12px; }
 .obeya-btn.obeya-rel-press:disabled { opacity: 0.55; cursor: default; }
 .obeya-ms-release-why { margin: 0; font-size: 12px; line-height: 1.4; color: var(--text-faint); }
+/* Where the release's automatic roll stands, under its press (D13). */
+.obeya-ms-roll { margin: 0; font-size: 12px; line-height: 1.4; color: var(--text-faint); font-style: italic; }
+dialog.obeya-release .obeya-rel-auto { margin: 4px 0 0; font-size: 13px; color: var(--text-faint); }
 dialog.obeya-release { width: min(560px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); overflow: auto; }
 .obeya-rel-log h3 { margin-top: 18px; font-size: 12px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--text-faint); }
 .obeya-rel-log h4 { margin: 12px 0 4px; font-size: 14px; font-weight: 600; }
@@ -1370,6 +1373,12 @@ const PATCHES = [406, 407, 440];
 // the factory cannot be read (decision B23).
 const NO_RELEASES = new URLSearchParams(location.search).get("sample") === "no-releases" ? "This factory plans no releases." : "";
 const ORDER = EPICS.map(([, , list], k) => (k === 0 ? PATCHES.slice() : []).concat(list.flatMap((ep) => ep.parts)));
+// The samples of a factory whose releases roll forward on their own (D13):
+// ?sample=rolling rolls; ?sample=rolled also has its patch prepared on its
+// own a while ago, once #440 moved on to the next release and 0.8 was done.
+const ROLL_SAMPLE = new URLSearchParams(location.search).get("sample");
+const ROLLS = ROLL_SAMPLE === "rolling" || ROLL_SAMPLE === "rolled";
+if (ROLL_SAMPLE === "rolled") { ORDER[0] = ORDER[0].filter((n) => n !== 440); ORDER[1].push(440); }
 const AUTO = Math.min(2, RELEASES.length - 1);
 // Urgent: a problem, a paused run, a ticket waiting on a person, or one
 // marked urgent. Sample markings only.
@@ -3911,7 +3920,8 @@ const NO_PRESSES_SAMPLE = new URLSearchParams(location.search).get("sample") ===
 const NO_PRESSES = "This factory cannot make releases from here yet.";
 const PRESSES_UNREAD = "The release presses cannot be read now.";
 // Sample: the kind whose version bump is open, and the patches made since 0.8.0.
-const REL = { pending: null, patches: 0, busy: null };
+const REL = { pending: null, patches: 0, busy: null, auto: false, at: null };
+if (ROLL_SAMPLE === "rolled") Object.assign(REL, { pending: "patch", auto: true, at: Date.now() - 12 * 60000 });
 const BUMP = { number: 480, url: "https://example.com/acme/acme-web/pull/480" }, BUMP_UAT = "https://uat-480.acme.tehas/";
 // What the sample's patch holds once prepared: current's own finished bug
 // and chore, as a patch takes no features (D8).
@@ -3932,21 +3942,45 @@ function offerOf(kind) {
   return { version: relVersion(kind), state: prepared ? "prepared" : "none", prepare: yes(canPrepare(kind)), release: yes(canRelease(kind)), pull: prepared ? { ...BUMP } : null,
     changes: !prepared ? [] : kind === "patch" ? PATCH_CHANGES.map(([n, k]) => ({ issue: n, title: TICKETS[n][0], kind: k }))
       : ORDER[1].filter((n) => TICKETS[n][1] === "ship").map((n) => ({ issue: n, title: TICKETS[n][0], kind: "feature" })),
-    notes: prepared && kind === "patch" ? PATCH_NOTES : null, uat: prepared ? { url: BUMP_UAT, state: "serving" } : null };
+    notes: prepared && kind === "patch" ? PATCH_NOTES : null, roll: rollOf(kind), uat: prepared ? { url: BUMP_UAT, state: "serving" } : null };
 }
 const offers = () => NO_PRESSES_SAMPLE ? undefined : { minor: offerOf("minor"), patch: offerOf("patch") };
+// The release roll as industry sends it on each offer (tehas-industry#1512):
+// off unless the factory rolls; else prepared while its bump is open, due
+// once nothing keeps it back, or waiting with why, in industry's words.
+const ROLL_OFF = "A person prepares each release: rolling forward is off.";
+const relShort = (ri) => RELEASES[ri].name.split(" ")[0];
+const openIn = (ri) => ORDER[ri].filter((n) => TICKETS[n][1] !== "ship").length;
+const openSaid = (n, v) => n === 1 ? "1 ticket in " + v + " is still open." : n + " tickets in " + v + " are still open.";
+function notYet(kind) {
+  const ri = kind === "patch" ? 0 : 1, v = relShort(ri), open = openIn(ri), done = ORDER[ri].length - open;
+  if (open) return openSaid(open, v);
+  if (kind === "patch") return REL.patches || !done ? "Nothing is closed since the latest release." : null;
+  return done ? null : v + " holds no finished ticket yet.";
+}
+function rollOf(kind) {
+  if (!ROLLS) return { mode: "off", state: "off", at: null, why: ROLL_OFF };
+  if (REL.pending === kind) return { mode: "prepare", state: "prepared", at: REL.at ? new Date(REL.at).toISOString().replace(/\.\d+Z$/, "Z") : null, why: null };
+  const why = REL.pending ? "Another version bump waits to be released." : canPrepare(kind) || notYet(kind) || (kind === "minor" && !notYet("patch") ? "The patch release goes first." : null);
+  return why ? { mode: "prepare", state: "waiting", at: null, why } : { mode: "prepare", state: "due", at: null, why: null };
+}
+// Industry's refusal of an automatic bump whose release gained a ticket
+// since it was prepared: it closes the bump.
+const gainedSaid = (v, n) => v + " gained " + (n === 1 ? "a ticket" : n + " tickets") + " since the bump was prepared. The bump is closed.";
 // A press made, as industry answers it: what it said, or why it refused.
 function relStep(step, kind) {
   const v = relVersion(kind);
   if (step === "prepare") {
     const why = canPrepare(kind);
     if (why) return { ok: false, said: why };
-    REL.pending = kind;
+    Object.assign(REL, { pending: kind, auto: false, at: Date.now() });
     return { ok: true, said: "The release of " + v + " is prepared." };
   }
   const why = canRelease(kind);
   if (why) return { ok: false, said: why };
-  REL.pending = null;
+  const ri = kind === "patch" ? 0 : 1, more = REL.auto ? openIn(ri) : 0;
+  Object.assign(REL, { pending: null, auto: false, at: null });
+  if (more) return { ok: false, said: gainedSaid(relShort(ri), more) };
   if (kind === "patch") REL.patches++;
   return { ok: true, said: "The version bump to " + v + " is merged. The release is tagged next." };
 }
@@ -3963,19 +3997,47 @@ function soundOffer(o) {
   return !!pull && (o.state === "none" || !!o.pull) && (o.uat === null || (!!o.uat && typeof o.uat === "object" && typeof o.uat.state === "string"));
 }
 const webUrl = (u) => { try { return typeof u === "string" && /^https?:$/.test(new URL(u).protocol) ? u : null; } catch (_) { return null; } };
-function pressOf(rel, kind, busy) {
-  const word = kind === "minor" ? "release" : "patch", o = rel && typeof rel === "object" ? rel[kind] : null;
-  if (!soundOffer(o)) return { kind, label: "Prepare " + word, on: false, busy: false, why: rel === undefined ? NO_PRESSES : PRESSES_UNREAD, approve: null };
-  const v = o.version ? (kind === "minor" ? o.version.split(".").slice(0, 2).join(".") : o.version) : "";
-  const prepared = o.state === "prepared", name = word + (v ? " " + v : ""), on = prepared || o.prepare.can;
-  return { kind, label: (prepared ? "Approve " : "Prepare ") + name, name, version: o.version || v, on: on && !busy, busy, why: on ? null : o.prepare.why, approve: prepared ? approveOf(o, kind, name) : null };
+// The roll as the page may read it: one that does not read is left out,
+// never taken as on (D13).
+const ROLL_STATES = ["off", "waiting", "due", "prepared"];
+const soundRoll = (r) => !!r && typeof r === "object" && ["off", "prepare"].includes(r.mode) && ROLL_STATES.includes(r.state) && (r.at === null || typeof r.at === "string")
+  && (r.why === null || typeof r.why === "string") && (r.state === "off" || r.mode === "prepare") && (r.state !== "waiting" || !!r.why);
+// The built page's ago(): minutes, hours, then days.
+function agoAt(at, now) {
+  const m = Math.round((now - at) / 60000);
+  if (m < 1) return "just now";
+  if (m < 60) return m + " min ago";
+  if (m < 1440) return Math.round(m / 60) + " h ago";
+  const d = Math.round(m / 1440);
+  return d + (d === 1 ? " day ago" : " days ago");
 }
-function approveOf(o, kind, name) {
+// " 12 min ago", or nothing when the roll gives no time that reads.
+const rollAgo = (r, now) => { const t = Date.parse(r.at || ""); return Number.isNaN(t) ? "" : " " + agoAt(t, now); };
+// The quiet line under a press of a factory that rolls: why it waits, that
+// it is done, or that it was prepared on its own. A why the press already
+// says under it is not said twice. A factory that does not roll says nothing.
+function rollSays(o, why, now) {
+  const r = o.roll;
+  if (!soundRoll(r) || r.mode !== "prepare") return null;
+  if (r.state === "waiting") return "Rolls on its own once it is done" + (r.why === why ? "." : ": " + r.why);
+  if (r.state === "due" && o.state === "none") return "Done. The version bump is prepared on the next pass.";
+  if (r.state === "prepared" && o.state === "prepared") return "Prepared on its own" + rollAgo(r, now) + ". Approve it to release.";
+  return null;
+}
+function pressOf(rel, kind, busy, now = Date.now()) {
+  const word = kind === "minor" ? "release" : "patch", o = rel && typeof rel === "object" ? rel[kind] : null;
+  if (!soundOffer(o)) return { kind, label: "Prepare " + word, on: false, busy: false, why: rel === undefined ? NO_PRESSES : PRESSES_UNREAD, roll: null, approve: null };
+  const v = o.version ? (kind === "minor" ? o.version.split(".").slice(0, 2).join(".") : o.version) : "";
+  const prepared = o.state === "prepared", name = word + (v ? " " + v : ""), on = prepared || o.prepare.can, why = on ? null : o.prepare.why;
+  return { kind, label: (prepared ? "Approve " : "Prepare ") + name, name, version: o.version || v, on: on && !busy, busy, why, roll: rollSays(o, why, now), approve: prepared ? approveOf(o, kind, name, now) : null };
+}
+function approveOf(o, kind, name, now = Date.now()) {
+  const r = o.roll, auto = soundRoll(r) && r.mode === "prepare" && r.state === "prepared" ? "The version bump was prepared on its own" + rollAgo(r, now) + ", once the release was done." : null;
   const groups = GROUPS.map(([k, label]) => ({ label, lines: o.changes.filter((c) => (GROUPS.some(([g]) => g === c.kind) ? c.kind : "other") === k).map((c) => ({ n: c.issue, title: c.title })) })).filter((g) => g.lines.length);
   const url = o.uat ? webUrl(o.uat.url) : null, state = o.uat ? String(o.uat.state) : "";
   return { kind, title: "Approve " + name, version: o.version, pull: { number: o.pull.number, url: webUrl(o.pull.url) }, groups, notes: o.notes || null,
     uat: url, uatSays: url ? null : "The UAT preview is not up yet" + (!state ? "." : UAT_WORDS[state] ? ": " + UAT_WORDS[state] + "." : ": its state is " + state.replace(/[_-]+/g, " ") + "."),
-    can: o.release.can, why: o.release.can ? null : o.release.why, rolls: kind === "minor" };
+    can: o.release.can, why: o.release.can ? null : o.release.why, rolls: kind === "minor", auto };
 }
 function releasePress(kind) {
   const p = pressOf(offers(), kind, REL.busy === kind);
@@ -3987,6 +4049,7 @@ function releasePress(kind) {
   b.addEventListener("click", () => (p.approve ? openRelease(p.approve) : askPrepare(p)));
   box.append(b);
   if (p.why) box.append(el("p", "obeya-ms-release-why", p.why));
+  if (p.roll) box.append(el("p", "obeya-ms-roll", p.roll));
   return box;
 }
 const redrawBoard = () => { if (sheet.open && sheetView === "milestones") drawBoard(); };
@@ -4061,7 +4124,7 @@ function openRelease(x) {
   go.addEventListener("click", () => askFirst("Release " + x.version + "?", "This merges the version bump as you. " + (x.rolls ? "The release is tagged and the milestones roll." : "The release is tagged."),
     "Release " + x.version, (b) => pressRelease(b, "Releasing\u2026", "release", x.kind, () => relDlg.close(), go)));
   foot.append(close, go);
-  relDlg.replaceChildren(h, what, log, uat, ...(x.why ? [el("p", "obeya-rel-why", x.why)] : []), foot);
+  relDlg.replaceChildren(h, what, ...(x.auto ? [el("p", "obeya-rel-auto", x.auto)] : []), log, uat, ...(x.why ? [el("p", "obeya-rel-why", x.why)] : []), foot);
   relDlg.showModal();
 }
 function aimAt(x, y) {

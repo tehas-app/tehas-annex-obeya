@@ -5,7 +5,7 @@ import { model as list } from "../obeya-list.model.js";
 import { model as search, mark } from "../obeya-search.model.js";
 import { model as composer, suggest } from "../obeya-composer.model.js";
 import { model as chat, presses, progress, stages } from "../obeya-chat.model.js";
-import { NO_PRESSES, PRESSES_UNREAD, approveOf, dropOf, landing, model as board, pressOf, refuses, soundOffer } from "../obeya-board.model.js";
+import { NO_PRESSES, PRESSES_UNREAD, approveOf, dropOf, landing, model as board, pressOf, refuses, rollSays, soundOffer, soundRoll } from "../obeya-board.model.js";
 import { model as mega } from "../obeya-mega.model.js";
 import { model as topbar } from "../obeya-topbar.model.js";
 import { model as ticket } from "../obeya-ticket.model.js";
@@ -552,4 +552,34 @@ test("the release presses: always there, off unless they can be made, Approve on
   assert.deepEqual([b.presses.next.label, b.presses.current.label], ["Prepare release 0.9", "Approve patch 0.8.1"]);
   const old = board(state({ sheet: { kind: "milestones", plan: null } }));
   assert.deepEqual([old.presses.next.why, old.presses.current.why], [NO_PRESSES, NO_PRESSES]);
+});
+
+test("the release roll: one quiet line under a press of a factory that rolls, nothing when it does not read (D13)", () => {
+  const now = Date.parse("2026-11-18T12:00:00Z");
+  const roll = (state, why = null, at = null, mode = "prepare") => ({ mode, state, at, why });
+  const offer = (more = {}) => ({ version: "0.9.0", state: "none", prepare: { can: true, why: null }, release: { can: false, why: "Prepare the release first." }, pull: null, changes: [], notes: null, uat: null, ...more });
+  const prepared = offer({ state: "prepared", prepare: { can: false, why: "A version bump waits to be released." }, release: { can: true, why: null }, pull: { number: 480, url: "https://t.test/pull/480" } });
+  const says = (o, kind = "minor") => pressOf({ minor: o, patch: o }, kind, false, now).roll;
+  // Waiting: why, in industry's words; a why the press already says is not said twice.
+  assert.equal(says(offer({ roll: roll("waiting", "#51 in 0.9 is held.") })), "Rolls on its own once it is done: #51 in 0.9 is held.");
+  const off = offer({ prepare: { can: false, why: "2 tickets in 0.9 are still open." }, roll: roll("waiting", "2 tickets in 0.9 are still open.") });
+  assert.deepEqual([pressOf({ minor: off, patch: off }, "minor", false, now).why, says(off)], ["2 tickets in 0.9 are still open.", "Rolls on its own once it is done."]);
+  assert.equal(says(offer({ roll: roll("due") })), "Done. The version bump is prepared on the next pass.");
+  // Prepared on its own: the line, and the Approve dialog says it once.
+  const auto = { ...prepared, roll: roll("prepared", null, "2026-11-18T11:48:00Z") };
+  assert.equal(says(auto), "Prepared on its own 12 min ago. Approve it to release.");
+  assert.equal(pressOf({ minor: auto, patch: auto }, "patch", false, now).approve.auto, "The version bump was prepared on its own 12 min ago, once the release was done.");
+  assert.equal(says({ ...prepared, roll: roll("prepared", null, "soon") }), "Prepared on its own. Approve it to release.");
+  assert.equal(pressOf({ minor: prepared, patch: prepared }, "patch", false, now).approve.auto, null, "a person's bump says nothing of it");
+  // A factory that does not roll, an industry before the roll, and a roll that does not read: nothing.
+  for (const o of [offer({ roll: roll("off", "A person prepares each release: rolling forward is off.", null, "off") }), offer(), offer({ roll: "prepare" }),
+    offer({ roll: roll("due", null, null, "release") }), offer({ roll: roll("ready") }), offer({ roll: roll("prepared", null, null, "off") }), offer({ roll: roll("waiting") }),
+    offer({ roll: { mode: "prepare", state: "due", at: 5, why: null } }), offer({ roll: roll("prepared") }), { ...prepared, roll: roll("due") }]) {
+    assert.equal(says(o), null, JSON.stringify(o.roll));
+  }
+  assert.equal(soundRoll(roll("waiting", "1.4 holds no finished ticket yet.")), true);
+  assert.equal(rollSays(offer({ roll: roll("waiting", "The patch release goes first.") }), null, now), "Rolls on its own once it is done: The patch release goes first.");
+  // On the board, by the page's clock.
+  const b = board(state({ releases: { ...releases, release: { minor: offer({ roll: roll("due") }), patch: auto } }, sheet: { kind: "milestones", plan: null } }), null, now);
+  assert.deepEqual([b.presses.next.roll, b.presses.current.roll], ["Done. The version bump is prepared on the next pass.", "Prepared on its own 12 min ago. Approve it to release."]);
 });

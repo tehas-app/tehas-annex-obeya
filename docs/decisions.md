@@ -888,6 +888,48 @@ as not found, and the dialog says the ticket is not open here.
   which Obeya shows as industry sends them. The entries above keep the
   words of their day. The prototype and the built Obeya say it the same.
 
+- D13. Milestones shows industry's automatic release roll under each
+  release press (tehas-industry#1512, industry 1.0.0-beta.3). A factory
+  with `[release] roll = "prepare"` has the next pass prepare a release's
+  version bump on its own once the release is done; a person still
+  approves it with the Release press (D10). Industry sends where each
+  release stands on every offer of `GET .../releases`:
+  `"roll": {"mode", "state", "at", "why"}`.
+  - One quiet line under the press, only while the factory rolls: waiting,
+    "Rolls on its own once it is done: " and industry's why ("1 ticket in
+    0.8 is still open."); a why the press already says under it is not
+    said twice, so the line is then "Rolls on its own once it is done.".
+    Due: "Done. The version bump is prepared on the next pass." Prepared:
+    "Prepared on its own 12 min ago. Approve it to release.", by the page's
+    clock from `at`, without the time when `at` does not read.
+  - A factory that does not roll says nothing of it, nor does an industry
+    before the roll. Industry's why when roll is off names a setting, not
+    something the person can act on here, so it is not shown either.
+  - The Approve dialog of a bump prepared on its own says so once, under the
+    version: "The version bump was prepared on its own 12 min ago, once
+    the release was done."
+  - Approving an automatic bump whose release gained a ticket since it was
+    prepared is refused, and industry closes the bump: "0.8 gained a ticket
+    since the bump was prepared. The bump is closed." It shows as any
+    refusal does, and the board is read again, for every page of the
+    factory.
+  - Fail closed: a roll that does not read, or does not hang together (a
+    state other than off while the setting is off, a wait with no why, a
+    mode or state Obeya does not know), is left out of its offer by Obeya's
+    server, and the page checks it again. It is never read as on. The
+    presses themselves still read.
+  - Industry's roll does not say who prepared a bump: while a factory
+    rolls, a bump a person prepared is "prepared" too. Obeya reads
+    "prepared" as prepared on its own. Recommended for tehas-industry: send
+    whether the pending bump is automatic (its `Pending.auto`) on the roll,
+    and Obeya says "on its own" only then.
+  - The prototype shows it in two samples, `?sample=rolling` and
+    `?sample=rolled` (the patch prepared on its own 12 minutes before, once
+    #440 moved on to 0.9); the fixture plays them the same way
+    (`/fixture/reset` with `{"roll": "prepare"}` or
+    `{"roll": "prepared"}`). The sample's due release is not prepared by a
+    pass: there is none.
+
 ## Open, for the owner
 
 Found while building; each needs the owner's word. The handover gives a
