@@ -1,0 +1,533 @@
+//! A ticket's debug output and its filing (D17): off unless the setting is
+//! on, the events in order, the viewer's own chats only, and no secret.
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use http_body_util::BodyExt as _;
+use hyper::Method;
+use obeya::answers::{self, Flow};
+use obeya::debug;
+use obeya::fixture::{self, FixtureIndustry, FixtureModel, World as Sample};
+use obeya::memory::LocalMemory;
+use obeya::store::{Line, Stores};
+use obeya::web::App;
+use serde_json::{Value, json};
+
+use crate::common::{TestDir, site};
+
+/// Industry's `debug.json` (tehas-industry bb988dbf,
+/// crates/workshop/tests/samples/obeya/debug.json), its body, inlined: the
+/// samples folder is not refreshed on this branch.
+fn industry_sample() -> Value {
+    json!({
+      "api": 1, "issue": 431,
+      "events": [
+        {"at": "2026-11-20T10:00:00Z", "who": "janit", "kind": "label", "action": "added", "label": "tehas:ready"},
+        {"at": "2026-11-20T10:01:00Z", "who": "janit", "kind": "state", "from": "Not ready", "to": "Queued",
+         "says": "janit added tehas:ready", "read_from": "person"},
+        {"at": "2026-11-20T10:02:00Z", "who": "acme-bot", "kind": "comment", "id": 101,
+         "url": "https://github.example/acme/acme-web/issues/431#issuecomment-101",
+         "body": "**The question**\n\n- [ ] Per account\n- [x] Per address", "by_bot": true},
+        {"at": "2026-11-20T10:02:30Z", "who": null, "kind": "factory", "from": "factory_sessions",
+         "plan_line": {"id": "plan-431-1", "issue": 431, "kind": "plan", "turn": 1, "outcome": "finished",
+                       "startedAt": "2026-11-20T10:02:30Z", "endedAt": "2026-11-20T10:04:00Z"},
+         "turn": 1, "started": "2026-11-20T10:02:30Z", "ended": "2026-11-20T10:04:00Z", "input": null},
+        {"at": "2026-11-20T10:03:00Z", "who": null, "kind": "state", "from": "Queued", "to": "Question",
+         "says": "The factory asked a question", "read_from": "factory"},
+        {"at": "2026-11-20T10:05:00Z", "who": "janit", "kind": "edit", "comment_id": 101, "editor": "janit",
+         "ticked": ["Per address"], "from": "history"},
+        {"at": "2026-11-20T10:06:00Z", "who": "janit", "kind": "press", "press_kind": null, "choice": null,
+         "words": "janit answered: Per address",
+         "wrote": {"what": "comment", "url": "https://github.example/acme/acme-web/issues/431#issuecomment-103"},
+         "refused": null},
+        {"at": "2026-11-20T10:07:00Z", "who": null, "kind": "factory", "from": "factory_sessions",
+         "plan_line": {"id": "plan-431-2", "issue": 431, "kind": "plan", "turn": 2,
+                       "startedAt": "2026-11-20T10:07:00Z", "input": "Per address"},
+         "turn": 2, "started": "2026-11-20T10:07:00Z", "ended": null, "input": "Per address"},
+        {"at": "2026-11-20T10:10:00Z", "who": "acme-bot", "kind": "label", "action": "removed", "label": "tehas:question"},
+        {"at": "2026-11-20T10:20:00Z", "who": "janit", "kind": "comment", "id": 102,
+         "url": "https://github.example/acme/acme-web/issues/431#issuecomment-102",
+         "body": "Pasted by mistake: GITHUB_TOKEN=[hidden]", "by_bot": false}
+      ],
+      "capped": false, "unread": []
+    })
+}
+
+fn ms(at: &str) -> i64 {
+    // 2026-11-20T10:MM:SSZ, as the sample's times are.
+    let base = 1_795_168_800_000; // 2026-11-20T10:00:00Z
+    let m: i64 = at[14..16].parse().unwrap();
+    let s: i64 = at[17..19].parse().unwrap();
+    base + (m * 60 + s) * 1000
+}
+
+fn line(seq: u64, at: &str, who: &str, text: &str, data: Value) -> Line {
+    Line {
+        seq,
+        at: ms(at),
+        who: who.to_owned(),
+        text: text.to_owned(),
+        data,
+    }
+}
+
+#[test]
+fn industrys_sample_reads_and_the_report_answers_too() {
+    let flow: Flow = answers::read(&industry_sample()).unwrap();
+    assert_eq!(
+        (flow.issue, flow.events.len(), flow.capped),
+        (431, 10, false)
+    );
+    assert_eq!(flow.events[3].who, None);
+    let can = answers::read::<answers::ReportCan>(
+        &json!({"can": true, "repo": "tehas-app/tehas-obeya", "private": true}),
+    )
+    .unwrap();
+    assert!(can.can && can.private);
+    let filed = answers::read::<answers::Reported>(
+        &json!({"url": "https://github.com/tehas-app/tehas-obeya/issues/40",
+        "number": 40, "repo": "tehas-app/tehas-obeya", "private": true}),
+    )
+    .unwrap();
+    assert_eq!(filed.number, 40);
+}
+
+#[test]
+fn the_events_are_merged_oldest_first_with_their_time_and_who() {
+    assert_eq!(
+        obeya::bridge::rfc3339(ms("2026-11-20T10:00:00Z")),
+        "2026-11-20T10:00:00Z"
+    );
+    let flow: Flow = answers::read(&industry_sample()).unwrap();
+    let ghp = format!("ghp_{}", "c".repeat(36));
+    let lines = vec![
+        line(
+            1,
+            "2026-11-20T10:04:30Z",
+            "person",
+            &format!("Is it answered? My token is {ghp}"),
+            json!({"files": [{"id": "f1", "name": "shot.png", "kind": "image", "size": 1234, "data": "AAAA"}]}),
+        ),
+        line(
+            2,
+            "2026-11-20T10:05:30Z",
+            "helper",
+            "Answer it here.",
+            json!({"choices": {"offer": false, "chosen": "c2", "items": [
+                 {"id": "c1", "label": "Per account"}, {"id": "c2", "label": "Per address"}]}}),
+        ),
+        line(
+            3,
+            "2026-11-20T10:06:00Z",
+            "note",
+            "@janit answered Per address on #431",
+            json!({"pressed": {"n": 431}}),
+        ),
+    ];
+    let records = vec![
+        (
+            ms("2026-11-20T10:04:31Z"),
+            "given".to_owned(),
+            json!({"n": 431, "state": {"says": "Waits on you"}}),
+        ),
+        (
+            ms("2026-11-20T10:06:00Z"),
+            "sent".to_owned(),
+            json!({"n": 431, "press": {"kind": "answer", "choice": "Per address"}, "answer": "accepted"}),
+        ),
+    ];
+    let chats = [debug::Chat {
+        name: "Mustikka#s6jm98q59".into(),
+        helper: "Mustikka",
+        lines: &lines,
+        records: &records,
+    }];
+    let own = debug::own_events("janit", &chats);
+    let out = debug::output("acme-web", 431, &flow, own, ms("2026-11-20T10:30:00Z"));
+    let ats: Vec<&str> = out
+        .events
+        .iter()
+        .map(|e| e["at"].as_str().unwrap())
+        .collect();
+    let mut sorted = ats.clone();
+    sorted.sort();
+    assert_eq!(ats, sorted, "oldest first");
+    // The person's message comes between the factory's first turn and the
+    // edit, as the clock had it.
+    let at = |kind: &str| out.events.iter().position(|e| e["kind"] == kind).unwrap();
+    assert!(
+        at("factory") < at("message") && at("message") < at("given") && at("given") < at("edit")
+    );
+    // Industry's press, then Obeya's note and its record, all in one second.
+    assert!(at("press") < at("note") && at("note") < at("sent"));
+    let body: Vec<&str> = out.text.lines().collect();
+    assert_eq!(body[0], "Debug output of acme-web #431");
+    assert!(
+        out.text
+            .contains("Read at 2026-11-20T10:30:00Z. Times are UTC.")
+    );
+    assert!(out.text.contains(
+        "Your chat log is Obeya's record of your own chats about #431, from 2026-11-20T10:04:30Z."
+    ));
+    for l in out
+        .text
+        .lines()
+        .skip(1)
+        .filter(|l| !l.starts_with("    ") && !l.is_empty())
+    {
+        let timed = l.len() > 21 && l.as_bytes()[19] == b'Z' && l.as_bytes()[20] == b' ';
+        assert!(
+            timed
+                || l.starts_with("Read at")
+                || l.starts_with("The ticket's")
+                || l.starts_with("Your chat"),
+            "{l}"
+        );
+    }
+    assert!(
+        out.text
+            .contains("2026-11-20T10:00:00Z janit label added tehas:ready")
+    );
+    assert!(
+        out.text.contains(
+            "2026-11-20T10:04:30Z janit message in Mustikka#s6jm98q59\n    Is it answered?"
+        )
+    );
+    assert!(out.text.contains("2026-11-20T10:05:30Z Mustikka reply in Mustikka#s6jm98q59\n    Answer it here.\n    offered: Per account / Per address\n    chosen: Per address"));
+    assert!(out.text.contains(
+        "given to the helper in Mustikka#s6jm98q59, about #431\n    {\"says\":\"Waits on you\"}"
+    ));
+    assert!(
+        out.text
+            .contains("2026-11-20T10:02:30Z factory factory turn 1")
+    );
+    // A file by its name and size, never its body; and no secret anywhere.
+    assert!(out.text.contains("file shot.png (1234 bytes)"));
+    for form in [&out.text, &out.flow, &out.markdown, &out.jsonl] {
+        assert!(!form.contains(&ghp), "{form}");
+        assert!(!form.contains("AAAA"), "{form}");
+    }
+    assert!(out.text.contains("My token is [hidden]"));
+    // Without the chat log: the flow only, and it says so.
+    assert!(out.flow.contains("Your chat log is left out."));
+    assert!(!out.flow.contains("Mustikka") && !out.flow.contains("Is it answered"));
+    assert!(out.flow.contains("janit answered: Per address"));
+    // JSON Lines: one event a line, each marked with where it came from.
+    let jl: Vec<Value> = out
+        .jsonl
+        .lines()
+        .map(|l| serde_json::from_str(l).unwrap())
+        .collect();
+    assert_eq!(jl.len(), out.events.len());
+    assert!(
+        jl.iter()
+            .all(|e| e["source"] == "industry" || e["source"] == "obeya")
+    );
+    assert!(
+        out.markdown
+            .starts_with("# Debug output of acme-web #431\n\n")
+    );
+    assert!(
+        out.markdown
+            .contains("\n```text\n2026-11-20T10:00:00Z janit label added")
+    );
+}
+
+#[test]
+fn a_short_record_says_where_it_begins_and_what_was_not_read() {
+    let mut v = industry_sample();
+    v["events"] = json!([]);
+    v["capped"] = json!(true);
+    v["unread"] = json!(["edits", "factory_status"]);
+    let flow: Flow = answers::read(&v).unwrap();
+    let out = debug::output("acme-web", 431, &flow, Vec::new(), 0);
+    assert!(out.text.contains("It holds no event."));
+    assert!(
+        out.text
+            .contains("The oldest events of the flow are left out")
+    );
+    assert!(out.text.contains("Not read: edits, factory_status."));
+    assert!(
+        out.text
+            .contains("Obeya keeps no chat of yours about #431.")
+    );
+}
+
+struct Fx {
+    app: Arc<App>,
+    world: Arc<Sample>,
+    _dir: TestDir,
+}
+
+impl Fx {
+    fn new() -> Fx {
+        let dir = TestDir::new();
+        let stores = Arc::new(Stores::open(dir.path()).unwrap());
+        let world = Arc::new(Sample::new());
+        let mut s = site();
+        s.factories = [(fixture::FACTORY.to_owned(), None)].into_iter().collect();
+        let app = Arc::new(
+            App::new(
+                s,
+                Arc::new(FixtureIndustry(Arc::clone(&world))),
+                Arc::new(FixtureModel(Arc::clone(&world))),
+                Arc::new(LocalMemory::new(Arc::clone(&stores))),
+                stores,
+                None,
+            )
+            .with_fixture(Arc::clone(&world), Duration::from_millis(10)),
+        );
+        fixture::seed(&app, false).unwrap();
+        Fx {
+            app,
+            world,
+            _dir: dir,
+        }
+    }
+
+    async fn call(&self, method: Method, path: &str, body: Option<Value>) -> (u16, Value) {
+        let req = hyper::Request::builder()
+            .method(method)
+            .uri(path)
+            .header("host", "127.0.0.1:8766")
+            .header("origin", "http://127.0.0.1:8766")
+            .body(http_body_util::Full::new(bytes::Bytes::from(
+                body.map(|b| b.to_string()).unwrap_or_default(),
+            )))
+            .unwrap();
+        let r = Arc::clone(&self.app).handle(req).await;
+        let status = r.status().as_u16();
+        let b = r.into_body().collect().await.unwrap().to_bytes();
+        (status, serde_json::from_slice(&b).unwrap_or(Value::Null))
+    }
+
+    /// Opens #431's chat and says `text` in it, then waits for the turn.
+    async fn talk(&self, text: &str) -> String {
+        let (_, c) = self.call(Method::GET, &format!("{F}/t/431"), None).await;
+        self.app.settled().await;
+        let cid = c["chat"]["cid"].as_str().unwrap().to_owned();
+        let (_, got) = self
+            .call(Method::GET, &format!("{F}/chats/{cid}"), None)
+            .await;
+        self.call(
+            Method::POST,
+            &format!("{F}/chats/{cid}/say"),
+            Some(json!({"text": text, "version": got["chat"]["version"]})),
+        )
+        .await;
+        self.app.settled().await;
+        cid
+    }
+}
+
+const F: &str = "/api/f/acme-web";
+
+#[tokio::test]
+async fn with_the_setting_off_nothing_shows_and_nothing_more_is_kept() {
+    let fx = Fx::new();
+    let (_, s) = fx.call(Method::GET, &format!("{F}/state"), None).await;
+    assert_eq!(s["experimental"], json!(false));
+    assert_eq!(
+        fx.call(Method::GET, &format!("{F}/t/431/debug"), None)
+            .await
+            .0,
+        404
+    );
+    let ask = json!({"title": "T", "expected": "E", "body": "B"});
+    assert_eq!(
+        fx.call(Method::POST, &format!("{F}/t/431/report"), Some(ask))
+            .await
+            .0,
+        404
+    );
+    let cid = fx.talk("How is it going?").await;
+    let p = fx.app.stores.person("alice").unwrap();
+    assert_eq!(p.records(&cid).unwrap(), Vec::new());
+    assert!(fx.world.filed().is_empty());
+}
+
+#[tokio::test]
+async fn the_output_holds_the_viewers_own_chat_and_never_anothers_or_a_secret() {
+    let fx = Fx::new();
+    fx.world.set_debug(true, true);
+    let (_, s) = fx.call(Method::GET, &format!("{F}/state"), None).await;
+    assert_eq!(s["experimental"], json!(true));
+    let ghp = format!("ghp_{}", "d".repeat(36));
+    let cid = fx
+        .talk(&format!("How is it going? GITHUB_TOKEN={ghp}"))
+        .await;
+    let p = fx.app.stores.person("alice").unwrap();
+    let kept = p.records(&cid).unwrap();
+    assert!(
+        kept.iter().any(|(_, k, d)| k == "given" && d["n"] == 431),
+        "{kept:?}"
+    );
+    let (status, out) = fx
+        .call(Method::GET, &format!("{F}/t/431/debug"), None)
+        .await;
+    assert_eq!(status, 200, "{out}");
+    let text = out["text"].as_str().unwrap();
+    assert!(
+        text.starts_with("Debug output of acme-web #431\n"),
+        "{text}"
+    );
+    assert!(text.contains("alice message in "), "{text}");
+    assert!(
+        text.contains("How is it going? GITHUB_TOKEN=[hidden]"),
+        "{text}"
+    );
+    assert!(text.contains("given to the helper in "), "{text}");
+    assert!(text.contains(" reply in "), "{text}");
+    assert!(text.contains("tehas comment "), "{text}");
+    for form in ["text", "flow", "markdown", "jsonl"] {
+        let f = out[form].as_str().unwrap();
+        assert!(!f.contains(&ghp), "{form}");
+        // Rule 3: another person's chat about the same ticket is never read.
+        assert!(
+            !f.contains(fixture::OTHER_SAID) && !f.contains(fixture::OTHER_CHAT),
+            "{form}"
+        );
+    }
+    assert!(!out["flow"].as_str().unwrap().contains("How is it going"));
+    assert_eq!(
+        out["report"],
+        json!({"can": true, "repo": "tehas-app/tehas-obeya", "private": true})
+    );
+    // Removing the chat removes its records with it.
+    assert!(
+        fx.app
+            .stores
+            .remove_chat("alice", fixture::FACTORY, &cid)
+            .unwrap()
+    );
+    assert_eq!(p.records(&cid).unwrap(), Vec::new());
+}
+
+#[tokio::test]
+async fn a_press_is_kept_with_its_answer_or_its_refusal() {
+    let fx = Fx::new();
+    fx.world.set_debug(true, true);
+    let cid = fx.talk("How is it going?").await;
+    // #431 is stopped: Try again goes, Approve does not fit.
+    let (s1, _) = fx
+        .call(
+            Method::POST,
+            &format!("{F}/t/431/act"),
+            Some(json!({"kind": "retry"})),
+        )
+        .await;
+    let (s2, _) = fx
+        .call(
+            Method::POST,
+            &format!("{F}/t/431/act"),
+            Some(json!({"kind": "start"})),
+        )
+        .await;
+    assert_eq!((s1, s2), (200, 409));
+    let p = fx.app.stores.person("alice").unwrap();
+    let sent: Vec<Value> = p
+        .records(&cid)
+        .unwrap()
+        .into_iter()
+        .filter(|(_, k, _)| k == "sent")
+        .map(|(_, _, d)| d)
+        .collect();
+    assert_eq!(sent.len(), 2, "{sent:?}");
+    assert_eq!(sent[0]["answer"], "accepted");
+    assert_eq!(sent[1]["answer"], "refused (409)");
+    assert!(sent[1]["refused"].as_str().is_some_and(|r| !r.is_empty()));
+    let (_, out) = fx
+        .call(Method::GET, &format!("{F}/t/431/debug"), None)
+        .await;
+    let text = out["text"].as_str().unwrap();
+    assert!(
+        text.contains("alice press sent in ") && text.contains("answer: refused (409)"),
+        "{text}"
+    );
+    assert!(
+        text.contains("alice press\n    alice pressed retry"),
+        "{text}"
+    );
+}
+
+#[tokio::test]
+async fn filing_shows_only_to_who_may_and_sends_the_output_masked() {
+    let fx = Fx::new();
+    fx.world.set_debug(true, false);
+    let (_, out) = fx
+        .call(Method::GET, &format!("{F}/t/431/debug"), None)
+        .await;
+    assert_eq!(out["report"], json!({"can": false}));
+    let ghp = format!("ghp_{}", "e".repeat(36));
+    let ask = json!({"title": "Debug output of acme-web #431", "expected": "It goes on",
+                     "instead": "", "body": format!("line\nTOKEN={ghp}")});
+    let (status, said) = fx
+        .call(
+            Method::POST,
+            &format!("{F}/t/431/report"),
+            Some(ask.clone()),
+        )
+        .await;
+    assert_eq!(
+        (status, said["error"].as_str()),
+        (
+            403,
+            Some("Your account cannot open issues in tehas-app/tehas-obeya.")
+        )
+    );
+    fx.world.set_debug(true, true);
+    for bad in [
+        json!({"title": "", "expected": "E", "body": "B"}),
+        json!({"title": "T", "expected": " ", "body": "B"}),
+        json!({"title": "T", "expected": "E"}),
+        json!({"title": "a\nb", "expected": "E", "body": "B"}),
+    ] {
+        assert_eq!(
+            fx.call(Method::POST, &format!("{F}/t/431/report"), Some(bad))
+                .await
+                .0,
+            400
+        );
+    }
+    let (status, filed) = fx
+        .call(Method::POST, &format!("{F}/t/431/report"), Some(ask))
+        .await;
+    assert_eq!(status, 200, "{filed}");
+    assert_eq!(
+        (filed["number"].as_u64(), filed["private"].as_bool()),
+        (Some(901), Some(true))
+    );
+    let sent = fx.world.filed();
+    assert_eq!(sent.len(), 1);
+    assert_eq!(sent[0]["body"], "line\nTOKEN=[hidden]");
+    assert_eq!(sent[0]["expected"], "It goes on");
+}
+
+#[test]
+fn clearing_ones_history_clears_the_records() {
+    let dir = TestDir::new();
+    let stores = Stores::open(dir.path()).unwrap();
+    let p = stores.person("alice").unwrap();
+    let c = obeya::store::Chat {
+        cid: "s6jm98q59".into(),
+        factory: "acme".into(),
+        helper: "Mustikka".into(),
+        title: None,
+        kind: "ticket".into(),
+        ticket: Some(431),
+        draft: None,
+        kept: false,
+        filed: None,
+        pinned_at: None,
+        unread: None,
+        at: 1,
+        version: 1,
+    };
+    p.add_chat(&c).unwrap();
+    p.record("s6jm98q59", 5, "given", &json!({"n": 431}))
+        .unwrap();
+    assert_eq!(p.records("s6jm98q59").unwrap().len(), 1);
+    stores.clear("alice").unwrap();
+    assert_eq!(p.records("s6jm98q59").unwrap(), Vec::new());
+}

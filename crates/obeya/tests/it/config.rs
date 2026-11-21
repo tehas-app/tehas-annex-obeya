@@ -25,6 +25,22 @@ fn attachments_and_memory_may_be_left_out() {
 }
 
 #[test]
+fn experimental_is_off_unless_it_is_true() {
+    let c = parse(&good_config()).unwrap();
+    assert!(!c.obeya.experimental);
+    let mut v = good_config();
+    v["obeya"]["experimental"] = json!(true);
+    assert!(parse(&v).unwrap().obeya.experimental);
+    v["obeya"]["experimental"] = json!(false);
+    assert!(!parse(&v).unwrap().obeya.experimental);
+    // Fail closed: a value that is not a boolean stops Obeya.
+    for bad in [json!("yes"), json!("experimental"), json!(1), json!(null)] {
+        v["obeya"]["experimental"] = bad.clone();
+        assert!(parse(&v).is_err(), "{bad}");
+    }
+}
+
+#[test]
 fn every_problem_is_listed_at_once() {
     let mut v = good_config();
     v["gateway_url"] = json!("ftp://x");

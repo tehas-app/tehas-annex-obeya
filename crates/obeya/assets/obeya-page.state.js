@@ -67,7 +67,7 @@ export const usePage = pageStore("obeya-page", {
     /** What /state said. @param {any} b */
     took(b) {
       set((d) => {
-        Object.assign(d, { login: b.login, canFile: b.canFile !== false, attachments: !!b.attachments, chats: sortChats(b.chats || []), pins: b.pins || [],
+        Object.assign(d, { login: b.login, canFile: b.canFile !== false, attachments: !!b.attachments, experimental: b.experimental === true, chats: sortChats(b.chats || []), pins: b.pins || [],
           anchors: b.anchors || d.anchors, toured: b.toured !== false, recent: b.recent || [], needs: b.needs || [], commands: b.commands || [], phase: "ready" });
       });
     },

@@ -5,7 +5,7 @@
 // draft card loads the first time one is drawn. The message box, an island
 // of its own, stays where the page put it.
 import { Errored, For, Loading, createEffect, createSignal, html, latest, untrack } from "./kit/vendor/solid.js";
-import { ICON, attachment, epicId, face, frozen, icon, input, line, md, num, part, press, pressing, skeleton, useModel, viewOn } from "./obeya-parts.render.js";
+import { ICON, attachment, debugPress, epicId, face, frozen, icon, input, line, md, num, part, press, pressing, skeleton, useModel, viewOn } from "./obeya-parts.render.js";
 import { usePage } from "./obeya-page.state.js";
 import { busy, copier, copy } from "./obeya-kit.js";
 import { DOWN } from "./obeya-text.js";
@@ -114,6 +114,7 @@ export const mount = viewOn((props, ctx, host) => {
       x.pr ? out(x.pr, "obeya-btn", "Open the pull request") : null,
       (x.question || []).map((/** @type {any} */ q) => btn("obeya-btn obeya-primary", q.label, pressing(() => emit("act", { n: x.n, action: { kind: "answer", choice: q.choice } })), { disabled: q.sent || !!q.why, busy: q.busy, title: q.why })),
       rest(x.actions).map(act),
+      x.debug ? debugPress(x.n) : null,
     ];
   };
 

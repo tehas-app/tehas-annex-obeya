@@ -38,6 +38,8 @@ pub type Out = BoxBody<Bytes, Infallible>;
 pub const BODY_MAX: usize = 64 << 10;
 /// An attachment of 10 MB, as base64, with room for the JSON around it.
 pub const UPLOAD_MAX: usize = 14 << 20;
+/// A debug output of 2 MiB, escaped as JSON, with the person's words (D17).
+pub const REPORT_MAX: usize = (4 << 20) + (64 << 10);
 pub const COOKIE: &str = "obeya_session";
 pub const SECURE_COOKIE: &str = "__Host-obeya_session";
 
@@ -59,6 +61,8 @@ pub struct Site {
     pub landing: String,
     pub version: String,
     pub attachments: bool,
+    /// `[obeya] experimental`: the debug output and its filing (D17).
+    pub experimental: bool,
     pub limits: Limits,
     /// Each factory, and the one origin that may frame its pages.
     pub factories: BTreeMap<String, Option<String>>,
@@ -335,6 +339,15 @@ impl App {
         (self.clock)()
     }
 
+    /// Whether the experimental parts are on (D17): `[obeya] experimental`,
+    /// or in the fixture, its world's.
+    pub fn experimental(&self) -> bool {
+        match &self.fixture {
+            Some(w) => w.experimental(),
+            None => self.site.experimental,
+        }
+    }
+
     pub(crate) fn fixture(&self) -> Option<&Arc<fixture::World>> {
         self.fixture.as_ref()
     }
@@ -405,10 +418,10 @@ impl App {
         let headers = req.headers().clone();
         let segs: Vec<String> = segments(&path).into_iter().map(str::to_owned).collect();
         let s: Vec<&str> = segs.iter().map(String::as_str).collect();
-        let limit = if s.last() == Some(&"files") {
-            UPLOAD_MAX
-        } else {
-            BODY_MAX
+        let limit = match s.last() {
+            Some(&"files") => UPLOAD_MAX,
+            Some(&"report") => REPORT_MAX,
+            _ => BODY_MAX,
         };
         let raw = match Limited::new(req.into_body(), limit).collect().await {
             Ok(b) => b.to_bytes(),
@@ -450,7 +463,9 @@ impl App {
                 // that roll on their own, and `{"roll": "prepared"}`, one
                 // prepared on its own a while ago (D13); `{"skills":
                 // "plugin"}`: a factory with the sample plugin, and `"down"`,
-                // one whose plugins cannot be read (D14).
+                // one whose plugins cannot be read (D14); `{"experimental":
+                // "on"}`: the debug output and its filing (D17), with
+                // `"report": "none"` for a person who may not file.
                 let b = serde_json::from_slice::<Value>(&raw).unwrap_or(Value::Null);
                 let rolling = match b["roll"].as_str() {
                     Some("prepare") => fixture::Rolling::On,
@@ -476,6 +491,9 @@ impl App {
                     blueprint,
                 )
                 .await;
+                if let Some(w) = &self.fixture {
+                    w.set_debug(b["experimental"] == "on", b["report"] != "none");
+                }
                 ok(&json!({"reset": true}))
             }
             (_, ["api", rest @ ..]) => {

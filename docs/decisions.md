@@ -1021,6 +1021,52 @@ as not found, and the dialog says the ticket is not open here.
   few seconds after a reply. Industry's samples for the new presses are
   inlined in the tests: copying them in would bring other changes too.
 
+- D17. A ticket's debug output, and filing it as an issue, behind Obeya's
+  own experimental setting. From tehas-obeya#34 and the owner's three
+  additions to it, and industry's #1527, 2026-11-21.
+  - The setting is `experimental = true` in `[obeya]`, which industry
+    writes into Obeya's `config.json`. It is off when left out, and any
+    value that is not a boolean stops Obeya before it serves a page. With
+    it off no item shows, Obeya keeps nothing more, and the routes answer
+    404. Industry's `settings::Obeya` does not carry the field yet: it is
+    industry's to add, so until then the setting can only be off.
+  - "Debug output" is the last of a ticket's actions, under the box (often
+    under More actions) and in the ticket view. It opens a dialog with the
+    output as plain text in a read-only text area, a Copy button, and
+    downloads as Markdown and as JSON Lines, one event a line.
+  - The output is industry's flow of the ticket (labels, comments whole,
+    edits of a question with the boxes ticked, states, presses, the
+    factory's plan lines and turns) merged with Obeya's own record of the
+    viewer's chats about it: the person's messages and the helper's replies
+    in full, the choices offered and the one pressed, each press Obeya sent
+    with its answer or refusal, and the ticket as the helper was given it at
+    each turn. Oldest first, each line with its UTC time to the second and
+    who. Verbatim, with no summary and no model. Its first lines say when it
+    was read, where each record begins, and what industry could not read.
+  - Obeya kept no record of what the helper was given, nor of a refused
+    press, so it keeps both now, as small rows of the chat in the person's
+    own store, and only while the setting is on. They go with the chat, and
+    with the person's history when they clear it.
+  - Only the viewer's own chats are read, never another person's (rule 3).
+    Every string is masked again, with industry's rules: tokens and keys
+    never show. A file is named with its size, never its body.
+  - "File as a GitHub ticket" shows in the same dialog only when industry
+    says the person may open issues in tehas-app/tehas-obeya; otherwise it
+    is not shown at all, and Copy still is. It always files there, with no
+    picker. Its form has an editable title ("Debug output of <factory> #n"),
+    "What did you expect to happen?" (needed), "What happened instead?",
+    and "Include my chat log", on at first; off, the person's chat lines are
+    left out of what is filed. Before filing it asks, saying whether the
+    repository is public or private and whether the chat log goes in, and
+    shows the text that is filed. Filing is busy while it runs, then links
+    the new issue; a refusal shows its sentence. Industry files as the
+    person, with their own token, and asks the tracker again first.
+  The prototype shows it in `?sample=debug`, and `?sample=debug-nofile`
+  for someone who may not file; the fixture plays both (`/fixture/reset`
+  with `{"experimental": "on"}`, and `"report": "none"`), with another
+  person's chat about #431 that the output never shows. Industry's
+  `debug.json` sample is inlined in the tests, as D16's are.
+
 ## Open, for the owner
 
 Found while building; each needs the owner's word. The handover gives a

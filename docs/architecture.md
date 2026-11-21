@@ -96,6 +96,7 @@ model = "…"                    # a model of industry's models.json
 pool = "main"                  # the millwright's pool: Obeya shares its gateway key
 attachments = true             # optional, false by default
 memory = "local"               # optional; "vipune" once its adapter is built
+experimental = true            # optional, false by default: the debug output (D17)
 
 [obeya.release]                # industry's alone; never in Obeya's config.json
 tag = "v0.1.0"                 # the release of tehas-obeya to run, vX.Y.Z

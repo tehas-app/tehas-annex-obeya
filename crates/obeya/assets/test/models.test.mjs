@@ -614,3 +614,13 @@ test("the release roll: one quiet line under a press of a factory that rolls, no
   const b = board(state({ releases: { ...releases, release: { minor: offer({ roll: roll("due") }), patch: auto } }, sheet: { kind: "milestones", plan: null } }), null, now);
   assert.deepEqual([b.presses.next.roll, b.presses.current.roll], ["Done. The version bump is prepared on the next pass.", "Prepared on its own 12 min ago. Approve it to release."]);
 });
+
+test("chat and ticket: Debug output is among a ticket's presses only where the setting is on (D17)", () => {
+  const view = { issue: 431, title: "Index ticket titles", text: "", stage: "stop", frozen: false, actions: [], logbook: [] };
+  const cur = { cid: "c1", n: 431, chat: C("c1", "Index", "ticket", 431), lines: [], missing: false, loading: false, found: null };
+  assert.equal(presses(state({ view, cur })).debug, false);
+  assert.equal(presses(state({ view, cur, experimental: true })).debug, true);
+  const sheet = { kind: "ticket" };
+  assert.equal(ticket(state({ view, cur, sheet }), {}, NOW).debug, false);
+  assert.equal(ticket(state({ view, cur, sheet, experimental: true }), {}, NOW).debug, true);
+});

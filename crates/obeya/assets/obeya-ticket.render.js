@@ -3,7 +3,7 @@ import { Errored, Loading, createEffect, html, isPending, latest, untrack } from
 import { usePage } from "./obeya-page.state.js";
 import { view } from "./obeya-data.render.js";
 import { viewOf } from "./obeya-answers.js";
-import { epicId, foot, frozen, head, icon, line, md, num, part as memo, press, pressing, skeleton, useModel, viewOn } from "./obeya-parts.render.js";
+import { debugPress, epicId, foot, frozen, head, icon, line, md, num, part as memo, press, pressing, skeleton, useModel, viewOn } from "./obeya-parts.render.js";
 import { PRIO, prioritize } from "./obeya-prioritize.js";
 import { DOWN } from "./obeya-text.js";
 import { model } from "./obeya-ticket.model.js";
@@ -79,8 +79,9 @@ export const mount = viewOn((props, ctx, host) => {
         x.pr ? out(x.pr, "obeya-btn", "Open the pull request") : null,
         (x.question || []).map((/** @type {any} */ q) => btn("obeya-btn obeya-primary", q.label, pressing(() => emit("act", { n: x.n, action: { kind: "answer", choice: q.choice } })), { disabled: q.sent || !!q.why, busy: q.busy, title: q.why })),
         rest(x.actions).map(act),
+        x.debug ? debugPress(x.n) : null,
       ];
-      const empty = !x.actions.length && !(x.question || []).length && !x.pr && !x.tryIt && !x.inRelease && !x.release;
+      const empty = !x.actions.length && !(x.question || []).length && !x.pr && !x.tryIt && !x.inRelease && !x.release && !x.debug;
       return [x.frozen ? frozen(x.n, x.frozen, "in its chat") : null, x.stale ? html`<p class="obeya-pending">${x.stale}</p>` : null,
         empty ? null : html`<div class="obeya-t-actions obeya-in-sheet" role="group" aria-label="Actions" ref=${fitRow}>${row}</div>`];
     })();

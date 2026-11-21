@@ -245,14 +245,22 @@
 # to the planner and its form; and the status line's stage names and the
 # factory's own words. The first view by 2625 bytes of script and 208 of
 # style, the total by 3644 and 208, the presses (acts) by 1627.
+# Raised again, for the owner to confirm, for decision D17: Debug output,
+# the last of a ticket's actions under the box and in the ticket view where
+# the installation turns it on, and its dialog with Copy, the downloads and
+# File as a GitHub ticket. The dialog is a new line, loaded on first use
+# with its own stylesheet (debug, 9298). The first view by 704 bytes of
+# script (the press, the setting in the page's state, and the page hearing
+# it), the total by 8297 and 1881, and the island chat by 66.
 library solid 123689
-page obeya 190817 59277
-total obeya 365097 105954
+page obeya 191521 59277
+total obeya 373394 107835
 lazy account 4470
 lazy acts 33687
 lazy board 46555
 lazy columns 8828
 lazy commands 5058
+lazy debug 9298
 lazy dock 9931
 lazy edit 5141
 lazy draft 5813
@@ -268,7 +276,7 @@ lazy ticket 25184
 lazy tour 16841
 island account 2926
 island board 34851
-island chat 32243
+island chat 32309
 island commands 3465
 island composer 10533
 island dock 3175

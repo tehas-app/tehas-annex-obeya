@@ -770,6 +770,26 @@ dialog.obeya-sheet.obeya-session { width: min(1100px, calc(100vw - 32px)); heigh
 dialog.obeya-session[open] { display: flex; }
 .obeya-session-log { flex: 1; min-height: 0; margin: 0 20px; padding: 14px 16px; overflow: auto; border-radius: 14px; background: #101512; color: #d8e6dc; font: 12.5px/1.55 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
 .obeya-session-log[aria-busy="true"]::before { content: "…"; color: #8fa596; }
+/* A ticket's debug output (D17): its text, its presses, and the form and the confirmation that file it. */
+dialog.obeya-sheet.obeya-debug { width: min(1100px, calc(100vw - 32px)); height: calc(100dvh - 64px); max-height: none; display: none; flex-direction: column; gap: 12px; padding-bottom: 16px; }
+dialog.obeya-debug[open] { display: flex; }
+.obeya-debug-text, .obeya-debug-body { flex: 1; min-height: 120px; margin: 0 20px; padding: 14px 16px; border: 0; border-radius: 14px; background: #101512; color: #d8e6dc; font: 12.5px/1.55 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; white-space: pre; overflow: auto; resize: none; }
+.obeya-debug-text[aria-busy="true"] { opacity: 0.6; }
+.obeya-debug-acts, .obeya-debug-form, .obeya-debug-confirm, .obeya-debug-said { margin: 0 20px; }
+.obeya-debug-acts { display: flex; flex-wrap: wrap; gap: 10px; }
+.obeya-debug-acts a[aria-disabled="true"] { pointer-events: none; opacity: 0.5; }
+.obeya-debug-form h3 { font-size: 16px; font-weight: 700; }
+.obeya-debug-form p, .obeya-debug-confirm p { margin-top: 6px; font-size: 14px; line-height: 1.6; color: var(--text-quiet); }
+.obeya-debug-field { display: block; margin-top: 12px; font-size: 13px; font-weight: 600; }
+.obeya-debug-field .obeya-hold-why { margin-top: 6px; }
+.obeya-debug-check { display: flex; align-items: center; gap: 8px; margin-top: 12px; font-size: 14px; }
+.obeya-debug-confirm { display: flex; flex-direction: column; min-height: 0; flex: 1; }
+.obeya-debug-confirm[hidden], .obeya-debug-form[hidden], .obeya-debug-acts[hidden] { display: none; }
+.obeya-debug-confirm .obeya-debug-body { margin: 10px 0 0; }
+.obeya-debug-public { font-weight: 600; color: var(--text); }
+.obeya-debug-said:empty { display: none; }
+.obeya-debug-said { font-size: 14px; }
+.obeya-debug-said[role="alert"] { color: var(--danger, #b3261e); }
 .obeya-signed-out .obeya-signed-out-mark { display: block; height: 34px; width: auto; margin-bottom: 18px; }
 .obeya-signed-out p { color: var(--text-quiet); }
 /* The epic marker */
@@ -1694,6 +1714,8 @@ function remindIfOpen(c, text) {
 // Each line has its number in its chat, which an address can name (#m-3).
 function add(node, c = current) {
   c.seq = (c.seq || 0) + 1; node.dataset.obeyaSeq = c.seq;
+  // When the line was written, for the debug output (D17).
+  node.dataset.obeyaAt = String(Date.now());
   c.inner.append(node); if (c === current) stream.scrollTop = stream.scrollHeight; return node;
 }
 // A link to a view's address. A plain click opens it in place; a click that
@@ -1738,6 +1760,8 @@ function bot(html, c = current) {
   m.append(body);
   addCopy(m);
   row.append(face("obeya-face"), m);
+  // What the helper was given of the ticket at this turn (D17).
+  if (DEBUG && c && c.topic && !c.topic.epic && TICKETS[c.topic.n]) row.dataset.obeyaGiven = JSON.stringify({ says: SAYS_NOW[TICKETS[c.topic.n][1]] || "" });
   return add(row, c);
 }
 function me(text, c = current) { return meRich(text, null, c); }
@@ -1999,6 +2023,173 @@ function openSession(n) {
     state.textContent = "Live: the work goes on while you read.";
   }, LAG.short);
 }
+// A ticket's debug output (D17), where the installation turns it on
+// (?sample=debug; ?sample=debug-nofile for someone who may not file it):
+// the ticket's flow and the person's own chat about it, oldest first, each
+// line with its UTC time to the second and who, verbatim and masked. The
+// built Obeya's server builds the same text from industry's flow and its
+// own record of the person's chats.
+const DEBUG_SAMPLE = new URLSearchParams(location.search).get("sample");
+const DEBUG = DEBUG_SAMPLE === "debug" || DEBUG_SAMPLE === "debug-nofile"
+  ? { can: DEBUG_SAMPLE === "debug", repo: "tehas-app/tehas-obeya", private: true } : null;
+const FACTORY_NAME = "acme-web";
+// Another person's chat about #431, which the output never reads (rule 3).
+const OTHER_CHAT = { login: "bobby", n: 431, said: "Bobby's own question about the check that paused #431" };
+const isoAt = (ms) => new Date(Math.floor(ms / 1000) * 1000).toISOString().replace(".000Z", "Z");
+// The same rules as the server's mask: known token shapes, a value named as
+// a secret, what follows Bearer.
+const maskSecrets = (s) => String(s)
+  .replace(/\b(?:github_pat_|ghp_|gho_|ghu_|ghs_|ghr_|glpat-|sk-|AKIA)[A-Za-z0-9_-]{16,}/g, "[hidden]")
+  .replace(/\b([A-Za-z0-9_.-]*(?:token|password|passwd|secret|key|apikey|credentials?))(\s*[=:]\s*)(["']?)[^\s"',;&]+/gi, "$1$2$3[hidden]")
+  .replace(/\b(Bearer )[A-Za-z0-9._~+/-]{8,}/gi, "$1[hidden]");
+function maskAll(v) {
+  if (typeof v === "string") return maskSecrets(v);
+  if (Array.isArray(v)) return v.map(maskAll);
+  if (v && typeof v === "object") return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, maskAll(x)]));
+  return v;
+}
+// The ticket's flow, as industry's debug route gives it for the sample.
+function debugFlow(n, c) {
+  const t = ticketOf(c), now = Date.now(), st = TICKETS[n] ? TICKETS[n][1] : "queue";
+  const ev = [{ at: isoAt(now - 40 * HOUR), who: t.by, kind: "label", action: "added", label: "tehas:ready" }];
+  t.comments.forEach(([who, kind, h, words], k) => ev.push({ at: isoAt(now - h * HOUR), who, kind: "comment", id: "c" + k, url: REPO + n + "#c" + k, body: words, by_bot: kind === "factory" }));
+  if (st === "plan" || st === "build") {
+    const what = st === "plan" ? "plan" : "work", started = isoAt(now - HOUR);
+    ev.push({ at: started, who: null, kind: "factory", from: "factory_sessions", plan_line: { id: what + "-" + n + "-1", issue: n, kind: what, turn: 1, startedAt: started }, turn: 1, started, ended: null, input: null });
+  }
+  ev.push({ at: isoAt(now), who: null, kind: "state_now", state: SAYS_NOW[st] || "" });
+  return ev.sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0)).map((e) => ({ ...e, source: "industry" }));
+}
+// The person's own chat about the ticket, from its lines.
+function debugOwn(c) {
+  const name = c.bot + "#" + c.cid, out = [];
+  let last = null;
+  for (const node of c.inner.children) {
+    const at = isoAt(+(node.dataset.obeyaAt || Date.now()));
+    const text = (node.querySelector(".obeya-md") || node).textContent.trim();
+    if (node.matches(".obeya-msg.obeya-me")) out.push({ at, who: LOGIN, kind: "message", chat: name, text, source: "obeya" });
+    else if (node.matches(".obeya-say.obeya-bot")) {
+      if (node.dataset.obeyaGiven) out.push({ at, who: "Obeya", kind: "given", chat: name, n: c.topic.n, state: JSON.parse(node.dataset.obeyaGiven), source: "obeya" });
+      last = { at, who: c.bot, kind: "reply", chat: name, text, source: "obeya" };
+      out.push(last);
+    } else if (node.matches(".obeya-choices") && last) {
+      last.offered = [...node.querySelectorAll("button")].map((b) => b.textContent);
+      const ch = node.querySelector(".obeya-chosen");
+      last.chosen = ch ? ch.textContent : null;
+    } else if (node.matches(".obeya-note")) out.push({ at, who: "Obeya", kind: "note", chat: name, text: node.textContent, source: "obeya" });
+  }
+  return out;
+}
+const plainOf = (v) => (typeof v === "string" ? v : v == null ? "none" : JSON.stringify(v));
+const below = (t) => t.split("\n").map((l) => (l ? "    " + l : "")).join("\n");
+function debugLine(e) {
+  const chat = e.chat ? " in " + e.chat : "", more = [];
+  let head = e.at + " " + (e.who || "factory") + " ";
+  if (e.kind === "label") head += "label " + e.action + " " + e.label;
+  else if (e.kind === "state_now") head += "state now " + e.state;
+  else if (e.kind === "comment") { head += "comment " + e.id + (e.by_bot ? " (bot)" : "") + " " + e.url; more.push(e.body); }
+  else if (e.kind === "factory") { head += "factory turn " + e.turn + " (" + e.from + "), started " + plainOf(e.started) + ", ended " + plainOf(e.ended); more.push("plan line: " + JSON.stringify(e.plan_line)); }
+  else if (e.kind === "message") { head += "message" + chat; more.push(e.text); }
+  else if (e.kind === "reply") { head += "reply" + chat; more.push(e.text); if (e.offered) { more.push("offered: " + e.offered.join(" / ")); more.push("chosen: " + plainOf(e.chosen)); } }
+  else if (e.kind === "note") { head += "note" + chat; more.push(e.text); }
+  else if (e.kind === "given") { head += "given to the helper" + chat + ", about #" + e.n; more.push(JSON.stringify(e.state)); }
+  const body = more.filter((m) => m).map(below);
+  return body.length ? head + "\n" + body.join("\n") : head;
+}
+function debugOutput(n, c) {
+  const events = maskAll([...debugFlow(n, c), ...debugOwn(c)]).sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0));
+  const own = events.filter((e) => e.source === "obeya"), title = "Debug output of " + FACTORY_NAME + " #" + n;
+  const pre = (chat) => ["Read at " + isoAt(Date.now()) + ". Times are UTC.", "The ticket's flow is industry's record of #" + n + ", from " + events[0].at + ".",
+    !chat ? "Your chat log is left out." : own.length ? "Your chat log is Obeya's record of your own chats about #" + n + ", from " + own[0].at + "." : "Obeya keeps no chat of yours about #" + n + "."];
+  const text = (chat) => title + "\n" + pre(chat).join("\n") + "\n\n" + events.filter((e) => chat || e.source !== "obeya").map(debugLine).join("\n") + "\n";
+  const body = events.map(debugLine).join("\n");
+  const fence = "`".repeat(Math.max(3, ...(body.match(/`+/g) || []).map((r) => r.length + 1)));
+  return { title, text: text(true), flow: text(false), markdown: "# " + title + "\n\n" + pre(true).join("\n\n") + "\n\n" + fence + "text\n" + body + "\n" + fence + "\n",
+    jsonl: events.map((e) => JSON.stringify(e) + "\n").join(""), report: DEBUG && DEBUG.can ? DEBUG : { can: false } };
+}
+function debugLink(cls, label, name, type) {
+  const a = el("a", "obeya-btn " + cls, label); a.download = name; a.dataset.type = type; a.setAttribute("aria-disabled", "true");
+  return a;
+}
+function labelled(label, field) { const l = el("label", "obeya-debug-field"); l.append(el("span", null, label), field); return l; }
+let filedSeq = 900;
+function openDebug(n, c) {
+  const dlg = el("dialog", "obeya-sheet obeya-wide obeya-debug");
+  dlg.setAttribute("aria-labelledby", "obeya-debug-title");
+  const head = el("div", "obeya-sheet-head"), hd = el("div"), h2 = el("h2", null, "Debug output of #" + n);
+  h2.id = "obeya-debug-title";
+  const state = el("div", "obeya-sheet-meta", "Reading the record…"); state.setAttribute("role", "status");
+  hd.append(h2, state);
+  const close = el("button", "obeya-close", "×"); close.type = "button"; close.setAttribute("aria-label", "Close");
+  close.addEventListener("click", () => dlg.close());
+  head.append(hd, close);
+  const text = el("textarea", "obeya-debug-text"); text.readOnly = true;
+  text.setAttribute("aria-label", "Debug output of #" + n); text.setAttribute("aria-busy", "true");
+  const cp = el("button", "obeya-btn obeya-primary obeya-debug-copy", "Copy"); cp.type = "button"; cp.disabled = true;
+  cp.addEventListener("click", async () => { const ok = await copyText(text.value); cp.textContent = ok ? "Copied" : "Copy failed"; setTimeout(() => { cp.textContent = "Copy"; }, 1500); });
+  const md = debugLink("obeya-debug-md", "Download Markdown", FACTORY_NAME + "-" + n + "-debug.md", "text/markdown");
+  const jl = debugLink("obeya-debug-jsonl", "Download JSON Lines", FACTORY_NAME + "-" + n + "-debug.jsonl", "application/jsonl");
+  const fileBtn = el("button", "obeya-btn obeya-debug-file", "File as a GitHub ticket"); fileBtn.type = "button"; fileBtn.hidden = true;
+  const acts = el("div", "obeya-debug-acts"); acts.append(cp, md, jl, fileBtn);
+  const form = el("form", "obeya-debug-form"); form.hidden = true;
+  const where = el("p", "obeya-debug-where");
+  const title = el("input", "obeya-hold-why"); Object.assign(title, { name: "title", required: true, maxLength: 200 });
+  const expected = el("textarea", "obeya-hold-why"); Object.assign(expected, { name: "expected", required: true, maxLength: 4000, rows: 3 });
+  const instead = el("textarea", "obeya-hold-why"); Object.assign(instead, { name: "instead", maxLength: 4000, rows: 3 });
+  const chat = el("input"); Object.assign(chat, { type: "checkbox", name: "chat", checked: true });
+  const check = el("label", "obeya-debug-check"); check.append(chat, " Include my chat log");
+  const formFoot = el("div", "obeya-confirm-foot");
+  const keep = el("button", "obeya-btn", "Keep it"); keep.type = "button";
+  keep.addEventListener("click", () => { form.hidden = true; acts.hidden = false; });
+  const next = el("button", "obeya-btn obeya-primary", "Go on"); next.type = "submit";
+  formFoot.append(keep, next);
+  form.append(el("h3", null, "File as a GitHub ticket"), where, labelled("Title", title), labelled("What did you expect to happen?", expected), labelled("What happened instead?", instead), check, formFoot);
+  const confirm = el("section", "obeya-debug-confirm"); confirm.hidden = true; confirm.setAttribute("aria-label", "Before it is filed");
+  const shown = el("p", "obeya-debug-public"), withChat = el("p", "obeya-debug-chat");
+  const body = el("textarea", "obeya-debug-body"); body.readOnly = true; body.setAttribute("aria-label", "The output that is filed");
+  const back = el("button", "obeya-btn", "Go back"); back.type = "button";
+  back.addEventListener("click", () => { confirm.hidden = true; form.hidden = false; });
+  const go = el("button", "obeya-btn obeya-primary obeya-debug-go", "File it"); go.type = "button";
+  const confirmFoot = el("div", "obeya-confirm-foot"); confirmFoot.append(back, go);
+  confirm.append(shown, withChat, body, confirmFoot);
+  const said = el("p", "obeya-debug-said"); said.setAttribute("role", "status");
+  dlg.append(head, text, acts, form, confirm, said);
+  document.body.append(dlg);
+  dlg.addEventListener("click", (e) => { if (e.target === dlg) dlg.close(); });
+  dlg.addEventListener("close", () => dlg.remove());
+  let out = null;
+  fileBtn.addEventListener("click", () => { acts.hidden = true; said.textContent = ""; form.hidden = false; title.focus(); });
+  form.addEventListener("submit", (e) => {
+    e.preventDefault();
+    if (!title.value.trim() || !expected.value.trim()) return;
+    shown.textContent = out.report.repo + (out.report.private ? " is private: only people with access to it can read the issue." : " is public: anyone can read the issue.");
+    withChat.textContent = chat.checked ? "Your chat log goes in with the ticket's flow." : "Your chat log is left out: only the ticket's flow goes in.";
+    body.value = chat.checked ? out.text : out.flow;
+    form.hidden = true; confirm.hidden = false; go.focus();
+  });
+  go.addEventListener("click", () => {
+    said.setAttribute("role", "status"); said.textContent = "Filing…";
+    busyThen(go, null, LAG.mid, () => {
+      const number = ++filedSeq, link = el("a", "obeya-debug-link", "Open issue #" + number);
+      link.href = "https://example.com/" + out.report.repo + "/issues/" + number; link.target = "_blank"; link.rel = "noopener noreferrer";
+      confirm.hidden = true; acts.hidden = false; fileBtn.hidden = true;
+      said.replaceChildren("Filed in " + out.report.repo + ". ", link);
+    });
+  });
+  dlg.showModal();
+  setTimeout(() => {
+    out = debugOutput(n, c);
+    text.removeAttribute("aria-busy"); text.value = out.text;
+    state.textContent = "As it was read, oldest first. Only your own chats are in it.";
+    cp.disabled = false;
+    for (const [link, data] of [[md, out.markdown], [jl, out.jsonl]]) { link.href = "data:" + link.dataset.type + ";charset=utf-8," + encodeURIComponent(data); link.removeAttribute("aria-disabled"); }
+    if (out.report.can) {
+      title.value = out.title;
+      where.textContent = "It is filed in " + out.report.repo + " as you, with what you say first and the output below it.";
+      fileBtn.hidden = false;
+    }
+  }, LAG.short);
+}
 function chatExtras(n) {
   const row = el("div", "obeya-t-actions");
   if (isFrozen(n)) row.append(frozenBand(n));
@@ -2196,6 +2387,12 @@ function ticketActions(n, c, row, inSheet) {
   } else if (st === "ask") press("Answer the question", () => { const a = ABOUT[n]; if (a) { bot(a[0], c); choices(a[1].filter(([, k]) => k != null).map(([l]) => [l, (l2) => done("answered " + l2, "plan")]), true, c); } }, true);
   if (st === "approve") press("Approve", () => done("Approve", "queue"), true);
   if (st === "stop") press("Try again", () => done("Try again", "build"), true);
+  // The ticket's debug output, last, only where the setting is on (D17).
+  if (DEBUG) {
+    const db = el("button", "obeya-btn obeya-debug-btn", "Debug output"); db.type = "button";
+    db.addEventListener("click", () => openDebug(n, c));
+    row.append(db);
+  }
   return inSheet ? null : ships;
 }
 // Hold asks why first: the reason goes on the ticket.

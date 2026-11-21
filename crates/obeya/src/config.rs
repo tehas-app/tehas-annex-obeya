@@ -34,6 +34,11 @@ pub struct Obeya {
     pub attachments: bool,
     #[serde(default)]
     pub memory: MemoryKind,
+    /// Obeya's experimental parts, off by default: today a ticket's debug
+    /// output and filing it as an issue (D17). Anything but a JSON boolean
+    /// is refused with the rest of the file.
+    #[serde(default)]
+    pub experimental: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

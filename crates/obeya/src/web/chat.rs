@@ -8,6 +8,7 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 use std::time::Duration;
 
+use http_body_util::BodyExt as _;
 use hyper::{Response, StatusCode};
 use serde_json::{Value, json};
 
@@ -514,6 +515,48 @@ pub(super) fn with_stage(app: &App, factory: &str, n: u64, view: &Value) -> Valu
 /// route, in a task of its own so a closed page cannot cut it short. The
 /// sentence said, and the ticket's view after it.
 pub(super) async fn press(
+    app: &Arc<App>,
+    who: &Who,
+    factory: &str,
+    n: u64,
+    act: &Value,
+    here: Option<&str>,
+) -> Result<(String, Value), Response<Out>> {
+    let r = press_sent(app, who, factory, n, act, here).await;
+    if !app.experimental() {
+        return r;
+    }
+    // The press as sent and what came of it, for the debug output (D17).
+    let (answer, back) = match r {
+        Ok(ok) => (json!({"answer": "accepted"}), Ok(ok)),
+        Err(refused) => {
+            let (parts, body) = refused.into_parts();
+            let bytes = body
+                .collect()
+                .await
+                .map(|b| b.to_bytes())
+                .unwrap_or_default();
+            let said = serde_json::from_slice::<Value>(&bytes).unwrap_or_default();
+            (
+                json!({"answer": format!("refused ({})", parts.status.as_u16()), "refused": said["error"]}),
+                Err(Response::from_parts(parts, super::body(bytes))),
+            )
+        }
+    };
+    if let Ok(p) = app.stores.person(&who.login) {
+        let about = p.chat_about(factory, n).ok().flatten().map(|c| c.cid);
+        if let Some(cid) = here.map(str::to_owned).or(about) {
+            let mut data = json!({"n": n, "press": act});
+            if let (Some(d), Value::Object(a)) = (data.as_object_mut(), answer) {
+                d.extend(a);
+            }
+            let _ = p.record(&cid, app.now(), "sent", &data);
+        }
+    }
+    back
+}
+
+async fn press_sent(
     app: &Arc<App>,
     who: &Who,
     factory: &str,

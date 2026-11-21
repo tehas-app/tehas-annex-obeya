@@ -69,7 +69,8 @@ pub fn recover(stores: &crate::store::Stores, now: i64) -> Result<usize, String>
     Ok(n)
 }
 
-/// The words the model is first given.
+/// The words the model is first given, and the ticket as data in them,
+/// which the debug output keeps for each turn (D17).
 fn system(
     app: &App,
     login: &str,
@@ -77,7 +78,8 @@ fn system(
     chat: &crate::store::Chat,
     view: Option<&Value>,
     shaping: &decide::Shaping,
-) -> String {
+) -> (String, Option<Value>) {
+    let mut given = None;
     let base = if chat.kind == "wizard" {
         SYSTEM_WIZARD
     } else {
@@ -160,6 +162,7 @@ fn system(
             brief["untrusted"] = json!(true);
             if let Some(b) = crate::turn::fit(&brief, 8000) {
                 out.push_str(&format!("The ticket now, as data: {b}\n"));
+                given = Some(b);
             }
         }
     }
@@ -185,7 +188,7 @@ fn system(
             out.push('\n');
         }
     }
-    out
+    (out, given)
 }
 
 /// `value` in at most `room` bytes of JSON, its long texts cut, or None.
@@ -284,9 +287,23 @@ pub async fn run(app: Arc<App>, login: String, factory: String, cid: String, mod
         }
     };
     let (view, mut shaping) = tokio::join!(view, shaping(&app, session.as_deref(), &factory));
-    let mut messages = vec![
-        json!({"role": "system", "content": system(&app, &login, &factory, &chat, view.as_ref(), &shaping)}),
-    ];
+    let (prompt, given) = system(&app, &login, &factory, &chat, view.as_ref(), &shaping);
+    // What the helper was given of the ticket at this turn, kept only while
+    // the debug output is on (D17), so a reply can be read with what it saw.
+    if app.experimental()
+        && let Some(n) = chat.ticket
+    {
+        let row = app.ticket(&factory, n).map(|t| json!(t));
+        let state = given
+            .unwrap_or_else(|| json!({"unread": "The ticket could not be read for this turn."}));
+        let _ = p.record(
+            &cid,
+            app.now(),
+            "given",
+            &json!({"n": n, "row": row, "state": state}),
+        );
+    }
+    let mut messages = vec![json!({"role": "system", "content": prompt})];
     let lines = p.lines(&cid).unwrap_or_default();
     // A chat once shaped stays shaped: its earlier lines and its draft may
     // hold a plugin's words, whatever this turn's skills read.

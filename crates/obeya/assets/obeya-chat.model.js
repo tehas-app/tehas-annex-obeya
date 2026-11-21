@@ -65,6 +65,8 @@ export function presses(s) {
     inRelease: !!(t && t.release),
     ships: t && t.epic && t.release ? { epic: t.epic, in: minor((((s.releases || {}).slots || []).find((/** @type {any} */ x) => x.slot === t.release) || {}).title || t.release) } : null,
     releases: releaseChoices(s), moving: !!s.busy["move:" + n],
+    // The ticket's debug output, only where the setting is on (D17).
+    debug: !!s.experimental,
   };
 }
 

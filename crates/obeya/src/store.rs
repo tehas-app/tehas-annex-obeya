@@ -49,18 +49,21 @@ CREATE TABLE IF NOT EXISTS files (id TEXT PRIMARY KEY, cid TEXT NOT NULL REFEREN
   name TEXT NOT NULL, kind TEXT NOT NULL, size INTEGER NOT NULL, at INTEGER NOT NULL);
 ";
 
+/// One record of a chat's debug output (D17): when (ms), its kind, its data.
+pub type Record = (i64, String, Value);
+
 /// The schema version of the shared file and of each person's file, kept
 /// in SQLite's `user_version`. A file at a higher version was written by a
 /// newer Obeya, and this one refuses it rather than guess at it.
 pub const SHARED_VERSION: i64 = 1;
-pub const PERSON_VERSION: i64 = 2;
+pub const PERSON_VERSION: i64 = 3;
 
 /// One step forward: from version `i` to `i + 1` is `steps[i]`.
 type Step = fn(&rusqlite::Transaction) -> rusqlite::Result<()>;
 
 const SHARED_STEPS: [Step; 1] = [|tx| tx.execute_batch(SHARED_SCHEMA)];
 
-const PERSON_STEPS: [Step; 2] = [
+const PERSON_STEPS: [Step; 3] = [
     |tx| {
         tx.execute_batch(PERSON_SCHEMA)?;
         // Files from before the version was kept may lack it.
@@ -69,6 +72,17 @@ const PERSON_STEPS: [Step; 2] = [
     // When the tour was offered: once, on the person's first sign-in, in
     // any factory. One row at most.
     |tx| tx.execute_batch("CREATE TABLE IF NOT EXISTS toured (at INTEGER NOT NULL);"),
+    // What a chat's debug output needs beyond its lines (D17), kept only
+    // while `[obeya] experimental` is on: the ticket as the helper was given
+    // it at each turn, and each press sent with its answer. A chat's rows go
+    // with it.
+    |tx| {
+        tx.execute_batch(
+            "CREATE TABLE IF NOT EXISTS records (cid TEXT NOT NULL REFERENCES chats (cid) ON DELETE CASCADE,
+               at INTEGER NOT NULL, kind TEXT NOT NULL, data TEXT NOT NULL);
+             CREATE INDEX IF NOT EXISTS records_cid ON records (cid, at);",
+        )
+    },
 ];
 
 /// Why the stores could not be opened.
@@ -1039,8 +1053,8 @@ impl Person {
                 recent: n(count("SELECT COUNT(*) FROM recent")?),
             };
             tx.execute_batch(
-                "DELETE FROM lines; DELETE FROM files; DELETE FROM chats; DELETE FROM memory;
-                 DELETE FROM recent;",
+                "DELETE FROM records; DELETE FROM lines; DELETE FROM files; DELETE FROM chats;
+                 DELETE FROM memory; DELETE FROM recent;",
             )?;
             tx.commit()?;
             Ok(out)
@@ -1051,6 +1065,35 @@ impl Person {
         })?;
         let _ = std::fs::remove_dir_all(&self.files);
         Ok(out)
+    }
+
+    /// Keeps one record of chat `cid` for its debug output (D17): `kind`
+    /// "given" or "sent", at `at` ms.
+    pub fn record(&self, cid: &str, at: i64, kind: &str, data: &Value) -> Result<(), String> {
+        self.with(|db| {
+            db.execute(
+                "INSERT INTO records (cid, at, kind, data) VALUES (?1, ?2, ?3, ?4)",
+                params![cid, at, kind, data.to_string()],
+            )
+            .map(drop)
+        })
+    }
+
+    /// The records of chat `cid`, oldest first.
+    pub fn records(&self, cid: &str) -> Result<Vec<Record>, String> {
+        self.with(|db| {
+            let mut s =
+                db.prepare("SELECT at, kind, data FROM records WHERE cid = ?1 ORDER BY at, rowid")?;
+            let rows = s.query_map([cid], |r| {
+                let data: String = r.get(2)?;
+                Ok((
+                    r.get(0)?,
+                    r.get(1)?,
+                    serde_json::from_str(&data).unwrap_or(Value::Null),
+                ))
+            })?;
+            rows.collect()
+        })
     }
 
     pub fn anchors(&self, factory: &str) -> Result<(bool, bool), String> {

@@ -241,6 +241,7 @@ pub fn site() -> Site {
         landing: "http://industry.example.org".to_owned(),
         version: "0.36.1".to_owned(),
         attachments: true,
+        experimental: false,
         limits: Limits::default(),
         factories: [
             (

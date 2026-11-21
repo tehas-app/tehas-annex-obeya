@@ -26,7 +26,10 @@
 //                       interview" shapes every turn; with "blueprint", of
 //                       #443's drafted blueprint whose question waits, and
 //                       with "blueprint-stale", the same with a reply to the
-//                       planner sent long ago and not acted on yet (D16)
+//                       planner sent long ago and not acted on yet (D16);
+//                       with "debug", of an installation whose debug output
+//                       is on, and with "debug-nofile", the same for a
+//                       person who may not file it as an issue (D17)
 //   p.reload()          reload the page at its address, once it is drawn
 //   p.back(), p.forward() the browser's buttons
 //
@@ -1823,4 +1826,135 @@ scenario("the turn the person's own reply started is said to be theirs", async (
   const said = answerText(await p.reply(ask));
   check("it says the person's answer started the turn (" + said + ")", said.startsWith("Your answer started a new turn of the blueprint; it ends when that turn ends."));
   check("and puts it on no maintainer", !/maintainer/i.test(said));
+});
+
+// ---- A ticket's debug output (D17) ----
+// Where the installation turns it on, a ticket's actions end with Debug
+// output: the ticket's flow and the person's own chats about it, as plain
+// text, to copy, download, and file as an issue for someone who may.
+
+const STAMP = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ \S/;
+
+/** Opens #431's chat, says `words`, opens Debug output, and resolves with the dialog once its text is read. */
+async function openDebugOf(p, sample, words) {
+  await p.goto("/t/431", sample);
+  await p.find(".obeya-say.obeya-bot .obeya-msg", "#431");
+  if (words) { await p.say(words); await p.reply(words); }
+  await p.press("#obeya-presses .obeya-btn", "Debug output");
+  const dlg = await p.until(() => { const d = p.d.querySelector("dialog.obeya-debug"); return d && d.open ? d : null; });
+  await p.until(() => dlg && dlg.querySelector(".obeya-debug-text").value);
+  return dlg;
+}
+
+scenario("the debug output is not there while the setting is off", async (p, check) => {
+  await p.goto("/t/431");
+  await p.find(".obeya-say.obeya-bot .obeya-msg", "#431");
+  await p.find("#obeya-presses .obeya-btn", "Try again");
+  check("the chat's actions have no Debug output", !p.d.querySelector("#obeya-presses .obeya-debug-btn"));
+  await p.press(".obeya-topic-open");
+  await p.until(() => p.d.querySelector("#obeya-sheet .obeya-sheet-pin .obeya-btn"));
+  check("nor do the ticket view's", !p.d.querySelector("#obeya-sheet .obeya-debug-btn"));
+  p.d.querySelector("#obeya-sheet .obeya-close")?.click();
+  await p.until(() => !p.d.getElementById("obeya-sheet").open);
+});
+
+scenario("Debug output shows the ticket's flow and the person's chat as text, to copy and download", async (p, check) => {
+  const key = "sk-" + "x".repeat(40), words = "Is #431 stuck? The model key I use is " + key;
+  const dlg = await openDebugOf(p, "debug", words);
+  const area = dlg.querySelector(".obeya-debug-text"), text = area.value, lines = text.split("\n");
+  check("it is plain text in a read-only text area", area.tagName === "TEXTAREA" && area.readOnly);
+  check("it names the ticket first", lines[0] === "Debug output of acme-web #431");
+  check("and says when it was read and where each record begins", /^Read at \d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ\. Times are UTC\.$/.test(lines[1])
+    && /The ticket's flow is industry's record of #431, from /.test(text));
+  const events = lines.slice(2).filter((l) => l && !l.startsWith("    ") && !/^(The ticket's|Your chat|Obeya keeps|Not read)/.test(l));
+  check("every event has its UTC time to the second and who (" + events.find((l) => !STAMP.test(l)) + ")", events.length > 3 && events.every((l) => STAMP.test(l)));
+  const at = events.map((l) => l.slice(0, 20));
+  check("oldest first", at.every((t, i) => i === 0 || at[i - 1] <= t));
+  check("the ticket's flow is in it: a label and the factory's comments", /^\S+ \S+ label added tehas:ready$/m.test(text) && / tehas comment \S+ \(bot\) /.test(text));
+  check("the person's message is in it, whole", new RegExp("Z alice message in \\S+#\\S+\\n    Is #431 stuck\\? The model key I use is \\[hidden\\]").test(text));
+  check("a key never is", !text.includes(key));
+  check("the helper's reply and the ticket it was given at that turn", / reply in \S+#\S+\n/.test(text) && / Obeya given to the helper in \S+#\S+, about #431\n    \{/.test(text));
+  await p.press("dialog.obeya-debug .obeya-debug-copy", "Copy");
+  check("Copy copies the whole text", await p.until(() => p.copied[p.copied.length - 1] === text));
+  const md = dlg.querySelector("a.obeya-debug-md"), jl = dlg.querySelector("a.obeya-debug-jsonl");
+  check("it downloads as Markdown", !!md && md.download.endsWith(".md") && md.href.startsWith("data:text/markdown")
+    && decodeURIComponent(md.href.split(",").slice(1).join(",")).startsWith("# Debug output of acme-web #431\n"));
+  const rows = jl ? decodeURIComponent(jl.href.split(",").slice(1).join(",")).trim().split("\n") : [];
+  const parsed = rows.map((r) => { try { return JSON.parse(r); } catch (_) { return null; } });
+  check("and as JSON Lines, one event a line", !!jl && jl.download.endsWith(".jsonl") && parsed.length === events.length
+    && parsed.every((e) => e && STAMP.test(e.at + " x") && "who" in e && e.kind) && !rows.join("").includes(key));
+  dlg.querySelector(".obeya-close").click();
+  check("it closes", await p.until(() => !p.d.querySelector("dialog.obeya-debug")));
+  await p.press(".obeya-topic-open");
+  const there = await p.find("#obeya-sheet .obeya-btn", "Debug output");
+  check("the ticket view has Debug output too", !!there && there.classList.contains("obeya-debug-btn"));
+  p.d.querySelector("#obeya-sheet .obeya-close")?.click();
+  await p.until(() => !p.d.getElementById("obeya-sheet").open);
+});
+
+scenario("the debug output holds the viewer's own chat log only", async (p, check) => {
+  const dlg = await openDebugOf(p, "debug", "Why did the check take so long?");
+  const text = dlg.querySelector(".obeya-debug-text").value;
+  check("it says the chat log is the person's own", text.includes("Your chat log is Obeya's record of your own chats about #431, from "));
+  check("their own words are in it", text.includes("alice message in ") && text.includes("Why did the check take so long?"));
+  check("another person's chat about the same ticket never is", !/bobby/i.test(text) && !text.includes("Bobby's own question"));
+});
+
+scenario("File as a GitHub ticket shows only to someone who may file it", async (p, check) => {
+  const dlg = await openDebugOf(p, "debug-nofile");
+  const file = dlg.querySelector(".obeya-debug-file"), copy = dlg.querySelector(".obeya-debug-copy");
+  check("it is not shown at all", !!file && file.hidden);
+  check("Copy still is, and works", !!copy && !copy.hidden && !copy.disabled);
+});
+
+/** Opens the filing form of a debug output already open, and resolves with its parts. */
+async function fileForm(p, dlg) {
+  await p.press("dialog.obeya-debug .obeya-debug-file", "File as a GitHub ticket");
+  const form = await p.until(() => { const f = dlg.querySelector("form.obeya-debug-form"); return f && !f.hidden ? f : null; });
+  const go = [...form.querySelectorAll("button[type=submit]")][0];
+  return { form, go, title: form.querySelector("input[name=title]"), expected: form.querySelector("textarea[name=expected]"),
+    instead: form.querySelector("textarea[name=instead]"), chat: form.querySelector("input[name=chat]") };
+}
+
+scenario("filing the debug output asks what was expected, says where it goes, and links the issue", async (p, check) => {
+  const dlg = await openDebugOf(p, "debug", "Can it go on?");
+  const text = dlg.querySelector(".obeya-debug-text").value;
+  const f = await fileForm(p, dlg);
+  check("the title is editable, Debug output of the factory and the ticket", !!f.title && !f.title.readOnly && f.title.value === "Debug output of acme-web #431");
+  check("what was expected is asked, and needed", !!f.expected && f.expected.required && f.expected.closest("label").textContent.includes("What did you expect to happen?"));
+  check("what happened instead is asked, and not needed", !!f.instead && !f.instead.required && f.instead.closest("label").textContent.includes("What happened instead?"));
+  check("the chat log is in by default", !!f.chat && f.chat.type === "checkbox" && f.chat.checked && f.chat.closest("label").textContent.includes("Include my chat log"));
+  check("it always files in tehas-app/tehas-obeya, with no picker", f.form.textContent.includes("tehas-app/tehas-obeya") && !f.form.querySelector("select"));
+  const confirm = dlg.querySelector(".obeya-debug-confirm");
+  f.go.click();
+  check("without what was expected it goes no further", f.form.hidden === false && confirm.hidden);
+  f.expected.value = "It goes on after the check";
+  f.title.value = "The check that paused #431";
+  f.go.click();
+  check("then it asks first, saying the repository is private", await p.until(() => !confirm.hidden)
+    && confirm.querySelector(".obeya-debug-public").textContent === "tehas-app/tehas-obeya is private: only people with access to it can read the issue.");
+  check("and that the chat log goes in", confirm.querySelector(".obeya-debug-chat").textContent === "Your chat log goes in with the ticket's flow."
+    && confirm.querySelector(".obeya-debug-body").value === text);
+  const go = await p.press("dialog.obeya-debug .obeya-debug-go", "File it");
+  check("filing, the press is busy", go.getAttribute("aria-busy") === "true" && go.disabled);
+  const link = await p.until(() => dlg.querySelector(".obeya-debug-said a.obeya-debug-link"));
+  check("then the issue's link shows", !!link && link.textContent === "Open issue #901" && /\/tehas-app\/tehas-obeya\/issues\/901$/.test(link.href)
+    && dlg.querySelector(".obeya-debug-said").textContent.startsWith("Filed in tehas-app/tehas-obeya."));
+});
+
+scenario("the chat log can be left out of what is filed", async (p, check) => {
+  const words = "Please look at the paused check";
+  const dlg = await openDebugOf(p, "debug", words);
+  const f = await fileForm(p, dlg);
+  f.expected.value = "It goes on";
+  f.chat.checked = false;
+  f.go.click();
+  const confirm = dlg.querySelector(".obeya-debug-confirm");
+  check("the confirmation says the chat log is left out", await p.until(() => !confirm.hidden)
+    && confirm.querySelector(".obeya-debug-chat").textContent === "Your chat log is left out: only the ticket's flow goes in.");
+  const body = confirm.querySelector(".obeya-debug-body").value;
+  check("what is filed is the ticket's flow, without the person's lines", body.includes("Your chat log is left out.") && / tehas comment /.test(body)
+    && !body.includes(words) && !/ message in | reply in | given to the helper /.test(body));
+  await p.press("dialog.obeya-debug .obeya-debug-go", "File it");
+  check("and it is filed", !!await p.until(() => dlg.querySelector(".obeya-debug-said a.obeya-debug-link")));
 });

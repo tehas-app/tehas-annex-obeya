@@ -16,7 +16,7 @@
  * @typedef {{ cid: string | null, n: number | null, chat: Chat | null, lines: Line[], missing: boolean,
  *   loading: boolean, found: number | null, ref?: import("./obeya-route.js").ChatRef }} Open
  * @typedef {{
- *   login: string, factory: string, base: string, version: string, attachments: boolean, canFile: boolean,
+ *   login: string, factory: string, base: string, version: string, attachments: boolean, canFile: boolean, experimental?: boolean,
  *   phase: string, error: string, skew: number,
  *   chats: Chat[], pins: string[], anchors: { tasks: boolean, milestones: boolean }, toured: boolean,
  *   recent: { n: number, at: number }[], needs: any[], commands: any[],
