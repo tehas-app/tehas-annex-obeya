@@ -25,7 +25,8 @@ several factories, `tehas-app/tehas-industry`). Start a session with
    person. It pushes views to a factory's dashboard only through industry's
    host bridge. If something is needed from tehas or industry, propose it
    in that repository. See `docs/architecture.md`.
-3. **Private by default.** Chats are one-to-one, each person's own. Search
+3. **Private by default.** Chats are one-to-one, each person's own; rooms
+   are the one shared kind, and draw on no one's own chats or memory. Search
    and the helpers draw only on the person's own chats and memory and the
    factory's tickets, and never quote or hint at another person's. Nothing
    personal goes into the host bridge, which is public. Removing a chat or

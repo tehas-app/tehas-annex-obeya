@@ -117,7 +117,29 @@ body { display: grid; grid-template-rows: auto auto minmax(0, 1fr) auto; }
 
 /* The page */
 .obeya-page { position: relative; display: grid; grid-template-columns: var(--side-w, 300px) minmax(0, 1fr); min-height: 0; }
-.obeya-side { overflow: auto; padding: 24px 8px 32px 20px; }
+.obeya-side { overflow: auto; padding: 24px 8px 32px 20px; display: flex; flex-direction: column; }
+/* Rooms, pinned at the foot of the column; the list opens upward. */
+.obeya-rooms { position: sticky; bottom: -32px; margin: auto 0 -32px; padding: 10px 0 16px; background: var(--field); box-shadow: 0 -1px 0 var(--rule); z-index: 2; }
+.obeya-rooms-btn { display: flex; align-items: center; gap: 10px; width: 100%; padding: 10px 12px; border: var(--frame); border-radius: 14px; background: var(--surface); color: var(--text); font: inherit; font-weight: 600; cursor: pointer; }
+.obeya-rooms-btn:hover { box-shadow: var(--shadow-card); }
+.obeya-rooms-btn > svg { width: 18px; height: 18px; flex: none; color: var(--text-quiet); }
+.obeya-rooms-word { flex: 1; text-align: left; }
+.obeya-rooms-btn .obeya-rooms-chev { width: 14px; height: 14px; transition: transform .18s; }
+.obeya-rooms-btn[aria-expanded="true"] .obeya-rooms-chev { transform: rotate(180deg); }
+.obeya-rooms-btn.obeya-unread .obeya-rooms-word::after { content: ""; display: inline-block; width: 7px; height: 7px; margin-left: 8px; border-radius: 50%; background: var(--good); vertical-align: 1px; }
+.obeya-rooms-btn .obeya-count { background: var(--accent); color: var(--text-cool); }
+.obeya-rooms-live { font-size: 12px; font-weight: 500; color: var(--text-cool); }
+.obeya-rooms-live::before { content: ""; display: inline-block; width: 6px; height: 6px; margin-right: 6px; border-radius: 50%; background: var(--good); vertical-align: 1px; animation: obeya-breathe 1.6s ease-in-out infinite; }
+@keyframes obeya-breathe { 50% { opacity: .3; } }
+.obeya-rooms-pop { max-height: min(50vh, 420px); overflow: auto; margin-bottom: 8px; padding: 6px 0 0; border-bottom: var(--frame); }
+.obeya-rooms-how { margin: 8px 12px 10px; font-size: 12px; color: var(--text-faint); }
+.obeya-k-room { --obeya-c: var(--stage-line); --obeya-c-soft: var(--stage-line-soft); }
+.obeya-by { margin: 0 0 3px; font-size: 12px; color: var(--text-quiet); }
+.obeya-by b { color: var(--text); font-weight: 600; }
+.obeya-initial { flex: none; display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; background: var(--stage-line-soft); color: var(--stage-line); font-weight: 600; }
+.obeya-room-who { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; font-size: 12px; color: var(--text-quiet); }
+.obeya-room-who a { color: var(--text-cool); }
+.obeya-room-lead { color: var(--text-faint); }
 .obeya-newchat { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; padding: 11px; border: 0; border-radius: 14px; background: var(--good); color: var(--text-on-good); font-weight: 600; cursor: pointer; box-shadow: var(--shadow-card); }
 .obeya-newchat:hover { filter: brightness(1.06); }
 .obeya-newchat span { font-size: 18px; line-height: 1; }
@@ -1306,6 +1328,15 @@ dialog.obeya-tour.obeya-tour-free { background: rgb(15 21 18 / 0.4); }
       <div class="obeya-pane obeya-off" id="obeya-epics" role="tabpanel" aria-hidden="true" inert></div>
     </div>
     </div>
+    <!-- Rooms: shared chats where several tickets' helpers talk, pinned at
+         the foot of the column. The list opens upward over the column. -->
+    <div class="obeya-rooms" id="obeya-rooms">
+      <div class="obeya-rooms-pop" id="obeya-rooms-pop" role="region" aria-label="Rooms" hidden>
+        <div id="obeya-rooms-list"></div>
+        <p class="obeya-rooms-how">A room starts from a chat: the helper suggests one, or type /invite with the tickets.</p>
+      </div>
+      <button class="obeya-rooms-btn" id="obeya-rooms-btn" type="button" aria-expanded="false" aria-controls="obeya-rooms-pop"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3.5 5.5h9v6h-5l-3 2.5v-2.5h-1zM14.5 8.5h2v6h-1v2.5l-3-2.5h-3.5" stroke="currentColor" stroke-width="1.5" fill="none" stroke-linejoin="round"/></svg><span class="obeya-rooms-word">Rooms</span><span class="obeya-count" id="obeya-rooms-n"></span><span class="obeya-rooms-live" id="obeya-rooms-live" hidden>Talking</span><svg class="obeya-rooms-chev" viewBox="0 0 16 16" aria-hidden="true"><path d="m4 10 4-4 4 4" stroke="currentColor" stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+    </div>
   </aside>
 
   <aside class="obeya-log" id="obeya-log" aria-label="Logbook"></aside>
@@ -1680,7 +1711,7 @@ const CHAT_ID = /^(?=[0-9]*[a-z])[abcdefghjkmnpqrstuvwxyz23456789]{9}$/;
 function newId() {
   for (;;) {
     let x = ""; for (let i = 0; i < 9; i++) x += ID_CHARS[Math.floor(Math.random() * ID_CHARS.length)];
-    if (CHAT_ID.test(x) && !chats.some((c) => c.cid === x)) return x;
+    if (CHAT_ID.test(x) && !chats.some((c) => c.cid === x) && !ROOMS.some((r) => r.cid === x)) return x;
   }
 }
 function floraFor(c) {
@@ -1837,12 +1868,18 @@ function think(fn, ms) {
     refreshThinking(); drawSide();
   }, ms || 800);
 }
-function refreshThinking() { $("obeya-thinking").hidden = !(current && current.pending > 0); }
+function refreshThinking() {
+  const t = $("obeya-thinking");
+  t.hidden = !(current && current.pending > 0);
+  t.lastChild.textContent = current && current.room ? "The helpers are talking" : "One moment";
+}
 
 function drawTopic() {
   const t = $("obeya-topic"); t.replaceChildren();
   const what = el("div", "obeya-topic-what");
   const c = current;
+  document.querySelector(".obeya-hint").textContent = c.room ? ROOM_HINT : CHAT_HINT;
+  if (c.room) return drawRoomTopic(t, what, c);
   if (c.topic) {
     const tag = el("span", "obeya-tag " + (c.topic.epic ? "obeya-k-epic" : "obeya-k-ticket"), c.topic.epic ? "Epic" : "Ticket");
     what.append(tag, c.topic.epic ? epicId(c.topic.n, "obeya-num") : el("span", "obeya-num", "#" + c.topic.n), el("b", null, c.topic.title));
@@ -3787,6 +3824,7 @@ function drawPins() {
 }
 function drawSide() {
   drawPins();
+  drawRooms();
   const a = $("obeya-attn"); a.replaceChildren();
   $("obeya-attn-n").textContent = attention.length; $("obeya-attn-n").dataset.obeyaN = attention.length;
   $("obeya-needs").classList.toggle("obeya-clear", !attention.length);
@@ -4949,6 +4987,11 @@ $("obeya-compose").addEventListener("submit", (e) => {
   if (!text && !files.length) return;
   box.value = ""; fit();
   if (current.missing) startChat();
+  if (current.room) {
+    if (text.startsWith("/")) return runCommand(text, files);
+    meRich(text, files);
+    return roomHeard(current, text);
+  }
   if (files.length && !text) { meRich("", files); think((c) => bot("<p>Received " + (files.length === 1 ? "the file" : files.length + " files") + ". " + (c.topic ? "They stay in this chat, and go to #" + c.topic.n + "'s logbook only if the chat is added to it." : "They stay in this chat.") + "</p>", c)); return; }
   if (text.startsWith("/")) return runCommand(text, files);
   if (current.step) { meRich(text, files); return wizardAnswer(text); }
@@ -5202,7 +5245,8 @@ function suggestFor(c, tickets) {
     }]);
     else offers.push(["Start a chat about #" + n, () => { pick({ n, title: TICKETS[n][0] }); }]);
   }
-  bot("<p>This mentions " + tickets.map((n) => "#" + n).join(" and ") + ". It may belong in " + (tickets.length === 1 ? "its own chat" : "their own chats") + ".</p>", c);
+  if (c.topic) offers.push(["Talk it through in a room", () => offerRoom(c, [c.topic.n, ...tickets.slice(0, 2)])]);
+  bot("<p>This mentions " + tickets.map((n) => "#" + n).join(" and ") + ". It may belong in " + (tickets.length === 1 ? "its own chat" : "their own chats") + (c.topic ? ", or in a room where their helpers and #" + c.topic.n + "'s talk it through" : "") + ".</p>", c);
   choices(offers, true, c);
 }
 
@@ -5217,6 +5261,7 @@ const BUILTIN = [
   { name: "find", text: "Search chats and tickets: /find words", run: (c, arg) => { const q2 = $("obeya-q"); document.body.classList.add("obeya-search-open"); q2.value = arg || ""; q2.focus(); q2.dispatchEvent(new Event("input")); } },
   { name: "define", text: "Define a command: /define name: what it does", run: (c, arg) => defineFromChat(c, arg) },
   { name: "commands", text: "See and manage commands", run: () => showCommands() },
+  { name: "invite", text: "Talk it through with other tickets' helpers in a room: /invite #418 #421", run: (c, arg) => invite(c, arg) },
 ];
 let COMMANDS = [
   { name: "check", text: "Check what merged since the last release for anything that could break, and summarise it.", by: "bobby", cid: "j1i2j3123", shared: true },
@@ -5229,8 +5274,11 @@ function runCommand(text, files) {
   const m = text.match(/^\/([a-z][a-z0-9-]*)\s*(.*)$/s);
   const c = current;
   meRich(text, files);
-  if (!m) return think((c) => bot("<p>That is not a command. Type / to see them.</p>", c));
+  if (!m) return c.room ? note("That is not a command. Type / to see them.", c) : think((c) => bot("<p>That is not a command. Type / to see them.</p>", c));
   const [, name, arg] = m;
+  // A room is shared: a command that answers from one's own work stays in
+  // one's own chats.
+  if (c.room && name !== "invite") return note("In a room only /invite works. Other commands run in your own chats.", c);
   const b = BUILTIN.find((x) => x.name === name);
   if (b) return b.run(c, arg.trim());
   const d = visibleCommands().find((x) => x.name === name);
@@ -5660,6 +5708,7 @@ function setState(n, st) {
   const was = TICKETS[n][1];
   if (was === st) return;
   TICKETS[n][1] = st;
+  wakeRooms(n, was, st);
   for (const c of chats.filter((c) => concerned(c, n))) {
     const row = el("div", "obeya-say obeya-bot");
     const m = el("div", "obeya-msg");
@@ -5693,6 +5742,285 @@ function setState(n, st) {
 const NEWS = [[8000, 427, "review"], [16000, 429, "build"], [26000, 424, "ship"], [36000, 440, "review"], [48000, 427, "ship"]];
 for (const [at, n, st] of NEWS) setTimeout(() => setState(n, st), at);
 
+// ---- Rooms ----
+// A room is a chat shared by everyone in the factory, where the helpers of
+// several tickets and epics talk a question through, with people or without.
+// It always starts from a person's own chat: the helper suggests one, or the
+// person invites tickets with /invite. A room draws on its tickets and on
+// what is written in it, never on anyone's own chats or memory, so its brief
+// is made from the tickets alone and shown before it goes in.
+//
+// An epic speaks for the tickets it owns: inviting a sub-ticket brings in
+// its epic's helper. The room's lead is its one epic's helper; a room with
+// no epic, or with several, gets a lead of its own that follows the talk
+// without speaking. Helpers never act: when something should change, the
+// lead asks, with presses, and a person presses as themselves.
+//
+// Rooms run on their own: a change on the line or a message wakes them,
+// they talk a few turns and rest. On the real page a durable runner keeps
+// them going while no one has Obeya open (docs/architecture.md, "Rooms").
+const ROOMS = [];
+const ROOM_GAP = 1500;
+const CHAT_HINT = "Only you see this chat. Nothing is filed or changed until you press for it. Type / for commands, # for tickets and chats.";
+const ROOM_HINT = "Everyone in this factory sees this room. Its helpers see the tickets, not anyone's own chats, and change nothing; a press is a person's. Type /invite to bring in more tickets.";
+const allEpics = () => EPICS.flatMap(([, , l]) => l);
+const epicNumbered = (n) => allEpics().find((ep) => ep.n === +n) || null;
+// The voices for a list of numbers: tickets and epics, a sub-ticket folded
+// into its epic. Unknown numbers drop out.
+function roomVoices(ns, have = []) {
+  const out = [], folded = [];
+  for (const n of ns) {
+    const ep = epicNumbered(n) || (TICKETS[n] ? epicOf(n)[0] : null);
+    if (!ep && !TICKETS[n]) continue;
+    const key = ep ? ep.n : +n;
+    let v = have.concat(out).find((x) => x.n === key);
+    if (!v) { v = { n: key, epic: !!ep, title: ep ? ep.title : TICKETS[n][0], under: [] }; out.push(v); }
+    if (ep && +n !== ep.n && !v.under.includes(+n)) { v.under.push(+n); folded.push([+n, ep.n]); }
+  }
+  return { voices: out, folded };
+}
+function nameIn(r, key) {
+  const used = new Set(r.voices.map((v) => v.bot).concat(r.leadBot || []).filter(Boolean));
+  const free = FLORA.filter((w) => !used.has(w)), from = free.length ? free : FLORA;
+  let h = 0; for (const ch of r.cid + key) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  return from[h % from.length];
+}
+function newRoom(r) {
+  r.room = true; r.topic = null; r.named = false;
+  r.cid = r.cid || newId();
+  r.inner = el("div", "obeya-inner");
+  r.when = r.when || "Today"; if (r.at == null) r.at = 0;
+  const vs = r.voices || []; r.voices = [];
+  for (const v of vs) { v.bot = nameIn(r, v.n); r.voices.push(v); }
+  r.leadBot = nameIn(r, "lead");
+  ROOMS.unshift(r);
+  return r;
+}
+function addVoices(r, vs) { for (const v of vs) { v.bot = nameIn(r, v.n); r.voices.push(v); } }
+// The one epic's helper leads; otherwise the room's own lead.
+function leadOf(r) {
+  const eps = r.voices.filter((v) => v.epic);
+  return eps.length === 1 ? eps[0] : { n: null, bot: r.leadBot, lead: true, epic: false, under: [] };
+}
+function voiceLabel(r, v) {
+  const lead = leadOf(r);
+  const leads = v.lead || lead.n === v.n;
+  return v.lead ? [v.bot, ", the room's lead"] : [v.bot, ", for " + (v.epic ? "epic " : "") + "#" + v.n + (leads ? ", the room's lead" : "")];
+}
+function voice(r, v, html) {
+  const row = bot(html, r);
+  row.classList.add("obeya-voice");
+  const [name, rest] = voiceLabel(r, v);
+  const by = el("div", "obeya-by"); by.append(el("b", null, name), rest);
+  row.querySelector(".obeya-msg").prepend(by);
+  return row;
+}
+// What another person wrote in a room.
+function said(r, login, text) {
+  const row = el("div", "obeya-say obeya-bot obeya-other");
+  const m = el("div", "obeya-msg");
+  const body = el("div", "obeya-md"); body.innerHTML = md(text); linkify(body);
+  m.append(el("div", "obeya-by", "@" + login), body);
+  addCopy(m, text);
+  row.append(el("span", "obeya-initial", login[0].toUpperCase()), m);
+  return add(row, r);
+}
+function stateLine(v) {
+  if (v.epic) {
+    const ep = epicNumbered(v.n), done = ep.parts.filter((k) => TICKETS[k] && TICKETS[k][1] === "ship").length;
+    return "<p>Epic #" + v.n + ", " + esc(v.title) + ": " + done + " of " + ep.parts.length + " tickets finished." + (v.under.length ? " I speak for " + v.under.map((k) => "#" + k).join(", ") + " here." : "") + "</p>";
+  }
+  return "<p>#" + v.n + ", " + esc(v.title) + ", is " + words(TICKETS[v.n][1]) + ".</p>";
+}
+function openingTurns(r) {
+  const t = r.voices.map((v) => [v, stateLine(v)]);
+  const [a, b] = r.voices;
+  if (b) {
+    t.push([b, "<p>Nothing in #" + b.n + " has to change for #" + a.n + ". The order matters, though: with #" + a.n + " done first, #" + b.n + " builds on it rather than around it.</p>"]);
+    t.push([a, "<p>Agreed. That is a change in the work order, so it is for a person to make.</p>"]);
+  }
+  return t;
+}
+// Only the lead asks for a press, and nothing changes until a person presses.
+function askPress(r) {
+  const [a, b] = r.voices;
+  if (!b || r.closed) return;
+  voice(r, leadOf(r), "<p>The room agrees that #" + a.n + " goes before #" + b.n + " in the work order. Nothing moves until someone presses for it.</p>");
+  choices([
+    ["Move #" + a.n + " before #" + b.n, () => note(AT + " moved #" + a.n + " before #" + b.n, r)],
+    ["Keep the order", () => note(AT + " kept the order as it is", r)],
+  ], true, r);
+}
+// Turns arrive one by one whether or not anyone has the room open. A room
+// that talks out of view is marked unread.
+function roomRun(r, turns, after) {
+  if (r.closed || !turns.length) return;
+  r.pending = (r.pending || 0) + 1; drawRooms(); if (r === current) refreshThinking();
+  let k = 0;
+  const step = () => {
+    if (!ROOMS.includes(r) || r.closed) { r.pending = 0; drawRooms(); if (r === current) refreshThinking(); return; }
+    if (k < turns.length) {
+      const [v, html] = turns[k++];
+      voice(r, v, html);
+      r.at = 0; r.when = "Today";
+      ROOMS.splice(ROOMS.indexOf(r), 1); ROOMS.unshift(r);
+      if (r !== current) r.unread = true;
+      drawRooms();
+      setTimeout(step, ROOM_GAP);
+      return;
+    }
+    r.pending--;
+    if (after) after();
+    if (r === current) { refreshThinking(); drawTopic(); }
+    drawRooms();
+  };
+  setTimeout(step, ROOM_GAP);
+}
+// From one's own chat: the brief, made from the tickets alone, is shown
+// first, and the room opens on a press.
+function offerRoom(c, ns) {
+  const { voices } = roomVoices(ns);
+  if (voices.length < 2) return bot("<p>A room needs at least two tickets or epics. Name them as <b>/invite #418 #421</b>.</p>", c);
+  const brief = "Talk through " + voices.map((v) => "#" + v.n).join(" and ") + ": what order they go in, and what each needs from the other.";
+  bot("<p>A room is open to everyone in this factory. Its helpers see the tickets, never this chat. It starts with this brief:</p><blockquote>" + esc(brief) + "</blockquote>", c);
+  choices([
+    ["Open the room", () => openRoom(c, ns, brief)],
+    ["Not now", () => note("No room opened", c)],
+  ], true, c);
+}
+function openRoom(from, ns, brief) {
+  const { voices, folded } = roomVoices(ns);
+  const title = voices[0].title + (voices.length === 2 ? " and " + voices[1].title : " and " + (voices.length - 1) + " more");
+  const r = newRoom({ title, by: LOGIN, voices });
+  day("Today", r);
+  note(AT + " opened this room", r);
+  for (const [k, e] of folded) note("#" + k + " belongs to epic #" + e + ". The epic's helper speaks for it.", r);
+  meRich(brief, null, r);
+  note("Opened the room " + r.title, from);
+  roomRun(r, openingTurns(r), () => askPress(r));
+  open(r);
+}
+function invite(c, arg) {
+  const own = chatRefs(arg || "").map((id) => chats.find((x) => x.cid === id)).filter((x) => x && x.topic).map((x) => x.topic.n);
+  const ns = [...new Set([...(arg || "").matchAll(/#?\b(\d{2,6})\b/g)].map((m) => +m[1]).concat(own))];
+  if (c.room) {
+    const { voices, folded } = roomVoices(ns, c.voices);
+    for (const [k, e] of folded) note("#" + k + " belongs to epic #" + e + ". The epic's helper speaks for it.", c);
+    if (!voices.length) { if (!folded.length) note("Name the tickets or epics to invite, as /invite #452.", c); return; }
+    addVoices(c, voices);
+    note(AT + " invited " + voices.map((v) => "#" + v.n).join(" and "), c);
+    drawTopic();
+    return roomRun(c, voices.map((v) => [v, stateLine(v)]));
+  }
+  const all = (c.topic ? [c.topic.n] : []).concat(ns.filter((n) => !(c.topic && c.topic.n === n)));
+  think((c) => offerRoom(c, all));
+}
+// A person's message wakes the room. A ticket it names answers first.
+function roomHeard(r, text) {
+  if (r.closed) return note("This room is closed. Its helpers no longer answer.", r);
+  const named = ticketRefs(text).concat([...text.matchAll(/#(\d{2,6})\b/g)].map((m) => +m[1]));
+  const v = r.voices.find((x) => named.includes(x.n) || x.under.some((k) => named.includes(k))) || r.voices[0];
+  const turns = [[v, "<p>Noted for #" + v.n + ". " + (TICKETS[v.n] ? "It is " + words(TICKETS[v.n][1]) + " now." : "Its plan stays as it is unless someone presses for a change.") + "</p>"]];
+  const other = r.voices.find((x) => x !== v);
+  if (other) turns.push([other, "<p>Nothing changes for #" + other.n + " with that.</p>"]);
+  roomRun(r, turns, /\b(order|before|first|move)\b/i.test(text) ? () => askPress(r) : null);
+}
+// A change on the line wakes every room with that ticket in it.
+function wakeRooms(n, was, st) {
+  for (const r of ROOMS) {
+    if (r.closed) continue;
+    const v = r.voices.find((x) => x.n === n || x.under.includes(n) || (x.epic && epicNumbered(x.n).parts.includes(n)));
+    if (!v) continue;
+    const turns = [[v, "<p>#" + n + " moved from " + STAGE_NAME[was] + " to " + STAGE_NAME[st] + "." + (v.epic ? " " + stateLine(v).replace(/^<p>|<\/p>$/g, "") : "") + "</p>"]];
+    const other = r.voices.find((x) => x !== v);
+    if (other) turns.push([other, "<p>That does not hold up #" + other.n + ".</p>"]);
+    roomRun(r, turns);
+  }
+}
+function missingRoom(route) {
+  const c = missingChat(route);
+  c.title = "This room is not here";
+  c.inner.firstChild.firstChild.nodeValue = "This room is not here. ";
+  return c;
+}
+function closeRoom(r) {
+  r.closed = true; r.pending = 0;
+  note(AT + " closed the room. Its helpers stop; the room stays readable.", r);
+  if (r === current) { refreshThinking(); drawTopic(); }
+  drawRooms();
+}
+const STOP = '<svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5.8" stroke="currentColor" stroke-width="1.4" fill="none"/><rect x="5.9" y="5.9" width="4.2" height="4.2" rx=".6" fill="currentColor"/></svg>';
+function drawRoomTopic(t, what, c) {
+  what.append(el("span", "obeya-tag obeya-k-room", "Room"), el("b", null, c.title), el("small", null, (c.closed ? "Closed. " : "") + "Opened by @" + c.by));
+  t.append(what);
+  const who = el("div", "obeya-room-who");
+  for (const v of c.voices) {
+    const go = () => v.epic ? pick({ ...epicNumbered(v.n), epic: true }) : pick({ n: v.n, title: TICKETS[v.n][0] });
+    const a = refLink("obeya-room-v", v.bot + " #" + v.n, { chat: { n: v.n } }, go);
+    a.title = (v.epic ? "Epic #" : "#") + v.n + " " + v.title + (v.under.length ? ", speaking for " + v.under.map((k) => "#" + k).join(", ") : "");
+    who.append(a);
+  }
+  const lead = leadOf(c);
+  who.append(el("span", "obeya-room-lead", "Lead: " + lead.bot + (lead.lead ? ", follows and asks for presses" : ", for epic #" + lead.n)));
+  t.append(who);
+  if (!c.closed) {
+    const x = el("button", "obeya-act obeya-danger"); x.type = "button";
+    x.innerHTML = STOP; x.append(el("span", "obeya-al", "Close the room")); x.setAttribute("aria-label", "Close the room"); x.title = "Close the room";
+    x.addEventListener("click", () => askFirst("Close this room?", "Its helpers stop talking. The room stays readable for everyone.", "Close the room", () => { confirmDlg.close(); closeRoom(c); }));
+    t.append(x);
+  }
+  box.placeholder = c.closed ? "This room is closed" : "Write to the room. Everyone in this factory sees it";
+  liftTitle(t);
+  drawProgress();
+  drawLog();
+}
+let roomsOpen = false;
+function drawRooms() {
+  const btn = $("obeya-rooms-btn"), list = $("obeya-rooms-list");
+  if (!btn) return;
+  const live = ROOMS.filter((r) => !r.closed);
+  $("obeya-rooms-n").textContent = live.length; $("obeya-rooms-n").dataset.obeyaN = live.length;
+  btn.classList.toggle("obeya-unread", ROOMS.some((r) => r.unread));
+  $("obeya-rooms-live").hidden = !ROOMS.some((r) => r.pending > 0);
+  btn.setAttribute("aria-expanded", roomsOpen);
+  $("obeya-rooms-pop").hidden = !roomsOpen;
+  list.replaceChildren();
+  if (!ROOMS.length) list.append(el("p", "obeya-empty", "No rooms yet."));
+  for (const r of ROOMS.slice(0, SHOWN)) {
+    const row = el("button", "obeya-row obeya-listed obeya-k-room"); row.type = "button";
+    row.setAttribute("aria-current", r === current);
+    row.title = r.closed ? "Closed" : r.pending ? "The helpers are talking" : "Resting until a ticket changes or someone writes";
+    if (r.unread) row.classList.add("obeya-unread");
+    row.append(el("span", "obeya-id", "#" + r.voices[0].n), el("span", "obeya-t", r.title), r.pending ? el("span", "obeya-spin") : el("span", "obeya-m", r.closed ? "closed" : short(r.at)));
+    row.addEventListener("click", () => { roomsOpen = false; open(r); });
+    list.append(row);
+  }
+}
+$("obeya-rooms-btn").addEventListener("click", () => { roomsOpen = !roomsOpen; drawRooms(); });
+$("obeya-rooms").addEventListener("keydown", (e) => { if (e.key === "Escape" && roomsOpen) { roomsOpen = false; drawRooms(); $("obeya-rooms-btn").focus(); } });
+// Sample rooms: one from @bobby with two epics, so a lead of its own, and one
+// from @sam led by its epic. The line's sample news wakes both while no one
+// has them open.
+function seedRooms() {
+  let r = newRoom({ cid: "rm7q2kx4b", title: "Ticket wizard asks about scope and Rate limits on the ticket API", by: "bobby", when: "Yesterday", at: 20,
+    voices: roomVoices([412, 415]).voices });
+  day("Yesterday", r);
+  note("@bobby opened this room", r);
+  said(r, "bobby", "Talk through #412 and #415: can both make 0.9, and which goes first?");
+  voice(r, r.voices[0], stateLine(r.voices[0]));
+  voice(r, r.voices[1], stateLine(r.voices[1]) + "<p>#418 waits on a decision about what a limit counts. Until then #419 and #420 cannot start.</p>");
+  voice(r, r.voices[0], "<p>Nothing in the wizard waits on rate limits. #412 can go first without holding #415 up.</p>");
+  voice(r, leadOf(r), "<p>#418 needs a person's decision before #415 can move. Open it to decide.</p>");
+  choices([["Open #418", () => pick({ n: 418, title: TICKETS[418][0] })]], true, r);
+  r = newRoom({ cid: "rm4d8tz2e", title: "Dark mode for the dashboard and Footer overlaps the chat on phones", by: "sam", when: "Yesterday", at: 30,
+    voices: roomVoices([421, 440]).voices });
+  day("Yesterday", r);
+  note("@sam opened this room", r);
+  said(r, "sam", "Does the footer fix in #440 touch the dark set?");
+  voice(r, r.voices[1], stateLine(r.voices[1]) + "<p>It changes the footer's layout only, not its colours.</p>");
+  voice(r, r.voices[0], "<p>Then #421 is not affected. Its last piece, #424, is in review.</p>");
+}
+
 // ---- Addresses ----
 // The address always names the view on screen, so a copied link, a reload or
 // the back button lands on the same view. On the real page it is a path
@@ -5721,6 +6049,7 @@ function parseRoute(text) {
   if (path === "" || path === "/") r.chat = null;
   else if ((pm = path.match(/^\/c\/([^/]+)\/?$/))) r.chat = { cid: pm[1] };
   else if ((pm = path.match(/^\/t\/([1-9]\d{0,8})\/?$/))) r.chat = { n: +pm[1] };
+  else if ((pm = path.match(/^\/r\/([^/]+)\/?$/))) r.chat = { rid: pm[1] };
   else r.chat = { cid: "" };
   const p = {};
   for (const part of query.split("&")) {
@@ -5747,7 +6076,7 @@ function parseRoute(text) {
 }
 function hrefRoute(r) {
   const c = r.chat;
-  const path = !c ? "/" : c.n ? "/t/" + c.n : "/c/" + c.cid;
+  const path = !c ? "/" : c.n ? "/t/" + c.n : c.rid != null ? "/r/" + c.rid : "/c/" + c.cid;
   const qs = [], put = (k, v) => { if (v != null && v !== "") qs.push(k + "=" + encodeURIComponent(v)); };
   put("view", r.view);
   if (r.view === "milestones" && r.plan) put("plan", "auto");
@@ -5763,6 +6092,7 @@ let applying = false, sheetView = null, sheetFor = null, focusSeq = null;
 function chatRoute(c) {
   if (!c) return null;
   if (c.missing) return c.missing;
+  if (c.room) return { rid: c.cid };
   if (c.topic) return { n: c.topic.n };
   return c.named || c.filed ? { cid: c.cid } : null;
 }
@@ -5805,6 +6135,9 @@ function applyRoute(r) {
       else if (TICKETS[rc.n]) pick({ n: rc.n, title: TICKETS[rc.n][0] });
       else if (ep) pick({ ...ep, epic: true });
       else open(missingChat(rc));
+    } else if (rc && rc.rid != null) {
+      const room = CHAT_ID.test(rc.rid) && ROOMS.find((x) => x.cid === rc.rid);
+      open(room || missingRoom(rc), r.m);
     } else if (rc) {
       const c = CHAT_ID.test(rc.cid) && chats.find((x) => x.cid === rc.cid);
       open(c || missingChat(rc), r.m);
@@ -6011,6 +6344,7 @@ tourDlg.addEventListener("keydown", (e) => {
 // live in, read from a ticket's address; the factory's name until then.
 { const name = repoName(REPO + "1"); if (name) $("obeya-repo").textContent = name; }
 seedChats();
+seedRooms();
 for (const c of chats.filter((c) => c.topic && [421, 427].includes(c.topic.n))) { c.pinned = true; pinOrder.push(c); }
 drawPipe();
 applyRoute(routeFromLocation());
