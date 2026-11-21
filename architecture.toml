@@ -144,6 +144,39 @@ allowed = ["crates/obeya/src/gateway.rs"]
 comment = "//"
 max = 0
 
+[[check]]
+id = "gateway-imports"
+rule = "R2"
+what = "only the composition root (main.rs), the adapter and its contract tests name the gateway module; the turn, the fakes and the tests use the model port"
+pattern = '\bgateway::'
+files = ["crates/obeya/src/**/*.rs", "crates/obeya/tests/it/**/*.rs"]
+allowed = ["crates/obeya/src/gateway.rs", "crates/obeya/src/main.rs", "crates/obeya/tests/it/gateway_samples.rs", "crates/obeya/tests/it/privacy.rs"]
+comment = "//"
+max = 5
+why = "Added by O5.1 (the gateway samples and the contract tests), at today's count: the model port (Model, Answer, Call, Failure) lives in gateway.rs, so web.rs:28, turn.rs:14, fixture.rs:18, tests/it/common.rs:14 and tests/it/turn.rs:2 import it from there. The contract tests (gateway_samples.rs) name the adapter by design, and privacy.rs is to search the bytes Gateway::request writes (O5.8). O5.6 moves the port to model.rs (5 to 2), O5.7 the fixture (2 to 1) and O5.8 the tests' Script (1 to 0)."
+
+[[check]]
+id = "tests-gateway-wire"
+rule = "R7"
+what = "the integration tests drive the model port, not the gateway's wire fields; the adapter's contract tests on the samples are the exception"
+pattern = '"(role|tool_calls|tool_call_id|function|arguments)"'
+files = ["crates/obeya/tests/it/**/*.rs"]
+allowed = ["crates/obeya/tests/it/gateway_samples.rs"]
+comment = "//"
+max = 14
+why = "Added by O5.1 (the gateway samples and the contract tests), at today's count: the tests' Script (tests/it/common.rs) reads the offered tools' \"function\" names, and the tests read the messages a turn sent by \"role\" and \"tool_call_id\": shaped.rs 3, web.rs 3, blueprint.rs 2, frozen.rs 2, turn.rs 2, privacy.rs 1. O5.8 makes Script record the port's messages, 14 to 0."
+
+[[check]]
+id = "prompt-sentences"
+rule = "R1"
+what = "the prompt's sentences that the fake model reads back are written only by their owners (turn.rs, decide.rs), and elsewhere compared through their constants"
+pattern = '\(Obeya, not the person|\(A note in the chat, not from the person|\(Choices offered|\(The draft shown|\(The change shown|The ticket now, as data|This chat is about|It is frozen while|A blueprint session is open|## From the plugin'
+files = ["crates/obeya/src/**/*.rs"]
+allowed = ["crates/obeya/src/turn.rs", "crates/obeya/src/decide.rs"]
+comment = "//"
+max = 13
+why = "Added by O5.1 (the gateway samples and the contract tests), at today's count: FixtureModel (src/fixture.rs) finds its way through a turn by the prompt's own words, written again there. O5.7 makes them constants of turn.rs and decide.rs that the fixture compares with, 13 to 0."
+
 # R4: no untyped JSON across a seam.
 
 [[check]]
