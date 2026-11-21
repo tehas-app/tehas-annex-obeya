@@ -17,10 +17,14 @@ use hyper::server::conn::http1;
 use hyper::service::service_fn;
 use hyper::{Method, Request, Response};
 use hyper_util::rt::TokioIo;
-use obeya::answers::{self, ReleasesAnswer};
+use obeya::answers::{self, Access, Board, Comment, Console, HintKind, ReleasesAnswer};
+use obeya::asks::{
+    ApplyAsk, AsCame, ChangeAsk, Close, CloseReason, CommentAsk, FileAsk, MoveAsk, Place, Press,
+    PressKind, ReleaseKind, ReportAsk, Slot, SubAsk,
+};
 use obeya::decide::{self, Places, Stage};
 use obeya::fixture::{FixtureIndustry, World as FixtureWorld};
-use obeya::industry::{self, Down, HttpIndustry, Industry};
+use obeya::industry::{self, Down, Fail, HttpIndustry, Industry, On, Refusal, Why, read};
 use obeya::memory::LocalMemory;
 use obeya::store::Stores;
 use obeya::web::{App, Site};
@@ -430,9 +434,29 @@ fn the_program_reads_what_obeya_create_installs() {
 
 // ------------------------------------------------- over HTTP, end to end
 
-/// What the stand-in industry saw of each call: its method, path, `Host`,
-/// and whether it carried the key and a session.
-type Heard = Arc<Mutex<Vec<(String, String, String, bool, bool)>>>;
+/// What the stand-in industry heard of one call: its method, its path with
+/// the query, `Host`, whether it carried the key and a session, its
+/// content type and its body's bytes.
+#[derive(Clone, Debug)]
+struct Asked {
+    method: String,
+    path: String,
+    host: String,
+    keyed: bool,
+    session: bool,
+    content_type: Option<String>,
+    body: Vec<u8>,
+}
+
+type Heard = Arc<Mutex<Vec<Asked>>>;
+
+/// What the stand-in answers: each route its sample, or one answer to
+/// every call.
+#[derive(Clone)]
+enum Plays {
+    Samples,
+    One { status: u16, body: Bytes, sse: bool },
+}
 
 /// The sample that answers `method path`, as industry's routes would.
 fn route(method: &Method, path: &str) -> Option<&'static str> {
@@ -473,48 +497,79 @@ fn route(method: &Method, path: &str) -> Option<&'static str> {
     })
 }
 
-async fn answer(req: Request<Incoming>, heard: Heard) -> Result<Response<Full<Bytes>>, Infallible> {
+async fn answer(
+    req: Request<Incoming>,
+    heard: Heard,
+    plays: Plays,
+) -> Result<Response<Full<Bytes>>, Infallible> {
     let method = req.method().clone();
     let path = req
         .uri()
         .path_and_query()
         .map_or(String::new(), |p| p.as_str().to_owned());
-    let host = req
-        .headers()
-        .get("host")
-        .and_then(|h| h.to_str().ok())
-        .unwrap_or("")
-        .to_owned();
-    let keyed = req
-        .headers()
-        .get(industry::KEY_HEADER)
-        .and_then(|k| k.to_str().ok())
-        == Some(KEY);
+    let header = |name: &str| {
+        req.headers()
+            .get(name)
+            .and_then(|h| h.to_str().ok())
+            .map(str::to_owned)
+    };
+    let host = header("host").unwrap_or_default();
+    let keyed = header(industry::KEY_HEADER).as_deref() == Some(KEY);
     let session = req.headers().contains_key(industry::SESSION_HEADER);
-    heard
-        .lock()
-        .unwrap()
-        .push((method.to_string(), path.clone(), host, keyed, session));
-    let r = match route(&method, &path) {
-        Some(name) if name.ends_with(".sse") => Response::builder()
-            .header("content-type", "text/event-stream")
-            .body(Full::new(Bytes::from(text(name)))),
-        Some(name) => {
-            let (status, b) = sample(name);
-            Response::builder()
-                .status(status)
-                .header("content-type", "application/json")
-                .body(Full::new(Bytes::from(b.to_string())))
-        }
-        None => Response::builder().status(404).body(Full::new(Bytes::from(
-            r#"{"error":"There is nothing here by that name."}"#,
-        ))),
+    let content_type = header("content-type");
+    let body = req
+        .into_body()
+        .collect()
+        .await
+        .map(|b| b.to_bytes().to_vec())
+        .unwrap_or_default();
+    heard.lock().unwrap().push(Asked {
+        method: method.to_string(),
+        path: path.clone(),
+        host,
+        keyed,
+        session,
+        content_type,
+        body,
+    });
+    let r = match plays {
+        Plays::One { status, body, sse } => Response::builder()
+            .status(status)
+            .header(
+                "content-type",
+                if sse {
+                    "text/event-stream"
+                } else {
+                    "application/json"
+                },
+            )
+            .body(Full::new(body)),
+        Plays::Samples => match route(&method, &path) {
+            Some(name) if name.ends_with(".sse") => Response::builder()
+                .header("content-type", "text/event-stream")
+                .body(Full::new(Bytes::from(text(name)))),
+            Some(name) => {
+                let (status, b) = sample(name);
+                Response::builder()
+                    .status(status)
+                    .header("content-type", "application/json")
+                    .body(Full::new(Bytes::from(b.to_string())))
+            }
+            None => Response::builder().status(404).body(Full::new(Bytes::from(
+                r#"{"error":"There is nothing here by that name."}"#,
+            ))),
+        },
     };
     Ok(r.unwrap())
 }
 
 /// The stand-in industry: a server answering with the samples. Its address.
 async fn stand_in(heard: Heard) -> String {
+    serve(heard, Plays::Samples).await
+}
+
+/// A stand-in industry that plays `plays`. Its address.
+async fn serve(heard: Heard, plays: Plays) -> String {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
     tokio::spawn(async move {
@@ -522,9 +577,9 @@ async fn stand_in(heard: Heard) -> String {
             let Ok((stream, _)) = listener.accept().await else {
                 return;
             };
-            let heard = Arc::clone(&heard);
+            let (heard, plays) = (Arc::clone(&heard), plays.clone());
             tokio::spawn(async move {
-                let svc = service_fn(move |req| answer(req, Arc::clone(&heard)));
+                let svc = service_fn(move |req| answer(req, Arc::clone(&heard), plays.clone()));
                 let _ = http1::Builder::new()
                     .serve_connection(TokioIo::new(stream), svc)
                     .await;
@@ -577,11 +632,11 @@ async fn obeyas_client_reads_industrys_answers_over_http() {
             "signed_out"
         ]
     );
-    for (method, path, host, keyed, _) in heard.lock().unwrap().iter() {
-        assert_eq!(host, "industry.example.org", "{method} {path}");
-        assert!(keyed, "{method} {path} carries the key");
+    for a in heard.lock().unwrap().iter() {
+        assert_eq!(a.host, "industry.example.org", "{} {}", a.method, a.path);
+        assert!(a.keyed, "{} {} carries the key", a.method, a.path);
     }
-    let sessioned: Vec<bool> = heard.lock().unwrap().iter().map(|h| h.4).collect();
+    let sessioned: Vec<bool> = heard.lock().unwrap().iter().map(|h| h.session).collect();
     assert!(!sessioned[0], "take carries no session");
     assert!(sessioned[1..].iter().all(|s| *s));
 }
@@ -791,8 +846,8 @@ async fn obeya_works_on_industrys_answers_end_to_end() {
     assert_eq!(status, 404);
 
     // Nothing Obeya says names the tracker.
-    for (_, path, ..) in heard.lock().unwrap().iter() {
-        assert!(!path.contains("github"), "{path}");
+    for a in heard.lock().unwrap().iter() {
+        assert!(!a.path.contains("github"), "{}", a.path);
     }
 }
 
@@ -875,8 +930,8 @@ async fn a_point_for_the_text_reaches_industry_end_to_end() {
         .lock()
         .unwrap()
         .iter()
-        .filter(|(m, p, ..)| m == "POST" && p.ends_with("/text"))
-        .map(|(_, p, _, keyed, session)| (p.clone(), *keyed, *session))
+        .filter(|a| a.method == "POST" && a.path.ends_with("/text"))
+        .map(|a| (a.path.clone(), a.keyed, a.session))
         .collect();
     assert_eq!(
         sent,
@@ -1055,4 +1110,1082 @@ async fn the_fixture_answers_in_industrys_shapes() {
         "every ticket has its release"
     );
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+// ------------------------------------------------ the port's named methods
+
+/// The person and the factory every named method below is asked as.
+const ON: On<'static> = On {
+    session: "s3ss10n-of-the-person",
+    factory: FACTORY,
+};
+
+/// Industry answering `status` and `body` to every call, and what it heard.
+async fn answering(status: u16, body: &[u8], sse: bool) -> (HttpIndustry, Heard) {
+    let heard: Heard = Arc::default();
+    let plays = Plays::One {
+        status,
+        body: Bytes::copy_from_slice(body),
+        sse,
+    };
+    let base = serve(Arc::clone(&heard), plays).await;
+    let i = HttpIndustry::new(&base, LANDING, Secret::new(KEY)).unwrap();
+    (i, heard)
+}
+
+/// Industry answering every call with sample `name`.
+async fn playing(name: &str) -> HttpIndustry {
+    let (status, b) = sample(name);
+    answering(status, b.to_string().as_bytes(), false).await.0
+}
+
+/// The refusal in `r`, or a panic that says what came instead.
+fn refusal<T: std::fmt::Debug>(r: Result<T, Fail>) -> Refusal {
+    match r {
+        Err(Fail::Refused(f)) => f,
+        other => panic!("not a refusal: {other:?}"),
+    }
+}
+
+fn why<T: std::fmt::Debug>(r: Result<T, Fail>) -> Why {
+    refusal(r).why
+}
+
+/// The sentence of sample `name`.
+fn said_in(name: &str) -> Option<String> {
+    sample(name).1["error"].as_str().map(str::to_owned)
+}
+
+fn start() -> Press {
+    Press::AsCame {
+        kind: PressKind::Start,
+        act: AsCame::of(&json!({"kind": "start"})),
+    }
+}
+
+fn not_planned() -> Close {
+    Close {
+        reason: CloseReason::NotPlanned,
+        of: None,
+        note: None,
+    }
+}
+
+#[test]
+fn the_asks_words_are_decides() {
+    assert_eq!(PressKind::ALL.map(PressKind::word), decide::PRESS_KINDS);
+    for w in decide::PRESS_KINDS {
+        assert_eq!(PressKind::of(w).map(PressKind::word), Some(w));
+    }
+    assert_eq!(
+        CloseReason::ALL.map(CloseReason::word),
+        decide::CLOSE_REASONS
+    );
+    for w in decide::CLOSE_REASONS {
+        assert_eq!(CloseReason::of(w).map(CloseReason::word), Some(w));
+    }
+    for w in ["current", "next", "backlog"] {
+        assert_eq!(Slot::of(w).map(Slot::word), Some(w));
+    }
+    for w in ["minor", "patch"] {
+        assert_eq!(ReleaseKind::of(w).map(ReleaseKind::word), Some(w));
+    }
+    for w in ["", "live", "Next", "major", "close", "withdraw"] {
+        assert!(Slot::of(w).is_none() && ReleaseKind::of(w).is_none(), "{w}");
+        assert!(
+            PressKind::of(w).is_none() && CloseReason::of(w).is_none(),
+            "{w}"
+        );
+    }
+}
+
+#[test]
+fn a_refusal_as_the_fakes_play_it() {
+    let r = Refusal::new(
+        Why::Conflict,
+        Some("The releases changed since the plan was made."),
+    );
+    assert_eq!(r.to_string(), "answered 409");
+    assert_eq!(
+        r.said.as_deref(),
+        Some("The releases changed since the plan was made.")
+    );
+    assert_eq!(
+        r.reads_as::<answers::Refused>().map(|x| x.error),
+        r.said.clone()
+    );
+    let r = Refusal::new(Why::Failed, None);
+    assert_eq!(r.to_string(), "answered 503");
+    assert_eq!(
+        r.sentence_or("That is not allowed."),
+        "That is not allowed."
+    );
+    assert!(r.reads_as::<answers::Refused>().is_none());
+    assert_eq!(Fail::from(Down::SignIn), Fail::Down(Down::SignIn));
+}
+
+/// Each named method on industry's own answers, over HTTP: what each reads
+/// as, and each route's own answers beside the status table.
+#[tokio::test]
+async fn each_named_method_reads_industrys_samples() {
+    let t = playing("take.json").await.take("c", "v").await.unwrap();
+    assert!(!t.session.is_empty());
+    let r = playing("take.refused.json").await.take("c", "v").await;
+    assert_eq!(why(r), Why::Denied);
+
+    assert_eq!(
+        playing("who.json").await.me("s").await.unwrap().login,
+        "janit"
+    );
+    for (name, d) in [
+        ("error.session.json", Down::SignIn),
+        // Obeya's own key refused: signing in again would not mend it.
+        ("error.key.json", Down::Unreachable),
+    ] {
+        assert_eq!(
+            playing(name).await.me("s").await,
+            Err(Fail::Down(d)),
+            "{name}"
+        );
+        assert_eq!(
+            playing(name).await.tickets(ON).await,
+            Err(Fail::Down(d)),
+            "{name}"
+        );
+    }
+    assert!(
+        playing("signout.json")
+            .await
+            .sign_out("s")
+            .await
+            .unwrap()
+            .signed_out
+    );
+
+    match playing("who.factory.json").await.access(ON).await {
+        Ok(Access::Granted(st)) => assert!(st.can_read && st.can_file && st.allowed),
+        other => panic!("{other:?}"),
+    }
+    assert_eq!(
+        playing("who.not-on.json").await.access(ON).await,
+        Ok(Access::NotServed)
+    );
+    // The reader rule: who?factory= is no factory's route, so its 403 is
+    // the person hidden from the factory, never a standing to forget.
+    assert_eq!(
+        playing("error.reader.json").await.access(ON).await,
+        Ok(Access::Hidden)
+    );
+
+    let list = playing("tickets.json").await.tickets(ON).await.unwrap();
+    assert_eq!((list.factory.as_str(), list.tickets.len()), (FACTORY, 6));
+    let list = playing("tickets.unread.json")
+        .await
+        .tickets(ON)
+        .await
+        .unwrap();
+    assert!(list.tickets.is_empty() && list.generated_at.is_none());
+    let r = playing("error.reader.json").await.tickets(ON).await;
+    assert_eq!(r, Err(Fail::Down(Down::NotReader)));
+    let r = playing("error.not-on.json").await.tickets(ON).await;
+    let r = refusal(r);
+    assert_eq!(
+        (r.why, r.said),
+        (Why::Missing, said_in("error.not-on.json"))
+    );
+
+    for name in [
+        "releases.json",
+        "releases.prepared.json",
+        "releases.rolling.json",
+        "releases.unread.json",
+    ] {
+        let Ok(Board::Read(a)) = playing(name).await.releases(ON).await else {
+            panic!("{name} is a board");
+        };
+        assert_eq!(a.doc.as_json(), &body(name), "{name}: the document whole");
+        let unread = matches!(a.read, ReleasesAnswer::Unread(_));
+        assert_eq!(unread, name == "releases.unread.json", "{name}");
+    }
+
+    for (name, n) in [
+        ("ticket.json", 431),
+        ("ticket.running.json", 406),
+        ("ticket.ready.json", 433),
+    ] {
+        let t = playing(name).await.ticket(ON, n).await.unwrap();
+        assert_eq!(t.doc.as_json(), &body(name), "{name}");
+        assert_eq!(t.view.as_ref().map(|v| v.issue), Some(n), "{name}");
+        assert_eq!(t.read().unwrap().read.issue, n, "{name}");
+    }
+    let r = playing("ticket.missing.json").await.ticket(ON, 999).await;
+    assert_eq!(why(r), Why::Missing);
+
+    let c = playing("session.json")
+        .await
+        .console(ON, 406, None)
+        .await
+        .unwrap();
+    let Console::Piece(p) = c else {
+        panic!("a piece: {c:?}")
+    };
+    assert_eq!(
+        (p.run.as_str(), p.offset, p.next, p.size),
+        ("work-406-2", 0, 212, Some(212))
+    );
+    assert!(decide::session_piece(&body("session.json")).is_some());
+
+    let a = playing("plan.json").await.plan(ON).await.unwrap();
+    assert_eq!((a.read.moved, a.doc.as_json()), (1, &body("plan.json")));
+    let apply = ApplyAsk {
+        basis: AsCame::of(&json!("b-1")),
+    };
+    assert!(
+        playing("apply.json")
+            .await
+            .apply(ON, &apply)
+            .await
+            .unwrap()
+            .read
+            .ok
+    );
+    let r = refusal(playing("apply.stale.json").await.apply(ON, &apply).await);
+    assert_eq!(
+        (r.why, r.said),
+        (Why::Conflict, said_in("apply.stale.json"))
+    );
+    let to = MoveAsk {
+        pin: AsCame::of(&json!({"issue": 431})),
+        to: Place::Slot(Slot::Next),
+        at: None,
+        basis: None,
+    };
+    let a = playing("move.json").await.move_unit(ON, &to).await.unwrap();
+    assert!(a.read.ok && a.read.said.starts_with("#431"));
+
+    let a = playing("prepare.json")
+        .await
+        .prepare(ON, ReleaseKind::Minor)
+        .await;
+    assert!(a.unwrap().read.ok);
+    let a = playing("release.json")
+        .await
+        .release(ON, ReleaseKind::Minor)
+        .await;
+    assert!(a.unwrap().read.ok);
+    for name in [
+        "prepare.refused.json",
+        "release.refused.json",
+        "release.gained.json",
+    ] {
+        let i = playing(name).await;
+        for r in [
+            i.prepare(ON, ReleaseKind::Patch).await,
+            i.release(ON, ReleaseKind::Patch).await,
+        ] {
+            let r = refusal(r);
+            assert_eq!((r.why, r.said), (Why::Conflict, said_in(name)), "{name}");
+        }
+    }
+
+    let a = playing("act.json")
+        .await
+        .press(ON, 432, &start())
+        .await
+        .unwrap();
+    assert_eq!((a.read.issue, a.doc.as_json()), (432, &body("act.json")));
+    let r = refusal(
+        playing("act.refused.json")
+            .await
+            .press(ON, 406, &start())
+            .await,
+    );
+    assert_eq!(
+        (r.why, r.said),
+        (Why::Conflict, said_in("act.refused.json"))
+    );
+    // A withdraw's answer is not the view a press answers: unreadable.
+    let r = playing("withdraw.json")
+        .await
+        .press(ON, 432, &start())
+        .await;
+    assert_eq!(r, Err(Fail::Unreadable));
+
+    let c = playing("act.close.json")
+        .await
+        .close(ON, 433, &not_planned())
+        .await
+        .unwrap();
+    assert_eq!(
+        c.said.as_deref(),
+        Some("#433 is closed as not planned. Its pull request #512 stays open.")
+    );
+    assert!(c.view.doc.as_json().get("said").is_none());
+    let mut want = body("act.close.json");
+    want.as_object_mut().unwrap().remove("said");
+    assert_eq!(c.view.doc.as_json(), &want);
+    // An industry that answers a close as any other press says nothing of
+    // its own.
+    let c = playing("ticket.json")
+        .await
+        .close(ON, 431, &not_planned())
+        .await
+        .unwrap();
+    assert_eq!((c.said, c.view.read.issue), (None, 431));
+    let r = playing("act.close.refused.json")
+        .await
+        .close(ON, 406, &not_planned())
+        .await;
+    let r = refusal(r);
+    assert_eq!(
+        (r.why, r.said),
+        (Why::Conflict, said_in("act.close.refused.json"))
+    );
+
+    let t = playing("text.json")
+        .await
+        .add_point(ON, 432, "A point.")
+        .await
+        .unwrap();
+    assert!(t.ok && !t.url.is_empty());
+    let r = refusal(
+        playing("text.frozen.json")
+            .await
+            .add_point(ON, 433, "A point.")
+            .await,
+    );
+    assert_eq!(
+        (r.why, r.said),
+        (Why::Conflict, said_in("text.frozen.json"))
+    );
+
+    let ask = ChangeAsk {
+        title: "A title".to_owned(),
+        body: "A text.".to_owned(),
+    };
+    assert!(
+        playing("change.json")
+            .await
+            .change(ON, 432, &ask)
+            .await
+            .unwrap()
+            .changed
+    );
+
+    let ask = CommentAsk {
+        text: "A comment.".to_owned(),
+        answers_ask: false,
+    };
+    let c = playing("comment.json")
+        .await
+        .comment(ON, 432, &ask)
+        .await
+        .unwrap();
+    assert!(
+        matches!(c, Comment::Posted(ref p) if !p.url.is_empty()),
+        "{c:?}"
+    );
+    let c = playing("comment.ask.json")
+        .await
+        .comment(ON, 431, &ask)
+        .await
+        .unwrap();
+    let Comment::AskWaits(w) = c else {
+        panic!("the millwright's ask: {c:?}")
+    };
+    assert_eq!(w.ask.question, "Per account or per address?");
+
+    let ask = FileAsk {
+        draft: "o0123abcdc1".to_owned(),
+        kind: "idea".to_owned(),
+        title: "A title".to_owned(),
+        body: "A text.".to_owned(),
+        epic: None,
+        subs: Vec::new(),
+    };
+    let f = playing("file.json").await.file(ON, &ask).await.unwrap();
+    assert_eq!((f.subs.len(), f.epic), (2, Some(f.number)));
+    let f = playing("file.problem.json")
+        .await
+        .file(ON, &ask)
+        .await
+        .unwrap();
+    assert_eq!((f.subs.len(), f.epic), (0, None));
+
+    let k = playing("skills.json").await.skills(ON).await.unwrap();
+    assert!(k.is_some_and(|k| decide::skills_hold(&k)));
+}
+
+/// The stream of hints, framed by the adapter and read by the decoders: the
+/// same hints whether read over HTTP or one event at a time.
+#[tokio::test]
+async fn the_hints_are_obeyas_kinds() {
+    let sse = text("events.sse");
+    let (i, heard) = answering(200, sse.as_bytes(), true).await;
+    let mut rx = i.hints(ON).await.unwrap();
+    let mut over_http = Vec::new();
+    while let Some(h) = rx.recv().await {
+        over_http.push(h);
+    }
+    let one_by_one: Vec<HintKind> = sse
+        .split("\n\n")
+        .filter(|b| !b.trim().is_empty())
+        .map(|b| read::hint(format!("{b}\n\n").as_bytes()).expect("an event"))
+        .collect();
+    assert_eq!(over_http, one_by_one);
+    assert!(
+        matches!(
+            over_http.as_slice(),
+            [
+                HintKind::Queue,
+                HintKind::Ticket(Some(432)),
+                HintKind::Queue,
+                HintKind::Tickets,
+                HintKind::Releases,
+                HintKind::Refill(Some(r)),
+                HintKind::SignedOut,
+            ] if r.tickets == [432] && r.release.starts_with("0.11 ")
+        ),
+        "{over_http:?}"
+    );
+    let a = heard.lock().unwrap()[0].clone();
+    assert_eq!(
+        (a.method.as_str(), a.path.as_str()),
+        ("GET", "/obeya/f/acme-web/events")
+    );
+    assert!(a.keyed && a.session && a.body.is_empty());
+    // A comment is no hint; a kind Obeya does not act on, `chat` among
+    // them, is passed on as one it passes over; data that does not read
+    // names nothing.
+    assert_eq!(read::hint(b": keep\n\n"), None);
+    assert_eq!(
+        read::hint(b"event: chat\ndata: {\"issue\": 431}\n\n"),
+        Some(HintKind::Other)
+    );
+    assert_eq!(
+        read::hint(b"event: ticket\ndata: not json\n\n"),
+        Some(HintKind::Ticket(None))
+    );
+    assert_eq!(
+        read::hint(b"event: refill\ndata: {}\n\n"),
+        Some(HintKind::Refill(None))
+    );
+}
+
+/// What each named method sends is what its caller sends today, byte for
+/// byte: method, path and query, `Host`, the key, the session, the content
+/// type and the body. Each `json!` below is copied from its caller at the
+/// fork (web/api.rs, web/chat.rs, decide::close_request), with the inputs
+/// the page or the helper gives it.
+#[tokio::test]
+async fn each_named_method_sends_todays_bytes() {
+    let (i, heard) = answering(
+        404,
+        br#"{"error":"There is nothing here by that name."}"#,
+        false,
+    )
+    .await;
+    let mut want: Vec<(&str, String, bool, Option<Value>)> = Vec::new();
+    let f = |rest: &str| format!("/obeya/f/{FACTORY}/{rest}");
+
+    let (code, verifier) = ("c0de", "v3r1f1er");
+    let _ = i.take(code, verifier).await;
+    want.push((
+        "POST",
+        "/obeya/take".into(),
+        false,
+        Some(json!({"code": code, "verifier": verifier})),
+    ));
+    let _ = i.me(ON.session).await;
+    want.push(("GET", "/obeya/who".into(), true, None));
+    let _ = i.sign_out(ON.session).await;
+    want.push(("POST", "/obeya/signout".into(), true, Some(json!({}))));
+    let _ = i.access(ON).await;
+    want.push(("GET", format!("/obeya/who?factory={FACTORY}"), true, None));
+
+    let _ = i.tickets(ON).await;
+    want.push(("GET", f("tickets"), true, None));
+    let _ = i.releases(ON).await;
+    want.push(("GET", f("releases"), true, None));
+    let _ = i.ticket(ON, 431).await;
+    want.push(("GET", f("ticket/431"), true, None));
+    let _ = i.console(ON, 406, Some(212)).await;
+    want.push(("GET", f("ticket/406/session?offset=212"), true, None));
+    let _ = i.console(ON, 406, None).await;
+    want.push(("GET", f("ticket/406/session"), true, None));
+    let _ = i.flow(ON, 431).await;
+    want.push(("GET", f("ticket/431/debug"), true, None));
+    let _ = i.may_report(ON).await;
+    want.push(("GET", f("report"), true, None));
+    let _ = i.skills(ON).await;
+    want.push(("GET", f("skills"), true, None));
+    let _ = i.hints(ON).await;
+    want.push(("GET", f("events"), true, None));
+
+    let _ = i.plan(ON).await;
+    want.push(("POST", f("releases/plan"), true, Some(json!({}))));
+    // web/api.rs, releases/apply: the page's basis as it came.
+    for body in [json!({"basis": "b-1"}), json!({}), json!({"basis": 7})] {
+        let _ = i
+            .apply(
+                ON,
+                &ApplyAsk {
+                    basis: AsCame::of(&body["basis"]),
+                },
+            )
+            .await;
+        want.push((
+            "POST",
+            f("releases/apply"),
+            true,
+            Some(json!({"basis": body["basis"]})),
+        ));
+    }
+    // web/api.rs, releases/move: at and basis only when given.
+    for body in [
+        json!({"pin": {"issue": 431}, "to": "next", "at": 2, "basis": "b-1"}),
+        json!({"pin": {"epic": 405}, "to": "backlog"}),
+        json!({"pin": {"issue": 432, "x": [1.5]}, "to": "current", "at": "2", "basis": 3}),
+    ] {
+        let to = body["to"].as_str().unwrap_or("");
+        let ask = MoveAsk {
+            pin: AsCame::of(&body["pin"]),
+            to: Place::Slot(Slot::of(to).unwrap()),
+            at: body["at"].as_u64(),
+            basis: body["basis"].as_str().map(str::to_owned),
+        };
+        let _ = i.move_unit(ON, &ask).await;
+        let mut today = json!({"pin": body["pin"], "to": to});
+        if let Some(at) = body["at"].as_u64() {
+            today["at"] = json!(at);
+        }
+        if let Some(b) = body["basis"].as_str() {
+            today["basis"] = json!(b);
+        }
+        want.push(("POST", f("releases/move"), true, Some(today)));
+    }
+    // web/chat.rs, choose: the stored offer's pin and release, as they came.
+    let (pin, to) = (obeya::store::Pin::Epic(405), "next".to_owned());
+    let ask = MoveAsk {
+        pin: AsCame::of(&json!(pin)),
+        to: Place::AsCame(AsCame::of(&json!(to))),
+        at: None,
+        basis: None,
+    };
+    let _ = i.move_unit(ON, &ask).await;
+    want.push((
+        "POST",
+        f("releases/move"),
+        true,
+        Some(json!({"pin": pin, "to": to})),
+    ));
+    for (kind, rest) in [
+        (ReleaseKind::Minor, "prepare"),
+        (ReleaseKind::Patch, "release"),
+    ] {
+        if rest == "prepare" {
+            let _ = i.prepare(ON, kind).await;
+        } else {
+            let _ = i.release(ON, kind).await;
+        }
+        let kind = kind.word();
+        want.push((
+            "POST",
+            f(&format!("releases/{rest}")),
+            true,
+            Some(json!({"kind": kind})),
+        ));
+    }
+
+    // web/chat.rs, press_sent: a reply carries the person's words alone;
+    // any other press goes as it came, the helper's offer as stored.
+    let text = "Per account, please.";
+    let _ = i
+        .press(
+            ON,
+            434,
+            &Press::Reply {
+                text: text.to_owned(),
+            },
+        )
+        .await;
+    want.push((
+        "POST",
+        f("ticket/434/act"),
+        true,
+        Some(json!({"kind": "reply", "text": text})),
+    ));
+    let page = json!({"kind": "hold", "reason": "Waits on the design.", "extra": [1, 2.5, null]});
+    let press = Press::AsCame {
+        kind: PressKind::Hold,
+        act: AsCame::of(&page),
+    };
+    let _ = i.press(ON, 431, &press).await;
+    want.push(("POST", f("ticket/431/act"), true, Some(page.clone())));
+    let mut offer = obeya::store::Act::of("answer");
+    offer.choice = Some("Per account".to_owned());
+    let press = Press::AsCame {
+        kind: PressKind::Answer,
+        act: AsCame::of(&json!(offer)),
+    };
+    let _ = i.press(ON, 431, &press).await;
+    want.push(("POST", f("ticket/431/act"), true, Some(json!(offer))));
+    // decide::close_request, its checked request.
+    for (act, close) in [
+        (
+            json!({"reason": "duplicate", "of": 431, "note": "  Same as #431. "}),
+            Close {
+                reason: CloseReason::Duplicate,
+                of: Some(431),
+                note: Some("Same as #431.".to_owned()),
+            },
+        ),
+        (json!({"reason": "not_planned"}), not_planned()),
+        (
+            json!({"reason": "completed", "note": "Done in #512."}),
+            Close {
+                reason: CloseReason::Completed,
+                of: None,
+                note: Some("Done in #512.".to_owned()),
+            },
+        ),
+    ] {
+        let _ = i.close(ON, 433, &close).await;
+        let today = decide::close_request(433, &act).unwrap();
+        want.push(("POST", f("ticket/433/act"), true, Some(today)));
+    }
+    // web/chat.rs, add_text and change_text.
+    let point = "A point for the text.";
+    let _ = i.add_point(ON, 432, point).await;
+    want.push((
+        "POST",
+        f("ticket/432/text"),
+        true,
+        Some(json!({"append": point})),
+    ));
+    let (title, body) = ("A title", "A text,\non two lines.");
+    let ask = ChangeAsk {
+        title: title.to_owned(),
+        body: body.to_owned(),
+    };
+    let _ = i.change(ON, 432, &ask).await;
+    want.push((
+        "POST",
+        f("ticket/432/change"),
+        true,
+        Some(json!({"title": title, "body": body})),
+    ));
+    // web/api.rs, comment and remove with log.
+    for body in [
+        json!({"answers_ask": true}),
+        json!({}),
+        json!({"answers_ask": "true"}),
+    ] {
+        let text = "A comment.";
+        let ask = CommentAsk {
+            text: text.to_owned(),
+            answers_ask: body["answers_ask"] == json!(true),
+        };
+        let _ = i.comment(ON, 432, &ask).await;
+        let today = json!({"text": text, "answers_ask": body["answers_ask"] == json!(true)});
+        want.push(("POST", f("ticket/432/comment"), true, Some(today)));
+    }
+    // web/api.rs, file: the draft, its kept sub-tickets, and its epic or null.
+    for (epic, subs) in [
+        (Some(405), vec![("A part", "Its text."), ("Another", "")]),
+        (None, vec![]),
+    ] {
+        let ask = FileAsk {
+            draft: "o0123abcdc1".to_owned(),
+            kind: "idea".to_owned(),
+            title: "A title".to_owned(),
+            body: "A text.".to_owned(),
+            epic,
+            subs: subs
+                .iter()
+                .map(|(t, b)| SubAsk {
+                    title: (*t).to_owned(),
+                    body: (*b).to_owned(),
+                })
+                .collect(),
+        };
+        let _ = i.file(ON, &ask).await;
+        let subs: Vec<Value> = subs
+            .iter()
+            .map(|(t, b)| json!({"title": t, "body": b}))
+            .collect();
+        let today = json!({
+            "draft": "o0123abcdc1",
+            "kind": "idea", "title": "A title", "body": "A text.", "epic": epic, "subs": subs,
+        });
+        want.push(("POST", f("file"), true, Some(today)));
+    }
+    // web/api.rs, report: each part masked already.
+    let ask = ReportAsk {
+        title: "The board is empty".to_owned(),
+        expected: "The releases.".to_owned(),
+        instead: "Nothing.".to_owned(),
+        body: "# Debug output\n".to_owned(),
+    };
+    let _ = i.report(ON, &ask).await;
+    let today = json!({"title": ask.title, "expected": ask.expected, "instead": ask.instead, "body": ask.body});
+    want.push(("POST", f("report"), true, Some(today)));
+
+    let heard = heard.lock().unwrap().clone();
+    assert_eq!(heard.len(), want.len(), "one call each");
+    for (a, (method, path, session, body)) in heard.iter().zip(&want) {
+        let at = format!("{method} {path}");
+        assert_eq!((a.method.as_str(), &a.path), (*method, path), "{at}");
+        assert_eq!(a.host, "industry.example.org", "{at}");
+        assert!(a.keyed, "{at} carries the key");
+        assert_eq!(a.session, *session, "{at}: a session");
+        match body {
+            // The raw bytes, so the keys' order is today's too.
+            Some(b) => {
+                assert_eq!(String::from_utf8_lossy(&a.body), b.to_string(), "{at}");
+                assert_eq!(
+                    &serde_json::from_slice::<Value>(&a.body).unwrap(),
+                    b,
+                    "{at}"
+                );
+                assert_eq!(a.content_type.as_deref(), Some("application/json"), "{at}");
+            }
+            None => {
+                assert!(a.body.is_empty(), "{at} sends no body");
+                assert_eq!(a.content_type, None, "{at}");
+            }
+        }
+    }
+}
+
+/// Every yes of industry's samples, each with its method's decoder: the
+/// decoder made to say only whether it read.
+type Decode = fn(u16, &[u8]) -> Result<(), Fail>;
+
+fn decoders() -> Vec<(&'static str, Decode)> {
+    vec![
+        ("take.json", |s, b| read::take(s, b).map(drop)),
+        ("who.json", |s, b| read::me(s, b).map(drop)),
+        ("signout.json", |s, b| read::sign_out(s, b).map(drop)),
+        ("who.factory.json", |s, b| read::access(s, b).map(drop)),
+        ("tickets.json", |s, b| read::tickets(s, b).map(drop)),
+        ("releases.json", |s, b| read::releases(s, b).map(drop)),
+        ("ticket.json", |s, b| read::ticket(s, b)?.read().map(drop)),
+        ("session.json", |s, b| read::console(s, b).map(drop)),
+        ("plan.json", |s, b| read::plan(s, b).map(drop)),
+        ("apply.json", |s, b| read::apply(s, b).map(drop)),
+        ("move.json", |s, b| read::move_unit(s, b).map(drop)),
+        ("prepare.json", |s, b| read::release_pressed(s, b).map(drop)),
+        ("release.json", |s, b| read::release_pressed(s, b).map(drop)),
+        ("act.json", |s, b| read::press(s, b).map(drop)),
+        ("act.close.json", |s, b| read::close(s, b).map(drop)),
+        ("text.json", |s, b| read::add_point(s, b).map(drop)),
+        ("change.json", |s, b| read::change(s, b).map(drop)),
+        ("comment.json", |s, b| read::comment(s, b).map(drop)),
+        ("file.json", |s, b| read::file(s, b).map(drop)),
+        ("skills.json", |s, b| read::skills(s, b).map(drop)),
+    ]
+}
+
+/// The fields of a view Obeya requires.
+const VIEW_FIELDS: [&str; 11] = [
+    "issue",
+    "title",
+    "url",
+    "state",
+    "lock",
+    "question",
+    "actions",
+    "logbook",
+    "text",
+    "walk",
+    "millwright",
+];
+
+/// Each field a yes's type requires, dropped in turn, makes the answer
+/// unreadable, never an empty one; any other field may go.
+#[test]
+fn a_field_dropped_from_a_yes_is_unreadable_not_empty() {
+    let required: BTreeMap<&str, Vec<&str>> = [
+        ("take.json", vec!["session"]),
+        ("who.json", vec!["login"]),
+        ("signout.json", vec!["signed_out"]),
+        (
+            "who.factory.json",
+            vec!["login", "can_read", "can_file", "visibility", "allowed"],
+        ),
+        (
+            "tickets.json",
+            vec!["factory", "managed", "generatedAt", "tickets"],
+        ),
+        ("releases.json", vec!["slots", "basis"]),
+        ("ticket.json", VIEW_FIELDS.to_vec()),
+        (
+            "session.json",
+            vec!["run", "live", "offset", "next", "text"],
+        ),
+        ("plan.json", vec!["plan", "moved", "urgent"]),
+        ("apply.json", vec!["ok", "said", "moved"]),
+        ("move.json", vec!["ok", "said"]),
+        ("prepare.json", vec!["ok", "said", "version", "pull"]),
+        ("release.json", vec!["ok", "said", "version", "pull"]),
+        ("act.json", VIEW_FIELDS.to_vec()),
+        ("act.close.json", VIEW_FIELDS.to_vec()),
+        ("text.json", vec!["ok", "url"]),
+        ("change.json", vec!["number", "changed"]),
+        ("comment.json", vec!["url"]),
+        (
+            "file.json",
+            vec!["number", "url", "subs", "epic", "release"],
+        ),
+        ("skills.json", vec!["api", "chat", "skills"]),
+    ]
+    .into_iter()
+    .collect();
+    for (name, decode) in decoders() {
+        let whole = body(name);
+        assert_eq!(decode(200, whole.to_string().as_bytes()), Ok(()), "{name}");
+        let mut unreadable = Vec::new();
+        for key in whole.as_object().unwrap().keys() {
+            let mut less = whole.clone();
+            less.as_object_mut().unwrap().remove(key);
+            match decode(200, less.to_string().as_bytes()) {
+                Ok(()) => {}
+                Err(Fail::Unreadable) => unreadable.push(key.as_str()),
+                Err(other) => panic!("{name} without {key}: {other:?}"),
+            }
+        }
+        let mut want = required[name].clone();
+        want.sort_unstable();
+        unreadable.sort_unstable();
+        assert_eq!(unreadable, want, "{name}: the fields it requires");
+        // Not JSON at all, or not an object, reads as nothing.
+        for junk in [&b"not json"[..], b"[]", b"null"] {
+            assert_eq!(decode(200, junk), Err(Fail::Unreadable), "{name}");
+        }
+    }
+    // A piece of the console without its run is no piece; one with none is
+    // that nothing has a console. A size that does not read is none.
+    assert!(read::console(200, br#"{"live": true}"#).is_err());
+    assert_eq!(
+        read::console(200, br#"{"run": null}"#),
+        Ok(Console::NoRun(answers::NoRun { run: () }))
+    );
+    let mut s = body("session.json");
+    s["size"] = json!("212");
+    let Ok(Console::Piece(p)) = read::console(200, s.to_string().as_bytes()) else {
+        panic!("a piece")
+    };
+    assert_eq!(p.size, None);
+    // A close's sentence is text, null or absent, never anything else.
+    let mut c = body("act.close.json");
+    c["said"] = json!(7);
+    assert_eq!(
+        read::close(200, c.to_string().as_bytes()),
+        Err(Fail::Unreadable)
+    );
+    c["said"] = Value::Null;
+    assert_eq!(
+        read::close(200, c.to_string().as_bytes()).unwrap().said,
+        None
+    );
+}
+
+/// Each yes re-statused reads by the status table, with the sentence kept
+/// when the body has one; two routes answer some statuses by their own
+/// rules.
+#[test]
+fn statuses_read_by_name() {
+    let table = [
+        (400, Why::Invalid),
+        (403, Why::Forbidden),
+        (404, Why::Missing),
+        (409, Why::Conflict),
+        (413, Why::TooLarge),
+        (500, Why::Failed),
+        (502, Why::Failed),
+        (600, Why::Failed),
+        (999, Why::Failed),
+        (302, Why::Other),
+        (204, Why::Other),
+        (418, Why::Other),
+    ];
+    for (name, decode) in decoders() {
+        let bytes = body(name).to_string();
+        for (status, want) in table {
+            let own = matches!(
+                (name, status),
+                ("who.factory.json", 403 | 404) | ("skills.json", 404)
+            );
+            let got = decode(status, bytes.as_bytes());
+            if own {
+                assert_eq!(got, Ok(()), "{name} at {status}: its route's own answer");
+            } else {
+                let r = refusal(got);
+                assert_eq!((r.why, r.said.clone()), (want, None), "{name} at {status}");
+                assert_eq!(r.to_string(), format!("answered {status}"), "{name}");
+            }
+        }
+    }
+    assert_eq!(
+        read::access(403, body("who.factory.json").to_string().as_bytes()),
+        Ok(Access::Hidden)
+    );
+    assert_eq!(
+        read::access(404, body("who.factory.json").to_string().as_bytes()),
+        Ok(Access::NotServed)
+    );
+    assert_eq!(
+        read::skills(404, body("skills.json").to_string().as_bytes()),
+        Ok(None)
+    );
+    // The sentence is kept, whatever the status.
+    for name in [
+        "act.refused.json",
+        "apply.stale.json",
+        "text.frozen.json",
+        "error.not-on.json",
+    ] {
+        let bytes = sample(name).1.to_string();
+        for (status, want) in table {
+            let r = refusal(read::press(status, bytes.as_bytes()));
+            assert_eq!((r.why, r.said), (want, said_in(name)), "{name} at {status}");
+        }
+    }
+    // 401: a person's call signs in again, unless Obeya's own key was
+    // refused; the code of a take, the one call without a session, was not
+    // taken.
+    let session = sample("error.session.json").1.to_string();
+    let key = sample("error.key.json").1.to_string();
+    assert_eq!(
+        read::me(401, session.as_bytes()),
+        Err(Fail::Down(Down::SignIn))
+    );
+    assert_eq!(
+        read::access(401, session.as_bytes()),
+        Err(Fail::Down(Down::SignIn))
+    );
+    assert_eq!(
+        read::press(401, session.as_bytes()),
+        Err(Fail::Down(Down::SignIn))
+    );
+    assert_eq!(
+        read::press(401, key.as_bytes()),
+        Err(Fail::Down(Down::Unreachable))
+    );
+    assert_eq!(
+        read::sign_out(401, key.as_bytes()),
+        Err(Fail::Down(Down::Unreachable))
+    );
+    assert_eq!(why(read::take(401, session.as_bytes())), Why::Denied);
+    assert_eq!(why(read::take(401, key.as_bytes())), Why::Denied);
+    // 403 with industry's reader sentence is a factory the person may not
+    // read, on a factory's route alone; any other 403 is a refusal.
+    let reader = sample("error.reader.json").1.to_string();
+    assert_eq!(
+        read::tickets(403, reader.as_bytes()),
+        Err(Fail::Down(Down::NotReader))
+    );
+    assert_eq!(
+        read::skills(403, reader.as_bytes()),
+        Err(Fail::Down(Down::NotReader))
+    );
+    assert_eq!(why(read::me(403, reader.as_bytes())), Why::Forbidden);
+    assert_eq!(read::access(403, reader.as_bytes()), Ok(Access::Hidden));
+    let other = json!({"error": "Not yours."}).to_string();
+    assert_eq!(why(read::tickets(403, other.as_bytes())), Why::Forbidden);
+    // A factory that plans no releases is an empty plan when the board is
+    // read; a press on its releases is no Obeya there.
+    let none = json!({"error": read::NO_RELEASES}).to_string();
+    assert_eq!(read::releases(404, none.as_bytes()), Ok(Board::NotPlanned));
+    assert_eq!(why(read::plan(404, none.as_bytes())), Why::Missing);
+    assert_eq!(
+        why(read::release_pressed(404, none.as_bytes())),
+        Why::Missing
+    );
+    assert_eq!(why(read::releases(404, other.as_bytes())), Why::Missing);
+    // A comment's 409 is the millwright's ask when it names one, and a
+    // refusal in industry's words when not.
+    let ask = sample("comment.ask.json").1.to_string();
+    assert!(matches!(
+        read::comment(409, ask.as_bytes()),
+        Ok(Comment::AskWaits(_))
+    ));
+    let r = refusal(read::comment(
+        409,
+        sample("act.refused.json").1.to_string().as_bytes(),
+    ));
+    assert_eq!(
+        (r.why, r.said),
+        (Why::Conflict, said_in("act.refused.json"))
+    );
+    assert_eq!(why(read::comment(400, ask.as_bytes())), Why::Invalid);
+    // The status line reads a board from a refusal's body (owner's call 6).
+    let r = refusal(read::releases(
+        503,
+        body("releases.json").to_string().as_bytes(),
+    ));
+    assert!(matches!(
+        r.reads_as::<ReleasesAnswer>(),
+        Some(ReleasesAnswer::Board(_))
+    ));
+}
+
+/// The limits on what industry sends: an answer over 4 MiB, an event over
+/// 256 KiB, the plugin skills after 10 seconds. Each is industry out of
+/// reach, or the stream's end.
+#[tokio::test]
+async fn industrys_limits_hold_at_the_named_methods() {
+    let big = format!(r#"{{"login": "{}"}}"#, "a".repeat(4 << 20));
+    let (i, _) = answering(200, big.as_bytes(), false).await;
+    assert_eq!(i.me("s").await, Err(Fail::Down(Down::Unreachable)));
+    let stream = format!(
+        "event: tickets\ndata: {{}}\n\nevent: queue\ndata: {}",
+        "x".repeat(300 << 10)
+    );
+    let (i, _) = answering(200, stream.as_bytes(), true).await;
+    let mut rx = i.hints(ON).await.unwrap();
+    assert_eq!(rx.recv().await, Some(HintKind::Tickets));
+    assert_eq!(
+        rx.recv().await,
+        None,
+        "the stream ends at an event too long"
+    );
+}
+
+/// An industry that answers after `wait`, with the plugin skills.
+struct Slow(std::time::Duration);
+
+impl Industry for Slow {
+    fn call<'a>(
+        &'a self,
+        _method: Method,
+        _path: &'a str,
+        _session: Option<&'a str>,
+        _body: Option<Value>,
+    ) -> obeya::Fut<'a, Result<industry::Answer, Down>> {
+        Box::pin(async move {
+            tokio::time::sleep(self.0).await;
+            Ok(industry::Answer {
+                status: 200,
+                body: body("skills.json"),
+            })
+        })
+    }
+
+    fn events<'a>(
+        &'a self,
+        _session: &'a str,
+        _factory: &'a str,
+    ) -> obeya::Fut<'a, Result<tokio::sync::mpsc::Receiver<industry::Hint>, Down>> {
+        Box::pin(async { Err(Down::Unreachable) })
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_plugin_skills_wait_ten_seconds_at_most() {
+    let late = Slow(std::time::Duration::from_secs(11)).skills(ON).await;
+    assert_eq!(late, Err(Fail::Down(Down::Unreachable)));
+    let k = Slow(std::time::Duration::from_secs(9)).skills(ON).await;
+    assert!(k.unwrap().is_some());
 }
