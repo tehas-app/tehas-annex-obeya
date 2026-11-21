@@ -37,6 +37,7 @@ end = '[{{;]'
 pattern = '\\bValue\\b'
 files = ["src/**/*.rs"]
 max = {untyped}
+why = "the page's handler, until step 3"
 
 [[report]]
 id = "pub"
@@ -47,7 +48,7 @@ files = ["src/**"]
 '''
 
 
-def config(routes=1, untyped=1, why=""):
+def config(routes=1, untyped=1, why="the page, until step 4"):
     return CONFIG.format(routes=routes, untyped=untyped, why=f'why = "{why}"' if why else "")
 
 
@@ -113,6 +114,36 @@ class Checks(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("Set max = 0", out)
 
+    def test_a_max_above_0_needs_a_why(self):
+        r = base_repo(why="")
+        code, out = r.run()
+        self.assertEqual(code, 1)
+        self.assertIn("routes (R1): max is 1 with no why", out)
+        self.assertIn("| `routes` | R1 |  | 1 | 1 | no why |", out)
+
+    def test_a_blank_why_is_no_why(self):
+        r = Repo()
+        r.write(".tehas/coding-standard", "v2\n")
+        r.write("architecture.toml", config().replace('why = "the page, until step 4"', 'why = "  "'))
+        r.write("src/adapter.rs", 'fn get() { call("/api/a") }\n')
+        r.write("src/web.rs", 'fn page(v: Value) { call("/api/c") }\n')
+        code, out = r.run()
+        self.assertEqual(code, 1)
+        self.assertIn("routes (R1): max is 1 with no why", out)
+
+    def test_a_max_of_0_needs_no_why(self):
+        r = base_repo(routes=0, untyped=0, why="")
+        r.write("src/web.rs", "fn page() {}\n")
+        code, out = r.run()
+        self.assertEqual(code, 0, out)
+
+    def test_no_why_fails_with_base_too(self):
+        r = base_repo(why="")
+        r.commit()
+        code, out = r.run("--base", "main")
+        self.assertEqual(code, 1)
+        self.assertIn("routes (R1): max is 1 with no why", out)
+
     def test_allowed_files_and_comment_lines_are_not_counted(self):
         r = base_repo(routes=1)
         code, out = r.run()
@@ -163,6 +194,50 @@ class Base(unittest.TestCase):
         r.commit()
         r.write("architecture.toml", config(routes=2, why="the legacy page, until step 5"))
         r.write("src/core.rs", 'fn x() { call("/api/d") }\n')
+        code, out = r.run("--base", "main")
+        self.assertEqual(code, 0, out)
+        self.assertIn("| `routes` | R1 | 1 | 2 | 2 | holds |", out)
+
+    def test_a_wider_scope_without_a_new_why_fails(self):
+        r = base_repo()
+        r.commit()
+        r.write("architecture.toml", config().replace('allowed = ["src/adapter.rs"]\n', ""))
+        code, out = r.run("--base", "main", "--force")
+        self.assertEqual(code, 1)
+        self.assertIn("routes (R1): allowed changed from the base without a new why", out)
+        self.assertIn("rescoped", out)
+
+    def test_a_changed_pattern_and_files_without_a_new_why_fails(self):
+        r = base_repo()
+        r.commit()
+        r.write("architecture.toml", config().replace("pattern = '/api/'", "pattern = '/api/c'")
+                .replace('files = ["src/**/*.rs"]\nallowed', 'files = ["src/*.rs"]\nallowed'))
+        code, out = r.run("--base", "main")
+        self.assertEqual(code, 1)
+        self.assertIn("routes (R1): files, pattern changed from the base without a new why", out)
+
+    def test_a_changed_mode_start_end_and_comment_need_a_new_why(self):
+        r = base_repo()
+        r.commit()
+        text = config().replace("end = '[{;]'", "end = '[{]'").replace('comment = "//"', 'comment = "#"')
+        r.write("architecture.toml", text)
+        code, out = r.run("--base", "main")
+        self.assertEqual(code, 1)
+        self.assertIn("routes (R1): comment changed from the base without a new why", out)
+        self.assertIn("untyped (R4): end changed from the base without a new why", out)
+
+    def test_a_key_written_at_its_default_is_not_a_change(self):
+        r = base_repo()
+        r.commit()
+        r.write("architecture.toml", config().replace('id = "routes"\n', 'id = "routes"\nmode = "lines"\n'))
+        code, out = r.run("--base", "main")
+        self.assertEqual(code, 0, out)
+
+    def test_a_changed_scope_with_a_new_why_holds(self):
+        r = base_repo()
+        r.commit()
+        r.write("architecture.toml", config(routes=2, why="the adapter counted too, until step 4")
+                .replace('allowed = ["src/adapter.rs"]\n', ""))
         code, out = r.run("--base", "main")
         self.assertEqual(code, 0, out)
         self.assertIn("| `routes` | R1 | 1 | 2 | 2 | holds |", out)

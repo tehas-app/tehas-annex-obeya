@@ -16,9 +16,13 @@ The count is a ratchet:
   data further;
 - below its `max`, the check fails too, and says the new number: the pull
   request that lowers a count lowers its `max`, so it cannot rise again;
+- a check whose `max` is above 0 must say `why`: the reason the count is
+  not 0 yet, and what lowers it;
 - with `--base REF` (the pull request's base), a `max` raised over the
-  base's must come with a `why` that differs from the base's, and a check
-  that is in the base must still be here.
+  base's must come with a `why` that differs from the base's, and so must
+  a check whose scope changed: any key that decides what is counted
+  (`pattern`, `files`, `allowed`, `mode`, `start`, `end`, `comment`). A
+  check that is in the base must still be here.
 
 A `[[report]]` counts and lists without failing, for what is judged in
 review rather than checked (public items per module, for example).
@@ -54,6 +58,10 @@ import tomllib
 
 CHECK_KEYS = {"id", "rule", "what", "pattern", "files", "allowed", "max", "why", "mode", "comment", "start", "end"}
 CHECK_REQUIRED = {"id", "rule", "what", "pattern", "files", "max"}
+# Every key but these decides what a check counts, so changing it moves
+# the count as surely as raising max does.
+NOT_SCOPE = {"id", "rule", "what", "max", "why"}
+SCOPE_DEFAULTS = {"allowed": [], "mode": "lines"}
 REPORT_KEYS = {"id", "rule", "what", "pattern", "files", "allowed", "top", "mode", "comment", "start", "end"}
 REPORT_REQUIRED = {"id", "rule", "what", "pattern", "files"}
 TOP_KEYS = {"version", "method", "review", "check", "report"}
@@ -166,6 +174,19 @@ def parse(text, where):
     return doc
 
 
+def scope(entry):
+    """What decides a check's count, with the defaults written out, so a
+    key left out and the same key at its default compare equal."""
+    keys = (CHECK_KEYS - NOT_SCOPE) | (entry.keys() - NOT_SCOPE)
+    return {k: entry.get(k, SCOPE_DEFAULTS.get(k)) for k in sorted(keys)}
+
+
+def rescoped(entry, base):
+    """The scope keys that differ between a check and its base."""
+    a, b = scope(entry), scope(base)
+    return [k for k in sorted(a.keys() | b.keys()) if a.get(k) != b.get(k)]
+
+
 def units(text, entry):
     """(line number, text) for each line, or for each span."""
     comment = entry.get("comment")
@@ -222,7 +243,8 @@ def reader(root):
 
 
 def run(root, config_path, base, summary):
-    text = open(os.path.join(root, config_path), encoding="utf-8").read()
+    with open(os.path.join(root, config_path), encoding="utf-8") as f:
+        text = f.read()
     doc = parse(text, config_path)
     files = tracked(root)
     read = reader(root)
@@ -251,11 +273,19 @@ def run(root, config_path, base, summary):
         elif now < limit:
             state = "fell"
             failures.append(f"{c['id']} ({c['rule']}): {now} places, fewer than {limit}. Set max = {now} in {config_path}, so it cannot rise again.")
+        if limit > 0 and not c.get("why", "").strip():
+            state = "no why"
+            failures.append(f"{c['id']} ({c['rule']}): max is {limit} with no why. Write in its why why the count is not 0 yet, and the step that lowers it.")
         if base_checks is not None and c["id"] in base_checks:
             b = base_checks[c["id"]]
-            if limit > b["max"] and c.get("why", "") == b.get("why", ""):
+            same_why = c.get("why", "").strip() == b.get("why", "").strip()
+            if limit > b["max"] and same_why:
                 state = "raised"
                 failures.append(f"{c['id']} ({c['rule']}): max raised from {b['max']} to {limit} without a new why. Write the reason in its why, or keep the count down.")
+            changed = rescoped(c, b)
+            if changed and same_why:
+                state = "rescoped"
+                failures.append(f"{c['id']} ({c['rule']}): {', '.join(changed)} changed from the base without a new why. Write in its why what the new scope counts and why, or keep the base's.")
         rows.append((c["id"], c["rule"], str(base_checks[c["id"]]["max"]) if base_checks and c["id"] in base_checks else "", str(limit), str(now), state))
 
     if base_checks is not None:
