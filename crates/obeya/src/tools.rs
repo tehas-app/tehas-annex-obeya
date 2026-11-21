@@ -519,6 +519,9 @@ fn propose_move(ctx: &Ctx<'_>, left: &mut Left, args: &Value) -> Value {
         (false, Some(e)) => json!({"epic": e}),
         (false, None) => json!({"issue": n}),
     };
+    if let Some(why) = decide::epic_refused(pin["epic"].as_u64(), t.release.as_deref(), to) {
+        return refused(&why);
+    }
     let label = match to {
         "current" => "Move it to the current release, as a patch",
         "next" => "Move it to the next release",

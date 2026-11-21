@@ -714,6 +714,38 @@ whose sub-tickets joined an epic is about the epic.
     a change asked for then is kept, as above. "Add to the ticket" stays
     for one settled point. A ticket's or an epic's chat drafts no new
     ticket, and the wizard changes no ticket's text.
+- D6. An epic never goes into the current release. Current takes patches
+  only, bugs and chores; an epic is new work for a release to come. The
+  owner's call, 2026-11-21; industry refuses the move since v0.37.9
+  (`queue::release::place`: "Epic #n goes to the next release or later:
+  the current release takes bugs and chores only."), and the fixture
+  refuses it the same way.
+  - An epic's release, under its chat's box and on its head on Milestones,
+    offers next and the backlog, not current, unless the epic is there
+    already: one in current may still move within it or out.
+  - Held over current on Milestones, an epic shows no drop line, and
+    letting go there moves nothing. While it is held over it, the current
+    column says why in one line: "The current release takes bugs and
+    chores only."
+  - Auto release never puts an epic in current: it never fills current at
+    all. A ticket on its own keeps current as a choice, as a patch. The
+    helper does not offer to move an epic, or a ticket of one, there.
+- D7. An epic's "Ask for a plan" asks for a plan for every ticket of the
+  epic that is not started: in line, not frozen, not held and not
+  finished. The owner's call, 2026-11-21. Industry's plan works one ticket
+  at a time, so Obeya sends it for each such ticket, in the epic's order,
+  as the person.
+  - The press is among the epic's own, after Prioritize, as D4 orders
+    them. It is on only when at least one ticket qualifies; otherwise it is
+    off, and its title says why ("No ticket of epic #421 waits for a plan:
+    1 is already further along and 2 are finished.").
+  - It shows it is busy while it sends, then says how many were asked for
+    and why the others were left out, in one short sentence ("Asked for a
+    plan for 2 tickets of epic #415. 1 is already further along and 1 is
+    finished."). A ticket industry refuses is named with its reason, never
+    hidden.
+  - The epic's ticket view has no presses, so the press is only under its
+    chat's box.
 
 ## Open, for the owner
 

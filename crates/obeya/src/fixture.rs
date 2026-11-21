@@ -189,6 +189,17 @@ struct Item {
     parent: Option<u64>,
 }
 
+/// Why industry's queue refuses a plan or a refine on a ticket in prototype
+/// state `now`, in its words.
+fn refused_why(now: &str) -> &'static str {
+    match now {
+        "ask" => "A question waits for an answer first.",
+        "stop" => "It stopped. Try it again first.",
+        "review" => "Its pull request waits for a merge.",
+        _ => "This ticket is done.",
+    }
+}
+
 /// Industry's words for a factory that plans no releases.
 const NO_RELEASES: &str = "This factory plans no releases.";
 
@@ -979,6 +990,13 @@ impl FixtureIndustry {
                     if members.is_empty() {
                         return reply(404, json!({"error": "There is nothing here by that name."}));
                     }
+                    // An epic never joins current (D6), as industry's
+                    // `queue::release::place` refuses it.
+                    let epic = s.items.get(&g).filter(|i| i.epic).map(|_| g);
+                    let from = s.slot_of(members[0]).map(|k| RELEASES[k].0);
+                    if let Some(why) = decide::epic_refused(epic, from, RELEASES[to].0) {
+                        return reply(409, json!({"error": why}));
+                    }
                     // Frozen work moves too (D4), as industry takes it.
                     for l in &mut s.order {
                         l.retain(|m| !members.contains(m));
@@ -1029,7 +1047,13 @@ impl FixtureIndustry {
                     ("retry", "stop") => Some("build"),
                     ("start", "approve") => Some("queue"),
                     ("answer", "ask") => Some("plan"),
-                    ("top", _) | ("hold", _) | ("release", _) | ("plan", _) | ("refine", _) => None,
+                    // A plan or a refine, as industry's queue takes them:
+                    // only for a ticket not ready or in line.
+                    ("plan" | "refine", "queue" | "approve") => None,
+                    ("plan" | "refine", now) => {
+                        return reply(409, json!({"error": refused_why(now)}));
+                    }
+                    ("top", _) | ("hold", _) | ("release", _) => None,
                     _ => {
                         return reply(
                             409,
