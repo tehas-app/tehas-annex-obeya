@@ -16,7 +16,9 @@
 //                       with sample "first-sign-in", of a person not yet
 //                       offered the tour;
 //                       with sample "no-releases", in a fresh world of a
-//                       factory that plans no releases
+//                       factory that plans no releases; with
+//                       "no-release-press", of an industry before the
+//                       release presses
 //   p.reload()          reload the page at its address, once it is drawn
 //   p.back(), p.forward() the browser's buttons
 //
@@ -67,7 +69,7 @@ scenario("the wizard splits an idea and files it", async (p, check) => {
   await p.find(".obeya-say.obeya-bot .obeya-msg", "What should it do?");
   await p.say("A search box for finding tickets");
   await p.press(".obeya-choice", "No, something new");
-  check("draft split into sub-tickets", await p.until(() => p.all(".obeya-draft .obeya-subs li").length === 3));
+  check("draft split into sub-tickets", await p.until(() => p.all(".obeya-draft .obeya-subs > li").length === 3));
   const file = await p.find(".obeya-draft .obeya-btn.obeya-primary", "File");
   check("file button counts the tickets, names no tracker", file && file.textContent === "File 4 tickets");
   const filing = await p.press(".obeya-draft .obeya-btn.obeya-primary", "File");
@@ -94,7 +96,7 @@ scenario("a choice pressed the moment it shows is taken", async (p, check) => {
 scenario("filing into an epic counts only what is filed", async (p, check) => {
   await p.press("#obeya-chats .obeya-row", "Search box for tickets");
   await p.press(".obeya-choice", "Yes, add it to #430");
-  check("draft split into sub-tickets", await p.until(() => p.all(".obeya-draft .obeya-subs li").length === 3));
+  check("draft split into sub-tickets", await p.until(() => p.all(".obeya-draft .obeya-subs > li").length === 3));
   const file = () => p.byText(".obeya-draft .obeya-btn.obeya-primary", "File");
   const says = (text) => p.until(() => file()?.textContent === text);
   check("joining an epic files no parent, so the press counts the sub-tickets", await says("File 3 tickets"));
@@ -112,6 +114,48 @@ scenario("filing into an epic counts only what is filed", async (p, check) => {
   check("names the sub-tickets it filed", !!named && / and #\d+\. They are taken in order/.test(named.textContent));
   check("says they are part of the epic", !!await p.find(".obeya-say.obeya-bot .obeya-msg", "part of epic"));
   check("the chat is now about the epic", !!await p.until(() => p.d.querySelector('#obeya-topic .obeya-topic-open[title="Open the epic"]')));
+});
+
+scenario("a large request is drafted as an epic with its tasks in the first answer", async (p, check) => {
+  await p.drawn();
+  const asked = "Add a team calendar: show each person's days off, let people add their own, warn when half the team is away, and show it on the dashboard";
+  await p.say(asked);
+  const said = await p.find(".obeya-say.obeya-bot .obeya-msg", "piece of work");
+  check("the first answer recommends an epic and names its size", !!said && /drafted as an epic of 4 tickets, built in this order/.test(said.textContent));
+  check("it asks no question first", !p.d.querySelector(".obeya-choices:not(.obeya-offer) button"));
+  check("the draft holds the tasks in the order they are built", await p.until(() => p.all(".obeya-draft .obeya-subs > li").length === 4)
+    && p.all(".obeya-draft .obeya-subs > li label")[0].textContent.includes("Show each person's days off")
+    && p.all(".obeya-draft .obeya-subs > li label")[3].textContent.includes("Show it on the dashboard"));
+  const texts = p.all(".obeya-draft .obeya-subs > li details.obeya-sub-text");
+  check("each task says what it is and when it is done, folded", texts.length === 4 && texts.every((x) => !x.open
+    && x.querySelector("summary").textContent === "What and Done when" && /What/.test(x.textContent) && /Done when/.test(x.textContent)));
+  const file = await p.find(".obeya-draft .obeya-btn.obeya-primary", "File");
+  check("the epic's own text says what and when it is done", !!p.byText(".obeya-draft-body", "What: " + asked + ".")
+    && !!p.byText(".obeya-draft-body", "Done when: it works the way you described."));
+  check("the epic and its tasks are filed by one press", !!file && file.textContent === "File 5 tickets");
+  await p.wait(300);
+  check("nothing is filed until it is pressed", !p.byText(".obeya-note", "filed"));
+});
+
+scenario("a small request stays one ticket, and the helper says so", async (p, check) => {
+  await p.drawn();
+  await p.say("Add a print button to each ticket");
+  const said = await p.find(".obeya-say.obeya-bot .obeya-msg", "piece of work");
+  check("says it is one piece of work, so one ticket", !!said && /one piece of work, so it stays one ticket/.test(said.textContent));
+  const file = await p.find(".obeya-draft .obeya-btn.obeya-primary", "File");
+  check("a single ticket, with no sub-tickets", !!file && file.textContent === "File the ticket" && !p.all(".obeya-draft .obeya-subs > li").length);
+  check("the draft says what is asked", !!p.byText(".obeya-draft-body", "print button"));
+});
+
+scenario("a request with \"and\" but no list of parts stays one ticket", async (p, check) => {
+  await p.drawn();
+  await p.say("Make the logo bigger and bolder");
+  const said = await p.find(".obeya-say.obeya-bot .obeya-msg", "piece of work");
+  check("says it is one piece of work, so one ticket", !!said && /one piece of work, so it stays one ticket/.test(said.textContent));
+  const file = await p.find(".obeya-draft .obeya-btn.obeya-primary", "File");
+  check("a single ticket, not split at the and", !!file && file.textContent === "File the ticket" && !p.all(".obeya-draft .obeya-subs > li").length);
+  check("its text says what and when it is done", !!p.byText(".obeya-draft-body", "What: Make the logo bigger and bolder.")
+    && !!p.byText(".obeya-draft-body", "Done when: it works the way you described."));
 });
 
 // ---- The assistant and the ticket view ----
@@ -937,8 +981,8 @@ scenario("presses that do not fit one line go into More actions", async (p, chec
     && !!(item.compareDocumentPosition(rel) & p.w.Node.DOCUMENT_POSITION_FOLLOWING));
   item?.click();
   check("More actions turns busy while the press it holds is on its way", await p.until(() => btn.getAttribute("aria-busy") === "true"));
-  check("a stand-in presses the real one", !!await p.find(".obeya-note", "to the front") && /#455/.test(p.byText(".obeya-note", "to the front")?.textContent || "")
-    && !p.d.getElementById("obeya-sheet").open);
+  check("a stand-in presses the real one", !!await p.until(() => /#455/.test(p.byText(".obeya-note", "to the front")?.textContent || "")
+    && !p.d.getElementById("obeya-sheet").open));
 });
 
 scenario("Hold asks why in a dialog", async (p, check) => {
@@ -1040,7 +1084,7 @@ scenario("an epic's chat has the epic's own actions", async (p, check) => {
   const sel = await p.one('#obeya-presses select[aria-label="Release of epic #421"]');
   check("its release to choose, as on its head on Milestones", !!sel);
   check("Prioritize", !!p.byText("#obeya-presses .obeya-btn", "Prioritize"));
-  check("and no ticket's presses", !["Try again", "Approve", "Hold", "Ask for a plan", "Open the pull request"].some((t) => p.byText("#obeya-presses .obeya-btn", t))
+  check("and no ticket's presses", !["Try again", "Approve", "Hold", "Open the pull request"].some((t) => p.byText("#obeya-presses .obeya-btn", t))
     && !p.d.querySelector('#obeya-presses select[aria-label^="Release of #"]'));
   // Behind Rate limits, which is not being worked on, it can go to the front.
   await p.press("#obeya-presses .obeya-btn", "Move to the front");
@@ -1059,6 +1103,177 @@ scenario("an epic's chat has the epic's own actions", async (p, check) => {
   check("its release moves the whole epic", await p.until(() => /0\.10/.test(p.d.querySelector('#obeya-presses select[aria-label="Release of epic #421"]')?.selectedOptions[0]?.textContent || "")));
   await openBoard(p);
   check("with its tickets", await p.until(() => inCol(p, "backlog", 424) && !inCol(p, "next", 424)));
+});
+
+/** The releases a picker offers, by their minor. @param {HTMLSelectElement | null} sel */
+const offers = (sel) => (sel ? [...sel.options].map((o) => o.textContent.split(" ")[0]).join(" ") : "");
+
+scenario("an epic never goes into the current release, which takes bugs and chores only", async (p, check) => {
+  await p.goto("/t/415");
+  const sel = await p.one('#obeya-presses select[aria-label="Release of epic #415"]');
+  check("an epic's release offers next and the backlog, not current (" + offers(sel) + ")", offers(sel) === "0.9 0.10");
+  await p.goto("/t/455");
+  const own = await p.one('#obeya-presses select[aria-label="Release of #455"]');
+  check("a ticket on its own keeps current as a choice", offers(own) === "0.8 0.9 0.10");
+  await p.goto("/");
+  await openBoard(p);
+  check("on the board an epic's head offers no current", offers(foldOf(p, 436).querySelector("summary select")) === "0.9 0.10");
+  check("a card on its own does", offers(cardOf(p, 455).querySelector("select")) === "0.8 0.9 0.10");
+  // Held over current, an epic has no place to land there, and the column says why.
+  const current = col(p, "current").querySelector(".obeya-board-list"), why = () => col(p, "current").querySelector(".obeya-board-why");
+  check("the current column says nothing until then", !!why() && why().hidden);
+  const g = foldOf(p, 436).closest(".obeya-board-group");
+  under(p, current);
+  pointer(p, g.querySelector("summary b"), "pointerdown", 10, 10);
+  await p.wait(1100);
+  check("an epic held by its head lifts", g.classList.contains("obeya-armed"));
+  pointer(p, g, "pointermove", 200, 400);
+  const copied = p.d.querySelector("#obeya-sheet .obeya-ghost select"), chosen = g.querySelector("select");
+  check("the lifted copy shows the epic's release as chosen (" + (copied && copied.selectedOptions[0]?.textContent) + ")", !!copied && !!chosen
+    && copied.value === chosen.value && /^0\.10\b/.test(copied.selectedOptions[0]?.textContent || ""));
+  check("over current it shows no drop line", !current.classList.contains("obeya-drop-end") && !p.d.querySelector("#obeya-sheet .obeya-drop-before"));
+  check("and the column says why, once", !why().hidden && why().textContent === "The current release takes bugs and chores only." && p.all("#obeya-sheet .obeya-board-why").length === 1);
+  pointer(p, g, "pointerup", 200, 400);
+  check("let go, the words go", why().hidden);
+  await p.wait(500);
+  await p.quiet();
+  check("and the epic stays where it was", inCol(p, "backlog", 437) && !inCol(p, "current", 437) && !toasted(p, 436));
+  // A ticket on its own still goes in, as a patch.
+  check("a card on its own held over current lifts", await holdAndDrop(p, cardOf(p, 455), col(p, "current").querySelector(".obeya-board-list")));
+  check("and lands there", await p.until(() => inCol(p, "current", 455)));
+});
+
+scenario("an epic's Ask for a plan asks for each of its tickets not started", async (p, check) => {
+  const row = () => p.d.getElementById("obeya-presses");
+  await p.goto("/t/415");
+  const ask = await p.find("#obeya-presses .obeya-btn", "Ask for a plan");
+  check("an epic with tickets in line has Ask for a plan, after Prioritize", !!ask && !ask.disabled
+    && !!await p.until(() => pressNames(row()).join("|") === "Prioritize|Ask for a plan|Move to the front|Release"));
+  await p.press("#obeya-presses .obeya-btn", "Ask for a plan");
+  check("it shows it is busy while it asks", !!await p.until(() => p.byText("#obeya-presses .obeya-btn", "Ask for a plan")?.getAttribute("aria-busy") === "true"));
+  check("then says how many it asked for, and why the others were left out", !!await p.until(() => p.all(".obeya-toast").some((t) => !t.hidden
+    && t.textContent === "Asked for a plan for 2 tickets of epic #415. 1 is already further along and 1 is finished.")));
+  check("and is free again", !!await p.until(() => { const b = p.byText("#obeya-presses .obeya-btn", "Ask for a plan"); return b && !b.disabled && b.getAttribute("aria-busy") !== "true"; }));
+  await p.goto("/t/421");
+  const none = await p.find("#obeya-presses .obeya-btn", "Ask for a plan");
+  check("an epic with no ticket in line has it off, and says why", !!none && none.disabled
+    && none.title === "No ticket of epic #421 waits for a plan: 1 is already further along and 2 are finished.");
+  // A ticket on hold is left out, and the words say so.
+  await p.goto("/t/447");
+  await p.press("#obeya-presses .obeya-btn", "Ask for a plan");
+  check("a ticket on hold is left out, and said so", !!await p.until(() => p.all(".obeya-toast").some((t) => !t.hidden
+    && t.textContent === "Asked for a plan for 1 ticket of epic #447. 1 is on hold.")));
+  await p.goto("/t/450");
+  check("the held ticket offers to lift the hold, not to hold it", !!await p.find("#obeya-presses .obeya-btn", "Lift the hold")
+    && !pressNames(row()).includes("Hold"));
+});
+
+// ---- The release presses (D10) ----
+
+const relPress = (p, slot) => col(p, slot)?.querySelector(".obeya-rel-press");
+const relWhy = (p, slot) => col(p, slot)?.querySelector(".obeya-ms-release-why");
+const toastSays = (p, text) => p.until(() => p.all(".obeya-toast").some((t) => !t.hidden && t.textContent === text));
+/** Milestones, once its release presses are drawn. */
+async function boardPresses(p, sample) {
+  await p.goto("/?view=milestones", sample);
+  return p.until(() => cols(p).length === 3 && relPress(p, "next") && relPress(p, "current"));
+}
+/** Prepares the sample's patch, past its question, until the press reads Approve. */
+async function preparePatch(p) {
+  await boardPresses(p);
+  await p.until(() => !relPress(p, "current").disabled);
+  relPress(p, "current").click();
+  await p.press("#obeya-confirm .obeya-btn", "Prepare patch 0.8.1");
+  return p.until(() => relPress(p, "current")?.textContent === "Approve patch 0.8.1" && !relPress(p, "current").disabled);
+}
+
+scenario("the release presses are always there, off with a reason until one can be made", async (p, check) => {
+  check("Milestones draws a press on next's head and on current's", !!await boardPresses(p));
+  const minor = relPress(p, "next"), patch = relPress(p, "current");
+  check("next's is Prepare release 0.9, off while next has open tickets (" + minor.textContent + ")", minor.textContent === "Prepare release 0.9" && minor.disabled);
+  check("its reason is its title and one quiet line under it (" + minor.title + ")", /^\d+ tickets in 0\.9 are still open\.$/.test(minor.title)
+    && relWhy(p, "next")?.textContent === minor.title && col(p, "next").querySelectorAll(".obeya-ms-release-why").length === 1);
+  check("current's is Prepare patch 0.8.1, on, with no reason", patch.textContent === "Prepare patch 0.8.1" && !patch.disabled && !patch.title && !relWhy(p, "current"));
+  check("the backlog has none", !col(p, "backlog").querySelector(".obeya-rel-press"));
+});
+
+scenario("Prepare asks first, and then the press turns into Approve", async (p, check) => {
+  await boardPresses(p);
+  await p.until(() => !relPress(p, "current").disabled);
+  const dlg = p.d.getElementById("obeya-confirm");
+  relPress(p, "current").click();
+  check("it asks first", !!await p.until(() => dlg.open && dlg.querySelector("h2")?.textContent === "Prepare patch 0.8.1?"));
+  check("in plain words", dlg.textContent.includes("This opens a version bump for 0.8.1. Nothing is released until you approve it."));
+  await p.press("#obeya-confirm .obeya-btn", "Not yet");
+  check("Not yet leaves it as it was", !dlg.open && relPress(p, "current").textContent === "Prepare patch 0.8.1");
+  relPress(p, "current").click();
+  await p.press("#obeya-confirm .obeya-btn", "Prepare patch 0.8.1");
+  check("the pressed button shows it is busy", !!await p.until(() => p.byText("#obeya-confirm .obeya-btn", "Preparing")?.getAttribute("aria-busy") === "true"
+    || relPress(p, "current")?.getAttribute("aria-busy") === "true"));
+  check("then says it is prepared", !!await toastSays(p, "The release of 0.8.1 is prepared."));
+  check("and the press reads Approve patch 0.8.1", !!await p.until(() => relPress(p, "current")?.textContent === "Approve patch 0.8.1" && !relPress(p, "current").disabled));
+  check("only one release can be pending: the minor says why", !!await p.until(() => relPress(p, "next").disabled && relPress(p, "next").title === "A version bump waits to be released."));
+});
+
+scenario("the Approve dialog shows the changelog grouped and the UAT link", async (p, check) => {
+  check("the patch is prepared", !!await preparePatch(p));
+  relPress(p, "current").click();
+  const dlg = p.d.getElementById("obeya-release");
+  check("Approve opens a dialog of its own", !!await p.until(() => dlg.open && dlg.querySelector("h2")?.textContent === "Approve patch 0.8.1"));
+  const pull = dlg.querySelector("a.obeya-rel-pull");
+  check("with the version and a link to its version bump", dlg.querySelector(".obeya-confirm-what")?.textContent.startsWith("Version 0.8.1")
+    && !!pull && pull.textContent === "Open the version bump #480" && pull.href.endsWith("/pull/480") && pull.target === "_blank");
+  const groups = [...dlg.querySelectorAll(".obeya-rel-log h4")].map((h) => h.textContent);
+  check("the changelog grouped, a patch's as Bugs and Chores only (" + groups.join(", ") + ")", groups.join("|") === "Bugs|Chores");
+  const lines = (i) => [...dlg.querySelectorAll(".obeya-rel-log ul")][i]?.textContent.split("#").filter(Boolean).map((t) => "#" + t.trim()) || [];
+  check("each line #n and its title (" + lines(0).join(", ") + ")", lines(0).join("|") === "#406 Copy keeps the line breaks"
+    && lines(1).join("|") === "#407 Newer browser for the checks");
+  const done = [...(col(p, "current")?.querySelectorAll(".obeya-board-card.obeya-done .obeya-id") || [])].map((x) => x.textContent);
+  check("each of them finished in the current release on the board (" + done.join(", ") + ")", done.includes("#406") && done.includes("#407"));
+  check("the notes as Markdown", dlg.querySelector(".obeya-rel-notes strong")?.textContent === "0.8.0");
+  const full = p.byText("#obeya-release a.obeya-btn", "Open in a full window");
+  check("the UAT link while it serves", !!p.byText("#obeya-release .obeya-btn", "Open UAT") && !!full && full.href === "https://uat-480.acme.tehas/" && full.target === "_blank");
+  const go = p.byText("#obeya-release .obeya-confirm-foot .obeya-btn", "Approve");
+  check("and Approve, on", !!go && !go.disabled);
+  p.byText("#obeya-release .obeya-btn", "Open UAT").click();
+  const pv = await p.until(() => { const d = p.d.querySelector("dialog.obeya-preview"); return d && d.open ? d : null; });
+  check("Open UAT opens the preview's dialog", !!pv && pv.querySelector("iframe")?.getAttribute("src") === "https://uat-480.acme.tehas/");
+  pv?.close();
+  p.byText("#obeya-release .obeya-rel-line", "#406").click();
+  check("a line opens its ticket in Obeya", !!await p.until(() => p.route().startsWith("/t/406")) && !dlg.open);
+});
+
+scenario("Approve asks first, then releases", async (p, check) => {
+  await preparePatch(p);
+  relPress(p, "current").click();
+  const dlg = p.d.getElementById("obeya-release"), ask = p.d.getElementById("obeya-confirm");
+  await p.until(() => dlg.open);
+  await p.press("#obeya-release .obeya-confirm-foot .obeya-btn", "Approve");
+  check("it asks first", !!await p.until(() => ask.open && ask.querySelector("h2")?.textContent === "Release 0.8.1?"));
+  check("in plain words", ask.textContent.includes("This merges the version bump as you. The release is tagged."));
+  await p.press("#obeya-confirm .obeya-btn", "Not yet");
+  check("Not yet keeps the release where it is", !ask.open && dlg.open);
+  await p.press("#obeya-release .obeya-confirm-foot .obeya-btn", "Approve");
+  await p.press("#obeya-confirm .obeya-btn", "Release 0.8.1");
+  check("the pressed button shows it is busy", !!await p.until(() => p.byText("#obeya-confirm .obeya-btn", "Releasing")?.getAttribute("aria-busy") === "true"
+    || relPress(p, "current")?.getAttribute("aria-busy") === "true"));
+  const under = p.byText("#obeya-release .obeya-confirm-foot .obeya-btn", "Releasing");
+  check("while it runs, Approve under it is busy and off, so it is not pressed twice", !!under && under.disabled && under.getAttribute("aria-busy") === "true");
+  check("and the question stays: Not yet is off and Escape does not close it", p.byText("#obeya-confirm .obeya-btn", "Not yet")?.disabled === true
+    && !ask.dispatchEvent(new p.w.Event("cancel", { cancelable: true })) && ask.open);
+  check("then says it is merged", !!await toastSays(p, "The version bump to 0.8.1 is merged. The release is tagged next."));
+  check("the dialogs close", !!await p.until(() => !dlg.open && !ask.open));
+  check("and the board offers the next patch", !!await p.until(() => relPress(p, "current")?.textContent === "Prepare patch 0.8.2" && !relPress(p, "current").disabled));
+});
+
+scenario("an industry without the release presses shows both, off", async (p, check) => {
+  check("both are there", !!await boardPresses(p, "no-release-press"));
+  const say = "This factory cannot make releases from here yet.";
+  for (const [slot, label] of [["next", "Prepare release"], ["current", "Prepare patch"]]) {
+    const b = relPress(p, slot);
+    check(slot + "'s is " + label + ", off, and says why (" + b.textContent + ")", b.textContent === label && b.disabled && b.title === say && relWhy(p, slot)?.textContent === say);
+  }
+  check("the board still reads", p.all("#obeya-sheet .obeya-board-card").length > 5);
 });
 
 scenario("a factory that plans no releases has an empty board, not one that cannot be read", async (p, check) => {

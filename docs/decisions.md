@@ -754,6 +754,128 @@ whose sub-tickets joined an epic is about the epic.
     a change asked for then is kept, as above. "Add to the ticket" stays
     for one settled point. A ticket's or an epic's chat drafts no new
     ticket, and the wizard changes no ticket's text.
+- D7. View session on frozen work (2026-11-21).
+
+The band of a ticket being planned or built has a "View session" press. It
+opens a dialog with the console of the work, as industry reads it from the
+factory as the person (`GET .../ticket/<n>/session`). The dialog opens on
+the latest piece and follows the end while the work runs; scrolling up stops
+following, and "Jump to the latest" starts it again. When the work ends, the
+dialog says so and keeps the last session. Industry hides secrets and
+removes control characters, and Obeya removes control characters again and
+binds the text only as text. The view only reads: work in progress is never
+pulled from the production line. An industry without the route answers it
+as not found, and the dialog says the ticket is not open here.
+
+- D8. An epic never goes into the current release. Current takes patches
+  only, bugs and chores; an epic is new work for a release to come. The
+  owner's call, 2026-11-21; industry refuses the move since v0.37.9
+  (`queue::release::place`: "Epic #n goes to the next release or later:
+  the current release takes bugs and chores only."), and the fixture
+  refuses it the same way.
+  - An epic's release, under its chat's box and on its head on Milestones,
+    offers next and the backlog, not current, unless the epic is there
+    already: one in current may still move within it or out.
+  - Held over current on Milestones, an epic shows no drop line, and
+    letting go there moves nothing. While it is held over it, the current
+    column says why in one line: "The current release takes bugs and
+    chores only."
+  - Auto release never puts an epic in current: it never fills current at
+    all. A ticket on its own keeps current as a choice, as a patch. The
+    helper does not offer to move an epic, or a ticket of one, there.
+- D9. An epic's "Ask for a plan" asks for a plan for every ticket of the
+  epic that is not started: in line, not held and not finished. A ticket
+  frozen only because another of its epic is being built still waits in
+  line, and is asked too; one being planned or built itself is further
+  along. The owner's call, 2026-11-21. Industry's plan works one ticket at
+  a time, so Obeya sends it for each such ticket, in the epic's order, as
+  the person.
+  - The press is among the epic's own, after Prioritize, as D5 orders
+    them. It is on only when at least one ticket qualifies; otherwise it is
+    off, and its title says why ("No ticket of epic #421 waits for a plan:
+    1 is already further along and 2 are finished.").
+  - It shows it is busy while it sends, then says how many were asked for
+    and why the others were left out, in one short sentence ("Asked for a
+    plan for 2 tickets of epic #415. 1 is already further along and 1 is
+    finished."). A ticket industry refuses is named with its reason, never
+    hidden.
+  - The epic's ticket view has no presses, so the press is only under its
+    chat's box.
+
+- D10. A release is made from Obeya's Milestones in two presses, both the
+  person's, and every one asks first. The owner's call, 2026-11-21:
+  "always visible, but not enabled by default"; "first prepare release,
+  and then it becomes approve release, but that opens a modal with the
+  change log and an UAT link"; "all release buttons require a
+  confirmation". Industry offers them on the board's answer and takes
+  them as the person (tehas-industry#1504: `release` on
+  `GET .../releases`, `POST .../releases/prepare` and
+  `.../releases/release`, each `{"kind": "minor" | "patch"}`); the fixture
+  plays them the same way.
+  - Next's head has "Prepare release X.Y", the minor; current's has
+    "Prepare patch X.Y.Z". Both are always there and off unless industry
+    says the release can be prepared now. Off, the press says why as its
+    title and in one quiet line under it, in industry's words ("4 tickets
+    in 0.9 are still open."). Only one release can be pending; the other
+    press says so in industry's words.
+  - Prepare asks first ("Prepare release 0.11? This opens a version bump
+    for 0.11.0. Nothing is released until you approve it."). Once
+    prepared, the same press reads "Approve release X.Y" (or "Approve
+    patch X.Y.Z") and opens a dialog of its own: the version and a link to
+    the version bump, the changelog grouped as Features, Bugs, Chores and
+    Other (a patch's as Bugs and Chores only, D8), each line "#n title" opening the ticket in Obeya, the notes as
+    Markdown when there are any, and the UAT preview: "Open UAT", which
+    opens the preview's dialog (D3), and "Open in a full window" while it
+    serves, else a quiet line that it is not up yet, with its state in
+    plain words. Approve is on only when industry says the release can be
+    made, else off with why.
+  - Approve asks first ("Release 0.11.0? This merges the version bump as
+    you. The release is tagged and the milestones roll."; a patch rolls
+    nothing, so it says only that the release is tagged). The pressed
+    button shows it is busy, and so does the press on the board; then
+    industry's sentence shows, and the board is read again. A refusal
+    shows industry's sentence.
+  - An industry before the presses sends no `release`: both presses are
+    there and off, with "This factory cannot make releases from here yet."
+    A `release` that does not read, or does not hang together, is off with
+    "The release presses cannot be read now.", never on: Obeya's server
+    passes it on as null, and the page checks it again.
+
+- D11. The helper sizes a request itself and drafts it in one go, so
+  planning takes less back and forth. The owner's call, 2026-11-21: "make
+  sure the obeya chat recommends and maybe builds the epic + tasks for
+  large features itself".
+  - A large feature, one with several parts that can be built and reviewed
+    apart, more than one change, or more than about a day of work, is
+    recommended as an epic and drafted at once with its tasks as
+    sub-tickets, in the order they are built. Each has a short title and a
+    text with a What and a Done when. The helper says in the same answer
+    that it is more than one piece of work, so it is drafted as an epic of
+    that many tickets.
+  - A small one, a problem, a chore or one change, stays one ticket, and
+    the helper says so: it is one piece of work, so it stays one ticket.
+  - The helper asks at most one question before the draft, and only when
+    something essential is missing; asking whether to add it to an open
+    epic counts as that question. What it assumed it says, so the person
+    can change it. The steps of the wizard still run in order, but a step
+    the person already answered is skipped.
+  - The draft is one card: the epic's text, its tasks, each with its What
+    and Done when folded under its title, and one press that files them
+    all ("File 5 tickets"). Nothing is filed until the person presses it;
+    a change asked in the chat rewrites the whole draft.
+  - The draft tool takes the sub-tickets in the same call. Obeya's server
+    holds a draft to its shape, a pure rule (`decide::draft_shape`): a
+    problem is never split, one part alone is the ticket itself, at most
+    ten parts, and each part names its What and its Done when; a draft
+    that does not hold is refused with why, so the helper writes it again.
+  - The prototype and the fixture show it by a sample rule: a new chat's
+    first words that ask for something to be built ("Add a team calendar:
+    show each person's days off, let people add their own, warn when half
+    the team is away, and show it on the dashboard") are drafted at once,
+    the parts after the colon as its tasks, at most ten; "Add a print
+    button to each ticket" stays one ticket, and so does a request with no
+    colon, "and" or not. The real helper judges the size from the
+    words and the factory's tickets.
 
 ## Open, for the owner
 
@@ -784,16 +906,3 @@ recommendation for each.
   new build); whether a kept request should go to the ticket as a comment
   (recommended: no, it stays in the person's own chat, as a comment would
   answer an open question of the millwright's).
-
-- D7. View session on frozen work (2026-11-21).
-
-The band of a ticket being planned or built has a "View session" press. It
-opens a dialog with the console of the work, as industry reads it from the
-factory as the person (`GET .../ticket/<n>/session`). The dialog opens on
-the latest piece and follows the end while the work runs; scrolling up stops
-following, and "Jump to the latest" starts it again. When the work ends, the
-dialog says so and keeps the last session. Industry hides secrets and
-removes control characters, and Obeya removes control characters again and
-binds the text only as text. The view only reads: work in progress is never
-pulled from the production line. An industry without the route answers it
-as not found, and the dialog says the ticket is not open here.

@@ -362,6 +362,7 @@ function start({ window: w, document: d }) {
     "session:open": (x) => { import("./obeya-session.js").then((m) => m.openSession(P, x.n)); },
     // The presses under the box, on the ticket or the epic the chat is about.
     "chat:act": later((m, x) => m.act(P, x.n, x.action)),
+    "chat:plan-epic": later((m, x) => m.planEpic(P, x.n)),
     "chat:move": later((m, x) => m.shift(P, x.epic ? { epic: x.n } : { issue: x.n }, x.to, x.at)),
     "chat:log-show": () => { cols().then((m) => m.hideLog(P, false)); },
     "log:hide": () => { cols().then((m) => m.hideLog(P, true)); },

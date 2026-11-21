@@ -1,7 +1,7 @@
 // The chat's model: its header, the ticket's progress and each line as it
 // is drawn, Markdown already rendered (escaped) by the one renderer. Pure.
 import { render } from "./obeya-markdown.js";
-import { CHANGE, DOWN, fileLabel, minor, ms, tryIt } from "./obeya-text.js";
+import { CHANGE, DOWN, fileLabel, minor, ms, planOf, tryIt } from "./obeya-text.js";
 import { refs, ticketOf } from "./obeya-store.js";
 import { stages } from "./obeya-progress.js";
 
@@ -73,8 +73,10 @@ const releaseChoices = (s) => ((s.releases || {}).slots || []).filter((/** @type
 
 /**
  * An epic's own presses, as its head on Milestones has them: its release,
- * the front of that release, and Prioritize. An epic being worked on moves
- * where it is. None for an epic in no release.
+ * the front of that release, and Prioritize; and Ask for a plan, for each
+ * of its tickets not started (D9). An epic being worked on moves where it
+ * is. Its release is never current, which takes patches only, unless it
+ * is there already (D8). None for an epic in no release.
  * @param {import("./obeya-store.js").State} s @param {number} n
  */
 function epicPresses(s, n) {
@@ -82,9 +84,10 @@ function epicPresses(s, n) {
   const slots = (s.releases || {}).slots || [];
   const col = slots.find((x) => (x.units || []).some((/** @type {any} */ u) => u.pin && u.pin.epic === n));
   if (!col) return null;
-  const ui = col.units.findIndex((/** @type {any} */ u) => u.pin && u.pin.epic === n), u = col.units[ui];
+  const ui = col.units.findIndex((/** @type {any} */ u) => u.pin && u.pin.epic === n), u = col.units[ui], t = ticketOf(s, n);
   return { n, epic: true, frozen: !!u.frozen, release: col.slot, front: ui > 0 ? 0 : null,
-    releases: releaseChoices(s), moving: !!s.busy["move:" + n] };
+    plan: t ? { ...planOf(t, (k) => ticketOf(s, k)), busy: !!s.busy["epicplan:" + n] } : null,
+    releases: releaseChoices(s).filter((/** @type {any} */ r) => r.slot !== "current" || col.slot === "current"), moving: !!s.busy["move:" + n] };
 }
 
 /** @param {import("./obeya-store.js").State} s @param {DOMStringMap} _p @param {number} now */
@@ -148,7 +151,7 @@ export function model(s, _p, now) {
     } else if (l.press && !ch) v.press = { label: l.press.label, busy: !!s.busy["press:" + l.seq], off: !s.readable };
     if (l.draft && l.seq === lastDraft && c && c.draft === "open" && !l.draft.filed) {
       const dr = l.draft, on = dr.split ? dr.subs.filter((/** @type {any} */ x) => x.on).length : 0;
-      v.draft = { bug: dr.kind === "problem", title: dr.title, html: render(dr.body || "", R), epic: dr.epic, split: dr.split, subs: dr.subs.map((/** @type {any} */ x) => ({ title: x.title, on: x.on })),
+      v.draft = { bug: dr.kind === "problem", title: dr.title, html: render(dr.body || "", R), epic: dr.epic, split: dr.split, subs: dr.subs.map((/** @type {any} */ x) => ({ title: x.title, on: x.on, html: x.body ? render(x.body, R) : "" })),
         file: fileLabel(dr.epic, on), login: s.login, busy: !!s.busy["file:" + c.cid], keeping: !!s.busy["keep:" + c.cid], can: s.canFile && s.readable, down: !s.readable };
     }
     return v;

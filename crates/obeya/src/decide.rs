@@ -964,6 +964,51 @@ pub fn short_title(text: &str) -> String {
     }
 }
 
+// ---------------------------------------------------------------- drafts
+
+/// The most sub-tickets one draft holds.
+pub const SUBS_MAX: usize = 10;
+
+/// How a draft is filed: one ticket, or an epic of its parts (D11).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Shape {
+    One,
+    Epic(usize),
+}
+
+/// A draft's shape from its kind and its sub-tickets, each a title and a
+/// body, or why the draft is refused. A problem is one ticket. An idea of
+/// two or more separable parts is an epic of them; one part alone is the
+/// ticket itself. Each part says what it is and when it is done, so it can
+/// be built and reviewed on its own.
+pub fn draft_shape(kind: &str, subs: &[(&str, &str)]) -> Result<Shape, &'static str> {
+    match subs.len() {
+        0 => Ok(Shape::One),
+        _ if kind == "problem" => Err("a problem is one ticket, with no sub-tickets"),
+        1 => Err("one part is one ticket: draft it with no sub-tickets"),
+        n if n > SUBS_MAX => Err("at most ten sub-tickets: join the smaller ones"),
+        n if subs
+            .iter()
+            .all(|(_, body)| names_part(body, "what") && names_part(body, "done when")) =>
+        {
+            Ok(Shape::Epic(n))
+        }
+        _ => Err("give each sub-ticket a What and a Done when"),
+    }
+}
+
+/// Whether some line of a text starts with a part's name, as a heading, in
+/// bold or before a colon: "## What", "**Done when:**", "What: ...".
+fn names_part(text: &str, name: &str) -> bool {
+    text.lines().any(|l| {
+        let l = l
+            .trim_start_matches(|c: char| c == '#' || c == '*' || c == '_' || c.is_whitespace())
+            .to_lowercase();
+        l.strip_prefix(name)
+            .is_some_and(|rest| !rest.starts_with(|c: char| c.is_alphanumeric()))
+    })
+}
+
 /// How a note names a press: "@alice pressed try again on #431".
 pub fn press_words(kind: &str) -> &'static str {
     match kind {
@@ -1016,6 +1061,20 @@ pub fn frozen_while(kind: &str) -> &'static str {
 /// Its place in line stays the person's to change (D5).
 pub fn frozen_refuses(kind: &str) -> bool {
     matches!(kind, "hold" | "release")
+}
+
+/// Why a move to release slot `to` is refused, in industry's words, or
+/// None (D8): an epic never goes into the current release, which takes
+/// patches only. `epic` is the epic that moves, a ticket of an epic moving
+/// it whole, and `from` the slot it is in now: one already in current may
+/// still move within it or out.
+pub fn epic_refused(epic: Option<u64>, from: Option<&str>, to: &str) -> Option<String> {
+    let e = epic?;
+    (to == "current" && from != Some("current")).then(|| {
+        format!(
+            "Epic #{e} goes to the next release or later: the current release takes bugs and chores only."
+        )
+    })
 }
 
 // ------------------------------------------------- a point in the text

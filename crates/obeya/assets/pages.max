@@ -202,17 +202,44 @@
 # total by 4412 and 1328; the change card is a new line, loaded on first
 # use (obeya-edit.render.js, its model and its stylesheet), and the island
 # composer by 19 for its placeholder.
+# Raised again, for the owner to confirm, for decisions D8 and D9: an
+# epic's release never offers current, and the board's current column
+# refuses an epic held over it and says why; an epic's Ask for a plan asks
+# for each of its tickets not started, with the words that say how many
+# and why the others were left out (obeya-text.js, which the first view
+# loads). The first view by 3113 bytes of script, the total by 5562 and
+# 274 of style; the presses (acts) by 1086, the board by 1537, and the
+# island board by 1325.
+# Raised again, for the owner to confirm, for decision D10: the release
+# presses on the heads of next and current, read and checked from the
+# board's answer (off, with why, unless industry says they can be made),
+# Prepare and Approve asking first, and the Approve dialog with the
+# version bump, the changelog grouped, the notes and the UAT preview. The
+# first view does not grow. The total by 9553 bytes of script and 1380 of
+# style; the presses (acts) by 4349 for the dialogs, the board by 6584
+# with its styles, and the island board by 5204.
+# Raised again, for the owner to confirm, for decision D11: the draft card
+# shows each sub-ticket's What and Done when, folded under its title. The
+# first view by 39 bytes of script, the total by 176 of script and 343 of
+# style, the draft card by 480 with its styles.
+# Raised again, for the owner to confirm, for the review of D8 to D11 on top
+# of D6: the island chat by 479, for D6's frozen and change work and D9's
+# plan words in one bundle; Approve and its question kept busy while a
+# release runs, held and unreadable parts of an epic said, and the lifted
+# card's release shown as chosen. The first view by 143 bytes of script,
+# the total by 1077, the presses (acts) by 445, the board and the island
+# board by 281.
 library solid 123689
-page obeya 183181 59007
-total obeya 340519 103398
+page obeya 186531 59007
+total obeya 356947 105396
 lazy account 4470
-lazy acts 26118
-lazy board 35703
+lazy acts 31999
+lazy board 44110
 lazy columns 8828
 lazy commands 5058
 lazy dock 9928
 lazy edit 5080
-lazy draft 5295
+lazy draft 5775
 lazy list 15807
 lazy log 14139
 lazy mega 15206
@@ -224,8 +251,8 @@ lazy signin 5335
 lazy ticket 25100
 lazy tour 16696
 island account 2926
-island board 25880
-island chat 31348
+island board 32694
+island chat 31827
 island commands 3465
 island composer 10299
 island dock 3175

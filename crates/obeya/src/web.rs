@@ -442,12 +442,17 @@ impl App {
             (&Method::GET, ["assets", rest @ ..]) => return asset(&rest.join("/"), &headers),
             (&Method::GET, ["bridge", file]) => self.bridge(file, &headers),
             (&Method::POST, ["fixture", "reset"]) if self.fixture.is_some() => {
-                // `{"releases": "none"}`: a factory that plans no releases.
+                // `{"releases": "none"}`: a factory that plans no releases;
                 // `{"person": "first-sign-in"}`: a person not yet offered
-                // the tour.
+                // the tour; `{"presses": "none"}`: an industry before the
+                // release presses (D10).
                 let b = serde_json::from_slice::<Value>(&raw).unwrap_or(Value::Null);
-                self.reset(b["releases"] == "none", b["person"] == "first-sign-in")
-                    .await;
+                self.reset(
+                    b["releases"] == "none",
+                    b["person"] == "first-sign-in",
+                    b["presses"] != "none",
+                )
+                .await;
                 ok(&json!({"reset": true}))
             }
             (_, ["api", rest @ ..]) => {
@@ -537,9 +542,9 @@ impl App {
         ))
     }
 
-    async fn reset(self: &Arc<Self>, unplanned: bool, first: bool) {
+    async fn reset(self: &Arc<Self>, unplanned: bool, first: bool, presses: bool) {
         if let Some(world) = &self.fixture {
-            world.reset(unplanned);
+            world.reset(unplanned, presses);
             self.forget();
             let _ = fixture::seed(self, first);
         }

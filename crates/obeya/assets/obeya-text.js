@@ -105,3 +105,54 @@ export const ordinal = (k) => k + (k % 10 === 1 && k % 100 !== 11 ? "st" : k % 1
 export function repoName(url) {
   try { const p = new URL(url || "").pathname.split("/").filter(Boolean); return p.length >= 2 ? p[1] : null; } catch { return null; }
 }
+
+/** What the current release takes, said where an epic is held over it (D8). */
+export const PATCHES_ONLY = "The current release takes bugs and chores only.";
+
+/**
+ * Why tickets of an epic are left out of its plan, as one sentence's words
+ * ("1 is already further along and 2 are finished"), or "" for none.
+ * @param {{ further: number, finished: number, held: number, frozen: number, unread: number }} c
+ */
+export function leftOut(c) {
+  /** @param {number} k @param {string} what */
+  const be = (k, what) => (k ? [k + (k === 1 ? " is " : " are ") + what] : []);
+  const bits = [...be(c.further, "already further along"), ...be(c.finished, "finished"), ...be(c.held, "on hold"), ...be(c.frozen, "frozen while the epic is worked on"), ...be(c.unread, "not readable now")];
+  return bits.length < 2 ? bits.join("") : bits.slice(0, -1).join(", ") + " and " + bits[bits.length - 1];
+}
+
+/**
+ * An epic's Ask for a plan (D9): its tickets not started, in the epic's
+ * order, and why the others are left out. Not started is in line, not
+ * frozen, not held and not finished. A ticket that cannot be read is left
+ * out and said so, never guessed. `why` says why there is nothing to ask.
+ * @param {{ n: number, parts: number[] }} epic @param {(n: number) => any} of a ticket by its number
+ * @returns {{ parts: number[], left: string, why: string | null }}
+ */
+export function planOf(epic, of) {
+  const c = { further: 0, finished: 0, held: 0, frozen: 0, unread: 0 }, all = epic.parts || [];
+  /** @type {number[]} */
+  const parts = [];
+  for (const k of all) {
+    const t = of(k);
+    if (!t) c.unread++;
+    else if (t.stage === "ship") c.finished++;
+    else if (t.stage !== "queue") c.further++;
+    else if (t.hold) c.held++;
+    // A ticket frozen only by its epic's work still waits in line: it is asked too (D9).
+    else parts.push(k);
+  }
+  const left = leftOut(c);
+  return { parts, left, why: parts.length ? null : !all.length ? "Epic #" + epic.n + " has no tickets yet."
+    : "No ticket of epic #" + epic.n + " waits for a plan" + (left ? ": " + left : "") + "." };
+}
+
+/**
+ * What an epic's Ask for a plan says once sent: how many were asked, why
+ * the others were left out, and each that industry refused, in its words.
+ * @param {number} n the epic @param {number} asked @param {string} left leftOut's words @param {{ n: number, why: string }[]} refused
+ */
+export function planSaid(n, asked, left, refused) {
+  return [asked ? "Asked for a plan for " + asked + (asked === 1 ? " ticket" : " tickets") + " of epic #" + n + "." : "No plan was asked for on epic #" + n + ".",
+    left ? left + "." : "", ...refused.map((r) => "#" + r.n + " was refused: " + r.why)].filter(Boolean).join(" ");
+}

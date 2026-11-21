@@ -89,7 +89,7 @@ async fn the_sample_person_is_signed_in_with_the_prototypes_store() {
             .iter()
             .filter(|t| t["isEpic"] == false)
             .count(),
-        30
+        32
     );
     let (_, found) = fx
         .call(Method::GET, &format!("{F}/search?q=slow"), None)
@@ -279,6 +279,61 @@ async fn the_wizard_splits_an_idea_and_files_it() {
         .collect();
     assert!(texts.iter().any(|t| t.contains("and 3 sub-tickets")));
     assert!(texts.iter().any(|t| t.contains("backlog")));
+}
+
+/// The helper's draft after a new chat's first words, and its line.
+async fn first_answer(fx: &Fx, text: &str) -> (String, Value) {
+    let (_, c) = fx
+        .call(Method::POST, &format!("{F}/chats"), Some(json!({})))
+        .await;
+    let cid = c["chat"]["cid"].as_str().unwrap().to_owned();
+    fx.call(
+        Method::POST,
+        &format!("{F}/chats/{cid}/say"),
+        Some(json!({"text": text, "version": c["chat"]["version"]})),
+    )
+    .await;
+    fx.app.settled().await;
+    let got = fx
+        .call(Method::GET, &format!("{F}/chats/{cid}"), None)
+        .await
+        .1;
+    let lines = got["lines"].as_array().unwrap();
+    assert_eq!(
+        lines.iter().filter(|l| l["who"] == "helper").count(),
+        2,
+        "{got}"
+    );
+    let said = lines[1]["text"].as_str().unwrap().to_owned();
+    let card = lines.iter().find(|l| l["draft"].is_object()).unwrap();
+    assert!(card["draft"]["filed"].is_null());
+    (said, card["draft"].clone())
+}
+
+#[tokio::test]
+async fn a_large_request_is_drafted_as_an_epic_in_the_first_answer() {
+    let fx = Fx::new();
+    let (said, d) = first_answer(
+        &fx,
+        "Add a team calendar: show each person's days off, let people add their own, warn when half the team is away, and show it on the dashboard",
+    )
+    .await;
+    assert!(said.contains("epic of **4 tickets**"), "{said}");
+    assert_eq!(d["title"], "Add a team calendar");
+    assert_eq!(d["split"], true);
+    let subs = d["subs"].as_array().unwrap();
+    assert_eq!(subs.len(), 4);
+    assert_eq!(subs[0]["title"], "Show each person's days off");
+    assert_eq!(subs[3]["title"], "Show it on the dashboard");
+    for s in subs {
+        let b = s["body"].as_str().unwrap();
+        assert!(b.contains("## What") && b.contains("## Done when"), "{b}");
+    }
+    let (said, d) = first_answer(&fx, "Add a print button to each ticket").await;
+    assert!(said.contains("stays one ticket"), "{said}");
+    assert_eq!(d["kind"], "idea");
+    assert_eq!(d["subs"], json!([]));
+    assert_eq!(d["split"], false);
 }
 
 #[tokio::test]
@@ -593,4 +648,201 @@ async fn the_millwrights_ask_holds_a_logbook_entry_until_it_is_the_answer() {
         )
         .await;
     assert_eq!(status, 409);
+}
+
+#[tokio::test]
+async fn an_epic_never_goes_into_the_current_release() {
+    let fx = Fx::new();
+    let refused = "Epic #415 goes to the next release or later: the current release takes bugs and chores only.";
+    // By the epic, or by one of its tickets, which moves it whole (D8).
+    for pin in [json!({"epic": 415}), json!({"issue": 419})] {
+        let (status, r) = fx
+            .call(
+                Method::POST,
+                &format!("{F}/releases/move"),
+                Some(json!({"pin": pin, "to": "current", "at": 0})),
+            )
+            .await;
+        assert_eq!(status, 409, "{r}");
+        assert_eq!(r["error"], refused);
+    }
+    let (_, board) = fx.call(Method::GET, &format!("{F}/releases"), None).await;
+    let current = board["slots"][0]["units"].as_array().unwrap();
+    assert!(current.iter().all(|u| u["pin"].get("epic").is_none()));
+    // Auto release never puts one there either.
+    let (_, plan) = fx
+        .call(Method::POST, &format!("{F}/releases/plan"), Some(json!({})))
+        .await;
+    for u in plan["plan"]["board"]["current"].as_array().unwrap() {
+        assert!(u["pin"].get("epic").is_none(), "{u}");
+    }
+    // A loose ticket goes in as a patch, and an epic still moves elsewhere.
+    let (status, r) = fx
+        .call(
+            Method::POST,
+            &format!("{F}/releases/move"),
+            Some(json!({"pin": {"issue": 455}, "to": "current", "at": 0})),
+        )
+        .await;
+    assert_eq!(status, 200, "{r}");
+    let (status, r) = fx
+        .call(
+            Method::POST,
+            &format!("{F}/releases/move"),
+            Some(json!({"pin": {"epic": 415}, "to": "backlog", "at": 0})),
+        )
+        .await;
+    assert_eq!(status, 200, "{r}");
+}
+
+#[tokio::test]
+async fn a_plan_is_asked_only_for_a_ticket_not_started() {
+    let fx = Fx::new();
+    let (status, r) = fx
+        .call(
+            Method::POST,
+            &format!("{F}/t/419/act"),
+            Some(json!({"kind": "plan"})),
+        )
+        .await;
+    assert_eq!(status, 200, "{r}");
+    for (n, why) in [
+        (416, "This ticket is done."),
+        (418, "A question waits for an answer first."),
+        (424, "Its change waits for a merge."),
+    ] {
+        let (status, r) = fx
+            .call(
+                Method::POST,
+                &format!("{F}/t/{n}/act"),
+                Some(json!({"kind": "plan"})),
+            )
+            .await;
+        assert_eq!(status, 409, "{n}: {r}");
+        assert_eq!(r["error"], why, "{n}");
+    }
+}
+
+#[tokio::test]
+async fn a_release_is_prepared_then_released_in_two_presses() {
+    let fx = Fx::new();
+    let fx = &fx;
+    let board = || async { fx.call(Method::GET, &format!("{F}/releases"), None).await.1 };
+    let b = board().await;
+    let mut release = b["release"].clone();
+    assert!(
+        obeya::answers::read::<obeya::answers::Offers>(&release).is_some_and(|o| o.sound()),
+        "{release}"
+    );
+    // Next has open tickets: the minor is off and says why; the patch is on.
+    assert_eq!(release["minor"]["version"], "0.9.0");
+    assert_eq!(release["minor"]["prepare"]["can"], false);
+    assert!(
+        release["minor"]["prepare"]["why"]
+            .as_str()
+            .unwrap()
+            .ends_with("tickets in 0.9 are still open."),
+        "{release}"
+    );
+    assert_eq!(release["patch"]["version"], "0.8.1");
+    assert_eq!(
+        release["patch"]["prepare"],
+        json!({"can": true, "why": null})
+    );
+    assert_eq!(
+        release["patch"]["release"],
+        json!({"can": false, "why": "Prepare the release first."})
+    );
+    let press = |step: &'static str, kind: &'static str| async move {
+        fx.call(
+            Method::POST,
+            &format!("{F}/releases/{step}"),
+            Some(json!({"kind": kind})),
+        )
+        .await
+    };
+    let (status, r) = press("release", "patch").await;
+    assert_eq!(
+        (status, r["error"].as_str()),
+        (409, Some("Prepare the release first."))
+    );
+    let (status, r) = press("prepare", "minor").await;
+    assert_eq!(status, 409);
+    assert_eq!(r["error"], release["minor"]["prepare"]["why"]);
+    let (status, r) = fx
+        .call(
+            Method::POST,
+            &format!("{F}/releases/prepare"),
+            Some(json!({"kind": "major"})),
+        )
+        .await;
+    assert_eq!(status, 400, "{r}");
+
+    // Prepared: the patch has its bump, its changes and its preview.
+    let (status, r) = press("prepare", "patch").await;
+    assert_eq!(status, 200, "{r}");
+    assert_eq!(r["said"], "The release of 0.8.1 is prepared.");
+    assert_eq!(r["pull"]["number"], 480);
+    release = board().await["release"].clone();
+    let patch = &release["patch"];
+    assert_eq!(patch["state"], "prepared");
+    assert_eq!(patch["release"]["can"], true);
+    assert_eq!(patch["changes"].as_array().unwrap().len(), 2);
+    assert_eq!(
+        patch["changes"][0],
+        json!({"issue": 406, "title": "Copy keeps the line breaks", "kind": "bug"})
+    );
+    assert_eq!(
+        patch["uat"],
+        json!({"url": "https://uat-480.acme.tehas/", "state": "serving"})
+    );
+    assert!(patch["notes"].is_string());
+    // Only one release can be pending.
+    assert_eq!(
+        release["minor"]["prepare"]["why"],
+        "A version bump waits to be released."
+    );
+    assert_eq!(
+        release["minor"]["release"]["why"],
+        "Another version bump waits to be released."
+    );
+    assert_eq!(press("prepare", "patch").await.0, 409);
+
+    // Released: merged, and the next patch is the one offered.
+    let (status, r) = press("release", "patch").await;
+    assert_eq!(status, 200, "{r}");
+    assert_eq!(
+        r["said"],
+        "The version bump to 0.8.1 is merged. The release is tagged next."
+    );
+    release = board().await["release"].clone();
+    assert_eq!(release["patch"]["state"], "none");
+    assert_eq!(release["patch"]["version"], "0.8.2");
+    assert_eq!(release["patch"]["prepare"]["can"], true);
+    assert!(release["patch"]["changes"].as_array().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn an_industry_before_the_release_presses_sends_none() {
+    let fx = Fx::new();
+    let (status, _) = fx
+        .call(
+            Method::POST,
+            "/fixture/reset",
+            Some(json!({"presses": "none"})),
+        )
+        .await;
+    assert_eq!(status, 200);
+    let (status, b) = fx.call(Method::GET, &format!("{F}/releases"), None).await;
+    assert_eq!(status, 200);
+    assert!(b.get("release").is_none(), "{b}");
+    assert!(b["slots"].is_array());
+    let (status, _) = fx
+        .call(
+            Method::POST,
+            &format!("{F}/releases/prepare"),
+            Some(json!({"kind": "patch"})),
+        )
+        .await;
+    assert_eq!(status, 404);
 }

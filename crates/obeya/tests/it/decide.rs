@@ -473,6 +473,32 @@ fn words() {
 }
 
 #[test]
+fn an_epic_never_goes_into_the_current_release() {
+    assert_eq!(
+        decide::epic_refused(Some(415), Some("next"), "current").as_deref(),
+        Some(
+            "Epic #415 goes to the next release or later: the current release takes bugs and chores only."
+        )
+    );
+    assert!(decide::epic_refused(Some(415), None, "current").is_some());
+    // One already there moves within it or out; elsewhere an epic goes anywhere.
+    assert_eq!(
+        decide::epic_refused(Some(415), Some("current"), "current"),
+        None
+    );
+    assert_eq!(
+        decide::epic_refused(Some(415), Some("current"), "next"),
+        None
+    );
+    assert_eq!(
+        decide::epic_refused(Some(415), Some("backlog"), "next"),
+        None
+    );
+    // A loose ticket keeps current.
+    assert_eq!(decide::epic_refused(None, Some("next"), "current"), None);
+}
+
+#[test]
 fn commands() {
     assert_eq!(
         decide::command_of("/define weekly: x"),
@@ -1143,5 +1169,33 @@ fn a_session_piece_is_checked_and_cleaned() {
             &json!({"run": "w", "live": true, "offset": 0, "next": 1, "text": big})
         )
         .is_none()
+    );
+}
+
+#[test]
+fn a_large_idea_is_an_epic_of_its_parts_and_a_small_one_one_ticket() {
+    use decide::Shape;
+    let part = "## What\n\nThe box.\n\n## Done when\n\n- It finds a ticket by its title.";
+    let bold = "**What:** the index.\n**Done when:** a search answers at once.";
+    assert_eq!(decide::draft_shape("idea", &[]), Ok(Shape::One));
+    assert_eq!(decide::draft_shape("problem", &[]), Ok(Shape::One));
+    assert_eq!(
+        decide::draft_shape("idea", &[("Box", part), ("Index", bold), ("Rank", part)]),
+        Ok(Shape::Epic(3))
+    );
+    // A problem is never split, and one part alone is the ticket itself.
+    assert!(decide::draft_shape("problem", &[("A", part), ("B", part)]).is_err());
+    assert!(decide::draft_shape("idea", &[("A", part)]).is_err());
+    // Each part says what it is and when it is done.
+    assert!(decide::draft_shape("idea", &[("A", part), ("B", "")]).is_err());
+    assert!(decide::draft_shape("idea", &[("A", part), ("B", "## What\n\nIt.")]).is_err());
+    assert!(
+        decide::draft_shape("idea", &[("A", part), ("B", "Whatever.\n\nDone whenever.")]).is_err()
+    );
+    let many = vec![("A", part); decide::SUBS_MAX + 1];
+    assert!(decide::draft_shape("idea", &many).is_err());
+    assert_eq!(
+        decide::draft_shape("idea", &many[..decide::SUBS_MAX]),
+        Ok(Shape::Epic(decide::SUBS_MAX))
     );
 }
