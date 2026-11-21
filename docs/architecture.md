@@ -446,6 +446,19 @@ before a step takes it.
 | `src/web/api.rs:1592-1650` | Plausible: a page's live stream keeps the factory's broadcast for up to ten minutes after the person loses read access; it checks only that the session lives. |
 | `src/web/chat.rs:346-352`, `src/store.rs:505-539` | Plausible: a shared command carries its author's chat id to other people, and clearing history keeps it. |
 | `src/answers.rs:74-76`, `src/web/api.rs:99` | `/obeya/serves` is typed and faked but never called; `/api/me` has no page caller. |
+| `src/answers.rs:27,123,303,455` | Found by the O1 grade (R4): `preview`, `roll` and `pending` parse with `lenient`, so a field that does not parse becomes none instead of being refused. |
+
+### Found by the O1 grade
+
+Breaks the graders found that the map above did not list:
+
+- **R8:** the core reads industry's answer types: `decide.rs` uses
+  `crate::answers` (`read`, `ReleasesAnswer`, `Pin`, `Tickets`,
+  `Preview`, `Pending`, `Skills`) at 225, 237, 269, 270, 361, 1194, 1201,
+  2008 and 2025. `core-inward` does not hold `answers`. O4 makes these
+  the port's own types, in Obeya's terms. O6 moves the core off `read`
+  and `Value`, and O7 puts the types in a crate the core may depend on.
+- **R4:** the `lenient` fields in `answers.rs`, under "Found on the way".
 
 ### Owners to settle
 
@@ -587,3 +600,4 @@ can be cut for a grader.
 | Date | Commit | Grader | R1 | R2 | R3 | R4 | R5 | R6 | R7 | R8 | R9 | R10 | Pass line | Notes |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | 2026-11-21 | f9df0c64 | the session that wrote the plan; not a fresh reviewer | partial | partial | mostly | partial | partial | partial | partial | partial | absent | not graded | below adopting | Baseline from the plan. R9 absent: no contract written (O1 writes it). |
+| 2026-11-21 | 3853a8df (end of O1) | three fresh graders, each on an export with no history or plan | mostly | partial | mostly | partial | partial | partial | partial | mostly | mostly | met | below adopting | Split, lower band where no two agreed. R1 p/m/m, R2 p/m/p, R4 p/m/p, R6 p/m/p, R7 p/m/p, R8 p/m/m, R9 p/m/m; R3 and R5 agreed. R10 met 3 of 3, from the diffs of #42 and #44 and their CI. Pass line 2 of 3 below adopting, 1 adopting: CI skips the test at `v1`, so "the test in CI" did not hold. CI now runs it with `--force` on pull requests into the branch. |
