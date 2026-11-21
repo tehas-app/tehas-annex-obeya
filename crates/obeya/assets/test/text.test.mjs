@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { ago, chatKind, chatState, chatTitle, fileLabel, minor, ms, ordinal, repoName, segs, short, sizeOf, words } from "../obeya-text.js";
+import { SENT, ago, chatKind, chatState, chatTitle, fileLabel, minor, ms, ordinal, repoName, segs, short, sizeOf, ticketPresses, words } from "../obeya-text.js";
 
 const H = 3600e3;
 
@@ -62,4 +62,33 @@ test("the repository by the wordmark, from a ticket's address", () => {
   // An address that names no repository, or no address: none, so the
   // factory's name stays.
   for (const u of ["https://example.com/acme", "https://example.com/", "not an address", "", undefined]) assert.equal(repoName(u), null, String(u));
+});
+
+test("a press the factory has not acted on reads as sent on its own button, until it is stale (D16)", () => {
+  const actions = [{ kind: "hold", enabled: true, why: null }, { kind: "reply", enabled: true, why: null }, { kind: "close", enabled: true, why: null }];
+  const view = (pending, choices) => ({ actions, question: { choices, why: null }, pending });
+  // Nothing waits: industry's presses, the question's boxes and Reply to the planner.
+  let p = ticketPresses(view(null, ["Update this issue", "End this planning session"]), 443, false, {});
+  assert.deepEqual(p.actions.map((a) => a.label), ["Hold", "Reply to the planner"]);
+  assert.deepEqual(p.question.map((q) => q.label), ["Update this issue", "End this planning session"]);
+  assert.equal(p.stale, null);
+  // A ticked box keeps its button, off, as sent; the other is gone with the tick.
+  p = ticketPresses(view({ kind: "answer", choice: "End this planning session", by: "alice", at: 0, stale: false }, []), 443, false, {});
+  assert.deepEqual(p.question, [{ label: SENT, choice: "End this planning session", sent: true, busy: false, why: null }]);
+  assert.equal(p.actions.find((a) => a.kind === "reply").enabled, true);
+  // A reply waits: its own button reads sent and is off.
+  p = ticketPresses(view({ kind: "reply", choice: null, by: "alice", at: 0, stale: false }, ["Update this issue"]), 443, false, {});
+  const r = p.actions.find((a) => a.kind === "reply");
+  assert.equal(r.label, SENT);
+  assert.equal(r.enabled, false);
+  assert.equal(p.question[0].label, "Update this issue");
+  // Stale: on again, and said plainly.
+  p = ticketPresses(view({ kind: "reply", choice: null, by: "alice", at: 0, stale: true }, []), 443, false, {});
+  assert.equal(p.actions.find((a) => a.kind === "reply").label, "Reply to the planner");
+  assert.equal(p.actions.find((a) => a.kind === "reply").enabled, true);
+  assert.equal(p.stale, "The factory has not acted on your reply to the planner yet. It can be sent again.");
+  // An industry before pending presses sends none.
+  p = ticketPresses({ actions, question: null }, 443, true, {});
+  assert.equal(p.question, null);
+  assert.equal(p.actions.find((a) => a.kind === "hold").enabled, false);
 });

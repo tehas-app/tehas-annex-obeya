@@ -3,6 +3,7 @@
 
 mod common;
 
+mod blueprint;
 mod bridge;
 mod config;
 mod decide;

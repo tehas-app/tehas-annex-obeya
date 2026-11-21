@@ -3,7 +3,8 @@
 //! and every failure is a result in plain words, never an error. The tools
 //! read; the only things they write are the chat's own draft card, the
 //! buttons a person may press and the mark on a line kept for later. They
-//! cannot press, move, file, comment or change a ticket's text.
+//! cannot press, move, file, comment or change a ticket's text, and a reply
+//! to the planner they offer carries only the person's own words.
 
 use std::collections::BTreeSet;
 
@@ -99,7 +100,8 @@ pub fn schemas() -> Vec<Value> {
                 json!({"number": {"type": "integer"},
                        "kind": {"type": "string", "enum": decide::PRESS_KINDS},
                        "reason": {"type": "string", "description": "Only for a hold: one plain sentence, shown on the button and posted on the ticket. Other presses carry no words."},
-                       "choice": {"type": "string", "description": "Only for an answer: one of the question's choices, word for word."}}),
+                       "choice": {"type": "string", "description": "Only for an answer: one of the question's choices, word for word."},
+                       "words": {"type": "string", "description": "Only for a reply to the planner: the person's own words, quoted exactly as they wrote them in this chat. Never words of your own."}}),
                 &["number", "kind"],
             ),
         ),
@@ -371,6 +373,7 @@ async fn read_ticket(ctx: &Ctx<'_>, args: &Value) -> Value {
                 "stage": decide::stage(v["state"]["kind"].as_str().unwrap_or("")),
                 "text": v["text"], "comments": comments, "actions": v["actions"],
                 "question": v["question"], "millwright": v["millwright"], "waits": v["waits"],
+                "pending": pending_json(v), "blueprint": blueprint_json(v),
             }}))
         }
         Ok(_) => refused("that ticket could not be read"),
@@ -425,6 +428,56 @@ fn read_chat(ctx: &Ctx<'_>, args: &Value) -> Value {
     read(json!({"cid": c.cid, "title": c.title, "helper": c.helper, "lines": list}))
 }
 
+/// The press the factory has not acted on yet, for the helper: what it is,
+/// and what to say of it (D16). Null when none waits.
+pub fn pending_json(view: &Value) -> Value {
+    let Some(p) = crate::answers::read::<crate::answers::View>(view).and_then(|v| v.pending) else {
+        return Value::Null;
+    };
+    let say = if p.stale {
+        decide::stale_said(&p.kind, p.choice.as_deref())
+    } else {
+        decide::pending_said(&p.kind, p.choice.as_deref())
+    };
+    json!({"kind": p.kind, "choice": p.choice, "stale": p.stale, "say": say,
+           "rule": if p.stale { "it may be offered again" } else { "never offer this press again while it waits" }})
+}
+
+/// The blueprint a planning question offers to make the ticket's text, for
+/// the helper: the factory's newest question on the ticket, which holds the
+/// drafted blueprint, when its choices include "Update this issue". Null
+/// otherwise.
+pub fn blueprint_json(view: &Value) -> Value {
+    let offers = view["question"]["choices"]
+        .as_array()
+        .is_some_and(|c| c.iter().any(|x| x == decide::UPDATE_ISSUE));
+    if !offers {
+        return Value::Null;
+    }
+    let draft = view["logbook"].as_array().and_then(|l| {
+        l.iter()
+            .rev()
+            .find(|e| e["kind"] == json!("question"))
+            .or_else(|| l.iter().rev().find(|e| e["kind"] != json!("opened")))
+    });
+    json!({"drafted": draft.map(|e| e["text"].clone()),
+           "about": format!("The drafted blueprint is the factory's newest comment. The answer \"{}\" makes it the ticket's text.", decide::UPDATE_ISSUE)})
+}
+
+/// What the person wrote in this chat, for a reply to the planner.
+fn person_said(ctx: &Ctx<'_>) -> Vec<String> {
+    ctx.app
+        .stores
+        .person(ctx.login)
+        .ok()
+        .and_then(|p| p.lines(ctx.cid).ok())
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|l| l.who == "person")
+        .map(|l| l.text)
+        .collect()
+}
+
 async fn propose_press(ctx: &Ctx<'_>, left: &mut Left, args: &Value) -> Value {
     if left.offers.len() >= PROPOSALS_MAX {
         return refused("three proposals are enough for one answer");
@@ -473,6 +526,22 @@ async fn propose_press(ctx: &Ctx<'_>, left: &mut Left, args: &Value) -> Value {
         };
         action["choice"] = json!(c);
     }
+    // A reply sends the person's own words to the planner, quoted from what
+    // they wrote here, never the helper's.
+    let words = args["words"].as_str().and_then(decide::reply_of);
+    if kind == "reply" {
+        let Some(w) = &words else {
+            return refused("a reply to the planner needs the person's own words");
+        };
+        let said = person_said(ctx);
+        let said: Vec<&str> = said.iter().map(String::as_str).collect();
+        if !decide::own_words(w, &said) {
+            return refused(
+                "a reply to the planner carries only the person's own words, quoted as they wrote them in this chat",
+            );
+        }
+        action["text"] = json!(w);
+    }
     // Checked against what the ticket allows now, when it can be read.
     let view = match &ctx.session {
         Some(session) => crate::industry::get(
@@ -487,6 +556,25 @@ async fn propose_press(ctx: &Ctx<'_>, left: &mut Left, args: &Value) -> Value {
         .map(|a| a.body),
         None => None,
     };
+    if kind == "reply"
+        && !view.as_ref().is_some_and(|v| {
+            v["actions"]
+                .as_array()
+                .is_some_and(|l| l.iter().any(|x| x["kind"] == json!("reply")))
+        })
+    {
+        return refused("no question of the planner waits for a reply");
+    }
+    // A press the factory has not acted on yet is not offered again (D16).
+    let pending = view
+        .as_ref()
+        .and_then(crate::answers::read::<crate::answers::View>)
+        .and_then(|v| v.pending);
+    if decide::waits_already(pending.as_ref(), kind, choice.filter(|_| kind == "answer")) {
+        let what = decide::pending_said(kind, choice.filter(|_| kind == "answer"));
+        return json!({"error": format!("{} {what}", decide::SENT_ALREADY),
+                      "say": what, "next": "say it is sent and waits for the factory; offer nothing for it"});
+    }
     // An answer posts the question's own words, never the helper's: one of
     // its choices word for word, read now, or none.
     if kind == "answer" {
@@ -509,10 +597,10 @@ async fn propose_press(ctx: &Ctx<'_>, left: &mut Left, args: &Value) -> Value {
     left.offers.push(Offer {
         label: decide::press_label(
             kind,
-            if kind == "hold" {
-                action["reason"].as_str()
-            } else {
-                choice
+            match kind {
+                "hold" => action["reason"].as_str(),
+                "reply" => words.as_deref(),
+                _ => choice,
             },
         ),
         action: json!({"kind": "press", "n": n, "act": action}),
@@ -582,6 +670,11 @@ fn propose_text(ctx: &Ctx<'_>, left: &mut Left, args: &Value) -> Value {
     if t.frozen {
         return refused(&decide::text_frozen(n, &t.kind));
     }
+    // The planner reads the text only when its session begins (D16).
+    if decide::blueprint_open(&t.kind) {
+        return json!({"error": decide::session_text(n),
+                      "next": "when the person asked to answer the planner, offer their own words with propose_press, kind reply"});
+    }
     let Some(point) = args["point"].as_str().and_then(decide::point_of) else {
         return refused("give the point as one or two plain sentences of at most 500 characters");
     };
@@ -621,6 +714,10 @@ async fn propose_change(ctx: &Ctx<'_>, left: &mut Left, args: &Value) -> Value {
     if t.frozen {
         return json!({"error": decide::text_frozen(n, &t.kind),
                       "next": "keep the request for when that work is done, with keep_for_later"});
+    }
+    if decide::blueprint_open(&t.kind) {
+        return json!({"error": decide::session_text(n),
+                      "next": "when the person asked to answer the planner, offer their own words with propose_press, kind reply"});
     }
     let Some(session) = &ctx.session else {
         return refused("the factory's records cannot be reached just now");
@@ -706,12 +803,39 @@ async fn read_progress(ctx: &Ctx<'_>, args: &Value) -> Value {
         json!({"number": n, "says": view["state"]["says"], "progress": p.json(),
                               "cannot": decide::FROZEN_CANNOT, "estimate": e}),
     );
-    out["say"] = json!(format!(
+    let mut say = format!(
         "{} {}",
         decide::progress_said(n, &t.kind, &p),
         decide::estimate_said(&e)
-    ));
+    );
+    // The person's own press started this turn: said as such, never put on
+    // anyone else.
+    if own_turn(ctx, n, &t.kind, p.since) {
+        say = format!("{} {say}", decide::OWN_TURN);
+        out["started_by"] = json!("the person's own press");
+    }
+    out["say"] = json!(say);
     out
+}
+
+/// Whether the turn of the blueprint running on ticket `n` was started by
+/// the person's own press, by the presses noted in this chat.
+pub fn own_turn(ctx: &Ctx<'_>, n: u64, kind: &str, since: Option<i64>) -> bool {
+    let lines = ctx
+        .app
+        .stores
+        .person(ctx.login)
+        .ok()
+        .and_then(|p| p.lines(ctx.cid).ok())
+        .unwrap_or_default();
+    let newest = crate::web::newest_press(&lines, n);
+    decide::own_turn(
+        kind,
+        newest
+            .as_ref()
+            .map(|(k, c, at)| (k.as_str(), c.as_deref(), *at)),
+        since,
+    )
 }
 
 /// Marks the person's last line in this ticket's chat to be answered when

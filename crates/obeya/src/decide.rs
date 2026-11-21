@@ -72,6 +72,14 @@ pub fn own_frozen(kind: &str) -> bool {
     matches!(kind, "planning" | "running" | "refreshing")
 }
 
+/// Whether a ticket is frozen now, from the state its fresh view reads and
+/// what the ticket list says of it, when the list has it: its own work by
+/// the view, never by a list read before the view; its epic's work by the
+/// list. A label taken off by hand thaws it at once.
+pub fn frozen_now(view_kind: &str, listed: Option<(bool, &str)>) -> bool {
+    own_frozen(view_kind) || listed.is_some_and(|(frozen, kind)| frozen && !own_frozen(kind))
+}
+
 /// The stage's name as a status line shows it.
 pub fn stage_name(kind: &str) -> &'static str {
     match kind {
@@ -1022,6 +1030,7 @@ pub fn press_words(kind: &str) -> &'static str {
         "plan" => "ask for a blueprint",
         "refine" => "refine",
         "answer" => "answer",
+        "reply" => "reply to the planner",
         _ => "a press",
     }
 }
@@ -1034,6 +1043,8 @@ pub fn press_label(kind: &str, said: Option<&str>) -> String {
     match (kind, said) {
         ("answer", Some(c)) => c.to_owned(),
         ("hold", Some(r)) => format!("Hold, saying: {r}"),
+        ("reply", Some(w)) => format!("{REPLY}: {w}"),
+        ("reply", None) => REPLY.to_owned(),
         ("start", _) => "Approve".to_owned(),
         ("retry", _) => "Try again".to_owned(),
         ("top", _) => "Move to the front".to_owned(),
@@ -1045,9 +1056,142 @@ pub fn press_label(kind: &str, said: Option<&str>) -> String {
     }
 }
 
-pub const PRESS_KINDS: [&str; 8] = [
-    "start", "hold", "release", "top", "retry", "plan", "refine", "answer",
+pub const PRESS_KINDS: [&str; 9] = [
+    "start", "hold", "release", "top", "retry", "plan", "refine", "answer", "reply",
 ];
+
+// ------------------------------------------- the blueprint's question (D16)
+
+/// The press that sends the person's own words to the planner while its
+/// question waits.
+pub const REPLY: &str = "Reply to the planner";
+/// The most characters a reply to the planner has, as industry takes it.
+pub const REPLY_MAX: usize = 4000;
+/// The box of a blueprint's question that makes its drafted blueprint the
+/// ticket's text.
+pub const UPDATE_ISSUE: &str = "Update this issue";
+/// The last box of a blueprint's question: it ends the session, with no turn.
+pub const END_SESSION: &str = "End this planning session";
+/// What a press the factory has not acted on yet reads on its own button.
+pub const SENT_WAITING: &str = "Sent, waiting for the factory";
+/// Industry's refusal of the same press again while it waits.
+pub const SENT_ALREADY: &str = "That is sent already. The factory acts on it at its next look.";
+/// What the helper says when the person's own press started the turn of
+/// the blueprint that runs now.
+pub const OWN_TURN: &str =
+    "Your answer started a new turn of the blueprint; it ends when that turn ends.";
+
+/// The person's words as a reply to the planner: trimmed, 1 to
+/// [`REPLY_MAX`] characters, or None.
+pub fn reply_of(text: &str) -> Option<String> {
+    let t = text.trim();
+    (!t.is_empty() && t.chars().count() <= REPLY_MAX).then(|| t.to_owned())
+}
+
+/// `text` with its white space made single spaces.
+fn one_line(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// Whether `words` are the person's own: found as they are, white space
+/// aside, in one of the lines they wrote. The helper offers a reply to the
+/// planner only in the person's words, never its own.
+pub fn own_words(words: &str, said: &[&str]) -> bool {
+    let w = one_line(words);
+    !w.is_empty() && said.iter().any(|s| one_line(s).contains(&w))
+}
+
+/// Whether `pending` is the press `kind` with `choice`: the same kind, and
+/// for an answer the same choice. A second reply is the same press, since
+/// the factory reads only the newest one.
+pub fn same_press(pending: &crate::answers::Pending, kind: &str, choice: Option<&str>) -> bool {
+    pending.kind == kind && (kind != "answer" || pending.choice.as_deref() == choice)
+}
+
+/// Whether the press `kind` with `choice` waits for the factory now, so it
+/// is not offered or made again. A stale one may be made again.
+pub fn waits_already(
+    pending: Option<&crate::answers::Pending>,
+    kind: &str,
+    choice: Option<&str>,
+) -> bool {
+    pending.is_some_and(|p| !p.stale && same_press(p, kind, choice))
+}
+
+/// What a press names when it says what was sent: an answer's choice, the
+/// reply, or the press by its button.
+fn sent_what(kind: &str, choice: Option<&str>) -> String {
+    match (kind, choice) {
+        ("answer", Some(c)) => format!("the answer \u{201c}{c}\u{201d}"),
+        ("reply", _) => "your reply to the planner".to_owned(),
+        _ => press_label(kind, None),
+    }
+}
+
+/// The quiet line a press leaves once it is sent and waits for the factory.
+pub fn pending_said(kind: &str, choice: Option<&str>) -> String {
+    let what = sent_what(kind, choice);
+    let mut c = what.chars();
+    let what = c
+        .next()
+        .map(|f| f.to_uppercase().chain(c).collect::<String>())
+        .unwrap_or_default();
+    format!("{what} is sent. The factory acts on it at its next look.")
+}
+
+/// What a press that waited long says: the factory has not acted on it
+/// yet, and it may be made again.
+pub fn stale_said(kind: &str, choice: Option<&str>) -> String {
+    format!(
+        "The factory has not acted on {} yet. It can be sent again.",
+        sent_what(kind, choice)
+    )
+}
+
+/// Whether a blueprint session is open on a ticket of state `kind`: its
+/// blueprint is being drawn, or its question waits. The planner read the
+/// ticket's text when the session began and does not read it again.
+pub fn blueprint_open(kind: &str) -> bool {
+    matches!(kind, "planning" | "question")
+}
+
+/// Why a point or a change is not written to ticket `n`'s text while its
+/// blueprint session is open, and what reaches the planner instead.
+pub fn session_text(n: u64) -> String {
+    format!(
+        "#{n}'s blueprint session is open, and the planner does not read the ticket's text again until it ends, so a change to the text reaches only a later refine or build. {REPLY} sends it your words instead."
+    )
+}
+
+/// Whether the turn of the blueprint running on a ticket of state `kind`
+/// was started by the person's own press: `newest` is the newest press
+/// they made on it from their chats, its kind, an answer's choice and when
+/// (ms), and `since` when the turn began (s), when known. A reply runs a
+/// new turn, and so does an answer other than the end of the session. The
+/// factory takes a press up at its next look, so the turn began after the
+/// press, a minute's difference in clocks aside, and within
+/// [`PENDING_STALE_MS`] of it.
+pub fn own_turn(kind: &str, newest: Option<(&str, Option<&str>, i64)>, since: Option<i64>) -> bool {
+    let Some((press, choice, at)) = newest else {
+        return false;
+    };
+    let starts = press == "reply" || (press == "answer" && choice != Some(END_SESSION));
+    let near = since.is_none_or(|s| {
+        let began = s.saturating_mul(1000);
+        at <= began + 60_000 && began - at <= PENDING_STALE_MS
+    });
+    kind == "planning" && starts && near
+}
+
+/// How long industry keeps a press pending before it is stale: 30 minutes.
+pub const PENDING_STALE_MS: i64 = 30 * 60_000;
+
+/// The words a helper's answer must not use, with the button's own name
+/// for them: the press that has a blueprint drawn is "Ask for a blueprint".
+pub fn own_names(text: &str) -> String {
+    text.replace("Ask for a plan", "Ask for a blueprint")
+        .replace("ask for a plan", "ask for a blueprint")
+}
 
 /// Why a frozen ticket is frozen, as a sentence ends: its own work is being
 /// planned or built, or, when it is frozen as a part, its epic's is.

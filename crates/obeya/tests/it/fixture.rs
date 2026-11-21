@@ -901,3 +901,140 @@ async fn the_sample_plugin_shapes_a_turn_and_a_503_means_no_skills() {
         );
     }
 }
+
+/// The blueprint sample's ticket as Obeya reads it from the fixture.
+async fn blueprinted(fx: &Fx) -> Value {
+    let (status, v) = fx
+        .call(
+            Method::GET,
+            &format!("{F}/t/{}/view", fixture::BLUEPRINTED),
+            None,
+        )
+        .await;
+    assert_eq!(status, 200, "{v}");
+    v
+}
+
+async fn press(fx: &Fx, act: Value) -> (u16, Value) {
+    fx.call(
+        Method::POST,
+        &format!("{F}/t/{}/act", fixture::BLUEPRINTED),
+        Some(act),
+    )
+    .await
+}
+
+#[tokio::test]
+async fn the_blueprint_sample_ticks_an_answer_and_posts_nothing() {
+    let fx = Fx::new();
+    fx.call(
+        Method::POST,
+        "/fixture/reset",
+        Some(json!({"blueprint": "on"})),
+    )
+    .await;
+    let v = blueprinted(&fx).await;
+    assert_eq!(v["state"]["kind"], "question");
+    assert_eq!(
+        v["question"]["choices"],
+        json!([obeya::decide::UPDATE_ISSUE, obeya::decide::END_SESSION])
+    );
+    assert!(
+        v["actions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|a| a["kind"] == "reply" && a["enabled"] == true)
+    );
+    assert_eq!(v["logbook"].as_array().unwrap().len(), 2);
+    assert_eq!(v["logbook"][1]["text"], fixture::bp_question(None));
+    assert!(v["pending"].is_null());
+    let end = json!({"kind": "answer", "choice": obeya::decide::END_SESSION});
+    let (status, got) = press(&fx, end.clone()).await;
+    assert_eq!(status, 200, "{got}");
+    let v = &got["view"];
+    // Ticked, with no comment: the question's boxes are gone, and it waits.
+    assert_eq!(v["question"]["choices"], json!([]));
+    assert_eq!(v["logbook"].as_array().unwrap().len(), 2);
+    assert_eq!(
+        v["logbook"][1]["text"],
+        fixture::bp_question(Some(obeya::decide::END_SESSION))
+    );
+    assert_eq!(v["pending"]["kind"], "answer");
+    assert_eq!(v["pending"]["choice"], obeya::decide::END_SESSION);
+    assert_eq!(v["pending"]["stale"], false);
+    assert_eq!(v["state"]["kind"], "question");
+    // The same press again is refused in industry's words.
+    let (status, again) = press(&fx, end).await;
+    assert_eq!(status, 409);
+    assert_eq!(again["error"], obeya::decide::SENT_ALREADY);
+    // The other box, once one is ticked, is answered already.
+    let (status, other) = press(
+        &fx,
+        json!({"kind": "answer", "choice": obeya::decide::UPDATE_ISSUE}),
+    )
+    .await;
+    assert_eq!(status, 409);
+    assert_eq!(other["error"], "The question is answered already.");
+}
+
+#[tokio::test]
+async fn the_blueprint_sample_posts_a_reply_and_its_turn_starts_later() {
+    let fx = Fx::new();
+    fx.call(
+        Method::POST,
+        "/fixture/reset",
+        Some(json!({"blueprint": "on"})),
+    )
+    .await;
+    let (status, bad) = press(&fx, json!({"kind": "reply", "text": " "})).await;
+    assert_eq!(status, 400, "{bad}");
+    let (status, got) = press(&fx, json!({"kind": "reply", "text": "By eye."})).await;
+    assert_eq!(status, 200, "{got}");
+    let v = &got["view"];
+    let log = v["logbook"].as_array().unwrap();
+    assert_eq!(log.len(), 3);
+    assert_eq!(
+        (log[2]["who"].as_str(), log[2]["text"].as_str()),
+        (Some(fixture::LOGIN), Some("By eye."))
+    );
+    assert_eq!(v["pending"]["kind"], "reply");
+    let (status, again) = press(&fx, json!({"kind": "reply", "text": "And by hand."})).await;
+    assert_eq!(status, 409);
+    assert_eq!(again["error"], obeya::decide::SENT_ALREADY);
+    // Elsewhere no question of the planner waits for a reply.
+    let (status, none) = fx
+        .call(
+            Method::POST,
+            &format!("{F}/t/431/act"),
+            Some(json!({"kind": "reply", "text": "Hi"})),
+        )
+        .await;
+    assert_eq!(status, 409);
+    assert_eq!(
+        none["error"],
+        "No question of the planner waits for a reply."
+    );
+}
+
+#[tokio::test]
+async fn the_stale_blueprint_sample_may_be_pressed_again() {
+    let fx = Fx::new();
+    fx.call(
+        Method::POST,
+        "/fixture/reset",
+        Some(json!({"blueprint": "stale"})),
+    )
+    .await;
+    let v = blueprinted(&fx).await;
+    assert_eq!(v["pending"]["kind"], "reply");
+    assert_eq!(v["pending"]["stale"], true);
+    let (status, got) = press(&fx, json!({"kind": "reply", "text": "Show nothing."})).await;
+    assert_eq!(status, 200, "{got}");
+    assert_eq!(got["view"]["pending"]["stale"], false);
+    // Off, the ticket is in line as ever, and nothing waits.
+    fx.call(Method::POST, "/fixture/reset", None).await;
+    let v = blueprinted(&fx).await;
+    assert_eq!(v["state"]["kind"], "queued");
+    assert!(v["pending"].is_null());
+}

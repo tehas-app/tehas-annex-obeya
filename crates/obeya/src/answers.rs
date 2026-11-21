@@ -449,6 +449,24 @@ pub struct View {
     pub text: String,
     pub walk: Walk,
     pub millwright: Millwright,
+    /// The press the factory has not acted on yet (D16). An industry before
+    /// pending presses sends none, and one that does not read is none: the
+    /// press is then offered as before, and industry refuses a repeat.
+    #[serde(default, deserialize_with = "lenient")]
+    pub pending: Option<Pending>,
+}
+
+/// A press the factory acts on at its next look, kept by industry until it
+/// has (D16): its kind, an answer's choice, who pressed and when, and
+/// whether it has waited long enough to be pressed again.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct Pending {
+    pub kind: String,
+    #[serde(deserialize_with = "present")]
+    pub choice: Option<String>,
+    pub by: String,
+    pub at: i64,
+    pub stale: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]

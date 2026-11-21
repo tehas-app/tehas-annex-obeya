@@ -23,7 +23,10 @@
 //                       "rolled", one whose patch was prepared on its own
 //                       a while ago, once #440 moved on to 0.9; with
 //                       "plugin", of a factory whose plugin "Spec
-//                       interview" shapes every turn
+//                       interview" shapes every turn; with "blueprint", of
+//                       #443's drafted blueprint whose question waits, and
+//                       with "blueprint-stale", the same with a reply to the
+//                       planner sent long ago and not acted on yet (D16)
 //   p.reload()          reload the page at its address, once it is drawn
 //   p.back(), p.forward() the browser's buttons
 //
@@ -1678,4 +1681,146 @@ scenario("a draft a plugin shaped is filed from its card, where its whole text s
   const foot = await p.until(() => { const f = p.d.querySelector("#obeya-sheet .obeya-sheet-foot"); return f && /draft/.test(f.textContent) ? f : null; });
   check("its ticket view says it is filed from its card", !!foot && foot.textContent.includes("Not filed yet. Only @alice sees this draft. Shaped with Spec interview, so it is filed from its card in the chat."));
   check("and offers no File press there", !!foot && !foot.querySelector(".obeya-primary") && !!p.byText("#obeya-sheet .obeya-btn", "Change it in the chat"));
+});
+
+// ---- A blueprint's question (D16) ----
+// The planner's question has boxes: an answer ticks one and posts nothing.
+// Reply to the planner posts the person's own words. A press waits for the
+// factory's next look, and is not made or offered again meanwhile.
+
+/** The reply form under the press, filled with `words` and sent. */
+async function sendReply(p, words) {
+  const dlg = p.d.getElementById("obeya-confirm");
+  await p.press("#obeya-presses .obeya-btn", "Reply to the planner");
+  const form = await p.until(() => dlg.open && dlg.querySelector("form.obeya-reply-form"));
+  const area = form && form.querySelector("textarea");
+  if (!area) return null;
+  area.value = words;
+  area.dispatchEvent(new p.w.Event("input", { bubbles: true }));
+  [...form.querySelectorAll("button[type=submit]")].find((b) => b.textContent === "Send the reply")?.click();
+  await p.until(() => !dlg.open);
+  return form;
+}
+
+scenario("a press waiting for the factory reads as sent, and is not made or offered again", async (p, check) => {
+  await p.goto("/t/443", "blueprint");
+  await p.find(".obeya-say.obeya-bot .obeya-msg", "#443");
+  const end = await p.find("#obeya-presses .obeya-btn", "End this planning session");
+  check("the question's boxes and Reply to the planner are presses under the box", !!end && !!p.byText("#obeya-presses .obeya-btn", "Update this issue")
+    && !!p.byText("#obeya-presses .obeya-btn", "Reply to the planner"));
+  await p.press("#obeya-presses .obeya-btn", "End this planning session");
+  check("the thread notes the answer", !!await p.find(".obeya-note", "answered End this planning session on #443"));
+  const waits = (n) => /is sent\. The factory acts on it at its next look\.$/.test(n.textContent);
+  check("and says once, quietly, what was sent and that the factory acts at its next look", await p.until(() => p.all(".obeya-note").filter(waits).length === 1)
+    && p.all(".obeya-note").find(waits)?.textContent === "The answer “End this planning session” is sent. The factory acts on it at its next look.");
+  const sent = await p.find("#obeya-presses .obeya-btn", "Sent, waiting for the factory");
+  check("its own button reads that it is sent, and is off", !!sent && sent.disabled);
+  check("the other box goes with the tick", !p.byText("#obeya-presses .obeya-btn", "Update this issue"));
+  await p.press(".obeya-topic-open");
+  const there = await p.find("#obeya-sheet .obeya-sheet-pin .obeya-btn", "Sent, waiting for the factory");
+  check("so does its button in the ticket view", !!there && there.disabled);
+  p.d.querySelector("#obeya-sheet .obeya-close")?.click();
+  await p.until(() => !p.d.getElementById("obeya-sheet").open);
+  const ask = "Please end the planning session";
+  await p.say(ask);
+  const said = answerText(await p.reply(ask));
+  check("the helper says it is sent already (" + said + ")", said === "The answer “End this planning session” is sent. The factory acts on it at its next look.");
+  check("and offers it no more", !p.all(".obeya-choice").some((b) => b.textContent === "End this planning session"));
+  // A reply sent long ago and not acted on: said plainly, and on again.
+  await p.goto("/t/443", "blueprint-stale");
+  const stale = await p.find(".obeya-pending", "has not acted on");
+  check("a stale press says the factory has not acted on it yet", !!stale && stale.textContent === "The factory has not acted on your reply to the planner yet. It can be sent again.");
+  const again = await p.find("#obeya-presses .obeya-btn", "Reply to the planner");
+  check("and it may be pressed again", !!again && !again.disabled);
+});
+
+scenario("End this planning session ticks its box and posts no comment", async (p, check) => {
+  await p.goto("/t/443?view=ticket", "blueprint");
+  const comments = () => p.all("#obeya-sheet .obeya-comment");
+  const first = await p.until(() => (comments().length ? comments() : null));
+  check("the question is the factory's comment, its boxes empty", !!first && first.length === 1 && /\[ \] End this planning session/.test(first[0].textContent)
+    && /\[ \] Update this issue/.test(first[0].textContent));
+  await p.press("#obeya-sheet .obeya-sheet-pin .obeya-btn", "End this planning session");
+  check("a press there closes the view", await p.until(() => !p.d.getElementById("obeya-sheet").open));
+  check("the chat notes the answer", !!await p.find(".obeya-note", "answered End this planning session on #443"));
+  await p.press(".obeya-topic-open");
+  const ticked = await p.until(() => { const c = comments(); return c.length && /\[x\] End this planning session/.test(c[0].textContent) ? c : null; });
+  check("the question's last box is ticked", !!ticked && /\[ \] Update this issue/.test(ticked[0].textContent));
+  check("and no comment was posted", !!ticked && ticked.length === 1 && !/answered/.test(ticked[0].textContent));
+  p.d.querySelector("#obeya-sheet .obeya-close")?.click();
+  await p.until(() => !p.d.getElementById("obeya-sheet").open);
+});
+
+scenario("Reply to the planner sends the person's words, and only once pressed", async (p, check) => {
+  await p.goto("/t/443", "blueprint");
+  await p.find(".obeya-say.obeya-bot .obeya-msg", "#443");
+  const dlg = p.d.getElementById("obeya-confirm");
+  await p.press("#obeya-presses .obeya-btn", "Reply to the planner");
+  const form = await p.until(() => dlg.open && dlg.querySelector("form.obeya-reply-form"));
+  const area = form && form.querySelector("textarea");
+  check("a small form asks for the words, 1 to 4000 characters", !!area && area.required && area.minLength === 1 && area.maxLength === 4000
+    && form.querySelector("h2")?.textContent === "Reply to the planner on #443" && p.d.activeElement === area);
+  [...dlg.querySelectorAll(".obeya-btn")].find((b) => b.textContent === "Keep it")?.click();
+  check("Keep it sends nothing", await p.until(() => !dlg.open) && !p.byText(".obeya-note", "replied to the planner"));
+  const words = "Show nothing for a ticket the factory opened";
+  await sendReply(p, words);
+  check("the thread notes the reply", !!await p.find(".obeya-note", "replied to the planner on #443"));
+  check("and that it waits for the factory", !!await p.find(".obeya-note", "Your reply to the planner is sent. The factory acts on it at its next look."));
+  const sent = await p.find("#obeya-presses .obeya-btn", "Sent, waiting for the factory");
+  check("Reply to the planner reads that it is sent, and is off", !!sent && sent.disabled);
+  await p.press(".obeya-topic-open");
+  const mine = await p.until(() => p.all("#obeya-sheet .obeya-comment").find((c) => c.textContent.includes(words)));
+  check("the words are on the ticket as the person's", !!mine && /alice/.test(mine.querySelector(".obeya-comment-head")?.textContent || ""));
+  p.d.querySelector("#obeya-sheet .obeya-close")?.click();
+  await p.until(() => !p.d.getElementById("obeya-sheet").open);
+});
+
+scenario("asked to put the drafted blueprint into the ticket, the helper offers Update this issue", async (p, check) => {
+  await p.goto("/t/443", "blueprint");
+  await p.find(".obeya-say.obeya-bot .obeya-msg", "#443");
+  const ask = "Put the plan into the ticket, please";
+  await p.say(ask);
+  const said = answerText(await p.reply(ask));
+  check("it says the draft is the factory's newest comment (" + said + ")", /newest comment/.test(said) && /Update this issue/.test(said));
+  check("never that it is not written, or that nothing is there", !/not written|nothing to carry over|never filed|Ask for a plan/i.test(said));
+  check("and offers Update this issue", await p.until(() => p.all(".obeya-choice").some((b) => b.textContent === "Update this issue")));
+  check("nothing is ticked before the press", !p.byText(".obeya-note", "answered"));
+  await p.press(".obeya-choice", "Update this issue");
+  check("pressed, it is the answer", !!await p.find(".obeya-note", "answered Update this issue on #443"));
+});
+
+scenario("while the blueprint session is open, a point goes to the planner, not into the text", async (p, check) => {
+  await p.goto("/t/443", "blueprint");
+  await p.find(".obeya-say.obeya-bot .obeya-msg", "#443");
+  const point = "A ticket the factory opened should show nothing";
+  await p.say(point);
+  const said = answerText(await p.reply(point));
+  check("it says a change to the text reaches only a later refine or build (" + said + ")", /reaches only a later refine or build/.test(said));
+  check("Add to the ticket is not offered", !p.all(".obeya-choice").some((b) => b.textContent.includes("Add to the ticket")));
+  const offer = await p.until(() => p.all(".obeya-choice").find((b) => b.textContent === "Reply to the planner: " + point));
+  check("Reply to the planner is offered with the person's own words", !!offer);
+  check("nothing is sent before the press", !p.byText(".obeya-note", "replied to the planner"));
+  await p.press(".obeya-choice", "Reply to the planner: ");
+  check("pressed, the words go to the planner", !!await p.find(".obeya-note", "replied to the planner on #443"));
+  await p.press(".obeya-topic-open");
+  const text = await p.until(() => p.d.querySelector("#obeya-sheet .obeya-sheet-text"));
+  check("the ticket's text is as it was", !!text && !/Agreed in the chat/.test(text.textContent) && !text.textContent.includes(point));
+  check("and the words are its comment", !!await p.until(() => p.all("#obeya-sheet .obeya-comment").find((c) => c.textContent.includes(point))));
+  p.d.querySelector("#obeya-sheet .obeya-close")?.click();
+  await p.until(() => !p.d.getElementById("obeya-sheet").open);
+});
+
+scenario("the turn the person's own reply started is said to be theirs", async (p, check) => {
+  await p.goto("/t/443", "blueprint");
+  await p.find(".obeya-say.obeya-bot .obeya-msg", "#443");
+  await sendReply(p, "Show the factory's name");
+  await p.find(".obeya-note", "replied to the planner on #443");
+  const chip = await p.until(() => p.all(".obeya-say.obeya-bot .obeya-change").find((x) => /Blueprint/.test(x.textContent)));
+  check("the status line names both stages, and the factory's own words (" + (chip ? chip.textContent : "") + ")", !!chip && /^Waits on you\s*→ Blueprint/.test(chip.textContent.trim())
+    && chip.querySelector(".obeya-says")?.textContent === "Drawing the blueprint");
+  const ask = "Can you stop this turn?";
+  await p.say(ask);
+  const said = answerText(await p.reply(ask));
+  check("it says the person's answer started the turn (" + said + ")", said.startsWith("Your answer started a new turn of the blueprint; it ends when that turn ends."));
+  check("and puts it on no maintainer", !/maintainer/i.test(said));
 });

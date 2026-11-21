@@ -42,6 +42,8 @@ pub enum Mode {
 }
 
 pub const CATCH_UP: &str = "What you asked while it was frozen";
+/// What the helper is told while a blueprint session is open (D16).
+const SESSION_OPEN: &str = "A blueprint session is open. The planner read the ticket's text when it began and does not read it again until it ends, so a point or a change for the text reaches only a later refine or build. The person's words reach the planner only by Reply to the planner.";
 pub const BUSY: &str = "The helper is busy just now. Try again in a moment.";
 pub const FAILED: &str = "The helper could not answer just now. Try again soon.";
 pub const TRY_AGAIN: &str = "Try again";
@@ -128,6 +130,32 @@ fn system(
                 if decide::own_frozen(&t.kind) {
                     brief["progress"] = decide::progress_facts(v).json();
                 }
+            }
+            // D16: a press that waits for the factory, the drafted blueprint
+            // a question offers to file, an open session, and a turn the
+            // person's own press started.
+            brief["pending"] = tools::pending_json(v);
+            brief["blueprint"] = tools::blueprint_json(v);
+            let kind = v["state"]["kind"].as_str().unwrap_or("");
+            if decide::blueprint_open(kind) {
+                brief["session"] = json!(SESSION_OPEN);
+            }
+            let lines = app
+                .stores
+                .person(login)
+                .ok()
+                .and_then(|p| p.lines(&chat.cid).ok())
+                .unwrap_or_default();
+            let newest = crate::web::newest_press(&lines, n);
+            if decide::own_turn(
+                kind,
+                newest
+                    .as_ref()
+                    .map(|(k, c, at)| (k.as_str(), c.as_deref(), *at)),
+                decide::progress_facts(v).since,
+            ) {
+                brief["turn"] =
+                    json!({"started_by": "the person's own press", "say": decide::OWN_TURN});
             }
             brief["untrusted"] = json!(true);
             if let Some(b) = crate::turn::fit(&brief, 8000) {
@@ -445,7 +473,7 @@ fn write(
         could_not(app, login, factory, cid, why, retry);
         return false;
     }
-    let mut text = reply.unwrap_or_default();
+    let mut text = decide::own_names(&reply.unwrap_or_default());
     if let Mode::CatchUp(_) = mode
         && !text.contains(CATCH_UP)
     {

@@ -238,11 +238,18 @@
 # view by 789 bytes of script and 62 of style, the total by 1263 and 62,
 # the island chat by 401, the island ticket by 84, the ticket by 84, the
 # edit card by 61 and the draft card by 38.
+# Raised again, for the owner to confirm, for decision D16: a press the
+# factory has not acted on yet reads "Sent, waiting for the factory" on its
+# own button, under the box and in the ticket view, and a stale one says so
+# (one shared function in obeya-text.js, which the first view loads); Reply
+# to the planner and its form; and the status line's stage names and the
+# factory's own words. The first view by 2625 bytes of script and 208 of
+# style, the total by 3644 and 208, the presses (acts) by 1627.
 library solid 123689
-page obeya 188192 59069
-total obeya 361453 105746
+page obeya 190817 59277
+total obeya 365097 105954
 lazy account 4470
-lazy acts 32060
+lazy acts 33687
 lazy board 46555
 lazy columns 8828
 lazy commands 5058

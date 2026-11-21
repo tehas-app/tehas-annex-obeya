@@ -325,6 +325,8 @@ body.obeya-resizing { cursor: col-resize; user-select: none; }
 .obeya-more-item:disabled { color: var(--text-faint); cursor: default; }
 .obeya-more-rel { display: flex; align-items: center; gap: 8px; padding: 7px 12px; font-size: 13px; }
 .obeya-hold-why { width: 100%; margin-top: 14px; font: inherit; font-size: 14px; padding: 8px 14px; border: var(--frame); border-radius: 12px; background: var(--surface); color: var(--text); }
+.obeya-reply-text { resize: vertical; min-height: 96px; }
+.obeya-pending { margin: 0; font-size: 13px; color: var(--text-faint); }
 /* Beside the wordmark, the repository the factory's tickets live in. */
 .obeya-repo { padding-left: 12px; border-left: var(--edge) solid var(--rule); font-size: 15px; font-weight: 600; color: var(--text-quiet); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 24ch; align-self: center; }
 @media (max-width: 700px) { .obeya-repo { display: none; } }
@@ -567,6 +569,7 @@ dialog.obeya-confirm .obeya-confirm-note { padding: 10px 14px; border-radius: 12
 .obeya-change { display: inline-flex; align-items: center; gap: 7px; margin-bottom: 6px; padding: 2px 10px 2px 8px; border-radius: 99px; background: var(--obeya-c-soft); color: var(--obeya-c); font-size: 12px; font-weight: 600; }
 .obeya-change s { color: var(--text-faint); font-weight: 500; text-decoration: none; }
 .obeya-change .obeya-dot { box-shadow: none; }
+.obeya-change .obeya-says { font-weight: 500; color: var(--text-faint); }
 /* A chat with news the person has not read */
 .obeya-row.obeya-unread .obeya-t { font-weight: 600; }
 .obeya-row.obeya-unread .obeya-m { color: var(--text-cool); font-weight: 600; }
@@ -1496,6 +1499,50 @@ const FIRST_SIGN_IN = new URLSearchParams(location.search).get("sample") === "fi
 // shows its whole text and says it was shaped; a hold's reason, posted in one
 // press, is not offered; a link in its answer is shown as the text written.
 const SHAPED = new URLSearchParams(location.search).get("sample") === "plugin" ? "Shaped with Spec interview" : "";
+// The samples of a drafted blueprint whose question waits (?sample=blueprint,
+// D16): #443's blueprint session is open, with tehas's two boxes. An answer
+// ticks its box and posts nothing; Reply to the planner posts the person's
+// words, and the factory starts a turn on it a little later. A press waits
+// as pending until the factory acts, and is not made again meanwhile.
+// ?sample=blueprint-stale also has a reply sent long ago, not acted on yet.
+const BP_SAMPLE = new URLSearchParams(location.search).get("sample");
+const BP_N = 443, UPDATE_ISSUE = "Update this issue", END_SESSION = "End this planning session", REPLY = "Reply to the planner";
+const SENT = "Sent, waiting for the factory", SENT_ALREADY = "That is sent already. The factory acts on it at its next look.";
+const OWN_TURN = "Your answer started a new turn of the blueprint; it ends when that turn ends.";
+const BP = BP_SAMPLE === "blueprint" || BP_SAMPLE === "blueprint-stale"
+  ? { ticked: null, replies: BP_SAMPLE === "blueprint-stale" ? ["Show nothing for the factory."] : [], pending: BP_SAMPLE === "blueprint-stale" ? { kind: "reply", choice: null, stale: true } : null, own: false }
+  : null;
+if (BP) TICKETS[BP_N][1] = "ask";
+// The question's comment, as tehas writes it (fixture::bp_question).
+function bpQuestion(ticked) {
+  const b = (c) => (ticked === c ? "x" : " ");
+  return "Blueprint, turn 1: show who opened each ticket.\n\n1. Show the login of the person who opened the ticket under its title.\n2. Link the login to that person's page on the tracker.\n\nOpen point: should a ticket the factory opened itself show the factory's name, or nothing?\n\n- [" + b(UPDATE_ISSUE) + "] " + UPDATE_ISSUE + "\n- [" + b(END_SESSION) + "] " + END_SESSION + "\n\nTick one box, or reply in a comment.";
+}
+const bpOpen = (n) => !!BP && n === BP_N && TICKETS[n][1] === "ask";
+const sentWhat = (p) => (p.kind === "answer" ? "the answer \u201c" + p.choice + "\u201d" : "your reply to the planner");
+const pendingSaid = (p) => { const w = sentWhat(p); return w[0].toUpperCase() + w.slice(1) + " is sent. The factory acts on it at its next look."; };
+const staleSaid = (p) => "The factory has not acted on " + sentWhat(p) + " yet. It can be sent again.";
+const waits = (kind, choice) => !!BP && !!BP.pending && !BP.pending.stale && BP.pending.kind === kind && (kind !== "answer" || BP.pending.choice === choice);
+const sessionText = (n) => "#" + n + "'s blueprint session is open, and the planner does not read the ticket's text again until it ends, so a change to the text reaches only a later refine or build. " + REPLY + " sends it your words instead.";
+// A press on #443's question, as industry makes it: refused while the same
+// press waits; an answer ticks its box, a reply posts the words. The chat
+// notes it, and says once, quietly, that it waits for the factory.
+function bpPress(kind, choiceOrText, c) {
+  const n = BP_N;
+  if (waits(kind, kind === "answer" ? choiceOrText : null)) { toast(SENT_ALREADY); return false; }
+  if (kind === "answer") {
+    if (BP.ticked) { toast("The question is answered already."); return false; }
+    BP.ticked = choiceOrText; BP.pending = { kind, choice: choiceOrText, stale: false };
+    note(AT + " answered " + choiceOrText + " on #" + n, c);
+  } else {
+    BP.replies.push(choiceOrText); BP.pending = { kind, choice: null, stale: false };
+    note(AT + " replied to the planner on #" + n, c);
+    setTimeout(() => { BP.pending = null; BP.own = true; setState(n, "plan"); }, 8000);
+  }
+  note(pendingSaid(BP.pending), c);
+  attention = attention.filter((x) => x.n !== n); drawSide();
+  return true;
+}
 // A hold posts its reason in one press, with no label to say what shaped it,
 // so a shaped turn does not offer one (decide::shaped_refused). An answer is
 // one of the question's own choices, word for word, so it is offered.
@@ -1955,6 +2002,7 @@ function openSession(n) {
 function chatExtras(n) {
   const row = el("div", "obeya-t-actions");
   if (isFrozen(n)) row.append(frozenBand(n));
+  if (BP && n === BP_N && BP.pending && BP.pending.stale) row.append(el("p", "obeya-pending", staleSaid(BP.pending)));
   row.hidden = !row.children.length;
   return row;
 }
@@ -2133,7 +2181,19 @@ function ticketActions(n, c, row, inSheet) {
     const pr = el("a", "obeya-btn", "Open the pull request"); pr.href = REPO.replace("/issues/", "/pull/") + (n + 30); pr.target = "_blank"; pr.rel = "noopener"; row.append(pr);
   }
   if (st !== "ship" && HELD.has(n)) press("Lift the hold", () => { HELD.delete(n); done("Release"); });
-  if (st === "ask") press("Answer the question", () => { const a = ABOUT[n]; if (a) { bot(a[0], c); choices(a[1].filter(([, k]) => k != null).map(([l]) => [l, (l2) => done("answered " + l2, "plan")]), true, c); } }, true);
+  if (st === "ask" && BP && n === BP_N) {
+    // The question's unticked boxes, and the one ticked while it waits for
+    // the factory, which reads SENT and is off until the factory acts.
+    const boxes = BP.ticked ? [] : [UPDATE_ISSUE, END_SESSION];
+    if (BP.pending && BP.pending.kind === "answer" && !boxes.includes(BP.pending.choice)) boxes.push(BP.pending.choice);
+    for (const q of boxes) {
+      const b = press(waits("answer", q) ? SENT : q, () => bpPress("answer", q, c), true);
+      b.disabled = waits("answer", q);
+    }
+    const rb = el("button", "obeya-btn", waits("reply") ? SENT : REPLY); rb.type = "button"; rb.disabled = waits("reply");
+    rb.addEventListener("click", () => askReply(n, c));
+    row.append(rb);
+  } else if (st === "ask") press("Answer the question", () => { const a = ABOUT[n]; if (a) { bot(a[0], c); choices(a[1].filter(([, k]) => k != null).map(([l]) => [l, (l2) => done("answered " + l2, "plan")]), true, c); } }, true);
   if (st === "approve") press("Approve", () => done("Approve", "queue"), true);
   if (st === "stop") press("Try again", () => done("Try again", "build"), true);
   return inSheet ? null : ships;
@@ -2164,6 +2224,33 @@ function askHold(n, c) {
   confirmDlg.append(f);
   confirmDlg.showModal();
   why.focus();
+}
+// Reply to the planner asks for the person's words first (D16): they go to
+// the ticket as theirs, and the planner reads them on its next turn.
+function askReply(n, c) {
+  confirmDlg.replaceChildren();
+  const f = el("form", "obeya-hold-form obeya-reply-form"), h = el("h2", null, "Reply to the planner on #" + n); h.id = "obeya-confirm-title";
+  const words = el("textarea", "obeya-hold-why obeya-reply-text");
+  Object.assign(words, { placeholder: "Your answer to its open points", required: true, minLength: 1, maxLength: 4000, rows: 4 });
+  words.setAttribute("aria-label", "Your reply to the planner on #" + n);
+  const ft = el("div", "obeya-confirm-foot");
+  const keep = el("button", "obeya-btn", "Keep it"); keep.type = "button";
+  keep.addEventListener("click", () => confirmDlg.close());
+  const go = el("button", "obeya-btn obeya-primary", "Send the reply"); go.type = "submit";
+  ft.append(keep, go);
+  f.append(h, el("p", null, "Your words are posted on the ticket as yours. The planner reads them on its next turn."), words, ft);
+  f.addEventListener("submit", (e) => {
+    e.preventDefault();
+    if (!words.value.trim()) return;
+    busyThen(go, "Sending…", LAG.mid, () => {
+      confirmDlg.close(); closeSheet(); if (current !== c) open(c);
+      bpPress("reply", words.value.trim(), c);
+      drawPresses();
+    });
+  });
+  confirmDlg.append(f);
+  confirmDlg.showModal();
+  words.focus();
 }
 // An epic's Ask for a blueprint (D9): its tickets not started, in the epic's
 // order, and why the others are left out. Not started is in line, not
@@ -2565,7 +2652,8 @@ function ticketOf(c) {
     const subNums = c.ticket && c.ticket.subNums && c.ticket.subNums.length ? c.ticket.subNums : null;
     return { kind: ["Ticket", "obeya-k-ticket"], n, title, filed: true, state: known ? known[1] : null, parts: subNums, partsLabel: "Sub-tickets",
       text: withAgreed(n, EDITED[n] ? linesHtml(EDITED[n]) : BODIES[n] || (c.ticket ? draftText(c.ticket) : "<h4>What</h4><p>" + title + ".</p><h4>Done when</h4><p>It works the way it is described here.</p>")),
-      comments: COMMENTS[n] || (c.topic ? [] : [["tehas", "factory", Math.max(1, c.at - 1), "Filed. It waits for a plan."]]),
+      comments: BP && n === BP_N ? [["tehas", "factory", 2, bpQuestion(BP.ticked)], ...BP.replies.map((r) => [LOGIN, "", 0, r])]
+        : COMMENTS[n] || (c.topic ? [] : [["tehas", "factory", Math.max(1, c.at - 1), "Filed. It waits for a plan."]]),
       by: c.topic ? (n % 2 ? "bea" : "alice") : LOGIN, at: c.topic ? age(n) + 40 : c.at };
   }
   const t = c.ticket;
@@ -2830,6 +2918,7 @@ function renderTicket(c) {
     pin.append(progressNode(t.n, true));
     // The frozen band is a note about the ticket, over its presses.
     if (isFrozen(t.n)) pin.append(frozenBand(t.n, "in its chat"));
+    if (BP && t.n === BP_N && BP.pending && BP.pending.stale) pin.append(el("p", "obeya-pending", staleSaid(BP.pending)));
     if (row.children.length) { pin.append(row); fitRow(row); }
   }
   const body = el("div", "obeya-sheet-body");
@@ -3027,7 +3116,9 @@ function estimateSaid(e) {
 function progressReply(n) {
   const plan = TICKETS[n][1] === "plan";
   const where = plan ? "#" + n + "'s blueprint is being drawn, on turn 2." : "#" + n + " is being built: writing the code, at step 6 of 11.";
-  return "<p>" + where + " " + FROZEN_CANNOT + " " + estimateSaid(estimate(PAST, plan ? 720 : 1080, plan ? null : [6, 11])) + "</p>";
+  // The person's own press started this turn: said as such (D16).
+  const own = plan && BP && n === BP_N && BP.own ? OWN_TURN + " " : "";
+  return "<p>" + own + where + " " + FROZEN_CANNOT + " " + estimateSaid(estimate(PAST, plan ? 720 : 1080, plan ? null : [6, 11])) + "</p>";
 }
 function asks(text) {
   const t = text.trim();
@@ -4490,10 +4581,35 @@ $("obeya-compose").addEventListener("submit", (e) => {
   if (better) return think((c) => pointTo(c, better, text));
   think((c) => {
     // A sample rule: a line with "should" in a ticket's chat settles a point.
+    // While a blueprint session is open the text is not read again (D16).
+    if (c.topic && !c.topic.epic && bpOpen(c.topic.n) && /^\s*change\b/i.test(text)) return bot("<p>" + sessionText(c.topic.n) + "</p>", c);
     if (c.topic && !c.topic.epic && /^\s*change\b/i.test(text)) return offerChange(c, text, mine);
     // A sample rule of the plugin's sample: "Hold it: why" asks for a hold
     // with that reason, which a shaped turn does not offer (D14).
     if (SHAPED && c.topic && !c.topic.epic && /^Hold it: /.test(text)) return bot("<p>" + shapedRefused(c.topic.n) + "</p>", c);
+    if (c.topic && !c.topic.epic && bpOpen(c.topic.n)) {
+      const n = c.topic.n;
+      // The drafted blueprint is the factory's newest comment: put into the
+      // ticket, it is filed by its answer, never said to be missing (D16).
+      const answer = (q, said) => {
+        if (waits("answer", q)) return bot("<p>" + pendingSaid(BP.pending) + "</p>", c);
+        if (BP.ticked) return bot("<p>The question is answered already.</p>", c);
+        bot("<p>" + said + "</p>", c);
+        choices([[q, () => { bpPress("answer", q, c); drawPresses(); }], ["Not now", (l) => { me(l, c); think((c) => bot("<p>It stays as it is.</p>", c)); }]], true, c);
+      };
+      if (/\b(in)?to the ticket\b/i.test(text) && /\b(plan|blueprint)\b/i.test(text))
+        return answer(UPDATE_ISSUE, "The drafted blueprint for #" + n + " is the factory's newest comment on it. Press " + UPDATE_ISSUE + " to make it the ticket's text.");
+      if (/\bend\b/i.test(text) && /\bsession\b/i.test(text))
+        return answer(END_SESSION, "Press " + END_SESSION + " to end the blueprint's session. No new turn runs for it.");
+      // A point settled goes to the planner in the person's own words: the
+      // text is not read again until the session ends.
+      if (/\bshould\b/i.test(text)) {
+        bot("<p>" + sessionText(n) + "</p>", c);
+        const words = text.trim();
+        choices([[REPLY + ": " + words, () => { bpPress("reply", words, c); drawPresses(); }], ["Not now", (l) => { me(l, c); think((c) => bot("<p>It stays as it is.</p>", c)); }]], true, c);
+        return;
+      }
+    }
     if (c.topic && !c.topic.epic && /\bshould\b/i.test(text)) return offerText(c, text);
     if (c.topic && !c.topic.epic && asks(text)) return bot("<p>" + textAnswer(c.topic.n) + "</p>", c);
     if (c.topic) return bot("<p>Looking into #" + c.topic.n + ". The answer will follow here.</p>", c);
@@ -5134,6 +5250,8 @@ function signedOut() {
 // and comes to the top of the list. A ticket ready to merge says so, with
 // the link to try it when its preview is up.
 const STAGE_NAME = { queue: "In line", plan: "Blueprint", build: "Production", review: "Review", stop: "Paused", ship: "Shipped", ask: "Waits on you", approve: "Waits on you" };
+// Where it stands now, in the factory's own words, beside the stage.
+const SAYS_NOW = { queue: "Waiting its turn", plan: "Drawing the blueprint", build: "Being worked on", review: "Waiting for a merge", stop: "Stopped, needs a person", ship: "Done", ask: "Waiting on an answer", approve: "Not assigned" };
 const SAY = {
   plan: (n) => "#" + n + "'s blueprint is being drawn. It will show here when it is ready.",
   build: (n) => "The blueprint for #" + n + " is agreed, and building has started.",
@@ -5156,7 +5274,7 @@ function setState(n, st) {
     const row = el("div", "obeya-say obeya-bot");
     const m = el("div", "obeya-msg");
     const ch = el("span", "obeya-change " + clsOfStage(st));
-    ch.append(el("span", "obeya-dot"), el("s", null, STAGE_NAME[was]), document.createTextNode("\u2192 " + STAGE_NAME[st]));
+    ch.append(el("span", "obeya-dot"), el("s", null, STAGE_NAME[was]), document.createTextNode("\u2192 " + STAGE_NAME[st]), el("small", "obeya-says", SAYS_NOW[st]));
     const direct = c.topic && !c.topic.epic && c.topic.n === n;
     const p = el("p", null, (direct ? "" : TICKETS[n][0] + ": ") + SAY[st](n));
     // Ready to merge, with the preview up: the link to try it (A22).

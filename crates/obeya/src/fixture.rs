@@ -161,7 +161,7 @@ fn kind_of(state: &str) -> &'static str {
 
 fn says(kind: &str) -> &'static str {
     match kind {
-        "planning" => "Being planned",
+        "planning" => "Drawing the blueprint",
         "running" => "Being worked on",
         "in_review" => "Waiting for a merge",
         "needs_person" => "Stopped, needs a person",
@@ -228,6 +228,51 @@ const ROLLED_AGO: i64 = 12 * 60_000;
 /// The ticket that moved on to the next release before the patch rolled.
 const MOVED_ON: u64 = 440;
 
+/// The samples of a ticket whose blueprint is drafted and whose question
+/// waits (D16): off, on, or on with the person's reply to the planner sent
+/// long ago and not acted on yet.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Blueprint {
+    #[default]
+    Off,
+    On,
+    Stale,
+}
+
+/// The blueprint sample's ticket: in an epic none of whose tickets is being
+/// worked on, so it is not frozen while its question waits.
+pub const BLUEPRINTED: u64 = 443;
+/// The reply the stale sample sent long ago.
+const STALE_REPLY: &str = "Show nothing for the factory.";
+/// How long ago the stale sample's reply was sent (ms).
+const STALE_AGO: i64 = 40 * 60_000;
+/// How long the sample factory takes to start a turn on a reply.
+const REPLY_TAKEN: Duration = Duration::from_millis(8000);
+
+/// The blueprint question's comment, as tehas writes it, with `ticked` the
+/// box ticked, if any. The prototype's `bpQuestion`.
+pub fn bp_question(ticked: Option<&str>) -> String {
+    let b = |c: &str| if ticked == Some(c) { "x" } else { " " };
+    format!(
+        "Blueprint, turn 1: show who opened each ticket.\n\n1. Show the login of the person who opened the ticket under its title.\n2. Link the login to that person's page on the tracker.\n\nOpen point: should a ticket the factory opened itself show the factory's name, or nothing?\n\n- [{}] {}\n- [{}] {}\n\nTick one box, or reply in a comment.",
+        b(decide::UPDATE_ISSUE),
+        decide::UPDATE_ISSUE,
+        b(decide::END_SESSION),
+        decide::END_SESSION
+    )
+}
+
+/// Where the blueprint sample's question stands: the box ticked, the
+/// person's replies, the press the factory has not acted on yet (its kind,
+/// choice and when, in ms), and when the turn a reply started began (s).
+#[derive(Default)]
+struct Asked {
+    ticked: Option<String>,
+    replies: Vec<String>,
+    pending: Option<(String, Option<String>, i64)>,
+    turn_at: Option<i64>,
+}
+
 /// The samples of a factory whose releases roll forward on their own (D13).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Rolling {
@@ -292,6 +337,8 @@ struct State {
     held: BTreeMap<u64, String>,
     /// The plugin skills the factory serves.
     plugins: Plugins,
+    /// The blueprint sample's question, when that sample is on (D16).
+    asked: Option<Asked>,
 }
 
 /// The plugin skills the sample factory serves (D14): none, the sample
@@ -389,6 +436,7 @@ impl State {
             prepared_at: None,
             held: BTreeMap::from([(HELD.0, HELD.1.to_owned())]),
             plugins: Plugins::None,
+            asked: None,
         }
     }
 
@@ -1002,7 +1050,7 @@ impl State {
                        "text": text, "more": 0, "url": format!("https://example.com/acme/acme-web/issues/{n}#c{k}")})
             }))
             .collect();
-        Some(json!({
+        let mut v = json!({
             "factory": FACTORY, "issue": n, "title": i.title,
             "url": format!("https://example.com/acme/acme-web/issues/{n}"), "you": LOGIN, "managed": true,
             "state": {"kind": kind, "says": says(kind), "tone": tone(kind)},
@@ -1010,8 +1058,66 @@ impl State {
             "waits": null, "question": question, "actions": actions, "chat": [], "logbook": logbook,
             "assistant": {"on": false, "thinking": false},
             "progress": Self::progress(n, i), "text": self.body_of(n, i), "walk": {"may_withdraw": false, "may_change": true},
-            "millwright": self.millwright(n), "preview": Self::preview(n, i),
-        }))
+            "millwright": self.millwright(n), "preview": Self::preview(n, i), "pending": null,
+        });
+        if n == BLUEPRINTED
+            && let Some(a) = &self.asked
+        {
+            Self::blueprinted(&mut v, a, &i.state, now);
+        }
+        Some(v)
+    }
+
+    /// The blueprint sample's ticket as industry shows it (D16): its
+    /// question's unticked boxes, none once one is ticked; Reply to the
+    /// planner while it waits; the question and the person's replies among
+    /// its comments; the press the factory has not acted on yet.
+    fn blueprinted(v: &mut Value, a: &Asked, state: &str, now: i64) {
+        let rule = |k: &str, text: &str, enabled: bool, why: Option<&str>| json!({"kind": k, "text": text, "enabled": enabled, "why": why});
+        let asks = state == "ask";
+        let boxes: Vec<&str> = if asks && a.ticked.is_none() {
+            vec![decide::UPDATE_ISSUE, decide::END_SESSION]
+        } else {
+            vec![]
+        };
+        v["question"] = if asks {
+            json!({"choices": boxes, "why": null})
+        } else {
+            Value::Null
+        };
+        if asks && let Some(list) = v["actions"].as_array_mut() {
+            list.insert(
+                0,
+                rule(
+                    "start",
+                    "Approve",
+                    false,
+                    Some("A question waits for an answer first."),
+                ),
+            );
+            list.push(rule("reply", decide::REPLY, true, None));
+        }
+        if let Some(log) = v["logbook"].as_array_mut() {
+            let url = format!("https://example.com/acme/acme-web/issues/{BLUEPRINTED}");
+            log.push(json!({"id": "q1", "at": now - 2 * 3600, "who": "tehas", "kind": "question",
+                            "text": bp_question(a.ticked.as_deref()), "more": 0, "url": format!("{url}#q1")}));
+            for (k, r) in a.replies.iter().enumerate() {
+                log.push(
+                    json!({"id": format!("r{k}"), "at": now - 60, "who": LOGIN, "kind": "",
+                                "text": r, "more": 0, "url": format!("{url}#r{k}")}),
+                );
+            }
+        }
+        if let Some((kind, choice, at)) = &a.pending {
+            let stale = crate::now_ms() - at >= decide::PENDING_STALE_MS;
+            v["pending"] = json!({"kind": kind, "choice": choice, "by": LOGIN, "at": at / 1000, "stale": stale});
+        }
+        // The turn a reply started began when the factory took it up.
+        if state == "plan"
+            && let Some(at) = a.turn_at
+        {
+            v["progress"]["detail"]["rows"][0][2]["at"] = json!(at);
+        }
     }
 
     fn millwright(&self, n: u64) -> Value {
@@ -1068,7 +1174,8 @@ impl World {
     /// `unplanned`, the factory plans no releases; without `presses`, it is
     /// an industry before the release presses; `rolling` says whether its
     /// releases roll on their own, `now` (ms) being when it is reset;
-    /// `plugins`, the plugin skills it serves.
+    /// `plugins`, the plugin skills it serves; `blueprint`, the sample of a
+    /// drafted blueprint whose question waits (D16).
     pub fn reset(
         &self,
         unplanned: bool,
@@ -1076,6 +1183,7 @@ impl World {
         rolling: Rolling,
         now: i64,
         plugins: Plugins,
+        blueprint: Blueprint,
     ) {
         let g = self.generation.fetch_add(1, Ordering::SeqCst) + 1;
         let mut s = self.lock();
@@ -1092,6 +1200,17 @@ impl World {
             s.prepared_at = Some(now - ROLLED_AGO);
         }
         s.plugins = plugins;
+        if blueprint != Blueprint::Off {
+            if let Some(i) = s.items.get_mut(&BLUEPRINTED) {
+                i.state = "ask".to_owned();
+            }
+            let mut a = Asked::default();
+            if blueprint == Blueprint::Stale {
+                a.replies.push(STALE_REPLY.to_owned());
+                a.pending = Some(("reply".to_owned(), None, now - STALE_AGO));
+            }
+            s.asked = Some(a);
+        }
     }
 
     fn tell(&self, kind: &str, data: Value) {
@@ -1105,13 +1224,23 @@ impl World {
     pub fn set_state(&self, n: u64, state: &str) {
         let changed = {
             let mut s = self.lock();
-            match s.items.get_mut(&n) {
+            let changed = match s.items.get_mut(&n) {
                 Some(i) if i.state != state => {
                     i.state = state.to_owned();
                     true
                 }
                 _ => false,
+            };
+            // The factory acted: the press it took up waits no more, and a
+            // reply's turn begins now.
+            if changed
+                && n == BLUEPRINTED
+                && let Some(a) = s.asked.as_mut()
+            {
+                a.pending = None;
+                a.turn_at = (state == "plan").then(|| crate::now_ms() / 1000);
             }
+            changed
         };
         if changed {
             self.tell("ticket", json!({"issue": n}));
@@ -1138,6 +1267,72 @@ impl World {
                 }
             });
         }
+    }
+
+    /// A press on the blueprint sample's question, as industry makes it
+    /// (D16): an answer ticks its box and posts nothing; a reply posts the
+    /// person's words, and the factory starts a turn on it a little later.
+    /// Either waits as pending until the factory acts, and the same press
+    /// again meanwhile is refused. None when the sample is off.
+    fn blueprint_act(self: &Arc<Self>, kind: &str, body: &Value) -> Option<Result<Reply, Down>> {
+        let now = crate::now_ms();
+        let refuse = |why: &str| Some(reply(409, json!({"error": why})));
+        {
+            let mut s = self.lock();
+            let asks = s.items.get(&BLUEPRINTED).is_some_and(|i| i.state == "ask");
+            let a = s.asked.as_mut()?;
+            if !asks {
+                return refuse(if kind == "reply" {
+                    "No question of the planner waits for a reply."
+                } else {
+                    "The question is answered already."
+                });
+            }
+            let choice = body["choice"].as_str();
+            if let Some((k, c, at)) = &a.pending
+                && now - at < decide::PENDING_STALE_MS
+                && k == kind
+                && (kind != "answer" || c.as_deref() == choice)
+            {
+                return refuse(decide::SENT_ALREADY);
+            }
+            if kind == "answer" {
+                let c = choice.unwrap_or("");
+                if a.ticked.is_some() {
+                    return refuse("The question is answered already.");
+                }
+                if c != decide::UPDATE_ISSUE && c != decide::END_SESSION {
+                    return refuse("That is not one of the question's choices.");
+                }
+                a.ticked = Some(c.to_owned());
+                a.pending = Some(("answer".to_owned(), Some(c.to_owned()), now));
+            } else {
+                let Some(text) = body["text"].as_str().and_then(decide::reply_of) else {
+                    return Some(reply(
+                        400,
+                        json!({"error": "A reply is 1 to 4000 characters."}),
+                    ));
+                };
+                a.replies.push(text);
+                a.pending = Some(("reply".to_owned(), None, now));
+            }
+        }
+        if kind == "reply" {
+            let g = self.lock().generation;
+            let world = Arc::clone(self);
+            tokio::spawn(async move {
+                tokio::time::sleep(REPLY_TAKEN).await;
+                if world.lock().generation == g {
+                    world.set_state(BLUEPRINTED, "plan");
+                }
+            });
+        }
+        self.tell("ticket", json!({"issue": BLUEPRINTED}));
+        let mut v = self.lock().view(BLUEPRINTED).unwrap_or_else(|| json!({}));
+        if kind == "reply" {
+            v["said"] = json!("Your reply is sent to the planner. It reads it on its next turn.");
+        }
+        Some(reply(200, v))
     }
 
     fn later(self: &Arc<Self>, n: u64, state: &'static str) {
@@ -1424,6 +1619,18 @@ impl FixtureIndustry {
                     return reply(404, json!({"error": "There is nothing here by that name."}));
                 };
                 let kind = body["kind"].as_str().unwrap_or("");
+                if n == BLUEPRINTED
+                    && matches!(kind, "answer" | "reply")
+                    && let Some(r) = w.blueprint_act(kind, &body)
+                {
+                    return r;
+                }
+                if kind == "reply" {
+                    return reply(
+                        409,
+                        json!({"error": "No question of the planner waits for a reply."}),
+                    );
+                }
                 let next = match (kind, state.as_str()) {
                     ("retry", "stop") => Some("build"),
                     ("start", "approve") => Some("queue"),
@@ -1904,6 +2111,15 @@ impl FixtureModel {
                     Some((m["tool_call_id"].as_str().unwrap_or("").to_owned(), v))
                 })
                 .collect();
+            // A press refused as sent already: what was sent, and that the
+            // factory acts on it at its next look (D16).
+            if let Some(say) = results
+                .iter()
+                .find(|(id, v)| id == "fx-propose_press" && v["error"].is_string())
+                .and_then(|(_, v)| v["say"].as_str())
+            {
+                return done(say.to_owned(), vec![]);
+            }
             let refused = results.iter().find_map(|(id, v)| {
                 (matches!(
                     id.as_str(),
@@ -2045,6 +2261,57 @@ impl FixtureModel {
                     );
                 }
                 return done(String::new(), vec![call("keep_for_later", json!({}))]);
+            }
+            // The blueprint sample's rules (D16), as the prototype's, while
+            // the session is open: put into the ticket, the drafted blueprint
+            // is filed by its answer; the session is ended by its own; and a
+            // point settled goes to the planner in the person's words, since
+            // the text is not read again until the session ends.
+            if system.contains("A blueprint session is open.") {
+                let low = u.to_lowercase();
+                let draft = system.contains("\"drafted\":");
+                if draft
+                    && (low.contains("into the ticket") || low.contains("to the ticket"))
+                    && (low.contains("plan") || low.contains("blueprint"))
+                {
+                    return done(
+                        format!(
+                            "The drafted blueprint for #{n} is the factory's newest comment on it. Press {} to make it the ticket's text.",
+                            decide::UPDATE_ISSUE
+                        ),
+                        vec![call(
+                            "propose_press",
+                            json!({"number": n, "kind": "answer", "choice": decide::UPDATE_ISSUE}),
+                        )],
+                    );
+                }
+                if low.contains("end") && low.contains("session") {
+                    return done(
+                        format!(
+                            "Press {} to end the blueprint's session. No new turn runs for it.",
+                            decide::END_SESSION
+                        ),
+                        vec![call(
+                            "propose_press",
+                            json!({"number": n, "kind": "answer", "choice": decide::END_SESSION}),
+                        )],
+                    );
+                }
+                if u.split(|c: char| !c.is_alphanumeric())
+                    .any(|w| w.eq_ignore_ascii_case("should"))
+                    && let Some(point) = decide::point_of(u)
+                {
+                    return done(
+                        String::new(),
+                        vec![
+                            call("propose_text", json!({"number": n, "point": point})),
+                            call(
+                                "propose_press",
+                                json!({"number": n, "kind": "reply", "words": u.trim()}),
+                            ),
+                        ],
+                    );
+                }
             }
             // A sample rule of the plugin's sample: "Hold it: why" asks for a
             // hold with that reason, which a shaped turn does not offer.

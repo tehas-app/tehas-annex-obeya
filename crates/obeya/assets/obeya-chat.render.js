@@ -73,7 +73,7 @@ export const mount = viewOn((props, ctx, host) => {
   /** The ticket's progress, with a frozen ticket's band and the millwright's ask. @param {any} p */
   const progress = (p) => !p ? null : [
     html`<div class="obeya-progress-in obeya-compact">${line(p.stages)}<button class="obeya-progress-more" type="button" onClick=${press(() => emit("view-ticket"))}>Details</button></div>`,
-    html`<div class="obeya-t-actions" hidden=${!p.frozen && !p.ask}>${p.frozen ? frozen(p.n, p.frozen, "here") : null}${p.ask ? [
+    html`<div class="obeya-t-actions" hidden=${!p.frozen && !p.ask && !p.stale}>${p.frozen ? frozen(p.n, p.frozen, "here") : null}${p.stale ? html`<p class="obeya-pending">${p.stale}</p>` : null}${p.ask ? [
       html`<p class="obeya-ask">${"The millwright asks: " + p.ask.question}</p>`,
       p.ask.options.map((/** @type {any} */ o) => html`<button class="obeya-btn" type="button" aria-busy=${o.busy ? "true" : null} disabled=${o.busy || o.off} title=${o.off ? DOWN : null}
         onClick=${pressing(() => emit("answer", { n: p.n, text: o.text }))}>${o.text}</button>`),
@@ -98,7 +98,7 @@ export const mount = viewOn((props, ctx, host) => {
   const pressRow = (x) => {
     if (!x) return null;
     /** One of industry's presses; Hold asks why in a dialog of its own. @param {any} a */
-    const act = (a) => btn("obeya-btn" + (a.primary ? " obeya-primary" : ""), a.label, (a.kind === "hold" ? press : pressing)(() => emit("act", { n: x.n, action: { kind: a.kind } })), { disabled: !a.enabled, busy: a.busy, title: a.why });
+    const act = (a) => btn("obeya-btn" + (a.primary ? " obeya-primary" : ""), a.label, (a.kind === "hold" || a.kind === "reply" ? press : pressing)(() => emit("act", { n: x.n, action: { kind: a.kind } })), { disabled: !a.enabled, busy: a.busy, title: a.why });
     if (x.epic) {
       return [prio(x), x.plan ? btn("obeya-btn", "Ask for a blueprint", pressing(() => emit("plan-epic", { n: x.n })), { disabled: !x.plan.parts.length, busy: x.plan.busy, title: x.plan.why }) : null,
         x.front != null ? btn("obeya-btn", "Move to the front", pressing(() => emit("move", { n: x.n, epic: true, to: x.release, at: x.front })), { busy: x.moving }) : null,
@@ -112,7 +112,7 @@ export const mount = viewOn((props, ctx, host) => {
       x.release && x.ships ? null : x.release ? release(x, "Release of #" + x.n) : null,
       x.tryIt ? html`<button class="obeya-btn obeya-try" type="button" onClick=${press(() => { import("./obeya-preview.js").then((m) => m.openPreview(x.tryIt.url, x.n)); })}>Open preview</button>` : null,
       x.pr ? out(x.pr, "obeya-btn", "Open the pull request") : null,
-      (x.question || []).map((/** @type {any} */ q) => btn("obeya-btn obeya-primary", q.label, pressing(() => emit("act", { n: x.n, action: { kind: "answer", choice: q.label } })), { disabled: !!q.why, busy: q.busy, title: q.why })),
+      (x.question || []).map((/** @type {any} */ q) => btn("obeya-btn obeya-primary", q.label, pressing(() => emit("act", { n: x.n, action: { kind: "answer", choice: q.choice } })), { disabled: q.sent || !!q.why, busy: q.busy, title: q.why })),
       rest(x.actions).map(act),
     ];
   };
@@ -136,7 +136,7 @@ export const mount = viewOn((props, ctx, host) => {
       }}>${v.try.host}</a>`));
     }
     return html`<div class="obeya-turn" data-obeya-seq=${v.seq}><div class="obeya-say obeya-bot">${face("obeya-face")}<div class=${"obeya-msg" + (v.failed ? " obeya-failed" : "")}>${v.status
-      ? html`<span class=${"obeya-change " + v.status.cls}><span class="obeya-dot"></span><s>${v.status.from}</s>${"→ " + v.status.to}</span>` : null}${text}${v.adds
+      ? html`<span class=${"obeya-change " + v.status.cls}><span class="obeya-dot"></span><s>${v.status.from}</s>${"→ " + v.status.to}${v.status.says ? html`<small class="obeya-says">${v.status.says}</small>` : null}</span>` : null}${text}${v.adds
       ? html`<div class="obeya-md obeya-adds">${v.adds.shaped ? html`<p class="obeya-shaped">${v.adds.shaped}</p>` : null}<p>${"Adds to #" + v.adds.n + "'s text, under “Agreed in the chat”:"}</p><blockquote>${v.adds.point}</blockquote></div>` : null}${v.edit ? () => {
         const d = edits();
         if (d) return d.edit(v.edit, emit);

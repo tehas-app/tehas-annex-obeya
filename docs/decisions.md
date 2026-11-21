@@ -973,6 +973,54 @@ as not found, and the dialog says the ticket is not open here.
   The fixture serves the sample plugin "Spec interview" for the oracle's
   `plugin` sample, and a 503 when its plugins cannot be read.
 
+- D16. A blueprint's question is answered by a tick, a reply goes to the
+  planner in the person's own words, and a press waits as pending until
+  the factory acts. From tehas-obeya#33 and industry's #1526, 2026-11-21.
+  Industry's answer press now ticks the box in the factory's newest plan
+  question, as the person, and posts no comment, so "End this planning
+  session" ends the session with no new turn. The view's choices are the
+  unticked boxes, none once one counts. A press the factory acts on later
+  is kept as `pending` (its kind, an answer's choice, who and when, and
+  `stale` after 30 minutes) until the factory moves the ticket. Obeya:
+  - While a press is pending, its own button reads "Sent, waiting for the
+    factory" and is off, under the box and in the ticket view; a ticked box
+    keeps its button so. The chat says once, in a quiet line, what was sent
+    and that the factory acts on it at its next look. A stale press is on
+    again, and a line says plainly that the factory has not acted on it yet.
+    A repeat meanwhile is refused in industry's words: "That is sent
+    already. The factory acts on it at its next look."
+  - "Reply to the planner" opens a small form, 1 to 4000 characters, and
+    sends the person's words as a reply. The helper offers it only with the
+    person's own words, found as they wrote them in this chat, labelled
+    "Reply to the planner: <their words>", and only when they asked to
+    answer an open point in words. Nothing is sent until pressed.
+  - The helper is told of a pending press and never offers it again while
+    it waits. When a drafted blueprint waits (the choices hold "Update this
+    issue"), it is given the factory's newest question as the draft, and
+    asked to put it into the ticket it offers that answer; it never says the
+    plan is not written.
+  - While a blueprint session is open (its blueprint drawn, or its question
+    waiting), "Add to the ticket" and "Change the ticket" are not offered,
+    and the routes refuse them: the planner does not read the text again
+    until the session ends. The helper offers Reply to the planner instead,
+    and says a change to the text reaches only a later refine or build.
+  - When the person's own press started the turn running now (their reply,
+    or an answer other than the end, just before the turn began), the
+    helper says "Your answer started a new turn of the blueprint; it ends
+    when that turn ends", and never puts it on the factory's maintainer.
+  - The helper's words name the press "Ask for a blueprint", never "Ask for
+    a plan". A status line names each state as Obeya does ("Waits on you"
+    for a question) and adds the factory's own words for where it stands.
+    A ticket's view is frozen by its own fresh state, so a label taken off
+    by hand thaws it at once, and the band that says a change is answered
+    when the work is done goes with it.
+  The prototype shows it in `?sample=blueprint`, #443 with its drafted
+  blueprint and tehas's two boxes, and `?sample=blueprint-stale`, with a
+  reply sent long ago; the fixture plays both (`/fixture/reset` with
+  `{"blueprint": "on"}` or `{"blueprint": "stale"}`), and starts a turn a
+  few seconds after a reply. Industry's samples for the new presses are
+  inlined in the tests: copying them in would bring other changes too.
+
 ## Open, for the owner
 
 Found while building; each needs the owner's word. The handover gives a

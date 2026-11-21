@@ -7,6 +7,7 @@ mod api;
 mod chat;
 
 pub(crate) use api::make_chat_as as make_chat_for_seed;
+pub(crate) use chat::newest_press;
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::convert::Infallible;
@@ -461,12 +462,18 @@ impl App {
                     Some("down") => fixture::Plugins::Down,
                     _ => fixture::Plugins::None,
                 };
+                let blueprint = match b["blueprint"].as_str() {
+                    Some("on") => fixture::Blueprint::On,
+                    Some("stale") => fixture::Blueprint::Stale,
+                    _ => fixture::Blueprint::Off,
+                };
                 self.reset(
                     b["releases"] == "none",
                     b["person"] == "first-sign-in",
                     b["presses"] != "none",
                     rolling,
                     plugins,
+                    blueprint,
                 )
                 .await;
                 ok(&json!({"reset": true}))
@@ -565,9 +572,10 @@ impl App {
         presses: bool,
         rolling: fixture::Rolling,
         plugins: fixture::Plugins,
+        blueprint: fixture::Blueprint,
     ) {
         if let Some(world) = &self.fixture {
-            world.reset(unplanned, presses, rolling, self.now(), plugins);
+            world.reset(unplanned, presses, rolling, self.now(), plugins, blueprint);
             self.forget();
             let _ = fixture::seed(self, first);
         }
