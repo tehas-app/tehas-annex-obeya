@@ -289,6 +289,30 @@ pub fn places() -> obeya::decide::Places {
     obeya::decide::Places::from_releases(&releases())
 }
 
+/// Industry as every test starts it: a sign-in, alice's standing in acme
+/// and beta, and acme's tickets and releases ([`TICKETS`], [`RELEASES`]).
+pub fn signed_in_industry() -> Arc<FakeIndustry> {
+    let industry = Arc::new(FakeIndustry::default());
+    industry.set(
+        Method::POST,
+        "/obeya/take",
+        200,
+        json!({"session": "frame-alice"}),
+    );
+    industry.set(Method::GET, "/obeya/who", 200, json!({"login": "Alice"}));
+    for f in ["acme", "beta"] {
+        industry.set(
+            Method::GET,
+            &format!("/obeya/who?factory={f}"),
+            200,
+            json!({"login": "alice", "can_read": true, "can_file": true, "visibility": "private", "allowed": true}),
+        );
+    }
+    industry.set(Method::GET, "/obeya/f/acme/tickets", 200, tickets());
+    industry.set(Method::GET, "/obeya/f/acme/releases", 200, releases());
+    industry
+}
+
 impl World {
     pub fn new() -> World {
         World::with_site(site())
@@ -298,7 +322,7 @@ impl World {
     pub fn with_site(site: Site) -> World {
         let dir = TestDir::new();
         let stores = Arc::new(Stores::open(&dir.path().join("state")).unwrap());
-        let industry = Arc::new(FakeIndustry::default());
+        let industry = signed_in_industry();
         let model = Arc::new(Script::default());
         let clock = Arc::new(AtomicI64::new(NOW));
         let c = Arc::clone(&clock);
@@ -312,23 +336,6 @@ impl World {
             Some(obeya::Secret::new(KEY)),
         )
         .with_clock(move || c.load(Ordering::SeqCst));
-        industry.set(
-            Method::POST,
-            "/obeya/take",
-            200,
-            json!({"session": "frame-alice"}),
-        );
-        industry.set(Method::GET, "/obeya/who", 200, json!({"login": "Alice"}));
-        for f in ["acme", "beta"] {
-            industry.set(
-                Method::GET,
-                &format!("/obeya/who?factory={f}"),
-                200,
-                json!({"login": "alice", "can_read": true, "can_file": true, "visibility": "private", "allowed": true}),
-            );
-        }
-        industry.set(Method::GET, "/obeya/f/acme/tickets", 200, tickets());
-        industry.set(Method::GET, "/obeya/f/acme/releases", 200, releases());
         World {
             app: Arc::new(app),
             industry,
