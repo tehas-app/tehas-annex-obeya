@@ -5062,7 +5062,7 @@ function closeRoom(r) {
   if (r === current) { refreshThinking(); drawTopic(); }
   drawRooms();
 }
-const STOP = '<svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5.8" stroke="currentColor" stroke-width="1.4" fill="none"/><rect x="5.9" y="5.9" width="4.2" height="4.2" rx=".6" fill="currentColor"/></svg>';
+const CLOSE_ROOM = '<svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5.8" stroke="currentColor" stroke-width="1.4" fill="none"/><rect x="5.9" y="5.9" width="4.2" height="4.2" rx=".6" fill="currentColor"/></svg>';
 function drawRoomTopic(t, what, c) {
   what.append(el("span", "obeya-tag obeya-k-room", "Room"), el("b", null, c.title), el("small", null, (c.closed ? "Closed. " : "") + "Opened by @" + c.by));
   t.append(what);
@@ -5078,7 +5078,7 @@ function drawRoomTopic(t, what, c) {
   t.append(who);
   if (!c.closed) {
     const x = el("button", "obeya-act obeya-danger"); x.type = "button";
-    x.innerHTML = STOP; x.append(el("span", "obeya-al", "Close the room")); x.setAttribute("aria-label", "Close the room"); x.title = "Close the room";
+    x.innerHTML = CLOSE_ROOM; x.append(el("span", "obeya-al", "Close the room")); x.setAttribute("aria-label", "Close the room"); x.title = "Close the room";
     x.addEventListener("click", () => askFirst("Close this room?", "Its helpers stop talking. The room stays readable for everyone.", "Close the room", () => { confirmDlg.close(); closeRoom(c); }));
     t.append(x);
   }
