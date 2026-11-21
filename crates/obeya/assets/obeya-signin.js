@@ -100,7 +100,10 @@ export function card(P, text) {
   });
   // The server's sentence may already say the chats are kept.
   const head = (text || "Sign in to carry on.").replace(/\s*Your chats are kept\.\s*$/, "") || "Sign in to carry on.";
-  inner.append(face("obeya-hello-face"), el("h1", null, head), el("p", null, "Your chats are kept."), go, msg);
+  // The tehas wordmark the page's head carries, above the card.
+  const mark = P.d.querySelector(".obeya-wordmark"), brand = mark ? /** @type {Element} */ (mark.cloneNode(true)) : null;
+  if (brand) brand.classList.add("obeya-signed-out-mark");
+  inner.append(...(brand ? [brand] : []), face("obeya-hello-face"), el("h1", null, head), el("p", null, "Your chats are kept."), go, msg);
   box.append(inner);
   P.body.append(box);
   go.focus();

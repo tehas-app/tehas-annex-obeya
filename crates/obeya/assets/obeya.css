@@ -395,6 +395,7 @@
   .obeya-signed-out { position: fixed; inset: 0; z-index: 30; display: grid; place-items: center; padding: 24px; background: var(--field) }
   .obeya-signed-out > div { display: grid; gap: 14px; justify-items: start; max-width: 420px }
   .obeya-signed-out h1 { font-size: 32px; letter-spacing: -0.05em }
+  .obeya-signed-out .obeya-signed-out-mark { display: block; height: 34px; width: auto; margin-bottom: 18px }
   .obeya-signed-out p { color: var(--text-quiet) }
   .obeya-epic-id { display: inline-flex; align-items: center; gap: 4px; width: auto !important; padding: 0 7px 0 5px; border-radius: 99px; background: var(--stage-build-soft); color: var(--stage-build) !important; font-weight: 600 }
   .obeya-epic-id svg { flex: none; width: 12px; height: 12px }

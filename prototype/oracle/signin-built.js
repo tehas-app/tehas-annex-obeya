@@ -156,6 +156,7 @@ try {
   const card = await until(() => signInButton() && d().querySelector(".obeya-signed-out"));
   check("with no session the page asks for a sign-in", !!card && /Sign in to carry on/.test(card.textContent) && /Your chats are kept/.test(card.textContent) && !!signInButton());
   check("it says that its chats are kept once", !!card && card.textContent.split("Your chats are kept").length === 2);
+  check("the sign-in card carries the tehas wordmark", !!card && !!card.querySelector(".obeya-signed-out-mark.obeya-wordmark"));
   check("the page keeps its address", dom.window.location.pathname === "/f/acme-web/t/431");
 
   signInButton().click();
