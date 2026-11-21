@@ -4668,6 +4668,8 @@ function signOut() {
   document.body.append(wait);
   setTimeout(() => { wait.remove(); signedOut(); }, LAG.mid);
 }
+// #signed-out opens the page on the signed-out card, to look at it.
+if (location.hash === "#signed-out") setTimeout(() => signedOut(), 0);
 function signedOut() {
   // The real page posts to /auth/signout, as the landing page's button does.
   const card = el("div", "obeya-signed-out");
