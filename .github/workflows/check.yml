@@ -76,6 +76,8 @@ jobs:
     # Enforced only when .tehas/coding-standard says v2; skipped at v1,
     # except on pull requests into refactor/coding-standard-v2, the branch
     # that moves the code to v2, where it runs with --force.
+    # Pushes to that branch get no run of their own: everything reaches it
+    # through a pull request, which is checked here first.
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
