@@ -1184,7 +1184,7 @@ pub fn open_choice(lines: &[Line]) -> bool {
     lines
         .iter()
         .rev()
-        .find(|l| l.data["choices"].is_object())
+        .find(|l| l.typed().choices.is_some())
         .is_some_and(Line::open_question)
 }
 

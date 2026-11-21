@@ -19,7 +19,7 @@ use crate::decide;
 use crate::industry::{self, Down};
 use crate::live::ChannelBody;
 use crate::plain;
-use crate::store::{Chat, Claim, Command, Stale};
+use crate::store::{Chat, Claim, Command, File, Filed, LineData, Stale};
 use crate::turn::{self, Mode};
 
 const KEEP_ALIVE: Duration = Duration::from_secs(15);
@@ -775,16 +775,16 @@ async fn say(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Value) -> R {
         return not_here();
     }
     let _ = p.used("message", 1, now);
-    let mut data = json!({});
+    let mut data = LineData::default();
     if !files.is_empty() {
-        data["files"] = json!(files);
+        data.files = Some(files.clone());
     }
     if c.kind == "wizard" && c.title.is_none() && !text.starts_with('/') && text != chat::START {
         let _ = p.set_title(cid, &decide::title_from(&text));
     } else if c.kind == "wizard" && c.title.is_none() && text == chat::START {
         let _ = p.set_title(cid, "New ticket");
     }
-    let line = match app.append(&who.login, f, cid, "person", &text, data) {
+    let line = match app.append(&who.login, f, cid, "person", &text, data.value()) {
         Ok(l) => l,
         Err(_) => return store_failed(),
     };
@@ -805,7 +805,7 @@ async fn say(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Value) -> R {
                 &cid2,
                 "helper",
                 &format!("Received {what}. They stay in this chat."),
-                json!({}),
+                LineData::default().value(),
             );
             false
         });
@@ -878,17 +878,17 @@ async fn press_line(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Value)
     let Ok(Some(line)) = p.line(cid, seq) else {
         return not_here();
     };
-    let press = &line.data["press"];
-    let (Some(n), true) = (press["n"].as_u64(), press["action"].is_object()) else {
+    let Some(press) = line.typed().press else {
         return error(StatusCode::CONFLICT, "There is no press in that line.");
     };
+    let n = press.n;
     match p.bump(cid, version) {
         Ok(Ok(_)) => {}
         Ok(Err(Stale::Changed(v))) => return stale(v),
         Ok(Err(Stale::Gone)) => return not_here(),
         Err(_) => return store_failed(),
     }
-    match chat::press(app, who, f, n, &press["action"], Some(cid)).await {
+    match chat::press(app, who, f, n, &json!(press.action), Some(cid)).await {
         Ok((said, _)) => {
             let version = p.chat(f, cid).ok().flatten().map_or(version, |c| c.version);
             ok(&json!({"version": version, "said": said}))
@@ -903,7 +903,7 @@ fn draft_line(p: &crate::store::Person, cid: &str) -> Option<crate::store::Line>
         .ok()?
         .into_iter()
         .rev()
-        .find(|l| l.data["draft"].is_object())
+        .find(|l| l.typed().draft.is_some())
 }
 
 fn draft(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Value) -> R {
@@ -914,7 +914,7 @@ fn draft(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Value) -> R {
         Ok(v) => v,
         Err(r) => return r,
     };
-    let Some(mut d) = c.draft.clone().filter(|d| d["filed"].is_null()) else {
+    let Some(mut d) = c.draft_typed().filter(|d| d.filed.is_none()) else {
         return error(
             StatusCode::CONFLICT,
             "There is no draft to change in this chat.",
@@ -926,22 +926,24 @@ fn draft(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Value) -> R {
         Ok(Err(Stale::Gone)) => return not_here(),
         Err(_) => return store_failed(),
     }
-    let has_subs = d["subs"].as_array().is_some_and(|s| !s.is_empty());
+    let has_subs = !d.subs.is_empty();
     if let Some(split) = body["split"].as_bool() {
-        d["split"] = json!(split && has_subs);
+        d.split = split && has_subs;
     }
-    if let (Some(flags), Some(subs)) = (body["subs"].as_array(), d["subs"].as_array_mut()) {
-        for (s, on) in subs.iter_mut().zip(flags) {
+    if let Some(flags) = body["subs"].as_array() {
+        for (s, on) in d.subs.iter_mut().zip(flags) {
             if let Some(on) = on.as_bool() {
-                s["on"] = json!(on);
+                s.on = on;
             }
         }
     }
-    if p.set_draft(cid, Some(&d)).is_err() {
+    if p.set_draft(cid, Some(&json!(d))).is_err() {
         return store_failed();
     }
     if let Some(mut l) = draft_line(&p, cid) {
-        l.data["draft"] = d.clone();
+        let mut data = l.typed();
+        data.draft = Some(d.clone());
+        l.data = data.value();
         app.update_line(&who.login, f, cid, &l);
     }
     let version = p.chat(f, cid).ok().flatten().map_or(version, |c| c.version);
@@ -969,7 +971,7 @@ async fn file(
             "You cannot file tickets for this factory.",
         );
     }
-    let Some(d) = c.draft.clone().filter(|d| d["filed"].is_null()) else {
+    let Some(d) = c.draft_typed().filter(|d| d.filed.is_none()) else {
         return error(
             StatusCode::CONFLICT,
             "There is nothing to file in this chat.",
@@ -982,21 +984,18 @@ async fn file(
     if !app.filing_start(&key) {
         return error(StatusCode::CONFLICT, "This draft is being filed.");
     }
-    let split = d["split"] == json!(true);
-    let subs: Vec<Value> = if split {
-        d["subs"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter(|s| s["on"] != json!(false))
-            .map(|s| json!({"title": s["title"], "body": s["body"]}))
+    let subs: Vec<Value> = if d.split {
+        d.subs
+            .iter()
+            .filter(|s| s.on)
+            .map(|s| json!({"title": s.title, "body": s.body}))
             .collect()
     } else {
         Vec::new()
     };
     let request = json!({
         "draft": format!("o{}{}", &crate::store::key_of(&who.login)[..8], cid),
-        "kind": d["kind"], "title": d["title"], "body": d["body"], "epic": d["epic"], "subs": subs,
+        "kind": d.kind, "title": d.title, "body": d.body, "epic": d.epic, "subs": subs,
     });
     let task = {
         let app = Arc::clone(app);
@@ -1034,15 +1033,20 @@ async fn file(
         epic: filed.epic,
     };
     let mut d = d;
-    d["filed"] = json!({"number": n, "subs": sub_ns});
-    let _ = p.set_draft(cid, Some(&d));
+    d.filed = Some(Filed {
+        number: n,
+        subs: sub_ns.clone(),
+    });
+    let _ = p.set_draft(cid, Some(&json!(d)));
     let _ = p.set_filed(cid, n);
     let _ = app.stores.watch(&who.login, f, n, cid);
     for s in &sub_ns {
         let _ = app.stores.watch(&who.login, f, *s, cid);
     }
     if let Some(mut l) = draft_line(&p, cid) {
-        l.data["draft"] = d.clone();
+        let mut data = l.typed();
+        data.draft = Some(d);
+        l.data = data.value();
         app.update_line(&who.login, f, cid, &l);
     }
     let _ = app.append(
@@ -1051,7 +1055,7 @@ async fn file(
         cid,
         "note",
         &filing.note(&who.login),
-        json!({}),
+        LineData::default().value(),
     );
     let refresh = {
         let app2 = Arc::clone(app);
@@ -1076,7 +1080,7 @@ fn keep(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Value) -> R {
         Ok(v) => v,
         Err(r) => return r,
     };
-    if c.draft.as_ref().is_none_or(|d| !d["filed"].is_null()) {
+    if c.draft_typed().is_none_or(|d| d.filed.is_some()) {
         return error(
             StatusCode::CONFLICT,
             "There is no draft to keep in this chat.",
@@ -1092,7 +1096,7 @@ fn keep(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Value) -> R {
         cid,
         "note",
         "Kept as a draft. It is under Chats when you come back.",
-        json!({}),
+        LineData::default().value(),
     );
     let version = p.chat(f, cid).ok().flatten().map_or(version, |c| c.version);
     ok(&json!({"version": version}))
@@ -1178,7 +1182,12 @@ fn upload(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Value) -> R {
     }
     json_reply(
         StatusCode::CREATED,
-        &json!({"file": {"id": id, "name": name, "kind": kind, "size": bytes.len()}}),
+        &json!({"file": File {
+            id,
+            name: name.to_owned(),
+            kind: kind.to_owned(),
+            size: u64::try_from(bytes.len()).unwrap_or(u64::MAX),
+        }}),
     )
 }
 
@@ -1193,7 +1202,7 @@ fn as_comment(login: &str, c: &Chat, lines: &[crate::store::Line]) -> String {
                 _ => return None,
             };
             // D14: on the ticket a shaped answer's links would be live.
-            if l.data["shaped"].is_array() {
+            if l.typed().shaped.is_some() {
                 return Some((who, decide::SHAPED_STAYS.to_owned()));
             }
             Some((who, l.text.clone()))
@@ -1290,7 +1299,7 @@ async fn comment(app: &Arc<App>, who: &Who, f: &str, n: u64, body: &Value) -> R 
                     &c.cid,
                     "note",
                     &format!("@{} posted a comment on #{n}", who.login),
-                    json!({}),
+                    LineData::default().value(),
                 );
             }
             app.hub.to_factory(f, json!({"kind": "ticket", "n": n}));

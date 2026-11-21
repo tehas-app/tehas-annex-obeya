@@ -1650,7 +1650,7 @@ impl Person {
     }
 
     /// Files of one chat by id, as a line lists them.
-    pub fn files(&self, cid: &str, ids: &[String]) -> Result<Vec<Value>, String> {
+    pub fn files(&self, cid: &str, ids: &[String]) -> Result<Vec<File>, String> {
         let mut out = Vec::new();
         for id in ids {
             let row = self.with(|db| {
@@ -1658,10 +1658,12 @@ impl Person {
                     "SELECT id, name, kind, size FROM files WHERE cid = ?1 AND id = ?2",
                     params![cid, id],
                     |r| {
-                        Ok(
-                            json!({"id": r.get::<_, String>(0)?, "name": r.get::<_, String>(1)?,
-                                  "kind": r.get::<_, String>(2)?, "size": r.get::<_, i64>(3)?}),
-                        )
+                        Ok(File {
+                            id: r.get(0)?,
+                            name: r.get(1)?,
+                            kind: r.get(2)?,
+                            size: u64::try_from(r.get::<_, i64>(3)?).unwrap_or(0),
+                        })
                     },
                 )
                 .optional()
