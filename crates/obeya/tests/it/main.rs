@@ -3,8 +3,10 @@
 
 mod common;
 
+mod blueprint;
 mod bridge;
 mod config;
+mod debug;
 mod decide;
 mod fixture;
 mod frozen;

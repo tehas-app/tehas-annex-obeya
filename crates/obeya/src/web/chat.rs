@@ -8,6 +8,7 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 use std::time::Duration;
 
+use http_body_util::BodyExt as _;
 use hyper::{Response, StatusCode};
 use serde_json::{Value, json};
 
@@ -53,6 +54,21 @@ fn helper(
 
 fn note(app: &App, login: &str, factory: &str, cid: &str, text: &str) {
     let _ = app.append(login, factory, cid, "note", text, json!({}));
+}
+
+/// The press a note in a chat records, newest first among `lines`, on
+/// ticket `n`: its kind, an answer's choice and when (ms).
+pub(crate) fn newest_press(lines: &[Line], n: u64) -> Option<(String, Option<String>, i64)> {
+    lines.iter().rev().find_map(|l| {
+        let p = &l.data["pressed"];
+        (l.who == "note" && p["n"] == json!(n)).then(|| {
+            (
+                p["kind"].as_str().unwrap_or("").to_owned(),
+                p["choice"].as_str().map(str::to_owned),
+                p["at"].as_i64().unwrap_or(0),
+            )
+        })
+    })
 }
 
 /// The helper's last line asks the person something they answer by typing.
@@ -487,11 +503,9 @@ pub(super) fn with_stage(app: &App, factory: &str, n: u64, view: &Value) -> Valu
     }
     if v.is_object() {
         v["stage"] = json!(decide::stage(&kind));
-        let frozen = app
-            .ticket(factory, n)
-            .map_or(decide::own_frozen(&kind), |t| {
-                t.frozen || decide::own_frozen(&kind)
-            });
+        let listed = app.ticket(factory, n);
+        let frozen =
+            decide::frozen_now(&kind, listed.as_ref().map(|t| (t.frozen, t.kind.as_str())));
         v["frozen"] = json!(frozen);
     }
     v
@@ -508,10 +522,66 @@ pub(super) async fn press(
     act: &Value,
     here: Option<&str>,
 ) -> Result<(String, Value), Response<Out>> {
+    let r = press_sent(app, who, factory, n, act, here).await;
+    if !app.experimental() {
+        return r;
+    }
+    // The press as sent and what came of it, for the debug output (D17).
+    let (answer, back) = match r {
+        Ok(ok) => (json!({"answer": "accepted"}), Ok(ok)),
+        Err(refused) => {
+            let (parts, body) = refused.into_parts();
+            let bytes = body
+                .collect()
+                .await
+                .map(|b| b.to_bytes())
+                .unwrap_or_default();
+            let said = serde_json::from_slice::<Value>(&bytes).unwrap_or_default();
+            (
+                json!({"answer": format!("refused ({})", parts.status.as_u16()), "refused": said["error"]}),
+                Err(Response::from_parts(parts, super::body(bytes))),
+            )
+        }
+    };
+    if let Ok(p) = app.stores.person(&who.login) {
+        let about = p.chat_about(factory, n).ok().flatten().map(|c| c.cid);
+        if let Some(cid) = here.map(str::to_owned).or(about) {
+            let mut data = json!({"n": n, "press": act});
+            if let (Some(d), Value::Object(a)) = (data.as_object_mut(), answer) {
+                d.extend(a);
+            }
+            let _ = p.record(&cid, app.now(), "sent", &data);
+        }
+    }
+    back
+}
+
+async fn press_sent(
+    app: &Arc<App>,
+    who: &Who,
+    factory: &str,
+    n: u64,
+    act: &Value,
+    here: Option<&str>,
+) -> Result<(String, Value), Response<Out>> {
     let kind = act["kind"].as_str().unwrap_or("").to_owned();
     if !decide::PRESS_KINDS.contains(&kind.as_str()) {
         return Err(error(StatusCode::BAD_REQUEST, "That is not a press."));
     }
+    // A reply carries the person's words, and only them; any other press
+    // goes as it came.
+    let mut act = act.clone();
+    if kind == "reply" {
+        let Some(text) = act["text"].as_str().and_then(decide::reply_of) else {
+            return Err(error(
+                StatusCode::BAD_REQUEST,
+                "A reply to the planner is 1 to 4000 characters.",
+            ));
+        };
+        act = json!({"kind": "reply", "text": text});
+    }
+    let act = &act;
+    let choice = act["choice"].as_str().map(str::to_owned);
     if let Some(t) = app.ticket(factory, n)
         && t.frozen
         && decide::frozen_refuses(&kind)
@@ -530,12 +600,22 @@ pub(super) async fn press(
     if crate::answers::read::<crate::answers::View>(&answer.body).is_none() {
         return Err(error(StatusCode::BAD_GATEWAY, super::DOWN));
     }
-    let said = format!(
-        "@{} pressed {} on #{n}",
-        who.login,
-        decide::press_words(&kind)
-    );
-    pressed(app, who, factory, n, &said, here);
+    let said = match (kind.as_str(), choice.as_deref()) {
+        ("answer", Some(c)) => format!("@{} answered {c} on #{n}", who.login),
+        ("reply", _) => format!("@{} replied to the planner on #{n}", who.login),
+        _ => format!(
+            "@{} pressed {} on #{n}",
+            who.login,
+            decide::press_words(&kind)
+        ),
+    };
+    // The press waits for the factory's next look: said once, quietly (D16).
+    let waits = crate::answers::read::<crate::answers::View>(&answer.body)
+        .and_then(|v| v.pending)
+        .filter(|p| !p.stale && decide::same_press(p, &kind, choice.as_deref()))
+        .map(|_| decide::pending_said(&kind, choice.as_deref()));
+    let data = json!({"pressed": {"n": n, "kind": kind, "choice": choice, "at": app.now()}});
+    pressed(app, who, factory, n, (&said, data, waits), here);
     Ok((said, with_stage(app, factory, n, &answer.body)))
 }
 
@@ -562,7 +642,11 @@ pub(super) async fn close(
         who,
         factory,
         n,
-        &format!("@{} closed #{n} as {words}", who.login),
+        (
+            &format!("@{} closed #{n} as {words}", who.login),
+            json!({}),
+            None,
+        ),
         None,
     );
     let said = theirs.map_or_else(
@@ -620,10 +704,18 @@ async fn act_on(
     Ok(answer)
 }
 
-/// What follows a press industry took: the note `said` in the person's
-/// chat about the ticket and in `here`, the factory's pages told, and the
-/// tickets read again.
-fn pressed(app: &Arc<App>, who: &Who, factory: &str, n: u64, said: &str, here: Option<&str>) {
+/// What follows a press industry took: the note `said`, with its `data`,
+/// in the person's chat about the ticket and in `here`, and the quiet line
+/// of a press that waits for the factory after it (D16); the factory's
+/// pages told, and the tickets read again.
+fn pressed(
+    app: &Arc<App>,
+    who: &Who,
+    factory: &str,
+    n: u64,
+    (said, data, waits): (&str, Value, Option<String>),
+    here: Option<&str>,
+) {
     app.note_press(factory, n);
     if let Ok(p) = app.stores.person(&who.login) {
         let about = p.chat_about(factory, n).ok().flatten().map(|c| c.cid);
@@ -634,7 +726,10 @@ fn pressed(app: &Arc<App>, who: &Who, factory: &str, n: u64, said: &str, here: O
             chats.push(h.to_owned());
         }
         for c in chats {
-            note(app, &who.login, factory, &c, said);
+            let _ = app.append(&who.login, factory, &c, "note", said, data.clone());
+            if let Some(w) = &waits {
+                note(app, &who.login, factory, &c, w);
+            }
         }
     }
     app.hub
@@ -677,6 +772,12 @@ pub(super) async fn add_text(
             StatusCode::CONFLICT,
             &decide::text_frozen(n, &t.kind),
         ));
+    }
+    // The planner does not read the text again during its session (D16).
+    if let Some(t) = app.ticket(factory, n)
+        && decide::blueprint_open(&t.kind)
+    {
+        return Err(error(StatusCode::CONFLICT, &decide::session_text(n)));
     }
     let task = {
         let app = Arc::clone(app);
@@ -770,6 +871,12 @@ async fn change_text(
             StatusCode::CONFLICT,
             &decide::text_frozen(n, &t.kind),
         ));
+    }
+    // The planner does not read the text again during its session (D16).
+    if let Some(t) = app.ticket(factory, n)
+        && decide::blueprint_open(&t.kind)
+    {
+        return Err(error(StatusCode::CONFLICT, &decide::session_text(n)));
     }
     let now = crate::industry::get(
         &*app.industry,
@@ -1164,6 +1271,12 @@ pub(super) fn status_change(app: &Arc<App>, factory: &str, n: u64, from: &str, t
     };
     let ticket = app.ticket(factory, n);
     let title = ticket.as_ref().map(|t| t.title.clone()).unwrap_or_default();
+    // The factory's own words for where it stands now, beside Obeya's stage.
+    let says = ticket
+        .as_ref()
+        .filter(|t| t.kind == to)
+        .map(|t| t.says.clone())
+        .filter(|s| !s.trim().is_empty());
     let link = ticket
         .and_then(|t| t.try_it)
         .filter(|_| decide::is_ready(to));
@@ -1177,6 +1290,9 @@ pub(super) fn status_change(app: &Arc<App>, factory: &str, n: u64, from: &str, t
             "n": n, "from": decide::stage(from), "to": decide::stage(to), "by": by,
             "fromName": decide::stage_name(from), "toName": decide::stage_name(to),
         });
+        if let Some(w) = &says {
+            status["says"] = json!(w);
+        }
         if let Some(l) = &link {
             status["try"] = json!(l);
         }

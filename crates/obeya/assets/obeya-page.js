@@ -360,6 +360,8 @@ function start({ window: w, document: d }) {
     "chat:prioritize": (x) => { import("./obeya-prioritize.js").then((m) => m.prioritize(x.n, !!x.epic)); },
     // View session, on a frozen ticket's band (obeya-session.js).
     "session:open": (x) => { import("./obeya-session.js").then((m) => m.openSession(P, x.n)); },
+    // Debug output, among a ticket's presses where the setting is on (D17).
+    "debug:open": (x) => { import("./obeya-debug.js").then((m) => m.openDebug(P, x.n)); },
     // The presses under the box, on the ticket or the epic the chat is about.
     "chat:act": later((m, x) => m.act(P, x.n, x.action)),
     "chat:plan-epic": later((m, x) => m.planEpic(P, x.n)),

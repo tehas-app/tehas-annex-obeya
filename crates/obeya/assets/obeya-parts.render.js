@@ -152,6 +152,10 @@ export const frozen = (n, word, where) =>
   html`<div class="obeya-frozen">${icon(ICON.snow)}<p><b>${"#" + n + " is frozen while " + (word === "epic" ? "its epic is being worked on." : word === "planned" ? "its blueprint is drawn." : "it is being " + word + ".")}</b>${" It cannot be paused or held until the work is done. Ask " + where + " how it is going; a change you ask for is kept and answered when the work is done."}</p>${word === "epic" ? null : html`<button class="obeya-btn obeya-session-btn" type="button"
     onClick=${press(() => document.dispatchEvent(new CustomEvent("obeya-session:open", { detail: { n } })))}>View session</button>`}</div>`;
 
+/** Debug output, the last of a ticket's presses (D17): it opens its dialog. @param {number} n */
+export const debugPress = (n) => html`<button class="obeya-btn obeya-debug-btn" type="button"
+  onClick=${press(() => document.dispatchEvent(new CustomEvent("obeya-debug:open", { detail: { n } })))}>Debug output</button>`;
+
 /**
  * The head every view in the sheet has: a title, a line under it, the
  * close button.

@@ -203,3 +203,42 @@ export function planSaid(n, asked, left, refused) {
   return [asked ? "Asked for a blueprint for " + asked + (asked === 1 ? " ticket" : " tickets") + " of epic #" + n + "." : "No blueprint was asked for on epic #" + n + ".",
     left ? left + "." : "", ...refused.map((r) => "#" + r.n + " was refused: " + r.why)].filter(Boolean).join(" ");
 }
+
+/** A ticket's presses by kind, as their buttons read. @type {Record<string, string>} */
+export const PRESS = { retry: "Try again", start: "Approve", top: "Move to the front", hold: "Hold", release: "Lift the hold", plan: "Ask for a blueprint", refine: "Refine", reply: "Reply to the planner", close: "Close ticket" };
+/** The presses the frozen rule rules out (A13, D5): a hold and its lifting. */
+const FROZEN_OFF = ["hold", "release"];
+/** What a press the factory has not acted on yet reads on its own button (D16). */
+export const SENT = "Sent, waiting for the factory";
+
+/** What a press names when it says what was sent. @param {string} kind @param {string | null} [choice] */
+const sentWhat = (kind, choice) => (kind === "answer" && choice ? "the answer “" + choice + "”" : kind === "reply" ? "your reply to the planner" : PRESS[kind] || "the press");
+
+/**
+ * A ticket's presses from industry's view of it, under the chat's box and in
+ * its view alike: industry's own, by its enabled flag, with a hold and its
+ * lifting off while frozen; the question's boxes; and the press the factory
+ * has not acted on yet (D16), which reads SENT on its own button and is off
+ * until the factory acts. Its box is kept when a tick took it out of the
+ * question. A stale one is on again, and says plainly the factory has not
+ * acted on it yet.
+ * @param {any} v the view @param {number} n @param {boolean} frozen @param {Record<string, boolean>} busy
+ */
+export function ticketPresses(v, n, frozen, busy) {
+  const p = v.pending && typeof v.pending.kind === "string" ? v.pending : null, waits = !!p && !p.stale;
+  // Close (D15) is offered only with the ways industry lists, all known.
+  const actions = (v.actions || []).filter((/** @type {any} */ a) => PRESS[a.kind] && (a.kind !== "close" || closeReasons(a))).map((/** @type {any} */ a) => {
+    const sent = waits && p.kind === a.kind;
+    return { kind: a.kind, label: sent ? SENT : PRESS[a.kind], primary: a.kind === "retry" || a.kind === "start", sent,
+      enabled: !sent && a.enabled !== false && !(frozen && FROZEN_OFF.includes(a.kind)), why: sent ? null : a.why || null, busy: !!busy["act:" + n + ":" + a.kind],
+      reasons: a.kind === "close" ? closeReasons(a) : null };
+  });
+  /** @type {string[]} */
+  const boxes = v.question && v.question.choices ? v.question.choices.slice() : [];
+  if (p && p.kind === "answer" && p.choice && !boxes.includes(p.choice)) boxes.push(p.choice);
+  const question = v.question || boxes.length ? boxes.map((q) => {
+    const sent = waits && p.kind === "answer" && p.choice === q;
+    return { label: sent ? SENT : q, choice: q, sent, busy: !!busy["act:" + n + ":answer:" + q], why: sent ? null : (v.question && v.question.why) || null };
+  }) : null;
+  return { actions, question, stale: p && p.stale ? "The factory has not acted on " + sentWhat(p.kind, p.choice) + " yet. It can be sent again." : null };
+}

@@ -592,6 +592,7 @@ fn site() -> Site {
         landing: LANDING.to_owned(),
         version: "0.36.1".to_owned(),
         attachments: false,
+        experimental: false,
         limits: obeya::config::Limits::default(),
         factories: [(FACTORY.to_owned(), None), ("acme-api".to_owned(), None)]
             .into_iter()

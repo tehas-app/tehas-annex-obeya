@@ -449,6 +449,24 @@ pub struct View {
     pub text: String,
     pub walk: Walk,
     pub millwright: Millwright,
+    /// The press the factory has not acted on yet (D16). An industry before
+    /// pending presses sends none, and one that does not read is none: the
+    /// press is then offered as before, and industry refuses a repeat.
+    #[serde(default, deserialize_with = "lenient")]
+    pub pending: Option<Pending>,
+}
+
+/// A press the factory acts on at its next look, kept by industry until it
+/// has (D16): its kind, an answer's choice, who pressed and when, and
+/// whether it has waited long enough to be pressed again.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct Pending {
+    pub kind: String,
+    #[serde(deserialize_with = "present")]
+    pub choice: Option<String>,
+    pub by: String,
+    pub at: i64,
+    pub stale: bool,
 }
 
 /// The answer to a close (D15), as industry sends it: the ticket's view
@@ -633,4 +651,49 @@ pub struct Skill {
     pub chats: Vec<String>,
     pub text: String,
     pub sha256: String,
+}
+
+/// `GET /obeya/f/<f>/ticket/<n>/debug` (D17): a ticket's flow, verbatim,
+/// oldest first, as industry read it from the tracker, its own records and
+/// the factory API. Each event is `{"at", "who", "kind", ...}`; a kind
+/// Obeya does not know is shown as it came. `unread` names the reads that
+/// failed, `capped` that the oldest were left out.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct Flow {
+    pub api: u64,
+    pub issue: u64,
+    pub events: Vec<FlowEvent>,
+    pub capped: bool,
+    pub unread: Vec<String>,
+}
+
+/// One event of a ticket's flow: when, to the second in UTC, who (none for
+/// the factory), what kind, and the rest as industry gave it.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct FlowEvent {
+    pub at: String,
+    #[serde(deserialize_with = "present")]
+    pub who: Option<String>,
+    pub kind: String,
+    #[serde(flatten)]
+    pub rest: serde_json::Map<String, Value>,
+}
+
+/// `GET /obeya/f/<f>/report`: whether the person may file a debug output in
+/// industry's one repository for it, and whether that is private. What the
+/// person cannot see is private.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct ReportCan {
+    pub can: bool,
+    pub repo: String,
+    pub private: bool,
+}
+
+/// `POST /obeya/f/<f>/report`: the issue filed, as the person.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct Reported {
+    pub url: String,
+    pub number: u64,
+    pub repo: String,
+    pub private: bool,
 }

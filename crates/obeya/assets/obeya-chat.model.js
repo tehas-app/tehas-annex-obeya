@@ -1,7 +1,7 @@
 // The chat's model: its header, the ticket's progress and each line as it
 // is drawn, Markdown already rendered (escaped) by the one renderer. Pure.
 import { render } from "./obeya-markdown.js";
-import { CHANGE, DOWN, closeReasons, closedOf, closedStages, fileLabel, minor, ms, planOf, shapedWith, tryIt } from "./obeya-text.js";
+import { CHANGE, DOWN, closeReasons, closedOf, closedStages, fileLabel, minor, ms, planOf, shapedWith, ticketPresses, tryIt } from "./obeya-text.js";
 import { refs, ticketOf } from "./obeya-store.js";
 import { stages } from "./obeya-progress.js";
 
@@ -25,22 +25,21 @@ function day(at, now) {
 export function progress(s, v) {
   const cur = s.cur, c = cur.chat, n = cur.n || (c && c.kind !== "wizard" ? c.ticket : null), tk = ticketOf(s, n);
   if (!n || !c || c.kind !== "ticket") return null;
-  const own = v && v.issue === n ? v : null;
+  const mine = v && v.issue === n ? v : null;
   // A closed ticket (D15) has left the open list; its stages show with none
   // current, from its view, read or being read.
-  const closed = closedOf(own || (s.view && s.view.issue === n ? s.view : null));
-  if (closed) return { n, stages: closedStages(stages(own, (tk && tk.stage) || "queue")), frozen: null, ask: null };
+  const closed = closedOf(mine || (s.view && s.view.issue === n ? s.view : null));
+  if (closed) return { n, stages: closedStages(stages(mine, (tk && tk.stage) || "queue")), frozen: null, stale: null, ask: null };
   if (!tk) return null;
-  const k = own && own.millwright && own.millwright.ask;
-  return { n: tk.n, stages: stages(own, tk.stage), frozen: tk.frozen ? (tk.stage === "plan" ? "planned" : tk.stage === "build" ? "built" : "epic") : null,
+  const k = mine && mine.millwright && mine.millwright.ask;
+  // The view's own word on frozen, read with its state, before an older row's.
+  const fz = mine && "frozen" in mine ? !!mine.frozen : tk.frozen, stage = (mine && mine.stage) || tk.stage;
+  return { n: tk.n, stages: stages(mine, tk.stage), frozen: fz ? (stage === "plan" ? "planned" : stage === "build" ? "built" : "epic") : null,
+    stale: mine ? ticketPresses(mine, tk.n, fz, s.busy).stale : null,
     // Options only where the comment would count (B10).
     ask: k ? { question: k.question, options: (k.answers ? k.options || [] : []).map((/** @type {string} */ o) => ({ text: o, busy: !!s.busy["answer:" + tk.n], off: !s.readable })) } : null };
 }
 
-/** @type {Record<string, string>} */
-const PRESS = { retry: "Try again", start: "Approve", top: "Move to the front", hold: "Hold", release: "Lift the hold", plan: "Ask for a blueprint", refine: "Refine", close: "Close ticket" };
-/** The presses the frozen rule rules out (A13, D5): a hold and its lifting. Moves stay the person's; the others are industry's call alone, by its own enabled flag. */
-const FROZEN = ["hold", "release"];
 
 /**
  * The presses of what the chat is about, drawn under the box. For a filed
@@ -57,12 +56,13 @@ export function presses(s) {
   const t = ticketOf(s, n), v = s.view && s.view.issue === n ? s.view : null;
   if ((t && t.isEpic) || (c && (c.kind === "epic" || c.joined))) return epicPresses(s, n);
   if (!v) return null;
-  const stage = v.stage || (t && t.stage) || "queue", frozen = !!(v.frozen || (t && t.frozen));
+  // The view's own word on frozen, read with its state, before an older row's.
+  const stage = v.stage || (t && t.stage) || "queue", frozen = "frozen" in v ? !!v.frozen : !!(t && t.frozen);
   const link = ((v.progress && v.progress.detail && v.progress.detail.rows) || []).flat().find((/** @type {any} */ p) => p.kind === "link");
+  const ps = ticketPresses(v, n, frozen, s.busy);
   return {
     n, frozen: frozen ? (stage === "plan" ? "planned" : stage === "build" ? "built" : "epic") : null,
-    actions: (v.actions || []).filter((/** @type {any} */ a) => PRESS[a.kind] && (a.kind !== "close" || closeReasons(a))).map((/** @type {any} */ a) => ({ kind: a.kind, label: PRESS[a.kind], primary: a.kind === "retry" || a.kind === "start", enabled: a.enabled !== false && !(frozen && FROZEN.includes(a.kind)), why: a.why || null, busy: !!s.busy["act:" + n + ":" + a.kind], reasons: a.kind === "close" ? closeReasons(a) : null })),
-    question: v.question && v.question.choices ? v.question.choices.map((/** @type {string} */ q) => ({ label: q, busy: !!s.busy["act:" + n + ":answer:" + q], why: v.question.why || null })) : null,
+    actions: ps.actions, question: ps.question,
     pr: stage === "review" && link ? link.href : null,
     tryIt: stage === "review" ? tryIt(v.tryIt || (t && t.tryIt)) : null,
     release: stage !== "ship" && t && t.release ? t.release : null,
@@ -71,6 +71,8 @@ export function presses(s) {
     inRelease: !!(t && t.release),
     ships: t && t.epic && t.release ? { epic: t.epic, in: minor((((s.releases || {}).slots || []).find((/** @type {any} */ x) => x.slot === t.release) || {}).title || t.release) } : null,
     releases: releaseChoices(s), moving: !!s.busy["move:" + n],
+    // The ticket's debug output, only where the setting is on (D17).
+    debug: !!s.experimental,
   };
 }
 
@@ -127,6 +129,9 @@ export function model(s, _p, now) {
       logShow: !!filed && !!s.logHidden };
   }
   m.progress = progress(s, null);
+  // The ticket the progress is about, kept once a closed ticket has left the
+  // open list (D15): its view, read below, still shows its stages.
+  m.progressOf = m.progress ? m.progress.n : c && c.kind === "ticket" ? cur.n || c.ticket || null : null;
   const lastDraft = Math.max(0, ...cur.lines.filter((l) => l.draft).map((l) => l.seq));
   let prev = "";
   m.lines = cur.lines.map((l) => {
@@ -151,7 +156,9 @@ export function model(s, _p, now) {
     // A change shown first: its presses go once it is made, replaced or stale.
     if (l.edit) v.edit = { n: l.edit.n, titleWas: l.edit.titleWas, title: l.edit.title, was: l.edit.was, body: l.edit.body, state: l.edit.state, shaped };
     const shut = !!l.edit && l.edit.state !== "open";
-    if (l.status) v.status = { cls: "obeya-s-" + l.status.to, from: CHANGE[l.status.from] || l.status.from, to: CHANGE[l.status.to] || l.status.to };
+    // Each end named as the server names its state ("Waits on you" for a
+    // question), and where it stands now in the factory's own words.
+    if (l.status) v.status = { cls: "obeya-s-" + l.status.to, from: l.status.fromName || CHANGE[l.status.from] || l.status.from, to: l.status.toName || CHANGE[l.status.to] || l.status.to, says: l.status.says || null };
     const ch = l.choices, failed = !!l.failed;
     if (failed) v.failed = true;
     // A press goes to industry, so none is offered while the factory cannot

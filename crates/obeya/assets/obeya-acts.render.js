@@ -319,6 +319,7 @@ const acting = action(function* (/** @type {Page} */ P, /** @type {number} */ n,
 /** @param {Page} P @param {number} n @param {any} action */
 export async function act(P, n, action) {
   if (action.kind === "hold" && !action.reason) return askHold(P, n);
+  if (action.kind === "reply" && !action.text) return askReply(P, n);
   if (action.kind === "close") return askClose(P, n, action.reasons || []);
   const a = await acting(P, n, action);
   if (a.status !== 200) return P.toast(said(a));
@@ -556,6 +557,50 @@ function askHold(P, n) {
   dlg.replaceChildren(f);
   P.modal(dlg);
   why.focus();
+}
+
+/**
+ * Reply to the planner asks for the person's words first (D16): they go to
+ * the ticket as theirs, and the planner reads them on its next turn.
+ * Nothing is sent until they press Send.
+ * @param {Page} P @param {number} n
+ */
+function askReply(P, n) {
+  const dlg = /** @type {HTMLDialogElement} */ (P.d.getElementById("obeya-confirm"));
+  const f = /** @type {HTMLFormElement} */ (el("form", "obeya-hold-form obeya-reply-form")), h = el("h2", null, "Reply to the planner on #" + n);
+  const words = /** @type {HTMLTextAreaElement} */ (el("textarea", "obeya-hold-why obeya-reply-text"));
+  h.id = "obeya-confirm-title";
+  Object.assign(words, { placeholder: "Your answer to its open points", required: true, minLength: 1, maxLength: 4000, rows: 4 });
+  words.setAttribute("aria-label", "Your reply to the planner on #" + n);
+  const ft = el("div", "obeya-confirm-foot"), go = /** @type {HTMLButtonElement} */ (el("button", "obeya-btn obeya-primary", "Send the reply"));
+  go.type = "submit";
+  // A refusal shows here, and the words stay, so nothing is typed again.
+  const why = el("p", "obeya-reply-said");
+  why.setAttribute("role", "alert");
+  ft.append(button("obeya-btn", "Keep it", () => dlg.close()), go);
+  f.append(h, el("p", null, "Your words are posted on the ticket as yours. The planner reads them on its next turn."), words, why, ft);
+  f.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (!words.value.trim()) return;
+    why.textContent = "";
+    go.disabled = true;
+    go.setAttribute("aria-busy", "true");
+    go.textContent = "Sending…";
+    const a = await acting(P, n, { kind: "reply", text: words.value.trim() });
+    if (a.status !== 200) {
+      go.disabled = false;
+      go.removeAttribute("aria-busy");
+      go.textContent = "Send the reply";
+      why.textContent = said(a);
+      return;
+    }
+    dlg.close();
+    P.closeSheet();
+    if (P.S().cur.n !== n) P.openTicket(n);
+  });
+  dlg.replaceChildren(f);
+  P.modal(dlg);
+  words.focus();
 }
 
 // ---- Closing a ticket (D15) ----

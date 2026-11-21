@@ -42,6 +42,8 @@ pub enum Mode {
 }
 
 pub const CATCH_UP: &str = "What you asked while it was frozen";
+/// What the helper is told while a blueprint session is open (D16).
+const SESSION_OPEN: &str = "A blueprint session is open. The planner read the ticket's text when it began and does not read it again until it ends, so a point or a change for the text reaches only a later refine or build. The person's words reach the planner only by Reply to the planner.";
 pub const BUSY: &str = "The helper is busy just now. Try again in a moment.";
 pub const FAILED: &str = "The helper could not answer just now. Try again soon.";
 pub const TRY_AGAIN: &str = "Try again";
@@ -67,7 +69,8 @@ pub fn recover(stores: &crate::store::Stores, now: i64) -> Result<usize, String>
     Ok(n)
 }
 
-/// The words the model is first given.
+/// The words the model is first given, and the ticket as data in them,
+/// which the debug output keeps for each turn (D17).
 fn system(
     app: &App,
     login: &str,
@@ -75,7 +78,8 @@ fn system(
     chat: &crate::store::Chat,
     view: Option<&Value>,
     shaping: &decide::Shaping,
-) -> String {
+) -> (String, Option<Value>) {
+    let mut given = None;
     let base = if chat.kind == "wizard" {
         SYSTEM_WIZARD
     } else {
@@ -129,9 +133,37 @@ fn system(
                     brief["progress"] = decide::progress_facts(v).json();
                 }
             }
+            // D16: a press that waits for the factory, the drafted blueprint
+            // a question offers to file, an open session, and a turn the
+            // person's own press started.
+            brief["pending"] = tools::pending_json(v);
+            brief["blueprint"] = tools::blueprint_json(v);
+            let kind = v["state"]["kind"].as_str().unwrap_or("");
+            if decide::blueprint_open(kind) {
+                brief["session"] = json!(SESSION_OPEN);
+            }
+            let lines = app
+                .stores
+                .person(login)
+                .ok()
+                .and_then(|p| p.lines(&chat.cid).ok())
+                .unwrap_or_default();
+            let newest = crate::web::newest_press(&lines, n);
+            if decide::own_turn(
+                kind,
+                newest
+                    .as_ref()
+                    .map(|(k, c, at)| (k.as_str(), c.as_deref(), *at)),
+                decide::progress_facts(v).since,
+                &decide::others_pressed(v, login),
+            ) {
+                brief["turn"] =
+                    json!({"started_by": "the person's own press", "say": decide::OWN_TURN});
+            }
             brief["untrusted"] = json!(true);
             if let Some(b) = crate::turn::fit(&brief, 8000) {
                 out.push_str(&format!("The ticket now, as data: {b}\n"));
+                given = Some(b);
             }
         }
     }
@@ -157,7 +189,7 @@ fn system(
             out.push('\n');
         }
     }
-    out
+    (out, given)
 }
 
 /// `value` in at most `room` bytes of JSON, its long texts cut, or None.
@@ -256,9 +288,23 @@ pub async fn run(app: Arc<App>, login: String, factory: String, cid: String, mod
         }
     };
     let (view, mut shaping) = tokio::join!(view, shaping(&app, session.as_deref(), &factory));
-    let mut messages = vec![
-        json!({"role": "system", "content": system(&app, &login, &factory, &chat, view.as_ref(), &shaping)}),
-    ];
+    let (prompt, given) = system(&app, &login, &factory, &chat, view.as_ref(), &shaping);
+    // What the helper was given of the ticket at this turn, kept only while
+    // the debug output is on (D17), so a reply can be read with what it saw.
+    if app.experimental()
+        && let Some(n) = chat.ticket
+    {
+        let row = app.ticket(&factory, n).map(|t| json!(t));
+        let state = given
+            .unwrap_or_else(|| json!({"unread": "The ticket could not be read for this turn."}));
+        let _ = p.record(
+            &cid,
+            app.now(),
+            "given",
+            &json!({"n": n, "row": row, "state": state}),
+        );
+    }
+    let mut messages = vec![json!({"role": "system", "content": prompt})];
     let lines = p.lines(&cid).unwrap_or_default();
     // A chat once shaped stays shaped: its earlier lines and its draft may
     // hold a plugin's words, whatever this turn's skills read.
@@ -445,7 +491,7 @@ fn write(
         could_not(app, login, factory, cid, why, retry);
         return false;
     }
-    let mut text = reply.unwrap_or_default();
+    let mut text = decide::own_names(&reply.unwrap_or_default());
     if let Mode::CatchUp(_) = mode
         && !text.contains(CATCH_UP)
     {

@@ -110,6 +110,11 @@ test("chat: the greeting, then a ticket's progress and its lines", () => {
   assert.equal(m.progress.stages.length, 6);
   assert.equal(m.progress.stages[3].mark, "stop");
   assert.equal(m.progress.frozen, null);
+  assert.equal(m.progressOf, 431);
+  // A ticket closed has left the open list: its progress is still about it,
+  // read from its view (D15).
+  const gone = chat(state({ tickets: [], cur: { cid: "c9", n: 999, chat: C("c9", "Gone", "ticket", 999), lines: [], missing: false, loading: false, found: null } }), {}, NOW);
+  assert.deepEqual([gone.progress, gone.progressOf], [null, 999]);
   assert.match(m.lines[0].html, /<strong>Hi<\/strong>/);
   assert.equal(m.lines[1].status.to, "Production");
   assert.ok(m.lines[2].choices.items[0].enabled);
@@ -668,4 +673,27 @@ test("the release roll: one quiet line under a press of a factory that rolls, no
   // On the board, by the page's clock.
   const b = board(state({ releases: { ...releases, release: { minor: offer({ roll: roll("due") }), patch: auto } }, sheet: { kind: "milestones", plan: null } }), null, now);
   assert.deepEqual([b.presses.next.roll, b.presses.current.roll], ["Done. The version bump is prepared on the next pass.", "Prepared on its own 12 min ago. Approve it to release."]);
+});
+
+test("chat and ticket: Debug output is among a ticket's presses only where the setting is on (D17)", () => {
+  const view = { issue: 431, title: "Index ticket titles", text: "", stage: "stop", frozen: false, actions: [], logbook: [] };
+  const cur = { cid: "c1", n: 431, chat: C("c1", "Index", "ticket", 431), lines: [], missing: false, loading: false, found: null };
+  assert.equal(presses(state({ view, cur })).debug, false);
+  assert.equal(presses(state({ view, cur, experimental: true })).debug, true);
+  const sheet = { kind: "ticket" };
+  assert.equal(ticket(state({ view, cur, sheet }), {}, NOW).debug, false);
+  assert.equal(ticket(state({ view, cur, sheet, experimental: true }), {}, NOW).debug, true);
+});
+
+test("chat and ticket: a view that is not frozen thaws a ticket an older list still has frozen (D16)", () => {
+  // The list, read before, has #440 being built; its fresh view says the
+  // label was taken off by hand and it is paused now.
+  const view = { issue: 440, title: "Footer overlaps the chat", text: "", stage: "stop", frozen: false, actions: [{ kind: "hold", enabled: true }], logbook: [] };
+  const cur = { cid: "c1", n: 440, chat: C("c1", "Footer", "ticket", 440), lines: [], missing: false, loading: false, found: null };
+  assert.equal(tickets.find((t) => t.n === 440).frozen, true);
+  const s = state({ view, cur, sheet: { kind: "ticket" } });
+  assert.equal(presses(s).frozen, null);
+  assert.equal(progress(s, view).frozen, null);
+  const tv = ticket(s, {}, NOW);
+  assert.deepEqual([tv.frozen, tv.actions.map((a) => a.enabled)], [null, [true]]);
 });

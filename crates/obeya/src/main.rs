@@ -276,6 +276,7 @@ async fn serve_real(config: PathBuf, state: PathBuf, secrets: PathBuf) -> ExitCo
         landing: c.workshop.landing.clone(),
         version: c.industry_version.clone(),
         attachments: o.attachments,
+        experimental: o.experimental,
         limits: o.limits,
         factories: c
             .factories
@@ -336,6 +337,9 @@ async fn serve_fixture(state: PathBuf, listen: String, gateway: Option<RealModel
         landing: "http://industry.example.org".to_owned(),
         version: "0.36.1".to_owned(),
         attachments: true,
+        // The fixture's own setting is its world's: off until a reset turns
+        // it on (`POST /fixture/reset {"experimental": "on"}`).
+        experimental: false,
         limits: config::Limits::default(),
         factories: [(fixture::FACTORY.to_owned(), None)].into_iter().collect(),
     };

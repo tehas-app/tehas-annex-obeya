@@ -334,6 +334,18 @@ async fn factory(
             },
             None => super::not_found(),
         },
+        // The debug output and its filing (D17): with the setting off they
+        // are not here at all.
+        (&Method::GET, ["t", n, "debug"]) if app.experimental() => match decide::ticket_number(n) {
+            Some(n) => debug_output(app, who, f, n).await,
+            None => super::not_found(),
+        },
+        (&Method::POST, ["t", n, "report"]) if app.experimental() => {
+            match decide::ticket_number(n) {
+                Some(_) => report(app, who, f, body).await,
+                None => super::not_found(),
+            }
+        }
         (&Method::POST, ["t", n, "comment"]) => match decide::ticket_number(n) {
             Some(n) => comment(app, who, f, n, body).await,
             None => super::not_found(),
@@ -505,6 +517,7 @@ async fn state(app: &Arc<App>, who: &Who, f: &str, st: &crate::session::Standing
         .collect();
     ok(&json!({
         "login": who.login, "factory": f, "attachments": app.site.attachments, "canFile": st.can_file,
+        "experimental": app.experimental(),
         "readable": readable,
         "chats": chats, "pins": p.pins(f).unwrap_or_default(),
         "anchors": {"tasks": tasks, "milestones": milestones}, "recent": recent,
@@ -1293,6 +1306,128 @@ async fn comment(app: &Arc<App>, who: &Who, f: &str, n: u64, body: &Value) -> R 
             None => error(StatusCode::CONFLICT, &refused_why(&a)),
         },
         Ok(a) => comment_refused(&a),
+        Err(d) => app.down(who, d),
+    }
+}
+
+/// The most a debug output filed may be, as industry takes it.
+const OUTPUT_MAX: usize = 2 << 20;
+/// What a person says in each of the two fields of a filing, at most.
+const SAID_MAX: usize = 4000;
+
+/// A chat of the viewer's with its lines and records.
+type Kept = (Chat, Vec<crate::store::Line>, Vec<crate::store::Record>);
+
+/// Ticket `n`'s debug output (D17): industry's flow of it merged with
+/// Obeya's record of the viewer's own chats about it, in its forms, and
+/// whether the viewer may file it. Another person's chats are never read:
+/// only the viewer's store is opened. A flow that cannot be read is said
+/// so, never filled in.
+async fn debug_output(app: &Arc<App>, who: &Who, f: &str, n: u64) -> R {
+    let path = format!("ticket/{n}/debug");
+    let (flow, can) = tokio::join!(
+        industry::get(&*app.industry, &who.industry, f, &path),
+        industry::get(&*app.industry, &who.industry, f, "report"),
+    );
+    let flow = match flow {
+        Ok(a) if a.ok() => match answers::read::<answers::Flow>(&a.body) {
+            Some(flow) if flow.issue == n => flow,
+            _ => return error(StatusCode::BAD_GATEWAY, super::DOWN),
+        },
+        Ok(a) if a.status == 404 => {
+            return error(StatusCode::NOT_FOUND, "There is no such ticket here.");
+        }
+        Ok(_) => return error(StatusCode::BAD_GATEWAY, super::DOWN),
+        Err(d) => return app.down(who, d),
+    };
+    // What cannot be asked is no: filing then does not show.
+    let report = match can {
+        Ok(a) if a.ok() => answers::read::<answers::ReportCan>(&a.body).filter(|r| r.can),
+        _ => None,
+    };
+    let Ok(p) = app.stores.person(&who.login) else {
+        return store_failed();
+    };
+    let Ok(chats) = p.chats(f) else {
+        return store_failed();
+    };
+    // A chat that cannot be read stops the output: one silently left out
+    // would read, and be filed, as complete.
+    let mine: Result<Vec<Kept>, String> = chats
+        .into_iter()
+        .filter(|c| c.ticket == Some(n) || c.filed == Some(n))
+        .map(|c| {
+            let lines = p.lines(&c.cid)?;
+            let records = p.records(&c.cid)?;
+            Ok((c, lines, records))
+        })
+        .collect();
+    let Ok(mine) = mine else {
+        return store_failed();
+    };
+    let named: Vec<crate::debug::Chat> = mine
+        .iter()
+        .rev()
+        .map(|(c, lines, records)| crate::debug::Chat {
+            name: format!("{}#{}", c.helper, c.cid),
+            helper: &c.helper,
+            lines,
+            records,
+        })
+        .collect();
+    let own = crate::debug::own_events(&who.login, &named);
+    let out = crate::debug::output(f, n, &flow, own, app.now());
+    ok(&json!({
+        "title": out.title, "text": out.text, "flow": out.flow,
+        "markdown": out.markdown, "jsonl": out.jsonl,
+        "report": match report {
+            Some(r) => json!({"can": true, "repo": r.repo, "private": r.private}),
+            None => json!({"can": false}),
+        },
+    }))
+}
+
+/// A debug output filed as an issue, as the person, through industry: the
+/// person's two answers first, then the output as the page showed it,
+/// masked again here. Industry asks the tracker again whether they may.
+async fn report(app: &Arc<App>, who: &Who, f: &str, body: &Value) -> R {
+    let text = |k: &str| body[k].as_str().map(str::trim).unwrap_or("");
+    let chars = |s: &str| s.chars().count();
+    let title = text("title");
+    if title.is_empty() || chars(title) > 200 || title.contains('\n') {
+        return bad("The title must be one line of 1 to 200 characters.");
+    }
+    let (expected, instead) = (text("expected"), text("instead"));
+    if expected.is_empty() || chars(expected) > SAID_MAX {
+        return bad("Say what you expected, in at most 4000 characters.");
+    }
+    if chars(instead) > SAID_MAX {
+        return bad("Say what happened instead in at most 4000 characters.");
+    }
+    let Some(output) = body["body"].as_str().filter(|o| !o.trim().is_empty()) else {
+        return bad("The debug output is missing.");
+    };
+    if output.len() > OUTPUT_MAX {
+        return bad("The debug output is longer than 2 MiB.");
+    }
+    let m = crate::mask::mask_secrets;
+    let ask = json!({"title": m(title), "expected": m(expected), "instead": m(instead), "body": m(output)});
+    match industry::post(&*app.industry, &who.industry, f, "report", ask).await {
+        Ok(a) if a.ok() => match answers::read::<answers::Reported>(&a.body) {
+            Some(r) => {
+                ok(&json!({"url": r.url, "number": r.number, "repo": r.repo, "private": r.private}))
+            }
+            None => error(StatusCode::BAD_GATEWAY, super::DOWN),
+        },
+        Ok(a) if matches!(a.status, 400 | 403) => error(
+            StatusCode::from_u16(a.status).unwrap_or(StatusCode::BAD_REQUEST),
+            &a.error()
+                .map_or("The issue could not be filed.".to_owned(), plain::sentence),
+        ),
+        Ok(a) => error(
+            StatusCode::BAD_GATEWAY,
+            &a.error().map_or(super::DOWN.to_owned(), plain::sentence),
+        ),
         Err(d) => app.down(who, d),
     }
 }

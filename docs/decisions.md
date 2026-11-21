@@ -1042,6 +1042,110 @@ as not found, and the dialog says the ticket is not open here.
     read yet."), each shown in its words. Closing is not one of the helper's presses:
     the helper never offers it, and only the page's dialog sends it.
 
+- D16. A blueprint's question is answered by a tick, a reply goes to the
+  planner in the person's own words, and a press waits as pending until
+  the factory acts. From tehas-obeya#33 and industry's #1526, 2026-11-21.
+  Industry's answer press now ticks the box in the factory's newest plan
+  question, as the person, and posts no comment, so "End this planning
+  session" ends the session with no new turn. The view's choices are the
+  unticked boxes, none once one counts. A press the factory acts on later
+  is kept as `pending` (its kind, an answer's choice, who and when, and
+  `stale` after 30 minutes) until the factory moves the ticket. Obeya:
+  - While a press is pending, its own button reads "Sent, waiting for the
+    factory" and is off, under the box and in the ticket view; a ticked box
+    keeps its button so. The chat says once, in a quiet line, what was sent
+    and that the factory acts on it at its next look. A stale press is on
+    again, and a line says plainly that the factory has not acted on it yet.
+    A repeat meanwhile is refused in industry's words: "That is sent
+    already. The factory acts on it at its next look."
+  - "Reply to the planner" opens a small form, 1 to 4000 characters, and
+    sends the person's words as a reply. A refusal shows in the form, and
+    the words stay. The helper offers it only with the person's own words:
+    a line they wrote in this chat, or whole sentences of it, never a part
+    of a sentence, which could say the opposite. It is labelled "Reply to
+    the planner: <their words>", and offered only when they asked to answer
+    an open point in words. Nothing is sent until pressed.
+  - The helper is told of a pending press and never offers it again while
+    it waits. When a drafted blueprint waits (the choices hold "Update this
+    issue"), it is given the factory's newest question as the draft, and
+    asked to put it into the ticket it offers that answer; it never says the
+    plan is not written.
+  - While a blueprint session is open (its blueprint drawn, or its question
+    waiting), "Add to the ticket" and "Change the ticket" are not offered,
+    and the routes refuse them: the planner does not read the text again
+    until the session ends. The helper offers Reply to the planner instead,
+    and says a change to the text reaches only a later refine or build.
+  - When the person's own press started the turn running now (their reply,
+    or an answer other than the end, just before the turn began, with no
+    press by anyone else between), the helper says "Your answer started a
+    new turn of the blueprint; it ends when that turn ends", and never puts
+    it on the factory's maintainer. When the turn's start is not known, it
+    is not said to be theirs.
+  - The helper's words name the press "Ask for a blueprint", never "Ask for
+    a plan". A status line names each state as Obeya does ("Waits on you"
+    for a question) and adds the factory's own words for where it stands.
+    A ticket's view is frozen by its own fresh state, so a label taken off
+    by hand thaws it at once, and the band that says a change is answered
+    when the work is done goes with it. This part is the built Obeya's
+    only: the prototype keeps one record of each ticket, so its list and
+    its view never disagree. The Rust and page model tests cover it.
+  The prototype shows it in `?sample=blueprint`, #443 with its drafted
+  blueprint and tehas's two boxes, its strip at Blueprint waiting on the
+  person, and `?sample=blueprint-stale`, with a reply sent long ago; the
+  fixture plays both, and leaves out industry's disabled Start, as the
+  prototype's row does (`/fixture/reset` with
+  `{"blueprint": "on"}` or `{"blueprint": "stale"}`), and starts a turn a
+  few seconds after a reply. Industry's samples for the new presses are
+  inlined in the tests: copying them in would bring other changes too.
+
+- D17. A ticket's debug output, and filing it as an issue, behind Obeya's
+  own experimental setting. From tehas-obeya#34 and the owner's three
+  additions to it, and industry's #1527, 2026-11-21.
+  - The setting is `experimental = true` in `[obeya]`, which industry
+    writes into Obeya's `config.json`. It is off when left out, and any
+    value that is not a boolean stops Obeya before it serves a page. With
+    it off no item shows, Obeya keeps nothing more, and the routes answer
+    404. Industry's `settings::Obeya` does not carry the field yet: it is
+    industry's to add, so until then the setting can only be off.
+  - "Debug output" is the last of a ticket's actions, under the box (often
+    under More actions) and in the ticket view. It opens a dialog with the
+    output as plain text in a read-only text area, a Copy button, and
+    downloads as Markdown and as JSON Lines, one event a line.
+  - The output is industry's flow of the ticket (labels, comments whole,
+    edits of a question with the boxes ticked, states, presses, the
+    factory's plan lines and turns) merged with Obeya's own record of the
+    viewer's chats about it: the person's messages and the helper's replies
+    in full, the choices offered and the one pressed, each press Obeya sent
+    with its answer or refusal, and the ticket as the helper was given it at
+    each turn. Oldest first, each line with its UTC time to the second and
+    who. Verbatim, with no summary and no model. Its first lines say when it
+    was read, where each record begins, and what industry could not read.
+  - Obeya kept no record of what the helper was given, nor of a refused
+    press, so it keeps both now, as small rows of the chat in the person's
+    own store, and only while the setting is on. They go with the chat, and
+    with the person's history when they clear it.
+  - Only the viewer's own chats are read, never another person's (rule 3).
+    Every string is masked again, with industry's rules: tokens and keys
+    never show, and a field named as a secret is hidden whole. A file is
+    named with its size, never its body. A chat or record that cannot be
+    read stops the output, or says so, never left out in silence.
+  - "File as a GitHub ticket" shows in the same dialog only when industry
+    says the person may open issues in tehas-app/tehas-obeya; otherwise it
+    is not shown at all, and Copy still is. It always files there, with no
+    picker. Its form has an editable title ("Debug output of <factory> #n"),
+    "What did you expect to happen?" (needed), "What happened instead?",
+    and "Include my chat log", on at first; off, the person's chat lines are
+    left out of what is filed. Before filing it asks, saying whether the
+    repository is public or private and whether the chat log goes in, and
+    shows the text that is filed. Filing is busy while it runs, then links
+    the new issue; a refusal shows its sentence. Industry files as the
+    person, with their own token, and asks the tracker again first.
+  The prototype shows it in `?sample=debug`, and `?sample=debug-nofile`
+  for someone who may not file; the fixture plays both (`/fixture/reset`
+  with `{"experimental": "on"}`, and `"report": "none"`), with another
+  person's chat about #431 that the output never shows. Industry's
+  `debug.json` sample is inlined in the tests, as D16's are.
+
 ## Open, for the owner
 
 Found while building; each needs the owner's word. The handover gives a
