@@ -231,8 +231,10 @@ test("board: a drop is read from the board as it is when let go", () => {
   // Let go where it is: no move.
   assert.equal(dropOf(x, "t3", { slot: "next", before: 2 }), null);
   assert.equal(dropOf(x, "t2", { slot: "next", before: 0 }), null);
-  // Frozen since, gone, or a plan shown: no move.
-  assert.equal(dropOf(x, "e4", { slot: "backlog", before: 0 }), null);
+  // Frozen work moves too (D4).
+  assert.deepEqual(dropOf(x, "e4", { slot: "backlog", before: 0 }), { pin: { issue: 4 }, to: "backlog", at: 0 });
+  // Gone: no move.
+  assert.equal(dropOf(x, "t9", { slot: "backlog", before: 0 }), null);
   assert.equal(dropOf(x, "t9", { slot: "next", before: 0 }), null);
   assert.equal(dropOf({ ...x, preview: true }, "t3", { slot: "next", before: 0 }), null);
   assert.equal(dropOf({ open: true }, "t3", { slot: "next", before: 0 }), null);
@@ -278,7 +280,7 @@ test("mega, dock and top bar: counts per stage and the current release", () => {
   assert.equal(dock(state()).releases, null);
 });
 
-test("ticket: industry's presses in Obeya's words; frozen offers no release", () => {
+test("ticket: industry's presses in Obeya's words; frozen keeps its release, not its hold", () => {
   const view = { issue: 431, title: "Index ticket titles", text: "**What**", stage: "stop", frozen: false, actions: [{ kind: "retry", text: "Retry", enabled: true }, { kind: "log", enabled: true }], logbook: [{ id: "c1", at: 1700000000, who: "bea", kind: "", text: "Paused." }] };
   const s = state({ sheet: { kind: "ticket" }, view, cur: { cid: "c1", n: 431, chat: C("c1", "Index", "ticket", 431), lines: [], missing: false, loading: false, found: null } });
   const m = presses(s);
@@ -292,9 +294,9 @@ test("ticket: industry's presses in Obeya's words; frozen offers no release", ()
   assert.deepEqual(tv.releases.map((r) => r.label), ["0.8 (current)", "0.9 (next)", "0.10 (backlog)"]);
   // Pressed, it shows it is busy.
   assert.equal(ticket({ ...s, busy: { "act:431:retry": true } }, {}, NOW).actions[0].busy, true);
-  // Frozen: the band, and no release or moves.
+  // Frozen: the band, and its release and moves still the person's (D4); no hold.
   const tf = ticket({ ...s, view: { ...view, issue: 440, frozen: true, stage: "build", actions: [{ kind: "hold", enabled: true }, { kind: "top", enabled: true }] }, cur: { ...s.cur, n: 440, chat: C("c1", "Footer", "ticket", 440) } }, {}, NOW);
-  assert.deepEqual([tf.frozen, tf.release, tf.actions.map((a) => a.enabled)], ["built", null, [false, false]]);
+  assert.deepEqual([tf.frozen, tf.release, tf.actions.map((a) => a.enabled)], ["built", "current", [false, true]]);
   // In an epic: it ships with the epic, and has no release of its own to choose.
   const te = ticket({ ...s, view: { ...view, issue: 424, stage: "review", actions: [] }, cur: { ...s.cur, n: 424, chat: C("c1", "Charts", "ticket", 424) } }, {}, NOW);
   assert.deepEqual([te.release, te.ships], ["next", { epic: 421, in: "0.9" }]);
@@ -303,7 +305,7 @@ test("ticket: industry's presses in Obeya's words; frozen offers no release", ()
   assert.deepEqual([ep.epic, ep.actions, ep.stages], [true, null, null]);
   const fz = presses({ ...s, view: { ...view, issue: 440, frozen: true, stage: "build" }, cur: { ...s.cur, n: 440, chat: C("c1", "Footer", "ticket", 440) } });
   assert.equal(fz.frozen, "built");
-  assert.equal(fz.release, null);
+  assert.equal(fz.release, "current");
   // Frozen because another ticket of its epic is being built: it says so,
   // not that it is being built itself.
   const part = presses({ ...s, view: { ...view, issue: 425, frozen: true, stage: "queue" }, cur: { ...s.cur, n: 425, chat: C("c1", "Part", "ticket", 425) } });
@@ -327,13 +329,12 @@ test("commands: built in, one's own and shared, with where they come from", () =
   assert.deepEqual(m.rows.map((r) => r.own), [false, false, true]);
 });
 
-test("ticket: a part frozen only by its epic keeps industry's presses but hold, release, top and moves", () => {
+test("ticket: a part frozen only by its epic keeps industry's presses and its moves, but not hold or release", () => {
   const actions = ["start", "retry", "plan", "refine", "hold", "release", "top"].map((kind) => ({ kind, enabled: true }));
   const view = { issue: 425, title: "Part", text: "", stage: "queue", frozen: true, actions, question: { choices: ["Yes"], why: null }, logbook: [] };
   const m = presses(state({ view, cur: { cid: "c1", n: 425, chat: C("c1", "Part", "ticket", 425), lines: [], missing: false, loading: false, found: null } }));
   assert.equal(m.frozen, "epic");
-  assert.deepEqual(Object.fromEntries(m.actions.map((a) => [a.kind, a.enabled])), { start: true, retry: true, plan: true, refine: true, hold: false, release: false, top: false });
-  assert.equal(m.release, null);
+  assert.deepEqual(Object.fromEntries(m.actions.map((a) => [a.kind, a.enabled])), { start: true, retry: true, plan: true, refine: true, hold: false, release: false, top: true });
   assert.equal(m.question[0].why, null);
   // Industry's own flag still applies.
   const off = presses(state({ view: { ...view, actions: [{ kind: "start", enabled: false, why: "Not yet" }] }, cur: { cid: "c1", n: 425, chat: C("c1", "Part", "ticket", 425), lines: [], missing: false, loading: false, found: null } }));
@@ -408,9 +409,9 @@ test("presses under the box: an epic's own, none for a new ticket's chat", () =>
   // Behind another unit of its release, it can move to the front.
   const later = { ...releases, slots: releases.slots.map((x) => (x.slot === "next" ? { ...x, units: [x.units[1], x.units[0], x.units[2]] } : x)) };
   assert.equal(presses(epic({ releases: later })).front, 0);
-  // Being worked on, it stays where it is.
+  // Being worked on, it moves too (D4): to the very front, before work under way.
   const busy = { ...releases, slots: releases.slots.map((x) => (x.slot === "next" ? { ...x, units: [x.units[1], { ...x.units[0], frozen: true }, x.units[2]] } : x)) };
-  assert.deepEqual([presses(epic({ releases: busy })).release, presses(epic({ releases: busy })).front], [null, null]);
+  assert.deepEqual([presses(epic({ releases: busy })).release, presses(epic({ releases: busy })).front, presses(epic({ releases: busy })).frozen], ["next", 0, true]);
   assert.equal(presses(state({ cur: { cid: "c2", n: null, chat: C("c2", "New", "wizard", null), lines: [], missing: false, loading: false, found: null } })), null);
 });
 

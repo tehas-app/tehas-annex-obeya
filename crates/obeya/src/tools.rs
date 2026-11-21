@@ -371,7 +371,7 @@ async fn propose_press(ctx: &Ctx<'_>, left: &mut Left, args: &Value) -> Value {
     };
     if t.frozen && decide::frozen_refuses(kind) {
         return refused(
-            "the ticket is frozen while it or its epic is being planned or built, so it is not moved or held",
+            "the ticket is frozen while it or its epic is being planned or built, so it is not held",
         );
     }
     let mut action = json!({"kind": kind});

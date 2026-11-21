@@ -97,7 +97,7 @@ export const mount = viewOn((props, ctx, host) => {
   const pressRow = (x) => {
     if (!x) return null;
     /** One of industry's presses; Hold asks why in a dialog of its own. @param {any} a */
-    const act = (a) => btn("obeya-btn" + (a.primary ? " obeya-primary" : ""), a.label, pressing(() => emit("act", { n: x.n, action: { kind: a.kind } })), { disabled: !a.enabled, busy: a.busy, title: a.why });
+    const act = (a) => btn("obeya-btn" + (a.primary ? " obeya-primary" : ""), a.label, (a.kind === "hold" ? press : pressing)(() => emit("act", { n: x.n, action: { kind: a.kind } })), { disabled: !a.enabled, busy: a.busy, title: a.why });
     if (x.epic) {
       return [prio(x), x.front != null ? btn("obeya-btn", "Move to the front", pressing(() => emit("move", { n: x.n, epic: true, to: x.release, at: x.front })), { busy: x.moving }) : null,
         x.release ? release(x, "Release of epic #" + x.n) : null];

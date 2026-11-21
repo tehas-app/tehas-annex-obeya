@@ -911,16 +911,7 @@ impl FixtureIndustry {
                     if members.is_empty() {
                         return reply(404, json!({"error": "There is nothing here by that name."}));
                     }
-                    if members.iter().any(|m| {
-                        s.items
-                            .get(m)
-                            .is_some_and(|i| matches!(i.state.as_str(), "plan" | "build"))
-                    }) {
-                        return reply(
-                            409,
-                            json!({"error": format!("#{n} is being worked on, so its epic stays where it is.")}),
-                        );
-                    }
+                    // Frozen work moves too (D4), as industry takes it.
                     for l in &mut s.order {
                         l.retain(|m| !members.contains(m));
                     }

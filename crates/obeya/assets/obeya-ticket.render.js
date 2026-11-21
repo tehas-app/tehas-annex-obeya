@@ -67,7 +67,7 @@ export const mount = viewOn((props, ctx, host) => {
     // The presses, as one compact row under the progress (no heading).
     const actions = !x.actions ? null : (() => {
       /** @param {any} a */
-      const act = (a) => btn("obeya-btn" + (a.primary ? " obeya-primary" : ""), a.label, pressing(() => emit("act", { n: x.n, action: { kind: a.kind } })), { disabled: !a.enabled, busy: a.busy, title: a.why });
+      const act = (a) => btn("obeya-btn" + (a.primary ? " obeya-primary" : ""), a.label, (a.kind === "hold" ? press : pressing)(() => emit("act", { n: x.n, action: { kind: a.kind } })), { disabled: !a.enabled, busy: a.busy, title: a.why });
       const row = [
         x.inRelease ? html`<button class="obeya-btn obeya-prio-btn" type="button" onClick=${press(() => prioritize(x.n))}>${icon(PRIO)}Prioritize</button>` : null,
         ofKinds(x.actions, FIRST).map(act),

@@ -664,15 +664,18 @@ async fn a_frozen_ticket_is_not_held_and_its_comments_wait() {
     assert_eq!(r.status, 409);
     assert!(r.body["error"].as_str().unwrap().contains("frozen"));
     assert!(w.industry.calls("/obeya/f/acme/ticket/440/act").is_empty());
-    let r = w
-        .call(
-            Method::POST,
-            &format!("{F}/releases/move"),
-            Some(json!({"pin": {"issue": 440}, "to": "next", "at": 0})),
-            Some(&c),
-        )
-        .await;
-    assert_eq!(r.status, 409);
+    // Its place is still the person's to choose (D4): the move goes to industry.
+    w.call(
+        Method::POST,
+        &format!("{F}/releases/move"),
+        Some(json!({"pin": {"issue": 440}, "to": "next", "at": 0})),
+        Some(&c),
+    )
+    .await;
+    assert_eq!(
+        w.industry.calls("/obeya/f/acme/releases/move")[0].body,
+        Some(json!({"pin": {"issue": 440}, "to": "next", "at": 0}))
+    );
     w.model.says("It is being built.");
     let r = w
         .call(Method::GET, &format!("{F}/t/440"), None, Some(&c))

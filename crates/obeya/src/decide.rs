@@ -1012,9 +1012,10 @@ pub fn frozen_while(kind: &str) -> &'static str {
     }
 }
 
-/// Presses Obeya never offers on a frozen ticket.
+/// Presses Obeya never offers on a frozen ticket: a hold and its lifting.
+/// Its place in line stays the person's to change (D4).
 pub fn frozen_refuses(kind: &str) -> bool {
-    matches!(kind, "hold" | "release" | "top")
+    matches!(kind, "hold" | "release")
 }
 
 // ------------------------------------------------- a point in the text

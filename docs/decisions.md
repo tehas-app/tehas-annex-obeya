@@ -131,8 +131,9 @@ assumptions, listed under "Assumed, for the owner to confirm" at the end.
 - Reads and explains; offers presses as buttons the person makes. Writes
   nothing on its own.
 - **Work in progress is frozen.** While a ticket is being planned or built,
-  nothing pulls it from the production line: no hold, no release change, no
-  move on the board, for it or for its epic. Its chat says so. People can
+  nothing pulls it from the production line: no hold, for it or for its
+  epic, and its text stays as it is. Its place in line and its release stay
+  the person's to change (D4). Its chat says so. People can
   still comment; the comments are kept and answered in the same thread when
   the work is done.
 - When a ticket's status changes, it says so in that ticket's thread, in the
@@ -149,7 +150,7 @@ assumptions, listed under "Assumed, for the owner to confirm" at the end.
     bullet a point. When the heading is there, the bullet goes under it.
     The text already there is never rewritten.
   - Refused while the ticket is frozen, being planned or built, or its
-    epic is: the same rule as every move (A13), with a plain sentence:
+    epic is: the same rule as a hold (A13, D4), with a plain sentence:
     "#428 is frozen while its epic is being worked on, so its text stays
     as it is until that ends."
   - Changing the text ends any earlier go-ahead, as the factory already
@@ -385,6 +386,7 @@ and the prototype. The spec gives the reason for each.
 - A12. Approve is start.
 - A13. Work in progress is frozen in industry's queue rules too, for a
   ticket and its whole epic, so the millwright's moves keep it as well.
+  Amended by D4: a person's own moves of frozen work are taken.
 - A14. A millwright pin still ranks first; Obeya shows it as "Pinned to the
   front" and does not count it against the cap.
 - A15. A comment on a ticket with an open millwright ask counts as its
@@ -476,8 +478,8 @@ gives the reason for each.
 - B14. The page state says whether the factory can be read; when it
   cannot, tickets and releases say so and presses to industry are off,
   while chats and a failed line's Try again stay usable.
-- B15. A ticket frozen only by its epic keeps every press but hold,
-  release, moves and move to the front.
+- B15. A ticket frozen only by its epic keeps every press but hold and
+  release (Lift the hold). Its moves and Move to the front stay (D4).
 - B16. The first view fetches only itself: its own modules, the picked
   business rules, and each part's stylesheet by its hashed name.
 - B17. The millwright's options are offered only to a person whose comment
@@ -627,6 +629,36 @@ whose sub-tickets joined an epic is about the epic.
   stays blank, and the dialog says to open it in a full window. The
   owner's call, 2026-11-20; the prototype and the built Obeya show it the
   same.
+
+- D4. Frozen work is the person's to move and prioritize, and the actions
+  are one row, the safe ones first. The owner's calls, 2026-11-21; the
+  prototype and the built Obeya show them the same.
+  - A ticket or an epic being planned or built may be moved by a person: on
+    the board it lifts and drags, its arrows and its release are there, and
+    in its chat and its view Move to the front and its release are offered.
+    Its work goes on where it is put. Hold and Lift the hold stay off while
+    it is frozen, and its text stays frozen. This amends A13 and the frozen
+    rule above: Auto release still leaves work under way where it is, and
+    the helper does not offer to move it. Industry's queue takes the moves
+    (tehas-industry#1501).
+  - The presses under the chat's box and in the ticket view are in one
+    order: Prioritize, Hold, Ask for a plan, Refine, Move to the front, the
+    release (or "Ships with epic #n in 0.x" in the ticket view), Open
+    preview, Open the pull request, the millwright's question's answers,
+    then Lift the hold, Approve and Try again. The common and safe ones are
+    first from the left. The row keeps to one line: what does not fit goes,
+    from the end, into "More actions" at the row's end, a menu whose items
+    press the real ones. The presses sit centred in the panel, and the
+    frozen band is a note over the stream, or over the presses in the
+    ticket view, never in the row.
+  - Hold asks why in a dialog of its own, "Hold #n", with the reason
+    required, up to 300 characters, and "Keep it going" to leave it. The
+    row has no reason box any more. The reason is posted on the ticket.
+  - A ticket ready to merge whose preview serves shows it at the foot of
+    the logbook column, headed "Preview": the app drawn at 1440 by 900 and
+    scaled whole to the column, with Enlarge, which opens the preview's
+    dialog (D3), and "Open in a full window". It is framed as the dialog
+    frames it.
 
 ## Open, for the owner
 

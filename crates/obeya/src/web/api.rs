@@ -255,17 +255,8 @@ async fn factory(
             if !matches!(to, "current" | "next" | "backlog") || !body["pin"].is_object() {
                 return bad("A move names a ticket or an epic and a release.");
             }
-            if let Some(t) = pin_ticket(app, f, &body["pin"])
-                && t.frozen
-            {
-                return error(
-                    StatusCode::CONFLICT,
-                    &format!(
-                        "#{} is being worked on, so it stays where it is. Work in progress is never pulled from the production line.",
-                        t.n
-                    ),
-                );
-            }
+            // Frozen work is the person's to move too (D4): industry keeps
+            // its work going wherever it is put.
             let mut ask = json!({"pin": body["pin"], "to": to});
             // No place given is the end of the release, as industry takes it.
             if let Some(at) = body["at"].as_u64() {
@@ -332,11 +323,6 @@ async fn factory(
         (&Method::GET, ["live"]) => live(app, who, f),
         _ => super::not_found(),
     }
-}
-
-fn pin_ticket(app: &App, f: &str, pin: &Value) -> Option<decide::Ticket> {
-    let n = pin["issue"].as_u64().or_else(|| pin["epic"].as_u64())?;
-    app.ticket(f, n)
 }
 
 /// Industry's sentence on the 404 of a factory that plans no releases.

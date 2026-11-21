@@ -49,6 +49,18 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const SETTLE = 1500;
 
 /**
+ * Presses `text` in the row at `row`: the press itself when it is in sight,
+ * else its stand-in in the row's More actions, as a person would.
+ * @param {any} p @param {string} row @param {string} text
+ */
+async function pressIn(p, row, text) {
+  const real = p.locator(row + " > button:not(.obeya-over)", { hasText: text });
+  if (await real.count()) return real.first().click();
+  await p.locator(row + " > .obeya-more > button.obeya-more-btn").click();
+  await p.locator(row + " > .obeya-more [role=menuitem]", { hasText: text }).click();
+}
+
+/**
  * A fresh fixture world and a page that records what goes wrong.
  * @param {{ width: number, height: number }} vp @param {{ touch?: boolean }} [o] touch: a phone's touch screen
  */
@@ -172,7 +184,7 @@ for (const vp of VIEWPORTS) {
     const { ctx, p } = await open(vp);
     await p.route(/^https:\/\/uat-454\.acme\.tehas\//, (r) => r.fulfill({ status: 200, contentType: "text/html", body: "<!doctype html><title>The preview</title><body style=\"margin:0;background:#cde\">Preview</body>" }));
     await p.goto(base + "/t/424"); await wait(SETTLE);
-    await p.locator("#obeya-presses button", { hasText: "Open preview" }).click(); await wait(800);
+    await pressIn(p, "#obeya-presses", "Open preview"); await wait(800);
     const fit = () => p.evaluate(() => {
       const st = document.querySelector("dialog.obeya-preview[open] .obeya-pv-stage"), f = document.querySelector("dialog.obeya-preview[open] iframe");
       if (!st || !f) return null;
@@ -197,6 +209,48 @@ for (const vp of VIEWPORTS) {
     check(`${vp.name}: the preview breaks no CSP rule ${csp.join("; ")}`, !csp.length);
     await p.keyboard.press("Escape"); await wait(300);
     check(`${vp.name}: Escape closes the preview`, (await p.locator("dialog.obeya-preview[open]").count()) === 0);
+    await ctx.close();
+  }
+
+  // The actions keep to one line; what does not fit is in More actions,
+  // whose menu opens in sight. A ticket ready to merge shows its preview
+  // whole at the foot of the logbook, where there is room for one.
+  {
+    const { ctx, p } = await open(vp);
+    await p.route(/^https:\/\/uat-454\.acme\.tehas\//, (r) => r.fulfill({ status: 200, contentType: "text/html", body: "<!doctype html><title>The preview</title><body style=\"margin:0;background:#cde\">Preview</body>" }));
+    await p.goto(base + "/t/424"); await wait(SETTLE);
+    const row = await p.evaluate(() => {
+      const r = document.getElementById("obeya-presses");
+      if (!r || r.hidden) return null;
+      const shown = [...r.children].filter((k) => getComputedStyle(k).display !== "none").map((k) => k.getBoundingClientRect());
+      const over = r.querySelectorAll(":scope > .obeya-over").length;
+      return { shown: shown.length, over, lines: new Set(shown.map((b) => Math.round(b.top + b.height / 2))).size, right: Math.max(...shown.map((b) => b.right)) <= r.getBoundingClientRect().right + 1 };
+    });
+    check(`${vp.name}: the actions keep to one line (${JSON.stringify(row)})`, !!row && row.shown > 0 && row.lines === 1 && row.right);
+    if (row && row.over) {
+      await p.locator("#obeya-presses > .obeya-more > button.obeya-more-btn").click(); await wait(300);
+      const menu = await p.evaluate(() => {
+        const m = document.querySelector("#obeya-presses .obeya-more-menu");
+        if (!m) return null;
+        const b = m.getBoundingClientRect();
+        return { items: m.querySelectorAll("[role=menuitem], select").length, seen: b.width > 0 && b.left >= 0 && b.right <= innerWidth + 1 && b.top >= 0 && b.bottom <= innerHeight + 1 };
+      });
+      check(`${vp.name}: More actions opens its menu in sight, a stand-in for each press left out (${JSON.stringify(menu)})`, !!menu && menu.seen && menu.items === row.over);
+      await p.keyboard.press("Escape"); await wait(200);
+    }
+    const log = await p.evaluate(() => {
+      const l = document.getElementById("obeya-log");
+      if (!l || getComputedStyle(l).display === "none") return { shown: false };
+      const st = l.querySelector(".obeya-log-pv-stage"), f = st && st.querySelector("iframe");
+      if (!st || !f) return { shown: true, stage: false };
+      const o = st.getBoundingClientRect(), b = f.getBoundingClientRect(), lb = l.getBoundingClientRect();
+      return { shown: true, stage: true, w: Math.round(b.width), h: Math.round(b.height), sw: st.clientWidth, sh: st.clientHeight,
+        inside: b.left >= o.left - 1 && b.right <= o.right + 1 && b.top >= o.top - 1 && b.bottom <= o.bottom + 1 && o.bottom <= lb.bottom + 1 };
+    });
+    if (log.shown) check(`${vp.name}: the logbook's preview is the app scaled whole to its column (${JSON.stringify(log)})`,
+      !!log.stage && !!log.inside && Math.abs(log.w - log.sw) <= 2 && Math.abs(log.h - Math.round(log.sw * 900 / 1440)) <= 2);
+    const csp = await p.evaluate(() => /** @type {any} */ (window).__csp);
+    check(`${vp.name}: the actions and the logbook's preview break no CSP rule ${csp.join("; ")}`, !csp.length);
     await ctx.close();
   }
 

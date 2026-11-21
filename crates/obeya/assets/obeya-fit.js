@@ -11,12 +11,13 @@ export const rest = (xs) => ofKinds(xs, ["release", "start", "retry"]).concat(xs
 
 let seq = 0;
 
-/** @param {HTMLElement} line @param {number} [tries] frames to wait for it to be in the page */
-export function fitRow(line, tries = 30) {
+/** @param {HTMLElement} line @param {number} [tries] frames to wait for it to be in the page: a view may wait on its data first */
+export function fitRow(line, tries = 600) {
   // A ref runs while the island still builds the row: start once it stands.
+  // Built from a template, the row's document has no window until then.
   if (!line.isConnected) {
-    const w = line.ownerDocument.defaultView;
-    if (tries && w) w.requestAnimationFrame(() => fitRow(line, tries - 1));
+    const w = line.ownerDocument.defaultView || globalThis;
+    if (tries && w.requestAnimationFrame) w.requestAnimationFrame(() => fitRow(line, tries - 1));
     return;
   }
   if (line.dataset.obeyaFit) return;
@@ -92,7 +93,7 @@ export function fitRow(line, tries = 30) {
     watch.takeRecords();
     on();
   }
-  new w.ResizeObserver(() => fit()).observe(line);
+  if (w.ResizeObserver) new w.ResizeObserver(() => fit()).observe(line);
   // The presses change width, not the row, once the page's fonts arrive.
   if (d.fonts) { d.fonts.ready.then(() => fit()); d.fonts.addEventListener("loadingdone", () => fit()); }
   fit();

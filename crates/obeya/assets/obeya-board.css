@@ -92,7 +92,6 @@
   .obeya-board-card.obeya-moved { border-color: color-mix(in srgb, var(--stage-proto) 50%, transparent); box-shadow: 0 0 0 2px var(--stage-proto-soft) }
   .obeya-bc-urgent { padding: 0 6px; border-radius: 99px; background: var(--stage-stop-soft); color: var(--stage-stop); font-weight: 700 }
   .obeya-bc-from { padding: 0 6px; border-radius: 99px; background: var(--stage-proto-soft); color: var(--stage-proto); font-weight: 600 }
-  .obeya-board-card.obeya-frozen-card { cursor: not-allowed }
   .obeya-bc-frozen { display: inline-flex; align-items: center; gap: 4px; padding: 0 6px; border-radius: 99px; background: var(--stage-line-soft); color: var(--stage-line); font-weight: 600 }
   .obeya-bc-frozen svg { width: 11px; height: 11px }
 }
