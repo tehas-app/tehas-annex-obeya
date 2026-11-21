@@ -96,6 +96,15 @@ person moves to another chat.
   --all-targets -- -D warnings` and `cargo test --locked`. The pages:
   `node --test test/*.test.mjs` in `crates/obeya/assets`, and the tsc
   check in the README.
+- The architecture test: `python3 -I scripts/architecture.py` (and
+  `--base origin/main` as CI runs it on a pull request), with its own
+  tests in `scripts/architecture_test.py`. It holds the counts in
+  `architecture.toml`: a count may not rise, and the pull request that
+  lowers one lowers its `max`. It is enforced only once
+  `.tehas/coding-standard` says `v2`; at `v1`, as now, it is skipped
+  until the first refactoring runs are done, and `--force` shows the
+  counts. From `v2` on, review every pull request against
+  `docs/architecture-review.md`.
 - All of these pass, the oracle on both, before a pull request opens.
 - A change to the prototype adds or updates the scenario that shows it.
 - The tour is Obeya's documentation (decision D4). A change that adds,
