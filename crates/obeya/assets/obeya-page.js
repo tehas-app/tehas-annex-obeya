@@ -420,7 +420,16 @@ function start({ window: w, document: d }) {
     if (m && !d.querySelector("dialog[open]")) { set({ mega: null }); const b = $(m === "tasks" ? "obeya-tasks-btn" : m === "pins" ? "obeya-pins-btn" : "obeya-milestones"); if (b) b.focus(); }
     if (body.classList.contains("obeya-side-open")) { body.classList.remove("obeya-side-open"); if (sideToggle) sideToggle.focus(); }
   };
+  // The page's own box until the box's island draws it: a send pressed on
+  // it is held, not sent as a plain form, which would load the page anew
+  // and lose the words. The island sends it once it stands.
+  /** @param {Event} e */
+  const early = (e) => {
+    const f = /** @type {HTMLElement} */ (e.target);
+    if (f.matches && f.matches("form[data-obeya-shell]")) { e.preventDefault(); f.setAttribute("data-obeya-held", ""); }
+  };
   const pop = () => apply(at(w.location, base));
+  d.addEventListener("submit", early, true);
   d.addEventListener("click", inPage);
   d.addEventListener("click", outside);
   d.addEventListener("keydown", keys);
@@ -548,6 +557,7 @@ function start({ window: w, document: d }) {
       for (const off of roots) off();
       if (P.peers) P.peers.close();
       for (const off of handlers) off();
+      d.removeEventListener("submit", early, true);
       d.removeEventListener("click", inPage);
       d.removeEventListener("click", outside);
       d.removeEventListener("keydown", keys);
