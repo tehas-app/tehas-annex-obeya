@@ -447,6 +447,12 @@ before a step takes it.
 | `src/web/chat.rs:346-352`, `src/store.rs:505-539` | Plausible: a shared command carries its author's chat id to other people, and clearing history keeps it. |
 | `src/answers.rs:74-76`, `src/web/api.rs:99` | `/obeya/serves` is typed and faked but never called; `/api/me` has no page caller. |
 | `src/answers.rs:27,123,303,455` | Found by the O1 grade (R4): `preview`, `roll` and `pending` parse with `lenient`, so a field that does not parse becomes none instead of being refused. |
+| `src/turn.rs:276-284`, `src/tools.rs:547-557`, `src/tools.rs:784-795`, `src/web.rs:762-775` | Four readers use a 2xx answer of `ticket/<n>` without checking it reads as a view: unreadable is read by key. O4 keeps them through `answers::Ticket` (D19). |
+| `src/web/chat.rs:569-573` | A press other than a reply goes to industry as it came, with any other keys and values. O4 keeps it through `asks::Press::AsCame`. |
+| `src/web/api.rs:279-283` | A move's `pin` is checked only as an object and sent on; industry refuses an off-shape one in its words. O4 keeps it through `asks::AsCame`. |
+| `src/web/api.rs:245` | Apply sends the page's `basis` as it came, text or not. O4 keeps it through `asks::AsCame`. |
+| `src/web/chat.rs:1032-1046` | The chat's move sends the stored offer's `pin` and `to` unchecked, and takes a 2xx not of the move's shape as moved. O4 keeps both. |
+| `src/web/chat.rs:391-394` | The status line reads the releases board from industry's body whatever its status. O4 keeps it through `Refusal::reads_as`. |
 
 ### Found by the O1 grade
 

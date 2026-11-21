@@ -1202,6 +1202,155 @@ as not found, and the dialog says the ticket is not open here.
     own chats and the tickets. "View all" for more than seven rooms comes
     with the build. Nothing from a room goes into the host bridge.
 
+- D19. The industry port is one method per thing Obeya asks of industry,
+  not a relay. Step O4 of coding standard v2
+  (`docs/plans/2026-11-21-coding-standard-v2.md`), 2026-11-21. Chosen by
+  a panel of three fresh judges, as the plan asks; the owner's calls it
+  leaves are in `docs/architecture.md`, "Found on the way". The design in
+  full, with every call site, is `docs/plans/2026-11-21-o4-o5-ports.md`.
+  - **The choice.** `Industry` has 24 named methods: take, me, sign out,
+    access, tickets, releases, a ticket, its console, its flow, may
+    report, skills, hints, plan, apply, move, prepare, release, press,
+    close, a point, a change, a comment, filing, a report. Each takes
+    Obeya's request types and answers the types of `answers.rs` or a few
+    named outcomes: `Fail` (`Down`, `Refused(Refusal { why, said })`,
+    `Unreadable`), and each route's own answers (`Board::NotPlanned`,
+    `Access::NotServed` and `Hidden`, `Comment::AskWaits`, skills as
+    `Option`). `HttpIndustry` alone knows routes, headers, bodies and
+    limits; pure decoders in `industry/read.rs` alone read statuses and
+    industry's sentences. The pass-through at `web/api.rs:388` becomes the
+    six release methods and one page-side mapper, `releases_reply`.
+  - **The forms weighed.** Named methods (o4-named); named methods with
+    one typed relay for the page's board, answering checked bytes
+    (o4-relay); named methods by least change, with shared decoders and
+    the callers' own parameters (o4-third). The plan's question, named
+    methods or a relay inside the adapter, is answered by the first and
+    the third against the second.
+  - **The scores.** Each judge scored R1, R2, R4, R6, R7 and churn out of
+    10 (a higher churn score is less churn). o4-named 48, 47 and 48
+    (143); o4-third 47, 46 and 48 (141); o4-relay 42, 36 and 39 (117).
+    Named won 3 of 3, narrowly over third: the third judge's sums tie the
+    two, and each judge chose named for its order of pull requests.
+  - **The reasons.** Named best meets O4's wording: one method per ask,
+    one route each, the answer's type fixed by the method, so the compiler
+    pairs a request with its answer (R2). Its fakes are set by document
+    or outcome, never by status or path (R7). Its order is the only safe
+    one besides relay's: `App::new` always wraps the industry in `Ending`
+    (`web.rs:300`), so `Ending` must forward every named method before any
+    fake overrides one, or the fakes' answers are bypassed and the oracle
+    on the built Obeya fails. Third put those forwards last. Relay keeps
+    two ways to read the releases, moves the page's words and the stage
+    into the adapter, and is the pass-through R5 names as a fault.
+  - **The grafts.** From o4-third: the `Verbatim` newtype, serialize-only
+    and opaque, with `plain_view`, `plain_answer` and `plain_presses`
+    (which merges `answers::release_presses` and `web/api.rs`
+    `presses_plain` into one owner), and one listed `as_json` floor;
+    `asks.rs` as plain request types, the adapter alone writing the
+    body's field names, in today's key order; shared pure decoders from
+    `(status, bytes)` to the typed outcome, used by the adapter, the
+    fixture and the fake, so the fixture's answers pass the same reading
+    as industry's; word-set enums at the request edge (`Slot`,
+    `ReleaseKind`, `PressKind`, `CloseReason`, each tied to `decide`'s
+    words by a test); the "a field dropped is unreadable" and "statuses
+    by name" contract tests; the check `industry-port-untyped`. From
+    o4-relay: the rule that keeps `Down::NotReader` to a person's call on
+    a factory route (`Route::is_factorys()`), so `access` answers a 403
+    as `Access::Hidden` and `Ending` forgets no standing it keeps today;
+    the fixture's unplanned world spelled out (GET releases is
+    `Board::NotPlanned`, a POST on `releases/*` is `Refused(Missing)`,
+    the page's `NO_OBEYA`, as `pass` gives it now); the raw-bytes body
+    test; the fake's path fallback while the tests move. Named's
+    `Shown<T>` is renamed `Answered<T>`, so it does not meet D20's `Shown`.
+  - **What it keeps.** Nothing a person sees changes; every request goes
+    byte for byte. Behaviour on malformed input stays as today, through
+    types that say so: `Ticket { view: Option<View>, doc }` for the four
+    lenient readers; `asks::AsCame` for a press, a pin, a basis and the
+    chat's stored move, passed on as they came; `Refusal::reads_as` for
+    the status line's board. Each is an owner's call, not changed in O4.
+    Industry's missing samples (debug, report can, report, the
+    no-releases 404, a skills 404) are asked of tehas-industry, not made
+    up.
+  - **The order** (R9: expand, move the callers by area, the fakes,
+    contract), each its own pull request, with the counts it lowers:
+    1. Expand: the port as provided methods over today's `call`, the
+       decoders, the contract tests. None lower; `untyped-signatures` up
+       3, with a `why`.
+    2. `Ending` forwards every method. None.
+    3. The person's asks: `industry-calls` 28 to 24, `industry-statuses`
+       26 to 22.
+    4. The reads: calls 24 to 9, `industry-rests` 26 to 15, statuses 22
+       to 17.
+    5. The pass-through: `industry-routes` 2 to 1, rests 15 to 6,
+       statuses 17 to 11, `industry-sentences` 1 to 0, calls 9 to 8.
+    6. The presses and writes: calls 8 to 1, rests 6 to 0, statuses 11
+       to 1. Then filing, after O3's `Draft`: calls and statuses to 0.
+    7. The stream typed: `untyped-fields` 12 to 11.
+    8. The fixture at the port: `fixture-routes` 25 to 0.
+    9. The fake at the port, in two: `tests-industry-paths` 115 to 0.
+    10. Contract: `call` and its helpers go; `industry-routes` 1 to 0,
+        `untyped-fields` 11 to 10, `industry-port-untyped` in at 0.
+
+- D20. The model port takes a turn's messages and the tools as Obeya's
+  types. Step O5 of coding standard v2, 2026-11-21, chosen by a panel of
+  three fresh judges as D19 was. The design in full is
+  `docs/plans/2026-11-21-o4-o5-ports.md`.
+  - **The choice.** A port module, `model.rs`:
+    `Model::ask(&[Message], &[ToolSpec]) -> Result<Answer, Failure>`, with
+    `Message` (system, user, assistant with its calls, a tool's result),
+    `ToolCall`, `Args` (the model's untrusted arguments behind a private
+    map, read as the tools read them today), `ToolSpec`, `Fields` and
+    `Param`. gateway.rs alone writes the gateway's JSON, from private wire
+    structs, and reads its answer. The prompt's words stay in turn.rs.
+  - **The forms weighed.** Shape A (o5-a): the callers build typed
+    messages and tool specs, and the adapter writes the wire. Shape B
+    (o5-b): the port takes the turn's whole context in Obeya's terms (the
+    system prompt's parts, the chat's lines, a cue, the rounds), and a
+    new `prompt.rs` owns every word.
+  - **The scores.** R1, R2, R4, R6, R7 and churn, out of 10. o5-a 43, 44
+    and 43 (130); o5-b 44, 43 and 40 (127). A won 3 of 3. The sums are
+    close, and the first judge's favours B by one; each judge chose A for
+    its lower risk.
+  - **The reasons.** A is the plan's O5 as written and changes little
+    outside gateway.rs, turn.rs and tools.rs. Its account of the wire is
+    right: `preserve_order` is on (`Cargo.toml:22`), so serde's field
+    order writes today's bytes. B is the cleaner port for R1 and R2, but
+    rests on a false premise (sorted keys), so its byte-for-byte promise
+    breaks; it rewrites the system prompt's builder and the fixture's
+    reading of the prompt, the code riskiest for the oracle, and lets
+    `Value` cross its port.
+  - **The grafts, from o5-b.** The `Tool` enum with `name` and `parse`,
+    and `Name::Unknown` for a name the model makes up, inside O5 rather
+    than after it; it lives in tools.rs, which owns the tools, and a new
+    check `tool-names` (R1) holds the names there. A `Shown` newtype for a
+    tool's result in `Message::Tool`. The wider set of recorded request
+    cases (wizard, ticket, a round with four calls and the fourth
+    refused, an unknown name, string and object arguments, a result cut
+    as too long, the nudge, intro, catch-up, shaped), and a test that the
+    turn asks what v0.6.3 asked, through `App::handle` and a `Gateway` on
+    a stand-in.
+  - **The wire byte for byte.** `draft_ticket.subs` writes `maxItems`
+    before `description` and `items`; `offer_choices.choices` writes
+    `items` before `maxItems`. The gateway's wire does not move, so the
+    bytes are kept: `Param::Objects` carries `max_first`, set only for
+    `subs`, and the tools are compared byte for byte. A's proposal to swap
+    the keys is not taken.
+  - **The order**, each its own pull request: 1. the samples and the
+    contract tests, recorded from v0.6.3's code (new checks
+    `gateway-imports` at 5 and `tests-gateway-wire` at 14); 2. the port's
+    types beside the old, with temporary converters; 3. the tools as
+    `ToolSpec` and `Tool` (`gateway-tools-wire` 6 to 2, `tool-names` in
+    at 20); 4. arguments as `Args`; 5. the turn's messages as `Message`
+    (`gateway-wire` 29 to 19, `gateway-tools-wire` 2 to 0); 6. the trait
+    in Obeya's terms (`untyped-fields` down 1, `gateway-imports` 5 to 2);
+    7. the fixture's model at the port (`tool-names` 20 to 0,
+    `gateway-imports` 2 to 1); 8. the tests' model at the port
+    (`tests-gateway-wire` 14 to 0, `gateway-imports` 1 to 0); 9. contract:
+    the converters go, the `gateway-wire` pattern is narrowed to the
+    wire's own names (the 19 hits left are a line's `"choices"`, O3's) and
+    the fixture leaves its allowed list: `gateway-wire` 0.
+    `untyped-signatures` falls by 12 over the nine. The gateway's answer
+    samples are asked of tehas-industry.
+
 ## Open, for the owner
 
 Found while building; each needs the owner's word. The handover gives a
