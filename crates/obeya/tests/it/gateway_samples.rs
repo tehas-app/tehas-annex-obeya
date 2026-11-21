@@ -805,6 +805,9 @@ fn arguments_too_long_not_json_or_not_an_object_are_none() {
         {"id": "i", "type": "function", "function": {"name": "f", "arguments": 12}},
         {"id": "j", "type": "function", "function": {"name": "f"}},
         {"id": "k", "type": "function", "function": {"name": "f", "arguments": "{\"number\": 1.0}"}},
+        {"id": "l", "type": "function", "function": {"name": "f", "arguments": "{\"number\": 1.00}"}},
+        {"id": "m", "type": "function", "function": {"name": "f", "arguments": "{\"number\": 1e2}"}},
+        {"id": "n", "type": "function", "function": {"name": "f", "arguments": "{\"number\": 1}"}},
     ]));
     let read: Vec<(bool, String)> = got
         .iter()
@@ -815,6 +818,12 @@ fn arguments_too_long_not_json_or_not_an_object_are_none() {
     for i in [1, 3, 4, 5, 6, 7, 8, 9] {
         assert_eq!(read[i].1, "{}", "call {i}");
     }
-    // A number is shown again as the model wrote it.
+    // A number is read as a number, not kept as the model wrote it: one
+    // with a fraction or an exponent stays a float and is written again
+    // the shortest way (1.00 as 1.0, 1e2 as 100.0), never narrowed to a
+    // whole number; one without stays whole.
     assert_eq!(read[10].1, r#"{"number":1.0}"#);
+    assert_eq!(read[11].1, r#"{"number":1.0}"#);
+    assert_eq!(read[12].1, r#"{"number":100.0}"#);
+    assert_eq!(read[13].1, r#"{"number":1}"#);
 }
