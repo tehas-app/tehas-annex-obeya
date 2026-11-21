@@ -443,8 +443,31 @@ impl LineData {
         })
     }
 
+    /// The stored data did not read, so its fields read as absent and a
+    /// change to them is not one a later reader would see.
+    pub fn unread(&self) -> bool {
+        // Keys this Obeya does not know always read; what is kept whole
+        // did not read once and does not now.
+        !self.rest.0.is_empty()
+            && serde_json::from_value::<LineData>(Value::Object(self.rest.0.clone())).is_err()
+    }
+
+    /// The typed fields, then what was kept unread. A field set on data
+    /// that did not read wins over the same key kept as it was stored.
     fn value(&self) -> Value {
-        serde_json::to_value(self).unwrap_or_else(|_| json!({}))
+        let typed = LineData {
+            rest: Rest::default(),
+            ..self.clone()
+        };
+        let Ok(Value::Object(mut out)) = serde_json::to_value(typed) else {
+            return json!({});
+        };
+        for (k, v) in &self.rest.0 {
+            if !out.contains_key(k) {
+                out.insert(k.clone(), v.clone());
+            }
+        }
+        Value::Object(out)
     }
 
     /// The data as stored: none when there is none.

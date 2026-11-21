@@ -785,10 +785,7 @@ pub fn choice_now(lines: &[LineFacts], seq: u64) -> ChoiceNow {
     if line.chosen {
         return ChoiceNow::Answered;
     }
-    if lines[at + 1..]
-        .iter()
-        .any(|l| l.person || l.choices)
-    {
+    if lines[at + 1..].iter().any(|l| l.person || l.choices) {
         return ChoiceNow::Replaced;
     }
     ChoiceNow::Open

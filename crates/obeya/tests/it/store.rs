@@ -339,6 +339,7 @@ fn a_failed_line_reads_and_writes_its_choices_in_one_order() {
 fn what_does_not_read_is_kept_as_it_was() {
     let (l, back) = stored_again(Some(r#"{"queued":"waiting","later":{"x":1}}"#));
     assert_eq!(l.data.queued, Some(Queued::Waiting));
+    assert!(!l.data.unread());
     assert_eq!(
         back.as_deref(),
         Some(r#"{"queued":"waiting","later":{"x":1}}"#)
@@ -353,6 +354,38 @@ fn what_does_not_read_is_kept_as_it_was() {
         assert!(l.data.choices.is_none() && !l.data.failed);
         assert_eq!(back.as_deref(), Some(odd));
     }
+    // A field set on data that did not read is what is stored.
+    let dir = TestDir::new();
+    let s = Stores::open(dir.path()).unwrap();
+    let p = s.person("alice").unwrap();
+    p.add_chat(&chat("k7m2q9x4a", "acme")).unwrap();
+    p.with(|db| {
+        db.execute(
+            "INSERT INTO lines (cid, seq, at, who, text, data) VALUES ('k7m2q9x4a', 1, 5, 'person', 'hi', ?1)",
+            [r#"{"files":[{"id":"f1"}],"queued":"answered"}"#],
+        )
+    })
+    .unwrap();
+    let mut l = p.line("k7m2q9x4a", 1).unwrap().unwrap();
+    assert_eq!(l.data.queued, None);
+    assert!(l.data.unread());
+    l.data.queued = Some(Queued::Waiting);
+    p.set_line_data("k7m2q9x4a", 1, &l.data).unwrap();
+    let back: String = p
+        .with(|db| {
+            db.query_row(
+                "SELECT data FROM lines WHERE cid = 'k7m2q9x4a' AND seq = 1",
+                [],
+                |r| r.get(0),
+            )
+        })
+        .unwrap();
+    assert_eq!(back, r#"{"queued":"waiting","files":[{"id":"f1"}]}"#);
+    assert_eq!(
+        p.line("k7m2q9x4a", 1).unwrap().unwrap().data.queued,
+        None,
+        "the line still does not read, so its fields read as absent"
+    );
     for unread in [None, Some("{"), Some("[1]"), Some("null")] {
         let (l, _) = stored_again(unread);
         assert_eq!(l.data, LineData::default());

@@ -877,6 +877,9 @@ fn keep_for_later(ctx: &Ctx<'_>) -> Value {
     let Some(mut l) = lines.into_iter().rev().find(|l| l.who == Speaker::Person) else {
         return refused("there is nothing to keep");
     };
+    if l.data.unread() {
+        return refused("there is nothing to keep");
+    }
     if l.data.queued != Some(Queued::Waiting) {
         l.data.queued = Some(Queued::Waiting);
         ctx.app.update_line(ctx.login, ctx.factory, ctx.cid, &l);
