@@ -20,7 +20,7 @@ function part(p) {
     : p.kind === "tokens" ? [html`<b>${String(p.count)}</b>`, " tokens"]
     : p.kind === "round" ? ["round ", html`<b>${p.at + " of " + p.limit}</b>`]
     : p.kind === "took" ? [p.pre || "", html`<b>${Math.max(1, Math.round(p.seconds / 60)) + " min"}</b>`]
-    : p.kind === "since" ? [p.pre || "", html`<b>${Math.max(1, Math.round((Date.now() / 1000 - p.at) / 60)) + " min"}</b>`]
+    : p.kind === "since" ? [p.pre || "", html`<b>${p.minutes + " min"}</b>`]
     : (p.pre || "") + (p.text || "");
   return html`<span>${inside}</span>`;
 }

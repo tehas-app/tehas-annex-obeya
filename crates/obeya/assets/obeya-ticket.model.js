@@ -35,7 +35,7 @@ export function model(s, _p, now) {
   Object.assign(m, {
     url: v.url || (t && t.url) || "", pill: PILL[stage] || "go", says: t ? words(t) : (v.state && v.state.says) || stageName(stage), author: t ? t.author : "",
     html: render(v.text || "", R), stages: m.epic ? null : stages(v, stage).map((x, i) => ({ ...x, small: v.progress && v.progress.stages && v.progress.stages[i] && v.progress.stages[i].fact ? v.progress.stages[i].fact.text : x.small })),
-    detail: v.progress && v.progress.detail ? { tone: v.progress.detail.tone, rows: v.progress.detail.rows || [], ticks: v.progress.detail.ticks || null } : null,
+    detail: v.progress && v.progress.detail ? { tone: v.progress.detail.tone, rows: (v.progress.detail.rows || []).map((/** @type {any[]} */ row) => row.map((p) => (p.kind === "since" ? { kind: "since", pre: p.pre, minutes: Math.max(1, Math.round((now / 1000 - p.at) / 60)) } : p))), ticks: v.progress.detail.ticks || null } : null,
     frozen: frozen ? (stage === "plan" ? "planned" : stage === "build" ? "built" : "epic") : null,
     actions: m.epic ? null : (v.actions || []).filter((/** @type {any} */ a) => PRESS[a.kind]).map((/** @type {any} */ a) => ({ kind: a.kind, label: PRESS[a.kind], primary: a.kind === "retry" || a.kind === "start", enabled: a.enabled !== false && !(frozen && FROZEN.includes(a.kind)), why: a.why || null, busy: !!s.busy["act:" + n + ":" + a.kind] })),
     question: v.question && v.question.choices ? v.question.choices.map((/** @type {string} */ q) => ({ label: q, busy: !!s.busy["act:" + n + ":answer:" + q], why: v.question.why || null })) : null,

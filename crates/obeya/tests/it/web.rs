@@ -720,7 +720,7 @@ async fn a_frozen_ticket_is_not_held_and_its_comments_wait() {
     }
     w.industry.set(Method::GET, "/obeya/f/acme/tickets", 200, t);
     w.model
-        .says("Comments left while it was frozen: the footer stays small.");
+        .says("What you asked while it was frozen: the footer stays small.");
     w.call(Method::GET, &format!("{F}/tickets"), None, Some(&c))
         .await;
     w.app.settled().await;
@@ -733,7 +733,7 @@ async fn a_frozen_ticket_is_not_held_and_its_comments_wait() {
         lines.last().unwrap()["text"]
             .as_str()
             .unwrap()
-            .starts_with("Comments left while it was frozen")
+            .starts_with("What you asked while it was frozen")
     );
     let asked = w.model.asked.lock().unwrap();
     let last = asked.last().unwrap().last().unwrap()["content"]

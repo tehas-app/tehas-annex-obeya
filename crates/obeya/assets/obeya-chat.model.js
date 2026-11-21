@@ -41,8 +41,8 @@ const FROZEN = ["hold", "release"];
  * ticket: industry's, its place on Milestones and its release, from
  * industry's view of it (`s.view`) once that is read. For an epic: its
  * own, from the releases. None for a draft or a factory that cannot be
- * read. A ticket's chat shows its frozen band over the stream, so only
- * another chat about the ticket shows it here.
+ * read. The frozen band is never among the presses (D4): it is a note over
+ * the stream in a ticket's chat, and over the presses in the ticket view.
  * @param {import("./obeya-store.js").State} s
  */
 export function presses(s) {
@@ -54,7 +54,7 @@ export function presses(s) {
   const stage = v.stage || (t && t.stage) || "queue", frozen = !!(v.frozen || (t && t.frozen));
   const link = ((v.progress && v.progress.detail && v.progress.detail.rows) || []).flat().find((/** @type {any} */ p) => p.kind === "link");
   return {
-    n, frozen: frozen ? (stage === "plan" ? "planned" : stage === "build" ? "built" : "epic") : null, band: !(c && c.kind === "ticket"),
+    n, frozen: frozen ? (stage === "plan" ? "planned" : stage === "build" ? "built" : "epic") : null,
     actions: (v.actions || []).filter((/** @type {any} */ a) => PRESS[a.kind]).map((/** @type {any} */ a) => ({ kind: a.kind, label: PRESS[a.kind], primary: a.kind === "retry" || a.kind === "start", enabled: a.enabled !== false && !(frozen && FROZEN.includes(a.kind)), why: a.why || null, busy: !!s.busy["act:" + n + ":" + a.kind] })),
     question: v.question && v.question.choices ? v.question.choices.map((/** @type {string} */ q) => ({ label: q, busy: !!s.busy["act:" + n + ":answer:" + q], why: v.question.why || null })) : null,
     pr: stage === "review" && link ? link.href : null,

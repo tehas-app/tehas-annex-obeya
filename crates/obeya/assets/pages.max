@@ -197,8 +197,8 @@
 # use (obeya-edit.render.js, its model and its stylesheet), and the island
 # composer by 19 for its placeholder.
 library solid 123689
-page obeya 181361 57489
-total obeya 320262 98947
+page obeya 182449 58135
+total obeya 321472 99593
 lazy account 4145
 lazy acts 26037
 lazy board 35703

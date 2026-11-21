@@ -465,7 +465,7 @@ async fn a_line_kept_while_the_epic_was_frozen_is_answered_when_it_ends() {
     }
     w.industry.set(Method::GET, "/obeya/f/acme/tickets", 200, t);
     w.model
-        .says("Comments left while it was frozen: it counts per account.");
+        .says("What you asked while it was frozen: it counts per account.");
     w.call(Method::GET, &format!("{F}/tickets"), None, Some(&c))
         .await;
     w.app.settled().await;
@@ -478,5 +478,91 @@ async fn a_line_kept_while_the_epic_was_frozen_is_answered_when_it_ends() {
             .as_str()
             .unwrap()
             .starts_with(obeya::turn::CATCH_UP)
+    );
+}
+
+#[tokio::test]
+async fn a_part_whose_work_ends_waits_for_the_rest_of_its_epic() {
+    let (w, c) = signed_in().await;
+    let state = |kinds: &[(u64, &str)]| {
+        let mut t = crate::common::tickets();
+        for row in t["tickets"].as_array_mut().unwrap() {
+            for (n, k) in kinds {
+                if row["issue"] == *n {
+                    row["state"]["kind"] = json!(k);
+                }
+            }
+        }
+        t
+    };
+    // #418 and #419 are both being built.
+    w.industry.set(
+        Method::GET,
+        "/obeya/f/acme/tickets",
+        200,
+        state(&[(418, "running")]),
+    );
+    w.call(Method::GET, &format!("{F}/tickets"), None, Some(&c))
+        .await;
+    w.app.settled().await;
+    w.model.says("It is being built.");
+    let (cid, _) = open(&w, &c, 418).await;
+    w.model.push(calls("", &[("keep_for_later", json!({}))]));
+    w.model.says(&decide::kept_said(418, "running"));
+    say(&w, &c, &cid, "Change it so it counts per account").await;
+    let waiting = |got: &Value| {
+        got["lines"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|l| l["who"] == "person")
+            .unwrap()["queued"]
+            .clone()
+    };
+    assert_eq!(waiting(&chat(&w, &c, &cid).await), "waiting");
+    // #418's own work ends, but #419 is still built: #418 stays frozen.
+    w.industry.set(
+        Method::GET,
+        "/obeya/f/acme/tickets",
+        200,
+        state(&[(418, "in_review")]),
+    );
+    w.call(Method::GET, &format!("{F}/tickets"), None, Some(&c))
+        .await;
+    w.app.settled().await;
+    assert_eq!(waiting(&chat(&w, &c, &cid).await), "waiting");
+    // Once #419's ends too, nothing of the epic is frozen.
+    w.industry.set(
+        Method::GET,
+        "/obeya/f/acme/tickets",
+        200,
+        state(&[(418, "in_review"), (419, "in_review")]),
+    );
+    w.model.says("What you asked: it counts per account.");
+    w.call(Method::GET, &format!("{F}/tickets"), None, Some(&c))
+        .await;
+    w.app.settled().await;
+    assert_eq!(waiting(&chat(&w, &c, &cid).await), "answered");
+}
+
+#[tokio::test]
+async fn the_helper_does_not_offer_to_move_frozen_work() {
+    let (w, c) = signed_in().await;
+    w.model.push(calls(
+        "",
+        &[("propose_press", json!({"number": 440, "kind": "top"}))],
+    ));
+    w.model.says("It stays where it is.");
+    let (_, got) = open(&w, &c, 440).await;
+    assert_eq!(
+        tool_results(&w)[0]["error"],
+        "work in progress is never pulled from the production line, so it is not offered a move"
+    );
+    assert!(
+        got["lines"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|l| l["choices"].is_null())
     );
 }

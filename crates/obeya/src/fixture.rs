@@ -1480,7 +1480,7 @@ impl FixtureModel {
             let them = if list.len() == 1 { "it" } else { "them" };
             return done(
                 format!(
-                    "The work on #{} is done. Comments left while it was frozen:\n\n{}\n\nNothing in the work conflicts with {them}. Any of them can become a new ticket.",
+                    "The work on #{} is done. What you asked while it was frozen:\n\n{}\n\nNothing in the work conflicts with {them}. Any of them can become a new ticket.",
                     about.unwrap_or(0),
                     items.join("\n")
                 ),

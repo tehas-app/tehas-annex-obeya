@@ -28,16 +28,21 @@ export function fitRow(line, tries = 600) {
   more.type = "button";
   more.className = "obeya-btn obeya-more-btn";
   more.textContent = "More actions";
-  more.setAttribute("aria-haspopup", "menu");
+  // A plain group of presses, not role=menu: the release's stand-in is a
+  // select, and Tab moves between the items as anywhere else.
   menu.className = "obeya-more-menu";
   menu.id = "obeya-more-" + ++seq;
-  menu.setAttribute("role", "menu");
+  menu.setAttribute("role", "group");
+  menu.setAttribute("aria-label", "More actions");
   more.setAttribute("aria-controls", menu.id);
+  more.setAttribute("aria-expanded", "false");
   const pop = typeof menu.showPopover === "function";
-  if (pop) menu.setAttribute("popover", "");
-  else menu.hidden = true;
+  if (pop) {
+    menu.setAttribute("popover", "");
+    menu.addEventListener("toggle", (e) => more.setAttribute("aria-expanded", String(/** @type {any} */ (e).newState === "open")));
+  } else menu.hidden = true;
   wrap.append(more, menu);
-  const shut = () => { if (pop) menu.hidePopover(); else menu.hidden = true; };
+  const shut = () => { if (pop) menu.hidePopover(); else { menu.hidden = true; more.setAttribute("aria-expanded", "false"); } };
   const place = () => {
     const r = more.getBoundingClientRect(), up = r.bottom + menu.offsetHeight + 8 > w.innerHeight;
     menu.style.left = Math.max(8, Math.min(r.right - menu.offsetWidth, w.innerWidth - menu.offsetWidth - 8)) + "px";
@@ -45,7 +50,7 @@ export function fitRow(line, tries = 600) {
   };
   more.addEventListener("click", () => {
     if (pop) { menu.togglePopover(); if (menu.matches(":popover-open")) place(); }
-    else menu.hidden = !menu.hidden;
+    else { menu.hidden = !menu.hidden; more.setAttribute("aria-expanded", String(!menu.hidden)); }
   });
 
   /** A stand-in for a press that did not fit. @param {Element} k */
@@ -62,9 +67,9 @@ export function fitRow(line, tries = 600) {
     const b = d.createElement("button"), real = /** @type {HTMLButtonElement} */ (k);
     b.type = "button";
     b.className = "obeya-more-item";
-    b.setAttribute("role", "menuitem");
     b.textContent = (k.textContent || "").trim();
     b.disabled = !!real.disabled;
+    if (real.getAttribute("aria-busy") === "true") b.setAttribute("aria-busy", "true");
     if (real.title) b.title = real.title;
     b.addEventListener("click", () => { shut(); real.click(); });
     return b;
@@ -72,8 +77,19 @@ export function fitRow(line, tries = 600) {
 
   const watch = new w.MutationObserver(() => fit());
   const on = () => watch.observe(line, { childList: true, subtree: true, attributes: true, attributeFilter: ["disabled", "aria-busy", "hidden"] });
+  /** @type {ResizeObserver | null} */
+  let ro = null;
+  const onFonts = () => fit();
   function fit() {
     watch.disconnect();
+    // The row was drawn anew without it: let go of it, and of its watchers.
+    if (!line.isConnected) {
+      if (ro) ro.disconnect();
+      if (d.fonts) d.fonts.removeEventListener("loadingdone", onFonts);
+      wrap.remove();
+      delete line.dataset.obeyaFit;
+      return;
+    }
     const items = /** @type {HTMLElement[]} */ ([...line.children].filter((k) => k !== wrap));
     for (const k of items) k.classList.remove("obeya-over");
     if (wrap.parentNode !== line || line.lastElementChild !== wrap) line.append(wrap);
@@ -89,12 +105,15 @@ export function fitRow(line, tries = 600) {
     const out = items.slice(i);
     wrap.hidden = !out.length;
     menu.replaceChildren(...out.map(standIn));
+    // A press pressed from the menu is busy out of sight: More actions shows it.
+    if (out.some((k) => k.getAttribute("aria-busy") === "true")) more.setAttribute("aria-busy", "true");
+    else more.removeAttribute("aria-busy");
     if (!out.length) shut();
     watch.takeRecords();
     on();
   }
-  if (w.ResizeObserver) new w.ResizeObserver(() => fit()).observe(line);
+  if (w.ResizeObserver) (ro = new w.ResizeObserver(() => fit())).observe(line);
   // The presses change width, not the row, once the page's fonts arrive.
-  if (d.fonts) { d.fonts.ready.then(() => fit()); d.fonts.addEventListener("loadingdone", () => fit()); }
+  if (d.fonts) { d.fonts.ready.then(onFonts); d.fonts.addEventListener("loadingdone", onFonts); }
   fit();
 }

@@ -290,7 +290,8 @@ body.obeya-resizing { cursor: col-resize; user-select: none; }
 .obeya-subs .obeya-off { color: var(--text-faint); text-decoration: line-through; }
 .obeya-draft-foot { display: flex; flex-wrap: wrap; gap: 10px; padding: 14px 20px 18px; border-top: var(--edge) solid var(--rule); background: var(--surface-quiet); }
 .obeya-btn { font-size: 13px; font-weight: 500; padding: 8px 15px; border: var(--frame); border-radius: 99px; background: var(--surface); cursor: pointer; }
-.obeya-btn:hover { border-color: var(--good); color: var(--text-cool); }
+.obeya-btn:hover:not(:disabled) { border-color: var(--good); color: var(--text-cool); }
+.obeya-btn:disabled:not([aria-busy="true"]) { opacity: 0.45; cursor: default; box-shadow: none; }
 .obeya-btn.obeya-primary { background: var(--good); border-color: var(--good); color: var(--text-on-good); font-weight: 600; }
 .obeya-thinking { display: flex; align-items: center; gap: 10px; width: 100%; padding: 0 clamp(20px, 3.5vw, 48px) 10px; background: var(--surface-quiet); font-size: 13px; color: var(--text-quiet); }
 .obeya-dots { display: inline-flex; gap: 4px; }
@@ -894,7 +895,7 @@ dialog.obeya-sheet.obeya-wide { width: calc(100vw - 32px); max-width: none; heig
 .obeya-msg.obeya-me.obeya-queued { background: var(--surface); color: var(--text); border: 1.5px dashed color-mix(in srgb, var(--good) 50%, transparent); }
 .obeya-q-mark { display: block; margin-top: 4px; font-size: 11px; opacity: 0.75; }
 .obeya-msg.obeya-me.obeya-queued .obeya-q-mark { color: var(--stage-line); opacity: 1; }
-.obeya-msg.obeya-me.obeya-queued .obeya-q-mark::before { content: "\23F2  "; }
+.obeya-msg.obeya-me.obeya-queued .obeya-q-mark::before { content: ""; display: inline-block; width: 1em; height: 1em; margin-right: 0.3em; vertical-align: -0.15em; background: currentColor; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round'%3E%3Ccircle cx='8' cy='8' r='6'/%3E%3Cpath d='M8 4.5V8l2.5 1.5'/%3E%3C/svg%3E") center / contain no-repeat; }
 .obeya-bc-frozen { display: inline-flex; align-items: center; gap: 4px; padding: 0 6px; border-radius: 99px; background: var(--stage-line-soft); color: var(--stage-line); font-weight: 600; }
 .obeya-bc-frozen svg { width: 11px; height: 11px; }
 /* Busy signs: the one motion the theme allows (theme-industry.css). */
@@ -1111,7 +1112,7 @@ p.obeya-ran { color: var(--text-quiet); font-size: 13px; }
   .obeya-mega { left: 0; right: 0; bottom: 0; max-height: none; border-radius: 0; border-width: 0; padding: 16px 14px calc(20px + env(safe-area-inset-bottom)); }
   .obeya-mega-head { padding-bottom: 12px; margin-bottom: 12px; }
   .obeya-mega-actions { width: 100%; flex-wrap: wrap; }
-  dialog.obeya-list, dialog.obeya-sheet { width: 100vw; max-width: 100vw; height: 100dvh; max-height: 100dvh; margin: 0; border: 0; border-radius: 0; }
+  dialog.obeya-list, dialog.obeya-sheet, :root dialog.obeya-sheet.obeya-wide, :root dialog.obeya-sheet.obeya-preview { width: 100vw; max-width: 100vw; height: 100dvh; max-height: 100dvh; margin: 0; border: 0; border-radius: 0; }
   .obeya-list-head, .obeya-sheet-head { padding: 16px 16px 12px; }
   .obeya-list-head input { width: 100%; order: 3; }
   .obeya-sheet-body { padding: 4px 16px 20px; }
@@ -1840,15 +1841,20 @@ function fitRow(line, tries = 30) {
   line.dataset.obeyaFit = "1";
   const wrap = el("span", "obeya-more"), more = el("button", "obeya-btn obeya-more-btn", "More actions"), menu = el("div", "obeya-more-menu");
   more.type = "button";
-  more.setAttribute("aria-haspopup", "menu");
+  // A plain group of presses, not role=menu: the release's stand-in is a
+  // select, and Tab moves between the items as anywhere else.
   menu.id = "obeya-more-" + ++moreSeq;
-  menu.setAttribute("role", "menu");
+  menu.setAttribute("role", "group");
+  menu.setAttribute("aria-label", "More actions");
   more.setAttribute("aria-controls", menu.id);
+  more.setAttribute("aria-expanded", "false");
   const pop = typeof menu.showPopover === "function";
-  if (pop) menu.setAttribute("popover", "");
-  else menu.hidden = true;
+  if (pop) {
+    menu.setAttribute("popover", "");
+    menu.addEventListener("toggle", (e) => more.setAttribute("aria-expanded", String(e.newState === "open")));
+  } else menu.hidden = true;
   wrap.append(more, menu);
-  const shut = () => { if (pop) menu.hidePopover(); else menu.hidden = true; };
+  const shut = () => { if (pop) menu.hidePopover(); else { menu.hidden = true; more.setAttribute("aria-expanded", "false"); } };
   const place = () => {
     const r = more.getBoundingClientRect(), up = r.bottom + menu.offsetHeight + 8 > innerHeight;
     menu.style.left = Math.max(8, Math.min(r.right - menu.offsetWidth, innerWidth - menu.offsetWidth - 8)) + "px";
@@ -1856,7 +1862,7 @@ function fitRow(line, tries = 30) {
   };
   more.addEventListener("click", () => {
     if (pop) { menu.togglePopover(); if (menu.matches(":popover-open")) place(); }
-    else menu.hidden = !menu.hidden;
+    else { menu.hidden = !menu.hidden; more.setAttribute("aria-expanded", String(!menu.hidden)); }
   });
   // A stand-in for a press that did not fit.
   const standIn = (k) => {
@@ -1869,16 +1875,26 @@ function fitRow(line, tries = 30) {
       return l;
     }
     const b = el("button", "obeya-more-item", (k.textContent || "").trim()); b.type = "button";
-    b.setAttribute("role", "menuitem");
     b.disabled = !!k.disabled;
+    if (k.getAttribute("aria-busy") === "true") b.setAttribute("aria-busy", "true");
     if (k.title) b.title = k.title;
     b.addEventListener("click", () => { shut(); k.click(); });
     return b;
   };
   const watch = new MutationObserver(() => fit());
   const on = () => watch.observe(line, { childList: true, subtree: true, attributes: true, attributeFilter: ["disabled", "aria-busy", "hidden"] });
+  let ro = null;
+  const onFonts = () => fit();
   function fit() {
     watch.disconnect();
+    // The row was drawn anew without it: let go of it, and of its watchers.
+    if (!line.isConnected) {
+      if (ro) ro.disconnect();
+      if (document.fonts) document.fonts.removeEventListener("loadingdone", onFonts);
+      wrap.remove();
+      delete line.dataset.obeyaFit;
+      return;
+    }
     const items = [...line.children].filter((k) => k !== wrap);
     for (const k of items) k.classList.remove("obeya-over");
     if (wrap.parentNode !== line || line.lastElementChild !== wrap) line.append(wrap);
@@ -1893,12 +1909,15 @@ function fitRow(line, tries = 30) {
     const out = items.slice(i);
     wrap.hidden = !out.length;
     menu.replaceChildren(...out.map(standIn));
+    // A press pressed from the menu is busy out of sight: More actions shows it.
+    if (out.some((k) => k.getAttribute("aria-busy") === "true")) more.setAttribute("aria-busy", "true");
+    else more.removeAttribute("aria-busy");
     if (!out.length) shut();
     watch.takeRecords();
     on();
   }
-  if (window.ResizeObserver) new ResizeObserver(() => fit()).observe(line);
-  if (document.fonts) { document.fonts.ready.then(() => fit()); document.fonts.addEventListener("loadingdone", () => fit()); }
+  if (window.ResizeObserver) { ro = new ResizeObserver(() => fit()); ro.observe(line); }
+  if (document.fonts) { document.fonts.ready.then(onFonts); document.fonts.addEventListener("loadingdone", onFonts); }
   fit();
 }
 // The presses of what the chat is about, under the box: for a filed
@@ -2823,7 +2842,7 @@ function keep(c, text, node) {
 function answerKept(c, n) {
   if (!c.waiting || !c.waiting.length) return;
   const list = c.waiting.map((w) => "<li>\u201c" + w.text.replace(/[<>&]/g, "") + "\u201d</li>").join("");
-  bot("<p>The work on #" + n + " is done. Comments left while it was frozen:</p><ul>" + list + "</ul><p>Nothing in the work conflicts with " + (c.waiting.length === 1 ? "it" : "them") + ". Any of them can become a new ticket.</p>", c);
+  bot("<p>The work on #" + n + " is done. What you asked while it was frozen:</p><ul>" + list + "</ul><p>Nothing in the work conflicts with " + (c.waiting.length === 1 ? "it" : "them") + ". Any of them can become a new ticket.</p>", c);
   for (const w of c.waiting) { w.node.classList.remove("obeya-queued"); const q = w.node.querySelector(".obeya-q-mark"); if (q) q.textContent = "Answered"; }
   c.waiting = [];
 }

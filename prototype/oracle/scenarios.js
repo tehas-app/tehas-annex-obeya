@@ -227,6 +227,9 @@ scenario("frozen work says it cannot be paused", async (p, check) => {
   const band = await p.one("#obeya-progress .obeya-frozen p");
   check("the band says it cannot be paused, and to ask how it goes (" + (band ? band.textContent : "") + ")", !!band
     && band.textContent === "#440 is frozen while it is being built. It cannot be paused or held until the work is done. Ask here how it is going; a change you ask for is kept and answered when the work is done.");
+  const hold = await p.find("#obeya-presses .obeya-btn", "Hold");
+  // How it is drawn is read in a real browser, by browser-built.js.
+  check("Hold is off", !!hold && hold.disabled);
   // Under jsdom the built page's box can keep its first words on the very
   // first load of a fresh world, so it is read once the page is loaded
   // again; browser-built.js reads it on a first load in a real browser.
@@ -403,7 +406,7 @@ scenario("the news: comments wait for the work, and a ticket ready to merge says
   check("kept for later", !!await p.one(".obeya-msg.obeya-me.obeya-queued"));
   const keptSaid = answerText(await p.reply("Please keep the footer small"));
   check("answered at once: kept, and it cannot be paused", /^Kept\. #440 is being built/.test(keptSaid) && /cannot be paused/.test(keptSaid));
-  check("no answer to it yet", !p.byText(".obeya-say.obeya-bot .obeya-msg", "Comments left while it was frozen"));
+  check("no answer to it yet", !p.byText(".obeya-say.obeya-bot .obeya-msg", "What you asked while it was frozen"));
   p.d.getElementById("obeya-newchat").click();
   const row = (title) => p.byText("#obeya-chats .obeya-row", title);
   const unread = (title) => !!row(title)?.classList.contains("obeya-unread");
@@ -413,7 +416,7 @@ scenario("the news: comments wait for the work, and a ticket ready to merge says
   check("the chat about a ticket ready to merge comes to the top", p.all("#obeya-chats .obeya-row")[0] === row("Footer overlaps the chat on phones"));
   check("both chats are marked unread", unread("Footer overlaps") && unread("Wizard keeps answers"));
   row("Footer overlaps").click();
-  check("answered when the work is done", !!await p.find(".obeya-say.obeya-bot .obeya-msg", "Comments left while it was frozen"));
+  check("answered when the work is done", !!await p.find(".obeya-say.obeya-bot .obeya-msg", "What you asked while it was frozen"));
   const ready = await p.find(".obeya-say.obeya-bot .obeya-msg p", "#440 is ready to merge");
   const link = ready && ready.querySelector("a.obeya-try");
   check("with its preview up, the line says to try it", !!ready && ready.textContent === "#440 is ready to merge. Try it: uat-470.acme.tehas");
@@ -876,7 +879,7 @@ scenario("the actions row: the safe and common presses first, the decisive ones 
   check("a ticket in line: Prioritize, Hold, Move to the front, its release", !!await names("Prioritize|Hold|Move to the front|Release"));
   const more = row().querySelector(":scope > .obeya-more");
   check("More actions closes the row, hidden while everything fits", !!more && more === row().lastElementChild && more.hidden
-    && more.querySelector("button.obeya-more-btn")?.textContent === "More actions" && more.querySelector("button")?.getAttribute("aria-haspopup") === "menu");
+    && more.querySelector("button.obeya-more-btn")?.textContent === "More actions" && more.querySelector("button")?.getAttribute("aria-expanded") === "false");
   check("Hold asks nothing in the row itself", !row().querySelector("input"));
   await p.goto("/t/431");
   check("a paused ticket: Try again comes last", !!await names("Prioritize|Hold|Try again"));
@@ -911,16 +914,17 @@ scenario("presses that do not fit one line go into More actions", async (p, chec
   check("the first stay in the row (" + shown.join("|") + ")", shown.join("|") === "Prioritize|Hold");
   check("the rest leave it", !!row && [...row.querySelectorAll(":scope > .obeya-over")].map((k) => (k.querySelector("select") ? "Release" : k.textContent.trim())).join("|") === "Move to the front|Release");
   const btn = wrap && wrap.querySelector("button.obeya-more-btn"), menu = wrap && wrap.querySelector(".obeya-more-menu");
-  check("More actions closes the row and names its menu", !!btn && !!menu && wrap === row.lastElementChild && btn.getAttribute("aria-controls") === menu.id && menu.getAttribute("role") === "menu");
+  check("More actions closes the row and names its menu, a plain group of presses", !!btn && !!menu && wrap === row.lastElementChild && btn.getAttribute("aria-controls") === menu.id && menu.getAttribute("role") === "group" && menu.getAttribute("aria-label") === "More actions");
   const isOpen = () => (typeof menu.showPopover === "function" ? menu.matches(":popover-open") : !menu.hidden);
-  check("the menu starts shut", !!menu && !isOpen());
+  check("the menu starts shut, and says so", !!menu && !isOpen() && btn.getAttribute("aria-expanded") === "false");
   btn?.click();
-  check("a press opens it", !!menu && isOpen());
+  check("a press opens it, and says so", !!menu && isOpen() && await p.until(() => btn.getAttribute("aria-expanded") === "true"));
   const item = menu && [...menu.querySelectorAll("button.obeya-more-item")].find((b) => b.textContent === "Move to the front");
   const rel = menu && menu.querySelector("label.obeya-more-rel select");
-  check("with a stand-in for each press left out, in order", !!item && item.getAttribute("role") === "menuitem" && !!rel && /^Release/.test(rel.parentElement.textContent)
+  check("with a stand-in for each press left out, in order", !!item && !item.hasAttribute("role") && !!rel && /^Release/.test(rel.parentElement.textContent)
     && !!(item.compareDocumentPosition(rel) & p.w.Node.DOCUMENT_POSITION_FOLLOWING));
   item?.click();
+  check("More actions turns busy while the press it holds is on its way", await p.until(() => btn.getAttribute("aria-busy") === "true"));
   check("a stand-in presses the real one", !!await p.find(".obeya-note", "to the front") && /#455/.test(p.byText(".obeya-note", "to the front")?.textContent || "")
     && !p.d.getElementById("obeya-sheet").open);
 });

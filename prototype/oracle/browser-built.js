@@ -57,7 +57,7 @@ async function pressIn(p, row, text) {
   const real = p.locator(row + " > button:not(.obeya-over)", { hasText: text });
   if (await real.count()) return real.first().click();
   await p.locator(row + " > .obeya-more > button.obeya-more-btn").click();
-  await p.locator(row + " > .obeya-more [role=menuitem]", { hasText: text }).click();
+  await p.locator(row + " > .obeya-more .obeya-more-item", { hasText: text }).click();
 }
 
 /**
@@ -177,6 +177,22 @@ for (const vp of VIEWPORTS) {
     await ctx.close();
   }
 
+  // Frozen work: Hold is off, and drawn so, beside a press that is on.
+  {
+    const { ctx, p } = await open(vp);
+    await p.goto(base + "/t/440"); await wait(SETTLE);
+    const look = await p.evaluate(() => {
+      const bs = [...document.querySelectorAll("#obeya-presses > button.obeya-btn")];
+      const hold = bs.find((b) => b.textContent.trim() === "Hold"), on = bs.find((b) => !(/** @type {HTMLButtonElement} */ (b)).disabled);
+      if (!hold || !on) return null;
+      const st = (/** @type {Element} */ b) => { const c = getComputedStyle(b); return { off: /** @type {HTMLButtonElement} */ (b).disabled, opacity: +c.opacity, cursor: c.cursor }; };
+      return { hold: st(hold), on: st(on) };
+    });
+    check(`${vp.name}: a frozen ticket's Hold is greyed out, unlike its other presses (${JSON.stringify(look)})`,
+      !!look && look.hold.off && look.hold.opacity < 0.6 && look.hold.cursor === "default" && look.on.opacity === 1 && look.on.cursor === "pointer");
+    await ctx.close();
+  }
+
   // The preview of a ticket ready to merge: the app drawn at 1440 by 900,
   // scaled to fit its dialog whole and centred, again when the window
   // changes. The preview's own address is answered here.
@@ -200,6 +216,10 @@ for (const vp of VIEWPORTS) {
     const ok = (/** @type {any} */ x) => !!x && Math.abs(x.w - x.want[0]) <= 1 && Math.abs(x.h - x.want[1]) <= 1 && x.inside && x.centred && x.fills;
     const first = await fit();
     check(`${vp.name}: the preview is drawn at 1440 by 900 and scaled to fit, centred (${JSON.stringify(first)})`, ok(first));
+    if (vp.width < 700) {
+      const box = await p.evaluate(() => { const d = document.querySelector("dialog.obeya-preview[open]"); if (!d) return null; const b = d.getBoundingClientRect(); return [b.left, b.top, b.width, b.height, innerWidth, innerHeight].map(Math.round); });
+      check(`${vp.name}: the preview fills the screen (${JSON.stringify(box)})`, !!box && box[0] === 0 && box[1] === 0 && box[2] === box[4] && box[3] === box[5]);
+    }
     const shown = p.frames().find((f) => /uat-454/.test(f.url()));
     check(`${vp.name}: the preview's app loads in it`, !!shown && (await shown.title()) === "The preview");
     await p.setViewportSize({ width: Math.round(vp.width * 0.8), height: Math.round(vp.height * 0.7) }); await wait(500);
@@ -233,7 +253,7 @@ for (const vp of VIEWPORTS) {
         const m = document.querySelector("#obeya-presses .obeya-more-menu");
         if (!m) return null;
         const b = m.getBoundingClientRect();
-        return { items: m.querySelectorAll("[role=menuitem], select").length, seen: b.width > 0 && b.left >= 0 && b.right <= innerWidth + 1 && b.top >= 0 && b.bottom <= innerHeight + 1 };
+        return { items: m.querySelectorAll(".obeya-more-item, select").length, seen: b.width > 0 && b.left >= 0 && b.right <= innerWidth + 1 && b.top >= 0 && b.bottom <= innerHeight + 1 };
       });
       check(`${vp.name}: More actions opens its menu in sight, a stand-in for each press left out (${JSON.stringify(menu)})`, !!menu && menu.seen && menu.items === row.over);
       await p.keyboard.press("Escape"); await wait(200);
@@ -292,6 +312,10 @@ for (const vp of VIEWPORTS) {
     const asked = ["state", "tickets", "releases", "live"].map((k) => got.filter((u) => u.endsWith("/" + k)).length);
     check(`${vp.name}: the first view asks for its state, tickets, releases and live stream once each (${asked.join(" ")})`, asked.every((n) => n === 1));
     await p.goto(base + "/?view=milestones"); await wait(SETTLE);
+    if (vp.width < 700) {
+      const box = await p.evaluate(() => { const d = document.querySelector("dialog.obeya-wide[open]"); if (!d) return null; const b = d.getBoundingClientRect(); return [b.left, b.top, b.width, b.height, innerWidth, innerHeight].map(Math.round); });
+      check(`${vp.name}: Milestones fills the screen (${JSON.stringify(box)})`, !!box && box[0] === 0 && box[1] === 0 && box[2] === box[4] && box[3] === box[5]);
+    }
     const sheet = await p.evaluate(() => /** @type {HTMLLinkElement | null} */ (document.querySelector('link[data-obeya-css="obeya-board"]'))?.getAttribute("href") || "");
     check(`${vp.name}: Milestones links its hashed stylesheet (${sheet})`, /\/assets\/obeya-board\.[0-9a-f]{8}\.css$/.test(new URL(sheet, base).pathname));
     await ctx.close();

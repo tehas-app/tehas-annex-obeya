@@ -1092,7 +1092,7 @@ fn tell_status(
 /// Ticket `n` moved from `from` to `to`: a status line in each chat about
 /// it, which comes to the top, marked unread. A ticket ready to merge says
 /// where to try it, when its preview is up (A22). A ticket chat with
-/// comments kept while it was frozen gets them answered.
+/// requests kept while it was frozen gets them answered.
 pub(super) fn status_change(app: &Arc<App>, factory: &str, n: u64, from: &str, to: &str) {
     let by = if app.pressed_lately(factory, n) {
         "person"
@@ -1129,7 +1129,13 @@ pub(super) fn status_change(app: &Arc<App>, factory: &str, n: u64, from: &str, t
         ) {
             continue;
         }
-        if direct && decide::own_frozen(from) && !decide::own_frozen(to) {
+        // Still frozen through its epic: the epic's last work to end
+        // answers its kept lines, below.
+        if direct
+            && decide::own_frozen(from)
+            && !decide::own_frozen(to)
+            && app.ticket(factory, n).is_none_or(|t| !t.frozen)
+        {
             catch_up(app, factory, (&login, &p, &cid));
         }
     }

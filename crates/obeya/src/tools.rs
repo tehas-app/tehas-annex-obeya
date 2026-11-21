@@ -439,6 +439,12 @@ async fn propose_press(ctx: &Ctx<'_>, left: &mut Left, args: &Value) -> Value {
             "the ticket is frozen while it or its epic is being planned or built, so it is not held",
         );
     }
+    // D4: the person may move frozen work, but the helper does not offer to.
+    if t.frozen && kind == "top" {
+        return refused(
+            "work in progress is never pulled from the production line, so it is not offered a move",
+        );
+    }
     let mut action = json!({"kind": kind});
     if kind == "hold" {
         let reason = args["reason"].as_str().unwrap_or("").trim();
