@@ -1,0 +1,116 @@
+# The architecture test's checks for tehas-obeya. The method, its rules R1
+# to R10 and the grading are in tehas-docs, wiki/decisions/architecture-method.md;
+# scripts/architecture.py is the same in every repository and reads this file.
+#
+# Each max is today's count, a ratchet: a pull request may not raise it
+# without a new `why`, and the pull request that lowers a count lowers its
+# max. The aim for most is 0 (see docs/architecture-review.md for the
+# questions a reviewer answers on every pull request).
+
+version = 1
+method = "tehas-docs wiki/decisions/architecture-method.md"
+review = "docs/architecture-review.md"
+
+# R1, R2: industry is known in its adapter alone.
+
+[[check]]
+id = "industry-routes"
+rule = "R1"
+what = "industry's /obeya/ routes are written only in the industry adapter (src/industry.rs)"
+pattern = '/obeya/'
+files = ["crates/obeya/src/**/*.rs"]
+allowed = ["crates/obeya/src/industry.rs"]
+comment = "//"
+max = 2
+why = "The baseline at f9df0c64: web.rs and web/api.rs pass page paths on to industry. Step O4 of the plan moves them behind the port."
+
+[[check]]
+id = "fixture-routes"
+rule = "R7"
+what = "the fixture answers the industry port, not industry's paths"
+pattern = '\["obeya",'
+files = ["crates/obeya/src/**/*.rs"]
+comment = "//"
+max = 22
+why = "The baseline at f9df0c64: the fixture matches on paths. Step O2 makes it answer the port."
+
+[[check]]
+id = "industry-headers"
+rule = "R1"
+what = "industry's x-industry-* headers are named only in the industry adapter"
+pattern = 'x-industry-'
+files = ["crates/obeya/src/**/*.rs"]
+allowed = ["crates/obeya/src/industry.rs"]
+comment = "//"
+max = 0
+
+# R1, R2: the model gateway's wire is known in its adapter alone.
+
+[[check]]
+id = "gateway-wire"
+rule = "R2"
+what = "the gateway's chat wire fields (role, choices, tool_calls, tool_call_id) are written only in the gateway adapter (src/gateway.rs)"
+pattern = '"(role|choices|tool_calls|tool_call_id)"'
+files = ["crates/obeya/src/**/*.rs"]
+allowed = ["crates/obeya/src/gateway.rs", "crates/obeya/src/fixture.rs"]
+comment = "//"
+max = 26
+why = "The baseline at f9df0c64: turn, tools, store and chat build the gateway messages. Step O5 moves them behind the model port."
+
+# R4: no untyped JSON across a seam.
+
+[[check]]
+id = "untyped-signatures"
+rule = "R4"
+what = "no serde_json Value in a function's signature"
+mode = "spans"
+start = '\bfn\s+\w+'
+end = '[{;]'
+pattern = '\bValue\b'
+files = ["crates/obeya/src/**/*.rs"]
+allowed = ["crates/obeya/src/fixture.rs"]
+comment = "//"
+max = 106
+why = "The baseline at f9df0c64. Steps O3 to O5 type the ports, the chat line and the core."
+
+[[check]]
+id = "untyped-fields"
+rule = "R4"
+what = "no serde_json Value in a public field of a type"
+pattern = '^\s*pub\s+\w+\s*:.*\bValue\b'
+files = ["crates/obeya/src/**/*.rs"]
+allowed = ["crates/obeya/src/fixture.rs"]
+comment = "//"
+max = 10
+why = "The baseline at f9df0c64: the industry and gateway answers and the live hints carry Value."
+
+# R3, R8: the pure core stays pure and depends inward.
+
+[[check]]
+id = "core-effects"
+rule = "R3"
+what = "the core (decide, plain, bridge, related) uses no network, clock, file, process or environment"
+pattern = '\b(tokio|hyper|rusqlite|std::fs|std::net|std::process|std::env|SystemTime|Instant::now|now_ms\(\))'
+files = ["crates/obeya/src/decide.rs", "crates/obeya/src/plain.rs", "crates/obeya/src/bridge.rs", "crates/obeya/src/related.rs"]
+comment = "//"
+max = 0
+
+[[check]]
+id = "core-inward"
+rule = "R8"
+what = "the core uses no module of the shell or the adapters"
+pattern = 'crate::(web|industry|gateway|store|fixture|turn|tools|session|live|memory|config|assets)\b'
+files = ["crates/obeya/src/decide.rs", "crates/obeya/src/plain.rs", "crates/obeya/src/bridge.rs", "crates/obeya/src/related.rs"]
+comment = "//"
+max = 0
+
+# R5: reported for review, not checked.
+
+[[report]]
+id = "public-items"
+rule = "R5"
+what = "public items per module; a module whose surface grows faster than what it hides is a question in review"
+pattern = '^\s*pub\s+(async\s+)?(fn|struct|enum|trait|const|static|type|mod)\b'
+files = ["crates/obeya/src/**/*.rs"]
+comment = "//"
+top = 8
