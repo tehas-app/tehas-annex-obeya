@@ -899,3 +899,31 @@ fn an_answer_speaks_of_a_press_only_by_a_button_or_a_named_press() {
         assert!(!speaks_of_press(no), "{no}");
     }
 }
+
+#[test]
+fn a_large_idea_is_an_epic_of_its_parts_and_a_small_one_one_ticket() {
+    use decide::Shape;
+    let part = "## What\n\nThe box.\n\n## Done when\n\n- It finds a ticket by its title.";
+    let bold = "**What:** the index.\n**Done when:** a search answers at once.";
+    assert_eq!(decide::draft_shape("idea", &[]), Ok(Shape::One));
+    assert_eq!(decide::draft_shape("problem", &[]), Ok(Shape::One));
+    assert_eq!(
+        decide::draft_shape("idea", &[("Box", part), ("Index", bold), ("Rank", part)]),
+        Ok(Shape::Epic(3))
+    );
+    // A problem is never split, and one part alone is the ticket itself.
+    assert!(decide::draft_shape("problem", &[("A", part), ("B", part)]).is_err());
+    assert!(decide::draft_shape("idea", &[("A", part)]).is_err());
+    // Each part says what it is and when it is done.
+    assert!(decide::draft_shape("idea", &[("A", part), ("B", "")]).is_err());
+    assert!(decide::draft_shape("idea", &[("A", part), ("B", "## What\n\nIt.")]).is_err());
+    assert!(
+        decide::draft_shape("idea", &[("A", part), ("B", "Whatever.\n\nDone whenever.")]).is_err()
+    );
+    let many = vec![("A", part); decide::SUBS_MAX + 1];
+    assert!(decide::draft_shape("idea", &many).is_err());
+    assert_eq!(
+        decide::draft_shape("idea", &many[..decide::SUBS_MAX]),
+        Ok(Shape::Epic(decide::SUBS_MAX))
+    );
+}

@@ -132,14 +132,16 @@ pub fn schemas() -> Vec<Value> {
 fn draft_schema() -> Value {
     function(
         "draft_ticket",
-        "Write or rewrite this chat's draft ticket. It is shown to the person, who files it themselves.",
+        "Write or rewrite this chat's draft ticket, with its sub-tickets when it is an epic, all in one call. It is shown to the person, who files it themselves.",
         object(
             json!({"kind": {"type": "string", "enum": ["idea", "problem"]},
                    "title": {"type": "string"},
                    "body": {"type": "string"},
                    "epic": {"type": "integer"},
-                   "subs": {"type": "array", "items": object(
-                       json!({"title": {"type": "string"}, "body": {"type": "string"}}), &["title"])}}),
+                   "subs": {"type": "array", "maxItems": decide::SUBS_MAX, "description": "For an idea of several separable parts: its tasks, two or more, in the order they are built. The draft is then an epic of them. Leave it out for one piece of work.",
+                       "items": object(
+                       json!({"title": {"type": "string", "description": "Short, the outcome of this part."},
+                              "body": {"type": "string", "description": "A What section and a Done when section, each a few plain lines."}}), &["title", "body"])}}),
             &["kind", "title", "body"],
         ),
     )
@@ -520,21 +522,27 @@ fn draft_ticket(ctx: &Ctx<'_>, left: &mut Left, args: &Value) -> Value {
     if body.chars().count() > 20_000 {
         return refused("the body is too long");
     }
-    let subs: Vec<Value> = args["subs"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(|s| {
-            let t = s["title"].as_str()?.trim();
-            (!t.is_empty() && t.chars().count() <= 256 && !t.contains('\n')).then(
-                || json!({"title": t, "body": s["body"].as_str().unwrap_or("").trim(), "on": true}),
-            )
-        })
-        .take(10)
-        .collect();
-    if kind == "problem" && !subs.is_empty() {
-        return refused("a problem is one ticket, with no sub-tickets");
+    let given: &[Value] = args["subs"].as_array().map_or(&[], Vec::as_slice);
+    let mut parts = Vec::new();
+    for s in given {
+        let t = s["title"].as_str().unwrap_or("").trim();
+        let b = s["body"].as_str().unwrap_or("").trim();
+        if t.is_empty() || t.chars().count() > 256 || t.contains('\n') {
+            return refused("give each sub-ticket a title of one line, at most 256 characters");
+        }
+        if b.chars().count() > 20_000 {
+            return refused("a sub-ticket's body is too long");
+        }
+        parts.push((t, b));
     }
+    let shape = match decide::draft_shape(kind, &parts) {
+        Ok(s) => s,
+        Err(why) => return refused(why),
+    };
+    let subs: Vec<Value> = parts
+        .iter()
+        .map(|(t, b)| json!({"title": t, "body": b, "on": true}))
+        .collect();
     let epic = args["epic"].as_u64().filter(|e| {
         ctx.app
             .ticket(ctx.factory, *e)
@@ -543,7 +551,10 @@ fn draft_ticket(ctx: &Ctx<'_>, left: &mut Left, args: &Value) -> Value {
     let draft = json!({"kind": kind, "title": title, "body": body, "epic": epic,
                        "split": !subs.is_empty(), "subs": subs, "filed": null});
     left.drafted = Some(draft);
-    json!({"drafted": true})
+    match shape {
+        decide::Shape::One => json!({"drafted": true, "as": "one ticket"}),
+        decide::Shape::Epic(n) => json!({"drafted": true, "as": format!("an epic of {n} tickets")}),
+    }
 }
 
 /// Tickets named in a text that the factory has, each once.

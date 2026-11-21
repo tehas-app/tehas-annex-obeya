@@ -732,6 +732,41 @@ whose sub-tickets joined an epic is about the epic.
     "The release presses cannot be read now.", never on: Obeya's server
     passes it on as null, and the page checks it again.
 
+- D9. The helper sizes a request itself and drafts it in one go, so
+  planning takes less back and forth. The owner's call, 2026-11-21: "make
+  sure the obeya chat recommends and maybe builds the epic + tasks for
+  large features itself".
+  - A large feature, one with several parts that can be built and reviewed
+    apart, more than one change, or more than about a day of work, is
+    recommended as an epic and drafted at once with its tasks as
+    sub-tickets, in the order they are built. Each has a short title and a
+    text with a What and a Done when. The helper says in the same answer
+    that it is more than one piece of work, so it is drafted as an epic of
+    that many tickets.
+  - A small one, a problem, a chore or one change, stays one ticket, and
+    the helper says so: it is one piece of work, so it stays one ticket.
+  - The helper asks at most one question before the draft, and only when
+    something essential is missing; asking whether to add it to an open
+    epic counts as that question. What it assumed it says, so the person
+    can change it. The steps of the wizard still run in order, but a step
+    the person already answered is skipped.
+  - The draft is one card: the epic's text, its tasks, each with its What
+    and Done when folded under its title, and one press that files them
+    all ("File 5 tickets"). Nothing is filed until the person presses it;
+    a change asked in the chat rewrites the whole draft.
+  - The draft tool takes the sub-tickets in the same call. Obeya's server
+    holds a draft to its shape, a pure rule (`decide::draft_shape`): a
+    problem is never split, one part alone is the ticket itself, at most
+    ten parts, and each part names its What and its Done when; a draft
+    that does not hold is refused with why, so the helper writes it again.
+  - The prototype and the fixture show it by a sample rule: a new chat's
+    first words that ask for something to be built ("Add a team calendar:
+    show each person's days off, let people add their own, warn when half
+    the team is away, and show it on the dashboard") are drafted at once,
+    the parts after the colon as its tasks; "Add a print button to each
+    ticket" stays one ticket. The real helper judges the size from the
+    words and the factory's tickets.
+
 ## Open, for the owner
 
 Found while building; each needs the owner's word. The handover gives a

@@ -204,16 +204,20 @@
 # first view does not grow. The total by 9553 bytes of script and 1380 of
 # style; the presses (acts) by 4349 for the dialogs, the board by 6584
 # with its styles, and the island board by 5204.
+# Raised again, for the owner to confirm, for decision D9: the draft card
+# shows each sub-ticket's What and Done when, folded under its title. The
+# first view by 39 bytes of script, the total by 176 of script and 343 of
+# style, the draft card by 480 with its styles.
 library solid 123689
-page obeya 183743 57476
-total obeya 330965 99273
+page obeya 183782 57476
+total obeya 331141 99616
 lazy account 4145
 lazy acts 31472
 lazy board 43824
 lazy columns 8828
 lazy commands 5058
 lazy dock 9928
-lazy draft 5295
+lazy draft 5775
 lazy list 15807
 lazy log 14139
 lazy mega 15206

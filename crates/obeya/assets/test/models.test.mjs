@@ -159,6 +159,12 @@ test("chat: the draft card is the latest draft's, while it is open", () => {
   // Into an epic, only the ticked sub-tickets are filed.
   const into = chat(state({ cur: { cid: "c2", n: null, chat: C("c2", "Search", "wizard", null, { draft: "open" }), lines: [{ ...lines[1], draft: { ...d, epic: 430 } }], missing: false, loading: false, found: null } }), {}, NOW);
   assert.equal(into.lines[0].draft.file, "File 2 tickets");
+  // Each sub-ticket's What and Done when is drawn under its title (D9).
+  const told = { ...d, subs: [{ title: "a", body: "## What\n\nA box.\n\n## Done when\n\n- It finds.", on: true }, { title: "b", on: true }] };
+  const shown = chat(state({ cur: { cid: "c2", n: null, chat: C("c2", "Search", "wizard", null, { draft: "open" }), lines: [{ ...lines[1], draft: told }], missing: false, loading: false, found: null } }), {}, NOW);
+  const [a, b] = shown.lines[0].draft.subs;
+  assert.match(a.html, /What/); assert.match(a.html, /Done when/); assert.match(a.html, /<li>It finds\.<\/li>/);
+  assert.equal(b.html, "");
 });
 
 test("chat: sub-tickets filed into an epic make the chat about the epic", () => {

@@ -281,6 +281,61 @@ async fn the_wizard_splits_an_idea_and_files_it() {
     assert!(texts.iter().any(|t| t.contains("backlog")));
 }
 
+/// The helper's draft after a new chat's first words, and its line.
+async fn first_answer(fx: &Fx, text: &str) -> (String, Value) {
+    let (_, c) = fx
+        .call(Method::POST, &format!("{F}/chats"), Some(json!({})))
+        .await;
+    let cid = c["chat"]["cid"].as_str().unwrap().to_owned();
+    fx.call(
+        Method::POST,
+        &format!("{F}/chats/{cid}/say"),
+        Some(json!({"text": text, "version": c["chat"]["version"]})),
+    )
+    .await;
+    fx.app.settled().await;
+    let got = fx
+        .call(Method::GET, &format!("{F}/chats/{cid}"), None)
+        .await
+        .1;
+    let lines = got["lines"].as_array().unwrap();
+    assert_eq!(
+        lines.iter().filter(|l| l["who"] == "helper").count(),
+        2,
+        "{got}"
+    );
+    let said = lines[1]["text"].as_str().unwrap().to_owned();
+    let card = lines.iter().find(|l| l["draft"].is_object()).unwrap();
+    assert!(card["draft"]["filed"].is_null());
+    (said, card["draft"].clone())
+}
+
+#[tokio::test]
+async fn a_large_request_is_drafted_as_an_epic_in_the_first_answer() {
+    let fx = Fx::new();
+    let (said, d) = first_answer(
+        &fx,
+        "Add a team calendar: show each person's days off, let people add their own, warn when half the team is away, and show it on the dashboard",
+    )
+    .await;
+    assert!(said.contains("epic of **4 tickets**"), "{said}");
+    assert_eq!(d["title"], "Add a team calendar");
+    assert_eq!(d["split"], true);
+    let subs = d["subs"].as_array().unwrap();
+    assert_eq!(subs.len(), 4);
+    assert_eq!(subs[0]["title"], "Show each person's days off");
+    assert_eq!(subs[3]["title"], "Show it on the dashboard");
+    for s in subs {
+        let b = s["body"].as_str().unwrap();
+        assert!(b.contains("## What") && b.contains("## Done when"), "{b}");
+    }
+    let (said, d) = first_answer(&fx, "Add a print button to each ticket").await;
+    assert!(said.contains("stays one ticket"), "{said}");
+    assert_eq!(d["kind"], "idea");
+    assert_eq!(d["subs"], json!([]));
+    assert_eq!(d["split"], false);
+}
+
 #[tokio::test]
 async fn the_wizard_files_sub_tickets_into_an_epic_with_no_parent() {
     let fx = Fx::new();
