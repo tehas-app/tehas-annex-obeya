@@ -293,6 +293,10 @@ async fn factory(
             Some(n) => view(app, who, f, n).await,
             None => super::not_found(),
         },
+        (&Method::GET, ["t", n, "session"]) => match decide::ticket_number(n) {
+            Some(n) => session_log(app, who, f, n, q).await,
+            None => super::not_found(),
+        },
         (&Method::POST, ["t", n, "act"]) => match decide::ticket_number(n) {
             Some(n) => match chat::press(app, who, f, n, body, None).await {
                 Ok((said, view)) => ok(&json!({"said": said, "view": view})),
@@ -609,6 +613,29 @@ async fn ticket_chat(app: &Arc<App>, who: &Who, f: &str, n: u64) -> R {
     });
     let c = p.chat(f, &c.cid).ok().flatten().unwrap_or(c);
     ok(&chat_json(app, &who.login, &c))
+}
+
+/// The console of the work on ticket `n`, a piece at a time, as industry
+/// reads it from the factory as the person: from `offset`, or the latest
+/// piece when none is asked. What does not read is the factory not being
+/// reachable, never a guess.
+async fn session_log(app: &Arc<App>, who: &Who, f: &str, n: u64, q: Option<&str>) -> R {
+    let offset = super::query(q, "offset").and_then(|o| o.parse::<u64>().ok());
+    let rest = match offset {
+        Some(o) => format!("ticket/{n}/session?offset={o}"),
+        None => format!("ticket/{n}/session"),
+    };
+    match industry::get(&*app.industry, &who.industry, f, &rest).await {
+        Ok(a) if a.ok() => match decide::session_piece(&a.body) {
+            Some(p) => ok(&p),
+            None => error(StatusCode::BAD_GATEWAY, super::DOWN),
+        },
+        Ok(a) if a.status == 404 => {
+            error(StatusCode::NOT_FOUND, "There is no such open ticket here.")
+        }
+        Ok(_) => error(StatusCode::BAD_GATEWAY, super::DOWN),
+        Err(d) => app.down(who, d),
+    }
 }
 
 async fn view(app: &Arc<App>, who: &Who, f: &str, n: u64) -> R {

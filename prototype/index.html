@@ -758,6 +758,11 @@ button.obeya-user .obeya-caret { font-size: 10px; color: var(--text-faint); }
 .obeya-signed-out { position: fixed; inset: 0; z-index: 30; display: grid; place-items: center; padding: 24px; background: var(--field); }
 .obeya-signed-out > div { display: grid; gap: 14px; justify-items: start; max-width: 420px; }
 .obeya-signed-out h1 { font-size: 32px; letter-spacing: -0.05em; }
+.obeya-frozen .obeya-session-btn { flex: none; align-self: center; margin-left: auto; padding: 4px 12px; font-size: 12px; }
+dialog.obeya-sheet.obeya-session { width: min(1100px, calc(100vw - 32px)); height: calc(100dvh - 64px); max-height: none; display: none; flex-direction: column; padding-bottom: 12px; }
+dialog.obeya-session[open] { display: flex; }
+.obeya-session-log { flex: 1; min-height: 0; margin: 0 20px; padding: 14px 16px; overflow: auto; border-radius: 14px; background: #101512; color: #d8e6dc; font: 12.5px/1.55 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+.obeya-session-log[aria-busy="true"]::before { content: "…"; color: #8fa596; }
 .obeya-signed-out .obeya-signed-out-mark { display: block; height: 34px; width: auto; margin-bottom: 18px; }
 .obeya-signed-out p { color: var(--text-quiet); }
 /* The epic marker */
@@ -1823,8 +1828,46 @@ function frozenBand(n, where = "here") {
   const tx = el("p");
   tx.append(el("b", null, "#" + n + " is frozen while it is being " + frozenWord(n) + "."),
     document.createTextNode(" It cannot be paused or held until the work is done. Ask " + where + " how it is going; a change you ask for is kept and answered when the work is done."));
-  fz.append(tx);
+  const view = el("button", "obeya-btn obeya-session-btn", "View session"); view.type = "button";
+  view.addEventListener("click", () => openSession(n));
+  fz.append(tx, view);
   return fz;
+}
+// The session of the work on a ticket: the console of what the factory's
+// agent does, read through industry a piece at a time, following the end
+// while the work runs. Sample lines, the same as the built Obeya's fixture.
+function sessionLines(n) {
+  const what = frozenWord(n) === "planned" ? "plan" : "work";
+  const steps = ["reading the issue and its comments", "looking at the code around the change", "writing the change", "running the tests: 214 passed",
+    "running the linter: clean", "writing the tests for the change", "running the tests: 221 passed", "checking the page at three widths"];
+  return [what + "-" + n + "-1: started on #" + n, ...steps.slice(0, what === "plan" ? 3 : steps.length).map((s, i) => "[step " + (i + 1) + " of 11] " + s)].join("\n") + "\n";
+}
+function openSession(n) {
+  const dlg = el("dialog", "obeya-sheet obeya-wide obeya-session");
+  dlg.setAttribute("aria-labelledby", "obeya-session-title");
+  const head = el("div", "obeya-sheet-head"), hd = el("div"), h2 = el("h2", null, "Session of #" + n);
+  h2.id = "obeya-session-title";
+  const state = el("div", "obeya-sheet-meta", "Reading the session…"); state.setAttribute("role", "status");
+  hd.append(h2, state);
+  const latest = el("button", "obeya-btn", "Jump to the latest"); latest.type = "button"; latest.hidden = true;
+  const close = el("button", "obeya-close", "×"); close.type = "button"; close.setAttribute("aria-label", "Close");
+  head.append(hd, latest, close);
+  const log = el("pre", "obeya-session-log"); log.setAttribute("aria-busy", "true"); log.tabIndex = 0;
+  dlg.append(head, log, el("p", "obeya-pv-note", "Work in progress is never pulled from the production line. This view only reads it."));
+  document.body.append(dlg);
+  let follow = true;
+  log.addEventListener("scroll", () => { follow = log.scrollHeight - log.scrollTop - log.clientHeight < 24; latest.hidden = follow; });
+  latest.addEventListener("click", () => { follow = true; latest.hidden = true; log.scrollTop = log.scrollHeight; });
+  close.addEventListener("click", () => dlg.close());
+  dlg.addEventListener("click", (e) => { if (e.target === dlg) dlg.close(); });
+  dlg.addEventListener("close", () => dlg.remove());
+  dlg.showModal();
+  setTimeout(() => {
+    log.removeAttribute("aria-busy");
+    log.textContent = sessionLines(n);
+    if (follow) log.scrollTop = log.scrollHeight;
+    state.textContent = "Live: the work goes on while you read.";
+  }, LAG.short);
 }
 function chatExtras(n) {
   const row = el("div", "obeya-t-actions");

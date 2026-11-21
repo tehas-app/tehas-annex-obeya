@@ -230,6 +230,16 @@ scenario("frozen work says it cannot be paused", async (p, check) => {
   const hold = await p.find("#obeya-presses .obeya-btn", "Hold");
   // How it is drawn is read in a real browser, by browser-built.js.
   check("Hold is off", !!hold && hold.disabled);
+  const view = await p.find("#obeya-progress .obeya-frozen .obeya-btn", "View session");
+  check("the band offers to view the session", !!view);
+  if (view) {
+    view.click();
+    const log = await p.until(() => { const l = p.d.querySelector("dialog.obeya-session[open] .obeya-session-log"); return l && /\[step 8 of 11\] checking the page/.test(l.textContent) ? l : null; });
+    check("the session shows the work's console, to its latest line", !!log && /work-440-1: started on #440/.test(log.textContent));
+    check("it says the work goes on", /^Live/.test(p.d.querySelector("dialog.obeya-session .obeya-sheet-meta")?.textContent || ""));
+    p.d.querySelector("dialog.obeya-session .obeya-close")?.click();
+    check("it closes", await p.until(() => !p.d.querySelector("dialog.obeya-session")));
+  }
   // Under jsdom the built page's box can keep its first words on the very
   // first load of a fresh world, so it is read once the page is loaded
   // again; browser-built.js reads it on a first load in a real browser.

@@ -879,6 +879,31 @@ impl World {
 /// Industry, answered in process from the sample data.
 pub struct FixtureIndustry(pub Arc<World>);
 
+/// A sample console of the work on ticket `n`, as a factory's agent writes
+/// it, read from `offset`, or its last part when none is asked.
+fn session_console(n: u64, state: &str, offset: Option<usize>) -> Value {
+    let what = if state == "plan" { "plan" } else { "work" };
+    let mut lines = vec![format!("{what}-{n}-1: started on #{n}")];
+    let steps = [
+        "reading the issue and its comments",
+        "looking at the code around the change",
+        "writing the change",
+        "running the tests: 214 passed",
+        "running the linter: clean",
+        "writing the tests for the change",
+        "running the tests: 221 passed",
+        "checking the page at three widths",
+    ];
+    let end = if state == "plan" { 3 } else { steps.len() };
+    for (i, s) in steps[..end].iter().enumerate() {
+        lines.push(format!("[step {} of 11] {s}", i + 1));
+    }
+    let text = lines.join("\n") + "\n";
+    let size = text.len();
+    let from = offset.unwrap_or(0).min(size);
+    json!({"run": format!("{what}-{n}-1"), "live": true, "offset": from, "next": size, "size": size, "text": &text[from..]})
+}
+
 fn reply(status: u16, body: Value) -> Result<Reply, Down> {
     Ok(Reply { status, body })
 }
@@ -887,6 +912,10 @@ impl FixtureIndustry {
     async fn answer(&self, method: Method, path: &str, body: Option<Value>) -> Result<Reply, Down> {
         let w = &self.0;
         let asks_factory = path.contains("?factory=");
+        let offset: Option<usize> = path
+            .split_once("offset=")
+            .and_then(|(_, v)| v.split('&').next())
+            .and_then(|v| v.parse().ok());
         let path = path.split('?').next().unwrap_or(path);
         let segs: Vec<&str> = path.trim_start_matches('/').split('/').collect();
         let body = body.unwrap_or_else(|| json!({}));
@@ -1010,6 +1039,14 @@ impl FixtureIndustry {
                 w.tell("releases", json!({}));
                 w.tell("tickets", json!({}));
                 reply(200, json!({"ok": true, "said": said}))
+            }
+            (Method::GET, ["obeya", "f", _, "ticket", n, "session"]) => {
+                let n: u64 = n.parse().unwrap_or(0);
+                match w.state_of(n) {
+                    None => reply(404, json!({"error": "There is no such open ticket here."})),
+                    Some(st) if st != "build" && st != "plan" => reply(200, json!({"run": null})),
+                    Some(st) => reply(200, session_console(n, &st, offset)),
+                }
             }
             (Method::GET, ["obeya", "f", _, "ticket", n]) => {
                 let n: u64 = n.parse().unwrap_or(0);

@@ -1712,3 +1712,36 @@ pub fn text_stale(n: u64) -> String {
 pub fn not_yours(n: u64) -> String {
     format!("Only the person who filed #{n}, or someone who may triage it, can change its text.")
 }
+
+// ---------------------------------------------------------------- session
+
+/// The most of a console piece passed on to a page, in bytes.
+pub const SESSION_PIECE_MAX: usize = 64 * 1024;
+
+/// A piece of a ticket's session console as industry answers it, checked and
+/// cleaned: `{"run": null}` when nothing has a console, else the run, whether
+/// it is live, where the piece starts and where the next one does, and its
+/// text with control characters but newline and tab taken out. None when the
+/// answer does not read.
+pub fn session_piece(answer: &Value) -> Option<Value> {
+    let run = answer.get("run")?;
+    if run.is_null() {
+        return Some(json!({"run": null}));
+    }
+    let run = run.as_str().filter(|r| !r.is_empty() && r.len() <= 100)?;
+    let live = answer.get("live")?.as_bool()?;
+    let offset = answer.get("offset")?.as_u64()?;
+    let next = answer.get("next")?.as_u64()?;
+    let text = answer.get("text")?.as_str()?;
+    if next < offset || text.len() > SESSION_PIECE_MAX {
+        return None;
+    }
+    let size = answer.get("size").and_then(Value::as_u64).unwrap_or(next);
+    let clean: String = text
+        .chars()
+        .filter(|c| *c == '\n' || *c == '\t' || !c.is_control())
+        .collect();
+    Some(
+        json!({"run": run, "live": live, "offset": offset, "next": next, "size": size.max(next), "text": clean}),
+    )
+}

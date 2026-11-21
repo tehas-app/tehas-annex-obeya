@@ -744,3 +744,16 @@ recommendation for each.
   new build); whether a kept request should go to the ticket as a comment
   (recommended: no, it stays in the person's own chat, as a comment would
   answer an open question of the millwright's).
+
+## D10. View session on frozen work (2026-11-21)
+
+The band of a ticket being planned or built has a "View session" press. It
+opens a dialog with the console of the work, as industry reads it from the
+factory as the person (`GET .../ticket/<n>/session`). The dialog opens on
+the latest piece and follows the end while the work runs; scrolling up stops
+following, and "Jump to the latest" starts it again. When the work ends, the
+dialog says so and keeps the last session. Industry hides secrets and
+removes control characters, and Obeya removes control characters again and
+binds the text only as text. The view only reads: work in progress is never
+pulled from the production line. An industry without the route answers it
+as not found, and the dialog says the ticket is not open here.

@@ -358,6 +358,8 @@ function start({ window: w, document: d }) {
     "chat:copied": (x) => toast(x.ok ? "Copied " + x.ref + ". Mention it in another chat to bring this one in." : "Copy this to mention the chat: " + x.ref),
     "chat:answer": later((m, x) => m.answer(P, x.n, x.text)),
     "chat:prioritize": (x) => { import("./obeya-prioritize.js").then((m) => m.prioritize(x.n, !!x.epic)); },
+    // View session, on a frozen ticket's band (obeya-session.js).
+    "session:open": (x) => { import("./obeya-session.js").then((m) => m.openSession(P, x.n)); },
     // The presses under the box, on the ticket or the epic the chat is about.
     "chat:act": later((m, x) => m.act(P, x.n, x.action)),
     "chat:move": later((m, x) => m.shift(P, x.epic ? { epic: x.n } : { issue: x.n }, x.to, x.at)),
