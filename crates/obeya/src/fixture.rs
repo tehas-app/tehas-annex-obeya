@@ -64,7 +64,9 @@ const NEWS: [(u64, u64, &str); 5] = [
     (48000, 427, "ship"),
 ];
 
-const TICKETS: [(u64, &str, &str); 30] = [
+const TICKETS: [(u64, &str, &str); 32] = [
+    (406, "Copy keeps the line breaks", "ship"),
+    (407, "Newer browser for the checks", "ship"),
     (409, "Wizard reads the repository's labels", "ship"),
     (410, "Scope question in the first step", "ship"),
     (411, "Draft shows what is out of scope", "ship"),
@@ -127,9 +129,9 @@ const RELEASES: [(&str, &str, &str, u64); 3] = [
     ("backlog", "0.10 Kirkas Kettu", "0.10", 7),
 ];
 
-/// The patch a person pulled into the current release: the prototype's
-/// `PATCHES`.
-const PATCHES: [u64; 1] = [440];
+/// The patches in the current release: the prototype's `PATCHES`, a bug and
+/// a chore finished since it was made, and one a person pulled in.
+const PATCHES: [u64; 3] = [406, 407, 440];
 
 const URGENT: [u64; 3] = [440, 435, 455];
 /// The tickets whose pull request has a preview up, and its address: the
@@ -210,18 +212,12 @@ const PREPARE_FIRST: &str = "Prepare the release first.";
 /// The version bump a press prepares, and its preview.
 const BUMP: u64 = 480;
 const BUMP_UAT: &str = "https://uat-480.acme.tehas/";
-/// What the sample's patch holds once prepared, by its tickets' kinds: in
-/// the order industry lists them, not grouped.
-const PATCH_CHANGES: [(u64, &str); 5] = [
-    (423, "bug"),
-    (422, "feature"),
-    (416, "chore"),
-    (409, "feature"),
-    (410, "other"),
-];
+/// What the sample's patch holds once prepared, by its tickets' kinds:
+/// current's own finished bug and chore, as a patch takes no features (D6).
+const PATCH_CHANGES: [(u64, &str); 2] = [(406, "bug"), (407, "chore")];
 /// The sample patch's notes. Industry's bump writes none; the fixture does,
 /// so the page's Markdown for them is shown.
-const PATCH_NOTES: &str = "Fixes merged since **0.8.0**, and the dark set's tokens.";
+const PATCH_NOTES: &str = "Fixes merged since **0.8.0**.";
 
 /// Industry's sentence for a minor while next has open tickets.
 fn open_said(n: usize, release: &str) -> String {
@@ -254,7 +250,14 @@ struct State {
     pending: Option<&'static str>,
     /// The patches released since the sample's 0.8.0.
     patches: u64,
+    /// The tickets on hold, and why: the prototype's `HELD`.
+    held: BTreeMap<u64, String>,
 }
+
+/// The sample's ticket on hold, and why.
+const HELD: (u64, &str) = (450, "Waits on the export format");
+/// Industry's refusal of a plan or a refine on a held ticket.
+const HELD_REFUSED: &str = "It is on hold. Lift the hold first.";
 
 impl State {
     fn new() -> State {
@@ -310,6 +313,7 @@ impl State {
             no_presses: false,
             pending: None,
             patches: 0,
+            held: BTreeMap::from([(HELD.0, HELD.1.to_owned())]),
         }
     }
 
@@ -460,7 +464,7 @@ impl State {
             "issue": n, "title": i.title, "url": format!("https://example.com/acme/acme-web/issues/{n}"),
             "author": Self::author(n), "createdAt": 1_793_523_600,
             "state": {"kind": kind, "says": says(kind), "tone": tone(kind)},
-            "hold": null, "waits": [], "epic": epic, "isEpic": i.epic, "parts": i.parts,
+            "hold": self.held.get(&n).map(|r| json!({"reason": r})), "waits": [], "epic": epic, "isEpic": i.epic, "parts": i.parts,
             "release": release, "queue": null, "place": null, "labels": labels,
             "urgent": decide::urgent(kind, &labels_owned), "pinned": false, "asked": n == ASKED && self.asking,
             "pulls": Self::pulls(n, i), "preview": Self::preview(n, i),
@@ -815,7 +819,11 @@ impl State {
         if !i.epic && i.state != "ship" {
             let why =
                 frozen.then_some("Work in progress is never pulled from the production line.");
-            actions.push(rule("hold", "Hold", !frozen, why));
+            if self.held.contains_key(&n) {
+                actions.push(rule("release", "Lift the hold", !frozen, why));
+            } else {
+                actions.push(rule("hold", "Hold", !frozen, why));
+            }
         }
         let question = (i.state == "ask")
             .then(|| json!({"choices": ["Per account", "Per internet address"], "why": null}));
@@ -1211,7 +1219,10 @@ impl FixtureIndustry {
                     ("start", "approve") => Some("queue"),
                     ("answer", "ask") => Some("plan"),
                     // A plan or a refine, as industry's queue takes them:
-                    // only for a ticket not ready or in line.
+                    // only for a ticket not ready or in line, and not held.
+                    ("plan" | "refine", _) if w.lock().held.contains_key(&n) => {
+                        return reply(409, json!({"error": HELD_REFUSED}));
+                    }
                     ("plan" | "refine", "queue" | "approve") => None,
                     ("plan" | "refine", now) => {
                         return reply(409, json!({"error": refused_why(now)}));
@@ -1229,6 +1240,13 @@ impl FixtureIndustry {
                         409,
                         json!({"error": "Work in progress is never pulled from the production line."}),
                     );
+                }
+                if kind == "hold" {
+                    let reason = body["reason"].as_str().unwrap_or("").trim().to_owned();
+                    w.lock().held.insert(n, reason);
+                }
+                if kind == "release" {
+                    w.lock().held.remove(&n);
                 }
                 if kind == "top" {
                     let mut s = w.lock();
@@ -1577,6 +1595,9 @@ fn text_answer(n: u64, text: &str) -> String {
     }
 }
 
+/// When a sample draft is done, in the prototype's words.
+const DRAFT_DONE: &str = "Done when: it works the way you described.";
+
 /// A sample sub-ticket's text: what it is, and when it is done (D9).
 fn sub_body(title: &str) -> String {
     format!(
@@ -1594,9 +1615,9 @@ fn subs_json(titles: &[String]) -> Vec<Value> {
 /// A sample rule, as the prototype's: a new chat's first words that ask for
 /// something to be built are drafted at once (D9). The words after a colon,
 /// split at commas and "and", are its parts: two or more make an epic of
-/// them, one stays one ticket, and a fix is a problem, never split. The
-/// real helper judges the size itself. Gives the kind, the title and the
-/// parts.
+/// them, at most ten, and one stays one ticket. With no colon it stays one
+/// ticket, and a fix is a problem, never split. The real helper judges the
+/// size itself. Gives the kind, the title and the parts.
 fn first_draft(text: &str) -> Option<(&'static str, String, Vec<String>)> {
     let lower = text.to_lowercase();
     let wants = [
@@ -1613,7 +1634,7 @@ fn first_draft(text: &str) -> Option<(&'static str, String, Vec<String>)> {
         return None;
     }
     let problem = lower.starts_with("fix ");
-    let (head, rest) = text.split_once(':').unwrap_or((text, text));
+    let (head, rest) = text.split_once(':').unwrap_or((text, ""));
     let parts: Vec<String> = rest
         .replace(", and ", ",")
         .replace(" and ", ",")
@@ -1631,7 +1652,7 @@ fn first_draft(text: &str) -> Option<(&'static str, String, Vec<String>)> {
     let parts = if problem || parts.len() < 2 {
         Vec::new()
     } else {
-        parts
+        parts.into_iter().take(decide::SUBS_MAX).collect()
     };
     let kind = if problem { "problem" } else { "idea" };
     Some((kind, head.trim().trim_end_matches('.').to_owned(), parts))
@@ -1932,7 +1953,7 @@ impl FixtureModel {
             let mut args = json!({
                 "kind": if is_problem { "problem" } else { "idea" },
                 "title": decide::short_title(&said),
-                "body": format!("What: {said}.\n\n## Acceptance criteria\n\n- It works the way it is described here."),
+                "body": format!("What: {said}.\n\n{DRAFT_DONE}"),
                 "subs": subs,
             });
             if let Some(e) = epic {
@@ -1954,7 +1975,7 @@ impl FixtureModel {
             let args = json!({
                 "kind": kind,
                 "title": decide::short_title(&title),
-                "body": format!("What: {}.\n\n## Acceptance criteria\n\n- It works the way it is described here.", u.trim_end_matches('.')),
+                "body": format!("What: {}.\n\n{DRAFT_DONE}", u.trim_end_matches('.')),
                 "subs": subs_json(&parts),
             });
             return done(text, vec![call("draft_ticket", args)]);

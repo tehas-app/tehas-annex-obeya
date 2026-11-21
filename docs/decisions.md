@@ -768,7 +768,7 @@ whose sub-tickets joined an epic is about the epic.
     prepared, the same press reads "Approve release X.Y" (or "Approve
     patch X.Y.Z") and opens a dialog of its own: the version and a link to
     the version bump, the changelog grouped as Features, Bugs, Chores and
-    Other, each line "#n title" opening the ticket in Obeya, the notes as
+    Other (a patch's as Bugs and Chores only, D6), each line "#n title" opening the ticket in Obeya, the notes as
     Markdown when there are any, and the UAT preview: "Open UAT", which
     opens the preview's dialog (D3), and "Open in a full window" while it
     serves, else a quiet line that it is not up yet, with its state in
@@ -817,8 +817,9 @@ whose sub-tickets joined an epic is about the epic.
     first words that ask for something to be built ("Add a team calendar:
     show each person's days off, let people add their own, warn when half
     the team is away, and show it on the dashboard") are drafted at once,
-    the parts after the colon as its tasks; "Add a print button to each
-    ticket" stays one ticket. The real helper judges the size from the
+    the parts after the colon as its tasks, at most ten; "Add a print
+    button to each ticket" stays one ticket, and so does a request with no
+    colon, "and" or not. The real helper judges the size from the
     words and the factory's tickets.
 
 ## Open, for the owner

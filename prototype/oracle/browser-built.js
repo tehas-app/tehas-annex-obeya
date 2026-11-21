@@ -666,7 +666,7 @@ for (const vp of VIEWPORTS) {
     if (await approve.count()) {
       await approve.click(); await wait(400);
       const dlg = p.locator("dialog#obeya-release[open]");
-      check(`${vp.name}: Approve opens its dialog, with the changelog`, (await dlg.count()) === 1 && (await dlg.locator(".obeya-rel-log h4").count()) === 4);
+      check(`${vp.name}: Approve opens its dialog, with the changelog`, (await dlg.count()) === 1 && (await dlg.locator(".obeya-rel-log h4").count()) === 2);
       const out = await past(p, vp.width);
       check(`${vp.name}: the Approve dialog fits the screen (${out.join("; ")})`, !out.length);
       await dlg.locator(".obeya-btn", { hasText: "Open UAT" }).click(); await wait(800);

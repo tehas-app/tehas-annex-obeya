@@ -101,6 +101,9 @@ function holdToDrag(node, own, on) {
     if (!ghost) {
       const r = node.getBoundingClientRect();
       ghost = /** @type {HTMLElement} */ (node.cloneNode(true));
+      // A copied <select> shows its first choice, not the one chosen.
+      const sels = node.querySelectorAll("select");
+      ghost.querySelectorAll("select").forEach((s, i) => { /** @type {HTMLSelectElement} */ (s).value = /** @type {HTMLSelectElement} */ (sels[i]).value; });
       ghost.classList.remove("obeya-armed", "obeya-found");
       ghost.classList.add("obeya-ghost");
       ghost.inert = true;

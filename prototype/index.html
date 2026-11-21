@@ -1323,15 +1323,17 @@ const EPICS = [
 // can hold any number. One in none joins the backlog, at the end. An epic's
 // tickets are always in one release: an epic ships as one.
 // The order within a release is the order the factory works in.
+TICKETS[406] = ["Copy keeps the line breaks", "ship"];
+TICKETS[407] = ["Newer browser for the checks", "ship"];
 TICKETS[455] = ["Undo for a sent message", "queue"];
 TICKETS[456] = ["Show who else is viewing a ticket", "queue"];
 TICKETS[457] = ["Faster first load of the console", "queue"];
 const RELEASES = EPICS.map(([name, when]) => ({ name, when }));
 // When the current release was made. Sample.
 const RELEASED_AT = "12 November";
-// A patch a person pulled into the current release. Auto release never
-// fills it.
-const PATCHES = [440];
+// The patches in the current release: a bug and a chore finished since it
+// was made, and one a person pulled in. Auto release never fills it.
+const PATCHES = [406, 407, 440];
 // The sample of a factory that plans no releases (?sample=no-releases):
 // its milestones are kept by hand, or it has none. Industry says so, and
 // the board and the Milestones menu say it in industry's words, not that
@@ -1345,6 +1347,10 @@ const MARKED_URGENT = new Set([440, 435, 455]);
 // A ticket being planned or built is frozen: nothing pulls it from the
 // production line. People can still comment; the comments are answered
 // when the work is done.
+// Tickets on hold, and why: the factory leaves them until the hold is
+// lifted. Sample: #450 waits on a decision.
+const HELD = new Map([[450, "Waits on the export format"]]);
+const HELD_REFUSED = "It is on hold. Lift the hold first.";
 const isFrozen = (n) => !!TICKETS[n] && ["plan", "build"].includes(TICKETS[n][1]);
 const frozenWord = (n) => TICKETS[n][1] === "plan" ? "planned" : "built";
 const SNOW = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.5v13M2.4 4.75l11.2 6.5M2.4 11.25l11.2-6.5M6 2.8 8 4.5l2-1.7M6 13.2l2-1.7 2 1.7" stroke="currentColor" stroke-width="1.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>';
@@ -1758,6 +1764,8 @@ function liftTitle(t) {
 // logbook, so the question says so, and a chat about a ticket can be added
 // to its logbook first, as the ticket page's "Add to logbook" does.
 const confirmDlg = $("obeya-confirm");
+// While a press in it runs, the question stays: Escape does not close it.
+confirmDlg.addEventListener("cancel", (e) => { if (confirmDlg.querySelector("button[aria-busy=true]")) e.preventDefault(); });
 function askRemove(c) {
   confirmDlg.replaceChildren();
   const ticketN = c.topic && !c.topic.epic ? c.topic.n : !joinedEpic(c) && c.filed || null;
@@ -1990,7 +1998,8 @@ function ticketActions(n, c, row, inSheet) {
     row.append(pb);
   }
   // Hold asks why in a dialog of its own; work in progress is never held.
-  if (st !== "ship") {
+  // A held ticket offers to lift the hold instead, among the decisive ones.
+  if (st !== "ship" && !HELD.has(n)) {
     const hb = el("button", "obeya-btn", "Hold"); hb.type = "button";
     if (isFrozen(n)) { hb.disabled = true; hb.title = "Work in progress is never pulled from the production line."; }
     hb.addEventListener("click", () => askHold(n, c));
@@ -2026,6 +2035,7 @@ function ticketActions(n, c, row, inSheet) {
     if (tryUrl(n)) row.append(previewPress(n));
     const pr = el("a", "obeya-btn", "Open the pull request"); pr.href = REPO.replace("/issues/", "/pull/") + (n + 30); pr.target = "_blank"; pr.rel = "noopener"; row.append(pr);
   }
+  if (st !== "ship" && HELD.has(n)) press("Lift the hold", () => { HELD.delete(n); done("Release"); });
   if (st === "ask") press("Answer the question", () => { const a = ABOUT[n]; if (a) { bot(a[0], c); choices(a[1].filter(([, k]) => k != null).map(([l]) => [l, (l2) => done("answered " + l2, "plan")]), true, c); } }, true);
   if (st === "approve") press("Approve", () => done("Approve", "queue"), true);
   if (st === "stop") press("Try again", () => done("Try again", "build"), true);
@@ -2048,6 +2058,7 @@ function askHold(n, c) {
     e.preventDefault();
     if (!why.value.trim()) return;
     busyThen(go, "Holding…", LAG.mid, () => {
+      HELD.set(n, why.value.trim());
       confirmDlg.close(); closeSheet(); if (current !== c) open(c);
       note(AT + " pressed hold on #" + n, c);
       drawPresses();
@@ -2059,24 +2070,29 @@ function askHold(n, c) {
 }
 // An epic's Ask for a plan (D7): its tickets not started, in the epic's
 // order, and why the others are left out. Not started is in line, not
-// frozen and not finished.
+// frozen, not held and not finished. One that cannot be read is left out
+// and said so.
 function planOf(t) {
-  const c = { further: 0, finished: 0, frozen: 0 }, parts = [], all = t.parts || [];
+  const c = { further: 0, finished: 0, held: 0, frozen: 0, unread: 0 }, parts = [], all = t.parts || [];
   for (const k of all) {
     const st = TICKETS[k] && TICKETS[k][1];
-    if (!st) continue;
-    if (st === "ship") c.finished++;
+    if (!st) c.unread++;
+    else if (st === "ship") c.finished++;
     else if (st !== "queue") c.further++;
+    else if (HELD.has(k)) c.held++;
     else if (groupMembers(k).some(isFrozen)) c.frozen++;
     else parts.push(k);
   }
   const be = (k, what) => (k ? [k + (k === 1 ? " is " : " are ") + what] : []);
-  const bits = [...be(c.further, "already further along"), ...be(c.finished, "finished"), ...be(c.frozen, "frozen while the epic is worked on")];
+  const bits = [...be(c.further, "already further along"), ...be(c.finished, "finished"), ...be(c.held, "on hold"), ...be(c.frozen, "frozen while the epic is worked on"), ...be(c.unread, "not readable now")];
   const left = bits.length < 2 ? bits.join("") : bits.slice(0, -1).join(", ") + " and " + bits[bits.length - 1];
   return { parts, left, why: parts.length ? null : !all.length ? "Epic #" + t.n + " has no tickets yet." : "No ticket of epic #" + t.n + " waits for a plan" + (left ? ": " + left : "") + "." };
 }
-function planSaid(n, asked, left) {
-  return [asked ? "Asked for a plan for " + asked + (asked === 1 ? " ticket" : " tickets") + " of epic #" + n + "." : "No plan was asked for on epic #" + n + ".", left ? left + "." : ""].filter(Boolean).join(" ");
+// Once sent: how many were asked, why the others were left out, and each
+// that industry refused, in its words.
+function planSaid(n, asked, left, refused) {
+  return [asked ? "Asked for a plan for " + asked + (asked === 1 ? " ticket" : " tickets") + " of epic #" + n + "." : "No plan was asked for on epic #" + n + ".",
+    left ? left + "." : "", ...refused.map((r) => "#" + r.n + " was refused: " + r.why)].filter(Boolean).join(" ");
 }
 // An epic's own presses: Prioritize, the front of its release and its
 // release. An epic being worked on moves too; its work goes on (D4).
@@ -2095,7 +2111,9 @@ function epicActions(t, c, row) {
   const ab = el("button", "obeya-btn", "Ask for a plan"); ab.type = "button";
   if (plan.why) { ab.disabled = true; ab.title = plan.why; }
   ab.addEventListener("click", () => busyThen(ab, null, LAG.mid * Math.max(1, plan.parts.length), () => {
-    toast(planSaid(t.n, plan.parts.length, plan.left));
+    // Industry refuses a plan for a ticket held since the press was drawn.
+    const refused = plan.parts.filter((k) => HELD.has(k)).map((k) => ({ n: k, why: HELD_REFUSED }));
+    toast(planSaid(t.n, plan.parts.length - refused.length, plan.left, refused));
     drawPresses();
   }));
   row.append(ab);
@@ -2244,15 +2262,16 @@ const subsOf = (titles) => titles.map((title) => ({ title, body: subBody(title),
 // A sample rule, as the fixture's: a new chat's first words that ask for
 // something to be built are drafted at once (D9). The words after a colon,
 // split at commas and "and", are its parts: two or more make an epic of
-// them, one stays one ticket, and a fix is a problem, never split. The real
-// helper judges the size itself.
+// them, at most ten, and one stays one ticket. With no colon it stays one
+// ticket, and a fix is a problem, never split. The real helper judges the
+// size itself.
 const WANTS = /^(add|build|make|fix|we need|i want|i would like|let people) /i;
 function firstDraft(c, text) {
   const bug = /^fix /i.test(text), at = text.indexOf(":");
   const head = (at > 0 ? text.slice(0, at) : text).trim().replace(/\.+$/, "");
-  const parts = (at > 0 ? text.slice(at + 1) : text).replace(/, and /g, ",").replace(/ and /g, ",").replace(/;/g, ",")
+  const parts = (at > 0 ? text.slice(at + 1) : "").replace(/, and /g, ",").replace(/ and /g, ",").replace(/;/g, ",")
     .split(",").map((x) => x.trim().replace(/\.+$/, "")).filter(Boolean).map((x) => x[0].toUpperCase() + x.slice(1));
-  const epic = !bug && parts.length >= 2 ? parts : [];
+  const epic = !bug && parts.length >= 2 ? parts.slice(0, 10) : [];
   draft({ kind: bug ? "Something isn't working" : "An idea" }, text.replace(/\.+$/, ""), null, c, {
     title: head, subs: epic,
     said: epic.length
@@ -3818,9 +3837,10 @@ const PRESSES_UNREAD = "The release presses cannot be read now.";
 // Sample: the kind whose version bump is open, and the patches made since 0.8.0.
 const REL = { pending: null, patches: 0, busy: null };
 const BUMP = { number: 480, url: "https://example.com/acme/acme-web/pull/480" }, BUMP_UAT = "https://uat-480.acme.tehas/";
-// What the sample's patch holds once prepared, in the order industry lists it.
-const PATCH_CHANGES = [[423, "bug"], [422, "feature"], [416, "chore"], [409, "feature"], [410, "other"]];
-const PATCH_NOTES = "Fixes merged since **0.8.0**, and the dark set's tokens.";
+// What the sample's patch holds once prepared: current's own finished bug
+// and chore, as a patch takes no features (D6).
+const PATCH_CHANGES = [[406, "bug"], [407, "chore"]];
+const PATCH_NOTES = "Fixes merged since **0.8.0**.";
 const relVersion = (kind) => kind === "patch" ? RELEASES[0].name.split(" ")[0] + "." + (REL.patches + 1) : RELEASES[1].name.split(" ")[0] + ".0";
 // Industry's words (`milestones::offers`): no bump pending, and for a minor
 // no open ticket in next.
@@ -3902,18 +3922,21 @@ function askFirst(title, text, label, fn) {
   const keep = el("button", "obeya-btn", "Not yet"); keep.type = "button";
   keep.addEventListener("click", () => confirmDlg.close());
   const go = el("button", "obeya-btn obeya-primary", label); go.type = "button";
-  go.addEventListener("click", () => fn(go));
+  go.addEventListener("click", () => { keep.disabled = true; fn(go); });
   foot.append(keep, go);
   confirmDlg.append(h, el("p", null, text), foot);
   confirmDlg.showModal();
   keep.focus();
 }
-// The press is busy on the board and in the dialog until industry answers.
-function pressRelease(go, busyLabel, step, kind, done) {
+// The press is busy on the board and in the dialog until industry answers,
+// and so is Approve under the question, so it is not pressed twice.
+function pressRelease(go, busyLabel, step, kind, done, under) {
   REL.busy = kind; redrawBoard();
+  if (under) { under.disabled = true; under.setAttribute("aria-busy", "true"); under.textContent = busyLabel; }
   busyThen(go, busyLabel, LAG.mid, () => {
     const r = relStep(step, kind);
     REL.busy = null;
+    if (under && !r.ok) { under.disabled = false; under.removeAttribute("aria-busy"); under.textContent = "Approve"; }
     confirmDlg.close();
     if (r.ok && done) done();
     redrawBoard();
@@ -3960,7 +3983,7 @@ function openRelease(x) {
   const go = el("button", "obeya-btn obeya-primary", "Approve"); go.type = "button"; go.disabled = !x.can;
   if (x.why) go.title = x.why;
   go.addEventListener("click", () => askFirst("Release " + x.version + "?", "This merges the version bump as you. " + (x.rolls ? "The release is tagged and the milestones roll." : "The release is tagged."),
-    "Release " + x.version, (b) => pressRelease(b, "Releasing\u2026", "release", x.kind, () => relDlg.close())));
+    "Release " + x.version, (b) => pressRelease(b, "Releasing\u2026", "release", x.kind, () => relDlg.close(), go)));
   foot.append(close, go);
   relDlg.replaceChildren(h, what, log, uat, ...(x.why ? [el("p", "obeya-rel-why", x.why)] : []), foot);
   relDlg.showModal();
@@ -4051,6 +4074,9 @@ function holdToDrag(node, own, on) {
     if (!ghost) {
       const r = node.getBoundingClientRect();
       ghost = node.cloneNode(true);
+      // A copied <select> shows its first choice, not the one chosen.
+      const sels = node.querySelectorAll("select");
+      ghost.querySelectorAll("select").forEach((s, i) => { s.value = sels[i].value; });
       ghost.classList.remove("obeya-armed", "obeya-found");
       ghost.classList.add("obeya-ghost");
       ghost.inert = true;

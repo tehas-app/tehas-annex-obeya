@@ -446,7 +446,10 @@ test("an epic's Ask for a plan: its tickets not started, and why the others are 
   const parts = [T(1, "a", "queue"), T(2, "b", "queue", { hold: { reason: "x" } }), T(3, "c", "queue", { frozen: true }), T(4, "d", "build"), T(5, "e", "ship"), T(6, "f", "ship"), T(7, "g", "queue")];
   const p = planOf({ n: 9, parts: [7, 1, 2, 3, 4, 5, 6, 8] }, of(parts));
   assert.deepEqual(p.parts, [7, 1], "in the epic's order");
-  assert.equal(p.left, "1 is already further along, 2 are finished, 1 is on hold and 1 is frozen while the epic is worked on");
+  assert.equal(p.left, "1 is already further along, 2 are finished, 1 is on hold, 1 is frozen while the epic is worked on and 1 is not readable now");
+  // A part the list does not hold is left out and said so, never guessed.
+  assert.equal(planOf({ n: 9, parts: [1, 8, 7] }, of(parts)).left, "1 is not readable now");
+  assert.equal(planOf({ n: 9, parts: [8] }, of(parts)).why, "No ticket of epic #9 waits for a plan: 1 is not readable now.");
   assert.equal(p.why, null);
   assert.equal(planSaid(9, 2, p.left, []), "Asked for a plan for 2 tickets of epic #9. " + p.left + ".");
   assert.equal(planSaid(9, 1, "", [{ n: 7, why: "It is held. Release it first." }]), "Asked for a plan for 1 ticket of epic #9. #7 was refused: It is held. Release it first.");

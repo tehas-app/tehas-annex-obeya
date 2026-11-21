@@ -112,30 +112,31 @@ export const PATCHES_ONLY = "The current release takes bugs and chores only.";
 /**
  * Why tickets of an epic are left out of its plan, as one sentence's words
  * ("1 is already further along and 2 are finished"), or "" for none.
- * @param {{ further: number, finished: number, held: number, frozen: number }} c
+ * @param {{ further: number, finished: number, held: number, frozen: number, unread: number }} c
  */
 export function leftOut(c) {
   /** @param {number} k @param {string} what */
   const be = (k, what) => (k ? [k + (k === 1 ? " is " : " are ") + what] : []);
-  const bits = [...be(c.further, "already further along"), ...be(c.finished, "finished"), ...be(c.held, "on hold"), ...be(c.frozen, "frozen while the epic is worked on")];
+  const bits = [...be(c.further, "already further along"), ...be(c.finished, "finished"), ...be(c.held, "on hold"), ...be(c.frozen, "frozen while the epic is worked on"), ...be(c.unread, "not readable now")];
   return bits.length < 2 ? bits.join("") : bits.slice(0, -1).join(", ") + " and " + bits[bits.length - 1];
 }
 
 /**
  * An epic's Ask for a plan (D7): its tickets not started, in the epic's
  * order, and why the others are left out. Not started is in line, not
- * frozen, not held and not finished. `why` says why there is nothing to ask.
+ * frozen, not held and not finished. A ticket that cannot be read is left
+ * out and said so, never guessed. `why` says why there is nothing to ask.
  * @param {{ n: number, parts: number[] }} epic @param {(n: number) => any} of a ticket by its number
  * @returns {{ parts: number[], left: string, why: string | null }}
  */
 export function planOf(epic, of) {
-  const c = { further: 0, finished: 0, held: 0, frozen: 0 }, all = epic.parts || [];
+  const c = { further: 0, finished: 0, held: 0, frozen: 0, unread: 0 }, all = epic.parts || [];
   /** @type {number[]} */
   const parts = [];
   for (const k of all) {
     const t = of(k);
-    if (!t) continue;
-    if (t.stage === "ship") c.finished++;
+    if (!t) c.unread++;
+    else if (t.stage === "ship") c.finished++;
     else if (t.stage !== "queue") c.further++;
     else if (t.hold) c.held++;
     else if (t.frozen) c.frozen++;

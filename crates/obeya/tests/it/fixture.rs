@@ -89,7 +89,7 @@ async fn the_sample_person_is_signed_in_with_the_prototypes_store() {
             .iter()
             .filter(|t| t["isEpic"] == false)
             .count(),
-        30
+        32
     );
     let (_, found) = fx
         .call(Method::GET, &format!("{F}/search?q=slow"), None)
@@ -787,10 +787,10 @@ async fn a_release_is_prepared_then_released_in_two_presses() {
     let patch = &release["patch"];
     assert_eq!(patch["state"], "prepared");
     assert_eq!(patch["release"]["can"], true);
-    assert_eq!(patch["changes"].as_array().unwrap().len(), 5);
+    assert_eq!(patch["changes"].as_array().unwrap().len(), 2);
     assert_eq!(
         patch["changes"][0],
-        json!({"issue": 423, "title": "Mode button remembers the choice", "kind": "bug"})
+        json!({"issue": 406, "title": "Copy keeps the line breaks", "kind": "bug"})
     );
     assert_eq!(
         patch["uat"],

@@ -422,7 +422,7 @@ function openRelease(P, x) {
     Object.assign(full, { href: x.uat, target: "_blank", rel: "noopener noreferrer" });
     uat.append(button("obeya-btn", "Open UAT", () => { import("./obeya-preview.js").then((m) => m.openPreview(x.uat)); }), full);
   } else uat.append(el("p", "obeya-off", x.uatSays));
-  const ft = el("div", "obeya-confirm-foot"), go = button("obeya-btn obeya-primary", "Approve", () => askApprove(P, x));
+  const ft = el("div", "obeya-confirm-foot"), go = button("obeya-btn obeya-primary", "Approve", () => askApprove(P, x, go));
   go.disabled = !x.can;
   if (x.why) go.title = x.why;
   ft.append(button("obeya-btn", "Close", () => dlg.close()), go);
@@ -430,11 +430,18 @@ function openRelease(P, x) {
   P.modal(dlg);
 }
 
-/** Approve asks first: it merges the version bump as the person. @param {Page} P @param {any} x */
-function askApprove(P, x) {
+/**
+ * Approve asks first: it merges the version bump as the person. Approve
+ * under the question is busy too while it runs, so it is not pressed twice.
+ * @param {Page} P @param {any} x @param {HTMLButtonElement} go
+ */
+function askApprove(P, x, go) {
   ask(P, "Release " + x.version + "?", [el("p", null, "This merges the version bump as you. " + (x.rolls ? "The release is tagged and the milestones roll." : "The release is tagged."))],
     "Not yet", [["Release " + x.version, "Releasing…", async () => {
+      Object.assign(go, { disabled: true, textContent: "Releasing…" });
+      go.setAttribute("aria-busy", "true");
       if (await releaseStep(P, "release", x.kind)) /** @type {HTMLDialogElement} */ (P.d.getElementById("obeya-release")).close();
+      else { Object.assign(go, { disabled: false, textContent: "Approve" }); go.removeAttribute("aria-busy"); }
     }]], "obeya-primary");
 }
 
@@ -506,9 +513,12 @@ function ask(P, title, parts, keepLabel, presses, last = "obeya-danger") {
   const h = el("h2", null, title), ft = el("div", "obeya-confirm-foot"), keep = button("obeya-btn", keepLabel, () => dlg.close());
   h.id = "obeya-confirm-title";
   ft.append(keep);
+  // While a press runs, the question stays: nothing else in it is pressed,
+  // and Escape does not close it.
+  dlg.oncancel = (e) => { if (dlg.querySelector('button[aria-busy="true"]')) e.preventDefault(); };
   presses.forEach(([label, busyLabel, fn], i) => {
     const b = button("obeya-btn" + (i === presses.length - 1 ? " " + last : ""), label, async () => {
-      b.disabled = true;
+      for (const o of ft.querySelectorAll("button")) /** @type {HTMLButtonElement} */ (o).disabled = true;
       b.setAttribute("aria-busy", "true");
       b.textContent = busyLabel;
       await fn();

@@ -216,12 +216,19 @@
 # shows each sub-ticket's What and Done when, folded under its title. The
 # first view by 39 bytes of script, the total by 176 of script and 343 of
 # style, the draft card by 480 with its styles.
+# Raised again, for the owner to confirm, for the review of D6 to D9 on top
+# of D5: the island chat by 479, for D5's frozen and change work and D7's
+# plan words in one bundle; Approve and its question kept busy while a
+# release runs, held and unreadable parts of an epic said, and the lifted
+# card's release shown as chosen. The first view by 143 bytes of script,
+# the total by 1077, the presses (acts) by 445, the board and the island
+# board by 281.
 library solid 123689
-page obeya 185601 58245
-total obeya 337036 101700
+page obeya 185744 58245
+total obeya 338113 101700
 lazy account 4145
-lazy acts 31472
-lazy board 43824
+lazy acts 31917
+lazy board 44105
 lazy columns 8828
 lazy commands 5058
 lazy dock 9928
@@ -236,8 +243,8 @@ lazy search 7933
 lazy signin 5335
 lazy ticket 25100
 island account 2601
-island board 32409
-island chat 31348
+island board 32690
+island chat 31827
 island commands 3465
 island composer 10299
 island dock 3175
