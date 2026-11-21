@@ -189,8 +189,8 @@ end = '[{;]'
 pattern = '\bValue\b'
 files = ["crates/obeya/src/**/*.rs"]
 comment = "//"
-max = 137
-why = "The baseline at f9df0c64, 106. #38 (v0.6.2) added 17: debug.rs 8, tools.rs 3, web/chat.rs 2, one each in decide, mask, store and web/api. The ratchet pull request (obeya-v2-ratchet) counts the fixture, 28: FixtureIndustry builds industry's answers and reads its bodies as Value, and FixtureModel reads the messages; step O2 makes both answer the typed ports. O3 typed the chat line, 151 to 137; store.rs keeps 4, two of them its own JSON column (Line::page, LineData::value) and the debug records. Steps O4 and O5 type the ports and the core."
+max = 139
+why = "The baseline at f9df0c64, 106. #38 (v0.6.2) added 17: debug.rs 8, tools.rs 3, web/chat.rs 2, one each in decide, mask, store and web/api. The ratchet pull request (obeya-v2-ratchet) counts the fixture, 28: FixtureIndustry builds industry's answers and reads its bodies as Value, and FixtureModel reads the messages; step O2 makes both answer the typed ports. O3 typed the chat line, 151 to 137; store.rs keeps 4, two of them its own JSON column (Line::page, LineData::value) and the debug records. O5.2 (the model port's types beside the old) raised it 137 to 139: the temporary converters gateway::v1::messages and gateway::v1::tools hand the old Model::ask its Vec<Value> while the turn moves to the port's types; O5.9 (the model port's contract) removes gateway::v1 and lowers it by both. Steps O4 and O5 type the ports and the core."
 
 [[check]]
 id = "untyped-fields"
