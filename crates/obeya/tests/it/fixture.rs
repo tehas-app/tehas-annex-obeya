@@ -36,7 +36,7 @@ impl Fx {
             )
             .with_fixture(world, Duration::from_millis(10)),
         );
-        fixture::seed(&app).unwrap();
+        fixture::seed(&app, false).unwrap();
         Fx { app, _dir: dir }
     }
 

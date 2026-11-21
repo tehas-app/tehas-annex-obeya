@@ -179,11 +179,17 @@
 # time, the click after a hold is swallowed until it comes, and a mouse let
 # go outside the window ends the hold. The total by 3057 bytes of script,
 # the board by 3057, and the island board by 3057.
+# Raised again, for the owner to confirm, for the tour (decision D4):
+# Obeya's documentation in the page, offered once on a first sign-in and
+# again from the account menu. The tour is a new line, loaded on first use
+# with its own stylesheet; the first view by 346 bytes of script (the page
+# offers it once /state says it was not), the total by 14515 and 2933,
+# the presses (acts) by 81, and account by 325, as is the island account.
 library solid 123689
-page obeya 176158 56374
-total obeya 308860 95599
-lazy account 4145
-lazy acts 24727
+page obeya 176504 56374
+total obeya 323375 98532
+lazy account 4470
+lazy acts 24808
 lazy board 35703
 lazy columns 8828
 lazy commands 5058
@@ -197,7 +203,8 @@ lazy prioritize 3241
 lazy search 7885
 lazy signin 5062
 lazy ticket 25100
-island account 2601
+lazy tour 16696
+island account 2926
 island board 25880
 island chat 31348
 island commands 3465

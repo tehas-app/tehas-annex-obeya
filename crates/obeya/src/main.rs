@@ -351,7 +351,7 @@ async fn serve_fixture(state: PathBuf, listen: String, gateway: Option<RealModel
         )
         .with_fixture(world, FIXTURE_DELAY),
     );
-    if let Err(e) = fixture::seed(&app) {
+    if let Err(e) = fixture::seed(&app, false) {
         eprintln!("tehas-obeya: the fixture could not be seeded: {e}");
         return ExitCode::from(1);
     }

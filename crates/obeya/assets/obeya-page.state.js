@@ -12,7 +12,7 @@ import { pageStore } from "./kit/state.js";
 /** The state before /state is read. @returns {State} */
 export const blank = () => ({
   login: "", factory: "", base: "", version: "", attachments: false, canFile: true,
-  phase: "loading", error: "", skew: 0, chats: [], pins: [], anchors: { tasks: false, milestones: false }, recent: [], needs: [], commands: [],
+  phase: "loading", error: "", skew: 0, chats: [], pins: [], anchors: { tasks: false, milestones: false }, toured: true, recent: [], needs: [], commands: [],
   cur: { cid: null, n: null, chat: null, lines: [], missing: false, loading: false, found: null },
   mega: null, tab: "chats", sheet: null, list: null, listQ: "", listHits: null, q: "", hits: null, searching: false, folded: false,
   uploads: [], prefill: null, logHidden: false,
@@ -68,7 +68,7 @@ export const usePage = pageStore("obeya-page", {
     took(b) {
       set((d) => {
         Object.assign(d, { login: b.login, canFile: b.canFile !== false, attachments: !!b.attachments, chats: sortChats(b.chats || []), pins: b.pins || [],
-          anchors: b.anchors || d.anchors, recent: b.recent || [], needs: b.needs || [], commands: b.commands || [], phase: "ready" });
+          anchors: b.anchors || d.anchors, toured: b.toured !== false, recent: b.recent || [], needs: b.needs || [], commands: b.commands || [], phase: "ready" });
       });
     },
     /** A chat as the server says it now. @param {Chat} c */

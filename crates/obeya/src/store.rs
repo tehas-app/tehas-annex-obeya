@@ -1,7 +1,8 @@
 //! Obeya's stores. One shared database holds who has been here, which
 //! person has a chat about which ticket (so a change reaches those chats)
 //! and the commands people shared. Each person's chats, lines, drafts, pins,
-//! anchors, recently opened tickets, own commands, uses and memory index
+//! anchors, recently opened tickets, own commands, uses, memory index and
+//! whether the tour was offered
 //! are in a database of their own, named by a hash of the login, so a
 //! person's words are never in a file another person's are in, and no file
 //! name shows a login.
@@ -52,18 +53,23 @@ CREATE TABLE IF NOT EXISTS files (id TEXT PRIMARY KEY, cid TEXT NOT NULL REFEREN
 /// in SQLite's `user_version`. A file at a higher version was written by a
 /// newer Obeya, and this one refuses it rather than guess at it.
 pub const SHARED_VERSION: i64 = 1;
-pub const PERSON_VERSION: i64 = 1;
+pub const PERSON_VERSION: i64 = 2;
 
 /// One step forward: from version `i` to `i + 1` is `steps[i]`.
 type Step = fn(&rusqlite::Transaction) -> rusqlite::Result<()>;
 
 const SHARED_STEPS: [Step; 1] = [|tx| tx.execute_batch(SHARED_SCHEMA)];
 
-const PERSON_STEPS: [Step; 1] = [|tx| {
-    tx.execute_batch(PERSON_SCHEMA)?;
-    // Files from before the version was kept may lack it.
-    add_column(tx, "chats", "kept", "INTEGER NOT NULL DEFAULT 0")
-}];
+const PERSON_STEPS: [Step; 2] = [
+    |tx| {
+        tx.execute_batch(PERSON_SCHEMA)?;
+        // Files from before the version was kept may lack it.
+        add_column(tx, "chats", "kept", "INTEGER NOT NULL DEFAULT 0")
+    },
+    // When the tour was offered: once, on the person's first sign-in, in
+    // any factory. One row at most.
+    |tx| tx.execute_batch("CREATE TABLE IF NOT EXISTS toured (at INTEGER NOT NULL);"),
+];
 
 /// Why the stores could not be opened.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -1067,6 +1073,22 @@ impl Person {
                 params![factory, i64::from(tasks), i64::from(milestones)],
             )
             .map(drop)
+        })
+    }
+
+    /// Whether the tour was offered to the person.
+    pub fn toured(&self) -> Result<bool, String> {
+        self.with(|db| db.query_row("SELECT EXISTS (SELECT 1 FROM toured)", [], |r| r.get(0)))
+    }
+
+    /// Marks the tour offered at `at`, or, with `None`, not yet offered.
+    pub fn set_toured(&self, at: Option<i64>) -> Result<(), String> {
+        self.with(|db| {
+            db.execute("DELETE FROM toured", [])?;
+            if let Some(at) = at {
+                db.execute("INSERT INTO toured (at) VALUES (?1)", [at])?;
+            }
+            Ok(())
         })
     }
 

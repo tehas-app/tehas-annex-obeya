@@ -521,6 +521,9 @@ function start({ window: w, document: d }) {
     if (!ok || !ok.ready || !alive) return;
     await apply(at(w.location, base));
     startLive();
+    // A person's first sign-in offers the tour, once. A page that opens on
+    // a dialog leaves it for the next visit.
+    if (!S().toured && !d.querySelector("dialog[open]")) import("./obeya-tour.js").then((m) => { if (alive && !d.querySelector("dialog[open]")) m.tour(P, true); });
     if (!stopCols) cols().then((m) => { if (alive && !stopCols) stopCols = m.columns(P); });
   }
   roots.push(each((b) => page.actions.took(b), (why) => set({ phase: "down", error: why })));

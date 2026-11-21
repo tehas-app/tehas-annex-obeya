@@ -118,7 +118,7 @@ fn removing_a_chat_takes_everything_of_it() {
 }
 
 #[test]
-fn clearing_keeps_anchors_and_commands() {
+fn clearing_keeps_anchors_commands_and_the_tour() {
     let dir = TestDir::new();
     let s = Stores::open(dir.path()).unwrap();
     let p = s.person("alice").unwrap();
@@ -129,6 +129,7 @@ fn clearing_keeps_anchors_and_commands() {
     p.add_chat(&chat("k7m2q9x4b", "beta")).unwrap();
     p.opened("acme", 431, 1).unwrap();
     p.set_anchors("acme", true, false).unwrap();
+    p.set_toured(Some(1)).unwrap();
     let cmd = store::Command {
         name: "weekly".into(),
         text: "t".into(),
@@ -143,6 +144,22 @@ fn clearing_keeps_anchors_and_commands() {
     assert!(p.chats("acme").unwrap().is_empty() && p.chats("beta").unwrap().is_empty());
     assert_eq!(p.anchors("acme").unwrap(), (true, false));
     assert_eq!(p.commands("acme").unwrap().len(), 1);
+    // The tour is not offered again after clearing one's history.
+    assert!(p.toured().unwrap());
+}
+
+#[test]
+fn the_tour_is_offered_once_per_person() {
+    let dir = TestDir::new();
+    let s = Stores::open(dir.path()).unwrap();
+    let p = s.person("alice").unwrap();
+    assert!(!p.toured().unwrap());
+    p.set_toured(Some(5)).unwrap();
+    p.set_toured(Some(6)).unwrap();
+    assert!(p.toured().unwrap());
+    assert!(!s.person("bob").unwrap().toured().unwrap());
+    p.set_toured(None).unwrap();
+    assert!(!p.toured().unwrap());
 }
 
 #[test]

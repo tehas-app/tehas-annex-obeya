@@ -18,7 +18,7 @@
  * @typedef {{
  *   login: string, factory: string, base: string, version: string, attachments: boolean, canFile: boolean,
  *   phase: string, error: string, skew: number,
- *   chats: Chat[], pins: string[], anchors: { tasks: boolean, milestones: boolean },
+ *   chats: Chat[], pins: string[], anchors: { tasks: boolean, milestones: boolean }, toured: boolean,
  *   recent: { n: number, at: number }[], needs: any[], commands: any[],
  *   tickets: Ticket[] | null, readable: boolean, releases: any, releasesError?: string, noReleases?: string, view?: any, down?: boolean,
  *   cur: Open, mega: string | null, tab: string,

@@ -1091,6 +1091,30 @@ p.obeya-ran { color: var(--text-quiet); font-size: 13px; }
   .obeya-list-body th:last-child button, .obeya-list-body td:last-child { padding-right: 16px; }
   .obeya-toast { bottom: calc(84px + env(safe-area-inset-bottom)); max-width: calc(100vw - 32px); text-align: center; }
 }
+/* The tour: Obeya's documentation in the page. A modal <dialog> over the
+   whole page with a clear backdrop: the hole lights up the part a step is
+   about and dims the rest; the card says what the part is for. With nothing
+   to point at, the card sits in the middle of a dimmed page. */
+dialog.obeya-tour { position: fixed; inset: 0; width: 100vw; height: 100dvh; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; background: none; color: var(--text); overflow: hidden; }
+dialog.obeya-tour::backdrop { background: none; }
+dialog.obeya-tour.obeya-tour-free { background: rgb(15 21 18 / 0.4); }
+.obeya-tour-hole { position: fixed; border-radius: 14px; box-shadow: 0 0 0 200vmax rgb(15 21 18 / 0.4); outline: 2px solid var(--good); outline-offset: 2px; pointer-events: none; transition: left 0.25s ease, top 0.25s ease, width 0.25s ease, height 0.25s ease; }
+.obeya-tour-free .obeya-tour-hole { display: none; }
+.obeya-tour-card { position: fixed; width: min(380px, calc(100vw - 32px)); padding: 18px 22px 16px; border: var(--frame); border-radius: 20px; background: var(--surface); box-shadow: var(--shadow-card-up); }
+.obeya-tour-free .obeya-tour-card { left: 50%; top: 50%; translate: -50% -50%; }
+.obeya-tour-parts { display: flex; flex-wrap: wrap; gap: 4px; margin: 0 0 14px; padding: 0 0 12px; list-style: none; border-bottom: var(--frame); }
+.obeya-tour-parts button { padding: 3px 9px; border: var(--frame); border-radius: 99px; background: var(--surface); color: var(--text-quiet); font-size: 11.5px; cursor: pointer; }
+.obeya-tour-parts button:hover { border-color: var(--good); color: var(--text-cool); }
+.obeya-tour-parts button[aria-current="step"] { background: var(--good); border-color: var(--good); color: var(--text-on-good); font-weight: 600; }
+.obeya-tour-card h2 { font-size: 18px; font-weight: 700; letter-spacing: -0.02em; }
+.obeya-tour-card p { margin-top: 8px; font-size: 14px; line-height: 1.6; color: var(--text-quiet); }
+.obeya-tour-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 18px; }
+.obeya-tour-leave { border: 0; background: none; padding: 0; font-size: 12px; color: var(--text-faint); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.obeya-tour-leave:hover { color: var(--text-cool); }
+.obeya-tour-n { margin: 0 auto 0 4px; font-size: 12px; color: var(--text-faint); }
+.obeya-tour-said { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+@media (max-width: 700px) { .obeya-tour-card, .obeya-tour-free .obeya-tour-card { left: 16px; right: 16px; top: auto; bottom: calc(16px + env(safe-area-inset-bottom)); width: auto; translate: none; } }
+@media (prefers-reduced-motion: reduce) { .obeya-tour-hole { transition: none; } }
 </style>
 </head>
 <body data-obeya-login="alice">
@@ -1225,6 +1249,7 @@ p.obeya-ran { color: var(--text-quiet); font-size: 13px; }
 
 <dialog class="obeya-sheet" id="obeya-sheet" aria-labelledby="obeya-sheet-title"></dialog>
 <dialog class="obeya-confirm" id="obeya-confirm" aria-labelledby="obeya-confirm-title"></dialog>
+<dialog class="obeya-tour" id="obeya-tour" aria-labelledby="obeya-tour-title"></dialog>
 <div class="obeya-toast" id="obeya-toast" role="status" hidden></div>
 
 <script>
@@ -1386,8 +1411,13 @@ const AT = "@" + LOGIN;
 // for it, and a reload starts it afresh, as it does the sample world. Nothing
 // about a view is kept in the browser.
 const HOUR = 3600e3;
+// The sample of a person signing in for the first time (?sample=first-sign-in):
+// the same world, but the store has not offered the tour yet.
+const FIRST_SIGN_IN = new URLSearchParams(location.search).get("sample") === "first-sign-in";
 const SERVER = {
   anchors: { tasks: false, milestones: false },
+  // Whether the tour was offered: once, on the person's first sign-in.
+  toured: !FIRST_SIGN_IN,
   recent: [[427, 1], [431, 3], [424, 20], [418, 26], [412, 30], [440, 50], [435, 70], [419, 96], [416, 120]]
     .filter(([n]) => n in TICKETS).map(([n, h]) => ({ n, t: Date.now() - h * HOUR })),
 };
@@ -4288,6 +4318,7 @@ function drawUserMenu(open) {
   const kept = listed().filter((c) => c.topic || c.named).length;
   pop.append(head,
     item("", '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5 12.5 11 3.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>', "Commands\u2026", showCommands),
+    item("", TOUR_ICON, "Take the tour", () => startTour($("obeya-user"))),
     item("", BIN, "Clear my history\u2026", askPurge),
     el("p", "obeya-up-note", kept + " chats and " + recent.length + " recently opened tickets"),
     el("hr"),
@@ -4543,6 +4574,174 @@ function applyRoute(r) {
 }
 addEventListener("popstate", () => applyRoute(routeFromLocation()));
 
+// ---- The tour ----
+// Obeya's documentation, in the page itself: a part of the tour per part of
+// the page, each of a few steps that point at an area and say what it is for,
+// never at each button. It opens once, on a person's first sign-in, and again
+// from the account menu ("Take the tour"). It shows the real menus and views,
+// quietly: the address keeps naming the view under the tour, and nothing is
+// changed. When a part of the page is added, renamed or moved, its part of
+// the tour changes with it; the oracle's tour scenario fails while a step
+// points at nothing.
+//
+// A step: its title and words; `at`, the places it points at, the first one
+// on the page and drawn (none: the card sits in the middle); `show`, what to
+// open first (a menu, the Milestones board, the account menu). A part with
+// `side` opens the side on a narrow screen.
+const TOUR = [
+  { key: "start", name: "Obeya", steps: [
+    { title: "A tour of Obeya", text: "Obeya is the factory's big room. Here you see how the work stands, talk it through with your helper, and decide where it goes. The tour shows each part of the page in turn. It changes nothing, and you can leave it at any point or pick a part above." },
+  ] },
+  { key: "chats", name: "Chats", steps: [
+    { at: [".obeya-chat"], title: "Your chat with the helper", text: "Each chat is between you and your helper, and no one else reads it. Ask how a ticket stands, describe an idea or a problem, or think a plan through. Work goes on while you are in another chat." },
+    { at: ["#obeya-compose"], title: "Writing a message", text: "Type # to name a ticket or one of your chats, and / for a command. Images and files can go with a message. Nothing is filed or changed until you press for it." },
+    { at: [".obeya-acts-panel", "#obeya-compose"], title: "Here are the actions you can take", text: "In a chat about a ticket or an epic, its actions sit under the box: answer, approve, try again, open a preview, prioritize, or choose its release. The chat's head opens the whole ticket, and the logbook beside it shows the issue's history." },
+  ] },
+  { key: "side", name: "Your list", side: true, steps: [
+    { at: ["#obeya-needs"], title: "What needs you", text: "Tickets waiting on your answer or your approval, and chats you left with a choice open." },
+    { at: [".obeya-panes"], title: "Your chats and tickets", text: "Chats are your conversations, the latest first. Tickets are the ones you opened lately. New chat, at the top, starts another." },
+  ] },
+  { key: "tasks", name: "Tasks", steps: [
+    { at: ["#obeya-mega"], show: { mega: "tasks" }, title: "The work by stage", text: "Tasks shows every open ticket by its stage, from queued to merged. Pick one to talk about it, or view them all in a list you can sort and filter. Anchor the menu to keep it under the top bar." },
+  ] },
+  { key: "milestones", name: "Milestones", steps: [
+    { at: ["#obeya-mega"], show: { mega: "milestones" }, title: "The releases", text: "Every ticket is in one of three releases: current, the release out now, which takes patches; next, which the factory works toward; and the backlog, which new tickets join." },
+    { at: [".obeya-board-cols"], show: { board: true }, title: "The Milestones view", text: "Each release is a column, and the order in a column is the order the factory works in." },
+    { at: [".obeya-board-col:nth-child(2) .obeya-board-list"], show: { board: true }, title: "Prioritizing", text: "Drag a ticket up or down to change its place, or use the arrows on its card. An epic's tickets sit together and move as one. Work being planned or built stays where it is." },
+    { at: [".obeya-board-col:nth-child(3)"], show: { board: true }, title: "Setting releases", text: "Drag a ticket into another release, or choose the release on its card. An epic ships as one, so moving one of its tickets moves the whole epic." },
+    { at: [".obeya-auto"], show: { board: true }, title: "Auto release", text: "Auto release proposes a plan for the next release: urgent tickets first, then the rest in their order, up to ten. Nothing moves until you apply it." },
+  ] },
+  { key: "pins", name: "Pinned chats", steps: [
+    { at: ["#obeya-mega"], show: { mega: "pins" }, title: "Here you find your pinned chats", text: "Pin a chat from its head, up to five, and it waits here." },
+  ] },
+  { key: "search", name: "Search", steps: [
+    { at: ["#obeya-search", "#obeya-search-toggle"], title: "Search", text: "Search finds your own chats first, then the factory's tickets, by their words or by what they mean. It never shows anyone else's chats." },
+  ] },
+  { key: "account", name: "Your account", steps: [
+    { at: ["#obeya-user-pop"], show: { menu: true }, title: "Your account", text: "Your commands, clearing your own history, and signing out. Take the tour again from here." },
+  ] },
+];
+const TOUR_STEPS = TOUR.flatMap((part, pi) => part.steps.map((step, k) => ({ ...step, part, pi, k })));
+const TOUR_ICON = '<svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5.8" stroke="currentColor" stroke-width="1.4" fill="none"/><path d="m10.2 5.8-1.3 3.1-3.1 1.3 1.3-3.1z" stroke="currentColor" stroke-width="1.3" fill="none" stroke-linejoin="round"/></svg>';
+const tourDlg = $("obeya-tour");
+let tourAt = null, tourBack = null, tourFrame = 0, tourSeen = null;
+const tourOpened = { sheet: false, side: false };
+function startTour(back) {
+  if (tourAt != null) return;
+  serverWrite("toured", true);
+  tourBack = back || null;
+  tourAt = 0;
+  tourDlg.showModal();
+  drawTour();
+  tourFrame = requestAnimationFrame(() => placeTour());
+}
+function endTour() {
+  if (tourAt == null) return;
+  tourAt = null;
+  cancelAnimationFrame(tourFrame);
+  tourShow({}, null);
+  tourDlg.close();
+  tourDlg.replaceChildren();
+  (tourBack && tourBack.isConnected ? tourBack : box).focus();
+}
+function tourGo(i) { if (tourAt != null && i >= 0 && i < TOUR_STEPS.length) { tourAt = i; drawTour(); } }
+// What a step shows, opened quietly so that the address is not written.
+function tourShow(show, part) {
+  const was = applying;
+  applying = true;
+  try {
+    if (mega !== (show.mega || null)) { mega = show.mega || null; drawMega(); }
+    if (show.board && !(sheet.open && sheetView === "milestones")) { showMilestonesView(); tourOpened.sheet = true; }
+    else if (!show.board && tourOpened.sheet) { tourOpened.sheet = false; leaveSheet(); }
+    if (!!show.menu !== !$("obeya-user-pop").hidden) drawUserMenu(!!show.menu);
+    const side = !!(part && part.side) && getComputedStyle($("obeya-side-toggle")).display !== "none";
+    if (side !== tourOpened.side) { tourOpened.side = side; setSide(side); }
+  } finally { applying = was; }
+}
+function drawTour() {
+  const step = TOUR_STEPS[tourAt], first = tourAt === 0, last = tourAt === TOUR_STEPS.length - 1;
+  tourShow(step.show || {}, step.part);
+  // The board is a modal of its own: the tour goes back on top of it.
+  if (sheet.open) { tourDlg.close(); tourDlg.showModal(); }
+  const card = el("section", "obeya-tour-card");
+  const parts = el("ol", "obeya-tour-parts"); parts.setAttribute("aria-label", "Parts of the tour");
+  TOUR.forEach((part, pi) => {
+    const b = el("button", null, part.name); b.type = "button";
+    if (pi === step.pi) b.setAttribute("aria-current", "step");
+    b.addEventListener("click", () => tourGo(TOUR_STEPS.findIndex((x) => x.pi === pi)));
+    const li = el("li"); li.append(b); parts.append(li);
+  });
+  const h = el("h2", null, step.title); h.id = "obeya-tour-title";
+  const foot = el("div", "obeya-tour-foot");
+  const leave = el("button", "obeya-tour-leave", first ? "Not now" : "Leave the tour"); leave.type = "button";
+  leave.addEventListener("click", endTour);
+  const n = step.part.steps.length;
+  foot.append(leave, el("span", "obeya-tour-n", n > 1 ? step.k + 1 + " of " + n : ""));
+  if (!first) {
+    const back = el("button", "obeya-btn", "Back"); back.type = "button";
+    back.addEventListener("click", () => tourGo(tourAt - 1));
+    foot.append(back);
+  }
+  const after = TOUR_STEPS[tourAt + 1];
+  const next = el("button", "obeya-btn obeya-primary", first ? "Start the tour" : last ? "Done" : after.pi !== step.pi ? "Next: " + after.part.name : "Next");
+  next.type = "button";
+  next.addEventListener("click", () => (last ? endTour() : tourGo(tourAt + 1)));
+  foot.append(next);
+  card.append(parts, h, el("p", null, step.text), foot);
+  // Said aloud as each step comes, since the light on the page is not seen
+  // by everyone; the words say where the part is.
+  const said = el("p", "obeya-tour-said", step.title + ". " + step.text); said.setAttribute("aria-live", "polite");
+  const old = tourDlg.querySelector(".obeya-tour-said");
+  tourDlg.replaceChildren(el("div", "obeya-tour-hole"), card, old || said);
+  if (old) old.textContent = said.textContent;
+  tourDlg.dataset.obeyaStep = step.part.key + "-" + (step.k + 1);
+  tourSeen = null;
+  next.focus();
+  placeTour(true);
+}
+// Each frame, the hole follows the part (a menu or the board draws late, or
+// the window is resized) and the card sits beside it where there is room.
+// data-obeya-points says whether the part is on the page: "yes", "no" (not
+// there, or not yet), or "none" for a step that points at nothing.
+function placeTour(once) {
+  if (tourAt == null) return;
+  const step = TOUR_STEPS[tourAt];
+  const found = (step.at || []).map((s) => document.querySelector(s)).filter(Boolean);
+  const t = found.find((x) => x.getClientRects().length && x.getBoundingClientRect().width > 0);
+  tourDlg.dataset.obeyaPoints = !step.at ? "none" : found.length ? "yes" : "no";
+  tourDlg.classList.toggle("obeya-tour-free", !t);
+  const hole = tourDlg.querySelector(".obeya-tour-hole"), card = tourDlg.querySelector(".obeya-tour-card");
+  const narrow = matchMedia("(max-width: 700px)").matches;
+  // Once per step, the part is scrolled into view; on a phone to the top,
+  // since the card covers the foot of the screen.
+  if (t && tourSeen !== t) { tourSeen = t; t.scrollIntoView({ block: narrow ? "start" : "nearest" }); }
+  if (t && hole && card) {
+    const r = t.getBoundingClientRect(), W = innerWidth, H = innerHeight, pad = 6, gap = 14, room = 8;
+    const x = Math.max(4, r.left - pad), y = Math.max(4, r.top - pad), x2 = Math.min(W - 4, r.right + pad), y2 = Math.min(H - 4, r.bottom + pad);
+    Object.assign(hole.style, { left: x + "px", top: y + "px", width: x2 - x + "px", height: y2 - y + "px" });
+    if (!narrow) {
+      const cw = card.offsetWidth, ch = card.offsetHeight;
+      let left, top;
+      if (H - y2 >= ch + gap + room) { top = y2 + gap; left = x; }
+      else if (y >= ch + gap + room) { top = y - gap - ch; left = x; }
+      else if (W - x2 >= cw + gap + room) { left = x2 + gap; top = y; }
+      else if (x >= cw + gap + room) { left = x - gap - cw; top = y; }
+      else { left = x + (x2 - x - cw) / 2; top = y + (y2 - y - ch) / 2; }
+      card.style.left = Math.min(Math.max(16, left), W - cw - 16) + "px";
+      card.style.top = Math.min(Math.max(16, top), H - ch - 16) + "px";
+    }
+  } else if (card) { card.style.left = card.style.top = ""; }
+  if (!once) tourFrame = requestAnimationFrame(() => placeTour());
+}
+tourDlg.addEventListener("cancel", (e) => { e.preventDefault(); endTour(); });
+// Clicks in the tour stay in it: the page's own "click outside" closes
+// nothing the tour has opened.
+tourDlg.addEventListener("click", (e) => e.stopPropagation());
+tourDlg.addEventListener("keydown", (e) => {
+  if (e.key === "ArrowRight") { e.preventDefault(); if (tourAt === TOUR_STEPS.length - 1) endTour(); else tourGo(tourAt + 1); }
+  else if (e.key === "ArrowLeft") { e.preventDefault(); tourGo(tourAt - 1); }
+});
+
 // Beside the wordmark, the name of the repository the factory's tickets
 // live in, read from a ticket's address; the factory's name until then.
 { const name = repoName(REPO + "1"); if (name) $("obeya-repo").textContent = name; }
@@ -4550,6 +4749,9 @@ seedChats();
 for (const c of chats.filter((c) => c.topic && [421, 427].includes(c.topic.n))) { c.pinned = true; pinOrder.push(c); }
 drawPipe();
 applyRoute(routeFromLocation());
+// A person's first sign-in offers the tour, once: the store keeps that it
+// was offered. A page that opens on a dialog leaves it for the next visit.
+if (!serverRead("toured") && !document.querySelector("dialog[open]")) setTimeout(() => { if (!document.querySelector("dialog[open]")) startTour(); }, LAG.short);
 </script>
 </body>
 </html>

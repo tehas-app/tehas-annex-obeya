@@ -1546,7 +1546,8 @@ impl Model for FixtureModel {
 
 /// The fixture person's store, as the prototype seeds it: their chats, two
 /// pins, recently opened tickets and the commands, the shared ones too.
-pub fn seed(app: &Arc<App>) -> Result<(), String> {
+/// The tour was offered already, unless `first`: a first sign-in.
+pub fn seed(app: &Arc<App>, first: bool) -> Result<(), String> {
     let p = app.stores.person(LOGIN)?;
     for c in p.commands(FACTORY)? {
         p.remove_command(FACTORY, &c.name)?;
@@ -1557,6 +1558,7 @@ pub fn seed(app: &Arc<App>) -> Result<(), String> {
     p.forget_uses()?;
     p.set_anchors(FACTORY, false, false)?;
     let now = crate::now_ms();
+    p.set_toured((!first).then_some(now))?;
     let h = |hours: i64| now - hours * 3_600_000;
     let world = app.fixture().cloned().ok_or("not a fixture")?;
     let title = |n: u64| world.title(n).unwrap_or_default();
