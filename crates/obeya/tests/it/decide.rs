@@ -1273,6 +1273,14 @@ fn a_close_is_held_to_industrys_shape_before_it_goes_out() {
         decide::close_words("duplicate", Some(432)),
         "a duplicate of #432"
     );
+    assert_eq!(
+        decide::close_said("#433 is closed as completed. Its pull request #512 stays open."),
+        "#433 is closed as done. Its pull request #512 stays open."
+    );
+    assert_eq!(
+        decide::close_said("#433 is closed as not planned."),
+        "#433 is closed as not planned."
+    );
     // The helper never offers a close: it is not among its presses.
     assert!(!decide::PRESS_KINDS.contains(&"close"));
 }

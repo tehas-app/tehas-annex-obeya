@@ -451,23 +451,21 @@ pub struct View {
     pub millwright: Millwright,
 }
 
-/// N7 act's answer to a close (D15): industry's sentence and the ticket's
-/// view after it.
-#[derive(Deserialize)]
-struct Closed {
-    said: String,
-    view: Value,
-}
-
-/// The answer to a close: industry's sentence, if it said one, and the
-/// view after it. An industry that answers a close as any other press,
-/// with the view alone, says nothing of its own. None when the view does
-/// not read.
+/// The answer to a close (D15), as industry sends it: the ticket's view
+/// after it, with industry's sentence beside the view's own fields as
+/// `said`. The sentence, if it said one, and the view without it. An
+/// industry that answers a close as any other press, with the view alone,
+/// says nothing of its own. None when the view does not read, or `said` is
+/// there and not text.
 pub fn closed(body: &Value) -> Option<(Option<String>, Value)> {
-    if let Some(c) = read::<Closed>(body) {
-        return read::<View>(&c.view).map(|_| (Some(c.said), c.view));
-    }
-    read::<View>(body).map(|_| (None, body.clone()))
+    read::<View>(body)?;
+    let mut view = body.clone();
+    let said = match view.as_object_mut().and_then(|o| o.remove("said")) {
+        None | Some(Value::Null) => None,
+        Some(Value::String(s)) => Some(s),
+        Some(_) => return None,
+    };
+    Some((said, view))
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]

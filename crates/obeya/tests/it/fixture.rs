@@ -917,7 +917,7 @@ async fn a_ticket_is_closed_by_industrys_rules_and_leaves_the_open_list() {
     assert_eq!(log[n - 2]["kind"], "");
     assert_eq!(
         log[n - 2]["text"],
-        "Same as the search box.\n\nDuplicate of #432."
+        "Duplicate of #432.\n\nSame as the search box.\n\nalice closed this as a duplicate of #432."
     );
     assert_eq!(log[n - 1]["kind"], "closed");
     assert_eq!(
@@ -941,6 +941,30 @@ async fn a_ticket_is_closed_by_industrys_rules_and_leaves_the_open_list() {
     assert_eq!(
         (status, r["error"].as_str()),
         (409, Some("It is closed already."))
+    );
+    // Refusals industry has too, which Obeya's server makes first: another
+    // ticket named by a close that is not a duplicate, and a note too long.
+    for (body, why) in [
+        (
+            json!({"kind": "close", "reason": "completed", "of": 432}),
+            "Only a duplicate names another ticket.",
+        ),
+        (
+            json!({"kind": "close", "reason": "completed", "note": "x".repeat(2001)}),
+            "A note is at most 2000 characters.",
+        ),
+    ] {
+        let (status, r) = close(455, body).await;
+        assert_eq!((status, r["error"].as_str()), (400, Some(why)));
+    }
+    // With no note, the comment says only who closed it and how.
+    let (status, r) = close(455, json!({"kind": "close", "reason": "completed"})).await;
+    assert_eq!(status, 200, "{r}");
+    assert_eq!(r["said"], "#455 is closed as done.");
+    let log = r["view"]["logbook"].as_array().unwrap();
+    assert_eq!(
+        log[log.len() - 2]["text"],
+        "alice closed this as completed."
     );
     // An industry before closing lists none and refuses it.
     let (status, _) = fx

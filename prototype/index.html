@@ -2246,8 +2246,10 @@ function askClose(n, c, epic, from) {
     dup.setCustomValidity(reason !== "duplicate" ? "" : of == null ? "Name the ticket it duplicates." : of === +n ? "#" + n + " cannot duplicate itself." : "");
     if (!f.reportValidity()) return;
     const text = note2.value.trim(), as = closeWords(reason, of);
-    const posted = text && reason === "duplicate" ? "The note and \u201cDuplicate of #" + of + "\u201d are posted on the ticket." : text ? "The note is posted on the ticket."
-      : reason === "duplicate" ? "\u201cDuplicate of #" + of + "\u201d is posted on the ticket." : "Nothing else is posted on the ticket.";
+    // Industry posts one comment as the person: the duplicate's line and
+    // the note first, then who closed it and how.
+    const first = [reason === "duplicate" ? "\u201cDuplicate of #" + of + "\u201d" : "", text ? "the note" : ""].filter(Boolean);
+    const posted = "One comment is posted on the ticket: " + (first.length ? first.join(", ") + ", then " : "") + "who closed it and how.";
     confirmDlg.replaceChildren();
     const ch = el("h2", null, "Close #" + n + " as " + as + "?"); ch.id = "obeya-confirm-title";
     const cf = el("div", "obeya-confirm-foot");
@@ -2729,12 +2731,14 @@ function ticketOf(c) {
   return { kind: t.bug ? ["Problem", "obeya-k-ask"] : ["Idea", "obeya-k-wizard"], n: null, title: t.title, filed: false,
     text: draftText(t), comments: [], by: LOGIN, at: c.at, epic: t.epic, draftSubs: t.split ? t.subs : null, shaped: t.shaped };
 }
-// A closing's note, posted on the ticket as the person's comment, and for a
-// duplicate the line that names the ticket it duplicates (D15).
+// The one comment industry posts as the person on a closing (D15): for a
+// duplicate the line that names the ticket it duplicates, the note, and
+// who closed it and how, in industry's words.
 function closingNote(n) {
   const x = CLOSED.get(+n);
-  if (!x || (!x.note && x.reason !== "duplicate")) return [];
-  return [[LOGIN, "", x.at, [x.note, x.reason === "duplicate" ? "Duplicate of #" + x.of + "." : ""].filter(Boolean).join("\n\n")]];
+  if (!x) return [];
+  const how = x.reason === "duplicate" ? "a duplicate of #" + x.of : x.reason === "not_planned" ? "not planned" : "completed";
+  return [[LOGIN, "", x.at, [x.reason === "duplicate" ? "Duplicate of #" + x.of + "." : "", x.note, LOGIN + " closed this as " + how + "."].filter(Boolean).join("\n\n")]];
 }
 // The pill of a closed ticket names how it was closed.
 const closedPill = (n) => { const x = CLOSED.get(+n); return x ? "Closed (" + (CLOSE_AS.find(([k]) => k === x.reason) || [, "done"])[1].toLowerCase() + ")" : null; };

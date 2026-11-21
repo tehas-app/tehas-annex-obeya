@@ -340,6 +340,16 @@ fn sample_skills() -> Value {
 const SHAPED_SAID: &str =
     " It is written as a specification, as [the spec guide](https://example.org/spec-guide) asks.";
 
+/// How industry says a closing after "closed": "as completed", "as not
+/// planned", "as a duplicate of #m".
+fn industry_how(reason: &str, of: Option<u64>) -> String {
+    match (reason, of) {
+        ("duplicate", Some(m)) => format!("as a duplicate of #{m}"),
+        ("not_planned", _) => "as not planned".to_owned(),
+        _ => "as completed".to_owned(),
+    }
+}
+
 /// The sample's ticket on hold, and why.
 const HELD: (u64, &str) = (450, "Waits on the export format");
 /// Industry's refusal of a plan or a refine on a held ticket.
@@ -1065,21 +1075,20 @@ impl State {
                        "text": text, "more": 0, "url": format!("https://example.com/acme/acme-web/issues/{n}#c{k}")})
             }))
             .collect();
-        // The closing (D15): its note as the person's comment, with the line
-        // a duplicate names, as industry posts it; then the closing itself,
-        // as industry is asked to send it: who, as what, and the ticket a
-        // duplicate duplicates.
+        // The closing (D15): the one comment industry posts as the person,
+        // "Duplicate of #m." first for a duplicate, then the note, then who
+        // closed it and how; then the closing itself, as industry is asked
+        // to send it: who, as what, and the ticket a duplicate duplicates.
         if let Some(c) = closed {
             let dup = c.of.map(|m| format!("Duplicate of #{m}."));
-            let text: Vec<&str> = [Some(c.note.as_str()), dup.as_deref()]
+            let by = format!("{LOGIN} closed this {}.", industry_how(c.reason, c.of));
+            let text: Vec<&str> = [dup.as_deref(), Some(c.note.as_str()), Some(by.as_str())]
                 .into_iter()
                 .flatten()
                 .filter(|t| !t.is_empty())
                 .collect();
-            if !text.is_empty() {
-                logbook.push(json!({"id": "closing", "at": c.at, "who": LOGIN, "kind": "", "text": text.join("\n\n"), "more": 0,
-                                    "url": format!("https://example.com/acme/acme-web/issues/{n}#closing")}));
-            }
+            logbook.push(json!({"id": "closing", "at": c.at, "who": LOGIN, "kind": "", "text": text.join("\n\n"), "more": 0,
+                                "url": format!("https://example.com/acme/acme-web/issues/{n}#closing")}));
             logbook.push(json!({"id": "closed", "at": c.at, "who": LOGIN, "kind": "closed", "text": "", "more": 0,
                                 "reason": c.reason, "of": c.of, "url": format!("https://example.com/acme/acme-web/issues/{n}")}));
         }
@@ -1247,9 +1256,6 @@ impl World {
             return reply(400, json!({"error": "Choose how it is closed."}));
         };
         let note = body["note"].as_str().unwrap_or("").trim().to_owned();
-        if note.chars().count() > decide::CLOSE_NOTE_CHARS {
-            return reply(400, json!({"error": "A note is at most 2000 characters."}));
-        }
         let said = {
             let mut s = self.lock();
             if s.no_close {
@@ -1260,6 +1266,9 @@ impl World {
             }
             if let Some(why) = s.close_refused(n) {
                 return reply(409, json!({"error": why}));
+            }
+            if note.chars().count() > decide::CLOSE_NOTE_CHARS {
+                return reply(409, json!({"error": "A note is at most 2000 characters."}));
             }
             let of = if reason == "duplicate" {
                 let Some(m) = body["of"].as_u64() else {
@@ -1278,8 +1287,13 @@ impl World {
                     );
                 }
                 Some(m)
-            } else {
+            } else if body["of"].is_null() {
                 None
+            } else {
+                return reply(
+                    409,
+                    json!({"error": "Only a duplicate names another ticket."}),
+                );
             };
             let at = crate::now_ms() / 1000;
             s.closed.insert(
@@ -1294,21 +1308,23 @@ impl World {
             for l in &mut s.order {
                 l.retain(|k| *k != n);
             }
-            let words = decide::close_words(reason, of);
+            let how = industry_how(reason, of);
             if state == "review" {
                 format!(
-                    "#{n} is closed as {words}. Its pull request #{} stays open.",
+                    "#{n} is closed {how}. Its pull request #{} stays open.",
                     n + 30
                 )
             } else {
-                format!("#{n} is closed as {words}.")
+                format!("#{n} is closed {how}.")
             }
         };
         self.tell("ticket", json!({"issue": n}));
         self.tell("tickets", json!({}));
         self.tell("releases", json!({}));
-        let view = self.lock().view(n).unwrap_or_else(|| json!({}));
-        reply(200, json!({"said": said, "view": view}))
+        // Industry's answer is the view, with its sentence beside it.
+        let mut view = self.lock().view(n).unwrap_or_else(|| json!({}));
+        view["said"] = json!(said);
+        reply(200, view)
     }
 
     pub fn title(&self, n: u64) -> Option<String> {

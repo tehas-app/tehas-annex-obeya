@@ -567,7 +567,7 @@ pub(super) async fn close(
     );
     let said = theirs.map_or_else(
         || format!("#{n} is closed as {words}."),
-        |s| crate::plain::sentence(&s),
+        |s| crate::plain::sentence(&decide::close_said(&s)),
     );
     Ok((said, with_stage(app, factory, n, &view)))
 }

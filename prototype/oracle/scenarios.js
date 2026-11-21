@@ -1126,7 +1126,7 @@ scenario("closing a ticket as done with a note asks first, and shows in the logb
   fill(p, dlg.querySelector("textarea"), "Done in #446 along the way.");
   submitClose(p, dlg);
   const q = await asked(p);
-  check("it asks first: Close #455 as done?", q?.querySelector("h2")?.textContent === "Close #455 as done?" && /The note is posted on the ticket\./.test(q.textContent));
+  check("it asks first: Close #455 as done?", q?.querySelector("h2")?.textContent === "Close #455 as done?" && /One comment is posted on the ticket: the note, then who closed it and how\./.test(q.textContent));
   const yes = q && [...q.querySelectorAll("button")].find((b) => b.textContent === "Close #455");
   check("Keep it open or Close #455 there too, the danger last", !!yes && yes.classList.contains("obeya-danger") && !!p.byText("#obeya-confirm .obeya-btn", "Keep it open"));
   yes?.click();
@@ -1138,7 +1138,7 @@ scenario("closing a ticket as done with a note asks first, and shows in the logb
   check("the logbook's pill reads Closed (done)", !!pill);
   const evs = p.all("#obeya-log .obeya-log-tl > .obeya-log-ev");
   const last = evs[evs.length - 1], before = evs[evs.length - 2];
-  check("the note shows as the comment it is", !!before && / commented /.test(before.querySelector(".obeya-log-ev-head")?.textContent || "") && /Done in #446 along the way\./.test(before.textContent));
+  check("the note shows in the one comment industry posts, with who closed it", !!before && / commented /.test(before.querySelector(".obeya-log-ev-head")?.textContent || "") && /Done in #446 along the way\./.test(before.textContent) && /alice closed this as completed\./.test(before.textContent));
   check("then the closing, by whom and as what", !!last && last.classList.contains("obeya-log-closed") && /alice closed this as done/.test(last.textContent));
   check("nothing is left to close", await p.until(() => !p.byText("#obeya-presses .obeya-btn", "Close ticket")));
   await openBoard(p);
@@ -1188,7 +1188,7 @@ scenario("closing as a duplicate needs the ticket, and refuses itself", async (p
   fill(p, dup, "#432 Search box in the top bar");
   submitClose(p, dlg);
   q = await asked(p);
-  check("a suggestion names its ticket", q?.querySelector("h2")?.textContent === "Close #446 as a duplicate of #432?" && /“Duplicate of #432” is posted on the ticket\./.test(q.textContent));
+  check("a suggestion names its ticket", q?.querySelector("h2")?.textContent === "Close #446 as a duplicate of #432?" && /One comment is posted on the ticket: “Duplicate of #432”, then who closed it and how\./.test(q.textContent));
   p.byText("#obeya-confirm .obeya-btn.obeya-danger", "Close #446")?.click();
   check("closed, the dialog goes", await p.until(() => !dlg.open));
   check("industry's sentence shows", !!await p.until(() => p.all(".obeya-toast").find((t) => !t.hidden && t.textContent.includes("#446 is closed as a duplicate of #432."))));
@@ -1218,7 +1218,7 @@ scenario("closing a ticket in review as not planned, from the ticket view", asyn
   submitClose(p, dlg);
   let q = await asked(p);
   check("it asks first: Close #424 as not planned?", q?.querySelector("h2")?.textContent === "Close #424 as not planned?");
-  check("with no note, nothing else is posted", !!q && /Nothing else is posted on the ticket\./.test(q.textContent));
+  check("with no note, the one comment says who closed it and how", !!q && /One comment is posted on the ticket: who closed it and how\./.test(q.textContent));
   p.byText("#obeya-confirm .obeya-btn.obeya-danger", "Close #424")?.click();
   check("the dialogs and the ticket view close", await p.until(() => !dlg.open && !p.d.getElementById("obeya-confirm").open && !p.d.getElementById("obeya-sheet").open));
   check("industry's sentence says its change stays open", !!await p.until(() => p.all(".obeya-toast").find((t) => !t.hidden && t.textContent.includes("#424 is closed as not planned.") && t.textContent.includes("Its change #454 stays open."))));

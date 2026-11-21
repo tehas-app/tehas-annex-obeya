@@ -2070,13 +2070,10 @@ async fn a_close_goes_to_industry_held_to_its_shape_and_says_industrys_sentence(
     let (w, c) = signed_in().await;
     let path = "/obeya/f/acme/ticket/457/act";
     let closed = crate::common::view(457, "done", "Done", json!([]));
-    // Industry's sentence with the view after it.
-    w.industry.set(
-        Method::POST,
-        path,
-        200,
-        json!({"said": "#457 is closed as not planned.", "view": closed.clone()}),
-    );
+    // Industry's answer: the view, with its sentence beside it.
+    let mut said = closed.clone();
+    said["said"] = json!("#457 is closed as not planned.");
+    w.industry.set(Method::POST, path, 200, said);
     let r = w
         .call(
             Method::POST,
@@ -2089,6 +2086,7 @@ async fn a_close_goes_to_industry_held_to_its_shape_and_says_industrys_sentence(
     assert_eq!(r.body["said"], "#457 is closed as not planned.");
     assert_eq!(r.body["view"]["issue"], 457);
     assert_eq!(r.body["view"]["stage"], "ship");
+    assert!(r.body["view"].get("said").is_none());
     let sent = w.industry.calls(path);
     assert_eq!(
         sent[0].body,
@@ -2151,6 +2149,11 @@ async fn a_close_goes_to_industry_held_to_its_shape_and_says_industrys_sentence(
     for junk in [
         json!({"said": "Closed.", "view": {"issue": 457}}),
         json!({"ok": true}),
+        {
+            let mut v = crate::common::view(457, "done", "Done", json!([]));
+            v["said"] = json!(5);
+            v
+        },
     ] {
         w.industry.set(Method::POST, path, 200, junk.clone());
         let r = w

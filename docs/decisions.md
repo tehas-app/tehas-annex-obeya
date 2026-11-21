@@ -977,11 +977,16 @@ as not found, and the dialog says the ticket is not open here.
   duplicate, with a note, and the logbook shows it. The owner's call,
   2026-11-21 (tehas-obeya#29): "tickets should be able to be closed from
   the interface"; "put a text box and type (duplicate, etc.)"; "add it to
-  the work log". D13 and D14 are taken by work on other branches. Industry
-  takes it on its ticket press as the person (tehas-industry, branch
-  `obeya/close-ticket`: `POST .../ticket/<n>/act` with `{"kind": "close",
+  the work log". Industry takes it on its ticket press as the person
+  (tehas-industry#1521: `POST .../ticket/<n>/act` with `{"kind": "close",
   "reason": "completed" | "not_planned" | "duplicate", "of": <n>, "note":
-  ...}`); the fixture plays it the same way.
+  ...}`). It lists the press last among a ticket's actions as `{"kind":
+  "close", "text": "Close", "enabled", "why", "reasons": [...]}`, and
+  answers 200 with the ticket's view and its sentence beside it as
+  `said`, or 409 with its refusal. As the person it posts one comment:
+  "Duplicate of #m." first for a duplicate, then the note, then "<login>
+  closed this as completed." ("as not planned", "as a duplicate of #m").
+  The fixture plays it the same way.
   - "Close ticket" ("Close epic" in an epic's chat) is the last of the
     presses, after Approve and Try again, under the chat's box and in the
     ticket view. It is a plain press; the danger look is for the press
@@ -1007,18 +1012,21 @@ as not found, and the dialog says the ticket is not open here.
     "Duplicate of" takes focus when the form asks for it.
   - "Close #n" asks first, as every decisive press does: "Close #n as
     done?", "as not planned?", "as a duplicate of #m?", saying it leaves
-    the factory's line and its release, and what is posted on the ticket.
+    the factory's line and its release, and that one comment is posted on
+    the ticket: "Duplicate of #m" and the note when there are, then who
+    closed it and how.
     The press is busy while it goes, and so are the dialog's "Close #n"
     and the one in the row. After it, both dialogs close, focus goes to
     the chat's box (the press that opened them goes with the close),
     industry's sentence shows ("#424 is closed as not planned. Its
-    change #454 stays open."), the chat notes "@alice closed #n as done",
+    change #454 stays open.", its "completed" said as "done"), the chat
+    notes "@alice closed #n as done",
     and the view, the tickets and the releases are read again. A refusal
     shows industry's sentence in the dialog, which stays open.
   - A closed ticket leaves its release and the open list; its chat and its
     logbook stay. The logbook's pill reads "Closed (done)", "Closed (not
-    planned)" or "Closed (duplicate)", the note shows as the comment it
-    is, and the closing as a line of its own ("alice closed this as a
+    planned)" or "Closed (duplicate)", industry's comment shows as the
+    comment it is, and the closing as a line of its own ("alice closed this as a
     duplicate") with "Duplicate of #m" linking to that ticket in Obeya.
     Its stages, in its chat and its view, have no current one, no place
     in line and no fact, and none is ticked: closing is not shipping, as
@@ -1028,7 +1036,10 @@ as not found, and the dialog says the ticket is not open here.
   - Obeya's server holds the request to industry's shape before it goes
     out (`decide::close_request`): a known reason, `of` only and always
     for a duplicate and never the ticket itself, a note of at most 2000
-    characters, nothing else. Closing is not one of the helper's presses:
+    characters, nothing else. Industry refuses the same ("Only a duplicate
+    names another ticket.", "A note is at most 2000 characters.") and
+    more ("There is no ticket #m here.", "The work order has not been
+    read yet."), each shown in its words. Closing is not one of the helper's presses:
     the helper never offers it, and only the page's dialog sends it.
 
 ## Open, for the owner
@@ -1058,13 +1069,14 @@ recommendation for each.
   closed ticket says only "done". Obeya shows how it was closed from a
   logbook entry `{"kind": "closed", "who", "at", "reason", "of"}`, which
   the fixture sends; until industry sends it, a closed ticket's pill reads
-  as industry's state says, and the note and "Duplicate of #m." show as
-  the comment they are. Recommended: industry adds that entry from the
-  issue's timeline (its closing, with the state reason, and the
-  duplicate's target, and a reopening as `{"kind": "reopened", "who",
-  "at"}`, so a ticket reopened is not shown closed), and answers a close with `{"said", "view"}` as its
-  contract says; Obeya reads a bare view too, and then says its own
-  sentence.
+  as industry's state says, and its comment ("Duplicate of #m.", the
+  note, "<login> closed this as ...") shows as the comment it is.
+  Recommended: industry adds that entry from the issue's timeline (its
+  closing, with the state reason, and the duplicate's target, and a
+  reopening as `{"kind": "reopened", "who", "at"}`, so a ticket reopened
+  is not shown closed). Industry answers a close with the view and
+  `said` beside it (tehas-industry#1521); Obeya reads a bare view too, and
+  then says its own sentence.
 - **For the owner, D6.** Whether very long estimates say days past 48
   hours (recommended: hours always, for now); whether a change may be
   offered on a ticket already in review (industry allows it; recommended:

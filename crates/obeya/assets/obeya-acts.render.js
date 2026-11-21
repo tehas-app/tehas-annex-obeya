@@ -641,8 +641,10 @@ function askClose(P, n, reasons) {
     dup.setCustomValidity(reason !== "duplicate" ? "" : of == null ? "Name the ticket it duplicates." : of === n ? "#" + n + " cannot duplicate itself." : "");
     if (!f.reportValidity()) return;
     const text = noteBox.value.trim(), as = closeWords(reason, of);
-    const posted = text && reason === "duplicate" ? "The note and “Duplicate of #" + of + "” are posted on the ticket." : text ? "The note is posted on the ticket."
-      : reason === "duplicate" ? "“Duplicate of #" + of + "” is posted on the ticket." : "Nothing else is posted on the ticket.";
+    // Industry posts one comment as the person: the duplicate's line and
+    // the note first, then who closed it and how.
+    const first = [reason === "duplicate" ? "“Duplicate of #" + of + "”" : "", text ? "the note" : ""].filter(Boolean);
+    const posted = "One comment is posted on the ticket: " + (first.length ? first.join(", ") + ", then " : "") + "who closed it and how.";
     ask(P, "Close #" + n + " as " + as + "?", [el("p", null, "It leaves the factory's line and its release. " + posted)], "Keep it open", [["Close #" + n, "Closing…", async () => {
       go.disabled = true;
       go.setAttribute("aria-busy", "true");

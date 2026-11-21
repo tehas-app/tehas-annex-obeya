@@ -1105,6 +1105,12 @@ pub fn close_words(reason: &str, of: Option<u64>) -> String {
     }
 }
 
+/// Industry's sentence after a close, in Obeya's words: it says
+/// "completed" where the person chose Done.
+pub fn close_said(theirs: &str) -> String {
+    theirs.replacen(" is closed as completed", " is closed as done", 1)
+}
+
 /// Why a frozen ticket is frozen, as a sentence ends: its own work is being
 /// planned or built, or, when it is frozen as a part, its epic's is.
 pub fn frozen_while(kind: &str) -> &'static str {
