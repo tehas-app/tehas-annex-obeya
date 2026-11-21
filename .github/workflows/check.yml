@@ -73,7 +73,9 @@ jobs:
     # The architecture method's mechanical checks (architecture.toml); on a
     # pull request also against its base, so a limit is not raised without
     # its reason. docs/architecture-review.md has what a reviewer answers.
-    # Enforced only when .tehas/coding-standard says v2; skipped at v1.
+    # Enforced only when .tehas/coding-standard says v2; skipped at v1,
+    # except on pull requests into refactor/coding-standard-v2, the branch
+    # that moves the code to v2, where it runs with --force.
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -86,7 +88,9 @@ jobs:
         env:
           BASE_REF: ${{ github.base_ref }}
         run: |
-          if [ -n "$BASE_REF" ]; then
+          if [ "$BASE_REF" = "refactor/coding-standard-v2" ]; then
+            python3 -I scripts/architecture.py --force --base "origin/$BASE_REF"
+          elif [ -n "$BASE_REF" ]; then
             python3 -I scripts/architecture.py --base "origin/$BASE_REF"
           else
             python3 -I scripts/architecture.py
