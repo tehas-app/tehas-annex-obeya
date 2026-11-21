@@ -12,6 +12,7 @@ use serde_json::{Value, json};
 
 use crate::decide;
 use crate::gateway::Failure;
+use crate::store::{Action, Choice, Choices, EditState, LineData, Press};
 use crate::tools::{self, Ctx, Left, Offer};
 use crate::web::App;
 
@@ -50,15 +51,22 @@ pub const TRY_AGAIN: &str = "Try again";
 
 /// The line a turn that could not answer leaves: it says so and offers to
 /// try again. Marked `failed`, so a later turn is not given it as an answer.
-pub fn failed_data() -> Value {
-    json!({"failed": true, "choices": {"offer": true, "chosen": null, "items": [
-        {"id": "c1", "label": TRY_AGAIN, "enabled": true, "why": null, "action": {"kind": "again"}}]}})
+pub fn failed_data() -> LineData {
+    LineData {
+        failed: true,
+        choices: Some(Choices {
+            offer: true,
+            items: vec![Choice::new(0, TRY_AGAIN, Action::Again)],
+            chosen: None,
+        }),
+        ..LineData::default()
+    }
 }
 
 /// Marks every turn a restart cut short as failed, with the line a failed
 /// turn leaves, so no chat stays busy. How many it marked.
 pub fn recover(stores: &crate::store::Stores, now: i64) -> Result<usize, String> {
-    let data = failed_data();
+    let data = failed_data().value();
     let mut n = 0;
     for (_, login) in stores.people() {
         n += stores
@@ -225,29 +233,30 @@ pub fn fit(value: &Value, room: usize) -> Option<Value> {
 }
 
 fn message_of(line: &crate::store::Line) -> Option<Value> {
-    if line.data["failed"] == json!(true) {
+    let data = line.typed();
+    if data.failed {
         return None;
     }
-    if line.text.trim().is_empty() && line.data["draft"].is_null() {
+    if line.text.trim().is_empty() && data.draft.is_none() {
         return None;
     }
     Some(match line.who.as_str() {
         "person" => json!({"role": "user", "content": line.text}),
         "helper" => {
             let mut text = line.text.clone();
-            if let Some(items) = line.data["choices"]["items"].as_array() {
-                let labels: Vec<&str> = items.iter().filter_map(|i| i["label"].as_str()).collect();
+            if let Some(c) = &data.choices {
+                let labels: Vec<&str> = c.items.iter().map(|i| i.label.as_str()).collect();
                 text.push_str(&format!("\n(Choices offered: {})", labels.join(" / ")));
             }
-            if !line.data["draft"].is_null() {
-                text.push_str(&format!("\n(The draft shown: {})", line.data["draft"]));
+            if let Some(d) = &data.draft {
+                text.push_str(&format!("\n(The draft shown: {})", json!(d)));
             }
-            if let Some(e) = line.data["edit"].as_object() {
+            if let Some(e) = &data.edit {
                 text.push_str(&format!(
                     "\n(The change shown to #{}, now {}: {})",
-                    e.get("n").cloned().unwrap_or_default(),
-                    e.get("state").and_then(Value::as_str).unwrap_or(""),
-                    e.get("body").cloned().unwrap_or_default()
+                    e.n,
+                    e.state.as_str(),
+                    json!(e.body)
                 ));
             }
             json!({"role": "assistant", "content": text})
@@ -308,16 +317,13 @@ pub async fn run(app: Arc<App>, login: String, factory: String, cid: String, mod
     let lines = p.lines(&cid).unwrap_or_default();
     // A chat once shaped stays shaped: its earlier lines and its draft may
     // hold a plugin's words, whatever this turn's skills read.
-    let draft = chat.draft.as_ref().map(|d| &d["shaped"]["labels"]);
+    let draft = chat.draft_typed().and_then(|d| d.shaped).map(|s| s.labels);
     shaping.keep(
         lines
             .iter()
-            .map(|l| &l.data["shaped"])
+            .filter_map(|l| l.typed().shaped)
             .chain(draft)
-            .filter_map(Value::as_array)
-            .flatten()
-            .filter_map(Value::as_str)
-            .map(str::to_owned),
+            .flatten(),
     );
     let from = lines.len().saturating_sub(LINES_GIVEN);
     messages.extend(lines[from..].iter().filter_map(message_of));
@@ -450,9 +456,9 @@ fn could_not(app: &App, login: &str, factory: &str, cid: &str, why: &str, retry:
     let (who, data) = if retry {
         ("helper", failed_data())
     } else {
-        ("note", json!({}))
+        ("note", LineData::default())
     };
-    let _ = app.append(login, factory, cid, who, why, data);
+    let _ = app.append(login, factory, cid, who, why, data.value());
 }
 
 /// A new change to ticket `n`'s text, kept from line `before` on, replaces
@@ -462,11 +468,13 @@ fn replace_edits(app: &App, login: &str, factory: &str, cid: &str, n: u64, befor
         return;
     };
     for mut l in p.lines(cid).unwrap_or_default() {
-        if l.seq < before
-            && l.data["edit"]["state"] == json!("open")
-            && l.data["edit"]["n"] == json!(n)
-        {
-            l.data["edit"]["state"] = json!("replaced");
+        let mut data = l.typed();
+        let Some(e) = data.edit.as_mut() else {
+            continue;
+        };
+        if l.seq < before && e.state == EditState::Open && e.n == n {
+            e.state = EditState::Replaced;
+            l.data = data.value();
             app.update_line(login, factory, cid, &l);
         }
     }
@@ -509,21 +517,21 @@ fn write(
             text.chars().take(REPLY_CHARS).collect::<String>()
         );
     }
-    let mut items: Vec<Value> = Vec::new();
+    let mut items: Vec<Choice> = Vec::new();
     let mut offer = false;
     if let Some(choices) = &left.choices {
         for c in choices {
-            items.push(
-                json!({"id": format!("c{}", items.len() + 1), "label": c, "enabled": true,
-                              "why": null, "action": {"kind": "reply"}}),
-            );
+            items.push(Choice::new(items.len(), c, Action::Reply));
         }
     }
-    let press = left
-        .offers
-        .iter()
-        .find(|o| o.action["kind"] == json!("press"))
-        .map(|o| json!({"action": o.action["act"], "label": o.label, "n": o.action["n"]}));
+    let press = left.offers.iter().find_map(|o| match &o.action {
+        Action::Press { n, act } => Some(Press {
+            action: act.clone(),
+            label: o.label.clone(),
+            n: *n,
+        }),
+        _ => None,
+    });
     if !left.offers.is_empty() {
         offer = left.choices.is_none();
         for Offer {
@@ -533,40 +541,31 @@ fn write(
             why,
         } in &left.offers
         {
-            items.push(
-                json!({"id": format!("c{}", items.len() + 1), "label": label,
-                              "enabled": enabled, "why": why, "action": action}),
-            );
+            items.push(Choice {
+                enabled: *enabled,
+                why: why.clone(),
+                ..Choice::new(items.len(), label, action.clone())
+            });
         }
-        if offer
-            && !left
-                .offers
-                .iter()
-                .any(|o| o.action["kind"] == json!("keep"))
-        {
-            items.push(
-                json!({"id": format!("c{}", items.len() + 1), "label": "Not now",
-                              "enabled": true, "why": null, "action": {"kind": "reply"}}),
-            );
+        if offer && !left.offers.iter().any(|o| o.action == Action::Keep) {
+            items.push(Choice::new(items.len(), "Not now", Action::Reply));
         }
     }
-    let mut data = json!({});
+    let mut data = LineData::default();
     if !items.is_empty() {
-        data["choices"] = json!({"offer": offer, "items": items, "chosen": null});
+        data.choices = Some(Choices {
+            offer,
+            items: items.clone(),
+            chosen: None,
+        });
     }
-    if let Some(p) = press {
-        data["press"] = p;
-    }
-    if let Some(a) = &left.adds {
-        data["adds"] = a.clone();
-    }
-    if let Some(e) = &left.edit {
-        data["edit"] = e.clone();
-    }
+    data.press = press;
+    data.adds.clone_from(&left.adds);
+    data.edit.clone_from(&left.edit);
     // A shaped reply: the page shows its links as text, and the logbook
     // leaves it out (D14).
     if shaping.shaped() {
-        data["shaped"] = json!(shaping.labels);
+        data.shaped = Some(shaping.labels.clone());
     }
     let decision = !items.is_empty() && !offer;
     if text.trim().is_empty() && items.is_empty() && left.drafted.is_none() {
@@ -575,7 +574,7 @@ fn write(
     }
     let mut lines: Vec<(&str, &str, Value)> = Vec::new();
     if !text.trim().is_empty() || !items.is_empty() {
-        lines.push(("helper", &text, data));
+        lines.push(("helper", &text, data.value()));
     }
     // A draft names a chat that has no name of its own yet.
     let title = left.drafted.as_ref().and_then(|d| {
@@ -585,18 +584,23 @@ fn write(
             .ok()
             .and_then(|p| p.chat(factory, cid).ok().flatten())
             .is_some_and(|c| c.title.as_deref().is_none_or(|t| t == "New ticket"));
-        untitled.then(|| decide::title_from(d["title"].as_str().unwrap_or("")))
+        untitled.then(|| decide::title_from(&d.title))
     });
     if let Some(d) = &left.drafted {
-        lines.push(("helper", "", json!({"draft": d})));
+        let card = LineData {
+            draft: Some(d.clone()),
+            ..LineData::default()
+        };
+        lines.push(("helper", "", card.value()));
     }
-    let draft = left.drafted.as_ref().map(|d| (d, title.as_deref()));
+    let drafted = left.drafted.as_ref().map(|d| json!(d));
+    let draft = drafted.as_ref().map(|d| (d, title.as_deref()));
     let Ok(kept) = app.append_all(login, factory, cid, &lines, draft) else {
         could_not(app, login, factory, cid, FAILED, true);
         return false;
     };
     // Only once the new change is kept: else the earlier one stays open.
-    let edited = left.edit.as_ref().and_then(|e| e["n"].as_u64());
+    let edited = left.edit.as_ref().map(|e| e.n);
     if let (Some(n), Some(first)) = (edited, kept.first()) {
         replace_edits(app, login, factory, cid, n, first.seq);
     }
