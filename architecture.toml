@@ -150,10 +150,10 @@ rule = "R2"
 what = "only the composition root (main.rs), the adapter and its contract tests name the gateway module; the turn, the fakes and the tests use the model port"
 pattern = '\bgateway::'
 files = ["crates/obeya/src/**/*.rs", "crates/obeya/tests/it/**/*.rs"]
-allowed = ["crates/obeya/src/gateway.rs", "crates/obeya/src/main.rs", "crates/obeya/tests/it/gateway_samples.rs", "crates/obeya/tests/it/privacy.rs"]
+allowed = ["crates/obeya/src/gateway.rs", "crates/obeya/src/main.rs", "crates/obeya/tests/it/gateway_port.rs", "crates/obeya/tests/it/gateway_samples.rs", "crates/obeya/tests/it/privacy.rs"]
 comment = "//"
 max = 5
-why = "Added by O5.1 (the gateway samples and the contract tests), at today's count: the model port (Model, Answer, Call, Failure) lives in gateway.rs, so web.rs:28, turn.rs:14, fixture.rs:18, tests/it/common.rs:14 and tests/it/turn.rs:2 import it from there. The contract tests (gateway_samples.rs) name the adapter by design, and privacy.rs is to search the bytes Gateway::request writes (O5.8). O5.6 moves the port to model.rs (5 to 2), O5.7 the fixture (2 to 1) and O5.8 the tests' Script (1 to 0)."
+why = "Added by O5.1 (the gateway samples and the contract tests), at today's count: the model port (Model, Answer, Call, Failure) lives in gateway.rs, so web.rs:28, turn.rs:14, fixture.rs:18, tests/it/common.rs:14 and tests/it/turn.rs:2 import it from there. The contract tests (gateway_samples.rs, and gateway_port.rs, the port's types on the same samples, apart because record.sh builds gateway_samples.rs on v0.6.3) name the adapter by design, and privacy.rs is to search the bytes Gateway::request writes (O5.8). O5.6 moves the port to model.rs (5 to 2), O5.7 the fixture (2 to 1) and O5.8 the tests' Script (1 to 0)."
 
 [[check]]
 id = "tests-gateway-wire"
@@ -161,7 +161,7 @@ rule = "R7"
 what = "the integration tests drive the model port, not the gateway's wire fields; the adapter's contract tests on the samples are the exception"
 pattern = '"(role|tool_calls|tool_call_id|function|arguments)"'
 files = ["crates/obeya/tests/it/**/*.rs"]
-allowed = ["crates/obeya/tests/it/gateway_samples.rs"]
+allowed = ["crates/obeya/tests/it/gateway_port.rs", "crates/obeya/tests/it/gateway_samples.rs"]
 comment = "//"
 max = 14
 why = "Added by O5.1 (the gateway samples and the contract tests), at today's count: the tests' Script (tests/it/common.rs) reads the offered tools' \"function\" names, and the tests read the messages a turn sent by \"role\" and \"tool_call_id\": shaped.rs 3, web.rs 3, blueprint.rs 2, frozen.rs 2, turn.rs 2, privacy.rs 1. O5.8 makes Script record the port's messages, 14 to 0."
