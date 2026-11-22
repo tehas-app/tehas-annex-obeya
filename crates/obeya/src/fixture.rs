@@ -3197,17 +3197,14 @@ pub fn seed(app: &Arc<App>, first: bool) -> Result<(), String> {
         FACTORY,
         "check",
         "bobby",
-        Some(("Check what merged since the last release for anything that could break, and summarise it.", Some("j1i2j3123"))),
+        Some("Check what merged since the last release for anything that could break, and summarise it."),
         now,
     )?;
     app.stores.share_command(
         FACTORY,
         "risks",
         "sam",
-        Some((
-            "List the open tickets most likely to slip from the next release, and why.",
-            Some("p4k8w2m6r"),
-        )),
+        Some("List the open tickets most likely to slip from the next release, and why."),
         now,
     )?;
     // Another person's own chat about #431, which alice's debug output
