@@ -465,10 +465,9 @@ dialog.obeya-list::backdrop { background: rgb(15 21 18 / 0.35); }
 .obeya-sn.obeya-stop .obeya-ring { background: var(--stage-stop); border-color: var(--stage-stop); box-shadow: 0 0 0 5px var(--stage-stop-soft); }
 .obeya-sn.obeya-wait .obeya-ring { border-color: var(--stage-review); background: var(--stage-review-soft); box-shadow: 0 0 0 5px var(--stage-review-soft); }
 .obeya-sn.obeya-wait .obeya-ring::after { content: ""; width: 8px; height: 8px; border-radius: 2px; background: var(--stage-review); }
-.obeya-sn.obeya-skip .obeya-ring { border-style: dashed; }
 .obeya-sn b { font-size: 12px; font-weight: 600; margin-top: 8px; white-space: nowrap; }
 .obeya-sn small { font-size: 11px; color: var(--text-quiet); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
-.obeya-sn.obeya-skip b, .obeya-sn.obeya-skip small, .obeya-sn.obeya-todo b { color: var(--text-faint); font-weight: 500; }
+.obeya-sn.obeya-todo b { color: var(--text-faint); font-weight: 500; }
 .obeya-sn.obeya-stop b { color: var(--stage-stop); }
 .obeya-sn.obeya-wait b { color: var(--stage-review); }
 .obeya-detail { --obeya-c: var(--stage-line); --obeya-c-soft: var(--stage-line-soft); margin-top: 16px; padding: 12px 16px; border-radius: 14px; background: var(--obeya-c-soft); border: 1.5px solid color-mix(in srgb, var(--obeya-c) 40%, transparent); display: grid; gap: 8px; }
@@ -2013,26 +2012,26 @@ function toast(text, action) {
 
 // The progress panel. Stages and words are the ticket page's
 // (progress.rs STAGES), said the console's way. Sample states only.
-const PSTAGES = [["proto", "Prototype"], ["line", "In line"], ["plan", "Blueprint"], ["prod", "Production"], ["review", "Review"], ["ship", "Shipped"]];
+const PSTAGES = [["line", "In line"], ["plan", "Blueprint"], ["prod", "Production"], ["review", "Review"], ["ship", "Shipped"]];
 function progressOf(n, st) {
   const ahead = Object.keys(TICKETS).filter((k) => TICKETS[k][1] === "queue" && +k < n).length;
   const place = ahead + 1, nth = place + (place === 1 ? "st" : place === 2 ? "nd" : place === 3 ? "rd" : "th");
   switch (st) {
-    case "queue": return { marks: ["skip", "now"], smalls: ["none", nth + " in line"], kind: "line",
+    case "queue": return { marks: ["now"], smalls: [nth + " in line"], kind: "line",
       lines: [["<span class=obeya-what>" + nth + " in line</span>", ahead ? "it starts when a lane is free and " + ahead + " ahead of it have started" : "it starts as soon as a lane is free"]] };
-    case "approve": return { marks: ["skip", "wait"], smalls: ["none", "waits on " + AT], kind: "review",
+    case "approve": return { marks: ["wait"], smalls: ["waits on " + AT], kind: "review",
       lines: [["<span class=obeya-what>Ready for your go-ahead</span>", "it starts once <b>" + AT + "</b> approves it"]] };
-    case "plan": return { marks: ["skip", "done", "now"], smalls: ["none", "", "turn 2"], kind: "plan",
+    case "plan": return { marks: ["done", "now"], smalls: ["", "turn 2"], kind: "plan",
       lines: [["<span class=obeya-what>Drawing the blueprint</span>", "turn <b>2</b>", "this turn <b>12 min</b>"]] };
-    case "ask": return { marks: ["skip", "done", "wait"], smalls: ["none", "", "waits on " + AT], kind: "review",
+    case "ask": return { marks: ["done", "wait"], smalls: ["", "waits on " + AT], kind: "review",
       lines: [["<span class=obeya-what>Waiting on an answer</span>", "the blueprint has one question for <b>" + AT + "</b>, in the chat below"]] };
-    case "build": return { marks: ["skip", "done", "done", "now"], smalls: ["none", "", "3 turns", "step 6 of 11"], kind: "prod", ticks: [11, 6],
+    case "build": return { marks: ["done", "done", "now"], smalls: ["", "3 turns", "step 6 of 11"], kind: "prod", ticks: [11, 6],
       lines: [["<span class=obeya-what>Writing the code</span>", "step <b>6 of 11</b>", "this step <b>18 min</b>"]] };
-    case "review": return { marks: ["skip", "done", "done", "done", "wait"], smalls: ["none", "", "2 turns", "11 steps", "waits on a person"], kind: "review",
+    case "review": return { marks: ["done", "done", "done", "wait"], smalls: ["", "2 turns", "11 steps", "waits on a person"], kind: "review",
       lines: [["<span class=obeya-what>Ready for review</span>", "a person reviews and merges it", "pull request <b>#461</b>"]] };
-    case "stop": return { marks: ["skip", "done", "done", "stop"], smalls: ["none", "", "3 turns", "paused at step 10 of 11"], kind: "stop",
+    case "stop": return { marks: ["done", "done", "stop"], smalls: ["", "3 turns", "paused at step 10 of 11"], kind: "stop",
       lines: [["<span class=obeya-what>Paused while checking the work</span>", "<b>1 h</b> ago"], ["one check took longer than allowed. Nothing is broken; try again from the chat."]] };
-    default: return { marks: ["skip", "done", "done", "done", "done", "done"], smalls: ["none", "", "2 turns", "11 steps", "merged", "today 14:05"], kind: "ship",
+    default: return { marks: ["done", "done", "done", "done", "done"], smalls: ["", "2 turns", "11 steps", "merged", "today 14:05"], kind: "ship",
       lines: [["<span class=obeya-what>Shipped</span>", "in <b>0.9 Ripeä Ilves</b>"], ["blueprint <b>41 min</b>", "production <b>2 h 26 min</b>"]] };
   }
 }
@@ -2726,10 +2725,10 @@ function progressNode(n, full) {
   // A closed ticket (D15) has left the line: no stage is current or ticked,
   // Shipped least of all, and nothing has a place in line or a fact.
   const pr0 = progressOf(n, TICKETS[n][1]);
-  const pr = CLOSED.has(+n) ? { marks: pr0.marks.map((m) => (m === "skip" ? "skip" : "todo")), smalls: [], kind: pr0.kind, lines: [], ticks: null } : pr0;
+  const pr = CLOSED.has(+n) ? { marks: pr0.marks.map(() => "todo"), smalls: [], kind: pr0.kind, lines: [], ticks: null } : pr0;
   const inner = el("div", "obeya-progress-in obeya-compact");
   const line = el("div", "obeya-line");
-  const at = Math.max(...pr.marks.map((m, i) => (m === "skip" || m === "todo" ? -1 : i)));
+  const at = Math.max(...pr.marks.map((m, i) => (m === "todo" ? -1 : i)));
   PSTAGES.forEach(([key, name], i) => {
     const m = pr.marks[i] || "todo";
     const sn = el("div", "obeya-sn obeya-" + key + " obeya-" + m);

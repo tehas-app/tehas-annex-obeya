@@ -287,8 +287,8 @@
 # by 7315 bytes of script and the total by the same, all of it the kit's
 # own files under vendor/tehas. Obeya's own code is unchanged.
 library solid 123689
-page obeya 202915 59537
-total obeya 393208 109290
+page obeya 202778 59425
+total obeya 393071 109178
 lazy account 4470
 lazy acts 41616
 lazy board 46555
@@ -299,14 +299,14 @@ lazy dock 9931
 lazy edit 5141
 lazy draft 5813
 lazy list 15807
-lazy log 15386
+lazy log 15379
 lazy mega 15209
 lazy preview 3403
 lazy prioritize 3241
 lazy session 3873
 lazy search 7933
 lazy signin 5335
-lazy ticket 25708
+lazy ticket 25142
 lazy tour 16897
 island account 2926
 island board 34851
@@ -315,9 +315,9 @@ island commands 3465
 island composer 10533
 island dock 3175
 island list 10469
-island log 10171
+island log 10164
 island mega 9379
 island search 5165
 island side 7612
-island ticket 17746
+island ticket 17180
 island topbar 3635

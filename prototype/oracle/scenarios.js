@@ -475,7 +475,10 @@ scenario("the tracker in a chat keeps the name of the stage the ticket is at", a
   const line = await p.one("#obeya-progress .obeya-progress-in.obeya-compact .obeya-line");
   const at = line ? [...line.querySelectorAll(".obeya-sn")].filter((x) => /\bobeya-(now|wait|stop)\b/.test(x.className)) : [];
   check("one stage is where the ticket is, and named", at.length === 1 && !!at[0].querySelector("b").textContent.trim());
-  check("the others are there to be hidden when narrow", !!line && line.querySelectorAll(".obeya-sn").length === 6);
+  check("the others are there to be hidden when narrow", !!line && line.querySelectorAll(".obeya-sn").length === 5);
+  // No Prototype stage (D22): the line starts at In line.
+  const names = line ? [...line.querySelectorAll(".obeya-sn b")].map((b) => b.textContent.replace(/, paused$/, "")) : [];
+  check("the line starts at In line, with no Prototype stage", names.join("|") === "In line|Blueprint|Production|Review|Shipped");
 });
 
 // One wait for the sample news serves both: it moves #427 to ready to merge

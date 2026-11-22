@@ -1,10 +1,10 @@
 // A ticket's stages, as the chat and the ticket view draw them
 // (obeya-parts.render.js). Pure.
 
-const KEYS = ["proto", "line", "plan", "prod", "review", "ship"];
-const NAMES = ["Prototype", "In line", "Blueprint", "Production", "Review", "Shipped"];
+const KEYS = ["line", "plan", "prod", "review", "ship"];
+const NAMES = ["In line", "Blueprint", "Production", "Review", "Shipped"];
 /** @type {Record<string, string[]>} */
-const MARKS = { queue: ["skip", "now"], plan: ["skip", "done", "now"], build: ["skip", "done", "done", "now"], review: ["skip", "done", "done", "done", "wait"], stop: ["skip", "done", "done", "stop"], ship: ["skip", "done", "done", "done", "done", "done"] };
+const MARKS = { queue: ["now"], plan: ["done", "now"], build: ["done", "done", "now"], review: ["done", "done", "done", "wait"], stop: ["done", "done", "stop"], ship: ["done", "done", "done", "done", "done"] };
 
 /**
  * The ticket's stages, from its view's progress, else from its stage.

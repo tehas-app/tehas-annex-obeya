@@ -633,9 +633,8 @@ impl State {
     fn progress(n: u64, i: &Item) -> Value {
         let stage = |key: &str, name: &str, mark: &str, fact: &str| json!({"key": key, "name": name, "mark": mark, "fact": {"text": fact}});
         let now = crate::now_ms() / 1000;
-        let stages = |marks: [&str; 6], facts: [&str; 6]| -> Vec<Value> {
+        let stages = |marks: [&str; 5], facts: [&str; 5]| -> Vec<Value> {
             [
-                ("proto", "Prototype"),
                 ("line", "In line"),
                 ("plan", "Blueprint"),
                 ("prod", "Production"),
@@ -652,16 +651,16 @@ impl State {
         match i.state.as_str() {
             "build" if !i.epic => {
                 return json!({
-                    "stages": stages(["skip", "done", "done", "now", "todo", "todo"], ["none", "", "", "step 6 of 11", "", ""]),
-                    "detail": {"at": 3, "tone": "prod", "ask": false, "ticks": {"at": 6, "total": 11}, "rows": [
+                    "stages": stages(["done", "done", "now", "todo", "todo"], ["", "", "step 6 of 11", "", ""]),
+                    "detail": {"at": 2, "tone": "prod", "ask": false, "ticks": {"at": 6, "total": 11}, "rows": [
                         [{"kind": "what", "text": "Writing the code"}, {"kind": "since", "pre": "this step ", "at": now - 1080}],
                     ]},
                 });
             }
             "plan" if !i.epic => {
                 return json!({
-                    "stages": stages(["skip", "done", "now", "todo", "todo", "todo"], ["none", "", "turn 2", "", "", ""]),
-                    "detail": {"at": 2, "tone": "plan", "ask": false, "ticks": null, "rows": [
+                    "stages": stages(["done", "now", "todo", "todo", "todo"], ["", "turn 2", "", "", ""]),
+                    "detail": {"at": 1, "tone": "plan", "ask": false, "ticks": null, "rows": [
                         [{"kind": "what", "text": "Drawing the blueprint"}, {"kind": "value", "pre": "turn ", "value": "2", "post": ""}, {"kind": "since", "pre": "this turn ", "at": now - 720}],
                     ]},
                 });
@@ -671,8 +670,8 @@ impl State {
                     return Value::Null;
                 };
                 return json!({
-                    "stages": stages(["skip", "done", "done", "done", "done", "done"], ["none", "", "", "", "merged", ""]),
-                    "detail": {"at": 5, "tone": "ship", "ask": false, "ticks": null, "rows": [
+                    "stages": stages(["done", "done", "done", "done", "done"], ["", "", "", "merged", ""]),
+                    "detail": {"at": 4, "tone": "ship", "ask": false, "ticks": null, "rows": [
                         [{"kind": "what", "text": "Shipped"}],
                         [{"kind": "took", "pre": "blueprint ", "seconds": plan}, {"kind": "took", "pre": "production ", "seconds": prod}],
                     ]},
@@ -683,11 +682,11 @@ impl State {
         }
         json!({
             "stages": [
-                stage("proto", "Prototype", "skip", "none"), stage("line", "In line", "done", ""),
-                stage("plan", "Blueprint", "done", ""), stage("prod", "Production", "done", ""),
-                stage("review", "Review", "wait", "waits on a person"), stage("ship", "Shipped", "todo", ""),
+                stage("line", "In line", "done", ""), stage("plan", "Blueprint", "done", ""),
+                stage("prod", "Production", "done", ""), stage("review", "Review", "wait", "waits on a person"),
+                stage("ship", "Shipped", "todo", ""),
             ],
-            "detail": {"at": 4, "tone": "review", "ask": true, "ticks": null, "rows": [
+            "detail": {"at": 3, "tone": "review", "ask": true, "ticks": null, "rows": [
                 [{"kind": "what", "text": "Waiting for a person to merge"}],
                 [{"kind": "link", "pre": "", "href": Self::pull(n), "text": format!("Pull request #{}", n + 30), "post": ""}],
             ]},
@@ -1268,11 +1267,11 @@ impl State {
             let stage = |key: &str, name: &str, mark: &str, fact: &str| json!({"key": key, "name": name, "mark": mark, "fact": {"text": fact}});
             v["progress"] = json!({
                 "stages": [
-                    stage("proto", "Prototype", "skip", "none"), stage("line", "In line", "done", ""),
-                    stage("plan", "Blueprint", "wait", &format!("waits on @{LOGIN}")), stage("prod", "Production", "todo", ""),
-                    stage("review", "Review", "todo", ""), stage("ship", "Shipped", "todo", ""),
+                    stage("line", "In line", "done", ""), stage("plan", "Blueprint", "wait", &format!("waits on @{LOGIN}")),
+                    stage("prod", "Production", "todo", ""), stage("review", "Review", "todo", ""),
+                    stage("ship", "Shipped", "todo", ""),
                 ],
-                "detail": {"at": 2, "tone": "review", "ask": true, "ticks": null, "rows": [
+                "detail": {"at": 1, "tone": "review", "ask": true, "ticks": null, "rows": [
                     [{"kind": "what", "text": "Waiting on an answer"}, {"kind": "text", "text": format!("the blueprint has one question for @{LOGIN}, in the chat below")}],
                 ]},
             });

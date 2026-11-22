@@ -49,7 +49,7 @@ export function closedOf(v) {
  * fact, and none is ticked, Shipped least of all: closing is not shipping.
  * @param {{ key: string, name: string, mark: string, small: string }[]} list
  */
-export const closedStages = (list) => list.map((x) => ({ key: x.key, name: x.name.replace(/, paused$/, ""), mark: x.mark === "skip" ? "skip" : "todo", small: "" }));
+export const closedStages = (list) => list.map((x) => ({ key: x.key, name: x.name.replace(/, paused$/, ""), mark: "todo", small: "" }));
 
 /** What shows in place of tickets and releases industry cannot give now. */
 export const DOWN = "Cannot read the factory now.";

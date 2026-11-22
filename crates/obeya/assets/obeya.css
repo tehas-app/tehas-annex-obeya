@@ -271,10 +271,9 @@
   .obeya-sn.obeya-stop .obeya-ring { background: var(--stage-stop); border-color: var(--stage-stop); box-shadow: 0 0 0 5px var(--stage-stop-soft) }
   .obeya-sn.obeya-wait .obeya-ring { border-color: var(--stage-review); background: var(--stage-review-soft); box-shadow: 0 0 0 5px var(--stage-review-soft) }
   .obeya-sn.obeya-wait .obeya-ring::after { content: ""; width: 8px; height: 8px; border-radius: 2px; background: var(--stage-review) }
-  .obeya-sn.obeya-skip .obeya-ring { border-style: dashed }
   .obeya-sn b { font-size: 12px; font-weight: 600; margin-top: 8px; white-space: nowrap }
   .obeya-sn small { font-size: 11px; color: var(--text-quiet); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100% }
-  .obeya-sn.obeya-skip b, .obeya-sn.obeya-skip small, .obeya-sn.obeya-todo b { color: var(--text-faint); font-weight: 500 }
+  .obeya-sn.obeya-todo b { color: var(--text-faint); font-weight: 500 }
   .obeya-sn.obeya-stop b { color: var(--stage-stop) }
   .obeya-sn.obeya-wait b { color: var(--stage-review) }
   @media (max-width: 700px) {

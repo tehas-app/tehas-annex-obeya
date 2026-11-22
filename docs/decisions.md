@@ -1374,6 +1374,20 @@ as not found, and the dialog says the ticket is not open here.
   the factory, and the message limit that fails closed; the prototype and
   the built Obeya show it the same.
 
+- D22. A ticket's progress line has no Prototype stage and no `skip`
+  mark. It starts at In line and has five stages: In line, Blueprint,
+  Production, Review and Shipped, in the chat, the ticket view and a
+  closed ticket's line alike. tehas 2.0 removes the Protolab (tehas step
+  T14), and tehas-industry#1577 drops the stage from the ticket page's
+  progress: every stage's `detail.at` is one lower. Only the trio of
+  versions is supported, so Obeya keeps nothing for the old stage and
+  reads no `proto` or `skip`. This updates D15: a closed ticket's stages
+  are all to do, with no skipped stage kept. The stage colour tokens
+  `--stage-proto` and `--stage-proto-soft` stay: they are tehas's theme
+  tokens, which the blueprint's colour uses, not the stage. The owner's
+  call, 2026-11-22 (tehas-obeya#80); the prototype and the built Obeya
+  show it the same.
+
 ## Open, for the owner
 
 Found while building; each needs the owner's word. The handover gives a
