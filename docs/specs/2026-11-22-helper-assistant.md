@@ -186,6 +186,11 @@ they press. It changes the rule that a reply carries only the person's
 typed words; the press is the person's, and the words are fixed and
 shown.
 
+**Try again is never offered where it would destroy work:** when a pull
+request is open, when finished work is kept only on the host, or when
+the cause still stands. `offers(state)` takes it out; no skill can put
+it back.
+
 **Only what the state allows.** A pure function, `offers(state)`, gives
 the acts a ticket's state permits, from industry's allowed presses. A
 skill narrows that set and never widens it. A proposal outside it is
@@ -261,13 +266,13 @@ plays the same samples. A skill without them does not merge.
 
 | # | Skill | Applies when | Says | May offer |
 | --- | --- | --- | --- | --- |
-| 1 | stopped: checks failed | the change failed its own checks | what failed, that the ticket is usually not at fault, how the earlier tries ended | Try again; after two of the same, Hold |
+| 1 | stopped: checks failed | the change failed its own checks | what failed and whose fault it reads as: the host, a test shared with other work, the run stepping outside the files the ticket names, or the change itself (the rarest) | by cause: Try again for the host; Hold, waiting for the fix, for a shared test; Add to the ticket when the files it names fall short; after two of the same, Hold |
 | 2 | stopped: pull request open | a stop during review with a pull request | the work exists and waits to be read; trying again discards it | opens the pull request; Try again (second) |
 | 3 | stopped: waiting for a merge | finished, a person merges | nothing is wrong | opens the pull request |
-| 4 | stopped: out of time | a time or size limit | a second try rarely helps; smaller does | Ask for a blueprint; opens the wizard to split; Try again (second) |
-| 5 | stopped: the ticket and the code disagree | the factory's reason: already done, vague, too large, premise wrong, contradicted | the one line of evidence, in plain words; that a new go-ahead on the same text is refused | by reason: Change the ticket, Refine, Ask for a blueprint, opens the close dialog |
-| 6 | stopped: not this ticket's fault | the base was already red, the line's own fault, no cause recorded | that the ticket is fine and what it waits on | Try again; Hold, waiting for #N |
-| 7 | stopped again the same way | the same stop twice or more in a row | how many times, and that another try is unlikely to differ | Hold; Change the ticket |
+| 4 | stopped: out of time | a time or size limit while building. A reviewer's time limit is skill 2: the work is usually there | a second try rarely helps; smaller does | Ask for a blueprint; opens the wizard to split; Try again (second) |
+| 5 | stopped: the ticket and the code disagree | the factory's reason: already done, vague, too large, premise wrong, contradicted | the one line of evidence, in plain words; that a new go-ahead on the same text is refused. Most often the ticket cites something that has moved or is wrong. The factory can be the one that is wrong, so the person is shown the line and may say the ticket is right | by reason: Change the ticket (a wrong citation), Refine, Ask for a blueprint, opens the close dialog |
+| 6 | stopped: not this ticket's fault | the base was already red, the line's own fault, a start refused before any step | that the ticket is fine, what it waits on, and that trying again now fails the same way and may discard work that was kept | Hold, waiting for the fix. Try again only once the base is green or the fault is cleared |
+| 7 | stopped again the same way | the same stop twice or more in a row, or the same stop on several other tickets today | how many times, or on how many tickets, and that another try is unlikely to differ; several tickets at once is a fault of the line | Hold; Change the ticket |
 | 8 | the planner has open points | a planning question waits | each point in one plain sentence, with the planner's proposal | Take the planner's proposals; a reply for one point; the question's own options |
 | 9 | the planning turn did not finish | a failed turn | nothing was lost; why, when a reason is given | Send to the planner (run it again); Add to the ticket (a "Done when") |
 | 10 | the planner says duplicate | the duplicate question | what it matched, and whether that is this ticket itself | the question's options |
@@ -280,10 +285,18 @@ plays the same samples. A skill without them does not merge.
 | 17 | wizard: already there | the draft matches open or shipped work | the match, with its ticket | replies: "It is covered by #N", "File it anyway" |
 | 18 | wizard: a problem report | the draft is a problem | asks, one at a time, for what happens, what was expected, where | the draft |
 | 19 | wizard: one ticket or an epic | the draft is large | that larger tickets stop more, and the split it proposes | replies: "One ticket", "An epic of N parts" |
-| 20 | what needs me | the start card | tickets waiting on this person, most urgent first, one line each | opens each |
+| 20 | what needs me | the start card | tickets waiting on this person, most urgent first, one line each. Finished changes waiting to be read come first: they are the largest kind | opens each |
+| 22 | a finished change conflicts | a pull request that no longer merges cleanly | the work is done and another change landed first; it needs bringing up to date, not building again | opens the pull request; the refresh press, where industry offers one |
+| 23 | finished, never reviewed | a pull request on which no review ran, or whose check never started | it is not judged yet, neither good nor bad | opens the pull request |
+| 24 | a person is already on it | a change for this ticket opened by a person | that two changes would exist | Hold, built by hand; opens that change |
+| 25 | nothing starts now | the line is drained, held or at its limit | that no ticket starts until it lifts, and why, when industry says | none acts |
+| 26 | the work is only on the host | a stop whose finished work was kept and not published | that trying again overwrites it | Hold; never Try again |
+| 27 | not something a run may do | the ticket asks for a protected file, a credential or an outside service | what a person has to do by hand | Change the ticket; Hold, built by hand |
 | 21 | the course | the person asked to be taught | section 9 | none acts |
 
-Skills 1 to 7 need the stop's facts from industry (below). Skills 8 to 10
+Skill 21 is the course. Skills 22 to 27 come from the millwright's
+memory, which showed situations the tickets did not. Skills 1 to 7 and
+22 to 27 need the stop's facts from industry (below). Skills 8 to 10
 need the planner's question as data. The rest can be built on what Obeya
 reads today.
 
@@ -292,9 +305,13 @@ reads today.
 New facts in the ticket's view, each given to the model as data and never
 as instructions:
 
-- **The stop:** its kind (one of the eight in the notes), the factory's
-  one line of evidence, how many times in a row it stopped this way,
-  whether a pull request is open, and the factory's own advice line.
+- **The stop:** its kind (one of the eight in the notes) and, for failed
+  checks, whose fault it reads as; the factory's one line of evidence;
+  how many times in a row it stopped this way, and on how many other
+  tickets today; whether a pull request is open, whether it still merges
+  cleanly and whether a review ran; whether finished work exists only on
+  the host; and the factory's own advice line.
+- **The line:** whether anything can start now, and why not.
 - **The attempts:** each earlier run of this ticket, how it ended, at
   which step, how long it took.
 - **Base rates for this factory,** as counts with their size: "of 37
@@ -482,7 +499,7 @@ its scenarios.
 2. **The skill mechanism** and the skills that need no new data: 11 to
    13, 15 to 20.
 3. **Counts** (the loop, step 1), so the next steps can be measured.
-4. **Industry's stop facts,** then skills 1 to 7.
+4. **Industry's stop facts,** then skills 1 to 7 and 22 to 27.
 5. **The question as data and the answer verb,** then skills 8 to 10 and
    "Take the planner's proposals".
 6. **Attempts and base rates** in the answers.

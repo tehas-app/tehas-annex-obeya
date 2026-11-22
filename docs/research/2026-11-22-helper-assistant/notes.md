@@ -116,7 +116,7 @@ sorted them into eight, each with a different right move:
 | Kind of stop | Events | The right move, from what happened next |
 | --- | --- | --- |
 | The change failed its checks | 192 | Try again once; after two of the same, a person looks |
-| No cause given | 181 | Usually the line's fault; try again. Longest waits (7.8 h) |
+| No cause given | 181 | Usually the line's fault. Longest waits (7.8 h). The reader said try again; the millwright's memory says not while the fault stands (finding 10) |
 | A pull request is open, the review did not finish | 100 | Open it and read it. 75 of 100 closed as shipped next. Trying again throws the work away |
 | Out of time | 96 | Make it smaller. A second try ended well 1 time in 19 |
 | The factory disagrees with the ticket | 65 | By reason: already done, vague, too big, wrong. A new go-ahead with the text unchanged is refused (14 times) |
@@ -391,6 +391,62 @@ change the design:
 Gaps in that research: two papers (Horvitz 1999, Zou 2023) were read from
 abstracts only; nothing was found that measures consultative behaviours
 as a set, so the answer shape in the specification is a design choice.
+
+### 10. What the millwright's memory adds
+
+Mined after the first draft, at the owner's word. A reader read the
+millwright's memory on koala in place and read-only
+(`raw/mining-millwright.md`): 10,830 cases, 4,037 lessons, 1,871 asks,
+three weeks old (1 to 22 November). People's typed answers to its asks
+were not read: the read was refused by the session's permission
+settings, so the answers are described by timing and shape only.
+
+What bounds it:
+
+- The millwright almost never acts on a stop. It left the ticket parked
+  or asked the owner in all but 2 of 603 stop cases, so "which action
+  led to which outcome" cannot be built from it.
+- 5,703 cases are about the factory and not about a ticket. 603 cases on
+  250 tickets carry a recognisable stop.
+- Of 63 adopted lessons, 10 are about a stop, 2 about planning and 7
+  about go-aheads and holds. The other 44 are the millwright's own
+  habits. 11 carry a review stamp.
+- Half the causes carry ticket numbers, commit ids, paths or times, and
+  765 cases name an account. It is usable as a small curated table per
+  factory and kind of stop, not as a feed. There is no key for "tickets
+  like this one".
+
+What it changes:
+
+- **It contradicts "try again" for a red base and for a refused start.**
+  Two adopted lessons and every case say that trying again fails the
+  same way and discards the work that was kept. Hold, and give a fresh
+  go-ahead once the base is green. The table in finding 1 gives "try
+  again" for a stop with no cause; the millwright did not conclude that.
+- **Failed checks are seldom the change's fault:** about 5 of 81 cases.
+  The rest were the host, a test shared with other work, or the run
+  stepping outside the files the ticket names. The right press differs
+  by which.
+- **Out of time is two things.** 13 of 22 tickets hit the reviewer's
+  limit, with the work usually published; only the build's limit fits
+  "make it smaller".
+- **The ticket and the code disagree** mostly over a citation that moved
+  or is wrong (34 of 47 tickets), mended by a small change to the text.
+  The refusal itself was wrong about 6 times.
+- **Review unfinished with a pull request:** 109 tickets, 65 shipped,
+  mostly by a person merging. Waiting for a merge: 15 of 15 shipped.
+- **What it asks people most** is to read and land a finished change:
+  883 of 1,871 asks. 95% were answered, with a median of 1.2 hours and a
+  ninetieth percentile of 76. 174 tickets were asked about three times
+  or more.
+
+Situations it shows that the tickets did not, by tickets (keyword
+counts, so upper bounds): a finished change that now conflicts with the
+default branch 177; finished and never reviewed 123; a person opened
+their own change for the ticket 123; a start refused in seconds 84; the
+line drained or held 72; the only copy of finished work kept on the host
+50, where trying again destroys it; a ticket asking for what a run may
+never do 40.
 
 ## Candidate skills, ranked across all sources
 
