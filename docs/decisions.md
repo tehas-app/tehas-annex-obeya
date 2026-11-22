@@ -12,8 +12,9 @@ assumptions, listed under "Assumed, for the owner to confirm" at the end.
   (`tehas-logotype.svg`). It had "OBEYA" as a product tag in small capitals
   beside them; the owner took it out on 2026-11-20. The page title is
   "Tehas obeya". Obeya vendors the tehas files itself,
-  by a pull step with a manifest, pinned at v1.0.0-beta.7, the newest stable
-  release with the logotype (assumed, A20); never by hand.
+  by a pull step with a manifest, never by hand. On this branch the pin is
+  one commit of tehas's `refactor/coding-standard-v2`, unsigned, until
+  tehas 2.0.0 at the trio (A20, D23).
   Obeya is the Toyota "big room" where people see how the
   work stands, talk it through and decide where it goes. It sits beside
   yokoten, from the same vocabulary.
@@ -397,11 +398,14 @@ and the prototype. The spec gives the reason for each.
   markers, never by login. Obeya never hides or reverses them.
 - A17. The switch per factory is `[workshop] obeya = true`, overridable in
   a factory's own settings, as the wizard's is.
-- A18. Until tehas has menu items that open a page of their own, the Obeya
-  item opens in the dock, which shows "Open in a full page".
+- A18. The Obeya item opens a page of its own: the bridge sends it with
+  `open: "page"`, which tehas 2.0's menu items take. Should Obeya be shown
+  in a frame all the same, it shows "Open in a full page".
 - A19. Bridge notes link through the workshop to `/f/<f>/t/<n>`, and come
   from ticket state only.
-- A20. The look: vendored tehas files at v1.0.0-beta.7; `obeya-` in front of
+- A20. The look: vendored tehas files, the kit as pinned on this branch
+  (tehas's `refactor/coding-standard-v2`, unsigned, until tehas 2.0.0 at
+  the trio, D23); `obeya-` in front of
   every class, id, data attribute and custom property Obeya adds; the
   prototype and the oracle renamed in the same pull request; cascade
   layers.
@@ -428,10 +432,10 @@ and the prototype. The spec gives the reason for each.
   `previews` in `tehas status --json` (tehas#2507, merged); until then the
   line says only "#431 is ready to merge."
 
-- The vendored tehas files move to v1.0.0-beta.7, the release koala's
-  factories run, for tehas's new wordmark (tehas#2494); the pull step takes
-  tehas's signed prerelease tags. The prototype's inline wordmark is the
-  same file. Owner, 2026-11-19.
+- The vendored tehas files carry tehas's new wordmark (tehas#2494); the
+  prototype's inline wordmark is the same file. Owner, 2026-11-19. They
+  were pinned to tehas's betas then; Obeya 1.0 wears tehas 2.0's, as
+  pinned on this branch until the trio (D23).
 
 ## As built, for the owner to confirm
 
@@ -765,8 +769,8 @@ following, and "Jump to the latest" starts it again. When the work ends, the
 dialog says so and keeps the last session. Industry hides secrets and
 removes control characters, and Obeya removes control characters again and
 binds the text only as text. The view only reads: work in progress is never
-pulled from the production line. An industry without the route answers it
-as not found, and the dialog says the ticket is not open here.
+pulled from the production line. When industry answers the read as not
+found, the dialog says the ticket is not open here.
 
 - D8. An epic never goes into the current release. Current takes patches
   only, bugs and chores; an epic is new work for a release to come. The
@@ -1373,6 +1377,17 @@ as not found, and the dialog says the ticket is not open here.
   patch with the live stream that stops once a person may no longer read
   the factory, and the message limit that fails closed; the prototype and
   the built Obeya show it the same.
+
+- D23. Obeya 1.0 runs only with industry 2.0 and tehas 2.0, and keeps no
+  compatibility with an older industry, tehas or gateway. Configs written
+  for an earlier Obeya load as they are. The docs name the tehas kit as it
+  is pinned on this branch: one commit of tehas's
+  `refactor/coding-standard-v2`, unsigned, which moves to tehas's signed
+  v2.0.0 tag at the trio, and never tehas's 1.x betas or releases. The
+  Obeya menu item opens a page of its own (`open: "page"`, A18), which
+  tehas 2.0 takes. The owner's call, 2026-11-22; nothing a person sees
+  changes with it, so the prototype and its scenarios stay as they are.
+  The levers kept for older industry go in their own pull requests.
 
 ## Open, for the owner
 
