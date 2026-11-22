@@ -116,7 +116,20 @@ writes it:
   line is `dev <sha>`. `check` and `check --again` refuse it, so the gate
   fails and nothing with it merges or is tagged; `check --dev` compares
   the folder with it. Pull a signed tag before the branch merges.
-  `scripts/tehas_test.py` checks all three, with no network.
+- `scripts/tehas.py pull-branch <commit>` is for Obeya's
+  `refactor/coding-standard-v2` only, while nothing is tagged from the v2
+  branches until tehas 2.0.0, tehas-industry 2.0.0 and Obeya 1.0.0 are
+  tagged together. It fetches tehas's `refactor/coding-standard-v2` from
+  GitHub, refuses a commit the branch does not reach, and takes the same
+  files from that commit, named by its full sha. Its MANIFEST names
+  `branch refactor/coding-standard-v2`, the `commit` and `unsigned`.
+  `check` refuses it; `check --branch` compares the folder with it, and
+  `check --branch --again` fetches the branch again and compares. The
+  gate takes it only on a pull request into Obeya's v2 branch, so a pull
+  request into main fails until the folder is pulled from a signed tag:
+  at the trio, tehas's v2.0.0. Pull again whenever tehas's kit changes on
+  its branch.
+  `scripts/tehas_test.py` checks all four, with no network.
 
 A pull takes the theme, the business rules, the logo and logotype, the
 fonts, tehas's key and the front-end kit (`host/fun/kit/`, tehas
