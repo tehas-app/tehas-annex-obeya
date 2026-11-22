@@ -15,7 +15,6 @@ use tokio::sync::{broadcast, mpsc};
 
 use crate::Fut;
 use crate::decide;
-use crate::gateway::v1;
 use crate::industry::{Answer as Reply, Down, Hint, Industry};
 use crate::model::{Answer, Args, Failure, Message, Model, ToolCall, ToolSpec};
 use crate::store::{Action, ChatKind, Choice, Choices, Draft, Filed, LineData, Speaker};
@@ -2444,10 +2443,6 @@ fn first_draft(text: &str) -> Option<(&'static str, String, Vec<String>)> {
     Some((kind, head.trim().trim_end_matches('.').to_owned(), parts))
 }
 
-fn content(m: &Value) -> &str {
-    m["content"].as_str().unwrap_or("")
-}
-
 fn call(name: &str, args: Value) -> ToolCall {
     ToolCall {
         id: format!("fx-{name}"),
@@ -2457,27 +2452,30 @@ fn call(name: &str, args: Value) -> ToolCall {
 }
 
 impl FixtureModel {
-    fn answer(&self, messages: &[Value]) -> Answer {
+    fn answer(&self, messages: &[Message]) -> Answer {
         let done = |text: String, calls: Vec<ToolCall>| Answer {
             text: Some(text),
             calls,
             tokens: 100,
             cut: false,
         };
-        let system = messages.first().map(content).unwrap_or("");
+        let system = messages.first().map(Message::text).unwrap_or("");
         // A turn the sample plugin shapes (D14).
         let shaped = system.contains(decide::FROM_THE_PLUGIN);
         // A second round, after the tools ran: the same words again, or,
         // when the point for the text was refused, why; in a shaped turn,
         // also why a press was refused.
-        if messages.last().is_some_and(|m| m["role"] == json!("tool")) {
+        if matches!(messages.last(), Some(Message::Tool { .. })) {
             let results: Vec<(String, Value)> = messages
                 .iter()
                 .rev()
-                .take_while(|m| m["role"] == json!("tool"))
-                .filter_map(|m| {
-                    let v: Value = serde_json::from_str(content(m)).ok()?;
-                    Some((m["tool_call_id"].as_str().unwrap_or("").to_owned(), v))
+                .map_while(|m| match m {
+                    Message::Tool { call, result } => Some((call, result)),
+                    _ => None,
+                })
+                .filter_map(|(call, result)| {
+                    let v: Value = serde_json::from_str(result.as_str()).ok()?;
+                    Some((call.clone(), v))
                 })
                 .collect();
             // A press refused as sent already: what was sent, and that the
@@ -2503,8 +2501,8 @@ impl FixtureModel {
             let said = messages
                 .iter()
                 .rev()
-                .find(|m| m["role"] == json!("assistant"))
-                .map(|m| content(m).to_owned())
+                .find(|m| matches!(m, Message::Assistant { .. }))
+                .map(|m| m.text().to_owned())
                 .unwrap_or_default();
             if said.trim().is_empty()
                 && let Some(say) = results.iter().find_map(|(_, v)| v["say"].as_str())
@@ -2519,16 +2517,16 @@ impl FixtureModel {
             .find_map(|l| l.strip_prefix(turn::ABOUT))
             .and_then(|l| l.split('#').nth(1))
             .and_then(|l| l.trim_end_matches('.').parse::<u64>().ok());
-        let users: Vec<&Value> = messages
+        let users: Vec<&Message> = messages
             .iter()
-            .filter(|m| m["role"] == json!("user"))
+            .filter(|m| matches!(m, Message::User(_)))
             .collect();
-        let u = users.last().map(|m| content(m)).unwrap_or("");
+        let u = users.last().map(|m| m.text()).unwrap_or("");
         let prev = messages
             .iter()
             .rev()
-            .find(|m| m["role"] == json!("assistant"))
-            .map(content)
+            .find(|m| matches!(m, Message::Assistant { .. }))
+            .map(Message::text)
             .unwrap_or("");
         // A note, in the person's place: its text.
         fn note(t: &str) -> Option<&str> {
@@ -2575,7 +2573,7 @@ impl FixtureModel {
             || prev.is_empty()
                 && users
                     .iter()
-                    .any(|m| content(m).contains("Continued here from"))
+                    .any(|m| m.text().contains("Continued here from"))
         {
             return done(
                 match about {
@@ -2585,7 +2583,7 @@ impl FixtureModel {
                 vec![],
             );
         }
-        let last_two: Vec<&str> = users.iter().rev().take(2).map(|m| content(m)).collect();
+        let last_two: Vec<&str> = users.iter().rev().take(2).map(|m| m.text()).collect();
         if last_two.iter().any(|t| continued(t)) {
             return done(
                 match about {
@@ -2795,17 +2793,17 @@ impl FixtureModel {
             let epic = u
                 .strip_prefix("Yes, add it to #")
                 .and_then(|n| n.parse::<u64>().ok());
-            let is_problem = users.iter().any(|m| content(m) == problem);
+            let is_problem = users.iter().any(|m| m.text() == problem);
             // What the person said: the message before the question about an epic.
             let at = messages
                 .iter()
-                .rposition(|m| content(m).starts_with("This looks related to"))
+                .rposition(|m| m.text().starts_with("This looks related to"))
                 .unwrap_or(0);
             let said = messages[..at]
                 .iter()
                 .rev()
-                .find(|m| m["role"] == json!("user"))
-                .map(|m| content(m).to_owned())
+                .find(|m| matches!(m, Message::User(_)))
+                .map(|m| m.text().to_owned())
                 .unwrap_or_default();
             let subs = subs_json(&split_of(&said, is_problem));
             let mut text = if subs.is_empty() {
@@ -2923,14 +2921,12 @@ impl FixtureModel {
 }
 
 impl Model for FixtureModel {
-    /// Reads the messages as the wire writes them, as before the trait
-    /// took the port's types; O5.7 reads the port's `Message`.
     fn ask<'a>(
         &'a self,
         messages: &'a [Message],
         _tools: &'a [ToolSpec],
     ) -> Fut<'a, Result<Answer, Failure>> {
-        Box::pin(async move { Ok(self.answer(&v1::messages(messages))) })
+        Box::pin(async move { Ok(self.answer(messages)) })
     }
 }
 

@@ -370,8 +370,8 @@ impl Serialize for Schema<'_> {
 }
 
 /// The port's types as the wire's JSON, written through the wire structs
-/// above, for the fakes that still read a turn's messages by their wire
-/// fields (O5.7 and O5.8 move them to the port) and the tests that hold
+/// above, for the tests' script, which still reads a turn's messages by
+/// their wire fields (O5.8 moves it to the port), and the tests that hold
 /// the old trait's bytes. They go with the last caller (O5.9).
 pub mod v1 {
     use serde_json::{Value, json};
