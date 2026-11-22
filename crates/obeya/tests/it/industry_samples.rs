@@ -2330,12 +2330,12 @@ fn statuses_read_by_name() {
 
 /// The limits on what industry sends: an answer over 4 MiB, an event over
 /// 256 KiB, the plugin skills after 10 seconds. Each is industry out of
-/// reach, or the stream's end.
+/// reach (unheard, as the ask went out), or the stream's end.
 #[tokio::test]
 async fn industrys_limits_hold_at_the_named_methods() {
     let big = format!(r#"{{"login": "{}"}}"#, "a".repeat(4 << 20));
     let (i, _) = answering(200, big.as_bytes(), false).await;
-    assert_eq!(i.me("s").await, Err(Fail::Down(Down::Unreachable)));
+    assert_eq!(i.me("s").await, Err(Fail::Down(Down::Unheard)));
     // The stream stays open after the long event, so only the limit ends
     // it: without one, the second `recv` would wait.
     let start = format!(
@@ -2357,7 +2357,8 @@ async fn industrys_limits_hold_at_the_named_methods() {
 }
 
 /// An industry that takes the call and never answers is out of reach
-/// after 60 seconds, for a named method and for the stream.
+/// after 60 seconds, for a named method (unheard, as the ask went out) and
+/// for the stream.
 #[tokio::test(start_paused = true)]
 async fn an_industry_that_never_answers_is_out_of_reach_in_a_minute() {
     let limit = Duration::from_secs(60);
@@ -2365,7 +2366,7 @@ async fn an_industry_that_never_answers_is_out_of_reach_in_a_minute() {
     let i = HttpIndustry::new(&base, LANDING, Secret::new(KEY)).unwrap();
     let from = tokio::time::Instant::now();
     let me = tokio::time::timeout(limit + Duration::from_secs(1), i.me("s")).await;
-    assert_eq!(me, Ok(Err(Fail::Down(Down::Unreachable))));
+    assert_eq!(me, Ok(Err(Fail::Down(Down::Unheard))));
     assert!(from.elapsed() >= limit, "{:?}", from.elapsed());
     let from = tokio::time::Instant::now();
     let hints = tokio::time::timeout(limit + Duration::from_secs(1), i.hints(ON)).await;
