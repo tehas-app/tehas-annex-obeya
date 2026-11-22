@@ -1227,7 +1227,7 @@ impl State {
             "url": format!("https://example.com/acme/acme-web/issues/{n}"), "you": LOGIN, "managed": true,
             "state": if closed.is_some() { json!({"kind": "done", "says": says("done"), "tone": tone("done")}) } else { json!({"kind": kind, "says": says(kind), "tone": tone(kind)}) },
             "lock": if frozen && closed.is_none() { json!("The factory is working on it. Comments wait until it stops.") } else { Value::Null },
-            "waits": null, "question": question, "actions": actions, "chat": [], "logbook": logbook,
+            "waits": null, "question": question, "stop": null, "actions": actions, "chat": [], "logbook": logbook,
             "assistant": {"on": false, "thinking": false},
             "progress": Self::progress(n, i), "text": self.body_of(n, i), "walk": {"may_withdraw": false, "may_change": true},
             "millwright": self.millwright(n), "preview": Self::preview(n, i), "pending": null,

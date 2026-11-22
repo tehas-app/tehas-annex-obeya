@@ -110,6 +110,9 @@ fn every_answer_reads_as_its_type() {
         ("act.refused.json", 409),
         ("apply.stale.json", 409),
         ("act.close.refused.json", 409),
+        ("act.answer.not-allowed.json", 409),
+        ("act.answer.not-yours.json", 403),
+        ("act.answer.nothing-waits.json", 409),
     ] {
         let (got, b) = sample(name);
         assert_eq!(got, status, "{name}");
@@ -162,6 +165,7 @@ fn every_answer_reads_as_its_type() {
         "ticket.json",
         "ticket.running.json",
         "ticket.ready.json",
+        "ticket.stopped.json",
         "act.json",
     ] {
         let v: answers::View =
@@ -2128,6 +2132,7 @@ fn statuses_read_by_name() {
     // The sentence is kept, whatever the status.
     for name in [
         "act.refused.json",
+        "act.answer.nothing-waits.json",
         "apply.stale.json",
         "text.frozen.json",
         "error.not-on.json",
