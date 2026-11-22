@@ -610,7 +610,7 @@ test("the release presses: always there, off unless they can be made, Approve on
   const patch = pressOf({ minor: offer(), patch: offer({ version: "0.8.1", prepare: { can: true, why: null } }) }, "patch");
   assert.deepEqual([patch.label, patch.on, patch.why, patch.name, patch.version], ["Prepare patch 0.8.1", true, null, "patch 0.8.1", "0.8.1"]);
   assert.equal(pressOf({ minor: offer(), patch: offer({ prepare: { can: true, why: null } }) }, "patch", true).on, false, "busy, it is off");
-  // Left out, or one that does not read: off and unreadable, never on (D23).
+  // Left out, or one that does not read: off and unreadable, never on (D24).
   for (const k of /** @type {const} */ (["minor", "patch"])) {
     for (const bad of [undefined, null, "yes", { [k]: { ...offer(), prepare: { can: "yes" } } }, { [k]: offer({ state: "pending" }) }, { [k]: offer({ state: "prepared", release: { can: true, why: null } }) },
       { [k]: offer({ prepare: { can: false, why: null } }) }, { [k]: { ...offer(), uat: undefined } }]) {

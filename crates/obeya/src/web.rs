@@ -644,7 +644,7 @@ impl App {
                 // `{"releases": "none"}`: a factory that plans no releases;
                 // `{"person": "first-sign-in"}`: a person not yet offered
                 // the tour; `{"presses": "unread"}`: a board answer that
-                // leaves the release presses out (D23); `{"roll":
+                // leaves the release presses out (D24); `{"roll":
                 // "prepare"}`: releases that roll on their own, and
                 // `{"roll": "prepared"}`, one prepared on its own a while
                 // ago (D13); `{"skills":

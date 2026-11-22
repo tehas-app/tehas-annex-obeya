@@ -20,7 +20,7 @@ export const name = "built";
  * A fresh fixture world; with `sample` "first-sign-in", of a person not yet
  * offered the tour; with "no-releases", of a factory that plans no
  * releases; with "presses-unread", of a board answer that leaves the
- * release presses out (D23); with "rolling", of a factory whose releases roll on their own,
+ * release presses out (D24); with "rolling", of a factory whose releases roll on their own,
  * and with "rolled", one whose patch was prepared on its own; with
  * "plugin", of a factory whose plugin shapes the chat; with "blueprint",
  * of #443's drafted blueprint whose question waits, and with

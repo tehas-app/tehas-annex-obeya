@@ -1013,7 +1013,7 @@ async fn the_release_presses_read_whole_or_not_at_all() {
     assert_eq!(r.status, 200, "{}", r.text);
     assert_eq!(r.body["release"], offers_prepared());
     // Left out, malformed, or not hanging together: null, so the page shows
-    // the presses off and unreadable, never on (D23). The board still reads.
+    // the presses off and unreadable, never on (D24). The board still reads.
     let r = read(board(None)).await;
     assert_eq!(r.status, 200);
     assert!(r.body["release"].is_null(), "{}", r.text);

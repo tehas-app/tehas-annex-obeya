@@ -87,7 +87,7 @@ pattern = '\["obeya",'
 files = ["crates/obeya/src/**/*.rs"]
 comment = "//"
 max = 24
-why = "The baseline at f9df0c64: the fixture matches on paths. #38 (v0.6.2) added three: the debug and report routes. The board answer without the release presses (D23) took the 404 of an industry before them, 25 to 24. Step O2 makes it answer the port."
+why = "The baseline at f9df0c64: the fixture matches on paths. #38 (v0.6.2) added three: the debug and report routes. The board answer without the release presses (D24) took the 404 of an industry before them, 25 to 24. Step O2 makes it answer the port."
 
 [[check]]
 id = "tests-industry-paths"

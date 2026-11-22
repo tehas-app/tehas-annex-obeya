@@ -836,7 +836,7 @@ async fn a_board_answer_without_the_release_presses_reads_as_unreadable() {
     let (status, b) = fx.call(Method::GET, &format!("{F}/releases"), None).await;
     assert_eq!(status, 200);
     // Obeya passes them on as null, so the page shows them off and
-    // unreadable (D23).
+    // unreadable (D24).
     assert!(b.get("release").is_some_and(Value::is_null), "{b}");
     assert!(b["slots"].is_array());
 }

@@ -59,7 +59,7 @@ export function dropOf(x, key, aim) {
   return null;
 }
 
-/** Presses left out, or that do not read, are off, never on (D23). */
+/** Presses left out, or that do not read, are off, never on (D24). */
 export const PRESSES_UNREAD = "The release presses cannot be read now.";
 const GROUPS = [["feature", "Features"], ["bug", "Bugs"], ["chore", "Chores"], ["other", "Other"]];
 /** A UAT preview's state, in plain words. @type {Record<string, string>} */
@@ -114,7 +114,7 @@ export function rollSays(o, why, now) {
  * A release press on Milestones (D10): "minor" on next's head, "patch" on
  * current's. Always there; on only when it can be prepared now, or, once
  * prepared, to open what Approve shows. `rel` is the board's `release`,
- * null when it was left out or did not read (D23).
+ * null when it was left out or did not read (D24).
  * @param {any} rel @param {"minor" | "patch"} kind @param {boolean} [busy] @param {number} [now]
  */
 export function pressOf(rel, kind, busy = false, now = 0) {

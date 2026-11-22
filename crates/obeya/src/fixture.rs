@@ -233,7 +233,7 @@ const MOVED_ON: u64 = 440;
 
 /// The sample a fresh world plays (`/fixture/reset`). With `unplanned`,
 /// the factory plans no releases; without `presses`, its board's answer
-/// leaves the release presses out, one that does not read (D23); without
+/// leaves the release presses out, one that does not read (D24); without
 /// `close`, it is an industry before closing a ticket (D15); `rolling` says
 /// whether its releases roll on their own; `plugins`, the plugin skills it
 /// serves; `blueprint`, the sample of a drafted blueprint whose question
@@ -341,7 +341,7 @@ struct State {
     /// A factory that plans no releases: industry answers its release
     /// routes with a 404 that says so.
     unplanned: bool,
-    /// A board answer that leaves the release presses out (D23).
+    /// A board answer that leaves the release presses out (D24).
     presses_left_out: bool,
     /// The kind of release whose version bump is open: "minor" or "patch".
     pending: Option<&'static str>,

@@ -18,7 +18,7 @@
 //                       with sample "no-releases", in a fresh world of a
 //                       factory that plans no releases; with
 //                       "presses-unread", of a board answer that leaves
-//                       the release presses out (D23); with "rolling", of a factory
+//                       the release presses out (D24); with "rolling", of a factory
 //                       whose releases roll on their own (D13), and with
 //                       "rolled", one whose patch was prepared on its own
 //                       a while ago, once #440 moved on to 0.9; with
