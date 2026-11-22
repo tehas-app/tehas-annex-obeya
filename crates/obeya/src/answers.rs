@@ -309,7 +309,8 @@ pub struct Offer {
 
 /// Where a release stands on rolling forward on its own: the factory's
 /// setting, the state, when that state was reached as far as industry
-/// knows, and why it waits, in industry's words.
+/// knows, why it waits, in industry's words, and whether it prepared the
+/// bump itself.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct Roll {
     pub mode: RollMode,
@@ -318,6 +319,9 @@ pub struct Roll {
     pub at: Option<String>,
     #[serde(deserialize_with = "present")]
     pub why: Option<String>,
+    /// Whether the roll prepared the pending bump, not a person. Industry
+    /// 2.0 sends it on every roll; a roll without it does not read.
+    pub auto: bool,
 }
 
 /// `[release] roll`: off, or a finished release's bump prepared on its own.

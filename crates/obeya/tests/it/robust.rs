@@ -1050,14 +1050,14 @@ fn offers_rolling() -> Value {
                   "release": {"can": false, "why": "Prepare the release first."},
                   "pull": null, "changes": [], "notes": null,
                   "roll": {"mode": "prepare", "state": "waiting", "at": "2026-11-18T11:06:40Z",
-                           "why": "#407 is closed, but pull request #77 for it is still open."},
+                           "why": "#407 is closed, but pull request #77 for it is still open.", "auto": false},
                   "uat": null},
         "patch": {"version": "0.10.1", "state": "none",
                   "prepare": {"can": true, "why": null},
                   "release": {"can": false, "why": "Prepare the release first."},
                   "pull": null, "changes": [], "notes": null,
                   "roll": {"mode": "prepare", "state": "waiting", "at": null,
-                           "why": "Nothing is closed since the latest release."},
+                           "why": "Nothing is closed since the latest release.", "auto": false},
                   "uat": null}
     })
 }
@@ -1091,12 +1091,16 @@ async fn a_release_roll_reads_whole_or_is_left_out_never_on() {
     };
     for bad in [
         json!("prepare"),
-        json!({"mode": "release", "state": "due", "at": null, "why": null}),
-        json!({"mode": "prepare", "state": "ready", "at": null, "why": null}),
-        json!({"mode": "off", "state": "prepared", "at": null, "why": null}),
-        json!({"mode": "prepare", "state": "waiting", "at": null, "why": null}),
-        json!({"mode": "prepare", "state": "due", "why": null}),
-        json!({"mode": "prepare", "state": "due", "at": 5, "why": null}),
+        json!({"mode": "release", "state": "due", "at": null, "why": null, "auto": false}),
+        json!({"mode": "prepare", "state": "ready", "at": null, "why": null, "auto": false}),
+        json!({"mode": "off", "state": "prepared", "at": null, "why": null, "auto": false}),
+        json!({"mode": "prepare", "state": "waiting", "at": null, "why": null, "auto": false}),
+        json!({"mode": "prepare", "state": "due", "why": null, "auto": false}),
+        json!({"mode": "prepare", "state": "due", "at": 5, "why": null, "auto": false}),
+        // Industry 2.0 says on every roll whether it prepared the bump.
+        json!({"mode": "prepare", "state": "prepared", "at": null, "why": null}),
+        json!({"mode": "prepare", "state": "prepared", "at": null, "why": null, "auto": "yes"}),
+        json!({"mode": "prepare", "state": "prepared", "at": null, "why": null, "auto": null}),
     ] {
         let r = read(roll(bad.clone())).await;
         assert_eq!(r.status, 200, "{bad}");
