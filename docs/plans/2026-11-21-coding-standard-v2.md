@@ -58,8 +58,9 @@ release, and the branch forks from that release.
 5. **Finish.** The last pull request into the branch writes `v2` in
    `.tehas/coding-standard` (below, "Done"). The branch then stays
    unmerged until the trio is tagged (below, "Released as a trio").
-   Release candidates `1.0.0-rc.N` are tagged from the branch. When the
-   trio is tagged, one pull request from `refactor/coding-standard-v2`
+   Nothing is tagged from the branch, release candidates included; the
+   owner says when anything is tagged (2026-11-22). When the trio is
+   tagged, one pull request from `refactor/coding-standard-v2`
    into `main` is merged with **a merge commit**, not squashed, so the
    steps stay in main's history.
 
@@ -76,8 +77,8 @@ For Obeya:
   after it reaches `v2`.
 - **Frozen until the trio.** New Obeya work stays off until the trio is
   tagged, so the 1.0.0 that ships is the one tested with the other two.
-  Release candidates of 1.0.0 are tagged from the branch. The final
-  1.0.0 waits for the owner's go-ahead together with the other two.
+  Nothing is tagged from the branch, release candidates included
+  (the owner, 2026-11-22). The final 1.0.0 waits for the owner's go-ahead together with the other two.
 - **The gate.** Every rule at **conformant** in all three, graded by a
   fresh reviewer and confirmed by a person, with no departure or raised
   floor written to make a date. The contracts between the three are
@@ -283,8 +284,18 @@ obeya-acts.render.js and obeya-signin.js); the `.model.js` modules kept
 pure; the kit's feeds the only reader. Light: the islands already split
 element, model and render.
 
+The page events move onto the trio's front-end event rule (the owner,
+2026-11-22, tehas-docs `raw/decisions/2026-11-22-v2-scope-tickets-events-cs.md`):
+pages use `EventTarget` and `CustomEvent` named `tehas:<event>`; server
+events reach them over SSE, and plugin iframes would get them by
+`postMessage` from an allowed list; the names are the ports' words
+(`ticket.approved`, `change.merged`, `cycle.after-work`), never a
+tracker's. tehas's kit defines the names (tehas 2.0's contract). Server
+events industry adds for Obeya come as Obeya issues, as any change to
+industry's contract with Obeya does.
+
 Done when: the page API's routes have one owner, held by a check in
-`architecture.toml`.
+`architecture.toml`, and Obeya's own page events follow the event rule.
 
 ## Grading
 
@@ -323,8 +334,7 @@ All of these, in the last pull request into the branch:
 - everything under "What must keep passing" passes, the oracle on both
   unchanged.
 
-Then release candidates from the branch, and at the trio the version
-1.0.0, the pull request into main (merge commit) and the tag, on the
+Then, at the trio and on the owner's go-ahead, the version 1.0.0, the pull request into main (merge commit) and the tag, on the
 owner's go-ahead.
 
 ## Open, for the owner
@@ -354,3 +364,4 @@ of main, each grade.
 | 2026-11-21 | O5.1: the gateway samples and the contract tests, tests only. Obeya's requests in seven turns and its tool sets recorded from v0.6.3 into `tests/gateway-samples/` (the branch's code writes the same bytes), and `tests/it/gateway_samples.rs`: the turns over a stand-in gateway, the tools, the route, the key and the busy statuses, and the edges of reading an answer. New checks `gateway-imports` 5, `tests-gateway-wire` 14, `prompt-sentences` 13; `tests-industry-paths` 129 to 133, the new tests' fake industry, which O2.2 and O2.3 move | branch obeya-v2-o5-1 |
 | 2026-11-21 | O5.2: the model port's types beside the old. `src/model.rs` (`Message`, `Shown`, `ToolCall`, `Args`, `ToolSpec`, `Fields`, `Param`, a new `Answer`); in gateway.rs the private wire structs, the schema writers and `Gateway::request`, and the temporary `gateway::v1` converters, written through the same structs. Nothing calls the new form yet. Every recorded request and tool set, read back as the port's types, is written again byte for byte (`tests/it/gateway_port.rs`, apart from `gateway_samples.rs`, which `record.sh` builds on v0.6.3; both on the `gateway-imports` and `tests-gateway-wire` allow lists). `untyped-signatures` 137 to 139 (`v1::messages`, `v1::tools`; O5.9 removes them) | branch obeya-v2-o5-2 |
 | 2026-11-21 | O5.3: tools as `ToolSpec`, and the `Tool` enum. `tools::schemas`, `schemas_for` and `last_schemas` hand out the port's `ToolSpec`, built from `Tool::ALL` in today's order (`draft_ticket.subs` with `max_first`); `Tool`, its names and `Tool::parse`, with `Name::Unknown` for a name Obeya does not know, in tools.rs, and `run`, `fits` and the last round's filter match on it; turn.rs gives the old `ask` `gateway::v1::tools`. `gateway_samples.rs` holds each tool set as `Gateway::request` sends it, and `record.sh` writes v0.6.3's JSON in its place (recorded again on a38547a3: equal). `gateway-tools-wire` 6 to 2, `untyped-signatures` 139 to 132; new check `tool-names` at 20, the fixture's, which O5.7 lowers to 0 | branch obeya-v2-o5-3 |
+| 2026-11-22 | The owner: nothing is tagged from the branch, release candidates included; "mostly" needs the rule to hold in most modules and every break listed (widespread breaks are "partial" even when listed), the rubric re-copied from tehas-docs 56e469f; O8 takes the trio's front-end event rule. The history rewrite's window is after the v2 pull request, with no pull request open | tehas-docs 7a281f3, 56e469f |
