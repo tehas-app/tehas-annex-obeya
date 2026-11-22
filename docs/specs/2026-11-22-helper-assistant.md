@@ -646,10 +646,11 @@ recommendations are decisions. Each stays the owner's to overrule.
    word means and the offer would need the model to keep count. Eight
    short parts, as listed. No parts added by a factory's people yet. It
    is built last.
-7. **Counts and rule 3:** yes, a decision is needed, and it has to say
-   more than "no person". In a factory of one or two people a count
-   describes people who are known. The decision is in the loop's
-   specification, under "Counts in a small factory".
+7. **Counts and rule 3:** decided by the owner on 2026-11-22: "counts
+   are allowed, unless you see a reason not to". None was seen, with the
+   limits the loop's specification sets under "Counts in a small
+   factory": by week, no cell under 20 rows shown, read by the
+   maintainers only.
 
 ## What the review changed
 

@@ -43,6 +43,13 @@ thing missing: a record of what the helper offered and what came of it.
   intention to limit it like that - it's a generic source of common
   knowledge and new ideas".
 
+- The owner reads and merges the monthly skill review. Asked who should,
+  on 2026-11-22: "it can be me".
+- Counts are allowed. Asked about counts under rule 3, with the case of
+  a small factory put plainly, on 2026-11-22: "counts are allowed,
+  unless you see a reason not to". The session saw none, given the
+  limits under "Counts in a small factory", which stay.
+
 Everything else here is proposed.
 
 ## Goals
@@ -339,9 +346,7 @@ independent review, under the owner's standing word that its
 recommendations are decisions. Each stays the owner's to overrule.
 
 1. **Who does the skill review:** an agent session drafts it each month
-   and one named person reads and merges it. Naming that person is the
-   owner's; until someone is named it is the owner. This is the one
-   answer here that cannot be given for the owner.
+   and the owner reads and merges it (decided by the owner, above).
 2. **Which model scores:** a different model from the helper's own, and
    a third checks the scorer. Three runs a scenario. The budget is set
    after one measured round, not before.
@@ -354,6 +359,8 @@ recommendations are decisions. Each stays the owner's to overrule.
    acted on, declined) is used as a measure, as it is. Scrubbing the
    notes into learnings is industry's question.
 
-Two decisions are still owed, both under rule 3: the one that allows
-counts ("Counts in a small factory"), and the one for a person's own
-sentence sent with "This was wrong".
+One decision is still owed under rule 3: the one for a person's own
+sentence sent with "This was wrong". Until it is made, the mark sends no
+words. Counts are decided (above); the decision's text goes into
+`docs/decisions.md` and rule 3 of `AGENTS.md` with the step that builds
+them.
