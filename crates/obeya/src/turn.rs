@@ -13,7 +13,7 @@ use serde_json::{Value, json};
 use crate::answers::Verbatim;
 use crate::decide;
 use crate::gateway::{Failure, v1};
-use crate::industry::On;
+use crate::industry::{Fail, On};
 use crate::model::Args;
 use crate::store::{Action, ChatKind, Choice, Choices, EditState, LineData, Press, Speaker};
 use crate::tools::{self, Ctx, Left, Offer};
@@ -457,16 +457,18 @@ async fn shaping(app: &App, session: Option<&str>, factory: &str) -> decide::Sha
     let Some(s) = session else {
         return decide::Shaping::default();
     };
-    let why = match crate::industry::skills(&*app.industry, s, factory).await {
-        Ok(a) if a.ok() => match crate::answers::read::<crate::answers::Skills>(&a.body) {
-            Some(k) if decide::skills_hold(&k) => {
-                return decide::shaping(&k.skills, decide::SKILL_BYTES);
-            }
-            _ => "did not read".to_owned(),
-        },
-        Ok(a) if a.status == 404 => return decide::Shaping::default(),
-        Ok(a) => format!("answered {}", a.status),
-        Err(_) => "could not be reached".to_owned(),
+    let on = On {
+        session: s,
+        factory,
+    };
+    let why = match app.industry.skills(on).await {
+        Ok(Some(k)) if decide::skills_hold(&k) => {
+            return decide::shaping(&k.skills, decide::SKILL_BYTES);
+        }
+        Ok(Some(_)) | Err(Fail::Unreadable) => "did not read".to_owned(),
+        Ok(None) => return decide::Shaping::default(),
+        Err(Fail::Refused(r)) => r.to_string(),
+        Err(Fail::Down(_)) => "could not be reached".to_owned(),
     };
     eprintln!("tehas-obeya: the plugin skills of {factory} {why}; this turn runs without them");
     decide::Shaping::default()
