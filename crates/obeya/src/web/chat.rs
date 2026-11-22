@@ -14,7 +14,7 @@ use serde_json::{Value, json};
 
 use super::{App, Out, Who, error};
 use crate::answers::{Board, ReleasesAnswer, Ticket};
-use crate::asks::{AsCame, MoveAsk, Place, Press, PressKind};
+use crate::asks::{AsCame, ChangeAsk, MoveAsk, Place, Press, PressKind};
 use crate::decide;
 use crate::industry::{Down, Fail, Hint, On, Why};
 use crate::store::{
@@ -797,39 +797,34 @@ pub(super) async fn add_text(
         let app = Arc::clone(app);
         let (session, factory) = (who.industry.clone(), factory.to_owned());
         tokio::spawn(async move {
-            crate::industry::post(
-                &*app.industry,
-                &session,
-                &factory,
-                &format!("ticket/{n}/text"),
-                json!({"append": point}),
-            )
-            .await
+            let on = On {
+                session: &session,
+                factory: &factory,
+            };
+            app.industry.add_point(on, n, &point).await
         })
     };
-    let answer = match task.await {
-        Ok(Ok(a)) => a,
-        Ok(Err(d)) => return Err(app.down(who, d)),
-        Err(_) => return Err(error(StatusCode::BAD_GATEWAY, super::DOWN)),
-    };
-    match answer.status {
-        400 | 403 | 409 => {
-            let why = answer.error().map_or(
-                "The ticket's text cannot be changed now.".to_owned(),
-                crate::plain::sentence,
-            );
-            return Err(error(StatusCode::CONFLICT, &why));
+    let added = task
+        .await
+        .map_err(|_| error(StatusCode::BAD_GATEWAY, super::DOWN))?;
+    match added {
+        Ok(_) => {}
+        Err(Fail::Down(d)) => return Err(app.down(who, d)),
+        Err(Fail::Refused(r)) if matches!(r.why, Why::Invalid | Why::Forbidden | Why::Conflict) => {
+            return Err(error(
+                StatusCode::CONFLICT,
+                &r.sentence_or("The ticket's text cannot be changed now."),
+            ));
         }
-        404 => {
+        Err(Fail::Refused(r)) if r.why == Why::Missing => {
             return Err(error(
                 StatusCode::NOT_FOUND,
                 "There is no such open ticket here.",
             ));
         }
-        _ => {}
-    }
-    if !answer.ok() || crate::answers::read::<crate::answers::TextAdded>(&answer.body).is_none() {
-        return Err(error(StatusCode::BAD_GATEWAY, super::DOWN));
+        Err(Fail::Refused(_) | Fail::Unreadable) => {
+            return Err(error(StatusCode::BAD_GATEWAY, super::DOWN));
+        }
     }
     let said = format!("@{} added a point to #{n}'s text", who.login);
     let mut chats = vec![cid.to_owned()];
@@ -889,26 +884,22 @@ async fn change_text(
     {
         return Err(error(StatusCode::CONFLICT, &decide::session_text(n)));
     }
-    let now = crate::industry::get(
-        &*app.industry,
-        &who.industry,
+    let on = On {
+        session: &who.industry,
         factory,
-        &format!("ticket/{n}"),
-    )
-    .await
-    .map_err(|d| app.down(who, d))?;
-    if now.status == 404 {
-        return Err(error(
-            StatusCode::NOT_FOUND,
-            "There is no such open ticket here.",
-        ));
-    }
-    let Some(view) = now
-        .ok()
-        .then(|| crate::answers::read::<crate::answers::View>(&now.body))
-        .flatten()
-    else {
-        return Err(error(StatusCode::BAD_GATEWAY, super::DOWN));
+    };
+    let view = match app.industry.ticket(on, n).await.and_then(Ticket::read) {
+        Ok(a) => a.read,
+        Err(Fail::Down(d)) => return Err(app.down(who, d)),
+        Err(Fail::Refused(r)) if r.why == Why::Missing => {
+            return Err(error(
+                StatusCode::NOT_FOUND,
+                "There is no such open ticket here.",
+            ));
+        }
+        Err(Fail::Refused(_) | Fail::Unreadable) => {
+            return Err(error(StatusCode::BAD_GATEWAY, super::DOWN));
+        }
     };
     if !view.walk.may_change {
         return Err(error(StatusCode::FORBIDDEN, &decide::not_yours(n)));
@@ -920,42 +911,42 @@ async fn change_text(
     let task = {
         let app = Arc::clone(app);
         let (session, factory) = (who.industry.clone(), factory.to_owned());
-        let body = json!({"title": title, "body": body});
+        let ask = ChangeAsk {
+            title: title.clone(),
+            body: body.clone(),
+        };
         tokio::spawn(async move {
-            crate::industry::post(
-                &*app.industry,
-                &session,
-                &factory,
-                &format!("ticket/{n}/change"),
-                body,
-            )
-            .await
+            let on = On {
+                session: &session,
+                factory: &factory,
+            };
+            app.industry.change(on, n, &ask).await
         })
     };
-    let answer = match task.await {
-        Ok(Ok(a)) => a,
-        Ok(Err(d)) => return Err(app.down(who, d)),
-        Err(_) => return Err(error(StatusCode::BAD_GATEWAY, super::DOWN)),
-    };
-    match answer.status {
-        403 => return Err(error(StatusCode::FORBIDDEN, &decide::not_yours(n))),
-        400 | 409 => {
-            let why = answer.error().map_or(
-                "The ticket's text cannot be changed now.".to_owned(),
-                crate::plain::sentence,
-            );
-            return Err(error(StatusCode::CONFLICT, &why));
+    let changed = task
+        .await
+        .map_err(|_| error(StatusCode::BAD_GATEWAY, super::DOWN))?;
+    match changed {
+        Ok(_) => {}
+        Err(Fail::Down(d)) => return Err(app.down(who, d)),
+        Err(Fail::Refused(r)) if r.why == Why::Forbidden => {
+            return Err(error(StatusCode::FORBIDDEN, &decide::not_yours(n)));
         }
-        404 => {
+        Err(Fail::Refused(r)) if matches!(r.why, Why::Invalid | Why::Conflict) => {
+            return Err(error(
+                StatusCode::CONFLICT,
+                &r.sentence_or("The ticket's text cannot be changed now."),
+            ));
+        }
+        Err(Fail::Refused(r)) if r.why == Why::Missing => {
             return Err(error(
                 StatusCode::NOT_FOUND,
                 "There is no such open ticket here.",
             ));
         }
-        _ => {}
-    }
-    if !answer.ok() || crate::answers::read::<crate::answers::Changed>(&answer.body).is_none() {
-        return Err(error(StatusCode::BAD_GATEWAY, super::DOWN));
+        Err(Fail::Refused(_) | Fail::Unreadable) => {
+            return Err(error(StatusCode::BAD_GATEWAY, super::DOWN));
+        }
     }
     mark(EditState::Made);
     let said = format!("@{} changed #{n}'s text", who.login);
