@@ -894,7 +894,7 @@ as not found, and the dialog says the ticket is not open here.
   version bump on its own once the release is done; a person still
   approves it with the Release press (D10). Industry sends where each
   release stands on every offer of `GET .../releases`:
-  `"roll": {"mode", "state", "at", "why"}`.
+  `"roll": {"mode", "state", "at", "why", "auto"}`.
   - One quiet line under the press, only while the factory rolls: waiting,
     "Rolls on its own once it is done: " and industry's why ("1 ticket in
     0.8 is still open."); a why the press already says under it is not
@@ -918,11 +918,11 @@ as not found, and the dialog says the ticket is not open here.
     mode or state Obeya does not know), is left out of its offer by Obeya's
     server, and the page checks it again. It is never read as on. The
     presses themselves still read.
-  - Industry's roll does not say who prepared a bump: while a factory
-    rolls, a bump a person prepared is "prepared" too. Obeya reads
-    "prepared" as prepared on its own. Recommended for tehas-industry: send
-    whether the pending bump is automatic (its `Pending.auto`) on the roll,
-    and Obeya says "on its own" only then.
+  - Industry 2.0 says on every roll whether the roll prepared the pending
+    bump (`auto`, its `Pending.auto`), so a bump a person prepared while
+    the factory rolls is not "on its own". Obeya says "on its own" only
+    when `auto` is true. A roll without a boolean `auto` does not read and
+    is left out, as above (no backwards compatibility, 2026-11-22).
   - The prototype shows it in two samples, `?sample=rolling` and
     `?sample=rolled` (the patch prepared on its own 12 minutes before, once
     #440 moved on to 0.9); the fixture plays them the same way
