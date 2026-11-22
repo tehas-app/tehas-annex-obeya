@@ -19,6 +19,7 @@ use crate::gateway::v1;
 use crate::industry::{Answer as Reply, Down, Hint, Industry};
 use crate::model::{Answer, Args, Failure, Message, Model, ToolCall, ToolSpec};
 use crate::store::{Action, ChatKind, Choice, Choices, Draft, Filed, LineData, Speaker};
+use crate::turn;
 use crate::web::App;
 
 pub const FACTORY: &str = "acme-web";
@@ -2348,7 +2349,7 @@ fn change_asked(u: &str) -> Option<String> {
 fn brief_text(system: &str) -> String {
     system
         .lines()
-        .find_map(|l| l.strip_prefix("The ticket now, as data: "))
+        .find_map(|l| l.strip_prefix(turn::TICKET_DATA))
         .and_then(|b| serde_json::from_str::<Value>(b).ok())
         .and_then(|v| v["text"].as_str().map(str::to_owned))
         .unwrap_or_default()
@@ -2465,7 +2466,7 @@ impl FixtureModel {
         };
         let system = messages.first().map(content).unwrap_or("");
         // A turn the sample plugin shapes (D14).
-        let shaped = system.contains("\n## From the plugin ");
+        let shaped = system.contains(decide::FROM_THE_PLUGIN);
         // A second round, after the tools ran: the same words again, or,
         // when the point for the text was refused, why; in a shaped turn,
         // also why a press was refused.
@@ -2515,7 +2516,7 @@ impl FixtureModel {
         let wizard = system.contains("help them file a good ticket");
         let about = system
             .lines()
-            .find_map(|l| l.strip_prefix("This chat is about "))
+            .find_map(|l| l.strip_prefix(turn::ABOUT))
             .and_then(|l| l.split('#').nth(1))
             .and_then(|l| l.trim_end_matches('.').parse::<u64>().ok());
         let users: Vec<&Value> = messages
@@ -2529,15 +2530,17 @@ impl FixtureModel {
             .find(|m| m["role"] == json!("assistant"))
             .map(content)
             .unwrap_or("");
-        if u.starts_with("(Obeya, not the person: the person just opened") {
+        // A note, in the person's place: its text.
+        fn note(t: &str) -> Option<&str> {
+            t.strip_prefix(turn::NOTE_LEAD)
+        }
+        let continued = |t: &str| note(t).is_some_and(|r| r.starts_with("Continued here from"));
+        if u.starts_with(turn::INTRO) {
             return self.intro(about.unwrap_or(0));
         }
-        if let Some(rest) = u.strip_prefix("(Obeya, not the person: the work is done") {
-            let list = rest
-                .split_once(": [")
-                .map(|(_, l)| format!("[{l}"))
-                .and_then(|l| serde_json::from_str::<Vec<String>>(l.trim_end_matches(')')).ok())
-                .unwrap_or_default();
+        if let Some(rest) = u.strip_prefix(turn::CATCH_UP_ASK) {
+            let list =
+                serde_json::from_str::<Vec<String>>(rest.trim_end_matches(')')).unwrap_or_default();
             let items: Vec<String> = list
                 .iter()
                 .map(|t| format!("- \u{201c}{t}\u{201d}"))
@@ -2552,7 +2555,7 @@ impl FixtureModel {
                 vec![],
             );
         }
-        if let Some(rest) = u.strip_prefix("(A note in the chat, not from the person: Ran /") {
+        if let Some(rest) = note(u).and_then(|r| r.strip_prefix("Ran /")) {
             let name = rest.split([' ', '(']).next().unwrap_or("");
             let text = match name {
                 "check" => {
@@ -2568,7 +2571,7 @@ impl FixtureModel {
             };
             return done(text.to_owned(), vec![]);
         }
-        if u.starts_with("(A note in the chat, not from the person: Continued here from")
+        if continued(u)
             || prev.is_empty()
                 && users
                     .iter()
@@ -2583,10 +2586,7 @@ impl FixtureModel {
             );
         }
         let last_two: Vec<&str> = users.iter().rev().take(2).map(|m| content(m)).collect();
-        if last_two
-            .iter()
-            .any(|t| t.starts_with("(A note in the chat, not from the person: Continued here from"))
-        {
+        if last_two.iter().any(|t| continued(t)) {
             return done(
                 match about {
                     Some(n) => format!("Picked up here. Looking into it with #{n} in mind."),
@@ -2616,12 +2616,17 @@ impl FixtureModel {
         // Sample rules, as the prototype's, for a ticket's chat (not an
         // epic's). While its own work goes on, a question is answered from
         // where it stands and a change asked for is kept for later (D6).
-        let ticket_chat = !wizard && !system.contains("This chat is about epic #");
+        let ticket_chat = !wizard && !system.contains(&format!("{}epic #", turn::ABOUT));
         if ticket_chat && let Some(n) = about {
             // Its own work: being built, or its blueprint drawn; not its epic's.
-            if system.contains(" It is frozen while it is being")
-                || system.contains(" It is frozen while its blueprint")
-            {
+            let frozen_while = |kind| {
+                system.contains(&format!(
+                    "{}{}",
+                    turn::FROZEN_WHILE,
+                    decide::frozen_while(kind)
+                ))
+            };
+            if frozen_while("running") || frozen_while("planning") {
                 if decide::asks(u) {
                     return done(
                         String::new(),
@@ -2635,7 +2640,7 @@ impl FixtureModel {
             // is filed by its answer; the session is ended by its own; and a
             // point settled goes to the planner in the person's words, since
             // the text is not read again until the session ends.
-            if system.contains("A blueprint session is open.") {
+            if system.contains(turn::SESSION_IS_OPEN) {
                 let low = u.to_lowercase();
                 let draft = system.contains("\"drafted\":");
                 if draft
@@ -2693,7 +2698,7 @@ impl FixtureModel {
                 );
             }
             if let Some(ask) = change_asked(u) {
-                if system.contains(" It is frozen while ") {
+                if system.contains(turn::FROZEN_WHILE) {
                     return done(String::new(), vec![call("keep_for_later", json!({}))]);
                 }
                 let text = brief_text(system);

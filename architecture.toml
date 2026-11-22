@@ -175,8 +175,8 @@ pattern = '\(Obeya, not the person|\(A note in the chat, not from the person|\(C
 files = ["crates/obeya/src/**/*.rs"]
 allowed = ["crates/obeya/src/turn.rs", "crates/obeya/src/decide.rs"]
 comment = "//"
-max = 13
-why = "Added by O5.1 (the gateway samples and the contract tests), at today's count: FixtureModel (src/fixture.rs) finds its way through a turn by the prompt's own words, written again there. O5.7 makes them constants of turn.rs and decide.rs that the fixture compares with, 13 to 0."
+max = 0
+why = "Added by O5.1 (the gateway samples and the contract tests), at 13: FixtureModel (src/fixture.rs) found its way through a turn by the prompt's own words, written again there. O5.7 made them constants of turn.rs (INTRO, CATCH_UP_ASK, ABOUT, FROZEN_WHILE, TICKET_DATA, NOTE_LEAD, SESSION_IS_OPEN) and decide.rs (FROM_THE_PLUGIN) that the fixture compares with, 13 to 0."
 
 [[check]]
 id = "tool-names"
