@@ -7,9 +7,11 @@
 //! The samples in `tests/industry-samples/` are industry's own answers, made
 //! by its tests; Obeya's tests parse every one of them through these types.
 
-use serde::Deserialize;
 use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
+
+use crate::industry::Fail;
 
 /// A field that must be there, null or not: serde would read a missing
 /// `Option` as None, which would take a renamed field for an empty one.
@@ -696,4 +698,175 @@ pub struct Reported {
     pub number: u64,
     pub repo: String,
     pub private: bool,
+}
+
+// ------------------------------------------------- answers at the port
+
+/// Industry's JSON of an answer as it came, for the page and the helper to
+/// be shown. Serialize-only and opaque: Obeya's Rust reads the typed twin
+/// beside it. Its edits are the ones Obeya makes before showing it.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(transparent)]
+pub struct Verbatim(Value);
+
+impl Verbatim {
+    /// The document in `bytes`: industry's JSON, or `{}` when it is not
+    /// JSON, as every answer has been read.
+    pub fn parse(bytes: &[u8]) -> Verbatim {
+        Verbatim(
+            serde_json::from_slice(bytes).unwrap_or_else(|_| Value::Object(Default::default())),
+        )
+    }
+
+    /// The document read as `T`, or None.
+    pub fn read<T: DeserializeOwned>(&self) -> Option<T> {
+        read(&self.0)
+    }
+
+    /// Industry's own sentence in it, when it gave one.
+    pub fn said(&self) -> Option<&str> {
+        self.0["error"].as_str()
+    }
+
+    /// Industry's sentences in a ticket's view, in Obeya's words.
+    pub fn plain_view(&mut self) {
+        crate::plain::view(&mut self.0);
+    }
+
+    /// An answer's `said` and `error`, in Obeya's words.
+    pub fn plain_answer(&mut self) {
+        crate::plain::answer(&mut self.0);
+    }
+
+    /// The JSON, for the readers that still read it by key. The written
+    /// floor of `untyped-signatures` (`docs/plans/2026-11-21-o4-o5-ports.md`,
+    /// "The readers of `Verbatim::as_json`"), until steps O6 and O8.
+    pub fn as_json(&self) -> &Value {
+        &self.0
+    }
+
+    /// A close's answer (D15) as [`closed`] reads it: industry's sentence,
+    /// and the view without it.
+    pub(crate) fn closed(&self) -> Option<(Option<String>, Verbatim)> {
+        closed(&self.0).map(|(said, view)| (said, Verbatim(view)))
+    }
+}
+
+/// An answer read as `T`, with industry's document as it came.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Answered<T> {
+    pub read: T,
+    pub doc: Verbatim,
+}
+
+/// `GET ticket/<n>`: the view when it reads as `View`, and the document
+/// whole either way. Four readers use an answer that does not read as a
+/// view today (owner's call 1); `read` is the strict form every other
+/// caller takes.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Ticket {
+    pub view: Option<View>,
+    pub doc: Verbatim,
+}
+
+impl Ticket {
+    /// The view, or `Fail::Unreadable` when the answer does not read as one.
+    pub fn read(self) -> Result<Answered<View>, Fail> {
+        match self.view {
+            Some(read) => Ok(Answered {
+                read,
+                doc: self.doc,
+            }),
+            None => Err(Fail::Unreadable),
+        }
+    }
+}
+
+/// `GET releases`.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Board {
+    /// The board, or industry's sentence that it is not read yet.
+    Read(Answered<ReleasesAnswer>),
+    /// A factory that plans no releases: its milestones kept by hand, or
+    /// none. The page reads it as an empty plan.
+    NotPlanned,
+}
+
+/// `GET /obeya/who?factory=<f>`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Access {
+    Granted(Standing),
+    /// Obeya is not on for the factory.
+    NotServed,
+    /// The tracker hides the factory from the person.
+    Hidden,
+}
+
+/// A close's answer (D15).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Closed {
+    pub said: Option<String>,
+    /// The view, with `said` taken out of the document.
+    pub view: Answered<View>,
+}
+
+/// A comment's answer.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Comment {
+    Posted(Commented),
+    /// The millwright waits on an answer this comment would be taken as.
+    AskWaits(AskWaits),
+}
+
+/// `GET ticket/<n>/session[?offset=<o>]`, as `decide::session_piece` takes
+/// it. Its checks (a run of 1 to 100 bytes, `next >= offset`, at most
+/// 64 KiB of text, control characters out) stay in the core.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(untagged)]
+pub enum Console {
+    /// `{"run": null}`: nothing has a console.
+    NoRun(NoRun),
+    Piece(Piece),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct NoRun {
+    pub run: (),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct Piece {
+    pub run: String,
+    pub live: bool,
+    pub offset: u64,
+    pub next: u64,
+    pub text: String,
+    /// Missing, or not a whole number, reads as none (then `next`), as
+    /// `decide::session_piece` reads it.
+    #[serde(default, deserialize_with = "lenient_u64")]
+    pub size: Option<u64>,
+}
+
+fn lenient_u64<'de, D>(d: D) -> Result<Option<u64>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    Ok(Value::deserialize(d)?.as_u64())
+}
+
+/// A hint on industry's stream: something changed, read it again. Named
+/// `HintKind` beside `industry::Hint` until that one goes (step O4.9).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum HintKind {
+    Tickets,
+    Queue,
+    Releases,
+    /// The ticket it names, when its data reads.
+    Ticket(Option<u64>),
+    /// The refill, when its data reads.
+    Refill(Option<RefillHint>),
+    SignedOut,
+    /// Any other kind, `chat` among them, passed on and passed over where
+    /// it is read, as today.
+    Other,
 }
