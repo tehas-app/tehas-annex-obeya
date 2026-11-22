@@ -11,6 +11,7 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use crate::asks::Choice;
 use crate::industry::Fail;
 
 /// A field that must be there, null or not: serde would read a missing
@@ -439,8 +440,25 @@ pub struct View {
     pub pending: Option<Pending>,
 }
 
+impl View {
+    /// The press that waits for the factory, with an answer's word read
+    /// back as the label the question shows for it (D26).
+    pub fn waiting(&self) -> Option<crate::decide::Waiting<'_>> {
+        let p = self.pending.as_ref()?;
+        let label = p
+            .choice
+            .as_deref()
+            .and_then(|w| self.question.as_ref()?.label_of(w));
+        Some(crate::decide::Waiting {
+            kind: &p.kind,
+            label,
+            stale: p.stale,
+        })
+    }
+}
+
 /// A press the factory acts on at its next look, kept by industry until it
-/// has (D16): its kind, an answer's choice, who pressed and when, and
+/// has (D16): its kind, an answer's word (D26), who pressed and when, and
 /// whether it has waited long enough to be pressed again.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct Pending {
@@ -458,11 +476,43 @@ pub struct ViewState {
     pub says: String,
 }
 
+/// The question a ticket waits on (D26): each answer it offers, the words
+/// a person sees and the word an answer sends, in the factory's order, and
+/// why none may be sent now, if so.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct Question {
-    pub choices: Vec<String>,
+    pub answers: Vec<Offered>,
     #[serde(deserialize_with = "present")]
     pub why: Option<String>,
+}
+
+/// One answer a question offers: its label, and the word it sends.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct Offered {
+    pub label: String,
+    pub choice: String,
+}
+
+impl Question {
+    /// The answers that may be sent: those whose word Obeya can send. A
+    /// label without such a word is not offered.
+    pub fn offered(&self) -> impl Iterator<Item = (&str, Choice)> {
+        self.answers
+            .iter()
+            .filter_map(|a| Some((a.label.as_str(), Choice::of(&a.choice)?)))
+    }
+
+    /// The word the answer labelled `label` sends, if one is offered.
+    pub fn choice_of(&self, label: &str) -> Option<Choice> {
+        self.offered().find(|(l, _)| *l == label).map(|(_, c)| c)
+    }
+
+    /// The label of the answer that sends `word`, if one is offered.
+    pub fn label_of(&self, word: &str) -> Option<&str> {
+        self.offered()
+            .find(|(_, c)| c.word() == word)
+            .map(|(l, _)| l)
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]

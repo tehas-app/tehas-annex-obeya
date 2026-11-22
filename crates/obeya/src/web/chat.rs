@@ -14,7 +14,7 @@ use serde_json::{Value, json};
 
 use super::{App, Out, Who, error};
 use crate::answers::{Board, ReleasesAnswer, Ticket};
-use crate::asks::{AsCame, ChangeAsk, MoveAsk, Place, Press, PressKind};
+use crate::asks::{AnswerAsk, AsCame, ChangeAsk, MoveAsk, Place, Press, PressKind};
 use crate::decide;
 use crate::industry::{Down, Fail, Hint, On, Why};
 use crate::store::{
@@ -579,24 +579,32 @@ async fn press_sent(
     let Some(press_kind) = PressKind::of(&kind) else {
         return Err(error(StatusCode::BAD_REQUEST, "That is not a press."));
     };
-    // A reply carries the person's words, and only them; any other press
-    // goes as it came (owner's call 2). The answer and the reply stay as
-    // they went before the port until tehas#2782 settles their words.
-    let (press, choice) = if press_kind == PressKind::Reply {
-        let Some(text) = act["text"].as_str().and_then(decide::reply_of) else {
-            return Err(error(
-                StatusCode::BAD_REQUEST,
-                "A reply to the planner is 1 to 4000 characters.",
-            ));
-        };
-        let reply = json!({"kind": "reply", "text": text});
-        (AsCame::of(&reply), None)
-    } else {
-        (AsCame::of(act), act["choice"].as_str().map(str::to_owned))
+    // A reply carries the person's words, and only them, as it went before
+    // the port; an answer goes by its word, read below (D26); any other
+    // press goes as it came (owner's call 2).
+    let choice = match press_kind {
+        PressKind::Answer => act["choice"].as_str().map(str::to_owned),
+        _ => None,
     };
-    let press = Press::AsCame {
-        kind: press_kind,
-        act: press,
+    let press = match press_kind {
+        PressKind::Reply => {
+            let Some(text) = act["text"].as_str().and_then(decide::reply_of) else {
+                return Err(error(
+                    StatusCode::BAD_REQUEST,
+                    "A reply to the planner is 1 to 4000 characters.",
+                ));
+            };
+            let reply = json!({"kind": "reply", "text": text});
+            Some(Press::AsCame {
+                kind: press_kind,
+                act: AsCame::of(&reply),
+            })
+        }
+        PressKind::Answer => None,
+        _ => Some(Press::AsCame {
+            kind: press_kind,
+            act: AsCame::of(act),
+        }),
     };
     if let Some(t) = app.ticket(factory, n)
         && t.frozen
@@ -610,6 +618,11 @@ async fn press_sent(
             ),
         ));
     }
+    let press = match press {
+        Some(p) => p,
+        None => answer_press(app, who, factory, n, choice.as_deref()).await?,
+    };
+    let answering = matches!(press, Press::Answer(_));
     let task = {
         let app = Arc::clone(app);
         let (session, factory) = (who.industry.clone(), factory.to_owned());
@@ -626,7 +639,10 @@ async fn press_sent(
     let answer = task
         .await
         .map_err(|_| error(StatusCode::BAD_GATEWAY, super::DOWN))?
-        .map_err(|f| press_refused(app, who, f))?;
+        .map_err(|f| match f {
+            f if answering => answer_refused(app, who, factory, n, f),
+            f => press_refused(app, who, f),
+        })?;
     let said = match (kind.as_str(), choice.as_deref()) {
         ("answer", Some(c)) => format!("@{} answered {c} on #{n}", who.login),
         ("reply", _) => format!("@{} replied to the planner on #{n}", who.login),
@@ -639,8 +655,8 @@ async fn press_sent(
     // The press waits for the factory's next look: said once, quietly (D16).
     let waits = answer
         .read
-        .pending
-        .filter(|p| !p.stale && decide::same_press(p, &kind, choice.as_deref()))
+        .waiting()
+        .filter(|w| !w.stale && decide::same_press(w, &kind, choice.as_deref()))
         .map(|_| decide::pending_said(&kind, choice.as_deref()));
     let data = LineData {
         pressed: Some(Pressed {
@@ -653,6 +669,74 @@ async fn press_sent(
     };
     pressed(app, who, factory, n, (&said, data, waits), here);
     Ok((said, with_stage(app, factory, n, answer.doc.as_json())))
+}
+
+/// What an answer's label is refused with when the question does not
+/// offer it now.
+const NOT_OFFERED: &str = "That answer is not one the question offers now.";
+/// What an answer industry would not take as a press is refused with.
+const NOT_SENT: &str = "That answer could not be sent.";
+/// What an answer says when the factory did not say in time whether it
+/// has it, or the connection was lost after it went out (D26).
+pub(crate) const MAY_BE_SENT: &str = "The factory did not say in time whether it has the answer. The ticket shows it on its next look.";
+
+/// The answer labelled `label` on ticket `n`, as the page and the helper's
+/// offers show it, sent as the word the question offers for that label,
+/// read now (D26). A label the question does not offer now is refused.
+async fn answer_press(
+    app: &App,
+    who: &Who,
+    factory: &str,
+    n: u64,
+    label: Option<&str>,
+) -> Result<Press, Response<Out>> {
+    let on = On {
+        session: &who.industry,
+        factory,
+    };
+    let view = match app.industry.ticket(on, n).await.and_then(Ticket::read) {
+        Ok(v) => v.read,
+        Err(Fail::Down(d)) => return Err(app.down(who, d)),
+        Err(Fail::Refused(r)) if r.why == Why::Missing => {
+            return Err(error(
+                StatusCode::NOT_FOUND,
+                "There is no such open ticket here.",
+            ));
+        }
+        Err(_) => return Err(error(StatusCode::BAD_GATEWAY, super::DOWN)),
+    };
+    let choice = label.and_then(|l| view.question.as_ref()?.choice_of(l));
+    let Some(choice) = choice else {
+        return Err(error(StatusCode::CONFLICT, NOT_OFFERED));
+    };
+    Ok(Press::Answer(AnswerAsk {
+        choice,
+        by: who.login.clone(),
+    }))
+}
+
+/// Industry's no to an answer. A 400 is Obeya's to say. When the factory
+/// did not say in time, or the connection was lost after the answer went
+/// out, it may be recorded: no note and no waiting line, the ticket's pages
+/// read it again, and nothing says to try again.
+fn answer_refused(app: &App, who: &Who, factory: &str, n: u64, f: Fail) -> Response<Out> {
+    match f {
+        Fail::Down(Down::Unheard) => may_be_sent(app, factory, n),
+        Fail::Refused(r) if r.why == Why::Late => may_be_sent(app, factory, n),
+        Fail::Refused(r) if r.why == Why::Invalid => error(StatusCode::CONFLICT, NOT_SENT),
+        f => press_refused(app, who, f),
+    }
+}
+
+fn may_be_sent(app: &App, factory: &str, n: u64) -> Response<Out> {
+    ticket_changed(app, factory, n);
+    error(StatusCode::GATEWAY_TIMEOUT, MAY_BE_SENT)
+}
+
+/// Tells the factory's pages that ticket `n` may have changed.
+fn ticket_changed(app: &App, factory: &str, n: u64) {
+    app.hub
+        .to_factory(factory, json!({"kind": "ticket", "n": n}));
 }
 
 /// A person's close of ticket `n` (D15), from the page's own dialog only,
@@ -746,8 +830,7 @@ fn pressed(
             }
         }
     }
-    app.hub
-        .to_factory(factory, json!({"kind": "ticket", "n": n}));
+    ticket_changed(app, factory, n);
     let refresh = {
         let app = Arc::clone(app);
         let (session, factory) = (who.industry.clone(), factory.to_owned());
@@ -1519,7 +1602,7 @@ pub(super) async fn upstream(app: &Arc<App>, factory: &str, login: &str) {
             // The person may no longer read the factory: nothing more of it
             // is passed on, and their pages find out on their next read.
             Err(Down::NotReader) => return,
-            Err(Down::Unreachable) => {
+            Err(Down::Unreachable | Down::Unheard) => {
                 tokio::time::sleep(backoff).await;
                 backoff = (backoff * 2).min(Duration::from_secs(30));
             }

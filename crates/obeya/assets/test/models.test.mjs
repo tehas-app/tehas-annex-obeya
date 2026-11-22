@@ -375,7 +375,7 @@ test("commands: built in, one's own and shared, with where they come from", () =
 
 test("ticket: a part frozen only by its epic keeps industry's presses and its moves, but not hold or release", () => {
   const actions = ["start", "retry", "plan", "refine", "hold", "release", "top"].map((kind) => ({ kind, enabled: true }));
-  const view = { issue: 425, title: "Part", text: "", stage: "queue", frozen: true, actions, question: { choices: ["Yes"], why: null }, logbook: [] };
+  const view = { issue: 425, title: "Part", text: "", stage: "queue", frozen: true, actions, question: { answers: [{ label: "Yes", choice: "option:1" }], why: null }, logbook: [] };
   const m = presses(state({ view, cur: { cid: "c1", n: 425, chat: C("c1", "Part", "ticket", 425), lines: [], missing: false, loading: false, found: null } }));
   assert.equal(m.frozen, "epic");
   assert.deepEqual(Object.fromEntries(m.actions.map((a) => [a.kind, a.enabled])), { start: true, retry: true, plan: true, refine: true, hold: false, release: false, top: true });

@@ -1593,8 +1593,9 @@ const FIRST_SIGN_IN = new URLSearchParams(location.search).get("sample") === "fi
 // press, is not offered; a link in its answer is shown as the text written.
 const SHAPED = new URLSearchParams(location.search).get("sample") === "plugin" ? "Shaped with Spec interview" : "";
 // The samples of a drafted blueprint whose question waits (?sample=blueprint,
-// D16): #443's blueprint session is open, with tehas's two boxes. An answer
-// ticks its box and posts nothing; Reply to the planner posts the person's
+// D16, D26): #443's blueprint session is open, with tehas's two answers. An
+// answer is sent by its word and posts nothing, and the other answer stays
+// on and replaces it while it waits; Reply to the planner posts the person's
 // words, and the factory starts a turn on it a little later. A press waits
 // as pending until the factory acts, and is not made again meanwhile.
 // ?sample=blueprint-stale also has a reply sent long ago, not acted on yet.
@@ -1603,13 +1604,13 @@ const BP_N = 443, UPDATE_ISSUE = "Update this issue", END_SESSION = "End this pl
 const SENT = "Sent, waiting for the factory", SENT_ALREADY = "That is sent already. The factory acts on it at its next look.";
 const OWN_TURN = "Your answer started a new turn of the blueprint; it ends when that turn ends.";
 const BP = BP_SAMPLE === "blueprint" || BP_SAMPLE === "blueprint-stale"
-  ? { ticked: null, replies: BP_SAMPLE === "blueprint-stale" ? ["Show nothing for the factory."] : [], pending: BP_SAMPLE === "blueprint-stale" ? { kind: "reply", choice: null, stale: true } : null, own: false }
+  ? { replies: BP_SAMPLE === "blueprint-stale" ? ["Show nothing for the factory."] : [], pending: BP_SAMPLE === "blueprint-stale" ? { kind: "reply", choice: null, stale: true } : null, own: false }
   : null;
 if (BP) TICKETS[BP_N][1] = "ask";
-// The question's comment, as tehas writes it (fixture::bp_question).
-function bpQuestion(ticked) {
-  const b = (c) => (ticked === c ? "x" : " ");
-  return "Blueprint, turn 1: show who opened each ticket.\n\n1. Show the login of the person who opened the ticket under its title.\n2. Link the login to that person's page on the tracker.\n\nOpen point: should a ticket the factory opened itself show the factory's name, or nothing?\n\n- [" + b(UPDATE_ISSUE) + "] " + UPDATE_ISSUE + "\n- [" + b(END_SESSION) + "] " + END_SESSION + "\n\nTick one box, or reply in a comment.";
+// The question's comment, as tehas writes it (fixture::bp_question), its
+// answers as plain text (D26).
+function bpQuestion() {
+  return "Blueprint, turn 1: show who opened each ticket.\n\n1. Show the login of the person who opened the ticket under its title.\n2. Link the login to that person's page on the tracker.\n\nOpen point: should a ticket the factory opened itself show the factory's name, or nothing?\n\n- " + UPDATE_ISSUE + "\n- " + END_SESSION + "\n\nAnswer with one of these, or reply in a comment.";
 }
 const bpOpen = (n) => !!BP && n === BP_N && TICKETS[n][1] === "ask";
 const sentWhat = (p) => (p.kind === "answer" ? "the answer \u201c" + p.choice + "\u201d" : "your reply to the planner");
@@ -1618,14 +1619,14 @@ const staleSaid = (p) => "The factory has not acted on " + sentWhat(p) + " yet. 
 const waits = (kind, choice) => !!BP && !!BP.pending && !BP.pending.stale && BP.pending.kind === kind && (kind !== "answer" || BP.pending.choice === choice);
 const sessionText = (n) => "#" + n + "'s blueprint session is open, and the planner does not read the ticket's text again until it ends, so a change to the text reaches only a later refine or build. " + REPLY + " sends it your words instead.";
 // A press on #443's question, as industry makes it: refused while the same
-// press waits; an answer ticks its box, a reply posts the words. The chat
-// notes it, and says once, quietly, that it waits for the factory.
+// press waits; an answer is sent by its word and replaces another that
+// waits (D26), a reply posts the words. The chat notes it, and says once,
+// quietly, that it waits for the factory.
 function bpPress(kind, choiceOrText, c) {
   const n = BP_N;
   if (waits(kind, kind === "answer" ? choiceOrText : null)) { toast(SENT_ALREADY); return false; }
   if (kind === "answer") {
-    if (BP.ticked) { toast("The question is answered already."); return false; }
-    BP.ticked = choiceOrText; BP.pending = { kind, choice: choiceOrText, stale: false };
+    BP.pending = { kind, choice: choiceOrText, stale: false };
     note(AT + " answered " + choiceOrText + " on #" + n, c);
   } else {
     BP.replies.push(choiceOrText); BP.pending = { kind, choice: null, stale: false };
@@ -2457,11 +2458,9 @@ function ticketActions(n, c, row, inSheet) {
   if (!LABELS_ONLY) {
     if (st !== "ship" && HELD.has(n)) press("Lift the hold", () => { HELD.delete(n); done("Release"); });
     if (st === "ask" && BP && n === BP_N) {
-      // The question's unticked boxes, and the one ticked while it waits for
-      // the factory, which reads SENT and is off until the factory acts.
-      const boxes = BP.ticked ? [] : [UPDATE_ISSUE, END_SESSION];
-      if (BP.pending && BP.pending.kind === "answer" && !boxes.includes(BP.pending.choice)) boxes.push(BP.pending.choice);
-      for (const q of boxes) {
+      // The question's answers (D26): the one that waits for the factory reads
+      // SENT and is off until the factory acts; the other stays on.
+      for (const q of [UPDATE_ISSUE, END_SESSION]) {
         const b = press(waits("answer", q) ? SENT : q, () => bpPress("answer", q, c), true);
         b.disabled = waits("answer", q);
       }
@@ -3063,7 +3062,7 @@ function ticketOf(c) {
     const subNums = c.ticket && c.ticket.subNums && c.ticket.subNums.length ? c.ticket.subNums : null;
     return { kind: ["Ticket", "obeya-k-ticket"], n, title, filed: true, state: known ? known[1] : null, parts: subNums, partsLabel: "Sub-tickets",
       text: withAgreed(n, EDITED[n] ? linesHtml(EDITED[n]) : BODIES[n] || (c.ticket ? draftText(c.ticket) : "<h4>What</h4><p>" + title + ".</p><h4>Done when</h4><p>It works the way it is described here.</p>")),
-      comments: (BP && n === BP_N ? [["tehas", "factory", 2, bpQuestion(BP.ticked)], ...BP.replies.map((r) => [LOGIN, "", 0, r])]
+      comments: (BP && n === BP_N ? [["tehas", "factory", 2, bpQuestion()], ...BP.replies.map((r) => [LOGIN, "", 0, r])]
         : COMMENTS[n] || (c.topic ? [] : [["tehas", "factory", Math.max(1, c.at - 1), "Filed. It waits for a plan."]])).concat(closingNote(n)),
       by: c.topic ? (n % 2 ? "bea" : "alice") : LOGIN, at: c.topic ? age(n) + 40 : c.at };
   }
@@ -5035,7 +5034,6 @@ $("obeya-compose").addEventListener("submit", (e) => {
       // ticket, it is filed by its answer, never said to be missing (D16).
       const answer = (q, said) => {
         if (waits("answer", q)) return bot("<p>" + pendingSaid(BP.pending) + "</p>", c);
-        if (BP.ticked) return bot("<p>The question is answered already.</p>", c);
         bot("<p>" + said + "</p>", c);
         choices([[q, () => { bpPress("answer", q, c); drawPresses(); }], ["Not now", (l) => { me(l, c); think((c) => bot("<p>It stays as it is.</p>", c)); }]], true, c);
       };

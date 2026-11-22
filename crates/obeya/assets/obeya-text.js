@@ -211,17 +211,20 @@ const FROZEN_OFF = ["hold", "release"];
 /** What a press the factory has not acted on yet reads on its own button (D16). */
 export const SENT = "Sent, waiting for the factory";
 
-/** What a press names when it says what was sent. @param {string} kind @param {string | null} [choice] */
-const sentWhat = (kind, choice) => (kind === "answer" && choice ? "the answer “" + choice + "”" : kind === "reply" ? "your reply to the planner" : PRESS[kind] || "the press");
+/** An answer's word Obeya can send, as Choice::of reads it. @param {unknown} w */
+const sendable = (w) => w === "update" || w === "end" || /^option:[1-9]\d{0,9}$/.test(String(w)) && +String(w).slice(7) < 2 ** 32;
+
+/** What a press names when it says what was sent. @param {string} kind @param {string | null} [label] */
+const sentWhat = (kind, label) => (kind === "answer" ? (label ? "the answer “" + label + "”" : "your answer") : kind === "reply" ? "your reply to the planner" : PRESS[kind] || "the press");
 
 /**
  * A ticket's presses from industry's view of it, under the chat's box and in
  * its view alike: industry's own, by its enabled flag, with a hold and its
- * lifting off while frozen; the question's boxes; and the press the factory
- * has not acted on yet (D16), which reads SENT on its own button and is off
- * until the factory acts. Its box is kept when a tick took it out of the
- * question. A stale one is on again, and says plainly the factory has not
- * acted on it yet.
+ * lifting off while frozen; the question's answers by label, each with its
+ * word (D26); and the press the factory has not acted on yet (D16), which
+ * reads SENT on its own button and is off until the factory acts. An answer
+ * waits by its word; the others stay on. A stale one is on again, and says
+ * plainly the factory has not acted on it yet.
  * @param {any} v the view @param {number} n @param {boolean} frozen @param {Record<string, boolean>} busy
  */
 export function ticketPresses(v, n, frozen, busy) {
@@ -233,12 +236,12 @@ export function ticketPresses(v, n, frozen, busy) {
       enabled: !sent && a.enabled !== false && !(frozen && FROZEN_OFF.includes(a.kind)), why: sent ? null : a.why || null, busy: !!busy["act:" + n + ":" + a.kind],
       reasons: a.kind === "close" ? closeReasons(a) : null };
   });
-  /** @type {string[]} */
-  const boxes = v.question && v.question.choices ? v.question.choices.slice() : [];
-  if (p && p.kind === "answer" && p.choice && !boxes.includes(p.choice)) boxes.push(p.choice);
-  const question = v.question || boxes.length ? boxes.map((q) => {
-    const sent = waits && p.kind === "answer" && p.choice === q;
-    return { label: sent ? SENT : q, choice: q, sent, busy: !!busy["act:" + n + ":answer:" + q], why: sent ? null : (v.question && v.question.why) || null };
+  /** @type {{ label: string, choice: string }[]} */
+  const answers = ((v.question && v.question.answers) || []).filter((/** @type {{ label: string, choice: string }} */ a) => a && typeof a.label === "string" && sendable(a.choice));
+  const w = p && p.kind === "answer" && answers.find((a) => a.choice === p.choice), label = w ? w.label : null;
+  const question = v.question ? answers.map((a) => {
+    const sent = waits && label === a.label;
+    return { label: sent ? SENT : a.label, choice: a.label, sent, busy: !!busy["act:" + n + ":answer:" + a.label], why: sent ? null : v.question.why || null };
   }) : null;
-  return { actions, question, stale: p && p.stale ? "The factory has not acted on " + sentWhat(p.kind, p.choice) + " yet. It can be sent again." : null };
+  return { actions, question, stale: p && p.stale ? "The factory has not acted on " + sentWhat(p.kind, label) + " yet. It can be sent again." : null };
 }

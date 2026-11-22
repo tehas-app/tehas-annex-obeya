@@ -847,10 +847,12 @@ impl App {
         };
         let read = match self.industry.access(on).await {
             Ok(Access::Granted(read)) => read,
-            Err(Fail::Refused(r)) if r.why == Why::Failed => {
+            Err(Fail::Refused(r)) if matches!(r.why, Why::Failed | Why::Late) => {
                 return self.last_standing(who, factory);
             }
-            Err(Fail::Down(Down::Unreachable)) => return self.last_standing(who, factory),
+            Err(Fail::Down(Down::Unreachable | Down::Unheard)) => {
+                return self.last_standing(who, factory);
+            }
             Err(Fail::Down(d)) => return Err(self.down(who, d)),
             Ok(Access::NotServed) => return Err(error(StatusCode::NOT_FOUND, NO_OBEYA)),
             // The tracker would not let the person see the repository: they
@@ -889,7 +891,7 @@ impl App {
                 self.sessions.end_industry(&who.industry);
                 sign_in()
             }
-            Down::Unreachable => error(StatusCode::BAD_GATEWAY, DOWN),
+            Down::Unreachable | Down::Unheard => error(StatusCode::BAD_GATEWAY, DOWN),
             Down::NotReader => error(StatusCode::FORBIDDEN, NO_READ),
         }
     }

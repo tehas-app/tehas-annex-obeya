@@ -8,6 +8,7 @@
 
 use std::collections::BTreeSet;
 
+use serde::Serialize;
 use serde_json::{Value, json};
 
 use crate::decide::{self, Stage, Ticket};
@@ -515,11 +516,12 @@ async fn read_ticket(ctx: &Ctx<'_>, args: &Args) -> Value {
                         .collect()
                 })
                 .unwrap_or_default();
+            let q = crate::answers::read::<crate::answers::Question>(&v["question"]);
             read(json!({"ticket": {
                 "number": n, "title": v["title"], "says": v["state"]["says"], "kind": v["state"]["kind"],
                 "stage": decide::stage(v["state"]["kind"].as_str().unwrap_or("")),
                 "text": v["text"], "comments": comments, "actions": v["actions"],
-                "question": v["question"], "millwright": v["millwright"], "waits": v["waits"],
+                "question": q.as_ref().map(Asked::of), "millwright": v["millwright"], "waits": v["waits"],
                 "pending": pending_json(v), "blueprint": blueprint_json(v),
             }}))
         }
@@ -576,31 +578,54 @@ fn read_chat(ctx: &Ctx<'_>, args: &Args) -> Value {
 }
 
 /// The press the factory has not acted on yet, for the helper: what it is,
-/// and what to say of it (D16). Null when none waits.
+/// and what to say of it (D16). An answer is named by its label (D26).
+/// Null when none waits.
 pub fn pending_json(view: &Value) -> Value {
-    let Some(p) = crate::answers::read::<crate::answers::View>(view).and_then(|v| v.pending) else {
+    let Some(v) = crate::answers::read::<crate::answers::View>(view) else {
         return Value::Null;
     };
-    let say = if p.stale {
-        decide::stale_said(&p.kind, p.choice.as_deref())
-    } else {
-        decide::pending_said(&p.kind, p.choice.as_deref())
+    let Some(w) = v.waiting() else {
+        return Value::Null;
     };
-    json!({"kind": p.kind, "choice": p.choice, "stale": p.stale, "say": say,
-           "rule": if p.stale { "it may be offered again" } else { "never offer this press again while it waits" }})
+    let say = if w.stale {
+        decide::stale_said(w.kind, w.label)
+    } else {
+        decide::pending_said(w.kind, w.label)
+    };
+    json!({"kind": w.kind, "choice": w.label, "stale": w.stale, "say": say,
+           "rule": if w.stale { "it may be offered again" } else { "never offer this press again while it waits" }})
+}
+
+/// The question a ticket waits on, for the helper: the labels of the
+/// answers it offers, which an answer is offered by, and why none may be
+/// sent now, if so (D26).
+#[derive(Serialize)]
+pub struct Asked<'a> {
+    choices: Vec<&'a str>,
+    why: Option<&'a str>,
+}
+
+impl<'a> Asked<'a> {
+    pub fn of(q: &'a crate::answers::Question) -> Asked<'a> {
+        Asked {
+            choices: q.offered().map(|(l, _)| l).collect(),
+            why: q.why.as_deref(),
+        }
+    }
 }
 
 /// The blueprint a planning question offers to make the ticket's text, for
 /// the helper: the factory's newest question on the ticket, which holds the
-/// drafted blueprint, when its choices include "Update this issue". Null
-/// otherwise.
+/// drafted blueprint, when it offers the answer that updates the issue.
+/// Null otherwise.
 pub fn blueprint_json(view: &Value) -> Value {
-    let offers = view["question"]["choices"]
-        .as_array()
-        .is_some_and(|c| c.iter().any(|x| x == decide::UPDATE_ISSUE));
-    if !offers {
+    let q = crate::answers::read::<crate::answers::Question>(&view["question"]);
+    let Some(update) = q
+        .as_ref()
+        .and_then(|q| q.label_of(&crate::asks::Choice::Update.word()))
+    else {
         return Value::Null;
-    }
+    };
     let draft = view["logbook"].as_array().and_then(|l| {
         l.iter()
             .rev()
@@ -608,7 +633,7 @@ pub fn blueprint_json(view: &Value) -> Value {
             .or_else(|| l.iter().rev().find(|e| e["kind"] != json!("opened")))
     });
     json!({"drafted": draft.map(|e| e["text"].clone()),
-           "about": format!("The drafted blueprint is the factory's newest comment. The answer \"{}\" makes it the ticket's text.", decide::UPDATE_ISSUE)})
+           "about": format!("The drafted blueprint is the factory's newest comment. The answer \"{update}\" makes it the ticket's text.")})
 }
 
 /// What the person wrote in this chat, for a reply to the planner.
@@ -709,22 +734,20 @@ async fn propose_press(ctx: &Ctx<'_>, left: &mut Left, args: &Args) -> Value {
         return refused("no question of the planner waits for a reply");
     }
     // A press the factory has not acted on yet is not offered again (D16).
-    let pending = got
-        .as_ref()
-        .and_then(|t| t.view.as_ref())
-        .and_then(|v| v.pending.clone());
-    if decide::waits_already(pending.as_ref(), kind, choice.filter(|_| kind == "answer")) {
+    let read = got.as_ref().and_then(|t| t.view.as_ref());
+    let waiting = read.and_then(|v| v.waiting());
+    if decide::waits_already(waiting.as_ref(), kind, choice.filter(|_| kind == "answer")) {
         let what = decide::pending_said(kind, choice.filter(|_| kind == "answer"));
         return json!({"error": format!("{} {what}", decide::SENT_ALREADY),
                       "say": what, "next": "say it is sent and waits for the factory; offer nothing for it"});
     }
-    // An answer posts the question's own words, never the helper's: one of
-    // its choices word for word, read now, or none.
+    // An answer is one the question offers, by its label word for word,
+    // read now, never the helper's own words (D26).
     if kind == "answer" {
         let asked = view
             .as_ref()
             .and_then(|v| crate::answers::read::<crate::answers::Question>(&v["question"]));
-        if !asked.is_some_and(|q| choice.is_some_and(|c| q.choices.iter().any(|x| x == c))) {
+        if !asked.is_some_and(|q| choice.is_some_and(|c| q.choice_of(c).is_some())) {
             return refused("give one of the question's choices word for word");
         }
     }
