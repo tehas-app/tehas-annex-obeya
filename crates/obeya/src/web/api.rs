@@ -14,9 +14,9 @@ use tokio::sync::mpsc;
 
 use super::chat;
 use super::{App, Out, Who, error, json_reply, ok, sign_in};
-use crate::answers::{self, AskWaits};
+use crate::answers::{self, AskWaits, Ticket};
 use crate::decide;
-use crate::industry::{self, Down, Fail, Why};
+use crate::industry::{self, Down, Fail, On, Why};
 use crate::live::ChannelBody;
 use crate::plain;
 use crate::store::{Chat, ChatKind, Claim, Command, File, Filed, LineData, Speaker, Stale};
@@ -683,37 +683,38 @@ async fn ticket_chat(app: &Arc<App>, who: &Who, f: &str, n: u64) -> R {
 /// reachable, never a guess.
 async fn session_log(app: &Arc<App>, who: &Who, f: &str, n: u64, q: Option<&str>) -> R {
     let offset = super::query(q, "offset").and_then(|o| o.parse::<u64>().ok());
-    let rest = match offset {
-        Some(o) => format!("ticket/{n}/session?offset={o}"),
-        None => format!("ticket/{n}/session"),
+    let on = On {
+        session: &who.industry,
+        factory: f,
     };
-    match industry::get(&*app.industry, &who.industry, f, &rest).await {
-        Ok(a) if a.ok() => match decide::session_piece(&a.body) {
+    match app.industry.console(on, n, offset).await {
+        Ok(c) => match decide::session_piece(&c) {
             Some(p) => ok(&p),
             None => error(StatusCode::BAD_GATEWAY, super::DOWN),
         },
-        Ok(a) if a.status == 404 => {
+        Err(Fail::Refused(r)) if r.why == Why::Missing => {
             error(StatusCode::NOT_FOUND, "There is no such open ticket here.")
         }
-        Ok(_) => error(StatusCode::BAD_GATEWAY, super::DOWN),
-        Err(d) => app.down(who, d),
+        Err(Fail::Down(d)) => app.down(who, d),
+        Err(Fail::Unreadable | Fail::Refused(_)) => error(StatusCode::BAD_GATEWAY, super::DOWN),
     }
 }
 
 async fn view(app: &Arc<App>, who: &Who, f: &str, n: u64) -> R {
-    match industry::get(&*app.industry, &who.industry, f, &format!("ticket/{n}")).await {
-        Ok(a) if a.ok() && answers::read::<answers::View>(&a.body).is_none() => {
-            error(StatusCode::BAD_GATEWAY, super::DOWN)
+    let on = On {
+        session: &who.industry,
+        factory: f,
+    };
+    match app.industry.ticket(on, n).await.and_then(Ticket::read) {
+        Ok(a) => {
+            chat::tell_millwright(app, &who.login, f, n, a.doc.as_json());
+            ok(&chat::with_stage(app, f, n, a.doc.as_json()))
         }
-        Ok(a) if a.ok() => {
-            chat::tell_millwright(app, &who.login, f, n, &a.body);
-            ok(&chat::with_stage(app, f, n, &a.body))
-        }
-        Ok(a) if a.status == 404 => {
+        Err(Fail::Refused(r)) if r.why == Why::Missing => {
             error(StatusCode::NOT_FOUND, "There is no such open ticket here.")
         }
-        Ok(_) => error(StatusCode::BAD_GATEWAY, super::DOWN),
-        Err(d) => app.down(who, d),
+        Err(Fail::Down(d)) => app.down(who, d),
+        Err(Fail::Unreadable | Fail::Refused(_)) => error(StatusCode::BAD_GATEWAY, super::DOWN),
     }
 }
 
@@ -1325,27 +1326,23 @@ type Kept = (Chat, Vec<crate::store::Line>, Vec<crate::store::Record>);
 /// only the viewer's store is opened. A flow that cannot be read is said
 /// so, never filled in.
 async fn debug_output(app: &Arc<App>, who: &Who, f: &str, n: u64) -> R {
-    let path = format!("ticket/{n}/debug");
-    let (flow, can) = tokio::join!(
-        industry::get(&*app.industry, &who.industry, f, &path),
-        industry::get(&*app.industry, &who.industry, f, "report"),
-    );
+    let on = On {
+        session: &who.industry,
+        factory: f,
+    };
+    let (flow, can) = tokio::join!(app.industry.flow(on, n), app.industry.may_report(on));
     let flow = match flow {
-        Ok(a) if a.ok() => match answers::read::<answers::Flow>(&a.body) {
-            Some(flow) if flow.issue == n => flow,
-            _ => return error(StatusCode::BAD_GATEWAY, super::DOWN),
-        },
-        Ok(a) if a.status == 404 => {
+        Ok(flow) if flow.issue == n => flow,
+        Err(Fail::Refused(r)) if r.why == Why::Missing => {
             return error(StatusCode::NOT_FOUND, "There is no such ticket here.");
         }
-        Ok(_) => return error(StatusCode::BAD_GATEWAY, super::DOWN),
-        Err(d) => return app.down(who, d),
+        Err(Fail::Down(d)) => return app.down(who, d),
+        Ok(_) | Err(Fail::Unreadable | Fail::Refused(_)) => {
+            return error(StatusCode::BAD_GATEWAY, super::DOWN);
+        }
     };
     // What cannot be asked is no: filing then does not show.
-    let report = match can {
-        Ok(a) if a.ok() => answers::read::<answers::ReportCan>(&a.body).filter(|r| r.can),
-        _ => None,
-    };
+    let report = can.ok().filter(|r| r.can);
     let Ok(p) = app.stores.person(&who.login) else {
         return store_failed();
     };

@@ -13,8 +13,9 @@ use hyper::{Response, StatusCode};
 use serde_json::{Value, json};
 
 use super::{App, Out, Who, error};
+use crate::answers::{Board, ReleasesAnswer, Ticket};
 use crate::decide;
-use crate::industry::{Down, Hint};
+use crate::industry::{Down, Fail, Hint, On};
 use crate::store::{
     Act, Action, ChatKind, Choice, Choices, EditState, Internal, Line, LineData, Person, Pressed,
     Queued, Speaker, Status,
@@ -384,10 +385,17 @@ async fn status(app: &Arc<App>, login: &str, factory: &str) -> String {
     let Some(session) = app.session_of(login) else {
         return unread;
     };
-    let Ok(a) = crate::industry::get(&*app.industry, &session, factory, "releases").await else {
-        return unread;
+    let on = On {
+        session: &session,
+        factory,
     };
-    let Some(crate::answers::ReleasesAnswer::Board(r)) = crate::answers::read(&a.body) else {
+    // A board is read from any answer of industry's, whatever its status.
+    let board = match app.industry.releases(on).await {
+        Ok(Board::Read(a)) => Some(a.read),
+        Err(Fail::Refused(r)) => r.reads_as::<ReleasesAnswer>(),
+        Ok(Board::NotPlanned) | Err(_) => None,
+    };
+    let Some(ReleasesAnswer::Board(r)) = board else {
         return unread;
     };
     let Some(slot) = r.slots.iter().find(|x| x.slot == "next") else {
@@ -462,14 +470,10 @@ pub(super) async fn millwright_round(app: &Arc<App>, factory: &str, session: &st
     if watching.is_empty() {
         return;
     }
-    let Ok(a) =
-        crate::industry::get(&*app.industry, session, factory, &format!("ticket/{n}")).await
-    else {
+    let on = On { session, factory };
+    let Ok(a) = app.industry.ticket(on, n).await.and_then(Ticket::read) else {
         return;
     };
-    if !a.ok() || crate::answers::read::<crate::answers::View>(&a.body).is_none() {
-        return;
-    }
     let mut seen = BTreeSet::new();
     for (key, cid) in watching {
         if !seen.insert((key.clone(), cid.clone())) {
@@ -484,7 +488,14 @@ pub(super) async fn millwright_round(app: &Arc<App>, factory: &str, session: &st
             .ok()
             .and_then(|p| p.chat(factory, &cid).ok().flatten())
             .is_some_and(|c| c.kind == ChatKind::Ticket && c.ticket == Some(n));
-        tell_millwright_in(app, &login, factory, &cid, (!direct).then_some(n), &a.body);
+        tell_millwright_in(
+            app,
+            &login,
+            factory,
+            &cid,
+            (!direct).then_some(n),
+            a.doc.as_json(),
+        );
     }
 }
 

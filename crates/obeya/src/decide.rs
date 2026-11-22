@@ -10,6 +10,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+use crate::answers::Console;
 use crate::related;
 
 // ---------------------------------------------------------------- stages
@@ -219,10 +220,9 @@ pub struct Places {
 }
 
 impl Places {
-    /// The places in industry's R1 answer; none when it is unreadable or
-    /// not made yet.
-    pub fn from_releases(answer: &Value) -> Places {
-        let Some(crate::answers::ReleasesAnswer::Board(r)) = crate::answers::read(answer) else {
+    /// The places in industry's R1 answer; none when it is not made yet.
+    pub fn from_releases(answer: &crate::answers::ReleasesAnswer) -> Places {
+        let crate::answers::ReleasesAnswer::Board(r) = answer else {
             return Places::default();
         };
         let mut out = Places::default();
@@ -261,17 +261,17 @@ impl Places {
 
 /// Obeya's tickets from industry's N3 answer, and when industry read them,
 /// with each one's release from `places` (R1). An answer that is not N3's
-/// shape is unreadable as a whole, never read in part.
+/// shape does not read as `Tickets`, so it is unreadable as a whole, never
+/// read in part.
 pub fn tickets_from(
-    answer: &Value,
+    read: &crate::answers::Tickets,
     places: &Places,
-) -> Result<(Vec<Ticket>, Option<String>), String> {
-    let read: crate::answers::Tickets =
-        crate::answers::read(answer).ok_or("the answer is not industry's list of tickets")?;
+) -> (Vec<Ticket>, Option<String>) {
     let mut out: Vec<Ticket> = read
         .tickets
-        .into_iter()
+        .iter()
         .filter(|r| r.issue > 0)
+        .cloned()
         .map(|r| Ticket {
             n: r.issue,
             stage: stage(&r.state.kind),
@@ -295,7 +295,7 @@ pub fn tickets_from(
         })
         .collect();
     mark_frozen(&mut out);
-    Ok((out, read.generated_at))
+    (out, read.generated_at.clone())
 }
 
 /// Frozen (A13): a ticket being planned or built, and every ticket of its
@@ -2150,21 +2150,18 @@ pub const SESSION_PIECE_MAX: usize = 64 * 1024;
 /// cleaned: `{"run": null}` when nothing has a console, else the run, whether
 /// it is live, where the piece starts and where the next one does, and its
 /// text with control characters but newline and tab taken out. None when the
-/// answer does not read.
-pub fn session_piece(answer: &Value) -> Option<Value> {
-    let run = answer.get("run")?;
-    if run.is_null() {
-        return Some(json!({"run": null}));
-    }
-    let run = run.as_str().filter(|r| !r.is_empty() && r.len() <= 100)?;
-    let live = answer.get("live")?.as_bool()?;
-    let offset = answer.get("offset")?.as_u64()?;
-    let next = answer.get("next")?.as_u64()?;
-    let text = answer.get("text")?.as_str()?;
+/// piece does not hold.
+pub fn session_piece(answer: &Console) -> Option<Value> {
+    let p = match answer {
+        Console::NoRun(_) => return Some(json!({"run": null})),
+        Console::Piece(p) => p,
+    };
+    let run = Some(p.run.as_str()).filter(|r| !r.is_empty() && r.len() <= 100)?;
+    let (live, offset, next, text) = (p.live, p.offset, p.next, p.text.as_str());
     if next < offset || text.len() > SESSION_PIECE_MAX {
         return None;
     }
-    let size = answer.get("size").and_then(Value::as_u64).unwrap_or(next);
+    let size = p.size.unwrap_or(next);
     let clean: String = text
         .chars()
         .filter(|c| *c == '\n' || *c == '\t' || !c.is_control())

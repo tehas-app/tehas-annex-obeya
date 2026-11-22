@@ -37,7 +37,7 @@ fn stages_follow_industry_kinds() {
 
 #[test]
 fn tickets_read_from_industry_with_frozen_epics() {
-    let (list, at) = decide::tickets_from(&tickets(), &crate::common::places()).unwrap();
+    let (list, at) = crate::common::tickets_in(&tickets(), &crate::common::places()).unwrap();
     assert_eq!(at.as_deref(), Some("2026-11-18T12:00:00Z"));
     let get = |n: u64| list.iter().find(|t| t.n == n).unwrap().clone();
     // 419 is built, so its epic 415 and the epic's other part 418 are frozen.
@@ -52,7 +52,7 @@ fn tickets_read_from_industry_with_frozen_epics() {
     // The issue's labels as industry's row has them, for the logbook.
     assert_eq!(get(415).labels, ["epic"]);
     assert!(get(431).labels.is_empty());
-    assert!(decide::tickets_from(&json!({"no": 1}), &crate::common::places()).is_err());
+    assert!(crate::common::tickets_in(&json!({"no": 1}), &crate::common::places()).is_none());
 }
 
 #[test]
@@ -67,7 +67,7 @@ fn urgent_is_a_problem_a_stop_a_question_or_the_label() {
 
 #[test]
 fn changes_are_only_of_stage_names() {
-    let (before, _) = decide::tickets_from(&tickets(), &crate::common::places()).unwrap();
+    let (before, _) = crate::common::tickets_in(&tickets(), &crate::common::places()).unwrap();
     let mut now = before.clone();
     now.iter_mut().find(|t| t.n == 440).unwrap().kind = "in_review".into();
     now.iter_mut().find(|t| t.n == 457).unwrap().kind = "waits".into();
@@ -165,7 +165,7 @@ fn a_ticket_ready_to_merge_says_so_and_where_to_try_it() {
 
 #[test]
 fn a_preview_is_told_when_it_comes_up_on_a_ready_ticket() {
-    let (mut before, _) = decide::tickets_from(&tickets(), &crate::common::places()).unwrap();
+    let (mut before, _) = crate::common::tickets_in(&tickets(), &crate::common::places()).unwrap();
     let at =
         |list: &mut Vec<decide::Ticket>, n: u64| list.iter_mut().position(|t| t.n == n).unwrap();
     let k = at(&mut before, 440);
@@ -337,7 +337,7 @@ fn a_better_chat_needs_two_words_and_more_than_here() {
 
 #[test]
 fn needs_of_a_person() {
-    let (list, _) = decide::tickets_from(&tickets(), &crate::common::places()).unwrap();
+    let (list, _) = crate::common::tickets_in(&tickets(), &crate::common::places()).unwrap();
     let watched: BTreeSet<u64> = [431].into();
     let chats = [
         decide::ChatFacts {
@@ -390,7 +390,7 @@ fn limits() {
 
 #[test]
 fn search_finds_words_first_then_meaning() {
-    let (list, _) = decide::tickets_from(&tickets(), &crate::common::places()).unwrap();
+    let (list, _) = crate::common::tickets_in(&tickets(), &crate::common::places()).unwrap();
     let found = decide::search_tickets("slow", &list);
     assert_eq!(
         found,
@@ -859,7 +859,7 @@ fn the_places_are_industrys_three_releases_and_no_live_one() {
         {"slot": "next", "number": 5, "title": "0.9 Ripeä Ilves", "version": "0.9", "open": 0, "cap": 10, "units": []},
         {"slot": "backlog", "number": 7, "title": "0.10 Kirkas Kettu", "version": "0.10", "open": 0, "cap": null, "units": []}],
         "basis": "b", "generatedAt": "2026-11-19T12:00:00Z"});
-    let places = decide::Places::from_releases(&r);
+    let places = crate::common::places_in(&r);
     assert_eq!(places.of(1, Some("0.8.1")).as_deref(), Some("current"));
     assert_eq!(places.of(1, Some("0.9.0")).as_deref(), Some("next"));
     assert_eq!(places.of(1, Some("0.10.0")).as_deref(), Some("backlog"));
@@ -869,7 +869,7 @@ fn the_places_are_industrys_three_releases_and_no_live_one() {
     first["slots"][0]["number"] = Value::Null;
     first["slots"][0]["title"] = Value::Null;
     first["slots"][0]["version"] = Value::Null;
-    let places = decide::Places::from_releases(&first);
+    let places = crate::common::places_in(&first);
     assert_eq!(places.of(1, Some("0.9.0")).as_deref(), Some("next"));
     assert_eq!(places.of(1, Some("0.8.0")), None);
 }
@@ -1140,36 +1140,27 @@ fn a_change_says_it_ends_a_go_ahead() {
 #[test]
 fn a_session_piece_is_checked_and_cleaned() {
     use serde_json::json;
-    assert_eq!(
-        decide::session_piece(&json!({"run": null})),
-        Some(json!({"run": null}))
-    );
-    let p = decide::session_piece(
-        &json!({"run": "work-5-2", "live": true, "offset": 10, "next": 20,
+    // As the port reads industry's answer: a shape that does not read as
+    // a console is none, as a piece that does not hold.
+    let piece = |v: serde_json::Value| {
+        obeya::answers::read::<obeya::answers::Console>(&v).and_then(|c| decide::session_piece(&c))
+    };
+    assert_eq!(piece(json!({"run": null})), Some(json!({"run": null})));
+    let p = piece(
+        json!({"run": "work-5-2", "live": true, "offset": 10, "next": 20,
         "size": 20, "text": "ok\u{1b}[31m red\tx\n"}),
     )
     .unwrap();
     assert_eq!(p["text"], "ok[31m red\tx\n", "control characters go");
     assert_eq!(p["next"], 20);
+    assert!(piece(json!({"run": "w", "live": true, "offset": 9, "next": 3, "text": ""})).is_none());
     assert!(
-        decide::session_piece(
-            &json!({"run": "w", "live": true, "offset": 9, "next": 3, "text": ""})
-        )
-        .is_none()
+        piece(json!({"run": "w", "live": "yes", "offset": 0, "next": 0, "text": ""})).is_none()
     );
-    assert!(
-        decide::session_piece(
-            &json!({"run": "w", "live": "yes", "offset": 0, "next": 0, "text": ""})
-        )
-        .is_none()
-    );
-    assert!(decide::session_piece(&json!({"text": "x"})).is_none());
+    assert!(piece(json!({"text": "x"})).is_none());
     let big = "x".repeat(decide::SESSION_PIECE_MAX + 1);
     assert!(
-        decide::session_piece(
-            &json!({"run": "w", "live": true, "offset": 0, "next": 1, "text": big})
-        )
-        .is_none()
+        piece(json!({"run": "w", "live": true, "offset": 0, "next": 1, "text": big})).is_none()
     );
 }
 

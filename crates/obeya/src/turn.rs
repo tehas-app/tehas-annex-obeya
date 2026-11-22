@@ -10,7 +10,9 @@ use std::sync::Arc;
 
 use serde_json::{Value, json};
 
+use crate::answers::Verbatim;
 use crate::decide;
+use crate::industry::{Fail, On};
 use crate::model::{Failure, Message, Shown};
 use crate::store::{Action, ChatKind, Choice, Choices, EditState, LineData, Press, Speaker};
 use crate::tools::{self, Ctx, Left, Offer};
@@ -288,22 +290,31 @@ pub async fn run(app: Arc<App>, login: String, factory: String, cid: String, mod
     let view = async {
         match (chat.ticket, &session) {
             (Some(n), Some(s)) if chat.kind != ChatKind::Wizard => {
-                match crate::industry::get(&*app.industry, s, &factory, &format!("ticket/{n}"))
-                    .await
-                {
-                    Ok(a) if a.ok() => {
-                        let mut v = a.body;
-                        crate::plain::view(&mut v);
-                        Some(v)
+                let on = On {
+                    session: s,
+                    factory: &factory,
+                };
+                // Any yes is given, whether or not it reads as a view.
+                match app.industry.ticket(on, n).await {
+                    Ok(mut t) => {
+                        t.doc.plain_view();
+                        Some(t.doc)
                     }
-                    _ => None,
+                    Err(_) => None,
                 }
             }
             _ => None,
         }
     };
     let (view, mut shaping) = tokio::join!(view, shaping(&app, session.as_deref(), &factory));
-    let (prompt, given) = system(&app, &login, &factory, &chat, view.as_ref(), &shaping);
+    let (prompt, given) = system(
+        &app,
+        &login,
+        &factory,
+        &chat,
+        view.as_ref().map(Verbatim::as_json),
+        &shaping,
+    );
     // What the helper was given of the ticket at this turn, kept only while
     // the debug output is on (D17), so a reply can be read with what it saw.
     if app.experimental()
@@ -443,16 +454,18 @@ async fn shaping(app: &App, session: Option<&str>, factory: &str) -> decide::Sha
     let Some(s) = session else {
         return decide::Shaping::default();
     };
-    let why = match crate::industry::skills(&*app.industry, s, factory).await {
-        Ok(a) if a.ok() => match crate::answers::read::<crate::answers::Skills>(&a.body) {
-            Some(k) if decide::skills_hold(&k) => {
-                return decide::shaping(&k.skills, decide::SKILL_BYTES);
-            }
-            _ => "did not read".to_owned(),
-        },
-        Ok(a) if a.status == 404 => return decide::Shaping::default(),
-        Ok(a) => format!("answered {}", a.status),
-        Err(_) => "could not be reached".to_owned(),
+    let on = On {
+        session: s,
+        factory,
+    };
+    let why = match app.industry.skills(on).await {
+        Ok(Some(k)) if decide::skills_hold(&k) => {
+            return decide::shaping(&k.skills, decide::SKILL_BYTES);
+        }
+        Ok(Some(_)) | Err(Fail::Unreadable) => "did not read".to_owned(),
+        Ok(None) => return decide::Shaping::default(),
+        Err(Fail::Refused(r)) => r.to_string(),
+        Err(Fail::Down(_)) => "could not be reached".to_owned(),
     };
     eprintln!("tehas-obeya: the plugin skills of {factory} {why}; this turn runs without them");
     decide::Shaping::default()

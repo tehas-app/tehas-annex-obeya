@@ -1,5 +1,4 @@
 use obeya::bridge;
-use obeya::decide;
 
 use crate::common::tickets;
 
@@ -12,7 +11,7 @@ fn the_time_is_rfc_3339() {
 
 #[test]
 fn notes_come_from_ticket_state_only() {
-    let (list, _) = decide::tickets_from(&tickets(), &crate::common::places()).unwrap();
+    let (list, _) = crate::common::tickets_in(&tickets(), &crate::common::places()).unwrap();
     let f = bridge::fragment(
         "acme",
         "http://obeya.example.org",
