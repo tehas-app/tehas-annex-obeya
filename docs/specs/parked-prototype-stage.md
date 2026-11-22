@@ -29,7 +29,7 @@ logbook.
 ## Where it lived
 
 As of the branch before #81 (`refactor/coding-standard-v2` at b05e1d8 or
-earlier; the removal is one commit, 57381ee):
+earlier; the removal is tehas-obeya#81):
 
 - **Industry's view** (`/obeya/f/<f>/ticket/<n>`): `progress.stages[0]`
   was `{key: "proto", name: "Prototype", mark: "skip", fact: {text: "none"}}`,
@@ -72,5 +72,5 @@ earlier; the removal is one commit, 57381ee):
 2. The prototype first (AGENTS rule 1): the six stages again, the skipped
    look, and the new design for a stage that runs. The oracle scenario for
    it, and a decision that supersedes D22.
-3. Then the built Obeya: the places above. Reverting 57381ee gives back
+3. Then the built Obeya: the places above. Reverting #81's code changes (not this page) gives back
    exactly what was there; the new design goes on top of it.
