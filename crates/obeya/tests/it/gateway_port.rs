@@ -116,8 +116,7 @@ fn param_of(p: &Value) -> Param {
 
 /// Every request recorded from v0.6.3, read back as the port's messages
 /// and tools, is written again byte for byte: by the adapter's `request`,
-/// and through the converters the fakes still read (`gateway::v1`; its
-/// doc says who uses them and when they go).
+/// and through `gateway::v1` (its doc says who uses it and when it goes).
 #[test]
 fn every_recorded_request_is_written_again_from_the_ports_types() {
     let g = Gateway::new(URL, POOL, Secret::new(GATEWAY_KEY), MODEL).unwrap();
