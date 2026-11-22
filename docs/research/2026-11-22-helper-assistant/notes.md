@@ -72,9 +72,9 @@ Limits that shape every number:
 - **The product changed while the data was written.** The history spans
   six weeks of a factory that was being rebuilt as it ran. A count over
   the whole period mixes faults since mended with faults still there.
-  Finding 11 splits the cycle history by period. The ticket and memory
-  counts in findings 1 to 4 and 10 are for the whole period unless they
-  say otherwise, and each needs that check before it sets a priority.
+  Finding 11 splits the cycle history, the ticket comments and the
+  millwright's memory by period. The counts in findings 1 to 4 and 10
+  are for the whole period unless they say otherwise.
 - **No one's chats were read.** Obeya's store on koala, the wizard's
   store and the gateway's records were not opened (rule 3). Obeya's own
   service log holds starts and stops only: 124 lines, nothing about what
@@ -493,9 +493,56 @@ Faults named in finding 4 that are already mended: tehas-obeya #33
 tehas #1829, #1916 and #2207 (closed). They stay in the notes as
 evidence of why the tick box is being retired, not as open needs.
 
-Still to do: the same split for the ticket counts and for the first
-millwright's memory, which covers 1 to 22 November only. The second
-industry's log (finding 12) was split as it was read.
+The same split for the ticket comments, all 14 repositories (counted
+here by the comment's opening words, so a floor; comments, then tickets):
+
+| What the factory wrote | Before 17 Oct | 17 to 27 Oct | 28 Oct to 7 Nov | 8 to 14 Nov | 15 to 22 Nov |
+| --- | --- | --- | --- | --- | --- |
+| A run started | 97 on 56 | 363 on 160 | 280 on 211 | 171 on 85 | 104 on 79 |
+| A hand-over report after a run | 7 on 7 | 307 on 155 | 344 on 187 | 158 on 77 | 107 on 80 |
+| Stopped without a pull request | 77 on 42 | 49 on 39 | 24 on 22 | 32 on 25 | 10 on 10 |
+| The older "cap hit" report | 54 on 43 | 4 on 4 | 0 | 0 | 0 |
+| Open points with the planner's proposals | 0 | 0 | 47 on 42 | 30 on 17 | 11 on 8 |
+| A planning turn that did not finish | 1 | 16 on 11 | 38 on 26 | 7 on 4 | 6 on 5 |
+| A comment from the factory with an open box | 79 | 354 | 361 | 181 | 107 |
+| The same, with a box ticked | 8 | 27 | 43 | 16 | 8 |
+
+Reading: a run still ends in a hand-over to a person about as often as
+it starts, in every period, so finding 1 holds. The "cap hit" report is
+gone. The planner's open points began on 28 October and are fewer each
+week, as planning sessions are (88, 27, 13 started). Boxes are still
+written on about every stop, and about one in ten is ever ticked, in
+every period: the tick box was never much used, early or late.
+
+The first millwright's memory, which covers 1 to 22 November only, by
+week (tickets with at least one case of the kind, as a share of the
+tickets seen that week; keyword counts, and six in ten cases match no
+kind):
+
+| Kind | 1 to 7 Nov | 8 to 14 Nov | 15 to 22 Nov | Reading |
+| --- | --- | --- | --- | --- |
+| Tickets seen | 419 | 430 | 286 | |
+| Review unfinished or never run | 19% | 15% | 19% | steady |
+| Held, or waiting on another ticket | 11% | 16% | 17% | growing |
+| A start refused | 9% | 14% | 12% | steady |
+| A planning turn | 16% | 8% | 7% | halved |
+| A finished change that conflicts | 12% | 9% | 9% | steady |
+| The change failed its checks | 8% | 5% | 8% | steady |
+| The ticket and the code disagree | 6% | 5% | 7% | steady |
+| Out of time | 7% | 2% | 2% | fading |
+| The base was already red | 0% | 6% | 4% | new since 8 Nov |
+| Waiting for a merge | 0% | 4% | 2% | new since 8 Nov |
+
+Its asks by week: 684, 691 and 498. Answered: all, 98% and 84% (the
+last week is still open). Median wait: 0.8, 1.5 and 1.6 hours. Asks
+that carried options: 38%, 84% and 74%, so one ask in four still offers
+no choice to press.
+
+The two splits agree with the cycle history: out of time and planner
+trouble are fading, a red base and a wait for a merge are new since 8
+November, and a hold or a wait on another ticket is growing. No skill
+changes place because of them. The second industry's log (finding 12)
+was split as it was read.
 
 ### 12. A second industry's millwright
 
