@@ -1365,7 +1365,7 @@ async fn each_named_method_reads_industrys_samples() {
         (p.run.as_str(), p.offset, p.next, p.size),
         ("work-406-2", 0, 212, Some(212))
     );
-    assert!(decide::session_piece(&body("session.json")).is_some());
+    assert!(decide::session_piece(&Console::Piece(p)).is_some());
 
     let a = playing("plan.json").await.plan(ON).await.unwrap();
     assert_eq!((a.read.moved, a.doc.as_json()), (1, &body("plan.json")));

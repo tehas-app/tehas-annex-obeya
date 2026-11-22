@@ -1140,36 +1140,27 @@ fn a_change_says_it_ends_a_go_ahead() {
 #[test]
 fn a_session_piece_is_checked_and_cleaned() {
     use serde_json::json;
-    assert_eq!(
-        decide::session_piece(&json!({"run": null})),
-        Some(json!({"run": null}))
-    );
-    let p = decide::session_piece(
-        &json!({"run": "work-5-2", "live": true, "offset": 10, "next": 20,
+    // As the port reads industry's answer: a shape that does not read as
+    // a console is none, as a piece that does not hold.
+    let piece = |v: serde_json::Value| {
+        obeya::answers::read::<obeya::answers::Console>(&v).and_then(|c| decide::session_piece(&c))
+    };
+    assert_eq!(piece(json!({"run": null})), Some(json!({"run": null})));
+    let p = piece(
+        json!({"run": "work-5-2", "live": true, "offset": 10, "next": 20,
         "size": 20, "text": "ok\u{1b}[31m red\tx\n"}),
     )
     .unwrap();
     assert_eq!(p["text"], "ok[31m red\tx\n", "control characters go");
     assert_eq!(p["next"], 20);
+    assert!(piece(json!({"run": "w", "live": true, "offset": 9, "next": 3, "text": ""})).is_none());
     assert!(
-        decide::session_piece(
-            &json!({"run": "w", "live": true, "offset": 9, "next": 3, "text": ""})
-        )
-        .is_none()
+        piece(json!({"run": "w", "live": "yes", "offset": 0, "next": 0, "text": ""})).is_none()
     );
-    assert!(
-        decide::session_piece(
-            &json!({"run": "w", "live": "yes", "offset": 0, "next": 0, "text": ""})
-        )
-        .is_none()
-    );
-    assert!(decide::session_piece(&json!({"text": "x"})).is_none());
+    assert!(piece(json!({"text": "x"})).is_none());
     let big = "x".repeat(decide::SESSION_PIECE_MAX + 1);
     assert!(
-        decide::session_piece(
-            &json!({"run": "w", "live": true, "offset": 0, "next": 1, "text": big})
-        )
-        .is_none()
+        piece(json!({"run": "w", "live": true, "offset": 0, "next": 1, "text": big})).is_none()
     );
 }
 

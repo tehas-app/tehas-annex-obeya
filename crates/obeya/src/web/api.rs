@@ -683,20 +683,20 @@ async fn ticket_chat(app: &Arc<App>, who: &Who, f: &str, n: u64) -> R {
 /// reachable, never a guess.
 async fn session_log(app: &Arc<App>, who: &Who, f: &str, n: u64, q: Option<&str>) -> R {
     let offset = super::query(q, "offset").and_then(|o| o.parse::<u64>().ok());
-    let rest = match offset {
-        Some(o) => format!("ticket/{n}/session?offset={o}"),
-        None => format!("ticket/{n}/session"),
+    let on = On {
+        session: &who.industry,
+        factory: f,
     };
-    match industry::get(&*app.industry, &who.industry, f, &rest).await {
-        Ok(a) if a.ok() => match decide::session_piece(&a.body) {
+    match app.industry.console(on, n, offset).await {
+        Ok(c) => match decide::session_piece(&c) {
             Some(p) => ok(&p),
             None => error(StatusCode::BAD_GATEWAY, super::DOWN),
         },
-        Ok(a) if a.status == 404 => {
+        Err(Fail::Refused(r)) if r.why == Why::Missing => {
             error(StatusCode::NOT_FOUND, "There is no such open ticket here.")
         }
-        Ok(_) => error(StatusCode::BAD_GATEWAY, super::DOWN),
-        Err(d) => app.down(who, d),
+        Err(Fail::Down(d)) => app.down(who, d),
+        Err(Fail::Unreadable | Fail::Refused(_)) => error(StatusCode::BAD_GATEWAY, super::DOWN),
     }
 }
 
