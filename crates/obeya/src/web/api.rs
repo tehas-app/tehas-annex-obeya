@@ -16,7 +16,7 @@ use super::chat;
 use super::{App, Out, Who, error, json_reply, ok, sign_in};
 use crate::answers::{self, AskWaits};
 use crate::decide;
-use crate::industry::{self, Down};
+use crate::industry::{self, Down, Fail, Why};
 use crate::live::ChannelBody;
 use crate::plain;
 use crate::store::{Chat, ChatKind, Claim, Command, File, Filed, LineData, Speaker, Stale};
@@ -135,33 +135,18 @@ async fn session(app: &Arc<App>, body: &Value) -> R {
     if !(43..=128).contains(&verifier.len()) || !unreserved(verifier) {
         return sign_in();
     }
-    let taken = match industry::take(&*app.industry, code, verifier).await {
-        Ok(a) => a,
-        Err(_) => return error(StatusCode::BAD_GATEWAY, super::DOWN),
-    };
-    if taken.status == 401 {
-        return sign_in();
-    }
-    let Some(frame) = answers::read::<answers::Taken>(&taken.body)
-        .filter(|_| taken.ok())
-        .map(|t| t.session)
-        .filter(|s| !s.is_empty())
-    else {
-        return error(StatusCode::BAD_GATEWAY, super::DOWN);
+    let frame = match app.industry.take(code, verifier).await {
+        Ok(t) if !t.session.is_empty() => t.session,
+        Err(Fail::Refused(r)) if r.why == Why::Denied => return sign_in(),
+        Ok(_) | Err(_) => return error(StatusCode::BAD_GATEWAY, super::DOWN),
     };
     let frame = frame.as_str();
-    let me = match industry::who(&*app.industry, frame, None).await {
-        Ok(a) if a.ok() => a,
-        Ok(_) | Err(Down::SignIn) => return sign_in(),
-        Err(Down::Unreachable | Down::NotReader) => {
+    let login = match app.industry.me(frame).await {
+        Ok(m) if !m.login.is_empty() => m.login,
+        Err(Fail::Down(Down::Unreachable | Down::NotReader)) => {
             return error(StatusCode::BAD_GATEWAY, super::DOWN);
         }
-    };
-    let Some(login) = answers::read::<answers::Me>(&me.body)
-        .map(|m| m.login)
-        .filter(|l| !l.is_empty())
-    else {
-        return sign_in();
+        Ok(_) | Err(_) => return sign_in(),
     };
     let login = login.to_lowercase();
     let Ok(id) = app.sessions.start(&login, frame, app.now()) else {
@@ -172,7 +157,7 @@ async fn session(app: &Arc<App>, body: &Value) -> R {
 
 async fn signout(app: &Arc<App>, who: &Who) -> R {
     if app.fixture().is_none() {
-        let _ = industry::signout(&*app.industry, &who.industry).await;
+        let _ = app.industry.sign_out(&who.industry).await;
         app.sessions.end(&who.id);
     }
     with_cookie(ok(&json!({"signed_out": true})), &app.cookie("", Some(0)))
