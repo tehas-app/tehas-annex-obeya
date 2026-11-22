@@ -972,8 +972,8 @@ async fn a_ticket_is_closed_by_industrys_rules_and_leaves_the_open_list() {
 
 /// A factory kept by labels alone (D25), as industry shows one: its tickets
 /// unmanaged, no press and no question in a ticket's view, every press
-/// refused with industry's sentence (said without the tracker's name), and
-/// no releases planned.
+/// refused with industry's sentence (said without the tracker's name), an
+/// answer refused by Obeya as there is no question, and no releases planned.
 #[tokio::test]
 async fn a_factory_kept_by_labels_alone_lists_no_press_and_refuses_each() {
     let fx = Fx::new();
@@ -996,7 +996,6 @@ async fn a_factory_kept_by_labels_alone_lists_no_press_and_refuses_each() {
         (455, json!({"kind": "hold", "reason": "Waits for design"})),
         (455, json!({"kind": "top"})),
         (431, json!({"kind": "retry"})),
-        (418, json!({"kind": "answer", "choice": "Per account"})),
     ] {
         let (status, r) = fx
             .call(Method::POST, &format!("{F}/t/{n}/act"), Some(body.clone()))
@@ -1007,6 +1006,17 @@ async fn a_factory_kept_by_labels_alone_lists_no_press_and_refuses_each() {
             "{body}"
         );
     }
+    // The ticket asks no question, so an answer is refused in Obeya's words
+    // before industry is asked (D26).
+    let body = json!({"kind": "answer", "choice": "Per account"});
+    let (status, r) = fx
+        .call(Method::POST, &format!("{F}/t/418/act"), Some(body.clone()))
+        .await;
+    assert_eq!(status, 409, "{body}: {r}");
+    assert_eq!(
+        r["error"], "That answer is not one the question offers now.",
+        "{body}"
+    );
     let (_, t) = fx.call(Method::GET, &format!("{F}/tickets"), None).await;
     let tickets = t["tickets"].as_array().unwrap();
     assert!(!tickets.is_empty());
