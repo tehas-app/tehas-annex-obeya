@@ -5,7 +5,7 @@ import { model as list } from "../obeya-list.model.js";
 import { model as search, mark } from "../obeya-search.model.js";
 import { model as composer, suggest } from "../obeya-composer.model.js";
 import { model as chat, presses, progress, stages } from "../obeya-chat.model.js";
-import { NO_PRESSES, PRESSES_UNREAD, approveOf, dropOf, landing, model as board, pressOf, refuses, rollSays, soundOffer, soundRoll } from "../obeya-board.model.js";
+import { PRESSES_UNREAD, approveOf, dropOf, landing, model as board, pressOf, refuses, rollSays, soundOffer, soundRoll } from "../obeya-board.model.js";
 import { model as mega } from "../obeya-mega.model.js";
 import { model as topbar } from "../obeya-topbar.model.js";
 import { model as ticket } from "../obeya-ticket.model.js";
@@ -108,6 +108,7 @@ test("chat: the greeting, then a ticket's progress and its lines", () => {
   const m = chat(state({ cur: { cid: "c1", n: 431, chat: C("c1", "Index ticket titles", "ticket", 431), lines, missing: false, loading: false, found: 3 } }), {}, NOW);
   assert.equal(m.mode, "chat");
   assert.equal(m.progress.stages.length, 6);
+  assert.deepEqual([m.progress.stages[0].name, m.progress.stages[0].mark], ["Idea", "done"]);
   assert.equal(m.progress.stages[3].mark, "stop");
   assert.equal(m.progress.frozen, null);
   assert.equal(m.progressOf, 431);
@@ -118,7 +119,9 @@ test("chat: the greeting, then a ticket's progress and its lines", () => {
   assert.match(m.lines[0].html, /<strong>Hi<\/strong>/);
   assert.equal(m.lines[1].status.to, "Production");
   assert.ok(m.lines[2].choices.items[0].enabled);
-  assert.deepEqual(stages({ progress: { stages: [{ key: "proto", name: "Prototype", mark: "skip", fact: { text: "none" } }], detail: { at: 0 } } }, "queue"), [{ key: "proto", name: "Prototype", mark: "skip", small: "none" }]);
+  assert.deepEqual(stages({ progress: { stages: [{ key: "line", name: "In line", mark: "now", fact: { text: "2nd in line" } }], detail: { at: 0 } } }, "queue"), [{ key: "line", name: "In line", mark: "now", small: "2nd in line" }]);
+  // Without a view, the line starts at Idea, done once the ticket is in line: six stages, no Prototype.
+  assert.deepEqual(stages(null, "queue").map((x) => [x.key, x.name, x.mark]), [["idea", "Idea", "done"], ["line", "In line", "now"], ["plan", "Blueprint", "todo"], ["prod", "Production", "todo"], ["review", "Review", "todo"], ["ship", "Shipped", "todo"]]);
 });
 
 test("chat: a millwright's open ask on the ticket shows its options in the chat (A15)", () => {
@@ -299,8 +302,10 @@ test("before the first release: no current release, and nothing moves to it", ()
 
 test("mega, dock and top bar: counts per stage and the current release", () => {
   const t = mega(state({ mega: "tasks" }), {}, NOW);
-  assert.equal(t.cols.length, 6);
-  assert.equal(t.cols[3].n, 2);
+  assert.equal(t.cols.length, 7);
+  // Idea first (D22): a ticket not in line yet.
+  assert.deepEqual([t.cols[0].k, t.cols[0].name, t.cols[0].about], ["idea", "Idea", "Not in line yet"]);
+  assert.equal(t.cols[4].n, 2);
   assert.equal(t.open, 6);
   const ms = mega(state({ mega: "milestones" }), {}, NOW);
   assert.deepEqual(ms.cols[1].rows.map((r) => r.n), [424, 425, 431]);
@@ -315,7 +320,7 @@ test("mega, dock and top bar: counts per stage and the current release", () => {
   assert.equal(topbar(state({ releases: null })).label, "Milestones. Releases not read yet");
   assert.equal(b.open, 6);
   assert.equal(b.pins, 1);
-  assert.equal(dock(state()).tasks.length, 6);
+  assert.equal(dock(state()).tasks.length, 7);
   assert.equal(dock(state()).releases, null);
 });
 
@@ -564,8 +569,8 @@ test("closing (D15): offered only as industry lists it, last, and the logbook sa
   assert.equal(closedOf(shut([{ kind: "closed", reason: "completed" }, { kind: "reopened" }])), null);
   assert.deepEqual(closedOf(shut([{ kind: "closed", reason: "completed" }, { kind: "reopened" }, { kind: "closed", reason: "duplicate" }])).as, "a duplicate");
   // A closed ticket's stages: none current, none ticked, Shipped least of all, and no facts.
-  assert.deepEqual(closedStages([{ key: "proto", name: "Prototype", mark: "skip", small: "none" }, { key: "line", name: "In line", mark: "done", small: "" }, { key: "prod", name: "Production, paused", mark: "stop", small: "3 turns" }, { key: "ship", name: "Shipped", mark: "done", small: "today" }]),
-    [{ key: "proto", name: "Prototype", mark: "skip", small: "" }, { key: "line", name: "In line", mark: "todo", small: "" }, { key: "prod", name: "Production", mark: "todo", small: "" }, { key: "ship", name: "Shipped", mark: "todo", small: "" }]);
+  assert.deepEqual(closedStages([{ key: "idea", name: "Idea", mark: "done", small: "" }, { key: "line", name: "In line", mark: "done", small: "" }, { key: "prod", name: "Production, paused", mark: "stop", small: "3 turns" }, { key: "ship", name: "Shipped", mark: "done", small: "today" }]),
+    [{ key: "idea", name: "Idea", mark: "todo", small: "" }, { key: "line", name: "In line", mark: "todo", small: "" }, { key: "prod", name: "Production", mark: "todo", small: "" }, { key: "ship", name: "Shipped", mark: "todo", small: "" }]);
   const view = { issue: 431, title: "Index", stage: "ship", text: "", logbook: [
     { id: "opened", at: (NOW - 5 * H) / 1000, who: "bea", kind: "opened", text: "x" }, { id: "c1", at: (NOW - H) / 1000, who: "alice", kind: "", text: "Same as the other.\n\nDuplicate of #457." },
     { id: "closed", at: (NOW - H) / 1000, who: "alice", kind: "closed", reason: "duplicate", of: 457, text: "" }] };
@@ -580,12 +585,12 @@ test("closing (D15): offered only as industry lists it, last, and the logbook sa
   const tv = /** @type {any} */ (ticket(at({ view, sheet: { kind: "ticket" } }), {}, NOW));
   assert.deepEqual([tv.pill, tv.says, tv.comments.length], ["done", "Closed (duplicate)", 1]);
   // Its stages have no current one and no Shipped tick, and no detail; nor does the chat's progress.
-  const prog = { stages: [{ key: "proto", name: "Prototype", mark: "skip" }, { key: "line", name: "In line", mark: "now", fact: { text: "9th in line" } }, { key: "ship", name: "Shipped", mark: "todo" }], detail: { at: 1, tone: "line", rows: [] } };
+  const prog = { stages: [{ key: "idea", name: "Idea", mark: "done", fact: { text: "" } }, { key: "line", name: "In line", mark: "now", fact: { text: "9th in line" } }, { key: "ship", name: "Shipped", mark: "todo" }], detail: { at: 1, tone: "line", rows: [] } };
   const tc2 = /** @type {any} */ (ticket(at({ view: { ...view, progress: prog }, sheet: { kind: "ticket" } }), {}, NOW));
-  assert.deepEqual(tc2.stages.map((x) => [x.mark, x.small]), [["skip", ""], ["todo", ""], ["todo", ""]]);
+  assert.deepEqual(tc2.stages.map((x) => [x.mark, x.small]), [["todo", ""], ["todo", ""], ["todo", ""]]);
   assert.equal(tc2.detail, null);
   const cp = /** @type {any} */ (progress(at({ tickets: [] }), { ...view, progress: prog }));
-  assert.deepEqual([cp.n, cp.stages.map((x) => x.mark).join()], [431, "skip,todo,todo"]);
+  assert.deepEqual([cp.n, cp.stages.map((x) => x.mark).join()], [431, "todo,todo,todo"]);
 });
 
 test("columns: a width within its bounds and the room left, and a box folded onto a press", () => {
@@ -610,10 +615,9 @@ test("the release presses: always there, off unless they can be made, Approve on
   const patch = pressOf({ minor: offer(), patch: offer({ version: "0.8.1", prepare: { can: true, why: null } }) }, "patch");
   assert.deepEqual([patch.label, patch.on, patch.why, patch.name, patch.version], ["Prepare patch 0.8.1", true, null, "patch 0.8.1", "0.8.1"]);
   assert.equal(pressOf({ minor: offer(), patch: offer({ prepare: { can: true, why: null } }) }, "patch", true).on, false, "busy, it is off");
-  // An industry before the presses: both off, said so. One that does not read: off, never on.
+  // Left out, or one that does not read: off and unreadable, never on (D24).
   for (const k of /** @type {const} */ (["minor", "patch"])) {
-    assert.deepEqual([pressOf(undefined, k).on, pressOf(undefined, k).why], [false, NO_PRESSES]);
-    for (const bad of [null, "yes", { [k]: { ...offer(), prepare: { can: "yes" } } }, { [k]: offer({ state: "pending" }) }, { [k]: offer({ state: "prepared", release: { can: true, why: null } }) },
+    for (const bad of [undefined, null, "yes", { [k]: { ...offer(), prepare: { can: "yes" } } }, { [k]: offer({ state: "pending" }) }, { [k]: offer({ state: "prepared", release: { can: true, why: null } }) },
       { [k]: offer({ prepare: { can: false, why: null } }) }, { [k]: { ...offer(), uat: undefined } }]) {
       assert.deepEqual([pressOf(bad, k).on, pressOf(bad, k).why], [false, PRESSES_UNREAD], JSON.stringify(bad));
     }
@@ -636,13 +640,13 @@ test("the release presses: always there, off unless they can be made, Approve on
   // On the board: next's head has the minor, current's the patch.
   const b = board(state({ releases: { ...releases, release: { minor: offer(), patch: prepared } }, sheet: { kind: "milestones", plan: null } }));
   assert.deepEqual([b.presses.next.label, b.presses.current.label], ["Prepare release 0.9", "Approve patch 0.8.1"]);
-  const old = board(state({ sheet: { kind: "milestones", plan: null } }));
-  assert.deepEqual([old.presses.next.why, old.presses.current.why], [NO_PRESSES, NO_PRESSES]);
+  const left = board(state({ sheet: { kind: "milestones", plan: null } }));
+  assert.deepEqual([left.presses.next.on, left.presses.next.why, left.presses.current.on, left.presses.current.why], [false, PRESSES_UNREAD, false, PRESSES_UNREAD]);
 });
 
 test("the release roll: one quiet line under a press of a factory that rolls, nothing when it does not read (D13)", () => {
   const now = Date.parse("2026-11-18T12:00:00Z");
-  const roll = (state, why = null, at = null, mode = "prepare") => ({ mode, state, at, why });
+  const roll = (state, why = null, at = null, mode = "prepare", auto = false) => ({ mode, state, at, why, auto });
   const offer = (more = {}) => ({ version: "0.9.0", state: "none", prepare: { can: true, why: null }, release: { can: false, why: "Prepare the release first." }, pull: null, changes: [], notes: null, uat: null, ...more });
   const prepared = offer({ state: "prepared", prepare: { can: false, why: "A version bump waits to be released." }, release: { can: true, why: null }, pull: { number: 480, url: "https://t.test/pull/480" } });
   const says = (o, kind = "minor") => pressOf({ minor: o, patch: o }, kind, false, now).roll;
@@ -652,20 +656,29 @@ test("the release roll: one quiet line under a press of a factory that rolls, no
   assert.deepEqual([pressOf({ minor: off, patch: off }, "minor", false, now).why, says(off)], ["2 tickets in 0.9 are still open.", "Rolls on its own once it is done."]);
   assert.equal(says(offer({ roll: roll("due") })), "Done. The version bump is prepared on the next pass.");
   // Prepared on its own: the line, and the Approve dialog says it once.
-  const auto = { ...prepared, roll: roll("prepared", null, "2026-11-18T11:48:00Z") };
+  const auto = { ...prepared, roll: roll("prepared", null, "2026-11-18T11:48:00Z", "prepare", true) };
   assert.equal(says(auto), "Prepared on its own 12 min ago. Approve it to release.");
   assert.equal(pressOf({ minor: auto, patch: auto }, "patch", false, now).approve.auto, "The version bump was prepared on its own 12 min ago, once the release was done.");
-  assert.equal(says({ ...prepared, roll: roll("prepared", null, "soon") }), "Prepared on its own. Approve it to release.");
+  assert.equal(says({ ...prepared, roll: roll("prepared", null, "soon", "prepare", true) }), "Prepared on its own. Approve it to release.");
   // A bump a person prepared, while the factory rolls, is not "on its own".
-  const own = { ...prepared, roll: { ...roll("prepared", null, "2026-11-18T11:48:00Z"), auto: false } };
+  const own = { ...prepared, roll: roll("prepared", null, "2026-11-18T11:48:00Z") };
   assert.equal(says(own), null);
   assert.equal(pressOf({ minor: own, patch: own }, "patch", false, now).approve.auto, null);
-  assert.equal(says({ ...auto, roll: { ...auto.roll, auto: true } }), "Prepared on its own 12 min ago. Approve it to release.");
+  // Industry 2.0 says on every roll whether it prepared the bump: a roll
+  // without it, or with anything but a boolean, does not read, and is
+  // never taken as "on its own".
+  const bare = { mode: "prepare", state: "prepared", at: "2026-11-18T11:48:00Z", why: null };
+  for (const r of [bare, { ...auto.roll, auto: "true" }, { ...auto.roll, auto: 1 }, { ...auto.roll, auto: null }]) {
+    assert.equal(soundRoll(r), false, JSON.stringify(r));
+    assert.equal(says({ ...prepared, roll: r }), null, JSON.stringify(r));
+    assert.equal(pressOf({ minor: { ...prepared, roll: r }, patch: { ...prepared, roll: r } }, "patch", false, now).approve.auto, null, JSON.stringify(r));
+  }
+  assert.equal(soundRoll({ ...roll("due"), auto: undefined }), false);
   assert.equal(pressOf({ minor: prepared, patch: prepared }, "patch", false, now).approve.auto, null, "a person's bump says nothing of it");
   // A factory that does not roll, an industry before the roll, and a roll that does not read: nothing.
   for (const o of [offer({ roll: roll("off", "A person prepares each release: rolling forward is off.", null, "off") }), offer(), offer({ roll: "prepare" }),
     offer({ roll: roll("due", null, null, "release") }), offer({ roll: roll("ready") }), offer({ roll: roll("prepared", null, null, "off") }), offer({ roll: roll("waiting") }),
-    offer({ roll: { mode: "prepare", state: "due", at: 5, why: null } }), offer({ roll: roll("prepared") }), { ...prepared, roll: roll("due") }]) {
+    offer({ roll: { ...roll("due"), at: 5 } }), offer({ roll: roll("prepared") }), { ...prepared, roll: roll("due") }]) {
     assert.equal(says(o), null, JSON.stringify(o.roll));
   }
   assert.equal(soundRoll(roll("waiting", "1.4 holds no finished ticket yet.")), true);

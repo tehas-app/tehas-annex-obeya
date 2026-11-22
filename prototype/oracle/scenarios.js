@@ -17,8 +17,8 @@
 //                       offered the tour;
 //                       with sample "no-releases", in a fresh world of a
 //                       factory that plans no releases; with
-//                       "no-release-press", of an industry before the
-//                       release presses; with "rolling", of a factory
+//                       "presses-unread", of a board answer that leaves
+//                       the release presses out (D24); with "rolling", of a factory
 //                       whose releases roll on their own (D13), and with
 //                       "rolled", one whose patch was prepared on its own
 //                       a while ago, once #440 moved on to 0.9; with
@@ -476,6 +476,18 @@ scenario("the tracker in a chat keeps the name of the stage the ticket is at", a
   const at = line ? [...line.querySelectorAll(".obeya-sn")].filter((x) => /\bobeya-(now|wait|stop)\b/.test(x.className)) : [];
   check("one stage is where the ticket is, and named", at.length === 1 && !!at[0].querySelector("b").textContent.trim());
   check("the others are there to be hidden when narrow", !!line && line.querySelectorAll(".obeya-sn").length === 6);
+  // The first stage is Idea (D22), never Prototype.
+  const names = line ? [...line.querySelectorAll(".obeya-sn b")].map((b) => b.textContent.replace(/, paused$/, "")) : [];
+  check("the line starts at Idea, with no Prototype stage", names.join("|") === "Idea|In line|Blueprint|Production|Review|Shipped");
+});
+
+scenario("a ticket not in line yet is at Idea", async (p, check) => {
+  await p.goto("/t/425");
+  const line = await p.one("#obeya-progress .obeya-progress-in.obeya-compact .obeya-line");
+  const at = line ? [...line.querySelectorAll(".obeya-sn")].filter((x) => /\bobeya-(now|wait|stop)\b/.test(x.className)) : [];
+  check("its current stage is the first, Idea, now", at.length === 1 && at[0] === line.firstElementChild
+    && /\bobeya-idea\b/.test(at[0].className) && /\bobeya-now\b/.test(at[0].className) && at[0].querySelector("b").textContent === "Idea");
+  check("nothing after it is ticked", !!line && [...line.querySelectorAll(".obeya-sn")].slice(1).every((x) => /\bobeya-todo\b/.test(x.className)));
 });
 
 // One wait for the sample news serves both: it moves #427 to ready to merge
@@ -1494,12 +1506,12 @@ scenario("Approve asks first, then releases", async (p, check) => {
   check("and the board offers the next patch", !!await p.until(() => relPress(p, "current")?.textContent === "Prepare patch 0.8.2" && !relPress(p, "current").disabled));
 });
 
-scenario("an industry without the release presses shows both, off", async (p, check) => {
-  check("both are there", !!await boardPresses(p, "no-release-press"));
-  const say = "This factory cannot make releases from here yet.";
+scenario("a board answer without the release presses shows them as unreadable, off", async (p, check) => {
+  check("both are there", !!await boardPresses(p, "presses-unread"));
+  const say = "The release presses cannot be read now.";
   for (const [slot, label] of [["next", "Prepare release"], ["current", "Prepare patch"]]) {
     const b = relPress(p, slot);
-    check(slot + "'s is " + label + ", off, and says why (" + b.textContent + ")", b.textContent === label && b.disabled && b.title === say && relWhy(p, slot)?.textContent === say);
+    check(slot + "'s is " + label + ", off, and says they cannot be read (" + b.textContent + ")", b.textContent === label && b.disabled && b.title === say && relWhy(p, slot)?.textContent === say);
   }
   check("the board still reads", p.all("#obeya-sheet .obeya-board-card").length > 5);
 });

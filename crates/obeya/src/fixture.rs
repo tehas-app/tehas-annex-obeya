@@ -232,13 +232,13 @@ const ROLLED_AGO: i64 = 12 * 60_000;
 const MOVED_ON: u64 = 440;
 
 /// The sample a fresh world plays (`/fixture/reset`). With `unplanned`,
-/// the factory plans no releases; without `presses`, it is an industry
-/// before the release presses; without `managed`, the factory is kept by
-/// labels alone, as industry shows one (D25): its tickets unmanaged, no
-/// press on a ticket listed and each one refused, and no releases planned;
-/// `rolling` says whether its releases roll on their own; `plugins`, the
-/// plugin skills it serves; `blueprint`, the sample of a drafted blueprint
-/// whose question waits (D16).
+/// the factory plans no releases; without `presses`, its board's answer
+/// leaves the release presses out, one that does not read (D24); without
+/// `managed`, the factory is kept by labels alone, as industry shows one
+/// (D25): its tickets unmanaged, no press on a ticket listed and each one
+/// refused, and no releases planned; `rolling` says whether its releases
+/// roll on their own; `plugins`, the plugin skills it serves; `blueprint`,
+/// the sample of a drafted blueprint whose question waits (D16).
 #[derive(Clone, Copy, Debug)]
 pub struct Sample {
     pub unplanned: bool,
@@ -342,9 +342,8 @@ struct State {
     /// A factory that plans no releases: industry answers its release
     /// routes with a 404 that says so.
     unplanned: bool,
-    /// An industry before the release presses: no `release` on the board,
-    /// and no routes for them.
-    no_presses: bool,
+    /// A board answer that leaves the release presses out (D24).
+    presses_left_out: bool,
     /// The kind of release whose version bump is open: "minor" or "patch".
     pending: Option<&'static str>,
     /// The patches released since the sample's 0.8.0.
@@ -489,7 +488,7 @@ impl State {
             points: BTreeMap::new(),
             bodies: BTreeMap::new(),
             unplanned: false,
-            no_presses: false,
+            presses_left_out: false,
             pending: None,
             patches: 0,
             rolls: false,
@@ -641,7 +640,7 @@ impl State {
         let now = crate::now_ms() / 1000;
         let stages = |marks: [&str; 6], facts: [&str; 6]| -> Vec<Value> {
             [
-                ("proto", "Prototype"),
+                ("idea", "Idea"),
                 ("line", "In line"),
                 ("plan", "Blueprint"),
                 ("prod", "Production"),
@@ -658,7 +657,7 @@ impl State {
         match i.state.as_str() {
             "build" if !i.epic => {
                 return json!({
-                    "stages": stages(["skip", "done", "done", "now", "todo", "todo"], ["none", "", "", "step 6 of 11", "", ""]),
+                    "stages": stages(["done", "done", "done", "now", "todo", "todo"], ["", "", "", "step 6 of 11", "", ""]),
                     "detail": {"at": 3, "tone": "prod", "ask": false, "ticks": {"at": 6, "total": 11}, "rows": [
                         [{"kind": "what", "text": "Writing the code"}, {"kind": "since", "pre": "this step ", "at": now - 1080}],
                     ]},
@@ -666,7 +665,7 @@ impl State {
             }
             "plan" if !i.epic => {
                 return json!({
-                    "stages": stages(["skip", "done", "now", "todo", "todo", "todo"], ["none", "", "turn 2", "", "", ""]),
+                    "stages": stages(["done", "done", "now", "todo", "todo", "todo"], ["", "", "turn 2", "", "", ""]),
                     "detail": {"at": 2, "tone": "plan", "ask": false, "ticks": null, "rows": [
                         [{"kind": "what", "text": "Drawing the blueprint"}, {"kind": "value", "pre": "turn ", "value": "2", "post": ""}, {"kind": "since", "pre": "this turn ", "at": now - 720}],
                     ]},
@@ -677,7 +676,7 @@ impl State {
                     return Value::Null;
                 };
                 return json!({
-                    "stages": stages(["skip", "done", "done", "done", "done", "done"], ["none", "", "", "", "merged", ""]),
+                    "stages": stages(["done", "done", "done", "done", "done", "done"], ["", "", "", "", "merged", ""]),
                     "detail": {"at": 5, "tone": "ship", "ask": false, "ticks": null, "rows": [
                         [{"kind": "what", "text": "Shipped"}],
                         [{"kind": "took", "pre": "blueprint ", "seconds": plan}, {"kind": "took", "pre": "production ", "seconds": prod}],
@@ -689,7 +688,7 @@ impl State {
         }
         json!({
             "stages": [
-                stage("proto", "Prototype", "skip", "none"), stage("line", "In line", "done", ""),
+                stage("idea", "Idea", "done", ""), stage("line", "In line", "done", ""),
                 stage("plan", "Blueprint", "done", ""), stage("prod", "Production", "done", ""),
                 stage("review", "Review", "wait", "waits on a person"), stage("ship", "Shipped", "todo", ""),
             ],
@@ -862,7 +861,7 @@ impl State {
             .collect();
         let mut v =
             json!({"slots": slots, "basis": self.basis(), "generatedAt": "2026-11-18T12:00:00Z"});
-        if !self.no_presses {
+        if !self.presses_left_out {
             v["release"] = json!({"minor": self.offer("minor"), "patch": self.offer("patch")});
         }
         v
@@ -1279,7 +1278,7 @@ impl State {
             let stage = |key: &str, name: &str, mark: &str, fact: &str| json!({"key": key, "name": name, "mark": mark, "fact": {"text": fact}});
             v["progress"] = json!({
                 "stages": [
-                    stage("proto", "Prototype", "skip", "none"), stage("line", "In line", "done", ""),
+                    stage("idea", "Idea", "done", ""), stage("line", "In line", "done", ""),
                     stage("plan", "Blueprint", "wait", &format!("waits on @{LOGIN}")), stage("prod", "Production", "todo", ""),
                     stage("review", "Review", "todo", ""), stage("ship", "Shipped", "todo", ""),
                 ],
@@ -1419,7 +1418,7 @@ impl World {
         // A factory kept by labels alone keeps no milestones, so it plans
         // no releases (D25).
         s.unplanned = unplanned || !managed;
-        s.no_presses = !presses;
+        s.presses_left_out = !presses;
         s.labels_only = !managed;
         s.rolls = rolling != Rolling::Off;
         if rolling == Rolling::Rolled {
@@ -1794,11 +1793,6 @@ impl FixtureIndustry {
                 reply(404, json!({"error": NO_RELEASES}))
             }
             (Method::GET, ["obeya", "f", _, "releases"]) => reply(200, w.lock().board()),
-            (Method::POST, ["obeya", "f", _, "releases", "prepare" | "release"])
-                if w.lock().no_presses =>
-            {
-                reply(404, json!({"error": "There is nothing here by that name."}))
-            }
             (Method::POST, ["obeya", "f", _, "releases", step @ ("prepare" | "release")]) => {
                 let kind = match body["kind"].as_str() {
                     Some("minor") => "minor",

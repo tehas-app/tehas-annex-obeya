@@ -19,8 +19,8 @@ export const name = "built";
 /**
  * A fresh fixture world; with `sample` "first-sign-in", of a person not yet
  * offered the tour; with "no-releases", of a factory that plans no
- * releases; with "no-release-press", of an industry before the release
- * presses; with "rolling", of a factory whose releases roll on their own,
+ * releases; with "presses-unread", of a board answer that leaves the
+ * release presses out (D24); with "rolling", of a factory whose releases roll on their own,
  * and with "rolled", one whose patch was prepared on its own; with
  * "plugin", of a factory whose plugin shapes the chat; with "blueprint",
  * of #443's drafted blueprint whose question waits, and with
@@ -34,7 +34,7 @@ export const name = "built";
 async function fresh(sample) {
   const body = sample === "no-releases" ? JSON.stringify({ releases: "none" })
     : sample === "first-sign-in" ? JSON.stringify({ person: "first-sign-in" })
-    : sample === "no-release-press" ? JSON.stringify({ presses: "none" })
+    : sample === "presses-unread" ? JSON.stringify({ presses: "unread" })
     : sample === "rolling" ? JSON.stringify({ roll: "prepare" })
     : sample === "rolled" ? JSON.stringify({ roll: "prepared" })
     : sample === "plugin" ? JSON.stringify({ skills: "plugin" })

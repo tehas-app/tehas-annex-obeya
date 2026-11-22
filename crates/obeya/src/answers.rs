@@ -274,8 +274,9 @@ pub struct Placed {
 }
 
 /// R1's `release` (tehas-industry#1504): the minor and the patch release a
-/// person may make, each in two presses, prepare and release. An industry
-/// before it sends no `release` at all.
+/// person may make, each in two presses, prepare and release. Industry 2.0
+/// always sends it or refuses; `plain_presses` says what an answer without
+/// it means.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct Offers {
     pub minor: Offer,
@@ -308,7 +309,8 @@ pub struct Offer {
 
 /// Where a release stands on rolling forward on its own: the factory's
 /// setting, the state, when that state was reached as far as industry
-/// knows, and why it waits, in industry's words.
+/// knows, why it waits, in industry's words, and whether it prepared the
+/// bump itself.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct Roll {
     pub mode: RollMode,
@@ -317,6 +319,9 @@ pub struct Roll {
     pub at: Option<String>,
     #[serde(deserialize_with = "present")]
     pub why: Option<String>,
+    /// Whether the roll prepared the pending bump, not a person. Industry
+    /// 2.0 sends it on every roll; a roll without it does not read.
+    pub auto: bool,
 }
 
 /// `[release] roll`: off, or a finished release's bump prepared on its own.
@@ -445,23 +450,6 @@ pub struct Pending {
     pub by: String,
     pub at: i64,
     pub stale: bool,
-}
-
-/// The answer to a close (D15), as industry sends it: the ticket's view
-/// after it, with industry's sentence beside the view's own fields as
-/// `said`. The sentence, if it said one, and the view without it. An
-/// industry that answers a close as any other press, with the view alone,
-/// says nothing of its own. None when the view does not read, or `said` is
-/// there and not text.
-pub fn closed(body: &Value) -> Option<(Option<String>, Value)> {
-    read::<View>(body)?;
-    let mut view = body.clone();
-    let said = match view.as_object_mut().and_then(|o| o.remove("said")) {
-        None | Some(Value::Null) => None,
-        Some(Value::String(s)) => Some(s),
-        Some(_) => return None,
-    };
-    Some((said, view))
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
@@ -715,15 +703,15 @@ impl Verbatim {
     }
 
     /// The release presses of a releases answer as the page may read them
-    /// (D10), each reason in Obeya's words. A `release` that does not read,
-    /// or does not hang together, is null: the page shows both presses off
-    /// and says they cannot be read, never on. One left out stays out, as an
-    /// industry before the presses sends it. A roll that does not read, or
-    /// does not hang together, is left out of its offer: the page then says
-    /// nothing of it, never that it rolls (D13).
+    /// (D10), each reason in Obeya's words. A `release` that is left out,
+    /// does not read, or does not hang together, is null: the page shows
+    /// both presses off and says they cannot be read, never on (D24). A roll
+    /// that does not read, or does not hang together, is left out of its
+    /// offer: the page then says nothing of it, never that it rolls (D13).
     pub fn plain_presses(&mut self) {
         let body = &mut self.0;
-        if let Some(r) = body.get_mut("release") {
+        if let Some(b) = body.as_object_mut() {
+            let r = b.entry("release").or_insert(Value::Null);
             if !read::<Offers>(r).is_some_and(|o| o.sound()) {
                 *r = Value::Null;
             } else {
@@ -754,10 +742,20 @@ impl Verbatim {
         &self.0
     }
 
-    /// A close's answer (D15) as [`closed`] reads it: industry's sentence,
-    /// and the view without it.
+    /// A close's answer (D15), as industry sends it: the ticket's view
+    /// after it, with industry's sentence beside the view's own fields as
+    /// `said`. The sentence, if it said one, and the document without it.
+    /// An industry that answers a close as any other press, with the view
+    /// alone, says nothing of its own. None when `said` is there and not
+    /// text; whether the rest reads as a view is `industry::read::close`'s.
     pub(crate) fn closed(&self) -> Option<(Option<String>, Verbatim)> {
-        closed(&self.0).map(|(said, view)| (said, Verbatim(view)))
+        let mut view = self.0.clone();
+        let said = match view.as_object_mut().and_then(|o| o.remove("said")) {
+            None | Some(Value::Null) => None,
+            Some(Value::String(s)) => Some(s),
+            Some(_) => return None,
+        };
+        Some((said, Verbatim(view)))
     }
 }
 

@@ -14,7 +14,7 @@ use serde_json::{Value, json};
 
 use super::{App, Out, Who, error};
 use crate::answers::{Board, ReleasesAnswer, Ticket};
-use crate::asks::{AsCame, MoveAsk, Place};
+use crate::asks::{AsCame, ChangeAsk, MoveAsk, Place, Press, PressKind};
 use crate::decide;
 use crate::industry::{Down, Fail, Hint, On, Why};
 use crate::store::{
@@ -576,23 +576,28 @@ async fn press_sent(
     here: Option<&str>,
 ) -> Result<(String, Value), Response<Out>> {
     let kind = act["kind"].as_str().unwrap_or("").to_owned();
-    if !decide::PRESS_KINDS.contains(&kind.as_str()) {
+    let Some(press_kind) = PressKind::of(&kind) else {
         return Err(error(StatusCode::BAD_REQUEST, "That is not a press."));
-    }
+    };
     // A reply carries the person's words, and only them; any other press
-    // goes as it came.
-    let mut act = act.clone();
-    if kind == "reply" {
+    // goes as it came (owner's call 2). The answer and the reply stay as
+    // they went before the port until tehas#2782 settles their words.
+    let (press, choice) = if press_kind == PressKind::Reply {
         let Some(text) = act["text"].as_str().and_then(decide::reply_of) else {
             return Err(error(
                 StatusCode::BAD_REQUEST,
                 "A reply to the planner is 1 to 4000 characters.",
             ));
         };
-        act = json!({"kind": "reply", "text": text});
-    }
-    let act = &act;
-    let choice = act["choice"].as_str().map(str::to_owned);
+        let reply = json!({"kind": "reply", "text": text});
+        (AsCame::of(&reply), None)
+    } else {
+        (AsCame::of(act), act["choice"].as_str().map(str::to_owned))
+    };
+    let press = Press::AsCame {
+        kind: press_kind,
+        act: press,
+    };
     if let Some(t) = app.ticket(factory, n)
         && t.frozen
         && decide::frozen_refuses(&kind)
@@ -605,12 +610,23 @@ async fn press_sent(
             ),
         ));
     }
-    let answer = act_on(app, who, factory, n, act.clone()).await?;
+    let task = {
+        let app = Arc::clone(app);
+        let (session, factory) = (who.industry.clone(), factory.to_owned());
+        tokio::spawn(async move {
+            let on = On {
+                session: &session,
+                factory: &factory,
+            };
+            app.industry.press(on, n, &press).await
+        })
+    };
     // The answer to a press is the ticket's view after it; one that cannot
     // be read is no answer.
-    if crate::answers::read::<crate::answers::View>(&answer.body).is_none() {
-        return Err(error(StatusCode::BAD_GATEWAY, super::DOWN));
-    }
+    let answer = task
+        .await
+        .map_err(|_| error(StatusCode::BAD_GATEWAY, super::DOWN))?
+        .map_err(|f| press_refused(app, who, f))?;
     let said = match (kind.as_str(), choice.as_deref()) {
         ("answer", Some(c)) => format!("@{} answered {c} on #{n}", who.login),
         ("reply", _) => format!("@{} replied to the planner on #{n}", who.login),
@@ -621,8 +637,9 @@ async fn press_sent(
         ),
     };
     // The press waits for the factory's next look: said once, quietly (D16).
-    let waits = crate::answers::read::<crate::answers::View>(&answer.body)
-        .and_then(|v| v.pending)
+    let waits = answer
+        .read
+        .pending
         .filter(|p| !p.stale && decide::same_press(p, &kind, choice.as_deref()))
         .map(|_| decide::pending_said(&kind, choice.as_deref()));
     let data = LineData {
@@ -635,7 +652,7 @@ async fn press_sent(
         ..LineData::default()
     };
     pressed(app, who, factory, n, (&said, data, waits), here);
-    Ok((said, with_stage(app, factory, n, &answer.body)))
+    Ok((said, with_stage(app, factory, n, answer.doc.as_json())))
 }
 
 /// A person's close of ticket `n` (D15), from the page's own dialog only,
@@ -649,13 +666,23 @@ pub(super) async fn close(
     n: u64,
     act: &Value,
 ) -> Result<(String, Value), Response<Out>> {
-    let body = decide::close_request(n, act).map_err(|why| error(StatusCode::BAD_REQUEST, &why))?;
-    let answer = act_on(app, who, factory, n, body.clone()).await?;
-    let Some((theirs, view)) = crate::answers::closed(&answer.body) else {
-        return Err(error(StatusCode::BAD_GATEWAY, super::DOWN));
+    let ask = decide::close_request(n, act).map_err(|why| error(StatusCode::BAD_REQUEST, &why))?;
+    let words = decide::close_words(ask.reason.word(), ask.of);
+    let task = {
+        let app = Arc::clone(app);
+        let (session, factory) = (who.industry.clone(), factory.to_owned());
+        tokio::spawn(async move {
+            let on = On {
+                session: &session,
+                factory: &factory,
+            };
+            app.industry.close(on, n, &ask).await
+        })
     };
-    let reason = body["reason"].as_str().unwrap_or("");
-    let words = decide::close_words(reason, body["of"].as_u64());
+    let closed = task
+        .await
+        .map_err(|_| error(StatusCode::BAD_GATEWAY, super::DOWN))?
+        .map_err(|f| press_refused(app, who, f))?;
     pressed(
         app,
         who,
@@ -668,59 +695,27 @@ pub(super) async fn close(
         ),
         None,
     );
-    let said = theirs.map_or_else(
+    let said = closed.said.map_or_else(
         || format!("#{n} is closed as {words}."),
         |s| crate::plain::sentence(&decide::close_said(&s)),
     );
-    Ok((said, with_stage(app, factory, n, &view)))
+    Ok((said, with_stage(app, factory, n, closed.view.doc.as_json())))
 }
 
-/// Act `act` on ticket `n` through industry's press route, as the person,
-/// in a task of its own so a closed page cannot cut it short: industry's
-/// answer, or the refusal in its words.
-async fn act_on(
-    app: &Arc<App>,
-    who: &Who,
-    factory: &str,
-    n: u64,
-    act: Value,
-) -> Result<crate::industry::Answer, Response<Out>> {
-    let task = {
-        let app = Arc::clone(app);
-        let (session, factory) = (who.industry.clone(), factory.to_owned());
-        tokio::spawn(async move {
-            crate::industry::post(
-                &*app.industry,
-                &session,
-                &factory,
-                &format!("ticket/{n}/act"),
-                act,
-            )
-            .await
-        })
-    };
-    let answer = match task.await {
-        Ok(Ok(a)) => a,
-        Ok(Err(d)) => return Err(app.down(who, d)),
-        Err(_) => return Err(error(StatusCode::BAD_GATEWAY, super::DOWN)),
-    };
-    if answer.status == 409 || answer.status == 403 || answer.status == 400 {
-        let why = answer.error().map_or(
-            "That press is not allowed now.".to_owned(),
-            crate::plain::sentence,
-        );
-        return Err(error(StatusCode::CONFLICT, &why));
+/// Industry's no to a press or a close, in its words where it gave them.
+fn press_refused(app: &App, who: &Who, f: Fail) -> Response<Out> {
+    match f {
+        Fail::Down(d) => app.down(who, d),
+        Fail::Refused(r) => match r.why {
+            Why::Invalid | Why::Forbidden | Why::Conflict => error(
+                StatusCode::CONFLICT,
+                &r.sentence_or("That press is not allowed now."),
+            ),
+            Why::Missing => error(StatusCode::NOT_FOUND, "There is no such open ticket here."),
+            _ => error(StatusCode::BAD_GATEWAY, super::DOWN),
+        },
+        Fail::Unreadable => error(StatusCode::BAD_GATEWAY, super::DOWN),
     }
-    if answer.status == 404 {
-        return Err(error(
-            StatusCode::NOT_FOUND,
-            "There is no such open ticket here.",
-        ));
-    }
-    if !answer.ok() {
-        return Err(error(StatusCode::BAD_GATEWAY, super::DOWN));
-    }
-    Ok(answer)
 }
 
 /// What follows a press industry took: the note `said`, with its `data`,
@@ -802,39 +797,34 @@ pub(super) async fn add_text(
         let app = Arc::clone(app);
         let (session, factory) = (who.industry.clone(), factory.to_owned());
         tokio::spawn(async move {
-            crate::industry::post(
-                &*app.industry,
-                &session,
-                &factory,
-                &format!("ticket/{n}/text"),
-                json!({"append": point}),
-            )
-            .await
+            let on = On {
+                session: &session,
+                factory: &factory,
+            };
+            app.industry.add_point(on, n, &point).await
         })
     };
-    let answer = match task.await {
-        Ok(Ok(a)) => a,
-        Ok(Err(d)) => return Err(app.down(who, d)),
-        Err(_) => return Err(error(StatusCode::BAD_GATEWAY, super::DOWN)),
-    };
-    match answer.status {
-        400 | 403 | 409 => {
-            let why = answer.error().map_or(
-                "The ticket's text cannot be changed now.".to_owned(),
-                crate::plain::sentence,
-            );
-            return Err(error(StatusCode::CONFLICT, &why));
+    let added = task
+        .await
+        .map_err(|_| error(StatusCode::BAD_GATEWAY, super::DOWN))?;
+    match added {
+        Ok(_) => {}
+        Err(Fail::Down(d)) => return Err(app.down(who, d)),
+        Err(Fail::Refused(r)) if matches!(r.why, Why::Invalid | Why::Forbidden | Why::Conflict) => {
+            return Err(error(
+                StatusCode::CONFLICT,
+                &r.sentence_or("The ticket's text cannot be changed now."),
+            ));
         }
-        404 => {
+        Err(Fail::Refused(r)) if r.why == Why::Missing => {
             return Err(error(
                 StatusCode::NOT_FOUND,
                 "There is no such open ticket here.",
             ));
         }
-        _ => {}
-    }
-    if !answer.ok() || crate::answers::read::<crate::answers::TextAdded>(&answer.body).is_none() {
-        return Err(error(StatusCode::BAD_GATEWAY, super::DOWN));
+        Err(Fail::Refused(_) | Fail::Unreadable) => {
+            return Err(error(StatusCode::BAD_GATEWAY, super::DOWN));
+        }
     }
     let said = format!("@{} added a point to #{n}'s text", who.login);
     let mut chats = vec![cid.to_owned()];
@@ -894,26 +884,22 @@ async fn change_text(
     {
         return Err(error(StatusCode::CONFLICT, &decide::session_text(n)));
     }
-    let now = crate::industry::get(
-        &*app.industry,
-        &who.industry,
+    let on = On {
+        session: &who.industry,
         factory,
-        &format!("ticket/{n}"),
-    )
-    .await
-    .map_err(|d| app.down(who, d))?;
-    if now.status == 404 {
-        return Err(error(
-            StatusCode::NOT_FOUND,
-            "There is no such open ticket here.",
-        ));
-    }
-    let Some(view) = now
-        .ok()
-        .then(|| crate::answers::read::<crate::answers::View>(&now.body))
-        .flatten()
-    else {
-        return Err(error(StatusCode::BAD_GATEWAY, super::DOWN));
+    };
+    let view = match app.industry.ticket(on, n).await.and_then(Ticket::read) {
+        Ok(a) => a.read,
+        Err(Fail::Down(d)) => return Err(app.down(who, d)),
+        Err(Fail::Refused(r)) if r.why == Why::Missing => {
+            return Err(error(
+                StatusCode::NOT_FOUND,
+                "There is no such open ticket here.",
+            ));
+        }
+        Err(Fail::Refused(_) | Fail::Unreadable) => {
+            return Err(error(StatusCode::BAD_GATEWAY, super::DOWN));
+        }
     };
     if !view.walk.may_change {
         return Err(error(StatusCode::FORBIDDEN, &decide::not_yours(n)));
@@ -925,42 +911,42 @@ async fn change_text(
     let task = {
         let app = Arc::clone(app);
         let (session, factory) = (who.industry.clone(), factory.to_owned());
-        let body = json!({"title": title, "body": body});
+        let ask = ChangeAsk {
+            title: title.clone(),
+            body: body.clone(),
+        };
         tokio::spawn(async move {
-            crate::industry::post(
-                &*app.industry,
-                &session,
-                &factory,
-                &format!("ticket/{n}/change"),
-                body,
-            )
-            .await
+            let on = On {
+                session: &session,
+                factory: &factory,
+            };
+            app.industry.change(on, n, &ask).await
         })
     };
-    let answer = match task.await {
-        Ok(Ok(a)) => a,
-        Ok(Err(d)) => return Err(app.down(who, d)),
-        Err(_) => return Err(error(StatusCode::BAD_GATEWAY, super::DOWN)),
-    };
-    match answer.status {
-        403 => return Err(error(StatusCode::FORBIDDEN, &decide::not_yours(n))),
-        400 | 409 => {
-            let why = answer.error().map_or(
-                "The ticket's text cannot be changed now.".to_owned(),
-                crate::plain::sentence,
-            );
-            return Err(error(StatusCode::CONFLICT, &why));
+    let changed = task
+        .await
+        .map_err(|_| error(StatusCode::BAD_GATEWAY, super::DOWN))?;
+    match changed {
+        Ok(_) => {}
+        Err(Fail::Down(d)) => return Err(app.down(who, d)),
+        Err(Fail::Refused(r)) if r.why == Why::Forbidden => {
+            return Err(error(StatusCode::FORBIDDEN, &decide::not_yours(n)));
         }
-        404 => {
+        Err(Fail::Refused(r)) if matches!(r.why, Why::Invalid | Why::Conflict) => {
+            return Err(error(
+                StatusCode::CONFLICT,
+                &r.sentence_or("The ticket's text cannot be changed now."),
+            ));
+        }
+        Err(Fail::Refused(r)) if r.why == Why::Missing => {
             return Err(error(
                 StatusCode::NOT_FOUND,
                 "There is no such open ticket here.",
             ));
         }
-        _ => {}
-    }
-    if !answer.ok() || crate::answers::read::<crate::answers::Changed>(&answer.body).is_none() {
-        return Err(error(StatusCode::BAD_GATEWAY, super::DOWN));
+        Err(Fail::Refused(_) | Fail::Unreadable) => {
+            return Err(error(StatusCode::BAD_GATEWAY, super::DOWN));
+        }
     }
     mark(EditState::Made);
     let said = format!("@{} changed #{n}'s text", who.login);

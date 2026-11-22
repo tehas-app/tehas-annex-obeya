@@ -137,11 +137,10 @@ only that way.
   sent as it is: fail closed, and the dashboard never waits on Obeya.
 - **What it can push today**, with the contract as it is:
   - a **menu** item, `{"id": "obeya", "label": "Obeya", "url": "<[obeya]
-    url>/f/<factory>/"}`, beside "New ticket" and "Releases". Until tehas
-    has a menu item that opens a page of its own, it opens in the dock,
-    where Obeya shows "Open in a full page" (A18). tehas's branch
-    `host-bridge-page-items` adds `menu[].open = "page"`; industry sends
-    it once it vendors a tehas release with it;
+    url>/f/<factory>/", "open": "page"}`, beside "New ticket" and
+    "Releases". tehas 2.0's menu items take `open: "page"`, so it opens a
+    page of its own; shown in a frame all the same, Obeya shows "Open in
+    a full page" (A18);
   - **ticket notes**, a short text on a ticket's card, from the ticket's
     state only (a question waits, a run stopped). tehas refuses `http://`
     note links, so the workshop links each note to
@@ -161,10 +160,10 @@ only that way.
   person's chat, behind their sign-in.
 - **Messages** to a factory as a whole go by `tehas host-message` through
   industry, as industry's alerts do, never by the bridge.
-- **New kinds of view** go to tehas as asks, never as patches: first a menu
-  item that opens a page of its own rather than the dock, since Obeya is a
-  full page. A new bridge field is added to tehas's contract and samples,
-  pulled into industry with `cargo xtask tehas pull`, and only then sent.
+- **New kinds of view** go to tehas as asks, never as patches, as the menu
+  item that opens a page of its own did (tehas 2.0). A new bridge field
+  is added to tehas's contract and samples, pulled into industry with
+  `cargo xtask tehas pull`, and only then sent.
 - The workshop's landing page links each factory's Obeya too.
 
 ### 4. Who is signed in
@@ -223,10 +222,12 @@ only that way.
 
 ### 8. The look
 
-- The beesknees26 theme and the logo and logotype come from a pinned tehas
-  release (v1.0.0-beta.7, A20), pulled by `scripts/tehas.py`, which writes them
-  with a manifest naming the tag in the format `cargo xtask tehas pull`
-  uses in tehas-industry (B2). Never edited by hand.
+- The beesknees26 theme and the logo and logotype come from the pinned
+  tehas kit (A20, D23): on this branch one commit of tehas's
+  `refactor/coding-standard-v2`, unsigned, until tehas 2.0.0 at the trio.
+  `scripts/tehas.py` pulls them and writes a manifest in the format
+  `cargo xtask tehas pull` uses in tehas-industry (B2). Never edited by
+  hand.
 - Everything Obeya adds is named `obeya-` (A20).
 - The pages are JavaScript modules with JSDoc types checked by `tsc`, built
   on native features first (`<dialog>`, `<details>`, `inert`, the History
@@ -361,13 +362,13 @@ otherwise.
 | What industry's statuses mean (400, 401, 403, 404, 409, 413, 5xx) | industry | `src/industry.rs` maps 401 and the NOT_READER 403 to `Down` | 26 places, a `match` counted once: web/api.rs 15, web/chat.rs 6, web.rs 3, turn.rs 2; among them the matches at web/chat.rs:801,929 and web/api.rs:1440, `matches!` at web/api.rs:1422, the status passed on to the page at web/api.rs:433,1423 and into a note at turn.rs:440 | `industry-statuses` | O4 |
 | Industry's sentences `KEY_REFUSED`, `NOT_READER`, `NO_RELEASES` | industry | `src/industry.rs` (two of three) | `NO_RELEASES` at `src/web/api.rs:384`, compared at 424; also `src/fixture.rs:206` | `industry-sentences` | O4, O2 |
 | Industry's answer shapes (N1 to N13, R1 to R6, D17, skills) | industry | `src/answers.rs`, typed, tested on 51 samples at industry 9e2458b0 | the ticket view read raw by key: tools.rs 11, turn.rs 3, web/chat.rs 2, web.rs 1; decide.rs 5 lines (`grep -nE 'view\[' src/decide.rs`: 1286, 1445, 1812, 1815, 1856, in `others_pressed`, `millwright_news`, `took`, `progress_facts`, each taking the view as `&Value`); the releases answer read untyped in `Places::from_releases` and `tickets_from` (`src/decide.rs:224,265`); parsed to check and then used raw at tools.rs:356, web/api.rs:458-463,717,1278, web/chat.rs:471,600,817,946; the session piece untyped (`src/decide.rs:2153`); the flow events read by key in `src/debug.rs:175-247` | `untyped-signatures`, `untyped-fields` | O4, O6 |
-| Industry's releases and view as the page reads them (passed through at `src/web/api.rs:234,715-722`) | industry | `src/answers.rs` | releases fields (`.slots`, `.units`, `pin.issue/epic`, `.basis`): 39 lines in 10 JS files; view fields (`.millwright`, `.logbook`, `.pending`, `.progress.stages/detail`, `.question.choices`): 13 lines in 5; `roll.auto` read at `assets/obeya-board.model.js:111,140` has no field in `Roll` | none | O4 decides, O8 |
+| Industry's releases and view as the page reads them (passed through at `src/web/api.rs:234,715-722`) | industry | `src/answers.rs` | releases fields (`.slots`, `.units`, `pin.issue/epic`, `.basis`): 39 lines in 10 JS files; view fields (`.millwright`, `.logbook`, `.pending`, `.progress.stages/detail`, `.question.choices`): 13 lines in 5; `roll.auto` is `Roll::auto`, required (no-compat item 6) | none | O4 decides, O8 |
 | Industry's request bodies (take, text, change, move, apply, prepare, release, comment, file, report, close) | industry | none | web/api.rs, web/chat.rs, tools.rs (the move body, kept in the offer and sent by web/chat.rs:1032), `decide::close_request` | none | O4 |
 | Industry's stream: `event:`/`data:` framing, the hint kinds | industry | `src/industry.rs` (framing), `answers::HINTS` (kinds) | `src/web/chat.rs:1452-1476` matches the kinds again; `chat` falls to `_` | none | O4 |
 | Industry's word sets: state kinds, release slots, board stages | industry | none; `answers.rs` types them as `String` | state kinds: decide.rs 39, fixture.rs 32, tools.rs 6, web/chat.rs 5, plain.rs 4, web/api.rs 2, web.rs 2, bridge.rs 2, turn.rs 1; slots `current/next/backlog`: tools.rs 9, fixture.rs 8, decide.rs 7, web/chat.rs 4, web/api.rs 1; quoted in 7 JS modules | none | O4 (enums in answers.rs), O6 |
 | Industry's sign-in hand-off `<landing>/auth/frame` | industry's landing | `assets/obeya-signin.js` | none | `industry-in-pages` | none |
-| The gateway's chat wire (messages, roles, `tool_calls`, `tool_call_id`) | gateway | `src/gateway.rs` | `gateway-wire` 43: 10 are the wire in turn.rs and 7 in `FixtureModel` (`src/fixture.rs:2470-2800`, `role` and `tool_call_id`); 26 are a line's or an answer's `"choices"` (fixture.rs 7: 3 in `FixtureModel`'s answers, 2 in the ticket view the fixture's industry serves, 2 in the seeded lines; store.rs 6, tools.rs 4, turn.rs 3, web/chat.rs 3, debug.rs 2, web.rs 1) | `gateway-wire` | O5 (narrows the pattern) |
-| The gateway's tool wire (`type: function`, `parameters`, `arguments`) | gateway | none; `src/tools.rs` | 6: tools.rs 4, turn.rs 2; the test model reads `t["function"]["name"]` (`tests/it/common.rs:217`) | `gateway-tools-wire` | O5 |
+| The gateway's chat wire (messages, roles, `tool_calls`, `tool_call_id`, an answer's `choices[0]`, `finish_reason`, `usage.total_tokens`) | gateway | `src/gateway.rs`: private wire structs write the request from the port's `Message`, and `read` reads the answer | none since O5.9; the fixture is counted. At the fork `gateway-wire` counted 43: 10 the wire in turn.rs and 7 in `FixtureModel` (`role` and `tool_call_id`); 26 a line's or an answer's `"choices"`, which the narrowed pattern no longer counts. The tests name the wire only in the contract tests on the recorded samples (`tests/it/gateway_samples.rs`, `tests/it/gateway_port.rs`; `tests-gateway-wire`) | `gateway-wire`, `tests-gateway-wire` | done (O5) |
+| The gateway's tool wire (`type: function`, `function`, `arguments`, `parameters`, `properties`, `additionalProperties`, `minItems`, `maxItems`) | gateway | `src/gateway.rs`: the wire structs write a call and a tool's schema from the port's `ToolCall` and `ToolSpec` | none since O5.5; the fixture is counted. At the fork 6: tools.rs 4, turn.rs 2, and the test model read `t["function"]["name"]` | `gateway-tools-wire` | done (O5) |
 | The gateway's route, auth and busy statuses | gateway | `src/gateway.rs:86,93-100,139` | none | `gateway-route` | none |
 | `config.json` keys | industry writes it | `src/config.rs`, tested on industry's sample | `web::Site` restates the fields (`src/web.rs:57-69`), copied field by field at `src/main.rs:274-286`; `decide.rs:920-921` returns two key names as refusal names | none | O7 (Site), O6 (refusal names) |
 | The `serve` command line and exit codes | industry's unit | `src/main.rs` | none | `cli-flags`, `exit-codes` | none |
@@ -396,9 +397,9 @@ otherwise.
 | Debug record kinds (`given`, `sent`) | the store | `pub type Record = (i64, String, Value)` (`store.rs:53`) hides `Value` from `untyped-signatures`; read in debug.rs, web/api.rs | none | O3 |
 | Use kinds (`message`, `tokens`) | the store | turn.rs:354,371; web/api.rs:752,777 | none | O3 |
 | The time | `App::now()` (`src/web.rs:309`) | `crate::now_ms()` at `store.rs:403`, `web/api.rs:370`; 10 in fixture.rs | `shell-clock` | O3, O2 |
-| Helper tool names | `src/tools.rs`, no enum | lines: tools.rs 29, fixture.rs 20; the prompts | none | O5, O2 |
-| The prompt's sentences | `src/turn.rs` | the fake model parses them back (`src/fixture.rs:2349-2694`), 13 | `prompt-sentences` | O2 |
-| Stage words and names | `decide::Stage` | `src/tools.rs:81`; the names again in `assets/obeya-text.js`, `obeya-progress.js` | none | O6, O8 |
+| Helper tool names | `src/tools.rs`, the `Tool` enum (`Tool::ALL`, its names, `Tool::parse`; `Name::Unknown` for a name Obeya does not know) | the prompts (`src/system-*.md`), prompt craft; `FixtureModel` calls a `Tool` (`src/fixture.rs`, `call`). At the fork: tools.rs 29 lines, fixture.rs 20 | `tool-names` | done (O5) |
+| The prompt's sentences | `src/turn.rs` (`INTRO`, `CATCH_UP_ASK`, `ABOUT`, `FROZEN_WHILE`, `TICKET_DATA`, `NOTE_LEAD`, `SESSION_IS_OPEN`) and `src/decide.rs` (`FROM_THE_PLUGIN`), as consts | `FixtureModel` compares with the consts. At the fork it parsed 13 back, written again | `prompt-sentences` | done (O5) |
+| Stage words and names | `decide::Stage` | `src/tools.rs` `STAGE_WORDS` (the stage filter, a test holds it to `Stage::ALL`); the names again in `assets/obeya-text.js`, `obeya-progress.js` | none | O6, O8 |
 | Press kinds and labels; close reasons; the note limit; input limits; chat id and ticket number forms | `src/decide.rs` | the page writes them again (obeya-text.js, obeya-fit.js, obeya-acts.render.js, obeya-composer.render.js, obeya-markdown.js, obeya-route.js), and some have drifted: the command name's 32 characters, the chat id at `obeya-markdown.js:23`, a leading zero at `obeya-acts.render.js:613` | none | O8 |
 | Offer rules (one point, one change, three proposals) | `src/tools.rs`, mixed with I/O: `run`, `propose_press`, `propose_move`, `propose_text`, `propose_change`, `draft_ticket` (`tools.rs:257,481-770,870-919`) | none | none | O5 |
 | The release cap of ten and Auto release | industry's `queue` crate (AGENTS rule 5) | `src/fixture.rs:31,996-1071` plays it; the page's words at `obeya-board.model.js:12-13`, `obeya-tour.js:42` | none | O2 |
@@ -409,8 +410,8 @@ otherwise.
 | --- | --- | --- | --- | --- | --- | --- |
 | `Industry` (`src/industry.rs:81`) | `call(Method, path, session, Option<Value>) -> Answer{status, body}`, `events(session, factory) -> Hint{kind, data}`; helpers `take`, `who`, `signout`, `get`, `post`, `skills` | `HttpIndustry`; the `Ending` decorator (`src/web.rs:127-170`) | `FixtureIndustry` (`src/fixture.rs:2239`, by path: 25, `fixture-routes`, O2); `FakeIndustry` (`tests/it/common.rs:64-156`, by method and path: the tests name industry's paths on 115 lines, `tests-industry-paths`, O2); a stand-in server on the samples (`tests/it/industry_samples.rs:438-536`) | no; `hyper::Method` is part of it | body in, `Answer.body`, `Hint.data`; industry.rs 5 signatures, 2 fields | O4, O2 |
 | Industry's answers (`answers::read<T>(&Value)`) | `read`, `release_presses`, `closed`, `Offers::sound`, `Roll::sound` | serde types | contract tests on the samples | the types are industry's, not Obeya's | `read` takes `&Value`; `FlowEvent.rest`; answers.rs 3 signatures, 1 field | O4 |
-| `Model` (`src/gateway.rs:56`) | `ask(&[Value] messages, &[Value] tools) -> Answer{text, calls, tokens, cut}`; named as `gateway::` outside the adapter on 5 lines, `gateway-imports` | `Gateway` | `FixtureModel` (`src/fixture.rs:2280`, reads the wire and the prompt); `Script` (`tests/it/common.rs:202`, the tests read the wire's fields on 14 lines, `tests-gateway-wire`); a stand-in gateway on Obeya's own recorded requests (`tests/it/gateway_samples.rs`, `tests/gateway-samples/`), and `gateway::read` on answers written from the wire table until industry's are recorded | no | messages, tools, `Call.args`; gateway.rs 4 signatures, 1 field | O5, O2 |
-| Helper tools (`tools::run`, `src/tools.rs:240`) | `run(ctx, left, name, &Value) -> Value`, `schemas_for`, `last_schemas` | `src/tools.rs` | none | no | args, results, schemas, `Offer.action`, three `Left` fields; tools.rs 26 signatures, 4 fields | O5 |
+| `Model` (`src/model.rs`) | `ask(&[Message], &[ToolSpec]) -> Result<Answer{text, calls: Vec<ToolCall>, tokens, cut}, Failure>`; `Failure` is `Busy` or `Other`; a call's arguments are `Args`, a result `Shown`. Outside the adapter only `main.rs` names `gateway::` (to build it), and the contract tests (`gateway-imports`) | `Gateway` (`src/gateway.rs`) | `FixtureModel` (`src/fixture.rs`, reads the port's `Message` and the prompt's consts); `Script` (`tests/it/common.rs`, keeps each round's `Message`s and `ToolSpec`s); a stand-in gateway on Obeya's own recorded requests (`tests/it/gateway_samples.rs`, `tests/gateway-samples/`), the same samples read back as the port's types (`tests/it/gateway_port.rs`), and `gateway::read` on answers written from the wire table until industry's are recorded | yes | gateway.rs 1 signature, `call` (the floor below); none across the port | done (O5) |
+| Helper tools (`tools::run`, `src/tools.rs`) | `run(ctx, left, &Name, &Args) -> Value`, `schemas`, `schemas_for`, `last_schemas` (each `Vec<ToolSpec>`) | `src/tools.rs` | none | no | the results; tools.rs 18 signatures, no public field (at the fork: args, results, schemas, `Offer.action`, three `Left` fields; 26 signatures, 4 fields) | the results, a later port |
 | `Memory` (`src/memory.rs:23`) | `add`, `search_words`, `search_meaning`, `remove`, `clear` | `LocalMemory`, `VipuneMemory` | none; `LocalMemory` on a temporary store; a fake vipune program (`tests/it/memory.rs:163`) | yes | none; errors are `String` | O7 |
 | `Stores` and `Person` (`src/store.rs:220,553`) | no trait; 71 public items | SQLite | none; a real store in a temporary folder | yes, but `with` hands out the connection | lines, drafts, records, files; store.rs 9 signatures, 2 fields, the `Record` alias | O3, O7 |
 | The live hub (`src/live.rs:28`) | `to_person`, `to_factory`, `listen_person`, `listen_factory`, `watching`, `listening` | tokio broadcast; `ChannelBody` | none; tests read the stream through `App::handle` | yes | every event; live.rs 4 signatures, 1 field | O3 |
@@ -430,6 +431,16 @@ otherwise.
 | The page context `P` (`assets/obeya-page.js:391-394`) and island events (`emit`) | every helper of the page, typed `any`; `emit(verb, detail)` | the controller; the kit's `island` | `events.test.mjs` for the events | yes | `any` throughout | O8 |
 | The kit (`assets/kit`) | `feed`, `press`, `stream`, `shared`, `island`, `view` | tehas | `resetPage` | tehas's terms | `data: any` | O8 |
 | Browser storage, other windows, the clipboard, the preview | `localStorage`, `BroadcastChannel`, `copy`, `openPreview` | the browser | none | storage and channel are used directly | none | O8 |
+
+The model port's written floor, with its reason:
+
+| `Value` in a signature | Where | Why | Goes |
+| --- | --- | --- | --- |
+| `call(i, &Value) -> ToolCall` | gateway.rs | the adapter's own lenient reading of an untrusted answer: an id, a name and arguments each kept within their limits or left empty | stays |
+
+The helper tools' results are still `Value` (`tools::run` and the tool
+functions), a later port's. `Args` keeps the model's arguments in a
+private map, counted by neither check.
 
 ### Found on the way
 
@@ -531,6 +542,12 @@ First in v0.1.0. `POST <gateway_url>/<pool>/v1/chat/completions`, with
 | A tool | `{type: function, function: {name, description, parameters}}` |
 | Answer | `choices[0].message.content`, `choices[0].message.tool_calls`, `choices[0].finish_reason` (stop, tool_calls), `usage.total_tokens` |
 | Busy | 429 or 503 |
+
+The tools Obeya offers, their names, descriptions and parameters, are
+written by `tools.rs` and held byte for byte by the samples in
+`tests/gateway-samples/`, recorded on v0.6.3. One change to the tool set
+since: the stage filter of `list_tickets` offers `idea` first, the Idea
+stage of D22 (the owner, 2026-11-22).
 
 ### `config.json`
 

@@ -7,7 +7,7 @@ import { model } from "./obeya-mega.model.js";
 /** @type {Record<string, string>} */
 const LABEL = { tasks: "Tasks", milestones: "Milestones", pins: "Pinned chats" };
 /** @type {Record<string, string>} */
-const COLS = { tasks: "6", milestones: "3", pins: "cards" };
+const COLS = { tasks: "7", milestones: "3", pins: "cards" };
 
 export const mount = viewOn((props, ctx, host) => {
   const { emit } = ctx;
@@ -31,7 +31,7 @@ export const mount = viewOn((props, ctx, host) => {
     if (!x.which) return null;
     if (x.down) return html`<p class="obeya-col-none">${DOWN}</p>`;
     const grid = (/** @type {unknown} */ body) => html`<div class=${"obeya-mega-grid obeya-cols-" + COLS[x.which]}>${body}</div>`;
-    if (!x.ready) return [skeleton(1, "obeya-head-skel"), grid(Array.from({ length: x.which === "tasks" ? 6 : 3 }, () => html`<div class="obeya-mega-col">${skeleton(4)}</div>`))];
+    if (!x.ready) return [skeleton(1, "obeya-head-skel"), grid(Array.from({ length: x.which === "tasks" ? 7 : 3 }, () => html`<div class="obeya-mega-col">${skeleton(4)}</div>`))];
     if (x.which === "tasks") {
       return [head("Tasks", x.open + " open tickets" + (x.toward ? ", toward " + x.toward : "") + ". Pick one to talk about it.",
         [anchor(x, "tasks"), btn("obeya-btn", "View all tasks", go("list", { kind: "tasks" }))]),

@@ -7,7 +7,7 @@ use obeya::decide;
 use obeya::industry::Down;
 use serde_json::{Value, json};
 
-use crate::common::{World, calls};
+use crate::common::{World, calls, results};
 
 const F: &str = "/api/f/acme";
 const SKILLS: &str = "/obeya/f/acme/skills";
@@ -80,13 +80,12 @@ async fn wizard_cid(w: &World, c: &str, text: &str) -> (String, Value) {
 
 fn system_of(w: &World) -> String {
     let asked = w.model.asked.lock().unwrap().clone();
-    asked[0][0]["content"].as_str().unwrap().to_owned()
+    asked[0][0].text().to_owned()
 }
 
 fn first_tool_result(w: &World) -> Value {
     let asked = w.model.asked.lock().unwrap().clone();
-    let m = asked[1].iter().find(|m| m["role"] == "tool").unwrap();
-    serde_json::from_str(m["content"].as_str().unwrap()).unwrap()
+    serde_json::from_str(results(&asked[1])[0]).unwrap()
 }
 
 #[tokio::test]
@@ -234,10 +233,9 @@ async fn a_shaped_turn_offers_an_answer_only_word_for_word_from_the_question() {
     w.model.says("Merge it, or wait?");
     let (cid, got) = open(&w, &c, 457).await;
     let asked = w.model.asked.lock().unwrap().clone();
-    let results: Vec<Value> = asked[1]
-        .iter()
-        .filter(|m| m["role"] == "tool")
-        .map(|m| serde_json::from_str(m["content"].as_str().unwrap()).unwrap())
+    let results: Vec<Value> = results(&asked[1])
+        .into_iter()
+        .map(|r| serde_json::from_str(r).unwrap())
         .collect();
     assert_eq!(
         results[0],
@@ -372,13 +370,10 @@ async fn a_chat_once_shaped_stays_shaped_when_its_skills_cannot_be_read() {
     say("Write it up").await;
     assert!(!system_of_last(&w).contains("## From the plugin"));
     let asked = w.model.asked.lock().unwrap().clone();
-    let errors: Vec<String> = asked
-        .last()
-        .unwrap()
-        .iter()
-        .filter(|m| m["role"] == "tool")
-        .filter_map(|m| {
-            let v: Value = serde_json::from_str(m["content"].as_str().unwrap()).ok()?;
+    let errors: Vec<String> = results(asked.last().unwrap())
+        .into_iter()
+        .filter_map(|r| {
+            let v: Value = serde_json::from_str(r).ok()?;
             v["error"].as_str().map(str::to_owned)
         })
         .collect();
@@ -406,10 +401,7 @@ async fn a_chat_once_shaped_stays_shaped_when_its_skills_cannot_be_read() {
 
 fn system_of_last(w: &World) -> String {
     let asked = w.model.asked.lock().unwrap().clone();
-    asked.last().unwrap()[0]["content"]
-        .as_str()
-        .unwrap()
-        .to_owned()
+    asked.last().unwrap()[0].text().to_owned()
 }
 
 #[tokio::test]

@@ -1,5 +1,6 @@
 use std::collections::BTreeSet;
 
+use obeya::asks::{Close, CloseReason};
 use obeya::decide::{self, Need, Stage, Subject};
 use serde_json::{Value, json};
 
@@ -12,7 +13,7 @@ fn stages_follow_industry_kinds() {
         ("waits", Stage::Queue),
         ("blocked", Stage::Queue),
         ("held", Stage::Queue),
-        ("not_ready", Stage::Review),
+        ("not_ready", Stage::Idea),
         ("planning", Stage::Plan),
         ("running", Stage::Build),
         ("refreshing", Stage::Build),
@@ -33,6 +34,20 @@ fn stages_follow_industry_kinds() {
     assert_eq!(decide::stage_name("running"), "Production");
     assert_eq!(decide::stage_name("question"), "Waits on you");
     assert_eq!(decide::stage_name("bogus"), "Unreadable");
+}
+
+#[test]
+fn a_ticket_not_ready_yet_is_at_idea() {
+    // D22: a ticket not in line yet, as one waiting for its go-ahead, is at
+    // Idea; its status line still says it waits on the person.
+    assert_eq!(decide::stage("not_ready"), Some(Stage::Idea));
+    assert_eq!(Stage::Idea.word(), "idea");
+    assert_eq!(Stage::parse("idea"), Some(Stage::Idea));
+    assert_eq!(Stage::ALL[0], Stage::Idea);
+    assert_eq!(serde_json::to_value(Stage::Idea).unwrap(), json!("idea"));
+    assert_eq!(decide::stage_name("not_ready"), "Waits on you");
+    assert_eq!(decide::state_words("not_ready"), "waiting for a go-ahead");
+    assert_eq!(Stage::parse("proto"), None);
 }
 
 #[test]
@@ -1199,16 +1214,28 @@ fn a_close_is_held_to_industrys_shape_before_it_goes_out() {
         ok(
             json!({"kind": "close", "reason": "completed", "note": "  Done in #445.  ", "extra": 1})
         ),
-        Ok(json!({"kind": "close", "reason": "completed", "note": "Done in #445."}))
+        Ok(Close {
+            reason: CloseReason::Completed,
+            of: None,
+            note: Some("Done in #445.".to_owned()),
+        })
     );
-    // An empty note is left out, and so is a null one.
+    // An empty note is none, and so is a null one.
     assert_eq!(
         ok(json!({"kind": "close", "reason": "not_planned", "note": "   ", "of": null})),
-        Ok(json!({"kind": "close", "reason": "not_planned"}))
+        Ok(Close {
+            reason: CloseReason::NotPlanned,
+            of: None,
+            note: None,
+        })
     );
     assert_eq!(
         ok(json!({"kind": "close", "reason": "duplicate", "of": 432})),
-        Ok(json!({"kind": "close", "reason": "duplicate", "of": 432}))
+        Ok(Close {
+            reason: CloseReason::Duplicate,
+            of: Some(432),
+            note: None,
+        })
     );
     for (bad, why) in [
         (
