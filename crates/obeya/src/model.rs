@@ -1,11 +1,12 @@
 //! The model port: what a helper turn asks a model and what comes back,
 //! in Obeya's terms. The gateway's wire is written in gateway.rs alone.
 //!
-//! These types stand beside the old trait in gateway.rs until the turn
-//! and the fakes move to them (steps O5.5 to O5.8 of the coding standard
-//! v2 plan). Since O5.3 the tools module hands out `ToolSpec`, and since
-//! O5.4 the tools read a call's `Args`; otherwise only the adapter's
-//! converters use them.
+//! These types stand beside the old trait in gateway.rs until the trait
+//! and the fakes move to them (steps O5.6 to O5.8 of the coding standard
+//! v2 plan). Since O5.3 the tools module hands out `ToolSpec`, since O5.4
+//! the tools read a call's `Args`, and since O5.5 the turn writes its
+//! messages as `Message` and gives them to the old trait through the
+//! adapter's converters.
 
 use serde_json::{Map, Value};
 

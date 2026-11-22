@@ -6,9 +6,9 @@
 //!
 //! The request is also written from Obeya's own types (`crate::model`) by
 //! private wire structs, whose field order is the wire's (serde_json keeps
-//! it). Until the turn moves to those types, `v1` turns them into the JSON
-//! the old trait takes, through the same structs, so both send the same
-//! bytes.
+//! it). The turn writes its messages in those types; until the trait
+//! takes them, `v1` turns them into the JSON the old trait takes, through
+//! the same structs, so both send the same bytes.
 
 use std::time::Duration;
 
