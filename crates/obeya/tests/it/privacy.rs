@@ -4,7 +4,9 @@
 use hyper::Method;
 use serde_json::json;
 
-use crate::common::{KEY, World, calls};
+use obeya::store::Stores;
+
+use crate::common::{KEY, TestDir, World, calls};
 
 const F: &str = "/api/f/acme";
 
@@ -366,15 +368,29 @@ async fn a_shared_command_says_nothing_of_its_authors_chat() {
     assert!(!got.text.contains(&cid), "{}", got.text);
 }
 
-/// The shared store as an older Obeya left it: the chat a shared command
-/// was made in kept beside it.
-fn as_an_older_obeya_kept_it(w: &World, cid: &str) {
-    let db = rusqlite::Connection::open(w.dir.path().join("state").join("obeya.db")).unwrap();
-    db.execute(
-        "UPDATE commands SET cid = ?1 WHERE by = 'alice' AND name = 'check'",
-        [cid],
-    )
-    .unwrap();
+#[test]
+fn a_shared_store_an_older_obeya_wrote_keeps_no_chat_once_opened() {
+    let dir = TestDir::new();
+    let s = Stores::open(dir.path()).unwrap();
+    s.share_command("acme", "check", "alice", Some("Check what merged."), 1)
+        .unwrap();
+    drop(s);
+    // As an Obeya before 0.6.4 left it: the chat the command was made in
+    // kept beside it.
+    let path = dir.path().join("obeya.db");
+    rusqlite::Connection::open(&path)
+        .unwrap()
+        .execute("UPDATE commands SET cid = 'j1i2j3123'", [])
+        .unwrap();
+    let s = Stores::open(dir.path()).unwrap();
+    let cid: Option<String> = rusqlite::Connection::open(&path)
+        .unwrap()
+        .query_row("SELECT cid FROM commands", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(cid, None);
+    let shared = s.shared_commands("acme");
+    assert_eq!(shared.len(), 1);
+    assert_eq!(shared[0].by.as_deref(), Some("alice"));
 }
 
 fn shared_cid(w: &World) -> Option<String> {
@@ -393,7 +409,6 @@ async fn clearing_history_forgets_the_chats_commands_were_made_in() {
     let alice = w.sign_in("alice").await;
     let cid = alices_shared_command(&w, &alice).await;
     assert_eq!(shared_cid(&w), None);
-    as_an_older_obeya_kept_it(&w, &cid);
     let state = w
         .call(Method::GET, &format!("{F}/state"), None, Some(&alice))
         .await;
@@ -421,7 +436,10 @@ async fn removing_a_chat_forgets_it_as_where_a_command_was_made() {
     let w = World::new();
     let alice = w.sign_in("alice").await;
     let cid = alices_shared_command(&w, &alice).await;
-    as_an_older_obeya_kept_it(&w, &cid);
+    let state = w
+        .call(Method::GET, &format!("{F}/state"), None, Some(&alice))
+        .await;
+    assert_eq!(own_check(&state.body)["cid"], json!(cid));
     let r = w
         .call(
             Method::DELETE,

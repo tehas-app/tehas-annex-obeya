@@ -364,6 +364,13 @@ impl Stores {
         let people = root.join("people");
         dir(&people)?;
         let shared = open(&root.join("obeya.db"), &SHARED_STEPS)?;
+        // An Obeya before 0.6.4 kept the chat a shared command was made in
+        // beside it. Nothing reads it now, and no file every person shares
+        // keeps it (D19). The column stays, so an older Obeya can still
+        // open the file.
+        shared
+            .execute("UPDATE commands SET cid = NULL WHERE cid IS NOT NULL", [])
+            .map_err(err)?;
         let files = std::fs::read_dir(&people).map_err(|e| format!("{}: {e}", people.display()))?;
         for f in files {
             let path = f.map_err(|e| format!("{}: {e}", people.display()))?.path();
@@ -505,8 +512,8 @@ impl Stores {
         let db = lock(&self.shared);
         match text {
             Some(text) => db.execute(
-                "INSERT INTO commands (factory, name, text, by, cid, at) VALUES (?1, ?2, ?3, ?4, NULL, ?5)
-                 ON CONFLICT (factory, name, by) DO UPDATE SET text = excluded.text, cid = NULL",
+                "INSERT INTO commands (factory, name, text, by, at) VALUES (?1, ?2, ?3, ?4, ?5)
+                 ON CONFLICT (factory, name, by) DO UPDATE SET text = excluded.text",
                 params![factory, name, text, by, at],
             ),
             None => db.execute(
@@ -520,44 +527,24 @@ impl Stores {
 
     /// Removes one chat of `login` and everything of it: lines, memory
     /// rows, files, pin, draft, the commands' note of it, then its watch
-    /// rows and any shared command's. False when it is not theirs.
+    /// rows. False when it is not theirs.
     pub fn remove_chat(&self, login: &str, factory: &str, cid: &str) -> Result<bool, String> {
         let p = self.person(login)?;
         let gone = p.remove_chat(factory, cid)?;
         if gone {
             self.unwatch(login, Some(cid))?;
-            self.unnote(login, Some(cid))?;
         }
         Ok(gone)
-    }
-
-    /// Forgets the chat a shared command of `login` was made in: `cid`, or
-    /// every one. An older Obeya kept it with the command.
-    fn unnote(&self, login: &str, cid: Option<&str>) -> Result<(), String> {
-        let db = lock(&self.shared);
-        match cid {
-            Some(cid) => db.execute(
-                "UPDATE commands SET cid = NULL WHERE by = ?1 AND cid = ?2",
-                params![login, cid],
-            ),
-            None => db.execute(
-                "UPDATE commands SET cid = NULL WHERE by = ?1 AND cid IS NOT NULL",
-                [login],
-            ),
-        }
-        .map(drop)
-        .map_err(err)
     }
 
     /// Clears `login`'s history in every factory: chats, lines, drafts,
     /// pins, recently opened tickets, files and memory, then the watch rows,
     /// then the file is vacuumed. Anchors and own commands stay, without
-    /// the chats they were made in, here and in what is shared.
+    /// the chats they were made in.
     pub fn clear(&self, login: &str) -> Result<Cleared, String> {
         let p = self.person(login)?;
         let out = p.clear()?;
         self.unwatch(login, None)?;
-        self.unnote(login, None)?;
         Ok(out)
     }
 

@@ -1206,7 +1206,8 @@ as not found, and the dialog says the ticket is not open here.
   see who made it ("from @bobby"), in the suggestions, the Commands view
   and the note when it runs, and never the chat it was made in: a chat id
   of another person's is a hint at their chat (AGENTS rule 3). The shared
-  store keeps no chat for it. Clearing one's history, or removing the
+  store keeps no chat for it, and what an older Obeya kept there is
+  cleared when Obeya starts. Clearing one's history, or removing the
   chat, forgets the chat one's own commands were made in, in the same
   step, and the commands stay. The owner's call, 2026-11-22, in the 0.6.x
   patch with the live stream that stops once a person may no longer read
