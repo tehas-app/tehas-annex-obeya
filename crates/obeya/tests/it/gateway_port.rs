@@ -115,8 +115,7 @@ fn param_of(p: &Value) -> Param {
 }
 
 /// Every request recorded from v0.6.3, read back as the port's messages
-/// and tools, is written again byte for byte: by the adapter's `request`,
-/// and through `gateway::v1` (its doc says who uses it and when it goes).
+/// and tools, is written again byte for byte by the adapter's `request`.
 #[test]
 fn every_recorded_request_is_written_again_from_the_ports_types() {
     let g = Gateway::new(URL, POOL, Secret::new(GATEWAY_KEY), MODEL).unwrap();
@@ -150,20 +149,6 @@ fn every_recorded_request_is_written_again_from_the_ports_types() {
                 "{name}, request {}\n got: {got}\nwant: {line}",
                 i + 1
             );
-            assert_eq!(
-                json!(gateway::v1::messages(&messages)).to_string(),
-                v["messages"].to_string(),
-                "{name}, request {}",
-                i + 1
-            );
-            if !tools.is_empty() {
-                assert_eq!(
-                    json!(gateway::v1::tools(&tools)).to_string(),
-                    v["tools"].to_string(),
-                    "{name}, request {}",
-                    i + 1
-                );
-            }
             seen += 1;
         }
     }
@@ -171,13 +156,22 @@ fn every_recorded_request_is_written_again_from_the_ports_types() {
 }
 
 /// Each recorded tool set, read back as the port's tools, is written
-/// again byte for byte through the converter.
+/// again byte for byte by the adapter's `request`: the bytes of its
+/// `tools`, in a request with no messages, past those of the same request
+/// with none on offer.
 #[test]
 fn every_recorded_tool_set_is_written_again_from_the_ports_types() {
+    let g = Gateway::new(URL, POOL, Secret::new(GATEWAY_KEY), MODEL).unwrap();
+    let bare = String::from_utf8(g.request(&[], &[])).unwrap();
+    let head = format!("{},\"tools\":", bare.strip_suffix('}').unwrap());
     for (i, line) in text("tools.jsonl").lines().enumerate() {
         let v: Value = serde_json::from_str(line).unwrap();
         let tools: Vec<ToolSpec> = v.as_array().unwrap().iter().map(spec_of).collect();
-        let got = json!(gateway::v1::tools(&tools)).to_string();
+        let body = String::from_utf8(g.request(&[], &tools)).unwrap();
+        let got = body
+            .strip_prefix(&head)
+            .and_then(|rest| rest.strip_suffix('}'))
+            .unwrap_or_else(|| panic!("tool set {}: a request {body}", i + 1));
         assert!(got == line, "tool set {}\n got: {got}\nwant: {line}", i + 1);
     }
 }
