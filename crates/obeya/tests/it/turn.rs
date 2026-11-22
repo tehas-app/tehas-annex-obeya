@@ -1,5 +1,5 @@
 use hyper::Method;
-use obeya::gateway::Answer;
+use obeya::model::Answer;
 use serde_json::json;
 
 use crate::common::{World, calls, says};

@@ -153,8 +153,8 @@ pattern = '\bgateway::'
 files = ["crates/obeya/src/**/*.rs", "crates/obeya/tests/it/**/*.rs"]
 allowed = ["crates/obeya/src/gateway.rs", "crates/obeya/src/main.rs", "crates/obeya/tests/it/gateway_port.rs", "crates/obeya/tests/it/gateway_samples.rs", "crates/obeya/tests/it/privacy.rs"]
 comment = "//"
-max = 5
-why = "Added by O5.1 (the gateway samples and the contract tests), at today's count: the model port (Model, Answer, Call, Failure) lives in gateway.rs, so web.rs:28, turn.rs:14, fixture.rs:18, tests/it/common.rs:14 and tests/it/turn.rs:2 import it from there. The contract tests (gateway_samples.rs, and gateway_port.rs, the port's types on the same samples, apart because record.sh builds gateway_samples.rs on v0.6.3) name the adapter by design, and privacy.rs is to search the bytes Gateway::request writes (O5.8). O5.6 moves the port to model.rs (5 to 2), O5.7 the fixture (2 to 1) and O5.8 the tests' Script (1 to 0)."
+max = 2
+why = "Added by O5.1 (the gateway samples and the contract tests), at today's count: the model port (Model, Answer, Call, Failure) lived in gateway.rs, so web.rs:28, turn.rs:14, fixture.rs:18, tests/it/common.rs:14 and tests/it/turn.rs:2 imported it from there. The contract tests (gateway_samples.rs, and gateway_port.rs, the port's types on the same samples and the adapter's contract asked through the port, apart because record.sh builds gateway_samples.rs on v0.6.3) name the adapter by design, and privacy.rs is to search the bytes Gateway::request writes (O5.8). O5.6 moved the trait to model.rs, 5 to 2: the fixture and the tests' Script still turn the port's messages into the wire's JSON with gateway::v1. O5.7 moves the fixture (2 to 1) and O5.8 the tests' Script (1 to 0)."
 
 [[check]]
 id = "tests-gateway-wire"
@@ -164,8 +164,8 @@ pattern = '"(role|tool_calls|tool_call_id|function|arguments)"'
 files = ["crates/obeya/tests/it/**/*.rs"]
 allowed = ["crates/obeya/tests/it/gateway_port.rs", "crates/obeya/tests/it/gateway_samples.rs"]
 comment = "//"
-max = 14
-why = "Added by O5.1 (the gateway samples and the contract tests), at today's count: the tests' Script (tests/it/common.rs) reads the offered tools' \"function\" names, and the tests read the messages a turn sent by \"role\" and \"tool_call_id\": shaped.rs 3, web.rs 3, blueprint.rs 2, frozen.rs 2, turn.rs 2, privacy.rs 1. O5.8 makes Script record the port's messages, 14 to 0. O5.2 allowed tests/it/gateway_port.rs beside gateway_samples.rs: it reads the same samples back as the port's types, so it reads their wire fields too, and lives apart because record.sh builds gateway_samples.rs on v0.6.3, which has no port; the count is unchanged."
+max = 13
+why = "Added by O5.1 (the gateway samples and the contract tests), at today's count: the tests' Script (tests/it/common.rs) reads the offered tools' \"function\" names, and the tests read the messages a turn sent by \"role\" and \"tool_call_id\": shaped.rs 3, web.rs 3, blueprint.rs 2, frozen.rs 2, turn.rs 2, privacy.rs 1. O5.8 makes Script record the port's messages, 14 to 0. O5.2 allowed tests/it/gateway_port.rs beside gateway_samples.rs: it reads the same samples back as the port's types, so it reads their wire fields too, and lives apart because record.sh builds gateway_samples.rs on v0.6.3, which has no port; the count is unchanged. O5.6 gave the trait the port's types, 14 to 13: Script reads the offered tools' names from ToolSpec."
 
 [[check]]
 id = "prompt-sentences"
@@ -201,8 +201,8 @@ end = '[{;]'
 pattern = '\bValue\b'
 files = ["crates/obeya/src/**/*.rs"]
 comment = "//"
-max = 131
-why = "The baseline at f9df0c64, 106. #38 (v0.6.2) added 17: debug.rs 8, tools.rs 3, web/chat.rs 2, one each in decide, mask, store and web/api. The ratchet pull request (obeya-v2-ratchet) counts the fixture, 28: FixtureIndustry builds industry's answers and reads its bodies as Value, and FixtureModel reads the messages; step O2 makes both answer the typed ports. O3 typed the chat line, 151 to 137; store.rs keeps 4, two of them its own JSON column (Line::page, LineData::value) and the debug records. O5.2 (the model port's types beside the old) raised it 137 to 139: the temporary converters gateway::v1::messages and gateway::v1::tools hand the old Model::ask its Vec<Value> while the turn moves to the port's types; O5.9 (the model port's contract) removes gateway::v1 and lowers it by both. O5.3 made the tools the port's ToolSpec, 139 to 132: tools.rs's function, object, schemas, draft_schema, choices_schema, schemas_for and last_schemas. O4.1 adds 3, 132 to 135, the industry port's written floor (docs/plans/2026-11-21-o4-o5-ports.md): answers.rs Verbatim::as_json, for the readers that still read industry's document by key, which O6 and O8 type; asks.rs AsCame::of and AsCame::as_json, the requests passed on as they came (the owner's calls 2 to 5). The pull requests after it in O4 lower the count: O4.4 by 2, O4.5 by 4, O4.6 by 2, O4.8 by 1, O4.9 by 6. O5.4 gave the helper tools the port's Args, 135 to 134: tools.rs's number; run and the tool functions still return Value, a later port's. O5.5 made the turn's messages the port's Message, 134 to 133: turn.rs's message_of. O4.4 (branch obeya-v2-o4-4) typed decide's Places::from_releases (ReleasesAnswer) and tickets_from (Tickets), 133 to 131."
+max = 127
+why = "The baseline at f9df0c64, 106. #38 (v0.6.2) added 17: debug.rs 8, tools.rs 3, web/chat.rs 2, one each in decide, mask, store and web/api. The ratchet pull request (obeya-v2-ratchet) counts the fixture, 28: FixtureIndustry builds industry's answers and reads its bodies as Value, and FixtureModel reads the messages; step O2 makes both answer the typed ports. O3 typed the chat line, 151 to 137; store.rs keeps 4, two of them its own JSON column (Line::page, LineData::value) and the debug records. O5.2 (the model port's types beside the old) raised it 137 to 139: the temporary converters gateway::v1::messages and gateway::v1::tools hand the old Model::ask its Vec<Value> while the turn moves to the port's types; O5.9 (the model port's contract) removes gateway::v1 and lowers it by both. O5.3 made the tools the port's ToolSpec, 139 to 132: tools.rs's function, object, schemas, draft_schema, choices_schema, schemas_for and last_schemas. O4.1 adds 3, 132 to 135, the industry port's written floor (docs/plans/2026-11-21-o4-o5-ports.md): answers.rs Verbatim::as_json, for the readers that still read industry's document by key, which O6 and O8 type; asks.rs AsCame::of and AsCame::as_json, the requests passed on as they came (the owner's calls 2 to 5). The pull requests after it in O4 lower the count: O4.4 by 2, O4.5 by 4, O4.6 by 2, O4.8 by 1, O4.9 by 6. O5.4 gave the helper tools the port's Args, 135 to 134: tools.rs's number; run and the tool functions still return Value, a later port's. O5.5 made the turn's messages the port's Message, 134 to 133: turn.rs's message_of. O4.4 (branch obeya-v2-o4-4) typed decide's Places::from_releases (ReleasesAnswer) and tickets_from (Tickets), 133 to 131. O5.6 gave the trait the port's types, 131 to 127: gateway.rs's Model::ask, Gateway's ask and post, and FixtureModel's ask; gateway.rs keeps call, the adapter's lenient reading of an answer, the written floor."
 
 [[check]]
 id = "untyped-fields"
@@ -211,8 +211,8 @@ what = "no serde_json Value in a public field of a type"
 pattern = '^\s*pub\s+\w+\s*:.*\bValue\b'
 files = ["crates/obeya/src/**/*.rs"]
 comment = "//"
-max = 6
-why = "The baseline at f9df0c64: the industry and gateway answers and the live hints carry Value. #38 (v0.6.2) added two: debug.rs events and answers.rs rest. The ratchet pull request (obeya-v2-ratchet) counts the fixture too; it has no public Value field today, and step O2 keeps it so. O3 typed the chat line, its draft and a tool's offer, 12 to 6: industry.rs 2, answers.rs, debug.rs, gateway.rs and live.rs 1 each. Steps O4 and O5 type them."
+max = 5
+why = "The baseline at f9df0c64: the industry and gateway answers and the live hints carry Value. #38 (v0.6.2) added two: debug.rs events and answers.rs rest. The ratchet pull request (obeya-v2-ratchet) counts the fixture too; it has no public Value field today, and step O2 keeps it so. O3 typed the chat line, its draft and a tool's offer, 12 to 6: industry.rs 2, answers.rs, debug.rs, gateway.rs and live.rs 1 each. O5.6 took the old Call and its args from gateway.rs, 6 to 5. Step O4 types the rest."
 
 [[check]]
 id = "pages-untyped"

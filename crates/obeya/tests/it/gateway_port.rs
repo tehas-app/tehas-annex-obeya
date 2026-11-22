@@ -1,6 +1,9 @@
 //! The model port's types held on the gateway samples: every request
 //! and tool set recorded from v0.6.3, read back as the port's messages
-//! and tools, is written again byte for byte.
+//! and tools, is written again byte for byte. And the adapter's own
+//! contract, asked through the port: the route, the key, the busy
+//! statuses, and the edges of reading an answer, written from the wire
+//! table in `docs/architecture.md`.
 //!
 //! These tests name the port's types, which v0.6.3 does not have, so they
 //! live apart from `gateway_samples.rs`: `tests/gateway-samples/record.sh`
@@ -8,11 +11,14 @@
 
 use obeya::Secret;
 use obeya::gateway::{self, Gateway};
-use obeya::model::{Args, Fields, Message, Param, Shown, ToolCall, ToolSpec};
+use obeya::model::{
+    Answer, Args, Failure, Fields, Message, Model, Param, Shown, ToolCall, ToolSpec,
+};
 use serde_json::{Value, json};
+use tokio::net::TcpListener;
 
 use crate::common::URL;
-use crate::gateway_samples::{GATEWAY_KEY, MODEL, POOL, text};
+use crate::gateway_samples::{Ear, GATEWAY_KEY, MODEL, POOL, call, says, stand_in, text};
 
 /// `s` for the life of the test, as a tool spec holds its words.
 fn kept(s: &str) -> &'static str {
@@ -110,7 +116,8 @@ fn param_of(p: &Value) -> Param {
 
 /// Every request recorded from v0.6.3, read back as the port's messages
 /// and tools, is written again byte for byte: by the adapter's `request`,
-/// and through the converters the old trait takes.
+/// and through the converters the fakes still read (`gateway::v1`; its
+/// doc says who uses them and when they go).
 #[test]
 fn every_recorded_request_is_written_again_from_the_ports_types() {
     let g = Gateway::new(URL, POOL, Secret::new(GATEWAY_KEY), MODEL).unwrap();
@@ -174,4 +181,246 @@ fn every_recorded_tool_set_is_written_again_from_the_ports_types() {
         let got = json!(gateway::v1::tools(&tools)).to_string();
         assert!(got == line, "tool set {}\n got: {got}\nwant: {line}", i + 1);
     }
+}
+
+// ------------------------------------------- the gateway's own contract
+
+async fn gateway(ear: &Ear) -> Gateway {
+    let base = stand_in(ear.clone()).await;
+    Gateway::new(&format!("{base}/"), POOL, Secret::new(GATEWAY_KEY), MODEL).unwrap()
+}
+
+#[tokio::test]
+async fn the_gateway_is_called_as_the_contract_says() {
+    let ear = Ear::default();
+    let g = gateway(&ear).await;
+    ear.answer(says("Hello."));
+    let messages = [Message::User("Hello".to_owned())];
+    let a = g.ask(&messages, &[]).await.unwrap();
+    assert_eq!(a.text.as_deref(), Some("Hello."));
+    assert_eq!(a.tokens, 10);
+    let keep = ToolSpec {
+        name: "keep_for_later",
+        about: "Keep it.",
+        takes: Fields::default(),
+    };
+    let tool = json!({"type": "function", "function": {"name": "keep_for_later", "description": "Keep it.",
+                      "parameters": {"type": "object", "properties": {}, "required": [], "additionalProperties": false}}});
+    ear.answer(says("Kept."));
+    g.ask(&messages, std::slice::from_ref(&keep)).await.unwrap();
+    let heard = ear.heard();
+    assert_eq!(heard.len(), 2);
+    for h in &heard {
+        assert_eq!(h.method, "POST");
+        assert_eq!(h.path, "/main/v1/chat/completions");
+        assert_eq!(h.auth.as_deref(), Some(&*format!("Bearer {GATEWAY_KEY}")));
+        assert_eq!(h.kind.as_deref(), Some("application/json"));
+    }
+    // No tools on offer leaves the field out.
+    assert_eq!(
+        String::from_utf8(heard[0].body.clone()).unwrap(),
+        r#"{"model":"a-model-for-the-samples","stream":false,"max_tokens":3000,"temperature":0.2,"messages":[{"role":"user","content":"Hello"}]}"#
+    );
+    assert_eq!(
+        String::from_utf8(heard[1].body.clone()).unwrap(),
+        format!(
+            r#"{{"model":"a-model-for-the-samples","stream":false,"max_tokens":3000,"temperature":0.2,"messages":[{{"role":"user","content":"Hello"}}],"tools":[{tool}]}}"#
+        )
+    );
+}
+
+#[tokio::test]
+async fn busy_is_429_and_503_and_any_other_failure_is_other() {
+    let ear = Ear::default();
+    let g = gateway(&ear).await;
+    let messages = [Message::User("Hello".to_owned())];
+    for (status, want) in [
+        (429, Failure::Busy),
+        (503, Failure::Busy),
+        (500, Failure::Other),
+        (404, Failure::Other),
+        (401, Failure::Other),
+    ] {
+        // The server's words, the key among them, go nowhere.
+        ear.answer((status, json!({"error": GATEWAY_KEY}).to_string()));
+        let got = g.ask(&messages, &[]).await;
+        assert_eq!(got, Err(want), "{status}");
+        assert!(!format!("{got:?}").contains(GATEWAY_KEY));
+    }
+    // A gateway that cannot be reached.
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    drop(listener);
+    let away = Gateway::new(
+        &format!("http://{addr}"),
+        POOL,
+        Secret::new(GATEWAY_KEY),
+        MODEL,
+    )
+    .unwrap();
+    assert_eq!(away.ask(&messages, &[]).await, Err(Failure::Other));
+}
+
+#[tokio::test]
+async fn an_answer_over_a_mebibyte_is_an_empty_answer() {
+    let ear = Ear::default();
+    let g = gateway(&ear).await;
+    let (_, small) = says("x");
+    let big = small.replace("\"x\"", &format!("\"{}\"", "x".repeat(1 << 20)));
+    ear.answer((200, big));
+    let a = g
+        .ask(&[Message::User("Hello".to_owned())], &[])
+        .await
+        .unwrap();
+    assert_eq!(a, empty());
+}
+
+// ------------------------------------------- an answer's edges, read
+
+fn empty() -> Answer {
+    Answer {
+        text: None,
+        calls: vec![],
+        tokens: gateway::USAGE_MISSING,
+        cut: false,
+    }
+}
+
+fn answer_of(message: Value, finish: &str, usage: Value) -> Vec<u8> {
+    json!({"choices": [{"message": message, "finish_reason": finish}], "usage": usage})
+        .to_string()
+        .into_bytes()
+}
+
+fn calls_of(calls: Value) -> Vec<ToolCall> {
+    gateway::read(&answer_of(
+        json!({"role": "assistant", "content": null, "tool_calls": calls}),
+        "tool_calls",
+        json!({"total_tokens": 7}),
+    ))
+    .calls
+}
+
+#[test]
+fn an_unreadable_answer_is_empty_and_costs_what_a_missing_count_costs() {
+    assert_eq!(gateway::USAGE_MISSING, 4000);
+    for bytes in [&b"not json"[..], b"", b"{}", b"[]", br#"{"choices": []}"#] {
+        assert_eq!(gateway::read(bytes), empty(), "{bytes:?}");
+    }
+}
+
+#[test]
+fn a_count_of_zero_or_none_counts_as_missing() {
+    let message = json!({"role": "assistant", "content": "Hi"});
+    for usage in [
+        json!({"total_tokens": 0}),
+        json!({}),
+        json!({"total_tokens": "12"}),
+        json!({"total_tokens": -3}),
+    ] {
+        let a = gateway::read(&answer_of(message.clone(), "stop", usage.clone()));
+        assert_eq!(a.tokens, 4000, "{usage}");
+        assert_eq!(a.text.as_deref(), Some("Hi"));
+    }
+    let a = gateway::read(&answer_of(message, "stop", json!({"total_tokens": 12})));
+    assert_eq!(a.tokens, 12);
+}
+
+#[test]
+fn an_answer_that_did_not_finish_is_cut() {
+    let words = json!({"role": "assistant", "content": "Half a"});
+    let usage = json!({"total_tokens": 7});
+    for (finish, cut) in [
+        ("stop", false),
+        ("tool_calls", false),
+        ("length", true),
+        ("content_filter", true),
+    ] {
+        let a = gateway::read(&answer_of(words.clone(), finish, usage.clone()));
+        assert_eq!(a.cut, cut, "{finish}");
+    }
+    // Nothing said is not cut: there is nothing to keep.
+    let nothing = json!({"role": "assistant", "content": null});
+    assert!(!gateway::read(&answer_of(nothing, "length", usage)).cut);
+}
+
+#[test]
+fn seventeen_calls_keep_sixteen() {
+    assert_eq!(gateway::CALLS_KEPT, 16);
+    let many: Vec<Value> = (0..17)
+        .map(|i| call(&format!("c{i}"), "list_tickets", &json!({})))
+        .collect();
+    let got = calls_of(json!(many));
+    assert_eq!(got.len(), 16);
+    assert_eq!(got[15].id, "c15");
+}
+
+#[test]
+fn an_id_missing_empty_or_too_long_is_the_calls_place() {
+    let long = "i".repeat(65);
+    let ok = "i".repeat(64);
+    let got = calls_of(json!([
+        {"type": "function", "function": {"name": "a", "arguments": "{}"}},
+        {"id": "", "type": "function", "function": {"name": "b", "arguments": "{}"}},
+        {"id": long, "type": "function", "function": {"name": "c", "arguments": "{}"}},
+        {"id": 7, "type": "function", "function": {"name": "d", "arguments": "{}"}},
+        {"id": ok, "type": "function", "function": {"name": "e", "arguments": "{}"}},
+    ]));
+    let ids: Vec<&str> = got.iter().map(|c| c.id.as_str()).collect();
+    assert_eq!(ids, ["call-0", "call-1", "call-2", "call-3", ok.as_str()]);
+}
+
+#[test]
+fn a_name_too_long_or_not_text_is_empty() {
+    let long = "n".repeat(65);
+    let ok = "n".repeat(64);
+    let got = calls_of(json!([
+        {"id": "a", "type": "function", "function": {"name": long, "arguments": "{}"}},
+        {"id": "b", "type": "function", "function": {"name": 3, "arguments": "{}"}},
+        {"id": "c", "type": "function", "function": {"arguments": "{}"}},
+        {"id": "d", "type": "function", "function": {"name": ok, "arguments": "{}"}},
+    ]));
+    let names: Vec<&str> = got.iter().map(|c| c.name.as_str()).collect();
+    assert_eq!(names, ["", "", "", ok.as_str()]);
+}
+
+#[test]
+fn arguments_too_long_not_json_or_not_an_object_are_none() {
+    let limit = 32 << 10;
+    // `n` bytes of JSON: {"w":"…"} is 8 bytes more than its text.
+    let text_of = |n: usize| json!({"w": "x".repeat(n - 8)}).to_string();
+    let object_of = |n: usize| json!({"w": "x".repeat(n - 8)});
+    let got = calls_of(json!([
+        {"id": "a", "type": "function", "function": {"name": "f", "arguments": text_of(limit)}},
+        {"id": "b", "type": "function", "function": {"name": "f", "arguments": text_of(limit + 1)}},
+        {"id": "c", "type": "function", "function": {"name": "f", "arguments": object_of(limit)}},
+        {"id": "d", "type": "function", "function": {"name": "f", "arguments": object_of(limit + 1)}},
+        {"id": "e", "type": "function", "function": {"name": "f", "arguments": "not json"}},
+        {"id": "f", "type": "function", "function": {"name": "f", "arguments": "[1, 2]"}},
+        {"id": "g", "type": "function", "function": {"name": "f", "arguments": "\"words\""}},
+        {"id": "h", "type": "function", "function": {"name": "f", "arguments": [1, 2]}},
+        {"id": "i", "type": "function", "function": {"name": "f", "arguments": 12}},
+        {"id": "j", "type": "function", "function": {"name": "f"}},
+        {"id": "k", "type": "function", "function": {"name": "f", "arguments": "{\"number\": 1.0}"}},
+        {"id": "l", "type": "function", "function": {"name": "f", "arguments": "{\"number\": 1.00}"}},
+        {"id": "m", "type": "function", "function": {"name": "f", "arguments": "{\"number\": 1e2}"}},
+        {"id": "n", "type": "function", "function": {"name": "f", "arguments": "{\"number\": 1}"}},
+    ]));
+    let read: Vec<(bool, String)> = got
+        .iter()
+        .map(|c| (c.args.text("w").is_some(), c.args.to_json()))
+        .collect();
+    assert!(read[0].0, "at the limit, read");
+    assert!(read[2].0, "at the limit, read");
+    for i in [1, 3, 4, 5, 6, 7, 8, 9] {
+        assert_eq!(read[i].1, "{}", "call {i}");
+    }
+    // A number is read as a number, not kept as the model wrote it: one
+    // with a fraction or an exponent stays a float and is written again
+    // the shortest way (1.00 as 1.0, 1e2 as 100.0), never narrowed to a
+    // whole number; one without stays whole.
+    assert_eq!(read[10].1, r#"{"number":1.0}"#);
+    assert_eq!(read[11].1, r#"{"number":1.0}"#);
+    assert_eq!(read[12].1, r#"{"number":100.0}"#);
+    assert_eq!(read[13].1, r#"{"number":1}"#);
 }

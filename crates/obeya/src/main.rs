@@ -12,9 +12,10 @@ use std::time::Duration;
 
 use obeya::config::{self, Config, MemoryKind};
 use obeya::fixture::{self, FixtureIndustry, FixtureModel, World};
-use obeya::gateway::{Gateway, Model};
+use obeya::gateway::Gateway;
 use obeya::industry::HttpIndustry;
 use obeya::memory::{LocalMemory, Memory, VipuneMemory};
+use obeya::model::Model;
 use obeya::store::Stores;
 use obeya::web::{App, Site};
 use obeya::{GATEWAY_KEY_FILE, KEY_MIN, OBEYA_KEY, Secret};
