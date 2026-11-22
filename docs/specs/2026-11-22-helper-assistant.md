@@ -213,6 +213,15 @@ open and dismisses them. Where the replies may not cover the case, the
 last is the way out, in fixed words: "Something else". Declining a
 proposal is a quiet "Not now" that dismisses it and costs no turn.
 
+**One decision is asked once.** The helper does not put the same
+question again in new words; it points to the one that stands. A
+question whose ticket has closed, or whose change has landed, goes in
+the same step. In the millwright's record a third of all asks ended by
+being asked again and a fifth by being overtaken (finding 13 of the
+notes). "Not now" stands beside the recommended act as plainly as the
+act does: where people pressed a choice there, they passed over the
+marked pick more often than they took it.
+
 **Ask with replies only when a wrong guess would cost the person.**
 Otherwise answer. The answer after a reply restates what will now happen
 before it offers an act.
