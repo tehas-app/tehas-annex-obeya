@@ -128,6 +128,13 @@ And when the person does something with it, the row is completed:
 No login, no chat id, no ticket number, no words. Rows are kept 365
 days, as the factory keeps its analytics.
 
+Every field is a number, a yes or no, or a name from a fixed list in the
+code (a factory, a state, a kind of stop, a skill's id and version, an
+act, an open, a refusal's code, an outcome). No field is free text, and
+the function that makes a row cannot be handed any: its inputs are the
+turn's facts and proposals, not its lines. A name outside its list
+makes the row fail to write, with one log line, and the turn goes on.
+
 **The second half arrives later, so one key is kept for a while.** A
 press comes minutes after the turn and "followed by" hours or days
 after. Until then a pending table holds the row's id, the ticket's
@@ -176,7 +183,14 @@ not anything about a named person.
 The offer shows the exact statement that would leave: one sentence, at
 most 300 characters, generic, with no names, accounts, links or ticket
 text, written by the helper from what this person said and passed
-through Obeya's mask. The person can edit it; an edited statement is
+through Obeya's mask. The mask of today hides secrets only, so sharing
+has a stricter one of its own, a pure function that refuses the
+statement, saying which rule, when it holds any of: a secret; a link or
+an address; a login or an account name known to the factory; the
+factory's or the industry's own name; a ticket or pull request number;
+a host path or a setting's name; a date or a time; more than 300
+characters or more than one sentence. It refuses and does not rewrite:
+the person or the helper words it again. The person can edit it; an edited statement is
 masked again on the server and shown again before the button is live.
 Beside it: its kind, and
 the line "Shared with the team's knowledge. It stays there if this chat
