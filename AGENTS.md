@@ -47,9 +47,10 @@ several factories, `tehas-app/tehas-industry`). Start a session with
 Plain and direct prose, short sentences, no em dashes, no hype. Comments
 explain why, and only when the code does not say it.
 
-In the product's words: polite and professional, short and plain. No
-exclamation marks, no "glad to help", no apologies or praise, no code
-names, routes or timings. Tracker-agnostic: "File 4 tickets", "Open the
+In the product's words: friendly as a good customer service agent is,
+calm, set on solving the matter and highly competent; short and plain.
+No jokes, no exclamation marks, no "glad to help", no apologies or
+praise, no code names, routes or timings. Tracker-agnostic: "File 4 tickets", "Open the
 issue", never "on GitHub".
 
 The architecture is the browser's own, whatever library draws the page:

@@ -382,19 +382,26 @@ scenario("Change it on the change card, and a later proposal replaces it", async
   check("only the new one can be pressed", p.all(".obeya-choice").filter((b) => b.textContent === "Change the ticket" && !b.disabled).length === 1);
 });
 
-scenario("a change proposed on text that changed since is refused", async (p, check) => {
+// Buttons belong to the latest answer that has one (D24): the change was
+// proposed on a text that a later press changed, and it can no longer be
+// pressed. The server still refuses a press on text that changed since.
+scenario("a change proposed before a newer offer can no longer be pressed", async (p, check) => {
   await p.goto("/t/443");
   await p.find(".obeya-say.obeya-bot .obeya-msg", "#443");
   await askChange(p, "Change it so the page also says when they asked");
   await p.one(".obeya-edit");
+  const change = () => p.all(".obeya-choice").find((b) => b.textContent === "Change the ticket");
+  check("the change can be pressed while it is the latest offer", !!change() && !change().disabled);
+  await p.say("What does this ticket do?");
+  await p.reply("What does this ticket do?");
+  check("a plain answer leaves it live", !!change() && !change().disabled);
   const point = "The name should link to their profile";
   await p.say(point);
   await p.reply(point);
+  await p.find(".obeya-choice", "Add to the ticket");
+  check("a newer offer leaves the earlier one inert", !!change() && change().disabled && change().closest(".obeya-choices").classList.contains("obeya-stale"));
   await p.press(".obeya-choice", "Add to the ticket");
   await p.find(".obeya-note", "added a point to #443's text");
-  await p.press(".obeya-choice", "Change the ticket");
-  const toast = await p.until(() => p.all(".obeya-toast").find((t) => !t.hidden && /changed since this was proposed/.test(t.textContent)));
-  check("the press is refused, saying the text changed since", !!toast && /^#443's text changed since this was proposed\. Ask again/.test(toast.textContent.trim()));
   await p.press(".obeya-topic-open");
   const t = await p.until(() => { const x = p.d.querySelector("#obeya-sheet .obeya-sheet-text"); return x && x.textContent.includes("profile") ? x : null; });
   check("the text keeps the point and lacks the change", !!t && !t.textContent.includes("when they asked"));
@@ -2041,10 +2048,11 @@ scenario("while the blueprint session is open, a point goes to the planner, not 
   const said = answerText(await p.reply(point));
   check("it says a change to the text reaches only a later refine or build (" + said + ")", /reaches only a later refine or build/.test(said));
   check("Add to the ticket is not offered", !p.all(".obeya-choice").some((b) => b.textContent.includes("Add to the ticket")));
-  const offer = await p.until(() => p.all(".obeya-choice").find((b) => b.textContent === "Reply to the planner: " + point));
-  check("Reply to the planner is offered with the person's own words", !!offer);
+  const offer = await p.until(() => p.all(".obeya-choice").find((b) => b.textContent === "Reply to the planner"));
+  const carries = offer && offer.closest(".obeya-choices").previousElementSibling;
+  check("Reply to the planner is offered under a fixed label, with the person's own words shown above it", !!offer && !!carries && carries.matches(".obeya-carries") && carries.textContent === point);
   check("nothing is sent before the press", !p.byText(".obeya-note", "replied to the planner"));
-  await p.press(".obeya-choice", "Reply to the planner: ");
+  await p.press(".obeya-choice", "Reply to the planner");
   check("pressed, the words go to the planner", !!await p.find(".obeya-note", "replied to the planner on #443"));
   await p.press(".obeya-topic-open");
   const text = await p.until(() => p.d.querySelector("#obeya-sheet .obeya-sheet-text"));
@@ -2278,4 +2286,60 @@ designed("rooms run with no one in them", async (p, check) => {
   check("the room that talked is marked", !!row);
   row.click();
   check("it says what moved", !!await p.find(".obeya-voice .obeya-md", "#427 moved from"));
+});
+
+// ---- The three kinds of button (D24) ----
+
+designed("an act is filled, a reply is a quiet chip, and the way out sends nothing", async (p, check) => {
+  await p.press(".obeya-start", "Start a new ticket");
+  const idea = await p.find(".obeya-choice", "An idea");
+  const out = await p.find(".obeya-choice", "Something else");
+  check("a reply is not drawn as an act", !!idea && !idea.classList.contains("obeya-press") && !idea.closest(".obeya-choices").classList.contains("obeya-offer"));
+  check("the last reply is the way out, in fixed words", !!out && out === [...out.parentElement.children].at(-1) && out.textContent === "Something else");
+  const lines = p.all(".obeya-msg").length;
+  out.click();
+  check("pressed, the replies go", await p.until(() => !p.byText(".obeya-choice", "An idea")));
+  check("nothing is sent", p.all(".obeya-msg").length === lines);
+  const box = p.d.getElementById("obeya-box");
+  check("and the box asks for the person's own words", box.placeholder === "Say it in your own words" && p.d.activeElement === box);
+});
+
+designed("typing dismisses the replies on offer", async (p, check) => {
+  await p.press(".obeya-start", "Start a new ticket");
+  await p.find(".obeya-choice", "An idea");
+  await p.say("Footer overlaps the chat on phones");
+  check("the replies go when the person types", await p.until(() => !p.byText(".obeya-choice", "An idea") && !p.byText(".obeya-choice", "Something else")));
+});
+
+designed("Not now declines an act and costs no turn", async (p, check) => {
+  await p.goto("/t/444");
+  await p.find(".obeya-say.obeya-bot .obeya-msg", "#444");
+  const point = "An empty list should say what to do next";
+  await p.say(point);
+  await p.reply(point);
+  const act = await p.find(".obeya-choice", "Add to the ticket");
+  const no = await p.find(".obeya-choice", "Not now");
+  check("the act is filled and the decline is quiet beside it", !!act && act.classList.contains("obeya-press") && !!no && no.classList.contains("obeya-quiet") && !no.classList.contains("obeya-press"));
+  const lines = p.all(".obeya-msg").length;
+  no.click();
+  check("the offer is left, and can no longer be pressed", await p.until(() => act.disabled && no.disabled));
+  await new Promise((r) => setTimeout(r, 1200));
+  check("nothing is said and nothing is written", p.all(".obeya-msg").length === lines && !p.byText(".obeya-note", "added a point"));
+});
+
+designed("a change of the ticket's state leaves the acts on offer inert", async (p, check) => {
+  await p.press("#obeya-attn .obeya-row", "#431");
+  const again = await p.find(".obeya-choices.obeya-offer .obeya-choice", "Try again");
+  check("the helper's act is live", !!again && !again.disabled);
+  await p.press("#obeya-presses .obeya-btn", "Try again");
+  await p.find(".obeya-say.obeya-bot .obeya-change", "Production");
+  check("once the ticket moved on, it can no longer be pressed", again.disabled && again.closest(".obeya-choices").classList.contains("obeya-stale"));
+});
+
+designed("an open is a link, not an act", async (p, check) => {
+  await p.goto("/t/444");
+  await p.find(".obeya-say.obeya-bot .obeya-msg", "#444");
+  await p.say("How does this fit with #432?");
+  const open = await p.find(".obeya-choice", "Start a chat about #432");
+  check("it is drawn as a link that opens", !!open && open.classList.contains("obeya-open") && !open.classList.contains("obeya-press"));
 });

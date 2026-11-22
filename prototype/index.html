@@ -291,7 +291,15 @@ body.obeya-resizing { cursor: col-resize; user-select: none; }
 .obeya-choices { display: flex; flex-wrap: wrap; gap: 10px; padding-left: 46px; }
 .obeya-choice { font-size: 14px; font-weight: 500; padding: 9px 16px; border: var(--frame); border-radius: 99px; background: var(--surface); cursor: pointer; box-shadow: var(--shadow-card); }
 .obeya-choice:hover { border-color: var(--good); color: var(--text-cool); background: var(--accent-soft); }
-.obeya-choice.obeya-press { border-color: var(--good); color: var(--text-cool); font-weight: 600; }
+/* Three kinds (D24): an act is filled, a reply is a quiet chip, an open is a link. */
+.obeya-choice.obeya-press { border-color: var(--good); background: var(--good); color: var(--text-on-good); font-weight: 600; }
+.obeya-choice.obeya-press:hover { background: var(--good); color: var(--text-on-good); filter: brightness(1.08); }
+.obeya-choice.obeya-quiet, .obeya-choice.obeya-open { border-color: transparent; background: none; box-shadow: none; padding-left: 8px; padding-right: 8px; }
+.obeya-choice.obeya-quiet { color: var(--text-faint); font-weight: 400; }
+.obeya-choice.obeya-open { color: var(--text-cool); text-decoration: underline; text-underline-offset: 3px; }
+.obeya-choice.obeya-open::after { content: " \2192"; }
+.obeya-choices.obeya-stale .obeya-choice:not(.obeya-chosen) { opacity: 0.3; }
+.obeya-carries { margin: 0 0 0 46px; padding: 8px 14px; border-left: 3px solid var(--good); font-size: 14px; color: var(--text-cool); background: var(--accent-soft); border-radius: 0 12px 12px 0; }
 .obeya-choice:disabled { opacity: 0.45; cursor: default; box-shadow: none; }
 /* The wizard's ticket before it is filed */
 .obeya-draft { margin-left: 46px; background: var(--surface); border: var(--frame); border-radius: 20px; box-shadow: var(--shadow-card-up); overflow: hidden; }
@@ -990,6 +998,7 @@ button[aria-busy="true"]:disabled { opacity: 0.85; cursor: progress; }
 button[aria-busy="true"]::after { content: ""; display: inline-block; width: 0.8em; height: 0.8em; margin-left: 0.5em; vertical-align: -0.1em; box-sizing: border-box; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: busy-turn 0.7s linear infinite !important; }
 @keyframes busy-turn { to { transform: rotate(360deg); } }
 .obeya-choice[aria-busy="true"], .obeya-choice.obeya-chosen { opacity: 1 !important; border-color: var(--good); color: var(--text-cool); background: var(--accent-soft); }
+.obeya-choice.obeya-quiet.obeya-chosen { border-color: transparent; background: none; color: var(--text-faint); }
 .obeya-skel-wrap { display: grid; gap: 10px; padding: 10px 6px; }
 .obeya-skel { height: 14px; border-radius: 7px; background: var(--rule); animation: skel-pulse 1.2s ease-in-out infinite !important; }
 .obeya-skel:nth-child(3n) { width: 68%; }
@@ -1834,13 +1843,37 @@ function me(text, c = current) { return meRich(text, null, c); }
 // A note says who did it, by login.
 function note(text, c = current) { const n = el("div", "obeya-note", text); linkify(n); return add(n, c); }
 function day(text, c = current) { return add(el("div", "obeya-day", text), c); }
+// The fixed way out of a reply set, and the quiet decline of an act (D24).
+const ELSE = "Something else", NOT_NOW = "Not now", OWN_WORDS = "Say it in your own words";
+// Buttons belong to the latest answer that has one (D24): a newer act, or a
+// change of the ticket's state, leaves the earlier acts as they were pressed
+// and no longer live.
+function staleActs(c) {
+  for (const row of c.inner.querySelectorAll(".obeya-choices.obeya-offer:not(.obeya-stale)")) {
+    row.classList.add("obeya-stale");
+    for (const x of row.querySelectorAll("button")) x.disabled = true;
+  }
+}
+// Typing is always open and dismisses the replies on offer (D24).
+function dropReplies(c) {
+  for (const row of c.inner.querySelectorAll(".obeya-choices:not(.obeya-offer)"))
+    if (row.querySelector("button:not(:disabled)")) row.remove();
+}
+// An entry is [label, fn, kind]. In a row of acts, "Not now" is the quiet
+// decline and kind "open" is a link that opens a view and changes nothing.
 function choices(list, press, c = current, done = false) {
   // An offer of a press can be left; a question of the wizard's is a choice.
   const row = el("div", "obeya-choices" + (press ? " obeya-offer" : ""));
-  for (const [label, fn] of list) {
-    const b = el("button", "obeya-choice" + (press ? " obeya-press" : ""), label); b.type = "button"; b.disabled = done;
+  if (press && !done) staleActs(c);
+  for (const [label, fn, kind] of list) {
+    const quiet = press && label === NOT_NOW, opens = kind === "open", other = !press && label === ELSE;
+    const b = el("button", "obeya-choice" + (quiet ? " obeya-quiet" : opens ? " obeya-open" : press ? " obeya-press" : other ? " obeya-quiet" : ""), label); b.type = "button"; b.disabled = done;
     b.addEventListener("click", () => {
+      // The way out sends nothing: the replies go and the box takes the cursor.
+      if (other) { row.remove(); box.placeholder = OWN_WORDS; box.focus(); return; }
       for (const x of row.querySelectorAll("button")) x.disabled = true;
+      // Declining costs no turn.
+      if (quiet) { b.classList.add("obeya-chosen"); row.classList.add("obeya-stale"); if (fn) fn(label); return; }
       b.setAttribute("aria-busy", "true");
       setTimeout(() => { b.removeAttribute("aria-busy"); b.classList.add("obeya-chosen"); fn(label); }, 350);
     });
@@ -2811,7 +2844,7 @@ function wizard(c) {
   me("Start a new ticket");
   think((c) => {
     bot("<p>Is this an idea for something new or better, or is something not working?</p>", c);
-    choices([["An idea for something new or better", idea], ["Something isn't working", idea]], false, c);
+    choices([["An idea for something new or better", idea], ["Something isn't working", idea], [ELSE]], false, c);
   });
 }
 function idea(kind) {
@@ -3513,7 +3546,7 @@ function offerText(c, text) {
     if (groupMembers(n).some(isFrozen)) { toast(textFrozen(n)); return; }
     (ADDED[n] = ADDED[n] || []).push(point);
     note(AT + " added a point to #" + n + "'s text", c);
-  }], ["Not now", (l) => { me(l, c); think((c) => bot("<p>It stays as it is.</p>", c)); }]], true, c);
+  }], [NOT_NOW]], true, c);
 }
 
 // ---- Frozen work: where it is, how long (D6) ----
@@ -3653,7 +3686,7 @@ function offerChange(c, text, mine) {
     EDITED[n] = now; delete ADDED[n];
     o.set("made");
     note(AT + " changed #" + n + "'s text", c);
-  }], ["Not now", (l) => { me(l, c); think((c) => bot("<p>It stays as it is.</p>", c)); }]], true, c);
+  }], [NOT_NOW]], true, c);
   const o = { n, state: "open", set(st) { this.state = st; card.className = "obeya-edit obeya-edit-" + st; head.textContent = editHead(n, st) + (SHAPED ? " \u00b7 " + SHAPED : ""); if (st !== "open") { row.remove(); foot.remove(); } } };
   o.set("open");
   (c.edits = c.edits || []).push(o);
@@ -3681,12 +3714,12 @@ function intro(c, t) {
     const done = t.parts.filter((n) => TICKETS[n][1] === "ship").length;
     const left = t.parts.filter((n) => TICKETS[n][1] !== "ship").map((n) => "<li><b>#" + n + "</b> " + TICKETS[n][0] + ", " + words(TICKETS[n][1]) + "</li>").join("");
     bot("<p><b>" + t.title + "</b>: " + done + " of " + t.parts.length + " pieces are finished. Still to do:</p><ul>" + left + "</ul>", c);
-    choices([["Move it to the front of the line", () => note(AT + " moved epic #" + t.n + " to the front of the line", c)]], true, c);
+    choices([["Move to the front", () => note(AT + " moved epic #" + t.n + " to the front of the line", c)]], true, c);
   } else if (ABOUT[t.n]) {
     const [html, list] = ABOUT[t.n];
     bot(html, c);
     choices(list.map(([label, n]) => [label, (l) => {
-      if (n == null) { me(l, c); think((c) => bot("<p>It stays as it is.</p>", c)); return; }
+      if (n == null) return;
       note(AT + " chose " + l.toLowerCase() + " for #" + n, c);
       attention = attention.filter((x) => x.n !== n);
       drawSide();
@@ -4994,6 +5027,7 @@ $("obeya-compose").addEventListener("submit", (e) => {
   }
   if (files.length && !text) { meRich("", files); think((c) => bot("<p>Received " + (files.length === 1 ? "the file" : files.length + " files") + ". " + (c.topic ? "They stay in this chat, and go to #" + c.topic.n + "'s logbook only if the chat is added to it." : "They stay in this chat.") + "</p>", c)); return; }
   if (text.startsWith("/")) return runCommand(text, files);
+  dropReplies(current);
   if (current.step) { meRich(text, files); return wizardAnswer(text); }
   // Compared before a new chat takes its name from these words.
   const better = betterChat(current, text);
@@ -5028,7 +5062,7 @@ $("obeya-compose").addEventListener("submit", (e) => {
         if (waits("answer", q)) return bot("<p>" + pendingSaid(BP.pending) + "</p>", c);
         if (BP.ticked) return bot("<p>The question is answered already.</p>", c);
         bot("<p>" + said + "</p>", c);
-        choices([[q, () => { bpPress("answer", q, c); drawPresses(); }], ["Not now", (l) => { me(l, c); think((c) => bot("<p>It stays as it is.</p>", c)); }]], true, c);
+        choices([[q, () => { bpPress("answer", q, c); drawPresses(); }], [NOT_NOW]], true, c);
       };
       if (/\b(in)?to the ticket\b/i.test(text) && /\b(plan|blueprint)\b/i.test(text))
         return answer(UPDATE_ISSUE, "The drafted blueprint for #" + n + " is the factory's newest comment on it. Press " + UPDATE_ISSUE + " to make it the ticket's text.");
@@ -5039,7 +5073,8 @@ $("obeya-compose").addEventListener("submit", (e) => {
       if (/\bshould\b/i.test(text)) {
         bot("<p>" + sessionText(n) + "</p>", c);
         const words = text.trim();
-        choices([[REPLY + ": " + words, () => { bpPress("reply", words, c); drawPresses(); }], ["Not now", (l) => { me(l, c); think((c) => bot("<p>It stays as it is.</p>", c)); }]], true, c);
+        add(el("p", "obeya-carries", words), c);
+        choices([[REPLY, () => { bpPress("reply", words, c); drawPresses(); }], [NOT_NOW]], true, c);
         return;
       }
     }
@@ -5243,7 +5278,7 @@ function suggestFor(c, tickets) {
       drawSide();
       note("Sent to the #" + n + " chat", c);
     }]);
-    else offers.push(["Start a chat about #" + n, () => { pick({ n, title: TICKETS[n][0] }); }]);
+    else offers.push(["Start a chat about #" + n, () => { pick({ n, title: TICKETS[n][0] }); }, "open"]);
   }
   if (c.topic) offers.push(["Talk it through in a room", () => offerRoom(c, [c.topic.n, ...tickets.slice(0, 2)])]);
   bot("<p>This mentions " + tickets.map((n) => "#" + n).join(" and ") + ". It may belong in " + (tickets.length === 1 ? "its own chat" : "their own chats") + (c.topic ? ", or in a room where their helpers and #" + c.topic.n + "'s talk it through" : "") + ".</p>", c);
@@ -5711,6 +5746,7 @@ function setState(n, st) {
   TICKETS[n][1] = st;
   wakeRooms(n, was, st);
   for (const c of chats.filter((c) => concerned(c, n))) {
+    staleActs(c);
     const row = el("div", "obeya-say obeya-bot");
     const m = el("div", "obeya-msg");
     const ch = el("span", "obeya-change " + clsOfStage(st));
@@ -6012,7 +6048,7 @@ function seedRooms() {
   voice(r, r.voices[1], stateLine(r.voices[1]) + "<p>#418 waits on a decision about what a limit counts. Until then #419 and #420 cannot start.</p>");
   voice(r, r.voices[0], "<p>Nothing in the wizard waits on rate limits. #412 can go first without holding #415 up.</p>");
   voice(r, leadOf(r), "<p>#418 needs a person's decision before #415 can move. Open it to decide.</p>");
-  choices([["Open #418", () => pick({ n: 418, title: TICKETS[418][0] })]], true, r);
+  choices([["Open #418", () => pick({ n: 418, title: TICKETS[418][0] }), "open"]], true, r);
   r = newRoom({ cid: "rm4d8tz2e", title: "Dark mode for the dashboard and Footer overlaps the chat on phones", by: "sam", when: "Yesterday", at: 30,
     voices: roomVoices([421, 440]).voices });
   day("Yesterday", r);

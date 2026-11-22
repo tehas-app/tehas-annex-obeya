@@ -24,9 +24,11 @@ assumptions, listed under "Assumed, for the owner to confirm" at the end.
   the millwright. With no ticket picked it is the wizard; with a ticket or an
   epic picked it is the assistant.
 - The beesknees26 tokens, light only. No dark mode toggle on this page.
-- Tone: polite and professional, short and plain. No exclamation marks,
-  no "glad to help", no apologies or praise. No code names, routes or
-  timings in what it says.
+- Tone: friendly as a good customer service agent is: calm, set on
+  solving the matter, and highly competent (the owner, 2026-11-22; D24).
+  Short and plain. It does not joke, and it passes over rough language
+  without remark. No exclamation marks, no "glad to help", no apologies
+  or praise. No code names, routes or timings in what it says.
 - The words stay tracker-agnostic: "File 4 tickets", "Open the issue",
   "not filed yet". The page never names GitHub, though industry files to it
   underneath. (The wizard spec's "File it on GitHub" changes with this.)
@@ -1416,3 +1418,27 @@ recommendation for each.
   new build); whether a kept request should go to the ticket as a comment
   (recommended: no, it stays in the person's own chat, as a comment would
   answer an open question of the millwright's).
+- D24. Three kinds of button in the chat, and the helper's voice. From
+  the helper's specification (`docs/specs/2026-11-22-helper-assistant.md`,
+  sections 1 and 3), the owner's words of 2026-11-22. For Obeya 1.1.
+  - The voice: "friendly as in a good customer service agent that is not
+    joking, but also keeps calm and ignores rough language and slurs -
+    solution oriented and highly competent". The same matter asked
+    plainly and asked roughly gets the same facts and the same button.
+  - An act changes the ticket when pressed. It is a filled button with a
+    fixed label: the same words in the chat, in the actions under the box
+    and on the ticket's view. Words an act carries (a reply to the
+    planner) show on a line above the button, never in its label.
+  - A reply sends its label as the person's words and nothing else. It is
+    a quiet chip. Typing is always open and takes the replies away. Where
+    the replies may not cover the case the last one is "Something else":
+    it sends nothing, the replies go, and the box takes the cursor and
+    asks for the person's own words.
+  - An open shows a view and changes nothing. It is drawn as a link with
+    an arrow.
+  - "Not now" beside an act declines it. The offer can no longer be
+    pressed, nothing is said, and no turn runs.
+  - Buttons belong to the latest answer that has one. An act stays live
+    through answers that carry none, and can no longer be pressed once a
+    newer answer carries an act or the ticket's state changes. The server
+    still checks every press against the state as read then.
