@@ -22,8 +22,8 @@ use hyper::{Method, Request, Response};
 use hyper_util::rt::TokioIo;
 use obeya::answers::{self, Access, Board, Comment, Console, HintKind, ReleasesAnswer};
 use obeya::asks::{
-    ApplyAsk, AsCame, ChangeAsk, Close, CloseReason, CommentAsk, FileAsk, MoveAsk, Place, Press,
-    PressKind, ReleaseKind, ReportAsk, Slot, SubAsk,
+    ApplyAsk, AsCame, ChangeAsk, Choice, Close, CloseReason, CommentAsk, FileAsk, MoveAsk, Place,
+    Press, PressKind, ReleaseKind, ReportAsk, Slot, SubAsk,
 };
 use obeya::decide::{self, Places, Stage};
 use obeya::fixture::{FixtureIndustry, World as FixtureWorld};
@@ -1259,6 +1259,25 @@ fn the_asks_words_are_decides() {
     for w in ["minor", "patch"] {
         assert_eq!(ReleaseKind::of(w).map(ReleaseKind::word), Some(w));
     }
+    // An answer's word, written back exactly as industry lists it (D24).
+    for w in ["option:1", "option:2", "option:12", "update", "end"] {
+        assert_eq!(Choice::of(w).map(Choice::word).as_deref(), Some(w));
+    }
+    for w in [
+        "option:0",
+        "option:01",
+        "option:",
+        "option:x",
+        "option:-1",
+        "Option:1",
+        "retry",
+        "retry-text",
+        "park",
+        "Update this issue",
+        "",
+    ] {
+        assert_eq!(Choice::of(w), None, "{w}");
+    }
     for w in ["", "live", "Next", "major", "close", "withdraw"] {
         assert!(Slot::of(w).is_none() && ReleaseKind::of(w).is_none(), "{w}");
         assert!(
@@ -1285,6 +1304,7 @@ fn a_refusal_as_the_fakes_play_it() {
     );
     let r = Refusal::new(Why::Failed, None);
     assert_eq!(r.to_string(), "answered 503");
+    assert_eq!(Refusal::new(Why::Late, None).to_string(), "answered 504");
     assert_eq!(
         r.sentence_or("That is not allowed."),
         "That is not allowed."
@@ -2094,6 +2114,7 @@ fn statuses_read_by_name() {
         (413, Why::TooLarge),
         (500, Why::Failed),
         (502, Why::Failed),
+        (504, Why::Late),
         (600, Why::Failed),
         (999, Why::Failed),
         (302, Why::Other),

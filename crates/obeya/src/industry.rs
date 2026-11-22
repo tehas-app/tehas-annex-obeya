@@ -133,8 +133,12 @@ pub enum Why {
     Conflict,
     /// 413.
     TooLarge,
-    /// 500 or above, so the standing a person had stays.
+    /// 500 or above but 504, so the standing a person had stays.
     Failed,
+    /// 504: industry did not hear back from the factory in time. What was
+    /// asked may have been done, and the ticket shows it on its next look.
+    /// The standing a person had stays, as for `Failed`.
+    Late,
     /// Any other status that is not 200 or 201.
     Other,
 }
@@ -151,6 +155,7 @@ impl Refusal {
             Why::Conflict => 409,
             Why::TooLarge => 413,
             Why::Failed => 503,
+            Why::Late => 504,
             Why::Other => 418,
         };
         let body = match said {

@@ -845,7 +845,7 @@ impl App {
         };
         let read = match self.industry.access(on).await {
             Ok(Access::Granted(read)) => read,
-            Err(Fail::Refused(r)) if r.why == Why::Failed => {
+            Err(Fail::Refused(r)) if matches!(r.why, Why::Failed | Why::Late) => {
                 return self.last_standing(who, factory);
             }
             Err(Fail::Down(Down::Unreachable)) => return self.last_standing(who, factory),
