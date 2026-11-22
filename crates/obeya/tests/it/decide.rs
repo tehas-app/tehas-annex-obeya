@@ -1,5 +1,6 @@
 use std::collections::BTreeSet;
 
+use obeya::asks::{Close, CloseReason};
 use obeya::decide::{self, Need, Stage, Subject};
 use serde_json::{Value, json};
 
@@ -1213,16 +1214,28 @@ fn a_close_is_held_to_industrys_shape_before_it_goes_out() {
         ok(
             json!({"kind": "close", "reason": "completed", "note": "  Done in #445.  ", "extra": 1})
         ),
-        Ok(json!({"kind": "close", "reason": "completed", "note": "Done in #445."}))
+        Ok(Close {
+            reason: CloseReason::Completed,
+            of: None,
+            note: Some("Done in #445.".to_owned()),
+        })
     );
-    // An empty note is left out, and so is a null one.
+    // An empty note is none, and so is a null one.
     assert_eq!(
         ok(json!({"kind": "close", "reason": "not_planned", "note": "   ", "of": null})),
-        Ok(json!({"kind": "close", "reason": "not_planned"}))
+        Ok(Close {
+            reason: CloseReason::NotPlanned,
+            of: None,
+            note: None,
+        })
     );
     assert_eq!(
         ok(json!({"kind": "close", "reason": "duplicate", "of": 432})),
-        Ok(json!({"kind": "close", "reason": "duplicate", "of": 432}))
+        Ok(Close {
+            reason: CloseReason::Duplicate,
+            of: Some(432),
+            note: None,
+        })
     );
     for (bad, why) in [
         (
