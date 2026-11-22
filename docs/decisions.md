@@ -99,8 +99,8 @@ assumptions, listed under "Assumed, for the owner to confirm" at the end.
 - People define commands: a name and the text it runs, as one would ask it
   in a chat (`/define check: …`, or the Commands view). A command is the
   person's own until they share it with the team; a shared command shows
-  who made it and the chat it was made in (`/check`, from @bobby, chat
-  `#j1i2j3123`). Using it runs it in one's own chat.
+  who made it (`/check`, from @bobby), and not the chat it was made in
+  (D19). Using it runs it in one's own chat.
 
 ## Files
 
@@ -1201,6 +1201,17 @@ as not found, and the dialog says the ticket is not open here.
   - **Not in this round.** Search does not cover rooms yet; it stays on one's
     own chats and the tickets. "View all" for more than seven rooms comes
     with the build. Nothing from a room goes into the host bridge.
+
+- D19. A shared command carries nothing of its maker's own chats. Others
+  see who made it ("from @bobby"), in the suggestions, the Commands view
+  and the note when it runs, and never the chat it was made in: a chat id
+  of another person's is a hint at their chat (AGENTS rule 3). The shared
+  store keeps no chat for it. Clearing one's history, or removing the
+  chat, forgets the chat one's own commands were made in, in the same
+  step, and the commands stay. The owner's call, 2026-11-22, in the 0.6.x
+  patch with the live stream that stops once a person may no longer read
+  the factory, and the message limit that fails closed; the prototype and
+  the built Obeya show it the same.
 
 ## Open, for the owner
 

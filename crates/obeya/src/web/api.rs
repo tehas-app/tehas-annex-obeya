@@ -1529,7 +1529,7 @@ fn add_command(app: &Arc<App>, who: &Who, f: &str, body: &Value) -> R {
     if shared
         && app
             .stores
-            .share_command(f, name, &who.login, Some((text, None)), app.now())
+            .share_command(f, name, &who.login, Some(text), app.now())
             .is_err()
     {
         return store_failed();
@@ -1553,8 +1553,7 @@ fn share_command(app: &Arc<App>, who: &Who, f: &str, name: &str, body: &Value) -
         );
     };
     c.shared = body["shared"].as_bool().unwrap_or(false);
-    let text = c.text.clone();
-    let shared = c.shared.then_some((text.as_str(), c.cid.as_deref()));
+    let shared = c.shared.then_some(c.text.as_str());
     if p.save_command(f, &c, app.now()).is_err()
         || app
             .stores

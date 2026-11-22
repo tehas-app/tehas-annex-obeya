@@ -5264,12 +5264,13 @@ const BUILTIN = [
   { name: "invite", text: "Talk it through with other tickets' helpers in a room: /invite #418 #421", run: (c, arg) => invite(c, arg) },
 ];
 let COMMANDS = [
-  { name: "check", text: "Check what merged since the last release for anything that could break, and summarise it.", by: "bobby", cid: "j1i2j3123", shared: true },
+  { name: "check", text: "Check what merged since the last release for anything that could break, and summarise it.", by: "bobby", cid: null, shared: true },
   { name: "standup", text: "Summarise what finished, what started and what is stuck since yesterday.", by: LOGIN, cid: null, shared: false },
-  { name: "risks", text: "List the open tickets most likely to slip from the next release, and why.", by: "sam", cid: "p4k8w2m6r", shared: true },
+  { name: "risks", text: "List the open tickets most likely to slip from the next release, and why.", by: "sam", cid: null, shared: true },
 ];
 const visibleCommands = () => COMMANDS.filter((x) => x.by === LOGIN || x.shared);
-function cmdSource(x) { return x.by === LOGIN ? (x.shared ? "yours, shared" : "yours") : "from @" + x.by + (x.cid ? " \u00b7 chat #" + x.cid : ""); }
+// Another person's command names who made it, never the chat it was made in (D19).
+function cmdSource(x) { return x.by === LOGIN ? (x.shared ? "yours, shared" : "yours") : "from @" + x.by; }
 function runCommand(text, files) {
   const m = text.match(/^\/([a-z][a-z0-9-]*)\s*(.*)$/s);
   const c = current;
