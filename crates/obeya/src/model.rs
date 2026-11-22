@@ -2,8 +2,9 @@
 //! in Obeya's terms. The gateway's wire is written in gateway.rs alone.
 //!
 //! These types stand beside the old trait in gateway.rs until the turn
-//! and the fakes move to them (steps O5.3 to O5.8 of the coding standard
-//! v2 plan); nothing calls them yet but the adapter's converters.
+//! and the fakes move to them (steps O5.5 to O5.8 of the coding standard
+//! v2 plan). Since O5.3 the tools module hands out `ToolSpec`; otherwise
+//! only the adapter's converters use them.
 
 use serde_json::{Map, Value};
 
