@@ -1,6 +1,7 @@
 //! The model port's types held on the gateway samples: every request
-//! and tool set recorded from v0.6.3, read back as the port's messages
-//! and tools, is written again byte for byte. And the adapter's own
+//! and tool set recorded on v0.6.3, with the one tool-set change the
+//! `MANIFEST` names, read back as the port's messages and tools, is
+//! written again byte for byte. And the adapter's own
 //! contract, asked through the port: the route, the key, the busy
 //! statuses, and the edges of reading an answer, written from the wire
 //! table in `docs/architecture.md`.
@@ -114,8 +115,9 @@ fn param_of(p: &Value) -> Param {
     }
 }
 
-/// Every request recorded from v0.6.3, read back as the port's messages
-/// and tools, is written again byte for byte by the adapter's `request`.
+/// Every request recorded on v0.6.3, with the one tool-set change the
+/// `MANIFEST` names, read back as the port's messages and tools, is
+/// written again byte for byte by the adapter's `request`.
 #[test]
 fn every_recorded_request_is_written_again_from_the_ports_types() {
     let g = Gateway::new(URL, POOL, Secret::new(GATEWAY_KEY), MODEL).unwrap();
