@@ -27,7 +27,8 @@ export const name = "built";
  * "blueprint-stale", the same with a reply not acted on for long (D16);
  * with "debug", of an installation with the debug output on, and with
  * "debug-nofile", the same for someone who may not file it (D17); with
- * "no-close", of an industry before closing a ticket (D15).
+ * "labels-only", of a factory kept by labels alone, with no press on a
+ * ticket and no releases (D25).
  * @param {string} [sample]
  */
 async function fresh(sample) {
@@ -41,7 +42,7 @@ async function fresh(sample) {
     : sample === "blueprint-stale" ? JSON.stringify({ blueprint: "stale" })
     : sample === "debug" ? JSON.stringify({ experimental: "on" })
     : sample === "debug-nofile" ? JSON.stringify({ experimental: "on", report: "none" })
-    : sample === "no-close" ? JSON.stringify({ close: "none" }) : undefined;
+    : sample === "labels-only" ? JSON.stringify({ kept: "labels" }) : undefined;
   const reset = await fetchHere(SERVER + "/fixture/reset", { method: "POST", headers: { origin: SERVER }, body });
   if (!reset.ok) throw new Error("the fixture would not reset: " + reset.status);
 }

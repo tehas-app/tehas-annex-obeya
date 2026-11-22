@@ -996,9 +996,10 @@ found, the dialog says the ticket is not open here.
     ticket view. It is a plain press; the danger look is for the press
     that closes. It is offered only when industry lists `close` among the
     actions with the ways it takes (`reasons`); a list that does not read
-    offers none, and an industry without it offers none. Off, it says
-    industry's why as its title: "#440 is being worked on. It can be closed
-    once that ends.", "Epic #415 has 3 open tickets. Close them first." An
+    offers none, and a factory kept by labels alone, for which industry
+    lists none, offers none (D25). Off, it says industry's why as its
+    title: "#440 is being worked on. It can be closed once that ends.",
+    "Epic #415 has 3 open tickets. Close them first." An
     epic's ticket view has no presses (D9), so Close epic is only in its
     chat.
   - It opens a dialog of its own, "Close #n": "Close it as" with Done, Not
@@ -1049,7 +1050,7 @@ found, the dialog says the ticket is not open here.
 - D16. A blueprint's question is answered by a tick, a reply goes to the
   planner in the person's own words, and a press waits as pending until
   the factory acts. From tehas-obeya#33 and industry's #1526, 2026-11-21.
-  D25 supersedes its tick parts: an answer goes by the factory's answer
+  D26 supersedes its tick parts: an answer goes by the factory's answer
   verb, by its word, and no box is ticked anywhere.
   Industry's answer press now ticks the box in the factory's newest plan
   question, as the person, and posts no comment, so "End this planning
@@ -1096,7 +1097,7 @@ found, the dialog says the ticket is not open here.
     only: the prototype keeps one record of each ticket, so its list and
     its view never disagree. The Rust and page model tests cover it.
   The prototype shows it in `?sample=blueprint`, #443 with its drafted
-  blueprint and tehas's two answers (two boxes before D25), its strip at Blueprint waiting on the
+  blueprint and tehas's two answers (two boxes before D26), its strip at Blueprint waiting on the
   person, and `?sample=blueprint-stale`, with a reply sent long ago; the
   fixture plays both, and leaves out industry's disabled Start, as the
   prototype's row does (`/fixture/reset` with
@@ -1421,7 +1422,31 @@ found, the dialog says the ticket is not open here.
   board answer that leaves them out, shown as unreadable in the prototype
   and the built Obeya alike.
 
-- D25. A question is answered through the factory's answer verb, never a
+- D25. The sample of a factory without Close is a factory kept by labels
+  alone, and it shows one as industry 2.0 does. Obeya 1.0 runs only with
+  industry 2.0, so there is no industry before closing any more. Industry
+  2.0 lists no `close` only for a factory whose tickets it does not
+  manage, and for that factory it lists no press on a ticket at all,
+  refuses each one but a log with "This factory's tickets are kept on
+  GitHub alone. Change it there." (Obeya says "in the tracker"), and keeps
+  no milestones, so it plans no releases. So on such a factory a ticket
+  offers no Prioritize, Hold, Move to the front, release, Lift the hold,
+  answer, Approve, Try again or Close; only its preview and its pull
+  request, which are not industry's presses, and the debug output where it
+  is on. The board says "This factory plans no releases." The prototype's
+  `?sample=labels-only`, the fixture's `POST /fixture/reset {"kept":
+  "labels"}` (its tickets and views with `managed` false, no actions, no
+  question, a 409 for each press and a 404 for the releases) and the
+  scenario "a factory kept by labels alone offers no press on a ticket"
+  show it, in place of "an industry without Close offers no press"
+  (`?sample=no-close`, `{"close": "none"}`), which kept every other press.
+  Industry records no sample of such a factory yet; the fixture's answers
+  are checked against industry's shapes and its sentence, and a recorded
+  sample is for industry to add. The owner's call on no backwards
+  compatibility, 2026-11-22; the prototype and the built Obeya show it the
+  same.
+
+- D26. A question is answered through the factory's answer verb, never a
   tick (tehas-obeya#61, tehas#2782, industry#1580). Industry's view lists
   a question's answers as `{label, choice}`; Obeya shows each by its label
   and sends `{issue, choice, by}`, the choice the word the question lists

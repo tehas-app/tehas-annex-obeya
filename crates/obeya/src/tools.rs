@@ -578,7 +578,7 @@ fn read_chat(ctx: &Ctx<'_>, args: &Args) -> Value {
 }
 
 /// The press the factory has not acted on yet, for the helper: what it is,
-/// and what to say of it (D16). An answer is named by its label (D25).
+/// and what to say of it (D16). An answer is named by its label (D26).
 /// Null when none waits.
 pub fn pending_json(view: &Value) -> Value {
     let Some(v) = crate::answers::read::<crate::answers::View>(view) else {
@@ -598,7 +598,7 @@ pub fn pending_json(view: &Value) -> Value {
 
 /// The question a ticket waits on, for the helper: the labels of the
 /// answers it offers, which an answer is offered by, and why none may be
-/// sent now, if so (D25).
+/// sent now, if so (D26).
 #[derive(Serialize)]
 pub struct Asked<'a> {
     choices: Vec<&'a str>,
@@ -742,7 +742,7 @@ async fn propose_press(ctx: &Ctx<'_>, left: &mut Left, args: &Args) -> Value {
                       "say": what, "next": "say it is sent and waits for the factory; offer nothing for it"});
     }
     // An answer is one the question offers, by its label word for word,
-    // read now, never the helper's own words (D25).
+    // read now, never the helper's own words (D26).
     if kind == "answer" {
         let asked = view
             .as_ref()

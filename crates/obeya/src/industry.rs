@@ -79,7 +79,7 @@ pub enum Down {
     /// The ask went out and no whole answer came: the connection was lost,
     /// or industry did not answer in time. What was asked may have been
     /// done. Everywhere but an answer to a
-    /// question (D25) it reads as `Unreachable`.
+    /// question (D26) it reads as `Unreachable`.
     Unheard,
     /// The person may not read the factory: industry refused a factory's
     /// route with 403 because the tracker hides its repository from them.

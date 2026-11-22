@@ -1140,7 +1140,7 @@ async fn the_fixture_answers_in_industrys_shapes() {
             Some(json!({"kind": "close", "reason": "completed"})),
             "act.close.refused.json",
         ),
-        // An answer to #418's question (D25): by its word, as the person;
+        // An answer to #418's question (D26): by its word, as the person;
         // as another; and a word the question does not offer.
         (
             Method::POST,
@@ -1198,6 +1198,64 @@ async fn the_fixture_answers_in_industrys_shapes() {
             .all(|t| t.release.is_some()),
         "every ticket has its release"
     );
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// The fixture's factory kept by labels alone (D25) answers in industry's
+/// shapes too: its tickets and a ticket's view as industry's, no releases
+/// as industry's 404, and a press refused as industry refuses one. Industry
+/// records no sample of such a factory yet, so the values are checked in
+/// tests/it/fixture.rs and the shapes here.
+#[tokio::test]
+async fn the_fixture_kept_by_labels_alone_answers_in_industrys_shapes() {
+    let world = Arc::new(FixtureWorld::new());
+    world.reset(
+        obeya::fixture::Sample {
+            unplanned: false,
+            presses: true,
+            managed: false,
+            rolling: obeya::fixture::Rolling::Off,
+            plugins: obeya::fixture::Plugins::None,
+            blueprint: obeya::fixture::Blueprint::Off,
+        },
+        0,
+    );
+    let i = FixtureIndustry(Arc::clone(&world));
+    let f = format!("/obeya/f/{}", obeya::fixture::FACTORY);
+    let calls: [(Method, String, Option<Value>, &str); 5] = [
+        (Method::GET, format!("{f}/tickets"), None, "tickets.json"),
+        (Method::GET, format!("{f}/ticket/431"), None, "ticket.json"),
+        (
+            Method::GET,
+            format!("{f}/releases"),
+            None,
+            "releases.unplanned.json",
+        ),
+        (
+            Method::POST,
+            format!("{f}/ticket/431/act"),
+            Some(json!({"kind": "retry"})),
+            "act.refused.json",
+        ),
+        (
+            Method::POST,
+            format!("{f}/ticket/455/act"),
+            Some(json!({"kind": "close", "reason": "completed"})),
+            "act.refused.json",
+        ),
+    ];
+    let mut wrong = Vec::new();
+    for (method, path, b, name) in calls {
+        let a = i.call(method, &path, Some("fixture"), b).await.unwrap();
+        let (status, want) = sample(name);
+        if a.status != status {
+            wrong.push(format!(
+                "{path}: {} where industry answers {status}",
+                a.status
+            ));
+        }
+        same_shape(&a.body, &want, name, &mut wrong);
+    }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
@@ -1279,7 +1337,7 @@ fn the_asks_words_are_decides() {
     for w in ["minor", "patch"] {
         assert_eq!(ReleaseKind::of(w).map(ReleaseKind::word), Some(w));
     }
-    // An answer's word, written back exactly as industry lists it (D25).
+    // An answer's word, written back exactly as industry lists it (D26).
     for w in ["option:1", "option:2", "option:12", "update", "end"] {
         assert_eq!(Choice::of(w).map(Choice::word).as_deref(), Some(w));
     }
@@ -1513,7 +1571,7 @@ async fn each_named_method_reads_industrys_samples() {
         (r.why, r.said),
         (Why::Conflict, said_in("act.refused.json"))
     );
-    // An answer (D25): the view after it, its answer waiting by its word
+    // An answer (D26): the view after it, its answer waiting by its word
     // and read back as the question's label; in words too.
     let ask = Press::Answer(AnswerAsk {
         choice: Choice::Option(1),
@@ -1899,7 +1957,7 @@ async fn each_named_method_sends_todays_bytes() {
     };
     let _ = i.press(ON, 431, &press).await;
     want.push(("POST", f("ticket/431/act"), true, Some(json!(offer))));
-    // An answer to a question (D25), new with industry 2.0: the issue, the
+    // An answer to a question (D26), new with industry 2.0: the issue, the
     // choice's word and who answers, as industry's contract writes it.
     for (choice, word) in [
         (Choice::Option(2), "option:2"),
@@ -2379,7 +2437,7 @@ async fn an_industry_that_never_answers_is_out_of_reach_in_a_minute() {
 
 /// An answer the factory did not take in time, whose connection was lost
 /// after it went out, whose body was cut short, or that industry did not
-/// answer within Obeya's wait, may be recorded (D25): none reads as a
+/// answer within Obeya's wait, may be recorded (D26): none reads as a
 /// refusal or as industry out of reach. Nothing listening is out of reach.
 #[tokio::test]
 async fn an_answer_that_may_be_recorded_says_so() {

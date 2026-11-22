@@ -234,15 +234,16 @@ const MOVED_ON: u64 = 440;
 /// The sample a fresh world plays (`/fixture/reset`). With `unplanned`,
 /// the factory plans no releases; without `presses`, its board's answer
 /// leaves the release presses out, one that does not read (D24); without
-/// `close`, it is an industry before closing a ticket (D15); `rolling` says
-/// whether its releases roll on their own; `plugins`, the plugin skills it
-/// serves; `blueprint`, the sample of a drafted blueprint whose question
-/// waits (D16).
+/// `managed`, the factory is kept by labels alone, as industry shows one
+/// (D25): its tickets unmanaged, no press on a ticket listed and each one
+/// refused, and no releases planned; `rolling` says whether its releases
+/// roll on their own; `plugins`, the plugin skills it serves; `blueprint`,
+/// the sample of a drafted blueprint whose question waits (D16).
 #[derive(Clone, Copy, Debug)]
 pub struct Sample {
     pub unplanned: bool,
     pub presses: bool,
-    pub close: bool,
+    pub managed: bool,
     pub rolling: Rolling,
     pub plugins: Plugins,
     pub blueprint: Blueprint,
@@ -270,7 +271,7 @@ const STALE_AGO: i64 = 40 * 60_000;
 const REPLY_TAKEN: Duration = Duration::from_millis(8000);
 
 /// The blueprint question's comment, as tehas writes it, its answers as
-/// plain text (D25). The prototype's `bpQuestion`.
+/// plain text (D26). The prototype's `bpQuestion`.
 pub fn bp_question() -> String {
     format!(
         "Blueprint, turn 1: show who opened each ticket.\n\n1. Show the login of the person who opened the ticket under its title.\n2. Link the login to that person's page on the tracker.\n\nOpen point: should a ticket the factory opened itself show the factory's name, or nothing?\n\n- {}\n- {}\n\nAnswer with one of these, or reply in a comment.",
@@ -287,7 +288,7 @@ const NOTHING_WAITS: &str =
 
 /// The kind of a press as industry's act reads it, from its `kind` and
 /// whether it says who it is `by`: an answer is `{issue, choice, by}`
-/// (D25), and may say its kind; any other press says it.
+/// (D26), and may say its kind; any other press says it.
 fn press_kind(kind: Option<&str>, by: bool) -> &str {
     match kind {
         Some(k) => k,
@@ -297,7 +298,7 @@ fn press_kind(kind: Option<&str>, by: bool) -> &str {
 }
 
 /// The blueprint sample's question as industry gives it: each answer's
-/// label and the word it sends (D25).
+/// label and the word it sends (D26).
 const BP_ANSWERS: [(&str, &str); 2] = [
     (decide::UPDATE_ISSUE, "update"),
     (decide::END_SESSION, "end"),
@@ -386,9 +387,10 @@ struct State {
     presses: Vec<(u64, Value)>,
     /// The debug outputs filed, as they were asked.
     filed: Vec<Value>,
-    /// An industry before closing a ticket (D15): no close among the
-    /// actions, and the press refused.
-    no_close: bool,
+    /// A factory kept by labels alone, whose tickets industry does not
+    /// manage (D25): no actions and no question in a ticket's view, and
+    /// every press but a log refused.
+    labels_only: bool,
     /// The tickets a person closed: the prototype's `CLOSED`.
     closed: BTreeMap<u64, Closed>,
 }
@@ -451,6 +453,9 @@ fn industry_how(reason: &str, of: Option<u64>) -> String {
 const HELD: (u64, &str) = (450, "Waits on the export format");
 /// Industry's refusal of a plan or a refine on a held ticket.
 const HELD_REFUSED: &str = "It is on hold. Lift the hold first.";
+/// Industry's refusal of a press on a ticket of a factory kept by labels
+/// alone (D25), as its `ticket_chat::LABELS_ONLY` says it.
+const LABELS_ONLY: &str = "This factory's tickets are kept on GitHub alone. Change it there.";
 
 impl State {
     fn new() -> State {
@@ -516,7 +521,7 @@ impl State {
             reporter: true,
             presses: Vec::new(),
             filed: Vec::new(),
-            no_close: false,
+            labels_only: false,
             closed: BTreeMap::new(),
         }
     }
@@ -760,7 +765,7 @@ impl State {
             .filter(|(n, _)| !self.closed.contains_key(n))
             .map(|(n, i)| self.row(*n, i))
             .collect();
-        json!({"factory": FACTORY, "managed": true, "generatedAt": "2026-11-18T12:00:00Z", "age": 0, "tickets": rows})
+        json!({"factory": FACTORY, "managed": !self.labels_only, "generatedAt": "2026-11-18T12:00:00Z", "age": 0, "tickets": rows})
     }
 
     /// The stage as industry's releases name it.
@@ -1166,14 +1171,19 @@ impl State {
             }
         }
         // Close, last, unless closed already (D15).
-        if !self.no_close && closed.is_none() && (i.epic || i.state != "ship") {
+        if closed.is_none() && (i.epic || i.state != "ship") {
             let why = self.close_refused(n);
             actions.push(
                 json!({"kind": "close", "text": "Close", "enabled": why.is_none(), "why": why,
                                 "reasons": decide::CLOSE_REASONS}),
             );
         }
-        let question = (i.state == "ask" && closed.is_none())
+        // A factory kept by labels alone lists no press and asks nothing
+        // (D25), as industry's `ticket_chat::view` does.
+        if self.labels_only {
+            actions.clear();
+        }
+        let question = (i.state == "ask" && closed.is_none() && !self.labels_only)
             .then(|| json!({"answers": [{"label": "Per account", "choice": "option:1"},
                                         {"label": "Per internet address", "choice": "option:2"}], "why": null}));
         let comments: Vec<(&str, i64, &str)> = match n {
@@ -1237,7 +1247,7 @@ impl State {
         }
         let mut v = json!({
             "factory": FACTORY, "issue": n, "title": i.title,
-            "url": format!("https://example.com/acme/acme-web/issues/{n}"), "you": LOGIN, "managed": true,
+            "url": format!("https://example.com/acme/acme-web/issues/{n}"), "you": LOGIN, "managed": !self.labels_only,
             "state": if closed.is_some() { json!({"kind": "done", "says": says("done"), "tone": tone("done")}) } else { json!({"kind": kind, "says": says(kind), "tone": tone(kind)}) },
             "lock": if frozen && closed.is_none() { json!("The factory is working on it. Comments wait until it stops.") } else { Value::Null },
             "waits": null, "question": question, "stop": null, "actions": actions, "chat": [], "logbook": logbook,
@@ -1253,7 +1263,7 @@ impl State {
         Some(v)
     }
 
-    /// The blueprint sample's ticket as industry shows it (D16, D25): its
+    /// The blueprint sample's ticket as industry shows it (D16, D26): its
     /// question's answers while it waits, an answer waiting among them;
     /// Reply to the planner while it waits; the question and the person's
     /// replies among its comments; the press the factory has not acted on
@@ -1389,7 +1399,7 @@ impl World {
         };
         let url = format!("https://example.com/acme/acme-web/issues/{n}");
         let (wrote, refused) = if answer.ok() {
-            // An answer writes nothing on the tracker (D25).
+            // An answer writes nothing on the tracker (D26).
             let wrote = if kind == "answer" {
                 Value::Null
             } else {
@@ -1416,7 +1426,7 @@ impl World {
         let Sample {
             unplanned,
             presses,
-            close,
+            managed,
             rolling,
             plugins,
             blueprint,
@@ -1425,9 +1435,11 @@ impl World {
         let mut s = self.lock();
         *s = State::new();
         s.generation = g;
-        s.unplanned = unplanned;
+        // A factory kept by labels alone keeps no milestones, so it plans
+        // no releases (D25).
+        s.unplanned = unplanned || !managed;
         s.presses_left_out = !presses;
-        s.no_close = !close;
+        s.labels_only = !managed;
         s.rolls = rolling != Rolling::Off;
         if rolling == Rolling::Rolled {
             s.order[0].retain(|n| *n != MOVED_ON);
@@ -1507,7 +1519,7 @@ impl World {
     }
 
     /// A press on the blueprint sample's question, as industry makes it
-    /// (D16, D25): an answer is recorded by its word and posts nothing, and
+    /// (D16, D26): an answer is recorded by its word and posts nothing, and
     /// another answer replaces it while it waits; a reply posts the
     /// person's words, and the factory starts a turn on it a little later.
     /// Either waits as pending until the factory acts, and the same press
@@ -1596,12 +1608,6 @@ impl World {
         let note = body["note"].as_str().unwrap_or("").trim().to_owned();
         let said = {
             let mut s = self.lock();
-            if s.no_close {
-                return reply(
-                    400,
-                    json!({"error": "That press does not fit the ticket's state."}),
-                );
-            }
             if let Some(why) = s.close_refused(n) {
                 return reply(409, json!({"error": why}));
             }
@@ -1991,11 +1997,16 @@ impl FixtureIndustry {
                         return reply(404, json!({"error": "There is nothing here by that name."}));
                     };
                     let kind = press_kind(body["kind"].as_str(), body.get("by").is_some());
+                    // Industry refuses every press on a ticket of a factory
+                    // kept by labels alone, but a log (D25).
+                    if kind != "log" && w.lock().labels_only {
+                        return reply(409, json!({"error": LABELS_ONLY}));
+                    }
                     if kind == "close" {
                         return w.close(n, &state, &body);
                     }
                     // An answer is {issue, choice, by}, as the person signed
-                    // in (D25); the old press of a box's label is no press.
+                    // in (D26); the old press of a box's label is no press.
                     if kind == "answer" {
                         if body["issue"].as_u64() != Some(n)
                             || !body["choice"].is_string()

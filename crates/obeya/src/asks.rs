@@ -115,7 +115,7 @@ impl PressKind {
     }
 }
 
-/// The word an answer to a ticket's question sends (D25): `option:<k>`
+/// The word an answer to a ticket's question sends (D26): `option:<k>`
 /// (from 1), `update` or `end`. It is only ever one the question lists
 /// beside its label, never made from a label or a place in the list.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -146,7 +146,7 @@ impl Choice {
     }
 }
 
-/// An answer to a ticket's question, as the person signed in (D25).
+/// An answer to a ticket's question, as the person signed in (D26).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AnswerAsk {
     pub choice: Choice,
@@ -216,7 +216,7 @@ pub enum Press {
     /// sent yet: the reply goes as `AsCame` until tehas#2782 settles its
     /// words.
     Reply { text: String },
-    /// An answer to the ticket's question, by its word (D25).
+    /// An answer to the ticket's question, by its word (D26).
     Answer(AnswerAsk),
     /// Any other press, as the page or the helper's offer gave it (owner's
     /// call 2), the reply among them. `kind` is the checked word; `act`

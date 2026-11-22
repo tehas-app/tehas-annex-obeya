@@ -968,19 +968,52 @@ async fn a_ticket_is_closed_by_industrys_rules_and_leaves_the_open_list() {
         log[log.len() - 2]["text"],
         "alice closed this as completed."
     );
-    // An industry before closing lists none and refuses it.
+}
+
+/// A factory kept by labels alone (D25), as industry shows one: its tickets
+/// unmanaged, no press and no question in a ticket's view, every press
+/// refused with industry's sentence (said without the tracker's name), and
+/// no releases planned.
+#[tokio::test]
+async fn a_factory_kept_by_labels_alone_lists_no_press_and_refuses_each() {
+    let fx = Fx::new();
     let (status, _) = fx
         .call(
             Method::POST,
             "/fixture/reset",
-            Some(json!({"close": "none"})),
+            Some(json!({"kept": "labels"})),
         )
         .await;
     assert_eq!(status, 200);
-    let (_, v) = fx.call(Method::GET, &format!("{F}/t/455/view"), None).await;
-    assert!(close_of(&v).is_none(), "{v}");
-    let (status, _) = close(455, json!({"kind": "close", "reason": "completed"})).await;
-    assert_eq!(status, 409);
+    for n in [455, 431, 418, 415] {
+        let (_, v) = fx.call(Method::GET, &format!("{F}/t/{n}/view"), None).await;
+        assert_eq!(v["managed"], false, "{n}: {v}");
+        assert_eq!(v["actions"], json!([]), "{n}: {v}");
+        assert!(v["question"].is_null(), "{n}: {v}");
+    }
+    for (n, body) in [
+        (455, json!({"kind": "close", "reason": "completed"})),
+        (455, json!({"kind": "hold", "reason": "Waits for design"})),
+        (455, json!({"kind": "top"})),
+        (431, json!({"kind": "retry"})),
+        (418, json!({"kind": "answer", "choice": "Per account"})),
+    ] {
+        let (status, r) = fx
+            .call(Method::POST, &format!("{F}/t/{n}/act"), Some(body.clone()))
+            .await;
+        assert_eq!(status, 409, "{body}: {r}");
+        assert_eq!(
+            r["error"], "This factory's tickets are kept in the tracker alone. Change it there.",
+            "{body}"
+        );
+    }
+    let (_, t) = fx.call(Method::GET, &format!("{F}/tickets"), None).await;
+    let tickets = t["tickets"].as_array().unwrap();
+    assert!(!tickets.is_empty());
+    assert!(tickets.iter().all(|t| t["release"].is_null()), "{t}");
+    let (status, board) = fx.call(Method::GET, &format!("{F}/releases"), None).await;
+    assert_eq!(status, 404, "{board}");
+    assert_eq!(board["error"], "This factory plans no releases.");
 }
 
 /// The lines of a new chat whose first words are `text`, in a world reset

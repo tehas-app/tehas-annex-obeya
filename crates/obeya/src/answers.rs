@@ -442,7 +442,7 @@ pub struct View {
 
 impl View {
     /// The press that waits for the factory, with an answer's word read
-    /// back as the label the question shows for it (D25).
+    /// back as the label the question shows for it (D26).
     pub fn waiting(&self) -> Option<crate::decide::Waiting<'_>> {
         let p = self.pending.as_ref()?;
         let label = p
@@ -458,7 +458,7 @@ impl View {
 }
 
 /// A press the factory acts on at its next look, kept by industry until it
-/// has (D16): its kind, an answer's word (D25), who pressed and when, and
+/// has (D16): its kind, an answer's word (D26), who pressed and when, and
 /// whether it has waited long enough to be pressed again.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct Pending {
@@ -476,7 +476,7 @@ pub struct ViewState {
     pub says: String,
 }
 
-/// The question a ticket waits on (D25): each answer it offers, the words
+/// The question a ticket waits on (D26): each answer it offers, the words
 /// a person sees and the word an answer sends, in the factory's order, and
 /// why none may be sent now, if so.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]

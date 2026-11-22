@@ -580,7 +580,7 @@ async fn press_sent(
         return Err(error(StatusCode::BAD_REQUEST, "That is not a press."));
     };
     // A reply carries the person's words, and only them, as it went before
-    // the port; an answer goes by its word, read below (D25); any other
+    // the port; an answer goes by its word, read below (D26); any other
     // press goes as it came (owner's call 2).
     let choice = match press_kind {
         PressKind::Answer => act["choice"].as_str().map(str::to_owned),
@@ -677,12 +677,12 @@ const NOT_OFFERED: &str = "That answer is not one the question offers now.";
 /// What an answer industry would not take as a press is refused with.
 const NOT_SENT: &str = "That answer could not be sent.";
 /// What an answer says when the factory did not say in time whether it
-/// has it, or the connection was lost after it went out (D25).
+/// has it, or the connection was lost after it went out (D26).
 pub(crate) const MAY_BE_SENT: &str = "The factory did not say in time whether it has the answer. The ticket shows it on its next look.";
 
 /// The answer labelled `label` on ticket `n`, as the page and the helper's
 /// offers show it, sent as the word the question offers for that label,
-/// read now (D25). A label the question does not offer now is refused.
+/// read now (D26). A label the question does not offer now is refused.
 async fn answer_press(
     app: &App,
     who: &Who,

@@ -1441,7 +1441,12 @@ const PATCHES = [406, 407, 440];
 // its milestones are kept by hand, or it has none. Industry says so, and
 // the board and the Milestones menu say it in industry's words, not that
 // the factory cannot be read (decision B23).
-const NO_RELEASES = new URLSearchParams(location.search).get("sample") === "no-releases" ? "This factory plans no releases." : "";
+// The sample of a factory whose tickets are kept by labels alone
+// (?sample=labels-only, D25), as industry shows one: it keeps no
+// milestones, so it plans no releases; no ticket has a release, and no
+// press on a ticket is offered, since industry lists none and refuses each.
+const LABELS_ONLY = new URLSearchParams(location.search).get("sample") === "labels-only";
+const NO_RELEASES = new URLSearchParams(location.search).get("sample") === "no-releases" || LABELS_ONLY ? "This factory plans no releases." : "";
 const ORDER = EPICS.map(([, , list], k) => (k === 0 ? PATCHES.slice() : []).concat(list.flatMap((ep) => ep.parts)));
 // The samples of a factory whose releases roll forward on their own (D13):
 // ?sample=rolling rolls; ?sample=rolled also has its patch prepared on its
@@ -1529,6 +1534,7 @@ const groupOf = (n) => { const [ep] = epicOf(n); return ep ? "e" + ep.n : "t" + 
 function relIndex(n) { return ORDER.findIndex((l) => l.includes(+n)); }
 function autoRelease(n) { if (relIndex(n) < 0) ORDER[AUTO].push(+n); }
 Object.keys(TICKETS).forEach(autoRelease);
+if (LABELS_ONLY) ORDER.forEach((l) => l.splice(0));
 function epicOf(n) {
   const ri = relIndex(n), rel = ri < 0 ? RELEASES[AUTO].name : RELEASES[ri].name;
   for (const [, , list] of EPICS) for (const ep of list) if (ep.parts.includes(+n)) return [ep, rel];
@@ -1587,7 +1593,7 @@ const FIRST_SIGN_IN = new URLSearchParams(location.search).get("sample") === "fi
 // press, is not offered; a link in its answer is shown as the text written.
 const SHAPED = new URLSearchParams(location.search).get("sample") === "plugin" ? "Shaped with Spec interview" : "";
 // The samples of a drafted blueprint whose question waits (?sample=blueprint,
-// D16, D25): #443's blueprint session is open, with tehas's two answers. An
+// D16, D26): #443's blueprint session is open, with tehas's two answers. An
 // answer is sent by its word and posts nothing, and the other answer stays
 // on and replaces it while it waits; Reply to the planner posts the person's
 // words, and the factory starts a turn on it a little later. A press waits
@@ -1602,7 +1608,7 @@ const BP = BP_SAMPLE === "blueprint" || BP_SAMPLE === "blueprint-stale"
   : null;
 if (BP) TICKETS[BP_N][1] = "ask";
 // The question's comment, as tehas writes it (fixture::bp_question), its
-// answers as plain text (D25).
+// answers as plain text (D26).
 function bpQuestion() {
   return "Blueprint, turn 1: show who opened each ticket.\n\n1. Show the login of the person who opened the ticket under its title.\n2. Link the login to that person's page on the tracker.\n\nOpen point: should a ticket the factory opened itself show the factory's name, or nothing?\n\n- " + UPDATE_ISSUE + "\n- " + END_SESSION + "\n\nAnswer with one of these, or reply in a comment.";
 }
@@ -1614,7 +1620,7 @@ const waits = (kind, choice) => !!BP && !!BP.pending && !BP.pending.stale && BP.
 const sessionText = (n) => "#" + n + "'s blueprint session is open, and the planner does not read the ticket's text again until it ends, so a change to the text reaches only a later refine or build. " + REPLY + " sends it your words instead.";
 // A press on #443's question, as industry makes it: refused while the same
 // press waits; an answer is sent by its word and replaces another that
-// waits (D25), a reply posts the words. The chat notes it, and says once,
+// waits (D26), a reply posts the words. The chat notes it, and says once,
 // quietly, that it waits for the factory.
 function bpPress(kind, choiceOrText, c) {
   const n = BP_N;
@@ -2411,7 +2417,7 @@ function ticketActions(n, c, row, inSheet) {
   }
   // Hold asks why in a dialog of its own; work in progress is never held.
   // A held ticket offers to lift the hold instead, among the decisive ones.
-  if (st !== "ship" && !HELD.has(n)) {
+  if (st !== "ship" && !HELD.has(n) && !LABELS_ONLY) {
     const hb = el("button", "obeya-btn", "Hold"); hb.type = "button";
     if (isFrozen(n)) { hb.disabled = true; hb.title = "Work in progress is never pulled from the production line."; }
     hb.addEventListener("click", () => askHold(n, c));
@@ -2447,21 +2453,25 @@ function ticketActions(n, c, row, inSheet) {
     if (tryUrl(n)) row.append(previewPress(n));
     const pr = el("a", "obeya-btn", "Open the pull request"); pr.href = REPO.replace("/issues/", "/pull/") + (n + 30); pr.target = "_blank"; pr.rel = "noopener"; row.append(pr);
   }
-  if (st !== "ship" && HELD.has(n)) press("Lift the hold", () => { HELD.delete(n); done("Release"); });
-  if (st === "ask" && BP && n === BP_N) {
-    // The question's answers (D25): the one that waits for the factory reads
-    // SENT and is off until the factory acts; the other stays on.
-    for (const q of [UPDATE_ISSUE, END_SESSION]) {
-      const b = press(waits("answer", q) ? SENT : q, () => bpPress("answer", q, c), true);
-      b.disabled = waits("answer", q);
-    }
-    const rb = el("button", "obeya-btn", waits("reply") ? SENT : REPLY); rb.type = "button"; rb.disabled = waits("reply");
-    rb.addEventListener("click", () => askReply(n, c));
-    row.append(rb);
-  } else if (st === "ask") press("Answer the question", () => { const a = ABOUT[n]; if (a) { bot(a[0], c); choices(a[1].filter(([, k]) => k != null).map(([l]) => [l, (l2) => done("answered " + l2, "plan")]), true, c); } }, true);
-  if (st === "approve") press("Approve", () => done("Approve", "queue"), true);
-  if (st === "stop") press("Try again", () => done("Try again", "build"), true);
-  if (st !== "ship" && isOpen(n)) row.append(closePress(n, c, null));
+  // The decisive presses are industry's, and a factory kept by labels
+  // alone has none (D25).
+  if (!LABELS_ONLY) {
+    if (st !== "ship" && HELD.has(n)) press("Lift the hold", () => { HELD.delete(n); done("Release"); });
+    if (st === "ask" && BP && n === BP_N) {
+      // The question's answers (D26): the one that waits for the factory reads
+      // SENT and is off until the factory acts; the other stays on.
+      for (const q of [UPDATE_ISSUE, END_SESSION]) {
+        const b = press(waits("answer", q) ? SENT : q, () => bpPress("answer", q, c), true);
+        b.disabled = waits("answer", q);
+      }
+      const rb = el("button", "obeya-btn", waits("reply") ? SENT : REPLY); rb.type = "button"; rb.disabled = waits("reply");
+      rb.addEventListener("click", () => askReply(n, c));
+      row.append(rb);
+    } else if (st === "ask") press("Answer the question", () => { const a = ABOUT[n]; if (a) { bot(a[0], c); choices(a[1].filter(([, k]) => k != null).map(([l]) => [l, (l2) => done("answered " + l2, "plan")]), true, c); } }, true);
+    if (st === "approve") press("Approve", () => done("Approve", "queue"), true);
+    if (st === "stop") press("Try again", () => done("Try again", "build"), true);
+    if (st !== "ship" && isOpen(n)) row.append(closePress(n, c, null));
+  }
   // The ticket's debug output, last, only where the setting is on (D17).
   if (DEBUG) {
     const db = el("button", "obeya-btn obeya-debug-btn", "Debug output"); db.type = "button";
@@ -2472,10 +2482,8 @@ function ticketActions(n, c, row, inSheet) {
 }
 // Close, the last of the presses (D15): offered only where industry lists
 // it, off with its reason while the work is under way or an epic has open
-// tickets. An industry without it offers none (?sample=no-close).
-const NO_CLOSE = new URLSearchParams(location.search).get("sample") === "no-close";
+// tickets.
 function closePress(n, c, epic) {
-  if (NO_CLOSE) return document.createTextNode("");
   const b = el("button", "obeya-btn", epic ? "Close epic" : "Close ticket"); b.type = "button";
   const why = closeRefused(n, epic);
   if (why) { b.disabled = true; b.title = why; }

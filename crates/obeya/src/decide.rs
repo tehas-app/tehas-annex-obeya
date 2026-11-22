@@ -1207,7 +1207,7 @@ pub fn own_words(words: &str, said: &[&str]) -> bool {
 
 /// A press the factory has not acted on yet (D16), in the words a person
 /// sees: its kind, an answer's label (none when the question no longer
-/// offers its word, D25), and whether it has waited long enough to be
+/// offers its word, D26), and whether it has waited long enough to be
 /// made again.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Waiting<'a> {
