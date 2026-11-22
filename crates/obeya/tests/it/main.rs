@@ -8,6 +8,7 @@ mod bridge;
 mod config;
 mod debug;
 mod decide;
+mod ending;
 mod fixture;
 mod frozen;
 mod gateway_port;
