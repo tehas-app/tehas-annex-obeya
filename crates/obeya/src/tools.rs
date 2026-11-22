@@ -138,6 +138,10 @@ pub fn schemas() -> Vec<ToolSpec> {
     Tool::ALL.into_iter().map(spec).collect()
 }
 
+/// The stage words `list_tickets` filters by, `Stage::ALL`'s, in its
+/// order: `idea` first, added after v0.6.3 (the owner, 2026-11-22).
+const STAGE_WORDS: [&str; 7] = ["idea", "queue", "plan", "build", "review", "stop", "ship"];
+
 /// What a tool does and the fields it takes, as the model is told.
 fn spec(tool: Tool) -> ToolSpec {
     let (about, fields, required): (
@@ -154,10 +158,7 @@ fn spec(tool: Tool) -> ToolSpec {
             "List the factory's open tickets, optionally those with some words in the title, at a stage, or in a release.",
             vec![
                 ("words", Param::text()),
-                (
-                    "stage",
-                    Param::one_of(&["queue", "plan", "build", "review", "stop", "ship"]),
-                ),
+                ("stage", Param::one_of(&STAGE_WORDS)),
                 (
                     "release",
                     Param::Text {
@@ -1106,6 +1107,15 @@ mod tests {
         }
         let names: BTreeSet<&str> = Tool::ALL.iter().map(|t| t.name()).collect();
         assert_eq!(names.len(), Tool::ALL.len());
+    }
+
+    #[test]
+    fn the_stage_filter_offers_every_stage() {
+        let words: Vec<&str> = Stage::ALL.iter().map(|s| s.word()).collect();
+        assert_eq!(STAGE_WORDS.to_vec(), words);
+        for w in STAGE_WORDS {
+            assert!(Stage::parse(w).is_some(), "{w}");
+        }
     }
 
     #[test]

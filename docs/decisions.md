@@ -1392,7 +1392,9 @@ found, the dialog says the ticket is not open here.
   done. A closed ticket's stages are all to do, Idea among them (this
   updates D15). Industry sends the stage with the key `idea`
   (tehas-industry#1577, merged as 7c1eadec). The owner's call,
-  2026-11-22; the prototype and the built Obeya show it the same.
+  2026-11-22; the prototype and the built Obeya show it the same. The
+  helper's ticket list filters by `idea` too, the first of its stage
+  words (the owner, 2026-11-22, in O5.9).
 
 - D23. Obeya 1.0 runs only with industry 2.0 and tehas 2.0, and keeps no
   compatibility with an older industry, tehas or gateway. Configs written
