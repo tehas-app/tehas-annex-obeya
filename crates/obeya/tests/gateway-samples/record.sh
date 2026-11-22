@@ -1,0 +1,51 @@
+#!/bin/sh
+# Records the gateway samples again on the commit the MANIFEST names, and
+# compares them with it. Usage: record.sh <directory>, a new or empty one
+# outside the repository's samples; nothing in the repository is written.
+#
+# The commit is unpacked into <directory>/obeya. tests/it/gateway_samples.rs
+# is put in from the checked-out branch with what that commit needs: the
+# chat's kind as a word ("wizard", "ticket", "epic") where the branch has
+# ChatKind, and common::signed_in_industry, the fake industry's start that
+# came later, written out. The samples land in <directory>/samples.
+#
+# The samples are the oracle, so a difference is reported and not copied
+# in. The build goes to a directory of its own under CARGO_TARGET_DIR, or
+# under <directory>: cargo tells the two trees' builds of obeya apart by
+# the files' times only, so sharing one would build the branch's code.
+set -eu
+
+out=${1:?usage: record.sh <directory>}
+here=$(cd "$(dirname "$0")" && pwd)
+repo=$(git -C "$here" rev-parse --show-toplevel)
+commit=$(sed -n 's/^obeya \([0-9a-f]\{40\}\)$/\1/p' "$here/MANIFEST")
+test -n "$commit" || { echo "MANIFEST names no commit" >&2; exit 1; }
+
+mkdir -p "$out"
+test -z "$(ls -A "$out")" || { echo "$out is not empty" >&2; exit 1; }
+out=$(cd "$out" && pwd)
+mkdir "$out/obeya" "$out/samples"
+git -C "$repo" archive "$commit" | tar -x -C "$out/obeya"
+
+it="$out/obeya/crates/obeya/tests/it"
+sed -e 's/use obeya::store::{ChatKind, Stores};/use obeya::store::Stores;/' \
+    -e 's/\[ChatKind::Wizard, ChatKind::Ticket, ChatKind::Epic\]/["wizard", "ticket", "epic"]/' \
+    "$repo/crates/obeya/tests/it/gateway_samples.rs" >"$it/gateway_samples.rs"
+! grep -n 'ChatKind' "$it/gateway_samples.rs" || { echo "ChatKind is still named" >&2; exit 1; }
+sed -i 's/^mod frozen;$/mod frozen;\nmod gateway_samples;/' "$it/main.rs"
+grep -qx 'mod gateway_samples;' "$it/main.rs"
+# The branch's own, unchanged: it sets only what v0.6.3's World set.
+awk '/^\/\/\/ Industry as every test starts it/,/^}$/' \
+    "$repo/crates/obeya/tests/it/common.rs" >>"$it/common.rs"
+grep -q '^pub fn signed_in_industry' "$it/common.rs"
+
+target="${CARGO_TARGET_DIR:-$out/target}/gateway-samples-$commit"
+(cd "$out/obeya" && OBEYA_RECORD_GATEWAY_SAMPLES="$out/samples" \
+    CARGO_TARGET_DIR="$target" cargo test -p obeya --test it gateway_samples:: -- --test-threads 1 --skip the_manifest_names)
+
+# The MANIFEST's lines are "sum  name"; sha256sum reads them as they are.
+grep -v -e '^#' -e '^obeya ' "$here/MANIFEST" >"$out/sums"
+(cd "$out/samples" && sha256sum -c "$out/sums")
+test "$(ls "$out/samples" | wc -l)" -eq "$(wc -l <"$out/sums")" ||
+    { echo "a sample was recorded that the MANIFEST does not name" >&2; exit 1; }
+echo "the samples recorded on $commit equal the MANIFEST"

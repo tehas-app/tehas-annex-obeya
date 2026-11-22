@@ -97,8 +97,8 @@ pattern = '/obeya/|\b(VIEW|ACT|SKILLS)\b'
 files = ["crates/obeya/tests/it/**/*.rs"]
 allowed = ["crates/obeya/tests/it/industry_samples.rs"]
 comment = "//"
-max = 129
-why = "The map at the fork (O1): FakeIndustry (tests/it/common.rs) keys its answers by method and path, and the tests set and assert industry's paths. web.rs 56, frozen.rs 20, robust.rs 17, common.rs 7, shaped.rs 7, blueprint.rs 6, turn.rs 2. Step O2 moves FakeIndustry to the typed port with FixtureIndustry. The ratchet pull request (obeya-v2-ratchet) also counts each use of the tests' path constants, which the pattern names: blueprint.rs VIEW and ACT 9, shaped.rs SKILLS 5. A new constant holding a path is counted where it is written; name it here to count its uses. A local binding (robust.rs:1092,1119, web.rs:2071) counts once, where it is bound."
+max = 133
+why = "The map at the fork (O1): FakeIndustry (tests/it/common.rs) keys its answers by method and path, and the tests set and assert industry's paths. web.rs 56, frozen.rs 20, robust.rs 17, common.rs 7, shaped.rs 7, blueprint.rs 6, turn.rs 2. Step O2 moves FakeIndustry to the typed port with FixtureIndustry. The ratchet pull request (obeya-v2-ratchet) also counts each use of the tests' path constants, which the pattern names: blueprint.rs VIEW and ACT 9, shaped.rs SKILLS 5. A new constant holding a path is counted where it is written; name it here to count its uses. A local binding (robust.rs:1092,1119, web.rs:2071) counts once, where it is bound. O5.1 (the gateway samples) raised it 129 to 133: tests/it/gateway_samples.rs runs its turns on FakeIndustry, as every turn test does, and sets who, a ticket's view, the tickets and the skills by path. O2.2 and O2.3 move it to the typed port with the rest."
 
 [[check]]
 id = "industry-headers"
@@ -145,6 +145,39 @@ allowed = ["crates/obeya/src/gateway.rs"]
 comment = "//"
 max = 0
 
+[[check]]
+id = "gateway-imports"
+rule = "R2"
+what = "only the composition root (main.rs), the adapter and its contract tests name the gateway module; the turn, the fakes and the tests use the model port"
+pattern = '\bgateway::'
+files = ["crates/obeya/src/**/*.rs", "crates/obeya/tests/it/**/*.rs"]
+allowed = ["crates/obeya/src/gateway.rs", "crates/obeya/src/main.rs", "crates/obeya/tests/it/gateway_port.rs", "crates/obeya/tests/it/gateway_samples.rs", "crates/obeya/tests/it/privacy.rs"]
+comment = "//"
+max = 5
+why = "Added by O5.1 (the gateway samples and the contract tests), at today's count: the model port (Model, Answer, Call, Failure) lives in gateway.rs, so web.rs:28, turn.rs:14, fixture.rs:18, tests/it/common.rs:14 and tests/it/turn.rs:2 import it from there. The contract tests (gateway_samples.rs, and gateway_port.rs, the port's types on the same samples, apart because record.sh builds gateway_samples.rs on v0.6.3) name the adapter by design, and privacy.rs is to search the bytes Gateway::request writes (O5.8). O5.6 moves the port to model.rs (5 to 2), O5.7 the fixture (2 to 1) and O5.8 the tests' Script (1 to 0)."
+
+[[check]]
+id = "tests-gateway-wire"
+rule = "R7"
+what = "the integration tests drive the model port, not the gateway's wire fields; the adapter's contract tests on the samples are the exception"
+pattern = '"(role|tool_calls|tool_call_id|function|arguments)"'
+files = ["crates/obeya/tests/it/**/*.rs"]
+allowed = ["crates/obeya/tests/it/gateway_port.rs", "crates/obeya/tests/it/gateway_samples.rs"]
+comment = "//"
+max = 14
+why = "Added by O5.1 (the gateway samples and the contract tests), at today's count: the tests' Script (tests/it/common.rs) reads the offered tools' \"function\" names, and the tests read the messages a turn sent by \"role\" and \"tool_call_id\": shaped.rs 3, web.rs 3, blueprint.rs 2, frozen.rs 2, turn.rs 2, privacy.rs 1. O5.8 makes Script record the port's messages, 14 to 0. O5.2 allowed tests/it/gateway_port.rs beside gateway_samples.rs: it reads the same samples back as the port's types, so it reads their wire fields too, and lives apart because record.sh builds gateway_samples.rs on v0.6.3, which has no port; the count is unchanged."
+
+[[check]]
+id = "prompt-sentences"
+rule = "R1"
+what = "the prompt's sentences that the fake model reads back are written only by their owners (turn.rs, decide.rs), and elsewhere compared through their constants"
+pattern = '\(Obeya, not the person|\(A note in the chat, not from the person|\(Choices offered|\(The draft shown|\(The change shown|The ticket now, as data|This chat is about|It is frozen while|A blueprint session is open|## From the plugin'
+files = ["crates/obeya/src/**/*.rs"]
+allowed = ["crates/obeya/src/turn.rs", "crates/obeya/src/decide.rs"]
+comment = "//"
+max = 13
+why = "Added by O5.1 (the gateway samples and the contract tests), at today's count: FixtureModel (src/fixture.rs) finds its way through a turn by the prompt's own words, written again there. O5.7 makes them constants of turn.rs and decide.rs that the fixture compares with, 13 to 0."
+
 # R4: no untyped JSON across a seam.
 
 [[check]]
@@ -157,8 +190,8 @@ end = '[{;]'
 pattern = '\bValue\b'
 files = ["crates/obeya/src/**/*.rs"]
 comment = "//"
-max = 140
-why = "The baseline at f9df0c64, 106. #38 (v0.6.2) added 17: debug.rs 8, tools.rs 3, web/chat.rs 2, one each in decide, mask, store and web/api. The ratchet pull request (obeya-v2-ratchet) counts the fixture, 28: FixtureIndustry builds industry's answers and reads its bodies as Value, and FixtureModel reads the messages; step O2 makes both answer the typed ports. O3 typed the chat line, 151 to 137; store.rs keeps 4, two of them its own JSON column (Line::page, LineData::value) and the debug records. Steps O4 and O5 type the ports and the core. O4.1 (branch obeya-v2-o4-1) adds 3, the industry port's written floor (docs/plans/2026-11-21-o4-o5-ports.md): answers.rs Verbatim::as_json, for the readers that still read industry's document by key, which O6 and O8 type; asks.rs AsCame::of and AsCame::as_json, the requests passed on as they came (the owner's calls 2 to 5), which go with those calls. The pull requests after it in O4 lower the count: O4.4 by 2, O4.5 by 4, O4.6 by 2, O4.8 by 1, O4.9 by 6."
+max = 142
+why = "The baseline at f9df0c64, 106. #38 (v0.6.2) added 17: debug.rs 8, tools.rs 3, web/chat.rs 2, one each in decide, mask, store and web/api. The ratchet pull request (#46) counts the fixture, 28: FixtureIndustry builds industry's answers and reads its bodies as Value, and FixtureModel reads the messages; step O2 makes both answer the typed ports. O3 typed the chat line, 151 to 137; store.rs keeps 4, two of them its own JSON column (Line::page, LineData::value) and the debug records. O5.2 raised it 137 to 139: the temporary converters gateway::v1::messages and gateway::v1::tools, which O5.9 removes. O4.1 adds 3, the industry port's written floor (docs/plans/2026-11-21-o4-o5-ports.md): answers.rs Verbatim::as_json, for the readers that still read industry's document by key, which O6 and O8 type; asks.rs AsCame::of and AsCame::as_json, the requests passed on as they came (the owner's calls 2 to 5). The pull requests after it in O4 lower the count: O4.4 by 2, O4.5 by 4, O4.6 by 2, O4.8 by 1, O4.9 by 6."
 
 [[check]]
 id = "untyped-fields"

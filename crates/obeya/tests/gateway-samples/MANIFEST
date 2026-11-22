@@ -1,0 +1,13 @@
+# Obeya's own requests to the gateway, recorded on the commit below (v0.6.3)
+# by record.sh: that commit's code, with tests/it/gateway_samples.rs put in
+# and changed only where the commit needs it. Record on this commit only,
+# with record.sh, which compares and does not copy. Do not edit.
+obeya a38547a3056b2e71c47a3d9bb7a41bf320804973
+c36d784d2316ac7f4e116439f7dfc31fe4316a39ee68ed73b9ef8ad86bd5b0e1  catch-up.jsonl
+f291e09139a01d842afe8c30ba18c21ef1cd576a5e05c32474732407fabb4364  intro.jsonl
+e25dfb018cc89a7b6bef887098f987f0e32a138e0ba62ec00411140d19b76ea1  round.jsonl
+585d8276166d763392b2879d1caee0018b4dac54e7b149f966c2c9a54fb93913  sent-back.jsonl
+7a45964e1535f954dfde12c6784b4a96a68f545313e3d35d9798c556b0326ae9  shaped.jsonl
+b2ced6593538cfac1b95722fc612c181350b8aa0801c06b15bad3f83247c6d0c  ticket.jsonl
+f05566077c9f4ed1693ad21d19d95ed36fd6fbdd9b8815b785d68baf15f8ef4f  tools.jsonl
+17739ffa7fabaad532c1b47c71bda2d7d8099ef8d4c2885b10f679729d8a752d  wizard.jsonl
