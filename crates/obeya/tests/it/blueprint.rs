@@ -1,5 +1,5 @@
 //! A blueprint's question and the presses that wait for the factory (D16,
-//! D24): an answer is sent by the word the question offers for it, Reply to
+//! D25): an answer is sent by the word the question offers for it, Reply to
 //! the planner sends the person's own words, a press waits as pending until
 //! the factory acts, and the helper keeps to all of it.
 

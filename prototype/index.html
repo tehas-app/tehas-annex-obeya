@@ -1587,7 +1587,7 @@ const FIRST_SIGN_IN = new URLSearchParams(location.search).get("sample") === "fi
 // press, is not offered; a link in its answer is shown as the text written.
 const SHAPED = new URLSearchParams(location.search).get("sample") === "plugin" ? "Shaped with Spec interview" : "";
 // The samples of a drafted blueprint whose question waits (?sample=blueprint,
-// D16, D24): #443's blueprint session is open, with tehas's two answers. An
+// D16, D25): #443's blueprint session is open, with tehas's two answers. An
 // answer is sent by its word and posts nothing, and the other answer stays
 // on and replaces it while it waits; Reply to the planner posts the person's
 // words, and the factory starts a turn on it a little later. A press waits
@@ -1602,7 +1602,7 @@ const BP = BP_SAMPLE === "blueprint" || BP_SAMPLE === "blueprint-stale"
   : null;
 if (BP) TICKETS[BP_N][1] = "ask";
 // The question's comment, as tehas writes it (fixture::bp_question), its
-// answers as plain text (D24).
+// answers as plain text (D25).
 function bpQuestion() {
   return "Blueprint, turn 1: show who opened each ticket.\n\n1. Show the login of the person who opened the ticket under its title.\n2. Link the login to that person's page on the tracker.\n\nOpen point: should a ticket the factory opened itself show the factory's name, or nothing?\n\n- " + UPDATE_ISSUE + "\n- " + END_SESSION + "\n\nAnswer with one of these, or reply in a comment.";
 }
@@ -1614,7 +1614,7 @@ const waits = (kind, choice) => !!BP && !!BP.pending && !BP.pending.stale && BP.
 const sessionText = (n) => "#" + n + "'s blueprint session is open, and the planner does not read the ticket's text again until it ends, so a change to the text reaches only a later refine or build. " + REPLY + " sends it your words instead.";
 // A press on #443's question, as industry makes it: refused while the same
 // press waits; an answer is sent by its word and replaces another that
-// waits (D24), a reply posts the words. The chat notes it, and says once,
+// waits (D25), a reply posts the words. The chat notes it, and says once,
 // quietly, that it waits for the factory.
 function bpPress(kind, choiceOrText, c) {
   const n = BP_N;
@@ -2449,7 +2449,7 @@ function ticketActions(n, c, row, inSheet) {
   }
   if (st !== "ship" && HELD.has(n)) press("Lift the hold", () => { HELD.delete(n); done("Release"); });
   if (st === "ask" && BP && n === BP_N) {
-    // The question's answers (D24): the one that waits for the factory reads
+    // The question's answers (D25): the one that waits for the factory reads
     // SENT and is off until the factory acts; the other stays on.
     for (const q of [UPDATE_ISSUE, END_SESSION]) {
       const b = press(waits("answer", q) ? SENT : q, () => bpPress("answer", q, c), true);
@@ -4451,10 +4451,10 @@ const epicTakes = (k, from) => k !== 0 || from === 0;
 // presses, both the person's and each asked first: Prepare opens the
 // version bump, and then the same press reads Approve, which opens the
 // bump, its changelog and its UAT preview, with the press that merges it.
-// Industry offers them on the board's answer (tehas-industry#1504); the
-// sample of an industry before them (?sample=no-release-press) sends none.
-const NO_PRESSES_SAMPLE = new URLSearchParams(location.search).get("sample") === "no-release-press";
-const NO_PRESSES = "This factory cannot make releases from here yet.";
+// Industry offers them on the board's answer (tehas-industry#1504), always:
+// an answer without them is one that does not read (D24). The sample of
+// such an answer (?sample=presses-unread) leaves them out.
+const PRESSES_UNREAD_SAMPLE = new URLSearchParams(location.search).get("sample") === "presses-unread";
 const PRESSES_UNREAD = "The release presses cannot be read now.";
 // Sample: the kind whose version bump is open, and the patches made since 0.8.0.
 const REL = { pending: null, patches: 0, busy: null, auto: false, at: null };
@@ -4481,7 +4481,7 @@ function offerOf(kind) {
       : ORDER[1].filter((n) => TICKETS[n][1] === "ship").map((n) => ({ issue: n, title: TICKETS[n][0], kind: "feature" })),
     notes: prepared && kind === "patch" ? PATCH_NOTES : null, roll: rollOf(kind), uat: prepared ? { url: BUMP_UAT, state: "serving" } : null };
 }
-const offers = () => NO_PRESSES_SAMPLE ? undefined : { minor: offerOf("minor"), patch: offerOf("patch") };
+const offers = () => PRESSES_UNREAD_SAMPLE ? undefined : { minor: offerOf("minor"), patch: offerOf("patch") };
 // The release roll as industry sends it on each offer (tehas-industry#1512):
 // off unless the factory rolls; else prepared while its bump is open, due
 // once nothing keeps it back, or waiting with why, in industry's words.
@@ -4538,7 +4538,7 @@ const webUrl = (u) => { try { return typeof u === "string" && /^https?:$/.test(n
 // never taken as on (D13).
 const ROLL_STATES = ["off", "waiting", "due", "prepared"];
 const soundRoll = (r) => !!r && typeof r === "object" && ["off", "prepare"].includes(r.mode) && ROLL_STATES.includes(r.state) && (r.at === null || typeof r.at === "string")
-  && (r.why === null || typeof r.why === "string") && (r.state === "off" || r.mode === "prepare") && (r.state !== "waiting" || !!r.why);
+  && (r.why === null || typeof r.why === "string") && (r.state === "off" || r.mode === "prepare") && (r.state !== "waiting" || !!r.why) && typeof r.auto === "boolean";
 // The built page's ago(): minutes, hours, then days.
 function agoAt(at, now) {
   const m = Math.round((now - at) / 60000);
@@ -4559,18 +4559,18 @@ function rollSays(o, why, now) {
   if (r.state === "waiting") return "Rolls on its own once it is done" + (r.why === why ? "." : ": " + r.why);
   if (r.state === "due" && o.state === "none") return "Done. The version bump is prepared on the next pass.";
   // Industry says whether the roll prepared it; a person's own bump is not "on its own".
-  if (r.state === "prepared" && o.state === "prepared" && r.auto !== false) return "Prepared on its own" + rollAgo(r, now) + ". Approve it to release.";
+  if (r.state === "prepared" && o.state === "prepared" && r.auto === true) return "Prepared on its own" + rollAgo(r, now) + ". Approve it to release.";
   return null;
 }
 function pressOf(rel, kind, busy, now = Date.now()) {
   const word = kind === "minor" ? "release" : "patch", o = rel && typeof rel === "object" ? rel[kind] : null;
-  if (!soundOffer(o)) return { kind, label: "Prepare " + word, on: false, busy: false, why: rel === undefined ? NO_PRESSES : PRESSES_UNREAD, roll: null, approve: null };
+  if (!soundOffer(o)) return { kind, label: "Prepare " + word, on: false, busy: false, why: PRESSES_UNREAD, roll: null, approve: null };
   const v = o.version ? (kind === "minor" ? o.version.split(".").slice(0, 2).join(".") : o.version) : "";
   const prepared = o.state === "prepared", name = word + (v ? " " + v : ""), on = prepared || o.prepare.can, why = on ? null : o.prepare.why;
   return { kind, label: (prepared ? "Approve " : "Prepare ") + name, name, version: o.version || v, on: on && !busy, busy, why, roll: rollSays(o, why, now), approve: prepared ? approveOf(o, kind, name, now) : null };
 }
 function approveOf(o, kind, name, now = Date.now()) {
-  const r = o.roll, auto = soundRoll(r) && r.mode === "prepare" && r.state === "prepared" && r.auto !== false ? "The version bump was prepared on its own" + rollAgo(r, now) + ", once the release was done." : null;
+  const r = o.roll, auto = soundRoll(r) && r.mode === "prepare" && r.state === "prepared" && r.auto === true ? "The version bump was prepared on its own" + rollAgo(r, now) + ", once the release was done." : null;
   const groups = GROUPS.map(([k, label]) => ({ label, lines: o.changes.filter((c) => (GROUPS.some(([g]) => g === c.kind) ? c.kind : "other") === k).map((c) => ({ n: c.issue, title: c.title })) })).filter((g) => g.lines.length);
   const url = o.uat ? webUrl(o.uat.url) : null, state = o.uat ? String(o.uat.state) : "";
   return { kind, title: "Approve " + name, version: o.version, pull: { number: o.pull.number, url: webUrl(o.pull.url) }, groups, notes: o.notes || null,

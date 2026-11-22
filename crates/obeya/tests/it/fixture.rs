@@ -831,28 +831,22 @@ async fn a_release_is_prepared_then_released_in_two_presses() {
 }
 
 #[tokio::test]
-async fn an_industry_before_the_release_presses_sends_none() {
+async fn a_board_answer_without_the_release_presses_reads_as_unreadable() {
     let fx = Fx::new();
     let (status, _) = fx
         .call(
             Method::POST,
             "/fixture/reset",
-            Some(json!({"presses": "none"})),
+            Some(json!({"presses": "unread"})),
         )
         .await;
     assert_eq!(status, 200);
     let (status, b) = fx.call(Method::GET, &format!("{F}/releases"), None).await;
     assert_eq!(status, 200);
-    assert!(b.get("release").is_none(), "{b}");
+    // Obeya passes them on as null, so the page shows them off and
+    // unreadable (D24).
+    assert!(b.get("release").is_some_and(Value::is_null), "{b}");
     assert!(b["slots"].is_array());
-    let (status, _) = fx
-        .call(
-            Method::POST,
-            &format!("{F}/releases/prepare"),
-            Some(json!({"kind": "patch"})),
-        )
-        .await;
-    assert_eq!(status, 404);
 }
 
 #[tokio::test]

@@ -68,7 +68,7 @@ test("the repository by the wordmark, from a ticket's address", () => {
   for (const u of ["https://example.com/acme", "https://example.com/", "not an address", "", undefined]) assert.equal(repoName(u), null, String(u));
 });
 
-test("a press the factory has not acted on reads as sent on its own button, until it is stale (D16, D24)", () => {
+test("a press the factory has not acted on reads as sent on its own button, until it is stale (D16, D25)", () => {
   const actions = [{ kind: "hold", enabled: true, why: null }, { kind: "reply", enabled: true, why: null }, { kind: "close", enabled: true, why: null }];
   const BOTH = [{ label: "Update this issue", choice: "update" }, { label: "End this planning session", choice: "end" }];
   const view = (pending, answers) => ({ actions, question: { answers, why: null }, pending });

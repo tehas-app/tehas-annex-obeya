@@ -232,11 +232,12 @@ const ROLLED_AGO: i64 = 12 * 60_000;
 const MOVED_ON: u64 = 440;
 
 /// The sample a fresh world plays (`/fixture/reset`). With `unplanned`,
-/// the factory plans no releases; without `presses`, it is an industry
-/// before the release presses, and without `close`, one before closing a
-/// ticket (D15); `rolling` says whether its releases roll on their own;
-/// `plugins`, the plugin skills it serves; `blueprint`, the sample of a
-/// drafted blueprint whose question waits (D16).
+/// the factory plans no releases; without `presses`, its board's answer
+/// leaves the release presses out, one that does not read (D24); without
+/// `close`, it is an industry before closing a ticket (D15); `rolling` says
+/// whether its releases roll on their own; `plugins`, the plugin skills it
+/// serves; `blueprint`, the sample of a drafted blueprint whose question
+/// waits (D16).
 #[derive(Clone, Copy, Debug)]
 pub struct Sample {
     pub unplanned: bool,
@@ -269,7 +270,7 @@ const STALE_AGO: i64 = 40 * 60_000;
 const REPLY_TAKEN: Duration = Duration::from_millis(8000);
 
 /// The blueprint question's comment, as tehas writes it, its answers as
-/// plain text (D24). The prototype's `bpQuestion`.
+/// plain text (D25). The prototype's `bpQuestion`.
 pub fn bp_question() -> String {
     format!(
         "Blueprint, turn 1: show who opened each ticket.\n\n1. Show the login of the person who opened the ticket under its title.\n2. Link the login to that person's page on the tracker.\n\nOpen point: should a ticket the factory opened itself show the factory's name, or nothing?\n\n- {}\n- {}\n\nAnswer with one of these, or reply in a comment.",
@@ -286,7 +287,7 @@ const NOTHING_WAITS: &str =
 
 /// The kind of a press as industry's act reads it, from its `kind` and
 /// whether it says who it is `by`: an answer is `{issue, choice, by}`
-/// (D24), and may say its kind; any other press says it.
+/// (D25), and may say its kind; any other press says it.
 fn press_kind(kind: Option<&str>, by: bool) -> &str {
     match kind {
         Some(k) => k,
@@ -296,7 +297,7 @@ fn press_kind(kind: Option<&str>, by: bool) -> &str {
 }
 
 /// The blueprint sample's question as industry gives it: each answer's
-/// label and the word it sends (D24).
+/// label and the word it sends (D25).
 const BP_ANSWERS: [(&str, &str); 2] = [
     (decide::UPDATE_ISSUE, "update"),
     (decide::END_SESSION, "end"),
@@ -360,9 +361,8 @@ struct State {
     /// A factory that plans no releases: industry answers its release
     /// routes with a 404 that says so.
     unplanned: bool,
-    /// An industry before the release presses: no `release` on the board,
-    /// and no routes for them.
-    no_presses: bool,
+    /// A board answer that leaves the release presses out (D24).
+    presses_left_out: bool,
     /// The kind of release whose version bump is open: "minor" or "patch".
     pending: Option<&'static str>,
     /// The patches released since the sample's 0.8.0.
@@ -503,7 +503,7 @@ impl State {
             points: BTreeMap::new(),
             bodies: BTreeMap::new(),
             unplanned: false,
-            no_presses: false,
+            presses_left_out: false,
             pending: None,
             patches: 0,
             rolls: false,
@@ -868,7 +868,7 @@ impl State {
             .collect();
         let mut v =
             json!({"slots": slots, "basis": self.basis(), "generatedAt": "2026-11-18T12:00:00Z"});
-        if !self.no_presses {
+        if !self.presses_left_out {
             v["release"] = json!({"minor": self.offer("minor"), "patch": self.offer("patch")});
         }
         v
@@ -1253,7 +1253,7 @@ impl State {
         Some(v)
     }
 
-    /// The blueprint sample's ticket as industry shows it (D16, D24): its
+    /// The blueprint sample's ticket as industry shows it (D16, D25): its
     /// question's answers while it waits, an answer waiting among them;
     /// Reply to the planner while it waits; the question and the person's
     /// replies among its comments; the press the factory has not acted on
@@ -1389,7 +1389,7 @@ impl World {
         };
         let url = format!("https://example.com/acme/acme-web/issues/{n}");
         let (wrote, refused) = if answer.ok() {
-            // An answer writes nothing on the tracker (D24).
+            // An answer writes nothing on the tracker (D25).
             let wrote = if kind == "answer" {
                 Value::Null
             } else {
@@ -1426,7 +1426,7 @@ impl World {
         *s = State::new();
         s.generation = g;
         s.unplanned = unplanned;
-        s.no_presses = !presses;
+        s.presses_left_out = !presses;
         s.no_close = !close;
         s.rolls = rolling != Rolling::Off;
         if rolling == Rolling::Rolled {
@@ -1507,7 +1507,7 @@ impl World {
     }
 
     /// A press on the blueprint sample's question, as industry makes it
-    /// (D16, D24): an answer is recorded by its word and posts nothing, and
+    /// (D16, D25): an answer is recorded by its word and posts nothing, and
     /// another answer replaces it while it waits; a reply posts the
     /// person's words, and the factory starts a turn on it a little later.
     /// Either waits as pending until the factory acts, and the same press
@@ -1806,11 +1806,6 @@ impl FixtureIndustry {
                 reply(404, json!({"error": NO_RELEASES}))
             }
             (Method::GET, ["obeya", "f", _, "releases"]) => reply(200, w.lock().board()),
-            (Method::POST, ["obeya", "f", _, "releases", "prepare" | "release"])
-                if w.lock().no_presses =>
-            {
-                reply(404, json!({"error": "There is nothing here by that name."}))
-            }
             (Method::POST, ["obeya", "f", _, "releases", step @ ("prepare" | "release")]) => {
                 let kind = match body["kind"].as_str() {
                     Some("minor") => "minor",
@@ -2000,7 +1995,7 @@ impl FixtureIndustry {
                         return w.close(n, &state, &body);
                     }
                     // An answer is {issue, choice, by}, as the person signed
-                    // in (D24); the old press of a box's label is no press.
+                    // in (D25); the old press of a box's label is no press.
                     if kind == "answer" {
                         if body["issue"].as_u64() != Some(n)
                             || !body["choice"].is_string()

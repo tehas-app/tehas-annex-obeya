@@ -59,9 +59,7 @@ export function dropOf(x, key, aim) {
   return null;
 }
 
-/** An industry before the release presses sends none (D10). */
-export const NO_PRESSES = "This factory cannot make releases from here yet.";
-/** Presses that do not read are off, never on. */
+/** Presses left out, or that do not read, are off, never on (D24). */
 export const PRESSES_UNREAD = "The release presses cannot be read now.";
 const GROUPS = [["feature", "Features"], ["bug", "Bugs"], ["chore", "Chores"], ["other", "Other"]];
 /** A UAT preview's state, in plain words. @type {Record<string, string>} */
@@ -92,7 +90,7 @@ const ROLL_STATES = ["off", "waiting", "due", "prepared"];
  * @param {any} r
  */
 export const soundRoll = (r) => !!r && typeof r === "object" && ["off", "prepare"].includes(r.mode) && ROLL_STATES.includes(r.state) && (r.at === null || typeof r.at === "string")
-  && (r.why === null || typeof r.why === "string") && (r.state === "off" || r.mode === "prepare") && (r.state !== "waiting" || !!r.why);
+  && (r.why === null || typeof r.why === "string") && (r.state === "off" || r.mode === "prepare") && (r.state !== "waiting" || !!r.why) && typeof r.auto === "boolean";
 /** " 12 min ago", or nothing when the roll gives no time that reads. @param {any} r @param {number} now */
 const rollAgo = (r, now) => { const t = Date.parse(r.at || ""); return Number.isNaN(t) ? "" : " " + ago(t, now); };
 
@@ -108,7 +106,7 @@ export function rollSays(o, why, now) {
   if (!soundRoll(r) || r.mode !== "prepare") return null;
   if (r.state === "waiting") return "Rolls on its own once it is done" + (r.why === why ? "." : ": " + r.why);
   if (r.state === "due" && o.state === "none") return "Done. The version bump is prepared on the next pass.";
-  if (r.state === "prepared" && o.state === "prepared" && r.auto !== false) return "Prepared on its own" + rollAgo(r, now) + ". Approve it to release.";
+  if (r.state === "prepared" && o.state === "prepared" && r.auto === true) return "Prepared on its own" + rollAgo(r, now) + ". Approve it to release.";
   return null;
 }
 
@@ -116,12 +114,12 @@ export function rollSays(o, why, now) {
  * A release press on Milestones (D10): "minor" on next's head, "patch" on
  * current's. Always there; on only when it can be prepared now, or, once
  * prepared, to open what Approve shows. `rel` is the board's `release`,
- * undefined from an industry before the presses, null when it did not read.
+ * null when it was left out or did not read (D24).
  * @param {any} rel @param {"minor" | "patch"} kind @param {boolean} [busy] @param {number} [now]
  */
 export function pressOf(rel, kind, busy = false, now = 0) {
   const word = kind === "minor" ? "release" : "patch", o = rel && typeof rel === "object" ? rel[kind] : null;
-  if (!soundOffer(o)) return { kind, label: "Prepare " + word, on: false, busy: false, why: rel === undefined ? NO_PRESSES : PRESSES_UNREAD, roll: null, approve: null };
+  if (!soundOffer(o)) return { kind, label: "Prepare " + word, on: false, busy: false, why: PRESSES_UNREAD, roll: null, approve: null };
   // A minor is named by its minor, 0.11; a patch whole, 0.10.1.
   const v = o.version ? (kind === "minor" ? o.version.split(".").slice(0, 2).join(".") : o.version) : "";
   const prepared = o.state === "prepared", name = word + (v ? " " + v : "");
@@ -137,7 +135,7 @@ export function pressOf(rel, kind, busy = false, now = 0) {
  * @param {any} o @param {"minor" | "patch"} kind @param {string} name @param {number} [now]
  */
 export function approveOf(o, kind, name, now = 0) {
-  const r = o.roll, auto = soundRoll(r) && r.mode === "prepare" && r.state === "prepared" && r.auto !== false ? "The version bump was prepared on its own" + rollAgo(r, now) + ", once the release was done." : null;
+  const r = o.roll, auto = soundRoll(r) && r.mode === "prepare" && r.state === "prepared" && r.auto === true ? "The version bump was prepared on its own" + rollAgo(r, now) + ", once the release was done." : null;
   const groups = GROUPS.map(([k, label]) => ({ label, lines: o.changes.filter((/** @type {any} */ c) => (GROUPS.some(([g]) => g === c.kind) ? c.kind : "other") === k).map((/** @type {any} */ c) => ({ n: c.issue, title: c.title })) }))
     .filter((g) => g.lines.length);
   const url = o.uat ? web(o.uat.url) : null, state = o.uat ? String(o.uat.state) : "";

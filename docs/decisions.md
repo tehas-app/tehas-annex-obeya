@@ -840,11 +840,10 @@ found, the dialog says the ticket is not open here.
     button shows it is busy, and so does the press on the board; then
     industry's sentence shows, and the board is read again. A refusal
     shows industry's sentence.
-  - An industry before the presses sends no `release`: both presses are
-    there and off, with "This factory cannot make releases from here yet."
-    A `release` that does not read, or does not hang together, is off with
-    "The release presses cannot be read now.", never on: Obeya's server
-    passes it on as null, and the page checks it again.
+  - A board answer without `release`, or with one that does not read or
+    does not hang together, has both presses there and off with "The
+    release presses cannot be read now.", never on: Obeya's server passes
+    it on as null, and the page checks it again (D24).
 
 - D11. The helper sizes a request itself and drafts it in one go, so
   planning takes less back and forth. The owner's call, 2026-11-21: "make
@@ -1050,7 +1049,7 @@ found, the dialog says the ticket is not open here.
 - D16. A blueprint's question is answered by a tick, a reply goes to the
   planner in the person's own words, and a press waits as pending until
   the factory acts. From tehas-obeya#33 and industry's #1526, 2026-11-21.
-  D24 supersedes its tick parts: an answer goes by the factory's answer
+  D25 supersedes its tick parts: an answer goes by the factory's answer
   verb, by its word, and no box is ticked anywhere.
   Industry's answer press now ticks the box in the factory's newest plan
   question, as the person, and posts no comment, so "End this planning
@@ -1097,7 +1096,7 @@ found, the dialog says the ticket is not open here.
     only: the prototype keeps one record of each ticket, so its list and
     its view never disagree. The Rust and page model tests cover it.
   The prototype shows it in `?sample=blueprint`, #443 with its drafted
-  blueprint and tehas's two answers (two boxes before D24), its strip at Blueprint waiting on the
+  blueprint and tehas's two answers (two boxes before D25), its strip at Blueprint waiting on the
   person, and `?sample=blueprint-stale`, with a reply sent long ago; the
   fixture plays both, and leaves out industry's disabled Start, as the
   prototype's row does (`/fixture/reset` with
@@ -1395,7 +1394,9 @@ found, the dialog says the ticket is not open here.
   done. A closed ticket's stages are all to do, Idea among them (this
   updates D15). Industry sends the stage with the key `idea`
   (tehas-industry#1577, merged as 7c1eadec). The owner's call,
-  2026-11-22; the prototype and the built Obeya show it the same.
+  2026-11-22; the prototype and the built Obeya show it the same. The
+  helper's ticket list filters by `idea` too, the first of its stage
+  words (the owner, 2026-11-22, in O5.9).
 
 - D23. Obeya 1.0 runs only with industry 2.0 and tehas 2.0, and keeps no
   compatibility with an older industry, tehas or gateway. Configs written
@@ -1408,7 +1409,19 @@ found, the dialog says the ticket is not open here.
   changes with it, so the prototype and its scenarios stay as they are.
   The levers kept for older industry go in their own pull requests.
 
-- D24. A question is answered through the factory's answer verb, never a
+- D24. Industry always offers the release presses on the board's answer,
+  so an answer without `release` is one that does not read: both presses
+  are there and off with "The release presses cannot be read now.", as a
+  `release` that does not read is (D10, AGENTS rule 4). There is no
+  longer an industry before the presses, and no "This factory cannot make
+  releases from here yet.". It follows the owner's call of 2026-11-22
+  that Obeya 1.0 runs only with industry 2.0 and tehas 2.0, which sends
+  the board's `release` or refuses. The prototype's sample of an industry
+  before the presses, its scenario and the fixture's are replaced by a
+  board answer that leaves them out, shown as unreadable in the prototype
+  and the built Obeya alike.
+
+- D25. A question is answered through the factory's answer verb, never a
   tick (tehas-obeya#61, tehas#2782, industry#1580). Industry's view lists
   a question's answers as `{label, choice}`; Obeya shows each by its label
   and sends `{issue, choice, by}`, the choice the word the question lists

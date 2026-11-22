@@ -221,7 +221,7 @@ const sentWhat = (kind, label) => (kind === "answer" ? (label ? "the answer “"
  * A ticket's presses from industry's view of it, under the chat's box and in
  * its view alike: industry's own, by its enabled flag, with a hold and its
  * lifting off while frozen; the question's answers by label, each with its
- * word (D24); and the press the factory has not acted on yet (D16), which
+ * word (D25); and the press the factory has not acted on yet (D16), which
  * reads SENT on its own button and is off until the factory acts. An answer
  * waits by its word; the others stay on. A stale one is on again, and says
  * plainly the factory has not acted on it yet.

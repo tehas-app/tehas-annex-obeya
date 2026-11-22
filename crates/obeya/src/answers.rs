@@ -275,8 +275,9 @@ pub struct Placed {
 }
 
 /// R1's `release` (tehas-industry#1504): the minor and the patch release a
-/// person may make, each in two presses, prepare and release. An industry
-/// before it sends no `release` at all.
+/// person may make, each in two presses, prepare and release. Industry 2.0
+/// always sends it or refuses; `plain_presses` says what an answer without
+/// it means.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct Offers {
     pub minor: Offer,
@@ -309,7 +310,8 @@ pub struct Offer {
 
 /// Where a release stands on rolling forward on its own: the factory's
 /// setting, the state, when that state was reached as far as industry
-/// knows, and why it waits, in industry's words.
+/// knows, why it waits, in industry's words, and whether it prepared the
+/// bump itself.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct Roll {
     pub mode: RollMode,
@@ -318,6 +320,9 @@ pub struct Roll {
     pub at: Option<String>,
     #[serde(deserialize_with = "present")]
     pub why: Option<String>,
+    /// Whether the roll prepared the pending bump, not a person. Industry
+    /// 2.0 sends it on every roll; a roll without it does not read.
+    pub auto: bool,
 }
 
 /// `[release] roll`: off, or a finished release's bump prepared on its own.
@@ -437,7 +442,7 @@ pub struct View {
 
 impl View {
     /// The press that waits for the factory, with an answer's word read
-    /// back as the label the question shows for it (D24).
+    /// back as the label the question shows for it (D25).
     pub fn waiting(&self) -> Option<crate::decide::Waiting<'_>> {
         let p = self.pending.as_ref()?;
         let label = p
@@ -453,7 +458,7 @@ impl View {
 }
 
 /// A press the factory acts on at its next look, kept by industry until it
-/// has (D16): its kind, an answer's word (D24), who pressed and when, and
+/// has (D16): its kind, an answer's word (D25), who pressed and when, and
 /// whether it has waited long enough to be pressed again.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct Pending {
@@ -471,7 +476,7 @@ pub struct ViewState {
     pub says: String,
 }
 
-/// The question a ticket waits on (D24): each answer it offers, the words
+/// The question a ticket waits on (D25): each answer it offers, the words
 /// a person sees and the word an answer sends, in the factory's order, and
 /// why none may be sent now, if so.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
@@ -748,15 +753,15 @@ impl Verbatim {
     }
 
     /// The release presses of a releases answer as the page may read them
-    /// (D10), each reason in Obeya's words. A `release` that does not read,
-    /// or does not hang together, is null: the page shows both presses off
-    /// and says they cannot be read, never on. One left out stays out, as an
-    /// industry before the presses sends it. A roll that does not read, or
-    /// does not hang together, is left out of its offer: the page then says
-    /// nothing of it, never that it rolls (D13).
+    /// (D10), each reason in Obeya's words. A `release` that is left out,
+    /// does not read, or does not hang together, is null: the page shows
+    /// both presses off and says they cannot be read, never on (D24). A roll
+    /// that does not read, or does not hang together, is left out of its
+    /// offer: the page then says nothing of it, never that it rolls (D13).
     pub fn plain_presses(&mut self) {
         let body = &mut self.0;
-        if let Some(r) = body.get_mut("release") {
+        if let Some(b) = body.as_object_mut() {
+            let r = b.entry("release").or_insert(Value::Null);
             if !read::<Offers>(r).is_some_and(|o| o.sound()) {
                 *r = Value::Null;
             } else {

@@ -1140,7 +1140,7 @@ async fn the_fixture_answers_in_industrys_shapes() {
             Some(json!({"kind": "close", "reason": "completed"})),
             "act.close.refused.json",
         ),
-        // An answer to #418's question (D24): by its word, as the person;
+        // An answer to #418's question (D25): by its word, as the person;
         // as another; and a word the question does not offer.
         (
             Method::POST,
@@ -1279,7 +1279,7 @@ fn the_asks_words_are_decides() {
     for w in ["minor", "patch"] {
         assert_eq!(ReleaseKind::of(w).map(ReleaseKind::word), Some(w));
     }
-    // An answer's word, written back exactly as industry lists it (D24).
+    // An answer's word, written back exactly as industry lists it (D25).
     for w in ["option:1", "option:2", "option:12", "update", "end"] {
         assert_eq!(Choice::of(w).map(Choice::word).as_deref(), Some(w));
     }
@@ -1513,7 +1513,7 @@ async fn each_named_method_reads_industrys_samples() {
         (r.why, r.said),
         (Why::Conflict, said_in("act.refused.json"))
     );
-    // An answer (D24): the view after it, its answer waiting by its word
+    // An answer (D25): the view after it, its answer waiting by its word
     // and read back as the question's label; in words too.
     let ask = Press::Answer(AnswerAsk {
         choice: Choice::Option(1),
@@ -1899,7 +1899,7 @@ async fn each_named_method_sends_todays_bytes() {
     };
     let _ = i.press(ON, 431, &press).await;
     want.push(("POST", f("ticket/431/act"), true, Some(json!(offer))));
-    // An answer to a question (D24), new with industry 2.0: the issue, the
+    // An answer to a question (D25), new with industry 2.0: the issue, the
     // choice's word and who answers, as industry's contract writes it.
     for (choice, word) in [
         (Choice::Option(2), "option:2"),
@@ -2379,7 +2379,7 @@ async fn an_industry_that_never_answers_is_out_of_reach_in_a_minute() {
 
 /// An answer the factory did not take in time, whose connection was lost
 /// after it went out, whose body was cut short, or that industry did not
-/// answer within Obeya's wait, may be recorded (D24): none reads as a
+/// answer within Obeya's wait, may be recorded (D25): none reads as a
 /// refusal or as industry out of reach. Nothing listening is out of reach.
 #[tokio::test]
 async fn an_answer_that_may_be_recorded_says_so() {

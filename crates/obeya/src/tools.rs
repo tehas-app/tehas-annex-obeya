@@ -139,6 +139,10 @@ pub fn schemas() -> Vec<ToolSpec> {
     Tool::ALL.into_iter().map(spec).collect()
 }
 
+/// The stage words `list_tickets` filters by, `Stage::ALL`'s, in its
+/// order: `idea` first, added after v0.6.3 (the owner, 2026-11-22).
+const STAGE_WORDS: [&str; 7] = ["idea", "queue", "plan", "build", "review", "stop", "ship"];
+
 /// What a tool does and the fields it takes, as the model is told.
 fn spec(tool: Tool) -> ToolSpec {
     let (about, fields, required): (
@@ -155,10 +159,7 @@ fn spec(tool: Tool) -> ToolSpec {
             "List the factory's open tickets, optionally those with some words in the title, at a stage, or in a release.",
             vec![
                 ("words", Param::text()),
-                (
-                    "stage",
-                    Param::one_of(&["queue", "plan", "build", "review", "stop", "ship"]),
-                ),
+                ("stage", Param::one_of(&STAGE_WORDS)),
                 (
                     "release",
                     Param::Text {
@@ -577,7 +578,7 @@ fn read_chat(ctx: &Ctx<'_>, args: &Args) -> Value {
 }
 
 /// The press the factory has not acted on yet, for the helper: what it is,
-/// and what to say of it (D16). An answer is named by its label (D24).
+/// and what to say of it (D16). An answer is named by its label (D25).
 /// Null when none waits.
 pub fn pending_json(view: &Value) -> Value {
     let Some(v) = crate::answers::read::<crate::answers::View>(view) else {
@@ -597,7 +598,7 @@ pub fn pending_json(view: &Value) -> Value {
 
 /// The question a ticket waits on, for the helper: the labels of the
 /// answers it offers, which an answer is offered by, and why none may be
-/// sent now, if so (D24).
+/// sent now, if so (D25).
 #[derive(Serialize)]
 pub struct Asked<'a> {
     choices: Vec<&'a str>,
@@ -741,7 +742,7 @@ async fn propose_press(ctx: &Ctx<'_>, left: &mut Left, args: &Args) -> Value {
                       "say": what, "next": "say it is sent and waits for the factory; offer nothing for it"});
     }
     // An answer is one the question offers, by its label word for word,
-    // read now, never the helper's own words (D24).
+    // read now, never the helper's own words (D25).
     if kind == "answer" {
         let asked = view
             .as_ref()
@@ -1129,6 +1130,15 @@ mod tests {
         }
         let names: BTreeSet<&str> = Tool::ALL.iter().map(|t| t.name()).collect();
         assert_eq!(names.len(), Tool::ALL.len());
+    }
+
+    #[test]
+    fn the_stage_filter_offers_every_stage() {
+        let words: Vec<&str> = Stage::ALL.iter().map(|s| s.word()).collect();
+        assert_eq!(STAGE_WORDS.to_vec(), words);
+        for w in STAGE_WORDS {
+            assert!(Stage::parse(w).is_some(), "{w}");
+        }
     }
 
     #[test]
