@@ -774,7 +774,11 @@ async fn say(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Value) -> R {
     if files.len() != ids.len() {
         return not_here();
     }
-    let _ = p.used("message", 1, now);
+    // A message that cannot be counted is not sent, as a call to the model
+    // that cannot be counted ends the turn: the limit fails closed.
+    if p.used("message", 1, now).is_err() {
+        return store_failed();
+    }
     let mut data = json!({});
     if !files.is_empty() {
         data["files"] = json!(files);

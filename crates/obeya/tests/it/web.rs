@@ -989,6 +989,41 @@ async fn the_message_limit_says_which() {
 }
 
 #[tokio::test]
+async fn a_message_that_cannot_be_counted_is_not_sent() {
+    let (w, c) = signed_in().await;
+    let (cid, v) = new_chat(&w, &c).await;
+    // The person's store takes everything but a use.
+    w.app
+        .stores
+        .person("alice")
+        .unwrap()
+        .with(|db| {
+            db.execute_batch(
+                "CREATE TRIGGER uses_full BEFORE INSERT ON uses BEGIN SELECT RAISE(FAIL, 'full'); END;",
+            )
+        })
+        .unwrap();
+    w.model.says("It should not be asked.");
+    let r = w
+        .call(
+            Method::POST,
+            &format!("{F}/chats/{cid}/say"),
+            Some(json!({"text": "uncounted words", "version": v})),
+            Some(&c),
+        )
+        .await;
+    w.app.settled().await;
+    assert_eq!(r.status, 500, "{}", r.text);
+    assert_eq!(
+        r.body["error"],
+        "Something went wrong on Obeya's side. Try again soon."
+    );
+    let got = chat(&w, &c, &cid).await;
+    assert!(!got.to_string().contains("uncounted words"), "{got}");
+    assert!(!got.to_string().contains("should not be asked"), "{got}");
+}
+
+#[tokio::test]
 async fn commands_are_made_shared_and_removed() {
     let (w, c) = signed_in().await;
     let r = w
