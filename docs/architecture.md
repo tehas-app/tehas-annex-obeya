@@ -162,7 +162,8 @@ only that way.
   industry, as industry's alerts do, never by the bridge.
 - **New kinds of view** go to tehas as asks, never as patches, as the menu
   item that opens a page of its own did (tehas 2.0). A new bridge field
-  is added to tehas's contract and samples, pulled into industry with `cargo xtask tehas pull`, and only then sent.
+  is added to tehas's contract and samples, pulled into industry with
+  `cargo xtask tehas pull`, and only then sent.
 - The workshop's landing page links each factory's Obeya too.
 
 ### 4. Who is signed in
