@@ -77,6 +77,10 @@ pub enum Down {
     /// Industry could not be reached, did not answer in time, or refused
     /// Obeya's own key.
     Unreachable,
+    /// The ask went out and the connection was lost before an answer came:
+    /// what was asked may have been done. Everywhere but an answer to a
+    /// question (D24) it reads as `Unreachable`.
+    Unheard,
     /// The person may not read the factory: industry refused a factory's
     /// route with 403 because the tracker hides its repository from them.
     NotReader,
@@ -493,6 +497,7 @@ pub trait Industry: Send + Sync {
             let path = on.at(&format!("ticket/{n}/act"));
             let body = match press {
                 Press::Reply { text } => json!({"kind": "reply", "text": text}),
+                Press::Answer(a) => json!({"issue": n, "choice": a.choice.word(), "by": a.by}),
                 Press::AsCame { act, .. } => act.as_json().clone(),
             };
             let (s, b) = heard(
@@ -679,11 +684,15 @@ impl Industry for HttpIndustry {
         Box::pin(async move {
             let req = self.request(method, path, session, body)?;
             let (status, bytes) = tokio::time::timeout(TIMEOUT, async {
-                let res = self
-                    .client
-                    .request(req)
-                    .await
-                    .map_err(|_| Down::Unreachable)?;
+                // Not connected, the ask never went out; connected, it may
+                // have been taken before the connection was lost.
+                let res = self.client.request(req).await.map_err(|e| {
+                    if e.is_connect() {
+                        Down::Unreachable
+                    } else {
+                        Down::Unheard
+                    }
+                })?;
                 let status = res.status().as_u16();
                 let bytes = Limited::new(res.into_body(), ANSWER_MAX)
                     .collect()

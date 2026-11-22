@@ -1519,7 +1519,7 @@ pub(super) async fn upstream(app: &Arc<App>, factory: &str, login: &str) {
             // The person may no longer read the factory: nothing more of it
             // is passed on, and their pages find out on their next read.
             Err(Down::NotReader) => return,
-            Err(Down::Unreachable) => {
+            Err(Down::Unreachable | Down::Unheard) => {
                 tokio::time::sleep(backoff).await;
                 backoff = (backoff * 2).min(Duration::from_secs(30));
             }

@@ -216,6 +216,8 @@ pub enum Press {
     /// sent yet: the reply and the answer go as `AsCame` until tehas#2782
     /// settles their words.
     Reply { text: String },
+    /// An answer to the ticket's question, by its word (D24).
+    Answer(AnswerAsk),
     /// Any other press, as the page or the helper's offer gave it (owner's
     /// call 2). `kind` is the checked word; `act` goes whole.
     AsCame { kind: PressKind, act: AsCame },

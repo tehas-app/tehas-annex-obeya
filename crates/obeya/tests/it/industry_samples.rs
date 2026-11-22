@@ -22,8 +22,8 @@ use hyper::{Method, Request, Response};
 use hyper_util::rt::TokioIo;
 use obeya::answers::{self, Access, Board, Comment, Console, HintKind, ReleasesAnswer};
 use obeya::asks::{
-    ApplyAsk, AsCame, ChangeAsk, Choice, Close, CloseReason, CommentAsk, FileAsk, MoveAsk, Place,
-    Press, PressKind, ReleaseKind, ReportAsk, Slot, SubAsk,
+    AnswerAsk, ApplyAsk, AsCame, ChangeAsk, Choice, Close, CloseReason, CommentAsk, FileAsk,
+    MoveAsk, Place, Press, PressKind, ReleaseKind, ReportAsk, Slot, SubAsk,
 };
 use obeya::decide::{self, Places, Stage};
 use obeya::fixture::{FixtureIndustry, World as FixtureWorld};
@@ -1833,6 +1833,25 @@ async fn each_named_method_sends_todays_bytes() {
     };
     let _ = i.press(ON, 431, &press).await;
     want.push(("POST", f("ticket/431/act"), true, Some(json!(offer))));
+    // An answer to a question (D24), new with industry 2.0: the issue, the
+    // choice's word and who answers, as industry's contract writes it.
+    for (choice, word) in [
+        (Choice::Option(2), "option:2"),
+        (Choice::Update, "update"),
+        (Choice::End, "end"),
+    ] {
+        let ask = AnswerAsk {
+            choice,
+            by: "janit".to_owned(),
+        };
+        let _ = i.press(ON, 434, &Press::Answer(ask)).await;
+        want.push((
+            "POST",
+            f("ticket/434/act"),
+            true,
+            Some(json!({"issue": 434, "choice": word, "by": "janit"})),
+        ));
+    }
     // decide::close_request, its checked request, and the bytes it sent
     // at the fork.
     for (act, close, today) in [
@@ -2289,6 +2308,52 @@ async fn an_industry_that_never_answers_is_out_of_reach_in_a_minute() {
         "the stream is out of reach"
     );
     assert!(from.elapsed() >= limit, "{:?}", from.elapsed());
+}
+
+/// An answer the factory did not take in time, or whose connection was
+/// lost after it went out, may be recorded (D24): neither reads as a
+/// refusal or as industry out of reach. Nothing listening is out of reach.
+#[tokio::test]
+async fn an_answer_that_may_be_recorded_says_so() {
+    let ask = Press::Answer(AnswerAsk {
+        choice: Choice::Update,
+        by: "janit".to_owned(),
+    });
+    let (i, heard) = answering(
+        504,
+        br#"{"error":"The factory did not answer in time."}"#,
+        false,
+    )
+    .await;
+    let r = refusal(i.press(ON, 434, &ask).await);
+    assert_eq!(r.why, Why::Late);
+    assert_eq!(r.to_string(), "answered 504");
+    assert_eq!(heard.lock().unwrap().len(), 1);
+    // A stand-in that reads the ask and closes the connection unanswered.
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        while let Ok((mut stream, _)) = listener.accept().await {
+            use tokio::io::AsyncReadExt as _;
+            let mut buf = [0u8; 4096];
+            let _ = stream.read(&mut buf).await;
+            drop(stream);
+        }
+    });
+    let i = HttpIndustry::new(&format!("http://{addr}"), LANDING, Secret::new(KEY)).unwrap();
+    assert_eq!(
+        i.press(ON, 434, &ask).await.map(drop),
+        Err(Fail::Down(Down::Unheard))
+    );
+    // Nothing listens on a port just let go: the ask never went out.
+    let gone = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = gone.local_addr().unwrap();
+    drop(gone);
+    let i = HttpIndustry::new(&format!("http://{addr}"), LANDING, Secret::new(KEY)).unwrap();
+    assert_eq!(
+        i.press(ON, 434, &ask).await.map(drop),
+        Err(Fail::Down(Down::Unreachable))
+    );
 }
 
 /// An industry that answers after `wait`, with the plugin skills.

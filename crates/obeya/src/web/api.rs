@@ -146,7 +146,7 @@ async fn session(app: &Arc<App>, body: &Value) -> R {
     let frame = frame.as_str();
     let login = match app.industry.me(frame).await {
         Ok(m) if !m.login.is_empty() => m.login,
-        Err(Fail::Down(Down::Unreachable | Down::NotReader)) => {
+        Err(Fail::Down(Down::Unreachable | Down::Unheard | Down::NotReader)) => {
             return error(StatusCode::BAD_GATEWAY, super::DOWN);
         }
         Ok(_) | Err(_) => return sign_in(),
