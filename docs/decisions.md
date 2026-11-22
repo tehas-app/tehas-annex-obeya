@@ -1387,8 +1387,8 @@ as not found, and the dialog says the ticket is not open here.
   a person until tehas has a colour of its own for it. Every other ticket
   the prototype and the fixture show is in line or later, so its Idea is
   done. A closed ticket's stages are all to do, Idea among them (this
-  updates D15). Industry is asked to send the stage with the key `idea`
-  (tehas-industry#1577, held until it does). The owner's call,
+  updates D15). Industry sends the stage with the key `idea`
+  (tehas-industry#1577, merged as 7c1eadec). The owner's call,
   2026-11-22; the prototype and the built Obeya show it the same.
 
 ## Open, for the owner
