@@ -5,6 +5,8 @@ use hyper::Method;
 use obeya::decide;
 use serde_json::{Value, json};
 
+use obeya::model::Message;
+
 use crate::common::{NOW, World, calls};
 
 const F: &str = "/api/f/acme";
@@ -59,10 +61,10 @@ fn tool_results(w: &World) -> Vec<Value> {
     let mut seen = std::collections::BTreeSet::new();
     for round in asked {
         for (i, m) in round.iter().enumerate() {
-            if m["role"] == "tool"
-                && seen.insert((m["tool_call_id"].to_string(), i, m["content"].to_string()))
+            if let Message::Tool { call, result } = m
+                && seen.insert((call.clone(), i, result.as_str().to_owned()))
             {
-                out.push(serde_json::from_str(m["content"].as_str().unwrap()).unwrap());
+                out.push(serde_json::from_str(result.as_str()).unwrap());
             }
         }
     }
@@ -331,9 +333,9 @@ async fn a_tickets_chat_drafts_no_new_ticket() {
         tool_results(&w)[0]["error"],
         "that tool is not for this chat"
     );
-    let offered = w.model.offered.lock().unwrap().clone();
-    assert!(!offered[0].iter().any(|t| t == "draft_ticket"));
-    assert!(offered[0].iter().any(|t| t == "propose_change"));
+    let offered = w.model.offered();
+    assert!(!offered[0].contains(&"draft_ticket"));
+    assert!(offered[0].contains(&"propose_change"));
 }
 
 /// The factory's tickets with six finished ones, the sample's spans.
@@ -407,7 +409,7 @@ async fn a_question_about_work_being_built_is_answered_with_an_estimate() {
     );
     // The brief says it cannot be paused, and where it stands.
     let asked = w.model.asked.lock().unwrap().clone();
-    let system = asked[0][0]["content"].as_str().unwrap();
+    let system = asked[0][0].text();
     assert!(system.contains(decide::FROZEN_CANNOT));
     assert!(system.contains("Writing the code"));
     assert!(got["lines"][0]["text"] == "It is being built.");

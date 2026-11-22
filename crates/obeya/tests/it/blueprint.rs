@@ -102,24 +102,21 @@ async fn say(w: &World, c: &str, text: &str) -> (String, Value) {
 /// The results of the tools the last turn's first round called.
 fn results(w: &World) -> Vec<Value> {
     let asked = w.model.asked.lock().unwrap().clone();
-    asked
+    let round = asked
         .iter()
         .rev()
-        .find(|m| m.iter().any(|x| x["role"] == "tool"))
-        .unwrap()
-        .iter()
-        .filter(|m| m["role"] == "tool")
-        .map(|m| serde_json::from_str(m["content"].as_str().unwrap()).unwrap())
+        .find(|m| !crate::common::results(m).is_empty())
+        .unwrap();
+    crate::common::results(round)
+        .into_iter()
+        .map(|r| serde_json::from_str(r).unwrap())
         .collect()
 }
 
 /// The system words of the last turn.
 fn system_of_last(w: &World) -> String {
     let asked = w.model.asked.lock().unwrap().clone();
-    asked.last().unwrap()[0]["content"]
-        .as_str()
-        .unwrap()
-        .to_owned()
+    asked.last().unwrap()[0].text().to_owned()
 }
 
 fn labels(line: &Value) -> Vec<String> {
