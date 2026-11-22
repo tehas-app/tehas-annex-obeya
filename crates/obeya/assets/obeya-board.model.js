@@ -59,9 +59,7 @@ export function dropOf(x, key, aim) {
   return null;
 }
 
-/** An industry before the release presses sends none (D10). */
-export const NO_PRESSES = "This factory cannot make releases from here yet.";
-/** Presses that do not read are off, never on. */
+/** Presses left out, or that do not read, are off, never on (D23). */
 export const PRESSES_UNREAD = "The release presses cannot be read now.";
 const GROUPS = [["feature", "Features"], ["bug", "Bugs"], ["chore", "Chores"], ["other", "Other"]];
 /** A UAT preview's state, in plain words. @type {Record<string, string>} */
@@ -116,12 +114,12 @@ export function rollSays(o, why, now) {
  * A release press on Milestones (D10): "minor" on next's head, "patch" on
  * current's. Always there; on only when it can be prepared now, or, once
  * prepared, to open what Approve shows. `rel` is the board's `release`,
- * undefined from an industry before the presses, null when it did not read.
+ * null when it was left out or did not read (D23).
  * @param {any} rel @param {"minor" | "patch"} kind @param {boolean} [busy] @param {number} [now]
  */
 export function pressOf(rel, kind, busy = false, now = 0) {
   const word = kind === "minor" ? "release" : "patch", o = rel && typeof rel === "object" ? rel[kind] : null;
-  if (!soundOffer(o)) return { kind, label: "Prepare " + word, on: false, busy: false, why: rel === undefined ? NO_PRESSES : PRESSES_UNREAD, roll: null, approve: null };
+  if (!soundOffer(o)) return { kind, label: "Prepare " + word, on: false, busy: false, why: PRESSES_UNREAD, roll: null, approve: null };
   // A minor is named by its minor, 0.11; a patch whole, 0.10.1.
   const v = o.version ? (kind === "minor" ? o.version.split(".").slice(0, 2).join(".") : o.version) : "";
   const prepared = o.state === "prepared", name = word + (v ? " " + v : "");
