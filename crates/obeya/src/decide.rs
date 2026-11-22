@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::answers::Console;
+use crate::asks::{Close, CloseReason};
 use crate::related;
 
 // ---------------------------------------------------------------- stages
@@ -1085,10 +1086,10 @@ pub const CLOSE_NOTE_CHARS: usize = 2000;
 /// A close of ticket `n` as the page sent it, held to industry's shape
 /// before it goes out: a known reason, the ticket a duplicate duplicates
 /// (required for one, and no other), and a note of at most
-/// [`CLOSE_NOTE_CHARS`] characters, left out when empty. Only these keys go
-/// to industry. Err is why, as the person reads it.
-pub fn close_request(n: u64, act: &Value) -> Result<Value, String> {
-    let Some(reason) = act["reason"].as_str().filter(|r| CLOSE_REASONS.contains(r)) else {
+/// [`CLOSE_NOTE_CHARS`] characters, none when empty. Nothing else of the
+/// page's goes to industry. Err is why, as the person reads it.
+pub fn close_request(n: u64, act: &Value) -> Result<Close, String> {
+    let Some(reason) = act["reason"].as_str().and_then(CloseReason::of) else {
         return Err("Choose how it is closed: done, not planned or a duplicate.".to_owned());
     };
     let note = match &act["note"] {
@@ -1100,22 +1101,24 @@ pub fn close_request(n: u64, act: &Value) -> Result<Value, String> {
         return Err(format!("A note is at most {CLOSE_NOTE_CHARS} characters."));
     }
     let of = &act["of"];
-    let mut out = json!({"kind": "close", "reason": reason});
-    if reason == "duplicate" {
+    let of = if reason == CloseReason::Duplicate {
         let Some(m) = of.as_u64().filter(|m| *m > 0) else {
             return Err("Name the ticket it duplicates.".to_owned());
         };
         if m == n {
             return Err(format!("#{n} cannot duplicate itself."));
         }
-        out["of"] = json!(m);
+        Some(m)
     } else if !of.is_null() {
         return Err("Only a duplicate names another ticket.".to_owned());
-    }
-    if !note.is_empty() {
-        out["note"] = json!(note);
-    }
-    Ok(out)
+    } else {
+        None
+    };
+    Ok(Close {
+        reason,
+        of,
+        note: (!note.is_empty()).then(|| note.to_owned()),
+    })
 }
 
 /// How a closing reads after "closed as": "done", "not planned", "a
