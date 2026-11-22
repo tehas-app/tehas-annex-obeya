@@ -1326,27 +1326,23 @@ type Kept = (Chat, Vec<crate::store::Line>, Vec<crate::store::Record>);
 /// only the viewer's store is opened. A flow that cannot be read is said
 /// so, never filled in.
 async fn debug_output(app: &Arc<App>, who: &Who, f: &str, n: u64) -> R {
-    let path = format!("ticket/{n}/debug");
-    let (flow, can) = tokio::join!(
-        industry::get(&*app.industry, &who.industry, f, &path),
-        industry::get(&*app.industry, &who.industry, f, "report"),
-    );
+    let on = On {
+        session: &who.industry,
+        factory: f,
+    };
+    let (flow, can) = tokio::join!(app.industry.flow(on, n), app.industry.may_report(on));
     let flow = match flow {
-        Ok(a) if a.ok() => match answers::read::<answers::Flow>(&a.body) {
-            Some(flow) if flow.issue == n => flow,
-            _ => return error(StatusCode::BAD_GATEWAY, super::DOWN),
-        },
-        Ok(a) if a.status == 404 => {
+        Ok(flow) if flow.issue == n => flow,
+        Err(Fail::Refused(r)) if r.why == Why::Missing => {
             return error(StatusCode::NOT_FOUND, "There is no such ticket here.");
         }
-        Ok(_) => return error(StatusCode::BAD_GATEWAY, super::DOWN),
-        Err(d) => return app.down(who, d),
+        Err(Fail::Down(d)) => return app.down(who, d),
+        Ok(_) | Err(Fail::Unreadable | Fail::Refused(_)) => {
+            return error(StatusCode::BAD_GATEWAY, super::DOWN);
+        }
     };
     // What cannot be asked is no: filing then does not show.
-    let report = match can {
-        Ok(a) if a.ok() => answers::read::<answers::ReportCan>(&a.body).filter(|r| r.can),
-        _ => None,
-    };
+    let report = can.ok().filter(|r| r.can);
     let Ok(p) = app.stores.person(&who.login) else {
         return store_failed();
     };
