@@ -17,8 +17,8 @@
 //                       offered the tour;
 //                       with sample "no-releases", in a fresh world of a
 //                       factory that plans no releases; with
-//                       "no-release-press", of an industry before the
-//                       release presses; with "rolling", of a factory
+//                       "presses-unread", of a board answer that leaves
+//                       the release presses out (D23); with "rolling", of a factory
 //                       whose releases roll on their own (D13), and with
 //                       "rolled", one whose patch was prepared on its own
 //                       a while ago, once #440 moved on to 0.9; with
@@ -1486,12 +1486,12 @@ scenario("Approve asks first, then releases", async (p, check) => {
   check("and the board offers the next patch", !!await p.until(() => relPress(p, "current")?.textContent === "Prepare patch 0.8.2" && !relPress(p, "current").disabled));
 });
 
-scenario("an industry without the release presses shows both, off", async (p, check) => {
-  check("both are there", !!await boardPresses(p, "no-release-press"));
-  const say = "This factory cannot make releases from here yet.";
+scenario("a board answer without the release presses shows them as unreadable, off", async (p, check) => {
+  check("both are there", !!await boardPresses(p, "presses-unread"));
+  const say = "The release presses cannot be read now.";
   for (const [slot, label] of [["next", "Prepare release"], ["current", "Prepare patch"]]) {
     const b = relPress(p, slot);
-    check(slot + "'s is " + label + ", off, and says why (" + b.textContent + ")", b.textContent === label && b.disabled && b.title === say && relWhy(p, slot)?.textContent === say);
+    check(slot + "'s is " + label + ", off, and says they cannot be read (" + b.textContent + ")", b.textContent === label && b.disabled && b.title === say && relWhy(p, slot)?.textContent === say);
   }
   check("the board still reads", p.all("#obeya-sheet .obeya-board-card").length > 5);
 });
