@@ -34,10 +34,10 @@ use crate::asks::{
 };
 use crate::config::Limits;
 use crate::decide::{self, Ticket};
-use crate::gateway::Model;
 use crate::industry::{Down, Fail, Industry, On, Why};
 use crate::live::Hub;
 use crate::memory::{Hit, Memory};
+use crate::model::Model;
 use crate::session::{Sessions, Standing};
 use crate::store::{Chat, Draft, Line, LineData, Speaker, Stores};
 use crate::{Fut, Secret, assets, bridge, fixture};

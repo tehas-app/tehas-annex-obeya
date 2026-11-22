@@ -1,14 +1,24 @@
 //! The model port: what a helper turn asks a model and what comes back,
 //! in Obeya's terms. The gateway's wire is written in gateway.rs alone.
 //!
-//! These types stand beside the old trait in gateway.rs until the trait
-//! and the fakes move to them (steps O5.6 to O5.8 of the coding standard
-//! v2 plan). Since O5.3 the tools module hands out `ToolSpec`, since O5.4
-//! the tools read a call's `Args`, and since O5.5 the turn writes its
-//! messages as `Message` and gives them to the old trait through the
-//! adapter's converters.
+//! Until the fakes answer these types themselves (steps O5.7 and O5.8 of
+//! the coding standard v2 plan), the fixture and the tests' script turn
+//! the messages back into the wire's JSON through the adapter's
+//! converters and read them as before.
 
 use serde_json::{Map, Value};
+
+use crate::Fut;
+
+/// A model to ask: the gateway, or a script in tests and the fixture.
+pub trait Model: Send + Sync {
+    /// One answer to `messages`, with `tools` on offer. Never streams.
+    fn ask<'a>(
+        &'a self,
+        messages: &'a [Message],
+        tools: &'a [ToolSpec],
+    ) -> Fut<'a, Result<Answer, Failure>>;
+}
 
 /// One message of a turn, in the order the model reads them.
 #[derive(Clone, Debug, PartialEq)]
@@ -197,6 +207,15 @@ pub struct Answer {
     pub tokens: u64,
     /// The model did not finish.
     pub cut: bool,
+}
+
+/// Why there is no answer. No words, so a server's text has no way to a
+/// person or to the model.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Failure {
+    /// The model is busy: trying again later may help.
+    Busy,
+    Other,
 }
 
 #[cfg(test)]

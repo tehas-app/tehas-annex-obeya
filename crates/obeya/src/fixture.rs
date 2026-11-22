@@ -15,8 +15,9 @@ use tokio::sync::{broadcast, mpsc};
 
 use crate::Fut;
 use crate::decide;
-use crate::gateway::{Answer, Call, Failure, Model};
+use crate::gateway::v1;
 use crate::industry::{Answer as Reply, Down, Hint, Industry};
+use crate::model::{Answer, Args, Failure, Message, Model, ToolCall, ToolSpec};
 use crate::store::{Action, ChatKind, Choice, Choices, Draft, Filed, LineData, Speaker};
 use crate::web::App;
 
@@ -2446,17 +2447,17 @@ fn content(m: &Value) -> &str {
     m["content"].as_str().unwrap_or("")
 }
 
-fn call(name: &str, args: Value) -> Call {
-    Call {
+fn call(name: &str, args: Value) -> ToolCall {
+    ToolCall {
         id: format!("fx-{name}"),
         name: name.to_owned(),
-        args,
+        args: Args::parse(&args.to_string()),
     }
 }
 
 impl FixtureModel {
     fn answer(&self, messages: &[Value]) -> Answer {
-        let done = |text: String, calls: Vec<Call>| Answer {
+        let done = |text: String, calls: Vec<ToolCall>| Answer {
             text: Some(text),
             calls,
             tokens: 100,
@@ -2858,7 +2859,7 @@ impl FixtureModel {
 
     fn intro(&self, n: u64) -> Answer {
         let w = &self.0;
-        let done = |text: String, calls: Vec<Call>| Answer {
+        let done = |text: String, calls: Vec<ToolCall>| Answer {
             text: Some(text),
             calls,
             tokens: 100,
@@ -2917,12 +2918,14 @@ impl FixtureModel {
 }
 
 impl Model for FixtureModel {
+    /// Reads the messages as the wire writes them, as before the trait
+    /// took the port's types; O5.7 reads the port's `Message`.
     fn ask<'a>(
         &'a self,
-        messages: &'a [Value],
-        _tools: &'a [Value],
+        messages: &'a [Message],
+        _tools: &'a [ToolSpec],
     ) -> Fut<'a, Result<Answer, Failure>> {
-        Box::pin(async move { Ok(self.answer(messages)) })
+        Box::pin(async move { Ok(self.answer(&v1::messages(messages))) })
     }
 }
 

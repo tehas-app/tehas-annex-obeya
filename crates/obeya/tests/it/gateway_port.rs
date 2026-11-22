@@ -10,8 +10,10 @@
 //! builds that file on the recorded commit, and this one stays out of it.
 
 use obeya::Secret;
-use obeya::gateway::{self, Answer, Call, Failure, Gateway, Model};
-use obeya::model::{Args, Fields, Message, Param, Shown, ToolCall, ToolSpec};
+use obeya::gateway::{self, Gateway};
+use obeya::model::{
+    Answer, Args, Failure, Fields, Message, Model, Param, Shown, ToolCall, ToolSpec,
+};
 use serde_json::{Value, json};
 use tokio::net::TcpListener;
 
@@ -192,14 +194,19 @@ async fn the_gateway_is_called_as_the_contract_says() {
     let ear = Ear::default();
     let g = gateway(&ear).await;
     ear.answer(says("Hello."));
-    let messages = [json!({"role": "user", "content": "Hello"})];
+    let messages = [Message::User("Hello".to_owned())];
     let a = g.ask(&messages, &[]).await.unwrap();
     assert_eq!(a.text.as_deref(), Some("Hello."));
     assert_eq!(a.tokens, 10);
+    let keep = ToolSpec {
+        name: "keep_for_later",
+        about: "Keep it.",
+        takes: Fields::default(),
+    };
     let tool = json!({"type": "function", "function": {"name": "keep_for_later", "description": "Keep it.",
                       "parameters": {"type": "object", "properties": {}, "required": [], "additionalProperties": false}}});
     ear.answer(says("Kept."));
-    g.ask(&messages, std::slice::from_ref(&tool)).await.unwrap();
+    g.ask(&messages, std::slice::from_ref(&keep)).await.unwrap();
     let heard = ear.heard();
     assert_eq!(heard.len(), 2);
     for h in &heard {
@@ -225,7 +232,7 @@ async fn the_gateway_is_called_as_the_contract_says() {
 async fn busy_is_429_and_503_and_any_other_failure_is_other() {
     let ear = Ear::default();
     let g = gateway(&ear).await;
-    let messages = [json!({"role": "user", "content": "Hello"})];
+    let messages = [Message::User("Hello".to_owned())];
     for (status, want) in [
         (429, Failure::Busy),
         (503, Failure::Busy),
@@ -261,7 +268,7 @@ async fn an_answer_over_a_mebibyte_is_an_empty_answer() {
     let big = small.replace("\"x\"", &format!("\"{}\"", "x".repeat(1 << 20)));
     ear.answer((200, big));
     let a = g
-        .ask(&[json!({"role": "user", "content": "Hello"})], &[])
+        .ask(&[Message::User("Hello".to_owned())], &[])
         .await
         .unwrap();
     assert_eq!(a, empty());
@@ -284,7 +291,7 @@ fn answer_of(message: Value, finish: &str, usage: Value) -> Vec<u8> {
         .into_bytes()
 }
 
-fn calls_of(calls: Value) -> Vec<Call> {
+fn calls_of(calls: Value) -> Vec<ToolCall> {
     gateway::read(&answer_of(
         json!({"role": "assistant", "content": null, "tool_calls": calls}),
         "tool_calls",
@@ -400,7 +407,7 @@ fn arguments_too_long_not_json_or_not_an_object_are_none() {
     ]));
     let read: Vec<(bool, String)> = got
         .iter()
-        .map(|c| (c.args.get("w").is_some(), c.args.to_string()))
+        .map(|c| (c.args.text("w").is_some(), c.args.to_json()))
         .collect();
     assert!(read[0].0, "at the limit, read");
     assert!(read[2].0, "at the limit, read");
