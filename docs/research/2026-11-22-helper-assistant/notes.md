@@ -493,8 +493,60 @@ Faults named in finding 4 that are already mended: tehas-obeya #33
 tehas #1829, #1916 and #2207 (closed). They stay in the notes as
 evidence of why the tick box is being retired, not as open needs.
 
-Still to do: the same split for the ticket counts and for the
-millwright's memory, which covers 1 to 22 November only.
+Still to do: the same split for the ticket counts and for the first
+millwright's memory, which covers 1 to 22 November only. The second
+industry's log (finding 12) was split as it was read.
+
+### 12. A second industry's millwright
+
+The owner gave an export of another industry's millwright logs on
+2026-11-22: 966 shift handovers for three factories, 1 to 22 November.
+One reader mined it (`raw/mining-millwright-second-industry.md`), with
+factories and people named by role only. It is the one source with
+several people in it: an owner, two team members, a second maintainer
+and an outside contributor.
+
+What bounds it: the source is handover prose, each cut at about 8,000
+characters, so counts are keyword upper bounds. One factory has 902 of
+the shifts; the other two have one day each.
+
+- **People answer far more slowly there.** The largest factory's 414
+  asks stood a median of 18.7 hours, 117 of them past 72 hours, against
+  a median of 1.2 hours in the first industry. The open count rose from
+  26 to 64. Every ask goes to the owner.
+- **What stands longest** is a stopped ticket whose fix is an edit to
+  its text that only a person may make. Finished changes nobody has read
+  come second by count and hold the line most; seven were unread at the
+  end. The outside contributor's finished change waited nearly three
+  days with no one asked to read it.
+- **The asking is itself faulty:** asks with no options in 121 shifts,
+  several asks for one decision, asks linked to the wrong ticket. All
+  still seen at the end.
+- **It agrees that trying again while the cause stands is wrong,** more
+  strongly: people pressed restart or approved again on unchanged
+  tickets, and each run was refused in seconds or stopped the same way.
+- **It agrees that failed checks are seldom the change's fault,** on
+  thinner evidence: one clear case of the change's own code.
+- **A plain offer of Approve is often wrong.** In one factory 283
+  tickets wait behind one frozen epic; in another the five tickets shown
+  as ready were each under a hold.
+- **Still seen, with no skill in the first draft:** a ticket held
+  because its text has not changed since the stop (17 tickets); a
+  backlog frozen behind an epic; a finished change with no reader asked;
+  merging a change that carries open review notes; a go-ahead followed
+  by an edit (13 tickets); someone else's ticket.
+- **Already mended, by the log's own account:** rework after review that
+  could not be placed (last seen 4 November, the same date as in the
+  first industry); a tool missing from the run image (11 November); two
+  broken reads (16 and 20 November). The largest factory went from
+  platform 0.20.0 to 1.3.0 in at least seven upgrades during the log.
+- **Confusion shows in what people do, not in what they write.** No
+  complaint is quoted anywhere.
+
+For the learning loop: the reader wrote ten candidate learnings in the
+generic 300-character form, and listed what a scrub must remove: account
+names, factory and industry names, links, host paths, setting names,
+numbers and ids, product content, and quoted replies.
 
 ## Candidate skills, ranked across all sources
 

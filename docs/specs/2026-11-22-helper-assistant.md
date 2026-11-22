@@ -273,7 +273,7 @@ situation has gone is dropped.
 | # | Skill | Applies when | Says | May offer |
 | --- | --- | --- | --- | --- |
 | 1 | stopped: checks failed | the change failed its own checks | what failed and whose fault it reads as: the host, a test shared with other work, the run stepping outside the files the ticket names, or the change itself (the rarest) | by cause: Try again for the host; Hold, waiting for the fix, for a shared test; Add to the ticket when the files it names fall short; after two of the same, Hold |
-| 2 | stopped: pull request open | a stop during review with a pull request | the work exists and waits to be read; trying again discards it | opens the pull request; Try again (second) |
+| 2 | stopped: pull request open | a stop during review with a pull request | the work exists and waits to be read; trying again discards it; the review's open notes by name, since merging lands them too | opens the pull request; Try again (second) |
 | 3 | stopped: waiting for a merge | finished, a person merges | nothing is wrong | opens the pull request |
 | 4 | stopped: out of time | a time or size limit while building. A reviewer's time limit is skill 2: the work is usually there | a second try rarely helps; smaller does | Ask for a blueprint; opens the wizard to split; Try again (second) |
 | 5 | stopped: the ticket and the code disagree | the factory's reason: already done, vague, too large, premise wrong, contradicted | the one line of evidence, in plain words; that a new go-ahead on the same text is refused. Most often the ticket cites something that has moved or is wrong. The factory can be the one that is wrong, so the person is shown the line and may say the ticket is right | by reason: Change the ticket (a wrong citation), Refine, Ask for a blueprint, opens the close dialog |
@@ -284,7 +284,7 @@ situation has gone is dropped.
 | 10 | the planner says duplicate | the duplicate question | what it matched, and whether that is this ticket itself | the question's options |
 | 11 | the press did nothing, or waits | a refusal on record, or a pending press | why, in one sentence, and what works instead | the press that works |
 | 12 | waits for another ticket | a hold naming a ticket | which, and whether it has closed | Lift the hold when it has |
-| 13 | ready for a go-ahead | waits for approval | what will be built, its size, what a blueprint adds | Approve; Ask for a blueprint |
+| 13 | ready for a go-ahead | waits for approval, and nothing would refuse it: no hold covers it, its epic is not frozen, the line can start, and its text has changed since any stop | what will be built, its size, what a blueprint adds | Approve; Ask for a blueprint |
 | 14 | a finding to sort | filed by the millwright, unsorted | the finding in one sentence, how such findings were sorted before | the presses that exist for it |
 | 15 | how an epic stands | the ticket is an epic | its parts by state, worked out from the parts | opens a part; opens the close dialog when all are closed |
 | 16 | work is going on | frozen | as the prompt says today | Keep for later |
@@ -293,16 +293,19 @@ situation has gone is dropped.
 | 19 | wizard: one ticket or an epic | the draft is large | that larger tickets stop more, and the split it proposes | replies: "One ticket", "An epic of N parts" |
 | 20 | what needs me | the start card | tickets waiting on this person, most urgent first, one line each. Finished changes waiting to be read come first: they are the largest kind | opens each |
 | 22 | a finished change conflicts | a pull request that no longer merges cleanly | the work is done and another change landed first; it needs bringing up to date, not building again | opens the pull request; the refresh press, where industry offers one |
-| 23 | finished, never reviewed | a pull request on which no review ran, or whose check never started | it is not judged yet, neither good nor bad | opens the pull request |
+| 23 | finished, never reviewed | a pull request on which no review ran, whose check never started, or for which no person was asked to read it | it is not judged yet, neither good nor bad; who could read it | opens the pull request |
 | 24 | a person is already on it | a change for this ticket opened by a person | that two changes would exist | Hold, built by hand; opens that change |
-| 25 | nothing starts now | the line is drained, held or at its limit | that no ticket starts until it lifts, and why, when industry says | none acts |
+| 25 | nothing starts now | the line is drained, held or at its limit, or the ticket sits behind a frozen epic | that no ticket starts until it lifts, why, and what would lift it, when industry says | none acts |
 | 26 | the work is only on the host | a stop whose finished work was kept and not published | that trying again overwrites it | Hold; never Try again |
+| 28 | the text has not changed since the stop | a stopped ticket whose text is as it was | that Approve and Try again are both refused until the text changes, and the smallest change that answers the stop | Change the ticket; Add to the ticket |
+| 29 | approved, then edited | a go-ahead older than the text | that the go-ahead no longer covers the text | Approve |
+| 30 | someone else's ticket | the person in the chat is not the one the question waits on | who it waits on, by role, and that pressing again will not move it | none acts |
 | 27 | not something a run may do | the ticket asks for a protected file, a credential or an outside service | what a person has to do by hand | Change the ticket; Hold, built by hand |
 | 21 | the course | the person asked to be taught | section 9 | none acts |
 
-Skill 21 is the course. Skills 22 to 27 come from the millwright's
-memory, which showed situations the tickets did not. Skills 1 to 7 and
-22 to 27 need the stop's facts from industry (below). Skills 8 to 10
+Skill 21 is the course. Skills 22 to 30 come from the two millwrights'
+records, which showed situations the tickets did not. Skills 1 to 7 and
+22 to 30 need the stop's facts from industry (below). Skills 8 to 10
 need the planner's question as data. The rest can be built on what Obeya
 reads today.
 
@@ -505,7 +508,7 @@ its scenarios.
 2. **The skill mechanism** and the skills that need no new data: 11 to
    13, 15 to 20.
 3. **Counts** (the loop, step 1), so the next steps can be measured.
-4. **Industry's stop facts,** then skills 1 to 7 and 22 to 27.
+4. **Industry's stop facts,** then skills 1 to 7 and 22 to 30.
 5. **The question as data and the answer verb,** then skills 8 to 10 and
    "Take the planner's proposals".
 6. **Attempts and base rates** in the answers.
