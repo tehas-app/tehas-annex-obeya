@@ -1378,6 +1378,23 @@ found, the dialog says the ticket is not open here.
   the factory, and the message limit that fails closed; the prototype and
   the built Obeya show it the same.
 
+- D22. A ticket's progress line starts with an Idea stage: the ticket in
+  development, before it is in line. Then come In line, Blueprint,
+  Production, Review and Shipped, six stages in the chat, the ticket view
+  and a closed ticket's line alike. Idea replaces the Prototype stage and
+  its `skip` mark, and nothing in Obeya is called Prototype: tehas 2.0
+  parks the Protolab, its prototype uploads, to bring back later (tehas
+  step T14, tehas-obeya#80). Idea is now until the ticket is in line, and
+  done after, with no note under it. A ticket not ready yet, industry's
+  `not_ready`, waiting for its go-ahead, is at Idea: the stage `idea`,
+  first in Tasks, the lists and the stage bars, in the colour of a wait on
+  a person until tehas has a colour of its own for it. Every other ticket
+  the prototype and the fixture show is in line or later, so its Idea is
+  done. A closed ticket's stages are all to do, Idea among them (this
+  updates D15). Industry sends the stage with the key `idea`
+  (tehas-industry#1577, merged as 7c1eadec). The owner's call,
+  2026-11-22; the prototype and the built Obeya show it the same.
+
 - D23. Obeya 1.0 runs only with industry 2.0 and tehas 2.0, and keeps no
   compatibility with an older industry, tehas or gateway. Configs written
   for an earlier Obeya load as they are. The docs name the tehas kit as it

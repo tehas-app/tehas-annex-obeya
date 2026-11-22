@@ -52,6 +52,7 @@ button { font: inherit; color: inherit; }
 code { font: 0.92em var(--font-code); background: var(--surface-quiet); border: var(--edge) solid var(--rule); border-radius: 4px; padding: 0 5px; }
 .obeya-num { font: 500 12px var(--font-code); color: var(--text-cool); white-space: nowrap; }
 
+.obeya-s-idea { --obeya-c: var(--stage-review); --obeya-c-soft: var(--stage-review-soft); }
 .obeya-s-queue { --obeya-c: var(--stage-line); --obeya-c-soft: var(--stage-line-soft); }
 .obeya-s-plan { --obeya-c: var(--stage-proto); --obeya-c-soft: var(--stage-proto-soft); }
 .obeya-s-build { --obeya-c: var(--stage-build); --obeya-c-soft: var(--stage-build-soft); }
@@ -451,6 +452,7 @@ dialog.obeya-list::backdrop { background: rgb(15 21 18 / 0.35); }
 .obeya-line { display: flex; align-items: flex-start; }
 .obeya-sn { --obeya-c: var(--stage-line); --obeya-c-soft: var(--stage-line-soft); flex: 1; display: flex; flex-direction: column; align-items: center; position: relative; min-width: 0; text-align: center; }
 .obeya-sn.obeya-proto { --obeya-c: var(--stage-proto); --obeya-c-soft: var(--stage-proto-soft); }
+.obeya-sn.obeya-idea { --obeya-c: var(--stage-review); --obeya-c-soft: var(--stage-review-soft); }
 .obeya-sn.obeya-plan { --obeya-c: var(--stage-proto); --obeya-c-soft: var(--stage-proto-soft); }
 .obeya-sn.obeya-prod { --obeya-c: var(--stage-build); --obeya-c-soft: var(--stage-build-soft); }
 .obeya-sn.obeya-review { --obeya-c: var(--stage-review); --obeya-c-soft: var(--stage-review-soft); }
@@ -465,10 +467,9 @@ dialog.obeya-list::backdrop { background: rgb(15 21 18 / 0.35); }
 .obeya-sn.obeya-stop .obeya-ring { background: var(--stage-stop); border-color: var(--stage-stop); box-shadow: 0 0 0 5px var(--stage-stop-soft); }
 .obeya-sn.obeya-wait .obeya-ring { border-color: var(--stage-review); background: var(--stage-review-soft); box-shadow: 0 0 0 5px var(--stage-review-soft); }
 .obeya-sn.obeya-wait .obeya-ring::after { content: ""; width: 8px; height: 8px; border-radius: 2px; background: var(--stage-review); }
-.obeya-sn.obeya-skip .obeya-ring { border-style: dashed; }
 .obeya-sn b { font-size: 12px; font-weight: 600; margin-top: 8px; white-space: nowrap; }
 .obeya-sn small { font-size: 11px; color: var(--text-quiet); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
-.obeya-sn.obeya-skip b, .obeya-sn.obeya-skip small, .obeya-sn.obeya-todo b { color: var(--text-faint); font-weight: 500; }
+.obeya-sn.obeya-todo b { color: var(--text-faint); font-weight: 500; }
 .obeya-sn.obeya-stop b { color: var(--stage-stop); }
 .obeya-sn.obeya-wait b { color: var(--stage-review); }
 .obeya-detail { --obeya-c: var(--stage-line); --obeya-c-soft: var(--stage-line-soft); margin-top: 16px; padding: 12px 16px; border-radius: 14px; background: var(--obeya-c-soft); border: 1.5px solid color-mix(in srgb, var(--obeya-c) 40%, transparent); display: grid; gap: 8px; }
@@ -712,7 +713,7 @@ dialog.obeya-confirm .obeya-confirm-note { padding: 10px 14px; border-radius: 12
 .obeya-mega-actions { display: flex; gap: 8px; }
 a.obeya-btn { text-decoration: none; color: var(--text); }
 .obeya-mega-grid { display: grid; gap: 14px; }
-.obeya-mega-grid.obeya-cols-6 { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+.obeya-mega-grid.obeya-cols-7 { grid-template-columns: repeat(7, minmax(0, 1fr)); }
 .obeya-mega-grid.obeya-cols-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .obeya-mega-grid.obeya-cols-cards { grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); }
 .obeya-mega-col { display: flex; flex-direction: column; gap: 2px; min-width: 0; padding: 14px 10px 10px; border-radius: 16px; background: color-mix(in srgb, var(--obeya-c-soft, var(--surface-quiet)) 70%, var(--surface)); }
@@ -747,8 +748,8 @@ a.obeya-btn { text-decoration: none; color: var(--text); }
 .obeya-pin-card .obeya-unpin { position: absolute; top: 10px; right: 10px; width: 20px; height: 20px; display: grid; place-items: center; border-radius: 50%; font-size: 14px; color: var(--text-faint); }
 .obeya-pin-card .obeya-unpin:hover { background: var(--stage-stop-soft); color: var(--stage-stop); }
 @media (hover: hover) { .obeya-pin-card .obeya-unpin { visibility: hidden; } .obeya-pin-card:hover .obeya-unpin, .obeya-pin-card:focus-within .obeya-unpin { visibility: visible; } }
-@media (max-width: 1100px) { .obeya-mega-grid.obeya-cols-6 { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
-@media (max-width: 700px) { .obeya-mega { left: 10px; right: 10px; padding: 18px 14px; } .obeya-mega-grid.obeya-cols-6, .obeya-mega-grid.obeya-cols-3 { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 1100px) { .obeya-mega-grid.obeya-cols-7 { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+@media (max-width: 700px) { .obeya-mega { left: 10px; right: 10px; padding: 18px 14px; } .obeya-mega-grid.obeya-cols-7, .obeya-mega-grid.obeya-cols-3 { grid-template-columns: minmax(0, 1fr); } }
 /* Anchored menus: a slim band under the bar, one row each. */
 .obeya-dock { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 8px 28px; padding: 10px 28px; background: var(--surface); border-bottom: var(--edge) solid var(--rule); }
 .obeya-dock-row { display: flex; align-items: center; gap: 14px; min-width: 0; }
@@ -1534,7 +1535,7 @@ function epicOf(n) {
   return [null, rel];
 }
 const STAGES = [
-  ["queue", "obeya-s-queue", "Queued"], ["plan", "obeya-s-plan", "Blueprint"], ["build", "obeya-s-build", "Running"],
+  ["idea", "obeya-s-idea", "Idea"], ["queue", "obeya-s-queue", "Queued"], ["plan", "obeya-s-plan", "Blueprint"], ["build", "obeya-s-build", "Running"],
   ["review", "obeya-s-review", "In review"], ["stop", "obeya-s-stop", "Stopped"], ["ship", "obeya-s-ship", "Merged"],
 ];
 let attention = [
@@ -1689,7 +1690,7 @@ function face(cls) {
   const u = document.createElementNS("http://www.w3.org/2000/svg", "use"); u.setAttribute("href", "#obeya-face");
   s.append(u); return s;
 }
-const stageOf = (s) => ({ ask: "stop", approve: "review" }[s] || s);
+const stageOf = (s) => ({ ask: "stop", approve: "idea" }[s] || s);
 const words = (s) => ({ ship: "finished", build: "in progress", plan: "being blueprinted", queue: "waiting its turn", review: "being reviewed", stop: "paused", ask: "waiting on you", approve: "waiting for your go-ahead" }[s]);
 const isBug = (k) => k.startsWith("Something isn");
 
@@ -2013,26 +2014,26 @@ function toast(text, action) {
 
 // The progress panel. Stages and words are the ticket page's
 // (progress.rs STAGES), said the console's way. Sample states only.
-const PSTAGES = [["proto", "Prototype"], ["line", "In line"], ["plan", "Blueprint"], ["prod", "Production"], ["review", "Review"], ["ship", "Shipped"]];
+const PSTAGES = [["idea", "Idea"], ["line", "In line"], ["plan", "Blueprint"], ["prod", "Production"], ["review", "Review"], ["ship", "Shipped"]];
 function progressOf(n, st) {
   const ahead = Object.keys(TICKETS).filter((k) => TICKETS[k][1] === "queue" && +k < n).length;
   const place = ahead + 1, nth = place + (place === 1 ? "st" : place === 2 ? "nd" : place === 3 ? "rd" : "th");
   switch (st) {
-    case "queue": return { marks: ["skip", "now"], smalls: ["none", nth + " in line"], kind: "line",
+    case "queue": return { marks: ["done", "now"], smalls: ["", nth + " in line"], kind: "line",
       lines: [["<span class=obeya-what>" + nth + " in line</span>", ahead ? "it starts when a lane is free and " + ahead + " ahead of it have started" : "it starts as soon as a lane is free"]] };
-    case "approve": return { marks: ["skip", "wait"], smalls: ["none", "waits on " + AT], kind: "review",
+    case "approve": return { marks: ["now"], smalls: ["waits on " + AT], kind: "idea",
       lines: [["<span class=obeya-what>Ready for your go-ahead</span>", "it starts once <b>" + AT + "</b> approves it"]] };
-    case "plan": return { marks: ["skip", "done", "now"], smalls: ["none", "", "turn 2"], kind: "plan",
+    case "plan": return { marks: ["done", "done", "now"], smalls: ["", "", "turn 2"], kind: "plan",
       lines: [["<span class=obeya-what>Drawing the blueprint</span>", "turn <b>2</b>", "this turn <b>12 min</b>"]] };
-    case "ask": return { marks: ["skip", "done", "wait"], smalls: ["none", "", "waits on " + AT], kind: "review",
+    case "ask": return { marks: ["done", "done", "wait"], smalls: ["", "", "waits on " + AT], kind: "review",
       lines: [["<span class=obeya-what>Waiting on an answer</span>", "the blueprint has one question for <b>" + AT + "</b>, in the chat below"]] };
-    case "build": return { marks: ["skip", "done", "done", "now"], smalls: ["none", "", "3 turns", "step 6 of 11"], kind: "prod", ticks: [11, 6],
+    case "build": return { marks: ["done", "done", "done", "now"], smalls: ["", "", "3 turns", "step 6 of 11"], kind: "prod", ticks: [11, 6],
       lines: [["<span class=obeya-what>Writing the code</span>", "step <b>6 of 11</b>", "this step <b>18 min</b>"]] };
-    case "review": return { marks: ["skip", "done", "done", "done", "wait"], smalls: ["none", "", "2 turns", "11 steps", "waits on a person"], kind: "review",
+    case "review": return { marks: ["done", "done", "done", "done", "wait"], smalls: ["", "", "2 turns", "11 steps", "waits on a person"], kind: "review",
       lines: [["<span class=obeya-what>Ready for review</span>", "a person reviews and merges it", "pull request <b>#461</b>"]] };
-    case "stop": return { marks: ["skip", "done", "done", "stop"], smalls: ["none", "", "3 turns", "paused at step 10 of 11"], kind: "stop",
+    case "stop": return { marks: ["done", "done", "done", "stop"], smalls: ["", "", "3 turns", "paused at step 10 of 11"], kind: "stop",
       lines: [["<span class=obeya-what>Paused while checking the work</span>", "<b>1 h</b> ago"], ["one check took longer than allowed. Nothing is broken; try again from the chat."]] };
-    default: return { marks: ["skip", "done", "done", "done", "done", "done"], smalls: ["none", "", "2 turns", "11 steps", "merged", "today 14:05"], kind: "ship",
+    default: return { marks: ["done", "done", "done", "done", "done", "done"], smalls: ["", "", "2 turns", "11 steps", "merged", "today 14:05"], kind: "ship",
       lines: [["<span class=obeya-what>Shipped</span>", "in <b>0.9 Ripeä Ilves</b>"], ["blueprint <b>41 min</b>", "production <b>2 h 26 min</b>"]] };
   }
 }
@@ -2726,10 +2727,10 @@ function progressNode(n, full) {
   // A closed ticket (D15) has left the line: no stage is current or ticked,
   // Shipped least of all, and nothing has a place in line or a fact.
   const pr0 = progressOf(n, TICKETS[n][1]);
-  const pr = CLOSED.has(+n) ? { marks: pr0.marks.map((m) => (m === "skip" ? "skip" : "todo")), smalls: [], kind: pr0.kind, lines: [], ticks: null } : pr0;
+  const pr = CLOSED.has(+n) ? { marks: pr0.marks.map(() => "todo"), smalls: [], kind: pr0.kind, lines: [], ticks: null } : pr0;
   const inner = el("div", "obeya-progress-in obeya-compact");
   const line = el("div", "obeya-line");
-  const at = Math.max(...pr.marks.map((m, i) => (m === "skip" || m === "todo" ? -1 : i)));
+  const at = Math.max(...pr.marks.map((m, i) => (m === "todo" ? -1 : i)));
   PSTAGES.forEach(([key, name], i) => {
     const m = pr.marks[i] || "todo";
     const sn = el("div", "obeya-sn obeya-" + key + " obeya-" + m);
@@ -4036,7 +4037,7 @@ function allAttention() {
 let mega = null;
 const MEGA_ROWS = 3;
 function inStage(id) { return Object.keys(TICKETS).filter((n) => isOpen(n) && stageOf(TICKETS[n][1]) === id); }
-const STAGE_ABOUT = { queue: "Waiting for a free lane", plan: "A blueprint is being drawn", build: "Being built right now", review: "Waiting for a person to merge", stop: "Paused, needs a look", ship: "Finished in this release" };
+const STAGE_ABOUT = { idea: "Not in line yet", queue: "Waiting for a free lane", plan: "A blueprint is being drawn", build: "Being built right now", review: "Waiting for a person to merge", stop: "Paused, needs a look", ship: "Finished in this release" };
 
 // The buttons. Closed, Tasks and Milestones each show a thin bar in the
 // stage colours, so they say how things stand without being opened.
@@ -4052,7 +4053,7 @@ function releaseSegs(parts) {
 }
 function drawPipe() {
   const counts = STAGES.map(([id]) => inStage(id).length);
-  const open = counts.slice(0, 5).reduce((a, b) => a + b, 0);
+  const open = counts.slice(0, 6).reduce((a, b) => a + b, 0);
   const t = $("obeya-tasks-btn"); t.replaceChildren();
   t.append(el("span", "obeya-nl", "Tasks"), miniBar(STAGES.map(([, cls], i) => [cls, counts[i]])), el("span", "obeya-total", String(open)), el("span", "obeya-caret", "▾"));
   t.setAttribute("aria-label", "Tasks, " + open + " open");
@@ -4093,8 +4094,8 @@ function drawMega() {
   if (megaReady !== mega) {
     // A moment of placeholders while the menu's content is read.
     box.style.top = $("obeya-tasks-btn").closest("header").getBoundingClientRect().bottom + 10 + "px";
-    const which = mega, grid = el("div", "obeya-mega-grid " + (which === "tasks" ? "obeya-cols-6" : which === "milestones" ? "obeya-cols-3" : "obeya-cols-cards"));
-    for (let i = 0; i < (which === "tasks" ? 6 : 3); i++) { const col = el("div", "obeya-mega-col"); col.append(skeleton(4)); grid.append(col); }
+    const which = mega, grid = el("div", "obeya-mega-grid " + (which === "tasks" ? "obeya-cols-7" : which === "milestones" ? "obeya-cols-3" : "obeya-cols-cards"));
+    for (let i = 0; i < (which === "tasks" ? 7 : 3); i++) { const col = el("div", "obeya-mega-col"); col.append(skeleton(4)); grid.append(col); }
     box.replaceChildren(skeleton(1, "obeya-head-skel"), grid);
     setTimeout(() => { if (mega === which) { megaReady = which; drawMega(); } }, 350);
     return;
@@ -4108,9 +4109,9 @@ function drawMega() {
 }
 
 function megaTasks(box) {
-  const open = STAGES.slice(0, 5).reduce((a, [id]) => a + inStage(id).length, 0);
+  const open = STAGES.slice(0, 6).reduce((a, [id]) => a + inStage(id).length, 0);
   box.append(megaHead("Tasks", open + " open tickets, toward " + EPICS[0][0] + ". Pick one to talk about it.", [anchorButton("tasks"), megaButton("View all tasks", allTasks)]));
-  const grid = el("div", "obeya-mega-grid obeya-cols-6");
+  const grid = el("div", "obeya-mega-grid obeya-cols-7");
   for (const [id, cls, name] of STAGES) {
     const ns = inStage(id);
     const col = el("section", "obeya-mega-col " + cls);

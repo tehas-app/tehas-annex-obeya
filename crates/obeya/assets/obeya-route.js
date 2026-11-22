@@ -9,7 +9,7 @@
 
 const VIEWS = ["ticket", "milestones", "commands"];
 const KINDS = ["chats", "recent", "needs", "tasks", "stage", "release", "search"];
-export const STAGE_IDS = ["queue", "plan", "build", "review", "stop", "ship"];
+export const STAGE_IDS = ["idea", "queue", "plan", "build", "review", "stop", "ship"];
 const RELEASES = ["current", "next", "backlog", "all"];
 /** Nine of these, at least one a letter, so an id never reads as a number. */
 export const CHAT_ID = /^(?=[0-9]*[a-z])[abcdefghjkmnpqrstuvwxyz23456789]{9}$/;
