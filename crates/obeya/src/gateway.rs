@@ -4,11 +4,10 @@
 //! count, each kept small. A failure carries no words, so a server's text
 //! has no way to a person or to the model.
 //!
-//! The request is also written from Obeya's own types (`crate::model`) by
+//! The request is written from Obeya's own types (`crate::model`) by
 //! private wire structs, whose field order is the wire's (serde_json keeps
-//! it). The turn writes its messages in those types; until the trait
-//! takes them, `v1` turns them into the JSON the old trait takes, through
-//! the same structs, so both send the same bytes.
+//! it). Until the fakes read those types themselves, `v1` turns them into
+//! the same JSON through the same structs.
 
 use std::time::Duration;
 
@@ -21,9 +20,9 @@ use hyper_util::client::legacy::connect::HttpConnector;
 use hyper_util::rt::TokioExecutor;
 use serde::Serialize;
 use serde::ser::{SerializeMap as _, Serializer};
-use serde_json::{Value, json};
+use serde_json::Value;
 
-use crate::model::{self, Fields, Message, Param, ToolSpec};
+use crate::model::{Answer, Args, Failure, Fields, Message, Model, Param, ToolCall, ToolSpec};
 use crate::{Fut, Secret};
 
 const TIMEOUT: Duration = Duration::from_secs(120);
@@ -38,37 +37,6 @@ pub const CALLS_KEPT: usize = 16;
 const ARGUMENT_BYTES: usize = 32 << 10;
 const NAME_BYTES: usize = 64;
 const ID_BYTES: usize = 64;
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Call {
-    pub id: String,
-    pub name: String,
-    pub args: Value,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Answer {
-    pub text: Option<String>,
-    pub calls: Vec<Call>,
-    pub tokens: u64,
-    /// The model did not finish.
-    pub cut: bool,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Failure {
-    Busy,
-    Other,
-}
-
-/// A model to ask: the gateway, or a script in tests and the fixture.
-pub trait Model: Send + Sync {
-    fn ask<'a>(
-        &'a self,
-        messages: &'a [Value],
-        tools: &'a [Value],
-    ) -> Fut<'a, Result<Answer, Failure>>;
-}
 
 type Https = hyper_rustls::HttpsConnector<HttpConnector>;
 
@@ -112,7 +80,7 @@ impl Gateway {
         serde_json::to_vec(&body).unwrap_or_default()
     }
 
-    async fn post(&self, body: &Value) -> Result<Bytes, Option<u16>> {
+    async fn post(&self, body: Vec<u8>) -> Result<Bytes, Option<u16>> {
         let mut auth =
             HeaderValue::from_str(&format!("Bearer {}", self.key.text())).map_err(|_| None)?;
         auth.set_sensitive(true);
@@ -121,7 +89,7 @@ impl Gateway {
             .uri(&self.url)
             .header(header::CONTENT_TYPE, "application/json")
             .header(header::AUTHORIZATION, auth)
-            .body(Full::new(Bytes::from(body.to_string())))
+            .body(Full::new(Bytes::from(body)))
             .map_err(|_| None)?;
         tokio::time::timeout(TIMEOUT, async {
             let res = self.client.request(req).await.map_err(|_| None)?;
@@ -143,21 +111,11 @@ impl Gateway {
 impl Model for Gateway {
     fn ask<'a>(
         &'a self,
-        messages: &'a [Value],
-        tools: &'a [Value],
+        messages: &'a [Message],
+        tools: &'a [ToolSpec],
     ) -> Fut<'a, Result<Answer, Failure>> {
         Box::pin(async move {
-            let mut body = json!({
-                "model": self.model,
-                "stream": false,
-                "max_tokens": MAX_TOKENS,
-                "temperature": TEMPERATURE,
-                "messages": messages,
-            });
-            if !tools.is_empty() {
-                body["tools"] = json!(tools);
-            }
-            match self.post(&body).await {
+            match self.post(self.request(messages, tools)).await {
                 Ok(bytes) => Ok(read(&bytes)),
                 Err(Some(429 | 503)) => Err(Failure::Busy),
                 Err(_) => Err(Failure::Other),
@@ -172,7 +130,7 @@ pub fn read(bytes: &[u8]) -> Answer {
     let v: Value = serde_json::from_slice(bytes).unwrap_or(Value::Null);
     let choice = &v["choices"][0];
     let message = &choice["message"];
-    let calls: Vec<Call> = message["tool_calls"]
+    let calls: Vec<ToolCall> = message["tool_calls"]
         .as_array()
         .into_iter()
         .flatten()
@@ -196,28 +154,33 @@ pub fn read(bytes: &[u8]) -> Answer {
     }
 }
 
-fn call(i: usize, c: &Value) -> Call {
+/// One call as far as it can be read: its arguments given as JSON text,
+/// or as an object, each within the limit; anything else is none. The
+/// adapter's own lenient reading of an untrusted answer, so `Value` stays
+/// in its signature.
+fn call(i: usize, c: &Value) -> ToolCall {
     let f = &c["function"];
     let name = f["name"].as_str().filter(|n| n.len() <= NAME_BYTES);
     let id = c["id"]
         .as_str()
         .filter(|id| !id.is_empty() && id.len() <= ID_BYTES);
     let raw = &f["arguments"];
-    let parsed = match raw {
-        Value::String(s) if s.len() <= ARGUMENT_BYTES => {
-            serde_json::from_str(s).unwrap_or(Value::Null)
+    let args = match raw {
+        Value::String(s) if s.len() <= ARGUMENT_BYTES => Args::parse(s),
+        Value::Object(_) => {
+            let text = raw.to_string();
+            if text.len() <= ARGUMENT_BYTES {
+                Args::parse(&text)
+            } else {
+                Args::default()
+            }
         }
-        Value::Object(_) if raw.to_string().len() <= ARGUMENT_BYTES => raw.clone(),
-        _ => Value::Null,
+        _ => Args::default(),
     };
-    Call {
+    ToolCall {
         id: id.map_or_else(|| format!("call-{i}"), str::to_owned),
         name: name.unwrap_or_default().to_owned(),
-        args: if parsed.is_object() {
-            parsed
-        } else {
-            json!({})
-        },
+        args,
     }
 }
 
@@ -284,7 +247,7 @@ struct WireCall<'a> {
 }
 
 impl<'a> WireCall<'a> {
-    fn of(c: &'a model::ToolCall) -> WireCall<'a> {
+    fn of(c: &'a ToolCall) -> WireCall<'a> {
         WireCall {
             id: &c.id,
             kind: "function",
@@ -406,50 +369,33 @@ impl Serialize for Schema<'_> {
     }
 }
 
-/// The new types as the old trait takes and gives them, written through
-/// the wire structs above so the old trait sends the same bytes. For the
-/// steps that move the turn (O5.3 to O5.5) alone: they go when the trait
-/// takes the new types (O5.6) and the last caller is gone (O5.9).
+/// The port's types as the wire's JSON, written through the wire structs
+/// above, for the fakes that still read a turn's messages by their wire
+/// fields (O5.7 and O5.8 move them to the port) and the tests that hold
+/// the old trait's bytes. They go with the last caller (O5.9).
 pub mod v1 {
     use serde_json::{Value, json};
 
-    use super::{Answer, Wire, WireTool};
-    use crate::model::{self, Args, Message, ToolCall, ToolSpec};
+    use super::{Wire, WireTool};
+    use crate::model::{Message, ToolSpec};
 
-    /// `messages` as the old `Model::ask` takes them.
+    /// `messages` as the wire writes them, one JSON object each.
     pub fn messages(messages: &[Message]) -> Vec<Value> {
         messages.iter().map(|m| json!(Wire::of(m))).collect()
     }
 
-    /// `tools` as the old `Model::ask` takes them.
+    /// `tools` as the wire writes them, one JSON object each.
     pub fn tools(tools: &[ToolSpec]) -> Vec<Value> {
         tools.iter().map(|t| json!(WireTool::of(t))).collect()
-    }
-
-    /// The old answer as the new one: each call's arguments, already an
-    /// object, read again as `Args`.
-    pub fn answer(old: Answer) -> model::Answer {
-        model::Answer {
-            text: old.text,
-            calls: old
-                .calls
-                .into_iter()
-                .map(|c| ToolCall {
-                    args: Args::parse(&c.args.to_string()),
-                    id: c.id,
-                    name: c.name,
-                })
-                .collect(),
-            tokens: old.tokens,
-            cut: old.cut,
-        }
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use serde_json::json;
+
     use super::*;
-    use crate::model::{Args, Shown, ToolCall};
+    use crate::model::Shown;
 
     /// `m` as the new types write it, against the bytes turn.rs wrote
     /// with `json!` for the same message before O5.5, as the samples in
@@ -459,12 +405,12 @@ mod tests {
         assert_eq!(got, today, "{m:?}");
     }
 
-    /// An old call, its arguments given as JSON text.
-    fn old_call(id: &str, name: &str, args: &str) -> Call {
-        Call {
+    /// A call, its arguments given as JSON text.
+    fn a_call(id: &str, name: &str, args: &str) -> ToolCall {
+        ToolCall {
             id: id.to_owned(),
             name: name.to_owned(),
-            args: serde_json::from_str(args).unwrap(),
+            args: Args::parse(args),
         }
     }
 
@@ -503,38 +449,35 @@ mod tests {
 
     #[test]
     fn a_round_that_called_tools_is_written_as_today() {
-        let calls = vec![
-            old_call("c1", "a_tool", r#"{"number":457}"#),
-            old_call("call-1", "no_such_tool", "{}"),
-            old_call(
+        let calls = [
+            ("c1", "a_tool", r#"{"number":457}"#),
+            ("call-1", "no_such_tool", "{}"),
+            (
                 "c3",
                 "another_tool",
                 r#"{"title":"T","half":1.0,"subs":[{"title":"A","body":"B"}]}"#,
             ),
         ];
         for text in [None, Some("Reading it.".to_owned())] {
-            let old = Answer {
-                text,
-                calls: calls.clone(),
-                tokens: 10,
-                cut: false,
-            };
-            // turn.rs's echo of a round, as it wrote it before O5.5.
-            let echoed: Vec<Value> = old
-                .calls
+            // turn.rs's echo of a round, as it wrote it before O5.5: each
+            // call's arguments as read, written again.
+            let echoed: Vec<Value> = calls
                 .iter()
-                .map(|c| {
-                    json!({"id": c.id, "type": "function",
-                           "function": {"name": c.name, "arguments": c.args.to_string()}})
+                .map(|(id, name, args)| {
+                    let args: Value = serde_json::from_str(args).unwrap();
+                    json!({"id": id, "type": "function",
+                           "function": {"name": name, "arguments": args.to_string()}})
                 })
                 .collect();
             let today =
-                json!({"role": "assistant", "content": old.text, "tool_calls": echoed}).to_string();
-            let new = v1::answer(old);
+                json!({"role": "assistant", "content": text, "tool_calls": echoed}).to_string();
             same(
                 Message::Assistant {
-                    text: new.text,
-                    calls: new.calls,
+                    text,
+                    calls: calls
+                        .iter()
+                        .map(|(id, name, args)| a_call(id, name, args))
+                        .collect(),
                 },
                 &today,
             );
@@ -555,8 +498,8 @@ mod tests {
     }
 
     #[test]
-    fn the_old_answer_reads_as_the_new_one() {
-        let old = read(
+    fn an_answer_reads_as_the_ports() {
+        let got = read(
             json!({
                 "choices": [{"message": {"content": "Hi", "tool_calls": [
                     {"id": "c1", "type": "function", "function": {"name": "a_tool", "arguments": "{\"number\":457}"}},
@@ -567,10 +510,9 @@ mod tests {
             .to_string()
             .as_bytes(),
         );
-        let new = v1::answer(old);
         assert_eq!(
-            new,
-            model::Answer {
+            got,
+            Answer {
                 text: Some("Hi".to_owned()),
                 calls: vec![
                     ToolCall {
@@ -588,7 +530,7 @@ mod tests {
                 cut: true,
             }
         );
-        assert_eq!(new.calls[0].args.number("number"), Some(457));
+        assert_eq!(got.calls[0].args.number("number"), Some(457));
     }
 
     #[test]
@@ -643,8 +585,8 @@ mod tests {
         );
     }
 
-    /// The body the old `ask` writes for `messages` and `tools` through
-    /// the converters, as it writes it today.
+    /// The body the old `ask` wrote for `messages` and `tools` given
+    /// through the converters, before the trait took the port's types.
     fn today(model: &str, messages: &[Message], tools: &[ToolSpec]) -> String {
         let (messages, tools) = (v1::messages(messages), v1::tools(tools));
         let mut body = json!({

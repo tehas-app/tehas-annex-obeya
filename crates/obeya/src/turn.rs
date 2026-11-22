@@ -12,9 +12,8 @@ use serde_json::{Value, json};
 
 use crate::answers::Verbatim;
 use crate::decide;
-use crate::gateway::{Failure, v1};
 use crate::industry::{Fail, On};
-use crate::model::{Message, Shown};
+use crate::model::{Failure, Message, Shown};
 use crate::store::{Action, ChatKind, Choice, Choices, EditState, LineData, Press, Speaker};
 use crate::tools::{self, Ctx, Left, Offer};
 use crate::web::App;
@@ -372,19 +371,19 @@ pub async fn run(app: Arc<App>, login: String, factory: String, cid: String, mod
     let mut failed: Option<(&str, bool)> = None;
     for round in 0..TOOL_ROUNDS {
         let last = round + 1 == TOOL_ROUNDS;
-        let offered = v1::tools(&if last {
+        let offered = if last {
             tools::last_schemas(chat.kind)
         } else {
             tools::schemas_for(chat.kind)
-        });
+        };
         let now = app.now();
         let used = p.uses_since("tokens", now - decide::DAY_MS);
         if let Err(r) = decide::may_call(app.site.limits.tokens_per_person_per_day, used) {
             failed = Some((r.text(), false));
             break;
         }
-        let answer = match app.model.ask(&v1::messages(&messages), &offered).await {
-            Ok(a) => v1::answer(a),
+        let answer = match app.model.ask(&messages, &offered).await {
+            Ok(a) => a,
             Err(Failure::Busy) => {
                 failed = Some((BUSY, true));
                 break;

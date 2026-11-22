@@ -11,9 +11,10 @@ use http_body_util::{BodyExt as _, Full};
 use hyper::{Method, Request};
 use obeya::Fut;
 use obeya::config::Limits;
-use obeya::gateway::{Answer, Call, Failure, Model};
+use obeya::gateway::v1;
 use obeya::industry::{Answer as Reply, Down, Hint, Industry};
 use obeya::memory::LocalMemory;
+use obeya::model::{Answer, Args, Failure, Message, Model, ToolCall, ToolSpec};
 use obeya::store::Stores;
 use obeya::web::{App, Site};
 use serde_json::{Value, json};
@@ -153,7 +154,9 @@ impl Industry for FakeIndustry {
     }
 }
 
-/// A model that answers from a queue, and keeps what it was asked.
+/// A model that answers from a queue, and keeps what it was asked: the
+/// messages as the wire writes them, as before the trait took the port's
+/// types (O5.8 keeps the port's), and the offered tools' names.
 #[derive(Default)]
 pub struct Script {
     answers: Mutex<VecDeque<Answer>>,
@@ -188,10 +191,10 @@ pub fn calls(text: &str, list: &[(&str, Value)]) -> Answer {
         calls: list
             .iter()
             .enumerate()
-            .map(|(i, (name, args))| Call {
+            .map(|(i, (name, args))| ToolCall {
                 id: format!("c{i}"),
                 name: (*name).to_owned(),
-                args: args.clone(),
+                args: Args::parse(&args.to_string()),
             })
             .collect(),
         tokens: 10,
@@ -202,21 +205,19 @@ pub fn calls(text: &str, list: &[(&str, Value)]) -> Answer {
 impl Model for Script {
     fn ask<'a>(
         &'a self,
-        messages: &'a [Value],
-        tools: &'a [Value],
+        messages: &'a [Message],
+        tools: &'a [ToolSpec],
     ) -> Fut<'a, Result<Answer, Failure>> {
         Box::pin(async move {
             let gate = self.gate.lock().unwrap().clone();
             if let Some(g) = gate {
                 g.notified().await;
             }
-            self.asked.lock().unwrap().push(messages.to_vec());
-            self.offered.lock().unwrap().push(
-                tools
-                    .iter()
-                    .filter_map(|t| t["function"]["name"].as_str().map(str::to_owned))
-                    .collect(),
-            );
+            self.asked.lock().unwrap().push(v1::messages(messages));
+            self.offered
+                .lock()
+                .unwrap()
+                .push(tools.iter().map(|t| t.name.to_owned()).collect());
             self.answers
                 .lock()
                 .unwrap()
