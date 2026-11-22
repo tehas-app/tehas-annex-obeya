@@ -3,7 +3,7 @@
 # `scripts/tehas.py pull-branch <commit>`, for Obeya's v2 branch only.
 # At the trio it moves to tehas's signed v2.0.0 tag.
 branch refactor/coding-standard-v2
-commit 4b6b28b9fc57070d041ccefe39fc8aea035839d7
+commit fdf278d8c08cc1310f460cb01149f07d24887ea8
 unsigned
 file d0283623ef57e722fd0eb688a8041589670c608ab780cd3612d06ba6f153d3fd host/fun/IBMPlex-OFL.txt
 file 08949f728dc52d528e69b1667d15c89a5686a4ee9a296ff90983985f99c380f7 host/fun/IBMPlexMono-400.woff2
@@ -12,7 +12,7 @@ file 3b646991d30055a93a4ecc499713d4347953a74a947ecab435ab72070cbdab0e host/fun/I
 file 0717336fb31fcdcde4b8deb3675bb4a0f7f6d484864afcd6751ac29975962203 host/fun/IBMPlexSans-500.woff2
 file 8960851d691c054ed38e259bdcf1a6190d157b4203ed5bb32c632a863fb8ec2f host/fun/IBMPlexSans-600.woff2
 file 42e7b0c143c19df9d99fd896e76b48f846edf0902d200bc29796b34d12c33aa7 host/fun/IBMPlexSans-700.woff2
-file 48d783685dd8bd8c2ba770658b4ae0907afe58dcbd6fcea70e21448310a54cc9 host/fun/business.css
+file 52d5bd0aefbf9ad6a8e757437f70551536a25463e36b069e4a5f7827efda5a2d host/fun/business.css
 file b36abffe51fcce2c5654875eb5f86df2635604eefba5560b0a6abaf5ed3ef9ab host/fun/favicon.svg
 file e1b1c2980d2965dea6cc524ad4f804bc5885cbf1e578dc4fa059f064ee895280 host/fun/kit/MANIFEST
 file 7f9c4e66ded2899fc499eec5809ec50f27c7c45d483e9d6b9a9d64d4218842c9 host/fun/kit/feed.js
