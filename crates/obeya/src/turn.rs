@@ -26,7 +26,7 @@ const SYSTEM_VOICE: &str = include_str!("system-voice.md");
 pub const TOOL_ROUNDS: usize = 3;
 
 /// Said in the person's place when a ticket chat is just made.
-const INTRO: &str = "(Obeya, not the person: the person just opened this chat. Say in one to three sentences where it stands and what can be done next, and offer what fits.)";
+pub const INTRO: &str = "(Obeya, not the person: the person just opened this chat. Say in one to three sentences where it stands and what can be done next, and offer what fits.)";
 /// Sent back with an answer that speaks of a button no tool offered.
 const PHANTOM: &str = "(Obeya, not the person: your answer speaks of a button to press, but no button was offered, so the person sees none. Call the tool that offers it, if it fits, and answer again; or answer again without speaking of a button.)";
 pub const TOOLS_PER_ROUND: usize = 3;
@@ -34,6 +34,17 @@ pub const REPLY_CHARS: usize = 2000;
 const LINES_GIVEN: usize = 24;
 const OTHER_CHATS: usize = 30;
 const RESULT_BYTES: usize = 24_000;
+
+/// How the system prompt names a ticket chat's ticket: then `ticket #<n>.`
+/// or `epic #<n>.`
+pub const ABOUT: &str = "This chat is about ";
+/// Before `decide::frozen_while` in the ticket's line of the system prompt.
+pub const FROZEN_WHILE: &str = " It is frozen while ";
+/// Before the ticket's brief, as JSON, on its own line of the system prompt.
+pub const TICKET_DATA: &str = "The ticket now, as data: ";
+/// Before a note's text, said in the person's place; a closing bracket
+/// after it.
+pub const NOTE_LEAD: &str = "(A note in the chat, not from the person: ";
 
 /// What starts a turn.
 #[derive(Clone, Debug, PartialEq)]
@@ -47,8 +58,13 @@ pub enum Mode {
 }
 
 pub const CATCH_UP: &str = "What you asked while it was frozen";
-/// What the helper is told while a blueprint session is open (D16).
-const SESSION_OPEN: &str = "A blueprint session is open. The planner read the ticket's text when it began and does not read it again until it ends, so a point or a change for the text reaches only a later refine or build. The person's words reach the planner only by Reply to the planner.";
+/// Said in the person's place when the ticket is no longer frozen, before
+/// the requests kept meanwhile, as JSON, and a closing bracket.
+pub const CATCH_UP_ASK: &str = "(Obeya, not the person: the work is done, so the ticket is no longer frozen. Answer these requests the person made while it was frozen together, starting with \"What you asked while it was frozen\": ";
+/// What the helper is told while a blueprint session is open (D16): its
+/// first sentence, which survives any cut of the brief, and the rest.
+pub const SESSION_IS_OPEN: &str = "A blueprint session is open.";
+const SESSION_OPEN: &str = "The planner read the ticket's text when it began and does not read it again until it ends, so a point or a change for the text reaches only a later refine or build. The person's words reach the planner only by Reply to the planner.";
 pub const BUSY: &str = "The helper is busy just now. Try again in a moment.";
 pub const FAILED: &str = "The helper could not answer just now. Try again soon.";
 pub const TRY_AGAIN: &str = "Try again";
@@ -111,7 +127,7 @@ fn system(
         } else {
             "ticket"
         };
-        out.push_str(&format!("This chat is about {what} #{n}.\n"));
+        out.push_str(&format!("{ABOUT}{what} #{n}.\n"));
         if let Some(t) = app.ticket(factory, n) {
             out.push_str(&format!(
                 "Its title: {}. It stands: {}. Release: {}.{}\n",
@@ -119,7 +135,7 @@ fn system(
                 decide::state_words(&t.kind),
                 t.release.as_deref().unwrap_or("not known"),
                 if t.frozen {
-                    format!(" It is frozen while {}.", decide::frozen_while(&t.kind))
+                    format!("{FROZEN_WHILE}{}.", decide::frozen_while(&t.kind))
                 } else {
                     String::new()
                 }
@@ -152,7 +168,7 @@ fn system(
             brief["blueprint"] = tools::blueprint_json(v);
             let kind = v["state"]["kind"].as_str().unwrap_or("");
             if decide::blueprint_open(kind) {
-                brief["session"] = json!(SESSION_OPEN);
+                brief["session"] = json!(format!("{SESSION_IS_OPEN} {SESSION_OPEN}"));
             }
             let lines = app
                 .stores
@@ -174,7 +190,7 @@ fn system(
             }
             brief["untrusted"] = json!(true);
             if let Some(b) = crate::turn::fit(&brief, 8000) {
-                out.push_str(&format!("The ticket now, as data: {b}\n"));
+                out.push_str(&format!("{TICKET_DATA}{b}\n"));
                 given = Some(b);
             }
         }
@@ -268,10 +284,7 @@ fn message_of(line: &crate::store::Line) -> Option<Message> {
                 calls: vec![],
             }
         }
-        Speaker::Note | Speaker::Status => Message::User(format!(
-            "(A note in the chat, not from the person: {})",
-            line.text
-        )),
+        Speaker::Note | Speaker::Status => Message::User(format!("{NOTE_LEAD}{})", line.text)),
     })
 }
 
@@ -352,8 +365,9 @@ pub async fn run(app: Arc<App>, login: String, factory: String, cid: String, mod
         Mode::Message => {}
         Mode::Intro => messages.push(Message::User(INTRO.to_owned())),
         Mode::CatchUp(kept) => messages.push(Message::User(format!(
-            "(Obeya, not the person: the work is done, so the ticket is no longer frozen. Answer these requests the person made while it was frozen together, starting with \"{CATCH_UP}\": {})",
-            serde_json::to_string(kept).unwrap_or_default()))),
+            "{CATCH_UP_ASK}{})",
+            serde_json::to_string(kept).unwrap_or_default()
+        ))),
     }
     let ctx = Ctx {
         app: &app,

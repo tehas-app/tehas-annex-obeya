@@ -15,10 +15,11 @@ use tokio::sync::{broadcast, mpsc};
 
 use crate::Fut;
 use crate::decide;
-use crate::gateway::v1;
 use crate::industry::{Answer as Reply, Down, Hint, Industry};
 use crate::model::{Answer, Args, Failure, Message, Model, ToolCall, ToolSpec};
 use crate::store::{Action, ChatKind, Choice, Choices, Draft, Filed, LineData, Speaker};
+use crate::tools::Tool;
+use crate::turn;
 use crate::web::App;
 
 pub const FACTORY: &str = "acme-web";
@@ -2348,7 +2349,7 @@ fn change_asked(u: &str) -> Option<String> {
 fn brief_text(system: &str) -> String {
     system
         .lines()
-        .find_map(|l| l.strip_prefix("The ticket now, as data: "))
+        .find_map(|l| l.strip_prefix(turn::TICKET_DATA))
         .and_then(|b| serde_json::from_str::<Value>(b).ok())
         .and_then(|v| v["text"].as_str().map(str::to_owned))
         .unwrap_or_default()
@@ -2443,58 +2444,62 @@ fn first_draft(text: &str) -> Option<(&'static str, String, Vec<String>)> {
     Some((kind, head.trim().trim_end_matches('.').to_owned(), parts))
 }
 
-fn content(m: &Value) -> &str {
-    m["content"].as_str().unwrap_or("")
-}
-
-fn call(name: &str, args: Value) -> ToolCall {
+/// A call of `tool`, with an id the fixture knows again in its result.
+fn call(tool: Tool, args: Value) -> ToolCall {
     ToolCall {
-        id: format!("fx-{name}"),
-        name: name.to_owned(),
+        id: call_id(tool),
+        name: tool.name().to_owned(),
         args: Args::parse(&args.to_string()),
     }
 }
 
+fn call_id(tool: Tool) -> String {
+    format!("fx-{}", tool.name())
+}
+
 impl FixtureModel {
-    fn answer(&self, messages: &[Value]) -> Answer {
+    fn answer(&self, messages: &[Message]) -> Answer {
         let done = |text: String, calls: Vec<ToolCall>| Answer {
             text: Some(text),
             calls,
             tokens: 100,
             cut: false,
         };
-        let system = messages.first().map(content).unwrap_or("");
+        let system = messages.first().map(Message::text).unwrap_or("");
         // A turn the sample plugin shapes (D14).
-        let shaped = system.contains("\n## From the plugin ");
+        let shaped = system.contains(decide::FROM_THE_PLUGIN);
         // A second round, after the tools ran: the same words again, or,
         // when the point for the text was refused, why; in a shaped turn,
         // also why a press was refused.
-        if messages.last().is_some_and(|m| m["role"] == json!("tool")) {
+        if matches!(messages.last(), Some(Message::Tool { .. })) {
             let results: Vec<(String, Value)> = messages
                 .iter()
                 .rev()
-                .take_while(|m| m["role"] == json!("tool"))
-                .filter_map(|m| {
-                    let v: Value = serde_json::from_str(content(m)).ok()?;
-                    Some((m["tool_call_id"].as_str().unwrap_or("").to_owned(), v))
+                .map_while(|m| match m {
+                    Message::Tool { call, result } => Some((call, result)),
+                    _ => None,
+                })
+                .filter_map(|(call, result)| {
+                    let v: Value = serde_json::from_str(result.as_str()).ok()?;
+                    Some((call.clone(), v))
                 })
                 .collect();
             // A press refused as sent already: what was sent, and that the
             // factory acts on it at its next look (D16).
             if let Some(say) = results
                 .iter()
-                .find(|(id, v)| id == "fx-propose_press" && v["error"].is_string())
+                .find(|(id, v)| *id == call_id(Tool::ProposePress) && v["error"].is_string())
                 .and_then(|(_, v)| v["say"].as_str())
             {
                 return done(say.to_owned(), vec![]);
             }
             let refused = results.iter().find_map(|(id, v)| {
-                (matches!(
-                    id.as_str(),
-                    "fx-propose_text" | "fx-propose_change" | "fx-read_progress"
-                ) || shaped && id == "fx-propose_press")
-                    .then(|| v["error"].as_str().map(str::to_owned))
-                    .flatten()
+                ([Tool::ProposeText, Tool::ProposeChange, Tool::ReadProgress]
+                    .into_iter()
+                    .any(|t| *id == call_id(t))
+                    || shaped && *id == call_id(Tool::ProposePress))
+                .then(|| v["error"].as_str().map(str::to_owned))
+                .flatten()
             });
             if let Some(why) = refused {
                 return done(why, vec![]);
@@ -2502,8 +2507,8 @@ impl FixtureModel {
             let said = messages
                 .iter()
                 .rev()
-                .find(|m| m["role"] == json!("assistant"))
-                .map(|m| content(m).to_owned())
+                .find(|m| matches!(m, Message::Assistant { .. }))
+                .map(|m| m.text().to_owned())
                 .unwrap_or_default();
             if said.trim().is_empty()
                 && let Some(say) = results.iter().find_map(|(_, v)| v["say"].as_str())
@@ -2515,29 +2520,31 @@ impl FixtureModel {
         let wizard = system.contains("help them file a good ticket");
         let about = system
             .lines()
-            .find_map(|l| l.strip_prefix("This chat is about "))
+            .find_map(|l| l.strip_prefix(turn::ABOUT))
             .and_then(|l| l.split('#').nth(1))
             .and_then(|l| l.trim_end_matches('.').parse::<u64>().ok());
-        let users: Vec<&Value> = messages
+        let users: Vec<&Message> = messages
             .iter()
-            .filter(|m| m["role"] == json!("user"))
+            .filter(|m| matches!(m, Message::User(_)))
             .collect();
-        let u = users.last().map(|m| content(m)).unwrap_or("");
+        let u = users.last().map(|m| m.text()).unwrap_or("");
         let prev = messages
             .iter()
             .rev()
-            .find(|m| m["role"] == json!("assistant"))
-            .map(content)
+            .find(|m| matches!(m, Message::Assistant { .. }))
+            .map(Message::text)
             .unwrap_or("");
-        if u.starts_with("(Obeya, not the person: the person just opened") {
+        // A note, in the person's place: its text.
+        fn note(t: &str) -> Option<&str> {
+            t.strip_prefix(turn::NOTE_LEAD)
+        }
+        let continued = |t: &str| note(t).is_some_and(|r| r.starts_with("Continued here from"));
+        if u.starts_with(turn::INTRO) {
             return self.intro(about.unwrap_or(0));
         }
-        if let Some(rest) = u.strip_prefix("(Obeya, not the person: the work is done") {
-            let list = rest
-                .split_once(": [")
-                .map(|(_, l)| format!("[{l}"))
-                .and_then(|l| serde_json::from_str::<Vec<String>>(l.trim_end_matches(')')).ok())
-                .unwrap_or_default();
+        if let Some(rest) = u.strip_prefix(turn::CATCH_UP_ASK) {
+            let list =
+                serde_json::from_str::<Vec<String>>(rest.trim_end_matches(')')).unwrap_or_default();
             let items: Vec<String> = list
                 .iter()
                 .map(|t| format!("- \u{201c}{t}\u{201d}"))
@@ -2552,7 +2559,7 @@ impl FixtureModel {
                 vec![],
             );
         }
-        if let Some(rest) = u.strip_prefix("(A note in the chat, not from the person: Ran /") {
+        if let Some(rest) = note(u).and_then(|r| r.strip_prefix("Ran /")) {
             let name = rest.split([' ', '(']).next().unwrap_or("");
             let text = match name {
                 "check" => {
@@ -2568,11 +2575,11 @@ impl FixtureModel {
             };
             return done(text.to_owned(), vec![]);
         }
-        if u.starts_with("(A note in the chat, not from the person: Continued here from")
+        if continued(u)
             || prev.is_empty()
                 && users
                     .iter()
-                    .any(|m| content(m).contains("Continued here from"))
+                    .any(|m| m.text().contains("Continued here from"))
         {
             return done(
                 match about {
@@ -2582,11 +2589,8 @@ impl FixtureModel {
                 vec![],
             );
         }
-        let last_two: Vec<&str> = users.iter().rev().take(2).map(|m| content(m)).collect();
-        if last_two
-            .iter()
-            .any(|t| t.starts_with("(A note in the chat, not from the person: Continued here from"))
-        {
+        let last_two: Vec<&str> = users.iter().rev().take(2).map(|m| m.text()).collect();
+        if last_two.iter().any(|t| continued(t)) {
             return done(
                 match about {
                     Some(n) => format!("Picked up here. Looking into it with #{n} in mind."),
@@ -2616,26 +2620,31 @@ impl FixtureModel {
         // Sample rules, as the prototype's, for a ticket's chat (not an
         // epic's). While its own work goes on, a question is answered from
         // where it stands and a change asked for is kept for later (D6).
-        let ticket_chat = !wizard && !system.contains("This chat is about epic #");
+        let ticket_chat = !wizard && !system.contains(&format!("{}epic #", turn::ABOUT));
         if ticket_chat && let Some(n) = about {
             // Its own work: being built, or its blueprint drawn; not its epic's.
-            if system.contains(" It is frozen while it is being")
-                || system.contains(" It is frozen while its blueprint")
-            {
+            let frozen_while = |kind| {
+                system.contains(&format!(
+                    "{}{}",
+                    turn::FROZEN_WHILE,
+                    decide::frozen_while(kind)
+                ))
+            };
+            if frozen_while("running") || frozen_while("planning") {
                 if decide::asks(u) {
                     return done(
                         String::new(),
-                        vec![call("read_progress", json!({"number": n}))],
+                        vec![call(Tool::ReadProgress, json!({"number": n}))],
                     );
                 }
-                return done(String::new(), vec![call("keep_for_later", json!({}))]);
+                return done(String::new(), vec![call(Tool::KeepForLater, json!({}))]);
             }
             // The blueprint sample's rules (D16), as the prototype's, while
             // the session is open: put into the ticket, the drafted blueprint
             // is filed by its answer; the session is ended by its own; and a
             // point settled goes to the planner in the person's words, since
             // the text is not read again until the session ends.
-            if system.contains("A blueprint session is open.") {
+            if system.contains(turn::SESSION_IS_OPEN) {
                 let low = u.to_lowercase();
                 let draft = system.contains("\"drafted\":");
                 if draft
@@ -2648,7 +2657,7 @@ impl FixtureModel {
                             decide::UPDATE_ISSUE
                         ),
                         vec![call(
-                            "propose_press",
+                            Tool::ProposePress,
                             json!({"number": n, "kind": "answer", "choice": decide::UPDATE_ISSUE}),
                         )],
                     );
@@ -2660,7 +2669,7 @@ impl FixtureModel {
                             decide::END_SESSION
                         ),
                         vec![call(
-                            "propose_press",
+                            Tool::ProposePress,
                             json!({"number": n, "kind": "answer", "choice": decide::END_SESSION}),
                         )],
                     );
@@ -2672,9 +2681,9 @@ impl FixtureModel {
                     return done(
                         String::new(),
                         vec![
-                            call("propose_text", json!({"number": n, "point": point})),
+                            call(Tool::ProposeText, json!({"number": n, "point": point})),
                             call(
-                                "propose_press",
+                                Tool::ProposePress,
                                 json!({"number": n, "kind": "reply", "words": u.trim()}),
                             ),
                         ],
@@ -2687,14 +2696,14 @@ impl FixtureModel {
                 return done(
                     String::new(),
                     vec![call(
-                        "propose_press",
+                        Tool::ProposePress,
                         json!({"number": n, "kind": "hold", "reason": why}),
                     )],
                 );
             }
             if let Some(ask) = change_asked(u) {
-                if system.contains(" It is frozen while ") {
-                    return done(String::new(), vec![call("keep_for_later", json!({}))]);
+                if system.contains(turn::FROZEN_WHILE) {
+                    return done(String::new(), vec![call(Tool::KeepForLater, json!({}))]);
                 }
                 let text = brief_text(system);
                 let body = if text.contains(DONE_LINE) {
@@ -2707,7 +2716,10 @@ impl FixtureModel {
                         "This changes #{n}'s text as shown. Press {} to make the change; nothing is written before.",
                         decide::CHANGE_TICKET
                     ),
-                    vec![call("propose_change", json!({"number": n, "body": body}))],
+                    vec![call(
+                        Tool::ProposeChange,
+                        json!({"number": n, "body": body}),
+                    )],
                 );
             }
         }
@@ -2731,7 +2743,10 @@ impl FixtureModel {
                     decide::AGREED,
                     decide::ENDS_GO_AHEAD
                 ),
-                vec![call("propose_text", json!({"number": n, "point": point}))],
+                vec![call(
+                    Tool::ProposeText,
+                    json!({"number": n, "point": point}),
+                )],
             );
         }
         if ticket_chat
@@ -2756,7 +2771,10 @@ impl FixtureModel {
                 return done(
                     "Is this an idea for something new or better, or is something not working?"
                         .to_owned(),
-                    vec![call("offer_choices", json!({"choices": [idea, problem]}))],
+                    vec![call(
+                        Tool::OfferChoices,
+                        json!({"choices": [idea, problem]}),
+                    )],
                 );
             }
             "No, just asking" => {
@@ -2781,7 +2799,7 @@ impl FixtureModel {
                 "This looks related to **Rate limits on the ticket API** (#415). Add it there?"
                     .to_owned(),
                 vec![call(
-                    "offer_choices",
+                    Tool::OfferChoices,
                     json!({"choices": ["Yes, add it to #415", "No, something new"]}),
                 )],
             );
@@ -2790,17 +2808,17 @@ impl FixtureModel {
             let epic = u
                 .strip_prefix("Yes, add it to #")
                 .and_then(|n| n.parse::<u64>().ok());
-            let is_problem = users.iter().any(|m| content(m) == problem);
+            let is_problem = users.iter().any(|m| m.text() == problem);
             // What the person said: the message before the question about an epic.
             let at = messages
                 .iter()
-                .rposition(|m| content(m).starts_with("This looks related to"))
+                .rposition(|m| m.text().starts_with("This looks related to"))
                 .unwrap_or(0);
             let said = messages[..at]
                 .iter()
                 .rev()
-                .find(|m| m["role"] == json!("user"))
-                .map(|m| content(m).to_owned())
+                .find(|m| matches!(m, Message::User(_)))
+                .map(|m| m.text().to_owned())
                 .unwrap_or_default();
             let subs = subs_json(&split_of(&said, is_problem));
             let mut text = if subs.is_empty() {
@@ -2824,7 +2842,7 @@ impl FixtureModel {
             if let Some(e) = epic {
                 args["epic"] = json!(e);
             }
-            return done(text, vec![call("draft_ticket", args)]);
+            return done(text, vec![call(Tool::DraftTicket, args)]);
         }
         if prev.is_empty()
             && let Some((kind, title, parts)) = first_draft(u)
@@ -2846,12 +2864,12 @@ impl FixtureModel {
                 "body": format!("What: {}.\n\n{DRAFT_DONE}", u.trim_end_matches('.')),
                 "subs": subs_json(&parts),
             });
-            return done(text, vec![call("draft_ticket", args)]);
+            return done(text, vec![call(Tool::DraftTicket, args)]);
         }
         done(
             "Write it up as a ticket?".to_owned(),
             vec![call(
-                "offer_choices",
+                Tool::OfferChoices,
                 json!({"choices": ["Yes, please", "No, just asking"]}),
             )],
         )
@@ -2890,24 +2908,27 @@ impl FixtureModel {
                     parts.len(),
                     left.join("\n")
                 ),
-                vec![call("propose_press", json!({"number": n, "kind": "top"}))],
+                vec![call(
+                    Tool::ProposePress,
+                    json!({"number": n, "kind": "top"}),
+                )],
             );
         }
         match n {
             418 => done(
                 "Rate limits need one decision: should a limit apply to **each account** or to **each internet address**?\n\nPer account is fairer when many people share one network. Per address also limits anyone not signed in.".to_owned(),
                 vec![
-                    call("propose_press", json!({"number": 418, "kind": "answer", "choice": "Per account"})),
-                    call("propose_press", json!({"number": 418, "kind": "answer", "choice": "Per internet address"})),
+                    call(Tool::ProposePress, json!({"number": 418, "kind": "answer", "choice": "Per account"})),
+                    call(Tool::ProposePress, json!({"number": 418, "kind": "answer", "choice": "Per internet address"})),
                 ],
             ),
             431 => done(
                 "#431 paused because an automatic check ran longer than allowed. The change itself passed review; nothing is broken.\n\nTrying again is the usual fix.".to_owned(),
-                vec![call("propose_press", json!({"number": 431, "kind": "retry"}))],
+                vec![call(Tool::ProposePress, json!({"number": 431, "kind": "retry"}))],
             ),
             425 => done(
                 "#425 removes an old version of the ticket wizard that is no longer used. It starts once approved.".to_owned(),
-                vec![call("propose_press", json!({"number": 425, "kind": "start"}))],
+                vec![call(Tool::ProposePress, json!({"number": 425, "kind": "start"}))],
             ),
             _ => {
                 let kind = kind_of(&w.state_of(n).unwrap_or_default());
@@ -2918,14 +2939,12 @@ impl FixtureModel {
 }
 
 impl Model for FixtureModel {
-    /// Reads the messages as the wire writes them, as before the trait
-    /// took the port's types; O5.7 reads the port's `Message`.
     fn ask<'a>(
         &'a self,
         messages: &'a [Message],
         _tools: &'a [ToolSpec],
     ) -> Fut<'a, Result<Answer, Failure>> {
-        Box::pin(async move { Ok(self.answer(&v1::messages(messages))) })
+        Box::pin(async move { Ok(self.answer(messages)) })
     }
 }
 

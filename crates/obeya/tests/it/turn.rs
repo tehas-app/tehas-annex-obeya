@@ -426,3 +426,10 @@ async fn a_second_answer_that_still_speaks_of_a_button_is_kept() {
         "Press Approve when ready, as the ticket waits."
     );
 }
+
+/// The catch-up's ask names the answer's opening words, as the reply that
+/// starts without them is given them (`turn::CATCH_UP`).
+#[test]
+fn the_catch_up_ask_names_the_answers_opening() {
+    assert!(obeya::turn::CATCH_UP_ASK.ends_with(&format!("\"{}\": ", obeya::turn::CATCH_UP)));
+}

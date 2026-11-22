@@ -1,10 +1,10 @@
 //! The model port: what a helper turn asks a model and what comes back,
 //! in Obeya's terms. The gateway's wire is written in gateway.rs alone.
 //!
-//! Until the fakes answer these types themselves (steps O5.7 and O5.8 of
-//! the coding standard v2 plan), the fixture and the tests' script turn
-//! the messages back into the wire's JSON through the adapter's
-//! converters and read them as before.
+//! The fixture answers these types. Until the tests' script does too
+//! (step O5.8 of the coding standard v2 plan), it turns the messages back
+//! into the wire's JSON through the adapter's converters and reads them
+//! as before.
 
 use serde_json::{Map, Value};
 
