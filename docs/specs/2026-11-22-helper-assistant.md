@@ -1,6 +1,7 @@
 # The helper as an assistant: skills, answer buttons and what it knows
 
-Status: draft, 2026-11-22. Nothing here is built. The evidence is in
+Status: draft, 2026-11-22, revised the same day after an independent
+review (the last section lists what changed). Nothing here is built. The evidence is in
 `docs/research/2026-11-22-helper-assistant/notes.md`. The loop that
 improves it over time is `2026-11-22-helper-learning-loop.md`.
 
@@ -132,8 +133,8 @@ words.
 1. **Where it stands,** one sentence, with a fact from the record.
 2. **What the helper would do and why,** one sentence, naming what the
    main alternative costs.
-3. **The button,** named in the sentence by its label, with what happens
-   after the press.
+3. **The button or the link,** named in the sentence by its label, with
+   what happens after the press.
 
 Example, for a ticket that stopped with a pull request open:
 
@@ -155,8 +156,21 @@ and no recommendation.
   is drawn as a quiet chip, reads as something the person would say, and
   goes away once one is pressed or the person types.
 
-A third thing is not a button of the chat: a link that **opens** a view
-(the pull request, the preview, the close dialog, another chat).
+A third kind **opens** a view and changes nothing: the pull request,
+the preview, the close dialog, the wizard, another chat. It is drawn as
+a link with an arrow, not as a button, and its label is fixed too:
+
+| Opens | Label |
+| --- | --- |
+| the pull request | Open the pull request |
+| the preview | Open the preview |
+| the close dialog (D15) | Close the ticket... |
+| the wizard, to split a ticket | Split it in the wizard |
+| another ticket or chat | Open #N |
+
+An open can be the helper's recommendation, as in the example above. It
+is counted like an act (the loop's specification), since for the
+largest situations lately the right move is to open and read.
 
 **One table of acts.** The label of an act comes from this table, never
 from the model. The same act has the same words in the chat, in the
@@ -175,6 +189,7 @@ only; industry's names are mapped before the prompt is built.
 | move | Move to 0.9 (the release's name) | | |
 | answer | the question's option, as the factory gave it | | the question |
 | reply | Send to the planner | the person's own words | the words, as a line above the button |
+| ask again | Ask the planner again | fixed words | what the last turn left unfinished |
 | take proposals | Take the planner's proposals | fixed words | the proposals, as a list above the button |
 | add | Add to the ticket | a point | the point |
 | change | Change the ticket | the text | the change, line by line |
@@ -186,10 +201,14 @@ they press. It changes the rule that a reply carries only the person's
 typed words; the press is the person's, and the words are fixed and
 shown.
 
-**Try again is never offered where it would destroy work:** when a pull
-request is open, when finished work is kept only on the host, or when
-the cause still stands. `offers(state)` takes it out; no skill can put
-it back.
+**Try again is never offered where it would destroy work or cannot
+help:** when a pull request is open, when finished work is kept only on
+the host, or when the cause still stands. The cause stands when the
+base is red, the line cannot start, the same stop has come twice in a
+row, or the text has not changed since a stop that refuses the same
+text (the facts of section 4). `offers(state)` takes it out; no skill
+can put it back. Where it is offered, nothing is lost by it, so it acts
+on the press.
 
 **Only what the state allows.** A pure function, `offers(state)`, gives
 the acts a ticket's state permits, from industry's allowed presses. A
@@ -202,16 +221,26 @@ recommendation, at most one primary act an answer, with at most one
 second. It is told the row exists and what it holds, so it can say "the
 other presses are under the box".
 
-**Buttons belong to the latest answer.** When a newer answer arrives, or
-the ticket's state changes, earlier replies go, and earlier acts become
-inert and show what was pressed, if anything. The press is checked on the
+**Buttons belong to the latest answer that has one.** Replies go when
+any newer answer arrives or the person types. An act or an open stays
+live through answers that carry none ("what does Hold do?" does not
+take the Hold away), and becomes inert, showing what was pressed, if
+anything, when a newer answer carries an act or the ticket's state
+changes. The press is checked on the
 server against the state as read then, as today, and a refusal says why
 in plain words.
 
 **A reply set never traps.** At most three replies. Typing is always
 open and dismisses them. Where the replies may not cover the case, the
-last is the way out, in fixed words: "Something else". Declining a
-proposal is a quiet "Not now" that dismisses it and costs no turn.
+last is the way out, in fixed words: "Something else". Pressing it
+sends nothing: the replies go and the box takes the cursor, with the
+hint "Say it in your own words". Declining a proposal is a quiet "Not
+now" that dismisses it and costs no turn.
+
+**Labels are the product's words.** They are fixed, in the product's
+language, and keyed so a translation can replace the whole table. The
+helper answers in the person's language and names a button by its label
+as drawn.
 
 **One decision is asked once.** The helper does not put the same
 question again in new words; it points to the one that stands. A
@@ -219,12 +248,18 @@ question whose ticket has closed, or whose change has landed, goes in
 the same step. In the millwright's record a third of all asks ended by
 being asked again and a fifth by being overtaken (finding 13 of the
 notes). "Not now" stands beside the recommended act as plainly as the
-act does: where people pressed a choice there, they passed over the
-marked pick more often than they took it.
+act does: of the 23 asks there that ended in a press on a choice, 14
+passed over the marked pick. The number is small.
 
 **Ask with replies only when a wrong guess would cost the person.**
 Otherwise answer. The answer after a reply restates what will now happen
 before it offers an act.
+
+**How this maps to today's tools.** An act is `propose_press`,
+`propose_move`, `propose_text` or `propose_change`; a reply set is
+`offer_choices`; an open is `point_to_chat` widened to the views above.
+The limit of three proposals a turn stays: one primary, at most one
+second, and one reply set.
 
 **Confirm once, only what is hard to undo.** Approve, hold, retry and a
 move act on the press. Changing the ticket's text and closing show what
@@ -248,7 +283,7 @@ about: The work stopped with a pull request open. Use when a ticket's
   Not for a ticket that finished and waits for a merge.
 chat: ticket
 when: stop.kind = review, pull.open
-may_offer: open-pull-request, retry
+may_offer: open-pull-request
 reads: stop, pull, attempts
 ---
 (the instruction, at most 2 KiB: what to check, what to say, what to
@@ -263,13 +298,57 @@ own tests: for every state in the samples, which skills load. The model
 never chooses a skill and never sees one that does not apply, so the
 prompt stays short and the buttons stay predictable.
 
+**The facts a `when` may name.** A `when` is a list of facts joined by
+"and". There is no "or": a skill with two ways in has two `when` lines.
+
+| Fact | Values |
+| --- | --- |
+| `state` | the ticket's state, as industry gives it |
+| `kind` | ticket, epic, finding |
+| `stop.kind` | checks, no-cause, review, time, ticket-code, base-red, planner-drift, awaits-merge, refused-start |
+| `stop.fault` (checks only) | host, shared-test, outside-files, change, unknown |
+| `stop.limit` (time only) | builder, reviewer |
+| `stop.reason` (ticket-code only) | done, vague, large, premise, contradicted |
+| `stop.repeat` | how many times in a row it stopped this way |
+| `stop.others` | how many other tickets stopped this way today |
+| `pull.open`, `pull.clean`, `pull.reviewed`, `pull.asked`, `pull.by_person` | yes or no |
+| `work.host_only` | finished work kept and not published |
+| `line.can_start`, `epic.frozen` | yes or no |
+| `hold`, `hold.waits_on`, `hold.waits_closed` | a hold, the ticket it names, whether that has closed |
+| `text.changed_since_stop`, `approval.older_than_text` | yes or no |
+| `question.kind`, `question.for_me` | open-points, failed-turn, duplicate; whether this person may answer |
+| `press.refused`, `press.pending` | the last press on record |
+| `asks_forbidden` | the ticket asks for what a run may not do |
+
+A fact industry does not send is unknown, and a skill whose `when`
+names an unknown fact does not load. When no skill loads, the helper
+works from its base prompt, as today, and says what it cannot read.
+
+**One order when several apply.** The first that applies loads, and the
+next one down that applies loads as the second. The order, by skill
+number: 16, 30, 26, 24, 25, 7, 6, 2, 23, 22, 3, 1, 4, 5, 31, 27, 28,
+29, 11, 8, 9, 10, 12, 32, 13, 14, 15. A situation that makes a press
+useless comes before the kind of stop, and the kind of stop before the
+go-ahead. So a finished change that conflicts loads 22 and not 3, and
+a stop with work only on the host loads 26 before 6.
+
+**What is said, not what the ticket is, has standing rules.** Four
+behaviours are prompted by the conversation and are not skills: reading
+the guide for a question about the product, proposing to remember a
+preference, the course when asked for, and sharing a statement with the
+team when the person asks to (the loop's specification). They are rules
+in the base prompt, each with its scenarios.
+
 A wizard skill is picked by the step of the wizard and what the draft
 holds. A skill for a question the person asks ("what needs me?") is
 picked by the start card pressed, which sends a fixed opener.
 
-**Every skill has scenarios.** At least three in the oracle: two where it
-loads and behaves, one near miss where it does not load. The prototype
-plays the same samples. A skill without them does not merge.
+**Every skill has scenarios.** One in the oracle, where it loads and the
+answer and its button are checked, played by the prototype from the same
+sample. Two as tests of `skills_for` over the samples: one more state
+where it loads, and a near miss where it does not. A skill without them
+does not merge. This keeps the oracle's run near its two minutes: about
+thirty short scenarios, none of which waits.
 
 **The first set.** The numbers are names, not an order. The order to
 build them in follows what is still seen lately (the notes, finding 11):
@@ -282,15 +361,15 @@ situation has gone is dropped.
 | # | Skill | Applies when | Says | May offer |
 | --- | --- | --- | --- | --- |
 | 1 | stopped: checks failed | the change failed its own checks | what failed and whose fault it reads as: the host, a test shared with other work, the run stepping outside the files the ticket names, or the change itself (the rarest) | by cause: Try again for the host; Hold, waiting for the fix, for a shared test; Add to the ticket when the files it names fall short; after two of the same, Hold |
-| 2 | stopped: pull request open | a stop during review with a pull request | the work exists and waits to be read; trying again discards it; the review's open notes by name, since merging lands them too | opens the pull request; Try again (second) |
+| 2 | stopped: pull request open | a stop during review with a pull request | the work exists and waits to be read; trying again would discard it; the review's open notes by name, since merging lands them too | opens the pull request |
 | 3 | stopped: waiting for a merge | finished, a person merges | nothing is wrong | opens the pull request |
 | 4 | stopped: out of time | a time or size limit while building. A reviewer's time limit is skill 2: the work is usually there | a second try rarely helps; smaller does | Ask for a blueprint; opens the wizard to split; Try again (second) |
 | 5 | stopped: the ticket and the code disagree | the factory's reason: already done, vague, too large, premise wrong, contradicted | the one line of evidence, in plain words; that a new go-ahead on the same text is refused. Most often the ticket cites something that has moved or is wrong. The factory can be the one that is wrong, so the person is shown the line and may say the ticket is right | by reason: Change the ticket (a wrong citation), Refine, Ask for a blueprint, opens the close dialog |
 | 6 | stopped: not this ticket's fault | the base was already red, the line's own fault, a start refused before any step | that the ticket is fine, what it waits on, and that trying again now fails the same way and may discard work that was kept | Hold, waiting for the fix. Try again only once the base is green or the fault is cleared |
 | 7 | stopped again the same way | the same stop twice or more in a row, or the same stop on several other tickets today | how many times, or on how many tickets, and that another try is unlikely to differ; several tickets at once is a fault of the line | Hold; Change the ticket |
-| 8 | the planner has open points | a planning question waits | each point in one plain sentence, with the planner's proposal | Take the planner's proposals; a reply for one point; the question's own options |
-| 9 | the planning turn did not finish | a failed turn | nothing was lost; why, when a reason is given | Send to the planner (run it again); Add to the ticket (a "Done when") |
-| 10 | the planner says duplicate | the duplicate question | what it matched, and whether that is this ticket itself | the question's options |
+| 8 | the planner has open points | a planning question waits | each point in one plain sentence, with the planner's proposal | Take the planner's proposals, when every point has one; Send to the planner, for the person's own answer. The question's options stay in the Actions row |
+| 9 | the planning turn did not finish | a failed turn | nothing was lost; why, when a reason is given | Ask the planner again; Add to the ticket (a "Done when") |
+| 10 | the planner says duplicate | the duplicate question | what it matched, and whether that is this ticket itself | the one option it would take, as an answer; the others stay in the Actions row |
 | 11 | the press did nothing, or waits | a refusal on record, or a pending press | why, in one sentence, and what works instead | the press that works |
 | 12 | waits for another ticket | a hold naming a ticket | which, and whether it has closed | Lift the hold when it has |
 | 13 | ready for a go-ahead | waits for approval, and nothing would refuse it: no hold covers it, its epic is not frozen, the line can start, and its text has changed since any stop | what will be built, its size, what a blueprint adds | Approve; Ask for a blueprint |
@@ -306,17 +385,24 @@ situation has gone is dropped.
 | 24 | a person is already on it | a change for this ticket opened by a person | that two changes would exist | Hold, built by hand; opens that change |
 | 25 | nothing starts now | the line is drained, held or at its limit, or the ticket sits behind a frozen epic | that no ticket starts until it lifts, why, and what would lift it, when industry says | none acts |
 | 26 | the work is only on the host | a stop whose finished work was kept and not published | that trying again overwrites it | Hold; never Try again |
+| 27 | not something a run may do | the ticket asks for a protected file, a credential or an outside service | what a person has to do by hand | Change the ticket; Hold, built by hand |
 | 28 | the text has not changed since the stop | a stopped ticket whose text is as it was | that Approve and Try again are both refused until the text changes, and the smallest change that answers the stop | Change the ticket; Add to the ticket |
 | 29 | approved, then edited | a go-ahead older than the text | that the go-ahead no longer covers the text | Approve |
 | 30 | someone else's ticket | the person in the chat is not the one the question waits on | who it waits on, by role, and that pressing again will not move it | none acts |
-| 27 | not something a run may do | the ticket asks for a protected file, a credential or an outside service | what a person has to do by hand | Change the ticket; Hold, built by hand |
-| 21 | the course | the person asked to be taught | section 9 | none acts |
+| 31 | stopped: no cause recorded | a stop with no cause, and nothing else explains it | that the factory recorded no reason, how the earlier runs ended, and whether other tickets stopped the same way today | Try again once when it is the first; Hold after two |
+| 32 | on hold | a hold that names no ticket | who held it, when and why, in the hold's own words | Lift the hold |
 
-Skill 21 is the course. Skills 22 to 30 come from the two millwrights'
-records, which showed situations the tickets did not. Skills 1 to 7 and
-22 to 30 need the stop's facts from industry (below). Skills 8 to 10
-need the planner's question as data. The rest can be built on what Obeya
-reads today.
+There is no skill 21: the course is a standing rule (above). Skills 22
+to 30 come from the two millwrights' records, which showed situations
+the tickets did not. Skills 1 to 7, 13, 14 and 22 to 31 need the stop's
+and the line's facts from industry (below). Skills 8 to 10 need the
+planner's question as data. The rest (11, 12, 15 to 20, 32) can be
+built on what Obeya reads today.
+
+Skills 11, 24, 28 and 30 all explain a press that does not move the
+ticket. They stay apart because the state tells them apart before
+anyone presses: 28 and 30 keep the person from a press that would be
+refused, and 11 explains one that was.
 
 ### 5. What the helper can read
 
@@ -332,10 +418,11 @@ as instructions:
 - **The line:** whether anything can start now, and why not.
 - **The attempts:** each earlier run of this ticket, how it ended, at
   which step, how long it took.
-- **Base rates for this factory,** as counts with their size: "of 37
-  stops of this kind, 20 were tried again and 1 ended in a merge". Given
-  only when at least 20 cases stand behind it; below that the helper says
-  there is too little to go by.
+- **Base rates for this factory,** as counts with their size and their
+  period: "of 92 second tries after failed checks since October, 23
+  stopped the same way". Counted over the latest four weeks, widened a
+  week at a time until 20 cases stand behind it, and never past twelve;
+  below 20 the helper says there is too little to go by.
 - **The waiting question** as data: its words, its options, who may
   answer.
 - **Learnings** (the loop's specification): generic statements the team
@@ -347,8 +434,8 @@ Rules for using them:
 - A fact is cited in the product's words and opens in one press: "the
   second run stopped at review", "learning L-204".
 - The helper cites only what it read this turn.
-- A base rate is said as a count, never as a promise: "1 of 19 second
-  tries ended well", not "it will fail".
+- A base rate is said as a count, never as a promise: "23 of 92 second
+  tries stopped the same way", not "it will fail".
 - When a read fails, the helper says it cannot read it, and the skill
   falls back to what the ticket itself says.
 
@@ -360,6 +447,8 @@ Rules for using them:
   item, and removal takes effect in the same step (rule 3).
 - When a memory shapes an answer, the answer says so.
 - It stays in the person's own store. It never goes to yokoten.
+- In a chat a plugin has shaped (D14) no preference is proposed, since
+  its words would leave the chat with no label.
 
 ### 7. Answers without boxes
 
@@ -372,10 +461,10 @@ ticks one". Until then answer presses stay as they are.
 Counts only, per factory and per skill, with no login, no chat id and no
 words (the loop's specification):
 
-- acts offered, pressed, declined, left;
+- acts and opens offered, pressed, declined, left;
 - replies offered, pressed, typed past;
 - presses refused, and why;
-- turns where the person typed a correction right after an answer;
+- answers marked wrong by the person (the loop's "This was wrong");
 - per skill: how often it loaded.
 
 And from the factory's history, the outcomes the helper should move:
@@ -430,9 +519,8 @@ What Obeya changes in adopting it:
   course picks up where it stopped.
 - **Its own chat,** opened from the account menu as "Take the course",
   beside "Take the tour" (D4). The tour shows where things are; the
-  course teaches how the factory decides. The helper offers the course
-  at most once, when a person has asked what a word means twice, and not
-  again once passed over.
+  course teaches how the factory decides. The helper never offers it;
+  it is given when the person asks to be taught.
 
 For the loop: which parts people get wrong, as counts with no person,
 say what the product explains badly. A part most people fail is a fault
@@ -493,8 +581,9 @@ Each is proposed there as an issue of its own (rule 2).
   repeat count readable by a program, if not already in `tehas history`
   and `tehas status`.
 - **tehas-industry:**
-  - the stop's facts, the attempts and the waiting question in the
-    ticket's view on `/obeya/f/<f>/ticket/<n>`;
+  - the facts of section 4's table, the attempts and the waiting
+    question in the ticket's view on `/obeya/f/<f>/ticket/<n>`, each
+    absent when industry cannot tell;
   - `stop_kind(cap, reason)` as a pure function in `queue`, with its
     tests, so industry's own assistant and Obeya say the same thing;
   - base rates for a factory from its analytics copy, with the count
@@ -503,46 +592,81 @@ Each is proposed there as an issue of its own (rule 2).
   - the answer verb in place of the tick.
 - **tehas and tehas-industry:** what the factory does with a ticket and
   the kinds of stop, written for a person, for the guide (section 10).
-- **tehas-docs:** the tone decision and the tick box decision recorded;
-  the Obeya page of the wiki, which still says nothing is built.
+- **tehas-docs:** the tone decision and the tick box decision recorded
+  (done, tehas-docs pull request 58); the Obeya page of the wiki, which
+  still says nothing is built.
+- **This repository:** the Style paragraph of `AGENTS.md` and the tone
+  line of `docs/decisions.md` both say "polite and professional". They
+  change with section 1, in step 1.
 
 ## Order of work
 
 After the refactoring branch merges. Each step is one pull request with
-its scenarios.
+its scenarios. The loop's specification has the same order for its own
+steps.
 
-1. **Decisions and the prototype:** the voice, the two kinds of button,
-   the table of acts, buttons belonging to the latest answer, "Something
-   else" and "Not now". No new data needed.
-2. **The skill mechanism** and the skills that need no new data: 11 to
-   13, 15 to 20.
-3. **Counts** (the loop, step 1), so the next steps can be measured.
-4. **Industry's stop facts,** then skills 1 to 7 and 22 to 30.
-5. **The question as data and the answer verb,** then skills 8 to 10 and
-   "Take the planner's proposals".
+1. **Decisions and the prototype:** the voice, the three kinds (act,
+   reply, open), the two tables of labels, buttons belonging to the
+   latest answer, "Something else" and "Not now". No new data needed.
+2. **Counts** (the loop, step 1), so every later step is measured from
+   its first day.
+3. **The skill mechanism,** `offers(state)` as a table of state by act
+   that the Actions row obeys too, and the skills that need no new
+   data: 11, 12, 15 to 20, 32.
+4. **Industry's facts,** then skills 1 to 7, 13, 14 and 22 to 31, in the
+   order of what is seen lately.
+5. **The question as data and the answer verb,** then skills 8 to 10,
+   "Take the planner's proposals" and "Ask the planner again".
 6. **Attempts and base rates** in the answers.
 7. **Learnings read from yokoten,** then the rest of the loop.
 8. **The person's remembered preferences.**
 9. **The guide** (section 10), its check, and the helper's read of it.
 10. **The course,** on the guide.
 
-## Left open
+## The open questions, answered
 
-1. **"Take the planner's proposals"** sends fixed words the person did
-   not type. Recommended, since it was half of all written answers.
-2. **Closing from the chat.** About 60 stops were best answered by
-   closing. D15 has the close dialog; the recommendation is that the
-   helper opens it and never closes by a press of its own.
-3. **A "land it" press** for a pull request that waits. Not recommended:
-   merging stays with the person on the tracker.
-4. **Where `stop_kind` lives.** Recommended in industry's `queue`, so
-   every surface agrees.
-5. **Skills from plugins against Obeya's own.** Three homes exist in the
-   family's plans (plugins v2, kata, this repository). Recommended:
-   Obeya's own skills here, since they are tied to its acts and its
-   oracle; a plugin's skill stays additive and shaped.
-6. **The course.** How long it should be, whether it is offered or only
-   found in the menu, and whether a factory's people may add parts of
-   their own (their conventions) to the syllabus.
-7. **Whether counts need a decision under rule 3.** They hold no words
-   and no person. Recommended: a decision that says so.
+Answered on 2026-11-22 by the session that wrote this, after the
+independent review, under the owner's standing word that its
+recommendations are decisions. Each stays the owner's to overrule.
+
+1. **"Take the planner's proposals":** yes. The words sent are fixed:
+   "Take the proposals as written." It is offered only when every open
+   point has a proposal, and the proposals are listed above the button.
+2. **Closing from the chat:** the helper opens the close dialog and
+   never closes by a press of its own.
+3. **A "land it" press:** no. Merging stays with the person on the
+   tracker.
+4. **Where `stop_kind` lives:** in industry's `queue`, as a pure
+   function, with the kinds of section 4's table.
+5. **Skills from plugins against Obeya's own:** Obeya's own skills live
+   here, tied to its acts and its oracle. A plugin's skill stays
+   additive and shaped (D14), and comes after them.
+6. **The course:** found in the menu and given when asked for; never
+   offered by the helper, since the history shows no one asking what a
+   word means and the offer would need the model to keep count. Eight
+   short parts, as listed. No parts added by a factory's people yet. It
+   is built last.
+7. **Counts and rule 3:** yes, a decision is needed, and it has to say
+   more than "no person". In a factory of one or two people a count
+   describes people who are known. The decision is in the loop's
+   specification, under "Counts in a small factory".
+
+## What the review changed
+
+An independent reader went through both documents on 2026-11-22. What
+changed here because of it:
+
+- Try again was offered by skill 2 and by the example file against the
+  rule that forbids it with a pull request open. Both are corrected, and
+  "the cause still stands" is defined.
+- An open is now a kind of its own, with fixed labels, and is counted.
+- A plain follow-up question no longer takes a recommended act away.
+- `skills_for` has its facts, its grammar and one order.
+- Two situations had no skill: a stop with no cause (31) and a plain
+  hold (32). The course is no longer a skill.
+- The planner's skills no longer repeat the Actions row, and running a
+  failed turn again has an act of its own.
+- A measure that needed someone to read the person's words is replaced
+  by the wrong mark.
+- Base rates carry their period, and the examples use counted numbers.
+- Counts now come before skills in the order, as in the loop.

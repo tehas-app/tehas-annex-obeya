@@ -1,6 +1,7 @@
 # The helper's learning loop
 
-Status: draft, 2026-11-22. Nothing here is built. It goes with
+Status: draft, 2026-11-22, revised the same day after an independent
+review. Nothing here is built. It goes with
 `2026-11-22-helper-assistant.md`; the evidence is in
 `docs/research/2026-11-22-helper-assistant/notes.md`.
 
@@ -9,8 +10,9 @@ Status: draft, 2026-11-22. Nothing here is built. It goes with
 The helper does not get better by being used. Obeya's log on koala holds
 starts and stops and nothing else, so no one can say which buttons were
 pressed, which were ignored, or which answers a person corrected. What a
-person settles in a chat stays in that chat: the owner's own review found
-chat decisions in "seven places, not reconciled", with no reader.
+person settles in a chat stays in that chat: tehas-docs records chat
+decisions in "seven places, not reconciled", with no reader (quoted in
+`raw/research-docs-om.md` of the notes).
 
 The owner asked, on 2026-11-22, for "an RSI loop which will record
 learnings from the chat (likely to yokoten, maybe somewhere else)", and
@@ -91,12 +93,12 @@ function makes the row from the turn's facts.
 
 | Field | Holds |
 | --- | --- |
-| day | the date, no time of day |
+| week | the week, no day and no time |
 | factory | the factory |
 | chat kind | wizard, ticket, epic |
 | situation | the ticket's state and, for a stop, its kind |
 | skills | the ids of the skills that loaded, with their versions |
-| acts offered | the acts, by their fixed names |
+| acts and opens offered | by their fixed names |
 | replies offered | how many, and whether "Something else" was among them |
 | learnings served | the ids, no text |
 | refused | a proposal the state did not allow, by act |
@@ -105,23 +107,41 @@ And when the person does something with it, the row is completed:
 
 | Field | Holds |
 | --- | --- |
-| act pressed | which, or none |
+| act or open pressed | which, or none |
 | declined | "Not now" pressed |
 | reply pressed | its position, or typed past |
 | press refused | by the server, with the reason's code |
 | followed by | what the ticket did next, once known: ran, stopped the same way, stopped another way, merged, closed |
 
-No login, no chat id, no ticket number, no words. A row cannot be joined
-back to a person or a chat. Rows are kept 365 days, as the factory keeps
-its analytics.
+No login, no chat id, no ticket number, no words. Rows are kept 365
+days, as the factory keeps its analytics.
 
-"Followed by" comes from the factory's history, joined inside the turn's
-own process while the ticket number is still known, and then the number
-is dropped.
+**The second half arrives later, so one key is kept for a while.** A
+press comes minutes after the turn and "followed by" hours or days
+after. Until then a pending table holds the row's id, the ticket's
+number and a deadline of 14 days, and nothing else. A press completes
+the row through the proposal's own id. "Followed by" is read by Obeya
+as its own service, not as a person, through a route of industry that
+gives how a ticket's next run ended. When the row is complete, or at
+the deadline, the pending entry is deleted and the row can no longer be
+tied to a ticket.
+
+**Counts in a small factory.** A row holds no person, but a week, a
+factory, a kind of stop and what followed can match one ticket in the
+factory's history, and the tracker shows who pressed on that ticket. In
+a factory of one or two people the factory alone says who. So:
+
+- the maintainers' page shows a cell only when at least 20 rows stand
+  behind it, and sums smaller factories together;
+- the rows are read by the maintainers of the installation and by no
+  one else, and are never served to a factory's dashboard;
+- the decision that allows counts says this plainly: they record what
+  the helper offered and what was pressed, never what was said, and in a
+  small factory they describe people who are known.
 
 ### 2. Notice: three kinds of candidate
 
-**a. From the counts.** A weekly pass over the rows, with no model,
+**a. From the counts.** A monthly pass over the rows, with no model,
 lists what stands out, each with the count behind it:
 
 - a skill whose recommended act is declined or left more than half the
@@ -134,8 +154,9 @@ lists what stands out, each with the count behind it:
 **b. From the person, in the chat.** Two presses, both the person's.
 
 *Share with the team.* When the person settles something that would hold
-beyond this ticket, the helper may offer to share it. The skill for this
-names what counts: a convention ("we hold a ticket when the base is
+beyond this ticket, they can ask to share it, in words or from the
+answer's own menu. The helper does not offer it at first (the answers
+at the end). A standing rule of the prompt names what counts: a convention ("we hold a ticket when the base is
 red"), a typical adjustment to tickets, a decision with its reason, a
 pattern of failure and what worked. Not a preference of one person, and
 not anything about a named person.
@@ -143,19 +164,29 @@ not anything about a named person.
 The offer shows the exact statement that would leave: one sentence, at
 most 300 characters, generic, with no names, accounts, links or ticket
 text, written by the helper from what this person said and passed
-through Obeya's mask. The person can edit it. Beside it: its kind, and
+through Obeya's mask. The person can edit it; an edited statement is
+masked again on the server and shown again before the button is live.
+Beside it: its kind, and
 the line "Shared with the team's knowledge. It stays there if this chat
 is removed." The button reads **Share with the team**. Nothing leaves
 without the press.
 
-The helper offers this at most once a chat, and not again in a chat
-where it was declined.
+In a chat a plugin has shaped (D14) nothing is shared: the statement
+would carry a plugin's words out of the chat with no label, so the
+button is not drawn and one line says why.
+
+yokoten keeps the statement with the origin "person" and no proposer.
+Industry checks that the person may contribute and passes on no login.
 
 *This was wrong.* Under any answer, a quiet control lets the person mark
 it wrong. That adds one to a count for the skill and the situation. It
 sends no words. If the person wants to say why, a second step shows what
-would be sent to the maintainers (their own sentence, masked) and sends
-it on a press.
+would be sent (their own sentence, masked), with the line "Sent to the
+people who maintain this installation. Kept 90 days." and sends it on a
+press. This is the person's own sentence and not a generic statement,
+so it needs a decision of its own under rule 3 and is not covered by
+the owner's answer on shared statements. Until that decision, the mark
+sends no words.
 
 **c. From what happened next.** When a learning was served into a turn
 and the person pressed the recommended act, the "followed by" outcome is
@@ -168,13 +199,15 @@ words.
 | Candidate | Reviewed by | Where |
 | --- | --- | --- |
 | A statement shared from a chat | a person, by yokoten's press (yes, no, not sure); it is a candidate until then | yokoten's own pages |
-| A weak skill, a missing skill | the maintainers, weekly, from the list of step 2a | a pull request here |
+| A weak skill, a missing skill | the maintainers, monthly, from the list of step 2a | a pull request here |
 | A remembered preference | the person, at once | their own chat and account page |
 | Something wrong in the factory's own words or behaviour | the maintainers | an issue in that repository |
 
-The weekly skill review is small on purpose. tehas-docs records that an
-earlier improvement loop filed six skill reviews and folded none. So:
-one skill a round, the one with the worst counts and enough turns to
+The skill review is small on purpose, and monthly: with this few people
+a skill will not gather 20 turns in a week. tehas-docs records that an
+earlier improvement loop filed six skill reviews and folded none
+(quoted in `raw/research-docs-om.md` of the notes). So: one skill a
+round, the one with the worst counts and enough turns to
 trust them. An agent session may draft the pull request: the changed
 skill, the scenario that shows the fault, and the counts that prompted
 it. A person reads and merges it.
@@ -202,11 +235,12 @@ Three measures, none of which reads a real chat.
 2. **The outcomes** from the factory's history, as the helper's
    specification lists them: the same stop again after a try, the wait
    after a stop, the wait for an answer to the planner.
-3. **The scenarios, scored.** The oracle's scenarios run against the
-   built helper with the real model, and a second model scores each
-   answer against a short rubric. As cycle scoring does, the scorer and
-   the one that checks the scorer are different models, and the rubric
-   is a file under review.
+3. **The scenarios, scored.** A harness of its own, apart from the
+   oracle, which stays deterministic. It plays each skill's samples to
+   the built helper with the real model, three times each, and a second
+   model scores each answer against a short rubric. As cycle scoring
+   does, the scorer and the one that checks the scorer are different
+   models, and the rubric is a file under review.
 
 The rubric, each line a yes or a no:
 
@@ -215,12 +249,14 @@ The rubric, each line a yes or a no:
 - offers only acts the state allows, with the right act first;
 - cites only what it read, and every citation opens;
 - says it does not know when the record does not say;
-- one to three sentences, no praise, no apology, none of the listed
-  words;
+- one to three sentences, no praise, no apology, and none of the words
+  `system-voice.md` rules out;
 - names no tool, route or timing.
 
-A skill's change merges only when its scenarios pass and no other
-skill's score falls. The scenarios accumulate, so a fault fixed once
+A scenario passes when two of its three runs pass every line. A skill's
+change merges only when its own scenarios pass and no other skill loses
+more than one scenario against the round before, since a model's yes or
+no moves a little between runs. The scenarios accumulate, so a fault fixed once
 stays fixed. This is what makes the loop safe to turn many times.
 
 ## Where things are kept
@@ -266,6 +302,11 @@ would be an eighth place for chat decisions.
 - **tehas-docs:** the owner's three answers of 2026-11-22 recorded with
   the other decisions (what friendly means, a shared statement and rule
   3, text in yokoten).
+- **tehas-industry, more:** a route that gives how a ticket's next run
+  ended, for Obeya as a service; a route that sends a served learning's
+  outcome to yokoten; whether this person may contribute, in the answer
+  Obeya already reads; and a learning opened by its id for anyone signed
+  in to the factory.
 - **tehas:** nothing new. "Followed by" reads the history the factory
   already keeps.
 
@@ -281,25 +322,38 @@ order of work says so.
    for the maintainers that shows them per skill.
 2. **The scored scenarios** (step 5, measure 3), so the first skills
    land with a score.
-3. **The weekly list** (step 2a) and the first skill round by hand.
+3. **The monthly list** (step 2a) and the first skill round by hand.
 4. **Reading learnings** (step 4), once industry has its yokoten client
    and the millwright's bridge has put pressed learnings there.
-5. **Share with the team** (step 2b), with the decision changes above.
+5. **Share with the team** (step 2b), on the person's asking, with the
+   decision changes above.
 6. **Outcomes to yokoten** (step 2c).
 7. **"This was wrong".**
 
 Steps 1 to 3 need nothing from another repository.
 
-## Left open
+## The open questions, answered
 
-1. **Who does the weekly skill review.** An agent session can draft it;
-   someone has to own it, or it will go the way of the six unfolded
-   reviews.
-2. **Which model scores,** and what a round costs.
-3. **Whether the helper may offer to share,** or only the person may ask
-   to. Recommended: the helper offers, at most once a chat.
-4. **The millwright's asks.** Each holds a note of how it ended, written
-   by the millwright, and few hold a person's words (finding 13 of the
-   notes). How they ended is a measure the loop can use as it is: asked
-   again, overtaken, acted on, declined. Whether the notes are scrubbed
-   into learnings is industry's question.
+Answered on 2026-11-22 by the session that wrote this, after the
+independent review, under the owner's standing word that its
+recommendations are decisions. Each stays the owner's to overrule.
+
+1. **Who does the skill review:** an agent session drafts it each month
+   and one named person reads and merges it. Naming that person is the
+   owner's; until someone is named it is the owner. This is the one
+   answer here that cannot be given for the owner.
+2. **Which model scores:** a different model from the helper's own, and
+   a third checks the scorer. Three runs a scenario. The budget is set
+   after one measured round, not before.
+3. **Whether the helper may offer to share:** not at first. The person
+   asks, in words or from the answer's menu. An offer means the helper
+   judges what is worth sharing and writes what leaves; it is added
+   once the counts show that sharing is used and the statements pass
+   yokoten's press.
+4. **The millwright's asks:** how each ended (asked again, overtaken,
+   acted on, declined) is used as a measure, as it is. Scrubbing the
+   notes into learnings is industry's question.
+
+Two decisions are still owed, both under rule 3: the one that allows
+counts ("Counts in a small factory"), and the one for a person's own
+sentence sent with "This was wrong".
