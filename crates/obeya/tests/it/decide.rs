@@ -12,7 +12,7 @@ fn stages_follow_industry_kinds() {
         ("waits", Stage::Queue),
         ("blocked", Stage::Queue),
         ("held", Stage::Queue),
-        ("not_ready", Stage::Review),
+        ("not_ready", Stage::Idea),
         ("planning", Stage::Plan),
         ("running", Stage::Build),
         ("refreshing", Stage::Build),
@@ -33,6 +33,20 @@ fn stages_follow_industry_kinds() {
     assert_eq!(decide::stage_name("running"), "Production");
     assert_eq!(decide::stage_name("question"), "Waits on you");
     assert_eq!(decide::stage_name("bogus"), "Unreadable");
+}
+
+#[test]
+fn a_ticket_not_ready_yet_is_at_idea() {
+    // D22: a ticket not in line yet, as one waiting for its go-ahead, is at
+    // Idea; its status line still says it waits on the person.
+    assert_eq!(decide::stage("not_ready"), Some(Stage::Idea));
+    assert_eq!(Stage::Idea.word(), "idea");
+    assert_eq!(Stage::parse("idea"), Some(Stage::Idea));
+    assert_eq!(Stage::ALL[0], Stage::Idea);
+    assert_eq!(serde_json::to_value(Stage::Idea).unwrap(), json!("idea"));
+    assert_eq!(decide::stage_name("not_ready"), "Waits on you");
+    assert_eq!(decide::state_words("not_ready"), "waiting for a go-ahead");
+    assert_eq!(Stage::parse("proto"), None);
 }
 
 #[test]

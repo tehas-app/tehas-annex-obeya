@@ -19,6 +19,9 @@ use crate::related;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Stage {
+    /// Not in line yet: the ticket is still being shaped, or waits for its
+    /// go-ahead (D22).
+    Idea,
     Queue,
     Plan,
     Build,
@@ -28,7 +31,8 @@ pub enum Stage {
 }
 
 impl Stage {
-    pub const ALL: [Stage; 6] = [
+    pub const ALL: [Stage; 7] = [
+        Stage::Idea,
         Stage::Queue,
         Stage::Plan,
         Stage::Build,
@@ -39,6 +43,7 @@ impl Stage {
 
     pub fn word(self) -> &'static str {
         match self {
+            Stage::Idea => "idea",
             Stage::Queue => "queue",
             Stage::Plan => "plan",
             Stage::Build => "build",
@@ -58,7 +63,8 @@ impl Stage {
 pub fn stage(kind: &str) -> Option<Stage> {
     Some(match kind {
         "queued" | "waits" | "blocked" | "held" => Stage::Queue,
-        "not_ready" | "in_review" => Stage::Review,
+        "not_ready" => Stage::Idea,
+        "in_review" => Stage::Review,
         "planning" => Stage::Plan,
         "running" | "refreshing" => Stage::Build,
         "needs_person" | "question" => Stage::Stop,
@@ -86,6 +92,7 @@ pub fn stage_name(kind: &str) -> &'static str {
     match kind {
         "question" | "not_ready" => "Waits on you",
         _ => match stage(kind) {
+            Some(Stage::Idea) => "Idea",
             Some(Stage::Queue) => "In line",
             Some(Stage::Plan) => "Blueprint",
             Some(Stage::Build) => "Production",

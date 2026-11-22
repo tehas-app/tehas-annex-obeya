@@ -1,11 +1,11 @@
 // Obeya's short wording: stage names, ages, a chat's title and kind. Pure.
 
 /** The stages in order, with the names Tasks gives them. */
-export const STAGES = [["queue", "Queued"], ["plan", "Blueprint"], ["build", "Running"], ["review", "In review"], ["stop", "Stopped"], ["ship", "Merged"]];
+export const STAGES = [["idea", "Idea"], ["queue", "Queued"], ["plan", "Blueprint"], ["build", "Running"], ["review", "In review"], ["stop", "Stopped"], ["ship", "Merged"]];
 /** A stage as a status change names it. @type {Record<string, string>} */
-export const CHANGE = { queue: "In line", plan: "Blueprint", build: "Production", review: "Review", stop: "Paused", ship: "Shipped" };
+export const CHANGE = { idea: "Idea", queue: "In line", plan: "Blueprint", build: "Production", review: "Review", stop: "Paused", ship: "Shipped" };
 /** @type {Record<string, string>} */
-const WORDS = { ship: "finished", build: "in progress", plan: "being blueprinted", queue: "waiting its turn", review: "being reviewed", stop: "paused" };
+const WORDS = { idea: "not in line yet", ship: "finished", build: "in progress", plan: "being blueprinted", queue: "waiting its turn", review: "being reviewed", stop: "paused" };
 
 /** The ways to close a ticket (D15): the tracker's word, the dialog's label, and how it reads after "closed as". */
 export const CLOSE_AS = [["completed", "Done", "done"], ["not_planned", "Not planned", "not planned"], ["duplicate", "Duplicate", "a duplicate"]];
@@ -49,7 +49,7 @@ export function closedOf(v) {
  * fact, and none is ticked, Shipped least of all: closing is not shipping.
  * @param {{ key: string, name: string, mark: string, small: string }[]} list
  */
-export const closedStages = (list) => list.map((x) => ({ key: x.key, name: x.name.replace(/, paused$/, ""), mark: x.mark === "skip" ? "skip" : "todo", small: "" }));
+export const closedStages = (list) => list.map((x) => ({ key: x.key, name: x.name.replace(/, paused$/, ""), mark: "todo", small: "" }));
 
 /** What shows in place of tickets and releases industry cannot give now. */
 export const DOWN = "Cannot read the factory now.";
@@ -125,7 +125,7 @@ export function segs(ts) {
   /** @param {string[]} st */
   const by = (st) => ts.filter((t) => st.includes(t.stage)).length;
   return [["obeya-s-ship", by(["ship"]), "finished"], ["obeya-s-build", by(["plan", "build", "review"]), "in progress"],
-    ["obeya-s-queue", by(["queue"]), "in line"], ["obeya-s-stop", by(["stop"]), "waiting on someone"]];
+    ["obeya-s-queue", by(["queue"]), "in line"], ["obeya-s-stop", by(["stop", "idea"]), "waiting on someone"]];
 }
 
 /**
