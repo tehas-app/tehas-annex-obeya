@@ -398,7 +398,7 @@ otherwise.
 | The time | `App::now()` (`src/web.rs:309`) | `crate::now_ms()` at `store.rs:403`, `web/api.rs:370`; 10 in fixture.rs | `shell-clock` | O3, O2 |
 | Helper tool names | `src/tools.rs`, the `Tool` enum (`Tool::ALL`, its names, `Tool::parse`; `Name::Unknown` for a name Obeya does not know) | the prompts (`src/system-*.md`), prompt craft; `FixtureModel` calls a `Tool` (`src/fixture.rs`, `call`). At the fork: tools.rs 29 lines, fixture.rs 20 | `tool-names` | done (O5) |
 | The prompt's sentences | `src/turn.rs` (`INTRO`, `CATCH_UP_ASK`, `ABOUT`, `FROZEN_WHILE`, `TICKET_DATA`, `NOTE_LEAD`, `SESSION_IS_OPEN`) and `src/decide.rs` (`FROM_THE_PLUGIN`), as consts | `FixtureModel` compares with the consts. At the fork it parsed 13 back, written again | `prompt-sentences` | done (O5) |
-| Stage words and names | `decide::Stage` | `src/tools.rs:81`; the names again in `assets/obeya-text.js`, `obeya-progress.js` | none | O6, O8 |
+| Stage words and names | `decide::Stage` | `src/tools.rs` `STAGE_WORDS` (the stage filter, a test holds it to `Stage::ALL`); the names again in `assets/obeya-text.js`, `obeya-progress.js` | none | O6, O8 |
 | Press kinds and labels; close reasons; the note limit; input limits; chat id and ticket number forms | `src/decide.rs` | the page writes them again (obeya-text.js, obeya-fit.js, obeya-acts.render.js, obeya-composer.render.js, obeya-markdown.js, obeya-route.js), and some have drifted: the command name's 32 characters, the chat id at `obeya-markdown.js:23`, a leading zero at `obeya-acts.render.js:613` | none | O8 |
 | Offer rules (one point, one change, three proposals) | `src/tools.rs`, mixed with I/O: `run`, `propose_press`, `propose_move`, `propose_text`, `propose_change`, `draft_ticket` (`tools.rs:257,481-770,870-919`) | none | none | O5 |
 | The release cap of ten and Auto release | industry's `queue` crate (AGENTS rule 5) | `src/fixture.rs:31,996-1071` plays it; the page's words at `obeya-board.model.js:12-13`, `obeya-tour.js:42` | none | O2 |
@@ -541,6 +541,12 @@ First in v0.1.0. `POST <gateway_url>/<pool>/v1/chat/completions`, with
 | A tool | `{type: function, function: {name, description, parameters}}` |
 | Answer | `choices[0].message.content`, `choices[0].message.tool_calls`, `choices[0].finish_reason` (stop, tool_calls), `usage.total_tokens` |
 | Busy | 429 or 503 |
+
+The tools Obeya offers, their names, descriptions and parameters, are
+written by `tools.rs` and held byte for byte by the samples in
+`tests/gateway-samples/`, recorded on v0.6.3. One change to the tool set
+since: the stage filter of `list_tickets` offers `idea` first, the Idea
+stage of D22 (the owner, 2026-11-22).
 
 ### `config.json`
 
