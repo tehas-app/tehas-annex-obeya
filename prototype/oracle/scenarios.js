@@ -30,8 +30,8 @@
 //                       with "debug", of an installation whose debug output
 //                       is on, and with "debug-nofile", the same for a
 //                       person who may not file it as an issue (D17); with
-//                       "no-close", of an industry before closing a ticket
-//                       (D15)
+//                       "labels-only", of a factory kept by labels alone,
+//                       with no press on a ticket and no releases (D25)
 //   p.reload()          reload the page at its address, once it is drawn
 //   p.back(), p.forward() the browser's buttons
 //
@@ -1266,17 +1266,25 @@ scenario("closing a ticket in review as not planned, from the ticket view", asyn
   check("closed, it leaves Needs you", await p.until(() => !dlg.open && !p.byText("#obeya-attn .obeya-row", "#431")));
 });
 
-scenario("an industry without Close offers no press", async (p, check) => {
-  await p.goto("/t/455", "no-close");
+// A factory kept by labels alone (D25): industry lists no press on its
+// tickets and plans no releases, so a ticket keeps only what is not
+// industry's to press, its preview and its pull request.
+scenario("a factory kept by labels alone offers no press on a ticket", async (p, check) => {
+  await p.goto("/t/424", "labels-only");
   const row = () => p.d.getElementById("obeya-presses");
-  check("a ticket's presses, with no Close", !!await p.until(() => !row().hidden && pressNames(row()).join("|") === "Prioritize|Hold|Move to the front|Release"));
+  check("a ticket in review has only its preview and its pull request", !!await p.until(() => !row().hidden && pressNames(row()).join("|") === "Open preview|Open the pull request"));
   await p.press(".obeya-topic-open");
   const sheetRow = await p.until(() => { const r = p.d.querySelector("#obeya-sheet .obeya-sheet-pin .obeya-t-actions"); return r && pressNames(r).length ? r : null; });
-  check("nor in the ticket view", !!sheetRow && !pressNames(sheetRow).some((x) => /^Close/.test(x)));
+  check("and so has its ticket view", !!sheetRow && pressNames(sheetRow).join("|") === "Open preview|Open the pull request");
   await p.press("#obeya-sheet .obeya-close");
-  await p.goto("/t/415", "no-close");
-  await p.find("#obeya-presses .obeya-btn", "Prioritize");
-  check("nor on an epic", !p.byText("#obeya-presses .obeya-btn", "Close epic"));
+  await p.goto("/t/431?view=ticket", "labels-only");
+  // Its logbook comes with industry's view, and so would its presses.
+  const pin = await p.until(() => /Paused at step 10/.test(p.d.getElementById("obeya-sheet").textContent) && p.d.querySelector("#obeya-sheet .obeya-sheet-pin .obeya-progress") && p.d.querySelector("#obeya-sheet .obeya-sheet-pin"));
+  const left = pin ? [...pin.querySelectorAll(".obeya-t-actions .obeya-btn")].map((x) => x.textContent.trim()) : null;
+  check("a stopped ticket offers no Try again, Hold, Prioritize or Close (" + (left || []).join("|") + ")", !!left && !left.length);
+  await p.press("#obeya-sheet .obeya-close");
+  await p.goto("/?view=milestones", "labels-only");
+  check("its board says it plans no releases", !!await p.find("#obeya-sheet .obeya-board-none", "This factory plans no releases."));
 });
 
 // ---- Chats ----
