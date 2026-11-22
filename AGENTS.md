@@ -88,6 +88,48 @@ The owner's method for changing the interface, in three steps:
    The prototype and the built Obeya agree again when it merges (hard
    rule 1).
 
+## Coding standard
+
+`.tehas/coding-standard` says which standard this repository follows. It
+says `v1` until the refactoring on `refactor/coding-standard-v2` is done
+(`docs/plans/2026-11-21-coding-standard-v2.md`); then `v2`, the
+architecture method (tehas-docs, `wiki/decisions/architecture-method.md`).
+v2 is about where knowledge lives, not the code style, which stays as
+"Style" says. The rules in short:
+
+- R1 one owner for each piece of knowledge: industry's routes, headers,
+  statuses and sentences, the gateway's wire, a store's layout, a set of
+  state words, the page API's routes;
+- R2 outside systems behind ports in Obeya's terms (industry, the model
+  gateway, memory), the adapter alone knowing the supplier;
+- R3 a pure core (the decisions in `decide`, `plain`, `bridge`,
+  `related`), effects at the edge;
+- R4 typed seams: no `serde_json::Value` across one, and no JavaScript
+  object of unknown shape past the page's data module;
+- R5 deep modules, grouped by what they know, no pass-throughs;
+- R6 failures, retries and time limits in the adapter, a few named
+  outcomes out of it;
+- R7 tests at the interface: the fixture and the tests' fakes answer the
+  ports, and only the adapters' contract tests name a supplier's paths,
+  on recorded samples;
+- R8 dependencies point inward;
+- R9 expand, then contract;
+- R10 small steps that keep behaviour, the oracle unchanged.
+
+The architecture test, `python3 -I scripts/architecture.py`, holds the
+counts in `architecture.toml`, with its own tests in
+`scripts/architecture_test.py`. The script is the same file in every
+tehas repository: a change to it is made in all of them together, never in
+this copy alone. A count may not rise, the pull request that lowers one
+lowers its `max`, a `max` above 0 says `why`, and a changed scope says a
+new `why`. At `v1` it is skipped; on a pull request into the branch it
+runs with `--force --base origin/refactor/coding-standard-v2`, in CI and
+by hand. The knowledge map, the contract, the departures and the grades
+are in `docs/architecture.md`, and the rubric graders read is
+`docs/architecture-rubric.md`. Review every pull request into the
+branch, and every one from `v2` on, against the questions in
+`docs/architecture-review.md`, and answer them in the pull request.
+
 ## Running things
 
 - The prototype: open `prototype/index.html`, or serve it. Dev servers bind
@@ -113,15 +155,11 @@ The owner's method for changing the interface, in three steps:
   --all-targets -- -D warnings` and `cargo test --locked`. The pages:
   `node --test test/*.test.mjs` in `crates/obeya/assets`, and the tsc
   check in the README.
-- The architecture test: `python3 -I scripts/architecture.py` (and
-  `--base origin/main` as CI runs it on a pull request), with its own
-  tests in `scripts/architecture_test.py`. It holds the counts in
-  `architecture.toml`: a count may not rise, and the pull request that
-  lowers one lowers its `max`. It is enforced only once
-  `.tehas/coding-standard` says `v2`; at `v1`, as now, it is skipped
-  until the first refactoring runs are done, and `--force` shows the
-  counts. From `v2` on, review every pull request against
-  `docs/architecture-review.md`.
+- The architecture test: `python3 -I scripts/architecture.py`
+  (`--base origin/main` as CI runs it on a pull request into main, and
+  `--force --base origin/refactor/coding-standard-v2` into the branch),
+  and its own tests, `python3 -I scripts/architecture_test.py`. What it
+  holds is under "Coding standard".
 - All of these pass, the oracle on both, before a pull request opens.
 - A change to the prototype adds or updates the scenario that shows it.
 - The tour is Obeya's documentation (decision D4). A change that adds,
