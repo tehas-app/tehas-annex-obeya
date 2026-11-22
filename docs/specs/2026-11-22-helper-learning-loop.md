@@ -298,7 +298,8 @@ Steps 1 to 3 need nothing from another repository.
 2. **Which model scores,** and what a round costs.
 3. **Whether the helper may offer to share,** or only the person may ask
    to. Recommended: the helper offers, at most once a chat.
-4. **The millwright's 1,871 asks with typed answers.** They are the best
-   record of what people decide at a stop, and they hold people's words.
-   Whether and how they are scrubbed into learnings is industry's
-   question.
+4. **The millwright's asks.** Each holds a note of how it ended, written
+   by the millwright, and few hold a person's words (finding 13 of the
+   notes). How they ended is a measure the loop can use as it is: asked
+   again, overtaken, acted on, declined. Whether the notes are scrubbed
+   into learnings is industry's question.
