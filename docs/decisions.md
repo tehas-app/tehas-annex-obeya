@@ -1386,7 +1386,9 @@ as not found, and the dialog says the ticket is not open here.
   `--stage-proto` and `--stage-proto-soft` stay: they are tehas's theme
   tokens, which the blueprint's colour uses, not the stage. The owner's
   call, 2026-11-22 (tehas-obeya#80); the prototype and the built Obeya
-  show it the same.
+  show it the same. The stage is parked, not abandoned: the owner means to
+  bring it back, and `docs/specs/parked-prototype-stage.md` records what
+  it was and where it lived.
 
 ## Open, for the owner
 
