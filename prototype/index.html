@@ -4452,10 +4452,10 @@ const epicTakes = (k, from) => k !== 0 || from === 0;
 // presses, both the person's and each asked first: Prepare opens the
 // version bump, and then the same press reads Approve, which opens the
 // bump, its changelog and its UAT preview, with the press that merges it.
-// Industry offers them on the board's answer (tehas-industry#1504); the
-// sample of an industry before them (?sample=no-release-press) sends none.
-const NO_PRESSES_SAMPLE = new URLSearchParams(location.search).get("sample") === "no-release-press";
-const NO_PRESSES = "This factory cannot make releases from here yet.";
+// Industry offers them on the board's answer (tehas-industry#1504), always:
+// an answer without them is one that does not read (D24). The sample of
+// such an answer (?sample=presses-unread) leaves them out.
+const PRESSES_UNREAD_SAMPLE = new URLSearchParams(location.search).get("sample") === "presses-unread";
 const PRESSES_UNREAD = "The release presses cannot be read now.";
 // Sample: the kind whose version bump is open, and the patches made since 0.8.0.
 const REL = { pending: null, patches: 0, busy: null, auto: false, at: null };
@@ -4482,7 +4482,7 @@ function offerOf(kind) {
       : ORDER[1].filter((n) => TICKETS[n][1] === "ship").map((n) => ({ issue: n, title: TICKETS[n][0], kind: "feature" })),
     notes: prepared && kind === "patch" ? PATCH_NOTES : null, roll: rollOf(kind), uat: prepared ? { url: BUMP_UAT, state: "serving" } : null };
 }
-const offers = () => NO_PRESSES_SAMPLE ? undefined : { minor: offerOf("minor"), patch: offerOf("patch") };
+const offers = () => PRESSES_UNREAD_SAMPLE ? undefined : { minor: offerOf("minor"), patch: offerOf("patch") };
 // The release roll as industry sends it on each offer (tehas-industry#1512):
 // off unless the factory rolls; else prepared while its bump is open, due
 // once nothing keeps it back, or waiting with why, in industry's words.
@@ -4565,7 +4565,7 @@ function rollSays(o, why, now) {
 }
 function pressOf(rel, kind, busy, now = Date.now()) {
   const word = kind === "minor" ? "release" : "patch", o = rel && typeof rel === "object" ? rel[kind] : null;
-  if (!soundOffer(o)) return { kind, label: "Prepare " + word, on: false, busy: false, why: rel === undefined ? NO_PRESSES : PRESSES_UNREAD, roll: null, approve: null };
+  if (!soundOffer(o)) return { kind, label: "Prepare " + word, on: false, busy: false, why: PRESSES_UNREAD, roll: null, approve: null };
   const v = o.version ? (kind === "minor" ? o.version.split(".").slice(0, 2).join(".") : o.version) : "";
   const prepared = o.state === "prepared", name = word + (v ? " " + v : ""), on = prepared || o.prepare.can, why = on ? null : o.prepare.why;
   return { kind, label: (prepared ? "Approve " : "Prepare ") + name, name, version: o.version || v, on: on && !busy, busy, why, roll: rollSays(o, why, now), approve: prepared ? approveOf(o, kind, name, now) : null };

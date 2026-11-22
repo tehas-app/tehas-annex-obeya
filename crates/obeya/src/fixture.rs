@@ -232,11 +232,12 @@ const ROLLED_AGO: i64 = 12 * 60_000;
 const MOVED_ON: u64 = 440;
 
 /// The sample a fresh world plays (`/fixture/reset`). With `unplanned`,
-/// the factory plans no releases; without `presses`, it is an industry
-/// before the release presses, and without `close`, one before closing a
-/// ticket (D15); `rolling` says whether its releases roll on their own;
-/// `plugins`, the plugin skills it serves; `blueprint`, the sample of a
-/// drafted blueprint whose question waits (D16).
+/// the factory plans no releases; without `presses`, its board's answer
+/// leaves the release presses out, one that does not read (D24); without
+/// `close`, it is an industry before closing a ticket (D15); `rolling` says
+/// whether its releases roll on their own; `plugins`, the plugin skills it
+/// serves; `blueprint`, the sample of a drafted blueprint whose question
+/// waits (D16).
 #[derive(Clone, Copy, Debug)]
 pub struct Sample {
     pub unplanned: bool,
@@ -340,9 +341,8 @@ struct State {
     /// A factory that plans no releases: industry answers its release
     /// routes with a 404 that says so.
     unplanned: bool,
-    /// An industry before the release presses: no `release` on the board,
-    /// and no routes for them.
-    no_presses: bool,
+    /// A board answer that leaves the release presses out (D24).
+    presses_left_out: bool,
     /// The kind of release whose version bump is open: "minor" or "patch".
     pending: Option<&'static str>,
     /// The patches released since the sample's 0.8.0.
@@ -483,7 +483,7 @@ impl State {
             points: BTreeMap::new(),
             bodies: BTreeMap::new(),
             unplanned: false,
-            no_presses: false,
+            presses_left_out: false,
             pending: None,
             patches: 0,
             rolls: false,
@@ -856,7 +856,7 @@ impl State {
             .collect();
         let mut v =
             json!({"slots": slots, "basis": self.basis(), "generatedAt": "2026-11-18T12:00:00Z"});
-        if !self.no_presses {
+        if !self.presses_left_out {
             v["release"] = json!({"minor": self.offer("minor"), "patch": self.offer("patch")});
         }
         v
@@ -1406,7 +1406,7 @@ impl World {
         *s = State::new();
         s.generation = g;
         s.unplanned = unplanned;
-        s.no_presses = !presses;
+        s.presses_left_out = !presses;
         s.no_close = !close;
         s.rolls = rolling != Rolling::Off;
         if rolling == Rolling::Rolled {
@@ -1787,11 +1787,6 @@ impl FixtureIndustry {
                 reply(404, json!({"error": NO_RELEASES}))
             }
             (Method::GET, ["obeya", "f", _, "releases"]) => reply(200, w.lock().board()),
-            (Method::POST, ["obeya", "f", _, "releases", "prepare" | "release"])
-                if w.lock().no_presses =>
-            {
-                reply(404, json!({"error": "There is nothing here by that name."}))
-            }
             (Method::POST, ["obeya", "f", _, "releases", step @ ("prepare" | "release")]) => {
                 let kind = match body["kind"].as_str() {
                     Some("minor") => "minor",

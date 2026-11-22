@@ -840,11 +840,10 @@ found, the dialog says the ticket is not open here.
     button shows it is busy, and so does the press on the board; then
     industry's sentence shows, and the board is read again. A refusal
     shows industry's sentence.
-  - An industry before the presses sends no `release`: both presses are
-    there and off, with "This factory cannot make releases from here yet."
-    A `release` that does not read, or does not hang together, is off with
-    "The release presses cannot be read now.", never on: Obeya's server
-    passes it on as null, and the page checks it again.
+  - A board answer without `release`, or with one that does not read or
+    does not hang together, has both presses there and off with "The
+    release presses cannot be read now.", never on: Obeya's server passes
+    it on as null, and the page checks it again (D24).
 
 - D11. The helper sizes a request itself and drafts it in one go, so
   planning takes less back and forth. The owner's call, 2026-11-21: "make
@@ -1407,6 +1406,18 @@ found, the dialog says the ticket is not open here.
   tehas 2.0 takes. The owner's call, 2026-11-22; nothing a person sees
   changes with it, so the prototype and its scenarios stay as they are.
   The levers kept for older industry go in their own pull requests.
+
+- D24. Industry always offers the release presses on the board's answer,
+  so an answer without `release` is one that does not read: both presses
+  are there and off with "The release presses cannot be read now.", as a
+  `release` that does not read is (D10, AGENTS rule 4). There is no
+  longer an industry before the presses, and no "This factory cannot make
+  releases from here yet.". It follows the owner's call of 2026-11-22
+  that Obeya 1.0 runs only with industry 2.0 and tehas 2.0, which sends
+  the board's `release` or refuses. The prototype's sample of an industry
+  before the presses, its scenario and the fixture's are replaced by a
+  board answer that leaves them out, shown as unreadable in the prototype
+  and the built Obeya alike.
 
 ## Open, for the owner
 

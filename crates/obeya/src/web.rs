@@ -643,10 +643,11 @@ impl App {
             (&Method::POST, ["fixture", "reset"]) if self.fixture.is_some() => {
                 // `{"releases": "none"}`: a factory that plans no releases;
                 // `{"person": "first-sign-in"}`: a person not yet offered
-                // the tour; `{"presses": "none"}`: an industry before the
-                // release presses (D10); `{"roll": "prepare"}`: releases
-                // that roll on their own, and `{"roll": "prepared"}`, one
-                // prepared on its own a while ago (D13); `{"skills":
+                // the tour; `{"presses": "unread"}`: a board answer that
+                // leaves the release presses out (D24); `{"roll":
+                // "prepare"}`: releases that roll on their own, and
+                // `{"roll": "prepared"}`, one prepared on its own a while
+                // ago (D13); `{"skills":
                 // "plugin"}`: a factory with the sample plugin, and `"down"`,
                 // one whose plugins cannot be read (D14); `{"close":
                 // "none"}`: an industry before closing a ticket (D15);
@@ -671,7 +672,7 @@ impl App {
                 };
                 let sample = fixture::Sample {
                     unplanned: b["releases"] == "none",
-                    presses: b["presses"] != "none",
+                    presses: b["presses"] != "unread",
                     close: b["close"] != "none",
                     rolling,
                     plugins,

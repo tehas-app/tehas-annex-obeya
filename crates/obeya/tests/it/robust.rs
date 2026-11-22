@@ -1012,13 +1012,12 @@ async fn the_release_presses_read_whole_or_not_at_all() {
     let r = read(board(Some(offers_prepared()))).await;
     assert_eq!(r.status, 200, "{}", r.text);
     assert_eq!(r.body["release"], offers_prepared());
-    // An industry before the presses: none, and the board still reads.
+    // Left out, malformed, or not hanging together: null, so the page shows
+    // the presses off and unreadable, never on (D24). The board still reads.
     let r = read(board(None)).await;
     assert_eq!(r.status, 200);
-    assert!(r.body.get("release").is_none());
+    assert!(r.body["release"].is_null(), "{}", r.text);
     assert!(r.body["slots"].is_array());
-    // Malformed, or not hanging together: null, so the page shows the
-    // presses off, never on. The board still reads.
     let mut no_kind = offers_prepared();
     no_kind["patch"]["state"] = json!("pending");
     let mut no_pull = offers_prepared();

@@ -274,8 +274,9 @@ pub struct Placed {
 }
 
 /// R1's `release` (tehas-industry#1504): the minor and the patch release a
-/// person may make, each in two presses, prepare and release. An industry
-/// before it sends no `release` at all.
+/// person may make, each in two presses, prepare and release. Industry 2.0
+/// always sends it or refuses; `plain_presses` says what an answer without
+/// it means.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct Offers {
     pub minor: Offer,
@@ -698,15 +699,15 @@ impl Verbatim {
     }
 
     /// The release presses of a releases answer as the page may read them
-    /// (D10), each reason in Obeya's words. A `release` that does not read,
-    /// or does not hang together, is null: the page shows both presses off
-    /// and says they cannot be read, never on. One left out stays out, as an
-    /// industry before the presses sends it. A roll that does not read, or
-    /// does not hang together, is left out of its offer: the page then says
-    /// nothing of it, never that it rolls (D13).
+    /// (D10), each reason in Obeya's words. A `release` that is left out,
+    /// does not read, or does not hang together, is null: the page shows
+    /// both presses off and says they cannot be read, never on (D24). A roll
+    /// that does not read, or does not hang together, is left out of its
+    /// offer: the page then says nothing of it, never that it rolls (D13).
     pub fn plain_presses(&mut self) {
         let body = &mut self.0;
-        if let Some(r) = body.get_mut("release") {
+        if let Some(b) = body.as_object_mut() {
+            let r = b.entry("release").or_insert(Value::Null);
             if !read::<Offers>(r).is_some_and(|o| o.sound()) {
                 *r = Value::Null;
             } else {
