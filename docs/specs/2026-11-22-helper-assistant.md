@@ -211,8 +211,20 @@ can put it back. Where it is offered, nothing is lost by it, so it acts
 on the press.
 
 **Only what the state allows.** A pure function, `offers(state)`, gives
-the acts a ticket's state permits, from industry's allowed presses. A
-skill narrows that set and never widens it. A proposal outside it is
+the acts a ticket's state permits. Obeya keeps no table of state by act
+of its own: the ticket's view already carries industry's actions, each
+enabled or not and with its reason, and that list is the Actions row.
+`offers` is three steps over it, in this order:
+
+1. the actions industry sends as enabled, by Obeya's names;
+2. less Try again where the rule above takes it out;
+3. less everything outside the loaded skills' `may_offer`. With no
+   skill loaded this step is skipped.
+
+An open is offered when its target exists (a pull request, a preview).
+The Actions row shows step 1 as today and, once step 2 exists, draws
+Try again as off with the reason, so the chat and the row never
+disagree. A skill narrows the set and never widens it. A proposal outside it is
 refused before it is drawn, and the helper is told, as today.
 
 **Not what the row already shows.** The Actions row under the box holds
@@ -580,7 +592,8 @@ Each is proposed there as an issue of its own (rule 2).
   (tehas-app/tehas#2782, filed). The stop's kind, evidence line and
   repeat count readable by a program, if not already in `tehas history`
   and `tehas status`.
-- **tehas-industry:**
+- **tehas-industry** (filed on 2026-11-22 as tehas-industry#1573, the
+  facts and `stop_kind`; #1574, base rates; #1575, the learnings):
   - the facts of section 4's table, the attempts and the waiting
     question in the ticket's view on `/obeya/f/<f>/ticket/<n>`, each
     absent when industry cannot tell;

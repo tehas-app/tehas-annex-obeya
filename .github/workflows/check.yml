@@ -3,7 +3,9 @@
 # Obeya; the architecture test; the vendored tehas files against their
 # MANIFEST and their release; and the release's packing and signing with
 # a throwaway key. release.yml runs it again before it builds a release.
-# No secrets are used or needed.
+# No secrets are used or needed. Every job runs on the org's own runner,
+# [self-hosted, tehas], as tehas-industry's and tehas's do: rustup, cargo,
+# python3, curl and openssl on its PATH, no sudo.
 name: check
 
 on:
@@ -17,7 +19,7 @@ permissions:
 
 jobs:
   rust:
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, tehas]
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
@@ -25,13 +27,13 @@ jobs:
         run: |
           rustup show active-toolchain || rustup toolchain install
           rustup component add rustfmt clippy
-      - uses: actions/cache@v4
-        with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            target
-          key: cargo-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
+      - name: The cargo build kept between runs
+        run: |
+          # Outside the workspace, so the checkout's clean keeps it: one per
+          # runner instance, so two jobs never wait on each other's lock.
+          dir=$HOME/.cache/tehas-obeya-target/$RUNNER_NAME
+          mkdir -p "$dir"
+          echo "CARGO_TARGET_DIR=$dir" >> "$GITHUB_ENV"
       - name: Format
         run: cargo fmt --all --check
       - name: Lints
@@ -40,7 +42,7 @@ jobs:
         run: cargo test --locked
 
   pages:
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, tehas]
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
@@ -49,13 +51,13 @@ jobs:
           node-version: 22
       - name: Toolchain from rust-toolchain.toml
         run: rustup show active-toolchain || rustup toolchain install
-      - uses: actions/cache@v4
-        with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            target
-          key: cargo-pages-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
+      - name: The cargo build kept between runs
+        run: |
+          # Outside the workspace, so the checkout's clean keeps it: one per
+          # runner instance, so two jobs never wait on each other's lock.
+          dir=$HOME/.cache/tehas-obeya-target/$RUNNER_NAME
+          mkdir -p "$dir"
+          echo "CARGO_TARGET_DIR=$dir" >> "$GITHUB_ENV"
       - name: Types of the pages
         working-directory: crates/obeya/assets
         run: node test/tsc.mjs
@@ -78,7 +80,7 @@ jobs:
     # that moves the code to v2, where it runs with --force.
     # Pushes to that branch get no run of their own: everything reaches it
     # through a pull request, which is checked here first.
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, tehas]
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
@@ -99,7 +101,7 @@ jobs:
           fi
 
   release:
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, tehas]
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
