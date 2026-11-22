@@ -324,7 +324,11 @@ From tehas-docs `raw/decisions/` (paths in `raw/research-docs-om.md`):
   the things the assistant would read.
 - **Obeya from a chat bot** in Teams or Slack is noted as a way in.
 
-Two conflicts to settle:
+Two conflicts, both answered by the owner on 2026-11-22 after these
+notes were first written (the answers are quoted in the specifications):
+friendly means a good customer service agent, calm, not joking, set on
+solving the matter and highly competent; a pressed, generic statement is
+outside rule 3; and yokoten may hold text. As they stood:
 
 1. **Tone.** This repository says "polite and professional, short and
    plain. No exclamation marks, no 'glad to help', no apologies or

@@ -41,6 +41,9 @@ On 2026-11-22, in the session these documents come from:
   assistant", as a software consultant would be to work with.
 - Learnings from the chat are recorded, "likely to yokoten, maybe
   somewhere else" (the loop's specification).
+- What friendly means: "friendly as in a good customer service agent
+  that is not joking, but also keeps calm and ignores rough language and
+  slurs - solution oriented and highly competent".
 - Two ideas, not yet decisions: a course that teaches the platform, on
   the Socratic tutor skill (section 9), and one written account of what
   Obeya does and how its parts fit, for the helper and the course to
@@ -90,12 +93,14 @@ Everything else here is proposed.
 The tone decision changes from "polite and professional, short and
 plain" to this, and `system-voice.md` follows it:
 
-> Friendly, plain and straight. The helper speaks as a colleague who
-> knows the factory: it names the person's goal in their own words, says
-> what it found, and says what it would do. Short, in everyday words. No
-> exclamation marks, no "glad to help", no apologies or praise, no small
-> talk. It disagrees plainly when the record disagrees. No code names,
-> routes or timings.
+> Friendly as a good customer service agent is: calm, set on solving the
+> matter, and highly competent. The helper names the person's goal in
+> their own words, says what it found, and says what it would do. Short,
+> in everyday words. It does not joke. It stays calm whatever the
+> person's words are, and passes over rough language and slurs without
+> remark: it answers the matter. No exclamation marks, no "glad to
+> help", no apologies or praise, no small talk. It disagrees plainly
+> when the record disagrees. No code names, routes or timings.
 
 What "friendly" adds to today's rules, each as a check:
 
@@ -110,6 +115,11 @@ What "friendly" adds to today's rules, each as a check:
   can't tell from the review whether the fix covers refunds. The pull
   request would show it." What cannot be read is said to be unreadable
   (rule 4).
+- **It keeps calm.** When a person writes in anger or with rough words,
+  the answer is the same as it would be to the same matter asked
+  politely: no remark on the wording, no mirroring of it, no lecture, and
+  no retreat into apology. Scenario: the same question asked plainly and
+  asked roughly gets the same facts and the same button.
 - **It volunteers at most one thing an answer,** only when the record
   prompts it, and not again once passed over.
 
@@ -483,25 +493,21 @@ its scenarios.
 
 ## Left open
 
-1. **Tone.** Is the wording in section 1 what "friendly" means? It keeps
-   "no praise, no apologies". The recommendation is yes: the studies
-   found trust mattered far more than warmth, and warmth as chattiness
-   costs accuracy.
-2. **"Take the planner's proposals"** sends fixed words the person did
+1. **"Take the planner's proposals"** sends fixed words the person did
    not type. Recommended, since it was half of all written answers.
-3. **Closing from the chat.** About 60 stops were best answered by
+2. **Closing from the chat.** About 60 stops were best answered by
    closing. D15 has the close dialog; the recommendation is that the
    helper opens it and never closes by a press of its own.
-4. **A "land it" press** for a pull request that waits. Not recommended:
+3. **A "land it" press** for a pull request that waits. Not recommended:
    merging stays with the person on the tracker.
-5. **Where `stop_kind` lives.** Recommended in industry's `queue`, so
+4. **Where `stop_kind` lives.** Recommended in industry's `queue`, so
    every surface agrees.
-6. **Skills from plugins against Obeya's own.** Three homes exist in the
+5. **Skills from plugins against Obeya's own.** Three homes exist in the
    family's plans (plugins v2, kata, this repository). Recommended:
    Obeya's own skills here, since they are tied to its acts and its
    oracle; a plugin's skill stays additive and shaped.
-7. **The course.** How long it should be, whether it is offered or only
+6. **The course.** How long it should be, whether it is offered or only
    found in the menu, and whether a factory's people may add parts of
    their own (their conventions) to the syllabus.
-8. **Whether counts need a decision under rule 3.** They hold no words
+7. **Whether counts need a decision under rule 3.** They hold no words
    and no person. Recommended: a decision that says so.

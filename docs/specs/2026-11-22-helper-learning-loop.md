@@ -32,6 +32,14 @@ thing missing: a record of what the helper offered and what came of it.
   set as a fact" (2026-11-12, yokoten).
 - A policy said in chat becomes a decision only on its own press.
 - Nothing merges on its own (rule 7 of this repository).
+- A generic statement the person saw and pressed to share is outside
+  rule 3: it is not their chat, and it stays when the chat is removed.
+  Asked on 2026-11-22; the owner's answer: "yes".
+- yokoten may hold learnings as text. Asked whether its rule 4 ("counts
+  and facts, not content") stands against them, the owner said on
+  2026-11-22: "it can have text if you feel it fits, it's not my
+  intention to limit it like that - it's a generic source of common
+  knowledge and new ideas".
 
 Everything else here is proposed.
 
@@ -249,13 +257,15 @@ would be an eighth place for chat decisions.
 
 - **tehas-yokoten:** a learning proposed for a repository without a
   ticket number (specified there, not built), for what the wizard
-  learns; confirmation that a candidate of origin "person" from Obeya is
-  welcome under its rule 4, which is still unsettled against learnings
-  kept as text.
+  learns; its rule 4 reworded after the owner's answer above, so that a
+  generic learning as text is plainly allowed.
 - **tehas-industry:** the yokoten client its draft
   `2026-11-17-yokoten-knowledge.md` specifies; two routes for Obeya, one
   that reads a ticket's context and one that proposes a learning as the
   person; `[yokoten]` in the settings.
+- **tehas-docs:** the owner's three answers of 2026-11-22 recorded with
+  the other decisions (what friendly means, a shared statement and rule
+  3, text in yokoten).
 - **tehas:** nothing new. "Followed by" reads the history the factory
   already keeps.
 
@@ -282,20 +292,13 @@ Steps 1 to 3 need nothing from another repository.
 
 ## Left open
 
-1. **Is a pressed, generic statement outside rule 3?** Recommended yes,
-   with the line on the button. The alternative is that removing a chat
-   also retires what was shared from it, which needs yokoten to keep a
-   link back to a chat, and that link is what rule 3 forbids.
-2. **yokoten's rule 4** ("counts and facts, not content") against
-   learnings as text. The owner was told on 2026-11-12 and has not
-   chosen. This loop needs learnings as text.
-3. **Who does the weekly skill review.** An agent session can draft it;
+1. **Who does the weekly skill review.** An agent session can draft it;
    someone has to own it, or it will go the way of the six unfolded
    reviews.
-4. **Which model scores,** and what a round costs.
-5. **Whether the helper may offer to share,** or only the person may ask
+2. **Which model scores,** and what a round costs.
+3. **Whether the helper may offer to share,** or only the person may ask
    to. Recommended: the helper offers, at most once a chat.
-6. **The millwright's 1,871 asks with typed answers.** They are the best
+4. **The millwright's 1,871 asks with typed answers.** They are the best
    record of what people decide at a stop, and they hold people's words.
    Whether and how they are scrubbed into learnings is industry's
    question.
