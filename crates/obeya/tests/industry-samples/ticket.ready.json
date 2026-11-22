@@ -42,7 +42,7 @@
       },
       {
         "kind": "plan",
-        "text": "Ask for a blueprint",
+        "text": "Blueprint",
         "enabled": false,
         "why": "Its pull request waits for a merge."
       },
@@ -75,6 +75,7 @@
         "html": "<p>Shaped with the ticket wizard.</p><p>What issue 433 asks for.</p>"
       }
     ],
+    "pending": null,
     "progress": {
       "stages": [
         {
