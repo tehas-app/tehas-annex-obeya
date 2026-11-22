@@ -116,24 +116,24 @@ why = "Held at 0 since the fork. O4.1 (branch obeya-v2-o4-1) widens the allowed 
 [[check]]
 id = "gateway-wire"
 rule = "R2"
-what = "the gateway's chat wire fields (role, choices, tool_calls, tool_call_id) are written only in the gateway adapter (src/gateway.rs)"
-pattern = '"(role|choices|tool_calls|tool_call_id)"'
+what = "the gateway's chat wire fields (role, tool_calls, tool_call_id, finish_reason, total_tokens, an answer's choices[0]) are written only in the gateway adapter (src/gateway.rs)"
+pattern = '"(role|tool_calls|tool_call_id|finish_reason|total_tokens)"|\["choices"\]\[0\]'
 files = ["crates/obeya/src/**/*.rs"]
 allowed = ["crates/obeya/src/gateway.rs"]
 comment = "//"
-max = 11
-why = "The baseline at f9df0c64: turn, tools, store and chat build the gateway messages. #38 (v0.6.2) added three, each an answer's question \"choices\" the pattern also matches (debug.rs, tools.rs). Step O5 moves the wire behind the model port and narrows the pattern. The ratchet pull request (obeya-v2-ratchet) counts the fixture: 14. FixtureModel reads the wire's role and tool_call_id on 7 and writes \"choices\" in the answers it plays on 3; step O2 makes FixtureModel answer the typed model port. The ticket view the fixture's industry serves (State::view, State::blueprinted) writes a question's \"choices\" on 2, an industry shape that O2 and O4 lower. O3 typed the chat line, 43 to 28: turn.rs 10 (the wire), tools.rs 4 (offer_choices and a question's choices), store.rs 2 (a line as the page reads it), and the fixture's seeded lines no longer write a line's \"choices\", so the fixture keeps 12. O5.5 made the turn's messages the port's Message, 28 to 18: turn.rs writes none of the wire; the 18 left are the fixture's 12, tools.rs 4 and store.rs 2, the last 6 a \"choices\" that is not the gateway's, which O5.9's narrowed pattern stops counting. O5.7 made FixtureModel read the port's Message, 18 to 11: its 7 reads of the wire's role and tool_call_id went; the fixture keeps 5, the \"choices\" of offer_choices's arguments (3) and of the ticket view its industry serves (2)."
+max = 0
+why = "The baseline at f9df0c64: turn, tools, store and chat build the gateway messages. #38 (v0.6.2) added three, each an answer's question \"choices\" the pattern also matches (debug.rs, tools.rs). Step O5 moves the wire behind the model port and narrows the pattern. The ratchet pull request (obeya-v2-ratchet) counts the fixture: 14. FixtureModel reads the wire's role and tool_call_id on 7 and writes \"choices\" in the answers it plays on 3; step O2 makes FixtureModel answer the typed model port. The ticket view the fixture's industry serves (State::view, State::blueprinted) writes a question's \"choices\" on 2, an industry shape that O2 and O4 lower. O3 typed the chat line, 43 to 28: turn.rs 10 (the wire), tools.rs 4 (offer_choices and a question's choices), store.rs 2 (a line as the page reads it), and the fixture's seeded lines no longer write a line's \"choices\", so the fixture keeps 12. O5.5 made the turn's messages the port's Message, 28 to 18: turn.rs writes none of the wire; the 18 left are the fixture's 12, tools.rs 4 and store.rs 2, the last 6 a \"choices\" that is not the gateway's, which O5.9's narrowed pattern stops counting. O5.7 made FixtureModel read the port's Message, 18 to 11: its 7 reads of the wire's role and tool_call_id went; the fixture keeps 5, the \"choices\" of offer_choices's arguments (3) and of the ticket view its industry serves (2). O5.9 (the model port's contract) narrowed the pattern to the gateway's own fields: a bare \"choices\" is a chat line's, the offer_choices tool's parameter or industry's question, not the gateway's, so only an answer's [\"choices\"][0] counts, and finish_reason and total_tokens, which only the adapter reads, count too. 11 to 0: the 11 were tools.rs 4, store.rs 2 and the fixture's 5, each such a \"choices\". The fixture was never on the allowed list and is counted."
 
 [[check]]
 id = "gateway-tools-wire"
 rule = "R2"
 what = "the gateway's tool wire ({type: function, function: {name, arguments, parameters}}) is written only in the gateway adapter"
-pattern = '"(function|parameters|additionalProperties)"'
+pattern = '"(function|parameters|additionalProperties|arguments|properties|minItems|maxItems)"'
 files = ["crates/obeya/src/**/*.rs"]
 allowed = ["crates/obeya/src/gateway.rs"]
 comment = "//"
 max = 0
-why = "The map at the fork (O1): gateway-wire does not see the tool schema and the tool calls. tools.rs 4 (schemas and their filters), turn.rs 2 (the assistant's tool_calls). Step O5 makes the tools and the calls Obeya's types. The ratchet pull request (obeya-v2-ratchet) counts the fixture too; it writes none of the tool wire today, and step O2 keeps it so. O5.3 made the tools the port's ToolSpec, 6 to 2: turn.rs's echo of the calls is left, which O5.5 writes as the port's Message. O5.5 did, 2 to 0."
+why = "The map at the fork (O1): gateway-wire does not see the tool schema and the tool calls. tools.rs 4 (schemas and their filters), turn.rs 2 (the assistant's tool_calls). Step O5 makes the tools and the calls Obeya's types. The ratchet pull request (obeya-v2-ratchet) counts the fixture too; it writes none of the tool wire today, and step O2 keeps it so. O5.3 made the tools the port's ToolSpec, 6 to 2: turn.rs's echo of the calls is left, which O5.5 writes as the port's Message. O5.5 did, 2 to 0. O5.9 (the model port's contract) widened the pattern to the rest of the tool wire's keys the wire structs write, arguments, properties, minItems and maxItems, so a call or a schema written by hand outside the adapter counts; still 0, the fixture counted."
 
 [[check]]
 id = "gateway-route"
