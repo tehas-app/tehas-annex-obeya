@@ -1378,16 +1378,18 @@ as not found, and the dialog says the ticket is not open here.
   development, before it is in line. Then come In line, Blueprint,
   Production, Review and Shipped, six stages in the chat, the ticket view
   and a closed ticket's line alike. Idea replaces the Prototype stage and
-  its `skip` mark: tehas 2.0 removes the Protolab (tehas step T14,
-  tehas-obeya#80), and nothing in Obeya is called Prototype. Idea is now
-  until the ticket is in line, and done after, with no note under it;
-  every ticket the prototype and the fixture show is in line or later, so
-  its Idea is done. A closed ticket's stages are all to do, Idea among
-  them (this updates D15). Industry is asked to send the stage with the
-  key `idea` (tehas-industry#1577, held until it does). The stage colour
-  tokens `--stage-proto` and `--stage-proto-soft` stay: they are tehas's
-  theme tokens, not the stage. The owner's call, 2026-11-22; the
-  prototype and the built Obeya show it the same.
+  its `skip` mark, and nothing in Obeya is called Prototype: tehas 2.0
+  parks the Protolab, its prototype uploads, to bring back later (tehas
+  step T14, tehas-obeya#80). Idea is now until the ticket is in line, and
+  done after, with no note under it. A ticket not ready yet, industry's
+  `not_ready`, waiting for its go-ahead, is at Idea: the stage `idea`,
+  first in Tasks, the lists and the stage bars, in the colour of a wait on
+  a person until tehas has a colour of its own for it. Every other ticket
+  the prototype and the fixture show is in line or later, so its Idea is
+  done. A closed ticket's stages are all to do, Idea among them (this
+  updates D15). Industry is asked to send the stage with the key `idea`
+  (tehas-industry#1577, held until it does). The owner's call,
+  2026-11-22; the prototype and the built Obeya show it the same.
 
 ## Open, for the owner
 

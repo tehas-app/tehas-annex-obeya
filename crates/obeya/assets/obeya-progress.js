@@ -4,7 +4,7 @@
 const KEYS = ["idea", "line", "plan", "prod", "review", "ship"];
 const NAMES = ["Idea", "In line", "Blueprint", "Production", "Review", "Shipped"];
 /** @type {Record<string, string[]>} */
-const MARKS = { queue: ["done", "now"], plan: ["done", "done", "now"], build: ["done", "done", "done", "now"], review: ["done", "done", "done", "done", "wait"], stop: ["done", "done", "done", "stop"], ship: ["done", "done", "done", "done", "done", "done"] };
+const MARKS = { idea: ["now"], queue: ["done", "now"], plan: ["done", "done", "now"], build: ["done", "done", "done", "now"], review: ["done", "done", "done", "done", "wait"], stop: ["done", "done", "done", "stop"], ship: ["done", "done", "done", "done", "done", "done"] };
 
 /**
  * The ticket's stages, from its view's progress, else from its stage.

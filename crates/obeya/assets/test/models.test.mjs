@@ -302,8 +302,10 @@ test("before the first release: no current release, and nothing moves to it", ()
 
 test("mega, dock and top bar: counts per stage and the current release", () => {
   const t = mega(state({ mega: "tasks" }), {}, NOW);
-  assert.equal(t.cols.length, 6);
-  assert.equal(t.cols[3].n, 2);
+  assert.equal(t.cols.length, 7);
+  // Idea first (D22): a ticket not in line yet.
+  assert.deepEqual([t.cols[0].k, t.cols[0].name, t.cols[0].about], ["idea", "Idea", "Not in line yet"]);
+  assert.equal(t.cols[4].n, 2);
   assert.equal(t.open, 6);
   const ms = mega(state({ mega: "milestones" }), {}, NOW);
   assert.deepEqual(ms.cols[1].rows.map((r) => r.n), [424, 425, 431]);
@@ -318,7 +320,7 @@ test("mega, dock and top bar: counts per stage and the current release", () => {
   assert.equal(topbar(state({ releases: null })).label, "Milestones. Releases not read yet");
   assert.equal(b.open, 6);
   assert.equal(b.pins, 1);
-  assert.equal(dock(state()).tasks.length, 6);
+  assert.equal(dock(state()).tasks.length, 7);
   assert.equal(dock(state()).releases, null);
 });
 
