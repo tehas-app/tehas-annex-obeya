@@ -2472,10 +2472,11 @@ function ticketActions(n, c, row, inSheet) {
 }
 // Close, the last of the presses (D15): offered only where industry lists
 // it, off with its reason while the work is under way or an epic has open
-// tickets. An industry without it offers none (?sample=no-close).
-const NO_CLOSE = new URLSearchParams(location.search).get("sample") === "no-close";
+// tickets. A factory kept by labels alone, whose tickets industry does not
+// manage, has none listed and offers none (?sample=labels-only, D23).
+const LABELS_ONLY = new URLSearchParams(location.search).get("sample") === "labels-only";
 function closePress(n, c, epic) {
-  if (NO_CLOSE) return document.createTextNode("");
+  if (LABELS_ONLY) return document.createTextNode("");
   const b = el("button", "obeya-btn", epic ? "Close epic" : "Close ticket"); b.type = "button";
   const why = closeRefused(n, epic);
   if (why) { b.disabled = true; b.title = why; }

@@ -966,12 +966,12 @@ async fn a_ticket_is_closed_by_industrys_rules_and_leaves_the_open_list() {
         log[log.len() - 2]["text"],
         "alice closed this as completed."
     );
-    // An industry before closing lists none and refuses it.
+    // A factory kept by labels alone lists none and refuses it.
     let (status, _) = fx
         .call(
             Method::POST,
             "/fixture/reset",
-            Some(json!({"close": "none"})),
+            Some(json!({"kept": "labels"})),
         )
         .await;
     assert_eq!(status, 200);

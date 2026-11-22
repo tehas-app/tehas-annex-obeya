@@ -648,8 +648,9 @@ impl App {
                 // that roll on their own, and `{"roll": "prepared"}`, one
                 // prepared on its own a while ago (D13); `{"skills":
                 // "plugin"}`: a factory with the sample plugin, and `"down"`,
-                // one whose plugins cannot be read (D14); `{"close":
-                // "none"}`: an industry before closing a ticket (D15);
+                // one whose plugins cannot be read (D14); `{"kept":
+                // "labels"}`: a factory kept by labels alone, which lists
+                // no close (D15, D23);
                 // `{"experimental": "on"}`: the debug output and its filing
                 // (D17), with `"report": "none"` for a person who may not
                 // file.
@@ -672,7 +673,7 @@ impl App {
                 let sample = fixture::Sample {
                     unplanned: b["releases"] == "none",
                     presses: b["presses"] != "none",
-                    close: b["close"] != "none",
+                    managed: b["kept"] != "labels",
                     rolling,
                     plugins,
                     blueprint,

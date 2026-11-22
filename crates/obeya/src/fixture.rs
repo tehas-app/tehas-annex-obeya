@@ -233,15 +233,15 @@ const MOVED_ON: u64 = 440;
 
 /// The sample a fresh world plays (`/fixture/reset`). With `unplanned`,
 /// the factory plans no releases; without `presses`, it is an industry
-/// before the release presses, and without `close`, one before closing a
-/// ticket (D15); `rolling` says whether its releases roll on their own;
+/// before the release presses; without `managed`, the factory is kept by
+/// labels alone, so industry lists no close (D15, D23); `rolling` says whether its releases roll on their own;
 /// `plugins`, the plugin skills it serves; `blueprint`, the sample of a
 /// drafted blueprint whose question waits (D16).
 #[derive(Clone, Copy, Debug)]
 pub struct Sample {
     pub unplanned: bool,
     pub presses: bool,
-    pub close: bool,
+    pub managed: bool,
     pub rolling: Rolling,
     pub plugins: Plugins,
     pub blueprint: Blueprint,
@@ -366,9 +366,9 @@ struct State {
     presses: Vec<(u64, Value)>,
     /// The debug outputs filed, as they were asked.
     filed: Vec<Value>,
-    /// An industry before closing a ticket (D15): no close among the
-    /// actions, and the press refused.
-    no_close: bool,
+    /// A factory kept by labels alone, whose tickets industry does not
+    /// manage (D23): no close among the actions, and the press refused.
+    labels_only: bool,
     /// The tickets a person closed: the prototype's `CLOSED`.
     closed: BTreeMap<u64, Closed>,
 }
@@ -496,7 +496,7 @@ impl State {
             reporter: true,
             presses: Vec::new(),
             filed: Vec::new(),
-            no_close: false,
+            labels_only: false,
             closed: BTreeMap::new(),
         }
     }
@@ -1154,7 +1154,7 @@ impl State {
             }
         }
         // Close, last, unless closed already (D15).
-        if !self.no_close && closed.is_none() && (i.epic || i.state != "ship") {
+        if !self.labels_only && closed.is_none() && (i.epic || i.state != "ship") {
             let why = self.close_refused(n);
             actions.push(
                 json!({"kind": "close", "text": "Close", "enabled": why.is_none(), "why": why,
@@ -1396,7 +1396,7 @@ impl World {
         let Sample {
             unplanned,
             presses,
-            close,
+            managed,
             rolling,
             plugins,
             blueprint,
@@ -1407,7 +1407,7 @@ impl World {
         s.generation = g;
         s.unplanned = unplanned;
         s.no_presses = !presses;
-        s.no_close = !close;
+        s.labels_only = !managed;
         s.rolls = rolling != Rolling::Off;
         if rolling == Rolling::Rolled {
             s.order[0].retain(|n| *n != MOVED_ON);
@@ -1577,7 +1577,7 @@ impl World {
         let note = body["note"].as_str().unwrap_or("").trim().to_owned();
         let said = {
             let mut s = self.lock();
-            if s.no_close {
+            if s.labels_only {
                 return reply(
                     400,
                     json!({"error": "That press does not fit the ticket's state."}),

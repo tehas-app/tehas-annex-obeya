@@ -30,8 +30,8 @@
 //                       with "debug", of an installation whose debug output
 //                       is on, and with "debug-nofile", the same for a
 //                       person who may not file it as an issue (D17); with
-//                       "no-close", of an industry before closing a ticket
-//                       (D15)
+//                       "labels-only", of a factory kept by labels alone,
+//                       which lists no Close (D15, D23)
 //   p.reload()          reload the page at its address, once it is drawn
 //   p.back(), p.forward() the browser's buttons
 //
@@ -1254,15 +1254,15 @@ scenario("closing a ticket in review as not planned, from the ticket view", asyn
   check("closed, it leaves Needs you", await p.until(() => !dlg.open && !p.byText("#obeya-attn .obeya-row", "#431")));
 });
 
-scenario("an industry without Close offers no press", async (p, check) => {
-  await p.goto("/t/455", "no-close");
+scenario("a factory kept by labels alone offers no Close", async (p, check) => {
+  await p.goto("/t/455", "labels-only");
   const row = () => p.d.getElementById("obeya-presses");
   check("a ticket's presses, with no Close", !!await p.until(() => !row().hidden && pressNames(row()).join("|") === "Prioritize|Hold|Move to the front|Release"));
   await p.press(".obeya-topic-open");
   const sheetRow = await p.until(() => { const r = p.d.querySelector("#obeya-sheet .obeya-sheet-pin .obeya-t-actions"); return r && pressNames(r).length ? r : null; });
   check("nor in the ticket view", !!sheetRow && !pressNames(sheetRow).some((x) => /^Close/.test(x)));
   await p.press("#obeya-sheet .obeya-close");
-  await p.goto("/t/415", "no-close");
+  await p.goto("/t/415", "labels-only");
   await p.find("#obeya-presses .obeya-btn", "Prioritize");
   check("nor on an epic", !p.byText("#obeya-presses .obeya-btn", "Close epic"));
 });
