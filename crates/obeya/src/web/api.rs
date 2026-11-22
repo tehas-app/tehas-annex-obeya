@@ -777,7 +777,11 @@ async fn say(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Value) -> R {
     if files.len() != ids.len() {
         return not_here();
     }
-    let _ = p.used("message", 1, now);
+    // A message that cannot be counted is not sent, as a call to the model
+    // that cannot be counted ends the turn: the limit fails closed.
+    if p.used("message", 1, now).is_err() {
+        return store_failed();
+    }
     let mut data = LineData::default();
     if !files.is_empty() {
         data.files = Some(files.clone());
@@ -1541,7 +1545,7 @@ fn add_command(app: &Arc<App>, who: &Who, f: &str, body: &Value) -> R {
     if shared
         && app
             .stores
-            .share_command(f, name, &who.login, Some((text, None)), app.now())
+            .share_command(f, name, &who.login, Some(text), app.now())
             .is_err()
     {
         return store_failed();
@@ -1565,8 +1569,7 @@ fn share_command(app: &Arc<App>, who: &Who, f: &str, name: &str, body: &Value) -
         );
     };
     c.shared = body["shared"].as_bool().unwrap_or(false);
-    let text = c.text.clone();
-    let shared = c.shared.then_some((text.as_str(), c.cid.as_deref()));
+    let shared = c.shared.then_some(c.text.as_str());
     if p.save_command(f, &c, app.now()).is_err()
         || app
             .stores
@@ -1621,6 +1624,16 @@ fn live(app: &Arc<App>, who: &Who, f: &str) -> R {
         // Nothing more reaches a window whose session ended, signed out in
         // another window or idle too long.
         let gone = || app2.fixture().is_none() && !app2.sessions.alive(&who2.id, app2.now());
+        // Nor anything more of the factory once the person may no longer
+        // read it: industry refused them a read of it since, so what it said
+        // is forgotten or says no. The page asks again, and is told.
+        let reader = || {
+            app2.fixture().is_some()
+                || app2
+                    .sessions
+                    .last_standing(&who2.id, &f2)
+                    .is_some_and(|st| st.can_read)
+        };
         let signed_out = || line(json!({"kind": "signed_out", "error": super::SIGN_IN}));
         let end = tokio::time::Instant::now() + STREAM_LIFE;
         let mut keep = tokio::time::interval(KEEP_ALIVE);
@@ -1643,6 +1656,8 @@ fn live(app: &Arc<App>, who: &Who, f: &str) -> R {
                     Err(_) => break,
                 },
                 v = facts.recv() => match v {
+                    // Held back: the checks below end the stream.
+                    Ok(_) if !reader() => Bytes::new(),
                     Ok(v) => {
                         if v["kind"] == json!("tickets") && !gone() {
                             let needs = app2.needs(&who2.login, &f2);
@@ -1660,6 +1675,9 @@ fn live(app: &Arc<App>, who: &Who, f: &str) -> R {
             };
             if gone() {
                 let _ = tx.send(signed_out()).await;
+                break;
+            }
+            if !reader() {
                 break;
             }
             if tx.send(out).await.is_err() {
