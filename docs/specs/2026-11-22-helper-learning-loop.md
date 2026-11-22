@@ -49,6 +49,11 @@ thing missing: a record of what the helper offered and what came of it.
   a small factory put plainly, on 2026-11-22: "counts are allowed,
   unless you see a reason not to". The session saw none, given the
   limits under "Counts in a small factory", which stay.
+- A person's own sentence may be sent to the maintainers with a "This
+  was wrong" mark. Asked on 2026-11-22: "yes". The limits in step 2b
+  stay: the person sees the sentence as it will be sent, masked, with
+  the line that says who reads it and for how long, and it goes only on
+  their press.
 
 Everything else here is proposed.
 
@@ -191,9 +196,9 @@ sends no words. If the person wants to say why, a second step shows what
 would be sent (their own sentence, masked), with the line "Sent to the
 people who maintain this installation. Kept 90 days." and sends it on a
 press. This is the person's own sentence and not a generic statement,
-so it needs a decision of its own under rule 3 and is not covered by
-the owner's answer on shared statements. Until that decision, the mark
-sends no words.
+so it has a decision of its own (the owner's, above). It is removed
+after 90 days, and at once when the person removes the chat it came
+from.
 
 **c. From what happened next.** When a learning was served into a turn
 and the person pressed the recommended act, the "followed by" outcome is
@@ -298,6 +303,10 @@ would be an eighth place for chat decisions.
 
 ## Asks of other repositories
 
+Filed on 2026-11-22: tehas-yokoten#21 (a learning shared by a person),
+tehas-industry#1575 (the routes for learnings) and tehas-industry#1574
+(base rates and how a ticket's next run ended).
+
 - **tehas-yokoten:** a learning proposed for a repository without a
   ticket number (specified there, not built), for what the wizard
   learns; its rule 4 reworded after the owner's answer above, so that a
@@ -359,8 +368,7 @@ recommendations are decisions. Each stays the owner's to overrule.
    acted on, declined) is used as a measure, as it is. Scrubbing the
    notes into learnings is industry's question.
 
-One decision is still owed under rule 3: the one for a person's own
-sentence sent with "This was wrong". Until it is made, the mark sends no
-words. Counts are decided (above); the decision's text goes into
-`docs/decisions.md` and rule 3 of `AGENTS.md` with the step that builds
+Nothing is owed by the owner now. Counts and the sentence sent with a
+wrong mark are both decided (above); the decisions' text goes into
+`docs/decisions.md` and rule 3 of `AGENTS.md` with the steps that build
 them.

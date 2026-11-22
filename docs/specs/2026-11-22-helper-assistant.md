@@ -580,7 +580,8 @@ Each is proposed there as an issue of its own (rule 2).
   (tehas-app/tehas#2782, filed). The stop's kind, evidence line and
   repeat count readable by a program, if not already in `tehas history`
   and `tehas status`.
-- **tehas-industry:**
+- **tehas-industry** (filed on 2026-11-22 as tehas-industry#1573, the
+  facts and `stop_kind`; #1574, base rates; #1575, the learnings):
   - the facts of section 4's table, the attempts and the waiting
     question in the ticket's view on `/obeya/f/<f>/ticket/<n>`, each
     absent when industry cannot tell;
