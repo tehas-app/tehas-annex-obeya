@@ -378,9 +378,9 @@ fn ticket_json(t: &Ticket) -> Value {
 }
 
 /// Runs one tool call. Never fails: a problem is the result.
-pub async fn run(ctx: &Ctx<'_>, left: &mut Left, name: &str, args: &Value) -> Value {
+pub async fn run(ctx: &Ctx<'_>, left: &mut Left, name: &Name, args: &Value) -> Value {
     let kind = this_chat(ctx).map_or(ChatKind::Wizard, |c| c.kind);
-    let tool = match Tool::parse(name) {
+    let tool = match *name {
         Name::Tool(t) if !fits(kind, t) => return refused("that tool is not for this chat"),
         Name::Tool(t) => t,
         Name::Unknown(_) => return refused("there is no such tool"),

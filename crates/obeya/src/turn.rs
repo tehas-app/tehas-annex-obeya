@@ -414,7 +414,7 @@ pub async fn run(app: Arc<App>, login: String, factory: String, cid: String, mod
             let result = if i >= TOOLS_PER_ROUND {
                 json!({"error": "three tools a round are enough"})
             } else {
-                tools::run(&ctx, &mut left, &c.name, &c.args).await
+                tools::run(&ctx, &mut left, &tools::Tool::parse(&c.name), &c.args).await
             };
             let content = fit(&result, RESULT_BYTES)
                 .unwrap_or_else(|| json!({"error": "the result was too long"}));
