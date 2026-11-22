@@ -8,11 +8,14 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::convert::Infallible;
 use std::path::Path;
+use std::pin::Pin;
 use std::sync::{Arc, Mutex};
+use std::task::{Context, Poll};
+use std::time::Duration;
 
 use bytes::Bytes;
-use http_body_util::{BodyExt as _, Full};
-use hyper::body::Incoming;
+use http_body_util::{BodyExt as _, Either, Full};
+use hyper::body::{Frame, Incoming};
 use hyper::server::conn::http1;
 use hyper::service::service_fn;
 use hyper::{Method, Request, Response};
@@ -451,11 +454,33 @@ struct Asked {
 type Heard = Arc<Mutex<Vec<Asked>>>;
 
 /// What the stand-in answers: each route its sample, or one answer to
-/// every call.
+/// every call, or one stream that sends its start and then stays open, or
+/// nothing at all.
 #[derive(Clone)]
 enum Plays {
     Samples,
     One { status: u16, body: Bytes, sse: bool },
+    Open { start: Bytes },
+    Never,
+}
+
+/// A body that sends `start` and then stays open: an industry that stops
+/// writing without closing the stream.
+struct Open(Option<Bytes>);
+
+impl hyper::body::Body for Open {
+    type Data = Bytes;
+    type Error = Infallible;
+
+    fn poll_frame(
+        mut self: Pin<&mut Self>,
+        _cx: &mut Context<'_>,
+    ) -> Poll<Option<Result<Frame<Bytes>, Infallible>>> {
+        match self.0.take() {
+            Some(b) => Poll::Ready(Some(Ok(Frame::data(b)))),
+            None => Poll::Pending,
+        }
+    }
 }
 
 /// The sample that answers `method path`, as industry's routes would.
@@ -501,7 +526,7 @@ async fn answer(
     req: Request<Incoming>,
     heard: Heard,
     plays: Plays,
-) -> Result<Response<Full<Bytes>>, Infallible> {
+) -> Result<Response<Either<Full<Bytes>, Open>>, Infallible> {
     let method = req.method().clone();
     let path = req
         .uri()
@@ -533,6 +558,13 @@ async fn answer(
         body,
     });
     let r = match plays {
+        Plays::Never => std::future::pending().await,
+        Plays::Open { start } => {
+            return Ok(Response::builder()
+                .header("content-type", "text/event-stream")
+                .body(Either::Right(Open(Some(start))))
+                .unwrap());
+        }
         Plays::One { status, body, sse } => Response::builder()
             .status(status)
             .header(
@@ -560,7 +592,7 @@ async fn answer(
             ))),
         },
     };
-    Ok(r.unwrap())
+    Ok(r.unwrap().map(Either::Left))
 }
 
 /// The stand-in industry: a server answering with the samples. Its address.
@@ -2139,18 +2171,44 @@ async fn industrys_limits_hold_at_the_named_methods() {
     let big = format!(r#"{{"login": "{}"}}"#, "a".repeat(4 << 20));
     let (i, _) = answering(200, big.as_bytes(), false).await;
     assert_eq!(i.me("s").await, Err(Fail::Down(Down::Unreachable)));
-    let stream = format!(
+    // The stream stays open after the long event, so only the limit ends
+    // it: without one, the second `recv` would wait.
+    let start = format!(
         "event: tickets\ndata: {{}}\n\nevent: queue\ndata: {}",
         "x".repeat(300 << 10)
     );
-    let (i, _) = answering(200, stream.as_bytes(), true).await;
+    let base = serve(
+        Arc::default(),
+        Plays::Open {
+            start: Bytes::from(start),
+        },
+    )
+    .await;
+    let i = HttpIndustry::new(&base, LANDING, Secret::new(KEY)).unwrap();
     let mut rx = i.hints(ON).await.unwrap();
     assert_eq!(rx.recv().await, Some(HintKind::Tickets));
-    assert_eq!(
-        rx.recv().await,
-        None,
-        "the stream ends at an event too long"
+    let end = tokio::time::timeout(Duration::from_secs(10), rx.recv()).await;
+    assert_eq!(end, Ok(None), "the stream ends at an event too long");
+}
+
+/// An industry that takes the call and never answers is out of reach
+/// after 60 seconds, for a named method and for the stream.
+#[tokio::test(start_paused = true)]
+async fn an_industry_that_never_answers_is_out_of_reach_in_a_minute() {
+    let limit = Duration::from_secs(60);
+    let base = serve(Arc::default(), Plays::Never).await;
+    let i = HttpIndustry::new(&base, LANDING, Secret::new(KEY)).unwrap();
+    let from = tokio::time::Instant::now();
+    let me = tokio::time::timeout(limit + Duration::from_secs(1), i.me("s")).await;
+    assert_eq!(me, Ok(Err(Fail::Down(Down::Unreachable))));
+    assert!(from.elapsed() >= limit, "{:?}", from.elapsed());
+    let from = tokio::time::Instant::now();
+    let hints = tokio::time::timeout(limit + Duration::from_secs(1), i.hints(ON)).await;
+    assert!(
+        matches!(hints, Ok(Err(Down::Unreachable))),
+        "the stream is out of reach"
     );
+    assert!(from.elapsed() >= limit, "{:?}", from.elapsed());
 }
 
 /// An industry that answers after `wait`, with the plugin skills.
