@@ -599,12 +599,22 @@ async fn a_shaped_turn_asks_as_before() {
 
 #[test]
 fn every_tool_is_written_as_before() {
-    let mut sets = vec![json!(tools::schemas()).to_string()];
+    let mut sets = vec![sent(tools::schemas())];
     for kind in [ChatKind::Wizard, ChatKind::Ticket, ChatKind::Epic] {
-        sets.push(json!(tools::schemas_for(kind)).to_string());
-        sets.push(json!(tools::last_schemas(kind)).to_string());
+        sets.push(sent(tools::schemas_for(kind)));
+        sets.push(sent(tools::last_schemas(kind)));
     }
     holds("tools.jsonl", &sets);
+}
+
+/// A tool set as the gateway is sent it: the `tools` of a request that
+/// asks nothing else, cut from its bytes. record.sh writes v0.6.3's own
+/// in its place, the set as JSON.
+fn sent(tools: Vec<obeya::model::ToolSpec>) -> String {
+    let g = Gateway::new("http://127.0.0.1:1/", POOL, Secret::new(GATEWAY_KEY), MODEL).unwrap();
+    let body = String::from_utf8(g.request(&[], &tools)).unwrap();
+    let (_, set) = body.split_once(",\"tools\":").unwrap();
+    set.strip_suffix('}').unwrap().to_owned()
 }
 
 // ------------------------------------------- the gateway's own contract

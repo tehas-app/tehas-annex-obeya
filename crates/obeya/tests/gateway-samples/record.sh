@@ -6,8 +6,10 @@
 # The commit is unpacked into <directory>/obeya. tests/it/gateway_samples.rs
 # is put in from the checked-out branch with what that commit needs: the
 # chat's kind as a word ("wizard", "ticket", "epic") where the branch has
-# ChatKind, and common::signed_in_industry, the fake industry's start that
-# came later, written out. The samples land in <directory>/samples.
+# ChatKind, a tool set written as JSON where the branch writes the port's
+# ToolSpec through the gateway, and common::signed_in_industry, the fake
+# industry's start that came later, written out. The samples land in
+# <directory>/samples.
 #
 # The samples are the oracle, so a difference is reported and not copied
 # in. The build goes to a directory of its own under CARGO_TARGET_DIR, or
@@ -32,6 +34,14 @@ sed -e 's/use obeya::store::{ChatKind, Stores};/use obeya::store::Stores;/' \
     -e 's/\[ChatKind::Wizard, ChatKind::Ticket, ChatKind::Epic\]/["wizard", "ticket", "epic"]/' \
     "$repo/crates/obeya/tests/it/gateway_samples.rs" >"$it/gateway_samples.rs"
 ! grep -n 'ChatKind' "$it/gateway_samples.rs" || { echo "ChatKind is still named" >&2; exit 1; }
+# The tool sets as v0.6.3 hands them out, JSON, in place of the port's.
+awk '/^\/\/\/ A tool set as the gateway is sent it/ { skip = 1;
+         print "fn sent(tools: Vec<Value>) -> String {\n    json!(tools).to_string()\n}"; next }
+     skip && /^}$/ { skip = 0; next }
+     !skip' "$it/gateway_samples.rs" >"$it/gateway_samples.rs.new"
+mv "$it/gateway_samples.rs.new" "$it/gateway_samples.rs"
+grep -q '^fn sent(tools: Vec<Value>) -> String {$' "$it/gateway_samples.rs"
+! grep -n 'ToolSpec' "$it/gateway_samples.rs" || { echo "ToolSpec is still named" >&2; exit 1; }
 sed -i 's/^mod frozen;$/mod frozen;\nmod gateway_samples;/' "$it/main.rs"
 grep -qx 'mod gateway_samples;' "$it/main.rs"
 # The branch's own, unchanged: it sets only what v0.6.3's World set.
