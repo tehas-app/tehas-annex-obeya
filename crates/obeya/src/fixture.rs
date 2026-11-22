@@ -18,6 +18,7 @@ use crate::decide;
 use crate::industry::{Answer as Reply, Down, Hint, Industry};
 use crate::model::{Answer, Args, Failure, Message, Model, ToolCall, ToolSpec};
 use crate::store::{Action, ChatKind, Choice, Choices, Draft, Filed, LineData, Speaker};
+use crate::tools::Tool;
 use crate::turn;
 use crate::web::App;
 
@@ -2443,12 +2444,17 @@ fn first_draft(text: &str) -> Option<(&'static str, String, Vec<String>)> {
     Some((kind, head.trim().trim_end_matches('.').to_owned(), parts))
 }
 
-fn call(name: &str, args: Value) -> ToolCall {
+/// A call of `tool`, with an id the fixture knows again in its result.
+fn call(tool: Tool, args: Value) -> ToolCall {
     ToolCall {
-        id: format!("fx-{name}"),
-        name: name.to_owned(),
+        id: call_id(tool),
+        name: tool.name().to_owned(),
         args: Args::parse(&args.to_string()),
     }
+}
+
+fn call_id(tool: Tool) -> String {
+    format!("fx-{}", tool.name())
 }
 
 impl FixtureModel {
@@ -2482,18 +2488,18 @@ impl FixtureModel {
             // factory acts on it at its next look (D16).
             if let Some(say) = results
                 .iter()
-                .find(|(id, v)| id == "fx-propose_press" && v["error"].is_string())
+                .find(|(id, v)| *id == call_id(Tool::ProposePress) && v["error"].is_string())
                 .and_then(|(_, v)| v["say"].as_str())
             {
                 return done(say.to_owned(), vec![]);
             }
             let refused = results.iter().find_map(|(id, v)| {
-                (matches!(
-                    id.as_str(),
-                    "fx-propose_text" | "fx-propose_change" | "fx-read_progress"
-                ) || shaped && id == "fx-propose_press")
-                    .then(|| v["error"].as_str().map(str::to_owned))
-                    .flatten()
+                ([Tool::ProposeText, Tool::ProposeChange, Tool::ReadProgress]
+                    .into_iter()
+                    .any(|t| *id == call_id(t))
+                    || shaped && *id == call_id(Tool::ProposePress))
+                .then(|| v["error"].as_str().map(str::to_owned))
+                .flatten()
             });
             if let Some(why) = refused {
                 return done(why, vec![]);
@@ -2628,10 +2634,10 @@ impl FixtureModel {
                 if decide::asks(u) {
                     return done(
                         String::new(),
-                        vec![call("read_progress", json!({"number": n}))],
+                        vec![call(Tool::ReadProgress, json!({"number": n}))],
                     );
                 }
-                return done(String::new(), vec![call("keep_for_later", json!({}))]);
+                return done(String::new(), vec![call(Tool::KeepForLater, json!({}))]);
             }
             // The blueprint sample's rules (D16), as the prototype's, while
             // the session is open: put into the ticket, the drafted blueprint
@@ -2651,7 +2657,7 @@ impl FixtureModel {
                             decide::UPDATE_ISSUE
                         ),
                         vec![call(
-                            "propose_press",
+                            Tool::ProposePress,
                             json!({"number": n, "kind": "answer", "choice": decide::UPDATE_ISSUE}),
                         )],
                     );
@@ -2663,7 +2669,7 @@ impl FixtureModel {
                             decide::END_SESSION
                         ),
                         vec![call(
-                            "propose_press",
+                            Tool::ProposePress,
                             json!({"number": n, "kind": "answer", "choice": decide::END_SESSION}),
                         )],
                     );
@@ -2675,9 +2681,9 @@ impl FixtureModel {
                     return done(
                         String::new(),
                         vec![
-                            call("propose_text", json!({"number": n, "point": point})),
+                            call(Tool::ProposeText, json!({"number": n, "point": point})),
                             call(
-                                "propose_press",
+                                Tool::ProposePress,
                                 json!({"number": n, "kind": "reply", "words": u.trim()}),
                             ),
                         ],
@@ -2690,14 +2696,14 @@ impl FixtureModel {
                 return done(
                     String::new(),
                     vec![call(
-                        "propose_press",
+                        Tool::ProposePress,
                         json!({"number": n, "kind": "hold", "reason": why}),
                     )],
                 );
             }
             if let Some(ask) = change_asked(u) {
                 if system.contains(turn::FROZEN_WHILE) {
-                    return done(String::new(), vec![call("keep_for_later", json!({}))]);
+                    return done(String::new(), vec![call(Tool::KeepForLater, json!({}))]);
                 }
                 let text = brief_text(system);
                 let body = if text.contains(DONE_LINE) {
@@ -2710,7 +2716,10 @@ impl FixtureModel {
                         "This changes #{n}'s text as shown. Press {} to make the change; nothing is written before.",
                         decide::CHANGE_TICKET
                     ),
-                    vec![call("propose_change", json!({"number": n, "body": body}))],
+                    vec![call(
+                        Tool::ProposeChange,
+                        json!({"number": n, "body": body}),
+                    )],
                 );
             }
         }
@@ -2734,7 +2743,10 @@ impl FixtureModel {
                     decide::AGREED,
                     decide::ENDS_GO_AHEAD
                 ),
-                vec![call("propose_text", json!({"number": n, "point": point}))],
+                vec![call(
+                    Tool::ProposeText,
+                    json!({"number": n, "point": point}),
+                )],
             );
         }
         if ticket_chat
@@ -2759,7 +2771,10 @@ impl FixtureModel {
                 return done(
                     "Is this an idea for something new or better, or is something not working?"
                         .to_owned(),
-                    vec![call("offer_choices", json!({"choices": [idea, problem]}))],
+                    vec![call(
+                        Tool::OfferChoices,
+                        json!({"choices": [idea, problem]}),
+                    )],
                 );
             }
             "No, just asking" => {
@@ -2784,7 +2799,7 @@ impl FixtureModel {
                 "This looks related to **Rate limits on the ticket API** (#415). Add it there?"
                     .to_owned(),
                 vec![call(
-                    "offer_choices",
+                    Tool::OfferChoices,
                     json!({"choices": ["Yes, add it to #415", "No, something new"]}),
                 )],
             );
@@ -2827,7 +2842,7 @@ impl FixtureModel {
             if let Some(e) = epic {
                 args["epic"] = json!(e);
             }
-            return done(text, vec![call("draft_ticket", args)]);
+            return done(text, vec![call(Tool::DraftTicket, args)]);
         }
         if prev.is_empty()
             && let Some((kind, title, parts)) = first_draft(u)
@@ -2849,12 +2864,12 @@ impl FixtureModel {
                 "body": format!("What: {}.\n\n{DRAFT_DONE}", u.trim_end_matches('.')),
                 "subs": subs_json(&parts),
             });
-            return done(text, vec![call("draft_ticket", args)]);
+            return done(text, vec![call(Tool::DraftTicket, args)]);
         }
         done(
             "Write it up as a ticket?".to_owned(),
             vec![call(
-                "offer_choices",
+                Tool::OfferChoices,
                 json!({"choices": ["Yes, please", "No, just asking"]}),
             )],
         )
@@ -2893,24 +2908,27 @@ impl FixtureModel {
                     parts.len(),
                     left.join("\n")
                 ),
-                vec![call("propose_press", json!({"number": n, "kind": "top"}))],
+                vec![call(
+                    Tool::ProposePress,
+                    json!({"number": n, "kind": "top"}),
+                )],
             );
         }
         match n {
             418 => done(
                 "Rate limits need one decision: should a limit apply to **each account** or to **each internet address**?\n\nPer account is fairer when many people share one network. Per address also limits anyone not signed in.".to_owned(),
                 vec![
-                    call("propose_press", json!({"number": 418, "kind": "answer", "choice": "Per account"})),
-                    call("propose_press", json!({"number": 418, "kind": "answer", "choice": "Per internet address"})),
+                    call(Tool::ProposePress, json!({"number": 418, "kind": "answer", "choice": "Per account"})),
+                    call(Tool::ProposePress, json!({"number": 418, "kind": "answer", "choice": "Per internet address"})),
                 ],
             ),
             431 => done(
                 "#431 paused because an automatic check ran longer than allowed. The change itself passed review; nothing is broken.\n\nTrying again is the usual fix.".to_owned(),
-                vec![call("propose_press", json!({"number": 431, "kind": "retry"}))],
+                vec![call(Tool::ProposePress, json!({"number": 431, "kind": "retry"}))],
             ),
             425 => done(
                 "#425 removes an old version of the ticket wizard that is no longer used. It starts once approved.".to_owned(),
-                vec![call("propose_press", json!({"number": 425, "kind": "start"}))],
+                vec![call(Tool::ProposePress, json!({"number": 425, "kind": "start"}))],
             ),
             _ => {
                 let kind = kind_of(&w.state_of(n).unwrap_or_default());
