@@ -11,7 +11,7 @@ use std::collections::BTreeSet;
 use serde_json::{Value, json};
 
 use crate::decide::{self, Stage, Ticket};
-use crate::model::{Fields, Param, ToolSpec};
+use crate::model::{Args, Fields, Param, ToolSpec};
 use crate::store::{
     Act, Action, Adds, ChatKind, Draft, Edit, EditState, Pin, Queued, Shaped, Speaker, Sub,
 };
@@ -378,9 +378,9 @@ fn ticket_json(t: &Ticket) -> Value {
 }
 
 /// Runs one tool call. Never fails: a problem is the result.
-pub async fn run(ctx: &Ctx<'_>, left: &mut Left, name: &str, args: &Value) -> Value {
+pub async fn run(ctx: &Ctx<'_>, left: &mut Left, name: &Name, args: &Args) -> Value {
     let kind = this_chat(ctx).map_or(ChatKind::Wizard, |c| c.kind);
-    let tool = match Tool::parse(name) {
+    let tool = match *name {
         Name::Tool(t) if !fits(kind, t) => return refused("that tool is not for this chat"),
         Name::Tool(t) => t,
         Name::Unknown(_) => return refused("there is no such tool"),
@@ -410,11 +410,9 @@ pub async fn run(ctx: &Ctx<'_>, left: &mut Left, name: &str, args: &Value) -> Va
         }
         Tool::DraftTicket => draft_ticket(ctx, left, args),
         Tool::OfferChoices => {
-            let list: Vec<String> = args["choices"]
-                .as_array()
+            let list: Vec<String> = args
+                .texts("choices")
                 .into_iter()
-                .flatten()
-                .filter_map(Value::as_str)
                 .map(|c| c.trim().to_owned())
                 .filter(|c| !c.is_empty())
                 .collect();
@@ -428,7 +426,7 @@ pub async fn run(ctx: &Ctx<'_>, left: &mut Left, name: &str, args: &Value) -> Va
             json!({"offered": true})
         }
         Tool::PointToChat => {
-            let cid = args["cid"].as_str().unwrap_or("");
+            let cid = args.text("cid").unwrap_or("");
             match own_chat(ctx, cid) {
                 Some(title) if cid != ctx.cid => {
                     left.offers.push(Offer {
@@ -473,11 +471,11 @@ fn own_chat(ctx: &Ctx<'_>, cid: &str) -> Option<String> {
     Some(c.title.unwrap_or_else(|| "a new chat".to_owned()))
 }
 
-fn number(args: &Value) -> Option<u64> {
-    args["number"].as_u64().filter(|n| *n > 0)
+fn number(args: &Args) -> Option<u64> {
+    args.number("number").filter(|n| *n > 0)
 }
 
-async fn read_ticket(ctx: &Ctx<'_>, args: &Value) -> Value {
+async fn read_ticket(ctx: &Ctx<'_>, args: &Args) -> Value {
     let Some(n) = number(args) else {
         return refused("give a ticket number");
     };
@@ -526,10 +524,10 @@ async fn read_ticket(ctx: &Ctx<'_>, args: &Value) -> Value {
     }
 }
 
-fn list_tickets(ctx: &Ctx<'_>, args: &Value) -> Value {
-    let words = args["words"].as_str().unwrap_or("").to_lowercase();
-    let stage = args["stage"].as_str().and_then(Stage::parse);
-    let release = args["release"].as_str();
+fn list_tickets(ctx: &Ctx<'_>, args: &Args) -> Value {
+    let words = args.text("words").unwrap_or("").to_lowercase();
+    let stage = args.text("stage").and_then(Stage::parse);
+    let release = args.text("release");
     let list: Vec<Value> = ctx
         .app
         .tickets_of(ctx.factory)
@@ -543,8 +541,8 @@ fn list_tickets(ctx: &Ctx<'_>, args: &Value) -> Value {
     read(json!({"tickets": list}))
 }
 
-fn search_memory(ctx: &Ctx<'_>, args: &Value) -> Value {
-    let words = args["words"].as_str().unwrap_or("");
+fn search_memory(ctx: &Ctx<'_>, args: &Args) -> Value {
+    let words = args.text("words").unwrap_or("");
     if words.trim().is_empty() {
         return refused("give some words");
     }
@@ -556,8 +554,8 @@ fn search_memory(ctx: &Ctx<'_>, args: &Value) -> Value {
     read(json!({"found": list}))
 }
 
-fn read_chat(ctx: &Ctx<'_>, args: &Value) -> Value {
-    let cid = args["cid"].as_str().unwrap_or("");
+fn read_chat(ctx: &Ctx<'_>, args: &Args) -> Value {
+    let cid = args.text("cid").unwrap_or("");
     let Ok(p) = ctx.app.stores.person(ctx.login) else {
         return refused(NOT_SHARED);
     };
@@ -623,14 +621,14 @@ fn person_said(ctx: &Ctx<'_>) -> Vec<String> {
         .collect()
 }
 
-async fn propose_press(ctx: &Ctx<'_>, left: &mut Left, args: &Value) -> Value {
+async fn propose_press(ctx: &Ctx<'_>, left: &mut Left, args: &Args) -> Value {
     if left.offers.len() >= PROPOSALS_MAX {
         return refused("three proposals are enough for one answer");
     }
     let Some(n) = number(args) else {
         return refused("give a ticket number");
     };
-    let kind = args["kind"].as_str().unwrap_or("");
+    let kind = args.text("kind").unwrap_or("");
     if !decide::PRESS_KINDS.contains(&kind) {
         return refused("that is not a press");
     }
@@ -655,16 +653,13 @@ async fn propose_press(ctx: &Ctx<'_>, left: &mut Left, args: &Value) -> Value {
     }
     let mut action = Act::of(kind);
     if kind == "hold" {
-        let reason = args["reason"].as_str().unwrap_or("").trim();
+        let reason = args.text("reason").unwrap_or("").trim();
         if reason.is_empty() || reason.chars().count() > 300 {
             return refused("a hold needs a reason of one line");
         }
         action.reason = Some(reason.to_owned());
     }
-    let choice = args["choice"]
-        .as_str()
-        .map(str::trim)
-        .filter(|c| !c.is_empty());
+    let choice = args.text("choice").map(str::trim).filter(|c| !c.is_empty());
     if kind == "answer" {
         let Some(c) = choice else {
             return refused("an answer needs one of the question's choices");
@@ -673,7 +668,7 @@ async fn propose_press(ctx: &Ctx<'_>, left: &mut Left, args: &Value) -> Value {
     }
     // A reply sends the person's own words to the planner, quoted from what
     // they wrote here, never the helper's.
-    let words = args["words"].as_str().and_then(decide::reply_of);
+    let words = args.text("words").and_then(decide::reply_of);
     if kind == "reply" {
         let Some(w) = &words else {
             return refused("a reply to the planner needs the person's own words");
@@ -755,14 +750,14 @@ async fn propose_press(ctx: &Ctx<'_>, left: &mut Left, args: &Value) -> Value {
     json!({"proposed": true, "enabled": enabled})
 }
 
-fn propose_move(ctx: &Ctx<'_>, left: &mut Left, args: &Value) -> Value {
+fn propose_move(ctx: &Ctx<'_>, left: &mut Left, args: &Args) -> Value {
     if left.offers.len() >= PROPOSALS_MAX {
         return refused("three proposals are enough for one answer");
     }
     let Some(n) = number(args) else {
         return refused("give a ticket number");
     };
-    let to = args["to"].as_str().unwrap_or("");
+    let to = args.text("to").unwrap_or("");
     if !matches!(to, "current" | "next" | "backlog") {
         return refused("a release is current, next or backlog");
     }
@@ -804,7 +799,7 @@ fn propose_move(ctx: &Ctx<'_>, left: &mut Left, args: &Value) -> Value {
 
 /// A point for the ticket's text, offered as a press. The chat's own
 /// ticket only, or a part of the chat's epic, and never a frozen one.
-fn propose_text(ctx: &Ctx<'_>, left: &mut Left, args: &Value) -> Value {
+fn propose_text(ctx: &Ctx<'_>, left: &mut Left, args: &Args) -> Value {
     if left.offers.len() >= PROPOSALS_MAX {
         return refused("three proposals are enough for one answer");
     }
@@ -828,7 +823,7 @@ fn propose_text(ctx: &Ctx<'_>, left: &mut Left, args: &Value) -> Value {
         return json!({"error": decide::session_text(n),
                       "next": "when the person asked to answer the planner, offer their own words with propose_press, kind reply"});
     }
-    let Some(point) = args["point"].as_str().and_then(decide::point_of) else {
+    let Some(point) = args.text("point").and_then(decide::point_of) else {
         return refused("give the point as one or two plain sentences of at most 500 characters");
     };
     left.offers.push(Offer {
@@ -851,7 +846,7 @@ fn propose_text(ctx: &Ctx<'_>, left: &mut Left, args: &Value) -> Value {
 /// The ticket's whole text with a change, offered as a press and shown as
 /// a change first. This chat's ticket, or a ticket of its epic, which the
 /// person may change, and never a frozen one: its request is kept instead.
-async fn propose_change(ctx: &Ctx<'_>, left: &mut Left, args: &Value) -> Value {
+async fn propose_change(ctx: &Ctx<'_>, left: &mut Left, args: &Args) -> Value {
     if left.offers.len() >= PROPOSALS_MAX {
         return refused("three proposals are enough for one answer");
     }
@@ -899,8 +894,8 @@ async fn propose_change(ctx: &Ctx<'_>, left: &mut Left, args: &Value) -> Value {
     let edit = match decide::edit_of(
         &view.title,
         &view.text,
-        args["title"].as_str(),
-        args["body"].as_str().unwrap_or(""),
+        args.text("title"),
+        args.text("body").unwrap_or(""),
     ) {
         Ok(e) => e,
         Err(why) => return refused(why),
@@ -926,7 +921,7 @@ async fn propose_change(ctx: &Ctx<'_>, left: &mut Left, args: &Value) -> Value {
 
 /// Where the work on a ticket being blueprinted or built stands, with the
 /// estimate (D6): read from its view, and the factory's finished tickets.
-async fn read_progress(ctx: &Ctx<'_>, args: &Value) -> Value {
+async fn read_progress(ctx: &Ctx<'_>, args: &Args) -> Value {
     let Some(n) = number(args) else {
         return refused("give a ticket number");
     };
@@ -1028,24 +1023,24 @@ fn keep_for_later(ctx: &Ctx<'_>) -> Value {
     json!({"kept": true, "say": decide::kept_said(t.n, &t.kind)})
 }
 
-fn draft_ticket(ctx: &Ctx<'_>, left: &mut Left, args: &Value) -> Value {
-    let kind = args["kind"].as_str().unwrap_or("");
+fn draft_ticket(ctx: &Ctx<'_>, left: &mut Left, args: &Args) -> Value {
+    let kind = args.text("kind").unwrap_or("");
     if !matches!(kind, "idea" | "problem") {
         return refused("a draft is an idea or a problem");
     }
-    let title = args["title"].as_str().unwrap_or("").trim();
-    let body = args["body"].as_str().unwrap_or("").trim();
+    let title = args.text("title").unwrap_or("").trim();
+    let body = args.text("body").unwrap_or("").trim();
     if title.is_empty() || title.chars().count() > 256 || title.contains('\n') {
         return refused("give a title of one line, at most 256 characters");
     }
     if body.chars().count() > 20_000 {
         return refused("the body is too long");
     }
-    let given: &[Value] = args["subs"].as_array().map_or(&[], Vec::as_slice);
+    let given = args.items("subs");
     let mut parts = Vec::new();
-    for s in given {
-        let t = s["title"].as_str().unwrap_or("").trim();
-        let b = s["body"].as_str().unwrap_or("").trim();
+    for s in &given {
+        let t = s.text("title").unwrap_or("").trim();
+        let b = s.text("body").unwrap_or("").trim();
         if t.is_empty() || t.chars().count() > 256 || t.contains('\n') {
             return refused("give each sub-ticket a title of one line, at most 256 characters");
         }
@@ -1066,7 +1061,7 @@ fn draft_ticket(ctx: &Ctx<'_>, left: &mut Left, args: &Value) -> Value {
             on: true,
         })
         .collect();
-    let epic = args["epic"].as_u64().filter(|e| {
+    let epic = args.number("epic").filter(|e| {
         ctx.app
             .ticket(ctx.factory, *e)
             .is_some_and(|t| t.is_epic || !t.parts.is_empty())
