@@ -14,7 +14,8 @@ use tokio::sync::mpsc;
 
 use super::chat;
 use super::{App, Out, Who, error, json_reply, ok, sign_in};
-use crate::answers::{self, AskWaits, Ticket};
+use crate::answers::{self, Answered, AskWaits, Board, ReleasesAnswer, Ticket};
+use crate::asks::{ApplyAsk, AsCame, MoveAsk, Place, ReleaseKind, Slot};
 use crate::decide;
 use crate::industry::{self, Down, Fail, On, Why};
 use crate::live::ChannelBody;
@@ -216,20 +217,28 @@ async fn factory(
             Ok(c) => ok(&json!({"tickets": c.list, "generatedAt": c.generated})),
             Err(d) => app.down(who, d),
         },
-        (&Method::GET, ["releases"]) => pass(app, who, f, Method::GET, "releases", None).await,
+        (&Method::GET, ["releases"]) => match app.industry.releases(on(who, f)).await {
+            Ok(Board::Read(mut a)) => {
+                a.doc.plain_presses();
+                releases_reply(app, who, Ok(a))
+            }
+            // A factory that plans no releases, its milestones kept by hand or
+            // none at all: the page reads it as an empty plan, not as a
+            // factory it cannot reach.
+            Ok(Board::NotPlanned) => json_reply(
+                StatusCode::NOT_FOUND,
+                &json!({"error": industry::read::NO_RELEASES, "planned": false}),
+            ),
+            Err(e) => releases_reply::<ReleasesAnswer>(app, who, Err(e)),
+        },
         (&Method::POST, ["releases", "plan"]) => {
-            pass(app, who, f, Method::POST, "releases/plan", Some(json!({}))).await
+            releases_reply(app, who, app.industry.plan(on(who, f)).await)
         }
         (&Method::POST, ["releases", "apply"]) => {
-            let r = pass(
-                app,
-                who,
-                f,
-                Method::POST,
-                "releases/apply",
-                Some(json!({"basis": body["basis"]})),
-            )
-            .await;
+            let ask = ApplyAsk {
+                basis: AsCame::of(&body["basis"]),
+            };
+            let r = releases_reply(app, who, app.industry.apply(on(who, f), &ask).await);
             if r.status() == StatusCode::OK {
                 app.hub.to_factory(f, json!({"kind": "releases"}));
             }
@@ -238,19 +247,15 @@ async fn factory(
         // The two presses of a release (D10), as the person: neither merges
         // on its own.
         (&Method::POST, ["releases", step @ ("prepare" | "release")]) => {
-            let kind = body["kind"].as_str().unwrap_or("");
-            if !matches!(kind, "minor" | "patch") {
+            let Some(kind) = body["kind"].as_str().and_then(ReleaseKind::of) else {
                 return bad("A release press names a minor or a patch.");
-            }
-            let r = pass(
-                app,
-                who,
-                f,
-                Method::POST,
-                &format!("releases/{step}"),
-                Some(json!({"kind": kind})),
-            )
-            .await;
+            };
+            let pressed = if *step == "prepare" {
+                app.industry.prepare(on(who, f), kind).await
+            } else {
+                app.industry.release(on(who, f), kind).await
+            };
+            let r = releases_reply(app, who, pressed);
             // A refused release may still have changed the releases: an
             // automatic bump whose release gained a ticket is closed (D13).
             if r.status() == StatusCode::OK
@@ -261,23 +266,23 @@ async fn factory(
             r
         }
         (&Method::POST, ["releases", "move"]) => {
-            let to = body["to"].as_str().unwrap_or("");
-            if !matches!(to, "current" | "next" | "backlog") || !body["pin"].is_object() {
+            let to = body["to"].as_str().and_then(Slot::of);
+            let Some(to) = to.filter(|_| body["pin"].is_object()) else {
                 return bad("A move names a ticket or an epic and a release.");
-            }
+            };
             // Frozen work is the person's to move too (D5): industry keeps
             // its work going wherever it is put.
-            let mut ask = json!({"pin": body["pin"], "to": to});
-            // No place given is the end of the release, as industry takes it.
-            if let Some(at) = body["at"].as_u64() {
-                ask["at"] = json!(at);
-            }
-            // The board the drag was made on, so a move that lands after
-            // someone else's is refused rather than made elsewhere.
-            if let Some(b) = body["basis"].as_str() {
-                ask["basis"] = json!(b);
-            }
-            let r = pass(app, who, f, Method::POST, "releases/move", Some(ask)).await;
+            let ask = MoveAsk {
+                pin: AsCame::of(&body["pin"]),
+                to: Place::Slot(to),
+                // No place given is the end of the release, as industry
+                // takes it.
+                at: body["at"].as_u64(),
+                // The board the drag was made on, so a move that lands after
+                // someone else's is refused rather than made elsewhere.
+                basis: body["basis"].as_str().map(str::to_owned),
+            };
+            let r = releases_reply(app, who, app.industry.move_unit(on(who, f), &ask).await);
             if r.status() == StatusCode::OK {
                 app.hub.to_factory(f, json!({"kind": "releases"}));
             }
@@ -365,89 +370,37 @@ async fn factory(
     }
 }
 
-/// Industry's sentence on the 404 of a factory that plans no releases.
-const NO_RELEASES: &str = "This factory plans no releases.";
-
-/// A call passed to industry as it is, with its status: what industry
-/// refuses, it says why.
-async fn pass(
-    app: &Arc<App>,
-    who: &Who,
-    f: &str,
-    method: Method,
-    rest: &str,
-    body: Option<Value>,
-) -> R {
-    let path = format!("/obeya/f/{f}/{rest}");
-    let read = method == Method::GET;
-    match app
-        .industry
-        .call(method, &path, Some(&who.industry), body)
-        .await
-    {
-        // An answer not of its route's shape is unreadable, never passed on.
-        Ok(a) if a.ok() && !readable(rest, &a.body) => error(StatusCode::BAD_GATEWAY, super::DOWN),
-        Ok(mut a) if a.ok() => {
-            plain::answer(&mut a.body);
-            if rest == "releases" {
-                presses_plain(&mut a.body);
-            }
-            ok(&a.body)
+/// A release answer as the page reads it: industry's document in Obeya's
+/// words, or what industry refused, in its words where it gave them.
+fn releases_reply<T>(app: &App, who: &Who, r: Result<Answered<T>, Fail>) -> R {
+    match r {
+        Ok(mut a) => {
+            a.doc.plain_answer();
+            ok(a.doc.as_json())
         }
-        Ok(a) if a.status == 409 => {
-            let why = a.error().map_or(
-                "The releases changed. Read them again.".to_owned(),
-                plain::sentence,
-            );
-            json_reply(StatusCode::CONFLICT, &json!({"error": why, "stale": true}))
-        }
-        // A factory that plans no releases, its milestones kept by hand or
-        // none at all: industry says so with a 404 on purpose. The page reads
-        // it as an empty plan, not as a factory it cannot reach. Industry's
-        // sentence is the only mark of that 404; any other is not here.
-        Ok(a)
-            if a.status == 404 && read && rest == "releases" && a.error() == Some(NO_RELEASES) =>
-        {
-            json_reply(
-                StatusCode::NOT_FOUND,
-                &json!({"error": NO_RELEASES, "planned": false}),
-            )
-        }
-        Ok(a) if a.status == 404 => error(StatusCode::NOT_FOUND, super::NO_OBEYA),
-        Ok(a) if a.status == 400 || a.status == 403 => error(
-            StatusCode::from_u16(a.status).unwrap_or(StatusCode::BAD_REQUEST),
-            &a.error()
-                .map_or("That is not allowed.".to_owned(), plain::sentence),
-        ),
-        Ok(_) => error(StatusCode::BAD_GATEWAY, super::DOWN),
-        Err(d) => app.down(who, d),
+        Err(Fail::Refused(r)) => match r.why {
+            Why::Conflict => json_reply(
+                StatusCode::CONFLICT,
+                &json!({"error": r.sentence_or("The releases changed. Read them again."), "stale": true}),
+            ),
+            Why::Missing => error(StatusCode::NOT_FOUND, super::NO_OBEYA),
+            Why::Invalid => bad(&r.sentence_or("That is not allowed.")),
+            Why::Forbidden => error(
+                StatusCode::FORBIDDEN,
+                &r.sentence_or("That is not allowed."),
+            ),
+            _ => error(StatusCode::BAD_GATEWAY, super::DOWN),
+        },
+        Err(Fail::Unreadable) => error(StatusCode::BAD_GATEWAY, super::DOWN),
+        Err(Fail::Down(d)) => app.down(who, d),
     }
 }
 
-/// The release presses as the page may read them (D10): one that does not
-/// read is null, so both are off, and each reason is in Obeya's words.
-fn presses_plain(body: &mut Value) {
-    answers::release_presses(body);
-    for kind in ["minor", "patch"] {
-        for press in ["prepare", "release", "roll"] {
-            if let Some(why) = body["release"][kind][press]["why"].as_str() {
-                body["release"][kind][press]["why"] = json!(plain::sentence(why));
-            }
-        }
-    }
-}
-
-/// Whether `body` is of the shape industry's route `rest` answers.
-fn readable(rest: &str, body: &Value) -> bool {
-    match rest {
-        "releases" => answers::read::<answers::ReleasesAnswer>(body).is_some(),
-        "releases/plan" => answers::read::<answers::Planned>(body).is_some(),
-        "releases/apply" => answers::read::<answers::Applied>(body).is_some(),
-        "releases/move" => answers::read::<answers::Placed>(body).is_some(),
-        "releases/prepare" | "releases/release" => {
-            answers::read::<answers::ReleasePressed>(body).is_some()
-        }
-        _ => false,
+/// The person's frame session at industry, on factory `f`.
+fn on<'a>(who: &'a Who, f: &'a str) -> On<'a> {
+    On {
+        session: &who.industry,
+        factory: f,
     }
 }
 
