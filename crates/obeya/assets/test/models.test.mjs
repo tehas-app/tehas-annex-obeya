@@ -673,7 +673,7 @@ test("the release roll: one quiet line under a press of a factory that rolls, no
   // A factory that does not roll, an industry before the roll, and a roll that does not read: nothing.
   for (const o of [offer({ roll: roll("off", "A person prepares each release: rolling forward is off.", null, "off") }), offer(), offer({ roll: "prepare" }),
     offer({ roll: roll("due", null, null, "release") }), offer({ roll: roll("ready") }), offer({ roll: roll("prepared", null, null, "off") }), offer({ roll: roll("waiting") }),
-    offer({ roll: { mode: "prepare", state: "due", at: 5, why: null } }), offer({ roll: roll("prepared") }), { ...prepared, roll: roll("due") }]) {
+    offer({ roll: { ...roll("due"), at: 5 } }), offer({ roll: roll("prepared") }), { ...prepared, roll: roll("due") }]) {
     assert.equal(says(o), null, JSON.stringify(o.roll));
   }
   assert.equal(soundRoll(roll("waiting", "1.4 holds no finished ticket yet.")), true);
