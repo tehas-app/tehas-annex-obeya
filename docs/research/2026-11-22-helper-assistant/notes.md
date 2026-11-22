@@ -287,7 +287,7 @@ replacement: an answer the factory takes through its API.
 | --- | --- | --- | --- |
 | A factory's analytics (`state/analytics.db`) | runs, steps, durations, stop cause, park reason, failed step, lead times; 365 days | tehas-tehas 504 runs on 251 tickets; two factories thin; six empty. Cost is 0 or empty. No code area or similarity key | no route; the factory's MCP server has `factory_outcomes` |
 | Cycle history (`tehas history`) | how every cycle and planning turn ended | 1,146 runs | no route |
-| The millwright's memory | 10,814 cases (signal, cause, action, outcome) on 1,005 tickets; 4,037 lessons, 63 adopted; 1,871 asks with typed answers | 45 MB, six factories | no; host only, text unscrubbed |
+| The millwright's memory | 10,814 cases (signal, cause, action, outcome) on 1,005 tickets; 4,037 lessons, 63 adopted; 1,871 asks, each with a note of how it ended (finding 13) | 45 MB, six factories | no; host only, text unscrubbed |
 | yokoten | generic learnings of at most 300 characters in ten kinds, candidates until a person presses; number copies of analytics; read by `context_get` scoped to a repository and a ticket | runs, but nothing posts to it; industry has no client | the contract fits; data and client are missing |
 | Agents' memory in the factories (`vipune`) | | empty | no |
 | Cycle scoring | rubric, scorer, checker, trend | built, "nothing has scored yet" | no |
@@ -403,9 +403,9 @@ as a set, so the answer shape in the specification is a design choice.
 Mined after the first draft, at the owner's word. A reader read the
 millwright's memory on koala in place and read-only
 (`raw/mining-millwright.md`): 10,830 cases, 4,037 lessons, 1,871 asks,
-three weeks old (1 to 22 November). People's typed answers to its asks
-were not read: the read was refused by the session's permission
-settings, so the answers are described by timing and shape only.
+three weeks old (1 to 22 November). The answers on its asks were not
+read by that reader: the read was refused by the session's permission
+settings. They were read later, as counts, and are finding 13.
 
 What bounds it:
 
@@ -442,7 +442,8 @@ What it changes:
 - **Review unfinished with a pull request:** 109 tickets, 65 shipped,
   mostly by a person merging. Waiting for a merge: 15 of 15 shipped.
 - **What it asks people most** is to read and land a finished change:
-  883 of 1,871 asks. 95% were answered, with a median of 1.2 hours and a
+  883 of 1,871 asks. 95% were closed (see finding 13 for how; fewer
+  than one in five by a person's act), with a median of 1.2 hours and a
   ninetieth percentile of 76. 174 tickets were asked about three times
   or more.
 
@@ -594,6 +595,59 @@ For the learning loop: the reader wrote ten candidate learnings in the
 generic 300-character form, and listed what a scrub must remove: account
 names, factory and industry names, links, host paths, setting names,
 numbers and ids, product content, and quoted replies.
+
+### 13. How the millwright's asks ended
+
+Read on 2026-11-22 after the owner said to handle it. Counts only; no
+answer was copied out. The memory holds 1,874 asks by now.
+
+The "answer" on an ask is, in nearly every case, the millwright's own
+note of how the ask ended. It is not what a person typed. So "95% were
+answered" in finding 10 means "95% were closed", and the median of 1.2
+hours is the time to a close of any kind. Sorted by the words of that
+note (keywords, so approximate; one in eight could not be sorted):
+
+| How the ask ended | Asks | Share | Median hours |
+| --- | --- | --- | --- |
+| Restated, or folded into another ask | 645 | 34% | 0.6 |
+| Overtaken: the ticket closed or the change landed before anyone answered | 392 | 21% | 3.7 |
+| Not sorted | 232 | 12% | 1.3 |
+| A person landed or merged the change | 167 | 9% | 1.0 |
+| A person did another thing that was asked | 141 | 8% | 1.3 |
+| A faulty ask, withdrawn | 119 | 6% | 0.1 |
+| Still open | 94 | 5% | |
+| A person declined: "Leave it" | 51 | 3% | 17.6 |
+| The millwright answered for the person, or noted it still open | 33 | 2% | |
+
+What this shows:
+
+- **About one ask in five ended by a person's act** (359 of 1,874).
+  More than half ended because the ask was put again or the matter
+  settled itself.
+- **Restating is less than it was,** 47% of the asks of 1 to 7 November
+  and 27% in each week since. It is still the most common ending.
+- **A press on an offered choice is rare and new:** 23 asks, none before
+  8 November. In 14 of the 23 the person took a choice other than the
+  one marked as the millwright's pick, and 8 of those were the last
+  choice of three. The number is small.
+- **"Leave it" is a real answer and a growing one:** none in the first
+  week, 2% in the second, 6% in the third, and it comes slowly (a median
+  of 17.6 hours).
+- **By what was asked:** of 473 asks to read and land a finished change,
+  a person landed 101, 188 were restated and 86 were overtaken. Of 645
+  about a stopped ticket, a person acted on 76 and declined 17; 210 were
+  restated and 143 overtaken.
+
+What it means for the helper:
+
+- One decision is asked once. A question that is put again, in new
+  words, is the largest waste in this record.
+- A question whose ticket has closed or whose change has landed is
+  withdrawn in the same step, not left to be answered.
+- "Not now" and "Leave it" are answers, and are offered as plainly as
+  the recommended one.
+- A recommendation is given with its reason and is easy to pass over.
+  People passed over the marked pick more often than they took it.
 
 ## Candidate skills, ranked across all sources
 
