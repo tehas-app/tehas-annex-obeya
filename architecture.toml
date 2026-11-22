@@ -177,6 +177,17 @@ comment = "//"
 max = 13
 why = "Added by O5.1 (the gateway samples and the contract tests), at today's count: FixtureModel (src/fixture.rs) finds its way through a turn by the prompt's own words, written again there. O5.7 makes them constants of turn.rs and decide.rs that the fixture compares with, 13 to 0."
 
+[[check]]
+id = "tool-names"
+rule = "R1"
+what = "the helper's tool names are written only in tools.rs, as the Tool enum's names; elsewhere a tool is named by Tool"
+pattern = '"(read_ticket|list_tickets|search_memory|read_chat|propose_press|propose_move|propose_text|propose_change|read_progress|keep_for_later|propose_plan|draft_ticket|offer_choices|point_to_chat)"'
+files = ["crates/obeya/src/**/*.rs"]
+allowed = ["crates/obeya/src/tools.rs"]
+comment = "//"
+max = 20
+why = "Added by O5.3 (tools as ToolSpec, and the Tool enum), at today's count: FixtureModel (src/fixture.rs) calls the tools by their names, written again there, on 20 lines. O5.7 makes its call take a Tool, 20 to 0."
+
 # R4: no untyped JSON across a seam.
 
 [[check]]

@@ -58,6 +58,79 @@ pub struct Left {
     pub edit: Option<Edit>,
 }
 
+/// The helper's tools, in the order they are offered.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Tool {
+    ReadTicket,
+    ListTickets,
+    SearchMemory,
+    ReadChat,
+    ProposePress,
+    ProposeMove,
+    ProposeText,
+    ProposeChange,
+    ReadProgress,
+    KeepForLater,
+    ProposePlan,
+    DraftTicket,
+    OfferChoices,
+    PointToChat,
+}
+
+/// A call's tool: one Obeya has, or a name it does not know, kept as the
+/// model wrote it so the round can answer that there is no such tool.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Name {
+    Tool(Tool),
+    Unknown(String),
+}
+
+impl Tool {
+    pub const ALL: [Tool; 14] = [
+        Tool::ReadTicket,
+        Tool::ListTickets,
+        Tool::SearchMemory,
+        Tool::ReadChat,
+        Tool::ProposePress,
+        Tool::ProposeMove,
+        Tool::ProposeText,
+        Tool::ProposeChange,
+        Tool::ReadProgress,
+        Tool::KeepForLater,
+        Tool::ProposePlan,
+        Tool::DraftTicket,
+        Tool::OfferChoices,
+        Tool::PointToChat,
+    ];
+
+    /// The name on the wire and in the prompts.
+    pub fn name(self) -> &'static str {
+        match self {
+            Tool::ReadTicket => "read_ticket",
+            Tool::ListTickets => "list_tickets",
+            Tool::SearchMemory => "search_memory",
+            Tool::ReadChat => "read_chat",
+            Tool::ProposePress => "propose_press",
+            Tool::ProposeMove => "propose_move",
+            Tool::ProposeText => "propose_text",
+            Tool::ProposeChange => "propose_change",
+            Tool::ReadProgress => "read_progress",
+            Tool::KeepForLater => "keep_for_later",
+            Tool::ProposePlan => "propose_plan",
+            Tool::DraftTicket => "draft_ticket",
+            Tool::OfferChoices => "offer_choices",
+            Tool::PointToChat => "point_to_chat",
+        }
+    }
+
+    pub fn parse(name: &str) -> Name {
+        Tool::ALL
+            .into_iter()
+            .find(|t| t.name() == name)
+            .map_or_else(|| Name::Unknown(name.to_owned()), Name::Tool)
+    }
+}
+
 fn function(name: &str, about: &str, params: Value) -> Value {
     json!({"type": "function", "function": {"name": name, "description": about, "parameters": params}})
 }
@@ -193,19 +266,40 @@ fn choices_schema() -> Value {
 pub fn schemas_for(kind: ChatKind) -> Vec<Value> {
     schemas()
         .into_iter()
-        .filter(|s| fits(kind, s["function"]["name"].as_str().unwrap_or("")))
+        .filter(
+            |s| match Tool::parse(s["function"]["name"].as_str().unwrap_or("")) {
+                Name::Tool(t) => fits(kind, t),
+                Name::Unknown(_) => true,
+            },
+        )
         .collect()
 }
 
-fn fits(kind: ChatKind, name: &str) -> bool {
+fn fits(kind: ChatKind, tool: Tool) -> bool {
     if kind == ChatKind::Wizard {
         !matches!(
-            name,
-            "propose_text" | "propose_change" | "keep_for_later" | "read_progress"
+            tool,
+            Tool::ProposeText | Tool::ProposeChange | Tool::KeepForLater | Tool::ReadProgress
         )
     } else {
-        name != "draft_ticket"
+        tool != Tool::DraftTicket
     }
+}
+
+/// Whether a tool leaves something for the person: an offer, the
+/// choices, the draft or the mark on a kept line.
+fn leaves(tool: Tool) -> bool {
+    matches!(
+        tool,
+        Tool::ProposePress
+            | Tool::ProposeMove
+            | Tool::ProposeText
+            | Tool::ProposeChange
+            | Tool::ProposePlan
+            | Tool::DraftTicket
+            | Tool::OfferChoices
+            | Tool::KeepForLater
+    )
 }
 
 /// The tools offered on a turn's last round: those that leave something
@@ -215,8 +309,7 @@ pub fn last_schemas(kind: ChatKind) -> Vec<Value> {
         .into_iter()
         .filter(|s| {
             let name = s["function"]["name"].as_str().unwrap_or("");
-            name.starts_with("propose_")
-                || matches!(name, "draft_ticket" | "offer_choices" | "keep_for_later")
+            matches!(Tool::parse(name), Name::Tool(t) if leaves(t))
         })
         .collect()
 }
@@ -240,21 +333,23 @@ fn ticket_json(t: &Ticket) -> Value {
 /// Runs one tool call. Never fails: a problem is the result.
 pub async fn run(ctx: &Ctx<'_>, left: &mut Left, name: &str, args: &Value) -> Value {
     let kind = this_chat(ctx).map_or(ChatKind::Wizard, |c| c.kind);
-    if !fits(kind, name) {
-        return refused("that tool is not for this chat");
-    }
-    match name {
-        "read_ticket" => read_ticket(ctx, args).await,
-        "list_tickets" => list_tickets(ctx, args),
-        "search_memory" => search_memory(ctx, args),
-        "read_chat" => read_chat(ctx, args),
-        "propose_press" => propose_press(ctx, left, args).await,
-        "propose_move" => propose_move(ctx, left, args),
-        "propose_text" => propose_text(ctx, left, args),
-        "propose_change" => propose_change(ctx, left, args).await,
-        "read_progress" => read_progress(ctx, args).await,
-        "keep_for_later" => keep_for_later(ctx),
-        "propose_plan" => {
+    let tool = match Tool::parse(name) {
+        Name::Tool(t) if !fits(kind, t) => return refused("that tool is not for this chat"),
+        Name::Tool(t) => t,
+        Name::Unknown(_) => return refused("there is no such tool"),
+    };
+    match tool {
+        Tool::ReadTicket => read_ticket(ctx, args).await,
+        Tool::ListTickets => list_tickets(ctx, args),
+        Tool::SearchMemory => search_memory(ctx, args),
+        Tool::ReadChat => read_chat(ctx, args),
+        Tool::ProposePress => propose_press(ctx, left, args).await,
+        Tool::ProposeMove => propose_move(ctx, left, args),
+        Tool::ProposeText => propose_text(ctx, left, args),
+        Tool::ProposeChange => propose_change(ctx, left, args).await,
+        Tool::ReadProgress => read_progress(ctx, args).await,
+        Tool::KeepForLater => keep_for_later(ctx),
+        Tool::ProposePlan => {
             if left.offers.len() >= PROPOSALS_MAX {
                 return refused("three proposals are enough for one answer");
             }
@@ -266,8 +361,8 @@ pub async fn run(ctx: &Ctx<'_>, left: &mut Left, name: &str, args: &Value) -> Va
             });
             json!({"proposed": true})
         }
-        "draft_ticket" => draft_ticket(ctx, left, args),
-        "offer_choices" => {
+        Tool::DraftTicket => draft_ticket(ctx, left, args),
+        Tool::OfferChoices => {
             let list: Vec<String> = args["choices"]
                 .as_array()
                 .into_iter()
@@ -285,7 +380,7 @@ pub async fn run(ctx: &Ctx<'_>, left: &mut Left, name: &str, args: &Value) -> Va
             left.choices = Some(list);
             json!({"offered": true})
         }
-        "point_to_chat" => {
+        Tool::PointToChat => {
             let cid = args["cid"].as_str().unwrap_or("");
             match own_chat(ctx, cid) {
                 Some(title) if cid != ctx.cid => {
@@ -309,7 +404,6 @@ pub async fn run(ctx: &Ctx<'_>, left: &mut Left, name: &str, args: &Value) -> Va
                 _ => refused(NOT_SHARED),
             }
         }
-        _ => refused("there is no such tool"),
     }
 }
 
@@ -956,4 +1050,25 @@ pub fn known_refs(app: &App, factory: &str, text: &str) -> Vec<u64> {
         .into_iter()
         .filter(|n| have.contains(n))
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn each_tool_is_read_back_from_its_name() {
+        for t in Tool::ALL {
+            assert_eq!(Tool::parse(t.name()), Name::Tool(t));
+        }
+        let names: BTreeSet<&str> = Tool::ALL.iter().map(|t| t.name()).collect();
+        assert_eq!(names.len(), Tool::ALL.len());
+    }
+
+    #[test]
+    fn a_name_obeya_does_not_know_is_kept_as_it_came() {
+        for name in ["", "Read_Ticket", "read_ticket ", "file_ticket"] {
+            assert_eq!(Tool::parse(name), Name::Unknown(name.to_owned()));
+        }
+    }
 }
