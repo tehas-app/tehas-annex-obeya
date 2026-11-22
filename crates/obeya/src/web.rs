@@ -35,7 +35,7 @@ use crate::asks::{
 use crate::config::Limits;
 use crate::decide::{self, Ticket};
 use crate::gateway::Model;
-use crate::industry::{Down, Fail, Industry, On};
+use crate::industry::{Down, Fail, Industry, On, Why};
 use crate::live::Hub;
 use crate::memory::{Hit, Memory};
 use crate::session::{Sessions, Standing};
@@ -839,28 +839,28 @@ impl App {
         // the person's own chats stay readable and writable; the factory's
         // records stay unreadable, as every read of them still goes to
         // industry. A person it never answered for is not let in.
-        let a = match crate::industry::who(&*self.industry, &who.industry, Some(factory)).await {
-            Ok(a) if a.status >= 500 => return self.last_standing(who, factory),
-            Ok(a) => a,
-            Err(Down::Unreachable) => return self.last_standing(who, factory),
-            Err(d) => return Err(self.down(who, d)),
+        let on = On {
+            session: &who.industry,
+            factory,
         };
-        if a.status == 404 {
-            return Err(error(StatusCode::NOT_FOUND, NO_OBEYA));
-        }
-        // The tracker would not let the person see the repository: they
-        // may not read it.
-        if a.status == 403 {
-            self.sessions.forget_standing(&who.industry, factory);
-            return Err(error(StatusCode::FORBIDDEN, NO_READ));
-        }
-        // An answer that cannot be read lets no one in.
-        let Some(read) = a
-            .ok()
-            .then(|| crate::answers::read::<crate::answers::Standing>(&a.body))
-            .flatten()
-        else {
-            return Err(error(StatusCode::BAD_GATEWAY, DOWN));
+        let read = match self.industry.access(on).await {
+            Ok(Access::Granted(read)) => read,
+            Err(Fail::Refused(r)) if r.why == Why::Failed => {
+                return self.last_standing(who, factory);
+            }
+            Err(Fail::Down(Down::Unreachable)) => return self.last_standing(who, factory),
+            Err(Fail::Down(d)) => return Err(self.down(who, d)),
+            Ok(Access::NotServed) => return Err(error(StatusCode::NOT_FOUND, NO_OBEYA)),
+            // The tracker would not let the person see the repository: they
+            // may not read it.
+            Ok(Access::Hidden) => {
+                self.sessions.forget_standing(&who.industry, factory);
+                return Err(error(StatusCode::FORBIDDEN, NO_READ));
+            }
+            // An answer that cannot be read lets no one in.
+            Err(Fail::Unreadable | Fail::Refused(_)) => {
+                return Err(error(StatusCode::BAD_GATEWAY, DOWN));
+            }
         };
         let st = Standing {
             can_read: read.can_read,
