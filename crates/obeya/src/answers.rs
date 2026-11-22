@@ -448,23 +448,6 @@ pub struct Pending {
     pub stale: bool,
 }
 
-/// The answer to a close (D15), as industry sends it: the ticket's view
-/// after it, with industry's sentence beside the view's own fields as
-/// `said`. The sentence, if it said one, and the view without it. An
-/// industry that answers a close as any other press, with the view alone,
-/// says nothing of its own. None when the view does not read, or `said` is
-/// there and not text.
-pub fn closed(body: &Value) -> Option<(Option<String>, Value)> {
-    read::<View>(body)?;
-    let mut view = body.clone();
-    let said = match view.as_object_mut().and_then(|o| o.remove("said")) {
-        None | Some(Value::Null) => None,
-        Some(Value::String(s)) => Some(s),
-        Some(_) => return None,
-    };
-    Some((said, view))
-}
-
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct ViewState {
     pub kind: String,
@@ -755,10 +738,20 @@ impl Verbatim {
         &self.0
     }
 
-    /// A close's answer (D15) as [`closed`] reads it: industry's sentence,
-    /// and the view without it.
+    /// A close's answer (D15), as industry sends it: the ticket's view
+    /// after it, with industry's sentence beside the view's own fields as
+    /// `said`. The sentence, if it said one, and the document without it.
+    /// An industry that answers a close as any other press, with the view
+    /// alone, says nothing of its own. None when `said` is there and not
+    /// text; whether the rest reads as a view is `industry::read::close`'s.
     pub(crate) fn closed(&self) -> Option<(Option<String>, Verbatim)> {
-        closed(&self.0).map(|(said, view)| (said, Verbatim(view)))
+        let mut view = self.0.clone();
+        let said = match view.as_object_mut().and_then(|o| o.remove("said")) {
+            None | Some(Value::Null) => None,
+            Some(Value::String(s)) => Some(s),
+            Some(_) => return None,
+        };
+        Some((said, Verbatim(view)))
     }
 }
 
