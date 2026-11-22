@@ -262,7 +262,13 @@ picked by the start card pressed, which sends a fixed opener.
 loads and behaves, one near miss where it does not load. The prototype
 plays the same samples. A skill without them does not merge.
 
-**The first set,** in the order the evidence ranks them:
+**The first set.** The numbers are names, not an order. The order to
+build them in follows what is still seen lately (the notes, finding 11):
+failed checks, waiting for a merge, a red base and stops with no cause
+first; review unfinished and out of time later, since both have faded;
+the factory's planner drifting needs none. Before a skill is built, its
+situation is counted again over the latest four weeks, and a skill whose
+situation has gone is dropped.
 
 | # | Skill | Applies when | Says | May offer |
 | --- | --- | --- | --- | --- |

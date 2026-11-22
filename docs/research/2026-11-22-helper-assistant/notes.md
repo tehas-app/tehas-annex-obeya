@@ -69,6 +69,12 @@ Limits that shape every number:
   median of 26,000 characters.
 - **Label events and edits are not in the data,** so presses are inferred
   from the factory's "authorized by" comments, and waits are approximate.
+- **The product changed while the data was written.** The history spans
+  six weeks of a factory that was being rebuilt as it ran. A count over
+  the whole period mixes faults since mended with faults still there.
+  Finding 11 splits the cycle history by period. The ticket and memory
+  counts in findings 1 to 4 and 10 are for the whole period unless they
+  say otherwise, and each needs that check before it sets a priority.
 - **No one's chats were read.** Obeya's store on koala, the wizard's
   store and the gateway's records were not opened (rule 3). Obeya's own
   service log holds starts and stops only: 124 lines, nothing about what
@@ -447,6 +453,48 @@ their own change for the ticket 123; a start refused in seconds 84; the
 line drained or held 72; the only copy of finished work kept on the host
 50, where trying again destroys it; a ticket asking for what a run may
 never do 40.
+
+### 11. What is still true lately
+
+The owner, 2026-11-22: "the product has been evolving over time so some
+discussions from the early times might not be relevant any longer - as
+in they may have been improved already".
+
+The cycle history split into four periods (checked here; share of the
+work runs that ended in each period):
+
+| How runs ended | 17 to 27 Oct | 28 Oct to 7 Nov | 8 to 14 Nov | 15 to 21 Nov | Reading |
+| --- | --- | --- | --- | --- | --- |
+| Runs | 329 | 291 | 178 | 107 | fewer lately; tehas-tehas recorded none after 17 Nov |
+| The change failed its checks | 26% | 23% | 15% | 21% | still the largest |
+| No cause, or another | 14% | 9% | 23% | 22% | still there, and larger |
+| Waiting for a person to merge | 2% | 3% | 26% | 18% | new since 8 Nov: the factory stopped merging by itself (10% and 6% of runs merged before, none since) |
+| The base was already red | 5% | 1% | 13% | 17% | growing |
+| The ticket and the code disagree | 9% | 10% | 8% | 9% | steady |
+| Review unfinished, a pull request open | 16% | 30% | 6% | 7% | much less than it was |
+| Out of time | 9% | 17% | 7% | 4% | fading |
+| The factory's own planner drifted | 8% | 1% | 2% | 2% | nearly gone |
+| Planning turns that failed | 11 of 42 | 38 of 120 | 7 of 48 | 6 of 21 | still about one in four |
+
+What this changes:
+
+- **Review unfinished** was the third largest need over the whole period
+  and is a small one now. Its skill stays, lower in the order.
+- **Waiting for a merge** is now among the largest. It needs no fix, only
+  a plain "it is done, read it and merge", which is what the millwright
+  asks people most (finding 10).
+- **A red base** is growing, which makes the correction in finding 10
+  (hold, do not try again) matter more.
+- **Planner drift** needs no skill of its own.
+- **Out of time** is small; its skill can wait.
+
+Faults named in finding 4 that are already mended: tehas-obeya #33
+(answers tick since 0.6.2, and replies and pending presses were added),
+tehas #1829, #1916 and #2207 (closed). They stay in the notes as
+evidence of why the tick box is being retired, not as open needs.
+
+Still to do: the same split for the ticket counts and for the
+millwright's memory, which covers 1 to 22 November only.
 
 ## Candidate skills, ranked across all sources
 
