@@ -1609,6 +1609,16 @@ fn live(app: &Arc<App>, who: &Who, f: &str) -> R {
         // Nothing more reaches a window whose session ended, signed out in
         // another window or idle too long.
         let gone = || app2.fixture().is_none() && !app2.sessions.alive(&who2.id, app2.now());
+        // Nor anything more of the factory once the person may no longer
+        // read it: industry refused them a read of it since, so what it said
+        // is forgotten or says no. The page asks again, and is told.
+        let reader = || {
+            app2.fixture().is_some()
+                || app2
+                    .sessions
+                    .last_standing(&who2.id, &f2)
+                    .is_some_and(|st| st.can_read)
+        };
         let signed_out = || line(json!({"kind": "signed_out", "error": super::SIGN_IN}));
         let end = tokio::time::Instant::now() + STREAM_LIFE;
         let mut keep = tokio::time::interval(KEEP_ALIVE);
@@ -1631,6 +1641,8 @@ fn live(app: &Arc<App>, who: &Who, f: &str) -> R {
                     Err(_) => break,
                 },
                 v = facts.recv() => match v {
+                    // Held back: the checks below end the stream.
+                    Ok(_) if !reader() => Bytes::new(),
                     Ok(v) => {
                         if v["kind"] == json!("tickets") && !gone() {
                             let needs = app2.needs(&who2.login, &f2);
@@ -1648,6 +1660,9 @@ fn live(app: &Arc<App>, who: &Who, f: &str) -> R {
             };
             if gone() {
                 let _ = tx.send(signed_out()).await;
+                break;
+            }
+            if !reader() {
                 break;
             }
             if tx.send(out).await.is_err() {
