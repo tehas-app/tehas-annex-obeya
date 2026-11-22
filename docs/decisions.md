@@ -994,7 +994,7 @@ as not found, and the dialog says the ticket is not open here.
     that closes. It is offered only when industry lists `close` among the
     actions with the ways it takes (`reasons`); a list that does not read
     offers none, and a factory kept by labels alone, for which industry
-    lists none, offers none (D23). Off, it says industry's why as its
+    lists none, offers none (D25). Off, it says industry's why as its
     title: "#440 is being worked on. It can be closed once that ends.",
     "Epic #415 has 3 open tickets. Close them first." An
     epic's ticket view has no presses (D9), so Close epic is only in its
@@ -1374,15 +1374,27 @@ as not found, and the dialog says the ticket is not open here.
   patch with the live stream that stops once a person may no longer read
   the factory, and the message limit that fails closed; the prototype and
   the built Obeya show it the same.
-- D23. The sample of a factory without Close is a factory kept by labels
-  alone. Obeya 1.0 runs only with industry 2.0, so there is no industry
-  before closing any more; industry 2.0 still lists no `close` for a
-  factory whose tickets it does not manage. No close listed is still no
-  Close press. The prototype's `?sample=labels-only`, the fixture's
-  `POST /fixture/reset {"kept": "labels"}` and the scenario "a factory
-  kept by labels alone offers no Close" name it so, in place of "an
-  industry without Close" (`?sample=no-close`, `{"close": "none"}`). What
-  a person sees does not change. The owner's call on no backwards
+- D25. The sample of a factory without Close is a factory kept by labels
+  alone, and it shows one as industry 2.0 does. Obeya 1.0 runs only with
+  industry 2.0, so there is no industry before closing any more. Industry
+  2.0 lists no `close` only for a factory whose tickets it does not
+  manage, and for that factory it lists no press on a ticket at all,
+  refuses each one but a log with "This factory's tickets are kept on
+  GitHub alone. Change it there." (Obeya says "in the tracker"), and keeps
+  no milestones, so it plans no releases. So on such a factory a ticket
+  offers no Prioritize, Hold, Move to the front, release, Lift the hold,
+  answer, Approve, Try again or Close; only its preview and its pull
+  request, which are not industry's presses, and the debug output where it
+  is on. The board says "This factory plans no releases." The prototype's
+  `?sample=labels-only`, the fixture's `POST /fixture/reset {"kept":
+  "labels"}` (its tickets and views with `managed` false, no actions, no
+  question, a 409 for each press and a 404 for the releases) and the
+  scenario "a factory kept by labels alone offers no press on a ticket"
+  show it, in place of "an industry without Close offers no press"
+  (`?sample=no-close`, `{"close": "none"}`), which kept every other press.
+  Industry records no sample of such a factory yet; the fixture's answers
+  are checked against industry's shapes and its sentence, and a recorded
+  sample is for industry to add. The owner's call on no backwards
   compatibility, 2026-11-22; the prototype and the built Obeya show it the
   same.
 
