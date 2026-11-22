@@ -1,0 +1,414 @@
+# Notes: what the helper needs to become a good assistant
+
+Date: 2026-11-22. Research only. Nothing here is built, and nothing here
+is decided except where it quotes the owner. The specifications that
+follow from it are `docs/specs/2026-11-22-helper-assistant.md` and
+`docs/specs/2026-11-22-helper-learning-loop.md`.
+
+## What was asked
+
+The owner, in one session on 2026-11-22, in the order given:
+
+- "the chat and buttons are still not optimal, sometimes the buttons
+  offered are confusing and not ideal - it should be a friendly chat that
+  is helpful - i think we need to add some skills to make sure it can be
+  more helpful and offer the answer buttons to common issues"
+- "review the current toolkit obeya has and mine the ticket history to
+  find patterns where it would be genuinely useful to users"
+- "don't jump into implementation, just do research and documentation"
+- "the tehas-tehas and other factories on koala might have useful logs"
+- "your task is to form a friendly and incredibly helpful and competent
+  personal assistant to work on a software consultant - you can also look
+  at what data we have in kaizen, yokoten that we could help elevate the
+  experience"
+- "make notes and a specification and an RSI loop which will record
+  learnings from the chat (likely to yokoten, maybe somewhere else)"
+- "study the tehas-docs to understand all of the components and data
+  collection we have in place - also look into the new tehas-om O&M
+  iniative"
+- "we have already decided to decommission the github checkbox interface",
+  then: "interface as in clicking the checkbox changes the status - it can
+  record open questions but that checkbox has been very unreliable and
+  confusing to users"
+- "create a ticket to enforce the removal of the github questions
+  checkbox - replace just with worded questions if there is a reason for
+  a pause" (filed as tehas-app/tehas#2782)
+- "one idea - could we help the users to use the platform by taking a
+  course - using this skill", naming the Socratic tutor skill of
+  `janestreet/agent_skills`
+- "we could combine a corpus of the functionality of the tool and help a
+  user understand what obeya does and how different parts fit together"
+
+## What was read
+
+| Source | Size | Read how |
+| --- | --- | --- |
+| Tickets with comments, 14 repositories | 2,716 issues, 4,653 comments | downloaded once; three readers, scripts and samples |
+| Cycle history of the factories on koala (`tehas history --json`) | 1,146 ended runs, 2026-10-17 to 2026-11-21, six factories with runs, five with none | tallied here |
+| Obeya's code on `main` at 9a97ae6, industry's and tehas's chat, skill and plugin code | | one reader, with paths and lines |
+| tehas-docs wiki and raw decisions, tehas-om at v0.3.0 and its three plugins | | one reader |
+| yokoten, kaizen, the millwright's memory, a factory's analytics, the agents' memory, on koala | | one reader, read-only |
+| Outside research on answer buttons, clarifying questions, skills, tone and consultative assistants | 22 rules with sources | one reader, web |
+
+The readers' own reports are in `raw/` beside this file. They are a
+reader's work, with their own counts and citations, and they were not
+checked line by line. What these notes state as checked was checked in
+this session: the cycle history tally, the tick box code, Obeya's prompts
+and tools, the tone and memory decisions, and the log on koala.
+
+Limits that shape every number:
+
+- **One voice.** Nearly every human comment in the tehas-app repositories
+  comes from the owner's two accounts, often written through agent
+  sessions. There is no non-technical voice in the data, no status
+  question and no written complaint from a newcomer. The patterns below
+  are what the work needed, not what a new user said.
+- **pi-rukas is a different animal.** It drives tickets to pull requests
+  itself and posts its own stop reports. Its outside people are
+  developers. 60% of its ticket bodies are written by an agent, with a
+  median of 26,000 characters.
+- **Label events and edits are not in the data,** so presses are inferred
+  from the factory's "authorized by" comments, and waits are approximate.
+- **No one's chats were read.** Obeya's store on koala, the wizard's
+  store and the gateway's records were not opened (rule 3). Obeya's own
+  service log holds starts and stops only: 124 lines, nothing about what
+  the helper offered or what was pressed. So there is no measurement of
+  the buttons today. The first thing the learning loop adds is that
+  measurement, as counts.
+
+## Findings
+
+### 1. Most of what a person meets is a stop
+
+From the cycle history (checked here): 915 work runs on 502 tickets. The
+first run of a ticket ended in a hand-over to a person 352 times, in an
+abort 60 times, and in a merge 33 times. How the runs ended, largest
+first:
+
+| How it ended | Runs | Ran again | Stopped the same way again | Median hours to the next start |
+| --- | --- | --- | --- | --- |
+| The change failed its own checks (`verify-failed:develop`) | 149 | 92 | 23 | 0.8 |
+| No cause recorded (`unknown`) | 76 | 57 | 9 | 6.8 |
+| Waiting for a person to merge (`awaiting-human-merge`) | 70 | 2 | 0 | 7.5 |
+| The checks were red before the change (`verify-baseline-red:develop`) | 51 | 34 | 10 | 7.5 |
+| Review asked for a rework it could not place (`lens-fix-reposition`) | 50 | 13 | 0 | 1.1 |
+| Review did not finish (`review-incomplete`) | 40 | 6 | 0 | 7.3 |
+| Out of time while building (`child-timeout:develop`) | 37 | 20 | 1 | 0.3 |
+| The ticket contradicts the code (`intent-park:contradicted-by-code`) | 29 | 17 | 3 | 0.4 |
+| Review rounds used up (`round-cap`) | 25 | 5 | 0 | 0.4 |
+| The plan and the ticket disagree (`plan-spec-mismatch`, both kinds) | 34 | 32 | 7 | 15.3 and 0.1 |
+| The ticket is too vague (`intent-park:underspecified`) | 20 | 17 | 0 | 5.1 |
+
+Planning turns: 231 on 127 sessions, 62 of them failed, a median of two
+turns a session.
+
+The tehas reader's count from the comments agrees: 85% of cycles (719 of
+845) ended in a stop, and the factory asked the same question 740 times
+on 370 tickets, "Retry / Retry with the issue text only / Leave it
+parked", whatever the cause. A plain second try reached a pull request
+about one time in five (87 of 388). In 57 of 740 stops the person wrote
+anything first. The wait after a stop had a median of 3.2 hours and a
+ninetieth percentile of 39 hours.
+
+What a person needed at a stop was to know which kind it was. The reader
+sorted them into eight, each with a different right move:
+
+| Kind of stop | Events | The right move, from what happened next |
+| --- | --- | --- |
+| The change failed its checks | 192 | Try again once; after two of the same, a person looks |
+| No cause given | 181 | Usually the line's fault; try again. Longest waits (7.8 h) |
+| A pull request is open, the review did not finish | 100 | Open it and read it. 75 of 100 closed as shipped next. Trying again throws the work away |
+| Out of time | 96 | Make it smaller. A second try ended well 1 time in 19 |
+| The factory disagrees with the ticket | 65 | By reason: already done, vague, too big, wrong. A new go-ahead with the text unchanged is refused (14 times) |
+| The base was already broken | 41 | Not this ticket's fault. Wait, or hold for the ticket that fixes it |
+| The factory's own planner drifted | 34 | Try again |
+| Finished, waiting for a merge | 79 | Nothing is wrong. Open the pull request |
+
+The industry reader adds: 64 of 141 stops there name the environment or
+the driver, not the ticket; after a stop people approved again 150 times
+and ticked Retry 15 times; "Leave it parked" was offered 153 times and
+never ticked.
+
+In pi-rukas a stop report runs 3,000 to 15,000 characters, though each
+newer one carries a cause class and a one-line remedy. One ticket
+collected 100 identical reports and another 32, minutes apart, with no
+one stepping in.
+
+### 2. The planner's questions come second
+
+- 67 of 80 blueprint drafts in tehas, and 39 of 42 in industry, had open
+  points, usually one or two. Each point in industry ran about 2,300
+  characters of file names and line numbers.
+- Of 28 written answers in tehas, 14 were "adopt the proposals as
+  written". The median wait for an answer was 6.5 hours in tehas and 13.7
+  in industry.
+- In 102 of about 145 planner questions the only box was "End this
+  planning session".
+- 37 planning turns in tehas did not finish; 27 gave no reason, 9 lacked
+  a checkable outcome in the ticket. 14 got no visible answer.
+- The planner called a duplicate 20 times on 14 tickets, mostly a false
+  alarm; in 3 of 7 answered cases the match was the ticket itself.
+
+### 3. Smaller patterns with evidence
+
+- **Waits for another ticket:** 113 hold markers on 93 tickets in tehas,
+  47 for "changes the same files".
+- **"I approved and nothing happened":** 62 refusals in six kinds (an
+  open pull request already closes it 18, text unchanged since the last
+  stop 14, a stale running mark 8, an account that may not approve 7).
+- **Closing is often the answer:** 26% of tehas tickets closed unshipped;
+  about 60 stops were best answered by closing. Of 117 unshipped closes in
+  pi-rukas since October, 52 gave no reason.
+- **Size:** tickets over 4,000 characters stopped 2.8 times on average
+  against 1.2 for those of 800 to 2,000.
+- **The millwright's findings:** 269 tickets in industry, 194 open. The
+  owner's verdicts are a fixed set: lowered 66, required for the release
+  51, fixed 20, stale 12, duplicate 10, not a bug 7.
+- **Frozen, in pi-rukas:** 122 tickets, 103 still open, 73 with no
+  comment. The condition for lifting it is written only inside one epic.
+- **Hand-written problem reports** (95 in pi-rukas): 15% give steps, 27%
+  a version, 34% the expected result.
+- **Epics:** in pi-rukas 19 of 35 list parts as placeholders never filled
+  in, and boxes are almost never ticked, so an epic's state has to be
+  worked out from its parts.
+- **Stale labels:** `needs-human-attention` was stale on 7 of 9 pi-rukas
+  tickets. A press must come from the ticket's state as read now, never
+  from a label alone.
+- **Words:** "handoff" means both success and failure; "hold" has four
+  meanings; the owner filed 52 tickets about wording.
+
+Not found anywhere: status questions, requests to prioritise, people
+asking what a word means. The absence says who wrote the data, not that
+the needs are absent.
+
+### 4. Tickets about the chat and its buttons
+
+These are the direct evidence for the owner's complaint.
+
+- **tehas-obeya #33.** "End this planning session" was pressed four
+  times, and each press started a new planner turn. Its seven points: no
+  pending state, no way to send a typed answer, the chat not knowing the
+  draft sits in the comments, "Add to the ticket" offered mid-session,
+  blaming "the factory's maintainer", mixed words (plan and blueprint,
+  paused and frozen), stale state.
+- **tehas-industry #398:** "Decisions should be buttons ... Language
+  should be simple".
+- **tehas-industry #765:** the wizard's "Go to issue #N instead" sent
+  text instead of opening the issue.
+- **tehas-industry #1334:** presses that matched no ask "settled
+  nothing".
+- **tehas-industry #1270, #1282, #1262, #1287:** asks with no buttons, or
+  buttons for work already closed.
+- **tehas-industry #1275, #1318:** presses that half failed.
+- **tehas #1829, #1916, #2207:** ticked boxes that did not do what the
+  person meant.
+- **buzzword-buster #2:** a ticket shaped by the wizard ("looks right to
+  the person checking it") drew three planner questions its author could
+  not answer.
+
+### 5. The toolkit today, and where it confuses
+
+Checked in this session: the helper has three prompt files
+(`system-voice.md`, `system-ticket.md`, `system-wizard.md`) and fourteen
+tools (`tools.rs`): four that read (`read_ticket`, `list_tickets`,
+`search_memory`, `read_chat`), `read_progress`, `keep_for_later`, five
+that propose a press (`propose_press`, `propose_move`, `propose_text`,
+`propose_change`, `propose_plan`), `draft_ticket`, `offer_choices` and
+`point_to_chat`. A turn has three tool rounds, three proposals, and 2,000
+characters.
+
+From the code map (the reader's findings, with paths in
+`raw/research-toolkit.md`):
+
+1. **No guidance per situation.** The ticket prompt covers a blueprint
+   session and frozen work. It has nothing for stopped, held, waiting on
+   another ticket, ready for a go-ahead, in review, or done. The most
+   common situation in the data has no instruction.
+2. **The helper cannot see why a run stopped.** It gets the last five
+   comments. The stop's cause, the failed check, the review's findings
+   and the cost are on no route Obeya calls.
+3. **Two vocabularies.** The model is given industry's press names
+   ("Start", "To the top", "Retry", "Blueprint", "Release") beside
+   Obeya's ("Approve", "Move to the front", "Try again", "Ask for a
+   blueprint", "Lift the hold").
+4. **Proposals repeat the Actions row.** The opening turn is told to
+   "offer what fits", and the prompt never mentions the row under the
+   box, so the same press shows twice in two places.
+5. **A reply and an act look alike.** When choices and proposals come in
+   one turn they are drawn the same. "Not now" posts its label as the
+   person's message and runs another turn.
+6. **Old buttons stay live.** A proposal's allowed state is fixed when it
+   is made. Earlier unpressed proposals stay pressable in the scrollback.
+7. **No way out.** `offer_choices` has no "something else". The ticket
+   prompt never mentions `offer_choices` or `point_to_chat` at all.
+8. **Free text on labels:** "Hold, saying: ..." up to 300 characters,
+   "Reply to the planner: ..." up to 4,000, and the planner's own choice
+   text.
+9. **"Refine"** is always drawn enabled as a proposal and never appears
+   in the row.
+10. **Start cards.** "What needs me?" and "How is 0.x going?" are sent as
+    plain text to the wizard's model, where the prototype has fixed
+    answers.
+11. **Skills are for plugins only.** Every skill granted to a factory
+    goes into every turn of every chat, up to 8,192 bytes; nothing picks
+    by situation, and the skill's `about` line is not shown to the model.
+    The four skills that exist (the "specs" plugin) all shape tickets.
+    Obeya has no skills of its own.
+
+### 6. The tick box is still wired
+
+The owner's decision is that ticking a box no longer changes anything. No
+document or ticket recorded it before 2026-11-22. Checked on `main` and
+on `refactor/coding-standard-v2` of each repository, with the same counts
+on both:
+
+- tehas writes the boxes (`console/core/src/question.rs:210`, `:225`,
+  `:287`) and reads a tick as an approval or an answer
+  (`console/dispatch/src/decide.rs:742`, `:2721`, `:2771`;
+  `console/dispatch/src/questions.rs`).
+- tehas-industry ticks the box for the person
+  (`crates/queue/src/question.rs:84`).
+- Obeya's helper is told "the planner's question offers boxes: an answer
+  ticks one" (`crates/obeya/src/system-ticket.md`), and every answer
+  press ends as a tick.
+
+Filed as tehas-app/tehas#2782. Obeya's answer buttons depend on the
+replacement: an answer the factory takes through its API.
+
+### 7. What data exists that the helper does not use
+
+| Store | What it holds | State on koala | Can the helper read it |
+| --- | --- | --- | --- |
+| A factory's analytics (`state/analytics.db`) | runs, steps, durations, stop cause, park reason, failed step, lead times; 365 days | tehas-tehas 504 runs on 251 tickets; two factories thin; six empty. Cost is 0 or empty. No code area or similarity key | no route; the factory's MCP server has `factory_outcomes` |
+| Cycle history (`tehas history`) | how every cycle and planning turn ended | 1,146 runs | no route |
+| The millwright's memory | 10,814 cases (signal, cause, action, outcome) on 1,005 tickets; 4,037 lessons, 63 adopted; 1,871 asks with typed answers | 45 MB, six factories | no; host only, text unscrubbed |
+| yokoten | generic learnings of at most 300 characters in ten kinds, candidates until a person presses; number copies of analytics; read by `context_get` scoped to a repository and a ticket | runs, but nothing posts to it; industry has no client | the contract fits; data and client are missing |
+| Agents' memory in the factories (`vipune`) | | empty | no |
+| Cycle scoring | rubric, scorer, checker, trend | built, "nothing has scored yet" | no |
+| kaizen | | a README and a draft; nothing built | no |
+| tehas-om | field failures from monitoring tools, read against the source, filed as tickets labelled `om` | released 2026-11-21, deployed nowhere; no API or store | only as tickets |
+| The factory's MCP server | sixteen read-only tools, 30 days of masked sessions, outcomes for a year | built | not wired to Obeya |
+| A person's own chats (Obeya) | lines, drafts, pins | per person | yes, the person's own only |
+
+What this supports, honestly:
+
+- **Today, with a route:** earlier attempts on this ticket and how each
+  ended; where runs on this factory usually stop; how long a step usually
+  takes; whether a stop is a known fault of the line.
+- **Partly:** "this stop usually means X", for about six kinds of stop
+  with 25 to 87 comparable cases each.
+- **Weakly:** "what worked before". The millwright's recorded actions
+  mostly say it left the ticket parked and asked the owner.
+- **Not at all:** "tickets like this one", "this part of the code fails
+  often", cost, and "this change broke in production". No similarity key
+  or code area is recorded, and joining a field failure to the change
+  that caused it would be new work.
+
+### 8. Owner decisions that bear on this
+
+From tehas-docs `raw/decisions/` (paths in `raw/research-docs-om.md`):
+
+- **For learning from chats:** factory learning "should include things
+  like the codebase conventions, typical ticket adjustments, chat based
+  decisions and more"; queries "scoped to a repo / ticket / pr - so that
+  we could, for example make sure our own ticket chat would use this data
+  storage"; a session can send "decisions and learnings" at its end.
+- **Constraining it:** "make sure during ingestion/extraction you never
+  mention any specific names accounts etc"; "all information must be
+  generic"; records are observations, "not set as a fact"; contributors
+  are whitelisted per factory, "default is read only"; a policy said in
+  chat becomes a decision only on its own press.
+- **The secretary** is a read-only lookup into the knowledge store that
+  "would return the records and recommendation". The ticket chat is its
+  first listed consumer. It is not the personal assistant; it is one of
+  the things the assistant would read.
+- **Obeya from a chat bot** in Teams or Slack is noted as a way in.
+
+Two conflicts to settle:
+
+1. **Tone.** This repository says "polite and professional, short and
+   plain. No exclamation marks, no 'glad to help', no apologies or
+   praise" (`docs/decisions.md`, "Tone"), the spec says "no character, no
+   small talk, no moods", and the handover lists "no friendliness for its
+   own sake". The owner now asks for friendly. See the outside research
+   below: the two can be one thing.
+2. **Memory and yokoten.** `docs/decisions.md` says a person's memory is
+   "never the team's store, never yokoten". Reading learnings from
+   yokoten agrees with that. Writing a learning from a chat does not,
+   unless what is written is not the chat: a generic statement the person
+   pressed to share. yokoten's own rule 4 ("counts and facts, not
+   content") is also unsettled against learnings kept as text.
+
+### 9. What others do, and what studies say
+
+The full list, with a source for every rule and a mark for study, vendor
+guidance or inference, is in `raw/research-external.md`. The points that
+change the design:
+
+- **Three choices is a fine number.** Platforms settle on three or four.
+  The reported problems are relevance, labels and predictability
+  (NN/g, prompt suggestions and chatbots studies).
+- **Two kinds of button.** Teams, Material, Google's conversation design
+  and Linear keep "says something" and "does something" as different
+  kinds. No study tests it; it is convention.
+- **Labels:** verb first, name the object, two to four words, never "OK"
+  (NN/g, Google, Apple). One primary button a set (Slack).
+- **Stale buttons:** reply choices go after use; an act is checked on the
+  server as well as greyed (Bot Framework, Copilot Studio).
+- **A person approves a change of state** in Linear, GitHub, Rovo and
+  Devin: the tool suggests with a reason, the press is the person's.
+  Intercom: confirm once, and only before what is hard to undo.
+- **Predictable buttons are taken out of generation.** Zendesk, Decagon
+  and Intercom's procedures fix the labels and the permitted actions per
+  procedure and leave the wording to the model.
+- **A skill's description is its trigger:** what it does, "use when",
+  and what it is not for (Anthropic's Agent Skills guidance; Intercom
+  adds negative examples and replayable simulations).
+- **Good clarifying questions help, weak ones harm** (Zou et al. 2023),
+  and a 2026 preprint found that a clarifying exchange makes people check
+  the next answer less. So the answer after a choice restates what will
+  happen.
+- **A stated default moves choices strongly** (a meta-analysis of default
+  effects, d = 0.68). Recommend only with a reason.
+- **Reasons and citations persuade even when wrong** (Bansal et al.
+  2021 and later work). Cite only what was read this turn, and link to
+  it.
+- **Tone:** in NN/g's tone study trust explained about 52% of
+  willingness to recommend and friendliness about 8% more; tuning models
+  for warmth raised error rates by 10 to 30 points in a 2026 study whose
+  cause is disputed. People read warmth as the intent to help, not as
+  chattiness (McKee, Bai and Fiske).
+- **Doubt in the first person** ("I'm not sure") reduced over-reliance;
+  impersonal hedges did not (Kim et al., FAccT 2024).
+- **Memory:** the common pattern is to propose, show, allow edits, and
+  say when a memory shaped an answer. Rule 3 here is stricter than
+  ChatGPT's behaviour and should stay.
+
+Gaps in that research: two papers (Horvitz 1999, Zou 2023) were read from
+abstracts only; nothing was found that measures consultative behaviours
+as a set, so the answer shape in the specification is a design choice.
+
+## Candidate skills, ranked across all sources
+
+Frequency is from the readers' counts. "Acts" is a press on the ticket;
+"replies" only sends words; "opens" goes somewhere.
+
+| # | Situation | How it is known | Frequency | Buttons that fit |
+| --- | --- | --- | --- | --- |
+| 1 | It stopped: what now, by kind of stop | the stop's cause and reason | 740 stops on 370 tickets in tehas; 85% of cycles | by kind, see finding 1 |
+| 2 | The planner has open points | a planning question waits | 67 of 80 and 39 of 42 drafts | Take the planner's proposals (acts); answer one point (replies); End the session (acts) |
+| 3 | The work is in a pull request | a pull request is open on a stopped or finished ticket | about 180 events in tehas, 55 in industry | Open the pull request (opens); Try again from scratch (acts, second) |
+| 4 | The ticket cannot be built as written | the stop's reason | 65 in tehas, 33 in industry | by reason: Change the ticket, Refine, Ask for a blueprint, Close |
+| 5 | The planning turn did not finish | the turn's outcome | 37 and 31 turns | Run the turn again (acts); Add "Done when" (acts) |
+| 6 | The press did nothing, or is pending | a refusal on record; a pending press | 62 refusals | the press that does work, by cause |
+| 7 | It waits for another ticket | a hold with a ticket in its reason | 113 holds on 93 tickets | Hold, waiting for #N (acts); Lift the hold (acts) when #N closed |
+| 8 | The same stop, again | the stop's repeat count | 30 tickets in pi-rukas; 23 and 10 repeats in the history | Hold (acts) over Try again |
+| 9 | Sorting a finding from the millwright | the ticket came from the millwright and is unsorted | 269 tickets, 194 open | the verdict set (acts where a press exists) |
+| 10 | Already done, or a duplicate, before filing | the wizard's match | 26% closed unshipped; 20 planner duplicate calls | Don't file, it is covered by #N (replies); File it anyway (acts) |
+| 11 | One ticket or an epic | the draft's size | 44 epics; larger tickets stop twice as often | One ticket; An epic of N parts (replies) |
+| 12 | A problem report lacks the essentials | the draft is a problem | 15% to 36% carry each essential | one question at a time |
+| 13 | How an epic stands | the ticket is an epic | 35 epics in pi-rukas, 26 in industry with all parts closed | Close the epic (opens the close dialog) |
+| 14 | Ready for a go-ahead | the ticket waits for approval | 772 starts by approval | Approve (acts); Ask for a blueprint (acts) |
+| 15 | Frozen work | work is running | covered by the prompt today | none acts; Keep for later |
+| 16 | A ticket filed by O&M | the `om` labels | none yet | explain; the usual presses |
+| 17 | What needs me | the start card | every visit | open each ticket (opens) |
