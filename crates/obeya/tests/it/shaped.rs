@@ -212,7 +212,8 @@ async fn a_shaped_turn_offers_no_hold() {
 async fn a_shaped_turn_offers_an_answer_only_word_for_word_from_the_question() {
     let (w, c) = shaped().await;
     let mut v = crate::common::view(457, "question", "Waiting on an answer", json!([]));
-    v["question"] = json!({"choices": ["Merge as it is", "Wait for a fix"], "why": null});
+    v["question"] = json!({"answers": [{"label": "Merge as it is", "choice": "option:1"},
+                                       {"label": "Wait for a fix", "choice": "option:2"}], "why": null});
     w.industry
         .set(Method::GET, "/obeya/f/acme/ticket/457", 200, v.clone());
     w.industry
@@ -263,7 +264,7 @@ async fn a_shaped_turn_offers_an_answer_only_word_for_word_from_the_question() {
     let act = w.industry.calls("/obeya/f/acme/ticket/457/act");
     assert_eq!(
         act[0].body,
-        Some(json!({"kind": "answer", "choice": "Merge as it is"}))
+        Some(json!({"issue": 457, "choice": "option:1", "by": "alice"}))
     );
 }
 

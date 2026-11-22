@@ -286,9 +286,14 @@
 # the kit is typed now, with JSDoc in its modules, so the first view grows
 # by 7315 bytes of script and the total by the same, all of it the kit's
 # own files under vendor/tehas. Obeya's own code is unchanged.
+# Raised again, for the owner to confirm, for the answer press of industry
+# 2.0 (D24): a question's answers read by label with the word each sends,
+# a label without its word not offered, and the answer that waits found by
+# its word while the others stay on. The first view and the total by 170
+# bytes of script, in obeya-text.js.
 library solid 123689
-page obeya 202930 59618
-total obeya 393262 109371
+page obeya 203100 59618
+total obeya 393432 109371
 lazy account 4470
 lazy acts 41616
 lazy board 46555

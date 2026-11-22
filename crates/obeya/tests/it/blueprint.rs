@@ -1,7 +1,7 @@
-//! A blueprint's question and the presses that wait for the factory (D16):
-//! an answer ticks its box, Reply to the planner sends the person's own
-//! words, a press waits as pending until the factory acts, and the helper
-//! keeps to all of it.
+//! A blueprint's question and the presses that wait for the factory (D16,
+//! D24): an answer is sent by the word the question offers for it, Reply to
+//! the planner sends the person's own words, a press waits as pending until
+//! the factory acts, and the helper keeps to all of it.
 
 use hyper::Method;
 use obeya::{answers, decide};
@@ -13,24 +13,19 @@ const F: &str = "/api/f/acme";
 const VIEW: &str = "/obeya/f/acme/ticket/457";
 const ACT: &str = "/obeya/f/acme/ticket/457/act";
 
-/// Industry's answer to the ticked-box answer press, inlined from
-/// tehas-industry d1a3dca0 (`crates/workshop/tests/samples/obeya/`). Since
-/// 7c1eadec industry answers that press with a 409 (`act.answer.json`), and
-/// its 2.0 answer press has samples of its own (`act.answer.recorded.json`
-/// and the four beside it). Obeya keeps the old press until the
-/// answer-press pull request, so this answer stays as that press had it,
-/// Prototype stage and all.
-const ACT_ANSWER: &str = r#"{"status":200,"body":{"factory":"acme-web","issue":434,"title":"Issue 434","url":"https://github.com/acme/acme-web/issues/434","you":"janit","managed":true,"state":{"says":"Waiting on an answer","tone":"ask","kind":"question"},"lock":null,"waits":null,"question":{"choices":[],"why":null},"actions":[{"kind":"start","text":"Start","enabled":false,"why":"A question waits for an answer first."},{"kind":"hold","text":"Hold","enabled":true,"why":null},{"kind":"top","text":"To the top","enabled":true,"why":null},{"kind":"retry","text":"Retry","enabled":false,"why":"Only a stopped ticket can be tried again."},{"kind":"plan","text":"Ask for a blueprint","enabled":false,"why":"A question waits for an answer first."},{"kind":"reply","text":"Reply to the planner","enabled":true,"why":null},{"kind":"close","text":"Close","enabled":true,"why":null,"reasons":["completed","not_planned","duplicate"]}],"chat":[{"id":1,"at":0,"kind":"press","who":"janit","text":"janit answered: End this planning session","logged":"https://github.com/acme/acme-web/issues/434#issuecomment-9"}],"assistant":{"on":false,"thinking":false},"logbook":[{"id":"opened","at":1793781600,"who":"janit","kind":"opened","text":"Shaped with the ticket wizard.\n\nWhat issue 434 asks for.","url":"https://github.com/acme/acme-web/issues/434","more":0,"html":"<p>Shaped with the ticket wizard.</p><p>What issue 434 asks for.</p>"},{"id":"7","at":1793782800,"who":"acme-bot","kind":"question","text":"How should the ball be drawn?\n\n- [x] Update this issue\n- [ ] End this planning session\n\nTick one box, or reply in a comment. Only an answer from an account that may authorise work counts.","url":"https://github.com/acme/acme-web/issues/434#issuecomment-7","more":0,"html":"<p>How should the ball be drawn?</p><ul><li>[x] Update this issue</li><li>[ ] End this planning session</li></ul><p>Tick one box, or reply in a comment. Only an answer from an account that may authorise work counts.</p>"},{"id":"9","at":1793782800,"who":"acme-bot","kind":"question","text":"How should the ball be drawn?\n\n- [ ] Update this issue\n- [x] End this planning session\n\nTick one box, or reply in a comment. Only an answer from an account that may authorise work counts.","url":"https://github.com/acme/acme-web/issues/434#issuecomment-9","more":0,"html":"<p>How should the ball be drawn?</p><ul><li>[ ] Update this issue</li><li>[x] End this planning session</li></ul><p>Tick one box, or reply in a comment. Only an answer from an account that may authorise work counts.</p>"}],"pending":{"kind":"answer","choice":"End this planning session","by":"janit","at":0,"stale":false},"progress":{"stages":[{"key":"proto","name":"Prototype","mark":"skip","fact":{"text":"none"}},{"key":"line","name":"In line","mark":"done","fact":{"text":""}},{"key":"plan","name":"Blueprint","mark":"done","fact":{"text":"skipped"}},{"key":"prod","name":"Production","mark":"wait","fact":{"text":"waits on a person"}},{"key":"review","name":"Review","mark":"todo","fact":{"text":""}},{"key":"ship","name":"Shipped","mark":"todo","fact":{"text":""}}],"detail":{"at":3,"tone":"review","ask":true,"rows":[[{"kind":"what","text":"Waiting on an answer."},{"kind":"text","text":"The factory asks a question, in the chat below."}]],"ticks":null}},"walk":{"may_withdraw":true,"may_change":true},"text":"What issue 434 asks for.","millwright":{"ask":null,"acts":[]},"preview":null}}"#;
+/// Industry's answer to an answer press: `act.answer.recorded.json` at
+/// tehas-industry b82e214a.
+const ACT_ANSWER: &str = include_str!("../industry-samples/act.answer.recorded.json");
 /// Industry's answer to Reply to the planner: `act.reply.json` at
-/// tehas-industry 7c1eadec, as one line.
-const ACT_REPLY: &str = r#"{"status":200,"body":{"factory":"acme-web","issue":434,"title":"Issue 434","url":"https://github.com/acme/acme-web/issues/434","you":"janit","managed":true,"state":{"says":"Waiting on an answer","tone":"ask","kind":"question"},"lock":null,"waits":null,"question":{"choices":["Update this issue","End this planning session"],"why":"This factory reads no ticked box. Answer with the choice's word, as {issue, choice, by}."},"actions":[{"kind":"start","text":"Start","enabled":false,"why":"A question waits for an answer first."},{"kind":"hold","text":"Hold","enabled":true,"why":null},{"kind":"top","text":"To the top","enabled":true,"why":null},{"kind":"retry","text":"Retry","enabled":false,"why":"Only a stopped ticket can be tried again."},{"kind":"plan","text":"Blueprint","enabled":false,"why":"A question waits for an answer first."},{"kind":"reply","text":"Reply to the planner","enabled":true,"why":null},{"kind":"close","text":"Close","enabled":true,"why":null,"reasons":["completed","not_planned","duplicate"]}],"chat":[{"id":1,"at":0,"kind":"press","who":"janit","text":"janit replied to the planner","logged":"https://github.com/acme/acme-web/issues/434#issuecomment-1"}],"assistant":{"on":false,"thinking":false},"logbook":[{"id":"opened","at":1793781600,"who":"janit","kind":"opened","text":"Shaped with the ticket wizard.\n\nWhat issue 434 asks for.","url":"https://github.com/acme/acme-web/issues/434","more":0,"html":"<p>Shaped with the ticket wizard.</p><p>What issue 434 asks for.</p>"},{"id":"7","at":1793782800,"who":"acme-bot","kind":"question","text":"How should the ball be drawn?\n\n- [x] Update this issue\n- [ ] End this planning session\n\nTick one box, or reply in a comment. Only an answer from an account that may authorise work counts.","url":"https://github.com/acme/acme-web/issues/434#issuecomment-7","more":0,"html":"<p>How should the ball be drawn?</p><ul><li>[x] Update this issue</li><li>[ ] End this planning session</li></ul><p>Tick one box, or reply in a comment. Only an answer from an account that may authorise work counts.</p>"},{"id":"9","at":1793782800,"who":"acme-bot","kind":"question","text":"How should the ball be drawn?\n\n- [ ] Update this issue\n- [ ] End this planning session\n\nTick one box, or reply in a comment. Only an answer from an account that may authorise work counts.","url":"https://github.com/acme/acme-web/issues/434#issuecomment-9","more":0,"html":"<p>How should the ball be drawn?</p><ul><li>[ ] Update this issue</li><li>[ ] End this planning session</li></ul><p>Tick one box, or reply in a comment. Only an answer from an account that may authorise work counts.</p>"}],"pending":{"kind":"reply","choice":null,"by":"janit","at":0,"stale":false},"progress":{"stages":[{"key":"idea","name":"Idea","mark":"done","fact":{"text":""}},{"key":"line","name":"In line","mark":"done","fact":{"text":""}},{"key":"plan","name":"Blueprint","mark":"done","fact":{"text":"skipped"}},{"key":"prod","name":"Production","mark":"wait","fact":{"text":"waits on a person"}},{"key":"review","name":"Review","mark":"todo","fact":{"text":""}},{"key":"ship","name":"Shipped","mark":"todo","fact":{"text":""}}],"detail":{"at":3,"tone":"review","ask":true,"rows":[[{"kind":"what","text":"Waiting on an answer."},{"kind":"text","text":"The factory asks a question, in the chat below."}]],"ticks":null}},"walk":{"may_withdraw":true,"may_change":true},"text":"What issue 434 asks for.","millwright":{"ask":null,"acts":[]},"preview":null,"said":"Your reply is sent to the planner. It reads it on its next turn."}}"#;
+/// tehas-industry b82e214a.
+const ACT_REPLY: &str = include_str!("../industry-samples/act.reply.json");
 const ACT_PENDING_REFUSED: &str = r#"{"status":409,"body":{"error":"That is sent already. The factory acts on it at its next look."}}"#;
 
 fn sample(s: &str) -> Value {
     serde_json::from_str(s).unwrap()
 }
 
-/// #457's view with its blueprint's question waiting: tehas's two boxes,
+/// #457's view with its blueprint's question waiting: tehas's two answers,
 /// Reply to the planner, and the drafted blueprint in the factory's newest
 /// comment.
 fn asking(pending: Value) -> Value {
@@ -40,9 +35,10 @@ fn asking(pending: Value) -> Value {
         "Waiting on an answer",
         json!([{"kind": "reply", "text": "Reply to the planner", "enabled": true, "why": null}]),
     );
-    v["question"] = json!({"choices": [decide::UPDATE_ISSUE, decide::END_SESSION], "why": null});
+    v["question"] = json!({"answers": [{"label": decide::UPDATE_ISSUE, "choice": "update"},
+                                       {"label": decide::END_SESSION, "choice": "end"}], "why": null});
     v["logbook"] = json!([{"who": "tehas", "kind": "question", "text": format!(
-        "Blueprint, turn 1.\n\n1. Count per account.\n\n- [ ] {}\n- [ ] {}", decide::UPDATE_ISSUE, decide::END_SESSION)}]);
+        "Blueprint, turn 1.\n\n1. Count per account.\n\n- {}\n- {}", decide::UPDATE_ISSUE, decide::END_SESSION)}]);
     v["pending"] = pending;
     v
 }
@@ -150,23 +146,52 @@ fn last_helper(got: &Value) -> Value {
 fn industrys_answers_to_the_new_presses_read_with_their_pending_press() {
     let a = sample(ACT_ANSWER);
     let v: answers::View = answers::read(&a["body"]).expect("an answer's view");
-    let p = v.pending.expect("the answer waits");
+    let p = v.pending.clone().expect("the answer waits");
     assert_eq!(
         (p.kind.as_str(), p.choice.as_deref(), p.stale),
-        ("answer", Some(decide::END_SESSION), false)
+        ("answer", Some("option:1"), false)
     );
-    // The tick took the question's boxes: none is offered again.
-    assert!(v.question.unwrap().choices.is_empty());
-    assert!(decide::waits_already(
-        Some(&p),
-        "answer",
-        Some(decide::END_SESSION)
-    ));
+    // The question still offers every answer, each by its word; the one
+    // that waits reads back as its label.
+    let q = v.question.clone().unwrap();
+    assert_eq!(
+        q.offered().map(|(l, c)| (l, c.word())).collect::<Vec<_>>(),
+        [
+            ("Adopt all", "option:1".to_owned()),
+            (decide::UPDATE_ISSUE, "update".to_owned()),
+            (decide::END_SESSION, "end".to_owned())
+        ]
+    );
+    let w = v.waiting().unwrap();
+    assert_eq!(w.label, Some("Adopt all"));
+    assert!(decide::waits_already(Some(&w), "answer", Some("Adopt all")));
     assert!(!decide::waits_already(
-        Some(&p),
+        Some(&w),
         "answer",
         Some(decide::UPDATE_ISSUE)
     ));
+    // A word the question no longer offers has no label: never guessed.
+    let mut gone = a["body"].clone();
+    gone["question"]["answers"] = json!([{"label": decide::END_SESSION, "choice": "end"}]);
+    let v2: answers::View = answers::read(&gone).unwrap();
+    assert_eq!(v2.waiting().unwrap().label, None);
+    // A label without a word Obeya can send is not offered.
+    gone["question"]["answers"] = json!([{"label": "Adopt all", "choice": "adopt"}, {"label": decide::END_SESSION, "choice": "end"}]);
+    let q: answers::Question = answers::read(&gone["question"]).unwrap();
+    assert_eq!(q.choice_of("Adopt all"), None);
+    assert_eq!(q.label_of("adopt"), None);
+    assert_eq!(
+        q.choice_of(decide::END_SESSION)
+            .map(|c| c.word())
+            .as_deref(),
+        Some("end")
+    );
+    // A question without its answers, or an answer without its word, does
+    // not read.
+    gone["question"] = json!({"choices": [decide::END_SESSION], "why": null});
+    assert!(answers::read::<answers::View>(&gone).is_none());
+    gone["question"] = json!({"answers": [{"label": decide::END_SESSION}], "why": null});
+    assert!(answers::read::<answers::View>(&gone).is_none());
     let r = sample(ACT_REPLY);
     let v: answers::View = answers::read(&r["body"]).expect("a reply's view");
     let p = v.pending.expect("the reply waits");
@@ -197,11 +222,9 @@ fn industrys_answers_to_the_new_presses_read_with_their_pending_press() {
 
 #[test]
 fn the_rules_of_a_press_that_waits_and_of_a_reply() {
-    let p = |kind: &str, choice: Option<&str>, stale: bool| answers::Pending {
-        kind: kind.to_owned(),
-        choice: choice.map(str::to_owned),
-        by: "alice".to_owned(),
-        at: 0,
+    let p = |kind: &'static str, label: Option<&'static str>, stale: bool| decide::Waiting {
+        kind,
+        label,
         stale,
     };
     let end = p("answer", Some(decide::END_SESSION), false);
@@ -216,6 +239,12 @@ fn the_rules_of_a_press_that_waits_and_of_a_reply() {
         Some(decide::UPDATE_ISSUE)
     ));
     assert!(!decide::waits_already(Some(&end), "reply", None));
+    // An answer whose word the question no longer offers is no label's.
+    assert!(!decide::waits_already(
+        Some(&p("answer", None, false)),
+        "answer",
+        None
+    ));
     assert!(!decide::waits_already(
         None,
         "answer",
@@ -236,6 +265,10 @@ fn the_rules_of_a_press_that_waits_and_of_a_reply() {
     assert_eq!(
         decide::pending_said("answer", Some(decide::END_SESSION)),
         "The answer \u{201c}End this planning session\u{201d} is sent. The factory acts on it at its next look."
+    );
+    assert_eq!(
+        decide::pending_said("answer", None),
+        "Your answer is sent. The factory acts on it at its next look."
     );
     assert_eq!(
         decide::pending_said("reply", None),
@@ -472,7 +505,7 @@ async fn a_reply_is_not_offered_where_no_question_of_the_planner_waits() {
 
 #[tokio::test]
 async fn a_press_that_waits_for_the_factory_is_not_offered_again_until_it_is_stale() {
-    let end = json!({"kind": "answer", "choice": decide::END_SESSION, "by": "alice", "at": 0, "stale": false});
+    let end = json!({"kind": "answer", "choice": "end", "by": "alice", "at": 0, "stale": false});
     let (w, c) = world("question", asking(end.clone())).await;
     w.model.push(calls(
         "",

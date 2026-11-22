@@ -1060,7 +1060,7 @@ async fn the_fixture_answers_in_industrys_shapes() {
     let world = Arc::new(FixtureWorld::new());
     let i = FixtureIndustry(Arc::clone(&world));
     let f = format!("/obeya/f/{}", obeya::fixture::FACTORY);
-    let calls: [(Method, String, Option<Value>, &str); 18] = [
+    let calls: [(Method, String, Option<Value>, &str); 21] = [
         (
             Method::POST,
             "/obeya/take".into(),
@@ -1139,6 +1139,26 @@ async fn the_fixture_answers_in_industrys_shapes() {
             format!("{f}/ticket/440/act"),
             Some(json!({"kind": "close", "reason": "completed"})),
             "act.close.refused.json",
+        ),
+        // An answer to #418's question (D24): by its word, as the person;
+        // as another; and a word the question does not offer.
+        (
+            Method::POST,
+            format!("{f}/ticket/418/act"),
+            Some(json!({"issue": 418, "choice": "option:1", "by": obeya::fixture::LOGIN})),
+            "act.answer.recorded.json",
+        ),
+        (
+            Method::POST,
+            format!("{f}/ticket/418/act"),
+            Some(json!({"issue": 418, "choice": "option:1", "by": "bea"})),
+            "act.answer.not-yours.json",
+        ),
+        (
+            Method::POST,
+            format!("{f}/ticket/418/act"),
+            Some(json!({"issue": 418, "choice": "option:9", "by": obeya::fixture::LOGIN})),
+            "act.answer.nothing-waits.json",
         ),
         (
             Method::POST,
@@ -1493,6 +1513,52 @@ async fn each_named_method_reads_industrys_samples() {
         (r.why, r.said),
         (Why::Conflict, said_in("act.refused.json"))
     );
+    // An answer (D24): the view after it, its answer waiting by its word
+    // and read back as the question's label; in words too.
+    let ask = Press::Answer(AnswerAsk {
+        choice: Choice::Option(1),
+        by: "janit".to_owned(),
+    });
+    // An answer in words waits by no word of the question's, so it has no
+    // label (Obeya sends none yet).
+    for (name, label) in [
+        ("act.answer.recorded.json", Some("Adopt all")),
+        ("act.answer.words.json", None),
+    ] {
+        let a = playing(name).await.press(ON, 434, &ask).await.unwrap();
+        assert_eq!(a.doc.as_json(), &body(name), "{name}");
+        let w = a.read.waiting().unwrap();
+        assert_eq!(
+            (w.kind, w.label, w.stale),
+            ("answer", label, false),
+            "{name}"
+        );
+        assert_eq!(
+            a.read
+                .question
+                .as_ref()
+                .unwrap()
+                .choice_of(decide::END_SESSION),
+            Some(Choice::End)
+        );
+    }
+    for (name, why) in [
+        ("act.answer.not-allowed.json", Why::Conflict),
+        ("act.answer.not-yours.json", Why::Forbidden),
+        ("act.answer.nothing-waits.json", Why::Conflict),
+    ] {
+        let r = refusal(playing(name).await.press(ON, 434, &ask).await);
+        assert_eq!((r.why, r.said), (why, said_in(name)), "{name}");
+    }
+    // A stopped ticket's view reads; its stop's answers are not Obeya's yet.
+    let v = playing("ticket.stopped.json")
+        .await
+        .ticket(ON, 435)
+        .await
+        .unwrap()
+        .read()
+        .unwrap();
+    assert!(v.read.question.is_none());
     // A withdraw's answer is not the view a press answers: unreadable.
     let r = playing("withdraw.json")
         .await

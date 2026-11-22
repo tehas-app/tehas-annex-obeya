@@ -103,7 +103,7 @@ fn a_view_changes_industrys_sentences_and_no_persons_words() {
     let mut v = json!({
         "state": {"kind": "refreshing", "says": "Its pull request is being refreshed", "tone": "wait"},
         "lock": "Nothing can be added for 5 minutes.",
-        "question": {"choices": ["A"], "why": "Kept on GitHub alone."},
+        "question": {"answers": [{"label": "A", "choice": "option:1"}], "why": "Kept on GitHub alone."},
         "waits": {"on": [1], "text": "Waits on #1"},
         "actions": [{"kind": "hold", "enabled": false, "why": "Try again in a minute."}],
         "logbook": [{"who": "bea", "text": "See it on GitHub in 5 minutes."}],

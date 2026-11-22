@@ -213,13 +213,14 @@ pub enum Place {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Press {
     /// A reply to the planner: the person's words, and only them. Not
-    /// sent yet: the reply and the answer go as `AsCame` until tehas#2782
-    /// settles their words.
+    /// sent yet: the reply goes as `AsCame` until tehas#2782 settles its
+    /// words.
     Reply { text: String },
     /// An answer to the ticket's question, by its word (D24).
     Answer(AnswerAsk),
     /// Any other press, as the page or the helper's offer gave it (owner's
-    /// call 2). `kind` is the checked word; `act` goes whole.
+    /// call 2), the reply among them. `kind` is the checked word; `act`
+    /// goes whole.
     AsCame { kind: PressKind, act: AsCame },
 }
 

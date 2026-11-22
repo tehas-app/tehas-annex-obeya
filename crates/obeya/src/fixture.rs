@@ -268,25 +268,45 @@ const STALE_AGO: i64 = 40 * 60_000;
 /// How long the sample factory takes to start a turn on a reply.
 const REPLY_TAKEN: Duration = Duration::from_millis(8000);
 
-/// The blueprint question's comment, as tehas writes it, with `ticked` the
-/// box ticked, if any. The prototype's `bpQuestion`.
-pub fn bp_question(ticked: Option<&str>) -> String {
-    let b = |c: &str| if ticked == Some(c) { "x" } else { " " };
+/// The blueprint question's comment, as tehas writes it, its answers as
+/// plain text (D24). The prototype's `bpQuestion`.
+pub fn bp_question() -> String {
     format!(
-        "Blueprint, turn 1: show who opened each ticket.\n\n1. Show the login of the person who opened the ticket under its title.\n2. Link the login to that person's page on the tracker.\n\nOpen point: should a ticket the factory opened itself show the factory's name, or nothing?\n\n- [{}] {}\n- [{}] {}\n\nTick one box, or reply in a comment.",
-        b(decide::UPDATE_ISSUE),
+        "Blueprint, turn 1: show who opened each ticket.\n\n1. Show the login of the person who opened the ticket under its title.\n2. Link the login to that person's page on the tracker.\n\nOpen point: should a ticket the factory opened itself show the factory's name, or nothing?\n\n- {}\n- {}\n\nAnswer with one of these, or reply in a comment.",
         decide::UPDATE_ISSUE,
-        b(decide::END_SESSION),
         decide::END_SESSION
     )
 }
 
-/// Where the blueprint sample's question stands: the box ticked, the
-/// person's replies, the press the factory has not acted on yet (its kind,
-/// choice and when, in ms), and when the turn a reply started began (s).
+/// Industry's sentence beside the view once it has an answer.
+const ANSWER_SENT: &str = "Your answer is sent to the factory. It acts on it at its next look.";
+/// Industry's no to an answer no question waits for.
+const NOTHING_WAITS: &str =
+    "No question waits on this ticket for that answer, or it does not offer that choice.";
+
+/// The kind of a press as industry's act reads it, from its `kind` and
+/// whether it says who it is `by`: an answer is `{issue, choice, by}`
+/// (D24), and may say its kind; any other press says it.
+fn press_kind(kind: Option<&str>, by: bool) -> &str {
+    match kind {
+        Some(k) => k,
+        None if by => "answer",
+        None => "",
+    }
+}
+
+/// The blueprint sample's question as industry gives it: each answer's
+/// label and the word it sends (D24).
+const BP_ANSWERS: [(&str, &str); 2] = [
+    (decide::UPDATE_ISSUE, "update"),
+    (decide::END_SESSION, "end"),
+];
+
+/// Where the blueprint sample's question stands: the person's replies, the
+/// press the factory has not acted on yet (its kind, an answer's word and
+/// when, in ms), and when the turn a reply started began (s).
 #[derive(Default)]
 struct Asked {
-    ticked: Option<String>,
     replies: Vec<String>,
     pending: Option<(String, Option<String>, i64)>,
     turn_at: Option<i64>,
@@ -529,9 +549,9 @@ impl State {
     }
 
     /// Ticket `n`'s flow, as industry's debug route answers it (D17): the
-    /// label that made it ready, its comments whole, a box ticked on the
-    /// blueprint's question, the presses made, the factory's turn while it
-    /// plans or builds, and the state it is in now. Oldest first.
+    /// label that made it ready, its comments whole, the presses made, the
+    /// factory's turn while it plans or builds, and the state it is in now.
+    /// Oldest first.
     fn flow(&self, n: u64) -> Option<Value> {
         let i = self.items.get(&n)?;
         let v = self.view(n)?;
@@ -548,14 +568,6 @@ impl State {
             events.push(
                 json!({"at": secs(e["at"].as_i64().unwrap_or(now)), "who": who, "kind": "comment",
                 "id": e["id"], "url": e["url"], "body": e["text"], "by_bot": who == "tehas"}),
-            );
-        }
-        if let Some(a) = self.asked.as_ref().filter(|_| n == BLUEPRINTED)
-            && let (Some(t), Some((_, _, at))) = (&a.ticked, &a.pending)
-        {
-            events.push(
-                json!({"at": secs(at / 1000), "who": LOGIN, "kind": "edit", "comment_id": "q1",
-                "editor": LOGIN, "ticked": [t], "from": "last_edit"}),
             );
         }
         events.extend(
@@ -1162,7 +1174,8 @@ impl State {
             );
         }
         let question = (i.state == "ask" && closed.is_none())
-            .then(|| json!({"choices": ["Per account", "Per internet address"], "why": null}));
+            .then(|| json!({"answers": [{"label": "Per account", "choice": "option:1"},
+                                        {"label": "Per internet address", "choice": "option:2"}], "why": null}));
         let comments: Vec<(&str, i64, &str)> = match n {
             418 => vec![(
                 "tehas",
@@ -1240,25 +1253,25 @@ impl State {
         Some(v)
     }
 
-    /// The blueprint sample's ticket as industry shows it (D16): its
-    /// question's unticked boxes, none once one is ticked; Reply to the
-    /// planner while it waits; the question and the person's replies among
-    /// its comments; the press the factory has not acted on yet.
+    /// The blueprint sample's ticket as industry shows it (D16, D24): its
+    /// question's answers while it waits, an answer waiting among them;
+    /// Reply to the planner while it waits; the question and the person's
+    /// replies among its comments; the press the factory has not acted on
+    /// yet.
     fn blueprinted(v: &mut Value, a: &Asked, state: &str, now: i64) {
         let rule = |k: &str, text: &str, enabled: bool, why: Option<&str>| json!({"kind": k, "text": text, "enabled": enabled, "why": why});
         let asks = state == "ask";
-        let boxes: Vec<&str> = if asks && a.ticked.is_none() {
-            vec![decide::UPDATE_ISSUE, decide::END_SESSION]
-        } else {
-            vec![]
-        };
         v["question"] = if asks {
-            json!({"choices": boxes, "why": null})
+            let answers: Vec<Value> = BP_ANSWERS
+                .iter()
+                .map(|(label, choice)| json!({"label": label, "choice": choice}))
+                .collect();
+            json!({"answers": answers, "why": null})
         } else {
             Value::Null
         };
         // The oracle's row: industry's disabled start is left out, so Reply
-        // to the planner keeps its place beside the boxes.
+        // to the planner keeps its place beside the answers.
         if asks && let Some(list) = v["actions"].as_array_mut() {
             list.push(rule("reply", decide::REPLY, true, None));
         }
@@ -1279,8 +1292,10 @@ impl State {
         }
         if let Some(log) = v["logbook"].as_array_mut() {
             let url = format!("https://example.com/acme/acme-web/issues/{BLUEPRINTED}");
-            log.push(json!({"id": "q1", "at": now - 2 * 3600, "who": "tehas", "kind": "question",
-                            "text": bp_question(a.ticked.as_deref()), "more": 0, "url": format!("{url}#q1")}));
+            log.push(
+                json!({"id": "q1", "at": now - 2 * 3600, "who": "tehas", "kind": "question",
+                            "text": bp_question(), "more": 0, "url": format!("{url}#q1")}),
+            );
             for (k, r) in a.replies.iter().enumerate() {
                 log.push(
                     json!({"id": format!("r{k}"), "at": now - 60, "who": LOGIN, "kind": "",
@@ -1366,7 +1381,7 @@ impl World {
     /// A press on ticket `n` that industry answered, kept for its flow.
     fn pressed(&self, n: u64, press: &Value, answer: &Reply) {
         let at = crate::bridge::rfc3339(crate::now_ms());
-        let kind = press["kind"].as_str().unwrap_or("");
+        let kind = press_kind(press["kind"].as_str(), press.get("by").is_some());
         let words = match (kind, press["choice"].as_str()) {
             ("answer", Some(c)) => format!("{LOGIN} answered: {c}"),
             ("reply", _) => press["text"].as_str().unwrap_or("").to_owned(),
@@ -1374,8 +1389,13 @@ impl World {
         };
         let url = format!("https://example.com/acme/acme-web/issues/{n}");
         let (wrote, refused) = if answer.ok() {
-            let what = if kind == "answer" { "tick" } else { "comment" };
-            (json!({"what": what, "url": url}), Value::Null)
+            // An answer writes nothing on the tracker (D24).
+            let wrote = if kind == "answer" {
+                Value::Null
+            } else {
+                json!({"what": "comment", "url": url})
+            };
+            (wrote, Value::Null)
         } else {
             (Value::Null, answer.body["error"].clone())
         };
@@ -1487,7 +1507,8 @@ impl World {
     }
 
     /// A press on the blueprint sample's question, as industry makes it
-    /// (D16): an answer ticks its box and posts nothing; a reply posts the
+    /// (D16, D24): an answer is recorded by its word and posts nothing, and
+    /// another answer replaces it while it waits; a reply posts the
     /// person's words, and the factory starts a turn on it a little later.
     /// Either waits as pending until the factory acts, and the same press
     /// again meanwhile is refused. None when the sample is off.
@@ -1515,13 +1536,9 @@ impl World {
             }
             if kind == "answer" {
                 let c = choice.unwrap_or("");
-                if a.ticked.is_some() {
-                    return refuse("The question is answered already.");
+                if !BP_ANSWERS.iter().any(|(_, word)| *word == c) {
+                    return refuse(NOTHING_WAITS);
                 }
-                if c != decide::UPDATE_ISSUE && c != decide::END_SESSION {
-                    return refuse("That is not one of the question's choices.");
-                }
-                a.ticked = Some(c.to_owned());
                 a.pending = Some(("answer".to_owned(), Some(c.to_owned()), now));
             } else {
                 let Some(text) = body["text"].as_str().and_then(decide::reply_of) else {
@@ -1546,9 +1563,11 @@ impl World {
         }
         self.tell("ticket", json!({"issue": BLUEPRINTED}));
         let mut v = self.lock().view(BLUEPRINTED).unwrap_or_else(|| json!({}));
-        if kind == "reply" {
-            v["said"] = json!("Your reply is sent to the planner. It reads it on its next turn.");
-        }
+        v["said"] = json!(if kind == "reply" {
+            "Your reply is sent to the planner. It reads it on its next turn."
+        } else {
+            ANSWER_SENT
+        });
         Some(reply(200, v))
     }
 
@@ -1976,9 +1995,25 @@ impl FixtureIndustry {
                     let Some(state) = w.state_of(n) else {
                         return reply(404, json!({"error": "There is nothing here by that name."}));
                     };
-                    let kind = body["kind"].as_str().unwrap_or("");
+                    let kind = press_kind(body["kind"].as_str(), body.get("by").is_some());
                     if kind == "close" {
                         return w.close(n, &state, &body);
+                    }
+                    // An answer is {issue, choice, by}, as the person signed
+                    // in (D24); the old press of a box's label is no press.
+                    if kind == "answer" {
+                        if body["issue"].as_u64() != Some(n)
+                            || !body["choice"].is_string()
+                            || !body["by"].is_string()
+                        {
+                            return reply(400, json!({"error": "the body is not a press"}));
+                        }
+                        if body["by"] != LOGIN {
+                            return reply(
+                                403,
+                                json!({"error": "An answer is given as the account signed in, not as another."}),
+                            );
+                        }
                     }
                     if n == BLUEPRINTED
                         && matches!(kind, "answer" | "reply")
@@ -1991,6 +2026,15 @@ impl FixtureIndustry {
                             409,
                             json!({"error": "No question of the planner waits for a reply."}),
                         );
+                    }
+                    if kind == "answer" && n != BLUEPRINTED {
+                        let view = w.lock().view(n).unwrap_or_default();
+                        let offered = view["question"]["answers"]
+                            .as_array()
+                            .is_some_and(|l| l.iter().any(|x| x["choice"] == body["choice"]));
+                        if !offered {
+                            return reply(409, json!({"error": NOTHING_WAITS}));
+                        }
                     }
                     let next = match (kind, state.as_str()) {
                         ("retry", "stop") => Some("build"),
@@ -2044,7 +2088,11 @@ impl FixtureIndustry {
                     if let Some(next) = next {
                         w.later(n, next);
                     }
-                    reply(200, w.lock().view(n).unwrap_or_else(|| json!({})))
+                    let mut v = w.lock().view(n).unwrap_or_else(|| json!({}));
+                    if kind == "answer" {
+                        v["said"] = json!(ANSWER_SENT);
+                    }
+                    reply(200, v)
                 }
                 .await;
                 // The press as industry keeps it for the ticket's flow (D17).

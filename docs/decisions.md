@@ -1050,6 +1050,8 @@ found, the dialog says the ticket is not open here.
 - D16. A blueprint's question is answered by a tick, a reply goes to the
   planner in the person's own words, and a press waits as pending until
   the factory acts. From tehas-obeya#33 and industry's #1526, 2026-11-21.
+  D24 supersedes its tick parts: an answer goes by the factory's answer
+  verb, by its word, and no box is ticked anywhere.
   Industry's answer press now ticks the box in the factory's newest plan
   question, as the person, and posts no comment, so "End this planning
   session" ends the session with no new turn. The view's choices are the
@@ -1095,7 +1097,7 @@ found, the dialog says the ticket is not open here.
     only: the prototype keeps one record of each ticket, so its list and
     its view never disagree. The Rust and page model tests cover it.
   The prototype shows it in `?sample=blueprint`, #443 with its drafted
-  blueprint and tehas's two boxes, its strip at Blueprint waiting on the
+  blueprint and tehas's two answers (two boxes before D24), its strip at Blueprint waiting on the
   person, and `?sample=blueprint-stale`, with a reply sent long ago; the
   fixture plays both, and leaves out industry's disabled Start, as the
   prototype's row does (`/fixture/reset` with
@@ -1405,6 +1407,34 @@ found, the dialog says the ticket is not open here.
   tehas 2.0 takes. The owner's call, 2026-11-22; nothing a person sees
   changes with it, so the prototype and its scenarios stay as they are.
   The levers kept for older industry go in their own pull requests.
+
+- D24. A question is answered through the factory's answer verb, never a
+  tick (tehas-obeya#61, tehas#2782, industry#1580). Industry's view lists
+  a question's answers as `{label, choice}`; Obeya shows each by its label
+  and sends `{issue, choice, by}`, the choice the word the question lists
+  beside that label, read fresh from the ticket when the answer is sent,
+  and `by` the person signed in. A word is never made from a label or a
+  place in the list, and a label without a word Obeya can send is not
+  offered. The page and the helper's offers name an answer by its label;
+  a label the question does not offer now is refused in Obeya's words.
+  `pending.choice` is the word, read back as its label wherever a person
+  sees it. While an answer waits, its own button reads "Sent, waiting for
+  the factory" and is off, and the other answer stays on: pressed, it is
+  sent and replaces the one that waits, as tehas takes it. No box is
+  ticked anywhere: the sample's question shows its answers as plain text
+  until tehas's own words for it come, the flow has no tick, and the
+  debug output no edit of a ticked box. Industry's statuses: a 400 is
+  Obeya's own sentence, "That answer could not be sent."; a 504, or a
+  connection lost after the answer went out, may mean it is recorded, so
+  the page says "The factory did not say in time whether it has the
+  answer. The ticket shows it on its next look.", with no note that it was
+  answered and no line that it waits, the ticket read again, and never
+  "try again". 403 and 409 are industry's own words, as for any press,
+  and 502 and 503 say industry cannot be reached. Reply to the planner and
+  a stopped ticket's Try again stay as they are; a stop's own answers
+  (retry, retry-text, park) and an answer in words wait for a later round.
+  The owner's call, 2026-11-22; the prototype and the built Obeya show it
+  the same.
 
 ## Open, for the owner
 

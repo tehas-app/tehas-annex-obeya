@@ -1145,10 +1145,11 @@ pub fn close_said(theirs: &str) -> String {
 pub const REPLY: &str = "Reply to the planner";
 /// The most characters a reply to the planner has, as industry takes it.
 pub const REPLY_MAX: usize = 4000;
-/// The box of a blueprint's question that makes its drafted blueprint the
-/// ticket's text.
+/// The answer of a blueprint's question that makes its drafted blueprint
+/// the ticket's text, as the sample labels it.
 pub const UPDATE_ISSUE: &str = "Update this issue";
-/// The last box of a blueprint's question: it ends the session, with no turn.
+/// The last answer of a blueprint's question, as the sample labels it: it
+/// ends the session, with no turn.
 pub const END_SESSION: &str = "End this planning session";
 /// What a press the factory has not acted on yet reads on its own button.
 pub const SENT_WAITING: &str = "Sent, waiting for the factory";
@@ -1204,28 +1205,38 @@ pub fn own_words(words: &str, said: &[&str]) -> bool {
         })
 }
 
-/// Whether `pending` is the press `kind` with `choice`: the same kind, and
-/// for an answer the same choice. A second reply is the same press, since
-/// the factory reads only the newest one.
-pub fn same_press(pending: &crate::answers::Pending, kind: &str, choice: Option<&str>) -> bool {
-    pending.kind == kind && (kind != "answer" || pending.choice.as_deref() == choice)
+/// A press the factory has not acted on yet (D16), in the words a person
+/// sees: its kind, an answer's label (none when the question no longer
+/// offers its word, D24), and whether it has waited long enough to be
+/// made again.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Waiting<'a> {
+    pub kind: &'a str,
+    pub label: Option<&'a str>,
+    pub stale: bool,
+}
+
+/// Whether `waiting` is the press `kind` with `choice`, an answer's label:
+/// the same kind, and for an answer the same label. Another answer is not
+/// the same press: it replaces the one that waits. A second reply is the
+/// same press, since the factory reads only the newest one.
+pub fn same_press(waiting: &Waiting<'_>, kind: &str, choice: Option<&str>) -> bool {
+    waiting.kind == kind
+        && (kind != "answer" || (waiting.label.is_some() && waiting.label == choice))
 }
 
 /// Whether the press `kind` with `choice` waits for the factory now, so it
 /// is not offered or made again. A stale one may be made again.
-pub fn waits_already(
-    pending: Option<&crate::answers::Pending>,
-    kind: &str,
-    choice: Option<&str>,
-) -> bool {
-    pending.is_some_and(|p| !p.stale && same_press(p, kind, choice))
+pub fn waits_already(waiting: Option<&Waiting<'_>>, kind: &str, choice: Option<&str>) -> bool {
+    waiting.is_some_and(|w| !w.stale && same_press(w, kind, choice))
 }
 
-/// What a press names when it says what was sent: an answer's choice, the
+/// What a press names when it says what was sent: an answer's label, the
 /// reply, or the press by its button.
 fn sent_what(kind: &str, choice: Option<&str>) -> String {
     match (kind, choice) {
         ("answer", Some(c)) => format!("the answer \u{201c}{c}\u{201d}"),
+        ("answer", None) => "your answer".to_owned(),
         ("reply", _) => "your reply to the planner".to_owned(),
         _ => press_label(kind, None),
     }

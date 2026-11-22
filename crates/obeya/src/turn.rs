@@ -151,8 +151,9 @@ fn system(
             }
         }
         if let Some(v) = view {
+            let q = crate::answers::read::<crate::answers::Question>(&v["question"]);
             let mut brief = json!({"says": v["state"]["says"], "text": v["text"], "actions": v["actions"],
-                                   "question": v["question"], "millwright": v["millwright"]});
+                                   "question": q.as_ref().map(tools::Asked::of), "millwright": v["millwright"]});
             if let Some(t) = app.ticket(factory, n)
                 && t.frozen
             {
