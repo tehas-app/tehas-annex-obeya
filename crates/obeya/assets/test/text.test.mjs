@@ -86,6 +86,11 @@ test("a press the factory has not acted on reads as sent on its own button, unti
   p = ticketPresses(view({ kind: "answer", choice: "End this planning session", by: "alice", at: 0, stale: true }, [...BOTH, { label: "Adopt all" }, { label: "Adopt none", choice: "" }]), 443, false, {});
   assert.deepEqual(p.question.map((q) => q.label), ["Update this issue", "End this planning session"]);
   assert.equal(p.stale, "The factory has not acted on your answer yet. It can be sent again.");
+  // A word Obeya cannot send is not offered either, and an answer waiting by one is "your answer".
+  p = ticketPresses(view({ kind: "answer", choice: "text", by: "alice", at: 0, stale: true }, [...BOTH, { label: "Say more", choice: "text" }, { label: "Zero", choice: "option:0" },
+    { label: "Padded", choice: "option:01" }, { label: "Too far", choice: "option:4294967296" }, { label: "Shout", choice: "End" }, { label: "Third", choice: "option:3" }]), 443, false, {});
+  assert.deepEqual(p.question.map((q) => q.label), ["Update this issue", "End this planning session", "Third"]);
+  assert.equal(p.stale, "The factory has not acted on your answer yet. It can be sent again.");
   p = ticketPresses(view({ kind: "answer", choice: "update", by: "alice", at: 0, stale: true }, BOTH), 443, false, {});
   assert.equal(p.stale, "The factory has not acted on the answer “Update this issue” yet. It can be sent again.");
   assert.ok(p.question.every((q) => !q.sent));

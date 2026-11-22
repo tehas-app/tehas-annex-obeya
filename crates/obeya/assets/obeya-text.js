@@ -211,6 +211,9 @@ const FROZEN_OFF = ["hold", "release"];
 /** What a press the factory has not acted on yet reads on its own button (D16). */
 export const SENT = "Sent, waiting for the factory";
 
+/** An answer's word Obeya can send, as Choice::of reads it. @param {unknown} w */
+const sendable = (w) => w === "update" || w === "end" || /^option:[1-9]\d{0,9}$/.test(String(w)) && +String(w).slice(7) < 2 ** 32;
+
 /** What a press names when it says what was sent. @param {string} kind @param {string | null} [label] */
 const sentWhat = (kind, label) => (kind === "answer" ? (label ? "the answer “" + label + "”" : "your answer") : kind === "reply" ? "your reply to the planner" : PRESS[kind] || "the press");
 
@@ -234,7 +237,7 @@ export function ticketPresses(v, n, frozen, busy) {
       reasons: a.kind === "close" ? closeReasons(a) : null };
   });
   /** @type {{ label: string, choice: string }[]} */
-  const answers = ((v.question && v.question.answers) || []).filter((/** @type {{ label: string, choice: string }} */ a) => a && typeof a.label === "string" && a.choice && typeof a.choice === "string");
+  const answers = ((v.question && v.question.answers) || []).filter((/** @type {{ label: string, choice: string }} */ a) => a && typeof a.label === "string" && sendable(a.choice));
   const w = p && p.kind === "answer" && answers.find((a) => a.choice === p.choice), label = w ? w.label : null;
   const question = v.question ? answers.map((a) => {
     const sent = waits && label === a.label;
