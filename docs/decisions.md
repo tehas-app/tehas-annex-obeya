@@ -1374,21 +1374,20 @@ as not found, and the dialog says the ticket is not open here.
   the factory, and the message limit that fails closed; the prototype and
   the built Obeya show it the same.
 
-- D22. A ticket's progress line has no Prototype stage and no `skip`
-  mark. It starts at In line and has five stages: In line, Blueprint,
-  Production, Review and Shipped, in the chat, the ticket view and a
-  closed ticket's line alike. tehas 2.0 removes the Protolab (tehas step
-  T14), and tehas-industry#1577 drops the stage from the ticket page's
-  progress: every stage's `detail.at` is one lower. Only the trio of
-  versions is supported, so Obeya keeps nothing for the old stage and
-  reads no `proto` or `skip`. This updates D15: a closed ticket's stages
-  are all to do, with no skipped stage kept. The stage colour tokens
-  `--stage-proto` and `--stage-proto-soft` stay: they are tehas's theme
-  tokens, which the blueprint's colour uses, not the stage. The owner's
-  call, 2026-11-22 (tehas-obeya#80); the prototype and the built Obeya
-  show it the same. The stage is parked, not abandoned: the owner means to
-  bring it back, and `docs/specs/parked-prototype-stage.md` records what
-  it was and where it lived.
+- D22. A ticket's progress line starts with an Idea stage: the ticket in
+  development, before it is in line. Then come In line, Blueprint,
+  Production, Review and Shipped, six stages in the chat, the ticket view
+  and a closed ticket's line alike. Idea replaces the Prototype stage and
+  its `skip` mark: tehas 2.0 removes the Protolab (tehas step T14,
+  tehas-obeya#80), and nothing in Obeya is called Prototype. Idea is now
+  until the ticket is in line, and done after, with no note under it;
+  every ticket the prototype and the fixture show is in line or later, so
+  its Idea is done. A closed ticket's stages are all to do, Idea among
+  them (this updates D15). Industry is asked to send the stage with the
+  key `idea` (tehas-industry#1577, held until it does). The stage colour
+  tokens `--stage-proto` and `--stage-proto-soft` stay: they are tehas's
+  theme tokens, not the stage. The owner's call, 2026-11-22; the
+  prototype and the built Obeya show it the same.
 
 ## Open, for the owner
 

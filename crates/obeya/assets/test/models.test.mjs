@@ -107,9 +107,9 @@ test("chat: the greeting, then a ticket's progress and its lines", () => {
     { seq: 3, at: NOW, who: "helper", text: "Pick", choices: { offer: false, chosen: null, items: [{ id: "a", label: "An idea", enabled: true }] } }];
   const m = chat(state({ cur: { cid: "c1", n: 431, chat: C("c1", "Index ticket titles", "ticket", 431), lines, missing: false, loading: false, found: 3 } }), {}, NOW);
   assert.equal(m.mode, "chat");
-  assert.equal(m.progress.stages.length, 5);
-  assert.equal(m.progress.stages[0].name, "In line");
-  assert.equal(m.progress.stages[2].mark, "stop");
+  assert.equal(m.progress.stages.length, 6);
+  assert.deepEqual([m.progress.stages[0].name, m.progress.stages[0].mark], ["Idea", "done"]);
+  assert.equal(m.progress.stages[3].mark, "stop");
   assert.equal(m.progress.frozen, null);
   assert.equal(m.progressOf, 431);
   // A ticket closed has left the open list: its progress is still about it,
@@ -120,8 +120,8 @@ test("chat: the greeting, then a ticket's progress and its lines", () => {
   assert.equal(m.lines[1].status.to, "Production");
   assert.ok(m.lines[2].choices.items[0].enabled);
   assert.deepEqual(stages({ progress: { stages: [{ key: "line", name: "In line", mark: "now", fact: { text: "2nd in line" } }], detail: { at: 0 } } }, "queue"), [{ key: "line", name: "In line", mark: "now", small: "2nd in line" }]);
-  // Without a view, the line starts at In line too: five stages, no Prototype.
-  assert.deepEqual(stages(null, "queue").map((x) => [x.key, x.mark]), [["line", "now"], ["plan", "todo"], ["prod", "todo"], ["review", "todo"], ["ship", "todo"]]);
+  // Without a view, the line starts at Idea, done once the ticket is in line: six stages, no Prototype.
+  assert.deepEqual(stages(null, "queue").map((x) => [x.key, x.name, x.mark]), [["idea", "Idea", "done"], ["line", "In line", "now"], ["plan", "Blueprint", "todo"], ["prod", "Production", "todo"], ["review", "Review", "todo"], ["ship", "Shipped", "todo"]]);
 });
 
 test("chat: a millwright's open ask on the ticket shows its options in the chat (A15)", () => {
@@ -567,8 +567,8 @@ test("closing (D15): offered only as industry lists it, last, and the logbook sa
   assert.equal(closedOf(shut([{ kind: "closed", reason: "completed" }, { kind: "reopened" }])), null);
   assert.deepEqual(closedOf(shut([{ kind: "closed", reason: "completed" }, { kind: "reopened" }, { kind: "closed", reason: "duplicate" }])).as, "a duplicate");
   // A closed ticket's stages: none current, none ticked, Shipped least of all, and no facts.
-  assert.deepEqual(closedStages([{ key: "line", name: "In line", mark: "done", small: "" }, { key: "prod", name: "Production, paused", mark: "stop", small: "3 turns" }, { key: "ship", name: "Shipped", mark: "done", small: "today" }]),
-    [{ key: "line", name: "In line", mark: "todo", small: "" }, { key: "prod", name: "Production", mark: "todo", small: "" }, { key: "ship", name: "Shipped", mark: "todo", small: "" }]);
+  assert.deepEqual(closedStages([{ key: "idea", name: "Idea", mark: "done", small: "" }, { key: "line", name: "In line", mark: "done", small: "" }, { key: "prod", name: "Production, paused", mark: "stop", small: "3 turns" }, { key: "ship", name: "Shipped", mark: "done", small: "today" }]),
+    [{ key: "idea", name: "Idea", mark: "todo", small: "" }, { key: "line", name: "In line", mark: "todo", small: "" }, { key: "prod", name: "Production", mark: "todo", small: "" }, { key: "ship", name: "Shipped", mark: "todo", small: "" }]);
   const view = { issue: 431, title: "Index", stage: "ship", text: "", logbook: [
     { id: "opened", at: (NOW - 5 * H) / 1000, who: "bea", kind: "opened", text: "x" }, { id: "c1", at: (NOW - H) / 1000, who: "alice", kind: "", text: "Same as the other.\n\nDuplicate of #457." },
     { id: "closed", at: (NOW - H) / 1000, who: "alice", kind: "closed", reason: "duplicate", of: 457, text: "" }] };
@@ -583,12 +583,12 @@ test("closing (D15): offered only as industry lists it, last, and the logbook sa
   const tv = /** @type {any} */ (ticket(at({ view, sheet: { kind: "ticket" } }), {}, NOW));
   assert.deepEqual([tv.pill, tv.says, tv.comments.length], ["done", "Closed (duplicate)", 1]);
   // Its stages have no current one and no Shipped tick, and no detail; nor does the chat's progress.
-  const prog = { stages: [{ key: "line", name: "In line", mark: "now", fact: { text: "9th in line" } }, { key: "ship", name: "Shipped", mark: "todo" }], detail: { at: 0, tone: "line", rows: [] } };
+  const prog = { stages: [{ key: "idea", name: "Idea", mark: "done", fact: { text: "" } }, { key: "line", name: "In line", mark: "now", fact: { text: "9th in line" } }, { key: "ship", name: "Shipped", mark: "todo" }], detail: { at: 1, tone: "line", rows: [] } };
   const tc2 = /** @type {any} */ (ticket(at({ view: { ...view, progress: prog }, sheet: { kind: "ticket" } }), {}, NOW));
-  assert.deepEqual(tc2.stages.map((x) => [x.mark, x.small]), [["todo", ""], ["todo", ""]]);
+  assert.deepEqual(tc2.stages.map((x) => [x.mark, x.small]), [["todo", ""], ["todo", ""], ["todo", ""]]);
   assert.equal(tc2.detail, null);
   const cp = /** @type {any} */ (progress(at({ tickets: [] }), { ...view, progress: prog }));
-  assert.deepEqual([cp.n, cp.stages.map((x) => x.mark).join()], [431, "todo,todo"]);
+  assert.deepEqual([cp.n, cp.stages.map((x) => x.mark).join()], [431, "todo,todo,todo"]);
 });
 
 test("columns: a width within its bounds and the room left, and a box folded onto a press", () => {

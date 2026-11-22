@@ -2012,26 +2012,26 @@ function toast(text, action) {
 
 // The progress panel. Stages and words are the ticket page's
 // (progress.rs STAGES), said the console's way. Sample states only.
-const PSTAGES = [["line", "In line"], ["plan", "Blueprint"], ["prod", "Production"], ["review", "Review"], ["ship", "Shipped"]];
+const PSTAGES = [["idea", "Idea"], ["line", "In line"], ["plan", "Blueprint"], ["prod", "Production"], ["review", "Review"], ["ship", "Shipped"]];
 function progressOf(n, st) {
   const ahead = Object.keys(TICKETS).filter((k) => TICKETS[k][1] === "queue" && +k < n).length;
   const place = ahead + 1, nth = place + (place === 1 ? "st" : place === 2 ? "nd" : place === 3 ? "rd" : "th");
   switch (st) {
-    case "queue": return { marks: ["now"], smalls: [nth + " in line"], kind: "line",
+    case "queue": return { marks: ["done", "now"], smalls: ["", nth + " in line"], kind: "line",
       lines: [["<span class=obeya-what>" + nth + " in line</span>", ahead ? "it starts when a lane is free and " + ahead + " ahead of it have started" : "it starts as soon as a lane is free"]] };
-    case "approve": return { marks: ["wait"], smalls: ["waits on " + AT], kind: "review",
+    case "approve": return { marks: ["done", "wait"], smalls: ["", "waits on " + AT], kind: "review",
       lines: [["<span class=obeya-what>Ready for your go-ahead</span>", "it starts once <b>" + AT + "</b> approves it"]] };
-    case "plan": return { marks: ["done", "now"], smalls: ["", "turn 2"], kind: "plan",
+    case "plan": return { marks: ["done", "done", "now"], smalls: ["", "", "turn 2"], kind: "plan",
       lines: [["<span class=obeya-what>Drawing the blueprint</span>", "turn <b>2</b>", "this turn <b>12 min</b>"]] };
-    case "ask": return { marks: ["done", "wait"], smalls: ["", "waits on " + AT], kind: "review",
+    case "ask": return { marks: ["done", "done", "wait"], smalls: ["", "", "waits on " + AT], kind: "review",
       lines: [["<span class=obeya-what>Waiting on an answer</span>", "the blueprint has one question for <b>" + AT + "</b>, in the chat below"]] };
-    case "build": return { marks: ["done", "done", "now"], smalls: ["", "3 turns", "step 6 of 11"], kind: "prod", ticks: [11, 6],
+    case "build": return { marks: ["done", "done", "done", "now"], smalls: ["", "", "3 turns", "step 6 of 11"], kind: "prod", ticks: [11, 6],
       lines: [["<span class=obeya-what>Writing the code</span>", "step <b>6 of 11</b>", "this step <b>18 min</b>"]] };
-    case "review": return { marks: ["done", "done", "done", "wait"], smalls: ["", "2 turns", "11 steps", "waits on a person"], kind: "review",
+    case "review": return { marks: ["done", "done", "done", "done", "wait"], smalls: ["", "", "2 turns", "11 steps", "waits on a person"], kind: "review",
       lines: [["<span class=obeya-what>Ready for review</span>", "a person reviews and merges it", "pull request <b>#461</b>"]] };
-    case "stop": return { marks: ["done", "done", "stop"], smalls: ["", "3 turns", "paused at step 10 of 11"], kind: "stop",
+    case "stop": return { marks: ["done", "done", "done", "stop"], smalls: ["", "", "3 turns", "paused at step 10 of 11"], kind: "stop",
       lines: [["<span class=obeya-what>Paused while checking the work</span>", "<b>1 h</b> ago"], ["one check took longer than allowed. Nothing is broken; try again from the chat."]] };
-    default: return { marks: ["done", "done", "done", "done", "done"], smalls: ["", "2 turns", "11 steps", "merged", "today 14:05"], kind: "ship",
+    default: return { marks: ["done", "done", "done", "done", "done", "done"], smalls: ["", "", "2 turns", "11 steps", "merged", "today 14:05"], kind: "ship",
       lines: [["<span class=obeya-what>Shipped</span>", "in <b>0.9 Ripeä Ilves</b>"], ["blueprint <b>41 min</b>", "production <b>2 h 26 min</b>"]] };
   }
 }
