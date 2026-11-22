@@ -11,6 +11,7 @@ use std::collections::BTreeSet;
 use serde_json::{Value, json};
 
 use crate::decide::{self, Stage, Ticket};
+use crate::industry::{Fail, On};
 use crate::model::{Args, Fields, Param, ToolSpec};
 use crate::store::{
     Act, Action, Adds, ChatKind, Draft, Edit, EditState, Pin, Queued, Shaped, Speaker, Sub,
@@ -488,18 +489,20 @@ async fn read_ticket(ctx: &Ctx<'_>, args: &Args) -> Value {
             None => refused("that ticket could not be read"),
         };
     };
-    match crate::industry::get(
-        &*ctx.app.industry,
+    let on = On {
         session,
-        ctx.factory,
-        &format!("ticket/{n}"),
-    )
-    .await
+        factory: ctx.factory,
+    };
+    match ctx
+        .app
+        .industry
+        .ticket(on, n)
+        .await
+        .and_then(crate::answers::Ticket::read)
     {
-        Ok(a) if a.ok() && crate::answers::read::<crate::answers::View>(&a.body).is_some() => {
-            let mut v = a.body;
-            crate::plain::view(&mut v);
-            let v = &v;
+        Ok(mut a) => {
+            a.doc.plain_view();
+            let v = a.doc.as_json();
             let comments: Vec<Value> = v["logbook"]
                 .as_array()
                 .map(|l| {
@@ -519,8 +522,8 @@ async fn read_ticket(ctx: &Ctx<'_>, args: &Args) -> Value {
                 "pending": pending_json(v), "blueprint": blueprint_json(v),
             }}))
         }
-        Ok(_) => refused("that ticket could not be read"),
-        Err(_) => refused("the factory's records cannot be reached just now"),
+        Err(Fail::Down(_)) => refused("the factory's records cannot be reached just now"),
+        Err(_) => refused("that ticket could not be read"),
     }
 }
 
@@ -683,19 +686,18 @@ async fn propose_press(ctx: &Ctx<'_>, left: &mut Left, args: &Args) -> Value {
         action.text = Some(w.clone());
     }
     // Checked against what the ticket allows now, when it can be read.
-    let view = match &ctx.session {
-        Some(session) => crate::industry::get(
-            &*ctx.app.industry,
-            session,
-            ctx.factory,
-            &format!("ticket/{n}"),
-        )
-        .await
-        .ok()
-        .filter(|a| a.ok())
-        .map(|a| a.body),
+    // Any yes is read by key, whether or not it reads as a view.
+    let got = match &ctx.session {
+        Some(session) => {
+            let on = On {
+                session,
+                factory: ctx.factory,
+            };
+            ctx.app.industry.ticket(on, n).await.ok()
+        }
         None => None,
     };
+    let view = got.as_ref().map(|t| t.doc.as_json());
     if kind == "reply"
         && !view.as_ref().is_some_and(|v| {
             v["actions"]
@@ -706,10 +708,10 @@ async fn propose_press(ctx: &Ctx<'_>, left: &mut Left, args: &Args) -> Value {
         return refused("no question of the planner waits for a reply");
     }
     // A press the factory has not acted on yet is not offered again (D16).
-    let pending = view
+    let pending = got
         .as_ref()
-        .and_then(crate::answers::read::<crate::answers::View>)
-        .and_then(|v| v.pending);
+        .and_then(|t| t.view.as_ref())
+        .and_then(|v| v.pending.clone());
     if decide::waits_already(pending.as_ref(), kind, choice.filter(|_| kind == "answer")) {
         let what = decide::pending_said(kind, choice.filter(|_| kind == "answer"));
         return json!({"error": format!("{} {what}", decide::SENT_ALREADY),
@@ -873,20 +875,20 @@ async fn propose_change(ctx: &Ctx<'_>, left: &mut Left, args: &Args) -> Value {
     let Some(session) = &ctx.session else {
         return refused("the factory's records cannot be reached just now");
     };
-    let view = match crate::industry::get(
-        &*ctx.app.industry,
+    let on = On {
         session,
-        ctx.factory,
-        &format!("ticket/{n}"),
-    )
-    .await
+        factory: ctx.factory,
+    };
+    let view = match ctx
+        .app
+        .industry
+        .ticket(on, n)
+        .await
+        .and_then(crate::answers::Ticket::read)
     {
-        Ok(a) if a.ok() => match crate::answers::read::<crate::answers::View>(&a.body) {
-            Some(v) => v,
-            None => return refused("that ticket could not be read"),
-        },
-        Ok(_) => return refused("that ticket could not be read"),
-        Err(_) => return refused("the factory's records cannot be reached just now"),
+        Ok(a) => a.read,
+        Err(Fail::Down(_)) => return refused("the factory's records cannot be reached just now"),
+        Err(_) => return refused("that ticket could not be read"),
     };
     if !view.walk.may_change {
         return refused(&decide::not_yours(n));
@@ -934,19 +936,18 @@ async fn read_progress(ctx: &Ctx<'_>, args: &Args) -> Value {
     let Some(session) = &ctx.session else {
         return refused("the factory's records cannot be reached just now");
     };
-    let view = match crate::industry::get(
-        &*ctx.app.industry,
+    let on = On {
         session,
-        ctx.factory,
-        &format!("ticket/{n}"),
-    )
-    .await
-    {
-        Ok(a) if a.ok() => a.body,
-        Ok(_) => return refused("that ticket could not be read"),
-        Err(_) => return refused("the factory's records cannot be reached just now"),
+        factory: ctx.factory,
     };
-    let p = decide::progress_facts(&view);
+    // Any yes is read by key, whether or not it reads as a view.
+    let got = match ctx.app.industry.ticket(on, n).await {
+        Ok(t) => t,
+        Err(Fail::Down(_)) => return refused("the factory's records cannot be reached just now"),
+        Err(_) => return refused("that ticket could not be read"),
+    };
+    let view = got.doc.as_json();
+    let p = decide::progress_facts(view);
     let past = ctx.app.past_durations(ctx.factory, session).await;
     // From when the step or turn began: shorter than the whole run, so the
     // estimate errs long.
@@ -963,7 +964,7 @@ async fn read_progress(ctx: &Ctx<'_>, args: &Args) -> Value {
     );
     // The person's own press started this turn: said as such, never put on
     // anyone else.
-    if own_turn(ctx, n, &t.kind, p.since, &view) {
+    if own_turn(ctx, n, &t.kind, p.since, view) {
         say = format!("{} {say}", decide::OWN_TURN);
         out["started_by"] = json!("the person's own press");
     }

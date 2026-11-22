@@ -10,8 +10,10 @@ use std::sync::Arc;
 
 use serde_json::{Value, json};
 
+use crate::answers::Verbatim;
 use crate::decide;
 use crate::gateway::{Failure, v1};
+use crate::industry::On;
 use crate::model::Args;
 use crate::store::{Action, ChatKind, Choice, Choices, EditState, LineData, Press, Speaker};
 use crate::tools::{self, Ctx, Left, Offer};
@@ -283,22 +285,31 @@ pub async fn run(app: Arc<App>, login: String, factory: String, cid: String, mod
     let view = async {
         match (chat.ticket, &session) {
             (Some(n), Some(s)) if chat.kind != ChatKind::Wizard => {
-                match crate::industry::get(&*app.industry, s, &factory, &format!("ticket/{n}"))
-                    .await
-                {
-                    Ok(a) if a.ok() => {
-                        let mut v = a.body;
-                        crate::plain::view(&mut v);
-                        Some(v)
+                let on = On {
+                    session: s,
+                    factory: &factory,
+                };
+                // Any yes is given, whether or not it reads as a view.
+                match app.industry.ticket(on, n).await {
+                    Ok(mut t) => {
+                        t.doc.plain_view();
+                        Some(t.doc)
                     }
-                    _ => None,
+                    Err(_) => None,
                 }
             }
             _ => None,
         }
     };
     let (view, mut shaping) = tokio::join!(view, shaping(&app, session.as_deref(), &factory));
-    let (prompt, given) = system(&app, &login, &factory, &chat, view.as_ref(), &shaping);
+    let (prompt, given) = system(
+        &app,
+        &login,
+        &factory,
+        &chat,
+        view.as_ref().map(Verbatim::as_json),
+        &shaping,
+    );
     // What the helper was given of the ticket at this turn, kept only while
     // the debug output is on (D17), so a reply can be read with what it saw.
     if app.experimental()

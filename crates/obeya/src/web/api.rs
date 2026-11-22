@@ -14,9 +14,9 @@ use tokio::sync::mpsc;
 
 use super::chat;
 use super::{App, Out, Who, error, json_reply, ok, sign_in};
-use crate::answers::{self, AskWaits};
+use crate::answers::{self, AskWaits, Ticket};
 use crate::decide;
-use crate::industry::{self, Down, Fail, Why};
+use crate::industry::{self, Down, Fail, On, Why};
 use crate::live::ChannelBody;
 use crate::plain;
 use crate::store::{Chat, ChatKind, Claim, Command, File, Filed, LineData, Speaker, Stale};
@@ -701,19 +701,20 @@ async fn session_log(app: &Arc<App>, who: &Who, f: &str, n: u64, q: Option<&str>
 }
 
 async fn view(app: &Arc<App>, who: &Who, f: &str, n: u64) -> R {
-    match industry::get(&*app.industry, &who.industry, f, &format!("ticket/{n}")).await {
-        Ok(a) if a.ok() && answers::read::<answers::View>(&a.body).is_none() => {
-            error(StatusCode::BAD_GATEWAY, super::DOWN)
+    let on = On {
+        session: &who.industry,
+        factory: f,
+    };
+    match app.industry.ticket(on, n).await.and_then(Ticket::read) {
+        Ok(a) => {
+            chat::tell_millwright(app, &who.login, f, n, a.doc.as_json());
+            ok(&chat::with_stage(app, f, n, a.doc.as_json()))
         }
-        Ok(a) if a.ok() => {
-            chat::tell_millwright(app, &who.login, f, n, &a.body);
-            ok(&chat::with_stage(app, f, n, &a.body))
-        }
-        Ok(a) if a.status == 404 => {
+        Err(Fail::Refused(r)) if r.why == Why::Missing => {
             error(StatusCode::NOT_FOUND, "There is no such open ticket here.")
         }
-        Ok(_) => error(StatusCode::BAD_GATEWAY, super::DOWN),
-        Err(d) => app.down(who, d),
+        Err(Fail::Down(d)) => app.down(who, d),
+        Err(Fail::Unreadable | Fail::Refused(_)) => error(StatusCode::BAD_GATEWAY, super::DOWN),
     }
 }
 

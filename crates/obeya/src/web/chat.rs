@@ -13,7 +13,7 @@ use hyper::{Response, StatusCode};
 use serde_json::{Value, json};
 
 use super::{App, Out, Who, error};
-use crate::answers::{Board, ReleasesAnswer};
+use crate::answers::{Board, ReleasesAnswer, Ticket};
 use crate::decide;
 use crate::industry::{Down, Fail, Hint, On};
 use crate::store::{
@@ -470,14 +470,10 @@ pub(super) async fn millwright_round(app: &Arc<App>, factory: &str, session: &st
     if watching.is_empty() {
         return;
     }
-    let Ok(a) =
-        crate::industry::get(&*app.industry, session, factory, &format!("ticket/{n}")).await
-    else {
+    let on = On { session, factory };
+    let Ok(a) = app.industry.ticket(on, n).await.and_then(Ticket::read) else {
         return;
     };
-    if !a.ok() || crate::answers::read::<crate::answers::View>(&a.body).is_none() {
-        return;
-    }
     let mut seen = BTreeSet::new();
     for (key, cid) in watching {
         if !seen.insert((key.clone(), cid.clone())) {
@@ -492,7 +488,14 @@ pub(super) async fn millwright_round(app: &Arc<App>, factory: &str, session: &st
             .ok()
             .and_then(|p| p.chat(factory, &cid).ok().flatten())
             .is_some_and(|c| c.kind == ChatKind::Ticket && c.ticket == Some(n));
-        tell_millwright_in(app, &login, factory, &cid, (!direct).then_some(n), &a.body);
+        tell_millwright_in(
+            app,
+            &login,
+            factory,
+            &cid,
+            (!direct).then_some(n),
+            a.doc.as_json(),
+        );
     }
 }
 

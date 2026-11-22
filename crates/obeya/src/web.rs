@@ -945,16 +945,10 @@ impl App {
                 .copied();
             let span = match known {
                 Some(s) => s,
-                None => match crate::industry::get(
-                    &*self.industry,
-                    session,
-                    factory,
-                    &format!("ticket/{n}"),
-                )
-                .await
-                {
-                    Ok(a) if a.ok() && a.body["state"]["kind"] == json!("done") => {
-                        let s = decide::took(&a.body);
+                None => match self.industry.ticket(On { session, factory }, n).await {
+                    // Read by key, whether or not it reads as a view.
+                    Ok(t) if t.doc.as_json()["state"]["kind"] == json!("done") => {
+                        let s = decide::took(t.doc.as_json());
                         self.took
                             .lock()
                             .unwrap_or_else(|e| e.into_inner())
