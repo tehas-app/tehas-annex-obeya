@@ -150,10 +150,10 @@ rule = "R2"
 what = "only the composition root (main.rs), the adapter and its contract tests name the gateway module; the turn, the fakes and the tests use the model port"
 pattern = '\bgateway::'
 files = ["crates/obeya/src/**/*.rs", "crates/obeya/tests/it/**/*.rs"]
-allowed = ["crates/obeya/src/gateway.rs", "crates/obeya/src/main.rs", "crates/obeya/tests/it/gateway_samples.rs", "crates/obeya/tests/it/privacy.rs"]
+allowed = ["crates/obeya/src/gateway.rs", "crates/obeya/src/main.rs", "crates/obeya/tests/it/gateway_port.rs", "crates/obeya/tests/it/gateway_samples.rs", "crates/obeya/tests/it/privacy.rs"]
 comment = "//"
 max = 5
-why = "Added by O5.1 (the gateway samples and the contract tests), at today's count: the model port (Model, Answer, Call, Failure) lives in gateway.rs, so web.rs:28, turn.rs:14, fixture.rs:18, tests/it/common.rs:14 and tests/it/turn.rs:2 import it from there. The contract tests (gateway_samples.rs) name the adapter by design, and privacy.rs is to search the bytes Gateway::request writes (O5.8). O5.6 moves the port to model.rs (5 to 2), O5.7 the fixture (2 to 1) and O5.8 the tests' Script (1 to 0)."
+why = "Added by O5.1 (the gateway samples and the contract tests), at today's count: the model port (Model, Answer, Call, Failure) lives in gateway.rs, so web.rs:28, turn.rs:14, fixture.rs:18, tests/it/common.rs:14 and tests/it/turn.rs:2 import it from there. The contract tests (gateway_samples.rs, and gateway_port.rs, the port's types on the same samples, apart because record.sh builds gateway_samples.rs on v0.6.3) name the adapter by design, and privacy.rs is to search the bytes Gateway::request writes (O5.8). O5.6 moves the port to model.rs (5 to 2), O5.7 the fixture (2 to 1) and O5.8 the tests' Script (1 to 0)."
 
 [[check]]
 id = "tests-gateway-wire"
@@ -161,10 +161,10 @@ rule = "R7"
 what = "the integration tests drive the model port, not the gateway's wire fields; the adapter's contract tests on the samples are the exception"
 pattern = '"(role|tool_calls|tool_call_id|function|arguments)"'
 files = ["crates/obeya/tests/it/**/*.rs"]
-allowed = ["crates/obeya/tests/it/gateway_samples.rs"]
+allowed = ["crates/obeya/tests/it/gateway_port.rs", "crates/obeya/tests/it/gateway_samples.rs"]
 comment = "//"
 max = 14
-why = "Added by O5.1 (the gateway samples and the contract tests), at today's count: the tests' Script (tests/it/common.rs) reads the offered tools' \"function\" names, and the tests read the messages a turn sent by \"role\" and \"tool_call_id\": shaped.rs 3, web.rs 3, blueprint.rs 2, frozen.rs 2, turn.rs 2, privacy.rs 1. O5.8 makes Script record the port's messages, 14 to 0."
+why = "Added by O5.1 (the gateway samples and the contract tests), at today's count: the tests' Script (tests/it/common.rs) reads the offered tools' \"function\" names, and the tests read the messages a turn sent by \"role\" and \"tool_call_id\": shaped.rs 3, web.rs 3, blueprint.rs 2, frozen.rs 2, turn.rs 2, privacy.rs 1. O5.8 makes Script record the port's messages, 14 to 0. O5.2 allowed tests/it/gateway_port.rs beside gateway_samples.rs: it reads the same samples back as the port's types, so it reads their wire fields too, and lives apart because record.sh builds gateway_samples.rs on v0.6.3, which has no port; the count is unchanged."
 
 [[check]]
 id = "prompt-sentences"
@@ -189,8 +189,8 @@ end = '[{;]'
 pattern = '\bValue\b'
 files = ["crates/obeya/src/**/*.rs"]
 comment = "//"
-max = 137
-why = "The baseline at f9df0c64, 106. #38 (v0.6.2) added 17: debug.rs 8, tools.rs 3, web/chat.rs 2, one each in decide, mask, store and web/api. The ratchet pull request (obeya-v2-ratchet) counts the fixture, 28: FixtureIndustry builds industry's answers and reads its bodies as Value, and FixtureModel reads the messages; step O2 makes both answer the typed ports. O3 typed the chat line, 151 to 137; store.rs keeps 4, two of them its own JSON column (Line::page, LineData::value) and the debug records. Steps O4 and O5 type the ports and the core."
+max = 139
+why = "The baseline at f9df0c64, 106. #38 (v0.6.2) added 17: debug.rs 8, tools.rs 3, web/chat.rs 2, one each in decide, mask, store and web/api. The ratchet pull request (obeya-v2-ratchet) counts the fixture, 28: FixtureIndustry builds industry's answers and reads its bodies as Value, and FixtureModel reads the messages; step O2 makes both answer the typed ports. O3 typed the chat line, 151 to 137; store.rs keeps 4, two of them its own JSON column (Line::page, LineData::value) and the debug records. O5.2 (the model port's types beside the old) raised it 137 to 139: the temporary converters gateway::v1::messages and gateway::v1::tools hand the old Model::ask its Vec<Value> while the turn moves to the port's types; O5.9 (the model port's contract) removes gateway::v1 and lowers it by both. Steps O4 and O5 type the ports and the core."
 
 [[check]]
 id = "untyped-fields"

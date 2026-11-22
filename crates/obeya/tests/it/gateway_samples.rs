@@ -50,13 +50,13 @@ use crate::common::{
 const DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/gateway-samples");
 const RECORD: &str = "OBEYA_RECORD_GATEWAY_SAMPLES";
 const F: &str = "/api/f/acme";
-const POOL: &str = "main";
-const MODEL: &str = "a-model-for-the-samples";
-const GATEWAY_KEY: &str = "gateway-key-of-the-millwright-0123456789abcdef";
+pub(crate) const POOL: &str = "main";
+pub(crate) const MODEL: &str = "a-model-for-the-samples";
+pub(crate) const GATEWAY_KEY: &str = "gateway-key-of-the-millwright-0123456789abcdef";
 const TEXT: &str = "## What\n\nFaster first load.\n\n## Done when\n\nIt is fast.";
 const CHANGED: &str = "## What\n\nFaster first load.\n\n## Done when\n\nIt loads in one second.";
 
-fn text(name: &str) -> String {
+pub(crate) fn text(name: &str) -> String {
     std::fs::read_to_string(Path::new(DIR).join(name)).unwrap_or_else(|e| panic!("{name}: {e}"))
 }
 
