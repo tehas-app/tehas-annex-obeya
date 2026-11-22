@@ -303,6 +303,10 @@ would be an eighth place for chat decisions.
 
 ## Asks of other repositories
 
+Filed on 2026-11-22: tehas-yokoten#21 (a learning shared by a person),
+tehas-industry#1575 (the routes for learnings) and tehas-industry#1574
+(base rates and how a ticket's next run ended).
+
 - **tehas-yokoten:** a learning proposed for a repository without a
   ticket number (specified there, not built), for what the wizard
   learns; its rule 4 reworded after the owner's answer above, so that a
