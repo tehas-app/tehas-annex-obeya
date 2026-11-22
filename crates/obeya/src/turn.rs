@@ -14,7 +14,7 @@ use crate::answers::Verbatim;
 use crate::decide;
 use crate::gateway::{Failure, v1};
 use crate::industry::{Fail, On};
-use crate::model::Args;
+use crate::model::{Message, Shown};
 use crate::store::{Action, ChatKind, Choice, Choices, EditState, LineData, Press, Speaker};
 use crate::tools::{self, Ctx, Left, Offer};
 use crate::web::App;
@@ -26,6 +26,8 @@ const SYSTEM_TICKET: &str = include_str!("system-ticket.md");
 const SYSTEM_VOICE: &str = include_str!("system-voice.md");
 pub const TOOL_ROUNDS: usize = 3;
 
+/// Said in the person's place when a ticket chat is just made.
+const INTRO: &str = "(Obeya, not the person: the person just opened this chat. Say in one to three sentences where it stands and what can be done next, and offer what fits.)";
 /// Sent back with an answer that speaks of a button no tool offered.
 const PHANTOM: &str = "(Obeya, not the person: your answer speaks of a button to press, but no button was offered, so the person sees none. Call the tool that offers it, if it fits, and answer again; or answer again without speaking of a button.)";
 pub const TOOLS_PER_ROUND: usize = 3;
@@ -235,7 +237,7 @@ pub fn fit(value: &Value, room: usize) -> Option<Value> {
     None
 }
 
-fn message_of(line: &crate::store::Line) -> Option<Value> {
+fn message_of(line: &crate::store::Line) -> Option<Message> {
     let data = &line.data;
     if data.failed {
         return None;
@@ -244,7 +246,7 @@ fn message_of(line: &crate::store::Line) -> Option<Value> {
         return None;
     }
     Some(match line.who {
-        Speaker::Person => json!({"role": "user", "content": line.text}),
+        Speaker::Person => Message::User(line.text.clone()),
         Speaker::Helper => {
             let mut text = line.text.clone();
             if let Some(c) = &data.choices {
@@ -262,11 +264,15 @@ fn message_of(line: &crate::store::Line) -> Option<Value> {
                     json!(e.body)
                 ));
             }
-            json!({"role": "assistant", "content": text})
+            Message::Assistant {
+                text: Some(text),
+                calls: vec![],
+            }
         }
-        Speaker::Note | Speaker::Status => {
-            json!({"role": "user", "content": format!("(A note in the chat, not from the person: {})", line.text)})
-        }
+        Speaker::Note | Speaker::Status => Message::User(format!(
+            "(A note in the chat, not from the person: {})",
+            line.text
+        )),
     })
 }
 
@@ -325,7 +331,7 @@ pub async fn run(app: Arc<App>, login: String, factory: String, cid: String, mod
             &json!({"n": n, "row": row, "state": state}),
         );
     }
-    let mut messages = vec![json!({"role": "system", "content": prompt})];
+    let mut messages = vec![Message::System(prompt)];
     let lines = p.lines(&cid).unwrap_or_default();
     // A chat once shaped stays shaped: its earlier lines and its draft may
     // hold a plugin's words, whatever this turn's skills read.
@@ -345,11 +351,10 @@ pub async fn run(app: Arc<App>, login: String, factory: String, cid: String, mod
     messages.extend(lines[from..].iter().filter_map(message_of));
     match &mode {
         Mode::Message => {}
-        Mode::Intro => messages.push(json!({"role": "user", "content":
-            "(Obeya, not the person: the person just opened this chat. Say in one to three sentences where it stands and what can be done next, and offer what fits.)"})),
-        Mode::CatchUp(kept) => messages.push(json!({"role": "user", "content": format!(
+        Mode::Intro => messages.push(Message::User(INTRO.to_owned())),
+        Mode::CatchUp(kept) => messages.push(Message::User(format!(
             "(Obeya, not the person: the work is done, so the ticket is no longer frozen. Answer these requests the person made while it was frozen together, starting with \"{CATCH_UP}\": {})",
-            serde_json::to_string(kept).unwrap_or_default())})),
+            serde_json::to_string(kept).unwrap_or_default()))),
     }
     let ctx = Ctx {
         app: &app,
@@ -378,8 +383,8 @@ pub async fn run(app: Arc<App>, login: String, factory: String, cid: String, mod
             failed = Some((r.text(), false));
             break;
         }
-        let answer = match app.model.ask(&messages, &offered).await {
-            Ok(a) => a,
+        let answer = match app.model.ask(&v1::messages(&messages), &offered).await {
+            Ok(a) => v1::answer(a),
             Err(Failure::Busy) => {
                 failed = Some((BUSY, true));
                 break;
@@ -407,38 +412,31 @@ pub async fn run(app: Arc<App>, login: String, factory: String, cid: String, mod
                 && reply.as_deref().is_some_and(decide::speaks_of_press)
             {
                 nudged = true;
-                messages.push(json!({"role": "assistant", "content": reply.take()}));
-                messages.push(json!({"role": "user", "content": PHANTOM}));
+                messages.push(Message::Assistant {
+                    text: reply.take(),
+                    calls: vec![],
+                });
+                messages.push(Message::User(PHANTOM.to_owned()));
                 continue;
             }
             break;
         }
-        let calls: Vec<Value> = answer
-            .calls
-            .iter()
-            .map(|c| {
-                json!({"id": c.id, "type": "function",
-                            "function": {"name": c.name, "arguments": c.args.to_string()}})
-            })
-            .collect();
-        messages.push(json!({"role": "assistant", "content": answer.text, "tool_calls": calls}));
+        messages.push(Message::Assistant {
+            text: answer.text.clone(),
+            calls: answer.calls.clone(),
+        });
         for (i, c) in answer.calls.iter().enumerate() {
             let result = if i >= TOOLS_PER_ROUND {
                 json!({"error": "three tools a round are enough"})
             } else {
-                tools::run(
-                    &ctx,
-                    &mut left,
-                    &tools::Tool::parse(&c.name),
-                    &Args::parse(&c.args.to_string()),
-                )
-                .await
+                tools::run(&ctx, &mut left, &tools::Tool::parse(&c.name), &c.args).await
             };
             let content = fit(&result, RESULT_BYTES)
                 .unwrap_or_else(|| json!({"error": "the result was too long"}));
-            messages.push(
-                json!({"role": "tool", "tool_call_id": c.id, "content": content.to_string()}),
-            );
+            messages.push(Message::Tool {
+                call: c.id.clone(),
+                result: Shown::new(content.to_string()),
+            });
         }
         reply = answer.text.filter(|t| !t.trim().is_empty());
         if last {

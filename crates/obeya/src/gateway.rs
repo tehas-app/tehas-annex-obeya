@@ -6,9 +6,9 @@
 //!
 //! The request is also written from Obeya's own types (`crate::model`) by
 //! private wire structs, whose field order is the wire's (serde_json keeps
-//! it). Until the turn moves to those types, `v1` turns them into the JSON
-//! the old trait takes, through the same structs, so both send the same
-//! bytes.
+//! it). The turn writes its messages in those types; until the trait
+//! takes them, `v1` turns them into the JSON the old trait takes, through
+//! the same structs, so both send the same bytes.
 
 use std::time::Duration;
 
@@ -451,8 +451,9 @@ mod tests {
     use super::*;
     use crate::model::{Args, Shown, ToolCall};
 
-    /// `m` as the new types write it, against the bytes of the `json!`
-    /// turn.rs writes today for the same message.
+    /// `m` as the new types write it, against the bytes turn.rs wrote
+    /// with `json!` for the same message before O5.5, as the samples in
+    /// `tests/gateway-samples/` also hold them.
     fn same(m: Message, today: &str) {
         let got = json!(v1::messages(std::slice::from_ref(&m))[0]).to_string();
         assert_eq!(got, today, "{m:?}");
@@ -518,7 +519,7 @@ mod tests {
                 tokens: 10,
                 cut: false,
             };
-            // turn.rs's echo of a round, as it is written today.
+            // turn.rs's echo of a round, as it wrote it before O5.5.
             let echoed: Vec<Value> = old
                 .calls
                 .iter()
