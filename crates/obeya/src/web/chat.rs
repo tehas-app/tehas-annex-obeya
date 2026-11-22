@@ -346,14 +346,7 @@ async fn command(
                     .shared_commands(factory)
                     .into_iter()
                     .find(|c| c.name == name && c.by.as_deref() != Some(login))
-                    .map(|c| {
-                        let by = c.by.unwrap_or_default();
-                        let src = match c.cid {
-                            Some(chat) => format!("from @{by} \u{b7} chat #{chat}"),
-                            None => format!("from @{by}"),
-                        };
-                        (c.text, src)
-                    })
+                    .map(|c| (c.text, format!("from @{}", c.by.unwrap_or_default())))
             });
             let Some((text, src)) = found else {
                 say(&format!(
@@ -1165,13 +1158,9 @@ pub(super) async fn choose(
             if let Some(mut c) = own.into_iter().find(|c| c.name == name) {
                 c.shared = true;
                 let _ = p.save_command(factory, &c, app.now());
-                let _ = app.stores.share_command(
-                    factory,
-                    name,
-                    login,
-                    Some((&c.text, c.cid.as_deref())),
-                    app.now(),
-                );
+                let _ = app
+                    .stores
+                    .share_command(factory, name, login, Some(&c.text), app.now());
                 note(
                     app,
                     login,

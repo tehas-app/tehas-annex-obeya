@@ -89,7 +89,7 @@ test("composer: commands with their source, and only one's own chats", () => {
   const m = composer(state());
   assert.equal(m.placeholder, "Tell me what you need, in your own words");
   const s = suggest("/ch", m);
-  assert.deepEqual(s && s.items.map((x) => x.label + " " + x.src), ["/check from @bobby · chat #j1i2j3123"]);
+  assert.deepEqual(s && s.items.map((x) => x.label + " " + x.src), ["/check from @bobby"]);
   const h = suggest("see #dk", m);
   assert.deepEqual(h && h.items.map((x) => x.label), ["Apila#dk4m6de2h"]);
   assert.equal(suggest("see #j1", m)?.items.length, 0);
@@ -364,7 +364,7 @@ test("ticket: industry's presses in Obeya's words; frozen keeps its release, not
 
 test("commands: built in, one's own and shared, with where they come from", () => {
   const m = commands(state({ sheet: { kind: "commands" } }));
-  assert.deepEqual(m.rows.map((r) => r.src), ["built in", "from @bobby · chat #j1i2j3123", "yours"]);
+  assert.deepEqual(m.rows.map((r) => r.src), ["built in", "from @bobby", "yours"]);
   assert.deepEqual(m.rows.map((r) => r.own), [false, false, true]);
 });
 

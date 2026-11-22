@@ -666,6 +666,7 @@ impl App {
         // The tracker would not let the person see the repository: they
         // may not read it.
         if a.status == 403 {
+            self.sessions.forget_standing(&who.industry, factory);
             return Err(error(StatusCode::FORBIDDEN, NO_READ));
         }
         // An answer that cannot be read lets no one in.
