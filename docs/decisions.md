@@ -993,9 +993,10 @@ as not found, and the dialog says the ticket is not open here.
     ticket view. It is a plain press; the danger look is for the press
     that closes. It is offered only when industry lists `close` among the
     actions with the ways it takes (`reasons`); a list that does not read
-    offers none, and an industry without it offers none. Off, it says
-    industry's why as its title: "#440 is being worked on. It can be closed
-    once that ends.", "Epic #415 has 3 open tickets. Close them first." An
+    offers none, and a factory kept by labels alone, for which industry
+    lists none, offers none (D23). Off, it says industry's why as its
+    title: "#440 is being worked on. It can be closed once that ends.",
+    "Epic #415 has 3 open tickets. Close them first." An
     epic's ticket view has no presses (D9), so Close epic is only in its
     chat.
   - It opens a dialog of its own, "Close #n": "Close it as" with Done, Not
@@ -1373,6 +1374,17 @@ as not found, and the dialog says the ticket is not open here.
   patch with the live stream that stops once a person may no longer read
   the factory, and the message limit that fails closed; the prototype and
   the built Obeya show it the same.
+- D23. The sample of a factory without Close is a factory kept by labels
+  alone. Obeya 1.0 runs only with industry 2.0, so there is no industry
+  before closing any more; industry 2.0 still lists no `close` for a
+  factory whose tickets it does not manage. No close listed is still no
+  Close press. The prototype's `?sample=labels-only`, the fixture's
+  `POST /fixture/reset {"kept": "labels"}` and the scenario "a factory
+  kept by labels alone offers no Close" name it so, in place of "an
+  industry without Close" (`?sample=no-close`, `{"close": "none"}`). What
+  a person sees does not change. The owner's call on no backwards
+  compatibility, 2026-11-22; the prototype and the built Obeya show it the
+  same.
 
 ## Open, for the owner
 
