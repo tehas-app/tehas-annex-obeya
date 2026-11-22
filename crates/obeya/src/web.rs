@@ -945,16 +945,10 @@ impl App {
                 .copied();
             let span = match known {
                 Some(s) => s,
-                None => match crate::industry::get(
-                    &*self.industry,
-                    session,
-                    factory,
-                    &format!("ticket/{n}"),
-                )
-                .await
-                {
-                    Ok(a) if a.ok() && a.body["state"]["kind"] == json!("done") => {
-                        let s = decide::took(&a.body);
+                None => match self.industry.ticket(On { session, factory }, n).await {
+                    // Read by key, whether or not it reads as a view.
+                    Ok(t) if t.doc.as_json()["state"]["kind"] == json!("done") => {
+                        let s = decide::took(t.doc.as_json());
                         self.took
                             .lock()
                             .unwrap_or_else(|e| e.into_inner())
@@ -984,21 +978,20 @@ impl App {
     pub async fn refresh(self: &Arc<Self>, factory: &str, session: &str) -> Result<Cache, Down> {
         // Where each ticket is comes from the releases: the list names only
         // the version of its milestone.
-        let (a, r) = tokio::join!(
-            crate::industry::get(&*self.industry, session, factory, "tickets"),
-            crate::industry::get(&*self.industry, session, factory, "releases"),
-        );
-        let a = a?;
-        if !a.ok() {
-            return Err(Down::Unreachable);
-        }
+        let on = On { session, factory };
+        let (a, r) = tokio::join!(self.industry.tickets(on), self.industry.releases(on));
+        // A list that is not N3's shape, or any no, is industry not answering.
+        let a = match a {
+            Ok(a) => a,
+            Err(Fail::Down(d)) => return Err(d),
+            Err(_) => return Err(Down::Unreachable),
+        };
         let places = match r {
-            Ok(r) if r.ok() => decide::Places::from_releases(&r.body),
-            Err(d @ (Down::SignIn | Down::NotReader)) => return Err(d),
+            Ok(Board::Read(r)) => decide::Places::from_releases(&r.read),
+            Err(Fail::Down(d @ (Down::SignIn | Down::NotReader))) => return Err(d),
             _ => decide::Places::default(),
         };
-        let (list, generated) =
-            decide::tickets_from(&a.body, &places).map_err(|_| Down::Unreachable)?;
+        let (list, generated) = decide::tickets_from(&a, &places);
         let fresh = Cache {
             list,
             generated,

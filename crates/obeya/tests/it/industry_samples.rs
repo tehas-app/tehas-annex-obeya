@@ -233,10 +233,10 @@ fn every_answer_reads_as_its_type() {
 fn a_renamed_or_missing_field_is_unreadable_not_empty() {
     let mut t = body("tickets.json");
     t["tickets"][0].as_object_mut().unwrap().remove("release");
-    assert!(decide::tickets_from(&t, &Places::default()).is_err());
+    assert!(crate::common::tickets_in(&t, &Places::default()).is_none());
     let mut t = body("tickets.json");
     t["tickets"][1]["epic"] = json!(405);
-    assert!(decide::tickets_from(&t, &Places::default()).is_err());
+    assert!(crate::common::tickets_in(&t, &Places::default()).is_none());
     let mut s = body("who.factory.json");
     s.as_object_mut().unwrap().remove("can_read");
     assert!(answers::read::<answers::Standing>(&s).is_none());
@@ -263,8 +263,8 @@ fn the_tickets_read_with_their_epics_and_their_releases_in_obeyas_words() {
             ("backlog", &Value::Null)
         ]
     );
-    let places = Places::from_releases(&r);
-    let (list, at) = decide::tickets_from(&body("tickets.json"), &places).unwrap();
+    let places = crate::common::places_in(&r);
+    let (list, at) = crate::common::tickets_in(&body("tickets.json"), &places).unwrap();
     assert_eq!(at.as_deref(), Some("2026-11-18T12:00:00Z"));
     let by: BTreeMap<u64, decide::Ticket> = list.into_iter().map(|t| (t.n, t)).collect();
     assert_eq!(by.len(), 6, "every ticket is read");
@@ -300,9 +300,9 @@ fn the_tickets_read_with_their_epics_and_their_releases_in_obeyas_words() {
         assert!(t.stage.is_some(), "#{} has a kind Obeya knows", t.n);
     }
     // Without the board, the versions alone place what they can.
-    let (list, _) = decide::tickets_from(&body("tickets.json"), &Places::default()).unwrap();
+    let (list, _) = crate::common::tickets_in(&body("tickets.json"), &Places::default()).unwrap();
     assert!(list.iter().all(|t| t.release.is_none()));
-    let (list, at) = decide::tickets_from(&body("tickets.unread.json"), &places).unwrap();
+    let (list, at) = crate::common::tickets_in(&body("tickets.unread.json"), &places).unwrap();
     assert!(list.is_empty() && at.is_none());
 }
 
@@ -344,8 +344,8 @@ fn every_event_of_the_stream_is_one_obeya_knows() {
 #[test]
 fn obeyas_fragment_is_the_one_industry_takes_whole() {
     let want = json_of("fragment.json");
-    let places = Places::from_releases(&body("releases.json"));
-    let (mut list, _) = decide::tickets_from(&body("tickets.json"), &places).unwrap();
+    let places = crate::common::places_in(&body("releases.json"));
+    let (mut list, _) = crate::common::tickets_in(&body("tickets.json"), &places).unwrap();
     // The fragment's two notes: a question on 418, a stop on 431.
     for t in &mut list {
         t.kind = String::new();
@@ -1123,7 +1123,7 @@ async fn the_fixture_answers_in_industrys_shapes() {
         same_shape(&a.body, &want, name, &mut wrong);
     }
     // The fixture's tickets read as industry's do, every one.
-    let places = Places::from_releases(
+    let places = crate::common::places_in(
         &i.call(Method::GET, &format!("{f}/releases"), Some("fixture"), None)
             .await
             .unwrap()
@@ -1133,7 +1133,7 @@ async fn the_fixture_answers_in_industrys_shapes() {
         .call(Method::GET, &format!("{f}/tickets"), Some("fixture"), None)
         .await
         .unwrap();
-    let (list, _) = decide::tickets_from(&t.body, &places).unwrap();
+    let (list, _) = crate::common::tickets_in(&t.body, &places).unwrap();
     assert_eq!(list.len(), t.body["tickets"].as_array().unwrap().len());
     assert!(
         list.iter()
@@ -1365,7 +1365,7 @@ async fn each_named_method_reads_industrys_samples() {
         (p.run.as_str(), p.offset, p.next, p.size),
         ("work-406-2", 0, 212, Some(212))
     );
-    assert!(decide::session_piece(&body("session.json")).is_some());
+    assert!(decide::session_piece(&Console::Piece(p)).is_some());
 
     let a = playing("plan.json").await.plan(ON).await.unwrap();
     assert_eq!((a.read.moved, a.doc.as_json()), (1, &body("plan.json")));
