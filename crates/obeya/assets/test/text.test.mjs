@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { SENT, ago, chatKind, chatState, chatTitle, fileLabel, minor, ms, ordinal, repoName, segs, short, sizeOf, ticketPresses, words } from "../obeya-text.js";
+import { CHANGE, SENT, STAGES, ago, chatKind, chatState, chatTitle, fileLabel, minor, ms, ordinal, repoName, segs, short, sizeOf, ticketPresses, words } from "../obeya-text.js";
 
 const H = 3600e3;
 
@@ -18,7 +18,8 @@ test("ages, long and short, from seconds or milliseconds", () => {
 
 test("words for a ticket", () => {
   assert.equal(words({ stage: "build" }), "in progress");
-  assert.equal(words({ stage: "review", kind: "not_ready" }), "waiting for your go-ahead");
+  assert.equal(words({ stage: "idea", kind: "not_ready" }), "waiting for your go-ahead");
+  assert.equal(words({ stage: "idea" }), "not in line yet");
   assert.equal(words({ stage: "stop", kind: "question" }), "waiting on you");
 });
 
@@ -54,6 +55,9 @@ test("a chat whose sub-tickets joined an epic is filed into it", () => {
 
 test("a release as a bar", () => {
   assert.deepEqual(segs([{ stage: "ship" }, { stage: "build" }, { stage: "review" }, { stage: "stop" }]).map(([, n]) => n), [1, 2, 0, 1]);
+  // A ticket at Idea waits on someone, its go-ahead (D22).
+  assert.deepEqual(segs([{ stage: "idea" }]).map(([, n]) => n), [0, 0, 0, 1]);
+  assert.deepEqual([STAGES[0], CHANGE.idea, STAGES.length], [["idea", "Idea"], "Idea", 7]);
 });
 
 test("the repository by the wordmark, from a ticket's address", () => {

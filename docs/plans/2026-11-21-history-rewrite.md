@@ -1,9 +1,11 @@
 # Handover: take the Claude trailers out of tehas-obeya's history
 
-Date: 2026-11-21. Status: waiting. It starts only after
-`refactor/coding-standard-v2` has merged into main and v1.0.0 is tagged
-(see `docs/plans/2026-11-21-coding-standard-v2.md`). The owner will see
-that it lands then. Start a session on this work here.
+Date: 2026-11-21. Status: cancelled (the owner, 2026-11-22). No
+rewrite of tehas-obeya's history. The owner's decision of 2026-11-21
+stands: the existing history on main, on `refactor/coding-standard-v2`
+and in the tags stays as it is, and only new commits leave out the
+trailers. Nothing below is to be carried out, and no one force-pushes
+to tehas-obeya. The text is kept as a record of what was planned.
 
 ## What and why
 

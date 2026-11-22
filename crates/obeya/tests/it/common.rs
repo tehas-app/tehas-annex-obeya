@@ -11,7 +11,6 @@ use http_body_util::{BodyExt as _, Full};
 use hyper::{Method, Request};
 use obeya::Fut;
 use obeya::config::Limits;
-use obeya::gateway::v1;
 use obeya::industry::{Answer as Reply, Down, Hint, Industry};
 use obeya::memory::LocalMemory;
 use obeya::model::{Answer, Args, Failure, Message, Model, ToolCall, ToolSpec};
@@ -154,16 +153,15 @@ impl Industry for FakeIndustry {
     }
 }
 
-/// A model that answers from a queue, and keeps what it was asked: the
-/// messages as the wire writes them, as before the trait took the port's
-/// types (O5.8 keeps the port's), and the offered tools' names.
+/// A model that answers from a queue, and keeps what it was asked: each
+/// round's messages and the tools on offer.
 #[derive(Default)]
 pub struct Script {
     answers: Mutex<VecDeque<Answer>>,
     /// When set, every call waits for it first: a turn held in flight.
     pub gate: Mutex<Option<Arc<tokio::sync::Notify>>>,
-    pub asked: Mutex<Vec<Vec<Value>>>,
-    pub offered: Mutex<Vec<Vec<String>>>,
+    pub asked: Mutex<Vec<Vec<Message>>>,
+    pub tools: Mutex<Vec<Vec<ToolSpec>>>,
 }
 
 impl Script {
@@ -174,6 +172,26 @@ impl Script {
     pub fn says(&self, text: &str) {
         self.push(says(text));
     }
+
+    /// The names of the tools on offer, round by round.
+    pub fn offered(&self) -> Vec<Vec<&'static str>> {
+        let tools = self.tools.lock().unwrap();
+        tools
+            .iter()
+            .map(|round| round.iter().map(|t| t.name).collect())
+            .collect()
+    }
+}
+
+/// The tools' results in `round`, in the order the model reads them.
+pub fn results(round: &[Message]) -> Vec<&str> {
+    round
+        .iter()
+        .filter_map(|m| match m {
+            Message::Tool { result, .. } => Some(result.as_str()),
+            _ => None,
+        })
+        .collect()
 }
 
 pub fn says(text: &str) -> Answer {
@@ -213,11 +231,8 @@ impl Model for Script {
             if let Some(g) = gate {
                 g.notified().await;
             }
-            self.asked.lock().unwrap().push(v1::messages(messages));
-            self.offered
-                .lock()
-                .unwrap()
-                .push(tools.iter().map(|t| t.name.to_owned()).collect());
+            self.asked.lock().unwrap().push(messages.to_vec());
+            self.tools.lock().unwrap().push(tools.to_vec());
             self.answers
                 .lock()
                 .unwrap()
