@@ -14,8 +14,9 @@ use serde_json::{Value, json};
 
 use super::{App, Out, Who, error};
 use crate::answers::{Board, ReleasesAnswer, Ticket};
+use crate::asks::{AsCame, MoveAsk, Place};
 use crate::decide;
-use crate::industry::{Down, Fail, Hint, On};
+use crate::industry::{Down, Fail, Hint, On, Why};
 use crate::store::{
     Act, Action, ChatKind, Choice, Choices, EditState, Internal, Line, LineData, Person, Pressed,
     Queued, Speaker, Status,
@@ -1044,27 +1045,28 @@ pub(super) async fn choose(
         Action::Change { .. } => change_text(app, who, factory, cid, &line).await?,
         Action::Move { pin, to, n } => {
             // Another release, at its end: the place in it is the board's.
-            let body = json!({"pin": pin, "to": to});
-            let a = crate::industry::post(
-                &*app.industry,
-                &who.industry,
+            // The stored offer's pin and slot go as they came, and a yes of
+            // any shape is the move made (owner's call 5).
+            let ask = MoveAsk {
+                pin: AsCame::of(&json!(pin)),
+                to: Place::AsCame(AsCame::of(&json!(to))),
+                at: None,
+                basis: None,
+            };
+            let on = On {
+                session: &who.industry,
                 factory,
-                "releases/move",
-                body,
-            )
-            .await
-            .map_err(|d| app.down(who, d))?;
-            if a.status == 409 {
-                return Err(error(
-                    StatusCode::CONFLICT,
-                    &a.error().map_or(
-                        "That move is not allowed now.".to_owned(),
-                        crate::plain::sentence,
-                    ),
-                ));
-            }
-            if !a.ok() {
-                return Err(error(StatusCode::BAD_GATEWAY, super::DOWN));
+            };
+            match app.industry.move_unit(on, &ask).await {
+                Ok(_) | Err(Fail::Unreadable) => {}
+                Err(Fail::Down(d)) => return Err(app.down(who, d)),
+                Err(Fail::Refused(r)) if r.why == Why::Conflict => {
+                    return Err(error(
+                        StatusCode::CONFLICT,
+                        &r.sentence_or("That move is not allowed now."),
+                    ));
+                }
+                Err(Fail::Refused(_)) => return Err(error(StatusCode::BAD_GATEWAY, super::DOWN)),
             }
             let place = match to.as_str() {
                 "backlog" => "the backlog".to_owned(),

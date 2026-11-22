@@ -400,30 +400,6 @@ impl Offers {
     }
 }
 
-/// The release presses of an R1 answer as the page may read them. A
-/// `release` that does not read, or does not hang together, is null: the
-/// page shows both presses off and says they cannot be read, never on. One
-/// left out stays out, as an industry before the presses sends it. A roll
-/// that does not read, or does not hang together, is left out of its offer:
-/// the page then says nothing of it, never that it rolls (D13). Pure.
-pub fn release_presses(body: &mut Value) {
-    let Some(r) = body.get_mut("release") else {
-        return;
-    };
-    if !read::<Offers>(r).is_some_and(|o| o.sound()) {
-        *r = Value::Null;
-        return;
-    }
-    for kind in ["minor", "patch"] {
-        if let Some(o) = r.get_mut(kind).and_then(Value::as_object_mut)
-            && o.get("roll")
-                .is_some_and(|x| !read::<Roll>(x).is_some_and(|x| x.sound()))
-        {
-            o.remove("roll");
-        }
-    }
-}
-
 /// R5 `POST /obeya/f/<f>/releases/prepare` and R6 `.../releases/release`.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct ReleasePressed {
@@ -736,6 +712,39 @@ impl Verbatim {
     /// An answer's `said` and `error`, in Obeya's words.
     pub fn plain_answer(&mut self) {
         crate::plain::answer(&mut self.0);
+    }
+
+    /// The release presses of a releases answer as the page may read them
+    /// (D10), each reason in Obeya's words. A `release` that does not read,
+    /// or does not hang together, is null: the page shows both presses off
+    /// and says they cannot be read, never on. One left out stays out, as an
+    /// industry before the presses sends it. A roll that does not read, or
+    /// does not hang together, is left out of its offer: the page then says
+    /// nothing of it, never that it rolls (D13).
+    pub fn plain_presses(&mut self) {
+        let body = &mut self.0;
+        if let Some(r) = body.get_mut("release") {
+            if !read::<Offers>(r).is_some_and(|o| o.sound()) {
+                *r = Value::Null;
+            } else {
+                for kind in ["minor", "patch"] {
+                    if let Some(o) = r.get_mut(kind).and_then(Value::as_object_mut)
+                        && o.get("roll")
+                            .is_some_and(|x| !read::<Roll>(x).is_some_and(|x| x.sound()))
+                    {
+                        o.remove("roll");
+                    }
+                }
+            }
+        }
+        for kind in ["minor", "patch"] {
+            for press in ["prepare", "release", "roll"] {
+                if let Some(why) = body["release"][kind][press]["why"].as_str() {
+                    body["release"][kind][press]["why"] =
+                        Value::String(crate::plain::sentence(why));
+                }
+            }
+        }
     }
 
     /// The JSON, for the readers that still read it by key. The written
