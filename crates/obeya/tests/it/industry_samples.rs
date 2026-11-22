@@ -1144,6 +1144,64 @@ async fn the_fixture_answers_in_industrys_shapes() {
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
+/// The fixture's factory kept by labels alone (D25) answers in industry's
+/// shapes too: its tickets and a ticket's view as industry's, no releases
+/// as industry's 404, and a press refused as industry refuses one. Industry
+/// records no sample of such a factory yet, so the values are checked in
+/// tests/it/fixture.rs and the shapes here.
+#[tokio::test]
+async fn the_fixture_kept_by_labels_alone_answers_in_industrys_shapes() {
+    let world = Arc::new(FixtureWorld::new());
+    world.reset(
+        obeya::fixture::Sample {
+            unplanned: false,
+            presses: true,
+            managed: false,
+            rolling: obeya::fixture::Rolling::Off,
+            plugins: obeya::fixture::Plugins::None,
+            blueprint: obeya::fixture::Blueprint::Off,
+        },
+        0,
+    );
+    let i = FixtureIndustry(Arc::clone(&world));
+    let f = format!("/obeya/f/{}", obeya::fixture::FACTORY);
+    let calls: [(Method, String, Option<Value>, &str); 5] = [
+        (Method::GET, format!("{f}/tickets"), None, "tickets.json"),
+        (Method::GET, format!("{f}/ticket/431"), None, "ticket.json"),
+        (
+            Method::GET,
+            format!("{f}/releases"),
+            None,
+            "releases.unplanned.json",
+        ),
+        (
+            Method::POST,
+            format!("{f}/ticket/431/act"),
+            Some(json!({"kind": "retry"})),
+            "act.refused.json",
+        ),
+        (
+            Method::POST,
+            format!("{f}/ticket/455/act"),
+            Some(json!({"kind": "close", "reason": "completed"})),
+            "act.refused.json",
+        ),
+    ];
+    let mut wrong = Vec::new();
+    for (method, path, b, name) in calls {
+        let a = i.call(method, &path, Some("fixture"), b).await.unwrap();
+        let (status, want) = sample(name);
+        if a.status != status {
+            wrong.push(format!(
+                "{path}: {} where industry answers {status}",
+                a.status
+            ));
+        }
+        same_shape(&a.body, &want, name, &mut wrong);
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
 // ------------------------------------------------ the port's named methods
 
 /// The person and the factory every named method below is asked as.

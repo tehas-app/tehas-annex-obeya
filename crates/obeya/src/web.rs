@@ -649,8 +649,8 @@ impl App {
                 // prepared on its own a while ago (D13); `{"skills":
                 // "plugin"}`: a factory with the sample plugin, and `"down"`,
                 // one whose plugins cannot be read (D14); `{"kept":
-                // "labels"}`: a factory kept by labels alone, which lists
-                // no close (D15, D23);
+                // "labels"}`: a factory kept by labels alone, with no press
+                // on a ticket and no releases (D25);
                 // `{"experimental": "on"}`: the debug output and its filing
                 // (D17), with `"report": "none"` for a person who may not
                 // file.

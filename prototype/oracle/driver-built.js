@@ -27,8 +27,8 @@ export const name = "built";
  * "blueprint-stale", the same with a reply not acted on for long (D16);
  * with "debug", of an installation with the debug output on, and with
  * "debug-nofile", the same for someone who may not file it (D17); with
- * "labels-only", of a factory kept by labels alone, which lists no Close
- * (D15, D23).
+ * "labels-only", of a factory kept by labels alone, with no press on a
+ * ticket and no releases (D25).
  * @param {string} [sample]
  */
 async function fresh(sample) {

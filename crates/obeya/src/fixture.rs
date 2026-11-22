@@ -234,9 +234,11 @@ const MOVED_ON: u64 = 440;
 /// The sample a fresh world plays (`/fixture/reset`). With `unplanned`,
 /// the factory plans no releases; without `presses`, it is an industry
 /// before the release presses; without `managed`, the factory is kept by
-/// labels alone, so industry lists no close (D15, D23); `rolling` says whether its releases roll on their own;
-/// `plugins`, the plugin skills it serves; `blueprint`, the sample of a
-/// drafted blueprint whose question waits (D16).
+/// labels alone, as industry shows one (D25): its tickets unmanaged, no
+/// press on a ticket listed and each one refused, and no releases planned;
+/// `rolling` says whether its releases roll on their own; `plugins`, the
+/// plugin skills it serves; `blueprint`, the sample of a drafted blueprint
+/// whose question waits (D16).
 #[derive(Clone, Copy, Debug)]
 pub struct Sample {
     pub unplanned: bool,
@@ -367,7 +369,8 @@ struct State {
     /// The debug outputs filed, as they were asked.
     filed: Vec<Value>,
     /// A factory kept by labels alone, whose tickets industry does not
-    /// manage (D23): no close among the actions, and the press refused.
+    /// manage (D25): no actions and no question in a ticket's view, and
+    /// every press but a log refused.
     labels_only: bool,
     /// The tickets a person closed: the prototype's `CLOSED`.
     closed: BTreeMap<u64, Closed>,
@@ -431,6 +434,9 @@ fn industry_how(reason: &str, of: Option<u64>) -> String {
 const HELD: (u64, &str) = (450, "Waits on the export format");
 /// Industry's refusal of a plan or a refine on a held ticket.
 const HELD_REFUSED: &str = "It is on hold. Lift the hold first.";
+/// Industry's refusal of a press on a ticket of a factory kept by labels
+/// alone (D25), as its `ticket_chat::LABELS_ONLY` says it.
+const LABELS_ONLY: &str = "This factory's tickets are kept on GitHub alone. Change it there.";
 
 impl State {
     fn new() -> State {
@@ -748,7 +754,7 @@ impl State {
             .filter(|(n, _)| !self.closed.contains_key(n))
             .map(|(n, i)| self.row(*n, i))
             .collect();
-        json!({"factory": FACTORY, "managed": true, "generatedAt": "2026-11-18T12:00:00Z", "age": 0, "tickets": rows})
+        json!({"factory": FACTORY, "managed": !self.labels_only, "generatedAt": "2026-11-18T12:00:00Z", "age": 0, "tickets": rows})
     }
 
     /// The stage as industry's releases name it.
@@ -1154,14 +1160,19 @@ impl State {
             }
         }
         // Close, last, unless closed already (D15).
-        if !self.labels_only && closed.is_none() && (i.epic || i.state != "ship") {
+        if closed.is_none() && (i.epic || i.state != "ship") {
             let why = self.close_refused(n);
             actions.push(
                 json!({"kind": "close", "text": "Close", "enabled": why.is_none(), "why": why,
                                 "reasons": decide::CLOSE_REASONS}),
             );
         }
-        let question = (i.state == "ask" && closed.is_none())
+        // A factory kept by labels alone lists no press and asks nothing
+        // (D25), as industry's `ticket_chat::view` does.
+        if self.labels_only {
+            actions.clear();
+        }
+        let question = (i.state == "ask" && closed.is_none() && !self.labels_only)
             .then(|| json!({"choices": ["Per account", "Per internet address"], "why": null}));
         let comments: Vec<(&str, i64, &str)> = match n {
             418 => vec![(
@@ -1224,7 +1235,7 @@ impl State {
         }
         let mut v = json!({
             "factory": FACTORY, "issue": n, "title": i.title,
-            "url": format!("https://example.com/acme/acme-web/issues/{n}"), "you": LOGIN, "managed": true,
+            "url": format!("https://example.com/acme/acme-web/issues/{n}"), "you": LOGIN, "managed": !self.labels_only,
             "state": if closed.is_some() { json!({"kind": "done", "says": says("done"), "tone": tone("done")}) } else { json!({"kind": kind, "says": says(kind), "tone": tone(kind)}) },
             "lock": if frozen && closed.is_none() { json!("The factory is working on it. Comments wait until it stops.") } else { Value::Null },
             "waits": null, "question": question, "actions": actions, "chat": [], "logbook": logbook,
@@ -1405,7 +1416,9 @@ impl World {
         let mut s = self.lock();
         *s = State::new();
         s.generation = g;
-        s.unplanned = unplanned;
+        // A factory kept by labels alone keeps no milestones, so it plans
+        // no releases (D25).
+        s.unplanned = unplanned || !managed;
         s.no_presses = !presses;
         s.labels_only = !managed;
         s.rolls = rolling != Rolling::Off;
@@ -1577,12 +1590,6 @@ impl World {
         let note = body["note"].as_str().unwrap_or("").trim().to_owned();
         let said = {
             let mut s = self.lock();
-            if s.labels_only {
-                return reply(
-                    400,
-                    json!({"error": "That press does not fit the ticket's state."}),
-                );
-            }
             if let Some(why) = s.close_refused(n) {
                 return reply(409, json!({"error": why}));
             }
@@ -1977,6 +1984,11 @@ impl FixtureIndustry {
                         return reply(404, json!({"error": "There is nothing here by that name."}));
                     };
                     let kind = body["kind"].as_str().unwrap_or("");
+                    // Industry refuses every press on a ticket of a factory
+                    // kept by labels alone, but a log (D25).
+                    if kind != "log" && w.lock().labels_only {
+                        return reply(409, json!({"error": LABELS_ONLY}));
+                    }
                     if kind == "close" {
                         return w.close(n, &state, &body);
                     }
