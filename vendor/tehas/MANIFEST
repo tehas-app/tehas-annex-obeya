@@ -3,7 +3,7 @@
 # `scripts/tehas.py pull-branch <commit>`, for Obeya's v2 branch only.
 # At the trio it moves to tehas's signed v2.0.0 tag.
 branch refactor/coding-standard-v2
-commit df767c1289a014306aae3541e8b2c566bbbbd2c8
+commit 4b6b28b9fc57070d041ccefe39fc8aea035839d7
 unsigned
 file d0283623ef57e722fd0eb688a8041589670c608ab780cd3612d06ba6f153d3fd host/fun/IBMPlex-OFL.txt
 file 08949f728dc52d528e69b1667d15c89a5686a4ee9a296ff90983985f99c380f7 host/fun/IBMPlexMono-400.woff2
