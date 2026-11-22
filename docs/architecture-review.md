@@ -26,6 +26,6 @@ it with a reason. A reason that holds becomes a raised `max` with its
 | R7 Tests at the interface | Does a new test pin a supplier's call shape outside the adapter's own tests? Does a move come with its tests first? |
 | R8 Inward dependencies | Does the core now depend on the shell or an adapter? |
 | R9 Expand, then contract | Does a contract term change or go without its parallel step and the release that allows it? |
-| R10 Small steps | Does the change keep behaviour where it says it does, and is it small enough to review on its own? |
+| R10 Small steps | Does the change alter behaviour where it says it keeps it, or is it too large to review on its own? |
 
 The code style is not reviewed here; it stays as `AGENTS.md` says.
