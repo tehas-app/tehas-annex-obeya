@@ -132,8 +132,8 @@ pattern = '"(function|parameters|additionalProperties)"'
 files = ["crates/obeya/src/**/*.rs"]
 allowed = ["crates/obeya/src/gateway.rs"]
 comment = "//"
-max = 6
-why = "The map at the fork (O1): gateway-wire does not see the tool schema and the tool calls. tools.rs 4 (schemas and their filters), turn.rs 2 (the assistant's tool_calls). Step O5 makes the tools and the calls Obeya's types. The ratchet pull request (obeya-v2-ratchet) counts the fixture too; it writes none of the tool wire today, and step O2 keeps it so."
+max = 2
+why = "The map at the fork (O1): gateway-wire does not see the tool schema and the tool calls. tools.rs 4 (schemas and their filters), turn.rs 2 (the assistant's tool_calls). Step O5 makes the tools and the calls Obeya's types. The ratchet pull request (obeya-v2-ratchet) counts the fixture too; it writes none of the tool wire today, and step O2 keeps it so. O5.3 made the tools the port's ToolSpec, 6 to 2: turn.rs's echo of the calls is left, which O5.5 writes as the port's Message."
 
 [[check]]
 id = "gateway-route"
@@ -178,6 +178,17 @@ comment = "//"
 max = 13
 why = "Added by O5.1 (the gateway samples and the contract tests), at today's count: FixtureModel (src/fixture.rs) finds its way through a turn by the prompt's own words, written again there. O5.7 makes them constants of turn.rs and decide.rs that the fixture compares with, 13 to 0."
 
+[[check]]
+id = "tool-names"
+rule = "R1"
+what = "the helper's tool names are written only in tools.rs, as the Tool enum's names; elsewhere a tool is named by Tool"
+pattern = '"(read_ticket|list_tickets|search_memory|read_chat|propose_press|propose_move|propose_text|propose_change|read_progress|keep_for_later|propose_plan|draft_ticket|offer_choices|point_to_chat)"'
+files = ["crates/obeya/src/**/*.rs"]
+allowed = ["crates/obeya/src/tools.rs"]
+comment = "//"
+max = 20
+why = "Added by O5.3 (tools as ToolSpec, and the Tool enum), at today's count: FixtureModel (src/fixture.rs) calls the tools by their names, written again there, on 20 lines. O5.7 makes its call take a Tool, 20 to 0."
+
 # R4: no untyped JSON across a seam.
 
 [[check]]
@@ -190,8 +201,8 @@ end = '[{;]'
 pattern = '\bValue\b'
 files = ["crates/obeya/src/**/*.rs"]
 comment = "//"
-max = 142
-why = "The baseline at f9df0c64, 106. #38 (v0.6.2) added 17: debug.rs 8, tools.rs 3, web/chat.rs 2, one each in decide, mask, store and web/api. The ratchet pull request (#46) counts the fixture, 28: FixtureIndustry builds industry's answers and reads its bodies as Value, and FixtureModel reads the messages; step O2 makes both answer the typed ports. O3 typed the chat line, 151 to 137; store.rs keeps 4, two of them its own JSON column (Line::page, LineData::value) and the debug records. O5.2 raised it 137 to 139: the temporary converters gateway::v1::messages and gateway::v1::tools, which O5.9 removes. O4.1 adds 3, the industry port's written floor (docs/plans/2026-11-21-o4-o5-ports.md): answers.rs Verbatim::as_json, for the readers that still read industry's document by key, which O6 and O8 type; asks.rs AsCame::of and AsCame::as_json, the requests passed on as they came (the owner's calls 2 to 5). The pull requests after it in O4 lower the count: O4.4 by 2, O4.5 by 4, O4.6 by 2, O4.8 by 1, O4.9 by 6."
+max = 135
+why = "The baseline at f9df0c64, 106. #38 (v0.6.2) added 17: debug.rs 8, tools.rs 3, web/chat.rs 2, one each in decide, mask, store and web/api. The ratchet pull request (obeya-v2-ratchet) counts the fixture, 28: FixtureIndustry builds industry's answers and reads its bodies as Value, and FixtureModel reads the messages; step O2 makes both answer the typed ports. O3 typed the chat line, 151 to 137; store.rs keeps 4, two of them its own JSON column (Line::page, LineData::value) and the debug records. O5.2 (the model port's types beside the old) raised it 137 to 139: the temporary converters gateway::v1::messages and gateway::v1::tools hand the old Model::ask its Vec<Value> while the turn moves to the port's types; O5.9 (the model port's contract) removes gateway::v1 and lowers it by both. O5.3 made the tools the port's ToolSpec, 139 to 132: tools.rs's function, object, schemas, draft_schema, choices_schema, schemas_for and last_schemas. O4.1 adds 3, 132 to 135, the industry port's written floor (docs/plans/2026-11-21-o4-o5-ports.md): answers.rs Verbatim::as_json, for the readers that still read industry's document by key, which O6 and O8 type; asks.rs AsCame::of and AsCame::as_json, the requests passed on as they came (the owner's calls 2 to 5). The pull requests after it in O4 lower the count: O4.4 by 2, O4.5 by 4, O4.6 by 2, O4.8 by 1, O4.9 by 6."
 
 [[check]]
 id = "untyped-fields"

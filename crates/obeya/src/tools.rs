@@ -11,6 +11,7 @@ use std::collections::BTreeSet;
 use serde_json::{Value, json};
 
 use crate::decide::{self, Stage, Ticket};
+use crate::model::{Fields, Param, ToolSpec};
 use crate::store::{
     Act, Action, Adds, ChatKind, Draft, Edit, EditState, Pin, Queued, Shaped, Speaker, Sub,
 };
@@ -58,166 +59,305 @@ pub struct Left {
     pub edit: Option<Edit>,
 }
 
-fn function(name: &str, about: &str, params: Value) -> Value {
-    json!({"type": "function", "function": {"name": name, "description": about, "parameters": params}})
+/// The helper's tools, in the order they are offered.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Tool {
+    ReadTicket,
+    ListTickets,
+    SearchMemory,
+    ReadChat,
+    ProposePress,
+    ProposeMove,
+    ProposeText,
+    ProposeChange,
+    ReadProgress,
+    KeepForLater,
+    ProposePlan,
+    DraftTicket,
+    OfferChoices,
+    PointToChat,
 }
 
-fn object(props: Value, required: &[&str]) -> Value {
-    json!({"type": "object", "properties": props, "required": required, "additionalProperties": false})
+/// A call's tool: one Obeya has, or a name it does not know, kept as the
+/// model wrote it so the round can answer that there is no such tool.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Name {
+    Tool(Tool),
+    Unknown(String),
+}
+
+impl Tool {
+    pub const ALL: [Tool; 14] = [
+        Tool::ReadTicket,
+        Tool::ListTickets,
+        Tool::SearchMemory,
+        Tool::ReadChat,
+        Tool::ProposePress,
+        Tool::ProposeMove,
+        Tool::ProposeText,
+        Tool::ProposeChange,
+        Tool::ReadProgress,
+        Tool::KeepForLater,
+        Tool::ProposePlan,
+        Tool::DraftTicket,
+        Tool::OfferChoices,
+        Tool::PointToChat,
+    ];
+
+    /// The name on the wire and in the prompts.
+    pub fn name(self) -> &'static str {
+        match self {
+            Tool::ReadTicket => "read_ticket",
+            Tool::ListTickets => "list_tickets",
+            Tool::SearchMemory => "search_memory",
+            Tool::ReadChat => "read_chat",
+            Tool::ProposePress => "propose_press",
+            Tool::ProposeMove => "propose_move",
+            Tool::ProposeText => "propose_text",
+            Tool::ProposeChange => "propose_change",
+            Tool::ReadProgress => "read_progress",
+            Tool::KeepForLater => "keep_for_later",
+            Tool::ProposePlan => "propose_plan",
+            Tool::DraftTicket => "draft_ticket",
+            Tool::OfferChoices => "offer_choices",
+            Tool::PointToChat => "point_to_chat",
+        }
+    }
+
+    pub fn parse(name: &str) -> Name {
+        Tool::ALL
+            .into_iter()
+            .find(|t| t.name() == name)
+            .map_or_else(|| Name::Unknown(name.to_owned()), Name::Tool)
+    }
 }
 
 /// Every tool.
-pub fn schemas() -> Vec<Value> {
-    vec![
-        function(
-            "read_ticket",
-            "Read one ticket: its title, stage, whole text, last comments, the presses it allows with their reasons, and an open question from the millwright.",
-            object(json!({"number": {"type": "integer"}}), &["number"]),
-        ),
-        function(
-            "list_tickets",
-            "List the factory's open tickets, optionally those with some words in the title, at a stage, or in a release.",
-            object(
-                json!({"words": {"type": "string"},
-                       "stage": {"type": "string", "enum": ["queue", "plan", "build", "review", "stop", "ship"]},
-                       "release": {"type": "string", "enum": ["current", "next", "backlog"], "description": "current: the latest release, which takes patches. next: the release the factory works toward. backlog: the rest."}}),
-                &[],
-            ),
-        ),
-        function(
-            "search_memory",
-            "Search this person's own earlier chats, by words and by meaning.",
-            object(json!({"words": {"type": "string"}}), &["words"]),
-        ),
-        function(
-            "read_chat",
-            "Read the lines of one of this person's own chats, by its id.",
-            object(json!({"cid": {"type": "string"}}), &["cid"]),
-        ),
-        function(
-            "propose_press",
-            "Offer the person a press on a ticket as a button. Nothing happens unless they press it.",
-            object(
-                json!({"number": {"type": "integer"},
-                       "kind": {"type": "string", "enum": decide::PRESS_KINDS},
-                       "reason": {"type": "string", "description": "Only for a hold: one plain sentence, shown on the button and posted on the ticket. Other presses carry no words."},
-                       "choice": {"type": "string", "description": "Only for an answer: one of the question's choices, word for word."},
-                       "words": {"type": "string", "description": "Only for a reply to the planner: the person's own words, quoted exactly as they wrote them in this chat. Never words of your own."}}),
-                &["number", "kind"],
-            ),
-        ),
-        function(
-            "propose_move",
-            "Offer the person a button that moves a ticket, with its whole epic, to another release: current, the latest release, for a patch; next, the release the factory works toward; or the backlog.",
-            object(
-                json!({"number": {"type": "integer"},
-                       "to": {"type": "string", "enum": ["current", "next", "backlog"]}}),
-                &["number", "to"],
-            ),
-        ),
-        function(
-            "propose_text",
-            "Offer the person a button that adds one point agreed in this chat to the ticket's text, as a bullet under \"Agreed in the chat\", so a later refine or build sees it. The point is shown to the person before they press. Nothing is written unless they press it.",
-            object(
-                json!({"number": {"type": "integer"},
-                       "point": {"type": "string", "description": "One or two plain sentences, at most 500 characters, written as the person would write them in the ticket. Only what this person agreed in this chat; never another person's words."}}),
-                &["number", "point"],
-            ),
-        ),
-        function(
-            "propose_change",
-            "Offer the person the ticket's whole text with what they asked changed and nothing else; it is shown as a change before they press \"Change the ticket\". Nothing is written unless they press it.",
-            object(
-                json!({"number": {"type": "integer"},
-                       "title": {"type": "string", "description": "Only when they asked for a new title: one line."},
-                       "body": {"type": "string", "description": "The ticket's whole text as it would be, at most 20,000 characters."}}),
-                &["number", "body"],
-            ),
-        ),
-        function(
-            "read_progress",
-            "Read where the work on a ticket being blueprinted or built stands, and an estimate of how long it takes yet.",
-            object(json!({"number": {"type": "integer"}}), &["number"]),
-        ),
-        function(
-            "keep_for_later",
-            "Keep the person's last line in this ticket's chat for when the work on it is done, while it is frozen. It is answered then.",
-            object(json!({}), &[]),
-        ),
-        function(
-            "propose_plan",
-            "Offer the person a button that opens the releases with Auto release proposed.",
-            object(json!({}), &[]),
-        ),
-        draft_schema(),
-        choices_schema(),
-        function(
-            "point_to_chat",
-            "Offer to continue in another of this person's own chats that fits better.",
-            object(json!({"cid": {"type": "string"}}), &["cid"]),
-        ),
-    ]
+pub fn schemas() -> Vec<ToolSpec> {
+    Tool::ALL.into_iter().map(spec).collect()
 }
 
-fn draft_schema() -> Value {
-    function(
-        "draft_ticket",
-        "Write or rewrite this chat's draft ticket, with its sub-tickets when it is an epic, all in one call. It is shown to the person, who files it themselves.",
-        object(
-            json!({"kind": {"type": "string", "enum": ["idea", "problem"]},
-                   "title": {"type": "string"},
-                   "body": {"type": "string"},
-                   "epic": {"type": "integer"},
-                   "subs": {"type": "array", "maxItems": decide::SUBS_MAX, "description": "For an idea of several separable parts: its tasks, two or more, in the order they are built. The draft is then an epic of them. Leave it out for one piece of work.",
-                       "items": object(
-                       json!({"title": {"type": "string", "description": "Short, the outcome of this part."},
-                              "body": {"type": "string", "description": "A What section and a Done when section, each a few plain lines."}}), &["title", "body"])}}),
+/// What a tool does and the fields it takes, as the model is told.
+fn spec(tool: Tool) -> ToolSpec {
+    let (about, fields, required): (
+        &'static str,
+        Vec<(&'static str, Param)>,
+        &'static [&'static str],
+    ) = match tool {
+        Tool::ReadTicket => (
+            "Read one ticket: its title, stage, whole text, last comments, the presses it allows with their reasons, and an open question from the millwright.",
+            vec![("number", Param::Number)],
+            &["number"],
+        ),
+        Tool::ListTickets => (
+            "List the factory's open tickets, optionally those with some words in the title, at a stage, or in a release.",
+            vec![
+                ("words", Param::text()),
+                (
+                    "stage",
+                    Param::one_of(&["queue", "plan", "build", "review", "stop", "ship"]),
+                ),
+                (
+                    "release",
+                    Param::Text {
+                        one_of: Some(&["current", "next", "backlog"]),
+                        about: Some(
+                            "current: the latest release, which takes patches. next: the release the factory works toward. backlog: the rest.",
+                        ),
+                    },
+                ),
+            ],
+            &[],
+        ),
+        Tool::SearchMemory => (
+            "Search this person's own earlier chats, by words and by meaning.",
+            vec![("words", Param::text())],
+            &["words"],
+        ),
+        Tool::ReadChat => (
+            "Read the lines of one of this person's own chats, by its id.",
+            vec![("cid", Param::text())],
+            &["cid"],
+        ),
+        Tool::ProposePress => (
+            "Offer the person a press on a ticket as a button. Nothing happens unless they press it.",
+            vec![
+                ("number", Param::Number),
+                ("kind", Param::one_of(&decide::PRESS_KINDS)),
+                (
+                    "reason",
+                    Param::about(
+                        "Only for a hold: one plain sentence, shown on the button and posted on the ticket. Other presses carry no words.",
+                    ),
+                ),
+                (
+                    "choice",
+                    Param::about(
+                        "Only for an answer: one of the question's choices, word for word.",
+                    ),
+                ),
+                (
+                    "words",
+                    Param::about(
+                        "Only for a reply to the planner: the person's own words, quoted exactly as they wrote them in this chat. Never words of your own.",
+                    ),
+                ),
+            ],
+            &["number", "kind"],
+        ),
+        Tool::ProposeMove => (
+            "Offer the person a button that moves a ticket, with its whole epic, to another release: current, the latest release, for a patch; next, the release the factory works toward; or the backlog.",
+            vec![
+                ("number", Param::Number),
+                ("to", Param::one_of(&["current", "next", "backlog"])),
+            ],
+            &["number", "to"],
+        ),
+        Tool::ProposeText => (
+            "Offer the person a button that adds one point agreed in this chat to the ticket's text, as a bullet under \"Agreed in the chat\", so a later refine or build sees it. The point is shown to the person before they press. Nothing is written unless they press it.",
+            vec![
+                ("number", Param::Number),
+                (
+                    "point",
+                    Param::about(
+                        "One or two plain sentences, at most 500 characters, written as the person would write them in the ticket. Only what this person agreed in this chat; never another person's words.",
+                    ),
+                ),
+            ],
+            &["number", "point"],
+        ),
+        Tool::ProposeChange => (
+            "Offer the person the ticket's whole text with what they asked changed and nothing else; it is shown as a change before they press \"Change the ticket\". Nothing is written unless they press it.",
+            vec![
+                ("number", Param::Number),
+                (
+                    "title",
+                    Param::about("Only when they asked for a new title: one line."),
+                ),
+                (
+                    "body",
+                    Param::about(
+                        "The ticket's whole text as it would be, at most 20,000 characters.",
+                    ),
+                ),
+            ],
+            &["number", "body"],
+        ),
+        Tool::ReadProgress => (
+            "Read where the work on a ticket being blueprinted or built stands, and an estimate of how long it takes yet.",
+            vec![("number", Param::Number)],
+            &["number"],
+        ),
+        Tool::KeepForLater => (
+            "Keep the person's last line in this ticket's chat for when the work on it is done, while it is frozen. It is answered then.",
+            vec![],
+            &[],
+        ),
+        Tool::ProposePlan => (
+            "Offer the person a button that opens the releases with Auto release proposed.",
+            vec![],
+            &[],
+        ),
+        Tool::DraftTicket => (
+            "Write or rewrite this chat's draft ticket, with its sub-tickets when it is an epic, all in one call. It is shown to the person, who files it themselves.",
+            vec![
+                ("kind", Param::one_of(&["idea", "problem"])),
+                ("title", Param::text()),
+                ("body", Param::text()),
+                ("epic", Param::Number),
+                (
+                    "subs",
+                    Param::Objects {
+                        fields: Fields {
+                            fields: vec![
+                                ("title", Param::about("Short, the outcome of this part.")),
+                                (
+                                    "body",
+                                    Param::about(
+                                        "A What section and a Done when section, each a few plain lines.",
+                                    ),
+                                ),
+                            ],
+                            required: &["title", "body"],
+                        },
+                        max: Some(decide::SUBS_MAX),
+                        about: Some(
+                            "For an idea of several separable parts: its tasks, two or more, in the order they are built. The draft is then an epic of them. Leave it out for one piece of work.",
+                        ),
+                        max_first: true,
+                    },
+                ),
+            ],
             &["kind", "title", "body"],
         ),
-    )
-}
-
-fn choices_schema() -> Value {
-    function(
-        "offer_choices",
-        "Ask the person a question with one to three short choices.",
-        object(
-            json!({"choices": {"type": "array", "items": {"type": "string"}, "minItems": 1, "maxItems": 3}}),
+        Tool::OfferChoices => (
+            "Ask the person a question with one to three short choices.",
+            vec![(
+                "choices",
+                Param::Texts {
+                    min: Some(1),
+                    max: Some(3),
+                },
+            )],
             &["choices"],
         ),
-    )
+        Tool::PointToChat => (
+            "Offer to continue in another of this person's own chats that fits better.",
+            vec![("cid", Param::text())],
+            &["cid"],
+        ),
+    };
+    ToolSpec {
+        name: tool.name(),
+        about,
+        takes: Fields { fields, required },
+    }
 }
 
 /// The tools of a kind of chat: the wizard drafts and changes no ticket's
 /// text; a ticket's or an epic's chat drafts no new ticket.
-pub fn schemas_for(kind: ChatKind) -> Vec<Value> {
-    schemas()
+pub fn schemas_for(kind: ChatKind) -> Vec<ToolSpec> {
+    Tool::ALL
         .into_iter()
-        .filter(|s| fits(kind, s["function"]["name"].as_str().unwrap_or("")))
+        .filter(|t| fits(kind, *t))
+        .map(spec)
         .collect()
 }
 
-fn fits(kind: ChatKind, name: &str) -> bool {
+fn fits(kind: ChatKind, tool: Tool) -> bool {
     if kind == ChatKind::Wizard {
         !matches!(
-            name,
-            "propose_text" | "propose_change" | "keep_for_later" | "read_progress"
+            tool,
+            Tool::ProposeText | Tool::ProposeChange | Tool::KeepForLater | Tool::ReadProgress
         )
     } else {
-        name != "draft_ticket"
+        tool != Tool::DraftTicket
     }
+}
+
+/// Whether a tool leaves something for the person: an offer, the
+/// choices, the draft or the mark on a kept line.
+fn leaves(tool: Tool) -> bool {
+    matches!(
+        tool,
+        Tool::ProposePress
+            | Tool::ProposeMove
+            | Tool::ProposeText
+            | Tool::ProposeChange
+            | Tool::ProposePlan
+            | Tool::DraftTicket
+            | Tool::OfferChoices
+            | Tool::KeepForLater
+    )
 }
 
 /// The tools offered on a turn's last round: those that leave something
 /// for the person.
-pub fn last_schemas(kind: ChatKind) -> Vec<Value> {
-    schemas_for(kind)
+pub fn last_schemas(kind: ChatKind) -> Vec<ToolSpec> {
+    Tool::ALL
         .into_iter()
-        .filter(|s| {
-            let name = s["function"]["name"].as_str().unwrap_or("");
-            name.starts_with("propose_")
-                || matches!(name, "draft_ticket" | "offer_choices" | "keep_for_later")
-        })
+        .filter(|t| fits(kind, *t) && leaves(*t))
+        .map(spec)
         .collect()
 }
 
@@ -240,21 +380,23 @@ fn ticket_json(t: &Ticket) -> Value {
 /// Runs one tool call. Never fails: a problem is the result.
 pub async fn run(ctx: &Ctx<'_>, left: &mut Left, name: &str, args: &Value) -> Value {
     let kind = this_chat(ctx).map_or(ChatKind::Wizard, |c| c.kind);
-    if !fits(kind, name) {
-        return refused("that tool is not for this chat");
-    }
-    match name {
-        "read_ticket" => read_ticket(ctx, args).await,
-        "list_tickets" => list_tickets(ctx, args),
-        "search_memory" => search_memory(ctx, args),
-        "read_chat" => read_chat(ctx, args),
-        "propose_press" => propose_press(ctx, left, args).await,
-        "propose_move" => propose_move(ctx, left, args),
-        "propose_text" => propose_text(ctx, left, args),
-        "propose_change" => propose_change(ctx, left, args).await,
-        "read_progress" => read_progress(ctx, args).await,
-        "keep_for_later" => keep_for_later(ctx),
-        "propose_plan" => {
+    let tool = match Tool::parse(name) {
+        Name::Tool(t) if !fits(kind, t) => return refused("that tool is not for this chat"),
+        Name::Tool(t) => t,
+        Name::Unknown(_) => return refused("there is no such tool"),
+    };
+    match tool {
+        Tool::ReadTicket => read_ticket(ctx, args).await,
+        Tool::ListTickets => list_tickets(ctx, args),
+        Tool::SearchMemory => search_memory(ctx, args),
+        Tool::ReadChat => read_chat(ctx, args),
+        Tool::ProposePress => propose_press(ctx, left, args).await,
+        Tool::ProposeMove => propose_move(ctx, left, args),
+        Tool::ProposeText => propose_text(ctx, left, args),
+        Tool::ProposeChange => propose_change(ctx, left, args).await,
+        Tool::ReadProgress => read_progress(ctx, args).await,
+        Tool::KeepForLater => keep_for_later(ctx),
+        Tool::ProposePlan => {
             if left.offers.len() >= PROPOSALS_MAX {
                 return refused("three proposals are enough for one answer");
             }
@@ -266,8 +408,8 @@ pub async fn run(ctx: &Ctx<'_>, left: &mut Left, name: &str, args: &Value) -> Va
             });
             json!({"proposed": true})
         }
-        "draft_ticket" => draft_ticket(ctx, left, args),
-        "offer_choices" => {
+        Tool::DraftTicket => draft_ticket(ctx, left, args),
+        Tool::OfferChoices => {
             let list: Vec<String> = args["choices"]
                 .as_array()
                 .into_iter()
@@ -285,7 +427,7 @@ pub async fn run(ctx: &Ctx<'_>, left: &mut Left, name: &str, args: &Value) -> Va
             left.choices = Some(list);
             json!({"offered": true})
         }
-        "point_to_chat" => {
+        Tool::PointToChat => {
             let cid = args["cid"].as_str().unwrap_or("");
             match own_chat(ctx, cid) {
                 Some(title) if cid != ctx.cid => {
@@ -309,7 +451,6 @@ pub async fn run(ctx: &Ctx<'_>, left: &mut Left, name: &str, args: &Value) -> Va
                 _ => refused(NOT_SHARED),
             }
         }
-        _ => refused("there is no such tool"),
     }
 }
 
@@ -956,4 +1097,25 @@ pub fn known_refs(app: &App, factory: &str, text: &str) -> Vec<u64> {
         .into_iter()
         .filter(|n| have.contains(n))
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn each_tool_is_read_back_from_its_name() {
+        for t in Tool::ALL {
+            assert_eq!(Tool::parse(t.name()), Name::Tool(t));
+        }
+        let names: BTreeSet<&str> = Tool::ALL.iter().map(|t| t.name()).collect();
+        assert_eq!(names.len(), Tool::ALL.len());
+    }
+
+    #[test]
+    fn a_name_obeya_does_not_know_is_kept_as_it_came() {
+        for name in ["", "Read_Ticket", "read_ticket ", "file_ticket"] {
+            assert_eq!(Tool::parse(name), Name::Unknown(name.to_owned()));
+        }
+    }
 }
