@@ -173,7 +173,9 @@ pub enum Place {
 /// A press on a ticket.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Press {
-    /// A reply to the planner: the person's words, and only them.
+    /// A reply to the planner: the person's words, and only them. Not
+    /// sent yet: the reply and the answer go as `AsCame` until tehas#2782
+    /// settles their words.
     Reply { text: String },
     /// Any other press, as the page or the helper's offer gave it (owner's
     /// call 2). `kind` is the checked word; `act` goes whole.

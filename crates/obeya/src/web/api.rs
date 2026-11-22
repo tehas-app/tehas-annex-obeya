@@ -14,10 +14,12 @@ use tokio::sync::mpsc;
 
 use super::chat;
 use super::{App, Out, Who, error, json_reply, ok, sign_in};
-use crate::answers::{self, Answered, AskWaits, Board, ReleasesAnswer, Ticket};
-use crate::asks::{ApplyAsk, AsCame, MoveAsk, Place, ReleaseKind, Slot};
+use crate::answers::{self, Answered, Board, Comment, ReleasesAnswer, Ticket};
+use crate::asks::{ApplyAsk, AsCame, CommentAsk, MoveAsk, Place, ReleaseKind, ReportAsk, Slot};
 use crate::decide;
-use crate::industry::{self, Down, Fail, On, Why};
+use crate::industry::{
+    self, Down, Fail, On, REPORT_OUTPUT_MAX, REPORT_SAID_MAX, REPORT_TITLE_MAX, Refusal, Why,
+};
 use crate::live::ChannelBody;
 use crate::plain;
 use crate::store::{Chat, ChatKind, Claim, Command, File, Filed, LineData, Speaker, Stale};
@@ -1173,32 +1175,26 @@ async fn remove(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Value) -> 
         let text = as_comment(&who.login, &c, &lines);
         // Where the millwright asks, the logbook entry is its answer only
         // when the person has said so (A15).
-        let req = json!({"text": text, "answers_ask": body["answers_ask"] == json!(true)});
-        match industry::post(
-            &*app.industry,
-            &who.industry,
-            f,
-            &format!("ticket/{n}/comment"),
-            req,
-        )
-        .await
-        {
-            Ok(a) if a.ok() => match answers::read::<answers::Commented>(&a.body) {
-                Some(c) => logged = json!(c.url),
-                None => return error(StatusCode::BAD_GATEWAY, super::DOWN),
-            },
-            Ok(a) if a.status == 409 => {
-                return match answers::read::<AskWaits>(&a.body) {
-                    Some(w) => json_reply(
-                        StatusCode::CONFLICT,
-                        &json!({"error": "The millwright waits for an answer here. This logbook entry will be taken as your answer, and it is posted on the ticket where the millwright keeps it.",
-                                "ask": {"question": w.ask.question, "options": w.ask.options}}),
-                    ),
-                    None => error(StatusCode::CONFLICT, &refused_why(&a)),
-                };
+        let ask = CommentAsk {
+            text,
+            answers_ask: body["answers_ask"] == json!(true),
+        };
+        let on = On {
+            session: &who.industry,
+            factory: f,
+        };
+        match app.industry.comment(on, n, &ask).await {
+            Ok(Comment::Posted(c)) => logged = json!(c.url),
+            Ok(Comment::AskWaits(w)) => {
+                return json_reply(
+                    StatusCode::CONFLICT,
+                    &json!({"error": "The millwright waits for an answer here. This logbook entry will be taken as your answer, and it is posted on the ticket where the millwright keeps it.",
+                            "ask": {"question": w.ask.question, "options": w.ask.options}}),
+                );
             }
-            Ok(a) => return comment_refused(&a),
-            Err(d) => return app.down(who, d),
+            Err(Fail::Refused(r)) => return comment_refused(&r),
+            Err(Fail::Unreadable) => return error(StatusCode::BAD_GATEWAY, super::DOWN),
+            Err(Fail::Down(d)) => return app.down(who, d),
         }
     }
     match app.stores.remove_chat(&who.login, f, cid) {
@@ -1220,21 +1216,17 @@ async fn comment(app: &Arc<App>, who: &Who, f: &str, n: u64, body: &Value) -> R 
     if text.is_empty() || !decide::comment_fits(text) {
         return bad("A comment needs words, and not too many.");
     }
-    let req = json!({"text": text, "answers_ask": body["answers_ask"] == json!(true)});
-    match industry::post(
-        &*app.industry,
-        &who.industry,
-        f,
-        &format!("ticket/{n}/comment"),
-        req,
-    )
-    .await
-    {
-        Ok(a) if a.ok() && answers::read::<answers::Commented>(&a.body).is_none() => {
-            error(StatusCode::BAD_GATEWAY, super::DOWN)
-        }
-        Ok(a) if a.ok() => {
-            if let Ok(Some(c)) = app
+    let ask = CommentAsk {
+        text: text.to_owned(),
+        answers_ask: body["answers_ask"] == json!(true),
+    };
+    let on = On {
+        session: &who.industry,
+        factory: f,
+    };
+    match app.industry.comment(on, n, &ask).await {
+        Ok(Comment::Posted(c)) => {
+            if let Ok(Some(chat)) = app
                 .stores
                 .person(&who.login)
                 .and_then(|p| p.chat_about(f, n))
@@ -1242,33 +1234,26 @@ async fn comment(app: &Arc<App>, who: &Who, f: &str, n: u64, body: &Value) -> R 
                 let _ = app.append(
                     &who.login,
                     f,
-                    &c.cid,
+                    &chat.cid,
                     Speaker::Note,
                     &format!("@{} posted a comment on #{n}", who.login),
                     LineData::default(),
                 );
             }
             app.hub.to_factory(f, json!({"kind": "ticket", "n": n}));
-            ok(&json!({"url": a.body["url"]}))
+            ok(&json!({"url": c.url}))
         }
-        Ok(a) if a.status == 409 => match answers::read::<AskWaits>(&a.body) {
-            Some(w) => json_reply(
-                StatusCode::CONFLICT,
-                &json!({"error": "The millwright waits for an answer here. This comment will be taken as your answer, and it is posted on the ticket where the millwright keeps it.",
-                        "ask": {"question": w.ask.question, "options": w.ask.options}}),
-            ),
-            // Refused for another reason, as work under way takes no comment.
-            None => error(StatusCode::CONFLICT, &refused_why(&a)),
-        },
-        Ok(a) => comment_refused(&a),
-        Err(d) => app.down(who, d),
+        Ok(Comment::AskWaits(w)) => json_reply(
+            StatusCode::CONFLICT,
+            &json!({"error": "The millwright waits for an answer here. This comment will be taken as your answer, and it is posted on the ticket where the millwright keeps it.",
+                    "ask": {"question": w.ask.question, "options": w.ask.options}}),
+        ),
+        // Refused for another reason, as work under way takes no comment.
+        Err(Fail::Refused(r)) => comment_refused(&r),
+        Err(Fail::Unreadable) => error(StatusCode::BAD_GATEWAY, super::DOWN),
+        Err(Fail::Down(d)) => app.down(who, d),
     }
 }
-
-/// The most a debug output filed may be, as industry takes it.
-const OUTPUT_MAX: usize = 2 << 20;
-/// What a person says in each of the two fields of a filing, at most.
-const SAID_MAX: usize = 4000;
 
 /// A chat of the viewer's with its lines and records.
 type Kept = (Chat, Vec<crate::store::Line>, Vec<crate::store::Record>);
@@ -1345,41 +1330,48 @@ async fn report(app: &Arc<App>, who: &Who, f: &str, body: &Value) -> R {
     let text = |k: &str| body[k].as_str().map(str::trim).unwrap_or("");
     let chars = |s: &str| s.chars().count();
     let title = text("title");
-    if title.is_empty() || chars(title) > 200 || title.contains('\n') {
+    if title.is_empty() || chars(title) > REPORT_TITLE_MAX || title.contains('\n') {
         return bad("The title must be one line of 1 to 200 characters.");
     }
     let (expected, instead) = (text("expected"), text("instead"));
-    if expected.is_empty() || chars(expected) > SAID_MAX {
+    if expected.is_empty() || chars(expected) > REPORT_SAID_MAX {
         return bad("Say what you expected, in at most 4000 characters.");
     }
-    if chars(instead) > SAID_MAX {
+    if chars(instead) > REPORT_SAID_MAX {
         return bad("Say what happened instead in at most 4000 characters.");
     }
     let Some(output) = body["body"].as_str().filter(|o| !o.trim().is_empty()) else {
         return bad("The debug output is missing.");
     };
-    if output.len() > OUTPUT_MAX {
+    if output.len() > REPORT_OUTPUT_MAX {
         return bad("The debug output is longer than 2 MiB.");
     }
     let m = crate::mask::mask_secrets;
-    let ask = json!({"title": m(title), "expected": m(expected), "instead": m(instead), "body": m(output)});
-    match industry::post(&*app.industry, &who.industry, f, "report", ask).await {
-        Ok(a) if a.ok() => match answers::read::<answers::Reported>(&a.body) {
-            Some(r) => {
-                ok(&json!({"url": r.url, "number": r.number, "repo": r.repo, "private": r.private}))
-            }
-            None => error(StatusCode::BAD_GATEWAY, super::DOWN),
-        },
-        Ok(a) if matches!(a.status, 400 | 403) => error(
-            StatusCode::from_u16(a.status).unwrap_or(StatusCode::BAD_REQUEST),
-            &a.error()
-                .map_or("The issue could not be filed.".to_owned(), plain::sentence),
+    let ask = ReportAsk {
+        title: m(title),
+        expected: m(expected),
+        instead: m(instead),
+        body: m(output),
+    };
+    let on = On {
+        session: &who.industry,
+        factory: f,
+    };
+    match app.industry.report(on, &ask).await {
+        Ok(r) => {
+            ok(&json!({"url": r.url, "number": r.number, "repo": r.repo, "private": r.private}))
+        }
+        Err(Fail::Refused(r)) if r.why == Why::Invalid => error(
+            StatusCode::BAD_REQUEST,
+            &r.sentence_or("The issue could not be filed."),
         ),
-        Ok(a) => error(
-            StatusCode::BAD_GATEWAY,
-            &a.error().map_or(super::DOWN.to_owned(), plain::sentence),
+        Err(Fail::Refused(r)) if r.why == Why::Forbidden => error(
+            StatusCode::FORBIDDEN,
+            &r.sentence_or("The issue could not be filed."),
         ),
-        Err(d) => app.down(who, d),
+        Err(Fail::Refused(r)) => error(StatusCode::BAD_GATEWAY, &r.sentence_or(super::DOWN)),
+        Err(Fail::Unreadable) => error(StatusCode::BAD_GATEWAY, super::DOWN),
+        Err(Fail::Down(d)) => app.down(who, d),
     }
 }
 
@@ -1387,18 +1379,15 @@ async fn report(app: &Arc<App>, who: &Who, f: &str, body: &Value) -> R {
 /// is gone, or a comment it does not take, said as such. Only what it did
 /// not answer reads as industry being out of reach, since trying again
 /// would not change the rest.
-fn comment_refused(a: &industry::Answer) -> R {
-    match a.status {
-        404 => error(StatusCode::NOT_FOUND, "There is no such open ticket here."),
-        400 | 403 | 409 | 413 => error(StatusCode::CONFLICT, &refused_why(a)),
+fn comment_refused(r: &Refusal) -> R {
+    match r.why {
+        Why::Missing => error(StatusCode::NOT_FOUND, "There is no such open ticket here."),
+        Why::Invalid | Why::Forbidden | Why::Conflict | Why::TooLarge => error(
+            StatusCode::CONFLICT,
+            &r.sentence_or("That is not allowed now."),
+        ),
         _ => error(StatusCode::BAD_GATEWAY, super::DOWN),
     }
-}
-
-/// Why industry refused a press, in Obeya's words.
-fn refused_why(a: &industry::Answer) -> String {
-    a.error()
-        .map_or("That is not allowed now.".to_owned(), plain::sentence)
 }
 
 fn search(app: &Arc<App>, who: &Who, f: &str, q: Option<&str>) -> R {
