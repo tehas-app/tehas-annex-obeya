@@ -42,6 +42,14 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 const ANSWER_MAX: usize = 4 << 20;
 /// The longest one event of industry's stream may be.
 const EVENT_MAX: usize = 256 << 10;
+/// The longest title of a debug output filed as an issue (D17), in
+/// characters, as industry takes it.
+pub const REPORT_TITLE_MAX: usize = 200;
+/// What a person says in each of the two answers of a filing, at most, in
+/// characters.
+pub const REPORT_SAID_MAX: usize = 4000;
+/// The most a debug output filed may be, in bytes.
+pub const REPORT_OUTPUT_MAX: usize = 2 << 20;
 
 /// What industry answered: its status and its JSON, or `{}`.
 #[derive(Clone, Debug, PartialEq, Eq)]
