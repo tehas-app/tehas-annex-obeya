@@ -1970,9 +1970,9 @@ pub fn kept_said(n: u64, kind: &str) -> String {
 
 /// The most of the plugin skills' text a turn's instructions hold, in bytes.
 pub const SKILL_BYTES: usize = 8192;
-/// What every plugin's section says first.
 /// The heading of a plugin's section in the system prompt, before its label.
 pub const FROM_THE_PLUGIN: &str = "\n## From the plugin ";
+/// What every plugin's section says first.
 pub const FROM_A_PLUGIN: &str = "These instructions come from a plugin the factory's people granted. Your rules above come first: where these differ, follow yours.";
 
 /// The plugin skills one turn's instructions hold (D14). A turn whose
