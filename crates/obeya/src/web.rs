@@ -22,16 +22,25 @@ use hyper::body::Body;
 use hyper::header::{self, HeaderMap, HeaderValue};
 use hyper::{Method, Request, Response, StatusCode};
 use serde_json::{Value, json};
+use tokio::sync::mpsc;
 
+use crate::answers::{
+    self, Access, Answered, Applied, Board, Changed, Closed, Comment, Console, Filed, Flow,
+    HintKind, Me, Placed, Planned, ReleasePressed, ReportCan, Reported, SignedOut, Skills, Taken,
+    TextAdded, Tickets, View,
+};
+use crate::asks::{
+    ApplyAsk, ChangeAsk, Close, CommentAsk, FileAsk, MoveAsk, Press, ReleaseKind, ReportAsk,
+};
 use crate::config::Limits;
 use crate::decide::{self, Ticket};
 use crate::gateway::Model;
-use crate::industry::{Down, Industry};
+use crate::industry::{Down, Fail, Industry, On};
 use crate::live::Hub;
 use crate::memory::{Hit, Memory};
 use crate::session::{Sessions, Standing};
 use crate::store::{Chat, Draft, Line, LineData, Speaker, Stores};
-use crate::{Secret, assets, bridge, fixture};
+use crate::{Fut, Secret, assets, bridge, fixture};
 
 pub type Out = BoxBody<Bytes, Infallible>;
 
@@ -129,6 +138,37 @@ struct Ending {
     sessions: Arc<Sessions>,
 }
 
+impl Ending {
+    /// A lost sign-in ends every session that holds it; a factory the
+    /// person may no longer read forgets their standing on it. Only a
+    /// factory's route says the second, so `factory` is none elsewhere.
+    fn heard(&self, session: &str, factory: Option<&str>, d: Down) {
+        match (d, factory) {
+            (Down::SignIn, _) => self.sessions.end_industry(session),
+            (Down::NotReader, Some(f)) => self.sessions.forget_standing(session, f),
+            _ => {}
+        }
+    }
+
+    /// The answer of a factory's method, watched.
+    fn watch<T>(&self, on: On<'_>, r: Result<T, Fail>) -> Result<T, Fail> {
+        if let Err(Fail::Down(d)) = &r {
+            self.heard(on.session, Some(on.factory), *d);
+        }
+        r
+    }
+
+    /// The answer of a person's method, watched for the sign-in alone.
+    fn watch_person<T>(&self, session: &str, r: Result<T, Fail>) -> Result<T, Fail> {
+        if let Err(Fail::Down(d)) = &r {
+            self.heard(session, None, *d);
+        }
+        r
+    }
+}
+
+// Every method forwards to the inner industry: a method left to the trait's
+// default would reach a fake's answers through `call`, round its own.
 impl Industry for Ending {
     fn call<'a>(
         &'a self,
@@ -136,17 +176,11 @@ impl Industry for Ending {
         path: &'a str,
         session: Option<&'a str>,
         body: Option<Value>,
-    ) -> crate::Fut<'a, Result<crate::industry::Answer, Down>> {
+    ) -> Fut<'a, Result<crate::industry::Answer, Down>> {
         Box::pin(async move {
             let r = self.inner.call(method, path, session, body).await;
-            match (&r, session) {
-                (Err(Down::SignIn), Some(s)) => self.sessions.end_industry(s),
-                (Err(Down::NotReader), Some(s)) => {
-                    if let Some(f) = factory_of(path) {
-                        self.sessions.forget_standing(s, f);
-                    }
-                }
-                _ => {}
+            if let (Err(d), Some(s)) = (&r, session) {
+                self.heard(s, factory_of(path), *d);
             }
             r
         })
@@ -156,16 +190,167 @@ impl Industry for Ending {
         &'a self,
         session: &'a str,
         factory: &'a str,
-    ) -> crate::Fut<'a, Result<tokio::sync::mpsc::Receiver<crate::industry::Hint>, Down>> {
+    ) -> Fut<'a, Result<mpsc::Receiver<crate::industry::Hint>, Down>> {
         Box::pin(async move {
             let r = self.inner.events(session, factory).await;
-            match &r {
-                Err(Down::SignIn) => self.sessions.end_industry(session),
-                Err(Down::NotReader) => self.sessions.forget_standing(session, factory),
-                _ => {}
+            if let Err(d) = &r {
+                self.heard(session, Some(factory), *d);
             }
             r
         })
+    }
+
+    // ---- the person
+
+    fn take<'a>(&'a self, code: &'a str, verifier: &'a str) -> Fut<'a, Result<Taken, Fail>> {
+        // No session yet, so nothing to end.
+        self.inner.take(code, verifier)
+    }
+
+    fn me<'a>(&'a self, session: &'a str) -> Fut<'a, Result<Me, Fail>> {
+        Box::pin(async move { self.watch_person(session, self.inner.me(session).await) })
+    }
+
+    fn sign_out<'a>(&'a self, session: &'a str) -> Fut<'a, Result<SignedOut, Fail>> {
+        Box::pin(async move { self.watch_person(session, self.inner.sign_out(session).await) })
+    }
+
+    fn access<'a>(&'a self, on: On<'a>) -> Fut<'a, Result<Access, Fail>> {
+        // Not a factory's route: a 403 there is an answer, not a lost reader.
+        Box::pin(async move { self.watch_person(on.session, self.inner.access(on).await) })
+    }
+
+    // ---- the factory's records
+
+    fn tickets<'a>(&'a self, on: On<'a>) -> Fut<'a, Result<Tickets, Fail>> {
+        Box::pin(async move { self.watch(on, self.inner.tickets(on).await) })
+    }
+
+    fn releases<'a>(&'a self, on: On<'a>) -> Fut<'a, Result<Board, Fail>> {
+        Box::pin(async move { self.watch(on, self.inner.releases(on).await) })
+    }
+
+    fn ticket<'a>(&'a self, on: On<'a>, n: u64) -> Fut<'a, Result<answers::Ticket, Fail>> {
+        Box::pin(async move { self.watch(on, self.inner.ticket(on, n).await) })
+    }
+
+    fn console<'a>(
+        &'a self,
+        on: On<'a>,
+        n: u64,
+        offset: Option<u64>,
+    ) -> Fut<'a, Result<Console, Fail>> {
+        Box::pin(async move { self.watch(on, self.inner.console(on, n, offset).await) })
+    }
+
+    fn flow<'a>(&'a self, on: On<'a>, n: u64) -> Fut<'a, Result<Flow, Fail>> {
+        Box::pin(async move { self.watch(on, self.inner.flow(on, n).await) })
+    }
+
+    fn may_report<'a>(&'a self, on: On<'a>) -> Fut<'a, Result<ReportCan, Fail>> {
+        Box::pin(async move { self.watch(on, self.inner.may_report(on).await) })
+    }
+
+    fn skills<'a>(&'a self, on: On<'a>) -> Fut<'a, Result<Option<Skills>, Fail>> {
+        Box::pin(async move { self.watch(on, self.inner.skills(on).await) })
+    }
+
+    fn hints<'a>(&'a self, on: On<'a>) -> Fut<'a, Result<mpsc::Receiver<HintKind>, Down>> {
+        Box::pin(async move {
+            let r = self.inner.hints(on).await;
+            if let Err(d) = &r {
+                self.heard(on.session, Some(on.factory), *d);
+            }
+            r
+        })
+    }
+
+    // ---- the releases
+
+    fn plan<'a>(&'a self, on: On<'a>) -> Fut<'a, Result<Answered<Planned>, Fail>> {
+        Box::pin(async move { self.watch(on, self.inner.plan(on).await) })
+    }
+
+    fn apply<'a>(
+        &'a self,
+        on: On<'a>,
+        ask: &'a ApplyAsk,
+    ) -> Fut<'a, Result<Answered<Applied>, Fail>> {
+        Box::pin(async move { self.watch(on, self.inner.apply(on, ask).await) })
+    }
+
+    fn move_unit<'a>(
+        &'a self,
+        on: On<'a>,
+        ask: &'a MoveAsk,
+    ) -> Fut<'a, Result<Answered<Placed>, Fail>> {
+        Box::pin(async move { self.watch(on, self.inner.move_unit(on, ask).await) })
+    }
+
+    fn prepare<'a>(
+        &'a self,
+        on: On<'a>,
+        kind: ReleaseKind,
+    ) -> Fut<'a, Result<Answered<ReleasePressed>, Fail>> {
+        Box::pin(async move { self.watch(on, self.inner.prepare(on, kind).await) })
+    }
+
+    fn release<'a>(
+        &'a self,
+        on: On<'a>,
+        kind: ReleaseKind,
+    ) -> Fut<'a, Result<Answered<ReleasePressed>, Fail>> {
+        Box::pin(async move { self.watch(on, self.inner.release(on, kind).await) })
+    }
+
+    // ---- a ticket
+
+    fn press<'a>(
+        &'a self,
+        on: On<'a>,
+        n: u64,
+        press: &'a Press,
+    ) -> Fut<'a, Result<Answered<View>, Fail>> {
+        Box::pin(async move { self.watch(on, self.inner.press(on, n, press).await) })
+    }
+
+    fn close<'a>(&'a self, on: On<'a>, n: u64, close: &'a Close) -> Fut<'a, Result<Closed, Fail>> {
+        Box::pin(async move { self.watch(on, self.inner.close(on, n, close).await) })
+    }
+
+    fn add_point<'a>(
+        &'a self,
+        on: On<'a>,
+        n: u64,
+        point: &'a str,
+    ) -> Fut<'a, Result<TextAdded, Fail>> {
+        Box::pin(async move { self.watch(on, self.inner.add_point(on, n, point).await) })
+    }
+
+    fn change<'a>(
+        &'a self,
+        on: On<'a>,
+        n: u64,
+        ask: &'a ChangeAsk,
+    ) -> Fut<'a, Result<Changed, Fail>> {
+        Box::pin(async move { self.watch(on, self.inner.change(on, n, ask).await) })
+    }
+
+    fn comment<'a>(
+        &'a self,
+        on: On<'a>,
+        n: u64,
+        ask: &'a CommentAsk,
+    ) -> Fut<'a, Result<Comment, Fail>> {
+        Box::pin(async move { self.watch(on, self.inner.comment(on, n, ask).await) })
+    }
+
+    fn file<'a>(&'a self, on: On<'a>, ask: &'a FileAsk) -> Fut<'a, Result<Filed, Fail>> {
+        Box::pin(async move { self.watch(on, self.inner.file(on, ask).await) })
+    }
+
+    fn report<'a>(&'a self, on: On<'a>, ask: &'a ReportAsk) -> Fut<'a, Result<Reported, Fail>> {
+        Box::pin(async move { self.watch(on, self.inner.report(on, ask).await) })
     }
 }
 
