@@ -13,13 +13,16 @@
 //! The gateway's answers are industry's, and they are not recorded yet.
 //! Until they are, the answers here are written by hand.
 //!
-//! The samples are v0.6.3's bytes, the oracle the later steps are held
-//! to, so they are recorded on that commit only, never on a branch that
-//! is being checked against them. `tests/gateway-samples/record.sh` does
-//! it: it unpacks the commit the `MANIFEST` names into a directory of its
-//! own, puts this file in with the few changes that commit needs (the
-//! chat's kind as a word, a tool set written as JSON in place of
-//! `sent`, the fake industry's start written out), runs
+//! The samples are the oracle the later steps are held to: v0.6.3's
+//! bytes with the one change to its tool set the `MANIFEST` names, the
+//! list_tickets tool's stage filter offering idea (the owner,
+//! 2026-11-22). So they are recorded on that commit only, never on a
+//! branch that is being checked against them.
+//! `tests/gateway-samples/record.sh` does it: it unpacks the commit the
+//! `MANIFEST` names into a directory of its own, makes that one change
+//! to the commit's own tool set, puts this file in with the few changes
+//! that commit needs (the chat's kind as a word, a tool set written as
+//! JSON in place of `sent`, the fake industry's start written out), runs
 //! the tests with `OBEYA_RECORD_GATEWAY_SAMPLES` set to that directory,
 //! and compares what they wrote with the `MANIFEST`. While recording,
 //! [`holds`] writes there and nowhere else.

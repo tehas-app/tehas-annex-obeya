@@ -11,6 +11,11 @@
 # industry's start that came later, written out. The samples land in
 # <directory>/samples.
 #
+# One change to that commit's own code: the list_tickets tool's stage
+# filter offers the word idea first, the Idea stage that came after it
+# (D22). The owner added it to the tool set on 2026-11-22; it is the one
+# change to the tool set since v0.6.3.
+#
 # The samples are the oracle, so a difference is reported and not copied
 # in. The build goes to a directory of its own under CARGO_TARGET_DIR, or
 # under <directory>: cargo tells the two trees' builds of obeya apart by
@@ -28,6 +33,11 @@ test -z "$(ls -A "$out")" || { echo "$out is not empty" >&2; exit 1; }
 out=$(cd "$out" && pwd)
 mkdir "$out/obeya" "$out/samples"
 git -C "$repo" archive "$commit" | tar -x -C "$out/obeya"
+
+tools="$out/obeya/crates/obeya/src/tools.rs"
+sed -i 's/"enum": \["queue", "plan", "build", "review", "stop", "ship"\]/"enum": ["idea", "queue", "plan", "build", "review", "stop", "ship"]/' "$tools"
+test "$(grep -c '"enum": \["idea", "queue", "plan", "build", "review", "stop", "ship"\]' "$tools")" -eq 1 ||
+    { echo "the stage filter is not the one change" >&2; exit 1; }
 
 it="$out/obeya/crates/obeya/tests/it"
 sed -e 's/use obeya::store::{ChatKind, Stores};/use obeya::store::Stores;/' \
