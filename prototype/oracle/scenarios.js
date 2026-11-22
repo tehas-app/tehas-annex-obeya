@@ -1614,6 +1614,18 @@ scenario("mentions, commands and privacy", async (p, check) => {
   check("a defined command is listed", !!await p.find(".obeya-cmd-row", "/weekly"));
 });
 
+scenario("a shared command names who made it, never the chat it was made in", async (p, check) => {
+  await p.drawn();
+  const chatless = (el) => !!el && el.textContent.includes("from @bobby") && !/chat #|j1i2j3123/.test(el.textContent);
+  p.type("/ch");
+  check("the suggestion says who made it, and no chat", chatless(await p.find(".obeya-ac-row", "/check")));
+  await p.say("/check");
+  const ran = await p.until(() => /Ran \/check \(from @bobby[^)]*\)/.exec(p.d.body.textContent));
+  check("running it says who made it, and no chat", !!ran && ran[0] === "Ran /check (from @bobby)");
+  await p.say("/commands");
+  check("the commands list says who made it, and no chat", chatless(await p.find(".obeya-cmd-row", "/check")));
+});
+
 scenario("markdown, links and copying", async (p, check) => {
   await p.drawn();
   await p.say("**Bold** with `code`, see #427\n\n```\nlet x = 1;\n```\n<script>alert(1)</script>");

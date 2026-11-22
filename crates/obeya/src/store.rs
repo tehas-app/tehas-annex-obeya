@@ -784,6 +784,13 @@ impl Stores {
         let people = root.join("people");
         dir(&people)?;
         let shared = open(&root.join("obeya.db"), &SHARED_STEPS)?;
+        // An Obeya before 0.6.4 kept the chat a shared command was made in
+        // beside it. Nothing reads it now, and no file every person shares
+        // keeps it (D21). The column stays, so an older Obeya can still
+        // open the file.
+        shared
+            .execute("UPDATE commands SET cid = NULL WHERE cid IS NOT NULL", [])
+            .map_err(err)?;
         let files = std::fs::read_dir(&people).map_err(|e| format!("{}: {e}", people.display()))?;
         for f in files {
             let path = f.map_err(|e| format!("{}: {e}", people.display()))?.path();
@@ -889,11 +896,12 @@ impl Stores {
         .map_err(err)
     }
 
-    /// The commands others shared in `factory`.
+    /// The commands shared in `factory`. They carry nothing of their
+    /// authors' own chats (AGENTS rule 3).
     pub fn shared_commands(&self, factory: &str) -> Vec<Command> {
         let db = lock(&self.shared);
         let Ok(mut s) =
-            db.prepare("SELECT name, text, by, cid FROM commands WHERE factory = ?1 ORDER BY at")
+            db.prepare("SELECT name, text, by FROM commands WHERE factory = ?1 ORDER BY at")
         else {
             return Vec::new();
         };
@@ -902,7 +910,7 @@ impl Stores {
                 name: r.get(0)?,
                 text: r.get(1)?,
                 by: Some(r.get(2)?),
-                cid: r.get(3)?,
+                cid: None,
                 shared: true,
                 builtin: false,
             })
@@ -911,21 +919,22 @@ impl Stores {
         .unwrap_or_default()
     }
 
-    /// Shares a command, or stops sharing it when `text` is None.
+    /// Shares a command, or stops sharing it when `text` is None. The chat
+    /// it was made in stays the author's own, so it is not kept here.
     pub fn share_command(
         &self,
         factory: &str,
         name: &str,
         by: &str,
-        text: Option<(&str, Option<&str>)>,
+        text: Option<&str>,
         at: i64,
     ) -> Result<(), String> {
         let db = lock(&self.shared);
         match text {
-            Some((text, cid)) => db.execute(
-                "INSERT INTO commands (factory, name, text, by, cid, at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)
-                 ON CONFLICT (factory, name, by) DO UPDATE SET text = excluded.text, cid = excluded.cid",
-                params![factory, name, text, by, cid, at],
+            Some(text) => db.execute(
+                "INSERT INTO commands (factory, name, text, by, at) VALUES (?1, ?2, ?3, ?4, ?5)
+                 ON CONFLICT (factory, name, by) DO UPDATE SET text = excluded.text",
+                params![factory, name, text, by, at],
             ),
             None => db.execute(
                 "DELETE FROM commands WHERE factory = ?1 AND name = ?2 AND by = ?3",
@@ -937,8 +946,8 @@ impl Stores {
     }
 
     /// Removes one chat of `login` and everything of it: lines, memory
-    /// rows, files, pin, draft, then its watch rows. False when it is not
-    /// theirs.
+    /// rows, files, pin, draft, the commands' note of it, then its watch
+    /// rows. False when it is not theirs.
     pub fn remove_chat(&self, login: &str, factory: &str, cid: &str) -> Result<bool, String> {
         let p = self.person(login)?;
         let gone = p.remove_chat(factory, cid)?;
@@ -950,7 +959,8 @@ impl Stores {
 
     /// Clears `login`'s history in every factory: chats, lines, drafts,
     /// pins, recently opened tickets, files and memory, then the watch rows,
-    /// then the file is vacuumed. Anchors and own commands stay.
+    /// then the file is vacuumed. Anchors and own commands stay, without
+    /// the chats they were made in.
     pub fn clear(&self, login: &str) -> Result<Cleared, String> {
         let p = self.person(login)?;
         let out = p.clear()?;
@@ -1461,6 +1471,7 @@ impl Person {
                 params![factory, cid],
             )?;
             tx.execute("DELETE FROM memory WHERE cid = ?1", [cid])?;
+            tx.execute("UPDATE commands SET cid = NULL WHERE cid = ?1", [cid])?;
             tx.commit()?;
             checkpoint(db)?;
             Ok(n > 0)
@@ -1488,7 +1499,7 @@ impl Person {
             };
             tx.execute_batch(
                 "DELETE FROM records; DELETE FROM lines; DELETE FROM files; DELETE FROM chats;
-                 DELETE FROM memory; DELETE FROM recent;",
+                 DELETE FROM memory; DELETE FROM recent; UPDATE commands SET cid = NULL;",
             )?;
             tx.commit()?;
             Ok(out)

@@ -989,6 +989,41 @@ async fn the_message_limit_says_which() {
 }
 
 #[tokio::test]
+async fn a_message_that_cannot_be_counted_is_not_sent() {
+    let (w, c) = signed_in().await;
+    let (cid, v) = new_chat(&w, &c).await;
+    // The person's store takes everything but a use.
+    w.app
+        .stores
+        .person("alice")
+        .unwrap()
+        .with(|db| {
+            db.execute_batch(
+                "CREATE TRIGGER uses_full BEFORE INSERT ON uses BEGIN SELECT RAISE(FAIL, 'full'); END;",
+            )
+        })
+        .unwrap();
+    w.model.says("It should not be asked.");
+    let r = w
+        .call(
+            Method::POST,
+            &format!("{F}/chats/{cid}/say"),
+            Some(json!({"text": "uncounted words", "version": v})),
+            Some(&c),
+        )
+        .await;
+    w.app.settled().await;
+    assert_eq!(r.status, 500, "{}", r.text);
+    assert_eq!(
+        r.body["error"],
+        "Something went wrong on Obeya's side. Try again soon."
+    );
+    let got = chat(&w, &c, &cid).await;
+    assert!(!got.to_string().contains("uncounted words"), "{got}");
+    assert!(!got.to_string().contains("should not be asked"), "{got}");
+}
+
+#[tokio::test]
 async fn commands_are_made_shared_and_removed() {
     let (w, c) = signed_in().await;
     let r = w
@@ -1457,6 +1492,101 @@ async fn a_stream_says_nothing_more_once_its_session_ends() {
     }
     assert!(!said.contains("private words"), "{said}");
     assert!(said.contains("signed_out"), "{said}");
+}
+
+/// A live stream of `w`'s factory acme for cookie `c`, past its hello.
+async fn stream(w: &World, c: &str) -> obeya::web::Out {
+    use http_body_util::BodyExt as _;
+    let req = hyper::Request::builder()
+        .uri(format!("{F}/live"))
+        .header("cookie", c)
+        .body(http_body_util::Full::new(bytes::Bytes::new()))
+        .unwrap();
+    let r = std::sync::Arc::clone(&w.app).handle(req).await;
+    assert_eq!(r.status(), 200);
+    let mut body = r.into_body();
+    let first = body.frame().await.unwrap().unwrap().into_data().unwrap();
+    assert!(String::from_utf8_lossy(&first).contains("hello"));
+    body
+}
+
+/// What the stream says until it ends or is quiet for a second; and
+/// whether it ended.
+async fn heard(body: &mut obeya::web::Out) -> (String, bool) {
+    use http_body_util::BodyExt as _;
+    let mut said = String::new();
+    loop {
+        match tokio::time::timeout(std::time::Duration::from_secs(1), body.frame()).await {
+            Ok(Some(Ok(frame))) => {
+                if let Ok(d) = frame.into_data() {
+                    said.push_str(&String::from_utf8_lossy(&d));
+                }
+            }
+            Ok(_) => return (said, true),
+            Err(_) => return (said, false),
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_stream_says_nothing_more_of_a_factory_once_industry_refuses_a_read() {
+    let (w, c) = signed_in().await;
+    let mut body = stream(&w, &c).await;
+    w.app
+        .hub
+        .to_factory("acme", json!({"kind": "news", "text": "first words"}));
+    let (said, ended) = heard(&mut body).await;
+    assert!(said.contains("first words") && !ended, "{said}");
+    // The tracker hides the repository from alice now: industry refuses
+    // her a read of the factory on the next thing she opens.
+    w.industry
+        .fail(Method::GET, "/obeya/f/acme/ticket/431", Down::NotReader);
+    let r = w
+        .call(Method::GET, &format!("{F}/t/431/view"), None, Some(&c))
+        .await;
+    assert_ne!(r.status, 200, "{}", r.text);
+    w.app
+        .hub
+        .to_factory("acme", json!({"kind": "news", "text": "later words"}));
+    let (said, ended) = heard(&mut body).await;
+    assert!(!said.contains("later words"), "{said}");
+    assert!(ended, "{said}");
+}
+
+#[tokio::test]
+async fn a_stream_ends_once_industry_says_the_person_may_not_read() {
+    let (w, c) = signed_in().await;
+    let mut body = stream(&w, &c).await;
+    // A minute on, what industry said is asked again, and it says no.
+    w.clock.fetch_add(
+        obeya::session::WHO_MS + 1,
+        std::sync::atomic::Ordering::SeqCst,
+    );
+    w.industry.set(
+        Method::GET,
+        "/obeya/who?factory=acme",
+        403,
+        json!({"error": "not yours"}),
+    );
+    let r = w
+        .call(Method::GET, &format!("{F}/state"), None, Some(&c))
+        .await;
+    assert_eq!(r.status, 403, "{}", r.text);
+    w.app
+        .hub
+        .to_factory("acme", json!({"kind": "news", "text": "later words"}));
+    let (said, ended) = heard(&mut body).await;
+    assert!(!said.contains("later words"), "{said}");
+    assert!(ended, "{said}");
+    // Industry out of reach after does not let the old answer back in.
+    w.industry
+        .fail(Method::GET, "/obeya/who", Down::Unreachable);
+    w.industry
+        .fail(Method::GET, "/obeya/who?factory=acme", Down::Unreachable);
+    let r = w
+        .call(Method::GET, &format!("{F}/state"), None, Some(&c))
+        .await;
+    assert_ne!(r.status, 200, "{}", r.text);
 }
 
 #[tokio::test]
