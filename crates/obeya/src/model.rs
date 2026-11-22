@@ -3,8 +3,9 @@
 //!
 //! These types stand beside the old trait in gateway.rs until the turn
 //! and the fakes move to them (steps O5.5 to O5.8 of the coding standard
-//! v2 plan). Since O5.3 the tools module hands out `ToolSpec`; otherwise
-//! only the adapter's converters use them.
+//! v2 plan). Since O5.3 the tools module hands out `ToolSpec`, and since
+//! O5.4 the tools read a call's `Args`; otherwise only the adapter's
+//! converters use them.
 
 use serde_json::{Map, Value};
 
