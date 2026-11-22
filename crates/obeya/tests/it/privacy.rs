@@ -4,11 +4,27 @@
 use hyper::Method;
 use serde_json::json;
 
+use obeya::Secret;
+use obeya::gateway::Gateway;
 use obeya::store::Stores;
 
-use crate::common::{KEY, TestDir, World, calls};
+use crate::common::{KEY, TestDir, World, calls, results};
 
 const F: &str = "/api/f/acme";
+
+/// What each round the model was asked would send, as the gateway writes
+/// it: the privacy checks search what leaves Obeya, not the test's view of
+/// it.
+fn sent(w: &World) -> Vec<String> {
+    let g = Gateway::new("http://127.0.0.1:1/", "main", Secret::new("k"), "a-model").unwrap();
+    let asked = w.model.asked.lock().unwrap();
+    let tools = w.model.tools.lock().unwrap();
+    asked
+        .iter()
+        .zip(tools.iter())
+        .map(|(m, t)| String::from_utf8(g.request(m, t)).unwrap())
+        .collect()
+}
 
 async fn alices_chat(w: &World, c: &str, text: &str) -> String {
     let r = w
@@ -130,10 +146,11 @@ async fn a_mention_of_another_persons_chat_says_nothing_of_it() {
         .await;
     assert_eq!(got.body["lines"][1]["text"].as_str().unwrap(), said);
     // No model was asked for either, so nothing of it went anywhere.
-    assert!(w.model.asked.lock().unwrap().iter().all(|m| {
-        !m.iter()
-            .any(|x| x.to_string().contains("Secret plans") && x.to_string().contains("bob"))
-    }));
+    assert!(
+        sent(&w)
+            .iter()
+            .all(|r| !(r.contains("Secret plans") && r.contains("bob")))
+    );
 }
 
 #[tokio::test]
@@ -196,13 +213,7 @@ async fn a_removed_chat_is_gone_from_search_and_turns() {
     .await;
     w.app.settled().await;
     let asked = w.model.asked.lock().unwrap();
-    let results: Vec<String> = asked
-        .last()
-        .unwrap()
-        .iter()
-        .filter(|m| m["role"] == "tool")
-        .map(|m| m["content"].as_str().unwrap().to_owned())
-        .collect();
+    let results = results(asked.last().unwrap());
     assert!(results[0].contains("Chats are one-to-one"));
     assert!(!results[1].contains("on track"), "{}", results[1]);
 }
@@ -274,9 +285,7 @@ async fn a_turn_sees_only_the_persons_own_chats() {
     alices_chat(&w, &bob, "Bob's private worry").await;
     let alice = w.sign_in("alice").await;
     alices_chat(&w, &alice, "Alice asks about limits").await;
-    let asked = w.model.asked.lock().unwrap();
-    let alices = asked.last().unwrap();
-    let all: String = alices.iter().map(|m| m.to_string()).collect();
+    let all = sent(&w).pop().unwrap();
     assert!(all.contains("Alice asks about limits"));
     assert!(!all.contains("private worry"));
 }
