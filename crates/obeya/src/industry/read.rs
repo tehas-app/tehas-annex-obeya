@@ -221,7 +221,7 @@ pub fn change(status: u16, bytes: &[u8]) -> Result<Changed, Fail> {
 pub fn comment(status: u16, bytes: &[u8]) -> Result<Comment, Fail> {
     match factory::<Commented>(status, bytes) {
         Ok(c) => Ok(Comment::Posted(c)),
-        Err(Fail::Refused(r)) if r.why == Why::Conflict => match r.reads_as::<AskWaits>() {
+        Err(Fail::Refused(r)) if r.why == Why::Conflict => match r.body.read::<AskWaits>() {
             Some(w) => Ok(Comment::AskWaits(w)),
             None => Err(Fail::Refused(r)),
         },

@@ -103,7 +103,8 @@ pub struct Refusal {
     pub said: Option<String>,
     /// For `Display` alone.
     status: u16,
-    /// The body as it came, for `reads_as` alone.
+    /// The body as it came, for `reads_as` and for the millwright's ask in
+    /// a comment's 409.
     body: Verbatim,
 }
 
