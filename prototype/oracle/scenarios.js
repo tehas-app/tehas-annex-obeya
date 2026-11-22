@@ -476,6 +476,18 @@ scenario("the tracker in a chat keeps the name of the stage the ticket is at", a
   const at = line ? [...line.querySelectorAll(".obeya-sn")].filter((x) => /\bobeya-(now|wait|stop)\b/.test(x.className)) : [];
   check("one stage is where the ticket is, and named", at.length === 1 && !!at[0].querySelector("b").textContent.trim());
   check("the others are there to be hidden when narrow", !!line && line.querySelectorAll(".obeya-sn").length === 6);
+  // The first stage is Idea (D22), never Prototype.
+  const names = line ? [...line.querySelectorAll(".obeya-sn b")].map((b) => b.textContent.replace(/, paused$/, "")) : [];
+  check("the line starts at Idea, with no Prototype stage", names.join("|") === "Idea|In line|Blueprint|Production|Review|Shipped");
+});
+
+scenario("a ticket not in line yet is at Idea", async (p, check) => {
+  await p.goto("/t/425");
+  const line = await p.one("#obeya-progress .obeya-progress-in.obeya-compact .obeya-line");
+  const at = line ? [...line.querySelectorAll(".obeya-sn")].filter((x) => /\bobeya-(now|wait|stop)\b/.test(x.className)) : [];
+  check("its current stage is the first, Idea, now", at.length === 1 && at[0] === line.firstElementChild
+    && /\bobeya-idea\b/.test(at[0].className) && /\bobeya-now\b/.test(at[0].className) && at[0].querySelector("b").textContent === "Idea");
+  check("nothing after it is ticked", !!line && [...line.querySelectorAll(".obeya-sn")].slice(1).every((x) => /\bobeya-todo\b/.test(x.className)));
 });
 
 // One wait for the sample news serves both: it moves #427 to ready to merge

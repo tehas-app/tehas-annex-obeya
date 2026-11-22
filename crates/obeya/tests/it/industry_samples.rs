@@ -175,14 +175,47 @@ fn every_answer_reads_as_its_type() {
             );
         }
     }
+    // The progress line starts at Idea (D22), with no Prototype stage and
+    // no skip mark: done once the ticket is in line, now while a ticket
+    // not ready yet waits for its go-ahead, which is Obeya's Idea stage.
+    for name in [
+        "ticket.json",
+        "ticket.running.json",
+        "ticket.ready.json",
+        "act.json",
+        "act.close.json",
+        "act.reply.json",
+    ] {
+        let b = body(name);
+        let stages = b["progress"]["stages"].as_array().unwrap();
+        let keys: Vec<&str> = stages.iter().map(|x| x["key"].as_str().unwrap()).collect();
+        assert_eq!(
+            keys,
+            ["idea", "line", "plan", "prod", "review", "ship"],
+            "{name}"
+        );
+        assert_eq!(stages[0]["name"], "Idea", "{name}");
+        assert!(stages.iter().all(|x| x["mark"] != "skip"), "{name}");
+        let idea = if b["state"]["kind"] == "not_ready" {
+            "now"
+        } else {
+            "done"
+        };
+        assert_eq!(stages[0]["mark"], idea, "{name}");
+    }
+    let go = body("act.json");
+    assert_eq!(go["state"]["kind"], "not_ready");
+    assert_eq!(decide::stage("not_ready"), Some(decide::Stage::Idea));
+    assert_eq!(go["progress"]["detail"]["at"], 0);
     // A close (D15): the view with industry's sentence beside it, and its
     // press last among the actions with the ways it takes.
-    let (said, v) = answers::closed(&body("act.close.json")).expect("a close reads");
+    let closed =
+        read::close(200, body("act.close.json").to_string().as_bytes()).expect("a close reads");
     assert_eq!(
-        said.as_deref(),
+        closed.said.as_deref(),
         Some("#433 is closed as not planned. Its pull request #512 stays open.")
     );
-    assert!(v.get("said").is_none());
+    assert!(closed.view.doc.as_json().get("said").is_none());
     for name in ["ticket.json", "act.close.json"] {
         let b = body(name);
         let last = b["actions"].as_array().unwrap().last().unwrap().clone();
@@ -1747,6 +1780,20 @@ async fn each_named_method_sends_todays_bytes() {
         true,
         Some(json!({"kind": "reply", "text": text})),
     ));
+    // Held for tehas#2782: press_sent sends the reply as it came, built as
+    // at the fork.
+    let reply = json!({"kind": "reply", "text": text});
+    let press = Press::AsCame {
+        kind: PressKind::Reply,
+        act: AsCame::of(&reply),
+    };
+    let _ = i.press(ON, 434, &press).await;
+    want.push((
+        "POST",
+        f("ticket/434/act"),
+        true,
+        Some(json!({"kind": "reply", "text": text})),
+    ));
     let page = json!({"kind": "hold", "reason": "Waits on the design.", "extra": [1, 2.5, null]});
     let press = Press::AsCame {
         kind: PressKind::Hold,
@@ -1762,8 +1809,9 @@ async fn each_named_method_sends_todays_bytes() {
     };
     let _ = i.press(ON, 431, &press).await;
     want.push(("POST", f("ticket/431/act"), true, Some(json!(offer))));
-    // decide::close_request, its checked request.
-    for (act, close) in [
+    // decide::close_request, its checked request, and the bytes it sent
+    // at the fork.
+    for (act, close, today) in [
         (
             json!({"reason": "duplicate", "of": 431, "note": "  Same as #431. "}),
             Close {
@@ -1771,8 +1819,13 @@ async fn each_named_method_sends_todays_bytes() {
                 of: Some(431),
                 note: Some("Same as #431.".to_owned()),
             },
+            json!({"kind": "close", "reason": "duplicate", "of": 431, "note": "Same as #431."}),
         ),
-        (json!({"reason": "not_planned"}), not_planned()),
+        (
+            json!({"reason": "not_planned"}),
+            not_planned(),
+            json!({"kind": "close", "reason": "not_planned"}),
+        ),
         (
             json!({"reason": "completed", "note": "Done in #512."}),
             Close {
@@ -1780,10 +1833,11 @@ async fn each_named_method_sends_todays_bytes() {
                 of: None,
                 note: Some("Done in #512.".to_owned()),
             },
+            json!({"kind": "close", "reason": "completed", "note": "Done in #512."}),
         ),
     ] {
+        assert_eq!(decide::close_request(433, &act), Ok(close.clone()));
         let _ = i.close(ON, 433, &close).await;
-        let today = decide::close_request(433, &act).unwrap();
         want.push(("POST", f("ticket/433/act"), true, Some(today)));
     }
     // web/chat.rs, add_text and change_text.

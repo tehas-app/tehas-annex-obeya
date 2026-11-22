@@ -49,6 +49,11 @@ thing missing: a record of what the helper offered and what came of it.
   a small factory put plainly, on 2026-11-22: "counts are allowed,
   unless you see a reason not to". The session saw none, given the
   limits under "Counts in a small factory", which stay.
+- A person's own sentence may be sent to the maintainers with a "This
+  was wrong" mark. Asked on 2026-11-22: "yes". The limits in step 2b
+  stay: the person sees the sentence as it will be sent, masked, with
+  the line that says who reads it and for how long, and it goes only on
+  their press.
 
 Everything else here is proposed.
 
@@ -123,6 +128,13 @@ And when the person does something with it, the row is completed:
 No login, no chat id, no ticket number, no words. Rows are kept 365
 days, as the factory keeps its analytics.
 
+Every field is a number, a yes or no, or a name from a fixed list in the
+code (a factory, a state, a kind of stop, a skill's id and version, an
+act, an open, a refusal's code, an outcome). No field is free text, and
+the function that makes a row cannot be handed any: its inputs are the
+turn's facts and proposals, not its lines. A name outside its list
+makes the row fail to write, with one log line, and the turn goes on.
+
 **The second half arrives later, so one key is kept for a while.** A
 press comes minutes after the turn and "followed by" hours or days
 after. Until then a pending table holds the row's id, the ticket's
@@ -171,7 +183,14 @@ not anything about a named person.
 The offer shows the exact statement that would leave: one sentence, at
 most 300 characters, generic, with no names, accounts, links or ticket
 text, written by the helper from what this person said and passed
-through Obeya's mask. The person can edit it; an edited statement is
+through Obeya's mask. The mask of today hides secrets only, so sharing
+has a stricter one of its own, a pure function that refuses the
+statement, saying which rule, when it holds any of: a secret; a link or
+an address; a login or an account name known to the factory; the
+factory's or the industry's own name; a ticket or pull request number;
+a host path or a setting's name; a date or a time; more than 300
+characters or more than one sentence. It refuses and does not rewrite:
+the person or the helper words it again. The person can edit it; an edited statement is
 masked again on the server and shown again before the button is live.
 Beside it: its kind, and
 the line "Shared with the team's knowledge. It stays there if this chat
@@ -191,9 +210,9 @@ sends no words. If the person wants to say why, a second step shows what
 would be sent (their own sentence, masked), with the line "Sent to the
 people who maintain this installation. Kept 90 days." and sends it on a
 press. This is the person's own sentence and not a generic statement,
-so it needs a decision of its own under rule 3 and is not covered by
-the owner's answer on shared statements. Until that decision, the mark
-sends no words.
+so it has a decision of its own (the owner's, above). It is removed
+after 90 days, and at once when the person removes the chat it came
+from.
 
 **c. From what happened next.** When a learning was served into a turn
 and the person pressed the recommended act, the "followed by" outcome is
@@ -298,6 +317,10 @@ would be an eighth place for chat decisions.
 
 ## Asks of other repositories
 
+Filed on 2026-11-22: tehas-yokoten#21 (a learning shared by a person),
+tehas-industry#1575 (the routes for learnings) and tehas-industry#1574
+(base rates and how a ticket's next run ended).
+
 - **tehas-yokoten:** a learning proposed for a repository without a
   ticket number (specified there, not built), for what the wizard
   learns; its rule 4 reworded after the owner's answer above, so that a
@@ -359,8 +382,7 @@ recommendations are decisions. Each stays the owner's to overrule.
    acted on, declined) is used as a measure, as it is. Scrubbing the
    notes into learnings is industry's question.
 
-One decision is still owed under rule 3: the one for a person's own
-sentence sent with "This was wrong". Until it is made, the mark sends no
-words. Counts are decided (above); the decision's text goes into
-`docs/decisions.md` and rule 3 of `AGENTS.md` with the step that builds
+Nothing is owed by the owner now. Counts and the sentence sent with a
+wrong mark are both decided (above); the decisions' text goes into
+`docs/decisions.md` and rule 3 of `AGENTS.md` with the steps that build
 them.

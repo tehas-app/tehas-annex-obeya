@@ -2,7 +2,7 @@ use hyper::Method;
 use obeya::industry::Down;
 use serde_json::{Value, json};
 
-use crate::common::{KEY, World, calls};
+use crate::common::{KEY, World, calls, results};
 
 const F: &str = "/api/f/acme";
 
@@ -736,10 +736,7 @@ async fn a_frozen_ticket_is_not_held_and_its_comments_wait() {
             .starts_with("What you asked while it was frozen")
     );
     let asked = w.model.asked.lock().unwrap();
-    let last = asked.last().unwrap().last().unwrap()["content"]
-        .as_str()
-        .unwrap()
-        .to_owned();
+    let last = asked.last().unwrap().last().unwrap().text().to_owned();
     assert!(last.contains("Keep the footer small"));
 }
 
@@ -2014,13 +2011,7 @@ async fn a_point_agreed_in_the_chat_goes_into_the_text_only_by_the_press() {
     assert!(line["choices"]["items"][0].get("action").is_none());
     // The helper's turn was told what to say of a go-ahead.
     let asked = w.model.asked.lock().unwrap().clone();
-    let tool = asked[1].iter().find(|m| m["role"] == "tool").unwrap();
-    assert!(
-        tool["content"]
-            .as_str()
-            .unwrap()
-            .contains("ends any earlier go-ahead")
-    );
+    assert!(results(&asked[1])[0].contains("ends any earlier go-ahead"));
     // Nothing is written before the press.
     assert!(w.industry.calls("/obeya/f/acme/ticket/457/text").is_empty());
     let r = w
@@ -2103,8 +2094,7 @@ async fn a_frozen_ticket_keeps_its_text() {
     let cid = r.body["chat"]["cid"].as_str().unwrap().to_owned();
     w.app.settled().await;
     let asked = w.model.asked.lock().unwrap().clone();
-    let tool = asked[1].iter().find(|m| m["role"] == "tool").unwrap();
-    let v: Value = serde_json::from_str(tool["content"].as_str().unwrap()).unwrap();
+    let v: Value = serde_json::from_str(results(&asked[1])[0]).unwrap();
     assert_eq!(
         v["error"],
         "#418 is frozen while its epic is being worked on, so its text stays as it is until that ends."
@@ -2175,10 +2165,9 @@ async fn a_point_goes_only_to_the_chats_own_ticket_and_once_an_answer() {
     w.app.settled().await;
     let asked = w.model.asked.lock().unwrap().clone();
     let results = |round: usize| -> Vec<Value> {
-        asked[round]
-            .iter()
-            .filter(|m| m["role"] == "tool")
-            .map(|m| serde_json::from_str(m["content"].as_str().unwrap()).unwrap())
+        results(&asked[round])
+            .into_iter()
+            .map(|r| serde_json::from_str(r).unwrap())
             .collect()
     };
     let first = results(1);

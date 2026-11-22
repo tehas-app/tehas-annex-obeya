@@ -12,8 +12,9 @@ assumptions, listed under "Assumed, for the owner to confirm" at the end.
   (`tehas-logotype.svg`). It had "OBEYA" as a product tag in small capitals
   beside them; the owner took it out on 2026-11-20. The page title is
   "Tehas obeya". Obeya vendors the tehas files itself,
-  by a pull step with a manifest, pinned at v1.0.0-beta.7, the newest stable
-  release with the logotype (assumed, A20); never by hand.
+  by a pull step with a manifest, never by hand. On this branch the pin is
+  one commit of tehas's `refactor/coding-standard-v2`, unsigned, until
+  tehas 2.0.0 at the trio (A20, D23).
   Obeya is the Toyota "big room" where people see how the
   work stands, talk it through and decide where it goes. It sits beside
   yokoten, from the same vocabulary.
@@ -397,11 +398,14 @@ and the prototype. The spec gives the reason for each.
   markers, never by login. Obeya never hides or reverses them.
 - A17. The switch per factory is `[workshop] obeya = true`, overridable in
   a factory's own settings, as the wizard's is.
-- A18. Until tehas has menu items that open a page of their own, the Obeya
-  item opens in the dock, which shows "Open in a full page".
+- A18. The Obeya item opens a page of its own: the bridge sends it with
+  `open: "page"`, which tehas 2.0's menu items take. Should Obeya be shown
+  in a frame all the same, it shows "Open in a full page".
 - A19. Bridge notes link through the workshop to `/f/<f>/t/<n>`, and come
   from ticket state only.
-- A20. The look: vendored tehas files at v1.0.0-beta.7; `obeya-` in front of
+- A20. The look: vendored tehas files, the kit as pinned on this branch
+  (tehas's `refactor/coding-standard-v2`, unsigned, until tehas 2.0.0 at
+  the trio, D23); `obeya-` in front of
   every class, id, data attribute and custom property Obeya adds; the
   prototype and the oracle renamed in the same pull request; cascade
   layers.
@@ -428,10 +432,10 @@ and the prototype. The spec gives the reason for each.
   `previews` in `tehas status --json` (tehas#2507, merged); until then the
   line says only "#431 is ready to merge."
 
-- The vendored tehas files move to v1.0.0-beta.7, the release koala's
-  factories run, for tehas's new wordmark (tehas#2494); the pull step takes
-  tehas's signed prerelease tags. The prototype's inline wordmark is the
-  same file. Owner, 2026-11-19.
+- The vendored tehas files carry tehas's new wordmark (tehas#2494); the
+  prototype's inline wordmark is the same file. Owner, 2026-11-19. They
+  were pinned to tehas's betas then; Obeya 1.0 wears tehas 2.0's, as
+  pinned on this branch until the trio (D23).
 
 ## As built, for the owner to confirm
 
@@ -765,8 +769,8 @@ following, and "Jump to the latest" starts it again. When the work ends, the
 dialog says so and keeps the last session. Industry hides secrets and
 removes control characters, and Obeya removes control characters again and
 binds the text only as text. The view only reads: work in progress is never
-pulled from the production line. An industry without the route answers it
-as not found, and the dialog says the ticket is not open here.
+pulled from the production line. When industry answers the read as not
+found, the dialog says the ticket is not open here.
 
 - D8. An epic never goes into the current release. Current takes patches
   only, bugs and chores; an epic is new work for a release to come. The
@@ -894,7 +898,7 @@ as not found, and the dialog says the ticket is not open here.
   version bump on its own once the release is done; a person still
   approves it with the Release press (D10). Industry sends where each
   release stands on every offer of `GET .../releases`:
-  `"roll": {"mode", "state", "at", "why", "auto"}`.
+  `"roll": {"mode", "state", "at", "why"}`.
   - One quiet line under the press, only while the factory rolls: waiting,
     "Rolls on its own once it is done: " and industry's why ("1 ticket in
     0.8 is still open."); a why the press already says under it is not
@@ -918,11 +922,11 @@ as not found, and the dialog says the ticket is not open here.
     mode or state Obeya does not know), is left out of its offer by Obeya's
     server, and the page checks it again. It is never read as on. The
     presses themselves still read.
-  - Industry 2.0 says on every roll whether the roll prepared the pending
-    bump (`auto`, its `Pending.auto`), so a bump a person prepared while
-    the factory rolls is not "on its own". Obeya says "on its own" only
-    when `auto` is true. A roll without a boolean `auto` does not read and
-    is left out, as above (no backwards compatibility, 2026-11-22).
+  - Industry's roll does not say who prepared a bump: while a factory
+    rolls, a bump a person prepared is "prepared" too. Obeya reads
+    "prepared" as prepared on its own. Recommended for tehas-industry: send
+    whether the pending bump is automatic (its `Pending.auto`) on the roll,
+    and Obeya says "on its own" only then.
   - The prototype shows it in two samples, `?sample=rolling` and
     `?sample=rolled` (the patch prepared on its own 12 minutes before, once
     #440 moved on to 0.9); the fixture plays them the same way
@@ -1372,6 +1376,36 @@ as not found, and the dialog says the ticket is not open here.
   patch with the live stream that stops once a person may no longer read
   the factory, and the message limit that fails closed; the prototype and
   the built Obeya show it the same.
+
+- D22. A ticket's progress line starts with an Idea stage: the ticket in
+  development, before it is in line. Then come In line, Blueprint,
+  Production, Review and Shipped, six stages in the chat, the ticket view
+  and a closed ticket's line alike. Idea replaces the Prototype stage and
+  its `skip` mark, and nothing in Obeya is called Prototype: tehas 2.0
+  parks the Protolab, its prototype uploads, to bring back later (tehas
+  step T14, tehas-obeya#80). Idea is now until the ticket is in line, and
+  done after, with no note under it. A ticket not ready yet, industry's
+  `not_ready`, waiting for its go-ahead, is at Idea: the stage `idea`,
+  first in Tasks, the lists and the stage bars, in the colour of a wait on
+  a person until tehas has a colour of its own for it. Every other ticket
+  the prototype and the fixture show is in line or later, so its Idea is
+  done. A closed ticket's stages are all to do, Idea among them (this
+  updates D15). Industry sends the stage with the key `idea`
+  (tehas-industry#1577, merged as 7c1eadec). The owner's call,
+  2026-11-22; the prototype and the built Obeya show it the same. The
+  helper's ticket list filters by `idea` too, the first of its stage
+  words (the owner, 2026-11-22, in O5.9).
+
+- D23. Obeya 1.0 runs only with industry 2.0 and tehas 2.0, and keeps no
+  compatibility with an older industry, tehas or gateway. Configs written
+  for an earlier Obeya load as they are. The docs name the tehas kit as it
+  is pinned on this branch: one commit of tehas's
+  `refactor/coding-standard-v2`, unsigned, which moves to tehas's signed
+  v2.0.0 tag at the trio, and never tehas's 1.x betas or releases. The
+  Obeya menu item opens a page of its own (`open: "page"`, A18), which
+  tehas 2.0 takes. The owner's call, 2026-11-22; nothing a person sees
+  changes with it, so the prototype and its scenarios stay as they are.
+  The levers kept for older industry go in their own pull requests.
 
 - D24. Industry always offers the release presses on the board's answer,
   so an answer without `release` is one that does not read: both presses

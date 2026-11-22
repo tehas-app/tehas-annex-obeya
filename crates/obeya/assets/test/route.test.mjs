@@ -16,6 +16,8 @@ test("unknown keys and values drop out", () => {
   assert.equal(round("/t/431?view=nothing&x=1"), "/t/431");
   assert.equal(round("/?plan=auto"), "/");
   assert.equal(round("/?list=stage&stage=nope"), "/");
+  assert.equal(round("/?list=stage&stage=idea"), "/?list=stage&stage=idea");
+  assert.equal(round("/?list=stage&stage=proto"), "/");
   assert.equal(round("/?list=search&in=chats"), "/");
   assert.equal(round("/?list=release&release=later"), "/?list=release&release=all");
   assert.equal(round("/t/0"), "/c/");
