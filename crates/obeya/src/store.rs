@@ -366,7 +366,7 @@ impl Stores {
         let shared = open(&root.join("obeya.db"), &SHARED_STEPS)?;
         // An Obeya before 0.6.4 kept the chat a shared command was made in
         // beside it. Nothing reads it now, and no file every person shares
-        // keeps it (D19). The column stays, so an older Obeya can still
+        // keeps it (D21). The column stays, so an older Obeya can still
         // open the file.
         shared
             .execute("UPDATE commands SET cid = NULL WHERE cid IS NOT NULL", [])

@@ -5269,7 +5269,7 @@ let COMMANDS = [
   { name: "risks", text: "List the open tickets most likely to slip from the next release, and why.", by: "sam", cid: null, shared: true },
 ];
 const visibleCommands = () => COMMANDS.filter((x) => x.by === LOGIN || x.shared);
-// Another person's command names who made it, never the chat it was made in (D19).
+// Another person's command names who made it, never the chat it was made in (D21).
 function cmdSource(x) { return x.by === LOGIN ? (x.shared ? "yours, shared" : "yours") : "from @" + x.by; }
 function runCommand(text, files) {
   const m = text.match(/^\/([a-z][a-z0-9-]*)\s*(.*)$/s);

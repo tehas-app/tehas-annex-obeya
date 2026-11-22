@@ -100,7 +100,7 @@ assumptions, listed under "Assumed, for the owner to confirm" at the end.
   in a chat (`/define check: …`, or the Commands view). A command is the
   person's own until they share it with the team; a shared command shows
   who made it (`/check`, from @bobby), and not the chat it was made in
-  (D19). Using it runs it in one's own chat.
+  (D21). Using it runs it in one's own chat.
 
 ## Files
 
@@ -1202,7 +1202,7 @@ as not found, and the dialog says the ticket is not open here.
     own chats and the tickets. "View all" for more than seven rooms comes
     with the build. Nothing from a room goes into the host bridge.
 
-- D19. A shared command carries nothing of its maker's own chats. Others
+- D21. A shared command carries nothing of its maker's own chats. Others
   see who made it ("from @bobby"), in the suggestions, the Commands view
   and the note when it runs, and never the chat it was made in: a chat id
   of another person's is a hint at their chat (AGENTS rule 3). The shared
