@@ -219,10 +219,9 @@ pub struct Places {
 }
 
 impl Places {
-    /// The places in industry's R1 answer; none when it is unreadable or
-    /// not made yet.
-    pub fn from_releases(answer: &Value) -> Places {
-        let Some(crate::answers::ReleasesAnswer::Board(r)) = crate::answers::read(answer) else {
+    /// The places in industry's R1 answer; none when it is not made yet.
+    pub fn from_releases(answer: &crate::answers::ReleasesAnswer) -> Places {
+        let crate::answers::ReleasesAnswer::Board(r) = answer else {
             return Places::default();
         };
         let mut out = Places::default();
@@ -261,17 +260,17 @@ impl Places {
 
 /// Obeya's tickets from industry's N3 answer, and when industry read them,
 /// with each one's release from `places` (R1). An answer that is not N3's
-/// shape is unreadable as a whole, never read in part.
+/// shape does not read as `Tickets`, so it is unreadable as a whole, never
+/// read in part.
 pub fn tickets_from(
-    answer: &Value,
+    read: &crate::answers::Tickets,
     places: &Places,
-) -> Result<(Vec<Ticket>, Option<String>), String> {
-    let read: crate::answers::Tickets =
-        crate::answers::read(answer).ok_or("the answer is not industry's list of tickets")?;
+) -> (Vec<Ticket>, Option<String>) {
     let mut out: Vec<Ticket> = read
         .tickets
-        .into_iter()
+        .iter()
         .filter(|r| r.issue > 0)
+        .cloned()
         .map(|r| Ticket {
             n: r.issue,
             stage: stage(&r.state.kind),
@@ -295,7 +294,7 @@ pub fn tickets_from(
         })
         .collect();
     mark_frozen(&mut out);
-    Ok((out, read.generated_at))
+    (out, read.generated_at.clone())
 }
 
 /// Frozen (A13): a ticket being planned or built, and every ticket of its
