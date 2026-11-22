@@ -14,7 +14,7 @@
   .obeya-mega-head p { margin-top: 2px; font-size: 13px; color: var(--text-faint) }
   .obeya-mega-actions { display: flex; gap: 8px }
   .obeya-mega-grid { display: grid; gap: 14px }
-  .obeya-mega-grid.obeya-cols-6 { grid-template-columns: repeat(6, minmax(0, 1fr)) }
+  .obeya-mega-grid.obeya-cols-7 { grid-template-columns: repeat(7, minmax(0, 1fr)) }
   .obeya-mega-grid.obeya-cols-3 { grid-template-columns: repeat(3, minmax(0, 1fr)) }
   .obeya-mega-grid.obeya-cols-cards { grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)) }
   .obeya-mega-col { display: flex; flex-direction: column; gap: 2px; min-width: 0; padding: 14px 10px 10px; border-radius: 16px; background: color-mix(in srgb, var(--obeya-c-soft, var(--surface-quiet)) 70%, var(--surface)) }
@@ -51,11 +51,11 @@
     .obeya-pin-card:hover .obeya-unpin, .obeya-pin-card:focus-within .obeya-unpin { visibility: visible }
   }
   @media (max-width: 1100px) {
-    .obeya-mega-grid.obeya-cols-6 { grid-template-columns: repeat(3, minmax(0, 1fr)) }
+    .obeya-mega-grid.obeya-cols-7 { grid-template-columns: repeat(4, minmax(0, 1fr)) }
   }
   @media (max-width: 700px) {
     .obeya-mega { left: 10px; right: 10px; padding: 18px 14px }
-    .obeya-mega-grid.obeya-cols-6, .obeya-mega-grid.obeya-cols-3 { grid-template-columns: minmax(0, 1fr) }
+    .obeya-mega-grid.obeya-cols-7, .obeya-mega-grid.obeya-cols-3 { grid-template-columns: minmax(0, 1fr) }
     .obeya-mega { left: 0; right: 0; bottom: 0; max-height: none; border-radius: 0; border-width: 0; padding: 16px 14px calc(20px + env(safe-area-inset-bottom)) }
     .obeya-mega-head { padding-bottom: 12px; margin-bottom: 12px }
     .obeya-mega-actions { width: 100%; flex-wrap: wrap }

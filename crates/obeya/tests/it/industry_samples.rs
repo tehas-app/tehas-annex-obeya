@@ -175,6 +175,38 @@ fn every_answer_reads_as_its_type() {
             );
         }
     }
+    // The progress line starts at Idea (D22), with no Prototype stage and
+    // no skip mark: done once the ticket is in line, now while a ticket
+    // not ready yet waits for its go-ahead, which is Obeya's Idea stage.
+    for name in [
+        "ticket.json",
+        "ticket.running.json",
+        "ticket.ready.json",
+        "act.json",
+        "act.close.json",
+        "act.reply.json",
+    ] {
+        let b = body(name);
+        let stages = b["progress"]["stages"].as_array().unwrap();
+        let keys: Vec<&str> = stages.iter().map(|x| x["key"].as_str().unwrap()).collect();
+        assert_eq!(
+            keys,
+            ["idea", "line", "plan", "prod", "review", "ship"],
+            "{name}"
+        );
+        assert_eq!(stages[0]["name"], "Idea", "{name}");
+        assert!(stages.iter().all(|x| x["mark"] != "skip"), "{name}");
+        let idea = if b["state"]["kind"] == "not_ready" {
+            "now"
+        } else {
+            "done"
+        };
+        assert_eq!(stages[0]["mark"], idea, "{name}");
+    }
+    let go = body("act.json");
+    assert_eq!(go["state"]["kind"], "not_ready");
+    assert_eq!(decide::stage("not_ready"), Some(decide::Stage::Idea));
+    assert_eq!(go["progress"]["detail"]["at"], 0);
     // A close (D15): the view with industry's sentence beside it, and its
     // press last among the actions with the ways it takes.
     let (said, v) = answers::closed(&body("act.close.json")).expect("a close reads");

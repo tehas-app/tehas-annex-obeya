@@ -7,7 +7,7 @@ import { refs, ticketOf } from "./obeya-store.js";
 import { stages } from "./obeya-progress.js";
 
 /** @type {Record<string, string>} */
-const PILL = { done: "done", ship: "done", build: "run", plan: "run", stop: "ask", review: "wait", queue: "go" };
+const PILL = { done: "done", ship: "done", build: "run", plan: "run", stop: "ask", review: "wait", idea: "wait", queue: "go" };
 
 /** @param {import("./obeya-store.js").State} s @param {DOMStringMap} _p @param {number} now */
 export function model(s, _p, now) {
