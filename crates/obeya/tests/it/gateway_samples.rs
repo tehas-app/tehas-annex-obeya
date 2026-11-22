@@ -17,7 +17,8 @@
 //! is being checked against them. `tests/gateway-samples/record.sh` does
 //! it: it unpacks the commit the `MANIFEST` names into a directory of its
 //! own, puts this file in with the few changes that commit needs (the
-//! chat's kind as a word, the fake industry's start written out), runs
+//! chat's kind as a word, a tool set written as JSON in place of
+//! `sent`, the fake industry's start written out), runs
 //! the tests with `OBEYA_RECORD_GATEWAY_SAMPLES` set to that directory,
 //! and compares what they wrote with the `MANIFEST`. While recording,
 //! [`holds`] writes there and nowhere else.
