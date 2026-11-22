@@ -137,11 +137,10 @@ only that way.
   sent as it is: fail closed, and the dashboard never waits on Obeya.
 - **What it can push today**, with the contract as it is:
   - a **menu** item, `{"id": "obeya", "label": "Obeya", "url": "<[obeya]
-    url>/f/<factory>/"}`, beside "New ticket" and "Releases". Until tehas
-    has a menu item that opens a page of its own, it opens in the dock,
-    where Obeya shows "Open in a full page" (A18). tehas's branch
-    `host-bridge-page-items` adds `menu[].open = "page"`; industry sends
-    it once it vendors a tehas release with it;
+    url>/f/<factory>/", "open": "page"}`, beside "New ticket" and
+    "Releases". tehas 2.0's menu items take `open: "page"`, so it opens a
+    page of its own; shown in a frame all the same, Obeya shows "Open in
+    a full page" (A18);
   - **ticket notes**, a short text on a ticket's card, from the ticket's
     state only (a question waits, a run stopped). tehas refuses `http://`
     note links, so the workshop links each note to
@@ -161,10 +160,9 @@ only that way.
   person's chat, behind their sign-in.
 - **Messages** to a factory as a whole go by `tehas host-message` through
   industry, as industry's alerts do, never by the bridge.
-- **New kinds of view** go to tehas as asks, never as patches: first a menu
-  item that opens a page of its own rather than the dock, since Obeya is a
-  full page. A new bridge field is added to tehas's contract and samples,
-  pulled into industry with `cargo xtask tehas pull`, and only then sent.
+- **New kinds of view** go to tehas as asks, never as patches, as the menu
+  item that opens a page of its own did (tehas 2.0). A new bridge field
+  is added to tehas's contract and samples, pulled into industry with `cargo xtask tehas pull`, and only then sent.
 - The workshop's landing page links each factory's Obeya too.
 
 ### 4. Who is signed in
@@ -223,10 +221,12 @@ only that way.
 
 ### 8. The look
 
-- The beesknees26 theme and the logo and logotype come from a pinned tehas
-  release (v1.0.0-beta.7, A20), pulled by `scripts/tehas.py`, which writes them
-  with a manifest naming the tag in the format `cargo xtask tehas pull`
-  uses in tehas-industry (B2). Never edited by hand.
+- The beesknees26 theme and the logo and logotype come from the pinned
+  tehas kit (A20, D23): on this branch one commit of tehas's
+  `refactor/coding-standard-v2`, unsigned, until tehas 2.0.0 at the trio.
+  `scripts/tehas.py` pulls them and writes a manifest in the format
+  `cargo xtask tehas pull` uses in tehas-industry (B2). Never edited by
+  hand.
 - Everything Obeya adds is named `obeya-` (A20).
 - The pages are JavaScript modules with JSDoc types checked by `tsc`, built
   on native features first (`<dialog>`, `<details>`, `inert`, the History
