@@ -2376,8 +2376,9 @@ async fn an_industry_that_never_answers_is_out_of_reach_in_a_minute() {
     assert!(from.elapsed() >= limit, "{:?}", from.elapsed());
 }
 
-/// An answer the factory did not take in time, or whose connection was
-/// lost after it went out, may be recorded (D24): neither reads as a
+/// An answer the factory did not take in time, whose connection was lost
+/// after it went out, whose body was cut short, or that industry did not
+/// answer within Obeya's wait, may be recorded (D24): none reads as a
 /// refusal or as industry out of reach. Nothing listening is out of reach.
 #[tokio::test]
 async fn an_answer_that_may_be_recorded_says_so() {
@@ -2407,6 +2408,44 @@ async fn an_answer_that_may_be_recorded_says_so() {
         }
     });
     let i = HttpIndustry::new(&format!("http://{addr}"), LANDING, Secret::new(KEY)).unwrap();
+    assert_eq!(
+        i.press(ON, 434, &ask).await.map(drop),
+        Err(Fail::Down(Down::Unheard))
+    );
+    // A stand-in that answers a status and cuts the body short.
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        while let Ok((mut stream, _)) = listener.accept().await {
+            use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+            let mut buf = [0u8; 4096];
+            let _ = stream.read(&mut buf).await;
+            let _ = stream
+                .write_all(b"HTTP/1.1 200 OK\r\ncontent-length: 100\r\n\r\n{\"n\"")
+                .await;
+            drop(stream);
+        }
+    });
+    let i = HttpIndustry::new(&format!("http://{addr}"), LANDING, Secret::new(KEY)).unwrap();
+    assert_eq!(
+        i.press(ON, 434, &ask).await.map(drop),
+        Err(Fail::Down(Down::Unheard))
+    );
+    // A stand-in that reads the ask and never answers, past Obeya's wait.
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        let mut held = Vec::new();
+        while let Ok((mut stream, _)) = listener.accept().await {
+            use tokio::io::AsyncReadExt as _;
+            let mut buf = [0u8; 4096];
+            let _ = stream.read(&mut buf).await;
+            held.push(stream);
+        }
+    });
+    let i = HttpIndustry::new(&format!("http://{addr}"), LANDING, Secret::new(KEY))
+        .unwrap()
+        .waiting_at_most(std::time::Duration::from_millis(300));
     assert_eq!(
         i.press(ON, 434, &ask).await.map(drop),
         Err(Fail::Down(Down::Unheard))

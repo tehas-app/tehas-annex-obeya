@@ -14,7 +14,7 @@ use http_body_util::{BodyExt as _, Full, Limited};
 use hyper::header::{self, HeaderValue};
 use hyper::{Method, Request};
 use hyper_util::client::legacy::Client;
-use hyper_util::client::legacy::connect::HttpConnector;
+use hyper_util::client::legacy::connect::{HttpConnector, capture_connection};
 use hyper_util::rt::TokioExecutor;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
@@ -74,11 +74,11 @@ impl Answer {
 pub enum Down {
     /// Industry said the session is over.
     SignIn,
-    /// Industry could not be reached, did not answer in time, or refused
-    /// Obeya's own key.
+    /// Industry could not be reached, or refused Obeya's own key.
     Unreachable,
-    /// The ask went out and the connection was lost before an answer came:
-    /// what was asked may have been done. Everywhere but an answer to a
+    /// The ask went out and no whole answer came: the connection was lost,
+    /// or industry did not answer in time. What was asked may have been
+    /// done. Everywhere but an answer to a
     /// question (D24) it reads as `Unreachable`.
     Unheard,
     /// The person may not read the factory: industry refused a factory's
@@ -625,6 +625,7 @@ pub struct HttpIndustry {
     base: String,
     host: HeaderValue,
     key: Secret,
+    timeout: Duration,
 }
 
 impl HttpIndustry {
@@ -641,7 +642,13 @@ impl HttpIndustry {
             base: base.trim_end_matches('/').to_owned(),
             host,
             key,
+            timeout: TIMEOUT,
         })
+    }
+
+    /// The same industry, waited on for at most `timeout` an ask.
+    pub fn waiting_at_most(self, timeout: Duration) -> HttpIndustry {
+        HttpIndustry { timeout, ..self }
     }
 
     fn request(
@@ -682,12 +689,15 @@ impl Industry for HttpIndustry {
         body: Option<Value>,
     ) -> Fut<'a, Result<Answer, Down>> {
         Box::pin(async move {
-            let req = self.request(method, path, session, body)?;
-            let (status, bytes) = tokio::time::timeout(TIMEOUT, async {
-                // Not connected, the ask never went out; connected, it may
-                // have been taken before the connection was lost.
+            let mut req = self.request(method, path, session, body)?;
+            // Whether a connection was taken for the ask: before that it
+            // never went out; after, it may have been taken, whatever
+            // follows.
+            let line = capture_connection(&mut req);
+            let sent = || line.connection_metadata().is_some();
+            let (status, bytes) = tokio::time::timeout(self.timeout, async {
                 let res = self.client.request(req).await.map_err(|e| {
-                    if e.is_connect() {
+                    if e.is_connect() || !sent() {
                         Down::Unreachable
                     } else {
                         Down::Unheard
@@ -697,12 +707,18 @@ impl Industry for HttpIndustry {
                 let bytes = Limited::new(res.into_body(), ANSWER_MAX)
                     .collect()
                     .await
-                    .map_err(|_| Down::Unreachable)?
+                    .map_err(|_| Down::Unheard)?
                     .to_bytes();
                 Ok::<_, Down>((status, bytes))
             })
             .await
-            .map_err(|_| Down::Unreachable)??;
+            .map_err(|_| {
+                if sent() {
+                    Down::Unheard
+                } else {
+                    Down::Unreachable
+                }
+            })??;
             let body: Value = serde_json::from_slice(&bytes).unwrap_or_else(|_| json!({}));
             if status == 401 && session.is_some() {
                 // Obeya's own key refused is no reason to sign the person
