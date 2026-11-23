@@ -3,8 +3,8 @@
 
 use std::collections::BTreeSet;
 
-use super::Ticket;
 use super::refs::exact_only;
+use super::tickets::Ticket;
 use crate::related;
 
 const STOP: [&str; 20] = [

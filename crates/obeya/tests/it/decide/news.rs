@@ -53,8 +53,9 @@ fn a_ticket_ready_to_merge_says_so_and_where_to_try_it() {
 #[test]
 fn a_preview_is_told_when_it_comes_up_on_a_ready_ticket() {
     let (mut before, _) = crate::common::tickets_in(&tickets(), &crate::common::places()).unwrap();
-    let at =
-        |list: &mut Vec<decide::Ticket>, n: u64| list.iter_mut().position(|t| t.n == n).unwrap();
+    let at = |list: &mut Vec<decide::tickets::Ticket>, n: u64| {
+        list.iter_mut().position(|t| t.n == n).unwrap()
+    };
     let k = at(&mut before, 440);
     before[k].kind = "in_review".into();
     let mut now = before.clone();

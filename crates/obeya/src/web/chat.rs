@@ -514,7 +514,7 @@ pub(super) fn with_stage(app: &App, factory: &str, n: u64, view: &Value) -> Valu
     );
     if let Some(o) = v.as_object_mut() {
         let preview = o.remove("preview").and_then(|p| crate::answers::read(&p));
-        let link = decide::try_it(preview.as_ref());
+        let link = decide::tickets::try_it(preview.as_ref());
         o.insert("tryIt".to_owned(), json!(link));
     }
     if v.is_object() {
@@ -1472,7 +1472,7 @@ fn catch_up(app: &Arc<App>, factory: &str, at: (&str, &Person, &str)) {
 /// Ticket `n` stayed ready to merge and its preview came up, or moved to a
 /// new address: a line in each chat about it that was not told this
 /// address since the ticket became ready (A22).
-pub(super) fn preview_up(app: &Arc<App>, factory: &str, n: u64, link: &decide::TryIt) {
+pub(super) fn preview_up(app: &Arc<App>, factory: &str, n: u64, link: &decide::tickets::TryIt) {
     let title = app.ticket(factory, n).map(|t| t.title).unwrap_or_default();
     for (login, p, cid, direct) in chats_about(app, factory, n) {
         let lines: Vec<crate::store::Status> = p

@@ -7,7 +7,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use serde_json::{Value, json};
 
 use crate::answers::Console;
@@ -16,46 +16,10 @@ use crate::asks::{Close, CloseReason};
 pub mod commands;
 pub mod naming;
 pub mod refs;
+pub mod releases;
 pub mod search;
 pub mod state;
-
-// --------------------------------------------------------------- tickets
-
-/// A ticket as Obeya's pages see it: industry's N3 row in Obeya's words.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Ticket {
-    pub n: u64,
-    pub title: String,
-    pub url: String,
-    pub author: String,
-    /// None: the kind could not be read.
-    pub stage: Option<state::Stage>,
-    pub kind: String,
-    pub says: String,
-    pub urgent: bool,
-    pub frozen: bool,
-    pub pinned: bool,
-    pub epic: Option<u64>,
-    pub is_epic: bool,
-    pub parts: Vec<u64>,
-    pub release: Option<String>,
-    pub hold: Option<Hold>,
-    pub asked: bool,
-    /// Where to try the change, while its pull request's preview is up.
-    pub try_it: Option<TryIt>,
-    /// The issue's labels, as the tracker has them, for its logbook.
-    #[serde(default)]
-    pub labels: Vec<String>,
-    /// Its open pull requests, so a search by one's number finds it.
-    #[serde(default)]
-    pub pulls: Vec<u64>,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Hold {
-    pub reason: String,
-}
+pub mod tickets;
 
 /// Whether an answer speaks of a button for the person to press: the word
 /// "button", or "press", "tap" or "click" before a capitalised name or a
@@ -77,138 +41,9 @@ pub fn speaks_of_press(text: &str) -> bool {
     })
 }
 
-/// `X.Y` of a version `X.Y` or `X.Y.Z`: how a milestone's version is
-/// matched with a ticket's.
-fn minor_of(version: &str) -> Option<(u64, u64)> {
-    let mut parts = version.split('.');
-    let major = parts.next()?.parse().ok()?;
-    let minor = parts.next()?.parse().ok()?;
-    Some((major, minor))
-}
-
-/// Where each ticket is, in Obeya's words, from industry's releases (R1):
-/// every ticket and epic on the board by its slot, and the version of each
-/// slot, for a ticket the board does not hold.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Places {
-    on_board: BTreeMap<u64, String>,
-    versions: Vec<((u64, u64), String)>,
-}
-
-impl Places {
-    /// The places in industry's R1 answer; none when it is not made yet.
-    pub fn from_releases(answer: &crate::answers::ReleasesAnswer) -> Places {
-        let crate::answers::ReleasesAnswer::Board(r) = answer else {
-            return Places::default();
-        };
-        let mut out = Places::default();
-        for slot in &r.slots {
-            if !matches!(slot.slot.as_str(), "current" | "next" | "backlog") {
-                continue;
-            }
-            if let Some(v) = slot.version.as_deref().and_then(minor_of) {
-                out.versions.push((v, slot.slot.clone()));
-            }
-            for u in &slot.units {
-                if let crate::answers::Pin::Epic(e) = u.pin {
-                    out.on_board.insert(e, slot.slot.clone());
-                }
-                for t in &u.tickets {
-                    out.on_board.insert(t.issue, slot.slot.clone());
-                }
-            }
-        }
-        out
-    }
-
-    /// Ticket `n`'s release in Obeya's words, given the version of its
-    /// milestone as N3 names it. None: in none, or unreadable.
-    pub fn of(&self, n: u64, version: Option<&str>) -> Option<String> {
-        if let Some(slot) = self.on_board.get(&n) {
-            return Some(slot.clone());
-        }
-        let v = minor_of(version?)?;
-        self.versions
-            .iter()
-            .find(|(at, _)| *at == v)
-            .map(|(_, slot)| slot.clone())
-    }
-}
-
-/// Obeya's tickets from industry's N3 answer, and when industry read them,
-/// with each one's release from `places` (R1). An answer that is not N3's
-/// shape does not read as `Tickets`, so it is unreadable as a whole, never
-/// read in part.
-pub fn tickets_from(
-    read: &crate::answers::Tickets,
-    places: &Places,
-) -> (Vec<Ticket>, Option<String>) {
-    let mut out: Vec<Ticket> = read
-        .tickets
-        .iter()
-        .filter(|r| r.issue > 0)
-        .cloned()
-        .map(|r| Ticket {
-            n: r.issue,
-            stage: state::stage(&r.state.kind),
-            says: crate::plain::says(&r.state.kind, &r.state.says),
-            kind: state::kind_of(&r.state.kind, r.state.phase.as_deref()),
-            urgent: r.urgent,
-            frozen: false,
-            pinned: r.pinned,
-            epic: r.epic.map(|p| p.epic),
-            is_epic: r.is_epic,
-            parts: r.parts,
-            release: places.of(r.issue, r.release.as_deref()),
-            hold: r.hold.map(|h| Hold { reason: h.reason }),
-            asked: r.asked,
-            try_it: try_it(r.preview.as_ref()),
-            labels: r.labels,
-            pulls: r.pulls,
-            title: r.title,
-            url: r.url.unwrap_or_default(),
-            author: r.author.unwrap_or_default().to_lowercase(),
-        })
-        .collect();
-    mark_frozen(&mut out);
-    (out, read.generated_at.clone())
-}
-
-/// Frozen (A13): a ticket being planned or built, and every ticket of its
-/// epic, and the epic itself.
-pub fn mark_frozen(tickets: &mut [Ticket]) {
-    let mut busy_epics = BTreeSet::new();
-    for t in tickets.iter() {
-        if state::own_frozen(&t.kind) {
-            if let Some(e) = t.epic {
-                busy_epics.insert(e);
-            }
-            if t.is_epic {
-                busy_epics.insert(t.n);
-            }
-        }
-    }
-    for t in tickets.iter() {
-        if t.is_epic
-            && t.parts.iter().any(|p| {
-                tickets
-                    .iter()
-                    .any(|x| x.n == *p && state::own_frozen(&x.kind))
-            })
-        {
-            busy_epics.insert(t.n);
-        }
-    }
-    for t in tickets.iter_mut() {
-        t.frozen = state::own_frozen(&t.kind)
-            || t.epic.is_some_and(|e| busy_epics.contains(&e))
-            || (t.is_epic && busy_epics.contains(&t.n));
-    }
-}
-
 /// Tickets whose stage changed between two reads: (number, kind before,
 /// kind now). The first read changes nothing.
-pub fn changes(before: &[Ticket], now: &[Ticket]) -> Vec<(u64, String, String)> {
+pub fn changes(before: &[tickets::Ticket], now: &[tickets::Ticket]) -> Vec<(u64, String, String)> {
     let was: BTreeMap<u64, &str> = before.iter().map(|t| (t.n, t.kind.as_str())).collect();
     now.iter()
         .filter_map(|t| {
@@ -219,94 +54,9 @@ pub fn changes(before: &[Ticket], now: &[Ticket]) -> Vec<(u64, String, String)> 
         .collect()
 }
 
-// ---------------------------------------------------------- ready to try
-
-/// The factory's word for a preview that is up and serving.
-pub const PREVIEW_UP: &str = "serving";
-
-/// Where to try a ticket's change (A22): the address the factory reported
-/// for its pull request's preview, and its host, which the line shows.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct TryIt {
-    pub url: String,
-    pub host: String,
-}
-
-/// The link to try a change, from the preview the factory reports: only
-/// while the preview is up, and only an absolute `http` or `https` address
-/// with a plain host. Anything else is no link (rule 4); an address is never
-/// made from a pattern.
-pub fn try_it(preview: Option<&crate::answers::Preview>) -> Option<TryIt> {
-    let p = preview?;
-    if p.state != PREVIEW_UP {
-        return None;
-    }
-    let url = p.url.as_deref()?;
-    let host = web_host(url)?;
-    Some(TryIt {
-        url: url.to_owned(),
-        host,
-    })
-}
-
-/// The host (with its port, if any) of an absolute `http` or `https`
-/// address, lowercased; None for any other address. No user part, no space,
-/// quote, angle bracket, backslash or backtick anywhere, and a host of
-/// letters, digits, dots and dashes, or an address in brackets.
-pub fn web_host(url: &str) -> Option<String> {
-    let lower = url.to_ascii_lowercase();
-    let rest = lower
-        .strip_prefix("https://")
-        .or_else(|| lower.strip_prefix("http://"))?;
-    if url
-        .chars()
-        .any(|c| c.is_whitespace() || c.is_control() || "\"'<>\\`".contains(c))
-    {
-        return None;
-    }
-    let end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
-    let authority = &rest[..end];
-    let (host, port) = if let Some(after) = authority.strip_prefix('[') {
-        let close = after.find(']')?;
-        let inner = &after[..close];
-        if inner.is_empty()
-            || !inner
-                .chars()
-                .all(|c| c.is_ascii_hexdigit() || c == ':' || c == '.')
-        {
-            return None;
-        }
-        (&authority[..close + 2], &after[close + 1..])
-    } else {
-        match authority.find(':') {
-            Some(i) => (&authority[..i], &authority[i..]),
-            None => (authority, ""),
-        }
-    };
-    let plain = |h: &str| {
-        !h.is_empty()
-            && h.split('.').all(|label| {
-                !label.is_empty()
-                    && !label.starts_with('-')
-                    && !label.ends_with('-')
-                    && label.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
-            })
-    };
-    if !host.starts_with('[') && !plain(host) {
-        return None;
-    }
-    if !port.is_empty() {
-        let digits = port.strip_prefix(':')?;
-        if digits.is_empty() || digits.len() > 5 || !digits.chars().all(|c| c.is_ascii_digit()) {
-            return None;
-        }
-    }
-    Some(authority.to_owned())
-}
-
 /// What a chat is told when ticket `n` is ready to merge: the stage line,
 /// and where to try it when its preview is up.
-pub fn ready_said(n: u64, try_it: Option<&TryIt>) -> String {
+pub fn ready_said(n: u64, try_it: Option<&tickets::TryIt>) -> String {
     match try_it {
         Some(t) => format!("#{n} is ready to merge. Try it: {}", t.host),
         None => format!("#{n} is ready to merge."),
@@ -317,8 +67,11 @@ pub fn ready_said(n: u64, try_it: Option<&TryIt>) -> String {
 /// them they did not have before: a preview that came up, or a new address.
 /// The first read tells nothing; a ticket that has just reached the ready
 /// stage is told by its stage line ([`changes`]).
-pub fn previews_up(before: &[Ticket], now: &[Ticket]) -> Vec<(u64, TryIt)> {
-    let was: BTreeMap<u64, &Ticket> = before.iter().map(|t| (t.n, t)).collect();
+pub fn previews_up(
+    before: &[tickets::Ticket],
+    now: &[tickets::Ticket],
+) -> Vec<(u64, tickets::TryIt)> {
+    let was: BTreeMap<u64, &tickets::Ticket> = before.iter().map(|t| (t.n, t)).collect();
     now.iter()
         .filter_map(|t| {
             let old = was.get(&t.n)?;
@@ -364,7 +117,7 @@ pub fn told_since_ready(lines: &[Told], n: u64) -> Vec<String> {
 /// Whether a chat about a ready ticket is told to try it at `link`: once
 /// per address, so a preview refreshed at the same address is not told
 /// again, and a new pull request at a new address is.
-pub fn tell_try(link: &TryIt, told: &[String]) -> bool {
+pub fn tell_try(link: &tickets::TryIt, told: &[String]) -> bool {
     !told.contains(&link.url)
 }
 
@@ -404,7 +157,7 @@ pub struct ChatFacts<'a> {
 /// open or a decision waiting.
 pub fn needs(
     login: &str,
-    tickets: &[Ticket],
+    tickets: &[tickets::Ticket],
     watched: &BTreeSet<u64>,
     chats: &[ChatFacts],
 ) -> Vec<Need> {
@@ -1008,20 +761,6 @@ pub fn frozen_refuses(kind: &str) -> bool {
     matches!(kind, "hold" | "release")
 }
 
-/// Why a move to release slot `to` is refused, in industry's words, or
-/// None (D8): an epic never goes into the current release, which takes
-/// patches only. `epic` is the epic that moves, a ticket of an epic moving
-/// it whole, and `from` the slot it is in now: one already in current may
-/// still move within it or out.
-pub fn epic_refused(epic: Option<u64>, from: Option<&str>, to: &str) -> Option<String> {
-    let e = epic?;
-    (to == "current" && from != Some("current")).then(|| {
-        format!(
-            "Epic #{e} goes to the next release or later: the current release takes bugs and chores only."
-        )
-    })
-}
-
 // ------------------------------------------------- a point in the text
 
 /// The press that adds a point agreed in a chat to a ticket's text.
@@ -1245,14 +984,7 @@ impl Filing<'_> {
                 let name = epic_title.map_or(format!("#{e}"), |t| format!("#{e} {t}"));
                 format!("{who} part of epic **{name}**, in **{release}**. An epic ships as one.")
             }
-            (None, "backlog") => format!(
-                "It is in the backlog, **{release}**, at the end. It can be moved in **Milestones**."
-            ),
-            (None, "current") => {
-                format!("It is in the current release, **{release}**, as a patch.")
-            }
-            (None, "next") => format!("It is in the next release, **{release}**."),
-            _ => "It is filed. Its release could not be read.".to_owned(),
+            (None, _) => releases::where_said(slot, release),
         }
     }
 }

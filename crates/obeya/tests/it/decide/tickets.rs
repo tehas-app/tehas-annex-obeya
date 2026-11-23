@@ -33,16 +33,16 @@ pub(super) fn preview(url: Option<&str>, state: &str) -> obeya::answers::Preview
     }
 }
 
-pub(super) fn link(url: &str) -> decide::TryIt {
-    decide::try_it(Some(&preview(Some(url), "serving"))).unwrap()
+pub(super) fn link(url: &str) -> decide::tickets::TryIt {
+    decide::tickets::try_it(Some(&preview(Some(url), "serving"))).unwrap()
 }
 
 #[test]
 fn a_link_to_try_is_only_a_serving_preview_at_a_web_address() {
     let up = preview(Some("https://uat-512.acme.tehas/"), "serving");
     assert_eq!(
-        decide::try_it(Some(&up)),
-        Some(decide::TryIt {
+        decide::tickets::try_it(Some(&up)),
+        Some(decide::tickets::TryIt {
             url: "https://uat-512.acme.tehas/".into(),
             host: "uat-512.acme.tehas".into()
         })
@@ -54,12 +54,15 @@ fn a_link_to_try_is_only_a_serving_preview_at_a_web_address() {
     );
     assert_eq!(link("https://[::1]:9000/").host, "[::1]:9000");
     // No preview, not serving, or no address: no link.
-    assert_eq!(decide::try_it(None), None);
+    assert_eq!(decide::tickets::try_it(None), None);
     assert_eq!(
-        decide::try_it(Some(&preview(Some("https://a.example/"), "building"))),
+        decide::tickets::try_it(Some(&preview(Some("https://a.example/"), "building"))),
         None
     );
-    assert_eq!(decide::try_it(Some(&preview(None, "serving"))), None);
+    assert_eq!(
+        decide::tickets::try_it(Some(&preview(None, "serving"))),
+        None
+    );
     for bad in [
         "",
         "uat-512.acme.tehas",
@@ -81,6 +84,10 @@ fn a_link_to_try_is_only_a_serving_preview_at_a_web_address() {
         "https://uat_1.example/",
         "https://[zz]/",
     ] {
-        assert_eq!(decide::web_host(bad), None, "{bad}");
+        assert_eq!(
+            decide::tickets::try_it(Some(&preview(Some(bad), "serving"))),
+            None,
+            "{bad}"
+        );
     }
 }

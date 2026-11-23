@@ -278,8 +278,8 @@ files = [
   "crates/obeya/src/related.rs", "crates/obeya/src/related/**",
 ]
 comment = "//"
-max = 8
-why = "The ratchet pull request (obeya-v2-ratchet) widens the check to crate::answers, debug and mask, and to the core's directories, so a split decide/ (O6) stays covered. The 9 are decide.rs's uses of industry's answer types (read, ReleasesAnswer, Pin, Tickets, Preview, Pending, Skills, Skill) at 225, 237, 269, 270, 361, 1194, 1201, 2008 and 2025, the R8 break found by the O1 grade. Step O4 makes them the port's own types in Obeya's terms, O6 moves the core off read and Value, and O7 puts the types in a crate the core may depend on. O4.4 (branch obeya-v2-o4-4) raised it 9 to 10: decide::session_piece takes the port's Console, as the O4 design has it (docs/plans/2026-11-21-o4-o5-ports.md), named once, in decide.rs's use of crate::answers::Console; Places::from_releases and tickets_from take ReleasesAnswer and Tickets on the lines that read them before, so they add none. Step O7 lowers it, with the answer types in a crate the core may depend on. AP (the answer press on industry 2.0, D26) lowered it 10 to 8: decide::same_press and waits_already take decide::Waiting, the press that waits in a person's words, in place of answers::Pending."
+max = 5
+why = "The ratchet pull request (obeya-v2-ratchet) widens the check to crate::answers, debug and mask, and to the core's directories, so a split decide/ (O6) stays covered. The 9 are decide.rs's uses of industry's answer types (read, ReleasesAnswer, Pin, Tickets, Preview, Pending, Skills, Skill) at 225, 237, 269, 270, 361, 1194, 1201, 2008 and 2025, the R8 break found by the O1 grade. Step O4 makes them the port's own types in Obeya's terms, O6 moves the core off read and Value, and O7 puts the types in a crate the core may depend on. O4.4 (branch obeya-v2-o4-4) raised it 9 to 10: decide::session_piece takes the port's Console, as the O4 design has it (docs/plans/2026-11-21-o4-o5-ports.md), named once, in decide.rs's use of crate::answers::Console; Places::from_releases and tickets_from take ReleasesAnswer and Tickets on the lines that read them before, so they add none. Step O7 lowers it, with the answer types in a crate the core may depend on. AP (the answer press on industry 2.0, D26) lowered it 10 to 8: decide::same_press and waits_already take decide::Waiting, the press that waits in a person's words, in place of answers::Pending. O6.4 (branch obeya-v2-o6-4) lowered it 8 to 5: decide/tickets.rs and decide/releases.rs each name industry's answer types on one use line (Preview, Tickets; Pin, ReleasesAnswer) in place of five inline paths. The five left: decide.rs's use of Console and its two inline Skills and Skill paths, and those two use lines."
 
 [[check]]
 id = "core-untyped"
@@ -303,8 +303,8 @@ what = "decide.rs names its modules and holds nothing else: a decision lives in 
 pattern = '^(pub(\s*\([^)]*\))?\s+)?(async\s+)?(fn|struct|enum|trait|const|static|type|impl|use)\b'
 files = ["crates/obeya/src/decide.rs"]
 comment = "//"
-max = 130
-why = "Added by O6.2 at today's count (the O6 design counted 167 at 11179cc; the answer press, D26, the unknown states, D28, and the phase names, D32, came since). Each move of O6 lowers it; 0 at O6.9, when decide.rs holds its //! and module lines only. O6.3 (branch obeya-v2-o6-3) moved the state items to decide/state.rs and urgent to the fixture, 175 to 156. O6.6 (branch obeya-v2-o6-6) moved refs, naming, search and commands to their modules, 156 to 130."
+max = 118
+why = "Added by O6.2 at today's count (the O6 design counted 167 at 11179cc; the answer press, D26, the unknown states, D28, and the phase names, D32, came since). Each move of O6 lowers it; 0 at O6.9, when decide.rs holds its //! and module lines only. O6.3 (branch obeya-v2-o6-3) moved the state items to decide/state.rs and urgent to the fixture, 175 to 156. O6.4 (branch obeya-v2-o6-4) moved the ticket row's items to decide/tickets.rs and the releases' to decide/releases.rs, 156 to 144. O6.6 (branch obeya-v2-o6-6) moved refs, naming, search and commands to their modules, 144 to 118."
 
 [[check]]
 id = "state-words"

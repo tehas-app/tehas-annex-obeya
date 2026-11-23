@@ -25,7 +25,7 @@ use obeya::asks::{
     AnswerAsk, ApplyAsk, AsCame, ChangeAsk, Choice, Close, CloseReason, CommentAsk, FileAsk,
     MoveAsk, Place, Press, PressKind, ReleaseKind, ReportAsk, Slot, SubAsk,
 };
-use obeya::decide::{self, Places, state::Stage};
+use obeya::decide::{self, releases::Places, state::Stage};
 use obeya::fixture::{FixtureIndustry, World as FixtureWorld};
 use obeya::industry::{self, Down, Fail, HttpIndustry, Industry, On, Refusal, Why, read};
 use obeya::memory::LocalMemory;
@@ -306,7 +306,7 @@ fn the_tickets_read_with_their_epics_and_their_releases_in_obeyas_words() {
     let places = crate::common::places_in(&r);
     let (list, at) = crate::common::tickets_in(&body("tickets.json"), &places).unwrap();
     assert_eq!(at.as_deref(), Some("2026-11-18T12:00:00Z"));
-    let by: BTreeMap<u64, decide::Ticket> = list.into_iter().map(|t| (t.n, t)).collect();
+    let by: BTreeMap<u64, decide::tickets::Ticket> = list.into_iter().map(|t| (t.n, t)).collect();
     assert_eq!(by.len(), 6, "every ticket is read");
     assert_eq!(by[&407].epic, Some(405));
     assert_eq!(by[&406].epic, Some(405));
@@ -369,7 +369,7 @@ fn a_ticket_in_a_plugins_phase_reads_by_its_name_and_frozen() {
     // The ticket list: #436 is kept, under no known stage, and frozen.
     let places = crate::common::places_in(&body("releases.json"));
     let (list, _) = crate::common::tickets_in(&body("tickets.phase.json"), &places).unwrap();
-    let by: BTreeMap<u64, decide::Ticket> = list.into_iter().map(|t| (t.n, t)).collect();
+    let by: BTreeMap<u64, decide::tickets::Ticket> = list.into_iter().map(|t| (t.n, t)).collect();
     assert_eq!(by.len(), 7, "every ticket is read");
     let t = &by[&436];
     assert_eq!((t.stage, t.kind.as_str()), (None, "tehas:p-audit-review"));
@@ -1529,7 +1529,7 @@ async fn the_fixture_answers_in_industrys_shapes() {
     else {
         panic!("the fixture's board and tickets read");
     };
-    let (list, _) = decide::tickets_from(&tickets, &Places::from_releases(&board.read));
+    let (list, _) = decide::tickets::tickets_from(&tickets, &Places::from_releases(&board.read));
     assert_eq!(list.len(), tickets.tickets.len());
     assert!(
         list.iter()

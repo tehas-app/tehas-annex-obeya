@@ -12,7 +12,7 @@ use serde::Serialize;
 use serde_json::{Value, json};
 
 use crate::decide::state::Stage;
-use crate::decide::{self, Ticket};
+use crate::decide::{self, tickets::Ticket};
 use crate::industry::{Fail, On};
 use crate::model::{Args, Fields, Param, ToolSpec};
 use crate::store::{
@@ -804,7 +804,7 @@ fn propose_move(ctx: &Ctx<'_>, left: &mut Left, args: &Args) -> Value {
         Pin::Epic(e) => Some(e),
         Pin::Issue(_) => None,
     };
-    if let Some(why) = decide::epic_refused(epic, t.release.as_deref(), to) {
+    if let Some(why) = decide::releases::epic_refused(epic, t.release.as_deref(), to) {
         return refused(&why);
     }
     let label = match to {
