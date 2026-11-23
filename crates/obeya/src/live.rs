@@ -77,7 +77,21 @@ impl News {
             News::SessionEnded { .. } => "signed_out",
         }
     }
+
+    /// The event as the live stream writes it: a server-sent event named
+    /// by `name`, its data the JSON above on one line, as JSON escapes
+    /// every newline. No `id`, as nothing is replayed, and no `retry`, as
+    /// the page keeps its own waits.
+    pub fn frame(&self) -> Bytes {
+        // A News always writes: its keys are words and its values plain.
+        let data = serde_json::to_string(self).unwrap_or_default();
+        Bytes::from(format!("event: {}\ndata: {data}\n\n", self.name()))
+    }
 }
+
+/// What keeps the live stream open while nothing happens: a comment, which
+/// a reader of server-sent events skips.
+pub const KEEP_OPEN: &[u8] = b": \n\n";
 
 /// One event for a person's pages, with the factory it belongs to.
 #[derive(Clone, Debug)]
@@ -303,6 +317,8 @@ mod tests {
             assert_eq!(written(news), was.to_string(), "{}", news.name());
             assert_eq!(written(news), *bytes, "{}", news.name());
             assert_eq!(was["kind"], news.name());
+            let frame = format!("event: {}\ndata: {bytes}\n\n", news.name());
+            assert_eq!(news.frame(), frame.as_bytes(), "{}", news.name());
         }
         assert_eq!(today.len(), 10, "one row per kind of News");
     }

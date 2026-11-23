@@ -828,6 +828,60 @@ impl World {
     }
 }
 
+/// One event of the live stream as a page's reader of server-sent events
+/// hands it on: its name, and its data read as JSON.
+#[derive(Debug)]
+pub struct Heard {
+    pub event: String,
+    pub data: Value,
+}
+
+/// Reads the live stream's server-sent events from its body, a chunk at a
+/// time, as the page does: a field a line, an event at each blank line, a
+/// comment skipped. Only `event` and `data` are written, so any other
+/// field fails the test.
+#[derive(Default)]
+pub struct Frames {
+    rest: String,
+    event: Option<String>,
+    data: Option<String>,
+}
+
+impl Frames {
+    /// The events `chunk` ends, with what came before it.
+    pub fn read(&mut self, chunk: &[u8]) -> Vec<Heard> {
+        self.rest
+            .push_str(std::str::from_utf8(chunk).expect("the stream is UTF-8"));
+        let mut heard = Vec::new();
+        while let Some(at) = self.rest.find('\n') {
+            let line: String = self.rest.drain(..=at).collect();
+            let line = &line[..at];
+            if line.is_empty() {
+                if let Some(data) = self.data.take() {
+                    let event = self.event.take().expect("each event is named");
+                    let data = serde_json::from_str(&data)
+                        .unwrap_or_else(|e| panic!("{event}: data that is not JSON: {e}"));
+                    heard.push(Heard { event, data });
+                }
+                continue;
+            }
+            if line.starts_with(':') {
+                continue;
+            }
+            let (field, value) = line.split_once(": ").unwrap_or((line, ""));
+            match field {
+                "event" => self.event = Some(value.to_owned()),
+                "data" => {
+                    assert!(self.data.is_none(), "an event's data is one line: {line}");
+                    self.data = Some(value.to_owned());
+                }
+                _ => panic!("a field the stream does not write: {line}"),
+            }
+        }
+        heard
+    }
+}
+
 pub struct Got {
     pub status: u16,
     pub headers: hyper::HeaderMap,
