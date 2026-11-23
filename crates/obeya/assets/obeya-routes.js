@@ -74,11 +74,25 @@ const ticket = (n, rest) => at("/t/" + n + rest);
 const command = (name) => at("/commands/" + encodeURIComponent(name));
 
 /**
- * A press on the chat in view: its fields, then the chat's version.
- * @param {string} name @param {string} method @param {string} rest
+ * A press on a ticket, in Obeya's terms. `offered` is a press the ticket's
+ * view or the helper offered: it goes whole, with any other keys, as the
+ * server sends it on (owner's call 2, docs/architecture.md "Found on the way").
+ * @typedef {{ kind: "hold", reason: string } | { kind: "reply", text: string } | { kind: "answer", choice: string }
+ *   | { kind: "close", reason: string, of: number | null, note: string | null } | { kind: "plan" }
+ *   | { kind: "offered", act: { kind: string } & Record<string, unknown> }} Press
  */
-const versioned = (name, method, rest) => /** @param {string} cid @param {Record<string, unknown>} b @param {number} version */ (cid, b, version) =>
-  go(name, method, chat(cid, rest), { ...b, version });
+
+/** The body of a press on a ticket. @param {Press} p */
+function pressBody(p) {
+  switch (p.kind) {
+    case "hold": return { kind: p.kind, reason: p.reason };
+    case "reply": return { kind: p.kind, text: p.text };
+    case "answer": return { kind: p.kind, choice: p.choice };
+    case "close": return { kind: p.kind, reason: p.reason, of: p.of, note: p.note };
+    case "plan": return { kind: p.kind };
+    default: return p.act;
+  }
+}
 
 /** The page API by name. */
 export const ask = Object.freeze({
@@ -94,11 +108,16 @@ export const ask = Object.freeze({
   removeChat: (cid, log, answersAsk) => go("removeChat", "DELETE", chat(cid, ""), { log, answers_ask: answersAsk }),
   /** @param {string} cid @param {string} text @param {string[]} files @param {number} version */
   say: (cid, text, files, version) => go("say", "POST", chat(cid, "/say"), { text, files, version }),
-  choose: versioned("choose", "POST", "/choose"),
-  pressLine: versioned("pressLine", "POST", "/press"),
-  draft: versioned("draft", "PATCH", "/draft"),
-  fileDraft: versioned("fileDraft", "POST", "/draft/file"),
-  keepDraft: versioned("keepDraft", "POST", "/draft/keep"),
+  /** @param {string} cid @param {number} seq @param {string} choice @param {number} version */
+  choose: (cid, seq, choice, version) => go("choose", "POST", chat(cid, "/choose"), { seq, choice, version }),
+  /** @param {string} cid @param {number} seq @param {number} version */
+  pressLine: (cid, seq, version) => go("pressLine", "POST", chat(cid, "/press"), { seq, version }),
+  /** The draft split, or kept as one. @param {string} cid @param {boolean} split @param {boolean[]} subs @param {number} version */
+  draft: (cid, split, subs, version) => go("draft", "PATCH", chat(cid, "/draft"), { split, subs, version }),
+  /** @param {string} cid @param {number} version */
+  fileDraft: (cid, version) => go("fileDraft", "POST", chat(cid, "/draft/file"), { version }),
+  /** @param {string} cid @param {number} version */
+  keepDraft: (cid, version) => go("keepDraft", "POST", chat(cid, "/draft/keep"), { version }),
   /** @param {string} cid @param {boolean} on */
   pin: (cid, on) => go("pin", "POST", chat(cid, "/pin"), { on }),
   /** @param {string} cid */
@@ -110,8 +129,8 @@ export const ask = Object.freeze({
   ticketChat: (n) => go("ticketChat", "GET", ticket(n, "")),
   /** @param {number} n @param {number | null} [offset] */
   sessionPage: (n, offset) => go("sessionPage", "GET", ticket(n, "/session" + (offset == null ? "" : "?offset=" + offset))),
-  /** @param {number} n @param {{ kind: string }} act */
-  act: (n, act) => go("act", "POST", ticket(n, "/act"), act),
+  /** @param {number} n @param {Press} p */
+  act: (n, p) => go("act", "POST", ticket(n, "/act"), pressBody(p)),
   /** @param {number} n @param {string} text */
   comment: (n, text) => go("comment", "POST", ticket(n, "/comment"), { text, answers_ask: true }),
   /** @param {number} n */
@@ -131,11 +150,11 @@ export const ask = Object.freeze({
 
   /** @param {string} q */
   search: (q) => go("search", "GET", at("/search?q=" + encodeURIComponent(q))),
-  /** @param {Record<string, boolean>} anchors */
-  anchors: (anchors) => go("anchors", "PUT", at("/anchors"), anchors),
+  /** @param {boolean} tasks @param {boolean} milestones */
+  anchors: (tasks, milestones) => go("anchors", "PUT", at("/anchors"), { tasks, milestones }),
   toured: () => go("toured", "POST", at("/toured"), {}),
-  /** @param {{ name: string, text: string, shared?: boolean }} c */
-  addCommand: (c) => go("addCommand", "POST", at("/commands"), c),
+  /** Without `shared`, the key is left out. @param {string} name @param {string} text @param {boolean} [shared] */
+  addCommand: (name, text, shared) => go("addCommand", "POST", at("/commands"), { name, text, shared }),
   /** @param {string} name @param {boolean} shared */
   shareCommand: (name, shared) => go("shareCommand", "PATCH", command(name), { shared }),
   /** @param {string} name */

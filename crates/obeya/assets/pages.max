@@ -298,13 +298,13 @@
 # module (coding standard v2, O8.3): obeya-routes.js holds the client, the
 # feeds' and the stream's paths and an ask for each route of Obeya's
 # server, and obeya-answers.js what each ask's statuses mean. The data
-# module imports it, so the first view grows by 7646 bytes of script and
-# the total by 7495, while no caller asks by name yet. Nothing a person
+# module imports it, so the first view grows by 9034 bytes of script and
+# the total by 8883, while no caller asks by name yet. Nothing a person
 # sees changes. The callers moving onto the asks (O8.4 to O8.5b) drop the
 # paths and status reads they write today.
 library solid 123689
-page obeya 210939 59618
-total obeya 401120 109371
+page obeya 212327 59618
+total obeya 402508 109371
 lazy account 4470
 lazy acts 41616
 lazy board 46555
