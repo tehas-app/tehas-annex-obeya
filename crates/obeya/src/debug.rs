@@ -51,7 +51,7 @@ pub fn own_events(login: &str, chats: &[Chat]) -> Vec<Value> {
                 Speaker::Person => (login.to_owned(), "message"),
                 Speaker::Helper => (c.helper.to_owned(), "reply"),
                 Speaker::Status => ("Obeya".to_owned(), "status"),
-                Speaker::Note => ("Obeya".to_owned(), "note"),
+                Speaker::Note | Speaker::Other(_) => ("Obeya".to_owned(), "note"),
             };
             e.insert("text".into(), json!(l.text));
             let data = &l.data;

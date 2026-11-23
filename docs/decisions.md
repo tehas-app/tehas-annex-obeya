@@ -1579,6 +1579,25 @@ found, the dialog says the ticket is not open here.
   Nothing a person sees changes. tehas's ruling in #2878, relayed by the
   trio, 2026-11-23; the prototype has no live stream.
 
+- D31. A chat line's `text` is its full fallback, and a line Obeya does
+  not know is drawn as its text. From 2.1 a plugin adds rich chat parts
+  as typed `blocks` in a line's data, which the host draws with its own
+  components, so no plugin code runs on Obeya's origin; 1.x may carry
+  `blocks` and draws none. A line of a kind the page does not know, or
+  with fields it does not know, `blocks` among them, is drawn as its
+  text, as a helper's turn, and the page does not fail. The server does
+  the same for anything from industry or a store: such a line is read,
+  stored and passed on as it came, never refused or dropped. Before
+  this, the page already drew such a line as its text and the store kept
+  unknown data keys, but a line whose `who` the store did not know made
+  the whole chat unreadable; it is now kept as its word. Fail closed
+  still holds for settings (AGENTS rule 4): `config.json` refuses unknown
+  keys. The contract is under "A chat line" in `docs/architecture.md`.
+  The sample chat "Can tickets have due dates?" ends with such a line in
+  the prototype and the fixture, and the scenario "a chat line of an
+  unknown kind, with blocks, is drawn as its text" shows it. The owner's
+  requirement for 1.0, relayed by the trio, 2026-11-23.
+
 ## Open, for the owner
 
 Found while building; each needs the owner's word. The handover gives a

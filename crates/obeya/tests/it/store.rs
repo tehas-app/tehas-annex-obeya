@@ -418,20 +418,56 @@ fn a_line_is_sent_to_the_page_as_it_was_stored() {
     );
 }
 
-/// A line or a chat with a word its column never holds does not read.
+/// A chat with a kind its column never holds does not read. A line of a
+/// kind this Obeya does not know, with fields it does not know, `blocks`
+/// among them, reads, is written back and is sent to the page as it was
+/// stored (D31).
 #[test]
-fn a_row_with_an_unknown_word_does_not_read() {
+fn a_chat_of_an_unknown_kind_does_not_read_and_a_line_of_one_does() {
     let dir = TestDir::new();
     let s = Stores::open(dir.path()).unwrap();
     let p = s.person("alice").unwrap();
     p.add_chat(&chat("k7m2q9x4a", "acme")).unwrap();
+    let data = r#"{"blocks":[{"type":"chart","series":[1,2]}],"later":{"x":1}}"#;
     p.with(|db| {
+        db.execute(
+            "INSERT INTO lines (cid, seq, at, who, text, data) VALUES ('k7m2q9x4a', 1, 5, 'card', 'Two builds this week.', ?1)",
+            [data],
+        )?;
         db.execute_batch(
-            "INSERT INTO lines (cid, seq, at, who, text) VALUES ('k7m2q9x4a', 1, 5, 'robot', 'hi');
-             INSERT INTO chats (cid, factory, helper, kind, at) VALUES ('k7m2q9x4b', 'acme', 'P', 'room', 1);",
+            "INSERT INTO chats (cid, factory, helper, kind, at) VALUES ('k7m2q9x4b', 'acme', 'P', 'room', 1);",
         )
     })
     .unwrap();
-    assert!(p.lines("k7m2q9x4a").is_err());
     assert!(p.chat("acme", "k7m2q9x4b").is_err());
+    let lines = p.lines("k7m2q9x4a").unwrap();
+    assert_eq!(lines.len(), 1);
+    let l = &lines[0];
+    assert_eq!(l.who, Speaker::Other("card".to_owned()));
+    assert!(
+        !l.data.unread(),
+        "the keys it does not know are kept beside"
+    );
+    p.set_line_data("k7m2q9x4a", 1, &l.data).unwrap();
+    let back: String = p
+        .with(|db| {
+            db.query_row(
+                "SELECT who || ' ' || data FROM lines WHERE cid = 'k7m2q9x4a' AND seq = 1",
+                [],
+                |r| r.get(0),
+            )
+        })
+        .unwrap();
+    assert_eq!(back, format!("card {data}"));
+    assert_eq!(
+        serde_json::to_string(&p.line("k7m2q9x4a", 1).unwrap().unwrap()).unwrap(),
+        r#"{"seq":1,"at":5,"who":"card","text":"Two builds this week.","blocks":[{"type":"chart","series":[1,2]}],"later":{"x":1}}"#
+    );
+    // A line of a known kind carries `blocks` the same way.
+    let (l, back) = stored_again(Some(r#"{"queued":"waiting","blocks":[{"type":"table"}]}"#));
+    assert_eq!(l.data.queued, Some(Queued::Waiting));
+    assert_eq!(
+        back.as_deref(),
+        Some(r#"{"queued":"waiting","blocks":[{"type":"table"}]}"#)
+    );
 }
