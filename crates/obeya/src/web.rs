@@ -35,11 +35,11 @@ use crate::asks::{
 use crate::config::Limits;
 use crate::decide::{self, Ticket};
 use crate::industry::{Down, Fail, Industry, On, Why};
-use crate::live::Hub;
+use crate::live::{Hub, News};
 use crate::memory::{Hit, Memory};
 use crate::model::Model;
 use crate::session::{Sessions, Standing};
-use crate::store::{Chat, Draft, Line, LineData, Speaker, Stores};
+use crate::store::{Chat, Draft, Line, LineData, Speaker, Stores, Summary};
 use crate::{Fut, Secret, assets, bridge, fixture};
 
 pub type Out = BoxBody<Bytes, Infallible>;
@@ -53,6 +53,8 @@ pub const COOKIE: &str = "obeya_session";
 pub const SECURE_COOKIE: &str = "__Host-obeya_session";
 
 pub const SIGN_IN: &str = "Sign in to carry on. Your chats are kept.";
+
+pub const WENT_WRONG: &str = "Something went wrong on Obeya's side. Try again soon.";
 pub const NOT_FROM_PAGE: &str = "This press must come from the page itself.";
 pub const NO_READ: &str = "You cannot read this factory's tickets.";
 pub const NO_OBEYA: &str = "There is no Obeya here.";
@@ -395,11 +397,16 @@ pub fn reply(status: StatusCode, kind: &'static str, b: impl Into<Bytes>) -> Res
     r
 }
 
-pub fn json_reply(status: StatusCode, v: &Value) -> Response<Out> {
-    reply(status, "application/json", v.to_string())
+pub fn json_reply<T: serde::Serialize + ?Sized>(status: StatusCode, v: &T) -> Response<Out> {
+    match serde_json::to_string(v) {
+        Ok(text) => reply(status, "application/json", text),
+        // Not seen: what Obeya answers is JSON already, or plain fields.
+        // Half an answer is never sent.
+        Err(_) => error(StatusCode::INTERNAL_SERVER_ERROR, WENT_WRONG),
+    }
 }
 
-pub fn ok(v: &Value) -> Response<Out> {
+pub fn ok<T: serde::Serialize + ?Sized>(v: &T) -> Response<Out> {
     json_reply(StatusCode::OK, v)
 }
 
@@ -1017,7 +1024,10 @@ impl App {
         if changed {
             self.hub.to_factory(
                 factory,
-                json!({"kind": "tickets", "tickets": fresh.list, "generatedAt": fresh.generated}),
+                News::TicketsChanged {
+                    tickets: fresh.list.clone(),
+                    generated_at: fresh.generated.clone(),
+                },
             );
         }
         for (n, from, to) in changes {
@@ -1101,19 +1111,14 @@ impl App {
     }
 
     /// The page's view of one chat.
-    pub(crate) fn summary(&self, login: &str, c: &Chat) -> Value {
+    pub(crate) fn summary(&self, login: &str, c: &Chat) -> Summary {
         let waiting = self
             .stores
             .person(login)
             .ok()
             .and_then(|p| p.lines(&c.cid).ok())
             .is_some_and(|l| open_choice(&l));
-        json!({
-            "cid": c.cid, "helper": c.helper, "title": c.title, "kind": c.kind, "ticket": c.ticket,
-            "draft": c.draft_state(), "filed": c.filed, "joined": c.joined(), "pinned": c.pinned_at.is_some(),
-            "unread": c.unread, "busy": self.busy(login, &c.cid), "waiting": waiting,
-            "at": c.at, "version": c.version,
-        })
+        c.summary(self.busy(login, &c.cid), waiting)
     }
 
     /// Tells the person's pages that a chat changed.
@@ -1125,7 +1130,9 @@ impl App {
             self.hub.to_person(
                 login,
                 factory,
-                json!({"kind": "chat", "chat": self.summary(login, &c)}),
+                News::ChatChanged {
+                    chat: self.summary(login, &c),
+                },
             );
         }
     }
@@ -1164,7 +1171,7 @@ impl App {
     pub(crate) fn send_needs(&self, login: &str, factory: &str) {
         let needs = self.needs(login, factory);
         self.hub
-            .to_person(login, factory, json!({"kind": "needs", "needs": needs}));
+            .to_person(login, factory, News::NeedsChanged { needs });
     }
 
     /// A line at the end of one of `login`'s chats: kept, remembered, and
@@ -1225,7 +1232,10 @@ impl App {
         self.hub.to_person(
             login,
             factory,
-            json!({"kind": "line", "cid": cid, "line": line}),
+            News::LineAdded {
+                cid: cid.to_owned(),
+                line: Box::new(line.clone()),
+            },
         );
     }
 
@@ -1244,7 +1254,10 @@ impl App {
         self.hub.to_person(
             login,
             factory,
-            json!({"kind": "line", "cid": cid, "line": line}),
+            News::LineAdded {
+                cid: cid.to_owned(),
+                line: Box::new(line.clone()),
+            },
         );
         self.send_chat(login, factory, cid);
     }
@@ -1278,7 +1291,10 @@ impl App {
                 app.hub.to_person(
                     &login,
                     &factory,
-                    json!({"kind": "done", "cid": cid, "decision": decision}),
+                    News::TurnEnded {
+                        cid: cid.clone(),
+                        decision,
+                    },
                 );
             }
             app.send_chat(&login, &factory, &cid);

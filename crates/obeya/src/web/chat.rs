@@ -17,6 +17,7 @@ use crate::answers::{Board, HintKind, RefillHint, ReleasesAnswer, Ticket};
 use crate::asks::{AnswerAsk, AsCame, ChangeAsk, MoveAsk, Place, Press, PressKind};
 use crate::decide;
 use crate::industry::{Down, Fail, On, Why};
+use crate::live::News;
 use crate::store::{
     Act, Action, ChatKind, Choice, Choices, EditState, Internal, Line, LineData, Person, Pressed,
     Queued, Speaker, Status,
@@ -735,8 +736,7 @@ fn may_be_sent(app: &App, factory: &str, n: u64) -> Response<Out> {
 
 /// Tells the factory's pages that ticket `n` may have changed.
 fn ticket_changed(app: &App, factory: &str, n: u64) {
-    app.hub
-        .to_factory(factory, json!({"kind": "ticket", "n": n}));
+    app.hub.to_factory(factory, News::TicketChanged { n });
 }
 
 /// A person's close of ticket `n` (D15), from the page's own dialog only,
@@ -920,8 +920,7 @@ pub(super) async fn add_text(
     for c in chats {
         note(app, &who.login, factory, &c, &said);
     }
-    app.hub
-        .to_factory(factory, json!({"kind": "ticket", "n": n}));
+    app.hub.to_factory(factory, News::TicketChanged { n });
     Ok(())
 }
 
@@ -1043,8 +1042,7 @@ async fn change_text(
     for c in chats {
         note(app, &who.login, factory, &c, &said);
     }
-    app.hub
-        .to_factory(factory, json!({"kind": "ticket", "n": n}));
+    app.hub.to_factory(factory, News::TicketChanged { n });
     Ok(())
 }
 
@@ -1149,7 +1147,7 @@ pub(super) async fn choose(
                 cid,
                 &format!("@{login} moved #{n} to {place}"),
             );
-            app.hub.to_factory(factory, json!({"kind": "releases"}));
+            app.hub.to_factory(factory, News::ReleasesChanged);
         }
         Action::Plan => go = json!({"view": "milestones", "plan": "auto"}),
         Action::Open { n } => go = json!({"ticket": n}),
@@ -1509,7 +1507,7 @@ pub(super) fn preview_up(app: &Arc<App>, factory: &str, n: u64, link: &decide::T
 }
 
 /// The next release was filled from the backlog: a note in the chats about
-/// the tickets that moved, and a word to the pages.
+/// the tickets that moved. The pages hear it as those chats' lines (D27).
 fn refill(app: &Arc<App>, factory: &str, r: &RefillHint) {
     let RefillHint { release, tickets } = r;
     if tickets.is_empty() {
@@ -1536,17 +1534,15 @@ fn refill(app: &Arc<App>, factory: &str, r: &RefillHint) {
             }
         }
     }
-    app.hub.to_factory(
-        factory,
-        json!({"kind": "refill", "release": release, "tickets": tickets}),
-    );
 }
 
 fn signed_out(app: &App, login: &str, factory: &str) {
     app.hub.to_person(
         login,
         factory,
-        json!({"kind": "signed_out", "error": super::SIGN_IN}),
+        News::SessionEnded {
+            error: super::SIGN_IN,
+        },
     );
 }
 
@@ -1558,11 +1554,10 @@ async fn hint(app: &Arc<App>, factory: &str, session: &str, h: HintKind) -> bool
                 return false;
             }
         }
-        HintKind::Releases => app.hub.to_factory(factory, json!({"kind": "releases"})),
+        HintKind::Releases => app.hub.to_factory(factory, News::ReleasesChanged),
         HintKind::Ticket(n) => {
             if let Some(n) = n {
-                app.hub
-                    .to_factory(factory, json!({"kind": "ticket", "n": n}));
+                app.hub.to_factory(factory, News::TicketChanged { n });
                 millwright_round(app, factory, session, n).await;
             }
             if let Err(Down::SignIn) = app.refresh(factory, session).await {
