@@ -376,7 +376,7 @@
 # total by 143, raised in a commit of its own (the person's call); the
 # first view is lowered to what it measures.
 library solid 123689
-page obeya 217198 59699
+page obeya 217178 59699
 total obeya 411231 111409
 lazy account 4507
 lazy acts 40658

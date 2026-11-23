@@ -2,8 +2,11 @@
 // .d.ts), so the bytes a type takes reach no browser; a module names them
 // with `@import { ... } from "./obeya-types"`.
 
-import type { model, pressOf } from "./obeya-board.model.js";
+import type { approveOf, model, pressOf } from "./obeya-board.model.js";
 import type { presses, progress } from "./obeya-chat.model.js";
+import type { usePage } from "./obeya-page.state.js";
+import type { ask } from "./obeya-routes.js";
+import type { windows } from "./obeya-events.js";
 
 // A chat as the page lists it (obeya-store.js names it Chat for the models).
 export type Chat = {
@@ -50,6 +53,8 @@ export type Card = {
 // Closed, waiting for the releases or unable to read them, or shown.
 export type Board = ReturnType<typeof model>;
 export type Press = ReturnType<typeof pressOf>;
+// A prepared release as the Approve dialog shows it.
+export type Approve = ReturnType<typeof approveOf>;
 // The board shown. Its presses are on the heads of current and next only.
 export type Shown = Omit<Extract<Board, { cols: unknown[] }>, "presses"> & { presses: Partial<Record<string, Press>> };
 export type Col = Shown["cols"][number];
@@ -133,3 +138,35 @@ export type Act = {
 };
 // A line of the chat, or the mark of a day before the first line of one.
 export type Item = { k: string; day: string; v?: undefined } | { k: string; v: LineView; day?: undefined };
+
+// A ticket as /tickets lists it, and a press on it as offered.
+export type Ticket = import("./obeya-store.js").Ticket;
+export type Offered = { kind: string } & Record<string, unknown>;
+
+// What a ticket's view says of the planner's presses, to count them.
+export type Acts = { millwright?: { acts?: unknown[] } | null };
+
+// The page's context (obeya-page.js, `P`): what the parts loaded later
+// (the presses, the tour, the dialogs) read and ask through.
+type Person = import("./obeya-store.js").Person;
+type Mode = "push" | "replace";
+export type Page = {
+  w: Window & typeof globalThis; d: Document; body: HTMLElement; f: string; landing: string;
+  S: () => Person; set: (p: Partial<Person>) => void; setCur: (p: Partial<import("./obeya-store.js").Open>) => void;
+  page: ReturnType<typeof usePage>; ask: typeof ask;
+  toast: (text: string, act?: { label: string; fn: () => void }) => void; write: (mode: Mode) => void;
+  modal: (dlg: HTMLDialogElement) => void;
+  ticketNow: (n: number | null | undefined) => import("./obeya-store.js").Ticket | null;
+  releasesNow: () => Releases | null;
+  planning: ReturnType<typeof ask.plan> | null; peers: ReturnType<typeof windows>;
+  here: Map<string, number>; there: Map<string, number>;
+  endLive: () => void; boot: () => Promise<void>; signedOut: (text: string) => void;
+  loadState: () => unknown; loadTickets: () => unknown; loadReleases: () => unknown; loadView: (n: number) => void;
+  upsertChat: (c: Chat) => void;
+  openChat: (cid: string, seq?: number | null, mode?: Mode) => Promise<void>;
+  openTicket: (n: number, seq?: number | null, mode?: Mode) => Promise<void>;
+  openSheet: (kind: string, plan?: true | null) => void; closeSheet: () => void;
+  openList: (l: import("./obeya-route.js").ListRoute, q?: string, mode?: Mode) => void; closeList: () => void;
+  newChat: (mode?: Mode) => void; reloadChat: () => Promise<void>; gone: (cid: string) => void;
+  query: (q: string, now?: boolean) => void; clearSearch: () => void;
+};

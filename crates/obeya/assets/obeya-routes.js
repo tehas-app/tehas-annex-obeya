@@ -150,7 +150,7 @@ export const ask = Object.freeze({
   plan: () => go("plan", "POST", at("/releases/plan"), {}),
   /** @param {unknown} basis */
   apply: (basis) => go("apply", "POST", at("/releases/apply"), { basis }),
-  /** @param {{ issue?: number, epic?: number }} pin @param {string} to @param {number} place @param {unknown} basis */
+  /** @param {import("./obeya-types").Pin} pin @param {string} to @param {number} place @param {unknown} basis */
   moveUnit: (pin, to, place, basis) => go("moveUnit", "POST", at("/releases/move"), { pin, to, at: place, basis }),
   /** @param {string} kind */
   prepare: (kind) => go("prepare", "POST", at("/releases/prepare"), { kind }),
