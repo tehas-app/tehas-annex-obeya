@@ -1587,6 +1587,39 @@ async fn a_stream_ends_once_industry_says_the_person_may_not_read() {
 }
 
 #[tokio::test]
+async fn industrys_hints_reach_the_page_each_by_its_kind() {
+    use obeya::answers::{HintKind, RefillHint};
+    let (w, c) = signed_in().await;
+    let mut body = stream(&w, &c).await;
+    while w.industry.streams.load(std::sync::atomic::Ordering::SeqCst) == 0 {
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    w.industry.hint(HintKind::Releases).await;
+    w.industry.hint(HintKind::Ticket(Some(431))).await;
+    // What does not read, and a kind Obeya does not act on, are passed over.
+    w.industry.hint(HintKind::Refill(None)).await;
+    w.industry.hint(HintKind::Other).await;
+    w.industry
+        .hint(HintKind::Refill(Some(RefillHint {
+            release: "0.11 Next".to_owned(),
+            tickets: vec![431],
+        })))
+        .await;
+    let (said, _) = heard(&mut body).await;
+    assert!(said.contains(r#""kind":"releases""#), "{said}");
+    assert!(said.contains(r#""kind":"ticket","n":431"#), "{said}");
+    assert_eq!(said.matches(r#""kind":"refill""#).count(), 1, "{said}");
+    assert!(
+        said.contains(r#""release":"0.11 Next","tickets":[431]"#),
+        "{said}"
+    );
+    // Industry says the session is over: the page is told to sign in.
+    w.industry.hint(HintKind::SignedOut).await;
+    let (said, _) = heard(&mut body).await;
+    assert!(said.contains("signed_out"), "{said}");
+}
+
+#[tokio::test]
 async fn the_millwrights_action_reaches_the_chat_without_opening_the_ticket() {
     let (w, c) = signed_in().await;
     w.model.says("It waits for a person.");
