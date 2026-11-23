@@ -16,6 +16,7 @@ use super::{App, Out, Who, error};
 use crate::answers::{Board, Hint, RefillHint, ReleasesAnswer, Ticket};
 use crate::asks::{AnswerAsk, AsCame, ChangeAsk, MoveAsk, Place, Press, PressKind};
 use crate::decide;
+use crate::decide::state::Stage;
 use crate::industry::{Down, Fail, On, Why};
 use crate::live::News;
 use crate::store::{
@@ -507,7 +508,7 @@ pub(super) async fn millwright_round(app: &Arc<App>, factory: &str, session: &st
 pub(super) fn with_stage(app: &App, factory: &str, n: u64, view: &Value) -> Value {
     let mut v = view.clone();
     crate::plain::view(&mut v);
-    let kind = decide::kind_of(
+    let kind = decide::state::kind_of(
         v["state"]["kind"].as_str().unwrap_or(""),
         v["state"]["phase"].as_str(),
     );
@@ -521,10 +522,10 @@ pub(super) fn with_stage(app: &App, factory: &str, n: u64, view: &Value) -> Valu
             // The page names a plugin's phase by Obeya's kind, as on the list.
             v["state"]["kind"] = json!(kind);
         }
-        v["stage"] = json!(decide::stage(&kind));
+        v["stage"] = json!(decide::state::stage(&kind));
         let listed = app.ticket(factory, n);
         let frozen =
-            decide::frozen_now(&kind, listed.as_ref().map(|t| (t.frozen, t.kind.as_str())));
+            decide::state::frozen_now(&kind, listed.as_ref().map(|t| (t.frozen, t.kind.as_str())));
         v["frozen"] = json!(frozen);
     }
     v
@@ -622,7 +623,7 @@ async fn press_sent(
             StatusCode::CONFLICT,
             &format!(
                 "#{n} is frozen while {}. Work in progress is never pulled from the production line.",
-                decide::frozen_while(&t.kind)
+                decide::state::frozen_while(&t.kind)
             ),
         ));
     }
@@ -876,7 +877,7 @@ pub(super) async fn add_text(
     }
     // The planner does not read the text again during its session (D16).
     if let Some(t) = app.ticket(factory, n)
-        && decide::blueprint_open(&t.kind)
+        && decide::state::blueprint_open(&t.kind)
     {
         return Err(error(StatusCode::CONFLICT, &decide::session_text(n)));
     }
@@ -966,7 +967,7 @@ async fn change_text(
     }
     // The planner does not read the text again during its session (D16).
     if let Some(t) = app.ticket(factory, n)
-        && decide::blueprint_open(&t.kind)
+        && decide::state::blueprint_open(&t.kind)
     {
         return Err(error(StatusCode::CONFLICT, &decide::session_text(n)));
     }
@@ -1378,34 +1379,41 @@ pub(super) fn status_change(app: &Arc<App>, factory: &str, n: u64, from: &str, t
         .filter(|s| !s.trim().is_empty());
     let link = ticket
         .and_then(|t| t.try_it)
-        .filter(|_| decide::is_ready(to));
+        .filter(|_| decide::state::is_ready(to));
     for (login, p, cid, direct) in chats_about(app, factory, n) {
-        let said = if decide::is_ready(to) {
+        let said = if decide::state::is_ready(to) {
             decide::ready_said(n, link.as_ref())
         } else {
-            decide::said(to, n, &login)
+            decide::state::said(to, n, &login)
         };
         let status = Status {
             n,
-            from: decide::stage(from),
-            to: decide::stage(to),
+            from: decide::state::stage(from),
+            to: decide::state::stage(to),
             by: by.to_owned(),
-            from_name: decide::stage_name(from).into_owned(),
-            to_name: decide::stage_name(to).into_owned(),
+            from_name: decide::state::stage_name(from).into_owned(),
+            to_name: decide::state::stage_name(to).into_owned(),
             says: says.clone(),
             try_it: link.clone(),
             preview_up: None,
         };
         let text = headed(direct, &title, said);
         let at = (login.as_str(), &*p, cid.as_str());
-        if !tell_status(app, factory, at, &text, status, &decide::stage_name(to)) {
+        if !tell_status(
+            app,
+            factory,
+            at,
+            &text,
+            status,
+            &decide::state::stage_name(to),
+        ) {
             continue;
         }
         // Still frozen through its epic: the epic's last work to end
         // answers its kept lines, below.
         if direct
-            && decide::own_frozen(from)
-            && !decide::own_frozen(to)
+            && decide::state::own_frozen(from)
+            && !decide::state::own_frozen(to)
             && app.ticket(factory, n).is_none_or(|t| !t.frozen)
         {
             catch_up(app, factory, (&login, &p, &cid));
@@ -1413,7 +1421,7 @@ pub(super) fn status_change(app: &Arc<App>, factory: &str, n: u64, from: &str, t
     }
     // The work on `n` ended, so its epic's other tickets may be free too:
     // their kept lines are answered once nothing of the epic is frozen.
-    if decide::own_frozen(from) && !decide::own_frozen(to) {
+    if decide::state::own_frozen(from) && !decide::state::own_frozen(to) {
         let epic = app
             .ticket(factory, n)
             .and_then(|t| t.epic.or(t.is_epic.then_some(t.n)));
@@ -1485,28 +1493,21 @@ pub(super) fn preview_up(app: &Arc<App>, factory: &str, n: u64, link: &decide::T
         if !decide::tell_try(link, &decide::told_since_ready(&told, n)) {
             continue;
         }
-        let review = decide::stage("in_review");
+        let review = Some(Stage::Review);
         let data = Status {
             n,
             from: review,
             to: review,
             by: "factory".to_owned(),
-            from_name: decide::stage_name("in_review").into_owned(),
-            to_name: decide::stage_name("in_review").into_owned(),
+            from_name: Stage::Review.name().to_owned(),
+            to_name: Stage::Review.name().to_owned(),
             says: None,
             try_it: Some(link.clone()),
             preview_up: Some(true),
         };
         let text = headed(direct, &title, decide::ready_said(n, Some(link)));
         let at = (login.as_str(), &*p, cid.as_str());
-        tell_status(
-            app,
-            factory,
-            at,
-            &text,
-            data,
-            &decide::stage_name("in_review"),
-        );
+        tell_status(app, factory, at, &text, data, Stage::Review.name());
     }
 }
 

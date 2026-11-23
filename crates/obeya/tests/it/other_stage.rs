@@ -8,7 +8,7 @@
 
 use hyper::Method;
 use obeya::bridge;
-use obeya::decide::{self, Stage};
+use obeya::decide::{self, state::Stage};
 use serde_json::{Value, json};
 
 use crate::common::{Ask, World, calls, results};
@@ -54,23 +54,23 @@ async fn world(state: Value) -> (World, String) {
 
 #[test]
 fn a_plugins_phase_is_named_by_its_label_without_the_prefix_and_frozen() {
-    let kind = decide::kind_of("phase", Some(LABEL));
+    let kind = decide::state::kind_of("phase", Some(LABEL));
     assert_eq!(kind, LABEL);
-    assert_eq!(decide::stage(&kind), None);
-    assert_eq!(decide::phase_name(&kind), Some(NAME));
-    assert_eq!(decide::other_stage(&kind), Some(NAME));
-    assert_eq!(decide::stage_name(&kind), NAME);
-    assert_eq!(decide::state_words(&kind), "at audit-review");
+    assert_eq!(decide::state::stage(&kind), None);
+    assert_eq!(decide::state::phase_name(&kind), Some(NAME));
+    assert_eq!(decide::state::other_stage(&kind), Some(NAME));
+    assert_eq!(decide::state::stage_name(&kind), NAME);
+    assert_eq!(decide::state::state_words(&kind), "at audit-review");
     assert_eq!(
-        decide::said(&kind, 457, "alice"),
+        decide::state::said(&kind, 457, "alice"),
         "#457 is now at audit-review."
     );
     // A plugin's phase is the factory working on the ticket.
-    assert!(decide::own_frozen(&kind));
-    assert!(decide::frozen_now(&kind, None));
+    assert!(decide::state::own_frozen(&kind));
+    assert!(decide::state::frozen_now(&kind, None));
     // A label is read only with the kind phase; another kind is as it came.
-    assert_eq!(decide::kind_of("running", Some(LABEL)), "running");
-    assert_eq!(decide::kind_of("queued", None), "queued");
+    assert_eq!(decide::state::kind_of("running", Some(LABEL)), "running");
+    assert_eq!(decide::state::kind_of("queued", None), "queued");
 }
 
 #[test]
@@ -85,14 +85,14 @@ fn a_phase_with_no_readable_label_is_the_stage_phase_never_guessed() {
         Some("tehas:p- x"),
         Some(long.as_str()),
     ] {
-        let kind = decide::kind_of("phase", label);
+        let kind = decide::state::kind_of("phase", label);
         assert_eq!(kind, "phase", "{label:?}");
-        assert_eq!(decide::stage(&kind), None);
-        assert_eq!(decide::stage_name(&kind), "phase");
-        assert_eq!(decide::state_words(&kind), "at phase");
-        assert!(!decide::own_frozen(&kind), "{label:?}");
+        assert_eq!(decide::state::stage(&kind), None);
+        assert_eq!(decide::state::stage_name(&kind), "phase");
+        assert_eq!(decide::state::state_words(&kind), "at phase");
+        assert!(!decide::state::own_frozen(&kind), "{label:?}");
     }
-    assert!(decide::own_frozen(&decide::kind_of(
+    assert!(decide::state::own_frozen(&decide::state::kind_of(
         "phase",
         Some(&format!("tehas:p-{}", "x".repeat(40)))
     )));
@@ -101,30 +101,33 @@ fn a_phase_with_no_readable_label_is_the_stage_phase_never_guessed() {
 #[test]
 fn a_word_obeya_does_not_know_names_its_own_stage() {
     const WORD: &str = "spec-review";
-    assert_eq!(decide::stage(WORD), None);
-    assert_eq!(decide::other_stage(WORD), Some(WORD));
-    assert_eq!(decide::stage_name(WORD), WORD);
-    assert_eq!(decide::state_words(WORD), "at spec-review");
-    assert!(!decide::own_frozen(WORD));
+    assert_eq!(decide::state::stage(WORD), None);
+    assert_eq!(decide::state::other_stage(WORD), Some(WORD));
+    assert_eq!(decide::state::stage_name(WORD), WORD);
+    assert_eq!(decide::state::state_words(WORD), "at spec-review");
+    assert!(!decide::state::own_frozen(WORD));
     assert_eq!(
-        decide::said(WORD, 457, "alice"),
+        decide::state::said(WORD, 457, "alice"),
         "#457 is now at spec-review."
     );
     // A known kind is never other; what is not a short word is unreadable.
-    assert_eq!(decide::other_stage("running"), None);
+    assert_eq!(decide::state::other_stage("running"), None);
     for bad in ["", " spec", "-x", "spec<b>", "a\nb", &"x".repeat(41)] {
-        assert_eq!(decide::other_stage(bad), None, "{bad:?}");
-        assert_eq!(decide::stage_name(bad), "Unreadable", "{bad:?}");
+        assert_eq!(decide::state::other_stage(bad), None, "{bad:?}");
+        assert_eq!(decide::state::stage_name(bad), "Unreadable", "{bad:?}");
         assert_eq!(
-            decide::state_words(bad),
+            decide::state::state_words(bad),
             "in a state that could not be read"
         );
         assert_eq!(
-            decide::said(bad, 457, "alice"),
+            decide::state::said(bad, 457, "alice"),
             "#457 changed, and its state could not be read."
         );
     }
-    assert_eq!(decide::other_stage(&"x".repeat(40)).map(str::len), Some(40));
+    assert_eq!(
+        decide::state::other_stage(&"x".repeat(40)).map(str::len),
+        Some(40)
+    );
 }
 
 #[test]
