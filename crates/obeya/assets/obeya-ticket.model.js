@@ -19,9 +19,9 @@ export function model(s, _p, now) {
     if (!d) return { open: true, loading: true, title: c ? c.title || "" : "" };
     // A draft a plugin shaped is filed from its card in the chat, where its
     // whole text shows with the label; this view shows sub-tickets by title.
-    const on = d.split ? d.subs.filter((/** @type {any} */ x) => x.on).length : 0, shaped = shapedWith(d.shaped && d.shaped.labels);
+    const on = d.split ? d.subs.filter((x) => x.on).length : 0, shaped = shapedWith(d.shaped && d.shaped.labels);
     return { open: true, draft: true, seq: l ? l.seq : 0, title: d.title, kind: d.kind === "problem" ? ["Problem", "obeya-k-ask"] : ["Idea", "obeya-k-wizard"], login: s.login,
-      html: render(d.body || "", shaped ? { ...R, links: false } : R) + (d.epic ? "<h4>Part of</h4><p>#" + d.epic + "</p>" : ""), subs: d.split ? d.subs.map((/** @type {any} */ x) => ({ title: x.title, on: x.on })) : null,
+      html: render(d.body || "", shaped ? { ...R, links: false } : R) + (d.epic ? "<h4>Part of</h4><p>#" + d.epic + "</p>" : ""), subs: d.split ? d.subs.map((x) => ({ title: x.title, on: x.on })) : null,
       file: shaped ? null : fileLabel(d.epic, on), shaped, busy: !!(c && s.busy["file:" + c.cid]), can: s.canFile && s.readable };
   }
   const t = ticketOf(s, n), v = s.view && s.view.issue === n ? s.view : null;
@@ -51,8 +51,8 @@ export function model(s, _p, now) {
     inRelease: !!(t && t.release),
     // The ticket's debug output, only where the setting is on (D17).
     debug: !!s.experimental && !m.epic,
-    ships: t && t.epic && t.release ? { epic: t.epic, in: minor((((s.releases || {}).slots || []).find((/** @type {any} */ x) => x.slot === t.release) || {}).title || t.release) } : null,
-    releases: ((s.releases || {}).slots || []).filter((/** @type {any} */ x) => x.title).map((/** @type {any} */ x) => ({ slot: x.slot, label: minor(x.title) + " (" + x.slot + ")" })),
+    ships: t && t.epic && t.release ? { epic: t.epic, in: minor((((s.releases || {}).slots || []).find((x) => x.slot === t.release) || {}).title || t.release) } : null,
+    releases: ((s.releases || {}).slots || []).filter((x) => x.title).map((x) => ({ slot: x.slot, label: minor(x.title) + " (" + x.slot + ")" })),
     parts: (t && t.parts && t.parts.length ? t.parts : []).map((k) => { const p = ticketOf(s, k); return { n: k, title: p ? p.title : "", stage: p ? p.stage : "queue", words: p ? words(p) : "" }; }),
     comments: (v.logbook || []).filter((/** @type {any} */ e) => e.kind !== "opened" && e.kind !== "closed").map((/** @type {any} */ e) => ({ who: e.who || "", at: ago(e.at, now), html: render(e.text || "", R), bot: /\[bot\]$/.test(e.who || "") })),
   });

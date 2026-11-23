@@ -13,7 +13,7 @@ export function mark(text, word) {
 }
 
 /** A release's title by its word, as the board names it. @param {import("./obeya-store.js").State} s @param {string | null} word */
-export const releaseTitle = (s, word) => (((s.releases || {}).slots || []).find((/** @type {any} */ x) => x.slot === word) || {}).title || word || "No release";
+export const releaseTitle = (s, word) => (((s.releases || {}).slots || []).find((x) => x.slot === word) || {}).title || word || "No release";
 
 /** @param {import("./obeya-store.js").State} s @param {DOMStringMap} _p @param {number} now */
 export function model(s, _p, now) {
