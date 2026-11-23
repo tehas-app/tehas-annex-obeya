@@ -1509,7 +1509,7 @@ pub(super) fn preview_up(app: &Arc<App>, factory: &str, n: u64, link: &decide::T
 }
 
 /// The next release was filled from the backlog: a note in the chats about
-/// the tickets that moved, and a word to the pages.
+/// the tickets that moved. The pages hear it as those chats' lines (D27).
 fn refill(app: &Arc<App>, factory: &str, r: &RefillHint) {
     let RefillHint { release, tickets } = r;
     if tickets.is_empty() {
@@ -1536,10 +1536,6 @@ fn refill(app: &Arc<App>, factory: &str, r: &RefillHint) {
             }
         }
     }
-    app.hub.to_factory(
-        factory,
-        json!({"kind": "refill", "release": release, "tickets": tickets}),
-    );
 }
 
 fn signed_out(app: &App, login: &str, factory: &str) {

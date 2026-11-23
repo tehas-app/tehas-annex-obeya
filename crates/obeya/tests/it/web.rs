@@ -1561,6 +1561,12 @@ async fn a_stream_ends_once_industry_says_the_person_may_not_read() {
 async fn industrys_hints_reach_the_page_each_by_its_kind() {
     use obeya::answers::{HintKind, RefillHint};
     let (w, c) = signed_in().await;
+    // Alice has a chat about #431, so a refill that moves it is told there.
+    w.model.says("It waits for a person.");
+    let r = w
+        .call(Method::GET, &format!("{F}/t/431"), None, Some(&c))
+        .await;
+    assert_eq!(r.status, 200, "{}", r.text);
     let mut body = stream(&w, &c).await;
     while w.industry.streams.load(std::sync::atomic::Ordering::SeqCst) == 0 {
         tokio::time::sleep(std::time::Duration::from_millis(10)).await;
@@ -1579,9 +1585,13 @@ async fn industrys_hints_reach_the_page_each_by_its_kind() {
     let (said, _) = heard(&mut body).await;
     assert!(said.contains(r#""kind":"releases""#), "{said}");
     assert!(said.contains(r#""kind":"ticket","n":431"#), "{said}");
-    assert_eq!(said.matches(r#""kind":"refill""#).count(), 1, "{said}");
-    assert!(
-        said.contains(r#""release":"0.11 Next","tickets":[431]"#),
+    // A refill is told in the chats about the tickets it moved, and is no
+    // event of its own: no page reads one (D27).
+    assert!(!said.contains(r#""kind":"refill""#), "{said}");
+    assert_eq!(
+        said.matches("The next release, 0.11 Next, was filled from the backlog with #431")
+            .count(),
+        1,
         "{said}"
     );
     // Industry says the session is over: the page is told to sign in.
