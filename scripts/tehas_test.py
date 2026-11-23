@@ -37,7 +37,7 @@ class DevPull(unittest.TestCase):
         files = {
             "host/release/minisign.pub": b"untrusted comment: key\nRWQ=\n",
             "host/fun/theme-beesknees26.css": b":root{}\n",
-            "host/fun/business.css": b".topbar{}\n",
+            "host/fun/pages.css": b".topbar{}\n",
             "host/fun/favicon.svg": b"<svg/>\n",
             "host/fun/tehas-logotype.svg": b"<svg/>\n",
             "host/fun/IBMPlex-OFL.txt": b"OFL\n",
