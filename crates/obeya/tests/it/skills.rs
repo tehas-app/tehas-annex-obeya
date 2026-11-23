@@ -331,17 +331,52 @@ const NEAR_MISSES: &[(&[(&str, &str)], &str)] = &[
     (&[("kind", "ticket")], "epic-stands"),
 ];
 
+fn wizard(pairs: &[(&str, &str)]) -> Vec<String> {
+    let catalog = skills::catalog().expect("the skills parse");
+    skills_for(Chat::Wizard, &facts(pairs), &catalog)
+        .into_iter()
+        .map(|s| s.id.clone())
+        .collect()
+}
+
+const WIZARD_LOADS: &[Case] = &[
+    (&[("opener", "needs-me")], &["what-needs-me"]),
+    (
+        &[("draft.matches", "yes"), ("draft.kind", "idea")],
+        &["wizard-already-there"],
+    ),
+    (
+        &[
+            ("draft.matches", "yes"),
+            ("draft.kind", "problem"),
+            ("draft.large", "yes"),
+        ],
+        &["wizard-already-there", "wizard-problem-report"],
+    ),
+    (
+        &[("draft.kind", "problem"), ("draft.matches", "no")],
+        &["wizard-problem-report"],
+    ),
+    (
+        &[("draft.kind", "idea"), ("draft.large", "yes")],
+        &["wizard-one-or-epic"],
+    ),
+];
+
+const WIZARD_NEAR_MISSES: &[(&[(&str, &str)], &str)] = &[
+    (&[("draft.kind", "idea")], "what-needs-me"),
+    (&[("draft.matches", "no")], "wizard-already-there"),
+    (&[("draft.kind", "idea")], "wizard-problem-report"),
+    (&[("draft.large", "no")], "wizard-one-or-epic"),
+];
+
 #[test]
 fn the_catalog_parses_and_follows_the_one_order() {
     let catalog = skills::catalog().expect("the skills parse");
     let numbers: Vec<u32> = catalog.iter().map(|s| s.n).collect();
     assert_eq!(numbers, ORDER);
     for s in &catalog {
-        assert!(
-            !s.wizard,
-            "{}: the first set here is for a ticket's chat",
-            s.id
-        );
+        assert_eq!(s.wizard, [17, 18, 19, 20].contains(&s.n), "{}", s.id);
         assert!(s.version >= 1, "{}", s.id);
         assert!(s.about.len() >= 40, "{}: says when to use it", s.id);
         assert!(!s.reads.is_empty(), "{}", s.id);
@@ -361,19 +396,34 @@ fn every_state_in_the_samples_loads_its_skills() {
     for (pairs, want) in LOADS {
         assert_eq!(&loaded(pairs), want, "{pairs:?}");
     }
+    for (pairs, want) in WIZARD_LOADS {
+        assert_eq!(&wizard(pairs), want, "{pairs:?}");
+    }
 }
 
 #[test]
 fn every_skill_has_a_state_where_it_loads_and_a_near_miss() {
     let catalog = skills::catalog().expect("the skills parse");
     for s in &catalog {
-        let loads = LOADS.iter().any(|(_, want)| want.contains(&s.id.as_str()));
-        let misses = NEAR_MISSES.iter().any(|(_, id)| *id == s.id);
+        let loads = LOADS
+            .iter()
+            .chain(WIZARD_LOADS)
+            .any(|(_, want)| want.contains(&s.id.as_str()));
+        let misses = NEAR_MISSES
+            .iter()
+            .chain(WIZARD_NEAR_MISSES)
+            .any(|(_, id)| *id == s.id);
         assert!(loads && misses, "{} needs both", s.id);
     }
     for (pairs, id) in NEAR_MISSES {
         assert!(catalog.iter().any(|s| s.id == *id), "{id} is a skill");
         assert!(!loaded(pairs).iter().any(|l| l == id), "{id} on {pairs:?}");
+    }
+    for (pairs, id) in WIZARD_NEAR_MISSES {
+        assert!(catalog.iter().any(|s| s.id == *id), "{id} is a skill");
+        assert!(!wizard(pairs).iter().any(|l| l == id), "{id} on {pairs:?}");
+        // A wizard's skill never loads in a ticket's chat.
+        assert!(loaded(pairs).is_empty(), "{pairs:?}");
     }
 }
 

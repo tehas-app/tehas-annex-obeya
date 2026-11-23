@@ -695,7 +695,10 @@ reference for them:
   are not its case: there Try again can be right.
 - Skill 16 may offer Add to the ticket: a point kept for when the work
   ends. There is no separate "Keep for later" press.
-- The wizard's skills (17 to 20) are not in this set yet.
+- The wizard's skills (17 to 20) are picked by the same function, from
+  four facts of the wizard's own: `opener` (the start card pressed),
+  `draft.kind`, `draft.matches` and `draft.large`. They come last in the
+  order, as 20, 17, 18, 19, and never load in a ticket's chat.
 
 ## What the review changed
 

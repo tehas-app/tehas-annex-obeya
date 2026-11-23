@@ -54,6 +54,11 @@ pub enum Fact {
     PressRefused,
     PressPending,
     AsksForbidden,
+    /// The start card that opened the chat.
+    Opener,
+    DraftKind,
+    DraftMatches,
+    DraftLarge,
 }
 
 /// A ticket's state, as industry names it (`decide::stage` reads the same
@@ -87,7 +92,7 @@ pub const STOP_KINDS: &[&str] = &[
 ];
 
 impl Fact {
-    pub const ALL: [Fact; 27] = [
+    pub const ALL: [Fact; 31] = [
         Fact::State,
         Fact::Kind,
         Fact::StopKind,
@@ -115,6 +120,10 @@ impl Fact {
         Fact::PressRefused,
         Fact::PressPending,
         Fact::AsksForbidden,
+        Fact::Opener,
+        Fact::DraftKind,
+        Fact::DraftMatches,
+        Fact::DraftLarge,
     ];
 
     pub fn name(self) -> &'static str {
@@ -146,6 +155,10 @@ impl Fact {
             Fact::PressRefused => "press.refused",
             Fact::PressPending => "press.pending",
             Fact::AsksForbidden => "asks_forbidden",
+            Fact::Opener => "opener",
+            Fact::DraftKind => "draft.kind",
+            Fact::DraftMatches => "draft.matches",
+            Fact::DraftLarge => "draft.large",
         }
     }
 
@@ -166,6 +179,8 @@ impl Fact {
                 Shape::Words(&["done", "vague", "large", "premise", "contradicted"])
             }
             Fact::QuestionKind => Shape::Words(&["open-points", "failed-turn", "duplicate"]),
+            Fact::Opener => Shape::Words(&["needs-me"]),
+            Fact::DraftKind => Shape::Words(&["idea", "problem"]),
             Fact::StopRepeat | Fact::StopOthers => Shape::Count,
             _ => Shape::YesNo,
         }
@@ -599,16 +614,17 @@ impl Skill {
 /// The one order when several skills apply, by number: the first that
 /// applies loads, and the next one down that applies loads as the second.
 /// A situation that makes a press useless comes before the kind of stop,
-/// and the kind of stop before the go-ahead.
-pub const ORDER: [u32; 27] = [
+/// and the kind of stop before the go-ahead. The wizard's four come last;
+/// they never meet a ticket's, since a skill is for one kind of chat.
+pub const ORDER: [u32; 31] = [
     16, 30, 26, 24, 25, 7, 6, 2, 23, 22, 3, 1, 4, 5, 31, 27, 28, 29, 11, 8, 9, 10, 12, 32, 13, 14,
-    15,
+    15, 20, 17, 18, 19,
 ];
 
 /// The most skills one turn loads.
 pub const AT_MOST: usize = 2;
 
-const FILES: [&str; 27] = [
+const FILES: [&str; 31] = [
     include_str!("../skills/work-going-on.md"),
     include_str!("../skills/someone-elses-ticket.md"),
     include_str!("../skills/work-only-on-host.md"),
@@ -636,6 +652,10 @@ const FILES: [&str; 27] = [
     include_str!("../skills/ready-for-go-ahead.md"),
     include_str!("../skills/finding-to-sort.md"),
     include_str!("../skills/epic-stands.md"),
+    include_str!("../skills/what-needs-me.md"),
+    include_str!("../skills/wizard-already-there.md"),
+    include_str!("../skills/wizard-problem-report.md"),
+    include_str!("../skills/wizard-one-or-epic.md"),
 ];
 
 /// Every skill, in [`ORDER`]. Err when a file does not parse, two share a
