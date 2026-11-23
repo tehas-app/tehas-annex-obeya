@@ -1,5 +1,7 @@
 use hyper::Method;
-use obeya::asks::{ApplyAsk, AsCame, MoveAsk, Place, Slot};
+use obeya::asks::{
+    ApplyAsk, AsCame, Close, CloseReason, CommentAsk, MoveAsk, Place, PressKind, Slot,
+};
 use obeya::industry::{Down, Refusal, Why};
 use serde_json::{Value, json};
 
@@ -568,10 +570,8 @@ async fn a_ticket_chat_is_made_on_first_open_and_presses_go_to_industry() {
         Ask::Ticket(431),
         crate::common::view(431, "needs_person", "Stopped", retry.clone()),
     );
-    w.industry.set_path(
-        Method::POST,
-        "/obeya/f/acme/ticket/431/act",
-        200,
+    w.industry.set(
+        Ask::Press(431),
         crate::common::view(431, "needs_person", "Stopped", retry),
     );
     w.model.push(calls(
@@ -607,8 +607,11 @@ async fn a_ticket_chat_is_made_on_first_open_and_presses_go_to_industry() {
         .await;
     assert_eq!(r.status, 200, "{}", r.text);
     assert_eq!(r.body["said"], "@alice pressed try again on #431");
-    let act = w.industry.calls_path("/obeya/f/acme/ticket/431/act");
-    assert_eq!(act[0].body, Some(json!({"kind": "retry"})));
+    let act = w.industry.calls(&Ask::Press(431));
+    assert_eq!(
+        act[0].sent,
+        Sent::as_came(PressKind::Retry, json!({"kind": "retry"}))
+    );
     assert_eq!(act[0].session.as_deref(), Some("frame-alice"));
     let state = w
         .call(Method::GET, &format!("{F}/state"), None, Some(&c))
@@ -636,11 +639,7 @@ async fn a_frozen_ticket_is_not_held_and_its_comments_wait() {
         .await;
     assert_eq!(r.status, 409);
     assert!(r.body["error"].as_str().unwrap().contains("frozen"));
-    assert!(
-        w.industry
-            .calls_path("/obeya/f/acme/ticket/440/act")
-            .is_empty()
-    );
+    assert!(w.industry.calls(&Ask::Press(440)).is_empty());
     // Its place is still the person's to choose (D5): the move goes to industry.
     w.call(
         Method::POST,
@@ -764,7 +763,7 @@ async fn a_draft_is_filed_with_the_ticked_sub_tickets() {
         .await;
     assert_eq!(r.status, 200, "{}", r.text);
     assert_eq!(r.body["draft"]["subs"][1]["on"], false);
-    w.industry.set_path(Method::POST, "/obeya/f/acme/file", 200, json!({"number": 442, "url": "u",
+    w.industry.set(Ask::File, json!({"number": 442, "url": "u",
         "subs": [{"number": 443, "url": "u"}, {"number": 444, "url": "u"}], "epic": null, "release": {"slot": "backlog", "title": "0.11 Kirkas Kettu"}}));
     let v = r.body["version"].as_u64().unwrap();
     let r = w
@@ -778,10 +777,12 @@ async fn a_draft_is_filed_with_the_ticked_sub_tickets() {
     assert_eq!(r.status, 200, "{}", r.text);
     assert_eq!(r.body["number"], 442);
     assert_eq!(r.body["subs"], json!([443, 444]));
-    let filed = w.industry.calls_path("/obeya/f/acme/file");
-    let body = filed[0].body.as_ref().unwrap();
-    assert_eq!(body["subs"].as_array().unwrap().len(), 2);
-    assert_eq!(body["kind"], "idea");
+    let filed = w.industry.calls(&Ask::File);
+    let Sent::File(f) = &filed[0].sent else {
+        panic!("a filing: {:?}", filed[0].sent)
+    };
+    assert_eq!(f.subs.len(), 2);
+    assert_eq!(f.kind, "idea");
     w.app.settled().await;
     let got = chat(&w, &c, &cid).await;
     let texts: Vec<&str> = got["lines"]
@@ -837,10 +838,8 @@ async fn sub_tickets_filed_into_an_epic_join_it_with_no_parent() {
     .await;
     w.app.settled().await;
     let got = chat(&w, &c, &cid).await;
-    w.industry.set_path(
-        Method::POST,
-        "/obeya/f/acme/file",
-        200,
+    w.industry.set(
+        Ask::File,
         json!({"number": 415, "url": "u",
         "subs": [{"number": 446, "url": "u"}, {"number": 447, "url": "u"}], "epic": 415,
         "release": {"slot": "current", "title": "0.9 Ripeä Ilves"}}),
@@ -855,8 +854,11 @@ async fn sub_tickets_filed_into_an_epic_join_it_with_no_parent() {
         .await;
     assert_eq!(r.status, 200, "{}", r.text);
     assert_eq!(r.body["epic"], 415);
-    let filed = w.industry.calls_path("/obeya/f/acme/file");
-    assert_eq!(filed[0].body.as_ref().unwrap()["epic"], 415);
+    let filed = w.industry.calls(&Ask::File);
+    let Sent::File(f) = &filed[0].sent else {
+        panic!("a filing: {:?}", filed[0].sent)
+    };
+    assert_eq!(f.epic, Some(415));
     w.app.settled().await;
     let got = chat(&w, &c, &cid).await;
     let lines = got["lines"].as_array().unwrap();
@@ -877,8 +879,7 @@ async fn sub_tickets_filed_into_an_epic_join_it_with_no_parent() {
     assert_eq!(got["chat"]["joined"], true);
     // The plan is asked for on the first new sub-ticket, not on the epic.
     let at = lines.iter().position(|l| !l["choices"].is_null()).unwrap();
-    w.industry
-        .set_path(Method::POST, "/obeya/f/acme/ticket/446/act", 200, json!({}));
+    w.industry.set(Ask::Press(446), json!({}));
     w.call(
         Method::POST,
         &format!("{F}/chats/{cid}/choose"),
@@ -887,15 +888,8 @@ async fn sub_tickets_filed_into_an_epic_join_it_with_no_parent() {
     )
     .await;
     w.app.settled().await;
-    assert_eq!(
-        w.industry.calls_path("/obeya/f/acme/ticket/446/act").len(),
-        1
-    );
-    assert!(
-        w.industry
-            .calls_path("/obeya/f/acme/ticket/415/act")
-            .is_empty()
-    );
+    assert_eq!(w.industry.calls(&Ask::Press(446)).len(), 1);
+    assert!(w.industry.calls(&Ask::Press(415)).is_empty());
 }
 
 #[tokio::test]
@@ -1142,7 +1136,7 @@ async fn status_tells_how_the_next_release_stands() {
 #[tokio::test]
 async fn a_comment_on_an_open_ask_is_held_back() {
     let (w, c) = signed_in().await;
-    w.industry.set_path(Method::POST, "/obeya/f/acme/ticket/418/comment", 409,
+    w.industry.ask_waits(418,
         json!({"error": "The millwright waits for an answer here. This comment will be taken as your answer.", "ask": {"question": "Per account?", "options": ["Yes", "No"]}}));
     let r = w
         .call(
@@ -1160,12 +1154,8 @@ async fn a_comment_on_an_open_ask_is_held_back() {
             .unwrap()
             .starts_with("The millwright waits for an answer here.")
     );
-    w.industry.set_path(
-        Method::POST,
-        "/obeya/f/acme/ticket/418/comment",
-        200,
-        json!({"url": "https://t/418#c"}),
-    );
+    w.industry
+        .set(Ask::Comment(418), json!({"url": "https://t/418#c"}));
     let r = w
         .call(
             Method::POST,
@@ -1175,18 +1165,22 @@ async fn a_comment_on_an_open_ask_is_held_back() {
         )
         .await;
     assert_eq!(r.body["url"], "https://t/418#c");
-    let sent = w.industry.calls_path("/obeya/f/acme/ticket/418/comment");
-    assert_eq!(sent[1].body.as_ref().unwrap()["answers_ask"], true);
+    let sent = w.industry.calls(&Ask::Comment(418));
+    assert_eq!(
+        sent[1].sent,
+        Sent::Comment(CommentAsk {
+            text: "per account".to_owned(),
+            answers_ask: true
+        })
+    );
 }
 
 #[tokio::test]
 async fn a_comment_industry_does_not_take_says_why_and_is_not_industry_down() {
     let (w, c) = signed_in().await;
-    w.industry.set_path(
-        Method::POST,
-        "/obeya/f/acme/ticket/418/comment",
-        400,
-        json!({"error": "That is too long for one comment."}),
+    w.industry.fail(
+        Ask::Comment(418),
+        Refusal::new(Why::Invalid, Some("That is too long for one comment.")),
     );
     let r = w
         .call(
@@ -1200,11 +1194,9 @@ async fn a_comment_industry_does_not_take_says_why_and_is_not_industry_down() {
         (r.status, r.body["error"].as_str().unwrap()),
         (409, "That is too long for one comment.")
     );
-    w.industry.set_path(
-        Method::POST,
-        "/obeya/f/acme/ticket/418/comment",
-        404,
-        json!({"error": "There is nothing here by that name."}),
+    w.industry.fail(
+        Ask::Comment(418),
+        Refusal::new(Why::Missing, Some("There is nothing here by that name.")),
     );
     let r = w
         .call(
@@ -1216,10 +1208,7 @@ async fn a_comment_industry_does_not_take_says_why_and_is_not_industry_down() {
         .await;
     assert_eq!(r.status, 404);
     // Too big for industry's request is refused here, before it is sent.
-    let calls = w
-        .industry
-        .calls_path("/obeya/f/acme/ticket/418/comment")
-        .len();
+    let calls = w.industry.calls(&Ask::Comment(418)).len();
     let r = w
         .call(
             Method::POST,
@@ -1229,12 +1218,7 @@ async fn a_comment_industry_does_not_take_says_why_and_is_not_industry_down() {
         )
         .await;
     assert_eq!(r.status, 400);
-    assert_eq!(
-        w.industry
-            .calls_path("/obeya/f/acme/ticket/418/comment")
-            .len(),
-        calls
-    );
+    assert_eq!(w.industry.calls(&Ask::Comment(418)).len(), calls);
 }
 
 #[tokio::test]
@@ -2005,10 +1989,8 @@ async fn a_point_agreed_in_the_chat_goes_into_the_text_only_by_the_press() {
     let (w, c) = signed_in().await;
     w.call(Method::GET, &format!("{F}/tickets"), None, Some(&c))
         .await;
-    w.industry.set_path(
-        Method::POST,
-        "/obeya/f/acme/ticket/457/text",
-        200,
+    w.industry.set(
+        Ask::AddPoint(457),
         json!({"ok": true, "url": "https://tracker.example/acme/issues/457"}),
     );
     let (cid, got) = offered_text(&w, &c, 457, "  Keep the first load\n under one second.  ").await;
@@ -2031,11 +2013,7 @@ async fn a_point_agreed_in_the_chat_goes_into_the_text_only_by_the_press() {
     let asked = w.model.asked.lock().unwrap().clone();
     assert!(results(&asked[1])[0].contains("ends any earlier go-ahead"));
     // Nothing is written before the press.
-    assert!(
-        w.industry
-            .calls_path("/obeya/f/acme/ticket/457/text")
-            .is_empty()
-    );
+    assert!(w.industry.calls(&Ask::AddPoint(457)).is_empty());
     let r = w
         .call(
             Method::POST,
@@ -2045,11 +2023,11 @@ async fn a_point_agreed_in_the_chat_goes_into_the_text_only_by_the_press() {
         )
         .await;
     assert_eq!(r.status, 202, "{}", r.text);
-    let sent = w.industry.calls_path("/obeya/f/acme/ticket/457/text");
+    let sent = w.industry.calls(&Ask::AddPoint(457));
     assert_eq!(sent.len(), 1);
     assert_eq!(
-        sent[0].body,
-        Some(json!({"append": "Keep the first load under one second."}))
+        sent[0].sent,
+        Sent::Point("Keep the first load under one second.".to_owned())
     );
     assert_eq!(sent[0].session.as_deref(), Some("frame-alice"));
     let got = chat(&w, &c, &cid).await;
@@ -2068,11 +2046,9 @@ async fn industrys_refusal_of_a_point_is_said_in_plain_words() {
     let (w, c) = signed_in().await;
     w.call(Method::GET, &format!("{F}/tickets"), None, Some(&c))
         .await;
-    w.industry.set_path(
-        Method::POST,
-        "/obeya/f/acme/ticket/431/text",
-        409,
-        json!({"error": "#431 is closed on GitHub."}),
+    w.industry.fail(
+        Ask::AddPoint(431),
+        Refusal::new(Why::Conflict, Some("#431 is closed on GitHub.")),
     );
     let (cid, got) = offered_text(&w, &c, 431, "Index the comments too.").await;
     let r = w
@@ -2150,11 +2126,7 @@ async fn a_frozen_ticket_keeps_its_text() {
         r.body["error"],
         "#457 is frozen while its blueprint is drawn, so its text stays as it is until that ends."
     );
-    assert!(
-        w.industry
-            .calls_path("/obeya/f/acme/ticket/457/text")
-            .is_empty()
-    );
+    assert!(w.industry.calls(&Ask::AddPoint(457)).is_empty());
 }
 
 #[tokio::test]
@@ -2213,12 +2185,11 @@ async fn a_point_goes_only_to_the_chats_own_ticket_and_once_an_answer() {
 #[tokio::test]
 async fn a_close_goes_to_industry_held_to_its_shape_and_says_industrys_sentence() {
     let (w, c) = signed_in().await;
-    let path = "/obeya/f/acme/ticket/457/act";
     let closed = crate::common::view(457, "done", "Done", json!([]));
     // Industry's answer: the view, with its sentence beside it.
     let mut said = closed.clone();
     said["said"] = json!("#457 is closed as not planned.");
-    w.industry.set_path(Method::POST, path, 200, said);
+    w.industry.set(Ask::Close(457), said);
     let r = w
         .call(
             Method::POST,
@@ -2232,14 +2203,18 @@ async fn a_close_goes_to_industry_held_to_its_shape_and_says_industrys_sentence(
     assert_eq!(r.body["view"]["issue"], 457);
     assert_eq!(r.body["view"]["stage"], "ship");
     assert!(r.body["view"].get("said").is_none());
-    let sent = w.industry.calls_path(path);
+    let sent = w.industry.calls(&Ask::Close(457));
     assert_eq!(
-        sent[0].body,
-        Some(json!({"kind": "close", "reason": "not_planned", "note": "Not needed now."}))
+        sent[0].sent,
+        Sent::Close(Close {
+            reason: CloseReason::NotPlanned,
+            of: None,
+            note: Some("Not needed now.".to_owned())
+        })
     );
     assert_eq!(sent[0].session.as_deref(), Some("frame-alice"));
     // An industry that answers with the view alone: Obeya's own sentence.
-    w.industry.set_path(Method::POST, path, 200, closed);
+    w.industry.set(Ask::Close(457), closed);
     let r = w
         .call(
             Method::POST,
@@ -2270,13 +2245,15 @@ async fn a_close_goes_to_industry_held_to_its_shape_and_says_industrys_sentence(
             .await;
         assert_eq!((r.status, r.body["error"].as_str()), (400, Some(why)));
     }
-    assert_eq!(w.industry.calls_path(path).len(), 2);
+    assert_eq!(w.industry.calls(&Ask::Close(457)).len(), 2);
+    assert!(w.industry.calls(&Ask::Press(457)).is_empty());
     // Industry's refusal, in its words.
-    w.industry.set_path(
-        Method::POST,
-        path,
-        409,
-        json!({"error": "Epic #415 has 3 open tickets. Close them first."}),
+    w.industry.fail(
+        Ask::Close(457),
+        Refusal::new(
+            Why::Conflict,
+            Some("Epic #415 has 3 open tickets. Close them first."),
+        ),
     );
     let r = w
         .call(
@@ -2300,7 +2277,7 @@ async fn a_close_goes_to_industry_held_to_its_shape_and_says_industrys_sentence(
             v
         },
     ] {
-        w.industry.set_path(Method::POST, path, 200, junk.clone());
+        w.industry.set(Ask::Close(457), junk.clone());
         let r = w
             .call(
                 Method::POST,

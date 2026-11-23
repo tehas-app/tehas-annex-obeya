@@ -3,6 +3,7 @@
 //! text with "Shaped with <label>" or is refused.
 
 use hyper::Method;
+use obeya::asks::{AnswerAsk, Choice, CommentAsk, Press};
 use obeya::decide;
 use obeya::industry::{Down, Refusal, Why};
 use serde_json::{Value, json};
@@ -222,8 +223,7 @@ async fn a_shaped_turn_offers_an_answer_only_word_for_word_from_the_question() {
     v["question"] = json!({"answers": [{"label": "Merge as it is", "choice": "option:1"},
                                        {"label": "Wait for a fix", "choice": "option:2"}], "why": null});
     w.industry.set(Ask::Ticket(457), v.clone());
-    w.industry
-        .set_path(Method::POST, "/obeya/f/acme/ticket/457/act", 200, v);
+    w.industry.set(Ask::Press(457), v);
     w.model.push(calls(
         "",
         &[
@@ -267,10 +267,13 @@ async fn a_shaped_turn_offers_an_answer_only_word_for_word_from_the_question() {
         .await;
     assert_eq!(r.status, 202, "{}", r.text);
     w.app.settled().await;
-    let act = w.industry.calls_path("/obeya/f/acme/ticket/457/act");
+    let act = w.industry.calls(&Ask::Press(457));
     assert_eq!(
-        act[0].body,
-        Some(json!({"issue": 457, "choice": "option:1", "by": "alice"}))
+        act[0].sent,
+        Sent::Press(Press::Answer(AnswerAsk {
+            choice: Choice::Option(1),
+            by: "alice".to_owned()
+        }))
     );
 }
 
@@ -301,10 +304,8 @@ async fn a_shaped_answer_never_goes_to_the_logbook() {
     let (w, c) = shaped().await;
     w.model.says("See [the guide](https://x.test/g).");
     let (cid, _) = open(&w, &c, 457).await;
-    w.industry.set_path(
-        Method::POST,
-        "/obeya/f/acme/ticket/457/comment",
-        200,
+    w.industry.set(
+        Ask::Comment(457),
         json!({"url": "https://tracker.example/acme/issues/457#c1"}),
     );
     let r = w
@@ -316,11 +317,10 @@ async fn a_shaped_answer_never_goes_to_the_logbook() {
         )
         .await;
     assert_eq!(r.status, 200, "{}", r.text);
-    let posted = w.industry.calls_path("/obeya/f/acme/ticket/457/comment");
-    let text = posted[0].body.as_ref().unwrap()["text"]
-        .as_str()
-        .unwrap()
-        .to_owned();
+    let posted = w.industry.calls(&Ask::Comment(457));
+    let Sent::Comment(CommentAsk { text, .. }) = &posted[0].sent else {
+        panic!("a comment: {:?}", posted[0].sent)
+    };
     assert!(text.contains(decide::SHAPED_STAYS), "{text}");
     assert!(!text.contains("x.test"), "{text}");
 }

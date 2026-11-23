@@ -11,12 +11,13 @@ use http_body_util::{BodyExt as _, Full};
 use hyper::{Method, Request};
 use obeya::Fut;
 use obeya::answers::{
-    Access, Answered, Applied, Board, Changed, Closed, Comment, Console, Filed, Flow, HintKind, Me,
-    Placed, Planned, ReleasePressed, ReportCan, Reported, SignedOut, Skills, Taken, TextAdded,
-    Ticket, Tickets, View,
+    Access, Answered, Applied, AskWaits, Board, Changed, Closed, Comment, Console, Filed, Flow,
+    HintKind, Me, Placed, Planned, ReleasePressed, ReportCan, Reported, SignedOut, Skills, Taken,
+    TextAdded, Ticket, Tickets, View,
 };
 use obeya::asks::{
-    ApplyAsk, ChangeAsk, Close, CommentAsk, FileAsk, MoveAsk, Press, ReleaseKind, ReportAsk,
+    ApplyAsk, AsCame, ChangeAsk, Close, CommentAsk, FileAsk, MoveAsk, Press, PressKind,
+    ReleaseKind, ReportAsk,
 };
 use obeya::config::Limits;
 use obeya::industry::{Answer as Reply, Down, Fail, Hint, Industry, On, read};
@@ -112,6 +113,17 @@ pub enum Sent {
     Report(ReportAsk),
 }
 
+impl Sent {
+    /// A press as the page or the helper's offer gave it: its checked
+    /// kind, and the act whole.
+    pub fn as_came(kind: PressKind, act: Value) -> Sent {
+        Sent::Press(Press::AsCame {
+            kind,
+            act: AsCame::of(&act),
+        })
+    }
+}
+
 /// One ask industry heard.
 #[derive(Clone, Debug)]
 #[allow(dead_code)]
@@ -131,6 +143,8 @@ enum Given {
     NotPlanned,
     Hidden,
     NoSkills,
+    /// A comment's answer: the millwright waits on this ask.
+    AskWaits(AskWaits),
 }
 
 impl Given {
@@ -257,6 +271,13 @@ impl FakeIndustry {
         self.give(None, Ask::Skills, Given::NoSkills);
     }
 
+    /// A comment on ticket `n` is not posted: the millwright waits on the
+    /// ask in `doc`, which the comment would be taken as answering.
+    pub fn ask_waits(&self, n: u64, doc: Value) {
+        let w = serde_json::from_value(doc).expect("an ask that waits");
+        self.give(None, Ask::Comment(n), Given::AskWaits(w));
+    }
+
     /// Each time `ask` was asked, on any factory.
     pub fn calls(&self, ask: &Ask) -> Vec<Seen> {
         self.seen
@@ -271,26 +292,6 @@ impl FakeIndustry {
     /// A count that grows with every ask industry hears.
     pub fn asked(&self) -> usize {
         self.seen.lock().unwrap().len() + self.paths.heard.lock().unwrap().len()
-    }
-
-    /// Industry's answer by path, for an ask not typed yet.
-    pub fn set_path(&self, method: Method, path: &str, status: u16, body: Value) {
-        self.paths.answers.lock().unwrap().insert(
-            (method.to_string(), path.to_owned()),
-            Ok(Reply { status, body }),
-        );
-    }
-
-    /// The calls by path, for an ask not typed yet.
-    pub fn calls_path(&self, path: &str) -> Vec<Heard> {
-        self.paths
-            .heard
-            .lock()
-            .unwrap()
-            .iter()
-            .filter(|s| s.path.split('?').next() == Some(path))
-            .cloned()
-            .collect()
     }
 
     pub async fn hint(&self, h: HintKind) {
@@ -577,6 +578,7 @@ impl Industry for FakeIndustry {
     ) -> Fut<'a, Result<Comment, Fail>> {
         Box::pin(async move {
             match self.hear_on(Ask::Comment(n), on, Sent::Comment(ask.clone())) {
+                Some(Given::AskWaits(w)) => Ok(Comment::AskWaits(w)),
                 Some(g) => g.read(read::comment),
                 None => self.paths.comment(on, n, ask).await,
             }
