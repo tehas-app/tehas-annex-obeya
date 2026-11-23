@@ -7,6 +7,7 @@ import type { presses, progress } from "./obeya-chat.model.js";
 import type { usePage } from "./obeya-page.state.js";
 import type { ask } from "./obeya-routes.js";
 import type { windows } from "./obeya-events.js";
+import type { Feed } from "./kit/feed.js";
 
 // A chat as the page lists it (obeya-store.js names it Chat for the models).
 export type Chat = {
@@ -169,7 +170,7 @@ export type Page = {
   toast: (text: string, act?: { label: string; fn: () => void }) => void; write: (mode: Mode) => void;
   modal: (dlg: HTMLDialogElement) => void;
   ticketNow: (n: number | null | undefined) => Ticket | null;
-  releasesNow: () => Releases | null;
+  releasesNow: () => ReleasesFed | null | undefined;
   planning: ReturnType<typeof ask.plan> | null; peers: ReturnType<typeof windows>;
   here: Map<string, number>; there: Map<string, number>;
   endLive: () => void; boot: () => Promise<void>; signedOut: (text: string) => void;
@@ -204,3 +205,16 @@ export type State = {
   logHidden: boolean;
 };
 export type Person = Omit<State, "busy" | "tickets" | "readable" | "releases" | "releasesError" | "noReleases" | "view" | "down">;
+
+// What the feeds of /tickets and /releases hold (obeya-data.render.js, typed
+// once where each feed is made), as obeya-answers.js reads the statuses: a
+// body that cannot be read now is `down` with the server's sentence, and
+// the releases of a factory that plans none are `none`, its sentence.
+export type Body = { error?: unknown; planned?: unknown } | null;
+type Unreadable = { down: true; error: string; tickets?: undefined; slots?: undefined; basis?: undefined; none?: undefined };
+export type TicketsFed = { tickets?: Ticket[]; generatedAt?: string | null; down?: undefined; error?: undefined } | Unreadable;
+export type ReleasesFed = (Releases & { down?: undefined; none?: undefined; error?: undefined })
+  | { slots?: undefined; basis?: undefined; none: string; down?: undefined; error?: undefined } | Unreadable;
+export type Fed<D> = Omit<Feed, "data" | "put"> & { readonly data: () => D | undefined; readonly put: (value: D) => void };
+export type TicketsFeed = Fed<TicketsFed>;
+export type ReleasesFeed = Fed<ReleasesFed>;

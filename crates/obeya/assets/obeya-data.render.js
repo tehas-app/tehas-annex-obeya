@@ -14,7 +14,7 @@ import { PATH, bodies, signInNeeded } from "./obeya-routes.js";
 import { usePage } from "./obeya-page.state.js";
 import { LIVE as KIND } from "./obeya-events.js";
 
-/** @typedef {ReturnType<typeof feed>} Feed */
+/** @typedef {ReturnType<typeof feed>} Feed @import { Fed, ReleasesFeed, TicketsFeed } from "./obeya-types" */
 
 const HEADERS = { accept: "application/json" };
 const ASK = { credentials: /** @type {RequestCredentials} */ ("same-origin"), headers: HEADERS };
@@ -28,9 +28,9 @@ const source = (path, accept) => shared("obeya:" + path, () => {
 
 /** The person's state: their chats, pins, anchors, needs and commands. */
 export const person = () => source(PATH.state(), STATE);
-/** The factory's open tickets. */
+/** The factory's open tickets. @returns {TicketsFeed} */
 export const tickets = () => source(PATH.tickets(), TICKETS);
-/** The current release, the next one and the backlog. */
+/** The current release, the next one and the backlog. @returns {ReleasesFeed} */
 export const releases = () => source(PATH.releases(), RELEASES);
 /** Industry's view of ticket `n`. @param {number} n */
 export const view = (n) => source(PATH.view(n), VIEW);
@@ -51,7 +51,7 @@ export const presses = () => shared("obeya:presses", () => createOptimisticStore
  */
 export const shown = () => shared("obeya:shown", () => createOptimisticStore(() => ({ lines: usePage().state.cur.lines }), { lines: /** @type {import("./obeya-store.js").Line[]} */ ([]) }));
 
-/** What a feed holds now, read outside the islands; null before its first answer. @param {Feed} f */
+/** What a feed holds now, read outside the islands; null before its first answer. @template D @param {Fed<D>} f */
 export function peek(f) {
   try { return untrack(() => f.data()); } catch (_) { return null; }
 }
