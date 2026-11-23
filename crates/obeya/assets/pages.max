@@ -319,14 +319,14 @@
 # menus by 289 and search by 79, as are their islands (dock 81, list 51,
 # mega 289, search 79).
 library solid 123689
-page obeya 213339 59699
-total obeya 405826 111409
+page obeya 213236 59699
+total obeya 405473 111409
 lazy account 4470
 lazy acts 41616
 lazy board 46555
 lazy columns 8828
 lazy commands 5058
-lazy debug 9298
+lazy debug 9196
 lazy dock 10317
 lazy edit 5141
 lazy draft 5813
@@ -335,11 +335,11 @@ lazy log 17919
 lazy mega 15523
 lazy preview 3639
 lazy prioritize 3241
-lazy session 3873
+lazy session 3798
 lazy search 8012
-lazy signin 5335
+lazy signin 5301
 lazy ticket 25156
-lazy tour 17878
+lazy tour 17835
 island account 2926
 island board 34851
 island chat 33967

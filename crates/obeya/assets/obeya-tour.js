@@ -93,7 +93,7 @@ export async function tour(page, first = false) {
     });
   }
   // Offered once: the person's store keeps that it was.
-  if (!P.S().toured) { P.set({ toured: true }); P.call("POST", P.api + "/toured", {}).catch(() => {}); }
+  if (!P.S().toured) { P.set({ toured: true }); P.ask.toured(); }
   back = first ? /** @type {HTMLElement} */ (d.getElementById("obeya-box")) : /** @type {HTMLElement} */ (d.getElementById("obeya-user"));
   at = 0;
   dlg.showModal();
