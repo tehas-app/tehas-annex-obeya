@@ -8,9 +8,9 @@ use serde::de::DeserializeOwned;
 use super::{Down, Fail, Refusal, Why};
 use crate::answers::{
     Access, Answered, Applied, AskWaits, Board, Changed, Closed, Comment, Commented, Console,
-    Filed, Flow, HintKind, Me, Placed, Planned, RefillHint, ReleasePressed, ReleasesAnswer,
-    ReportCan, Reported, SignedOut, Skills, Standing, Taken, TextAdded, Ticket, TicketHint,
-    Tickets, Verbatim, View,
+    FACTORY_EVENTS, Filed, Flow, HintKind, Me, Placed, Planned, RefillHint, ReleasePressed,
+    ReleasesAnswer, ReportCan, Reported, SignedOut, Skills, Standing, Taken, TextAdded, Ticket,
+    TicketHint, Tickets, Verbatim, View,
 };
 
 /// Industry's answer when Obeya's key is missing or wrong.
@@ -270,6 +270,7 @@ pub(super) fn event(bytes: &[u8]) -> Option<(String, String)> {
 /// A hint of kind `kind` whose data is `data`. Data that does not read
 /// names nothing; a kind Obeya does not act on is `Other`.
 pub fn hint_of(kind: &str, data: &[u8]) -> HintKind {
+    let raw = data;
     let data = Verbatim::parse(data);
     match kind {
         "tickets" => HintKind::Tickets,
@@ -278,6 +279,21 @@ pub fn hint_of(kind: &str, data: &[u8]) -> HintKind {
         "ticket" => HintKind::Ticket(data.read::<TicketHint>().map(|t| t.issue)),
         "refill" => HintKind::Refill(data.read::<RefillHint>()),
         "signed_out" => HintKind::SignedOut,
-        _ => HintKind::Other,
+        k => match (FACTORY_EVENTS.iter().find(|n| **n == k), envelope(raw)) {
+            (Some(name), Some(envelope)) => HintKind::Factory { name, envelope },
+            _ => HintKind::Other,
+        },
     }
+}
+
+/// A factory event's envelope as it came, when it is one line of JSON and
+/// an object. Anything else is none: it is not rewritten to fit a line of
+/// the page's stream, and the page's `raise` checks the rest.
+fn envelope(data: &[u8]) -> Option<String> {
+    let text = std::str::from_utf8(data).ok()?;
+    if text.contains(['\n', '\r']) {
+        return None;
+    }
+    serde_json::from_str::<std::collections::BTreeMap<String, serde::de::IgnoredAny>>(text).ok()?;
+    Some(text.to_owned())
 }

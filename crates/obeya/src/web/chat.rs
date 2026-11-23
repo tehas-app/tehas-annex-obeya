@@ -1547,7 +1547,7 @@ fn signed_out(app: &App, login: &str, factory: &str) {
 }
 
 /// One hint from industry, acted on. False when the session is over.
-async fn hint(app: &Arc<App>, factory: &str, session: &str, h: HintKind) -> bool {
+async fn hint(app: &Arc<App>, factory: &str, login: &str, session: &str, h: HintKind) -> bool {
     match h {
         HintKind::Tickets | HintKind::Queue => {
             if let Err(Down::SignIn) = app.refresh(factory, session).await {
@@ -1566,6 +1566,12 @@ async fn hint(app: &Arc<App>, factory: &str, session: &str, h: HintKind) -> bool
         }
         HintKind::Refill(Some(r)) => refill(app, factory, &r),
         HintKind::SignedOut => return false,
+        // To the person's own pages, as each person's stream from industry
+        // carries it once: to the factory's it would come once a person.
+        HintKind::Factory { name, envelope } => {
+            app.hub
+                .to_person(login, factory, News::Factory { name, envelope });
+        }
         // A refill that does not read is passed over, never guessed, and
         // so is a kind Obeya does not act on.
         HintKind::Refill(None) | HintKind::Other => {}
@@ -1610,7 +1616,7 @@ pub(super) async fn upstream(app: &Arc<App>, factory: &str, login: &str) {
                         h = rx.recv() => match h {
                             None => break,
                             Some(h) => {
-                                if !hint(app, factory, &session, h).await {
+                                if !hint(app, factory, login, &session, h).await {
                                     app.sessions.end_industry(&session);
                                     signed_out(app, login, factory);
                                     return;

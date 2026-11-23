@@ -379,6 +379,77 @@ fn every_event_of_the_stream_is_one_obeya_knows() {
     );
 }
 
+/// The names Obeya passes on are the kit's, as its events.js lists them.
+#[test]
+fn the_factory_events_are_the_kits_names() {
+    let kit = std::fs::read_to_string(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../vendor/tehas/host/fun/kit/events.js"
+    ))
+    .expect("the kit's events.js");
+    let list = kit
+        .split_once("export const names = Object.freeze([")
+        .and_then(|(_, rest)| rest.split_once("]);"))
+        .expect("the kit's names")
+        .0;
+    let names: Vec<&str> = list
+        .split(',')
+        .map(|n| n.trim().trim_matches('"'))
+        .filter(|n| !n.is_empty())
+        .collect();
+    assert_eq!(names, answers::FACTORY_EVENTS);
+}
+
+/// Each envelope of industry's stream is a factory event passed on as the
+/// text it came as; the stream's other events read as before.
+#[test]
+fn each_envelope_of_the_stream_is_passed_on_as_it_came() {
+    let sse = text("events.envelopes.sse");
+    let mut envelopes = Vec::new();
+    for b in sse.split("\n\n").filter(|b| !b.trim().is_empty()) {
+        let h = industry::parse_event(format!("{b}\n\n").as_bytes()).expect("an event");
+        match read::hint_of(&h.kind, h.data.as_bytes()) {
+            HintKind::Factory { name, envelope } => {
+                assert_eq!(name, h.kind);
+                assert_eq!(envelope, h.data, "{name}: as it came");
+                let e: Value = serde_json::from_str(&envelope).unwrap();
+                assert_eq!(e["event"], name);
+                envelopes.push(name);
+            }
+            other => assert!(answers::HINTS.contains(&h.kind.as_str()), "{other:?}"),
+        }
+    }
+    assert_eq!(
+        envelopes,
+        [
+            "cycle.started",
+            "cycle.parked",
+            "cycle.ended",
+            "factory.limit-changed",
+            "factory.limit-changed"
+        ]
+    );
+    // A name the kit does not list, and an envelope that is not one line
+    // of a JSON object, are passed over: never guessed or rewritten.
+    let one = r#"{"api":1,"event":"cycle.started"}"#;
+    assert_eq!(
+        read::hint_of("cycle.renamed", one.as_bytes()),
+        HintKind::Other
+    );
+    for bad in [
+        "{\"api\":1,\n\"event\":\"cycle.started\"}",
+        "[1]",
+        "not json",
+        "",
+    ] {
+        assert_eq!(
+            read::hint_of("cycle.started", bad.as_bytes()),
+            HintKind::Other,
+            "{bad}"
+        );
+    }
+}
+
 #[test]
 fn obeyas_fragment_is_the_one_industry_takes_whole() {
     let want = json_of("fragment.json");

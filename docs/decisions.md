@@ -1559,6 +1559,26 @@ found, the dialog says the ticket is not open here.
   O8.8), which the owner counts as answered, 2026-11-22; the prototype
   has no live stream.
 
+- D30. Only the factory's events are `tehas:` events on the page, and
+  Obeya's own live kinds keep their words. tehas settled in #2878 that
+  `tehas:` is only for the names in `api/events.txt`, the kit's `names`,
+  and that a consumer's own page events use its own namespace,
+  `obeya-<element>:<verb>`. So the O8 design's provisional `tehas:` names
+  for Obeya's own kinds (`chat.changed`, `line.added` and the rest) are
+  dropped: hello, chat, line, gone, needs, done, tickets, releases, ticket
+  and signed_out stay the internal wire between Obeya's server and its
+  page, are not renamed, and are not dispatched as `tehas:` events.
+  Industry's stream carries each factory event as its envelope
+  (industry#1608). Obeya's server passes one on to the person's own pages
+  under its name, its data the envelope as it came, when the name is one
+  of the kit's and the envelope is one line of a JSON object, and passes
+  over anything else. The page hands it to the kit's `raise`; one the kit
+  refuses, or one named other than its envelope's event, is dropped,
+  never guessed or rewritten, and only counted, with nothing shown.
+  O8.15's rename to the kit's names applies only to factory events.
+  Nothing a person sees changes. tehas's ruling in #2878, relayed by the
+  trio, 2026-11-23; the prototype has no live stream.
+
 ## Open, for the owner
 
 Found while building; each needs the owner's word. The handover gives a
