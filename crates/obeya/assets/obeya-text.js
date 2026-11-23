@@ -55,13 +55,26 @@ export const closedStages = (list) => list.map((x) => ({ key: x.key, name: x.nam
 export const DOWN = "Cannot read the factory now.";
 
 /** @param {string} stage */
-export const stageName = (stage) => (STAGES.find(([k]) => k === stage) || ["", stage])[1];
+export const stageName = (stage) => (stage === "other" ? "Other" : (STAGES.find(([k]) => k === stage) || ["", stage])[1]);
 
-/** How a ticket stands, in a few words. @param {{ stage: string, kind?: string }} t */
+/**
+ * A stage Obeya does not know (D28): a plugin's phase, which industry sends
+ * as a state word of its own. The word as it came, when it is a short word
+ * (decide::other_stage's rule), else null: that is unreadable.
+ * @param {{ stage: string | null, kind?: string }} t
+ */
+export const otherWord = (t) => (!t.stage && typeof t.kind === "string" && /^[\p{L}\p{N}][\p{L}\p{N} _:.-]{0,39}$/u.test(t.kind) ? t.kind : null);
+/** The group a ticket is listed in: its stage, or "other" for one Obeya has no stage for. @param {{ stage: string | null }} t */
+export const stageKey = (t) => (STAGES.some(([k]) => k === t.stage) ? /** @type {string} */ (t.stage) : "other");
+/** A ticket's stage as a list names it: an unknown one by its word. @param {{ stage: string | null, kind?: string }} t */
+export const stageNameOf = (t) => (stageKey(t) !== "other" ? stageName(stageKey(t)) : otherWord(t) || "Unreadable");
+
+/** How a ticket stands, in a few words. @param {{ stage: string | null, kind?: string }} t */
 export function words(t) {
   if (t.kind === "not_ready") return "waiting for your go-ahead";
   if (t.kind === "question") return "waiting on you";
-  return WORDS[t.stage] || "open";
+  const w = otherWord(t);
+  return (t.stage && WORDS[t.stage]) || (w ? "at " + w : "open");
 }
 
 /** Milliseconds from a time in seconds or milliseconds. @param {number} at */

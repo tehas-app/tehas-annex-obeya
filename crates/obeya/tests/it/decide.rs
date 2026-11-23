@@ -33,7 +33,10 @@ fn stages_follow_industry_kinds() {
     assert!(!decide::own_frozen("in_review"));
     assert_eq!(decide::stage_name("running"), "Production");
     assert_eq!(decide::stage_name("question"), "Waits on you");
-    assert_eq!(decide::stage_name("bogus"), "Unreadable");
+    // A word Obeya does not know is its own name (D28); what is not a word
+    // is unreadable.
+    assert_eq!(decide::stage_name("bogus"), "bogus");
+    assert_eq!(decide::stage_name("bo<gus>"), "Unreadable");
 }
 
 #[test]

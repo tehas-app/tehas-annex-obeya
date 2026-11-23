@@ -11,7 +11,7 @@ import { action } from "./kit/vendor/solid.js";
 import { button, css, el } from "./obeya-kit.js";
 import { again, peek, presses, releases, said, shown, tickets, view } from "./obeya-data.render.js";
 import { usePage } from "./obeya-page.state.js";
-import { CLOSE_AS, chatTitle, minor, ordinal, planOf, planSaid, stageName } from "./obeya-text.js";
+import { CLOSE_AS, chatTitle, minor, ordinal, planOf, planSaid, stageNameOf } from "./obeya-text.js";
 import { render as markdown } from "./obeya-markdown.js";
 import { note } from "./obeya-change.js";
 
@@ -101,7 +101,7 @@ const page = () => usePage();
 export function told(P, n, was, now, from) {
   const keys = from === "releases" ? ["releases"] : ["t:" + n, "releases"], who = { here: recent(P.here, keys), there: recent(P.there, keys) };
   /** @param {any} t */
-  const row = (t) => ({ stage: stageName(t.stage), release: t.release || null, hold: !!t.hold });
+  const row = (t) => ({ stage: stageNameOf(t), release: t.release || null, hold: !!t.hold });
   /** @param {any} v */
   const acts = (v) => ({ acts: ((v.millwright && v.millwright.acts) || []).length });
   const text = from === "releases" ? note({ releases: true, ...who }) : was && now ? note({ n, ...(from === "row" ? { was: row(was), now: row(now) } : { was: acts(was), now: acts(now) }), ...who }) : null;

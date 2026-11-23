@@ -22,7 +22,8 @@ export const name = "built";
  * releases; with "presses-unread", of a board answer that leaves the
  * release presses out (D24); with "rolling", of a factory whose releases roll on their own,
  * and with "rolled", one whose patch was prepared on its own; with
- * "plugin", of a factory whose plugin shapes the chat; with "blueprint",
+ * "plugin", of a factory whose plugin shapes the chat and adds the phase
+ * #457 is in (D28); with "blueprint",
  * of #443's drafted blueprint whose question waits, and with
  * "blueprint-stale", the same with a reply not acted on for long (D16);
  * with "debug", of an installation with the debug output on, and with

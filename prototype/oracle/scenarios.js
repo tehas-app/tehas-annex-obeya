@@ -23,7 +23,8 @@
 //                       "rolled", one whose patch was prepared on its own
 //                       a while ago, once #440 moved on to 0.9; with
 //                       "plugin", of a factory whose plugin "Spec
-//                       interview" shapes every turn; with "blueprint", of
+//                       interview" shapes every turn and adds a phase,
+//                       spec-review, that #457 is in (D28); with "blueprint", of
 //                       #443's drafted blueprint whose question waits, and
 //                       with "blueprint-stale", the same with a reply to the
 //                       planner sent long ago and not acted on yet (D16);
@@ -1911,6 +1912,39 @@ scenario("a draft a plugin shaped is filed from its card, where its whole text s
   const foot = await p.until(() => { const f = p.d.querySelector("#obeya-sheet .obeya-sheet-foot"); return f && /draft/.test(f.textContent) ? f : null; });
   check("its ticket view says it is filed from its card", !!foot && foot.textContent.includes("Not filed yet. Only @alice sees this draft. Shaped with Spec interview, so it is filed from its card in the chat."));
   check("and offers no File press there", !!foot && !foot.querySelector(".obeya-primary") && !!p.byText("#obeya-sheet .obeya-btn", "Change it in the chat"));
+});
+
+// ---- A stage Obeya does not know (D28) ----
+// A plugin may add phases to a ticket's flow, and industry sends each as a
+// state word of its own. The ticket is kept and shown, under Other, and its
+// stage is named by that word as it came.
+
+/** The Tasks menu's columns, once they are drawn: each one's name and its rows' text. */
+async function taskCols(p) {
+  p.d.getElementById("obeya-tasks-btn").click();
+  return p.until(() => {
+    const cs = p.all("#obeya-mega .obeya-mega-col").filter((c) => c.querySelector(".obeya-col-head b"));
+    return cs.length >= 7 ? cs.map((c) => ({ c, name: c.querySelector(".obeya-col-head b").textContent, rows: [...c.querySelectorAll(".obeya-mega-row")].map((r) => r.textContent) })) : null;
+  });
+}
+
+scenario("a ticket in a stage Obeya does not know is kept and shown under Other", async (p, check) => {
+  await p.goto("/");
+  const plain = await taskCols(p);
+  check("with no such ticket, Tasks has no Other", !!plain && plain.length === 7 && !plain.some((x) => x.name === "Other"));
+  await p.goto("/", "plugin");
+  const cs = await taskCols(p);
+  const other = cs && cs.find((x) => x.name === "Other");
+  check("a plugin's phase shows under Other, last", !!other && cs.length === 8 && cs[7] === other && other.c.classList.contains("obeya-s-other"));
+  check("#457 is listed there, with its stage's word as it came", !!other && other.rows.length === 1 && other.rows[0].includes("#457") && other.rows[0].includes("Faster first load of the console") && other.rows[0].includes("spec-review"));
+  await p.press("#obeya-mega .obeya-btn", "View all tasks");
+  const row = await p.until(() => p.d.getElementById("obeya-list").open && p.all("#obeya-list-body tbody tr").find((r) => (r.cells[0]?.textContent || "").trim() === "#457"));
+  check("All tasks lists it, its stage named by the word", !!row && row.cells[2].textContent.trim() === "spec-review");
+  p.d.getElementById("obeya-list-close").click();
+  await p.until(() => !p.d.getElementById("obeya-list").open);
+  await openBoard(p);
+  const card = await p.until(() => cardOf(p, 457));
+  check("its card stays on the board, saying where it stands", !!card && card.querySelector(".obeya-bc-state")?.textContent === "at spec-review");
 });
 
 // ---- A blueprint's question (D16, D26) ----

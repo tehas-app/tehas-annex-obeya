@@ -15,6 +15,7 @@ mod gateway_port;
 mod gateway_samples;
 mod industry_samples;
 mod memory;
+mod other_stage;
 mod plain;
 mod privacy;
 mod related;

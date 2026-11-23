@@ -1,6 +1,6 @@
 // The list's model: what a "View all" lists, sorted and filtered as its
 // address says. Times sort by age, so ascending is the newest first. Pure.
-import { STAGES, ago, chatKind, chatState, chatTitle, stageName, words } from "./obeya-text.js";
+import { STAGES, ago, chatKind, chatState, chatTitle, stageKey, stageName, stageNameOf, words } from "./obeya-text.js";
 import { ticketOf } from "./obeya-store.js";
 import { mark, releaseTitle } from "./obeya-search.model.js";
 import { listed, needs } from "./obeya-side.model.js";
@@ -9,7 +9,7 @@ import { order } from "./obeya-route.js";
 /** @typedef {{ key: string, label: string, cls?: string, dir?: string }} Col */
 /** @typedef {{ cells: Record<string, any>, sort: Record<string, string | number>, text: string, current?: boolean, open: any }} Row */
 
-const ORDER = Object.fromEntries(STAGES.map(([k], i) => [k, i]));
+const ORDER = Object.fromEntries(STAGES.concat([["other"]]).map(([k], i) => [k, i]));
 const RELS = ["current", "next", "backlog"];
 /** @type {Col[]} */
 const TICKET_COLS = [{ key: "n", label: "#", cls: "obeya-num" }, { key: "title", label: "Ticket" }, { key: "stage", label: "Stage" }, { key: "epic", label: "Epic" }, { key: "rel", label: "Release" }];
@@ -17,10 +17,10 @@ const TICKET_COLS = [{ key: "n", label: "#", cls: "obeya-num" }, { key: "title",
 /** @param {import("./obeya-store.js").State} s @param {import("./obeya-store.js").Ticket[]} ts @param {(t: any) => any} [extra] @returns {Row[]} */
 function ticketRows(s, ts, extra) {
   return ts.map((t) => {
-    const ep = t.epic ? ticketOf(s, t.epic) : null, rel = releaseTitle(s, t.release), name = stageName(t.stage);
+    const ep = t.epic ? ticketOf(s, t.epic) : null, rel = releaseTitle(s, t.release), name = stageNameOf(t);
     return { text: [t.n, t.title, name, ep ? ep.title : "", rel].join(" "), current: s.cur.n === t.n, open: { n: t.n },
-      cells: { n: "#" + t.n, title: t.title, stage: { tag: name, cls: "obeya-s-" + t.stage }, epic: ep ? ep.title : "On its own", rel, ...(extra ? extra(t).cells : {}) },
-      sort: { n: t.n, title: t.title, stage: ORDER[t.stage], epic: ep ? ep.title : "~", rel: RELS.indexOf(t.release || "") + 1 || 9, ...(extra ? extra(t).sort : {}) } };
+      cells: { n: "#" + t.n, title: t.title, stage: { tag: name, cls: "obeya-s-" + stageKey(t) }, epic: ep ? ep.title : "On its own", rel, ...(extra ? extra(t).cells : {}) },
+      sort: { n: t.n, title: t.title, stage: ORDER[stageKey(t)], epic: ep ? ep.title : "~", rel: RELS.indexOf(t.release || "") + 1 || 9, ...(extra ? extra(t).sort : {}) } };
   });
 }
 
@@ -68,7 +68,7 @@ export function spec(s, now) {
     const one = l.release !== "all" ? l.release : null, here = ts.filter((t) => (one ? t.release === one : RELS.includes(t.release || "")));
     return { title: one ? releaseTitle(s, one) : "Tickets by release", sub: here.length + " tickets" + (one ? "" : ", in release order"), ready: !!s.tickets && !!s.releases, cols: TICKET_COLS, rows: ticketRows(s, here) };
   }
-  const st = l.kind === "stage" ? l.stage : null, here = st ? ts.filter((t) => t.stage === st) : ts;
+  const st = l.kind === "stage" ? l.stage : null, here = st ? ts.filter((t) => stageKey(t) === st) : ts;
   return { title: st ? stageName(st) : "All tasks", sub: here.length + (st ? " tickets" : " tickets, by stage"), ready: !!s.tickets,
     cols: TICKET_COLS.concat([{ key: "words", label: "Status" }]), rows: ticketRows(s, here, (t) => ({ cells: { words: words(t) }, sort: { words: words(t) } })) };
 }
