@@ -31,10 +31,21 @@
   .obeya-log-pv { flex: none; padding: 12px 22px 18px; border-top: var(--edge) solid var(--rule) }
   .obeya-log-pv-head { display: flex; align-items: center; gap: 12px; margin-bottom: 10px }
   .obeya-log-pv-head h3 { margin: 0; font-size: var(--type-small); font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; color: var(--text-faint) }
-  .obeya-log-pv-head .obeya-gh { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 500; color: var(--text-cool); text-decoration: none }
-  .obeya-log-pv-head .obeya-gh svg { width: 14px; height: 14px }
-  .obeya-log-pv-big { padding: 3px 10px; border: var(--frame); border-radius: 99px; background: var(--surface); font: inherit; font-size: 12px; font-weight: 600; color: var(--text-cool); cursor: pointer }
+  .obeya-log-pv-big { margin-left: auto; padding: 3px 10px; border: var(--frame); border-radius: 99px; background: var(--surface); font: inherit; font-size: 12px; font-weight: 600; color: var(--text-cool); cursor: pointer }
   .obeya-log-pv .obeya-log-pv-stage { margin: 0; aspect-ratio: 1440 / 900; flex: none }
+  .obeya-log-pv-wrap { position: relative; margin: 4px }
+  .obeya-log-pv-stage .obeya-pv-frame { pointer-events: none }
+  .obeya-log-pv-over { position: absolute; inset: 0; padding: 0; border: 0; border-radius: 14px; background: none; cursor: zoom-in }
+  .obeya-log-pv-over:focus-visible { outline: 3px solid var(--good); outline-offset: 1px }
+  .obeya-log-pv-fold { display: inline-flex; align-items: center; gap: 8px; padding: 0; border: 0; background: none; font: inherit; letter-spacing: inherit; text-transform: inherit; color: inherit; cursor: pointer }
+  .obeya-log-pv-fold::after { content: ""; width: 6px; height: 6px; margin-top: 3px; border: solid currentColor; border-width: 2px 2px 0 0; transform: rotate(-45deg); transition: transform 0.2s ease }
+  .obeya-folded .obeya-log-pv-fold::after { margin-top: -3px; transform: rotate(135deg) }
+  .obeya-log-pv-body { display: grid; grid-template-rows: 1fr; transition: grid-template-rows 0.2s ease }
+  .obeya-log-pv-body > div { min-height: 0; overflow: hidden }
+  .obeya-folded .obeya-log-pv-body { grid-template-rows: 0fr }
+  .obeya-folded .obeya-log-pv-head { margin-bottom: 0 }
+  @media (prefers-reduced-motion: reduce) { .obeya-log-pv-body, .obeya-log-pv-fold::after { transition: none } }
+  .obeya-log-pv-url { margin: 10px 4px 0; font-size: 12px; color: var(--text-faint); overflow-wrap: anywhere; user-select: text }
   .obeya-log-body { flex: 1; min-height: 0; overflow: auto; padding: 16px 22px 22px; container-type: size }
   .obeya-log-text.obeya-held { max-height: 50cqh; overflow: hidden; -webkit-mask-image: linear-gradient(#000 calc(100% - 64px), transparent); mask-image: linear-gradient(#000 calc(100% - 64px), transparent) }
   .obeya-log-more { display: block; margin: 8px 0 0; padding: 6px 12px; border: var(--frame); border-radius: 99px; background: var(--surface); font-size: 12px; font-weight: 600; color: var(--text-cool); cursor: pointer }
