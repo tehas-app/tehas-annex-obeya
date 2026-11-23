@@ -365,12 +365,14 @@
 # obeya-types.d.ts, which is never served, and named with @import, so the
 # first view, the total and the board are lowered to what they measure;
 # dock, mega and the top bar too, which read the releases with `?.`.
+# The board's guards (O8.13a2) share one string-or-null check, so the
+# total, the board and its island are lowered to what they measure.
 library solid 123689
 page obeya 217526 59699
-total obeya 411539 111409
+total obeya 411476 111409
 lazy account 4507
 lazy acts 40495
-lazy board 46407
+lazy board 46344
 lazy columns 8828
 lazy commands 5058
 lazy debug 9196
@@ -389,7 +391,7 @@ lazy signin 5301
 lazy ticket 25069
 lazy tour 17835
 island account 2963
-island board 34703
+island board 34640
 island chat 34028
 island commands 3465
 island composer 10537
