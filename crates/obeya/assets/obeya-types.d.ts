@@ -209,7 +209,9 @@ export type Person = Omit<State, "busy" | "tickets" | "readable" | "releases" | 
 // What the feeds of /tickets and /releases hold (obeya-data.render.js, typed
 // once where each feed is made), as obeya-answers.js reads the statuses: a
 // body that cannot be read now is `down` with the server's sentence, and
-// the releases of a factory that plans none are `none`, its sentence.
+// the releases of a factory that plans none are `none`, its sentence, and
+// releases not read yet are industry's 2xx `error` alone
+// (tests/industry-samples/releases.unread.json).
 export type Body = { error?: unknown; planned?: unknown } | null;
 // What a route of the page API answered (obeya-routes.js, call).
 export type Reply = { status: number; body: unknown };
@@ -218,7 +220,8 @@ export type Refused = { data?: Body } | null;
 type Unreadable = { down: true; error: string; tickets?: undefined; slots?: undefined; basis?: undefined; none?: undefined };
 export type TicketsFed = { tickets?: Ticket[]; generatedAt?: string | null; down?: undefined; error?: undefined } | Unreadable;
 export type ReleasesFed = (Releases & { down?: undefined; none?: undefined; error?: undefined })
-  | { slots?: undefined; basis?: undefined; none: string; down?: undefined; error?: undefined } | Unreadable;
+  | { slots?: undefined; basis?: undefined; none: string; down?: undefined; error?: undefined }
+  | { error: string; slots?: undefined; basis?: undefined; none?: undefined; down?: undefined } | Unreadable;
 export type Fed<D> = Omit<Feed, "data" | "put"> & { readonly data: () => D | undefined; readonly put: (value: D) => void };
 export type TicketsFeed = Fed<TicketsFed>;
 export type ReleasesFeed = Fed<ReleasesFed>;
