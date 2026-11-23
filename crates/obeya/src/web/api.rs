@@ -305,19 +305,19 @@ async fn factory(
         (&Method::POST, ["chats", cid, "pin"]) => pin(app, who, f, cid, body),
         (&Method::POST, ["chats", cid, "read"]) => read(app, who, f, cid),
         (&Method::POST, ["chats", cid, "files"]) => upload(app, who, f, cid, body),
-        (&Method::GET, ["t", n]) => match decide::ticket_number(n) {
+        (&Method::GET, ["t", n]) => match decide::refs::ticket_number(n) {
             Some(n) => ticket_chat(app, who, f, n).await,
             None => super::not_found(),
         },
-        (&Method::GET, ["t", n, "view"]) => match decide::ticket_number(n) {
+        (&Method::GET, ["t", n, "view"]) => match decide::refs::ticket_number(n) {
             Some(n) => view(app, who, f, n).await,
             None => super::not_found(),
         },
-        (&Method::GET, ["t", n, "session"]) => match decide::ticket_number(n) {
+        (&Method::GET, ["t", n, "session"]) => match decide::refs::ticket_number(n) {
             Some(n) => session_log(app, who, f, n, q).await,
             None => super::not_found(),
         },
-        (&Method::POST, ["t", n, "act"]) => match decide::ticket_number(n) {
+        (&Method::POST, ["t", n, "act"]) => match decide::refs::ticket_number(n) {
             // Closing has its own checks, and only the page's dialog sends it.
             Some(n) if body["kind"] == "close" => match chat::close(app, who, f, n, body).await {
                 Ok((said, view)) => ok(&json!({"said": said, "view": view})),
@@ -331,17 +331,19 @@ async fn factory(
         },
         // The debug output and its filing (D17): with the setting off they
         // are not here at all.
-        (&Method::GET, ["t", n, "debug"]) if app.experimental() => match decide::ticket_number(n) {
-            Some(n) => debug_output(app, who, f, n).await,
-            None => super::not_found(),
-        },
+        (&Method::GET, ["t", n, "debug"]) if app.experimental() => {
+            match decide::refs::ticket_number(n) {
+                Some(n) => debug_output(app, who, f, n).await,
+                None => super::not_found(),
+            }
+        }
         (&Method::POST, ["t", n, "report"]) if app.experimental() => {
-            match decide::ticket_number(n) {
+            match decide::refs::ticket_number(n) {
                 Some(_) => report(app, who, f, body).await,
                 None => super::not_found(),
             }
         }
-        (&Method::POST, ["t", n, "comment"]) => match decide::ticket_number(n) {
+        (&Method::POST, ["t", n, "comment"]) => match decide::refs::ticket_number(n) {
             Some(n) => comment(app, who, f, n, body).await,
             None => super::not_found(),
         },
@@ -410,7 +412,7 @@ fn on<'a>(who: &'a Who, f: &'a str) -> On<'a> {
 }
 
 fn commands(app: &App, login: &str, f: &str) -> Vec<Value> {
-    let mut out: Vec<Value> = decide::BUILTIN
+    let mut out: Vec<Value> = decide::commands::BUILTIN
         .iter()
         .map(|(n, t)| {
             Command {
@@ -475,7 +477,7 @@ fn fresh_cid(p: &crate::store::Person) -> Result<String, String> {
     for _ in 0..16 {
         let bytes = crate::random::<36>()?;
         let mut it = bytes.into_iter();
-        let cid = decide::chat_id(|| {
+        let cid = decide::refs::chat_id(|| {
             let b: [u8; 4] = [
                 it.next().unwrap_or(0),
                 it.next().unwrap_or(0),
@@ -517,14 +519,14 @@ pub(crate) fn make_chat_as(
     title: Option<String>,
 ) -> Result<Chat, String> {
     let p = app.stores.person(login)?;
-    if !decide::is_chat_id(cid) || p.has_cid(cid)? {
+    if !decide::refs::is_chat_id(cid) || p.has_cid(cid)? {
         return Err("that chat id cannot be used".to_owned());
     }
     let cid = cid.to_owned();
     let chats = p.chats(f)?;
     let used: Vec<&str> = chats.iter().map(|c| c.helper.as_str()).collect();
     let c = Chat {
-        helper: decide::helper_name(&cid, &used).to_owned(),
+        helper: decide::naming::helper_name(&cid, &used).to_owned(),
         cid,
         factory: f.to_owned(),
         title,
@@ -578,7 +580,7 @@ fn chat_json(app: &App, login: &str, c: &Chat) -> Value {
 
 /// The person's chat `cid` here, or None: another person's is never found.
 fn own(app: &App, who: &Who, f: &str, cid: &str) -> Option<(Arc<crate::store::Person>, Chat)> {
-    if !decide::is_chat_id(cid) {
+    if !decide::refs::is_chat_id(cid) {
         return None;
     }
     let p = app.stores.person(&who.login).ok()?;
@@ -735,7 +737,7 @@ async fn say(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Value) -> R {
         && !text.starts_with('/')
         && text != chat::START
     {
-        let _ = p.set_title(cid, &decide::title_from(&text));
+        let _ = p.set_title(cid, &decide::naming::title_from(&text));
     } else if c.kind == ChatKind::Wizard && c.title.is_none() && text == chat::START {
         let _ = p.set_title(cid, "New ticket");
     }
@@ -1423,7 +1425,7 @@ fn search(app: &Arc<App>, who: &Who, f: &str, q: Option<&str>) -> R {
         return ok(&json!({"tickets": [], "messages": []}));
     }
     let tickets = app.tickets_of(f);
-    let hits: Vec<Value> = decide::search_tickets(words, &tickets)
+    let hits: Vec<Value> = decide::search::search_tickets(words, &tickets)
         .into_iter()
         .take(SEARCH_MAX)
         .filter_map(|h| {
@@ -1459,7 +1461,7 @@ fn add_command(app: &Arc<App>, who: &Who, f: &str, body: &Value) -> R {
     let name = body["name"].as_str().unwrap_or("").trim();
     let text = body["text"].as_str().unwrap_or("").trim();
     let shared = body["shared"].as_bool().unwrap_or(false);
-    if !decide::is_command_name(name) {
+    if !decide::commands::is_command_name(name) {
         return error(
             StatusCode::CONFLICT,
             "Use lowercase letters, digits and dashes, and a name not built in.",

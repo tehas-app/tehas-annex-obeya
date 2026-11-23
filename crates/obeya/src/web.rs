@@ -603,10 +603,10 @@ impl App {
             }
             (&Method::GET, ["f", f, ""]) => self.page(f, true, &headers).await,
             (&Method::GET, ["f", f, "c", cid]) => {
-                self.page(f, decide::is_chat_id(cid), &headers).await
+                self.page(f, decide::refs::is_chat_id(cid), &headers).await
             }
             (&Method::GET, ["f", f, "t", n]) => {
-                self.page(f, decide::ticket_number(n).is_some(), &headers)
+                self.page(f, decide::refs::ticket_number(n).is_some(), &headers)
                     .await
             }
             (&Method::GET, ["assets", rest @ ..]) => return asset(&rest.join("/"), &headers),
