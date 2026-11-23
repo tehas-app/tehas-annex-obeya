@@ -1598,6 +1598,31 @@ found, the dialog says the ticket is not open here.
   unknown kind, with blocks, is drawn as its text" shows it. The owner's
   requirement for 1.0, relayed by the trio, 2026-11-23.
 
+- D32. A plugin's phase is named by its label without tehas's prefix, and
+  the ticket in it is frozen as its own work under way. Industry sends a
+  ticket in a plugin's phase as `state.kind` "phase" with its label in
+  `state.phase`, `tehas:p-<name>`, on the ticket list's rows and on the
+  ticket's answer (industry#1641). Obeya reads `state.phase` as an
+  optional field. When the kind is "phase" and the label is `tehas:p-`
+  followed by a short word (D28's rule), the stage is that word, the
+  prefix dropped ("audit-review" for `tehas:p-audit-review`), under Other
+  as D28 shows it, and the ticket is frozen as when it is built: a
+  plugin's phase is the factory working on it. A phase with no readable
+  label is the stage "phase", not frozen, never guessed, and the `says`
+  sentence is never parsed for one. Industry's own pages show the full
+  label; Obeya keeps the code name out of what a person reads, so the
+  prefix is also dropped from industry's sentences and the progress
+  line's facts. A state word of its own (D28) is still named as it came.
+  For a caller of `industry::read::ticket`, `ViewState::stage_name` and
+  `ViewState::own_frozen` say the same. The prototype's `?sample=plugin`
+  and the fixture's `{"skills": "plugin"}` put #457 in
+  `tehas:p-audit-review`, and the scenario "a ticket in a stage Obeya does
+  not know is kept and shown under Other" shows it named and frozen. This
+  amends D28's sample word. The owner's call, relayed by the trio,
+  2026-11-23; tehas-e2e expects "audit-review"; the prototype and the
+  built Obeya show it the same.
+
+
 ## Open, for the owner
 
 Found while building; each needs the owner's word. The handover gives a

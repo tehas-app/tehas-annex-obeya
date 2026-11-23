@@ -57,13 +57,21 @@ export const DOWN = "Cannot read the factory now.";
 /** @param {string} stage */
 export const stageName = (stage) => (stage === "other" ? "Other" : (STAGES.find(([k]) => k === stage) || ["", stage])[1]);
 
+/** @param {string} w */
+const isWord = (w) => /^[\p{L}\p{N}][\p{L}\p{N} _:.-]{0,39}$/u.test(w);
 /**
- * A stage Obeya does not know (D28): a plugin's phase, which industry sends
- * as a state word of its own. The word as it came, when it is a short word
- * (decide::other_stage's rule), else null: that is unreadable.
+ * A plugin's phase's name (D32): its label without tehas's prefix, when that
+ * is a short word, else null. A ticket in one is frozen, as built.
+ * @param {string | undefined} kind
+ */
+export const phaseName = (kind) => (kind && kind.startsWith("tehas:p-") && isWord(kind.slice(8)) ? kind.slice(8) : null);
+/**
+ * A stage Obeya does not know (D28): a plugin's phase by its name, or a
+ * state word as it came, when it is a short word (decide::other_stage's
+ * rule), else null: that is unreadable.
  * @param {{ stage: string | null, kind?: string }} t
  */
-export const otherWord = (t) => (!t.stage && typeof t.kind === "string" && /^[\p{L}\p{N}][\p{L}\p{N} _:.-]{0,39}$/u.test(t.kind) ? t.kind : null);
+export const otherWord = (t) => (t.stage || typeof t.kind !== "string" ? null : phaseName(t.kind) || (isWord(t.kind) ? t.kind : null));
 /** The group a ticket is listed in: its stage, or "other" for one Obeya has no stage for. @param {{ stage: string | null }} t */
 export const stageKey = (t) => (STAGES.some(([k]) => k === t.stage) ? /** @type {string} */ (t.stage) : "other");
 /** A ticket's stage as a list names it: an unknown one by its word. @param {{ stage: string | null, kind?: string }} t */

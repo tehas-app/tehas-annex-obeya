@@ -344,12 +344,17 @@
 # and the logbook's duplicate link ask it. The first view grows by 322
 # bytes of script and the total by 371; the logbook's part and island by
 # 49 each. Nothing a person sees changes.
+# Raised again, for the owner to confirm, for a plugin's phase by its name
+# (D32): a ticket in tehas:p-audit-review is listed under Other as
+# "audit-review", the label's prefix dropped where obeya-text.js names the
+# stage, and its card on the board is frozen, as built. The first view by
+# 368 bytes of script, the total by 402, the board by 34.
 library solid 123689
-page obeya 216469 59699
-total obeya 410971 111409
+page obeya 216837 59699
+total obeya 411373 111409
 lazy account 4470
 lazy acts 41006
-lazy board 46418
+lazy board 46452
 lazy columns 8828
 lazy commands 5058
 lazy debug 9196
