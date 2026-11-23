@@ -906,9 +906,10 @@ found, the dialog says the ticket is not open here.
     Due: "Done. The version bump is prepared on the next pass." Prepared:
     "Prepared on its own 12 min ago. Approve it to release.", by the page's
     clock from `at`, without the time when `at` does not read.
-  - A factory that does not roll says nothing of it, nor does an industry
-    before the roll. Industry's why when roll is off names a setting, not
-    something the person can act on here, so it is not shown either.
+  - A factory that does not roll says nothing of it. An offer without its
+    roll does not read (D33). Industry's why when roll is off names a
+    setting, not something the person can act on here, so it is not shown
+    either.
   - The Approve dialog of a bump prepared on its own says so once, under the
     version: "The version bump was prepared on its own 12 min ago, once
     the release was done."
@@ -941,9 +942,9 @@ found, the dialog says the ticket is not open here.
   person (`GET /obeya/f/<f>/skills`), sending nothing more than every call
   sends. The answer is used only when it holds together: API 1, for
   Obeya's chat, each skill granted for it, its sha256 its text's, and no
-  control character but a newline. Otherwise, and on a 503 or a slow
-  answer, there are none, in one log line, and the turn runs; an industry
-  without the route (404) has none, quietly. They go into the helper's instructions after
+  control character but a newline. Otherwise, and on any refusal (a 404
+  among them, D33) or a slow answer, there are none, in one log line, and
+  the turn runs. They go into the helper's instructions after
   Obeya's own rules, which come first, and before the chat's data: one
   section per plugin, headed with its label, its name and its pin, at most
   8192 bytes of skill text, the first skill that does not fit leaving the
@@ -987,7 +988,8 @@ found, the dialog says the ticket is not open here.
   ...}`). It lists the press last among a ticket's actions as `{"kind":
   "close", "text": "Close", "enabled", "why", "reasons": [...]}`, and
   answers 200 with the ticket's view and its sentence beside it as
-  `said`, or 409 with its refusal. As the person it posts one comment:
+  `said`, or 409 with its refusal. An answer without `said` does not read
+  (D33). As the person it posts one comment:
   "Duplicate of #m." first for a duplicate, then the note, then "<login>
   closed this as completed." ("as not planned", "as a duplicate of #m").
   The fixture plays it the same way.
@@ -1623,6 +1625,52 @@ found, the dialog says the ticket is not open here.
   built Obeya show it the same.
 
 
+- D33. Obeya reads only industry 2.0's answers, so a field industry 2.0
+  always sends is required, and an answer without it does not read, as
+  any answer that does not read (AGENTS rule 4); it is never taken for an
+  older industry's. A ticket row's `pulls` and `preview`, a release
+  offer's `roll`, a ticket view's `pending` and a console piece's `size`
+  are each always there, null where there is none, and one left out makes
+  the list, the board's presses, the view or the piece unreadable. One
+  that is there and does not read is read as before: a preview, a roll or
+  a pending as none, a size as the piece's `next`. A close's answer
+  carries industry's sentence as `said`, which is text: the view alone is
+  unreadable, and Obeya's own "#n is closed as ..." no longer stands in
+  for it. A plan applied and a move say industry's `said`, which their
+  answers require, with no sentence of the page's in its place. The
+  plugin skills' 404 is a refusal like any other ("Obeya is not on for
+  that factory"), not a factory without skills: the turn runs without
+  them, with the one log line any refusal leaves (D14). What a factory
+  without a feature sends is unchanged: a factory that does not roll
+  sends a roll that is off, and one kept by labels alone no close (D25).
+  The fixture and the samples already send every such field, so no page
+  reads differently. The owner's call on no backwards compatibility,
+  2026-11-22 (D23); nothing a person sees changes, so the prototype and
+  its scenarios stay as they are.
+
+- D34. An answer by a plugin is read and drawn by its text, never as the
+  person's own act, and the question stays open to the person. In tehas
+  2.1 a plugin may answer a question: the factory's bot posts it, and the
+  answer record carries `how` "plugin", `by` the bot's login and a new
+  optional `plugin` (its name and commit). It reaches Obeya through
+  industry's `/obeya/*` answers as a logbook entry and a chat item of the
+  ticket's view (industry#1645). Obeya types no `how`: a logbook entry is
+  read for its `who`, `kind` and `text`, a chat item is passed on as it
+  came, and fields or kinds it does not know (`how`, `by`, `plugin`, and
+  `blocks` per D31) are passed over, never refused, dropped or shown as
+  unreadable. Such an answer is drawn by its `text`, as a comment by `by`,
+  the bot's login, in the logbook. It is never shown as the person's: no
+  "you", no own styling, no "Sent" on the person's presses, which come
+  only from industry's pending press and Obeya's own notes. The
+  question's presses stay open, so the person can answer again. "Answered
+  by <plugin>" is not drawn; that is 1.1. The contract is under "An
+  answer by a plugin" in `docs/architecture.md`. The fixture's and the
+  prototype's `?sample=plugin` add such an answer to #418's logbook, and
+  the scenario "an answer by a plugin is drawn by its text, and the
+  question stays open to the person" shows it. The owner's decision,
+  relayed by the trio, 2026-11-23; the prototype and the built Obeya show
+  it the same.
+
 ## Open, for the owner
 
 Found while building; each needs the owner's word. The handover gives a
@@ -1656,8 +1704,8 @@ recommendation for each.
   closing, with the state reason, and the duplicate's target, and a
   reopening as `{"kind": "reopened", "who", "at"}`, so a ticket reopened
   is not shown closed). Industry answers a close with the view and
-  `said` beside it (tehas-industry#1521); Obeya reads a bare view too, and
-  then says its own sentence.
+  `said` beside it (tehas-industry#1521); a bare view does not read
+  (D33).
 - **For the owner, D6.** Whether very long estimates say days past 48
   hours (recommended: hours always, for now); whether a change may be
   offered on a ticket already in review (industry allows it; recommended:

@@ -554,6 +554,20 @@ test("logbook: the filed ticket's issue, who opened it, its text and its comment
   assert.equal(logbook(at(tc, { view: { ...view, logbook: [] } }), {}, NOW).by, "bea");
 });
 
+test("logbook: an answer by a plugin (D34) is the factory's bot's comment, drawn by its text", () => {
+  const tc = C("t4", "Decide what a limit counts", "ticket", 418);
+  const BOT = "tehas-acme[bot]", plugin = { name: "audit", commit: "0123456" };
+  const view = { issue: 418, title: "Decide", url: "https://t.test/issues/418", text: "", stage: "stop", logbook: [
+    { id: "opened", at: (NOW - 5 * H) / 1000, who: "bea", kind: "opened", text: "x" },
+    { id: "a", at: (NOW - 2 * H) / 1000, who: BOT, kind: "answer", how: "plugin", by: BOT, plugin, text: "Per **account**." },
+    { id: "b", at: (NOW - H) / 1000, who: BOT, kind: "widget", text: "The audit's summary.", blocks: [{ type: "table", rows: [["a"]] }] }] };
+  const s = state({ cur: { cid: tc.cid, n: 418, chat: tc, lines: [], missing: false, loading: false, found: null }, view });
+  const m = logbook(s, {}, NOW);
+  assert.deepEqual(m.comments, [{ who: BOT, bot: true, at: "2 h ago", html: "<p>Per <strong>account</strong>.</p>" },
+    { who: BOT, bot: true, at: "1 h ago", html: "<p>The audit's summary.</p>" }]);
+  assert.ok(m.comments.every((c) => c.who !== s.login), "never the person's own");
+});
+
 test("closing (D15): offered only as industry lists it, last, and the logbook says how", () => {
   const ALL = ["completed", "not_planned", "duplicate"];
   assert.deepEqual(closeReasons({ kind: "close", reasons: ALL }), ALL);
@@ -690,7 +704,7 @@ test("the release roll: one quiet line under a press of a factory that rolls, no
   }
   assert.equal(soundRoll({ ...roll("due"), auto: undefined }), false);
   assert.equal(pressOf({ minor: prepared, patch: prepared }, "patch", false, now).approve.auto, null, "a person's bump says nothing of it");
-  // A factory that does not roll, an industry before the roll, and a roll that does not read: nothing.
+  // A factory that does not roll, a roll left out because it did not read, and a roll that does not read: nothing.
   for (const o of [offer({ roll: roll("off", "A person prepares each release: rolling forward is off.", null, "off") }), offer(), offer({ roll: "prepare" }),
     offer({ roll: roll("due", null, null, "release") }), offer({ roll: roll("ready") }), offer({ roll: roll("prepared", null, null, "off") }), offer({ roll: roll("waiting") }),
     offer({ roll: { ...roll("due"), at: 5 } }), offer({ roll: roll("prepared") }), { ...prepared, roll: roll("due") }]) {

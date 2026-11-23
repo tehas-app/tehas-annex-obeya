@@ -119,7 +119,12 @@ async fn skills_that_cannot_be_read_leave_the_turn_without_them() {
         ("not skills", |i| {
             i.set(Ask::Skills, json!({"skills": "no"}))
         }),
-        ("none", FakeIndustry::no_skills),
+        ("missing", |i| {
+            i.fail(
+                Ask::Skills,
+                Refusal::new(Why::Missing, Some("Obeya is not on for that factory")),
+            );
+        }),
         ("a wrong sum", |i| {
             let mut k = skills();
             k["skills"][0]["sha256"] = json!("0".repeat(64));

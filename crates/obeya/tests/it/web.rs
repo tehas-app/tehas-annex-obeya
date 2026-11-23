@@ -2274,8 +2274,9 @@ async fn a_close_goes_to_industry_held_to_its_shape_and_says_industrys_sentence(
         })
     );
     assert_eq!(sent[0].session.as_deref(), Some("frame-alice"));
-    // An industry that answers with the view alone: Obeya's own sentence.
-    w.industry.set(Ask::Close(457), closed);
+    // The view without industry's sentence is unreadable, never Obeya's
+    // own sentence in its place.
+    w.industry.set(Ask::Close(457), closed.clone());
     let r = w
         .call(
             Method::POST,
@@ -2284,8 +2285,7 @@ async fn a_close_goes_to_industry_held_to_its_shape_and_says_industrys_sentence(
             Some(&c),
         )
         .await;
-    assert_eq!(r.status, 200, "{}", r.text);
-    assert_eq!(r.body["said"], "#457 is closed as a duplicate of #431.");
+    assert_eq!(r.status, 502, "{}", r.text);
     // A request that does not hold is refused here, and never sent.
     for (bad, why) in [
         (
@@ -2335,6 +2335,11 @@ async fn a_close_goes_to_industry_held_to_its_shape_and_says_industrys_sentence(
         {
             let mut v = crate::common::view(457, "done", "Done", json!([]));
             v["said"] = json!(5);
+            v
+        },
+        {
+            let mut v = closed.clone();
+            v["said"] = Value::Null;
             v
         },
     ] {

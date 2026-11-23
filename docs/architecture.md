@@ -474,7 +474,7 @@ before a step takes it.
 | `src/web/api.rs:1592-1650` | Plausible: a page's live stream keeps the factory's broadcast for up to ten minutes after the person loses read access; it checks only that the session lives. |
 | `src/web/chat.rs:346-352`, `src/store.rs:505-539` | Plausible: a shared command carries its author's chat id to other people, and clearing history keeps it. |
 | `src/answers.rs:74-76`, `src/web/api.rs:99` | `/obeya/serves` is typed and faked but never called; `/api/me` has no page caller. |
-| `src/answers.rs:27,123,303,455` | Found by the O1 grade (R4): `preview`, `roll` and `pending` parse with `lenient`, so a field that does not parse becomes none instead of being refused. |
+| `src/answers.rs:29,124,330,462,924` | Found by the O1 grade (R4): `preview`, `roll` and `pending` parse with `lenient`, so a field that does not parse becomes none instead of being refused. Since NC-A (D33) each must be there, as a console piece's `size` must, and a left-out one is unreadable; one that is there and does not parse is still none (a `size`, the piece's `next`). |
 | `src/turn.rs:276-284`, `src/tools.rs:547-557`, `src/tools.rs:784-795`, `src/web.rs:762-775` | Four readers use a 2xx answer of `ticket/<n>` without checking it reads as a view: unreadable is read by key. O4 keeps them through `answers::Ticket` (D19). |
 | `src/web/chat.rs:569-573` | A press other than a reply goes to industry as it came, with any other keys and values. O4 keeps it through `asks::Press::AsCame`. Since AP (D26) an answer no longer does: it goes as `asks::Press::Answer`, `{issue, choice, by}`, its word read from the ticket's question; the other presses and the reply still go as they came. |
 | `src/web/api.rs:279-283` | A move's `pin` is checked only as an object and sent on; industry refuses an off-shape one in its words. O4 keeps it through `asks::AsCame`. |
@@ -649,6 +649,36 @@ can add to a line without breaking an older reader:
 scenario "a chat line of an unknown kind, with blocks, is drawn as its
 text" the page on the prototype and the built Obeya.
 
+### An answer by a plugin
+
+From tehas 2.1 (D34). A plugin may answer a question as the factory's
+bot. tehas's answer record then carries `how` "plugin", `by` the bot's
+login and an optional `plugin`, `{name, commit}`. Industry passes it on
+in its `/obeya/*` answers as a logbook entry and as an item of the
+ticket view's `chat`. The rules for 1.x:
+
+- Obeya types no `how`. A logbook entry is read for `who`, `kind` and
+  `text`; a chat item is not typed and is passed to the page as it came.
+  A `how`, a field or a kind Obeya does not know (`plugin` among them,
+  and `blocks` on a chat item, D31) is passed over, never refused,
+  dropped or shown as unreadable.
+- Such an answer is drawn by its `text`, in the logbook, as a comment by
+  `by`, the bot's login.
+- It is never the person's act. Obeya shows a press as sent only from
+  industry's `pending` and its own notes of the person's presses, and
+  counts a chat item's press by another login as someone else's
+  (`decide::others_pressed`). No "you", no own styling, no "Sent".
+- The question's presses stay open after it, so the person can answer
+  again.
+- "Answered by <plugin>" is not drawn in 1.x.
+
+`tests/it/plugin_answer.rs` holds the server's half,
+`assets/test/models.test.mjs` and `assets/test/text.test.mjs` the page's
+model, and the oracle's scenario "an answer by a plugin is drawn by its
+text, and the question stays open to the person" the page on the
+prototype and the built Obeya.
+
+
 ### The stores' schema
 
 Under `--state`: `obeya.db`, shared, and `people/<key>.db` per person,
@@ -705,7 +735,7 @@ with this.
 | `untyped-signatures` | R4 | 151 | 100 | 100 |
 | `untyped-fields` | R4 | 12 | 2 | 2 |
 | `industry-port-untyped` | R4 | 5 | 0 | 0 |
-| `pages-untyped` | R4 | 228 | 225 | 225 |
+| `pages-untyped` | R4 | 228 | 224 | 224 |
 | `pages-json-parse` | R4 | 2 | 2 | 2 |
 | `core-effects` | R3 | 0 | 0 | 0 |
 | `core-inward` | R8 | 9 | 8 | 8 |
@@ -756,7 +786,7 @@ allowed file is missing: `industry-routes` 10, `industry-calls` 33,
 ## Temporary rises
 
 None: no check's count at the tip, and no max, is above its fork value
-(measured at f50718b). Counts raised on the way and since lowered, such
+(measured at 776d81c). Counts raised on the way and since lowered, such
 as `untyped-signatures` (O5.2, O4.1) and `core-inward` (O4.4), are in
 each check's `why` in `architecture.toml`.
 
