@@ -9,7 +9,7 @@
 // the chat, the menus, the dialogs and their presses, loads on first use.
 import { button, el, face, use } from "./obeya-kit.js";
 import { again, each, follow, land, live, peek, person, releases, tickets, view, when } from "./obeya-data.render.js";
-import { ask, onSignIn } from "./obeya-routes.js";
+import { ask, onSignIn, shell } from "./obeya-routes.js";
 import { CHAT_ID, at, baseOf, href, order } from "./obeya-route.js";
 import { chatTitle, isWizard, repoName } from "./obeya-text.js";
 import { usePage } from "./obeya-page.state.js";
@@ -42,8 +42,8 @@ const cols = () => import("./obeya-columns.js");
  * @returns {{ stop: () => void }}
  */
 function start({ window: w, document: d }) {
-  use(d);
-  const body = d.body, f = body.dataset.obeyaFactory || "", base = baseOf(f), landing = body.dataset.obeyaLanding || "";
+  const sh = shell(d), body = d.body, f = sh.factory, base = baseOf(f), landing = sh.landing;
+  use(d, sh.css);
   // The page store holds the person's state. The controller lands each
   // write at once, so what it reads next is what it wrote; inside a
   // press's action the writes are held until the action ends.
@@ -57,7 +57,7 @@ function start({ window: w, document: d }) {
   let alive = true, endLive = () => {}, applying = false, searchTimer = 0;
   /** @type {(() => void) | null} */
   let stopCols = null;
-  set({ factory: f, base, version: body.dataset.obeyaVersion || "", attachments: body.dataset.obeyaAttachments === "true" });
+  set({ factory: f, base, version: sh.version, attachments: sh.attachments });
   // Whether the person put the logbook away is this browser's, kept by
   // obeya-columns.js; read before the first view draws, so it does not show
   // for a moment.

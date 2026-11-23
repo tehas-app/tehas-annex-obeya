@@ -10,7 +10,7 @@ import { stream } from "./kit/stream.js";
 import { shared } from "./kit/state.js";
 import { RELEASES, STATE, TICKETS, VIEW, meaning } from "./obeya-answers.js";
 import { DOWN } from "./obeya-text.js";
-import { PATH, signInNeeded } from "./obeya-routes.js";
+import { PATH, bodies, signInNeeded } from "./obeya-routes.js";
 import { usePage } from "./obeya-page.state.js";
 import { LIVE as KIND } from "./obeya-events.js";
 
@@ -21,7 +21,7 @@ const ASK = { credentials: /** @type {RequestCredentials} */ ("same-origin"), he
 
 /** @param {string} path @param {Record<number, any>} [accept] @returns {Feed} */
 const source = (path, accept) => shared("obeya:" + path, () => {
-  const f = feed(path, accept ? { ...ASK, accept } : ASK);
+  const f = feed(path, accept ? { ...ASK, accept: bodies(accept) } : ASK);
   createEffect(() => f.meta()?.status === 401, (out) => { if (out) signInNeeded(); });
   return f;
 });

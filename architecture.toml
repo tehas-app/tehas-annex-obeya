@@ -246,8 +246,8 @@ pattern = '\bJSON\.parse\('
 files = ["crates/obeya/assets/**/*.js"]
 allowed = ["crates/obeya/assets/obeya-routes.js", "crates/obeya/assets/test/**"]
 comment = "//"
-max = 2
-why = "Added by the ratchet pull request (obeya-v2-ratchet), at today's count: obeya-answers.js:8 parses an error answer's text again for its sentence, and obeya-kit.js:93 parses the shell's CSS map from a data attribute. Step O8 gives both readings to the data module. O8.3 (branch obeya-v2-o8-3) moved the client, which parses each answer, from obeya-data.render.js into obeya-routes.js, so that is the allowed module now; the count stays 2, and O8.12 takes the other two there."
+max = 0
+why = "Added by the ratchet pull request (obeya-v2-ratchet), at today's count: obeya-answers.js:8 parses an error answer's text again for its sentence, and obeya-kit.js:93 parses the shell's CSS map from a data attribute. Step O8 gives both readings to the data module. O8.3 (branch obeya-v2-o8-3) moved the client, which parses each answer, from obeya-data.render.js into obeya-routes.js, so that is the allowed module now; the count stays 2, and O8.12 takes the other two there. O8.12 (branch obeya-v2-o8-12) did: obeya-routes.js reads the shell once (`shell(d)`, its CSS map among it) and hands the feeds' readers of the statuses that are data the body parsed (`bodies`), so obeya-answers.js reads bodies, to 0."
 
 # R3, R8: the pure core stays pure and depends inward.
 

@@ -19,8 +19,20 @@ export const onSignIn = (fn) => { signIn = fn; };
 /** A feed answered 401: the same sign-in. */
 export const signInNeeded = () => signIn();
 
+/** An answer's text as JSON, or null. @param {string} t */
+const parse = (t) => { try { return JSON.parse(t); } catch (_) { return null; } };
+
+/** The shell's data attributes (assets.rs). @param {Document} d */
+const read = (d) => { const b = d.body.dataset; return { factory: b.obeyaFactory || "", landing: b.obeyaLanding || "", version: b.obeyaVersion || "", attachments: b.obeyaAttachments === "true", css: /** @type {Record<string, string>} */ (JSON.parse(b.obeyaCss || "{}")) }; };
+const shells = new WeakMap();
+/** The shell, read once for each document. @param {Document} d @returns {ReturnType<typeof read>} */
+export const shell = (d) => shells.get(d) || shells.set(d, read(d)).get(d);
+
+/** A feed's readers of the statuses that are data (obeya-answers.js), handed the body parsed. @param {Record<number, (b: unknown) => unknown>} a */
+export const bodies = (a) => Object.fromEntries(Object.entries(a).map(([k, fn]) => [k, (/** @type {string} */ t) => fn(parse(t))]));
+
 /** A path of the factory's: `/api/f/<factory><rest>`. @param {string} rest */
-const at = (rest) => "/api/f/" + (globalThis.document?.body?.dataset.obeyaFactory || "") + rest;
+const at = (rest) => "/api/f/" + (globalThis.document?.body ? shell(globalThis.document).factory : "") + rest;
 
 /** The feeds' and the live stream's paths. */
 export const PATH = Object.freeze({
@@ -43,8 +55,7 @@ async function call(method, path, body) {
   try {
     // As text: a 2xx whose body is not JSON keeps its status, with {}.
     const r = await press(path, { ...ASK, method, body, parse: "text" });
-    let b = null;
-    try { b = JSON.parse(r.data); } catch (_) { /* not JSON */ }
+    const b = parse(r.data);
     a = { status: r.status, body: b && typeof b === "object" ? b : {} };
   } catch (e) {
     const err = /** @type {{ status?: unknown, data?: unknown }} */ (e);

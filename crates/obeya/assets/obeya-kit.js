@@ -7,8 +7,10 @@
 
 /** @type {Document} */
 let D;
-/** The document the page draws in; set once by the page's start. @param {Document} doc */
-export function use(doc) { D = doc; }
+/** @type {Record<string, string>} */
+let CSS;
+/** The document the page draws in and the shell's CSS map; set once by the page's start. @param {Document} doc @param {Record<string, string>} css */
+export function use(doc, css) { D = doc; CSS = css; }
 
 /**
  * @template {keyof HTMLElementTagNameMap} K
@@ -90,7 +92,7 @@ export function css(name) {
   if (D.querySelector('link[data-obeya-css="' + name + '"]')) return;
   const l = el("link");
   l.rel = "stylesheet";
-  l.href = new URL(JSON.parse(D.body.dataset.obeyaCss || "{}")[name] || name + ".css", import.meta.url).href;
+  l.href = new URL(CSS[name] || name + ".css", import.meta.url).href;
   l.dataset.obeyaCss = name;
   D.head.append(l);
 }
