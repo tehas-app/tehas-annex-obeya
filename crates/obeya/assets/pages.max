@@ -318,9 +318,13 @@
 # count), the total by 1375; the dock by 361, the list by 130, the mega
 # menus by 289 and search by 79, as are their islands (dock 81, list 51,
 # mega 289, search 79).
+# Raised again, for the owner to confirm, for the kit pulled at tehas
+# 2f4e8701 (T11.7): the kit's new events.js is served with the kit, so the
+# total grows by its 2913 bytes. No page loads it yet (O8.9 does), so the
+# first view does not move.
 library solid 123689
 page obeya 213236 59699
-total obeya 405473 111409
+total obeya 408386 111409
 lazy account 4470
 lazy acts 41616
 lazy board 46555
