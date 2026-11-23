@@ -667,6 +667,99 @@ refused with exit 78 (`src/store.rs:18-86`).
 The JSON in `lines.data`, `chats.draft` and `records.data` is the
 store's own business (O3), not part of the schema frozen here.
 
+## Fork values
+
+Each check's count at the fork, a38547a3 (v0.6.3, where the v2 branch
+left main), measured with the branch tip's `scripts/architecture.py`
+and `architecture.toml` (f50718b, #137). A file allowed today that came
+later is read at its fork-era path, so each check counts the same code:
+`src/industry/http.rs` (O4.9) and `src/industry/read.rs` (O4.1) are
+`src/industry.rs`, and `assets/obeya-routes.js` (O8.3) is
+`assets/obeya-data.render.js`. `assets/obeya-events.js` (O8.6) and the
+contract tests `tests/it/gateway_port.rs` (O5.2) and
+`tests/it/gateway_samples.rs` (O5.1) are new code with no fork-era file,
+and the core's directories (`decide/`, `plain/`, `bridge/`, `related/`)
+did not exist, so those entries match nothing at the fork.
+`industry-port-untyped` reads `src/industry.rs`, which at the fork held
+the adapter as well as the port. The final review compares each count
+with this.
+
+| Check | Rule | Fork | Tip | Max |
+| --- | --- | --- | --- | --- |
+| `industry-routes` | R1 | 2 | 0 | 0 |
+| `industry-rests` | R1 | 26 | 0 | 0 |
+| `industry-calls` | R2 | 30 | 0 | 0 |
+| `industry-statuses` | R6 | 26 | 0 | 0 |
+| `industry-sentences` | R1 | 2 | 0 | 0 |
+| `industry-in-pages` | R2 | 0 | 0 | 0 |
+| `fixture-routes` | R7 | 25 | 0 | 0 |
+| `tests-industry-paths` | R7 | 129 | 0 | 0 |
+| `industry-headers` | R1 | 0 | 0 | 0 |
+| `gateway-wire` | R2 | 17 | 0 | 0 |
+| `gateway-tools-wire` | R2 | 8 | 0 | 0 |
+| `gateway-route` | R1 | 0 | 0 | 0 |
+| `gateway-imports` | R2 | 5 | 0 | 0 |
+| `tests-gateway-wire` | R7 | 14 | 0 | 0 |
+| `prompt-sentences` | R1 | 13 | 0 | 0 |
+| `tool-names` | R1 | 20 | 0 | 0 |
+| `untyped-signatures` | R4 | 151 | 100 | 100 |
+| `untyped-fields` | R4 | 12 | 2 | 2 |
+| `industry-port-untyped` | R4 | 5 | 0 | 0 |
+| `pages-untyped` | R4 | 228 | 225 | 225 |
+| `pages-json-parse` | R4 | 2 | 2 | 2 |
+| `core-effects` | R3 | 0 | 0 | 0 |
+| `core-inward` | R8 | 9 | 8 | 8 |
+| `page-api-routes` | R1 | 30 | 0 | 0 |
+| `page-addresses` | R1 | 4 | 0 | 0 |
+| `chat-kinds` | R1 | 18 | 0 | 0 |
+| `chat-kinds-pages` | R1 | 36 | 0 | 0 |
+| `live-event-kinds` | R1 | 25 | 2 | 2 |
+| `store-sql` | R1 | 7 | 7 | 7 |
+| `shell-clock` | R3 | 12 | 12 | 12 |
+| `page-statuses` | R4 | 35 | 0 | 0 |
+| `page-requests` | R2 | 0 | 0 | 0 |
+| `page-models-pure` | R3 | 3 | 3 | 3 |
+| `page-models-inward` | R8 | 0 | 0 | 0 |
+| `page-events` | R1 | 6 | 0 | 0 |
+| `live-kinds-pages` | R1 | 12 | 0 | 0 |
+| `cli-flags` | R1 | 0 | 0 | 0 |
+| `exit-codes` | R1 | 0 | 0 | 0 |
+| `bridge-fragment` | R1 | 0 | 0 | 0 |
+
+Every check is at or below its fork value, and so is every max. The two
+reports are not checks and have no max, but grew: `public-items` 580 at
+the fork, 748 at the tip; `page-exports` 200 at the fork, 214 at the tip.
+
+To measure again, from the owner's checkout:
+
+```sh
+git -C /mnt/bulk/work/tehas-obeya fetch origin
+git -C /mnt/bulk/work/tehas-obeya worktree add --detach /mnt/bulk/work/wt/obeya-v2-fork-a385 a38547a3
+cd /mnt/bulk/work/wt/obeya-v2-fork-a385
+git show origin/refactor/coding-standard-v2:scripts/architecture.py > scripts/architecture.py
+git show origin/refactor/coding-standard-v2:architecture.toml > architecture.toml
+sed -i -e 's#crates/obeya/src/industry/http.rs#crates/obeya/src/industry.rs#g' \
+  -e 's#crates/obeya/src/industry/read.rs#crates/obeya/src/industry.rs#g' \
+  -e 's#crates/obeya/assets/obeya-routes.js#crates/obeya/assets/obeya-data.render.js#g' \
+  architecture.toml
+python3 -I scripts/architecture.py --force
+cd /mnt/bulk/work/tehas-obeya
+git worktree remove --force /mnt/bulk/work/wt/obeya-v2-fork-a385
+```
+
+The tip column is `python3 -I scripts/architecture.py --force` on the
+branch. Without the path mapping the fork reads higher where the
+allowed file is missing: `industry-routes` 10, `industry-calls` 33,
+`industry-statuses` 27, `industry-sentences` 4, `industry-headers` 2,
+`pages-json-parse` 3, `page-api-routes` 36.
+
+## Temporary rises
+
+None: no check's count at the tip, and no max, is above its fork value
+(measured at f50718b). Counts raised on the way and since lowered, such
+as `untyped-signatures` (O5.2, O4.1) and `core-inward` (O4.4), are in
+each check's `why` in `architecture.toml`.
+
 ## Grades
 
 The grade at each point the plan names: the end of O1, the end of O4,
