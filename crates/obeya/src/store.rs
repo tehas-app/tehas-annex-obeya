@@ -1392,7 +1392,7 @@ impl Person {
     }
 
     /// The choice `choice` in line `seq` chosen, when it may be: by
-    /// `decide::choice_press` on the version the caller saw and the chat as
+    /// `decide::choices::choice_press` on the version the caller saw and the chat as
     /// it is. Checked and marked in one transaction, so two presses never
     /// both take it. The line as marked and the chat's new version.
     pub fn claim_choice(
@@ -1419,20 +1419,20 @@ impl Person {
                 let rows = s.query_map([cid], line_of)?;
                 rows.collect::<rusqlite::Result<_>>()?
             };
-            let facts: Vec<crate::decide::LineFacts> = lines
+            let facts: Vec<crate::decide::choices::LineFacts> = lines
                 .iter()
-                .map(|l| crate::decide::LineFacts {
+                .map(|l| crate::decide::choices::LineFacts {
                     seq: l.seq,
                     person: l.who == Speaker::Person,
                     choices: l.data.choices.is_some(),
                     chosen: l.data.choices.as_ref().is_some_and(|c| c.chosen.is_some()),
                 })
                 .collect();
-            let at = crate::decide::choice_now(&facts, seq);
-            match crate::decide::choice_press(seen, now, at) {
-                crate::decide::ChoicePress::Go => {}
-                crate::decide::ChoicePress::Closed => return Ok(Err(Claim::Closed)),
-                crate::decide::ChoicePress::Stale => return Ok(Err(Claim::Stale(now))),
+            let at = crate::decide::choices::choice_now(&facts, seq);
+            match crate::decide::choices::choice_press(seen, now, at) {
+                crate::decide::choices::ChoicePress::Go => {}
+                crate::decide::choices::ChoicePress::Closed => return Ok(Err(Claim::Closed)),
+                crate::decide::choices::ChoicePress::Stale => return Ok(Err(Claim::Stale(now))),
             }
             let Some(mut line) = lines.into_iter().find(|l| l.seq == seq) else {
                 return Ok(Err(Claim::Closed));
