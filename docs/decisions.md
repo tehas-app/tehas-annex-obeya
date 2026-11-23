@@ -1483,6 +1483,18 @@ found, the dialog says the ticket is not open here.
   O8 design (`docs/plans/2026-11-22-o6-o8.md`, O8.7), which the owner
   counts as answered, 2026-11-22; the prototype has no live stream.
 
+- D28. The page's live stream is server-sent events (`text/event-stream`)
+  in place of JSON lines. Each event is named by its kind, and its one
+  `data` line is the JSON it carried before, `kind` and all, byte for
+  byte, so the page's readers are unchanged. A comment keeps it open in
+  place of a blank line. No event has an `id`, as nothing is replayed
+  after a reconnect, and none a `retry`, as the page keeps its own waits.
+  The page reads it through the kit's own SSE reader, and the stream's
+  names move to the rule's in a later step. Nothing a person sees
+  changes. Recommended in the O8 design (`docs/plans/2026-11-22-o6-o8.md`,
+  O8.8), which the owner counts as answered, 2026-11-22; the prototype
+  has no live stream.
+
 ## Open, for the owner
 
 Found while building; each needs the owner's word. The handover gives a
