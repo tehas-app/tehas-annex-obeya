@@ -370,11 +370,16 @@
 # The chat's types (O8.13b) are declared there too: the first view, the
 # total, the draft card, the chat and the box are lowered to what they
 # measure.
+# The acts' types (O8.13c) name the page's context, the plan, a pin and
+# a prepared release where any stood, and cast the view and the row once
+# where told reads them: the presses grow by 163 bytes of script and the
+# total by 143, raised in a commit of its own (the person's call); the
+# first view is lowered to what it measures.
 library solid 123689
 page obeya 217198 59699
-total obeya 411088 111409
+total obeya 411231 111409
 lazy account 4507
-lazy acts 40495
+lazy acts 40658
 lazy board 46344
 lazy columns 8828
 lazy commands 5058
