@@ -321,7 +321,7 @@ pattern = '"kind": "(hello|chat|line|gone|needs|done|tickets|releases|ticket|sig
 files = ["crates/obeya/src/**/*.rs"]
 comment = "//"
 max = 25
-why = "The map at the fork (O1): web/api.rs 10, web/chat.rs 8, web.rs 6; one of web/api.rs's is a search hit of the same form (web/api.rs:1466). live.rs carries Value. Step O3, with the typed line the events carry, gives live.rs an event type. The ratchet pull request (obeya-v2-ratchet) counts the fixture, which sends no live event: its 1 is a ticket state's kind of the same form (fixture.rs:1225), which goes when step O2 makes the fixture answer the typed port."
+why = "The map at the fork (O1): web/api.rs 10, web/chat.rs 8, web.rs 6; one of web/api.rs's is a search hit of the same form (web/api.rs:1466). live.rs carries Value. Step O8.7 gives live.rs an event type, `News`, which the sends and `Hub::to_person` and `to_factory` take. The ratchet pull request (obeya-v2-ratchet) counts the fixture, which sends no live event: its 1 is a ticket state's kind of the same form (fixture.rs:1225), which goes when step O2 makes the fixture answer the typed port."
 
 [[check]]
 id = "store-sql"
@@ -344,6 +344,70 @@ allowed = ["crates/obeya/src/lib.rs", "crates/obeya/src/main.rs"]
 comment = "//"
 max = 12
 why = "The map at the fork (O1): store.rs:403 stamps people.seen and web/api.rs:370 stamps the tour. Step O3, which changes the store's interface, passes the time in. The ratchet pull request (obeya-v2-ratchet) counts the fixture: it reads the wall clock on 10 lines (fixture.rs 536 to 2941) for its world's stamps; step O2 gives the fixture App's clock, and O3 the store's two."
+
+[[check]]
+id = "page-statuses"
+rule = "R4"
+what = "what a status of Obeya's server means is read only where the answers are read; callers branch on why"
+pattern = '\bstatus\s*(===|!==|==|!=|>=|<=|<|>)\s*\d{3}'
+files = ["crates/obeya/assets/**/*.js"]
+allowed = ["crates/obeya/assets/obeya-answers.js", "crates/obeya/assets/obeya-routes.js", "crates/obeya/assets/obeya-data.render.js", "crates/obeya/assets/test/**"]
+comment = "//"
+max = 35
+why = "Added by O8.1 at today's count: callers compare raw statuses of the page's client (obeya-acts.render.js 24, obeya-page.js 7, obeya-debug.js 2, obeya-session.js 1, obeya-signin.js 1). The pattern takes a bare status as well as a dotted one, so obeya-page.js:293, where the live stream's end reads 401 as signed out, is counted. obeya-routes.js (O8.3) reads them through MEANS in obeya-answers.js and gives each ask a named why; O8.4 and O8.5a/b move the callers onto it, the stream's end with O8.5b, to 0."
+
+[[check]]
+id = "page-requests"
+rule = "R2"
+what = "the pages reach Obeya's server only through the kit's feed, press and stream, in the data and routes modules"
+pattern = '\bfetch\(|XMLHttpRequest|\bEventSource\b|\bWebSocket\b|sendBeacon|from "\./kit/(feed|press|stream|request)\.js"'
+files = ["crates/obeya/assets/**/*.js"]
+allowed = ["crates/obeya/assets/obeya-data.render.js", "crates/obeya/assets/obeya-routes.js", "crates/obeya/assets/test/**"]
+comment = "//"
+max = 0
+why = "Added by O8.1 at today's count: only obeya-data.render.js imports the kit's feed, stream and press, and no page module uses fetch or the browser's other transports. obeya-routes.js (O8.3) is allowed the kit's press."
+
+[[check]]
+id = "page-models-pure"
+rule = "R3"
+what = "the models and the pure helpers read no DOM, network, clock, storage, timer or randomness"
+pattern = '\b(document|window|globalThis|navigator|localStorage|sessionStorage|location|history)\.|\bfetch\(|Date\.now\(|new Date\(\)|performance\.now|\bset(Timeout|Interval)\(|requestAnimationFrame|Math\.random|crypto\.|getTimezoneOffset|toLocale\w*\(|\.get(Hours|Day|Date)\('
+files = ["crates/obeya/assets/*.model.js", "crates/obeya/assets/obeya-text.js", "crates/obeya/assets/obeya-store.js", "crates/obeya/assets/obeya-route.js", "crates/obeya/assets/obeya-markdown.js", "crates/obeya/assets/obeya-progress.js", "crates/obeya/assets/obeya-change.js", "crates/obeya/assets/obeya-answers.js"]
+comment = "//"
+max = 3
+why = "Added by O8.1. A floor, not a step's work: obeya-chat.model.js reads the browser's zone and locale (getTimezoneOffset, toLocaleDateString, getHours) to show a person's own day and hour, the written floor in docs/architecture.md (Ports, the page's models). Each global is written with its dot, so JSDoc prose does not count."
+
+[[check]]
+id = "page-models-inward"
+rule = "R8"
+what = "the models and the pure helpers import no kit, render, data, page, routes or events module"
+pattern = 'from "\./(kit/|obeya-[a-z-]+\.render\.js|obeya-data|obeya-page|obeya-kit\.js|obeya-routes|obeya-events)'
+files = ["crates/obeya/assets/*.model.js", "crates/obeya/assets/obeya-text.js", "crates/obeya/assets/obeya-store.js", "crates/obeya/assets/obeya-route.js", "crates/obeya/assets/obeya-markdown.js", "crates/obeya/assets/obeya-progress.js", "crates/obeya/assets/obeya-change.js", "crates/obeya/assets/obeya-answers.js"]
+comment = "//"
+max = 0
+why = "Added by O8.1 at today's count, over the same files as page-models-pure: the models and their helpers import none of the outer modules, and obeya-routes.js and obeya-events.js (O8.3, O8.6) are named before they exist."
+
+[[check]]
+id = "page-events"
+rule = "R1"
+what = "page event names, CustomEvents and the window channel are made only in obeya-events.js and the stream bridge; islands speak through the kit's emit"
+pattern = 'new (\w+\.)?CustomEvent\(|\bBroadcastChannel\(|\.postMessage\(|"tehas:[a-z]+\.|"obeya-" \+ \w+ \+ ":"'
+files = ["crates/obeya/assets/**/*.js"]
+allowed = ["crates/obeya/assets/obeya-events.js", "crates/obeya/assets/obeya-data.render.js", "crates/obeya/assets/test/**"]
+comment = "//"
+max = 6
+why = "Added by O8.1 at today's count: the window channel in obeya-acts.render.js (2), the island key built in obeya-page.js's listen (1), and the forged document events of obeya-parts.render.js (2) and obeya-prioritize.js (1). O8.6 gives them obeya-events.js and the islands' emit, to 0. A tehas: name counts only with its dot, so the kit's labels do not."
+
+[[check]]
+id = "live-kinds-pages"
+rule = "R1"
+what = "the pages compare no live event kind; they listen by name"
+pattern = '\be\.kind\s*===\s*"(hello|chat|line|gone|needs|done|tickets|releases|ticket|signed_out|refill)"'
+files = ["crates/obeya/assets/**/*.js"]
+allowed = ["crates/obeya/assets/test/**"]
+comment = "//"
+max = 12
+why = "Added by O8.1 at today's count: the live stream's readers compare its kinds, obeya-page.js 7 and obeya-page.state.js 5. Only the live words count, so the log entries' kinds (obeya-log.model.js, obeya-text.js) do not. O8.6 has them compare the names in obeya-events.js, to 0."
 
 # R1: the contract's names stay in their owners (docs/architecture.md, "Contract").
 
