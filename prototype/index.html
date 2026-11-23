@@ -1215,8 +1215,8 @@ p.obeya-ran { color: var(--text-quiet); font-size: 13px; }
    to point at, the card sits in the middle of a dimmed page. */
 dialog.obeya-tour { position: fixed; inset: 0; width: 100vw; height: 100dvh; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; background: none; color: var(--text); overflow: hidden; }
 dialog.obeya-tour::backdrop { background: none; }
-dialog.obeya-tour.obeya-tour-free { background: rgb(8 12 10 / 0.78); }
-.obeya-tour-hole { position: fixed; border-radius: 14px; box-shadow: 0 0 0 7px color-mix(in srgb, var(--good) 30%, transparent), 0 0 30px 10px color-mix(in srgb, var(--good) 55%, transparent), 0 0 0 200vmax rgb(8 12 10 / 0.78); outline: 3px solid var(--good); outline-offset: 2px; pointer-events: none; transition: left 0.25s ease, top 0.25s ease, width 0.25s ease, height 0.25s ease; }
+dialog.obeya-tour.obeya-tour-free { background: rgb(4 7 5 / 0.88); }
+.obeya-tour-hole { position: fixed; border-radius: 14px; box-shadow: 0 0 0 7px color-mix(in srgb, var(--good) 30%, transparent), 0 0 30px 10px color-mix(in srgb, var(--good) 55%, transparent), 0 0 0 200vmax rgb(4 7 5 / 0.88); outline: 3px solid var(--good); outline-offset: 2px; pointer-events: none; transition: left 0.25s ease, top 0.25s ease, width 0.25s ease, height 0.25s ease; }
 .obeya-tour-free .obeya-tour-hole { display: none; }
 .obeya-tour-card { position: fixed; width: min(460px, calc(100vw - 32px)); padding: 20px 26px 20px; border: 2px solid var(--good); border-radius: 20px; background: var(--surface); box-shadow: 0 0 0 4px color-mix(in srgb, var(--good) 28%, transparent), 0 0 26px 6px color-mix(in srgb, var(--good) 45%, transparent); animation: obeya-tour-pulse 1.8s ease-in-out infinite alternate; }
 @keyframes obeya-tour-pulse { to { box-shadow: 0 0 0 9px color-mix(in srgb, var(--good) 12%, transparent), 0 0 44px 14px color-mix(in srgb, var(--good) 60%, transparent); } }
