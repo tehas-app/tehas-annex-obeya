@@ -4,15 +4,7 @@ import { createEffect, html, isPending } from "./kit/vendor/solid.js";
 import { releases } from "./obeya-data.render.js";
 import { ICON, Mini, epicId, foot, head, icon, press, pressing, skeleton, useModel, viewOn } from "./obeya-parts.render.js";
 import { dropOf, model, refuses } from "./obeya-board.model.js";
-
-/**
- * @typedef {import("./obeya-board.model.js").Board} Board
- * @typedef {import("./obeya-board.model.js").Shown} Shown
- * @typedef {import("./obeya-board.model.js").Col} Col
- * @typedef {import("./obeya-board.model.js").BoardUnit} BoardUnit
- * @typedef {import("./obeya-board.model.js").Card} Card
- * @typedef {import("./obeya-board.model.js").Press} Press
- */
+/** @import { Board, BoardUnit, Card, Col, Press, Shown } from "./obeya-types" */
 
 /** An epic the person opened or folded, by its number: the choice holds while the board is used. @type {Map<string, boolean>} */
 const EPIC_OPEN = new Map();
@@ -279,9 +271,9 @@ export const mount = viewOn((props, ctx, board) => {
   /**
    * A release press on a column's head (D10): always there, off unless it can
    * be made, with why under it; once prepared, it opens Approve.
-   * @param {Press} p
+   * @param {Press} [p]
    */
-  const release = (p) => html`<div class="obeya-ms-release"><button class=${"obeya-btn obeya-rel-press" + (p.approve ? " obeya-primary" : "")} type="button" disabled=${!p.on}
+  const release = (p) => p && html`<div class="obeya-ms-release"><button class=${"obeya-btn obeya-rel-press" + (p.approve ? " obeya-primary" : "")} type="button" disabled=${!p.on}
     title=${p.why || null} aria-busy=${p.busy ? "true" : null} onClick=${press(() => (p.approve ? emit("approve", p.approve) : emit("prepare", { kind: p.kind, name: p.name, version: p.version })))}>${p.busy
       ? (p.approve ? "Releasing…" : "Preparing…") : p.label}</button>${p.why ? html`<p class="obeya-ms-release-why">${p.why}</p>` : null}${p.roll ? html`<p class="obeya-ms-roll">${p.roll}</p>` : null}</div>`;
   /** @param {Shown} x @param {Col} col @param {number} ci */
@@ -291,7 +283,7 @@ export const mount = viewOn((props, ctx, board) => {
       return !u.epic ? cards : epic(x, col, u, ui, cards);
     });
     return html`<section class="obeya-board-col" aria-label=${col.title}><div class="obeya-ms-top"><h3>${col.title}</h3><span class="obeya-ms-when">${col.slot}</span><span class="obeya-ms-count">${col.open + " open"}</span></div>
-      <${Mini} segs=${col.segs} cls="obeya-big obeya-ms-bar" />${x.presses[col.slot] ? release(/** @type {Press} */ (x.presses[col.slot])) : null}${col.slot === "current" ? html`<p class="obeya-board-why" role="status" hidden>${x.patchesOnly}</p>` : null}<ol class="obeya-board-list" data-obeya-slot=${col.slot}
+      <${Mini} segs=${col.segs} cls="obeya-big obeya-ms-bar" />${release(x.presses[col.slot])}${col.slot === "current" ? html`<p class="obeya-board-why" role="status" hidden>${x.patchesOnly}</p>` : null}<ol class="obeya-board-list" data-obeya-slot=${col.slot}
         onScroll=${(/** @type {Event} */ e) => { scrolled[ci] = /** @type {HTMLElement} */ (e.currentTarget).scrollTop; }}>${units}${col.units.length ? null : html`<li class="obeya-board-empty">Drop a ticket here</li>`}${col.done.length
           ? [html`<li class="obeya-board-sep">${"Finished · " + col.done.length}</li>`, col.done.map((t) => card(x, col, null, 0, t))] : null}</ol></section>`;
   }

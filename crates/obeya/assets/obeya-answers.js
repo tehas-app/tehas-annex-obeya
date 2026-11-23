@@ -4,20 +4,6 @@
 // the page goes on. Pure.
 import { DOWN } from "./obeya-text.js";
 
-/**
- * The board, as the server passes it on once it has read it (src/answers.rs,
- * `Releases`). Its release presses are left as they came: the board's model
- * reads them (soundOffer), as a press is never taken as on.
- * @typedef {{ issue?: number | null, epic?: number | null }} Pin
- * @typedef {{ issue: number, title: string, stage: string, urgent: boolean, chosen: boolean }} BoardTicket
- * @typedef {{ pin: Pin, title: string, fixed: boolean, frozen: boolean, urgent: boolean, pinned: boolean, tickets: BoardTicket[] }} Unit
- * @typedef {{ slot: string, number: number | null, title: string | null, version: string | null, open: number, cap: number | null, units: Unit[] }} Slot
- * @typedef {{ slots: Slot[], basis: string, release?: unknown }} Releases
- * An Auto release plan (src/answers.rs, `Planned`): the board it makes and how much moves.
- * @typedef {{ pin: Pin, tickets: { issue: number, stage: string, urgent: boolean }[] }} PlanUnit
- * @typedef {{ plan: { board: { current: PlanUnit[], next: PlanUnit[], backlog: PlanUnit[] }, moves: unknown[], basis: string }, moved: number, urgent: number }} Planned
- */
-
 /** The sentence an answer gives for itself, or DOWN. @param {any} body */
 export const why = (body) => (body && typeof body.error === "string" ? body.error : DOWN);
 
