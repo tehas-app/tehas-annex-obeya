@@ -366,11 +366,12 @@ fn every_event_of_the_stream_is_one_obeya_knows() {
     );
     for h in &hints {
         assert!(answers::HINTS.contains(&h.kind.as_str()), "{}", h.kind);
-        assert!(!h.data.is_null(), "{}: its data reads", h.kind);
+        let data: Value = serde_json::from_str(&h.data).unwrap_or(Value::Null);
+        assert!(!data.is_null(), "{}: its data reads", h.kind);
     }
-    let t: answers::TicketHint = answers::read(&hints[1].data).unwrap();
+    let t: answers::TicketHint = serde_json::from_str(&hints[1].data).unwrap();
     assert_eq!(t.issue, 432);
-    let r: answers::RefillHint = answers::read(&hints[5].data).unwrap();
+    let r: answers::RefillHint = serde_json::from_str(&hints[5].data).unwrap();
     assert_eq!(r.tickets, [432]);
     assert!(
         r.release.starts_with("0.11 "),

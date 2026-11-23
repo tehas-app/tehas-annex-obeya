@@ -222,11 +222,12 @@ fn not_reader(path: &str, status: u16, body: &Value) -> bool {
     status == 403 && path.starts_with("/obeya/f/") && body["error"] == NOT_READER
 }
 
-/// A hint on industry's stream: something changed, read it again.
-#[derive(Clone, Debug, PartialEq)]
+/// An event on industry's stream as it came: its kind, and its data as
+/// text, which `read::hint_of` reads.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Hint {
     pub kind: String,
-    pub data: Value,
+    pub data: String,
 }
 
 pub trait Industry: Send + Sync {
@@ -387,8 +388,11 @@ pub trait Industry: Send + Sync {
             let (tx, rx) = mpsc::channel(64);
             tokio::spawn(async move {
                 while let Some(h) = came.recv().await {
-                    let data = serde_json::to_vec(&h.data).unwrap_or_default();
-                    if tx.send(read::hint_of(&h.kind, &data)).await.is_err() {
+                    if tx
+                        .send(read::hint_of(&h.kind, h.data.as_bytes()))
+                        .await
+                        .is_err()
+                    {
                         return;
                     }
                 }
@@ -811,7 +815,6 @@ fn find_blank(buf: &[u8]) -> Option<usize> {
 /// One server-sent event as a hint. A comment (`: keep`) is none.
 pub fn parse_event(bytes: &[u8]) -> Option<Hint> {
     let (kind, data) = read::event(bytes)?;
-    let data = serde_json::from_str(&data).unwrap_or(Value::Null);
     Some(Hint { kind, data })
 }
 

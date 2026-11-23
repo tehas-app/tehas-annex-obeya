@@ -14,8 +14,9 @@ use serde_json::{Value, json};
 use tokio::sync::{broadcast, mpsc};
 
 use crate::Fut;
+use crate::answers::HintKind;
 use crate::decide;
-use crate::industry::{Answer as Reply, Down, Hint, Industry};
+use crate::industry::{Answer as Reply, Down, Hint, Industry, On};
 use crate::model::{Answer, Args, Failure, Message, Model, ToolCall, ToolSpec};
 use crate::store::{Action, ChatKind, Choice, Choices, Draft, Filed, LineData, Speaker};
 use crate::tools::Tool;
@@ -1344,7 +1345,7 @@ impl State {
 
 pub struct World {
     state: Mutex<State>,
-    events: broadcast::Sender<Hint>,
+    events: broadcast::Sender<HintKind>,
     generation: AtomicU64,
 }
 
@@ -1462,11 +1463,8 @@ impl World {
         }
     }
 
-    fn tell(&self, kind: &str, data: Value) {
-        let _ = self.events.send(Hint {
-            kind: kind.to_owned(),
-            data,
-        });
+    fn tell(&self, h: HintKind) {
+        let _ = self.events.send(h);
     }
 
     /// Sets a ticket's state, as the factory would, and says so.
@@ -1492,8 +1490,8 @@ impl World {
             changed
         };
         if changed {
-            self.tell("ticket", json!({"issue": n}));
-            self.tell("tickets", json!({}));
+            self.tell(HintKind::Ticket(Some(n)));
+            self.tell(HintKind::Tickets);
         }
     }
 
@@ -1573,7 +1571,7 @@ impl World {
                 }
             });
         }
-        self.tell("ticket", json!({"issue": BLUEPRINTED}));
+        self.tell(HintKind::Ticket(Some(BLUEPRINTED)));
         let mut v = self.lock().view(BLUEPRINTED).unwrap_or_else(|| json!({}));
         v["said"] = json!(if kind == "reply" {
             "Your reply is sent to the planner. It reads it on its next turn."
@@ -1662,9 +1660,9 @@ impl World {
                 format!("#{n} is closed {how}.")
             }
         };
-        self.tell("ticket", json!({"issue": n}));
-        self.tell("tickets", json!({}));
-        self.tell("releases", json!({}));
+        self.tell(HintKind::Ticket(Some(n)));
+        self.tell(HintKind::Tickets);
+        self.tell(HintKind::Releases);
         // Industry's answer is the view, with its sentence beside it.
         let mut view = self.lock().view(n).unwrap_or_else(|| json!({}));
         view["said"] = json!(said);
@@ -1847,7 +1845,7 @@ impl FixtureIndustry {
                         s.prepared_at = None;
                         if more > 0 {
                             drop(s);
-                            w.tell("releases", json!({}));
+                            w.tell(HintKind::Releases);
                             return reply(409, json!({"error": gained_said(RELEASES[k].2, more)}));
                         }
                         // Merged and tagged. A patch rolls nothing; the
@@ -1859,7 +1857,7 @@ impl FixtureIndustry {
                                "version": version, "pull": State::bump()})
                     }
                 };
-                w.tell("releases", json!({}));
+                w.tell(HintKind::Releases);
                 reply(200, answer)
             }
             (Method::POST, ["obeya", "f", _, "releases", "plan"]) => {
@@ -1890,8 +1888,8 @@ impl FixtureIndustry {
                     s.order = to;
                     moved
                 };
-                w.tell("releases", json!({}));
-                w.tell("tickets", json!({}));
+                w.tell(HintKind::Releases);
+                w.tell(HintKind::Tickets);
                 reply(
                     200,
                     json!({"ok": true, "said": format!("The plan is applied: {moved} tickets moved. The factory takes them in this order."), "moved": moved}),
@@ -1969,8 +1967,8 @@ impl FixtureIndustry {
                         format!("#{n} is in {} now.", RELEASES[to].2)
                     }
                 };
-                w.tell("releases", json!({}));
-                w.tell("tickets", json!({}));
+                w.tell(HintKind::Releases);
+                w.tell(HintKind::Tickets);
                 reply(200, json!({"ok": true, "said": said}))
             }
             (Method::GET, ["obeya", "f", _, "ticket", n, "session"]) => {
@@ -2131,7 +2129,7 @@ impl FixtureIndustry {
                     }
                     s.points.entry(n).or_default().push(point.to_owned());
                 }
-                w.tell("ticket", json!({"issue": n}));
+                w.tell(HintKind::Ticket(Some(n)));
                 reply(
                     200,
                     json!({"ok": true, "url": format!("https://example.com/acme/acme-web/issues/{n}")}),
@@ -2174,8 +2172,8 @@ impl FixtureIndustry {
                     }
                     changed
                 };
-                w.tell("ticket", json!({"issue": n}));
-                w.tell("tickets", json!({}));
+                w.tell(HintKind::Ticket(Some(n)));
+                w.tell(HintKind::Tickets);
                 reply(200, json!({"number": n, "changed": changed}))
             }
             (Method::POST, ["obeya", "f", _, "ticket", n, "comment"]) => {
@@ -2277,7 +2275,7 @@ impl FixtureIndustry {
                     };
                     (n, subs, epic, slot, RELEASES[slot].1)
                 };
-                w.tell("tickets", json!({}));
+                w.tell(HintKind::Tickets);
                 let subs_json: Vec<Value> = subs
                     .iter()
                     .map(|k| json!({"number": k, "url": format!("https://example.com/acme/acme-web/issues/{k}")}))
@@ -2304,13 +2302,19 @@ impl Industry for FixtureIndustry {
         Box::pin(self.answer(method, path, body))
     }
 
+    // Obeya asks `hints`, the stream in its terms; the old form goes from
+    // the trait with `call` (step O4.9).
     fn events<'a>(
         &'a self,
         _session: &'a str,
-        factory: &'a str,
+        _factory: &'a str,
     ) -> Fut<'a, Result<mpsc::Receiver<Hint>, Down>> {
+        Box::pin(async { Err(Down::Unreachable) })
+    }
+
+    fn hints<'a>(&'a self, on: On<'a>) -> Fut<'a, Result<mpsc::Receiver<HintKind>, Down>> {
         Box::pin(async move {
-            if factory != FACTORY {
+            if on.factory != FACTORY {
                 return Err(Down::Unreachable);
             }
             let mut rx = self.0.events.subscribe();

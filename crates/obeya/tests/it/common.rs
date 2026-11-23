@@ -10,8 +10,9 @@ use bytes::Bytes;
 use http_body_util::{BodyExt as _, Full};
 use hyper::{Method, Request};
 use obeya::Fut;
+use obeya::answers::HintKind;
 use obeya::config::Limits;
-use obeya::industry::{Answer as Reply, Down, Hint, Industry};
+use obeya::industry::{Answer as Reply, Down, Hint, Industry, On};
 use obeya::memory::LocalMemory;
 use obeya::model::{Answer, Args, Failure, Message, Model, ToolCall, ToolSpec};
 use obeya::store::Stores;
@@ -67,7 +68,7 @@ pub struct FakeIndustry {
     answers: Mutex<HashMap<(String, String), Result<Reply, Down>>>,
     pub seen: Mutex<Vec<Seen>>,
     /// One sender per open upstream stream.
-    hints: Mutex<Vec<mpsc::Sender<Hint>>>,
+    hints: Mutex<Vec<mpsc::Sender<HintKind>>>,
     /// How many upstream streams were opened.
     pub streams: AtomicUsize,
 }
@@ -97,16 +98,10 @@ impl FakeIndustry {
             .collect()
     }
 
-    #[allow(dead_code)]
-    pub async fn hint(&self, kind: &str, data: Value) {
+    pub async fn hint(&self, h: HintKind) {
         let all = self.hints.lock().unwrap().clone();
         for tx in all {
-            let _ = tx
-                .send(Hint {
-                    kind: kind.to_owned(),
-                    data: data.clone(),
-                })
-                .await;
+            let _ = tx.send(h.clone()).await;
         }
     }
 }
@@ -139,11 +134,16 @@ impl Industry for FakeIndustry {
         })
     }
 
+    // Obeya asks `hints`; the old form goes from the trait in step O4.9.
     fn events<'a>(
         &'a self,
         _session: &'a str,
         _factory: &'a str,
     ) -> Fut<'a, Result<mpsc::Receiver<Hint>, Down>> {
+        Box::pin(async { Err(Down::Unreachable) })
+    }
+
+    fn hints<'a>(&'a self, _on: On<'a>) -> Fut<'a, Result<mpsc::Receiver<HintKind>, Down>> {
         Box::pin(async move {
             self.streams.fetch_add(1, Ordering::SeqCst);
             let (tx, rx) = mpsc::channel(16);

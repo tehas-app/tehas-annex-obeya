@@ -13,10 +13,10 @@ use hyper::{Response, StatusCode};
 use serde_json::{Value, json};
 
 use super::{App, Out, Who, error};
-use crate::answers::{Board, ReleasesAnswer, Ticket};
+use crate::answers::{Board, HintKind, RefillHint, ReleasesAnswer, Ticket};
 use crate::asks::{AnswerAsk, AsCame, ChangeAsk, MoveAsk, Place, Press, PressKind};
 use crate::decide;
-use crate::industry::{Down, Fail, Hint, On, Why};
+use crate::industry::{Down, Fail, On, Why};
 use crate::store::{
     Act, Action, ChatKind, Choice, Choices, EditState, Internal, Line, LineData, Person, Pressed,
     Queued, Speaker, Status,
@@ -1509,12 +1509,9 @@ pub(super) fn preview_up(app: &Arc<App>, factory: &str, n: u64, link: &decide::T
 }
 
 /// The next release was filled from the backlog: a note in the chats about
-/// the tickets that moved, and a word to the pages. A hint that does not
-/// read as one is passed over, never guessed.
-fn refill(app: &Arc<App>, factory: &str, data: &Value) {
-    let Some(crate::answers::RefillHint { release, tickets }) = crate::answers::read(data) else {
-        return;
-    };
+/// the tickets that moved, and a word to the pages.
+fn refill(app: &Arc<App>, factory: &str, r: &RefillHint) {
+    let RefillHint { release, tickets } = r;
     if tickets.is_empty() {
         return;
     }
@@ -1529,7 +1526,7 @@ fn refill(app: &Arc<App>, factory: &str, data: &Value) {
         decide::listed(&named)
     );
     let mut told = BTreeSet::new();
-    for n in &tickets {
+    for n in tickets {
         for (key, cid) in app.stores.watchers(factory, *n) {
             if !told.insert((key.clone(), cid.clone())) {
                 continue;
@@ -1554,18 +1551,16 @@ fn signed_out(app: &App, login: &str, factory: &str) {
 }
 
 /// One hint from industry, acted on. False when the session is over.
-async fn hint(app: &Arc<App>, factory: &str, session: &str, h: Hint) -> bool {
-    match h.kind.as_str() {
-        "tickets" | "queue" => {
+async fn hint(app: &Arc<App>, factory: &str, session: &str, h: HintKind) -> bool {
+    match h {
+        HintKind::Tickets | HintKind::Queue => {
             if let Err(Down::SignIn) = app.refresh(factory, session).await {
                 return false;
             }
         }
-        "releases" => app.hub.to_factory(factory, json!({"kind": "releases"})),
-        "ticket" => {
-            if let Some(n) =
-                crate::answers::read::<crate::answers::TicketHint>(&h.data).map(|t| t.issue)
-            {
+        HintKind::Releases => app.hub.to_factory(factory, json!({"kind": "releases"})),
+        HintKind::Ticket(n) => {
+            if let Some(n) = n {
                 app.hub
                     .to_factory(factory, json!({"kind": "ticket", "n": n}));
                 millwright_round(app, factory, session, n).await;
@@ -1574,9 +1569,11 @@ async fn hint(app: &Arc<App>, factory: &str, session: &str, h: Hint) -> bool {
                 return false;
             }
         }
-        "refill" => refill(app, factory, &h.data),
-        "signed_out" => return false,
-        _ => {}
+        HintKind::Refill(Some(r)) => refill(app, factory, &r),
+        HintKind::SignedOut => return false,
+        // A refill that does not read is passed over, never guessed, and
+        // so is a kind Obeya does not act on.
+        HintKind::Refill(None) | HintKind::Other => {}
     }
     true
 }
@@ -1593,7 +1590,11 @@ pub(super) async fn upstream(app: &Arc<App>, factory: &str, login: &str) {
             signed_out(app, login, factory);
             return;
         };
-        match app.industry.events(&session, factory).await {
+        let on = On {
+            session: &session,
+            factory,
+        };
+        match app.industry.hints(on).await {
             Err(Down::SignIn) => {
                 app.sessions.end_industry(&session);
                 signed_out(app, login, factory);
