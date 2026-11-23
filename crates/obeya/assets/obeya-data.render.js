@@ -1,46 +1,42 @@
 // The page's sources on the tehas kit: one feed per address of Obeya's own
 // server (the spec, section 5), each with the same options wherever it is
-// read, the live stream, and the requests a press makes. The feeds live as
-// long as the page, under its owner (kit/state.js), so the page can ask one
-// again after a press; the islands read them under <Loading> and <Errored>.
+// read, and the live stream; their paths and the requests a press makes are
+// obeya-routes.js's. The feeds live as long as the page, under its owner
+// (kit/state.js), so the page can ask one again after a press; the islands
+// read them under <Loading> and <Errored>.
 import { createEffect, createOptimisticStore, createRoot, flush, untrack } from "./kit/vendor/solid.js";
 import { feed } from "./kit/feed.js";
 import { stream } from "./kit/stream.js";
-import { press } from "./kit/press.js";
 import { shared } from "./kit/state.js";
 import { RELEASES, STATE, TICKETS, VIEW, why } from "./obeya-answers.js";
 import { DOWN } from "./obeya-text.js";
+import { PATH, signInNeeded } from "./obeya-routes.js";
 import { usePage } from "./obeya-page.state.js";
 
 /** @typedef {ReturnType<typeof feed>} Feed */
-/** @typedef {{ status: number, body: any }} Answer */
+/** @typedef {import("./obeya-routes.js").Reply} Answer */
 
-/** Where the page's calls go: `/api/f/<factory><path>`. @param {string} path */
-export const api = (path) => "/api/f/" + (globalThis.document?.body?.dataset.obeyaFactory || "") + path;
+// The client and the sign-in hook, handed on until every caller asks by name.
+export { call, onSignIn } from "./obeya-routes.js";
 
 const HEADERS = { accept: "application/json" };
 const ASK = { credentials: /** @type {RequestCredentials} */ ("same-origin"), headers: HEADERS };
 
-/** @type {() => void} */
-let signIn = () => {};
-/** What a 401 does: the page asks for a sign-in. @param {() => void} fn */
-export const onSignIn = (fn) => { signIn = fn; };
-
 /** @param {string} path @param {Record<number, any>} [accept] @returns {Feed} */
 const source = (path, accept) => shared("obeya:" + path, () => {
-  const f = feed(api(path), accept ? { ...ASK, accept } : ASK);
-  createEffect(() => f.meta()?.status === 401, (out) => { if (out) signIn(); });
+  const f = feed(path, accept ? { ...ASK, accept } : ASK);
+  createEffect(() => f.meta()?.status === 401, (out) => { if (out) signInNeeded(); });
   return f;
 });
 
 /** The person's state: their chats, pins, anchors, needs and commands. */
-export const person = () => source("/state", STATE);
+export const person = () => source(PATH.state(), STATE);
 /** The factory's open tickets. */
-export const tickets = () => source("/tickets", TICKETS);
+export const tickets = () => source(PATH.tickets(), TICKETS);
 /** The current release, the next one and the backlog. */
-export const releases = () => source("/releases", RELEASES);
+export const releases = () => source(PATH.releases(), RELEASES);
 /** Industry's view of ticket `n`. @param {number} n */
-export const view = (n) => source("/t/" + n + "/view", VIEW);
+export const view = (n) => source(PATH.view(n), VIEW);
 
 /**
  * The presses on their way, by key ("say", "pin:<cid>", "act:<n>:<kind>"),
@@ -74,28 +70,6 @@ const mark = (f) => ({ m: f.meta(), e: f.error() });
  */
 export const again = async (f) => { await f.refresh(); };
 
-/**
- * One request to Obeya's server, as a kit press: its status and its JSON,
- * never thrown. A request that could not be made is status 0, with DOWN.
- * @param {string} method @param {string} path @param {any} [body]
- * @returns {Promise<Answer>}
- */
-export async function call(method, path, body) {
-  let a;
-  try {
-    // As text: a 2xx whose body is not JSON keeps its status, with {}.
-    const r = await press(path, { ...ASK, method, body, parse: "text" });
-    let b = null;
-    try { b = JSON.parse(r.data); } catch (_) { /* not JSON */ }
-    a = { status: r.status, body: b && typeof b === "object" ? b : {} };
-  } catch (e) {
-    const err = /** @type {any} */ (e);
-    a = typeof err.status === "number" ? { status: err.status, body: err.data && typeof err.data === "object" ? err.data : {} } : { status: 0, body: { error: DOWN } };
-  }
-  if (a.status === 401) signIn();
-  return a;
-}
-
 /** The sentence of an answer. @param {Answer} a */
 export const said = (a) => why(a.body);
 
@@ -115,7 +89,7 @@ const LIVE = { format: /** @type {"ndjson"} */ ("ndjson"), credentials: ASK.cred
 export function live(on, out) {
   return createRoot((dispose) => {
     // One connection: the listeners differ, the options do not.
-    const [s] = on.map((fn) => stream(api("/live"), { ...LIVE, on: fn }));
+    const [s] = on.map((fn) => stream(PATH.live(), { ...LIVE, on: fn }));
     createEffect(() => (s.state() === "closed" && refused(s.status()) ? s.status() : 0), (status) => {
       if (!status) return;
       const body = /** @type {any} */ (untrack(() => s.error()))?.data;
