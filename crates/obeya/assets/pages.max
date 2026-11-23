@@ -322,6 +322,12 @@
 # 2f4e8701 (T11.7): the kit's new events.js is served with the kit, so the
 # total grows by its 2913 bytes. No page loads it yet (O8.9 does), so the
 # first view does not move.
+# Raised again, for the owner to confirm, for the factory's events on the
+# page (O8.9, D30): the live stream hands each factory event industry sends
+# to the kit's raise, and counts a refused one. The first view and the
+# total by 1249 bytes of script, in obeya-data.render.js. The kit's
+# events.js is a new line, loaded with the first factory event, so the
+# first view does not carry its 2913 bytes.
 # Raised again, for the owner to confirm, for the page's event names in one
 # module (coding standard v2, O8.6): obeya-events.js holds the live stream's
 # kinds, the islands' event names and the channel between the person's own
@@ -330,9 +336,11 @@
 # and the ticket's by 64, as the frozen band, Debug output and Prioritize
 # are now said by the island that draws them. Nothing a person sees
 # changes. The acts, Prioritize and the ticket's part are smaller.
+# Merged after O8.9, the data module's two listeners share one comment, so
+# the first view and the total are each 5 bytes under the two raises added.
 library solid 123689
-page obeya 214903 59699
-total obeya 409356 111409
+page obeya 216147 59699
+total obeya 410600 111409
 lazy account 4470
 lazy acts 41006
 lazy board 46418
@@ -341,6 +349,7 @@ lazy commands 5058
 lazy debug 9196
 lazy dock 10317
 lazy edit 5141
+lazy kit/events 2913
 lazy draft 5813
 lazy list 15937
 lazy log 17919

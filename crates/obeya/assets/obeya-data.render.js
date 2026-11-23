@@ -76,9 +76,40 @@ const LIVE = { format: /** @type {"sse"} */ ("sse"), credentials: ASK.credential
 /** The stream's opening event carries the server's time: the page's clock is set by it. @param {{ data: { kind?: string, at?: unknown } }} event */
 const opened = ({ data: e }) => { if (e.kind === KIND.opened && typeof e.at === "number") usePage().actions.clock(e.at - Date.now()); };
 
+/** The factory's events the stream brought, raised or refused. A refused one is dropped, never guessed or rewritten, and only counted. */
+export const envelopes = { raised: 0, refused: 0 };
+/** The kit's events.js, loaded with the first factory event, not in the first view. @type {Promise<typeof import("./kit/events.js")> | null} */
+let kit = null;
+
+/**
+ * Raises a factory event through the kit, in the order they came. Obeya's
+ * own events carry their `kind`; an envelope cannot, as `raise` refuses a
+ * field that is not an envelope's.
+ * @param {{ type: string, data: unknown }} e
+ */
+function factory({ type, data }) {
+  if (!data || typeof data !== "object" || "kind" in data) return;
+  const envelope = /** @type {import("./kit/events.js").Envelope} */ (data);
+  kit = kit || import("./kit/events.js");
+  kit.then(({ raise }) => {
+    try {
+      if (type !== envelope.event) throw new TypeError("raise: named other than its envelope");
+      raise(envelope);
+      envelopes.raised++;
+    } catch {
+      envelopes.refused++;
+    }
+  }, () => {
+    // Not loaded: this one is dropped, and the next asks again.
+    kit = null;
+    envelopes.refused++;
+  });
+}
+
 /**
  * The live stream, server-sent events, heard by each of `on` while the
- * root that asked lives. A 4xx ends it, and `out` gets what it means
+ * root that asked lives, and the factory's events among them raised
+ * through the kit. A 4xx ends it, and `out` gets what it means
  * ("sign-in" for a 401) and the server's sentence, read from the refused
  * answer's body.
  * @param {((e: { data: any }) => void)[]} on @param {(why: import("./obeya-answers.js").Why, text: string) => void} out
@@ -88,7 +119,7 @@ export function live(on, out) {
   return createRoot((dispose) => {
     // One connection: the listeners differ, the options do not. The clock
     // is set first, as the stream opens.
-    const [s] = [opened, ...on].map((fn) => stream(PATH.live(), { ...LIVE, on: fn }));
+    const [s] = [opened, ...on, factory].map((fn) => stream(PATH.live(), { ...LIVE, on: fn }));
     createEffect(() => (s.state() === "closed" && refused(s.status()) ? s.status() : 0), (status) => {
       if (!status) return;
       const body = /** @type {any} */ (untrack(() => s.error()))?.data;
