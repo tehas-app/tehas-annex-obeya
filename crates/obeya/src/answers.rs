@@ -817,18 +817,15 @@ impl Verbatim {
 
     /// A close's answer (D15), as industry sends it: the ticket's view
     /// after it, with industry's sentence beside the view's own fields as
-    /// `said`. The sentence, if it said one, and the document without it.
-    /// An industry that answers a close as any other press, with the view
-    /// alone, says nothing of its own. None when `said` is there and not
-    /// text; whether the rest reads as a view is `industry::read::close`'s.
-    pub(crate) fn closed(&self) -> Option<(Option<String>, Verbatim)> {
+    /// `said`. The sentence and the document without it; None when `said`
+    /// is not text, or not there. Whether the rest reads as a view is
+    /// `industry::read::close`'s.
+    pub(crate) fn closed(&self) -> Option<(String, Verbatim)> {
         let mut view = self.0.clone();
-        let said = match view.as_object_mut().and_then(|o| o.remove("said")) {
-            None | Some(Value::Null) => None,
-            Some(Value::String(s)) => Some(s),
-            Some(_) => return None,
-        };
-        Some((said, Verbatim(view)))
+        match view.as_object_mut()?.remove("said") {
+            Some(Value::String(said)) => Some((said, Verbatim(view))),
+            _ => None,
+        }
     }
 }
 
@@ -885,7 +882,7 @@ pub enum Access {
 /// A close's answer (D15).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Closed {
-    pub said: Option<String>,
+    pub said: String,
     /// The view, with `said` taken out of the document.
     pub view: Answered<View>,
 }

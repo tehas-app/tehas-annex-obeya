@@ -196,7 +196,7 @@ pub fn press(status: u16, bytes: &[u8]) -> Result<Answered<View>, Fail> {
 }
 
 /// The view after a close, and industry's sentence beside its fields as
-/// `said`: null, absent or text, or the answer is unreadable.
+/// `said`, which is text, or the answer is unreadable.
 pub fn close(status: u16, bytes: &[u8]) -> Result<Closed, Fail> {
     let doc = table(Caller::Factory, status, bytes)?;
     let (said, doc) = doc.closed().ok_or(Fail::Unreadable)?;

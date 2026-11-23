@@ -216,8 +216,8 @@ fn every_answer_reads_as_its_type() {
     let closed =
         read::close(200, body("act.close.json").to_string().as_bytes()).expect("a close reads");
     assert_eq!(
-        closed.said.as_deref(),
-        Some("#433 is closed as not planned. Its pull request #512 stays open.")
+        closed.said,
+        "#433 is closed as not planned. Its pull request #512 stays open."
     );
     assert!(closed.view.doc.as_json().get("said").is_none());
     for name in ["ticket.json", "act.close.json"] {
@@ -1121,10 +1121,6 @@ fn granted(a: &Access) -> &'static str {
     }
 }
 
-fn closed(c: &answers::Closed) -> &'static str {
-    if c.said.is_some() { "said" } else { "silent" }
-}
-
 fn commented(c: &Comment) -> &'static str {
     match c {
         Comment::Posted(_) => "posted",
@@ -1297,7 +1293,7 @@ async fn the_fixture_answers_in_industrys_shapes() {
         on,
         "act.close.json",
         |i, o| i.close(o, 424, &not_planned),
-        closed
+        plain
     );
     like!(
         wrong,
@@ -1305,7 +1301,7 @@ async fn the_fixture_answers_in_industrys_shapes() {
         on,
         "act.close.refused.json",
         |i, o| i.close(o, 440, &completed),
-        closed
+        plain
     );
     // An answer to #418's question (D26): by its word, as the person; as
     // another; and a word the question does not offer.
@@ -1422,7 +1418,7 @@ async fn the_fixture_kept_by_labels_alone_answers_in_industrys_shapes() {
         on,
         "act.refused.json",
         |i, o| i.close(o, 455, &completed),
-        closed
+        plain
     );
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
@@ -1804,21 +1800,20 @@ async fn each_named_method_reads_industrys_samples() {
         .await
         .unwrap();
     assert_eq!(
-        c.said.as_deref(),
-        Some("#433 is closed as not planned. Its pull request #512 stays open.")
+        c.said,
+        "#433 is closed as not planned. Its pull request #512 stays open."
     );
     assert!(c.view.doc.as_json().get("said").is_none());
     let mut want = body("act.close.json");
     want.as_object_mut().unwrap().remove("said");
     assert_eq!(c.view.doc.as_json(), &want);
-    // An industry that answers a close as any other press says nothing of
-    // its own.
+    // A close answered with the view alone, as any other press, is
+    // unreadable: industry 2.0 always says its sentence.
     let c = playing("ticket.json")
         .await
         .close(ON, 431, &not_planned())
-        .await
-        .unwrap();
-    assert_eq!((c.said, c.view.read.issue), (None, 431));
+        .await;
+    assert_eq!(c, Err(Fail::Unreadable));
     let r = playing("act.close.refused.json")
         .await
         .close(ON, 406, &not_planned())
@@ -2358,7 +2353,7 @@ fn a_field_dropped_from_a_yes_is_unreadable_not_empty() {
         ("prepare.json", vec!["ok", "said", "version", "pull"]),
         ("release.json", vec!["ok", "said", "version", "pull"]),
         ("act.json", VIEW_FIELDS.to_vec()),
-        ("act.close.json", VIEW_FIELDS.to_vec()),
+        ("act.close.json", [&VIEW_FIELDS[..], &["said"]].concat()),
         ("text.json", vec!["ok", "url"]),
         ("change.json", vec!["number", "changed"]),
         ("comment.json", vec!["url"]),
@@ -2405,18 +2400,15 @@ fn a_field_dropped_from_a_yes_is_unreadable_not_empty() {
         panic!("a piece")
     };
     assert_eq!(p.size, None);
-    // A close's sentence is text, null or absent, never anything else.
+    // A close's sentence is text, never anything else.
     let mut c = body("act.close.json");
-    c["said"] = json!(7);
-    assert_eq!(
-        read::close(200, c.to_string().as_bytes()),
-        Err(Fail::Unreadable)
-    );
-    c["said"] = Value::Null;
-    assert_eq!(
-        read::close(200, c.to_string().as_bytes()).unwrap().said,
-        None
-    );
+    for said in [json!(7), Value::Null] {
+        c["said"] = said;
+        assert_eq!(
+            read::close(200, c.to_string().as_bytes()),
+            Err(Fail::Unreadable)
+        );
+    }
 }
 
 /// Each yes re-statused reads by the status table, with the sentence kept

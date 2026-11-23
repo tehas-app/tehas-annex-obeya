@@ -707,7 +707,7 @@ function askClose(P, n, reasons) {
       /** @type {HTMLDialogElement} */ (P.d.getElementById("obeya-confirm")).close();
       dlg.close();
       P.closeSheet();
-      P.toast(a.body.said || "#" + n + " is closed as " + as + ".");
+      P.toast(a.body.said);
       if (P.S().cur.n !== n) P.openTicket(n);
       // The press that opened the dialog goes with the close, so focus goes
       // to the chat's box rather than to the page.

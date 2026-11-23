@@ -741,8 +741,8 @@ fn ticket_changed(app: &App, factory: &str, n: u64) {
 
 /// A person's close of ticket `n` (D15), from the page's own dialog only,
 /// which asked first: never from a helper's line. It goes out held to
-/// industry's shape, as the person. The sentence said, industry's own when
-/// it says one, and the ticket's view after it.
+/// industry's shape, as the person. Industry's sentence, in Obeya's words,
+/// and the ticket's view after it.
 pub(super) async fn close(
     app: &Arc<App>,
     who: &Who,
@@ -779,10 +779,7 @@ pub(super) async fn close(
         ),
         None,
     );
-    let said = closed.said.map_or_else(
-        || format!("#{n} is closed as {words}."),
-        |s| crate::plain::sentence(&decide::close_said(&s)),
-    );
+    let said = crate::plain::sentence(&decide::close_said(&closed.said));
     Ok((said, with_stage(app, factory, n, closed.view.doc.as_json())))
 }
 
