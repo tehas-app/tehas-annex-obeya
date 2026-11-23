@@ -3082,6 +3082,9 @@ const COMMENTS = {
   425: [["bea", "", 76, "Checked the numbers: no visits to the old wizard in two months. Good to remove."], ["tehas", "factory", 70, "Ready to start. Waiting for a go-ahead."]],
   427: [["tehas", "factory", 20, "Plan agreed. Building in 11 steps."], ["alice", "", 18, "Thanks! Please keep the answers for a day at most."]],
 };
+// The sample plugin answered #418's question as the factory's bot (D33): its
+// answer is drawn by its text, and the question stays open to the person.
+if (SHAPED) COMMENTS[418] = COMMENTS[418].concat([["tehas", "factory", 10, "Per account."]]);
 function ticketOf(c) {
   if ((c.topic && c.topic.epic) || joinedEpic(c)) {
     const ep = joinedEpic(c) || c.topic;

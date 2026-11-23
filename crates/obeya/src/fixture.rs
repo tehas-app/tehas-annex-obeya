@@ -165,6 +165,8 @@ const ALICES: [u64; 7] = [418, 431, 425, 427, 412, 421, 436];
 /// kind `phase` with its label.
 const PHASE: &str = "audit-review";
 const PHASE_LABEL: &str = "tehas:p-audit-review";
+/// The commit of the sample plugin that answers #418's question (D33).
+const PLUGIN_COMMIT: &str = "5a3c1e0d9b8f7a6e5d4c3b2a1f0e9d8c7b6a5f4e";
 const PHASED: u64 = 457;
 
 /// Industry's state kind for a prototype state.
@@ -1281,6 +1283,14 @@ impl State {
                        "text": text, "more": 0, "url": format!("https://example.com/acme/acme-web/issues/{n}#c{k}")})
             }))
             .collect();
+        // The sample plugin answered #418's question as the factory's bot
+        // (D33): its answer has a `how` and a `plugin` Obeya does not read,
+        // and the question stays open to the person.
+        if self.plugins == Plugins::Sample && n == 418 {
+            logbook.push(json!({"id": "c-plugin", "at": now - 10 * 3600, "who": "tehas", "kind": "answer",
+                                "how": "plugin", "by": "tehas", "plugin": {"name": "spec-interview", "commit": PLUGIN_COMMIT},
+                                "text": "Per account.", "more": 0, "url": format!("https://example.com/acme/acme-web/issues/{n}#c-plugin")}));
+        }
         // The closing (D15): the one comment industry posts as the person,
         // "Duplicate of #m." first for a duplicate, then the note, then who
         // closed it and how; then the closing itself, as industry is asked

@@ -649,6 +649,36 @@ can add to a line without breaking an older reader:
 scenario "a chat line of an unknown kind, with blocks, is drawn as its
 text" the page on the prototype and the built Obeya.
 
+### An answer by a plugin
+
+From tehas 2.1 (D33). A plugin may answer a question as the factory's
+bot. tehas's answer record then carries `how` "plugin", `by` the bot's
+login and an optional `plugin`, `{name, commit}`. Industry passes it on
+in its `/obeya/*` answers as a logbook entry and as an item of the
+ticket view's `chat`. The rules for 1.x:
+
+- Obeya types no `how`. A logbook entry is read for `who`, `kind` and
+  `text`; a chat item is not typed and is passed to the page as it came.
+  A `how`, a field or a kind Obeya does not know (`plugin` among them,
+  and `blocks` on a chat item, D31) is passed over, never refused,
+  dropped or shown as unreadable.
+- Such an answer is drawn by its `text`, in the logbook, as a comment by
+  `by`, the bot's login.
+- It is never the person's act. Obeya shows a press as sent only from
+  industry's `pending` and its own notes of the person's presses, and
+  counts a chat item's press by another login as someone else's
+  (`decide::others_pressed`). No "you", no own styling, no "Sent".
+- The question's presses stay open after it, so the person can answer
+  again.
+- "Answered by <plugin>" is not drawn in 1.x.
+
+`tests/it/plugin_answer.rs` holds the server's half,
+`assets/test/models.test.mjs` and `assets/test/text.test.mjs` the page's
+model, and the oracle's scenario "an answer by a plugin is drawn by its
+text, and the question stays open to the person" the page on the
+prototype and the built Obeya.
+
+
 ### The stores' schema
 
 Under `--state`: `obeya.db`, shared, and `people/<key>.db` per person,

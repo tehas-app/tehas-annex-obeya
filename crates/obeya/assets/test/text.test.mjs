@@ -71,6 +71,18 @@ test("the repository by the wordmark, from a ticket's address", () => {
   for (const u of ["https://example.com/acme", "https://example.com/", "not an address", "", undefined]) assert.equal(repoName(u), null, String(u));
 });
 
+test("an answer by a plugin (D33): the question's presses stay open, none reads sent", () => {
+  const BOT = "tehas-acme[bot]", plugin = { name: "audit", commit: "0123456" };
+  const answers = [{ label: "Per account", choice: "option:1" }, { label: "Per internet address", choice: "option:2" }];
+  const view = { actions: [{ kind: "hold", enabled: true, why: null }], question: { answers, why: null }, pending: null,
+    logbook: [{ id: "a", at: 0, who: BOT, kind: "answer", how: "plugin", by: BOT, plugin, text: "Per account." }],
+    chat: [{ id: 1, at: 0, kind: "press", who: BOT, how: "plugin", by: BOT, plugin, text: "Answered: Per account" }] };
+  const p = ticketPresses(view, 418, false, {});
+  assert.deepEqual(p.question, answers.map((a) => ({ label: a.label, choice: a.label, sent: false, busy: false, why: null })));
+  assert.deepEqual(p.actions.map((a) => [a.label, a.sent, a.enabled]), [["Hold", false, true]]);
+  assert.equal(p.stale, null);
+});
+
 test("a press the factory has not acted on reads as sent on its own button, until it is stale (D16, D26)", () => {
   const actions = [{ kind: "hold", enabled: true, why: null }, { kind: "reply", enabled: true, why: null }, { kind: "close", enabled: true, why: null }];
   const BOTH = [{ label: "Update this issue", choice: "update" }, { label: "End this planning session", choice: "end" }];

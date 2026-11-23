@@ -1623,6 +1623,30 @@ found, the dialog says the ticket is not open here.
   built Obeya show it the same.
 
 
+- D33. An answer by a plugin is read and drawn by its text, never as the
+  person's own act, and the question stays open to the person. In tehas
+  2.1 a plugin may answer a question: the factory's bot posts it, and the
+  answer record carries `how` "plugin", `by` the bot's login and a new
+  optional `plugin` (its name and commit). It reaches Obeya through
+  industry's `/obeya/*` answers as a logbook entry and a chat item of the
+  ticket's view (industry#1645). Obeya types no `how`: a logbook entry is
+  read for its `who`, `kind` and `text`, a chat item is passed on as it
+  came, and fields or kinds it does not know (`how`, `by`, `plugin`, and
+  `blocks` per D31) are passed over, never refused, dropped or shown as
+  unreadable. Such an answer is drawn by its `text`, as a comment by `by`,
+  the bot's login, in the logbook. It is never shown as the person's: no
+  "you", no own styling, no "Sent" on the person's presses, which come
+  only from industry's pending press and Obeya's own notes. The
+  question's presses stay open, so the person can answer again. "Answered
+  by <plugin>" is not drawn; that is 1.1. The contract is under "An
+  answer by a plugin" in `docs/architecture.md`. The fixture's and the
+  prototype's `?sample=plugin` add such an answer to #418's logbook, and
+  the scenario "an answer by a plugin is drawn by its text, and the
+  question stays open to the person" shows it. The owner's decision,
+  relayed by the trio, 2026-11-23; the prototype and the built Obeya show
+  it the same.
+
+
 ## Open, for the owner
 
 Found while building; each needs the owner's word. The handover gives a
