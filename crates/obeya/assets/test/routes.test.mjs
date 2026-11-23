@@ -1,0 +1,178 @@
+// The page API's contract (obeya-routes.js): each ask sends the method,
+// path and body bytes the page sent before it was named, every arm of the
+// server's router (src/web/api.rs, read as text) has an ask or a path and
+// every ask has an arm, and every ask reads its statuses through a row of
+// MEANS (obeya-answers.js).
+import { test, beforeEach } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+globalThis.document = /** @type {any} */ ({ body: { dataset: { obeyaFactory: "acme" } } });
+
+const { ask, call, onSignIn, PATH, signInNeeded } = await import("../obeya-routes.js");
+const { MEANS } = await import("../obeya-answers.js");
+const { DOWN } = await import("../obeya-text.js");
+
+const API = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "..", "..", "src", "web", "api.rs"), "utf8");
+
+/** @type {{ method: string, url: string, body: string | undefined }[]} */
+let sent = [];
+/** @type {() => Response} */
+let answer = () => new Response("{}", { status: 200 });
+globalThis.fetch = /** @type {any} */ (async (/** @type {string} */ url, /** @type {any} */ init) => {
+  sent.push({ method: init.method, url, body: init.body });
+  return answer();
+});
+beforeEach(() => { sent = []; answer = () => new Response("{}", { status: 200 }); });
+
+const F = "/api/f/acme";
+/**
+ * Each ask with sample arguments, and what it sends: the bytes the page's
+ * callers sent before the asks were named (obeya-acts.render.js,
+ * obeya-page.js, obeya-debug.js, obeya-session.js, obeya-signin.js,
+ * obeya-tour.js), keys in the same order.
+ * @type {[string, () => Promise<any>, string, string, string | undefined][]}
+ */
+const ASKS = [
+  ["signIn", () => ask.signIn("c0de", "v3r"), "POST", "/api/session", '{"code":"c0de","verifier":"v3r"}'],
+  ["signOut", () => ask.signOut(), "POST", "/api/signout", "{}"],
+  ["clearHistory", () => ask.clearHistory(), "POST", "/api/history/clear", '{"confirm":"clear"}'],
+  ["newChat", () => ask.newChat(), "POST", F + "/chats", "{}"],
+  ["chat", () => ask.chat("c1"), "GET", F + "/chats/c1", undefined],
+  ["removeChat", () => ask.removeChat("c1", true, false), "DELETE", F + "/chats/c1", '{"log":true,"answers_ask":false}'],
+  ["say", () => ask.say("c1", "hi", ["f1"], 3), "POST", F + "/chats/c1/say", '{"text":"hi","files":["f1"],"version":3}'],
+  ["choose", () => ask.choose("c1", { seq: 4, choice: "yes" }, 3), "POST", F + "/chats/c1/choose", '{"seq":4,"choice":"yes","version":3}'],
+  ["pressLine", () => ask.pressLine("c1", { seq: 4 }, 3), "POST", F + "/chats/c1/press", '{"seq":4,"version":3}'],
+  ["draft", () => ask.draft("c1", { split: true, subs: [true, false] }, 3), "PATCH", F + "/chats/c1/draft", '{"split":true,"subs":[true,false],"version":3}'],
+  ["fileDraft", () => ask.fileDraft("c1", {}, 3), "POST", F + "/chats/c1/draft/file", '{"version":3}'],
+  ["keepDraft", () => ask.keepDraft("c1", {}, 3), "POST", F + "/chats/c1/draft/keep", '{"version":3}'],
+  ["pin", () => ask.pin("c1", true), "POST", F + "/chats/c1/pin", '{"on":true}'],
+  ["markRead", () => ask.markRead("c1"), "POST", F + "/chats/c1/read", "{}"],
+  ["upload", () => ask.upload("c1", "a.png", "AAAA"), "POST", F + "/chats/c1/files", '{"name":"a.png","data":"AAAA"}'],
+  ["ticketChat", () => ask.ticketChat(431), "GET", F + "/t/431", undefined],
+  ["sessionPage", () => ask.sessionPage(431), "GET", F + "/t/431/session", undefined],
+  ["sessionPage", () => ask.sessionPage(431, 2048), "GET", F + "/t/431/session?offset=2048", undefined],
+  ["act", () => ask.act(431, { kind: "hold", why: "Waiting." }), "POST", F + "/t/431/act", '{"kind":"hold","why":"Waiting."}'],
+  ["comment", () => ask.comment(431, "Yes."), "POST", F + "/t/431/comment", '{"text":"Yes.","answers_ask":true}'],
+  ["debug", () => ask.debug(431), "GET", F + "/t/431/debug", undefined],
+  ["report", () => ask.report(431, { body: "out", instead: "b", title: "t", expected: "a" }), "POST", F + "/t/431/report", '{"title":"t","expected":"a","instead":"b","body":"out"}'],
+  ["plan", () => ask.plan(), "POST", F + "/releases/plan", "{}"],
+  ["apply", () => ask.apply({ at: 7 }), "POST", F + "/releases/apply", '{"basis":{"at":7}}'],
+  ["moveUnit", () => ask.moveUnit({ issue: 431 }, "next", 2, "b1"), "POST", F + "/releases/move", '{"pin":{"issue":431},"to":"next","at":2,"basis":"b1"}'],
+  ["prepare", () => ask.prepare("minor"), "POST", F + "/releases/prepare", '{"kind":"minor"}'],
+  ["release", () => ask.release("minor"), "POST", F + "/releases/release", '{"kind":"minor"}'],
+  ["search", () => ask.search("a b&c"), "GET", F + "/search?q=a%20b%26c", undefined],
+  ["anchors", () => ask.anchors({ tasks: true, milestones: false }), "PUT", F + "/anchors", '{"tasks":true,"milestones":false}'],
+  ["toured", () => ask.toured(), "POST", F + "/toured", "{}"],
+  ["addCommand", () => ask.addCommand({ name: "ship", text: "Ship it.", shared: true }), "POST", F + "/commands", '{"name":"ship","text":"Ship it.","shared":true}'],
+  ["shareCommand", () => ask.shareCommand("my cmd", false), "PATCH", F + "/commands/my%20cmd", '{"shared":false}'],
+  ["removeCommand", () => ask.removeCommand("ship"), "DELETE", F + "/commands/ship", undefined],
+];
+
+/** The feeds' and the stream's paths, as the data module asks them. */
+const PATHS = [
+  [PATH.state(), F + "/state"], [PATH.tickets(), F + "/tickets"], [PATH.releases(), F + "/releases"], [PATH.view(431), F + "/t/431/view"], [PATH.live(), F + "/live"],
+];
+
+test("each ask sends today's method, path and body, byte for byte", async () => {
+  for (const [name, run, method, url, body] of ASKS) {
+    sent = [];
+    await run();
+    assert.deepEqual(sent, [{ method, url, body }], name);
+  }
+  for (const [got, want] of PATHS) assert.equal(got, want);
+  assert.equal(PATH.base(), F);
+});
+
+/**
+ * The router's arms, read as text: `(&Method::X, ["a", b, ...])`, the
+ * person's before `async fn factory` (under /api/), a factory's after it
+ * (under /api/f/<f>/). A binding is any segment; `step @ ("x" | "y")` is
+ * one of its words.
+ */
+function arms() {
+  const cut = API.indexOf("async fn factory(");
+  assert.ok(cut > 0, "the router's factory arms are found");
+  return [...API.matchAll(/\(&Method::(\w+), \[([^\]]*)\]\)/g)].map((m) => {
+    const segs = m[2] ? m[2].split(/,\s*(?![^(]*\))/).map((s) => s.trim()) : [];
+    const words = segs.map((s) => {
+      const lit = s.match(/^"([^"]*)"$/);
+      if (lit) return [lit[1]];
+      const alt = s.match(/@\s*\(([^)]*)\)/);
+      return alt ? [...alt[1].matchAll(/"([^"]*)"/g)].map((w) => w[1]) : null;
+    });
+    return { method: m[1], factory: /** @type {number} */ (m.index) > cut, words, label: m[1] + " " + (/** @type {number} */ (m.index) > cut ? "f/<f>/" : "") + segs.join("/").replace(/"/g, "") };
+  });
+}
+
+/** The arm a request lands on, or undefined. @param {ReturnType<typeof arms>} all @param {string} method @param {string} url */
+function landing(all, method, url) {
+  const path = url.split("?")[0];
+  const factory = path.startsWith(F + "/");
+  const rest = (factory ? path.slice(F.length + 1) : path.replace(/^\/api\//, "")).split("/");
+  return all.find((a) => a.method === method && a.factory === factory && a.words.length === rest.length && a.words.every((w, i) => w === null || w.includes(rest[i])));
+}
+
+test("every arm of the router has an ask or a path, and every ask an arm", async () => {
+  const all = arms();
+  assert.ok(all.length > 30, "the arms are read");
+  /** @type {Set<string>} */
+  const hit = new Set();
+  for (const [name, run] of ASKS) {
+    sent = [];
+    await run();
+    const a = landing(all, sent[0].method, sent[0].url);
+    assert.ok(a, name + " lands on an arm: " + sent[0].method + " " + sent[0].url);
+    hit.add(a.label);
+  }
+  for (const [p] of PATHS) {
+    const a = landing(all, "GET", p);
+    assert.ok(a, p + " lands on an arm");
+    hit.add(a.label);
+  }
+  // `GET /api/me` has no page caller; only the Rust tests ask it.
+  assert.deepEqual(all.map((a) => a.label).filter((l) => !hit.has(l)), ["GET me"]);
+  assert.ok(all.some((a) => a.label === 'POST f/<f>/releases/step @ (prepare | release)'), "the release step's words are read");
+});
+
+test("every ask has its row in MEANS, and no row is left over", () => {
+  assert.deepEqual(Object.keys(ask).sort(), Object.keys(MEANS).sort());
+  assert.deepEqual([...new Set(ASKS.map((a) => a[0]))].sort(), Object.keys(ask).sort(), "each ask is pinned above");
+});
+
+test("an answer is ok on 2xx, and otherwise says why", async () => {
+  answer = () => new Response('{"chat":{}}', { status: 200 });
+  assert.deepEqual(await ask.chat("c1"), { ok: true, status: 200, body: { chat: {} } });
+  answer = () => new Response('{"error":"That chat is gone."}', { status: 404 });
+  assert.deepEqual(await ask.chat("c1"), { ok: false, status: 404, why: "missing", said: "That chat is gone.", body: { error: "That chat is gone." } });
+  answer = () => new Response('{"error":"Changed.","stale":true}', { status: 409 });
+  assert.equal(/** @type {any} */ (await ask.apply("b")).why, "stale");
+  assert.equal(/** @type {any} */ (await ask.say("c1", "x", [], 1)).why, "stale");
+  assert.equal(/** @type {any} */ (await ask.pin("c1", true)).why, "refused");
+  answer = () => new Response("{}", { status: 413 });
+  assert.equal(/** @type {any} */ (await ask.upload("c1", "a", "b")).why, "too-big");
+  answer = () => new Response("{}", { status: 400 });
+  assert.equal(/** @type {any} */ (await ask.newChat()).why, "refused");
+  answer = () => new Response("{}", { status: 502 });
+  assert.deepEqual(await ask.plan(), { ok: false, status: 502, why: "down", said: DOWN, body: {} });
+  answer = () => { throw new TypeError("offline"); };
+  assert.deepEqual(await ask.toured(), { ok: false, status: 0, why: "down", said: DOWN, body: { error: DOWN } });
+});
+
+test("a 401 asks for a sign-in, from an ask, the client or a feed", async () => {
+  let asked = 0;
+  onSignIn(() => { asked++; });
+  answer = () => new Response('{"error":"Sign in.","sign_in":true}', { status: 401 });
+  assert.equal(/** @type {any} */ (await ask.search("x")).why, "sign-in");
+  assert.equal((await call("GET", F + "/chats/c1")).status, 401);
+  signInNeeded();
+  assert.equal(asked, 3);
+  onSignIn(() => {});
+});
+
+test("a 2xx whose body is not JSON keeps its status, with an empty body", async () => {
+  answer = () => new Response("ok", { status: 200 });
+  assert.deepEqual(await call("POST", F + "/x", {}), { status: 200, body: {} });
+});
