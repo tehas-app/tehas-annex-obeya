@@ -35,7 +35,7 @@ use crate::asks::{
 use crate::config::Limits;
 use crate::decide::{self, Ticket};
 use crate::industry::{Down, Fail, Industry, On, Why};
-use crate::live::Hub;
+use crate::live::{Hub, News};
 use crate::memory::{Hit, Memory};
 use crate::model::Model;
 use crate::session::{Sessions, Standing};
@@ -1017,7 +1017,10 @@ impl App {
         if changed {
             self.hub.to_factory(
                 factory,
-                json!({"kind": "tickets", "tickets": fresh.list, "generatedAt": fresh.generated}),
+                News::TicketsChanged {
+                    tickets: fresh.list.clone(),
+                    generated_at: fresh.generated.clone(),
+                },
             );
         }
         for (n, from, to) in changes {
@@ -1120,7 +1123,9 @@ impl App {
             self.hub.to_person(
                 login,
                 factory,
-                json!({"kind": "chat", "chat": self.summary(login, &c)}),
+                News::ChatChanged {
+                    chat: self.summary(login, &c),
+                },
             );
         }
     }
@@ -1159,7 +1164,7 @@ impl App {
     pub(crate) fn send_needs(&self, login: &str, factory: &str) {
         let needs = self.needs(login, factory);
         self.hub
-            .to_person(login, factory, json!({"kind": "needs", "needs": needs}));
+            .to_person(login, factory, News::NeedsChanged { needs });
     }
 
     /// A line at the end of one of `login`'s chats: kept, remembered, and
@@ -1220,7 +1225,10 @@ impl App {
         self.hub.to_person(
             login,
             factory,
-            json!({"kind": "line", "cid": cid, "line": line}),
+            News::LineAdded {
+                cid: cid.to_owned(),
+                line: Box::new(line.clone()),
+            },
         );
     }
 
@@ -1239,7 +1247,10 @@ impl App {
         self.hub.to_person(
             login,
             factory,
-            json!({"kind": "line", "cid": cid, "line": line}),
+            News::LineAdded {
+                cid: cid.to_owned(),
+                line: Box::new(line.clone()),
+            },
         );
         self.send_chat(login, factory, cid);
     }
@@ -1273,7 +1284,10 @@ impl App {
                 app.hub.to_person(
                     &login,
                     &factory,
-                    json!({"kind": "done", "cid": cid, "decision": decision}),
+                    News::TurnEnded {
+                        cid: cid.clone(),
+                        decision,
+                    },
                 );
             }
             app.send_chat(&login, &factory, &cid);
