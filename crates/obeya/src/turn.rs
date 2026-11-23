@@ -285,7 +285,9 @@ fn message_of(line: &crate::store::Line) -> Option<Message> {
                 calls: vec![],
             }
         }
-        Speaker::Note | Speaker::Status => Message::User(format!("{NOTE_LEAD}{})", line.text)),
+        Speaker::Note | Speaker::Status | Speaker::Other(_) => {
+            Message::User(format!("{NOTE_LEAD}{})", line.text))
+        }
     })
 }
 

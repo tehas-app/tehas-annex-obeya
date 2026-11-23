@@ -907,7 +907,7 @@ found, the dialog says the ticket is not open here.
     "Prepared on its own 12 min ago. Approve it to release.", by the page's
     clock from `at`, without the time when `at` does not read.
   - A factory that does not roll says nothing of it. An offer without its
-    roll does not read (D31). Industry's why when roll is off names a
+    roll does not read (D32). Industry's why when roll is off names a
     setting, not something the person can act on here, so it is not shown
     either.
   - The Approve dialog of a bump prepared on its own says so once, under the
@@ -943,7 +943,7 @@ found, the dialog says the ticket is not open here.
   sends. The answer is used only when it holds together: API 1, for
   Obeya's chat, each skill granted for it, its sha256 its text's, and no
   control character but a newline. Otherwise, and on any refusal (a 404
-  among them, D31) or a slow answer, there are none, in one log line, and
+  among them, D32) or a slow answer, there are none, in one log line, and
   the turn runs. They go into the helper's instructions after
   Obeya's own rules, which come first, and before the chat's data: one
   section per plugin, headed with its label, its name and its pin, at most
@@ -989,7 +989,7 @@ found, the dialog says the ticket is not open here.
   "close", "text": "Close", "enabled", "why", "reasons": [...]}`, and
   answers 200 with the ticket's view and its sentence beside it as
   `said`, or 409 with its refusal. An answer without `said` does not read
-  (D31). As the person it posts one comment:
+  (D32). As the person it posts one comment:
   "Duplicate of #m." first for a duplicate, then the note, then "<login>
   closed this as completed." ("as not planned", "as a duplicate of #m").
   The fixture plays it the same way.
@@ -1581,7 +1581,26 @@ found, the dialog says the ticket is not open here.
   Nothing a person sees changes. tehas's ruling in #2878, relayed by the
   trio, 2026-11-23; the prototype has no live stream.
 
-- D31. Obeya reads only industry 2.0's answers, so a field industry 2.0
+- D31. A chat line's `text` is its full fallback, and a line Obeya does
+  not know is drawn as its text. From 2.1 a plugin adds rich chat parts
+  as typed `blocks` in a line's data, which the host draws with its own
+  components, so no plugin code runs on Obeya's origin; 1.x may carry
+  `blocks` and draws none. A line of a kind the page does not know, or
+  with fields it does not know, `blocks` among them, is drawn as its
+  text, as a helper's turn, and the page does not fail. The server does
+  the same for anything from industry or a store: such a line is read,
+  stored and passed on as it came, never refused or dropped. Before
+  this, the page already drew such a line as its text and the store kept
+  unknown data keys, but a line whose `who` the store did not know made
+  the whole chat unreadable; it is now kept as its word. Fail closed
+  still holds for settings (AGENTS rule 4): `config.json` refuses unknown
+  keys. The contract is under "A chat line" in `docs/architecture.md`.
+  The sample chat "Can tickets have due dates?" ends with such a line in
+  the prototype and the fixture, and the scenario "a chat line of an
+  unknown kind, with blocks, is drawn as its text" shows it. The owner's
+  requirement for 1.0, relayed by the trio, 2026-11-23.
+
+- D32. Obeya reads only industry 2.0's answers, so a field industry 2.0
   always sends is required, and an answer without it does not read, as
   any answer that does not read (AGENTS rule 4); it is never taken for an
   older industry's. A ticket row's `pulls` and `preview`, a release
@@ -1638,7 +1657,7 @@ recommendation for each.
   reopening as `{"kind": "reopened", "who", "at"}`, so a ticket reopened
   is not shown closed). Industry answers a close with the view and
   `said` beside it (tehas-industry#1521); a bare view does not read
-  (D31).
+  (D32).
 - **For the owner, D6.** Whether very long estimates say days past 48
   hours (recommended: hours always, for now); whether a change may be
   offered on a ticket already in review (industry allows it; recommended:

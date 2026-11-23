@@ -3771,6 +3771,8 @@ function seedChats() {
     me(kind === "ask" ? title : "Start a new ticket", o);
     bot(kind === "ask" ? "<p>Not yet. It can be written up as an idea for the team.</p>" : "<p>Is this an idea for something new or better, or is something not working?</p>", o);
     if (filed) note(AT + " filed #" + filed, o);
+    // A line of a kind a later plugin adds, with blocks: drawn as its text (D31).
+    if (kind === "ask") bot("Open tickets by stage: 3 in line, 2 being built, 2 in review.", o);
   }
   let c = newChat({ cid: "wk7r3p2tm", title: "Weekly report by email", topic: null, named: true, filed: 436, when: "Last week", at: 190,
     ticket: { title: "Weekly report by email", text: "A short email every Friday with what merged that week" } });

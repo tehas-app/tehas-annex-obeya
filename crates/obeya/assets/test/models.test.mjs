@@ -124,6 +124,18 @@ test("chat: the greeting, then a ticket's progress and its lines", () => {
   assert.deepEqual(stages(null, "queue").map((x) => [x.key, x.name, x.mark]), [["idea", "Idea", "done"], ["line", "In line", "now"], ["plan", "Blueprint", "todo"], ["prod", "Production", "todo"], ["review", "Review", "todo"], ["ship", "Shipped", "todo"]]);
 });
 
+test("chat: a line of an unknown kind, or with blocks, is drawn as its text (D31)", () => {
+  const blocks = [{ type: "chart", series: [1, 2] }];
+  const lines = [{ seq: 1, at: NOW, who: "card", text: "Two **builds** this week.", blocks, later: { x: 1 } },
+    { seq: 2, at: NOW, who: "helper", text: "Both passed.", blocks }];
+  const m = chat(state({ cur: { cid: "c1", n: null, chat: C("c1", "Builds"), lines, missing: false, loading: false, found: null } }), {}, NOW);
+  assert.deepEqual(m.lines.map((v) => [v.who, v.text]), [["card", "Two **builds** this week."], ["helper", "Both passed."]]);
+  assert.match(m.lines[0].html, /Two <strong>builds<\/strong> this week\./);
+  assert.match(m.lines[1].html, /Both passed\./);
+  // Nothing of the blocks is drawn before 2.1.
+  for (const v of m.lines) assert.deepEqual(Object.keys(v).filter((k) => !["seq", "who", "key", "html", "text"].includes(k)), []);
+});
+
 test("chat: a millwright's open ask on the ticket shows its options in the chat (A15)", () => {
   const cur = { cid: "c1", n: 431, chat: C("c1", "Index ticket titles", "ticket", 431), lines: [], missing: false, loading: false, found: null };
   // The chat's own model has no view: the stages show from the ticket's row.
