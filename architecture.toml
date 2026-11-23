@@ -281,6 +281,42 @@ comment = "//"
 max = 8
 why = "The ratchet pull request (obeya-v2-ratchet) widens the check to crate::answers, debug and mask, and to the core's directories, so a split decide/ (O6) stays covered. The 9 are decide.rs's uses of industry's answer types (read, ReleasesAnswer, Pin, Tickets, Preview, Pending, Skills, Skill) at 225, 237, 269, 270, 361, 1194, 1201, 2008 and 2025, the R8 break found by the O1 grade. Step O4 makes them the port's own types in Obeya's terms, O6 moves the core off read and Value, and O7 puts the types in a crate the core may depend on. O4.4 (branch obeya-v2-o4-4) raised it 9 to 10: decide::session_piece takes the port's Console, as the O4 design has it (docs/plans/2026-11-21-o4-o5-ports.md), named once, in decide.rs's use of crate::answers::Console; Places::from_releases and tickets_from take ReleasesAnswer and Tickets on the lines that read them before, so they add none. Step O7 lowers it, with the answer types in a crate the core may depend on. AP (the answer press on industry 2.0, D26) lowered it 10 to 8: decide::same_press and waits_already take decide::Waiting, the press that waits in a person's words, in place of answers::Pending."
 
+[[check]]
+id = "core-untyped"
+rule = "R4"
+what = "the core (decide, plain, bridge, related, and any module under them) neither reads nor builds a serde_json Value: it takes and gives types"
+pattern = '\bValue\b|\bjson!|serde_json::(Value|Map|from_value|to_value|json)\b'
+files = [
+  "crates/obeya/src/decide.rs", "crates/obeya/src/decide/**",
+  "crates/obeya/src/plain.rs", "crates/obeya/src/plain/**",
+  "crates/obeya/src/bridge.rs", "crates/obeya/src/bridge/**",
+  "crates/obeya/src/related.rs", "crates/obeya/src/related/**",
+]
+comment = "//"
+max = 43
+why = "Added by O6.2 at today's count: decide.rs 27, plain.rs 11, bridge.rs 5 (the O6 design counted plain 7 before the phase work, D32, read industry's sentences there). O6.5, O6.8, O6.9, O6.10 and O6.11 lower it to 0. serde derives and logbook's serde_json::to_string on a &str are not counted."
+
+[[check]]
+id = "decide-root"
+rule = "R5"
+what = "decide.rs names its modules and holds nothing else: a decision lives in the module of what it knows, never in a catch-all or behind a re-export"
+pattern = '^(pub(\s*\([^)]*\))?\s+)?(async\s+)?(fn|struct|enum|trait|const|static|type|impl|use)\b'
+files = ["crates/obeya/src/decide.rs"]
+comment = "//"
+max = 175
+why = "Added by O6.2 at today's count (the O6 design counted 167 at 11179cc; the answer press, D26, the unknown states, D28, and the phase names, D32, came since). Each move of O6 lowers it; 0 at O6.9, when decide.rs holds its //! and module lines only."
+
+[[check]]
+id = "state-words"
+rule = "R1"
+what = "industry's state words are matched in decide/state.rs alone; the fixture speaks them as industry does"
+pattern = '"(queued|waits|blocked|held|not_ready|in_review|planning|running|refreshing|needs_person|question|done)"\s*(=>|\|)|(==|!=|\|)\s*"(queued|waits|blocked|held|not_ready|in_review|planning|running|refreshing|needs_person|question|done)"|\b(stage|stage_name|state_words|said|own_frozen|is_ready|blueprint_open|frozen_while)\("(queued|waits|blocked|held|not_ready|in_review|planning|running|refreshing|needs_person|question|done)"'
+files = ["crates/obeya/src/**/*.rs"]
+allowed = ["crates/obeya/src/decide/state.rs", "crates/obeya/src/fixture.rs", "crates/obeya/src/fixture/**"]
+comment = "//"
+max = 42
+why = "Added by O6.2 at today's count: decide.rs 34, web/chat.rs 4, bridge.rs 2, plain.rs 2. It matches comparisons, match arms and calls with a word, so JSON keys such as \"waits\" and \"question\" in the shell are not counted. O6.3 takes it to 0."
+
 # R1: Obeya's own names, each known in one module.
 
 [[check]]
@@ -476,3 +512,18 @@ files = ["crates/obeya/assets/**/*.js"]
 allowed = ["crates/obeya/assets/test/**"]
 comment = "//"
 top = 8
+
+[[report]]
+id = "core-surface"
+rule = "R5"
+what = "public items per core module, pub(crate) and pub(super) among them, every module listed"
+pattern = '^\s*pub(\s*\([^)]*\))?\s+(async\s+)?(fn|struct|enum|trait|const|static|type|mod)\b'
+files = [
+  "crates/obeya/src/decide.rs", "crates/obeya/src/decide/**",
+  "crates/obeya/src/plain.rs", "crates/obeya/src/plain/**",
+  "crates/obeya/src/bridge.rs", "crates/obeya/src/bridge/**",
+  "crates/obeya/src/related.rs", "crates/obeya/src/related/**",
+]
+comment = "//"
+top = 30
+why = "Added by O6.2: the core alone, so the surface of each module decide splits into is read in review as O6 moves it (docs/plans/2026-11-22-o6-o8.md)."
