@@ -28,17 +28,17 @@ export function model(s, _p, now) {
       const here = ts.filter((t) => stageKey(t) === k);
       return { k, name, about: ABOUT[k], n: here.length, rows: here.slice(0, ROWS).map((t) => ({ n: t.n, title: t.title, w: k === "other" ? stageNameOf(t) : "" })) };
     });
-    const next = slots.find((/** @type {any} */ x) => x.slot === "next");
+    const next = slots.find((x) => x.slot === "next");
     Object.assign(m, { ready: true, open: ts.filter((t) => t.stage !== "ship").length, toward: next ? next.title || "" : "", cols });
   }
   if (which === "milestones" && s.noReleases) Object.assign(m, { ready: true, lead: "Below, the releases and the tickets in each.", cols: [], none: s.noReleases });
   else if (which === "milestones" && s.tickets && s.releases) {
-    const cols = slots.map((/** @type {any} */ x) => {
+    const cols = slots.map((x) => {
       const here = inRelease(s, x), sg = segs(here);
       return { slot: x.slot, title: x.title || (x.slot === "current" ? "No release yet" : "Cannot read this release"), segs: sg.map(([c, n]) => [c, n]), done: sg[0][1], total: here.length,
         rows: here.slice(0, ROWS).map((t) => ({ n: t.n, title: t.title, stage: t.stage, words: words(t) })) };
     });
-    const cur = slots.find((/** @type {any} */ x) => x.slot === "current");
+    const cur = slots.find((x) => x.slot === "current");
     Object.assign(m, { ready: true, lead: currentSays(cur && cur.title) + "Below, the releases and the tickets in each.", cols });
   }
   if (which === "pins") {
