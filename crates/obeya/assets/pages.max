@@ -323,8 +323,8 @@
 # total grows by its 2913 bytes. No page loads it yet (O8.9 does), so the
 # first view does not move.
 library solid 123689
-page obeya 212875 59699
-total obeya 407023 111409
+page obeya 212665 59699
+total obeya 406813 111409
 lazy account 4470
 lazy acts 40612
 lazy board 46418
