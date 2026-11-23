@@ -1336,11 +1336,14 @@ async fn the_live_stream_says_hello_first() {
         .body(http_body_util::Full::new(bytes::Bytes::new()))
         .unwrap();
     let r = std::sync::Arc::clone(&w.app).handle(req).await;
-    assert_eq!(r.headers()["content-type"], "application/x-ndjson");
+    assert_eq!(r.headers()["content-type"], "text/event-stream");
     let mut body = r.into_body();
+    let mut frames = crate::common::Frames::default();
     let first = body.frame().await.unwrap().unwrap().into_data().unwrap();
-    let v: Value = serde_json::from_slice(&first).unwrap();
-    assert_eq!(v["kind"], "hello");
+    let hello = frames.read(&first);
+    assert_eq!(hello.len(), 1, "{hello:?}");
+    assert_eq!(hello[0].event, "hello");
+    assert_eq!(hello[0].data["kind"], "hello");
     // A line in one of the person's chats comes over it.
     let (cid, v) = new_chat(&w, &c).await;
     w.model.says("Hello there.");
@@ -1359,12 +1362,10 @@ async fn the_live_stream_says_hello_first() {
             break;
         };
         if let Ok(d) = frame.into_data() {
-            for l in String::from_utf8_lossy(&d)
-                .lines()
-                .filter(|l| !l.trim().is_empty())
-            {
-                let v: Value = serde_json::from_str(l).unwrap();
-                kinds.push(v["kind"].as_str().unwrap_or("").to_owned());
+            for e in frames.read(&d) {
+                // The data keeps its kind, the event's name.
+                assert_eq!(e.data["kind"], e.event.as_str(), "{e:?}");
+                kinds.push(e.event);
             }
         }
         if kinds.iter().any(|k| k == "done") {
@@ -1447,8 +1448,9 @@ async fn a_stream_says_nothing_more_once_its_session_ends() {
         .body(http_body_util::Full::new(bytes::Bytes::new()))
         .unwrap();
     let mut body = std::sync::Arc::clone(&w.app).handle(req).await.into_body();
+    let mut frames = crate::common::Frames::default();
     let first = body.frame().await.unwrap().unwrap().into_data().unwrap();
-    assert!(String::from_utf8_lossy(&first).contains("hello"));
+    assert_eq!(frames.read(&first)[0].event, "hello");
     let r = w
         .call(Method::POST, "/api/signout", Some(json!({})), Some(&c))
         .await;
@@ -1468,15 +1470,17 @@ async fn a_stream_says_nothing_more_once_its_session_ends() {
         },
     );
     let mut said = String::new();
+    let mut events = Vec::new();
     while let Ok(Some(Ok(frame))) =
         tokio::time::timeout(std::time::Duration::from_secs(2), body.frame()).await
     {
         if let Ok(d) = frame.into_data() {
             said.push_str(&String::from_utf8_lossy(&d));
+            events.extend(frames.read(&d).into_iter().map(|e| e.event));
         }
     }
     assert!(!said.contains("private words"), "{said}");
-    assert!(said.contains("signed_out"), "{said}");
+    assert_eq!(events, ["signed_out"], "{said}");
 }
 
 /// A live stream of `w`'s factory acme for cookie `c`, past its hello.
@@ -1491,7 +1495,10 @@ async fn stream(w: &World, c: &str) -> obeya::web::Out {
     assert_eq!(r.status(), 200);
     let mut body = r.into_body();
     let first = body.frame().await.unwrap().unwrap().into_data().unwrap();
-    assert!(String::from_utf8_lossy(&first).contains("hello"));
+    assert_eq!(
+        crate::common::Frames::default().read(&first)[0].event,
+        "hello"
+    );
     body
 }
 
@@ -1822,7 +1829,8 @@ async fn a_choice_pressed_the_moment_its_line_lands_is_taken() {
         .body(http_body_util::Full::new(bytes::Bytes::new()))
         .unwrap();
     let mut body = std::sync::Arc::clone(&w.app).handle(req).await.into_body();
-    body.frame().await.unwrap().unwrap();
+    let mut frames = crate::common::Frames::default();
+    frames.read(&body.frame().await.unwrap().unwrap().into_data().unwrap());
     let (cid, v) = new_chat(&w, &c).await;
     w.model.says("What should it do?");
     w.call(
@@ -1841,15 +1849,11 @@ async fn a_choice_pressed_the_moment_its_line_lands_is_taken() {
         tokio::time::timeout(std::time::Duration::from_secs(5), body.frame()).await
     {
         let Ok(d) = frame.into_data() else { continue };
-        for l in String::from_utf8_lossy(&d)
-            .lines()
-            .filter(|l| !l.trim().is_empty())
-        {
-            let e: Value = serde_json::from_str(l).unwrap();
-            if e["kind"] == "chat" && e["chat"]["cid"] == json!(cid) {
+        for crate::common::Heard { event, data: e } in frames.read(&d) {
+            if event == "chat" && e["chat"]["cid"] == json!(cid) {
                 known = e["chat"]["version"].as_u64().unwrap();
             }
-            if e["kind"] == "line" && e["line"]["choices"].is_object() {
+            if event == "line" && e["line"]["choices"].is_object() {
                 let seq = e["line"]["seq"].as_u64().unwrap();
                 let r = w
                     .call(

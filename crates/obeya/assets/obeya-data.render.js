@@ -103,12 +103,12 @@ export const said = (a) => why(a.body);
 const refused = (status) => status >= 400 && status < 500;
 // After the server ends the stream it is asked for again at once, as the
 // page's own client did; after a failure the kit backs off from 1 s to 30 s.
-const LIVE = { format: /** @type {"ndjson"} */ ("ndjson"), credentials: ASK.credentials, headers: { accept: "application/x-ndjson" }, end: refused, ended: 0 };
+const LIVE = { format: /** @type {"sse"} */ ("sse"), credentials: ASK.credentials, headers: { accept: "text/event-stream" }, end: refused, ended: 0 };
 
 /**
- * The live stream, JSON lines, heard by each of `on` while the root that
- * asked lives. A 4xx ends it, and `out` gets the status and the server's
- * sentence, read from the refused answer's body.
+ * The live stream, server-sent events, heard by each of `on` while the
+ * root that asked lives. A 4xx ends it, and `out` gets the status and the
+ * server's sentence, read from the refused answer's body.
  * @param {((e: { data: any }) => void)[]} on @param {(status: number, text: string) => void} out
  * @returns {() => void} closes it
  */
