@@ -1016,11 +1016,15 @@ fn offers_prepared() -> Value {
                   "release": {"can": true, "why": null},
                   "pull": {"number": 77, "url": "https://github.com/acme/acme-web/pull/77"},
                   "changes": [{"issue": 440, "title": "feat: dark mode", "kind": "feature"}],
-                  "notes": null, "uat": {"url": null, "state": "building"}},
+                  "notes": null, "uat": {"url": null, "state": "building"},
+                  "roll": {"mode": "off", "state": "off", "at": null,
+                           "why": "A person prepares each release: rolling forward is off.", "auto": false}},
         "patch": {"version": "0.10.1", "state": "none",
                   "prepare": {"can": false, "why": "A version bump waits to be released."},
                   "release": {"can": false, "why": "Another version bump waits to be released."},
-                  "pull": null, "changes": [], "notes": null, "uat": null}
+                  "pull": null, "changes": [], "notes": null, "uat": null,
+                  "roll": {"mode": "off", "state": "off", "at": null,
+                           "why": "A person prepares each release: rolling forward is off.", "auto": false}}
     })
 }
 
@@ -1145,12 +1149,12 @@ async fn a_release_roll_reads_whole_or_is_left_out_never_on() {
         assert_eq!(r.body["release"]["minor"]["prepare"]["can"], true, "{bad}");
         assert_eq!(r.body["release"]["patch"], offers_rolling()["patch"]);
     }
-    // An industry before the roll: the presses read without it.
-    let mut before = offers_prepared();
-    assert!(before["minor"].get("roll").is_none());
-    before["patch"].as_object_mut().unwrap().remove("roll");
-    let r = read(before.clone()).await;
-    assert_eq!(r.body["release"], before);
+    // An offer without its roll does not read: the presses cannot be read
+    // now, never "both on" (D24).
+    let mut left_out = offers_prepared();
+    left_out["patch"].as_object_mut().unwrap().remove("roll");
+    let r = read(left_out).await;
+    assert_eq!(r.body["release"], Value::Null);
 }
 
 #[tokio::test]

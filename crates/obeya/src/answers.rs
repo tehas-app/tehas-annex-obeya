@@ -24,9 +24,8 @@ where
     Option::<T>::deserialize(d)
 }
 
-/// A field that may be missing or may not read: None either way, and the
-/// rest of the answer still reads. For what an older industry or a factory
-/// with the feature off does not send.
+/// A field that must be there but may not read: None then, and the rest of
+/// the answer still reads. Missing, it is unreadable as any other field.
 fn lenient<'de, D, T>(d: D) -> Result<Option<T>, D::Error>
 where
     D: serde::Deserializer<'de>,
@@ -114,16 +113,15 @@ pub struct Row {
     #[serde(deserialize_with = "present")]
     pub release: Option<String>,
     pub labels: Vec<String>,
-    /// Its open pull requests. An industry before them sends none.
-    #[serde(default)]
+    /// Its open pull requests.
     pub pulls: Vec<u64>,
     pub urgent: bool,
     pub pinned: bool,
     pub asked: bool,
     /// The preview of its pull request, as the factory reports it (A22).
-    /// Missing or unreadable is none: a link to try a change is never
-    /// guessed, and the row still reads.
-    #[serde(default, deserialize_with = "lenient")]
+    /// Always there; one that does not read is none: a link to try a
+    /// change is never guessed, and the row still reads.
+    #[serde(deserialize_with = "lenient")]
     pub preview: Option<Preview>,
 }
 
@@ -331,9 +329,9 @@ pub struct Offer {
     /// The version bump's preview, as the factory reports it.
     #[serde(deserialize_with = "present")]
     pub uat: Option<Preview>,
-    /// Whether it rolls forward on its own (tehas-industry#1512, D13). An
-    /// industry before it sends none, and one that does not read is none.
-    #[serde(default, deserialize_with = "lenient")]
+    /// Whether it rolls forward on its own (tehas-industry#1512, D13).
+    /// Always there; one that does not read is none.
+    #[serde(deserialize_with = "lenient")]
     pub roll: Option<Roll>,
 }
 
@@ -462,10 +460,10 @@ pub struct View {
     pub text: String,
     pub walk: Walk,
     pub millwright: Millwright,
-    /// The press the factory has not acted on yet (D16). An industry before
-    /// pending presses sends none, and one that does not read is none: the
-    /// press is then offered as before, and industry refuses a repeat.
-    #[serde(default, deserialize_with = "lenient")]
+    /// The press the factory has not acted on yet (D16), null when none
+    /// waits. Always there; one that does not read is none: the press is
+    /// then offered as before, and industry refuses a repeat.
+    #[serde(deserialize_with = "lenient")]
     pub pending: Option<Pending>,
 }
 
@@ -863,18 +861,15 @@ impl Verbatim {
 
     /// A close's answer (D15), as industry sends it: the ticket's view
     /// after it, with industry's sentence beside the view's own fields as
-    /// `said`. The sentence, if it said one, and the document without it.
-    /// An industry that answers a close as any other press, with the view
-    /// alone, says nothing of its own. None when `said` is there and not
-    /// text; whether the rest reads as a view is `industry::read::close`'s.
-    pub(crate) fn closed(&self) -> Option<(Option<String>, Verbatim)> {
+    /// `said`. The sentence and the document without it; None when `said`
+    /// is not text, or not there. Whether the rest reads as a view is
+    /// `industry::read::close`'s.
+    pub(crate) fn closed(&self) -> Option<(String, Verbatim)> {
         let mut view = self.0.clone();
-        let said = match view.as_object_mut().and_then(|o| o.remove("said")) {
-            None | Some(Value::Null) => None,
-            Some(Value::String(s)) => Some(s),
-            Some(_) => return None,
-        };
-        Some((said, Verbatim(view)))
+        match view.as_object_mut()?.remove("said") {
+            Some(Value::String(said)) => Some((said, Verbatim(view))),
+            _ => None,
+        }
     }
 }
 
@@ -931,7 +926,7 @@ pub enum Access {
 /// A close's answer (D15).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Closed {
-    pub said: Option<String>,
+    pub said: String,
     /// The view, with `said` taken out of the document.
     pub view: Answered<View>,
 }
@@ -967,9 +962,9 @@ pub struct Piece {
     pub offset: u64,
     pub next: u64,
     pub text: String,
-    /// Missing, or not a whole number, reads as none (then `next`), as
-    /// `decide::session_piece` reads it.
-    #[serde(default, deserialize_with = "lenient_u64")]
+    /// Always there; one that is not a whole number reads as none (then
+    /// `next`), as `decide::session_piece` reads it.
+    #[serde(deserialize_with = "lenient_u64")]
     pub size: Option<u64>,
 }
 

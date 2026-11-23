@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { CHANGE, SENT, STAGES, aboutTicket, ago, chatKind, chatState, chatTitle, fileLabel, isEpic, isWizard, minor, ms, ordinal, repoName, segs, short, sizeOf, ticketPresses, words } from "../obeya-text.js";
+import { CHANGE, SENT, STAGES, aboutTicket, ago, chatKind, chatState, chatTitle, fileLabel, isEpic, isWizard, minor, ms, repoName, segs, short, sizeOf, ticketPresses, words } from "../obeya-text.js";
 
 const H = 3600e3;
 
@@ -24,7 +24,6 @@ test("words for a ticket", () => {
 });
 
 test("small helpers", () => {
-  assert.deepEqual([1, 2, 3, 4, 11, 12, 13, 21].map(ordinal), ["1st", "2nd", "3rd", "4th", "11th", "12th", "13th", "21st"]);
   assert.equal(minor("0.9 Ripeä Ilves"), "0.9");
   assert.equal(sizeOf(2048), "2 KB");
 });

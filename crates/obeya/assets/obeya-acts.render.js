@@ -12,7 +12,7 @@ import { button, css, el } from "./obeya-kit.js";
 import { again, peek, presses, releases, shown, tickets, view } from "./obeya-data.render.js";
 import { why as saidIn } from "./obeya-answers.js";
 import { usePage } from "./obeya-page.state.js";
-import { CLOSE_AS, DOWN, aboutTicket, chatTitle, isEpic, isWizard, minor, ordinal, planOf, planSaid, stageNameOf } from "./obeya-text.js";
+import { CLOSE_AS, DOWN, aboutTicket, chatTitle, isEpic, isWizard, planOf, planSaid, stageNameOf } from "./obeya-text.js";
 import { render as markdown } from "./obeya-markdown.js";
 import { note } from "./obeya-change.js";
 import { windows } from "./obeya-events.js";
@@ -272,7 +272,7 @@ export async function apply(P) {
   if (!a.ok) { P.toast(a.said); return P.loadReleases(); }
   P.set({ sheet: { kind: "milestones", plan: null, save: "saving" } });
   P.write("replace");
-  P.toast(a.body.said || "The plan is applied: " + (a.body.moved || 0) + " tickets moved. The factory takes them in this order.");
+  P.toast(a.body.said);
   await Promise.all([again(releases()), again(tickets())]);
   saving(P, "saved");
 }
@@ -292,9 +292,7 @@ export async function move(P, pin, to, at) {
   if (!a.ok) { saving(P, "idle"); P.toast(a.said); return P.loadReleases(); }
   await Promise.all([again(releases()), again(tickets())]);
   saving(P, "saved");
-  const s2 = slots().find((x) => x.slot === to);
-  const place = s2 ? s2.units.findIndex((/** @type {any} */ u) => (u.pin.issue || u.pin.epic) === n) + 1 : 0;
-  P.toast(a.body.said || (pin.epic ? "Epic #" + n + " moved with its tickets, since an epic ships as one." : "#" + n + " is in " + minor(s2 ? s2.title : to) + " now" + (place ? ", " + ordinal(place) + " in line." : ".")));
+  P.toast(a.body.said);
 }
 
 /**
@@ -707,7 +705,7 @@ function askClose(P, n, reasons) {
       /** @type {HTMLDialogElement} */ (P.d.getElementById("obeya-confirm")).close();
       dlg.close();
       P.closeSheet();
-      P.toast(a.body.said || "#" + n + " is closed as " + as + ".");
+      P.toast(a.body.said);
       if (P.S().cur.n !== n) P.openTicket(n);
       // The press that opened the dialog goes with the close, so focus goes
       // to the chat's box rather than to the page.
