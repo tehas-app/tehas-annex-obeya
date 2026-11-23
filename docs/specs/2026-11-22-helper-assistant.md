@@ -665,6 +665,38 @@ recommendations are decisions. Each stays the owner's to overrule.
    factory": by week, no cell under 20 rows shown, read by the
    maintainers only.
 
+## What the build settled
+
+Building `skills_for`, `offers` and the first skill files (`crates/obeya/src/skills.rs`,
+`crates/obeya/skills/`) settled these points, and the code is the
+reference for them:
+
+- A skill's header also holds `n`, its number in the table, and
+  `version`, which rises when its instruction changes so the counts can
+  tell versions apart.
+- A `when` joins its facts with commas. A fact alone means yes;
+  `fact = value` and, for a count, `fact >= n` are the other two forms.
+- `may_offer` is a list, or `any` for a skill that does not narrow (11
+  and 14, which offer "the press that works"), or `none` where none acts
+  (25 and 30).
+- Two loaded skills' `may_offer` are taken together. If either is `any`,
+  step 3 is skipped.
+- A fact that is unknown takes Try again out nowhere: industry's own
+  answer stands until the stop's facts arrive.
+- `preview` is a fact too, so the open for a preview has a target to
+  check.
+- `text.changed_since_stop` is yes for a ticket that never stopped, so
+  skill 13 can name it.
+- Skill 3 loads only when the pull request is known to merge cleanly and
+  to be reviewed. Otherwise 22 or 23 would load with it and the two
+  would contradict each other.
+- Skill 28 loads only after a stop that refuses the same text (the
+  ticket and the code disagree). Failed checks with the text unchanged
+  are not its case: there Try again can be right.
+- Skill 16 may offer Add to the ticket: a point kept for when the work
+  ends. There is no separate "Keep for later" press.
+- The wizard's skills (17 to 20) are not in this set yet.
+
 ## What the review changed
 
 An independent reader went through both documents on 2026-11-22. What
