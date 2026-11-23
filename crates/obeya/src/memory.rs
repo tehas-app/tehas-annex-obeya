@@ -125,14 +125,14 @@ impl LocalMemory {
                 seq: u64::try_from(seq).unwrap_or(0),
                 at,
                 who,
-                snippet: crate::decide::snippet(&text, word),
+                snippet: crate::decide::search::snippet(&text, word),
                 related,
             })
             .collect())
     }
 
     fn related_words(words: &str) -> Vec<String> {
-        if crate::decide::exact_only(words) {
+        if crate::decide::refs::exact_only(words) {
             return Vec::new();
         }
         let mut out: Vec<String> = Vec::new();
@@ -371,7 +371,7 @@ impl Memory for VipuneMemory {
     }
 
     fn search_meaning(&self, login: &str, words: &str, limit: usize) -> Result<Vec<Hit>, String> {
-        if crate::decide::exact_only(words) || words.trim().is_empty() {
+        if crate::decide::refs::exact_only(words) || words.trim().is_empty() {
             return Ok(Vec::new());
         }
         let exact: Vec<(String, u64)> = self
@@ -416,7 +416,7 @@ impl Memory for VipuneMemory {
                 seq,
                 at,
                 who,
-                snippet: crate::decide::snippet(&text, &first),
+                snippet: crate::decide::search::snippet(&text, &first),
                 related: true,
             });
         }

@@ -144,12 +144,12 @@ pub(super) async fn respond(
     if chat.kind == ChatKind::Wizard && text == START {
         return ask_kind(&app, &login, &factory, &cid);
     }
-    if let Some((name, arg)) = decide::command_of(&text) {
+    if let Some((name, arg)) = decide::commands::command_of(&text) {
         return command(&app, &login, &factory, &cid, name, arg).await;
     }
     let mut wrote = false;
     let mut own = Vec::new();
-    for r in decide::chat_refs(&text) {
+    for r in decide::refs::chat_refs(&text) {
         if r == cid {
             continue;
         }
@@ -224,20 +224,20 @@ pub(super) async fn respond(
                 .filter(|c| !(fresh && c.cid == cid))
                 .filter_map(|c| Some((c.cid.clone(), subject(&app, &factory, c)?)))
                 .collect();
-            let mut subjects: Vec<decide::Subject> = texts
+            let mut subjects: Vec<decide::search::Subject> = texts
                 .iter()
-                .map(|(c, t)| decide::Subject {
+                .map(|(c, t)| decide::search::Subject {
                     cid: c,
                     text: t.clone(),
                 })
                 .collect();
             if !subjects.iter().any(|s| s.cid == cid) {
-                subjects.push(decide::Subject {
+                subjects.push(decide::search::Subject {
                     cid: &cid,
                     text: String::new(),
                 });
             }
-            if let Some(better) = decide::better_chat(&cid, &text, &subjects)
+            if let Some(better) = decide::search::better_chat(&cid, &text, &subjects)
                 && let Ok(Some(other)) = p.chat(&factory, better)
             {
                 let title = other
@@ -302,8 +302,8 @@ async fn command(
             }
         }
         "status" => say(&status(app, login, factory).await),
-        "define" => match decide::definition(arg) {
-            Some((n, text)) if decide::is_command_name(n) => {
+        "define" => match decide::commands::definition(arg) {
+            Some((n, text)) if decide::commands::is_command_name(n) => {
                 let Ok(p) = app.stores.person(login) else {
                     return false;
                 };

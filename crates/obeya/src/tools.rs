@@ -1115,7 +1115,7 @@ fn draft_ticket(ctx: &Ctx<'_>, left: &mut Left, args: &Args) -> Value {
 /// Tickets named in a text that the factory has, each once.
 pub fn known_refs(app: &App, factory: &str, text: &str) -> Vec<u64> {
     let have: BTreeSet<u64> = app.tickets_of(factory).iter().map(|t| t.n).collect();
-    decide::ticket_refs(text)
+    decide::refs::ticket_refs(text)
         .into_iter()
         .filter(|n| have.contains(n))
         .collect()
