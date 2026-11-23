@@ -1474,6 +1474,13 @@ const MARKED_URGENT = new Set([440, 435, 455]);
 // lifted. Sample: #450 waits on a decision.
 const HELD = new Map([[450, "Waits on the export format"]]);
 const HELD_REFUSED = "It is on hold. Lift the hold first.";
+// The samples of a hold that names another ticket (?sample=hold-waits, DH1):
+// #450 waits on #431, which is still open; with "hold-waited", on #416,
+// which is finished. The ticket a hold names, when it names one.
+const HOLD_SAMPLE = new URLSearchParams(location.search).get("sample");
+if (HOLD_SAMPLE === "hold-waits") HELD.set(450, "Waits on #431");
+if (HOLD_SAMPLE === "hold-waited") HELD.set(450, "Waits on #416");
+const waitsOn = (n) => { const m = /#(\d+)/.exec(HELD.get(n) || ""); return m && +m[1] !== n && TICKETS[+m[1]] ? +m[1] : null; };
 // Tickets a person closed (D15): how, as what, the note posted with it and
 // when, in hours ago. A closed ticket leaves its release and the lists; its
 // chat, its view and its logbook stay.
@@ -3741,6 +3748,17 @@ function intro(c, t) {
   } else if (isFrozen(t.n)) {
     // Work is going on (DH1): what is being done, that presses wait, and no act.
     bot("<p><b>#" + t.n + "</b> " + t.title + " is being worked on: " + frozenWhile(t.n) + ".</p><p>" + FROZEN_CANNOT + " A change you ask for here is kept and answered when the work is done.</p>", c);
+  } else if (BP && t.n === BP_N && BP.pending) {
+    // A press that waits (DH1): what was sent and where it stands, and no
+    // second press of the same kind from the helper.
+    bot("<p><b>#" + t.n + "</b> " + t.title + " waits on the planner's question.</p><p>" + (BP.pending.stale ? staleSaid(BP.pending) + " " + REPLY + " is under the box." : pendingSaid(BP.pending)) + "</p>", c);
+  } else if (HELD.has(t.n) && TICKETS[t.n][1] !== "ship" && waitsOn(t.n)) {
+    // A hold that names a ticket (DH1): whether that one is done decides
+    // between lifting the hold and opening what it waits on.
+    const on = waitsOn(t.n), over = TICKETS[on][1] === "ship" || !isOpen(on);
+    bot("<p><b>#" + t.n + "</b> " + t.title + " is on hold until <b>#" + on + "</b> " + TICKETS[on][0] + " is done.</p><p>#" + on + " is " + (isOpen(on) ? words(TICKETS[on][1]) : "closed") + ", so " + (over ? "the hold can be lifted." : "the hold still stands.") + "</p>", c);
+    if (over) choices([["Lift the hold", () => { HELD.delete(t.n); note(AT + " pressed release on #" + t.n, c); drawPresses(); }], [NOT_NOW]], true, c);
+    else choices([["Open #" + on, () => pick({ n: on, title: TICKETS[on][0] }), "open"]], true, c);
   } else if (HELD.has(t.n) && TICKETS[t.n][1] !== "ship") {
     // On hold (DH1): the hold's own words, and the one press that ends it.
     const p = el("p"); p.append("The reason given: ", el("q", null, HELD.get(t.n)), ".");

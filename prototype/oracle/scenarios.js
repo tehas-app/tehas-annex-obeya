@@ -27,6 +27,9 @@
 //                       #443's drafted blueprint whose question waits, and
 //                       with "blueprint-stale", the same with a reply to the
 //                       planner sent long ago and not acted on yet (D16);
+//                       with "hold-waits", of #450 on hold until #431,
+//                       which is still open, and with "hold-waited", until
+//                       #416, which is finished (DH1);
 //                       with "debug", of an installation whose debug output
 //                       is on, and with "debug-nofile", the same for a
 //                       person who may not file it as an issue (D17); with
@@ -2396,6 +2399,30 @@ designed("a ticket on hold: the helper gives the hold's words and offers to lift
   lift.click();
   check("pressed, the hold is lifted and the row offers Hold again", await p.until(() => !!p.byText(".obeya-note", "pressed release on #450")
     && !p.byText("#obeya-presses .obeya-btn", "Lift the hold") && !!p.byText("#obeya-presses .obeya-btn", "Hold")));
+});
+
+designed("a hold that names a ticket: the helper opens that ticket, or lifts the hold once it is done", async (p, check) => {
+  await p.goto("/t/450", "hold-waits");
+  const said = await p.find(".obeya-say.obeya-bot .obeya-msg", "is on hold until");
+  check("it says which ticket and that the hold still stands", !!said && /#431 is paused, so the hold still stands\./.test(said.textContent));
+  const open = await p.find(".obeya-choice", "Open #431");
+  check("the ticket it waits on is a link that opens", !!open && open.classList.contains("obeya-open") && !open.classList.contains("obeya-press"));
+  check("and lifting the hold is not offered", !p.byText(".obeya-choices.obeya-offer .obeya-choice", "Lift the hold"));
+  open.click();
+  check("it opens that ticket's chat", await p.until(() => p.route() === "/t/431"));
+  await p.goto("/t/450", "hold-waited");
+  const done = await p.find(".obeya-say.obeya-bot .obeya-msg", "is on hold until");
+  check("once that ticket is finished, it says the hold can be lifted", !!done && /#416 is finished, so the hold can be lifted\./.test(done.textContent));
+  const lift = await p.find(".obeya-choices.obeya-offer .obeya-choice", "Lift the hold");
+  check("and offers the one act with the quiet decline", !!lift && lift.classList.contains("obeya-press") && !!p.byText(".obeya-choices.obeya-offer .obeya-choice", "Not now"));
+});
+
+designed("a press that waits: the helper says where it stands and offers no second press", async (p, check) => {
+  await p.goto("/t/443", "blueprint-stale");
+  const said = await p.find(".obeya-say.obeya-bot .obeya-msg", "waits on the planner's question");
+  check("it says the factory has not acted and where to send again", !!said
+    && /The factory has not acted on your reply to the planner yet\. It can be sent again\. Reply to the planner is under the box\./.test(said.textContent));
+  check("and the helper offers no act of its own", p.all(".obeya-choices.obeya-offer .obeya-choice").length === 0);
 });
 
 designed("work going on: the helper says what is being done and offers no act", async (p, check) => {
