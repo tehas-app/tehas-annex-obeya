@@ -12,6 +12,7 @@ import { RELEASES, STATE, TICKETS, VIEW, meaning } from "./obeya-answers.js";
 import { DOWN } from "./obeya-text.js";
 import { PATH, signInNeeded } from "./obeya-routes.js";
 import { usePage } from "./obeya-page.state.js";
+import { LIVE as KIND } from "./obeya-events.js";
 
 /** @typedef {ReturnType<typeof feed>} Feed */
 
@@ -72,6 +73,9 @@ const refused = (status) => status >= 400 && status < 500;
 // page's own client did; after a failure the kit backs off from 1 s to 30 s.
 const LIVE = { format: /** @type {"sse"} */ ("sse"), credentials: ASK.credentials, headers: { accept: "text/event-stream" }, end: refused, ended: 0 };
 
+/** The stream's opening event carries the server's time: the page's clock is set by it. @param {{ data: { kind?: string, at?: unknown } }} event */
+const opened = ({ data: e }) => { if (e.kind === KIND.opened && typeof e.at === "number") usePage().actions.clock(e.at - Date.now()); };
+
 /** The factory's events the stream brought, raised or refused. A refused one is dropped, never guessed or rewritten, and only counted. */
 export const envelopes = { raised: 0, refused: 0 };
 /** The kit's events.js, loaded with the first factory event, not in the first view. @type {Promise<typeof import("./kit/events.js")> | null} */
@@ -113,8 +117,9 @@ function factory({ type, data }) {
  */
 export function live(on, out) {
   return createRoot((dispose) => {
-    // One connection: the listeners differ, the options do not.
-    const [s] = [...on, factory].map((fn) => stream(PATH.live(), { ...LIVE, on: fn }));
+    // One connection: the listeners differ, the options do not. The clock
+    // is set first, as the stream opens.
+    const [s] = [opened, ...on, factory].map((fn) => stream(PATH.live(), { ...LIVE, on: fn }));
     createEffect(() => (s.state() === "closed" && refused(s.status()) ? s.status() : 0), (status) => {
       if (!status) return;
       const body = /** @type {any} */ (untrack(() => s.error()))?.data;
