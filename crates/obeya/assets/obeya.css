@@ -212,7 +212,7 @@
   /* The preview of a pull request: drawn at desktop size, scaled to fit. */
   dialog.obeya-sheet.obeya-preview { width: min(1400px, calc(100vw - 32px)); height: calc(100dvh - 32px); max-height: none }
   dialog.obeya-preview .obeya-sheet-head { align-items: center }
-  .obeya-pv-stage { position: relative; flex: 1; min-height: 0; margin: 0 20px; overflow: hidden; border: var(--frame); border-radius: 14px; background: var(--surface-quiet) }
+  .obeya-pv-stage { position: relative; flex: 1; min-height: 0; margin: 0 20px; overflow: hidden; border: 2px solid var(--good); border-radius: 14px; background: var(--surface-quiet); box-shadow: 0 0 0 4px color-mix(in srgb, var(--good) 22%, transparent) }
   .obeya-pv-frame { position: absolute; top: 0; left: 0; width: 1440px; height: 900px; border: 0; background: #fff; transform-origin: 0 0 }
   .obeya-pv-note { margin: 8px 20px 14px; font-size: 12px; color: var(--text-faint) }
   .obeya-topic-ships { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-faint) }

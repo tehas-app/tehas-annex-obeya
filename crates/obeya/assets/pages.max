@@ -289,9 +289,14 @@
 # Raised again, for the owner to confirm, for the tour that stands out more
 # (D41): its stylesheet grows by 814 bytes (the green border, the pulse, the
 # glow, the close button) and its script by 167, all loaded with the tour.
+# Raised again, for the owner to confirm, for the logbook's preview as a
+# locked picture that folds away (D42): the log's part grows by 2533 bytes
+# (the fold, the button over the picture, the address line, their styles),
+# the preview's by 236, and the first view's style by 81 for the green
+# outline. The first view's script is 40 bytes smaller.
 library solid 123689
-page obeya 202915 59537
-total obeya 393337 110104
+page obeya 202875 59618
+total obeya 394962 111328
 lazy account 4470
 lazy acts 41616
 lazy board 46555
@@ -302,9 +307,9 @@ lazy dock 9931
 lazy edit 5141
 lazy draft 5813
 lazy list 15807
-lazy log 15386
+lazy log 17919
 lazy mega 15209
-lazy preview 3403
+lazy preview 3639
 lazy prioritize 3241
 lazy session 3873
 lazy search 7933
@@ -318,7 +323,7 @@ island commands 3465
 island composer 10533
 island dock 3175
 island list 10469
-island log 10171
+island log 11557
 island mega 9379
 island search 5165
 island side 7612

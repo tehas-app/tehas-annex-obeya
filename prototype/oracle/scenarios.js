@@ -570,13 +570,34 @@ scenario("a ticket ready to merge shows its preview at the foot of the logbook",
   check("under the logbook's text and comments", !!pv && pv === p.d.getElementById("obeya-log").lastElementChild && !!pv.previousElementSibling?.matches(".obeya-log-body"));
   const head = pv && pv.querySelector(".obeya-log-pv-head");
   check("headed Preview", head?.querySelector("h3")?.textContent === "Preview");
-  const full = head && head.querySelector("a.obeya-gh");
-  check("with a way to open it in a window of its own", !!full && full.textContent.trim() === "Open in a full window" && full.getAttribute("href") === "https://uat-454.acme.tehas/" && full.target === "_blank" && /noopener/.test(full.rel));
+  // The heading folds the picture up and unfolds it down (D42).
+  const fold = head && head.querySelector("h3 > button.obeya-log-pv-fold"), body = pv && pv.querySelector(".obeya-log-pv-body");
+  check("the heading is a press that says the picture is open", !!fold && fold.getAttribute("aria-expanded") === "true" && fold.getAttribute("aria-controls") === body?.id && !pv.classList.contains("obeya-folded"));
+  fold?.click();
+  check("pressed, the picture and its address fold away and take no press", fold?.getAttribute("aria-expanded") === "false" && pv.classList.contains("obeya-folded") && !!body && body.hasAttribute("inert"));
+  check("Enlarge stays in the head row", !!head && !!p.byText(".obeya-log-pv-head button.obeya-log-pv-big", "Enlarge"));
+  check("this browser keeps the choice", p.w.localStorage.getItem("obeya-preview-folded") === "1");
+  fold?.click();
+  check("pressed again, it unfolds, and the browser forgets the choice", fold?.getAttribute("aria-expanded") === "true" && !pv.classList.contains("obeya-folded") && !body.hasAttribute("inert") && p.w.localStorage.getItem("obeya-preview-folded") === null);
+  // The thumbnail is a picture, and the dialog is where the app is used (D42).
+  check("the way to a full window is in the dialog, not here", !!pv && !pv.querySelector("a"));
+  const said = pv && pv.querySelector("p.obeya-log-pv-url");
+  check("the preview's address is under the picture, as text", !!said && said.textContent === "https://uat-454.acme.tehas/" && !!said.previousElementSibling?.matches(".obeya-log-pv-wrap"));
   const f = await p.one("#obeya-log .obeya-log-pv .obeya-pv-stage.obeya-log-pv-stage > iframe.obeya-pv-frame");
   const sandbox = (f?.getAttribute("sandbox") || "").split(/\s+/);
   check("the app drawn at a desktop's size, scaled to the column", !!f && f.getAttribute("src") === "https://uat-454.acme.tehas/" && f.getAttribute("width") === "1440" && f.getAttribute("height") === "900"
     && f.title === "Preview of uat-454.acme.tehas" && f.getAttribute("loading") === "lazy");
   check("sandboxed as the dialog's is", sandbox.includes("allow-scripts") && !sandbox.some((x) => /top-navigation/.test(x)) && f?.getAttribute("referrerpolicy") === "no-referrer");
+  check("locked: nothing in it takes a press, a key or the focus", !!f && f.hasAttribute("inert") && f.tabIndex === -1 && f.getAttribute("aria-hidden") === "true");
+  const over = pv && pv.querySelector(".obeya-log-pv-wrap > button.obeya-log-pv-over");
+  check("a button over the picture is named for what it does", !!over && over.getAttribute("aria-label") === "Enlarge the preview of #424" && over.type === "button" && over.previousElementSibling?.matches(".obeya-log-pv-stage"));
+  over?.click();
+  const first = await p.one("dialog.obeya-preview[open]");
+  const inDlg = first && first.querySelector(".obeya-pv-stage > iframe.obeya-pv-frame");
+  check("a press on the picture opens the dialog, where the app can be used", !!first && first.querySelector("h2")?.textContent === "Preview of #424" && !!inDlg && !inDlg.hasAttribute("inert")
+    && !!p.byText("dialog.obeya-preview a.obeya-btn", "Open in a full window"));
+  first?.querySelector(".obeya-close").click();
+  await p.until(() => !p.d.querySelector("dialog.obeya-preview[open]"));
   const big = head && [...head.querySelectorAll("button.obeya-log-pv-big")].find((b) => b.textContent === "Enlarge");
   big?.click();
   const dlg = await p.one("dialog.obeya-preview[open]");
