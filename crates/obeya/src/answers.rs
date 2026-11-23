@@ -921,9 +921,9 @@ pub struct Piece {
     pub offset: u64,
     pub next: u64,
     pub text: String,
-    /// Missing, or not a whole number, reads as none (then `next`), as
-    /// `decide::session_piece` reads it.
-    #[serde(default, deserialize_with = "lenient_u64")]
+    /// Always there; one that is not a whole number reads as none (then
+    /// `next`), as `decide::session_piece` reads it.
+    #[serde(deserialize_with = "lenient_u64")]
     pub size: Option<u64>,
 }
 

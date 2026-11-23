@@ -2350,7 +2350,7 @@ fn a_field_dropped_from_a_yes_is_unreadable_not_empty() {
         ("ticket.json", VIEW_FIELDS.to_vec()),
         (
             "session.json",
-            vec!["run", "live", "offset", "next", "text"],
+            vec!["run", "live", "offset", "next", "size", "text"],
         ),
         ("plan.json", vec!["plan", "moved", "urgent"]),
         ("apply.json", vec!["ok", "said", "moved"]),
