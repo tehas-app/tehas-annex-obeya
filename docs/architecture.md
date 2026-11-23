@@ -757,7 +757,7 @@ with this.
 | `bridge-fragment` | R1 | 0 | 0 | 0 |
 | `core-untyped` | R4 | 49 | 43 | 43 |
 | `decide-root` | R5 | 163 | 175 | 175 |
-| `state-words` | R1 | 40 | 42 | 42 |
+| `state-words` | R1 | 43 | 45 | 45 |
 
 Every check is at or below its fork value, and so is every max, apart
 from two checks O6.2 added at the counts it found: `decide-root` and
@@ -802,7 +802,7 @@ line of web/chat.rs as two.
 | Check | Fork | Tip | Lowered by |
 | --- | --- | --- | --- |
 | `decide-root` | 163 | 175 | each move of O6, to 0 at O6.9 |
-| `state-words` | 40 | 42 | O6.3, to 0 |
+| `state-words` | 43 | 45 | O6.3, to 0 |
 
 Counts raised on the way and since lowered, such
 as `untyped-signatures` (O5.2, O4.1) and `core-inward` (O4.4), are in
