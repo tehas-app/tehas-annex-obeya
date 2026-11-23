@@ -1483,8 +1483,15 @@ async fn a_stream_says_nothing_more_once_its_session_ends() {
     assert_eq!(events, ["signed_out"], "{said}");
 }
 
+/// A live stream of `w`'s factory acme, and the one reader of its events,
+/// so what one chunk leaves unfinished the next one ends.
+struct Live {
+    body: obeya::web::Out,
+    frames: crate::common::Frames,
+}
+
 /// A live stream of `w`'s factory acme for cookie `c`, past its hello.
-async fn stream(w: &World, c: &str) -> obeya::web::Out {
+async fn stream(w: &World, c: &str) -> Live {
     use http_body_util::BodyExt as _;
     let req = hyper::Request::builder()
         .uri(format!("{F}/live"))
@@ -1493,31 +1500,45 @@ async fn stream(w: &World, c: &str) -> obeya::web::Out {
         .unwrap();
     let r = std::sync::Arc::clone(&w.app).handle(req).await;
     assert_eq!(r.status(), 200);
-    let mut body = r.into_body();
-    let first = body.frame().await.unwrap().unwrap().into_data().unwrap();
-    assert_eq!(
-        crate::common::Frames::default().read(&first)[0].event,
-        "hello"
-    );
-    body
+    let mut live = Live {
+        body: r.into_body(),
+        frames: crate::common::Frames::default(),
+    };
+    let first = live
+        .body
+        .frame()
+        .await
+        .unwrap()
+        .unwrap()
+        .into_data()
+        .unwrap();
+    let hello = live.frames.read(&first);
+    assert_eq!(hello.len(), 1, "{hello:?}");
+    assert_eq!(hello[0].event, "hello");
+    live
 }
 
-/// What the stream says until it ends or is quiet for a second; and
+/// The events the stream says until it ends or is quiet for a second; and
 /// whether it ended.
-async fn heard(body: &mut obeya::web::Out) -> (String, bool) {
+async fn heard(live: &mut Live) -> (Vec<crate::common::Heard>, bool) {
     use http_body_util::BodyExt as _;
-    let mut said = String::new();
+    let mut said = Vec::new();
     loop {
-        match tokio::time::timeout(std::time::Duration::from_secs(1), body.frame()).await {
+        match tokio::time::timeout(std::time::Duration::from_secs(1), live.body.frame()).await {
             Ok(Some(Ok(frame))) => {
                 if let Ok(d) = frame.into_data() {
-                    said.push_str(&String::from_utf8_lossy(&d));
+                    said.extend(live.frames.read(&d));
                 }
             }
             Ok(_) => return (said, true),
             Err(_) => return (said, false),
         }
     }
+}
+
+/// Whether `said` has the event `event` about ticket `n`.
+fn about(said: &[crate::common::Heard], event: &str, n: u64) -> bool {
+    said.iter().any(|e| e.event == event && e.data["n"] == n)
 }
 
 #[tokio::test]
@@ -1528,7 +1549,7 @@ async fn a_stream_says_nothing_more_of_a_factory_once_industry_refuses_a_read() 
         .hub
         .to_factory("acme", obeya::live::News::TicketChanged { n: 901 });
     let (said, ended) = heard(&mut body).await;
-    assert!(said.contains(r#""n":901"#) && !ended, "{said}");
+    assert!(about(&said, "ticket", 901) && !ended, "{said:?}");
     // The tracker hides the repository from alice now: industry refuses
     // her a read of the factory on the next thing she opens.
     w.industry.fail(Ask::Ticket(431), Down::NotReader);
@@ -1540,8 +1561,8 @@ async fn a_stream_says_nothing_more_of_a_factory_once_industry_refuses_a_read() 
         .hub
         .to_factory("acme", obeya::live::News::TicketChanged { n: 902 });
     let (said, ended) = heard(&mut body).await;
-    assert!(!said.contains(r#""n":902"#), "{said}");
-    assert!(ended, "{said}");
+    assert!(!said.iter().any(|e| e.data["n"] == 902), "{said:?}");
+    assert!(ended, "{said:?}");
 }
 
 #[tokio::test]
@@ -1562,8 +1583,8 @@ async fn a_stream_ends_once_industry_says_the_person_may_not_read() {
         .hub
         .to_factory("acme", obeya::live::News::TicketChanged { n: 902 });
     let (said, ended) = heard(&mut body).await;
-    assert!(!said.contains(r#""n":902"#), "{said}");
-    assert!(ended, "{said}");
+    assert!(!said.iter().any(|e| e.data["n"] == 902), "{said:?}");
+    assert!(ended, "{said:?}");
     // Industry out of reach after does not let the old answer back in.
     w.industry.fail(Ask::Me, Down::Unreachable);
     w.industry.fail(Ask::Access, Down::Unreachable);
@@ -1599,21 +1620,23 @@ async fn industrys_hints_reach_the_page_each_by_its_kind() {
         })))
         .await;
     let (said, _) = heard(&mut body).await;
-    assert!(said.contains(r#""kind":"releases""#), "{said}");
-    assert!(said.contains(r#""kind":"ticket","n":431"#), "{said}");
+    assert!(said.iter().any(|e| e.event == "releases"), "{said:?}");
+    assert!(about(&said, "ticket", 431), "{said:?}");
     // A refill is told in the chats about the tickets it moved, and is no
     // event of its own: no page reads one (D27).
-    assert!(!said.contains(r#""kind":"refill""#), "{said}");
-    assert_eq!(
-        said.matches("The next release, 0.11 Next, was filled from the backlog with #431")
-            .count(),
-        1,
-        "{said}"
-    );
+    assert!(!said.iter().any(|e| e.event == "refill"), "{said:?}");
+    let refilled = |e: &&crate::common::Heard| {
+        e.event == "line"
+            && e.data["line"]["text"].as_str().is_some_and(|t| {
+                t.starts_with("The next release, 0.11 Next, was filled from the backlog with #431")
+            })
+    };
+    assert_eq!(said.iter().filter(refilled).count(), 1, "{said:?}");
     // Industry says the session is over: the page is told to sign in.
     w.industry.hint(HintKind::SignedOut).await;
     let (said, _) = heard(&mut body).await;
-    assert!(said.contains("signed_out"), "{said}");
+    let last = said.last().map(|e| e.event.as_str());
+    assert_eq!(last, Some("signed_out"), "{said:?}");
 }
 
 #[tokio::test]
