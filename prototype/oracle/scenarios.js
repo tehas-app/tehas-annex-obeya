@@ -2000,6 +2000,20 @@ scenario("a ticket in a stage Obeya does not know is kept and shown under Other"
   check("its card stays on the board, saying where it stands", !!card && card.querySelector(".obeya-bc-state")?.textContent === "at spec-review");
 });
 
+// ---- A chat line of a kind Obeya does not know (D31) ----
+// From 2.1 a plugin's line may carry blocks the page draws with its own
+// parts. Until then, and for any kind or field it does not know, a line is
+// drawn as its text, which is its whole fallback, and the page goes on.
+
+scenario("a chat line of an unknown kind, with blocks, is drawn as its text", async (p, check) => {
+  await p.goto("/c/dvedat2s9");
+  const said = "Open tickets by stage: 3 in line, 2 being built, 2 in review.";
+  const turn = await p.find("#obeya-stream .obeya-say.obeya-bot", said);
+  check("the line is drawn as a turn of the helper's, its text as it is", !!turn && turn.querySelector(".obeya-md")?.textContent.trim() === said);
+  check("nothing of its blocks is drawn", !!turn && !turn.querySelector("table"));
+  check("the chat's other lines are drawn around it", p.all("#obeya-stream .obeya-msg").length === 3 && !!p.byText("#obeya-stream .obeya-bot", "Not yet."));
+});
+
 // ---- A blueprint's question (D16, D26) ----
 // The planner's question offers its answers: one is sent by its word and
 // posts nothing, and the other stays on and replaces it while it waits.

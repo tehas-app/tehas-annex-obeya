@@ -392,7 +392,7 @@ otherwise.
 | --- | --- | --- | --- | --- |
 | A chat line's data (choices, press, pressed, edit, status, queued, shaped, internal, failed, adds) | the store, as one `Line` type; none today (`Line.data: Value`, `src/store.rs:278`) | `data["..."]`: turn.rs 15, web/chat.rs 11, web/api.rs 6, store.rs 4, debug.rs 4, tools.rs 2, decide.rs 1, web.rs 1; choice items built at turn.rs:54,517,537,548 and web/chat.rs:29; JS models and renders | none | O3 |
 | A chat's kind words (wizard, ticket, epic) | the store (`Chat.kind: String`); on the page `assets/obeya-text.js` since O8.11: `isWizard`, `isEpic` and `aboutTicket`, which `chatKind`, `chatTitle` and `chatState` read too | At the fork, Rust 18: compared web/chat.rs 5, web/api.rs 5, turn.rs 3, tools.rs 2; written web/api.rs 2 (`web/api.rs:612,672`), tools.rs 1 (`tools.rs:241`). JS 36 in 11 modules: obeya-chat.model.js 11, obeya-side.model.js 5, obeya-chat.render.js 4, obeya-page.js 4, obeya-acts.render.js 3, obeya-composer.model.js 3, obeya-ticket.model.js 2, one each in obeya-account.model.js, obeya-log.model.js, obeya-mega.model.js, obeya-ticket.render.js. In JS none since O8.11 | `chat-kinds`, `chat-kinds-pages` | O3; done on the page (O8.11) |
-| A line's speaker words (person, helper, note, status) | the store | compared at web/chat.rs 3, tools.rs 2, decide.rs 1, web.rs 1; mapped to roles at debug.rs:50, turn.rs:234, web/api.rs:1190,1479 | none | O3 |
+| A line's speaker words (person, helper, note, status; any other kept as `Speaker::Other`, D31) | the store | compared at web/chat.rs 3, tools.rs 2, decide.rs 1, web.rs 1; mapped to roles at debug.rs:50, turn.rs:234, web/api.rs:1190,1479 | none | O3 |
 | The draft card, and its `joined` rule | the store (`Chat.draft: Option<Value>`) | `joined` at `store.rs:259-266` and `decide.rs:1486-1488` | none | O3 |
 | Debug record kinds (`given`, `sent`) | the store | `pub type Record = (i64, String, Value)` (`store.rs:53`) hides `Value` from `untyped-signatures`; read in debug.rs, web/api.rs | none | O3 |
 | Use kinds (`message`, `tokens`) | the store | turn.rs:354,371; web/api.rs:752,777 | none | O3 |
@@ -612,6 +612,42 @@ At most 200 notes of 60 characters, sent only from a read of the tickets
 under 5 minutes old or while a page of the factory is open. The notes
 are "A question waits for an answer" and "Stopped, waiting for a person"
 (`src/bridge.rs:10-77`).
+
+### A chat line
+
+First in v0.1.0; the rules for what Obeya does not know are D31. The
+page reads a chat's lines from `GET /api/f/<f>/chats/<cid>` and the
+live stream's `line` event, each line one JSON object:
+
+| Field | What it is |
+| --- | --- |
+| `seq`, `at` | its place in the chat, and when it was said |
+| `who` | its kind: `person`, `helper`, `note` or `status` |
+| `text` | what it says, in Markdown: its full fallback |
+| the data's fields | beside these, at the top level: `files`, `choices`, `press`, `adds`, `edit`, `shaped`, `draft`, `queued`, `pressed`, `status`, `failed` |
+
+The rules for 1.x, so that a later Obeya, or a plugin in 2.1 and on,
+can add to a line without breaking an older reader:
+
+- A line's `text` is its full fallback. A line read only as its text
+  still says all it means.
+- A line's data may carry `blocks`, the typed parts a 2.1 plugin adds
+  for the host to draw with its own components. No plugin code runs on
+  Obeya's origin. 1.x draws no blocks.
+- A line of a kind the page does not know, or with fields it does not
+  know, `blocks` among them, is drawn as its text, as a helper's turn,
+  and the page does not fail.
+- The server does the same: such a line is read, stored and passed on as
+  it came, never refused or dropped. In the store a `who` it does not
+  know is `Speaker::Other`, kept as its word, and data keys it does not
+  know are kept beside the ones it reads (`LineData.rest`). The helper is
+  given its text as a note. Industry sends no chat lines; a line comes
+  only from Obeya's own store.
+
+`tests/it/store.rs` and `tests/it/robust.rs` hold the server's half,
+`assets/test/models.test.mjs` the page's model, and the oracle's
+scenario "a chat line of an unknown kind, with blocks, is drawn as its
+text" the page on the prototype and the built Obeya.
 
 ### The stores' schema
 

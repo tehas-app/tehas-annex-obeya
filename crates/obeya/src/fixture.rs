@@ -42,6 +42,9 @@ const PLAN: Duration = Duration::from_millis(200);
 const CAP: usize = 10;
 /// The release Auto release fills, the only one with a cap.
 const NEXT: usize = 1;
+/// The text of the sample chat's line of a kind Obeya does not know, as
+/// the prototype draws it (D31).
+const CARD: &str = "Open tickets by stage: 3 in line, 2 being built, 2 in review.";
 /// The ticket the millwright asks about, and what it did there before. No
 /// scenario of the prototype's looks at it; the ask guard (A15) and the
 /// millwright's actions (A16) are shown on it.
@@ -3367,7 +3370,7 @@ pub fn seed(app: &Arc<App>, first: bool) -> Result<(), String> {
 
     let line =
         |cid: &str, at: i64, who: Speaker, text: &str, data: LineData| -> Result<(), String> {
-            let (l, _) = p.append(cid, at, who, text, data)?;
+            let (l, _) = p.append(cid, at, who.clone(), text, data)?;
             if who != Speaker::Status {
                 app.memory.add(
                     LOGIN,
@@ -3405,6 +3408,16 @@ pub fn seed(app: &Arc<App>, first: bool) -> Result<(), String> {
                 Speaker::Helper,
                 "Not yet. It can be written up as an idea for the team.",
                 LineData::default(),
+            )?;
+            // A line of a kind a later plugin adds, with its blocks: it is
+            // drawn as its text (D31).
+            let blocks = json!({"blocks": [{"type": "table", "rows": [["In line", 3], ["Being built", 2], ["In review", 2]]}]});
+            line(
+                &c.cid,
+                h(hours),
+                Speaker::Other("card".to_owned()),
+                CARD,
+                serde_json::from_value(blocks).map_err(|e| e.to_string())?,
             )?;
         } else {
             line(

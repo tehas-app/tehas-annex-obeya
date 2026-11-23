@@ -412,6 +412,53 @@ async fn the_gateway_out_of_reach_keeps_the_message_and_offers_try_again() {
     assert_eq!(l.len(), 2);
 }
 
+/// A line of a kind this Obeya does not know, with fields it does not know,
+/// `blocks` among them, as a later Obeya may store: the chat still reads, the
+/// page is sent the line as it was stored, and the next turn is given its
+/// text (D31).
+#[tokio::test]
+async fn a_line_of_an_unknown_kind_reaches_the_page_and_the_next_turn() {
+    let w = World::new();
+    let c = w.sign_in("alice").await;
+    let (cid, v) = new_chat(&w, &c).await;
+    w.app
+        .stores
+        .person("alice")
+        .unwrap()
+        .with(|db| {
+            db.execute(
+                "INSERT INTO lines (cid, seq, at, who, text, data) VALUES (?1, 1, 5, 'card', 'Two builds this week.', ?2)",
+                [cid.as_str(), r#"{"blocks":[{"type":"chart","series":[1,2]}]}"#],
+            )
+        })
+        .unwrap();
+    let l = lines(&w, &c, &cid).await;
+    assert_eq!(
+        l,
+        vec![
+            json!({"seq": 1, "at": 5, "who": "card", "text": "Two builds this week.",
+                    "blocks": [{"type": "chart", "series": [1, 2]}]})
+        ]
+    );
+    w.model.says("Both passed.");
+    let r = w
+        .call(
+            Method::POST,
+            &format!("{F}/chats/{cid}/say"),
+            Some(json!({"text": "Did they pass", "version": v})),
+            Some(&c),
+        )
+        .await;
+    assert_eq!(r.status, 202, "{}", r.text);
+    w.app.settled().await;
+    let asked = format!("{:?}", w.model.asked.lock().unwrap());
+    assert!(asked.contains("Two builds this week."), "{asked}");
+    let l = lines(&w, &c, &cid).await;
+    assert_eq!(l.len(), 3);
+    assert_eq!(l[0]["blocks"][0]["type"], "chart");
+    assert_eq!(l[2]["text"], "Both passed.");
+}
+
 // ------------------------------------------------------- industry down
 
 #[tokio::test]
