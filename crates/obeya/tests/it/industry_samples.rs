@@ -2696,3 +2696,45 @@ async fn the_plugin_skills_wait_ten_seconds_at_most() {
     let k = Slow(std::time::Duration::from_secs(9)).skills(ON).await;
     assert!(k.unwrap().is_some());
 }
+
+/// A field added inside 2.x: industry's answers only gain optional fields
+/// within a major (tehas 2.1 adds a skill's tools and a course's `entry`),
+/// so every decoder reads an answer with a field it does not know, in every
+/// object, as it reads the sample. Only Obeya's own config refuses one.
+#[test]
+fn an_answer_with_a_field_added_later_still_reads() {
+    fn widen(v: &mut Value) {
+        match v {
+            Value::Object(m) => {
+                m.values_mut().for_each(widen);
+                m.insert("added_in_a_later_2x".into(), json!({"any": [1, "two"]}));
+            }
+            Value::Array(a) => a.iter_mut().for_each(widen),
+            _ => {}
+        }
+    }
+    for (name, decode) in decoders() {
+        let (status, mut b) = sample(name);
+        decode(status, b.to_string().as_bytes())
+            .unwrap_or_else(|e| panic!("{name}: the sample: {e:?}"));
+        widen(&mut b);
+        decode(status, b.to_string().as_bytes())
+            .unwrap_or_else(|e| panic!("{name}: an added field made it unreadable: {e:?}"));
+    }
+}
+
+/// A pin still names exactly one unit: an added key is left unread, but
+/// neither or both of `issue` and `epic` does not read.
+#[test]
+fn a_pin_names_exactly_one_unit() {
+    use obeya::answers::Pin;
+    let pin = |v: Value| serde_json::from_value::<Pin>(v);
+    assert_eq!(
+        pin(json!({"issue": 7, "later": true})).unwrap(),
+        Pin::Issue(7)
+    );
+    assert_eq!(pin(json!({"epic": 9})).unwrap(), Pin::Epic(9));
+    assert!(pin(json!({"issue": 7, "epic": 9})).is_err());
+    assert!(pin(json!({"later": true})).is_err());
+    assert!(pin(json!({"issue": "7"})).is_err());
+}
