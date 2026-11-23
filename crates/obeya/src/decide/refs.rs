@@ -5,8 +5,9 @@
 const CHAT_ID_CHARS: &[u8] = b"abcdefghjkmnpqrstuvwxyz23456789";
 const CHAT_ID_LEN: usize = 9;
 
-/// A new chat id from a source of random numbers: nine of
-/// [`CHAT_ID_CHARS`], at least one a letter, so it never reads as a ticket.
+/// A new chat id from a source of random numbers: nine letters and digits
+/// with no i, l, o, 0 or 1, at least one a letter, so it never reads as a
+/// ticket.
 pub fn chat_id(mut next: impl FnMut() -> u32) -> String {
     loop {
         let id: String = (0..CHAT_ID_LEN)
