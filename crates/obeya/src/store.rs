@@ -383,34 +383,43 @@ impl Line {
 }
 
 /// Who said a line: the person, their helper, Obeya's note, or a status
-/// change of a ticket.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
+/// change of a ticket. A word this Obeya does not know, as a later one may
+/// store, is kept as it was: the line is read, written back and sent to the
+/// page as it was stored, and the page draws it as its text (D31).
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum Speaker {
     Person,
     Helper,
     Note,
     Status,
+    Other(String),
 }
 
 impl Speaker {
-    pub fn as_str(self) -> &'static str {
+    pub fn as_str(&self) -> &str {
         match self {
             Speaker::Person => "person",
             Speaker::Helper => "helper",
             Speaker::Note => "note",
             Speaker::Status => "status",
+            Speaker::Other(word) => word,
         }
     }
 
-    fn of(word: &str) -> Option<Speaker> {
-        Some(match word {
+    fn of(word: &str) -> Speaker {
+        match word {
             "person" => Speaker::Person,
             "helper" => Speaker::Helper,
             "note" => Speaker::Note,
             "status" => Speaker::Status,
-            _ => return None,
-        })
+            _ => Speaker::Other(word.to_owned()),
+        }
+    }
+}
+
+impl Serialize for Speaker {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        s.serialize_str(self.as_str())
     }
 }
 
@@ -1068,11 +1077,10 @@ const CHAT_COLUMNS: &str =
 fn line_of(r: &rusqlite::Row) -> rusqlite::Result<Line> {
     let data: Option<String> = r.get(4)?;
     let who: String = r.get(2)?;
-    let who = Speaker::of(&who).ok_or_else(|| unknown(2, &who))?;
     Ok(Line {
         seq: u64::try_from(r.get::<_, i64>(0)?).unwrap_or(0),
         at: r.get(1)?,
-        who,
+        who: Speaker::of(&who),
         text: r.get(3)?,
         data: LineData::of(data.as_deref()),
     })
@@ -1275,7 +1283,7 @@ impl Person {
                 out.push(Line {
                     seq: u64::try_from(seq).unwrap_or(0),
                     at,
-                    who: *who,
+                    who: who.clone(),
                     text: (*text).to_owned(),
                     data: data.clone(),
                 });
@@ -1836,10 +1844,15 @@ mod tests {
             Speaker::Note,
             Speaker::Status,
         ] {
-            assert_eq!(Speaker::of(w.as_str()), Some(w));
             assert_eq!(json!(w), json!(w.as_str()));
+            assert_eq!(Speaker::of(w.as_str()), w);
         }
-        assert_eq!(Speaker::of("Person"), None);
+        // A word this Obeya does not know is kept as it was (D31).
+        for word in ["Person", "card"] {
+            let w = Speaker::of(word);
+            assert_eq!(w, Speaker::Other(word.to_owned()));
+            assert_eq!(json!(w), json!(word));
+        }
     }
 
     #[test]
