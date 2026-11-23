@@ -356,10 +356,10 @@
 # stage, and its card on the board is frozen, as built. The first view by
 # 368 bytes of script, the total by 402, the board by 34.
 library solid 123689
-page obeya 217045 59699
-total obeya 411637 111409
+page obeya 216835 59699
+total obeya 410905 111409
 lazy account 4507
-lazy acts 41017
+lazy acts 40495
 lazy board 46452
 lazy columns 8828
 lazy commands 5058

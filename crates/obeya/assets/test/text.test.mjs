@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { CHANGE, SENT, STAGES, aboutTicket, ago, chatKind, chatState, chatTitle, fileLabel, isEpic, isWizard, minor, ms, ordinal, repoName, segs, short, sizeOf, ticketPresses, words } from "../obeya-text.js";
+import { CHANGE, SENT, STAGES, aboutTicket, ago, chatKind, chatState, chatTitle, fileLabel, isEpic, isWizard, minor, ms, repoName, segs, short, sizeOf, ticketPresses, words } from "../obeya-text.js";
 
 const H = 3600e3;
 
@@ -24,7 +24,6 @@ test("words for a ticket", () => {
 });
 
 test("small helpers", () => {
-  assert.deepEqual([1, 2, 3, 4, 11, 12, 13, 21].map(ordinal), ["1st", "2nd", "3rd", "4th", "11th", "12th", "13th", "21st"]);
   assert.equal(minor("0.9 Ripeä Ilves"), "0.9");
   assert.equal(sizeOf(2048), "2 KB");
 });
@@ -71,7 +70,7 @@ test("the repository by the wordmark, from a ticket's address", () => {
   for (const u of ["https://example.com/acme", "https://example.com/", "not an address", "", undefined]) assert.equal(repoName(u), null, String(u));
 });
 
-test("an answer by a plugin (D33): the question's presses stay open, none reads sent", () => {
+test("an answer by a plugin (D34): the question's presses stay open, none reads sent", () => {
   const BOT = "tehas-acme[bot]", plugin = { name: "audit", commit: "0123456" };
   const answers = [{ label: "Per account", choice: "option:1" }, { label: "Per internet address", choice: "option:2" }];
   const view = { actions: [{ kind: "hold", enabled: true, why: null }], question: { answers, why: null }, pending: null,

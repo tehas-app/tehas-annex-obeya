@@ -2002,7 +2002,7 @@ scenario("a ticket in a stage Obeya does not know is kept and shown under Other"
   check("and it is frozen, as its own work is under way", !!card && card.querySelector(".obeya-bc-frozen")?.textContent.trim() === "Frozen while built");
 });
 
-// ---- An answer by a plugin (D33) ----
+// ---- An answer by a plugin (D34) ----
 // From 2.1 a plugin may answer a question as the factory's bot. Its answer
 // reaches the logbook with fields Obeya does not read; it is drawn by its
 // text, by the bot's account, and never as the person's own press, so the

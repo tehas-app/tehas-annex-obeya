@@ -1171,14 +1171,21 @@ fn a_session_piece_is_checked_and_cleaned() {
     .unwrap();
     assert_eq!(p["text"], "ok[31m red\tx\n", "control characters go");
     assert_eq!(p["next"], 20);
-    assert!(piece(json!({"run": "w", "live": true, "offset": 9, "next": 3, "text": ""})).is_none());
     assert!(
-        piece(json!({"run": "w", "live": "yes", "offset": 0, "next": 0, "text": ""})).is_none()
+        piece(json!({"run": "w", "live": true, "offset": 9, "next": 3, "size": 3, "text": ""}))
+            .is_none()
+    );
+    assert!(
+        piece(json!({"run": "w", "live": "yes", "offset": 0, "next": 0, "size": 0, "text": ""}))
+            .is_none()
     );
     assert!(piece(json!({"text": "x"})).is_none());
+    // Industry 2.0 always says the size; a piece without it does not read.
+    assert!(piece(json!({"run": "w", "live": true, "offset": 0, "next": 0, "text": ""})).is_none());
     let big = "x".repeat(decide::SESSION_PIECE_MAX + 1);
     assert!(
-        piece(json!({"run": "w", "live": true, "offset": 0, "next": 1, "text": big})).is_none()
+        piece(json!({"run": "w", "live": true, "offset": 0, "next": 1, "size": 1, "text": big}))
+            .is_none()
     );
 }
 

@@ -1,4 +1,4 @@
-//! An answer by a plugin (D33): from tehas 2.1 a plugin may answer a
+//! An answer by a plugin (D34): from tehas 2.1 a plugin may answer a
 //! question as the factory's bot, with `how` "plugin", `by` the bot's login
 //! and a `plugin` naming it. It reaches Obeya as a logbook entry and a chat
 //! item of the ticket's view. Obeya reads both and draws them by their

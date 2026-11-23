@@ -554,7 +554,7 @@ test("logbook: the filed ticket's issue, who opened it, its text and its comment
   assert.equal(logbook(at(tc, { view: { ...view, logbook: [] } }), {}, NOW).by, "bea");
 });
 
-test("logbook: an answer by a plugin (D33) is the factory's bot's comment, drawn by its text", () => {
+test("logbook: an answer by a plugin (D34) is the factory's bot's comment, drawn by its text", () => {
   const tc = C("t4", "Decide what a limit counts", "ticket", 418);
   const BOT = "tehas-acme[bot]", plugin = { name: "audit", commit: "0123456" };
   const view = { issue: 418, title: "Decide", url: "https://t.test/issues/418", text: "", stage: "stop", logbook: [
@@ -704,7 +704,7 @@ test("the release roll: one quiet line under a press of a factory that rolls, no
   }
   assert.equal(soundRoll({ ...roll("due"), auto: undefined }), false);
   assert.equal(pressOf({ minor: prepared, patch: prepared }, "patch", false, now).approve.auto, null, "a person's bump says nothing of it");
-  // A factory that does not roll, an industry before the roll, and a roll that does not read: nothing.
+  // A factory that does not roll, a roll left out because it did not read, and a roll that does not read: nothing.
   for (const o of [offer({ roll: roll("off", "A person prepares each release: rolling forward is off.", null, "off") }), offer(), offer({ roll: "prepare" }),
     offer({ roll: roll("due", null, null, "release") }), offer({ roll: roll("ready") }), offer({ roll: roll("prepared", null, null, "off") }), offer({ roll: roll("waiting") }),
     offer({ roll: { ...roll("due"), at: 5 } }), offer({ roll: roll("prepared") }), { ...prepared, roll: roll("due") }]) {

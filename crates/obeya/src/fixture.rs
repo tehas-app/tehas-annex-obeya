@@ -165,7 +165,7 @@ const ALICES: [u64; 7] = [418, 431, 425, 427, 412, 421, 436];
 /// kind `phase` with its label.
 const PHASE: &str = "audit-review";
 const PHASE_LABEL: &str = "tehas:p-audit-review";
-/// The commit of the sample plugin that answers #418's question (D33).
+/// The commit of the sample plugin that answers #418's question (D34).
 const PLUGIN_COMMIT: &str = "5a3c1e0d9b8f7a6e5d4c3b2a1f0e9d8c7b6a5f4e";
 const PHASED: u64 = 457;
 
@@ -1284,7 +1284,7 @@ impl State {
             }))
             .collect();
         // The sample plugin answered #418's question as the factory's bot
-        // (D33): its answer has a `how` and a `plugin` Obeya does not read,
+        // (D34): its answer has a `how` and a `plugin` Obeya does not read,
         // and the question stays open to the person.
         if self.plugins == Plugins::Sample && n == 418 {
             logbook.push(json!({"id": "c-plugin", "at": now - 10 * 3600, "who": "tehas", "kind": "answer",
@@ -2552,7 +2552,7 @@ impl Industry for FixtureIndustry {
         })
     }
 
-    fn skills<'a>(&'a self, on: On<'a>) -> Fut<'a, Result<Option<Skills>, Fail>> {
+    fn skills<'a>(&'a self, on: On<'a>) -> Fut<'a, Result<Skills, Fail>> {
         Box::pin(async move { at(on, || self.0.skills()).await.read(&self.0, read::skills) })
     }
 
