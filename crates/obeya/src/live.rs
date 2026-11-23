@@ -15,7 +15,7 @@ use hyper::body::{Body, Frame};
 use serde::Serialize;
 use tokio::sync::{broadcast, mpsc};
 
-use crate::decide::{Need, Ticket};
+use crate::decide::{Need, tickets::Ticket};
 use crate::store::{Line, Summary};
 
 /// What a page hears on its live stream. Each writes as the page reads it:

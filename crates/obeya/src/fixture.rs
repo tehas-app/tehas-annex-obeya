@@ -700,7 +700,7 @@ impl State {
             .find(|(k, _)| *k == n && i.state != "ship")
             .map_or(
                 Value::Null,
-                |(_, url)| json!({"url": url, "state": decide::PREVIEW_UP}),
+                |(_, url)| json!({"url": url, "state": decide::tickets::PREVIEW_UP}),
             )
     }
 
@@ -2110,7 +2110,7 @@ impl World {
             // `queue::release::place` refuses it.
             let epic = s.items.get(&g).filter(|i| i.epic).map(|_| g);
             let from = s.slot_of(members[0]).map(|k| RELEASES[k].0);
-            if let Some(why) = decide::epic_refused(epic, from, RELEASES[to].0) {
+            if let Some(why) = decide::releases::epic_refused(epic, from, RELEASES[to].0) {
                 return reply(409, json!({"error": why}));
             }
             // Frozen work moves too (D5), as industry takes it.

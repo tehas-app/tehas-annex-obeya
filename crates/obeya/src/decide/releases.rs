@@ -1,0 +1,91 @@
+//! Where a ticket sits among industry's releases, and the release slots
+//! in Obeya's words (D8).
+
+use std::collections::BTreeMap;
+
+use crate::answers::{Pin, ReleasesAnswer};
+
+/// `X.Y` of a version `X.Y` or `X.Y.Z`: how a milestone's version is
+/// matched with a ticket's.
+fn minor_of(version: &str) -> Option<(u64, u64)> {
+    let mut parts = version.split('.');
+    let major = parts.next()?.parse().ok()?;
+    let minor = parts.next()?.parse().ok()?;
+    Some((major, minor))
+}
+
+/// Where each ticket is, in Obeya's words, from industry's releases (R1):
+/// every ticket and epic on the board by its slot, and the version of each
+/// slot, for a ticket the board does not hold.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Places {
+    on_board: BTreeMap<u64, String>,
+    versions: Vec<((u64, u64), String)>,
+}
+
+impl Places {
+    /// The places in industry's R1 answer; none when it is not made yet.
+    pub fn from_releases(answer: &ReleasesAnswer) -> Places {
+        let ReleasesAnswer::Board(r) = answer else {
+            return Places::default();
+        };
+        let mut out = Places::default();
+        for slot in &r.slots {
+            if !matches!(slot.slot.as_str(), "current" | "next" | "backlog") {
+                continue;
+            }
+            if let Some(v) = slot.version.as_deref().and_then(minor_of) {
+                out.versions.push((v, slot.slot.clone()));
+            }
+            for u in &slot.units {
+                if let Pin::Epic(e) = u.pin {
+                    out.on_board.insert(e, slot.slot.clone());
+                }
+                for t in &u.tickets {
+                    out.on_board.insert(t.issue, slot.slot.clone());
+                }
+            }
+        }
+        out
+    }
+
+    /// Ticket `n`'s release in Obeya's words, given the version of its
+    /// milestone as N3 names it. None: in none, or unreadable.
+    pub fn of(&self, n: u64, version: Option<&str>) -> Option<String> {
+        if let Some(slot) = self.on_board.get(&n) {
+            return Some(slot.clone());
+        }
+        let v = minor_of(version?)?;
+        self.versions
+            .iter()
+            .find(|(at, _)| *at == v)
+            .map(|(_, slot)| slot.clone())
+    }
+}
+
+/// Why a move to release slot `to` is refused, in industry's words, or
+/// None (D8): an epic never goes into the current release, which takes
+/// patches only. `epic` is the epic that moves, a ticket of an epic moving
+/// it whole, and `from` the slot it is in now: one already in current may
+/// still move within it or out.
+pub fn epic_refused(epic: Option<u64>, from: Option<&str>, to: &str) -> Option<String> {
+    let e = epic?;
+    (to == "current" && from != Some("current")).then(|| {
+        format!(
+            "Epic #{e} goes to the next release or later: the current release takes bugs and chores only."
+        )
+    })
+}
+
+/// Where a ticket that is not in an epic went, by its release slot, as the
+/// helper says it.
+pub(super) fn where_said(slot: &str, release: &str) -> String {
+    match slot {
+        "backlog" => format!(
+            "It is in the backlog, **{release}**, at the end. It can be moved in **Milestones**."
+        ),
+        "current" => format!("It is in the current release, **{release}**, as a patch."),
+        "next" => format!("It is in the next release, **{release}**."),
+        _ => "It is filed. Its release could not be read.".to_owned(),
+    }
+}

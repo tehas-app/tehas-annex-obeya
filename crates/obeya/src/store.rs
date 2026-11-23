@@ -719,7 +719,7 @@ pub struct Status {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub says: Option<String>,
     #[serde(default, rename = "try", skip_serializing_if = "Option::is_none")]
-    pub try_it: Option<crate::decide::TryIt>,
+    pub try_it: Option<crate::decide::tickets::TryIt>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub preview_up: Option<bool>,
 }
