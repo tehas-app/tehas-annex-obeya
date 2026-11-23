@@ -1547,6 +1547,16 @@ const STAGES = [
   ["idea", "obeya-s-idea", "Idea"], ["queue", "obeya-s-queue", "Queued"], ["plan", "obeya-s-plan", "Blueprint"], ["build", "obeya-s-build", "Running"],
   ["review", "obeya-s-review", "In review"], ["stop", "obeya-s-stop", "Stopped"], ["ship", "obeya-s-ship", "Merged"],
 ];
+// A stage Obeya does not know (D28): a plugin may add phases to a ticket's
+// flow, and industry sends each as a state word of its own. The ticket is
+// kept and shown, under Other, which shows only while such a ticket is
+// open, and its stage is named by that word as it came.
+const OTHER = ["other", "obeya-s-other", "Other"];
+const knownStage = (id) => STAGES.some(([k]) => k === id);
+const stageKey = (st) => (knownStage(stageOf(st)) ? stageOf(st) : "other");
+const stageName = (st) => (knownStage(stageOf(st)) ? STAGES.find(([k]) => k === stageOf(st))[2] : st);
+const stageIndex = (id) => STAGES.concat([OTHER]).findIndex(([k]) => k === id);
+const stagesShown = () => (inStage("other").length ? STAGES.concat([OTHER]) : STAGES);
 let attention = [
   { n: 418, kind: "ask", text: "A quick decision on rate limits" },
   { n: 431, kind: "stop", text: "A paused ticket to look at" },
@@ -1595,6 +1605,9 @@ const FIRST_SIGN_IN = new URLSearchParams(location.search).get("sample") === "fi
 // shows its whole text and says it was shaped; a hold's reason, posted in one
 // press, is not offered; a link in its answer is shown as the text written.
 const SHAPED = new URLSearchParams(location.search).get("sample") === "plugin" ? "Shaped with Spec interview" : "";
+// The same factory's plugin adds a phase to a ticket's flow (D28): #457 is
+// in it, and industry sends its state word as it is.
+if (SHAPED) TICKETS[457][1] = "spec-review";
 // The samples of a drafted blueprint whose question waits (?sample=blueprint,
 // D16, D26): #443's blueprint session is open, with tehas's two answers. An
 // answer is sent by its word and posts nothing, and the other answer stays
@@ -1701,7 +1714,7 @@ function face(cls) {
   s.append(u); return s;
 }
 const stageOf = (s) => ({ ask: "stop", approve: "idea" }[s] || s);
-const words = (s) => ({ ship: "finished", build: "in progress", plan: "being blueprinted", queue: "waiting its turn", review: "being reviewed", stop: "paused", ask: "waiting on you", approve: "waiting for your go-ahead" }[s]);
+const words = (s) => ({ ship: "finished", build: "in progress", plan: "being blueprinted", queue: "waiting its turn", review: "being reviewed", stop: "paused", ask: "waiting on you", approve: "waiting for your go-ahead" }[s] || "at " + s);
 const isBug = (k) => k.startsWith("Something isn");
 
 // Chats. Each keeps its own conversation, so leaving one and coming back
@@ -2026,6 +2039,8 @@ function toast(text, action) {
 // (progress.rs STAGES), said the console's way. Sample states only.
 const PSTAGES = [["idea", "Idea"], ["line", "In line"], ["plan", "Blueprint"], ["prod", "Production"], ["review", "Review"], ["ship", "Shipped"]];
 function progressOf(n, st) {
+  // A stage Obeya does not know (D28): none of its own is current or ticked.
+  if (stageKey(st) === "other") return { marks: [], smalls: [], kind: "other", lines: [] };
   const ahead = Object.keys(TICKETS).filter((k) => TICKETS[k][1] === "queue" && +k < n).length;
   const place = ahead + 1, nth = place + (place === 1 ? "st" : place === 2 ? "nd" : place === 3 ? "rd" : "th");
   switch (st) {
@@ -3425,7 +3440,7 @@ function leaveSheet() {
   sheetView = null; sheetFor = null; proposal = null;
   sheet.close();
 }
-function clsOfStage(st) { return "obeya-s-" + stageOf(st); }
+function clsOfStage(st) { return "obeya-s-" + stageKey(st); }
 // The tracker numbers tickets and epics from one count: a new one takes the
 // next number nothing has.
 let nextNumber = 442;
@@ -3931,10 +3946,10 @@ function allRecent() {
   showList({ kind: "recent" }, { title: "Tickets you opened", sub: mine.length + " tickets, the latest first", sort: "t", dir: -1,
     cols: [{ key: "n", label: "#", cls: "obeya-num" }, { key: "title", label: "Ticket" }, { key: "stage", label: "Stage" }, { key: "rel", label: "Release" }, { key: "t", label: "Opened", cls: "obeya-n", dir: -1 }],
     rows: mine.map(({ n, t }) => {
-      const [title, st] = TICKETS[n], id = stageOf(st), name = STAGES.find(([k]) => k === id)[2];
+      const [title, st] = TICKETS[n], id = stageKey(st), name = stageName(st);
       return { text: n + " " + title + " " + name, current: isCurrent(n, false), open: () => pick({ n, title }),
         cells: { n: "#" + n, title, stage: tagNode(name, "obeya-s-" + id), rel: epicOf(n)[1], t: since(t) === "just now" ? "just now" : since(t) + " ago" },
-        sort: { n, title, stage: STAGES.findIndex(([k]) => k === id), rel: epicOf(n)[1], t } };
+        sort: { n, title, stage: stageIndex(id), rel: epicOf(n)[1], t } };
     }) });
 }
 
@@ -4032,7 +4047,7 @@ function ticketRows(ns) {
 const ticketCols = [{ key: "n", label: "#", cls: "obeya-num" }, { key: "title", label: "Ticket" }, { key: "epic", label: "Epic" },
   { key: "rel", label: "Release" }, { key: "state", label: "Status" }, { key: "at", label: "Since", cls: "obeya-n", dir: -1 }];
 function allStage(id) {
-  const name = STAGES.find(([k]) => k === id)[2], ns = inStage(id);
+  const name = STAGES.concat([OTHER]).find(([k]) => k === id)[2], ns = inStage(id);
   showList({ kind: "stage", stage: id }, { title: name, sub: ns.length + " tickets, waiting longest first", sort: "at", dir: -1, cols: ticketCols, rows: ticketRows(ns) });
 }
 function allAttention() {
@@ -4047,8 +4062,8 @@ function allAttention() {
 // menu. Lists in it stay short, and "View all" opens the sortable list.
 let mega = null;
 const MEGA_ROWS = 3;
-function inStage(id) { return Object.keys(TICKETS).filter((n) => isOpen(n) && stageOf(TICKETS[n][1]) === id); }
-const STAGE_ABOUT = { idea: "Not in line yet", queue: "Waiting for a free lane", plan: "A blueprint is being drawn", build: "Being built right now", review: "Waiting for a person to merge", stop: "Paused, needs a look", ship: "Finished in this release" };
+function inStage(id) { return Object.keys(TICKETS).filter((n) => isOpen(n) && stageKey(TICKETS[n][1]) === id); }
+const STAGE_ABOUT = { idea: "Not in line yet", queue: "Waiting for a free lane", plan: "A blueprint is being drawn", build: "Being built right now", review: "Waiting for a person to merge", stop: "Paused, needs a look", ship: "Finished in this release", other: "A stage of this factory's own" };
 
 // The buttons. Closed, Tasks and Milestones each show a thin bar in the
 // stage colours, so they say how things stand without being opened.
@@ -4064,7 +4079,7 @@ function releaseSegs(parts) {
 }
 function drawPipe() {
   const counts = STAGES.map(([id]) => inStage(id).length);
-  const open = counts.slice(0, 6).reduce((a, b) => a + b, 0);
+  const open = counts.slice(0, 6).reduce((a, b) => a + b, 0) + inStage("other").length;
   const t = $("obeya-tasks-btn"); t.replaceChildren();
   t.append(el("span", "obeya-nl", "Tasks"), miniBar(STAGES.map(([, cls], i) => [cls, counts[i]])), el("span", "obeya-total", String(open)), el("span", "obeya-caret", "▾"));
   t.setAttribute("aria-label", "Tasks, " + open + " open");
@@ -4120,10 +4135,10 @@ function drawMega() {
 }
 
 function megaTasks(box) {
-  const open = STAGES.slice(0, 6).reduce((a, [id]) => a + inStage(id).length, 0);
+  const open = stagesShown().filter(([id]) => id !== "ship").reduce((a, [id]) => a + inStage(id).length, 0);
   box.append(megaHead("Tasks", open + " open tickets, toward " + EPICS[0][0] + ". Pick one to talk about it.", [anchorButton("tasks"), megaButton("View all tasks", allTasks)]));
   const grid = el("div", "obeya-mega-grid obeya-cols-7");
-  for (const [id, cls, name] of STAGES) {
+  for (const [id, cls, name] of stagesShown()) {
     const ns = inStage(id);
     const col = el("section", "obeya-mega-col " + cls);
     const h = el("div", "obeya-col-head"); h.append(el("span", "obeya-dot"), el("b", null, name), el("span", "obeya-col-n", String(ns.length)));
@@ -4132,6 +4147,7 @@ function megaTasks(box) {
     for (const n of ns.slice(0, MEGA_ROWS)) {
       const r = el("button", "obeya-mega-row"); r.type = "button"; r.title = TICKETS[n][0];
       r.append(el("span", "obeya-id", "#" + n), el("span", "obeya-t", TICKETS[n][0]));
+      if (id === "other") r.append(el("span", "obeya-m", stageName(TICKETS[n][1])));
       r.addEventListener("click", () => { mega = null; drawMega(); pick({ n: +n, title: TICKETS[n][0] }); });
       col.append(r);
     }
@@ -4864,10 +4880,10 @@ function allReleaseTickets(only) {
   RELEASES.forEach(({ name: rel }, ri) => {
     if (only != null && ri !== only) return;
     for (const n of ORDER[ri]) {
-      const [title, st] = TICKETS[n], id = stageOf(st), name = STAGES.find(([k]) => k === id)[2];
+      const [title, st] = TICKETS[n], id = stageKey(st), name = stageName(st);
       rows.push({ text: n + " " + title + " " + rel + " " + name, current: isCurrent(n, false), open: () => pick({ n, title }),
         cells: { n: "#" + n, title, rel, stage: tagNode(name, "obeya-s-" + id), at: ago(age(n)) },
-        sort: { n, title, rel: ri, stage: STAGES.findIndex(([k]) => k === id), at: age(n) } });
+        sort: { n, title, rel: ri, stage: stageIndex(id), at: age(n) } });
     }
   });
   showList({ kind: "release", release: only == null ? "all" : RELEASES[only].when }, { title: only == null ? "Tickets by release" : RELEASES[only].name, sub: rows.length + " tickets" + (only == null ? ", in release order" : ""),
@@ -4965,15 +4981,14 @@ function drawDock() {
 
 // Every ticket, in the sortable list
 function allTasks() {
-  const order = Object.fromEntries(STAGES.map(([id], i) => [id, i]));
   const ns = Object.keys(TICKETS).filter(isOpen);
   showList({ kind: "tasks" }, { title: "All tasks", sub: ns.length + " tickets, by stage", sort: "stage",
     cols: [{ key: "n", label: "#", cls: "obeya-num" }, { key: "title", label: "Ticket" }, { key: "stage", label: "Stage" }, { key: "epic", label: "Epic" }, { key: "rel", label: "Release" }, { key: "at", label: "Since", cls: "obeya-n", dir: -1 }],
     rows: ns.map((n) => {
-      const [ep, rel] = epicOf(n), [title, st] = TICKETS[n], id = stageOf(st), name = STAGES.find(([k]) => k === id)[2];
+      const [ep, rel] = epicOf(n), [title, st] = TICKETS[n], id = stageKey(st), name = stageName(st);
       return { text: n + " " + title + " " + name + " " + (ep ? ep.title : "") + " " + rel, current: isCurrent(+n, false), open: () => pick({ n: +n, title }),
         cells: { n: "#" + n, title, stage: tagNode(name, "obeya-s-" + id), epic: ep ? ep.title : "On its own", rel, at: ago(age(n)) },
-        sort: { n: +n, title, stage: order[id], epic: ep ? ep.title : "~", rel, at: age(n) } };
+        sort: { n: +n, title, stage: stageIndex(id), epic: ep ? ep.title : "~", rel, at: age(n) } };
     }) });
 }
 
@@ -6048,7 +6063,7 @@ function seedRooms() {
 // have no address: a reload never reopens a question that removes something.
 const VIEWS = ["ticket", "milestones", "commands"];
 const LIST_KINDS = ["chats", "recent", "needs", "tasks", "stage", "release", "search"];
-const STAGE_IDS = ["queue", "plan", "build", "review", "stop", "ship"];
+const STAGE_IDS = ["queue", "plan", "build", "review", "stop", "ship", "other"];
 const RELEASE_WORDS = ["current", "next", "backlog", "all"];
 function parseRoute(text) {
   const r = { chat: null, view: null, plan: false, list: null, q: "", m: null };

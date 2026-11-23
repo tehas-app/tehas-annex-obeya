@@ -305,25 +305,33 @@
 # Raised again, for the owner to confirm, for the tour that stands out more
 # (D41): its stylesheet grows by 814 bytes (the green border, the pulse, the
 # glow, the close button) and its script by 167, all loaded with the tour.
+# Raised again, for the owner to confirm, for a ticket in a stage Obeya does
+# not know (D28): a plugin's phase is kept and shown, under an Other group
+# that shows only while such a ticket is open, its stage named by its word
+# as it came. The first view by 1014 bytes of script (obeya-text.js's three
+# small helpers and their notes, the presses' change line and the top bar's
+# count), the total by 1375; the dock by 361, the list by 130, the mega
+# menus by 289 and search by 79, as are their islands (dock 81, list 51,
+# mega 289, search 79).
 library solid 123689
-page obeya 212327 59618
-total obeya 402669 110181
+page obeya 213339 59618
+total obeya 404195 110181
 lazy account 4470
 lazy acts 41616
 lazy board 46555
 lazy columns 8828
 lazy commands 5058
 lazy debug 9298
-lazy dock 9956
+lazy dock 10317
 lazy edit 5141
 lazy draft 5813
-lazy list 15807
+lazy list 15937
 lazy log 15379
-lazy mega 15234
+lazy mega 15523
 lazy preview 3403
 lazy prioritize 3241
 lazy session 3873
-lazy search 7933
+lazy search 8012
 lazy signin 5335
 lazy ticket 25156
 lazy tour 17878
@@ -332,11 +340,11 @@ island board 34851
 island chat 33967
 island commands 3465
 island composer 10533
-island dock 3175
-island list 10469
+island dock 3256
+island list 10520
 island log 10164
-island mega 9404
-island search 5165
+island mega 9693
+island search 5244
 island side 7612
 island ticket 17194
 island topbar 3635
