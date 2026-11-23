@@ -4,9 +4,7 @@
 // put them together (obeya-parts.render.js).
 
 /**
- * @typedef {{ cid: string, helper: string, title: string | null, kind: string, ticket: number | null,
- *   draft: string, filed: number | null, joined?: boolean, pinned: boolean, unread: string | null, busy: boolean,
- *   waiting: boolean, at: number, version: number }} Chat
+ * @typedef {import("./obeya-types").Chat} Chat
  * @typedef {{ seq: number, at: number, who: string, text: string, files?: any[], choices?: any,
  *   press?: any, adds?: { n: number, point: string }, edit?: { n: number, titleWas: string, title: string, was: string, body: string, base: string, state: string }, draft?: any, shaped?: string[], status?: any, queued?: string | null, after?: number,
  *   failed?: boolean }} Line
@@ -20,9 +18,9 @@
  *   phase: string, error: string, skew: number,
  *   chats: Chat[], pins: string[], anchors: { tasks: boolean, milestones: boolean }, toured: boolean,
  *   recent: { n: number, at: number }[], needs: any[], commands: any[],
- *   tickets: Ticket[] | null, readable: boolean, releases: any, releasesError?: string, noReleases?: string, view?: any, down?: boolean,
+ *   tickets: Ticket[] | null, readable: boolean, releases: import("./obeya-types").Releases | null, releasesError?: string, noReleases?: string, view?: any, down?: boolean,
  *   cur: Open, mega: string | null, tab: string,
- *   sheet: { kind: string, plan?: any, want?: boolean, save?: string } | null,
+ *   sheet: { kind: string, plan?: import("./obeya-types").Planned | null, want?: boolean, save?: string } | null,
  *   list: import("./obeya-route.js").ListRoute | null, listQ: string, listHits: any,
  *   q: string, hits: any, searching: boolean, folded: boolean,
  *   busy: Record<string, boolean>, uploads: any[], prefill?: { text: string, k: number } | null,

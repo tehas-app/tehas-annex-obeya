@@ -309,6 +309,9 @@ mod tests {
             assert!(!hashed && a.hashed.is_none(), "{name}");
         }
         assert!(find("kit/MANIFEST").is_none());
+        // Types are for tsc only: no .d.ts reaches a browser.
+        assert!(FILES.iter().all(|a| !a.path.ends_with(".d.ts")));
+        assert!(find("kit/vendor/solid.d.ts").is_none() && find("obeya-types.d.ts").is_none());
         let solid = FILES
             .iter()
             .find(|a| a.path == "kit/vendor/solid.js")

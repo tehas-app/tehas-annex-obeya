@@ -16,8 +16,8 @@ export function inRelease(s, slot) {
 
 /** @param {import("./obeya-store.js").State} s @param {DOMStringMap} _p @param {number} now */
 export function model(s, _p, now) {
-  const which = s.mega, ts = s.tickets || [], r = s.releases || {};
-  const slots = r.slots || [];
+  const which = s.mega, ts = s.tickets || [];
+  const slots = s.releases?.slots || [];
   /** @type {any} */
   const m = { which, ready: false, anchors: s.anchors, down: !s.readable && which !== "pins" };
   if (m.down) return m;
