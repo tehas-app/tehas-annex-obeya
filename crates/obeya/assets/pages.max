@@ -303,14 +303,14 @@
 # sees changes. The callers moving onto the asks (O8.4 to O8.5b) drop the
 # paths and status reads they write today.
 library solid 123689
-page obeya 212327 59618
-total obeya 402508 109371
+page obeya 212225 59618
+total obeya 402156 109371
 lazy account 4470
 lazy acts 41616
 lazy board 46555
 lazy columns 8828
 lazy commands 5058
-lazy debug 9298
+lazy debug 9196
 lazy dock 9956
 lazy edit 5141
 lazy draft 5813
@@ -319,11 +319,11 @@ lazy log 15379
 lazy mega 15234
 lazy preview 3403
 lazy prioritize 3241
-lazy session 3873
+lazy session 3798
 lazy search 7933
-lazy signin 5335
+lazy signin 5301
 lazy ticket 25156
-lazy tour 16897
+lazy tour 16858
 island account 2926
 island board 34851
 island chat 33967
