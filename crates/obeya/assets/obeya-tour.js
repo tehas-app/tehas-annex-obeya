@@ -164,7 +164,10 @@ function draw() {
   const next = button("obeya-btn obeya-primary", first ? "Start the tour" : last ? "Done" : after.pi !== step.pi ? "Next: " + after.part.name : "Next",
     () => (last ? end() : go(/** @type {number} */ (at) + 1)));
   foot.append(next);
-  card.append(parts, h, el("p", null, step.text), foot);
+  // A way out at the card's top right, as its foot has (D41).
+  const x = button("obeya-tour-x", "\u00d7", end);
+  x.setAttribute("aria-label", "Leave the tour");
+  card.append(parts, h, el("p", null, step.text), foot, x);
   // Said aloud as each step comes, since the light on the page is not seen
   // by everyone; the words say where the part is.
   const words = step.title + ". " + step.text;
