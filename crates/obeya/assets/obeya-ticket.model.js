@@ -2,7 +2,7 @@
 // or the chat's draft before it is filed. Text comes rendered by the one
 // Markdown renderer. Pure.
 import { render } from "./obeya-markdown.js";
-import { ago, closedOf, closedStages, fileLabel, minor, shapedWith, stageName, ticketPresses, tryIt, words } from "./obeya-text.js";
+import { ago, closedOf, closedStages, fileLabel, isEpic, isWizard, minor, shapedWith, stageName, ticketPresses, tryIt, words } from "./obeya-text.js";
 import { refs, ticketOf } from "./obeya-store.js";
 import { stages } from "./obeya-progress.js";
 
@@ -13,7 +13,7 @@ const PILL = { done: "done", ship: "done", build: "run", plan: "run", stop: "ask
 export function model(s, _p, now) {
   if (!s.sheet || s.sheet.kind !== "ticket") return { open: false };
   const c = s.cur.chat, R = refs(s);
-  const n = c ? (c.kind === "wizard" ? c.filed : c.ticket) : s.cur.n;
+  const n = c ? (isWizard(c) ? c.filed : c.ticket) : s.cur.n;
   if (!n) {
     const l = [...s.cur.lines].reverse().find((x) => x.draft), d = l && l.draft;
     if (!d) return { open: true, loading: true, title: c ? c.title || "" : "" };
@@ -26,7 +26,7 @@ export function model(s, _p, now) {
   }
   const t = ticketOf(s, n), v = s.view && s.view.issue === n ? s.view : null;
   /** @type {any} */
-  const m = { open: true, n, epic: !!(t && t.isEpic) || (c ? c.kind === "epic" || !!c.joined : false), title: (v && v.title) || (t && t.title) || (c && c.title) || "#" + n, loading: !v || !s.readable, down: s.down || !s.readable };
+  const m = { open: true, n, epic: !!(t && t.isEpic) || (c ? isEpic(c) || !!c.joined : false), title: (v && v.title) || (t && t.title) || (c && c.title) || "#" + n, loading: !v || !s.readable, down: s.down || !s.readable };
   if (m.loading) return m;
   // The view's own word on frozen, read with its state, before an older row's.
   const stage = v.stage || (t && t.stage) || "queue", frozen = "frozen" in v ? !!v.frozen : !!(t && t.frozen);
