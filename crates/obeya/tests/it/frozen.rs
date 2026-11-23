@@ -397,6 +397,43 @@ async fn a_question_about_work_being_built_is_answered_with_an_estimate() {
     assert_eq!(w.industry.calls(&Ask::Ticket(409)).len(), 1);
 }
 
+/// The whole progress object the helper reads, as bytes: its keys in this
+/// order, a step as `{at,total}`, a round as `{at,limit}`, and null for what
+/// the box does not say.
+#[tokio::test]
+async fn the_progress_the_helper_reads_is_written_key_by_key_in_order() {
+    let (w, c) = signed_in().await;
+    let mut v = crate::common::view(440, "running", "Being worked on", json!([]));
+    v["progress"] = json!({"stages": [], "detail": {"at": 3, "tone": "prod", "ask": false, "ticks": {"at": 6, "total": 11}, "rows": [
+        [{"kind": "what", "text": " Writing the code "}, {"kind": "round", "at": 2, "limit": 3, "stopped": false}],
+        [{"kind": "value", "pre": "turn ", "value": "4", "post": ""}, {"kind": "since", "pre": "this step ", "at": NOW / 1000 - 600}]]}});
+    w.industry.set(Ask::Ticket(440), v);
+    let mut v = crate::common::view(419, "running", "Being worked on", json!([]));
+    v["progress"] = json!({"stages": [], "detail": {"at": 3, "tone": "prod", "ask": false, "ticks": null, "rows": [
+        [{"kind": "round", "at": 1, "limit": null, "stopped": false}]]}});
+    w.industry.set(Ask::Ticket(419), v);
+    w.model.push(calls(
+        "",
+        &[
+            ("read_progress", json!({"number": 440})),
+            ("read_progress", json!({"number": 419})),
+        ],
+    ));
+    w.model.says("It is being built.");
+    open(&w, &c, 440).await;
+    let bytes: Vec<String> = tool_results(&w)
+        .iter()
+        .map(|r| serde_json::to_string(&r["progress"]).unwrap())
+        .collect();
+    assert_eq!(
+        bytes,
+        [
+            r#"{"doing":"Writing the code","step":{"at":6,"total":11},"turn":4,"round":{"at":2,"limit":3}}"#,
+            r#"{"doing":null,"step":null,"turn":null,"round":{"at":1,"limit":null}}"#,
+        ]
+    );
+}
+
 #[tokio::test]
 async fn nothing_is_kept_for_later_outside_frozen_work() {
     let (w, c) = signed_in().await;
