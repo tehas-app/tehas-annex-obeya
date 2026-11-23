@@ -24,9 +24,8 @@ where
     Option::<T>::deserialize(d)
 }
 
-/// A field that may be missing or may not read: None either way, and the
-/// rest of the answer still reads. For what an older industry or a factory
-/// with the feature off does not send.
+/// A field that must be there but may not read: None then, and the rest of
+/// the answer still reads. Missing, it is unreadable as any other field.
 fn lenient<'de, D, T>(d: D) -> Result<Option<T>, D::Error>
 where
     D: serde::Deserializer<'de>,
@@ -114,16 +113,15 @@ pub struct Row {
     #[serde(deserialize_with = "present")]
     pub release: Option<String>,
     pub labels: Vec<String>,
-    /// Its open pull requests. An industry before them sends none.
-    #[serde(default)]
+    /// Its open pull requests.
     pub pulls: Vec<u64>,
     pub urgent: bool,
     pub pinned: bool,
     pub asked: bool,
     /// The preview of its pull request, as the factory reports it (A22).
-    /// Missing or unreadable is none: a link to try a change is never
-    /// guessed, and the row still reads.
-    #[serde(default, deserialize_with = "lenient")]
+    /// Always there; one that does not read is none: a link to try a
+    /// change is never guessed, and the row still reads.
+    #[serde(deserialize_with = "lenient")]
     pub preview: Option<Preview>,
 }
 

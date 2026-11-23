@@ -2712,6 +2712,22 @@ async fn the_plugin_skills_wait_ten_seconds_at_most() {
     assert!(k.unwrap().is_some());
 }
 
+/// Industry 2.0 always sends these fields inside an answer, so one left out
+/// makes the answer unreadable, never one of an older industry (rule 4).
+/// One that is there and does not read stays as it was read before.
+#[test]
+fn a_field_industry_always_sends_left_out_is_unreadable() {
+    let tickets = |v: &Value| read::tickets(200, v.to_string().as_bytes());
+    for key in ["pulls", "preview"] {
+        let mut t = body("tickets.json");
+        t["tickets"][0].as_object_mut().unwrap().remove(key);
+        assert_eq!(tickets(&t), Err(Fail::Unreadable), "a row without {key}");
+    }
+    let mut t = body("tickets.json");
+    t["tickets"][0]["preview"] = json!({"state": 3});
+    assert_eq!(tickets(&t).unwrap().tickets[0].preview, None);
+}
+
 /// A field added inside 2.x: industry's answers only gain optional fields
 /// within a major (tehas 2.1 adds a skill's tools and a course's `entry`),
 /// so every decoder reads an answer with a field it does not know, in every
