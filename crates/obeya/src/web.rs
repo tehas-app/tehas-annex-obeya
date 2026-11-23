@@ -976,10 +976,10 @@ impl App {
             let mut cache = self.tickets.lock().unwrap_or_else(|e| e.into_inner());
             let old = cache.get(factory);
             let changes = old
-                .map(|o| decide::changes(&o.list, &fresh.list))
+                .map(|o| decide::news::changes(&o.list, &fresh.list))
                 .unwrap_or_default();
             let previews = old
-                .map(|o| decide::previews_up(&o.list, &fresh.list))
+                .map(|o| decide::news::previews_up(&o.list, &fresh.list))
                 .unwrap_or_default();
             let changed = old.is_none_or(|o| o.list != fresh.list);
             cache.insert(factory.to_owned(), fresh.clone());

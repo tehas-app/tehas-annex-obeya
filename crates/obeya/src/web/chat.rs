@@ -13,9 +13,10 @@ use hyper::{Response, StatusCode};
 use serde_json::{Value, json};
 
 use super::{App, Out, Who, error};
-use crate::answers::{Board, Hint, RefillHint, ReleasesAnswer, Ticket};
+use crate::answers::{self, Board, Hint, RefillHint, ReleasesAnswer, Ticket};
 use crate::asks::{AnswerAsk, AsCame, ChangeAsk, MoveAsk, Place, Press, PressKind};
 use crate::decide;
+use crate::decide::news;
 use crate::decide::state::Stage;
 use crate::industry::{Down, Fail, On, Why};
 use crate::live::News;
@@ -424,14 +425,20 @@ async fn status(app: &Arc<App>, login: &str, factory: &str) -> String {
 
 /// Tells the millwright's actions on ticket `n` in `login`'s chat about it,
 /// each once.
-pub(super) fn tell_millwright(app: &App, login: &str, factory: &str, n: u64, view: &Value) {
+pub(super) fn tell_millwright(
+    app: &App,
+    login: &str,
+    factory: &str,
+    n: u64,
+    acts: &[answers::Act],
+) {
     let Ok(p) = app.stores.person(login) else {
         return;
     };
     let Ok(Some(c)) = p.chat_about(factory, n) else {
         return;
     };
-    tell_millwright_in(app, login, factory, &c.cid, None, view);
+    tell_millwright_in(app, login, factory, &c.cid, None, acts);
 }
 
 /// Tells the millwright's actions in chat `cid` of `login`, each once. In a
@@ -442,7 +449,7 @@ fn tell_millwright_in(
     factory: &str,
     cid: &str,
     n: Option<u64>,
-    view: &Value,
+    acts: &[answers::Act],
 ) {
     let Ok(p) = app.stores.person(login) else {
         return;
@@ -453,7 +460,14 @@ fn tell_millwright_in(
         .iter()
         .filter_map(|l| l.data.internal.as_ref().map(|i| i.millwright.clone()))
         .collect();
-    for (key, text) in decide::millwright_news(view, &told) {
+    let acts: Vec<news::Acted> = acts
+        .iter()
+        .map(|a| news::Acted {
+            what: &a.what,
+            at: a.at,
+        })
+        .collect();
+    for (key, text) in news::millwright_news(&acts, &told) {
         let data = LineData {
             internal: Some(Internal { millwright: key }),
             ..LineData::default()
@@ -499,7 +513,7 @@ pub(super) async fn millwright_round(app: &Arc<App>, factory: &str, session: &st
             factory,
             &cid,
             (!direct).then_some(n),
-            a.doc.as_json(),
+            &a.read.millwright.acts,
         );
     }
 }
@@ -1384,7 +1398,7 @@ pub(super) fn status_change(app: &Arc<App>, factory: &str, n: u64, from: &str, t
         .filter(|_| decide::state::is_ready(to));
     for (login, p, cid, direct) in chats_about(app, factory, n) {
         let said = if decide::state::is_ready(to) {
-            decide::ready_said(n, link.as_ref())
+            news::ready_said(n, link.as_ref())
         } else {
             decide::state::said(to, n, &login)
         };
@@ -1484,15 +1498,15 @@ pub(super) fn preview_up(app: &Arc<App>, factory: &str, n: u64, link: &decide::t
             .filter(|l| l.who == Speaker::Status)
             .filter_map(|l| l.data.status)
             .collect();
-        let told: Vec<decide::Told> = lines
+        let told: Vec<news::Told> = lines
             .iter()
-            .map(|s| decide::Told {
+            .map(|s| news::Told {
                 n: s.n,
                 url: s.try_it.as_ref().map(|t| t.url.as_str()),
                 preview_up: s.preview_up == Some(true),
             })
             .collect();
-        if !decide::tell_try(link, &decide::told_since_ready(&told, n)) {
+        if !news::tell_try(link, &news::told_since_ready(&told, n)) {
             continue;
         }
         let review = Some(Stage::Review);
@@ -1507,7 +1521,7 @@ pub(super) fn preview_up(app: &Arc<App>, factory: &str, n: u64, link: &decide::t
             try_it: Some(link.clone()),
             preview_up: Some(true),
         };
-        let text = headed(direct, &title, decide::ready_said(n, Some(link)));
+        let text = headed(direct, &title, news::ready_said(n, Some(link)));
         let at = (login.as_str(), &*p, cid.as_str());
         tell_status(app, factory, at, &text, data, Stage::Review.name());
     }

@@ -146,10 +146,10 @@ fn the_list_and_the_bridge_keep_the_ticket() {
         json!({"kind": "phase", "phase": "tehas:p-audit-signoff", "says": "x", "tone": "run"});
     let (later, _) = crate::common::tickets_in(&listed(signoff), &places).unwrap();
     assert_eq!(
-        decide::changes(&before, &list),
+        decide::news::changes(&before, &list),
         vec![(457, "queued".to_owned(), LABEL.to_owned())]
     );
-    assert_eq!(decide::changes(&list, &later).len(), 1);
+    assert_eq!(decide::news::changes(&list, &later).len(), 1);
     // The bridge's fragment is what it is with #457 in line: it notes only a
     // question or a stop.
     let now = 1_795_003_200_000;
