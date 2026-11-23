@@ -1213,6 +1213,29 @@ as not found, and the dialog says the ticket is not open here.
   patch with the live stream that stops once a person may no longer read
   the factory, and the message limit that fails closed; the prototype and
   the built Obeya show it the same.
+- D40. A ticket's preview is offered whenever it serves, at any stage.
+  "Open preview" among the ticket's presses, and the Preview block under
+  the logbook, show for any ticket that is not finished and whose pull
+  request has a preview up, not only one that is ready to merge: a ticket
+  that stopped with its pull request open has a preview worth opening
+  too. It opens in the dialog as before, with "Open in a full window" as
+  a plain link. This amends A22 and D3, which showed it only at the ready
+  stage. The chat's line "#N is ready to merge. Try it: ..." stays as
+  A22 has it, said once when the ticket becomes ready. The owner's call,
+  2026-11-23: "it should open it in a modal and then with a regular
+  link". The number skips D22 to D39, which are left to the v2 branch. The
+  scenario "a ticket's preview is offered at any stage while it serves"
+  checks it.
+- D41. The tour stands out more. The page behind it is dimmed further.
+  The card that describes a part has a green border and a green shadow
+  that pulses, larger text in a wider card, and a close button at its
+  top right that ends the tour as "Leave the tour" does. The part a step
+  is about has a thicker green outline with a green glow around it. With
+  reduced motion asked for, the shadow is steady and does not pulse. The
+  owner's call, 2026-11-23: "the tour should make the help block,
+  highlighted feature and background more distinctive". The number
+  skips D22 to D39, which are left to the v2 branch. The scenario "the
+  tour's card has a way out at its top right" checks the button.
 
 ## Open, for the owner
 

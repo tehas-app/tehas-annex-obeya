@@ -484,14 +484,14 @@ pub(super) async fn millwright_round(app: &Arc<App>, factory: &str, session: &st
 
 /// The page's view of a ticket from industry: its answer with Obeya's
 /// stage and frozen added, and where to try it in place of the preview:
-/// only while it is ready to merge and its preview is up (A22).
+/// whenever its preview is up, at any stage (D40).
 pub(super) fn with_stage(app: &App, factory: &str, n: u64, view: &Value) -> Value {
     let mut v = view.clone();
     crate::plain::view(&mut v);
     let kind = v["state"]["kind"].as_str().unwrap_or("").to_owned();
     if let Some(o) = v.as_object_mut() {
         let preview = o.remove("preview").and_then(|p| crate::answers::read(&p));
-        let link = decide::try_it(preview.as_ref()).filter(|_| decide::is_ready(&kind));
+        let link = decide::try_it(preview.as_ref());
         o.insert("tryIt".to_owned(), json!(link));
     }
     if v.is_object() {
