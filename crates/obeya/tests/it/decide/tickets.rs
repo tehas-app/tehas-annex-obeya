@@ -1,7 +1,7 @@
 //! The tests of decide's tickets: Obeya's ticket row from industry's list,
 //! and where a ready ticket can be tried.
 
-use obeya::decide::{self, Stage};
+use obeya::decide::{self, state::Stage};
 use serde_json::json;
 
 use crate::common::tickets;

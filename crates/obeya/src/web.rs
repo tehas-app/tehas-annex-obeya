@@ -904,7 +904,7 @@ impl App {
         let mut done: Vec<u64> = self
             .tickets_of(factory)
             .iter()
-            .filter(|t| !t.is_epic && t.stage == Some(decide::Stage::Ship))
+            .filter(|t| !t.is_epic && t.stage == Some(decide::state::Stage::Ship))
             .map(|t| t.n)
             .collect();
         done.sort_unstable_by(|a, b| b.cmp(a));

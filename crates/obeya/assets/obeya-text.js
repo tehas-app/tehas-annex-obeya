@@ -67,8 +67,8 @@ const isWord = (w) => /^[\p{L}\p{N}][\p{L}\p{N} _:.-]{0,39}$/u.test(w);
 export const phaseName = (kind) => (kind && kind.startsWith("tehas:p-") && isWord(kind.slice(8)) ? kind.slice(8) : null);
 /**
  * A stage Obeya does not know (D28): a plugin's phase by its name, or a
- * state word as it came, when it is a short word (decide::other_stage's
- * rule), else null: that is unreadable.
+ * state word as it came, when it is a short word
+ * (decide::state::other_stage's rule), else null: unreadable.
  * @param {{ stage: string | null, kind?: string }} t
  */
 export const otherWord = (t) => (t.stage || typeof t.kind !== "string" ? null : phaseName(t.kind) || (isWord(t.kind) ? t.kind : null));

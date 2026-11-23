@@ -184,6 +184,16 @@ fn kind_of(state: &str) -> &'static str {
     }
 }
 
+/// Urgent (A11): a problem, a paused or stopped run, a wait on a person
+/// other than an approval, or the label `urgent`. A ticket that only waits
+/// for its go-ahead is not urgent.
+pub fn urgent(kind: &str, labels: &[String]) -> bool {
+    let problem = labels
+        .iter()
+        .any(|l| l.eq_ignore_ascii_case("bug") || l.eq_ignore_ascii_case("urgent"));
+    problem || matches!(kind, "needs_person" | "question")
+}
+
 fn says(kind: &str) -> &'static str {
     match kind {
         "planning" => "Drawing the blueprint",
@@ -229,7 +239,7 @@ fn busy(state: &str) -> bool {
 /// Obeya's kind for a prototype state, as it reads industry's.
 fn obeya_kind(state: &str) -> String {
     let kind = kind_of(state);
-    decide::kind_of(kind, (kind == "phase").then_some(PHASE_LABEL))
+    decide::state::kind_of(kind, (kind == "phase").then_some(PHASE_LABEL))
 }
 
 fn tone(kind: &str) -> &'static str {
@@ -797,7 +807,7 @@ impl State {
             "state": state_of(kind),
             "hold": self.held.get(&n).map(|r| json!({"reason": r})), "waits": [], "epic": epic, "isEpic": i.epic, "parts": i.parts,
             "release": release, "queue": null, "place": null, "labels": labels,
-            "urgent": decide::urgent(kind, &labels_owned), "pinned": false, "asked": n == ASKED && self.asking,
+            "urgent": urgent(kind, &labels_owned), "pinned": false, "asked": n == ASKED && self.asking,
             "pulls": Self::pulls(n, i), "preview": Self::preview(n, i),
         })
     }
@@ -842,7 +852,7 @@ impl State {
         } else {
             vec![]
         };
-        decide::urgent(kind_of(&i.state), &labels)
+        urgent(kind_of(&i.state), &labels)
     }
 
     /// Each release's units as a plan's board has them: the pin and each
@@ -1202,7 +1212,7 @@ impl State {
     fn view(&self, n: u64) -> Option<Value> {
         let i = self.items.get(&n)?;
         let kind = kind_of(&i.state);
-        let frozen = decide::own_frozen(&obeya_kind(&i.state));
+        let frozen = decide::state::own_frozen(&obeya_kind(&i.state));
         let mut actions = Vec::new();
         let rule = |k: &str, text: &str, enabled: bool, why: Option<&str>| json!({"kind": k, "text": text, "enabled": enabled, "why": why});
         let closed = self.closed.get(&n);
@@ -3062,7 +3072,7 @@ impl FixtureModel {
                 system.contains(&format!(
                     "{}{}",
                     turn::FROZEN_WHILE,
-                    decide::frozen_while(kind)
+                    decide::state::frozen_while(kind)
                 ))
             };
             if frozen_while("running") || frozen_while("planning") {
@@ -3333,7 +3343,7 @@ impl FixtureModel {
                     format!(
                         "- **#{p}** {}, {}",
                         w.title(*p).unwrap_or_default(),
-                        decide::state_words(&kind)
+                        decide::state::state_words(&kind)
                     )
                 })
                 .collect();
@@ -3367,7 +3377,7 @@ impl FixtureModel {
             ),
             _ => {
                 let kind = obeya_kind(&w.state_of(n).unwrap_or_default());
-                done(format!("**#{n}** {title} is {}.", decide::state_words(&kind)), vec![])
+                done(format!("**#{n}** {title} is {}.", decide::state::state_words(&kind)), vec![])
             }
         }
     }

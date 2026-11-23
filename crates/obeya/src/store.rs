@@ -711,8 +711,8 @@ pub struct Pressed {
 #[serde(rename_all = "camelCase")]
 pub struct Status {
     pub n: u64,
-    pub from: Option<crate::decide::Stage>,
-    pub to: Option<crate::decide::Stage>,
+    pub from: Option<crate::decide::state::Stage>,
+    pub to: Option<crate::decide::state::Stage>,
     pub by: String,
     pub from_name: String,
     pub to_name: String,

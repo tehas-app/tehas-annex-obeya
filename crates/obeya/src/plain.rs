@@ -7,6 +7,8 @@
 
 use serde_json::Value;
 
+use crate::decide::state::is_held;
+
 /// Sentences industry is known to write, each with Obeya's. Matched whole.
 const KNOWN: [(&str, &str); 5] = [
     (
@@ -187,13 +189,13 @@ pub fn sentence(s: &str) -> String {
 /// audit-review" for industry's "In tehas:p-audit-review". The label is a
 /// code name, not the person's to read.
 pub fn unlabelled(s: &str) -> String {
-    s.replace(crate::decide::PHASE_PREFIX, "")
+    s.replace(crate::decide::state::PHASE_PREFIX, "")
 }
 
 /// What a ticket's state says, in Obeya's words. A held ticket's says the
 /// hold's reason, which is a person's words, and is kept as it is.
 pub fn says(kind: &str, says: &str) -> String {
-    if kind == "held" {
+    if is_held(kind) {
         says.to_owned()
     } else {
         sentence(says)
@@ -213,7 +215,10 @@ fn at(v: &mut Value, key: &str) {
 /// question cannot be answered, what it waits on. A person's words, as the
 /// logbook, the ticket's text and a hold's reason, are never changed.
 pub fn view(v: &mut Value) {
-    if let Some(state) = v.get_mut("state").filter(|s| s["kind"] != "held") {
+    if let Some(state) = v
+        .get_mut("state")
+        .filter(|s| !is_held(s["kind"].as_str().unwrap_or("")))
+    {
         at(state, "says");
     }
     at(v, "lock");
@@ -233,7 +238,7 @@ pub fn view(v: &mut Value) {
         if let Some(text) = text
             && let Some(t) = text
                 .as_str()
-                .filter(|t| t.contains(crate::decide::PHASE_PREFIX))
+                .filter(|t| t.contains(crate::decide::state::PHASE_PREFIX))
         {
             *text = Value::from(unlabelled(t));
         }
