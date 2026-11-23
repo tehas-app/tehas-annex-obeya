@@ -516,7 +516,7 @@ these is the owner's, and goes in parallel steps (R9).
 Every call carries `x-industry-obeya` (Obeya's key) and, as a person,
 `x-industry-session`; `Host` is the landing's authority; bodies are
 JSON. Industry's answers are those `src/answers.rs` types, as recorded
-in `tests/industry-samples/` (industry 9e2458b0). Obeya reads 401 as
+in `tests/industry-samples/`. Obeya reads 401 as
 "sign in" and a 403 with `NOT_READER` as "cannot read this factory",
 and matches the sentences `KEY_REFUSED`, `NOT_READER` and
 `NO_RELEASES`. The samples are copied again as industry moves, with
