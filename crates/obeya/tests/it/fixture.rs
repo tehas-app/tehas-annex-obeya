@@ -1246,6 +1246,13 @@ impl Industry for Answering {
         self.0.events(session, factory)
     }
 
+    fn hints<'a>(
+        &'a self,
+        on: On<'a>,
+    ) -> obeya::Fut<'a, Result<tokio::sync::mpsc::Receiver<obeya::answers::HintKind>, Down>> {
+        self.0.hints(on)
+    }
+
     fn press<'a>(
         &'a self,
         on: On<'a>,
