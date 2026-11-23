@@ -19,7 +19,7 @@ import { LIVE as KIND } from "./obeya-events.js";
 const HEADERS = { accept: "application/json" };
 const ASK = { credentials: /** @type {RequestCredentials} */ ("same-origin"), headers: HEADERS };
 
-/** @param {string} path @param {Record<number, any>} [accept] @returns {Feed} */
+/** @param {string} path @param {Record<number, (b: unknown) => unknown>} [accept] @returns {Feed} */
 const source = (path, accept) => shared("obeya:" + path, () => {
   const f = feed(path, accept ? { ...ASK, accept: bodies(accept) } : ASK);
   createEffect(() => f.meta()?.status === 401, (out) => { if (out) signInNeeded(); });

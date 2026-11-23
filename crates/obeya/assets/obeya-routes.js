@@ -28,7 +28,7 @@ const shells = new WeakMap();
 /** The shell, read once for each document. @param {Document} d @returns {ReturnType<typeof read>} */
 export const shell = (d) => shells.get(d) || shells.set(d, read(d)).get(d);
 
-/** A feed's readers of the statuses that are data (obeya-answers.js), handed the body parsed. @param {Record<number, (b: unknown) => unknown>} a */
+/** A feed's accept map (obeya-answers.js), each handed the body parsed. @param {Record<number, (b: unknown) => unknown>} a */
 export const bodies = (a) => Object.fromEntries(Object.entries(a).map(([k, fn]) => [k, (/** @type {string} */ t) => fn(parse(t))]));
 
 /** A path of the factory's: `/api/f/<factory><rest>`. @param {string} rest */
