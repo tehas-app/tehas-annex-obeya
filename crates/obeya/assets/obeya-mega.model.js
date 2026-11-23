@@ -1,10 +1,10 @@
 // The mega menus' model: three rows a column, "View all" for the rest. Pure.
-import { STAGES, chatKind, chatState, chatTitle, currentSays, segs, short, words } from "./obeya-text.js";
+import { STAGES, chatKind, chatState, chatTitle, currentSays, segs, short, stageKey, stageNameOf, words } from "./obeya-text.js";
 import { ticketOf } from "./obeya-store.js";
 
 const ROWS = 3;
 /** @type {Record<string, string>} */
-const ABOUT = { idea: "Not in line yet", queue: "Waiting for a free lane", plan: "A blueprint is being drawn", build: "Being built right now", review: "Waiting for a person to merge", stop: "Paused, needs a look", ship: "Finished in this release" };
+const ABOUT = { idea: "Not in line yet", queue: "Waiting for a free lane", plan: "A blueprint is being drawn", build: "Being built right now", review: "Waiting for a person to merge", stop: "Paused, needs a look", ship: "Finished in this release", other: "A stage of this factory's own" };
 
 /** The tickets of a release in the factory's order, the finished last. @param {import("./obeya-store.js").State} s @param {any} slot */
 export function inRelease(s, slot) {
@@ -22,9 +22,11 @@ export function model(s, _p, now) {
   const m = { which, ready: false, anchors: s.anchors, down: !s.readable && which !== "pins" };
   if (m.down) return m;
   if (which === "tasks" && s.tickets) {
-    const cols = STAGES.map(([k, name]) => {
-      const here = ts.filter((t) => t.stage === k);
-      return { k, name, about: ABOUT[k], n: here.length, rows: here.slice(0, ROWS).map((t) => ({ n: t.n, title: t.title })) };
+    // Other only while a ticket is in a stage Obeya does not know (D28).
+    const keys = STAGES.concat(ts.some((t) => stageKey(t) === "other") ? [["other", "Other"]] : []);
+    const cols = keys.map(([k, name]) => {
+      const here = ts.filter((t) => stageKey(t) === k);
+      return { k, name, about: ABOUT[k], n: here.length, rows: here.slice(0, ROWS).map((t) => ({ n: t.n, title: t.title, w: k === "other" ? stageNameOf(t) : "" })) };
     });
     const next = slots.find((/** @type {any} */ x) => x.slot === "next");
     Object.assign(m, { ready: true, open: ts.filter((t) => t.stage !== "ship").length, toward: next ? next.title || "" : "", cols });

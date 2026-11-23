@@ -5,6 +5,7 @@
 //! The release rules (Auto release, the refill, epics as one, the cap of
 //! ten) are not here: they are industry's, in its `queue` crate.
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
@@ -60,7 +61,8 @@ impl Stage {
 }
 
 /// The stage of industry's `state.kind`, or None for a kind Obeya does not
-/// know: that is shown as unreadable, never guessed.
+/// know: that is never guessed. A word is shown as it came
+/// ([`other_stage`]); anything else as unreadable.
 pub fn stage(kind: &str) -> Option<Stage> {
     Some(match kind {
         "queued" | "waits" | "blocked" | "held" => Stage::Queue,
@@ -72,6 +74,21 @@ pub fn stage(kind: &str) -> Option<Stage> {
         "done" => Stage::Ship,
         _ => return None,
     })
+}
+
+/// The longest state word shown as a stage's name.
+pub const OTHER_MAX: usize = 40;
+
+/// The word a ticket's stage is named by when Obeya has no stage for its
+/// kind (D28): a phase a plugin adds, as industry sent it. None for a kind
+/// Obeya knows, and for one that is not a short word: that is unreadable.
+pub fn other_stage(kind: &str) -> Option<&str> {
+    let word = kind.chars().next().is_some_and(char::is_alphanumeric)
+        && kind.chars().count() <= OTHER_MAX
+        && kind
+            .chars()
+            .all(|c| c.is_alphanumeric() || matches!(c, ' ' | '-' | '_' | ':' | '.'));
+    (word && stage(kind).is_none()).then_some(kind)
 }
 
 /// Whether the work on the ticket itself is under way: being planned or
@@ -88,9 +105,10 @@ pub fn frozen_now(view_kind: &str, listed: Option<(bool, &str)>) -> bool {
     own_frozen(view_kind) || listed.is_some_and(|(frozen, kind)| frozen && !own_frozen(kind))
 }
 
-/// The stage's name as a status line shows it.
-pub fn stage_name(kind: &str) -> &'static str {
-    match kind {
+/// The stage's name as a status line shows it: a state word Obeya does not
+/// know is its own name (D28).
+pub fn stage_name(kind: &str) -> Cow<'_, str> {
+    Cow::Borrowed(match kind {
         "question" | "not_ready" => "Waits on you",
         _ => match stage(kind) {
             Some(Stage::Idea) => "Idea",
@@ -100,14 +118,17 @@ pub fn stage_name(kind: &str) -> &'static str {
             Some(Stage::Review) => "Review",
             Some(Stage::Stop) => "Paused",
             Some(Stage::Ship) => "Shipped",
-            None => "Unreadable",
+            None => other_stage(kind).unwrap_or("Unreadable"),
         },
-    }
+    })
 }
 
 /// How a ticket stands, in a few words, for a sentence.
-pub fn state_words(kind: &str) -> &'static str {
-    match kind {
+pub fn state_words(kind: &str) -> Cow<'static, str> {
+    if let Some(word) = other_stage(kind) {
+        return Cow::Owned(format!("at {word}"));
+    }
+    Cow::Borrowed(match kind {
         "done" => "finished",
         "running" | "refreshing" => "in progress",
         "planning" => "being blueprinted",
@@ -117,7 +138,7 @@ pub fn state_words(kind: &str) -> &'static str {
         "not_ready" => "waiting for a go-ahead",
         "queued" | "waits" | "blocked" | "held" => "waiting its turn",
         _ => "in a state that could not be read",
-    }
+    })
 }
 
 /// What a status line says when ticket `n` reaches `kind`.
@@ -137,7 +158,10 @@ pub fn said(kind: &str, n: u64, login: &str) -> String {
         "queued" | "waits" | "blocked" | "held" => {
             format!("#{n} is in line and starts as soon as a lane is free.")
         }
-        _ => format!("#{n} changed, and its state could not be read."),
+        _ => match other_stage(kind) {
+            Some(word) => format!("#{n} is now at {word}."),
+            None => format!("#{n} changed, and its state could not be read."),
+        },
     }
 }
 

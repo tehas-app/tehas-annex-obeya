@@ -12,7 +12,7 @@ export function model(s) {
   const work = segs(ts.filter((t) => t.release === "next")).map(([, n, w]) => n + " " + w).join(", ");
   const pins = s.chats.filter((c) => s.pins.includes(c.cid));
   return {
-    counts, open: counts.slice(0, 6).reduce((a, b) => a + b, 0), read: !!s.tickets,
+    counts, open: ts.filter((t) => t.stage !== "ship").length, read: !!s.tickets,
     current, toward, tag: current ? minor(current) : "–",
     title: (r.slots ? (current ? "Current release: " + current + ". " : "No release yet. ") : "") + (toward ? "Working on " + toward + ": " + work : ""),
     label: "Milestones. " + (!r.slots ? "Releases not read yet" : current ? "Current release: " + current : "No release yet"),

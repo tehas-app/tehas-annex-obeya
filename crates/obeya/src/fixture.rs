@@ -157,9 +157,16 @@ const PREVIEWS: [(u64, &str); 3] = [
 /// Tickets the fixture's person filed.
 const ALICES: [u64; 7] = [418, 431, 425, 427, 412, 421, 436];
 
+/// The phase the sample plugin adds to a ticket's flow (D28), and the
+/// ticket in it: industry sends its state word as it is, one Obeya does not
+/// know.
+const PHASE: &str = "spec-review";
+const PHASED: u64 = 457;
+
 /// Industry's state kind for a prototype state.
 fn kind_of(state: &str) -> &'static str {
     match state {
+        PHASE => PHASE,
         "plan" => "planning",
         "build" => "running",
         "review" => "in_review",
@@ -180,6 +187,7 @@ fn says(kind: &str) -> &'static str {
         "question" => "Waiting on an answer",
         "not_ready" => "Not assigned",
         "done" => "Done",
+        PHASE => "Waiting on the spec review",
         _ => "Waiting its turn",
     }
 }
@@ -243,8 +251,9 @@ const MOVED_ON: u64 = 440;
 /// `managed`, the factory is kept by labels alone, as industry shows one
 /// (D25): its tickets unmanaged, no press on a ticket listed and each one
 /// refused, and no releases planned; `rolling` says whether its releases
-/// roll on their own; `plugins`, the plugin skills it serves; `blueprint`,
-/// the sample of a drafted blueprint whose question waits (D16).
+/// roll on their own; `plugins`, the plugin skills it serves (the sample
+/// plugin also adds the phase #457 is in, D28); `blueprint`, the sample of
+/// a drafted blueprint whose question waits (D16).
 #[derive(Clone, Copy, Debug)]
 pub struct Sample {
     pub unplanned: bool,
@@ -1466,6 +1475,11 @@ impl World {
             s.prepared_at = Some(now - ROLLED_AGO);
         }
         s.plugins = plugins;
+        if plugins == Plugins::Sample
+            && let Some(i) = s.items.get_mut(&PHASED)
+        {
+            i.state = PHASE.to_owned();
+        }
         if blueprint != Blueprint::Off {
             if let Some(i) = s.items.get_mut(&BLUEPRINTED) {
                 i.state = "ask".to_owned();
