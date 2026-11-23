@@ -20,7 +20,7 @@ use hyper::server::conn::http1;
 use hyper::service::service_fn;
 use hyper::{Method, Request, Response};
 use hyper_util::rt::TokioIo;
-use obeya::answers::{self, Access, Board, Comment, Console, HintKind, ReleasesAnswer};
+use obeya::answers::{self, Access, Board, Comment, Console, Hint, ReleasesAnswer};
 use obeya::asks::{
     AnswerAsk, ApplyAsk, AsCame, ChangeAsk, Choice, Close, CloseReason, CommentAsk, FileAsk,
     MoveAsk, Place, Press, PressKind, ReleaseKind, ReportAsk, Slot, SubAsk,
@@ -343,15 +343,29 @@ fn the_tickets_read_with_their_epics_and_their_releases_in_obeyas_words() {
     assert!(list.is_empty() && at.is_none());
 }
 
+/// The kind and the data of each event of the stream sample, as its lines
+/// say them.
+fn events_of(sse: &str) -> Vec<(String, String)> {
+    sse.split("\n\n")
+        .filter(|b| !b.trim().is_empty())
+        .map(|b| {
+            let (mut kind, mut data) = (String::new(), String::new());
+            for line in b.lines() {
+                if let Some(v) = line.strip_prefix("event:") {
+                    kind = v.trim().to_owned();
+                } else if let Some(v) = line.strip_prefix("data:") {
+                    data.push_str(v.strip_prefix(' ').unwrap_or(v));
+                }
+            }
+            (kind, data)
+        })
+        .collect()
+}
+
 #[test]
 fn every_event_of_the_stream_is_one_obeya_knows() {
-    let sse = text("events.sse");
-    let hints: Vec<industry::Hint> = sse
-        .split("\n\n")
-        .filter(|b| !b.trim().is_empty())
-        .map(|b| industry::parse_event(format!("{b}\n\n").as_bytes()).expect("an event"))
-        .collect();
-    let kinds: Vec<&str> = hints.iter().map(|h| h.kind.as_str()).collect();
+    let events = events_of(&text("events.sse"));
+    let kinds: Vec<&str> = events.iter().map(|(k, _)| k.as_str()).collect();
     assert_eq!(
         kinds,
         [
@@ -364,14 +378,14 @@ fn every_event_of_the_stream_is_one_obeya_knows() {
             "signed_out"
         ]
     );
-    for h in &hints {
-        assert!(answers::HINTS.contains(&h.kind.as_str()), "{}", h.kind);
-        let data: Value = serde_json::from_str(&h.data).unwrap_or(Value::Null);
-        assert!(!data.is_null(), "{}: its data reads", h.kind);
+    for (kind, data) in &events {
+        assert!(answers::HINTS.contains(&kind.as_str()), "{kind}");
+        let data: Value = serde_json::from_str(data).unwrap_or(Value::Null);
+        assert!(!data.is_null(), "{kind}: its data reads");
     }
-    let t: answers::TicketHint = serde_json::from_str(&hints[1].data).unwrap();
+    let t: answers::TicketHint = serde_json::from_str(&events[1].1).unwrap();
     assert_eq!(t.issue, 432);
-    let r: answers::RefillHint = serde_json::from_str(&hints[5].data).unwrap();
+    let r: answers::RefillHint = serde_json::from_str(&events[5].1).unwrap();
     assert_eq!(r.tickets, [432]);
     assert!(
         r.release.starts_with("0.11 "),
@@ -492,12 +506,13 @@ struct Asked {
 type Heard = Arc<Mutex<Vec<Asked>>>;
 
 /// What the stand-in answers: each route its sample, or one answer to
-/// every call, or one stream that sends its start and then stays open, or
-/// nothing at all.
+/// every call, at once or after a wait, or one stream that sends its start
+/// and then stays open, or nothing at all.
 #[derive(Clone)]
 enum Plays {
     Samples,
     One { status: u16, body: Bytes, sse: bool },
+    Late { wait: Duration, body: Bytes },
     Open { start: Bytes },
     Never,
 }
@@ -540,9 +555,9 @@ fn route(method: &Method, path: &str) -> Option<&'static str> {
         ("GET", _, Some("ticket/406")) => "ticket.running.json",
         ("GET", _, Some("ticket/433")) => "ticket.ready.json",
         ("GET", _, Some("ticket/999")) => "ticket.missing.json",
-        ("GET", _, Some("gone")) => "error.session.json",
+        ("GET", _, Some("ticket/401")) => "error.session.json",
         ("GET", _, Some("keyless")) => "error.key.json",
-        ("GET", _, Some("hidden")) => "error.reader.json",
+        ("GET", _, Some("ticket/403")) => "error.reader.json",
         ("POST", _, Some("releases/plan")) => "plan.json",
         ("POST", _, Some("releases/apply")) => "apply.json",
         ("POST", _, Some("releases/move")) => "move.json",
@@ -577,8 +592,8 @@ async fn answer(
             .map(str::to_owned)
     };
     let host = header("host").unwrap_or_default();
-    let keyed = header(industry::KEY_HEADER).as_deref() == Some(KEY);
-    let session = req.headers().contains_key(industry::SESSION_HEADER);
+    let keyed = header(industry::http::KEY_HEADER).as_deref() == Some(KEY);
+    let session = req.headers().contains_key(industry::http::SESSION_HEADER);
     let content_type = header("content-type");
     let body = req
         .into_body()
@@ -614,6 +629,12 @@ async fn answer(
                 },
             )
             .body(Full::new(body)),
+        Plays::Late { wait, body } => {
+            tokio::time::sleep(wait).await;
+            Response::builder()
+                .header("content-type", "application/json")
+                .body(Full::new(body))
+        }
         Plays::Samples => match route(&method, &path) {
             Some(name) if name.ends_with(".sse") => Response::builder()
                 .header("content-type", "text/event-stream")
@@ -664,43 +685,50 @@ async fn obeyas_client_reads_industrys_answers_over_http() {
     let heard: Heard = Arc::default();
     let base = stand_in(Arc::clone(&heard)).await;
     let i = HttpIndustry::new(&base, LANDING, Secret::new(KEY)).unwrap();
-    let t = industry::take(&i, "code", "verifier").await.unwrap();
-    let t: answers::Taken = answers::read(&t.body).unwrap();
+    let t = i.take("code", "verifier").await.unwrap();
     let s = t.session.as_str();
-    let who = industry::who(&i, s, Some(FACTORY)).await.unwrap();
-    assert!(
-        answers::read::<answers::Standing>(&who.body)
-            .unwrap()
-            .can_read
-    );
-    let off = industry::who(&i, s, Some("acme-api")).await.unwrap();
-    assert_eq!(off.status, 404);
+    let on = On {
+        session: s,
+        factory: FACTORY,
+    };
+    let Ok(Access::Granted(st)) = i.access(on).await else {
+        panic!("a standing");
+    };
+    assert!(st.can_read);
+    let off = On {
+        session: s,
+        factory: "acme-api",
+    };
+    assert_eq!(i.access(off).await, Ok(Access::NotServed));
     // A session industry no longer knows is a sign-in, whatever the route.
     assert_eq!(
-        industry::get(&i, s, FACTORY, "gone").await,
-        Err(Down::SignIn)
+        i.ticket(on, 401).await.map(drop),
+        Err(Fail::Down(Down::SignIn))
     );
     // A factory the person may not read is that, not a sign-in.
     assert_eq!(
-        industry::get(&i, s, FACTORY, "hidden").await,
-        Err(Down::NotReader)
+        i.ticket(on, 403).await.map(drop),
+        Err(Fail::Down(Down::NotReader))
     );
-    let mut rx = i.events(s, FACTORY).await.unwrap();
-    let mut kinds = Vec::new();
+    let mut rx = i.hints(on).await.unwrap();
+    let mut hints = Vec::new();
     while let Some(h) = rx.recv().await {
-        kinds.push(h.kind);
+        hints.push(h);
     }
-    assert_eq!(
-        kinds,
-        [
-            "queue",
-            "ticket",
-            "queue",
-            "tickets",
-            "releases",
-            "refill",
-            "signed_out"
-        ]
+    assert!(
+        matches!(
+            hints.as_slice(),
+            [
+                Hint::Queue,
+                Hint::Ticket(Some(432)),
+                Hint::Queue,
+                Hint::Tickets,
+                Hint::Releases,
+                Hint::Refill(Some(_)),
+                Hint::SignedOut,
+            ]
+        ),
+        "{hints:?}"
     );
     for a in heard.lock().unwrap().iter() {
         assert_eq!(a.host, "industry.example.org", "{} {}", a.method, a.path);
@@ -1420,6 +1448,12 @@ async fn answering(status: u16, body: &[u8], sse: bool) -> (HttpIndustry, Heard)
     (i, heard)
 }
 
+/// Industry answering `status` and `body` to every call, as the tests of
+/// other modules ask it.
+pub(crate) async fn saying(status: u16, body: &[u8]) -> HttpIndustry {
+    answering(status, body, false).await.0
+}
+
 /// Industry answering every call with sample `name`.
 async fn playing(name: &str) -> HttpIndustry {
     let (status, b) = sample(name);
@@ -1880,7 +1914,7 @@ async fn the_hints_are_obeyas_kinds() {
     while let Some(h) = rx.recv().await {
         over_http.push(h);
     }
-    let one_by_one: Vec<HintKind> = sse
+    let one_by_one: Vec<Hint> = sse
         .split("\n\n")
         .filter(|b| !b.trim().is_empty())
         .map(|b| read::hint(format!("{b}\n\n").as_bytes()).expect("an event"))
@@ -1890,13 +1924,13 @@ async fn the_hints_are_obeyas_kinds() {
         matches!(
             over_http.as_slice(),
             [
-                HintKind::Queue,
-                HintKind::Ticket(Some(432)),
-                HintKind::Queue,
-                HintKind::Tickets,
-                HintKind::Releases,
-                HintKind::Refill(Some(r)),
-                HintKind::SignedOut,
+                Hint::Queue,
+                Hint::Ticket(Some(432)),
+                Hint::Queue,
+                Hint::Tickets,
+                Hint::Releases,
+                Hint::Refill(Some(r)),
+                Hint::SignedOut,
             ] if r.tickets == [432] && r.release.starts_with("0.11 ")
         ),
         "{over_http:?}"
@@ -1913,15 +1947,15 @@ async fn the_hints_are_obeyas_kinds() {
     assert_eq!(read::hint(b": keep\n\n"), None);
     assert_eq!(
         read::hint(b"event: chat\ndata: {\"issue\": 431}\n\n"),
-        Some(HintKind::Other)
+        Some(Hint::Other)
     );
     assert_eq!(
         read::hint(b"event: ticket\ndata: not json\n\n"),
-        Some(HintKind::Ticket(None))
+        Some(Hint::Ticket(None))
     );
     assert_eq!(
         read::hint(b"event: refill\ndata: {}\n\n"),
-        Some(HintKind::Refill(None))
+        Some(Hint::Refill(None))
     );
 }
 
@@ -2549,7 +2583,7 @@ async fn industrys_limits_hold_at_the_named_methods() {
     .await;
     let i = HttpIndustry::new(&base, LANDING, Secret::new(KEY)).unwrap();
     let mut rx = i.hints(ON).await.unwrap();
-    assert_eq!(rx.recv().await, Some(HintKind::Tickets));
+    assert_eq!(rx.recv().await, Some(Hint::Tickets));
     let end = tokio::time::timeout(Duration::from_secs(10), rx.recv()).await;
     assert_eq!(end, Ok(None), "the stream ends at an event too long");
 }
@@ -2660,40 +2694,21 @@ async fn an_answer_that_may_be_recorded_says_so() {
     );
 }
 
-/// An industry that answers after `wait`, with the plugin skills.
-struct Slow(std::time::Duration);
-
-impl Industry for Slow {
-    fn call<'a>(
-        &'a self,
-        _method: Method,
-        _path: &'a str,
-        _session: Option<&'a str>,
-        _body: Option<Value>,
-    ) -> obeya::Fut<'a, Result<industry::Answer, Down>> {
-        Box::pin(async move {
-            tokio::time::sleep(self.0).await;
-            Ok(industry::Answer {
-                status: 200,
-                body: body("skills.json"),
-            })
-        })
-    }
-
-    fn events<'a>(
-        &'a self,
-        _session: &'a str,
-        _factory: &'a str,
-    ) -> obeya::Fut<'a, Result<tokio::sync::mpsc::Receiver<industry::Hint>, Down>> {
-        Box::pin(async { Err(Down::Unreachable) })
-    }
+/// Industry answering every call with the plugin skills after `wait`.
+async fn slow(wait: Duration) -> HttpIndustry {
+    let plays = Plays::Late {
+        wait,
+        body: Bytes::from(body("skills.json").to_string()),
+    };
+    let base = serve(Arc::default(), plays).await;
+    HttpIndustry::new(&base, LANDING, Secret::new(KEY)).unwrap()
 }
 
 #[tokio::test(start_paused = true)]
 async fn the_plugin_skills_wait_ten_seconds_at_most() {
-    let late = Slow(std::time::Duration::from_secs(11)).skills(ON).await;
+    let late = slow(Duration::from_secs(11)).await.skills(ON).await;
     assert_eq!(late, Err(Fail::Down(Down::Unreachable)));
-    let k = Slow(std::time::Duration::from_secs(9)).skills(ON).await;
+    let k = slow(Duration::from_secs(9)).await.skills(ON).await;
     assert!(k.unwrap().is_some());
 }
 

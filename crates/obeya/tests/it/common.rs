@@ -12,7 +12,7 @@ use hyper::{Method, Request};
 use obeya::Fut;
 use obeya::answers::{
     Access, Answered, Applied, AskWaits, Board, Changed, Closed, Comment, Console, Filed, Flow,
-    HintKind, Me, Placed, Planned, ReleasePressed, ReportCan, Reported, SignedOut, Skills, Taken,
+    Hint, Me, Placed, Planned, ReleasePressed, ReportCan, Reported, SignedOut, Skills, Taken,
     TextAdded, Ticket, Tickets, View,
 };
 use obeya::asks::{
@@ -20,7 +20,7 @@ use obeya::asks::{
     ReleaseKind, ReportAsk,
 };
 use obeya::config::Limits;
-use obeya::industry::{Answer as Reply, Down, Fail, Hint, Industry, On, read};
+use obeya::industry::{Down, Fail, Industry, On, read};
 use obeya::memory::LocalMemory;
 use obeya::model::{Answer, Args, Failure, Message, Model, ToolCall, ToolSpec};
 use obeya::store::Stores;
@@ -168,7 +168,7 @@ pub struct FakeIndustry {
     given: Mutex<HashMap<(Option<String>, Ask), Given>>,
     pub seen: Mutex<Vec<Seen>>,
     /// One sender per open upstream stream.
-    hints: Mutex<Vec<mpsc::Sender<HintKind>>>,
+    hints: Mutex<Vec<mpsc::Sender<Hint>>>,
     /// How many upstream streams were opened.
     pub streams: AtomicUsize,
 }
@@ -240,7 +240,7 @@ impl FakeIndustry {
         self.seen.lock().unwrap().len()
     }
 
-    pub async fn hint(&self, h: HintKind) {
+    pub async fn hint(&self, h: Hint) {
         let all = self.hints.lock().unwrap().clone();
         for tx in all {
             let _ = tx.send(h.clone()).await;
@@ -274,26 +274,6 @@ impl FakeIndustry {
 }
 
 impl Industry for FakeIndustry {
-    // Obeya asks by method; `call` and `events` go from the trait in step
-    // O4.9, and meanwhile answer nothing.
-    fn call<'a>(
-        &'a self,
-        _method: Method,
-        _path: &'a str,
-        _session: Option<&'a str>,
-        _body: Option<Value>,
-    ) -> Fut<'a, Result<Reply, Down>> {
-        Box::pin(async { Err(Down::Unreachable) })
-    }
-
-    fn events<'a>(
-        &'a self,
-        _session: &'a str,
-        _factory: &'a str,
-    ) -> Fut<'a, Result<mpsc::Receiver<Hint>, Down>> {
-        Box::pin(async { Err(Down::Unreachable) })
-    }
-
     fn take<'a>(&'a self, code: &'a str, verifier: &'a str) -> Fut<'a, Result<Taken, Fail>> {
         Box::pin(async move {
             let sent = Sent::Code {
@@ -530,7 +510,7 @@ impl Industry for FakeIndustry {
         })
     }
 
-    fn hints<'a>(&'a self, _on: On<'a>) -> Fut<'a, Result<mpsc::Receiver<HintKind>, Down>> {
+    fn hints<'a>(&'a self, _on: On<'a>) -> Fut<'a, Result<mpsc::Receiver<Hint>, Down>> {
         Box::pin(async move {
             self.streams.fetch_add(1, Ordering::SeqCst);
             let (tx, rx) = mpsc::channel(16);

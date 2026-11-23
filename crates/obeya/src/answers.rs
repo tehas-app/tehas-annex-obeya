@@ -936,10 +936,9 @@ where
     Ok(Value::deserialize(d)?.as_u64())
 }
 
-/// A hint on industry's stream: something changed, read it again. Named
-/// `HintKind` beside `industry::Hint` until that one goes (step O4.9).
+/// A hint on industry's stream: something changed, read it again.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum HintKind {
+pub enum Hint {
     Tickets,
     Queue,
     Releases,
