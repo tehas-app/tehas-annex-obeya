@@ -294,9 +294,12 @@
 # Raised again, for the owner to confirm, with the review of D26: the page
 # offers only the words Obeya can send, as Obeya reads them. The first
 # view and the total by 193 bytes of script, in obeya-text.js.
+# Raised again, for the owner to confirm, for the tour that stands out more
+# (D41): its stylesheet grows by 814 bytes (the green border, the pulse, the
+# glow, the close button) and its script by 167, all loaded with the tour.
 library solid 123689
 page obeya 203293 59618
-total obeya 393625 109371
+total obeya 393754 110185
 lazy account 4470
 lazy acts 41616
 lazy board 46555
@@ -315,7 +318,7 @@ lazy session 3873
 lazy search 7933
 lazy signin 5335
 lazy ticket 25156
-lazy tour 16897
+lazy tour 17878
 island account 2926
 island board 34851
 island chat 33967

@@ -64,7 +64,7 @@ export function presses(s) {
     n, frozen: frozen ? (stage === "plan" ? "planned" : stage === "build" ? "built" : "epic") : null,
     actions: ps.actions, question: ps.question,
     pr: stage === "review" && link ? link.href : null,
-    tryIt: stage === "review" ? tryIt(v.tryIt || (t && t.tryIt)) : null,
+    tryIt: stage !== "ship" ? tryIt(v.tryIt || (t && t.tryIt)) : null,
     release: stage !== "ship" && t && t.release ? t.release : null,
     // A ticket in a release can be found on the board; one in an epic ships
     // with its epic, so it has no release of its own to choose.
