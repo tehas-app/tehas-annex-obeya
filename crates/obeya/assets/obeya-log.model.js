@@ -5,6 +5,7 @@
 import { render } from "./obeya-markdown.js";
 import { ago, closeWordsOf, closedOf, stageName, tryIt, words } from "./obeya-text.js";
 import { refs, ticketOf } from "./obeya-store.js";
+import { chatAt } from "./obeya-route.js";
 
 /** @type {Record<string, string>} */
 const PILL = { ship: "done", build: "run", plan: "run", stop: "ask", review: "wait" };
@@ -26,7 +27,7 @@ export function logOf(s) {
  */
 function closing(s, e, now) {
   const of = e.reason === "duplicate" && Number.isInteger(e.of) && e.of > 0 ? e.of : null;
-  return { closed: true, who: e.who || "", bot: /\[bot\]$/.test(e.who || ""), at: ago(e.at, now), as: closeWordsOf(e).as, dup: of ? { n: of, href: s.base + "/t/" + of } : null };
+  return { closed: true, who: e.who || "", bot: /\[bot\]$/.test(e.who || ""), at: ago(e.at, now), as: closeWordsOf(e).as, dup: of ? { n: of, href: chatAt(s.base, { n: of }) } : null };
 }
 
 /** @param {import("./obeya-store.js").State} s @param {DOMStringMap} _p @param {number} now */

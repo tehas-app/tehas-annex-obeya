@@ -80,10 +80,16 @@ export function order(l) {
     : k === "release" ? [l.release !== "all" ? "stage" : "rel", "asc"] : [k === "stage" ? "n" : "stage", "asc"];
 }
 
+/** The served page's base: "/f/acme-web". @param {string} f */
+export const baseOf = (f) => "/f/" + f;
+
+/** A chat's or a ticket's own address under `base`. @param {string} base @param {ChatRef} c */
+export const chatAt = (base, c) => base + (c.n ? "/t/" + c.n : "/c/" + c.cid);
+
 /** @param {Route} r @returns {string} */
 export function href(r) {
   const c = r.chat;
-  const path = !c ? "/" : c.n ? "/t/" + c.n : "/c/" + c.cid;
+  const path = !c ? "/" : chatAt("", c);
   /** @type {string[]} */
   const qs = [];
   /** @param {string} k @param {string | null | undefined} v */

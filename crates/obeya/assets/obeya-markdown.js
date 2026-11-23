@@ -5,6 +5,7 @@
 // them is formatted. A known ticket number and one's own chat id become
 // links to their addresses. With `links: false` a link is shown as the text
 // written, as a reply a plugin shaped is (D14). Pure: lookups are passed in.
+import { chatAt } from "./obeya-route.js";
 
 /**
  * @typedef {{
@@ -36,12 +37,12 @@ function inline(t, o) {
     .replace(CHAT, (m, pre, name, cid) => {
       const c = o.chat && o.chat(cid);
       if (!c) return m;
-      return pre + keep('<a class="obeya-ref-chip obeya-joined" href="' + base + "/c/" + cid + '" title="' + esc(c.title) + '"><span class="obeya-rc-bot">' + esc(name || c.helper) + "</span>#" + cid + "</a>");
+      return pre + keep('<a class="obeya-ref-chip obeya-joined" href="' + chatAt(base, { cid }) + '" title="' + esc(c.title) + '"><span class="obeya-rc-bot">' + esc(name || c.helper) + "</span>#" + cid + "</a>");
     })
     .replace(TICKET, (m, pre, n) => {
       const title = o.ticket && o.ticket(+n);
       if (title == null) return m;
-      return pre + keep('<a class="obeya-ref-chip obeya-ticket" href="' + base + "/t/" + n + '" title="' + esc(title) + '">#' + n + "</a>");
+      return pre + keep('<a class="obeya-ref-chip obeya-ticket" href="' + chatAt(base, { n: +n }) + '" title="' + esc(title) + '">#' + n + "</a>");
     })
     .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
     .replace(/(^|[^*\w])\*([^*\n]+)\*(?!\w)/g, "$1<em>$2</em>")
