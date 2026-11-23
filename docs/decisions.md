@@ -907,7 +907,7 @@ found, the dialog says the ticket is not open here.
     "Prepared on its own 12 min ago. Approve it to release.", by the page's
     clock from `at`, without the time when `at` does not read.
   - A factory that does not roll says nothing of it. An offer without its
-    roll does not read (D32). Industry's why when roll is off names a
+    roll does not read (D33). Industry's why when roll is off names a
     setting, not something the person can act on here, so it is not shown
     either.
   - The Approve dialog of a bump prepared on its own says so once, under the
@@ -943,7 +943,7 @@ found, the dialog says the ticket is not open here.
   sends. The answer is used only when it holds together: API 1, for
   Obeya's chat, each skill granted for it, its sha256 its text's, and no
   control character but a newline. Otherwise, and on any refusal (a 404
-  among them, D32) or a slow answer, there are none, in one log line, and
+  among them, D33) or a slow answer, there are none, in one log line, and
   the turn runs. They go into the helper's instructions after
   Obeya's own rules, which come first, and before the chat's data: one
   section per plugin, headed with its label, its name and its pin, at most
@@ -989,7 +989,7 @@ found, the dialog says the ticket is not open here.
   "close", "text": "Close", "enabled", "why", "reasons": [...]}`, and
   answers 200 with the ticket's view and its sentence beside it as
   `said`, or 409 with its refusal. An answer without `said` does not read
-  (D32). As the person it posts one comment:
+  (D33). As the person it posts one comment:
   "Duplicate of #m." first for a duplicate, then the note, then "<login>
   closed this as completed." ("as not planned", "as a duplicate of #m").
   The fixture plays it the same way.
@@ -1600,7 +1600,32 @@ found, the dialog says the ticket is not open here.
   unknown kind, with blocks, is drawn as its text" shows it. The owner's
   requirement for 1.0, relayed by the trio, 2026-11-23.
 
-- D32. Obeya reads only industry 2.0's answers, so a field industry 2.0
+- D32. A plugin's phase is named by its label without tehas's prefix, and
+  the ticket in it is frozen as its own work under way. Industry sends a
+  ticket in a plugin's phase as `state.kind` "phase" with its label in
+  `state.phase`, `tehas:p-<name>`, on the ticket list's rows and on the
+  ticket's answer (industry#1641). Obeya reads `state.phase` as an
+  optional field. When the kind is "phase" and the label is `tehas:p-`
+  followed by a short word (D28's rule), the stage is that word, the
+  prefix dropped ("audit-review" for `tehas:p-audit-review`), under Other
+  as D28 shows it, and the ticket is frozen as when it is built: a
+  plugin's phase is the factory working on it. A phase with no readable
+  label is the stage "phase", not frozen, never guessed, and the `says`
+  sentence is never parsed for one. Industry's own pages show the full
+  label; Obeya keeps the code name out of what a person reads, so the
+  prefix is also dropped from industry's sentences and the progress
+  line's facts. A state word of its own (D28) is still named as it came.
+  For a caller of `industry::read::ticket`, `ViewState::stage_name` and
+  `ViewState::own_frozen` say the same. The prototype's `?sample=plugin`
+  and the fixture's `{"skills": "plugin"}` put #457 in
+  `tehas:p-audit-review`, and the scenario "a ticket in a stage Obeya does
+  not know is kept and shown under Other" shows it named and frozen. This
+  amends D28's sample word. The owner's call, relayed by the trio,
+  2026-11-23; tehas-e2e expects "audit-review"; the prototype and the
+  built Obeya show it the same.
+
+
+- D33. Obeya reads only industry 2.0's answers, so a field industry 2.0
   always sends is required, and an answer without it does not read, as
   any answer that does not read (AGENTS rule 4); it is never taken for an
   older industry's. A ticket row's `pulls` and `preview`, a release
@@ -1657,7 +1682,7 @@ recommendation for each.
   reopening as `{"kind": "reopened", "who", "at"}`, so a ticket reopened
   is not shown closed). Industry answers a close with the view and
   `said` beside it (tehas-industry#1521); a bare view does not read
-  (D32).
+  (D33).
 - **For the owner, D6.** Whether very long estimates say days past 48
   hours (recommended: hours always, for now); whether a change may be
   offered on a ticket already in review (industry allows it; recommended:

@@ -343,6 +343,41 @@ fn the_tickets_read_with_their_epics_and_their_releases_in_obeyas_words() {
     assert!(list.is_empty() && at.is_none());
 }
 
+#[test]
+fn a_ticket_in_a_plugins_phase_reads_by_its_name_and_frozen() {
+    // The ticket answer, read as a library caller reads it (D32).
+    let bytes = serde_json::to_vec(&body("ticket.phase.json")).unwrap();
+    let t = read::ticket(200, &bytes).expect("reads");
+    let state = &t.view.as_ref().expect("a view").state;
+    assert_eq!(
+        (state.kind.as_str(), state.phase.as_deref()),
+        ("phase", Some("tehas:p-audit-review"))
+    );
+    assert_eq!(state.obeya_kind(), "tehas:p-audit-review");
+    assert_eq!(state.stage_name(), "audit-review");
+    assert!(state.own_frozen());
+    // What a person reads names no label: only `state.phase` still has it.
+    let mut v = body("ticket.phase.json");
+    obeya::plain::view(&mut v);
+    let text = v.to_string();
+    assert_eq!(text.matches("tehas:p-").count(), 1, "{text}");
+    assert_eq!(v["state"]["says"], "In audit-review.");
+    assert_eq!(v["progress"]["stages"][3]["fact"]["text"], "audit-review");
+    // The ticket list: #436 is kept, under no known stage, and frozen.
+    let places = crate::common::places_in(&body("releases.json"));
+    let (list, _) = crate::common::tickets_in(&body("tickets.phase.json"), &places).unwrap();
+    let by: BTreeMap<u64, decide::Ticket> = list.into_iter().map(|t| (t.n, t)).collect();
+    assert_eq!(by.len(), 7, "every ticket is read");
+    let t = &by[&436];
+    assert_eq!((t.stage, t.kind.as_str()), (None, "tehas:p-audit-review"));
+    assert_eq!(decide::stage_name(&t.kind), "audit-review");
+    assert!(t.frozen);
+    assert_eq!(t.says, "In audit-review.");
+    // The other tickets read as in tickets.json.
+    assert_eq!(by[&406].stage, Some(Stage::Build));
+    assert!(!by[&431].frozen);
+}
+
 /// The kind and the data of each event of the stream sample, as its lines
 /// say them.
 fn events_of(sse: &str) -> Vec<(String, String)> {

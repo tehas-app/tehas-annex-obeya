@@ -2,7 +2,7 @@
 // patches), next (the one worked toward) and the backlog in the factory's
 // order, an epic framed as one, the finished last; with a plan, the plan's
 // board and what it moves. Pure.
-import { DOWN, PATCHES_ONLY, ago, currentSays, minor, segs, stageKey, words } from "./obeya-text.js";
+import { DOWN, PATCHES_ONLY, ago, currentSays, minor, phaseName, segs, stageKey, words } from "./obeya-text.js";
 import { ticketOf } from "./obeya-store.js";
 
 const SLOTS = ["current", "next", "backlog"];
@@ -176,7 +176,7 @@ export function model(s, _props, now = 0) {
       /** @type {any[]} */
       const tickets = u.tickets.map((/** @type {any} */ x) => {
         const t = ticketOf(s, x.issue), stage = t ? stageKey(t) : x.stage === "finished" ? "ship" : "queue";
-        return { n: x.issue, title: t ? t.title : x.title || "", stage, words: t ? words(t) : "", urgent: !!x.urgent, frozen: !!(t && t.frozen && (stage === "plan" || stage === "build")),
+        return { n: x.issue, title: t ? t.title : x.title || "", stage, words: t ? words(t) : "", urgent: !!x.urgent, frozen: !!(t && t.frozen && (stage === "plan" || stage === "build" || !!phaseName(t.kind))),
           from: plan && was[x.issue] !== slot ? minor(title(was[x.issue] || "")) : null };
       });
       done.push(...tickets.filter((t) => t.stage === "ship"));

@@ -13,7 +13,7 @@ import { model as dock } from "../obeya-dock.model.js";
 import { model as commands } from "../obeya-commands.model.js";
 import { logOf, model as logbook } from "../obeya-log.model.js";
 import { fold, width } from "../obeya-columns.js";
-import { closeReasons, closedOf, closedStages, planOf, planSaid } from "../obeya-text.js";
+import { closeReasons, closedOf, closedStages, otherWord, planOf, planSaid, stageNameOf, words } from "../obeya-text.js";
 import { rest } from "../obeya-fit.js";
 
 const NOW = 1_800_000_000_000, H = 3600e3;
@@ -724,6 +724,25 @@ test("chat and ticket: a view that is not frozen thaws a ticket an older list st
   assert.equal(progress(s, view).frozen, null);
   const tv = ticket(s, {}, NOW);
   assert.deepEqual([tv.frozen, tv.actions.map((a) => a.enabled)], [null, [true]]);
+});
+
+test("a plugin's phase (D32): under Other, named without tehas's prefix; one with no label is the stage phase", () => {
+  const phased = T(458, "Audit the export", null, { kind: "tehas:p-audit-review", frozen: true, release: "backlog" });
+  const bare = T(459, "Bare", null, { kind: "phase", release: "backlog" }), empty = T(460, "Empty", null, { kind: "tehas:p-", release: "backlog" });
+  assert.deepEqual([otherWord(phased), stageNameOf(phased), words(phased)], ["audit-review", "audit-review", "at audit-review"]);
+  assert.deepEqual([otherWord(bare), stageNameOf(bare), words(bare)], ["phase", "phase", "at phase"]);
+  assert.equal(otherWord(empty), "tehas:p-", "a label with no name is the word as it came");
+  assert.equal(otherWord({ stage: null, kind: "tehas:p- x" }), "tehas:p- x");
+  assert.equal(otherWord({ stage: null, kind: "tehas:p-<b>" }), null);
+  const s = state({ tickets: tickets.concat([phased, bare]) });
+  const t = mega({ ...s, mega: "tasks" }, {}, NOW);
+  assert.deepEqual(t.cols[7].rows.map((r) => [r.n, r.w]), [[458, "audit-review"], [459, "phase"]]);
+  const row = list({ ...s, list: { kind: "tasks", sort: "stage", dir: "asc" } }, {}, NOW).rows.find((r) => r.cells[0] === "#458");
+  assert.deepEqual([row.cells[2], row.cells[5]], [{ tag: "audit-review", cls: "obeya-s-other" }, "at audit-review"]);
+  const units = [458, 459].map((n) => ({ pin: { issue: n }, title: "x", tickets: [{ issue: n, stage: "open" }] }));
+  const b = board({ ...s, sheet: { kind: "milestones" }, releases: { ...releases, slots: releases.slots.map((x) => (x.slot === "backlog" ? { ...x, units: x.units.concat(units) } : x)) } }, {}, NOW);
+  const cards = b.cols.flatMap((c) => c.units).flatMap((u) => u.cards);
+  assert.deepEqual([458, 459].map((n) => cards.find((c) => c.n === n).frozen), [true, false], "a phase's card is frozen, as built");
 });
 
 test("a stage Obeya does not know (D28): the ticket is kept, under Other, named by its word", () => {

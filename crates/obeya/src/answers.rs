@@ -138,6 +138,10 @@ pub struct Preview {
 pub struct RowState {
     pub kind: String,
     pub says: String,
+    /// A plugin's phase label, `tehas:p-<name>`, with the kind `phase`
+    /// (D32). Absent for every other kind.
+    #[serde(default)]
+    pub phase: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
@@ -497,6 +501,29 @@ pub struct Pending {
 pub struct ViewState {
     pub kind: String,
     pub says: String,
+    /// A plugin's phase label, `tehas:p-<name>`, with the kind `phase`
+    /// (D32). Absent for every other kind.
+    #[serde(default)]
+    pub phase: Option<String>,
+}
+
+impl ViewState {
+    /// Obeya's kind for this state: a plugin's phase by its label (D32).
+    pub fn obeya_kind(&self) -> String {
+        crate::decide::kind_of(&self.kind, self.phase.as_deref())
+    }
+
+    /// The stage's name as a person reads it: "audit-review" for the phase
+    /// `tehas:p-audit-review`, "phase" for a phase with no readable label.
+    pub fn stage_name(&self) -> String {
+        crate::decide::stage_name(&self.obeya_kind()).into_owned()
+    }
+
+    /// Whether the ticket's own work is under way (planned, built, or in a
+    /// plugin's phase), which freezes it. Its epic's work is the list's.
+    pub fn own_frozen(&self) -> bool {
+        crate::decide::own_frozen(&self.obeya_kind())
+    }
 }
 
 /// The question a ticket waits on (D26): each answer it offers, the words

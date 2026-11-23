@@ -9,6 +9,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
+use serde::Serialize;
 use serde_json::{Value, json};
 use tokio::sync::{broadcast, mpsc};
 
@@ -159,16 +160,17 @@ const PREVIEWS: [(u64, &str); 3] = [
 /// Tickets the fixture's person filed.
 const ALICES: [u64; 7] = [418, 431, 425, 427, 412, 421, 436];
 
-/// The phase the sample plugin adds to a ticket's flow (D28), and the
-/// ticket in it: industry sends its state word as it is, one Obeya does not
-/// know.
-const PHASE: &str = "spec-review";
+/// The phase the sample plugin adds to a ticket's flow (D28, D32), as the
+/// prototype names its state, and the ticket in it. Industry sends it as the
+/// kind `phase` with its label.
+const PHASE: &str = "audit-review";
+const PHASE_LABEL: &str = "tehas:p-audit-review";
 const PHASED: u64 = 457;
 
 /// Industry's state kind for a prototype state.
 fn kind_of(state: &str) -> &'static str {
     match state {
-        PHASE => PHASE,
+        PHASE => "phase",
         "plan" => "planning",
         "build" => "running",
         "review" => "in_review",
@@ -189,14 +191,48 @@ fn says(kind: &str) -> &'static str {
         "question" => "Waiting on an answer",
         "not_ready" => "Not assigned",
         "done" => "Done",
-        PHASE => "Waiting on the spec review",
+        "phase" => "In tehas:p-audit-review",
         _ => "Waiting its turn",
     }
 }
 
+/// Industry's `state` for a ticket: a phase carries its label (D32).
+#[derive(Serialize)]
+struct StateOf {
+    kind: &'static str,
+    says: &'static str,
+    tone: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    phase: Option<&'static str>,
+}
+
+/// Industry's `state` for `kind`.
+fn state_of(kind: &'static str) -> StateOf {
+    let phase = (kind == "phase").then_some(PHASE_LABEL);
+    StateOf {
+        kind,
+        says: says(kind),
+        tone: tone(kind),
+        phase,
+    }
+}
+
+/// Whether the factory is working on a ticket in prototype state `state`:
+/// planning, building, or in the plugin's phase (D32). The prototype's
+/// `isFrozen`.
+fn busy(state: &str) -> bool {
+    matches!(state, "plan" | "build" | PHASE)
+}
+
+/// Obeya's kind for a prototype state, as it reads industry's.
+fn obeya_kind(state: &str) -> String {
+    let kind = kind_of(state);
+    decide::kind_of(kind, (kind == "phase").then_some(PHASE_LABEL))
+}
+
 fn tone(kind: &str) -> &'static str {
     match kind {
-        "planning" | "running" | "refreshing" => "run",
+        "planning" | "running" | "refreshing" | "phase" => "run",
         "question" | "needs_person" => "ask",
         "held" | "waits" | "blocked" | "in_review" => "wait",
         "queued" => "go",
@@ -551,7 +587,7 @@ impl State {
         if self.closed.contains_key(&n) || (!i.epic && i.state == "ship") {
             return Some("It is closed already.".to_owned());
         }
-        if !i.epic && matches!(i.state.as_str(), "plan" | "build") {
+        if !i.epic && busy(&i.state) {
             return Some(format!(
                 "#{n} is being worked on. It can be closed once that ends."
             ));
@@ -631,7 +667,7 @@ impl State {
         let g = self.group(n);
         self.items
             .iter()
-            .any(|(k, i)| self.group(*k) == g && matches!(i.state.as_str(), "plan" | "build"))
+            .any(|(k, i)| self.group(*k) == g && busy(&i.state))
     }
 
     fn author(n: u64) -> &'static str {
@@ -756,7 +792,7 @@ impl State {
         json!({
             "issue": n, "title": i.title, "url": format!("https://example.com/acme/acme-web/issues/{n}"),
             "author": Self::author(n), "createdAt": 1_793_523_600,
-            "state": {"kind": kind, "says": says(kind), "tone": tone(kind)},
+            "state": state_of(kind),
             "hold": self.held.get(&n).map(|r| json!({"reason": r})), "waits": [], "epic": epic, "isEpic": i.epic, "parts": i.parts,
             "release": release, "queue": null, "place": null, "labels": labels,
             "urgent": decide::urgent(kind, &labels_owned), "pinned": false, "asked": n == ASKED && self.asking,
@@ -789,7 +825,7 @@ impl State {
     fn stage_of(&self, n: u64) -> &'static str {
         match self.items.get(&n).map(|i| i.state.as_str()) {
             Some("ship") => "finished",
-            Some("plan" | "build") => "underway",
+            Some(s) if busy(s) => "underway",
             Some("review") => "review",
             _ => "open",
         }
@@ -1044,7 +1080,7 @@ impl State {
         let movable: Vec<u64> = self.order[NEXT..].iter().flatten().copied().collect();
         let fixed_group: BTreeSet<u64> = movable
             .iter()
-            .filter(|n| matches!(state(**n).as_str(), "plan" | "build" | "review" | "ship"))
+            .filter(|n| busy(&state(**n)) || matches!(state(**n).as_str(), "review" | "ship"))
             .map(|n| self.group(*n))
             .collect();
         let fixed: Vec<Vec<u64>> = self
@@ -1164,7 +1200,7 @@ impl State {
     fn view(&self, n: u64) -> Option<Value> {
         let i = self.items.get(&n)?;
         let kind = kind_of(&i.state);
-        let frozen = decide::own_frozen(kind);
+        let frozen = decide::own_frozen(&obeya_kind(&i.state));
         let mut actions = Vec::new();
         let rule = |k: &str, text: &str, enabled: bool, why: Option<&str>| json!({"kind": k, "text": text, "enabled": enabled, "why": why});
         let closed = self.closed.get(&n);
@@ -1265,7 +1301,7 @@ impl State {
         let mut v = json!({
             "factory": FACTORY, "issue": n, "title": i.title,
             "url": format!("https://example.com/acme/acme-web/issues/{n}"), "you": LOGIN, "managed": !self.labels_only,
-            "state": if closed.is_some() { json!({"kind": "done", "says": says("done"), "tone": tone("done")}) } else { json!({"kind": kind, "says": says(kind), "tone": tone(kind)}) },
+            "state": if closed.is_some() { json!({"kind": "done", "says": says("done"), "tone": tone("done")}) } else { json!(state_of(kind)) },
             "lock": if frozen && closed.is_none() { json!("The factory is working on it. Comments wait until it stops.") } else { Value::Null },
             "waits": null, "question": question, "stop": null, "actions": actions, "chat": [], "logbook": logbook,
             "assistant": {"on": false, "thinking": false},
@@ -2199,7 +2235,7 @@ impl World {
                     );
                 }
             };
-            if kind == "hold" && matches!(state.as_str(), "plan" | "build") {
+            if kind == "hold" && busy(&state) {
                 return reply(
                     409,
                     json!({"error": "Work in progress is never pulled from the production line."}),
@@ -3283,11 +3319,11 @@ impl FixtureModel {
                 .iter()
                 .filter(|p| w.state_of(**p).as_deref() != Some("ship"))
                 .map(|p| {
-                    let kind = kind_of(&w.state_of(*p).unwrap_or_default());
+                    let kind = obeya_kind(&w.state_of(*p).unwrap_or_default());
                     format!(
                         "- **#{p}** {}, {}",
                         w.title(*p).unwrap_or_default(),
-                        decide::state_words(kind)
+                        decide::state_words(&kind)
                     )
                 })
                 .collect();
@@ -3320,8 +3356,8 @@ impl FixtureModel {
                 vec![call(Tool::ProposePress, json!({"number": 425, "kind": "start"}))],
             ),
             _ => {
-                let kind = kind_of(&w.state_of(n).unwrap_or_default());
-                done(format!("**#{n}** {title} is {}.", decide::state_words(kind)), vec![])
+                let kind = obeya_kind(&w.state_of(n).unwrap_or_default());
+                done(format!("**#{n}** {title} is {}.", decide::state_words(&kind)), vec![])
             }
         }
     }
