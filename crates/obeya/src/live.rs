@@ -59,6 +59,14 @@ pub enum News {
     /// The session ended, with the sentence to show; the stream ends.
     #[serde(rename = "signed_out")]
     SessionEnded { error: &'static str },
+    /// A factory event from industry's stream, under its name, its envelope
+    /// the data as it came. The page hands it to the kit's `raise`. It is
+    /// none of Obeya's own kinds, so `frame` writes it, not serde.
+    #[serde(skip)]
+    Factory {
+        name: &'static str,
+        envelope: String,
+    },
 }
 
 impl News {
@@ -75,6 +83,7 @@ impl News {
             News::ReleasesChanged => "releases",
             News::TicketChanged { .. } => "ticket",
             News::SessionEnded { .. } => "signed_out",
+            News::Factory { name, .. } => name,
         }
     }
 
@@ -83,6 +92,9 @@ impl News {
     /// every newline. No `id`, as nothing is replayed, and no `retry`, as
     /// the page keeps its own waits.
     pub fn frame(&self) -> Bytes {
+        if let News::Factory { name, envelope } = self {
+            return Bytes::from(format!("event: {name}\ndata: {envelope}\n\n"));
+        }
         // A News always writes: its keys are words and its values plain.
         let data = serde_json::to_string(self).unwrap_or_default();
         Bytes::from(format!("event: {}\ndata: {data}\n\n", self.name()))
@@ -321,5 +333,19 @@ mod tests {
             assert_eq!(news.frame(), frame.as_bytes(), "{}", news.name());
         }
         assert_eq!(today.len(), 10, "one row per kind of News");
+    }
+
+    /// A factory event is written under its own name, its data the
+    /// envelope as it came, byte for byte.
+    #[test]
+    fn a_factory_event_writes_its_envelope_as_it_came() {
+        let envelope = r#"{"api":1,"source":"acme-web","when":"after","key":"431@2026-11-18T11:20:00Z","at":"2026-11-18T11:20:00Z","event":"cycle.started","data":{"blueprint":431}}"#;
+        let news = News::Factory {
+            name: "cycle.started",
+            envelope: envelope.to_owned(),
+        };
+        assert_eq!(news.name(), "cycle.started");
+        let frame = format!("event: cycle.started\ndata: {envelope}\n\n");
+        assert_eq!(news.frame(), frame.as_bytes());
     }
 }

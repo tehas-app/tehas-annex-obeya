@@ -322,9 +322,15 @@
 # 2f4e8701 (T11.7): the kit's new events.js is served with the kit, so the
 # total grows by its 2913 bytes. No page loads it yet (O8.9 does), so the
 # first view does not move.
+# Raised again, for the owner to confirm, for the factory's events on the
+# page (O8.9, D30): the live stream hands each factory event industry sends
+# to the kit's raise, and counts a refused one. The first view and the
+# total by 1249 bytes of script, in obeya-data.render.js. The kit's
+# events.js is a new line, loaded with the first factory event, so the
+# first view does not carry its 2913 bytes.
 library solid 123689
-page obeya 212875 59699
-total obeya 407545 111409
+page obeya 214124 59699
+total obeya 408794 111409
 lazy account 4470
 lazy acts 41134
 lazy board 46418
@@ -333,6 +339,7 @@ lazy commands 5058
 lazy debug 9196
 lazy dock 10317
 lazy edit 5141
+lazy kit/events 2913
 lazy draft 5813
 lazy list 15937
 lazy log 17919
