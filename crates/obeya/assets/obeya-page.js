@@ -11,7 +11,7 @@ import { button, el, face, use } from "./obeya-kit.js";
 import { again, each, follow, land, live, peek, person, releases, tickets, view, when } from "./obeya-data.render.js";
 import { ask, onSignIn } from "./obeya-routes.js";
 import { CHAT_ID, at, baseOf, href, order } from "./obeya-route.js";
-import { chatTitle, repoName } from "./obeya-text.js";
+import { chatTitle, isWizard, repoName } from "./obeya-text.js";
 import { usePage } from "./obeya-page.state.js";
 import { LIVE, islandEvent } from "./obeya-events.js";
 import "./obeya-topbar.js";
@@ -144,7 +144,7 @@ function start({ window: w, document: d }) {
   function takeChat(b, found) {
     const c = b.chat;
     page.actions.chat(c);
-    setCur({ cid: c.cid, n: c.kind !== "wizard" ? c.ticket : null, chat: c, lines: b.lines || [], loading: false, missing: false, found });
+    setCur({ cid: c.cid, n: !isWizard(c) ? c.ticket : null, chat: c, lines: b.lines || [], loading: false, missing: false, found });
     if (c.unread) markRead(c.cid);
   }
   /** @param {any} c */
@@ -169,7 +169,7 @@ function start({ window: w, document: d }) {
   /** @param {string} cid @param {number | null} [seq] @param {Mode} [mode] */
   async function openChat(cid, seq = null, mode = "push") {
     const c = S().chats.find((x) => x.cid === cid);
-    show({ cid, n: c && c.kind !== "wizard" ? c.ticket : null, chat: c || null, loading: true, found: seq }, mode);
+    show({ cid, n: c && !isWizard(c) ? c.ticket : null, chat: c || null, loading: true, found: seq }, mode);
     if (!CHAT_ID.test(cid)) return missing({ cid });
     const a = await ask.chat(cid);
     if (S().cur.cid !== cid) return;
@@ -181,7 +181,7 @@ function start({ window: w, document: d }) {
   }
   /** @param {number} n @param {number | null} [seq] @param {Mode} [mode] */
   async function openTicket(n, seq = null, mode = "push") {
-    const s = S(), c = s.chats.find((x) => x.kind !== "wizard" && x.ticket === n);
+    const s = S(), c = s.chats.find((x) => !isWizard(x) && x.ticket === n);
     show({ cid: c ? c.cid : null, n, chat: c || null, loading: true, found: seq }, mode,
       { recent: [{ n, at: Date.now() + s.skew }].concat(s.recent.filter((r) => r.n !== n)).slice(0, 50) });
     loadView(n);
@@ -217,7 +217,7 @@ function start({ window: w, document: d }) {
     if (kind === "milestones") { loadReleases(); if (plan === true) acts().then((x) => x.propose(P)); }
     if (kind === "commands") loadState();
   }
-  const sheetTicket = () => { const c = S().cur.chat; return c ? (c.kind === "wizard" ? c.filed : c.ticket) : S().cur.n; };
+  const sheetTicket = () => { const c = S().cur.chat; return c ? (isWizard(c) ? c.filed : c.ticket) : S().cur.n; };
   const logShown = () => !!sheetTicket() && !S().cur.missing && !S().logHidden;
   function closeSheet() { if (!S().sheet) return; set({ sheet: null }); write("replace"); }
   /** @param {import("./obeya-route.js").ListRoute} l @param {string} [q] @param {Mode} [mode] */

@@ -8,7 +8,7 @@ import { Errored, For, Loading, createEffect, createSignal, html, latest, untrac
 import { ICON, attachment, debugPress, epicId, face, frozen, icon, input, line, md, num, part, press, pressing, skeleton, useModel, viewOn } from "./obeya-parts.render.js";
 import { usePage } from "./obeya-page.state.js";
 import { busy, copier, copy } from "./obeya-kit.js";
-import { DOWN } from "./obeya-text.js";
+import { DOWN, isEpic, isWizard } from "./obeya-text.js";
 import { model, presses as pressesOf, progress as progressOf } from "./obeya-chat.model.js";
 import { view } from "./obeya-data.render.js";
 import { viewOf } from "./obeya-answers.js";
@@ -49,9 +49,9 @@ export const mount = viewOn((props, ctx, host) => {
       return [html`<div class="obeya-topic-top"><h2 class="obeya-topic-title">${mode === "missing" ? "This chat is not here" : "New chat"}</h2></div>`,
         html`<div class="obeya-topic-what">${mode === "missing" ? null : html`<span class="obeya-tag obeya-k-wizard">New</span>`}</div>`];
     }
-    const what = t.kind === "wizard"
+    const what = isWizard(t)
       ? [html`<span class="obeya-tag obeya-k-wizard">New</span>`, html`<small>${t.when}</small>`]
-      : html`<span class=${"obeya-tag obeya-k-" + t.kind}>${t.kind === "epic" ? "Epic" : "Ticket"}</span>`;
+      : html`<span class=${"obeya-tag obeya-k-" + t.kind}>${isEpic(t) ? "Epic" : "Ticket"}</span>`;
     const title = [t.n ? [num(t.n, t.epic, "obeya-num"), " "] : null, t.title];
     const ref = t.helper + "#" + t.cid;
     /** A press in the corner, named on hover. @param {string} cls @param {string} label @param {string} svg @param {() => void} fn @param {string} [name] */
@@ -220,8 +220,8 @@ export const mount = viewOn((props, ctx, host) => {
    * from industry's view of it, or an epic ("e"), from the releases.
    */
   const about = part(() => {
-    const s = page.state, c = s.cur.chat, n = c ? (c.kind === "wizard" ? c.filed : c.ticket) : s.cur.n;
-    return n ? ((c && (c.kind === "epic" || c.joined)) ? "e" : "t") + n : null;
+    const s = page.state, c = s.cur.chat, n = c ? (isWizard(c) ? c.filed : c.ticket) : s.cur.n;
+    return n ? ((c && (isEpic(c) || c.joined)) ? "e" : "t") + n : null;
   });
   const epicRow = useModel((s) => pressesOf(s), props);
   /**

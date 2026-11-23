@@ -1,5 +1,5 @@
 // The mega menus' model: three rows a column, "View all" for the rest. Pure.
-import { STAGES, chatKind, chatState, chatTitle, currentSays, segs, short, stageKey, stageNameOf, words } from "./obeya-text.js";
+import { STAGES, chatKind, chatState, chatTitle, currentSays, isEpic, isWizard, segs, short, stageKey, stageNameOf, words } from "./obeya-text.js";
 import { ticketOf } from "./obeya-store.js";
 
 const ROWS = 3;
@@ -44,7 +44,7 @@ export function model(s, _p, now) {
   if (which === "pins") {
     const cards = s.pins.map((cid) => s.chats.find((c) => c.cid === cid)).filter(Boolean).map((c) => {
       const chat = /** @type {import("./obeya-store.js").Chat} */ (c), [kind, cls] = chatKind(chat);
-      return { cid: chat.cid, kind, cls, n: chat.kind === "wizard" ? chat.filed : chat.ticket, epic: chat.kind === "epic" || !!chat.joined,
+      return { cid: chat.cid, kind, cls, n: isWizard(chat) ? chat.filed : chat.ticket, epic: isEpic(chat) || !!chat.joined,
         chip: chat.draft === "open" || chat.draft === "kept" ? "Draft" : "New", title: chat.title || "New chat", name: chatTitle(chat),
         state: chatState(chat), when: chat.unread ? "New: " + chat.unread : short(chat.at, now), unread: !!chat.unread, current: chat.cid === s.cur.cid };
     });

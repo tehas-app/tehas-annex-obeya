@@ -1,7 +1,7 @@
 // The chat's model: its header, the ticket's progress and each line as it
 // is drawn, Markdown already rendered (escaped) by the one renderer. Pure.
 import { render } from "./obeya-markdown.js";
-import { CHANGE, DOWN, closeReasons, closedOf, closedStages, fileLabel, minor, ms, planOf, shapedWith, ticketPresses, tryIt } from "./obeya-text.js";
+import { CHANGE, DOWN, aboutTicket, closeReasons, closedOf, closedStages, fileLabel, isEpic, isWizard, minor, ms, planOf, shapedWith, ticketPresses, tryIt } from "./obeya-text.js";
 import { refs, ticketOf } from "./obeya-store.js";
 import { stages } from "./obeya-progress.js";
 
@@ -23,8 +23,8 @@ function day(at, now) {
  * @param {import("./obeya-store.js").State} s @param {any} v the view, or null
  */
 export function progress(s, v) {
-  const cur = s.cur, c = cur.chat, n = cur.n || (c && c.kind !== "wizard" ? c.ticket : null), tk = ticketOf(s, n);
-  if (!n || !c || c.kind !== "ticket") return null;
+  const cur = s.cur, c = cur.chat, n = cur.n || (c && !isWizard(c) ? c.ticket : null), tk = ticketOf(s, n);
+  if (!n || !c || !aboutTicket(c)) return null;
   const mine = v && v.issue === n ? v : null;
   // A closed ticket (D15) has left the open list; its stages show with none
   // current, from its view, read or being read.
@@ -51,10 +51,10 @@ export function progress(s, v) {
  * @param {import("./obeya-store.js").State} s
  */
 export function presses(s) {
-  const c = s.cur.chat, n = c ? (c.kind === "wizard" ? c.filed : c.ticket) : s.cur.n;
+  const c = s.cur.chat, n = c ? (isWizard(c) ? c.filed : c.ticket) : s.cur.n;
   if (!n || !s.readable) return null;
   const t = ticketOf(s, n), v = s.view && s.view.issue === n ? s.view : null;
-  if ((t && t.isEpic) || (c && (c.kind === "epic" || c.joined))) return epicPresses(s, n);
+  if ((t && t.isEpic) || (c && (isEpic(c) || c.joined))) return epicPresses(s, n);
   if (!v) return null;
   // The view's own word on frozen, read with its state, before an older row's.
   const stage = v.stage || (t && t.stage) || "queue", frozen = "frozen" in v ? !!v.frozen : !!(t && t.frozen);
@@ -103,7 +103,7 @@ function epicPresses(s, n) {
 
 /** @param {import("./obeya-store.js").State} s @param {DOMStringMap} _p @param {number} now */
 export function model(s, _p, now) {
-  const cur = s.cur, c = cur.chat, R = refs(s), tk = ticketOf(s, cur.n || (c && c.kind !== "wizard" ? c.ticket : null));
+  const cur = s.cur, c = cur.chat, R = refs(s), tk = ticketOf(s, cur.n || (c && !isWizard(c) ? c.ticket : null));
   /** @type {any} */
   const m = { mode: cur.missing ? "missing" : cur.loading && !cur.lines.length ? "loading" : !c && !cur.lines.length ? "hello" : "chat", busy: !!(c && c.busy) || !!s.busy["say"], found: cur.found,
     cid: cur.cid || "", helper: c ? c.helper : "" };
@@ -120,18 +120,18 @@ export function model(s, _p, now) {
     const draft = c.draft === "open" || c.draft === "kept";
     // The filed ticket the chat is about: its id leads the title, and its
     // logbook stands beside the chat.
-    const filed = c.kind === "wizard" ? c.filed : c.ticket, ft = ticketOf(s, filed);
-    m.topic = { kind: c.kind, n: filed, epic: c.kind === "epic", title: c.title || (tk ? tk.title : "New chat"), cid: c.cid, helper: c.helper, pinned: c.pinned,
-      open: c.kind !== "wizard" || draft || !!c.filed, opens: c.kind === "epic" || c.joined ? "Open the epic" : c.kind === "ticket" || c.filed ? "Open the ticket" : "Open the draft",
-      when: day(c.at, now), own: c.kind !== "wizard" || !!c.title, busyPin: !!s.busy["pin:" + c.cid],
+    const filed = isWizard(c) ? c.filed : c.ticket, ft = ticketOf(s, filed);
+    m.topic = { kind: c.kind, n: filed, epic: isEpic(c), title: c.title || (tk ? tk.title : "New chat"), cid: c.cid, helper: c.helper, pinned: c.pinned,
+      open: !isWizard(c) || draft || !!c.filed, opens: isEpic(c) || c.joined ? "Open the epic" : aboutTicket(c) || c.filed ? "Open the ticket" : "Open the draft",
+      when: day(c.at, now), own: !isWizard(c) || !!c.title, busyPin: !!s.busy["pin:" + c.cid],
       // A ticket in a release can be prioritized on Milestones; an epic is moved whole there.
-      prio: ft && !ft.isEpic && ft.release && c.kind !== "epic" && !c.joined ? ft.n : null,
+      prio: ft && !ft.isEpic && ft.release && !isEpic(c) && !c.joined ? ft.n : null,
       logShow: !!filed && !!s.logHidden };
   }
   m.progress = progress(s, null);
   // The ticket the progress is about, kept once a closed ticket has left the
   // open list (D15): its view, read below, still shows its stages.
-  m.progressOf = m.progress ? m.progress.n : c && c.kind === "ticket" ? cur.n || c.ticket || null : null;
+  m.progressOf = m.progress ? m.progress.n : c && aboutTicket(c) ? cur.n || c.ticket || null : null;
   const lastDraft = Math.max(0, ...cur.lines.filter((l) => l.draft).map((l) => l.seq));
   let prev = "";
   m.lines = cur.lines.map((l) => {

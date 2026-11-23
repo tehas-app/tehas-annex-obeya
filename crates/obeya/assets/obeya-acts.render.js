@@ -12,7 +12,7 @@ import { button, css, el } from "./obeya-kit.js";
 import { again, peek, presses, releases, shown, tickets, view } from "./obeya-data.render.js";
 import { why as saidIn } from "./obeya-answers.js";
 import { usePage } from "./obeya-page.state.js";
-import { CLOSE_AS, DOWN, chatTitle, minor, ordinal, planOf, planSaid, stageNameOf } from "./obeya-text.js";
+import { CLOSE_AS, DOWN, aboutTicket, chatTitle, isEpic, isWizard, minor, ordinal, planOf, planSaid, stageNameOf } from "./obeya-text.js";
 import { render as markdown } from "./obeya-markdown.js";
 import { note } from "./obeya-change.js";
 import { windows } from "./obeya-events.js";
@@ -723,7 +723,7 @@ function askClose(P, n, reasons) {
 export function askRemove(P, cid) {
   const c = P.S().chats.find((x) => x.cid === cid);
   if (!c) return;
-  const n = c.kind === "ticket" ? c.ticket : c.joined ? null : c.filed, draft = !c.filed && (c.draft === "open" || c.draft === "kept");
+  const n = aboutTicket(c) ? c.ticket : c.joined ? null : c.filed, draft = !c.filed && (c.draft === "open" || c.draft === "kept");
   /** @param {boolean} log @param {boolean} [answers] */
   const remove = async (log, answers = false) => {
     const a = await sent(() => P.ask.removeChat(cid, log, answers));
@@ -739,7 +739,7 @@ export function askRemove(P, cid) {
   presses.push(["Remove chat", "Removing…", () => remove(false)]);
   ask(P, "Remove this chat?", [el("p", "obeya-confirm-what", chatTitle(c)),
     el("p", null, "This conversation is kept only here. It is not part of " + (n ? "#" + n + " or its logbook" : "any ticket or logbook") + ", so once it is removed it cannot be brought back."),
-    el("p", "obeya-confirm-note", n ? "#" + n + " and its comments stay just as they are." : draft ? "The draft in it has not been filed, so it goes too." : c.kind === "epic" || c.joined ? "The epic and its tickets stay just as they are." : "No ticket changes.")],
+    el("p", "obeya-confirm-note", n ? "#" + n + " and its comments stay just as they are." : draft ? "The draft in it has not been filed, so it goes too." : isEpic(c) || c.joined ? "The epic and its tickets stay just as they are." : "No ticket changes.")],
   "Keep it", presses);
 }
 
@@ -758,7 +758,7 @@ function askAnswer(P, n, a, asAnswer) {
 
 /** @param {Page} P */
 export function askClear(P) {
-  const s = P.S(), n = s.chats.filter((c) => c.title || c.kind !== "wizard").length, drafts = s.chats.filter((c) => !c.filed && c.draft === "open").length;
+  const s = P.S(), n = s.chats.filter((c) => c.title || !isWizard(c)).length, drafts = s.chats.filter((c) => !c.filed && c.draft === "open").length;
   const ul = el("ul", "obeya-purge-list");
   for (const t of [n + " chats, with everything said in them", drafts ? drafts + " unfiled draft" + (drafts === 1 ? "" : "s") : "", s.pins.length + " pinned chats", s.recent.length + " recently opened tickets"]) if (t) ul.append(el("li", null, t));
   ask(P, "Clear all your history?", [el("p", "obeya-confirm-what", "This removes, for @" + s.login + " only:"), ul,
