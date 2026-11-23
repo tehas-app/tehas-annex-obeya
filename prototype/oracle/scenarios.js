@@ -17,8 +17,8 @@
 //                       offered the tour;
 //                       with sample "no-releases", in a fresh world of a
 //                       factory that plans no releases; with
-//                       "no-release-press", of an industry before the
-//                       release presses; with "rolling", of a factory
+//                       "presses-unread", of a board answer that leaves
+//                       the release presses out (D24); with "rolling", of a factory
 //                       whose releases roll on their own (D13), and with
 //                       "rolled", one whose patch was prepared on its own
 //                       a while ago, once #440 moved on to 0.9; with
@@ -30,8 +30,8 @@
 //                       with "debug", of an installation whose debug output
 //                       is on, and with "debug-nofile", the same for a
 //                       person who may not file it as an issue (D17); with
-//                       "no-close", of an industry before closing a ticket
-//                       (D15)
+//                       "labels-only", of a factory kept by labels alone,
+//                       with no press on a ticket and no releases (D25)
 //   p.reload()          reload the page at its address, once it is drawn
 //   p.back(), p.forward() the browser's buttons
 //
@@ -483,6 +483,18 @@ scenario("the tracker in a chat keeps the name of the stage the ticket is at", a
   const at = line ? [...line.querySelectorAll(".obeya-sn")].filter((x) => /\bobeya-(now|wait|stop)\b/.test(x.className)) : [];
   check("one stage is where the ticket is, and named", at.length === 1 && !!at[0].querySelector("b").textContent.trim());
   check("the others are there to be hidden when narrow", !!line && line.querySelectorAll(".obeya-sn").length === 6);
+  // The first stage is Idea (D22), never Prototype.
+  const names = line ? [...line.querySelectorAll(".obeya-sn b")].map((b) => b.textContent.replace(/, paused$/, "")) : [];
+  check("the line starts at Idea, with no Prototype stage", names.join("|") === "Idea|In line|Blueprint|Production|Review|Shipped");
+});
+
+scenario("a ticket not in line yet is at Idea", async (p, check) => {
+  await p.goto("/t/425");
+  const line = await p.one("#obeya-progress .obeya-progress-in.obeya-compact .obeya-line");
+  const at = line ? [...line.querySelectorAll(".obeya-sn")].filter((x) => /\bobeya-(now|wait|stop)\b/.test(x.className)) : [];
+  check("its current stage is the first, Idea, now", at.length === 1 && at[0] === line.firstElementChild
+    && /\bobeya-idea\b/.test(at[0].className) && /\bobeya-now\b/.test(at[0].className) && at[0].querySelector("b").textContent === "Idea");
+  check("nothing after it is ticked", !!line && [...line.querySelectorAll(".obeya-sn")].slice(1).every((x) => /\bobeya-todo\b/.test(x.className)));
 });
 
 // One wait for the sample news serves both: it moves #427 to ready to merge
@@ -1261,17 +1273,25 @@ scenario("closing a ticket in review as not planned, from the ticket view", asyn
   check("closed, it leaves Needs you", await p.until(() => !dlg.open && !p.byText("#obeya-attn .obeya-row", "#431")));
 });
 
-scenario("an industry without Close offers no press", async (p, check) => {
-  await p.goto("/t/455", "no-close");
+// A factory kept by labels alone (D25): industry lists no press on its
+// tickets and plans no releases, so a ticket keeps only what is not
+// industry's to press, its preview and its pull request.
+scenario("a factory kept by labels alone offers no press on a ticket", async (p, check) => {
+  await p.goto("/t/424", "labels-only");
   const row = () => p.d.getElementById("obeya-presses");
-  check("a ticket's presses, with no Close", !!await p.until(() => !row().hidden && pressNames(row()).join("|") === "Prioritize|Hold|Move to the front|Release"));
+  check("a ticket in review has only its preview and its pull request", !!await p.until(() => !row().hidden && pressNames(row()).join("|") === "Open preview|Open the pull request"));
   await p.press(".obeya-topic-open");
   const sheetRow = await p.until(() => { const r = p.d.querySelector("#obeya-sheet .obeya-sheet-pin .obeya-t-actions"); return r && pressNames(r).length ? r : null; });
-  check("nor in the ticket view", !!sheetRow && !pressNames(sheetRow).some((x) => /^Close/.test(x)));
+  check("and so has its ticket view", !!sheetRow && pressNames(sheetRow).join("|") === "Open preview|Open the pull request");
   await p.press("#obeya-sheet .obeya-close");
-  await p.goto("/t/415", "no-close");
-  await p.find("#obeya-presses .obeya-btn", "Prioritize");
-  check("nor on an epic", !p.byText("#obeya-presses .obeya-btn", "Close epic"));
+  await p.goto("/t/431?view=ticket", "labels-only");
+  // Its logbook comes with industry's view, and so would its presses.
+  const pin = await p.until(() => /Paused at step 10/.test(p.d.getElementById("obeya-sheet").textContent) && p.d.querySelector("#obeya-sheet .obeya-sheet-pin .obeya-progress") && p.d.querySelector("#obeya-sheet .obeya-sheet-pin"));
+  const left = pin ? [...pin.querySelectorAll(".obeya-t-actions .obeya-btn")].map((x) => x.textContent.trim()) : null;
+  check("a stopped ticket offers no Try again, Hold, Prioritize or Close (" + (left || []).join("|") + ")", !!left && !left.length);
+  await p.press("#obeya-sheet .obeya-close");
+  await p.goto("/?view=milestones", "labels-only");
+  check("its board says it plans no releases", !!await p.find("#obeya-sheet .obeya-board-none", "This factory plans no releases."));
 });
 
 // ---- Chats ----
@@ -1493,12 +1513,12 @@ scenario("Approve asks first, then releases", async (p, check) => {
   check("and the board offers the next patch", !!await p.until(() => relPress(p, "current")?.textContent === "Prepare patch 0.8.2" && !relPress(p, "current").disabled));
 });
 
-scenario("an industry without the release presses shows both, off", async (p, check) => {
-  check("both are there", !!await boardPresses(p, "no-release-press"));
-  const say = "This factory cannot make releases from here yet.";
+scenario("a board answer without the release presses shows them as unreadable, off", async (p, check) => {
+  check("both are there", !!await boardPresses(p, "presses-unread"));
+  const say = "The release presses cannot be read now.";
   for (const [slot, label] of [["next", "Prepare release"], ["current", "Prepare patch"]]) {
     const b = relPress(p, slot);
-    check(slot + "'s is " + label + ", off, and says why (" + b.textContent + ")", b.textContent === label && b.disabled && b.title === say && relWhy(p, slot)?.textContent === say);
+    check(slot + "'s is " + label + ", off, and says they cannot be read (" + b.textContent + ")", b.textContent === label && b.disabled && b.title === say && relWhy(p, slot)?.textContent === say);
   }
   check("the board still reads", p.all("#obeya-sheet .obeya-board-card").length > 5);
 });
@@ -1900,8 +1920,9 @@ scenario("a draft a plugin shaped is filed from its card, where its whole text s
   check("and offers no File press there", !!foot && !foot.querySelector(".obeya-primary") && !!p.byText("#obeya-sheet .obeya-btn", "Change it in the chat"));
 });
 
-// ---- A blueprint's question (D16) ----
-// The planner's question has boxes: an answer ticks one and posts nothing.
+// ---- A blueprint's question (D16, D26) ----
+// The planner's question offers its answers: one is sent by its word and
+// posts nothing, and the other stays on and replaces it while it waits.
 // Reply to the planner posts the person's own words. A press waits for the
 // factory's next look, and is not made or offered again meanwhile.
 
@@ -1923,7 +1944,7 @@ scenario("a press waiting for the factory reads as sent, and is not made or offe
   await p.goto("/t/443", "blueprint");
   await p.find(".obeya-say.obeya-bot .obeya-msg", "#443");
   const end = await p.find("#obeya-presses .obeya-btn", "End this planning session");
-  check("the question's boxes and Reply to the planner are presses under the box", !!end && !!p.byText("#obeya-presses .obeya-btn", "Update this issue")
+  check("the question's answers and Reply to the planner are presses under the box", !!end && !!p.byText("#obeya-presses .obeya-btn", "Update this issue")
     && !!p.byText("#obeya-presses .obeya-btn", "Reply to the planner"));
   // The strip: the blueprint waits on the person, and nothing is paused.
   const cur = p.d.querySelector("#obeya-progress .obeya-line .obeya-sn.obeya-wait, #obeya-progress .obeya-line .obeya-sn.obeya-now, #obeya-progress .obeya-line .obeya-sn.obeya-stop");
@@ -1941,7 +1962,8 @@ scenario("a press waiting for the factory reads as sent, and is not made or offe
   const at = (t) => row.findIndex((x) => x.startsWith(t));
   check("the row keeps Reply to the planner after the sent press, with no Approve (" + row.join(" / ") + ")", at("Sent, waiting") >= 0 && at("Reply to the planner") > at("Sent, waiting")
     && !row.includes("Approve"));
-  check("the other box goes with the tick", !p.byText("#obeya-presses .obeya-btn", "Update this issue"));
+  const other = p.byText("#obeya-presses .obeya-btn", "Update this issue");
+  check("the other answer stays on", !!other && !other.disabled);
   await p.press(".obeya-topic-open");
   const there = await p.find("#obeya-sheet .obeya-sheet-pin .obeya-btn", "Sent, waiting for the factory");
   check("so does its button in the ticket view", !!there && there.disabled);
@@ -1985,21 +2007,38 @@ scenario("a refused reply keeps the person's words and the form open", async (p,
   check("shortened, it is sent and the form closes", await p.until(() => !dlg.open) && !!await p.find(".obeya-note", "replied to the planner on #443"));
 });
 
-scenario("End this planning session ticks its box and posts no comment", async (p, check) => {
+scenario("End this planning session is sent as the answer and posts no comment", async (p, check) => {
   await p.goto("/t/443?view=ticket", "blueprint");
   const comments = () => p.all("#obeya-sheet .obeya-comment");
   const first = await p.until(() => (comments().length ? comments() : null));
-  check("the question is the factory's comment, its boxes empty", !!first && first.length === 1 && /\[ \] End this planning session/.test(first[0].textContent)
-    && /\[ \] Update this issue/.test(first[0].textContent));
+  check("the question is the factory's comment, its answers in plain words with no box", !!first && first.length === 1 && /End this planning session/.test(first[0].textContent)
+    && /Update this issue/.test(first[0].textContent) && !/\[[ x]\]/.test(first[0].textContent));
+  const before = first ? first[0].textContent : "";
   await p.press("#obeya-sheet .obeya-sheet-pin .obeya-btn", "End this planning session");
   check("a press there closes the view", await p.until(() => !p.d.getElementById("obeya-sheet").open));
   check("the chat notes the answer", !!await p.find(".obeya-note", "answered End this planning session on #443"));
   await p.press(".obeya-topic-open");
-  const ticked = await p.until(() => { const c = comments(); return c.length && /\[x\] End this planning session/.test(c[0].textContent) ? c : null; });
-  check("the question's last box is ticked", !!ticked && /\[ \] Update this issue/.test(ticked[0].textContent));
-  check("and no comment was posted", !!ticked && ticked.length === 1 && !/answered/.test(ticked[0].textContent));
+  const after = await p.until(() => (comments().length ? comments() : null));
+  check("the question's comment is as it was", !!after && after[0].textContent === before);
+  check("and no comment was posted", !!after && after.length === 1 && !/answered/.test(after[0].textContent));
   p.d.querySelector("#obeya-sheet .obeya-close")?.click();
   await p.until(() => !p.d.getElementById("obeya-sheet").open);
+});
+
+scenario("the other answer stays on while one waits, and replaces it", async (p, check) => {
+  await p.goto("/t/443", "blueprint");
+  await p.find(".obeya-say.obeya-bot .obeya-msg", "#443");
+  await p.press("#obeya-presses .obeya-btn", "End this planning session");
+  await p.find(".obeya-note", "answered End this planning session on #443");
+  const update = await p.until(() => { const b = p.byText("#obeya-presses .obeya-btn", "Update this issue"); return b && !b.disabled ? b : null; });
+  check("Update this issue is on while the end of the session waits", !!update);
+  await p.press("#obeya-presses .obeya-btn", "Update this issue");
+  check("pressed, it is the answer", !!await p.find(".obeya-note", "answered Update this issue on #443"));
+  check("and the chat says it waits", !!await p.find(".obeya-note", "The answer “Update this issue” is sent. The factory acts on it at its next look."));
+  const end = await p.until(() => { const b = p.byText("#obeya-presses .obeya-btn", "End this planning session"); return b && !b.disabled ? b : null; });
+  check("the answer it replaced is on again", !!end);
+  const sent = p.all("#obeya-presses .obeya-btn").filter((b) => b.textContent.trim() === "Sent, waiting for the factory");
+  check("one answer reads as sent, and is off", sent.length === 1 && sent[0].disabled);
 });
 
 scenario("Reply to the planner sends the person's words, and only once pressed", async (p, check) => {
@@ -2035,7 +2074,7 @@ scenario("asked to put the drafted blueprint into the ticket, the helper offers 
   check("it says the draft is the factory's newest comment (" + said + ")", /newest comment/.test(said) && /Update this issue/.test(said));
   check("never that it is not written, or that nothing is there", !/not written|nothing to carry over|never filed|Ask for a plan/i.test(said));
   check("and offers Update this issue", await p.until(() => p.all(".obeya-choice").some((b) => b.textContent === "Update this issue")));
-  check("nothing is ticked before the press", !p.byText(".obeya-note", "answered"));
+  check("nothing is sent before the press", !p.byText(".obeya-note", "answered"));
   await p.press(".obeya-choice", "Update this issue");
   check("pressed, it is the answer", !!await p.find(".obeya-note", "answered Update this issue on #443"));
 });

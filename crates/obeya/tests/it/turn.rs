@@ -1,8 +1,9 @@
 use hyper::Method;
-use obeya::model::Answer;
+use obeya::asks::{AsCame, MoveAsk, Place};
+use obeya::model::{Answer, Message};
 use serde_json::json;
 
-use crate::common::{World, calls, says};
+use crate::common::{Ask, Sent, World, calls, results, says};
 
 const F: &str = "/api/f/acme";
 
@@ -48,14 +49,11 @@ async fn three_rounds_at_most_and_the_last_offers_only_what_is_left_for_the_pers
             .push(calls("", &[("list_tickets", json!({"words": "limit"}))]));
     }
     let cid = chat_with(&w, &c, "What about limits").await;
-    let offered = w.model.offered.lock().unwrap().clone();
+    let offered = w.model.offered();
     assert_eq!(offered.len(), 3);
-    assert!(offered[0].contains(&"read_ticket".to_owned()));
-    assert!(!offered[2].contains(&"read_ticket".to_owned()));
-    assert!(
-        offered[2].contains(&"draft_ticket".to_owned())
-            && offered[2].contains(&"offer_choices".to_owned())
-    );
+    assert!(offered[0].contains(&"read_ticket"));
+    assert!(!offered[2].contains(&"read_ticket"));
+    assert!(offered[2].contains(&"draft_ticket") && offered[2].contains(&"offer_choices"));
     let l = lines(&w, &c, &cid).await;
     assert_eq!(l.last().unwrap()["failed"], true);
 }
@@ -71,8 +69,7 @@ async fn tool_results_are_marked_untrusted() {
     w.model.says("#431 waits for a person.");
     let cid = chat_with(&w, &c, "What is stopped").await;
     let asked = w.model.asked.lock().unwrap().clone();
-    let tool = asked[1].iter().find(|m| m["role"] == "tool").unwrap();
-    let v: serde_json::Value = serde_json::from_str(tool["content"].as_str().unwrap()).unwrap();
+    let v: serde_json::Value = serde_json::from_str(results(&asked[1])[0]).unwrap();
     assert_eq!(v["untrusted"], true);
     assert!(
         v["tickets"]
@@ -210,9 +207,9 @@ async fn a_failed_model_leaves_one_line_that_offers_to_try_again() {
     let asked = w.model.asked.lock().unwrap().clone();
     let last_ask = asked.last().unwrap();
     assert!(
-        !last_ask.iter().any(|m| m["content"]
-            .as_str()
-            .is_some_and(|t| t.contains("could not answer"))),
+        !last_ask
+            .iter()
+            .any(|m| m.text().contains("could not answer")),
         "{last_ask:?}"
     );
 }
@@ -276,7 +273,7 @@ async fn every_helper_is_given_the_decided_voice() {
     w.model.says("Noted.");
     chat_with(&w, &c, "What about limits").await;
     let asked = w.model.asked.lock().unwrap().clone();
-    let system = asked[0][0]["content"].as_str().unwrap();
+    let system = asked[0][0].text();
     for words in [
         "No exclamation marks.",
         "no apologies and no praise",
@@ -323,9 +320,7 @@ async fn a_move_the_helper_proposes_goes_to_the_end_of_the_release() {
     w.call(Method::GET, &format!("{F}/tickets"), None, Some(&c))
         .await;
     w.industry.set(
-        Method::POST,
-        "/obeya/f/acme/releases/move",
-        200,
+        Ask::Move,
         json!({"ok": true, "said": "#457 is in the next release."}),
     );
     w.model.push(calls(
@@ -357,10 +352,16 @@ async fn a_move_the_helper_proposes_goes_to_the_end_of_the_release() {
         )
         .await;
     assert_eq!(r.status, 202, "{}", r.text);
-    let sent = w.industry.calls("/obeya/f/acme/releases/move");
+    let sent = w.industry.calls(&Ask::Move);
     assert_eq!(
-        sent.last().unwrap().body,
-        Some(json!({"pin": {"issue": 457}, "to": "next"}))
+        sent.last().unwrap().sent,
+        Sent::Move(MoveAsk {
+            pin: AsCame::of(&json!({"issue": 457})),
+            // The stored offer's word, as it came (owner's call 5).
+            to: Place::AsCame(AsCame::of(&json!("next"))),
+            at: None,
+            basis: None,
+        })
     );
 }
 
@@ -393,13 +394,8 @@ async fn an_answer_that_speaks_of_a_button_it_did_not_offer_is_sent_back_once() 
     let asked = w.model.asked.lock().unwrap().clone();
     assert_eq!(asked.len(), 2, "sent back once");
     let back = asked[1].last().unwrap();
-    assert_eq!(back["role"], "user");
-    assert!(
-        back["content"]
-            .as_str()
-            .unwrap()
-            .contains("no button was offered")
-    );
+    assert!(matches!(back, Message::User(_)), "{back:?}");
+    assert!(back.text().contains("no button was offered"));
     assert_eq!(
         lines(&w, &c, &cid).await.last().unwrap()["text"],
         "#431 waits for a person to lift its hold."

@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::answers::Console;
+use crate::asks::{Close, CloseReason};
 use crate::related;
 
 // ---------------------------------------------------------------- stages
@@ -19,6 +20,9 @@ use crate::related;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Stage {
+    /// Not in line yet: the ticket is still being shaped, or waits for its
+    /// go-ahead (D22).
+    Idea,
     Queue,
     Plan,
     Build,
@@ -28,7 +32,8 @@ pub enum Stage {
 }
 
 impl Stage {
-    pub const ALL: [Stage; 6] = [
+    pub const ALL: [Stage; 7] = [
+        Stage::Idea,
         Stage::Queue,
         Stage::Plan,
         Stage::Build,
@@ -39,6 +44,7 @@ impl Stage {
 
     pub fn word(self) -> &'static str {
         match self {
+            Stage::Idea => "idea",
             Stage::Queue => "queue",
             Stage::Plan => "plan",
             Stage::Build => "build",
@@ -58,7 +64,8 @@ impl Stage {
 pub fn stage(kind: &str) -> Option<Stage> {
     Some(match kind {
         "queued" | "waits" | "blocked" | "held" => Stage::Queue,
-        "not_ready" | "in_review" => Stage::Review,
+        "not_ready" => Stage::Idea,
+        "in_review" => Stage::Review,
         "planning" => Stage::Plan,
         "running" | "refreshing" => Stage::Build,
         "needs_person" | "question" => Stage::Stop,
@@ -86,6 +93,7 @@ pub fn stage_name(kind: &str) -> &'static str {
     match kind {
         "question" | "not_ready" => "Waits on you",
         _ => match stage(kind) {
+            Some(Stage::Idea) => "Idea",
             Some(Stage::Queue) => "In line",
             Some(Stage::Plan) => "Blueprint",
             Some(Stage::Build) => "Production",
@@ -1078,10 +1086,10 @@ pub const CLOSE_NOTE_CHARS: usize = 2000;
 /// A close of ticket `n` as the page sent it, held to industry's shape
 /// before it goes out: a known reason, the ticket a duplicate duplicates
 /// (required for one, and no other), and a note of at most
-/// [`CLOSE_NOTE_CHARS`] characters, left out when empty. Only these keys go
-/// to industry. Err is why, as the person reads it.
-pub fn close_request(n: u64, act: &Value) -> Result<Value, String> {
-    let Some(reason) = act["reason"].as_str().filter(|r| CLOSE_REASONS.contains(r)) else {
+/// [`CLOSE_NOTE_CHARS`] characters, none when empty. Nothing else of the
+/// page's goes to industry. Err is why, as the person reads it.
+pub fn close_request(n: u64, act: &Value) -> Result<Close, String> {
+    let Some(reason) = act["reason"].as_str().and_then(CloseReason::of) else {
         return Err("Choose how it is closed: done, not planned or a duplicate.".to_owned());
     };
     let note = match &act["note"] {
@@ -1093,22 +1101,24 @@ pub fn close_request(n: u64, act: &Value) -> Result<Value, String> {
         return Err(format!("A note is at most {CLOSE_NOTE_CHARS} characters."));
     }
     let of = &act["of"];
-    let mut out = json!({"kind": "close", "reason": reason});
-    if reason == "duplicate" {
+    let of = if reason == CloseReason::Duplicate {
         let Some(m) = of.as_u64().filter(|m| *m > 0) else {
             return Err("Name the ticket it duplicates.".to_owned());
         };
         if m == n {
             return Err(format!("#{n} cannot duplicate itself."));
         }
-        out["of"] = json!(m);
+        Some(m)
     } else if !of.is_null() {
         return Err("Only a duplicate names another ticket.".to_owned());
-    }
-    if !note.is_empty() {
-        out["note"] = json!(note);
-    }
-    Ok(out)
+    } else {
+        None
+    };
+    Ok(Close {
+        reason,
+        of,
+        note: (!note.is_empty()).then(|| note.to_owned()),
+    })
 }
 
 /// How a closing reads after "closed as": "done", "not planned", "a
@@ -1135,10 +1145,11 @@ pub fn close_said(theirs: &str) -> String {
 pub const REPLY: &str = "Reply to the planner";
 /// The most characters a reply to the planner has, as industry takes it.
 pub const REPLY_MAX: usize = 4000;
-/// The box of a blueprint's question that makes its drafted blueprint the
-/// ticket's text.
+/// The answer of a blueprint's question that makes its drafted blueprint
+/// the ticket's text, as the sample labels it.
 pub const UPDATE_ISSUE: &str = "Update this issue";
-/// The last box of a blueprint's question: it ends the session, with no turn.
+/// The last answer of a blueprint's question, as the sample labels it: it
+/// ends the session, with no turn.
 pub const END_SESSION: &str = "End this planning session";
 /// What a press the factory has not acted on yet reads on its own button.
 pub const SENT_WAITING: &str = "Sent, waiting for the factory";
@@ -1194,28 +1205,38 @@ pub fn own_words(words: &str, said: &[&str]) -> bool {
         })
 }
 
-/// Whether `pending` is the press `kind` with `choice`: the same kind, and
-/// for an answer the same choice. A second reply is the same press, since
-/// the factory reads only the newest one.
-pub fn same_press(pending: &crate::answers::Pending, kind: &str, choice: Option<&str>) -> bool {
-    pending.kind == kind && (kind != "answer" || pending.choice.as_deref() == choice)
+/// A press the factory has not acted on yet (D16), in the words a person
+/// sees: its kind, an answer's label (none when the question no longer
+/// offers its word, D26), and whether it has waited long enough to be
+/// made again.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Waiting<'a> {
+    pub kind: &'a str,
+    pub label: Option<&'a str>,
+    pub stale: bool,
+}
+
+/// Whether `waiting` is the press `kind` with `choice`, an answer's label:
+/// the same kind, and for an answer the same label. Another answer is not
+/// the same press: it replaces the one that waits. A second reply is the
+/// same press, since the factory reads only the newest one.
+pub fn same_press(waiting: &Waiting<'_>, kind: &str, choice: Option<&str>) -> bool {
+    waiting.kind == kind
+        && (kind != "answer" || (waiting.label.is_some() && waiting.label == choice))
 }
 
 /// Whether the press `kind` with `choice` waits for the factory now, so it
 /// is not offered or made again. A stale one may be made again.
-pub fn waits_already(
-    pending: Option<&crate::answers::Pending>,
-    kind: &str,
-    choice: Option<&str>,
-) -> bool {
-    pending.is_some_and(|p| !p.stale && same_press(p, kind, choice))
+pub fn waits_already(waiting: Option<&Waiting<'_>>, kind: &str, choice: Option<&str>) -> bool {
+    waiting.is_some_and(|w| !w.stale && same_press(w, kind, choice))
 }
 
-/// What a press names when it says what was sent: an answer's choice, the
+/// What a press names when it says what was sent: an answer's label, the
 /// reply, or the press by its button.
 fn sent_what(kind: &str, choice: Option<&str>) -> String {
     match (kind, choice) {
         ("answer", Some(c)) => format!("the answer \u{201c}{c}\u{201d}"),
+        ("answer", None) => "your answer".to_owned(),
         ("reply", _) => "your reply to the planner".to_owned(),
         _ => press_label(kind, None),
     }

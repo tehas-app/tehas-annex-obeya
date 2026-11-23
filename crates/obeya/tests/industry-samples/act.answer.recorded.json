@@ -15,9 +15,23 @@
     "lock": null,
     "waits": null,
     "question": {
-      "choices": [],
+      "answers": [
+        {
+          "label": "Adopt all",
+          "choice": "option:1"
+        },
+        {
+          "label": "Update this issue",
+          "choice": "update"
+        },
+        {
+          "label": "End this planning session",
+          "choice": "end"
+        }
+      ],
       "why": null
     },
+    "stop": null,
     "actions": [
       {
         "kind": "start",
@@ -73,8 +87,8 @@
         "at": 0,
         "kind": "press",
         "who": "janit",
-        "text": "janit answered: End this planning session",
-        "logged": "https://github.com/acme/acme-web/issues/434#issuecomment-9"
+        "text": "janit answered: option:1",
+        "logged": null
       }
     ],
     "assistant": {
@@ -96,26 +110,26 @@
         "id": "7",
         "at": 1793782800,
         "who": "acme-bot",
-        "kind": "question",
-        "text": "How should the ball be drawn?\n\n- [x] Update this issue\n- [ ] End this planning session\n\nTick one box, or reply in a comment. Only an answer from an account that may authorise work counts.",
+        "kind": "",
+        "text": "How should the ball be drawn?\n\nReply in a comment with the number of one of these, or answer in your own words:\n\n1. Update this issue\n2. End this planning session: the session ends, and nothing more is planned.\n\nOnly an answer from an account that may authorise work counts.",
         "url": "https://github.com/acme/acme-web/issues/434#issuecomment-7",
         "more": 0,
-        "html": "<p>How should the ball be drawn?</p><ul><li>[x] Update this issue</li><li>[ ] End this planning session</li></ul><p>Tick one box, or reply in a comment. Only an answer from an account that may authorise work counts.</p>"
+        "html": "<p>How should the ball be drawn?</p><p>Reply in a comment with the number of one of these, or answer in your own words:</p><ol><li>Update this issue</li><li>End this planning session: the session ends, and nothing more is planned.</li></ol><p>Only an answer from an account that may authorise work counts.</p>"
       },
       {
-        "id": "9",
+        "id": "4002",
         "at": 1793782800,
         "who": "acme-bot",
         "kind": "question",
-        "text": "How should the ball be drawn?\n\n- [ ] Update this issue\n- [x] End this planning session\n\nTick one box, or reply in a comment. Only an answer from an account that may authorise work counts.",
-        "url": "https://github.com/acme/acme-web/issues/434#issuecomment-9",
+        "text": "How should the ball be drawn?\n\nReply in a comment with the number of one of these, or answer in your own words:\n\n1. Update this issue\n2. End this planning session: the session ends, and nothing more is planned.\n\nOnly an answer from an account that may authorise work counts.",
+        "url": "https://github.com/acme/acme-web/issues/434#issuecomment-4002",
         "more": 0,
-        "html": "<p>How should the ball be drawn?</p><ul><li>[ ] Update this issue</li><li>[x] End this planning session</li></ul><p>Tick one box, or reply in a comment. Only an answer from an account that may authorise work counts.</p>"
+        "html": "<p>How should the ball be drawn?</p><p>Reply in a comment with the number of one of these, or answer in your own words:</p><ol><li>Update this issue</li><li>End this planning session: the session ends, and nothing more is planned.</li></ol><p>Only an answer from an account that may authorise work counts.</p>"
       }
     ],
     "pending": {
       "kind": "answer",
-      "choice": "End this planning session",
+      "choice": "option:1",
       "by": "janit",
       "at": 0,
       "stale": false
@@ -123,11 +137,11 @@
     "progress": {
       "stages": [
         {
-          "key": "proto",
-          "name": "Prototype",
-          "mark": "skip",
+          "key": "idea",
+          "name": "Idea",
+          "mark": "done",
           "fact": {
-            "text": "none"
+            "text": ""
           }
         },
         {
@@ -199,6 +213,7 @@
       "ask": null,
       "acts": []
     },
-    "preview": null
+    "preview": null,
+    "said": "Your answer is sent to the factory. It acts on it at its next look."
   }
 }

@@ -203,17 +203,6 @@ pub fn line(e: &Value) -> String {
             ));
             more.push(plain(&e["body"]));
         }
-        "edit" => head.push_str(&format!(
-            "edit of comment {} by {} ({}), ticked: {}",
-            plain(&e["comment_id"]),
-            plain(&e["editor"]),
-            plain(&e["from"]),
-            e["ticked"]
-                .as_array()
-                .map(|t| t.iter().map(plain).collect::<Vec<_>>().join(", "))
-                .filter(|t| !t.is_empty())
-                .unwrap_or_else(|| "none".to_owned())
-        )),
         "press" => {
             head.push_str("press");
             for k in ["press_kind", "choice"] {

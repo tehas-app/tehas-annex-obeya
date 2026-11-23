@@ -13,10 +13,10 @@ use hyper::{Response, StatusCode};
 use serde_json::{Value, json};
 
 use super::{App, Out, Who, error};
-use crate::answers::{Board, ReleasesAnswer, Ticket};
-use crate::asks::{AsCame, MoveAsk, Place};
+use crate::answers::{Board, HintKind, RefillHint, ReleasesAnswer, Ticket};
+use crate::asks::{AnswerAsk, AsCame, ChangeAsk, MoveAsk, Place, Press, PressKind};
 use crate::decide;
-use crate::industry::{Down, Fail, Hint, On, Why};
+use crate::industry::{Down, Fail, On, Why};
 use crate::store::{
     Act, Action, ChatKind, Choice, Choices, EditState, Internal, Line, LineData, Person, Pressed,
     Queued, Speaker, Status,
@@ -576,23 +576,36 @@ async fn press_sent(
     here: Option<&str>,
 ) -> Result<(String, Value), Response<Out>> {
     let kind = act["kind"].as_str().unwrap_or("").to_owned();
-    if !decide::PRESS_KINDS.contains(&kind.as_str()) {
+    let Some(press_kind) = PressKind::of(&kind) else {
         return Err(error(StatusCode::BAD_REQUEST, "That is not a press."));
-    }
-    // A reply carries the person's words, and only them; any other press
-    // goes as it came.
-    let mut act = act.clone();
-    if kind == "reply" {
-        let Some(text) = act["text"].as_str().and_then(decide::reply_of) else {
-            return Err(error(
-                StatusCode::BAD_REQUEST,
-                "A reply to the planner is 1 to 4000 characters.",
-            ));
-        };
-        act = json!({"kind": "reply", "text": text});
-    }
-    let act = &act;
-    let choice = act["choice"].as_str().map(str::to_owned);
+    };
+    // A reply carries the person's words, and only them, as it went before
+    // the port; an answer goes by its word, read below (D26); any other
+    // press goes as it came (owner's call 2).
+    let choice = match press_kind {
+        PressKind::Answer => act["choice"].as_str().map(str::to_owned),
+        _ => None,
+    };
+    let press = match press_kind {
+        PressKind::Reply => {
+            let Some(text) = act["text"].as_str().and_then(decide::reply_of) else {
+                return Err(error(
+                    StatusCode::BAD_REQUEST,
+                    "A reply to the planner is 1 to 4000 characters.",
+                ));
+            };
+            let reply = json!({"kind": "reply", "text": text});
+            Some(Press::AsCame {
+                kind: press_kind,
+                act: AsCame::of(&reply),
+            })
+        }
+        PressKind::Answer => None,
+        _ => Some(Press::AsCame {
+            kind: press_kind,
+            act: AsCame::of(act),
+        }),
+    };
     if let Some(t) = app.ticket(factory, n)
         && t.frozen
         && decide::frozen_refuses(&kind)
@@ -605,12 +618,31 @@ async fn press_sent(
             ),
         ));
     }
-    let answer = act_on(app, who, factory, n, act.clone()).await?;
+    let press = match press {
+        Some(p) => p,
+        None => answer_press(app, who, factory, n, choice.as_deref()).await?,
+    };
+    let answering = matches!(press, Press::Answer(_));
+    let task = {
+        let app = Arc::clone(app);
+        let (session, factory) = (who.industry.clone(), factory.to_owned());
+        tokio::spawn(async move {
+            let on = On {
+                session: &session,
+                factory: &factory,
+            };
+            app.industry.press(on, n, &press).await
+        })
+    };
     // The answer to a press is the ticket's view after it; one that cannot
     // be read is no answer.
-    if crate::answers::read::<crate::answers::View>(&answer.body).is_none() {
-        return Err(error(StatusCode::BAD_GATEWAY, super::DOWN));
-    }
+    let answer = task
+        .await
+        .map_err(|_| error(StatusCode::BAD_GATEWAY, super::DOWN))?
+        .map_err(|f| match f {
+            f if answering => answer_refused(app, who, factory, n, f),
+            f => press_refused(app, who, f),
+        })?;
     let said = match (kind.as_str(), choice.as_deref()) {
         ("answer", Some(c)) => format!("@{} answered {c} on #{n}", who.login),
         ("reply", _) => format!("@{} replied to the planner on #{n}", who.login),
@@ -621,9 +653,10 @@ async fn press_sent(
         ),
     };
     // The press waits for the factory's next look: said once, quietly (D16).
-    let waits = crate::answers::read::<crate::answers::View>(&answer.body)
-        .and_then(|v| v.pending)
-        .filter(|p| !p.stale && decide::same_press(p, &kind, choice.as_deref()))
+    let waits = answer
+        .read
+        .waiting()
+        .filter(|w| !w.stale && decide::same_press(w, &kind, choice.as_deref()))
         .map(|_| decide::pending_said(&kind, choice.as_deref()));
     let data = LineData {
         pressed: Some(Pressed {
@@ -635,7 +668,75 @@ async fn press_sent(
         ..LineData::default()
     };
     pressed(app, who, factory, n, (&said, data, waits), here);
-    Ok((said, with_stage(app, factory, n, &answer.body)))
+    Ok((said, with_stage(app, factory, n, answer.doc.as_json())))
+}
+
+/// What an answer's label is refused with when the question does not
+/// offer it now.
+const NOT_OFFERED: &str = "That answer is not one the question offers now.";
+/// What an answer industry would not take as a press is refused with.
+const NOT_SENT: &str = "That answer could not be sent.";
+/// What an answer says when the factory did not say in time whether it
+/// has it, or the connection was lost after it went out (D26).
+pub(crate) const MAY_BE_SENT: &str = "The factory did not say in time whether it has the answer. The ticket shows it on its next look.";
+
+/// The answer labelled `label` on ticket `n`, as the page and the helper's
+/// offers show it, sent as the word the question offers for that label,
+/// read now (D26). A label the question does not offer now is refused.
+async fn answer_press(
+    app: &App,
+    who: &Who,
+    factory: &str,
+    n: u64,
+    label: Option<&str>,
+) -> Result<Press, Response<Out>> {
+    let on = On {
+        session: &who.industry,
+        factory,
+    };
+    let view = match app.industry.ticket(on, n).await.and_then(Ticket::read) {
+        Ok(v) => v.read,
+        Err(Fail::Down(d)) => return Err(app.down(who, d)),
+        Err(Fail::Refused(r)) if r.why == Why::Missing => {
+            return Err(error(
+                StatusCode::NOT_FOUND,
+                "There is no such open ticket here.",
+            ));
+        }
+        Err(_) => return Err(error(StatusCode::BAD_GATEWAY, super::DOWN)),
+    };
+    let choice = label.and_then(|l| view.question.as_ref()?.choice_of(l));
+    let Some(choice) = choice else {
+        return Err(error(StatusCode::CONFLICT, NOT_OFFERED));
+    };
+    Ok(Press::Answer(AnswerAsk {
+        choice,
+        by: who.login.clone(),
+    }))
+}
+
+/// Industry's no to an answer. A 400 is Obeya's to say. When the factory
+/// did not say in time, or the connection was lost after the answer went
+/// out, it may be recorded: no note and no waiting line, the ticket's pages
+/// read it again, and nothing says to try again.
+fn answer_refused(app: &App, who: &Who, factory: &str, n: u64, f: Fail) -> Response<Out> {
+    match f {
+        Fail::Down(Down::Unheard) => may_be_sent(app, factory, n),
+        Fail::Refused(r) if r.why == Why::Late => may_be_sent(app, factory, n),
+        Fail::Refused(r) if r.why == Why::Invalid => error(StatusCode::CONFLICT, NOT_SENT),
+        f => press_refused(app, who, f),
+    }
+}
+
+fn may_be_sent(app: &App, factory: &str, n: u64) -> Response<Out> {
+    ticket_changed(app, factory, n);
+    error(StatusCode::GATEWAY_TIMEOUT, MAY_BE_SENT)
+}
+
+/// Tells the factory's pages that ticket `n` may have changed.
+fn ticket_changed(app: &App, factory: &str, n: u64) {
+    app.hub
+        .to_factory(factory, json!({"kind": "ticket", "n": n}));
 }
 
 /// A person's close of ticket `n` (D15), from the page's own dialog only,
@@ -649,13 +750,23 @@ pub(super) async fn close(
     n: u64,
     act: &Value,
 ) -> Result<(String, Value), Response<Out>> {
-    let body = decide::close_request(n, act).map_err(|why| error(StatusCode::BAD_REQUEST, &why))?;
-    let answer = act_on(app, who, factory, n, body.clone()).await?;
-    let Some((theirs, view)) = crate::answers::closed(&answer.body) else {
-        return Err(error(StatusCode::BAD_GATEWAY, super::DOWN));
+    let ask = decide::close_request(n, act).map_err(|why| error(StatusCode::BAD_REQUEST, &why))?;
+    let words = decide::close_words(ask.reason.word(), ask.of);
+    let task = {
+        let app = Arc::clone(app);
+        let (session, factory) = (who.industry.clone(), factory.to_owned());
+        tokio::spawn(async move {
+            let on = On {
+                session: &session,
+                factory: &factory,
+            };
+            app.industry.close(on, n, &ask).await
+        })
     };
-    let reason = body["reason"].as_str().unwrap_or("");
-    let words = decide::close_words(reason, body["of"].as_u64());
+    let closed = task
+        .await
+        .map_err(|_| error(StatusCode::BAD_GATEWAY, super::DOWN))?
+        .map_err(|f| press_refused(app, who, f))?;
     pressed(
         app,
         who,
@@ -668,59 +779,27 @@ pub(super) async fn close(
         ),
         None,
     );
-    let said = theirs.map_or_else(
+    let said = closed.said.map_or_else(
         || format!("#{n} is closed as {words}."),
         |s| crate::plain::sentence(&decide::close_said(&s)),
     );
-    Ok((said, with_stage(app, factory, n, &view)))
+    Ok((said, with_stage(app, factory, n, closed.view.doc.as_json())))
 }
 
-/// Act `act` on ticket `n` through industry's press route, as the person,
-/// in a task of its own so a closed page cannot cut it short: industry's
-/// answer, or the refusal in its words.
-async fn act_on(
-    app: &Arc<App>,
-    who: &Who,
-    factory: &str,
-    n: u64,
-    act: Value,
-) -> Result<crate::industry::Answer, Response<Out>> {
-    let task = {
-        let app = Arc::clone(app);
-        let (session, factory) = (who.industry.clone(), factory.to_owned());
-        tokio::spawn(async move {
-            crate::industry::post(
-                &*app.industry,
-                &session,
-                &factory,
-                &format!("ticket/{n}/act"),
-                act,
-            )
-            .await
-        })
-    };
-    let answer = match task.await {
-        Ok(Ok(a)) => a,
-        Ok(Err(d)) => return Err(app.down(who, d)),
-        Err(_) => return Err(error(StatusCode::BAD_GATEWAY, super::DOWN)),
-    };
-    if answer.status == 409 || answer.status == 403 || answer.status == 400 {
-        let why = answer.error().map_or(
-            "That press is not allowed now.".to_owned(),
-            crate::plain::sentence,
-        );
-        return Err(error(StatusCode::CONFLICT, &why));
+/// Industry's no to a press or a close, in its words where it gave them.
+fn press_refused(app: &App, who: &Who, f: Fail) -> Response<Out> {
+    match f {
+        Fail::Down(d) => app.down(who, d),
+        Fail::Refused(r) => match r.why {
+            Why::Invalid | Why::Forbidden | Why::Conflict => error(
+                StatusCode::CONFLICT,
+                &r.sentence_or("That press is not allowed now."),
+            ),
+            Why::Missing => error(StatusCode::NOT_FOUND, "There is no such open ticket here."),
+            _ => error(StatusCode::BAD_GATEWAY, super::DOWN),
+        },
+        Fail::Unreadable => error(StatusCode::BAD_GATEWAY, super::DOWN),
     }
-    if answer.status == 404 {
-        return Err(error(
-            StatusCode::NOT_FOUND,
-            "There is no such open ticket here.",
-        ));
-    }
-    if !answer.ok() {
-        return Err(error(StatusCode::BAD_GATEWAY, super::DOWN));
-    }
-    Ok(answer)
 }
 
 /// What follows a press industry took: the note `said`, with its `data`,
@@ -751,8 +830,7 @@ fn pressed(
             }
         }
     }
-    app.hub
-        .to_factory(factory, json!({"kind": "ticket", "n": n}));
+    ticket_changed(app, factory, n);
     let refresh = {
         let app = Arc::clone(app);
         let (session, factory) = (who.industry.clone(), factory.to_owned());
@@ -802,39 +880,34 @@ pub(super) async fn add_text(
         let app = Arc::clone(app);
         let (session, factory) = (who.industry.clone(), factory.to_owned());
         tokio::spawn(async move {
-            crate::industry::post(
-                &*app.industry,
-                &session,
-                &factory,
-                &format!("ticket/{n}/text"),
-                json!({"append": point}),
-            )
-            .await
+            let on = On {
+                session: &session,
+                factory: &factory,
+            };
+            app.industry.add_point(on, n, &point).await
         })
     };
-    let answer = match task.await {
-        Ok(Ok(a)) => a,
-        Ok(Err(d)) => return Err(app.down(who, d)),
-        Err(_) => return Err(error(StatusCode::BAD_GATEWAY, super::DOWN)),
-    };
-    match answer.status {
-        400 | 403 | 409 => {
-            let why = answer.error().map_or(
-                "The ticket's text cannot be changed now.".to_owned(),
-                crate::plain::sentence,
-            );
-            return Err(error(StatusCode::CONFLICT, &why));
+    let added = task
+        .await
+        .map_err(|_| error(StatusCode::BAD_GATEWAY, super::DOWN))?;
+    match added {
+        Ok(_) => {}
+        Err(Fail::Down(d)) => return Err(app.down(who, d)),
+        Err(Fail::Refused(r)) if matches!(r.why, Why::Invalid | Why::Forbidden | Why::Conflict) => {
+            return Err(error(
+                StatusCode::CONFLICT,
+                &r.sentence_or("The ticket's text cannot be changed now."),
+            ));
         }
-        404 => {
+        Err(Fail::Refused(r)) if r.why == Why::Missing => {
             return Err(error(
                 StatusCode::NOT_FOUND,
                 "There is no such open ticket here.",
             ));
         }
-        _ => {}
-    }
-    if !answer.ok() || crate::answers::read::<crate::answers::TextAdded>(&answer.body).is_none() {
-        return Err(error(StatusCode::BAD_GATEWAY, super::DOWN));
+        Err(Fail::Refused(_) | Fail::Unreadable) => {
+            return Err(error(StatusCode::BAD_GATEWAY, super::DOWN));
+        }
     }
     let said = format!("@{} added a point to #{n}'s text", who.login);
     let mut chats = vec![cid.to_owned()];
@@ -894,26 +967,22 @@ async fn change_text(
     {
         return Err(error(StatusCode::CONFLICT, &decide::session_text(n)));
     }
-    let now = crate::industry::get(
-        &*app.industry,
-        &who.industry,
+    let on = On {
+        session: &who.industry,
         factory,
-        &format!("ticket/{n}"),
-    )
-    .await
-    .map_err(|d| app.down(who, d))?;
-    if now.status == 404 {
-        return Err(error(
-            StatusCode::NOT_FOUND,
-            "There is no such open ticket here.",
-        ));
-    }
-    let Some(view) = now
-        .ok()
-        .then(|| crate::answers::read::<crate::answers::View>(&now.body))
-        .flatten()
-    else {
-        return Err(error(StatusCode::BAD_GATEWAY, super::DOWN));
+    };
+    let view = match app.industry.ticket(on, n).await.and_then(Ticket::read) {
+        Ok(a) => a.read,
+        Err(Fail::Down(d)) => return Err(app.down(who, d)),
+        Err(Fail::Refused(r)) if r.why == Why::Missing => {
+            return Err(error(
+                StatusCode::NOT_FOUND,
+                "There is no such open ticket here.",
+            ));
+        }
+        Err(Fail::Refused(_) | Fail::Unreadable) => {
+            return Err(error(StatusCode::BAD_GATEWAY, super::DOWN));
+        }
     };
     if !view.walk.may_change {
         return Err(error(StatusCode::FORBIDDEN, &decide::not_yours(n)));
@@ -925,42 +994,42 @@ async fn change_text(
     let task = {
         let app = Arc::clone(app);
         let (session, factory) = (who.industry.clone(), factory.to_owned());
-        let body = json!({"title": title, "body": body});
+        let ask = ChangeAsk {
+            title: title.clone(),
+            body: body.clone(),
+        };
         tokio::spawn(async move {
-            crate::industry::post(
-                &*app.industry,
-                &session,
-                &factory,
-                &format!("ticket/{n}/change"),
-                body,
-            )
-            .await
+            let on = On {
+                session: &session,
+                factory: &factory,
+            };
+            app.industry.change(on, n, &ask).await
         })
     };
-    let answer = match task.await {
-        Ok(Ok(a)) => a,
-        Ok(Err(d)) => return Err(app.down(who, d)),
-        Err(_) => return Err(error(StatusCode::BAD_GATEWAY, super::DOWN)),
-    };
-    match answer.status {
-        403 => return Err(error(StatusCode::FORBIDDEN, &decide::not_yours(n))),
-        400 | 409 => {
-            let why = answer.error().map_or(
-                "The ticket's text cannot be changed now.".to_owned(),
-                crate::plain::sentence,
-            );
-            return Err(error(StatusCode::CONFLICT, &why));
+    let changed = task
+        .await
+        .map_err(|_| error(StatusCode::BAD_GATEWAY, super::DOWN))?;
+    match changed {
+        Ok(_) => {}
+        Err(Fail::Down(d)) => return Err(app.down(who, d)),
+        Err(Fail::Refused(r)) if r.why == Why::Forbidden => {
+            return Err(error(StatusCode::FORBIDDEN, &decide::not_yours(n)));
         }
-        404 => {
+        Err(Fail::Refused(r)) if matches!(r.why, Why::Invalid | Why::Conflict) => {
+            return Err(error(
+                StatusCode::CONFLICT,
+                &r.sentence_or("The ticket's text cannot be changed now."),
+            ));
+        }
+        Err(Fail::Refused(r)) if r.why == Why::Missing => {
             return Err(error(
                 StatusCode::NOT_FOUND,
                 "There is no such open ticket here.",
             ));
         }
-        _ => {}
-    }
-    if !answer.ok() || crate::answers::read::<crate::answers::Changed>(&answer.body).is_none() {
-        return Err(error(StatusCode::BAD_GATEWAY, super::DOWN));
+        Err(Fail::Refused(_) | Fail::Unreadable) => {
+            return Err(error(StatusCode::BAD_GATEWAY, super::DOWN));
+        }
     }
     mark(EditState::Made);
     let said = format!("@{} changed #{n}'s text", who.login);
@@ -1440,12 +1509,9 @@ pub(super) fn preview_up(app: &Arc<App>, factory: &str, n: u64, link: &decide::T
 }
 
 /// The next release was filled from the backlog: a note in the chats about
-/// the tickets that moved, and a word to the pages. A hint that does not
-/// read as one is passed over, never guessed.
-fn refill(app: &Arc<App>, factory: &str, data: &Value) {
-    let Some(crate::answers::RefillHint { release, tickets }) = crate::answers::read(data) else {
-        return;
-    };
+/// the tickets that moved, and a word to the pages.
+fn refill(app: &Arc<App>, factory: &str, r: &RefillHint) {
+    let RefillHint { release, tickets } = r;
     if tickets.is_empty() {
         return;
     }
@@ -1460,7 +1526,7 @@ fn refill(app: &Arc<App>, factory: &str, data: &Value) {
         decide::listed(&named)
     );
     let mut told = BTreeSet::new();
-    for n in &tickets {
+    for n in tickets {
         for (key, cid) in app.stores.watchers(factory, *n) {
             if !told.insert((key.clone(), cid.clone())) {
                 continue;
@@ -1485,18 +1551,16 @@ fn signed_out(app: &App, login: &str, factory: &str) {
 }
 
 /// One hint from industry, acted on. False when the session is over.
-async fn hint(app: &Arc<App>, factory: &str, session: &str, h: Hint) -> bool {
-    match h.kind.as_str() {
-        "tickets" | "queue" => {
+async fn hint(app: &Arc<App>, factory: &str, session: &str, h: HintKind) -> bool {
+    match h {
+        HintKind::Tickets | HintKind::Queue => {
             if let Err(Down::SignIn) = app.refresh(factory, session).await {
                 return false;
             }
         }
-        "releases" => app.hub.to_factory(factory, json!({"kind": "releases"})),
-        "ticket" => {
-            if let Some(n) =
-                crate::answers::read::<crate::answers::TicketHint>(&h.data).map(|t| t.issue)
-            {
+        HintKind::Releases => app.hub.to_factory(factory, json!({"kind": "releases"})),
+        HintKind::Ticket(n) => {
+            if let Some(n) = n {
                 app.hub
                     .to_factory(factory, json!({"kind": "ticket", "n": n}));
                 millwright_round(app, factory, session, n).await;
@@ -1505,9 +1569,11 @@ async fn hint(app: &Arc<App>, factory: &str, session: &str, h: Hint) -> bool {
                 return false;
             }
         }
-        "refill" => refill(app, factory, &h.data),
-        "signed_out" => return false,
-        _ => {}
+        HintKind::Refill(Some(r)) => refill(app, factory, &r),
+        HintKind::SignedOut => return false,
+        // A refill that does not read is passed over, never guessed, and
+        // so is a kind Obeya does not act on.
+        HintKind::Refill(None) | HintKind::Other => {}
     }
     true
 }
@@ -1524,7 +1590,11 @@ pub(super) async fn upstream(app: &Arc<App>, factory: &str, login: &str) {
             signed_out(app, login, factory);
             return;
         };
-        match app.industry.events(&session, factory).await {
+        let on = On {
+            session: &session,
+            factory,
+        };
+        match app.industry.hints(on).await {
             Err(Down::SignIn) => {
                 app.sessions.end_industry(&session);
                 signed_out(app, login, factory);
@@ -1533,7 +1603,7 @@ pub(super) async fn upstream(app: &Arc<App>, factory: &str, login: &str) {
             // The person may no longer read the factory: nothing more of it
             // is passed on, and their pages find out on their next read.
             Err(Down::NotReader) => return,
-            Err(Down::Unreachable) => {
+            Err(Down::Unreachable | Down::Unheard) => {
                 tokio::time::sleep(backoff).await;
                 backoff = (backoff * 2).min(Duration::from_secs(30));
             }

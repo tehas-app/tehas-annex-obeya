@@ -13,13 +13,16 @@
 //! The gateway's answers are industry's, and they are not recorded yet.
 //! Until they are, the answers here are written by hand.
 //!
-//! The samples are v0.6.3's bytes, the oracle the later steps are held
-//! to, so they are recorded on that commit only, never on a branch that
-//! is being checked against them. `tests/gateway-samples/record.sh` does
-//! it: it unpacks the commit the `MANIFEST` names into a directory of its
-//! own, puts this file in with the few changes that commit needs (the
-//! chat's kind as a word, a tool set written as JSON in place of
-//! `sent`, the fake industry's start written out), runs
+//! The samples are the oracle the later steps are held to: v0.6.3's
+//! bytes with the one change to its tool set the `MANIFEST` names, the
+//! list_tickets tool's stage filter offering idea (the owner,
+//! 2026-11-22). So they are recorded on that commit only, never on a
+//! branch that is being checked against them.
+//! `tests/gateway-samples/record.sh` does it: it unpacks the commit the
+//! `MANIFEST` names into a directory of its own, makes that one change
+//! to the commit's own tool set, puts this file in with the few changes
+//! that commit needs (the chat's kind as a word, a tool set written as
+//! JSON in place of `sent`, the fake industry's start written out), runs
 //! the tests with `OBEYA_RECORD_GATEWAY_SAMPLES` set to that directory,
 //! and compares what they wrote with the `MANIFEST`. While recording,
 //! [`holds`] writes there and nowhere else.
@@ -46,7 +49,7 @@ use serde_json::{Value, json};
 use tokio::net::TcpListener;
 
 use crate::common::{
-    FakeIndustry, KEY, NOW, TestDir, URL, signed_in_industry, site, tickets, view,
+    Ask, FakeIndustry, KEY, NOW, TestDir, URL, signed_in_industry, site, tickets, view,
 };
 
 const DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/gateway-samples");
@@ -297,8 +300,7 @@ impl Room {
 
     async fn sign_in(&self) {
         // The samples were recorded as "alice", as she signs in here.
-        self.industry
-            .set(Method::GET, "/obeya/who", 200, json!({"login": "alice"}));
+        self.industry.set(Ask::Me, json!({"login": "alice"}));
         let r = self
             .call(
                 Method::POST,
@@ -344,8 +346,7 @@ impl Room {
 
     /// Industry answers ticket `n` with `view`.
     fn shows(&self, n: u64, view: Value) {
-        self.industry
-            .set(Method::GET, &format!("/obeya/f/acme/ticket/{n}"), 200, view);
+        self.industry.set(Ask::Ticket(n), view);
     }
 
     fn made(&self, cid: &str) {
@@ -564,8 +565,7 @@ async fn a_catch_up_asks_as_before() {
             row["state"]["kind"] = json!("in_review");
         }
     }
-    room.industry
-        .set(Method::GET, "/obeya/f/acme/tickets", 200, t);
+    room.industry.set(Ask::Tickets, t);
     room.ear.answer(says(
         "What you asked while it was frozen: it counts per account.",
     ));
@@ -582,9 +582,7 @@ async fn a_shaped_turn_asks_as_before() {
     let room = Room::new().await;
     let grill = "## Interview until nothing is assumed\n\nAsk one question at a time.";
     room.industry.set(
-        Method::GET,
-        "/obeya/f/acme/skills",
-        200,
+        Ask::Skills,
         json!({"api": 1, "chat": "obeya", "skills": [
             {"plugin": "specs", "label": "Spec interview", "commit": "0123456789abcdef0123456789abcdef01234567",
              "id": "grill", "about": "Interview", "chats": ["obeya"], "text": grill,

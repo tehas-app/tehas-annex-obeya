@@ -643,13 +643,15 @@ impl App {
             (&Method::POST, ["fixture", "reset"]) if self.fixture.is_some() => {
                 // `{"releases": "none"}`: a factory that plans no releases;
                 // `{"person": "first-sign-in"}`: a person not yet offered
-                // the tour; `{"presses": "none"}`: an industry before the
-                // release presses (D10); `{"roll": "prepare"}`: releases
-                // that roll on their own, and `{"roll": "prepared"}`, one
-                // prepared on its own a while ago (D13); `{"skills":
+                // the tour; `{"presses": "unread"}`: a board answer that
+                // leaves the release presses out (D24); `{"roll":
+                // "prepare"}`: releases that roll on their own, and
+                // `{"roll": "prepared"}`, one prepared on its own a while
+                // ago (D13); `{"skills":
                 // "plugin"}`: a factory with the sample plugin, and `"down"`,
-                // one whose plugins cannot be read (D14); `{"close":
-                // "none"}`: an industry before closing a ticket (D15);
+                // one whose plugins cannot be read (D14); `{"kept":
+                // "labels"}`: a factory kept by labels alone, with no press
+                // on a ticket and no releases (D25);
                 // `{"experimental": "on"}`: the debug output and its filing
                 // (D17), with `"report": "none"` for a person who may not
                 // file.
@@ -671,8 +673,8 @@ impl App {
                 };
                 let sample = fixture::Sample {
                     unplanned: b["releases"] == "none",
-                    presses: b["presses"] != "none",
-                    close: b["close"] != "none",
+                    presses: b["presses"] != "unread",
+                    managed: b["kept"] != "labels",
                     rolling,
                     plugins,
                     blueprint,
@@ -845,10 +847,12 @@ impl App {
         };
         let read = match self.industry.access(on).await {
             Ok(Access::Granted(read)) => read,
-            Err(Fail::Refused(r)) if r.why == Why::Failed => {
+            Err(Fail::Refused(r)) if matches!(r.why, Why::Failed | Why::Late) => {
                 return self.last_standing(who, factory);
             }
-            Err(Fail::Down(Down::Unreachable)) => return self.last_standing(who, factory),
+            Err(Fail::Down(Down::Unreachable | Down::Unheard)) => {
+                return self.last_standing(who, factory);
+            }
             Err(Fail::Down(d)) => return Err(self.down(who, d)),
             Ok(Access::NotServed) => return Err(error(StatusCode::NOT_FOUND, NO_OBEYA)),
             // The tracker would not let the person see the repository: they
@@ -887,7 +891,7 @@ impl App {
                 self.sessions.end_industry(&who.industry);
                 sign_in()
             }
-            Down::Unreachable => error(StatusCode::BAD_GATEWAY, DOWN),
+            Down::Unreachable | Down::Unheard => error(StatusCode::BAD_GATEWAY, DOWN),
             Down::NotReader => error(StatusCode::FORBIDDEN, NO_READ),
         }
     }

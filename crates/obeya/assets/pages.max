@@ -286,27 +286,35 @@
 # the kit is typed now, with JSDoc in its modules, so the first view grows
 # by 7315 bytes of script and the total by the same, all of it the kit's
 # own files under vendor/tehas. Obeya's own code is unchanged.
+# Raised again, for the owner to confirm, for the answer press of industry
+# 2.0 (D26): a question's answers read by label with the word each sends,
+# a label without its word not offered, and the answer that waits found by
+# its word while the others stay on. The first view and the total by 170
+# bytes of script, in obeya-text.js.
+# Raised again, for the owner to confirm, with the review of D26: the page
+# offers only the words Obeya can send, as Obeya reads them. The first
+# view and the total by 193 bytes of script, in obeya-text.js.
 library solid 123689
-page obeya 202915 59537
-total obeya 393208 109290
+page obeya 203293 59618
+total obeya 393625 109371
 lazy account 4470
 lazy acts 41616
 lazy board 46555
 lazy columns 8828
 lazy commands 5058
 lazy debug 9298
-lazy dock 9931
+lazy dock 9956
 lazy edit 5141
 lazy draft 5813
 lazy list 15807
-lazy log 15386
-lazy mega 15209
+lazy log 15379
+lazy mega 15234
 lazy preview 3403
 lazy prioritize 3241
 lazy session 3873
 lazy search 7933
 lazy signin 5335
-lazy ticket 25708
+lazy ticket 25156
 lazy tour 16897
 island account 2926
 island board 34851
@@ -315,9 +323,9 @@ island commands 3465
 island composer 10533
 island dock 3175
 island list 10469
-island log 10171
-island mega 9379
+island log 10164
+island mega 9404
 island search 5165
 island side 7612
-island ticket 17746
+island ticket 17194
 island topbar 3635

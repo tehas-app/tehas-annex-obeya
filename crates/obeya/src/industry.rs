@@ -14,7 +14,7 @@ use http_body_util::{BodyExt as _, Full, Limited};
 use hyper::header::{self, HeaderValue};
 use hyper::{Method, Request};
 use hyper_util::client::legacy::Client;
-use hyper_util::client::legacy::connect::HttpConnector;
+use hyper_util::client::legacy::connect::{HttpConnector, capture_connection};
 use hyper_util::rt::TokioExecutor;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
@@ -42,6 +42,14 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 const ANSWER_MAX: usize = 4 << 20;
 /// The longest one event of industry's stream may be.
 const EVENT_MAX: usize = 256 << 10;
+/// The longest title of a debug output filed as an issue (D17), in
+/// characters, as industry takes it.
+pub const REPORT_TITLE_MAX: usize = 200;
+/// What a person says in each of the two answers of a filing, at most, in
+/// characters.
+pub const REPORT_SAID_MAX: usize = 4000;
+/// The most a debug output filed may be, in bytes.
+pub const REPORT_OUTPUT_MAX: usize = 2 << 20;
 
 /// What industry answered: its status and its JSON, or `{}`.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -66,9 +74,13 @@ impl Answer {
 pub enum Down {
     /// Industry said the session is over.
     SignIn,
-    /// Industry could not be reached, did not answer in time, or refused
-    /// Obeya's own key.
+    /// Industry could not be reached, or refused Obeya's own key.
     Unreachable,
+    /// The ask went out and no whole answer came: the connection was lost,
+    /// or industry did not answer in time. What was asked may have been
+    /// done. Everywhere but an answer to a
+    /// question (D26) it reads as `Unreachable`.
+    Unheard,
     /// The person may not read the factory: industry refused a factory's
     /// route with 403 because the tracker hides its repository from them.
     NotReader,
@@ -125,8 +137,12 @@ pub enum Why {
     Conflict,
     /// 413.
     TooLarge,
-    /// 500 or above, so the standing a person had stays.
+    /// 500 or above but 504, so the standing a person had stays.
     Failed,
+    /// 504: industry did not hear back from the factory in time. What was
+    /// asked may have been done, and the ticket shows it on its next look.
+    /// The standing a person had stays, as for `Failed`.
+    Late,
     /// Any other status that is not 200 or 201.
     Other,
 }
@@ -143,6 +159,7 @@ impl Refusal {
             Why::Conflict => 409,
             Why::TooLarge => 413,
             Why::Failed => 503,
+            Why::Late => 504,
             Why::Other => 418,
         };
         let body = match said {
@@ -205,11 +222,12 @@ fn not_reader(path: &str, status: u16, body: &Value) -> bool {
     status == 403 && path.starts_with("/obeya/f/") && body["error"] == NOT_READER
 }
 
-/// A hint on industry's stream: something changed, read it again.
-#[derive(Clone, Debug, PartialEq)]
+/// An event on industry's stream as it came: its kind, and its data as
+/// text, which `read::hint_of` reads.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Hint {
     pub kind: String,
-    pub data: Value,
+    pub data: String,
 }
 
 pub trait Industry: Send + Sync {
@@ -370,8 +388,11 @@ pub trait Industry: Send + Sync {
             let (tx, rx) = mpsc::channel(64);
             tokio::spawn(async move {
                 while let Some(h) = came.recv().await {
-                    let data = serde_json::to_vec(&h.data).unwrap_or_default();
-                    if tx.send(read::hint_of(&h.kind, &data)).await.is_err() {
+                    if tx
+                        .send(read::hint_of(&h.kind, h.data.as_bytes()))
+                        .await
+                        .is_err()
+                    {
                         return;
                     }
                 }
@@ -480,6 +501,7 @@ pub trait Industry: Send + Sync {
             let path = on.at(&format!("ticket/{n}/act"));
             let body = match press {
                 Press::Reply { text } => json!({"kind": "reply", "text": text}),
+                Press::Answer(a) => json!({"issue": n, "choice": a.choice.word(), "by": a.by}),
                 Press::AsCame { act, .. } => act.as_json().clone(),
             };
             let (s, b) = heard(
@@ -607,6 +629,7 @@ pub struct HttpIndustry {
     base: String,
     host: HeaderValue,
     key: Secret,
+    timeout: Duration,
 }
 
 impl HttpIndustry {
@@ -623,7 +646,13 @@ impl HttpIndustry {
             base: base.trim_end_matches('/').to_owned(),
             host,
             key,
+            timeout: TIMEOUT,
         })
+    }
+
+    /// The same industry, waited on for at most `timeout` an ask.
+    pub fn waiting_at_most(self, timeout: Duration) -> HttpIndustry {
+        HttpIndustry { timeout, ..self }
     }
 
     fn request(
@@ -664,23 +693,36 @@ impl Industry for HttpIndustry {
         body: Option<Value>,
     ) -> Fut<'a, Result<Answer, Down>> {
         Box::pin(async move {
-            let req = self.request(method, path, session, body)?;
-            let (status, bytes) = tokio::time::timeout(TIMEOUT, async {
-                let res = self
-                    .client
-                    .request(req)
-                    .await
-                    .map_err(|_| Down::Unreachable)?;
+            let mut req = self.request(method, path, session, body)?;
+            // Whether a connection was taken for the ask: before that it
+            // never went out; after, it may have been taken, whatever
+            // follows.
+            let line = capture_connection(&mut req);
+            let sent = || line.connection_metadata().is_some();
+            let (status, bytes) = tokio::time::timeout(self.timeout, async {
+                let res = self.client.request(req).await.map_err(|e| {
+                    if e.is_connect() || !sent() {
+                        Down::Unreachable
+                    } else {
+                        Down::Unheard
+                    }
+                })?;
                 let status = res.status().as_u16();
                 let bytes = Limited::new(res.into_body(), ANSWER_MAX)
                     .collect()
                     .await
-                    .map_err(|_| Down::Unreachable)?
+                    .map_err(|_| Down::Unheard)?
                     .to_bytes();
                 Ok::<_, Down>((status, bytes))
             })
             .await
-            .map_err(|_| Down::Unreachable)??;
+            .map_err(|_| {
+                if sent() {
+                    Down::Unheard
+                } else {
+                    Down::Unreachable
+                }
+            })??;
             let body: Value = serde_json::from_slice(&bytes).unwrap_or_else(|_| json!({}));
             if status == 401 && session.is_some() {
                 // Obeya's own key refused is no reason to sign the person
@@ -773,7 +815,6 @@ fn find_blank(buf: &[u8]) -> Option<usize> {
 /// One server-sent event as a hint. A comment (`: keep`) is none.
 pub fn parse_event(bytes: &[u8]) -> Option<Hint> {
     let (kind, data) = read::event(bytes)?;
-    let data = serde_json::from_str(&data).unwrap_or(Value::Null);
     Some(Hint { kind, data })
 }
 

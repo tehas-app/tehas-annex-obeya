@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { SENT, ago, chatKind, chatState, chatTitle, fileLabel, minor, ms, ordinal, repoName, segs, short, sizeOf, ticketPresses, words } from "../obeya-text.js";
+import { CHANGE, SENT, STAGES, ago, chatKind, chatState, chatTitle, fileLabel, minor, ms, ordinal, repoName, segs, short, sizeOf, ticketPresses, words } from "../obeya-text.js";
 
 const H = 3600e3;
 
@@ -18,7 +18,8 @@ test("ages, long and short, from seconds or milliseconds", () => {
 
 test("words for a ticket", () => {
   assert.equal(words({ stage: "build" }), "in progress");
-  assert.equal(words({ stage: "review", kind: "not_ready" }), "waiting for your go-ahead");
+  assert.equal(words({ stage: "idea", kind: "not_ready" }), "waiting for your go-ahead");
+  assert.equal(words({ stage: "idea" }), "not in line yet");
   assert.equal(words({ stage: "stop", kind: "question" }), "waiting on you");
 });
 
@@ -54,6 +55,9 @@ test("a chat whose sub-tickets joined an epic is filed into it", () => {
 
 test("a release as a bar", () => {
   assert.deepEqual(segs([{ stage: "ship" }, { stage: "build" }, { stage: "review" }, { stage: "stop" }]).map(([, n]) => n), [1, 2, 0, 1]);
+  // A ticket at Idea waits on someone, its go-ahead (D22).
+  assert.deepEqual(segs([{ stage: "idea" }]).map(([, n]) => n), [0, 0, 0, 1]);
+  assert.deepEqual([STAGES[0], CHANGE.idea, STAGES.length], [["idea", "Idea"], "Idea", 7]);
 });
 
 test("the repository by the wordmark, from a ticket's address", () => {
@@ -64,20 +68,34 @@ test("the repository by the wordmark, from a ticket's address", () => {
   for (const u of ["https://example.com/acme", "https://example.com/", "not an address", "", undefined]) assert.equal(repoName(u), null, String(u));
 });
 
-test("a press the factory has not acted on reads as sent on its own button, until it is stale (D16)", () => {
+test("a press the factory has not acted on reads as sent on its own button, until it is stale (D16, D26)", () => {
   const actions = [{ kind: "hold", enabled: true, why: null }, { kind: "reply", enabled: true, why: null }, { kind: "close", enabled: true, why: null }];
-  const view = (pending, choices) => ({ actions, question: { choices, why: null }, pending });
-  // Nothing waits: industry's presses, the question's boxes and Reply to the planner.
-  let p = ticketPresses(view(null, ["Update this issue", "End this planning session"]), 443, false, {});
+  const BOTH = [{ label: "Update this issue", choice: "update" }, { label: "End this planning session", choice: "end" }];
+  const view = (pending, answers) => ({ actions, question: { answers, why: null }, pending });
+  // Nothing waits: industry's presses, the question's answers by their labels and Reply to the planner.
+  let p = ticketPresses(view(null, BOTH), 443, false, {});
   assert.deepEqual(p.actions.map((a) => a.label), ["Hold", "Reply to the planner"]);
-  assert.deepEqual(p.question.map((q) => q.label), ["Update this issue", "End this planning session"]);
+  assert.deepEqual(p.question.map((q) => [q.label, q.choice]), [["Update this issue", "Update this issue"], ["End this planning session", "End this planning session"]]);
   assert.equal(p.stale, null);
-  // A ticked box keeps its button, off, as sent; the other is gone with the tick.
-  p = ticketPresses(view({ kind: "answer", choice: "End this planning session", by: "alice", at: 0, stale: false }, []), 443, false, {});
-  assert.deepEqual(p.question, [{ label: SENT, choice: "End this planning session", sent: true, busy: false, why: null }]);
+  // An answer waits by its word: its button, found by the word, reads sent and is off; the other stays on.
+  p = ticketPresses(view({ kind: "answer", choice: "end", by: "alice", at: 0, stale: false }, BOTH), 443, false, {});
+  assert.deepEqual(p.question, [{ label: "Update this issue", choice: "Update this issue", sent: false, busy: false, why: null },
+    { label: SENT, choice: "End this planning session", sent: true, busy: false, why: null }]);
   assert.equal(p.actions.find((a) => a.kind === "reply").enabled, true);
+  // A label is never matched as the word, and a label without a word is not offered.
+  p = ticketPresses(view({ kind: "answer", choice: "End this planning session", by: "alice", at: 0, stale: true }, [...BOTH, { label: "Adopt all" }, { label: "Adopt none", choice: "" }]), 443, false, {});
+  assert.deepEqual(p.question.map((q) => q.label), ["Update this issue", "End this planning session"]);
+  assert.equal(p.stale, "The factory has not acted on your answer yet. It can be sent again.");
+  // A word Obeya cannot send is not offered either, and an answer waiting by one is "your answer".
+  p = ticketPresses(view({ kind: "answer", choice: "text", by: "alice", at: 0, stale: true }, [...BOTH, { label: "Say more", choice: "text" }, { label: "Zero", choice: "option:0" },
+    { label: "Padded", choice: "option:01" }, { label: "Too far", choice: "option:4294967296" }, { label: "Shout", choice: "End" }, { label: "Third", choice: "option:3" }]), 443, false, {});
+  assert.deepEqual(p.question.map((q) => q.label), ["Update this issue", "End this planning session", "Third"]);
+  assert.equal(p.stale, "The factory has not acted on your answer yet. It can be sent again.");
+  p = ticketPresses(view({ kind: "answer", choice: "update", by: "alice", at: 0, stale: true }, BOTH), 443, false, {});
+  assert.equal(p.stale, "The factory has not acted on the answer “Update this issue” yet. It can be sent again.");
+  assert.ok(p.question.every((q) => !q.sent));
   // A reply waits: its own button reads sent and is off.
-  p = ticketPresses(view({ kind: "reply", choice: null, by: "alice", at: 0, stale: false }, ["Update this issue"]), 443, false, {});
+  p = ticketPresses(view({ kind: "reply", choice: null, by: "alice", at: 0, stale: false }, BOTH.slice(0, 1)), 443, false, {});
   const r = p.actions.find((a) => a.kind === "reply");
   assert.equal(r.label, SENT);
   assert.equal(r.enabled, false);
@@ -87,7 +105,7 @@ test("a press the factory has not acted on reads as sent on its own button, unti
   assert.equal(p.actions.find((a) => a.kind === "reply").label, "Reply to the planner");
   assert.equal(p.actions.find((a) => a.kind === "reply").enabled, true);
   assert.equal(p.stale, "The factory has not acted on your reply to the planner yet. It can be sent again.");
-  // An industry before pending presses sends none.
+  // No question waits: none is offered.
   p = ticketPresses({ actions, question: null }, 443, true, {});
   assert.equal(p.question, null);
   assert.equal(p.actions.find((a) => a.kind === "hold").enabled, false);

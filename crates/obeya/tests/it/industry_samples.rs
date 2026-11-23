@@ -22,8 +22,8 @@ use hyper::{Method, Request, Response};
 use hyper_util::rt::TokioIo;
 use obeya::answers::{self, Access, Board, Comment, Console, HintKind, ReleasesAnswer};
 use obeya::asks::{
-    ApplyAsk, AsCame, ChangeAsk, Close, CloseReason, CommentAsk, FileAsk, MoveAsk, Place, Press,
-    PressKind, ReleaseKind, ReportAsk, Slot, SubAsk,
+    AnswerAsk, ApplyAsk, AsCame, ChangeAsk, Choice, Close, CloseReason, CommentAsk, FileAsk,
+    MoveAsk, Place, Press, PressKind, ReleaseKind, ReportAsk, Slot, SubAsk,
 };
 use obeya::decide::{self, Places, Stage};
 use obeya::fixture::{FixtureIndustry, World as FixtureWorld};
@@ -110,6 +110,9 @@ fn every_answer_reads_as_its_type() {
         ("act.refused.json", 409),
         ("apply.stale.json", 409),
         ("act.close.refused.json", 409),
+        ("act.answer.not-allowed.json", 409),
+        ("act.answer.not-yours.json", 403),
+        ("act.answer.nothing-waits.json", 409),
     ] {
         let (got, b) = sample(name);
         assert_eq!(got, status, "{name}");
@@ -162,6 +165,7 @@ fn every_answer_reads_as_its_type() {
         "ticket.json",
         "ticket.running.json",
         "ticket.ready.json",
+        "ticket.stopped.json",
         "act.json",
     ] {
         let v: answers::View =
@@ -175,14 +179,47 @@ fn every_answer_reads_as_its_type() {
             );
         }
     }
+    // The progress line starts at Idea (D22), with no Prototype stage and
+    // no skip mark: done once the ticket is in line, now while a ticket
+    // not ready yet waits for its go-ahead, which is Obeya's Idea stage.
+    for name in [
+        "ticket.json",
+        "ticket.running.json",
+        "ticket.ready.json",
+        "act.json",
+        "act.close.json",
+        "act.reply.json",
+    ] {
+        let b = body(name);
+        let stages = b["progress"]["stages"].as_array().unwrap();
+        let keys: Vec<&str> = stages.iter().map(|x| x["key"].as_str().unwrap()).collect();
+        assert_eq!(
+            keys,
+            ["idea", "line", "plan", "prod", "review", "ship"],
+            "{name}"
+        );
+        assert_eq!(stages[0]["name"], "Idea", "{name}");
+        assert!(stages.iter().all(|x| x["mark"] != "skip"), "{name}");
+        let idea = if b["state"]["kind"] == "not_ready" {
+            "now"
+        } else {
+            "done"
+        };
+        assert_eq!(stages[0]["mark"], idea, "{name}");
+    }
+    let go = body("act.json");
+    assert_eq!(go["state"]["kind"], "not_ready");
+    assert_eq!(decide::stage("not_ready"), Some(decide::Stage::Idea));
+    assert_eq!(go["progress"]["detail"]["at"], 0);
     // A close (D15): the view with industry's sentence beside it, and its
     // press last among the actions with the ways it takes.
-    let (said, v) = answers::closed(&body("act.close.json")).expect("a close reads");
+    let closed =
+        read::close(200, body("act.close.json").to_string().as_bytes()).expect("a close reads");
     assert_eq!(
-        said.as_deref(),
+        closed.said.as_deref(),
         Some("#433 is closed as not planned. Its pull request #512 stays open.")
     );
-    assert!(v.get("said").is_none());
+    assert!(closed.view.doc.as_json().get("said").is_none());
     for name in ["ticket.json", "act.close.json"] {
         let b = body(name);
         let last = b["actions"].as_array().unwrap().last().unwrap().clone();
@@ -329,11 +366,12 @@ fn every_event_of_the_stream_is_one_obeya_knows() {
     );
     for h in &hints {
         assert!(answers::HINTS.contains(&h.kind.as_str()), "{}", h.kind);
-        assert!(!h.data.is_null(), "{}: its data reads", h.kind);
+        let data: Value = serde_json::from_str(&h.data).unwrap_or(Value::Null);
+        assert!(!data.is_null(), "{}: its data reads", h.kind);
     }
-    let t: answers::TicketHint = answers::read(&hints[1].data).unwrap();
+    let t: answers::TicketHint = serde_json::from_str(&hints[1].data).unwrap();
     assert_eq!(t.issue, 432);
-    let r: answers::RefillHint = answers::read(&hints[5].data).unwrap();
+    let r: answers::RefillHint = serde_json::from_str(&hints[5].data).unwrap();
     assert_eq!(r.tickets, [432]);
     assert!(
         r.release.starts_with("0.11 "),
@@ -1018,128 +1056,345 @@ fn same_shape(got: &Value, want: &Value, at: &str, out: &mut Vec<String>) {
     }
 }
 
+/// How an answer came out, in words, to compare the fixture's with
+/// industry's.
+fn came<T>(r: &Result<T, Fail>, of: fn(&T) -> &'static str) -> String {
+    match r {
+        Ok(t) => of(t).to_owned(),
+        Err(Fail::Refused(f)) => format!("{:?}, said: {}", f.why, f.said.is_some()),
+        Err(other) => format!("{other:?}"),
+    }
+}
+
+fn plain<T>(_: &T) -> &'static str {
+    "yes"
+}
+
+fn viewed(t: &answers::Ticket) -> &'static str {
+    if t.view.is_some() {
+        "a view"
+    } else {
+        "no view"
+    }
+}
+
+fn boarded(b: &Board) -> &'static str {
+    match b {
+        Board::Read(_) => "read",
+        Board::NotPlanned => "not planned",
+    }
+}
+
+fn granted(a: &Access) -> &'static str {
+    match a {
+        Access::Granted(_) => "granted",
+        Access::NotServed => "not served",
+        Access::Hidden => "hidden",
+    }
+}
+
+fn closed(c: &answers::Closed) -> &'static str {
+    if c.said.is_some() { "said" } else { "silent" }
+}
+
+fn commented(c: &Comment) -> &'static str {
+    match c {
+        Comment::Posted(_) => "posted",
+        Comment::AskWaits(_) => "ask waits",
+    }
+}
+
+/// Asks `$ask` of the fixture `$fx` as `$on`, and of industry answering
+/// sample `$name`: the same outcome through the port's decoders, and the
+/// fixture's answer, as it would go on the wire, in the sample's status
+/// and shape.
+macro_rules! like {
+    ($wrong:ident, $fx:expr, $on:expr, $name:expr, |$i:ident, $o:ident| $ask:expr, $of:expr) => {{
+        let ours = {
+            let $i = $fx;
+            let $o = $on;
+            $ask.await
+        };
+        let theirs = {
+            let $i = &playing($name).await;
+            let $o = ON;
+            $ask.await
+        };
+        let (got, want) = (came(&ours, $of), came(&theirs, $of));
+        if got != want {
+            $wrong.push(format!("{}: {got} where industry's is {want}", $name));
+        }
+        let (status, sample) = sample($name);
+        match $fx.0.last_answer() {
+            Some((s, bytes)) => {
+                let body: Value = serde_json::from_slice(&bytes).unwrap_or_default();
+                if s != status {
+                    $wrong.push(format!("{}: {s} where industry answers {status}", $name));
+                }
+                same_shape(&body, &sample, $name, &mut $wrong);
+            }
+            None => $wrong.push(format!("{}: the fixture answered nothing", $name)),
+        }
+    }};
+}
+
 #[tokio::test]
 async fn the_fixture_answers_in_industrys_shapes() {
     let world = Arc::new(FixtureWorld::new());
-    let i = FixtureIndustry(Arc::clone(&world));
-    let f = format!("/obeya/f/{}", obeya::fixture::FACTORY);
-    let calls: [(Method, String, Option<Value>, &str); 18] = [
-        (
-            Method::POST,
-            "/obeya/take".into(),
-            Some(json!({"code": "c", "verifier": "v"})),
-            "take.json",
-        ),
-        (Method::GET, "/obeya/who".into(), None, "who.json"),
-        (
-            Method::GET,
-            format!("/obeya/who?factory={}", obeya::fixture::FACTORY),
-            None,
-            "who.factory.json",
-        ),
-        (Method::GET, "/obeya/serves".into(), None, "serves.json"),
-        (Method::GET, format!("{f}/tickets"), None, "tickets.json"),
-        (Method::GET, format!("{f}/releases"), None, "releases.json"),
-        (Method::GET, format!("{f}/ticket/431"), None, "ticket.json"),
-        (
-            Method::GET,
-            format!("{f}/ticket/99999"),
-            None,
-            "ticket.missing.json",
-        ),
-        (
-            Method::POST,
-            format!("{f}/releases/plan"),
-            Some(json!({})),
-            "plan.json",
-        ),
-        (
-            Method::POST,
-            format!("{f}/releases/apply"),
-            Some(json!({"basis": "0000"})),
-            "apply.stale.json",
-        ),
-        (
-            Method::POST,
-            format!("{f}/ticket/435/comment"),
-            Some(json!({"text": "Merge it."})),
-            "comment.ask.json",
-        ),
-        (
-            Method::POST,
-            format!("{f}/ticket/432/comment"),
-            Some(json!({"text": "Fine."})),
-            "comment.json",
-        ),
-        (
-            Method::POST,
-            format!("{f}/ticket/444/text"),
-            Some(json!({"append": "An empty list says what to do next."})),
-            "text.json",
-        ),
-        (
-            Method::POST,
-            format!("{f}/ticket/428/text"),
-            Some(json!({"append": "The scope step says what is left out."})),
-            "text.frozen.json",
-        ),
-        (
-            Method::POST,
-            format!("{f}/ticket/443/change"),
-            Some(
-                json!({"title": "Ticket page shows who asked", "body": "## What\n\nTicket page shows who asked, and when."}),
-            ),
-            "change.json",
-        ),
-        (
-            Method::POST,
-            format!("{f}/ticket/424/act"),
-            Some(json!({"kind": "close", "reason": "not_planned"})),
-            "act.close.json",
-        ),
-        (
-            Method::POST,
-            format!("{f}/ticket/440/act"),
-            Some(json!({"kind": "close", "reason": "completed"})),
-            "act.close.refused.json",
-        ),
-        (
-            Method::POST,
-            "/obeya/signout".into(),
-            Some(json!({})),
-            "signout.json",
-        ),
-    ];
+    let fx = &FixtureIndustry(Arc::clone(&world));
+    let on = On {
+        session: "fixture",
+        factory: obeya::fixture::FACTORY,
+    };
     let mut wrong = Vec::new();
-    for (method, path, b, name) in calls {
-        let a = i.call(method, &path, Some("fixture"), b).await.unwrap();
-        let (status, want) = sample(name);
-        if a.status != status {
-            wrong.push(format!(
-                "{path}: {} where industry answers {status}",
-                a.status
-            ));
-        }
-        same_shape(&a.body, &want, name, &mut wrong);
-    }
-    // The fixture's tickets read as industry's do, every one.
-    let places = crate::common::places_in(
-        &i.call(Method::GET, &format!("{f}/releases"), Some("fixture"), None)
-            .await
-            .unwrap()
-            .body,
+    let by = obeya::fixture::LOGIN.to_owned();
+    let answer = |k: u32, by: &str| {
+        Press::Answer(AnswerAsk {
+            choice: Choice::Option(k),
+            by: by.to_owned(),
+        })
+    };
+    let (recorded, not_yours, nothing_waits) = (answer(1, &by), answer(1, "bea"), answer(9, &by));
+    let stale = ApplyAsk {
+        basis: AsCame::of(&json!("0000")),
+    };
+    let merge = CommentAsk {
+        text: "Merge it.".into(),
+        answers_ask: false,
+    };
+    let fine = CommentAsk {
+        text: "Fine.".into(),
+        answers_ask: false,
+    };
+    let change = ChangeAsk {
+        title: "Ticket page shows who asked".into(),
+        body: "## What\n\nTicket page shows who asked, and when.".into(),
+    };
+    let close = |reason| Close {
+        reason,
+        of: None,
+        note: None,
+    };
+    let (not_planned, completed) = (
+        close(CloseReason::NotPlanned),
+        close(CloseReason::Completed),
     );
-    let t = i
-        .call(Method::GET, &format!("{f}/tickets"), Some("fixture"), None)
-        .await
-        .unwrap();
-    let (list, _) = crate::common::tickets_in(&t.body, &places).unwrap();
-    assert_eq!(list.len(), t.body["tickets"].as_array().unwrap().len());
+    like!(wrong, fx, on, "take.json", |i, _o| i.take("c", "v"), plain);
+    like!(wrong, fx, on, "who.json", |i, o| i.me(o.session), plain);
+    like!(
+        wrong,
+        fx,
+        on,
+        "who.factory.json",
+        |i, o| i.access(o),
+        granted
+    );
+    like!(wrong, fx, on, "tickets.json", |i, o| i.tickets(o), plain);
+    like!(
+        wrong,
+        fx,
+        on,
+        "releases.json",
+        |i, o| i.releases(o),
+        boarded
+    );
+    like!(
+        wrong,
+        fx,
+        on,
+        "ticket.json",
+        |i, o| i.ticket(o, 431),
+        viewed
+    );
+    like!(
+        wrong,
+        fx,
+        on,
+        "ticket.missing.json",
+        |i, o| i.ticket(o, 99999),
+        viewed
+    );
+    like!(wrong, fx, on, "plan.json", |i, o| i.plan(o), plain);
+    like!(
+        wrong,
+        fx,
+        on,
+        "apply.stale.json",
+        |i, o| i.apply(o, &stale),
+        plain
+    );
+    like!(
+        wrong,
+        fx,
+        on,
+        "comment.ask.json",
+        |i, o| i.comment(o, 435, &merge),
+        commented
+    );
+    like!(
+        wrong,
+        fx,
+        on,
+        "comment.json",
+        |i, o| i.comment(o, 432, &fine),
+        commented
+    );
+    like!(
+        wrong,
+        fx,
+        on,
+        "text.json",
+        |i, o| i.add_point(o, 444, "An empty list says what to do next."),
+        plain
+    );
+    like!(
+        wrong,
+        fx,
+        on,
+        "text.frozen.json",
+        |i, o| i.add_point(o, 428, "The scope step says what is left out."),
+        plain
+    );
+    like!(
+        wrong,
+        fx,
+        on,
+        "change.json",
+        |i, o| i.change(o, 443, &change),
+        plain
+    );
+    like!(
+        wrong,
+        fx,
+        on,
+        "act.close.json",
+        |i, o| i.close(o, 424, &not_planned),
+        closed
+    );
+    like!(
+        wrong,
+        fx,
+        on,
+        "act.close.refused.json",
+        |i, o| i.close(o, 440, &completed),
+        closed
+    );
+    // An answer to #418's question (D26): by its word, as the person; as
+    // another; and a word the question does not offer.
+    like!(
+        wrong,
+        fx,
+        on,
+        "act.answer.recorded.json",
+        |i, o| i.press(o, 418, &recorded),
+        plain
+    );
+    like!(
+        wrong,
+        fx,
+        on,
+        "act.answer.not-yours.json",
+        |i, o| i.press(o, 418, &not_yours),
+        plain
+    );
+    like!(
+        wrong,
+        fx,
+        on,
+        "act.answer.nothing-waits.json",
+        |i, o| i.press(o, 418, &nothing_waits),
+        plain
+    );
+    like!(
+        wrong,
+        fx,
+        on,
+        "signout.json",
+        |i, o| i.sign_out(o.session),
+        plain
+    );
+    // The fixture's tickets read as industry's do, every one.
+    let (Ok(Board::Read(board)), Ok(tickets)) = (fx.releases(on).await, fx.tickets(on).await)
+    else {
+        panic!("the fixture's board and tickets read");
+    };
+    let (list, _) = decide::tickets_from(&tickets, &Places::from_releases(&board.read));
+    assert_eq!(list.len(), tickets.tickets.len());
     assert!(
         list.iter()
             .filter(|t| !t.is_epic)
             .all(|t| t.release.is_some()),
         "every ticket has its release"
+    );
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// The fixture's factory kept by labels alone (D25) answers in industry's
+/// shapes too: its tickets and a ticket's view as industry's, no releases
+/// as industry's 404, and a press refused as industry refuses one. Industry
+/// records no sample of such a factory yet, so the values are checked in
+/// tests/it/fixture.rs and the shapes here.
+#[tokio::test]
+async fn the_fixture_kept_by_labels_alone_answers_in_industrys_shapes() {
+    let world = Arc::new(FixtureWorld::new());
+    world.reset(
+        obeya::fixture::Sample {
+            unplanned: false,
+            presses: true,
+            managed: false,
+            rolling: obeya::fixture::Rolling::Off,
+            plugins: obeya::fixture::Plugins::None,
+            blueprint: obeya::fixture::Blueprint::Off,
+        },
+        0,
+    );
+    let fx = &FixtureIndustry(Arc::clone(&world));
+    let on = On {
+        session: "fixture",
+        factory: obeya::fixture::FACTORY,
+    };
+    let retry = Press::AsCame {
+        kind: PressKind::Retry,
+        act: AsCame::of(&json!({"kind": "retry"})),
+    };
+    let completed = Close {
+        reason: CloseReason::Completed,
+        of: None,
+        note: None,
+    };
+    let mut wrong = Vec::new();
+    like!(wrong, fx, on, "tickets.json", |i, o| i.tickets(o), plain);
+    like!(
+        wrong,
+        fx,
+        on,
+        "ticket.json",
+        |i, o| i.ticket(o, 431),
+        viewed
+    );
+    like!(
+        wrong,
+        fx,
+        on,
+        "releases.unplanned.json",
+        |i, o| i.releases(o),
+        boarded
+    );
+    like!(
+        wrong,
+        fx,
+        on,
+        "act.refused.json",
+        |i, o| i.press(o, 431, &retry),
+        plain
+    );
+    like!(
+        wrong,
+        fx,
+        on,
+        "act.refused.json",
+        |i, o| i.close(o, 455, &completed),
+        closed
     );
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
@@ -1222,6 +1477,25 @@ fn the_asks_words_are_decides() {
     for w in ["minor", "patch"] {
         assert_eq!(ReleaseKind::of(w).map(ReleaseKind::word), Some(w));
     }
+    // An answer's word, written back exactly as industry lists it (D26).
+    for w in ["option:1", "option:2", "option:12", "update", "end"] {
+        assert_eq!(Choice::of(w).map(Choice::word).as_deref(), Some(w));
+    }
+    for w in [
+        "option:0",
+        "option:01",
+        "option:",
+        "option:x",
+        "option:-1",
+        "Option:1",
+        "retry",
+        "retry-text",
+        "park",
+        "Update this issue",
+        "",
+    ] {
+        assert_eq!(Choice::of(w), None, "{w}");
+    }
     for w in ["", "live", "Next", "major", "close", "withdraw"] {
         assert!(Slot::of(w).is_none() && ReleaseKind::of(w).is_none(), "{w}");
         assert!(
@@ -1248,6 +1522,7 @@ fn a_refusal_as_the_fakes_play_it() {
     );
     let r = Refusal::new(Why::Failed, None);
     assert_eq!(r.to_string(), "answered 503");
+    assert_eq!(Refusal::new(Why::Late, None).to_string(), "answered 504");
     assert_eq!(
         r.sentence_or("That is not allowed."),
         "That is not allowed."
@@ -1436,6 +1711,52 @@ async fn each_named_method_reads_industrys_samples() {
         (r.why, r.said),
         (Why::Conflict, said_in("act.refused.json"))
     );
+    // An answer (D26): the view after it, its answer waiting by its word
+    // and read back as the question's label; in words too.
+    let ask = Press::Answer(AnswerAsk {
+        choice: Choice::Option(1),
+        by: "janit".to_owned(),
+    });
+    // An answer in words waits by no word of the question's, so it has no
+    // label (Obeya sends none yet).
+    for (name, label) in [
+        ("act.answer.recorded.json", Some("Adopt all")),
+        ("act.answer.words.json", None),
+    ] {
+        let a = playing(name).await.press(ON, 434, &ask).await.unwrap();
+        assert_eq!(a.doc.as_json(), &body(name), "{name}");
+        let w = a.read.waiting().unwrap();
+        assert_eq!(
+            (w.kind, w.label, w.stale),
+            ("answer", label, false),
+            "{name}"
+        );
+        assert_eq!(
+            a.read
+                .question
+                .as_ref()
+                .unwrap()
+                .choice_of(decide::END_SESSION),
+            Some(Choice::End)
+        );
+    }
+    for (name, why) in [
+        ("act.answer.not-allowed.json", Why::Conflict),
+        ("act.answer.not-yours.json", Why::Forbidden),
+        ("act.answer.nothing-waits.json", Why::Conflict),
+    ] {
+        let r = refusal(playing(name).await.press(ON, 434, &ask).await);
+        assert_eq!((r.why, r.said), (why, said_in(name)), "{name}");
+    }
+    // A stopped ticket's view reads; its stop's answers are not Obeya's yet.
+    let v = playing("ticket.stopped.json")
+        .await
+        .ticket(ON, 435)
+        .await
+        .unwrap()
+        .read()
+        .unwrap();
+    assert!(v.read.question.is_none());
     // A withdraw's answer is not the view a press answers: unreadable.
     let r = playing("withdraw.json")
         .await
@@ -1747,6 +2068,20 @@ async fn each_named_method_sends_todays_bytes() {
         true,
         Some(json!({"kind": "reply", "text": text})),
     ));
+    // Held for tehas#2782: press_sent sends the reply as it came, built as
+    // at the fork.
+    let reply = json!({"kind": "reply", "text": text});
+    let press = Press::AsCame {
+        kind: PressKind::Reply,
+        act: AsCame::of(&reply),
+    };
+    let _ = i.press(ON, 434, &press).await;
+    want.push((
+        "POST",
+        f("ticket/434/act"),
+        true,
+        Some(json!({"kind": "reply", "text": text})),
+    ));
     let page = json!({"kind": "hold", "reason": "Waits on the design.", "extra": [1, 2.5, null]});
     let press = Press::AsCame {
         kind: PressKind::Hold,
@@ -1762,8 +2097,28 @@ async fn each_named_method_sends_todays_bytes() {
     };
     let _ = i.press(ON, 431, &press).await;
     want.push(("POST", f("ticket/431/act"), true, Some(json!(offer))));
-    // decide::close_request, its checked request.
-    for (act, close) in [
+    // An answer to a question (D26), new with industry 2.0: the issue, the
+    // choice's word and who answers, as industry's contract writes it.
+    for (choice, word) in [
+        (Choice::Option(2), "option:2"),
+        (Choice::Update, "update"),
+        (Choice::End, "end"),
+    ] {
+        let ask = AnswerAsk {
+            choice,
+            by: "janit".to_owned(),
+        };
+        let _ = i.press(ON, 434, &Press::Answer(ask)).await;
+        want.push((
+            "POST",
+            f("ticket/434/act"),
+            true,
+            Some(json!({"issue": 434, "choice": word, "by": "janit"})),
+        ));
+    }
+    // decide::close_request, its checked request, and the bytes it sent
+    // at the fork.
+    for (act, close, today) in [
         (
             json!({"reason": "duplicate", "of": 431, "note": "  Same as #431. "}),
             Close {
@@ -1771,8 +2126,13 @@ async fn each_named_method_sends_todays_bytes() {
                 of: Some(431),
                 note: Some("Same as #431.".to_owned()),
             },
+            json!({"kind": "close", "reason": "duplicate", "of": 431, "note": "Same as #431."}),
         ),
-        (json!({"reason": "not_planned"}), not_planned()),
+        (
+            json!({"reason": "not_planned"}),
+            not_planned(),
+            json!({"kind": "close", "reason": "not_planned"}),
+        ),
         (
             json!({"reason": "completed", "note": "Done in #512."}),
             Close {
@@ -1780,10 +2140,11 @@ async fn each_named_method_sends_todays_bytes() {
                 of: None,
                 note: Some("Done in #512.".to_owned()),
             },
+            json!({"kind": "close", "reason": "completed", "note": "Done in #512."}),
         ),
     ] {
+        assert_eq!(decide::close_request(433, &act), Ok(close.clone()));
         let _ = i.close(ON, 433, &close).await;
-        let today = decide::close_request(433, &act).unwrap();
         want.push(("POST", f("ticket/433/act"), true, Some(today)));
     }
     // web/chat.rs, add_text and change_text.
@@ -2036,6 +2397,7 @@ fn statuses_read_by_name() {
         (413, Why::TooLarge),
         (500, Why::Failed),
         (502, Why::Failed),
+        (504, Why::Late),
         (600, Why::Failed),
         (999, Why::Failed),
         (302, Why::Other),
@@ -2074,6 +2436,7 @@ fn statuses_read_by_name() {
     // The sentence is kept, whatever the status.
     for name in [
         "act.refused.json",
+        "act.answer.nothing-waits.json",
         "apply.stale.json",
         "text.frozen.json",
         "error.not-on.json",
@@ -2165,12 +2528,12 @@ fn statuses_read_by_name() {
 
 /// The limits on what industry sends: an answer over 4 MiB, an event over
 /// 256 KiB, the plugin skills after 10 seconds. Each is industry out of
-/// reach, or the stream's end.
+/// reach (unheard, as the ask went out), or the stream's end.
 #[tokio::test]
 async fn industrys_limits_hold_at_the_named_methods() {
     let big = format!(r#"{{"login": "{}"}}"#, "a".repeat(4 << 20));
     let (i, _) = answering(200, big.as_bytes(), false).await;
-    assert_eq!(i.me("s").await, Err(Fail::Down(Down::Unreachable)));
+    assert_eq!(i.me("s").await, Err(Fail::Down(Down::Unheard)));
     // The stream stays open after the long event, so only the limit ends
     // it: without one, the second `recv` would wait.
     let start = format!(
@@ -2192,7 +2555,8 @@ async fn industrys_limits_hold_at_the_named_methods() {
 }
 
 /// An industry that takes the call and never answers is out of reach
-/// after 60 seconds, for a named method and for the stream.
+/// after 60 seconds, for a named method (unheard, as the ask went out) and
+/// for the stream.
 #[tokio::test(start_paused = true)]
 async fn an_industry_that_never_answers_is_out_of_reach_in_a_minute() {
     let limit = Duration::from_secs(60);
@@ -2200,7 +2564,7 @@ async fn an_industry_that_never_answers_is_out_of_reach_in_a_minute() {
     let i = HttpIndustry::new(&base, LANDING, Secret::new(KEY)).unwrap();
     let from = tokio::time::Instant::now();
     let me = tokio::time::timeout(limit + Duration::from_secs(1), i.me("s")).await;
-    assert_eq!(me, Ok(Err(Fail::Down(Down::Unreachable))));
+    assert_eq!(me, Ok(Err(Fail::Down(Down::Unheard))));
     assert!(from.elapsed() >= limit, "{:?}", from.elapsed());
     let from = tokio::time::Instant::now();
     let hints = tokio::time::timeout(limit + Duration::from_secs(1), i.hints(ON)).await;
@@ -2209,6 +2573,91 @@ async fn an_industry_that_never_answers_is_out_of_reach_in_a_minute() {
         "the stream is out of reach"
     );
     assert!(from.elapsed() >= limit, "{:?}", from.elapsed());
+}
+
+/// An answer the factory did not take in time, whose connection was lost
+/// after it went out, whose body was cut short, or that industry did not
+/// answer within Obeya's wait, may be recorded (D26): none reads as a
+/// refusal or as industry out of reach. Nothing listening is out of reach.
+#[tokio::test]
+async fn an_answer_that_may_be_recorded_says_so() {
+    let ask = Press::Answer(AnswerAsk {
+        choice: Choice::Update,
+        by: "janit".to_owned(),
+    });
+    let (i, heard) = answering(
+        504,
+        br#"{"error":"The factory did not answer in time."}"#,
+        false,
+    )
+    .await;
+    let r = refusal(i.press(ON, 434, &ask).await);
+    assert_eq!(r.why, Why::Late);
+    assert_eq!(r.to_string(), "answered 504");
+    assert_eq!(heard.lock().unwrap().len(), 1);
+    // A stand-in that reads the ask and closes the connection unanswered.
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        while let Ok((mut stream, _)) = listener.accept().await {
+            use tokio::io::AsyncReadExt as _;
+            let mut buf = [0u8; 4096];
+            let _ = stream.read(&mut buf).await;
+            drop(stream);
+        }
+    });
+    let i = HttpIndustry::new(&format!("http://{addr}"), LANDING, Secret::new(KEY)).unwrap();
+    assert_eq!(
+        i.press(ON, 434, &ask).await.map(drop),
+        Err(Fail::Down(Down::Unheard))
+    );
+    // A stand-in that answers a status and cuts the body short.
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        while let Ok((mut stream, _)) = listener.accept().await {
+            use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+            let mut buf = [0u8; 4096];
+            let _ = stream.read(&mut buf).await;
+            let _ = stream
+                .write_all(b"HTTP/1.1 200 OK\r\ncontent-length: 100\r\n\r\n{\"n\"")
+                .await;
+            drop(stream);
+        }
+    });
+    let i = HttpIndustry::new(&format!("http://{addr}"), LANDING, Secret::new(KEY)).unwrap();
+    assert_eq!(
+        i.press(ON, 434, &ask).await.map(drop),
+        Err(Fail::Down(Down::Unheard))
+    );
+    // A stand-in that reads the ask and never answers, past Obeya's wait.
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        let mut held = Vec::new();
+        while let Ok((mut stream, _)) = listener.accept().await {
+            use tokio::io::AsyncReadExt as _;
+            let mut buf = [0u8; 4096];
+            let _ = stream.read(&mut buf).await;
+            held.push(stream);
+        }
+    });
+    let i = HttpIndustry::new(&format!("http://{addr}"), LANDING, Secret::new(KEY))
+        .unwrap()
+        .waiting_at_most(std::time::Duration::from_millis(300));
+    assert_eq!(
+        i.press(ON, 434, &ask).await.map(drop),
+        Err(Fail::Down(Down::Unheard))
+    );
+    // Nothing listens on a port just let go: the ask never went out.
+    let gone = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = gone.local_addr().unwrap();
+    drop(gone);
+    let i = HttpIndustry::new(&format!("http://{addr}"), LANDING, Secret::new(KEY)).unwrap();
+    assert_eq!(
+        i.press(ON, 434, &ask).await.map(drop),
+        Err(Fail::Down(Down::Unreachable))
+    );
 }
 
 /// An industry that answers after `wait`, with the plugin skills.

@@ -6,8 +6,7 @@
 //!
 //! The request is written from Obeya's own types (`crate::model`) by
 //! private wire structs, whose field order is the wire's (serde_json keeps
-//! it). Until the fakes read those types themselves, `v1` turns them into
-//! the same JSON through the same structs.
+//! it).
 
 use std::time::Duration;
 
@@ -369,27 +368,6 @@ impl Serialize for Schema<'_> {
     }
 }
 
-/// The port's types as the wire's JSON, written through the wire structs
-/// above, for the tests' script, which still reads a turn's messages by
-/// their wire fields (O5.8 moves it to the port), and the tests that hold
-/// the old trait's bytes. They go with the last caller (O5.9).
-pub mod v1 {
-    use serde_json::{Value, json};
-
-    use super::{Wire, WireTool};
-    use crate::model::{Message, ToolSpec};
-
-    /// `messages` as the wire writes them, one JSON object each.
-    pub fn messages(messages: &[Message]) -> Vec<Value> {
-        messages.iter().map(|m| json!(Wire::of(m))).collect()
-    }
-
-    /// `tools` as the wire writes them, one JSON object each.
-    pub fn tools(tools: &[ToolSpec]) -> Vec<Value> {
-        tools.iter().map(|t| json!(WireTool::of(t))).collect()
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use serde_json::json;
@@ -397,11 +375,11 @@ mod tests {
     use super::*;
     use crate::model::Shown;
 
-    /// `m` as the new types write it, against the bytes turn.rs wrote
-    /// with `json!` for the same message before O5.5, as the samples in
+    /// `m` as the wire writes it, against the bytes turn.rs wrote with
+    /// `json!` for the same message before O5.5, as the samples in
     /// `tests/gateway-samples/` also hold them.
     fn same(m: Message, today: &str) {
-        let got = json!(v1::messages(std::slice::from_ref(&m))[0]).to_string();
+        let got = json!(Wire::of(&m)).to_string();
         assert_eq!(got, today, "{m:?}");
     }
 
@@ -585,10 +563,12 @@ mod tests {
         );
     }
 
-    /// The body the old `ask` wrote for `messages` and `tools` given
-    /// through the converters, before the trait took the port's types.
+    /// The body the old `ask` wrote for `messages` and `tools`, each
+    /// written alone by the wire structs, before the trait took the port's
+    /// types: `json!` around the parts, as the old trait built it.
     fn today(model: &str, messages: &[Message], tools: &[ToolSpec]) -> String {
-        let (messages, tools) = (v1::messages(messages), v1::tools(tools));
+        let messages: Vec<Value> = messages.iter().map(|m| json!(Wire::of(m))).collect();
+        let tools: Vec<Value> = tools.iter().map(|t| json!(WireTool::of(t))).collect();
         let mut body = json!({
             "model": model,
             "stream": false,

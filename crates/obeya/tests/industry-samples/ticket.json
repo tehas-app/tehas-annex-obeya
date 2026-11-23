@@ -15,6 +15,10 @@
     "lock": null,
     "waits": null,
     "question": null,
+    "stop": {
+      "answers": [],
+      "why": "The question is answered already."
+    },
     "actions": [
       {
         "kind": "start",
@@ -89,11 +93,11 @@
     "progress": {
       "stages": [
         {
-          "key": "proto",
-          "name": "Prototype",
-          "mark": "skip",
+          "key": "idea",
+          "name": "Idea",
+          "mark": "done",
           "fact": {
-            "text": "none"
+            "text": ""
           }
         },
         {

@@ -57,6 +57,7 @@ fn table(caller: Caller, status: u16, bytes: &[u8]) -> Result<Verbatim, Fail> {
         404 => Why::Missing,
         409 => Why::Conflict,
         413 => Why::TooLarge,
+        504 => Why::Late,
         s if s >= 500 => Why::Failed,
         _ => Why::Other,
     };

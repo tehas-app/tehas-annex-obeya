@@ -5,7 +5,10 @@ use std::time::Duration;
 
 use http_body_util::BodyExt as _;
 use hyper::Method;
+use obeya::answers::{self as a, Answered, View};
+use obeya::asks::{self as k, Press};
 use obeya::fixture::{self, FixtureIndustry, FixtureModel, World as Sample};
+use obeya::industry::{self, Down, Fail, Industry, On, Refusal, Why};
 use obeya::memory::LocalMemory;
 use obeya::store::Stores;
 use obeya::web::App;
@@ -20,15 +23,20 @@ struct Fx {
 
 impl Fx {
     fn new() -> Fx {
+        let world = Arc::new(Sample::new());
+        Fx::with(Arc::new(FixtureIndustry(Arc::clone(&world))), world)
+    }
+
+    /// The fixture world with `industry` in place of its own.
+    fn with(industry: Arc<dyn Industry>, world: Arc<Sample>) -> Fx {
         let dir = TestDir::new();
         let stores = Arc::new(Stores::open(dir.path()).unwrap());
-        let world = Arc::new(Sample::new());
         let mut s = site();
         s.factories = [(fixture::FACTORY.to_owned(), None)].into_iter().collect();
         let app = Arc::new(
             App::new(
                 s,
-                Arc::new(FixtureIndustry(Arc::clone(&world))),
+                industry,
                 Arc::new(FixtureModel(Arc::clone(&world))),
                 Arc::new(LocalMemory::new(Arc::clone(&stores))),
                 stores,
@@ -823,28 +831,22 @@ async fn a_release_is_prepared_then_released_in_two_presses() {
 }
 
 #[tokio::test]
-async fn an_industry_before_the_release_presses_sends_none() {
+async fn a_board_answer_without_the_release_presses_reads_as_unreadable() {
     let fx = Fx::new();
     let (status, _) = fx
         .call(
             Method::POST,
             "/fixture/reset",
-            Some(json!({"presses": "none"})),
+            Some(json!({"presses": "unread"})),
         )
         .await;
     assert_eq!(status, 200);
     let (status, b) = fx.call(Method::GET, &format!("{F}/releases"), None).await;
     assert_eq!(status, 200);
-    assert!(b.get("release").is_none(), "{b}");
+    // Obeya passes them on as null, so the page shows them off and
+    // unreadable (D24).
+    assert!(b.get("release").is_some_and(Value::is_null), "{b}");
     assert!(b["slots"].is_array());
-    let (status, _) = fx
-        .call(
-            Method::POST,
-            &format!("{F}/releases/prepare"),
-            Some(json!({"kind": "patch"})),
-        )
-        .await;
-    assert_eq!(status, 404);
 }
 
 #[tokio::test]
@@ -966,19 +968,62 @@ async fn a_ticket_is_closed_by_industrys_rules_and_leaves_the_open_list() {
         log[log.len() - 2]["text"],
         "alice closed this as completed."
     );
-    // An industry before closing lists none and refuses it.
+}
+
+/// A factory kept by labels alone (D25), as industry shows one: its tickets
+/// unmanaged, no press and no question in a ticket's view, every press
+/// refused with industry's sentence (said without the tracker's name), an
+/// answer refused by Obeya as there is no question, and no releases planned.
+#[tokio::test]
+async fn a_factory_kept_by_labels_alone_lists_no_press_and_refuses_each() {
+    let fx = Fx::new();
     let (status, _) = fx
         .call(
             Method::POST,
             "/fixture/reset",
-            Some(json!({"close": "none"})),
+            Some(json!({"kept": "labels"})),
         )
         .await;
     assert_eq!(status, 200);
-    let (_, v) = fx.call(Method::GET, &format!("{F}/t/455/view"), None).await;
-    assert!(close_of(&v).is_none(), "{v}");
-    let (status, _) = close(455, json!({"kind": "close", "reason": "completed"})).await;
-    assert_eq!(status, 409);
+    for n in [455, 431, 418, 415] {
+        let (_, v) = fx.call(Method::GET, &format!("{F}/t/{n}/view"), None).await;
+        assert_eq!(v["managed"], false, "{n}: {v}");
+        assert_eq!(v["actions"], json!([]), "{n}: {v}");
+        assert!(v["question"].is_null(), "{n}: {v}");
+    }
+    for (n, body) in [
+        (455, json!({"kind": "close", "reason": "completed"})),
+        (455, json!({"kind": "hold", "reason": "Waits for design"})),
+        (455, json!({"kind": "top"})),
+        (431, json!({"kind": "retry"})),
+    ] {
+        let (status, r) = fx
+            .call(Method::POST, &format!("{F}/t/{n}/act"), Some(body.clone()))
+            .await;
+        assert_eq!(status, 409, "{body}: {r}");
+        assert_eq!(
+            r["error"], "This factory's tickets are kept in the tracker alone. Change it there.",
+            "{body}"
+        );
+    }
+    // The ticket asks no question, so an answer is refused in Obeya's words
+    // before industry is asked (D26).
+    let body = json!({"kind": "answer", "choice": "Per account"});
+    let (status, r) = fx
+        .call(Method::POST, &format!("{F}/t/418/act"), Some(body.clone()))
+        .await;
+    assert_eq!(status, 409, "{body}: {r}");
+    assert_eq!(
+        r["error"], "That answer is not one the question offers now.",
+        "{body}"
+    );
+    let (_, t) = fx.call(Method::GET, &format!("{F}/tickets"), None).await;
+    let tickets = t["tickets"].as_array().unwrap();
+    assert!(!tickets.is_empty());
+    assert!(tickets.iter().all(|t| t["release"].is_null()), "{t}");
+    let (status, board) = fx.call(Method::GET, &format!("{F}/releases"), None).await;
+    assert_eq!(status, 404, "{board}");
+    assert_eq!(board["error"], "This factory plans no releases.");
 }
 
 /// The lines of a new chat whose first words are `text`, in a world reset
@@ -1058,9 +1103,29 @@ async fn press(fx: &Fx, act: Value) -> (u16, Value) {
     .await
 }
 
+/// The notes in the person's chat about ticket `n`.
+async fn notes(fx: &Fx, n: u64) -> Vec<String> {
+    let (_, t) = fx.call(Method::GET, &format!("{F}/t/{n}"), None).await;
+    let cid = t["chat"]["cid"].as_str().unwrap().to_owned();
+    let (_, c) = fx
+        .call(Method::GET, &format!("{F}/chats/{cid}"), None)
+        .await;
+    c["lines"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|l| l["who"] == "note")
+        .map(|l| l["text"].as_str().unwrap().to_owned())
+        .collect()
+}
+
 #[tokio::test]
-async fn the_blueprint_sample_ticks_an_answer_and_posts_nothing() {
-    let fx = Fx::new();
+async fn the_blueprint_sample_takes_an_answer_by_its_word_and_posts_nothing() {
+    let world = Arc::new(Sample::new());
+    let fx = Fx::with(
+        Arc::new(FixtureIndustry(Arc::clone(&world))),
+        Arc::clone(&world),
+    );
     fx.call(
         Method::POST,
         "/fixture/reset",
@@ -1069,10 +1134,11 @@ async fn the_blueprint_sample_ticks_an_answer_and_posts_nothing() {
     .await;
     let v = blueprinted(&fx).await;
     assert_eq!(v["state"]["kind"], "question");
-    assert_eq!(
-        v["question"]["choices"],
-        json!([obeya::decide::UPDATE_ISSUE, obeya::decide::END_SESSION])
-    );
+    let both = json!([
+        {"label": obeya::decide::UPDATE_ISSUE, "choice": "update"},
+        {"label": obeya::decide::END_SESSION, "choice": "end"}
+    ]);
+    assert_eq!(v["question"]["answers"], both);
     assert!(
         v["actions"]
             .as_array()
@@ -1081,35 +1147,266 @@ async fn the_blueprint_sample_ticks_an_answer_and_posts_nothing() {
             .any(|a| a["kind"] == "reply" && a["enabled"] == true)
     );
     assert_eq!(v["logbook"].as_array().unwrap().len(), 2);
-    assert_eq!(v["logbook"][1]["text"], fixture::bp_question(None));
+    assert_eq!(v["logbook"][1]["text"], fixture::bp_question());
+    assert!(!fixture::bp_question().contains("[ ]"));
     assert!(v["pending"].is_null());
+    assert!(notes(&fx, fixture::BLUEPRINTED).await.is_empty());
+    // The page sends the label; industry is sent its word.
     let end = json!({"kind": "answer", "choice": obeya::decide::END_SESSION});
     let (status, got) = press(&fx, end.clone()).await;
     assert_eq!(status, 200, "{got}");
     let v = &got["view"];
-    // Ticked, with no comment: the question's boxes are gone, and it waits.
-    assert_eq!(v["question"]["choices"], json!([]));
+    // No comment, and every answer still offered: the one sent waits.
+    assert_eq!(v["question"]["answers"], both);
     assert_eq!(v["logbook"].as_array().unwrap().len(), 2);
-    assert_eq!(
-        v["logbook"][1]["text"],
-        fixture::bp_question(Some(obeya::decide::END_SESSION))
-    );
+    assert_eq!(v["logbook"][1]["text"], fixture::bp_question());
     assert_eq!(v["pending"]["kind"], "answer");
-    assert_eq!(v["pending"]["choice"], obeya::decide::END_SESSION);
+    assert_eq!(v["pending"]["choice"], "end");
     assert_eq!(v["pending"]["stale"], false);
     assert_eq!(v["state"]["kind"], "question");
+    assert_eq!(
+        notes(&fx, fixture::BLUEPRINTED).await,
+        [
+            format!(
+                "@{} answered End this planning session on #{}",
+                fixture::LOGIN,
+                fixture::BLUEPRINTED
+            ),
+            "The answer \u{201c}End this planning session\u{201d} is sent. The factory acts on it at its next look."
+                .to_owned()
+        ]
+    );
     // The same press again is refused in industry's words.
     let (status, again) = press(&fx, end).await;
     assert_eq!(status, 409);
     assert_eq!(again["error"], obeya::decide::SENT_ALREADY);
-    // The other box, once one is ticked, is answered already.
+    // The other answer is sent, and replaces the one that waits.
     let (status, other) = press(
         &fx,
         json!({"kind": "answer", "choice": obeya::decide::UPDATE_ISSUE}),
     )
     .await;
-    assert_eq!(status, 409);
-    assert_eq!(other["error"], "The question is answered already.");
+    assert_eq!(status, 200, "{other}");
+    assert_eq!(other["view"]["pending"]["choice"], "update");
+    // A label the question does not offer is refused before anything goes.
+    for bad in [
+        json!({"kind": "answer", "choice": "Adopt all"}),
+        json!({"kind": "answer", "choice": "update"}),
+        json!({"kind": "answer"}),
+    ] {
+        let (status, no) = press(&fx, bad).await;
+        assert_eq!(status, 409, "{no}");
+        assert_eq!(
+            no["error"],
+            "That answer is not one the question offers now."
+        );
+    }
+    // The flow has the two answers by their words, and nothing written.
+    let on = On {
+        session: "fixture",
+        factory: fixture::FACTORY,
+    };
+    let flow = FixtureIndustry(world)
+        .flow(on, fixture::BLUEPRINTED)
+        .await
+        .unwrap();
+    let presses: Vec<(&Value, &Value)> = flow
+        .events
+        .iter()
+        .filter(|e| e.kind == "press" && e.rest["refused"].is_null())
+        .map(|e| (&e.rest["words"], &e.rest["wrote"]))
+        .collect();
+    let (end, update) = (
+        json!("alice answered: end"),
+        json!("alice answered: update"),
+    );
+    assert_eq!(presses, [(&end, &Value::Null), (&update, &Value::Null)]);
+    assert!(flow.events.iter().all(|e| e.kind != "edit"));
+}
+
+/// The fixture's industry, where an answer press comes to `outcome`. Every
+/// other ask goes to the fixture, which answers the port's methods alone.
+struct Answering(FixtureIndustry, fn() -> Fail);
+
+type Asked<'a, T> = obeya::Fut<'a, Result<T, Fail>>;
+
+impl Industry for Answering {
+    fn call<'a>(
+        &'a self,
+        method: Method,
+        path: &'a str,
+        session: Option<&'a str>,
+        body: Option<Value>,
+    ) -> obeya::Fut<'a, Result<industry::Answer, Down>> {
+        self.0.call(method, path, session, body)
+    }
+
+    fn events<'a>(
+        &'a self,
+        session: &'a str,
+        factory: &'a str,
+    ) -> obeya::Fut<'a, Result<tokio::sync::mpsc::Receiver<industry::Hint>, Down>> {
+        self.0.events(session, factory)
+    }
+
+    fn take<'a>(&'a self, code: &'a str, verifier: &'a str) -> Asked<'a, a::Taken> {
+        self.0.take(code, verifier)
+    }
+
+    fn me<'a>(&'a self, session: &'a str) -> Asked<'a, a::Me> {
+        self.0.me(session)
+    }
+
+    fn sign_out<'a>(&'a self, session: &'a str) -> Asked<'a, a::SignedOut> {
+        self.0.sign_out(session)
+    }
+
+    fn access<'a>(&'a self, on: On<'a>) -> Asked<'a, a::Access> {
+        self.0.access(on)
+    }
+
+    fn tickets<'a>(&'a self, on: On<'a>) -> Asked<'a, a::Tickets> {
+        self.0.tickets(on)
+    }
+
+    fn releases<'a>(&'a self, on: On<'a>) -> Asked<'a, a::Board> {
+        self.0.releases(on)
+    }
+
+    fn ticket<'a>(&'a self, on: On<'a>, n: u64) -> Asked<'a, a::Ticket> {
+        self.0.ticket(on, n)
+    }
+
+    fn console<'a>(&'a self, on: On<'a>, n: u64, offset: Option<u64>) -> Asked<'a, a::Console> {
+        self.0.console(on, n, offset)
+    }
+
+    fn flow<'a>(&'a self, on: On<'a>, n: u64) -> Asked<'a, a::Flow> {
+        self.0.flow(on, n)
+    }
+
+    fn may_report<'a>(&'a self, on: On<'a>) -> Asked<'a, a::ReportCan> {
+        self.0.may_report(on)
+    }
+
+    fn skills<'a>(&'a self, on: On<'a>) -> Asked<'a, Option<a::Skills>> {
+        self.0.skills(on)
+    }
+
+    fn hints<'a>(
+        &'a self,
+        on: On<'a>,
+    ) -> obeya::Fut<'a, Result<tokio::sync::mpsc::Receiver<a::HintKind>, Down>> {
+        self.0.hints(on)
+    }
+
+    fn plan<'a>(&'a self, on: On<'a>) -> Asked<'a, Answered<a::Planned>> {
+        self.0.plan(on)
+    }
+
+    fn apply<'a>(&'a self, on: On<'a>, ask: &'a k::ApplyAsk) -> Asked<'a, Answered<a::Applied>> {
+        self.0.apply(on, ask)
+    }
+
+    fn move_unit<'a>(&'a self, on: On<'a>, ask: &'a k::MoveAsk) -> Asked<'a, Answered<a::Placed>> {
+        self.0.move_unit(on, ask)
+    }
+
+    fn prepare<'a>(
+        &'a self,
+        on: On<'a>,
+        kind: k::ReleaseKind,
+    ) -> Asked<'a, Answered<a::ReleasePressed>> {
+        self.0.prepare(on, kind)
+    }
+
+    fn release<'a>(
+        &'a self,
+        on: On<'a>,
+        kind: k::ReleaseKind,
+    ) -> Asked<'a, Answered<a::ReleasePressed>> {
+        self.0.release(on, kind)
+    }
+
+    fn press<'a>(&'a self, on: On<'a>, n: u64, press: &'a Press) -> Asked<'a, Answered<View>> {
+        if matches!(press, Press::Answer(_)) {
+            let f = self.1;
+            Box::pin(async move { Err(f()) })
+        } else {
+            self.0.press(on, n, press)
+        }
+    }
+
+    fn close<'a>(&'a self, on: On<'a>, n: u64, close: &'a k::Close) -> Asked<'a, a::Closed> {
+        self.0.close(on, n, close)
+    }
+
+    fn add_point<'a>(&'a self, on: On<'a>, n: u64, point: &'a str) -> Asked<'a, a::TextAdded> {
+        self.0.add_point(on, n, point)
+    }
+
+    fn change<'a>(&'a self, on: On<'a>, n: u64, ask: &'a k::ChangeAsk) -> Asked<'a, a::Changed> {
+        self.0.change(on, n, ask)
+    }
+
+    fn comment<'a>(&'a self, on: On<'a>, n: u64, ask: &'a k::CommentAsk) -> Asked<'a, a::Comment> {
+        self.0.comment(on, n, ask)
+    }
+
+    fn file<'a>(&'a self, on: On<'a>, ask: &'a k::FileAsk) -> Asked<'a, a::Filed> {
+        self.0.file(on, ask)
+    }
+
+    fn report<'a>(&'a self, on: On<'a>, ask: &'a k::ReportAsk) -> Asked<'a, a::Reported> {
+        self.0.report(on, ask)
+    }
+}
+
+#[tokio::test]
+async fn an_answer_the_factory_may_have_taken_says_so_and_notes_nothing() {
+    let may = "The factory did not say in time whether it has the answer. The ticket shows it on its next look.";
+    type Outcome = fn() -> Fail;
+    let outcomes: [(Outcome, u16, &str); 4] = [
+        (|| Fail::Refused(Refusal::new(Why::Late, None)), 504, may),
+        (|| Fail::Down(Down::Unheard), 504, may),
+        (
+            || Fail::Refused(Refusal::new(Why::Invalid, Some("the body is not a press"))),
+            409,
+            "That answer could not be sent.",
+        ),
+        (
+            || {
+                Fail::Refused(Refusal::new(
+                    Why::Conflict,
+                    Some(obeya::decide::SENT_ALREADY),
+                ))
+            },
+            409,
+            obeya::decide::SENT_ALREADY,
+        ),
+    ];
+    for (outcome, status, said) in outcomes {
+        let world = Arc::new(Sample::new());
+        let fx = Fx::with(
+            Arc::new(Answering(FixtureIndustry(Arc::clone(&world)), outcome)),
+            world,
+        );
+        fx.call(
+            Method::POST,
+            "/fixture/reset",
+            Some(json!({"blueprint": "on"})),
+        )
+        .await;
+        let (got, body) = press(
+            &fx,
+            json!({"kind": "answer", "choice": obeya::decide::UPDATE_ISSUE}),
+        )
+        .await;
+        assert_eq!((got, body["error"].as_str()), (status, Some(said)));
+        // No note that it was answered, and no line that it waits.
+        assert!(notes(&fx, fixture::BLUEPRINTED).await.is_empty(), "{said}");
+        assert!(!said.contains("again"));
+    }
 }
 
 #[tokio::test]
