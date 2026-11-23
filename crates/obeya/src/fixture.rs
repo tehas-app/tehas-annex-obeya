@@ -20,7 +20,8 @@ use crate::answers::{
     Tickets, View,
 };
 use crate::asks::{
-    ApplyAsk, ChangeAsk, Close, CommentAsk, FileAsk, MoveAsk, Place, Press, ReleaseKind, ReportAsk,
+    ApplyAsk, ChangeAsk, Close, CloseReason, CommentAsk, FileAsk, MoveAsk, Place, Press,
+    ReleaseKind, ReportAsk,
 };
 use crate::decide;
 use crate::industry::read::{self, NO_RELEASES};
@@ -1240,7 +1241,7 @@ impl State {
             let why = self.close_refused(n);
             actions.push(
                 json!({"kind": "close", "text": "Close", "enabled": why.is_none(), "why": why,
-                                "reasons": decide::CLOSE_REASONS}),
+                                "reasons": CloseReason::WORDS}),
             );
         }
         // A factory kept by labels alone lists no press and asks nothing
@@ -1687,7 +1688,7 @@ impl World {
     fn closing(&self, n: u64, state: &str, body: &Value) -> Said {
         let Some(reason) = body["reason"]
             .as_str()
-            .and_then(|r| decide::CLOSE_REASONS.into_iter().find(|k| *k == r))
+            .and_then(|r| CloseReason::WORDS.into_iter().find(|k| *k == r))
         else {
             return reply(400, json!({"error": "Choose how it is closed."}));
         };

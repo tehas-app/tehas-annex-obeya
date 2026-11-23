@@ -1,6 +1,6 @@
 //! The tests of decide's closing: closing a ticket (D15).
 
-use obeya::asks::{Close, CloseReason};
+use obeya::asks::{Close, CloseReason, PressKind};
 use obeya::decide;
 use serde_json::{Value, json};
 
@@ -93,5 +93,5 @@ fn a_close_is_held_to_industrys_shape_before_it_goes_out() {
         "#433 is closed as not planned."
     );
     // The helper never offers a close: it is not among its presses.
-    assert!(!decide::PRESS_KINDS.contains(&"close"));
+    assert!(PressKind::of("close").is_none());
 }

@@ -173,7 +173,7 @@ fn every_answer_reads_as_its_type() {
         assert!(decide::state::stage(&v.state.kind).is_some(), "{name}");
         for a in &v.actions {
             assert!(
-                decide::PRESS_KINDS.contains(&a.kind.as_str()) || a.kind == "close",
+                PressKind::of(&a.kind).is_some() || a.kind == "close",
                 "{name}: a press Obeya knows: {}",
                 a.kind
             );
@@ -228,7 +228,7 @@ fn every_answer_reads_as_its_type() {
         let last = b["actions"].as_array().unwrap().last().unwrap().clone();
         assert_eq!(last["kind"], "close", "{name}");
         assert_eq!(last["text"], "Close", "{name}");
-        assert_eq!(last["reasons"], json!(decide::CLOSE_REASONS), "{name}");
+        assert_eq!(last["reasons"], json!(CloseReason::WORDS), "{name}");
     }
     let v: answers::View = answers::read(&body("ticket.json")).unwrap();
     let ask = v.millwright.ask.expect("an open ask");
@@ -1677,15 +1677,12 @@ fn not_planned() -> Close {
 
 #[test]
 fn the_asks_words_are_decides() {
-    assert_eq!(PressKind::ALL.map(PressKind::word), decide::PRESS_KINDS);
-    for w in decide::PRESS_KINDS {
+    assert_eq!(PressKind::ALL.map(PressKind::word), PressKind::WORDS);
+    for w in PressKind::WORDS {
         assert_eq!(PressKind::of(w).map(PressKind::word), Some(w));
     }
-    assert_eq!(
-        CloseReason::ALL.map(CloseReason::word),
-        decide::CLOSE_REASONS
-    );
-    for w in decide::CLOSE_REASONS {
+    assert_eq!(CloseReason::ALL.map(CloseReason::word), CloseReason::WORDS);
+    for w in CloseReason::WORDS {
         assert_eq!(CloseReason::of(w).map(CloseReason::word), Some(w));
     }
     for w in ["current", "next", "backlog"] {

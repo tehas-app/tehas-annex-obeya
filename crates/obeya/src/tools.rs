@@ -11,6 +11,7 @@ use std::collections::BTreeSet;
 use serde::Serialize;
 use serde_json::{Value, json};
 
+use crate::asks::PressKind;
 use crate::decide::state::Stage;
 use crate::decide::{self, tickets::Ticket};
 use crate::industry::{Fail, On};
@@ -183,7 +184,7 @@ fn spec(tool: Tool) -> ToolSpec {
             "Offer the person a press on a ticket as a button. Nothing happens unless they press it.",
             vec![
                 ("number", Param::Number),
-                ("kind", Param::one_of(&decide::PRESS_KINDS)),
+                ("kind", Param::one_of(&PressKind::WORDS)),
                 (
                     "reason",
                     Param::about(
@@ -660,7 +661,7 @@ async fn propose_press(ctx: &Ctx<'_>, left: &mut Left, args: &Args) -> Value {
         return refused("give a ticket number");
     };
     let kind = args.text("kind").unwrap_or("");
-    if !decide::PRESS_KINDS.contains(&kind) {
+    if PressKind::of(kind).is_none() {
         return refused("that is not a press");
     }
     let Some(t) = ctx.app.ticket(ctx.factory, n) else {

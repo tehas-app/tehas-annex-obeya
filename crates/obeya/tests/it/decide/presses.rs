@@ -1,6 +1,7 @@
 //! The tests of decide's presses: presses on a ticket: their words and
 //! labels, a press that waits (D16), the helper's names for them.
 
+use obeya::asks::PressKind;
 use obeya::decide;
 
 #[test]
@@ -137,5 +138,5 @@ fn the_rules_of_a_press_that_waits_and_of_a_reply() {
     );
     assert_eq!(decide::press_label("reply", None), "Reply to the planner");
     assert_eq!(decide::press_words("reply"), "reply to the planner");
-    assert!(decide::PRESS_KINDS.contains(&"reply"));
+    assert!(PressKind::of("reply").is_some());
 }

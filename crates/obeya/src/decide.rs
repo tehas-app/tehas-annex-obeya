@@ -422,16 +422,8 @@ pub fn press_label(kind: &str, said: Option<&str>) -> String {
     }
 }
 
-pub const PRESS_KINDS: [&str; 9] = [
-    "start", "hold", "release", "top", "retry", "plan", "refine", "answer", "reply",
-];
-
 // ---------------------------------------------------------------- closing
 
-/// The ways a person closes a ticket (D15), as the tracker names them.
-/// Closing is not among [`PRESS_KINDS`]: the helper never offers it, and
-/// only the page's own dialog sends it, after asking first.
-pub const CLOSE_REASONS: [&str; 3] = ["completed", "not_planned", "duplicate"];
 /// The most characters a closing's note has, as industry takes it.
 pub const CLOSE_NOTE_CHARS: usize = 2000;
 
@@ -474,7 +466,7 @@ pub fn close_request(n: u64, act: &Value) -> Result<Close, String> {
 }
 
 /// How a closing reads after "closed as": "done", "not planned", "a
-/// duplicate of #m". `reason` is one of [`CLOSE_REASONS`].
+/// duplicate of #m". `reason` is one of [`CloseReason::WORDS`].
 pub fn close_words(reason: &str, of: Option<u64>) -> String {
     match (reason, of) {
         ("duplicate", Some(m)) => format!("a duplicate of #{m}"),
@@ -503,8 +495,6 @@ pub const UPDATE_ISSUE: &str = "Update this issue";
 /// The last answer of a blueprint's question, as the sample labels it: it
 /// ends the session, with no turn.
 pub const END_SESSION: &str = "End this planning session";
-/// What a press the factory has not acted on yet reads on its own button.
-pub const SENT_WAITING: &str = "Sent, waiting for the factory";
 /// Industry's refusal of the same press again while it waits.
 pub const SENT_ALREADY: &str = "That is sent already. The factory acts on it at its next look.";
 /// What the helper says when the person's own press started the turn of
