@@ -26,7 +26,7 @@ assumptions, listed under "Assumed, for the owner to confirm" at the end.
   epic picked it is the assistant.
 - The beesknees26 tokens, light only. No dark mode toggle on this page.
 - Tone: friendly as a good customer service agent is: calm, set on
-  solving the matter, and highly competent (the owner, 2026-11-22; D24).
+  solving the matter, and highly competent (the owner, 2026-11-22; DH1).
   Short and plain. It does not joke, and it passes over rough language
   without remark. No exclamation marks, no "glad to help", no apologies
   or praise. No code names, routes or timings in what it says.
@@ -1518,7 +1518,7 @@ recommendation for each.
   new build); whether a kept request should go to the ticket as a comment
   (recommended: no, it stays in the person's own chat, as a comment would
   answer an open question of the millwright's).
-- D24. Three kinds of button in the chat, and the helper's voice. From
+- DH1 (numbered when it is ported, after the trio). Three kinds of button in the chat, and the helper's voice. From
   the helper's specification (`docs/specs/2026-11-22-helper-assistant.md`,
   sections 1 and 3), the owner's words of 2026-11-22. For Obeya 1.1.
   - The voice: "friendly as in a good customer service agent that is not

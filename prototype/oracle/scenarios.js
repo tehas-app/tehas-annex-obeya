@@ -382,7 +382,7 @@ scenario("Change it on the change card, and a later proposal replaces it", async
   check("only the new one can be pressed", p.all(".obeya-choice").filter((b) => b.textContent === "Change the ticket" && !b.disabled).length === 1);
 });
 
-// Buttons belong to the latest answer that has one (D24): the change was
+// Buttons belong to the latest answer that has one (DH1): the change was
 // proposed on a text that a later press changed, and it can no longer be
 // pressed. The server still refuses a press on text that changed since.
 scenario("a change proposed before a newer offer can no longer be pressed", async (p, check) => {
@@ -2327,7 +2327,7 @@ designed("rooms run with no one in them", async (p, check) => {
   check("it says what moved", !!await p.find(".obeya-voice .obeya-md", "#427 moved from"));
 });
 
-// ---- The three kinds of button (D24) ----
+// ---- The three kinds of button (DH1) ----
 
 designed("an act is filled, a reply is a quiet chip, and the way out sends nothing", async (p, check) => {
   await p.press(".obeya-start", "Start a new ticket");

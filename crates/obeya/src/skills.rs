@@ -1,4 +1,4 @@
-//! The helper's skills, and the buttons a state allows (D24, spec
+//! The helper's skills, and the buttons a state allows (DH1, spec
 //! `docs/specs/2026-11-22-helper-assistant.md`, sections 3 and 4). Pure
 //! (AGENTS rule 5): no network, clock or files. The skills' files are
 //! compiled in, and the caller reads the ticket and hands over its facts.

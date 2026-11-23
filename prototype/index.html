@@ -292,7 +292,7 @@ body.obeya-resizing { cursor: col-resize; user-select: none; }
 .obeya-choices { display: flex; flex-wrap: wrap; gap: 10px; padding-left: 46px; }
 .obeya-choice { font-size: 14px; font-weight: 500; padding: 9px 16px; border: var(--frame); border-radius: 99px; background: var(--surface); cursor: pointer; box-shadow: var(--shadow-card); }
 .obeya-choice:hover { border-color: var(--good); color: var(--text-cool); background: var(--accent-soft); }
-/* Three kinds (D24): an act is filled, a reply is a quiet chip, an open is a link. */
+/* Three kinds (DH1): an act is filled, a reply is a quiet chip, an open is a link. */
 .obeya-choice.obeya-press { border-color: var(--good); background: var(--good); color: var(--text-on-good); font-weight: 600; }
 .obeya-choice.obeya-press:hover { background: var(--good); color: var(--text-on-good); filter: brightness(1.08); }
 .obeya-choice.obeya-quiet, .obeya-choice.obeya-open { border-color: transparent; background: none; box-shadow: none; padding-left: 8px; padding-right: 8px; }
@@ -1851,9 +1851,9 @@ function me(text, c = current) { return meRich(text, null, c); }
 // A note says who did it, by login.
 function note(text, c = current) { const n = el("div", "obeya-note", text); linkify(n); return add(n, c); }
 function day(text, c = current) { return add(el("div", "obeya-day", text), c); }
-// The fixed way out of a reply set, and the quiet decline of an act (D24).
+// The fixed way out of a reply set, and the quiet decline of an act (DH1).
 const ELSE = "Something else", NOT_NOW = "Not now", OWN_WORDS = "Say it in your own words";
-// Buttons belong to the latest answer that has one (D24): a newer act, or a
+// Buttons belong to the latest answer that has one (DH1): a newer act, or a
 // change of the ticket's state, leaves the earlier acts as they were pressed
 // and no longer live.
 function staleActs(c) {
@@ -1862,7 +1862,7 @@ function staleActs(c) {
     for (const x of row.querySelectorAll("button")) x.disabled = true;
   }
 }
-// Typing is always open and dismisses the replies on offer (D24).
+// Typing is always open and dismisses the replies on offer (DH1).
 function dropReplies(c) {
   for (const row of c.inner.querySelectorAll(".obeya-choices:not(.obeya-offer)"))
     if (row.querySelector("button:not(:disabled)")) row.remove();
