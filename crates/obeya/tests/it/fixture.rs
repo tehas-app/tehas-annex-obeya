@@ -1455,12 +1455,12 @@ async fn the_stale_blueprint_sample_may_be_pressed_again() {
 
 #[test]
 fn urgent_is_a_problem_a_stop_a_question_or_the_label() {
-    assert!(decide::urgent("queued", &["bug".to_owned()]));
-    assert!(decide::urgent("queued", &["urgent".to_owned()]));
-    assert!(decide::urgent("needs_person", &[]));
-    assert!(decide::urgent("question", &[]));
-    assert!(!decide::urgent("not_ready", &[]));
-    assert!(!decide::urgent("queued", &[]));
+    assert!(fixture::urgent("queued", &["bug".to_owned()]));
+    assert!(fixture::urgent("queued", &["urgent".to_owned()]));
+    assert!(fixture::urgent("needs_person", &[]));
+    assert!(fixture::urgent("question", &[]));
+    assert!(!fixture::urgent("not_ready", &[]));
+    assert!(!fixture::urgent("queued", &[]));
 }
 
 #[test]

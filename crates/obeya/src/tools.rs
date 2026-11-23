@@ -11,7 +11,8 @@ use std::collections::BTreeSet;
 use serde::Serialize;
 use serde_json::{Value, json};
 
-use crate::decide::{self, Stage, Ticket};
+use crate::decide::state::Stage;
+use crate::decide::{self, Ticket};
 use crate::industry::{Fail, On};
 use crate::model::{Args, Fields, Param, ToolSpec};
 use crate::store::{
@@ -139,10 +140,6 @@ pub fn schemas() -> Vec<ToolSpec> {
     Tool::ALL.into_iter().map(spec).collect()
 }
 
-/// The stage words `list_tickets` filters by, `Stage::ALL`'s, in its
-/// order: `idea` first, added after v0.6.3 (the owner, 2026-11-22).
-const STAGE_WORDS: [&str; 7] = ["idea", "queue", "plan", "build", "review", "stop", "ship"];
-
 /// What a tool does and the fields it takes, as the model is told.
 fn spec(tool: Tool) -> ToolSpec {
     let (about, fields, required): (
@@ -159,7 +156,7 @@ fn spec(tool: Tool) -> ToolSpec {
             "List the factory's open tickets, optionally those with some words in the title, at a stage, or in a release.",
             vec![
                 ("words", Param::text()),
-                ("stage", Param::one_of(&STAGE_WORDS)),
+                ("stage", Param::one_of(&Stage::WORDS)),
                 (
                     "release",
                     Param::Text {
@@ -380,7 +377,7 @@ fn ticket_json(t: &Ticket) -> Value {
            "urgent": t.urgent, "frozen": t.frozen, "epic": t.epic, "isEpic": t.is_epic, "parts": t.parts});
     // A stage Obeya does not know is named by its word, as it came (D28).
     if t.stage.is_none() {
-        v["state"] = json!(decide::stage_name(&t.kind));
+        v["state"] = json!(decide::state::stage_name(&t.kind));
     }
     v
 }
@@ -524,7 +521,7 @@ async fn read_ticket(ctx: &Ctx<'_>, args: &Args) -> Value {
             let q = crate::answers::read::<crate::answers::Question>(&v["question"]);
             read(json!({"ticket": {
                 "number": n, "title": v["title"], "says": v["state"]["says"], "kind": v["state"]["kind"],
-                "stage": decide::stage(v["state"]["kind"].as_str().unwrap_or("")),
+                "stage": decide::state::stage(v["state"]["kind"].as_str().unwrap_or("")),
                 "text": v["text"], "comments": comments, "actions": v["actions"],
                 "question": q.as_ref().map(Asked::of), "millwright": v["millwright"], "waits": v["waits"],
                 "pending": pending_json(v), "blueprint": blueprint_json(v),
@@ -850,7 +847,7 @@ fn propose_text(ctx: &Ctx<'_>, left: &mut Left, args: &Args) -> Value {
         return refused(&decide::text_frozen(n, &t.kind));
     }
     // The planner reads the text only when its session begins (D16).
-    if decide::blueprint_open(&t.kind) {
+    if decide::state::blueprint_open(&t.kind) {
         return json!({"error": decide::session_text(n),
                       "next": "when the person asked to answer the planner, offer their own words with propose_press, kind reply"});
     }
@@ -897,7 +894,7 @@ async fn propose_change(ctx: &Ctx<'_>, left: &mut Left, args: &Args) -> Value {
         return json!({"error": decide::text_frozen(n, &t.kind),
                       "next": "keep the request for when that work is done, with keep_for_later"});
     }
-    if decide::blueprint_open(&t.kind) {
+    if decide::state::blueprint_open(&t.kind) {
         return json!({"error": decide::session_text(n),
                       "next": "when the person asked to answer the planner, offer their own words with propose_press, kind reply"});
     }
@@ -959,7 +956,7 @@ async fn read_progress(ctx: &Ctx<'_>, args: &Args) -> Value {
     let Some(t) = ctx.app.ticket(ctx.factory, n) else {
         return refused("that ticket is not one of the factory's open tickets");
     };
-    if !decide::own_frozen(&t.kind) {
+    if !decide::state::own_frozen(&t.kind) {
         return refused("the ticket is not being blueprinted or built now");
     }
     let Some(session) = &ctx.session else {
@@ -1135,15 +1132,6 @@ mod tests {
         }
         let names: BTreeSet<&str> = Tool::ALL.iter().map(|t| t.name()).collect();
         assert_eq!(names.len(), Tool::ALL.len());
-    }
-
-    #[test]
-    fn the_stage_filter_offers_every_stage() {
-        let words: Vec<&str> = Stage::ALL.iter().map(|s| s.word()).collect();
-        assert_eq!(STAGE_WORDS.to_vec(), words);
-        for w in STAGE_WORDS {
-            assert!(Stage::parse(w).is_some(), "{w}");
-        }
     }
 
     #[test]

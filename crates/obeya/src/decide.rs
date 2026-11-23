@@ -5,7 +5,6 @@
 //! The release rules (Auto release, the refill, epics as one, the cap of
 //! ten) are not here: they are industry's, in its `queue` crate.
 
-use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
@@ -15,184 +14,7 @@ use crate::answers::Console;
 use crate::asks::{Close, CloseReason};
 use crate::related;
 
-// ---------------------------------------------------------------- stages
-
-/// Where a ticket stands on the production line, in Obeya's words.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum Stage {
-    /// Not in line yet: the ticket is still being shaped, or waits for its
-    /// go-ahead (D22).
-    Idea,
-    Queue,
-    Plan,
-    Build,
-    Review,
-    Stop,
-    Ship,
-}
-
-impl Stage {
-    pub const ALL: [Stage; 7] = [
-        Stage::Idea,
-        Stage::Queue,
-        Stage::Plan,
-        Stage::Build,
-        Stage::Review,
-        Stage::Stop,
-        Stage::Ship,
-    ];
-
-    pub fn word(self) -> &'static str {
-        match self {
-            Stage::Idea => "idea",
-            Stage::Queue => "queue",
-            Stage::Plan => "plan",
-            Stage::Build => "build",
-            Stage::Review => "review",
-            Stage::Stop => "stop",
-            Stage::Ship => "ship",
-        }
-    }
-
-    pub fn parse(s: &str) -> Option<Stage> {
-        Stage::ALL.into_iter().find(|st| st.word() == s)
-    }
-}
-
-/// The stage of industry's `state.kind`, or None for a kind Obeya does not
-/// know: that is never guessed. A word is shown as it came
-/// ([`other_stage`]); anything else as unreadable.
-pub fn stage(kind: &str) -> Option<Stage> {
-    Some(match kind {
-        "queued" | "waits" | "blocked" | "held" => Stage::Queue,
-        "not_ready" => Stage::Idea,
-        "in_review" => Stage::Review,
-        "planning" => Stage::Plan,
-        "running" | "refreshing" => Stage::Build,
-        "needs_person" | "question" => Stage::Stop,
-        "done" => Stage::Ship,
-        _ => return None,
-    })
-}
-
-/// The longest state word shown as a stage's name.
-pub const OTHER_MAX: usize = 40;
-
-/// The word a ticket's stage is named by when Obeya has no stage for its
-/// kind (D28): a phase a plugin adds, as industry sent it. None for a kind
-/// Obeya knows, and for one that is not a short word: that is unreadable.
-pub fn other_stage(kind: &str) -> Option<&str> {
-    if let Some(name) = phase_name(kind) {
-        return Some(name);
-    }
-    (is_word(kind) && stage(kind).is_none()).then_some(kind)
-}
-
-/// Whether `s` is a short word, as a stage is named by: 1 to
-/// [`OTHER_MAX`] letters, digits, spaces and `-_:.`, starting with a letter
-/// or a digit.
-fn is_word(s: &str) -> bool {
-    s.chars().next().is_some_and(char::is_alphanumeric)
-        && s.chars().count() <= OTHER_MAX
-        && s.chars()
-            .all(|c| c.is_alphanumeric() || matches!(c, ' ' | '-' | '_' | ':' | '.'))
-}
-
-/// How tehas labels a plugin's phase: `tehas:p-<name>`.
-pub const PHASE_PREFIX: &str = "tehas:p-";
-
-/// Obeya's kind for industry's `state` (D32): a plugin's phase, kind
-/// `phase`, is its label in `state.phase` when that is `tehas:p-<name>` with
-/// a readable name; a phase with no readable label stays `phase`, never
-/// guessed. Every other kind is as it came.
-pub fn kind_of(kind: &str, phase: Option<&str>) -> String {
-    match phase {
-        Some(label) if kind == "phase" && phase_name(label).is_some() => label.to_owned(),
-        _ => kind.to_owned(),
-    }
-}
-
-/// The name of a plugin's phase, its label without tehas's prefix
-/// ("audit-review" of `tehas:p-audit-review`), when that is a short word.
-pub fn phase_name(kind: &str) -> Option<&str> {
-    kind.strip_prefix(PHASE_PREFIX).filter(|n| is_word(n))
-}
-
-/// Whether the work on the ticket itself is under way: being planned or
-/// built, or in a plugin's phase, which is the factory working on it (D32).
-/// Nothing pulls such a ticket from the production line.
-pub fn own_frozen(kind: &str) -> bool {
-    matches!(kind, "planning" | "running" | "refreshing") || phase_name(kind).is_some()
-}
-
-/// Whether a ticket is frozen now, from the state its fresh view reads and
-/// what the ticket list says of it, when the list has it: its own work by
-/// the view, never by a list read before the view; its epic's work by the
-/// list. A label taken off by hand thaws it at once.
-pub fn frozen_now(view_kind: &str, listed: Option<(bool, &str)>) -> bool {
-    own_frozen(view_kind) || listed.is_some_and(|(frozen, kind)| frozen && !own_frozen(kind))
-}
-
-/// The stage's name as a status line shows it: a state word Obeya does not
-/// know is its own name (D28).
-pub fn stage_name(kind: &str) -> Cow<'_, str> {
-    Cow::Borrowed(match kind {
-        "question" | "not_ready" => "Waits on you",
-        _ => match stage(kind) {
-            Some(Stage::Idea) => "Idea",
-            Some(Stage::Queue) => "In line",
-            Some(Stage::Plan) => "Blueprint",
-            Some(Stage::Build) => "Production",
-            Some(Stage::Review) => "Review",
-            Some(Stage::Stop) => "Paused",
-            Some(Stage::Ship) => "Shipped",
-            None => other_stage(kind).unwrap_or("Unreadable"),
-        },
-    })
-}
-
-/// How a ticket stands, in a few words, for a sentence.
-pub fn state_words(kind: &str) -> Cow<'static, str> {
-    if let Some(word) = other_stage(kind) {
-        return Cow::Owned(format!("at {word}"));
-    }
-    Cow::Borrowed(match kind {
-        "done" => "finished",
-        "running" | "refreshing" => "in progress",
-        "planning" => "being blueprinted",
-        "in_review" => "being reviewed",
-        "needs_person" => "paused",
-        "question" => "waiting on an answer",
-        "not_ready" => "waiting for a go-ahead",
-        "queued" | "waits" | "blocked" | "held" => "waiting its turn",
-        _ => "in a state that could not be read",
-    })
-}
-
-/// What a status line says when ticket `n` reaches `kind`.
-pub fn said(kind: &str, n: u64, login: &str) -> String {
-    match kind {
-        "planning" => {
-            format!("#{n}'s blueprint is being drawn. It will show here when it is ready.")
-        }
-        "running" | "refreshing" => {
-            format!("The blueprint for #{n} is agreed, and building has started.")
-        }
-        "in_review" => format!("#{n} is ready to merge."),
-        "done" => format!("#{n} is finished and merged."),
-        "needs_person" => format!("#{n} has paused. Nothing is broken; ask for details."),
-        "question" => format!("#{n} has a question for @{login}."),
-        "not_ready" => format!("#{n} is ready for a go-ahead."),
-        "queued" | "waits" | "blocked" | "held" => {
-            format!("#{n} is in line and starts as soon as a lane is free.")
-        }
-        _ => match other_stage(kind) {
-            Some(word) => format!("#{n} is now at {word}."),
-            None => format!("#{n} changed, and its state could not be read."),
-        },
-    }
-}
+pub mod state;
 
 // --------------------------------------------------------------- tickets
 
@@ -205,7 +27,7 @@ pub struct Ticket {
     pub url: String,
     pub author: String,
     /// None: the kind could not be read.
-    pub stage: Option<Stage>,
+    pub stage: Option<state::Stage>,
     pub kind: String,
     pub says: String,
     pub urgent: bool,
@@ -250,16 +72,6 @@ pub fn speaks_of_press(text: &str) -> bool {
         ["press", "tap", "click"].contains(&verb.as_str())
             && (next.starts_with(char::is_uppercase) || w[1].starts_with(['"', '\u{201c}']))
     })
-}
-
-/// Urgent (A11): a problem, a paused or stopped run, a wait on a person
-/// other than an approval, or the label `urgent`. A ticket that only waits
-/// for its go-ahead is not urgent.
-pub fn urgent(kind: &str, labels: &[String]) -> bool {
-    let problem = labels
-        .iter()
-        .any(|l| l.eq_ignore_ascii_case("bug") || l.eq_ignore_ascii_case("urgent"));
-    problem || matches!(kind, "needs_person" | "question")
 }
 
 /// `X.Y` of a version `X.Y` or `X.Y.Z`: how a milestone's version is
@@ -335,9 +147,9 @@ pub fn tickets_from(
         .cloned()
         .map(|r| Ticket {
             n: r.issue,
-            stage: stage(&r.state.kind),
+            stage: state::stage(&r.state.kind),
             says: crate::plain::says(&r.state.kind, &r.state.says),
-            kind: kind_of(&r.state.kind, r.state.phase.as_deref()),
+            kind: state::kind_of(&r.state.kind, r.state.phase.as_deref()),
             urgent: r.urgent,
             frozen: false,
             pinned: r.pinned,
@@ -364,7 +176,7 @@ pub fn tickets_from(
 pub fn mark_frozen(tickets: &mut [Ticket]) {
     let mut busy_epics = BTreeSet::new();
     for t in tickets.iter() {
-        if own_frozen(&t.kind) {
+        if state::own_frozen(&t.kind) {
             if let Some(e) = t.epic {
                 busy_epics.insert(e);
             }
@@ -375,15 +187,17 @@ pub fn mark_frozen(tickets: &mut [Ticket]) {
     }
     for t in tickets.iter() {
         if t.is_epic
-            && t.parts
-                .iter()
-                .any(|p| tickets.iter().any(|x| x.n == *p && own_frozen(&x.kind)))
+            && t.parts.iter().any(|p| {
+                tickets
+                    .iter()
+                    .any(|x| x.n == *p && state::own_frozen(&x.kind))
+            })
         {
             busy_epics.insert(t.n);
         }
     }
     for t in tickets.iter_mut() {
-        t.frozen = own_frozen(&t.kind)
+        t.frozen = state::own_frozen(&t.kind)
             || t.epic.is_some_and(|e| busy_epics.contains(&e))
             || (t.is_epic && busy_epics.contains(&t.n));
     }
@@ -396,7 +210,7 @@ pub fn changes(before: &[Ticket], now: &[Ticket]) -> Vec<(u64, String, String)> 
     now.iter()
         .filter_map(|t| {
             let old = *was.get(&t.n)?;
-            (old != t.kind && stage_name(old) != stage_name(&t.kind))
+            (old != t.kind && state::stage_name(old) != state::stage_name(&t.kind))
                 .then(|| (t.n, old.to_owned(), t.kind.clone()))
         })
         .collect()
@@ -496,12 +310,6 @@ pub fn ready_said(n: u64, try_it: Option<&TryIt>) -> String {
     }
 }
 
-/// Whether `kind` is the ready stage: built, its pull request waiting for
-/// review and merge ("Ready to merge" on the board).
-pub fn is_ready(kind: &str) -> bool {
-    kind == "in_review"
-}
-
 /// Tickets that stayed ready between two reads and now have a place to try
 /// them they did not have before: a preview that came up, or a new address.
 /// The first read tells nothing; a ticket that has just reached the ready
@@ -512,8 +320,8 @@ pub fn previews_up(before: &[Ticket], now: &[Ticket]) -> Vec<(u64, TryIt)> {
         .filter_map(|t| {
             let old = was.get(&t.n)?;
             let link = t.try_it.as_ref()?;
-            let fresh = is_ready(&old.kind)
-                && is_ready(&t.kind)
+            let fresh = state::is_ready(&old.kind)
+                && state::is_ready(&t.kind)
                 && old.try_it.as_ref().is_none_or(|o| o.url != link.url);
             fresh.then(|| (t.n, link.clone()))
         })
@@ -780,16 +588,19 @@ pub fn needs(
     for t in tickets.iter().filter(|t| !t.is_epic) {
         let theirs = t.author == login;
         let near = theirs || watched.contains(&t.n);
-        let (kind, text) = match t.kind.as_str() {
-            "question" if near => ("ask", "A question waits for an answer"),
-            "needs_person" if near => ("stop", "Stopped, waiting for a person"),
-            "not_ready" if theirs => ("approve", "Ready for your go-ahead"),
+        let Some(wait) = state::waits_on(&t.kind) else {
+            continue;
+        };
+        let kind = match wait {
+            state::Wait::Answer if near => "ask",
+            state::Wait::Person if near => "stop",
+            state::Wait::GoAhead if theirs => "approve",
             _ => continue,
         };
         out.push(Need::Ticket {
             kind,
             n: t.n,
-            text: text.to_owned(),
+            text: wait.text().to_owned(),
         });
     }
     for c in chats.iter().filter(|c| c.open_choice) {
@@ -1315,13 +1126,6 @@ pub fn stale_said(kind: &str, choice: Option<&str>) -> String {
     )
 }
 
-/// Whether a blueprint session is open on a ticket of state `kind`: its
-/// blueprint is being drawn, or its question waits. The planner read the
-/// ticket's text when the session began and does not read it again.
-pub fn blueprint_open(kind: &str) -> bool {
-    matches!(kind, "planning" | "question")
-}
-
 /// Why a point or a change is not written to ticket `n`'s text while its
 /// blueprint session is open, and what reaches the planner instead.
 pub fn session_text(n: u64) -> String {
@@ -1357,7 +1161,7 @@ pub fn own_turn(
     let between = others
         .iter()
         .any(|o| o.saturating_mul(1000) > at - 1000 && o.saturating_mul(1000) <= began + 60_000);
-    kind == "planning" && starts && near && !between
+    state::stage(kind) == Some(state::Stage::Plan) && starts && near && !between
 }
 
 /// When anyone other than `login` pressed on a ticket (s), from the chat
@@ -1382,16 +1186,6 @@ pub const PENDING_STALE_MS: i64 = 30 * 60_000;
 pub fn own_names(text: &str) -> String {
     text.replace("Ask for a plan", "Ask for a blueprint")
         .replace("ask for a plan", "ask for a blueprint")
-}
-
-/// Why a frozen ticket is frozen, as a sentence ends: its own work is being
-/// planned or built, or, when it is frozen as a part, its epic's is.
-pub fn frozen_while(kind: &str) -> &'static str {
-    match kind {
-        "planning" => "its blueprint is drawn",
-        "running" | "refreshing" => "it is being built",
-        _ => "its epic is being worked on",
-    }
 }
 
 /// Presses Obeya never offers on a frozen ticket: a hold and its lifting.
@@ -1460,7 +1254,7 @@ pub fn point_of(text: &str) -> Option<String> {
 pub fn text_frozen(n: u64, kind: &str) -> String {
     format!(
         "#{n} is frozen while {}, so its text stays as it is until that ends.",
-        frozen_while(kind)
+        state::frozen_while(kind)
     )
 }
 
@@ -1979,14 +1773,13 @@ pub fn progress_facts(view: &Value) -> Progress {
 /// Where frozen ticket `n` stands, in one or two sentences, ending with
 /// [`FROZEN_CANNOT`]. `kind` is its own state kind.
 pub fn progress_said(n: u64, kind: &str, p: &Progress) -> String {
-    let mut s = if kind == "planning" {
+    let planning = state::stage(kind) == Some(state::Stage::Plan);
+    let mut s = if planning {
         format!("#{n}'s blueprint is being drawn")
     } else {
         format!("#{n} is being built")
     };
-    if kind != "planning"
-        && let Some(d) = &p.doing
-    {
+    if !planning && let Some(d) = &p.doing {
         let mut c = d.chars();
         let first: String = c
             .next()
@@ -2023,8 +1816,8 @@ pub fn asks(text: &str) -> bool {
 /// What the helper says when it keeps a person's line for when the work on
 /// ticket `n` is done. `kind` is the ticket's own state kind.
 pub fn kept_said(n: u64, kind: &str) -> String {
-    if own_frozen(kind) {
-        let what = if kind == "planning" {
+    if state::own_frozen(kind) {
+        let what = if state::stage(kind) == Some(state::Stage::Plan) {
             "'s blueprint is being drawn"
         } else {
             " is being built"

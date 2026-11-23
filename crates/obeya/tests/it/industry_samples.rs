@@ -25,7 +25,7 @@ use obeya::asks::{
     AnswerAsk, ApplyAsk, AsCame, ChangeAsk, Choice, Close, CloseReason, CommentAsk, FileAsk,
     MoveAsk, Place, Press, PressKind, ReleaseKind, ReportAsk, Slot, SubAsk,
 };
-use obeya::decide::{self, Places, Stage};
+use obeya::decide::{self, Places, state::Stage};
 use obeya::fixture::{FixtureIndustry, World as FixtureWorld};
 use obeya::industry::{self, Down, Fail, HttpIndustry, Industry, On, Refusal, Why, read};
 use obeya::memory::LocalMemory;
@@ -170,7 +170,7 @@ fn every_answer_reads_as_its_type() {
     ] {
         let v: answers::View =
             answers::read(&body(name)).unwrap_or_else(|| panic!("{name} is not a view"));
-        assert!(decide::stage(&v.state.kind).is_some(), "{name}");
+        assert!(decide::state::stage(&v.state.kind).is_some(), "{name}");
         for a in &v.actions {
             assert!(
                 decide::PRESS_KINDS.contains(&a.kind.as_str()) || a.kind == "close",
@@ -209,7 +209,10 @@ fn every_answer_reads_as_its_type() {
     }
     let go = body("act.json");
     assert_eq!(go["state"]["kind"], "not_ready");
-    assert_eq!(decide::stage("not_ready"), Some(decide::Stage::Idea));
+    assert_eq!(
+        decide::state::stage("not_ready"),
+        Some(decide::state::Stage::Idea)
+    );
     assert_eq!(go["progress"]["detail"]["at"], 0);
     // A close (D15): the view with industry's sentence beside it, and its
     // press last among the actions with the ways it takes.
@@ -370,7 +373,7 @@ fn a_ticket_in_a_plugins_phase_reads_by_its_name_and_frozen() {
     assert_eq!(by.len(), 7, "every ticket is read");
     let t = &by[&436];
     assert_eq!((t.stage, t.kind.as_str()), (None, "tehas:p-audit-review"));
-    assert_eq!(decide::stage_name(&t.kind), "audit-review");
+    assert_eq!(decide::state::stage_name(&t.kind), "audit-review");
     assert!(t.frozen);
     assert_eq!(t.says, "In audit-review.");
     // The other tickets read as in tickets.json.

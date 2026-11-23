@@ -7,6 +7,7 @@
 use serde_json::{Value, json};
 
 use crate::decide::Ticket;
+use crate::decide::state::{Wait, waits_on};
 
 pub const NOTES_MAX: usize = 200;
 pub const NOTE_CHARS: usize = 60;
@@ -48,9 +49,8 @@ pub fn rfc3339(ms: i64) -> String {
 
 /// The note a ticket's state gives, if any.
 pub fn note_of(t: &Ticket) -> Option<&'static str> {
-    match t.kind.as_str() {
-        "question" => Some("A question waits for an answer"),
-        "needs_person" => Some("Stopped, waiting for a person"),
+    match waits_on(&t.kind) {
+        Some(w @ (Wait::Answer | Wait::Person)) => Some(w.text()),
         _ => None,
     }
 }

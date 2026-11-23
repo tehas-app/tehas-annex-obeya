@@ -38,7 +38,7 @@ const RESULT_BYTES: usize = 24_000;
 /// How the system prompt names a ticket chat's ticket: then `ticket #<n>.`
 /// or `epic #<n>.`
 pub const ABOUT: &str = "This chat is about ";
-/// Before `decide::frozen_while` in the ticket's line of the system prompt.
+/// Before `decide::state::frozen_while` in the ticket's line of the system prompt.
 pub const FROZEN_WHILE: &str = " It is frozen while ";
 /// Before the ticket's brief, as JSON, on its own line of the system prompt.
 pub const TICKET_DATA: &str = "The ticket now, as data: ";
@@ -132,10 +132,10 @@ fn system(
             out.push_str(&format!(
                 "Its title: {}. It stands: {}. Release: {}.{}\n",
                 t.title,
-                decide::state_words(&t.kind),
+                decide::state::state_words(&t.kind),
                 t.release.as_deref().unwrap_or("not known"),
                 if t.frozen {
-                    format!("{FROZEN_WHILE}{}.", decide::frozen_while(&t.kind))
+                    format!("{FROZEN_WHILE}{}.", decide::state::frozen_while(&t.kind))
                 } else {
                     String::new()
                 }
@@ -145,7 +145,14 @@ fn system(
                     .parts
                     .iter()
                     .filter_map(|p| app.ticket(factory, *p))
-                    .map(|p| format!("#{} {} ({})", p.n, p.title, decide::state_words(&p.kind)))
+                    .map(|p| {
+                        format!(
+                            "#{} {} ({})",
+                            p.n,
+                            p.title,
+                            decide::state::state_words(&p.kind)
+                        )
+                    })
                     .collect();
                 out.push_str(&format!("Its tickets: {}.\n", parts.join("; ")));
             }
@@ -158,7 +165,7 @@ fn system(
                 && t.frozen
             {
                 brief["frozen"] = json!(decide::FROZEN_CANNOT);
-                if decide::own_frozen(&t.kind) {
+                if decide::state::own_frozen(&t.kind) {
                     brief["progress"] = decide::progress_facts(v).json();
                 }
             }
@@ -168,7 +175,7 @@ fn system(
             brief["pending"] = tools::pending_json(v);
             brief["blueprint"] = tools::blueprint_json(v);
             let kind = v["state"]["kind"].as_str().unwrap_or("");
-            if decide::blueprint_open(kind) {
+            if decide::state::blueprint_open(kind) {
                 brief["session"] = json!(format!("{SESSION_IS_OPEN} {SESSION_OPEN}"));
             }
             let lines = app

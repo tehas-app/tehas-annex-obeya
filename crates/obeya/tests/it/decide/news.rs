@@ -25,7 +25,7 @@ fn changes_are_only_of_stage_names() {
 #[test]
 fn a_ticket_ready_to_merge_says_so_and_where_to_try_it() {
     assert_eq!(
-        decide::said("in_review", 431, "alice"),
+        decide::state::said("in_review", 431, "alice"),
         "#431 is ready to merge."
     );
     assert_eq!(decide::ready_said(431, None), "#431 is ready to merge.");
@@ -35,16 +35,18 @@ fn a_ticket_ready_to_merge_says_so_and_where_to_try_it() {
     );
     for words in [
         decide::ready_said(431, Some(&link("https://uat-512.acme.tehas/"))),
-        decide::said("in_review", 431, "alice"),
+        decide::state::said("in_review", 431, "alice"),
     ] {
         assert!(
             !words.contains("UAT") && !words.to_lowercase().contains("preview"),
             "{words}"
         );
     }
-    assert!(decide::is_ready("in_review"));
+    assert!(decide::state::is_ready("in_review"));
     assert!(
-        !decide::is_ready("not_ready") && !decide::is_ready("running") && !decide::is_ready("done")
+        !decide::state::is_ready("not_ready")
+            && !decide::state::is_ready("running")
+            && !decide::state::is_ready("done")
     );
 }
 
