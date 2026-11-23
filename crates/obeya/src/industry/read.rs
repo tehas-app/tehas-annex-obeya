@@ -8,9 +8,9 @@ use serde::de::DeserializeOwned;
 use super::{Down, Fail, Refusal, Why};
 use crate::answers::{
     Access, Answered, Applied, AskWaits, Board, Changed, Closed, Comment, Commented, Console,
-    Filed, Flow, Hint, Me, Placed, Planned, RefillHint, ReleasePressed, ReleasesAnswer, ReportCan,
-    Reported, SignedOut, Skills, Standing, Taken, TextAdded, Ticket, TicketHint, Tickets, Verbatim,
-    View,
+    FACTORY_EVENTS, Filed, Flow, Hint, Me, Placed, Planned, RefillHint, ReleasePressed,
+    ReleasesAnswer, ReportCan, Reported, SignedOut, Skills, Standing, Taken, TextAdded, Ticket,
+    TicketHint, Tickets, Verbatim, View,
 };
 
 /// Industry's answer when Obeya's key is missing or wrong.
@@ -285,6 +285,7 @@ fn event(bytes: &[u8]) -> Option<(String, String)> {
 /// A hint of kind `kind` whose data is `data`. Data that does not read
 /// names nothing; a kind Obeya does not act on is `Other`.
 pub fn hint_of(kind: &str, data: &[u8]) -> Hint {
+    let raw = data;
     let data = Verbatim::parse(data);
     match kind {
         "tickets" => Hint::Tickets,
@@ -293,6 +294,21 @@ pub fn hint_of(kind: &str, data: &[u8]) -> Hint {
         "ticket" => Hint::Ticket(data.read::<TicketHint>().map(|t| t.issue)),
         "refill" => Hint::Refill(data.read::<RefillHint>()),
         "signed_out" => Hint::SignedOut,
-        _ => Hint::Other,
+        k => match (FACTORY_EVENTS.iter().find(|n| **n == k), envelope(raw)) {
+            (Some(name), Some(envelope)) => Hint::Factory { name, envelope },
+            _ => Hint::Other,
+        },
     }
+}
+
+/// A factory event's envelope as it came, when it is one line of JSON and
+/// an object. Anything else is none: it is not rewritten to fit a line of
+/// the page's stream, and the page's `raise` checks the rest.
+fn envelope(data: &[u8]) -> Option<String> {
+    let text = std::str::from_utf8(data).ok()?;
+    if text.contains(['\n', '\r']) {
+        return None;
+    }
+    serde_json::from_str::<std::collections::BTreeMap<String, serde::de::IgnoredAny>>(text).ok()?;
+    Some(text.to_owned())
 }

@@ -1613,6 +1613,13 @@ async fn industrys_hints_reach_the_page_each_by_its_kind() {
     // What does not read, and a kind Obeya does not act on, are passed over.
     w.industry.hint(Hint::Refill(None)).await;
     w.industry.hint(Hint::Other).await;
+    let envelope = r#"{"api":1,"source":"acme","when":"after","key":"2026-11-18T11:50:00Z","at":"2026-11-18T11:50:00Z","event":"factory.limit-changed","data":{"state":"none"}}"#;
+    w.industry
+        .hint(Hint::Factory {
+            name: "factory.limit-changed",
+            envelope: envelope.to_owned(),
+        })
+        .await;
     w.industry
         .hint(Hint::Refill(Some(RefillHint {
             release: "0.11 Next".to_owned(),
@@ -1622,6 +1629,14 @@ async fn industrys_hints_reach_the_page_each_by_its_kind() {
     let (said, _) = heard(&mut body).await;
     assert!(said.iter().any(|e| e.event == "releases"), "{said:?}");
     assert!(about(&said, "ticket", 431), "{said:?}");
+    // A factory event reaches the person's page once, under its name, its
+    // data the envelope as industry sent it.
+    let limits: Vec<_> = said
+        .iter()
+        .filter(|e| e.event == "factory.limit-changed")
+        .collect();
+    assert_eq!(limits.len(), 1, "{said:?}");
+    assert_eq!(limits[0].data.to_string(), envelope);
     // A refill is told in the chats about the tickets it moved, and is no
     // event of its own: no page reads one (D27).
     assert!(!said.iter().any(|e| e.event == "refill"), "{said:?}");

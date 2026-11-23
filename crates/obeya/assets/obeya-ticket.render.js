@@ -4,7 +4,7 @@ import { usePage } from "./obeya-page.state.js";
 import { view } from "./obeya-data.render.js";
 import { viewOf } from "./obeya-answers.js";
 import { debugPress, epicId, foot, frozen, head, icon, line, md, num, part as memo, press, pressing, skeleton, useModel, viewOn } from "./obeya-parts.render.js";
-import { PRIO, prioritize } from "./obeya-prioritize.js";
+import { PRIO } from "./obeya-prioritize.js";
 import { DOWN } from "./obeya-text.js";
 import { model } from "./obeya-ticket.model.js";
 import { FIRST, fitRow, ofKinds, rest } from "./obeya-fit.js";
@@ -70,7 +70,7 @@ export const mount = viewOn((props, ctx, host) => {
       /** @param {any} a */
       const act = (a) => btn("obeya-btn" + (a.primary ? " obeya-primary" : ""), a.label, (a.kind === "hold" || a.kind === "reply" || a.kind === "close" ? press : pressing)(() => emit("act", { n: x.n, action: a.kind === "close" ? { kind: a.kind, reasons: a.reasons } : { kind: a.kind } })), { disabled: !a.enabled, busy: a.busy, title: a.why });
       const row = [
-        x.inRelease ? html`<button class="obeya-btn obeya-prio-btn" type="button" onClick=${press(() => prioritize(x.n))}>${icon(PRIO)}Prioritize</button>` : null,
+        x.inRelease ? html`<button class="obeya-btn obeya-prio-btn" type="button" onClick=${press(() => emit("prioritize", { n: x.n }))}>${icon(PRIO)}Prioritize</button>` : null,
         ofKinds(x.actions, FIRST).map(act),
         x.release && x.ships ? html`<span class="obeya-t-rel-l">Ships with epic ${epicId(x.ships.epic)}${" in " + x.ships.in}</span>` : x.release ? html`<label class="obeya-t-rel-l">Release <select class="obeya-t-rel" aria-label=${"Release of #" + x.n}
           onChange=${(/** @type {Event} */ e) => emit("move", { n: x.n, to: /** @type {HTMLSelectElement} */ (e.currentTarget).value })}>${x.releases.map((/** @type {any} */ r) =>
@@ -79,10 +79,10 @@ export const mount = viewOn((props, ctx, host) => {
         x.pr ? out(x.pr, "obeya-btn", "Open the pull request") : null,
         (x.question || []).map((/** @type {any} */ q) => btn("obeya-btn obeya-primary", q.label, pressing(() => emit("act", { n: x.n, action: { kind: "answer", choice: q.choice } })), { disabled: q.sent || !!q.why, busy: q.busy, title: q.why })),
         rest(x.actions).map(act),
-        x.debug ? debugPress(x.n) : null,
+        x.debug ? debugPress(() => emit("debug", { n: x.n })) : null,
       ];
       const empty = !x.actions.length && !(x.question || []).length && !x.pr && !x.tryIt && !x.inRelease && !x.release && !x.debug;
-      return [x.frozen ? frozen(x.n, x.frozen, "in its chat") : null, x.stale ? html`<p class="obeya-pending">${x.stale}</p>` : null,
+      return [x.frozen ? frozen(x.n, x.frozen, "in its chat", () => emit("session", { n: x.n })) : null, x.stale ? html`<p class="obeya-pending">${x.stale}</p>` : null,
         empty ? null : html`<div class="obeya-t-actions obeya-in-sheet" role="group" aria-label="Actions" ref=${fitRow}>${row}</div>`];
     })();
     const gh = out(x.url, "obeya-gh", [icon(OUT), "Open issue #" + x.n]);

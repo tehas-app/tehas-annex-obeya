@@ -907,7 +907,7 @@ found, the dialog says the ticket is not open here.
     "Prepared on its own 12 min ago. Approve it to release.", by the page's
     clock from `at`, without the time when `at` does not read.
   - A factory that does not roll says nothing of it. An offer without its
-    roll does not read (D30). Industry's why when roll is off names a
+    roll does not read (D31). Industry's why when roll is off names a
     setting, not something the person can act on here, so it is not shown
     either.
   - The Approve dialog of a bump prepared on its own says so once, under the
@@ -943,7 +943,7 @@ found, the dialog says the ticket is not open here.
   sends. The answer is used only when it holds together: API 1, for
   Obeya's chat, each skill granted for it, its sha256 its text's, and no
   control character but a newline. Otherwise, and on any refusal (a 404
-  among them, D30) or a slow answer, there are none, in one log line, and
+  among them, D31) or a slow answer, there are none, in one log line, and
   the turn runs. They go into the helper's instructions after
   Obeya's own rules, which come first, and before the chat's data: one
   section per plugin, headed with its label, its name and its pin, at most
@@ -989,7 +989,7 @@ found, the dialog says the ticket is not open here.
   "close", "text": "Close", "enabled", "why", "reasons": [...]}`, and
   answers 200 with the ticket's view and its sentence beside it as
   `said`, or 409 with its refusal. An answer without `said` does not read
-  (D30). As the person it posts one comment:
+  (D31). As the person it posts one comment:
   "Duplicate of #m." first for a duplicate, then the note, then "<login>
   closed this as completed." ("as not planned", "as a duplicate of #m").
   The fixture plays it the same way.
@@ -1561,7 +1561,27 @@ found, the dialog says the ticket is not open here.
   O8.8), which the owner counts as answered, 2026-11-22; the prototype
   has no live stream.
 
-- D30. Obeya reads only industry 2.0's answers, so a field industry 2.0
+- D30. Only the factory's events are `tehas:` events on the page, and
+  Obeya's own live kinds keep their words. tehas settled in #2878 that
+  `tehas:` is only for the names in `api/events.txt`, the kit's `names`,
+  and that a consumer's own page events use its own namespace,
+  `obeya-<element>:<verb>`. So the O8 design's provisional `tehas:` names
+  for Obeya's own kinds (`chat.changed`, `line.added` and the rest) are
+  dropped: hello, chat, line, gone, needs, done, tickets, releases, ticket
+  and signed_out stay the internal wire between Obeya's server and its
+  page, are not renamed, and are not dispatched as `tehas:` events.
+  Industry's stream carries each factory event as its envelope
+  (industry#1608). Obeya's server passes one on to the person's own pages
+  under its name, its data the envelope as it came, when the name is one
+  of the kit's and the envelope is one line of a JSON object, and passes
+  over anything else. The page hands it to the kit's `raise`; one the kit
+  refuses, or one named other than its envelope's event, is dropped,
+  never guessed or rewritten, and only counted, with nothing shown.
+  O8.15's rename to the kit's names applies only to factory events.
+  Nothing a person sees changes. tehas's ruling in #2878, relayed by the
+  trio, 2026-11-23; the prototype has no live stream.
+
+- D31. Obeya reads only industry 2.0's answers, so a field industry 2.0
   always sends is required, and an answer without it does not read, as
   any answer that does not read (AGENTS rule 4); it is never taken for an
   older industry's. A ticket row's `pulls` and `preview`, a release
@@ -1618,7 +1638,7 @@ recommendation for each.
   reopening as `{"kind": "reopened", "who", "at"}`, so a ticket reopened
   is not shown closed). Industry answers a close with the view and
   `said` beside it (tehas-industry#1521); a bare view does not read
-  (D30).
+  (D31).
 - **For the owner, D6.** Whether very long estimates say days past 48
   hours (recommended: hours always, for now); whether a change may be
   offered on a ticket already in review (industry allows it; recommended:

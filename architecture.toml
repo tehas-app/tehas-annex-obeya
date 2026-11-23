@@ -235,8 +235,8 @@ pattern = '@(param|returns?|type|typedef|property|prop)\s*\{[^}]*\b(any|object|O
 files = ["crates/obeya/assets/**/*.js"]
 allowed = ["crates/obeya/assets/test/**"]
 comment = "//"
-max = 225
-why = "Added by the ratchet pull request (obeya-v2-ratchet), at today's count. The page context P, the island events and the feeds' data are typed any, and casts write any to pass tsc: obeya-board.model.js 24, obeya-acts.render.js 20, obeya-chat.render.js 18, obeya-board.render.js 16, obeya-chat.model.js 15, obeya-page.js 11, and 124 in 33 more modules. Steps O3 and O4 give the line and industry's answers types the pages can name, and O8 types P and the feeds. NC-A (branch obeya-v2-nc-a) lowered it 226 to 225: a move's toast is industry's said alone, so the cast in the page's own sentence went (obeya-acts.render.js)."
+max = 224
+why = "Added by the ratchet pull request (obeya-v2-ratchet), at today's count. The page context P, the island events and the feeds' data are typed any, and casts write any to pass tsc: obeya-board.model.js 24, obeya-acts.render.js 20, obeya-chat.render.js 18, obeya-board.render.js 16, obeya-chat.model.js 15, obeya-page.js 11, and 124 in 33 more modules. Steps O3 and O4 give the line and industry's answers types the pages can name, and O8 types P and the feeds. O8.6 (branch obeya-v2-o8-6) lowered it 226 to 225: the forged island events and their casts went. NC-A (branch obeya-v2-nc-a) lowered it 225 to 224: a move's toast is industry's said alone, so the cast in the page's own sentence went (obeya-acts.render.js)."
 
 [[check]]
 id = "pages-json-parse"
@@ -335,7 +335,7 @@ files = ["crates/obeya/src/**/*.rs"]
 allowed = ["crates/obeya/src/live.rs"]
 comment = "//"
 max = 2
-why = "The map at the fork (O1): web/api.rs 10, web/chat.rs 8, web.rs 6; one of web/api.rs's is a search hit of the same form (web/api.rs:1466). live.rs carries Value. Step O8.7 gives live.rs an event type, `News`, which the sends and `Hub::to_person` and `to_factory` take. The ratchet pull request (obeya-v2-ratchet) counts the fixture, which sends no live event: its 1 is a ticket state's kind of the same form (fixture.rs:1225), which goes when step O2 makes the fixture answer the typed port. O8.7 (branch obeya-v2-o8-7) dropped the page's refill event, which no page read (D27), 25 to 24: web/chat.rs refill. O8.7 then gave live.rs the event type, News, which every send, Hub::to_person and to_factory and the stream take, and allowed live.rs, its one owner, where a test pins each kind's bytes to the sends' json! objects: 24 to 2. Neither of the 2 is a live event: the search hit (web/api.rs search) and the fixture's ticket state (fixture.rs, State::view), each a \"kind\" of the same form. O2.1 did not take the fixture's, which is industry's state kind, not a live event. O8.9 switches the pattern to the new wire names, which neither matches, to 0."
+why = "The map at the fork (O1): web/api.rs 10, web/chat.rs 8, web.rs 6; one of web/api.rs's is a search hit of the same form (web/api.rs:1466). live.rs carries Value. Step O8.7 gives live.rs an event type, `News`, which the sends and `Hub::to_person` and `to_factory` take. The ratchet pull request (obeya-v2-ratchet) counts the fixture, which sends no live event: its 1 is a ticket state's kind of the same form (fixture.rs:1225), which goes when step O2 makes the fixture answer the typed port. O8.7 (branch obeya-v2-o8-7) dropped the page's refill event, which no page read (D27), 25 to 24: web/chat.rs refill. O8.7 then gave live.rs the event type, News, which every send, Hub::to_person and to_factory and the stream take, and allowed live.rs, its one owner, where a test pins each kind's bytes to the sends' json! objects: 24 to 2. Neither of the 2 is a live event: the search hit (web/api.rs search) and the fixture's ticket state (fixture.rs, State::view), each a \"kind\" of the same form. O2.1 did not take the fixture's, which is industry's state kind, not a live event. O8.9 left Obeya's own kinds their words (D30: `tehas:` is only for the factory's events, after tehas#2878), so the pattern stays, at 2."
 
 [[check]]
 id = "store-sql"
@@ -409,8 +409,8 @@ pattern = 'new (\w+\.)?CustomEvent\(|\bBroadcastChannel\(|\.postMessage\(|"tehas
 files = ["crates/obeya/assets/**/*.js"]
 allowed = ["crates/obeya/assets/obeya-events.js", "crates/obeya/assets/obeya-data.render.js", "crates/obeya/assets/test/**"]
 comment = "//"
-max = 6
-why = "Added by O8.1 at today's count: the window channel in obeya-acts.render.js (2), the island key built in obeya-page.js's listen (1), and the forged document events of obeya-parts.render.js (2) and obeya-prioritize.js (1). O8.6 gives them obeya-events.js and the islands' emit, to 0. A tehas: name counts only with its dot, so the kit's labels do not."
+max = 0
+why = "Added by O8.1 at today's count: the window channel in obeya-acts.render.js (2), the island key built in obeya-page.js's listen (1), and the forged document events of obeya-parts.render.js (2) and obeya-prioritize.js (1). O8.6 (branch obeya-v2-o8-6) gave them obeya-events.js and the islands' emit, to 0: the channel is windows() there, listen builds its keys with islandEvent, View session and Debug output are said by the chat and the ticket islands that draw them, and the ticket island says prioritize, which opens the board through the opener the page hands it. A tehas: name counts only with its dot, so the kit's labels do not."
 
 [[check]]
 id = "live-kinds-pages"
@@ -420,8 +420,8 @@ pattern = '\be\.kind\s*===\s*"(hello|chat|line|gone|needs|done|tickets|releases|
 files = ["crates/obeya/assets/**/*.js"]
 allowed = ["crates/obeya/assets/test/**"]
 comment = "//"
-max = 12
-why = "Added by O8.1 at today's count: the live stream's readers compare its kinds, obeya-page.js 7 and obeya-page.state.js 5. Only the live words count, so the log entries' kinds (obeya-log.model.js, obeya-text.js) do not. O8.6 has them compare the names in obeya-events.js, to 0."
+max = 0
+why = "Added by O8.1 at today's count: the live stream's readers compare its kinds, obeya-page.js 7 and obeya-page.state.js 5. Only the live words count, so the log entries' kinds (obeya-log.model.js, obeya-text.js) do not. O8.6 (branch obeya-v2-o8-6) has them compare LIVE in obeya-events.js, to 0, and the stream's opening event sets the clock in the data module's bridge, not in the store."
 
 # R1: the contract's names stay in their owners (docs/architecture.md, "Contract").
 
