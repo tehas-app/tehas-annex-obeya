@@ -286,9 +286,12 @@
 # the kit is typed now, with JSDoc in its modules, so the first view grows
 # by 7315 bytes of script and the total by the same, all of it the kit's
 # own files under vendor/tehas. Obeya's own code is unchanged.
+# Raised again, for the owner to confirm, for the tour that stands out more
+# (D41): its stylesheet grows by 814 bytes (the green border, the pulse, the
+# glow, the close button) and its script by 167, all loaded with the tour.
 library solid 123689
 page obeya 202915 59537
-total obeya 393208 109290
+total obeya 393337 110104
 lazy account 4470
 lazy acts 41616
 lazy board 46555
@@ -307,7 +310,7 @@ lazy session 3873
 lazy search 7933
 lazy signin 5335
 lazy ticket 25708
-lazy tour 16897
+lazy tour 17878
 island account 2926
 island board 34851
 island chat 33967

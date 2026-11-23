@@ -1226,6 +1226,16 @@ as not found, and the dialog says the ticket is not open here.
   link". The number skips D22 to D39, which are left to the v2 branch. The
   scenario "a ticket's preview is offered at any stage while it serves"
   checks it.
+- D41. The tour stands out more. The page behind it is dimmed further.
+  The card that describes a part has a green border and a green shadow
+  that pulses, larger text in a wider card, and a close button at its
+  top right that ends the tour as "Leave the tour" does. The part a step
+  is about has a thicker green outline with a green glow around it. With
+  reduced motion asked for, the shadow is steady and does not pulse. The
+  owner's call, 2026-11-23: "the tour should make the help block,
+  highlighted feature and background more distinctive". The number
+  skips D22 to D39, which are left to the v2 branch. The scenario "the
+  tour's card has a way out at its top right" checks the button.
 
 ## Open, for the owner
 

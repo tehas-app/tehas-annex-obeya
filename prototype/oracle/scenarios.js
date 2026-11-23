@@ -1738,6 +1738,20 @@ scenario("the tour shows each part and leaves the page as it was", async (p, che
   check("the address is as it was", p.route() === "/");
 });
 
+scenario("the tour's card has a way out at its top right", async (p, check) => {
+  await p.drawn();
+  await p.press("#obeya-user");
+  await p.press(".obeya-up-item", "Take the tour");
+  const tour = p.d.getElementById("obeya-tour");
+  await p.until(() => tour.open);
+  await p.press("#obeya-tour .obeya-tour-foot .obeya-primary");
+  const x = await p.one("#obeya-tour .obeya-tour-card > button.obeya-tour-x");
+  check("a close button, named for what it does", !!x && x.getAttribute("aria-label") === "Leave the tour" && x.type === "button" && x.tabIndex === 0);
+  x.click();
+  check("it ends the tour, as Leave the tour does", await p.until(() => !tour.open));
+  check("the address is as it was", p.route() === "/");
+});
+
 scenario("a part of the tour is one press away", async (p, check) => {
   await p.drawn();
   await p.press("#obeya-user");
