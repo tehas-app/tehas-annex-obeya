@@ -5,8 +5,8 @@ use std::time::Duration;
 
 use http_body_util::BodyExt as _;
 use hyper::Method;
-use obeya::answers::{Answered, View};
-use obeya::asks::Press;
+use obeya::answers::{self as a, Answered, View};
+use obeya::asks::{self as k, Press};
 use obeya::fixture::{self, FixtureIndustry, FixtureModel, World as Sample};
 use obeya::industry::{self, Down, Fail, Industry, On, Refusal, Why};
 use obeya::memory::LocalMemory;
@@ -1224,8 +1224,11 @@ async fn the_blueprint_sample_takes_an_answer_by_its_word_and_posts_nothing() {
     assert!(flow.events.iter().all(|e| e.kind != "edit"));
 }
 
-/// The fixture's industry, where an answer press comes to `outcome`.
+/// The fixture's industry, where an answer press comes to `outcome`. Every
+/// other ask goes to the fixture, which answers the port's methods alone.
 struct Answering(FixtureIndustry, fn() -> Fail);
+
+type Asked<'a, T> = obeya::Fut<'a, Result<T, Fail>>;
 
 impl Industry for Answering {
     fn call<'a>(
@@ -1246,25 +1249,116 @@ impl Industry for Answering {
         self.0.events(session, factory)
     }
 
+    fn take<'a>(&'a self, code: &'a str, verifier: &'a str) -> Asked<'a, a::Taken> {
+        self.0.take(code, verifier)
+    }
+
+    fn me<'a>(&'a self, session: &'a str) -> Asked<'a, a::Me> {
+        self.0.me(session)
+    }
+
+    fn sign_out<'a>(&'a self, session: &'a str) -> Asked<'a, a::SignedOut> {
+        self.0.sign_out(session)
+    }
+
+    fn access<'a>(&'a self, on: On<'a>) -> Asked<'a, a::Access> {
+        self.0.access(on)
+    }
+
+    fn tickets<'a>(&'a self, on: On<'a>) -> Asked<'a, a::Tickets> {
+        self.0.tickets(on)
+    }
+
+    fn releases<'a>(&'a self, on: On<'a>) -> Asked<'a, a::Board> {
+        self.0.releases(on)
+    }
+
+    fn ticket<'a>(&'a self, on: On<'a>, n: u64) -> Asked<'a, a::Ticket> {
+        self.0.ticket(on, n)
+    }
+
+    fn console<'a>(&'a self, on: On<'a>, n: u64, offset: Option<u64>) -> Asked<'a, a::Console> {
+        self.0.console(on, n, offset)
+    }
+
+    fn flow<'a>(&'a self, on: On<'a>, n: u64) -> Asked<'a, a::Flow> {
+        self.0.flow(on, n)
+    }
+
+    fn may_report<'a>(&'a self, on: On<'a>) -> Asked<'a, a::ReportCan> {
+        self.0.may_report(on)
+    }
+
+    fn skills<'a>(&'a self, on: On<'a>) -> Asked<'a, Option<a::Skills>> {
+        self.0.skills(on)
+    }
+
     fn hints<'a>(
         &'a self,
         on: On<'a>,
-    ) -> obeya::Fut<'a, Result<tokio::sync::mpsc::Receiver<obeya::answers::HintKind>, Down>> {
+    ) -> obeya::Fut<'a, Result<tokio::sync::mpsc::Receiver<a::HintKind>, Down>> {
         self.0.hints(on)
     }
 
-    fn press<'a>(
+    fn plan<'a>(&'a self, on: On<'a>) -> Asked<'a, Answered<a::Planned>> {
+        self.0.plan(on)
+    }
+
+    fn apply<'a>(&'a self, on: On<'a>, ask: &'a k::ApplyAsk) -> Asked<'a, Answered<a::Applied>> {
+        self.0.apply(on, ask)
+    }
+
+    fn move_unit<'a>(&'a self, on: On<'a>, ask: &'a k::MoveAsk) -> Asked<'a, Answered<a::Placed>> {
+        self.0.move_unit(on, ask)
+    }
+
+    fn prepare<'a>(
         &'a self,
         on: On<'a>,
-        n: u64,
-        press: &'a Press,
-    ) -> obeya::Fut<'a, Result<Answered<View>, Fail>> {
+        kind: k::ReleaseKind,
+    ) -> Asked<'a, Answered<a::ReleasePressed>> {
+        self.0.prepare(on, kind)
+    }
+
+    fn release<'a>(
+        &'a self,
+        on: On<'a>,
+        kind: k::ReleaseKind,
+    ) -> Asked<'a, Answered<a::ReleasePressed>> {
+        self.0.release(on, kind)
+    }
+
+    fn press<'a>(&'a self, on: On<'a>, n: u64, press: &'a Press) -> Asked<'a, Answered<View>> {
         if matches!(press, Press::Answer(_)) {
             let f = self.1;
             Box::pin(async move { Err(f()) })
         } else {
             self.0.press(on, n, press)
         }
+    }
+
+    fn close<'a>(&'a self, on: On<'a>, n: u64, close: &'a k::Close) -> Asked<'a, a::Closed> {
+        self.0.close(on, n, close)
+    }
+
+    fn add_point<'a>(&'a self, on: On<'a>, n: u64, point: &'a str) -> Asked<'a, a::TextAdded> {
+        self.0.add_point(on, n, point)
+    }
+
+    fn change<'a>(&'a self, on: On<'a>, n: u64, ask: &'a k::ChangeAsk) -> Asked<'a, a::Changed> {
+        self.0.change(on, n, ask)
+    }
+
+    fn comment<'a>(&'a self, on: On<'a>, n: u64, ask: &'a k::CommentAsk) -> Asked<'a, a::Comment> {
+        self.0.comment(on, n, ask)
+    }
+
+    fn file<'a>(&'a self, on: On<'a>, ask: &'a k::FileAsk) -> Asked<'a, a::Filed> {
+        self.0.file(on, ask)
+    }
+
+    fn report<'a>(&'a self, on: On<'a>, ask: &'a k::ReportAsk) -> Asked<'a, a::Reported> {
+        self.0.report(on, ask)
     }
 }
 
