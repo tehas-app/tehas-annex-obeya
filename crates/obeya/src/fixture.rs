@@ -9,13 +9,12 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
-use hyper::Method;
 use serde_json::{Value, json};
 use tokio::sync::{broadcast, mpsc};
 
 use crate::Fut;
 use crate::answers::{
-    self, Access, Answered, Applied, Board, Changed, Comment, Console, Flow, HintKind, Me, Placed,
+    self, Access, Answered, Applied, Board, Changed, Comment, Console, Flow, Hint, Me, Placed,
     Planned, ReleasePressed, ReportCan, Reported, SignedOut, Skills, Taken, TextAdded, Ticket,
     Tickets, View,
 };
@@ -24,7 +23,7 @@ use crate::asks::{
 };
 use crate::decide;
 use crate::industry::read::{self, NO_RELEASES};
-use crate::industry::{Answer as Reply, Down, Fail, Hint, Industry, On};
+use crate::industry::{Down, Fail, Industry, On};
 use crate::model::{Answer, Args, Failure, Message, Model, ToolCall, ToolSpec};
 use crate::store::{Action, ChatKind, Choice, Choices, Draft, Filed, LineData, Speaker};
 use crate::tools::Tool;
@@ -1359,7 +1358,7 @@ impl State {
 
 pub struct World {
     state: Mutex<State>,
-    events: broadcast::Sender<HintKind>,
+    events: broadcast::Sender<Hint>,
     generation: AtomicU64,
     /// The last answer given to the port: its status and its body's bytes,
     /// as industry would send them.
@@ -1493,7 +1492,7 @@ impl World {
         }
     }
 
-    fn tell(&self, h: HintKind) {
+    fn tell(&self, h: Hint) {
         let _ = self.events.send(h);
     }
 
@@ -1520,8 +1519,8 @@ impl World {
             changed
         };
         if changed {
-            self.tell(HintKind::Ticket(Some(n)));
-            self.tell(HintKind::Tickets);
+            self.tell(Hint::Ticket(Some(n)));
+            self.tell(Hint::Tickets);
         }
     }
 
@@ -1601,7 +1600,7 @@ impl World {
                 }
             });
         }
-        self.tell(HintKind::Ticket(Some(BLUEPRINTED)));
+        self.tell(Hint::Ticket(Some(BLUEPRINTED)));
         let mut v = self.lock().view(BLUEPRINTED).unwrap_or_else(|| json!({}));
         v["said"] = json!(if kind == "reply" {
             "Your reply is sent to the planner. It reads it on its next turn."
@@ -1690,9 +1689,9 @@ impl World {
                 format!("#{n} is closed {how}.")
             }
         };
-        self.tell(HintKind::Ticket(Some(n)));
-        self.tell(HintKind::Tickets);
-        self.tell(HintKind::Releases);
+        self.tell(Hint::Ticket(Some(n)));
+        self.tell(Hint::Tickets);
+        self.tell(Hint::Releases);
         // Industry's answer is the view, with its sentence beside it.
         let mut view = self.lock().view(n).unwrap_or_else(|| json!({}));
         view["said"] = json!(said);
@@ -1937,7 +1936,7 @@ impl World {
                 s.prepared_at = None;
                 if more > 0 {
                     drop(s);
-                    self.tell(HintKind::Releases);
+                    self.tell(Hint::Releases);
                     return reply(409, json!({"error": gained_said(RELEASES[k].2, more)}));
                 }
                 // Merged and tagged. A patch rolls nothing; the
@@ -1949,7 +1948,7 @@ impl World {
                        "version": version, "pull": State::bump()})
             }
         };
-        self.tell(HintKind::Releases);
+        self.tell(Hint::Releases);
         reply(200, answer)
     }
 
@@ -1989,8 +1988,8 @@ impl World {
             s.order = to;
             moved
         };
-        self.tell(HintKind::Releases);
-        self.tell(HintKind::Tickets);
+        self.tell(Hint::Releases);
+        self.tell(Hint::Tickets);
         reply(
             200,
             json!({"ok": true, "said": format!("The plan is applied: {moved} tickets moved. The factory takes them in this order."), "moved": moved}),
@@ -2083,8 +2082,8 @@ impl World {
                 format!("#{n} is in {} now.", RELEASES[to].2)
             }
         };
-        self.tell(HintKind::Releases);
-        self.tell(HintKind::Tickets);
+        self.tell(Hint::Releases);
+        self.tell(Hint::Tickets);
         reply(200, json!({"ok": true, "said": said}))
     }
 
@@ -2263,7 +2262,7 @@ impl World {
             }
             s.points.entry(n).or_default().push(point.to_owned());
         }
-        self.tell(HintKind::Ticket(Some(n)));
+        self.tell(Hint::Ticket(Some(n)));
         reply(
             200,
             json!({"ok": true, "url": format!("https://example.com/acme/acme-web/issues/{n}")}),
@@ -2307,8 +2306,8 @@ impl World {
             }
             changed
         };
-        self.tell(HintKind::Ticket(Some(n)));
-        self.tell(HintKind::Tickets);
+        self.tell(Hint::Ticket(Some(n)));
+        self.tell(Hint::Tickets);
         reply(200, json!({"number": n, "changed": changed}))
     }
 
@@ -2420,7 +2419,7 @@ impl World {
             };
             (n, subs, epic, slot, RELEASES[slot].1)
         };
-        self.tell(HintKind::Tickets);
+        self.tell(Hint::Tickets);
         let subs_json: Vec<Value> = subs
             .iter()
             .map(|k| json!({"number": k, "url": format!("https://example.com/acme/acme-web/issues/{k}")}))
@@ -2434,28 +2433,6 @@ impl World {
 }
 
 impl Industry for FixtureIndustry {
-    // Obeya asks the port's methods, each answered below; the old form
-    // goes from the trait in step O4.9.
-    fn call<'a>(
-        &'a self,
-        _method: Method,
-        _path: &'a str,
-        _session: Option<&'a str>,
-        _body: Option<Value>,
-    ) -> Fut<'a, Result<Reply, Down>> {
-        Box::pin(async { Err(Down::Unreachable) })
-    }
-
-    // Obeya asks `hints`, the stream in its terms; the old form goes from
-    // the trait with `call` (step O4.9).
-    fn events<'a>(
-        &'a self,
-        _session: &'a str,
-        _factory: &'a str,
-    ) -> Fut<'a, Result<mpsc::Receiver<Hint>, Down>> {
-        Box::pin(async { Err(Down::Unreachable) })
-    }
-
     // ---- the person
 
     fn take<'a>(&'a self, _code: &'a str, _verifier: &'a str) -> Fut<'a, Result<Taken, Fail>> {
@@ -2530,7 +2507,7 @@ impl Industry for FixtureIndustry {
         Box::pin(async move { at(on, || self.0.skills()).await.read(&self.0, read::skills) })
     }
 
-    fn hints<'a>(&'a self, on: On<'a>) -> Fut<'a, Result<mpsc::Receiver<HintKind>, Down>> {
+    fn hints<'a>(&'a self, on: On<'a>) -> Fut<'a, Result<mpsc::Receiver<Hint>, Down>> {
         Box::pin(async move {
             if on.factory != FACTORY {
                 return Err(Down::Unreachable);

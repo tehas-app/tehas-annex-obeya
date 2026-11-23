@@ -19,9 +19,7 @@ use crate::asks::{
     ApplyAsk, AsCame, CommentAsk, FileAsk, MoveAsk, Place, ReleaseKind, ReportAsk, Slot, SubAsk,
 };
 use crate::decide;
-use crate::industry::{
-    self, Down, Fail, On, REPORT_OUTPUT_MAX, REPORT_SAID_MAX, REPORT_TITLE_MAX, Refusal, Why,
-};
+use crate::industry::{self, Down, Fail, On, Refusal, Why};
 use crate::live::{ChannelBody, KEEP_OPEN, News};
 use crate::store::{
     Chat, ChatKind, Claim, Command, File, Filed, LineData, Speaker, Stale, Summary,
@@ -1358,20 +1356,20 @@ async fn report(app: &Arc<App>, who: &Who, f: &str, body: &Value) -> R {
     let text = |k: &str| body[k].as_str().map(str::trim).unwrap_or("");
     let chars = |s: &str| s.chars().count();
     let title = text("title");
-    if title.is_empty() || chars(title) > REPORT_TITLE_MAX || title.contains('\n') {
+    if title.is_empty() || chars(title) > ReportAsk::TITLE_MAX || title.contains('\n') {
         return bad("The title must be one line of 1 to 200 characters.");
     }
     let (expected, instead) = (text("expected"), text("instead"));
-    if expected.is_empty() || chars(expected) > REPORT_SAID_MAX {
+    if expected.is_empty() || chars(expected) > ReportAsk::SAID_MAX {
         return bad("Say what you expected, in at most 4000 characters.");
     }
-    if chars(instead) > REPORT_SAID_MAX {
+    if chars(instead) > ReportAsk::SAID_MAX {
         return bad("Say what happened instead in at most 4000 characters.");
     }
     let Some(output) = body["body"].as_str().filter(|o| !o.trim().is_empty()) else {
         return bad("The debug output is missing.");
     };
-    if output.len() > REPORT_OUTPUT_MAX {
+    if output.len() > ReportAsk::OUTPUT_MAX {
         return bad("The debug output is longer than 2 MiB.");
     }
     let m = crate::mask::mask_secrets;

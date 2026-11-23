@@ -13,7 +13,7 @@ use hyper::{Response, StatusCode};
 use serde_json::{Value, json};
 
 use super::{App, Out, Who, error};
-use crate::answers::{Board, HintKind, RefillHint, ReleasesAnswer, Ticket};
+use crate::answers::{Board, Hint, RefillHint, ReleasesAnswer, Ticket};
 use crate::asks::{AnswerAsk, AsCame, ChangeAsk, MoveAsk, Place, Press, PressKind};
 use crate::decide;
 use crate::industry::{Down, Fail, On, Why};
@@ -1547,15 +1547,15 @@ fn signed_out(app: &App, login: &str, factory: &str) {
 }
 
 /// One hint from industry, acted on. False when the session is over.
-async fn hint(app: &Arc<App>, factory: &str, session: &str, h: HintKind) -> bool {
+async fn hint(app: &Arc<App>, factory: &str, session: &str, h: Hint) -> bool {
     match h {
-        HintKind::Tickets | HintKind::Queue => {
+        Hint::Tickets | Hint::Queue => {
             if let Err(Down::SignIn) = app.refresh(factory, session).await {
                 return false;
             }
         }
-        HintKind::Releases => app.hub.to_factory(factory, News::ReleasesChanged),
-        HintKind::Ticket(n) => {
+        Hint::Releases => app.hub.to_factory(factory, News::ReleasesChanged),
+        Hint::Ticket(n) => {
             if let Some(n) = n {
                 app.hub.to_factory(factory, News::TicketChanged { n });
                 millwright_round(app, factory, session, n).await;
@@ -1564,11 +1564,11 @@ async fn hint(app: &Arc<App>, factory: &str, session: &str, h: HintKind) -> bool
                 return false;
             }
         }
-        HintKind::Refill(Some(r)) => refill(app, factory, &r),
-        HintKind::SignedOut => return false,
+        Hint::Refill(Some(r)) => refill(app, factory, &r),
+        Hint::SignedOut => return false,
         // A refill that does not read is passed over, never guessed, and
         // so is a kind Obeya does not act on.
-        HintKind::Refill(None) | HintKind::Other => {}
+        Hint::Refill(None) | Hint::Other => {}
     }
     true
 }
