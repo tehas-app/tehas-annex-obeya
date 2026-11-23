@@ -14,7 +14,7 @@ import { PATH, bodies, signInNeeded } from "./obeya-routes.js";
 import { usePage } from "./obeya-page.state.js";
 import { LIVE as KIND } from "./obeya-events.js";
 
-/** @typedef {ReturnType<typeof feed>} Feed @import { Fed, ReleasesFeed, TicketsFeed } from "./obeya-types" */
+/** @typedef {ReturnType<typeof feed>} Feed @import { Fed, Refused, ReleasesFeed, TicketsFeed } from "./obeya-types" */
 
 const HEADERS = { accept: "application/json" };
 const ASK = { credentials: /** @type {RequestCredentials} */ ("same-origin"), headers: HEADERS };
@@ -122,7 +122,7 @@ export function live(on, out) {
     const [s] = [opened, ...on, factory].map((fn) => stream(PATH.live(), { ...LIVE, on: fn }));
     createEffect(() => (s.state() === "closed" && refused(s.status()) ? s.status() : 0), (status) => {
       if (!status) return;
-      const body = /** @type {any} */ (untrack(() => s.error()))?.data;
+      const body = /** @type {Refused} */ (untrack(() => s.error()))?.data;
       dispose();
       out(meaning("live", status), body && typeof body.error === "string" ? body.error : "");
     });

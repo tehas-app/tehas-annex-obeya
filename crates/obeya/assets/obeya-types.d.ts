@@ -211,6 +211,10 @@ export type Person = Omit<State, "busy" | "tickets" | "readable" | "releases" | 
 // body that cannot be read now is `down` with the server's sentence, and
 // the releases of a factory that plans none are `none`, its sentence.
 export type Body = { error?: unknown; planned?: unknown } | null;
+// What a route of the page API answered (obeya-routes.js, call).
+export type Reply = { status: number; body: unknown };
+// What the live stream's refusal holds (kit/stream.js, error()).
+export type Refused = { data?: Body } | null;
 type Unreadable = { down: true; error: string; tickets?: undefined; slots?: undefined; basis?: undefined; none?: undefined };
 export type TicketsFed = { tickets?: Ticket[]; generatedAt?: string | null; down?: undefined; error?: undefined } | Unreadable;
 export type ReleasesFed = (Releases & { down?: undefined; none?: undefined; error?: undefined })

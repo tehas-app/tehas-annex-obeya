@@ -7,7 +7,7 @@ import { meaning, why } from "./obeya-answers.js";
 import { DOWN } from "./obeya-text.js";
 
 /** @typedef {import("./obeya-answers.js").Why} Why */
-/** @typedef {{ status: number, body: any }} Reply */
+/** @import { Reply } from "./obeya-types" */
 /** @template [A=unknown] @typedef {{ ok: true, body: A } | { ok: false, why: Why, said: string, body: unknown }} Answer */
 
 const ASK = { credentials: /** @type {RequestCredentials} */ ("same-origin"), headers: { accept: "application/json" } };
