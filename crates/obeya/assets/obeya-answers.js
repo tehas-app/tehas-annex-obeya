@@ -4,31 +4,25 @@
 // the page goes on. Pure.
 import { DOWN } from "./obeya-text.js";
 
-/** @param {string} text */
-const json = (text) => { try { return JSON.parse(text); } catch (_) { return null; } };
-
 /** The sentence an answer gives for itself, or DOWN. @param {any} body */
 export const why = (body) => (body && typeof body.error === "string" ? body.error : DOWN);
 
-/** An answer that says the factory cannot be read now. @param {string} text */
-export const unreadable = (text) => ({ down: true, error: why(json(text)) });
+/** An answer that says the factory cannot be read now. @param {unknown} body */
+export const unreadable = (body) => ({ down: true, error: why(body) });
 
 /**
  * Industry's 404 for a factory that plans no releases, as Obeya passes it
  * on (`planned: false`): an empty plan with industry's sentence. Any other
  * 404 is unreadable.
- * @param {string} text
+ * @param {unknown} body
  */
-export function noReleases(text) {
-  const b = json(text);
-  return b && b.planned === false ? { none: why(b) } : unreadable(text);
-}
+export const noReleases = (body) => (/** @type {{ planned?: unknown } | null} */ (body)?.planned === false ? { none: why(body) } : unreadable(body));
 
 /**
- * Every status from 400 to 599, each read by `fn`: what does not answer
- * 2xx is shown in place, as the page did before the feeds, never thrown
- * into an island. A 401 asks for a sign-in all the same (the feed's meta).
- * @param {(text: string) => any} fn
+ * Every status from 400 to 599, each read by `fn` from the body: what does
+ * not answer 2xx is shown in place, as the page did before the feeds, never
+ * thrown into an island. A 401 asks for a sign-in all the same (the feed's meta).
+ * @param {(body: any) => any} fn
  */
 const failing = (fn) => Object.fromEntries(Array.from({ length: 200 }, (_, i) => [400 + i, fn]));
 

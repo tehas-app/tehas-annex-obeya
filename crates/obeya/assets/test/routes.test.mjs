@@ -11,8 +11,8 @@ import { fileURLToPath } from "node:url";
 
 globalThis.document = /** @type {any} */ ({ body: { dataset: { obeyaFactory: "acme" } } });
 
-const { ask, onSignIn, PATH, signInNeeded } = await import("../obeya-routes.js");
-const { MEANS } = await import("../obeya-answers.js");
+const { ask, bodies, onSignIn, PATH, shell, signInNeeded } = await import("../obeya-routes.js");
+const { MEANS, RELEASES, STATE } = await import("../obeya-answers.js");
 const { DOWN } = await import("../obeya-text.js");
 
 const API = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "..", "..", "src", "web", "api.rs"), "utf8");
@@ -180,4 +180,22 @@ test("a 401 asks for a sign-in, from an ask or a feed", async () => {
 test("a 2xx whose body is not JSON is an answer, with an empty body", async () => {
   answer = () => new Response("ok", { status: 200 });
   assert.deepEqual(await ask.toured(), { ok: true, body: {} });
+});
+
+test("the shell's settings are read once for each document, from its body", () => {
+  const d = /** @type {any} */ ({ body: { dataset: { obeyaFactory: "f", obeyaLanding: "/f/f/t/3", obeyaVersion: "1.2", obeyaAttachments: "true", obeyaCss: '{"obeya-board":"obeya-board.0a1b.css"}' } } });
+  const s = shell(d);
+  assert.deepEqual(s, { factory: "f", landing: "/f/f/t/3", version: "1.2", attachments: true, css: { "obeya-board": "obeya-board.0a1b.css" } });
+  d.body.dataset.obeyaFactory = "other";
+  assert.equal(shell(d), s);
+  assert.deepEqual(shell(/** @type {any} */ ({ body: { dataset: {} } })), { factory: "", landing: "", version: "", attachments: false, css: {} });
+});
+
+test("a feed's readers of the statuses that are data are handed the body parsed, null when it is not JSON", () => {
+  const releases = bodies(RELEASES), state = bodies(STATE);
+  assert.deepEqual(Object.keys(releases), Object.keys(RELEASES));
+  assert.deepEqual(releases[404](JSON.stringify({ error: "No releases.", planned: false })), { none: "No releases." });
+  assert.deepEqual(releases[404]("not json"), { down: true, error: DOWN });
+  assert.deepEqual(state[500](JSON.stringify({ error: "The store could not be read." })), { down: true, error: "The store could not be read." });
+  assert.deepEqual(state[401](""), { down: true, signIn: true });
 });
