@@ -13,10 +13,11 @@ use hyper::{Response, StatusCode};
 use serde_json::{Value, json};
 
 use super::{App, Out, Who, error};
-use crate::answers::{Board, HintKind, RefillHint, ReleasesAnswer, Ticket};
+use crate::answers::{Board, Hint, RefillHint, ReleasesAnswer, Ticket};
 use crate::asks::{AnswerAsk, AsCame, ChangeAsk, MoveAsk, Place, Press, PressKind};
 use crate::decide;
 use crate::industry::{Down, Fail, On, Why};
+use crate::live::News;
 use crate::store::{
     Act, Action, ChatKind, Choice, Choices, EditState, Internal, Line, LineData, Person, Pressed,
     Queued, Speaker, Status,
@@ -502,17 +503,24 @@ pub(super) async fn millwright_round(app: &Arc<App>, factory: &str, session: &st
 
 /// The page's view of a ticket from industry: its answer with Obeya's
 /// stage and frozen added, and where to try it in place of the preview:
-/// only while it is ready to merge and its preview is up (A22).
+/// whenever its preview is up, at any stage (D40).
 pub(super) fn with_stage(app: &App, factory: &str, n: u64, view: &Value) -> Value {
     let mut v = view.clone();
     crate::plain::view(&mut v);
-    let kind = v["state"]["kind"].as_str().unwrap_or("").to_owned();
+    let kind = decide::kind_of(
+        v["state"]["kind"].as_str().unwrap_or(""),
+        v["state"]["phase"].as_str(),
+    );
     if let Some(o) = v.as_object_mut() {
         let preview = o.remove("preview").and_then(|p| crate::answers::read(&p));
-        let link = decide::try_it(preview.as_ref()).filter(|_| decide::is_ready(&kind));
+        let link = decide::try_it(preview.as_ref());
         o.insert("tryIt".to_owned(), json!(link));
     }
     if v.is_object() {
+        if v["state"].is_object() {
+            // The page names a plugin's phase by Obeya's kind, as on the list.
+            v["state"]["kind"] = json!(kind);
+        }
         v["stage"] = json!(decide::stage(&kind));
         let listed = app.ticket(factory, n);
         let frozen =
@@ -735,14 +743,13 @@ fn may_be_sent(app: &App, factory: &str, n: u64) -> Response<Out> {
 
 /// Tells the factory's pages that ticket `n` may have changed.
 fn ticket_changed(app: &App, factory: &str, n: u64) {
-    app.hub
-        .to_factory(factory, json!({"kind": "ticket", "n": n}));
+    app.hub.to_factory(factory, News::TicketChanged { n });
 }
 
 /// A person's close of ticket `n` (D15), from the page's own dialog only,
 /// which asked first: never from a helper's line. It goes out held to
-/// industry's shape, as the person. The sentence said, industry's own when
-/// it says one, and the ticket's view after it.
+/// industry's shape, as the person. Industry's sentence, in Obeya's words,
+/// and the ticket's view after it.
 pub(super) async fn close(
     app: &Arc<App>,
     who: &Who,
@@ -779,10 +786,7 @@ pub(super) async fn close(
         ),
         None,
     );
-    let said = closed.said.map_or_else(
-        || format!("#{n} is closed as {words}."),
-        |s| crate::plain::sentence(&decide::close_said(&s)),
-    );
+    let said = crate::plain::sentence(&decide::close_said(&closed.said));
     Ok((said, with_stage(app, factory, n, closed.view.doc.as_json())))
 }
 
@@ -920,8 +924,7 @@ pub(super) async fn add_text(
     for c in chats {
         note(app, &who.login, factory, &c, &said);
     }
-    app.hub
-        .to_factory(factory, json!({"kind": "ticket", "n": n}));
+    app.hub.to_factory(factory, News::TicketChanged { n });
     Ok(())
 }
 
@@ -1043,8 +1046,7 @@ async fn change_text(
     for c in chats {
         note(app, &who.login, factory, &c, &said);
     }
-    app.hub
-        .to_factory(factory, json!({"kind": "ticket", "n": n}));
+    app.hub.to_factory(factory, News::TicketChanged { n });
     Ok(())
 }
 
@@ -1149,7 +1151,7 @@ pub(super) async fn choose(
                 cid,
                 &format!("@{login} moved #{n} to {place}"),
             );
-            app.hub.to_factory(factory, json!({"kind": "releases"}));
+            app.hub.to_factory(factory, News::ReleasesChanged);
         }
         Action::Plan => go = json!({"view": "milestones", "plan": "auto"}),
         Action::Open { n } => go = json!({"ticket": n}),
@@ -1388,15 +1390,15 @@ pub(super) fn status_change(app: &Arc<App>, factory: &str, n: u64, from: &str, t
             from: decide::stage(from),
             to: decide::stage(to),
             by: by.to_owned(),
-            from_name: decide::stage_name(from).to_owned(),
-            to_name: decide::stage_name(to).to_owned(),
+            from_name: decide::stage_name(from).into_owned(),
+            to_name: decide::stage_name(to).into_owned(),
             says: says.clone(),
             try_it: link.clone(),
             preview_up: None,
         };
         let text = headed(direct, &title, said);
         let at = (login.as_str(), &*p, cid.as_str());
-        if !tell_status(app, factory, at, &text, status, decide::stage_name(to)) {
+        if !tell_status(app, factory, at, &text, status, &decide::stage_name(to)) {
             continue;
         }
         // Still frozen through its epic: the epic's last work to end
@@ -1489,8 +1491,8 @@ pub(super) fn preview_up(app: &Arc<App>, factory: &str, n: u64, link: &decide::T
             from: review,
             to: review,
             by: "factory".to_owned(),
-            from_name: decide::stage_name("in_review").to_owned(),
-            to_name: decide::stage_name("in_review").to_owned(),
+            from_name: decide::stage_name("in_review").into_owned(),
+            to_name: decide::stage_name("in_review").into_owned(),
             says: None,
             try_it: Some(link.clone()),
             preview_up: Some(true),
@@ -1503,13 +1505,13 @@ pub(super) fn preview_up(app: &Arc<App>, factory: &str, n: u64, link: &decide::T
             at,
             &text,
             data,
-            decide::stage_name("in_review"),
+            &decide::stage_name("in_review"),
         );
     }
 }
 
 /// The next release was filled from the backlog: a note in the chats about
-/// the tickets that moved, and a word to the pages.
+/// the tickets that moved. The pages hear it as those chats' lines (D27).
 fn refill(app: &Arc<App>, factory: &str, r: &RefillHint) {
     let RefillHint { release, tickets } = r;
     if tickets.is_empty() {
@@ -1536,44 +1538,47 @@ fn refill(app: &Arc<App>, factory: &str, r: &RefillHint) {
             }
         }
     }
-    app.hub.to_factory(
-        factory,
-        json!({"kind": "refill", "release": release, "tickets": tickets}),
-    );
 }
 
 fn signed_out(app: &App, login: &str, factory: &str) {
     app.hub.to_person(
         login,
         factory,
-        json!({"kind": "signed_out", "error": super::SIGN_IN}),
+        News::SessionEnded {
+            error: super::SIGN_IN,
+        },
     );
 }
 
 /// One hint from industry, acted on. False when the session is over.
-async fn hint(app: &Arc<App>, factory: &str, session: &str, h: HintKind) -> bool {
+async fn hint(app: &Arc<App>, factory: &str, login: &str, session: &str, h: Hint) -> bool {
     match h {
-        HintKind::Tickets | HintKind::Queue => {
+        Hint::Tickets | Hint::Queue => {
             if let Err(Down::SignIn) = app.refresh(factory, session).await {
                 return false;
             }
         }
-        HintKind::Releases => app.hub.to_factory(factory, json!({"kind": "releases"})),
-        HintKind::Ticket(n) => {
+        Hint::Releases => app.hub.to_factory(factory, News::ReleasesChanged),
+        Hint::Ticket(n) => {
             if let Some(n) = n {
-                app.hub
-                    .to_factory(factory, json!({"kind": "ticket", "n": n}));
+                app.hub.to_factory(factory, News::TicketChanged { n });
                 millwright_round(app, factory, session, n).await;
             }
             if let Err(Down::SignIn) = app.refresh(factory, session).await {
                 return false;
             }
         }
-        HintKind::Refill(Some(r)) => refill(app, factory, &r),
-        HintKind::SignedOut => return false,
+        Hint::Refill(Some(r)) => refill(app, factory, &r),
+        Hint::SignedOut => return false,
+        // To the person's own pages, as each person's stream from industry
+        // carries it once: to the factory's it would come once a person.
+        Hint::Factory { name, envelope } => {
+            app.hub
+                .to_person(login, factory, News::Factory { name, envelope });
+        }
         // A refill that does not read is passed over, never guessed, and
         // so is a kind Obeya does not act on.
-        HintKind::Refill(None) | HintKind::Other => {}
+        Hint::Refill(None) | Hint::Other => {}
     }
     true
 }
@@ -1615,7 +1620,7 @@ pub(super) async fn upstream(app: &Arc<App>, factory: &str, login: &str) {
                         h = rx.recv() => match h {
                             None => break,
                             Some(h) => {
-                                if !hint(app, factory, &session, h).await {
+                                if !hint(app, factory, login, &session, h).await {
                                     app.sessions.end_industry(&session);
                                     signed_out(app, login, factory);
                                     return;

@@ -4,31 +4,25 @@
 // the page goes on. Pure.
 import { DOWN } from "./obeya-text.js";
 
-/** @param {string} text */
-const json = (text) => { try { return JSON.parse(text); } catch (_) { return null; } };
-
 /** The sentence an answer gives for itself, or DOWN. @param {any} body */
 export const why = (body) => (body && typeof body.error === "string" ? body.error : DOWN);
 
-/** An answer that says the factory cannot be read now. @param {string} text */
-export const unreadable = (text) => ({ down: true, error: why(json(text)) });
+/** An answer that says the factory cannot be read now. @param {unknown} body */
+export const unreadable = (body) => ({ down: true, error: why(body) });
 
 /**
  * Industry's 404 for a factory that plans no releases, as Obeya passes it
  * on (`planned: false`): an empty plan with industry's sentence. Any other
  * 404 is unreadable.
- * @param {string} text
+ * @param {unknown} body
  */
-export function noReleases(text) {
-  const b = json(text);
-  return b && b.planned === false ? { none: why(b) } : unreadable(text);
-}
+export const noReleases = (body) => (/** @type {{ planned?: unknown } | null} */ (body)?.planned === false ? { none: why(body) } : unreadable(body));
 
 /**
- * Every status from 400 to 599, each read by `fn`: what does not answer
- * 2xx is shown in place, as the page did before the feeds, never thrown
- * into an island. A 401 asks for a sign-in all the same (the feed's meta).
- * @param {(text: string) => any} fn
+ * Every status from 400 to 599, each read by `fn` from the body: what does
+ * not answer 2xx is shown in place, as the page did before the feeds, never
+ * thrown into an island. A 401 asks for a sign-in all the same (the feed's meta).
+ * @param {(body: any) => any} fn
  */
 const failing = (fn) => Object.fromEntries(Array.from({ length: 200 }, (_, i) => [400 + i, fn]));
 
@@ -67,3 +61,27 @@ export function factory(tickets, releases) {
  * @param {any} v @param {number} n
  */
 export const viewOf = (v, n) => (v && !v.down ? { view: { ...v, issue: v.issue || n }, down: false } : { view: null, down: true });
+
+/** @typedef {"missing" | "stale" | "refused" | "too-big" | "down" | "unanswered" | "sign-in"} Why */
+
+/**
+ * What a status means for each ask of the page API (obeya-routes.js), past
+ * the rule for all: 2xx is an answer, 401 a sign-in, any other 4xx refused,
+ * a request that could not be made (status 0) unanswered, the rest down.
+ * Each row is what the callers tell apart today.
+ * @type {Record<string, Record<number, Why>>}
+ */
+export const MEANS = {
+  signIn: {}, signOut: {}, clearHistory: {},
+  newChat: {}, chat: { 404: "missing" }, removeChat: { 409: "refused" }, say: { 409: "stale" }, choose: {}, pressLine: {}, draft: {},
+  fileDraft: {}, keepDraft: {}, pin: { 409: "refused" }, markRead: {}, upload: { 404: "refused", 413: "too-big" },
+  ticketChat: { 404: "missing" }, sessionPage: { 404: "missing" }, act: {}, comment: {}, debug: { 404: "missing" }, report: {},
+  plan: {}, apply: { 409: "stale" }, moveUnit: {}, prepare: {}, release: {},
+  search: {}, anchors: {}, toured: {}, addCommand: {}, shareCommand: {}, removeCommand: {},
+};
+
+/**
+ * The why of a status that is not 2xx, for the ask `name`.
+ * @param {string} name @param {number} status @returns {Why}
+ */
+export const meaning = (name, status) => (status === 401 ? "sign-in" : status === 0 ? "unanswered" : (MEANS[name] || {})[status] || (status >= 400 && status < 500 ? "refused" : "down"));

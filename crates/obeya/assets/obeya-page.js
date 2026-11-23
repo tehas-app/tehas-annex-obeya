@@ -8,10 +8,12 @@
 // which shows at once. What the first view does not need, the views over
 // the chat, the menus, the dialogs and their presses, loads on first use.
 import { button, el, face, use } from "./obeya-kit.js";
-import { again, api as apiOf, call, each, follow, land, live, onSignIn, peek, person, releases, said, tickets, view, when } from "./obeya-data.render.js";
-import { CHAT_ID, at, href, order } from "./obeya-route.js";
-import { chatTitle, repoName } from "./obeya-text.js";
+import { again, each, follow, land, live, peek, person, releases, tickets, view, when } from "./obeya-data.render.js";
+import { ask, onSignIn, shell } from "./obeya-routes.js";
+import { CHAT_ID, at, baseOf, href, order } from "./obeya-route.js";
+import { chatTitle, isWizard, repoName } from "./obeya-text.js";
 import { usePage } from "./obeya-page.state.js";
+import { LIVE, islandEvent } from "./obeya-events.js";
 import "./obeya-topbar.js";
 import "./obeya-side.js";
 import "./obeya-chat.js";
@@ -40,9 +42,8 @@ const cols = () => import("./obeya-columns.js");
  * @returns {{ stop: () => void }}
  */
 function start({ window: w, document: d }) {
-  use(d);
-  const body = d.body, f = body.dataset.obeyaFactory || "", base = "/f/" + f, landing = body.dataset.obeyaLanding || "";
-  const api = apiOf("");
+  const sh = shell(d), body = d.body, f = sh.factory, base = baseOf(f), landing = sh.landing;
+  use(d, sh.css);
   // The page store holds the person's state. The controller lands each
   // write at once, so what it reads next is what it wrote; inside a
   // press's action the writes are held until the action ends.
@@ -56,7 +57,7 @@ function start({ window: w, document: d }) {
   let alive = true, endLive = () => {}, applying = false, searchTimer = 0;
   /** @type {(() => void) | null} */
   let stopCols = null;
-  set({ factory: f, base, version: body.dataset.obeyaVersion || "", attachments: body.dataset.obeyaAttachments === "true" });
+  set({ factory: f, base, version: sh.version, attachments: sh.attachments });
   // Whether the person put the logbook away is this browser's, kept by
   // obeya-columns.js; read before the first view draws, so it does not show
   // for a moment.
@@ -143,7 +144,7 @@ function start({ window: w, document: d }) {
   function takeChat(b, found) {
     const c = b.chat;
     page.actions.chat(c);
-    setCur({ cid: c.cid, n: c.kind !== "wizard" ? c.ticket : null, chat: c, lines: b.lines || [], loading: false, missing: false, found });
+    setCur({ cid: c.cid, n: !isWizard(c) ? c.ticket : null, chat: c, lines: b.lines || [], loading: false, missing: false, found });
     if (c.unread) markRead(c.cid);
   }
   /** @param {any} c */
@@ -157,7 +158,7 @@ function start({ window: w, document: d }) {
   function markRead(cid) {
     const c = S().chats.find((x) => x.cid === cid);
     if (c && c.unread) { page.actions.chat({ ...c, unread: null }); land(); }
-    call("POST", api + "/chats/" + cid + "/read", {});
+    ask.markRead(cid);
   }
   /** What is open, and how the address follows it. @param {Partial<import("./obeya-store.js").Open>} cur @param {Mode} mode @param {Partial<State>} [more] */
   function show(cur, mode, more) {
@@ -168,26 +169,26 @@ function start({ window: w, document: d }) {
   /** @param {string} cid @param {number | null} [seq] @param {Mode} [mode] */
   async function openChat(cid, seq = null, mode = "push") {
     const c = S().chats.find((x) => x.cid === cid);
-    show({ cid, n: c && c.kind !== "wizard" ? c.ticket : null, chat: c || null, loading: true, found: seq }, mode);
+    show({ cid, n: c && !isWizard(c) ? c.ticket : null, chat: c || null, loading: true, found: seq }, mode);
     if (!CHAT_ID.test(cid)) return missing({ cid });
-    const a = await call("GET", api + "/chats/" + cid);
+    const a = await ask.chat(cid);
     if (S().cur.cid !== cid) return;
-    if (a.status === 404) return missing({ cid });
-    if (a.status !== 200) { setCur({ loading: false }); return toast(said(a)); }
+    if (!a.ok && a.why === "missing") return missing({ cid });
+    if (!a.ok) { setCur({ loading: false }); return toast(a.said); }
     takeChat(a.body, seq);
     const n = S().cur.n;
     if (n) { write("replace"); loadView(n); }
   }
   /** @param {number} n @param {number | null} [seq] @param {Mode} [mode] */
   async function openTicket(n, seq = null, mode = "push") {
-    const s = S(), c = s.chats.find((x) => x.kind !== "wizard" && x.ticket === n);
+    const s = S(), c = s.chats.find((x) => !isWizard(x) && x.ticket === n);
     show({ cid: c ? c.cid : null, n, chat: c || null, loading: true, found: seq }, mode,
       { recent: [{ n, at: Date.now() + s.skew }].concat(s.recent.filter((r) => r.n !== n)).slice(0, 50) });
     loadView(n);
-    const a = await call("GET", api + "/t/" + n);
+    const a = await ask.ticketChat(n);
     if (S().cur.n !== n) return;
-    if (a.status === 404) return missing({ n });
-    if (a.status !== 200) { setCur({ loading: false }); return toast(said(a)); }
+    if (!a.ok && a.why === "missing") return missing({ n });
+    if (!a.ok) { setCur({ loading: false }); return toast(a.said); }
     takeChat(a.body, seq);
   }
   /** @param {import("./obeya-route.js").ChatRef} ref */
@@ -197,8 +198,8 @@ function start({ window: w, document: d }) {
   async function reloadChat() {
     const cid = S().cur.cid;
     if (!cid) return;
-    const a = await call("GET", api + "/chats/" + cid);
-    if (a.status === 200 && S().cur.cid === cid) takeChat(a.body, S().cur.found);
+    const a = await ask.chat(cid);
+    if (a.ok && S().cur.cid === cid) takeChat(a.body, S().cur.found);
   }
   /** @param {string} cid */
   function gone(cid) {
@@ -216,7 +217,7 @@ function start({ window: w, document: d }) {
     if (kind === "milestones") { loadReleases(); if (plan === true) acts().then((x) => x.propose(P)); }
     if (kind === "commands") loadState();
   }
-  const sheetTicket = () => { const c = S().cur.chat; return c ? (c.kind === "wizard" ? c.filed : c.ticket) : S().cur.n; };
+  const sheetTicket = () => { const c = S().cur.chat; return c ? (isWizard(c) ? c.filed : c.ticket) : S().cur.n; };
   const logShown = () => !!sheetTicket() && !S().cur.missing && !S().logHidden;
   function closeSheet() { if (!S().sheet) return; set({ sheet: null }); write("replace"); }
   /** @param {import("./obeya-route.js").ListRoute} l @param {string} [q] @param {Mode} [mode] */
@@ -231,8 +232,10 @@ function start({ window: w, document: d }) {
   // ---- Search ----
   /** @param {string} q */
   async function searchFor(q) {
-    const a = await call("GET", api + "/search?q=" + encodeURIComponent(q));
-    return a.status === 200 ? { tickets: a.body.tickets || [], messages: a.body.messages || [] } : { tickets: [], messages: [] };
+    const a = await ask.search(q);
+    if (!a.ok) return { tickets: [], messages: [] };
+    const b = /** @type {{ tickets?: unknown[], messages?: unknown[] }} */ (a.body);
+    return { tickets: b.tickets || [], messages: b.messages || [] };
   }
   /** @param {string} q @param {boolean} [now] */
   function query(q, now) {
@@ -266,31 +269,31 @@ function start({ window: w, document: d }) {
     // The store's own write of this event first.
     land();
     const s = S(), open = s.cur.n || sheetTicket();
-    if (e.kind === "chat" && e.chat.cid === s.cur.cid && e.chat.unread) markRead(e.chat.cid);
-    else if (e.kind === "gone") { if (s.q) query(s.q, true); if (s.cur.cid === e.cid) newChat("replace"); }
-    else if (e.kind === "done" && e.cid !== s.cur.cid) {
+    if (e.kind === LIVE.chatChanged && e.chat.cid === s.cur.cid && e.chat.unread) markRead(e.chat.cid);
+    else if (e.kind === LIVE.chatRemoved) { if (s.q) query(s.q, true); if (s.cur.cid === e.cid) newChat("replace"); }
+    else if (e.kind === LIVE.turnEnded && e.cid !== s.cur.cid) {
       const c = s.chats.find((x) => x.cid === e.cid);
       if (c) toast((e.decision ? "A decision is waiting in " : "Reply in ") + chatTitle(c), { label: "Open", fn: () => openChat(c.cid) });
       if (e.decision) try { w.navigator.vibrate && w.navigator.vibrate([60, 40, 60]); } catch (_) { /* no vibration here */ }
-    } else if (e.kind === "tickets") {
+    } else if (e.kind === LIVE.ticketsChanged) {
       const was = ticketNow(open);
       // The event carries the list: into the feed, with no second read.
       if (Array.isArray(e.tickets)) { tickets().put({ tickets: e.tickets, generatedAt: e.generatedAt ?? null }); land(); }
       else await again(tickets());
       if (open && alive) (await acts()).told(P, open, was, ticketNow(open), "row");
-    } else if (e.kind === "releases") {
+    } else if (e.kind === LIVE.releasesChanged) {
       await again(releases());
       if (alive && S().sheet?.kind === "milestones") (await acts()).told(P, 0, null, null, "releases");
-    } else if (e.kind === "ticket" && e.n === open) {
+    } else if (e.kind === LIVE.ticketChanged && e.n === open) {
       const was = peek(view(e.n));
       viewed.add(e.n);
       await again(view(e.n));
       if (alive) (await acts()).told(P, e.n, was, peek(view(e.n)), "view");
-    } else if (e.kind === "signed_out") signedOut(e.error || "");
+    } else if (e.kind === LIVE.sessionEnded) signedOut(e.error || "");
   }
   function startLive() {
     endLive();
-    endLive = live([page.actions.live, news], (status, text) => { if (status === 401) signedOut(text); else if (text) toast(text); });
+    endLive = live([page.actions.live, news], (why, text) => { if (why === "sign-in") signedOut(text); else if (text) toast(text); });
   }
 
   // ---- Showing what an address names ----
@@ -353,15 +356,14 @@ function start({ window: w, document: d }) {
     "chat:keep": later((m) => m.keep(P)),
     "chat:change": later((m) => m.change(P)),
     "chat:view-ticket": () => openSheet("ticket"),
-    // Prioritize (obeya-prioritize.js) opens the board with its address.
-    "prioritize:open": () => openSheet("milestones"),
     "chat:copied": (x) => toast(x.ok ? "Copied " + x.ref + ". Mention it in another chat to bring this one in." : "Copy this to mention the chat: " + x.ref),
     "chat:answer": later((m, x) => m.answer(P, x.n, x.text)),
-    "chat:prioritize": (x) => { import("./obeya-prioritize.js").then((m) => m.prioritize(x.n, !!x.epic)); },
+    // Prioritize opens the board with its address, then finds the card.
+    "chat ticket:prioritize": (x) => { import("./obeya-prioritize.js").then((m) => m.prioritize(x.n, !!x.epic, () => openSheet("milestones"))); },
     // View session, on a frozen ticket's band (obeya-session.js).
-    "session:open": (x) => { import("./obeya-session.js").then((m) => m.openSession(P, x.n)); },
+    "chat ticket:session": (x) => { import("./obeya-session.js").then((m) => m.openSession(P, x.n)); },
     // Debug output, among a ticket's presses where the setting is on (D17).
-    "debug:open": (x) => { import("./obeya-debug.js").then((m) => m.openDebug(P, x.n)); },
+    "chat ticket:debug": (x) => { import("./obeya-debug.js").then((m) => m.openDebug(P, x.n)); },
     // The presses under the box, on the ticket or the epic the chat is about.
     "chat:act": later((m, x) => m.act(P, x.n, x.action)),
     "chat:plan-epic": later((m, x) => m.planEpic(P, x.n)),
@@ -376,7 +378,7 @@ function start({ window: w, document: d }) {
     for (const [key, fn] of Object.entries(map)) {
       const [names, verb] = key.split(":");
       for (const n of names.split(" ")) {
-        const name = "obeya-" + n + ":" + verb;
+        const name = islandEvent(n, verb);
         /** @param {Event} e */
         const h = (e) => fn(/** @type {CustomEvent} */ (e).detail || {});
         d.addEventListener(name, h);
@@ -389,7 +391,7 @@ function start({ window: w, document: d }) {
   const hear = () => acts().then((m) => { if (!heard && alive) { heard = true; listen(m.events(P)); } });
 
   /** What the parts loaded later work with. @type {any} */
-  const P = { w, d, body, f, S, set, setCur, page, call, api, landing, toast, write, modal, ticketNow, releasesNow: () => peek(releases()), planning: null, peers: null, here: new Map(), there: new Map(), endLive: () => endLive(), boot: () => boot(),
+  const P = { w, d, body, f, S, set, setCur, page, ask, landing, toast, write, modal, ticketNow, releasesNow: () => peek(releases()), planning: null, peers: null, here: new Map(), there: new Map(), endLive: () => endLive(), boot: () => boot(),
     signedOut, loadState, loadTickets, loadReleases, loadView, upsertChat, openChat, openTicket, openSheet, openList, closeList, newChat, closeSheet, reloadChat,
     gone, query, clearSearch };
 
@@ -527,7 +529,7 @@ function start({ window: w, document: d }) {
   async function boot() {
     const first = at(w.location, base);
     // A plan named by the address is asked for at once: it takes the longest.
-    if (first.view === "milestones" && first.plan) P.planning = call("POST", api + "/releases/plan", {});
+    if (first.view === "milestones" && first.plan) P.planning = ask.plan();
     // The first answers; after a sign-in, asked again.
     for (const f of [person(), tickets(), releases()]) if (booted) f.refresh();
     booted = true;

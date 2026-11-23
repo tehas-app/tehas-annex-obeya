@@ -8,7 +8,7 @@ import { Errored, For, Loading, createEffect, createSignal, html, latest, untrac
 import { ICON, attachment, debugPress, epicId, face, frozen, icon, input, line, md, num, part, press, pressing, skeleton, useModel, viewOn } from "./obeya-parts.render.js";
 import { usePage } from "./obeya-page.state.js";
 import { busy, copier, copy } from "./obeya-kit.js";
-import { DOWN } from "./obeya-text.js";
+import { DOWN, isEpic, isWizard } from "./obeya-text.js";
 import { model, presses as pressesOf, progress as progressOf } from "./obeya-chat.model.js";
 import { view } from "./obeya-data.render.js";
 import { viewOf } from "./obeya-answers.js";
@@ -49,9 +49,9 @@ export const mount = viewOn((props, ctx, host) => {
       return [html`<div class="obeya-topic-top"><h2 class="obeya-topic-title">${mode === "missing" ? "This chat is not here" : "New chat"}</h2></div>`,
         html`<div class="obeya-topic-what">${mode === "missing" ? null : html`<span class="obeya-tag obeya-k-wizard">New</span>`}</div>`];
     }
-    const what = t.kind === "wizard"
+    const what = isWizard(t)
       ? [html`<span class="obeya-tag obeya-k-wizard">New</span>`, html`<small>${t.when}</small>`]
-      : html`<span class=${"obeya-tag obeya-k-" + t.kind}>${t.kind === "epic" ? "Epic" : "Ticket"}</span>`;
+      : html`<span class=${"obeya-tag obeya-k-" + t.kind}>${isEpic(t) ? "Epic" : "Ticket"}</span>`;
     const title = [t.n ? [num(t.n, t.epic, "obeya-num"), " "] : null, t.title];
     const ref = t.helper + "#" + t.cid;
     /** A press in the corner, named on hover. @param {string} cls @param {string} label @param {string} svg @param {() => void} fn @param {string} [name] */
@@ -73,7 +73,7 @@ export const mount = viewOn((props, ctx, host) => {
   /** The ticket's progress, with a frozen ticket's band and the millwright's ask. @param {any} p */
   const progress = (p) => !p ? null : [
     html`<div class="obeya-progress-in obeya-compact">${line(p.stages)}<button class="obeya-progress-more" type="button" onClick=${press(() => emit("view-ticket"))}>Details</button></div>`,
-    html`<div class="obeya-t-actions" hidden=${!p.frozen && !p.ask && !p.stale}>${p.frozen ? frozen(p.n, p.frozen, "here") : null}${p.stale ? html`<p class="obeya-pending">${p.stale}</p>` : null}${p.ask ? [
+    html`<div class="obeya-t-actions" hidden=${!p.frozen && !p.ask && !p.stale}>${p.frozen ? frozen(p.n, p.frozen, "here", () => emit("session", { n: p.n })) : null}${p.stale ? html`<p class="obeya-pending">${p.stale}</p>` : null}${p.ask ? [
       html`<p class="obeya-ask">${"The millwright asks: " + p.ask.question}</p>`,
       p.ask.options.map((/** @type {any} */ o) => html`<button class="obeya-btn" type="button" aria-busy=${o.busy ? "true" : null} disabled=${o.busy || o.off} title=${o.off ? DOWN : null}
         onClick=${pressing(() => emit("answer", { n: p.n, text: o.text }))}>${o.text}</button>`),
@@ -114,7 +114,7 @@ export const mount = viewOn((props, ctx, host) => {
       x.pr ? out(x.pr, "obeya-btn", "Open the pull request") : null,
       (x.question || []).map((/** @type {any} */ q) => btn("obeya-btn obeya-primary", q.label, pressing(() => emit("act", { n: x.n, action: { kind: "answer", choice: q.choice } })), { disabled: q.sent || !!q.why, busy: q.busy, title: q.why })),
       rest(x.actions).map(act),
-      x.debug ? debugPress(x.n) : null,
+      x.debug ? debugPress(() => emit("debug", { n: x.n })) : null,
     ];
   };
 
@@ -220,8 +220,8 @@ export const mount = viewOn((props, ctx, host) => {
    * from industry's view of it, or an epic ("e"), from the releases.
    */
   const about = part(() => {
-    const s = page.state, c = s.cur.chat, n = c ? (c.kind === "wizard" ? c.filed : c.ticket) : s.cur.n;
-    return n ? ((c && (c.kind === "epic" || c.joined)) ? "e" : "t") + n : null;
+    const s = page.state, c = s.cur.chat, n = c ? (isWizard(c) ? c.filed : c.ticket) : s.cur.n;
+    return n ? ((c && (isEpic(c) || c.joined)) ? "e" : "t") + n : null;
   });
   const epicRow = useModel((s) => pressesOf(s), props);
   /**

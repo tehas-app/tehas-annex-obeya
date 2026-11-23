@@ -412,6 +412,53 @@ async fn the_gateway_out_of_reach_keeps_the_message_and_offers_try_again() {
     assert_eq!(l.len(), 2);
 }
 
+/// A line of a kind this Obeya does not know, with fields it does not know,
+/// `blocks` among them, as a later Obeya may store: the chat still reads, the
+/// page is sent the line as it was stored, and the next turn is given its
+/// text (D31).
+#[tokio::test]
+async fn a_line_of_an_unknown_kind_reaches_the_page_and_the_next_turn() {
+    let w = World::new();
+    let c = w.sign_in("alice").await;
+    let (cid, v) = new_chat(&w, &c).await;
+    w.app
+        .stores
+        .person("alice")
+        .unwrap()
+        .with(|db| {
+            db.execute(
+                "INSERT INTO lines (cid, seq, at, who, text, data) VALUES (?1, 1, 5, 'card', 'Two builds this week.', ?2)",
+                [cid.as_str(), r#"{"blocks":[{"type":"chart","series":[1,2]}]}"#],
+            )
+        })
+        .unwrap();
+    let l = lines(&w, &c, &cid).await;
+    assert_eq!(
+        l,
+        vec![
+            json!({"seq": 1, "at": 5, "who": "card", "text": "Two builds this week.",
+                    "blocks": [{"type": "chart", "series": [1, 2]}]})
+        ]
+    );
+    w.model.says("Both passed.");
+    let r = w
+        .call(
+            Method::POST,
+            &format!("{F}/chats/{cid}/say"),
+            Some(json!({"text": "Did they pass", "version": v})),
+            Some(&c),
+        )
+        .await;
+    assert_eq!(r.status, 202, "{}", r.text);
+    w.app.settled().await;
+    let asked = format!("{:?}", w.model.asked.lock().unwrap());
+    assert!(asked.contains("Two builds this week."), "{asked}");
+    let l = lines(&w, &c, &cid).await;
+    assert_eq!(l.len(), 3);
+    assert_eq!(l[0]["blocks"][0]["type"], "chart");
+    assert_eq!(l[2]["text"], "Both passed.");
+}
+
 // ------------------------------------------------------- industry down
 
 #[tokio::test]
@@ -969,11 +1016,15 @@ fn offers_prepared() -> Value {
                   "release": {"can": true, "why": null},
                   "pull": {"number": 77, "url": "https://github.com/acme/acme-web/pull/77"},
                   "changes": [{"issue": 440, "title": "feat: dark mode", "kind": "feature"}],
-                  "notes": null, "uat": {"url": null, "state": "building"}},
+                  "notes": null, "uat": {"url": null, "state": "building"},
+                  "roll": {"mode": "off", "state": "off", "at": null,
+                           "why": "A person prepares each release: rolling forward is off.", "auto": false}},
         "patch": {"version": "0.10.1", "state": "none",
                   "prepare": {"can": false, "why": "A version bump waits to be released."},
                   "release": {"can": false, "why": "Another version bump waits to be released."},
-                  "pull": null, "changes": [], "notes": null, "uat": null}
+                  "pull": null, "changes": [], "notes": null, "uat": null,
+                  "roll": {"mode": "off", "state": "off", "at": null,
+                           "why": "A person prepares each release: rolling forward is off.", "auto": false}}
     })
 }
 
@@ -1098,12 +1149,12 @@ async fn a_release_roll_reads_whole_or_is_left_out_never_on() {
         assert_eq!(r.body["release"]["minor"]["prepare"]["can"], true, "{bad}");
         assert_eq!(r.body["release"]["patch"], offers_rolling()["patch"]);
     }
-    // An industry before the roll: the presses read without it.
-    let mut before = offers_prepared();
-    assert!(before["minor"].get("roll").is_none());
-    before["patch"].as_object_mut().unwrap().remove("roll");
-    let r = read(before.clone()).await;
-    assert_eq!(r.body["release"], before);
+    // An offer without its roll does not read: the presses cannot be read
+    // now, never "both on" (D24).
+    let mut left_out = offers_prepared();
+    left_out["patch"].as_object_mut().unwrap().remove("roll");
+    let r = read(left_out).await;
+    assert_eq!(r.body["release"], Value::Null);
 }
 
 #[tokio::test]

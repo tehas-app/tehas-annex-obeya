@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { CHANGE, SENT, STAGES, ago, chatKind, chatState, chatTitle, fileLabel, minor, ms, ordinal, repoName, segs, short, sizeOf, ticketPresses, words } from "../obeya-text.js";
+import { CHANGE, SENT, STAGES, aboutTicket, ago, chatKind, chatState, chatTitle, fileLabel, isEpic, isWizard, minor, ms, repoName, segs, short, sizeOf, ticketPresses, words } from "../obeya-text.js";
 
 const H = 3600e3;
 
@@ -24,7 +24,6 @@ test("words for a ticket", () => {
 });
 
 test("small helpers", () => {
-  assert.deepEqual([1, 2, 3, 4, 11, 12, 13, 21].map(ordinal), ["1st", "2nd", "3rd", "4th", "11th", "12th", "13th", "21st"]);
   assert.equal(minor("0.9 Ripeä Ilves"), "0.9");
   assert.equal(sizeOf(2048), "2 KB");
 });
@@ -34,6 +33,9 @@ test("a chat's title and kind", () => {
   assert.equal(chatTitle(c), "#421 Dark mode");
   assert.deepEqual(chatKind(c), ["Epic", "obeya-k-epic"]);
   assert.equal(chatTitle({ ...c, kind: "wizard", title: null }), "New chat");
+  assert.equal(chatTitle(undefined), "New chat");
+  assert.deepEqual(["wizard", "ticket", "epic", "other"].map((kind) => [isWizard({ kind }), aboutTicket({ kind }), isEpic({ kind })]),
+    [[true, false, false], [false, true, false], [false, false, true], [false, false, false]]);
 });
 
 test("the filing press counts what it files", () => {
@@ -66,6 +68,18 @@ test("the repository by the wordmark, from a ticket's address", () => {
   // An address that names no repository, or no address: none, so the
   // factory's name stays.
   for (const u of ["https://example.com/acme", "https://example.com/", "not an address", "", undefined]) assert.equal(repoName(u), null, String(u));
+});
+
+test("an answer by a plugin (D34): the question's presses stay open, none reads sent", () => {
+  const BOT = "tehas-acme[bot]", plugin = { name: "audit", commit: "0123456" };
+  const answers = [{ label: "Per account", choice: "option:1" }, { label: "Per internet address", choice: "option:2" }];
+  const view = { actions: [{ kind: "hold", enabled: true, why: null }], question: { answers, why: null }, pending: null,
+    logbook: [{ id: "a", at: 0, who: BOT, kind: "answer", how: "plugin", by: BOT, plugin, text: "Per account." }],
+    chat: [{ id: 1, at: 0, kind: "press", who: BOT, how: "plugin", by: BOT, plugin, text: "Answered: Per account" }] };
+  const p = ticketPresses(view, 418, false, {});
+  assert.deepEqual(p.question, answers.map((a) => ({ label: a.label, choice: a.label, sent: false, busy: false, why: null })));
+  assert.deepEqual(p.actions.map((a) => [a.label, a.sent, a.enabled]), [["Hold", false, true]]);
+  assert.equal(p.stale, null);
 });
 
 test("a press the factory has not acted on reads as sent on its own button, until it is stale (D16, D26)", () => {

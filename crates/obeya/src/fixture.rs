@@ -9,13 +9,13 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
-use hyper::Method;
+use serde::Serialize;
 use serde_json::{Value, json};
 use tokio::sync::{broadcast, mpsc};
 
 use crate::Fut;
 use crate::answers::{
-    self, Access, Answered, Applied, Board, Changed, Comment, Console, Flow, HintKind, Me, Placed,
+    self, Access, Answered, Applied, Board, Changed, Comment, Console, Flow, Hint, Me, Placed,
     Planned, ReleasePressed, ReportCan, Reported, SignedOut, Skills, Taken, TextAdded, Ticket,
     Tickets, View,
 };
@@ -24,7 +24,7 @@ use crate::asks::{
 };
 use crate::decide;
 use crate::industry::read::{self, NO_RELEASES};
-use crate::industry::{Answer as Reply, Down, Fail, Hint, Industry, On};
+use crate::industry::{Down, Fail, Industry, On};
 use crate::model::{Answer, Args, Failure, Message, Model, ToolCall, ToolSpec};
 use crate::store::{Action, ChatKind, Choice, Choices, Draft, Filed, LineData, Speaker};
 use crate::tools::Tool;
@@ -43,6 +43,9 @@ const PLAN: Duration = Duration::from_millis(200);
 const CAP: usize = 10;
 /// The release Auto release fills, the only one with a cap.
 const NEXT: usize = 1;
+/// The text of the sample chat's line of a kind Obeya does not know, as
+/// the prototype draws it (D31).
+const CARD: &str = "Open tickets by stage: 3 in line, 2 being built, 2 in review.";
 /// The ticket the millwright asks about, and what it did there before. No
 /// scenario of the prototype's looks at it; the ask guard (A15) and the
 /// millwright's actions (A16) are shown on it.
@@ -157,9 +160,19 @@ const PREVIEWS: [(u64, &str); 3] = [
 /// Tickets the fixture's person filed.
 const ALICES: [u64; 7] = [418, 431, 425, 427, 412, 421, 436];
 
+/// The phase the sample plugin adds to a ticket's flow (D28, D32), as the
+/// prototype names its state, and the ticket in it. Industry sends it as the
+/// kind `phase` with its label.
+const PHASE: &str = "audit-review";
+const PHASE_LABEL: &str = "tehas:p-audit-review";
+/// The commit of the sample plugin that answers #418's question (D34).
+const PLUGIN_COMMIT: &str = "5a3c1e0d9b8f7a6e5d4c3b2a1f0e9d8c7b6a5f4e";
+const PHASED: u64 = 457;
+
 /// Industry's state kind for a prototype state.
 fn kind_of(state: &str) -> &'static str {
     match state {
+        PHASE => "phase",
         "plan" => "planning",
         "build" => "running",
         "review" => "in_review",
@@ -180,13 +193,48 @@ fn says(kind: &str) -> &'static str {
         "question" => "Waiting on an answer",
         "not_ready" => "Not assigned",
         "done" => "Done",
+        "phase" => "In tehas:p-audit-review",
         _ => "Waiting its turn",
     }
 }
 
+/// Industry's `state` for a ticket: a phase carries its label (D32).
+#[derive(Serialize)]
+struct StateOf {
+    kind: &'static str,
+    says: &'static str,
+    tone: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    phase: Option<&'static str>,
+}
+
+/// Industry's `state` for `kind`.
+fn state_of(kind: &'static str) -> StateOf {
+    let phase = (kind == "phase").then_some(PHASE_LABEL);
+    StateOf {
+        kind,
+        says: says(kind),
+        tone: tone(kind),
+        phase,
+    }
+}
+
+/// Whether the factory is working on a ticket in prototype state `state`:
+/// planning, building, or in the plugin's phase (D32). The prototype's
+/// `isFrozen`.
+fn busy(state: &str) -> bool {
+    matches!(state, "plan" | "build" | PHASE)
+}
+
+/// Obeya's kind for a prototype state, as it reads industry's.
+fn obeya_kind(state: &str) -> String {
+    let kind = kind_of(state);
+    decide::kind_of(kind, (kind == "phase").then_some(PHASE_LABEL))
+}
+
 fn tone(kind: &str) -> &'static str {
     match kind {
-        "planning" | "running" | "refreshing" => "run",
+        "planning" | "running" | "refreshing" | "phase" => "run",
         "question" | "needs_person" => "ask",
         "held" | "waits" | "blocked" | "in_review" => "wait",
         "queued" => "go",
@@ -243,8 +291,9 @@ const MOVED_ON: u64 = 440;
 /// `managed`, the factory is kept by labels alone, as industry shows one
 /// (D25): its tickets unmanaged, no press on a ticket listed and each one
 /// refused, and no releases planned; `rolling` says whether its releases
-/// roll on their own; `plugins`, the plugin skills it serves; `blueprint`,
-/// the sample of a drafted blueprint whose question waits (D16).
+/// roll on their own; `plugins`, the plugin skills it serves (the sample
+/// plugin also adds the phase #457 is in, D28); `blueprint`, the sample of
+/// a drafted blueprint whose question waits (D16).
 #[derive(Clone, Copy, Debug)]
 pub struct Sample {
     pub unplanned: bool,
@@ -540,7 +589,7 @@ impl State {
         if self.closed.contains_key(&n) || (!i.epic && i.state == "ship") {
             return Some("It is closed already.".to_owned());
         }
-        if !i.epic && matches!(i.state.as_str(), "plan" | "build") {
+        if !i.epic && busy(&i.state) {
             return Some(format!(
                 "#{n} is being worked on. It can be closed once that ends."
             ));
@@ -620,7 +669,7 @@ impl State {
         let g = self.group(n);
         self.items
             .iter()
-            .any(|(k, i)| self.group(*k) == g && matches!(i.state.as_str(), "plan" | "build"))
+            .any(|(k, i)| self.group(*k) == g && busy(&i.state))
     }
 
     fn author(n: u64) -> &'static str {
@@ -745,7 +794,7 @@ impl State {
         json!({
             "issue": n, "title": i.title, "url": format!("https://example.com/acme/acme-web/issues/{n}"),
             "author": Self::author(n), "createdAt": 1_793_523_600,
-            "state": {"kind": kind, "says": says(kind), "tone": tone(kind)},
+            "state": state_of(kind),
             "hold": self.held.get(&n).map(|r| json!({"reason": r})), "waits": [], "epic": epic, "isEpic": i.epic, "parts": i.parts,
             "release": release, "queue": null, "place": null, "labels": labels,
             "urgent": decide::urgent(kind, &labels_owned), "pinned": false, "asked": n == ASKED && self.asking,
@@ -778,7 +827,7 @@ impl State {
     fn stage_of(&self, n: u64) -> &'static str {
         match self.items.get(&n).map(|i| i.state.as_str()) {
             Some("ship") => "finished",
-            Some("plan" | "build") => "underway",
+            Some(s) if busy(s) => "underway",
             Some("review") => "review",
             _ => "open",
         }
@@ -1033,7 +1082,7 @@ impl State {
         let movable: Vec<u64> = self.order[NEXT..].iter().flatten().copied().collect();
         let fixed_group: BTreeSet<u64> = movable
             .iter()
-            .filter(|n| matches!(state(**n).as_str(), "plan" | "build" | "review" | "ship"))
+            .filter(|n| busy(&state(**n)) || matches!(state(**n).as_str(), "review" | "ship"))
             .map(|n| self.group(*n))
             .collect();
         let fixed: Vec<Vec<u64>> = self
@@ -1153,7 +1202,7 @@ impl State {
     fn view(&self, n: u64) -> Option<Value> {
         let i = self.items.get(&n)?;
         let kind = kind_of(&i.state);
-        let frozen = decide::own_frozen(kind);
+        let frozen = decide::own_frozen(&obeya_kind(&i.state));
         let mut actions = Vec::new();
         let rule = |k: &str, text: &str, enabled: bool, why: Option<&str>| json!({"kind": k, "text": text, "enabled": enabled, "why": why});
         let closed = self.closed.get(&n);
@@ -1234,6 +1283,14 @@ impl State {
                        "text": text, "more": 0, "url": format!("https://example.com/acme/acme-web/issues/{n}#c{k}")})
             }))
             .collect();
+        // The sample plugin answered #418's question as the factory's bot
+        // (D34): its answer has a `how` and a `plugin` Obeya does not read,
+        // and the question stays open to the person.
+        if self.plugins == Plugins::Sample && n == 418 {
+            logbook.push(json!({"id": "c-plugin", "at": now - 10 * 3600, "who": "tehas", "kind": "answer",
+                                "how": "plugin", "by": "tehas", "plugin": {"name": "spec-interview", "commit": PLUGIN_COMMIT},
+                                "text": "Per account.", "more": 0, "url": format!("https://example.com/acme/acme-web/issues/{n}#c-plugin")}));
+        }
         // The closing (D15): the one comment industry posts as the person,
         // "Duplicate of #m." first for a duplicate, then the note, then who
         // closed it and how; then the closing itself, as industry is asked
@@ -1254,7 +1311,7 @@ impl State {
         let mut v = json!({
             "factory": FACTORY, "issue": n, "title": i.title,
             "url": format!("https://example.com/acme/acme-web/issues/{n}"), "you": LOGIN, "managed": !self.labels_only,
-            "state": if closed.is_some() { json!({"kind": "done", "says": says("done"), "tone": tone("done")}) } else { json!({"kind": kind, "says": says(kind), "tone": tone(kind)}) },
+            "state": if closed.is_some() { json!({"kind": "done", "says": says("done"), "tone": tone("done")}) } else { json!(state_of(kind)) },
             "lock": if frozen && closed.is_none() { json!("The factory is working on it. Comments wait until it stops.") } else { Value::Null },
             "waits": null, "question": question, "stop": null, "actions": actions, "chat": [], "logbook": logbook,
             "assistant": {"on": false, "thinking": false},
@@ -1350,7 +1407,7 @@ impl State {
 
 pub struct World {
     state: Mutex<State>,
-    events: broadcast::Sender<HintKind>,
+    events: broadcast::Sender<Hint>,
     generation: AtomicU64,
     /// The last answer given to the port: its status and its body's bytes,
     /// as industry would send them.
@@ -1466,6 +1523,11 @@ impl World {
             s.prepared_at = Some(now - ROLLED_AGO);
         }
         s.plugins = plugins;
+        if plugins == Plugins::Sample
+            && let Some(i) = s.items.get_mut(&PHASED)
+        {
+            i.state = PHASE.to_owned();
+        }
         if blueprint != Blueprint::Off {
             if let Some(i) = s.items.get_mut(&BLUEPRINTED) {
                 i.state = "ask".to_owned();
@@ -1479,7 +1541,7 @@ impl World {
         }
     }
 
-    fn tell(&self, h: HintKind) {
+    fn tell(&self, h: Hint) {
         let _ = self.events.send(h);
     }
 
@@ -1506,8 +1568,8 @@ impl World {
             changed
         };
         if changed {
-            self.tell(HintKind::Ticket(Some(n)));
-            self.tell(HintKind::Tickets);
+            self.tell(Hint::Ticket(Some(n)));
+            self.tell(Hint::Tickets);
         }
     }
 
@@ -1587,7 +1649,7 @@ impl World {
                 }
             });
         }
-        self.tell(HintKind::Ticket(Some(BLUEPRINTED)));
+        self.tell(Hint::Ticket(Some(BLUEPRINTED)));
         let mut v = self.lock().view(BLUEPRINTED).unwrap_or_else(|| json!({}));
         v["said"] = json!(if kind == "reply" {
             "Your reply is sent to the planner. It reads it on its next turn."
@@ -1676,9 +1738,9 @@ impl World {
                 format!("#{n} is closed {how}.")
             }
         };
-        self.tell(HintKind::Ticket(Some(n)));
-        self.tell(HintKind::Tickets);
-        self.tell(HintKind::Releases);
+        self.tell(Hint::Ticket(Some(n)));
+        self.tell(Hint::Tickets);
+        self.tell(Hint::Releases);
         // Industry's answer is the view, with its sentence beside it.
         let mut view = self.lock().view(n).unwrap_or_else(|| json!({}));
         view["said"] = json!(said);
@@ -1923,7 +1985,7 @@ impl World {
                 s.prepared_at = None;
                 if more > 0 {
                     drop(s);
-                    self.tell(HintKind::Releases);
+                    self.tell(Hint::Releases);
                     return reply(409, json!({"error": gained_said(RELEASES[k].2, more)}));
                 }
                 // Merged and tagged. A patch rolls nothing; the
@@ -1935,7 +1997,7 @@ impl World {
                        "version": version, "pull": State::bump()})
             }
         };
-        self.tell(HintKind::Releases);
+        self.tell(Hint::Releases);
         reply(200, answer)
     }
 
@@ -1975,8 +2037,8 @@ impl World {
             s.order = to;
             moved
         };
-        self.tell(HintKind::Releases);
-        self.tell(HintKind::Tickets);
+        self.tell(Hint::Releases);
+        self.tell(Hint::Tickets);
         reply(
             200,
             json!({"ok": true, "said": format!("The plan is applied: {moved} tickets moved. The factory takes them in this order."), "moved": moved}),
@@ -2069,8 +2131,8 @@ impl World {
                 format!("#{n} is in {} now.", RELEASES[to].2)
             }
         };
-        self.tell(HintKind::Releases);
-        self.tell(HintKind::Tickets);
+        self.tell(Hint::Releases);
+        self.tell(Hint::Tickets);
         reply(200, json!({"ok": true, "said": said}))
     }
 
@@ -2183,7 +2245,7 @@ impl World {
                     );
                 }
             };
-            if kind == "hold" && matches!(state.as_str(), "plan" | "build") {
+            if kind == "hold" && busy(&state) {
                 return reply(
                     409,
                     json!({"error": "Work in progress is never pulled from the production line."}),
@@ -2249,7 +2311,7 @@ impl World {
             }
             s.points.entry(n).or_default().push(point.to_owned());
         }
-        self.tell(HintKind::Ticket(Some(n)));
+        self.tell(Hint::Ticket(Some(n)));
         reply(
             200,
             json!({"ok": true, "url": format!("https://example.com/acme/acme-web/issues/{n}")}),
@@ -2293,8 +2355,8 @@ impl World {
             }
             changed
         };
-        self.tell(HintKind::Ticket(Some(n)));
-        self.tell(HintKind::Tickets);
+        self.tell(Hint::Ticket(Some(n)));
+        self.tell(Hint::Tickets);
         reply(200, json!({"number": n, "changed": changed}))
     }
 
@@ -2406,7 +2468,7 @@ impl World {
             };
             (n, subs, epic, slot, RELEASES[slot].1)
         };
-        self.tell(HintKind::Tickets);
+        self.tell(Hint::Tickets);
         let subs_json: Vec<Value> = subs
             .iter()
             .map(|k| json!({"number": k, "url": format!("https://example.com/acme/acme-web/issues/{k}")}))
@@ -2420,28 +2482,6 @@ impl World {
 }
 
 impl Industry for FixtureIndustry {
-    // Obeya asks the port's methods, each answered below; the old form
-    // goes from the trait in step O4.9.
-    fn call<'a>(
-        &'a self,
-        _method: Method,
-        _path: &'a str,
-        _session: Option<&'a str>,
-        _body: Option<Value>,
-    ) -> Fut<'a, Result<Reply, Down>> {
-        Box::pin(async { Err(Down::Unreachable) })
-    }
-
-    // Obeya asks `hints`, the stream in its terms; the old form goes from
-    // the trait with `call` (step O4.9).
-    fn events<'a>(
-        &'a self,
-        _session: &'a str,
-        _factory: &'a str,
-    ) -> Fut<'a, Result<mpsc::Receiver<Hint>, Down>> {
-        Box::pin(async { Err(Down::Unreachable) })
-    }
-
     // ---- the person
 
     fn take<'a>(&'a self, _code: &'a str, _verifier: &'a str) -> Fut<'a, Result<Taken, Fail>> {
@@ -2512,11 +2552,11 @@ impl Industry for FixtureIndustry {
         })
     }
 
-    fn skills<'a>(&'a self, on: On<'a>) -> Fut<'a, Result<Option<Skills>, Fail>> {
+    fn skills<'a>(&'a self, on: On<'a>) -> Fut<'a, Result<Skills, Fail>> {
         Box::pin(async move { at(on, || self.0.skills()).await.read(&self.0, read::skills) })
     }
 
-    fn hints<'a>(&'a self, on: On<'a>) -> Fut<'a, Result<mpsc::Receiver<HintKind>, Down>> {
+    fn hints<'a>(&'a self, on: On<'a>) -> Fut<'a, Result<mpsc::Receiver<Hint>, Down>> {
         Box::pin(async move {
             if on.factory != FACTORY {
                 return Err(Down::Unreachable);
@@ -3289,11 +3329,11 @@ impl FixtureModel {
                 .iter()
                 .filter(|p| w.state_of(**p).as_deref() != Some("ship"))
                 .map(|p| {
-                    let kind = kind_of(&w.state_of(*p).unwrap_or_default());
+                    let kind = obeya_kind(&w.state_of(*p).unwrap_or_default());
                     format!(
                         "- **#{p}** {}, {}",
                         w.title(*p).unwrap_or_default(),
-                        decide::state_words(kind)
+                        decide::state_words(&kind)
                     )
                 })
                 .collect();
@@ -3326,8 +3366,8 @@ impl FixtureModel {
                 vec![call(Tool::ProposePress, json!({"number": 425, "kind": "start"}))],
             ),
             _ => {
-                let kind = kind_of(&w.state_of(n).unwrap_or_default());
-                done(format!("**#{n}** {title} is {}.", decide::state_words(kind)), vec![])
+                let kind = obeya_kind(&w.state_of(n).unwrap_or_default());
+                done(format!("**#{n}** {title} is {}.", decide::state_words(&kind)), vec![])
             }
         }
     }
@@ -3376,7 +3416,7 @@ pub fn seed(app: &Arc<App>, first: bool) -> Result<(), String> {
 
     let line =
         |cid: &str, at: i64, who: Speaker, text: &str, data: LineData| -> Result<(), String> {
-            let (l, _) = p.append(cid, at, who, text, data)?;
+            let (l, _) = p.append(cid, at, who.clone(), text, data)?;
             if who != Speaker::Status {
                 app.memory.add(
                     LOGIN,
@@ -3414,6 +3454,16 @@ pub fn seed(app: &Arc<App>, first: bool) -> Result<(), String> {
                 Speaker::Helper,
                 "Not yet. It can be written up as an idea for the team.",
                 LineData::default(),
+            )?;
+            // A line of a kind a later plugin adds, with its blocks: it is
+            // drawn as its text (D31).
+            let blocks = json!({"blocks": [{"type": "table", "rows": [["In line", 3], ["Being built", 2], ["In review", 2]]}]});
+            line(
+                &c.cid,
+                h(hours),
+                Speaker::Other("card".to_owned()),
+                CARD,
+                serde_json::from_value(blocks).map_err(|e| e.to_string())?,
             )?;
         } else {
             line(

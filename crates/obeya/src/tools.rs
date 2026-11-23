@@ -376,8 +376,13 @@ fn refused(why: &str) -> Value {
 }
 
 fn ticket_json(t: &Ticket) -> Value {
-    json!({"number": t.n, "title": t.title, "stage": t.stage, "says": t.says, "release": t.release,
-           "urgent": t.urgent, "frozen": t.frozen, "epic": t.epic, "isEpic": t.is_epic, "parts": t.parts})
+    let mut v = json!({"number": t.n, "title": t.title, "stage": t.stage, "says": t.says, "release": t.release,
+           "urgent": t.urgent, "frozen": t.frozen, "epic": t.epic, "isEpic": t.is_epic, "parts": t.parts});
+    // A stage Obeya does not know is named by its word, as it came (D28).
+    if t.stage.is_none() {
+        v["state"] = json!(decide::stage_name(&t.kind));
+    }
+    v
 }
 
 /// Runs one tool call. Never fails: a problem is the result.

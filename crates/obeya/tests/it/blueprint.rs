@@ -200,16 +200,11 @@ fn industrys_answers_to_the_new_presses_read_with_their_pending_press() {
     let x = sample(ACT_PENDING_REFUSED);
     assert_eq!(x["status"], 409);
     assert_eq!(x["body"]["error"], decide::SENT_ALREADY);
-    // An industry before pending presses, and a pending that does not
-    // read, are none: the view still reads.
+    // A view without its pending does not read; a pending that does not
+    // read is none, and the view still reads.
     let mut old = a["body"].clone();
     old.as_object_mut().unwrap().remove("pending");
-    assert!(
-        answers::read::<answers::View>(&old)
-            .unwrap()
-            .pending
-            .is_none()
-    );
+    assert!(answers::read::<answers::View>(&old).is_none());
     old["pending"] = json!({"kind": 3});
     assert!(
         answers::read::<answers::View>(&old)

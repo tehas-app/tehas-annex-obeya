@@ -168,6 +168,7 @@ pub fn sentence(s: &str) -> String {
     for (theirs, ours) in TRACKER {
         out = out.replace(theirs, ours);
     }
+    out = unlabelled(&out);
     let timed = untimed(&out);
     let mut out = timed
         .replace(",.", ".")
@@ -180,6 +181,13 @@ pub fn sentence(s: &str) -> String {
         out.push('.');
     }
     if out == s { out } else { capitals(&out) }
+}
+
+/// `s` with a plugin's phase named without tehas's prefix (D32): "In
+/// audit-review" for industry's "In tehas:p-audit-review". The label is a
+/// code name, not the person's to read.
+pub fn unlabelled(s: &str) -> String {
+    s.replace(crate::decide::PHASE_PREFIX, "")
 }
 
 /// What a ticket's state says, in Obeya's words. A held ticket's says the
@@ -218,6 +226,30 @@ pub fn view(v: &mut Value) {
     if let Some(list) = v.get_mut("actions").and_then(Value::as_array_mut) {
         for a in list {
             at(a, "why");
+        }
+    }
+    // The progress line's facts name a plugin's phase by its label.
+    let unlabel = |text: Option<&mut Value>| {
+        if let Some(text) = text
+            && let Some(t) = text
+                .as_str()
+                .filter(|t| t.contains(crate::decide::PHASE_PREFIX))
+        {
+            *text = Value::from(unlabelled(t));
+        }
+    };
+    let Some(p) = v.get_mut("progress") else {
+        return;
+    };
+    if let Some(list) = p.get_mut("stages").and_then(Value::as_array_mut) {
+        for s in list {
+            unlabel(s.get_mut("fact").and_then(|f| f.get_mut("text")));
+        }
+    }
+    let rows = p.get_mut("detail").and_then(|d| d.get_mut("rows"));
+    for r in rows.and_then(Value::as_array_mut).into_iter().flatten() {
+        for c in r.as_array_mut().into_iter().flatten() {
+            unlabel(c.get_mut("text"));
         }
     }
 }

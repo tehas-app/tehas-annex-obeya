@@ -326,7 +326,7 @@ mod tests {
             !text.contains("@media"),
             "rules inside an at-rule are not taken"
         );
-        let whole = include_str!("../../../vendor/tehas/host/fun/business.css");
+        let whole = include_str!("../../../vendor/tehas/host/fun/pages.css");
         assert!(text.len() < whole.len());
     }
 }

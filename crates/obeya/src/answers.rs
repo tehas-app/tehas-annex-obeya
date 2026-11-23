@@ -24,9 +24,8 @@ where
     Option::<T>::deserialize(d)
 }
 
-/// A field that may be missing or may not read: None either way, and the
-/// rest of the answer still reads. For what an older industry or a factory
-/// with the feature off does not send.
+/// A field that must be there but may not read: None then, and the rest of
+/// the answer still reads. Missing, it is unreadable as any other field.
 fn lenient<'de, D, T>(d: D) -> Result<Option<T>, D::Error>
 where
     D: serde::Deserializer<'de>,
@@ -114,16 +113,15 @@ pub struct Row {
     #[serde(deserialize_with = "present")]
     pub release: Option<String>,
     pub labels: Vec<String>,
-    /// Its open pull requests. An industry before them sends none.
-    #[serde(default)]
+    /// Its open pull requests.
     pub pulls: Vec<u64>,
     pub urgent: bool,
     pub pinned: bool,
     pub asked: bool,
     /// The preview of its pull request, as the factory reports it (A22).
-    /// Missing or unreadable is none: a link to try a change is never
-    /// guessed, and the row still reads.
-    #[serde(default, deserialize_with = "lenient")]
+    /// Always there; one that does not read is none: a link to try a
+    /// change is never guessed, and the row still reads.
+    #[serde(deserialize_with = "lenient")]
     pub preview: Option<Preview>,
 }
 
@@ -140,6 +138,10 @@ pub struct Preview {
 pub struct RowState {
     pub kind: String,
     pub says: String,
+    /// A plugin's phase label, `tehas:p-<name>`, with the kind `phase`
+    /// (D32). Absent for every other kind.
+    #[serde(default)]
+    pub phase: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
@@ -154,11 +156,36 @@ pub struct PartOf {
 }
 
 /// A unit of the releases: a loose ticket or an epic whole.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "lowercase")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Pin {
     Issue(u64),
     Epic(u64),
+}
+
+/// `{"issue": n}` or `{"epic": n}`: exactly one of the two, a number. Any
+/// other key is one a later 2.x added and is left unread, as everywhere in
+/// industry's answers; neither or both does not read.
+impl<'de> Deserialize<'de> for Pin {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        struct Either {
+            issue: Option<u64>,
+            epic: Option<u64>,
+        }
+        match Either::deserialize(d)? {
+            Either {
+                issue: Some(n),
+                epic: None,
+            } => Ok(Pin::Issue(n)),
+            Either {
+                issue: None,
+                epic: Some(n),
+            } => Ok(Pin::Epic(n)),
+            _ => Err(serde::de::Error::custom(
+                "a pin names exactly one of issue or epic",
+            )),
+        }
+    }
 }
 
 /// R1 `GET /obeya/f/<f>/releases`: the board, or why it is not there yet.
@@ -302,9 +329,9 @@ pub struct Offer {
     /// The version bump's preview, as the factory reports it.
     #[serde(deserialize_with = "present")]
     pub uat: Option<Preview>,
-    /// Whether it rolls forward on its own (tehas-industry#1512, D13). An
-    /// industry before it sends none, and one that does not read is none.
-    #[serde(default, deserialize_with = "lenient")]
+    /// Whether it rolls forward on its own (tehas-industry#1512, D13).
+    /// Always there; one that does not read is none.
+    #[serde(deserialize_with = "lenient")]
     pub roll: Option<Roll>,
 }
 
@@ -433,10 +460,10 @@ pub struct View {
     pub text: String,
     pub walk: Walk,
     pub millwright: Millwright,
-    /// The press the factory has not acted on yet (D16). An industry before
-    /// pending presses sends none, and one that does not read is none: the
-    /// press is then offered as before, and industry refuses a repeat.
-    #[serde(default, deserialize_with = "lenient")]
+    /// The press the factory has not acted on yet (D16), null when none
+    /// waits. Always there; one that does not read is none: the press is
+    /// then offered as before, and industry refuses a repeat.
+    #[serde(deserialize_with = "lenient")]
     pub pending: Option<Pending>,
 }
 
@@ -474,6 +501,29 @@ pub struct Pending {
 pub struct ViewState {
     pub kind: String,
     pub says: String,
+    /// A plugin's phase label, `tehas:p-<name>`, with the kind `phase`
+    /// (D32). Absent for every other kind.
+    #[serde(default)]
+    pub phase: Option<String>,
+}
+
+impl ViewState {
+    /// Obeya's kind for this state: a plugin's phase by its label (D32).
+    pub fn obeya_kind(&self) -> String {
+        crate::decide::kind_of(&self.kind, self.phase.as_deref())
+    }
+
+    /// The stage's name as a person reads it: "audit-review" for the phase
+    /// `tehas:p-audit-review`, "phase" for a phase with no readable label.
+    pub fn stage_name(&self) -> String {
+        crate::decide::stage_name(&self.obeya_kind()).into_owned()
+    }
+
+    /// Whether the ticket's own work is under way (planned, built, or in a
+    /// plugin's phase), which freezes it. Its epic's work is the list's.
+    pub fn own_frozen(&self) -> bool {
+        crate::decide::own_frozen(&self.obeya_kind())
+    }
 }
 
 /// The question a ticket waits on (D26): each answer it offers, the words
@@ -632,6 +682,23 @@ pub const HINTS: [&str; 7] = [
     "chat",
     "refill",
     "signed_out",
+];
+
+/// The factory's events: the names of tehas api/events.txt, in its order,
+/// as the kit's events.js lists them in `names`. Industry's stream carries
+/// each as its envelope (industry#1608). Obeya passes it on to the person's
+/// pages as it came, and the page hands it to the kit's `raise`, which
+/// checks it. A test holds this list equal to the kit's.
+pub const FACTORY_EVENTS: [&str; 9] = [
+    "cycle.started",
+    "cycle.parked",
+    "question.asked",
+    "cycle.ended",
+    "change.offered",
+    "factory.limit-changed",
+    "ticket.acted",
+    "ticket.closed",
+    "change.merged",
 ];
 
 /// A `ticket` or `chat` hint: the ticket it names.
@@ -794,18 +861,15 @@ impl Verbatim {
 
     /// A close's answer (D15), as industry sends it: the ticket's view
     /// after it, with industry's sentence beside the view's own fields as
-    /// `said`. The sentence, if it said one, and the document without it.
-    /// An industry that answers a close as any other press, with the view
-    /// alone, says nothing of its own. None when `said` is there and not
-    /// text; whether the rest reads as a view is `industry::read::close`'s.
-    pub(crate) fn closed(&self) -> Option<(Option<String>, Verbatim)> {
+    /// `said`. The sentence and the document without it; None when `said`
+    /// is not text, or not there. Whether the rest reads as a view is
+    /// `industry::read::close`'s.
+    pub(crate) fn closed(&self) -> Option<(String, Verbatim)> {
         let mut view = self.0.clone();
-        let said = match view.as_object_mut().and_then(|o| o.remove("said")) {
-            None | Some(Value::Null) => None,
-            Some(Value::String(s)) => Some(s),
-            Some(_) => return None,
-        };
-        Some((said, Verbatim(view)))
+        match view.as_object_mut()?.remove("said") {
+            Some(Value::String(said)) => Some((said, Verbatim(view))),
+            _ => None,
+        }
     }
 }
 
@@ -862,7 +926,7 @@ pub enum Access {
 /// A close's answer (D15).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Closed {
-    pub said: Option<String>,
+    pub said: String,
     /// The view, with `said` taken out of the document.
     pub view: Answered<View>,
 }
@@ -898,9 +962,9 @@ pub struct Piece {
     pub offset: u64,
     pub next: u64,
     pub text: String,
-    /// Missing, or not a whole number, reads as none (then `next`), as
-    /// `decide::session_piece` reads it.
-    #[serde(default, deserialize_with = "lenient_u64")]
+    /// Always there; one that is not a whole number reads as none (then
+    /// `next`), as `decide::session_piece` reads it.
+    #[serde(deserialize_with = "lenient_u64")]
     pub size: Option<u64>,
 }
 
@@ -911,10 +975,9 @@ where
     Ok(Value::deserialize(d)?.as_u64())
 }
 
-/// A hint on industry's stream: something changed, read it again. Named
-/// `HintKind` beside `industry::Hint` until that one goes (step O4.9).
+/// A hint on industry's stream: something changed, read it again.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum HintKind {
+pub enum Hint {
     Tickets,
     Queue,
     Releases,
@@ -923,6 +986,12 @@ pub enum HintKind {
     /// The refill, when its data reads.
     Refill(Option<RefillHint>),
     SignedOut,
+    /// A factory event, by its name in `FACTORY_EVENTS`, with its envelope
+    /// as the text it came as: one line of JSON, an object.
+    Factory {
+        name: &'static str,
+        envelope: String,
+    },
     /// Any other kind, `chat` among them, passed on and passed over where
     /// it is read, as today.
     Other,

@@ -1,10 +1,10 @@
 // The mega menus' model: three rows a column, "View all" for the rest. Pure.
-import { STAGES, chatKind, chatState, chatTitle, currentSays, segs, short, words } from "./obeya-text.js";
+import { STAGES, chatKind, chatState, chatTitle, currentSays, isEpic, isWizard, segs, short, stageKey, stageNameOf, words } from "./obeya-text.js";
 import { ticketOf } from "./obeya-store.js";
 
 const ROWS = 3;
 /** @type {Record<string, string>} */
-const ABOUT = { idea: "Not in line yet", queue: "Waiting for a free lane", plan: "A blueprint is being drawn", build: "Being built right now", review: "Waiting for a person to merge", stop: "Paused, needs a look", ship: "Finished in this release" };
+const ABOUT = { idea: "Not in line yet", queue: "Waiting for a free lane", plan: "A blueprint is being drawn", build: "Being built right now", review: "Waiting for a person to merge", stop: "Paused, needs a look", ship: "Finished in this release", other: "A stage of this factory's own" };
 
 /** The tickets of a release in the factory's order, the finished last. @param {import("./obeya-store.js").State} s @param {any} slot */
 export function inRelease(s, slot) {
@@ -22,9 +22,11 @@ export function model(s, _p, now) {
   const m = { which, ready: false, anchors: s.anchors, down: !s.readable && which !== "pins" };
   if (m.down) return m;
   if (which === "tasks" && s.tickets) {
-    const cols = STAGES.map(([k, name]) => {
-      const here = ts.filter((t) => t.stage === k);
-      return { k, name, about: ABOUT[k], n: here.length, rows: here.slice(0, ROWS).map((t) => ({ n: t.n, title: t.title })) };
+    // Other only while a ticket is in a stage Obeya does not know (D28).
+    const keys = STAGES.concat(ts.some((t) => stageKey(t) === "other") ? [["other", "Other"]] : []);
+    const cols = keys.map(([k, name]) => {
+      const here = ts.filter((t) => stageKey(t) === k);
+      return { k, name, about: ABOUT[k], n: here.length, rows: here.slice(0, ROWS).map((t) => ({ n: t.n, title: t.title, w: k === "other" ? stageNameOf(t) : "" })) };
     });
     const next = slots.find((/** @type {any} */ x) => x.slot === "next");
     Object.assign(m, { ready: true, open: ts.filter((t) => t.stage !== "ship").length, toward: next ? next.title || "" : "", cols });
@@ -42,7 +44,7 @@ export function model(s, _p, now) {
   if (which === "pins") {
     const cards = s.pins.map((cid) => s.chats.find((c) => c.cid === cid)).filter(Boolean).map((c) => {
       const chat = /** @type {import("./obeya-store.js").Chat} */ (c), [kind, cls] = chatKind(chat);
-      return { cid: chat.cid, kind, cls, n: chat.kind === "wizard" ? chat.filed : chat.ticket, epic: chat.kind === "epic" || !!chat.joined,
+      return { cid: chat.cid, kind, cls, n: isWizard(chat) ? chat.filed : chat.ticket, epic: isEpic(chat) || !!chat.joined,
         chip: chat.draft === "open" || chat.draft === "kept" ? "Draft" : "New", title: chat.title || "New chat", name: chatTitle(chat),
         state: chatState(chat), when: chat.unread ? "New: " + chat.unread : short(chat.at, now), unread: !!chat.unread, current: chat.cid === s.cur.cid };
     });

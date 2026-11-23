@@ -20,7 +20,7 @@ const el = (d, tag, cls, text) => {
 
 /**
  * Opens the session of ticket `n`.
- * @param {any} P the page's context: call, api, d, w @param {number} n
+ * @param {any} P the page's context: ask, d, w @param {number} n
  */
 export function openSession(P, n) {
   const d = /** @type {Document} */ (P.d), w = /** @type {Window} */ (P.w);
@@ -53,10 +53,10 @@ export function openSession(P, n) {
 
   async function read() {
     if (!open) return;
-    const a = await P.call("GET", P.api + "/t/" + n + "/session" + (next == null ? "" : "?offset=" + next));
+    const a = await P.ask.sessionPage(n, next);
     if (!open) return;
     log.removeAttribute("aria-busy");
-    if (a.status !== 200) { state.textContent = a.status === 404 ? "This ticket is not open here." : DOWN; return; }
+    if (!a.ok) { state.textContent = a.why === "missing" ? "This ticket is not open here." : DOWN; return; }
     const b = a.body || {};
     if (!b.run) { state.textContent = "Nothing is being worked on for #" + n + " now."; return; }
     // A new run started: its console starts afresh, from its latest piece.

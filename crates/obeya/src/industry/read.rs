@@ -8,9 +8,9 @@ use serde::de::DeserializeOwned;
 use super::{Down, Fail, Refusal, Why};
 use crate::answers::{
     Access, Answered, Applied, AskWaits, Board, Changed, Closed, Comment, Commented, Console,
-    Filed, Flow, HintKind, Me, Placed, Planned, RefillHint, ReleasePressed, ReleasesAnswer,
-    ReportCan, Reported, SignedOut, Skills, Standing, Taken, TextAdded, Ticket, TicketHint,
-    Tickets, Verbatim, View,
+    FACTORY_EVENTS, Filed, Flow, Hint, Me, Placed, Planned, RefillHint, ReleasePressed,
+    ReleasesAnswer, ReportCan, Reported, SignedOut, Skills, Standing, Taken, TextAdded, Ticket,
+    TicketHint, Tickets, Verbatim, View,
 };
 
 /// Industry's answer when Obeya's key is missing or wrong.
@@ -161,13 +161,8 @@ pub fn may_report(status: u16, bytes: &[u8]) -> Result<ReportCan, Fail> {
     factory(status, bytes)
 }
 
-/// An industry without the route answers 404: no skills.
-pub fn skills(status: u16, bytes: &[u8]) -> Result<Option<Skills>, Fail> {
-    match factory::<Skills>(status, bytes) {
-        Ok(k) => Ok(Some(k)),
-        Err(Fail::Refused(r)) if r.why == Why::Missing => Ok(None),
-        Err(f) => Err(f),
-    }
+pub fn skills(status: u16, bytes: &[u8]) -> Result<Skills, Fail> {
+    factory(status, bytes)
 }
 
 // ------------------------------------------------- the releases
@@ -196,7 +191,7 @@ pub fn press(status: u16, bytes: &[u8]) -> Result<Answered<View>, Fail> {
 }
 
 /// The view after a close, and industry's sentence beside its fields as
-/// `said`: null, absent or text, or the answer is unreadable.
+/// `said`, which is text, or the answer is unreadable.
 pub fn close(status: u16, bytes: &[u8]) -> Result<Closed, Fail> {
     let doc = table(Caller::Factory, status, bytes)?;
     let (said, doc) = doc.closed().ok_or(Fail::Unreadable)?;
@@ -240,14 +235,34 @@ pub fn report(status: u16, bytes: &[u8]) -> Result<Reported, Fail> {
 
 // ------------------------------------------------- the stream
 
+/// Whether industry's answer to the stream is the stream.
+pub fn stream_opened(status: u16) -> bool {
+    status == 200
+}
+
+/// Whether a refused stream's body says why, so it is read.
+pub fn stream_says_why(status: u16) -> bool {
+    status == 401 || status == 403
+}
+
+/// Why industry refused the stream, from its status and, for a 401 or a
+/// 403, its body: a lost sign-in, a factory the person may not read, or
+/// out of reach.
+pub fn stream_refused(status: u16, bytes: &[u8]) -> Down {
+    match table(Caller::Factory, status, bytes) {
+        Err(Fail::Down(d)) => d,
+        _ => Down::Unreachable,
+    }
+}
+
 /// One event of industry's stream, its framing taken off, as a hint. A
 /// comment (`: keep`) is none.
-pub fn hint(bytes: &[u8]) -> Option<HintKind> {
+pub fn hint(bytes: &[u8]) -> Option<Hint> {
     event(bytes).map(|(kind, data)| hint_of(&kind, data.as_bytes()))
 }
 
 /// One server-sent event's kind and data. A comment (`: keep`) is none.
-pub(super) fn event(bytes: &[u8]) -> Option<(String, String)> {
+fn event(bytes: &[u8]) -> Option<(String, String)> {
     let text = std::str::from_utf8(bytes).ok()?;
     let mut kind = String::from("message");
     let mut data = String::new();
@@ -269,15 +284,31 @@ pub(super) fn event(bytes: &[u8]) -> Option<(String, String)> {
 
 /// A hint of kind `kind` whose data is `data`. Data that does not read
 /// names nothing; a kind Obeya does not act on is `Other`.
-pub fn hint_of(kind: &str, data: &[u8]) -> HintKind {
+pub fn hint_of(kind: &str, data: &[u8]) -> Hint {
+    let raw = data;
     let data = Verbatim::parse(data);
     match kind {
-        "tickets" => HintKind::Tickets,
-        "queue" => HintKind::Queue,
-        "releases" => HintKind::Releases,
-        "ticket" => HintKind::Ticket(data.read::<TicketHint>().map(|t| t.issue)),
-        "refill" => HintKind::Refill(data.read::<RefillHint>()),
-        "signed_out" => HintKind::SignedOut,
-        _ => HintKind::Other,
+        "tickets" => Hint::Tickets,
+        "queue" => Hint::Queue,
+        "releases" => Hint::Releases,
+        "ticket" => Hint::Ticket(data.read::<TicketHint>().map(|t| t.issue)),
+        "refill" => Hint::Refill(data.read::<RefillHint>()),
+        "signed_out" => Hint::SignedOut,
+        k => match (FACTORY_EVENTS.iter().find(|n| **n == k), envelope(raw)) {
+            (Some(name), Some(envelope)) => Hint::Factory { name, envelope },
+            _ => Hint::Other,
+        },
     }
+}
+
+/// A factory event's envelope as it came, when it is one line of JSON and
+/// an object. Anything else is none: it is not rewritten to fit a line of
+/// the page's stream, and the page's `raise` checks the rest.
+fn envelope(data: &[u8]) -> Option<String> {
+    let text = std::str::from_utf8(data).ok()?;
+    if text.contains(['\n', '\r']) {
+        return None;
+    }
+    serde_json::from_str::<std::collections::BTreeMap<String, serde::de::IgnoredAny>>(text).ok()?;
+    Some(text.to_owned())
 }

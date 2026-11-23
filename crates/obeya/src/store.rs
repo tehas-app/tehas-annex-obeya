@@ -271,7 +271,48 @@ impl ChatKind {
     }
 }
 
+/// A chat as the pages list it, and as the live stream says it changed:
+/// its own fields, and whether helper work runs in it and whether a choice
+/// in it waits for the person.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Summary {
+    pub cid: String,
+    pub helper: String,
+    pub title: Option<String>,
+    pub kind: ChatKind,
+    pub ticket: Option<u64>,
+    pub draft: &'static str,
+    pub filed: Option<u64>,
+    pub joined: bool,
+    pub pinned: bool,
+    pub unread: Option<String>,
+    pub busy: bool,
+    pub waiting: bool,
+    pub at: i64,
+    pub version: u32,
+}
+
 impl Chat {
+    /// The chat as the pages list it.
+    pub fn summary(&self, busy: bool, waiting: bool) -> Summary {
+        Summary {
+            cid: self.cid.clone(),
+            helper: self.helper.clone(),
+            title: self.title.clone(),
+            kind: self.kind,
+            ticket: self.ticket,
+            draft: self.draft_state(),
+            filed: self.filed,
+            joined: self.joined(),
+            pinned: self.pinned_at.is_some(),
+            unread: self.unread.clone(),
+            busy,
+            waiting,
+            at: self.at,
+            version: self.version,
+        }
+    }
+
     /// `none`, `open`, `kept` or `filed`.
     pub fn draft_state(&self) -> &'static str {
         match &self.draft {
@@ -342,34 +383,43 @@ impl Line {
 }
 
 /// Who said a line: the person, their helper, Obeya's note, or a status
-/// change of a ticket.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
+/// change of a ticket. A word this Obeya does not know, as a later one may
+/// store, is kept as it was: the line is read, written back and sent to the
+/// page as it was stored, and the page draws it as its text (D31).
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum Speaker {
     Person,
     Helper,
     Note,
     Status,
+    Other(String),
 }
 
 impl Speaker {
-    pub fn as_str(self) -> &'static str {
+    pub fn as_str(&self) -> &str {
         match self {
             Speaker::Person => "person",
             Speaker::Helper => "helper",
             Speaker::Note => "note",
             Speaker::Status => "status",
+            Speaker::Other(word) => word,
         }
     }
 
-    fn of(word: &str) -> Option<Speaker> {
-        Some(match word {
+    fn of(word: &str) -> Speaker {
+        match word {
             "person" => Speaker::Person,
             "helper" => Speaker::Helper,
             "note" => Speaker::Note,
             "status" => Speaker::Status,
-            _ => return None,
-        })
+            _ => Speaker::Other(word.to_owned()),
+        }
+    }
+}
+
+impl Serialize for Speaker {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        s.serialize_str(self.as_str())
     }
 }
 
@@ -1027,11 +1077,10 @@ const CHAT_COLUMNS: &str =
 fn line_of(r: &rusqlite::Row) -> rusqlite::Result<Line> {
     let data: Option<String> = r.get(4)?;
     let who: String = r.get(2)?;
-    let who = Speaker::of(&who).ok_or_else(|| unknown(2, &who))?;
     Ok(Line {
         seq: u64::try_from(r.get::<_, i64>(0)?).unwrap_or(0),
         at: r.get(1)?,
-        who,
+        who: Speaker::of(&who),
         text: r.get(3)?,
         data: LineData::of(data.as_deref()),
     })
@@ -1234,7 +1283,7 @@ impl Person {
                 out.push(Line {
                     seq: u64::try_from(seq).unwrap_or(0),
                     at,
-                    who: *who,
+                    who: who.clone(),
                     text: (*text).to_owned(),
                     data: data.clone(),
                 });
@@ -1752,6 +1801,33 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_summary_writes_the_fields_in_the_order_the_page_has_read_them() {
+        let c = Chat {
+            cid: "k7m2q9x4a".to_owned(),
+            factory: "acme".to_owned(),
+            helper: "millwright".to_owned(),
+            title: Some("Fix the login".to_owned()),
+            kind: ChatKind::Ticket,
+            ticket: Some(431),
+            draft: None,
+            kept: false,
+            filed: None,
+            pinned_at: Some(5),
+            unread: Some("a reply".to_owned()),
+            at: 1_700_000_000_000,
+            version: 3,
+        };
+        assert_eq!(
+            serde_json::to_string(&c.summary(true, false)).unwrap(),
+            concat!(
+                r#"{"cid":"k7m2q9x4a","helper":"millwright","title":"Fix the login","kind":"ticket","#,
+                r#""ticket":431,"draft":"none","filed":null,"joined":false,"pinned":true,"#,
+                r#""unread":"a reply","busy":true,"waiting":false,"at":1700000000000,"version":3}"#
+            )
+        );
+    }
+
+    #[test]
     fn a_chat_kind_reads_as_it_is_written() {
         for k in [ChatKind::Wizard, ChatKind::Ticket, ChatKind::Epic] {
             assert_eq!(ChatKind::of(k.as_str()), Some(k));
@@ -1768,10 +1844,15 @@ mod tests {
             Speaker::Note,
             Speaker::Status,
         ] {
-            assert_eq!(Speaker::of(w.as_str()), Some(w));
             assert_eq!(json!(w), json!(w.as_str()));
+            assert_eq!(Speaker::of(w.as_str()), w);
         }
-        assert_eq!(Speaker::of("Person"), None);
+        // A word this Obeya does not know is kept as it was (D31).
+        for word in ["Person", "card"] {
+            let w = Speaker::of(word);
+            assert_eq!(w, Speaker::Other(word.to_owned()));
+            assert_eq!(json!(w), json!(word));
+        }
     }
 
     #[test]

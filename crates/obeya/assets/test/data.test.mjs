@@ -7,7 +7,9 @@ import assert from "node:assert/strict";
 
 globalThis.document = /** @type {any} */ ({ createTreeWalker: () => ({}), createElement: () => ({ content: { textContent: "" }, innerHTML: "" }) });
 
-const { again, call, each, live, person, tickets } = await import("../obeya-data.render.js");
+const { again, each, envelopes, live, person, tickets } = await import("../obeya-data.render.js");
+const { events } = await import("../kit/events.js");
+const { ask } = await import("../obeya-routes.js");
 const { resetPage } = await import("../kit/state.js");
 const { usePage } = await import("../obeya-page.state.js");
 const { DOWN } = await import("../obeya-text.js");
@@ -90,23 +92,62 @@ test("a status that is not 2xx is shown in place for tickets, never thrown", asy
   assert.deepEqual(t.data(), { down: true, error: "Your account cannot read this factory's repository." });
 });
 
-test("a press keeps its status when a 2xx body is not JSON", async () => {
-  routes["/x"] = () => new Response("ok", { status: 200 });
-  assert.deepEqual(await call("POST", "/api/f//x", {}), { status: 200, body: {} });
-  routes["/y"] = () => { throw new TypeError("offline"); };
-  assert.equal((await call("POST", "/api/f//y", {})).status, 0);
+test("a press is answered when a 2xx body is not JSON, and unanswered when it could not be made", async () => {
+  routes["/toured"] = () => new Response("ok", { status: 200 });
+  assert.deepEqual(await ask.toured(), { ok: true, body: {} });
+  routes["/toured"] = () => { throw new TypeError("offline"); };
+  assert.deepEqual(await ask.toured(), { ok: false, why: "unanswered", said: DOWN, body: { error: DOWN } });
 });
 
 test("the live stream stops on a 4xx and says why, where the kit would try again", async () => {
   routes["/live"] = json(403, { error: "Your account cannot read this factory's repository." });
   /** @type {any[]} */
   const out = [];
-  live([() => {}], (status, text) => { out.push([status, text]); });
+  live([() => {}], (why, text) => { out.push([why, text]); });
   await settle(100);
-  assert.deepEqual(out, [[403, "Your account cannot read this factory's repository."]]);
+  assert.deepEqual(out, [["refused", "Your account cannot read this factory's repository."]]);
   const n = asked;
   await settle(1200);
   assert.equal(asked, n, "not tried again");
+});
+
+test("the factory's events on the live stream are raised through the kit, a refused one dropped quietly", async () => {
+  // As industry's sample has them (events.envelopes.sse), passed on by Obeya's server.
+  const started = { api: 1, source: "acme-web", when: "after", key: "431@2026-11-18T11:20:00Z", at: "2026-11-18T11:20:00Z", event: "cycle.started", data: { blueprint: 431, started: "2026-11-18T11:20:00Z" } };
+  // Refused by the kit: a field that is not an envelope's, a name not in
+  // api/events.txt, and an SSE name other than its envelope's event.
+  const extra = { ...started, cleared: true };
+  const unknown = { ...started, event: "cycle.renamed" };
+  const sse = [
+    "event: hello\ndata: " + JSON.stringify({ kind: "hello", at: 1 }),
+    "event: cycle.started\ndata: " + JSON.stringify(started),
+    "event: cycle.started\ndata: " + JSON.stringify(extra),
+    "event: cycle.renamed\ndata: " + JSON.stringify(unknown),
+    "event: cycle.ended\ndata: " + JSON.stringify(started),
+    "event: releases\ndata: " + JSON.stringify({ kind: "releases" }),
+  ].join("\n\n") + "\n\n";
+  let served = 0;
+  routes["/live"] = () => served++ ? new Response(null, { status: 204 }) : new Response(sse, { status: 200, headers: { "content-type": "text/event-stream" } });
+  /** @type {any[]} */
+  const raised = [];
+  const hear = (/** @type {Event} */ e) => { raised.push(/** @type {CustomEvent} */ (e).detail); };
+  events.addEventListener("tehas:cycle.started", hear);
+  events.addEventListener("tehas:cycle.ended", hear);
+  /** @type {string[]} */
+  const own = [];
+  /** @type {any[]} */
+  const out = [];
+  const before = { ...envelopes };
+  const stop = live([(e) => { if (e.data && e.data.kind) own.push(e.data.kind); }], (why, text) => { out.push([why, text]); });
+  await settle(100);
+  stop();
+  events.removeEventListener("tehas:cycle.started", hear);
+  events.removeEventListener("tehas:cycle.ended", hear);
+  assert.deepEqual(raised, [started], "the accepted envelope, as it came");
+  assert.equal(envelopes.raised - before.raised, 1);
+  assert.equal(envelopes.refused - before.refused, 3);
+  assert.deepEqual(own, ["hello", "releases"], "Obeya's own events reach the page as before");
+  assert.deepEqual(out, [], "nothing is said");
 });
 
 test("the server's line of a send goes only into the chat it was sent in", async () => {

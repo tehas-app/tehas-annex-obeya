@@ -13,7 +13,7 @@ import { model as dock } from "../obeya-dock.model.js";
 import { model as commands } from "../obeya-commands.model.js";
 import { logOf, model as logbook } from "../obeya-log.model.js";
 import { fold, width } from "../obeya-columns.js";
-import { closeReasons, closedOf, closedStages, planOf, planSaid } from "../obeya-text.js";
+import { closeReasons, closedOf, closedStages, otherWord, planOf, planSaid, stageNameOf, words } from "../obeya-text.js";
 import { rest } from "../obeya-fit.js";
 
 const NOW = 1_800_000_000_000, H = 3600e3;
@@ -122,6 +122,18 @@ test("chat: the greeting, then a ticket's progress and its lines", () => {
   assert.deepEqual(stages({ progress: { stages: [{ key: "line", name: "In line", mark: "now", fact: { text: "2nd in line" } }], detail: { at: 0 } } }, "queue"), [{ key: "line", name: "In line", mark: "now", small: "2nd in line" }]);
   // Without a view, the line starts at Idea, done once the ticket is in line: six stages, no Prototype.
   assert.deepEqual(stages(null, "queue").map((x) => [x.key, x.name, x.mark]), [["idea", "Idea", "done"], ["line", "In line", "now"], ["plan", "Blueprint", "todo"], ["prod", "Production", "todo"], ["review", "Review", "todo"], ["ship", "Shipped", "todo"]]);
+});
+
+test("chat: a line of an unknown kind, or with blocks, is drawn as its text (D31)", () => {
+  const blocks = [{ type: "chart", series: [1, 2] }];
+  const lines = [{ seq: 1, at: NOW, who: "card", text: "Two **builds** this week.", blocks, later: { x: 1 } },
+    { seq: 2, at: NOW, who: "helper", text: "Both passed.", blocks }];
+  const m = chat(state({ cur: { cid: "c1", n: null, chat: C("c1", "Builds"), lines, missing: false, loading: false, found: null } }), {}, NOW);
+  assert.deepEqual(m.lines.map((v) => [v.who, v.text]), [["card", "Two **builds** this week."], ["helper", "Both passed."]]);
+  assert.match(m.lines[0].html, /Two <strong>builds<\/strong> this week\./);
+  assert.match(m.lines[1].html, /Both passed\./);
+  // Nothing of the blocks is drawn before 2.1.
+  for (const v of m.lines) assert.deepEqual(Object.keys(v).filter((k) => !["seq", "who", "key", "html", "text"].includes(k)), []);
 });
 
 test("chat: a millwright's open ask on the ticket shows its options in the chat (A15)", () => {
@@ -432,8 +444,11 @@ test("chat and ticket: a ticket ready to merge offers where to try it, only at a
   const link = { kind: "link", href: "https://t.test/pull/454", text: "Pull request #454" };
   const tr = ticket({ ...s, view: { ...view, progress: { detail: { tone: "review", rows: [[link]] } } } }, {}, NOW);
   assert.deepEqual([tr.tryIt, tr.pr], [view.tryIt, "https://t.test/pull/454"]);
-  assert.equal(ticket({ ...s, view: { ...view, stage: "build" } }, {}, NOW).tryIt, null);
-  assert.equal(presses({ ...s, view: { ...view, stage: "build" } }).tryIt, null);
+  // The preview is offered at any stage while it serves (D40), but not on a finished ticket.
+  assert.deepEqual(ticket({ ...s, view: { ...view, stage: "stop" } }, {}, NOW).tryIt, view.tryIt);
+  assert.deepEqual(presses({ ...s, view: { ...view, stage: "build" } }).tryIt, view.tryIt);
+  assert.equal(ticket({ ...s, view: { ...view, stage: "ship" } }, {}, NOW).tryIt, null);
+  assert.equal(presses({ ...s, view: { ...view, stage: "ship" } }).tryIt, null);
   assert.equal(presses({ ...s, view: { ...view, tryIt: { url: "data:text/html,x", host: "x" } } }).tryIt, null);
   assert.equal(presses({ ...s, view: { ...view, tryIt: null } }).tryIt, null);
 });
@@ -537,6 +552,20 @@ test("logbook: the filed ticket's issue, who opened it, its text and its comment
   assert.deepEqual(labelled("bug"), []);
   // With no opened entry, the ticket's author opened it.
   assert.equal(logbook(at(tc, { view: { ...view, logbook: [] } }), {}, NOW).by, "bea");
+});
+
+test("logbook: an answer by a plugin (D34) is the factory's bot's comment, drawn by its text", () => {
+  const tc = C("t4", "Decide what a limit counts", "ticket", 418);
+  const BOT = "tehas-acme[bot]", plugin = { name: "audit", commit: "0123456" };
+  const view = { issue: 418, title: "Decide", url: "https://t.test/issues/418", text: "", stage: "stop", logbook: [
+    { id: "opened", at: (NOW - 5 * H) / 1000, who: "bea", kind: "opened", text: "x" },
+    { id: "a", at: (NOW - 2 * H) / 1000, who: BOT, kind: "answer", how: "plugin", by: BOT, plugin, text: "Per **account**." },
+    { id: "b", at: (NOW - H) / 1000, who: BOT, kind: "widget", text: "The audit's summary.", blocks: [{ type: "table", rows: [["a"]] }] }] };
+  const s = state({ cur: { cid: tc.cid, n: 418, chat: tc, lines: [], missing: false, loading: false, found: null }, view });
+  const m = logbook(s, {}, NOW);
+  assert.deepEqual(m.comments, [{ who: BOT, bot: true, at: "2 h ago", html: "<p>Per <strong>account</strong>.</p>" },
+    { who: BOT, bot: true, at: "1 h ago", html: "<p>The audit's summary.</p>" }]);
+  assert.ok(m.comments.every((c) => c.who !== s.login), "never the person's own");
 });
 
 test("closing (D15): offered only as industry lists it, last, and the logbook says how", () => {
@@ -675,7 +704,7 @@ test("the release roll: one quiet line under a press of a factory that rolls, no
   }
   assert.equal(soundRoll({ ...roll("due"), auto: undefined }), false);
   assert.equal(pressOf({ minor: prepared, patch: prepared }, "patch", false, now).approve.auto, null, "a person's bump says nothing of it");
-  // A factory that does not roll, an industry before the roll, and a roll that does not read: nothing.
+  // A factory that does not roll, a roll left out because it did not read, and a roll that does not read: nothing.
   for (const o of [offer({ roll: roll("off", "A person prepares each release: rolling forward is off.", null, "off") }), offer(), offer({ roll: "prepare" }),
     offer({ roll: roll("due", null, null, "release") }), offer({ roll: roll("ready") }), offer({ roll: roll("prepared", null, null, "off") }), offer({ roll: roll("waiting") }),
     offer({ roll: { ...roll("due"), at: 5 } }), offer({ roll: roll("prepared") }), { ...prepared, roll: roll("due") }]) {
@@ -709,4 +738,48 @@ test("chat and ticket: a view that is not frozen thaws a ticket an older list st
   assert.equal(progress(s, view).frozen, null);
   const tv = ticket(s, {}, NOW);
   assert.deepEqual([tv.frozen, tv.actions.map((a) => a.enabled)], [null, [true]]);
+});
+
+test("a plugin's phase (D32): under Other, named without tehas's prefix; one with no label is the stage phase", () => {
+  const phased = T(458, "Audit the export", null, { kind: "tehas:p-audit-review", frozen: true, release: "backlog" });
+  const bare = T(459, "Bare", null, { kind: "phase", release: "backlog" }), empty = T(460, "Empty", null, { kind: "tehas:p-", release: "backlog" });
+  assert.deepEqual([otherWord(phased), stageNameOf(phased), words(phased)], ["audit-review", "audit-review", "at audit-review"]);
+  assert.deepEqual([otherWord(bare), stageNameOf(bare), words(bare)], ["phase", "phase", "at phase"]);
+  assert.equal(otherWord(empty), "tehas:p-", "a label with no name is the word as it came");
+  assert.equal(otherWord({ stage: null, kind: "tehas:p- x" }), "tehas:p- x");
+  assert.equal(otherWord({ stage: null, kind: "tehas:p-<b>" }), null);
+  const s = state({ tickets: tickets.concat([phased, bare]) });
+  const t = mega({ ...s, mega: "tasks" }, {}, NOW);
+  assert.deepEqual(t.cols[7].rows.map((r) => [r.n, r.w]), [[458, "audit-review"], [459, "phase"]]);
+  const row = list({ ...s, list: { kind: "tasks", sort: "stage", dir: "asc" } }, {}, NOW).rows.find((r) => r.cells[0] === "#458");
+  assert.deepEqual([row.cells[2], row.cells[5]], [{ tag: "audit-review", cls: "obeya-s-other" }, "at audit-review"]);
+  const units = [458, 459].map((n) => ({ pin: { issue: n }, title: "x", tickets: [{ issue: n, stage: "open" }] }));
+  const b = board({ ...s, sheet: { kind: "milestones" }, releases: { ...releases, slots: releases.slots.map((x) => (x.slot === "backlog" ? { ...x, units: x.units.concat(units) } : x)) } }, {}, NOW);
+  const cards = b.cols.flatMap((c) => c.units).flatMap((u) => u.cards);
+  assert.deepEqual([458, 459].map((n) => cards.find((c) => c.n === n).frozen), [true, false], "a phase's card is frozen, as built");
+});
+
+test("a stage Obeya does not know (D28): the ticket is kept, under Other, named by its word", () => {
+  const phased = T(458, "Spec for the export", null, { kind: "spec-review", release: "backlog" }), odd = T(459, "Odd", null, { kind: "<b>", release: "backlog" });
+  const s = state({ tickets: tickets.concat([phased, odd]) });
+  const t = mega({ ...s, mega: "tasks" }, {}, NOW);
+  assert.equal(t.cols.length, 8);
+  assert.deepEqual([t.cols[7].k, t.cols[7].name, t.cols[7].n], ["other", "Other", 2]);
+  assert.deepEqual(t.cols[7].rows.map((r) => [r.n, r.w]), [[458, "spec-review"], [459, "Unreadable"]]);
+  assert.equal(t.open, 8);
+  assert.equal(topbar(s).open, 8);
+  assert.deepEqual(dock(s).tasks.map((x) => x.k).slice(-1), ["other"]);
+  assert.equal(mega(state({ mega: "tasks" }), {}, NOW).cols.length, 7, "no Other while no ticket is in one");
+  assert.ok(!dock(state()).tasks.some((x) => x.k === "other"));
+  const all = list({ ...s, list: { kind: "tasks", sort: "stage", dir: "asc" } }, {}, NOW);
+  const row = all.rows.find((r) => r.cells[0] === "#458");
+  assert.deepEqual(row.cells[2], { tag: "spec-review", cls: "obeya-s-other" });
+  assert.equal(row.cells[5], "at spec-review");
+  assert.deepEqual(all.rows.slice(-2).map((r) => r.cells[0]), ["#458", "#459"], "after the known stages");
+  const only = list({ ...s, list: { kind: "stage", stage: "other", sort: "n", dir: "asc" } }, {}, NOW);
+  assert.equal(only.title, "Other");
+  assert.deepEqual(only.rows.map((r) => r.cells[0]), ["#458", "#459"]);
+  const b = board({ ...s, sheet: { kind: "milestones" }, releases: { ...releases, slots: releases.slots.map((x) => (x.slot === "backlog" ? { ...x, units: x.units.concat([{ pin: { issue: 458 }, title: "Spec", tickets: [{ issue: 458, stage: "open" }] }]) } : x)) } }, {}, NOW);
+  const card = b.cols.flatMap((c) => c.units).flatMap((u) => u.cards).find((c) => c.n === 458);
+  assert.deepEqual([card.stage, card.words], ["other", "at spec-review"]);
 });

@@ -24,7 +24,7 @@ function labelled(label, field) {
 
 /**
  * Opens the debug output of ticket `n`.
- * @param {any} P the page's context: call, api, f, d @param {number} n
+ * @param {any} P the page's context: ask, f, d @param {number} n
  */
 export function openDebug(P, n) {
   css("obeya-debug");
@@ -120,11 +120,11 @@ export function openDebug(P, n) {
   async function file() {
     busy(go, true);
     said.setAttribute("role", "status"); said.textContent = "Filing…";
-    const a = await P.call("POST", P.api + "/t/" + n + "/report", { title: title.value.trim(), expected: expected.value.trim(), instead: instead.value.trim(), body: body.value });
+    const a = await P.ask.report(n, { title: title.value.trim(), expected: expected.value.trim(), instead: instead.value.trim(), body: body.value });
     busy(go, false);
-    if (a.status !== 200) {
+    if (!a.ok) {
       said.setAttribute("role", "alert");
-      said.textContent = (a.body && a.body.error) || DOWN;
+      said.textContent = a.said || DOWN;
       return;
     }
     const b = a.body || {};
@@ -136,9 +136,9 @@ export function openDebug(P, n) {
 
   dlg.showModal();
   (async () => {
-    const a = await P.call("GET", P.api + "/t/" + n + "/debug");
+    const a = await P.ask.debug(n);
     text.removeAttribute("aria-busy");
-    if (a.status !== 200) { state.textContent = a.status === 404 ? "This ticket is not here." : DOWN; return; }
+    if (!a.ok) { state.textContent = a.why === "missing" ? "This ticket is not here." : DOWN; return; }
     out = a.body || {};
     text.value = out.text || "";
     state.textContent = "As it was read, oldest first. Only your own chats are in it.";

@@ -36,7 +36,7 @@ export const mount = viewOn((props, ctx, host) => {
       return [head("Tasks", x.open + " open tickets" + (x.toward ? ", toward " + x.toward : "") + ". Pick one to talk about it.",
         [anchor(x, "tasks"), btn("obeya-btn", "View all tasks", go("list", { kind: "tasks" }))]),
       grid(x.cols.map((/** @type {any} */ c) => html`<section class=${"obeya-mega-col obeya-s-" + c.k}><div class="obeya-col-head"><span class="obeya-dot"></span><b>${c.name}</b><span class="obeya-col-n">${String(c.n)}</span></div>
-        <p class="obeya-col-about">${c.about}</p>${c.n ? null : html`<p class="obeya-col-none">Nothing here right now.</p>`}${c.rows.map((/** @type {any} */ t) => row(t.n, t.title))}${c.n > c.rows.length
+        <p class="obeya-col-about">${c.about}</p>${c.n ? null : html`<p class="obeya-col-none">Nothing here right now.</p>`}${c.rows.map((/** @type {any} */ t) => row(t.n, t.title, "", t.w))}${c.n > c.rows.length
           ? btn("obeya-col-all", "View all " + c.n, go("list", { kind: "stage", stage: c.k })) : null}</section>`))];
     }
     if (x.which === "milestones") {

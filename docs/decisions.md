@@ -908,9 +908,10 @@ found, the dialog says the ticket is not open here.
     Due: "Done. The version bump is prepared on the next pass." Prepared:
     "Prepared on its own 12 min ago. Approve it to release.", by the page's
     clock from `at`, without the time when `at` does not read.
-  - A factory that does not roll says nothing of it, nor does an industry
-    before the roll. Industry's why when roll is off names a setting, not
-    something the person can act on here, so it is not shown either.
+  - A factory that does not roll says nothing of it. An offer without its
+    roll does not read (D33). Industry's why when roll is off names a
+    setting, not something the person can act on here, so it is not shown
+    either.
   - The Approve dialog of a bump prepared on its own says so once, under the
     version: "The version bump was prepared on its own 12 min ago, once
     the release was done."
@@ -943,9 +944,9 @@ found, the dialog says the ticket is not open here.
   person (`GET /obeya/f/<f>/skills`), sending nothing more than every call
   sends. The answer is used only when it holds together: API 1, for
   Obeya's chat, each skill granted for it, its sha256 its text's, and no
-  control character but a newline. Otherwise, and on a 503 or a slow
-  answer, there are none, in one log line, and the turn runs; an industry
-  without the route (404) has none, quietly. They go into the helper's instructions after
+  control character but a newline. Otherwise, and on any refusal (a 404
+  among them, D33) or a slow answer, there are none, in one log line, and
+  the turn runs. They go into the helper's instructions after
   Obeya's own rules, which come first, and before the chat's data: one
   section per plugin, headed with its label, its name and its pin, at most
   8192 bytes of skill text, the first skill that does not fit leaving the
@@ -989,7 +990,8 @@ found, the dialog says the ticket is not open here.
   ...}`). It lists the press last among a ticket's actions as `{"kind":
   "close", "text": "Close", "enabled", "why", "reasons": [...]}`, and
   answers 200 with the ticket's view and its sentence beside it as
-  `said`, or 409 with its refusal. As the person it posts one comment:
+  `said`, or 409 with its refusal. An answer without `said` does not read
+  (D33). As the person it posts one comment:
   "Duplicate of #m." first for a duplicate, then the note, then "<login>
   closed this as completed." ("as not planned", "as a duplicate of #m").
   The fixture plays it the same way.
@@ -1381,6 +1383,48 @@ found, the dialog says the ticket is not open here.
   patch with the live stream that stops once a person may no longer read
   the factory, and the message limit that fails closed; the prototype and
   the built Obeya show it the same.
+- D40. A ticket's preview is offered whenever it serves, at any stage.
+  "Open preview" among the ticket's presses, and the Preview block under
+  the logbook, show for any ticket that is not finished and whose pull
+  request has a preview up, not only one that is ready to merge: a ticket
+  that stopped with its pull request open has a preview worth opening
+  too. It opens in the dialog as before, with "Open in a full window" as
+  a plain link. This amends A22 and D3, which showed it only at the ready
+  stage. The chat's line "#N is ready to merge. Try it: ..." stays as
+  A22 has it, said once when the ticket becomes ready. The owner's call,
+  2026-11-23: "it should open it in a modal and then with a regular
+  link". The number skips D22 to D39, which are left to the v2 branch. The
+  scenario "a ticket's preview is offered at any stage while it serves"
+  checks it.
+- D41. The tour stands out more. The page behind it is dimmed further.
+  The card that describes a part has a green border and a green shadow
+  that pulses, larger text in a wider card, and a close button at its
+  top right that ends the tour as "Leave the tour" does. The part a step
+  is about has a thicker green outline with a green glow around it. With
+  reduced motion asked for, the shadow is steady and does not pulse. The
+  owner's call, 2026-11-23: "the tour should make the help block,
+  highlighted feature and background more distinctive". The number
+  skips D22 to D39, which are left to the v2 branch. The scenario "the
+  tour's card has a way out at its top right" checks the button.
+- D42. The preview under the logbook is a picture, and the dialog is
+  where the app is used. The picture is locked: nothing in it scrolls,
+  takes a press or a key, or holds the focus. A press on it, or on
+  "Enlarge", opens the dialog. "Open in a full window" is in the dialog
+  only, and the preview's address is under the picture as text a person
+  can select. The picture and the dialog's stage both have the green
+  outline the tour's highlight has. The owner's call, 2026-11-23: "open
+  in the full window should not take space there, but be in the modal
+  window - you can show the url under the image - also be sure the
+  preview also has green outlines + make sure it is locked
+  (non-interactive) in this thumbnail view". The "Preview" heading is a
+  press that folds the picture and its address up into the head row and
+  unfolds them down again, so the block need not take the space;
+  "Enlarge" stays in the head row. The browser keeps the choice, one for
+  every ticket, and it starts open. With reduced motion asked for it
+  folds at once. The owner, the same day: "you can also collapse the
+  preview from taking space there", "collapse up/down". The scenario "a ticket
+  ready to merge shows its preview at the foot of the logbook" checks
+  it.
 
 - D22. A ticket's progress line starts with an Idea stage: the ticket in
   development, before it is in line. Then come In line, Blueprint,
@@ -1476,6 +1520,159 @@ found, the dialog says the ticket is not open here.
   The owner's call, 2026-11-22; the prototype and the built Obeya show it
   the same.
 
+- D27. The page's live stream carries no `refill` event. No page read
+  one: a refill reaches the person as the note in each chat about a
+  ticket it moved, sent as that chat's `line` and `chat`, and the board
+  reads the releases again on industry's own `releases` hint. Industry's
+  `refill` hint is read and told in the chats as before (A10, B4); only
+  the page event goes. Nothing a person sees changes. Recommended in the
+  O8 design (`docs/plans/2026-11-22-o6-o8.md`, O8.7), which the owner
+  counts as answered, 2026-11-22; the prototype has no live stream.
+
+- D28. A ticket in a state Obeya does not know is kept and shown, never
+  dropped or hidden. In tehas 2.1 a plugin may add phases to a ticket's
+  flow, and industry sends each as a state word of its own. Obeya has no
+  stage for such a word, so it guesses none: the ticket is listed under
+  Other, a group that shows in Tasks, the dock and the lists only while
+  such a ticket is open, after the known stages, and its stage is named by
+  the word as it came ("spec-review"). It reads "at spec-review" where a
+  ticket's state is said in a few words (a card on the board, the list's
+  Status, the helper's brief), and a move into or between such phases is
+  told in the ticket's chats as "#457 is now at spec-review.". Its
+  progress line has no stage current or ticked. It is counted among the
+  open tickets, a stage filter of the helper's list passes over it, and
+  the bridge's fragment notes it as it notes any ticket that is neither a
+  question nor a stop: not at all. Fail closed still holds (AGENTS rule
+  4): a word is 1 to 40 letters, digits, spaces and `-_:.`, starting with
+  a letter or digit; anything else is shown as unreadable. The prototype's
+  `?sample=plugin` and the fixture's `{"skills": "plugin"}` put #457 in
+  the sample plugin's phase `spec-review`, and the scenario "a ticket in a
+  stage Obeya does not know is kept and shown under Other" shows it. The
+  owner's call, relayed by the trio, 2026-11-23; the prototype and the
+  built Obeya show it the same.
+
+- D29. The page's live stream is server-sent events (`text/event-stream`)
+  in place of JSON lines. Each event is named by its kind, and its one
+  `data` line is the JSON it carried before, `kind` and all, byte for
+  byte, so the page's readers are unchanged. A comment keeps it open in
+  place of a blank line. No event has an `id`, as nothing is replayed
+  after a reconnect, and none a `retry`, as the page keeps its own waits.
+  The page reads it through the kit's own SSE reader, and the stream's
+  names move to the rule's in a later step. Nothing a person sees
+  changes. Recommended in the O8 design (`docs/plans/2026-11-22-o6-o8.md`,
+  O8.8), which the owner counts as answered, 2026-11-22; the prototype
+  has no live stream.
+
+- D30. Only the factory's events are `tehas:` events on the page, and
+  Obeya's own live kinds keep their words. tehas settled in #2878 that
+  `tehas:` is only for the names in `api/events.txt`, the kit's `names`,
+  and that a consumer's own page events use its own namespace,
+  `obeya-<element>:<verb>`. So the O8 design's provisional `tehas:` names
+  for Obeya's own kinds (`chat.changed`, `line.added` and the rest) are
+  dropped: hello, chat, line, gone, needs, done, tickets, releases, ticket
+  and signed_out stay the internal wire between Obeya's server and its
+  page, are not renamed, and are not dispatched as `tehas:` events.
+  Industry's stream carries each factory event as its envelope
+  (industry#1608). Obeya's server passes one on to the person's own pages
+  under its name, its data the envelope as it came, when the name is one
+  of the kit's and the envelope is one line of a JSON object, and passes
+  over anything else. The page hands it to the kit's `raise`; one the kit
+  refuses, or one named other than its envelope's event, is dropped,
+  never guessed or rewritten, and only counted, with nothing shown.
+  O8.15's rename to the kit's names applies only to factory events.
+  Nothing a person sees changes. tehas's ruling in #2878, relayed by the
+  trio, 2026-11-23; the prototype has no live stream.
+
+- D31. A chat line's `text` is its full fallback, and a line Obeya does
+  not know is drawn as its text. From 2.1 a plugin adds rich chat parts
+  as typed `blocks` in a line's data, which the host draws with its own
+  components, so no plugin code runs on Obeya's origin; 1.x may carry
+  `blocks` and draws none. A line of a kind the page does not know, or
+  with fields it does not know, `blocks` among them, is drawn as its
+  text, as a helper's turn, and the page does not fail. The server does
+  the same for anything from industry or a store: such a line is read,
+  stored and passed on as it came, never refused or dropped. Before
+  this, the page already drew such a line as its text and the store kept
+  unknown data keys, but a line whose `who` the store did not know made
+  the whole chat unreadable; it is now kept as its word. Fail closed
+  still holds for settings (AGENTS rule 4): `config.json` refuses unknown
+  keys. The contract is under "A chat line" in `docs/architecture.md`.
+  The sample chat "Can tickets have due dates?" ends with such a line in
+  the prototype and the fixture, and the scenario "a chat line of an
+  unknown kind, with blocks, is drawn as its text" shows it. The owner's
+  requirement for 1.0, relayed by the trio, 2026-11-23.
+
+- D32. A plugin's phase is named by its label without tehas's prefix, and
+  the ticket in it is frozen as its own work under way. Industry sends a
+  ticket in a plugin's phase as `state.kind` "phase" with its label in
+  `state.phase`, `tehas:p-<name>`, on the ticket list's rows and on the
+  ticket's answer (industry#1641). Obeya reads `state.phase` as an
+  optional field. When the kind is "phase" and the label is `tehas:p-`
+  followed by a short word (D28's rule), the stage is that word, the
+  prefix dropped ("audit-review" for `tehas:p-audit-review`), under Other
+  as D28 shows it, and the ticket is frozen as when it is built: a
+  plugin's phase is the factory working on it. A phase with no readable
+  label is the stage "phase", not frozen, never guessed, and the `says`
+  sentence is never parsed for one. Industry's own pages show the full
+  label; Obeya keeps the code name out of what a person reads, so the
+  prefix is also dropped from industry's sentences and the progress
+  line's facts. A state word of its own (D28) is still named as it came.
+  For a caller of `industry::read::ticket`, `ViewState::stage_name` and
+  `ViewState::own_frozen` say the same. The prototype's `?sample=plugin`
+  and the fixture's `{"skills": "plugin"}` put #457 in
+  `tehas:p-audit-review`, and the scenario "a ticket in a stage Obeya does
+  not know is kept and shown under Other" shows it named and frozen. This
+  amends D28's sample word. The owner's call, relayed by the trio,
+  2026-11-23; tehas-e2e expects "audit-review"; the prototype and the
+  built Obeya show it the same.
+
+
+- D33. Obeya reads only industry 2.0's answers, so a field industry 2.0
+  always sends is required, and an answer without it does not read, as
+  any answer that does not read (AGENTS rule 4); it is never taken for an
+  older industry's. A ticket row's `pulls` and `preview`, a release
+  offer's `roll`, a ticket view's `pending` and a console piece's `size`
+  are each always there, null where there is none, and one left out makes
+  the list, the board's presses, the view or the piece unreadable. One
+  that is there and does not read is read as before: a preview, a roll or
+  a pending as none, a size as the piece's `next`. A close's answer
+  carries industry's sentence as `said`, which is text: the view alone is
+  unreadable, and Obeya's own "#n is closed as ..." no longer stands in
+  for it. A plan applied and a move say industry's `said`, which their
+  answers require, with no sentence of the page's in its place. The
+  plugin skills' 404 is a refusal like any other ("Obeya is not on for
+  that factory"), not a factory without skills: the turn runs without
+  them, with the one log line any refusal leaves (D14). What a factory
+  without a feature sends is unchanged: a factory that does not roll
+  sends a roll that is off, and one kept by labels alone no close (D25).
+  The fixture and the samples already send every such field, so no page
+  reads differently. The owner's call on no backwards compatibility,
+  2026-11-22 (D23); nothing a person sees changes, so the prototype and
+  its scenarios stay as they are.
+
+- D34. An answer by a plugin is read and drawn by its text, never as the
+  person's own act, and the question stays open to the person. In tehas
+  2.1 a plugin may answer a question: the factory's bot posts it, and the
+  answer record carries `how` "plugin", `by` the bot's login and a new
+  optional `plugin` (its name and commit). It reaches Obeya through
+  industry's `/obeya/*` answers as a logbook entry and a chat item of the
+  ticket's view (industry#1645). Obeya types no `how`: a logbook entry is
+  read for its `who`, `kind` and `text`, a chat item is passed on as it
+  came, and fields or kinds it does not know (`how`, `by`, `plugin`, and
+  `blocks` per D31) are passed over, never refused, dropped or shown as
+  unreadable. Such an answer is drawn by its `text`, as a comment by `by`,
+  the bot's login, in the logbook. It is never shown as the person's: no
+  "you", no own styling, no "Sent" on the person's presses, which come
+  only from industry's pending press and Obeya's own notes. The
+  question's presses stay open, so the person can answer again. "Answered
+  by <plugin>" is not drawn; that is 1.1. The contract is under "An
+  answer by a plugin" in `docs/architecture.md`. The fixture's and the
+  prototype's `?sample=plugin` add such an answer to #418's logbook, and
+  the scenario "an answer by a plugin is drawn by its text, and the
+  question stays open to the person" shows it. The owner's decision,
+  relayed by the trio, 2026-11-23; the prototype and the built Obeya show
+  it the same.
+
 ## Open, for the owner
 
 Found while building; each needs the owner's word. The handover gives a
@@ -1509,8 +1706,8 @@ recommendation for each.
   closing, with the state reason, and the duplicate's target, and a
   reopening as `{"kind": "reopened", "who", "at"}`, so a ticket reopened
   is not shown closed). Industry answers a close with the view and
-  `said` beside it (tehas-industry#1521); Obeya reads a bare view too, and
-  then says its own sentence.
+  `said` beside it (tehas-industry#1521); a bare view does not read
+  (D33).
 - **For the owner, D6.** Whether very long estimates say days past 48
   hours (recommended: hours always, for now); whether a change may be
   offered on a ticket already in review (industry allows it; recommended:

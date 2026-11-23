@@ -55,13 +55,34 @@ export const closedStages = (list) => list.map((x) => ({ key: x.key, name: x.nam
 export const DOWN = "Cannot read the factory now.";
 
 /** @param {string} stage */
-export const stageName = (stage) => (STAGES.find(([k]) => k === stage) || ["", stage])[1];
+export const stageName = (stage) => (stage === "other" ? "Other" : (STAGES.find(([k]) => k === stage) || ["", stage])[1]);
 
-/** How a ticket stands, in a few words. @param {{ stage: string, kind?: string }} t */
+/** @param {string} w */
+const isWord = (w) => /^[\p{L}\p{N}][\p{L}\p{N} _:.-]{0,39}$/u.test(w);
+/**
+ * A plugin's phase's name (D32): its label without tehas's prefix, when that
+ * is a short word, else null. A ticket in one is frozen, as built.
+ * @param {string | undefined} kind
+ */
+export const phaseName = (kind) => (kind && kind.startsWith("tehas:p-") && isWord(kind.slice(8)) ? kind.slice(8) : null);
+/**
+ * A stage Obeya does not know (D28): a plugin's phase by its name, or a
+ * state word as it came, when it is a short word (decide::other_stage's
+ * rule), else null: that is unreadable.
+ * @param {{ stage: string | null, kind?: string }} t
+ */
+export const otherWord = (t) => (t.stage || typeof t.kind !== "string" ? null : phaseName(t.kind) || (isWord(t.kind) ? t.kind : null));
+/** The group a ticket is listed in: its stage, or "other" for one Obeya has no stage for. @param {{ stage: string | null }} t */
+export const stageKey = (t) => (STAGES.some(([k]) => k === t.stage) ? /** @type {string} */ (t.stage) : "other");
+/** A ticket's stage as a list names it: an unknown one by its word. @param {{ stage: string | null, kind?: string }} t */
+export const stageNameOf = (t) => (stageKey(t) !== "other" ? stageName(stageKey(t)) : otherWord(t) || "Unreadable");
+
+/** How a ticket stands, in a few words. @param {{ stage: string | null, kind?: string }} t */
 export function words(t) {
   if (t.kind === "not_ready") return "waiting for your go-ahead";
   if (t.kind === "question") return "waiting on you";
-  return WORDS[t.stage] || "open";
+  const w = otherWord(t);
+  return (t.stage && WORDS[t.stage]) || (w ? "at " + w : "open");
 }
 
 /** Milliseconds from a time in seconds or milliseconds. @param {number} at */
@@ -98,16 +119,25 @@ export const sizeOf = (b) => (b < 1024 ? b + " B" : b < 1048576 ? Math.round(b /
 
 /** @typedef {{ cid: string, helper: string, title: string | null, kind: string, ticket: number | null, draft: string, filed: number | null, joined?: boolean }} ChatLike */
 
-/** @param {ChatLike} c */
-export const chatTitle = (c) => (c.kind !== "wizard" && c.ticket ? "#" + c.ticket + " " : "") + (c.title || "New chat");
+/** A chat that shapes a new ticket, not yet about one. @param {{ kind: string }} c */
+export const isWizard = (c) => c.kind === "wizard";
+
+/** A chat about an epic. @param {{ kind: string }} c */
+export const isEpic = (c) => c.kind === "epic";
+
+/** A chat about one ticket, not an epic. @param {{ kind: string }} c */
+export const aboutTicket = (c) => c.kind === "ticket";
+
+/** A chat no longer listed reads as a new one. @param {ChatLike | undefined} c */
+export const chatTitle = (c) => (c && !isWizard(c) && c.ticket ? "#" + c.ticket + " " : "") + ((c && c.title) || "New chat");
 
 /** @param {ChatLike} c @returns {[string, string]} */
-export const chatKind = (c) => (c.kind === "epic" ? ["Epic", "obeya-k-epic"] : c.kind === "ticket" ? ["Ticket", "obeya-k-ticket"] : ["New ticket", "obeya-k-wizard"]);
+export const chatKind = (c) => (isEpic(c) ? ["Epic", "obeya-k-epic"] : aboutTicket(c) ? ["Ticket", "obeya-k-ticket"] : ["New ticket", "obeya-k-wizard"]);
 
 /** @param {ChatLike & { waiting?: boolean }} c */
 export function chatState(c) {
   if (c.waiting) return "Waiting on your choice";
-  if (c.kind !== "wizard") return c.kind === "epic" ? "About an epic" : "About a ticket";
+  if (!isWizard(c)) return isEpic(c) ? "About an epic" : "About a ticket";
   return c.filed ? (c.joined ? "Filed into #" : "Filed #") + c.filed : c.draft === "kept" ? "Draft kept" : c.title ? "In progress" : "New chat";
 }
 
@@ -140,9 +170,6 @@ export function tryIt(t) {
 
 /** Where a command comes from. @param {any} c @param {string} login */
 export const source = (c, login) => (c.builtin ? "built in" : !c.by || c.by === login ? (c.shared ? "yours, shared" : "yours") : "from @" + c.by);
-
-/** "1st", "2nd", "11th". @param {number} k */
-export const ordinal = (k) => k + (k % 10 === 1 && k % 100 !== 11 ? "st" : k % 10 === 2 && k % 100 !== 12 ? "nd" : k % 10 === 3 && k % 100 !== 13 ? "rd" : "th");
 
 /**
  * The repository a ticket's address names: the path's second part, as in

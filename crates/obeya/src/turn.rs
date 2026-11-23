@@ -285,7 +285,9 @@ fn message_of(line: &crate::store::Line) -> Option<Message> {
                 calls: vec![],
             }
         }
-        Speaker::Note | Speaker::Status => Message::User(format!("{NOTE_LEAD}{})", line.text)),
+        Speaker::Note | Speaker::Status | Speaker::Other(_) => {
+            Message::User(format!("{NOTE_LEAD}{})", line.text))
+        }
     })
 }
 
@@ -463,8 +465,7 @@ pub async fn run(app: Arc<App>, login: String, factory: String, cid: String, mod
 }
 
 /// The plugin skills for this turn. Any failure means none: one line in the
-/// log, and the turn runs. An industry without the route (404) has none,
-/// quietly.
+/// log, and the turn runs.
 async fn shaping(app: &App, session: Option<&str>, factory: &str) -> decide::Shaping {
     let Some(s) = session else {
         return decide::Shaping::default();
@@ -474,11 +475,10 @@ async fn shaping(app: &App, session: Option<&str>, factory: &str) -> decide::Sha
         factory,
     };
     let why = match app.industry.skills(on).await {
-        Ok(Some(k)) if decide::skills_hold(&k) => {
+        Ok(k) if decide::skills_hold(&k) => {
             return decide::shaping(&k.skills, decide::SKILL_BYTES);
         }
-        Ok(Some(_)) | Err(Fail::Unreadable) => "did not read".to_owned(),
-        Ok(None) => return decide::Shaping::default(),
+        Ok(_) | Err(Fail::Unreadable) => "did not read".to_owned(),
         Err(Fail::Refused(r)) => r.to_string(),
         Err(Fail::Down(_)) => "could not be reached".to_owned(),
     };

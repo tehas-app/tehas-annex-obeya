@@ -12,7 +12,7 @@ use hyper::{Method, Request};
 use obeya::Fut;
 use obeya::answers::{
     Access, Answered, Applied, AskWaits, Board, Changed, Closed, Comment, Console, Filed, Flow,
-    HintKind, Me, Placed, Planned, ReleasePressed, ReportCan, Reported, SignedOut, Skills, Taken,
+    Hint, Me, Placed, Planned, ReleasePressed, ReportCan, Reported, SignedOut, Skills, Taken,
     TextAdded, Ticket, Tickets, View,
 };
 use obeya::asks::{
@@ -20,7 +20,7 @@ use obeya::asks::{
     ReleaseKind, ReportAsk,
 };
 use obeya::config::Limits;
-use obeya::industry::{Answer as Reply, Down, Fail, Hint, Industry, On, read};
+use obeya::industry::{Down, Fail, Industry, On, read};
 use obeya::memory::LocalMemory;
 use obeya::model::{Answer, Args, Failure, Message, Model, ToolCall, ToolSpec};
 use obeya::store::Stores;
@@ -141,7 +141,6 @@ enum Given {
     Fail(Fail),
     NotPlanned,
     Hidden,
-    NoSkills,
     /// A comment's answer: the millwright waits on this ask.
     AskWaits(AskWaits),
 }
@@ -168,7 +167,7 @@ pub struct FakeIndustry {
     given: Mutex<HashMap<(Option<String>, Ask), Given>>,
     pub seen: Mutex<Vec<Seen>>,
     /// One sender per open upstream stream.
-    hints: Mutex<Vec<mpsc::Sender<HintKind>>>,
+    hints: Mutex<Vec<mpsc::Sender<Hint>>>,
     /// How many upstream streams were opened.
     pub streams: AtomicUsize,
 }
@@ -212,11 +211,6 @@ impl FakeIndustry {
         self.give(Some(factory), Ask::Access, Given::Hidden);
     }
 
-    /// An industry without the plugin skills.
-    pub fn no_skills(&self) {
-        self.give(None, Ask::Skills, Given::NoSkills);
-    }
-
     /// A comment on ticket `n` is not posted: the millwright waits on the
     /// ask in `doc`, which the comment would be taken as answering.
     pub fn ask_waits(&self, n: u64, doc: Value) {
@@ -240,7 +234,7 @@ impl FakeIndustry {
         self.seen.lock().unwrap().len()
     }
 
-    pub async fn hint(&self, h: HintKind) {
+    pub async fn hint(&self, h: Hint) {
         let all = self.hints.lock().unwrap().clone();
         for tx in all {
             let _ = tx.send(h.clone()).await;
@@ -274,26 +268,6 @@ impl FakeIndustry {
 }
 
 impl Industry for FakeIndustry {
-    // Obeya asks by method; `call` and `events` go from the trait in step
-    // O4.9, and meanwhile answer nothing.
-    fn call<'a>(
-        &'a self,
-        _method: Method,
-        _path: &'a str,
-        _session: Option<&'a str>,
-        _body: Option<Value>,
-    ) -> Fut<'a, Result<Reply, Down>> {
-        Box::pin(async { Err(Down::Unreachable) })
-    }
-
-    fn events<'a>(
-        &'a self,
-        _session: &'a str,
-        _factory: &'a str,
-    ) -> Fut<'a, Result<mpsc::Receiver<Hint>, Down>> {
-        Box::pin(async { Err(Down::Unreachable) })
-    }
-
     fn take<'a>(&'a self, code: &'a str, verifier: &'a str) -> Fut<'a, Result<Taken, Fail>> {
         Box::pin(async move {
             let sent = Sent::Code {
@@ -382,13 +356,8 @@ impl Industry for FakeIndustry {
         })
     }
 
-    fn skills<'a>(&'a self, on: On<'a>) -> Fut<'a, Result<Option<Skills>, Fail>> {
-        Box::pin(async move {
-            match self.hear_on(Ask::Skills, on, Sent::Nothing) {
-                Some(Given::NoSkills) => Ok(None),
-                g => answer(g, read::skills),
-            }
-        })
+    fn skills<'a>(&'a self, on: On<'a>) -> Fut<'a, Result<Skills, Fail>> {
+        Box::pin(async move { answer(self.hear_on(Ask::Skills, on, Sent::Nothing), read::skills) })
     }
 
     fn plan<'a>(&'a self, on: On<'a>) -> Fut<'a, Result<Answered<Planned>, Fail>> {
@@ -530,7 +499,7 @@ impl Industry for FakeIndustry {
         })
     }
 
-    fn hints<'a>(&'a self, _on: On<'a>) -> Fut<'a, Result<mpsc::Receiver<HintKind>, Down>> {
+    fn hints<'a>(&'a self, _on: On<'a>) -> Fut<'a, Result<mpsc::Receiver<Hint>, Down>> {
         Box::pin(async move {
             self.streams.fetch_add(1, Ordering::SeqCst);
             let (tx, rx) = mpsc::channel(16);
@@ -660,7 +629,7 @@ pub fn site() -> Site {
 
 /// N3 for factory acme, in industry's own shape (its samples are in
 /// `tests/industry-samples/`).
-pub const TICKETS: &str = r#"{"factory": "acme", "managed": true, "generatedAt": "2026-11-18T12:00:00Z", "age": 1, "tickets": [{"issue": 418, "title": "Decide what a limit counts", "url": "u", "author": "alice", "createdAt": 1793781600, "state": {"kind": "question", "says": "Waiting on an answer", "tone": "go"}, "hold": null, "waits": [], "epic": {"epic": 415, "part": 1}, "isEpic": false, "parts": [], "release": "0.9.0", "queue": null, "place": null, "labels": [], "urgent": true, "pinned": false, "asked": true}, {"issue": 415, "title": "Rate limits on the ticket API", "url": "u", "author": "bea", "createdAt": 1793781600, "state": {"kind": "queued", "says": "x", "tone": "go"}, "hold": null, "waits": [], "epic": null, "isEpic": true, "parts": [418, 419], "release": "0.9.0", "queue": null, "place": null, "labels": ["epic"], "urgent": false, "pinned": false, "asked": false}, {"issue": 419, "title": "429 answer with Retry-After", "url": "u", "author": "bea", "createdAt": 1793781600, "state": {"kind": "running", "says": "Being worked on", "tone": "go"}, "hold": null, "waits": [], "epic": {"epic": 415, "part": 2}, "isEpic": false, "parts": [], "release": "0.9.0", "queue": null, "place": null, "labels": [], "urgent": false, "pinned": false, "asked": false}, {"issue": 431, "title": "Index ticket titles and bodies", "url": "u", "author": "bea", "createdAt": 1793781600, "state": {"kind": "needs_person", "says": "Stopped, needs a person", "tone": "go"}, "hold": null, "waits": [], "epic": null, "isEpic": false, "parts": [], "release": "0.10.0", "queue": null, "place": null, "labels": [], "urgent": true, "pinned": false, "asked": false}, {"issue": 440, "title": "Footer overlaps the chat on phones", "url": "u", "author": "alice", "createdAt": 1793781600, "state": {"kind": "running", "says": "Being worked on", "tone": "go"}, "hold": null, "waits": [], "epic": null, "isEpic": false, "parts": [], "release": "0.11.0", "queue": null, "place": null, "labels": [], "urgent": false, "pinned": false, "asked": false}, {"issue": 457, "title": "Faster first load of the console", "url": "u", "author": "bea", "createdAt": 1793781600, "state": {"kind": "queued", "says": "Assigned to be worked on", "tone": "go"}, "hold": null, "waits": [], "epic": null, "isEpic": false, "parts": [], "release": null, "queue": null, "place": null, "labels": [], "urgent": false, "pinned": false, "asked": false}]}"#;
+pub const TICKETS: &str = r#"{"factory": "acme", "managed": true, "generatedAt": "2026-11-18T12:00:00Z", "age": 1, "tickets": [{"issue": 418, "title": "Decide what a limit counts", "url": "u", "author": "alice", "createdAt": 1793781600, "state": {"kind": "question", "says": "Waiting on an answer", "tone": "go"}, "hold": null, "waits": [], "epic": {"epic": 415, "part": 1}, "isEpic": false, "parts": [], "release": "0.9.0", "queue": null, "place": null, "labels": [], "urgent": true, "pinned": false, "asked": true, "pulls": [], "preview": null}, {"issue": 415, "title": "Rate limits on the ticket API", "url": "u", "author": "bea", "createdAt": 1793781600, "state": {"kind": "queued", "says": "x", "tone": "go"}, "hold": null, "waits": [], "epic": null, "isEpic": true, "parts": [418, 419], "release": "0.9.0", "queue": null, "place": null, "labels": ["epic"], "urgent": false, "pinned": false, "asked": false, "pulls": [], "preview": null}, {"issue": 419, "title": "429 answer with Retry-After", "url": "u", "author": "bea", "createdAt": 1793781600, "state": {"kind": "running", "says": "Being worked on", "tone": "go"}, "hold": null, "waits": [], "epic": {"epic": 415, "part": 2}, "isEpic": false, "parts": [], "release": "0.9.0", "queue": null, "place": null, "labels": [], "urgent": false, "pinned": false, "asked": false, "pulls": [], "preview": null}, {"issue": 431, "title": "Index ticket titles and bodies", "url": "u", "author": "bea", "createdAt": 1793781600, "state": {"kind": "needs_person", "says": "Stopped, needs a person", "tone": "go"}, "hold": null, "waits": [], "epic": null, "isEpic": false, "parts": [], "release": "0.10.0", "queue": null, "place": null, "labels": [], "urgent": true, "pinned": false, "asked": false, "pulls": [], "preview": null}, {"issue": 440, "title": "Footer overlaps the chat on phones", "url": "u", "author": "alice", "createdAt": 1793781600, "state": {"kind": "running", "says": "Being worked on", "tone": "go"}, "hold": null, "waits": [], "epic": null, "isEpic": false, "parts": [], "release": "0.11.0", "queue": null, "place": null, "labels": [], "urgent": false, "pinned": false, "asked": false, "pulls": [], "preview": null}, {"issue": 457, "title": "Faster first load of the console", "url": "u", "author": "bea", "createdAt": 1793781600, "state": {"kind": "queued", "says": "Assigned to be worked on", "tone": "go"}, "hold": null, "waits": [], "epic": null, "isEpic": false, "parts": [], "release": null, "queue": null, "place": null, "labels": [], "urgent": false, "pinned": false, "asked": false, "pulls": [], "preview": null}]}"#;
 
 /// R1 for factory acme: where each of [`TICKETS`] is.
 pub const RELEASES: &str = r#"{"slots": [{"slot": "current", "number": 5, "title": "0.9 Ripeä Ilves", "version": "0.9", "open": 2, "cap": null, "units": [{"pin": {"epic": 415}, "title": "Rate limits on the ticket API", "fixed": true, "frozen": true, "urgent": true, "pinned": false, "tickets": [{"issue": 418, "title": "Decide what a limit counts", "stage": "open", "urgent": true, "chosen": false}, {"issue": 419, "title": "429 answer with Retry-After", "stage": "underway", "urgent": false, "chosen": false}]}]}, {"slot": "next", "number": 6, "title": "0.10 Utelias Saukko", "version": "0.10", "open": 1, "cap": 10, "units": [{"pin": {"issue": 431}, "title": "Index ticket titles and bodies", "fixed": false, "frozen": false, "urgent": true, "pinned": false, "tickets": [{"issue": 431, "title": "Index ticket titles and bodies", "stage": "open", "urgent": true, "chosen": false}]}]}, {"slot": "backlog", "number": 7, "title": "0.11 Kirkas Kettu", "version": "0.11", "open": 2, "cap": null, "units": [{"pin": {"issue": 440}, "title": "Footer overlaps the chat on phones", "fixed": true, "frozen": true, "urgent": false, "pinned": false, "tickets": [{"issue": 440, "title": "Footer overlaps the chat on phones", "stage": "underway", "urgent": false, "chosen": false}]}, {"pin": {"issue": 457}, "title": "Faster first load of the console", "fixed": false, "frozen": false, "urgent": false, "pinned": false, "tickets": [{"issue": 457, "title": "Faster first load of the console", "stage": "open", "urgent": false, "chosen": false}]}]}], "basis": "0123456789abcdef", "generatedAt": "2026-11-18T12:00:00Z"}"#;
@@ -679,7 +648,7 @@ pub fn view(issue: u64, kind: &str, says: &str, actions: Value) -> Value {
         "lock": null, "waits": null, "question": null, "actions": actions, "chat": [],
         "assistant": {"on": false, "thinking": false}, "logbook": [], "progress": null,
         "walk": {"may_withdraw": false, "may_change": false}, "text": "",
-        "millwright": {"ask": null, "acts": []},
+        "millwright": {"ask": null, "acts": []}, "pending": null,
     })
 }
 
@@ -825,6 +794,60 @@ impl World {
             body,
             text,
         }
+    }
+}
+
+/// One event of the live stream as a page's reader of server-sent events
+/// hands it on: its name, and its data read as JSON.
+#[derive(Debug)]
+pub struct Heard {
+    pub event: String,
+    pub data: Value,
+}
+
+/// Reads the live stream's server-sent events from its body, a chunk at a
+/// time, as the page does: a field a line, an event at each blank line, a
+/// comment skipped. Only `event` and `data` are written, so any other
+/// field fails the test.
+#[derive(Default)]
+pub struct Frames {
+    rest: String,
+    event: Option<String>,
+    data: Option<String>,
+}
+
+impl Frames {
+    /// The events `chunk` ends, with what came before it.
+    pub fn read(&mut self, chunk: &[u8]) -> Vec<Heard> {
+        self.rest
+            .push_str(std::str::from_utf8(chunk).expect("the stream is UTF-8"));
+        let mut heard = Vec::new();
+        while let Some(at) = self.rest.find('\n') {
+            let line: String = self.rest.drain(..=at).collect();
+            let line = &line[..at];
+            if line.is_empty() {
+                if let Some(data) = self.data.take() {
+                    let event = self.event.take().expect("each event is named");
+                    let data = serde_json::from_str(&data)
+                        .unwrap_or_else(|e| panic!("{event}: data that is not JSON: {e}"));
+                    heard.push(Heard { event, data });
+                }
+                continue;
+            }
+            if line.starts_with(':') {
+                continue;
+            }
+            let (field, value) = line.split_once(": ").unwrap_or((line, ""));
+            match field {
+                "event" => self.event = Some(value.to_owned()),
+                "data" => {
+                    assert!(self.data.is_none(), "an event's data is one line: {line}");
+                    self.data = Some(value.to_owned());
+                }
+                _ => panic!("a field the stream does not write: {line}"),
+            }
+        }
+        heard
     }
 }
 

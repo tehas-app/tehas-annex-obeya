@@ -23,7 +23,8 @@
 //                       "rolled", one whose patch was prepared on its own
 //                       a while ago, once #440 moved on to 0.9; with
 //                       "plugin", of a factory whose plugin "Spec
-//                       interview" shapes every turn; with "blueprint", of
+//                       interview" shapes every turn and adds a phase,
+//                       audit-review, that #457 is in (D28, D32); with "blueprint", of
 //                       #443's drafted blueprint whose question waits, and
 //                       with "blueprint-stale", the same with a reply to the
 //                       planner sent long ago and not acted on yet (D16);
@@ -568,19 +569,58 @@ scenario("a ticket ready to merge opens its preview in a dialog", async (p, chec
   check("the ticket view offers it too", !!await p.one("dialog.obeya-preview[open]") && p.d.querySelector("dialog.obeya-preview h2")?.textContent === "Preview of #424");
 });
 
+// #440 is being built, and its pull request's preview is up (D40).
+scenario("a ticket's preview is offered at any stage while it serves", async (p, check) => {
+  await p.goto("/t/440");
+  const open = await p.find("#obeya-presses .obeya-btn", "Open preview");
+  check("a ticket not yet ready to merge offers Open preview", !!open && open.tagName === "BUTTON" && !p.byText("#obeya-presses a.obeya-btn", "Open the pull request"));
+  open.click();
+  const pv = await p.one("dialog.obeya-preview[open]");
+  check("it opens in the dialog", !!pv && pv.querySelector("iframe")?.getAttribute("src") === "https://uat-470.acme.tehas/" && pv.querySelector("h2")?.textContent === "Preview of #440");
+  const full = pv && p.byText("dialog.obeya-preview a.obeya-btn", "Open in a full window");
+  check("with a plain link to a full window", !!full && full.getAttribute("href") === "https://uat-470.acme.tehas/" && full.target === "_blank");
+  pv?.querySelector(".obeya-close").click();
+  await p.until(() => !p.d.querySelector("dialog.obeya-preview[open]"));
+  check("the logbook shows it too", !!await p.one('#obeya-log section.obeya-log-pv[aria-label="Preview of #440"]'));
+  await p.goto("/t/427");
+  await p.find("#obeya-presses .obeya-btn", "Hold");
+  check("a ticket with no preview offers none", !p.d.querySelector("#obeya-presses .obeya-try") && !p.d.querySelector("#obeya-log section.obeya-log-pv"));
+});
+
 scenario("a ticket ready to merge shows its preview at the foot of the logbook", async (p, check) => {
   await p.goto("/t/424");
   const pv = await p.one('#obeya-log section.obeya-log-pv[aria-label="Preview of #424"]');
   check("under the logbook's text and comments", !!pv && pv === p.d.getElementById("obeya-log").lastElementChild && !!pv.previousElementSibling?.matches(".obeya-log-body"));
   const head = pv && pv.querySelector(".obeya-log-pv-head");
   check("headed Preview", head?.querySelector("h3")?.textContent === "Preview");
-  const full = head && head.querySelector("a.obeya-gh");
-  check("with a way to open it in a window of its own", !!full && full.textContent.trim() === "Open in a full window" && full.getAttribute("href") === "https://uat-454.acme.tehas/" && full.target === "_blank" && /noopener/.test(full.rel));
+  // The heading folds the picture up and unfolds it down (D42).
+  const fold = head && head.querySelector("h3 > button.obeya-log-pv-fold"), body = pv && pv.querySelector(".obeya-log-pv-body");
+  check("the heading is a press that says the picture is open", !!fold && fold.getAttribute("aria-expanded") === "true" && fold.getAttribute("aria-controls") === body?.id && !pv.classList.contains("obeya-folded"));
+  fold?.click();
+  check("pressed, the picture and its address fold away and take no press", fold?.getAttribute("aria-expanded") === "false" && pv.classList.contains("obeya-folded") && !!body && body.hasAttribute("inert"));
+  check("Enlarge stays in the head row", !!head && !!p.byText(".obeya-log-pv-head button.obeya-log-pv-big", "Enlarge"));
+  check("this browser keeps the choice", p.w.localStorage.getItem("obeya-preview-folded") === "1");
+  fold?.click();
+  check("pressed again, it unfolds, and the browser forgets the choice", fold?.getAttribute("aria-expanded") === "true" && !pv.classList.contains("obeya-folded") && !body.hasAttribute("inert") && p.w.localStorage.getItem("obeya-preview-folded") === null);
+  // The thumbnail is a picture, and the dialog is where the app is used (D42).
+  check("the way to a full window is in the dialog, not here", !!pv && !pv.querySelector("a"));
+  const said = pv && pv.querySelector("p.obeya-log-pv-url");
+  check("the preview's address is under the picture, as text", !!said && said.textContent === "https://uat-454.acme.tehas/" && !!said.previousElementSibling?.matches(".obeya-log-pv-wrap"));
   const f = await p.one("#obeya-log .obeya-log-pv .obeya-pv-stage.obeya-log-pv-stage > iframe.obeya-pv-frame");
   const sandbox = (f?.getAttribute("sandbox") || "").split(/\s+/);
   check("the app drawn at a desktop's size, scaled to the column", !!f && f.getAttribute("src") === "https://uat-454.acme.tehas/" && f.getAttribute("width") === "1440" && f.getAttribute("height") === "900"
     && f.title === "Preview of uat-454.acme.tehas" && f.getAttribute("loading") === "lazy");
   check("sandboxed as the dialog's is", sandbox.includes("allow-scripts") && !sandbox.some((x) => /top-navigation/.test(x)) && f?.getAttribute("referrerpolicy") === "no-referrer");
+  check("locked: nothing in it takes a press, a key or the focus", !!f && f.hasAttribute("inert") && f.tabIndex === -1 && f.getAttribute("aria-hidden") === "true");
+  const over = pv && pv.querySelector(".obeya-log-pv-wrap > button.obeya-log-pv-over");
+  check("a button over the picture is named for what it does", !!over && over.getAttribute("aria-label") === "Enlarge the preview of #424" && over.type === "button" && over.previousElementSibling?.matches(".obeya-log-pv-stage"));
+  over?.click();
+  const first = await p.one("dialog.obeya-preview[open]");
+  const inDlg = first && first.querySelector(".obeya-pv-stage > iframe.obeya-pv-frame");
+  check("a press on the picture opens the dialog, where the app can be used", !!first && first.querySelector("h2")?.textContent === "Preview of #424" && !!inDlg && !inDlg.hasAttribute("inert")
+    && !!p.byText("dialog.obeya-preview a.obeya-btn", "Open in a full window"));
+  first?.querySelector(".obeya-close").click();
+  await p.until(() => !p.d.querySelector("dialog.obeya-preview[open]"));
   const big = head && [...head.querySelectorAll("button.obeya-log-pv-big")].find((b) => b.textContent === "Enlarge");
   big?.click();
   const dlg = await p.one("dialog.obeya-preview[open]");
@@ -1077,7 +1117,7 @@ scenario("frozen work is the person's to move and prioritize; its hold stays off
   await p.until(() => !p.d.getElementById("obeya-sheet").open);
   await p.goto("/t/440");
   const row = () => p.d.getElementById("obeya-presses");
-  check("a ticket being built has Prioritize, Hold, its release and Close ticket", !!await p.until(() => !row().hidden && pressNames(row()).join("|") === "Prioritize|Hold|Release|Close ticket"));
+  check("a ticket being built has Prioritize, Hold, its release, its preview while that serves (D40) and Close ticket", !!await p.until(() => !row().hidden && pressNames(row()).join("|") === "Prioritize|Hold|Release|Open preview|Close ticket"));
   const hold = p.byText("#obeya-presses .obeya-btn", "Hold");
   check("Hold is off, and says why", !!hold && hold.disabled && hold.title === "Work in progress is never pulled from the production line.");
   check("the frozen band stays over the stream, not in the row", !!p.d.querySelector("#obeya-progress .obeya-frozen") && !row().querySelector(".obeya-frozen"));
@@ -1750,6 +1790,20 @@ scenario("the tour shows each part and leaves the page as it was", async (p, che
   check("the address is as it was", p.route() === "/");
 });
 
+scenario("the tour's card has a way out at its top right", async (p, check) => {
+  await p.drawn();
+  await p.press("#obeya-user");
+  await p.press(".obeya-up-item", "Take the tour");
+  const tour = p.d.getElementById("obeya-tour");
+  await p.until(() => tour.open);
+  await p.press("#obeya-tour .obeya-tour-foot .obeya-primary");
+  const x = await p.one("#obeya-tour .obeya-tour-card > button.obeya-tour-x");
+  check("a close button, named for what it does", !!x && x.getAttribute("aria-label") === "Leave the tour" && x.type === "button" && x.tabIndex === 0);
+  x.click();
+  check("it ends the tour, as Leave the tour does", await p.until(() => !tour.open));
+  check("the address is as it was", p.route() === "/");
+});
+
 scenario("a part of the tour is one press away", async (p, check) => {
   await p.drawn();
   await p.press("#obeya-user");
@@ -1921,6 +1975,71 @@ scenario("a draft a plugin shaped is filed from its card, where its whole text s
   const foot = await p.until(() => { const f = p.d.querySelector("#obeya-sheet .obeya-sheet-foot"); return f && /draft/.test(f.textContent) ? f : null; });
   check("its ticket view says it is filed from its card", !!foot && foot.textContent.includes("Not filed yet. Only @alice sees this draft. Shaped with Spec interview, so it is filed from its card in the chat."));
   check("and offers no File press there", !!foot && !foot.querySelector(".obeya-primary") && !!p.byText("#obeya-sheet .obeya-btn", "Change it in the chat"));
+});
+
+// ---- A stage Obeya does not know (D28), a plugin's phase (D32) ----
+// A plugin may add phases to a ticket's flow. Industry sends each as the kind
+// phase with its label, tehas:p-audit-review. The ticket is kept and shown,
+// under Other, its stage named without tehas's prefix, and it is frozen, as
+// the factory is working on it.
+
+/** The Tasks menu's columns, once they are drawn: each one's name and its rows' text. */
+async function taskCols(p) {
+  p.d.getElementById("obeya-tasks-btn").click();
+  return p.until(() => {
+    const cs = p.all("#obeya-mega .obeya-mega-col").filter((c) => c.querySelector(".obeya-col-head b"));
+    return cs.length >= 7 ? cs.map((c) => ({ c, name: c.querySelector(".obeya-col-head b").textContent, rows: [...c.querySelectorAll(".obeya-mega-row")].map((r) => r.textContent) })) : null;
+  });
+}
+
+scenario("a ticket in a stage Obeya does not know is kept and shown under Other", async (p, check) => {
+  await p.goto("/");
+  const plain = await taskCols(p);
+  check("with no such ticket, Tasks has no Other", !!plain && plain.length === 7 && !plain.some((x) => x.name === "Other"));
+  await p.goto("/", "plugin");
+  const cs = await taskCols(p);
+  const other = cs && cs.find((x) => x.name === "Other");
+  check("a plugin's phase shows under Other, last", !!other && cs.length === 8 && cs[7] === other && other.c.classList.contains("obeya-s-other"));
+  check("#457 is listed there, with its stage's word as it came", !!other && other.rows.length === 1 && other.rows[0].includes("#457") && other.rows[0].includes("Faster first load of the console") && other.rows[0].includes("audit-review") && !other.rows[0].includes("tehas:p-"));
+  await p.press("#obeya-mega .obeya-btn", "View all tasks");
+  const row = await p.until(() => p.d.getElementById("obeya-list").open && p.all("#obeya-list-body tbody tr").find((r) => (r.cells[0]?.textContent || "").trim() === "#457"));
+  check("All tasks lists it, its stage named by the word", !!row && row.cells[2].textContent.trim() === "audit-review");
+  p.d.getElementById("obeya-list-close").click();
+  await p.until(() => !p.d.getElementById("obeya-list").open);
+  await openBoard(p);
+  const card = await p.until(() => cardOf(p, 457));
+  check("its card stays on the board, saying where it stands", !!card && card.querySelector(".obeya-bc-state")?.textContent === "at audit-review");
+  check("and it is frozen, as its own work is under way", !!card && card.querySelector(".obeya-bc-frozen")?.textContent.trim() === "Frozen while built");
+});
+
+// ---- An answer by a plugin (D34) ----
+// From 2.1 a plugin may answer a question as the factory's bot. Its answer
+// reaches the logbook with fields Obeya does not read; it is drawn by its
+// text, by the bot's account, and never as the person's own press, so the
+// question's presses stay open to the person.
+
+scenario("an answer by a plugin is drawn by its text, and the question stays open to the person", async (p, check) => {
+  await p.goto("/t/418", "plugin");
+  const ev = await p.until(() => p.all("#obeya-log .obeya-log-tl > .obeya-log-ev").find((e) => /Per account\./.test(e.querySelector(".obeya-log-ev-text")?.textContent || "")));
+  const who = ev && ev.querySelector(".obeya-log-ev-head b")?.textContent;
+  check("the plugin's answer is in the logbook by its text, by the factory's account", who === "tehas");
+  check("never as the person's own", !!ev && !/alice|\byou\b/i.test(ev.querySelector(".obeya-log-ev-head").textContent));
+  const offered = await p.until(() => { const l = ["Per account", "Per internet address"].map((t) => p.all(".obeya-choice").find((b) => b.textContent.trim() === t)); return l.every(Boolean) ? l : null; });
+  check("the question's answers stay open to the person, none sent", !!offered && offered.every((b) => !b.disabled));
+});
+
+// ---- A chat line of a kind Obeya does not know (D31) ----
+// From 2.1 a plugin's line may carry blocks the page draws with its own
+// parts. Until then, and for any kind or field it does not know, a line is
+// drawn as its text, which is its whole fallback, and the page goes on.
+
+scenario("a chat line of an unknown kind, with blocks, is drawn as its text", async (p, check) => {
+  await p.goto("/c/dvedat2s9");
+  const said = "Open tickets by stage: 3 in line, 2 being built, 2 in review.";
+  const turn = await p.find("#obeya-stream .obeya-say.obeya-bot", said);
+  check("the line is drawn as a turn of the helper's, its text as it is", !!turn && turn.querySelector(".obeya-md")?.textContent.trim() === said);
+  check("nothing of its blocks is drawn", !!turn && !turn.querySelector("table"));
+  check("the chat's other lines are drawn around it", p.all("#obeya-stream .obeya-msg").length === 3 && !!p.byText("#obeya-stream .obeya-bot", "Not yet."));
 });
 
 // ---- A blueprint's question (D16, D26) ----
