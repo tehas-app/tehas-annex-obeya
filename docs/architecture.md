@@ -424,8 +424,8 @@ otherwise.
 | The host bridge out (`bridge::fragment`, `src/bridge.rs:60`) | `fragment`, `notes_fresh`, `note_of` | `src/web.rs:555-586` | pure; `fragment.json` sample | yes | returns `Value`; bridge.rs 1 signature | O6 |
 | The fixture's control (`World`, `src/fixture.rs:1317`, via `App::fixture()`) | `reset`, `set_state`, `choice_time`, and more | called from web.rs, web/api.rs, web/chat.rs:1014, main.rs | it is the fake | no; the shell depends on it (R7, R8) | `World::filed() -> Vec<Value>` | O2, O7 |
 | The page files (`src/assets.rs`) | `find`, `href`, `shell`, `live` | `build.rs`; the filesystem in live mode | none | yes | none | none |
-| The page's client (the asks, `ask.<name>` in `assets/obeya-routes.js` since O8.3, handed on as `P.ask` since O8.4; the client under them, `call`, private to the module since O8.5b) | each ask answers `{ok: true, body}` or `{ok: false, why, said, body}`; `why` is `unanswered` for a request that could not be made | the kit's `press` | `assets/test/routes.test.mjs` and `data.test.mjs` fake `fetch` | no | `body: any` from `call`; every caller branches on `ok` and `why` since O8.5b | O8 (O8.13) |
-| The page's feeds (`person`, `tickets`, `releases`, `view(n)`) | kit feeds with the accept maps of `obeya-answers.js`, which read the answer's body as obeya-routes.js's `bodies` parses it (O8.12) | the kit's `feed` | `data.test.mjs`, `answers.test.mjs` | yes | `data: any`; releases and view are industry's JSON | O4, O8 |
+| The page's client (the asks, `ask.<name>` in `assets/obeya-routes.js` since O8.3, handed on as `P.ask` since O8.4; the client under them, `call`, private to the module since O8.5b) | each ask answers `{ok: true, body}` or `{ok: false, why, said, body}`; `why` is `unanswered` for a request that could not be made | the kit's `press` | `assets/test/routes.test.mjs` and `data.test.mjs` fake `fetch` | no | `body: unknown` from `call` since O8.13e; every caller branches on `ok` and `why` since O8.5b | O8 (O8.13) |
+| The page's feeds (`person`, `tickets`, `releases`, `view(n)`) | kit feeds with the accept maps of `obeya-answers.js`, which read the answer's body as obeya-routes.js's `bodies` parses it (O8.12) | the kit's `feed` | `data.test.mjs`, `answers.test.mjs` | yes | tickets and releases typed once where they are made (`TicketsFeed`, `ReleasesFeed` in `assets/obeya-types.d.ts`, O8.13e); person and view still `data: any`; releases and view are industry's JSON | O4, O8 |
 | The page's live stream (`live`, `obeya-data.render.js:83`) | `live(on, out)`, `out` given the why of the status that ended it (O8.5b) | the kit's `stream` | `data.test.mjs`, `events.test.mjs` | yes | `e.data: any`; the readers compare its kinds through `LIVE` (`live-kinds-pages`), and the bridge sets the clock from the opening event (O8.6); proposed for O8: `live(out)` the one bridge from the stream to page events; over SSE since O8.8 | O8 (O8.6, O8.8, O8.9) |
 | The sign-in hand-off (`signIn`, `assets/obeya-signin.js:60`) | `signIn(w, landing, trade)` | `window.open`, `postMessage` | the oracle's `signin-built.js` | yes | `card(P: any)` | none |
 | The page context `P` (`assets/obeya-page.js:393-396`) and island events (`emit`) | every helper of the page, typed `any`; `emit(verb, detail)` | the controller; the kit's `island` | `events.test.mjs` for the events | yes | `any` throughout; the island key in `assets/obeya-events.js` (`islandEvent`, `page-events`) since O8.6; proposed for O8: a `Page` typedef | O8 (O8.6, O8.13) |
@@ -458,6 +458,20 @@ clock, storage, timer or randomness, and import no outer module
 | Ambient read | Where | Why | Goes |
 | --- | --- | --- | --- |
 | `getTimezoneOffset`, `toLocaleDateString`, `getHours` | `assets/obeya-chat.model.js:15,17,111` | the browser's zone and locale, so a day and an hour are the person's own | stays |
+
+The pages' types' written floor, with its reason (`pages-untyped`,
+O8.13e). `assets/kit` is the tehas kit as vendored (`vendor/tehas`), which
+the check's glob reads through the link; Obeya does not change it:
+
+| `any` or `object` in a JSDoc type | Where | Why | Goes |
+| --- | --- | --- | --- |
+| a feed's, a press's, a stream event's and an island's `data: any`, and their helpers | `assets/kit/`: events.js 1, feed.js 4, island.js 1, press.js 3, request.js 2, state.js 2, stream.js 3 (16) | the kit's own types at the feed edge; Obeya types what it reads from them once, where each feed is made | in tehas (O8.15) |
+
+Above the floor, 89 are Obeya's own after O8.13e: the person's and a
+ticket's view's feeds (`View`), the live stream's events (the `Events`
+detail map), the models' outputs drawn by their renders, `State`'s
+`needs`, `commands`, `hits`, `listHits`, `uploads` and `view`, and the
+page context's own helpers. They are the next step's, to the floor.
 
 ### Found on the way
 
