@@ -185,16 +185,15 @@ fn system(
                 .and_then(|p| p.lines(&chat.cid).ok())
                 .unwrap_or_default();
             let newest = crate::web::newest_press(&lines, n);
-            if decide::own_turn(
+            if decide::blueprint::own_turn(
                 kind,
                 newest
                     .as_ref()
                     .map(|(k, c, at)| (k.as_str(), c.as_deref(), *at)),
                 decide::progress_facts(v).since,
-                &decide::others_pressed(v, login),
+                &decide::blueprint::others_pressed(v, login),
             ) {
-                brief["turn"] =
-                    json!({"started_by": "the person's own press", "say": decide::OWN_TURN});
+                brief["turn"] = json!({"started_by": "the person's own press", "say": decide::blueprint::OWN_TURN});
             }
             brief["untrusted"] = json!(true);
             if let Some(b) = crate::turn::fit(&brief, 8000) {
@@ -432,7 +431,9 @@ pub async fn run(app: Arc<App>, login: String, factory: String, cid: String, mod
                 && !nudged
                 && left.offers.is_empty()
                 && left.choices.is_none()
-                && reply.as_deref().is_some_and(decide::speaks_of_press)
+                && reply
+                    .as_deref()
+                    .is_some_and(decide::presses::speaks_of_press)
             {
                 nudged = true;
                 messages.push(Message::Assistant {
@@ -541,7 +542,7 @@ fn write(
         could_not(app, login, factory, cid, why, retry);
         return false;
     }
-    let mut text = decide::own_names(&reply.unwrap_or_default());
+    let mut text = decide::presses::own_names(&reply.unwrap_or_default());
     if let Mode::CatchUp(_) = mode
         && !text.contains(CATCH_UP)
     {

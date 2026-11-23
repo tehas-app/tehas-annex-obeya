@@ -341,8 +341,8 @@ const REPLY_TAKEN: Duration = Duration::from_millis(8000);
 pub fn bp_question() -> String {
     format!(
         "Blueprint, turn 1: show who opened each ticket.\n\n1. Show the login of the person who opened the ticket under its title.\n2. Link the login to that person's page on the tracker.\n\nOpen point: should a ticket the factory opened itself show the factory's name, or nothing?\n\n- {}\n- {}\n\nAnswer with one of these, or reply in a comment.",
-        decide::UPDATE_ISSUE,
-        decide::END_SESSION
+        decide::blueprint::UPDATE_ISSUE,
+        decide::blueprint::END_SESSION
     )
 }
 
@@ -366,8 +366,8 @@ fn press_kind(kind: Option<&str>, by: bool) -> &str {
 /// The blueprint sample's question as industry gives it: each answer's
 /// label and the word it sends (D26).
 const BP_ANSWERS: [(&str, &str); 2] = [
-    (decide::UPDATE_ISSUE, "update"),
-    (decide::END_SESSION, "end"),
+    (decide::blueprint::UPDATE_ISSUE, "update"),
+    (decide::blueprint::END_SESSION, "end"),
 ];
 
 /// Where the blueprint sample's question stands: the person's replies, the
@@ -1357,7 +1357,7 @@ impl State {
         // The oracle's row: industry's disabled start is left out, so Reply
         // to the planner keeps its place beside the answers.
         if asks && let Some(list) = v["actions"].as_array_mut() {
-            list.push(rule("reply", decide::REPLY, true, None));
+            list.push(rule("reply", decide::presses::REPLY, true, None));
         }
         // While the question waits, the blueprint stage waits on the person,
         // as the prototype's strip has it, and the box says what it waits for.
@@ -1388,7 +1388,7 @@ impl State {
             }
         }
         if let Some((kind, choice, at)) = &a.pending {
-            let stale = crate::now_ms() - at >= decide::PENDING_STALE_MS;
+            let stale = crate::now_ms() - at >= decide::presses::PENDING_STALE_MS;
             v["pending"] = json!({"kind": kind, "choice": choice, "by": LOGIN, "at": at / 1000, "stale": stale});
         }
         // The turn a reply started began when the factory took it up.
@@ -1627,11 +1627,11 @@ impl World {
             }
             let choice = body["choice"].as_str();
             if let Some((k, c, at)) = &a.pending
-                && now - at < decide::PENDING_STALE_MS
+                && now - at < decide::presses::PENDING_STALE_MS
                 && k == kind
                 && (kind != "answer" || c.as_deref() == choice)
             {
-                return refuse(decide::SENT_ALREADY);
+                return refuse(decide::presses::SENT_ALREADY);
             }
             if kind == "answer" {
                 let c = choice.unwrap_or("");
@@ -1640,7 +1640,7 @@ impl World {
                 }
                 a.pending = Some(("answer".to_owned(), Some(c.to_owned()), now));
             } else {
-                let Some(text) = body["text"].as_str().and_then(decide::reply_of) else {
+                let Some(text) = body["text"].as_str().and_then(decide::blueprint::reply_of) else {
                     return Some(reply(
                         400,
                         json!({"error": "A reply is 1 to 4000 characters."}),
@@ -1698,7 +1698,7 @@ impl World {
             if let Some(why) = s.close_refused(n) {
                 return reply(409, json!({"error": why}));
             }
-            if note.chars().count() > decide::CLOSE_NOTE_CHARS {
+            if note.chars().count() > decide::closing::CLOSE_NOTE_CHARS {
                 return reply(409, json!({"error": "A note is at most 2000 characters."}));
             }
             let of = if reason == "duplicate" {
@@ -3100,11 +3100,11 @@ impl FixtureModel {
                     return done(
                         format!(
                             "The drafted blueprint for #{n} is the factory's newest comment on it. Press {} to make it the ticket's text.",
-                            decide::UPDATE_ISSUE
+                            decide::blueprint::UPDATE_ISSUE
                         ),
                         vec![call(
                             Tool::ProposePress,
-                            json!({"number": n, "kind": "answer", "choice": decide::UPDATE_ISSUE}),
+                            json!({"number": n, "kind": "answer", "choice": decide::blueprint::UPDATE_ISSUE}),
                         )],
                     );
                 }
@@ -3112,11 +3112,11 @@ impl FixtureModel {
                     return done(
                         format!(
                             "Press {} to end the blueprint's session. No new turn runs for it.",
-                            decide::END_SESSION
+                            decide::blueprint::END_SESSION
                         ),
                         vec![call(
                             Tool::ProposePress,
-                            json!({"number": n, "kind": "answer", "choice": decide::END_SESSION}),
+                            json!({"number": n, "kind": "answer", "choice": decide::blueprint::END_SESSION}),
                         )],
                     );
                 }

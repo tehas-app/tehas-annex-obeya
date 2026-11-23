@@ -1950,7 +1950,7 @@ async fn each_named_method_reads_industrys_samples() {
                 .question
                 .as_ref()
                 .unwrap()
-                .choice_of(decide::END_SESSION),
+                .choice_of(decide::blueprint::END_SESSION),
             Some(Choice::End)
         );
     }
@@ -2144,7 +2144,7 @@ async fn the_hints_are_obeyas_kinds() {
 /// What each named method sends is what its caller sends today, byte for
 /// byte: method, path and query, `Host`, the key, the session, the content
 /// type and the body. Each `json!` below is copied from its caller at the
-/// fork (web/api.rs, web/chat.rs, decide::close_request), with the inputs
+/// fork (web/api.rs, web/chat.rs, decide::closing::close_request), with the inputs
 /// the page or the helper gives it.
 #[tokio::test]
 async fn each_named_method_sends_todays_bytes() {
@@ -2332,7 +2332,7 @@ async fn each_named_method_sends_todays_bytes() {
             Some(json!({"issue": 434, "choice": word, "by": "janit"})),
         ));
     }
-    // decide::close_request, its checked request, and the bytes it sent
+    // decide::closing::close_request, its checked request, and the bytes it sent
     // at the fork.
     for (act, close, today) in [
         (
@@ -2359,7 +2359,7 @@ async fn each_named_method_sends_todays_bytes() {
             json!({"kind": "close", "reason": "completed", "note": "Done in #512."}),
         ),
     ] {
-        assert_eq!(decide::close_request(433, &act), Ok(close.clone()));
+        assert_eq!(decide::closing::close_request(433, &act), Ok(close.clone()));
         let _ = i.close(ON, 433, &close).await;
         want.push(("POST", f("ticket/433/act"), true, Some(today)));
     }

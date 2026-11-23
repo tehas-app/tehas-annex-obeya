@@ -221,7 +221,7 @@ pub enum Press {
     AsCame { kind: PressKind, act: AsCame },
 }
 
-/// A close of a ticket (D15), checked by `decide::close_request`.
+/// A close of a ticket (D15), checked by `decide::closing::close_request`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Close {
     pub reason: CloseReason,

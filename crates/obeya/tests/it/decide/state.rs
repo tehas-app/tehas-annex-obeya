@@ -107,7 +107,7 @@ fn frozen_is_read_from_the_view_before_an_older_list() {
     assert!(decide::state::frozen_now("queued", Some((true, "queued"))));
     assert!(!decide::state::frozen_now("queued", None));
     assert_eq!(
-        decide::own_names("Press Ask for a plan, or ask for a plan later."),
+        decide::presses::own_names("Press Ask for a plan, or ask for a plan later."),
         "Press Ask for a blueprint, or ask for a blueprint later."
     );
 }
