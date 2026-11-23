@@ -761,7 +761,7 @@ with this.
 | `exit-codes` | R1 | 0 | 0 | 0 |
 | `bridge-fragment` | R1 | 0 | 0 | 0 |
 | `core-untyped` | R4 | 49 | 43 | 43 |
-| `decide-root` | R5 | 163 | 144 | 144 |
+| `decide-root` | R5 | 163 | 120 | 120 |
 | `state-words` | R1 | 43 | 0 | 0 |
 
 Every check is at or below its fork value, and so is every max. The
@@ -771,7 +771,10 @@ the tip; `core-surface` 172 at the fork, 187 at the tip (O6.3: the six
 new items of `decide::state` and its module line, less `urgent`, which
 went to the fixture; O6.4: the module lines of `decide::tickets` and
 `decide::releases` and `releases::where_said`, less `mark_frozen` and
-`web_host`, now private).
+`web_host`, now private; O6.7: the module lines of `decide::needs`,
+`choices`, `limits` and `logbook`, less `RECENT_MAX`, `Refusal::name`,
+which went to web/api.rs, and `MESSAGE_CHARS` and `FILES_PER_MESSAGE`,
+now private, so it is unchanged).
 
 To measure again, from the owner's checkout:
 
@@ -804,7 +807,7 @@ No check's count at the tip, and no max, is above its fork value
 work between the fork and O6 added the items and lines before the
 checks existed (the Idea stage, D22, the answer press, D26, the unknown
 states, D28, the phase names, D32, and O4.8). O6.3 took them to 156 and
-0, and O6.4 took `decide-root` to 144. `decide-root` falls with each move of O6, to 0 at O6.9.
+0, and O6.4 took `decide-root` to 144, O6.7 to 120. `decide-root` falls with each move of O6, to 0 at O6.9.
 
 Counts raised on the way and since lowered, such
 as `untyped-signatures` (O5.2, O4.1) and `core-inward` (O4.4), are in
