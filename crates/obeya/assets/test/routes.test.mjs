@@ -11,7 +11,7 @@ import { fileURLToPath } from "node:url";
 
 globalThis.document = /** @type {any} */ ({ body: { dataset: { obeyaFactory: "acme" } } });
 
-const { ask, call, onSignIn, PATH, signInNeeded } = await import("../obeya-routes.js");
+const { ask, onSignIn, PATH, signInNeeded } = await import("../obeya-routes.js");
 const { MEANS } = await import("../obeya-answers.js");
 const { DOWN } = await import("../obeya-text.js");
 
@@ -89,7 +89,6 @@ test("each ask sends today's method, path and body, byte for byte", async () => 
     assert.deepEqual(sent, [{ method, url, body }], name);
   }
   for (const [got, want] of PATHS) assert.equal(got, want);
-  assert.equal(PATH.base(), F);
 });
 
 /**
@@ -150,9 +149,9 @@ test("every ask has its row in MEANS, and no row is left over", () => {
 
 test("an answer is ok on 2xx, and otherwise says why", async () => {
   answer = () => new Response('{"chat":{}}', { status: 200 });
-  assert.deepEqual(await ask.chat("c1"), { ok: true, status: 200, body: { chat: {} } });
+  assert.deepEqual(await ask.chat("c1"), { ok: true, body: { chat: {} } });
   answer = () => new Response('{"error":"That chat is gone."}', { status: 404 });
-  assert.deepEqual(await ask.chat("c1"), { ok: false, status: 404, why: "missing", said: "That chat is gone.", body: { error: "That chat is gone." } });
+  assert.deepEqual(await ask.chat("c1"), { ok: false, why: "missing", said: "That chat is gone.", body: { error: "That chat is gone." } });
   answer = () => new Response('{"error":"Changed.","stale":true}', { status: 409 });
   assert.equal(/** @type {any} */ (await ask.apply("b")).why, "stale");
   assert.equal(/** @type {any} */ (await ask.say("c1", "x", [], 1)).why, "stale");
@@ -162,23 +161,23 @@ test("an answer is ok on 2xx, and otherwise says why", async () => {
   answer = () => new Response("{}", { status: 400 });
   assert.equal(/** @type {any} */ (await ask.newChat()).why, "refused");
   answer = () => new Response("{}", { status: 502 });
-  assert.deepEqual(await ask.plan(), { ok: false, status: 502, why: "down", said: DOWN, body: {} });
+  assert.deepEqual(await ask.plan(), { ok: false, why: "down", said: DOWN, body: {} });
   answer = () => { throw new TypeError("offline"); };
-  assert.deepEqual(await ask.toured(), { ok: false, status: 0, why: "down", said: DOWN, body: { error: DOWN } });
+  assert.deepEqual(await ask.toured(), { ok: false, why: "unanswered", said: DOWN, body: { error: DOWN } });
 });
 
-test("a 401 asks for a sign-in, from an ask, the client or a feed", async () => {
+test("a 401 asks for a sign-in, from an ask or a feed", async () => {
   let asked = 0;
   onSignIn(() => { asked++; });
   answer = () => new Response('{"error":"Sign in.","sign_in":true}', { status: 401 });
   assert.equal(/** @type {any} */ (await ask.search("x")).why, "sign-in");
-  assert.equal((await call("GET", F + "/chats/c1")).status, 401);
+  assert.equal(/** @type {any} */ (await ask.chat("c1")).why, "sign-in");
   signInNeeded();
   assert.equal(asked, 3);
   onSignIn(() => {});
 });
 
-test("a 2xx whose body is not JSON keeps its status, with an empty body", async () => {
+test("a 2xx whose body is not JSON is an answer, with an empty body", async () => {
   answer = () => new Response("ok", { status: 200 });
-  assert.deepEqual(await call("POST", F + "/x", {}), { status: 200, body: {} });
+  assert.deepEqual(await ask.toured(), { ok: true, body: {} });
 });

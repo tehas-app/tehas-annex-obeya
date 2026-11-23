@@ -68,12 +68,13 @@ export function factory(tickets, releases) {
  */
 export const viewOf = (v, n) => (v && !v.down ? { view: { ...v, issue: v.issue || n }, down: false } : { view: null, down: true });
 
-/** @typedef {"missing" | "stale" | "refused" | "too-big" | "down" | "sign-in"} Why */
+/** @typedef {"missing" | "stale" | "refused" | "too-big" | "down" | "unanswered" | "sign-in"} Why */
 
 /**
  * What a status means for each ask of the page API (obeya-routes.js), past
  * the rule for all: 2xx is an answer, 401 a sign-in, any other 4xx refused,
- * the rest down. Each row is what the callers tell apart today.
+ * a request that could not be made (status 0) unanswered, the rest down.
+ * Each row is what the callers tell apart today.
  * @type {Record<string, Record<number, Why>>}
  */
 export const MEANS = {
@@ -89,4 +90,4 @@ export const MEANS = {
  * The why of a status that is not 2xx, for the ask `name`.
  * @param {string} name @param {number} status @returns {Why}
  */
-export const meaning = (name, status) => (status === 401 ? "sign-in" : (MEANS[name] || {})[status] || (status >= 400 && status < 500 ? "refused" : "down"));
+export const meaning = (name, status) => (status === 401 ? "sign-in" : status === 0 ? "unanswered" : (MEANS[name] || {})[status] || (status >= 400 && status < 500 ? "refused" : "down"));

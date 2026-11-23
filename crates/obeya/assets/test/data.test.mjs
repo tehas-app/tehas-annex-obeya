@@ -7,7 +7,8 @@ import assert from "node:assert/strict";
 
 globalThis.document = /** @type {any} */ ({ createTreeWalker: () => ({}), createElement: () => ({ content: { textContent: "" }, innerHTML: "" }) });
 
-const { again, call, each, live, person, tickets } = await import("../obeya-data.render.js");
+const { again, each, live, person, tickets } = await import("../obeya-data.render.js");
+const { ask } = await import("../obeya-routes.js");
 const { resetPage } = await import("../kit/state.js");
 const { usePage } = await import("../obeya-page.state.js");
 const { DOWN } = await import("../obeya-text.js");
@@ -90,20 +91,20 @@ test("a status that is not 2xx is shown in place for tickets, never thrown", asy
   assert.deepEqual(t.data(), { down: true, error: "Your account cannot read this factory's repository." });
 });
 
-test("a press keeps its status when a 2xx body is not JSON", async () => {
-  routes["/x"] = () => new Response("ok", { status: 200 });
-  assert.deepEqual(await call("POST", "/api/f//x", {}), { status: 200, body: {} });
-  routes["/y"] = () => { throw new TypeError("offline"); };
-  assert.equal((await call("POST", "/api/f//y", {})).status, 0);
+test("a press is answered when a 2xx body is not JSON, and unanswered when it could not be made", async () => {
+  routes["/toured"] = () => new Response("ok", { status: 200 });
+  assert.deepEqual(await ask.toured(), { ok: true, body: {} });
+  routes["/toured"] = () => { throw new TypeError("offline"); };
+  assert.deepEqual(await ask.toured(), { ok: false, why: "unanswered", said: DOWN, body: { error: DOWN } });
 });
 
 test("the live stream stops on a 4xx and says why, where the kit would try again", async () => {
   routes["/live"] = json(403, { error: "Your account cannot read this factory's repository." });
   /** @type {any[]} */
   const out = [];
-  live([() => {}], (status, text) => { out.push([status, text]); });
+  live([() => {}], (why, text) => { out.push([why, text]); });
   await settle(100);
-  assert.deepEqual(out, [[403, "Your account cannot read this factory's repository."]]);
+  assert.deepEqual(out, [["refused", "Your account cannot read this factory's repository."]]);
   const n = asked;
   await settle(1200);
   assert.equal(asked, n, "not tried again");
