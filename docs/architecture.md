@@ -755,10 +755,16 @@ with this.
 | `cli-flags` | R1 | 0 | 0 | 0 |
 | `exit-codes` | R1 | 0 | 0 | 0 |
 | `bridge-fragment` | R1 | 0 | 0 | 0 |
+| `core-untyped` | R4 | 49 | 43 | 43 |
+| `decide-root` | R5 | 163 | 175 | 175 |
+| `state-words` | R1 | 40 | 42 | 42 |
 
-Every check is at or below its fork value, and so is every max. The two
-reports are not checks and have no max, but grew: `public-items` 580 at
-the fork, 748 at the tip; `page-exports` 200 at the fork, 214 at the tip.
+Every check is at or below its fork value, and so is every max, apart
+from two checks O6.2 added at the counts it found: `decide-root` and
+`state-words` (see "Temporary rises"). The three reports are not checks
+and have no max, but grew: `public-items` 580 at the fork, 748 at the
+tip; `page-exports` 200 at the fork, 214 at the tip; `core-surface` 172
+at the fork, 180 at the tip (O6.2, measured at 71372b4).
 
 To measure again, from the owner's checkout:
 
@@ -785,8 +791,20 @@ allowed file is missing: `industry-routes` 10, `industry-calls` 33,
 
 ## Temporary rises
 
-None: no check's count at the tip, and no max, is above its fork value
-(measured at 776d81c). Counts raised on the way and since lowered, such
+No check's count at the tip, and no max, is above its fork value
+(measured at 776d81c), apart from two checks O6.2 added at the counts it
+found (measured at 71372b4). Neither is a rise on the way: the work
+between the fork and O6 added the items and lines before the checks
+existed, among it the Idea stage (D22), the answer press (D26), the
+unknown states (D28), the phase names (D32) and O4.8, which wrote one
+line of web/chat.rs as two.
+
+| Check | Fork | Tip | Lowered by |
+| --- | --- | --- | --- |
+| `decide-root` | 163 | 175 | each move of O6, to 0 at O6.9 |
+| `state-words` | 40 | 42 | O6.3, to 0 |
+
+Counts raised on the way and since lowered, such
 as `untyped-signatures` (O5.2, O4.1) and `core-inward` (O4.4), are in
 each check's `why` in `architecture.toml`.
 
