@@ -22,7 +22,7 @@ use crate::decide;
 use crate::industry::{
     self, Down, Fail, On, REPORT_OUTPUT_MAX, REPORT_SAID_MAX, REPORT_TITLE_MAX, Refusal, Why,
 };
-use crate::live::{ChannelBody, News};
+use crate::live::{ChannelBody, KEEP_OPEN, News};
 use crate::store::{
     Chat, ChatKind, Claim, Command, File, Filed, LineData, Speaker, Stale, Summary,
 };
@@ -1552,8 +1552,8 @@ fn remove_command(app: &Arc<App>, who: &Who, f: &str, name: &str) -> R {
     }
 }
 
-/// The live stream: NDJSON, one event a line, a blank line to keep it
-/// open, and an end after ten minutes, when the page connects again.
+/// The live stream: server-sent events, one `News` each, a comment to keep
+/// it open, and an end after ten minutes, when the page connects again.
 fn live(app: &Arc<App>, who: &Who, f: &str) -> R {
     let (tx, rx) = mpsc::channel::<Bytes>(64);
     let mut mine = app.hub.listen_person(&who.login);
@@ -1565,15 +1565,8 @@ fn live(app: &Arc<App>, who: &Who, f: &str) -> R {
     let app2 = Arc::clone(app);
     let (who2, f2) = (who.clone(), f.to_owned());
     tokio::spawn(async move {
-        // A News always writes: its keys are words and its values plain.
-        let line = |n: &News| {
-            Bytes::from(format!(
-                "{}\n",
-                serde_json::to_string(n).unwrap_or_default()
-            ))
-        };
         if tx
-            .send(line(&News::Opened { at: app2.now() }))
+            .send(News::Opened { at: app2.now() }.frame())
             .await
             .is_err()
         {
@@ -1593,9 +1586,10 @@ fn live(app: &Arc<App>, who: &Who, f: &str) -> R {
                     .is_some_and(|st| st.can_read)
         };
         let signed_out = || {
-            line(&News::SessionEnded {
+            News::SessionEnded {
                 error: super::SIGN_IN,
-            })
+            }
+            .frame()
         };
         let end = tokio::time::Instant::now() + STREAM_LIFE;
         let mut keep = tokio::time::interval(KEEP_ALIVE);
@@ -1603,14 +1597,14 @@ fn live(app: &Arc<App>, who: &Who, f: &str) -> R {
         loop {
             let out = tokio::select! {
                 () = tokio::time::sleep_until(end) => break,
-                _ = keep.tick() => Bytes::from_static(b"\n"),
+                _ = keep.tick() => Bytes::from_static(KEEP_OPEN),
                 e = mine.recv() => match e {
                     Ok(e) if e.factory == f2 => {
                         if let News::SessionEnded { .. } = e.news {
-                            let _ = tx.send(line(&e.news)).await;
+                            let _ = tx.send(e.news.frame()).await;
                             break;
                         }
-                        line(&e.news)
+                        e.news.frame()
                     }
                     Ok(_) => continue,
                     Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
@@ -1624,12 +1618,12 @@ fn live(app: &Arc<App>, who: &Who, f: &str) -> R {
                             && !gone()
                         {
                             let needs = app2.needs(&who2.login, &f2);
-                            if tx.send(line(&v)).await.is_err() {
+                            if tx.send(v.frame()).await.is_err() {
                                 break;
                             }
-                            line(&News::NeedsChanged { needs })
+                            News::NeedsChanged { needs }.frame()
                         } else {
-                            line(&v)
+                            v.frame()
                         }
                     }
                     Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
@@ -1651,7 +1645,7 @@ fn live(app: &Arc<App>, who: &Who, f: &str) -> R {
     let mut r = Response::new(http_body_util::BodyExt::boxed(ChannelBody(rx)));
     r.headers_mut().insert(
         header::CONTENT_TYPE,
-        HeaderValue::from_static("application/x-ndjson"),
+        HeaderValue::from_static("text/event-stream"),
     );
     r
 }
