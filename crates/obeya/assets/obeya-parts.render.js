@@ -60,7 +60,7 @@ export const part = (fn) => createMemo(fn, { equals: (a, b) => JSON.stringify(a)
  * says the factory cannot be read now, with a press to ask again.
  * @param {(props: any, ctx: import("./kit/island.js").Ctx, host: HTMLElement) => unknown} component
  * @param {(ctx: import("./kit/island.js").Ctx) => unknown} [fallback]
- * @returns {(host: HTMLElement, ctx: import("./kit/island.js").Ctx) => { update: (props: any) => void, unmount: () => void }}
+ * @returns {(host: HTMLElement, ctx: import("./kit/island.js").Ctx) => import("./kit/island.js").Handle}
  */
 export const viewOn = (component, fallback = (ctx) => ctx.first) => (host, ctx) => view((props, c) =>
   html`<${Errored} fallback=${(/** @type {unknown} */ _e, /** @type {() => void} */ reset) => html`<div class="obeya-failed" role="alert"><p class="obeya-empty">${DOWN}</p><button class="obeya-btn" type="button"

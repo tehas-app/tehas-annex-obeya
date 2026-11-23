@@ -4,6 +4,8 @@
 // board and what it moves. Pure.
 import { DOWN, PATCHES_ONLY, ago, currentSays, minor, phaseName, segs, stageKey, words } from "./obeya-text.js";
 import { ticketOf } from "./obeya-store.js";
+/** @import { Board, Card, Offer, Offers, Pin, Roll, Source, Unit } from "./obeya-types" */
+/** Industry's JSON before the guards below read it. @typedef {any} Unread */
 
 const SLOTS = ["current", "next", "backlog"];
 
@@ -12,7 +14,7 @@ const autoSays = (urgent) => (urgent ? urgent + " urgent ticket" + (urgent === 1
   + " rest follow in their order, into the next release while it has room for ten. The current release stays as it is, and so does work under way. Nothing is saved until you apply.";
 const AUTO_TITLE = "Propose a plan for the next release: urgent tickets first, then the rest in their order, up to ten open tickets";
 
-/** @param {any} pin */
+/** @param {Pin} pin */
 export const pinKey = (pin) => (pin.epic ? "e" + pin.epic : "t" + pin.issue);
 
 /**
@@ -32,26 +34,25 @@ export function landing(from, slot, before) {
  * Whether the column `slot` refuses the unit of pin key `key`: an epic
  * never goes into the current release, which takes patches only, unless it
  * is there already and moves within it (D8).
- * @param {any} x the board's model @param {string} key @param {string} slot
+ * @param {Board} x @param {string} key @param {string} slot
  */
 export function refuses(x, key, slot) {
   if (slot !== "current" || !key.startsWith("e") || !x.cols) return false;
-  const cur = x.cols.find((/** @type {any} */ c) => c.slot === "current");
-  return !(cur && cur.units.some((/** @type {any} */ u) => u.key === key));
+  const cur = x.cols.find((c) => c.slot === "current");
+  return !(cur && cur.units.some((u) => u.key === key));
 }
 
 /**
  * What letting go of a lifted unit asks for, read from the board as it is
  * at the drop: the move, or null when the unit is let go where it is, is
  * gone, a plan is shown, or the column refuses it. Frozen work moves too (D5). The unit is found by its pin's key.
- * @param {any} x the board's model @param {string} key
+ * @param {Board} x @param {string} key
  * @param {{ slot: string, before: number }} aim the column it was let go on and the unit it went before
- * @returns {{ pin: any, to: string, at: number } | null}
  */
 export function dropOf(x, key, aim) {
   if (!x.cols || x.preview || refuses(x, key, aim.slot)) return null;
   for (const c of x.cols) {
-    const at = c.units.findIndex((/** @type {any} */ u) => u.key === key);
+    const at = c.units.findIndex((u) => u.key === key);
     if (at < 0) continue;
     const u = c.units[at], to = landing({ slot: c.slot, at }, aim.slot, aim.before);
     return to == null ? null : { pin: u.pin, to: aim.slot, at: to };
@@ -65,33 +66,33 @@ const GROUPS = [["feature", "Features"], ["bug", "Bugs"], ["chore", "Chores"], [
 /** A UAT preview's state, in plain words. @type {Record<string, string>} */
 const UAT_WORDS = { building: "it is being built", starting: "it is starting", pending: "it waits to start", waiting: "it waits to start", queued: "it waits to start", failed: "it failed to start", stopped: "it is stopped" };
 
-/** @param {any} c */
+/** @param {Unread} c */
 const can = (c) => !!c && typeof c === "object" && typeof c.can === "boolean" && (c.why === null || typeof c.why === "string") && (c.can || !!c.why);
 /**
  * Whether a release kind as industry offers it reads whole: every key there,
  * and a prepared one names its version bump.
- * @param {any} o
+ * @param {Unread} o @returns {o is Offer}
  */
 export function soundOffer(o) {
   if (!o || typeof o !== "object" || !["none", "prepared"].includes(o.state) || !can(o.prepare) || !can(o.release)) return false;
   if (!(o.version === null || typeof o.version === "string") || !(o.notes === null || typeof o.notes === "string") || !Array.isArray(o.changes)) return false;
-  if (!o.changes.every((/** @type {any} */ c) => c && Number.isInteger(c.issue) && typeof c.title === "string" && typeof c.kind === "string")) return false;
+  if (!o.changes.every((/** @type {Unread} */ c) => c && Number.isInteger(c.issue) && typeof c.title === "string" && typeof c.kind === "string")) return false;
   const pull = o.pull === null || (o.pull && Number.isInteger(o.pull.number) && typeof o.pull.url === "string");
   return !!pull && (o.state === "none" || !!o.pull) && (o.uat === null || (!!o.uat && typeof o.uat === "object" && typeof o.uat.state === "string"));
 }
 
-/** An http or https address, else null. @param {any} u */
+/** An http or https address, else null. @param {unknown} u */
 const web = (u) => { try { return typeof u === "string" && /^https?:$/.test(new URL(u).protocol) ? u : null; } catch { return null; } };
 
 const ROLL_STATES = ["off", "waiting", "due", "prepared"];
 /**
  * Whether an offer's release roll reads whole (D13, tehas-industry#1512).
  * One that does not is left out, never taken as on.
- * @param {any} r
+ * @param {Unread} r @returns {r is Roll}
  */
 export const soundRoll = (r) => !!r && typeof r === "object" && ["off", "prepare"].includes(r.mode) && ROLL_STATES.includes(r.state) && (r.at === null || typeof r.at === "string")
   && (r.why === null || typeof r.why === "string") && (r.state === "off" || r.mode === "prepare") && (r.state !== "waiting" || !!r.why) && typeof r.auto === "boolean";
-/** " 12 min ago", or nothing when the roll gives no time that reads. @param {any} r @param {number} now */
+/** " 12 min ago", or nothing when the roll gives no time that reads. @param {Roll} r @param {number} now */
 const rollAgo = (r, now) => { const t = Date.parse(r.at || ""); return Number.isNaN(t) ? "" : " " + ago(t, now); };
 
 /**
@@ -99,7 +100,7 @@ const rollAgo = (r, now) => { const t = Date.parse(r.at || ""); return Number.is
  * their own: why it waits, that it is done, or that it was prepared on its
  * own. A why the press already says under it is not said twice. A factory
  * that does not roll says nothing.
- * @param {any} o a sound offer @param {string | null} why what the press says under it @param {number} now
+ * @param {Offer} o @param {string | null} why what the press says under it @param {number} now
  */
 export function rollSays(o, why, now) {
   const r = o.roll;
@@ -115,7 +116,7 @@ export function rollSays(o, why, now) {
  * current's. Always there; on only when it can be prepared now, or, once
  * prepared, to open what Approve shows. `rel` is the board's `release`,
  * null when it was left out or did not read (D24).
- * @param {any} rel @param {"minor" | "patch"} kind @param {boolean} [busy] @param {number} [now]
+ * @param {Offers} rel @param {"minor" | "patch"} kind @param {boolean} [busy] @param {number} [now]
  */
 export function pressOf(rel, kind, busy = false, now = 0) {
   const word = kind === "minor" ? "release" : "patch", o = rel && typeof rel === "object" ? rel[kind] : null;
@@ -132,11 +133,11 @@ export function pressOf(rel, kind, busy = false, now = 0) {
  * What the Approve dialog shows of a prepared release: its version bump,
  * whether it was prepared on its own, the changelog grouped, the notes, its
  * UAT preview, and whether it can be released now.
- * @param {any} o @param {"minor" | "patch"} kind @param {string} name @param {number} [now]
+ * @param {Offer & { state: "prepared" }} o @param {"minor" | "patch"} kind @param {string} name @param {number} [now]
  */
 export function approveOf(o, kind, name, now = 0) {
   const r = o.roll, auto = soundRoll(r) && r.mode === "prepare" && r.state === "prepared" && r.auto === true ? "The version bump was prepared on its own" + rollAgo(r, now) + ", once the release was done." : null;
-  const groups = GROUPS.map(([k, label]) => ({ label, lines: o.changes.filter((/** @type {any} */ c) => (GROUPS.some(([g]) => g === c.kind) ? c.kind : "other") === k).map((/** @type {any} */ c) => ({ n: c.issue, title: c.title })) }))
+  const groups = GROUPS.map(([k, label]) => ({ label, lines: o.changes.filter((c) => (GROUPS.some(([g]) => g === c.kind) ? c.kind : "other") === k).map((c) => ({ n: c.issue, title: c.title })) }))
     .filter((g) => g.lines.length);
   const url = o.uat ? web(o.uat.url) : null, state = o.uat ? String(o.uat.state) : "";
   return { kind, title: "Approve " + name, version: o.version, pull: { number: o.pull.number, url: web(o.pull.url) }, groups, notes: o.notes || null,
@@ -144,7 +145,7 @@ export function approveOf(o, kind, name, now = 0) {
     can: o.release.can, why: o.release.can ? null : o.release.why, rolls: kind === "minor", auto };
 }
 
-/** @param {import("./obeya-store.js").State} s @param {any} [_props] @param {number} [now] */
+/** @param {import("./obeya-store.js").State} s @param {unknown} [_props] @param {number} [now] */
 export function model(s, _props, now = 0) {
   if (!s.sheet || s.sheet.kind !== "milestones") return { open: false };
   const r = s.releases, plan = s.sheet.plan;
@@ -152,29 +153,27 @@ export function model(s, _props, now = 0) {
   // A factory that plans no releases has an empty board, in industry's words.
   if (s.noReleases) return { open: true, loading: false, error: "", none: s.noReleases };
   if (!r || !r.slots) return { open: true, loading: !s.releasesError, error: s.releasesError || "" };
-  /** @type {any[]} */
   const slots = r.slots;
   /** @type {Record<string, string>} */
   const was = {};
   for (const x of slots) for (const u of x.units) for (const t of u.tickets) was[t.issue] = x.slot;
-  /** @type {Record<string, any>} */
+  /** @type {Record<string, Unit>} */
   const shown = {};
   for (const x of slots) for (const u of x.units) shown[pinKey(u.pin)] = u;
-  const named = (/** @type {string} */ slot) => (slots.find((x) => x.slot === slot) || {}).title || null;
+  const named = (/** @type {string} */ slot) => slots.find((x) => x.slot === slot)?.title || null;
   const title = (/** @type {string} */ slot) => named(slot) || (slot === "current" ? "No release yet" : slot);
   // Before the first release there is no current release to move to.
   const releases = SLOTS.filter((x) => named(x) || x !== "current").map((x) => ({ slot: x, label: minor(title(x)) }));
   let rank = 0;
   const cols = SLOTS.map((slot) => {
-    /** @type {any[]} */
+    /** @type {Source[]} */
     const src = plan ? plan.plan.board[slot] || [] : (slots.find((x) => x.slot === slot) || { units: [] }).units;
-    /** @type {any[]} */
+    /** @type {Card[]} */
     const done = [];
     rank = 0;
     const units = src.map((u) => {
       const head = shown[pinKey(u.pin)] || u, epic = u.pin.epic || null, frozen = !!head.frozen;
-      /** @type {any[]} */
-      const tickets = u.tickets.map((/** @type {any} */ x) => {
+      const tickets = u.tickets.map((x) => {
         const t = ticketOf(s, x.issue), stage = t ? stageKey(t) : x.stage === "finished" ? "ship" : "queue";
         return { n: x.issue, title: t ? t.title : x.title || "", stage, words: t ? words(t) : "", urgent: !!x.urgent, frozen: !!(t && t.frozen && (stage === "plan" || stage === "build" || !!phaseName(t.kind))),
           from: plan && was[x.issue] !== slot ? minor(title(was[x.issue] || "")) : null };
@@ -183,7 +182,7 @@ export function model(s, _props, now = 0) {
       return { pin: u.pin, key: pinKey(u.pin), epic, title: head.title || "", frozen, pinned: !!head.pinned, all: tickets.length, fin: tickets.filter((t) => t.stage === "ship").length,
         cards: tickets.filter((t) => t.stage !== "ship").map((t) => ({ ...t, rank: ++rank })) };
     }).filter((u) => u.cards.length);
-    const all = units.flatMap((u) => u.cards).concat(done);
+    const all = [...units.flatMap((u) => u.cards), ...done];
     // An epic's release is never current unless it is there (D8).
     return { slot, title: title(slot), open: rank, segs: segs(all).map(([c, n]) => [c, n]), units, done, epicReleases: slot === "current" ? releases : releases.filter((r) => r.slot !== "current") };
   });

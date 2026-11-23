@@ -361,22 +361,26 @@
 # `bodies`, which hands the feeds' readers the answer's body parsed, so
 # obeya-answers.js and obeya-kit.js parse no JSON. The first view and the
 # total each grow by 894 bytes of script. Nothing a person sees changes.
+# The board's types (coding standard v2, O8.13a) are declared in
+# obeya-types.d.ts, which is never served, and named with @import, so the
+# first view, the total and the board are lowered to what they measure;
+# dock, mega and the top bar too, which read the releases with `?.`.
 library solid 123689
-page obeya 217727 59699
-total obeya 411797 111409
+page obeya 217526 59699
+total obeya 411539 111409
 lazy account 4507
 lazy acts 40495
-lazy board 46452
+lazy board 46407
 lazy columns 8828
 lazy commands 5058
 lazy debug 9196
-lazy dock 10319
+lazy dock 10307
 lazy edit 5141
 lazy kit/events 2913
 lazy draft 5813
 lazy list 15937
 lazy log 17970
-lazy mega 15525
+lazy mega 15513
 lazy preview 3639
 lazy prioritize 3086
 lazy session 3798
@@ -385,15 +389,15 @@ lazy signin 5301
 lazy ticket 25069
 lazy tour 17835
 island account 2963
-island board 34851
+island board 34703
 island chat 34028
 island commands 3465
 island composer 10537
 island dock 3256
 island list 10520
 island log 11608
-island mega 9695
+island mega 9683
 island search 5244
 island side 7612
 island ticket 17262
-island topbar 3635
+island topbar 3611
