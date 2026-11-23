@@ -52,11 +52,12 @@ export function openPreview(url, n) {
 
 /**
  * The app at `url` drawn into `stage` at a desktop size, its picture scaled
- * to fit the stage whole: the app keeps its desktop layout.
- * @param {HTMLElement} stage @param {string} url @param {string} host
+ * to fit the stage whole: the app keeps its desktop layout. `locked` makes
+ * it a picture: nothing in it takes a press, a key or the focus (D42).
+ * @param {HTMLElement} stage @param {string} url @param {string} host @param {boolean} [locked]
  * @returns {ResizeObserver} what keeps it fitted; disconnect it when done
  */
-export function scaled(stage, url, host) {
+export function scaled(stage, url, host, locked) {
   const frame = /** @type {HTMLIFrameElement} */ (el("iframe", "obeya-pv-frame"));
   frame.title = "Preview of " + host;
   frame.src = url;
@@ -64,6 +65,7 @@ export function scaled(stage, url, host) {
   frame.setAttribute("sandbox", "allow-scripts allow-same-origin allow-forms allow-popups");
   frame.setAttribute("referrerpolicy", "no-referrer");
   frame.setAttribute("loading", "lazy");
+  if (locked) { frame.setAttribute("inert", ""); frame.tabIndex = -1; frame.setAttribute("aria-hidden", "true"); }
   stage.replaceChildren(frame);
   const fit = () => {
     const s = Math.min(stage.clientWidth / W, stage.clientHeight / H, 1);

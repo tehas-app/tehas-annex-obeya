@@ -1402,6 +1402,25 @@ found, the dialog says the ticket is not open here.
   highlighted feature and background more distinctive". The number
   skips D22 to D39, which are left to the v2 branch. The scenario "the
   tour's card has a way out at its top right" checks the button.
+- D42. The preview under the logbook is a picture, and the dialog is
+  where the app is used. The picture is locked: nothing in it scrolls,
+  takes a press or a key, or holds the focus. A press on it, or on
+  "Enlarge", opens the dialog. "Open in a full window" is in the dialog
+  only, and the preview's address is under the picture as text a person
+  can select. The picture and the dialog's stage both have the green
+  outline the tour's highlight has. The owner's call, 2026-11-23: "open
+  in the full window should not take space there, but be in the modal
+  window - you can show the url under the image - also be sure the
+  preview also has green outlines + make sure it is locked
+  (non-interactive) in this thumbnail view". The "Preview" heading is a
+  press that folds the picture and its address up into the head row and
+  unfolds them down again, so the block need not take the space;
+  "Enlarge" stays in the head row. The browser keeps the choice, one for
+  every ticket, and it starts open. With reduced motion asked for it
+  folds at once. The owner, the same day: "you can also collapse the
+  preview from taking space there", "collapse up/down". The scenario "a ticket
+  ready to merge shows its preview at the foot of the logbook" checks
+  it.
 
 - D22. A ticket's progress line starts with an Idea stage: the ticket in
   development, before it is in line. Then come In line, Blueprint,

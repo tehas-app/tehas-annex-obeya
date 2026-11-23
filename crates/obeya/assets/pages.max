@@ -305,6 +305,11 @@
 # Raised again, for the owner to confirm, for the tour that stands out more
 # (D41): its stylesheet grows by 814 bytes (the green border, the pulse, the
 # glow, the close button) and its script by 167, all loaded with the tour.
+# Raised again, for the owner to confirm, for the logbook's preview as a
+# locked picture that folds away (D42): the log's part grows by 2533 bytes
+# (the fold, the button over the picture, the address line, their styles),
+# the preview's by 236, and the first view's style by 81 for the green
+# outline. The first view's script is 40 bytes smaller.
 # Raised again, for the owner to confirm, for a ticket in a stage Obeya does
 # not know (D28): a plugin's phase is kept and shown, under an Other group
 # that shows only while such a ticket is open, its stage named by its word
@@ -314,8 +319,8 @@
 # menus by 289 and search by 79, as are their islands (dock 81, list 51,
 # mega 289, search 79).
 library solid 123689
-page obeya 213339 59618
-total obeya 404195 110181
+page obeya 213339 59699
+total obeya 405826 111409
 lazy account 4470
 lazy acts 41616
 lazy board 46555
@@ -326,9 +331,9 @@ lazy dock 10317
 lazy edit 5141
 lazy draft 5813
 lazy list 15937
-lazy log 15379
+lazy log 17919
 lazy mega 15523
-lazy preview 3403
+lazy preview 3639
 lazy prioritize 3241
 lazy session 3873
 lazy search 8012
@@ -342,7 +347,7 @@ island commands 3465
 island composer 10533
 island dock 3256
 island list 10520
-island log 10164
+island log 11557
 island mega 9693
 island search 5244
 island side 7612
