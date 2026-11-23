@@ -7,6 +7,7 @@ use http_body_util::BodyExt as _;
 use hyper::Method;
 use obeya::answers::{self as a, Answered, View};
 use obeya::asks::{self as k, Press};
+use obeya::decide;
 use obeya::fixture::{self, FixtureIndustry, FixtureModel, World as Sample};
 use obeya::industry::{Down, Fail, Industry, On, Refusal, Why};
 use obeya::memory::LocalMemory;
@@ -1450,4 +1451,76 @@ async fn the_stale_blueprint_sample_may_be_pressed_again() {
     let v = blueprinted(&fx).await;
     assert_eq!(v["state"]["kind"], "queued");
     assert!(v["pending"].is_null());
+}
+
+#[test]
+fn urgent_is_a_problem_a_stop_a_question_or_the_label() {
+    assert!(decide::urgent("queued", &["bug".to_owned()]));
+    assert!(decide::urgent("queued", &["urgent".to_owned()]));
+    assert!(decide::urgent("needs_person", &[]));
+    assert!(decide::urgent("question", &[]));
+    assert!(!decide::urgent("not_ready", &[]));
+    assert!(!decide::urgent("queued", &[]));
+}
+
+#[test]
+fn a_point_goes_under_one_heading_and_changes_nothing_else() {
+    let body = "## What\n\nA box.\n\n## Done when\n\nIt finds tickets.";
+    let once = decide::append_agreed(body, "Keep the last words.");
+    assert_eq!(
+        once,
+        "## What\n\nA box.\n\n## Done when\n\nIt finds tickets.\n\n## Agreed in the chat\n\n- Keep the last words.\n"
+    );
+    let twice = decide::append_agreed(&once, "Show ten at most.");
+    assert_eq!(
+        twice,
+        "## What\n\nA box.\n\n## Done when\n\nIt finds tickets.\n\n## Agreed in the chat\n\n- Keep the last words.\n- Show ten at most.\n"
+    );
+    assert_eq!(twice.matches("## Agreed in the chat").count(), 1);
+    // A section in the middle: the bullet ends it, the rest stays.
+    let middle = "## Agreed in the chat\n\n- One.\n\n## Notes\n\nKept.\n";
+    assert_eq!(
+        decide::append_agreed(middle, "Two."),
+        "## Agreed in the chat\n\n- One.\n- Two.\n\n## Notes\n\nKept.\n"
+    );
+    // A heading with nothing under it yet.
+    assert_eq!(
+        decide::append_agreed("## Agreed in the chat\n", "One."),
+        "## Agreed in the chat\n\n- One.\n"
+    );
+    assert_eq!(
+        decide::append_agreed("", "One."),
+        "## Agreed in the chat\n\n- One.\n"
+    );
+    // A heading inside a code block is not the section.
+    let code = "```\n## Agreed in the chat\n```";
+    assert_eq!(
+        decide::append_agreed(code, "One."),
+        "```\n## Agreed in the chat\n```\n\n## Agreed in the chat\n\n- One.\n"
+    );
+    // A code block inside the section does not end it.
+    let inside = "## Agreed in the chat\n\n- One.\n```\n## Not a heading\n```\n";
+    assert_eq!(
+        decide::append_agreed(inside, "Two."),
+        "## Agreed in the chat\n\n- One.\n```\n## Not a heading\n```\n- Two.\n"
+    );
+}
+
+#[test]
+fn a_question_is_told_from_a_request() {
+    for q in [
+        "How far along is it?",
+        "when will it be done",
+        "Is it close",
+        "ready yet?",
+    ] {
+        assert!(decide::asks(q), "{q}");
+    }
+    for r in [
+        "Please keep the footer small",
+        "Change it so it is red",
+        "Make it blue.",
+    ] {
+        assert!(!decide::asks(r), "{r}");
+    }
 }

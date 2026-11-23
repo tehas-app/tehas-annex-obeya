@@ -1,0 +1,141 @@
+//! The tests of decide's presses: presses on a ticket: their words and
+//! labels, a press that waits (D16), the helper's names for them.
+
+use obeya::decide;
+
+#[test]
+fn words() {
+    assert_eq!(decide::press_words("retry"), "try again");
+    assert_eq!(
+        decide::press_label("answer", Some("Per account")),
+        "Per account"
+    );
+    assert_eq!(
+        decide::press_label("hold", Some("Waiting for the vendor")),
+        "Hold, saying: Waiting for the vendor"
+    );
+    // The helper's buttons read as the ticket view's own presses.
+    assert_eq!(decide::press_label("refine", None), "Refine");
+    assert_eq!(decide::press_label("release", None), "Lift the hold");
+    assert!(decide::frozen_refuses("hold") && !decide::frozen_refuses("retry"));
+}
+
+#[test]
+fn an_answer_speaks_of_a_press_only_by_a_button_or_a_named_press() {
+    use obeya::decide::speaks_of_press;
+    for yes in [
+        "Press \"Lift the hold\" to put #431 back in the line.",
+        "Press Refine to have #94 rewritten.",
+        "The buttons are underneath.",
+        "You can click Approve when ready.",
+        "Tap \u{201c}Try again\u{201d} below.",
+    ] {
+        assert!(speaks_of_press(yes), "{yes}");
+    }
+    for no in [
+        "The press release went out on Monday.",
+        "Under pressure the check took longer.",
+        "#431 is paused; a person needs to look at it.",
+        "Pressing matters first: the review waits.",
+    ] {
+        assert!(!speaks_of_press(no), "{no}");
+    }
+}
+
+// ------------------------------------- frozen work: where it is, how long
+
+#[test]
+fn the_rules_of_a_press_that_waits_and_of_a_reply() {
+    let p = |kind: &'static str, label: Option<&'static str>, stale: bool| decide::Waiting {
+        kind,
+        label,
+        stale,
+    };
+    let end = p("answer", Some(decide::END_SESSION), false);
+    assert!(decide::waits_already(
+        Some(&end),
+        "answer",
+        Some(decide::END_SESSION)
+    ));
+    assert!(!decide::waits_already(
+        Some(&end),
+        "answer",
+        Some(decide::UPDATE_ISSUE)
+    ));
+    assert!(!decide::waits_already(Some(&end), "reply", None));
+    // An answer whose word the question no longer offers is no label's.
+    assert!(!decide::waits_already(
+        Some(&p("answer", None, false)),
+        "answer",
+        None
+    ));
+    assert!(!decide::waits_already(
+        None,
+        "answer",
+        Some(decide::END_SESSION)
+    ));
+    // A stale press may be made again; a second reply is the same press.
+    let stale = p("answer", Some(decide::END_SESSION), true);
+    assert!(!decide::waits_already(
+        Some(&stale),
+        "answer",
+        Some(decide::END_SESSION)
+    ));
+    assert!(decide::waits_already(
+        Some(&p("reply", None, false)),
+        "reply",
+        None
+    ));
+    assert_eq!(
+        decide::pending_said("answer", Some(decide::END_SESSION)),
+        "The answer \u{201c}End this planning session\u{201d} is sent. The factory acts on it at its next look."
+    );
+    assert_eq!(
+        decide::pending_said("answer", None),
+        "Your answer is sent. The factory acts on it at its next look."
+    );
+    assert_eq!(
+        decide::pending_said("reply", None),
+        "Your reply to the planner is sent. The factory acts on it at its next look."
+    );
+    assert_eq!(
+        decide::stale_said("reply", None),
+        "The factory has not acted on your reply to the planner yet. It can be sent again."
+    );
+    assert_eq!(
+        decide::reply_of("  Per account.  ").as_deref(),
+        Some("Per account.")
+    );
+    assert_eq!(decide::reply_of(" \n "), None);
+    assert!(decide::reply_of(&"a".repeat(4000)).is_some());
+    assert_eq!(decide::reply_of(&"a".repeat(4001)), None);
+    assert!(decide::own_words(
+        "A look  and\nconfirm by eye, please.",
+        &["Hm. A look and confirm by eye, please."]
+    ));
+    assert!(decide::own_words(
+        "Hm. A look and confirm by eye, please.",
+        &["Hm.  A look and\nconfirm by eye, please."]
+    ));
+    // A part of a sentence is not their words: it may say the opposite.
+    assert!(!decide::own_words(
+        "drop the cache layer",
+        &["Do not drop the cache layer"]
+    ));
+    assert!(!decide::own_words(
+        "A look and confirm by eye",
+        &["Hm. A look and confirm by eye, please."]
+    ));
+    assert!(!decide::own_words(
+        "A look and confirm",
+        &["Count it by eye"]
+    ));
+    assert!(!decide::own_words(" ", &["anything"]));
+    assert_eq!(
+        decide::press_label("reply", Some("By eye")),
+        "Reply to the planner: By eye"
+    );
+    assert_eq!(decide::press_label("reply", None), "Reply to the planner");
+    assert_eq!(decide::press_words("reply"), "reply to the planner");
+    assert!(decide::PRESS_KINDS.contains(&"reply"));
+}

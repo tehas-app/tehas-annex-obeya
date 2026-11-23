@@ -1,0 +1,41 @@
+//! The tests of decide's refs: chat ids and ticket numbers, and where text
+//! names them.
+
+use obeya::decide;
+
+#[test]
+fn chat_ids_have_a_letter_and_no_look_alikes() {
+    // A source that gives digits first: the id is made again until it has a letter.
+    let mut n = 0u32;
+    let id = decide::chat_id(|| {
+        n += 1;
+        if n <= 9 { 23 } else { n }
+    });
+    assert!(decide::is_chat_id(&id), "{id}");
+    assert!(id.bytes().any(|b| b.is_ascii_lowercase()));
+    assert!(!decide::is_chat_id("234567892"));
+    assert!(!decide::is_chat_id("k7m2q9x4i"));
+    assert!(!decide::is_chat_id("k7m2q9x4"));
+    assert!(decide::is_chat_id("k7m2q9x4a"));
+}
+
+#[test]
+fn ticket_numbers_in_paths() {
+    assert_eq!(decide::ticket_number("431"), Some(431));
+    assert_eq!(decide::ticket_number("0431"), None);
+    assert_eq!(decide::ticket_number("1234567890"), None);
+    assert_eq!(decide::ticket_number("4a"), None);
+}
+
+#[test]
+fn refs_in_a_message() {
+    assert_eq!(
+        decide::ticket_refs("see #427 and #9 and #427, #1234567890"),
+        vec![427]
+    );
+    assert_eq!(
+        decide::chat_refs("Compare with #j1i2j3123 and Kissankello#k7m2q9x4a and #432"),
+        vec!["j1i2j3123".to_owned(), "k7m2q9x4a".to_owned()]
+    );
+    assert!(decide::chat_refs("#123456789").is_empty());
+}
