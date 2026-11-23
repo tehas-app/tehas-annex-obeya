@@ -17,6 +17,7 @@ mod industry_samples;
 mod memory;
 mod other_stage;
 mod plain;
+mod plugin_answer;
 mod privacy;
 mod related;
 mod robust;
