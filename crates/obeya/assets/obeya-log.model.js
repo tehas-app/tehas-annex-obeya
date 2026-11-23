@@ -3,7 +3,7 @@
 // text, then its comments in order. Text comes rendered by the one Markdown
 // renderer. Pure.
 import { render } from "./obeya-markdown.js";
-import { ago, closeWordsOf, closedOf, stageName, tryIt, words } from "./obeya-text.js";
+import { ago, closeWordsOf, closedOf, isWizard, stageName, tryIt, words } from "./obeya-text.js";
 import { refs, ticketOf } from "./obeya-store.js";
 import { chatAt } from "./obeya-route.js";
 
@@ -17,7 +17,7 @@ const PILL = { ship: "done", build: "run", plan: "run", stop: "ask", review: "wa
  */
 export function logOf(s) {
   const c = s.cur.chat;
-  return (c ? (c.kind === "wizard" ? c.filed : c.ticket) : s.cur.n) || null;
+  return (c ? (isWizard(c) ? c.filed : c.ticket) : s.cur.n) || null;
 }
 
 /**
