@@ -73,7 +73,7 @@ export const mount = viewOn((props, ctx, host) => {
   /** The ticket's progress, with a frozen ticket's band and the millwright's ask. @param {any} p */
   const progress = (p) => !p ? null : [
     html`<div class="obeya-progress-in obeya-compact">${line(p.stages)}<button class="obeya-progress-more" type="button" onClick=${press(() => emit("view-ticket"))}>Details</button></div>`,
-    html`<div class="obeya-t-actions" hidden=${!p.frozen && !p.ask && !p.stale}>${p.frozen ? frozen(p.n, p.frozen, "here") : null}${p.stale ? html`<p class="obeya-pending">${p.stale}</p>` : null}${p.ask ? [
+    html`<div class="obeya-t-actions" hidden=${!p.frozen && !p.ask && !p.stale}>${p.frozen ? frozen(p.n, p.frozen, "here", () => emit("session", { n: p.n })) : null}${p.stale ? html`<p class="obeya-pending">${p.stale}</p>` : null}${p.ask ? [
       html`<p class="obeya-ask">${"The millwright asks: " + p.ask.question}</p>`,
       p.ask.options.map((/** @type {any} */ o) => html`<button class="obeya-btn" type="button" aria-busy=${o.busy ? "true" : null} disabled=${o.busy || o.off} title=${o.off ? DOWN : null}
         onClick=${pressing(() => emit("answer", { n: p.n, text: o.text }))}>${o.text}</button>`),
@@ -114,7 +114,7 @@ export const mount = viewOn((props, ctx, host) => {
       x.pr ? out(x.pr, "obeya-btn", "Open the pull request") : null,
       (x.question || []).map((/** @type {any} */ q) => btn("obeya-btn obeya-primary", q.label, pressing(() => emit("act", { n: x.n, action: { kind: "answer", choice: q.choice } })), { disabled: q.sent || !!q.why, busy: q.busy, title: q.why })),
       rest(x.actions).map(act),
-      x.debug ? debugPress(x.n) : null,
+      x.debug ? debugPress(() => emit("debug", { n: x.n })) : null,
     ];
   };
 

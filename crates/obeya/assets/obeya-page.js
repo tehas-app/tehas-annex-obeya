@@ -13,6 +13,7 @@ import { ask, onSignIn } from "./obeya-routes.js";
 import { CHAT_ID, at, href, order } from "./obeya-route.js";
 import { chatTitle, repoName } from "./obeya-text.js";
 import { usePage } from "./obeya-page.state.js";
+import { LIVE, islandEvent } from "./obeya-events.js";
 import "./obeya-topbar.js";
 import "./obeya-side.js";
 import "./obeya-chat.js";
@@ -268,27 +269,27 @@ function start({ window: w, document: d }) {
     // The store's own write of this event first.
     land();
     const s = S(), open = s.cur.n || sheetTicket();
-    if (e.kind === "chat" && e.chat.cid === s.cur.cid && e.chat.unread) markRead(e.chat.cid);
-    else if (e.kind === "gone") { if (s.q) query(s.q, true); if (s.cur.cid === e.cid) newChat("replace"); }
-    else if (e.kind === "done" && e.cid !== s.cur.cid) {
+    if (e.kind === LIVE.chatChanged && e.chat.cid === s.cur.cid && e.chat.unread) markRead(e.chat.cid);
+    else if (e.kind === LIVE.chatRemoved) { if (s.q) query(s.q, true); if (s.cur.cid === e.cid) newChat("replace"); }
+    else if (e.kind === LIVE.turnEnded && e.cid !== s.cur.cid) {
       const c = s.chats.find((x) => x.cid === e.cid);
       if (c) toast((e.decision ? "A decision is waiting in " : "Reply in ") + chatTitle(c), { label: "Open", fn: () => openChat(c.cid) });
       if (e.decision) try { w.navigator.vibrate && w.navigator.vibrate([60, 40, 60]); } catch (_) { /* no vibration here */ }
-    } else if (e.kind === "tickets") {
+    } else if (e.kind === LIVE.ticketsChanged) {
       const was = ticketNow(open);
       // The event carries the list: into the feed, with no second read.
       if (Array.isArray(e.tickets)) { tickets().put({ tickets: e.tickets, generatedAt: e.generatedAt ?? null }); land(); }
       else await again(tickets());
       if (open && alive) (await acts()).told(P, open, was, ticketNow(open), "row");
-    } else if (e.kind === "releases") {
+    } else if (e.kind === LIVE.releasesChanged) {
       await again(releases());
       if (alive && S().sheet?.kind === "milestones") (await acts()).told(P, 0, null, null, "releases");
-    } else if (e.kind === "ticket" && e.n === open) {
+    } else if (e.kind === LIVE.ticketChanged && e.n === open) {
       const was = peek(view(e.n));
       viewed.add(e.n);
       await again(view(e.n));
       if (alive) (await acts()).told(P, e.n, was, peek(view(e.n)), "view");
-    } else if (e.kind === "signed_out") signedOut(e.error || "");
+    } else if (e.kind === LIVE.sessionEnded) signedOut(e.error || "");
   }
   function startLive() {
     endLive();
@@ -355,15 +356,14 @@ function start({ window: w, document: d }) {
     "chat:keep": later((m) => m.keep(P)),
     "chat:change": later((m) => m.change(P)),
     "chat:view-ticket": () => openSheet("ticket"),
-    // Prioritize (obeya-prioritize.js) opens the board with its address.
-    "prioritize:open": () => openSheet("milestones"),
     "chat:copied": (x) => toast(x.ok ? "Copied " + x.ref + ". Mention it in another chat to bring this one in." : "Copy this to mention the chat: " + x.ref),
     "chat:answer": later((m, x) => m.answer(P, x.n, x.text)),
-    "chat:prioritize": (x) => { import("./obeya-prioritize.js").then((m) => m.prioritize(x.n, !!x.epic)); },
+    // Prioritize opens the board with its address, then finds the card.
+    "chat ticket:prioritize": (x) => { import("./obeya-prioritize.js").then((m) => m.prioritize(x.n, !!x.epic, () => openSheet("milestones"))); },
     // View session, on a frozen ticket's band (obeya-session.js).
-    "session:open": (x) => { import("./obeya-session.js").then((m) => m.openSession(P, x.n)); },
+    "chat ticket:session": (x) => { import("./obeya-session.js").then((m) => m.openSession(P, x.n)); },
     // Debug output, among a ticket's presses where the setting is on (D17).
-    "debug:open": (x) => { import("./obeya-debug.js").then((m) => m.openDebug(P, x.n)); },
+    "chat ticket:debug": (x) => { import("./obeya-debug.js").then((m) => m.openDebug(P, x.n)); },
     // The presses under the box, on the ticket or the epic the chat is about.
     "chat:act": later((m, x) => m.act(P, x.n, x.action)),
     "chat:plan-epic": later((m, x) => m.planEpic(P, x.n)),
@@ -378,7 +378,7 @@ function start({ window: w, document: d }) {
     for (const [key, fn] of Object.entries(map)) {
       const [names, verb] = key.split(":");
       for (const n of names.split(" ")) {
-        const name = "obeya-" + n + ":" + verb;
+        const name = islandEvent(n, verb);
         /** @param {Event} e */
         const h = (e) => fn(/** @type {CustomEvent} */ (e).detail || {});
         d.addEventListener(name, h);
