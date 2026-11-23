@@ -3722,7 +3722,10 @@ function intro(c, t) {
     const done = t.parts.filter((n) => TICKETS[n][1] === "ship").length;
     const left = t.parts.filter((n) => TICKETS[n][1] !== "ship").map((n) => "<li><b>#" + n + "</b> " + TICKETS[n][0] + ", " + words(TICKETS[n][1]) + "</li>").join("");
     bot("<p><b>" + t.title + "</b>: " + done + " of " + t.parts.length + " pieces are finished. Still to do:</p><ul>" + left + "</ul>", c);
-    choices([["Move to the front", () => note(AT + " moved epic #" + t.n + " to the front of the line", c)]], true, c);
+    // An epic's helper opens the part that needs a person first, and moves
+    // nothing itself (DH1): the epic's own presses are under the box.
+    const first = t.parts.find((n) => ["ask", "stop", "approve"].includes(TICKETS[n][1]));
+    if (first) choices([["Open #" + first, () => pick({ n: first, title: TICKETS[first][0] }), "open"]], true, c);
   } else if (ABOUT[t.n]) {
     const [html, list] = ABOUT[t.n];
     bot(html, c);
@@ -3735,6 +3738,14 @@ function intro(c, t) {
       if (next) setTimeout(() => setState(n, next), 2600);
       think((c) => bot("<p>Done. Changes to #" + n + " will show here.</p>", c));
     }]), true, c);
+  } else if (isFrozen(t.n)) {
+    // Work is going on (DH1): what is being done, that presses wait, and no act.
+    bot("<p><b>#" + t.n + "</b> " + t.title + " is being worked on: " + frozenWhile(t.n) + ".</p><p>" + FROZEN_CANNOT + " A change you ask for here is kept and answered when the work is done.</p>", c);
+  } else if (HELD.has(t.n) && TICKETS[t.n][1] !== "ship") {
+    // On hold (DH1): the hold's own words, and the one press that ends it.
+    const p = el("p"); p.append("The reason given: ", el("q", null, HELD.get(t.n)), ".");
+    bot("<p><b>#" + t.n + "</b> " + t.title + " is on hold, so it stays out of the production line.</p>" + p.outerHTML + "<p>If that has passed, the hold can be lifted.</p>", c);
+    choices([["Lift the hold", () => { HELD.delete(t.n); note(AT + " pressed release on #" + t.n, c); drawPresses(); }], [NOT_NOW]], true, c);
   } else {
     bot("<p><b>#" + t.n + "</b> " + t.title + " is " + words(TICKETS[t.n][1]) + ".</p>", c);
   }

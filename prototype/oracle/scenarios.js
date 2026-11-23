@@ -2382,3 +2382,35 @@ designed("an open is a link, not an act", async (p, check) => {
   const open = await p.find(".obeya-choice", "Start a chat about #432");
   check("it is drawn as a link that opens", !!open && open.classList.contains("obeya-open") && !open.classList.contains("obeya-press"));
 });
+
+// ---- What the helper says first, by the ticket's state (DH1) ----
+
+designed("a ticket on hold: the helper gives the hold's words and offers to lift it", async (p, check) => {
+  await p.goto("/t/450");
+  const said = await p.find(".obeya-say.obeya-bot .obeya-msg", "is on hold");
+  check("the reason is given in the hold's own words", !!said && said.querySelector("q")?.textContent === "Waits on the export format");
+  const lift = await p.find(".obeya-choices.obeya-offer .obeya-choice", "Lift the hold");
+  const no = await p.find(".obeya-choices.obeya-offer .obeya-choice", "Not now");
+  check("one act, in the row's own words, with the quiet decline beside it", !!lift && lift.classList.contains("obeya-press") && !!no && no.classList.contains("obeya-quiet")
+    && p.all(".obeya-choices.obeya-offer .obeya-choice").length === 2);
+  lift.click();
+  check("pressed, the hold is lifted and the row offers Hold again", await p.until(() => !!p.byText(".obeya-note", "pressed release on #450")
+    && !p.byText("#obeya-presses .obeya-btn", "Lift the hold") && !!p.byText("#obeya-presses .obeya-btn", "Hold")));
+});
+
+designed("work going on: the helper says what is being done and offers no act", async (p, check) => {
+  await p.goto("/t/440");
+  const said = await p.find(".obeya-say.obeya-bot .obeya-msg", "is being worked on");
+  check("it says presses wait and a change asked for is kept", !!said && /until the work is done/.test(said.textContent) && /is kept and answered/.test(said.textContent));
+  check("and no act is on offer", p.all(".obeya-choices.obeya-offer .obeya-choice").length === 0);
+});
+
+designed("an epic: the helper opens the part that needs a person and moves nothing", async (p, check) => {
+  await p.goto("/t/415");
+  await p.find(".obeya-say.obeya-bot .obeya-msg", "pieces are finished");
+  const open = await p.find(".obeya-choice", "Open #418");
+  check("the part that waits on a person is a link that opens", !!open && open.classList.contains("obeya-open") && !open.classList.contains("obeya-press"));
+  check("the helper offers no act of its own", !p.byText(".obeya-choices.obeya-offer .obeya-choice", "Move to the front"));
+  open.click();
+  check("it opens that ticket's chat", await p.until(() => p.route() === "/t/418"));
+});
