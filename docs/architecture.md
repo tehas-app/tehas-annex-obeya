@@ -519,7 +519,12 @@ JSON. Industry's answers are those `src/answers.rs` types, as recorded
 in `tests/industry-samples/` (industry 9e2458b0). Obeya reads 401 as
 "sign in" and a 403 with `NOT_READER` as "cannot read this factory",
 and matches the sentences `KEY_REFUSED`, `NOT_READER` and
-`NO_RELEASES`.
+`NO_RELEASES`. The samples are copied again as industry moves, with
+`refresh.sh --at <commit>`, and their `MANIFEST` names the commit: last
+at industry e305947, where `events.envelopes.sse` has industry 2.0's
+event envelopes (industry #1646). Obeya passes each envelope on to the
+page as it came (D30), and tests that the kit's `raise` accepts every
+one.
 
 | Method | Route | What Obeya sends | First in |
 | --- | --- | --- | --- |

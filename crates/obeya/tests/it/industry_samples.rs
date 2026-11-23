@@ -494,6 +494,73 @@ fn each_envelope_of_the_stream_is_passed_on_as_it_came() {
     }
 }
 
+/// Each envelope of industry's stream reaches the person's page through
+/// Obeya's server byte for byte (D30): read by the real client over HTTP,
+/// sent to the person's own pages and written on the live stream as one
+/// frame, `event: <name>` and the envelope as its one `data:` line. The
+/// sample's `id:` is industry's, for its own replay, and Obeya writes none.
+#[tokio::test]
+async fn each_envelope_reaches_the_page_byte_for_byte() {
+    let base = serve(Arc::default(), Plays::Envelopes).await;
+    let dir = TestDir::new();
+    let stores = Arc::new(Stores::open(&dir.path().join("state")).unwrap());
+    let app = Arc::new(App::new(
+        site(),
+        Arc::new(HttpIndustry::new(&base, LANDING, Secret::new(KEY)).unwrap()),
+        Arc::new(Script::default()),
+        Arc::new(LocalMemory::new(Arc::clone(&stores))),
+        stores,
+        Some(Secret::new(KEY)),
+    ));
+    let (status, b, h) = call(
+        &app,
+        Method::POST,
+        "/api/session",
+        Some(json!({"code": "abc", "verifier": "v".repeat(43)})),
+        None,
+    )
+    .await;
+    assert_eq!(status, 200, "{b}");
+    let cookie = h["set-cookie"].to_str().unwrap().split(';').next().unwrap();
+    let want: Vec<String> = events_of(&text("events.envelopes.sse"))
+        .into_iter()
+        .filter(|(kind, _)| answers::FACTORY_EVENTS.contains(&kind.as_str()))
+        .map(|(kind, data)| format!("event: {kind}\ndata: {data}\n\n"))
+        .collect();
+    assert_eq!(want.len(), 5, "{want:?}");
+    let req = Request::builder()
+        .uri(format!("/api/f/{FACTORY}/live"))
+        .header("host", "obeya.example.org")
+        .header("cookie", cookie)
+        .body(Full::new(Bytes::new()))
+        .unwrap();
+    let r = Arc::clone(&app).handle(req).await;
+    assert_eq!(r.status(), 200);
+    let mut body = r.into_body();
+    // Industry's stream ends after the sample and Obeya asks again, so
+    // the envelopes may come more than once: the first of each counts.
+    let mut got: Vec<String> = Vec::new();
+    let mut said = Vec::new();
+    let until = tokio::time::Instant::now() + Duration::from_secs(10);
+    while got.len() < want.len() {
+        let Ok(Some(Ok(frame))) = tokio::time::timeout_at(until, body.frame()).await else {
+            panic!("the stream ended or went quiet: {said:?}");
+        };
+        let Ok(data) = frame.into_data() else {
+            continue;
+        };
+        let frame = String::from_utf8(data.to_vec()).expect("the stream is UTF-8");
+        let named = frame
+            .strip_prefix("event: ")
+            .and_then(|f| f.split_once('\n'));
+        if named.is_some_and(|(name, _)| answers::FACTORY_EVENTS.contains(&name)) {
+            got.push(frame.clone());
+        }
+        said.push(frame);
+    }
+    assert_eq!(got, want);
+}
+
 #[test]
 fn obeyas_fragment_is_the_one_industry_takes_whole() {
     let want = json_of("fragment.json");
@@ -606,12 +673,14 @@ struct Asked {
 
 type Heard = Arc<Mutex<Vec<Asked>>>;
 
-/// What the stand-in answers: each route its sample, or one answer to
-/// every call, at once or after a wait, or one stream that sends its start
-/// and then stays open, or nothing at all.
+/// What the stand-in answers: each route its sample, the same with the
+/// stream of event envelopes for the stream, or one answer to every call,
+/// at once or after a wait, or one stream that sends its start and then
+/// stays open, or nothing at all.
 #[derive(Clone)]
 enum Plays {
     Samples,
+    Envelopes,
     One { status: u16, body: Bytes, sse: bool },
     Late { wait: Duration, body: Bytes },
     Open { start: Bytes },
@@ -736,10 +805,16 @@ async fn answer(
                 .header("content-type", "application/json")
                 .body(Full::new(body))
         }
-        Plays::Samples => match route(&method, &path) {
-            Some(name) if name.ends_with(".sse") => Response::builder()
-                .header("content-type", "text/event-stream")
-                .body(Full::new(Bytes::from(text(name)))),
+        Plays::Samples | Plays::Envelopes => match route(&method, &path) {
+            Some(name) if name.ends_with(".sse") => {
+                let name = match plays {
+                    Plays::Envelopes => "events.envelopes.sse",
+                    _ => name,
+                };
+                Response::builder()
+                    .header("content-type", "text/event-stream")
+                    .body(Full::new(Bytes::from(text(name))))
+            }
             Some(name) => {
                 let (status, b) = sample(name);
                 Response::builder()
