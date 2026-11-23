@@ -5,9 +5,7 @@
 
 /**
  * @typedef {import("./obeya-types").Chat} Chat
- * @typedef {{ seq: number, at: number, who: string, text: string, files?: any[], choices?: any,
- *   press?: any, adds?: { n: number, point: string }, edit?: { n: number, titleWas: string, title: string, was: string, body: string, base: string, state: string }, draft?: any, shaped?: string[], status?: any, queued?: string | null, after?: number,
- *   failed?: boolean }} Line
+ * @typedef {import("./obeya-types").Line} Line
  * @typedef {{ n: number, title: string, url: string, author: string, stage: string, kind: string, says: string, urgent: boolean,
  *   frozen: boolean, pinned: boolean, epic: number | null, isEpic: boolean, parts: number[],
  *   release: string | null, hold: any, asked: boolean, tryIt?: { url: string, host: string } | null, labels?: string[] }} Ticket

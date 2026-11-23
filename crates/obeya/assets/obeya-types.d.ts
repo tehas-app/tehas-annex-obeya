@@ -3,6 +3,7 @@
 // with `@import { ... } from "./obeya-types"`.
 
 import type { model, pressOf } from "./obeya-board.model.js";
+import type { presses, progress } from "./obeya-chat.model.js";
 
 // A chat as the page lists it (obeya-store.js names it Chat for the models).
 export type Chat = {
@@ -69,3 +70,66 @@ type OfferBase = {
 };
 type Pull = { number: number; url: string };
 export type Offer = (OfferBase & { state: "none"; pull: Pull | null }) | (OfferBase & { state: "prepared"; pull: Pull });
+
+// A chat's line as the server keeps it (src/store.rs, the stored line): the
+// files sent with it, the helper's choices or press, a status change, and
+// the wizard's draft.
+export type Choices = {
+  offer: boolean; chosen: string | null;
+  items: { id: string; label: string; enabled: boolean; why: string | null }[];
+};
+export type Draft = {
+  kind: string; title: string; body: string; epic: number | null; split: boolean; filed: unknown;
+  subs: { title: string; on: boolean; body: string }[]; shaped?: { labels?: unknown } | null;
+};
+export type Status = { from: string | null; to: string | null; fromName?: string; toName?: string; says?: string | null; try?: unknown };
+export type Line = {
+  seq: number; at: number; who: string; text: string; files?: { name: string; size: number; kind: string }[];
+  choices?: Choices | null; press?: { label: string; n: number } | null; adds?: { n: number; point: string };
+  edit?: { n: number; titleWas: string; title: string; was: string; body: string; base: string; state: string };
+  draft?: Draft | null; shaped?: string[]; status?: Status | null; queued?: string | null; after?: number; failed?: boolean;
+};
+
+// The chat's reading of a ticket's view: what its progress takes. The rest
+// of the view is read where it is drawn.
+export type ChatView = {
+  issue?: number; stage?: string; frozen?: boolean; progress?: unknown;
+  millwright?: { ask?: { question: string; options?: string[]; answers?: boolean } | null };
+};
+
+// The chat's model (obeya-chat.model.js), as its island draws it.
+export type Hello = { greet: string; login: string; says: string; release: string };
+export type Topic = {
+  kind: string; n: number | null; epic: boolean; title: string; cid: string; helper: string; pinned: boolean;
+  open: boolean; opens: string; when: string; own: boolean; busyPin: boolean; prio: number | null; logShow: boolean;
+};
+export type Progress = NonNullable<ReturnType<typeof progress>>;
+export type DraftCard = {
+  bug: boolean; title: string; html: string; epic: number | null; split: boolean;
+  subs: { title: string; on: boolean; html: string }[]; shaped: string | null;
+  file: string; login: string; busy: boolean; keeping: boolean; can: boolean; down: boolean;
+};
+export type LineView = {
+  seq: number; who: string; key: number | string; day?: string; try?: { url: string; host: string } | null;
+  html: string; text: string; files?: { name: string; size: number; kind: string }[]; queued?: string;
+  adds?: { n: number; point: string; shaped: string | null };
+  edit?: { n: number; titleWas: string; title: string; was: string; body: string; state: string; shaped: string | null };
+  status?: { cls: string; from: string | null; to: string | null; says: string | null }; failed?: boolean;
+  choices?: { offer: boolean; chosen: string | null; items: { id: string; label: string; enabled: boolean; why: string | null; busy: boolean }[] };
+  press?: { label: string; busy: boolean; off: boolean }; draft?: DraftCard;
+};
+export type ChatModel = {
+  mode: "missing" | "loading" | "hello" | "chat"; busy: boolean; found: number | null; cid: string; helper: string;
+  hello?: Hello; topic?: Topic; progress: Progress | null; progressOf: number | null; lines: LineView[];
+};
+// The presses under the box: a ticket's, or an epic's (`epic: true`).
+type Pressed = NonNullable<ReturnType<typeof presses>>;
+export type EpicRow = Extract<Pressed, { epic: true }>;
+export type TicketRow = Omit<Exclude<Pressed, { epic: true }>, "actions"> & { actions: Act[]; epic?: undefined };
+export type Row = EpicRow | TicketRow;
+// One of industry's presses in that row, or an epic's Close.
+export type Act = {
+  kind: string; label: string; primary?: boolean; enabled: boolean; busy: boolean; why: string | null; reasons: string[] | null;
+};
+// A line of the chat, or the mark of a day before the first line of one.
+export type Item = { k: string; day: string; v?: undefined } | { k: string; v: LineView; day?: undefined };
