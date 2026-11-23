@@ -11,6 +11,8 @@ import { ICON, icon, md, part, press, skeleton, useModel, viewOn } from "./obeya
 import { DOWN } from "./obeya-text.js";
 import { logOf, model } from "./obeya-log.model.js";
 
+/** Where this browser keeps the preview folded away (D42). */
+const FOLDED = "obeya-preview-folded";
 const OUT = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M9 2.5h4.5V7M13.5 2.5 7.5 8.5M12 9.5v3.5a.5.5 0 0 1-.5.5h-8a.5.5 0 0 1-.5-.5v-8a.5.5 0 0 1 .5-.5H7" stroke="currentColor" stroke-width="1.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 const MORE = "Show the whole ticket";
 
@@ -47,17 +49,33 @@ export const mount = viewOn((props, ctx) => {
     ? html`<div class="obeya-log-ev-text obeya-log-dup">Duplicate of <a class="obeya-ref-chip obeya-ticket" href=${c.dup.href}>${"#" + c.dup.n}</a></div>` : null}</li>` : html`<li class="obeya-log-ev"><span class=${"obeya-av" + (c.bot ? " obeya-factory" : "")}>${c.who.slice(0, 1).toUpperCase()}</span><div class="obeya-log-ev-head"><b>${c.who}</b>${" " + (c.bot ? "the factory, " : "") + "commented " + c.at}</div>${md(c.html, "obeya-log-ev-text obeya-md")}</li>`;
 
   /**
-   * The preview of the ticket's pull request, scaled to the column, with
-   * the dialog and a window of its own a press away.
+   * The preview of the ticket's pull request, scaled to the column: a
+   * picture to look at, locked, with its address under it. A press on it
+   * or on Enlarge opens the dialog, where the app can be used (D42).
    * @param {number} n @param {{ url: string, host: string }} p
    */
-  const preview = (n, p) => html`<section class="obeya-log-pv" aria-label=${"Preview of #" + n}><div class="obeya-log-pv-head"><h3>Preview</h3><button class="obeya-log-pv-big" type="button"
-    onClick=${press(() => { import("./obeya-preview.js").then((m) => m.openPreview(p.url, n)); })}>Enlarge</button><a class="obeya-gh" href=${p.url} target="_blank" rel="noopener noreferrer">${icon(OUT)}Open in a full window</a></div><div class="obeya-pv-stage obeya-log-pv-stage" ref=${(/** @type {HTMLElement} */ st) => {
+  const preview = (n, p) => {
+    const big = press(() => { import("./obeya-preview.js").then((m) => m.openPreview(p.url, n)); });
+    // The heading folds the picture up and unfolds it down; this browser
+    // keeps the choice, one for every ticket (D42).
+    let folded = false;
+    try { folded = window.localStorage.getItem(FOLDED) === "1"; } catch (_) { /* open */ }
+    const fold = (/** @type {Event} */ e) => {
+      const b = /** @type {HTMLElement} */ (e.currentTarget), pv = /** @type {HTMLElement} */ (b.closest(".obeya-log-pv"));
+      folded = !folded;
+      pv.classList.toggle("obeya-folded", folded);
+      b.setAttribute("aria-expanded", String(!folded));
+      /** @type {HTMLElement} */ (pv.querySelector(".obeya-log-pv-body")).toggleAttribute("inert", folded);
+      try { if (folded) window.localStorage.setItem(FOLDED, "1"); else window.localStorage.removeItem(FOLDED); } catch (_) { /* kept for this page only */ }
+    };
+    return html`<section class=${"obeya-log-pv" + (folded ? " obeya-folded" : "")} aria-label=${"Preview of #" + n}><div class="obeya-log-pv-head"><h3><button class="obeya-log-pv-fold" type="button" aria-expanded=${String(!folded)} aria-controls="obeya-log-pv-body" onClick=${fold}>Preview</button></h3><button class="obeya-log-pv-big" type="button"
+    onClick=${big}>Enlarge</button></div><div class="obeya-log-pv-body" id="obeya-log-pv-body" inert=${folded}><div><div class="obeya-log-pv-wrap"><div class="obeya-pv-stage obeya-log-pv-stage" ref=${(/** @type {HTMLElement} */ st) => {
       /** @type {ResizeObserver | null} */
       let w = null, gone = false;
       onCleanup(() => { gone = true; if (w) w.disconnect(); });
-      import("./obeya-preview.js").then((m) => { if (!gone) w = m.scaled(st, p.url, p.host); });
-    }}></div></section>`;
+      import("./obeya-preview.js").then((m) => { if (!gone) w = m.scaled(st, p.url, p.host, true); });
+    }}></div><button class="obeya-log-pv-over" type="button" aria-label=${"Enlarge the preview of #" + n} onClick=${big}></button></div><p class="obeya-log-pv-url">${p.url}</p></div></div></section>`;
+  };
   /**
    * Ticket `n`'s logbook, from industry's view of it, under a boundary of
    * its own: placeholders until the view is read, and a view that could
