@@ -16,6 +16,7 @@ use super::{App, Out, Who, error};
 use crate::answers::{self, Board, Hint, RefillHint, ReleasesAnswer, Ticket};
 use crate::asks::{AnswerAsk, AsCame, ChangeAsk, MoveAsk, Place, Press, PressKind};
 use crate::decide;
+use crate::decide::closing::{Asked, Field};
 use crate::decide::news;
 use crate::decide::state::Stage;
 use crate::industry::{Down, Fail, On, Why};
@@ -772,7 +773,19 @@ pub(super) async fn close(
     n: u64,
     act: &Value,
 ) -> Result<(String, Value), Response<Out>> {
-    let ask = decide::closing::close_request(n, act)
+    let asked = Asked {
+        reason: act["reason"].as_str(),
+        note: match &act["note"] {
+            Value::Null => Field::Missing,
+            Value::String(t) => Field::Is(t.as_str()),
+            _ => Field::Other,
+        },
+        of: match &act["of"] {
+            Value::Null => Field::Missing,
+            of => of.as_u64().map_or(Field::Other, Field::Is),
+        },
+    };
+    let ask = decide::closing::close_request(n, &asked)
         .map_err(|why| error(StatusCode::BAD_REQUEST, &why))?;
     let words = decide::closing::close_words(ask.reason.word(), ask.of);
     let task = {

@@ -25,6 +25,7 @@ use obeya::asks::{
     AnswerAsk, ApplyAsk, AsCame, ChangeAsk, Choice, Close, CloseReason, CommentAsk, FileAsk,
     MoveAsk, Place, Press, PressKind, ReleaseKind, ReportAsk, Slot, SubAsk,
 };
+use obeya::decide::closing::{self, Field};
 use obeya::decide::{self, releases::Places, state::Stage};
 use obeya::fixture::{FixtureIndustry, World as FixtureWorld};
 use obeya::industry::{self, Down, Fail, HttpIndustry, Industry, On, Refusal, Why, read};
@@ -2334,9 +2335,13 @@ async fn each_named_method_sends_todays_bytes() {
     }
     // decide::closing::close_request, its checked request, and the bytes it sent
     // at the fork.
-    for (act, close, today) in [
+    for (asked, close, today) in [
         (
-            json!({"reason": "duplicate", "of": 431, "note": "  Same as #431. "}),
+            closing::Asked {
+                reason: Some("duplicate"),
+                note: Field::Is("  Same as #431. "),
+                of: Field::Is(431),
+            },
             Close {
                 reason: CloseReason::Duplicate,
                 of: Some(431),
@@ -2345,12 +2350,20 @@ async fn each_named_method_sends_todays_bytes() {
             json!({"kind": "close", "reason": "duplicate", "of": 431, "note": "Same as #431."}),
         ),
         (
-            json!({"reason": "not_planned"}),
+            closing::Asked {
+                reason: Some("not_planned"),
+                note: Field::Missing,
+                of: Field::Missing,
+            },
             not_planned(),
             json!({"kind": "close", "reason": "not_planned"}),
         ),
         (
-            json!({"reason": "completed", "note": "Done in #512."}),
+            closing::Asked {
+                reason: Some("completed"),
+                note: Field::Is("Done in #512."),
+                of: Field::Missing,
+            },
             Close {
                 reason: CloseReason::Completed,
                 of: None,
@@ -2359,7 +2372,7 @@ async fn each_named_method_sends_todays_bytes() {
             json!({"kind": "close", "reason": "completed", "note": "Done in #512."}),
         ),
     ] {
-        assert_eq!(decide::closing::close_request(433, &act), Ok(close.clone()));
+        assert_eq!(closing::close_request(433, &asked), Ok(close.clone()));
         let _ = i.close(ON, 433, &close).await;
         want.push(("POST", f("ticket/433/act"), true, Some(today)));
     }
