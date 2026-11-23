@@ -14,14 +14,15 @@ use tokio::sync::mpsc;
 
 use super::chat;
 use super::{App, Out, Who, error, json_reply, ok, sign_in};
-use crate::answers::{self, Answered, Board, Comment, ReleasesAnswer, Ticket};
-use crate::asks::{ApplyAsk, AsCame, CommentAsk, MoveAsk, Place, ReleaseKind, ReportAsk, Slot};
+use crate::answers::{Answered, Board, Comment, ReleasesAnswer, Ticket};
+use crate::asks::{
+    ApplyAsk, AsCame, CommentAsk, FileAsk, MoveAsk, Place, ReleaseKind, ReportAsk, Slot, SubAsk,
+};
 use crate::decide;
 use crate::industry::{
     self, Down, Fail, On, REPORT_OUTPUT_MAX, REPORT_SAID_MAX, REPORT_TITLE_MAX, Refusal, Why,
 };
 use crate::live::ChannelBody;
-use crate::plain;
 use crate::store::{Chat, ChatKind, Claim, Command, File, Filed, LineData, Speaker, Stale};
 use crate::turn::{self, Mode};
 
@@ -900,6 +901,31 @@ fn draft(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Value) -> R {
     ok(&json!({"draft": d, "version": version}))
 }
 
+/// What is asked of industry to file draft `d`: the sub-tickets left on,
+/// when it is split, and none otherwise. `draft` is its id at industry.
+fn file_ask(d: &crate::store::Draft, draft: String) -> FileAsk {
+    let subs = if d.split {
+        d.subs
+            .iter()
+            .filter(|s| s.on)
+            .map(|s| SubAsk {
+                title: s.title.clone(),
+                body: s.body.clone(),
+            })
+            .collect()
+    } else {
+        Vec::new()
+    };
+    FileAsk {
+        draft,
+        kind: d.kind.clone(),
+        title: d.title.clone(),
+        body: d.body.clone(),
+        epic: d.epic,
+        subs,
+    }
+}
+
 async fn file(
     app: &Arc<App>,
     who: &Who,
@@ -934,44 +960,37 @@ async fn file(
     if !app.filing_start(&key) {
         return error(StatusCode::CONFLICT, "This draft is being filed.");
     }
-    let subs: Vec<Value> = if d.split {
-        d.subs
-            .iter()
-            .filter(|s| s.on)
-            .map(|s| json!({"title": s.title, "body": s.body}))
-            .collect()
-    } else {
-        Vec::new()
-    };
-    let request = json!({
-        "draft": format!("o{}{}", &crate::store::key_of(&who.login)[..8], cid),
-        "kind": d.kind, "title": d.title, "body": d.body, "epic": d.epic, "subs": subs,
-    });
+    let ask = file_ask(
+        &d,
+        format!("o{}{}", &crate::store::key_of(&who.login)[..8], cid),
+    );
     let task = {
         let app = Arc::clone(app);
         let (session, f) = (who.industry.clone(), f.to_owned());
-        tokio::spawn(
-            async move { industry::post(&*app.industry, &session, &f, "file", request).await },
-        )
+        tokio::spawn(async move {
+            let on = On {
+                session: &session,
+                factory: &f,
+            };
+            app.industry.file(on, &ask).await
+        })
     };
     let answer = task.await;
     app.filing_end(&key);
-    let a = match answer {
-        Ok(Ok(a)) => a,
-        Ok(Err(d)) => return app.down(who, d),
-        Err(_) => return error(StatusCode::BAD_GATEWAY, super::DOWN),
-    };
-    if !a.ok() {
-        let why = a.error().map_or(super::DOWN.to_owned(), plain::sentence);
-        let status = if a.status == 409 || a.status == 400 || a.status == 403 {
-            StatusCode::CONFLICT
-        } else {
-            StatusCode::BAD_GATEWAY
-        };
-        return json_reply(status, &json!({"error": why, "version": c.version}));
-    }
-    let Some(filed) = answers::read::<answers::Filed>(&a.body) else {
-        return error(StatusCode::BAD_GATEWAY, super::DOWN);
+    let filed = match answer {
+        Ok(Ok(filed)) => filed,
+        Ok(Err(Fail::Refused(r))) => {
+            let status = match r.why {
+                Why::Conflict | Why::Invalid | Why::Forbidden => StatusCode::CONFLICT,
+                _ => StatusCode::BAD_GATEWAY,
+            };
+            return json_reply(
+                status,
+                &json!({"error": r.sentence_or(super::DOWN), "version": c.version}),
+            );
+        }
+        Ok(Err(Fail::Unreadable)) | Err(_) => return error(StatusCode::BAD_GATEWAY, super::DOWN),
+        Ok(Err(Fail::Down(d))) => return app.down(who, d),
     };
     let n = filed.number;
     let sub_ns: Vec<u64> = filed.subs.iter().map(|s| s.number).collect();
