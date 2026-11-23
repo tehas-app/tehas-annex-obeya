@@ -1596,7 +1596,7 @@ async fn a_stream_ends_once_industry_says_the_person_may_not_read() {
 
 #[tokio::test]
 async fn industrys_hints_reach_the_page_each_by_its_kind() {
-    use obeya::answers::{HintKind, RefillHint};
+    use obeya::answers::{Hint, RefillHint};
     let (w, c) = signed_in().await;
     // Alice has a chat about #431, so a refill that moves it is told there.
     w.model.says("It waits for a person.");
@@ -1608,20 +1608,20 @@ async fn industrys_hints_reach_the_page_each_by_its_kind() {
     while w.industry.streams.load(std::sync::atomic::Ordering::SeqCst) == 0 {
         tokio::time::sleep(std::time::Duration::from_millis(10)).await;
     }
-    w.industry.hint(HintKind::Releases).await;
-    w.industry.hint(HintKind::Ticket(Some(431))).await;
+    w.industry.hint(Hint::Releases).await;
+    w.industry.hint(Hint::Ticket(Some(431))).await;
     // What does not read, and a kind Obeya does not act on, are passed over.
-    w.industry.hint(HintKind::Refill(None)).await;
-    w.industry.hint(HintKind::Other).await;
+    w.industry.hint(Hint::Refill(None)).await;
+    w.industry.hint(Hint::Other).await;
     let envelope = r#"{"api":1,"source":"acme","when":"after","key":"2026-11-18T11:50:00Z","at":"2026-11-18T11:50:00Z","event":"factory.limit-changed","data":{"state":"none"}}"#;
     w.industry
-        .hint(HintKind::Factory {
+        .hint(Hint::Factory {
             name: "factory.limit-changed",
             envelope: envelope.to_owned(),
         })
         .await;
     w.industry
-        .hint(HintKind::Refill(Some(RefillHint {
+        .hint(Hint::Refill(Some(RefillHint {
             release: "0.11 Next".to_owned(),
             tickets: vec![431],
         })))
@@ -1648,7 +1648,7 @@ async fn industrys_hints_reach_the_page_each_by_its_kind() {
     };
     assert_eq!(said.iter().filter(refilled).count(), 1, "{said:?}");
     // Industry says the session is over: the page is told to sign in.
-    w.industry.hint(HintKind::SignedOut).await;
+    w.industry.hint(Hint::SignedOut).await;
     let (said, _) = heard(&mut body).await;
     let last = said.last().map(|e| e.event.as_str());
     assert_eq!(last, Some("signed_out"), "{said:?}");

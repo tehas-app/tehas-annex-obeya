@@ -25,9 +25,9 @@ use serde_json::{Value, json};
 use tokio::sync::mpsc;
 
 use crate::answers::{
-    self, Access, Answered, Applied, Board, Changed, Closed, Comment, Console, Filed, Flow,
-    HintKind, Me, Placed, Planned, ReleasePressed, ReportCan, Reported, SignedOut, Skills, Taken,
-    TextAdded, Tickets, View,
+    self, Access, Answered, Applied, Board, Changed, Closed, Comment, Console, Filed, Flow, Hint,
+    Me, Placed, Planned, ReleasePressed, ReportCan, Reported, SignedOut, Skills, Taken, TextAdded,
+    Tickets, View,
 };
 use crate::asks::{
     ApplyAsk, ChangeAsk, Close, CommentAsk, FileAsk, MoveAsk, Press, ReleaseKind, ReportAsk,
@@ -169,39 +169,8 @@ impl Ending {
     }
 }
 
-// Every method forwards to the inner industry: a method left to the trait's
-// default would reach a fake's answers through `call`, round its own.
+// Every method forwards to the inner industry, watched.
 impl Industry for Ending {
-    fn call<'a>(
-        &'a self,
-        method: Method,
-        path: &'a str,
-        session: Option<&'a str>,
-        body: Option<Value>,
-    ) -> Fut<'a, Result<crate::industry::Answer, Down>> {
-        Box::pin(async move {
-            let r = self.inner.call(method, path, session, body).await;
-            if let (Err(d), Some(s)) = (&r, session) {
-                self.heard(s, factory_of(path), *d);
-            }
-            r
-        })
-    }
-
-    fn events<'a>(
-        &'a self,
-        session: &'a str,
-        factory: &'a str,
-    ) -> Fut<'a, Result<mpsc::Receiver<crate::industry::Hint>, Down>> {
-        Box::pin(async move {
-            let r = self.inner.events(session, factory).await;
-            if let Err(d) = &r {
-                self.heard(session, Some(factory), *d);
-            }
-            r
-        })
-    }
-
     // ---- the person
 
     fn take<'a>(&'a self, code: &'a str, verifier: &'a str) -> Fut<'a, Result<Taken, Fail>> {
@@ -257,7 +226,7 @@ impl Industry for Ending {
         Box::pin(async move { self.watch(on, self.inner.skills(on).await) })
     }
 
-    fn hints<'a>(&'a self, on: On<'a>) -> Fut<'a, Result<mpsc::Receiver<HintKind>, Down>> {
+    fn hints<'a>(&'a self, on: On<'a>) -> Fut<'a, Result<mpsc::Receiver<Hint>, Down>> {
         Box::pin(async move {
             let r = self.inner.hints(on).await;
             if let Err(d) = &r {
@@ -354,11 +323,6 @@ impl Industry for Ending {
     fn report<'a>(&'a self, on: On<'a>, ask: &'a ReportAsk) -> Fut<'a, Result<Reported, Fail>> {
         Box::pin(async move { self.watch(on, self.inner.report(on, ask).await) })
     }
-}
-
-/// The factory a route of industry's is about: `/obeya/f/<f>/...`.
-fn factory_of(path: &str) -> Option<&str> {
-    path.strip_prefix("/obeya/f/")?.split('/').next()
 }
 
 /// Counts a background task while it runs, even through a panic.
@@ -751,7 +715,7 @@ impl App {
             return not_found();
         };
         let given = headers
-            .get(crate::industry::KEY_HEADER)
+            .get(crate::industry::http::KEY_HEADER)
             .map(HeaderValue::as_bytes)
             .unwrap_or_default();
         let admitted = match &self.key {

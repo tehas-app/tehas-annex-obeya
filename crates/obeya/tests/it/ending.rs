@@ -1,60 +1,21 @@
 //! Industry as Obeya's parts ask it, through `App`: each of the port's
 //! methods reaches the industry it was given, and what it hears there ends
-//! a lost sign-in and forgets a lost reader, as `call` and `events` do.
+//! a lost sign-in and forgets a lost reader.
 
 use std::sync::Arc;
 
-use hyper::Method;
-use obeya::Fut;
 use obeya::asks::{
     ApplyAsk, AsCame, ChangeAsk, Close, CloseReason, CommentAsk, FileAsk, MoveAsk, Place, Press,
     ReleaseKind, ReportAsk, Slot,
 };
-use obeya::industry::{Answer, Down, Fail, Hint, Industry, NOT_READER, On};
+use obeya::industry::{Down, Fail, HttpIndustry, Industry, NOT_READER, On};
 use obeya::memory::LocalMemory;
 use obeya::session::Standing;
 use obeya::store::Stores;
 use obeya::web::App;
 use serde_json::{Value, json};
-use tokio::sync::mpsc;
 
 use crate::common::{KEY, NOW, Script, TestDir, site};
-
-/// An industry that answers every call with one status and body, as an
-/// answer, not an outcome: only the port's reading makes it one. Its
-/// stream is refused as that status would refuse it.
-struct Says(u16, Value);
-
-impl Industry for Says {
-    fn call<'a>(
-        &'a self,
-        _method: Method,
-        _path: &'a str,
-        _session: Option<&'a str>,
-        _body: Option<Value>,
-    ) -> Fut<'a, Result<Answer, Down>> {
-        Box::pin(async move {
-            Ok(Answer {
-                status: self.0,
-                body: self.1.clone(),
-            })
-        })
-    }
-
-    fn events<'a>(
-        &'a self,
-        _session: &'a str,
-        _factory: &'a str,
-    ) -> Fut<'a, Result<mpsc::Receiver<Hint>, Down>> {
-        Box::pin(async move {
-            Err(match self.0 {
-                401 => Down::SignIn,
-                403 => Down::NotReader,
-                _ => Down::Unreachable,
-            })
-        })
-    }
-}
 
 const PERSON: [&str; 4] = ["take", "me", "sign_out", "access"];
 const FACTORY: [&str; 20] = [
@@ -198,7 +159,12 @@ async fn ask(i: &dyn Industry, name: &str, session: &str) -> Option<Down> {
     }
 }
 
-fn app(industry: Says, dir: &TestDir) -> App {
+/// Obeya on an industry that answers every call over HTTP with `status`
+/// and `body`, as an answer, not an outcome: only the adapter's reading
+/// makes it one. Its stream is refused as that status would refuse it.
+async fn app(status: u16, body: Value, dir: &TestDir) -> App {
+    let industry: HttpIndustry =
+        crate::industry_samples::saying(status, body.to_string().as_bytes()).await;
     let stores = Arc::new(Stores::open(&dir.path().join("state")).unwrap());
     let memory = Arc::new(LocalMemory::new(Arc::clone(&stores)));
     App::new(
@@ -214,7 +180,7 @@ fn app(industry: Says, dir: &TestDir) -> App {
 #[tokio::test]
 async fn every_method_ends_a_lost_sign_in_but_the_one_without_a_session() {
     let dir = TestDir::new();
-    let app = app(Says(401, json!({"error": "The session is over."})), &dir);
+    let app = app(401, json!({"error": "The session is over."}), &dir).await;
     for name in PERSON.iter().chain(FACTORY.iter()) {
         let id = app.sessions.start("alice", "frame-alice", NOW).unwrap();
         let heard = ask(&*app.industry, name, "frame-alice").await;
@@ -231,7 +197,7 @@ async fn every_method_ends_a_lost_sign_in_but_the_one_without_a_session() {
 #[tokio::test]
 async fn every_factory_method_forgets_a_lost_reader_and_the_person_stays() {
     let dir = TestDir::new();
-    let app = app(Says(403, json!({ "error": NOT_READER })), &dir);
+    let app = app(403, json!({ "error": NOT_READER }), &dir).await;
     let id = app.sessions.start("alice", "frame-alice", NOW).unwrap();
     let standing = Standing {
         can_read: true,

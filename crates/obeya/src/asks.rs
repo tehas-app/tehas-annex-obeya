@@ -276,3 +276,14 @@ pub struct ReportAsk {
     pub instead: String,
     pub body: String,
 }
+
+impl ReportAsk {
+    /// The longest title of a debug output filed as an issue (D17), in
+    /// characters, as industry takes it.
+    pub const TITLE_MAX: usize = 200;
+    /// What a person says in each of the two answers of a filing, at most,
+    /// in characters.
+    pub const SAID_MAX: usize = 4000;
+    /// The most a debug output filed may be, in bytes.
+    pub const OUTPUT_MAX: usize = 2 << 20;
+}
