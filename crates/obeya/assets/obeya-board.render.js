@@ -5,6 +5,15 @@ import { releases } from "./obeya-data.render.js";
 import { ICON, Mini, epicId, foot, head, icon, press, pressing, skeleton, useModel, viewOn } from "./obeya-parts.render.js";
 import { dropOf, model, refuses } from "./obeya-board.model.js";
 
+/**
+ * @typedef {import("./obeya-board.model.js").Board} Board
+ * @typedef {import("./obeya-board.model.js").Shown} Shown
+ * @typedef {import("./obeya-board.model.js").Col} Col
+ * @typedef {import("./obeya-board.model.js").BoardUnit} BoardUnit
+ * @typedef {import("./obeya-board.model.js").Card} Card
+ * @typedef {import("./obeya-board.model.js").Press} Press
+ */
+
 /** An epic the person opened or folded, by its number: the choice holds while the board is used. @type {Map<string, boolean>} */
 const EPIC_OPEN = new Map();
 /** How long a press is held before a card or an epic lifts, in ms. */
@@ -183,11 +192,11 @@ export const mount = viewOn((props, ctx, board) => {
   };
   /**
    * The unit a part of a list shows: a card on its own or an epic's frame.
-   * @param {any} col @param {Element} c
+   * @param {Col} col @param {Element} c
    */
   const unitAt = (col, c) => {
     const n = /** @type {HTMLElement} */ (c.matches(".obeya-board-card") ? c : c.querySelector(".obeya-board-card"))?.dataset.obeyaN;
-    return col.units.find((/** @type {any} */ u) => u.cards.some((/** @type {any} */ t) => String(t.n) === n));
+    return col.units.find((u) => u.cards.some((t) => String(t.n) === n));
   };
   /**
    * Shows where a lifted card or epic would land: before the unit whose
@@ -199,7 +208,7 @@ export const mount = viewOn((props, ctx, board) => {
     clear();
     aim = null;
     const list = /** @type {HTMLElement | null | undefined} */ (document.elementFromPoint?.(x, y)?.closest(".obeya-board-list"));
-    const col = list && board.contains(list) ? m().cols?.find((/** @type {any} */ c) => c.slot === list.dataset.obeyaSlot) : null;
+    const col = list && board.contains(list) ? m().cols?.find((c) => c.slot === list.dataset.obeyaSlot) : null;
     if (!list || !col) return;
     // A column that refuses the unit shows no place to land, and says why.
     if (refuses(m(), lifted, col.slot)) {
@@ -210,12 +219,12 @@ export const mount = viewOn((props, ctx, board) => {
     const all = /** @type {HTMLElement[]} */ ([...list.children]).filter((c) => c.matches(".obeya-board-group, .obeya-board-card:not(.obeya-done)") && unitAt(col, c)?.key !== lifted);
     const i = all.findIndex((c) => y < c.getBoundingClientRect().top + c.offsetHeight / 2);
     if (i < 0) list.classList.add("obeya-drop-end"); else all[i].classList.add("obeya-drop-before");
-    aim = { slot: col.slot, before: i < 0 ? col.units.length : col.units.indexOf(unitAt(col, all[i])) };
+    aim = { slot: col.slot, before: i < 0 ? col.units.length : col.units.indexOf(/** @type {BoardUnit} */ (unitAt(col, all[i]))) };
   };
   /**
    * What a card or an epic does when held, moved and let go. Where it is
    * now is read from the board at the drop, by its key.
-   * @param {any} u
+   * @param {BoardUnit} u
    */
   const mover = (u) => ({
     lift: () => { aim = null; lifted = u.key; },
@@ -223,7 +232,7 @@ export const mount = viewOn((props, ctx, board) => {
     drop: () => { const to = aim && dropOf(m(), u.key, aim); if (to) emit("move", to); },
     end: () => { aim = null; lifted = ""; clear(); },
   });
-  /** @param {any} x @param {any} col @param {any} u @param {number} ui @param {any} t */
+  /** @param {Shown} x @param {Col} col @param {BoardUnit | null} u @param {number} ui @param {Card} t */
   function card(x, col, u, ui, t) {
     const title = html`<button class="obeya-bc-title" type="button" onClick=${press(() => emit("open-ticket", { n: t.n }))}><span class="obeya-id">${"#" + t.n}</span><span class="obeya-t">${t.title}</span></button>`;
     if (!u) return html`<li class="obeya-board-card obeya-done"><span class="obeya-bc-rank">✓</span><div class="obeya-bc-main">${title}<div class="obeya-bc-meta"><span class="obeya-bc-state">✓ Finished</span></div></div></li>`;
@@ -242,16 +251,16 @@ export const mount = viewOn((props, ctx, board) => {
   /**
    * A release picker. In an epic, the release is the epic's, chosen on its
    * head, where a press on it does not fold the epic.
-   * @param {any} x @param {any} col @param {any} u @param {string} cls @param {string} label @param {boolean} [head]
+   * @param {Shown} x @param {Col} col @param {BoardUnit} u @param {string} cls @param {string} label @param {boolean} [head]
    */
   const rel = (x, col, u, cls, label, head) => html`<select class=${cls} aria-label=${label}
     onClick=${(/** @type {Event} */ e) => { if (head) { e.stopPropagation(); e.preventDefault(); } }} onMouseDown=${(/** @type {Event} */ e) => { if (head) e.stopPropagation(); }}
-    onChange=${(/** @type {Event} */ e) => emit("move", { pin: u.pin, to: /** @type {HTMLSelectElement} */ (e.currentTarget).value, at: -1 })}>${(u.epic ? col.epicReleases : x.releases).map((/** @type {any} */ r) =>
+    onChange=${(/** @type {Event} */ e) => emit("move", { pin: u.pin, to: /** @type {HTMLSelectElement} */ (e.currentTarget).value, at: -1 })}>${(u.epic ? col.epicReleases : x.releases).map((r) =>
       html`<option value=${r.slot} selected=${r.slot === col.slot}>${r.label}</option>`)}</select>`;
   /**
    * An epic: its tickets framed together, moved as one. It folds to its head
    * (a native <details>); held by its head, the whole epic drags.
-   * @param {any} x @param {any} col @param {any} u @param {number} ui @param {unknown} cards
+   * @param {Shown} x @param {Col} col @param {BoardUnit} u @param {number} ui @param {unknown} cards
    */
   function epic(x, col, u, ui, cards) {
     const moves = !x.preview, key = String(u.epic);
@@ -264,29 +273,29 @@ export const mount = viewOn((props, ctx, board) => {
       // A toggle the board did not ask for is the person's.
       d.addEventListener("toggle", () => { if (String(d.open) !== d.dataset.obeyaWant) { EPIC_OPEN.set(key, d.open); d.dataset.obeyaWant = String(d.open); } });
     };
-    return html`<li class="obeya-board-group" ref=${(/** @type {HTMLElement} */ g) => { if (moves) holdToDrag(g, (k) => ownG(k, g), mover(u)); }}><details class="obeya-bg" data-obeya-epic=${key} ref=${fold}><summary class="obeya-bg-head">${epicId(u.epic)}<b>${u.title}</b><span>${"ships as one" + (u.pinned ? " · Pinned to the front" : "") + (u.fin ? " · " + u.fin + " of " + u.all + " finished" : "")}</span><span class="obeya-bg-count">${u.cards.length + (u.cards.length === 1 ? " ticket" : " tickets")}</span>${moves
+    return html`<li class="obeya-board-group" ref=${(/** @type {HTMLElement} */ g) => { if (moves) holdToDrag(g, (k) => ownG(k, g), mover(u)); }}><details class="obeya-bg" data-obeya-epic=${key} ref=${fold}><summary class="obeya-bg-head">${epicId(/** @type {number} */ (u.epic))}<b>${u.title}</b><span>${"ships as one" + (u.pinned ? " · Pinned to the front" : "") + (u.fin ? " · " + u.fin + " of " + u.all + " finished" : "")}</span><span class="obeya-bg-count">${u.cards.length + (u.cards.length === 1 ? " ticket" : " tickets")}</span>${moves
         ? rel(x, col, u, "obeya-bc-rel obeya-bg-rel", "Release of epic #" + u.epic, true) : null}</summary><ol class="obeya-bg-list">${cards}</ol></details></li>`;
   }
   /**
    * A release press on a column's head (D10): always there, off unless it can
    * be made, with why under it; once prepared, it opens Approve.
-   * @param {any} p
+   * @param {Press} p
    */
   const release = (p) => html`<div class="obeya-ms-release"><button class=${"obeya-btn obeya-rel-press" + (p.approve ? " obeya-primary" : "")} type="button" disabled=${!p.on}
     title=${p.why || null} aria-busy=${p.busy ? "true" : null} onClick=${press(() => (p.approve ? emit("approve", p.approve) : emit("prepare", { kind: p.kind, name: p.name, version: p.version })))}>${p.busy
       ? (p.approve ? "Releasing…" : "Preparing…") : p.label}</button>${p.why ? html`<p class="obeya-ms-release-why">${p.why}</p>` : null}${p.roll ? html`<p class="obeya-ms-roll">${p.roll}</p>` : null}</div>`;
-  /** @param {any} x @param {any} col @param {number} ci */
+  /** @param {Shown} x @param {Col} col @param {number} ci */
   function column(x, col, ci) {
-    const units = col.units.map((/** @type {any} */ u, /** @type {number} */ ui) => {
-      const cards = u.cards.map((/** @type {any} */ t) => card(x, col, u, ui, t));
+    const units = col.units.map((u, ui) => {
+      const cards = u.cards.map((t) => card(x, col, u, ui, t));
       return !u.epic ? cards : epic(x, col, u, ui, cards);
     });
     return html`<section class="obeya-board-col" aria-label=${col.title}><div class="obeya-ms-top"><h3>${col.title}</h3><span class="obeya-ms-when">${col.slot}</span><span class="obeya-ms-count">${col.open + " open"}</span></div>
-      <${Mini} segs=${col.segs} cls="obeya-big obeya-ms-bar" />${x.presses[col.slot] ? release(x.presses[col.slot]) : null}${col.slot === "current" ? html`<p class="obeya-board-why" role="status" hidden>${x.patchesOnly}</p>` : null}<ol class="obeya-board-list" data-obeya-slot=${col.slot}
+      <${Mini} segs=${col.segs} cls="obeya-big obeya-ms-bar" />${x.presses[col.slot] ? release(/** @type {Press} */ (x.presses[col.slot])) : null}${col.slot === "current" ? html`<p class="obeya-board-why" role="status" hidden>${x.patchesOnly}</p>` : null}<ol class="obeya-board-list" data-obeya-slot=${col.slot}
         onScroll=${(/** @type {Event} */ e) => { scrolled[ci] = /** @type {HTMLElement} */ (e.currentTarget).scrollTop; }}>${units}${col.units.length ? null : html`<li class="obeya-board-empty">Drop a ticket here</li>`}${col.done.length
-          ? [html`<li class="obeya-board-sep">${"Finished · " + col.done.length}</li>`, col.done.map((/** @type {any} */ t) => card(x, col, null, 0, t))] : null}</ol></section>`;
+          ? [html`<li class="obeya-board-sep">${"Finished · " + col.done.length}</li>`, col.done.map((t) => card(x, col, null, 0, t))] : null}</ol></section>`;
   }
-  /** @param {any} x */
+  /** @param {Board} x */
   const draw = (x) => {
     if (!x.open) return null;
     if (x.none) {
@@ -304,7 +313,7 @@ export const mount = viewOn((props, ctx, board) => {
       onClick=${pressing(() => emit("apply"))}>${x.applying ? "Applying…" : "Apply plan"}</button></div>`;
     const save = html`<span class=${"obeya-off obeya-save-state" + (x.save === "saving" ? " obeya-saving" : "")} id="obeya-board-save">${x.save === "saving" ? "Saving…" : x.save === "saved" ? "✓ All changes saved" : "Changes are saved as you make them."}</span>`;
     return [head("Milestones", x.lead, close, auto),
-      html`<div class="obeya-sheet-body obeya-board-body">${banner}<div class=${"obeya-board-cols" + (x.preview ? " obeya-previewing" : "")}>${x.cols.map((/** @type {any} */ col, /** @type {number} */ ci) => column(x, col, ci))}</div></div>`,
+      html`<div class="obeya-sheet-body obeya-board-body">${banner}<div class=${"obeya-board-cols" + (x.preview ? " obeya-previewing" : "")}>${x.cols.map((col, ci) => column(x, col, ci))}</div></div>`,
       foot(save, html`<button class="obeya-btn" type="button" onClick=${press(close)}>Done</button>`)];
   };
   // Asked again after a move or a change: the board says it is busy.

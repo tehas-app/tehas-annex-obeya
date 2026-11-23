@@ -378,13 +378,13 @@ lazy board 50332
 lazy columns 8828
 lazy commands 5058
 lazy debug 9196
-lazy dock 10319
+lazy dock 10307
 lazy edit 5141
 lazy kit/events 2913
 lazy draft 5813
 lazy list 15937
 lazy log 17970
-lazy mega 15525
+lazy mega 15513
 lazy preview 3639
 lazy prioritize 3086
 lazy session 3798
@@ -400,8 +400,8 @@ island composer 10537
 island dock 3256
 island list 10520
 island log 11608
-island mega 9695
+island mega 9683
 island search 5244
 island side 7612
 island ticket 17262
-island topbar 3635
+island topbar 3611
