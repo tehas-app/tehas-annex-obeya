@@ -377,12 +377,12 @@ otherwise.
 | The SQLite stores' tables | SQLite | `src/store.rs` | 7 in `src/memory.rs` (rusqlite, the memory index, a read of `chats`) through `Person::with`, which hands out the connection; tests write SQL the same way (`tests/it/store.rs`, `tests/it/memory.rs`, `tests/it/robust.rs`) | `store-sql` | O7 |
 | The memory store: the FTS5 index; vipune's command line and environment | vipune | `src/memory.rs` | the index is created in `store.rs` and its rows removed twice: `Stores::remove_chat` and `clear` (`store.rs:1029,1057`), then `Memory::remove` and `clear`; the program name is chosen at `src/main.rs:271` | `store-sql` | O7 |
 | The host bridge: `GET /bridge/<f>.json`, the fragment's fields, the note sentences | industry's workshop | `src/bridge.rs` (fields), `src/web.rs:457,555-586` (route, key) | the note sentences again at `src/decide.rs:715-716`; `rfc3339` lives in bridge.rs and is used by debug.rs and fixture.rs | `bridge-fragment` | O6 |
-| The page API's routes | Obeya's pages | `src/web/api.rs:91-380`; `assets/obeya-data.render.js` on the page | 29 in JS: obeya-acts.render.js 18, obeya-page.js 6, obeya-debug.js 2, obeya-session.js 1, obeya-signin.js 1, obeya-tour.js 1 | `page-api-routes` | O8 |
-| The page's addresses `/f/<f>/`, `/c/<cid>`, `/t/<n>` | Obeya's pages | `src/web.rs:437-455`; `assets/obeya-route.js` for `/c/` and `/t/`, which takes the `/f/<f>` base as a parameter | `/f/{f}/` also at `src/main.rs:363`, `src/bridge.rs:75`; in JS 4: obeya-markdown.js 2, obeya-log.model.js 1, and obeya-page.js 1 (`assets/obeya-page.js:44` builds the `/f/` base) | `page-addresses` | O8 |
-| The live stream `/api/f/<f>/live`, NDJSON, its event kinds | Obeya's pages | none; `src/live.rs` carries `Value` | 24 writes: web/api.rs 10 (one a search hit of the same form), web/chat.rs 8, web.rs 6; the check counts 25, as `src/fixture.rs:1225` writes a ticket state's kind of the same form; read by kind in `assets/obeya-page.js`, `obeya-page.state.js`; `refill` has no reader | `live-event-kinds` | O3 |
-| The shell's `data-obeya-*` attributes | Obeya's pages | `src/assets.rs:101`, `assets/obeya.html` | `FALLBACK_SHELL` (`src/assets.rs:90-106`); the factory read twice (`obeya-data.render.js:19`, `obeya-page.js:44`) | none | O8 |
+| The page API's routes, and what its statuses mean | Obeya's pages | `src/web/api.rs:91-380`; `assets/obeya-data.render.js` on the page; proposed for O8: `assets/obeya-routes.js` (`ask`, `PATH`), the statuses read in `MEANS` in `assets/obeya-answers.js` | 29 in JS: obeya-acts.render.js 18, obeya-page.js 6, obeya-debug.js 2, obeya-session.js 1, obeya-signin.js 1, obeya-tour.js 1; raw status compares 34 outside the data module (O8.1): obeya-acts.render.js 24, obeya-page.js 6, obeya-debug.js 2, obeya-session.js 1, obeya-signin.js 1; the kit's I/O only in the data module | `page-api-routes`, `page-statuses`, `page-requests` | O8 (O8.3 to O8.5b) |
+| The page's addresses `/f/<f>/`, `/c/<cid>`, `/t/<n>` | Obeya's pages | `src/web.rs:437-455`; `assets/obeya-route.js` for `/c/` and `/t/`, which takes the `/f/<f>` base as a parameter | `/f/{f}/` also at `src/main.rs:363`, `src/bridge.rs:75`; in JS 4: obeya-markdown.js 2, obeya-log.model.js 1, and obeya-page.js 1 (`assets/obeya-page.js:44` builds the `/f/` base) | `page-addresses` | O8 (O8.10) |
+| The live stream `/api/f/<f>/live`, NDJSON, its event kinds | Obeya's pages | none; `src/live.rs` carries `Value`; proposed for O8: `src/live.rs` (`News` and its names) on the server, `assets/obeya-events.js` (`LIVE`) on the page, held equal by a test, on the kit's names (tehas#2878) | 24 writes: web/api.rs 10 (one a search hit of the same form), web/chat.rs 8, web.rs 6; the check counts 25, as `src/fixture.rs:1225` writes a ticket state's kind of the same form; read by kind in `assets/obeya-page.js` 7 and `obeya-page.state.js` 5 (O8.1); `refill` has no reader | `live-event-kinds`, `live-kinds-pages` | O8 (O8.6 to O8.9) |
+| The shell's `data-obeya-*` attributes | Obeya's pages | `src/assets.rs:101`, `assets/obeya.html`; on the page, proposed for O8: `shell(d)` in `assets/obeya-routes.js`, read once | `FALLBACK_SHELL` (`src/assets.rs:90-106`); the factory read twice (`obeya-data.render.js:19`, `obeya-page.js:44`) | `pages-json-parse` (the CSS map) | O8 (O8.12) |
 | The kit (`vendor/tehas` at tehas's `refactor/coding-standard-v2` 6625b5f2, unsigned; `host/fun/kit`, linked as `assets/kit`) | tehas | `vendor/tehas/MANIFEST`, written by `scripts/tehas.py` | hand copies of its types in `assets/test/types/kit/`, drifted (`stream.d.ts:21`, `island.d.ts:6-7`); its file list again in `build.rs:263-274`, `src/assets.rs:295-305`, `scripts/tehas.py:60-67` | none | O8 (the kit of tehas-factory) |
-| Browser storage keys, `BroadcastChannel obeya-presses:<f>` | browser | none | `localStorage` 6 lines in obeya-columns.js, obeya-composer.render.js, obeya-page.js; `obeya-log-hidden` in two | none | O8 |
+| Browser storage keys, `BroadcastChannel obeya-presses:<f>`, page events | browser | none; proposed for O8: the storage keys in `assets/obeya-page.state.js`, the channel and the page's event names in `assets/obeya-events.js` (`windows`, `islandEvent`); islands speak through the kit's `emit` | `localStorage` 6 lines in obeya-columns.js, obeya-composer.render.js, obeya-page.js; `obeya-log-hidden` in two; the channel, the island key and the forged document events 6 (O8.1): obeya-acts.render.js 2, obeya-parts.render.js 2, obeya-page.js 1, obeya-prioritize.js 1 | `page-events` | O8 (O8.6, O8.14) |
 | `GET /health`, `POST /fixture/reset` | the unit, the oracle | `src/web.rs:436,458-500` | the fixture's world constants in `src/main.rs:335-345` | none | O7 |
 | Release assets, tehas's release downloads | industry, tehas | `scripts/pack-release.sh`, `scripts/tehas.py` | none | none | none |
 
@@ -424,13 +424,13 @@ otherwise.
 | The host bridge out (`bridge::fragment`, `src/bridge.rs:60`) | `fragment`, `notes_fresh`, `note_of` | `src/web.rs:555-586` | pure; `fragment.json` sample | yes | returns `Value`; bridge.rs 1 signature | O6 |
 | The fixture's control (`World`, `src/fixture.rs:1317`, via `App::fixture()`) | `reset`, `set_state`, `choice_time`, and more | called from web.rs, web/api.rs, web/chat.rs:1014, main.rs | it is the fake | no; the shell depends on it (R7, R8) | `World::filed() -> Vec<Value>` | O2, O7 |
 | The page files (`src/assets.rs`) | `find`, `href`, `shell`, `live` | `build.rs`; the filesystem in live mode | none | yes | none | none |
-| The page's client (`call`, `assets/obeya-data.render.js:83`, handed on as `P.call`) | `call(method, path, body) -> {status, body}` | the kit's `press` | `assets/test/data.test.mjs` fakes `fetch` by path | no | `body: any`; callers compare raw statuses | O8 |
+| The page's client (`call`, `assets/obeya-data.render.js:83`, handed on as `P.call`) | `call(method, path, body) -> {status, body}` | the kit's `press` | `assets/test/data.test.mjs` fakes `fetch` by path | no | `body: any`; callers compare raw statuses (`page-statuses`); proposed for O8: named asks in `assets/obeya-routes.js` that answer `{ok, body}` or a named `why` | O8 (O8.3 to O8.5b) |
 | The page's feeds (`person`, `tickets`, `releases`, `view(n)`) | kit feeds with the accept maps of `obeya-answers.js` | the kit's `feed` | `data.test.mjs`, `answers.test.mjs` | yes | `data: any`; releases and view are industry's JSON | O4, O8 |
-| The page's live stream (`live`, `obeya-data.render.js:115`) | `live(on, out)` | the kit's `stream` | `data.test.mjs`, `events.test.mjs` | yes | `e.data: any` | O3, O8 |
+| The page's live stream (`live`, `obeya-data.render.js:115`) | `live(on, out)` | the kit's `stream` | `data.test.mjs`, `events.test.mjs` | yes | `e.data: any`; the readers compare its kinds (`live-kinds-pages`); proposed for O8: `live(out)` the one bridge from the stream to page events, over SSE | O8 (O8.6, O8.8, O8.9) |
 | The sign-in hand-off (`signIn`, `assets/obeya-signin.js:60`) | `signIn(w, landing, trade)` | `window.open`, `postMessage` | the oracle's `signin-built.js` | yes | `card(P: any)` | none |
-| The page context `P` (`assets/obeya-page.js:391-394`) and island events (`emit`) | every helper of the page, typed `any`; `emit(verb, detail)` | the controller; the kit's `island` | `events.test.mjs` for the events | yes | `any` throughout | O8 |
-| The kit (`assets/kit`) | `feed`, `press`, `stream`, `shared`, `island`, `view` | tehas | `resetPage` | tehas's terms | `data: any` | O8 |
-| Browser storage, other windows, the clipboard, the preview | `localStorage`, `BroadcastChannel`, `copy`, `openPreview` | the browser | none | storage and channel are used directly | none | O8 |
+| The page context `P` (`assets/obeya-page.js:391-394`) and island events (`emit`) | every helper of the page, typed `any`; `emit(verb, detail)` | the controller; the kit's `island` | `events.test.mjs` for the events | yes | `any` throughout; proposed for O8: a `Page` typedef, and the island key and events in `assets/obeya-events.js` (`page-events`) | O8 (O8.6, O8.13) |
+| The kit (`assets/kit`) | `feed`, `press`, `stream`, `shared`, `island`, `view` | tehas | `resetPage` | tehas's terms | `data: any` | O8 (O8.15) |
+| Browser storage, other windows, the clipboard, the preview | `localStorage`, `BroadcastChannel`, `copy`, `openPreview` | the browser | none | storage and channel are used directly; proposed for O8: the keys named once in `assets/obeya-page.state.js`, the channel in `assets/obeya-events.js` | none | O8 (O8.6, O8.14) |
 
 The model port's written floor, with its reason:
 
@@ -441,6 +441,15 @@ The model port's written floor, with its reason:
 The helper tools' results are still `Value` (`tools::run` and the tool
 functions), a later port's. `Args` keeps the model's arguments in a
 private map, counted by neither check.
+
+The page's models' written floor, with its reason (`page-models-pure`,
+O8.1). The models and their pure helpers otherwise read no DOM, network,
+clock, storage, timer or randomness, and import no outer module
+(`page-models-inward`, 0):
+
+| Ambient read | Where | Why | Goes |
+| --- | --- | --- | --- |
+| `getTimezoneOffset`, `toLocaleDateString`, `getHours` | `assets/obeya-chat.model.js:15,17,111` | the browser's zone and locale, so a day and an hour are the person's own | stays |
 
 ### Found on the way
 
