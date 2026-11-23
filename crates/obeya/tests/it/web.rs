@@ -1,4 +1,5 @@
 use hyper::Method;
+use obeya::asks::{ApplyAsk, AsCame, MoveAsk, Place, Slot};
 use obeya::industry::{Down, Refusal, Why};
 use serde_json::{Value, json};
 
@@ -416,11 +417,9 @@ async fn a_factory_that_plans_no_releases_is_told_so_not_that_it_is_down() {
     assert_eq!(r.status, 404);
     assert_eq!(r.body, json!({"error": "There is no Obeya here."}));
     // A press on the releases that industry does not find is still not here.
-    w.industry.set_path(
-        Method::POST,
-        "/obeya/f/acme/releases/plan",
-        404,
-        json!({"error": "This factory plans no releases."}),
+    w.industry.fail(
+        Ask::Plan,
+        Refusal::new(Why::Missing, Some("This factory plans no releases.")),
     );
     let r = w
         .call(
@@ -651,8 +650,13 @@ async fn a_frozen_ticket_is_not_held_and_its_comments_wait() {
     )
     .await;
     assert_eq!(
-        w.industry.calls_path("/obeya/f/acme/releases/move")[0].body,
-        Some(json!({"pin": {"issue": 440}, "to": "next", "at": 0}))
+        w.industry.calls(&Ask::Move)[0].sent,
+        Sent::Move(MoveAsk {
+            pin: AsCame::of(&json!({"issue": 440})),
+            to: Place::Slot(Slot::Next),
+            at: Some(0),
+            basis: None,
+        })
     );
     w.model.says("It is being built.");
     let r = w
@@ -1247,11 +1251,12 @@ async fn releases_pass_through_with_industrys_reasons() {
         (r.status, r.body["error"].as_str().unwrap()),
         (200, "The releases are not made yet.")
     );
-    w.industry.set_path(
-        Method::POST,
-        "/obeya/f/acme/releases/apply",
-        409,
-        json!({"error": "The releases changed since the plan. Propose it again."}),
+    w.industry.fail(
+        Ask::Apply,
+        Refusal::new(
+            Why::Conflict,
+            Some("The releases changed since the plan. Propose it again."),
+        ),
     );
     let r = w
         .call(
@@ -1264,8 +1269,10 @@ async fn releases_pass_through_with_industrys_reasons() {
     assert_eq!(r.status, 409);
     assert_eq!(r.body["stale"], true);
     assert_eq!(
-        w.industry.calls_path("/obeya/f/acme/releases/apply")[0].body,
-        Some(json!({"basis": "x"}))
+        w.industry.calls(&Ask::Apply)[0].sent,
+        Sent::Apply(ApplyAsk {
+            basis: AsCame::of(&json!("x"))
+        })
     );
 }
 

@@ -8,11 +8,12 @@ use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
 use hyper::Method;
-use obeya::industry::Down;
+use obeya::asks::{AsCame, MoveAsk, Place, ReleaseKind, Slot};
+use obeya::industry::{Down, Refusal, Why};
 use obeya::store::{Chat, Draft, LineData, PERSON_VERSION, SHARED_VERSION, Speaker, Stores};
 use serde_json::{Value, json};
 
-use crate::common::{self, Ask, NOW, TestDir, URL, World, site};
+use crate::common::{self, Ask, NOW, Sent, TestDir, URL, World, site};
 
 const F: &str = "/api/f/acme";
 const NOT_FROM_PAGE: &str = "This press must come from the page itself.";
@@ -427,16 +428,8 @@ async fn industry_out_of_reach_keeps_chats_and_refuses_presses() {
     for ask in [Ask::Access, Ask::Tickets, Ask::Releases, Ask::Ticket(431)] {
         w.industry.fail(ask, Down::Unreachable);
     }
-    w.industry.fail_path(
-        Method::POST,
-        "/obeya/f/acme/ticket/431/act",
-        Down::Unreachable,
-    );
-    w.industry.fail_path(
-        Method::POST,
-        "/obeya/f/acme/releases/apply",
-        Down::Unreachable,
-    );
+    w.industry.fail(Ask::Press(431), Down::Unreachable);
+    w.industry.fail(Ask::Apply, Down::Unreachable);
 
     // The page and the person's chats: readable.
     assert_eq!(
@@ -913,10 +906,8 @@ async fn one_upstream_stream_per_factory_and_person_however_many_windows() {
 async fn a_drag_names_the_board_it_was_made_on_and_is_not_replayed() {
     let w = World::new();
     let c = w.sign_in("alice").await;
-    w.industry.set_path(
-        Method::POST,
-        "/obeya/f/acme/releases/move",
-        200,
+    w.industry.set(
+        Ask::Move,
         json!({"ok": true, "said": "#431 is in the next release."}),
     );
     let r = w
@@ -930,18 +921,24 @@ async fn a_drag_names_the_board_it_was_made_on_and_is_not_replayed() {
         )
         .await;
     assert_eq!(r.status, 200, "{}", r.text);
-    let seen = w.industry.calls_path("/obeya/f/acme/releases/move");
+    let seen = w.industry.calls(&Ask::Move);
     assert_eq!(
-        seen.last().unwrap().body,
-        Some(json!({"pin": {"issue": 431}, "to": "next", "at": 1, "basis": "0123456789abcdef"}))
+        seen.last().unwrap().sent,
+        Sent::Move(MoveAsk {
+            pin: AsCame::of(&json!({"issue": 431})),
+            to: Place::Slot(Slot::Next),
+            at: Some(1),
+            basis: Some("0123456789abcdef".to_owned()),
+        })
     );
     // Someone else moved first: industry refuses, and the page is told
     // plainly and that the board is stale.
-    w.industry.set_path(
-        Method::POST,
-        "/obeya/f/acme/releases/move",
-        409,
-        json!({"error": "The releases changed since you last looked. Look at them again, and move it once more."}),
+    w.industry.fail(
+        Ask::Move,
+        Refusal::new(
+            Why::Conflict,
+            Some("The releases changed since you last looked. Look at them again, and move it once more."),
+        ),
     );
     let r = w
         .call(
@@ -1113,12 +1110,12 @@ async fn a_release_roll_reads_whole_or_is_left_out_never_on() {
 async fn an_automatic_bump_that_gained_a_ticket_is_refused_in_industrys_words() {
     let w = World::new();
     let c = w.sign_in("alice").await;
-    let path = "/obeya/f/acme/releases/release";
-    w.industry.set_path(
-        Method::POST,
-        path,
-        409,
-        json!({"error": "0.11 gained a ticket since the bump was prepared. The bump is closed."}),
+    w.industry.fail(
+        Ask::Release,
+        Refusal::new(
+            Why::Conflict,
+            Some("0.11 gained a ticket since the bump was prepared. The bump is closed."),
+        ),
     );
     let r = w
         .call(
@@ -1139,12 +1136,9 @@ async fn an_automatic_bump_that_gained_a_ticket_is_refused_in_industrys_words() 
 async fn a_release_press_goes_to_industry_as_the_person_and_names_only_its_kind() {
     let w = World::new();
     let c = w.sign_in("alice").await;
-    for step in ["prepare", "release"] {
-        let path = format!("/obeya/f/acme/releases/{step}");
-        w.industry.set_path(
-            Method::POST,
-            &path,
-            200,
+    for (step, ask) in [("prepare", Ask::Prepare), ("release", Ask::Release)] {
+        w.industry.set(
+            ask.clone(),
             json!({"ok": true, "said": "The release of 0.10.1 is prepared.", "version": "0.10.1",
                    "pull": {"number": 77, "url": "https://example.com/acme/acme-web/pull/77"}}),
         );
@@ -1158,8 +1152,8 @@ async fn a_release_press_goes_to_industry_as_the_person_and_names_only_its_kind(
             .await;
         assert_eq!(r.status, 200, "{}", r.text);
         assert_eq!(r.body["version"], "0.10.1");
-        let seen = w.industry.calls_path(&path);
-        assert_eq!(seen.last().unwrap().body, Some(json!({"kind": "patch"})));
+        let seen = w.industry.calls(&ask);
+        assert_eq!(seen.last().unwrap().sent, Sent::Kind(ReleaseKind::Patch));
         // A kind industry does not make is refused here.
         let r = w
             .call(
@@ -1170,13 +1164,11 @@ async fn a_release_press_goes_to_industry_as_the_person_and_names_only_its_kind(
             )
             .await;
         assert_eq!(r.status, 400);
-        assert_eq!(w.industry.calls_path(&path).len(), 1);
+        assert_eq!(w.industry.calls(&ask).len(), 1);
         // Industry's refusal, in its words.
-        w.industry.set_path(
-            Method::POST,
-            &path,
-            409,
-            json!({"error": "Prepare the release first."}),
+        w.industry.fail(
+            ask.clone(),
+            Refusal::new(Why::Conflict, Some("Prepare the release first.")),
         );
         let r = w
             .call(
@@ -1191,8 +1183,7 @@ async fn a_release_press_goes_to_industry_as_the_person_and_names_only_its_kind(
             (409, Some("Prepare the release first."))
         );
         // An answer not of the route's shape is unreadable.
-        w.industry
-            .set_path(Method::POST, &path, 200, json!({"ok": true}));
+        w.industry.set(ask, json!({"ok": true}));
         let r = w
             .call(
                 Method::POST,

@@ -11,8 +11,12 @@ use http_body_util::{BodyExt as _, Full};
 use hyper::{Method, Request};
 use obeya::Fut;
 use obeya::answers::{
-    Access, Board, Console, Flow, HintKind, Me, ReportCan, SignedOut, Skills, Taken, Ticket,
-    Tickets,
+    Access, Answered, Applied, Board, Changed, Closed, Comment, Console, Filed, Flow, HintKind, Me,
+    Placed, Planned, ReleasePressed, ReportCan, Reported, SignedOut, Skills, Taken, TextAdded,
+    Ticket, Tickets, View,
+};
+use obeya::asks::{
+    ApplyAsk, ChangeAsk, Close, CommentAsk, FileAsk, MoveAsk, Press, ReleaseKind, ReportAsk,
 };
 use obeya::config::Limits;
 use obeya::industry::{Answer as Reply, Down, Fail, Hint, Industry, On, read};
@@ -54,8 +58,7 @@ impl Drop for TestDir {
     }
 }
 
-/// One ask, as the tests name it. The releases and the writes are still
-/// set by path (step O2.3).
+/// One ask, as the tests name it.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum Ask {
     Take,
@@ -69,6 +72,18 @@ pub enum Ask {
     Flow(u64),
     MayReport,
     Skills,
+    Plan,
+    Apply,
+    Move,
+    Prepare,
+    Release,
+    Press(u64),
+    Close(u64),
+    AddPoint(u64),
+    Change(u64),
+    Comment(u64),
+    File,
+    Report,
 }
 
 impl Ask {
@@ -85,6 +100,16 @@ pub enum Sent {
     Nothing,
     Code { code: String, verifier: String },
     Offset(Option<u64>),
+    Apply(ApplyAsk),
+    Move(MoveAsk),
+    Kind(ReleaseKind),
+    Press(Press),
+    Close(Close),
+    Point(String),
+    Change(ChangeAsk),
+    Comment(CommentAsk),
+    File(FileAsk),
+    Report(ReportAsk),
 }
 
 /// One ask industry heard.
@@ -254,14 +279,6 @@ impl FakeIndustry {
             (method.to_string(), path.to_owned()),
             Ok(Reply { status, body }),
         );
-    }
-
-    pub fn fail_path(&self, method: Method, path: &str, d: Down) {
-        self.paths
-            .answers
-            .lock()
-            .unwrap()
-            .insert((method.to_string(), path.to_owned()), Err(d));
     }
 
     /// The calls by path, for an ask not typed yet.
@@ -436,6 +453,150 @@ impl Industry for FakeIndustry {
                 Some(Given::NoSkills) => Ok(None),
                 Some(g) => g.read(read::skills),
                 None => self.paths.skills(on).await,
+            }
+        })
+    }
+
+    fn plan<'a>(&'a self, on: On<'a>) -> Fut<'a, Result<Answered<Planned>, Fail>> {
+        Box::pin(async move {
+            match self.hear_on(Ask::Plan, on, Sent::Nothing) {
+                Some(g) => g.read(read::plan),
+                None => self.paths.plan(on).await,
+            }
+        })
+    }
+
+    fn apply<'a>(
+        &'a self,
+        on: On<'a>,
+        ask: &'a ApplyAsk,
+    ) -> Fut<'a, Result<Answered<Applied>, Fail>> {
+        Box::pin(async move {
+            match self.hear_on(Ask::Apply, on, Sent::Apply(ask.clone())) {
+                Some(g) => g.read(read::apply),
+                None => self.paths.apply(on, ask).await,
+            }
+        })
+    }
+
+    fn move_unit<'a>(
+        &'a self,
+        on: On<'a>,
+        ask: &'a MoveAsk,
+    ) -> Fut<'a, Result<Answered<Placed>, Fail>> {
+        Box::pin(async move {
+            match self.hear_on(Ask::Move, on, Sent::Move(ask.clone())) {
+                Some(g) => g.read(read::move_unit),
+                None => self.paths.move_unit(on, ask).await,
+            }
+        })
+    }
+
+    fn prepare<'a>(
+        &'a self,
+        on: On<'a>,
+        kind: ReleaseKind,
+    ) -> Fut<'a, Result<Answered<ReleasePressed>, Fail>> {
+        Box::pin(async move {
+            match self.hear_on(Ask::Prepare, on, Sent::Kind(kind)) {
+                Some(g) => g.read(read::release_pressed),
+                None => self.paths.prepare(on, kind).await,
+            }
+        })
+    }
+
+    fn release<'a>(
+        &'a self,
+        on: On<'a>,
+        kind: ReleaseKind,
+    ) -> Fut<'a, Result<Answered<ReleasePressed>, Fail>> {
+        Box::pin(async move {
+            match self.hear_on(Ask::Release, on, Sent::Kind(kind)) {
+                Some(g) => g.read(read::release_pressed),
+                None => self.paths.release(on, kind).await,
+            }
+        })
+    }
+
+    fn press<'a>(
+        &'a self,
+        on: On<'a>,
+        n: u64,
+        press: &'a Press,
+    ) -> Fut<'a, Result<Answered<View>, Fail>> {
+        Box::pin(async move {
+            match self.hear_on(Ask::Press(n), on, Sent::Press(press.clone())) {
+                Some(g) => g.read(read::press),
+                None => self.paths.press(on, n, press).await,
+            }
+        })
+    }
+
+    fn close<'a>(&'a self, on: On<'a>, n: u64, close: &'a Close) -> Fut<'a, Result<Closed, Fail>> {
+        Box::pin(async move {
+            match self.hear_on(Ask::Close(n), on, Sent::Close(close.clone())) {
+                Some(g) => g.read(read::close),
+                None => self.paths.close(on, n, close).await,
+            }
+        })
+    }
+
+    fn add_point<'a>(
+        &'a self,
+        on: On<'a>,
+        n: u64,
+        point: &'a str,
+    ) -> Fut<'a, Result<TextAdded, Fail>> {
+        Box::pin(async move {
+            match self.hear_on(Ask::AddPoint(n), on, Sent::Point(point.to_owned())) {
+                Some(g) => g.read(read::add_point),
+                None => self.paths.add_point(on, n, point).await,
+            }
+        })
+    }
+
+    fn change<'a>(
+        &'a self,
+        on: On<'a>,
+        n: u64,
+        ask: &'a ChangeAsk,
+    ) -> Fut<'a, Result<Changed, Fail>> {
+        Box::pin(async move {
+            match self.hear_on(Ask::Change(n), on, Sent::Change(ask.clone())) {
+                Some(g) => g.read(read::change),
+                None => self.paths.change(on, n, ask).await,
+            }
+        })
+    }
+
+    fn comment<'a>(
+        &'a self,
+        on: On<'a>,
+        n: u64,
+        ask: &'a CommentAsk,
+    ) -> Fut<'a, Result<Comment, Fail>> {
+        Box::pin(async move {
+            match self.hear_on(Ask::Comment(n), on, Sent::Comment(ask.clone())) {
+                Some(g) => g.read(read::comment),
+                None => self.paths.comment(on, n, ask).await,
+            }
+        })
+    }
+
+    fn file<'a>(&'a self, on: On<'a>, ask: &'a FileAsk) -> Fut<'a, Result<Filed, Fail>> {
+        Box::pin(async move {
+            match self.hear_on(Ask::File, on, Sent::File(ask.clone())) {
+                Some(g) => g.read(read::file),
+                None => self.paths.file(on, ask).await,
+            }
+        })
+    }
+
+    fn report<'a>(&'a self, on: On<'a>, ask: &'a ReportAsk) -> Fut<'a, Result<Reported, Fail>> {
+        Box::pin(async move {
+            match self.hear_on(Ask::Report, on, Sent::Report(ask.clone())) {
+                Some(g) => g.read(read::report),
+                None => self.paths.report(on, ask).await,
             }
         })
     }
