@@ -10,7 +10,7 @@
 import { button, el, face, use } from "./obeya-kit.js";
 import { again, each, follow, land, live, peek, person, releases, tickets, view, when } from "./obeya-data.render.js";
 import { ask, onSignIn } from "./obeya-routes.js";
-import { CHAT_ID, at, href, order } from "./obeya-route.js";
+import { CHAT_ID, at, baseOf, href, order } from "./obeya-route.js";
 import { chatTitle, repoName } from "./obeya-text.js";
 import { usePage } from "./obeya-page.state.js";
 import { LIVE, islandEvent } from "./obeya-events.js";
@@ -43,7 +43,7 @@ const cols = () => import("./obeya-columns.js");
  */
 function start({ window: w, document: d }) {
   use(d);
-  const body = d.body, f = body.dataset.obeyaFactory || "", base = "/f/" + f, landing = body.dataset.obeyaLanding || "";
+  const body = d.body, f = body.dataset.obeyaFactory || "", base = baseOf(f), landing = body.dataset.obeyaLanding || "";
   // The page store holds the person's state. The controller lands each
   // write at once, so what it reads next is what it wrote; inside a
   // press's action the writes are held until the action ends.
