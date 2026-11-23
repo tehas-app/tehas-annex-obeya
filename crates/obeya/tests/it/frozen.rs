@@ -2,12 +2,14 @@
 //! ticket does, shown first and made by the person's press.
 
 use hyper::Method;
+use obeya::asks::ChangeAsk;
 use obeya::decide;
+use obeya::industry::{Refusal, Why};
 use serde_json::{Value, json};
 
 use obeya::model::Message;
 
-use crate::common::{Ask, NOW, World, calls};
+use crate::common::{Ask, NOW, Sent, World, calls};
 
 const F: &str = "/api/f/acme";
 const TEXT: &str = "## What\n\nFaster first load.\n\n## Done when\n\nIt is fast.";
@@ -115,12 +117,8 @@ async fn proposed(w: &World, c: &str) -> (String, Value) {
 #[tokio::test]
 async fn a_change_to_what_a_ticket_does_is_shown_first_and_made_by_the_press() {
     let (w, c) = signed_in().await;
-    w.industry.set_path(
-        Method::POST,
-        "/obeya/f/acme/ticket/457/change",
-        200,
-        json!({"number": 457, "changed": true}),
-    );
+    w.industry
+        .set(Ask::Change(457), json!({"number": 457, "changed": true}));
     let (cid, got) = proposed(&w, &c).await;
     let line = &got["lines"][0];
     assert_eq!(line["edit"]["state"], "open");
@@ -141,11 +139,7 @@ async fn a_change_to_what_a_ticket_does_is_shown_first_and_made_by_the_press() {
         .collect();
     assert_eq!(labels, ["Change the ticket", "Not now"]);
     // Nothing is written before the press.
-    assert!(
-        w.industry
-            .calls_path("/obeya/f/acme/ticket/457/change")
-            .is_empty()
-    );
+    assert!(w.industry.calls(&Ask::Change(457)).is_empty());
     // The words sent are the line's as kept, never the page's.
     let r = choose(
         &w,
@@ -156,9 +150,15 @@ async fn a_change_to_what_a_ticket_does_is_shown_first_and_made_by_the_press() {
     )
     .await;
     assert_eq!(r.status, 202, "{}", r.text);
-    let sent = w.industry.calls_path("/obeya/f/acme/ticket/457/change");
+    let sent = w.industry.calls(&Ask::Change(457));
     assert_eq!(sent.len(), 1);
-    assert_eq!(sent[0].body, Some(json!({"title": TITLE, "body": CHANGED})));
+    assert_eq!(
+        sent[0].sent,
+        Sent::Change(ChangeAsk {
+            title: TITLE.to_owned(),
+            body: CHANGED.to_owned()
+        })
+    );
     assert_eq!(sent[0].session.as_deref(), Some("frame-alice"));
     let got = chat(&w, &c, &cid).await;
     let lines = got["lines"].as_array().unwrap();
@@ -173,12 +173,7 @@ async fn a_change_to_what_a_ticket_does_is_shown_first_and_made_by_the_press() {
     // Pressed once, it cannot be pressed again.
     let r = choose(&w, &c, &cid, &lines[0]["seq"], json!({})).await;
     assert_eq!(r.status, 409, "{}", r.text);
-    assert_eq!(
-        w.industry
-            .calls_path("/obeya/f/acme/ticket/457/change")
-            .len(),
-        1
-    );
+    assert_eq!(w.industry.calls(&Ask::Change(457)).len(), 1);
 }
 
 #[tokio::test]
@@ -192,11 +187,7 @@ async fn a_change_on_text_that_changed_since_is_refused() {
     let r = choose(&w, &c, &cid, &got["lines"][0]["seq"], json!({})).await;
     assert_eq!(r.status, 409, "{}", r.text);
     assert_eq!(r.body["error"], decide::text_stale(457));
-    assert!(
-        w.industry
-            .calls_path("/obeya/f/acme/ticket/457/change")
-            .is_empty()
-    );
+    assert!(w.industry.calls(&Ask::Change(457)).is_empty());
     let got = chat(&w, &c, &cid).await;
     assert_eq!(got["lines"][0]["edit"]["state"], "stale");
 }
@@ -204,21 +195,20 @@ async fn a_change_on_text_that_changed_since_is_refused() {
 #[tokio::test]
 async fn industrys_refusal_of_a_change_is_said_plainly() {
     let (w, c) = signed_in().await;
-    w.industry.set_path(
-        Method::POST,
-        "/obeya/f/acme/ticket/457/change",
-        403,
-        json!({"error": "only the author or a triager may change this issue on GitHub"}),
+    w.industry.fail(
+        Ask::Change(457),
+        Refusal::new(
+            Why::Forbidden,
+            Some("only the author or a triager may change this issue on GitHub"),
+        ),
     );
     let (cid, got) = proposed(&w, &c).await;
     let r = choose(&w, &c, &cid, &got["lines"][0]["seq"], json!({})).await;
     assert_eq!(r.status, 403, "{}", r.text);
     assert_eq!(r.body["error"], decide::not_yours(457));
-    w.industry.set_path(
-        Method::POST,
-        "/obeya/f/acme/ticket/457/change",
-        409,
-        json!({"error": "the issue is closed on GitHub"}),
+    w.industry.fail(
+        Ask::Change(457),
+        Refusal::new(Why::Conflict, Some("the issue is closed on GitHub")),
     );
     let got = chat(&w, &c, &cid).await;
     let r = choose(&w, &c, &cid, &got["lines"][0]["seq"], json!({})).await;
@@ -246,11 +236,7 @@ async fn a_later_proposal_replaces_the_open_one() {
     assert_eq!(lines.last().unwrap()["edit"]["state"], "open");
     let r = choose(&w, &c, &cid, &first, json!({})).await;
     assert_eq!(r.status, 409, "{}", r.text);
-    assert!(
-        w.industry
-            .calls_path("/obeya/f/acme/ticket/457/change")
-            .is_empty()
-    );
+    assert!(w.industry.calls(&Ask::Change(457)).is_empty());
 }
 
 #[tokio::test]

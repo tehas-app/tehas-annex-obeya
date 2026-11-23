@@ -1,8 +1,9 @@
 use hyper::Method;
+use obeya::asks::{AsCame, MoveAsk, Place};
 use obeya::model::{Answer, Message};
 use serde_json::json;
 
-use crate::common::{World, calls, results, says};
+use crate::common::{Ask, Sent, World, calls, results, says};
 
 const F: &str = "/api/f/acme";
 
@@ -318,10 +319,8 @@ async fn a_move_the_helper_proposes_goes_to_the_end_of_the_release() {
     let c = w.sign_in("alice").await;
     w.call(Method::GET, &format!("{F}/tickets"), None, Some(&c))
         .await;
-    w.industry.set_path(
-        Method::POST,
-        "/obeya/f/acme/releases/move",
-        200,
+    w.industry.set(
+        Ask::Move,
         json!({"ok": true, "said": "#457 is in the next release."}),
     );
     w.model.push(calls(
@@ -353,10 +352,16 @@ async fn a_move_the_helper_proposes_goes_to_the_end_of_the_release() {
         )
         .await;
     assert_eq!(r.status, 202, "{}", r.text);
-    let sent = w.industry.calls_path("/obeya/f/acme/releases/move");
+    let sent = w.industry.calls(&Ask::Move);
     assert_eq!(
-        sent.last().unwrap().body,
-        Some(json!({"pin": {"issue": 457}, "to": "next"}))
+        sent.last().unwrap().sent,
+        Sent::Move(MoveAsk {
+            pin: AsCame::of(&json!({"issue": 457})),
+            // The stored offer's word, as it came (owner's call 5).
+            to: Place::AsCame(AsCame::of(&json!("next"))),
+            at: None,
+            basis: None,
+        })
     );
 }
 
