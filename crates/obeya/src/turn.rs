@@ -626,7 +626,7 @@ fn write(
             .ok()
             .and_then(|p| p.chat(factory, cid).ok().flatten())
             .is_some_and(|c| c.title.as_deref().is_none_or(|t| t == "New ticket"));
-        untitled.then(|| decide::title_from(&d.title))
+        untitled.then(|| decide::naming::title_from(&d.title))
     });
     if let Some(d) = &left.drafted {
         let card = LineData {
