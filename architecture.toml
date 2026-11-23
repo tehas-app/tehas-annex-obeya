@@ -323,8 +323,8 @@ pattern = '\b(c|x|t|chat)\.kind\s*(===|!==)\s*"(wizard|ticket|epic)"|\bkind: "wi
 files = ["crates/obeya/assets/**/*.js"]
 allowed = ["crates/obeya/assets/obeya-text.js", "crates/obeya/assets/test/**"]
 comment = "//"
-max = 36
-why = "The map at the fork (O1): obeya-chat.model.js 11, obeya-side.model.js 5, obeya-chat.render.js 4, obeya-page.js 4, obeya-acts.render.js 3, obeya-composer.model.js 3, obeya-ticket.model.js 2, one each in obeya-account.model.js, obeya-log.model.js, obeya-mega.model.js and obeya-ticket.render.js. Step O8 gives the page one reading of a chat's kind."
+max = 0
+why = "The map at the fork (O1): obeya-chat.model.js 11, obeya-side.model.js 5, obeya-chat.render.js 4, obeya-page.js 4, obeya-acts.render.js 3, obeya-composer.model.js 3, obeya-ticket.model.js 2, one each in obeya-account.model.js, obeya-log.model.js, obeya-mega.model.js and obeya-ticket.render.js. O8.11 (branch obeya-v2-o8-11) read them through obeya-text.js's isWizard, isEpic and aboutTicket, to 0."
 
 [[check]]
 id = "live-event-kinds"

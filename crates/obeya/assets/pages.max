@@ -344,44 +344,50 @@
 # and the logbook's duplicate link ask it. The first view grows by 322
 # bytes of script and the total by 371; the logbook's part and island by
 # 49 each. Nothing a person sees changes.
+# Raised again, for the owner to confirm, for one reading of a chat's kind
+# (coding standard v2, O8.11): obeya-text.js's isWizard, isEpic and
+# aboutTicket, which the models, the controller and the render files ask.
+# The first view grows by 208 bytes of script and the total by 264; the
+# parts by 2 to 37 bytes each, account by 37 for its new import, and the
+# islands by 2 to 37. Nothing a person sees changes.
 # Raised again, for the owner to confirm, for a plugin's phase by its name
 # (D32): a ticket in tehas:p-audit-review is listed under Other as
 # "audit-review", the label's prefix dropped where obeya-text.js names the
 # stage, and its card on the board is frozen, as built. The first view by
 # 368 bytes of script, the total by 402, the board by 34.
 library solid 123689
-page obeya 216837 59699
-total obeya 411373 111409
-lazy account 4470
-lazy acts 41006
+page obeya 217045 59699
+total obeya 411637 111409
+lazy account 4507
+lazy acts 41017
 lazy board 46452
 lazy columns 8828
 lazy commands 5058
 lazy debug 9196
-lazy dock 10317
+lazy dock 10319
 lazy edit 5141
 lazy kit/events 2913
 lazy draft 5813
 lazy list 15937
-lazy log 17968
-lazy mega 15523
+lazy log 17970
+lazy mega 15525
 lazy preview 3639
 lazy prioritize 3086
 lazy session 3798
 lazy search 8012
 lazy signin 5301
-lazy ticket 25065
+lazy ticket 25069
 lazy tour 17835
-island account 2926
+island account 2963
 island board 34851
 island chat 34028
 island commands 3465
-island composer 10533
+island composer 10537
 island dock 3256
 island list 10520
-island log 11606
-island mega 9693
+island log 11608
+island mega 9695
 island search 5244
 island side 7612
-island ticket 17258
+island ticket 17262
 island topbar 3635

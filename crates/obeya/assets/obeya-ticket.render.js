@@ -5,7 +5,7 @@ import { view } from "./obeya-data.render.js";
 import { viewOf } from "./obeya-answers.js";
 import { debugPress, epicId, foot, frozen, head, icon, line, md, num, part as memo, press, pressing, skeleton, useModel, viewOn } from "./obeya-parts.render.js";
 import { PRIO } from "./obeya-prioritize.js";
-import { DOWN } from "./obeya-text.js";
+import { DOWN, isWizard } from "./obeya-text.js";
 import { model } from "./obeya-ticket.model.js";
 import { FIRST, fitRow, ofKinds, rest } from "./obeya-fit.js";
 
@@ -39,7 +39,7 @@ export const mount = viewOn((props, ctx, host) => {
   /** The filed ticket the view shows, or null for a draft or no view. */
   const which = memo(() => {
     const s = page.state, c = s.cur.chat;
-    return s.sheet && s.sheet.kind === "ticket" ? (c ? (c.kind === "wizard" ? c.filed : c.ticket) : s.cur.n) || null : null;
+    return s.sheet && s.sheet.kind === "ticket" ? (c ? (isWizard(c) ? c.filed : c.ticket) : s.cur.n) || null : null;
   });
   const close = () => emit("close");
   /** @param {string} cls @param {string} text @param {(e: MouseEvent) => void} fn @param {{ disabled?: boolean, busy?: boolean, title?: string | null }} [o] */

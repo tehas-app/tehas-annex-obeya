@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { CHANGE, SENT, STAGES, ago, chatKind, chatState, chatTitle, fileLabel, minor, ms, ordinal, repoName, segs, short, sizeOf, ticketPresses, words } from "../obeya-text.js";
+import { CHANGE, SENT, STAGES, aboutTicket, ago, chatKind, chatState, chatTitle, fileLabel, isEpic, isWizard, minor, ms, ordinal, repoName, segs, short, sizeOf, ticketPresses, words } from "../obeya-text.js";
 
 const H = 3600e3;
 
@@ -34,6 +34,9 @@ test("a chat's title and kind", () => {
   assert.equal(chatTitle(c), "#421 Dark mode");
   assert.deepEqual(chatKind(c), ["Epic", "obeya-k-epic"]);
   assert.equal(chatTitle({ ...c, kind: "wizard", title: null }), "New chat");
+  assert.equal(chatTitle(undefined), "New chat");
+  assert.deepEqual(["wizard", "ticket", "epic", "other"].map((kind) => [isWizard({ kind }), aboutTicket({ kind }), isEpic({ kind })]),
+    [[true, false, false], [false, true, false], [false, false, true], [false, false, false]]);
 });
 
 test("the filing press counts what it files", () => {
