@@ -45,6 +45,7 @@ const ticket = (n, title, kind) => ({
   issue: n, title, url: "https://example.com/acme/acme-web/issues/" + n, author: "alice", createdAt: "2026-11-01T09:00:00Z",
   state: { kind, says: "", tone: "info" }, hold: null, waits: null, epic: null, isEpic: false, parts: [],
   release: null, queue: null, place: null, labels: [], urgent: false, pinned: false, asked: false,
+  pulls: [], preview: null,
 });
 const industry = http.createServer((req, res) => {
   const send = (status, body) => { res.writeHead(status, { "content-type": "application/json" }); res.end(JSON.stringify(body)); };
