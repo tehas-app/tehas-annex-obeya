@@ -450,7 +450,7 @@ before a step takes it.
 | Where | What |
 | --- | --- |
 | `src/web/api.rs:777` | `let _ = p.used("message", 1, now)`: a failed write of the message use is dropped, so the message limit fails open. The token count fails closed. |
-| `src/industry.rs:285` | An event whose data is not JSON becomes a hint with `Null` data, not an unreadable one. |
+| `src/industry/read.rs` `hint_of` | An event whose data is not JSON is a hint that names nothing (a `ticket` hint without its ticket, a `refill` passed over), not an unreadable one. |
 | `src/web/api.rs:1630` | Events the page's stream lags behind on are skipped, and the page is not told. |
 | `src/store.rs:416-549,572,594-596` | Database errors become empty answers, an unparsable draft becomes none and unparsable line data `{}`: unreadable is guessed. O3 kept this as it was. Since O3 a line's data that is JSON but does not read as `LineData` is kept whole and unread (sent to the page and written back as stored, its fields read as absent, a field set on it wins over the stored key, and a frozen request is not kept on such a line), and a draft that does not read as `Draft` is none. |
 | `src/memory.rs:354,365,401` | `VipuneMemory` ignores the outcome of each add, and unparsable search output is no hits. |
