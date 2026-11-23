@@ -1753,6 +1753,13 @@ enum Act<'a> {
     Close(&'a Close),
 }
 
+/// The two presses on a release.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Step {
+    Prepare,
+    Release,
+}
+
 // What the world answers each ask of the port, as industry would: the
 // request's own JSON as industry gets it, and today's statuses and bodies.
 impl World {
@@ -1869,23 +1876,16 @@ impl World {
     }
 
     /// A prepare or a release (`step`) of a release of `kind`.
-    async fn release_step(&self, step: &str, kind: ReleaseKind) -> Said {
+    async fn release_step(&self, step: Step, kind: ReleaseKind) -> Said {
         if let Some(no) = self.unplanned() {
             return no;
         }
-        let body = json!({"kind": kind.word()});
-        let kind = match body["kind"].as_str() {
-            Some("minor") => "minor",
-            Some("patch") => "patch",
-            _ => {
-                return reply(400, json!({"error": "The press names no kind of release."}));
-            }
-        };
+        let kind = kind.word();
         tokio::time::sleep(PRESS).await;
         let answer = {
             let mut s = self.lock();
             let version = s.version(kind);
-            if step == "prepare" {
+            if step == Step::Prepare {
                 if let Err(why) = s.can_prepare(kind) {
                     return reply(409, json!({"error": why}));
                 }
@@ -2537,7 +2537,7 @@ impl Industry for FixtureIndustry {
         kind: ReleaseKind,
     ) -> Fut<'a, Result<Answered<ReleasePressed>, Fail>> {
         Box::pin(async move {
-            at(on, || self.0.release_step("prepare", kind))
+            at(on, || self.0.release_step(Step::Prepare, kind))
                 .await
                 .read(read::release_pressed)
         })
@@ -2549,7 +2549,7 @@ impl Industry for FixtureIndustry {
         kind: ReleaseKind,
     ) -> Fut<'a, Result<Answered<ReleasePressed>, Fail>> {
         Box::pin(async move {
-            at(on, || self.0.release_step("release", kind))
+            at(on, || self.0.release_step(Step::Release, kind))
                 .await
                 .read(read::release_pressed)
         })
