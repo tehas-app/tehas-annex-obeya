@@ -2749,7 +2749,7 @@ fn split_of(text: &str, problem: bool) -> Vec<String> {
             "Send it every Friday".into(),
         ];
     }
-    let short = decide::title_from(text);
+    let short = decide::naming::title_from(text);
     vec![
         format!("{short}, a first version"),
         "Help text and friendly empty states".into(),

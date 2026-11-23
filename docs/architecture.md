@@ -400,7 +400,7 @@ otherwise.
 | Helper tool names | `src/tools.rs`, the `Tool` enum (`Tool::ALL`, its names, `Tool::parse`; `Name::Unknown` for a name Obeya does not know) | the prompts (`src/system-*.md`), prompt craft; `FixtureModel` calls a `Tool` (`src/fixture.rs`, `call`). At the fork: tools.rs 29 lines, fixture.rs 20 | `tool-names` | done (O5) |
 | The prompt's sentences | `src/turn.rs` (`INTRO`, `CATCH_UP_ASK`, `ABOUT`, `FROZEN_WHILE`, `TICKET_DATA`, `NOTE_LEAD`, `SESSION_IS_OPEN`) and `src/decide.rs` (`FROM_THE_PLUGIN`), as consts | `FixtureModel` compares with the consts. At the fork it parsed 13 back, written again | `prompt-sentences` | done (O5) |
 | Stage words and names | `decide::state::Stage` (`WORDS`, `name`; the stage filter in `src/tools.rs` reads `Stage::WORDS` since O6.3) | the names again in `assets/obeya-text.js`, `obeya-progress.js` | none | O8 |
-| Press kinds and labels; close reasons; the note limit; input limits; chat id and ticket number forms | `src/decide.rs` | the page writes them again (obeya-text.js, obeya-fit.js, obeya-acts.render.js, obeya-composer.render.js, obeya-markdown.js, obeya-route.js), and some have drifted: the command name's 32 characters, the chat id at `obeya-markdown.js:23`, a leading zero at `obeya-acts.render.js:613` | none | O8 |
+| Press kinds and labels; close reasons; the note limit; input limits; chat id and ticket number forms | `src/decide.rs`; since O6.6 the chat id and ticket number forms in `decide::refs` and the command names in `decide::commands` | the page writes them again (obeya-text.js, obeya-fit.js, obeya-acts.render.js, obeya-composer.render.js, obeya-markdown.js, obeya-route.js), and some have drifted: the command name's 32 characters, the chat id at `obeya-markdown.js:23`, a leading zero at `obeya-acts.render.js:613` | none | O8 |
 | Offer rules (one point, one change, three proposals) | `src/tools.rs`, mixed with I/O: `run`, `propose_press`, `propose_move`, `propose_text`, `propose_change`, `draft_ticket` (`tools.rs:257,481-770,870-919`) | none | none | O5 |
 | The release cap of ten and Auto release | industry's `queue` crate (AGENTS rule 5) | `src/fixture.rs:31,996-1071` plays it; the page's words at `obeya-board.model.js:12-13`, `obeya-tour.js:42` | none | O2 |
 
@@ -761,20 +761,22 @@ with this.
 | `exit-codes` | R1 | 0 | 0 | 0 |
 | `bridge-fragment` | R1 | 0 | 0 | 0 |
 | `core-untyped` | R4 | 49 | 43 | 43 |
-| `decide-root` | R5 | 163 | 120 | 120 |
+| `decide-root` | R5 | 163 | 94 | 94 |
 | `state-words` | R1 | 43 | 0 | 0 |
 
 Every check is at or below its fork value, and so is every max. The
 three reports are not checks and have no max, but grew: `public-items`
-580 at the fork, 756 at the tip; `page-exports` 200 at the fork, 215 at
-the tip; `core-surface` 172 at the fork, 187 at the tip (O6.3: the six
+580 at the fork, 757 at the tip; `page-exports` 200 at the fork, 215 at
+the tip; `core-surface` 172 at the fork, 188 at the tip (O6.3: the six
 new items of `decide::state` and its module line, less `urgent`, which
 went to the fixture; O6.4: the module lines of `decide::tickets` and
 `decide::releases` and `releases::where_said`, less `mark_frozen` and
-`web_host`, now private; O6.7: the module lines of `decide::needs`,
-`choices`, `limits` and `logbook`, less `RECENT_MAX`, `Refusal::name`,
-which went to web/api.rs, and `MESSAGE_CHARS` and `FILES_PER_MESSAGE`,
-now private, so it is unchanged).
+`web_host`, now private; O6.6: the module lines of `refs`, `naming`,
+`search` and `commands`, less `CHAT_ID_CHARS`, `CHAT_ID_LEN` and
+`keywords`, now private; O6.7: the module lines of `needs`, `choices`,
+`limits` and `logbook`, less `RECENT_MAX`, `Refusal::name`, which went
+to web/api.rs, and `MESSAGE_CHARS` and `FILES_PER_MESSAGE`, now
+private, so no change).
 
 To measure again, from the owner's checkout:
 
@@ -807,7 +809,8 @@ No check's count at the tip, and no max, is above its fork value
 work between the fork and O6 added the items and lines before the
 checks existed (the Idea stage, D22, the answer press, D26, the unknown
 states, D28, the phase names, D32, and O4.8). O6.3 took them to 156 and
-0, and O6.4 took `decide-root` to 144, O6.7 to 120. `decide-root` falls with each move of O6, to 0 at O6.9.
+0, O6.4 took `decide-root` to 144, O6.6 to 118 and O6.7 to 94. `decide-root` falls
+with each move of O6, to 0 at O6.9.
 
 Counts raised on the way and since lowered, such
 as `untyped-signatures` (O5.2, O4.1) and `core-inward` (O4.4), are in
