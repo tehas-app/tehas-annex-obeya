@@ -390,7 +390,7 @@ function start({ window: w, document: d }) {
   let heard = false;
   const hear = () => acts().then((m) => { if (!heard && alive) { heard = true; listen(m.events(P)); } });
 
-  /** What the parts loaded later work with. @type {any} */
+  /** @type {import("./obeya-types").Page} */
   const P = { w, d, body, f, S, set, setCur, page, ask, landing, toast, write, modal, ticketNow, releasesNow: () => peek(releases()), planning: null, peers: null, here: new Map(), there: new Map(), endLive: () => endLive(), boot: () => boot(),
     signedOut, loadState, loadTickets, loadReleases, loadView, upsertChat, openChat, openTicket, openSheet, openList, closeList, newChat, closeSheet, reloadChat,
     gone, query, clearSearch };
