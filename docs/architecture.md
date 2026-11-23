@@ -361,7 +361,7 @@ otherwise.
 | Headers `x-industry-obeya`, `x-industry-session`; `Host` is the landing's authority | industry | `src/industry/http.rs` (`KEY_HEADER`, `SESSION_HEADER`, the request) since O4.9 | `src/web.rs` reads `industry::http::KEY_HEADER` on the inbound bridge call; `src/config.rs:73,162` document the landing's origin and `authority` as a `Host` header | `industry-headers` | done (O4) |
 | What industry's statuses mean (400, 401, 403, 404, 409, 413, 5xx, 504) | industry | `src/industry/read.rs`: the status table maps them to `Down`, `Why` and the named answers; the stream's refusal too (`stream_refused`), since O4.9 | none since O4.7. At the fork 26 places, a `match` counted once: web/api.rs 15, web/chat.rs 6, web.rs 3, turn.rs 2 | `industry-statuses` | done (O4) |
 | Industry's sentences `KEY_REFUSED`, `NOT_READER`, `NO_RELEASES` | industry | `src/industry/read.rs` | none since O2.1. At the fork `NO_RELEASES` at `src/web/api.rs:384`, compared at 424, and `src/fixture.rs:206` | `industry-sentences` | done (O4, O2) |
-| Industry's answer shapes (N1 to N13, R1 to R6, D17, skills) | industry | `src/answers.rs`, typed, tested on 51 samples at industry 9e2458b0 | the ticket view read raw by key: tools.rs 11, turn.rs 3, web/chat.rs 2, web.rs 1; decide.rs 4 lines (`grep -nE 'view\[' src/decide.rs`: 844, 1312, 1315, 1356, in `others_pressed`, `took`, `progress_facts`, each taking the view as `&Value`; O6.5 typed `millwright_news`); the releases answer read untyped in `Places::from_releases` and `tickets_from` (`src/decide.rs:224,265`); parsed to check and then used raw at tools.rs:356, web/api.rs:458-463,717,1278, web/chat.rs:471,600,817,946; the session piece untyped (`src/decide.rs:2153`); the flow events read by key in `src/debug.rs:175-247` | `untyped-signatures`, `untyped-fields` | O4, O6 |
+| Industry's answer shapes (N1 to N13, R1 to R6, D17, skills) | industry | `src/answers.rs`, typed, tested on 51 samples at industry 9e2458b0 | the ticket view read raw by key: tools.rs 11, turn.rs 3, web/chat.rs 2, web.rs 1; decide.rs 4 lines (`grep -nE 'view\[' src/decide.rs`: 658, 979, 982, 1023, in `others_pressed`, `took`, `progress_facts`, each taking the view as `&Value`; O6.5 typed `millwright_news`); the releases answer read untyped in `Places::from_releases` and `tickets_from` (`src/decide.rs:224,265`); parsed to check and then used raw at tools.rs:356, web/api.rs:458-463,717,1278, web/chat.rs:471,600,817,946; the session piece untyped (`src/decide.rs:2153`); the flow events read by key in `src/debug.rs:175-247` | `untyped-signatures`, `untyped-fields` | O4, O6 |
 | Industry's releases and view as the page reads them (passed through at `src/web/api.rs:234,715-722`) | industry | `src/answers.rs` | releases fields (`.slots`, `.units`, `pin.issue/epic`, `.basis`): 39 lines in 10 JS files; view fields (`.millwright`, `.logbook`, `.pending`, `.progress.stages/detail`, `.question.answers` since AP, D26): 13 lines in 5; `roll.auto` is `Roll::auto`, required (no-compat item 6) | none | O4 decides, O8 |
 | Industry's request bodies (take, text, change, move, apply, prepare, release, comment, file, report, close, an answer) | industry | `src/industry/http.rs`, from the requests of `src/asks.rs`, since O4.9 | none written elsewhere since O4.7; what goes as it came is kept as `asks::AsCame` (a press other than an answer or a reply, a move's `pin` and the chat's `to`, an apply's `basis`: the owner's calls under "Found on the way") | none | done (O4) |
 | Industry's stream: `event:`/`data:` framing, the hint kinds | industry | `src/industry/http.rs` (framing, the event limit), `src/industry/read.rs` (`hint`, the kinds as `answers::Hint`), `answers::HINTS` (the kinds' words) | none since O4.8: `src/web/chat.rs` matches `Hint`; `chat` is `Hint::Other` | none | done (O4) |
@@ -400,7 +400,7 @@ otherwise.
 | Helper tool names | `src/tools.rs`, the `Tool` enum (`Tool::ALL`, its names, `Tool::parse`; `Name::Unknown` for a name Obeya does not know) | the prompts (`src/system-*.md`), prompt craft; `FixtureModel` calls a `Tool` (`src/fixture.rs`, `call`). At the fork: tools.rs 29 lines, fixture.rs 20 | `tool-names` | done (O5) |
 | The prompt's sentences | `src/turn.rs` (`INTRO`, `CATCH_UP_ASK`, `ABOUT`, `FROZEN_WHILE`, `TICKET_DATA`, `NOTE_LEAD`, `SESSION_IS_OPEN`) and `src/decide.rs` (`FROM_THE_PLUGIN`), as consts | `FixtureModel` compares with the consts. At the fork it parsed 13 back, written again | `prompt-sentences` | done (O5) |
 | Stage words and names | `decide::state::Stage` (`WORDS`, `name`; the stage filter in `src/tools.rs` reads `Stage::WORDS` since O6.3) | the names again in `assets/obeya-text.js`, `obeya-progress.js` | none | O8 |
-| Press kinds and labels; close reasons; the note limit; input limits; chat id and ticket number forms | `src/decide.rs` | the page writes them again (obeya-text.js, obeya-fit.js, obeya-acts.render.js, obeya-composer.render.js, obeya-markdown.js, obeya-route.js), and some have drifted: the command name's 32 characters, the chat id at `obeya-markdown.js:23`, a leading zero at `obeya-acts.render.js:613` | none | O8 |
+| Press kinds and labels; close reasons; the note limit; input limits; chat id and ticket number forms | `src/decide.rs`; since O6.6 the chat id and ticket number forms in `decide::refs` and the command names in `decide::commands` | the page writes them again (obeya-text.js, obeya-fit.js, obeya-acts.render.js, obeya-composer.render.js, obeya-markdown.js, obeya-route.js), and some have drifted: the command name's 32 characters, the chat id at `obeya-markdown.js:23`, a leading zero at `obeya-acts.render.js:613` | none | O8 |
 | Offer rules (one point, one change, three proposals) | `src/tools.rs`, mixed with I/O: `run`, `propose_press`, `propose_move`, `propose_text`, `propose_change`, `draft_ticket` (`tools.rs:257,481-770,870-919`) | none | none | O5 |
 | The release cap of ten and Auto release | industry's `queue` crate (AGENTS rule 5) | `src/fixture.rs:31,996-1071` plays it; the page's words at `obeya-board.model.js:12-13`, `obeya-tour.js:42` | none | O2 |
 
@@ -761,17 +761,19 @@ with this.
 | `exit-codes` | R1 | 0 | 0 | 0 |
 | `bridge-fragment` | R1 | 0 | 0 | 0 |
 | `core-untyped` | R4 | 49 | 40 | 40 |
-| `decide-root` | R5 | 163 | 137 | 137 |
+| `decide-root` | R5 | 163 | 111 | 111 |
 | `state-words` | R1 | 43 | 0 | 0 |
 
 Every check is at or below its fork value, and so is every max. The
 three reports are not checks and have no max, but grew: `public-items`
-580 at the fork, 758 at the tip; `page-exports` 200 at the fork, 215 at
-the tip; `core-surface` 172 at the fork, 189 at the tip (O6.3: the six
+580 at the fork, 759 at the tip; `page-exports` 200 at the fork, 215 at
+the tip; `core-surface` 172 at the fork, 190 at the tip (O6.3: the six
 new items of `decide::state` and its module line, less `urgent`, which
 went to the fixture; O6.4: the module lines of `decide::tickets` and
 `decide::releases` and `releases::where_said`, less `mark_frozen` and
-`web_host`, now private; O6.5: the module line of `decide::news` and
+`web_host`, now private; O6.6: the module lines of `refs`, `naming`,
+`search` and `commands`, less `CHAT_ID_CHARS`, `CHAT_ID_LEN` and
+`keywords`, now private; O6.5: the module line of `decide::news` and
 `news::Acted`, the millwright's action in Obeya's words).
 
 To measure again, from the owner's checkout:
@@ -805,7 +807,8 @@ No check's count at the tip, and no max, is above its fork value
 work between the fork and O6 added the items and lines before the
 checks existed (the Idea stage, D22, the answer press, D26, the unknown
 states, D28, the phase names, D32, and O4.8). O6.3 took them to 156 and
-0, O6.4 took `decide-root` to 144 and O6.5 to 137. `decide-root` falls with each move of O6, to 0 at O6.9.
+0, O6.4 took `decide-root` to 144, O6.6 to 118 and O6.5 to 111.
+`decide-root` falls with each move of O6, to 0 at O6.9.
 
 Counts raised on the way and since lowered, such
 as `untyped-signatures` (O5.2, O4.1) and `core-inward` (O4.4), are in
