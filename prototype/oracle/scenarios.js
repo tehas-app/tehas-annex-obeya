@@ -2577,7 +2577,7 @@ designed("a draft that is already there: the helper names the ticket before it a
   await p.press(".obeya-start", "Start a new ticket");
   await p.press(".obeya-choice", "Something isn't working");
   await p.find(".obeya-say.obeya-bot .obeya-msg", "What happens");
-  await p.say("The footer covers the chat on phones");
+  await p.say("The footer covers the chat on phones. It should sit below it");
   const said = await p.find(".obeya-say.obeya-bot .obeya-msg", "This looks like");
   check("it names the ticket and how it stands", !!said && /#440 Footer overlaps the chat on phones, which is in progress\. Does that cover it\?/.test(said.textContent));
   const covered = await p.find(".obeya-choice", "It is covered by #440"), open = p.byText(".obeya-choice", "Open #440");
@@ -2590,7 +2590,38 @@ designed("a draft that is already there: the helper names the ticket before it a
   await p.press(".obeya-start", "Start a new ticket");
   await p.press(".obeya-choice", "Something isn't working");
   await p.find(".obeya-say.obeya-bot .obeya-msg", "What happens");
-  await p.say("The footer covers the chat on phones");
+  await p.say("The footer covers the chat on phones. It should sit below it");
   await p.press(".obeya-choice", "File it anyway");
   check("filed anyway, the draft follows", !!await p.one(".obeya-draft"));
+});
+
+designed("a problem report: one question at a time, and only what was not said", async (p, check) => {
+  await p.press(".obeya-start", "Start a new ticket");
+  await p.press(".obeya-choice", "Something isn't working");
+  const first = await p.find(".obeya-say.obeya-bot .obeya-msg", "What happens?");
+  check("the first question asks one thing", !!first && first.querySelector(".obeya-md").textContent.trim() === "What happens?");
+  await p.say("Export gives an empty file");
+  await p.press(".obeya-choice", "No, something new");
+  check("what was expected is asked next, with no draft yet", !!await p.find(".obeya-say.obeya-bot .obeya-msg", "What did you expect instead?") && !p.d.querySelector(".obeya-draft"));
+  await p.say("Every open ticket, one a row");
+  check("then where, still with no draft", !!await p.find(".obeya-say.obeya-bot .obeya-msg", "Where does it happen?") && !p.d.querySelector(".obeya-draft"));
+  await p.say("On the board");
+  const draft = await p.one(".obeya-draft");
+  check("with all three said, the draft shows them", !!draft && /What: Export gives an empty file\./.test(draft.textContent)
+    && /Expected: Every open ticket, one a row\./.test(draft.textContent) && /Where: On the board\./.test(draft.textContent));
+  check("a problem stays one ticket", !draft.querySelector(".obeya-subs"));
+});
+
+designed("a large draft: the helper says why it is split, and the draft holds the choice", async (p, check) => {
+  await p.press(".obeya-start", "Start a new ticket");
+  await p.press(".obeya-choice", "An idea");
+  await p.find(".obeya-say.obeya-bot .obeya-msg", "What should it do?");
+  await p.say("A search box for finding tickets");
+  await p.press(".obeya-choice", "No, something new");
+  const said = await p.find(".obeya-say.obeya-bot .obeya-msg", "more than one piece of work");
+  check("it says larger tickets stop more often", !!said && /Larger tickets stop more often, so it is split into 3 sub-tickets/.test(said.textContent));
+  check("the split is shown, one line a part", await p.until(() => p.all(".obeya-draft .obeya-subs > li").length === 3));
+  check("no reply repeats the draft's own switch", !p.all(".obeya-choice").some((b) => !b.disabled));
+  await p.press(".obeya-draft .obeya-link", "Keep it as one ticket");
+  check("the draft's switch keeps it as one ticket", await p.until(() => !!p.byText(".obeya-draft .obeya-split-head b", "Kept as one ticket")));
 });

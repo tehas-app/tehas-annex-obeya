@@ -2906,14 +2906,29 @@ function wizard(c) {
 function idea(kind) {
   const c = current;
   me(kind); c.step = { kind };
-  think((c) => bot("<p>" + (isBug(kind) ? "What happens, and what did you expect instead?" : "What should it do?") + "</p>", c));
+  think((c) => bot("<p>" + (isBug(kind) ? "What happens?" : "What should it do?") + "</p>", c));
 }
 // Already there (DH1): a draft that matches a ticket is said so before
 // anything more is asked. Sample match only: the real helper compares the
 // draft with the factory's open and finished tickets.
 const matchOf = (text) => /footer.*phone/i.test(text) ? 440 : null;
+// A problem report (DH1): what happens, what was expected and where, asked
+// one at a time, and only what the person has not said yet. Sample rules
+// only: the real helper reads the draft.
+const SAYS_EXPECTED = /expect|should|instead|supposed/i, SAYS_WHERE = /\b(page|chat|phones?|board|bar|menu|list|dialog|wizard|screen)\b/i;
+const dot = (x) => x.replace(/\.+$/, "") + ".";
+function problemReady(step, text, epic, c) {
+  const said = [text, step.expected, step.where].filter(Boolean).join(" ");
+  const ask = !isBug(step.kind) ? null
+    : !step.expected && !SAYS_EXPECTED.test(text) ? ["expected", "What did you expect instead?"]
+    : !step.where && !SAYS_WHERE.test(said) ? ["where", "Where does it happen?"] : null;
+  if (!ask) return draft(step, text, epic, c);
+  c.step = { ...step, ask: ask[0], text, epic };
+  bot("<p>" + ask[1] + "</p>", c);
+}
 function wizardAnswer(text) {
   const c = current, step = c.step; c.step = null;
+  if (step.ask) return think((c) => problemReady({ ...step, [step.ask]: text, ask: null }, step.text, step.epic, c));
   c.title = text.length > 40 ? text.slice(0, 38) + "..." : text; drawTopic(); drawSide();
   think((c) => {
     const on = matchOf(text);
@@ -2921,15 +2936,15 @@ function wizardAnswer(text) {
       bot("<p>This looks like <b>#" + on + "</b> " + TICKETS[on][0] + ", which is " + words(TICKETS[on][1]) + ". Does that cover it?</p>", c);
       choices([
         ["It is covered by #" + on, (l) => { me(l); think((c) => bot("<p>Nothing is filed. #" + on + " has it.</p>", c)); }],
-        ["File it anyway", (l) => { me(l); think((c) => draft(step, text, null, c)); }],
+        ["File it anyway", (l) => { me(l); think((c) => problemReady(step, text, null, c)); }],
         ["Open #" + on, () => pick({ n: on, title: TICKETS[on][0] }), "open"],
       ], false, c);
       return;
     }
     bot("<p>This looks related to <b>Rate limits on the ticket API</b> (#415). Add it there?</p>", c);
     choices([
-      ["Yes, add it to #415", (l) => { me(l); think((c) => draft(step, text, 415, c)); }],
-      ["No, something new", (l) => { me(l); think((c) => draft(step, text, null, c)); }],
+      ["Yes, add it to #415", (l) => { me(l); think((c) => problemReady(step, text, 415, c)); }],
+      ["No, something new", (l) => { me(l); think((c) => problemReady(step, text, null, c)); }],
     ], false, c);
   });
 }
@@ -2964,7 +2979,7 @@ function firstDraft(c, text) {
   draft({ kind: bug ? "Something isn't working" : "An idea" }, text.replace(/\.+$/, ""), null, c, {
     title: head, subs: epic,
     said: epic.length
-      ? "<p>This is more than one piece of work, so it is drafted as an epic of <b>" + epic.length + " tickets</b>, built in this order. Review them, untick any you do not want, and file when ready." + SHAPED_SAID + "</p>"
+      ? "<p>This is more than one piece of work. Larger tickets stop more often, so it is drafted as an epic of <b>" + epic.length + " tickets</b>, built in this order. Review them, untick any you do not want, or keep it as one ticket, and file when ready." + SHAPED_SAID + "</p>"
       : "<p>This is one piece of work, so it stays one ticket. Review it, change what you need, and file when ready." + SHAPED_SAID + "</p>",
   });
 }
@@ -2973,7 +2988,7 @@ function draft(step, text, epic, c, first) {
   const subs = subsOf(first ? first.subs : splitOf(text, bug));
   c.ticket = { title: shortTitle(first ? first.title : text), text, epic, bug, subs, split: subs.length > 0, shaped: SHAPED };
   bot(first ? first.said : c.ticket.split
-    ? "<p>This is more than one piece of work, so it is split into <b>" + subs.length + " sub-tickets</b> that can be built one at a time. Review them, untick any you do not want, and file when ready." + SHAPED_SAID + "</p>"
+    ? "<p>This is more than one piece of work. Larger tickets stop more often, so it is split into <b>" + subs.length + " sub-tickets</b> that can be built one at a time. Review them, untick any you do not want, or keep it as one ticket, and file when ready." + SHAPED_SAID + "</p>"
     : "<p>Here is the ticket. Review it, change what you need, and file when ready." + SHAPED_SAID + "</p>", c);
   const d = el("div", "obeya-draft");
   const head = el("div", "obeya-draft-head");
@@ -2982,7 +2997,10 @@ function draft(step, text, epic, c, first) {
   const left = el("span"); left.append(kind, document.createTextNode(epic ? "  part of #" + epic : ""));
   head.append(left, el("span", null, "Asked by " + AT + " · not filed yet" + (SHAPED ? " · " + SHAPED : "")));
   const body = el("div", "obeya-draft-body");
-  body.append(el("h3", null, c.ticket.title), el("p", null, "What: " + text + "."), el("p", null, "Done when: it works the way you described."));
+  body.append(el("h3", null, c.ticket.title), el("p", null, "What: " + dot(text)));
+  if (step.expected) body.append(el("p", null, "Expected: " + dot(step.expected)));
+  if (step.where) body.append(el("p", null, "Where: " + dot(step.where)));
+  body.append(el("p", null, "Done when: it works the way you described."));
   const split = el("div", "obeya-split");
   const foot = el("div", "obeya-draft-foot");
   const file = el("button", "obeya-btn obeya-primary"); file.type = "button";

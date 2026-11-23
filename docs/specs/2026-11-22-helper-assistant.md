@@ -390,7 +390,7 @@ situation has gone is dropped.
 | 16 | work is going on | frozen | as the prompt says today | Keep for later |
 | 17 | wizard: already there | the draft matches open or shipped work | the match, with its ticket | replies: "It is covered by #N", "File it anyway" |
 | 18 | wizard: a problem report | the draft is a problem | asks, one at a time, for what happens, what was expected, where | the draft |
-| 19 | wizard: one ticket or an epic | the draft is large | that larger tickets stop more, and the split it proposes | replies: "One ticket", "An epic of N parts" |
+| 19 | wizard: one ticket or an epic | the draft is large | that larger tickets stop more, and the split it proposes | none: the draft holds the choice between one ticket and the split |
 | 20 | what needs me | the start card | tickets waiting on this person, most urgent first, one line each. Finished changes waiting to be read come first: they are the largest kind | opens each |
 | 22 | a finished change conflicts | a pull request that no longer merges cleanly | the work is done and another change landed first; it needs bringing up to date, not building again | opens the pull request; the refresh press, where industry offers one |
 | 23 | finished, never reviewed | a pull request on which no review ran, whose check never started, or for which no person was asked to read it | it is not judged yet, neither good nor bad; who could read it | opens the pull request |
@@ -695,6 +695,14 @@ reference for them:
   are not its case: there Try again can be right.
 - Skill 16 may offer Add to the ticket: a point kept for when the work
   ends. There is no separate "Keep for later" press.
+- Skill 19 asks with no replies. A large draft is drafted at once as
+  its split (D11), and the draft's own switch keeps it as one ticket.
+  Two replies saying the same would be a second control for one choice.
+- Skill 18 asks for what was expected and where only when the person's
+  words do not say them yet, one question a turn, and the draft shows
+  each as its own line.
+- Skill 17's ticket is offered as an open beside the two replies, and
+  an open leaves the replies as they were.
 - The wizard's skills (17 to 20) are picked by the same function, from
   four facts of the wizard's own: `opener` (the start card pressed),
   `draft.kind`, `draft.matches` and `draft.large`. They come last in the

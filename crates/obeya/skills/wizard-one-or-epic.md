@@ -10,4 +10,4 @@ reads: draft
 ---
 The draft holds more than one ticket's worth of work.
 
-Say that larger tickets stop more often, and show the split you propose, one line a part. Ask with two replies: "One ticket" and "An epic of N parts", with the number of parts.
+Say that larger tickets stop more often, and draft the split you propose, one line a part. The draft holds the choice between one ticket and the split, so ask with no replies of your own.
