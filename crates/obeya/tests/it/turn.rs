@@ -318,7 +318,7 @@ async fn a_move_the_helper_proposes_goes_to_the_end_of_the_release() {
     let c = w.sign_in("alice").await;
     w.call(Method::GET, &format!("{F}/tickets"), None, Some(&c))
         .await;
-    w.industry.set(
+    w.industry.set_path(
         Method::POST,
         "/obeya/f/acme/releases/move",
         200,
@@ -353,7 +353,7 @@ async fn a_move_the_helper_proposes_goes_to_the_end_of_the_release() {
         )
         .await;
     assert_eq!(r.status, 202, "{}", r.text);
-    let sent = w.industry.calls("/obeya/f/acme/releases/move");
+    let sent = w.industry.calls_path("/obeya/f/acme/releases/move");
     assert_eq!(
         sent.last().unwrap().body,
         Some(json!({"pin": {"issue": 457}, "to": "next"}))

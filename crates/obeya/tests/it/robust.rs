@@ -12,7 +12,7 @@ use obeya::industry::Down;
 use obeya::store::{Chat, Draft, LineData, PERSON_VERSION, SHARED_VERSION, Speaker, Stores};
 use serde_json::{Value, json};
 
-use crate::common::{self, NOW, TestDir, URL, World, site};
+use crate::common::{self, Ask, NOW, TestDir, URL, World, site};
 
 const F: &str = "/api/f/acme";
 const NOT_FROM_PAGE: &str = "This press must come from the page itself.";
@@ -424,21 +424,15 @@ async fn industry_out_of_reach_keeps_chats_and_refuses_presses() {
     let (cid, v) = new_chat(&w, &c).await;
     // Past the minute industry's answer is kept, and industry is gone.
     w.clock.fetch_add(120_000, Ordering::SeqCst);
-    for path in [
-        "/obeya/who?factory=acme",
-        "/obeya/f/acme/tickets",
-        "/obeya/f/acme/releases",
-        "/obeya/f/acme/ticket/431",
-        "/obeya/f/acme/ticket/431/view",
-    ] {
-        w.industry.fail(Method::GET, path, Down::Unreachable);
+    for ask in [Ask::Access, Ask::Tickets, Ask::Releases, Ask::Ticket(431)] {
+        w.industry.fail(ask, Down::Unreachable);
     }
-    w.industry.fail(
+    w.industry.fail_path(
         Method::POST,
         "/obeya/f/acme/ticket/431/act",
         Down::Unreachable,
     );
-    w.industry.fail(
+    w.industry.fail_path(
         Method::POST,
         "/obeya/f/acme/releases/apply",
         Down::Unreachable,
@@ -513,8 +507,7 @@ async fn industry_out_of_reach_keeps_chats_and_refuses_presses() {
 async fn industry_out_of_reach_lets_in_no_one_it_never_answered_for() {
     let w = World::new();
     let c = w.sign_in("alice").await;
-    w.industry
-        .fail(Method::GET, "/obeya/who?factory=acme", Down::Unreachable);
+    w.industry.fail(Ask::Access, Down::Unreachable);
     let r = w
         .call(Method::GET, &format!("{F}/state"), None, Some(&c))
         .await;
@@ -524,10 +517,9 @@ async fn industry_out_of_reach_lets_in_no_one_it_never_answered_for() {
         502
     );
     // Nor one industry has since said may not read it.
-    w.industry.set(
-        Method::GET,
-        "/obeya/who?factory=beta",
-        200,
+    w.industry.set_on(
+        "beta",
+        Ask::Access,
         json!({"login": "alice", "can_read": false, "can_file": false, "visibility": "private", "allowed": false}),
     );
     let r = w
@@ -535,8 +527,7 @@ async fn industry_out_of_reach_lets_in_no_one_it_never_answered_for() {
         .await;
     assert_eq!(r.status, 403);
     w.clock.fetch_add(120_000, Ordering::SeqCst);
-    w.industry
-        .fail(Method::GET, "/obeya/who?factory=beta", Down::Unreachable);
+    w.industry.fail_on("beta", Ask::Access, Down::Unreachable);
     let r = w
         .call(Method::GET, "/api/f/beta/state", None, Some(&c))
         .await;
@@ -599,7 +590,7 @@ async fn every_write_checks_the_origin_is_obeyas_own() {
         Some("http://obeya.example.org.evil.example"),
         Some("http://obeya.example.org/"),
     ];
-    let asked = w.industry.seen.lock().unwrap().len();
+    let asked = w.industry.asked();
     for (m, path, body) in &writes {
         for o in origins {
             let r = w
@@ -613,7 +604,7 @@ async fn every_write_checks_the_origin_is_obeyas_own() {
         }
     }
     assert_eq!(
-        w.industry.seen.lock().unwrap().len(),
+        w.industry.asked(),
         asked,
         "a refused write asks industry nothing"
     );
@@ -922,7 +913,7 @@ async fn one_upstream_stream_per_factory_and_person_however_many_windows() {
 async fn a_drag_names_the_board_it_was_made_on_and_is_not_replayed() {
     let w = World::new();
     let c = w.sign_in("alice").await;
-    w.industry.set(
+    w.industry.set_path(
         Method::POST,
         "/obeya/f/acme/releases/move",
         200,
@@ -939,14 +930,14 @@ async fn a_drag_names_the_board_it_was_made_on_and_is_not_replayed() {
         )
         .await;
     assert_eq!(r.status, 200, "{}", r.text);
-    let seen = w.industry.calls("/obeya/f/acme/releases/move");
+    let seen = w.industry.calls_path("/obeya/f/acme/releases/move");
     assert_eq!(
         seen.last().unwrap().body,
         Some(json!({"pin": {"issue": 431}, "to": "next", "at": 1, "basis": "0123456789abcdef"}))
     );
     // Someone else moved first: industry refuses, and the page is told
     // plainly and that the board is stale.
-    w.industry.set(
+    w.industry.set_path(
         Method::POST,
         "/obeya/f/acme/releases/move",
         409,
@@ -1001,8 +992,7 @@ async fn the_release_presses_read_whole_or_not_at_all() {
         b
     };
     let read = |b: Value| {
-        w.industry
-            .set(Method::GET, "/obeya/f/acme/releases", 200, b);
+        w.industry.set(Ask::Releases, b);
         async {
             w.call(Method::GET, &format!("{F}/releases"), None, Some(&c))
                 .await
@@ -1069,8 +1059,7 @@ async fn a_release_roll_reads_whole_or_is_left_out_never_on() {
     let read = |release: Value| {
         let mut b = common::releases();
         b["release"] = release;
-        w.industry
-            .set(Method::GET, "/obeya/f/acme/releases", 200, b);
+        w.industry.set(Ask::Releases, b);
         async {
             w.call(Method::GET, &format!("{F}/releases"), None, Some(&c))
                 .await
@@ -1125,7 +1114,7 @@ async fn an_automatic_bump_that_gained_a_ticket_is_refused_in_industrys_words() 
     let w = World::new();
     let c = w.sign_in("alice").await;
     let path = "/obeya/f/acme/releases/release";
-    w.industry.set(
+    w.industry.set_path(
         Method::POST,
         path,
         409,
@@ -1152,7 +1141,7 @@ async fn a_release_press_goes_to_industry_as_the_person_and_names_only_its_kind(
     let c = w.sign_in("alice").await;
     for step in ["prepare", "release"] {
         let path = format!("/obeya/f/acme/releases/{step}");
-        w.industry.set(
+        w.industry.set_path(
             Method::POST,
             &path,
             200,
@@ -1169,7 +1158,7 @@ async fn a_release_press_goes_to_industry_as_the_person_and_names_only_its_kind(
             .await;
         assert_eq!(r.status, 200, "{}", r.text);
         assert_eq!(r.body["version"], "0.10.1");
-        let seen = w.industry.calls(&path);
+        let seen = w.industry.calls_path(&path);
         assert_eq!(seen.last().unwrap().body, Some(json!({"kind": "patch"})));
         // A kind industry does not make is refused here.
         let r = w
@@ -1181,9 +1170,9 @@ async fn a_release_press_goes_to_industry_as_the_person_and_names_only_its_kind(
             )
             .await;
         assert_eq!(r.status, 400);
-        assert_eq!(w.industry.calls(&path).len(), 1);
+        assert_eq!(w.industry.calls_path(&path).len(), 1);
         // Industry's refusal, in its words.
-        w.industry.set(
+        w.industry.set_path(
             Method::POST,
             &path,
             409,
@@ -1203,7 +1192,7 @@ async fn a_release_press_goes_to_industry_as_the_person_and_names_only_its_kind(
         );
         // An answer not of the route's shape is unreadable.
         w.industry
-            .set(Method::POST, &path, 200, json!({"ok": true}));
+            .set_path(Method::POST, &path, 200, json!({"ok": true}));
         let r = w
             .call(
                 Method::POST,

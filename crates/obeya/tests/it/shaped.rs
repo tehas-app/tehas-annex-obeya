@@ -4,13 +4,12 @@
 
 use hyper::Method;
 use obeya::decide;
-use obeya::industry::Down;
+use obeya::industry::{Down, Refusal, Why};
 use serde_json::{Value, json};
 
-use crate::common::{World, calls, results};
+use crate::common::{Ask, FakeIndustry, Sent, World, calls, results};
 
 const F: &str = "/api/f/acme";
-const SKILLS: &str = "/obeya/f/acme/skills";
 const GRILL: &str = "## Interview until nothing is assumed\n\nAsk one question at a time.";
 
 fn skills() -> Value {
@@ -26,7 +25,7 @@ async fn shaped() -> (World, String) {
     let c = w.sign_in("alice").await;
     w.call(Method::GET, &format!("{F}/tickets"), None, Some(&c))
         .await;
-    w.industry.set(Method::GET, SKILLS, 200, skills());
+    w.industry.set(Ask::Skills, skills());
     (w, c)
 }
 
@@ -100,36 +99,44 @@ async fn the_skills_go_after_obeyas_rules_and_before_the_chats_data() {
     assert!(system.find("## Your voice").unwrap() < at);
     assert!(at < system.find("## This chat").unwrap());
     // Asked as the person, with nothing of theirs but the session.
-    let seen = w.industry.calls(SKILLS);
+    let seen = w.industry.calls(&Ask::Skills);
     assert_eq!(seen.len(), 1);
-    assert_eq!(seen[0].method, Method::GET);
     assert_eq!(seen[0].session.as_deref(), Some("frame-alice"));
-    assert!(seen[0].body.is_none());
+    assert_eq!(seen[0].factory.as_deref(), Some("acme"));
+    assert_eq!(seen[0].sent, Sent::Nothing);
 }
+
+/// What industry is set to answer for the skills.
+type Given = fn(&FakeIndustry);
 
 #[tokio::test]
 async fn skills_that_cannot_be_read_leave_the_turn_without_them() {
-    for (status, body) in [
-        (503, json!({"error": "down"})),
-        (200, json!({"skills": "no"})),
-        (404, json!({})),
-        (200, {
+    let given: [(&str, Given); 4] = [
+        ("failed", |i| {
+            i.fail(Ask::Skills, Refusal::new(Why::Failed, Some("down")));
+        }),
+        ("not skills", |i| {
+            i.set(Ask::Skills, json!({"skills": "no"}))
+        }),
+        ("none", FakeIndustry::no_skills),
+        ("a wrong sum", |i| {
             let mut k = skills();
             k["skills"][0]["sha256"] = json!("0".repeat(64));
-            k
+            i.set(Ask::Skills, k);
         }),
-    ] {
+    ];
+    for (what, give) in given {
         let (w, c) = shaped().await;
-        w.industry.set(Method::GET, SKILLS, status, body);
+        give(&w.industry);
         w.model.says("Here it is.");
         let lines = wizard(&w, &c, "What is new").await;
         assert!(!system_of(&w).contains("## From the plugin"));
         let last = lines.as_array().unwrap().last().unwrap().clone();
-        assert_eq!(last["text"], "Here it is.", "{status}");
+        assert_eq!(last["text"], "Here it is.", "{what}");
         assert!(last.get("shaped").is_none());
     }
     let (w, c) = shaped().await;
-    w.industry.fail(Method::GET, SKILLS, Down::Unreachable);
+    w.industry.fail(Ask::Skills, Down::Unreachable);
     w.model.says("Here it is.");
     let lines = wizard(&w, &c, "What is new").await;
     assert_eq!(
@@ -214,10 +221,9 @@ async fn a_shaped_turn_offers_an_answer_only_word_for_word_from_the_question() {
     let mut v = crate::common::view(457, "question", "Waiting on an answer", json!([]));
     v["question"] = json!({"answers": [{"label": "Merge as it is", "choice": "option:1"},
                                        {"label": "Wait for a fix", "choice": "option:2"}], "why": null});
+    w.industry.set(Ask::Ticket(457), v.clone());
     w.industry
-        .set(Method::GET, "/obeya/f/acme/ticket/457", 200, v.clone());
-    w.industry
-        .set(Method::POST, "/obeya/f/acme/ticket/457/act", 200, v);
+        .set_path(Method::POST, "/obeya/f/acme/ticket/457/act", 200, v);
     w.model.push(calls(
         "",
         &[
@@ -261,7 +267,7 @@ async fn a_shaped_turn_offers_an_answer_only_word_for_word_from_the_question() {
         .await;
     assert_eq!(r.status, 202, "{}", r.text);
     w.app.settled().await;
-    let act = w.industry.calls("/obeya/f/acme/ticket/457/act");
+    let act = w.industry.calls_path("/obeya/f/acme/ticket/457/act");
     assert_eq!(
         act[0].body,
         Some(json!({"issue": 457, "choice": "option:1", "by": "alice"}))
@@ -275,8 +281,7 @@ async fn a_shaped_change_to_the_text_is_shown_whole_with_the_label() {
     v["title"] = json!("Faster first load");
     v["text"] = json!("It is fast.");
     v["walk"]["may_change"] = json!(true);
-    w.industry
-        .set(Method::GET, "/obeya/f/acme/ticket/457", 200, v);
+    w.industry.set(Ask::Ticket(457), v);
     w.model.push(calls(
         "Press Change the ticket.",
         &[(
@@ -296,7 +301,7 @@ async fn a_shaped_answer_never_goes_to_the_logbook() {
     let (w, c) = shaped().await;
     w.model.says("See [the guide](https://x.test/g).");
     let (cid, _) = open(&w, &c, 457).await;
-    w.industry.set(
+    w.industry.set_path(
         Method::POST,
         "/obeya/f/acme/ticket/457/comment",
         200,
@@ -311,7 +316,7 @@ async fn a_shaped_answer_never_goes_to_the_logbook() {
         )
         .await;
     assert_eq!(r.status, 200, "{}", r.text);
-    let posted = w.industry.calls("/obeya/f/acme/ticket/457/comment");
+    let posted = w.industry.calls_path("/obeya/f/acme/ticket/457/comment");
     let text = posted[0].body.as_ref().unwrap()["text"]
         .as_str()
         .unwrap()
@@ -353,7 +358,7 @@ async fn a_chat_once_shaped_stays_shaped_when_its_skills_cannot_be_read() {
     w.model.says("Tell me more.");
     say("Add a print button").await;
     w.industry
-        .set(Method::GET, SKILLS, 503, json!({"error": "down"}));
+        .fail(Ask::Skills, Refusal::new(Why::Failed, Some("down")));
     w.model.push(calls(
         "",
         &[
