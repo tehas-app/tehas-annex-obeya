@@ -324,9 +324,9 @@
 # first view does not move.
 library solid 123689
 page obeya 212875 59699
-total obeya 407545 111409
+total obeya 407023 111409
 lazy account 4470
-lazy acts 41134
+lazy acts 40612
 lazy board 46418
 lazy columns 8828
 lazy commands 5058
