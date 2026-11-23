@@ -1352,6 +1352,9 @@ pub struct World {
     state: Mutex<State>,
     events: broadcast::Sender<HintKind>,
     generation: AtomicU64,
+    /// The last answer given to the port: its status and its body's bytes,
+    /// as industry would send them.
+    last: Mutex<Option<(u16, Vec<u8>)>>,
 }
 
 impl Default for World {
@@ -1366,6 +1369,7 @@ impl World {
             state: Mutex::new(State::new()),
             events: broadcast::channel(64).0,
             generation: AtomicU64::new(0),
+            last: Mutex::new(None),
         }
     }
 
@@ -1387,6 +1391,13 @@ impl World {
         let mut s = self.lock();
         s.experimental = on;
         s.reporter = reporter;
+    }
+
+    /// The status and the body of the last answer the port read, as
+    /// industry would have sent them. For tests that hold them to
+    /// industry's samples.
+    pub fn last_answer(&self) -> Option<(u16, Vec<u8>)> {
+        self.last.lock().unwrap_or_else(|e| e.into_inner()).clone()
     }
 
     /// The debug outputs filed so far, as they were asked. For tests.
@@ -1728,9 +1739,13 @@ impl Said {
         self.0 == 200 || self.0 == 201
     }
 
-    /// The answer as the port reads it, by the method's decoder.
-    fn read<T>(self, decode: fn(u16, &[u8]) -> Result<T, Fail>) -> Result<T, Fail> {
-        decode(self.0, &serde_json::to_vec(&self.1).unwrap_or_default())
+    /// The answer as the port reads it, by the method's decoder, kept as
+    /// `world`'s last.
+    fn read<T>(self, world: &World, decode: fn(u16, &[u8]) -> Result<T, Fail>) -> Result<T, Fail> {
+        let bytes = serde_json::to_vec(&self.1).unwrap_or_default();
+        let answer = decode(self.0, &bytes);
+        *world.last.lock().unwrap_or_else(|e| e.into_inner()) = Some((self.0, bytes));
+        answer
     }
 }
 
@@ -2430,34 +2445,46 @@ impl Industry for FixtureIndustry {
     // ---- the person
 
     fn take<'a>(&'a self, _code: &'a str, _verifier: &'a str) -> Fut<'a, Result<Taken, Fail>> {
-        Box::pin(async move { self.0.take().await.read(read::take) })
+        Box::pin(async move { self.0.take().await.read(&self.0, read::take) })
     }
 
     fn me<'a>(&'a self, _session: &'a str) -> Fut<'a, Result<Me, Fail>> {
-        Box::pin(async move { self.0.me().await.read(read::me) })
+        Box::pin(async move { self.0.me().await.read(&self.0, read::me) })
     }
 
     fn sign_out<'a>(&'a self, _session: &'a str) -> Fut<'a, Result<SignedOut, Fail>> {
-        Box::pin(async move { self.0.sign_out().await.read(read::sign_out) })
+        Box::pin(async move { self.0.sign_out().await.read(&self.0, read::sign_out) })
     }
 
     // Not a factory's route: the person's standing in any factory asked.
     fn access<'a>(&'a self, _on: On<'a>) -> Fut<'a, Result<Access, Fail>> {
-        Box::pin(async move { self.0.access().await.read(read::access) })
+        Box::pin(async move { self.0.access().await.read(&self.0, read::access) })
     }
 
     // ---- the factory's records
 
     fn tickets<'a>(&'a self, on: On<'a>) -> Fut<'a, Result<Tickets, Fail>> {
-        Box::pin(async move { at(on, || self.0.tickets()).await.read(read::tickets) })
+        Box::pin(async move {
+            at(on, || self.0.tickets())
+                .await
+                .read(&self.0, read::tickets)
+        })
     }
 
     fn releases<'a>(&'a self, on: On<'a>) -> Fut<'a, Result<Board, Fail>> {
-        Box::pin(async move { at(on, || self.0.releases()).await.read(read::releases) })
+        Box::pin(async move {
+            at(on, || self.0.releases())
+                .await
+                .read(&self.0, read::releases)
+        })
     }
 
     fn ticket<'a>(&'a self, on: On<'a>, n: u64) -> Fut<'a, Result<Ticket, Fail>> {
-        Box::pin(async move { at(on, || self.0.ticket(n)).await.read(read::ticket) })
+        Box::pin(async move {
+            at(on, || self.0.ticket(n))
+                .await
+                .read(&self.0, read::ticket)
+        })
     }
 
     fn console<'a>(
@@ -2469,20 +2496,24 @@ impl Industry for FixtureIndustry {
         Box::pin(async move {
             at(on, || self.0.console(n, offset))
                 .await
-                .read(read::console)
+                .read(&self.0, read::console)
         })
     }
 
     fn flow<'a>(&'a self, on: On<'a>, n: u64) -> Fut<'a, Result<Flow, Fail>> {
-        Box::pin(async move { at(on, || self.0.flow(n)).await.read(read::flow) })
+        Box::pin(async move { at(on, || self.0.flow(n)).await.read(&self.0, read::flow) })
     }
 
     fn may_report<'a>(&'a self, on: On<'a>) -> Fut<'a, Result<ReportCan, Fail>> {
-        Box::pin(async move { at(on, || self.0.may_report()).await.read(read::may_report) })
+        Box::pin(async move {
+            at(on, || self.0.may_report())
+                .await
+                .read(&self.0, read::may_report)
+        })
     }
 
     fn skills<'a>(&'a self, on: On<'a>) -> Fut<'a, Result<Option<Skills>, Fail>> {
-        Box::pin(async move { at(on, || self.0.skills()).await.read(read::skills) })
+        Box::pin(async move { at(on, || self.0.skills()).await.read(&self.0, read::skills) })
     }
 
     fn hints<'a>(&'a self, on: On<'a>) -> Fut<'a, Result<mpsc::Receiver<HintKind>, Down>> {
@@ -2512,7 +2543,7 @@ impl Industry for FixtureIndustry {
     // ---- the releases
 
     fn plan<'a>(&'a self, on: On<'a>) -> Fut<'a, Result<Answered<Planned>, Fail>> {
-        Box::pin(async move { at(on, || self.0.plan()).await.read(read::plan) })
+        Box::pin(async move { at(on, || self.0.plan()).await.read(&self.0, read::plan) })
     }
 
     fn apply<'a>(
@@ -2520,7 +2551,11 @@ impl Industry for FixtureIndustry {
         on: On<'a>,
         ask: &'a ApplyAsk,
     ) -> Fut<'a, Result<Answered<Applied>, Fail>> {
-        Box::pin(async move { at(on, || self.0.apply(ask)).await.read(read::apply) })
+        Box::pin(async move {
+            at(on, || self.0.apply(ask))
+                .await
+                .read(&self.0, read::apply)
+        })
     }
 
     fn move_unit<'a>(
@@ -2528,7 +2563,11 @@ impl Industry for FixtureIndustry {
         on: On<'a>,
         ask: &'a MoveAsk,
     ) -> Fut<'a, Result<Answered<Placed>, Fail>> {
-        Box::pin(async move { at(on, || self.0.move_unit(ask)).await.read(read::move_unit) })
+        Box::pin(async move {
+            at(on, || self.0.move_unit(ask))
+                .await
+                .read(&self.0, read::move_unit)
+        })
     }
 
     fn prepare<'a>(
@@ -2539,7 +2578,7 @@ impl Industry for FixtureIndustry {
         Box::pin(async move {
             at(on, || self.0.release_step(Step::Prepare, kind))
                 .await
-                .read(read::release_pressed)
+                .read(&self.0, read::release_pressed)
         })
     }
 
@@ -2551,7 +2590,7 @@ impl Industry for FixtureIndustry {
         Box::pin(async move {
             at(on, || self.0.release_step(Step::Release, kind))
                 .await
-                .read(read::release_pressed)
+                .read(&self.0, read::release_pressed)
         })
     }
 
@@ -2566,7 +2605,7 @@ impl Industry for FixtureIndustry {
         Box::pin(async move {
             at(on, || self.0.act(n, Act::Press(press)))
                 .await
-                .read(read::press)
+                .read(&self.0, read::press)
         })
     }
 
@@ -2579,7 +2618,7 @@ impl Industry for FixtureIndustry {
         Box::pin(async move {
             at(on, || self.0.act(n, Act::Close(close)))
                 .await
-                .read(read::close)
+                .read(&self.0, read::close)
         })
     }
 
@@ -2592,7 +2631,7 @@ impl Industry for FixtureIndustry {
         Box::pin(async move {
             at(on, || self.0.add_point(n, point))
                 .await
-                .read(read::add_point)
+                .read(&self.0, read::add_point)
         })
     }
 
@@ -2602,7 +2641,11 @@ impl Industry for FixtureIndustry {
         n: u64,
         ask: &'a ChangeAsk,
     ) -> Fut<'a, Result<Changed, Fail>> {
-        Box::pin(async move { at(on, || self.0.change(n, ask)).await.read(read::change) })
+        Box::pin(async move {
+            at(on, || self.0.change(n, ask))
+                .await
+                .read(&self.0, read::change)
+        })
     }
 
     fn comment<'a>(
@@ -2611,15 +2654,23 @@ impl Industry for FixtureIndustry {
         n: u64,
         ask: &'a CommentAsk,
     ) -> Fut<'a, Result<Comment, Fail>> {
-        Box::pin(async move { at(on, || self.0.comment(n, ask)).await.read(read::comment) })
+        Box::pin(async move {
+            at(on, || self.0.comment(n, ask))
+                .await
+                .read(&self.0, read::comment)
+        })
     }
 
     fn file<'a>(&'a self, on: On<'a>, ask: &'a FileAsk) -> Fut<'a, Result<answers::Filed, Fail>> {
-        Box::pin(async move { at(on, || self.0.file(ask)).await.read(read::file) })
+        Box::pin(async move { at(on, || self.0.file(ask)).await.read(&self.0, read::file) })
     }
 
     fn report<'a>(&'a self, on: On<'a>, ask: &'a ReportAsk) -> Fut<'a, Result<Reported, Fail>> {
-        Box::pin(async move { at(on, || self.0.report(ask)).await.read(read::report) })
+        Box::pin(async move {
+            at(on, || self.0.report(ask))
+                .await
+                .read(&self.0, read::report)
+        })
     }
 }
 

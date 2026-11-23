@@ -1056,72 +1056,58 @@ fn same_shape(got: &Value, want: &Value, at: &str, out: &mut Vec<String>) {
     }
 }
 
-/// How an answer came out, to compare the fixture's with industry's: the
-/// outcome in words, and the documents it carries as they came.
-fn came<T>(r: &Result<T, Fail>, of: fn(&T) -> Carried<'_>) -> (String, Vec<Value>) {
+/// How an answer came out, in words, to compare the fixture's with
+/// industry's.
+fn came<T>(r: &Result<T, Fail>, of: fn(&T) -> &'static str) -> String {
     match r {
-        Ok(t) => {
-            let (word, docs) = of(t);
-            let docs = docs.into_iter().map(|d| d.as_json().clone()).collect();
-            (word.to_owned(), docs)
-        }
-        Err(Fail::Refused(f)) => (format!("{:?}, said: {}", f.why, f.said.is_some()), vec![]),
-        Err(other) => (format!("{other:?}"), vec![]),
+        Ok(t) => of(t).to_owned(),
+        Err(Fail::Refused(f)) => format!("{:?}, said: {}", f.why, f.said.is_some()),
+        Err(other) => format!("{other:?}"),
     }
 }
 
-/// An answer's variant in words, and the documents in it.
-type Carried<'a> = (&'static str, Vec<&'a answers::Verbatim>);
-
-fn plain<T>(_: &T) -> Carried<'_> {
-    ("yes", vec![])
+fn plain<T>(_: &T) -> &'static str {
+    "yes"
 }
 
-fn answered<T>(a: &answers::Answered<T>) -> Carried<'_> {
-    ("yes", vec![&a.doc])
-}
-
-fn viewed(t: &answers::Ticket) -> Carried<'_> {
-    let word = if t.view.is_some() {
+fn viewed(t: &answers::Ticket) -> &'static str {
+    if t.view.is_some() {
         "a view"
     } else {
         "no view"
-    };
-    (word, vec![&t.doc])
-}
-
-fn boarded(b: &Board) -> Carried<'_> {
-    match b {
-        Board::Read(a) => ("read", vec![&a.doc]),
-        Board::NotPlanned => ("not planned", vec![]),
     }
 }
 
-fn granted(a: &Access) -> Carried<'_> {
-    let word = match a {
+fn boarded(b: &Board) -> &'static str {
+    match b {
+        Board::Read(_) => "read",
+        Board::NotPlanned => "not planned",
+    }
+}
+
+fn granted(a: &Access) -> &'static str {
+    match a {
         Access::Granted(_) => "granted",
         Access::NotServed => "not served",
         Access::Hidden => "hidden",
-    };
-    (word, vec![])
+    }
 }
 
-fn closed(c: &answers::Closed) -> Carried<'_> {
-    let word = if c.said.is_some() { "said" } else { "silent" };
-    (word, vec![&c.view.doc])
+fn closed(c: &answers::Closed) -> &'static str {
+    if c.said.is_some() { "said" } else { "silent" }
 }
 
-fn commented(c: &Comment) -> Carried<'_> {
-    let word = match c {
+fn commented(c: &Comment) -> &'static str {
+    match c {
         Comment::Posted(_) => "posted",
         Comment::AskWaits(_) => "ask waits",
-    };
-    (word, vec![])
+    }
 }
 
 /// Asks `$ask` of the fixture `$fx` as `$on`, and of industry answering
-/// sample `$name`: the same outcome, and each document in the sample's
-/// shape.
+/// sample `$name`: the same outcome through the port's decoders, and the
+/// fixture's answer, as it would go on the wire, in the sample's status
+/// and shape.
 macro_rules! like {
     ($wrong:ident, $fx:expr, $on:expr, $name:expr, |$i:ident, $o:ident| $ask:expr, $of:expr) => {{
         let ours = {
@@ -1134,15 +1120,20 @@ macro_rules! like {
             let $o = ON;
             $ask.await
         };
-        let ((got, got_docs), (want, want_docs)) = (came(&ours, $of), came(&theirs, $of));
+        let (got, want) = (came(&ours, $of), came(&theirs, $of));
         if got != want {
             $wrong.push(format!("{}: {got} where industry's is {want}", $name));
         }
-        if got_docs.len() != want_docs.len() {
-            $wrong.push(format!("{}: {} documents where industry's has {}", $name, got_docs.len(), want_docs.len()));
-        }
-        for (g, w) in got_docs.iter().zip(&want_docs) {
-            same_shape(g, w, $name, &mut $wrong);
+        let (status, sample) = sample($name);
+        match $fx.0.last_answer() {
+            Some((s, bytes)) => {
+                let body: Value = serde_json::from_slice(&bytes).unwrap_or_default();
+                if s != status {
+                    $wrong.push(format!("{}: {s} where industry answers {status}", $name));
+                }
+                same_shape(&body, &sample, $name, &mut $wrong);
+            }
+            None => $wrong.push(format!("{}: the fixture answered nothing", $name)),
         }
     }};
 }
@@ -1223,14 +1214,14 @@ async fn the_fixture_answers_in_industrys_shapes() {
         |i, o| i.ticket(o, 99999),
         viewed
     );
-    like!(wrong, fx, on, "plan.json", |i, o| i.plan(o), answered);
+    like!(wrong, fx, on, "plan.json", |i, o| i.plan(o), plain);
     like!(
         wrong,
         fx,
         on,
         "apply.stale.json",
         |i, o| i.apply(o, &stale),
-        answered
+        plain
     );
     like!(
         wrong,
@@ -1296,7 +1287,7 @@ async fn the_fixture_answers_in_industrys_shapes() {
         on,
         "act.answer.recorded.json",
         |i, o| i.press(o, 418, &recorded),
-        answered
+        plain
     );
     like!(
         wrong,
@@ -1304,7 +1295,7 @@ async fn the_fixture_answers_in_industrys_shapes() {
         on,
         "act.answer.not-yours.json",
         |i, o| i.press(o, 418, &not_yours),
-        answered
+        plain
     );
     like!(
         wrong,
@@ -1312,7 +1303,7 @@ async fn the_fixture_answers_in_industrys_shapes() {
         on,
         "act.answer.nothing-waits.json",
         |i, o| i.press(o, 418, &nothing_waits),
-        answered
+        plain
     );
     like!(
         wrong,
@@ -1395,7 +1386,7 @@ async fn the_fixture_kept_by_labels_alone_answers_in_industrys_shapes() {
         on,
         "act.refused.json",
         |i, o| i.press(o, 431, &retry),
-        answered
+        plain
     );
     like!(
         wrong,
