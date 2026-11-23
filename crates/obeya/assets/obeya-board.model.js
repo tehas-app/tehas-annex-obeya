@@ -5,7 +5,6 @@
 import { DOWN, PATCHES_ONLY, ago, currentSays, minor, phaseName, segs, stageKey, words } from "./obeya-text.js";
 import { ticketOf } from "./obeya-store.js";
 /** @import { Board, Card, Offer, Offers, Pin, Roll, Source, Unit } from "./obeya-types" */
-/** Industry's JSON before the guards below read it. @typedef {any} Unread */
 
 const SLOTS = ["current", "next", "backlog"];
 
@@ -66,32 +65,37 @@ const GROUPS = [["feature", "Features"], ["bug", "Bugs"], ["chore", "Chores"], [
 /** A UAT preview's state, in plain words. @type {Record<string, string>} */
 const UAT_WORDS = { building: "it is being built", starting: "it is starting", pending: "it waits to start", waiting: "it waits to start", queued: "it waits to start", failed: "it failed to start", stopped: "it is stopped" };
 
-/** @param {Unread} c */
-const can = (c) => !!c && typeof c === "object" && typeof c.can === "boolean" && (c.why === null || typeof c.why === "string") && (c.can || !!c.why);
+/** An object, keys unread. @param {unknown} v @returns {v is Record<string, unknown>} */
+const rec = (v) => !!v && typeof v === "object";
+/** A string or null. @param {unknown} v */
+const sn = (v) => v === null || typeof v === "string";
+/** @param {unknown} c */
+const can = (c) => rec(c) && typeof c.can === "boolean" && sn(c.why) && (c.can || !!c.why);
 /**
  * Whether a release kind as industry offers it reads whole: every key there,
  * and a prepared one names its version bump.
- * @param {Unread} o @returns {o is Offer}
+ * @param {unknown} o @returns {o is Offer}
  */
 export function soundOffer(o) {
-  if (!o || typeof o !== "object" || !["none", "prepared"].includes(o.state) || !can(o.prepare) || !can(o.release)) return false;
-  if (!(o.version === null || typeof o.version === "string") || !(o.notes === null || typeof o.notes === "string") || !Array.isArray(o.changes)) return false;
-  if (!o.changes.every((/** @type {Unread} */ c) => c && Number.isInteger(c.issue) && typeof c.title === "string" && typeof c.kind === "string")) return false;
-  const pull = o.pull === null || (o.pull && Number.isInteger(o.pull.number) && typeof o.pull.url === "string");
-  return !!pull && (o.state === "none" || !!o.pull) && (o.uat === null || (!!o.uat && typeof o.uat === "object" && typeof o.uat.state === "string"));
+  if (!rec(o) || !(o.state === "none" || o.state === "prepared") || !can(o.prepare) || !can(o.release)) return false;
+  if (!sn(o.version) || !sn(o.notes) || !Array.isArray(o.changes)) return false;
+  if (!o.changes.every((/** @type {unknown} */ c) => rec(c) && Number.isInteger(c.issue) && typeof c.title === "string" && typeof c.kind === "string")) return false;
+  const pull = o.pull === null || (rec(o.pull) && Number.isInteger(o.pull.number) && typeof o.pull.url === "string");
+  return pull && (o.state === "none" || !!o.pull) && (o.uat === null || (rec(o.uat) && typeof o.uat.state === "string"));
 }
 
 /** An http or https address, else null. @param {unknown} u */
 const web = (u) => { try { return typeof u === "string" && /^https?:$/.test(new URL(u).protocol) ? u : null; } catch { return null; } };
 
+/** @type {unknown[]} */
 const ROLL_STATES = ["off", "waiting", "due", "prepared"];
 /**
  * Whether an offer's release roll reads whole (D13, tehas-industry#1512).
  * One that does not is left out, never taken as on.
- * @param {Unread} r @returns {r is Roll}
+ * @param {unknown} r @returns {r is Roll}
  */
-export const soundRoll = (r) => !!r && typeof r === "object" && ["off", "prepare"].includes(r.mode) && ROLL_STATES.includes(r.state) && (r.at === null || typeof r.at === "string")
-  && (r.why === null || typeof r.why === "string") && (r.state === "off" || r.mode === "prepare") && (r.state !== "waiting" || !!r.why) && typeof r.auto === "boolean";
+export const soundRoll = (r) => rec(r) && (r.mode === "off" || r.mode === "prepare") && ROLL_STATES.includes(r.state) && sn(r.at)
+  && sn(r.why) && (r.state === "off" || r.mode === "prepare") && (r.state !== "waiting" || !!r.why) && typeof r.auto === "boolean";
 /** " 12 min ago", or nothing when the roll gives no time that reads. @param {Roll} r @param {number} now */
 const rollAgo = (r, now) => { const t = Date.parse(r.at || ""); return Number.isNaN(t) ? "" : " " + ago(t, now); };
 
