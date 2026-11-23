@@ -9,7 +9,8 @@
 // or stale press reads its view again and says why in industry's words.
 import { action } from "./kit/vendor/solid.js";
 import { button, css, el } from "./obeya-kit.js";
-import { again, peek, presses, releases, said, shown, tickets, view } from "./obeya-data.render.js";
+import { again, peek, presses, releases, shown, tickets, view } from "./obeya-data.render.js";
+import { why as saidIn } from "./obeya-answers.js";
 import { usePage } from "./obeya-page.state.js";
 import { CLOSE_AS, DOWN, chatTitle, minor, ordinal, planOf, planSaid, stageNameOf } from "./obeya-text.js";
 import { render as markdown } from "./obeya-markdown.js";
@@ -62,12 +63,12 @@ export function events(P) {
     "search:list": (x) => { const q = S().q; P.clearSearch(); P.openList({ kind: "search", in: x.in }, q); },
     "dock mega:anchor": (x) => anchor(P, x.which, x.on),
     "commands:save": (x) => saveCommand(P, x),
-    "commands:share": (x) => command(P, "PATCH", x.name, { shared: x.shared }, x.shared ? "/" + x.name + " is shared with the team." : "/" + x.name + " is yours only."),
-    "commands:delete": (x) => command(P, "DELETE", x.name, undefined, "/" + x.name + " is deleted."),
+    "commands:share": (x) => command(P, x.name, () => P.ask.shareCommand(x.name, x.shared), x.shared ? "/" + x.name + " is shared with the team." : "/" + x.name + " is yours only."),
+    "commands:delete": (x) => command(P, x.name, () => P.ask.removeCommand(x.name), "/" + x.name + " is deleted."),
     "account:commands": () => P.openSheet("commands"),
     "account:tour": () => { import("./obeya-tour.js").then((m) => m.tour(P)); },
     "account:clear": () => askClear(P),
-    "account:signout": async () => { await sent(() => P.call("POST", "/api/signout", {})); P.signedOut("You are signed out."); },
+    "account:signout": async () => { await sent(() => P.ask.signOut()); P.signedOut("You are signed out."); },
   };
 }
 
@@ -183,7 +184,7 @@ const chatCall = action(function* (/** @type {Page} */ P, /** @type {(cid: strin
   if (a.body && a.body.version) page().actions.version(c.cid, a.body.version);
   // A request that could not be made is taken as answered, as before the
   // asks were named (docs/architecture.md, "Found on the way").
-  if (!a.ok && a.status !== 0) { P.toast(a.said); P.reloadChat(); return null; }
+  if (!a.ok && a.why !== "unanswered") { P.toast(a.said); P.reloadChat(); return null; }
   return a.body;
 });
 
@@ -240,12 +241,12 @@ export const pin = action(function* (/** @type {Page} */ P, /** @type {string} *
 /** Asks industry for an Auto release plan of the board. */
 export const propose = action(function* (/** @type {Page} */ P) {
   mark("plan");
-  const a = yield (P.planning || P.call("POST", P.api + "/releases/plan", {}));
+  const a = yield (P.planning || P.ask.plan());
   P.planning = null;
   const sh = P.S().sheet;
-  if (a.status !== 200 || !a.body.plan) {
+  if (!a.ok || !a.body.plan) {
     if (sh?.want) page().actions.patch({ sheet: { kind: "milestones", plan: null, save: "idle" } });
-    P.toast(said(a));
+    P.toast(saidIn(a.body));
   } else if (sh?.kind === "milestones") page().actions.patch({ sheet: { kind: "milestones", plan: a.body, save: "idle" } });
 });
 
@@ -255,11 +256,11 @@ const proposing = async (P) => { await propose(P); P.write("replace"); };
 /** @param {Page} P @param {string} saved */
 const saving = (P, saved) => { const sh = P.S().sheet; P.set({ sheet: sh ? { ...sh, save: saved } : null }); };
 
-/** The plan, applied on the board it was made from; 409 when that board changed. */
+/** The plan, applied on the board it was made from; stale when that board changed. */
 const applying = action(function* (/** @type {Page} */ P, /** @type {any} */ plan) {
   pressed(P, "releases");
   mark("apply");
-  return yield P.call("POST", P.api + "/releases/apply", { basis: plan.plan.basis });
+  return yield P.ask.apply(plan.plan.basis);
 });
 
 /** @param {Page} P */
@@ -267,8 +268,8 @@ export async function apply(P) {
   const sh = P.S().sheet;
   if (!sh || !sh.plan) return;
   const a = await applying(P, sh.plan);
-  if (a.status === 409) { P.toast(said(a)); await again(releases()); return proposing(P); }
-  if (a.status !== 200) { P.toast(said(a)); return P.loadReleases(); }
+  if (a.why === "stale") { P.toast(a.said); await again(releases()); return proposing(P); }
+  if (!a.ok) { P.toast(a.said); return P.loadReleases(); }
   P.set({ sheet: { kind: "milestones", plan: null, save: "saving" } });
   P.write("replace");
   P.toast(a.body.said || "The plan is applied: " + (a.body.moved || 0) + " tickets moved. The factory takes them in this order.");
@@ -287,8 +288,8 @@ export async function move(P, pin, to, at) {
   const slot = slots().find((x) => x.slot === to), n = pin.issue || pin.epic;
   pressed(P, "releases", "t:" + n);
   saving(P, "saving");
-  const a = await sent(() => P.call("POST", P.api + "/releases/move", { pin, to, at: at < 0 ? (slot ? slot.units.length : 0) : at, basis: (P.releasesNow() || {}).basis }));
-  if (a.status !== 200) { saving(P, "idle"); P.toast(said(a)); return P.loadReleases(); }
+  const a = await sent(() => P.ask.moveUnit(pin, to, at < 0 ? (slot ? slot.units.length : 0) : at, (P.releasesNow() || {}).basis));
+  if (!a.ok) { saving(P, "idle"); P.toast(a.said); return P.loadReleases(); }
   await Promise.all([again(releases()), again(tickets())]);
   saving(P, "saved");
   const s2 = slots().find((x) => x.slot === to);
@@ -366,7 +367,7 @@ export async function planEpic(P, n) {
 const releasing = action(function* (/** @type {Page} */ P, /** @type {"prepare" | "release"} */ step, /** @type {string} */ kind) {
   pressed(P, "releases");
   mark("release:" + kind);
-  const a = yield P.call("POST", P.api + "/releases/" + step, { kind });
+  const a = yield P.ask[step](kind);
   // The board as it is now, with the press's busy mark until it is read.
   yield Promise.all([again(releases()), again(tickets())]);
   return a;
@@ -378,8 +379,8 @@ const releasing = action(function* (/** @type {Page} */ P, /** @type {"prepare" 
  */
 async function releaseStep(P, step, kind) {
   const a = await releasing(P, step, kind);
-  P.toast(a.status === 200 && typeof a.body.said === "string" ? a.body.said : said(a));
-  return a.status === 200;
+  P.toast(a.ok && typeof a.body.said === "string" ? a.body.said : saidIn(a.body));
+  return a.ok;
 }
 
 /** Prepare asks first: it opens a version bump. @param {Page} P @param {{ kind: string, name: string, version: string }} x */
@@ -464,8 +465,9 @@ export async function choose(P, x) {
 
 /** Anchors a menu under the bar, or lets it go. */
 export const anchor = action(function* (/** @type {Page} */ P, /** @type {string} */ which, /** @type {boolean} */ v) {
-  const a = yield P.call("PUT", P.api + "/anchors", { ...P.S().anchors, [which]: v });
-  if (a.status !== 200) { P.toast(said(a)); P.loadState(); return; }
+  const to = { ...P.S().anchors, [which]: v };
+  const a = yield P.ask.anchors(to.tasks, to.milestones);
+  if (!a.ok) { P.toast(a.said); P.loadState(); return; }
   page().actions.patch({ anchors: { tasks: !!a.body.tasks, milestones: !!a.body.milestones } });
   P.toast(v ? (which === "tasks" ? "Tasks" : "Milestones") + " stays open under the bar for you." : "Unanchored.");
 });
@@ -479,17 +481,17 @@ export const saveCommand = action(function* (/** @type {Page} */ P, /** @type {{
     P.toast("Use lowercase letters, digits and dashes, and a name not built in.");
     return;
   }
-  const a = yield P.call("POST", P.api + "/commands", x);
-  if (a.status !== 201 && a.status !== 200) P.toast(said(a));
+  const a = yield P.ask.addCommand(x.name, x.text, x.shared);
+  if (!a.ok) P.toast(a.said);
   else P.toast("Saved /" + x.name + ".");
   P.loadState();
 });
 
 /** A command shared, kept to oneself, or deleted. */
-export const command = action(function* (/** @type {Page} */ P, /** @type {string} */ method, /** @type {string} */ name, /** @type {any} */ b, /** @type {string} */ said_) {
+export const command = action(function* (/** @type {Page} */ P, /** @type {string} */ name, /** @type {() => Promise<any>} */ go, /** @type {string} */ done) {
   mark("cmd:" + name);
-  const a = yield P.call(method, P.api + "/commands/" + encodeURIComponent(name), b);
-  P.toast(a.status === 200 ? said_ : said(a));
+  const a = yield go();
+  P.toast(a.ok ? done : a.said);
   P.loadState();
 });
 
@@ -505,7 +507,7 @@ export async function attach(P, x) {
 
 const uploading = action(function* (/** @type {Page} */ P, /** @type {{ name: string, data: string }} */ x) {
   const c = yield* ensureChat(P);
-  return c ? yield P.ask.upload(c.cid, x.name, x.data) : { ok: false, status: 0, why: "down", said: DOWN, body: {} };
+  return c ? yield P.ask.upload(c.cid, x.name, x.data) : { ok: false, why: "down", said: DOWN, body: {} };
 });
 
 // ---- Asking first ----
@@ -763,8 +765,8 @@ export function askClear(P) {
     el("p", null, "None of this is part of any ticket or logbook, so once it is cleared it cannot be brought back."),
     el("p", "obeya-confirm-note", "Tickets, comments and logbooks stay just as they are. Your anchored menus stay too.")],
   "Keep my history", [["Clear all my history", "Clearing…", async () => {
-    const a = await sent(() => P.call("POST", "/api/history/clear", { confirm: "clear" }));
-    if (a.status !== 200) return P.toast(said(a));
+    const a = await sent(() => P.ask.clearHistory());
+    if (!a.ok) return P.toast(a.said);
     P.set({ chats: [], pins: [], recent: [], needs: P.S().needs.filter((x) => !x.cid) });
     P.clearSearch();
     P.newChat("replace");

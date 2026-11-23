@@ -8,8 +8,8 @@
 // which shows at once. What the first view does not need, the views over
 // the chat, the menus, the dialogs and their presses, loads on first use.
 import { button, el, face, use } from "./obeya-kit.js";
-import { again, call, each, follow, land, live, onSignIn, peek, person, releases, tickets, view, when } from "./obeya-data.render.js";
-import { PATH, ask } from "./obeya-routes.js";
+import { again, each, follow, land, live, peek, person, releases, tickets, view, when } from "./obeya-data.render.js";
+import { ask, onSignIn } from "./obeya-routes.js";
 import { CHAT_ID, at, href, order } from "./obeya-route.js";
 import { chatTitle, repoName } from "./obeya-text.js";
 import { usePage } from "./obeya-page.state.js";
@@ -292,7 +292,7 @@ function start({ window: w, document: d }) {
   }
   function startLive() {
     endLive();
-    endLive = live([page.actions.live, news], (status, text) => { if (status === 401) signedOut(text); else if (text) toast(text); });
+    endLive = live([page.actions.live, news], (why, text) => { if (why === "sign-in") signedOut(text); else if (text) toast(text); });
   }
 
   // ---- Showing what an address names ----
@@ -391,7 +391,7 @@ function start({ window: w, document: d }) {
   const hear = () => acts().then((m) => { if (!heard && alive) { heard = true; listen(m.events(P)); } });
 
   /** What the parts loaded later work with. @type {any} */
-  const P = { w, d, body, f, S, set, setCur, page, ask, call, api: PATH.base(), landing, toast, write, modal, ticketNow, releasesNow: () => peek(releases()), planning: null, peers: null, here: new Map(), there: new Map(), endLive: () => endLive(), boot: () => boot(),
+  const P = { w, d, body, f, S, set, setCur, page, ask, landing, toast, write, modal, ticketNow, releasesNow: () => peek(releases()), planning: null, peers: null, here: new Map(), there: new Map(), endLive: () => endLive(), boot: () => boot(),
     signedOut, loadState, loadTickets, loadReleases, loadView, upsertChat, openChat, openTicket, openSheet, openList, closeList, newChat, closeSheet, reloadChat,
     gone, query, clearSearch };
 

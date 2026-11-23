@@ -8,16 +8,12 @@ import { createEffect, createOptimisticStore, createRoot, flush, untrack } from 
 import { feed } from "./kit/feed.js";
 import { stream } from "./kit/stream.js";
 import { shared } from "./kit/state.js";
-import { RELEASES, STATE, TICKETS, VIEW, why } from "./obeya-answers.js";
+import { RELEASES, STATE, TICKETS, VIEW, meaning } from "./obeya-answers.js";
 import { DOWN } from "./obeya-text.js";
 import { PATH, signInNeeded } from "./obeya-routes.js";
 import { usePage } from "./obeya-page.state.js";
 
 /** @typedef {ReturnType<typeof feed>} Feed */
-/** @typedef {import("./obeya-routes.js").Reply} Answer */
-
-// The client and the sign-in hook, handed on until every caller asks by name.
-export { call, onSignIn } from "./obeya-routes.js";
 
 const HEADERS = { accept: "application/json" };
 const ASK = { credentials: /** @type {RequestCredentials} */ ("same-origin"), headers: HEADERS };
@@ -70,9 +66,6 @@ const mark = (f) => ({ m: f.meta(), e: f.error() });
  */
 export const again = async (f) => { await f.refresh(); };
 
-/** The sentence of an answer. @param {Answer} a */
-export const said = (a) => why(a.body);
-
 /** A 4xx ends the live stream for good; the kit would ask again. Defined once: it is part of the stream's key. @param {number} status */
 const refused = (status) => status >= 400 && status < 500;
 // After the server ends the stream it is asked for again at once, as the
@@ -81,9 +74,10 @@ const LIVE = { format: /** @type {"sse"} */ ("sse"), credentials: ASK.credential
 
 /**
  * The live stream, server-sent events, heard by each of `on` while the
- * root that asked lives. A 4xx ends it, and `out` gets the status and the
- * server's sentence, read from the refused answer's body.
- * @param {((e: { data: any }) => void)[]} on @param {(status: number, text: string) => void} out
+ * root that asked lives. A 4xx ends it, and `out` gets what it means
+ * ("sign-in" for a 401) and the server's sentence, read from the refused
+ * answer's body.
+ * @param {((e: { data: any }) => void)[]} on @param {(why: import("./obeya-answers.js").Why, text: string) => void} out
  * @returns {() => void} closes it
  */
 export function live(on, out) {
@@ -94,7 +88,7 @@ export function live(on, out) {
       if (!status) return;
       const body = /** @type {any} */ (untrack(() => s.error()))?.data;
       dispose();
-      out(status, body && typeof body.error === "string" ? body.error : "");
+      out(meaning("live", status), body && typeof body.error === "string" ? body.error : "");
     });
     return dispose;
   });

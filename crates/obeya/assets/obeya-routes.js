@@ -1,15 +1,14 @@
 // The page API (the spec, section 5): every route, method and body key of
 // Obeya's own server, and the one client that asks them. A caller asks by
 // name and branches on the answer's why, which MEANS in obeya-answers.js
-// reads from the status. While callers still write their own paths, the
-// answers carry the status too, and the data module hands the client on.
+// reads from the status; no caller reads the status itself.
 import { press } from "./kit/press.js";
 import { meaning, why } from "./obeya-answers.js";
 import { DOWN } from "./obeya-text.js";
 
 /** @typedef {import("./obeya-answers.js").Why} Why */
 /** @typedef {{ status: number, body: any }} Reply */
-/** @template [A=unknown] @typedef {{ ok: true, status: number, body: A } | { ok: false, status: number, why: Why, said: string, body: unknown }} Answer */
+/** @template [A=unknown] @typedef {{ ok: true, body: A } | { ok: false, why: Why, said: string, body: unknown }} Answer */
 
 const ASK = { credentials: /** @type {RequestCredentials} */ ("same-origin"), headers: { accept: "application/json" } };
 
@@ -23,9 +22,8 @@ export const signInNeeded = () => signIn();
 /** A path of the factory's: `/api/f/<factory><rest>`. @param {string} rest */
 const at = (rest) => "/api/f/" + (globalThis.document?.body?.dataset.obeyaFactory || "") + rest;
 
-/** The feeds' and the live stream's paths, and the factory's own, for callers that write theirs. */
+/** The feeds' and the live stream's paths. */
 export const PATH = Object.freeze({
-  base: () => at(""),
   state: () => at("/state"),
   tickets: () => at("/tickets"),
   releases: () => at("/releases"),
@@ -40,7 +38,7 @@ export const PATH = Object.freeze({
  * @param {string} method @param {string} path @param {unknown} [body]
  * @returns {Promise<Reply>}
  */
-export async function call(method, path, body) {
+async function call(method, path, body) {
   let a;
   try {
     // As text: a 2xx whose body is not JSON keeps its status, with {}.
@@ -63,7 +61,7 @@ export async function call(method, path, body) {
  */
 async function go(name, method, path, body) {
   const { status, body: b } = await call(method, path, body);
-  return status >= 200 && status < 300 ? { ok: true, status, body: b } : { ok: false, status, why: meaning(name, status), said: why(b), body: b };
+  return status >= 200 && status < 300 ? { ok: true, body: b } : { ok: false, why: meaning(name, status), said: why(b), body: b };
 }
 
 /** @param {string} cid @param {string} rest */
