@@ -5,11 +5,11 @@
 
 use std::borrow::Cow;
 
-use obeya::answers::{self, Tickets, View, ViewState};
+use obeya::answers::{self, Answered, Tickets, View, ViewState};
 use obeya::decide::releases::Places;
 use obeya::decide::state::{self, Stage};
 use obeya::decide::tickets::{self, Ticket};
-use obeya::industry::{self, HttpIndustry, Industry, On};
+use obeya::industry::{self, Fail, HttpIndustry, Industry, On};
 use serde_json::Value;
 
 /// `tickets_from`'s shape, as e2e calls it.
@@ -40,6 +40,17 @@ fn the_items_tehas_e2e_reads_keep_their_paths_and_shapes() {
     let _: fn(&str) -> Cow<'_, str> = state::stage_name;
     let _: fn(&str) -> Option<&str> = state::other_stage;
     let _ = Stage::Queue;
+
+    // The ticket answer: its raw document, and the view it reads as.
+    fn doc(t: &answers::Ticket) -> Option<Value> {
+        t.doc.read()
+    }
+    let _ = doc;
+    let _: fn(answers::Ticket) -> Result<Answered<View>, Fail> = answers::Ticket::read;
+    fn view(a: &Answered<View>) -> &ViewState {
+        &a.read.state
+    }
+    let _ = view;
 
     fn shape(t: &Ticket) -> (u64, &str, Option<Stage>) {
         (t.n, t.kind.as_str(), t.stage)
