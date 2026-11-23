@@ -1,5 +1,5 @@
 # What industry hands Obeya, copied by refresh.sh. Do not edit.
-industry 832d7fa89eabc14d511dbe2c459a7d9ed26777e1
+industry e305947b22ae8648c3831c0a5124cbd5201b6c4d
 b724dfc36312cf60eb3852b2275ecb256636ccb83337554069628b2a59bedf70  act.answer.not-allowed.json
 215deb9fad7dd8c50f52fbf82de5fb306d4f9ca12e015942da48c391d2542ae5  act.answer.nothing-waits.json
 ddeb9e4f104902448c2b4afee9c840c21709643cb9156f841da786a0cdfeedab  act.answer.not-yours.json
@@ -67,5 +67,5 @@ d5f213f4de43ffb80d6bc3045296d01e67a4f3b0901e56820c8c1d9f9deeb9a2  who.factory.js
 7000f43294771e2a7b856f6c71ce7a0c9ec802e7aa916bbcddb529e078bd9bc9  who.json
 1e84b2f1b0cb2294170addc3e6f66a2d34b84fe8845d316d6533d2d47cb63f24  who.not-on.json
 835dc5f671f96cfe080d7f146646eddbbac50189eedbefa5cd4f443357245da5  withdraw.json
-fd6ffcc77072ac8a092040d59051a4fe5e782e6034bb06e1d9f2cbb66b128055  events.envelopes.sse
+f7de307e9970ef2e8ab3f408d6b151a894a521ab2d16f7837c3bdf07e6cf33b7  events.envelopes.sse
 2ed0e9be1fec65d95d3ef8b0204f74db4243fa9c560bf540be467e68e67507cb  events.sse
