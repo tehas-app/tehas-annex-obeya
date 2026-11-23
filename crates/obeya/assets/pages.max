@@ -330,7 +330,7 @@ library solid 123689
 page obeya 214903 59699
 total obeya 406443 111409
 lazy account 4470
-lazy acts 41134
+lazy acts 41006
 lazy board 46418
 lazy columns 8828
 lazy commands 5058
@@ -342,11 +342,11 @@ lazy list 15937
 lazy log 17919
 lazy mega 15523
 lazy preview 3639
-lazy prioritize 3241
+lazy prioritize 3086
 lazy session 3798
 lazy search 8012
 lazy signin 5301
-lazy ticket 25156
+lazy ticket 25065
 lazy tour 17835
 island account 2926
 island board 34851

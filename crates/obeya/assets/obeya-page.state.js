@@ -5,6 +5,7 @@
 // reactively; it is written only through its actions, by the page's
 // controller and by the live stream.
 import { pageStore } from "./kit/state.js";
+import { LIVE } from "./obeya-events.js";
 
 /** @typedef {import("./obeya-store.js").Person} State */
 /** @typedef {import("./obeya-store.js").Chat} Chat */
@@ -71,6 +72,8 @@ export const usePage = pageStore("obeya-page", {
           anchors: b.anchors || d.anchors, toured: b.toured !== false, recent: b.recent || [], needs: b.needs || [], commands: b.commands || [], phase: "ready" });
       });
     },
+    /** The server's clock less the page's, in ms, as the live stream opened. @param {number} skew */
+    clock(skew) { set((d) => { d.skew = skew; }); },
     /** A chat as the server says it now. @param {Chat} c */
     chat(c) { set((d) => { upsert(d, c); }); },
     /** A chat removed here or in another window. @param {string} cid */
@@ -82,22 +85,21 @@ export const usePage = pageStore("obeya-page", {
       });
     },
     /**
-     * What the live stream says that is the person's state: the clock, a
-     * chat, a line in the chat in view, a chat gone, what needs them.
+     * What the live stream says that is the person's state: a chat, a line
+     * in the chat in view, a chat gone, what needs them.
      * @param {{ data: any }} event
      */
     live({ data: e }) {
       set((d) => {
-        if (e.kind === "hello" && typeof e.at === "number") d.skew = e.at - Date.now();
-        else if (e.kind === "chat") upsert(d, e.chat);
-        else if (e.kind === "line" && e.cid === d.cur.cid) {
+        if (e.kind === LIVE.chatChanged) upsert(d, e.chat);
+        else if (e.kind === LIVE.lineAdded && e.cid === d.cur.cid) {
           const l = e.line, lines = d.cur.lines, i = lines.findIndex((x) => x.seq === l.seq);
           d.cur = { ...d.cur, lines: i >= 0 ? lines.map((x, k) => (k === i ? l : x)) : lines.concat([l]) };
-        } else if (e.kind === "gone") {
+        } else if (e.kind === LIVE.chatRemoved) {
           d.chats = d.chats.filter((c) => c.cid !== e.cid);
           d.pins = d.pins.filter((p) => p !== e.cid);
           d.needs = d.needs.filter((x) => x.cid !== e.cid);
-        } else if (e.kind === "needs") d.needs = e.needs || [];
+        } else if (e.kind === LIVE.needsChanged) d.needs = e.needs || [];
       });
     },
   }),

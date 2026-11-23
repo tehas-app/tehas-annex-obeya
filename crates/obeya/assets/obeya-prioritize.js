@@ -1,7 +1,7 @@
 // Prioritize: the whole Milestones view opens at a ticket, whose card is
 // scrolled to the middle of its column, outlined and wiggled, so it is
-// quick to find; or at an epic, whose group is unfolded and found so. The page opens the view with its address (obeya-page.js
-// hears "obeya-prioritize:open"); this finds the card once it is drawn.
+// quick to find; or at an epic, whose group is unfolded and found so. The page opens the view with its address (`open`, from
+// obeya-page.js); this finds the card once it is drawn.
 
 /** The press's icon: up and down. Trusted constant. */
 export const PRIO = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5 13V3M5 3 2.5 5.5M5 3l2.5 2.5M11 3v10M11 13l-2.5-2.5M11 13l2.5-2.5" stroke="currentColor" stroke-width="1.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>';
@@ -13,12 +13,10 @@ const WIGGLE = [
   { transform: "rotate(-2deg)" }, { transform: "rotate(2deg)" }, { transform: "rotate(-1deg)" }, { transform: "rotate(0)" },
 ];
 
-/** Opens Milestones at ticket `n`, or at epic `n`. @param {number} n @param {boolean} [epic] */
-export function prioritize(n, epic = false) {
+/** Opens Milestones at ticket `n`, or at epic `n`, by `open`. @param {number} n @param {boolean} epic @param {() => void} open */
+export function prioritize(n, epic, open) {
   const d = document;
-  /** @param {string} verb @param {any} detail */
-  const emit = (verb, detail) => d.dispatchEvent(new CustomEvent("obeya-prioritize:" + verb, { detail }));
-  emit("open", { n });
+  open();
   const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   const start = performance.now();
   /** @type {HTMLElement | null} */

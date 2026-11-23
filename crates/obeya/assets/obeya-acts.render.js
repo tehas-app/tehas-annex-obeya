@@ -15,6 +15,7 @@ import { usePage } from "./obeya-page.state.js";
 import { CLOSE_AS, DOWN, chatTitle, minor, ordinal, planOf, planSaid, stageNameOf } from "./obeya-text.js";
 import { render as markdown } from "./obeya-markdown.js";
 import { note } from "./obeya-change.js";
+import { windows } from "./obeya-events.js";
 
 /**
  * The page's context, from obeya-page.js.
@@ -29,8 +30,7 @@ import { note } from "./obeya-change.js";
 export function events(P) {
   const { S, set } = P;
   // Presses made in the person's other windows, to say who changed a view.
-  P.peers = P.w.BroadcastChannel ? new P.w.BroadcastChannel("obeya-presses:" + P.f) : null;
-  if (P.peers) P.peers.onmessage = (/** @type {MessageEvent} */ e) => { if (typeof e.data === "string") P.there.set(e.data, Date.now()); };
+  P.peers = windows(P.w, P.f, (k) => P.there.set(k, Date.now()));
   return {
     "dock:menu": (x) => set({ mega: x.which }),
     "mega:close": () => set({ mega: null }),
@@ -77,7 +77,7 @@ const RECENT = 15000;
 
 /** A press on its way, on a ticket ("t:431") or on the releases. @param {Page} P @param {string[]} keys */
 function pressed(P, ...keys) {
-  for (const k of keys) { P.here.set(k, Date.now()); if (P.peers) P.peers.postMessage(k); }
+  for (const k of keys) { P.here.set(k, Date.now()); if (P.peers) P.peers.tell(k); }
 }
 /** @param {Map<string, number>} m @param {string[]} keys */
 const recent = (m, keys) => keys.some((k) => Date.now() - (m.get(k) || 0) < RECENT);

@@ -222,7 +222,7 @@ pattern = '@(param|returns?|type|typedef|property|prop)\s*\{[^}]*\b(any|object|O
 files = ["crates/obeya/assets/**/*.js"]
 allowed = ["crates/obeya/assets/test/**"]
 comment = "//"
-max = 226
+max = 225
 why = "Added by the ratchet pull request (obeya-v2-ratchet), at today's count. The page context P, the island events and the feeds' data are typed any, and casts write any to pass tsc: obeya-board.model.js 24, obeya-acts.render.js 20, obeya-chat.render.js 18, obeya-board.render.js 16, obeya-chat.model.js 15, obeya-page.js 11, and 124 in 33 more modules. Steps O3 and O4 give the line and industry's answers types the pages can name, and O8 types P and the feeds."
 
 [[check]]
@@ -396,8 +396,8 @@ pattern = 'new (\w+\.)?CustomEvent\(|\bBroadcastChannel\(|\.postMessage\(|"tehas
 files = ["crates/obeya/assets/**/*.js"]
 allowed = ["crates/obeya/assets/obeya-events.js", "crates/obeya/assets/obeya-data.render.js", "crates/obeya/assets/test/**"]
 comment = "//"
-max = 6
-why = "Added by O8.1 at today's count: the window channel in obeya-acts.render.js (2), the island key built in obeya-page.js's listen (1), and the forged document events of obeya-parts.render.js (2) and obeya-prioritize.js (1). O8.6 gives them obeya-events.js and the islands' emit, to 0. A tehas: name counts only with its dot, so the kit's labels do not."
+max = 0
+why = "Added by O8.1 at today's count: the window channel in obeya-acts.render.js (2), the island key built in obeya-page.js's listen (1), and the forged document events of obeya-parts.render.js (2) and obeya-prioritize.js (1). O8.6 (branch obeya-v2-o8-6) gave them obeya-events.js and the islands' emit, to 0: the channel is windows() there, listen builds its keys with islandEvent, View session and Debug output are said by the chat and the ticket islands that draw them, and the ticket island says prioritize, which opens the board through the opener the page hands it. A tehas: name counts only with its dot, so the kit's labels do not."
 
 [[check]]
 id = "live-kinds-pages"
@@ -407,8 +407,8 @@ pattern = '\be\.kind\s*===\s*"(hello|chat|line|gone|needs|done|tickets|releases|
 files = ["crates/obeya/assets/**/*.js"]
 allowed = ["crates/obeya/assets/test/**"]
 comment = "//"
-max = 12
-why = "Added by O8.1 at today's count: the live stream's readers compare its kinds, obeya-page.js 7 and obeya-page.state.js 5. Only the live words count, so the log entries' kinds (obeya-log.model.js, obeya-text.js) do not. O8.6 has them compare the names in obeya-events.js, to 0."
+max = 0
+why = "Added by O8.1 at today's count: the live stream's readers compare its kinds, obeya-page.js 7 and obeya-page.state.js 5. Only the live words count, so the log entries' kinds (obeya-log.model.js, obeya-text.js) do not. O8.6 (branch obeya-v2-o8-6) has them compare LIVE in obeya-events.js, to 0, and the stream's opening event sets the clock in the data module's bridge, not in the store."
 
 # R1: the contract's names stay in their owners (docs/architecture.md, "Contract").
 
