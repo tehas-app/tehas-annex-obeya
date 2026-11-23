@@ -23,7 +23,9 @@ use crate::industry::{
     self, Down, Fail, On, REPORT_OUTPUT_MAX, REPORT_SAID_MAX, REPORT_TITLE_MAX, Refusal, Why,
 };
 use crate::live::ChannelBody;
-use crate::store::{Chat, ChatKind, Claim, Command, File, Filed, LineData, Speaker, Stale};
+use crate::store::{
+    Chat, ChatKind, Claim, Command, File, Filed, LineData, Speaker, Stale, Summary,
+};
 use crate::turn::{self, Mode};
 
 const KEEP_ALIVE: Duration = Duration::from_secs(15);
@@ -442,7 +444,7 @@ async fn state(app: &Arc<App>, who: &Who, f: &str, st: &crate::session::Standing
     let Ok(p) = app.stores.person(&who.login) else {
         return store_failed();
     };
-    let chats: Vec<Value> = p
+    let chats: Vec<Summary> = p
         .chats(f)
         .unwrap_or_default()
         .iter()

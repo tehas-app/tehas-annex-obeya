@@ -271,7 +271,48 @@ impl ChatKind {
     }
 }
 
+/// A chat as the pages list it, and as the live stream says it changed:
+/// its own fields, and whether helper work runs in it and whether a choice
+/// in it waits for the person.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Summary {
+    pub cid: String,
+    pub helper: String,
+    pub title: Option<String>,
+    pub kind: ChatKind,
+    pub ticket: Option<u64>,
+    pub draft: &'static str,
+    pub filed: Option<u64>,
+    pub joined: bool,
+    pub pinned: bool,
+    pub unread: Option<String>,
+    pub busy: bool,
+    pub waiting: bool,
+    pub at: i64,
+    pub version: u32,
+}
+
 impl Chat {
+    /// The chat as the pages list it.
+    pub fn summary(&self, busy: bool, waiting: bool) -> Summary {
+        Summary {
+            cid: self.cid.clone(),
+            helper: self.helper.clone(),
+            title: self.title.clone(),
+            kind: self.kind,
+            ticket: self.ticket,
+            draft: self.draft_state(),
+            filed: self.filed,
+            joined: self.joined(),
+            pinned: self.pinned_at.is_some(),
+            unread: self.unread.clone(),
+            busy,
+            waiting,
+            at: self.at,
+            version: self.version,
+        }
+    }
+
     /// `none`, `open`, `kept` or `filed`.
     pub fn draft_state(&self) -> &'static str {
         match &self.draft {
@@ -1750,6 +1791,33 @@ impl Person {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_summary_writes_the_fields_in_the_order_the_page_has_read_them() {
+        let c = Chat {
+            cid: "k7m2q9x4a".to_owned(),
+            factory: "acme".to_owned(),
+            helper: "millwright".to_owned(),
+            title: Some("Fix the login".to_owned()),
+            kind: ChatKind::Ticket,
+            ticket: Some(431),
+            draft: None,
+            kept: false,
+            filed: None,
+            pinned_at: Some(5),
+            unread: Some("a reply".to_owned()),
+            at: 1_700_000_000_000,
+            version: 3,
+        };
+        assert_eq!(
+            serde_json::to_string(&c.summary(true, false)).unwrap(),
+            concat!(
+                r#"{"cid":"k7m2q9x4a","helper":"millwright","title":"Fix the login","kind":"ticket","#,
+                r#""ticket":431,"draft":"none","filed":null,"joined":false,"pinned":true,"#,
+                r#""unread":"a reply","busy":true,"waiting":false,"at":1700000000000,"version":3}"#
+            )
+        );
+    }
 
     #[test]
     fn a_chat_kind_reads_as_it_is_written() {

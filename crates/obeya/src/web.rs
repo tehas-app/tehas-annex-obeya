@@ -39,7 +39,7 @@ use crate::live::Hub;
 use crate::memory::{Hit, Memory};
 use crate::model::Model;
 use crate::session::{Sessions, Standing};
-use crate::store::{Chat, Draft, Line, LineData, Speaker, Stores};
+use crate::store::{Chat, Draft, Line, LineData, Speaker, Stores, Summary};
 use crate::{Fut, Secret, assets, bridge, fixture};
 
 pub type Out = BoxBody<Bytes, Infallible>;
@@ -1101,19 +1101,14 @@ impl App {
     }
 
     /// The page's view of one chat.
-    pub(crate) fn summary(&self, login: &str, c: &Chat) -> Value {
+    pub(crate) fn summary(&self, login: &str, c: &Chat) -> Summary {
         let waiting = self
             .stores
             .person(login)
             .ok()
             .and_then(|p| p.lines(&c.cid).ok())
             .is_some_and(|l| open_choice(&l));
-        json!({
-            "cid": c.cid, "helper": c.helper, "title": c.title, "kind": c.kind, "ticket": c.ticket,
-            "draft": c.draft_state(), "filed": c.filed, "joined": c.joined(), "pinned": c.pinned_at.is_some(),
-            "unread": c.unread, "busy": self.busy(login, &c.cid), "waiting": waiting,
-            "at": c.at, "version": c.version,
-        })
+        c.summary(self.busy(login, &c.cid), waiting)
     }
 
     /// Tells the person's pages that a chat changed.
