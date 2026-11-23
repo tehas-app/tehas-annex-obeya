@@ -131,8 +131,9 @@ writes it:
   its branch.
   `scripts/tehas_test.py` checks all four, with no network.
 
-A pull takes the theme, the business rules, the logo and logotype, the
-fonts, tehas's key and the front-end kit (`host/fun/kit/`, tehas
+A pull takes the theme, the business rules (`host/fun/pages.css`, of which
+the build serves the rules `assets/pages.rules` names as `business.css`),
+the logo and logotype, the fonts, tehas's key and the front-end kit (`host/fun/kit/`, tehas
 `host/docs/frontend.md`), which must match its own MANIFEST.
 
 The build stops when a vendored file the pages need is missing, so no
