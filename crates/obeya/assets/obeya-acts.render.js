@@ -17,7 +17,7 @@ import { render as markdown } from "./obeya-markdown.js";
 import { note } from "./obeya-change.js";
 import { windows } from "./obeya-events.js";
 
-/** @import { Acts, Approve, Chat, Offered, Page, Pin, Planned, Ticket } from "./obeya-types" */
+/** @import { Acts, Approve, Chat, LineChoice, NewChat, Offered, Page, Pin, Marked, Planned, Ticket, Told } from "./obeya-types" */
 
 /**
  * What the islands loaded later say, by event, as the page hears the first
@@ -94,17 +94,17 @@ const page = () => usePage();
 /**
  * The open view changed under the person: a quiet note says what and who.
  * From the ticket's row ("row"), its view ("view"), or the board.
- * @param {Page} P @param {number} n @param {unknown} was @param {unknown} now @param {"row" | "view" | "releases"} from
+ * @type {Told}
  */
-export function told(P, n, was, now, from) {
+export const told = (P, n, ...[was, now, from]) => {
   const keys = from === "releases" ? ["releases"] : ["t:" + n, "releases"], who = { here: recent(P.here, keys), there: recent(P.there, keys) };
   /** @param {Ticket} t */
   const row = (t) => ({ stage: stageNameOf(t), release: t.release || null, hold: !!t.hold });
   /** @param {Acts} v */
   const acts = (v) => ({ acts: ((v.millwright && v.millwright.acts) || []).length });
-  const text = from === "releases" ? note({ releases: true, ...who }) : was && now ? note({ n, ...(from === "row" ? { was: row(/** @type {Ticket} */ (was)), now: row(/** @type {Ticket} */ (now)) } : { was: acts(/** @type {Acts} */ (was)), now: acts(/** @type {Acts} */ (now)) }), ...who }) : null;
+  const text = from === "releases" ? note({ releases: true, ...who }) : was && now ? note({ n, ...(from === "row" ? { was: row(was), now: row(now) } : { was: acts(was), now: acts(now) }), ...who }) : null;
   if (text) P.toast(text);
-}
+};
 
 // ---- Presses in the chat ----
 
@@ -112,7 +112,7 @@ export function told(P, n, was, now, from) {
 function* ensureChat(P) {
   const c = P.S().cur.chat;
   if (c) return c;
-  const a = /** @type {import("./obeya-routes.js").Answer<{ chat: Chat }>} */ (yield P.ask.newChat());
+  const a = /** @type {NewChat} */ (yield P.ask.newChat());
   if (!a.ok) { P.toast(a.said); return null; }
   page().actions.chat(a.body.chat);
   page().actions.cur({ cid: a.body.chat.cid, chat: a.body.chat });
@@ -302,7 +302,7 @@ export const shift = action(function* (/** @type {Page} */ P, /** @type {Pin} */
 
 /** A press on a ticket, as industry's ticket page makes it. */
 const acting = action(function* (/** @type {Page} */ P, /** @type {number} */ n, /** @type {import("./obeya-routes.js").Press} */ p) {
-  /** @type {{ kind: string, choice?: unknown }} */
+  /** @type {Marked} */
   const act = p.kind === "offered" ? p.act : p;
   pressed(P, "t:" + n);
   mark("act:" + n + ":" + act.kind + (act.choice ? ":" + act.choice : ""));
@@ -448,7 +448,7 @@ function askApprove(P, x, go) {
     }]], "obeya-primary");
 }
 
-/** A choice in a line; where it leads opens. @param {Page} P @param {{ seq: number, choice: string }} x */
+/** A choice in a line; where it leads opens. @param {Page} P @param {LineChoice} x */
 export async function choose(P, x) {
   const b = await chatCall(P, (cid, version) => P.ask.choose(cid, x.seq, x.choice, version), "choose:" + x.seq + ":" + x.choice);
   const go = b && b.go;

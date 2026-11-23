@@ -146,6 +146,15 @@ export type Offered = { kind: string } & Record<string, unknown>;
 // What a ticket's view says of the planner's presses, to count them.
 export type Acts = { millwright?: { acts?: unknown[] } | null };
 
+// The note when the open view changed: a row, a view or the board, each
+// with its own before and after.
+export type Told = (P: Page, n: number, ...a: [Ticket | null, Ticket | null, "row"] | [Acts | null, Acts | null, "view"] | [null, null, "releases"]) => void;
+
+// The new chat's answer, a press as it is marked, and a choice in a line.
+export type NewChat = import("./obeya-routes.js").Answer<{ chat: Chat }>;
+export type Marked = { kind: string; choice?: unknown };
+export type LineChoice = { seq: number; choice: string };
+
 // The page's context (obeya-page.js, `P`): what the parts loaded later
 // (the presses, the tour, the dialogs) read and ask through.
 type Person = import("./obeya-store.js").Person;
