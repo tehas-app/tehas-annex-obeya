@@ -1056,143 +1056,279 @@ fn same_shape(got: &Value, want: &Value, at: &str, out: &mut Vec<String>) {
     }
 }
 
+/// How an answer came out, to compare the fixture's with industry's: the
+/// outcome in words, and the documents it carries as they came.
+fn came<T>(r: &Result<T, Fail>, of: fn(&T) -> Carried<'_>) -> (String, Vec<Value>) {
+    match r {
+        Ok(t) => {
+            let (word, docs) = of(t);
+            let docs = docs.into_iter().map(|d| d.as_json().clone()).collect();
+            (word.to_owned(), docs)
+        }
+        Err(Fail::Refused(f)) => (format!("{:?}, said: {}", f.why, f.said.is_some()), vec![]),
+        Err(other) => (format!("{other:?}"), vec![]),
+    }
+}
+
+/// An answer's variant in words, and the documents in it.
+type Carried<'a> = (&'static str, Vec<&'a answers::Verbatim>);
+
+fn plain<T>(_: &T) -> Carried<'_> {
+    ("yes", vec![])
+}
+
+fn answered<T>(a: &answers::Answered<T>) -> Carried<'_> {
+    ("yes", vec![&a.doc])
+}
+
+fn viewed(t: &answers::Ticket) -> Carried<'_> {
+    let word = if t.view.is_some() {
+        "a view"
+    } else {
+        "no view"
+    };
+    (word, vec![&t.doc])
+}
+
+fn boarded(b: &Board) -> Carried<'_> {
+    match b {
+        Board::Read(a) => ("read", vec![&a.doc]),
+        Board::NotPlanned => ("not planned", vec![]),
+    }
+}
+
+fn granted(a: &Access) -> Carried<'_> {
+    let word = match a {
+        Access::Granted(_) => "granted",
+        Access::NotServed => "not served",
+        Access::Hidden => "hidden",
+    };
+    (word, vec![])
+}
+
+fn closed(c: &answers::Closed) -> Carried<'_> {
+    let word = if c.said.is_some() { "said" } else { "silent" };
+    (word, vec![&c.view.doc])
+}
+
+fn commented(c: &Comment) -> Carried<'_> {
+    let word = match c {
+        Comment::Posted(_) => "posted",
+        Comment::AskWaits(_) => "ask waits",
+    };
+    (word, vec![])
+}
+
+/// Asks `$ask` of the fixture `$fx` as `$on`, and of industry answering
+/// sample `$name`: the same outcome, and each document in the sample's
+/// shape.
+macro_rules! like {
+    ($wrong:ident, $fx:expr, $on:expr, $name:expr, |$i:ident, $o:ident| $ask:expr, $of:expr) => {{
+        let ours = {
+            let $i = $fx;
+            let $o = $on;
+            $ask.await
+        };
+        let theirs = {
+            let $i = &playing($name).await;
+            let $o = ON;
+            $ask.await
+        };
+        let ((got, got_docs), (want, want_docs)) = (came(&ours, $of), came(&theirs, $of));
+        if got != want {
+            $wrong.push(format!("{}: {got} where industry's is {want}", $name));
+        }
+        if got_docs.len() != want_docs.len() {
+            $wrong.push(format!("{}: {} documents where industry's has {}", $name, got_docs.len(), want_docs.len()));
+        }
+        for (g, w) in got_docs.iter().zip(&want_docs) {
+            same_shape(g, w, $name, &mut $wrong);
+        }
+    }};
+}
+
 #[tokio::test]
 async fn the_fixture_answers_in_industrys_shapes() {
     let world = Arc::new(FixtureWorld::new());
-    let i = FixtureIndustry(Arc::clone(&world));
-    let f = format!("/obeya/f/{}", obeya::fixture::FACTORY);
-    let calls: [(Method, String, Option<Value>, &str); 21] = [
-        (
-            Method::POST,
-            "/obeya/take".into(),
-            Some(json!({"code": "c", "verifier": "v"})),
-            "take.json",
-        ),
-        (Method::GET, "/obeya/who".into(), None, "who.json"),
-        (
-            Method::GET,
-            format!("/obeya/who?factory={}", obeya::fixture::FACTORY),
-            None,
-            "who.factory.json",
-        ),
-        (Method::GET, "/obeya/serves".into(), None, "serves.json"),
-        (Method::GET, format!("{f}/tickets"), None, "tickets.json"),
-        (Method::GET, format!("{f}/releases"), None, "releases.json"),
-        (Method::GET, format!("{f}/ticket/431"), None, "ticket.json"),
-        (
-            Method::GET,
-            format!("{f}/ticket/99999"),
-            None,
-            "ticket.missing.json",
-        ),
-        (
-            Method::POST,
-            format!("{f}/releases/plan"),
-            Some(json!({})),
-            "plan.json",
-        ),
-        (
-            Method::POST,
-            format!("{f}/releases/apply"),
-            Some(json!({"basis": "0000"})),
-            "apply.stale.json",
-        ),
-        (
-            Method::POST,
-            format!("{f}/ticket/435/comment"),
-            Some(json!({"text": "Merge it."})),
-            "comment.ask.json",
-        ),
-        (
-            Method::POST,
-            format!("{f}/ticket/432/comment"),
-            Some(json!({"text": "Fine."})),
-            "comment.json",
-        ),
-        (
-            Method::POST,
-            format!("{f}/ticket/444/text"),
-            Some(json!({"append": "An empty list says what to do next."})),
-            "text.json",
-        ),
-        (
-            Method::POST,
-            format!("{f}/ticket/428/text"),
-            Some(json!({"append": "The scope step says what is left out."})),
-            "text.frozen.json",
-        ),
-        (
-            Method::POST,
-            format!("{f}/ticket/443/change"),
-            Some(
-                json!({"title": "Ticket page shows who asked", "body": "## What\n\nTicket page shows who asked, and when."}),
-            ),
-            "change.json",
-        ),
-        (
-            Method::POST,
-            format!("{f}/ticket/424/act"),
-            Some(json!({"kind": "close", "reason": "not_planned"})),
-            "act.close.json",
-        ),
-        (
-            Method::POST,
-            format!("{f}/ticket/440/act"),
-            Some(json!({"kind": "close", "reason": "completed"})),
-            "act.close.refused.json",
-        ),
-        // An answer to #418's question (D26): by its word, as the person;
-        // as another; and a word the question does not offer.
-        (
-            Method::POST,
-            format!("{f}/ticket/418/act"),
-            Some(json!({"issue": 418, "choice": "option:1", "by": obeya::fixture::LOGIN})),
-            "act.answer.recorded.json",
-        ),
-        (
-            Method::POST,
-            format!("{f}/ticket/418/act"),
-            Some(json!({"issue": 418, "choice": "option:1", "by": "bea"})),
-            "act.answer.not-yours.json",
-        ),
-        (
-            Method::POST,
-            format!("{f}/ticket/418/act"),
-            Some(json!({"issue": 418, "choice": "option:9", "by": obeya::fixture::LOGIN})),
-            "act.answer.nothing-waits.json",
-        ),
-        (
-            Method::POST,
-            "/obeya/signout".into(),
-            Some(json!({})),
-            "signout.json",
-        ),
-    ];
+    let fx = &FixtureIndustry(Arc::clone(&world));
+    let on = On {
+        session: "fixture",
+        factory: obeya::fixture::FACTORY,
+    };
     let mut wrong = Vec::new();
-    for (method, path, b, name) in calls {
-        let a = i.call(method, &path, Some("fixture"), b).await.unwrap();
-        let (status, want) = sample(name);
-        if a.status != status {
-            wrong.push(format!(
-                "{path}: {} where industry answers {status}",
-                a.status
-            ));
-        }
-        same_shape(&a.body, &want, name, &mut wrong);
-    }
-    // The fixture's tickets read as industry's do, every one.
-    let places = crate::common::places_in(
-        &i.call(Method::GET, &format!("{f}/releases"), Some("fixture"), None)
-            .await
-            .unwrap()
-            .body,
+    let by = obeya::fixture::LOGIN.to_owned();
+    let answer = |k: u32, by: &str| {
+        Press::Answer(AnswerAsk {
+            choice: Choice::Option(k),
+            by: by.to_owned(),
+        })
+    };
+    let (recorded, not_yours, nothing_waits) = (answer(1, &by), answer(1, "bea"), answer(9, &by));
+    let stale = ApplyAsk {
+        basis: AsCame::of(&json!("0000")),
+    };
+    let merge = CommentAsk {
+        text: "Merge it.".into(),
+        answers_ask: false,
+    };
+    let fine = CommentAsk {
+        text: "Fine.".into(),
+        answers_ask: false,
+    };
+    let change = ChangeAsk {
+        title: "Ticket page shows who asked".into(),
+        body: "## What\n\nTicket page shows who asked, and when.".into(),
+    };
+    let close = |reason| Close {
+        reason,
+        of: None,
+        note: None,
+    };
+    let (not_planned, completed) = (
+        close(CloseReason::NotPlanned),
+        close(CloseReason::Completed),
     );
-    let t = i
-        .call(Method::GET, &format!("{f}/tickets"), Some("fixture"), None)
-        .await
-        .unwrap();
-    let (list, _) = crate::common::tickets_in(&t.body, &places).unwrap();
-    assert_eq!(list.len(), t.body["tickets"].as_array().unwrap().len());
+    like!(wrong, fx, on, "take.json", |i, _o| i.take("c", "v"), plain);
+    like!(wrong, fx, on, "who.json", |i, o| i.me(o.session), plain);
+    like!(
+        wrong,
+        fx,
+        on,
+        "who.factory.json",
+        |i, o| i.access(o),
+        granted
+    );
+    like!(wrong, fx, on, "tickets.json", |i, o| i.tickets(o), plain);
+    like!(
+        wrong,
+        fx,
+        on,
+        "releases.json",
+        |i, o| i.releases(o),
+        boarded
+    );
+    like!(
+        wrong,
+        fx,
+        on,
+        "ticket.json",
+        |i, o| i.ticket(o, 431),
+        viewed
+    );
+    like!(
+        wrong,
+        fx,
+        on,
+        "ticket.missing.json",
+        |i, o| i.ticket(o, 99999),
+        viewed
+    );
+    like!(wrong, fx, on, "plan.json", |i, o| i.plan(o), answered);
+    like!(
+        wrong,
+        fx,
+        on,
+        "apply.stale.json",
+        |i, o| i.apply(o, &stale),
+        answered
+    );
+    like!(
+        wrong,
+        fx,
+        on,
+        "comment.ask.json",
+        |i, o| i.comment(o, 435, &merge),
+        commented
+    );
+    like!(
+        wrong,
+        fx,
+        on,
+        "comment.json",
+        |i, o| i.comment(o, 432, &fine),
+        commented
+    );
+    like!(
+        wrong,
+        fx,
+        on,
+        "text.json",
+        |i, o| i.add_point(o, 444, "An empty list says what to do next."),
+        plain
+    );
+    like!(
+        wrong,
+        fx,
+        on,
+        "text.frozen.json",
+        |i, o| i.add_point(o, 428, "The scope step says what is left out."),
+        plain
+    );
+    like!(
+        wrong,
+        fx,
+        on,
+        "change.json",
+        |i, o| i.change(o, 443, &change),
+        plain
+    );
+    like!(
+        wrong,
+        fx,
+        on,
+        "act.close.json",
+        |i, o| i.close(o, 424, &not_planned),
+        closed
+    );
+    like!(
+        wrong,
+        fx,
+        on,
+        "act.close.refused.json",
+        |i, o| i.close(o, 440, &completed),
+        closed
+    );
+    // An answer to #418's question (D26): by its word, as the person; as
+    // another; and a word the question does not offer.
+    like!(
+        wrong,
+        fx,
+        on,
+        "act.answer.recorded.json",
+        |i, o| i.press(o, 418, &recorded),
+        answered
+    );
+    like!(
+        wrong,
+        fx,
+        on,
+        "act.answer.not-yours.json",
+        |i, o| i.press(o, 418, &not_yours),
+        answered
+    );
+    like!(
+        wrong,
+        fx,
+        on,
+        "act.answer.nothing-waits.json",
+        |i, o| i.press(o, 418, &nothing_waits),
+        answered
+    );
+    like!(
+        wrong,
+        fx,
+        on,
+        "signout.json",
+        |i, o| i.sign_out(o.session),
+        plain
+    );
+    // The fixture's tickets read as industry's do, every one.
+    let (Ok(Board::Read(board)), Ok(tickets)) = (fx.releases(on).await, fx.tickets(on).await)
+    else {
+        panic!("the fixture's board and tickets read");
+    };
+    let (list, _) = decide::tickets_from(&tickets, &Places::from_releases(&board.read));
+    assert_eq!(list.len(), tickets.tickets.len());
     assert!(
         list.iter()
             .filter(|t| !t.is_epic)
@@ -1221,42 +1357,54 @@ async fn the_fixture_kept_by_labels_alone_answers_in_industrys_shapes() {
         },
         0,
     );
-    let i = FixtureIndustry(Arc::clone(&world));
-    let f = format!("/obeya/f/{}", obeya::fixture::FACTORY);
-    let calls: [(Method, String, Option<Value>, &str); 5] = [
-        (Method::GET, format!("{f}/tickets"), None, "tickets.json"),
-        (Method::GET, format!("{f}/ticket/431"), None, "ticket.json"),
-        (
-            Method::GET,
-            format!("{f}/releases"),
-            None,
-            "releases.unplanned.json",
-        ),
-        (
-            Method::POST,
-            format!("{f}/ticket/431/act"),
-            Some(json!({"kind": "retry"})),
-            "act.refused.json",
-        ),
-        (
-            Method::POST,
-            format!("{f}/ticket/455/act"),
-            Some(json!({"kind": "close", "reason": "completed"})),
-            "act.refused.json",
-        ),
-    ];
+    let fx = &FixtureIndustry(Arc::clone(&world));
+    let on = On {
+        session: "fixture",
+        factory: obeya::fixture::FACTORY,
+    };
+    let retry = Press::AsCame {
+        kind: PressKind::Retry,
+        act: AsCame::of(&json!({"kind": "retry"})),
+    };
+    let completed = Close {
+        reason: CloseReason::Completed,
+        of: None,
+        note: None,
+    };
     let mut wrong = Vec::new();
-    for (method, path, b, name) in calls {
-        let a = i.call(method, &path, Some("fixture"), b).await.unwrap();
-        let (status, want) = sample(name);
-        if a.status != status {
-            wrong.push(format!(
-                "{path}: {} where industry answers {status}",
-                a.status
-            ));
-        }
-        same_shape(&a.body, &want, name, &mut wrong);
-    }
+    like!(wrong, fx, on, "tickets.json", |i, o| i.tickets(o), plain);
+    like!(
+        wrong,
+        fx,
+        on,
+        "ticket.json",
+        |i, o| i.ticket(o, 431),
+        viewed
+    );
+    like!(
+        wrong,
+        fx,
+        on,
+        "releases.unplanned.json",
+        |i, o| i.releases(o),
+        boarded
+    );
+    like!(
+        wrong,
+        fx,
+        on,
+        "act.refused.json",
+        |i, o| i.press(o, 431, &retry),
+        answered
+    );
+    like!(
+        wrong,
+        fx,
+        on,
+        "act.refused.json",
+        |i, o| i.close(o, 455, &completed),
+        closed
+    );
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
