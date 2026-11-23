@@ -14,9 +14,17 @@ use serde_json::{Value, json};
 use tokio::sync::{broadcast, mpsc};
 
 use crate::Fut;
-use crate::answers::HintKind;
+use crate::answers::{
+    self, Access, Answered, Applied, Board, Changed, Comment, Console, Flow, HintKind, Me, Placed,
+    Planned, ReleasePressed, ReportCan, Reported, SignedOut, Skills, Taken, TextAdded, Ticket,
+    Tickets, View,
+};
+use crate::asks::{
+    ApplyAsk, ChangeAsk, Close, CommentAsk, FileAsk, MoveAsk, Place, Press, ReleaseKind, ReportAsk,
+};
 use crate::decide;
-use crate::industry::{Answer as Reply, Down, Hint, Industry, On};
+use crate::industry::read::{self, NO_RELEASES};
+use crate::industry::{Answer as Reply, Down, Fail, Hint, Industry, On};
 use crate::model::{Answer, Args, Failure, Message, Model, ToolCall, ToolSpec};
 use crate::store::{Action, ChatKind, Choice, Choices, Draft, Filed, LineData, Speaker};
 use crate::tools::Tool;
@@ -205,9 +213,6 @@ fn refused_why(now: &str) -> &'static str {
         _ => "This ticket is done.",
     }
 }
-
-/// Industry's words for a factory that plans no releases.
-const NO_RELEASES: &str = "This factory plans no releases.";
 
 /// The release presses (D10), in industry's words (`milestones::offers`).
 const WAITS: &str = "A version bump waits to be released.";
@@ -1347,6 +1352,9 @@ pub struct World {
     state: Mutex<State>,
     events: broadcast::Sender<HintKind>,
     generation: AtomicU64,
+    /// The last answer given to the port: its status and its body's bytes,
+    /// as industry would send them.
+    last: Mutex<Option<(u16, Vec<u8>)>>,
 }
 
 impl Default for World {
@@ -1361,6 +1369,7 @@ impl World {
             state: Mutex::new(State::new()),
             events: broadcast::channel(64).0,
             generation: AtomicU64::new(0),
+            last: Mutex::new(None),
         }
     }
 
@@ -1384,13 +1393,20 @@ impl World {
         s.reporter = reporter;
     }
 
+    /// The status and the body of the last answer the port read, as
+    /// industry would have sent them. For tests that hold them to
+    /// industry's samples.
+    pub fn last_answer(&self) -> Option<(u16, Vec<u8>)> {
+        self.last.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
     /// The debug outputs filed so far, as they were asked. For tests.
     pub fn filed(&self) -> Vec<Value> {
         self.lock().filed.clone()
     }
 
     /// A press on ticket `n` that industry answered, kept for its flow.
-    fn pressed(&self, n: u64, press: &Value, answer: &Reply) {
+    fn pressed(&self, n: u64, press: &Value, answer: &Said) {
         let at = crate::bridge::rfc3339(crate::now_ms());
         let kind = press_kind(press["kind"].as_str(), press.get("by").is_some());
         let words = match (kind, press["choice"].as_str()) {
@@ -1408,7 +1424,7 @@ impl World {
             };
             (wrote, Value::Null)
         } else {
-            (Value::Null, answer.body["error"].clone())
+            (Value::Null, answer.1["error"].clone())
         };
         self.lock().presses.push((
             n,
@@ -1522,7 +1538,7 @@ impl World {
     /// person's words, and the factory starts a turn on it a little later.
     /// Either waits as pending until the factory acts, and the same press
     /// again meanwhile is refused. None when the sample is off.
-    fn blueprint_act(self: &Arc<Self>, kind: &str, body: &Value) -> Option<Result<Reply, Down>> {
+    fn blueprint_act(self: &Arc<Self>, kind: &str, body: &Value) -> Option<Said> {
         let now = crate::now_ms();
         let refuse = |why: &str| Some(reply(409, json!({"error": why})));
         {
@@ -1596,7 +1612,7 @@ impl World {
     /// takes `{"kind": "close", ...}` (D15): its rules and refusals, then
     /// the ticket leaves its release and the open list, and the answer is
     /// industry's sentence with the view after it.
-    fn close(&self, n: u64, state: &str, body: &Value) -> Result<Reply, Down> {
+    fn closing(&self, n: u64, state: &str, body: &Value) -> Said {
         let Some(reason) = body["reason"]
             .as_str()
             .and_then(|r| decide::CLOSE_REASONS.into_iter().find(|k| *k == r))
@@ -1714,592 +1730,706 @@ fn session_console(n: u64, state: &str, offset: Option<usize>) -> Value {
     json!({"run": format!("{what}-{n}-1"), "live": true, "offset": from, "next": size, "size": size, "text": &text[from..]})
 }
 
-fn reply(status: u16, body: Value) -> Result<Reply, Down> {
-    Ok(Reply { status, body })
+/// What the fixture's industry answers: a status and its JSON, which the
+/// port's own decoders read, as they read the real industry's.
+struct Said(u16, Value);
+
+impl Said {
+    fn ok(&self) -> bool {
+        self.0 == 200 || self.0 == 201
+    }
+
+    /// The answer as the port reads it, by the method's decoder, kept as
+    /// `world`'s last.
+    fn read<T>(self, world: &World, decode: fn(u16, &[u8]) -> Result<T, Fail>) -> Result<T, Fail> {
+        let bytes = serde_json::to_vec(&self.1).unwrap_or_default();
+        let answer = decode(self.0, &bytes);
+        *world.last.lock().unwrap_or_else(|e| e.into_inner()) = Some((self.0, bytes));
+        answer
+    }
 }
 
-impl FixtureIndustry {
-    async fn answer(&self, method: Method, path: &str, body: Option<Value>) -> Result<Reply, Down> {
-        let w = &self.0;
-        let asks_factory = path.contains("?factory=");
-        let offset: Option<usize> = path
-            .split_once("offset=")
-            .and_then(|(_, v)| v.split('&').next())
-            .and_then(|v| v.parse().ok());
-        let path = path.split('?').next().unwrap_or(path);
-        let segs: Vec<&str> = path.trim_start_matches('/').split('/').collect();
-        let body = body.unwrap_or_else(|| json!({}));
-        match (method, segs.as_slice()) {
-            (Method::POST, ["obeya", "take"]) => reply(200, json!({"session": "fixture"})),
-            (Method::GET, ["obeya", "who"]) if asks_factory => reply(
-                200,
-                json!({"login": LOGIN, "can_read": true, "can_file": true, "visibility": "private", "allowed": true}),
+fn reply(status: u16, body: Value) -> Said {
+    Said(status, body)
+}
+
+/// Industry's 404 for a factory Obeya is not on for, before anything else
+/// of a factory's route; else what `said` answers.
+async fn at<F: Future<Output = Said>>(on: On<'_>, said: impl FnOnce() -> F) -> Said {
+    if on.factory != FACTORY {
+        return reply(404, json!({"error": "Obeya is not on for that factory"}));
+    }
+    said().await
+}
+
+/// A press or a close on a ticket: both go to industry as one act.
+enum Act<'a> {
+    Press(&'a Press),
+    Close(&'a Close),
+}
+
+/// The two presses on a release.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Step {
+    Prepare,
+    Release,
+}
+
+// What the world answers each ask of the port, as industry would: the
+// request's own JSON as industry gets it, and today's statuses and bodies.
+impl World {
+    async fn take(&self) -> Said {
+        reply(200, json!({"session": "fixture"}))
+    }
+
+    async fn me(&self) -> Said {
+        reply(200, json!({"login": LOGIN}))
+    }
+
+    async fn sign_out(&self) -> Said {
+        reply(200, json!({"signed_out": true}))
+    }
+
+    async fn access(&self) -> Said {
+        reply(
+            200,
+            json!({"login": LOGIN, "can_read": true, "can_file": true, "visibility": "private", "allowed": true}),
+        )
+    }
+
+    async fn tickets(&self) -> Said {
+        reply(200, self.lock().tickets())
+    }
+
+    // D17: industry answers these for anyone; the fixture's world says
+    // whether Obeya shows them.
+    async fn flow(&self, n: u64) -> Said {
+        match self.lock().flow(n) {
+            Some(v) => reply(200, v),
+            None => reply(404, json!({"error": "There is no such ticket here."})),
+        }
+    }
+
+    async fn may_report(&self) -> Said {
+        let can = self.lock().reporter;
+        reply(
+            200,
+            json!({"can": can, "repo": REPORT_REPO, "private": true}),
+        )
+    }
+
+    async fn report(&self, ask: &ReportAsk) -> Said {
+        let body = json!({
+            "title": ask.title, "expected": ask.expected, "instead": ask.instead,
+            "body": ask.body,
+        });
+        tokio::time::sleep(PRESS).await;
+        let mut s = self.lock();
+        if !s.reporter {
+            return reply(
+                403,
+                json!({"error": format!("Your account cannot open issues in {REPORT_REPO}.")}),
+            );
+        }
+        let text = |k: &str| body[k].as_str().map(str::trim).unwrap_or("").to_owned();
+        let title = text("title");
+        if title.is_empty() || title.chars().count() > 200 || title.contains('\n') {
+            return reply(
+                400,
+                json!({"error": "The title must be one line of 1 to 200 characters."}),
+            );
+        }
+        let expected = text("expected");
+        if expected.is_empty() || expected.chars().count() > 4000 {
+            return reply(
+                400,
+                json!({"error": "Say what you expected, in at most 4000 characters."}),
+            );
+        }
+        if text("instead").chars().count() > 4000 {
+            return reply(
+                400,
+                json!({"error": "Say what happened instead in at most 4000 characters."}),
+            );
+        }
+        if !body["body"].is_string() {
+            return reply(400, json!({"error": "The debug output is missing."}));
+        }
+        s.filed.push(body.clone());
+        let number = 900 + s.filed.len() as u64;
+        reply(
+            200,
+            json!({"url": format!("https://example.com/{REPORT_REPO}/issues/{number}"),
+                   "number": number, "repo": REPORT_REPO, "private": true}),
+        )
+    }
+
+    async fn skills(&self) -> Said {
+        match self.lock().plugins {
+            Plugins::None => reply(200, json!({"api": 1, "chat": "obeya", "skills": []})),
+            Plugins::Sample => reply(200, sample_skills()),
+            Plugins::Down => reply(
+                503,
+                json!({"error": "The factory's plugins cannot be read just now."}),
             ),
-            (Method::GET, ["obeya", "who"]) => reply(200, json!({"login": LOGIN})),
-            (Method::POST, ["obeya", "signout"]) => reply(200, json!({"signed_out": true})),
-            (Method::GET, ["obeya", "serves"]) => reply(200, json!({"factories": [FACTORY]})),
-            (_, ["obeya", "f", f, ..]) if *f != FACTORY => {
-                reply(404, json!({"error": "Obeya is not on for that factory"}))
+        }
+    }
+
+    /// Industry's 404 for every route of the releases of a factory that
+    /// plans none.
+    fn unplanned(&self) -> Option<Said> {
+        self.lock()
+            .unplanned
+            .then(|| reply(404, json!({"error": NO_RELEASES})))
+    }
+
+    async fn releases(&self) -> Said {
+        if let Some(no) = self.unplanned() {
+            return no;
+        }
+        reply(200, self.lock().board())
+    }
+
+    /// A prepare or a release (`step`) of a release of `kind`.
+    async fn release_step(&self, step: Step, kind: ReleaseKind) -> Said {
+        if let Some(no) = self.unplanned() {
+            return no;
+        }
+        let kind = kind.word();
+        tokio::time::sleep(PRESS).await;
+        let answer = {
+            let mut s = self.lock();
+            let version = s.version(kind);
+            if step == Step::Prepare {
+                if let Err(why) = s.can_prepare(kind) {
+                    return reply(409, json!({"error": why}));
+                }
+                s.pending = Some(kind);
+                s.auto = false;
+                s.prepared_at = Some(crate::now_ms());
+                json!({"ok": true, "said": format!("The release of {version} is prepared."),
+                       "version": version, "pull": State::bump()})
+            } else {
+                if let Err(why) = s.can_release(kind) {
+                    return reply(409, json!({"error": why}));
+                }
+                // An automatic bump whose release gained a ticket
+                // since it was prepared is closed, not merged
+                // (industry's `milestones::release_bump`).
+                let k = State::slot_for(kind);
+                let more = if s.auto { s.open_in(k) } else { 0 };
+                s.pending = None;
+                s.auto = false;
+                s.prepared_at = None;
+                if more > 0 {
+                    drop(s);
+                    self.tell(HintKind::Releases);
+                    return reply(409, json!({"error": gained_said(RELEASES[k].2, more)}));
+                }
+                // Merged and tagged. A patch rolls nothing; the
+                // sample's next never empties, so no minor rolls.
+                if kind == "patch" {
+                    s.patches += 1;
+                }
+                json!({"ok": true, "said": format!("The version bump to {version} is merged. The release is tagged next."),
+                       "version": version, "pull": State::bump()})
             }
-            (Method::GET, ["obeya", "f", _, "tickets"]) => reply(200, w.lock().tickets()),
-            // D17: industry answers these for anyone; the fixture's world says
-            // whether Obeya shows them.
-            (Method::GET, ["obeya", "f", _, "ticket", n, "debug"]) => {
-                match w.lock().flow(n.parse().unwrap_or(0)) {
-                    Some(v) => reply(200, v),
-                    None => reply(404, json!({"error": "There is no such ticket here."})),
+        };
+        self.tell(HintKind::Releases);
+        reply(200, answer)
+    }
+
+    async fn plan(&self) -> Said {
+        if let Some(no) = self.unplanned() {
+            return no;
+        }
+        tokio::time::sleep(PLAN).await;
+        let s = self.lock();
+        let to = s.auto();
+        let (moves, moved, urgent) = s.moves(&to);
+        let units = s.plan_units(&to);
+        reply(
+            200,
+            json!({"plan": {"board": {"current": units[0], "next": units[1], "backlog": units[2]},
+                            "moves": moves, "basis": s.basis()},
+                   "moved": moved, "urgent": urgent}),
+        )
+    }
+
+    async fn apply(&self, ask: &ApplyAsk) -> Said {
+        if let Some(no) = self.unplanned() {
+            return no;
+        }
+        let body = json!({"basis": ask.basis.as_json()});
+        tokio::time::sleep(PRESS).await;
+        let moved = {
+            let mut s = self.lock();
+            if body["basis"].as_str() != Some(s.basis().as_str()) {
+                return reply(
+                    409,
+                    json!({"error": "The releases changed since the plan was made. Look at the new plan."}),
+                );
+            }
+            let to = s.auto();
+            let (_, moved, _) = s.moves(&to);
+            s.order = to;
+            moved
+        };
+        self.tell(HintKind::Releases);
+        self.tell(HintKind::Tickets);
+        reply(
+            200,
+            json!({"ok": true, "said": format!("The plan is applied: {moved} tickets moved. The factory takes them in this order."), "moved": moved}),
+        )
+    }
+
+    async fn move_unit(&self, ask: &MoveAsk) -> Said {
+        if let Some(no) = self.unplanned() {
+            return no;
+        }
+        let to = match &ask.to {
+            Place::Slot(s) => json!(s.word()),
+            Place::AsCame(v) => v.as_json().clone(),
+        };
+        let mut body = json!({"pin": ask.pin.as_json(), "to": to});
+        if let Some(at) = ask.at {
+            body["at"] = json!(at);
+        }
+        if let Some(basis) = &ask.basis {
+            body["basis"] = json!(basis);
+        }
+        let said = {
+            let mut s = self.lock();
+            if let Some(b) = body["basis"].as_str()
+                && b != s.basis()
+            {
+                return reply(
+                    409,
+                    json!({"error": "The releases changed since you last looked. Look at them again, and move it once more."}),
+                );
+            }
+            let n = body["pin"]["issue"]
+                .as_u64()
+                .or_else(|| body["pin"]["epic"].as_u64())
+                .unwrap_or(0);
+            let to = match body["to"].as_str() {
+                Some("current") => 0,
+                Some("next") => 1,
+                Some("backlog") => 2,
+                _ => {
+                    return reply(
+                        400,
+                        json!({"error": "a release is current, next or backlog"}),
+                    );
+                }
+            };
+            let g = s.group(n);
+            let members: Vec<u64> = s
+                .order
+                .iter()
+                .flatten()
+                .copied()
+                .filter(|m| s.group(*m) == g)
+                .collect();
+            if members.is_empty() {
+                return reply(404, json!({"error": "There is nothing here by that name."}));
+            }
+            // An epic never joins current (D8), as industry's
+            // `queue::release::place` refuses it.
+            let epic = s.items.get(&g).filter(|i| i.epic).map(|_| g);
+            let from = s.slot_of(members[0]).map(|k| RELEASES[k].0);
+            if let Some(why) = decide::epic_refused(epic, from, RELEASES[to].0) {
+                return reply(409, json!({"error": why}));
+            }
+            // Frozen work moves too (D5), as industry takes it.
+            for l in &mut s.order {
+                l.retain(|m| !members.contains(m));
+            }
+            // No place: the end, as industry reads it.
+            let at = body["at"]
+                .as_u64()
+                .and_then(|a| usize::try_from(a).ok())
+                .unwrap_or(usize::MAX);
+            let list = s.order[to].clone();
+            let mut starts = Vec::new();
+            let mut seen = BTreeSet::new();
+            for (i, m) in list.iter().enumerate() {
+                if seen.insert(s.group(*m)) {
+                    starts.push(i);
                 }
             }
-            (Method::GET, ["obeya", "f", _, "report"]) => {
-                let can = w.lock().reporter;
-                reply(
-                    200,
-                    json!({"can": can, "repo": REPORT_REPO, "private": true}),
-                )
+            let pos = starts.get(at).copied().unwrap_or(list.len());
+            let mut new = list[..pos].to_vec();
+            new.extend(&members);
+            new.extend_from_slice(&list[pos..]);
+            s.order[to] = new;
+            if to == 0 {
+                format!("#{n} is in {} now, as a patch.", RELEASES[to].2)
+            } else {
+                format!("#{n} is in {} now.", RELEASES[to].2)
             }
-            (Method::POST, ["obeya", "f", _, "report"]) => {
-                tokio::time::sleep(PRESS).await;
-                let mut s = w.lock();
-                if !s.reporter {
+        };
+        self.tell(HintKind::Releases);
+        self.tell(HintKind::Tickets);
+        reply(200, json!({"ok": true, "said": said}))
+    }
+
+    async fn console(&self, n: u64, offset: Option<u64>) -> Said {
+        let offset = offset.and_then(|o| usize::try_from(o).ok());
+        match self.state_of(n) {
+            None => reply(404, json!({"error": "There is no such open ticket here."})),
+            Some(st) if st != "build" && st != "plan" => reply(200, json!({"run": null})),
+            Some(st) => reply(200, session_console(n, &st, offset)),
+        }
+    }
+
+    async fn ticket(&self, n: u64) -> Said {
+        match self.lock().view(n) {
+            Some(v) => reply(200, v),
+            None => reply(404, json!({"error": "There is nothing here by that name."})),
+        }
+    }
+
+    /// A press or a close on ticket `n`, as industry's act takes it.
+    async fn act(self: &Arc<Self>, n: u64, act: Act<'_>) -> Said {
+        let body = match act {
+            Act::Press(Press::Reply { text }) => json!({"kind": "reply", "text": text}),
+            Act::Press(Press::Answer(a)) => {
+                json!({"issue": n, "choice": a.choice.word(), "by": a.by})
+            }
+            Act::Press(Press::AsCame { act, .. }) => act.as_json().clone(),
+            Act::Close(close) => {
+                let mut body = json!({"kind": "close", "reason": close.reason.word()});
+                if let Some(m) = close.of {
+                    body["of"] = json!(m);
+                }
+                if let Some(note) = &close.note {
+                    body["note"] = json!(note);
+                }
+                body
+            }
+        };
+        let w = self;
+        let pressed = body.clone();
+        let r = async {
+            tokio::time::sleep(PRESS).await;
+            let Some(state) = w.state_of(n) else {
+                return reply(404, json!({"error": "There is nothing here by that name."}));
+            };
+            let kind = press_kind(body["kind"].as_str(), body.get("by").is_some());
+            // Industry refuses every press on a ticket of a factory
+            // kept by labels alone, but a log (D25).
+            if kind != "log" && w.lock().labels_only {
+                return reply(409, json!({"error": LABELS_ONLY}));
+            }
+            if kind == "close" {
+                return w.closing(n, &state, &body);
+            }
+            // An answer is {issue, choice, by}, as the person signed
+            // in (D26); the old press of a box's label is no press.
+            if kind == "answer" {
+                if body["issue"].as_u64() != Some(n)
+                    || !body["choice"].is_string()
+                    || !body["by"].is_string()
+                {
+                    return reply(400, json!({"error": "the body is not a press"}));
+                }
+                if body["by"] != LOGIN {
                     return reply(
                         403,
-                        json!({"error": format!("Your account cannot open issues in {REPORT_REPO}.")}),
+                        json!({"error": "An answer is given as the account signed in, not as another."}),
                     );
                 }
-                let text = |k: &str| body[k].as_str().map(str::trim).unwrap_or("").to_owned();
-                let title = text("title");
-                if title.is_empty() || title.chars().count() > 200 || title.contains('\n') {
+            }
+            if n == BLUEPRINTED
+                && matches!(kind, "answer" | "reply")
+                && let Some(r) = w.blueprint_act(kind, &body)
+            {
+                return r;
+            }
+            if kind == "reply" {
+                return reply(
+                    409,
+                    json!({"error": "No question of the planner waits for a reply."}),
+                );
+            }
+            if kind == "answer" && n != BLUEPRINTED {
+                let view = w.lock().view(n).unwrap_or_default();
+                let offered = view["question"]["answers"]
+                    .as_array()
+                    .is_some_and(|l| l.iter().any(|x| x["choice"] == body["choice"]));
+                if !offered {
+                    return reply(409, json!({"error": NOTHING_WAITS}));
+                }
+            }
+            let next = match (kind, state.as_str()) {
+                ("retry", "stop") => Some("build"),
+                ("start", "approve") => Some("queue"),
+                ("answer", "ask") => Some("plan"),
+                // A plan or a refine, as industry's queue takes them:
+                // only for a ticket not ready or in line, and not held.
+                ("plan" | "refine", _) if w.lock().held.contains_key(&n) => {
+                    return reply(409, json!({"error": HELD_REFUSED}));
+                }
+                ("plan" | "refine", "queue" | "approve") => None,
+                ("plan" | "refine", now) => {
+                    return reply(409, json!({"error": refused_why(now)}));
+                }
+                ("top", _) | ("hold", _) | ("release", _) => None,
+                _ => {
                     return reply(
-                        400,
-                        json!({"error": "The title must be one line of 1 to 200 characters."}),
+                        409,
+                        json!({"error": "That press does not fit the ticket's state."}),
                     );
                 }
-                let expected = text("expected");
-                if expected.is_empty() || expected.chars().count() > 4000 {
-                    return reply(
-                        400,
-                        json!({"error": "Say what you expected, in at most 4000 characters."}),
-                    );
-                }
-                if text("instead").chars().count() > 4000 {
-                    return reply(
-                        400,
-                        json!({"error": "Say what happened instead in at most 4000 characters."}),
-                    );
-                }
-                if !body["body"].is_string() {
-                    return reply(400, json!({"error": "The debug output is missing."}));
-                }
-                s.filed.push(body.clone());
-                let number = 900 + s.filed.len() as u64;
-                reply(
-                    200,
-                    json!({"url": format!("https://example.com/{REPORT_REPO}/issues/{number}"),
-                           "number": number, "repo": REPORT_REPO, "private": true}),
-                )
+            };
+            if kind == "hold" && matches!(state.as_str(), "plan" | "build") {
+                return reply(
+                    409,
+                    json!({"error": "Work in progress is never pulled from the production line."}),
+                );
             }
-            (Method::GET, ["obeya", "f", _, "skills"]) => match w.lock().plugins {
-                Plugins::None => reply(200, json!({"api": 1, "chat": "obeya", "skills": []})),
-                Plugins::Sample => reply(200, sample_skills()),
-                Plugins::Down => reply(
-                    503,
-                    json!({"error": "The factory's plugins cannot be read just now."}),
-                ),
-            },
-            (_, ["obeya", "f", _, "releases", ..]) if w.lock().unplanned => {
-                reply(404, json!({"error": NO_RELEASES}))
+            if kind == "hold" {
+                let reason = body["reason"].as_str().unwrap_or("").trim().to_owned();
+                w.lock().held.insert(n, reason);
             }
-            (Method::GET, ["obeya", "f", _, "releases"]) => reply(200, w.lock().board()),
-            (Method::POST, ["obeya", "f", _, "releases", step @ ("prepare" | "release")]) => {
-                let kind = match body["kind"].as_str() {
-                    Some("minor") => "minor",
-                    Some("patch") => "patch",
-                    _ => {
-                        return reply(400, json!({"error": "The press names no kind of release."}));
-                    }
-                };
-                tokio::time::sleep(PRESS).await;
-                let answer = {
-                    let mut s = w.lock();
-                    let version = s.version(kind);
-                    if *step == "prepare" {
-                        if let Err(why) = s.can_prepare(kind) {
-                            return reply(409, json!({"error": why}));
-                        }
-                        s.pending = Some(kind);
-                        s.auto = false;
-                        s.prepared_at = Some(crate::now_ms());
-                        json!({"ok": true, "said": format!("The release of {version} is prepared."),
-                               "version": version, "pull": State::bump()})
-                    } else {
-                        if let Err(why) = s.can_release(kind) {
-                            return reply(409, json!({"error": why}));
-                        }
-                        // An automatic bump whose release gained a ticket
-                        // since it was prepared is closed, not merged
-                        // (industry's `milestones::release_bump`).
-                        let k = State::slot_for(kind);
-                        let more = if s.auto { s.open_in(k) } else { 0 };
-                        s.pending = None;
-                        s.auto = false;
-                        s.prepared_at = None;
-                        if more > 0 {
-                            drop(s);
-                            w.tell(HintKind::Releases);
-                            return reply(409, json!({"error": gained_said(RELEASES[k].2, more)}));
-                        }
-                        // Merged and tagged. A patch rolls nothing; the
-                        // sample's next never empties, so no minor rolls.
-                        if kind == "patch" {
-                            s.patches += 1;
-                        }
-                        json!({"ok": true, "said": format!("The version bump to {version} is merged. The release is tagged next."),
-                               "version": version, "pull": State::bump()})
-                    }
-                };
-                w.tell(HintKind::Releases);
-                reply(200, answer)
+            if kind == "release" {
+                w.lock().held.remove(&n);
             }
-            (Method::POST, ["obeya", "f", _, "releases", "plan"]) => {
-                tokio::time::sleep(PLAN).await;
-                let s = w.lock();
-                let to = s.auto();
-                let (moves, moved, urgent) = s.moves(&to);
-                let units = s.plan_units(&to);
-                reply(
-                    200,
-                    json!({"plan": {"board": {"current": units[0], "next": units[1], "backlog": units[2]},
-                                    "moves": moves, "basis": s.basis()},
-                           "moved": moved, "urgent": urgent}),
-                )
-            }
-            (Method::POST, ["obeya", "f", _, "releases", "apply"]) => {
-                tokio::time::sleep(PRESS).await;
-                let moved = {
-                    let mut s = w.lock();
-                    if body["basis"].as_str() != Some(s.basis().as_str()) {
-                        return reply(
-                            409,
-                            json!({"error": "The releases changed since the plan was made. Look at the new plan."}),
-                        );
-                    }
-                    let to = s.auto();
-                    let (_, moved, _) = s.moves(&to);
-                    s.order = to;
-                    moved
-                };
-                w.tell(HintKind::Releases);
-                w.tell(HintKind::Tickets);
-                reply(
-                    200,
-                    json!({"ok": true, "said": format!("The plan is applied: {moved} tickets moved. The factory takes them in this order."), "moved": moved}),
-                )
-            }
-            (Method::POST, ["obeya", "f", _, "releases", "move"]) => {
-                let said = {
-                    let mut s = w.lock();
-                    if let Some(b) = body["basis"].as_str()
-                        && b != s.basis()
-                    {
-                        return reply(
-                            409,
-                            json!({"error": "The releases changed since you last looked. Look at them again, and move it once more."}),
-                        );
-                    }
-                    let n = body["pin"]["issue"]
-                        .as_u64()
-                        .or_else(|| body["pin"]["epic"].as_u64())
-                        .unwrap_or(0);
-                    let to = match body["to"].as_str() {
-                        Some("current") => 0,
-                        Some("next") => 1,
-                        Some("backlog") => 2,
-                        _ => {
-                            return reply(
-                                400,
-                                json!({"error": "a release is current, next or backlog"}),
-                            );
-                        }
-                    };
+            if kind == "top" {
+                let mut s = w.lock();
+                if let Some(k) = s.slot_of(n) {
                     let g = s.group(n);
-                    let members: Vec<u64> = s
-                        .order
+                    let members: Vec<u64> = s.order[k]
                         .iter()
-                        .flatten()
                         .copied()
                         .filter(|m| s.group(*m) == g)
                         .collect();
-                    if members.is_empty() {
-                        return reply(404, json!({"error": "There is nothing here by that name."}));
-                    }
-                    // An epic never joins current (D8), as industry's
-                    // `queue::release::place` refuses it.
-                    let epic = s.items.get(&g).filter(|i| i.epic).map(|_| g);
-                    let from = s.slot_of(members[0]).map(|k| RELEASES[k].0);
-                    if let Some(why) = decide::epic_refused(epic, from, RELEASES[to].0) {
-                        return reply(409, json!({"error": why}));
-                    }
-                    // Frozen work moves too (D5), as industry takes it.
-                    for l in &mut s.order {
-                        l.retain(|m| !members.contains(m));
-                    }
-                    // No place: the end, as industry reads it.
-                    let at = body["at"]
-                        .as_u64()
-                        .and_then(|a| usize::try_from(a).ok())
-                        .unwrap_or(usize::MAX);
-                    let list = s.order[to].clone();
-                    let mut starts = Vec::new();
-                    let mut seen = BTreeSet::new();
-                    for (i, m) in list.iter().enumerate() {
-                        if seen.insert(s.group(*m)) {
-                            starts.push(i);
-                        }
-                    }
-                    let pos = starts.get(at).copied().unwrap_or(list.len());
-                    let mut new = list[..pos].to_vec();
-                    new.extend(&members);
-                    new.extend_from_slice(&list[pos..]);
-                    s.order[to] = new;
-                    if to == 0 {
-                        format!("#{n} is in {} now, as a patch.", RELEASES[to].2)
-                    } else {
-                        format!("#{n} is in {} now.", RELEASES[to].2)
-                    }
-                };
-                w.tell(HintKind::Releases);
-                w.tell(HintKind::Tickets);
-                reply(200, json!({"ok": true, "said": said}))
-            }
-            (Method::GET, ["obeya", "f", _, "ticket", n, "session"]) => {
-                let n: u64 = n.parse().unwrap_or(0);
-                match w.state_of(n) {
-                    None => reply(404, json!({"error": "There is no such open ticket here."})),
-                    Some(st) if st != "build" && st != "plan" => reply(200, json!({"run": null})),
-                    Some(st) => reply(200, session_console(n, &st, offset)),
+                    s.order[k].retain(|m| !members.contains(m));
+                    let mut new = members;
+                    new.extend(s.order[k].iter().copied());
+                    s.order[k] = new;
                 }
             }
-            (Method::GET, ["obeya", "f", _, "ticket", n]) => {
-                let n: u64 = n.parse().unwrap_or(0);
-                match w.lock().view(n) {
-                    Some(v) => reply(200, v),
-                    None => reply(404, json!({"error": "There is nothing here by that name."})),
-                }
+            if let Some(next) = next {
+                w.later(n, next);
             }
-            (Method::POST, ["obeya", "f", _, "ticket", n, "act"]) => {
-                let pressed = body.clone();
-                let r = async {
-                    let n: u64 = n.parse().unwrap_or(0);
-                    tokio::time::sleep(PRESS).await;
-                    let Some(state) = w.state_of(n) else {
-                        return reply(404, json!({"error": "There is nothing here by that name."}));
-                    };
-                    let kind = press_kind(body["kind"].as_str(), body.get("by").is_some());
-                    // Industry refuses every press on a ticket of a factory
-                    // kept by labels alone, but a log (D25).
-                    if kind != "log" && w.lock().labels_only {
-                        return reply(409, json!({"error": LABELS_ONLY}));
-                    }
-                    if kind == "close" {
-                        return w.close(n, &state, &body);
-                    }
-                    // An answer is {issue, choice, by}, as the person signed
-                    // in (D26); the old press of a box's label is no press.
-                    if kind == "answer" {
-                        if body["issue"].as_u64() != Some(n)
-                            || !body["choice"].is_string()
-                            || !body["by"].is_string()
-                        {
-                            return reply(400, json!({"error": "the body is not a press"}));
-                        }
-                        if body["by"] != LOGIN {
-                            return reply(
-                                403,
-                                json!({"error": "An answer is given as the account signed in, not as another."}),
-                            );
-                        }
-                    }
-                    if n == BLUEPRINTED
-                        && matches!(kind, "answer" | "reply")
-                        && let Some(r) = w.blueprint_act(kind, &body)
-                    {
-                        return r;
-                    }
-                    if kind == "reply" {
-                        return reply(
-                            409,
-                            json!({"error": "No question of the planner waits for a reply."}),
-                        );
-                    }
-                    if kind == "answer" && n != BLUEPRINTED {
-                        let view = w.lock().view(n).unwrap_or_default();
-                        let offered = view["question"]["answers"]
-                            .as_array()
-                            .is_some_and(|l| l.iter().any(|x| x["choice"] == body["choice"]));
-                        if !offered {
-                            return reply(409, json!({"error": NOTHING_WAITS}));
-                        }
-                    }
-                    let next = match (kind, state.as_str()) {
-                        ("retry", "stop") => Some("build"),
-                        ("start", "approve") => Some("queue"),
-                        ("answer", "ask") => Some("plan"),
-                        // A plan or a refine, as industry's queue takes them:
-                        // only for a ticket not ready or in line, and not held.
-                        ("plan" | "refine", _) if w.lock().held.contains_key(&n) => {
-                            return reply(409, json!({"error": HELD_REFUSED}));
-                        }
-                        ("plan" | "refine", "queue" | "approve") => None,
-                        ("plan" | "refine", now) => {
-                            return reply(409, json!({"error": refused_why(now)}));
-                        }
-                        ("top", _) | ("hold", _) | ("release", _) => None,
-                        _ => {
-                            return reply(
-                                409,
-                                json!({"error": "That press does not fit the ticket's state."}),
-                            );
-                        }
-                    };
-                    if kind == "hold" && matches!(state.as_str(), "plan" | "build") {
-                        return reply(
-                            409,
-                            json!({"error": "Work in progress is never pulled from the production line."}),
-                        );
-                    }
-                    if kind == "hold" {
-                        let reason = body["reason"].as_str().unwrap_or("").trim().to_owned();
-                        w.lock().held.insert(n, reason);
-                    }
-                    if kind == "release" {
-                        w.lock().held.remove(&n);
-                    }
-                    if kind == "top" {
-                        let mut s = w.lock();
-                        if let Some(k) = s.slot_of(n) {
-                            let g = s.group(n);
-                            let members: Vec<u64> = s.order[k]
-                                .iter()
-                                .copied()
-                                .filter(|m| s.group(*m) == g)
-                                .collect();
-                            s.order[k].retain(|m| !members.contains(m));
-                            let mut new = members;
-                            new.extend(s.order[k].iter().copied());
-                            s.order[k] = new;
-                        }
-                    }
-                    if let Some(next) = next {
-                        w.later(n, next);
-                    }
-                    let mut v = w.lock().view(n).unwrap_or_else(|| json!({}));
-                    if kind == "answer" {
-                        v["said"] = json!(ANSWER_SENT);
-                    }
-                    reply(200, v)
-                }
-                .await;
-                // The press as industry keeps it for the ticket's flow (D17).
-                if let Ok(a) = &r {
-                    let n: u64 = n.parse().unwrap_or(0);
-                    w.pressed(n, &pressed, a);
-                }
-                r
+            let mut v = w.lock().view(n).unwrap_or_else(|| json!({}));
+            if kind == "answer" {
+                v["said"] = json!(ANSWER_SENT);
             }
-            (Method::POST, ["obeya", "f", _, "ticket", n, "text"]) => {
-                let n: u64 = n.parse().unwrap_or(0);
-                tokio::time::sleep(PRESS).await;
-                let point = body["append"].as_str().unwrap_or("").trim();
-                if point.is_empty() || point.chars().count() > decide::POINT_CHARS {
-                    return reply(
-                        400,
-                        json!({"error": "A point is one or two sentences, at most 500 characters."}),
-                    );
-                }
-                {
-                    let mut s = w.lock();
-                    if !s.items.contains_key(&n) {
-                        return reply(404, json!({"error": "There is nothing here by that name."}));
-                    }
-                    if s.text_frozen(n) {
-                        return reply(
-                            409,
-                            json!({"error": format!("#{n} is being planned or built, or a part of its epic is. Its text stays as it is until that ends.")}),
-                        );
-                    }
-                    s.points.entry(n).or_default().push(point.to_owned());
-                }
-                w.tell(HintKind::Ticket(Some(n)));
-                reply(
-                    200,
-                    json!({"ok": true, "url": format!("https://example.com/acme/acme-web/issues/{n}")}),
-                )
-            }
-            (Method::POST, ["obeya", "f", _, "ticket", n, "change"]) => {
-                let n: u64 = n.parse().unwrap_or(0);
-                tokio::time::sleep(PRESS).await;
-                let title = body["title"].as_str().unwrap_or("").trim();
-                let text = body["body"].as_str().unwrap_or("");
-                if title.is_empty() || title.chars().count() > 256 || title.contains('\n') {
-                    return reply(
-                        400,
-                        json!({"error": "A title is one line of 1 to 256 characters."}),
-                    );
-                }
-                if text.len() > 60_000 {
-                    return reply(
-                        400,
-                        json!({"error": "The text is longer than 60000 bytes."}),
-                    );
-                }
-                let changed = {
-                    let mut s = w.lock();
-                    if !s.items.contains_key(&n) {
-                        return reply(404, json!({"error": "There is nothing here by that name."}));
-                    }
-                    if s.text_frozen(n) {
-                        return reply(
-                            409,
-                            json!({"error": format!("#{n} is being planned or built, or a part of its epic is. Its text stays as it is until that ends.")}),
-                        );
-                    }
-                    let was = s.items.get(&n).map(|i| (i.title.clone(), s.body_of(n, i)));
-                    let changed = was.as_ref().is_none_or(|(t, b)| t != title || b != text);
-                    s.points.remove(&n);
-                    s.bodies.insert(n, text.to_owned());
-                    if let Some(i) = s.items.get_mut(&n) {
-                        i.title = title.to_owned();
-                    }
-                    changed
-                };
-                w.tell(HintKind::Ticket(Some(n)));
-                w.tell(HintKind::Tickets);
-                reply(200, json!({"number": n, "changed": changed}))
-            }
-            (Method::POST, ["obeya", "f", _, "ticket", n, "comment"]) => {
-                let url =
-                    json!({"url": format!("https://example.com/acme/acme-web/issues/{n}#new")});
-                if n.parse::<u64>().ok() != Some(ASKED) {
-                    return reply(200, url);
-                }
-                // A comment on a ticket with an open ask is its answer, so
-                // industry wants that said (A15).
-                let mut s = w.lock();
-                if s.asking && body["answers_ask"] != json!(true) {
-                    return reply(
-                        409,
-                        json!({"error": "The millwright waits for an answer here. This comment will be taken as your answer.",
-                               "ask": {"question": ASK_QUESTION, "options": ASK_OPTIONS}}),
-                    );
-                }
-                s.asking = false;
-                reply(200, url)
-            }
-            (Method::POST, ["obeya", "f", _, "file"]) => {
-                tokio::time::sleep(FILING).await;
-                let (n, subs, epic, slot, title) = {
-                    let mut s = w.lock();
-                    let title = body["title"].as_str().unwrap_or("A new ticket").to_owned();
-                    let epic = body["epic"]
-                        .as_u64()
-                        .filter(|e| s.items.get(e).is_some_and(|i| i.epic));
-                    let subs_in: Vec<String> = body["subs"]
-                        .as_array()
-                        .into_iter()
-                        .flatten()
-                        .filter_map(|x| x["title"].as_str().map(str::to_owned))
-                        .collect();
-                    // Sub-tickets filed into an epic join it, and no parent is
-                    // filed: the answer's number is then the epic's.
-                    let joins = epic.is_some() && !subs_in.is_empty();
-                    let n = match epic {
-                        Some(e) if joins => e,
-                        _ => s.free_number(442),
-                    };
-                    let mut subs = Vec::new();
-                    let mut next = n + 1;
-                    for _ in &subs_in {
-                        next = s.free_number(next.max(458));
-                        subs.push(next);
-                        next += 1;
-                    }
-                    if !joins {
-                        s.items.insert(
-                            n,
-                            Item {
-                                title: title.clone(),
-                                state: "queue".to_owned(),
-                                epic: !subs.is_empty(),
-                                parts: subs.clone(),
-                                parent: epic,
-                            },
-                        );
-                    }
-                    for (k, t) in subs.iter().zip(&subs_in) {
-                        s.items.insert(
-                            *k,
-                            Item {
-                                title: t.clone(),
-                                state: "queue".to_owned(),
-                                epic: false,
-                                parts: Vec::new(),
-                                parent: Some(n),
-                            },
-                        );
-                    }
-                    let filed: Vec<u64> = if subs.is_empty() {
-                        vec![n]
-                    } else {
-                        subs.clone()
-                    };
-                    let slot = match epic {
-                        Some(e) => {
-                            // After the epic's other tickets, in its release.
-                            let k = s.slot_of(e).unwrap_or(2);
-                            let parts =
-                                s.items.get(&e).map(|i| i.parts.clone()).unwrap_or_default();
-                            let at = s.order[k]
-                                .iter()
-                                .rposition(|x| parts.contains(x))
-                                .map_or(s.order[k].len(), |i| i + 1);
-                            s.order[k].splice(at..at, filed.iter().copied());
-                            if let Some(i) = s.items.get_mut(&e) {
-                                i.parts.extend(&filed);
-                            }
-                            k
-                        }
-                        None => {
-                            s.order[2].extend(&filed);
-                            2
-                        }
-                    };
-                    (n, subs, epic, slot, RELEASES[slot].1)
-                };
-                w.tell(HintKind::Tickets);
-                let subs_json: Vec<Value> = subs
-                    .iter()
-                    .map(|k| json!({"number": k, "url": format!("https://example.com/acme/acme-web/issues/{k}")}))
-                    .collect();
-                reply(
-                    200,
-                    json!({"number": n, "url": format!("https://example.com/acme/acme-web/issues/{n}"),
-                                  "subs": subs_json, "epic": epic, "release": {"slot": RELEASES[slot].0, "title": title}}),
-                )
-            }
-            _ => reply(404, json!({"error": "There is nothing here by that name."})),
+            reply(200, v)
         }
+        .await;
+        // The press as industry keeps it for the ticket's flow (D17).
+        w.pressed(n, &pressed, &r);
+        r
+    }
+
+    async fn add_point(&self, n: u64, point: &str) -> Said {
+        let body = json!({"append": point});
+        tokio::time::sleep(PRESS).await;
+        let point = body["append"].as_str().unwrap_or("").trim();
+        if point.is_empty() || point.chars().count() > decide::POINT_CHARS {
+            return reply(
+                400,
+                json!({"error": "A point is one or two sentences, at most 500 characters."}),
+            );
+        }
+        {
+            let mut s = self.lock();
+            if !s.items.contains_key(&n) {
+                return reply(404, json!({"error": "There is nothing here by that name."}));
+            }
+            if s.text_frozen(n) {
+                return reply(
+                    409,
+                    json!({"error": format!("#{n} is being planned or built, or a part of its epic is. Its text stays as it is until that ends.")}),
+                );
+            }
+            s.points.entry(n).or_default().push(point.to_owned());
+        }
+        self.tell(HintKind::Ticket(Some(n)));
+        reply(
+            200,
+            json!({"ok": true, "url": format!("https://example.com/acme/acme-web/issues/{n}")}),
+        )
+    }
+
+    async fn change(&self, n: u64, ask: &ChangeAsk) -> Said {
+        let body = json!({"title": ask.title, "body": ask.body});
+        tokio::time::sleep(PRESS).await;
+        let title = body["title"].as_str().unwrap_or("").trim();
+        let text = body["body"].as_str().unwrap_or("");
+        if title.is_empty() || title.chars().count() > 256 || title.contains('\n') {
+            return reply(
+                400,
+                json!({"error": "A title is one line of 1 to 256 characters."}),
+            );
+        }
+        if text.len() > 60_000 {
+            return reply(
+                400,
+                json!({"error": "The text is longer than 60000 bytes."}),
+            );
+        }
+        let changed = {
+            let mut s = self.lock();
+            if !s.items.contains_key(&n) {
+                return reply(404, json!({"error": "There is nothing here by that name."}));
+            }
+            if s.text_frozen(n) {
+                return reply(
+                    409,
+                    json!({"error": format!("#{n} is being planned or built, or a part of its epic is. Its text stays as it is until that ends.")}),
+                );
+            }
+            let was = s.items.get(&n).map(|i| (i.title.clone(), s.body_of(n, i)));
+            let changed = was.as_ref().is_none_or(|(t, b)| t != title || b != text);
+            s.points.remove(&n);
+            s.bodies.insert(n, text.to_owned());
+            if let Some(i) = s.items.get_mut(&n) {
+                i.title = title.to_owned();
+            }
+            changed
+        };
+        self.tell(HintKind::Ticket(Some(n)));
+        self.tell(HintKind::Tickets);
+        reply(200, json!({"number": n, "changed": changed}))
+    }
+
+    async fn comment(&self, n: u64, ask: &CommentAsk) -> Said {
+        let body = json!({"text": ask.text, "answers_ask": ask.answers_ask});
+        let url = json!({"url": format!("https://example.com/acme/acme-web/issues/{n}#new")});
+        if n != ASKED {
+            return reply(200, url);
+        }
+        // A comment on a ticket with an open ask is its answer, so
+        // industry wants that said (A15).
+        let mut s = self.lock();
+        if s.asking && body["answers_ask"] != json!(true) {
+            return reply(
+                409,
+                json!({"error": "The millwright waits for an answer here. This comment will be taken as your answer.",
+                       "ask": {"question": ASK_QUESTION, "options": ASK_OPTIONS}}),
+            );
+        }
+        s.asking = false;
+        reply(200, url)
+    }
+
+    async fn file(&self, ask: &FileAsk) -> Said {
+        let subs: Vec<_> = ask
+            .subs
+            .iter()
+            .map(|s| json!({"title": s.title, "body": s.body}))
+            .collect();
+        let body = json!({
+            "draft": ask.draft, "kind": ask.kind, "title": ask.title, "body": ask.body,
+            "epic": ask.epic, "subs": subs,
+        });
+        tokio::time::sleep(FILING).await;
+        let (n, subs, epic, slot, title) = {
+            let mut s = self.lock();
+            let title = body["title"].as_str().unwrap_or("A new ticket").to_owned();
+            let epic = body["epic"]
+                .as_u64()
+                .filter(|e| s.items.get(e).is_some_and(|i| i.epic));
+            let subs_in: Vec<String> = body["subs"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|x| x["title"].as_str().map(str::to_owned))
+                .collect();
+            // Sub-tickets filed into an epic join it, and no parent is
+            // filed: the answer's number is then the epic's.
+            let joins = epic.is_some() && !subs_in.is_empty();
+            let n = match epic {
+                Some(e) if joins => e,
+                _ => s.free_number(442),
+            };
+            let mut subs = Vec::new();
+            let mut next = n + 1;
+            for _ in &subs_in {
+                next = s.free_number(next.max(458));
+                subs.push(next);
+                next += 1;
+            }
+            if !joins {
+                s.items.insert(
+                    n,
+                    Item {
+                        title: title.clone(),
+                        state: "queue".to_owned(),
+                        epic: !subs.is_empty(),
+                        parts: subs.clone(),
+                        parent: epic,
+                    },
+                );
+            }
+            for (k, t) in subs.iter().zip(&subs_in) {
+                s.items.insert(
+                    *k,
+                    Item {
+                        title: t.clone(),
+                        state: "queue".to_owned(),
+                        epic: false,
+                        parts: Vec::new(),
+                        parent: Some(n),
+                    },
+                );
+            }
+            let filed: Vec<u64> = if subs.is_empty() {
+                vec![n]
+            } else {
+                subs.clone()
+            };
+            let slot = match epic {
+                Some(e) => {
+                    // After the epic's other tickets, in its release.
+                    let k = s.slot_of(e).unwrap_or(2);
+                    let parts = s.items.get(&e).map(|i| i.parts.clone()).unwrap_or_default();
+                    let at = s.order[k]
+                        .iter()
+                        .rposition(|x| parts.contains(x))
+                        .map_or(s.order[k].len(), |i| i + 1);
+                    s.order[k].splice(at..at, filed.iter().copied());
+                    if let Some(i) = s.items.get_mut(&e) {
+                        i.parts.extend(&filed);
+                    }
+                    k
+                }
+                None => {
+                    s.order[2].extend(&filed);
+                    2
+                }
+            };
+            (n, subs, epic, slot, RELEASES[slot].1)
+        };
+        self.tell(HintKind::Tickets);
+        let subs_json: Vec<Value> = subs
+            .iter()
+            .map(|k| json!({"number": k, "url": format!("https://example.com/acme/acme-web/issues/{k}")}))
+            .collect();
+        reply(
+            200,
+            json!({"number": n, "url": format!("https://example.com/acme/acme-web/issues/{n}"),
+                          "subs": subs_json, "epic": epic, "release": {"slot": RELEASES[slot].0, "title": title}}),
+        )
     }
 }
 
 impl Industry for FixtureIndustry {
+    // Obeya asks the port's methods, each answered below; the old form
+    // goes from the trait in step O4.9.
     fn call<'a>(
         &'a self,
-        method: Method,
-        path: &'a str,
+        _method: Method,
+        _path: &'a str,
         _session: Option<&'a str>,
-        body: Option<Value>,
+        _body: Option<Value>,
     ) -> Fut<'a, Result<Reply, Down>> {
-        Box::pin(self.answer(method, path, body))
+        Box::pin(async { Err(Down::Unreachable) })
     }
 
     // Obeya asks `hints`, the stream in its terms; the old form goes from
@@ -2310,6 +2440,80 @@ impl Industry for FixtureIndustry {
         _factory: &'a str,
     ) -> Fut<'a, Result<mpsc::Receiver<Hint>, Down>> {
         Box::pin(async { Err(Down::Unreachable) })
+    }
+
+    // ---- the person
+
+    fn take<'a>(&'a self, _code: &'a str, _verifier: &'a str) -> Fut<'a, Result<Taken, Fail>> {
+        Box::pin(async move { self.0.take().await.read(&self.0, read::take) })
+    }
+
+    fn me<'a>(&'a self, _session: &'a str) -> Fut<'a, Result<Me, Fail>> {
+        Box::pin(async move { self.0.me().await.read(&self.0, read::me) })
+    }
+
+    fn sign_out<'a>(&'a self, _session: &'a str) -> Fut<'a, Result<SignedOut, Fail>> {
+        Box::pin(async move { self.0.sign_out().await.read(&self.0, read::sign_out) })
+    }
+
+    // Not a factory's route: the person's standing in any factory asked.
+    fn access<'a>(&'a self, _on: On<'a>) -> Fut<'a, Result<Access, Fail>> {
+        Box::pin(async move { self.0.access().await.read(&self.0, read::access) })
+    }
+
+    // ---- the factory's records
+
+    fn tickets<'a>(&'a self, on: On<'a>) -> Fut<'a, Result<Tickets, Fail>> {
+        Box::pin(async move {
+            at(on, || self.0.tickets())
+                .await
+                .read(&self.0, read::tickets)
+        })
+    }
+
+    fn releases<'a>(&'a self, on: On<'a>) -> Fut<'a, Result<Board, Fail>> {
+        Box::pin(async move {
+            at(on, || self.0.releases())
+                .await
+                .read(&self.0, read::releases)
+        })
+    }
+
+    fn ticket<'a>(&'a self, on: On<'a>, n: u64) -> Fut<'a, Result<Ticket, Fail>> {
+        Box::pin(async move {
+            at(on, || self.0.ticket(n))
+                .await
+                .read(&self.0, read::ticket)
+        })
+    }
+
+    fn console<'a>(
+        &'a self,
+        on: On<'a>,
+        n: u64,
+        offset: Option<u64>,
+    ) -> Fut<'a, Result<Console, Fail>> {
+        Box::pin(async move {
+            at(on, || self.0.console(n, offset))
+                .await
+                .read(&self.0, read::console)
+        })
+    }
+
+    fn flow<'a>(&'a self, on: On<'a>, n: u64) -> Fut<'a, Result<Flow, Fail>> {
+        Box::pin(async move { at(on, || self.0.flow(n)).await.read(&self.0, read::flow) })
+    }
+
+    fn may_report<'a>(&'a self, on: On<'a>) -> Fut<'a, Result<ReportCan, Fail>> {
+        Box::pin(async move {
+            at(on, || self.0.may_report())
+                .await
+                .read(&self.0, read::may_report)
+        })
+    }
+
+    fn skills<'a>(&'a self, on: On<'a>) -> Fut<'a, Result<Option<Skills>, Fail>> {
+        Box::pin(async move { at(on, || self.0.skills()).await.read(&self.0, read::skills) })
     }
 
     fn hints<'a>(&'a self, on: On<'a>) -> Fut<'a, Result<mpsc::Receiver<HintKind>, Down>> {
@@ -2333,6 +2537,139 @@ impl Industry for FixtureIndustry {
                 }
             });
             Ok(out)
+        })
+    }
+
+    // ---- the releases
+
+    fn plan<'a>(&'a self, on: On<'a>) -> Fut<'a, Result<Answered<Planned>, Fail>> {
+        Box::pin(async move { at(on, || self.0.plan()).await.read(&self.0, read::plan) })
+    }
+
+    fn apply<'a>(
+        &'a self,
+        on: On<'a>,
+        ask: &'a ApplyAsk,
+    ) -> Fut<'a, Result<Answered<Applied>, Fail>> {
+        Box::pin(async move {
+            at(on, || self.0.apply(ask))
+                .await
+                .read(&self.0, read::apply)
+        })
+    }
+
+    fn move_unit<'a>(
+        &'a self,
+        on: On<'a>,
+        ask: &'a MoveAsk,
+    ) -> Fut<'a, Result<Answered<Placed>, Fail>> {
+        Box::pin(async move {
+            at(on, || self.0.move_unit(ask))
+                .await
+                .read(&self.0, read::move_unit)
+        })
+    }
+
+    fn prepare<'a>(
+        &'a self,
+        on: On<'a>,
+        kind: ReleaseKind,
+    ) -> Fut<'a, Result<Answered<ReleasePressed>, Fail>> {
+        Box::pin(async move {
+            at(on, || self.0.release_step(Step::Prepare, kind))
+                .await
+                .read(&self.0, read::release_pressed)
+        })
+    }
+
+    fn release<'a>(
+        &'a self,
+        on: On<'a>,
+        kind: ReleaseKind,
+    ) -> Fut<'a, Result<Answered<ReleasePressed>, Fail>> {
+        Box::pin(async move {
+            at(on, || self.0.release_step(Step::Release, kind))
+                .await
+                .read(&self.0, read::release_pressed)
+        })
+    }
+
+    // ---- a ticket
+
+    fn press<'a>(
+        &'a self,
+        on: On<'a>,
+        n: u64,
+        press: &'a Press,
+    ) -> Fut<'a, Result<Answered<View>, Fail>> {
+        Box::pin(async move {
+            at(on, || self.0.act(n, Act::Press(press)))
+                .await
+                .read(&self.0, read::press)
+        })
+    }
+
+    fn close<'a>(
+        &'a self,
+        on: On<'a>,
+        n: u64,
+        close: &'a Close,
+    ) -> Fut<'a, Result<answers::Closed, Fail>> {
+        Box::pin(async move {
+            at(on, || self.0.act(n, Act::Close(close)))
+                .await
+                .read(&self.0, read::close)
+        })
+    }
+
+    fn add_point<'a>(
+        &'a self,
+        on: On<'a>,
+        n: u64,
+        point: &'a str,
+    ) -> Fut<'a, Result<TextAdded, Fail>> {
+        Box::pin(async move {
+            at(on, || self.0.add_point(n, point))
+                .await
+                .read(&self.0, read::add_point)
+        })
+    }
+
+    fn change<'a>(
+        &'a self,
+        on: On<'a>,
+        n: u64,
+        ask: &'a ChangeAsk,
+    ) -> Fut<'a, Result<Changed, Fail>> {
+        Box::pin(async move {
+            at(on, || self.0.change(n, ask))
+                .await
+                .read(&self.0, read::change)
+        })
+    }
+
+    fn comment<'a>(
+        &'a self,
+        on: On<'a>,
+        n: u64,
+        ask: &'a CommentAsk,
+    ) -> Fut<'a, Result<Comment, Fail>> {
+        Box::pin(async move {
+            at(on, || self.0.comment(n, ask))
+                .await
+                .read(&self.0, read::comment)
+        })
+    }
+
+    fn file<'a>(&'a self, on: On<'a>, ask: &'a FileAsk) -> Fut<'a, Result<answers::Filed, Fail>> {
+        Box::pin(async move { at(on, || self.0.file(ask)).await.read(&self.0, read::file) })
+    }
+
+    fn report<'a>(&'a self, on: On<'a>, ask: &'a ReportAsk) -> Fut<'a, Result<Reported, Fail>> {
+        Box::pin(async move {
+            at(on, || self.0.report(ask))
+                .await
+                .read(&self.0, read::report)
         })
     }
 }
