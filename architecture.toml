@@ -291,8 +291,8 @@ pattern = 'P\.api \+|\bapi \+ "|"/api/|source\("/|api\("/'
 files = ["crates/obeya/assets/**/*.js"]
 allowed = ["crates/obeya/assets/obeya-routes.js", "crates/obeya/assets/test/**"]
 comment = "//"
-max = 29
-why = "The map at the fork (O1): obeya-acts.render.js 18, obeya-page.js 6, obeya-debug.js 2, obeya-session.js 1, obeya-signin.js 1, obeya-tour.js 1. Step O8 gives the routes one owner. O8.3 (branch obeya-v2-o8-3) moved the client, the feeds' and the stream's paths into obeya-routes.js with an ask for each route, so the allowed module is obeya-routes.js, not obeya-data.render.js, which now builds its feeds from PATH; no caller moved, so the count stays 29 (the plan's about 23 counted obeya-page.js's 6 as moved with it). O8.4, O8.5a and O8.5b move the callers onto the asks, to 0."
+max = 18
+why = "The map at the fork (O1): obeya-acts.render.js 18, obeya-page.js 6, obeya-debug.js 2, obeya-session.js 1, obeya-signin.js 1, obeya-tour.js 1. Step O8 gives the routes one owner. O8.3 (branch obeya-v2-o8-3) moved the client, the feeds' and the stream's paths into obeya-routes.js with an ask for each route, so the allowed module is obeya-routes.js, not obeya-data.render.js, which now builds its feeds from PATH; no caller moved, so the count stayed 29. O8.4 (branch obeya-v2-o8-4) moved the controller and the lazy parts onto the asks, to 18, all in obeya-acts.render.js; O8.5a and O8.5b move the presses, to 0."
 
 [[check]]
 id = "page-addresses"
@@ -367,8 +367,8 @@ pattern = '\bstatus\s*(===|!==|==|!=|>=|<=|<|>)\s*\d{3}'
 files = ["crates/obeya/assets/**/*.js"]
 allowed = ["crates/obeya/assets/obeya-answers.js", "crates/obeya/assets/obeya-routes.js", "crates/obeya/assets/obeya-data.render.js", "crates/obeya/assets/test/**"]
 comment = "//"
-max = 35
-why = "Added by O8.1 at today's count: callers compare raw statuses of the page's client (obeya-acts.render.js 24, obeya-page.js 7, obeya-debug.js 2, obeya-session.js 1, obeya-signin.js 1). The pattern takes a bare status as well as a dotted one, so obeya-page.js:294, where the live stream's end reads 401 as signed out, is counted. obeya-routes.js (O8.3) reads them through MEANS in obeya-answers.js and gives each ask a named why; O8.4 and O8.5a/b move the callers onto it, the stream's end with O8.5b, to 0."
+max = 25
+why = "Added by O8.1 at today's count: callers compare raw statuses of the page's client (obeya-acts.render.js 24, obeya-page.js 7, obeya-debug.js 2, obeya-session.js 1, obeya-signin.js 1). The pattern takes a bare status as well as a dotted one, so obeya-page.js's live stream's end, which reads 401 as signed out, is counted. obeya-routes.js (O8.3) reads them through MEANS in obeya-answers.js and gives each ask a named why. O8.4 (branch obeya-v2-o8-4) moved the controller and the lazy parts onto it, to 25: obeya-acts.render.js 24 and the stream's end; O8.5a and O8.5b move the rest, the stream's end with O8.5b, to 0."
 
 [[check]]
 id = "page-requests"

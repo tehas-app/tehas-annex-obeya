@@ -90,7 +90,7 @@ export function card(P, text) {
   const go = button("obeya-btn obeya-primary", "Sign in", async () => {
     go.disabled = true;
     go.setAttribute("aria-busy", "true");
-    const ok = await signIn(P.w, P.landing, async (code, verifier) => (await P.call("POST", "/api/session", { code, verifier })).status === 200);
+    const ok = await signIn(P.w, P.landing, async (code, verifier) => (await P.ask.signIn(code, verifier)).ok);
     go.disabled = false;
     go.removeAttribute("aria-busy");
     if (!ok) { msg.textContent = "The sign-in did not finish. Allow pop-ups for this page, then press Sign in again."; return; }
