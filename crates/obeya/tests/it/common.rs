@@ -126,7 +126,6 @@ impl Sent {
 
 /// One ask industry heard.
 #[derive(Clone, Debug)]
-#[allow(dead_code)]
 pub struct Seen {
     pub ask: Ask,
     pub session: Option<String>,
@@ -147,80 +146,27 @@ enum Given {
     AskWaits(AskWaits),
 }
 
-impl Given {
-    /// The answer as the method's own decoder reads it.
-    fn read<T>(self, decode: fn(u16, &[u8]) -> Result<T, Fail>) -> Result<T, Fail> {
-        match self {
-            Given::Doc(v) => decode(200, &serde_json::to_vec(&v).unwrap()),
-            Given::Fail(f) => Err(f),
-            _ => panic!("not an answer of this ask"),
-        }
-    }
-}
+/// Industry's 404 for an ask no test set.
+const NOT_SET: &[u8] = br#"{"error":"not set"}"#;
 
-/// One call industry was asked by path, for the asks not typed yet.
-#[derive(Clone, Debug)]
-#[allow(dead_code)]
-pub struct Heard {
-    pub method: Method,
-    pub path: String,
-    pub session: Option<String>,
-    pub body: Option<Value>,
-}
-
-/// Industry by path: an answer per method and path (without the query),
-/// and every call kept. The typed fake falls back to it until step O2.3.
-#[derive(Default)]
-struct Paths {
-    answers: Mutex<HashMap<(String, String), Result<Reply, Down>>>,
-    heard: Mutex<Vec<Heard>>,
-}
-
-impl Industry for Paths {
-    fn call<'a>(
-        &'a self,
-        method: Method,
-        path: &'a str,
-        session: Option<&'a str>,
-        body: Option<Value>,
-    ) -> Fut<'a, Result<Reply, Down>> {
-        Box::pin(async move {
-            self.heard.lock().unwrap().push(Heard {
-                method: method.clone(),
-                path: path.to_owned(),
-                session: session.map(str::to_owned),
-                body: body.clone(),
-            });
-            let bare = path.split('?').next().unwrap_or(path);
-            let answers = self.answers.lock().unwrap();
-            answers
-                .get(&(method.to_string(), path.to_owned()))
-                .or_else(|| answers.get(&(method.to_string(), bare.to_owned())))
-                .cloned()
-                .unwrap_or(Ok(Reply {
-                    status: 404,
-                    body: json!({"error": "not set"}),
-                }))
-        })
-    }
-
-    fn events<'a>(
-        &'a self,
-        _session: &'a str,
-        _factory: &'a str,
-    ) -> Fut<'a, Result<mpsc::Receiver<Hint>, Down>> {
-        Box::pin(async { Err(Down::Unreachable) })
+/// The answer to an ask as the method's own decoder reads it: what is set
+/// for it, or, unset, industry's 404.
+fn answer<T>(g: Option<Given>, decode: fn(u16, &[u8]) -> Result<T, Fail>) -> Result<T, Fail> {
+    match g {
+        None => decode(404, NOT_SET),
+        Some(Given::Doc(v)) => decode(200, &serde_json::to_vec(&v).unwrap()),
+        Some(Given::Fail(f)) => Err(f),
+        Some(_) => panic!("not an answer of this ask"),
     }
 }
 
 /// Industry as the tests set it: an answer per ask, set by outcome on
 /// factory "acme" unless a test names another, and every ask kept. An ask
-/// not set answers as by path, and by path, unset, as industry's 404.
+/// not set answers as industry's 404.
 #[derive(Default)]
 pub struct FakeIndustry {
     given: Mutex<HashMap<(Option<String>, Ask), Given>>,
     pub seen: Mutex<Vec<Seen>>,
-    paths: Paths,
     /// One sender per open upstream stream.
     hints: Mutex<Vec<mpsc::Sender<HintKind>>>,
     /// How many upstream streams were opened.
@@ -291,7 +237,7 @@ impl FakeIndustry {
 
     /// A count that grows with every ask industry hears.
     pub fn asked(&self) -> usize {
-        self.seen.lock().unwrap().len() + self.paths.heard.lock().unwrap().len()
+        self.seen.lock().unwrap().len()
     }
 
     pub async fn hint(&self, h: HintKind) {
@@ -328,17 +274,18 @@ impl FakeIndustry {
 }
 
 impl Industry for FakeIndustry {
+    // Obeya asks by method; `call` and `events` go from the trait in step
+    // O4.9, and meanwhile answer nothing.
     fn call<'a>(
         &'a self,
-        method: Method,
-        path: &'a str,
-        session: Option<&'a str>,
-        body: Option<Value>,
+        _method: Method,
+        _path: &'a str,
+        _session: Option<&'a str>,
+        _body: Option<Value>,
     ) -> Fut<'a, Result<Reply, Down>> {
-        self.paths.call(method, path, session, body)
+        Box::pin(async { Err(Down::Unreachable) })
     }
 
-    // Obeya asks `hints`; the old form goes from the trait in step O4.9.
     fn events<'a>(
         &'a self,
         _session: &'a str,
@@ -353,28 +300,25 @@ impl Industry for FakeIndustry {
                 code: code.to_owned(),
                 verifier: verifier.to_owned(),
             };
-            match self.hear(Ask::Take, None, None, sent) {
-                Some(g) => g.read(read::take),
-                None => self.paths.take(code, verifier).await,
-            }
+            answer(self.hear(Ask::Take, None, None, sent), read::take)
         })
     }
 
     fn me<'a>(&'a self, session: &'a str) -> Fut<'a, Result<Me, Fail>> {
         Box::pin(async move {
-            match self.hear(Ask::Me, Some(session), None, Sent::Nothing) {
-                Some(g) => g.read(read::me),
-                None => self.paths.me(session).await,
-            }
+            answer(
+                self.hear(Ask::Me, Some(session), None, Sent::Nothing),
+                read::me,
+            )
         })
     }
 
     fn sign_out<'a>(&'a self, session: &'a str) -> Fut<'a, Result<SignedOut, Fail>> {
         Box::pin(async move {
-            match self.hear(Ask::SignOut, Some(session), None, Sent::Nothing) {
-                Some(g) => g.read(read::sign_out),
-                None => self.paths.sign_out(session).await,
-            }
+            answer(
+                self.hear(Ask::SignOut, Some(session), None, Sent::Nothing),
+                read::sign_out,
+            )
         })
     }
 
@@ -382,37 +326,32 @@ impl Industry for FakeIndustry {
         Box::pin(async move {
             match self.hear_on(Ask::Access, on, Sent::Nothing) {
                 Some(Given::Hidden) => Ok(Access::Hidden),
-                Some(g) => g.read(read::access),
-                None => self.paths.access(on).await,
+                g => answer(g, read::access),
             }
         })
     }
 
     fn tickets<'a>(&'a self, on: On<'a>) -> Fut<'a, Result<Tickets, Fail>> {
-        Box::pin(async move {
-            match self.hear_on(Ask::Tickets, on, Sent::Nothing) {
-                Some(g) => g.read(read::tickets),
-                None => self.paths.tickets(on).await,
-            }
-        })
+        Box::pin(
+            async move { answer(self.hear_on(Ask::Tickets, on, Sent::Nothing), read::tickets) },
+        )
     }
 
     fn releases<'a>(&'a self, on: On<'a>) -> Fut<'a, Result<Board, Fail>> {
         Box::pin(async move {
             match self.hear_on(Ask::Releases, on, Sent::Nothing) {
                 Some(Given::NotPlanned) => Ok(Board::NotPlanned),
-                Some(g) => g.read(read::releases),
-                None => self.paths.releases(on).await,
+                g => answer(g, read::releases),
             }
         })
     }
 
     fn ticket<'a>(&'a self, on: On<'a>, n: u64) -> Fut<'a, Result<Ticket, Fail>> {
         Box::pin(async move {
-            match self.hear_on(Ask::Ticket(n), on, Sent::Nothing) {
-                Some(g) => g.read(read::ticket),
-                None => self.paths.ticket(on, n).await,
-            }
+            answer(
+                self.hear_on(Ask::Ticket(n), on, Sent::Nothing),
+                read::ticket,
+            )
         })
     }
 
@@ -423,28 +362,23 @@ impl Industry for FakeIndustry {
         offset: Option<u64>,
     ) -> Fut<'a, Result<Console, Fail>> {
         Box::pin(async move {
-            match self.hear_on(Ask::Console(n), on, Sent::Offset(offset)) {
-                Some(g) => g.read(read::console),
-                None => self.paths.console(on, n, offset).await,
-            }
+            answer(
+                self.hear_on(Ask::Console(n), on, Sent::Offset(offset)),
+                read::console,
+            )
         })
     }
 
     fn flow<'a>(&'a self, on: On<'a>, n: u64) -> Fut<'a, Result<Flow, Fail>> {
-        Box::pin(async move {
-            match self.hear_on(Ask::Flow(n), on, Sent::Nothing) {
-                Some(g) => g.read(read::flow),
-                None => self.paths.flow(on, n).await,
-            }
-        })
+        Box::pin(async move { answer(self.hear_on(Ask::Flow(n), on, Sent::Nothing), read::flow) })
     }
 
     fn may_report<'a>(&'a self, on: On<'a>) -> Fut<'a, Result<ReportCan, Fail>> {
         Box::pin(async move {
-            match self.hear_on(Ask::MayReport, on, Sent::Nothing) {
-                Some(g) => g.read(read::may_report),
-                None => self.paths.may_report(on).await,
-            }
+            answer(
+                self.hear_on(Ask::MayReport, on, Sent::Nothing),
+                read::may_report,
+            )
         })
     }
 
@@ -452,19 +386,13 @@ impl Industry for FakeIndustry {
         Box::pin(async move {
             match self.hear_on(Ask::Skills, on, Sent::Nothing) {
                 Some(Given::NoSkills) => Ok(None),
-                Some(g) => g.read(read::skills),
-                None => self.paths.skills(on).await,
+                g => answer(g, read::skills),
             }
         })
     }
 
     fn plan<'a>(&'a self, on: On<'a>) -> Fut<'a, Result<Answered<Planned>, Fail>> {
-        Box::pin(async move {
-            match self.hear_on(Ask::Plan, on, Sent::Nothing) {
-                Some(g) => g.read(read::plan),
-                None => self.paths.plan(on).await,
-            }
-        })
+        Box::pin(async move { answer(self.hear_on(Ask::Plan, on, Sent::Nothing), read::plan) })
     }
 
     fn apply<'a>(
@@ -473,10 +401,10 @@ impl Industry for FakeIndustry {
         ask: &'a ApplyAsk,
     ) -> Fut<'a, Result<Answered<Applied>, Fail>> {
         Box::pin(async move {
-            match self.hear_on(Ask::Apply, on, Sent::Apply(ask.clone())) {
-                Some(g) => g.read(read::apply),
-                None => self.paths.apply(on, ask).await,
-            }
+            answer(
+                self.hear_on(Ask::Apply, on, Sent::Apply(ask.clone())),
+                read::apply,
+            )
         })
     }
 
@@ -486,10 +414,10 @@ impl Industry for FakeIndustry {
         ask: &'a MoveAsk,
     ) -> Fut<'a, Result<Answered<Placed>, Fail>> {
         Box::pin(async move {
-            match self.hear_on(Ask::Move, on, Sent::Move(ask.clone())) {
-                Some(g) => g.read(read::move_unit),
-                None => self.paths.move_unit(on, ask).await,
-            }
+            answer(
+                self.hear_on(Ask::Move, on, Sent::Move(ask.clone())),
+                read::move_unit,
+            )
         })
     }
 
@@ -499,10 +427,10 @@ impl Industry for FakeIndustry {
         kind: ReleaseKind,
     ) -> Fut<'a, Result<Answered<ReleasePressed>, Fail>> {
         Box::pin(async move {
-            match self.hear_on(Ask::Prepare, on, Sent::Kind(kind)) {
-                Some(g) => g.read(read::release_pressed),
-                None => self.paths.prepare(on, kind).await,
-            }
+            answer(
+                self.hear_on(Ask::Prepare, on, Sent::Kind(kind)),
+                read::release_pressed,
+            )
         })
     }
 
@@ -512,10 +440,10 @@ impl Industry for FakeIndustry {
         kind: ReleaseKind,
     ) -> Fut<'a, Result<Answered<ReleasePressed>, Fail>> {
         Box::pin(async move {
-            match self.hear_on(Ask::Release, on, Sent::Kind(kind)) {
-                Some(g) => g.read(read::release_pressed),
-                None => self.paths.release(on, kind).await,
-            }
+            answer(
+                self.hear_on(Ask::Release, on, Sent::Kind(kind)),
+                read::release_pressed,
+            )
         })
     }
 
@@ -526,19 +454,19 @@ impl Industry for FakeIndustry {
         press: &'a Press,
     ) -> Fut<'a, Result<Answered<View>, Fail>> {
         Box::pin(async move {
-            match self.hear_on(Ask::Press(n), on, Sent::Press(press.clone())) {
-                Some(g) => g.read(read::press),
-                None => self.paths.press(on, n, press).await,
-            }
+            answer(
+                self.hear_on(Ask::Press(n), on, Sent::Press(press.clone())),
+                read::press,
+            )
         })
     }
 
     fn close<'a>(&'a self, on: On<'a>, n: u64, close: &'a Close) -> Fut<'a, Result<Closed, Fail>> {
         Box::pin(async move {
-            match self.hear_on(Ask::Close(n), on, Sent::Close(close.clone())) {
-                Some(g) => g.read(read::close),
-                None => self.paths.close(on, n, close).await,
-            }
+            answer(
+                self.hear_on(Ask::Close(n), on, Sent::Close(close.clone())),
+                read::close,
+            )
         })
     }
 
@@ -549,10 +477,10 @@ impl Industry for FakeIndustry {
         point: &'a str,
     ) -> Fut<'a, Result<TextAdded, Fail>> {
         Box::pin(async move {
-            match self.hear_on(Ask::AddPoint(n), on, Sent::Point(point.to_owned())) {
-                Some(g) => g.read(read::add_point),
-                None => self.paths.add_point(on, n, point).await,
-            }
+            answer(
+                self.hear_on(Ask::AddPoint(n), on, Sent::Point(point.to_owned())),
+                read::add_point,
+            )
         })
     }
 
@@ -563,10 +491,10 @@ impl Industry for FakeIndustry {
         ask: &'a ChangeAsk,
     ) -> Fut<'a, Result<Changed, Fail>> {
         Box::pin(async move {
-            match self.hear_on(Ask::Change(n), on, Sent::Change(ask.clone())) {
-                Some(g) => g.read(read::change),
-                None => self.paths.change(on, n, ask).await,
-            }
+            answer(
+                self.hear_on(Ask::Change(n), on, Sent::Change(ask.clone())),
+                read::change,
+            )
         })
     }
 
@@ -579,27 +507,26 @@ impl Industry for FakeIndustry {
         Box::pin(async move {
             match self.hear_on(Ask::Comment(n), on, Sent::Comment(ask.clone())) {
                 Some(Given::AskWaits(w)) => Ok(Comment::AskWaits(w)),
-                Some(g) => g.read(read::comment),
-                None => self.paths.comment(on, n, ask).await,
+                g => answer(g, read::comment),
             }
         })
     }
 
     fn file<'a>(&'a self, on: On<'a>, ask: &'a FileAsk) -> Fut<'a, Result<Filed, Fail>> {
         Box::pin(async move {
-            match self.hear_on(Ask::File, on, Sent::File(ask.clone())) {
-                Some(g) => g.read(read::file),
-                None => self.paths.file(on, ask).await,
-            }
+            answer(
+                self.hear_on(Ask::File, on, Sent::File(ask.clone())),
+                read::file,
+            )
         })
     }
 
     fn report<'a>(&'a self, on: On<'a>, ask: &'a ReportAsk) -> Fut<'a, Result<Reported, Fail>> {
         Box::pin(async move {
-            match self.hear_on(Ask::Report, on, Sent::Report(ask.clone())) {
-                Some(g) => g.read(read::report),
-                None => self.paths.report(on, ask).await,
-            }
+            answer(
+                self.hear_on(Ask::Report, on, Sent::Report(ask.clone())),
+                read::report,
+            )
         })
     }
 
