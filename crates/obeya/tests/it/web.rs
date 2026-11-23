@@ -2437,9 +2437,9 @@ async fn each_close_that_does_not_hold_is_refused_with_its_own_sentence() {
 }
 
 /// The console of a ticket's work as the page reads it, as bytes: nothing
-/// to show, and a piece checked and cleaned, its size never short of where
-/// the next piece starts and the next piece when industry's size does not
-/// read.
+/// to show, and a piece checked and cleaned. A piece's size is never less
+/// than where the next piece starts, and when industry's size does not
+/// read, the size is where the next piece starts.
 #[tokio::test]
 async fn the_console_the_page_reads_is_written_key_by_key_in_order() {
     let (w, c) = signed_in().await;
