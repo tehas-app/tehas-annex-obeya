@@ -460,18 +460,20 @@ clock, storage, timer or randomness, and import no outer module
 | `getTimezoneOffset`, `toLocaleDateString`, `getHours` | `assets/obeya-chat.model.js:15,17,111` | the browser's zone and locale, so a day and an hour are the person's own | stays |
 
 The pages' types' written floor, with its reason (`pages-untyped`,
-O8.13e). `assets/kit` is the tehas kit as vendored (`vendor/tehas`), which
-the check's glob reads through the link; Obeya does not change it:
+O8.13e): 0. The check counts only Obeya's own modules. `assets/kit` is the
+tehas kit as vendored (`vendor/tehas`), which git tracks as one symlink;
+the check lists files with git, cannot open the link as a file and skips
+it, so the kit's own `data: any` at the feed edge is outside the count (in
+tehas, O8.15). All 105 left after O8.13e are Obeya's own: the person's and
+a ticket's view's feeds (`View`), the live stream's events (the `Events`
+detail map), the models' outputs drawn by their renders, and the page
+context's own helpers. They are the next step's, to 0.
 
-| `any` or `object` in a JSDoc type | Where | Why | Goes |
-| --- | --- | --- | --- |
-| a feed's, a press's, a stream event's and an island's `data: any`, and their helpers | `assets/kit/`: events.js 1, feed.js 4, island.js 1, press.js 3, request.js 2, state.js 2, stream.js 3 (16) | the kit's own types at the feed edge; Obeya types what it reads from them once, where each feed is made | in tehas (O8.15) |
-
-Above the floor, 89 are Obeya's own after O8.13e: the person's and a
-ticket's view's feeds (`View`), the live stream's events (the `Events`
-detail map), the models' outputs drawn by their renders, `State`'s
-`needs`, `commands`, `hits`, `listHits`, `uploads` and `view`, and the
-page context's own helpers. They are the next step's, to the floor.
+`State`'s `needs`, `commands`, `hits`, `listHits`, `uploads` and `view`,
+and `Ticket`'s `hold`, are `any` in `assets/obeya-types.d.ts`. The check
+reads only `assets/**/*.js`, so it does not count them, and did not when
+they were continuation lines of the typedef in obeya-store.js. They are
+the next step's too, and no count will show them going.
 
 ### Found on the way
 
