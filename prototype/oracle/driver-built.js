@@ -59,10 +59,13 @@ export async function load(route = "/") {
   // and when the last call came back or the live stream last said something.
   let out = 0, heard = Date.now();
   const get = async (url, init = {}) => {
-    const live = /x-ndjson/.test(String((init.headers || {}).accept || ""));
+    // The live stream is known by its address, so a change of its framing
+    // does not count it as a call still out; the accept test is the fallback.
+    const at = new URL(url, SERVER);
+    const live = at.pathname.endsWith("/live") || /x-ndjson/.test(String((init.headers || {}).accept || ""));
     if (!live) out++;
     try {
-      const r = await fetchHere(new URL(url, SERVER), { ...init, headers: { ...(init.headers || {}), origin: SERVER } });
+      const r = await fetchHere(at, { ...init, headers: { ...(init.headers || {}), origin: SERVER } });
       if (!live || !r.body) {
         await r.clone().arrayBuffer().catch(() => {});
         return r;
