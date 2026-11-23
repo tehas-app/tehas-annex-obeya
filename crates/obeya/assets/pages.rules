@@ -1,7 +1,7 @@
-# The dashboard's rules Obeya's first view takes from tehas's business.css,
+# The dashboard's rules Obeya's first view takes from tehas's pages.css,
 # one selector to a line, as industry's web_kit::theme::SHARED names them.
-# build.rs serves only these, wrapped in the base layer, and
-# test/pages.test.mjs counts the same bytes. A selector business.css has no
+# build.rs serves only these, wrapped in the base layer, as business.css, and
+# test/pages.test.mjs counts the same bytes. A selector pages.css has no
 # top-level rule for stops the build.
 *
 [hidden]

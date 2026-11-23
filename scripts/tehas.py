@@ -60,7 +60,7 @@ KEY = "host/release/minisign.pub"
 RELEASE_FILES = [
     KEY,
     "host/fun/theme-beesknees26.css",
-    "host/fun/business.css",
+    "host/fun/pages.css",
     "host/fun/favicon.svg",
     "host/fun/tehas-logotype.svg",
     "host/fun/IBMPlex-OFL.txt",

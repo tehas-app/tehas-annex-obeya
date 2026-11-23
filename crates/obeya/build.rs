@@ -8,8 +8,9 @@
 //! relative path, and the page has no import map (no inline script). The
 //! theme is served with its font
 //! paths under `/assets/fonts/`, and only the business rules
-//! `assets/business.rules` names, wrapped in the `base` layer, so those
-//! bytes are written here and hashed as served. It also lists the modules
+//! `assets/pages.rules` names, from tehas's `pages.css`, wrapped in the
+//! `base` layer and served as `business.css`, so those bytes are written
+//! here and hashed as served. It also lists the modules
 //! `obeya-boot.js` reaches by static import, with the render module of each
 //! island it defines (`<name>.js` beside `<name>.render.js`, which it loads
 //! at once), the only ones the shell preloads; any other module loaded by
@@ -174,7 +175,7 @@ fn top_level_rules(css: &str) -> Vec<&str> {
     while i < bytes.len() {
         if bytes[i..].starts_with(b"/*") {
             i = css[i + 2..].find("*/").map_or_else(
-                || panic!("business.css: a comment that does not end"),
+                || panic!("pages.css: a comment that does not end"),
                 |j| i + 2 + j + 2,
             );
             continue;
@@ -189,7 +190,7 @@ fn top_level_rules(css: &str) -> Vec<&str> {
             b'}' => {
                 depth = depth
                     .checked_sub(1)
-                    .unwrap_or_else(|| panic!("business.css: a brace that closes nothing"));
+                    .unwrap_or_else(|| panic!("pages.css: a brace that closes nothing"));
                 if depth == 0
                     && let Some(from) = start.take()
                     && !at
@@ -217,7 +218,7 @@ fn picked(css: &str, selectors: &[&str]) -> String {
             .collect::<Vec<_>>()
             .join(" ");
         if let Some(k) = selectors.iter().position(|s| *s == head) {
-            assert!(!found[k], "business.css: {head}: two rules");
+            assert!(!found[k], "pages.css: {head}: two rules");
             found[k] = true;
             body.push_str(rule.trim());
             body.push('\n');
@@ -231,7 +232,7 @@ fn picked(css: &str, selectors: &[&str]) -> String {
         .collect();
     assert!(
         missing.is_empty(),
-        "business.css has no rule for {}",
+        "pages.css has no rule for {}",
         missing.join(" | ")
     );
     format!("@layer theme, base, kit, page;\n@layer base {{\n{body}\n}}\n")
@@ -300,15 +301,15 @@ fn main() {
         });
     }
     {
-        let business = vendored_text(&vendor, "business.css");
-        let names = fs::read_to_string(assets.join("business.rules"))
-            .unwrap_or_else(|_| panic!("assets/business.rules is missing"));
+        let pages = vendored_text(&vendor, "pages.css");
+        let names = fs::read_to_string(assets.join("pages.rules"))
+            .unwrap_or_else(|_| panic!("assets/pages.rules is missing"));
         let selectors: Vec<&str> = names
             .lines()
             .map(str::trim)
             .filter(|l| !l.is_empty() && !l.starts_with('#'))
             .collect();
-        let served = picked(&business, &selectors);
+        let served = picked(&pages, &selectors);
         let at = out_dir.join("business.css");
         let _ = fs::write(&at, &served);
         files.push(File {
