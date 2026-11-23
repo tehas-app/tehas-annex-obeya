@@ -1916,6 +1916,8 @@ function choices(list, press, c = current, done = false) {
     b.addEventListener("click", () => {
       // The way out sends nothing: the replies go and the box takes the cursor.
       if (other) { row.remove(); box.placeholder = OWN_WORDS; box.focus(); return; }
+      // An open is a link: it answers nothing, and the row stays as it was.
+      if (opens) { fn(label); return; }
       for (const x of row.querySelectorAll("button")) x.disabled = true;
       // Declining costs no turn.
       if (quiet) { b.classList.add("obeya-chosen"); row.classList.add("obeya-stale"); if (fn) fn(label); return; }
@@ -2851,7 +2853,7 @@ function hello(c) {
   const starts = el("div", "obeya-starts");
   const items = [
     ["obeya-s-plan", ICON.plus, "Start a new ticket", "Describe an idea or a problem; it is written up with you.", () => wizard(c)],
-    ["obeya-s-stop", ICON.bell, "What needs me?", "Decisions and approvals waiting for you.", () => ask("What needs me?", needsMe)],
+    ["obeya-s-stop", ICON.bell, "What needs me?", "Decisions and approvals waiting for you.", () => { name("What needs me?"); me("What needs me?"); think(needs); }],
     ["obeya-s-build", ICON.flag, "How is 0.9 going?", "How far the next release has come.", () => ask("How is 0.9 going?", release)],
   ];
   for (const [cls, ic, title, sub, fn] of items) {
@@ -2864,7 +2866,13 @@ function hello(c) {
   h.append(starts);
   add(h, c);
 }
-const needsMe = "<p>Three things need you:</p><ul><li><b>#418</b> needs a decision on how rate limits count.</li><li><b>#431</b> paused on a check.</li><li><b>#425</b> is ready to start once approved.</li></ul><p>Pick one under <b>Needs you</b> to go through it.</p>";
+// What needs me (DH1): the tickets that wait on this person, one line each,
+// and an open for each, at most three. Sample lines only.
+const NEEDS_ME = [[418, "needs a decision on how rate limits count"], [431, "paused on a check"], [425, "is ready to start once approved"]];
+function needs(c) {
+  bot("<p>Three things need you:</p><ul>" + NEEDS_ME.map(([n, why]) => "<li><b>#" + n + "</b> " + why + ".</li>").join("") + "</ul>", c);
+  choices(NEEDS_ME.slice(0, 3).map(([n]) => ["Open #" + n, () => pick({ n, title: TICKETS[n][0] }), "open"]), true, c);
+}
 const release = "<p><b>0.9 Ripeä Ilves</b>: 7 of 13 tickets finished.</p><ul><li>Dark mode needs a final review.</li><li>The ticket wizard has 3 pieces left.</li><li>Rate limits wait on one decision from you.</li></ul>";
 function ask(q, answer) { name(q); me(q); think((c) => bot(answer, c)); }
 // A new chat takes its name from its first words.
@@ -2900,10 +2908,24 @@ function idea(kind) {
   me(kind); c.step = { kind };
   think((c) => bot("<p>" + (isBug(kind) ? "What happens, and what did you expect instead?" : "What should it do?") + "</p>", c));
 }
+// Already there (DH1): a draft that matches a ticket is said so before
+// anything more is asked. Sample match only: the real helper compares the
+// draft with the factory's open and finished tickets.
+const matchOf = (text) => /footer.*phone/i.test(text) ? 440 : null;
 function wizardAnswer(text) {
   const c = current, step = c.step; c.step = null;
   c.title = text.length > 40 ? text.slice(0, 38) + "..." : text; drawTopic(); drawSide();
   think((c) => {
+    const on = matchOf(text);
+    if (on) {
+      bot("<p>This looks like <b>#" + on + "</b> " + TICKETS[on][0] + ", which is " + words(TICKETS[on][1]) + ". Does that cover it?</p>", c);
+      choices([
+        ["It is covered by #" + on, (l) => { me(l); think((c) => bot("<p>Nothing is filed. #" + on + " has it.</p>", c)); }],
+        ["File it anyway", (l) => { me(l); think((c) => draft(step, text, null, c)); }],
+        ["Open #" + on, () => pick({ n: on, title: TICKETS[on][0] }), "open"],
+      ], false, c);
+      return;
+    }
     bot("<p>This looks related to <b>Rate limits on the ticket API</b> (#415). Add it there?</p>", c);
     choices([
       ["Yes, add it to #415", (l) => { me(l); think((c) => draft(step, text, 415, c)); }],
@@ -5383,7 +5405,7 @@ function suggestFor(c, tickets) {
 // the chat it came from.
 const BUILTIN = [
   { name: "new", text: "Start a new ticket", run: () => { const c = current; wizard(c); } },
-  { name: "needs", text: "What needs me", run: (c) => think((c) => bot(needsMe, c)) },
+  { name: "needs", text: "What needs me", run: (c) => think(needs) },
   { name: "status", text: "How the next release is going", run: (c) => think((c) => bot(release, c)) },
   { name: "find", text: "Search chats and tickets: /find words", run: (c, arg) => { const q2 = $("obeya-q"); document.body.classList.add("obeya-search-open"); q2.value = arg || ""; q2.focus(); q2.dispatchEvent(new Event("input")); } },
   { name: "define", text: "Define a command: /define name: what it does", run: (c, arg) => defineFromChat(c, arg) },

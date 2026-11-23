@@ -2560,3 +2560,37 @@ designed("an epic: the helper opens the part that needs a person and moves nothi
   open.click();
   check("it opens that ticket's chat", await p.until(() => p.route() === "/t/418"));
 });
+
+// ---- What the helper says with no ticket picked (DH1) ----
+
+designed("what needs me: one line a ticket, and an open for each", async (p, check) => {
+  await p.press(".obeya-start", "What needs me");
+  const said = await p.find(".obeya-say.obeya-bot .obeya-msg", "need you");
+  check("each ticket has one line that says what it waits for", !!said && said.querySelectorAll("li").length === 3 && /#418 needs a decision/.test(said.textContent));
+  const opens = await p.until(() => { const all = p.all(".obeya-choice.obeya-open"); return all.length === 3 && all; });
+  check("each has an open, three at most, and none is an act", !!opens && opens[0].textContent === "Open #418" && p.all(".obeya-choice.obeya-press").length === 0);
+  opens[1].click();
+  check("an open goes to that ticket's chat", await p.until(() => p.route() === "/t/431"));
+});
+
+designed("a draft that is already there: the helper names the ticket before it asks more", async (p, check) => {
+  await p.press(".obeya-start", "Start a new ticket");
+  await p.press(".obeya-choice", "Something isn't working");
+  await p.find(".obeya-say.obeya-bot .obeya-msg", "What happens");
+  await p.say("The footer covers the chat on phones");
+  const said = await p.find(".obeya-say.obeya-bot .obeya-msg", "This looks like");
+  check("it names the ticket and how it stands", !!said && /#440 Footer overlaps the chat on phones, which is in progress\. Does that cover it\?/.test(said.textContent));
+  const covered = await p.find(".obeya-choice", "It is covered by #440"), open = p.byText(".obeya-choice", "Open #440");
+  check("the two answers are replies, and the ticket is a link that opens", !!covered && !covered.classList.contains("obeya-press")
+    && !!p.byText(".obeya-choice", "File it anyway") && !!open && open.classList.contains("obeya-open"));
+  check("no draft is shown yet", !p.d.querySelector(".obeya-draft"));
+  await p.press(".obeya-choice", "It is covered by #440");
+  check("covered, nothing is filed", !!await p.find(".obeya-say.obeya-bot .obeya-msg", "Nothing is filed") && !p.d.querySelector(".obeya-draft"));
+  await p.goto("/");
+  await p.press(".obeya-start", "Start a new ticket");
+  await p.press(".obeya-choice", "Something isn't working");
+  await p.find(".obeya-say.obeya-bot .obeya-msg", "What happens");
+  await p.say("The footer covers the chat on phones");
+  await p.press(".obeya-choice", "File it anyway");
+  check("filed anyway, the draft follows", !!await p.one(".obeya-draft"));
+});
