@@ -6,8 +6,8 @@
 
 use serde_json::{Value, json};
 
-use crate::decide::Ticket;
 use crate::decide::state::{Wait, waits_on};
+use crate::decide::tickets::Ticket;
 
 pub const NOTES_MAX: usize = 200;
 pub const NOTE_CHARS: usize = 60;

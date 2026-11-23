@@ -33,7 +33,7 @@ use crate::asks::{
     ApplyAsk, ChangeAsk, Close, CommentAsk, FileAsk, MoveAsk, Press, ReleaseKind, ReportAsk,
 };
 use crate::config::Limits;
-use crate::decide::{self, Ticket};
+use crate::decide::{self, tickets::Ticket};
 use crate::industry::{Down, Fail, Industry, On, Why};
 use crate::live::{Hub, News};
 use crate::memory::{Hit, Memory};
@@ -962,11 +962,11 @@ impl App {
             Err(_) => return Err(Down::Unreachable),
         };
         let places = match r {
-            Ok(Board::Read(r)) => decide::Places::from_releases(&r.read),
+            Ok(Board::Read(r)) => decide::releases::Places::from_releases(&r.read),
             Err(Fail::Down(d @ (Down::SignIn | Down::NotReader))) => return Err(d),
-            _ => decide::Places::default(),
+            _ => decide::releases::Places::default(),
         };
-        let (list, generated) = decide::tickets_from(&a, &places);
+        let (list, generated) = decide::tickets::tickets_from(&a, &places);
         let fresh = Cache {
             list,
             generated,
