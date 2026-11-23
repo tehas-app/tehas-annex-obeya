@@ -8,6 +8,7 @@ mod bridge;
 mod config;
 mod debug;
 mod decide;
+mod e2e_seam;
 mod ending;
 mod fixture;
 mod frozen;
