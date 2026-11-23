@@ -361,7 +361,7 @@ otherwise.
 | Headers `x-industry-obeya`, `x-industry-session`; `Host` is the landing's authority | industry | `src/industry/http.rs` (`KEY_HEADER`, `SESSION_HEADER`, the request) since O4.9 | `src/web.rs` reads `industry::http::KEY_HEADER` on the inbound bridge call; `src/config.rs:73,162` document the landing's origin and `authority` as a `Host` header | `industry-headers` | done (O4) |
 | What industry's statuses mean (400, 401, 403, 404, 409, 413, 5xx, 504) | industry | `src/industry/read.rs`: the status table maps them to `Down`, `Why` and the named answers; the stream's refusal too (`stream_refused`), since O4.9 | none since O4.7. At the fork 26 places, a `match` counted once: web/api.rs 15, web/chat.rs 6, web.rs 3, turn.rs 2 | `industry-statuses` | done (O4) |
 | Industry's sentences `KEY_REFUSED`, `NOT_READER`, `NO_RELEASES` | industry | `src/industry/read.rs` | none since O2.1. At the fork `NO_RELEASES` at `src/web/api.rs:384`, compared at 424, and `src/fixture.rs:206` | `industry-sentences` | done (O4, O2) |
-| Industry's answer shapes (N1 to N13, R1 to R6, D17, skills) | industry | `src/answers.rs`, typed, tested on 51 samples at industry 9e2458b0 | the ticket view read raw by key: tools.rs 11, turn.rs 3, web/chat.rs 2, web.rs 1; decide.rs 5 lines (`grep -nE 'view\[' src/decide.rs`: 1286, 1445, 1812, 1815, 1856, in `others_pressed`, `millwright_news`, `took`, `progress_facts`, each taking the view as `&Value`); the releases answer read untyped in `Places::from_releases` and `tickets_from` (`src/decide.rs:224,265`); parsed to check and then used raw at tools.rs:356, web/api.rs:458-463,717,1278, web/chat.rs:471,600,817,946; the session piece untyped (`src/decide.rs:2153`); the flow events read by key in `src/debug.rs:175-247` | `untyped-signatures`, `untyped-fields` | O4, O6 |
+| Industry's answer shapes (N1 to N13, R1 to R6, D17, skills) | industry | `src/answers.rs`, typed, tested on 51 samples at industry 9e2458b0 | the ticket view read raw by key: tools.rs 11, turn.rs 3, web/chat.rs 2, web.rs 1; decide.rs 4 lines (`grep -nE 'view\[' src/decide.rs`: 844, 1312, 1315, 1356, in `others_pressed`, `took`, `progress_facts`, each taking the view as `&Value`; O6.5 typed `millwright_news`); the releases answer read untyped in `Places::from_releases` and `tickets_from` (`src/decide.rs:224,265`); parsed to check and then used raw at tools.rs:356, web/api.rs:458-463,717,1278, web/chat.rs:471,600,817,946; the session piece untyped (`src/decide.rs:2153`); the flow events read by key in `src/debug.rs:175-247` | `untyped-signatures`, `untyped-fields` | O4, O6 |
 | Industry's releases and view as the page reads them (passed through at `src/web/api.rs:234,715-722`) | industry | `src/answers.rs` | releases fields (`.slots`, `.units`, `pin.issue/epic`, `.basis`): 39 lines in 10 JS files; view fields (`.millwright`, `.logbook`, `.pending`, `.progress.stages/detail`, `.question.answers` since AP, D26): 13 lines in 5; `roll.auto` is `Roll::auto`, required (no-compat item 6) | none | O4 decides, O8 |
 | Industry's request bodies (take, text, change, move, apply, prepare, release, comment, file, report, close, an answer) | industry | `src/industry/http.rs`, from the requests of `src/asks.rs`, since O4.9 | none written elsewhere since O4.7; what goes as it came is kept as `asks::AsCame` (a press other than an answer or a reply, a move's `pin` and the chat's `to`, an apply's `basis`: the owner's calls under "Found on the way") | none | done (O4) |
 | Industry's stream: `event:`/`data:` framing, the hint kinds | industry | `src/industry/http.rs` (framing, the event limit), `src/industry/read.rs` (`hint`, the kinds as `answers::Hint`), `answers::HINTS` (the kinds' words) | none since O4.8: `src/web/chat.rs` matches `Hint`; `chat` is `Hint::Other` | none | done (O4) |
@@ -737,7 +737,7 @@ with this.
 | `tests-gateway-wire` | R7 | 14 | 0 | 0 |
 | `prompt-sentences` | R1 | 13 | 0 | 0 |
 | `tool-names` | R1 | 20 | 0 | 0 |
-| `untyped-signatures` | R4 | 151 | 100 | 100 |
+| `untyped-signatures` | R4 | 151 | 97 | 97 |
 | `untyped-fields` | R4 | 12 | 2 | 2 |
 | `industry-port-untyped` | R4 | 5 | 0 | 0 |
 | `pages-untyped` | R4 | 228 | 224 | 224 |
@@ -760,18 +760,19 @@ with this.
 | `cli-flags` | R1 | 0 | 0 | 0 |
 | `exit-codes` | R1 | 0 | 0 | 0 |
 | `bridge-fragment` | R1 | 0 | 0 | 0 |
-| `core-untyped` | R4 | 49 | 43 | 43 |
-| `decide-root` | R5 | 163 | 144 | 144 |
+| `core-untyped` | R4 | 49 | 40 | 40 |
+| `decide-root` | R5 | 163 | 137 | 137 |
 | `state-words` | R1 | 43 | 0 | 0 |
 
 Every check is at or below its fork value, and so is every max. The
 three reports are not checks and have no max, but grew: `public-items`
-580 at the fork, 756 at the tip; `page-exports` 200 at the fork, 215 at
-the tip; `core-surface` 172 at the fork, 187 at the tip (O6.3: the six
+580 at the fork, 758 at the tip; `page-exports` 200 at the fork, 215 at
+the tip; `core-surface` 172 at the fork, 189 at the tip (O6.3: the six
 new items of `decide::state` and its module line, less `urgent`, which
 went to the fixture; O6.4: the module lines of `decide::tickets` and
 `decide::releases` and `releases::where_said`, less `mark_frozen` and
-`web_host`, now private).
+`web_host`, now private; O6.5: the module line of `decide::news` and
+`news::Acted`, the millwright's action in Obeya's words).
 
 To measure again, from the owner's checkout:
 
@@ -804,7 +805,7 @@ No check's count at the tip, and no max, is above its fork value
 work between the fork and O6 added the items and lines before the
 checks existed (the Idea stage, D22, the answer press, D26, the unknown
 states, D28, the phase names, D32, and O4.8). O6.3 took them to 156 and
-0, and O6.4 took `decide-root` to 144. `decide-root` falls with each move of O6, to 0 at O6.9.
+0, O6.4 took `decide-root` to 144 and O6.5 to 137. `decide-root` falls with each move of O6, to 0 at O6.9.
 
 Counts raised on the way and since lowered, such
 as `untyped-signatures` (O5.2, O4.1) and `core-inward` (O4.4), are in
