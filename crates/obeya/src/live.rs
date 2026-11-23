@@ -12,14 +12,78 @@ use std::task::{Context, Poll};
 
 use bytes::Bytes;
 use hyper::body::{Body, Frame};
-use serde_json::Value;
+use serde::Serialize;
 use tokio::sync::{broadcast, mpsc};
+
+use crate::decide::{Need, Ticket};
+use crate::store::{Line, Summary};
+
+/// What a page hears on its live stream. Each writes as the page reads it:
+/// its kind first, then its fields in the order below.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(tag = "kind")]
+pub enum News {
+    /// The stream opened, at the server's time, so the page can set its
+    /// clock.
+    #[serde(rename = "hello")]
+    Opened { at: i64 },
+    /// One of the person's chats changed.
+    #[serde(rename = "chat")]
+    ChatChanged { chat: Summary },
+    /// A new or changed line in one of the person's chats. Boxed, as a
+    /// line's data is far larger than any other event.
+    #[serde(rename = "line")]
+    LineAdded { cid: String, line: Box<Line> },
+    /// One of the person's chats was removed.
+    #[serde(rename = "gone")]
+    ChatRemoved { cid: String },
+    /// What needs the person changed.
+    #[serde(rename = "needs")]
+    NeedsChanged { needs: Vec<Need> },
+    /// Helper work in a chat ended; `decision` when it waits for the person.
+    #[serde(rename = "done")]
+    TurnEnded { cid: String, decision: bool },
+    /// The factory's tickets changed.
+    #[serde(rename = "tickets")]
+    TicketsChanged {
+        tickets: Vec<Ticket>,
+        #[serde(rename = "generatedAt")]
+        generated_at: Option<String>,
+    },
+    /// The releases changed.
+    #[serde(rename = "releases")]
+    ReleasesChanged,
+    /// A press or a change on ticket `n`.
+    #[serde(rename = "ticket")]
+    TicketChanged { n: u64 },
+    /// The session ended, with the sentence to show; the stream ends.
+    #[serde(rename = "signed_out")]
+    SessionEnded { error: &'static str },
+}
+
+impl News {
+    /// The event's name, the kind it is written with.
+    pub fn name(&self) -> &'static str {
+        match self {
+            News::Opened { .. } => "hello",
+            News::ChatChanged { .. } => "chat",
+            News::LineAdded { .. } => "line",
+            News::ChatRemoved { .. } => "gone",
+            News::NeedsChanged { .. } => "needs",
+            News::TurnEnded { .. } => "done",
+            News::TicketsChanged { .. } => "tickets",
+            News::ReleasesChanged => "releases",
+            News::TicketChanged { .. } => "ticket",
+            News::SessionEnded { .. } => "signed_out",
+        }
+    }
+}
 
 /// One event for a person's pages, with the factory it belongs to.
 #[derive(Clone, Debug)]
 pub struct Event {
     pub factory: String,
-    pub value: Value,
+    pub news: News,
 }
 
 const ROOM: usize = 256;
@@ -27,7 +91,7 @@ const ROOM: usize = 256;
 #[derive(Default)]
 pub struct Hub {
     people: Mutex<HashMap<String, broadcast::Sender<Event>>>,
-    factories: Mutex<HashMap<String, broadcast::Sender<Value>>>,
+    factories: Mutex<HashMap<String, broadcast::Sender<News>>>,
 }
 
 impl Hub {
@@ -38,7 +102,7 @@ impl Hub {
             .clone()
     }
 
-    fn factory(&self, factory: &str) -> broadcast::Sender<Value> {
+    fn factory(&self, factory: &str) -> broadcast::Sender<News> {
         let mut map = self.factories.lock().unwrap_or_else(|e| e.into_inner());
         map.entry(factory.to_owned())
             .or_insert_with(|| broadcast::channel(ROOM).0)
@@ -46,23 +110,23 @@ impl Hub {
     }
 
     /// Sends to `login`'s pages on `factory`. Nobody listening is fine.
-    pub fn to_person(&self, login: &str, factory: &str, value: Value) {
+    pub fn to_person(&self, login: &str, factory: &str, news: News) {
         let _ = self.person(login).send(Event {
             factory: factory.to_owned(),
-            value,
+            news,
         });
     }
 
     /// Sends to every page open on `factory`.
-    pub fn to_factory(&self, factory: &str, value: Value) {
-        let _ = self.factory(factory).send(value);
+    pub fn to_factory(&self, factory: &str, news: News) {
+        let _ = self.factory(factory).send(news);
     }
 
     pub fn listen_person(&self, login: &str) -> broadcast::Receiver<Event> {
         self.person(login).subscribe()
     }
 
-    pub fn listen_factory(&self, factory: &str) -> broadcast::Receiver<Value> {
+    pub fn listen_factory(&self, factory: &str) -> broadcast::Receiver<News> {
         self.factory(factory).subscribe()
     }
 
@@ -94,5 +158,152 @@ impl Body for ChannelBody {
             Poll::Ready(None) => Poll::Ready(None),
             Poll::Pending => Poll::Pending,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+    use crate::store::{Chat, ChatKind, LineData, Speaker};
+
+    fn written(n: &News) -> String {
+        serde_json::to_string(n).unwrap()
+    }
+
+    /// Each event writes the bytes the sends wrote before `News`, and its
+    /// name is the kind it is written with: the `json!` objects beside
+    /// each are those sends, word for word.
+    #[test]
+    fn each_event_writes_the_bytes_the_page_has_read() {
+        let chat = Chat {
+            cid: "k7m2q9x4a".to_owned(),
+            factory: "acme".to_owned(),
+            helper: "millwright".to_owned(),
+            title: None,
+            kind: ChatKind::Wizard,
+            ticket: None,
+            draft: None,
+            kept: false,
+            filed: None,
+            pinned_at: None,
+            unread: None,
+            at: 7,
+            version: 1,
+        }
+        .summary(false, true);
+        let line = Line {
+            seq: 2,
+            at: 9,
+            who: Speaker::Helper,
+            text: "It waits for a person.".to_owned(),
+            data: LineData::default(),
+        };
+        let need = Need::Chat {
+            kind: "choice",
+            cid: "k7m2q9x4a".to_owned(),
+            text: "A new chat".to_owned(),
+            at: 7,
+        };
+        let ticket: Ticket = serde_json::from_value(json!({
+            "n": 431, "title": "Fix the login", "url": "https://tracker.example/431",
+            "author": "alice", "stage": null, "kind": "ready", "says": "Ready",
+            "urgent": false, "frozen": false, "pinned": false, "epic": null,
+            "isEpic": false, "parts": [], "release": null, "hold": null,
+            "asked": false, "tryIt": null, "labels": [], "pulls": [],
+        }))
+        .unwrap();
+        let generated = Some("2026-11-23T10:00:00Z".to_owned());
+        let (cid, n, decision, at) = ("k7m2q9x4a", 431_u64, true, 1_700_000_000_000_i64);
+        let sign_in = "Sign in to carry on. Your chats are kept.";
+        let today = [
+            (
+                News::Opened { at },
+                json!({"kind": "hello", "at": at}),
+                r#"{"kind":"hello","at":1700000000000}"#,
+            ),
+            (
+                News::ChatChanged { chat: chat.clone() },
+                json!({"kind": "chat", "chat": chat}),
+                concat!(
+                    r#"{"kind":"chat","chat":{"cid":"k7m2q9x4a","helper":"millwright","title":null,"#,
+                    r#""kind":"wizard","ticket":null,"draft":"none","filed":null,"joined":false,"#,
+                    r#""pinned":false,"unread":null,"busy":false,"waiting":true,"at":7,"version":1}}"#
+                ),
+            ),
+            (
+                News::LineAdded {
+                    cid: cid.to_owned(),
+                    line: Box::new(line.clone()),
+                },
+                json!({"kind": "line", "cid": cid, "line": line}),
+                concat!(
+                    r#"{"kind":"line","cid":"k7m2q9x4a","line":{"seq":2,"at":9,"who":"helper","#,
+                    r#""text":"It waits for a person."}}"#
+                ),
+            ),
+            (
+                News::ChatRemoved {
+                    cid: cid.to_owned(),
+                },
+                json!({"kind": "gone", "cid": cid}),
+                r#"{"kind":"gone","cid":"k7m2q9x4a"}"#,
+            ),
+            (
+                News::NeedsChanged {
+                    needs: vec![need.clone()],
+                },
+                json!({"kind": "needs", "needs": vec![need]}),
+                concat!(
+                    r#"{"kind":"needs","needs":[{"kind":"choice","cid":"k7m2q9x4a","#,
+                    r#""text":"A new chat","at":7}]}"#
+                ),
+            ),
+            (
+                News::TurnEnded {
+                    cid: cid.to_owned(),
+                    decision,
+                },
+                json!({"kind": "done", "cid": cid, "decision": decision}),
+                r#"{"kind":"done","cid":"k7m2q9x4a","decision":true}"#,
+            ),
+            (
+                News::TicketsChanged {
+                    tickets: vec![ticket.clone()],
+                    generated_at: generated.clone(),
+                },
+                json!({"kind": "tickets", "tickets": vec![ticket], "generatedAt": generated}),
+                concat!(
+                    r#"{"kind":"tickets","tickets":[{"n":431,"title":"Fix the login","#,
+                    r#""url":"https://tracker.example/431","author":"alice","stage":null,"#,
+                    r#""kind":"ready","says":"Ready","urgent":false,"frozen":false,"pinned":false,"#,
+                    r#""epic":null,"isEpic":false,"parts":[],"release":null,"hold":null,"#,
+                    r#""asked":false,"tryIt":null,"labels":[],"pulls":[]}],"#,
+                    r#""generatedAt":"2026-11-23T10:00:00Z"}"#
+                ),
+            ),
+            (
+                News::ReleasesChanged,
+                json!({"kind": "releases"}),
+                r#"{"kind":"releases"}"#,
+            ),
+            (
+                News::TicketChanged { n },
+                json!({"kind": "ticket", "n": n}),
+                r#"{"kind":"ticket","n":431}"#,
+            ),
+            (
+                News::SessionEnded { error: sign_in },
+                json!({"kind": "signed_out", "error": sign_in}),
+                r#"{"kind":"signed_out","error":"Sign in to carry on. Your chats are kept."}"#,
+            ),
+        ];
+        for (news, was, bytes) in &today {
+            assert_eq!(written(news), was.to_string(), "{}", news.name());
+            assert_eq!(written(news), *bytes, "{}", news.name());
+            assert_eq!(was["kind"], news.name());
+        }
+        assert_eq!(today.len(), 10, "one row per kind of News");
     }
 }
