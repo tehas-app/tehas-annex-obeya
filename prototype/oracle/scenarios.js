@@ -2002,6 +2002,22 @@ scenario("a ticket in a stage Obeya does not know is kept and shown under Other"
   check("and it is frozen, as its own work is under way", !!card && card.querySelector(".obeya-bc-frozen")?.textContent.trim() === "Frozen while built");
 });
 
+// ---- An answer by a plugin (D34) ----
+// From 2.1 a plugin may answer a question as the factory's bot. Its answer
+// reaches the logbook with fields Obeya does not read; it is drawn by its
+// text, by the bot's account, and never as the person's own press, so the
+// question's presses stay open to the person.
+
+scenario("an answer by a plugin is drawn by its text, and the question stays open to the person", async (p, check) => {
+  await p.goto("/t/418", "plugin");
+  const ev = await p.until(() => p.all("#obeya-log .obeya-log-tl > .obeya-log-ev").find((e) => /Per account\./.test(e.querySelector(".obeya-log-ev-text")?.textContent || "")));
+  const who = ev && ev.querySelector(".obeya-log-ev-head b")?.textContent;
+  check("the plugin's answer is in the logbook by its text, by the factory's account", who === "tehas");
+  check("never as the person's own", !!ev && !/alice|\byou\b/i.test(ev.querySelector(".obeya-log-ev-head").textContent));
+  const offered = await p.until(() => { const l = ["Per account", "Per internet address"].map((t) => p.all(".obeya-choice").find((b) => b.textContent.trim() === t)); return l.every(Boolean) ? l : null; });
+  check("the question's answers stay open to the person, none sent", !!offered && offered.every((b) => !b.disabled));
+});
+
 // ---- A chat line of a kind Obeya does not know (D31) ----
 // From 2.1 a plugin's line may carry blocks the page draws with its own
 // parts. Until then, and for any kind or field it does not know, a line is
