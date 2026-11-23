@@ -53,6 +53,8 @@ pub const COOKIE: &str = "obeya_session";
 pub const SECURE_COOKIE: &str = "__Host-obeya_session";
 
 pub const SIGN_IN: &str = "Sign in to carry on. Your chats are kept.";
+
+pub const WENT_WRONG: &str = "Something went wrong on Obeya's side. Try again soon.";
 pub const NOT_FROM_PAGE: &str = "This press must come from the page itself.";
 pub const NO_READ: &str = "You cannot read this factory's tickets.";
 pub const NO_OBEYA: &str = "There is no Obeya here.";
@@ -395,11 +397,16 @@ pub fn reply(status: StatusCode, kind: &'static str, b: impl Into<Bytes>) -> Res
     r
 }
 
-pub fn json_reply(status: StatusCode, v: &Value) -> Response<Out> {
-    reply(status, "application/json", v.to_string())
+pub fn json_reply<T: serde::Serialize + ?Sized>(status: StatusCode, v: &T) -> Response<Out> {
+    match serde_json::to_string(v) {
+        Ok(text) => reply(status, "application/json", text),
+        // Not seen: what Obeya answers is JSON already, or plain fields.
+        // Half an answer is never sent.
+        Err(_) => error(StatusCode::INTERNAL_SERVER_ERROR, WENT_WRONG),
+    }
 }
 
-pub fn ok(v: &Value) -> Response<Out> {
+pub fn ok<T: serde::Serialize + ?Sized>(v: &T) -> Response<Out> {
     json_reply(StatusCode::OK, v)
 }
 

@@ -50,10 +50,7 @@ fn stale(version: u32) -> R {
 }
 
 fn store_failed() -> R {
-    error(
-        StatusCode::INTERNAL_SERVER_ERROR,
-        "Something went wrong on Obeya's side. Try again soon.",
-    )
+    error(StatusCode::INTERNAL_SERVER_ERROR, super::WENT_WRONG)
 }
 
 /// The request's body as a JSON object; an empty body is `{}`.
@@ -386,7 +383,7 @@ fn releases_reply<T>(app: &App, who: &Who, r: Result<Answered<T>, Fail>) -> R {
     match r {
         Ok(mut a) => {
             a.doc.plain_answer();
-            ok(a.doc.as_json())
+            ok(&a.doc)
         }
         Err(Fail::Refused(r)) => match r.why {
             Why::Conflict => json_reply(
