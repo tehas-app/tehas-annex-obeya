@@ -1506,6 +1506,28 @@ found, the dialog says the ticket is not open here.
   O8 design (`docs/plans/2026-11-22-o6-o8.md`, O8.7), which the owner
   counts as answered, 2026-11-22; the prototype has no live stream.
 
+- D28. A ticket in a state Obeya does not know is kept and shown, never
+  dropped or hidden. In tehas 2.1 a plugin may add phases to a ticket's
+  flow, and industry sends each as a state word of its own. Obeya has no
+  stage for such a word, so it guesses none: the ticket is listed under
+  Other, a group that shows in Tasks, the dock and the lists only while
+  such a ticket is open, after the known stages, and its stage is named by
+  the word as it came ("spec-review"). It reads "at spec-review" where a
+  ticket's state is said in a few words (a card on the board, the list's
+  Status, the helper's brief), and a move into or between such phases is
+  told in the ticket's chats as "#457 is now at spec-review.". Its
+  progress line has no stage current or ticked. It is counted among the
+  open tickets, a stage filter of the helper's list passes over it, and
+  the bridge's fragment notes it as it notes any ticket that is neither a
+  question nor a stop: not at all. Fail closed still holds (AGENTS rule
+  4): a word is 1 to 40 letters, digits, spaces and `-_:.`, starting with
+  a letter or digit; anything else is shown as unreadable. The prototype's
+  `?sample=plugin` and the fixture's `{"skills": "plugin"}` put #457 in
+  the sample plugin's phase `spec-review`, and the scenario "a ticket in a
+  stage Obeya does not know is kept and shown under Other" shows it. The
+  owner's call, relayed by the trio, 2026-11-23; the prototype and the
+  built Obeya show it the same.
+
 ## Open, for the owner
 
 Found while building; each needs the owner's word. The handover gives a

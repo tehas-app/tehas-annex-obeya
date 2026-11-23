@@ -713,3 +713,28 @@ test("chat and ticket: a view that is not frozen thaws a ticket an older list st
   const tv = ticket(s, {}, NOW);
   assert.deepEqual([tv.frozen, tv.actions.map((a) => a.enabled)], [null, [true]]);
 });
+
+test("a stage Obeya does not know (D28): the ticket is kept, under Other, named by its word", () => {
+  const phased = T(458, "Spec for the export", null, { kind: "spec-review", release: "backlog" }), odd = T(459, "Odd", null, { kind: "<b>", release: "backlog" });
+  const s = state({ tickets: tickets.concat([phased, odd]) });
+  const t = mega({ ...s, mega: "tasks" }, {}, NOW);
+  assert.equal(t.cols.length, 8);
+  assert.deepEqual([t.cols[7].k, t.cols[7].name, t.cols[7].n], ["other", "Other", 2]);
+  assert.deepEqual(t.cols[7].rows.map((r) => [r.n, r.w]), [[458, "spec-review"], [459, "Unreadable"]]);
+  assert.equal(t.open, 8);
+  assert.equal(topbar(s).open, 8);
+  assert.deepEqual(dock(s).tasks.map((x) => x.k).slice(-1), ["other"]);
+  assert.equal(mega(state({ mega: "tasks" }), {}, NOW).cols.length, 7, "no Other while no ticket is in one");
+  assert.ok(!dock(state()).tasks.some((x) => x.k === "other"));
+  const all = list({ ...s, list: { kind: "tasks", sort: "stage", dir: "asc" } }, {}, NOW);
+  const row = all.rows.find((r) => r.cells[0] === "#458");
+  assert.deepEqual(row.cells[2], { tag: "spec-review", cls: "obeya-s-other" });
+  assert.equal(row.cells[5], "at spec-review");
+  assert.deepEqual(all.rows.slice(-2).map((r) => r.cells[0]), ["#458", "#459"], "after the known stages");
+  const only = list({ ...s, list: { kind: "stage", stage: "other", sort: "n", dir: "asc" } }, {}, NOW);
+  assert.equal(only.title, "Other");
+  assert.deepEqual(only.rows.map((r) => r.cells[0]), ["#458", "#459"]);
+  const b = board({ ...s, sheet: { kind: "milestones" }, releases: { ...releases, slots: releases.slots.map((x) => (x.slot === "backlog" ? { ...x, units: x.units.concat([{ pin: { issue: 458 }, title: "Spec", tickets: [{ issue: 458, stage: "open" }] }]) } : x)) } }, {}, NOW);
+  const card = b.cols.flatMap((c) => c.units).flatMap((u) => u.cards).find((c) => c.n === 458);
+  assert.deepEqual([card.stage, card.words], ["other", "at spec-review"]);
+});

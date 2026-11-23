@@ -1386,15 +1386,15 @@ pub(super) fn status_change(app: &Arc<App>, factory: &str, n: u64, from: &str, t
             from: decide::stage(from),
             to: decide::stage(to),
             by: by.to_owned(),
-            from_name: decide::stage_name(from).to_owned(),
-            to_name: decide::stage_name(to).to_owned(),
+            from_name: decide::stage_name(from).into_owned(),
+            to_name: decide::stage_name(to).into_owned(),
             says: says.clone(),
             try_it: link.clone(),
             preview_up: None,
         };
         let text = headed(direct, &title, said);
         let at = (login.as_str(), &*p, cid.as_str());
-        if !tell_status(app, factory, at, &text, status, decide::stage_name(to)) {
+        if !tell_status(app, factory, at, &text, status, &decide::stage_name(to)) {
             continue;
         }
         // Still frozen through its epic: the epic's last work to end
@@ -1487,8 +1487,8 @@ pub(super) fn preview_up(app: &Arc<App>, factory: &str, n: u64, link: &decide::T
             from: review,
             to: review,
             by: "factory".to_owned(),
-            from_name: decide::stage_name("in_review").to_owned(),
-            to_name: decide::stage_name("in_review").to_owned(),
+            from_name: decide::stage_name("in_review").into_owned(),
+            to_name: decide::stage_name("in_review").into_owned(),
             says: None,
             try_it: Some(link.clone()),
             preview_up: Some(true),
@@ -1501,7 +1501,7 @@ pub(super) fn preview_up(app: &Arc<App>, factory: &str, n: u64, link: &decide::T
             at,
             &text,
             data,
-            decide::stage_name("in_review"),
+            &decide::stage_name("in_review"),
         );
     }
 }
