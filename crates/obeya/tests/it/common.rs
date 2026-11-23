@@ -657,15 +657,15 @@ pub fn releases() -> Value {
 }
 
 /// Where each of [`TICKETS`] is, from [`RELEASES`].
-pub fn places() -> obeya::decide::Places {
+pub fn places() -> obeya::decide::releases::Places {
     places_in(&releases())
 }
 
 /// The places in industry's R1 answer `v` as the port reads it; none when
 /// it does not read.
-pub fn places_in(v: &Value) -> obeya::decide::Places {
+pub fn places_in(v: &Value) -> obeya::decide::releases::Places {
     obeya::answers::read(v)
-        .map(|r| obeya::decide::Places::from_releases(&r))
+        .map(|r| obeya::decide::releases::Places::from_releases(&r))
         .unwrap_or_default()
 }
 
@@ -673,9 +673,9 @@ pub fn places_in(v: &Value) -> obeya::decide::Places {
 /// when it does not read as N3.
 pub fn tickets_in(
     v: &Value,
-    places: &obeya::decide::Places,
-) -> Option<(Vec<obeya::decide::Ticket>, Option<String>)> {
-    obeya::answers::read(v).map(|t| obeya::decide::tickets_from(&t, places))
+    places: &obeya::decide::releases::Places,
+) -> Option<(Vec<obeya::decide::tickets::Ticket>, Option<String>)> {
+    obeya::answers::read(v).map(|t| obeya::decide::tickets::tickets_from(&t, places))
 }
 
 /// Industry as every test starts it: a sign-in, alice's standing in acme

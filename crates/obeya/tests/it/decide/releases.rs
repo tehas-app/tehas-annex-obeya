@@ -6,27 +6,30 @@ use serde_json::{Value, json};
 #[test]
 fn an_epic_never_goes_into_the_current_release() {
     assert_eq!(
-        decide::epic_refused(Some(415), Some("next"), "current").as_deref(),
+        decide::releases::epic_refused(Some(415), Some("next"), "current").as_deref(),
         Some(
             "Epic #415 goes to the next release or later: the current release takes bugs and chores only."
         )
     );
-    assert!(decide::epic_refused(Some(415), None, "current").is_some());
+    assert!(decide::releases::epic_refused(Some(415), None, "current").is_some());
     // One already there moves within it or out; elsewhere an epic goes anywhere.
     assert_eq!(
-        decide::epic_refused(Some(415), Some("current"), "current"),
+        decide::releases::epic_refused(Some(415), Some("current"), "current"),
         None
     );
     assert_eq!(
-        decide::epic_refused(Some(415), Some("current"), "next"),
+        decide::releases::epic_refused(Some(415), Some("current"), "next"),
         None
     );
     assert_eq!(
-        decide::epic_refused(Some(415), Some("backlog"), "next"),
+        decide::releases::epic_refused(Some(415), Some("backlog"), "next"),
         None
     );
     // A loose ticket keeps current.
-    assert_eq!(decide::epic_refused(None, Some("next"), "current"), None);
+    assert_eq!(
+        decide::releases::epic_refused(None, Some("next"), "current"),
+        None
+    );
 }
 
 #[test]
