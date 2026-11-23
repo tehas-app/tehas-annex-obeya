@@ -141,7 +141,6 @@ enum Given {
     Fail(Fail),
     NotPlanned,
     Hidden,
-    NoSkills,
     /// A comment's answer: the millwright waits on this ask.
     AskWaits(AskWaits),
 }
@@ -210,11 +209,6 @@ impl FakeIndustry {
     /// The tracker hides `factory` from the person.
     pub fn hidden(&self, factory: &str) {
         self.give(Some(factory), Ask::Access, Given::Hidden);
-    }
-
-    /// An industry without the plugin skills.
-    pub fn no_skills(&self) {
-        self.give(None, Ask::Skills, Given::NoSkills);
     }
 
     /// A comment on ticket `n` is not posted: the millwright waits on the
@@ -362,13 +356,8 @@ impl Industry for FakeIndustry {
         })
     }
 
-    fn skills<'a>(&'a self, on: On<'a>) -> Fut<'a, Result<Option<Skills>, Fail>> {
-        Box::pin(async move {
-            match self.hear_on(Ask::Skills, on, Sent::Nothing) {
-                Some(Given::NoSkills) => Ok(None),
-                g => answer(g, read::skills),
-            }
-        })
+    fn skills<'a>(&'a self, on: On<'a>) -> Fut<'a, Result<Skills, Fail>> {
+        Box::pin(async move { answer(self.hear_on(Ask::Skills, on, Sent::Nothing), read::skills) })
     }
 
     fn plan<'a>(&'a self, on: On<'a>) -> Fut<'a, Result<Answered<Planned>, Fail>> {

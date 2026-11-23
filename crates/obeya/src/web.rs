@@ -222,7 +222,7 @@ impl Industry for Ending {
         Box::pin(async move { self.watch(on, self.inner.may_report(on).await) })
     }
 
-    fn skills<'a>(&'a self, on: On<'a>) -> Fut<'a, Result<Option<Skills>, Fail>> {
+    fn skills<'a>(&'a self, on: On<'a>) -> Fut<'a, Result<Skills, Fail>> {
         Box::pin(async move { self.watch(on, self.inner.skills(on).await) })
     }
 

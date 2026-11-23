@@ -190,9 +190,9 @@ pub trait Industry: Send + Sync {
     fn flow<'a>(&'a self, on: On<'a>, n: u64) -> Fut<'a, Result<Flow, Fail>>;
     /// Whether the person may file a debug output, and where (D17).
     fn may_report<'a>(&'a self, on: On<'a>) -> Fut<'a, Result<ReportCan, Fail>>;
-    /// The plugin skills for Obeya's chat; none from an industry without
-    /// the route. A slow answer is `Down::Unreachable`.
-    fn skills<'a>(&'a self, on: On<'a>) -> Fut<'a, Result<Option<Skills>, Fail>>;
+    /// The plugin skills for Obeya's chat. A slow answer is
+    /// `Down::Unreachable`.
+    fn skills<'a>(&'a self, on: On<'a>) -> Fut<'a, Result<Skills, Fail>>;
     /// Industry's stream of hints for the factory.
     fn hints<'a>(&'a self, on: On<'a>) -> Fut<'a, Result<mpsc::Receiver<Hint>, Down>>;
 

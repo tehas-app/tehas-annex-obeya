@@ -2503,7 +2503,7 @@ impl Industry for FixtureIndustry {
         })
     }
 
-    fn skills<'a>(&'a self, on: On<'a>) -> Fut<'a, Result<Option<Skills>, Fail>> {
+    fn skills<'a>(&'a self, on: On<'a>) -> Fut<'a, Result<Skills, Fail>> {
         Box::pin(async move { at(on, || self.0.skills()).await.read(&self.0, read::skills) })
     }
 

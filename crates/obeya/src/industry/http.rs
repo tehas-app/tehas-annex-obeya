@@ -248,7 +248,7 @@ impl Industry for HttpIndustry {
         })
     }
 
-    fn skills<'a>(&'a self, on: On<'a>) -> Fut<'a, Result<Option<Skills>, Fail>> {
+    fn skills<'a>(&'a self, on: On<'a>) -> Fut<'a, Result<Skills, Fail>> {
         Box::pin(async move {
             let path = at(on, "skills");
             let (s, b) = tokio::time::timeout(SKILLS_TIMEOUT, self.get(&path, on.session))

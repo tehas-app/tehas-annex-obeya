@@ -1271,7 +1271,7 @@ impl Industry for Answering {
         self.0.may_report(on)
     }
 
-    fn skills<'a>(&'a self, on: On<'a>) -> Asked<'a, Option<a::Skills>> {
+    fn skills<'a>(&'a self, on: On<'a>) -> Asked<'a, a::Skills> {
         self.0.skills(on)
     }
 

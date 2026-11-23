@@ -1895,7 +1895,10 @@ async fn each_named_method_reads_industrys_samples() {
     assert_eq!((f.subs.len(), f.epic), (0, None));
 
     let k = playing("skills.json").await.skills(ON).await.unwrap();
-    assert!(k.is_some_and(|k| decide::skills_hold(&k)));
+    assert!(decide::skills_hold(&k));
+    // A 404 is a refusal like any other, in industry's words.
+    let r = playing("skills.missing.json").await.skills(ON).await;
+    assert_eq!(why(r), Why::Missing);
 }
 
 /// The stream of hints, framed by the adapter and read by the decoders: the
@@ -2434,10 +2437,7 @@ fn statuses_read_by_name() {
     for (name, decode) in decoders() {
         let bytes = body(name).to_string();
         for (status, want) in table {
-            let own = matches!(
-                (name, status),
-                ("who.factory.json", 403 | 404) | ("skills.json", 404)
-            );
+            let own = matches!((name, status), ("who.factory.json", 403 | 404));
             let got = decode(status, bytes.as_bytes());
             if own {
                 assert_eq!(got, Ok(()), "{name} at {status}: its route's own answer");
@@ -2455,10 +2455,6 @@ fn statuses_read_by_name() {
     assert_eq!(
         read::access(404, body("who.factory.json").to_string().as_bytes()),
         Ok(Access::NotServed)
-    );
-    assert_eq!(
-        read::skills(404, body("skills.json").to_string().as_bytes()),
-        Ok(None)
     );
     // The sentence is kept, whatever the status.
     for name in [
@@ -2702,7 +2698,7 @@ async fn the_plugin_skills_wait_ten_seconds_at_most() {
     let late = slow(Duration::from_secs(11)).await.skills(ON).await;
     assert_eq!(late, Err(Fail::Down(Down::Unreachable)));
     let k = slow(Duration::from_secs(9)).await.skills(ON).await;
-    assert!(k.unwrap().is_some());
+    assert!(k.is_ok());
 }
 
 /// Industry 2.0 always sends these fields inside an answer, so one left out

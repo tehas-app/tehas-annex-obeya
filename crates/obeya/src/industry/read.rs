@@ -161,13 +161,8 @@ pub fn may_report(status: u16, bytes: &[u8]) -> Result<ReportCan, Fail> {
     factory(status, bytes)
 }
 
-/// An industry without the route answers 404: no skills.
-pub fn skills(status: u16, bytes: &[u8]) -> Result<Option<Skills>, Fail> {
-    match factory::<Skills>(status, bytes) {
-        Ok(k) => Ok(Some(k)),
-        Err(Fail::Refused(r)) if r.why == Why::Missing => Ok(None),
-        Err(f) => Err(f),
-    }
+pub fn skills(status: u16, bytes: &[u8]) -> Result<Skills, Fail> {
+    factory(status, bytes)
 }
 
 // ------------------------------------------------- the releases
