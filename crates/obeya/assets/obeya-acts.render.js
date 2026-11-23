@@ -17,10 +17,7 @@ import { render as markdown } from "./obeya-markdown.js";
 import { note } from "./obeya-change.js";
 import { windows } from "./obeya-events.js";
 
-/**
- * The page's context, from obeya-page.js.
- * @typedef {{ S: () => import("./obeya-store.js").State, set: (p: Partial<import("./obeya-store.js").State>) => void, [k: string]: any }} Page
- */
+/** @import { Acts, Approve, Chat, LineChoice, NewChat, Offered, Page, Pin, Marked, Planned, Ticket, Told } from "./obeya-types" */
 
 /**
  * What the islands loaded later say, by event, as the page hears the first
@@ -86,7 +83,7 @@ const recent = (m, keys) => keys.some((k) => Date.now() - (m.get(k) || 0) < RECE
  * A press with nothing to show before the server answers: what it says
  * and what follows are the caller's.
  */
-const sent = action(function* (/** @type {() => Promise<any>} */ go) {
+const sent = action(function* (/** @type {() => Promise<unknown>} */ go) {
   return yield go();
 });
 
@@ -97,25 +94,25 @@ const page = () => usePage();
 /**
  * The open view changed under the person: a quiet note says what and who.
  * From the ticket's row ("row"), its view ("view"), or the board.
- * @param {Page} P @param {number} n @param {any} was @param {any} now @param {"row" | "view" | "releases"} from
+ * @type {Told}
  */
-export function told(P, n, was, now, from) {
+export const told = (P, n, ...[was, now, from]) => {
   const keys = from === "releases" ? ["releases"] : ["t:" + n, "releases"], who = { here: recent(P.here, keys), there: recent(P.there, keys) };
-  /** @param {any} t */
+  /** @param {Ticket} t */
   const row = (t) => ({ stage: stageNameOf(t), release: t.release || null, hold: !!t.hold });
-  /** @param {any} v */
+  /** @param {Acts} v */
   const acts = (v) => ({ acts: ((v.millwright && v.millwright.acts) || []).length });
   const text = from === "releases" ? note({ releases: true, ...who }) : was && now ? note({ n, ...(from === "row" ? { was: row(was), now: row(now) } : { was: acts(was), now: acts(now) }), ...who }) : null;
   if (text) P.toast(text);
-}
+};
 
 // ---- Presses in the chat ----
 
-/** The chat in view, made on the server if it is new. @param {Page} P @returns {Generator<any, any, any>} */
+/** The chat in view, made on the server if it is new. @param {Page} P @returns {Generator<unknown, Chat | null>} */
 function* ensureChat(P) {
   const c = P.S().cur.chat;
   if (c) return c;
-  const a = yield P.ask.newChat();
+  const a = /** @type {NewChat} */ (yield P.ask.newChat());
   if (!a.ok) { P.toast(a.said); return null; }
   page().actions.chat(a.body.chat);
   page().actions.cur({ cid: a.body.chat.cid, chat: a.body.chat });
@@ -175,7 +172,7 @@ export async function say(P, text) {
  * A press about the chat in view that carries its version; a refused one
  * reads the chat again. Resolves with the server's answer, or null.
  */
-const chatCall = action(function* (/** @type {Page} */ P, /** @type {(cid: string, version: number) => Promise<any>} */ go, /** @type {string} */ key) {
+const chatCall = action(function* (/** @type {Page} */ P, /** @type {(cid: string, version: number) => Promise<unknown>} */ go, /** @type {string} */ key) {
   const c = P.S().cur.chat;
   if (!c) return null;
   if (c.ticket) pressed(P, "t:" + c.ticket);
@@ -257,7 +254,7 @@ const proposing = async (P) => { await propose(P); P.write("replace"); };
 const saving = (P, saved) => { const sh = P.S().sheet; P.set({ sheet: sh ? { ...sh, save: saved } : null }); };
 
 /** The plan, applied on the board it was made from; stale when that board changed. */
-const applying = action(function* (/** @type {Page} */ P, /** @type {any} */ plan) {
+const applying = action(function* (/** @type {Page} */ P, /** @type {Planned} */ plan) {
   pressed(P, "releases");
   mark("apply");
   return yield P.ask.apply(plan.plan.basis);
@@ -280,15 +277,14 @@ export async function apply(P) {
 /**
  * A move on the board it was made on: one landing after another's is
  * refused, and the board read again.
- * @param {Page} P @param {any} pin @param {string} to @param {number} at
+ * @param {Page} P @param {Pin} pin @param {string} to @param {number} at
  */
 export async function move(P, pin, to, at) {
-  /** @returns {any[]} */
-  const slots = () => (P.releasesNow() || {}).slots || [];
+  const slots = () => P.releasesNow()?.slots || [];
   const slot = slots().find((x) => x.slot === to), n = pin.issue || pin.epic;
   pressed(P, "releases", "t:" + n);
   saving(P, "saving");
-  const a = await sent(() => P.ask.moveUnit(pin, to, at < 0 ? (slot ? slot.units.length : 0) : at, (P.releasesNow() || {}).basis));
+  const a = await sent(() => P.ask.moveUnit(pin, to, at < 0 ? (slot ? slot.units.length : 0) : at, P.releasesNow()?.basis));
   if (!a.ok) { saving(P, "idle"); P.toast(a.said); return P.loadReleases(); }
   await Promise.all([again(releases()), again(tickets())]);
   saving(P, "saved");
@@ -299,14 +295,14 @@ export async function move(P, pin, to, at) {
  * A move pressed under the chat's box: the ticket's or the epic's presses
  * there show it busy until the move ends.
  */
-export const shift = action(function* (/** @type {Page} */ P, /** @type {any} */ pin, /** @type {string} */ to, /** @type {number} */ at) {
+export const shift = action(function* (/** @type {Page} */ P, /** @type {Pin} */ pin, /** @type {string} */ to, /** @type {number} */ at) {
   mark("move:" + (pin.issue || pin.epic));
   yield move(P, pin, to, at);
 });
 
 /** A press on a ticket, as industry's ticket page makes it. */
 const acting = action(function* (/** @type {Page} */ P, /** @type {number} */ n, /** @type {import("./obeya-routes.js").Press} */ p) {
-  /** @type {any} */
+  /** @type {Marked} */
   const act = p.kind === "offered" ? p.act : p;
   pressed(P, "t:" + n);
   mark("act:" + n + ":" + act.kind + (act.choice ? ":" + act.choice : ""));
@@ -319,11 +315,11 @@ const acting = action(function* (/** @type {Page} */ P, /** @type {number} */ n,
   return a;
 });
 
-/** @param {Page} P @param {number} n @param {any} action */
+/** @param {Page} P @param {number} n @param {Offered} action */
 export async function act(P, n, action) {
   if (action.kind === "hold" && !action.reason) return askHold(P, n);
   if (action.kind === "reply" && !action.text) return askReply(P, n);
-  if (action.kind === "close") return askClose(P, n, action.reasons || []);
+  if (action.kind === "close") return askClose(P, n, /** @type {string[]} */ (action.reasons || []));
   const a = await acting(P, n, { kind: "offered", act: action });
   if (!a.ok) return P.toast(a.said);
   P.closeSheet();
@@ -354,7 +350,7 @@ export async function planEpic(P, n) {
   const t = P.ticketNow(n);
   if (!t) return;
   const plan = planOf(t, (k) => P.ticketNow(k));
-  if (!plan.parts.length) return P.toast(plan.why);
+  if (!plan.parts.length) return P.toast(plan.why || "");
   const r = await planning(P, n, plan.parts);
   P.toast(planSaid(n, r.asked, plan.left, r.refused));
 }
@@ -390,7 +386,7 @@ function askPrepare(P, x) {
 /**
  * Approve: a prepared release's version bump, changelog and UAT preview,
  * with the press that releases it, which asks first.
- * @param {Page} P @param {any} x what the board's model shows of it (approveOf)
+ * @param {Page} P @param {Approve} x what the board's model shows of it (approveOf)
  */
 function openRelease(P, x) {
   const dlg = /** @type {HTMLDialogElement} */ (P.d.getElementById("obeya-release"));
@@ -423,10 +419,11 @@ function openRelease(P, x) {
     log.append(notes);
   }
   const uat = el("div", "obeya-rel-uat");
-  if (x.uat) {
+  const u = x.uat;
+  if (u) {
     const full = /** @type {HTMLAnchorElement} */ (el("a", "obeya-btn", "Open in a full window"));
-    Object.assign(full, { href: x.uat, target: "_blank", rel: "noopener noreferrer" });
-    uat.append(button("obeya-btn", "Open UAT", () => { import("./obeya-preview.js").then((m) => m.openPreview(x.uat)); }), full);
+    Object.assign(full, { href: u, target: "_blank", rel: "noopener noreferrer" });
+    uat.append(button("obeya-btn", "Open UAT", () => { import("./obeya-preview.js").then((m) => m.openPreview(u)); }), full);
   } else uat.append(el("p", "obeya-off", x.uatSays));
   const ft = el("div", "obeya-confirm-foot"), go = button("obeya-btn obeya-primary", "Approve", () => askApprove(P, x, go));
   go.disabled = !x.can;
@@ -439,7 +436,7 @@ function openRelease(P, x) {
 /**
  * Approve asks first: it merges the version bump as the person. Approve
  * under the question is busy too while it runs, so it is not pressed twice.
- * @param {Page} P @param {any} x @param {HTMLButtonElement} go
+ * @param {Page} P @param {Approve} x @param {HTMLButtonElement} go
  */
 function askApprove(P, x, go) {
   ask(P, "Release " + x.version + "?", [el("p", null, "This merges the version bump as you. " + (x.rolls ? "The release is tagged and the milestones roll." : "The release is tagged."))],
@@ -451,7 +448,7 @@ function askApprove(P, x, go) {
     }]], "obeya-primary");
 }
 
-/** A choice in a line; where it leads opens. @param {Page} P @param {any} x */
+/** A choice in a line; where it leads opens. @param {Page} P @param {LineChoice} x */
 export async function choose(P, x) {
   const b = await chatCall(P, (cid, version) => P.ask.choose(cid, x.seq, x.choice, version), "choose:" + x.seq + ":" + x.choice);
   const go = b && b.go;
@@ -486,7 +483,7 @@ export const saveCommand = action(function* (/** @type {Page} */ P, /** @type {{
 });
 
 /** A command shared, kept to oneself, or deleted. */
-export const command = action(function* (/** @type {Page} */ P, /** @type {string} */ name, /** @type {() => Promise<any>} */ go, /** @type {string} */ done) {
+export const command = action(function* (/** @type {Page} */ P, /** @type {string} */ name, /** @type {() => Promise<unknown>} */ go, /** @type {string} */ done) {
   mark("cmd:" + name);
   const a = yield go();
   P.toast(a.ok ? done : a.said);
@@ -623,8 +620,8 @@ const dupOf = (v) => { const m = /^\s*#?(\d{1,9})\b/.exec(v); return m ? +m[1] :
  */
 function dupMatches(P, n, typed) {
   const w = typed.trim().toLowerCase().replace(/^#/, "");
-  /** @type {any[]} */
-  const open = (peek(tickets()) || {}).tickets || [];
+  /** @type {Ticket[]} */
+  const open = peek(tickets())?.tickets || [];
   return open.filter((t) => t.n !== n && !t.isEpic && t.stage !== "ship")
     .filter((t) => !w || String(t.n).startsWith(w) || w.split(/\s+/).every((x) => t.title.toLowerCase().includes(x))).slice(0, 8);
 }
