@@ -1474,6 +1474,15 @@ found, the dialog says the ticket is not open here.
   The owner's call, 2026-11-22; the prototype and the built Obeya show it
   the same.
 
+- D27. The page's live stream carries no `refill` event. No page read
+  one: a refill reaches the person as the note in each chat about a
+  ticket it moved, sent as that chat's `line` and `chat`, and the board
+  reads the releases again on industry's own `releases` hint. Industry's
+  `refill` hint is read and told in the chats as before (A10, B4); only
+  the page event goes. Nothing a person sees changes. Recommended in the
+  O8 design (`docs/plans/2026-11-22-o6-o8.md`, O8.7), which the owner
+  counts as answered, 2026-11-22; the prototype has no live stream.
+
 ## Open, for the owner
 
 Found while building; each needs the owner's word. The handover gives a

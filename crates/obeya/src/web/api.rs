@@ -22,8 +22,10 @@ use crate::decide;
 use crate::industry::{
     self, Down, Fail, On, REPORT_OUTPUT_MAX, REPORT_SAID_MAX, REPORT_TITLE_MAX, Refusal, Why,
 };
-use crate::live::ChannelBody;
-use crate::store::{Chat, ChatKind, Claim, Command, File, Filed, LineData, Speaker, Stale};
+use crate::live::{ChannelBody, News};
+use crate::store::{
+    Chat, ChatKind, Claim, Command, File, Filed, LineData, Speaker, Stale, Summary,
+};
 use crate::turn::{self, Mode};
 
 const KEEP_ALIVE: Duration = Duration::from_secs(15);
@@ -48,10 +50,7 @@ fn stale(version: u32) -> R {
 }
 
 fn store_failed() -> R {
-    error(
-        StatusCode::INTERNAL_SERVER_ERROR,
-        "Something went wrong on Obeya's side. Try again soon.",
-    )
+    error(StatusCode::INTERNAL_SERVER_ERROR, super::WENT_WRONG)
 }
 
 /// The request's body as a JSON object; an empty body is `{}`.
@@ -192,8 +191,13 @@ fn clear(app: &Arc<App>, who: &Who, body: &Value) -> R {
         return store_failed();
     }
     for (f, cid) in &gone {
-        app.hub
-            .to_person(&who.login, f, json!({"kind": "gone", "cid": cid}));
+        app.hub.to_person(
+            &who.login,
+            f,
+            News::ChatRemoved {
+                cid: cid.to_owned(),
+            },
+        );
     }
     for f in app.site.factories.keys() {
         app.send_needs(&who.login, f);
@@ -243,7 +247,7 @@ async fn factory(
             };
             let r = releases_reply(app, who, app.industry.apply(on(who, f), &ask).await);
             if r.status() == StatusCode::OK {
-                app.hub.to_factory(f, json!({"kind": "releases"}));
+                app.hub.to_factory(f, News::ReleasesChanged);
             }
             r
         }
@@ -264,7 +268,7 @@ async fn factory(
             if r.status() == StatusCode::OK
                 || (*step == "release" && r.status() == StatusCode::CONFLICT)
             {
-                app.hub.to_factory(f, json!({"kind": "releases"}));
+                app.hub.to_factory(f, News::ReleasesChanged);
             }
             r
         }
@@ -287,7 +291,7 @@ async fn factory(
             };
             let r = releases_reply(app, who, app.industry.move_unit(on(who, f), &ask).await);
             if r.status() == StatusCode::OK {
-                app.hub.to_factory(f, json!({"kind": "releases"}));
+                app.hub.to_factory(f, News::ReleasesChanged);
             }
             r
         }
@@ -379,7 +383,7 @@ fn releases_reply<T>(app: &App, who: &Who, r: Result<Answered<T>, Fail>) -> R {
     match r {
         Ok(mut a) => {
             a.doc.plain_answer();
-            ok(a.doc.as_json())
+            ok(&a.doc)
         }
         Err(Fail::Refused(r)) => match r.why {
             Why::Conflict => json_reply(
@@ -442,7 +446,7 @@ async fn state(app: &Arc<App>, who: &Who, f: &str, st: &crate::session::Standing
     let Ok(p) = app.stores.person(&who.login) else {
         return store_failed();
     };
-    let chats: Vec<Value> = p
+    let chats: Vec<Summary> = p
         .chats(f)
         .unwrap_or_default()
         .iter()
@@ -1224,8 +1228,13 @@ async fn remove(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Value) -> 
     if app.memory.remove(&who.login, f, cid).is_err() {
         return store_failed();
     }
-    app.hub
-        .to_person(&who.login, f, json!({"kind": "gone", "cid": cid}));
+    app.hub.to_person(
+        &who.login,
+        f,
+        News::ChatRemoved {
+            cid: cid.to_owned(),
+        },
+    );
     app.send_needs(&who.login, f);
     ok(&json!({"removed": true, "logged": logged}))
 }
@@ -1259,7 +1268,7 @@ async fn comment(app: &Arc<App>, who: &Who, f: &str, n: u64, body: &Value) -> R 
                     LineData::default(),
                 );
             }
-            app.hub.to_factory(f, json!({"kind": "ticket", "n": n}));
+            app.hub.to_factory(f, News::TicketChanged { n });
             ok(&json!({"url": c.url}))
         }
         Ok(Comment::AskWaits(w)) => json_reply(
@@ -1556,9 +1565,15 @@ fn live(app: &Arc<App>, who: &Who, f: &str) -> R {
     let app2 = Arc::clone(app);
     let (who2, f2) = (who.clone(), f.to_owned());
     tokio::spawn(async move {
-        let line = |v: Value| Bytes::from(format!("{v}\n"));
+        // A News always writes: its keys are words and its values plain.
+        let line = |n: &News| {
+            Bytes::from(format!(
+                "{}\n",
+                serde_json::to_string(n).unwrap_or_default()
+            ))
+        };
         if tx
-            .send(line(json!({"kind": "hello", "at": app2.now()})))
+            .send(line(&News::Opened { at: app2.now() }))
             .await
             .is_err()
         {
@@ -1577,7 +1592,11 @@ fn live(app: &Arc<App>, who: &Who, f: &str) -> R {
                     .last_standing(&who2.id, &f2)
                     .is_some_and(|st| st.can_read)
         };
-        let signed_out = || line(json!({"kind": "signed_out", "error": super::SIGN_IN}));
+        let signed_out = || {
+            line(&News::SessionEnded {
+                error: super::SIGN_IN,
+            })
+        };
         let end = tokio::time::Instant::now() + STREAM_LIFE;
         let mut keep = tokio::time::interval(KEEP_ALIVE);
         keep.tick().await;
@@ -1587,12 +1606,11 @@ fn live(app: &Arc<App>, who: &Who, f: &str) -> R {
                 _ = keep.tick() => Bytes::from_static(b"\n"),
                 e = mine.recv() => match e {
                     Ok(e) if e.factory == f2 => {
-                        let stop = e.value["kind"] == json!("signed_out");
-                        if stop {
-                            let _ = tx.send(line(e.value)).await;
+                        if let News::SessionEnded { .. } = e.news {
+                            let _ = tx.send(line(&e.news)).await;
                             break;
                         }
-                        line(e.value)
+                        line(&e.news)
                     }
                     Ok(_) => continue,
                     Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
@@ -1602,14 +1620,16 @@ fn live(app: &Arc<App>, who: &Who, f: &str) -> R {
                     // Held back: the checks below end the stream.
                     Ok(_) if !reader() => Bytes::new(),
                     Ok(v) => {
-                        if v["kind"] == json!("tickets") && !gone() {
+                        if let News::TicketsChanged { .. } = v
+                            && !gone()
+                        {
                             let needs = app2.needs(&who2.login, &f2);
-                            if tx.send(line(v)).await.is_err() {
+                            if tx.send(line(&v)).await.is_err() {
                                 break;
                             }
-                            line(json!({"kind": "needs", "needs": needs}))
+                            line(&News::NeedsChanged { needs })
                         } else {
-                            line(v)
+                            line(&v)
                         }
                     }
                     Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
