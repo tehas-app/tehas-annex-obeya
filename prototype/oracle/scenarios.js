@@ -546,6 +546,24 @@ scenario("a ticket ready to merge opens its preview in a dialog", async (p, chec
   check("the ticket view offers it too", !!await p.one("dialog.obeya-preview[open]") && p.d.querySelector("dialog.obeya-preview h2")?.textContent === "Preview of #424");
 });
 
+// #440 is being built, and its pull request's preview is up (D40).
+scenario("a ticket's preview is offered at any stage while it serves", async (p, check) => {
+  await p.goto("/t/440");
+  const open = await p.find("#obeya-presses .obeya-btn", "Open preview");
+  check("a ticket not yet ready to merge offers Open preview", !!open && open.tagName === "BUTTON" && !p.byText("#obeya-presses a.obeya-btn", "Open the pull request"));
+  open.click();
+  const pv = await p.one("dialog.obeya-preview[open]");
+  check("it opens in the dialog", !!pv && pv.querySelector("iframe")?.getAttribute("src") === "https://uat-470.acme.tehas/" && pv.querySelector("h2")?.textContent === "Preview of #440");
+  const full = pv && p.byText("dialog.obeya-preview a.obeya-btn", "Open in a full window");
+  check("with a plain link to a full window", !!full && full.getAttribute("href") === "https://uat-470.acme.tehas/" && full.target === "_blank");
+  pv?.querySelector(".obeya-close").click();
+  await p.until(() => !p.d.querySelector("dialog.obeya-preview[open]"));
+  check("the logbook shows it too", !!await p.one('#obeya-log section.obeya-log-pv[aria-label="Preview of #440"]'));
+  await p.goto("/t/427");
+  await p.find("#obeya-presses .obeya-btn", "Hold");
+  check("a ticket with no preview offers none", !p.d.querySelector("#obeya-presses .obeya-try") && !p.d.querySelector("#obeya-log section.obeya-log-pv"));
+});
+
 scenario("a ticket ready to merge shows its preview at the foot of the logbook", async (p, check) => {
   await p.goto("/t/424");
   const pv = await p.one('#obeya-log section.obeya-log-pv[aria-label="Preview of #424"]');
@@ -1055,7 +1073,7 @@ scenario("frozen work is the person's to move and prioritize; its hold stays off
   await p.until(() => !p.d.getElementById("obeya-sheet").open);
   await p.goto("/t/440");
   const row = () => p.d.getElementById("obeya-presses");
-  check("a ticket being built has Prioritize, Hold, its release and Close ticket", !!await p.until(() => !row().hidden && pressNames(row()).join("|") === "Prioritize|Hold|Release|Close ticket"));
+  check("a ticket being built has Prioritize, Hold, its release, its preview while that serves (D40) and Close ticket", !!await p.until(() => !row().hidden && pressNames(row()).join("|") === "Prioritize|Hold|Release|Open preview|Close ticket"));
   const hold = p.byText("#obeya-presses .obeya-btn", "Hold");
   check("Hold is off, and says why", !!hold && hold.disabled && hold.title === "Work in progress is never pulled from the production line.");
   check("the frozen band stays over the stream, not in the row", !!p.d.querySelector("#obeya-progress .obeya-frozen") && !row().querySelector(".obeya-frozen"));

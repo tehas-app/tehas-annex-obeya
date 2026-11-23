@@ -44,7 +44,7 @@ export function model(s, _p, now) {
     ask: v.millwright && v.millwright.ask ? { question: v.millwright.ask.question, options: v.millwright.ask.answers ? v.millwright.ask.options || [] : [] } : null,
     acts: v.millwright && v.millwright.acts ? v.millwright.acts.map((/** @type {any} */ a) => a.what) : [],
     pr: stage === "review" && link ? link.href : null,
-    tryIt: stage === "review" ? tryIt(v.tryIt || (t && t.tryIt)) : null,
+    tryIt: stage !== "ship" ? tryIt(v.tryIt || (t && t.tryIt)) : null,
     release: stage !== "ship" && t && t.release && !m.epic ? t.release : null,
     // A ticket in a release can be found on the board; one in an epic ships
     // with its epic, so it has no release of its own to choose.

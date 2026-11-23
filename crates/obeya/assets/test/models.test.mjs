@@ -427,8 +427,11 @@ test("chat and ticket: a ticket ready to merge offers where to try it, only at a
   const link = { kind: "link", href: "https://t.test/pull/454", text: "Pull request #454" };
   const tr = ticket({ ...s, view: { ...view, progress: { detail: { tone: "review", rows: [[link]] } } } }, {}, NOW);
   assert.deepEqual([tr.tryIt, tr.pr], [view.tryIt, "https://t.test/pull/454"]);
-  assert.equal(ticket({ ...s, view: { ...view, stage: "build" } }, {}, NOW).tryIt, null);
-  assert.equal(presses({ ...s, view: { ...view, stage: "build" } }).tryIt, null);
+  // The preview is offered at any stage while it serves (D40), but not on a finished ticket.
+  assert.deepEqual(ticket({ ...s, view: { ...view, stage: "stop" } }, {}, NOW).tryIt, view.tryIt);
+  assert.deepEqual(presses({ ...s, view: { ...view, stage: "build" } }).tryIt, view.tryIt);
+  assert.equal(ticket({ ...s, view: { ...view, stage: "ship" } }, {}, NOW).tryIt, null);
+  assert.equal(presses({ ...s, view: { ...view, stage: "ship" } }).tryIt, null);
   assert.equal(presses({ ...s, view: { ...view, tryIt: { url: "data:text/html,x", host: "x" } } }).tryIt, null);
   assert.equal(presses({ ...s, view: { ...view, tryIt: null } }).tryIt, null);
 });

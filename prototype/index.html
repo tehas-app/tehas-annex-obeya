@@ -2441,8 +2441,9 @@ function ticketActions(n, c, row, inSheet) {
       const lab = el("label", "obeya-t-rel-l"); lab.append("Release ", sel); row.append(lab);
     }
   }
+  // The preview is offered whenever it serves, at any stage (D40).
+  if (st !== "ship" && tryUrl(n)) row.append(previewPress(n));
   if (st === "review") {
-    if (tryUrl(n)) row.append(previewPress(n));
     const pr = el("a", "obeya-btn", "Open the pull request"); pr.href = REPO.replace("/issues/", "/pull/") + (n + 30); pr.target = "_blank"; pr.rel = "noopener"; row.append(pr);
   }
   if (st !== "ship" && HELD.has(n)) press("Lift the hold", () => { HELD.delete(n); done("Release"); });
@@ -3282,7 +3283,7 @@ function drawLog() {
   log.append(head, body);
   // The pull request's preview while it serves, at the column's foot: the
   // app scaled whole, with the dialog and a window of its own a press away.
-  const url = t.state === "review" ? tryUrl(t.n) : null;
+  const url = t.state !== "ship" ? tryUrl(t.n) : null;
   if (url) {
     const pv = el("section", "obeya-log-pv"); pv.setAttribute("aria-label", "Preview of #" + t.n);
     const ph = el("div", "obeya-log-pv-head");
