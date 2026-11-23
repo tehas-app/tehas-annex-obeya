@@ -507,13 +507,20 @@ pub(super) async fn millwright_round(app: &Arc<App>, factory: &str, session: &st
 pub(super) fn with_stage(app: &App, factory: &str, n: u64, view: &Value) -> Value {
     let mut v = view.clone();
     crate::plain::view(&mut v);
-    let kind = v["state"]["kind"].as_str().unwrap_or("").to_owned();
+    let kind = decide::kind_of(
+        v["state"]["kind"].as_str().unwrap_or(""),
+        v["state"]["phase"].as_str(),
+    );
     if let Some(o) = v.as_object_mut() {
         let preview = o.remove("preview").and_then(|p| crate::answers::read(&p));
         let link = decide::try_it(preview.as_ref());
         o.insert("tryIt".to_owned(), json!(link));
     }
     if v.is_object() {
+        if v["state"].is_object() {
+            // The page names a plugin's phase by Obeya's kind, as on the list.
+            v["state"]["kind"] = json!(kind);
+        }
         v["stage"] = json!(decide::stage(&kind));
         let listed = app.ticket(factory, n);
         let frozen =

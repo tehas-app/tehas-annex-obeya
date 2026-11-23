@@ -83,18 +83,47 @@ pub const OTHER_MAX: usize = 40;
 /// kind (D28): a phase a plugin adds, as industry sent it. None for a kind
 /// Obeya knows, and for one that is not a short word: that is unreadable.
 pub fn other_stage(kind: &str) -> Option<&str> {
-    let word = kind.chars().next().is_some_and(char::is_alphanumeric)
-        && kind.chars().count() <= OTHER_MAX
-        && kind
-            .chars()
-            .all(|c| c.is_alphanumeric() || matches!(c, ' ' | '-' | '_' | ':' | '.'));
-    (word && stage(kind).is_none()).then_some(kind)
+    if let Some(name) = phase_name(kind) {
+        return Some(name);
+    }
+    (is_word(kind) && stage(kind).is_none()).then_some(kind)
+}
+
+/// Whether `s` is a short word, as a stage is named by: 1 to
+/// [`OTHER_MAX`] letters, digits, spaces and `-_:.`, starting with a letter
+/// or a digit.
+fn is_word(s: &str) -> bool {
+    s.chars().next().is_some_and(char::is_alphanumeric)
+        && s.chars().count() <= OTHER_MAX
+        && s.chars()
+            .all(|c| c.is_alphanumeric() || matches!(c, ' ' | '-' | '_' | ':' | '.'))
+}
+
+/// How tehas labels a plugin's phase: `tehas:p-<name>`.
+pub const PHASE_PREFIX: &str = "tehas:p-";
+
+/// Obeya's kind for industry's `state` (D32): a plugin's phase, kind
+/// `phase`, is its label in `state.phase` when that is `tehas:p-<name>` with
+/// a readable name; a phase with no readable label stays `phase`, never
+/// guessed. Every other kind is as it came.
+pub fn kind_of(kind: &str, phase: Option<&str>) -> String {
+    match phase {
+        Some(label) if kind == "phase" && phase_name(label).is_some() => label.to_owned(),
+        _ => kind.to_owned(),
+    }
+}
+
+/// The name of a plugin's phase, its label without tehas's prefix
+/// ("audit-review" of `tehas:p-audit-review`), when that is a short word.
+pub fn phase_name(kind: &str) -> Option<&str> {
+    kind.strip_prefix(PHASE_PREFIX).filter(|n| is_word(n))
 }
 
 /// Whether the work on the ticket itself is under way: being planned or
-/// built. Nothing pulls such a ticket from the production line.
+/// built, or in a plugin's phase, which is the factory working on it (D32).
+/// Nothing pulls such a ticket from the production line.
 pub fn own_frozen(kind: &str) -> bool {
-    matches!(kind, "planning" | "running" | "refreshing")
+    matches!(kind, "planning" | "running" | "refreshing") || phase_name(kind).is_some()
 }
 
 /// Whether a ticket is frozen now, from the state its fresh view reads and
@@ -308,6 +337,7 @@ pub fn tickets_from(
             n: r.issue,
             stage: stage(&r.state.kind),
             says: crate::plain::says(&r.state.kind, &r.state.says),
+            kind: kind_of(&r.state.kind, r.state.phase.as_deref()),
             urgent: r.urgent,
             frozen: false,
             pinned: r.pinned,
@@ -323,7 +353,6 @@ pub fn tickets_from(
             title: r.title,
             url: r.url.unwrap_or_default(),
             author: r.author.unwrap_or_default().to_lowercase(),
-            kind: r.state.kind,
         })
         .collect();
     mark_frozen(&mut out);

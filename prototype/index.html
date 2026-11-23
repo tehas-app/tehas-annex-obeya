@@ -1501,7 +1501,7 @@ function closeRefused(n, epic) {
   }
   return null;
 }
-const isFrozen = (n) => !!TICKETS[n] && ["plan", "build"].includes(TICKETS[n][1]);
+const isFrozen = (n) => !!TICKETS[n] && (["plan", "build"].includes(TICKETS[n][1]) || PHASES.has(TICKETS[n][1]));
 const frozenWord = (n) => TICKETS[n][1] === "plan" ? "planned" : "built";
 // What the frozen work is, as "frozen while ..." ends, and as a sentence starts.
 const frozenWhile = (n) => TICKETS[n][1] === "plan" ? "its blueprint is drawn" : "it is being built";
@@ -1519,7 +1519,7 @@ function autoPlan(order, stateOf, urgent, groupOf, cap) {
   const [cur, next, backlog] = [0, 1, 2];
   const movable = order.slice(next).flat();
   // An epic with any part under way or finished stays where it is, whole.
-  const fixedGroup = new Set(movable.filter((n) => ["plan", "build", "review", "ship"].includes(stateOf(n))).map(groupOf));
+  const fixedGroup = new Set(movable.filter((n) => ["plan", "build", "review", "ship"].includes(stateOf(n)) || PHASES.has(stateOf(n))).map(groupOf));
   const fixed = order.map((l) => l.filter((n) => fixedGroup.has(groupOf(n))));
   // The rest move as units: a ticket, or an epic's tickets together, in the order they stand.
   const units = [], byKey = new Map();
@@ -1559,9 +1559,9 @@ const STAGES = [
   ["review", "obeya-s-review", "In review"], ["stop", "obeya-s-stop", "Stopped"], ["ship", "obeya-s-ship", "Merged"],
 ];
 // A stage Obeya does not know (D28): a plugin may add phases to a ticket's
-// flow, and industry sends each as a state word of its own. The ticket is
-// kept and shown, under Other, which shows only while such a ticket is
-// open, and its stage is named by that word as it came.
+// flow (named by the phase's name, D32), or industry may send a state word
+// of its own. The ticket is kept and shown, under Other, which shows only
+// while such a ticket is open, and its stage is named by that word.
 const OTHER = ["other", "obeya-s-other", "Other"];
 const knownStage = (id) => STAGES.some(([k]) => k === id);
 const stageKey = (st) => (knownStage(stageOf(st)) ? stageOf(st) : "other");
@@ -1616,9 +1616,12 @@ const FIRST_SIGN_IN = new URLSearchParams(location.search).get("sample") === "fi
 // shows its whole text and says it was shaped; a hold's reason, posted in one
 // press, is not offered; a link in its answer is shown as the text written.
 const SHAPED = new URLSearchParams(location.search).get("sample") === "plugin" ? "Shaped with Spec interview" : "";
-// The same factory's plugin adds a phase to a ticket's flow (D28): #457 is
-// in it, and industry sends its state word as it is.
-if (SHAPED) TICKETS[457][1] = "spec-review";
+// The same factory's plugin adds a phase to a ticket's flow (D28, D32): #457
+// is in it. Industry sends it as the kind phase with its label,
+// tehas:p-audit-review, and Obeya names it without tehas's prefix. A
+// plugin's phase is the factory working on the ticket, so it is frozen.
+const PHASES = new Set(SHAPED ? ["audit-review"] : []);
+if (SHAPED) TICKETS[457][1] = "audit-review";
 // The samples of a drafted blueprint whose question waits (?sample=blueprint,
 // D16, D26): #443's blueprint session is open, with tehas's two answers. An
 // answer is sent by its word and posts nothing, and the other answer stays
