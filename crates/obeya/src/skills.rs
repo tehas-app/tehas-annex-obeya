@@ -9,6 +9,8 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use crate::answers::View;
+
 // ----------------------------------------------------------------- facts
 
 /// What a fact holds.
@@ -212,6 +214,32 @@ impl Facts {
             facts.0.insert(fact, val);
         }
         Ok(facts)
+    }
+
+    /// The facts Obeya can tell from a ticket's view as industry sends it
+    /// today: its state, whether it is an epic, whether it is held and
+    /// whether a press waits for the factory. The stop's and the line's
+    /// facts are industry's to send (tehas-industry#1573); until then
+    /// they are unknown, and the skills that name them do not load. A
+    /// state Obeya does not know is unknown too, never guessed.
+    pub fn of_view(view: &View, is_epic: bool) -> Facts {
+        let mut facts = Facts::default();
+        if let Some(state) = Val::read(Fact::State, &view.state.kind) {
+            facts.0.insert(Fact::State, state);
+            let held = if view.state.kind == "held" {
+                Val::Yes
+            } else {
+                Val::No
+            };
+            facts.0.insert(Fact::Hold, held);
+        }
+        if is_epic {
+            facts.0.insert(Fact::Kind, Val::Word("epic"));
+        }
+        if view.pending.is_some() {
+            facts.0.insert(Fact::PressPending, Val::Yes);
+        }
+        facts
     }
 
     pub fn get(&self, fact: Fact) -> Option<Val> {

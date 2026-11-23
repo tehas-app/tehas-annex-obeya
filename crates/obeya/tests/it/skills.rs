@@ -598,3 +598,47 @@ fn an_open_is_offered_when_its_target_exists() {
     let o = offers(&none, false, &f, &[]);
     assert!(!o.opens(Open::PullRequest) && !o.opens(Open::Preview) && !o.opens(Open::Close));
 }
+
+fn sample_view(name: &str) -> obeya::answers::View {
+    let path = format!(
+        "{}/tests/industry-samples/{name}",
+        env!("CARGO_MANIFEST_DIR")
+    );
+    let doc: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(path).expect("the sample")).expect("JSON");
+    obeya::answers::read(&doc["body"]).expect("a view")
+}
+
+#[test]
+fn industrys_samples_load_what_todays_view_can_tell() {
+    let catalog = skills::catalog().expect("the skills parse");
+    let ids = |name: &str, is_epic: bool| -> Vec<String> {
+        let facts = Facts::of_view(&sample_view(name), is_epic);
+        skills_for(Chat::Ticket, &facts, &catalog)
+            .into_iter()
+            .map(|s| s.id.clone())
+            .collect()
+    };
+    assert_eq!(ids("ticket.running.json", false), ["work-going-on"]);
+    assert_eq!(
+        ids("ticket.running.json", true),
+        ["work-going-on", "epic-stands"]
+    );
+    // A stop's kind is industry's to send. Until it does, no skill for a
+    // stop loads, and none is guessed from the state.
+    assert!(ids("ticket.stopped.json", false).is_empty());
+    assert!(ids("ticket.ready.json", false).is_empty());
+    assert_eq!(ids("ticket.ready.json", true), ["epic-stands"]);
+
+    let mut view = sample_view("ticket.stopped.json");
+    let facts = Facts::of_view(&view, false);
+    assert_eq!(facts, facts_of_stopped());
+    // Nothing known takes Try again out.
+    assert_eq!(retry_off(&facts), None);
+    view.state.kind = "something new".into();
+    assert_eq!(Facts::of_view(&view, false), Facts::default());
+}
+
+fn facts_of_stopped() -> Facts {
+    facts(&[("state", "needs_person"), ("hold", "no")])
+}
