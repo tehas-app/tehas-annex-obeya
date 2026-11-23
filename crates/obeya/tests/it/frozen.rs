@@ -102,12 +102,7 @@ async fn choose(w: &World, c: &str, cid: &str, seq: &Value, extra: Value) -> cra
 
 /// The chat about #457, whose intro proposes [`CHANGED`].
 async fn proposed(w: &World, c: &str) -> (String, Value) {
-    w.industry.set_path(
-        Method::GET,
-        "/obeya/f/acme/ticket/457",
-        200,
-        view_457(TEXT, true),
-    );
+    w.industry.set(Ask::Ticket(457), view_457(TEXT, true));
     w.model.push(calls(
         "Press Change the ticket to have it load in one second.",
         &[("propose_change", json!({"number": 457, "body": CHANGED}))],
@@ -190,10 +185,8 @@ async fn a_change_to_what_a_ticket_does_is_shown_first_and_made_by_the_press() {
 async fn a_change_on_text_that_changed_since_is_refused() {
     let (w, c) = signed_in().await;
     let (cid, got) = proposed(&w, &c).await;
-    w.industry.set_path(
-        Method::GET,
-        "/obeya/f/acme/ticket/457",
-        200,
+    w.industry.set(
+        Ask::Ticket(457),
         view_457("## What\n\nSomething else now.", true),
     );
     let r = choose(&w, &c, &cid, &got["lines"][0]["seq"], json!({})).await;
@@ -263,12 +256,7 @@ async fn a_later_proposal_replaces_the_open_one() {
 #[tokio::test]
 async fn a_change_is_refused_where_it_does_not_belong() {
     let (w, c) = signed_in().await;
-    w.industry.set_path(
-        Method::GET,
-        "/obeya/f/acme/ticket/457",
-        200,
-        view_457(TEXT, true),
-    );
+    w.industry.set(Ask::Ticket(457), view_457(TEXT, true));
     let long = "x".repeat(decide::CHANGE_CHARS + 1);
     w.model.push(calls(
         "",
@@ -291,8 +279,7 @@ async fn a_change_is_refused_where_it_does_not_belong() {
     // Not the person's to change.
     let mut v = view_457(TEXT, false);
     v["issue"] = json!(431);
-    w.industry
-        .set_path(Method::GET, "/obeya/f/acme/ticket/431", 200, v);
+    w.industry.set(Ask::Ticket(431), v);
     w.model.push(calls(
         "",
         &[("propose_change", json!({"number": 431, "body": CHANGED}))],
@@ -369,8 +356,7 @@ fn with_finished(w: &World) {
         v["progress"] = json!({"stages": [], "detail": {"at": 5, "tone": "ship", "ask": false, "ticks": null, "rows": [
             [{"kind": "what", "text": "Shipped"}],
             [{"kind": "took", "pre": "planning ", "seconds": plan}, {"kind": "took", "pre": "production ", "seconds": prod}]]}});
-        w.industry
-            .set_path(Method::GET, &format!("/obeya/f/acme/ticket/{n}"), 200, v);
+        w.industry.set(Ask::Ticket(n), v);
     }
     w.industry.set(Ask::Tickets, t);
 }
@@ -385,8 +371,7 @@ async fn a_question_about_work_being_built_is_answered_with_an_estimate() {
     let mut v = crate::common::view(440, "running", "Being worked on", json!([]));
     v["progress"] = json!({"stages": [], "detail": {"at": 3, "tone": "prod", "ask": false, "ticks": {"at": 6, "total": 11}, "rows": [
         [{"kind": "what", "text": "Writing the code"}, {"kind": "since", "pre": "this step ", "at": NOW / 1000 - 1080}]]}});
-    w.industry
-        .set_path(Method::GET, "/obeya/f/acme/ticket/440", 200, v);
+    w.industry.set(Ask::Ticket(440), v);
     w.model.push(calls(
         "",
         &[
@@ -423,7 +408,7 @@ async fn a_question_about_work_being_built_is_answered_with_an_estimate() {
         .push(calls("", &[("read_progress", json!({"number": 440}))]));
     w.model.says("Still being built.");
     say(&w, &c, &cid, "How far along is it?").await;
-    assert_eq!(w.industry.calls_path("/obeya/f/acme/ticket/409").len(), 1);
+    assert_eq!(w.industry.calls(&Ask::Ticket(409)).len(), 1);
 }
 
 #[tokio::test]

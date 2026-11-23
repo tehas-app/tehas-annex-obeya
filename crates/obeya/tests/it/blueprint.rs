@@ -10,7 +10,6 @@ use serde_json::{Value, json};
 use crate::common::{Ask, World, calls};
 
 const F: &str = "/api/f/acme";
-const VIEW: &str = "/obeya/f/acme/ticket/457";
 const ACT: &str = "/obeya/f/acme/ticket/457/act";
 
 /// Industry's answer to an answer press: `act.answer.recorded.json` at
@@ -61,7 +60,7 @@ async fn world(kind: &str, view: Value) -> (World, String) {
     let c = w.sign_in("alice").await;
     w.call(Method::GET, &format!("{F}/tickets"), None, Some(&c))
         .await;
-    w.industry.set_path(Method::GET, VIEW, 200, view.clone());
+    w.industry.set(Ask::Ticket(457), view.clone());
     w.industry.set_path(Method::POST, ACT, 200, view);
     // The intro of #457's chat, said with no tool.
     w.model.says("Its blueprint waits on you.");
@@ -730,7 +729,7 @@ async fn the_turn_the_persons_reply_started_is_said_to_be_theirs() {
     let mut v = crate::common::view(457, "planning", "Drawing the blueprint", json!([]));
     v["progress"] = json!({"stages": [], "detail": {"rows": [[{"kind": "what", "text": "Drawing the blueprint"},
         {"kind": "since", "pre": "this turn ", "at": began}]]}});
-    w.industry.set_path(Method::GET, VIEW, 200, v);
+    w.industry.set(Ask::Ticket(457), v);
     let r = w
         .call(Method::GET, &format!("{F}/t/457"), None, Some(&c))
         .await;

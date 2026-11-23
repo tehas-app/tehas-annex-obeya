@@ -350,8 +350,7 @@ async fn a_factory_industry_will_not_let_the_person_read_is_not_theirs_to_read()
     let before = asked(&w);
     // Industry refuses a read of the factory: the tracker hides it from the
     // person since Obeya last asked.
-    w.industry
-        .fail_path(Method::GET, "/obeya/f/acme/ticket/431", Down::NotReader);
+    w.industry.fail(Ask::Ticket(431), Down::NotReader);
     let r = w
         .call(Method::GET, &format!("{F}/t/431/view"), None, Some(&c))
         .await;
@@ -566,10 +565,8 @@ async fn start_a_new_ticket_asks_idea_or_problem_and_a_choice_answers() {
 async fn a_ticket_chat_is_made_on_first_open_and_presses_go_to_industry() {
     let (w, c) = signed_in().await;
     let retry = json!([{"kind": "retry", "text": "Try again", "enabled": true, "why": null}]);
-    w.industry.set_path(
-        Method::GET,
-        "/obeya/f/acme/ticket/431",
-        200,
+    w.industry.set(
+        Ask::Ticket(431),
         crate::common::view(431, "needs_person", "Stopped", retry.clone()),
     );
     w.industry.set_path(
@@ -1527,8 +1524,7 @@ async fn a_stream_says_nothing_more_of_a_factory_once_industry_refuses_a_read() 
     assert!(said.contains("first words") && !ended, "{said}");
     // The tracker hides the repository from alice now: industry refuses
     // her a read of the factory on the next thing she opens.
-    w.industry
-        .fail_path(Method::GET, "/obeya/f/acme/ticket/431", Down::NotReader);
+    w.industry.fail(Ask::Ticket(431), Down::NotReader);
     let r = w
         .call(Method::GET, &format!("{F}/t/431/view"), None, Some(&c))
         .await;
@@ -1617,8 +1613,7 @@ async fn the_millwrights_action_reaches_the_chat_without_opening_the_ticket() {
     let mut v = crate::common::view(431, "running", "Being built", json!([]));
     v["millwright"]["acts"] =
         json!([{"what": "The millwright asked the factory to try again.", "at": 1_799_999_000}]);
-    w.industry
-        .set_path(Method::GET, "/obeya/f/acme/ticket/431", 200, v);
+    w.industry.set(Ask::Ticket(431), v);
     let mut t = crate::common::tickets();
     for row in t["tickets"].as_array_mut().unwrap() {
         if row["issue"] == 431 {
@@ -1763,8 +1758,7 @@ async fn a_ticket_ready_to_merge_says_where_to_try_it() {
     // The ticket view says where to try it while it is ready.
     let mut v = crate::common::view(440, "in_review", "Waiting for a merge", json!([]));
     v["preview"] = serving("https://uat-471.acme.tehas/");
-    w.industry
-        .set_path(Method::GET, "/obeya/f/acme/ticket/440", 200, v);
+    w.industry.set(Ask::Ticket(440), v);
     let r = w
         .call(Method::GET, &format!("{F}/t/440/view"), None, Some(&c))
         .await;
@@ -2315,10 +2309,8 @@ async fn a_close_goes_to_industry_held_to_its_shape_and_says_industrys_sentence(
 #[tokio::test]
 async fn the_helper_cannot_offer_a_close() {
     let (w, c) = signed_in().await;
-    w.industry.set_path(
-        Method::GET,
-        "/obeya/f/acme/ticket/431",
-        200,
+    w.industry.set(
+        Ask::Ticket(431),
         crate::common::view(431, "needs_person", "Stopped", json!([])),
     );
     w.model.push(calls(

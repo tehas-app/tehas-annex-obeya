@@ -346,8 +346,7 @@ impl Room {
 
     /// Industry answers ticket `n` with `view`.
     fn shows(&self, n: u64, view: Value) {
-        self.industry
-            .set_path(Method::GET, &format!("/obeya/f/acme/ticket/{n}"), 200, view);
+        self.industry.set(Ask::Ticket(n), view);
     }
 
     fn made(&self, cid: &str) {
@@ -582,10 +581,8 @@ async fn a_shaped_turn_asks_as_before() {
     // an epic's chat with its tickets.
     let room = Room::new().await;
     let grill = "## Interview until nothing is assumed\n\nAsk one question at a time.";
-    room.industry.set_path(
-        Method::GET,
-        "/obeya/f/acme/skills",
-        200,
+    room.industry.set(
+        Ask::Skills,
         json!({"api": 1, "chat": "obeya", "skills": [
             {"plugin": "specs", "label": "Spec interview", "commit": "0123456789abcdef0123456789abcdef01234567",
              "id": "grill", "about": "Interview", "chats": ["obeya"], "text": grill,
