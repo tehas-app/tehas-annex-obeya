@@ -8,7 +8,7 @@ use hyper::Method;
 use obeya::answers::{self as a, Answered, View};
 use obeya::asks::{self as k, Press};
 use obeya::fixture::{self, FixtureIndustry, FixtureModel, World as Sample};
-use obeya::industry::{self, Down, Fail, Industry, On, Refusal, Why};
+use obeya::industry::{Down, Fail, Industry, On, Refusal, Why};
 use obeya::memory::LocalMemory;
 use obeya::store::Stores;
 use obeya::web::App;
@@ -1231,24 +1231,6 @@ struct Answering(FixtureIndustry, fn() -> Fail);
 type Asked<'a, T> = obeya::Fut<'a, Result<T, Fail>>;
 
 impl Industry for Answering {
-    fn call<'a>(
-        &'a self,
-        method: Method,
-        path: &'a str,
-        session: Option<&'a str>,
-        body: Option<Value>,
-    ) -> obeya::Fut<'a, Result<industry::Answer, Down>> {
-        self.0.call(method, path, session, body)
-    }
-
-    fn events<'a>(
-        &'a self,
-        session: &'a str,
-        factory: &'a str,
-    ) -> obeya::Fut<'a, Result<tokio::sync::mpsc::Receiver<industry::Hint>, Down>> {
-        self.0.events(session, factory)
-    }
-
     fn take<'a>(&'a self, code: &'a str, verifier: &'a str) -> Asked<'a, a::Taken> {
         self.0.take(code, verifier)
     }
@@ -1296,7 +1278,7 @@ impl Industry for Answering {
     fn hints<'a>(
         &'a self,
         on: On<'a>,
-    ) -> obeya::Fut<'a, Result<tokio::sync::mpsc::Receiver<a::HintKind>, Down>> {
+    ) -> obeya::Fut<'a, Result<tokio::sync::mpsc::Receiver<a::Hint>, Down>> {
         self.0.hints(on)
     }
 
