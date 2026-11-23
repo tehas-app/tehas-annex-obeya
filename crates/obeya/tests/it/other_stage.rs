@@ -1,7 +1,10 @@
-//! A ticket in a state Obeya does not know (D28): a plugin's phase, which
-//! industry sends as a state word of its own. Every server path keeps the
-//! ticket and names its stage by the word as it came; only what is not a
-//! word at all is unreadable.
+//! A ticket in a stage Obeya does not know (D28): a plugin's phase, which
+//! industry sends as the kind `phase` with its label `tehas:p-<name>` in
+//! `state.phase` (D32). Every server path keeps the ticket, names its stage
+//! by the label without tehas's prefix and freezes it as its own work under
+//! way. A phase with no readable label is the stage "phase", and a state
+//! word of its own is named as it came; only what is not a word at all is
+//! unreadable.
 
 use hyper::Method;
 use obeya::bridge;
@@ -11,27 +14,38 @@ use serde_json::{Value, json};
 use crate::common::{Ask, World, calls, results};
 
 const F: &str = "/api/f/acme";
-const PHASE: &str = "spec-review";
+/// The sample plugin's phase, as industry labels it, and as Obeya names it.
+const LABEL: &str = "tehas:p-audit-review";
+const NAME: &str = "audit-review";
 
-/// The ticket list with #457 in state `kind`.
-fn listed(kind: &str) -> Value {
+/// Industry's state for a ticket in the sample plugin's phase.
+fn phase() -> Value {
+    json!({"kind": "phase", "phase": LABEL, "says": "In tehas:p-audit-review", "tone": "run"})
+}
+
+/// Industry's state of kind `kind`, with no phase.
+fn plain(kind: &str) -> Value {
+    json!({"kind": kind, "says": "x", "tone": "go"})
+}
+
+/// The ticket list with #457 in `state`.
+fn listed(state: Value) -> Value {
     let mut t = crate::common::tickets();
     for row in t["tickets"].as_array_mut().unwrap() {
         if row["issue"] == 457 {
-            row["state"]["kind"] = json!(kind);
+            row["state"] = state.clone();
         }
     }
     t
 }
 
-/// Signed in, with #457 in state `kind` on the list and as its view.
-async fn world(kind: &str) -> (World, String) {
+/// Signed in, with #457 in `state` on the list and as its view.
+async fn world(state: Value) -> (World, String) {
     let w = World::new();
-    w.industry.set(Ask::Tickets, listed(kind));
-    w.industry.set(
-        Ask::Ticket(457),
-        crate::common::view(457, kind, "Waiting on the spec review", json!([])),
-    );
+    w.industry.set(Ask::Tickets, listed(state.clone()));
+    let mut view = crate::common::view(457, "queued", "", json!([]));
+    view["state"] = state;
+    w.industry.set(Ask::Ticket(457), view);
     let c = w.sign_in("alice").await;
     w.call(Method::GET, &format!("{F}/tickets"), None, Some(&c))
         .await;
@@ -39,13 +53,61 @@ async fn world(kind: &str) -> (World, String) {
 }
 
 #[test]
-fn a_word_obeya_does_not_know_names_its_own_stage() {
-    assert_eq!(decide::stage(PHASE), None);
-    assert_eq!(decide::other_stage(PHASE), Some(PHASE));
-    assert_eq!(decide::stage_name(PHASE), PHASE);
-    assert_eq!(decide::state_words(PHASE), "at spec-review");
+fn a_plugins_phase_is_named_by_its_label_without_the_prefix_and_frozen() {
+    let kind = decide::kind_of("phase", Some(LABEL));
+    assert_eq!(kind, LABEL);
+    assert_eq!(decide::stage(&kind), None);
+    assert_eq!(decide::phase_name(&kind), Some(NAME));
+    assert_eq!(decide::other_stage(&kind), Some(NAME));
+    assert_eq!(decide::stage_name(&kind), NAME);
+    assert_eq!(decide::state_words(&kind), "at audit-review");
     assert_eq!(
-        decide::said(PHASE, 457, "alice"),
+        decide::said(&kind, 457, "alice"),
+        "#457 is now at audit-review."
+    );
+    // A plugin's phase is the factory working on the ticket.
+    assert!(decide::own_frozen(&kind));
+    assert!(decide::frozen_now(&kind, None));
+    // A label is read only with the kind phase; another kind is as it came.
+    assert_eq!(decide::kind_of("running", Some(LABEL)), "running");
+    assert_eq!(decide::kind_of("queued", None), "queued");
+}
+
+#[test]
+fn a_phase_with_no_readable_label_is_the_stage_phase_never_guessed() {
+    let long = format!("tehas:p-{}", "x".repeat(41));
+    for label in [
+        None,
+        Some(""),
+        Some("audit-review"),
+        Some("tehas:p-"),
+        Some("tehas:p-<b>"),
+        Some("tehas:p- x"),
+        Some(long.as_str()),
+    ] {
+        let kind = decide::kind_of("phase", label);
+        assert_eq!(kind, "phase", "{label:?}");
+        assert_eq!(decide::stage(&kind), None);
+        assert_eq!(decide::stage_name(&kind), "phase");
+        assert_eq!(decide::state_words(&kind), "at phase");
+        assert!(!decide::own_frozen(&kind), "{label:?}");
+    }
+    assert!(decide::own_frozen(&decide::kind_of(
+        "phase",
+        Some(&format!("tehas:p-{}", "x".repeat(40)))
+    )));
+}
+
+#[test]
+fn a_word_obeya_does_not_know_names_its_own_stage() {
+    const WORD: &str = "spec-review";
+    assert_eq!(decide::stage(WORD), None);
+    assert_eq!(decide::other_stage(WORD), Some(WORD));
+    assert_eq!(decide::stage_name(WORD), WORD);
+    assert_eq!(decide::state_words(WORD), "at spec-review");
+    assert!(!decide::own_frozen(WORD));
+    assert_eq!(
+        decide::said(WORD, 457, "alice"),
         "#457 is now at spec-review."
     );
     // A known kind is never other; what is not a short word is unreadable.
@@ -68,17 +130,21 @@ fn a_word_obeya_does_not_know_names_its_own_stage() {
 #[test]
 fn the_list_and_the_bridge_keep_the_ticket() {
     let places = crate::common::places();
-    let (list, _) = crate::common::tickets_in(&listed(PHASE), &places).unwrap();
+    let (list, _) = crate::common::tickets_in(&listed(phase()), &places).unwrap();
     let t = list.iter().find(|t| t.n == 457).expect("kept");
-    assert_eq!((t.stage, t.kind.as_str()), (None, PHASE));
+    assert_eq!((t.stage, t.kind.as_str()), (None, LABEL));
+    assert!(t.frozen, "its own work is under way");
+    assert_eq!(t.says, "In audit-review.");
     assert_eq!(t.release.as_deref(), Some("backlog"));
     assert_eq!(list.len(), 6);
     // One phase to another is a change of stage, and so is coming back.
-    let (before, _) = crate::common::tickets_in(&listed("queued"), &places).unwrap();
-    let (later, _) = crate::common::tickets_in(&listed("spec-signoff"), &places).unwrap();
+    let (before, _) = crate::common::tickets_in(&listed(plain("queued")), &places).unwrap();
+    let signoff =
+        json!({"kind": "phase", "phase": "tehas:p-audit-signoff", "says": "x", "tone": "run"});
+    let (later, _) = crate::common::tickets_in(&listed(signoff), &places).unwrap();
     assert_eq!(
         decide::changes(&before, &list),
-        vec![(457, "queued".to_owned(), PHASE.to_owned())]
+        vec![(457, "queued".to_owned(), LABEL.to_owned())]
     );
     assert_eq!(decide::changes(&list, &later).len(), 1);
     // The bridge's fragment is what it is with #457 in line: it notes only a
@@ -92,7 +158,7 @@ fn the_list_and_the_bridge_keep_the_ticket() {
 
 #[tokio::test]
 async fn the_pages_reads_keep_the_ticket_and_its_word() {
-    let (w, c) = world(PHASE).await;
+    let (w, c) = world(phase()).await;
     let r = w
         .call(Method::GET, &format!("{F}/tickets"), None, Some(&c))
         .await;
@@ -105,8 +171,8 @@ async fn the_pages_reads_keep_the_ticket_and_its_word() {
         .expect("listed")
         .clone();
     assert_eq!(
-        (t["stage"].clone(), t["kind"].clone()),
-        (Value::Null, json!(PHASE))
+        (t["stage"].clone(), t["kind"].clone(), t["frozen"].clone()),
+        (Value::Null, json!(LABEL), json!(true))
     );
     let r = w
         .call(
@@ -129,13 +195,41 @@ async fn the_pages_reads_keep_the_ticket_and_its_word() {
         .await;
     assert_eq!(r.status, 200, "{}", r.text);
     assert_eq!(r.body["stage"], Value::Null);
-    assert_eq!(r.body["state"]["kind"], PHASE);
+    assert_eq!(r.body["state"]["kind"], LABEL);
+    assert_eq!(r.body["state"]["phase"], LABEL);
+    assert_eq!(r.body["state"]["says"], "In audit-review.");
+    assert_eq!(r.body["frozen"], true);
+}
+
+#[tokio::test]
+async fn a_phase_with_no_label_is_kept_as_the_stage_phase_and_not_frozen() {
+    let (w, c) = world(json!({"kind": "phase", "says": "In a phase", "tone": "run"})).await;
+    let r = w
+        .call(Method::GET, &format!("{F}/tickets"), None, Some(&c))
+        .await;
+    let t = r.body["tickets"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["n"] == 457)
+        .expect("listed")
+        .clone();
+    assert_eq!(
+        (t["stage"].clone(), t["kind"].clone(), t["frozen"].clone()),
+        (Value::Null, json!("phase"), json!(false))
+    );
+    let r = w
+        .call(Method::GET, &format!("{F}/t/457/view"), None, Some(&c))
+        .await;
+    assert_eq!(r.status, 200, "{}", r.text);
+    assert_eq!(r.body["state"]["kind"], "phase");
+    assert_eq!(r.body["frozen"], false);
 }
 
 #[tokio::test]
 async fn the_helper_sees_the_ticket_and_its_word_and_a_filter_passes_it_over() {
-    let (w, c) = world(PHASE).await;
-    w.model.says("It waits on the spec review.");
+    let (w, c) = world(phase()).await;
+    w.model.says("It is in the audit review.");
     let r = w
         .call(Method::GET, &format!("{F}/t/457"), None, Some(&c))
         .await;
@@ -143,7 +237,7 @@ async fn the_helper_sees_the_ticket_and_its_word_and_a_filter_passes_it_over() {
     let cid = r.body["chat"]["cid"].as_str().unwrap().to_owned();
     w.app.settled().await;
     let system = w.model.asked.lock().unwrap()[0][0].text().to_owned();
-    assert!(system.contains("It stands: at spec-review."), "{system}");
+    assert!(system.contains("It stands: at audit-review."), "{system}");
     // The list tool: the ticket with its word, and no stage filter matches it.
     w.model.push(calls(
         "",
@@ -178,7 +272,7 @@ async fn the_helper_sees_the_ticket_and_its_word_and_a_filter_passes_it_over() {
     let t = all.iter().find(|t| t["number"] == 457).expect("listed");
     assert_eq!(
         (t["stage"].clone(), t["state"].clone()),
-        (Value::Null, json!(PHASE))
+        (Value::Null, json!(NAME))
     );
     // A known stage's ticket is written as before, with no state.
     assert!(
@@ -196,14 +290,14 @@ async fn the_helper_sees_the_ticket_and_its_word_and_a_filter_passes_it_over() {
 
 #[tokio::test]
 async fn a_move_into_a_phase_is_told_by_its_word() {
-    let (w, c) = world("queued").await;
+    let (w, c) = world(plain("queued")).await;
     w.model.says("It is in line.");
     let r = w
         .call(Method::GET, &format!("{F}/t/457"), None, Some(&c))
         .await;
     let cid = r.body["chat"]["cid"].as_str().unwrap().to_owned();
     w.app.settled().await;
-    w.industry.set(Ask::Tickets, listed(PHASE));
+    w.industry.set(Ask::Tickets, listed(phase()));
     w.call(Method::GET, &format!("{F}/tickets"), None, Some(&c))
         .await;
     w.app.settled().await;
@@ -219,9 +313,9 @@ async fn a_move_into_a_phase_is_told_by_its_word() {
         .find(|l| l["who"] == "status")
         .expect("told")
         .clone();
-    assert_eq!(status["text"], "#457 is now at spec-review.");
+    assert_eq!(status["text"], "#457 is now at audit-review.");
     assert_eq!(status["status"]["from"], "queue");
     assert_eq!(status["status"]["to"], Value::Null);
     assert_eq!(status["status"]["fromName"], "In line");
-    assert_eq!(status["status"]["toName"], PHASE);
+    assert_eq!(status["status"]["toName"], NAME);
 }
