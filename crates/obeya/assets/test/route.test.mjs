@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { at, href, parse } from "../obeya-route.js";
+import { at, baseOf, chatAt, href, parse } from "../obeya-route.js";
 
 const round = (s) => href(parse(s));
 
@@ -45,4 +45,12 @@ test("reads the served path under the base, and the prototype's hash form", () =
   assert.deepEqual(at({ pathname: "/f/acme-web/t/431", search: "?view=ticket", hash: "" }, "/f/acme-web").chat, { n: 431 });
   assert.equal(at({ pathname: "/f/acme-web/", search: "", hash: "" }, "/f/acme-web").chat, null);
   assert.equal(at({ pathname: "/index.html", search: "", hash: "#/c/k7m2q9x4a?view=ticket" }, "/f/x").view, "ticket");
+});
+
+test("a factory's base, and a chat's and a ticket's own address under it", () => {
+  assert.equal(baseOf("acme-web"), "/f/acme-web");
+  assert.equal(chatAt("/f/acme-web", { n: 431 }), "/f/acme-web/t/431");
+  assert.equal(chatAt("/f/acme-web", { cid: "k7m2q9x4a" }), "/f/acme-web/c/k7m2q9x4a");
+  assert.equal(chatAt("", { n: 427 }), "/t/427");
+  assert.deepEqual(at({ pathname: chatAt(baseOf("acme-web"), { n: 431 }), search: "", hash: "" }, baseOf("acme-web")).chat, { n: 431 });
 });

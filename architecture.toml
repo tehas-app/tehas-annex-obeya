@@ -302,8 +302,8 @@ pattern = '\bbase \+ "/[tc]/"|"/f/" \+'
 files = ["crates/obeya/assets/**/*.js"]
 allowed = ["crates/obeya/assets/obeya-route.js"]
 comment = "//"
-max = 4
-why = "The map at the fork (O1): obeya-markdown.js 2, obeya-log.model.js 1, and obeya-page.js 1, which builds the /f/<f> base that obeya-route.js takes as a parameter. Step O8 builds them with obeya-route.js."
+max = 0
+why = "The map at the fork (O1): obeya-markdown.js 2, obeya-log.model.js 1, and obeya-page.js 1, which builds the /f/<f> base that obeya-route.js takes as a parameter. O8.10 (branch obeya-v2-o8-10) built them with obeya-route.js, to 0: baseOf names the factory's base and chatAt a chat's or a ticket's own address under it."
 
 [[check]]
 id = "chat-kinds"

@@ -338,9 +338,15 @@
 # changes. The acts, Prioritize and the ticket's part are smaller.
 # Merged after O8.9, the data module's two listeners share one comment, so
 # the first view and the total are each 5 bytes under the two raises added.
+# Raised again, for the owner to confirm, for the page's addresses through
+# obeya-route.js (coding standard v2, O8.10): the factory's base and a
+# chat's or a ticket's own address are built there, and the Markdown links
+# and the logbook's duplicate link ask it. The first view grows by 322
+# bytes of script and the total by 371; the logbook's part and island by
+# 49 each. Nothing a person sees changes.
 library solid 123689
-page obeya 215937 59699
-total obeya 409868 111409
+page obeya 216259 59699
+total obeya 410239 111409
 lazy account 4470
 lazy acts 40484
 lazy board 46418
@@ -352,7 +358,7 @@ lazy edit 5141
 lazy kit/events 2913
 lazy draft 5813
 lazy list 15937
-lazy log 17919
+lazy log 17968
 lazy mega 15523
 lazy preview 3639
 lazy prioritize 3086
@@ -368,7 +374,7 @@ island commands 3465
 island composer 10533
 island dock 3256
 island list 10520
-island log 11557
+island log 11606
 island mega 9693
 island search 5244
 island side 7612
