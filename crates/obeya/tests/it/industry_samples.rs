@@ -520,6 +520,14 @@ fn obeyas_fragment_is_the_one_industry_takes_whole() {
         Some(&list),
     );
     assert_eq!(got, want);
+    // As bytes too: a `Value` compares its keys in any order, and the
+    // sample is read in its own order.
+    let bytes = serde_json::to_string(&want).unwrap();
+    assert!(
+        bytes.starts_with(r#"{"fragment":1,"factory":"acme-web","time":"#),
+        "the sample is read in its order: {bytes}"
+    );
+    assert_eq!(serde_json::to_string(&got).unwrap(), bytes);
 }
 
 #[test]
