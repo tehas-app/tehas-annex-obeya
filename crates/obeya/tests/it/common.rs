@@ -659,7 +659,7 @@ pub fn view(issue: u64, kind: &str, says: &str, actions: Value) -> Value {
         "lock": null, "waits": null, "question": null, "actions": actions, "chat": [],
         "assistant": {"on": false, "thinking": false}, "logbook": [], "progress": null,
         "walk": {"may_withdraw": false, "may_change": false}, "text": "",
-        "millwright": {"ask": null, "acts": []},
+        "millwright": {"ask": null, "acts": []}, "pending": null,
     })
 }
 

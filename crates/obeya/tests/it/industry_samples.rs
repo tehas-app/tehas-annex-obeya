@@ -2315,7 +2315,7 @@ fn decoders() -> Vec<(&'static str, Decode)> {
 }
 
 /// The fields of a view Obeya requires.
-const VIEW_FIELDS: [&str; 11] = [
+const VIEW_FIELDS: [&str; 12] = [
     "issue",
     "title",
     "url",
@@ -2327,6 +2327,7 @@ const VIEW_FIELDS: [&str; 11] = [
     "text",
     "walk",
     "millwright",
+    "pending",
 ];
 
 /// Each field a yes's type requires, dropped in turn, makes the answer

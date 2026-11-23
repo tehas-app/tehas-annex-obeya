@@ -325,9 +325,9 @@ pub struct Offer {
     /// The version bump's preview, as the factory reports it.
     #[serde(deserialize_with = "present")]
     pub uat: Option<Preview>,
-    /// Whether it rolls forward on its own (tehas-industry#1512, D13). An
-    /// industry before it sends none, and one that does not read is none.
-    #[serde(default, deserialize_with = "lenient")]
+    /// Whether it rolls forward on its own (tehas-industry#1512, D13).
+    /// Always there; one that does not read is none.
+    #[serde(deserialize_with = "lenient")]
     pub roll: Option<Roll>,
 }
 
@@ -456,10 +456,10 @@ pub struct View {
     pub text: String,
     pub walk: Walk,
     pub millwright: Millwright,
-    /// The press the factory has not acted on yet (D16). An industry before
-    /// pending presses sends none, and one that does not read is none: the
-    /// press is then offered as before, and industry refuses a repeat.
-    #[serde(default, deserialize_with = "lenient")]
+    /// The press the factory has not acted on yet (D16), null when none
+    /// waits. Always there; one that does not read is none: the press is
+    /// then offered as before, and industry refuses a repeat.
+    #[serde(deserialize_with = "lenient")]
     pub pending: Option<Pending>,
 }
 
