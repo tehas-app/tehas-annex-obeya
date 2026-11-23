@@ -2356,6 +2356,154 @@ async fn a_close_goes_to_industry_held_to_its_shape_and_says_industrys_sentence(
     }
 }
 
+/// Every close the page asks that does not hold, refused here in the
+/// person's words and never sent: the checks run reason, note, then the
+/// ticket it duplicates, and the first that fails is said.
+#[tokio::test]
+async fn each_close_that_does_not_hold_is_refused_with_its_own_sentence() {
+    let (w, c) = signed_in().await;
+    let reason = "Choose how it is closed: done, not planned or a duplicate.";
+    let name = "Name the ticket it duplicates.";
+    for (bad, why) in [
+        (json!({"kind": "close"}), reason),
+        (json!({"kind": "close", "reason": "wontfix"}), reason),
+        (json!({"kind": "close", "reason": null, "note": 5}), reason),
+        (
+            json!({"kind": "close", "reason": "completed", "note": 5}),
+            "A note is text.",
+        ),
+        (
+            json!({"kind": "close", "reason": "duplicate", "note": ["x"], "of": 0}),
+            "A note is text.",
+        ),
+        (
+            json!({"kind": "close", "reason": "not_planned", "note": "x".repeat(2001)}),
+            "A note is at most 2000 characters.",
+        ),
+        (json!({"kind": "close", "reason": "duplicate"}), name),
+        (
+            json!({"kind": "close", "reason": "duplicate", "of": null}),
+            name,
+        ),
+        (
+            json!({"kind": "close", "reason": "duplicate", "of": 0}),
+            name,
+        ),
+        (
+            json!({"kind": "close", "reason": "duplicate", "of": 431.0}),
+            name,
+        ),
+        (
+            json!({"kind": "close", "reason": "duplicate", "of": 431.5}),
+            name,
+        ),
+        (
+            json!({"kind": "close", "reason": "duplicate", "of": -431}),
+            name,
+        ),
+        (
+            json!({"kind": "close", "reason": "duplicate", "of": "431"}),
+            name,
+        ),
+        (
+            json!({"kind": "close", "reason": "duplicate", "of": 457}),
+            "#457 cannot duplicate itself.",
+        ),
+        (
+            json!({"kind": "close", "reason": "completed", "of": 431}),
+            "Only a duplicate names another ticket.",
+        ),
+        (
+            json!({"kind": "close", "reason": "not_planned", "of": "431"}),
+            "Only a duplicate names another ticket.",
+        ),
+    ] {
+        let r = w
+            .call(
+                Method::POST,
+                &format!("{F}/t/457/act"),
+                Some(bad.clone()),
+                Some(&c),
+            )
+            .await;
+        assert_eq!(
+            (r.status, r.body["error"].as_str()),
+            (400, Some(why)),
+            "{bad}"
+        );
+    }
+    assert!(w.industry.calls(&Ask::Close(457)).is_empty());
+    assert!(w.industry.calls(&Ask::Press(457)).is_empty());
+}
+
+/// The console of a ticket's work as the page reads it, as bytes: nothing
+/// to show, and a piece checked and cleaned, its size never short of where
+/// the next piece starts and the next piece when industry's size does not
+/// read.
+#[tokio::test]
+async fn the_console_the_page_reads_is_written_key_by_key_in_order() {
+    let (w, c) = signed_in().await;
+    w.industry.set(Ask::Console(440), json!({"run": null}));
+    let r = w
+        .call(Method::GET, &format!("{F}/t/440/session"), None, Some(&c))
+        .await;
+    assert_eq!((r.status, r.text.as_str()), (200, r#"{"run":null}"#));
+    w.industry.set(
+        Ask::Console(440),
+        json!({"text": "ok\u{1b}[31m red\tx\n", "size": 15, "next": 20, "offset": 10,
+            "live": true, "run": "work-440-2"}),
+    );
+    let r = w
+        .call(
+            Method::GET,
+            &format!("{F}/t/440/session?offset=10"),
+            None,
+            Some(&c),
+        )
+        .await;
+    assert_eq!(
+        (r.status, r.text.as_str()),
+        (
+            200,
+            r#"{"run":"work-440-2","live":true,"offset":10,"next":20,"size":20,"text":"ok[31m red\tx\n"}"#
+        )
+    );
+    w.industry.set(
+        Ask::Console(440),
+        json!({"run": "work-440-2", "live": false, "offset": 20, "next": 32, "size": "32",
+            "text": "test result: ok"}),
+    );
+    let r = w
+        .call(
+            Method::GET,
+            &format!("{F}/t/440/session?offset=20"),
+            None,
+            Some(&c),
+        )
+        .await;
+    assert_eq!(
+        (r.status, r.text.as_str()),
+        (
+            200,
+            r#"{"run":"work-440-2","live":false,"offset":20,"next":32,"size":32,"text":"test result: ok"}"#
+        )
+    );
+    let sent: Vec<Sent> = w
+        .industry
+        .calls(&Ask::Console(440))
+        .into_iter()
+        .map(|s| s.sent)
+        .collect();
+    assert_eq!(
+        sent,
+        [
+            Sent::Offset(None),
+            Sent::Offset(Some(10)),
+            Sent::Offset(Some(20))
+        ]
+    );
+}
+
 #[tokio::test]
 async fn the_helper_cannot_offer_a_close() {
     let (w, c) = signed_in().await;
