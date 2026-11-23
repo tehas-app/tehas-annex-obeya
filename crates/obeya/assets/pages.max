@@ -319,10 +319,10 @@
 # menus by 289 and search by 79, as are their islands (dock 81, list 51,
 # mega 289, search 79).
 library solid 123689
-page obeya 213236 59699
-total obeya 405298 111409
+page obeya 212875 59699
+total obeya 404632 111409
 lazy account 4470
-lazy acts 41439
+lazy acts 41134
 lazy board 46418
 lazy columns 8828
 lazy commands 5058
