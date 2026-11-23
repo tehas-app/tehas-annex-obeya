@@ -7,7 +7,7 @@ use hyper::Method;
 use obeya::{answers, decide};
 use serde_json::{Value, json};
 
-use crate::common::{World, calls};
+use crate::common::{Ask, World, calls};
 
 const F: &str = "/api/f/acme";
 const VIEW: &str = "/obeya/f/acme/ticket/457";
@@ -57,13 +57,12 @@ fn listed(kind: &str) -> Value {
 /// Signed in, with #457 in state `kind` on the list and `view` its view.
 async fn world(kind: &str, view: Value) -> (World, String) {
     let w = World::new();
-    w.industry
-        .set(Method::GET, "/obeya/f/acme/tickets", 200, listed(kind));
+    w.industry.set(Ask::Tickets, listed(kind));
     let c = w.sign_in("alice").await;
     w.call(Method::GET, &format!("{F}/tickets"), None, Some(&c))
         .await;
-    w.industry.set(Method::GET, VIEW, 200, view.clone());
-    w.industry.set(Method::POST, ACT, 200, view);
+    w.industry.set_path(Method::GET, VIEW, 200, view.clone());
+    w.industry.set_path(Method::POST, ACT, 200, view);
     // The intro of #457's chat, said with no tool.
     w.model.says("Its blueprint waits on you.");
     (w, c)
@@ -466,7 +465,7 @@ async fn a_reply_is_offered_only_in_the_persons_own_words_and_sends_them_once_pr
         ]
     );
     // Nothing is sent before the press.
-    assert!(w.industry.calls(ACT).is_empty());
+    assert!(w.industry.calls_path(ACT).is_empty());
     let r = w
         .call(
             Method::POST,
@@ -477,7 +476,7 @@ async fn a_reply_is_offered_only_in_the_persons_own_words_and_sends_them_once_pr
         .await;
     assert_eq!(r.status, 202, "{}", r.text);
     w.app.settled().await;
-    let act = w.industry.calls(ACT);
+    let act = w.industry.calls_path(ACT);
     assert_eq!(act[0].body, Some(json!({"kind": "reply", "text": mine})));
 }
 
@@ -589,7 +588,11 @@ async fn while_the_session_is_open_the_text_is_not_changed_from_the_chat() {
             .iter()
             .all(|l| l != decide::ADD_TO_TICKET && l != decide::CHANGE_TICKET)
     );
-    assert!(w.industry.calls("/obeya/f/acme/ticket/457/text").is_empty());
+    assert!(
+        w.industry
+            .calls_path("/obeya/f/acme/ticket/457/text")
+            .is_empty()
+    );
     let system = system_of_last(&w);
     assert!(system.contains("A blueprint session is open."), "{system}");
     assert!(
@@ -617,12 +620,7 @@ async fn a_point_offered_before_the_session_opened_is_not_written_during_it() {
     let line = last_helper(&got);
     assert_eq!(labels(&line)[0], decide::ADD_TO_TICKET);
     // Then the blueprint's question opened the session.
-    w.industry.set(
-        Method::GET,
-        "/obeya/f/acme/tickets",
-        200,
-        listed("question"),
-    );
+    w.industry.set(Ask::Tickets, listed("question"));
     w.clock
         .fetch_add(60_000, std::sync::atomic::Ordering::SeqCst);
     let r = w
@@ -635,7 +633,9 @@ async fn a_point_offered_before_the_session_opened_is_not_written_during_it() {
         .await;
     w.app.settled().await;
     assert!(
-        w.industry.calls("/obeya/f/acme/ticket/457/text").is_empty(),
+        w.industry
+            .calls_path("/obeya/f/acme/ticket/457/text")
+            .is_empty(),
         "{}",
         r.text
     );
@@ -647,7 +647,7 @@ async fn a_reply_press_sends_trimmed_words_and_says_once_that_it_waits() {
         asking(json!({"kind": "reply", "choice": null, "by": "alice", "at": 0, "stale": false}));
     answered["said"] = json!("Your reply is sent to the planner. It reads it on its next turn.");
     let (w, c) = world("question", asking(Value::Null)).await;
-    w.industry.set(Method::POST, ACT, 200, answered);
+    w.industry.set_path(Method::POST, ACT, 200, answered);
     let (cid, _) = say(&w, &c, "Hello").await;
     for bad in [String::new(), " ".to_owned(), "a".repeat(4001)] {
         let r = w
@@ -660,7 +660,7 @@ async fn a_reply_press_sends_trimmed_words_and_says_once_that_it_waits() {
             .await;
         assert_eq!(r.status, 400, "{}", r.text);
     }
-    assert!(w.industry.calls(ACT).is_empty());
+    assert!(w.industry.calls_path(ACT).is_empty());
     let r = w
         .call(
             Method::POST,
@@ -671,7 +671,7 @@ async fn a_reply_press_sends_trimmed_words_and_says_once_that_it_waits() {
         .await;
     assert_eq!(r.status, 200, "{}", r.text);
     assert_eq!(
-        w.industry.calls(ACT)[0].body,
+        w.industry.calls_path(ACT)[0].body,
         Some(json!({"kind": "reply", "text": "By eye."}))
     );
     w.app.settled().await;
@@ -695,7 +695,7 @@ async fn a_reply_press_sends_trimmed_words_and_says_once_that_it_waits() {
         ]
     );
     // The same press again while it waits: industry's words, as a conflict.
-    w.industry.set(
+    w.industry.set_path(
         Method::POST,
         ACT,
         409,
@@ -730,7 +730,7 @@ async fn the_turn_the_persons_reply_started_is_said_to_be_theirs() {
     let mut v = crate::common::view(457, "planning", "Drawing the blueprint", json!([]));
     v["progress"] = json!({"stages": [], "detail": {"rows": [[{"kind": "what", "text": "Drawing the blueprint"},
         {"kind": "since", "pre": "this turn ", "at": began}]]}});
-    w.industry.set(Method::GET, VIEW, 200, v);
+    w.industry.set_path(Method::GET, VIEW, 200, v);
     let r = w
         .call(Method::GET, &format!("{F}/t/457"), None, Some(&c))
         .await;

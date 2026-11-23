@@ -10,9 +10,12 @@ use bytes::Bytes;
 use http_body_util::{BodyExt as _, Full};
 use hyper::{Method, Request};
 use obeya::Fut;
-use obeya::answers::HintKind;
+use obeya::answers::{
+    Access, Board, Console, Flow, HintKind, Me, ReportCan, SignedOut, Skills, Taken, Ticket,
+    Tickets,
+};
 use obeya::config::Limits;
-use obeya::industry::{Answer as Reply, Down, Hint, Industry, On};
+use obeya::industry::{Answer as Reply, Down, Fail, Hint, Industry, On, read};
 use obeya::memory::LocalMemory;
 use obeya::model::{Answer, Args, Failure, Message, Model, ToolCall, ToolSpec};
 use obeya::store::Stores;
@@ -51,62 +54,89 @@ impl Drop for TestDir {
     }
 }
 
-/// One call industry was asked.
+/// One ask, as the tests name it. The releases and the writes are still
+/// set by path (step O2.3).
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum Ask {
+    Take,
+    Me,
+    SignOut,
+    Access,
+    Tickets,
+    Releases,
+    Ticket(u64),
+    Console(u64),
+    Flow(u64),
+    MayReport,
+    Skills,
+}
+
+impl Ask {
+    /// Asked about a factory, not about the person alone.
+    fn of_factory(&self) -> bool {
+        !matches!(self, Ask::Take | Ask::Me | Ask::SignOut)
+    }
+}
+
+/// What a call carried, typed. The wire bytes for each are asserted once,
+/// in the contract tests.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Sent {
+    Nothing,
+    Code { code: String, verifier: String },
+    Offset(Option<u64>),
+}
+
+/// One ask industry heard.
 #[derive(Clone, Debug)]
 #[allow(dead_code)]
 pub struct Seen {
+    pub ask: Ask,
+    pub session: Option<String>,
+    pub factory: Option<String>,
+    pub sent: Sent,
+}
+
+/// An answer as a test sets it: by outcome, never by status.
+#[derive(Clone)]
+enum Given {
+    /// Industry's yes with this document, read by the method's decoder.
+    Doc(Value),
+    Fail(Fail),
+    NotPlanned,
+    Hidden,
+}
+
+impl Given {
+    /// The answer as the method's own decoder reads it.
+    fn read<T>(self, decode: fn(u16, &[u8]) -> Result<T, Fail>) -> Result<T, Fail> {
+        match self {
+            Given::Doc(v) => decode(200, &serde_json::to_vec(&v).unwrap()),
+            Given::Fail(f) => Err(f),
+            _ => panic!("not an answer of this ask"),
+        }
+    }
+}
+
+/// One call industry was asked by path, for the asks not typed yet.
+#[derive(Clone, Debug)]
+#[allow(dead_code)]
+pub struct Heard {
     pub method: Method,
     pub path: String,
     pub session: Option<String>,
     pub body: Option<Value>,
 }
 
-/// Industry as the tests set it: an answer per method and path (without
-/// the query), and every call kept.
+/// Industry by path: an answer per method and path (without the query),
+/// and every call kept. The typed fake falls back to it until step O2.3.
 #[derive(Default)]
-pub struct FakeIndustry {
+struct Paths {
     answers: Mutex<HashMap<(String, String), Result<Reply, Down>>>,
-    pub seen: Mutex<Vec<Seen>>,
-    /// One sender per open upstream stream.
-    hints: Mutex<Vec<mpsc::Sender<HintKind>>>,
-    /// How many upstream streams were opened.
-    pub streams: AtomicUsize,
+    heard: Mutex<Vec<Heard>>,
 }
 
-impl FakeIndustry {
-    pub fn set(&self, method: Method, path: &str, status: u16, body: Value) {
-        self.answers.lock().unwrap().insert(
-            (method.to_string(), path.to_owned()),
-            Ok(Reply { status, body }),
-        );
-    }
-
-    pub fn fail(&self, method: Method, path: &str, d: Down) {
-        self.answers
-            .lock()
-            .unwrap()
-            .insert((method.to_string(), path.to_owned()), Err(d));
-    }
-
-    pub fn calls(&self, path: &str) -> Vec<Seen> {
-        self.seen
-            .lock()
-            .unwrap()
-            .iter()
-            .filter(|s| s.path.split('?').next() == Some(path))
-            .cloned()
-            .collect()
-    }
-
-    pub async fn hint(&self, h: HintKind) {
-        let all = self.hints.lock().unwrap().clone();
-        for tx in all {
-            let _ = tx.send(h.clone()).await;
-        }
-    }
-}
-
-impl Industry for FakeIndustry {
+impl Industry for Paths {
     fn call<'a>(
         &'a self,
         method: Method,
@@ -115,7 +145,7 @@ impl Industry for FakeIndustry {
         body: Option<Value>,
     ) -> Fut<'a, Result<Reply, Down>> {
         Box::pin(async move {
-            self.seen.lock().unwrap().push(Seen {
+            self.heard.lock().unwrap().push(Heard {
                 method: method.clone(),
                 path: path.to_owned(),
                 session: session.map(str::to_owned),
@@ -134,6 +164,156 @@ impl Industry for FakeIndustry {
         })
     }
 
+    fn events<'a>(
+        &'a self,
+        _session: &'a str,
+        _factory: &'a str,
+    ) -> Fut<'a, Result<mpsc::Receiver<Hint>, Down>> {
+        Box::pin(async { Err(Down::Unreachable) })
+    }
+}
+
+/// Industry as the tests set it: an answer per ask, set by outcome on
+/// factory "acme" unless a test names another, and every ask kept. An ask
+/// not set answers as by path, and by path, unset, as industry's 404.
+#[derive(Default)]
+pub struct FakeIndustry {
+    given: Mutex<HashMap<(Option<String>, Ask), Given>>,
+    pub seen: Mutex<Vec<Seen>>,
+    paths: Paths,
+    /// One sender per open upstream stream.
+    hints: Mutex<Vec<mpsc::Sender<HintKind>>>,
+    /// How many upstream streams were opened.
+    pub streams: AtomicUsize,
+}
+
+impl FakeIndustry {
+    fn give(&self, factory: Option<&str>, ask: Ask, g: Given) {
+        let factory = match factory {
+            Some(f) => Some(f.to_owned()),
+            None => ask.of_factory().then(|| "acme".to_owned()),
+        };
+        self.given.lock().unwrap().insert((factory, ask), g);
+    }
+
+    /// Industry's yes with document `doc`, on factory "acme": read by the
+    /// method's decoder at 200, so a malformed `doc` is `Unreadable` as
+    /// with the real industry.
+    pub fn set(&self, ask: Ask, doc: Value) {
+        self.give(None, ask, Given::Doc(doc));
+    }
+
+    pub fn set_on(&self, factory: &str, ask: Ask, doc: Value) {
+        self.give(Some(factory), ask, Given::Doc(doc));
+    }
+
+    /// A no: `Down::..`, or `Refusal::new(why, said)`.
+    pub fn fail(&self, ask: Ask, f: impl Into<Fail>) {
+        self.give(None, ask, Given::Fail(f.into()));
+    }
+
+    pub fn fail_on(&self, factory: &str, ask: Ask, f: impl Into<Fail>) {
+        self.give(Some(factory), ask, Given::Fail(f.into()));
+    }
+
+    /// Factory "acme" plans no releases.
+    pub fn not_planned(&self) {
+        self.give(None, Ask::Releases, Given::NotPlanned);
+    }
+
+    /// The tracker hides `factory` from the person.
+    pub fn hidden(&self, factory: &str) {
+        self.give(Some(factory), Ask::Access, Given::Hidden);
+    }
+
+    /// Each time `ask` was asked, on any factory.
+    pub fn calls(&self, ask: &Ask) -> Vec<Seen> {
+        self.seen
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|s| s.ask == *ask)
+            .cloned()
+            .collect()
+    }
+
+    /// A count that grows with every ask industry hears.
+    pub fn asked(&self) -> usize {
+        self.seen.lock().unwrap().len() + self.paths.heard.lock().unwrap().len()
+    }
+
+    /// Industry's answer by path, for an ask not typed yet.
+    pub fn set_path(&self, method: Method, path: &str, status: u16, body: Value) {
+        self.paths.answers.lock().unwrap().insert(
+            (method.to_string(), path.to_owned()),
+            Ok(Reply { status, body }),
+        );
+    }
+
+    pub fn fail_path(&self, method: Method, path: &str, d: Down) {
+        self.paths
+            .answers
+            .lock()
+            .unwrap()
+            .insert((method.to_string(), path.to_owned()), Err(d));
+    }
+
+    /// The calls by path, for an ask not typed yet.
+    pub fn calls_path(&self, path: &str) -> Vec<Heard> {
+        self.paths
+            .heard
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|s| s.path.split('?').next() == Some(path))
+            .cloned()
+            .collect()
+    }
+
+    pub async fn hint(&self, h: HintKind) {
+        let all = self.hints.lock().unwrap().clone();
+        for tx in all {
+            let _ = tx.send(h.clone()).await;
+        }
+    }
+
+    /// Keeps the ask, and gives what is set for it, if anything is.
+    fn hear(
+        &self,
+        ask: Ask,
+        session: Option<&str>,
+        factory: Option<&str>,
+        sent: Sent,
+    ) -> Option<Given> {
+        self.seen.lock().unwrap().push(Seen {
+            ask: ask.clone(),
+            session: session.map(str::to_owned),
+            factory: factory.map(str::to_owned),
+            sent,
+        });
+        self.given
+            .lock()
+            .unwrap()
+            .get(&(factory.map(str::to_owned), ask))
+            .cloned()
+    }
+
+    fn hear_on(&self, ask: Ask, on: On<'_>, sent: Sent) -> Option<Given> {
+        self.hear(ask, Some(on.session), Some(on.factory), sent)
+    }
+}
+
+impl Industry for FakeIndustry {
+    fn call<'a>(
+        &'a self,
+        method: Method,
+        path: &'a str,
+        session: Option<&'a str>,
+        body: Option<Value>,
+    ) -> Fut<'a, Result<Reply, Down>> {
+        self.paths.call(method, path, session, body)
+    }
+
     // Obeya asks `hints`; the old form goes from the trait in step O4.9.
     fn events<'a>(
         &'a self,
@@ -141,6 +321,116 @@ impl Industry for FakeIndustry {
         _factory: &'a str,
     ) -> Fut<'a, Result<mpsc::Receiver<Hint>, Down>> {
         Box::pin(async { Err(Down::Unreachable) })
+    }
+
+    fn take<'a>(&'a self, code: &'a str, verifier: &'a str) -> Fut<'a, Result<Taken, Fail>> {
+        Box::pin(async move {
+            let sent = Sent::Code {
+                code: code.to_owned(),
+                verifier: verifier.to_owned(),
+            };
+            match self.hear(Ask::Take, None, None, sent) {
+                Some(g) => g.read(read::take),
+                None => self.paths.take(code, verifier).await,
+            }
+        })
+    }
+
+    fn me<'a>(&'a self, session: &'a str) -> Fut<'a, Result<Me, Fail>> {
+        Box::pin(async move {
+            match self.hear(Ask::Me, Some(session), None, Sent::Nothing) {
+                Some(g) => g.read(read::me),
+                None => self.paths.me(session).await,
+            }
+        })
+    }
+
+    fn sign_out<'a>(&'a self, session: &'a str) -> Fut<'a, Result<SignedOut, Fail>> {
+        Box::pin(async move {
+            match self.hear(Ask::SignOut, Some(session), None, Sent::Nothing) {
+                Some(g) => g.read(read::sign_out),
+                None => self.paths.sign_out(session).await,
+            }
+        })
+    }
+
+    fn access<'a>(&'a self, on: On<'a>) -> Fut<'a, Result<Access, Fail>> {
+        Box::pin(async move {
+            match self.hear_on(Ask::Access, on, Sent::Nothing) {
+                Some(Given::Hidden) => Ok(Access::Hidden),
+                Some(g) => g.read(read::access),
+                None => self.paths.access(on).await,
+            }
+        })
+    }
+
+    fn tickets<'a>(&'a self, on: On<'a>) -> Fut<'a, Result<Tickets, Fail>> {
+        Box::pin(async move {
+            match self.hear_on(Ask::Tickets, on, Sent::Nothing) {
+                Some(g) => g.read(read::tickets),
+                None => self.paths.tickets(on).await,
+            }
+        })
+    }
+
+    fn releases<'a>(&'a self, on: On<'a>) -> Fut<'a, Result<Board, Fail>> {
+        Box::pin(async move {
+            match self.hear_on(Ask::Releases, on, Sent::Nothing) {
+                Some(Given::NotPlanned) => Ok(Board::NotPlanned),
+                Some(g) => g.read(read::releases),
+                None => self.paths.releases(on).await,
+            }
+        })
+    }
+
+    fn ticket<'a>(&'a self, on: On<'a>, n: u64) -> Fut<'a, Result<Ticket, Fail>> {
+        Box::pin(async move {
+            match self.hear_on(Ask::Ticket(n), on, Sent::Nothing) {
+                Some(g) => g.read(read::ticket),
+                None => self.paths.ticket(on, n).await,
+            }
+        })
+    }
+
+    fn console<'a>(
+        &'a self,
+        on: On<'a>,
+        n: u64,
+        offset: Option<u64>,
+    ) -> Fut<'a, Result<Console, Fail>> {
+        Box::pin(async move {
+            match self.hear_on(Ask::Console(n), on, Sent::Offset(offset)) {
+                Some(g) => g.read(read::console),
+                None => self.paths.console(on, n, offset).await,
+            }
+        })
+    }
+
+    fn flow<'a>(&'a self, on: On<'a>, n: u64) -> Fut<'a, Result<Flow, Fail>> {
+        Box::pin(async move {
+            match self.hear_on(Ask::Flow(n), on, Sent::Nothing) {
+                Some(g) => g.read(read::flow),
+                None => self.paths.flow(on, n).await,
+            }
+        })
+    }
+
+    fn may_report<'a>(&'a self, on: On<'a>) -> Fut<'a, Result<ReportCan, Fail>> {
+        Box::pin(async move {
+            match self.hear_on(Ask::MayReport, on, Sent::Nothing) {
+                Some(g) => g.read(read::may_report),
+                None => self.paths.may_report(on).await,
+            }
+        })
+    }
+
+    fn skills<'a>(&'a self, on: On<'a>) -> Fut<'a, Result<Option<Skills>, Fail>> {
+        Box::pin(async move {
+            match self.hear_on(Ask::Skills, on, Sent::Nothing) {
+                Some(g) => g.read(read::skills),
+                None => self.paths.skills(on).await,
+            }
+        })
     }
 
     fn hints<'a>(&'a self, _on: On<'a>) -> Fut<'a, Result<mpsc::Receiver<HintKind>, Down>> {
@@ -326,23 +616,17 @@ pub fn tickets_in(
 /// and beta, and acme's tickets and releases ([`TICKETS`], [`RELEASES`]).
 pub fn signed_in_industry() -> Arc<FakeIndustry> {
     let industry = Arc::new(FakeIndustry::default());
-    industry.set(
-        Method::POST,
-        "/obeya/take",
-        200,
-        json!({"session": "frame-alice"}),
-    );
-    industry.set(Method::GET, "/obeya/who", 200, json!({"login": "Alice"}));
+    industry.set(Ask::Take, json!({"session": "frame-alice"}));
+    industry.set(Ask::Me, json!({"login": "Alice"}));
     for f in ["acme", "beta"] {
-        industry.set(
-            Method::GET,
-            &format!("/obeya/who?factory={f}"),
-            200,
+        industry.set_on(
+            f,
+            Ask::Access,
             json!({"login": "alice", "can_read": true, "can_file": true, "visibility": "private", "allowed": true}),
         );
     }
-    industry.set(Method::GET, "/obeya/f/acme/tickets", 200, tickets());
-    industry.set(Method::GET, "/obeya/f/acme/releases", 200, releases());
+    industry.set(Ask::Tickets, tickets());
+    industry.set(Ask::Releases, releases());
     industry
 }
 
@@ -380,14 +664,9 @@ impl World {
 
     /// Signs `login` in through the fake industry; their cookie.
     pub async fn sign_in(&self, login: &str) -> String {
-        self.industry.set(
-            Method::POST,
-            "/obeya/take",
-            200,
-            json!({"session": format!("frame-{login}")}),
-        );
         self.industry
-            .set(Method::GET, "/obeya/who", 200, json!({"login": login}));
+            .set(Ask::Take, json!({"session": format!("frame-{login}")}));
+        self.industry.set(Ask::Me, json!({"login": login}));
         let r = self
             .call(
                 Method::POST,

@@ -26,7 +26,7 @@ async fn shaped() -> (World, String) {
     let c = w.sign_in("alice").await;
     w.call(Method::GET, &format!("{F}/tickets"), None, Some(&c))
         .await;
-    w.industry.set(Method::GET, SKILLS, 200, skills());
+    w.industry.set_path(Method::GET, SKILLS, 200, skills());
     (w, c)
 }
 
@@ -100,7 +100,7 @@ async fn the_skills_go_after_obeyas_rules_and_before_the_chats_data() {
     assert!(system.find("## Your voice").unwrap() < at);
     assert!(at < system.find("## This chat").unwrap());
     // Asked as the person, with nothing of theirs but the session.
-    let seen = w.industry.calls(SKILLS);
+    let seen = w.industry.calls_path(SKILLS);
     assert_eq!(seen.len(), 1);
     assert_eq!(seen[0].method, Method::GET);
     assert_eq!(seen[0].session.as_deref(), Some("frame-alice"));
@@ -120,7 +120,7 @@ async fn skills_that_cannot_be_read_leave_the_turn_without_them() {
         }),
     ] {
         let (w, c) = shaped().await;
-        w.industry.set(Method::GET, SKILLS, status, body);
+        w.industry.set_path(Method::GET, SKILLS, status, body);
         w.model.says("Here it is.");
         let lines = wizard(&w, &c, "What is new").await;
         assert!(!system_of(&w).contains("## From the plugin"));
@@ -129,7 +129,7 @@ async fn skills_that_cannot_be_read_leave_the_turn_without_them() {
         assert!(last.get("shaped").is_none());
     }
     let (w, c) = shaped().await;
-    w.industry.fail(Method::GET, SKILLS, Down::Unreachable);
+    w.industry.fail_path(Method::GET, SKILLS, Down::Unreachable);
     w.model.says("Here it is.");
     let lines = wizard(&w, &c, "What is new").await;
     assert_eq!(
@@ -215,9 +215,9 @@ async fn a_shaped_turn_offers_an_answer_only_word_for_word_from_the_question() {
     v["question"] = json!({"answers": [{"label": "Merge as it is", "choice": "option:1"},
                                        {"label": "Wait for a fix", "choice": "option:2"}], "why": null});
     w.industry
-        .set(Method::GET, "/obeya/f/acme/ticket/457", 200, v.clone());
+        .set_path(Method::GET, "/obeya/f/acme/ticket/457", 200, v.clone());
     w.industry
-        .set(Method::POST, "/obeya/f/acme/ticket/457/act", 200, v);
+        .set_path(Method::POST, "/obeya/f/acme/ticket/457/act", 200, v);
     w.model.push(calls(
         "",
         &[
@@ -261,7 +261,7 @@ async fn a_shaped_turn_offers_an_answer_only_word_for_word_from_the_question() {
         .await;
     assert_eq!(r.status, 202, "{}", r.text);
     w.app.settled().await;
-    let act = w.industry.calls("/obeya/f/acme/ticket/457/act");
+    let act = w.industry.calls_path("/obeya/f/acme/ticket/457/act");
     assert_eq!(
         act[0].body,
         Some(json!({"issue": 457, "choice": "option:1", "by": "alice"}))
@@ -276,7 +276,7 @@ async fn a_shaped_change_to_the_text_is_shown_whole_with_the_label() {
     v["text"] = json!("It is fast.");
     v["walk"]["may_change"] = json!(true);
     w.industry
-        .set(Method::GET, "/obeya/f/acme/ticket/457", 200, v);
+        .set_path(Method::GET, "/obeya/f/acme/ticket/457", 200, v);
     w.model.push(calls(
         "Press Change the ticket.",
         &[(
@@ -296,7 +296,7 @@ async fn a_shaped_answer_never_goes_to_the_logbook() {
     let (w, c) = shaped().await;
     w.model.says("See [the guide](https://x.test/g).");
     let (cid, _) = open(&w, &c, 457).await;
-    w.industry.set(
+    w.industry.set_path(
         Method::POST,
         "/obeya/f/acme/ticket/457/comment",
         200,
@@ -311,7 +311,7 @@ async fn a_shaped_answer_never_goes_to_the_logbook() {
         )
         .await;
     assert_eq!(r.status, 200, "{}", r.text);
-    let posted = w.industry.calls("/obeya/f/acme/ticket/457/comment");
+    let posted = w.industry.calls_path("/obeya/f/acme/ticket/457/comment");
     let text = posted[0].body.as_ref().unwrap()["text"]
         .as_str()
         .unwrap()
@@ -353,7 +353,7 @@ async fn a_chat_once_shaped_stays_shaped_when_its_skills_cannot_be_read() {
     w.model.says("Tell me more.");
     say("Add a print button").await;
     w.industry
-        .set(Method::GET, SKILLS, 503, json!({"error": "down"}));
+        .set_path(Method::GET, SKILLS, 503, json!({"error": "down"}));
     w.model.push(calls(
         "",
         &[

@@ -97,7 +97,7 @@ pattern = '/obeya/|\b(VIEW|ACT|SKILLS)\b'
 files = ["crates/obeya/tests/it/**/*.rs"]
 allowed = ["crates/obeya/tests/it/industry_samples.rs"]
 comment = "//"
-max = 137
+max = 84
 why = "The map at the fork (O1): FakeIndustry (tests/it/common.rs) keys its answers by method and path, and the tests set and assert industry's paths. web.rs 56, frozen.rs 20, robust.rs 17, common.rs 7, shaped.rs 7, blueprint.rs 6, turn.rs 2. Step O2 moves FakeIndustry to the typed port with FixtureIndustry. The ratchet pull request (obeya-v2-ratchet) also counts each use of the tests' path constants, which the pattern names: blueprint.rs VIEW and ACT 9, shaped.rs SKILLS 5. A new constant holding a path is counted where it is written; name it here to count its uses. A local binding (robust.rs:1092,1119, web.rs:2071) counts once, where it is bound. O5.1 (the gateway samples) raised it 129 to 133: tests/it/gateway_samples.rs runs its turns on FakeIndustry, as every turn test does, and sets who, a ticket's view, the tickets and the skills by path. O2.2 and O2.3 move it to the typed port with the rest. The port of main @ 840a1b1 (0.6.4, #62) raised it 133 to 137: its tests of the live stream ending set a ticket's view and who, as a reader and for the factory, to fail by path (web.rs 4); O2.2 moves them with the rest."
 
 [[check]]
