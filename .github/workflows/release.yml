@@ -34,7 +34,9 @@ jobs:
 
   release:
     needs: gate
-    runs-on: ubuntu-latest
+    # The org's own runner, as the gate and industry's release run: GitHub's
+    # hosted runners bill the account, and 0.6.5's release was refused there.
+    runs-on: [self-hosted, tehas]
     timeout-minutes: 60
     permissions:
       contents: write

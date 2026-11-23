@@ -1216,24 +1216,27 @@ p.obeya-ran { color: var(--text-quiet); font-size: 13px; }
    to point at, the card sits in the middle of a dimmed page. */
 dialog.obeya-tour { position: fixed; inset: 0; width: 100vw; height: 100dvh; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; background: none; color: var(--text); overflow: hidden; }
 dialog.obeya-tour::backdrop { background: none; }
-dialog.obeya-tour.obeya-tour-free { background: rgb(15 21 18 / 0.4); }
-.obeya-tour-hole { position: fixed; border-radius: 14px; box-shadow: 0 0 0 200vmax rgb(15 21 18 / 0.4); outline: 2px solid var(--good); outline-offset: 2px; pointer-events: none; transition: left 0.25s ease, top 0.25s ease, width 0.25s ease, height 0.25s ease; }
+dialog.obeya-tour.obeya-tour-free { background: rgb(4 7 5 / 0.88); }
+.obeya-tour-hole { position: fixed; border-radius: 14px; box-shadow: 0 0 0 7px color-mix(in srgb, var(--good) 30%, transparent), 0 0 30px 10px color-mix(in srgb, var(--good) 55%, transparent), 0 0 0 200vmax rgb(4 7 5 / 0.88); outline: 3px solid var(--good); outline-offset: 2px; pointer-events: none; transition: left 0.25s ease, top 0.25s ease, width 0.25s ease, height 0.25s ease; }
 .obeya-tour-free .obeya-tour-hole { display: none; }
-.obeya-tour-card { position: fixed; width: min(380px, calc(100vw - 32px)); padding: 18px 22px 16px; border: var(--frame); border-radius: 20px; background: var(--surface); box-shadow: var(--shadow-card-up); }
+.obeya-tour-card { position: fixed; width: min(460px, calc(100vw - 32px)); padding: 20px 26px 20px; border: 2px solid var(--good); border-radius: 20px; background: var(--surface); box-shadow: 0 0 0 4px color-mix(in srgb, var(--good) 28%, transparent), 0 0 26px 6px color-mix(in srgb, var(--good) 45%, transparent); animation: obeya-tour-pulse 1.8s ease-in-out infinite alternate; }
+@keyframes obeya-tour-pulse { to { box-shadow: 0 0 0 9px color-mix(in srgb, var(--good) 12%, transparent), 0 0 44px 14px color-mix(in srgb, var(--good) 60%, transparent); } }
+.obeya-tour-x { position: absolute; top: 10px; right: 12px; width: 32px; height: 32px; border: 0; border-radius: 99px; background: none; color: var(--text-quiet); font-size: 22px; line-height: 1; cursor: pointer; }
+.obeya-tour-x:hover { background: var(--good); color: var(--text-on-good); }
 .obeya-tour-free .obeya-tour-card { left: 50%; top: 50%; translate: -50% -50%; }
-.obeya-tour-parts { display: flex; flex-wrap: wrap; gap: 4px; margin: 0 0 14px; padding: 0 0 12px; list-style: none; border-bottom: var(--frame); }
-.obeya-tour-parts button { padding: 3px 9px; border: var(--frame); border-radius: 99px; background: var(--surface); color: var(--text-quiet); font-size: 11.5px; cursor: pointer; }
+.obeya-tour-parts { display: flex; flex-wrap: wrap; gap: 4px; margin: 0 0 14px; padding: 0 36px 12px 0; list-style: none; border-bottom: var(--frame); }
+.obeya-tour-parts button { padding: 3px 9px; border: var(--frame); border-radius: 99px; background: var(--surface); color: var(--text-quiet); font-size: 12.5px; cursor: pointer; }
 .obeya-tour-parts button:hover { border-color: var(--good); color: var(--text-cool); }
 .obeya-tour-parts button[aria-current="step"] { background: var(--good); border-color: var(--good); color: var(--text-on-good); font-weight: 600; }
-.obeya-tour-card h2 { font-size: 18px; font-weight: 700; letter-spacing: -0.02em; }
-.obeya-tour-card p { margin-top: 8px; font-size: 14px; line-height: 1.6; color: var(--text-quiet); }
+.obeya-tour-card h2 { font-size: 22px; font-weight: 700; letter-spacing: -0.02em; }
+.obeya-tour-card p { margin-top: 10px; font-size: 16.5px; line-height: 1.55; color: var(--text-quiet); }
 .obeya-tour-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 18px; }
-.obeya-tour-leave { border: 0; background: none; padding: 0; font-size: 12px; color: var(--text-faint); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.obeya-tour-leave { border: 0; background: none; padding: 0; font-size: 13px; color: var(--text-faint); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
 .obeya-tour-leave:hover { color: var(--text-cool); }
-.obeya-tour-n { margin: 0 auto 0 4px; font-size: 12px; color: var(--text-faint); }
+.obeya-tour-n { margin: 0 auto 0 4px; font-size: 13px; color: var(--text-faint); }
 .obeya-tour-said { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 @media (max-width: 700px) { .obeya-tour-card, .obeya-tour-free .obeya-tour-card { left: 16px; right: 16px; top: auto; bottom: calc(16px + env(safe-area-inset-bottom)); width: auto; translate: none; } }
-@media (prefers-reduced-motion: reduce) { .obeya-tour-hole { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .obeya-tour-hole { transition: none; } .obeya-tour-card { animation: none; } }
 </style>
 </head>
 <body data-obeya-login="alice">
@@ -2464,8 +2467,9 @@ function ticketActions(n, c, row, inSheet) {
       const lab = el("label", "obeya-t-rel-l"); lab.append("Release ", sel); row.append(lab);
     }
   }
+  // The preview is offered whenever it serves, at any stage (D40).
+  if (st !== "ship" && tryUrl(n)) row.append(previewPress(n));
   if (st === "review") {
-    if (tryUrl(n)) row.append(previewPress(n));
     const pr = el("a", "obeya-btn", "Open the pull request"); pr.href = REPO.replace("/issues/", "/pull/") + (n + 30); pr.target = "_blank"; pr.rel = "noopener"; row.append(pr);
   }
   // The decisive presses are industry's, and a factory kept by labels
@@ -3305,7 +3309,7 @@ function drawLog() {
   log.append(head, body);
   // The pull request's preview while it serves, at the column's foot: the
   // app scaled whole, with the dialog and a window of its own a press away.
-  const url = t.state === "review" ? tryUrl(t.n) : null;
+  const url = t.state !== "ship" ? tryUrl(t.n) : null;
   if (url) {
     const pv = el("section", "obeya-log-pv"); pv.setAttribute("aria-label", "Preview of #" + t.n);
     const ph = el("div", "obeya-log-pv-head");
@@ -6308,7 +6312,10 @@ function drawTour() {
   next.type = "button";
   next.addEventListener("click", () => (last ? endTour() : tourGo(tourAt + 1)));
   foot.append(next);
-  card.append(parts, h, el("p", null, step.text), foot);
+  // A way out at the card's top right, as its foot has (D41).
+  const x = el("button", "obeya-tour-x", "\u00d7"); x.type = "button"; x.setAttribute("aria-label", "Leave the tour");
+  x.addEventListener("click", endTour);
+  card.append(parts, h, el("p", null, step.text), foot, x);
   // Said aloud as each step comes, since the light on the page is not seen
   // by everyone; the words say where the part is.
   const said = el("p", "obeya-tour-said", step.title + ". " + step.text); said.setAttribute("aria-live", "polite");

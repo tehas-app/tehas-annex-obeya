@@ -46,7 +46,7 @@ export function model(s, _p, now) {
     by: (opened && opened.who) || (t && t.author) || "", at: opened && opened.at ? ago(opened.at, now) : "",
     labels: (t && Array.isArray(t.labels) ? t.labels : []).filter((l) => typeof l === "string" && l),
     // The pull request's preview while it serves, under the logbook.
-    preview: stage === "review" ? tryIt(v.tryIt || (t && t.tryIt)) : null,
+    preview: stage !== "ship" ? tryIt(v.tryIt || (t && t.tryIt)) : null,
     html: render(v.text || "", R),
     comments: log.filter((e) => e.kind !== "opened").map((e) => e.kind === "closed" ? closing(s, e, now)
       : { who: e.who || "", bot: /\[bot\]$/.test(e.who || ""), at: ago(e.at, now), html: render(e.text || "", R) }),

@@ -67,3 +67,26 @@ export function factory(tickets, releases) {
  * @param {any} v @param {number} n
  */
 export const viewOf = (v, n) => (v && !v.down ? { view: { ...v, issue: v.issue || n }, down: false } : { view: null, down: true });
+
+/** @typedef {"missing" | "stale" | "refused" | "too-big" | "down" | "sign-in"} Why */
+
+/**
+ * What a status means for each ask of the page API (obeya-routes.js), past
+ * the rule for all: 2xx is an answer, 401 a sign-in, any other 4xx refused,
+ * the rest down. Each row is what the callers tell apart today.
+ * @type {Record<string, Record<number, Why>>}
+ */
+export const MEANS = {
+  signIn: {}, signOut: {}, clearHistory: {},
+  newChat: {}, chat: { 404: "missing" }, removeChat: { 409: "refused" }, say: { 409: "stale" }, choose: {}, pressLine: {}, draft: {},
+  fileDraft: {}, keepDraft: {}, pin: { 409: "refused" }, markRead: {}, upload: { 404: "refused", 413: "too-big" },
+  ticketChat: { 404: "missing" }, sessionPage: { 404: "missing" }, act: {}, comment: {}, debug: { 404: "missing" }, report: {},
+  plan: {}, apply: { 409: "stale" }, moveUnit: {}, prepare: {}, release: {},
+  search: {}, anchors: {}, toured: {}, addCommand: {}, shareCommand: {}, removeCommand: {},
+};
+
+/**
+ * The why of a status that is not 2xx, for the ask `name`.
+ * @param {string} name @param {number} status @returns {Why}
+ */
+export const meaning = (name, status) => (status === 401 ? "sign-in" : (MEANS[name] || {})[status] || (status >= 400 && status < 500 ? "refused" : "down"));

@@ -8,7 +8,8 @@
 // which shows at once. What the first view does not need, the views over
 // the chat, the menus, the dialogs and their presses, loads on first use.
 import { button, el, face, use } from "./obeya-kit.js";
-import { again, api as apiOf, call, each, follow, land, live, onSignIn, peek, person, releases, said, tickets, view, when } from "./obeya-data.render.js";
+import { again, call, each, follow, land, live, onSignIn, peek, person, releases, said, tickets, view, when } from "./obeya-data.render.js";
+import { PATH } from "./obeya-routes.js";
 import { CHAT_ID, at, href, order } from "./obeya-route.js";
 import { chatTitle, repoName } from "./obeya-text.js";
 import { usePage } from "./obeya-page.state.js";
@@ -42,7 +43,7 @@ const cols = () => import("./obeya-columns.js");
 function start({ window: w, document: d }) {
   use(d);
   const body = d.body, f = body.dataset.obeyaFactory || "", base = "/f/" + f, landing = body.dataset.obeyaLanding || "";
-  const api = apiOf("");
+  const api = PATH.base();
   // The page store holds the person's state. The controller lands each
   // write at once, so what it reads next is what it wrote; inside a
   // press's action the writes are held until the action ends.

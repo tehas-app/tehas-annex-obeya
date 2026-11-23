@@ -294,6 +294,17 @@
 # Raised again, for the owner to confirm, with the review of D26: the page
 # offers only the words Obeya can send, as Obeya reads them. The first
 # view and the total by 193 bytes of script, in obeya-text.js.
+# Raised again, for the owner to confirm, for the page API named in one
+# module (coding standard v2, O8.3): obeya-routes.js holds the client, the
+# feeds' and the stream's paths and an ask for each route of Obeya's
+# server, and obeya-answers.js what each ask's statuses mean. The data
+# module imports it, so the first view grows by 9034 bytes of script and
+# the total by 8883, while no caller asks by name yet. Nothing a person
+# sees changes. The callers moving onto the asks (O8.4 to O8.5b) drop the
+# paths and status reads they write today.
+# Raised again, for the owner to confirm, for the tour that stands out more
+# (D41): its stylesheet grows by 814 bytes (the green border, the pulse, the
+# glow, the close button) and its script by 167, all loaded with the tour.
 # Raised again, for the owner to confirm, for a ticket in a stage Obeya does
 # not know (D28): a plugin's phase is kept and shown, under an Other group
 # that shows only while such a ticket is open, its stage named by its word
@@ -303,8 +314,8 @@
 # menus by 289 and search by 79, as are their islands (dock 81, list 51,
 # mega 289, search 79).
 library solid 123689
-page obeya 204307 59618
-total obeya 395000 109371
+page obeya 213339 59618
+total obeya 404195 110181
 lazy account 4470
 lazy acts 41616
 lazy board 46555
@@ -323,7 +334,7 @@ lazy session 3873
 lazy search 8012
 lazy signin 5335
 lazy ticket 25156
-lazy tour 16897
+lazy tour 17878
 island account 2926
 island board 34851
 island chat 33967

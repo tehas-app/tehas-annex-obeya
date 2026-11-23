@@ -652,6 +652,8 @@ for (const vp of VIEWPORTS) {
   // Change it starting a request in the box.
   if (vp.width >= 700) {
     const { ctx, p, wrong } = await open(vp);
+    // #440 is being built with its preview up, shown under the logbook (D40).
+    await p.route(/^https:\/\/uat-470\.acme\.tehas\//, (r) => r.fulfill({ status: 200, contentType: "text/html", body: "<!doctype html><title>The preview</title><body>Preview</body>" }));
     await p.goto(base + "/t/440"); await wait(SETTLE);
     const ph = await p.locator("#obeya-box").getAttribute("placeholder");
     check(`${vp.name}: a frozen ticket's box asks how the work goes, on a first load (${ph})`, ph === "Ask how the work on #440 is going");
