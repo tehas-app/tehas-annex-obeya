@@ -15,18 +15,18 @@ export const mount = viewOn((props, ctx) => {
   // Words typed into the page's box before this drew its own carry over.
   const typed = /** @type {HTMLTextAreaElement | undefined} */ (ctx.first.flatMap((n) => (n instanceof Element ? [...n.querySelectorAll("textarea")] : []))[0]);
   // A send pressed then was held (obeya-page.js): it is made once the words are here.
-  let carried = typed && typed.value ? { text: typed.value, at: typed.selectionStart || typed.value.length, focus: /** @type {any} */ (ctx).had === typed, send: !!typed.form?.hasAttribute("data-obeya-held") } : null;
+  let carried = typed && typed.value ? { text: typed.value, at: typed.selectionStart || typed.value.length, focus: /** @type {import("./kit/island.js").Ctx & { had?: Element | null }} */ (ctx).had === typed, send: !!typed.form?.hasAttribute("data-obeya-held") } : null;
   /** @type {{ insert: string, label: string, sub: string, src: string }[]} */
   const none = [];
   const [items, setItems] = createSignal(none);
   const [index, setIndex] = createSignal(0);
   let start = 0, prefill = 0, key = "";
   /** @type {HTMLTextAreaElement} */
-  let box = /** @type {any} */ (null);
+  let box;
   /** @type {HTMLInputElement} */
-  let file = /** @type {any} */ (null);
+  let file;
   /** @type {HTMLFormElement} */
-  let form = /** @type {any} */ (null);
+  let form;
   const store = () => { try { return window.localStorage; } catch (_) { return null; } };
   const save = () => { try { const st = store(); if (st) { if (box.value) st.setItem("obeya-draft:" + key, box.value); else st.removeItem("obeya-draft:" + key); } } catch (_) { /* this page only */ } };
   // The box grows with what is in it, through a custom property (no style attribute).

@@ -4,20 +4,21 @@ import { html } from "./kit/vendor/solid.js";
 import { md, press, pressing } from "./obeya-parts.render.js";
 import { css } from "./obeya-kit.js";
 import { DOWN } from "./obeya-text.js";
+/** @import { DraftCard } from "./obeya-types" */
 
 /**
  * The wizard's ticket before it is filed: its text, its split into
  * sub-tickets, and the presses that file it, keep it or change it.
- * @param {number} seq @param {any} d @param {(verb: string, detail?: any) => void} emit
+ * @param {number} seq @param {DraftCard} d @param {(verb: string, detail?: unknown) => void} emit
  */
 export function draft(seq, d, emit) {
   css("obeya-draft");
-  const on = d.subs.filter((/** @type {any} */ x) => x.on).length;
+  const on = d.subs.filter((x) => x.on).length;
   const split = !d.subs.length ? null : html`<div class="obeya-split"><div class="obeya-split-head"><b>${d.split ? "Split into " + on + " sub-ticket" + (on === 1 ? "" : "s") : "Kept as one ticket"}</b><button class="obeya-link" type="button"
-      onClick=${press(() => emit("draft", { seq, split: !d.split, subs: d.subs.map((/** @type {any} */ x) => x.on) }))}>${d.split ? "Keep it as one ticket" : "Split it again"}</button></div>${d.split ? [
+      onClick=${press(() => emit("draft", { seq, split: !d.split, subs: d.subs.map((x) => x.on) }))}>${d.split ? "Keep it as one ticket" : "Split it again"}</button></div>${d.split ? [
       html`<p class="obeya-split-why">${"Each one is small enough to build and review on its own. They are filed under " + (d.epic ? "epic #" + d.epic : "this ticket") + ", in this order."}</p>`,
-      html`<ol class="obeya-subs">${d.subs.map((/** @type {any} */ x, /** @type {number} */ i) => html`<li><label><input type="checkbox" checked=${x.on}
-        onChange=${(/** @type {Event} */ e) => emit("draft", { seq, split: true, subs: d.subs.map((/** @type {any} */ y, /** @type {number} */ k) => (k === i ? /** @type {HTMLInputElement} */ (e.currentTarget).checked : y.on)) })} /><span
+      html`<ol class="obeya-subs">${d.subs.map((x, i) => html`<li><label><input type="checkbox" checked=${x.on}
+        onChange=${(/** @type {Event} */ e) => emit("draft", { seq, split: true, subs: d.subs.map((y, k) => (k === i ? /** @type {HTMLInputElement} */ (e.currentTarget).checked : y.on)) })} /><span
         class="obeya-sub-n">${String(i + 1)}</span><span class=${x.on ? "" : "obeya-off"}>${x.title}</span></label>${x.html
         ? html`<details class="obeya-sub-text"><summary>What and Done when</summary>${md(x.html, "obeya-md")}</details>` : null}</li>`)}</ol>`,
     ] : null}</div>`;
