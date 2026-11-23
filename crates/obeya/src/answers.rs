@@ -154,11 +154,36 @@ pub struct PartOf {
 }
 
 /// A unit of the releases: a loose ticket or an epic whole.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "lowercase")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Pin {
     Issue(u64),
     Epic(u64),
+}
+
+/// `{"issue": n}` or `{"epic": n}`: exactly one of the two, a number. Any
+/// other key is one a later 2.x added and is left unread, as everywhere in
+/// industry's answers; neither or both does not read.
+impl<'de> Deserialize<'de> for Pin {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        struct Either {
+            issue: Option<u64>,
+            epic: Option<u64>,
+        }
+        match Either::deserialize(d)? {
+            Either {
+                issue: Some(n),
+                epic: None,
+            } => Ok(Pin::Issue(n)),
+            Either {
+                issue: None,
+                epic: Some(n),
+            } => Ok(Pin::Epic(n)),
+            _ => Err(serde::de::Error::custom(
+                "a pin names exactly one of issue or epic",
+            )),
+        }
+    }
 }
 
 /// R1 `GET /obeya/f/<f>/releases`: the board, or why it is not there yet.
