@@ -906,9 +906,10 @@ found, the dialog says the ticket is not open here.
     Due: "Done. The version bump is prepared on the next pass." Prepared:
     "Prepared on its own 12 min ago. Approve it to release.", by the page's
     clock from `at`, without the time when `at` does not read.
-  - A factory that does not roll says nothing of it, nor does an industry
-    before the roll. Industry's why when roll is off names a setting, not
-    something the person can act on here, so it is not shown either.
+  - A factory that does not roll says nothing of it. An offer without its
+    roll does not read (D30). Industry's why when roll is off names a
+    setting, not something the person can act on here, so it is not shown
+    either.
   - The Approve dialog of a bump prepared on its own says so once, under the
     version: "The version bump was prepared on its own 12 min ago, once
     the release was done."
