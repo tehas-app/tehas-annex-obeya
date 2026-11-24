@@ -1,7 +1,7 @@
 //! A person's commands: the built-in ones, and the names and definitions
 //! of their own.
 
-pub const BUILTIN: [(&str, &str); 6] = [
+pub(crate) const BUILTIN: [(&str, &str); 6] = [
     ("new", "Start a new ticket"),
     ("needs", "What needs me"),
     ("status", "How the next release is going"),
