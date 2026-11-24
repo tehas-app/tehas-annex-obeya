@@ -3,9 +3,10 @@ use obeya::asks::{
     ApplyAsk, AsCame, Close, CloseReason, CommentAsk, MoveAsk, Place, PressKind, Slot,
 };
 use obeya::industry::{Down, Refusal, Why};
+use obeya::store::StoreFail;
 use serde_json::{Value, json};
 
-use crate::common::{Ask, KEY, Sent, World, calls, results};
+use crate::common::{Ask, KEY, Sent, StorePlay, World, calls, results};
 
 const F: &str = "/api/f/acme";
 
@@ -974,7 +975,7 @@ async fn a_message_that_cannot_be_counted_is_not_sent() {
     let (w, c) = signed_in().await;
     let (cid, v) = new_chat(&w, &c).await;
     // The person's store takes everything but a use.
-    crate::store::refuse_uses(&w.app.stores, "alice");
+    crate::store::refuse_uses(w.app.stores.as_ref(), "alice");
     w.model.says("It should not be asked.");
     let r = w
         .call(
@@ -1015,6 +1016,54 @@ async fn a_shared_command_that_cannot_be_read_is_not_called_missing() {
         "{got}"
     );
     assert!(!got.to_string().contains("There is no command"), "{got}");
+}
+
+/// A shared command list the store fails to read, by `fail`, is said so.
+async fn shared_commands_fail_as(fail: StoreFail) {
+    let (w, c) = signed_in().await;
+    let (cid, v) = new_chat(&w, &c).await;
+    w.store.play(StorePlay::Shared(fail));
+    w.call(
+        Method::POST,
+        &format!("{F}/chats/{cid}/say"),
+        Some(json!({"text": "/weekly", "version": v})),
+        Some(&c),
+    )
+    .await;
+    w.app.settled().await;
+    let got = chat(&w, &c, &cid).await;
+    assert!(
+        got.to_string()
+            .contains("The shared commands cannot be read just now. Try again soon."),
+        "{got}"
+    );
+    assert!(!got.to_string().contains("There is no command"), "{got}");
+}
+
+#[tokio::test]
+async fn a_busy_shared_store_is_said_so() {
+    shared_commands_fail_as(StoreFail::Busy).await;
+}
+
+#[tokio::test]
+async fn a_corrupt_shared_store_is_said_so() {
+    shared_commands_fail_as(StoreFail::Corrupt).await;
+}
+
+#[tokio::test]
+async fn an_unreadable_shared_store_is_said_so() {
+    shared_commands_fail_as(StoreFail::Unreadable).await;
+}
+
+#[tokio::test]
+async fn a_person_store_that_cannot_be_opened_is_never_an_empty_chat() {
+    let (w, c) = signed_in().await;
+    let (cid, _) = new_chat(&w, &c).await;
+    w.store.play(StorePlay::Person(StoreFail::Corrupt));
+    let r = w
+        .call(Method::GET, &format!("{F}/chats/{cid}"), None, Some(&c))
+        .await;
+    assert_eq!(r.status, 500, "{}", r.body);
 }
 
 #[tokio::test]

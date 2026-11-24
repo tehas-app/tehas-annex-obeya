@@ -1,7 +1,7 @@
 //! What the tests share: a folder that goes away, a fake industry, a
 //! scripted model, and an Obeya built on them, called without a socket.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{BTreeSet, HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicI64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -23,7 +23,7 @@ use obeya::config::Limits;
 use obeya::industry::{Down, Fail, Industry, On, read};
 use obeya::memory::{self, Doc, Hit, LocalMemory, Memory};
 use obeya::model::{Answer, Args, Failure, Message, Model, ToolCall, ToolSpec};
-use obeya::store::Stores;
+use obeya::store::{Cleared, Command, Person, SqliteStore, Store, StoreFail};
 use obeya::web::{App, Site};
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
@@ -620,7 +620,7 @@ pub struct FakeMemory {
 }
 
 impl FakeMemory {
-    pub fn new(stores: Arc<Stores>) -> FakeMemory {
+    pub fn new(stores: Arc<dyn Store>) -> FakeMemory {
         FakeMemory {
             local: LocalMemory::new(stores),
             play: Mutex::new(None),
@@ -684,11 +684,113 @@ impl Memory for FakeMemory {
     }
 }
 
+/// Which part of the store [`FakeStore`] fails, and how.
+#[derive(Clone, Copy, Debug)]
+pub enum StorePlay {
+    /// The file every person shares fails its reads with this outcome.
+    Shared(StoreFail),
+    /// A person's own store cannot be opened, as when its file is busy,
+    /// broken or not a store.
+    Person(StoreFail),
+}
+
+/// The store as the tests set it: a real store in the test's folder,
+/// unless a play is set, which the part it names then plays.
+pub struct FakeStore {
+    real: SqliteStore,
+    play: Mutex<Option<StorePlay>>,
+}
+
+impl FakeStore {
+    pub fn new(real: SqliteStore) -> FakeStore {
+        FakeStore {
+            real,
+            play: Mutex::new(None),
+        }
+    }
+
+    pub fn play(&self, p: StorePlay) {
+        *self.play.lock().unwrap() = Some(p);
+    }
+
+    fn shared(&self) -> Result<(), StoreFail> {
+        match *self.play.lock().unwrap() {
+            Some(StorePlay::Shared(f)) => Err(f),
+            _ => Ok(()),
+        }
+    }
+
+    fn own(&self) -> Result<(), String> {
+        match *self.play.lock().unwrap() {
+            Some(StorePlay::Person(f)) => Err(f.into()),
+            _ => Ok(()),
+        }
+    }
+}
+
+impl Store for FakeStore {
+    fn person(&self, login: &str) -> Result<Arc<Person>, String> {
+        self.own()?;
+        self.real.person(login)
+    }
+
+    fn login_of(&self, key: &str) -> Result<Option<String>, StoreFail> {
+        self.shared()?;
+        self.real.login_of(key)
+    }
+
+    fn watch(&self, login: &str, factory: &str, issue: u64, cid: &str) -> Result<(), String> {
+        self.real.watch(login, factory, issue, cid)
+    }
+
+    fn watchers(&self, factory: &str, issue: u64) -> Result<Vec<(String, String)>, StoreFail> {
+        self.shared()?;
+        self.real.watchers(factory, issue)
+    }
+
+    fn watched(&self, login: &str, factory: &str) -> Result<BTreeSet<u64>, StoreFail> {
+        self.shared()?;
+        self.real.watched(login, factory)
+    }
+
+    fn shared_commands(&self, factory: &str) -> Result<Vec<Command>, StoreFail> {
+        self.shared()?;
+        self.real.shared_commands(factory)
+    }
+
+    fn share_command(
+        &self,
+        factory: &str,
+        name: &str,
+        by: &str,
+        text: Option<&str>,
+        at: i64,
+    ) -> Result<(), String> {
+        self.real.share_command(factory, name, by, text, at)
+    }
+
+    fn remove_chat(&self, login: &str, factory: &str, cid: &str) -> Result<bool, String> {
+        self.own()?;
+        self.real.remove_chat(login, factory, cid)
+    }
+
+    fn clear(&self, login: &str) -> Result<Cleared, String> {
+        self.own()?;
+        self.real.clear(login)
+    }
+
+    fn people(&self) -> Result<Vec<(String, String)>, StoreFail> {
+        self.shared()?;
+        self.real.people()
+    }
+}
+
 #[allow(dead_code)]
 pub struct World {
     pub app: Arc<App>,
     pub industry: Arc<FakeIndustry>,
     pub memory: Arc<FakeMemory>,
+    pub store: Arc<FakeStore>,
     pub model: Arc<Script>,
     pub clock: Arc<AtomicI64>,
     pub dir: TestDir,
@@ -791,7 +893,10 @@ impl World {
     /// An Obeya with `site` instead of the usual one.
     pub fn with_site(site: Site) -> World {
         let dir = TestDir::new();
-        let stores = Arc::new(Stores::open(&dir.path().join("state")).unwrap());
+        let store = Arc::new(FakeStore::new(
+            SqliteStore::open(&dir.path().join("state")).unwrap(),
+        ));
+        let stores: Arc<dyn Store> = store.clone();
         let industry = signed_in_industry();
         let model = Arc::new(Script::default());
         let clock = Arc::new(AtomicI64::new(NOW));
@@ -810,6 +915,7 @@ impl World {
             app: Arc::new(app),
             industry,
             memory,
+            store,
             model,
             clock,
             dir,

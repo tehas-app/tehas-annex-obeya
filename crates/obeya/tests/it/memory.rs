@@ -8,9 +8,9 @@ use hyper::Method;
 use serde_json::json;
 
 use obeya::memory::{Doc, Fail, LocalMemory, Memory, VipuneMemory};
-use obeya::store::{Chat, Stores};
+use obeya::store::{Chat, SqliteStore, Store};
 
-use crate::common::{MemoryPlay, TestDir, World};
+use crate::common::{MemoryPlay, TestDir, World, calls, results};
 
 const F: &str = "/api/f/acme";
 
@@ -26,8 +26,8 @@ fn doc(cid: &str, seq: u64, text: &str) -> Doc {
 }
 
 /// The stores, with the chats the tests remember lines of.
-fn stores(dir: &TestDir) -> Arc<Stores> {
-    let s = Arc::new(Stores::open(&dir.path().join("state")).unwrap());
+fn stores(dir: &TestDir) -> Arc<dyn Store> {
+    let s: Arc<dyn Store> = Arc::new(SqliteStore::open(&dir.path().join("state")).unwrap());
     for (login, cid) in [
         ("alice", "aaaaaaaa1"),
         ("alice", "aaaaaaaa2"),
@@ -271,8 +271,8 @@ async fn memory_that_never_answers_keeps_the_line_and_fails_the_removal() {
         .call(Method::GET, &format!("{F}/chats/{cid}"), None, Some(&alice))
         .await;
     assert!(chat.body.to_string().contains("Is dark mode on track"));
-    // A known defect, held as it is until O6.13: the search shows a failed
-    // memory as nothing found (docs/architecture.md, found on the way).
+    // The page shows a search that cannot be read as nothing found until
+    // it can say so (docs/architecture.md, found on the way).
     assert_eq!(found(&w, &alice, "track").await, 0);
     let r = w
         .call(
@@ -302,8 +302,8 @@ async fn memory_that_answers_unreadably_fails_the_clearing() {
     let alice = w.sign_in("alice").await;
     said(&w, &alice, "Is dark mode on track").await;
     w.memory.play(MemoryPlay::Unreadable);
-    // A known defect, held as it is until O6.13: the search shows a failed
-    // memory as nothing found (docs/architecture.md, found on the way).
+    // The page shows a search that cannot be read as nothing found until
+    // it can say so (docs/architecture.md, found on the way).
     assert_eq!(found(&w, &alice, "track").await, 0);
     let r = w
         .call(
@@ -314,4 +314,41 @@ async fn memory_that_answers_unreadably_fails_the_clearing() {
         )
         .await;
     assert_eq!(r.status, 500);
+}
+
+#[tokio::test]
+async fn a_helper_is_told_a_failed_memory_cannot_be_searched() {
+    let w = World::new();
+    let alice = w.sign_in("alice").await;
+    said(&w, &alice, "Is dark mode on track").await;
+    let r = w
+        .call(
+            Method::POST,
+            &format!("{F}/chats"),
+            Some(json!({})),
+            Some(&alice),
+        )
+        .await;
+    let next = r.body["chat"]["cid"].as_str().unwrap().to_owned();
+    let v = r.body["chat"]["version"].clone();
+    w.memory.play(MemoryPlay::Never);
+    w.model
+        .push(calls("", &[("search_memory", json!({"words": "track"}))]));
+    w.model.says("It cannot be searched now.");
+    w.call(
+        Method::POST,
+        &format!("{F}/chats/{next}/say"),
+        Some(json!({"text": "what did I say", "version": v})),
+        Some(&alice),
+    )
+    .await;
+    w.app.settled().await;
+    let asked = w.model.asked.lock().unwrap();
+    let results = results(asked.last().unwrap());
+    assert!(
+        results[0].contains("cannot be searched just now"),
+        "{}",
+        results[0]
+    );
+    assert!(!results[0].contains("found"), "{}", results[0]);
 }

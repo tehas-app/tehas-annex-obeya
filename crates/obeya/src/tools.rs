@@ -555,7 +555,9 @@ fn search_memory(ctx: &Ctx<'_>, args: &Args) -> Value {
     if words.trim().is_empty() {
         return refused("give some words");
     }
-    let hits = ctx.app.search_messages(ctx.login, ctx.factory, words, 10);
+    let Some(hits) = ctx.app.search_messages(ctx.login, ctx.factory, words, 10) else {
+        return refused("the person's chats cannot be searched just now");
+    };
     let list: Vec<Value> = hits
         .iter()
         .map(|h| json!({"cid": h.cid, "line": h.seq, "snippet": h.snippet, "related": h.related}))
