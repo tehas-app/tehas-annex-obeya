@@ -1,4 +1,5 @@
 // Obeya's short wording: stage names, ages, a chat's title and kind. Pure.
+/** @import { AnswerWord, Command, Entry, Ticket, TicketView, Tried, TryAt, ViewAction } from "./obeya-types" */
 
 /** The stages in order, with the names Tasks gives them. */
 export const STAGES = [["idea", "Idea"], ["queue", "Queued"], ["plan", "Blueprint"], ["build", "Running"], ["review", "In review"], ["stop", "Stopped"], ["ship", "Merged"]];
@@ -12,19 +13,19 @@ export const CLOSE_AS = [["completed", "Done", "done"], ["not_planned", "Not pla
 /**
  * The ways industry lists a close as taking, or null when the list does not
  * read: a close is never offered on a guess.
- * @param {any} a an action of industry's view
+ * @param {ViewAction | null | undefined} a an action of industry's view
  * @returns {string[] | null}
  */
 export function closeReasons(a) {
   const r = a && Array.isArray(a.reasons) ? a.reasons : null;
-  return r && r.length && new Set(r).size === r.length && r.every((/** @type {any} */ x) => CLOSE_AS.some(([k]) => k === x)) ? r : null;
+  return r && r.length && new Set(r).size === r.length && r.every((/** @type {unknown} */ x) => CLOSE_AS.some(([k]) => k === x)) ? r : null;
 }
 
 /**
  * How a closing entry reads: the pill's words, which name how when industry
  * says, and how it reads after "closed as". A way industry does not name is
  * not guessed.
- * @param {any} e a logbook entry of kind "closed"
+ * @param {Entry} e a logbook entry of kind "closed"
  */
 export function closeWordsOf(e) {
   const as = CLOSE_AS.find(([k]) => k === e.reason);
@@ -32,10 +33,9 @@ export function closeWordsOf(e) {
 }
 
 /**
- * A ticket's closing, or null: only while the view itself says the ticket
- * is closed, and only from its last closing that no reopening followed. A
- * ticket reopened is in the line again, whatever its logbook once said.
- * @param {any} v industry's view of the ticket, or null
+ * A ticket's closing, or null: only while the view says it is closed, and
+ * from its last closing no reopening followed.
+ * @param {TicketView | null} v industry's view of the ticket, or null
  */
 export function closedOf(v) {
   if (!v || !(v.stage === "ship" || (v.state && v.state.kind === "done"))) return null;
@@ -67,8 +67,8 @@ const isWord = (w) => /^[\p{L}\p{N}][\p{L}\p{N} _:.-]{0,39}$/u.test(w);
 export const phaseName = (kind) => (kind && kind.startsWith("tehas:p-") && isWord(kind.slice(8)) ? kind.slice(8) : null);
 /**
  * A stage Obeya does not know (D28): a plugin's phase by its name, or a
- * state word as it came, when it is a short word (decide::other_stage's
- * rule), else null: that is unreadable.
+ * state word as it came, when it is a short word
+ * (decide::state::other_stage's rule), else null: unreadable.
  * @param {{ stage: string | null, kind?: string }} t
  */
 export const otherWord = (t) => (t.stage || typeof t.kind !== "string" ? null : phaseName(t.kind) || (isWord(t.kind) ? t.kind : null));
@@ -159,16 +159,16 @@ export function segs(ts) {
 }
 
 /**
- * Where to try a change (A22), as the server gives it: only an absolute http
- * or https address, else no link.
- * @param {any} t @returns {{ url: string, host: string } | null}
+ * Where to try a change (A22): only an absolute http or https address,
+ * else no link.
+ * @param {Tried} t @returns {TryAt | null}
  */
 export function tryIt(t) {
   if (!t || typeof t.url !== "string" || typeof t.host !== "string" || !t.host) return null;
   try { return /^https?:$/.test(new URL(t.url).protocol) ? { url: t.url, host: t.host } : null; } catch { return null; }
 }
 
-/** Where a command comes from. @param {any} c @param {string} login */
+/** Where a command comes from. @param {Command} c @param {string} login */
 export const source = (c, login) => (c.builtin ? "built in" : !c.by || c.by === login ? (c.shared ? "yours, shared" : "yours") : "from @" + c.by);
 
 /**
@@ -200,7 +200,7 @@ export function leftOut(c) {
  * order, and why the others are left out. Not started is in line, not
  * frozen, not held and not finished. A ticket that cannot be read is left
  * out and said so, never guessed. `why` says why there is nothing to ask.
- * @param {{ n: number, parts: number[] }} epic @param {(n: number) => any} of a ticket by its number
+ * @param {{ n: number, parts: number[] }} epic @param {(n: number) => Ticket | null} of a ticket by its number
  * @returns {{ parts: number[], left: string, why: string | null }}
  */
 export function planOf(epic, of) {
@@ -241,34 +241,34 @@ export const SENT = "Sent, waiting for the factory";
 /** An answer's word Obeya can send, as Choice::of reads it. @param {unknown} w */
 const sendable = (w) => w === "update" || w === "end" || /^option:[1-9]\d{0,9}$/.test(String(w)) && +String(w).slice(7) < 2 ** 32;
 
+/** An answer that reads. @param {unknown} a @returns {a is AnswerWord} */
+const readsAnswer = (a) => !!a && typeof a === "object" && "label" in a && typeof a.label === "string" && "choice" in a && sendable(a.choice);
+
 /** What a press names when it says what was sent. @param {string} kind @param {string | null} [label] */
 const sentWhat = (kind, label) => (kind === "answer" ? (label ? "the answer “" + label + "”" : "your answer") : kind === "reply" ? "your reply to the planner" : PRESS[kind] || "the press");
 
 /**
- * A ticket's presses from industry's view of it, under the chat's box and in
- * its view alike: industry's own, by its enabled flag, with a hold and its
- * lifting off while frozen; the question's answers by label, each with its
- * word (D26); and the press the factory has not acted on yet (D16), which
- * reads SENT on its own button and is off until the factory acts. An answer
- * waits by its word; the others stay on. A stale one is on again, and says
- * plainly the factory has not acted on it yet.
- * @param {any} v the view @param {number} n @param {boolean} frozen @param {Record<string, boolean>} busy
+ * A ticket's presses from industry's view, under the chat's box and in its
+ * view: industry's own by its enabled flag, a hold and its lifting off while
+ * frozen; the answers by label, each with its word (D26); and the press the
+ * factory has not acted on (D16), SENT and off until it acts. A stale one is
+ * on again, and says so.
+ * @param {TicketView} v the view @param {number} n @param {boolean} frozen @param {Record<string, boolean>} busy
  */
 export function ticketPresses(v, n, frozen, busy) {
   const p = v.pending && typeof v.pending.kind === "string" ? v.pending : null, waits = !!p && !p.stale;
   // Close (D15) is offered only with the ways industry lists, all known.
-  const actions = (v.actions || []).filter((/** @type {any} */ a) => PRESS[a.kind] && (a.kind !== "close" || closeReasons(a))).map((/** @type {any} */ a) => {
+  const actions = (v.actions || []).filter((a) => PRESS[a.kind] && (a.kind !== "close" || closeReasons(a))).map((a) => {
     const sent = waits && p.kind === a.kind;
     return { kind: a.kind, label: sent ? SENT : PRESS[a.kind], primary: a.kind === "retry" || a.kind === "start", sent,
       enabled: !sent && a.enabled !== false && !(frozen && FROZEN_OFF.includes(a.kind)), why: sent ? null : a.why || null, busy: !!busy["act:" + n + ":" + a.kind],
       reasons: a.kind === "close" ? closeReasons(a) : null };
   });
-  /** @type {{ label: string, choice: string }[]} */
-  const answers = ((v.question && v.question.answers) || []).filter((/** @type {{ label: string, choice: string }} */ a) => a && typeof a.label === "string" && sendable(a.choice));
+  const q = v.question, answers = ((q && q.answers) || []).filter(readsAnswer);
   const w = p && p.kind === "answer" && answers.find((a) => a.choice === p.choice), label = w ? w.label : null;
-  const question = v.question ? answers.map((a) => {
+  const question = q ? answers.map((a) => {
     const sent = waits && label === a.label;
-    return { label: sent ? SENT : a.label, choice: a.label, sent, busy: !!busy["act:" + n + ":answer:" + a.label], why: sent ? null : v.question.why || null };
+    return { label: sent ? SENT : a.label, choice: a.label, sent, busy: !!busy["act:" + n + ":answer:" + a.label], why: sent ? null : q.why || null };
   }) : null;
   return { actions, question, stale: p && p.stale ? "The factory has not acted on " + sentWhat(p.kind, label) + " yet. It can be sent again." : null };
 }

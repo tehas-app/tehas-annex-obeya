@@ -58,8 +58,10 @@ node --test test/*.test.mjs
 ```
 
 `test/tsc.mjs` runs `typescript@7.0.2` strict over every module, with the
-kit read from its types in `test/types/kit/`: the kit is vendored untyped
-and its Solid is one minified bundle.
+kit read as it is vendored: its modules carry JSDoc types, and its Solid
+bundle has a `.d.ts` beside it. The pages are served as written, so a type
+with a body is declared in `obeya-types.d.ts`, which tsc reads and nothing
+serves; a module names it with `@import`, and tsc infers what it can.
 
 Replay the oracle against the built Obeya. This builds `tehas-obeya`,
 starts it in fixture mode on a free port with a state folder of its own,

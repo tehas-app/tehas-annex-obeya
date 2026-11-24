@@ -113,7 +113,7 @@ test("the live stream stops on a 4xx and says why, where the kit would try again
 
 test("the factory's events on the live stream are raised through the kit, a refused one dropped quietly", async () => {
   // As industry's sample has them (events.envelopes.sse), passed on by Obeya's server.
-  const started = { api: 1, source: "acme-web", when: "after", key: "431@2026-11-18T11:20:00Z", at: "2026-11-18T11:20:00Z", event: "cycle.started", data: { blueprint: 431, started: "2026-11-18T11:20:00Z" } };
+  const started = { api: 1, source: "acme-web", event: "cycle.started", data: { cycle: "431-1", blueprint: 431, started: "2026-11-18T11:20:00Z", how: "approved" }, when: "after", key: "431-1", at: "2026-11-18T11:20:00Z" };
   // Refused by the kit: a field that is not an envelope's, a name not in
   // api/events.txt, and an SSE name other than its envelope's event.
   const extra = { ...started, cleared: true };

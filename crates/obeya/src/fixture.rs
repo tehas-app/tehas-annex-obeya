@@ -5,7 +5,7 @@
 //! reachable in a real Obeya.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
@@ -20,7 +20,8 @@ use crate::answers::{
     Tickets, View,
 };
 use crate::asks::{
-    ApplyAsk, ChangeAsk, Close, CommentAsk, FileAsk, MoveAsk, Place, Press, ReleaseKind, ReportAsk,
+    ApplyAsk, ChangeAsk, Close, CloseReason, CommentAsk, FileAsk, MoveAsk, Place, Press,
+    ReleaseKind, ReportAsk,
 };
 use crate::decide;
 use crate::industry::read::{self, NO_RELEASES};
@@ -184,6 +185,98 @@ fn kind_of(state: &str) -> &'static str {
     }
 }
 
+/// Urgent (A11): a problem, a paused or stopped run, a wait on a person
+/// other than an approval, or the label `urgent`. A ticket that only waits
+/// for its go-ahead is not urgent.
+pub fn urgent(kind: &str, labels: &[String]) -> bool {
+    let problem = labels
+        .iter()
+        .any(|l| l.eq_ignore_ascii_case("bug") || l.eq_ignore_ascii_case("urgent"));
+    problem || matches!(kind, "needs_person" | "question")
+}
+
+/// A ticket's title from what a person said.
+pub fn short_title(text: &str) -> String {
+    let one: String = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    if one.chars().count() > 60 {
+        format!("{}...", one.chars().take(57).collect::<String>())
+    } else {
+        one
+    }
+}
+
+/// The heading the points go under, in the ticket's text.
+const AGREED: &str = "Agreed in the chat";
+
+/// A ticket's text with `point` added as a bullet under "## Agreed in the
+/// chat": at the end of that section when the heading is there, outside
+/// code blocks, else under a new heading at the end. Nothing else changes.
+/// Industry does this for a real ticket; the fixture does it with this.
+pub fn append_agreed(body: &str, point: &str) -> String {
+    let heading = format!("## {AGREED}");
+    let bullet = format!("- {point}");
+    let lines: Vec<&str> = body.lines().collect();
+    let mut fence = false;
+    let mut at = None;
+    for (i, l) in lines.iter().enumerate() {
+        if l.trim_start().starts_with("```") {
+            fence = !fence;
+            continue;
+        }
+        if fence {
+            continue;
+        }
+        match at {
+            None if l.trim_end() == heading => at = Some((i, lines.len())),
+            Some((h, _)) if l.starts_with("# ") || l.starts_with("## ") => {
+                at = Some((h, i));
+                break;
+            }
+            _ => {}
+        }
+    }
+    let Some((h, end)) = at else {
+        let kept = body.trim_end();
+        return if kept.is_empty() {
+            format!("{heading}\n\n{bullet}\n")
+        } else {
+            format!("{kept}\n\n{heading}\n\n{bullet}\n")
+        };
+    };
+    // After the section's last line with words, before any blank lines.
+    let last = (h + 1..end)
+        .rev()
+        .find(|i| !lines[*i].trim().is_empty())
+        .unwrap_or(h);
+    let mut out: Vec<String> = lines[..=last].iter().map(|l| (*l).to_owned()).collect();
+    if last == h {
+        out.push(String::new());
+    }
+    out.push(bullet);
+    out.extend(lines[last + 1..].iter().map(|l| (*l).to_owned()));
+    let mut text = out.join("\n");
+    text.push('\n');
+    text
+}
+
+/// Whether a line asks something: it ends in a question mark or starts
+/// with a question word.
+pub fn asks(text: &str) -> bool {
+    let t = text.trim();
+    if t.ends_with('?') {
+        return true;
+    }
+    let first = t
+        .split(|c: char| !c.is_alphanumeric())
+        .next()
+        .unwrap_or("")
+        .to_lowercase();
+    matches!(
+        first.as_str(),
+        "how" | "when" | "what" | "where" | "why" | "is" | "will" | "can" | "does" | "who"
+    )
+}
+
 fn says(kind: &str) -> &'static str {
     match kind {
         "planning" => "Drawing the blueprint",
@@ -229,7 +322,7 @@ fn busy(state: &str) -> bool {
 /// Obeya's kind for a prototype state, as it reads industry's.
 fn obeya_kind(state: &str) -> String {
     let kind = kind_of(state);
-    decide::kind_of(kind, (kind == "phase").then_some(PHASE_LABEL))
+    decide::state::kind_of(kind, (kind == "phase").then_some(PHASE_LABEL))
 }
 
 fn tone(kind: &str) -> &'static str {
@@ -330,8 +423,8 @@ const REPLY_TAKEN: Duration = Duration::from_millis(8000);
 pub fn bp_question() -> String {
     format!(
         "Blueprint, turn 1: show who opened each ticket.\n\n1. Show the login of the person who opened the ticket under its title.\n2. Link the login to that person's page on the tracker.\n\nOpen point: should a ticket the factory opened itself show the factory's name, or nothing?\n\n- {}\n- {}\n\nAnswer with one of these, or reply in a comment.",
-        decide::UPDATE_ISSUE,
-        decide::END_SESSION
+        decide::blueprint::UPDATE_ISSUE,
+        decide::blueprint::END_SESSION
     )
 }
 
@@ -355,8 +448,8 @@ fn press_kind(kind: Option<&str>, by: bool) -> &str {
 /// The blueprint sample's question as industry gives it: each answer's
 /// label and the word it sends (D26).
 const BP_ANSWERS: [(&str, &str); 2] = [
-    (decide::UPDATE_ISSUE, "update"),
-    (decide::END_SESSION, "end"),
+    (decide::blueprint::UPDATE_ISSUE, "update"),
+    (decide::blueprint::END_SESSION, "end"),
 ];
 
 /// Where the blueprint sample's question stands: the person's replies, the
@@ -461,7 +554,7 @@ struct Closed {
 }
 
 /// The one repository a debug output is filed in, as industry names it.
-pub const REPORT_REPO: &str = "tehas-app/tehas-obeya";
+const REPORT_REPO: &str = "tehas-app/tehas-obeya";
 
 /// The plugin skills the sample factory serves (D14): none, the sample
 /// plugin, or an industry that cannot read them, which answers 503.
@@ -690,7 +783,7 @@ impl State {
             .find(|(k, _)| *k == n && i.state != "ship")
             .map_or(
                 Value::Null,
-                |(_, url)| json!({"url": url, "state": decide::PREVIEW_UP}),
+                |(_, url)| json!({"url": url, "state": decide::tickets::PREVIEW_UP}),
             )
     }
 
@@ -797,7 +890,7 @@ impl State {
             "state": state_of(kind),
             "hold": self.held.get(&n).map(|r| json!({"reason": r})), "waits": [], "epic": epic, "isEpic": i.epic, "parts": i.parts,
             "release": release, "queue": null, "place": null, "labels": labels,
-            "urgent": decide::urgent(kind, &labels_owned), "pinned": false, "asked": n == ASKED && self.asking,
+            "urgent": urgent(kind, &labels_owned), "pinned": false, "asked": n == ASKED && self.asking,
             "pulls": Self::pulls(n, i), "preview": Self::preview(n, i),
         })
     }
@@ -842,7 +935,7 @@ impl State {
         } else {
             vec![]
         };
-        decide::urgent(kind_of(&i.state), &labels)
+        urgent(kind_of(&i.state), &labels)
     }
 
     /// Each release's units as a plan's board has them: the pin and each
@@ -1185,7 +1278,7 @@ impl State {
             .get(&n)
             .into_iter()
             .flatten()
-            .fold(base, |b, p| decide::append_agreed(&b, p))
+            .fold(base, |b, p| append_agreed(&b, p))
     }
 
     fn base_body(&self, n: u64, i: &Item) -> String {
@@ -1202,7 +1295,7 @@ impl State {
     fn view(&self, n: u64) -> Option<Value> {
         let i = self.items.get(&n)?;
         let kind = kind_of(&i.state);
-        let frozen = decide::own_frozen(&obeya_kind(&i.state));
+        let frozen = decide::state::own_frozen(&obeya_kind(&i.state));
         let mut actions = Vec::new();
         let rule = |k: &str, text: &str, enabled: bool, why: Option<&str>| json!({"kind": k, "text": text, "enabled": enabled, "why": why});
         let closed = self.closed.get(&n);
@@ -1230,7 +1323,7 @@ impl State {
             let why = self.close_refused(n);
             actions.push(
                 json!({"kind": "close", "text": "Close", "enabled": why.is_none(), "why": why,
-                                "reasons": decide::CLOSE_REASONS}),
+                                "reasons": CloseReason::WORDS}),
             );
         }
         // A factory kept by labels alone lists no press and asks nothing
@@ -1346,7 +1439,7 @@ impl State {
         // The oracle's row: industry's disabled start is left out, so Reply
         // to the planner keeps its place beside the answers.
         if asks && let Some(list) = v["actions"].as_array_mut() {
-            list.push(rule("reply", decide::REPLY, true, None));
+            list.push(rule("reply", decide::presses::REPLY, true, None));
         }
         // While the question waits, the blueprint stage waits on the person,
         // as the prototype's strip has it, and the box says what it waits for.
@@ -1377,7 +1470,7 @@ impl State {
             }
         }
         if let Some((kind, choice, at)) = &a.pending {
-            let stale = crate::now_ms() - at >= decide::PENDING_STALE_MS;
+            let stale = crate::now_ms() - at >= decide::presses::PENDING_STALE_MS;
             v["pending"] = json!({"kind": kind, "choice": choice, "by": LOGIN, "at": at / 1000, "stale": stale});
         }
         // The turn a reply started began when the factory took it up.
@@ -1412,6 +1505,9 @@ pub struct World {
     /// The last answer given to the port: its status and its body's bytes,
     /// as industry would send them.
     last: Mutex<Option<(u16, Vec<u8>)>>,
+    /// Whether the person's chats cannot be searched in this world, as when
+    /// memory fails (`{"search": "unread"}`).
+    search_down: AtomicBool,
 }
 
 impl Default for World {
@@ -1427,19 +1523,25 @@ impl World {
             events: broadcast::channel(64).0,
             generation: AtomicU64::new(0),
             last: Mutex::new(None),
+            search_down: AtomicBool::new(false),
         }
+    }
+
+    /// Whether a search of the person's chats fails in this world.
+    pub fn set_search_down(&self, down: bool) {
+        self.search_down.store(down, Ordering::Relaxed);
     }
 
     fn lock(&self) -> MutexGuard<'_, State> {
         self.state.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    pub fn login(&self) -> &'static str {
+    pub(crate) fn login(&self) -> &'static str {
         LOGIN
     }
 
     /// Whether the debug output is on in this world (D17).
-    pub fn experimental(&self) -> bool {
+    pub(crate) fn experimental(&self) -> bool {
         self.lock().experimental
     }
 
@@ -1490,7 +1592,7 @@ impl World {
         ));
     }
 
-    pub fn choice_time(&self) -> Duration {
+    pub(crate) fn choice_time(&self) -> Duration {
         CHOICE
     }
 
@@ -1546,7 +1648,7 @@ impl World {
     }
 
     /// Sets a ticket's state, as the factory would, and says so.
-    pub fn set_state(&self, n: u64, state: &str) {
+    fn set_state(&self, n: u64, state: &str) {
         let changed = {
             let mut s = self.lock();
             let changed = match s.items.get_mut(&n) {
@@ -1574,7 +1676,7 @@ impl World {
     }
 
     /// The sample news, counted from the first live connection after a reset.
-    pub fn news_start(self: &Arc<Self>, _app: &Arc<App>) {
+    pub(crate) fn news_start(self: &Arc<Self>, _app: &Arc<App>) {
         let g = {
             let mut s = self.lock();
             if s.news {
@@ -1616,11 +1718,11 @@ impl World {
             }
             let choice = body["choice"].as_str();
             if let Some((k, c, at)) = &a.pending
-                && now - at < decide::PENDING_STALE_MS
+                && now - at < decide::presses::PENDING_STALE_MS
                 && k == kind
                 && (kind != "answer" || c.as_deref() == choice)
             {
-                return refuse(decide::SENT_ALREADY);
+                return refuse(decide::presses::SENT_ALREADY);
             }
             if kind == "answer" {
                 let c = choice.unwrap_or("");
@@ -1629,7 +1731,7 @@ impl World {
                 }
                 a.pending = Some(("answer".to_owned(), Some(c.to_owned()), now));
             } else {
-                let Some(text) = body["text"].as_str().and_then(decide::reply_of) else {
+                let Some(text) = body["text"].as_str().and_then(decide::blueprint::reply_of) else {
                     return Some(reply(
                         400,
                         json!({"error": "A reply is 1 to 4000 characters."}),
@@ -1677,7 +1779,7 @@ impl World {
     fn closing(&self, n: u64, state: &str, body: &Value) -> Said {
         let Some(reason) = body["reason"]
             .as_str()
-            .and_then(|r| decide::CLOSE_REASONS.into_iter().find(|k| *k == r))
+            .and_then(|r| CloseReason::WORDS.into_iter().find(|k| *k == r))
         else {
             return reply(400, json!({"error": "Choose how it is closed."}));
         };
@@ -1687,7 +1789,7 @@ impl World {
             if let Some(why) = s.close_refused(n) {
                 return reply(409, json!({"error": why}));
             }
-            if note.chars().count() > decide::CLOSE_NOTE_CHARS {
+            if note.chars().count() > decide::closing::CLOSE_NOTE_CHARS {
                 return reply(409, json!({"error": "A note is at most 2000 characters."}));
             }
             let of = if reason == "duplicate" {
@@ -1747,7 +1849,7 @@ impl World {
         reply(200, view)
     }
 
-    pub fn title(&self, n: u64) -> Option<String> {
+    fn title(&self, n: u64) -> Option<String> {
         self.lock().items.get(&n).map(|i| i.title.clone())
     }
 
@@ -2100,7 +2202,7 @@ impl World {
             // `queue::release::place` refuses it.
             let epic = s.items.get(&g).filter(|i| i.epic).map(|_| g);
             let from = s.slot_of(members[0]).map(|k| RELEASES[k].0);
-            if let Some(why) = decide::epic_refused(epic, from, RELEASES[to].0) {
+            if let Some(why) = decide::releases::epic_refused(epic, from, RELEASES[to].0) {
                 return reply(409, json!({"error": why}));
             }
             // Frozen work moves too (D5), as industry takes it.
@@ -2292,7 +2394,7 @@ impl World {
         let body = json!({"append": point});
         tokio::time::sleep(PRESS).await;
         let point = body["append"].as_str().unwrap_or("").trim();
-        if point.is_empty() || point.chars().count() > decide::POINT_CHARS {
+        if point.is_empty() || point.chars().count() > decide::text::POINT_CHARS {
             return reply(
                 400,
                 json!({"error": "A point is one or two sentences, at most 500 characters."}),
@@ -2739,7 +2841,7 @@ fn split_of(text: &str, problem: bool) -> Vec<String> {
             "Send it every Friday".into(),
         ];
     }
-    let short = decide::title_from(text);
+    let short = decide::naming::title_from(text);
     vec![
         format!("{short}, a first version"),
         "Help text and friendly empty states".into(),
@@ -2873,7 +2975,7 @@ fn first_draft(text: &str) -> Option<(&'static str, String, Vec<String>)> {
     let parts = if problem || parts.len() < 2 {
         Vec::new()
     } else {
-        parts.into_iter().take(decide::SUBS_MAX).collect()
+        parts.into_iter().take(decide::filing::SUBS_MAX).collect()
     };
     let kind = if problem { "problem" } else { "idea" };
     Some((kind, head.trim().trim_end_matches('.').to_owned(), parts))
@@ -2902,7 +3004,7 @@ impl FixtureModel {
         };
         let system = messages.first().map(Message::text).unwrap_or("");
         // A turn the sample plugin shapes (D14).
-        let shaped = system.contains(decide::FROM_THE_PLUGIN);
+        let shaped = system.contains(decide::skills::FROM_THE_PLUGIN);
         // A second round, after the tools ran: the same words again, or,
         // when the point for the text was refused, why; in a shaped turn,
         // also why a press was refused.
@@ -3062,11 +3164,11 @@ impl FixtureModel {
                 system.contains(&format!(
                     "{}{}",
                     turn::FROZEN_WHILE,
-                    decide::frozen_while(kind)
+                    decide::state::frozen_while(kind)
                 ))
             };
             if frozen_while("running") || frozen_while("planning") {
-                if decide::asks(u) {
+                if asks(u) {
                     return done(
                         String::new(),
                         vec![call(Tool::ReadProgress, json!({"number": n}))],
@@ -3089,11 +3191,11 @@ impl FixtureModel {
                     return done(
                         format!(
                             "The drafted blueprint for #{n} is the factory's newest comment on it. Press {} to make it the ticket's text.",
-                            decide::UPDATE_ISSUE
+                            decide::blueprint::UPDATE_ISSUE
                         ),
                         vec![call(
                             Tool::ProposePress,
-                            json!({"number": n, "kind": "answer", "choice": decide::UPDATE_ISSUE}),
+                            json!({"number": n, "kind": "answer", "choice": decide::blueprint::UPDATE_ISSUE}),
                         )],
                     );
                 }
@@ -3101,17 +3203,17 @@ impl FixtureModel {
                     return done(
                         format!(
                             "Press {} to end the blueprint's session. No new turn runs for it.",
-                            decide::END_SESSION
+                            decide::blueprint::END_SESSION
                         ),
                         vec![call(
                             Tool::ProposePress,
-                            json!({"number": n, "kind": "answer", "choice": decide::END_SESSION}),
+                            json!({"number": n, "kind": "answer", "choice": decide::blueprint::END_SESSION}),
                         )],
                     );
                 }
                 if u.split(|c: char| !c.is_alphanumeric())
                     .any(|w| w.eq_ignore_ascii_case("should"))
-                    && let Some(point) = decide::point_of(u)
+                    && let Some(point) = decide::text::point_of(u)
                 {
                     return done(
                         String::new(),
@@ -3149,7 +3251,7 @@ impl FixtureModel {
                 return done(
                     format!(
                         "This changes #{n}'s text as shown. Press {} to make the change; nothing is written before.",
-                        decide::CHANGE_TICKET
+                        decide::text::CHANGE_TICKET
                     ),
                     vec![call(
                         Tool::ProposeChange,
@@ -3164,7 +3266,7 @@ impl FixtureModel {
             && let Some(n) = about
             && u.split(|c: char| !c.is_alphanumeric())
                 .any(|w| w.eq_ignore_ascii_case("should"))
-            && let Some(point) = decide::point_of(u)
+            && let Some(point) = decide::text::point_of(u)
         {
             let point = if point.ends_with(['.', '?', '!']) {
                 point
@@ -3174,9 +3276,9 @@ impl FixtureModel {
             return done(
                 format!(
                     "That is not in #{n}'s text yet, so a refine would not see it. Press {} to add it under {}. {}",
-                    decide::ADD_TO_TICKET,
-                    decide::AGREED,
-                    decide::ENDS_GO_AHEAD
+                    decide::text::ADD_TO_TICKET,
+                    AGREED,
+                    decide::text::ENDS_GO_AHEAD
                 ),
                 vec![call(
                     Tool::ProposeText,
@@ -3186,7 +3288,7 @@ impl FixtureModel {
         }
         if ticket_chat
             && let Some(n) = about
-            && decide::asks(u)
+            && asks(u)
         {
             return done(text_answer(n, &brief_text(system)), vec![]);
         }
@@ -3270,7 +3372,7 @@ impl FixtureModel {
             }
             let mut args = json!({
                 "kind": if is_problem { "problem" } else { "idea" },
-                "title": decide::short_title(&said),
+                "title": short_title(&said),
                 "body": format!("What: {said}.\n\n{DRAFT_DONE}"),
                 "subs": subs,
             });
@@ -3295,7 +3397,7 @@ impl FixtureModel {
             }
             let args = json!({
                 "kind": kind,
-                "title": decide::short_title(&title),
+                "title": short_title(&title),
                 "body": format!("What: {}.\n\n{DRAFT_DONE}", u.trim_end_matches('.')),
                 "subs": subs_json(&parts),
             });
@@ -3333,7 +3435,7 @@ impl FixtureModel {
                     format!(
                         "- **#{p}** {}, {}",
                         w.title(*p).unwrap_or_default(),
-                        decide::state_words(&kind)
+                        decide::state::state_words(&kind)
                     )
                 })
                 .collect();
@@ -3367,7 +3469,7 @@ impl FixtureModel {
             ),
             _ => {
                 let kind = obeya_kind(&w.state_of(n).unwrap_or_default());
-                done(format!("**#{n}** {title} is {}.", decide::state_words(&kind)), vec![])
+                done(format!("**#{n}** {title} is {}.", decide::state::state_words(&kind)), vec![])
             }
         }
     }
@@ -3405,7 +3507,7 @@ pub fn seed(app: &Arc<App>, first: bool) -> Result<(), String> {
         app.stores.share_command(FACTORY, &c.name, LOGIN, None, 0)?;
     }
     app.stores.clear(LOGIN)?;
-    app.memory.clear(LOGIN)?;
+    app.memory.clear(LOGIN).map_err(|e| e.to_string())?;
     p.forget_uses()?;
     p.set_anchors(FACTORY, false, false)?;
     let now = crate::now_ms();
@@ -3418,17 +3520,19 @@ pub fn seed(app: &Arc<App>, first: bool) -> Result<(), String> {
         |cid: &str, at: i64, who: Speaker, text: &str, data: LineData| -> Result<(), String> {
             let (l, _) = p.append(cid, at, who.clone(), text, data)?;
             if who != Speaker::Status {
-                app.memory.add(
-                    LOGIN,
-                    &crate::memory::Doc {
-                        factory: FACTORY.to_owned(),
-                        cid: cid.to_owned(),
-                        seq: l.seq,
-                        at,
-                        who: who.as_str().to_owned(),
-                        text: text.to_owned(),
-                    },
-                )?;
+                app.memory
+                    .add(
+                        LOGIN,
+                        &crate::memory::Doc {
+                            factory: FACTORY.to_owned(),
+                            cid: cid.to_owned(),
+                            seq: l.seq,
+                            at,
+                            who: who.as_str().to_owned(),
+                            text: text.to_owned(),
+                        },
+                    )
+                    .map_err(|e| e.to_string())?;
             }
             Ok(())
         };
@@ -3698,6 +3802,45 @@ pub fn seed(app: &Arc<App>, first: bool) -> Result<(), String> {
 
 /// The other person of the fixture, their chat about #431, and their words
 /// in it.
-pub const OTHER: &str = "bobby";
+const OTHER: &str = "bobby";
 pub const OTHER_CHAT: &str = "bq7k4m9x2";
 pub const OTHER_SAID: &str = "Bobby's own question about the check that paused #431";
+
+/// The fixture's memory: the local one, whose search by words fails while
+/// the world says the person's chats cannot be searched, so the page's
+/// unreadable search can be seen.
+pub struct FixtureMemory {
+    pub inner: crate::memory::LocalMemory,
+    pub world: Arc<World>,
+}
+
+impl crate::memory::Memory for FixtureMemory {
+    fn add(&self, login: &str, doc: &crate::memory::Doc) -> Result<(), crate::memory::Fail> {
+        self.inner.add(login, doc)
+    }
+    fn search_words(
+        &self,
+        login: &str,
+        words: &str,
+        limit: usize,
+    ) -> Result<Vec<crate::memory::Hit>, crate::memory::Fail> {
+        if self.world.search_down.load(Ordering::Relaxed) {
+            return Err(crate::memory::Fail::Unreadable);
+        }
+        self.inner.search_words(login, words, limit)
+    }
+    fn search_meaning(
+        &self,
+        login: &str,
+        words: &str,
+        limit: usize,
+    ) -> Result<Vec<crate::memory::Hit>, crate::memory::Fail> {
+        self.inner.search_meaning(login, words, limit)
+    }
+    fn remove(&self, login: &str, factory: &str, cid: &str) -> Result<(), crate::memory::Fail> {
+        self.inner.remove(login, factory, cid)
+    }
+    fn clear(&self, login: &str) -> Result<(), crate::memory::Fail> {
+        self.inner.clear(login)
+    }
+}

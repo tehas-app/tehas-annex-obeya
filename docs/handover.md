@@ -242,8 +242,9 @@ Worktree `/mnt/bulk/work/wt/obeya-program`, tip `43fdc9a`. It holds
   stream hints and on a page's reads, tells a ticket that reached the
   ready stage in each chat about it, with the link when its preview
   serves, and a preview that comes up later once per address. The pure
-  rules are in `decide.rs` (`try_it`, `web_host`, `ready_said`,
-  `previews_up`, `told_since_ready`, `tell_try`). The link is industry's
+  rules are in `decide::tickets` (`try_it`, `web_host`) and
+  `decide::news` (`ready_said`, `previews_up`, `told_since_ready`,
+  `tell_try`). The link is industry's
   address only, `http` or `https` as reported; anything else is no link.
   Status lines are now plain words, as in the prototype. The fixture
   gives #424, #435 and #440 the prototype's previews.

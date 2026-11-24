@@ -3,9 +3,10 @@ use obeya::asks::{
     ApplyAsk, AsCame, Close, CloseReason, CommentAsk, MoveAsk, Place, PressKind, Slot,
 };
 use obeya::industry::{Down, Refusal, Why};
+use obeya::store::StoreFail;
 use serde_json::{Value, json};
 
-use crate::common::{Ask, KEY, Sent, World, calls, results};
+use crate::common::{Ask, KEY, Sent, StorePlay, World, calls, results};
 
 const F: &str = "/api/f/acme";
 
@@ -665,7 +666,8 @@ async fn a_frozen_ticket_is_not_held_and_its_comments_wait() {
     w.app.settled().await;
     let got = chat(&w, &c, &cid).await;
     w.model.push(calls("", &[("keep_for_later", json!({}))]));
-    w.model.says(&obeya::decide::kept_said(440, "running"));
+    w.model
+        .says(&obeya::decide::frozen::kept_said(440, "running"));
     let r = w
         .call(
             Method::POST,
@@ -973,16 +975,7 @@ async fn a_message_that_cannot_be_counted_is_not_sent() {
     let (w, c) = signed_in().await;
     let (cid, v) = new_chat(&w, &c).await;
     // The person's store takes everything but a use.
-    w.app
-        .stores
-        .person("alice")
-        .unwrap()
-        .with(|db| {
-            db.execute_batch(
-                "CREATE TRIGGER uses_full BEFORE INSERT ON uses BEGIN SELECT RAISE(FAIL, 'full'); END;",
-            )
-        })
-        .unwrap();
+    crate::store::refuse_uses(w.app.stores.as_ref(), "alice");
     w.model.says("It should not be asked.");
     let r = w
         .call(
@@ -1001,6 +994,128 @@ async fn a_message_that_cannot_be_counted_is_not_sent() {
     let got = chat(&w, &c, &cid).await;
     assert!(!got.to_string().contains("uncounted words"), "{got}");
     assert!(!got.to_string().contains("should not be asked"), "{got}");
+}
+
+#[tokio::test]
+async fn a_shared_command_that_cannot_be_read_is_not_called_missing() {
+    let (w, c) = signed_in().await;
+    let (cid, v) = new_chat(&w, &c).await;
+    crate::store::break_shared_commands(&w.dir.path().join("state"));
+    w.call(
+        Method::POST,
+        &format!("{F}/chats/{cid}/say"),
+        Some(json!({"text": "/weekly", "version": v})),
+        Some(&c),
+    )
+    .await;
+    w.app.settled().await;
+    let got = chat(&w, &c, &cid).await;
+    assert!(
+        got.to_string()
+            .contains("The shared commands cannot be read just now. Try again soon."),
+        "{got}"
+    );
+    assert!(!got.to_string().contains("There is no command"), "{got}");
+}
+
+/// A shared command list the store fails to read, by `fail`, is said so.
+async fn shared_commands_fail_as(fail: StoreFail) {
+    let (w, c) = signed_in().await;
+    let (cid, v) = new_chat(&w, &c).await;
+    w.store.play(StorePlay::Shared(fail));
+    w.call(
+        Method::POST,
+        &format!("{F}/chats/{cid}/say"),
+        Some(json!({"text": "/weekly", "version": v})),
+        Some(&c),
+    )
+    .await;
+    w.app.settled().await;
+    let got = chat(&w, &c, &cid).await;
+    assert!(
+        got.to_string()
+            .contains("The shared commands cannot be read just now. Try again soon."),
+        "{got}"
+    );
+    assert!(!got.to_string().contains("There is no command"), "{got}");
+}
+
+#[tokio::test]
+async fn a_busy_shared_store_is_said_so() {
+    shared_commands_fail_as(StoreFail::Busy).await;
+}
+
+#[tokio::test]
+async fn a_corrupt_shared_store_is_said_so() {
+    shared_commands_fail_as(StoreFail::Corrupt).await;
+}
+
+#[tokio::test]
+async fn an_unreadable_shared_store_is_said_so() {
+    shared_commands_fail_as(StoreFail::Unreadable).await;
+}
+
+#[tokio::test]
+async fn a_person_store_that_cannot_be_opened_is_never_an_empty_chat() {
+    let (w, c) = signed_in().await;
+    let (cid, _) = new_chat(&w, &c).await;
+    w.store.play(StorePlay::Person(StoreFail::Corrupt));
+    let r = w
+        .call(Method::GET, &format!("{F}/chats/{cid}"), None, Some(&c))
+        .await;
+    assert_eq!(r.status, 500, "{}", r.body);
+}
+
+#[tokio::test]
+async fn a_chat_that_cannot_be_read_is_never_a_chat_not_here() {
+    let (w, c) = signed_in().await;
+    let (cid, _) = new_chat(&w, &c).await;
+    w.app.settled().await;
+    crate::store::garble_chat(w.app.stores.as_ref(), "alice", &cid);
+    let r = w
+        .call(Method::GET, &format!("{F}/chats/{cid}"), None, Some(&c))
+        .await;
+    assert_eq!(r.status, 500, "{}", r.body);
+}
+
+#[tokio::test]
+async fn lines_that_cannot_be_read_are_never_an_empty_chat() {
+    let (w, c) = signed_in().await;
+    let (cid, v) = new_chat(&w, &c).await;
+    w.model.says("It is on track.");
+    w.call(
+        Method::POST,
+        &format!("{F}/chats/{cid}/say"),
+        Some(json!({"text": "Is dark mode on track", "version": v})),
+        Some(&c),
+    )
+    .await;
+    w.app.settled().await;
+    crate::store::garble_lines(w.app.stores.as_ref(), "alice", &cid);
+    let r = w
+        .call(Method::GET, &format!("{F}/chats/{cid}"), None, Some(&c))
+        .await;
+    assert_eq!(r.status, 500, "{}", r.body);
+}
+
+#[tokio::test]
+async fn a_ticket_chat_that_cannot_be_read_is_not_made_again() {
+    let (w, c) = signed_in().await;
+    let r = w
+        .call(Method::GET, &format!("{F}/t/431"), None, Some(&c))
+        .await;
+    assert_eq!(r.status, 200, "{}", r.text);
+    let cid = r.body["chat"]["cid"].as_str().unwrap().to_owned();
+    w.app.settled().await;
+    let stores = w.app.stores.as_ref();
+    let kept = crate::store::chats_kept(stores, "alice");
+    crate::store::garble_chat(stores, "alice", &cid);
+    let r = w
+        .call(Method::GET, &format!("{F}/t/431"), None, Some(&c))
+        .await;
+    assert_eq!(r.status, 500, "{}", r.body);
+    w.app.settled().await;
+    assert_eq!(crate::store::chats_kept(stores, "alice"), kept);
 }
 
 #[tokio::test]
@@ -2354,6 +2469,154 @@ async fn a_close_goes_to_industry_held_to_its_shape_and_says_industrys_sentence(
             .await;
         assert_eq!(r.status, 502, "{junk}");
     }
+}
+
+/// Every close the page asks that does not hold, refused here in the
+/// person's words and never sent: the checks run reason, note, then the
+/// ticket it duplicates, and the first that fails is said.
+#[tokio::test]
+async fn each_close_that_does_not_hold_is_refused_with_its_own_sentence() {
+    let (w, c) = signed_in().await;
+    let reason = "Choose how it is closed: done, not planned or a duplicate.";
+    let name = "Name the ticket it duplicates.";
+    for (bad, why) in [
+        (json!({"kind": "close"}), reason),
+        (json!({"kind": "close", "reason": "wontfix"}), reason),
+        (json!({"kind": "close", "reason": null, "note": 5}), reason),
+        (
+            json!({"kind": "close", "reason": "completed", "note": 5}),
+            "A note is text.",
+        ),
+        (
+            json!({"kind": "close", "reason": "duplicate", "note": ["x"], "of": 0}),
+            "A note is text.",
+        ),
+        (
+            json!({"kind": "close", "reason": "not_planned", "note": "x".repeat(2001)}),
+            "A note is at most 2000 characters.",
+        ),
+        (json!({"kind": "close", "reason": "duplicate"}), name),
+        (
+            json!({"kind": "close", "reason": "duplicate", "of": null}),
+            name,
+        ),
+        (
+            json!({"kind": "close", "reason": "duplicate", "of": 0}),
+            name,
+        ),
+        (
+            json!({"kind": "close", "reason": "duplicate", "of": 431.0}),
+            name,
+        ),
+        (
+            json!({"kind": "close", "reason": "duplicate", "of": 431.5}),
+            name,
+        ),
+        (
+            json!({"kind": "close", "reason": "duplicate", "of": -431}),
+            name,
+        ),
+        (
+            json!({"kind": "close", "reason": "duplicate", "of": "431"}),
+            name,
+        ),
+        (
+            json!({"kind": "close", "reason": "duplicate", "of": 457}),
+            "#457 cannot duplicate itself.",
+        ),
+        (
+            json!({"kind": "close", "reason": "completed", "of": 431}),
+            "Only a duplicate names another ticket.",
+        ),
+        (
+            json!({"kind": "close", "reason": "not_planned", "of": "431"}),
+            "Only a duplicate names another ticket.",
+        ),
+    ] {
+        let r = w
+            .call(
+                Method::POST,
+                &format!("{F}/t/457/act"),
+                Some(bad.clone()),
+                Some(&c),
+            )
+            .await;
+        assert_eq!(
+            (r.status, r.body["error"].as_str()),
+            (400, Some(why)),
+            "{bad}"
+        );
+    }
+    assert!(w.industry.calls(&Ask::Close(457)).is_empty());
+    assert!(w.industry.calls(&Ask::Press(457)).is_empty());
+}
+
+/// The console of a ticket's work as the page reads it, as bytes: nothing
+/// to show, and a piece checked and cleaned. A piece's size is never less
+/// than where the next piece starts, and when industry's size does not
+/// read, the size is where the next piece starts.
+#[tokio::test]
+async fn the_console_the_page_reads_is_written_key_by_key_in_order() {
+    let (w, c) = signed_in().await;
+    w.industry.set(Ask::Console(440), json!({"run": null}));
+    let r = w
+        .call(Method::GET, &format!("{F}/t/440/session"), None, Some(&c))
+        .await;
+    assert_eq!((r.status, r.text.as_str()), (200, r#"{"run":null}"#));
+    w.industry.set(
+        Ask::Console(440),
+        json!({"text": "ok\u{1b}[31m red\tx\n", "size": 15, "next": 20, "offset": 10,
+            "live": true, "run": "work-440-2"}),
+    );
+    let r = w
+        .call(
+            Method::GET,
+            &format!("{F}/t/440/session?offset=10"),
+            None,
+            Some(&c),
+        )
+        .await;
+    assert_eq!(
+        (r.status, r.text.as_str()),
+        (
+            200,
+            r#"{"run":"work-440-2","live":true,"offset":10,"next":20,"size":20,"text":"ok[31m red\tx\n"}"#
+        )
+    );
+    w.industry.set(
+        Ask::Console(440),
+        json!({"run": "work-440-2", "live": false, "offset": 20, "next": 32, "size": "32",
+            "text": "test result: ok"}),
+    );
+    let r = w
+        .call(
+            Method::GET,
+            &format!("{F}/t/440/session?offset=20"),
+            None,
+            Some(&c),
+        )
+        .await;
+    assert_eq!(
+        (r.status, r.text.as_str()),
+        (
+            200,
+            r#"{"run":"work-440-2","live":false,"offset":20,"next":32,"size":32,"text":"test result: ok"}"#
+        )
+    );
+    let sent: Vec<Sent> = w
+        .industry
+        .calls(&Ask::Console(440))
+        .into_iter()
+        .map(|s| s.sent)
+        .collect();
+    assert_eq!(
+        sent,
+        [
+            Sent::Offset(None),
+            Sent::Offset(Some(10)),
+            Sent::Offset(Some(20))
+        ]
+    );
 }
 
 #[tokio::test]

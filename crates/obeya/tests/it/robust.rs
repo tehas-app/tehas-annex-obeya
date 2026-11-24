@@ -10,10 +10,11 @@ use std::time::{Duration, Instant};
 use hyper::Method;
 use obeya::asks::{AsCame, MoveAsk, Place, ReleaseKind, Slot};
 use obeya::industry::{Down, Refusal, Why};
-use obeya::store::{Chat, Draft, LineData, PERSON_VERSION, SHARED_VERSION, Speaker, Stores};
+use obeya::store::{Chat, Draft, LineData, Speaker, SqliteStore, Store};
 use serde_json::{Value, json};
 
 use crate::common::{self, Ask, NOW, Sent, TestDir, URL, World, site};
+use crate::store::{break_lines, later_line, many_chats};
 
 const F: &str = "/api/f/acme";
 const NOT_FROM_PAGE: &str = "This press must come from the page itself.";
@@ -35,18 +36,6 @@ fn chat(cid: &str) -> Chat {
         at: 1,
         version: 1,
     }
-}
-
-fn user_version(path: &std::path::Path) -> i64 {
-    rusqlite::Connection::open(path)
-        .unwrap()
-        .query_row("PRAGMA user_version", [], |r| r.get(0))
-        .unwrap()
-}
-
-fn person_file(root: &std::path::Path, login: &str) -> std::path::PathBuf {
-    root.join("people")
-        .join(format!("{}.db", obeya::store::key_of(login)))
 }
 
 async fn new_chat(w: &World, c: &str) -> (String, Value) {
@@ -74,155 +63,12 @@ async fn lines(w: &World, c: &str, cid: &str) -> Vec<Value> {
         .clone()
 }
 
-// ------------------------------------------------------------ the store
-
-#[test]
-fn a_new_store_is_at_this_obeyas_schema() {
-    let dir = TestDir::new();
-    let s = Stores::open(dir.path()).unwrap();
-    s.person("alice").unwrap();
-    drop(s);
-    assert_eq!(user_version(&dir.path().join("obeya.db")), SHARED_VERSION);
-    assert_eq!(
-        user_version(&person_file(dir.path(), "alice")),
-        PERSON_VERSION
-    );
-}
-
-#[test]
-fn an_older_store_moves_forward_on_start() {
-    let dir = TestDir::new();
-    std::fs::create_dir_all(dir.path().join("people")).unwrap();
-    // A person's file as it was before the version was kept: version 0,
-    // and no `kept` column.
-    let path = person_file(dir.path(), "alice");
-    let old = rusqlite::Connection::open(&path).unwrap();
-    old.execute_batch(
-        "CREATE TABLE chats (cid TEXT PRIMARY KEY, factory TEXT NOT NULL, helper TEXT NOT NULL,
-           title TEXT, kind TEXT NOT NULL, ticket INTEGER, draft TEXT, filed INTEGER, pinned_at INTEGER,
-           unread TEXT, waiting INTEGER NOT NULL DEFAULT 0, at INTEGER NOT NULL, version INTEGER NOT NULL DEFAULT 1);
-         INSERT INTO chats (cid, factory, helper, kind, at) VALUES ('k7m2q9x4a', 'acme', 'Puolukka', 'wizard', 5);",
-    )
-    .unwrap();
-    drop(old);
-    let s = Stores::open(dir.path()).unwrap();
-    // Moved forward on start, before anyone asked for the person.
-    assert_eq!(user_version(&path), PERSON_VERSION);
-    let p = s.person("alice").unwrap();
-    let c = p.chat("acme", "k7m2q9x4a").unwrap().unwrap();
-    assert!(!c.kept);
-    p.set_kept("k7m2q9x4a", true).unwrap();
-}
-
-#[test]
-fn a_failed_migration_leaves_the_file_as_it_was() {
-    let dir = TestDir::new();
-    std::fs::create_dir_all(dir.path().join("people")).unwrap();
-    let path = person_file(dir.path(), "alice");
-    let old = rusqlite::Connection::open(&path).unwrap();
-    // A table where the schema wants an index of the same name: the step
-    // fails part way.
-    old.execute_batch("CREATE TABLE uses_at (x INTEGER);")
-        .unwrap();
-    drop(old);
-    let e = Stores::open(dir.path()).err().unwrap();
-    assert!(!e.newer);
-    let db = rusqlite::Connection::open(&path).unwrap();
-    let tables: i64 = db
-        .query_row(
-            "SELECT COUNT(*) FROM sqlite_master WHERE name IN ('chats', 'lines', 'memory')",
-            [],
-            |r| r.get(0),
-        )
-        .unwrap();
-    assert_eq!(tables, 0, "nothing of the step stays");
-    assert_eq!(user_version(&path), 0);
-}
-
-#[test]
-fn a_store_a_newer_obeya_wrote_is_refused() {
-    for which in ["shared", "person"] {
-        let dir = TestDir::new();
-        let s = Stores::open(dir.path()).unwrap();
-        s.person("alice").unwrap();
-        drop(s);
-        let path = if which == "shared" {
-            dir.path().join("obeya.db")
-        } else {
-            person_file(dir.path(), "alice")
-        };
-        rusqlite::Connection::open(&path)
-            .unwrap()
-            .pragma_update(None, "user_version", 99)
-            .unwrap();
-        let e = Stores::open(dir.path()).err().unwrap();
-        assert!(e.newer, "{which}: {e}");
-        assert!(e.why.contains("newer"), "{e}");
-        assert!(!e.why.contains("alice"), "no login in the message: {e}");
-        // Left as it was.
-        assert_eq!(user_version(&path), 99);
-    }
-}
-
-#[test]
-fn a_store_a_newer_obeya_wrote_stops_the_program_with_78() {
-    let dir = TestDir::new();
-    let state = dir.path().join("state");
-    drop(Stores::open(&state).unwrap());
-    rusqlite::Connection::open(state.join("obeya.db"))
-        .unwrap()
-        .pragma_update(None, "user_version", 99)
-        .unwrap();
-    let mut child = std::process::Command::new(env!("CARGO_BIN_EXE_tehas-obeya"))
-        .args([
-            "serve",
-            "--fixture",
-            "--state",
-            state.to_str().unwrap(),
-            "--listen",
-            "127.0.0.1:0",
-        ])
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::piped())
-        .spawn()
-        .unwrap();
-    let started = Instant::now();
-    let status = loop {
-        if let Some(s) = child.try_wait().unwrap() {
-            break s;
-        }
-        if started.elapsed() > Duration::from_secs(20) {
-            let _ = child.kill();
-            panic!("it served a store a newer Obeya wrote");
-        }
-        std::thread::sleep(Duration::from_millis(20));
-    };
-    assert_eq!(status.code(), Some(78));
-    let mut err = String::new();
-    std::io::Read::read_to_string(&mut child.stderr.take().unwrap(), &mut err).unwrap();
-    assert!(err.contains("newer"), "{err}");
-}
-
 // ---------------------------------------------------------------- turns
-
-/// Lines whose text is `boom` cannot be kept in `login`'s file.
-fn break_lines(stores: &Stores, login: &str) {
-    stores
-        .person(login)
-        .unwrap()
-        .with(|db| {
-            db.execute_batch(
-                "CREATE TEMP TRIGGER boom BEFORE INSERT ON lines WHEN NEW.text = 'boom'
-                 BEGIN SELECT RAISE(ABORT, 'boom'); END;",
-            )
-        })
-        .unwrap();
-}
 
 #[test]
 fn a_turns_lines_and_draft_are_kept_all_or_none() {
     let dir = TestDir::new();
-    let s = Stores::open(dir.path()).unwrap();
+    let s = SqliteStore::open(dir.path()).unwrap();
     let p = s.person("alice").unwrap();
     p.add_chat(&chat("k7m2q9x4a")).unwrap();
     p.append(
@@ -289,7 +135,7 @@ async fn half_a_turn_is_never_stored() {
     let w = World::new();
     let c = w.sign_in("alice").await;
     let (cid, v) = new_chat(&w, &c).await;
-    break_lines(&w.app.stores, "alice");
+    break_lines(w.app.stores.as_ref(), "alice");
     // The helper drafts a ticket and answers with a line that cannot be
     // kept: neither the answer nor the draft is stored.
     w.model.push(crate::common::calls(
@@ -346,7 +192,7 @@ async fn a_turn_in_flight_is_marked_failed_on_start() {
     assert_eq!(p.turns_under_way().unwrap(), vec![cid.clone()]);
 
     // Obeya restarts while the turn waits: the same files, opened again.
-    let again = Stores::open(&w.dir.path().join("state")).unwrap();
+    let again = SqliteStore::open(&w.dir.path().join("state")).unwrap();
     assert_eq!(obeya::turn::recover(&again, NOW + 5).unwrap(), 1);
     let p2 = again.person("alice").unwrap();
     assert!(p2.turns_under_way().unwrap().is_empty());
@@ -388,7 +234,7 @@ async fn a_finished_turn_leaves_nothing_under_way() {
     w.app.settled().await;
     let p = w.app.stores.person("alice").unwrap();
     assert!(p.turns_under_way().unwrap().is_empty());
-    assert_eq!(obeya::turn::recover(&w.app.stores, NOW).unwrap(), 0);
+    assert_eq!(obeya::turn::recover(w.app.stores.as_ref(), NOW).unwrap(), 0);
 }
 
 #[tokio::test]
@@ -421,17 +267,12 @@ async fn a_line_of_an_unknown_kind_reaches_the_page_and_the_next_turn() {
     let w = World::new();
     let c = w.sign_in("alice").await;
     let (cid, v) = new_chat(&w, &c).await;
-    w.app
-        .stores
-        .person("alice")
-        .unwrap()
-        .with(|db| {
-            db.execute(
-                "INSERT INTO lines (cid, seq, at, who, text, data) VALUES (?1, 1, 5, 'card', 'Two builds this week.', ?2)",
-                [cid.as_str(), r#"{"blocks":[{"type":"chart","series":[1,2]}]}"#],
-            )
-        })
-        .unwrap();
+    later_line(
+        w.app.stores.as_ref(),
+        "alice",
+        &cid,
+        r#"{"blocks":[{"type":"chart","series":[1,2]}]}"#,
+    );
     let l = lines(&w, &c, &cid).await;
     assert_eq!(
         l,
@@ -851,35 +692,8 @@ fn logs_carry_no_message_text_login_or_session() {
 async fn search_answers_quickly_for_two_thousand_chats() {
     let w = World::new();
     let c = w.sign_in("alice").await;
-    let p = w.app.stores.person("alice").unwrap();
     // 2000 chats of six lines each, written in one go.
-    p.with(|db| {
-        let tx = db.transaction()?;
-        for i in 0..2000_i64 {
-            let cid = format!("c{i:08}");
-            tx.execute(
-                "INSERT INTO chats (cid, factory, helper, title, kind, at) VALUES (?1, 'acme', 'Puolukka', ?2, 'wizard', ?3)",
-                rusqlite::params![cid, format!("Chat {i} about the footer"), i],
-            )?;
-            for seq in 1..=6_i64 {
-                let (who, text) = if seq % 2 == 1 {
-                    ("person", format!("How do the rate limits work for release {i}, and the footer on phones? Item {seq}."))
-                } else {
-                    ("helper", format!("The limits count messages per person; ticket {} waits for a plan. Step {seq}.", 400 + i % 60))
-                };
-                tx.execute(
-                    "INSERT INTO lines (cid, seq, at, who, text) VALUES (?1, ?2, ?3, ?4, ?5)",
-                    rusqlite::params![cid, seq, i, who, text],
-                )?;
-                tx.execute(
-                    "INSERT INTO memory (text, factory, cid, seq, at, who) VALUES (?1, 'acme', ?2, ?3, ?4, ?5)",
-                    rusqlite::params![text, cid, seq, i, who],
-                )?;
-            }
-        }
-        tx.commit()
-    })
-    .unwrap();
+    many_chats(w.app.stores.as_ref(), "alice", 2000);
     let ask = |q: &'static str| {
         let w = &w;
         let c = c.clone();

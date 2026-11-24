@@ -738,8 +738,8 @@ whose sub-tickets joined an epic is about the epic.
     taking longer than tickets usually do. Never a time of day, a date or
     "about". What has run is counted from the start of the step or the
     turn, which industry sends, so the estimate errs long. This amends the
-    voice's "no timings" for this one sentence (`decide::estimate`,
-    `decide::estimate_said`).
+    voice's "no timings" for this one sentence (`decide::frozen::estimate`,
+    `decide::frozen::estimate_said`).
   - **Change the ticket.** In a ticket's chat the helper answers what the
     ticket does from its text, quoting it, and says what the text does not
     say. When the person wants what the ticket does changed, removed or
@@ -870,7 +870,7 @@ found, the dialog says the ticket is not open here.
     all ("File 5 tickets"). Nothing is filed until the person presses it;
     a change asked in the chat rewrites the whole draft.
   - The draft tool takes the sub-tickets in the same call. Obeya's server
-    holds a draft to its shape, a pure rule (`decide::draft_shape`): a
+    holds a draft to its shape, a pure rule (`decide::filing::draft_shape`): a
     problem is never split, one part alone is the ticket itself, at most
     ten parts, and each part names its What and its Done when; a draft
     that does not hold is refused with why, so the helper writes it again.
@@ -1043,7 +1043,7 @@ found, the dialog says the ticket is not open here.
     only while its view says so and no reopening follows its last
     closing; a closing is never kept on a guess.
   - Obeya's server holds the request to industry's shape before it goes
-    out (`decide::close_request`): a known reason, `of` only and always
+    out (`decide::closing::close_request`): a known reason, `of` only and always
     for a duplicate and never the ticket itself, a note of at most 2000
     characters, nothing else. Industry refuses the same ("Only a duplicate
     names another ticket.", "A note is at most 2000 characters.") and
@@ -1672,6 +1672,26 @@ found, the dialog says the ticket is not open here.
   question stays open to the person" shows it. The owner's decision,
   relayed by the trio, 2026-11-23; the prototype and the built Obeya show
   it the same.
+
+- D35. A chat named in a message and a command's name each take one form,
+  the server's. A mention (`decide::refs::chat_refs`) and the page's link
+  read only a chat id's own form, `is_chat_id`'s: nine of
+  `CHAT_ID_CHARS` (no i, l, o, 0 or 1) with a letter, so text that cannot
+  be a chat id, such as `#hello1234`, is neither a mention nor a link, and
+  the helper says nothing of it. A command's name takes at most 32
+  characters when it is saved, as in `decide::commands`: the Commands
+  form's field takes no more, and the page's checks save no longer name.
+  A command in a message is read at any length on the page, as
+  `command_of` reads it, so the page chips what the server answers as a
+  command. A closing's "Duplicate of" still reads a leading
+  zero: a field read kindly and a ticket number in an address are two
+  inputs with their own rules. The page's copies are held by
+  `test/words.test.mjs`, the mention and the link by one list of samples,
+  `tests/chat-ref-samples.json`, which the Rust and node tests both read.
+  The prototype's other person's chat takes the fixture's id,
+  `bq7k4m9x2`. The PM's ruling on the three drifts O8.14 recorded,
+  2026-11-24; the prototype and the built Obeya show it the same, in the
+  scenario "mentions, commands and privacy".
 
 ## Open, for the owner
 

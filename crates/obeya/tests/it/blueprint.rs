@@ -35,10 +35,10 @@ fn asking(pending: Value) -> Value {
         "Waiting on an answer",
         json!([{"kind": "reply", "text": "Reply to the planner", "enabled": true, "why": null}]),
     );
-    v["question"] = json!({"answers": [{"label": decide::UPDATE_ISSUE, "choice": "update"},
-                                       {"label": decide::END_SESSION, "choice": "end"}], "why": null});
+    v["question"] = json!({"answers": [{"label": decide::blueprint::UPDATE_ISSUE, "choice": "update"},
+                                       {"label": decide::blueprint::END_SESSION, "choice": "end"}], "why": null});
     v["logbook"] = json!([{"who": "tehas", "kind": "question", "text": format!(
-        "Blueprint, turn 1.\n\n1. Count per account.\n\n- {}\n- {}", decide::UPDATE_ISSUE, decide::END_SESSION)}]);
+        "Blueprint, turn 1.\n\n1. Count per account.\n\n- {}\n- {}", decide::blueprint::UPDATE_ISSUE, decide::blueprint::END_SESSION)}]);
     v["pending"] = pending;
     v
 }
@@ -157,49 +157,54 @@ fn industrys_answers_to_the_new_presses_read_with_their_pending_press() {
         q.offered().map(|(l, c)| (l, c.word())).collect::<Vec<_>>(),
         [
             ("Adopt all", "option:1".to_owned()),
-            (decide::UPDATE_ISSUE, "update".to_owned()),
-            (decide::END_SESSION, "end".to_owned())
+            (decide::blueprint::UPDATE_ISSUE, "update".to_owned()),
+            (decide::blueprint::END_SESSION, "end".to_owned())
         ]
     );
     let w = v.waiting().unwrap();
     assert_eq!(w.label, Some("Adopt all"));
-    assert!(decide::waits_already(Some(&w), "answer", Some("Adopt all")));
-    assert!(!decide::waits_already(
+    assert!(decide::presses::waits_already(
         Some(&w),
         "answer",
-        Some(decide::UPDATE_ISSUE)
+        Some("Adopt all")
+    ));
+    assert!(!decide::presses::waits_already(
+        Some(&w),
+        "answer",
+        Some(decide::blueprint::UPDATE_ISSUE)
     ));
     // A word the question no longer offers has no label: never guessed.
     let mut gone = a["body"].clone();
-    gone["question"]["answers"] = json!([{"label": decide::END_SESSION, "choice": "end"}]);
+    gone["question"]["answers"] =
+        json!([{"label": decide::blueprint::END_SESSION, "choice": "end"}]);
     let v2: answers::View = answers::read(&gone).unwrap();
     assert_eq!(v2.waiting().unwrap().label, None);
     // A label without a word Obeya can send is not offered.
-    gone["question"]["answers"] = json!([{"label": "Adopt all", "choice": "adopt"}, {"label": decide::END_SESSION, "choice": "end"}]);
+    gone["question"]["answers"] = json!([{"label": "Adopt all", "choice": "adopt"}, {"label": decide::blueprint::END_SESSION, "choice": "end"}]);
     let q: answers::Question = answers::read(&gone["question"]).unwrap();
     assert_eq!(q.choice_of("Adopt all"), None);
     assert_eq!(q.label_of("adopt"), None);
     assert_eq!(
-        q.choice_of(decide::END_SESSION)
+        q.choice_of(decide::blueprint::END_SESSION)
             .map(|c| c.word())
             .as_deref(),
         Some("end")
     );
     // A question without its answers, or an answer without its word, does
     // not read.
-    gone["question"] = json!({"choices": [decide::END_SESSION], "why": null});
+    gone["question"] = json!({"choices": [decide::blueprint::END_SESSION], "why": null});
     assert!(answers::read::<answers::View>(&gone).is_none());
-    gone["question"] = json!({"answers": [{"label": decide::END_SESSION}], "why": null});
+    gone["question"] = json!({"answers": [{"label": decide::blueprint::END_SESSION}], "why": null});
     assert!(answers::read::<answers::View>(&gone).is_none());
     let r = sample(ACT_REPLY);
     let v: answers::View = answers::read(&r["body"]).expect("a reply's view");
     let p = v.pending.expect("the reply waits");
     assert_eq!((p.kind.as_str(), p.choice), ("reply", None));
     assert!(v.actions.iter().any(|a| a.kind == "reply" && a.enabled));
-    assert_eq!(r["body"]["actions"][5]["text"], decide::REPLY);
+    assert_eq!(r["body"]["actions"][5]["text"], decide::presses::REPLY);
     let x = sample(ACT_PENDING_REFUSED);
     assert_eq!(x["status"], 409);
-    assert_eq!(x["body"]["error"], decide::SENT_ALREADY);
+    assert_eq!(x["body"]["error"], decide::presses::SENT_ALREADY);
     // A view without its pending does not read; a pending that does not
     // read is none, and the view still reads.
     let mut old = a["body"].clone();
@@ -211,217 +216,6 @@ fn industrys_answers_to_the_new_presses_read_with_their_pending_press() {
             .unwrap()
             .pending
             .is_none()
-    );
-}
-
-#[test]
-fn the_rules_of_a_press_that_waits_and_of_a_reply() {
-    let p = |kind: &'static str, label: Option<&'static str>, stale: bool| decide::Waiting {
-        kind,
-        label,
-        stale,
-    };
-    let end = p("answer", Some(decide::END_SESSION), false);
-    assert!(decide::waits_already(
-        Some(&end),
-        "answer",
-        Some(decide::END_SESSION)
-    ));
-    assert!(!decide::waits_already(
-        Some(&end),
-        "answer",
-        Some(decide::UPDATE_ISSUE)
-    ));
-    assert!(!decide::waits_already(Some(&end), "reply", None));
-    // An answer whose word the question no longer offers is no label's.
-    assert!(!decide::waits_already(
-        Some(&p("answer", None, false)),
-        "answer",
-        None
-    ));
-    assert!(!decide::waits_already(
-        None,
-        "answer",
-        Some(decide::END_SESSION)
-    ));
-    // A stale press may be made again; a second reply is the same press.
-    let stale = p("answer", Some(decide::END_SESSION), true);
-    assert!(!decide::waits_already(
-        Some(&stale),
-        "answer",
-        Some(decide::END_SESSION)
-    ));
-    assert!(decide::waits_already(
-        Some(&p("reply", None, false)),
-        "reply",
-        None
-    ));
-    assert_eq!(
-        decide::pending_said("answer", Some(decide::END_SESSION)),
-        "The answer \u{201c}End this planning session\u{201d} is sent. The factory acts on it at its next look."
-    );
-    assert_eq!(
-        decide::pending_said("answer", None),
-        "Your answer is sent. The factory acts on it at its next look."
-    );
-    assert_eq!(
-        decide::pending_said("reply", None),
-        "Your reply to the planner is sent. The factory acts on it at its next look."
-    );
-    assert_eq!(
-        decide::stale_said("reply", None),
-        "The factory has not acted on your reply to the planner yet. It can be sent again."
-    );
-    assert_eq!(
-        decide::reply_of("  Per account.  ").as_deref(),
-        Some("Per account.")
-    );
-    assert_eq!(decide::reply_of(" \n "), None);
-    assert!(decide::reply_of(&"a".repeat(4000)).is_some());
-    assert_eq!(decide::reply_of(&"a".repeat(4001)), None);
-    assert!(decide::own_words(
-        "A look  and\nconfirm by eye, please.",
-        &["Hm. A look and confirm by eye, please."]
-    ));
-    assert!(decide::own_words(
-        "Hm. A look and confirm by eye, please.",
-        &["Hm.  A look and\nconfirm by eye, please."]
-    ));
-    // A part of a sentence is not their words: it may say the opposite.
-    assert!(!decide::own_words(
-        "drop the cache layer",
-        &["Do not drop the cache layer"]
-    ));
-    assert!(!decide::own_words(
-        "A look and confirm by eye",
-        &["Hm. A look and confirm by eye, please."]
-    ));
-    assert!(!decide::own_words(
-        "A look and confirm",
-        &["Count it by eye"]
-    ));
-    assert!(!decide::own_words(" ", &["anything"]));
-    assert_eq!(
-        decide::press_label("reply", Some("By eye")),
-        "Reply to the planner: By eye"
-    );
-    assert_eq!(decide::press_label("reply", None), "Reply to the planner");
-    assert_eq!(decide::press_words("reply"), "reply to the planner");
-    assert!(decide::PRESS_KINDS.contains(&"reply"));
-}
-
-#[test]
-fn a_session_is_open_while_the_blueprint_is_drawn_or_its_question_waits() {
-    assert!(decide::blueprint_open("planning"));
-    assert!(decide::blueprint_open("question"));
-    for k in [
-        "queued",
-        "not_ready",
-        "running",
-        "in_review",
-        "needs_person",
-        "done",
-    ] {
-        assert!(!decide::blueprint_open(k), "{k}");
-    }
-    assert_eq!(
-        decide::session_text(443),
-        "#443's blueprint session is open, and the planner does not read the ticket's text again until it ends, so a change to the text reaches only a later refine or build. Reply to the planner sends it your words instead."
-    );
-}
-
-#[test]
-fn the_turn_the_persons_own_press_started_is_theirs() {
-    let now = 1_793_781_600_000_i64;
-    let s = Some(now / 1000 + 60);
-    assert!(decide::own_turn(
-        "planning",
-        Some(("reply", None, now)),
-        s,
-        &[]
-    ));
-    assert!(decide::own_turn(
-        "planning",
-        Some(("answer", Some(decide::UPDATE_ISSUE), now)),
-        s,
-        &[]
-    ));
-    // When the turn began is not known, it is not said to be theirs.
-    assert!(!decide::own_turn(
-        "planning",
-        Some(("reply", None, now)),
-        None,
-        &[]
-    ));
-    // The end of the session runs no turn, and a turn is only while planning.
-    assert!(!decide::own_turn(
-        "planning",
-        Some(("answer", Some(decide::END_SESSION), now)),
-        s,
-        &[]
-    ));
-    assert!(!decide::own_turn(
-        "question",
-        Some(("reply", None, now)),
-        s,
-        &[]
-    ));
-    assert!(!decide::own_turn(
-        "planning",
-        Some(("retry", None, now)),
-        s,
-        &[]
-    ));
-    assert!(!decide::own_turn("planning", None, s, &[]));
-    // A turn that began before the press, or long after it, is not its.
-    assert!(!decide::own_turn(
-        "planning",
-        Some(("reply", None, now)),
-        Some(now / 1000 - 300),
-        &[]
-    ));
-    assert!(!decide::own_turn(
-        "planning",
-        Some(("reply", None, now)),
-        Some(now / 1000 + 3600),
-        &[]
-    ));
-    // Someone else pressed after the person and before the turn: it is
-    // theirs to start, not the person's. A press before the person's, or
-    // after the turn began, does not count.
-    assert!(!decide::own_turn(
-        "planning",
-        Some(("reply", None, now)),
-        s,
-        &[now / 1000 + 30]
-    ));
-    assert!(decide::own_turn(
-        "planning",
-        Some(("reply", None, now)),
-        s,
-        &[now / 1000 - 600, now / 1000 + 600]
-    ));
-    let view = serde_json::json!({"chat": [
-        {"kind": "press", "who": "bea", "at": 5},
-        {"kind": "press", "who": "alice", "at": 6},
-        {"kind": "say", "who": "carol", "at": 7}
-    ]});
-    assert_eq!(decide::others_pressed(&view, "alice"), [5]);
-    assert!(decide::others_pressed(&serde_json::json!({}), "alice").is_empty());
-}
-
-#[test]
-fn frozen_is_read_from_the_view_before_an_older_list() {
-    // The person took the label off: the view says the question waits,
-    // while a list read before still says planning.
-    assert!(!decide::frozen_now("question", Some((true, "planning"))));
-    assert!(decide::frozen_now("planning", Some((false, "question"))));
-    // Frozen through its epic: the list says so, and the view cannot.
-    assert!(decide::frozen_now("queued", Some((true, "queued"))));
-    assert!(!decide::frozen_now("queued", None));
-    assert_eq!(
-        decide::own_names("Press Ask for a plan, or ask for a plan later."),
-        "Press Ask for a blueprint, or ask for a blueprint later."
     );
 }
 
@@ -509,11 +303,11 @@ async fn a_press_that_waits_for_the_factory_is_not_offered_again_until_it_is_sta
         &[
             (
                 "propose_press",
-                json!({"number": 457, "kind": "answer", "choice": decide::END_SESSION}),
+                json!({"number": 457, "kind": "answer", "choice": decide::blueprint::END_SESSION}),
             ),
             (
                 "propose_press",
-                json!({"number": 457, "kind": "answer", "choice": decide::UPDATE_ISSUE}),
+                json!({"number": 457, "kind": "answer", "choice": decide::blueprint::UPDATE_ISSUE}),
             ),
         ],
     ));
@@ -524,18 +318,18 @@ async fn a_press_that_waits_for_the_factory_is_not_offered_again_until_it_is_sta
         r[0]["error"]
             .as_str()
             .unwrap()
-            .starts_with(decide::SENT_ALREADY),
+            .starts_with(decide::presses::SENT_ALREADY),
         "{}",
         r[0]
     );
     assert_eq!(
         r[0]["say"],
-        decide::pending_said("answer", Some(decide::END_SESSION))
+        decide::presses::pending_said("answer", Some(decide::blueprint::END_SESSION))
     );
     assert_eq!(r[1]["proposed"], true);
     assert_eq!(
         labels(&last_helper(&got)),
-        [decide::UPDATE_ISSUE, "Not now"]
+        [decide::blueprint::UPDATE_ISSUE, "Not now"]
     );
     // The briefing says it waits, and that it is never offered again.
     let system = system_of_last(&w);
@@ -550,13 +344,16 @@ async fn a_press_that_waits_for_the_factory_is_not_offered_again_until_it_is_sta
         "",
         &[(
             "propose_press",
-            json!({"number": 457, "kind": "answer", "choice": decide::END_SESSION}),
+            json!({"number": 457, "kind": "answer", "choice": decide::blueprint::END_SESSION}),
         )],
     ));
     w.model.says("");
     say(&w, &c, "End the planning session").await;
     assert_eq!(results(&w)[0]["proposed"], true);
-    assert!(system_of_last(&w).contains(&decide::stale_said("answer", Some(decide::END_SESSION))));
+    assert!(system_of_last(&w).contains(&decide::presses::stale_said(
+        "answer",
+        Some(decide::blueprint::END_SESSION)
+    )));
 }
 
 #[tokio::test]
@@ -579,12 +376,12 @@ async fn while_the_session_is_open_the_text_is_not_changed_from_the_chat() {
     let (_, got) = say(&w, &c, "It should count per account").await;
     let r = results(&w);
     for x in &r {
-        assert_eq!(x["error"], decide::session_text(457), "{x}");
+        assert_eq!(x["error"], decide::text::session_text(457), "{x}");
     }
     assert!(
         labels(&last_helper(&got))
             .iter()
-            .all(|l| l != decide::ADD_TO_TICKET && l != decide::CHANGE_TICKET)
+            .all(|l| l != decide::text::ADD_TO_TICKET && l != decide::text::CHANGE_TICKET)
     );
     assert!(w.industry.calls(&Ask::AddPoint(457)).is_empty());
     let system = system_of_last(&w);
@@ -612,7 +409,7 @@ async fn a_point_offered_before_the_session_opened_is_not_written_during_it() {
     w.model.says("Press Add to the ticket.");
     let (cid, got) = say(&w, &c, "It should count per account").await;
     let line = last_helper(&got);
-    assert_eq!(labels(&line)[0], decide::ADD_TO_TICKET);
+    assert_eq!(labels(&line)[0], decide::text::ADD_TO_TICKET);
     // Then the blueprint's question opened the session.
     w.industry.set(Ask::Tickets, listed("question"));
     w.clock
@@ -692,7 +489,7 @@ async fn a_reply_press_sends_trimmed_words_and_says_once_that_it_waits() {
     // The same press again while it waits: industry's words, as a conflict.
     w.industry.fail(
         Ask::Press(457),
-        Refusal::new(Why::Conflict, Some(decide::SENT_ALREADY)),
+        Refusal::new(Why::Conflict, Some(decide::presses::SENT_ALREADY)),
     );
     let r = w
         .call(
@@ -703,7 +500,7 @@ async fn a_reply_press_sends_trimmed_words_and_says_once_that_it_waits() {
         )
         .await;
     assert_eq!(r.status, 409);
-    assert_eq!(r.body["error"], decide::SENT_ALREADY);
+    assert_eq!(r.body["error"], decide::presses::SENT_ALREADY);
 }
 
 #[tokio::test]
@@ -744,7 +541,7 @@ async fn the_turn_the_persons_reply_started_is_said_to_be_theirs() {
         system.contains("\"started_by\":\"the person's own press\""),
         "{system}"
     );
-    assert!(system.contains(decide::OWN_TURN));
+    assert!(system.contains(decide::blueprint::OWN_TURN));
     assert!(system.contains("Never say that the factory's maintainer"));
 }
 

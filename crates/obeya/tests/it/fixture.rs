@@ -10,7 +10,7 @@ use obeya::asks::{self as k, Press};
 use obeya::fixture::{self, FixtureIndustry, FixtureModel, World as Sample};
 use obeya::industry::{Down, Fail, Industry, On, Refusal, Why};
 use obeya::memory::LocalMemory;
-use obeya::store::Stores;
+use obeya::store::{SqliteStore, Store};
 use obeya::web::App;
 use serde_json::{Value, json};
 
@@ -30,7 +30,7 @@ impl Fx {
     /// The fixture world with `industry` in place of its own.
     fn with(industry: Arc<dyn Industry>, world: Arc<Sample>) -> Fx {
         let dir = TestDir::new();
-        let stores = Arc::new(Stores::open(dir.path()).unwrap());
+        let stores: Arc<dyn Store> = Arc::new(SqliteStore::open(dir.path()).unwrap());
         let mut s = site();
         s.factories = [(fixture::FACTORY.to_owned(), None)].into_iter().collect();
         let app = Arc::new(
@@ -478,7 +478,7 @@ async fn a_chat_about_another_persons_id_and_a_ticket() {
     fx.call(
         Method::POST,
         &format!("{F}/chats/{cid}/say"),
-        Some(json!({"text": "Compare with #j1i2j3123 and #432", "version": c["chat"]["version"]})),
+        Some(json!({"text": "Compare with #bq7k4m9x2 and #432", "version": c["chat"]["version"]})),
     )
     .await;
     fx.app.settled().await;
@@ -1135,8 +1135,8 @@ async fn the_blueprint_sample_takes_an_answer_by_its_word_and_posts_nothing() {
     let v = blueprinted(&fx).await;
     assert_eq!(v["state"]["kind"], "question");
     let both = json!([
-        {"label": obeya::decide::UPDATE_ISSUE, "choice": "update"},
-        {"label": obeya::decide::END_SESSION, "choice": "end"}
+        {"label": obeya::decide::blueprint::UPDATE_ISSUE, "choice": "update"},
+        {"label": obeya::decide::blueprint::END_SESSION, "choice": "end"}
     ]);
     assert_eq!(v["question"]["answers"], both);
     assert!(
@@ -1152,7 +1152,7 @@ async fn the_blueprint_sample_takes_an_answer_by_its_word_and_posts_nothing() {
     assert!(v["pending"].is_null());
     assert!(notes(&fx, fixture::BLUEPRINTED).await.is_empty());
     // The page sends the label; industry is sent its word.
-    let end = json!({"kind": "answer", "choice": obeya::decide::END_SESSION});
+    let end = json!({"kind": "answer", "choice": obeya::decide::blueprint::END_SESSION});
     let (status, got) = press(&fx, end.clone()).await;
     assert_eq!(status, 200, "{got}");
     let v = &got["view"];
@@ -1179,11 +1179,11 @@ async fn the_blueprint_sample_takes_an_answer_by_its_word_and_posts_nothing() {
     // The same press again is refused in industry's words.
     let (status, again) = press(&fx, end).await;
     assert_eq!(status, 409);
-    assert_eq!(again["error"], obeya::decide::SENT_ALREADY);
+    assert_eq!(again["error"], obeya::decide::presses::SENT_ALREADY);
     // The other answer is sent, and replaces the one that waits.
     let (status, other) = press(
         &fx,
-        json!({"kind": "answer", "choice": obeya::decide::UPDATE_ISSUE}),
+        json!({"kind": "answer", "choice": obeya::decide::blueprint::UPDATE_ISSUE}),
     )
     .await;
     assert_eq!(status, 200, "{other}");
@@ -1360,11 +1360,11 @@ async fn an_answer_the_factory_may_have_taken_says_so_and_notes_nothing() {
             || {
                 Fail::Refused(Refusal::new(
                     Why::Conflict,
-                    Some(obeya::decide::SENT_ALREADY),
+                    Some(obeya::decide::presses::SENT_ALREADY),
                 ))
             },
             409,
-            obeya::decide::SENT_ALREADY,
+            obeya::decide::presses::SENT_ALREADY,
         ),
     ];
     for (outcome, status, said) in outcomes {
@@ -1381,7 +1381,7 @@ async fn an_answer_the_factory_may_have_taken_says_so_and_notes_nothing() {
         .await;
         let (got, body) = press(
             &fx,
-            json!({"kind": "answer", "choice": obeya::decide::UPDATE_ISSUE}),
+            json!({"kind": "answer", "choice": obeya::decide::blueprint::UPDATE_ISSUE}),
         )
         .await;
         assert_eq!((got, body["error"].as_str()), (status, Some(said)));
@@ -1414,7 +1414,7 @@ async fn the_blueprint_sample_posts_a_reply_and_its_turn_starts_later() {
     assert_eq!(v["pending"]["kind"], "reply");
     let (status, again) = press(&fx, json!({"kind": "reply", "text": "And by hand."})).await;
     assert_eq!(status, 409);
-    assert_eq!(again["error"], obeya::decide::SENT_ALREADY);
+    assert_eq!(again["error"], obeya::decide::presses::SENT_ALREADY);
     // Elsewhere no question of the planner waits for a reply.
     let (status, none) = fx
         .call(
@@ -1450,4 +1450,76 @@ async fn the_stale_blueprint_sample_may_be_pressed_again() {
     let v = blueprinted(&fx).await;
     assert_eq!(v["state"]["kind"], "queued");
     assert!(v["pending"].is_null());
+}
+
+#[test]
+fn urgent_is_a_problem_a_stop_a_question_or_the_label() {
+    assert!(fixture::urgent("queued", &["bug".to_owned()]));
+    assert!(fixture::urgent("queued", &["urgent".to_owned()]));
+    assert!(fixture::urgent("needs_person", &[]));
+    assert!(fixture::urgent("question", &[]));
+    assert!(!fixture::urgent("not_ready", &[]));
+    assert!(!fixture::urgent("queued", &[]));
+}
+
+#[test]
+fn a_point_goes_under_one_heading_and_changes_nothing_else() {
+    let body = "## What\n\nA box.\n\n## Done when\n\nIt finds tickets.";
+    let once = fixture::append_agreed(body, "Keep the last words.");
+    assert_eq!(
+        once,
+        "## What\n\nA box.\n\n## Done when\n\nIt finds tickets.\n\n## Agreed in the chat\n\n- Keep the last words.\n"
+    );
+    let twice = fixture::append_agreed(&once, "Show ten at most.");
+    assert_eq!(
+        twice,
+        "## What\n\nA box.\n\n## Done when\n\nIt finds tickets.\n\n## Agreed in the chat\n\n- Keep the last words.\n- Show ten at most.\n"
+    );
+    assert_eq!(twice.matches("## Agreed in the chat").count(), 1);
+    // A section in the middle: the bullet ends it, the rest stays.
+    let middle = "## Agreed in the chat\n\n- One.\n\n## Notes\n\nKept.\n";
+    assert_eq!(
+        fixture::append_agreed(middle, "Two."),
+        "## Agreed in the chat\n\n- One.\n- Two.\n\n## Notes\n\nKept.\n"
+    );
+    // A heading with nothing under it yet.
+    assert_eq!(
+        fixture::append_agreed("## Agreed in the chat\n", "One."),
+        "## Agreed in the chat\n\n- One.\n"
+    );
+    assert_eq!(
+        fixture::append_agreed("", "One."),
+        "## Agreed in the chat\n\n- One.\n"
+    );
+    // A heading inside a code block is not the section.
+    let code = "```\n## Agreed in the chat\n```";
+    assert_eq!(
+        fixture::append_agreed(code, "One."),
+        "```\n## Agreed in the chat\n```\n\n## Agreed in the chat\n\n- One.\n"
+    );
+    // A code block inside the section does not end it.
+    let inside = "## Agreed in the chat\n\n- One.\n```\n## Not a heading\n```\n";
+    assert_eq!(
+        fixture::append_agreed(inside, "Two."),
+        "## Agreed in the chat\n\n- One.\n```\n## Not a heading\n```\n- Two.\n"
+    );
+}
+
+#[test]
+fn a_question_is_told_from_a_request() {
+    for q in [
+        "How far along is it?",
+        "when will it be done",
+        "Is it close",
+        "ready yet?",
+    ] {
+        assert!(fixture::asks(q), "{q}");
+    }
+    for r in [
+        "Please keep the footer small",
+        "Change it so it is red",
+        "Make it blue.",
+    ] {
+        assert!(!fixture::asks(r), "{r}");
+    }
 }

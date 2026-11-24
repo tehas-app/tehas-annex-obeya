@@ -4,9 +4,10 @@
 //! login, a chat's words, a count of anyone's chats, or anything a person
 //! said.
 
-use serde_json::{Value, json};
+use serde::Serialize;
 
-use crate::decide::Ticket;
+use crate::decide::state::{Wait, waits_on};
+use crate::decide::tickets::Ticket;
 
 pub const NOTES_MAX: usize = 200;
 pub const NOTE_CHARS: usize = 60;
@@ -48,31 +49,68 @@ pub fn rfc3339(ms: i64) -> String {
 
 /// The note a ticket's state gives, if any.
 pub fn note_of(t: &Ticket) -> Option<&'static str> {
-    match t.kind.as_str() {
-        "question" => Some("A question waits for an answer"),
-        "needs_person" => Some("Stopped, waiting for a person"),
+    match waits_on(&t.kind) {
+        Some(w @ (Wait::Answer | Wait::Person)) => Some(w.text()),
         _ => None,
     }
 }
 
+/// The fragment industry merges into the host bridge. Its fields are
+/// written in this order, the order of industry's sample.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Fragment {
+    pub fragment: u8,
+    pub factory: String,
+    pub time: String,
+    pub menu: Vec<MenuItem>,
+    #[serde(rename = "ticketNotes")]
+    pub ticket_notes: Vec<Note>,
+}
+
+/// A place on the factory's menu.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct MenuItem {
+    pub id: &'static str,
+    pub label: &'static str,
+    pub url: String,
+    pub open: &'static str,
+}
+
+/// A ticket's note on the bridge.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Note {
+    pub issue: u64,
+    pub text: String,
+}
+
 /// The fragment for `factory`. `tickets` None: none read yet, so the menu
 /// alone.
-pub fn fragment(factory: &str, obeya_url: &str, now_ms: i64, tickets: Option<&[Ticket]>) -> Value {
-    let notes: Vec<Value> = tickets
+pub fn fragment(
+    factory: &str,
+    obeya_url: &str,
+    now_ms: i64,
+    tickets: Option<&[Ticket]>,
+) -> Fragment {
+    let ticket_notes = tickets
         .unwrap_or_default()
         .iter()
         .filter(|t| !t.is_epic)
         .filter_map(|t| {
             let text: String = note_of(t)?.chars().take(NOTE_CHARS).collect();
-            Some(json!({"issue": t.n, "text": text}))
+            Some(Note { issue: t.n, text })
         })
         .take(NOTES_MAX)
         .collect();
-    json!({
-        "fragment": 1,
-        "factory": factory,
-        "time": rfc3339(now_ms),
-        "menu": [{"id": "obeya", "label": "Obeya", "url": format!("{obeya_url}/f/{factory}/"), "open": "page"}],
-        "ticketNotes": notes,
-    })
+    Fragment {
+        fragment: 1,
+        factory: factory.to_owned(),
+        time: rfc3339(now_ms),
+        menu: vec![MenuItem {
+            id: "obeya",
+            label: "Obeya",
+            url: format!("{obeya_url}/f/{factory}/"),
+            open: "page",
+        }],
+        ticket_notes,
+    }
 }

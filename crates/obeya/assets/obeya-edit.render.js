@@ -5,11 +5,12 @@ import { html } from "./kit/vendor/solid.js";
 import { press } from "./obeya-parts.render.js";
 import { css } from "./obeya-kit.js";
 import { headOf, lines } from "./obeya-edit.model.js";
+/** @import { EditCard } from "./obeya-types" */
 
 /**
  * A change to ticket `e.n`'s title and text, marked line by line; the
  * lines that stay fold away when there are more than two.
- * @param {{ n: number, titleWas: string, title: string, was: string, body: string, state: string, shaped?: string | null }} e @param {(verb: string, detail?: any) => void} emit
+ * @param {EditCard} e @param {(verb: string) => void} emit
  */
 export function edit(e, emit) {
   css("obeya-edit");

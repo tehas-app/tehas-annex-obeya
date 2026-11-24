@@ -51,7 +51,7 @@ CREATE TABLE IF NOT EXISTS files (id TEXT PRIMARY KEY, cid TEXT NOT NULL REFEREN
 ";
 
 /// One record of a chat's debug output (D17): when (ms), its kind, its data.
-pub type Record = (i64, String, Value);
+pub(crate) type Record = (i64, String, Value);
 
 /// The schema version of the shared file and of each person's file, kept
 /// in SQLite's `user_version`. A file at a higher version was written by a
@@ -122,6 +122,54 @@ fn lock(m: &Mutex<Connection>) -> MutexGuard<'_, Connection> {
 
 fn err(e: impl std::fmt::Display) -> String {
     format!("the store failed: {e}")
+}
+
+/// Why a read of the store gave no answer. A read that fails says so, and
+/// is never taken for an empty answer (AGENTS rule 4).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StoreFail {
+    /// Another writer held the file past the busy wait.
+    Busy,
+    /// The file is damaged, or is not a database.
+    Corrupt,
+    /// Any other failure: the read gave nothing that can be trusted.
+    Unreadable,
+}
+
+impl StoreFail {
+    /// The named outcome of a database error.
+    pub fn of(e: &rusqlite::Error) -> StoreFail {
+        use rusqlite::ErrorCode;
+        match e.sqlite_error_code() {
+            Some(ErrorCode::DatabaseBusy | ErrorCode::DatabaseLocked) => StoreFail::Busy,
+            Some(ErrorCode::DatabaseCorrupt | ErrorCode::NotADatabase) => StoreFail::Corrupt,
+            _ => StoreFail::Unreadable,
+        }
+    }
+}
+
+impl std::fmt::Display for StoreFail {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            StoreFail::Busy => "the store failed: it is busy",
+            StoreFail::Corrupt => "the store failed: it is damaged",
+            StoreFail::Unreadable => "the store failed: it cannot be read",
+        })
+    }
+}
+
+impl From<StoreFail> for String {
+    fn from(f: StoreFail) -> String {
+        f.to_string()
+    }
+}
+
+/// A read of the shared file, its failure named.
+fn read_shared<T>(
+    m: &Mutex<Connection>,
+    f: impl FnOnce(&Connection) -> rusqlite::Result<T>,
+) -> Result<T, StoreFail> {
+    f(&lock(m)).map_err(|e| StoreFail::of(&e))
 }
 
 /// A database at `path`: the file made 0600 first, then WAL, a busy wait,
@@ -218,7 +266,7 @@ fn dir(path: &Path) -> Result<(), String> {
         .map_err(|e| format!("{}: {e}", path.display()))
 }
 
-pub struct Stores {
+pub struct SqliteStore {
     root: PathBuf,
     shared: Mutex<Connection>,
     people: Mutex<HashMap<String, Arc<Person>>>,
@@ -253,7 +301,7 @@ pub enum ChatKind {
 }
 
 impl ChatKind {
-    pub fn as_str(self) -> &'static str {
+    fn as_str(self) -> &'static str {
         match self {
             ChatKind::Wizard => "wizard",
             ChatKind::Ticket => "ticket",
@@ -294,7 +342,7 @@ pub struct Summary {
 
 impl Chat {
     /// The chat as the pages list it.
-    pub fn summary(&self, busy: bool, waiting: bool) -> Summary {
+    pub(crate) fn summary(&self, busy: bool, waiting: bool) -> Summary {
         Summary {
             cid: self.cid.clone(),
             helper: self.helper.clone(),
@@ -314,7 +362,7 @@ impl Chat {
     }
 
     /// `none`, `open`, `kept` or `filed`.
-    pub fn draft_state(&self) -> &'static str {
+    fn draft_state(&self) -> &'static str {
         match &self.draft {
             None => "none",
             Some(d) if d.filed.is_some() => "filed",
@@ -326,7 +374,7 @@ impl Chat {
     /// The draft's sub-tickets were filed into an existing epic, with no
     /// parent of their own: `filed` is then the epic, and the chat is about
     /// it.
-    pub fn joined(&self) -> bool {
+    fn joined(&self) -> bool {
         self.draft.as_ref().is_some_and(Draft::joined)
     }
 }
@@ -556,7 +604,7 @@ pub struct Choice {
 
 impl Choice {
     /// The `i`th choice of a line (from 0), open to press.
-    pub fn new(i: usize, label: &str, action: Action) -> Choice {
+    pub(crate) fn new(i: usize, label: &str, action: Action) -> Choice {
         Choice {
             id: format!("c{}", i + 1),
             label: label.to_owned(),
@@ -677,7 +725,7 @@ pub enum EditState {
 }
 
 impl EditState {
-    pub fn as_str(self) -> &'static str {
+    pub(crate) fn as_str(self) -> &'static str {
         match self {
             EditState::Open => "open",
             EditState::Replaced => "replaced",
@@ -711,15 +759,15 @@ pub struct Pressed {
 #[serde(rename_all = "camelCase")]
 pub struct Status {
     pub n: u64,
-    pub from: Option<crate::decide::Stage>,
-    pub to: Option<crate::decide::Stage>,
+    pub from: Option<crate::decide::state::Stage>,
+    pub to: Option<crate::decide::state::Stage>,
     pub by: String,
     pub from_name: String,
     pub to_name: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub says: Option<String>,
     #[serde(default, rename = "try", skip_serializing_if = "Option::is_none")]
-    pub try_it: Option<crate::decide::TryIt>,
+    pub try_it: Option<crate::decide::tickets::TryIt>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub preview_up: Option<bool>,
 }
@@ -750,7 +798,7 @@ pub struct Draft {
 impl Draft {
     /// The draft's sub-tickets were filed into an existing epic, with no
     /// parent of their own: `filed` is then the epic.
-    pub fn joined(&self) -> bool {
+    fn joined(&self) -> bool {
         self.filed
             .as_ref()
             .is_some_and(|f| Some(f.number) == self.epic && !f.subs.is_empty())
@@ -788,7 +836,7 @@ pub enum Stale {
 
 /// Why a choice was not taken.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Claim {
+pub(crate) enum Claim {
     /// The chat changed since the caller saw it, in a way that touches the
     /// choice; the version now.
     Stale(u32),
@@ -810,7 +858,7 @@ pub struct Command {
 }
 
 impl Command {
-    pub fn json(&self) -> Value {
+    pub(crate) fn json(&self) -> Value {
         json!({"name": self.name, "text": self.text, "by": self.by, "cid": self.cid,
                "shared": self.shared, "builtin": self.builtin})
     }
@@ -825,11 +873,45 @@ pub struct Cleared {
     pub recent: u64,
 }
 
-impl Stores {
+/// The store as the shell, a turn and memory use it: a person's own
+/// store, and the file every person shares. `SqliteStore` is its adapter;
+/// the tests' `FakeStore` plays its failures.
+pub trait Store: Send + Sync {
+    /// The store of `login`, opened on first use.
+    fn person(&self, login: &str) -> Result<Arc<Person>, String>;
+    /// The login of a file key, for a person who has been here.
+    fn login_of(&self, key: &str) -> Result<Option<String>, StoreFail>;
+    /// Notes that chat `cid` of `login` is about `issue`.
+    fn watch(&self, login: &str, factory: &str, issue: u64, cid: &str) -> Result<(), String>;
+    /// The chats about `issue`: (file key, chat id).
+    fn watchers(&self, factory: &str, issue: u64) -> Result<Vec<(String, String)>, StoreFail>;
+    /// The tickets `login` has a chat about in `factory`.
+    fn watched(&self, login: &str, factory: &str) -> Result<BTreeSet<u64>, StoreFail>;
+    /// The commands shared in `factory`.
+    fn shared_commands(&self, factory: &str) -> Result<Vec<Command>, StoreFail>;
+    /// Shares a command, or stops sharing it when `text` is None.
+    fn share_command(
+        &self,
+        factory: &str,
+        name: &str,
+        by: &str,
+        text: Option<&str>,
+        at: i64,
+    ) -> Result<(), String>;
+    /// Removes one chat of `login` and everything of it. False when it is
+    /// not theirs.
+    fn remove_chat(&self, login: &str, factory: &str, cid: &str) -> Result<bool, String>;
+    /// Clears `login`'s history in every factory.
+    fn clear(&self, login: &str) -> Result<Cleared, String>;
+    /// Who has been here, as (key, login).
+    fn people(&self) -> Result<Vec<(String, String)>, StoreFail>;
+}
+
+impl SqliteStore {
     /// The stores under `root`, made 0700. Every file is brought to this
     /// Obeya's schema now, so a store a newer Obeya wrote stops it before it
     /// serves a page, not on some person's first visit.
-    pub fn open(root: &Path) -> Result<Stores, OpenError> {
+    pub fn open(root: &Path) -> Result<SqliteStore, OpenError> {
         dir(root)?;
         let people = root.join("people");
         dir(&people)?;
@@ -848,15 +930,30 @@ impl Stores {
                 open_person(&path)?;
             }
         }
-        Ok(Stores {
+        Ok(SqliteStore {
             root: root.to_owned(),
             shared: Mutex::new(shared),
             people: Mutex::new(HashMap::new()),
         })
     }
 
+    fn unwatch(&self, login: &str, cid: Option<&str>) -> Result<(), String> {
+        let db = lock(&self.shared);
+        match cid {
+            Some(cid) => db.execute(
+                "DELETE FROM watch WHERE key = ?1 AND cid = ?2",
+                params![key_of(login), cid],
+            ),
+            None => db.execute("DELETE FROM watch WHERE key = ?1", [key_of(login)]),
+        }
+        .map(drop)
+        .map_err(err)
+    }
+}
+
+impl Store for SqliteStore {
     /// The store of `login`, opened on first use.
-    pub fn person(&self, login: &str) -> Result<Arc<Person>, String> {
+    fn person(&self, login: &str) -> Result<Arc<Person>, String> {
         let login = login.to_lowercase();
         let key = key_of(&login);
         let mut people = self.people.lock().unwrap_or_else(|e| e.into_inner());
@@ -885,17 +982,16 @@ impl Stores {
     }
 
     /// The login of a file key, for a person who has been here.
-    pub fn login_of(&self, key: &str) -> Option<String> {
-        lock(&self.shared)
-            .query_row("SELECT login FROM people WHERE key = ?1", [key], |r| {
+    fn login_of(&self, key: &str) -> Result<Option<String>, StoreFail> {
+        read_shared(&self.shared, |db| {
+            db.query_row("SELECT login FROM people WHERE key = ?1", [key], |r| {
                 r.get(0)
             })
             .optional()
-            .ok()
-            .flatten()
+        })
     }
 
-    pub fn watch(&self, login: &str, factory: &str, issue: u64, cid: &str) -> Result<(), String> {
+    fn watch(&self, login: &str, factory: &str, issue: u64, cid: &str) -> Result<(), String> {
         lock(&self.shared)
             .execute(
                 "INSERT OR IGNORE INTO watch (key, factory, issue, cid) VALUES (?1, ?2, ?3, ?4)",
@@ -906,72 +1002,49 @@ impl Stores {
     }
 
     /// The chats about `issue`: (file key, chat id).
-    pub fn watchers(&self, factory: &str, issue: u64) -> Vec<(String, String)> {
-        let db = lock(&self.shared);
-        let Ok(mut s) = db.prepare("SELECT key, cid FROM watch WHERE factory = ?1 AND issue = ?2")
-        else {
-            return Vec::new();
-        };
-        s.query_map(params![factory, i(issue)], |r| Ok((r.get(0)?, r.get(1)?)))
-            .map(|rows| rows.filter_map(Result::ok).collect())
-            .unwrap_or_default()
+    fn watchers(&self, factory: &str, issue: u64) -> Result<Vec<(String, String)>, StoreFail> {
+        read_shared(&self.shared, |db| {
+            db.prepare("SELECT key, cid FROM watch WHERE factory = ?1 AND issue = ?2")?
+                .query_map(params![factory, i(issue)], |r| Ok((r.get(0)?, r.get(1)?)))?
+                .collect()
+        })
     }
 
     /// The tickets `login` has a chat about in `factory`.
-    pub fn watched(&self, login: &str, factory: &str) -> BTreeSet<u64> {
-        let db = lock(&self.shared);
-        let Ok(mut s) = db.prepare("SELECT issue FROM watch WHERE key = ?1 AND factory = ?2")
-        else {
-            return BTreeSet::new();
-        };
-        s.query_map(params![key_of(login), factory], |r| r.get::<_, i64>(0))
-            .map(|rows| {
-                rows.filter_map(Result::ok)
-                    .filter_map(|n| u64::try_from(n).ok())
-                    .collect()
-            })
-            .unwrap_or_default()
-    }
-
-    fn unwatch(&self, login: &str, cid: Option<&str>) -> Result<(), String> {
-        let db = lock(&self.shared);
-        match cid {
-            Some(cid) => db.execute(
-                "DELETE FROM watch WHERE key = ?1 AND cid = ?2",
-                params![key_of(login), cid],
-            ),
-            None => db.execute("DELETE FROM watch WHERE key = ?1", [key_of(login)]),
-        }
-        .map(drop)
-        .map_err(err)
+    fn watched(&self, login: &str, factory: &str) -> Result<BTreeSet<u64>, StoreFail> {
+        let issues: Vec<i64> = read_shared(&self.shared, |db| {
+            db.prepare("SELECT issue FROM watch WHERE key = ?1 AND factory = ?2")?
+                .query_map(params![key_of(login), factory], |r| r.get::<_, i64>(0))?
+                .collect()
+        })?;
+        Ok(issues
+            .into_iter()
+            .filter_map(|n| u64::try_from(n).ok())
+            .collect())
     }
 
     /// The commands shared in `factory`. They carry nothing of their
     /// authors' own chats (AGENTS rule 3).
-    pub fn shared_commands(&self, factory: &str) -> Vec<Command> {
-        let db = lock(&self.shared);
-        let Ok(mut s) =
-            db.prepare("SELECT name, text, by FROM commands WHERE factory = ?1 ORDER BY at")
-        else {
-            return Vec::new();
-        };
-        s.query_map([factory], |r| {
-            Ok(Command {
-                name: r.get(0)?,
-                text: r.get(1)?,
-                by: Some(r.get(2)?),
-                cid: None,
-                shared: true,
-                builtin: false,
-            })
+    fn shared_commands(&self, factory: &str) -> Result<Vec<Command>, StoreFail> {
+        read_shared(&self.shared, |db| {
+            db.prepare("SELECT name, text, by FROM commands WHERE factory = ?1 ORDER BY at")?
+                .query_map([factory], |r| {
+                    Ok(Command {
+                        name: r.get(0)?,
+                        text: r.get(1)?,
+                        by: Some(r.get(2)?),
+                        cid: None,
+                        shared: true,
+                        builtin: false,
+                    })
+                })?
+                .collect()
         })
-        .map(|rows| rows.filter_map(Result::ok).collect())
-        .unwrap_or_default()
     }
 
     /// Shares a command, or stops sharing it when `text` is None. The chat
     /// it was made in stays the author's own, so it is not kept here.
-    pub fn share_command(
+    fn share_command(
         &self,
         factory: &str,
         name: &str,
@@ -998,7 +1071,7 @@ impl Stores {
     /// Removes one chat of `login` and everything of it: lines, memory
     /// rows, files, pin, draft, the commands' note of it, then its watch
     /// rows. False when it is not theirs.
-    pub fn remove_chat(&self, login: &str, factory: &str, cid: &str) -> Result<bool, String> {
+    fn remove_chat(&self, login: &str, factory: &str, cid: &str) -> Result<bool, String> {
         let p = self.person(login)?;
         let gone = p.remove_chat(factory, cid)?;
         if gone {
@@ -1011,7 +1084,7 @@ impl Stores {
     /// pins, recently opened tickets, files and memory, then the watch rows,
     /// then the file is vacuumed. Anchors and own commands stay, without
     /// the chats they were made in.
-    pub fn clear(&self, login: &str) -> Result<Cleared, String> {
+    fn clear(&self, login: &str) -> Result<Cleared, String> {
         let p = self.person(login)?;
         let out = p.clear()?;
         self.unwatch(login, None)?;
@@ -1019,14 +1092,12 @@ impl Stores {
     }
 
     /// Who has been here, as (key, login).
-    pub fn people(&self) -> Vec<(String, String)> {
-        let db = lock(&self.shared);
-        let Ok(mut s) = db.prepare("SELECT key, login FROM people") else {
-            return Vec::new();
-        };
-        s.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
-            .map(|rows| rows.filter_map(Result::ok).collect())
-            .unwrap_or_default()
+    fn people(&self) -> Result<Vec<(String, String)>, StoreFail> {
+        read_shared(&self.shared, |db| {
+            db.prepare("SELECT key, login FROM people")?
+                .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+                .collect()
+        })
     }
 }
 
@@ -1086,24 +1157,117 @@ fn line_of(r: &rusqlite::Row) -> rusqlite::Result<Line> {
     })
 }
 
+/// A line of the person's memory index, as the store keeps it. Memory maps
+/// it to and from its own `Doc` and `Hit`, so the store names nothing of
+/// memory's.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Remembered {
+    pub factory: String,
+    pub cid: String,
+    pub seq: u64,
+    pub at: i64,
+    pub who: String,
+    pub text: String,
+}
+
+fn remembered_of(r: &rusqlite::Row) -> rusqlite::Result<Remembered> {
+    Ok(Remembered {
+        factory: r.get(0)?,
+        cid: r.get(1)?,
+        seq: u64::try_from(r.get::<_, i64>(2)?).unwrap_or(0),
+        at: r.get(3)?,
+        who: r.get(4)?,
+        text: r.get(5)?,
+    })
+}
+
 fn i(n: u64) -> i64 {
     i64::try_from(n).unwrap_or(i64::MAX)
 }
 
 impl Person {
     /// The person's database, for one statement or transaction. The memory
-    /// index lives here too.
-    pub fn with<T>(
-        &self,
-        f: impl FnOnce(&mut Connection) -> rusqlite::Result<T>,
-    ) -> Result<T, String> {
+    /// index lives here too. It stays inside the store: everything else asks
+    /// by method.
+    fn with<T>(&self, f: impl FnOnce(&mut Connection) -> rusqlite::Result<T>) -> Result<T, String> {
         let mut db = lock(&self.conn);
         f(&mut db).map_err(err)
+    }
+
+    /// Whether this connection deletes for real and holds foreign keys, as
+    /// (secure delete, foreign keys): both are set per connection, so only
+    /// the store can say.
+    pub fn safeguards(&self) -> Result<(bool, bool), String> {
+        self.with(|db| {
+            let on = |p: &str| db.query_row(&format!("PRAGMA {p}"), [], |r| r.get::<_, i64>(0));
+            Ok((on("secure_delete")? == 1, on("foreign_keys")? == 1))
+        })
     }
 
     /// Where the person's other files live (attachments, a vipune store).
     pub fn root(&self) -> &Path {
         &self.root
+    }
+
+    /// Keeps `doc` in the memory index, only while its chat is there: a
+    /// line kept just before its chat was removed is not remembered after
+    /// the removal (AGENTS rule 3).
+    pub fn remember(&self, doc: &Remembered) -> Result<(), String> {
+        self.with(|db| {
+            db.execute(
+                "INSERT INTO memory (text, factory, cid, seq, at, who)
+                 SELECT ?1, ?2, ?3, ?4, ?5, ?6
+                 WHERE EXISTS (SELECT 1 FROM chats WHERE factory = ?2 AND cid = ?3)",
+                params![
+                    doc.text,
+                    doc.factory,
+                    doc.cid,
+                    i64::try_from(doc.seq).unwrap_or(0),
+                    doc.at,
+                    doc.who
+                ],
+            )
+            .map(drop)
+        })
+    }
+
+    /// The lines of the memory index that FTS5's `expr` matches, best
+    /// first, at most `limit`.
+    pub fn recall(&self, expr: &str, limit: usize) -> Result<Vec<Remembered>, String> {
+        let limit = i64::try_from(limit).unwrap_or(50);
+        self.with(|db| {
+            let mut s = db.prepare(
+                "SELECT factory, cid, seq, at, who, text FROM memory WHERE memory MATCH ?1
+                 ORDER BY rank LIMIT ?2",
+            )?;
+            let rows = s.query_map(params![expr, limit], remembered_of)?;
+            rows.collect()
+        })
+    }
+
+    /// Every line of the memory index.
+    pub fn remembered(&self) -> Result<Vec<Remembered>, String> {
+        self.with(|db| {
+            let mut s = db.prepare("SELECT factory, cid, seq, at, who, text FROM memory")?;
+            let rows = s.query_map([], remembered_of)?;
+            rows.collect()
+        })
+    }
+
+    /// The memory index without chat `cid` of `factory`.
+    pub fn forget(&self, factory: &str, cid: &str) -> Result<(), String> {
+        self.with(|db| {
+            db.execute(
+                "DELETE FROM memory WHERE factory = ?1 AND cid = ?2",
+                params![factory, cid],
+            )
+            .map(drop)
+        })
+    }
+
+    /// The memory index emptied.
+    pub fn forget_all(&self) -> Result<(), String> {
+        self.with(|db| db.execute("DELETE FROM memory", []).map(drop))
     }
 
     pub fn chats(&self, factory: &str) -> Result<Vec<Chat>, String> {
@@ -1128,7 +1292,7 @@ impl Person {
     }
 
     /// The person's chat about ticket or epic `n`.
-    pub fn chat_about(&self, factory: &str, n: u64) -> Result<Option<Chat>, String> {
+    pub(crate) fn chat_about(&self, factory: &str, n: u64) -> Result<Option<Chat>, String> {
         self.with(|db| {
             db.query_row(
                 &format!(
@@ -1143,7 +1307,7 @@ impl Person {
     }
 
     /// Whether a chat id is taken in any of the person's factories.
-    pub fn has_cid(&self, cid: &str) -> Result<bool, String> {
+    pub(crate) fn has_cid(&self, cid: &str) -> Result<bool, String> {
         self.with(|db| {
             db.prepare("SELECT 1 FROM chats WHERE cid = ?1")?
                 .exists([cid])
@@ -1308,7 +1472,7 @@ impl Person {
 
     /// A turn starts in the chat: kept in the file, so a restart that cuts
     /// it short can say so. Not a change the page draws, so no new version.
-    pub fn turn_started(&self, cid: &str) -> Result<(), String> {
+    pub(crate) fn turn_started(&self, cid: &str) -> Result<(), String> {
         self.with(|db| {
             db.execute(
                 "UPDATE chats SET waiting = waiting + 1 WHERE cid = ?1",
@@ -1318,7 +1482,7 @@ impl Person {
         })
     }
 
-    pub fn turn_ended(&self, cid: &str) -> Result<(), String> {
+    pub(crate) fn turn_ended(&self, cid: &str) -> Result<(), String> {
         self.with(|db| {
             db.execute(
                 "UPDATE chats SET waiting = MAX(waiting - 1, 0) WHERE cid = ?1",
@@ -1339,7 +1503,7 @@ impl Person {
 
     /// Ends every turn under way with one line `(who, text, data)` each,
     /// marked unread, in one transaction. The chats it ended.
-    pub fn cut_turns(
+    pub(crate) fn cut_turns(
         &self,
         at: i64,
         line: (Speaker, &str, &LineData),
@@ -1392,10 +1556,10 @@ impl Person {
     }
 
     /// The choice `choice` in line `seq` chosen, when it may be: by
-    /// `decide::choice_press` on the version the caller saw and the chat as
+    /// `decide::choices::choice_press` on the version the caller saw and the chat as
     /// it is. Checked and marked in one transaction, so two presses never
     /// both take it. The line as marked and the chat's new version.
-    pub fn claim_choice(
+    pub(crate) fn claim_choice(
         &self,
         cid: &str,
         seen: u32,
@@ -1419,20 +1583,20 @@ impl Person {
                 let rows = s.query_map([cid], line_of)?;
                 rows.collect::<rusqlite::Result<_>>()?
             };
-            let facts: Vec<crate::decide::LineFacts> = lines
+            let facts: Vec<crate::decide::choices::LineFacts> = lines
                 .iter()
-                .map(|l| crate::decide::LineFacts {
+                .map(|l| crate::decide::choices::LineFacts {
                     seq: l.seq,
                     person: l.who == Speaker::Person,
                     choices: l.data.choices.is_some(),
                     chosen: l.data.choices.as_ref().is_some_and(|c| c.chosen.is_some()),
                 })
                 .collect();
-            let at = crate::decide::choice_now(&facts, seq);
-            match crate::decide::choice_press(seen, now, at) {
-                crate::decide::ChoicePress::Go => {}
-                crate::decide::ChoicePress::Closed => return Ok(Err(Claim::Closed)),
-                crate::decide::ChoicePress::Stale => return Ok(Err(Claim::Stale(now))),
+            let at = crate::decide::choices::choice_now(&facts, seq);
+            match crate::decide::choices::choice_press(seen, now, at) {
+                crate::decide::choices::ChoicePress::Go => {}
+                crate::decide::choices::ChoicePress::Closed => return Ok(Err(Claim::Closed)),
+                crate::decide::choices::ChoicePress::Stale => return Ok(Err(Claim::Stale(now))),
             }
             let Some(mut line) = lines.into_iter().find(|l| l.seq == seq) else {
                 return Ok(Err(Claim::Closed));
@@ -1467,15 +1631,15 @@ impl Person {
         })
     }
 
-    pub fn set_title(&self, cid: &str, title: &str) -> Result<u32, String> {
+    pub(crate) fn set_title(&self, cid: &str, title: &str) -> Result<u32, String> {
         self.set(cid, "title", &title)
     }
 
-    pub fn set_unread(&self, cid: &str, unread: Option<&str>) -> Result<u32, String> {
+    pub(crate) fn set_unread(&self, cid: &str, unread: Option<&str>) -> Result<u32, String> {
         self.set(cid, "unread", &unread)
     }
 
-    pub fn set_draft(&self, cid: &str, draft: Option<&Draft>) -> Result<u32, String> {
+    pub(crate) fn set_draft(&self, cid: &str, draft: Option<&Draft>) -> Result<u32, String> {
         self.set(cid, "draft", &draft.map(|d| json!(d).to_string()))
     }
 
@@ -1483,21 +1647,16 @@ impl Person {
         self.set(cid, "kept", &i64::from(kept))
     }
 
-    pub fn set_filed(&self, cid: &str, n: u64) -> Result<u32, String> {
+    pub(crate) fn set_filed(&self, cid: &str, n: u64) -> Result<u32, String> {
         self.set(cid, "filed", &i(n))
     }
 
-    pub fn set_pinned(&self, cid: &str, at: Option<i64>) -> Result<u32, String> {
+    pub(crate) fn set_pinned(&self, cid: &str, at: Option<i64>) -> Result<u32, String> {
         self.set(cid, "pinned_at", &at)
     }
 
-    /// The chat moved to the top without a new line.
-    pub fn touch(&self, cid: &str, at: i64) -> Result<u32, String> {
-        self.set(cid, "at", &at)
-    }
-
     /// Pinned chats of `factory`, in pin order.
-    pub fn pins(&self, factory: &str) -> Result<Vec<String>, String> {
+    pub(crate) fn pins(&self, factory: &str) -> Result<Vec<String>, String> {
         self.with(|db| {
             let mut s = db.prepare(
                 "SELECT cid FROM chats WHERE factory = ?1 AND pinned_at IS NOT NULL ORDER BY pinned_at",
@@ -1693,7 +1852,7 @@ impl Person {
         })
     }
 
-    pub fn remove_command(&self, factory: &str, name: &str) -> Result<bool, String> {
+    pub(crate) fn remove_command(&self, factory: &str, name: &str) -> Result<bool, String> {
         self.with(|db| {
             db.execute(
                 "DELETE FROM commands WHERE factory = ?1 AND name = ?2",
@@ -1717,7 +1876,7 @@ impl Person {
 
     /// Forgets every use, so the limits count from now. Only the fixture's
     /// reset does this.
-    pub fn forget_uses(&self) -> Result<(), String> {
+    pub(crate) fn forget_uses(&self) -> Result<(), String> {
         self.with(|db| db.execute("DELETE FROM uses", []).map(drop))
     }
 

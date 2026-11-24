@@ -12,6 +12,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::asks::Choice;
+use crate::decide::blueprint::Pressed;
+use crate::decide::frozen::Progress;
 use crate::industry::Fail;
 
 /// A field that must be there, null or not: serde would read a missing
@@ -376,7 +378,7 @@ pub enum RollState {
 impl Roll {
     /// Whether it hangs together: only a factory that rolls has a state
     /// other than off, and one that waits says why.
-    pub fn sound(&self) -> bool {
+    fn sound(&self) -> bool {
         (self.state == RollState::Off || self.mode == RollMode::Prepare)
             && (self.state != RollState::Waiting || self.why.is_some())
     }
@@ -470,13 +472,13 @@ pub struct View {
 impl View {
     /// The press that waits for the factory, with an answer's word read
     /// back as the label the question shows for it (D26).
-    pub fn waiting(&self) -> Option<crate::decide::Waiting<'_>> {
+    pub fn waiting(&self) -> Option<crate::decide::presses::Waiting<'_>> {
         let p = self.pending.as_ref()?;
         let label = p
             .choice
             .as_deref()
             .and_then(|w| self.question.as_ref()?.label_of(w));
-        Some(crate::decide::Waiting {
+        Some(crate::decide::presses::Waiting {
             kind: &p.kind,
             label,
             stale: p.stale,
@@ -510,19 +512,19 @@ pub struct ViewState {
 impl ViewState {
     /// Obeya's kind for this state: a plugin's phase by its label (D32).
     pub fn obeya_kind(&self) -> String {
-        crate::decide::kind_of(&self.kind, self.phase.as_deref())
+        crate::decide::state::kind_of(&self.kind, self.phase.as_deref())
     }
 
     /// The stage's name as a person reads it: "audit-review" for the phase
     /// `tehas:p-audit-review`, "phase" for a phase with no readable label.
     pub fn stage_name(&self) -> String {
-        crate::decide::stage_name(&self.obeya_kind()).into_owned()
+        crate::decide::state::stage_name(&self.obeya_kind()).into_owned()
     }
 
     /// Whether the ticket's own work is under way (planned, built, or in a
     /// plugin's phase), which freezes it. Its epic's work is the list's.
     pub fn own_frozen(&self) -> bool {
-        crate::decide::own_frozen(&self.obeya_kind())
+        crate::decide::state::own_frozen(&self.obeya_kind())
     }
 }
 
@@ -805,18 +807,79 @@ impl Verbatim {
     }
 
     /// Industry's own sentence in it, when it gave one.
-    pub fn said(&self) -> Option<&str> {
+    pub(crate) fn said(&self) -> Option<&str> {
         self.0["error"].as_str()
     }
 
-    /// Industry's sentences in a ticket's view, in Obeya's words.
+    /// The sentences of a ticket view that are industry's (N6, N7 act),
+    /// in Obeya's words: what the state says, the lock, why a press is
+    /// greyed out, why a question cannot be answered, what it waits on. A
+    /// person's words, as the logbook, the ticket's text and a hold's
+    /// reason, are never changed.
     pub fn plain_view(&mut self) {
-        crate::plain::view(&mut self.0);
+        use crate::decide::state::{PHASE_PREFIX, is_held};
+        use crate::plain::{sentence, unlabelled};
+        // An optional sentence at `v[key]`, in Obeya's words.
+        let at = |v: &mut Value, key: &str| {
+            if let Some(s) = v.get(key).and_then(Value::as_str) {
+                let plain = sentence(s);
+                v[key] = Value::from(plain);
+            }
+        };
+        let v = &mut self.0;
+        if let Some(state) = v
+            .get_mut("state")
+            .filter(|s| !is_held(s["kind"].as_str().unwrap_or("")))
+        {
+            at(state, "says");
+        }
+        at(v, "lock");
+        if let Some(q) = v.get_mut("question").filter(|q| q.is_object()) {
+            at(q, "why");
+        }
+        if let Some(w) = v.get_mut("waits").filter(|w| w.is_object()) {
+            at(w, "text");
+        }
+        if let Some(list) = v.get_mut("actions").and_then(Value::as_array_mut) {
+            for a in list {
+                at(a, "why");
+            }
+        }
+        // The progress line's facts name a plugin's phase by its label.
+        let unlabel = |text: Option<&mut Value>| {
+            if let Some(text) = text
+                && let Some(t) = text.as_str().filter(|t| t.contains(PHASE_PREFIX))
+            {
+                *text = Value::from(unlabelled(t));
+            }
+        };
+        let Some(p) = v.get_mut("progress") else {
+            return;
+        };
+        if let Some(list) = p.get_mut("stages").and_then(Value::as_array_mut) {
+            for s in list {
+                unlabel(s.get_mut("fact").and_then(|f| f.get_mut("text")));
+            }
+        }
+        let rows = p.get_mut("detail").and_then(|d| d.get_mut("rows"));
+        for r in rows.and_then(Value::as_array_mut).into_iter().flatten() {
+            for c in r.as_array_mut().into_iter().flatten() {
+                unlabel(c.get_mut("text"));
+            }
+        }
     }
 
     /// An answer's `said` and `error`, in Obeya's words.
     pub fn plain_answer(&mut self) {
-        crate::plain::answer(&mut self.0);
+        let v = &mut self.0;
+        if v.is_object() {
+            for key in ["said", "error"] {
+                if let Some(s) = v.get(key).and_then(Value::as_str) {
+                    let plain = crate::plain::sentence(s);
+                    v[key] = Value::from(plain);
+                }
+            }
+        }
     }
 
     /// The release presses of a releases answer as the page may read them
@@ -825,7 +888,7 @@ impl Verbatim {
     /// both presses off and says they cannot be read, never on (D24). A roll
     /// that does not read, or does not hang together, is left out of its
     /// offer: the page then says nothing of it, never that it rolls (D13).
-    pub fn plain_presses(&mut self) {
+    pub(crate) fn plain_presses(&mut self) {
         let body = &mut self.0;
         if let Some(b) = body.as_object_mut() {
             let r = b.entry("release").or_insert(Value::Null);
@@ -859,6 +922,93 @@ impl Verbatim {
         &self.0
     }
 
+    /// The ticket finished, when its view says it is done: None when it is
+    /// not, or does not say.
+    pub fn finished(&self) -> Option<Finished> {
+        let kind = self.0["state"]["kind"].as_str()?;
+        if crate::decide::state::stage(kind) != Some(crate::decide::state::Stage::Ship) {
+            return None;
+        }
+        let spans: Vec<i64> = self.0["progress"]["detail"]["rows"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_array)
+            .flatten()
+            .filter(|p| p["kind"] == "took")
+            .filter_map(|p| p["seconds"].as_i64())
+            .collect();
+        Some(Finished {
+            took: (!spans.is_empty()).then(|| spans.iter().sum()),
+        })
+    }
+
+    /// The facts of industry's progress box: what it is doing, the step,
+    /// the turn, the round and since when. What cannot be read stays None.
+    pub fn progress(&self) -> Progress {
+        let d = &self.0["progress"]["detail"];
+        let parts: Vec<&Value> = d["rows"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_array)
+            .flatten()
+            .collect();
+        let first = d["rows"][0].as_array();
+        let doing = first
+            .into_iter()
+            .flatten()
+            .find(|p| p["kind"] == "what")
+            .and_then(|p| p["text"].as_str())
+            .map(str::trim)
+            .filter(|t| !t.is_empty())
+            .map(str::to_owned);
+        let step = match (
+            small(d["ticks"]["at"].as_u64()),
+            small(d["ticks"]["total"].as_u64()),
+        ) {
+            (Some(at), Some(total)) if at >= 1 && at <= total => Some((at, total)),
+            _ => None,
+        };
+        let turn = parts
+            .iter()
+            .find(|p| p["kind"] == "value" && p["pre"] == "turn ")
+            .and_then(|p| p["value"].as_str())
+            .and_then(|v| v.trim().parse().ok());
+        let round = parts
+            .iter()
+            .find(|p| p["kind"] == "round")
+            .and_then(|p| Some((small(p["at"].as_u64())?, small(p["limit"].as_u64()))));
+        let since = parts
+            .iter()
+            .find(|p| p["kind"] == "since")
+            .and_then(|p| p["at"].as_i64());
+        Progress {
+            doing,
+            step,
+            turn,
+            round,
+            since,
+        }
+    }
+
+    /// Everyone's presses in a ticket's chat, as industry lists them there,
+    /// each with an integer time.
+    pub fn presses(&self) -> Vec<Pressed> {
+        self.0["chat"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|r| r["kind"] == "press")
+            .filter_map(|r| {
+                Some(Pressed {
+                    who: r["who"].as_str().map(str::to_owned),
+                    at: r["at"].as_i64()?,
+                })
+            })
+            .collect()
+    }
+
     /// A close's answer (D15), as industry sends it: the ticket's view
     /// after it, with industry's sentence beside the view's own fields as
     /// `said`. The sentence and the document without it; None when `said`
@@ -871,6 +1021,18 @@ impl Verbatim {
             _ => None,
         }
     }
+}
+
+/// A small count in a view, or None.
+fn small(x: Option<u64>) -> Option<u32> {
+    x.and_then(|x| u32::try_from(x).ok())
+}
+
+/// A finished ticket: how long its work took, planning plus production,
+/// in seconds, when its view says.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Finished {
+    pub took: Option<i64>,
 }
 
 /// An answer read as `T`, with industry's document as it came.
@@ -939,7 +1101,7 @@ pub enum Comment {
     AskWaits(AskWaits),
 }
 
-/// `GET ticket/<n>/session[?offset=<o>]`, as `decide::session_piece` takes
+/// `GET ticket/<n>/session[?offset=<o>]`, as `decide::console::session_piece` takes
 /// it. Its checks (a run of 1 to 100 bytes, `next >= offset`, at most
 /// 64 KiB of text, control characters out) stay in the core.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
@@ -963,7 +1125,7 @@ pub struct Piece {
     pub next: u64,
     pub text: String,
     /// Always there; one that is not a whole number reads as none (then
-    /// `next`), as `decide::session_piece` reads it.
+    /// `next`), as `decide::console::session_piece` reads it.
     #[serde(deserialize_with = "lenient_u64")]
     pub size: Option<u64>,
 }

@@ -9,6 +9,7 @@ mod config;
 mod counts;
 mod debug;
 mod decide;
+mod e2e_seam;
 mod ending;
 mod fixture;
 mod frozen;

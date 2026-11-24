@@ -1,7 +1,7 @@
 //! What the tests share: a folder that goes away, a fake industry, a
 //! scripted model, and an Obeya built on them, called without a socket.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{BTreeSet, HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicI64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -21,9 +21,9 @@ use obeya::asks::{
 };
 use obeya::config::Limits;
 use obeya::industry::{Down, Fail, Industry, On, read};
-use obeya::memory::LocalMemory;
+use obeya::memory::{self, Doc, Hit, LocalMemory, Memory};
 use obeya::model::{Answer, Args, Failure, Message, Model, ToolCall, ToolSpec};
-use obeya::store::Stores;
+use obeya::store::{Cleared, Command, Person, SqliteStore, Store, StoreFail};
 use obeya::web::{App, Site};
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
@@ -598,10 +598,205 @@ impl Model for Script {
     }
 }
 
+/// How [`FakeMemory`] fails, as `FakeIndustry` sets a failure per ask.
+#[derive(Clone, Copy, Debug)]
+pub enum MemoryPlay {
+    /// Memory never answers: the adapter's own wait runs out, so the call
+    /// is `Down`.
+    Never,
+    /// Memory answers, as it would, after the wait.
+    Late(std::time::Duration),
+    /// Memory answers in a shape it cannot read.
+    Unreadable,
+    /// The search by meaning is down, as when vipune cannot be started;
+    /// every other call answers.
+    MeaningDown,
+}
+
+/// The person's memory as the tests set it: the local index on the test's
+/// stores, unless a play is set, which every call then plays.
+pub struct FakeMemory {
+    local: LocalMemory,
+    play: Mutex<Option<MemoryPlay>>,
+    /// How many calls memory heard.
+    pub heard: AtomicUsize,
+}
+
+impl FakeMemory {
+    pub fn new(stores: Arc<dyn Store>) -> FakeMemory {
+        FakeMemory {
+            local: LocalMemory::new(stores),
+            play: Mutex::new(None),
+            heard: AtomicUsize::new(0),
+        }
+    }
+
+    pub fn play(&self, p: MemoryPlay) {
+        *self.play.lock().unwrap() = Some(p);
+    }
+
+    /// What the play does before the local index answers.
+    fn hear(&self) -> Result<(), memory::Fail> {
+        self.heard.fetch_add(1, Ordering::SeqCst);
+        match *self.play.lock().unwrap() {
+            Some(MemoryPlay::Never) => Err(memory::Fail::Down),
+            Some(MemoryPlay::Late(wait)) => {
+                std::thread::sleep(wait);
+                Ok(())
+            }
+            Some(MemoryPlay::Unreadable) => Err(memory::Fail::Unreadable),
+            Some(MemoryPlay::MeaningDown) | None => Ok(()),
+        }
+    }
+}
+
+impl Memory for FakeMemory {
+    fn add(&self, login: &str, doc: &Doc) -> Result<(), memory::Fail> {
+        self.hear()?;
+        self.local.add(login, doc)
+    }
+
+    fn search_words(
+        &self,
+        login: &str,
+        words: &str,
+        limit: usize,
+    ) -> Result<Vec<Hit>, memory::Fail> {
+        self.hear()?;
+        self.local.search_words(login, words, limit)
+    }
+
+    fn search_meaning(
+        &self,
+        login: &str,
+        words: &str,
+        limit: usize,
+    ) -> Result<Vec<Hit>, memory::Fail> {
+        self.hear()?;
+        if matches!(*self.play.lock().unwrap(), Some(MemoryPlay::MeaningDown)) {
+            return Err(memory::Fail::Down);
+        }
+        self.local.search_meaning(login, words, limit)
+    }
+
+    fn remove(&self, login: &str, factory: &str, cid: &str) -> Result<(), memory::Fail> {
+        self.hear()?;
+        self.local.remove(login, factory, cid)
+    }
+
+    fn clear(&self, login: &str) -> Result<(), memory::Fail> {
+        self.hear()?;
+        self.local.clear(login)
+    }
+}
+
+/// Which part of the store [`FakeStore`] fails, and how.
+#[derive(Clone, Copy, Debug)]
+pub enum StorePlay {
+    /// The file every person shares fails its reads with this outcome.
+    Shared(StoreFail),
+    /// A person's own store cannot be opened, as when its file is busy,
+    /// broken or not a store.
+    Person(StoreFail),
+}
+
+/// The store as the tests set it: a real store in the test's folder,
+/// unless a play is set, which the part it names then plays.
+pub struct FakeStore {
+    real: SqliteStore,
+    play: Mutex<Option<StorePlay>>,
+}
+
+impl FakeStore {
+    pub fn new(real: SqliteStore) -> FakeStore {
+        FakeStore {
+            real,
+            play: Mutex::new(None),
+        }
+    }
+
+    pub fn play(&self, p: StorePlay) {
+        *self.play.lock().unwrap() = Some(p);
+    }
+
+    fn shared(&self) -> Result<(), StoreFail> {
+        match *self.play.lock().unwrap() {
+            Some(StorePlay::Shared(f)) => Err(f),
+            _ => Ok(()),
+        }
+    }
+
+    fn own(&self) -> Result<(), String> {
+        match *self.play.lock().unwrap() {
+            Some(StorePlay::Person(f)) => Err(f.into()),
+            _ => Ok(()),
+        }
+    }
+}
+
+impl Store for FakeStore {
+    fn person(&self, login: &str) -> Result<Arc<Person>, String> {
+        self.own()?;
+        self.real.person(login)
+    }
+
+    fn login_of(&self, key: &str) -> Result<Option<String>, StoreFail> {
+        self.shared()?;
+        self.real.login_of(key)
+    }
+
+    fn watch(&self, login: &str, factory: &str, issue: u64, cid: &str) -> Result<(), String> {
+        self.real.watch(login, factory, issue, cid)
+    }
+
+    fn watchers(&self, factory: &str, issue: u64) -> Result<Vec<(String, String)>, StoreFail> {
+        self.shared()?;
+        self.real.watchers(factory, issue)
+    }
+
+    fn watched(&self, login: &str, factory: &str) -> Result<BTreeSet<u64>, StoreFail> {
+        self.shared()?;
+        self.real.watched(login, factory)
+    }
+
+    fn shared_commands(&self, factory: &str) -> Result<Vec<Command>, StoreFail> {
+        self.shared()?;
+        self.real.shared_commands(factory)
+    }
+
+    fn share_command(
+        &self,
+        factory: &str,
+        name: &str,
+        by: &str,
+        text: Option<&str>,
+        at: i64,
+    ) -> Result<(), String> {
+        self.real.share_command(factory, name, by, text, at)
+    }
+
+    fn remove_chat(&self, login: &str, factory: &str, cid: &str) -> Result<bool, String> {
+        self.own()?;
+        self.real.remove_chat(login, factory, cid)
+    }
+
+    fn clear(&self, login: &str) -> Result<Cleared, String> {
+        self.own()?;
+        self.real.clear(login)
+    }
+
+    fn people(&self) -> Result<Vec<(String, String)>, StoreFail> {
+        self.shared()?;
+        self.real.people()
+    }
+}
+
 #[allow(dead_code)]
 pub struct World {
     pub app: Arc<App>,
     pub industry: Arc<FakeIndustry>,
+    pub memory: Arc<FakeMemory>,
+    pub store: Arc<FakeStore>,
     pub model: Arc<Script>,
     pub clock: Arc<AtomicI64>,
     pub dir: TestDir,
@@ -657,15 +852,15 @@ pub fn releases() -> Value {
 }
 
 /// Where each of [`TICKETS`] is, from [`RELEASES`].
-pub fn places() -> obeya::decide::Places {
+pub fn places() -> obeya::decide::releases::Places {
     places_in(&releases())
 }
 
 /// The places in industry's R1 answer `v` as the port reads it; none when
 /// it does not read.
-pub fn places_in(v: &Value) -> obeya::decide::Places {
+pub fn places_in(v: &Value) -> obeya::decide::releases::Places {
     obeya::answers::read(v)
-        .map(|r| obeya::decide::Places::from_releases(&r))
+        .map(|r| obeya::decide::releases::Places::from_releases(&r))
         .unwrap_or_default()
 }
 
@@ -673,9 +868,9 @@ pub fn places_in(v: &Value) -> obeya::decide::Places {
 /// when it does not read as N3.
 pub fn tickets_in(
     v: &Value,
-    places: &obeya::decide::Places,
-) -> Option<(Vec<obeya::decide::Ticket>, Option<String>)> {
-    obeya::answers::read(v).map(|t| obeya::decide::tickets_from(&t, places))
+    places: &obeya::decide::releases::Places,
+) -> Option<(Vec<obeya::decide::tickets::Ticket>, Option<String>)> {
+    obeya::answers::read(v).map(|t| obeya::decide::tickets::tickets_from(&t, places))
 }
 
 /// Industry as every test starts it: a sign-in, alice's standing in acme
@@ -704,17 +899,20 @@ impl World {
     /// An Obeya with `site` instead of the usual one.
     pub fn with_site(site: Site) -> World {
         let dir = TestDir::new();
-        let stores = Arc::new(Stores::open(&dir.path().join("state")).unwrap());
+        let store = Arc::new(FakeStore::new(
+            SqliteStore::open(&dir.path().join("state")).unwrap(),
+        ));
+        let stores: Arc<dyn Store> = store.clone();
         let industry = signed_in_industry();
         let model = Arc::new(Script::default());
         let clock = Arc::new(AtomicI64::new(NOW));
         let c = Arc::clone(&clock);
-        let memory = Arc::new(LocalMemory::new(Arc::clone(&stores)));
+        let memory = Arc::new(FakeMemory::new(Arc::clone(&stores)));
         let app = App::new(
             site,
             industry.clone(),
             model.clone(),
-            memory,
+            memory.clone(),
             stores,
             Some(obeya::Secret::new(KEY)),
         )
@@ -722,6 +920,8 @@ impl World {
         World {
             app: Arc::new(app),
             industry,
+            memory,
+            store,
             model,
             clock,
             dir,

@@ -1684,7 +1684,7 @@ function bpPress(kind, choiceOrText, c) {
   return true;
 }
 // A hold posts its reason in one press, with no label to say what shaped it,
-// so a shaped turn does not offer one (decide::shaped_refused). An answer is
+// so a shaped turn does not offer one (decide::skills::shaped_refused). An answer is
 // one of the question's own choices, word for word, so it is offered.
 const shapedRefused = (n) => "Holding #" + n + " would post its reason on the ticket in one press, without saying it was shaped with Spec interview, so it is not offered here. Hold it from the actions under the box, with a reason of your own.";
 const SHAPED_SAID = SHAPED ? " It is written as a specification, as [the spec guide](https://example.org/spec-guide) asks." : "";
@@ -1853,11 +1853,11 @@ function refLink(cls, text, route, go) {
 function linkify(root) {
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
   const hits = [];
-  for (let n = walker.nextNode(); n; n = walker.nextNode()) if (/#(\d{2,6}|(?=[0-9]*[a-z])[a-z0-9]{9})\b/.test(n.nodeValue) && !n.parentElement.closest("button, a")) hits.push(n);
+  for (let n = walker.nextNode(); n; n = walker.nextNode()) if (/#(\d{2,6}|(?=[0-9]*[a-z])[abcdefghjkmnpqrstuvwxyz23456789]{9})\b/.test(n.nodeValue) && !n.parentElement.closest("button, a")) hits.push(n);
   for (const n of hits) {
     const frag = document.createDocumentFragment();
-    for (const part of n.nodeValue.split(/(#\d{2,6}\b|(?:[A-ZÄÖ][a-zäö]+)?#(?=[0-9]*[a-z])[a-z0-9]{9}\b)/)) {
-      const tm = part.match(/^#(\d{2,6})$/), cm = part.match(/^(?:[A-ZÄÖ][a-zäö]+)?#((?=[0-9]*[a-z])[a-z0-9]{9})$/);
+    for (const part of n.nodeValue.split(/(#\d{2,6}\b|(?:[A-ZÄÖ][a-zäö]+)?#(?=[0-9]*[a-z])[abcdefghjkmnpqrstuvwxyz23456789]{9}\b)/)) {
+      const tm = part.match(/^#(\d{2,6})$/), cm = part.match(/^(?:[A-ZÄÖ][a-zäö]+)?#((?=[0-9]*[a-z])[abcdefghjkmnpqrstuvwxyz23456789]{9})$/);
       if (tm && TICKETS[+tm[1]]) {
         const b = refLink("obeya-t-link", part, { chat: { n: +tm[1] } }, () => pick({ n: +tm[1], title: TICKETS[+tm[1]][0] }));
         b.title = TICKETS[+tm[1]][0] + ", " + words(TICKETS[+tm[1]][1]);
@@ -3659,7 +3659,7 @@ function offerText(c, text) {
 }
 
 // ---- Frozen work: where it is, how long (D6) ----
-// A copy of decide::estimate: at least N whole hours, never under 3, from
+// A copy of decide::frozen::estimate: at least N whole hours, never under 3, from
 // the upper quartile of up to ten finished tickets' planning plus
 // production time, less what has run, or the share of steps left if more.
 const PAST = [7800, 9900, 11220, 12600, 16800, 19200];
@@ -4124,6 +4124,7 @@ function drawList() {
     return (typeof x === "number" ? x - y : String(x).localeCompare(String(y))) * sortDir;
   });
   const body = $("obeya-list-body"); body.replaceChildren();
+  if (spec.down) { body.append(el("p", "obeya-list-none", spec.down)); return; }
   if (!rows.length) { body.append(el("p", "obeya-list-none", "Nothing matches that filter.")); return; }
   const table = el("table"), head = el("tr");
   for (const c of spec.cols) {
@@ -5223,7 +5224,7 @@ $("obeya-newchat").addEventListener("click", () => startChat());
 // ---- Messages with mentions and files ----
 // A message is set as text; #123 and #k7m2q9x4a become links to a ticket or
 // a chat, and files show under it.
-const CHAT_REF = /#((?=[0-9]*[a-z])[a-z0-9]{9})\b/g, TICKET_REF = /#(\d{2,6})\b/g;
+const CHAT_REF = /#((?=[0-9]*[a-z])[abcdefghjkmnpqrstuvwxyz23456789]{9})\b/g, TICKET_REF = /#(\d{2,6})\b/g;
 function chatRefs(text) { return [...new Set([...text.matchAll(CHAT_REF)].map((m) => m[1]))]; }
 function ticketRefs(text) { return [...new Set([...text.matchAll(TICKET_REF)].map((m) => +m[1]))].filter((n) => TICKETS[n]); }
 function findChat(cid) {
@@ -5276,9 +5277,9 @@ function chipify(root) {
   hits.forEach((n, k) => {
     const frag = document.createDocumentFragment();
     const first = k === 0 && n === root.querySelector("p, li, h3, h4, blockquote")?.firstChild;
-    for (const part of n.nodeValue.split(/((?:[A-ZÄÖ][a-zäö]+)?#(?=[0-9]*[a-z])[a-z0-9]{9}\b|#\d{2,6}\b|^\/[a-z][a-z0-9-]*)/)) {
+    for (const part of n.nodeValue.split(/((?:[A-ZÄÖ][a-zäö]+)?#(?=[0-9]*[a-z])[abcdefghjkmnpqrstuvwxyz23456789]{9}\b|#\d{2,6}\b|^\/[a-z][a-z0-9-]*)/)) {
       if (!part) continue;
-      const cm = part.match(/^(?:[A-ZÄÖ][a-zäö]+)?#((?=[0-9]*[a-z])[a-z0-9]{9})$/), tm = part.match(/^#(\d{2,6})$/), cmd = first && part.match(/^\/([a-z][a-z0-9-]*)$/);
+      const cm = part.match(/^(?:[A-ZÄÖ][a-zäö]+)?#((?=[0-9]*[a-z])[abcdefghjkmnpqrstuvwxyz23456789]{9})$/), tm = part.match(/^#(\d{2,6})$/), cmd = first && part.match(/^\/([a-z][a-z0-9-]*)$/);
       if (cm && findChat(cm[1]) && findChat(cm[1]).mine) {
         const f2 = findChat(cm[1]);
         const b = refLink("obeya-ref-chip obeya-joined", null, { chat: chatRoute(f2.c) || { cid: cm[1] } }, () => openRef(cm[1]));
@@ -5336,7 +5337,7 @@ function openRef(cid) {
 // person's chat is never shown or read; its id appears only as where a
 // shared command came from.
 const SHARED = [
-  { cid: "j1i2j3123", bot: "Kurjenpolvi", by: "bobby", title: "a chat of @bobby's" },
+  { cid: "bq7k4m9x2", bot: "Kurjenpolvi", by: "bobby", title: "a chat of @bobby's" },
   { cid: "p4k8w2m6r", bot: "Horsma", by: "sam", title: "a chat of @sam's" },
 ];
 
@@ -5462,7 +5463,7 @@ function COMMAND_ANSWERS(name) {
   return "";
 }
 function defineFromChat(c, arg) {
-  const m = (arg || "").match(/^([a-z][a-z0-9-]*)\s*:\s*(.+)$/s);
+  const m = (arg || "").match(/^([a-z][a-z0-9-]{0,31})\s*:\s*(.+)$/s);
   if (!m) return think((c) => bot("<p>Write it as <b>/define name: what it does</b>, or use /commands.</p>", c));
   saveCommand({ name: m[1], text: m[2].trim(), by: LOGIN, cid: c.cid, shared: false });
   think((c) => { bot("<p>Saved <b>/" + m[1] + "</b>. Only you can use it for now.</p>", c); choices([["Share it with the team", () => { const x = COMMANDS.find((k) => k.name === m[1] && k.by === LOGIN); if (x) x.shared = true; note(AT + " shared /" + m[1], c); }]], true, c); });
@@ -5501,7 +5502,7 @@ function showCommands() {
   }
   draw();
   const form = el("form", "obeya-cmd-form");
-  const nm = el("input"); nm.placeholder = "name, like weekly"; nm.setAttribute("aria-label", "Command name"); nm.pattern = "[a-z][a-z0-9-]*"; nm.required = true;
+  const nm = el("input"); nm.placeholder = "name, like weekly"; nm.setAttribute("aria-label", "Command name"); nm.pattern = "[a-z][a-z0-9-]*"; nm.maxLength = 32; nm.required = true;
   const tx = el("textarea"); tx.placeholder = "What it does, as you would ask it in a chat"; tx.setAttribute("aria-label", "What the command does"); tx.required = true; tx.rows = 2;
   const shl = el("label", "obeya-cmd-share"); const cb = el("input"); cb.type = "checkbox"; shl.append(cb, " Share with the team");
   const save = el("button", "obeya-btn obeya-primary", "Save command"); save.type = "submit";
@@ -5509,7 +5510,7 @@ function showCommands() {
   form.addEventListener("submit", (e) => {
     e.preventDefault();
     const name = nm.value.trim().toLowerCase();
-    if (!/^[a-z][a-z0-9-]*$/.test(name) || BUILTIN.some((b) => b.name === name)) { toast("Use lowercase letters, digits and dashes, and a name not built in."); return; }
+    if (!/^[a-z][a-z0-9-]{0,31}$/.test(name) || BUILTIN.some((b) => b.name === name)) { toast("Use lowercase letters, digits and dashes, and a name not built in."); return; }
     busyThen(save, "Saving\u2026", LAG.mid, () => { saveCommand({ name, text: tx.value.trim(), by: LOGIN, cid: current ? current.cid : null, shared: cb.checked }); nm.value = ""; tx.value = ""; cb.checked = false; draw(); toast("Saved /" + name + "."); });
   });
   body.append(list, form);
@@ -5684,11 +5685,15 @@ function hitRow(where, whereCls, snip, go) {
   b.append(w, snip); b.addEventListener("click", go);
   return b;
 }
+// A search that cannot be read (?sample=search-unread) says so in place of
+// the hits, never that nothing was found.
+const SEARCH_UNREAD_SAMPLE = new URLSearchParams(location.search).get("sample") === "search-unread";
 function drawSearch() {
   const word = q.value.trim().toLowerCase(), res = $("obeya-results");
   res.hidden = !word;
   if (!word) return;
   res.replaceChildren();
+  if (SEARCH_UNREAD_SAMPLE) { res.append(el("p", "obeya-res-none", "Search cannot be read just now.")); return; }
   const { epics, msgs } = searchAll(word);
   if (!epics.length && !msgs.length) { res.append(el("p", "obeya-res-none", "Nothing found for \u201c" + q.value.trim() + "\u201d. Try another word.")); return; }
   if (msgs.length) {
@@ -5714,15 +5719,16 @@ function drawSearch() {
 }
 // "View all" of a search: the lines in one's chats, or the tickets found.
 function searchList(words, where) {
-  const word = words.toLowerCase(), { epics, msgs } = searchAll(word);
+  const word = words.toLowerCase(), { epics, msgs } = SEARCH_UNREAD_SAMPLE ? { epics: [], msgs: [] } : searchAll(word);
+  const down = SEARCH_UNREAD_SAMPLE ? "Search cannot be read just now." : "";
   if (where === "chats") return showList({ kind: "search", in: "chats", words }, {
-    title: "\u201c" + words + "\u201d in your chats", sub: msgs.length + " messages, newest first", sort: "at",
+    title: "\u201c" + words + "\u201d in your chats", sub: msgs.length + " messages, newest first", sort: "at", down,
     cols: [{ key: "text", label: "Message" }, { key: "who", label: "From" }, { key: "chat", label: "Chat" }, { key: "at", label: "When", cls: "obeya-n" }],
     rows: msgs.map((r) => ({ text: r.text, open: () => openAt(r.c, r.m),
       cells: { text: marked(r.text, r.near || word), who: r.mine ? AT : "Helper", chat: chatTitle(r.c), at: ago(r.c.at) },
       sort: { text: r.text, who: r.mine ? "a" : "b", chat: chatTitle(r.c), at: r.c.at } })),
   });
-  showList({ kind: "search", in: "tickets", words }, { title: "\u201c" + words + "\u201d in tickets", sub: epics.length + " tickets", sort: "n", cols: ticketCols, rows: ticketRows(epics.map((x) => x.n)) });
+  showList({ kind: "search", in: "tickets", words }, { title: "\u201c" + words + "\u201d in tickets", sub: epics.length + " tickets", sort: "n", down, cols: ticketCols, rows: ticketRows(epics.map((x) => x.n)) });
 }
 // Searching shows while the words settle, then the results.
 let searchTimer = null;

@@ -69,7 +69,7 @@ impl ReleaseKind {
     }
 }
 
-/// A press on a ticket: `decide::PRESS_KINDS`, one for one.
+/// A press on a ticket.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PressKind {
     Start,
@@ -96,18 +96,15 @@ impl PressKind {
         PressKind::Reply,
     ];
 
+    /// The presses' words, in [`PressKind::ALL`]'s order: what the helper
+    /// offers. Closing is not among them: the helper never offers it, and
+    /// only the page's own dialog sends it, after asking first.
+    pub const WORDS: [&'static str; 9] = [
+        "start", "hold", "release", "top", "retry", "plan", "refine", "answer", "reply",
+    ];
+
     pub fn word(self) -> &'static str {
-        match self {
-            PressKind::Start => "start",
-            PressKind::Hold => "hold",
-            PressKind::Release => "release",
-            PressKind::Top => "top",
-            PressKind::Retry => "retry",
-            PressKind::Plan => "plan",
-            PressKind::Refine => "refine",
-            PressKind::Answer => "answer",
-            PressKind::Reply => "reply",
-        }
+        PressKind::WORDS[self as usize]
     }
 
     pub fn of(word: &str) -> Option<PressKind> {
@@ -154,7 +151,7 @@ pub struct AnswerAsk {
     pub by: String,
 }
 
-/// How a ticket is closed (D15): `decide::CLOSE_REASONS`, one for one.
+/// How a ticket is closed (D15).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CloseReason {
     Completed,
@@ -169,12 +166,12 @@ impl CloseReason {
         CloseReason::Duplicate,
     ];
 
+    /// The ways a person closes a ticket, as the tracker names them, in
+    /// [`CloseReason::ALL`]'s order.
+    pub const WORDS: [&'static str; 3] = ["completed", "not_planned", "duplicate"];
+
     pub fn word(self) -> &'static str {
-        match self {
-            CloseReason::Completed => "completed",
-            CloseReason::NotPlanned => "not_planned",
-            CloseReason::Duplicate => "duplicate",
-        }
+        CloseReason::WORDS[self as usize]
     }
 
     pub fn of(word: &str) -> Option<CloseReason> {
@@ -224,7 +221,7 @@ pub enum Press {
     AsCame { kind: PressKind, act: AsCame },
 }
 
-/// A close of a ticket (D15), checked by `decide::close_request`.
+/// A close of a ticket (D15), checked by `decide::closing::close_request`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Close {
     pub reason: CloseReason,
@@ -280,10 +277,10 @@ pub struct ReportAsk {
 impl ReportAsk {
     /// The longest title of a debug output filed as an issue (D17), in
     /// characters, as industry takes it.
-    pub const TITLE_MAX: usize = 200;
+    pub(crate) const TITLE_MAX: usize = 200;
     /// What a person says in each of the two answers of a filing, at most,
     /// in characters.
-    pub const SAID_MAX: usize = 4000;
+    pub(crate) const SAID_MAX: usize = 4000;
     /// The most a debug output filed may be, in bytes.
-    pub const OUTPUT_MAX: usize = 2 << 20;
+    pub(crate) const OUTPUT_MAX: usize = 2 << 20;
 }

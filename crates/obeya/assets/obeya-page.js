@@ -12,7 +12,7 @@ import { again, each, follow, land, live, peek, person, releases, tickets, view,
 import { ask, onSignIn, shell } from "./obeya-routes.js";
 import { CHAT_ID, at, baseOf, href, order } from "./obeya-route.js";
 import { chatTitle, isWizard, repoName } from "./obeya-text.js";
-import { usePage } from "./obeya-page.state.js";
+import { KEPT, usePage } from "./obeya-page.state.js";
 import { LIVE, islandEvent } from "./obeya-events.js";
 import "./obeya-topbar.js";
 import "./obeya-side.js";
@@ -20,7 +20,7 @@ import "./obeya-chat.js";
 
 /** @typedef {import("./obeya-store.js").Person} State */
 /** @typedef {import("./obeya-route.js").Route} Route */
-/** @typedef {"push" | "replace"} Mode */
+/** @typedef {"push" | "replace"} Mode @import { Chat, FirstHeard, Hits, Later, LaterHeard, LiveEvent, Opened } from "./obeya-types" */
 
 /** The islands loaded on first use, by the part of the state that shows them. */
 const LATER = {
@@ -44,9 +44,8 @@ const cols = () => import("./obeya-columns.js");
 function start({ window: w, document: d }) {
   const sh = shell(d), body = d.body, f = sh.factory, base = baseOf(f), landing = sh.landing;
   use(d, sh.css);
-  // The page store holds the person's state. The controller lands each
-  // write at once, so what it reads next is what it wrote; inside a
-  // press's action the writes are held until the action ends.
+  // The page store holds the person's state. Each write lands at once, so
+  // the next read is what was written; a press's action holds them to its end.
   const page = usePage();
   /** @returns {State} */
   const S = () => page.state;
@@ -58,16 +57,14 @@ function start({ window: w, document: d }) {
   /** @type {(() => void) | null} */
   let stopCols = null;
   set({ factory: f, base, version: sh.version, attachments: sh.attachments });
-  // Whether the person put the logbook away is this browser's, kept by
-  // obeya-columns.js; read before the first view draws, so it does not show
-  // for a moment.
-  try { set({ logHidden: w.localStorage.getItem("obeya-log-hidden") === "1" }); } catch (_) { /* shown */ }
+  // Read before the first view draws, so the logbook put away never shows.
+  try { set({ logHidden: w.localStorage.getItem(KEPT.logHidden) === "1" }); } catch (_) { /* shown */ }
   onSignIn(() => signedOut(""));
   /** A ticket as /tickets last said it. @param {number | null | undefined} n */
-  const ticketNow = (n) => ((peek(tickets()) || {}).tickets || []).find((/** @type {any} */ t) => t.n === n) || null;
-  const toastEl = /** @type {any} */ (d.querySelector("obeya-toast"));
+  const ticketNow = (n) => ((peek(tickets()) || {}).tickets || []).find((t) => t.n === n) || null;
+  const toastEl = /** @type {import("./obeya-types").Toast | null} */ (d.querySelector("obeya-toast"));
   /** @param {string} text @param {{ label: string, fn: () => void }} [act] */
-  const toast = (text, act) => toastEl && toastEl.say(text, act);
+  const toast = (text, act) => { if (toastEl) toastEl.say(text, act); };
   /** @param {string} id */
   const $ = (id) => /** @type {HTMLElement} */ (d.getElementById(id));
   const sheetDlg = /** @type {HTMLDialogElement} */ ($("obeya-sheet")), listDlg = /** @type {HTMLDialogElement} */ ($("obeya-list"));
@@ -128,9 +125,8 @@ function start({ window: w, document: d }) {
   }
 
   // ---- Asking again ----
-  // The feeds answer the islands; after a press or a change on the live
-  // stream they are asked again. A view read for the first time is asked by
-  // making its feed.
+  // After a press or a live change the feeds are asked again; a view read
+  // the first time, by making its feed.
   const loadState = () => person().refresh();
   const loadTickets = () => tickets().refresh();
   const loadReleases = () => releases().refresh();
@@ -140,14 +136,14 @@ function start({ window: w, document: d }) {
   const loadView = (n) => { if (viewed.has(n)) view(n).refresh(); else { viewed.add(n); view(n); } };
 
   // ---- Chats ----
-  /** A chat's answer from the server, into the chat in view. @param {any} b @param {number | null} found */
-  function takeChat(b, found) {
-    const c = b.chat;
+  /** A chat's answer from the server, into the chat in view. @param {unknown} a @param {number | null} found */
+  function takeChat(a, found) {
+    const b = /** @type {Opened} */ (a), c = b.chat;
     page.actions.chat(c);
     setCur({ cid: c.cid, n: !isWizard(c) ? c.ticket : null, chat: c, lines: b.lines || [], loading: false, missing: false, found });
     if (c.unread) markRead(c.cid);
   }
-  /** @param {any} c */
+  /** @param {Chat} c */
   function upsertChat(c) {
     page.actions.chat(c);
     land();
@@ -209,7 +205,7 @@ function start({ window: w, document: d }) {
     if (S().cur.cid === cid) newChat("replace");
   }
   // ---- Views over the chat ----
-  /** @param {string} kind @param {any} [plan] */
+  /** @param {string} kind @param {true | null} [plan] */
   function openSheet(kind, plan = null) {
     set({ sheet: { kind, plan: null, want: plan === true, save: "idle" }, mega: null });
     write("push");
@@ -233,8 +229,8 @@ function start({ window: w, document: d }) {
   /** @param {string} q */
   async function searchFor(q) {
     const a = await ask.search(q);
-    if (!a.ok) return { tickets: [], messages: [] };
-    const b = /** @type {{ tickets?: unknown[], messages?: unknown[] }} */ (a.body);
+    if (!a.ok) return { tickets: [], messages: [], down: true };
+    const b = /** @type {Partial<Hits>} */ (a.body);
     return { tickets: b.tickets || [], messages: b.messages || [] };
   }
   /** @param {string} q @param {boolean} [now] */
@@ -264,7 +260,7 @@ function start({ window: w, document: d }) {
   // The stream's events land in the page store through its action; what
   // the page does beyond the store is heard here: the views it asks again,
   // the lines that say what changed and who did it.
-  /** @param {{ data: any }} event */
+  /** @param {LiveEvent} event */
   async function news({ data: e }) {
     // The store's own write of this event first.
     land();
@@ -322,13 +318,12 @@ function start({ window: w, document: d }) {
   }
 
   // ---- What the islands say ----
-  /** @param {(m: typeof import("./obeya-acts.render.js"), x: any) => any} fn @returns {(x: any) => Promise<any>} */
-  const later = (fn) => async (x) => fn(await acts(), x);
+  /** @template X @param {(m: Later, x: X) => unknown} fn */
+  const later = (fn) => async (/** @type {X} */ x) => fn(await acts(), x);
   /**
-   * What the first view's islands say, by event: "<islands>:<verb>", the
-   * islands that say it separated by spaces. The islands loaded later are
-   * heard by obeya-acts.js, which loads with them.
-   * @type {Record<string, (x: any) => void>}
+   * What the first view's islands say, by event: "<islands>:<verb>" (the
+   * types' FirstSays). The later ones are heard by obeya-acts.render.js.
+   * @type {FirstHeard}
    */
   const on = {
     "topbar:menu": (x) => {
@@ -373,7 +368,7 @@ function start({ window: w, document: d }) {
   };
   /** @type {(() => void)[]} */
   const handlers = [];
-  /** @template T @param {Record<string, (x: any) => T>} map */
+  /** @param {FirstHeard | LaterHeard} map */
   function listen(map) {
     for (const [key, fn] of Object.entries(map)) {
       const [names, verb] = key.split(":");
@@ -390,8 +385,8 @@ function start({ window: w, document: d }) {
   let heard = false;
   const hear = () => acts().then((m) => { if (!heard && alive) { heard = true; listen(m.events(P)); } });
 
-  /** What the parts loaded later work with. @type {any} */
-  const P = { w, d, body, f, S, set, setCur, page, ask, landing, toast, write, modal, ticketNow, releasesNow: () => peek(releases()), planning: null, peers: null, here: new Map(), there: new Map(), endLive: () => endLive(), boot: () => boot(),
+  /** @type {import("./obeya-types").Page} */
+  const P = { w, d, body, f, S, set, kept: KEPT, setCur, page, ask, landing, toast, write, modal, ticketNow, releasesNow: () => peek(releases()), planning: null, peers: null, here: new Map(), there: new Map(), endLive: () => endLive(), boot: () => boot(),
     signedOut, loadState, loadTickets, loadReleases, loadView, upsertChat, openChat, openTicket, openSheet, openList, closeList, newChat, closeSheet, reloadChat,
     gone, query, clearSearch };
 
@@ -574,14 +569,14 @@ function start({ window: w, document: d }) {
 function defineToast(w) {
   if (w.customElements.get("obeya-toast")) return;
   w.customElements.define("obeya-toast", class extends w.HTMLElement {
+    /** @type {number | undefined} */ timer;
     /** @param {string} text @param {{ label: string, fn: () => void }} [act] */
     say(text, act) {
-      const t = /** @type {any} */ (this);
       this.replaceChildren(text);
       this.hidden = false;
       if (act) this.append(button("obeya-toast-act", act.label, () => { this.hidden = true; act.fn(); }));
-      w.clearTimeout(t.timer);
-      t.timer = w.setTimeout(() => { this.hidden = true; }, act ? 6000 : 3500);
+      w.clearTimeout(this.timer);
+      this.timer = w.setTimeout(() => { this.hidden = true; }, act ? 6000 : 3500);
     }
   });
 }

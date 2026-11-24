@@ -42,7 +42,7 @@ use hyper::{Method, Request, Response};
 use hyper_util::rt::TokioIo;
 use obeya::gateway::Gateway;
 use obeya::memory::LocalMemory;
-use obeya::store::{ChatKind, Stores};
+use obeya::store::{ChatKind, SqliteStore};
 use obeya::web::App;
 use obeya::{Secret, decide, tools};
 use serde_json::{Value, json};
@@ -269,11 +269,11 @@ impl Room {
         let base = stand_in(ear.clone()).await;
         let model = Gateway::new(&base, POOL, Secret::new(GATEWAY_KEY), MODEL).unwrap();
         let dir = TestDir::new();
-        let stores = Arc::new(Stores::open(&dir.path().join("state")).unwrap());
+        let stores = Arc::new(SqliteStore::open(&dir.path().join("state")).unwrap());
         let industry = signed_in_industry();
         let clock = Arc::new(AtomicI64::new(NOW));
         let c = Arc::clone(&clock);
-        let memory = Arc::new(LocalMemory::new(Arc::clone(&stores)));
+        let memory = Arc::new(LocalMemory::new(stores.clone()));
         let app = App::new(
             site(),
             industry.clone(),
@@ -485,7 +485,8 @@ async fn a_tickets_turn_asks_as_before() {
     room.say(&cid, "Keep it").await;
     room.say(&cid, "One more thing").await;
     // A day on, the session has ended too.
-    room.clock.fetch_add(decide::DAY_MS + 1, Ordering::SeqCst);
+    room.clock
+        .fetch_add(decide::limits::DAY_MS + 1, Ordering::SeqCst);
     room.sign_in().await;
     room.ear.answer((503, "{}".to_owned()));
     room.say(&cid, "And now").await;
@@ -557,7 +558,8 @@ async fn a_catch_up_asks_as_before() {
         None,
         json!([call("k1", "keep_for_later", &json!({}))]),
     ));
-    room.ear.answer(says(&decide::kept_said(418, "question")));
+    room.ear
+        .answer(says(&decide::frozen::kept_said(418, "question")));
     room.say(&cid, "Change it so it counts per account").await;
     let mut t = tickets();
     for row in t["tickets"].as_array_mut().unwrap() {

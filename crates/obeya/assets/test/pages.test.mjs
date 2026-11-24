@@ -353,15 +353,12 @@ test("the kit is as its MANIFEST says, every file listed", () => {
   assert.deepEqual(kitFiles().filter((f) => f !== "kit/MANIFEST").map((f) => f.slice(4)), listed.map((l) => l[3]).sort());
 });
 
-test("the kit's types name what the kit exports", () => {
-  // An overload is one name.
-  const types = (/** @type {string} */ f) => [...new Set([...readFileSync(join(HERE, "test", "types", f), "utf8").matchAll(/^export (?:function|const|class) (\w+)/gm)].map((m) => m[1]))].sort();
+test("the kit's Solid types name what its library exports", () => {
+  // tsc reads the kit's modules and their JSDoc as they are; the bundle it
+  // cannot read, so its .d.ts must name the same exports. An overload is one name.
+  const types = [...new Set([...readFileSync(join(HERE, "kit", "vendor", "solid.d.ts"), "utf8").matchAll(/^export (?:function|const|class) (\w+)/gm)].map((m) => m[1]))].sort();
   const lib = text(LIBRARY).match(/export\{([^}]*)\}/);
   assert.ok(lib, "the library has one export list");
   assert.deepEqual(lib[1].split(",").map((x) => x.split(" as ").pop().trim()).sort(), [...EXPORTS].sort());
-  assert.deepEqual(types("kit/vendor/solid.d.ts"), [...EXPORTS].sort());
-  for (const f of ["island", "feed", "state", "parts", "stream", "press", "request"]) {
-    const js = [...code("kit/" + f + ".js").matchAll(/^export (?:async )?(?:function|const|class) (\w+)/gm)].map((m) => m[1]).sort();
-    assert.deepEqual(types("kit/" + f + ".d.ts"), js, f);
-  }
+  assert.deepEqual(types, [...EXPORTS].sort());
 });

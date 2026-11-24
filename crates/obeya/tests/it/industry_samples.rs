@@ -25,11 +25,12 @@ use obeya::asks::{
     AnswerAsk, ApplyAsk, AsCame, ChangeAsk, Choice, Close, CloseReason, CommentAsk, FileAsk,
     MoveAsk, Place, Press, PressKind, ReleaseKind, ReportAsk, Slot, SubAsk,
 };
-use obeya::decide::{self, Places, Stage};
+use obeya::decide::closing::{self, Field};
+use obeya::decide::{self, releases::Places, state::Stage};
 use obeya::fixture::{FixtureIndustry, World as FixtureWorld};
 use obeya::industry::{self, Down, Fail, HttpIndustry, Industry, On, Refusal, Why, read};
 use obeya::memory::LocalMemory;
-use obeya::store::Stores;
+use obeya::store::{SqliteStore, Store};
 use obeya::web::{App, Site};
 use obeya::{Secret, bridge, config};
 use serde_json::{Value, json};
@@ -170,10 +171,10 @@ fn every_answer_reads_as_its_type() {
     ] {
         let v: answers::View =
             answers::read(&body(name)).unwrap_or_else(|| panic!("{name} is not a view"));
-        assert!(decide::stage(&v.state.kind).is_some(), "{name}");
+        assert!(decide::state::stage(&v.state.kind).is_some(), "{name}");
         for a in &v.actions {
             assert!(
-                decide::PRESS_KINDS.contains(&a.kind.as_str()) || a.kind == "close",
+                PressKind::of(&a.kind).is_some() || a.kind == "close",
                 "{name}: a press Obeya knows: {}",
                 a.kind
             );
@@ -209,7 +210,10 @@ fn every_answer_reads_as_its_type() {
     }
     let go = body("act.json");
     assert_eq!(go["state"]["kind"], "not_ready");
-    assert_eq!(decide::stage("not_ready"), Some(decide::Stage::Idea));
+    assert_eq!(
+        decide::state::stage("not_ready"),
+        Some(decide::state::Stage::Idea)
+    );
     assert_eq!(go["progress"]["detail"]["at"], 0);
     // A close (D15): the view with industry's sentence beside it, and its
     // press last among the actions with the ways it takes.
@@ -225,7 +229,7 @@ fn every_answer_reads_as_its_type() {
         let last = b["actions"].as_array().unwrap().last().unwrap().clone();
         assert_eq!(last["kind"], "close", "{name}");
         assert_eq!(last["text"], "Close", "{name}");
-        assert_eq!(last["reasons"], json!(decide::CLOSE_REASONS), "{name}");
+        assert_eq!(last["reasons"], json!(CloseReason::WORDS), "{name}");
     }
     let v: answers::View = answers::read(&body("ticket.json")).unwrap();
     let ask = v.millwright.ask.expect("an open ask");
@@ -303,7 +307,7 @@ fn the_tickets_read_with_their_epics_and_their_releases_in_obeyas_words() {
     let places = crate::common::places_in(&r);
     let (list, at) = crate::common::tickets_in(&body("tickets.json"), &places).unwrap();
     assert_eq!(at.as_deref(), Some("2026-11-18T12:00:00Z"));
-    let by: BTreeMap<u64, decide::Ticket> = list.into_iter().map(|t| (t.n, t)).collect();
+    let by: BTreeMap<u64, decide::tickets::Ticket> = list.into_iter().map(|t| (t.n, t)).collect();
     assert_eq!(by.len(), 6, "every ticket is read");
     assert_eq!(by[&407].epic, Some(405));
     assert_eq!(by[&406].epic, Some(405));
@@ -357,8 +361,9 @@ fn a_ticket_in_a_plugins_phase_reads_by_its_name_and_frozen() {
     assert_eq!(state.stage_name(), "audit-review");
     assert!(state.own_frozen());
     // What a person reads names no label: only `state.phase` still has it.
-    let mut v = body("ticket.phase.json");
-    obeya::plain::view(&mut v);
+    let mut d = obeya::answers::Verbatim::parse(body("ticket.phase.json").to_string().as_bytes());
+    d.plain_view();
+    let v = d.as_json();
     let text = v.to_string();
     assert_eq!(text.matches("tehas:p-").count(), 1, "{text}");
     assert_eq!(v["state"]["says"], "In audit-review.");
@@ -366,11 +371,11 @@ fn a_ticket_in_a_plugins_phase_reads_by_its_name_and_frozen() {
     // The ticket list: #436 is kept, under no known stage, and frozen.
     let places = crate::common::places_in(&body("releases.json"));
     let (list, _) = crate::common::tickets_in(&body("tickets.phase.json"), &places).unwrap();
-    let by: BTreeMap<u64, decide::Ticket> = list.into_iter().map(|t| (t.n, t)).collect();
+    let by: BTreeMap<u64, decide::tickets::Ticket> = list.into_iter().map(|t| (t.n, t)).collect();
     assert_eq!(by.len(), 7, "every ticket is read");
     let t = &by[&436];
     assert_eq!((t.stage, t.kind.as_str()), (None, "tehas:p-audit-review"));
-    assert_eq!(decide::stage_name(&t.kind), "audit-review");
+    assert_eq!(decide::state::stage_name(&t.kind), "audit-review");
     assert!(t.frozen);
     assert_eq!(t.says, "In audit-review.");
     // The other tickets read as in tickets.json.
@@ -494,6 +499,73 @@ fn each_envelope_of_the_stream_is_passed_on_as_it_came() {
     }
 }
 
+/// Each envelope of industry's stream reaches the person's page through
+/// Obeya's server byte for byte (D30): read by the real client over HTTP,
+/// sent to the person's own pages and written on the live stream as one
+/// frame, `event: <name>` and the envelope as its one `data:` line. The
+/// sample's `id:` is industry's, for its own replay, and Obeya writes none.
+#[tokio::test]
+async fn each_envelope_reaches_the_page_byte_for_byte() {
+    let base = serve(Arc::default(), Plays::Envelopes).await;
+    let dir = TestDir::new();
+    let stores: Arc<dyn Store> = Arc::new(SqliteStore::open(&dir.path().join("state")).unwrap());
+    let app = Arc::new(App::new(
+        site(),
+        Arc::new(HttpIndustry::new(&base, LANDING, Secret::new(KEY)).unwrap()),
+        Arc::new(Script::default()),
+        Arc::new(LocalMemory::new(Arc::clone(&stores))),
+        stores,
+        Some(Secret::new(KEY)),
+    ));
+    let (status, b, h) = call(
+        &app,
+        Method::POST,
+        "/api/session",
+        Some(json!({"code": "abc", "verifier": "v".repeat(43)})),
+        None,
+    )
+    .await;
+    assert_eq!(status, 200, "{b}");
+    let cookie = h["set-cookie"].to_str().unwrap().split(';').next().unwrap();
+    let want: Vec<String> = events_of(&text("events.envelopes.sse"))
+        .into_iter()
+        .filter(|(kind, _)| answers::FACTORY_EVENTS.contains(&kind.as_str()))
+        .map(|(kind, data)| format!("event: {kind}\ndata: {data}\n\n"))
+        .collect();
+    assert_eq!(want.len(), 5, "{want:?}");
+    let req = Request::builder()
+        .uri(format!("/api/f/{FACTORY}/live"))
+        .header("host", "obeya.example.org")
+        .header("cookie", cookie)
+        .body(Full::new(Bytes::new()))
+        .unwrap();
+    let r = Arc::clone(&app).handle(req).await;
+    assert_eq!(r.status(), 200);
+    let mut body = r.into_body();
+    // Industry's stream ends after the sample and Obeya asks again, so
+    // the envelopes may come more than once: the first of each counts.
+    let mut got: Vec<String> = Vec::new();
+    let mut said = Vec::new();
+    let until = tokio::time::Instant::now() + Duration::from_secs(10);
+    while got.len() < want.len() {
+        let Ok(Some(Ok(frame))) = tokio::time::timeout_at(until, body.frame()).await else {
+            panic!("the stream ended or went quiet: {said:?}");
+        };
+        let Ok(data) = frame.into_data() else {
+            continue;
+        };
+        let frame = String::from_utf8(data.to_vec()).expect("the stream is UTF-8");
+        let named = frame
+            .strip_prefix("event: ")
+            .and_then(|f| f.split_once('\n'));
+        if named.is_some_and(|(name, _)| answers::FACTORY_EVENTS.contains(&name)) {
+            got.push(frame.clone());
+        }
+        said.push(frame);
+    }
+    assert_eq!(got, want);
+}
+
 #[test]
 fn obeyas_fragment_is_the_one_industry_takes_whole() {
     let want = json_of("fragment.json");
@@ -519,7 +591,15 @@ fn obeyas_fragment_is_the_one_industry_takes_whole() {
         1_795_003_200_000,
         Some(&list),
     );
-    assert_eq!(got, want);
+    assert_eq!(serde_json::to_value(&got).unwrap(), want);
+    // As bytes too: a `Value` compares its keys in any order, and the
+    // sample is read in its own order.
+    let bytes = serde_json::to_string(&want).unwrap();
+    assert!(
+        bytes.starts_with(r#"{"fragment":1,"factory":"acme-web","time":"#),
+        "the sample is read in its order: {bytes}"
+    );
+    assert_eq!(serde_json::to_string(&got).unwrap(), bytes);
 }
 
 #[test]
@@ -606,12 +686,14 @@ struct Asked {
 
 type Heard = Arc<Mutex<Vec<Asked>>>;
 
-/// What the stand-in answers: each route its sample, or one answer to
-/// every call, at once or after a wait, or one stream that sends its start
-/// and then stays open, or nothing at all.
+/// What the stand-in answers: each route its sample, the same with the
+/// stream of event envelopes for the stream, or one answer to every call,
+/// at once or after a wait, or one stream that sends its start and then
+/// stays open, or nothing at all.
 #[derive(Clone)]
 enum Plays {
     Samples,
+    Envelopes,
     One { status: u16, body: Bytes, sse: bool },
     Late { wait: Duration, body: Bytes },
     Open { start: Bytes },
@@ -736,10 +818,16 @@ async fn answer(
                 .header("content-type", "application/json")
                 .body(Full::new(body))
         }
-        Plays::Samples => match route(&method, &path) {
-            Some(name) if name.ends_with(".sse") => Response::builder()
-                .header("content-type", "text/event-stream")
-                .body(Full::new(Bytes::from(text(name)))),
+        Plays::Samples | Plays::Envelopes => match route(&method, &path) {
+            Some(name) if name.ends_with(".sse") => {
+                let name = match plays {
+                    Plays::Envelopes => "events.envelopes.sse",
+                    _ => name,
+                };
+                Response::builder()
+                    .header("content-type", "text/event-stream")
+                    .body(Full::new(Bytes::from(text(name))))
+            }
             Some(name) => {
                 let (status, b) = sample(name);
                 Response::builder()
@@ -891,7 +979,7 @@ async fn obeya_works_on_industrys_answers_end_to_end() {
     let heard: Heard = Arc::default();
     let base = stand_in(Arc::clone(&heard)).await;
     let dir = TestDir::new();
-    let stores = Arc::new(Stores::open(&dir.path().join("state")).unwrap());
+    let stores: Arc<dyn Store> = Arc::new(SqliteStore::open(&dir.path().join("state")).unwrap());
     let app = Arc::new(App::new(
         site(),
         Arc::new(HttpIndustry::new(&base, LANDING, Secret::new(KEY)).unwrap()),
@@ -1058,7 +1146,7 @@ async fn a_point_for_the_text_reaches_industry_end_to_end() {
     let heard: Heard = Arc::default();
     let base = stand_in(Arc::clone(&heard)).await;
     let dir = TestDir::new();
-    let stores = Arc::new(Stores::open(&dir.path().join("state")).unwrap());
+    let stores: Arc<dyn Store> = Arc::new(SqliteStore::open(&dir.path().join("state")).unwrap());
     let model = Arc::new(Script::default());
     for n in [432, 433] {
         let offer = crate::common::calls(
@@ -1443,7 +1531,7 @@ async fn the_fixture_answers_in_industrys_shapes() {
     else {
         panic!("the fixture's board and tickets read");
     };
-    let (list, _) = decide::tickets_from(&tickets, &Places::from_releases(&board.read));
+    let (list, _) = decide::tickets::tickets_from(&tickets, &Places::from_releases(&board.read));
     assert_eq!(list.len(), tickets.tickets.len());
     assert!(
         list.iter()
@@ -1591,15 +1679,12 @@ fn not_planned() -> Close {
 
 #[test]
 fn the_asks_words_are_decides() {
-    assert_eq!(PressKind::ALL.map(PressKind::word), decide::PRESS_KINDS);
-    for w in decide::PRESS_KINDS {
+    assert_eq!(PressKind::ALL.map(PressKind::word), PressKind::WORDS);
+    for w in PressKind::WORDS {
         assert_eq!(PressKind::of(w).map(PressKind::word), Some(w));
     }
-    assert_eq!(
-        CloseReason::ALL.map(CloseReason::word),
-        decide::CLOSE_REASONS
-    );
-    for w in decide::CLOSE_REASONS {
+    assert_eq!(CloseReason::ALL.map(CloseReason::word), CloseReason::WORDS);
+    for w in CloseReason::WORDS {
         assert_eq!(CloseReason::of(w).map(CloseReason::word), Some(w));
     }
     for w in ["current", "next", "backlog"] {
@@ -1771,7 +1856,7 @@ async fn each_named_method_reads_industrys_samples() {
         (p.run.as_str(), p.offset, p.next, p.size),
         ("work-406-2", 0, 212, Some(212))
     );
-    assert!(decide::session_piece(&Console::Piece(p)).is_some());
+    assert!(decide::console::session_piece(&Console::Piece(p)).is_some());
 
     let a = playing("plan.json").await.plan(ON).await.unwrap();
     assert_eq!((a.read.moved, a.doc.as_json()), (1, &body("plan.json")));
@@ -1867,7 +1952,7 @@ async fn each_named_method_reads_industrys_samples() {
                 .question
                 .as_ref()
                 .unwrap()
-                .choice_of(decide::END_SESSION),
+                .choice_of(decide::blueprint::END_SESSION),
             Some(Choice::End)
         );
     }
@@ -1996,7 +2081,7 @@ async fn each_named_method_reads_industrys_samples() {
     assert_eq!((f.subs.len(), f.epic), (0, None));
 
     let k = playing("skills.json").await.skills(ON).await.unwrap();
-    assert!(decide::skills_hold(&k));
+    assert!(decide::skills::skills_hold(&k));
     // A 404 is a refusal like any other, in industry's words.
     let r = playing("skills.missing.json").await.skills(ON).await;
     assert_eq!(why(r), Why::Missing);
@@ -2061,7 +2146,7 @@ async fn the_hints_are_obeyas_kinds() {
 /// What each named method sends is what its caller sends today, byte for
 /// byte: method, path and query, `Host`, the key, the session, the content
 /// type and the body. Each `json!` below is copied from its caller at the
-/// fork (web/api.rs, web/chat.rs, decide::close_request), with the inputs
+/// fork (web/api.rs, web/chat.rs, decide::closing::close_request), with the inputs
 /// the page or the helper gives it.
 #[tokio::test]
 async fn each_named_method_sends_todays_bytes() {
@@ -2249,11 +2334,15 @@ async fn each_named_method_sends_todays_bytes() {
             Some(json!({"issue": 434, "choice": word, "by": "janit"})),
         ));
     }
-    // decide::close_request, its checked request, and the bytes it sent
+    // decide::closing::close_request, its checked request, and the bytes it sent
     // at the fork.
-    for (act, close, today) in [
+    for (asked, close, today) in [
         (
-            json!({"reason": "duplicate", "of": 431, "note": "  Same as #431. "}),
+            closing::Asked {
+                reason: Some("duplicate"),
+                note: Field::Is("  Same as #431. "),
+                of: Field::Is(431),
+            },
             Close {
                 reason: CloseReason::Duplicate,
                 of: Some(431),
@@ -2262,12 +2351,20 @@ async fn each_named_method_sends_todays_bytes() {
             json!({"kind": "close", "reason": "duplicate", "of": 431, "note": "Same as #431."}),
         ),
         (
-            json!({"reason": "not_planned"}),
+            closing::Asked {
+                reason: Some("not_planned"),
+                note: Field::Missing,
+                of: Field::Missing,
+            },
             not_planned(),
             json!({"kind": "close", "reason": "not_planned"}),
         ),
         (
-            json!({"reason": "completed", "note": "Done in #512."}),
+            closing::Asked {
+                reason: Some("completed"),
+                note: Field::Is("Done in #512."),
+                of: Field::Missing,
+            },
             Close {
                 reason: CloseReason::Completed,
                 of: None,
@@ -2276,7 +2373,7 @@ async fn each_named_method_sends_todays_bytes() {
             json!({"kind": "close", "reason": "completed", "note": "Done in #512."}),
         ),
     ] {
-        assert_eq!(decide::close_request(433, &act), Ok(close.clone()));
+        assert_eq!(closing::close_request(433, &asked), Ok(close.clone()));
         let _ = i.close(ON, 433, &close).await;
         want.push(("POST", f("ticket/433/act"), true, Some(today)));
     }
@@ -2858,4 +2955,100 @@ fn a_pin_names_exactly_one_unit() {
     assert!(pin(json!({"issue": 7, "epic": 9})).is_err());
     assert!(pin(json!({"later": true})).is_err());
     assert!(pin(json!({"issue": "7"})).is_err());
+}
+
+// ------------------------------------- the ticket view's readers at the edge
+
+/// A ticket's view as industry's answer brings it, read by the client.
+fn doc_of(v: &Value) -> answers::Verbatim {
+    read::ticket(200, &serde_json::to_vec(v).unwrap())
+        .expect("reads")
+        .doc
+}
+
+#[test]
+fn the_recorded_tickets_progress_finish_and_presses_read() {
+    for (name, doing) in [
+        ("ticket.running.json", "At work"),
+        ("ticket.ready.json", "Waiting for a person to merge"),
+        ("ticket.json", "Stopped"),
+        ("ticket.stopped.json", "Stopped"),
+        ("ticket.phase.json", "In tehas:p-audit-review"),
+    ] {
+        let d = doc_of(&body(name));
+        let p = d.progress();
+        assert_eq!(p.doing.as_deref(), Some(doing), "{name}");
+        assert_eq!(p.step, None, "{name}: ticks is null");
+        assert_eq!(d.finished(), None, "{name}: not done");
+        assert!(d.presses().is_empty(), "{name}: no press in its chat");
+    }
+}
+
+#[test]
+fn a_finished_tickets_span_is_read_from_its_view() {
+    let rows = json!([[{"kind": "what", "text": "Shipped"}],
+                      [{"kind": "took", "pre": "planning ", "seconds": 2460}, {"kind": "took", "pre": "production ", "seconds": 8760}, {"kind": "tokens", "count": 9}]]);
+    let done = json!({"state": {"kind": "done"}, "progress": {"detail": {"rows": rows}}});
+    let took = |took| Some(answers::Finished { took });
+    assert_eq!(doc_of(&done).finished(), took(Some(11220)));
+    let running = json!({"state": {"kind": "running"}, "progress": {"detail": {"rows": rows}}});
+    assert_eq!(doc_of(&running).finished(), None);
+    let none = json!({"state": {"kind": "done"}, "progress": {"detail": {"rows": [[{"kind": "what", "text": "Shipped"}]]}}});
+    // Done with no spans is finished all the same, so it is asked once.
+    assert_eq!(doc_of(&none).finished(), took(None));
+    assert_eq!(
+        doc_of(&json!({"state": {"kind": "done"}, "progress": null})).finished(),
+        took(None)
+    );
+    assert_eq!(doc_of(&json!({"state": {"kind": 7}})).finished(), None);
+}
+
+#[test]
+fn where_the_work_stands_is_read_never_guessed() {
+    let v = json!({"progress": {"detail": {"ticks": {"at": 6, "total": 11}, "rows": [[
+        {"kind": "what", "text": "Writing the code"}, {"kind": "round", "at": 2, "limit": 3, "stopped": false},
+        {"kind": "since", "pre": "this step ", "at": 1_799_998_920}]]}}});
+    let p = doc_of(&v).progress();
+    assert_eq!(p.doing.as_deref(), Some("Writing the code"));
+    assert_eq!(p.step, Some((6, 11)));
+    assert_eq!(p.round, Some((2, Some(3))));
+    assert_eq!(p.since, Some(1_799_998_920));
+    let plan = json!({"progress": {"detail": {"ticks": null, "rows": [[
+        {"kind": "what", "text": "Drafting the plan"}, {"kind": "value", "pre": "turn ", "value": "2", "post": ""}]]}}});
+    let p = doc_of(&plan).progress();
+    assert_eq!(p.doing.as_deref(), Some("Drafting the plan"));
+    assert_eq!((p.turn, p.step), (Some(2), None));
+    assert_eq!(
+        doc_of(&json!({"progress": null})).progress(),
+        decide::frozen::Progress::default()
+    );
+    let odd = json!({"progress": {"detail": {"ticks": {"at": 12, "total": 11}, "rows": [[{"kind": "what", "text": " "}]]}}});
+    assert_eq!(doc_of(&odd).progress(), decide::frozen::Progress::default());
+}
+
+#[test]
+fn everyones_presses_are_read_from_the_tickets_chat() {
+    use decide::blueprint::Pressed;
+    let view = json!({"chat": [
+        {"kind": "press", "who": "bea", "at": 5},
+        {"kind": "press", "who": "alice", "at": 6},
+        {"kind": "press", "at": 8},
+        {"kind": "press", "who": "dan", "at": "9"},
+        {"kind": "say", "who": "carol", "at": 7}
+    ]});
+    assert_eq!(
+        doc_of(&view).presses(),
+        [
+            Pressed {
+                who: Some("bea".into()),
+                at: 5
+            },
+            Pressed {
+                who: Some("alice".into()),
+                at: 6
+            },
+            Pressed { who: None, at: 8 },
+        ]
+    );
+    assert!(doc_of(&json!({})).presses().is_empty());
 }

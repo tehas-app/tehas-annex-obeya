@@ -1,9 +1,9 @@
-// What the page's controller and its dialogs draw with, outside the
-// islands (which draw in Solid, obeya-parts.render.js): elements, the busy
-// sign, the helper's face, copying, and the stylesheets of the parts loaded
-// later. Follows tehas-industry's workshop kit (kit.js) and chat.js's
-// copying. Text from the tracker or a person is only ever set as text here.
-// No library: the islands' element files import this.
+// What the controller and its dialogs draw with, outside the islands:
+// elements, the busy sign, the helper's face, copying, the later parts'
+// stylesheets. After industry's workshop kit (kit.js) and chat.js. Text
+// from the tracker or a person is only set as text. No library: the
+// islands' element files import this.
+/** @import { Focused, Kept, KeptCtx } from "./obeya-types" */
 
 /** @type {Document} */
 let D;
@@ -51,9 +51,8 @@ export function face(cls) {
 }
 
 /**
- * Copies text. The clipboard API is there only on https and localhost; the
- * workshop is served over plain http on the tailnet, so a selected field
- * does it there. True only when it copied.
+ * Copies text: the clipboard API, on https and localhost, else a selected
+ * field (plain http). True only when it copied.
  * @param {string} text
  */
 export async function copy(text) {
@@ -101,15 +100,15 @@ export function css(name) {
  * An island's render module, loaded so that focus outlives the mount, which
  * empties the element: the node that had it, or the one drawn with its id,
  * gets it back with its caret. The render sees that node as ctx.had.
- * @param {string} tag @param {() => Promise<any>} load
+ * @param {string} tag @param {() => Promise<Kept>} load
  */
 export const keepFocus = (tag, load) => () => load().then((m) => {
-  const a = /** @type {any} */ (D.activeElement), had = a && a.closest(tag) ? a : null;
-  const at = had && typeof had.selectionStart === "number" ? [had.selectionStart, had.selectionEnd] : null;
-  return { ...m, mount(/** @type {HTMLElement} */ host, /** @type {any} */ ctx) {
+  const a = /** @type {Focused} */ (D.activeElement), had = a && a.closest(tag) ? a : null;
+  const at = had && typeof had.selectionStart === "number" ? [had.selectionStart, had.selectionEnd ?? null] : null;
+  return { ...m, mount(/** @type {HTMLElement} */ host, /** @type {KeptCtx} */ ctx) {
     const h = m.mount(host, { ...ctx, had });
-    const to = !had || D.activeElement === had ? null : had.isConnected ? had : had.id && host.querySelector("#" + had.id);
-    if (to) { to.focus({ preventScroll: true }); try { if (at) to.setSelectionRange(at[0], at[1]); } catch (_) { /* no caret here */ } }
+    const to = !had || D.activeElement === had ? null : had.isConnected ? had : had.id && /** @type {Focused} */ (host.querySelector("#" + had.id));
+    if (to) { to.focus({ preventScroll: true }); try { if (at) to.setSelectionRange?.(at[0], at[1]); } catch (_) { /* no caret here */ } }
     return h;
   } };
 });

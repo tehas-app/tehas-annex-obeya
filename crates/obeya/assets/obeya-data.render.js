@@ -14,7 +14,7 @@ import { PATH, bodies, signInNeeded } from "./obeya-routes.js";
 import { usePage } from "./obeya-page.state.js";
 import { LIVE as KIND } from "./obeya-events.js";
 
-/** @typedef {ReturnType<typeof feed>} Feed */
+/** @typedef {ReturnType<typeof feed>} Feed @import { Fed, LiveEvent, Refused, ReleasesFeed, StateBody, TicketsFeed } from "./obeya-types" */
 
 const HEADERS = { accept: "application/json" };
 const ASK = { credentials: /** @type {RequestCredentials} */ ("same-origin"), headers: HEADERS };
@@ -28,9 +28,9 @@ const source = (path, accept) => shared("obeya:" + path, () => {
 
 /** The person's state: their chats, pins, anchors, needs and commands. */
 export const person = () => source(PATH.state(), STATE);
-/** The factory's open tickets. */
+/** The factory's open tickets. @returns {TicketsFeed} */
 export const tickets = () => source(PATH.tickets(), TICKETS);
-/** The current release, the next one and the backlog. */
+/** The current release, the next one and the backlog. @returns {ReleasesFeed} */
 export const releases = () => source(PATH.releases(), RELEASES);
 /** Industry's view of ticket `n`. @param {number} n */
 export const view = (n) => source(PATH.view(n), VIEW);
@@ -51,7 +51,7 @@ export const presses = () => shared("obeya:presses", () => createOptimisticStore
  */
 export const shown = () => shared("obeya:shown", () => createOptimisticStore(() => ({ lines: usePage().state.cur.lines }), { lines: /** @type {import("./obeya-store.js").Line[]} */ ([]) }));
 
-/** What a feed holds now, read outside the islands; null before its first answer. @param {Feed} f */
+/** What a feed holds now, read outside the islands; null before its first answer. @template D @param {Fed<D>} f */
 export function peek(f) {
   try { return untrack(() => f.data()); } catch (_) { return null; }
 }
@@ -112,7 +112,7 @@ function factory({ type, data }) {
  * through the kit. A 4xx ends it, and `out` gets what it means
  * ("sign-in" for a 401) and the server's sentence, read from the refused
  * answer's body.
- * @param {((e: { data: any }) => void)[]} on @param {(why: import("./obeya-answers.js").Why, text: string) => void} out
+ * @param {((e: LiveEvent) => void)[]} on @param {(why: import("./obeya-answers.js").Why, text: string) => void} out
  * @returns {() => void} closes it
  */
 export function live(on, out) {
@@ -122,7 +122,7 @@ export function live(on, out) {
     const [s] = [opened, ...on, factory].map((fn) => stream(PATH.live(), { ...LIVE, on: fn }));
     createEffect(() => (s.state() === "closed" && refused(s.status()) ? s.status() : 0), (status) => {
       if (!status) return;
-      const body = /** @type {any} */ (untrack(() => s.error()))?.data;
+      const body = /** @type {Refused} */ (untrack(() => s.error()))?.data;
       dispose();
       out(meaning("live", status), body && typeof body.error === "string" ? body.error : "");
     });
@@ -143,7 +143,7 @@ export const follow = (read, fn) => createRoot((dispose) => { createEffect(read,
  * as before or not, so a sign-in that asks again is always heard. An
  * answer that failed goes into `failed` with its sentence; a 401 into
  * neither, since it asks for a sign-in.
- * @param {(b: any) => void} took @param {(why: string) => void} failed
+ * @param {(b: StateBody) => void} took @param {(why: string) => void} failed
  */
 export const each = (took, failed) => createRoot((dispose) => {
   const f = person();

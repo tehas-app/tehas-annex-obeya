@@ -19,10 +19,12 @@ test("nothing is formatted inside inline code", () => {
 });
 
 test("own chats link, another person's chat and unknown tickets stay text", () => {
-  const h = render("See Mustikka#dk4m6de2h and #j1i2j3123 and #999", refs);
+  // bq7k4m9x2 has a chat id's form but is not the person's: the lookup
+  // refuses it. j1i2j3123 is not in the form at all.
+  const h = render("See Mustikka#dk4m6de2h and #bq7k4m9x2 and #j1i2j3123 and #999", refs);
   assert.match(h, /<a class="obeya-ref-chip obeya-joined" href="\/f\/acme-web\/c\/dk4m6de2h" title="Dark mode"><span class="obeya-rc-bot">Mustikka<\/span>#dk4m6de2h<\/a>/);
-  assert.match(h, /#j1i2j3123/);
-  assert.doesNotMatch(h, /j1i2j3123"/);
+  assert.match(h, /and #bq7k4m9x2 and #j1i2j3123 and/);
+  assert.doesNotMatch(h, /bq7k4m9x2"|j1i2j3123"/);
   assert.match(h, /and #999<\/p>/);
 });
 

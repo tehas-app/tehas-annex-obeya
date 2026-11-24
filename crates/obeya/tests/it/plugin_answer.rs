@@ -87,13 +87,22 @@ fn an_answer_by_a_plugin_reads_with_its_unknown_how_and_fields() {
 fn an_answer_by_a_plugin_is_never_the_persons_press() {
     let v = answered_by_a_plugin();
     // The bot's press is someone else's, for every person.
-    assert_eq!(decide::others_pressed(&v, "alice"), [1_793_781_700]);
+    assert_eq!(
+        decide::blueprint::others_pressed(
+            &obeya::industry::read::ticket(200, &serde_json::to_vec(&v).unwrap())
+                .unwrap()
+                .doc
+                .presses(),
+            "alice"
+        ),
+        [1_793_781_700]
+    );
     let read: answers::View = answers::read(&v).unwrap();
     for (label, choice) in [
         ("Per account", "option:1"),
         ("Per internet address", "option:2"),
     ] {
-        assert!(!decide::waits_already(
+        assert!(!decide::presses::waits_already(
             read.waiting().as_ref(),
             "answer",
             Some(label)

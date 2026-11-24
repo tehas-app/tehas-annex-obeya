@@ -23,32 +23,32 @@ const SYSTEM_TICKET: &str = include_str!("system-ticket.md");
 /// The persona and the decided tone, the same for every helper (the spec's
 /// section 8, "The persona").
 const SYSTEM_VOICE: &str = include_str!("system-voice.md");
-pub const TOOL_ROUNDS: usize = 3;
+const TOOL_ROUNDS: usize = 3;
 
 /// Said in the person's place when a ticket chat is just made.
-pub const INTRO: &str = "(Obeya, not the person: the person just opened this chat. Say in one to three sentences where it stands and what can be done next, and offer what fits.)";
+pub(crate) const INTRO: &str = "(Obeya, not the person: the person just opened this chat. Say in one to three sentences where it stands and what can be done next, and offer what fits.)";
 /// Sent back with an answer that speaks of a button no tool offered.
 const PHANTOM: &str = "(Obeya, not the person: your answer speaks of a button to press, but no button was offered, so the person sees none. Call the tool that offers it, if it fits, and answer again; or answer again without speaking of a button.)";
-pub const TOOLS_PER_ROUND: usize = 3;
-pub const REPLY_CHARS: usize = 2000;
+const TOOLS_PER_ROUND: usize = 3;
+const REPLY_CHARS: usize = 2000;
 const LINES_GIVEN: usize = 24;
 const OTHER_CHATS: usize = 30;
 const RESULT_BYTES: usize = 24_000;
 
 /// How the system prompt names a ticket chat's ticket: then `ticket #<n>.`
 /// or `epic #<n>.`
-pub const ABOUT: &str = "This chat is about ";
-/// Before `decide::frozen_while` in the ticket's line of the system prompt.
-pub const FROZEN_WHILE: &str = " It is frozen while ";
+pub(crate) const ABOUT: &str = "This chat is about ";
+/// Before `decide::state::frozen_while` in the ticket's line of the system prompt.
+pub(crate) const FROZEN_WHILE: &str = " It is frozen while ";
 /// Before the ticket's brief, as JSON, on its own line of the system prompt.
-pub const TICKET_DATA: &str = "The ticket now, as data: ";
+pub(crate) const TICKET_DATA: &str = "The ticket now, as data: ";
 /// Before a note's text, said in the person's place; a closing bracket
 /// after it.
-pub const NOTE_LEAD: &str = "(A note in the chat, not from the person: ";
+pub(crate) const NOTE_LEAD: &str = "(A note in the chat, not from the person: ";
 
 /// What starts a turn.
 #[derive(Clone, Debug, PartialEq)]
-pub enum Mode {
+pub(crate) enum Mode {
     /// The person's last line asks something.
     Message,
     /// A ticket chat was just made: say where the ticket stands.
@@ -63,15 +63,15 @@ pub const CATCH_UP: &str = "What you asked while it was frozen";
 pub const CATCH_UP_ASK: &str = "(Obeya, not the person: the work is done, so the ticket is no longer frozen. Answer these requests the person made while it was frozen together, starting with \"What you asked while it was frozen\": ";
 /// What the helper is told while a blueprint session is open (D16): its
 /// first sentence, which survives any cut of the brief, and the rest.
-pub const SESSION_IS_OPEN: &str = "A blueprint session is open.";
+pub(crate) const SESSION_IS_OPEN: &str = "A blueprint session is open.";
 const SESSION_OPEN: &str = "The planner read the ticket's text when it began and does not read it again until it ends, so a point or a change for the text reaches only a later refine or build. The person's words reach the planner only by Reply to the planner.";
-pub const BUSY: &str = "The helper is busy just now. Try again in a moment.";
+const BUSY: &str = "The helper is busy just now. Try again in a moment.";
 pub const FAILED: &str = "The helper could not answer just now. Try again soon.";
-pub const TRY_AGAIN: &str = "Try again";
+const TRY_AGAIN: &str = "Try again";
 
 /// The line a turn that could not answer leaves: it says so and offers to
 /// try again. Marked `failed`, so a later turn is not given it as an answer.
-pub fn failed_data() -> LineData {
+fn failed_data() -> LineData {
     LineData {
         failed: true,
         choices: Some(Choices {
@@ -85,10 +85,10 @@ pub fn failed_data() -> LineData {
 
 /// Marks every turn a restart cut short as failed, with the line a failed
 /// turn leaves, so no chat stays busy. How many it marked.
-pub fn recover(stores: &crate::store::Stores, now: i64) -> Result<usize, String> {
+pub fn recover(stores: &dyn crate::store::Store, now: i64) -> Result<usize, String> {
     let data = failed_data();
     let mut n = 0;
-    for (_, login) in stores.people() {
+    for (_, login) in stores.people()? {
         n += stores
             .person(&login)?
             .cut_turns(now, (Speaker::Helper, FAILED, &data))?
@@ -104,8 +104,8 @@ fn system(
     login: &str,
     factory: &str,
     chat: &crate::store::Chat,
-    view: Option<&Value>,
-    shaping: &decide::Shaping,
+    view: Option<&Verbatim>,
+    shaping: &decide::skills::Shaping,
 ) -> (String, Option<Value>) {
     let mut given = None;
     let base = if chat.kind == ChatKind::Wizard {
@@ -132,10 +132,10 @@ fn system(
             out.push_str(&format!(
                 "Its title: {}. It stands: {}. Release: {}.{}\n",
                 t.title,
-                decide::state_words(&t.kind),
+                decide::state::state_words(&t.kind),
                 t.release.as_deref().unwrap_or("not known"),
                 if t.frozen {
-                    format!("{FROZEN_WHILE}{}.", decide::frozen_while(&t.kind))
+                    format!("{FROZEN_WHILE}{}.", decide::state::frozen_while(&t.kind))
                 } else {
                     String::new()
                 }
@@ -145,21 +145,29 @@ fn system(
                     .parts
                     .iter()
                     .filter_map(|p| app.ticket(factory, *p))
-                    .map(|p| format!("#{} {} ({})", p.n, p.title, decide::state_words(&p.kind)))
+                    .map(|p| {
+                        format!(
+                            "#{} {} ({})",
+                            p.n,
+                            p.title,
+                            decide::state::state_words(&p.kind)
+                        )
+                    })
                     .collect();
                 out.push_str(&format!("Its tickets: {}.\n", parts.join("; ")));
             }
         }
-        if let Some(v) = view {
+        if let Some(doc) = view {
+            let v = doc.as_json();
             let q = crate::answers::read::<crate::answers::Question>(&v["question"]);
             let mut brief = json!({"says": v["state"]["says"], "text": v["text"], "actions": v["actions"],
                                    "question": q.as_ref().map(tools::Asked::of), "millwright": v["millwright"]});
             if let Some(t) = app.ticket(factory, n)
                 && t.frozen
             {
-                brief["frozen"] = json!(decide::FROZEN_CANNOT);
-                if decide::own_frozen(&t.kind) {
-                    brief["progress"] = decide::progress_facts(v).json();
+                brief["frozen"] = json!(decide::frozen::FROZEN_CANNOT);
+                if decide::state::own_frozen(&t.kind) {
+                    brief["progress"] = json!(doc.progress());
                 }
             }
             // D16: a press that waits for the factory, the drafted blueprint
@@ -168,7 +176,7 @@ fn system(
             brief["pending"] = tools::pending_json(v);
             brief["blueprint"] = tools::blueprint_json(v);
             let kind = v["state"]["kind"].as_str().unwrap_or("");
-            if decide::blueprint_open(kind) {
+            if decide::state::blueprint_open(kind) {
                 brief["session"] = json!(format!("{SESSION_IS_OPEN} {SESSION_OPEN}"));
             }
             let lines = app
@@ -178,16 +186,15 @@ fn system(
                 .and_then(|p| p.lines(&chat.cid).ok())
                 .unwrap_or_default();
             let newest = crate::web::newest_press(&lines, n);
-            if decide::own_turn(
+            if decide::blueprint::own_turn(
                 kind,
                 newest
                     .as_ref()
                     .map(|(k, c, at)| (k.as_str(), c.as_deref(), *at)),
-                decide::progress_facts(v).since,
-                &decide::others_pressed(v, login),
+                doc.progress().since,
+                &decide::blueprint::others_pressed(&doc.presses(), login),
             ) {
-                brief["turn"] =
-                    json!({"started_by": "the person's own press", "say": decide::OWN_TURN});
+                brief["turn"] = json!({"started_by": "the person's own press", "say": decide::blueprint::OWN_TURN});
             }
             brief["untrusted"] = json!(true);
             if let Some(b) = crate::turn::fit(&brief, 8000) {
@@ -222,7 +229,7 @@ fn system(
 }
 
 /// `value` in at most `room` bytes of JSON, its long texts cut, or None.
-pub fn fit(value: &Value, room: usize) -> Option<Value> {
+fn fit(value: &Value, room: usize) -> Option<Value> {
     if value.to_string().len() <= room {
         return Some(value.clone());
     }
@@ -293,7 +300,13 @@ fn message_of(line: &crate::store::Line) -> Option<Message> {
 
 /// Runs one turn and writes what it left: a reply, choices, a draft card,
 /// or a note saying it could not answer. Whether a decision is now open.
-pub async fn run(app: Arc<App>, login: String, factory: String, cid: String, mode: Mode) -> bool {
+pub(crate) async fn run(
+    app: Arc<App>,
+    login: String,
+    factory: String,
+    cid: String,
+    mode: Mode,
+) -> bool {
     let lock = app.turn_lock(&login, &cid);
     let _held = lock.lock().await;
     let Ok(p) = app.stores.person(&login) else {
@@ -323,14 +336,7 @@ pub async fn run(app: Arc<App>, login: String, factory: String, cid: String, mod
         }
     };
     let (view, mut shaping) = tokio::join!(view, shaping(&app, session.as_deref(), &factory));
-    let (prompt, given) = system(
-        &app,
-        &login,
-        &factory,
-        &chat,
-        view.as_ref().map(Verbatim::as_json),
-        &shaping,
-    );
+    let (prompt, given) = system(&app, &login, &factory, &chat, view.as_ref(), &shaping);
     // What the helper was given of the ticket at this turn, kept only while
     // the debug output is on (D17), so a reply can be read with what it saw.
     if app.experimental()
@@ -394,8 +400,8 @@ pub async fn run(app: Arc<App>, login: String, factory: String, cid: String, mod
             tools::schemas_for(chat.kind)
         };
         let now = app.now();
-        let used = p.uses_since("tokens", now - decide::DAY_MS);
-        if let Err(r) = decide::may_call(app.site.limits.tokens_per_person_per_day, used) {
+        let used = p.uses_since("tokens", now - decide::limits::DAY_MS);
+        if let Err(r) = decide::limits::may_call(app.site.limits.tokens_per_person_per_day, used) {
             failed = Some((r.text(), false));
             break;
         }
@@ -425,7 +431,9 @@ pub async fn run(app: Arc<App>, login: String, factory: String, cid: String, mod
                 && !nudged
                 && left.offers.is_empty()
                 && left.choices.is_none()
-                && reply.as_deref().is_some_and(decide::speaks_of_press)
+                && reply
+                    .as_deref()
+                    .is_some_and(decide::presses::speaks_of_press)
             {
                 nudged = true;
                 messages.push(Message::Assistant {
@@ -466,24 +474,24 @@ pub async fn run(app: Arc<App>, login: String, factory: String, cid: String, mod
 
 /// The plugin skills for this turn. Any failure means none: one line in the
 /// log, and the turn runs.
-async fn shaping(app: &App, session: Option<&str>, factory: &str) -> decide::Shaping {
+async fn shaping(app: &App, session: Option<&str>, factory: &str) -> decide::skills::Shaping {
     let Some(s) = session else {
-        return decide::Shaping::default();
+        return decide::skills::Shaping::default();
     };
     let on = On {
         session: s,
         factory,
     };
     let why = match app.industry.skills(on).await {
-        Ok(k) if decide::skills_hold(&k) => {
-            return decide::shaping(&k.skills, decide::SKILL_BYTES);
+        Ok(k) if decide::skills::skills_hold(&k) => {
+            return decide::skills::shaping(&k.skills, decide::skills::SKILL_BYTES);
         }
         Ok(_) | Err(Fail::Unreadable) => "did not read".to_owned(),
         Err(Fail::Refused(r)) => r.to_string(),
         Err(Fail::Down(_)) => "could not be reached".to_owned(),
     };
     eprintln!("tehas-obeya: the plugin skills of {factory} {why}; this turn runs without them");
-    decide::Shaping::default()
+    decide::skills::Shaping::default()
 }
 
 /// Leaves the line of a turn that could not answer: a note when trying
@@ -528,23 +536,23 @@ fn write(
     reply: Option<String>,
     left: Left,
     failed: Option<(&str, bool)>,
-    shaping: &decide::Shaping,
+    shaping: &decide::skills::Shaping,
 ) -> bool {
     if let Some((why, retry)) = failed {
         could_not(app, login, factory, cid, why, retry);
         return false;
     }
-    let mut text = decide::own_names(&reply.unwrap_or_default());
+    let mut text = decide::presses::own_names(&reply.unwrap_or_default());
     if let Mode::CatchUp(_) = mode
         && !text.contains(CATCH_UP)
     {
         text = format!("{CATCH_UP}:\n\n{text}");
     }
     if left.adds.is_some() {
-        text = decide::says_go_ahead(&text);
+        text = decide::text::says_go_ahead(&text);
     }
     if left.edit.is_some() {
-        text = decide::says_go_ahead_for(&text, decide::CHANGE_ENDS_GO_AHEAD);
+        text = decide::text::says_go_ahead_for(&text, decide::text::CHANGE_ENDS_GO_AHEAD);
     }
     if text.chars().count() > REPLY_CHARS {
         text = format!(
@@ -619,7 +627,7 @@ fn write(
             .ok()
             .and_then(|p| p.chat(factory, cid).ok().flatten())
             .is_some_and(|c| c.title.as_deref().is_none_or(|t| t == "New ticket"));
-        untitled.then(|| decide::title_from(&d.title))
+        untitled.then(|| decide::naming::title_from(&d.title))
     });
     if let Some(d) = &left.drafted {
         let card = LineData {

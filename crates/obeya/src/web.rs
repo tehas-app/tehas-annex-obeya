@@ -33,35 +33,35 @@ use crate::asks::{
     ApplyAsk, ChangeAsk, Close, CommentAsk, FileAsk, MoveAsk, Press, ReleaseKind, ReportAsk,
 };
 use crate::config::Limits;
-use crate::decide::{self, Ticket};
+use crate::decide::{self, tickets::Ticket};
 use crate::industry::{Down, Fail, Industry, On, Why};
 use crate::live::{Hub, News};
 use crate::memory::{Hit, Memory};
 use crate::model::Model;
 use crate::session::{Sessions, Standing};
-use crate::store::{Chat, Draft, Line, LineData, Speaker, Stores, Summary};
+use crate::store::{Chat, Draft, Line, LineData, Speaker, Store, Summary};
 use crate::{Fut, Secret, assets, bridge, fixture};
 
 pub type Out = BoxBody<Bytes, Infallible>;
 
-pub const BODY_MAX: usize = 64 << 10;
+const BODY_MAX: usize = 64 << 10;
 /// An attachment of 10 MB, as base64, with room for the JSON around it.
-pub const UPLOAD_MAX: usize = 14 << 20;
+const UPLOAD_MAX: usize = 14 << 20;
 /// A debug output of 2 MiB, escaped as JSON, with the person's words (D17).
-pub const REPORT_MAX: usize = (4 << 20) + (64 << 10);
-pub const COOKIE: &str = "obeya_session";
-pub const SECURE_COOKIE: &str = "__Host-obeya_session";
+const REPORT_MAX: usize = (4 << 20) + (64 << 10);
+const COOKIE: &str = "obeya_session";
+const SECURE_COOKIE: &str = "__Host-obeya_session";
 
-pub const SIGN_IN: &str = "Sign in to carry on. Your chats are kept.";
+const SIGN_IN: &str = "Sign in to carry on. Your chats are kept.";
 
-pub const WENT_WRONG: &str = "Something went wrong on Obeya's side. Try again soon.";
-pub const NOT_FROM_PAGE: &str = "This press must come from the page itself.";
-pub const NO_READ: &str = "You cannot read this factory's tickets.";
-pub const NO_OBEYA: &str = "There is no Obeya here.";
-pub const DOWN: &str = "Obeya cannot reach the factory's records just now. Try again soon.";
-pub const NOT_HERE: &str = "This chat is not here.";
+const WENT_WRONG: &str = "Something went wrong on Obeya's side. Try again soon.";
+const NOT_FROM_PAGE: &str = "This press must come from the page itself.";
+const NO_READ: &str = "You cannot read this factory's tickets.";
+const NO_OBEYA: &str = "There is no Obeya here.";
+const DOWN: &str = "Obeya cannot reach the factory's records just now. Try again soon.";
+const NOT_HERE: &str = "This chat is not here.";
 pub const STALE: &str = "This chat changed in another window. It is shown as it is now.";
-pub const PINS_FULL: &str = "Five chats are pinned. Unpin one first.";
+const PINS_FULL: &str = "Five chats are pinned. Unpin one first.";
 
 /// What the page and the API are told about this Obeya.
 #[derive(Clone, Debug)]
@@ -81,7 +81,7 @@ pub struct Site {
 
 /// The factory's tickets as Obeya last read them.
 #[derive(Clone, Debug)]
-pub struct Cache {
+struct Cache {
     pub list: Vec<Ticket>,
     pub generated: Option<String>,
     pub at: i64,
@@ -111,7 +111,7 @@ pub struct App {
     pub industry: Arc<dyn Industry>,
     pub model: Arc<dyn Model>,
     pub memory: Arc<dyn Memory>,
-    pub stores: Arc<Stores>,
+    pub stores: Arc<dyn Store>,
     pub sessions: Arc<Sessions>,
     pub hub: Hub,
     clock: Box<dyn Fn() -> i64 + Send + Sync>,
@@ -349,11 +349,11 @@ fn kit(mut r: Response<Out>) -> Response<Out> {
     r
 }
 
-pub fn body(bytes: impl Into<Bytes>) -> Out {
+fn body(bytes: impl Into<Bytes>) -> Out {
     Full::new(bytes.into()).map_err(|e| match e {}).boxed()
 }
 
-pub fn reply(status: StatusCode, kind: &'static str, b: impl Into<Bytes>) -> Response<Out> {
+fn reply(status: StatusCode, kind: &'static str, b: impl Into<Bytes>) -> Response<Out> {
     let mut r = Response::new(body(b));
     *r.status_mut() = status;
     r.headers_mut()
@@ -361,7 +361,7 @@ pub fn reply(status: StatusCode, kind: &'static str, b: impl Into<Bytes>) -> Res
     r
 }
 
-pub fn json_reply<T: serde::Serialize + ?Sized>(status: StatusCode, v: &T) -> Response<Out> {
+fn json_reply<T: serde::Serialize + ?Sized>(status: StatusCode, v: &T) -> Response<Out> {
     match serde_json::to_string(v) {
         Ok(text) => reply(status, "application/json", text),
         // Not seen: what Obeya answers is JSON already, or plain fields.
@@ -370,22 +370,22 @@ pub fn json_reply<T: serde::Serialize + ?Sized>(status: StatusCode, v: &T) -> Re
     }
 }
 
-pub fn ok<T: serde::Serialize + ?Sized>(v: &T) -> Response<Out> {
+fn ok<T: serde::Serialize + ?Sized>(v: &T) -> Response<Out> {
     json_reply(StatusCode::OK, v)
 }
 
-pub fn error(status: StatusCode, why: &str) -> Response<Out> {
+fn error(status: StatusCode, why: &str) -> Response<Out> {
     json_reply(status, &json!({"error": why}))
 }
 
-pub fn sign_in() -> Response<Out> {
+fn sign_in() -> Response<Out> {
     json_reply(
         StatusCode::UNAUTHORIZED,
         &json!({"error": SIGN_IN, "sign_in": true}),
     )
 }
 
-pub fn not_found() -> Response<Out> {
+fn not_found() -> Response<Out> {
     reply(
         StatusCode::NOT_FOUND,
         "text/plain; charset=utf-8",
@@ -398,7 +398,7 @@ fn segments(path: &str) -> Vec<&str> {
 }
 
 /// One query parameter, percent-decoded.
-pub fn query(q: Option<&str>, name: &str) -> Option<String> {
+fn query(q: Option<&str>, name: &str) -> Option<String> {
     q?.split('&').find_map(|pair| {
         let (k, v) = pair.split_once('=').unwrap_or((pair, ""));
         (k == name).then(|| percent_decode(v))
@@ -447,7 +447,7 @@ impl App {
         industry: Arc<dyn Industry>,
         model: Arc<dyn Model>,
         memory: Arc<dyn Memory>,
-        stores: Arc<Stores>,
+        stores: Arc<dyn Store>,
         key: Option<Secret>,
     ) -> App {
         let sessions = Arc::new(Sessions::default());
@@ -497,7 +497,7 @@ impl App {
 
     /// Whether the experimental parts are on (D17): `[obeya] experimental`,
     /// or in the fixture, its world's.
-    pub fn experimental(&self) -> bool {
+    pub(crate) fn experimental(&self) -> bool {
         match &self.fixture {
             Some(w) => w.experimental(),
             None => self.site.experimental,
@@ -509,7 +509,7 @@ impl App {
     }
 
     /// Runs `fut` in the background, counted for [`App::settled`].
-    pub fn spawn(self: &Arc<Self>, fut: impl Future<Output = ()> + Send + 'static) {
+    fn spawn(self: &Arc<Self>, fut: impl Future<Output = ()> + Send + 'static) {
         self.tasks.fetch_add(1, Ordering::SeqCst);
         let guard = Running(Arc::clone(&self.tasks));
         tokio::spawn(async move {
@@ -526,7 +526,7 @@ impl App {
     }
 
     /// Forgets what the fixture changes: tickets read, turns, presses.
-    pub(crate) fn forget(&self) {
+    fn forget(&self) {
         self.tickets
             .lock()
             .unwrap_or_else(|e| e.into_inner())
@@ -603,10 +603,10 @@ impl App {
             }
             (&Method::GET, ["f", f, ""]) => self.page(f, true, &headers).await,
             (&Method::GET, ["f", f, "c", cid]) => {
-                self.page(f, decide::is_chat_id(cid), &headers).await
+                self.page(f, decide::refs::is_chat_id(cid), &headers).await
             }
             (&Method::GET, ["f", f, "t", n]) => {
-                self.page(f, decide::ticket_number(n).is_some(), &headers)
+                self.page(f, decide::refs::ticket_number(n).is_some(), &headers)
                     .await
             }
             (&Method::GET, ["assets", rest @ ..]) => return asset(&rest.join("/"), &headers),
@@ -625,7 +625,8 @@ impl App {
                 // on a ticket and no releases (D25);
                 // `{"experimental": "on"}`: the debug output and its filing
                 // (D17), with `"report": "none"` for a person who may not
-                // file.
+                // file; `{"search": "unread"}`: a search of the person's
+                // chats that cannot be read.
                 let b = serde_json::from_slice::<Value>(&raw).unwrap_or(Value::Null);
                 let rolling = match b["roll"].as_str() {
                     Some("prepare") => fixture::Rolling::On,
@@ -653,6 +654,7 @@ impl App {
                 self.reset(sample, b["person"] == "first-sign-in").await;
                 if let Some(w) = &self.fixture {
                     w.set_debug(b["experimental"] == "on", b["report"] != "none");
+                    w.set_search_down(b["search"] == "unread");
                 }
                 ok(&json!({"reset": true}))
             }
@@ -754,7 +756,7 @@ impl App {
     // ------------------------------------------------------------ people
 
     /// The person a request is from, or the answer to give instead.
-    pub(crate) fn who(&self, headers: &HeaderMap) -> Result<Who, Response<Out>> {
+    fn who(&self, headers: &HeaderMap) -> Result<Who, Response<Out>> {
         if let Some(w) = &self.fixture {
             return Ok(Who {
                 login: w.login().to_owned(),
@@ -774,7 +776,7 @@ impl App {
     }
 
     /// Whether a write comes from Obeya's own page.
-    pub(crate) fn is_from_page(&self, headers: &HeaderMap) -> bool {
+    fn is_from_page(&self, headers: &HeaderMap) -> bool {
         let origin = headers.get(header::ORIGIN).and_then(|v| v.to_str().ok());
         match &self.fixture {
             Some(_) => {
@@ -786,7 +788,7 @@ impl App {
     }
 
     /// The session cookie that holds `id`.
-    pub(crate) fn cookie(&self, id: &str, max_age: Option<u32>) -> String {
+    fn cookie(&self, id: &str, max_age: Option<u32>) -> String {
         let age = max_age.map_or(String::new(), |a| format!("; Max-Age={a}"));
         if self.site.url.starts_with("https://") {
             format!("{SECURE_COOKIE}={id}; Path=/; HttpOnly; SameSite=Lax; Secure{age}")
@@ -796,11 +798,7 @@ impl App {
     }
 
     /// What `who` may do on `factory`, from industry, kept a minute.
-    pub(crate) async fn standing(
-        &self,
-        who: &Who,
-        factory: &str,
-    ) -> Result<Standing, Response<Out>> {
+    async fn standing(&self, who: &Who, factory: &str) -> Result<Standing, Response<Out>> {
         if !self.site.factories.contains_key(factory) {
             return Err(error(StatusCode::NOT_FOUND, NO_OBEYA));
         }
@@ -856,7 +854,7 @@ impl App {
 
     /// The answer to a call industry did not answer: sign in again, or
     /// try again soon.
-    pub(crate) fn down(&self, who: &Who, d: Down) -> Response<Out> {
+    fn down(&self, who: &Who, d: Down) -> Response<Out> {
         match d {
             Down::SignIn => {
                 self.sessions.end_industry(&who.industry);
@@ -868,7 +866,7 @@ impl App {
     }
 
     /// A live industry session of `login`, for work in the background.
-    pub fn session_of(&self, login: &str) -> Option<String> {
+    pub(crate) fn session_of(&self, login: &str) -> Option<String> {
         if self.fixture.is_some() {
             return Some("fixture".to_owned());
         }
@@ -878,7 +876,7 @@ impl App {
     // ----------------------------------------------------------- tickets
 
     /// The factory's tickets as last read.
-    pub fn tickets_of(&self, factory: &str) -> Vec<Ticket> {
+    pub(crate) fn tickets_of(&self, factory: &str) -> Vec<Ticket> {
         self.tickets
             .lock()
             .unwrap_or_else(|e| e.into_inner())
@@ -887,7 +885,7 @@ impl App {
             .unwrap_or_default()
     }
 
-    pub fn ticket(&self, factory: &str, n: u64) -> Option<Ticket> {
+    pub(crate) fn ticket(&self, factory: &str, n: u64) -> Option<Ticket> {
         self.tickets
             .lock()
             .unwrap_or_else(|e| e.into_inner())
@@ -896,19 +894,19 @@ impl App {
     }
 
     /// The planning plus production seconds of the factory's last finished
-    /// tickets, newest last, at most [`decide::ESTIMATE_PAST_MAX`]: the
+    /// tickets, newest last, at most [`decide::frozen::ESTIMATE_PAST_MAX`]: the
     /// highest numbers stand for the newest. Factory data only, read as
     /// `session`; a view that cannot be read is left out and read again
     /// next time.
-    pub async fn past_durations(&self, factory: &str, session: &str) -> Vec<i64> {
+    pub(crate) async fn past_durations(&self, factory: &str, session: &str) -> Vec<i64> {
         let mut done: Vec<u64> = self
             .tickets_of(factory)
             .iter()
-            .filter(|t| !t.is_epic && t.stage == Some(decide::Stage::Ship))
+            .filter(|t| !t.is_epic && t.stage == Some(decide::state::Stage::Ship))
             .map(|t| t.n)
             .collect();
         done.sort_unstable_by(|a, b| b.cmp(a));
-        done.truncate(decide::ESTIMATE_PAST_MAX);
+        done.truncate(decide::frozen::ESTIMATE_PAST_MAX);
         let mut out = Vec::new();
         for n in done {
             let key = (factory.to_owned(), n);
@@ -921,16 +919,18 @@ impl App {
             let span = match known {
                 Some(s) => s,
                 None => match self.industry.ticket(On { session, factory }, n).await {
-                    // Read by key, whether or not it reads as a view.
-                    Ok(t) if t.doc.as_json()["state"]["kind"] == json!("done") => {
-                        let s = decide::took(t.doc.as_json());
-                        self.took
-                            .lock()
-                            .unwrap_or_else(|e| e.into_inner())
-                            .insert(key, s);
-                        s
-                    }
-                    _ => None,
+                    // Read as it came, whether or not it reads as a view.
+                    Ok(t) => match t.doc.finished() {
+                        Some(f) => {
+                            self.took
+                                .lock()
+                                .unwrap_or_else(|e| e.into_inner())
+                                .insert(key, f.took);
+                            f.took
+                        }
+                        None => None,
+                    },
+                    Err(_) => None,
                 },
             };
             out.extend(span);
@@ -950,7 +950,7 @@ impl App {
     /// Reads the factory's tickets from industry as `session`, keeps them,
     /// and tells what changed: the pages, the chats about a ticket whose
     /// stage moved, and those about a ready ticket whose preview came up.
-    pub async fn refresh(self: &Arc<Self>, factory: &str, session: &str) -> Result<Cache, Down> {
+    async fn refresh(self: &Arc<Self>, factory: &str, session: &str) -> Result<Cache, Down> {
         // Where each ticket is comes from the releases: the list names only
         // the version of its milestone.
         let on = On { session, factory };
@@ -962,11 +962,11 @@ impl App {
             Err(_) => return Err(Down::Unreachable),
         };
         let places = match r {
-            Ok(Board::Read(r)) => decide::Places::from_releases(&r.read),
+            Ok(Board::Read(r)) => decide::releases::Places::from_releases(&r.read),
             Err(Fail::Down(d @ (Down::SignIn | Down::NotReader))) => return Err(d),
-            _ => decide::Places::default(),
+            _ => decide::releases::Places::default(),
         };
-        let (list, generated) = decide::tickets_from(&a, &places);
+        let (list, generated) = decide::tickets::tickets_from(&a, &places);
         let fresh = Cache {
             list,
             generated,
@@ -976,10 +976,10 @@ impl App {
             let mut cache = self.tickets.lock().unwrap_or_else(|e| e.into_inner());
             let old = cache.get(factory);
             let changes = old
-                .map(|o| decide::changes(&o.list, &fresh.list))
+                .map(|o| decide::news::changes(&o.list, &fresh.list))
                 .unwrap_or_default();
             let previews = old
-                .map(|o| decide::previews_up(&o.list, &fresh.list))
+                .map(|o| decide::news::previews_up(&o.list, &fresh.list))
                 .unwrap_or_default();
             let changed = old.is_none_or(|o| o.list != fresh.list);
             cache.insert(factory.to_owned(), fresh.clone());
@@ -1013,7 +1013,7 @@ impl App {
     }
 
     /// The tickets, read again when older than `max_age` milliseconds.
-    pub(crate) async fn tickets_fresh(
+    async fn tickets_fresh(
         self: &Arc<Self>,
         factory: &str,
         session: &str,
@@ -1028,7 +1028,7 @@ impl App {
         self.refresh(factory, session).await
     }
 
-    pub(crate) fn note_press(&self, factory: &str, n: u64) {
+    fn note_press(&self, factory: &str, n: u64) {
         self.pressed
             .lock()
             .unwrap_or_else(|e| e.into_inner())
@@ -1037,7 +1037,7 @@ impl App {
 
     /// Whether a person pressed on `n` in the last minute, so a change now
     /// is theirs.
-    pub(crate) fn pressed_lately(&self, factory: &str, n: u64) -> bool {
+    fn pressed_lately(&self, factory: &str, n: u64) -> bool {
         self.pressed
             .lock()
             .unwrap_or_else(|e| e.into_inner())
@@ -1051,12 +1051,12 @@ impl App {
         format!("{login}/{cid}")
     }
 
-    pub fn turn_lock(&self, login: &str, cid: &str) -> Arc<tokio::sync::Mutex<()>> {
+    pub(crate) fn turn_lock(&self, login: &str, cid: &str) -> Arc<tokio::sync::Mutex<()>> {
         let mut map = self.turn_locks.lock().unwrap_or_else(|e| e.into_inner());
         Arc::clone(map.entry(Self::key(login, cid)).or_default())
     }
 
-    pub(crate) fn busy(&self, login: &str, cid: &str) -> bool {
+    fn busy(&self, login: &str, cid: &str) -> bool {
         self.pending
             .lock()
             .unwrap_or_else(|e| e.into_inner())
@@ -1075,7 +1075,7 @@ impl App {
     }
 
     /// The page's view of one chat.
-    pub(crate) fn summary(&self, login: &str, c: &Chat) -> Summary {
+    fn summary(&self, login: &str, c: &Chat) -> Summary {
         let waiting = self
             .stores
             .person(login)
@@ -1086,7 +1086,7 @@ impl App {
     }
 
     /// Tells the person's pages that a chat changed.
-    pub(crate) fn send_chat(&self, login: &str, factory: &str, cid: &str) {
+    fn send_chat(&self, login: &str, factory: &str, cid: &str) {
         let Ok(p) = self.stores.person(login) else {
             return;
         };
@@ -1102,9 +1102,16 @@ impl App {
     }
 
     /// What needs the person on `factory`, from the tickets as last read.
-    pub(crate) fn needs(&self, login: &str, factory: &str) -> Vec<decide::Need> {
+    fn needs(&self, login: &str, factory: &str) -> Vec<decide::needs::Need> {
         let tickets = self.tickets_of(factory);
-        let watched = self.stores.watched(login, factory);
+        // Needs that cannot be read are not guessed from part of them.
+        let watched = match self.stores.watched(login, factory) {
+            Ok(w) => w,
+            Err(e) => {
+                eprintln!("tehas-obeya: needs: {e}");
+                return Vec::new();
+            }
+        };
         let Ok(p) = self.stores.person(login) else {
             return Vec::new();
         };
@@ -1118,10 +1125,10 @@ impl App {
                 )
             })
             .collect();
-        let facts: Vec<decide::ChatFacts> = chats
+        let facts: Vec<decide::needs::ChatFacts> = chats
             .iter()
             .zip(&lines)
-            .map(|(c, (_, open))| decide::ChatFacts {
+            .map(|(c, (_, open))| decide::needs::ChatFacts {
                 cid: &c.cid,
                 title: c.title.as_deref().unwrap_or("A new chat"),
                 open_choice: *open,
@@ -1129,10 +1136,10 @@ impl App {
                 at: c.at,
             })
             .collect();
-        decide::needs(login, &tickets, &watched, &facts)
+        decide::needs::needs(login, &tickets, &watched, &facts)
     }
 
-    pub(crate) fn send_needs(&self, login: &str, factory: &str) {
+    fn send_needs(&self, login: &str, factory: &str) {
         let needs = self.needs(login, factory);
         self.hub
             .to_person(login, factory, News::NeedsChanged { needs });
@@ -1140,7 +1147,7 @@ impl App {
 
     /// A line at the end of one of `login`'s chats: kept, remembered, and
     /// sent to their pages.
-    pub fn append(
+    pub(crate) fn append(
         &self,
         login: &str,
         factory: &str,
@@ -1158,7 +1165,7 @@ impl App {
 
     /// Lines at the end of one of `login`'s chats, and the draft they show,
     /// kept all or none, then remembered and sent to their pages.
-    pub fn append_all(
+    pub(crate) fn append_all(
         &self,
         login: &str,
         factory: &str,
@@ -1187,10 +1194,7 @@ impl App {
                 text: line.text.clone(),
             };
             if let Err(e) = self.memory.add(login, &doc) {
-                eprintln!(
-                    "tehas-obeya: memory: {}",
-                    e.split(':').next().unwrap_or("failed")
-                );
+                eprintln!("tehas-obeya: memory: {e}");
             }
         }
         self.hub.to_person(
@@ -1214,7 +1218,7 @@ impl App {
     }
 
     /// A line as kept now, and its chat, sent to the person's pages.
-    pub(crate) fn send_line(&self, login: &str, factory: &str, cid: &str, line: &Line) {
+    fn send_line(&self, login: &str, factory: &str, cid: &str, line: &Line) {
         self.hub.to_person(
             login,
             factory,
@@ -1228,7 +1232,7 @@ impl App {
 
     /// Runs helper work for a chat in the background: the chat shows it is
     /// busy, and when it is done it is marked unread, and the pages hear.
-    pub(crate) fn work<F>(self: &Arc<Self>, login: &str, factory: &str, cid: &str, fut: F)
+    fn work<F>(self: &Arc<Self>, login: &str, factory: &str, cid: &str, fut: F)
     where
         F: Future<Output = bool> + Send + 'static,
     {
@@ -1268,44 +1272,50 @@ impl App {
 
     /// The person's messages that a search finds in `factory`: by words,
     /// then by meaning, marked related. Only chats that are still there.
-    pub fn search_messages(
+    /// None when the store or the search by words cannot be read: never
+    /// nothing found. A search by meaning that fails leaves out only the
+    /// related hits, since the words were found without it.
+    pub(crate) fn search_messages(
         &self,
         login: &str,
         factory: &str,
         words: &str,
         limit: usize,
-    ) -> Vec<Hit> {
-        let Ok(p) = self.stores.person(login) else {
-            return Vec::new();
-        };
+    ) -> Option<Vec<Hit>> {
+        let p = self.stores.person(login).ok()?;
         let mut out: Vec<Hit> = Vec::new();
-        let exact = self
-            .memory
-            .search_words(login, words, limit * 2)
-            .unwrap_or_default();
+        let exact = self.memory.search_words(login, words, limit * 2).ok()?;
         let near = self
             .memory
             .search_meaning(login, words, limit * 2)
-            .unwrap_or_default();
+            .unwrap_or_else(|e| {
+                eprintln!("tehas-obeya: memory: {e}");
+                Vec::new()
+            });
         let mut alive: HashMap<String, bool> = HashMap::new();
         for h in exact.into_iter().chain(near) {
             if h.factory != factory || out.iter().any(|o| o.cid == h.cid && o.seq == h.seq) {
                 continue;
             }
-            let here = *alive
-                .entry(h.cid.clone())
-                .or_insert_with(|| p.chat(factory, &h.cid).ok().flatten().is_some());
+            let here = match alive.get(&h.cid) {
+                Some(here) => *here,
+                None => {
+                    let here = p.chat(factory, &h.cid).ok()?.is_some();
+                    alive.insert(h.cid.clone(), here);
+                    here
+                }
+            };
             if here {
                 out.push(h);
             }
         }
         out.truncate(limit);
-        out
+        Some(out)
     }
 
     /// Keeps one upstream stream from industry for `factory` and `login`
     /// while the person has a page open, and turns its hints into reads.
-    pub(crate) fn upstream(self: &Arc<Self>, factory: &str, login: &str) {
+    fn upstream(self: &Arc<Self>, factory: &str, login: &str) {
         let k = (factory.to_owned(), login.to_owned());
         {
             let mut ups = self.upstreams.lock().unwrap_or_else(|e| e.into_inner());
@@ -1323,27 +1333,27 @@ impl App {
         });
     }
 
-    pub(crate) fn filing_start(&self, key: &str) -> bool {
+    fn filing_start(&self, key: &str) -> bool {
         self.filing
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .insert(key.to_owned())
     }
 
-    pub(crate) fn filing_end(&self, key: &str) {
+    fn filing_end(&self, key: &str) {
         self.filing
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .remove(key);
     }
 
-    pub(crate) fn delay(&self) -> Duration {
+    fn delay(&self) -> Duration {
         self.delay
     }
 }
 
 /// Whether the helper's last question in a chat is still open.
-pub fn open_choice(lines: &[Line]) -> bool {
+fn open_choice(lines: &[Line]) -> bool {
     lines
         .iter()
         .rev()

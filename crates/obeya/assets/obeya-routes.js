@@ -7,7 +7,7 @@ import { meaning, why } from "./obeya-answers.js";
 import { DOWN } from "./obeya-text.js";
 
 /** @typedef {import("./obeya-answers.js").Why} Why */
-/** @typedef {{ status: number, body: any }} Reply */
+/** @import { Reply } from "./obeya-types" */
 /** @template [A=unknown] @typedef {{ ok: true, body: A } | { ok: false, why: Why, said: string, body: unknown }} Answer */
 
 const ASK = { credentials: /** @type {RequestCredentials} */ ("same-origin"), headers: { accept: "application/json" } };
@@ -150,7 +150,7 @@ export const ask = Object.freeze({
   plan: () => go("plan", "POST", at("/releases/plan"), {}),
   /** @param {unknown} basis */
   apply: (basis) => go("apply", "POST", at("/releases/apply"), { basis }),
-  /** @param {{ issue?: number, epic?: number }} pin @param {string} to @param {number} place @param {unknown} basis */
+  /** @param {import("./obeya-types").Pin} pin @param {string} to @param {number} place @param {unknown} basis */
   moveUnit: (pin, to, place, basis) => go("moveUnit", "POST", at("/releases/move"), { pin, to, at: place, basis }),
   /** @param {string} kind */
   prepare: (kind) => go("prepare", "POST", at("/releases/prepare"), { kind }),

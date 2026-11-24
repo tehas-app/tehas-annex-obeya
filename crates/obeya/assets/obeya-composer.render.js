@@ -1,10 +1,11 @@
-// Draws the box with its autocomplete and tray, and sends. The unsent words
-// are kept in this browser only, per chat, so a reload does not lose them.
+// Draws the box with its autocomplete and tray, and sends. This browser
+// keeps the unsent words per chat, so a reload keeps them.
 // What is typed stays the box's own; the page store gives what the box asks
 // for and what autocomplete offers.
 import { createEffect, createSignal, flush, html } from "./kit/vendor/solid.js";
 import { attachment, icon, press, useModel, viewOn } from "./obeya-parts.render.js";
 import { model, suggest } from "./obeya-composer.model.js";
+import { KEPT } from "./obeya-page.state.js";
 
 const CLIP = '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M14.5 9.5 9.6 14.4a3.2 3.2 0 0 1-4.5-4.5l5.6-5.6a2.1 2.1 0 0 1 3 3L8.1 12.9a1.1 1.1 0 0 1-1.5-1.5l4.9-4.9" stroke="currentColor" stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 const SEND = '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 16V4M4.5 9.5 10 4l5.5 5.5" stroke="currentColor" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>';
@@ -12,24 +13,24 @@ const SEND = '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 16V4M4.5 
 export const mount = viewOn((props, ctx) => {
   const { emit } = ctx;
   const m = useModel(model, props);
-  // Words typed into the page's box before this drew its own carry over.
+  // Words typed in the page's box before this drew carry over.
   const typed = /** @type {HTMLTextAreaElement | undefined} */ (ctx.first.flatMap((n) => (n instanceof Element ? [...n.querySelectorAll("textarea")] : []))[0]);
   // A send pressed then was held (obeya-page.js): it is made once the words are here.
-  let carried = typed && typed.value ? { text: typed.value, at: typed.selectionStart || typed.value.length, focus: /** @type {any} */ (ctx).had === typed, send: !!typed.form?.hasAttribute("data-obeya-held") } : null;
+  let carried = typed && typed.value ? { text: typed.value, at: typed.selectionStart || typed.value.length, focus: /** @type {import("./kit/island.js").Ctx & { had?: Element | null }} */ (ctx).had === typed, send: !!typed.form?.hasAttribute("data-obeya-held") } : null;
   /** @type {{ insert: string, label: string, sub: string, src: string }[]} */
   const none = [];
   const [items, setItems] = createSignal(none);
   const [index, setIndex] = createSignal(0);
   let start = 0, prefill = 0, key = "";
   /** @type {HTMLTextAreaElement} */
-  let box = /** @type {any} */ (null);
+  let box;
   /** @type {HTMLInputElement} */
-  let file = /** @type {any} */ (null);
+  let file;
   /** @type {HTMLFormElement} */
-  let form = /** @type {any} */ (null);
+  let form;
   const store = () => { try { return window.localStorage; } catch (_) { return null; } };
-  const save = () => { try { const st = store(); if (st) { if (box.value) st.setItem("obeya-draft:" + key, box.value); else st.removeItem("obeya-draft:" + key); } } catch (_) { /* this page only */ } };
-  // The box grows with what is in it, through a custom property (no style attribute).
+  const save = () => { try { const st = store(); if (st) { if (box.value) st.setItem(KEPT.draft + key, box.value); else st.removeItem(KEPT.draft + key); } } catch (_) { /* this page only */ } };
+  // The box grows with its words, by a custom property (no style attribute).
   const fit = () => { box.style.setProperty("--obeya-box-h", "auto"); box.style.setProperty("--obeya-box-h", box.scrollHeight + "px"); };
   const close = () => setItems(none);
   const update = () => {
@@ -86,7 +87,7 @@ export const mount = viewOn((props, ctx) => {
     if (k !== key) {
       key = /** @type {string} */ (k);
       let kept = "";
-      try { const st = store(); kept = (st && st.getItem("obeya-draft:" + key)) || ""; } catch (_) { kept = ""; }
+      try { const st = store(); kept = (st && st.getItem(KEPT.draft + key)) || ""; } catch (_) { kept = ""; }
       box.value = carried ? carried.text : kept;
       const held = !!carried && carried.send;
       if (carried) {

@@ -11,7 +11,7 @@ export const listed = (s) => s.chats.filter((c) => c.title || !isWizard(c) || c.
 /** What needs the person, but a reminder of the chat in view. @param {import("./obeya-store.js").State} s */
 export const needs = (s) => s.needs.filter((x) => !x.cid || x.cid !== s.cur.cid);
 
-/** @param {import("./obeya-store.js").State} s @param {DOMStringMap} _p @param {number} now */
+/** @param {import("./obeya-store.js").State} s @param {unknown} _p @param {number} now */
 export function model(s, _p, now) {
   const cur = s.cur, nd = needs(s), ch = listed(s);
   const recent = s.recent.map((r) => ({ r, t: ticketOf(s, r.n) })).filter((x) => x.t);

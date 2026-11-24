@@ -11,7 +11,10 @@ use std::collections::BTreeSet;
 use serde::Serialize;
 use serde_json::{Value, json};
 
-use crate::decide::{self, Stage, Ticket};
+use crate::asks::PressKind;
+use crate::decide::blueprint::Pressed;
+use crate::decide::state::Stage;
+use crate::decide::{self, tickets::Ticket};
 use crate::industry::{Fail, On};
 use crate::model::{Args, Fields, Param, ToolSpec};
 use crate::store::{
@@ -20,14 +23,14 @@ use crate::store::{
 use crate::web::App;
 
 /// The most proposals one turn makes.
-pub const PROPOSALS_MAX: usize = 3;
+const PROPOSALS_MAX: usize = 3;
 const CHOICE_CHARS: usize = 60;
 const LIST_MAX: usize = 40;
 const CHAT_LINES: usize = 24;
-pub const NOT_SHARED: &str = "Chats are one-to-one, so that chat is not shared here.";
+pub(crate) const NOT_SHARED: &str = "Chats are one-to-one, so that chat is not shared here.";
 
 /// What a turn is about, and who it is for.
-pub struct Ctx<'a> {
+pub(crate) struct Ctx<'a> {
     pub app: &'a App,
     pub login: &'a str,
     pub factory: &'a str,
@@ -35,12 +38,12 @@ pub struct Ctx<'a> {
     /// The person's industry session, when one is live.
     pub session: Option<String>,
     /// The plugin skills in this turn's instructions (D14).
-    pub shaping: &'a decide::Shaping,
+    pub shaping: &'a decide::skills::Shaping,
 }
 
 /// A button the helper offers; the person presses it, or not.
 #[derive(Clone, Debug, PartialEq)]
-pub struct Offer {
+pub(crate) struct Offer {
     pub label: String,
     pub action: Action,
     pub enabled: bool,
@@ -49,7 +52,7 @@ pub struct Offer {
 
 /// What the tools left for the end of the turn.
 #[derive(Default)]
-pub struct Left {
+pub(crate) struct Left {
     pub offers: Vec<Offer>,
     pub choices: Option<Vec<String>>,
     pub drafted: Option<Draft>,
@@ -63,7 +66,7 @@ pub struct Left {
 
 /// The helper's tools, in the order they are offered.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum Tool {
+pub(crate) enum Tool {
     ReadTicket,
     ListTickets,
     SearchMemory,
@@ -83,13 +86,13 @@ pub enum Tool {
 /// A call's tool: one Obeya has, or a name it does not know, kept as the
 /// model wrote it so the round can answer that there is no such tool.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Name {
+pub(crate) enum Name {
     Tool(Tool),
     Unknown(String),
 }
 
 impl Tool {
-    pub const ALL: [Tool; 14] = [
+    const ALL: [Tool; 14] = [
         Tool::ReadTicket,
         Tool::ListTickets,
         Tool::SearchMemory,
@@ -107,7 +110,7 @@ impl Tool {
     ];
 
     /// The name on the wire and in the prompts.
-    pub fn name(self) -> &'static str {
+    pub(crate) fn name(self) -> &'static str {
         match self {
             Tool::ReadTicket => "read_ticket",
             Tool::ListTickets => "list_tickets",
@@ -126,7 +129,7 @@ impl Tool {
         }
     }
 
-    pub fn parse(name: &str) -> Name {
+    pub(crate) fn parse(name: &str) -> Name {
         Tool::ALL
             .into_iter()
             .find(|t| t.name() == name)
@@ -138,10 +141,6 @@ impl Tool {
 pub fn schemas() -> Vec<ToolSpec> {
     Tool::ALL.into_iter().map(spec).collect()
 }
-
-/// The stage words `list_tickets` filters by, `Stage::ALL`'s, in its
-/// order: `idea` first, added after v0.6.3 (the owner, 2026-11-22).
-const STAGE_WORDS: [&str; 7] = ["idea", "queue", "plan", "build", "review", "stop", "ship"];
 
 /// What a tool does and the fields it takes, as the model is told.
 fn spec(tool: Tool) -> ToolSpec {
@@ -159,7 +158,7 @@ fn spec(tool: Tool) -> ToolSpec {
             "List the factory's open tickets, optionally those with some words in the title, at a stage, or in a release.",
             vec![
                 ("words", Param::text()),
-                ("stage", Param::one_of(&STAGE_WORDS)),
+                ("stage", Param::one_of(&Stage::WORDS)),
                 (
                     "release",
                     Param::Text {
@@ -186,7 +185,7 @@ fn spec(tool: Tool) -> ToolSpec {
             "Offer the person a press on a ticket as a button. Nothing happens unless they press it.",
             vec![
                 ("number", Param::Number),
-                ("kind", Param::one_of(&decide::PRESS_KINDS)),
+                ("kind", Param::one_of(&PressKind::WORDS)),
                 (
                     "reason",
                     Param::about(
@@ -283,7 +282,7 @@ fn spec(tool: Tool) -> ToolSpec {
                             ],
                             required: &["title", "body"],
                         },
-                        max: Some(decide::SUBS_MAX),
+                        max: Some(decide::filing::SUBS_MAX),
                         about: Some(
                             "For an idea of several separable parts: its tasks, two or more, in the order they are built. The draft is then an epic of them. Leave it out for one piece of work.",
                         ),
@@ -380,13 +379,13 @@ fn ticket_json(t: &Ticket) -> Value {
            "urgent": t.urgent, "frozen": t.frozen, "epic": t.epic, "isEpic": t.is_epic, "parts": t.parts});
     // A stage Obeya does not know is named by its word, as it came (D28).
     if t.stage.is_none() {
-        v["state"] = json!(decide::stage_name(&t.kind));
+        v["state"] = json!(decide::state::stage_name(&t.kind));
     }
     v
 }
 
 /// Runs one tool call. Never fails: a problem is the result.
-pub async fn run(ctx: &Ctx<'_>, left: &mut Left, name: &Name, args: &Args) -> Value {
+pub(crate) async fn run(ctx: &Ctx<'_>, left: &mut Left, name: &Name, args: &Args) -> Value {
     let kind = this_chat(ctx).map_or(ChatKind::Wizard, |c| c.kind);
     let tool = match *name {
         Name::Tool(t) if !fits(kind, t) => return refused("that tool is not for this chat"),
@@ -524,7 +523,7 @@ async fn read_ticket(ctx: &Ctx<'_>, args: &Args) -> Value {
             let q = crate::answers::read::<crate::answers::Question>(&v["question"]);
             read(json!({"ticket": {
                 "number": n, "title": v["title"], "says": v["state"]["says"], "kind": v["state"]["kind"],
-                "stage": decide::stage(v["state"]["kind"].as_str().unwrap_or("")),
+                "stage": decide::state::stage(v["state"]["kind"].as_str().unwrap_or("")),
                 "text": v["text"], "comments": comments, "actions": v["actions"],
                 "question": q.as_ref().map(Asked::of), "millwright": v["millwright"], "waits": v["waits"],
                 "pending": pending_json(v), "blueprint": blueprint_json(v),
@@ -557,7 +556,9 @@ fn search_memory(ctx: &Ctx<'_>, args: &Args) -> Value {
     if words.trim().is_empty() {
         return refused("give some words");
     }
-    let hits = ctx.app.search_messages(ctx.login, ctx.factory, words, 10);
+    let Some(hits) = ctx.app.search_messages(ctx.login, ctx.factory, words, 10) else {
+        return refused("the person's chats cannot be searched just now");
+    };
     let list: Vec<Value> = hits
         .iter()
         .map(|h| json!({"cid": h.cid, "line": h.seq, "snippet": h.snippet, "related": h.related}))
@@ -593,9 +594,9 @@ pub fn pending_json(view: &Value) -> Value {
         return Value::Null;
     };
     let say = if w.stale {
-        decide::stale_said(w.kind, w.label)
+        decide::presses::stale_said(w.kind, w.label)
     } else {
-        decide::pending_said(w.kind, w.label)
+        decide::presses::pending_said(w.kind, w.label)
     };
     json!({"kind": w.kind, "choice": w.label, "stale": w.stale, "say": say,
            "rule": if w.stale { "it may be offered again" } else { "never offer this press again while it waits" }})
@@ -605,13 +606,13 @@ pub fn pending_json(view: &Value) -> Value {
 /// answers it offers, which an answer is offered by, and why none may be
 /// sent now, if so (D26).
 #[derive(Serialize)]
-pub struct Asked<'a> {
+pub(crate) struct Asked<'a> {
     choices: Vec<&'a str>,
     why: Option<&'a str>,
 }
 
 impl<'a> Asked<'a> {
-    pub fn of(q: &'a crate::answers::Question) -> Asked<'a> {
+    pub(crate) fn of(q: &'a crate::answers::Question) -> Asked<'a> {
         Asked {
             choices: q.offered().map(|(l, _)| l).collect(),
             why: q.why.as_deref(),
@@ -623,7 +624,7 @@ impl<'a> Asked<'a> {
 /// the helper: the factory's newest question on the ticket, which holds the
 /// drafted blueprint, when it offers the answer that updates the issue.
 /// Null otherwise.
-pub fn blueprint_json(view: &Value) -> Value {
+pub(crate) fn blueprint_json(view: &Value) -> Value {
     let q = crate::answers::read::<crate::answers::Question>(&view["question"]);
     let Some(update) = q
         .as_ref()
@@ -663,13 +664,13 @@ async fn propose_press(ctx: &Ctx<'_>, left: &mut Left, args: &Args) -> Value {
         return refused("give a ticket number");
     };
     let kind = args.text("kind").unwrap_or("");
-    if !decide::PRESS_KINDS.contains(&kind) {
+    if PressKind::of(kind).is_none() {
         return refused("that is not a press");
     }
     let Some(t) = ctx.app.ticket(ctx.factory, n) else {
         return refused("that ticket is not one of the factory's open tickets");
     };
-    if t.frozen && decide::frozen_refuses(kind) {
+    if t.frozen && decide::presses::frozen_refuses(kind) {
         return refused(
             "the ticket is frozen while it or its epic is being blueprinted or built, so it is not held",
         );
@@ -683,7 +684,7 @@ async fn propose_press(ctx: &Ctx<'_>, left: &mut Left, args: &Args) -> Value {
     // D14: a hold posts its reason in one press, with no label to say what
     // shaped it.
     if ctx.shaping.shaped() && kind == "hold" {
-        return refused(&decide::shaped_refused(n, &ctx.shaping.labels));
+        return refused(&decide::skills::shaped_refused(n, &ctx.shaping.labels));
     }
     let mut action = Act::of(kind);
     if kind == "hold" {
@@ -702,14 +703,14 @@ async fn propose_press(ctx: &Ctx<'_>, left: &mut Left, args: &Args) -> Value {
     }
     // A reply sends the person's own words to the planner, quoted from what
     // they wrote here, never the helper's.
-    let words = args.text("words").and_then(decide::reply_of);
+    let words = args.text("words").and_then(decide::blueprint::reply_of);
     if kind == "reply" {
         let Some(w) = &words else {
             return refused("a reply to the planner needs the person's own words");
         };
         let said = person_said(ctx);
         let said: Vec<&str> = said.iter().map(String::as_str).collect();
-        if !decide::own_words(w, &said) {
+        if !decide::blueprint::own_words(w, &said) {
             return refused(
                 "a reply to the planner carries only the person's own words, quoted as they wrote them in this chat",
             );
@@ -741,9 +742,9 @@ async fn propose_press(ctx: &Ctx<'_>, left: &mut Left, args: &Args) -> Value {
     // A press the factory has not acted on yet is not offered again (D16).
     let read = got.as_ref().and_then(|t| t.view.as_ref());
     let waiting = read.and_then(|v| v.waiting());
-    if decide::waits_already(waiting.as_ref(), kind, choice.filter(|_| kind == "answer")) {
-        let what = decide::pending_said(kind, choice.filter(|_| kind == "answer"));
-        return json!({"error": format!("{} {what}", decide::SENT_ALREADY),
+    if decide::presses::waits_already(waiting.as_ref(), kind, choice.filter(|_| kind == "answer")) {
+        let what = decide::presses::pending_said(kind, choice.filter(|_| kind == "answer"));
+        return json!({"error": format!("{} {what}", decide::presses::SENT_ALREADY),
                       "say": what, "next": "say it is sent and waits for the factory; offer nothing for it"});
     }
     // An answer is one the question offers, by its label word for word,
@@ -766,7 +767,7 @@ async fn propose_press(ctx: &Ctx<'_>, left: &mut Left, args: &Args) -> Value {
         why = rule["why"].as_str().map(crate::plain::sentence);
     }
     left.offers.push(Offer {
-        label: decide::press_label(
+        label: decide::presses::press_label(
             kind,
             match kind {
                 "hold" => action.reason.as_deref(),
@@ -807,7 +808,7 @@ fn propose_move(ctx: &Ctx<'_>, left: &mut Left, args: &Args) -> Value {
         Pin::Epic(e) => Some(e),
         Pin::Issue(_) => None,
     };
-    if let Some(why) = decide::epic_refused(epic, t.release.as_deref(), to) {
+    if let Some(why) = decide::releases::epic_refused(epic, t.release.as_deref(), to) {
         return refused(&why);
     }
     let label = match to {
@@ -847,18 +848,18 @@ fn propose_text(ctx: &Ctx<'_>, left: &mut Left, args: &Args) -> Value {
         return refused("only this chat's ticket, or a ticket of its epic, takes a point from it");
     }
     if t.frozen {
-        return refused(&decide::text_frozen(n, &t.kind));
+        return refused(&decide::text::text_frozen(n, &t.kind));
     }
     // The planner reads the text only when its session begins (D16).
-    if decide::blueprint_open(&t.kind) {
-        return json!({"error": decide::session_text(n),
+    if decide::state::blueprint_open(&t.kind) {
+        return json!({"error": decide::text::session_text(n),
                       "next": "when the person asked to answer the planner, offer their own words with propose_press, kind reply"});
     }
-    let Some(point) = args.text("point").and_then(decide::point_of) else {
+    let Some(point) = args.text("point").and_then(decide::text::point_of) else {
         return refused("give the point as one or two plain sentences of at most 500 characters");
     };
     left.offers.push(Offer {
-        label: decide::ADD_TO_TICKET.to_owned(),
+        label: decide::text::ADD_TO_TICKET.to_owned(),
         action: Action::Text {
             n,
             point: point.clone(),
@@ -871,7 +872,7 @@ fn propose_text(ctx: &Ctx<'_>, left: &mut Left, args: &Args) -> Value {
         point,
         shaped: ctx.shaping.shaped().then(|| ctx.shaping.labels.clone()),
     });
-    json!({"proposed": true, "say": decide::ENDS_GO_AHEAD})
+    json!({"proposed": true, "say": decide::text::ENDS_GO_AHEAD})
 }
 
 /// The ticket's whole text with a change, offered as a press and shown as
@@ -894,11 +895,11 @@ async fn propose_change(ctx: &Ctx<'_>, left: &mut Left, args: &Args) -> Value {
         return refused("only this chat's ticket, or a ticket of its epic, is changed from it");
     }
     if t.frozen {
-        return json!({"error": decide::text_frozen(n, &t.kind),
+        return json!({"error": decide::text::text_frozen(n, &t.kind),
                       "next": "keep the request for when that work is done, with keep_for_later"});
     }
-    if decide::blueprint_open(&t.kind) {
-        return json!({"error": decide::session_text(n),
+    if decide::state::blueprint_open(&t.kind) {
+        return json!({"error": decide::text::session_text(n),
                       "next": "when the person asked to answer the planner, offer their own words with propose_press, kind reply"});
     }
     let Some(session) = &ctx.session else {
@@ -920,9 +921,9 @@ async fn propose_change(ctx: &Ctx<'_>, left: &mut Left, args: &Args) -> Value {
         Err(_) => return refused("that ticket could not be read"),
     };
     if !view.walk.may_change {
-        return refused(&decide::not_yours(n));
+        return refused(&decide::text::not_yours(n));
     }
-    let edit = match decide::edit_of(
+    let edit = match decide::text::edit_of(
         &view.title,
         &view.text,
         args.text("title"),
@@ -932,14 +933,14 @@ async fn propose_change(ctx: &Ctx<'_>, left: &mut Left, args: &Args) -> Value {
         Err(why) => return refused(why),
     };
     left.offers.push(Offer {
-        label: decide::CHANGE_TICKET.to_owned(),
+        label: decide::text::CHANGE_TICKET.to_owned(),
         action: Action::Change { n },
         enabled: true,
         why: None,
     });
     left.edit = Some(Edit {
         n,
-        base: decide::text_base(&view.title, &view.text),
+        base: decide::text::text_base(&view.title, &view.text),
         title_was: view.title,
         title: edit.title,
         was: view.text,
@@ -947,7 +948,7 @@ async fn propose_change(ctx: &Ctx<'_>, left: &mut Left, args: &Args) -> Value {
         state: EditState::Open,
         shaped: ctx.shaping.shaped().then(|| ctx.shaping.labels.clone()),
     });
-    json!({"proposed": true, "say": decide::CHANGE_ENDS_GO_AHEAD})
+    json!({"proposed": true, "say": decide::text::CHANGE_ENDS_GO_AHEAD})
 }
 
 /// Where the work on a ticket being blueprinted or built stands, with the
@@ -959,7 +960,7 @@ async fn read_progress(ctx: &Ctx<'_>, args: &Args) -> Value {
     let Some(t) = ctx.app.ticket(ctx.factory, n) else {
         return refused("that ticket is not one of the factory's open tickets");
     };
-    if !decide::own_frozen(&t.kind) {
+    if !decide::state::own_frozen(&t.kind) {
         return refused("the ticket is not being blueprinted or built now");
     }
     let Some(session) = &ctx.session else {
@@ -976,25 +977,25 @@ async fn read_progress(ctx: &Ctx<'_>, args: &Args) -> Value {
         Err(_) => return refused("that ticket could not be read"),
     };
     let view = got.doc.as_json();
-    let p = decide::progress_facts(view);
+    let p = got.doc.progress();
     let past = ctx.app.past_durations(ctx.factory, session).await;
     // From when the step or turn began: shorter than the whole run, so the
     // estimate errs long.
     let elapsed = p.since.map(|s| ctx.app.now() / 1000 - s);
-    let e = decide::estimate(&past, elapsed, p.step);
+    let e = decide::frozen::estimate(&past, elapsed, p.step);
     let mut out = read(
-        json!({"number": n, "says": view["state"]["says"], "progress": p.json(),
-                              "cannot": decide::FROZEN_CANNOT, "estimate": e}),
+        json!({"number": n, "says": view["state"]["says"], "progress": p,
+                              "cannot": decide::frozen::FROZEN_CANNOT, "estimate": e}),
     );
     let mut say = format!(
         "{} {}",
-        decide::progress_said(n, &t.kind, &p),
-        decide::estimate_said(&e)
+        decide::frozen::progress_said(n, &t.kind, &p),
+        decide::frozen::estimate_said(&e)
     );
     // The person's own press started this turn: said as such, never put on
     // anyone else.
-    if own_turn(ctx, n, &t.kind, p.since, view) {
-        say = format!("{} {say}", decide::OWN_TURN);
+    if own_turn(ctx, n, &t.kind, p.since, &got.doc.presses()) {
+        say = format!("{} {say}", decide::blueprint::OWN_TURN);
         out["started_by"] = json!("the person's own press");
     }
     out["say"] = json!(say);
@@ -1003,8 +1004,8 @@ async fn read_progress(ctx: &Ctx<'_>, args: &Args) -> Value {
 
 /// Whether the turn of the blueprint running on ticket `n` was started by
 /// the person's own press, by the presses noted in this chat and everyone's
-/// presses in its `view`.
-pub fn own_turn(ctx: &Ctx<'_>, n: u64, kind: &str, since: Option<i64>, view: &Value) -> bool {
+/// `presses` on the ticket.
+fn own_turn(ctx: &Ctx<'_>, n: u64, kind: &str, since: Option<i64>, presses: &[Pressed]) -> bool {
     let lines = ctx
         .app
         .stores
@@ -1013,13 +1014,13 @@ pub fn own_turn(ctx: &Ctx<'_>, n: u64, kind: &str, since: Option<i64>, view: &Va
         .and_then(|p| p.lines(ctx.cid).ok())
         .unwrap_or_default();
     let newest = crate::web::newest_press(&lines, n);
-    decide::own_turn(
+    decide::blueprint::own_turn(
         kind,
         newest
             .as_ref()
             .map(|(k, c, at)| (k.as_str(), c.as_deref(), *at)),
         since,
-        &decide::others_pressed(view, ctx.login),
+        &decide::blueprint::others_pressed(presses, ctx.login),
     )
 }
 
@@ -1050,7 +1051,7 @@ fn keep_for_later(ctx: &Ctx<'_>) -> Value {
         l.data.queued = Some(Queued::Waiting);
         ctx.app.update_line(ctx.login, ctx.factory, ctx.cid, &l);
     }
-    json!({"kept": true, "say": decide::kept_said(t.n, &t.kind)})
+    json!({"kept": true, "say": decide::frozen::kept_said(t.n, &t.kind)})
 }
 
 fn draft_ticket(ctx: &Ctx<'_>, left: &mut Left, args: &Args) -> Value {
@@ -1079,7 +1080,7 @@ fn draft_ticket(ctx: &Ctx<'_>, left: &mut Left, args: &Args) -> Value {
         }
         parts.push((t, b));
     }
-    let shape = match decide::draft_shape(kind, &parts) {
+    let shape = match decide::filing::draft_shape(kind, &parts) {
         Ok(s) => s,
         Err(why) => return refused(why),
     };
@@ -1110,15 +1111,17 @@ fn draft_ticket(ctx: &Ctx<'_>, left: &mut Left, args: &Args) -> Value {
         }),
     });
     match shape {
-        decide::Shape::One => json!({"drafted": true, "as": "one ticket"}),
-        decide::Shape::Epic(n) => json!({"drafted": true, "as": format!("an epic of {n} tickets")}),
+        decide::filing::Shape::One => json!({"drafted": true, "as": "one ticket"}),
+        decide::filing::Shape::Epic(n) => {
+            json!({"drafted": true, "as": format!("an epic of {n} tickets")})
+        }
     }
 }
 
 /// Tickets named in a text that the factory has, each once.
-pub fn known_refs(app: &App, factory: &str, text: &str) -> Vec<u64> {
+pub(crate) fn known_refs(app: &App, factory: &str, text: &str) -> Vec<u64> {
     let have: BTreeSet<u64> = app.tickets_of(factory).iter().map(|t| t.n).collect();
-    decide::ticket_refs(text)
+    decide::refs::ticket_refs(text)
         .into_iter()
         .filter(|n| have.contains(n))
         .collect()
@@ -1135,15 +1138,6 @@ mod tests {
         }
         let names: BTreeSet<&str> = Tool::ALL.iter().map(|t| t.name()).collect();
         assert_eq!(names.len(), Tool::ALL.len());
-    }
-
-    #[test]
-    fn the_stage_filter_offers_every_stage() {
-        let words: Vec<&str> = Stage::ALL.iter().map(|s| s.word()).collect();
-        assert_eq!(STAGE_WORDS.to_vec(), words);
-        for w in STAGE_WORDS {
-            assert!(Stage::parse(w).is_some(), "{w}");
-        }
     }
 
     #[test]

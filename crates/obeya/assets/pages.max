@@ -361,39 +361,51 @@
 # `bodies`, which hands the feeds' readers the answer's body parsed, so
 # obeya-answers.js and obeya-kit.js parse no JSON. The first view and the
 # total each grow by 894 bytes of script. Nothing a person sees changes.
+# The board's types (coding standard v2, O8.13a) are declared in
+# obeya-types.d.ts, which is never served, and named with @import, so the
+# first view, the total and the board are lowered to what they measure;
+# dock, mega and the top bar too, which read the releases with `?.`.
+# The board's guards (O8.13a2) share one string-or-null check, so the
+# total, the board and its island are lowered to what they measure.
+# The chat's types (O8.13b) are declared there too: the first view, the
+# total, the draft card, the chat and the box are lowered to what they
+# measure.
+# The acts' types (O8.13c) are declared there too, and told's before and
+# after are typed by where they come from, so no cast is needed: the first
+# view, the total and the presses are lowered to what they measure.
 library solid 123689
-page obeya 217727 59699
-total obeya 411797 111409
+page obeya 215931 59699
+total obeya 409409 111409
 lazy account 4507
-lazy acts 40495
-lazy board 46452
-lazy columns 8828
-lazy commands 5058
+lazy acts 40410
+lazy board 46344
+lazy columns 8761
+lazy commands 5053
 lazy debug 9196
-lazy dock 10319
+lazy dock 10231
 lazy edit 5141
 lazy kit/events 2913
-lazy draft 5813
-lazy list 15937
-lazy log 17970
-lazy mega 15525
+lazy draft 5753
+lazy list 15918
+lazy log 17889
+lazy mega 15456
 lazy preview 3639
 lazy prioritize 3086
 lazy session 3798
-lazy search 8012
+lazy search 7993
 lazy signin 5301
-lazy ticket 25069
+lazy ticket 24974
 lazy tour 17835
 island account 2963
-island board 34851
-island chat 34028
-island commands 3465
-island composer 10537
-island dock 3256
+island board 34640
+island chat 33990
+island commands 3460
+island composer 10501
+island dock 3237
 island list 10520
-island log 11608
-island mega 9695
-island search 5244
-island side 7612
-island ticket 17262
-island topbar 3635
+island log 11527
+island mega 9626
+island search 5225
+island side 7499
+island ticket 17167
+island topbar 3611

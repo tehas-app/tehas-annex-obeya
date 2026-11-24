@@ -13,9 +13,12 @@ use hyper::{Response, StatusCode};
 use serde_json::{Value, json};
 
 use super::{App, Out, Who, error};
-use crate::answers::{Board, Hint, RefillHint, ReleasesAnswer, Ticket};
+use crate::answers::{self, Board, Hint, RefillHint, ReleasesAnswer, Ticket, Verbatim};
 use crate::asks::{AnswerAsk, AsCame, ChangeAsk, MoveAsk, Place, Press, PressKind};
 use crate::decide;
+use crate::decide::closing::{Asked, Field};
+use crate::decide::news;
+use crate::decide::state::Stage;
 use crate::industry::{Down, Fail, On, Why};
 use crate::live::News;
 use crate::store::{
@@ -25,11 +28,10 @@ use crate::store::{
 use crate::tools::{self, NOT_SHARED};
 use crate::turn::{self, Mode};
 
-pub const ASK_KIND: &str =
-    "Is this an idea for something new or better, or is something not working?";
-pub const IDEA: &str = "An idea for something new or better";
-pub const PROBLEM: &str = "Something isn't working";
-pub const START: &str = "Start a new ticket";
+const ASK_KIND: &str = "Is this an idea for something new or better, or is something not working?";
+const IDEA: &str = "An idea for something new or better";
+const PROBLEM: &str = "Something isn't working";
+pub(super) const START: &str = "Start a new ticket";
 
 /// A helper line with choices: a question (`offer` false) or buttons that
 /// may be left (`offer` true).
@@ -143,12 +145,12 @@ pub(super) async fn respond(
     if chat.kind == ChatKind::Wizard && text == START {
         return ask_kind(&app, &login, &factory, &cid);
     }
-    if let Some((name, arg)) = decide::command_of(&text) {
+    if let Some((name, arg)) = decide::commands::command_of(&text) {
         return command(&app, &login, &factory, &cid, name, arg).await;
     }
     let mut wrote = false;
     let mut own = Vec::new();
-    for r in decide::chat_refs(&text) {
+    for r in decide::refs::chat_refs(&text) {
         if r == cid {
             continue;
         }
@@ -223,20 +225,20 @@ pub(super) async fn respond(
                 .filter(|c| !(fresh && c.cid == cid))
                 .filter_map(|c| Some((c.cid.clone(), subject(&app, &factory, c)?)))
                 .collect();
-            let mut subjects: Vec<decide::Subject> = texts
+            let mut subjects: Vec<decide::search::Subject> = texts
                 .iter()
-                .map(|(c, t)| decide::Subject {
+                .map(|(c, t)| decide::search::Subject {
                     cid: c,
                     text: t.clone(),
                 })
                 .collect();
             if !subjects.iter().any(|s| s.cid == cid) {
-                subjects.push(decide::Subject {
+                subjects.push(decide::search::Subject {
                     cid: &cid,
                     text: String::new(),
                 });
             }
-            if let Some(better) = decide::better_chat(&cid, &text, &subjects)
+            if let Some(better) = decide::search::better_chat(&cid, &text, &subjects)
                 && let Ok(Some(other)) = p.chat(&factory, better)
             {
                 let title = other
@@ -287,8 +289,10 @@ async fn command(
                 .needs(login, factory)
                 .into_iter()
                 .filter_map(|n| match n {
-                    decide::Need::Ticket { n, text, .. } => Some(format!("- **#{n}**: {text}")),
-                    decide::Need::Chat { .. } => None,
+                    decide::needs::Need::Ticket { n, text, .. } => {
+                        Some(format!("- **#{n}**: {text}"))
+                    }
+                    decide::needs::Need::Chat { .. } => None,
                 })
                 .collect();
             if needs.is_empty() {
@@ -301,8 +305,8 @@ async fn command(
             }
         }
         "status" => say(&status(app, login, factory).await),
-        "define" => match decide::definition(arg) {
-            Some((n, text)) if decide::is_command_name(n) => {
+        "define" => match decide::commands::definition(arg) {
+            Some((n, text)) if decide::commands::is_command_name(n) => {
                 let Ok(p) = app.stores.person(login) else {
                     return false;
                 };
@@ -347,13 +351,22 @@ async fn command(
                 let src = if c.shared { "yours, shared" } else { "yours" };
                 (c.text, src.to_owned())
             });
-            let found = found.or_else(|| {
-                app.stores
-                    .shared_commands(factory)
-                    .into_iter()
-                    .find(|c| c.name == name && c.by.as_deref() != Some(login))
-                    .map(|c| (c.text, format!("from @{}", c.by.unwrap_or_default())))
-            });
+            let found = match found {
+                Some(f) => Some(f),
+                None => match app.stores.shared_commands(factory) {
+                    Ok(shared) => shared
+                        .into_iter()
+                        .find(|c| c.name == name && c.by.as_deref() != Some(login))
+                        .map(|c| (c.text, format!("from @{}", c.by.unwrap_or_default()))),
+                    // A list that cannot be read is said so: telling the
+                    // person the command does not exist would be a guess.
+                    Err(e) => {
+                        eprintln!("tehas-obeya: commands: {e}");
+                        say("The shared commands cannot be read just now. Try again soon.");
+                        return false;
+                    }
+                },
+            };
             let Some((text, src)) = found else {
                 say(&format!(
                     "There is no command /{name}. Type / to see them, or define it with /define."
@@ -421,14 +434,20 @@ async fn status(app: &Arc<App>, login: &str, factory: &str) -> String {
 
 /// Tells the millwright's actions on ticket `n` in `login`'s chat about it,
 /// each once.
-pub(super) fn tell_millwright(app: &App, login: &str, factory: &str, n: u64, view: &Value) {
+pub(super) fn tell_millwright(
+    app: &App,
+    login: &str,
+    factory: &str,
+    n: u64,
+    acts: &[answers::Act],
+) {
     let Ok(p) = app.stores.person(login) else {
         return;
     };
     let Ok(Some(c)) = p.chat_about(factory, n) else {
         return;
     };
-    tell_millwright_in(app, login, factory, &c.cid, None, view);
+    tell_millwright_in(app, login, factory, &c.cid, None, acts);
 }
 
 /// Tells the millwright's actions in chat `cid` of `login`, each once. In a
@@ -439,7 +458,7 @@ fn tell_millwright_in(
     factory: &str,
     cid: &str,
     n: Option<u64>,
-    view: &Value,
+    acts: &[answers::Act],
 ) {
     let Ok(p) = app.stores.person(login) else {
         return;
@@ -450,7 +469,14 @@ fn tell_millwright_in(
         .iter()
         .filter_map(|l| l.data.internal.as_ref().map(|i| i.millwright.clone()))
         .collect();
-    for (key, text) in decide::millwright_news(view, &told) {
+    let acts: Vec<news::Acted> = acts
+        .iter()
+        .map(|a| news::Acted {
+            what: &a.what,
+            at: a.at,
+        })
+        .collect();
+    for (key, text) in news::millwright_news(&acts, &told) {
         let data = LineData {
             internal: Some(Internal { millwright: key }),
             ..LineData::default()
@@ -468,7 +494,7 @@ fn tell_millwright_in(
 /// a person learns of it in their chats, not only when they open the
 /// ticket.
 pub(super) async fn millwright_round(app: &Arc<App>, factory: &str, session: &str, n: u64) {
-    let watching = app.stores.watchers(factory, n);
+    let watching = watchers(app, factory, n);
     if watching.is_empty() {
         return;
     }
@@ -481,7 +507,7 @@ pub(super) async fn millwright_round(app: &Arc<App>, factory: &str, session: &st
         if !seen.insert((key.clone(), cid.clone())) {
             continue;
         }
-        let Some(login) = app.stores.login_of(&key) else {
+        let Some(login) = login_of(app, &key) else {
             continue;
         };
         let direct = app
@@ -496,7 +522,7 @@ pub(super) async fn millwright_round(app: &Arc<App>, factory: &str, session: &st
             factory,
             &cid,
             (!direct).then_some(n),
-            a.doc.as_json(),
+            &a.read.millwright.acts,
         );
     }
 }
@@ -504,16 +530,17 @@ pub(super) async fn millwright_round(app: &Arc<App>, factory: &str, session: &st
 /// The page's view of a ticket from industry: its answer with Obeya's
 /// stage and frozen added, and where to try it in place of the preview:
 /// whenever its preview is up, at any stage (D40).
-pub(super) fn with_stage(app: &App, factory: &str, n: u64, view: &Value) -> Value {
-    let mut v = view.clone();
-    crate::plain::view(&mut v);
-    let kind = decide::kind_of(
+pub(super) fn with_stage(app: &App, factory: &str, n: u64, view: Verbatim) -> Value {
+    let mut plain = view;
+    plain.plain_view();
+    let mut v = plain.as_json().clone();
+    let kind = decide::state::kind_of(
         v["state"]["kind"].as_str().unwrap_or(""),
         v["state"]["phase"].as_str(),
     );
     if let Some(o) = v.as_object_mut() {
         let preview = o.remove("preview").and_then(|p| crate::answers::read(&p));
-        let link = decide::try_it(preview.as_ref());
+        let link = decide::tickets::try_it(preview.as_ref());
         o.insert("tryIt".to_owned(), json!(link));
     }
     if v.is_object() {
@@ -521,10 +548,10 @@ pub(super) fn with_stage(app: &App, factory: &str, n: u64, view: &Value) -> Valu
             // The page names a plugin's phase by Obeya's kind, as on the list.
             v["state"]["kind"] = json!(kind);
         }
-        v["stage"] = json!(decide::stage(&kind));
+        v["stage"] = json!(decide::state::stage(&kind));
         let listed = app.ticket(factory, n);
         let frozen =
-            decide::frozen_now(&kind, listed.as_ref().map(|t| (t.frozen, t.kind.as_str())));
+            decide::state::frozen_now(&kind, listed.as_ref().map(|t| (t.frozen, t.kind.as_str())));
         v["frozen"] = json!(frozen);
     }
     v
@@ -596,7 +623,7 @@ async fn press_sent(
     };
     let press = match press_kind {
         PressKind::Reply => {
-            let Some(text) = act["text"].as_str().and_then(decide::reply_of) else {
+            let Some(text) = act["text"].as_str().and_then(decide::blueprint::reply_of) else {
                 return Err(error(
                     StatusCode::BAD_REQUEST,
                     "A reply to the planner is 1 to 4000 characters.",
@@ -616,13 +643,13 @@ async fn press_sent(
     };
     if let Some(t) = app.ticket(factory, n)
         && t.frozen
-        && decide::frozen_refuses(&kind)
+        && decide::presses::frozen_refuses(&kind)
     {
         return Err(error(
             StatusCode::CONFLICT,
             &format!(
                 "#{n} is frozen while {}. Work in progress is never pulled from the production line.",
-                decide::frozen_while(&t.kind)
+                decide::state::frozen_while(&t.kind)
             ),
         ));
     }
@@ -657,15 +684,15 @@ async fn press_sent(
         _ => format!(
             "@{} pressed {} on #{n}",
             who.login,
-            decide::press_words(&kind)
+            decide::presses::press_words(&kind)
         ),
     };
     // The press waits for the factory's next look: said once, quietly (D16).
     let waits = answer
         .read
         .waiting()
-        .filter(|w| !w.stale && decide::same_press(w, &kind, choice.as_deref()))
-        .map(|_| decide::pending_said(&kind, choice.as_deref()));
+        .filter(|w| !w.stale && decide::presses::same_press(w, &kind, choice.as_deref()))
+        .map(|_| decide::presses::pending_said(&kind, choice.as_deref()));
     let data = LineData {
         pressed: Some(Pressed {
             n,
@@ -676,7 +703,7 @@ async fn press_sent(
         ..LineData::default()
     };
     pressed(app, who, factory, n, (&said, data, waits), here);
-    Ok((said, with_stage(app, factory, n, answer.doc.as_json())))
+    Ok((said, with_stage(app, factory, n, answer.doc)))
 }
 
 /// What an answer's label is refused with when the question does not
@@ -686,7 +713,7 @@ const NOT_OFFERED: &str = "That answer is not one the question offers now.";
 const NOT_SENT: &str = "That answer could not be sent.";
 /// What an answer says when the factory did not say in time whether it
 /// has it, or the connection was lost after it went out (D26).
-pub(crate) const MAY_BE_SENT: &str = "The factory did not say in time whether it has the answer. The ticket shows it on its next look.";
+const MAY_BE_SENT: &str = "The factory did not say in time whether it has the answer. The ticket shows it on its next look.";
 
 /// The answer labelled `label` on ticket `n`, as the page and the helper's
 /// offers show it, sent as the word the question offers for that label,
@@ -757,8 +784,21 @@ pub(super) async fn close(
     n: u64,
     act: &Value,
 ) -> Result<(String, Value), Response<Out>> {
-    let ask = decide::close_request(n, act).map_err(|why| error(StatusCode::BAD_REQUEST, &why))?;
-    let words = decide::close_words(ask.reason.word(), ask.of);
+    let asked = Asked {
+        reason: act["reason"].as_str(),
+        note: match &act["note"] {
+            Value::Null => Field::Missing,
+            Value::String(t) => Field::Is(t.as_str()),
+            _ => Field::Other,
+        },
+        of: match &act["of"] {
+            Value::Null => Field::Missing,
+            of => of.as_u64().map_or(Field::Other, Field::Is),
+        },
+    };
+    let ask = decide::closing::close_request(n, &asked)
+        .map_err(|why| error(StatusCode::BAD_REQUEST, &why))?;
+    let words = decide::closing::close_words(ask.reason.word(), ask.of);
     let task = {
         let app = Arc::clone(app);
         let (session, factory) = (who.industry.clone(), factory.to_owned());
@@ -786,8 +826,8 @@ pub(super) async fn close(
         ),
         None,
     );
-    let said = crate::plain::sentence(&decide::close_said(&closed.said));
-    Ok((said, with_stage(app, factory, n, closed.view.doc.as_json())))
+    let said = crate::plain::sentence(&decide::closing::close_said(&closed.said));
+    Ok((said, with_stage(app, factory, n, closed.view.doc)))
 }
 
 /// Industry's no to a press or a close, in its words where it gave them.
@@ -850,7 +890,7 @@ fn pressed(
 /// cannot cut it short. Refused while the ticket or its epic is frozen
 /// (A13). The note it leaves names no words of the point: those are on
 /// the ticket now, and in the line that offered it.
-pub(super) async fn add_text(
+async fn add_text(
     app: &Arc<App>,
     who: &Who,
     factory: &str,
@@ -858,7 +898,7 @@ pub(super) async fn add_text(
     point: &str,
     cid: &str,
 ) -> Result<(), Response<Out>> {
-    let Some(point) = decide::point_of(point) else {
+    let Some(point) = decide::text::point_of(point) else {
         return Err(error(
             StatusCode::BAD_REQUEST,
             "A point is one or two sentences.",
@@ -871,14 +911,14 @@ pub(super) async fn add_text(
     {
         return Err(error(
             StatusCode::CONFLICT,
-            &decide::text_frozen(n, &t.kind),
+            &decide::text::text_frozen(n, &t.kind),
         ));
     }
     // The planner does not read the text again during its session (D16).
     if let Some(t) = app.ticket(factory, n)
-        && decide::blueprint_open(&t.kind)
+        && decide::state::blueprint_open(&t.kind)
     {
-        return Err(error(StatusCode::CONFLICT, &decide::session_text(n)));
+        return Err(error(StatusCode::CONFLICT, &decide::text::session_text(n)));
     }
     let task = {
         let app = Arc::clone(app);
@@ -961,14 +1001,14 @@ async fn change_text(
     {
         return Err(error(
             StatusCode::CONFLICT,
-            &decide::text_frozen(n, &t.kind),
+            &decide::text::text_frozen(n, &t.kind),
         ));
     }
     // The planner does not read the text again during its session (D16).
     if let Some(t) = app.ticket(factory, n)
-        && decide::blueprint_open(&t.kind)
+        && decide::state::blueprint_open(&t.kind)
     {
-        return Err(error(StatusCode::CONFLICT, &decide::session_text(n)));
+        return Err(error(StatusCode::CONFLICT, &decide::text::session_text(n)));
     }
     let on = On {
         session: &who.industry,
@@ -988,11 +1028,11 @@ async fn change_text(
         }
     };
     if !view.walk.may_change {
-        return Err(error(StatusCode::FORBIDDEN, &decide::not_yours(n)));
+        return Err(error(StatusCode::FORBIDDEN, &decide::text::not_yours(n)));
     }
-    if decide::text_base(&view.title, &view.text) != *base {
+    if decide::text::text_base(&view.title, &view.text) != *base {
         mark(EditState::Stale);
-        return Err(error(StatusCode::CONFLICT, &decide::text_stale(n)));
+        return Err(error(StatusCode::CONFLICT, &decide::text::text_stale(n)));
     }
     let task = {
         let app = Arc::clone(app);
@@ -1016,7 +1056,7 @@ async fn change_text(
         Ok(_) => {}
         Err(Fail::Down(d)) => return Err(app.down(who, d)),
         Err(Fail::Refused(r)) if r.why == Why::Forbidden => {
-            return Err(error(StatusCode::FORBIDDEN, &decide::not_yours(n)));
+            return Err(error(StatusCode::FORBIDDEN, &decide::text::not_yours(n)));
         }
         Err(Fail::Refused(r)) if matches!(r.why, Why::Invalid | Why::Conflict) => {
             return Err(error(
@@ -1297,16 +1337,33 @@ pub(super) async fn choose(
     Ok(go)
 }
 
+/// The chats about ticket `n`. A notice goes only where the store says it
+/// goes: one that cannot be read reaches no chat, and the failure is logged.
+fn watchers(app: &App, factory: &str, n: u64) -> Vec<(String, String)> {
+    app.stores.watchers(factory, n).unwrap_or_else(|e| {
+        eprintln!("tehas-obeya: watchers: {e}");
+        Vec::new()
+    })
+}
+
+/// The login of a file key; one that cannot be read is logged.
+fn login_of(app: &App, key: &str) -> Option<String> {
+    app.stores.login_of(key).unwrap_or_else(|e| {
+        eprintln!("tehas-obeya: people: {e}");
+        None
+    })
+}
+
 /// Each chat about ticket `n`, once each: the person's login, their store
 /// and the chat's id, and whether it is the ticket's own chat.
 fn chats_about(app: &App, factory: &str, n: u64) -> Vec<(String, Arc<Person>, String, bool)> {
     let mut seen = BTreeSet::new();
     let mut out = Vec::new();
-    for (key, cid) in app.stores.watchers(factory, n) {
+    for (key, cid) in watchers(app, factory, n) {
         if !seen.insert((key.clone(), cid.clone())) {
             continue;
         }
-        let Some(login) = app.stores.login_of(&key) else {
+        let Some(login) = login_of(app, &key) else {
             continue;
         };
         let Ok(p) = app.stores.person(&login) else {
@@ -1378,34 +1435,41 @@ pub(super) fn status_change(app: &Arc<App>, factory: &str, n: u64, from: &str, t
         .filter(|s| !s.trim().is_empty());
     let link = ticket
         .and_then(|t| t.try_it)
-        .filter(|_| decide::is_ready(to));
+        .filter(|_| decide::state::is_ready(to));
     for (login, p, cid, direct) in chats_about(app, factory, n) {
-        let said = if decide::is_ready(to) {
-            decide::ready_said(n, link.as_ref())
+        let said = if decide::state::is_ready(to) {
+            news::ready_said(n, link.as_ref())
         } else {
-            decide::said(to, n, &login)
+            decide::state::said(to, n, &login)
         };
         let status = Status {
             n,
-            from: decide::stage(from),
-            to: decide::stage(to),
+            from: decide::state::stage(from),
+            to: decide::state::stage(to),
             by: by.to_owned(),
-            from_name: decide::stage_name(from).into_owned(),
-            to_name: decide::stage_name(to).into_owned(),
+            from_name: decide::state::stage_name(from).into_owned(),
+            to_name: decide::state::stage_name(to).into_owned(),
             says: says.clone(),
             try_it: link.clone(),
             preview_up: None,
         };
         let text = headed(direct, &title, said);
         let at = (login.as_str(), &*p, cid.as_str());
-        if !tell_status(app, factory, at, &text, status, &decide::stage_name(to)) {
+        if !tell_status(
+            app,
+            factory,
+            at,
+            &text,
+            status,
+            &decide::state::stage_name(to),
+        ) {
             continue;
         }
         // Still frozen through its epic: the epic's last work to end
         // answers its kept lines, below.
         if direct
-            && decide::own_frozen(from)
-            && !decide::own_frozen(to)
+            && decide::state::own_frozen(from)
+            && !decide::state::own_frozen(to)
             && app.ticket(factory, n).is_none_or(|t| !t.frozen)
         {
             catch_up(app, factory, (&login, &p, &cid));
@@ -1413,7 +1477,7 @@ pub(super) fn status_change(app: &Arc<App>, factory: &str, n: u64, from: &str, t
     }
     // The work on `n` ended, so its epic's other tickets may be free too:
     // their kept lines are answered once nothing of the epic is frozen.
-    if decide::own_frozen(from) && !decide::own_frozen(to) {
+    if decide::state::own_frozen(from) && !decide::state::own_frozen(to) {
         let epic = app
             .ticket(factory, n)
             .and_then(|t| t.epic.or(t.is_epic.then_some(t.n)));
@@ -1464,7 +1528,7 @@ fn catch_up(app: &Arc<App>, factory: &str, at: (&str, &Person, &str)) {
 /// Ticket `n` stayed ready to merge and its preview came up, or moved to a
 /// new address: a line in each chat about it that was not told this
 /// address since the ticket became ready (A22).
-pub(super) fn preview_up(app: &Arc<App>, factory: &str, n: u64, link: &decide::TryIt) {
+pub(super) fn preview_up(app: &Arc<App>, factory: &str, n: u64, link: &decide::tickets::TryIt) {
     let title = app.ticket(factory, n).map(|t| t.title).unwrap_or_default();
     for (login, p, cid, direct) in chats_about(app, factory, n) {
         let lines: Vec<crate::store::Status> = p
@@ -1474,39 +1538,32 @@ pub(super) fn preview_up(app: &Arc<App>, factory: &str, n: u64, link: &decide::T
             .filter(|l| l.who == Speaker::Status)
             .filter_map(|l| l.data.status)
             .collect();
-        let told: Vec<decide::Told> = lines
+        let told: Vec<news::Told> = lines
             .iter()
-            .map(|s| decide::Told {
+            .map(|s| news::Told {
                 n: s.n,
                 url: s.try_it.as_ref().map(|t| t.url.as_str()),
                 preview_up: s.preview_up == Some(true),
             })
             .collect();
-        if !decide::tell_try(link, &decide::told_since_ready(&told, n)) {
+        if !news::tell_try(link, &news::told_since_ready(&told, n)) {
             continue;
         }
-        let review = decide::stage("in_review");
+        let review = Some(Stage::Review);
         let data = Status {
             n,
             from: review,
             to: review,
             by: "factory".to_owned(),
-            from_name: decide::stage_name("in_review").into_owned(),
-            to_name: decide::stage_name("in_review").into_owned(),
+            from_name: Stage::Review.name().to_owned(),
+            to_name: Stage::Review.name().to_owned(),
             says: None,
             try_it: Some(link.clone()),
             preview_up: Some(true),
         };
-        let text = headed(direct, &title, decide::ready_said(n, Some(link)));
+        let text = headed(direct, &title, news::ready_said(n, Some(link)));
         let at = (login.as_str(), &*p, cid.as_str());
-        tell_status(
-            app,
-            factory,
-            at,
-            &text,
-            data,
-            &decide::stage_name("in_review"),
-        );
+        tell_status(app, factory, at, &text, data, Stage::Review.name());
     }
 }
 
@@ -1525,15 +1582,15 @@ fn refill(app: &Arc<App>, factory: &str, r: &RefillHint) {
         } else {
             format!(", {release},")
         },
-        decide::listed(&named)
+        decide::filing::listed(&named)
     );
     let mut told = BTreeSet::new();
     for n in tickets {
-        for (key, cid) in app.stores.watchers(factory, *n) {
+        for (key, cid) in watchers(app, factory, *n) {
             if !told.insert((key.clone(), cid.clone())) {
                 continue;
             }
-            if let Some(login) = app.stores.login_of(&key) {
+            if let Some(login) = login_of(app, &key) {
                 note(app, &login, factory, &cid, &text);
             }
         }
@@ -1646,7 +1703,7 @@ pub(super) fn filed(
     login: &str,
     factory: &str,
     cid: &str,
-    filing: decide::Filing<'_>,
+    filing: decide::filing::Filing<'_>,
     slot: &str,
     release: &str,
 ) {
@@ -1658,7 +1715,7 @@ pub(super) fn filed(
     let delay = app.delay();
     app.work(login, factory, cid, async move {
         tokio::time::sleep(delay).await;
-        let filing = decide::Filing {
+        let filing = decide::filing::Filing {
             number,
             subs: &subs,
             epic,
