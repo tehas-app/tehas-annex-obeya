@@ -8,24 +8,25 @@ import { PRIO } from "./obeya-prioritize.js";
 import { DOWN, isWizard } from "./obeya-text.js";
 import { model } from "./obeya-ticket.model.js";
 import { FIRST, fitRow, ofKinds, rest } from "./obeya-fit.js";
+/** @import { ProgressPart, TicketAct, TicketModel, TicketShown } from "./obeya-types" */
 
 const OUT = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M9 2.5h4.5V7M13.5 2.5 7.5 8.5M12 9.5v3.5a.5.5 0 0 1-.5.5h-8a.5.5 0 0 1-.5-.5v-8a.5.5 0 0 1 .5-.5H7" stroke="currentColor" stroke-width="1.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 
-/** One part of a progress row, as industry's progress gives it. @param {any} p */
+/** One part of a progress row, as industry's progress gives it. @param {ProgressPart} p */
 function part(p) {
   const inside = p.kind === "what" ? html`<span class="obeya-what">${p.text}</span>`
     : p.kind === "value" ? [p.pre || "", html`<b>${String(p.value)}</b>`, p.post || ""]
     : p.kind === "link" ? [p.pre || "", html`<a href=${p.href} target="_blank" rel="noopener noreferrer">${p.text}</a>`, p.post || ""]
-    : p.kind === "issues" ? [p.pre || "", (p.issues || []).map((/** @type {number} */ n) => "#" + n).join(", ") + (p.more ? " and " + p.more + " more" : "")]
+    : p.kind === "issues" ? [p.pre || "", (p.issues || []).map((n) => "#" + n).join(", ") + (p.more ? " and " + p.more + " more" : "")]
     : p.kind === "tokens" ? [html`<b>${String(p.count)}</b>`, " tokens"]
     : p.kind === "round" ? ["round ", html`<b>${p.at + " of " + p.limit}</b>`]
-    : p.kind === "took" ? [p.pre || "", html`<b>${Math.max(1, Math.round(p.seconds / 60)) + " min"}</b>`]
+    : p.kind === "took" ? [p.pre || "", html`<b>${Math.max(1, Math.round(Number(p.seconds) / 60)) + " min"}</b>`]
     : p.kind === "since" ? [p.pre || "", html`<b>${p.minutes + " min"}</b>`]
     : (p.pre || "") + (p.text || "");
   return html`<span>${inside}</span>`;
 }
 
-/** The box under the stages: what is happening now, in industry's parts. @param {{ tone: string, rows: any[][], ticks: { at: number, total: number } | null }} d */
+/** The box under the stages: what is happening now, in industry's parts. @param {NonNullable<TicketShown["detail"]>} d */
 const detail = (d) => html`<div class=${"obeya-detail obeya-" + d.tone}>${d.rows.map((row) => html`<div class="obeya-dl">${row.map(part)}</div>`)}${d.ticks
   ? html`<div class="obeya-ticks">${Array.from({ length: d.ticks.total }, (_, k) => { const i = k + 1, at = /** @type {{ at: number }} */ (d.ticks).at; return html`<i class=${i < at ? "obeya-d" : i === at ? "obeya-n" : ""}></i>`; })}</div>` : null}</div>`;
 
@@ -46,7 +47,7 @@ export const mount = viewOn((props, ctx, host) => {
   const btn = (cls, text, fn, o = {}) => html`<button class=${cls} type="button" disabled=${!!(o.disabled || o.busy)} aria-busy=${o.busy ? "true" : null} title=${o.title || null} onClick=${fn}>${text}</button>`;
   /** @param {string} title @param {unknown} node */
   const sec = (title, node, cls = "") => html`<section class=${"obeya-sheet-sec" + (cls ? " " + cls : "")}><h3>${title}</h3>${node}</section>`;
-  /** @param {any} x */
+  /** @param {TicketModel} x */
   const draw = (x) => {
     if (!x.open) return null;
     const title = html`<span>${x.n ? num(x.n, x.epic, "obeya-num") : null}${x.title}</span>`;
@@ -59,7 +60,7 @@ export const mount = viewOn((props, ctx, host) => {
       ? html`<span>${x.draft ? " written by " : " opened by "}<span class="obeya-mention">${"@" + (x.draft ? x.login : x.author)}</span></span>` : null}</span>`;
     const text = sec("Ticket", md(x.html, "obeya-sheet-text obeya-md"));
     if (x.draft) {
-      return [head(title, meta, close), html`<div class="obeya-sheet-body">${text}${x.subs ? sec("Sub-tickets, filed with it", html`<div class="obeya-parts-list">${x.subs.map((/** @type {any} */ s, /** @type {number} */ i) =>
+      return [head(title, meta, close), html`<div class="obeya-sheet-body">${text}${x.subs ? sec("Sub-tickets, filed with it", html`<div class="obeya-parts-list">${x.subs.map((s, i) =>
           html`<div class="obeya-row obeya-k-wizard"><span class="obeya-dot"></span><span class="obeya-num">${String(i + 1)}</span><span class="obeya-t">${s.title}</span><span class="obeya-m">${s.on ? "draft" : "left out"}</span></div>`)}</div>`) : null}${sec("Comments",
           html`<p class="obeya-no-comments">No comments yet. People can comment once it is filed.</p>`)}</div>`,
         foot(html`<span class="obeya-off">${"Not filed yet. Only @" + x.login + " sees this draft." + (x.shaped ? " " + x.shaped + ", so it is filed from its card in the chat." : "")}</span>`, btn("obeya-btn", "Change it in the chat", press(() => emit("change"))),
@@ -67,17 +68,18 @@ export const mount = viewOn((props, ctx, host) => {
     }
     // The presses, as one compact row under the progress (no heading).
     const actions = !x.actions ? null : (() => {
-      /** @param {any} a */
+      const url = x.tryIt && x.tryIt.url;
+      /** @param {TicketAct} a */
       const act = (a) => btn("obeya-btn" + (a.primary ? " obeya-primary" : ""), a.label, (a.kind === "hold" || a.kind === "reply" || a.kind === "close" ? press : pressing)(() => emit("act", { n: x.n, action: a.kind === "close" ? { kind: a.kind, reasons: a.reasons } : { kind: a.kind } })), { disabled: !a.enabled, busy: a.busy, title: a.why });
       const row = [
         x.inRelease ? html`<button class="obeya-btn obeya-prio-btn" type="button" onClick=${press(() => emit("prioritize", { n: x.n }))}>${icon(PRIO)}Prioritize</button>` : null,
         ofKinds(x.actions, FIRST).map(act),
         x.release && x.ships ? html`<span class="obeya-t-rel-l">Ships with epic ${epicId(x.ships.epic)}${" in " + x.ships.in}</span>` : x.release ? html`<label class="obeya-t-rel-l">Release <select class="obeya-t-rel" aria-label=${"Release of #" + x.n}
-          onChange=${(/** @type {Event} */ e) => emit("move", { n: x.n, to: /** @type {HTMLSelectElement} */ (e.currentTarget).value })}>${x.releases.map((/** @type {any} */ r) =>
+          onChange=${(/** @type {Event} */ e) => emit("move", { n: x.n, to: /** @type {HTMLSelectElement} */ (e.currentTarget).value })}>${x.releases.map((r) =>
             html`<option value=${r.slot} selected=${r.slot === x.release}>${r.label}</option>`)}</select></label>` : null,
-        x.tryIt ? html`<button class="obeya-btn obeya-try" type="button" onClick=${press(() => { import("./obeya-preview.js").then((m) => m.openPreview(x.tryIt.url, x.n)); })}>Open preview</button>` : null,
+        url ? html`<button class="obeya-btn obeya-try" type="button" onClick=${press(() => { import("./obeya-preview.js").then((m) => m.openPreview(url, x.n)); })}>Open preview</button>` : null,
         x.pr ? out(x.pr, "obeya-btn", "Open the pull request") : null,
-        (x.question || []).map((/** @type {any} */ q) => btn("obeya-btn obeya-primary", q.label, pressing(() => emit("act", { n: x.n, action: { kind: "answer", choice: q.choice } })), { disabled: q.sent || !!q.why, busy: q.busy, title: q.why })),
+        (x.question || []).map((q) => btn("obeya-btn obeya-primary", q.label, pressing(() => emit("act", { n: x.n, action: { kind: "answer", choice: q.choice } })), { disabled: q.sent || !!q.why, busy: q.busy, title: q.why })),
         rest(x.actions).map(act),
         x.debug ? debugPress(() => emit("debug", { n: x.n })) : null,
       ];
@@ -92,11 +94,11 @@ export const mount = viewOn((props, ctx, host) => {
       ? html`<div class="obeya-progress"><div class="obeya-progress-in obeya-compact">${line(x.stages)}</div>${x.detail && x.detail.rows.length
         ? html`<details class="obeya-pin-more"><summary>Details</summary>${detail(x.detail)}</details>` : null}</div>` : null}${actions}</section>` : null;
     return [head(title, meta, close), pin, html`<div class="obeya-sheet-body">${text}${x.ask
-      ? sec("A question from the millwright", html`<div class="obeya-t-actions obeya-in-sheet"><p class="obeya-ask">${"The millwright asks: " + x.ask.question}</p>${(x.ask.options || []).map((/** @type {string} */ o) =>
+      ? sec("A question from the millwright", html`<div class="obeya-t-actions obeya-in-sheet"><p class="obeya-ask">${"The millwright asks: " + x.ask.question}</p>${x.ask.options.map((o) =>
           btn("obeya-btn", o, press(() => emit("answer", { n: x.n, text: o }))))}</div>`) : null}${x.parts.length
-      ? sec(x.epic ? "Pieces" : "Sub-tickets", html`<div class="obeya-parts-list">${x.parts.map((/** @type {any} */ p) => html`<button class=${"obeya-row obeya-s-" + p.stage} type="button" onClick=${press(() => emit("open-ticket", { n: p.n }))}><span class="obeya-dot"></span><span class="obeya-num">${"#" + p.n}</span><span class="obeya-t">${p.title}</span><span class="obeya-m">${p.words}</span></button>`)}</div>`) : null}${x.acts.length
-      ? sec("The millwright", html`<ul class="obeya-acts">${x.acts.map((/** @type {string} */ a) => html`<li>${a}</li>`)}</ul>`) : null}${sec("Comments" + (x.comments.length ? " (" + x.comments.length + ")" : ""),
-        html`<div class="obeya-comments">${x.comments.length ? null : html`<p class="obeya-no-comments">No comments yet.</p>`}${x.comments.map((/** @type {any} */ c) =>
+      ? sec(x.epic ? "Pieces" : "Sub-tickets", html`<div class="obeya-parts-list">${x.parts.map((p) => html`<button class=${"obeya-row obeya-s-" + p.stage} type="button" onClick=${press(() => emit("open-ticket", { n: p.n }))}><span class="obeya-dot"></span><span class="obeya-num">${"#" + p.n}</span><span class="obeya-t">${p.title}</span><span class="obeya-m">${p.words}</span></button>`)}</div>`) : null}${x.acts.length
+      ? sec("The millwright", html`<ul class="obeya-acts">${x.acts.map((a) => html`<li>${a}</li>`)}</ul>`) : null}${sec("Comments" + (x.comments.length ? " (" + x.comments.length + ")" : ""),
+        html`<div class="obeya-comments">${x.comments.length ? null : html`<p class="obeya-no-comments">No comments yet.</p>`}${x.comments.map((c) =>
           html`<div class="obeya-comment"><span class=${"obeya-av" + (c.bot ? " obeya-factory" : "")}>${c.who.slice(0, 1).toUpperCase()}</span><div class="obeya-comment-box"><div class="obeya-comment-head"><b>${c.who}</b><span>${c.at}</span></div>${md(c.html, "obeya-comment-text obeya-md")}</div></div>`)}</div>`)}</div>`,
       foot(gh, btn("obeya-btn", "Close", press(close)))];
   };

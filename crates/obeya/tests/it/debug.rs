@@ -10,7 +10,7 @@ use obeya::answers::{self, Flow};
 use obeya::debug;
 use obeya::fixture::{self, FixtureIndustry, FixtureModel, World as Sample};
 use obeya::memory::LocalMemory;
-use obeya::store::{Line, Speaker, Stores};
+use obeya::store::{Line, Speaker, SqliteStore, Store};
 use obeya::web::App;
 use serde_json::{Value, json};
 
@@ -313,7 +313,7 @@ struct Fx {
 impl Fx {
     fn new() -> Fx {
         let dir = TestDir::new();
-        let stores = Arc::new(Stores::open(dir.path()).unwrap());
+        let stores: Arc<dyn Store> = Arc::new(SqliteStore::open(dir.path()).unwrap());
         let world = Arc::new(Sample::new());
         let mut s = site();
         s.factories = [(fixture::FACTORY.to_owned(), None)].into_iter().collect();
@@ -557,7 +557,7 @@ async fn filing_shows_only_to_who_may_and_sends_the_output_masked() {
 #[test]
 fn clearing_ones_history_clears_the_records() {
     let dir = TestDir::new();
-    let stores = Stores::open(dir.path()).unwrap();
+    let stores = SqliteStore::open(dir.path()).unwrap();
     let p = stores.person("alice").unwrap();
     let c = obeya::store::Chat {
         cid: "s6jm98q59".into(),

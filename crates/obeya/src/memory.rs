@@ -17,7 +17,7 @@ use std::time::Duration;
 use serde_json::Value;
 
 use crate::related;
-use crate::store::{Remembered, Stores};
+use crate::store::{Remembered, Store};
 
 pub trait Memory: Send + Sync {
     fn add(&self, login: &str, doc: &Doc) -> Result<(), Fail>;
@@ -137,11 +137,11 @@ fn any_word(words: &[String]) -> String {
 }
 
 pub struct LocalMemory {
-    stores: Arc<Stores>,
+    stores: Arc<dyn Store>,
 }
 
 impl LocalMemory {
-    pub fn new(stores: Arc<Stores>) -> LocalMemory {
+    pub fn new(stores: Arc<dyn Store>) -> LocalMemory {
         LocalMemory { stores }
     }
 
@@ -258,12 +258,12 @@ const ADD: &[&str] = &["add", "--memory-type", "fact", "-"];
 /// its whole store for the person is dropped and refilled.
 pub struct VipuneMemory {
     local: LocalMemory,
-    stores: Arc<Stores>,
+    stores: Arc<dyn Store>,
     bin: PathBuf,
 }
 
 impl VipuneMemory {
-    pub fn new(stores: Arc<Stores>, bin: PathBuf) -> VipuneMemory {
+    pub fn new(stores: Arc<dyn Store>, bin: PathBuf) -> VipuneMemory {
         VipuneMemory {
             local: LocalMemory::new(Arc::clone(&stores)),
             stores,
