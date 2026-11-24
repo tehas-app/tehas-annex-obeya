@@ -215,7 +215,10 @@ fn vipune_outcomes_are_named_and_never_read_as_no_hits() {
     let m = VipuneMemory::new(Arc::clone(&s), refuses);
     assert_eq!(m.add("alice", &line), Err(Fail::Refused));
     assert_eq!(m.search_meaning("alice", "slow", 10), Err(Fail::Refused));
-    assert_eq!(m.remove("alice", "acme", "aaaaaaaa2"), Err(Fail::Refused));
+    // The removal is done once the store is dropped: a line that did not
+    // go back in misses only meaning, and the removal still went through.
+    assert_eq!(m.remove("alice", "acme", "aaaaaaaa2"), Ok(()));
+    assert!(!m.search_words("alice", "console", 10).unwrap().is_empty());
 
     let m = VipuneMemory::new(Arc::clone(&s), garbles);
     assert_eq!(m.add("alice", &line), Ok(()));
@@ -268,6 +271,8 @@ async fn memory_that_never_answers_keeps_the_line_and_fails_the_removal() {
         .call(Method::GET, &format!("{F}/chats/{cid}"), None, Some(&alice))
         .await;
     assert!(chat.body.to_string().contains("Is dark mode on track"));
+    // A known defect, held as it is until O6.13: the search shows a failed
+    // memory as nothing found (docs/architecture.md, found on the way).
     assert_eq!(found(&w, &alice, "track").await, 0);
     let r = w
         .call(
@@ -297,6 +302,8 @@ async fn memory_that_answers_unreadably_fails_the_clearing() {
     let alice = w.sign_in("alice").await;
     said(&w, &alice, "Is dark mode on track").await;
     w.memory.play(MemoryPlay::Unreadable);
+    // A known defect, held as it is until O6.13: the search shows a failed
+    // memory as nothing found (docs/architecture.md, found on the way).
     assert_eq!(found(&w, &alice, "track").await, 0);
     let r = w
         .call(
