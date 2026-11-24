@@ -3,7 +3,7 @@ use obeya_core::asks::{AsCame, MoveAsk, Place};
 use obeya_port::model::{Answer, Message};
 use serde_json::json;
 
-use crate::common::{Ask, Sent, World, calls, results, says};
+use crate::common::{Ask, ModelPlay, Sent, World, calls, results, says};
 
 const F: &str = "/api/f/acme";
 
@@ -90,6 +90,16 @@ async fn a_frozen_ticket_gets_no_hold_button() {
     let c = w.sign_in("alice").await;
     w.call(Method::GET, &format!("{F}/tickets"), None, Some(&c))
         .await;
+    // #431's view as industry answers it: a retry it allows.
+    w.industry.set(
+        Ask::Ticket(431),
+        crate::common::view(
+            431,
+            "needs_person",
+            "Stopped, needs a person",
+            json!([{"kind": "retry", "enabled": true}]),
+        ),
+    );
     w.model.push(calls(
         "",
         &[
@@ -124,6 +134,16 @@ async fn a_hold_the_helper_proposes_shows_every_word_it_posts() {
     let c = w.sign_in("alice").await;
     w.call(Method::GET, &format!("{F}/tickets"), None, Some(&c))
         .await;
+    // #457's view as industry answers it: a hold it allows.
+    w.industry.set(
+        Ask::Ticket(457),
+        crate::common::view(
+            457,
+            "queued",
+            "Waiting its turn",
+            json!([{"kind": "hold", "enabled": true}]),
+        ),
+    );
     w.model.push(calls(
         "",
         &[(
@@ -228,6 +248,66 @@ async fn an_empty_answer_is_a_failed_turn_too() {
     let l = lines(&w, &c, &cid).await;
     assert_eq!(l.len(), 2);
     assert_eq!(l[1]["failed"], true);
+}
+
+/// The last line of chat `cid`, after the person's message: one line, a
+/// failure that offers to try again.
+async fn failed_line(w: &World, c: &str, cid: &str) -> serde_json::Value {
+    let l = lines(w, c, cid).await;
+    assert_eq!(l.len(), 2, "{l:?}");
+    let last = l[1].clone();
+    assert_eq!(last["who"], "helper");
+    assert_eq!(last["failed"], true);
+    assert_eq!(last["choices"]["items"][0]["label"], "Try again");
+    last
+}
+
+#[tokio::test]
+async fn a_busy_model_says_it_is_busy_and_offers_to_try_again() {
+    let w = World::new();
+    let c = w.sign_in("alice").await;
+    w.model.fails(ModelPlay::Busy);
+    let cid = chat_with(&w, &c, "Hello there").await;
+    let last = failed_line(&w, &c, &cid).await;
+    assert_eq!(
+        last["text"],
+        "The helper is busy just now. Try again in a moment."
+    );
+    // Asked once: nothing is retried behind the person's back.
+    assert_eq!(w.model.asked.lock().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn a_model_that_times_out_fails_the_turn_once() {
+    let w = World::new();
+    let c = w.sign_in("alice").await;
+    w.model.fails(ModelPlay::TimedOut);
+    w.model.says("Never said.");
+    let cid = chat_with(&w, &c, "Hello there").await;
+    let last = failed_line(&w, &c, &cid).await;
+    assert_eq!(last["text"], obeya::turn::FAILED);
+    assert_eq!(w.model.asked.lock().unwrap().len(), 1);
+}
+
+/// An answer that cannot be read fails the turn, never reads as an empty
+/// answer, and is counted: here it costs the day's tokens, so the next
+/// message is not sent to the model.
+#[tokio::test]
+async fn an_unreadable_answer_fails_the_turn_and_is_counted() {
+    let w = World::new();
+    let c = w.sign_in("alice").await;
+    w.model.fails(ModelPlay::Unreadable { tokens: 2_000_000 });
+    let cid = chat_with(&w, &c, "First words").await;
+    let last = failed_line(&w, &c, &cid).await;
+    assert_eq!(last["text"], obeya::turn::FAILED);
+    w.model.says("Never said.");
+    let cid = chat_with(&w, &c, "Second words").await;
+    let l = lines(&w, &c, &cid).await;
+    assert_eq!(
+        l.last().unwrap()["text"],
+        "The helper has done all it can for you today. It is back tomorrow."
+    );
+    assert_eq!(w.model.asked.lock().unwrap().len(), 1);
 }
 
 #[tokio::test]
@@ -428,4 +508,95 @@ async fn a_second_answer_that_still_speaks_of_a_button_is_kept() {
 #[test]
 fn the_catch_up_ask_names_the_answers_opening() {
     assert!(obeya::turn::CATCH_UP_ASK.ends_with(&format!("\"{}\": ", obeya::turn::CATCH_UP)));
+}
+
+/// The helper proposes a hold and a move to the top of #457, its view read
+/// as industry answers it, or failing with `fail`: what the tools answered
+/// and the labels the chat offers.
+async fn propose_with(
+    fail: Option<obeya_core::outcomes::Fail>,
+) -> (Vec<serde_json::Value>, Vec<String>) {
+    let w = World::new();
+    let c = w.sign_in("alice").await;
+    w.call(Method::GET, &format!("{F}/tickets"), None, Some(&c))
+        .await;
+    match fail {
+        Some(f) => w.industry.fail(Ask::Ticket(457), f),
+        None => w.industry.set(
+            Ask::Ticket(457),
+            crate::common::view(
+                457,
+                "queued",
+                "Waiting its turn",
+                json!([{"kind": "hold", "enabled": true}, {"kind": "top", "enabled": true}]),
+            ),
+        ),
+    }
+    w.model.push(calls(
+        "",
+        &[
+            (
+                "propose_press",
+                json!({"number": 457, "kind": "hold", "reason": "Wait for the copy"}),
+            ),
+            ("propose_press", json!({"number": 457, "kind": "top"})),
+        ],
+    ));
+    w.model.says("Here is what fits.");
+    let cid = chat_with(&w, &c, "What about the console load").await;
+    let asked = w.model.asked.lock().unwrap().clone();
+    let told = results(&asked[1])
+        .iter()
+        .map(|r| serde_json::from_str(r).unwrap())
+        .collect();
+    let l = lines(&w, &c, &cid).await;
+    let labels = l.last().unwrap()["choices"]["items"]
+        .as_array()
+        .map(|items| {
+            items
+                .iter()
+                .map(|i| i["label"].as_str().unwrap().to_owned())
+                .collect()
+        })
+        .unwrap_or_default();
+    (told, labels)
+}
+
+#[tokio::test]
+async fn a_press_on_a_ticket_that_cannot_be_read_is_never_offered_unchecked() {
+    let (told, labels) = propose_with(None).await;
+    for t in &told {
+        assert_eq!(
+            (&t["proposed"], &t["enabled"]),
+            (&json!(true), &json!(true)),
+            "{told:?}"
+        );
+    }
+    assert!(labels.iter().any(|l| l.starts_with("Hold")), "{labels:?}");
+    assert!(
+        labels.iter().any(|l| l == "Move to the front"),
+        "{labels:?}"
+    );
+    for (fail, said) in [
+        (
+            obeya_core::outcomes::Down::Unreachable.into(),
+            "the factory's records cannot be reached just now",
+        ),
+        (
+            obeya_core::outcomes::Fail::Unreadable,
+            "that ticket could not be read",
+        ),
+    ] {
+        let (told, labels) = propose_with(Some(fail)).await;
+        assert_eq!(told.len(), 2, "{told:?}");
+        for t in &told {
+            assert_eq!(t["error"], said, "{told:?}");
+        }
+        assert!(
+            !labels
+                .iter()
+                .any(|l| l.starts_with("Hold") || l == "Move to the front"),
+            "{labels:?}"
+        );
+    }
 }

@@ -133,6 +133,25 @@ pub(crate) fn garble_pin(stores: &dyn Store, login: &str, cid: &str) {
     .unwrap();
 }
 
+/// A failure play: `login`'s file takes everything but a chat kept,
+/// pinned or unpinned.
+pub(crate) fn refuse_marks(stores: &dyn Store, login: &str) {
+    raw(&stores.person(login).unwrap())
+        .execute_batch(
+            "CREATE TRIGGER marks_full BEFORE UPDATE OF kept, pinned_at ON chats BEGIN SELECT RAISE(FAIL, 'full'); END;",
+        )
+        .unwrap();
+}
+
+/// A failure play: `login`'s file takes everything but a note line.
+pub(crate) fn refuse_notes(stores: &dyn Store, login: &str) {
+    raw(&stores.person(login).unwrap())
+        .execute_batch(
+            "CREATE TRIGGER notes_full BEFORE INSERT ON lines WHEN NEW.who = 'note' BEGIN SELECT RAISE(FAIL, 'full'); END;",
+        )
+        .unwrap();
+}
+
 /// A failure play: `login`'s file has lost its count of uses.
 pub(crate) fn lose_uses(stores: &dyn Store, login: &str) {
     raw(&stores.person(login).unwrap())
