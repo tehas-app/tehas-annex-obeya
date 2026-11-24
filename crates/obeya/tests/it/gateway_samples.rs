@@ -42,7 +42,7 @@ use hyper::{Method, Request, Response};
 use hyper_util::rt::TokioIo;
 use obeya::gateway::Gateway;
 use obeya::memory::LocalMemory;
-use obeya::store::{ChatKind, Stores};
+use obeya::store::{ChatKind, SqliteStore};
 use obeya::web::App;
 use obeya::{Secret, decide, tools};
 use serde_json::{Value, json};
@@ -269,11 +269,11 @@ impl Room {
         let base = stand_in(ear.clone()).await;
         let model = Gateway::new(&base, POOL, Secret::new(GATEWAY_KEY), MODEL).unwrap();
         let dir = TestDir::new();
-        let stores = Arc::new(Stores::open(&dir.path().join("state")).unwrap());
+        let stores = Arc::new(SqliteStore::open(&dir.path().join("state")).unwrap());
         let industry = signed_in_industry();
         let clock = Arc::new(AtomicI64::new(NOW));
         let c = Arc::clone(&clock);
-        let memory = Arc::new(LocalMemory::new(Arc::clone(&stores)));
+        let memory = Arc::new(LocalMemory::new(stores.clone()));
         let app = App::new(
             site(),
             industry.clone(),

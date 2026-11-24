@@ -16,7 +16,7 @@ use obeya::gateway::Gateway;
 use obeya::industry::HttpIndustry;
 use obeya::memory::{LocalMemory, Memory, VipuneMemory};
 use obeya::model::Model;
-use obeya::store::Stores;
+use obeya::store::{SqliteStore, Store};
 use obeya::web::{App, Site};
 use obeya::{GATEWAY_KEY_FILE, KEY_MIN, OBEYA_KEY, Secret};
 
@@ -203,8 +203,8 @@ fn ready(config: &std::path::Path, secrets: &std::path::Path) -> Result<Ready, V
 /// The stores, brought to this Obeya's schema, with any turn a restart cut
 /// short marked as failed, so no chat stays busy. A store a newer Obeya
 /// wrote is a setting to fix (78), not a fault.
-fn open_stores(state: &std::path::Path) -> Result<Arc<Stores>, ExitCode> {
-    let stores = Stores::open(state).map(Arc::new).map_err(|e| {
+fn open_stores(state: &std::path::Path) -> Result<Arc<dyn Store>, ExitCode> {
+    let stores = SqliteStore::open(state).map_err(|e| {
         eprintln!("tehas-obeya: {e}");
         ExitCode::from(if e.newer { 78 } else { 1 })
     })?;
@@ -216,7 +216,7 @@ fn open_stores(state: &std::path::Path) -> Result<Arc<Stores>, ExitCode> {
             return Err(ExitCode::from(1));
         }
     }
-    Ok(stores)
+    Ok(Arc::new(stores))
 }
 
 async fn bind(listen: &str) -> Result<tokio::net::TcpListener, ExitCode> {

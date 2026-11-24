@@ -266,7 +266,7 @@ fn dir(path: &Path) -> Result<(), String> {
         .map_err(|e| format!("{}: {e}", path.display()))
 }
 
-pub struct Stores {
+pub struct SqliteStore {
     root: PathBuf,
     shared: Mutex<Connection>,
     people: Mutex<HashMap<String, Arc<Person>>>,
@@ -873,11 +873,45 @@ pub struct Cleared {
     pub recent: u64,
 }
 
-impl Stores {
+/// The store as the shell, a turn and memory use it: a person's own
+/// store, and the file every person shares. `SqliteStore` is its adapter;
+/// the tests' `FakeStore` plays its failures.
+pub trait Store: Send + Sync {
+    /// The store of `login`, opened on first use.
+    fn person(&self, login: &str) -> Result<Arc<Person>, String>;
+    /// The login of a file key, for a person who has been here.
+    fn login_of(&self, key: &str) -> Result<Option<String>, StoreFail>;
+    /// Notes that chat `cid` of `login` is about `issue`.
+    fn watch(&self, login: &str, factory: &str, issue: u64, cid: &str) -> Result<(), String>;
+    /// The chats about `issue`: (file key, chat id).
+    fn watchers(&self, factory: &str, issue: u64) -> Result<Vec<(String, String)>, StoreFail>;
+    /// The tickets `login` has a chat about in `factory`.
+    fn watched(&self, login: &str, factory: &str) -> Result<BTreeSet<u64>, StoreFail>;
+    /// The commands shared in `factory`.
+    fn shared_commands(&self, factory: &str) -> Result<Vec<Command>, StoreFail>;
+    /// Shares a command, or stops sharing it when `text` is None.
+    fn share_command(
+        &self,
+        factory: &str,
+        name: &str,
+        by: &str,
+        text: Option<&str>,
+        at: i64,
+    ) -> Result<(), String>;
+    /// Removes one chat of `login` and everything of it. False when it is
+    /// not theirs.
+    fn remove_chat(&self, login: &str, factory: &str, cid: &str) -> Result<bool, String>;
+    /// Clears `login`'s history in every factory.
+    fn clear(&self, login: &str) -> Result<Cleared, String>;
+    /// Who has been here, as (key, login).
+    fn people(&self) -> Result<Vec<(String, String)>, StoreFail>;
+}
+
+impl SqliteStore {
     /// The stores under `root`, made 0700. Every file is brought to this
     /// Obeya's schema now, so a store a newer Obeya wrote stops it before it
     /// serves a page, not on some person's first visit.
-    pub fn open(root: &Path) -> Result<Stores, OpenError> {
+    pub fn open(root: &Path) -> Result<SqliteStore, OpenError> {
         dir(root)?;
         let people = root.join("people");
         dir(&people)?;
@@ -896,15 +930,30 @@ impl Stores {
                 open_person(&path)?;
             }
         }
-        Ok(Stores {
+        Ok(SqliteStore {
             root: root.to_owned(),
             shared: Mutex::new(shared),
             people: Mutex::new(HashMap::new()),
         })
     }
 
+    fn unwatch(&self, login: &str, cid: Option<&str>) -> Result<(), String> {
+        let db = lock(&self.shared);
+        match cid {
+            Some(cid) => db.execute(
+                "DELETE FROM watch WHERE key = ?1 AND cid = ?2",
+                params![key_of(login), cid],
+            ),
+            None => db.execute("DELETE FROM watch WHERE key = ?1", [key_of(login)]),
+        }
+        .map(drop)
+        .map_err(err)
+    }
+}
+
+impl Store for SqliteStore {
     /// The store of `login`, opened on first use.
-    pub fn person(&self, login: &str) -> Result<Arc<Person>, String> {
+    fn person(&self, login: &str) -> Result<Arc<Person>, String> {
         let login = login.to_lowercase();
         let key = key_of(&login);
         let mut people = self.people.lock().unwrap_or_else(|e| e.into_inner());
@@ -933,7 +982,7 @@ impl Stores {
     }
 
     /// The login of a file key, for a person who has been here.
-    pub(crate) fn login_of(&self, key: &str) -> Result<Option<String>, StoreFail> {
+    fn login_of(&self, key: &str) -> Result<Option<String>, StoreFail> {
         read_shared(&self.shared, |db| {
             db.query_row("SELECT login FROM people WHERE key = ?1", [key], |r| {
                 r.get(0)
@@ -942,7 +991,7 @@ impl Stores {
         })
     }
 
-    pub fn watch(&self, login: &str, factory: &str, issue: u64, cid: &str) -> Result<(), String> {
+    fn watch(&self, login: &str, factory: &str, issue: u64, cid: &str) -> Result<(), String> {
         lock(&self.shared)
             .execute(
                 "INSERT OR IGNORE INTO watch (key, factory, issue, cid) VALUES (?1, ?2, ?3, ?4)",
@@ -953,7 +1002,7 @@ impl Stores {
     }
 
     /// The chats about `issue`: (file key, chat id).
-    pub fn watchers(&self, factory: &str, issue: u64) -> Result<Vec<(String, String)>, StoreFail> {
+    fn watchers(&self, factory: &str, issue: u64) -> Result<Vec<(String, String)>, StoreFail> {
         read_shared(&self.shared, |db| {
             db.prepare("SELECT key, cid FROM watch WHERE factory = ?1 AND issue = ?2")?
                 .query_map(params![factory, i(issue)], |r| Ok((r.get(0)?, r.get(1)?)))?
@@ -962,7 +1011,7 @@ impl Stores {
     }
 
     /// The tickets `login` has a chat about in `factory`.
-    pub(crate) fn watched(&self, login: &str, factory: &str) -> Result<BTreeSet<u64>, StoreFail> {
+    fn watched(&self, login: &str, factory: &str) -> Result<BTreeSet<u64>, StoreFail> {
         let issues: Vec<i64> = read_shared(&self.shared, |db| {
             db.prepare("SELECT issue FROM watch WHERE key = ?1 AND factory = ?2")?
                 .query_map(params![key_of(login), factory], |r| r.get::<_, i64>(0))?
@@ -974,22 +1023,9 @@ impl Stores {
             .collect())
     }
 
-    fn unwatch(&self, login: &str, cid: Option<&str>) -> Result<(), String> {
-        let db = lock(&self.shared);
-        match cid {
-            Some(cid) => db.execute(
-                "DELETE FROM watch WHERE key = ?1 AND cid = ?2",
-                params![key_of(login), cid],
-            ),
-            None => db.execute("DELETE FROM watch WHERE key = ?1", [key_of(login)]),
-        }
-        .map(drop)
-        .map_err(err)
-    }
-
     /// The commands shared in `factory`. They carry nothing of their
     /// authors' own chats (AGENTS rule 3).
-    pub fn shared_commands(&self, factory: &str) -> Result<Vec<Command>, StoreFail> {
+    fn shared_commands(&self, factory: &str) -> Result<Vec<Command>, StoreFail> {
         read_shared(&self.shared, |db| {
             db.prepare("SELECT name, text, by FROM commands WHERE factory = ?1 ORDER BY at")?
                 .query_map([factory], |r| {
@@ -1008,7 +1044,7 @@ impl Stores {
 
     /// Shares a command, or stops sharing it when `text` is None. The chat
     /// it was made in stays the author's own, so it is not kept here.
-    pub fn share_command(
+    fn share_command(
         &self,
         factory: &str,
         name: &str,
@@ -1035,7 +1071,7 @@ impl Stores {
     /// Removes one chat of `login` and everything of it: lines, memory
     /// rows, files, pin, draft, the commands' note of it, then its watch
     /// rows. False when it is not theirs.
-    pub fn remove_chat(&self, login: &str, factory: &str, cid: &str) -> Result<bool, String> {
+    fn remove_chat(&self, login: &str, factory: &str, cid: &str) -> Result<bool, String> {
         let p = self.person(login)?;
         let gone = p.remove_chat(factory, cid)?;
         if gone {
@@ -1048,7 +1084,7 @@ impl Stores {
     /// pins, recently opened tickets, files and memory, then the watch rows,
     /// then the file is vacuumed. Anchors and own commands stay, without
     /// the chats they were made in.
-    pub fn clear(&self, login: &str) -> Result<Cleared, String> {
+    fn clear(&self, login: &str) -> Result<Cleared, String> {
         let p = self.person(login)?;
         let out = p.clear()?;
         self.unwatch(login, None)?;
@@ -1056,7 +1092,7 @@ impl Stores {
     }
 
     /// Who has been here, as (key, login).
-    pub(crate) fn people(&self) -> Result<Vec<(String, String)>, StoreFail> {
+    fn people(&self) -> Result<Vec<(String, String)>, StoreFail> {
         read_shared(&self.shared, |db| {
             db.prepare("SELECT key, login FROM people")?
                 .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?

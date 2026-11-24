@@ -10,7 +10,7 @@ use obeya::asks::{self as k, Press};
 use obeya::fixture::{self, FixtureIndustry, FixtureModel, World as Sample};
 use obeya::industry::{Down, Fail, Industry, On, Refusal, Why};
 use obeya::memory::LocalMemory;
-use obeya::store::Stores;
+use obeya::store::{SqliteStore, Store};
 use obeya::web::App;
 use serde_json::{Value, json};
 
@@ -30,7 +30,7 @@ impl Fx {
     /// The fixture world with `industry` in place of its own.
     fn with(industry: Arc<dyn Industry>, world: Arc<Sample>) -> Fx {
         let dir = TestDir::new();
-        let stores = Arc::new(Stores::open(dir.path()).unwrap());
+        let stores: Arc<dyn Store> = Arc::new(SqliteStore::open(dir.path()).unwrap());
         let mut s = site();
         s.factories = [(fixture::FACTORY.to_owned(), None)].into_iter().collect();
         let app = Arc::new(

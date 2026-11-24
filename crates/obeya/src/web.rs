@@ -39,7 +39,7 @@ use crate::live::{Hub, News};
 use crate::memory::{Hit, Memory};
 use crate::model::Model;
 use crate::session::{Sessions, Standing};
-use crate::store::{Chat, Draft, Line, LineData, Speaker, Stores, Summary};
+use crate::store::{Chat, Draft, Line, LineData, Speaker, Store, Summary};
 use crate::{Fut, Secret, assets, bridge, fixture};
 
 pub type Out = BoxBody<Bytes, Infallible>;
@@ -111,7 +111,7 @@ pub struct App {
     pub industry: Arc<dyn Industry>,
     pub model: Arc<dyn Model>,
     pub memory: Arc<dyn Memory>,
-    pub stores: Arc<Stores>,
+    pub stores: Arc<dyn Store>,
     pub sessions: Arc<Sessions>,
     pub hub: Hub,
     clock: Box<dyn Fn() -> i64 + Send + Sync>,
@@ -447,7 +447,7 @@ impl App {
         industry: Arc<dyn Industry>,
         model: Arc<dyn Model>,
         memory: Arc<dyn Memory>,
-        stores: Arc<Stores>,
+        stores: Arc<dyn Store>,
         key: Option<Secret>,
     ) -> App {
         let sessions = Arc::new(Sessions::default());
@@ -1270,39 +1270,45 @@ impl App {
 
     /// The person's messages that a search finds in `factory`: by words,
     /// then by meaning, marked related. Only chats that are still there.
+    /// None when the store or the search by words cannot be read: never
+    /// nothing found. A search by meaning that fails leaves out only the
+    /// related hits, since the words were found without it.
     pub(crate) fn search_messages(
         &self,
         login: &str,
         factory: &str,
         words: &str,
         limit: usize,
-    ) -> Vec<Hit> {
-        let Ok(p) = self.stores.person(login) else {
-            return Vec::new();
-        };
+    ) -> Option<Vec<Hit>> {
+        let p = self.stores.person(login).ok()?;
         let mut out: Vec<Hit> = Vec::new();
-        let exact = self
-            .memory
-            .search_words(login, words, limit * 2)
-            .unwrap_or_default();
+        let exact = self.memory.search_words(login, words, limit * 2).ok()?;
         let near = self
             .memory
             .search_meaning(login, words, limit * 2)
-            .unwrap_or_default();
+            .unwrap_or_else(|e| {
+                eprintln!("tehas-obeya: memory: {e}");
+                Vec::new()
+            });
         let mut alive: HashMap<String, bool> = HashMap::new();
         for h in exact.into_iter().chain(near) {
             if h.factory != factory || out.iter().any(|o| o.cid == h.cid && o.seq == h.seq) {
                 continue;
             }
-            let here = *alive
-                .entry(h.cid.clone())
-                .or_insert_with(|| p.chat(factory, &h.cid).ok().flatten().is_some());
+            let here = match alive.get(&h.cid) {
+                Some(here) => *here,
+                None => {
+                    let here = p.chat(factory, &h.cid).ok()?.is_some();
+                    alive.insert(h.cid.clone(), here);
+                    here
+                }
+            };
             if here {
                 out.push(h);
             }
         }
         out.truncate(limit);
-        out
+        Some(out)
     }
 
     /// Keeps one upstream stream from industry for `factory` and `login`
