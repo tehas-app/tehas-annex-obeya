@@ -5,6 +5,31 @@ use std::collections::BTreeMap;
 
 use crate::answers::{Pin, ReleasesAnswer};
 
+/// A release a person plans with: the latest release's minor, which takes
+/// patches, the minor worked toward, or the backlog.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Slot {
+    Current,
+    Next,
+    Backlog,
+}
+
+impl Slot {
+    pub const ALL: [Slot; 3] = [Slot::Current, Slot::Next, Slot::Backlog];
+
+    /// The slots' words, in [`Slot::ALL`]'s order, in industry's words and
+    /// Obeya's: the one place they are written (R1).
+    pub const WORDS: [&'static str; 3] = ["current", "next", "backlog"];
+
+    pub fn word(self) -> &'static str {
+        Slot::WORDS[self as usize]
+    }
+
+    pub fn of(word: &str) -> Option<Slot> {
+        Slot::ALL.into_iter().find(|s| s.word() == word)
+    }
+}
+
 /// `X.Y` of a version `X.Y` or `X.Y.Z`: how a milestone's version is
 /// matched with a ticket's.
 fn minor_of(version: &str) -> Option<(u64, u64)> {
@@ -19,8 +44,8 @@ fn minor_of(version: &str) -> Option<(u64, u64)> {
 /// slot, for a ticket the board does not hold.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Places {
-    on_board: BTreeMap<u64, String>,
-    versions: Vec<((u64, u64), String)>,
+    on_board: BTreeMap<u64, Slot>,
+    versions: Vec<((u64, u64), Slot)>,
 }
 
 impl Places {
@@ -31,18 +56,18 @@ impl Places {
         };
         let mut out = Places::default();
         for slot in &r.slots {
-            if !matches!(slot.slot.as_str(), "current" | "next" | "backlog") {
+            let Some(at) = slot.slot.plan() else {
                 continue;
-            }
+            };
             if let Some(v) = slot.version.as_deref().and_then(minor_of) {
-                out.versions.push((v, slot.slot.clone()));
+                out.versions.push((v, at));
             }
             for u in &slot.units {
                 if let Pin::Epic(e) = u.pin {
-                    out.on_board.insert(e, slot.slot.clone());
+                    out.on_board.insert(e, at);
                 }
                 for t in &u.tickets {
-                    out.on_board.insert(t.issue, slot.slot.clone());
+                    out.on_board.insert(t.issue, at);
                 }
             }
         }
@@ -51,15 +76,15 @@ impl Places {
 
     /// Ticket `n`'s release in Obeya's words, given the version of its
     /// milestone as N3 names it. None: in none, or unreadable.
-    pub fn of(&self, n: u64, version: Option<&str>) -> Option<String> {
+    pub fn of(&self, n: u64, version: Option<&str>) -> Option<Slot> {
         if let Some(slot) = self.on_board.get(&n) {
-            return Some(slot.clone());
+            return Some(*slot);
         }
         let v = minor_of(version?)?;
         self.versions
             .iter()
             .find(|(at, _)| *at == v)
-            .map(|(_, slot)| slot.clone())
+            .map(|(_, slot)| *slot)
     }
 }
 
@@ -68,9 +93,9 @@ impl Places {
 /// patches only. `epic` is the epic that moves, a ticket of an epic moving
 /// it whole, and `from` the slot it is in now: one already in current may
 /// still move within it or out.
-pub fn epic_refused(epic: Option<u64>, from: Option<&str>, to: &str) -> Option<String> {
+pub fn epic_refused(epic: Option<u64>, from: Option<Slot>, to: Slot) -> Option<String> {
     let e = epic?;
-    (to == "current" && from != Some("current")).then(|| {
+    (to == Slot::Current && from != Some(Slot::Current)).then(|| {
         format!(
             "Epic #{e} goes to the next release or later: the current release takes bugs and chores only."
         )
@@ -79,13 +104,15 @@ pub fn epic_refused(epic: Option<u64>, from: Option<&str>, to: &str) -> Option<S
 
 /// Where a ticket that is not in an epic went, by its release slot, as the
 /// helper says it.
-pub(super) fn where_said(slot: &str, release: &str) -> String {
+pub(super) fn where_said(slot: Option<Slot>, release: &str) -> String {
     match slot {
-        "backlog" => format!(
+        Some(Slot::Backlog) => format!(
             "It is in the backlog, **{release}**, at the end. It can be moved in **Milestones**."
         ),
-        "current" => format!("It is in the current release, **{release}**, as a patch."),
-        "next" => format!("It is in the next release, **{release}**."),
-        _ => "It is filed. Its release could not be read.".to_owned(),
+        Some(Slot::Current) => {
+            format!("It is in the current release, **{release}**, as a patch.")
+        }
+        Some(Slot::Next) => format!("It is in the next release, **{release}**."),
+        None => "It is filed. Its release could not be read.".to_owned(),
     }
 }

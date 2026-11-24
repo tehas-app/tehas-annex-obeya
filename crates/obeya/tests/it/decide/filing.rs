@@ -1,6 +1,7 @@
 //! The tests of decide's filing: a draft's shape and what filing it says (D11).
 
 use obeya::decide;
+use obeya::decide::releases::Slot;
 
 #[test]
 fn names_are_listed_as_a_sentence_lists_them() {
@@ -28,19 +29,25 @@ fn filing_says_what_was_filed_and_where_as_the_prototype() {
     assert_eq!(one.first(), 442);
     assert!(one.said().contains("The next step is a blueprint"));
     assert!(
-        one.place("backlog", "0.11 Kirkas Kettu", None)
+        one.place(Some(Slot::Backlog), "0.11 Kirkas Kettu", None)
             .contains("in the backlog, **0.11 Kirkas Kettu**")
     );
     assert_eq!(
-        one.place("current", "0.8 Hiljainen Hirvi", None),
+        one.place(Some(Slot::Current), "0.8 Hiljainen Hirvi", None),
         "It is in the current release, **0.8 Hiljainen Hirvi**, as a patch."
     );
     assert_eq!(
-        one.place("next", "0.9 Ripeä Ilves", None),
+        one.place(Some(Slot::Next), "0.9 Ripeä Ilves", None),
         "It is in the next release, **0.9 Ripeä Ilves**."
     );
-    assert!(one.place("live", "0.8", None).contains("could not be read"));
-    assert!(one.place("", "", None).contains("could not be read"));
+    assert!(
+        one.place(Slot::of("live"), "0.8", None)
+            .contains("could not be read")
+    );
+    assert!(
+        one.place(Slot::of(""), "", None)
+            .contains("could not be read")
+    );
 
     let parent = decide::filing::Filing {
         number: 442,
@@ -71,7 +78,7 @@ fn filing_says_what_was_filed_and_where_as_the_prototype() {
         "Filed as **#42** and **#43**. They are taken in order. Ask for a blueprint?"
     );
     assert_eq!(
-        joined.place("next", "0.11", Some("Search")),
+        joined.place(Some(Slot::Next), "0.11", Some("Search")),
         "They are part of epic **#405 Search**, in **0.11**. An epic ships as one."
     );
 
@@ -90,7 +97,7 @@ fn filing_says_what_was_filed_and_where_as_the_prototype() {
         "Filed as **#42**. The next step is a blueprint. Ask for one?"
     );
     assert_eq!(
-        one.place("next", "0.11", Some("Search")),
+        one.place(Some(Slot::Next), "0.11", Some("Search")),
         "It is part of epic **#405 Search**, in **0.11**. An epic ships as one."
     );
 
@@ -102,7 +109,7 @@ fn filing_says_what_was_filed_and_where_as_the_prototype() {
     assert!(!into.joined());
     assert_eq!(into.note("alice"), "@alice filed #446");
     assert_eq!(
-        into.place("next", "0.10", None),
+        into.place(Some(Slot::Next), "0.10", None),
         "It is part of epic **#415**, in **0.10**. An epic ships as one."
     );
 }

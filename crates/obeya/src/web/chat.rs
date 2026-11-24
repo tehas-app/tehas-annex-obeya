@@ -18,6 +18,7 @@ use crate::asks::{AnswerAsk, AsCame, ChangeAsk, MoveAsk, Place, Press, PressKind
 use crate::decide;
 use crate::decide::closing::{Asked, Field};
 use crate::decide::news;
+use crate::decide::releases::Slot;
 use crate::decide::state::Stage;
 use crate::industry::{Down, Fail, On, Why};
 use crate::live::News;
@@ -413,7 +414,7 @@ async fn status(app: &Arc<App>, login: &str, factory: &str) -> String {
     let Some(ReleasesAnswer::Board(r)) = board else {
         return unread;
     };
-    let Some(slot) = r.slots.iter().find(|x| x.slot == "next") else {
+    let Some(slot) = r.slots.iter().find(|x| x.slot.plan() == Some(Slot::Next)) else {
         return unread;
     };
     let tickets: Vec<&crate::answers::BoardTicket> =
@@ -1179,10 +1180,10 @@ pub(super) async fn choose(
                 }
                 Err(Fail::Refused(_)) => return Err(error(StatusCode::BAD_GATEWAY, super::DOWN)),
             }
-            let place = match to.as_str() {
-                "backlog" => "the backlog".to_owned(),
-                "current" => "the current release, as a patch".to_owned(),
-                _ => format!("the {to} release"),
+            let place = match Slot::of(&to) {
+                Some(Slot::Backlog) => "the backlog".to_owned(),
+                Some(Slot::Current) => "the current release, as a patch".to_owned(),
+                Some(Slot::Next) | None => format!("the {to} release"),
             };
             note(
                 app,
@@ -1704,14 +1705,14 @@ pub(super) fn filed(
     factory: &str,
     cid: &str,
     filing: decide::filing::Filing<'_>,
-    slot: &str,
+    slot: Option<Slot>,
     release: &str,
 ) {
     let app2 = Arc::clone(app);
     let (login2, factory2, cid2) = (login.to_owned(), factory.to_owned(), cid.to_owned());
     let subs = filing.subs.to_vec();
     let (number, epic) = (filing.number, filing.epic);
-    let (slot, release) = (slot.to_owned(), release.to_owned());
+    let release = release.to_owned();
     let delay = app.delay();
     app.work(login, factory, cid, async move {
         tokio::time::sleep(delay).await;
@@ -1732,7 +1733,7 @@ pub(super) fn filed(
         let title = epic
             .and_then(|e| app2.ticket(&factory2, e))
             .map(|t| t.title);
-        let where_ = filing.place(&slot, &release, title.as_deref());
+        let where_ = filing.place(slot, &release, title.as_deref());
         let plan = Action::Press {
             n: filing.first(),
             act: Act::of("plan"),

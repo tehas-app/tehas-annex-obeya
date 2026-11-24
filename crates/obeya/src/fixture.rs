@@ -24,6 +24,7 @@ use crate::asks::{
     ReleaseKind, ReportAsk,
 };
 use crate::decide;
+use crate::decide::releases::Slot;
 use crate::decide::state::Kind;
 use crate::industry::read::{self, NO_RELEASES};
 use crate::industry::{Down, Fail, Industry, On};
@@ -140,10 +141,10 @@ const EPICS: [(usize, u64, &str, &[u64]); 9] = [
 
 /// The prototype's releases: current, the latest release, which takes
 /// patches; next, the minor the factory works toward; and the backlog.
-const RELEASES: [(&str, &str, &str, u64); 3] = [
-    ("current", "0.8 Hiljainen Hirvi", "0.8", 4),
-    ("next", "0.9 Ripeä Ilves", "0.9", 5),
-    ("backlog", "0.10 Kirkas Kettu", "0.10", 7),
+const RELEASES: [(Slot, &str, &str, u64); 3] = [
+    (Slot::Current, "0.8 Hiljainen Hirvi", "0.8", 4),
+    (Slot::Next, "0.9 Ripeä Ilves", "0.9", 5),
+    (Slot::Backlog, "0.10 Kirkas Kettu", "0.10", 7),
 ];
 
 /// The patches in the current release: the prototype's `PATCHES`, a bug and
@@ -1016,7 +1017,7 @@ impl State {
             .enumerate()
             .map(|(k, (slot, title, version, number))| {
                 let open = self.order[k].iter().filter(|n| self.stage_of(**n) != "finished").count();
-                json!({"slot": slot, "number": number, "title": title, "version": version, "open": open,
+                json!({"slot": slot.word(), "number": number, "title": title, "version": version, "open": open,
                        "cap": if k == NEXT { json!(CAP) } else { Value::Null }, "units": units[k]})
             })
             .collect();
@@ -1261,7 +1262,7 @@ impl State {
                     } else {
                         json!({"epic": g})
                     };
-                    moves.push(json!({"pin": pin, "from": RELEASES[from].0, "to": RELEASES[k].0,
+                    moves.push(json!({"pin": pin, "from": RELEASES[from].0.word(), "to": RELEASES[k].0.word(),
                                       "tickets": count, "urgent": list.iter().any(|m| self.group(*m) == g && self.urgent(*m))}));
                 }
             }
@@ -2177,11 +2178,11 @@ impl World {
                 .as_u64()
                 .or_else(|| body["pin"]["epic"].as_u64())
                 .unwrap_or(0);
-            let to = match body["to"].as_str() {
-                Some("current") => 0,
-                Some("next") => 1,
-                Some("backlog") => 2,
-                _ => {
+            let to = match body["to"].as_str().and_then(Slot::of) {
+                Some(Slot::Current) => 0,
+                Some(Slot::Next) => 1,
+                Some(Slot::Backlog) => 2,
+                None => {
                     return reply(
                         400,
                         json!({"error": "a release is current, next or backlog"}),
@@ -2579,7 +2580,7 @@ impl World {
         reply(
             200,
             json!({"number": n, "url": format!("https://example.com/acme/acme-web/issues/{n}"),
-                          "subs": subs_json, "epic": epic, "release": {"slot": RELEASES[slot].0, "title": title}}),
+                          "subs": subs_json, "epic": epic, "release": {"slot": RELEASES[slot].0.word(), "title": title}}),
         )
     }
 }
