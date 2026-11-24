@@ -984,7 +984,7 @@ allowed file is missing: `industry-routes` 10, `industry-calls` 33,
 ## Temporary rises
 
 No check's count at the tip, and no max, is above its fork value
-(measured at 776d81c). O6.2 added `decide-root` at 175 and
+(measured at 532f53f1). O6.2 added `decide-root` at 175 and
 `state-words` at 45, above their fork values of 163 and 43, since the
 work between the fork and O6 added the items and lines before the
 checks existed (the Idea stage, D22, the answer press, D26, the unknown
