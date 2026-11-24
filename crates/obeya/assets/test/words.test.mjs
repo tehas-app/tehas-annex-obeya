@@ -39,19 +39,19 @@ const refs = source("src/decide/refs.rs");
 const commands = source("src/decide/commands.rs");
 
 test("the stage words are decide::state::Stage::WORDS, in order", () => {
-  const rust = words(one(state, /pub const WORDS: \[&'static str; 7\] =\s*(\[[^\]]*\])/, "Stage::WORDS")[1]);
+  const rust = words(one(state, /const WORDS: \[&'static str; 7\] =\s*(\[[^\]]*\])/, "Stage::WORDS")[1]);
   assert.deepEqual(STAGES.map(([k]) => k), rust);
   assert.deepEqual(STAGE_IDS, rust.concat("other"));
 });
 
 test("a stage as a status change names it is Stage::name", () => {
-  const body = one(state, /pub fn name\(self\) -> &'static str \{([\s\S]*?)\n {4}\}/, "Stage::name")[1];
+  const body = one(state, /fn name\(self\) -> &'static str \{([\s\S]*?)\n {4}\}/, "Stage::name")[1];
   const rust = Object.fromEntries([...body.matchAll(/Stage::(\w+) => "([^"]*)"/g)].map((m) => [m[1].toLowerCase(), m[2]]));
   assert.deepEqual(CHANGE, rust);
 });
 
 test("the press kinds are asks::PressKind::WORDS", () => {
-  const rust = words(one(asks, /pub const WORDS: \[&'static str; 9\] = (\[[^\]]*\])/, "PressKind::WORDS")[1]);
+  const rust = words(one(asks, /const WORDS: \[&'static str; 9\] = (\[[^\]]*\])/, "PressKind::WORDS")[1]);
   // An answer's label is its choice, so PRESS has no word for it; closing is
   // the page's own dialog, which the helper never offers.
   assert.deepEqual(Object.keys(PRESS).filter((k) => k !== "close").concat("answer").sort(), [...rust].sort());
@@ -62,15 +62,15 @@ test("the press kinds are asks::PressKind::WORDS", () => {
 });
 
 test("a press's label is decide::presses::press_label's", () => {
-  const body = one(presses, /pub fn press_label\([^)]*\) -> String \{([\s\S]*?)\n\}/, "press_label")[1];
+  const body = one(presses, /fn press_label\([^)]*\) -> String \{([\s\S]*?)\n\}/, "press_label")[1];
   const rust = Object.fromEntries([...body.matchAll(/\("(\w+)", _\) => "([^"]*)"\.to_owned\(\)/g)].map((m) => [m[1], m[2]]));
-  rust.reply = one(presses, /pub const REPLY: &str = "([^"]*)";/, "REPLY")[1];
+  rust.reply = one(presses, /const REPLY: &str = "([^"]*)";/, "REPLY")[1];
   assert.ok(Object.keys(rust).length >= 8, "press_label's labels are not where this test reads them");
   for (const [k, v] of Object.entries(rust)) assert.equal(PRESS[k], v, k);
 });
 
 test("the ways to close are asks::CloseReason::WORDS", () => {
-  const rust = words(one(asks, /pub const WORDS: \[&'static str; 3\] = (\[[^\]]*\])/, "CloseReason::WORDS")[1]);
+  const rust = words(one(asks, /const WORDS: \[&'static str; 3\] = (\[[^\]]*\])/, "CloseReason::WORDS")[1]);
   assert.deepEqual(CLOSE_AS.map(([k]) => k), rust);
 });
 
