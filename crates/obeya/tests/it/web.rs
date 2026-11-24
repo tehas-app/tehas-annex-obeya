@@ -2646,3 +2646,134 @@ async fn the_helper_cannot_offer_a_close() {
         "{got}"
     );
 }
+
+#[tokio::test]
+async fn own_commands_that_cannot_be_read_are_never_no_such_command() {
+    let (w, c) = signed_in().await;
+    let (cid, v) = new_chat(&w, &c).await;
+    crate::store::garble_commands(w.app.stores.as_ref(), "alice", "acme");
+    w.call(
+        Method::POST,
+        &format!("{F}/chats/{cid}/say"),
+        Some(json!({"text": "/weekly", "version": v})),
+        Some(&c),
+    )
+    .await;
+    w.app.settled().await;
+    let got = chat(&w, &c, &cid).await.to_string();
+    assert!(got.contains("Your chats cannot be read just now."), "{got}");
+    assert!(!got.contains("There is no command"), "{got}");
+}
+
+#[tokio::test]
+async fn no_own_command_is_still_no_such_command() {
+    let (w, c) = signed_in().await;
+    let (cid, v) = new_chat(&w, &c).await;
+    w.call(
+        Method::POST,
+        &format!("{F}/chats/{cid}/say"),
+        Some(json!({"text": "/weekly", "version": v})),
+        Some(&c),
+    )
+    .await;
+    w.app.settled().await;
+    let got = chat(&w, &c, &cid).await.to_string();
+    assert!(got.contains("There is no command"), "{got}");
+    assert!(!got.contains("cannot be read just now"), "{got}");
+}
+
+/// The helper's `read_chat` of a chat, its lines garbled first or not:
+/// what the tool answered.
+async fn read_chat_with(garbled: bool) -> String {
+    let (w, c) = signed_in().await;
+    let (cid, v) = new_chat(&w, &c).await;
+    w.model.says("It is on track.");
+    w.call(
+        Method::POST,
+        &format!("{F}/chats/{cid}/say"),
+        Some(json!({"text": "Is dark mode on track", "version": v})),
+        Some(&c),
+    )
+    .await;
+    w.app.settled().await;
+    if garbled {
+        crate::store::garble_lines(w.app.stores.as_ref(), "alice", &cid);
+    }
+    let (next, v) = new_chat(&w, &c).await;
+    w.model
+        .push(calls("", &[("read_chat", json!({"cid": cid}))]));
+    w.model.says("Read.");
+    w.call(
+        Method::POST,
+        &format!("{F}/chats/{next}/say"),
+        Some(json!({"text": "what did I say", "version": v})),
+        Some(&c),
+    )
+    .await;
+    w.app.settled().await;
+    let asked = w.model.asked.lock().unwrap();
+    results(asked.last().unwrap())[0].to_owned()
+}
+
+#[tokio::test]
+async fn a_helper_reading_a_chat_that_cannot_be_read_is_told_so() {
+    let got = read_chat_with(true).await;
+    assert!(
+        got.contains("the person's chats cannot be read just now"),
+        "{got}"
+    );
+    assert!(!got.contains("\"lines\""), "{got}");
+    assert!(!got.contains("Chats are one-to-one"), "{got}");
+}
+
+#[tokio::test]
+async fn a_helper_reading_a_chat_that_reads_gets_its_lines() {
+    let got = read_chat_with(false).await;
+    assert!(got.contains("on track"), "{got}");
+    assert!(!got.contains("cannot be read"), "{got}");
+}
+
+/// A message in chat `cid` that names another chat goes straight to a
+/// turn; with the chat's lines garbled first or not. Whether the model was
+/// asked.
+async fn turn_with(garbled: bool) -> bool {
+    let (w, c) = signed_in().await;
+    let (other, _) = new_chat(&w, &c).await;
+    let (cid, v) = new_chat(&w, &c).await;
+    w.model.says("It is on track.");
+    w.call(
+        Method::POST,
+        &format!("{F}/chats/{cid}/say"),
+        Some(json!({"text": "Is dark mode on track", "version": v})),
+        Some(&c),
+    )
+    .await;
+    w.app.settled().await;
+    let v = chat(&w, &c, &cid).await["chat"]["version"].clone();
+    assert!(v.is_u64(), "{v}");
+    if garbled {
+        crate::store::garble_lines(w.app.stores.as_ref(), "alice", &cid);
+    }
+    let before = w.model.asked.lock().unwrap().len();
+    w.model.says("Noted.");
+    w.call(
+        Method::POST,
+        &format!("{F}/chats/{cid}/say"),
+        Some(json!({"text": format!("as in #{other}"), "version": v})),
+        Some(&c),
+    )
+    .await;
+    w.app.settled().await;
+    let after = w.model.asked.lock().unwrap().len();
+    after > before
+}
+
+#[tokio::test]
+async fn a_turn_whose_lines_cannot_be_read_stops_before_the_model() {
+    assert!(!turn_with(true).await);
+}
+
+#[tokio::test]
+async fn a_turn_whose_lines_read_asks_the_model() {
+    assert!(turn_with(false).await);
+}
