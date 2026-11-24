@@ -64,7 +64,7 @@ function start({ window: w, document: d }) {
   try { set({ logHidden: w.localStorage.getItem("obeya-log-hidden") === "1" }); } catch (_) { /* shown */ }
   onSignIn(() => signedOut(""));
   /** A ticket as /tickets last said it. @param {number | null | undefined} n */
-  const ticketNow = (n) => ((peek(tickets()) || {}).tickets || []).find((/** @type {any} */ t) => t.n === n) || null;
+  const ticketNow = (n) => ((peek(tickets()) || {}).tickets || []).find((t) => t.n === n) || null;
   const toastEl = /** @type {any} */ (d.querySelector("obeya-toast"));
   /** @param {string} text @param {{ label: string, fn: () => void }} [act] */
   const toast = (text, act) => toastEl && toastEl.say(text, act);

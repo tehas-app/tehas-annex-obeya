@@ -5,6 +5,12 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { RELEASES, STATE, TICKETS, VIEW, factory, noReleases, unreadable, viewOf, why } from "../obeya-answers.js";
 import { DOWN } from "../obeya-text.js";
+import { readFileSync } from "node:fs";
+import { join, dirname } from "node:path";
+import { fileURLToPath } from "node:url";
+
+// Industry's recorded 2xx answer for releases not read yet (tests/industry-samples).
+const UNREAD = JSON.parse(readFileSync(join(dirname(fileURLToPath(import.meta.url)), "..", "..", "tests", "industry-samples", "releases.unread.json"), "utf8"));
 
 const NONE = "This factory plans no releases.";
 
@@ -26,7 +32,7 @@ test("a factory that cannot be read now has no tickets and says so", () => {
   assert.deepEqual(factory(null, null).tickets, null);
   const slots = { slots: [{ slot: "current" }] };
   assert.equal(factory(null, slots).releases, slots);
-  assert.equal(factory(null, { error: "The releases have not been read yet." }).releasesError, "The releases have not been read yet.");
+  assert.equal(factory(null, UNREAD.body).releasesError, UNREAD.body.error);
 });
 
 test("a ticket's view, or nothing to show when it cannot be read", () => {

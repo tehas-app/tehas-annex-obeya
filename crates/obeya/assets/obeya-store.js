@@ -6,25 +6,10 @@
 /**
  * @typedef {import("./obeya-types").Chat} Chat
  * @typedef {import("./obeya-types").Line} Line
- * @typedef {{ n: number, title: string, url: string, author: string, stage: string, kind: string, says: string, urgent: boolean,
- *   frozen: boolean, pinned: boolean, epic: number | null, isEpic: boolean, parts: number[],
- *   release: string | null, hold: any, asked: boolean, tryIt?: { url: string, host: string } | null, labels?: string[] }} Ticket
- * @typedef {{ cid: string | null, n: number | null, chat: Chat | null, lines: Line[], missing: boolean,
- *   loading: boolean, found: number | null, ref?: import("./obeya-route.js").ChatRef }} Open
- * @typedef {{
- *   login: string, factory: string, base: string, version: string, attachments: boolean, canFile: boolean, experimental?: boolean,
- *   phase: string, error: string, skew: number,
- *   chats: Chat[], pins: string[], anchors: { tasks: boolean, milestones: boolean }, toured: boolean,
- *   recent: { n: number, at: number }[], needs: any[], commands: any[],
- *   tickets: Ticket[] | null, readable: boolean, releases: import("./obeya-types").Releases | null, releasesError?: string, noReleases?: string, view?: any, down?: boolean,
- *   cur: Open, mega: string | null, tab: string,
- *   sheet: { kind: string, plan?: import("./obeya-types").Planned | null, want?: boolean, save?: string } | null,
- *   list: import("./obeya-route.js").ListRoute | null, listQ: string, listHits: any,
- *   q: string, hits: any, searching: boolean, folded: boolean,
- *   busy: Record<string, boolean>, uploads: any[], prefill?: { text: string, k: number } | null,
- *   logHidden: boolean
- * }} State
- * @typedef {Omit<State, "busy" | "tickets" | "readable" | "releases" | "releasesError" | "noReleases" | "view" | "down">} Person
+ * @typedef {import("./obeya-types").Ticket} Ticket
+ * @typedef {import("./obeya-types").Open} Open
+ * @typedef {import("./obeya-types").State} State
+ * @typedef {import("./obeya-types").Person} Person
  */
 
 /** One ticket by number, from the tickets as last read. @param {State} s @param {number | null | undefined} n */
