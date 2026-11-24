@@ -9,9 +9,12 @@
 # hex and sha256 were obeya's own, and obeya_core's modules obeya's), the
 # chat's kind as a word ("wizard", "ticket", "epic") where the branch has
 # ChatKind, a tool set written as JSON where the branch writes the port's
-# ToolSpec through the gateway, and common::signed_in_industry, the fake
-# industry's start that came later, written out. The samples land in
-# <directory>/samples.
+# ToolSpec through the gateway, decide's items by that commit's one
+# decide.rs, and common::signed_in_industry, the fake industry's start
+# that came later, written out. The branch's fake is set by industry's
+# answer (common::Ask) and that commit's by method and path, so the asks
+# the branch's tests name are written as that commit's routes, in a shim
+# put after it. The samples land in <directory>/samples.
 #
 # One change to that commit's own code: the list_tickets tool's stage
 # filter offers the word idea first, the Idea stage that came after it
@@ -44,6 +47,7 @@ test "$(grep -c '"enum": \["idea", "queue", "plan", "build", "review", "stop", "
 it="$out/obeya/crates/obeya/tests/it"
 sed -e 's/obeya_core::digest::/obeya::/g' -e 's/obeya_core::/obeya::/g' \
     -e 's/use obeya::store::{ChatKind, SqliteStore};/use obeya::store::Stores;/' -e 's/SqliteStore::open(\(.*\), obeya::clock::now_ms)/Stores::open(\1)/' -e 's/SqliteStore::open/Stores::open/' \
+    -e 's/decide::[a-z_]*::\([A-Za-z_]\)/decide::\1/g' \
     -e 's/\[ChatKind::Wizard, ChatKind::Ticket, ChatKind::Epic\]/["wizard", "ticket", "epic"]/' \
     "$repo/crates/obeya/tests/it/gateway_samples.rs" >"$it/gateway_samples.rs"
 ! grep -n 'obeya_core' "$it/gateway_samples.rs" || { echo "obeya_core is still named" >&2; exit 1; }
@@ -62,6 +66,44 @@ grep -qx 'mod gateway_samples;' "$it/main.rs"
 awk '/^\/\/\/ Industry as every test starts it/,/^}$/' \
     "$repo/crates/obeya/tests/it/common.rs" >>"$it/common.rs"
 grep -q '^pub fn signed_in_industry' "$it/common.rs"
+cat >>"$it/common.rs" <<'EOF'
+
+/// The answers the branch's tests set, as that commit's routes.
+#[derive(Clone, Copy)]
+pub enum Ask {
+    Take,
+    Me,
+    Access,
+    Tickets,
+    Releases,
+    Ticket(u64),
+    Skills,
+}
+
+impl FakeIndustry {
+    /// A yes on factory "acme", or none for the person's own asks.
+    pub fn set_ask(&self, ask: Ask, body: Value) {
+        self.set_on("acme", ask, body);
+    }
+
+    pub fn set_on(&self, f: &str, ask: Ask, body: Value) {
+        let (method, path) = match ask {
+            Ask::Take => (Method::POST, "/obeya/take".to_owned()),
+            Ask::Me => (Method::GET, "/obeya/who".to_owned()),
+            Ask::Access => (Method::GET, format!("/obeya/who?factory={f}")),
+            Ask::Tickets => (Method::GET, format!("/obeya/f/{f}/tickets")),
+            Ask::Releases => (Method::GET, format!("/obeya/f/{f}/releases")),
+            Ask::Ticket(n) => (Method::GET, format!("/obeya/f/{f}/ticket/{n}")),
+            Ask::Skills => (Method::GET, format!("/obeya/f/{f}/skills")),
+        };
+        self.set(method, &path, 200, body);
+    }
+}
+EOF
+# The branch's set(Ask, ..) is that commit's set(Method, path, status, ..).
+for f in "$it/common.rs" "$it/gateway_samples.rs"; do
+    sed -z -i 's/\.set(\(\s*\)Ask::/.set_ask(\1Ask::/g' "$f"
+done
 
 target="${CARGO_TARGET_DIR:-$out/target}/gateway-samples-$commit"
 (cd "$out/obeya" && OBEYA_RECORD_GATEWAY_SAMPLES="$out/samples" \
