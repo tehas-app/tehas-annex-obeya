@@ -303,8 +303,8 @@ what = "decide.rs names its modules and holds nothing else: a decision lives in 
 pattern = '^(pub(\s*\([^)]*\))?\s+)?(async\s+)?(fn|struct|enum|trait|const|static|type|impl|use)\b'
 files = ["crates/obeya/src/decide.rs"]
 comment = "//"
-max = 111
-why = "Added by O6.2 at today's count (the O6 design counted 167 at 11179cc; the answer press, D26, the unknown states, D28, and the phase names, D32, came since). Each move of O6 lowers it; 0 at O6.9, when decide.rs holds its //! and module lines only. O6.3 (branch obeya-v2-o6-3) moved the state items to decide/state.rs and urgent to the fixture, 175 to 156. O6.4 (branch obeya-v2-o6-4) moved the ticket row's items to decide/tickets.rs and the releases' to decide/releases.rs, 156 to 144. O6.6 (branch obeya-v2-o6-6) moved refs, naming, search and commands to their modules, 144 to 118. O6.5 (branch obeya-v2-o6-5) moved what a chat is told to decide/news.rs, 118 to 111."
+max = 86
+why = "Added by O6.2 at today's count (the O6 design counted 167 at 11179cc; the answer press, D26, the unknown states, D28, and the phase names, D32, came since). Each move of O6 lowers it; 0 at O6.9, when decide.rs holds its //! and module lines only. O6.3 (branch obeya-v2-o6-3) moved the state items to decide/state.rs and urgent to the fixture, 175 to 156. O6.4 (branch obeya-v2-o6-4) moved the ticket row's items to decide/tickets.rs and the releases' to decide/releases.rs, 156 to 144. O6.6 (branch obeya-v2-o6-6) moved refs, naming, search and commands to their modules, 144 to 118. O6.5 (branch obeya-v2-o6-5) moved what a chat is told to decide/news.rs, 118 to 111. O6.7 (branch obeya-v2-o6-7) moved the needs, the choices, the limits and the logbook to decide/needs.rs, choices.rs, limits.rs and logbook.rs, dropped RECENT_MAX and the use line nothing then needed, 111 to 86."
 
 [[check]]
 id = "state-words"

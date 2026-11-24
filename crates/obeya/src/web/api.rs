@@ -450,7 +450,7 @@ async fn state(app: &Arc<App>, who: &Who, f: &str, st: &crate::session::Standing
         .chats(f)
         .unwrap_or_default()
         .iter()
-        .take(decide::CHATS_LISTED)
+        .take(decide::limits::CHATS_LISTED)
         .map(|c| app.summary(&who.login, c))
         .collect();
     let (tasks, milestones) = p.anchors(f).unwrap_or_default();
@@ -698,20 +698,20 @@ async fn say(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Value) -> R {
         .filter_map(|v| v.as_str().map(str::to_owned))
         .collect();
     let now = app.now();
-    let recent = p.uses_since("message", now - decide::WINDOW_MS);
-    if let Err(r) = decide::may_send(
+    let recent = p.uses_since("message", now - decide::limits::WINDOW_MS);
+    if let Err(r) = decide::limits::may_send(
         app.site.limits.messages_per_10_minutes,
         recent,
         text.chars().count(),
         ids.len(),
     ) {
         let status = match r {
-            decide::Refusal::Empty | decide::Refusal::TooLong | decide::Refusal::Files => {
-                StatusCode::BAD_REQUEST
-            }
+            decide::limits::Refusal::Empty
+            | decide::limits::Refusal::TooLong
+            | decide::limits::Refusal::Files => StatusCode::BAD_REQUEST,
             _ => StatusCode::TOO_MANY_REQUESTS,
         };
-        return json_reply(status, &json!({"error": r.text(), "limit": r.name()}));
+        return json_reply(status, &json!({"error": r.text(), "limit": limit_word(r)}));
     }
     match p.bump(cid, version) {
         Ok(Ok(_)) => {}
@@ -788,6 +788,18 @@ async fn say(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Value) -> R {
     )
 }
 
+/// The limit a refused message speaks of, by its name in the site's
+/// limits, for the page.
+fn limit_word(r: decide::limits::Refusal) -> &'static str {
+    match r {
+        decide::limits::Refusal::Empty => "empty",
+        decide::limits::Refusal::TooLong => "message_chars",
+        decide::limits::Refusal::Rate => "messages_per_10_minutes",
+        decide::limits::Refusal::Tokens => "tokens_per_person_per_day",
+        decide::limits::Refusal::Files => "files_per_message",
+    }
+}
+
 async fn choose(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Value) -> R {
     let Some((p, _)) = own(app, who, f, cid) else {
         return not_here();
@@ -804,7 +816,7 @@ async fn choose(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Value) -> 
     }
     // Not the whole chat's version: a press depends only on its choice
     // being open, and the page may not yet have heard of a change that
-    // came with the choice (decide::choice_press).
+    // came with the choice (decide::choices::choice_press).
     let line = match p.claim_choice(cid, version, seq, choice) {
         Ok(Ok((line, _))) => line,
         Ok(Err(Claim::Stale(v))) => return stale(v),
@@ -1080,7 +1092,7 @@ fn pin(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Value) -> R {
     let on = body["on"].as_bool().unwrap_or(false);
     let pins = p.pins(f).unwrap_or_default();
     if on && c.pinned_at.is_none() {
-        if pins.len() >= decide::PINS_MAX {
+        if pins.len() >= decide::limits::PINS_MAX {
             return error(StatusCode::CONFLICT, super::PINS_FULL);
         }
         let _ = p.set_pinned(cid, Some(app.now()));
@@ -1138,7 +1150,7 @@ fn upload(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Value) -> R {
     else {
         return bad("The file did not arrive whole.");
     };
-    if bytes.len() > decide::FILE_BYTES {
+    if bytes.len() > decide::limits::FILE_BYTES {
         return error(
             StatusCode::PAYLOAD_TOO_LARGE,
             "A file may be at most 10 MB.",
@@ -1179,7 +1191,7 @@ fn as_comment(login: &str, c: &Chat, lines: &[crate::store::Line]) -> String {
             Some((who, l.text.clone()))
         })
         .collect();
-    decide::logbook(login, &said)
+    decide::logbook::logbook(login, &said)
 }
 
 async fn remove(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Value) -> R {
@@ -1241,7 +1253,7 @@ async fn remove(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Value) -> 
 
 async fn comment(app: &Arc<App>, who: &Who, f: &str, n: u64, body: &Value) -> R {
     let text = body["text"].as_str().unwrap_or("").trim();
-    if text.is_empty() || !decide::comment_fits(text) {
+    if text.is_empty() || !decide::logbook::comment_fits(text) {
         return bad("A comment needs words, and not too many.");
     }
     let ask = CommentAsk {

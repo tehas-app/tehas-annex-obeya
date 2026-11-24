@@ -485,7 +485,8 @@ async fn a_tickets_turn_asks_as_before() {
     room.say(&cid, "Keep it").await;
     room.say(&cid, "One more thing").await;
     // A day on, the session has ended too.
-    room.clock.fetch_add(decide::DAY_MS + 1, Ordering::SeqCst);
+    room.clock
+        .fetch_add(decide::limits::DAY_MS + 1, Ordering::SeqCst);
     room.sign_in().await;
     room.ear.answer((503, "{}".to_owned()));
     room.say(&cid, "And now").await;
