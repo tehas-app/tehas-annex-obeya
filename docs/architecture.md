@@ -782,7 +782,7 @@ with this.
 
 Every check is at or below its fork value, and so is every max. The
 three reports are not checks and have no max, but grew: `public-items`
-580 at the fork, 768 at the tip; `page-exports` 200 at the fork, 215 at
+580 at the fork, 767 at the tip; `page-exports` 200 at the fork, 215 at
 the tip; `core-surface` 172 at the fork, 193 at the tip (O6.3: the six
 new items of `decide::state` and its module line, less `urgent`, which
 went to the fixture; O6.4: the module lines of `decide::tickets` and
@@ -798,9 +798,10 @@ O6.8: the module lines of `presses`, `closing` and `blueprint`, and
 `closing::Field` and `closing::Asked`, less `PRESS_KINDS`,
 `CLOSE_REASONS` and `SENT_WAITING`, which went, and `REPLY_MAX`, now
 private; O6.9: the module lines of `text`, `filing`, `frozen`, `skills`
-and `console`, and `console::Shown`, less `short_title`, `AGREED`,
-`append_agreed` and `asks`, which went to the fixture, so
-`public-items` rose by 6 and `core-surface` by 2).
+and `console`, and `console::Shown`, and `short_title`, `append_agreed` and
+`asks`, which went to the fixture and stay public there, and `AGREED`,
+which went there and is now private, so `public-items` rose by 5 and
+`core-surface` by 2).
 
 To measure again, from the owner's checkout:
 

@@ -206,7 +206,7 @@ pub fn short_title(text: &str) -> String {
 }
 
 /// The heading the points go under, in the ticket's text.
-pub const AGREED: &str = "Agreed in the chat";
+const AGREED: &str = "Agreed in the chat";
 
 /// A ticket's text with `point` added as a bullet under "## Agreed in the
 /// chat": at the end of that section when the heading is there, outside
