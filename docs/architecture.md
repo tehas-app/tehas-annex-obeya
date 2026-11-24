@@ -460,7 +460,11 @@ Why: the face is tehas-e2e's alone, so taking it away moves no line of
 Obeya's own. One later pull request takes `facade` to 0, once tehas-e2e
 names the crates' own paths. `tests/it/e2e_seam.rs` changes in that
 same pull request, and the lead tells tehas-e2e first. It is not part of
-v1.0.0-alpha.1.
+v1.0.0-alpha.1, and it lands before the beta ("Temporary rises").
+
+The e2e run at the alpha.1 candidate: tehas-e2e #45 ran green at Obeya
+03641eb against tehas ae1e5baae and industry fe3f786, through these
+paths: `cargo test --locked`, 23 passed, 0 failed, 0 ignored.
 
 ## Knowledge map
 
@@ -587,17 +591,38 @@ at a written floor for the alpha alone. Measured at O7.8.
 | `untyped-signatures` | 87 | `crates/obeya/src/`: `fixture.rs` 25, `web/api.rs` 19, `tools.rs` 17, `debug.rs` 8, `web/chat.rs` 5, `turn.rs` 3, `mask.rs` 1; `crates/store/src/lib.rs` 4; `crates/core/src/`: `answers.rs` 2, `asks.rs` 2; `crates/adapters/src/gateway.rs` 1 | Typing them collided with the crate moves. The files that hold them are the ones O7.4 to O7.7 moved between crates (`answers` and `asks` to `obeya-core`, `model.rs` to `obeya-port`, `store.rs` to `obeya-store`, `gateway.rs` to `obeya-adapters`) or rewrote for the crates' paths (`fixture.rs`, `web/`, `tools.rs`, `turn.rs`, `debug.rs`). Typing them in the same steps would have put two changes on each line | R4, before the beta |
 | `untyped-fields` | 8 | `crates/core/src/answers.rs` `FlowEvent.rest` and `Verbatim`; `crates/core/src/asks.rs` `AsCame`; `crates/obeya/src/debug.rs` `Output.events`; `crates/obeya/src/fixture.rs` `Said`; `crates/port/src/model.rs` `Args`; `crates/store/src/lib.rs` `Record` and `Rest` | the same | R4, before the beta |
 
+The final grade at 03641eb read these 87 signatures as a widespread
+break: 87 across 11 files. So the floor is written per file, each with
+the same end. Measured at 03641eb with `untyped-signatures`' own count.
+
+| File | Signatures | What they carry | Ends |
+| --- | --- | --- | --- |
+| `crates/obeya/src/fixture.rs` | 25 | the fixture building industry's answers as JSON (`board`, `view`, `tickets`, `units` and the rest) and reading a press's body | R4, before the beta |
+| `crates/obeya/src/web/api.rs` | 19 | the page API's handlers and helpers that take the request's body as `Value` (`say`, `choose`, `keep`, `pin`, `report`, `version_of`, ...) | R4, before the beta |
+| `crates/obeya/src/tools.rs` | 17 | the helper tools' results (`tools::run` and the tool functions), and `pending_json` and `blueprint_json`, which read the view by key | R4, before the beta |
+| `crates/obeya/src/debug.rs` | 8 | the debug view's events, merged and written out (`own_events`, `merge`, `output` and the rest) | R4, before the beta |
+| `crates/obeya/src/web/chat.rs` | 5 | `with_stage` (the ticket view as the page gets it), and `press`, `press_sent`, `close` and `choose`, which take or answer a press as `Value` | R4, before the beta |
+| `crates/store/src/lib.rs` | 4 | `Line::page`, `LineData::value`, `Command::json` and `Person::record` | R4, before the beta |
+| `crates/obeya/src/turn.rs` | 3 | `system` (the turn's brief) and `fit` with its inner `cut`, which cut a value to its room | R4, before the beta |
+| `crates/core/src/answers.rs` | 2 | `answers::read` (the parse, stays) and `Verbatim::as_json` | R4, before the beta, for `as_json`; `read` stays |
+| `crates/core/src/asks.rs` | 2 | `AsCame::of`, `AsCame::as_json` | R4, before the beta, with the owner's calls on what goes as it came |
+| `crates/obeya/src/mask.rs` | 1 | `mask_value`, which masks secrets inside a value | R4, before the beta |
+| `crates/adapters/src/gateway.rs` | 1 | `call`, the adapter's lenient reading of an untrusted answer (the model port's floor, stays) | stays |
+
 Two more R4 gaps stand with the floors, counted by no check:
 
 - The page API's requests are read by key, and a missing or wrong-typed
   field takes a default rather than being refused: 33 `body["..."]`
-  reads on 32 lines of `crates/obeya/src/web/api.rs` at O7.8 (among
-  them `:135-136`, `:703-704`, `:1130`, `:1192`, `:1308`,
-  `:1570-1572`; the dry grade at b1b4008 counted about 44 key reads in
-  all forms). Cause: the page API was not a port in the plan's O3 and
-  O4, and its request types would touch every handler beside the crate
-  moves. End: R4, before the beta: each route's request a type, refused
-  as a 400 when it does not read.
+  reads on 32 lines of `crates/obeya/src/web/api.rs` (the same at
+  03641eb): `:70`, `:135-136`, `:172`, `:247`, `:258`, `:277-278`,
+  `:284`, `:288`, `:291`, `:325`, `:355-356`, `:703-704`, `:829`,
+  `:863`, `:925`, `:928`, `:1130`, `:1192`, `:1198`, `:1252`, `:1268`,
+  `:1308`, `:1314`, `:1439`, `:1570-1572` and `:1629`; the dry grade at
+  b1b4008 counted about 44 key reads in all forms. Cause: the page API
+  was not a port in the plan's O3 and O4, and its request types would
+  touch every handler beside the crate moves. End: R4, before the
+  beta: each route's request a type, refused as a 400 when it does not
+  read. No read is left to default.
 - The lenient fields in `crates/core/src/answers.rs` (`preview`, `roll`,
   `pending`, a console piece's `size`: `:32,127,361,493,1155`) and
   `hint_of` (`crates/adapters/src/industry/read.rs:282`), under "Found on
@@ -809,7 +834,8 @@ step takes a re-export away once nothing needs it. The e2e face (see
 is the only pass-through and nothing of Obeya's own leans on it. Until
 it goes, each path it keeps is frozen, as `tests/it/e2e_seam.rs` holds.
 One later pull request takes it away, once tehas-e2e names the crates'
-own paths. It is not part of v1.0.0-alpha.1.
+own paths. It is not part of v1.0.0-alpha.1. End: before the beta, a
+written temporary rise ("Temporary rises").
 
 #### Departures (R4: config.json refuses unknown keys)
 
@@ -918,22 +944,27 @@ obeya-store, one adapter on another, and `crate-adapters` allows it.
 
 #### Departures (R3: decisions in the shell)
 
-R3 asks for the decisions in the pure core. Three places outside it
+R3 asks for the decisions in the pure core. These places outside it
 decide, or read time, in the shell:
 
 | Where | What |
 | --- | --- |
+| `crates/obeya/src/web/api.rs:250` | apply decides whether the releases changed from Obeya's own reply status (`if r.status() == StatusCode::OK`), and only then tells the factory's pages |
 | `crates/obeya/src/web/api.rs:269-270` | the releases step decides whether the releases changed from Obeya's own reply status (200, or 409 for a release) |
+| `crates/obeya/src/web/api.rs:294` | a move decides the same from Obeya's own reply status (`if r.status() == StatusCode::OK`) |
 | `crates/obeya/src/web.rs:670` | the page's shell (`page`) reads the person's standing from the status of Obeya's own reply (`standing` answers a `Response`), and picks the page from it |
 | `crates/obeya/src/tools.rs:685-991` | the offer rules (one point, one change, three proposals; the map's row "Offer rules"), mixed with the calls that read the ticket |
 | `crates/obeya/src/web/api.rs:1700` | `tokio::time::Instant::now()`, the live stream's end. A monotonic duration for the stream's life, not the wall clock, so `shell-clock` does not count it and no stamp is taken from it |
 
 - Cause: each was left as found by O6, which moved what the core
-  already held; the offer rules are mixed with I/O (O5 named them).
-- End: R3's pass, before the beta. The reply statuses become the named
-  outcome they stand for, and the offer rules move to a module of
-  `decide` that takes the ticket as read. The `Instant` stays: a
-  duration is not the time a decision reads.
+  already held; the offer rules are mixed with I/O (O5 named them). The
+  final grade at 03641eb found apply (`:250`) and the move (`:294`),
+  which this departure did not name before; they have the same cause.
+- End: R3's pass, before the beta. The reply statuses, apply's and the
+  move's among them, become the named outcome they stand for, and the
+  offer rules move to a module of `decide` that takes the ticket as
+  read. The `Instant` stays: a duration is not the time a decision
+  reads.
 
 #### Departures (R9: exit 0 is never reached)
 
@@ -966,6 +997,22 @@ beside them.
   with `"unread": true` and its last known fields, and Obeya shows it as
   unreadable (hard rule 4).
 
+#1736 also changes the labels Obeya is given:
+
+- Cause: tehas's ports carry a label only as a `Mark`, and a `Mark`'s
+  name keeps tehas's `MarkName` rule: ASCII letters, digits, `-_:./`
+  and space, 1 to 50 characters. Industry's adapter leaves any other
+  name out. So a label outside that rule is not shown in `labels` on
+  industry's `tickets` and `releases` answers, and Obeya's board and
+  ticket do not show it. Industry writes this as its own departure for
+  alpha.1.
+- End: industry 2.1, or sooner once tehas's ports carry a label's raw
+  name for display (tehas #3231).
+
+At 03641eb, #1736 is an open pull request into industry's
+`refactor/coding-standard-v2`, not in industry fe3f786. Both effects
+start when it lands.
+
 #### Departure: the store's writes, and three reads, answer `String`
 
 Most of the store's reads answer `StoreFail`, but not all, and its
@@ -985,6 +1032,34 @@ changes neither. End: a step after alpha.1 and before the beta (Obeya
 1.0.0-beta.1): the store's writes and its `String` reads (`Person::pins`,
 `recall`, `remembered`) answer `StoreFail`. O7.6 stays a pure move, and
 the store's code does not change in DRY-R6b.
+
+#### Departure: a filed draft's writes after industry filed it
+
+After industry files a draft, `file` (`crates/obeya/src/web/api.rs`)
+writes four things and drops a failure of each with `let _ =`: the
+draft with its filed mark (`set_draft`, `:1052`), the chat's filed
+number (`set_filed`, `:1053`), the watches on the ticket and its
+sub-tickets (`app.stores.watch`, `:1054` and `:1056`), and the note
+that says it was filed (`app.append(.., Speaker::Note, ..)`,
+`:1062-1069`). The person is answered as filed. If the filed mark
+failed, the draft can show as unfiled, and File can be pressed again.
+
+- Why it is safe: a second press sends the same draft id,
+  `o<the first 8 hex of the login's key><cid>` (`:1008`), and
+  industry keys a filing by factory, login and draft id
+  (`wizard_api::file`, `store.filed(factory, login, draft)`), so it
+  answers the second press with the same ticket and files nothing
+  twice. Industry's tests hold it, in
+  `crates/workshop/tests/it/obeya_routes.rs` at fe3f786:
+  `sub_tickets_filed_into_an_epic_join_its_parts_in_its_release`
+  ("Pressed again, nothing is filed twice", `:2172`) and
+  `a_filing_pressed_again_while_the_first_may_be_on_its_way_says_so_plainly`
+  (`:2416`); and in `crates/workshop/tests/it/wizard_api.rs`,
+  `filing_twice_makes_one_issue` (`:470`).
+- Cause: the same as the departure above: the store's writes answer
+  `String`, and a write beside the answer is dropped, as at the fork.
+- End: the step where the store's writes answer `StoreFail`, before the
+  beta. It reports these writes.
 
 #### Departure: two reads of Obeya's own JSON that do not fail
 
@@ -1015,6 +1090,24 @@ own page API answers, all JSON from Obeya's server, so a 2xx that is not
 JSON can only come from something between the page and Obeya. Cause: a
 press that happened did happen, and showing it as failed would mislead.
 End: before the beta, if a proxy ever answers so.
+
+#### Departures (R4: a gateway answer with no usage is charged 4000)
+
+R4 asks that what does not read is refused, not given a default. The
+gateway's reader (`read`, `crates/adapters/src/gateway.rs:141-153`)
+charges a readable model answer that carries no usage block, or a usage
+of 0, a fixed `USAGE_MISSING`, 4000 tokens (`:31-33`), against the
+person's limit for the day. It is a default, not a refusal. It fails
+closed: a request asks for at most `MAX_TOKENS`, 3000 (`:29`), so the
+default charges more than the answer's output could have cost, and a
+count that cannot be read is never 0. An unreadable answer with no usage
+is charged the request's `max_tokens` instead.
+
+- Cause: the model answered with no usage. The answer itself reads, so
+  refusing it would drop a good answer the person waited for.
+- End: before the beta. The owner rules whether such an answer stays
+  charged a fixed amount, written as a departure that stays, or is read
+  as unreadable.
 
 ### Found on the way
 
@@ -1085,7 +1178,10 @@ as it stands there:
 > step seems to need one of these to change, stop and ask the owner.
 
 So eight things are frozen, each written out in its section below, with
-where the code and the tests hold it:
+where the code and the tests hold it. The final grade at 03641eb found
+two more terms that Obeya keeps and the list did not name: industry's
+sign-in hand-off and the page addresses. They are frozen too, ten in
+all:
 
 | Frozen | Section below | Held by |
 | --- | --- | --- |
@@ -1097,6 +1193,8 @@ where the code and the tests hold it:
 | The stores' schema | The stores' schema | `crates/store/src/lib.rs`; `tests/it/store.rs` |
 | The library paths tehas-e2e reads Obeya through, and the e2e face that keeps them | The library paths tehas-e2e reads | `src/lib.rs`, `src/industry.rs` (the face, `facade`); `tests/it/e2e_seam.rs` |
 | `GET /health` | `GET /health` | the route in `src/web.rs:617`; `tests/it/web.rs:48`, `tests/it/robust.rs:602`; the oracle's `signin-built.js:108` waits on it |
+| Industry's sign-in hand-off, `<landing>/auth/frame` and its message | Industry's sign-in hand-off | `assets/obeya-signin.js:61-81` (`signIn`); the oracle's `signin-built.js:167` |
+| The page addresses `/f/<f>/`, `/f/<f>/c/<cid>`, `/f/<f>/t/<n>` | The page addresses | the routes in `src/web.rs:618-636`; `tests/it/web.rs`; `assets/obeya-route.js` and `assets/test/route.test.mjs` |
 
 A chat line (D31) and an answer by a plugin (D34) are written below too:
 rules for what a later Obeya or a plugin may add, decided since the
@@ -1268,6 +1366,37 @@ charset=utf-8`, body `ok`. It needs no key and no session, in the
 fixture as in the real Obeya. Industry's unit and the oracle wait on it
 before they call Obeya. The route is at `src/web.rs:617`.
 
+### Industry's sign-in hand-off
+
+First in v0.1.0. The page signs a person in through industry's landing,
+not through Obeya. `signIn` (`assets/obeya-signin.js:61-81`) opens a
+pop-up named `obeya-sign-in` at
+`<landing>/auth/frame?origin=<the page's origin>&challenge=<challenge>`
+(`:65`), the challenge the base64url SHA-256 of a random verifier
+(PKCE). It takes one `postMessage` from that pop-up alone (its origin
+the landing's, its source the pop-up), whose data is an object with a
+string `code`. The page sends `{code, verifier}` to Obeya's
+`POST /api/session`, and Obeya trades it at industry's `/obeya/take`
+(above). The route and its message are industry's; Obeya keeps the
+address it opens, the two query keys and the message's `code`. A change
+to any of them is made in parallel steps with industry (R9).
+
+### The page addresses
+
+First in v0.1.0. The pages a person opens, routed in `src/web.rs:618-636`:
+
+| Address | What it is |
+| --- | --- |
+| `/f/<f>` | a 308 to `/f/<f>/`, for a factory in `config.json` |
+| `/f/<f>/` | the factory's board |
+| `/f/<f>/c/<cid>` | a chat, `<cid>` in `decide::refs::is_chat_id`'s form |
+| `/f/<f>/t/<n>` | a ticket, `<n>` a number as `decide::refs::ticket_number` reads it |
+
+Links that people keep and share point at these, so they are frozen.
+The query and the fragment after them are the page's own state
+(`assets/obeya-route.js`), not frozen. `tests/it/web.rs` holds the
+server's half, `assets/test/route.test.mjs` the page's.
+
 ### A chat line
 
 First in v0.1.0; the rules for what Obeya does not know are D31. The
@@ -1306,7 +1435,10 @@ text" the page on the prototype and the built Obeya.
 
 ### An answer by a plugin
 
-From tehas 2.1 (D34). A plugin may answer a question as the factory's
+First in v1.0.0-alpha.1, the first Obeya release with these rules and
+their tests (D34; not yet tagged at 03641eb, and no v0.6 tag has
+`tests/it/plugin_answer.rs`); frozen for 1.x from there. The answer
+itself comes from tehas 2.1 (D34). A plugin may answer a question as the factory's
 bot. tehas's answer record then carries `how` "plugin", `by` the bot's
 login and an optional `plugin`, `{name, commit}`. Industry passes it on
 in its `/obeya/*` answers as a logbook entry and as an item of the
@@ -1351,8 +1483,16 @@ refused with exit 78 (the versions and steps at
 | `people/<key>.db` | 2 | `toured(at)` | v0.5.2 |
 | `people/<key>.db` | 3 | `records(cid, at, kind, data)`, index `records_cid` | v0.6.2 |
 
-The JSON in `lines.data`, `chats.draft` and `records.data` is the
-store's own business (O3), not part of the schema frozen here.
+The JSON in `lines.data`, `chats.draft` and `records.data` is frozen
+with the schema, each from its table's release above (`lines.data` and
+`chats.draft` v0.1.0, `records.data` v0.6.2): a later Obeya reads what
+an earlier one wrote. Its shape is the store's own (O3): `LineData`, the
+`Draft` and the debug records, in `crates/store/src/lib.rs`. A key may
+be added, and a key of a line's data that Obeya does not know is kept
+beside the ones it reads (`LineData.rest`, "A chat line"). No key is
+removed or changed outside parallel steps (R9). "Departure: two reads
+of Obeya's own JSON that do not fail" says how a stored value that does
+not read in this shape is read today.
 
 ## Fork values
 
@@ -1730,14 +1870,19 @@ crate, so that check maps to the core's five fork files alone.
 
 No check's count at the tip, and no max, is above its fork value (as
 "Fork values" gives them, measured with O7.8's checks), but one.
-`facade` is 5 at O7.8 against 0 at the fork, an open rise:
+`facade` is 5 against 0 at the fork (at O7.8 and at 03641eb). It is a
+written temporary rise, with its cause and its end:
 
-- Cause: the e2e face, R9's expand then contract. tehas-e2e reads Obeya
+- Cause: the e2e face, R9's expand, then contract. tehas-e2e reads Obeya
   through v0.6.3's paths, and five `pub use` lines keep them while the
-  crates split ("Crates", "The e2e face").
-- End: the face's removal, in one pull request after tehas-e2e names the
-  crates' own paths, which takes `facade` to 0 and changes
-  `tests/it/e2e_seam.rs`. Not part of v1.0.0-alpha.1. O6.2 added `decide-root` at 175 and
+  crates split ("Crates", "The e2e face"). `facade` holds it at 5, each
+  line named in its why, and `face-only-e2e` keeps Obeya's own code off
+  it.
+- End: the face's removal, after tehas-e2e moves to the crates' own
+  paths, and before the beta. One pull request takes `facade` to 0 and
+  changes `tests/it/e2e_seam.rs`. It is not part of v1.0.0-alpha.1.
+
+Earlier rises, all ended: O6.2 added `decide-root` at 175 and
 `state-words` at 45, above their fork values of 163 and 43 (by O6.2's
 checks; 54 by today's), since the
 work between the fork and O6 added the items and lines before the
