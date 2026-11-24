@@ -414,7 +414,7 @@ move, the frozen list, is written out under "Contract" below.
 
 | Port | Methods | Adapters | Fake | Obeya's terms | Untyped `Value` across it | Step |
 | --- | --- | --- | --- | --- | --- | --- |
-| `Industry` (`src/industry.rs`) | one method per ask, 24 since O4.9: `take`, `me`, `sign_out`, `access`; `tickets`, `releases`, `ticket`, `console`, `flow`, `may_report`, `skills`, `hints`; `plan`, `apply`, `move_unit`, `prepare`, `release`; `press`, `close`, `add_point`, `change`, `comment`, `file`, `report`. Each takes `On` and the requests of `src/asks.rs`, and answers the types of `src/answers.rs` or `Fail` (`Down`, `Refused(Refusal)`, `Unreadable`); `hints` answers a stream of `Hint` or `Down` | `HttpIndustry` (`src/industry/http.rs`, reading through `src/industry/read.rs`); the `Ending` decorator (`src/web.rs`), which forwards each method and watches `On` | `FixtureIndustry` (`src/fixture.rs`, its `World` methods read by `industry::read`, O2.1); `FakeIndustry` (`tests/it/common.rs`, keyed by a test-only `Ask`, O2.2, O2.3); a stand-in server on the samples (`tests/it/industry_samples.rs`) for `HttpIndustry` | yes | none in the port's file (`industry-port-untyped` 0); the written floor below | done (O4, O2) |
+| `Industry` (`src/industry.rs`) | one method per ask, 24 since O4.9: `take`, `me`, `sign_out`, `access`; `tickets`, `releases`, `ticket`, `console`, `flow`, `may_report`, `skills`, `hints`; `plan`, `apply`, `move_unit`, `prepare`, `release`; `press`, `close`, `add_point`, `change`, `comment`, `file`, `report`. Each takes `On` and the requests of `src/asks.rs`, and answers the types of `src/answers.rs` or `Fail` (`Down`, `Refused(Refusal)`, `Unreadable`; in `src/outcomes.rs` beside the answers since O7.2a, re-exported by `industry`); `hints` answers a stream of `Hint` or `Down` | `HttpIndustry` (`src/industry/http.rs`, reading through `src/industry/read.rs`); the `Ending` decorator (`src/web.rs`), which forwards each method and watches `On` | `FixtureIndustry` (`src/fixture.rs`, its `World` methods read by `industry::read`, O2.1); `FakeIndustry` (`tests/it/common.rs`, keyed by a test-only `Ask`, O2.2, O2.3); a stand-in server on the samples (`tests/it/industry_samples.rs`) for `HttpIndustry` | yes | none in the port's file (`industry-port-untyped` 0); the written floor below | done (O4, O2) |
 | Industry's answers (`answers::read<T>(&Value)`) | `read`, `release_presses`, `closed`, `Offers::sound`, `Roll::sound` | serde types | contract tests on the samples | the types are industry's, not Obeya's | `read` takes `&Value`; `FlowEvent.rest`; answers.rs 3 signatures, 1 field | O4 |
 | `Model` (`src/model.rs`) | `ask(&[Message], &[ToolSpec]) -> Result<Answer{text, calls: Vec<ToolCall>, tokens, cut}, Failure>`; `Failure` is `Busy` or `Other`; a call's arguments are `Args`, a result `Shown`. Outside the adapter only `main.rs` names `gateway::` (to build it), and the contract tests (`gateway-imports`) | `Gateway` (`src/gateway.rs`) | `FixtureModel` (`src/fixture.rs`, reads the port's `Message` and the prompt's consts); `Script` (`tests/it/common.rs`, keeps each round's `Message`s and `ToolSpec`s); a stand-in gateway on Obeya's own recorded requests (`tests/it/gateway_samples.rs`, `tests/gateway-samples/`), the same samples read back as the port's types (`tests/it/gateway_port.rs`), and `gateway::read` on answers written from the wire table until industry's are recorded | yes | gateway.rs 1 signature, `call` (the floor below); none across the port | done (O5) |
 | Helper tools (`tools::run`, `src/tools.rs`) | `run(ctx, left, &Name, &Args) -> Value`, `schemas`, `schemas_for`, `last_schemas` (each `Vec<ToolSpec>`) | `src/tools.rs` | none | no | the results; tools.rs 18 signatures, no public field (at the fork: args, results, schemas, `Offer.action`, three `Left` fields; 26 signatures, 4 fields) | the results, a later port |
@@ -901,7 +901,37 @@ the two limit keys in `decide.rs`'s refusal names, and the fixture's
 `"factories"` in industry's `serves` answer, a word the fixture no
 longer writes since it answers the port.
 
-Every check is at or below its fork value, and so is every max. The
+The shared checks, tightened (ARCH-TIGHTEN, PM work-a8's ruling,
+2026-11-24). `scripts/architecture.py` gained standard patterns, the
+same bytes in tehas, industry and Obeya, and the checks below name one
+in place of their own pattern. They now see what the old patterns did
+not, so their fork values and maxes move. These are fork-value
+corrections, not rises: the code did not change, the reading did.
+Measured at the fork a38547a3 by the method above, with this change's
+script and `architecture.toml`; the old fork values are the table's, which the old script still gives. The
+table above keeps its old numbers for these checks; the ones here
+replace them.
+
+| Check | Rule | Old fork | New fork | Old max | New max | Why it moved |
+| --- | --- | --- | --- | --- | --- | --- |
+| `untyped-signatures` | R4 | 151 | 154 | 84 | 87 | a signature past the `;` of `[Vec<u64>; 3]`, where the old `end` stopped: three in fixture.rs |
+| `untyped-fields` | R4 | 12 | 13 | 2 | 8 | newtypes, tuple structs, `pub(crate)` and type aliases over `Value`; at the fork, store.rs's `Record` alias |
+| `core-inward` | R8 | 9 | 11 | 4 | 7 | an allowlist now: `crate::hex` and `crate::sha256` from the core, and `crate::asks`, which came later |
+| `adapters-inward` | R8 | 2 | 6 | 2 | 6 | an allowlist now: `crate::Secret` in gateway.rs and the industry adapter, `crate::related` and `crate::store` in memory.rs |
+| `port-to-adapter` | R8 | none | 2 | none | 4 | new: the industry port declaring and re-exporting its adapters, `http` and `read` |
+| `public-items` (report) | R5 | 580 | 582 | | | `pub use`: web.rs's two at the fork; at the tip those and industry.rs's two re-exports, 688 to 692 |
+
+`port-to-adapter` is the one check above its fork value. At the fork
+the industry port and its adapter were one file, `industry.rs`, so the
+port had no adapter module to reach: its 2 there are the adapter's own
+reach to `crate::Secret` and `crate::config`, which `adapters-inward`
+counts too. O4.1 and O4.9 split the adapter out into `industry/read.rs`
+and `industry/http.rs`, and the 4 today are the port's module lines and
+re-exports of the two. O7's crate cut takes it to 0. `types-inward`,
+`store-inward` and `page-models-inward` now name a standard too, and
+count the same; `core-surface` lists the same 195. No other check moved.
+
+Every other check is at or below its fork value, and so is every other max. The
 three reports are not checks and have no max, but grew: `public-items`
 580 at the fork, 687 at the tip; `page-exports` 200 at the fork, 216 at
 the tip; `core-surface` 172 at the fork, 195 at the tip, all measured at

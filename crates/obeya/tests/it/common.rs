@@ -314,7 +314,9 @@ impl Industry for FakeIndustry {
     fn releases<'a>(&'a self, on: On<'a>) -> Fut<'a, Result<Board, Fail>> {
         Box::pin(async move {
             match self.hear_on(Ask::Releases, on, Sent::Nothing) {
-                Some(Given::NotPlanned) => Ok(Board::NotPlanned),
+                Some(Given::NotPlanned) => Ok(Board::NotPlanned {
+                    said: read::NO_RELEASES.to_owned(),
+                }),
                 g => answer(g, read::releases),
             }
         })
