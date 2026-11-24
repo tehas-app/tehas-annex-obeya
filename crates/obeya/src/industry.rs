@@ -19,7 +19,6 @@ pub mod http;
 pub mod read;
 
 pub use http::HttpIndustry;
-pub use read::{KEY_REFUSED, NOT_READER};
 
 pub use crate::outcomes::{Down, Fail, Refusal, Why};
 

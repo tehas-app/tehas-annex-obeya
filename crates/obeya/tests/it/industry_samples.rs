@@ -242,7 +242,7 @@ fn every_answer_reads_as_its_type() {
     // A person who may not read the factory: industry's words, which the
     // client knows it by.
     let (_, b) = sample("error.reader.json");
-    assert_eq!(b["error"], industry::NOT_READER);
+    assert_eq!(b["error"], industry::read::NOT_READER);
     let c: answers::Commented = answers::read(&body("comment.json")).unwrap();
     assert!(!c.url.is_empty());
     // A point added to a ticket's text, and its refusal while frozen (A13).

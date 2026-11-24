@@ -9,7 +9,8 @@ use obeya::asks::{
     ReleaseKind, ReportAsk,
 };
 use obeya::decide::releases::Slot;
-use obeya::industry::{Down, Fail, HttpIndustry, Industry, NOT_READER, On};
+use obeya::industry::read::NOT_READER;
+use obeya::industry::{Down, Fail, HttpIndustry, Industry, On};
 use obeya::memory::LocalMemory;
 use obeya::session::Standing;
 use obeya::store::{SqliteStore, Store};
