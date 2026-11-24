@@ -18,8 +18,8 @@ bytes.workspace = true
 flate2.workspace = true
 http-body-util.workspace = true
 hyper.workspace = true
-hyper-rustls.workspace = true
 hyper-util.workspace = true
+obeya-adapters = { path = "../adapters" }
 obeya-core = { path = "../core" }
 obeya-port = { path = "../port" }
 obeya-store = { path = "../store" }

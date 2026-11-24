@@ -746,7 +746,8 @@ async fn propose_press(ctx: &Ctx<'_>, left: &mut Left, args: &Args) -> Value {
         }
         action.text = Some(w.clone());
     }
-    // Checked against what the ticket allows now, when it can be read.
+    // Checked against what the ticket allows now. A read that fails offers
+    // nothing, never a press unchecked (hard rule 4).
     // Any yes is read by key, whether or not it reads as a view.
     let got = match &ctx.session {
         Some(session) => {
@@ -754,7 +755,13 @@ async fn propose_press(ctx: &Ctx<'_>, left: &mut Left, args: &Args) -> Value {
                 session,
                 factory: ctx.factory,
             };
-            ctx.app.industry.ticket(on, n).await.ok()
+            match ctx.app.industry.ticket(on, n).await {
+                Ok(t) => Some(t),
+                Err(Fail::Down(_)) => {
+                    return refused("the factory's records cannot be reached just now");
+                }
+                Err(_) => return refused("that ticket could not be read"),
+            }
         }
         None => None,
     };

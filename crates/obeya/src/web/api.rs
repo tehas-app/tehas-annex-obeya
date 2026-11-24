@@ -1100,15 +1100,24 @@ fn keep(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Value) -> R {
     if c.version != version {
         return stale(c.version);
     }
-    let _ = p.set_kept(cid, true);
-    let _ = app.append(
-        &who.login,
-        f,
-        cid,
-        Speaker::Note,
-        "Kept as a draft. It is under Chats when you come back.",
-        LineData::default(),
-    );
+    // The person's press: a write that fails is said, never answered as
+    // held (Departures (R6)).
+    if p.set_kept(cid, true).is_err() {
+        return store_failed();
+    }
+    if app
+        .append(
+            &who.login,
+            f,
+            cid,
+            Speaker::Note,
+            "Kept as a draft. It is under Chats when you come back.",
+            LineData::default(),
+        )
+        .is_err()
+    {
+        return store_failed();
+    }
     let version = p.chat(f, cid).ok().flatten().map_or(version, |c| c.version);
     ok(&json!({"version": version}))
 }
@@ -1128,9 +1137,11 @@ fn pin(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Value) -> R {
         if pins.len() >= decide::limits::PINS_MAX {
             return error(StatusCode::CONFLICT, super::PINS_FULL);
         }
-        let _ = p.set_pinned(cid, Some(app.now()));
-    } else if !on {
-        let _ = p.set_pinned(cid, None);
+        if p.set_pinned(cid, Some(app.now())).is_err() {
+            return store_failed();
+        }
+    } else if !on && p.set_pinned(cid, None).is_err() {
+        return store_failed();
     }
     app.send_chat(&who.login, f, cid);
     match p.pins(f) {

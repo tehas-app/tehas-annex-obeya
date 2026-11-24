@@ -7,7 +7,7 @@ use std::time::Duration;
 use hyper::Method;
 use serde_json::json;
 
-use obeya::memory::{LocalMemory, VipuneMemory};
+use obeya_adapters::memory::{LocalMemory, VipuneMemory};
 use obeya_port::memory::{Doc, Fail, Memory};
 use obeya_store::{Chat, SqliteStore, Store, StoreFail};
 

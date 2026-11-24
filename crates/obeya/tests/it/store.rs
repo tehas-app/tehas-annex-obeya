@@ -54,6 +54,24 @@ pub(crate) fn break_lines(stores: &dyn Store, login: &str) {
         .unwrap();
 }
 
+/// An old file the other way round: the stores under `state`, with alice's
+/// file in them, as a newer Obeya left them. `shared` marks `obeya.db` as
+/// at a later schema, else alice's own file.
+pub(crate) fn newer_store(state: &std::path::Path, shared: bool) {
+    let s = SqliteStore::open(state, obeya::clock::now_ms).unwrap();
+    s.person("alice").unwrap();
+    drop(s);
+    let path = if shared {
+        state.join("obeya.db")
+    } else {
+        person_file(state, "alice")
+    };
+    rusqlite::Connection::open(&path)
+        .unwrap()
+        .pragma_update(None, "user_version", 99)
+        .unwrap();
+}
+
 /// A failure play: chat `cid` in `login`'s file has a row that cannot be
 /// read, while new chats can still be kept beside it.
 pub(crate) fn garble_chat(stores: &dyn Store, login: &str, cid: &str) {
@@ -113,6 +131,25 @@ pub(crate) fn garble_pin(stores: &dyn Store, login: &str, cid: &str) {
         [cid],
     )
     .unwrap();
+}
+
+/// A failure play: `login`'s file takes everything but a chat kept,
+/// pinned or unpinned.
+pub(crate) fn refuse_marks(stores: &dyn Store, login: &str) {
+    raw(&stores.person(login).unwrap())
+        .execute_batch(
+            "CREATE TRIGGER marks_full BEFORE UPDATE OF kept, pinned_at ON chats BEGIN SELECT RAISE(FAIL, 'full'); END;",
+        )
+        .unwrap();
+}
+
+/// A failure play: `login`'s file takes everything but a note line.
+pub(crate) fn refuse_notes(stores: &dyn Store, login: &str) {
+    raw(&stores.person(login).unwrap())
+        .execute_batch(
+            "CREATE TRIGGER notes_full BEFORE INSERT ON lines WHEN NEW.who = 'note' BEGIN SELECT RAISE(FAIL, 'full'); END;",
+        )
+        .unwrap();
 }
 
 /// A failure play: `login`'s file has lost its count of uses.

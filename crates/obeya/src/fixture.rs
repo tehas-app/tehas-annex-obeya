@@ -13,10 +13,10 @@ use serde::Serialize;
 use serde_json::{Value, json};
 use tokio::sync::{broadcast, mpsc};
 
-use crate::industry::read::{self, NO_RELEASES};
 use crate::tools::Tool;
 use crate::turn;
 use crate::web::Fixture;
+use obeya_adapters::industry::read::{self, NO_RELEASES};
 use obeya_core::answers::{
     self, Access, Answered, Applied, Board, Changed, Comment, Console, Flow, Hint, Me, Placed,
     Planned, ReleasePressed, ReportCan, Reported, SignedOut, Skills, Taken, TextAdded, Ticket,
@@ -3946,7 +3946,7 @@ pub fn site(at: &str, bound: Option<std::net::SocketAddr>) -> crate::config::Con
 /// the world says the person's chats cannot be searched, so the page's
 /// unreadable search can be seen.
 pub struct FixtureMemory {
-    pub inner: crate::memory::LocalMemory,
+    pub inner: obeya_adapters::memory::LocalMemory,
     pub world: Arc<World>,
 }
 

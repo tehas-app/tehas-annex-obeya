@@ -44,6 +44,9 @@ pub struct Gateway {
     url: String,
     key: Secret,
     model: String,
+    /// The `max_tokens` every request asks for: what an unreadable answer
+    /// with no usage is charged.
+    max_tokens: u32,
 }
 
 impl Gateway {
@@ -62,6 +65,7 @@ impl Gateway {
             url: format!("{}/{pool}/v1/chat/completions", url.trim_end_matches('/')),
             key,
             model: model.to_owned(),
+            max_tokens: MAX_TOKENS,
         })
     }
 
@@ -71,7 +75,7 @@ impl Gateway {
         let body = Body {
             model: &self.model,
             stream: false,
-            max_tokens: MAX_TOKENS,
+            max_tokens: self.max_tokens,
             temperature: TEMPERATURE,
             messages: messages.iter().map(Wire::of).collect(),
             tools: tools.iter().map(WireTool::of).collect(),
@@ -79,9 +83,14 @@ impl Gateway {
         serde_json::to_vec(&body).unwrap_or_default()
     }
 
-    async fn post(&self, body: Vec<u8>) -> Result<Bytes, Option<u16>> {
-        let mut auth =
-            HeaderValue::from_str(&format!("Bearer {}", self.key.text())).map_err(|_| None)?;
+    /// The answer's bytes, or the failure: a status other than 200 is
+    /// `Busy` (429, 503) or `Other`, as is no answer within `TIMEOUT`; a 200
+    /// whose body cannot be read whole (cut short, or over `ANSWER_MAX`) is
+    /// `Unreadable`, charged `asked`, the request's `max_tokens`: with no
+    /// usage to read, the most it could have cost in output.
+    async fn post(&self, body: Vec<u8>, asked: u64) -> Result<Bytes, Failure> {
+        let mut auth = HeaderValue::from_str(&format!("Bearer {}", self.key.text()))
+            .map_err(|_| Failure::Other)?;
         auth.set_sensitive(true);
         let req = Request::builder()
             .method(Method::POST)
@@ -89,21 +98,22 @@ impl Gateway {
             .header(header::CONTENT_TYPE, "application/json")
             .header(header::AUTHORIZATION, auth)
             .body(Full::new(Bytes::from(body)))
-            .map_err(|_| None)?;
+            .map_err(|_| Failure::Other)?;
         tokio::time::timeout(TIMEOUT, async {
-            let res = self.client.request(req).await.map_err(|_| None)?;
-            let status = res.status().as_u16();
-            if status != 200 {
-                return Err(Some(status));
+            let res = self.client.request(req).await.map_err(|_| Failure::Other)?;
+            match res.status().as_u16() {
+                200 => {}
+                429 | 503 => return Err(Failure::Busy),
+                _ => return Err(Failure::Other),
             }
-            Ok(Limited::new(res.into_body(), ANSWER_MAX)
+            Limited::new(res.into_body(), ANSWER_MAX)
                 .collect()
                 .await
                 .map(|b| b.to_bytes())
-                .unwrap_or_default())
+                .map_err(|_| Failure::Unreadable { tokens: asked })
         })
         .await
-        .map_err(|_| None)?
+        .map_err(|_| Failure::Other)?
     }
 }
 
@@ -114,21 +124,33 @@ impl Model for Gateway {
         tools: &'a [ToolSpec],
     ) -> Fut<'a, Result<Answer, Failure>> {
         Box::pin(async move {
-            match self.post(self.request(messages, tools)).await {
-                Ok(bytes) => Ok(read(&bytes)),
-                Err(Some(429 | 503)) => Err(Failure::Busy),
-                Err(_) => Err(Failure::Other),
-            }
+            let asked = u64::from(self.max_tokens);
+            read(
+                &self.post(self.request(messages, tools), asked).await?,
+                asked,
+            )
         })
     }
 }
 
-/// An answer as far as it can be read. A 200 that cannot be read is an
-/// answer with nothing in it, and it still costs what a missing count costs.
-pub fn read(bytes: &[u8]) -> Answer {
-    let v: Value = serde_json::from_slice(bytes).unwrap_or(Value::Null);
+/// An answer to a request that asked for `asked` tokens at most (its
+/// `max_tokens`), as far as it can be read. A 200 that is not JSON, or has
+/// no first choice with a message, is `Failure::Unreadable`, never an empty
+/// answer: it costs its usage, and an unreadable answer with no usage is
+/// charged the request's max_tokens, the most it could have cost in output.
+/// A readable answer with no usage costs `USAGE_MISSING`.
+pub fn read(bytes: &[u8], asked: u64) -> Result<Answer, Failure> {
+    let v: Value =
+        serde_json::from_slice(bytes).map_err(|_| Failure::Unreadable { tokens: asked })?;
+    let usage = v["usage"]["total_tokens"].as_u64().filter(|t| *t > 0);
     let choice = &v["choices"][0];
     let message = &choice["message"];
+    if !message.is_object() {
+        return Err(Failure::Unreadable {
+            tokens: usage.unwrap_or(asked),
+        });
+    }
+    let tokens = usage.unwrap_or(USAGE_MISSING);
     let calls: Vec<ToolCall> = message["tool_calls"]
         .as_array()
         .into_iter()
@@ -142,15 +164,12 @@ pub fn read(bytes: &[u8]) -> Answer {
         choice["finish_reason"].as_str(),
         Some("stop" | "tool_calls")
     );
-    Answer {
+    Ok(Answer {
         cut: !whole && (text.is_some() || !calls.is_empty()),
         text,
         calls,
-        tokens: v["usage"]["total_tokens"]
-            .as_u64()
-            .filter(|t| *t > 0)
-            .unwrap_or(USAGE_MISSING),
-    }
+        tokens,
+    })
 }
 
 /// One call as far as it can be read: its arguments given as JSON text,
@@ -487,7 +506,9 @@ mod tests {
             })
             .to_string()
             .as_bytes(),
-        );
+            3000,
+        )
+        .unwrap();
         assert_eq!(
             got,
             Answer {
