@@ -1491,11 +1491,6 @@ impl Person {
         self.set(cid, "pinned_at", &at)
     }
 
-    /// The chat moved to the top without a new line.
-    pub fn touch(&self, cid: &str, at: i64) -> Result<u32, String> {
-        self.set(cid, "at", &at)
-    }
-
     /// Pinned chats of `factory`, in pin order.
     pub(crate) fn pins(&self, factory: &str) -> Result<Vec<String>, String> {
         self.with(|db| {

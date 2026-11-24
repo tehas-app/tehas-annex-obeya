@@ -69,7 +69,7 @@ fn version_of(body: &Value) -> Result<u32, R> {
         .ok_or_else(|| bad("The request names no version of the chat."))
 }
 
-pub(crate) async fn route(
+pub(super) async fn route(
     app: &Arc<App>,
     method: &Method,
     rest: &[String],
