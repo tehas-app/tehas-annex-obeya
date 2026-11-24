@@ -13,14 +13,14 @@ use crate::common::TestDir;
 // other tests ask for a failure play or an old file by name below.
 
 /// A person's file, opened beside the store's own connection.
-pub(crate) fn raw(p: &Person) -> rusqlite::Connection {
+fn raw(p: &Person) -> rusqlite::Connection {
     let c = rusqlite::Connection::open(p.root().with_extension("db")).unwrap();
     c.busy_timeout(Duration::from_secs(5)).unwrap();
     c
 }
 
 /// The shared file under `root`, opened beside the store's own connection.
-pub(crate) fn raw_shared(root: &std::path::Path) -> rusqlite::Connection {
+fn raw_shared(root: &std::path::Path) -> rusqlite::Connection {
     let c = rusqlite::Connection::open(root.join("obeya.db")).unwrap();
     c.busy_timeout(Duration::from_secs(5)).unwrap();
     c
@@ -115,6 +115,13 @@ pub(crate) fn many_chats(stores: &Stores, login: &str, n: i64) {
         }
     }
     tx.commit().unwrap();
+}
+
+/// A failure play: the shared file's commands cannot be read.
+pub(crate) fn break_shared_commands(root: &std::path::Path) {
+    raw_shared(root)
+        .execute_batch("DROP TABLE commands;")
+        .unwrap();
 }
 
 /// The chat alice's shared command `check` was made in, as the shared file

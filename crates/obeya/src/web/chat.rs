@@ -358,9 +358,12 @@ async fn command(
                         .into_iter()
                         .find(|c| c.name == name && c.by.as_deref() != Some(login))
                         .map(|c| (c.text, format!("from @{}", c.by.unwrap_or_default()))),
+                    // A list that cannot be read is said so: telling the
+                    // person the command does not exist would be a guess.
                     Err(e) => {
                         eprintln!("tehas-obeya: commands: {e}");
-                        None
+                        say("The shared commands cannot be read just now. Try again soon.");
+                        return false;
                     }
                 },
             };
@@ -491,13 +494,7 @@ fn tell_millwright_in(
 /// a person learns of it in their chats, not only when they open the
 /// ticket.
 pub(super) async fn millwright_round(app: &Arc<App>, factory: &str, session: &str, n: u64) {
-    let watching = match app.stores.watchers(factory, n) {
-        Ok(w) => w,
-        Err(e) => {
-            eprintln!("tehas-obeya: millwright: {e}");
-            return;
-        }
-    };
+    let watching = watchers(app, factory, n);
     if watching.is_empty() {
         return;
     }

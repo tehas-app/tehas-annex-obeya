@@ -995,6 +995,28 @@ async fn a_message_that_cannot_be_counted_is_not_sent() {
 }
 
 #[tokio::test]
+async fn a_shared_command_that_cannot_be_read_is_not_called_missing() {
+    let (w, c) = signed_in().await;
+    let (cid, v) = new_chat(&w, &c).await;
+    crate::store::break_shared_commands(&w.dir.path().join("state"));
+    w.call(
+        Method::POST,
+        &format!("{F}/chats/{cid}/say"),
+        Some(json!({"text": "/weekly", "version": v})),
+        Some(&c),
+    )
+    .await;
+    w.app.settled().await;
+    let got = chat(&w, &c, &cid).await;
+    assert!(
+        got.to_string()
+            .contains("The shared commands cannot be read just now. Try again soon."),
+        "{got}"
+    );
+    assert!(!got.to_string().contains("There is no command"), "{got}");
+}
+
+#[tokio::test]
 async fn commands_are_made_shared_and_removed() {
     let (w, c) = signed_in().await;
     let r = w
