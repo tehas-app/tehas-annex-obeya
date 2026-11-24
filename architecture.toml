@@ -222,10 +222,10 @@ mode = "spans"
 start = '\bfn\s+\w+'
 end = '[{;]'
 pattern = '\bValue\b'
-files = ["crates/obeya/src/industry.rs"]
+files = ["crates/obeya/src/industry.rs", "crates/obeya/src/outcomes.rs"]
 comment = "//"
 max = 0
-why = "O4.9 (branch obeya-v2-o4-9), the floor at the end of O4: the trait's call and events went, and the adapter moved to src/industry/http.rs, so the port's file holds the trait, On and the outcomes, with no Value. It stays at 0."
+why = "O4.9 (branch obeya-v2-o4-9), the floor at the end of O4: the trait's call and events went, and the adapter moved to src/industry/http.rs, so the port's file holds the trait, On and the outcomes, with no Value. It stays at 0. O7.2a (branch obeya-v2-o7-2a): the outcomes (Down, Fail, Refusal, Why) moved beside the answers into src/outcomes.rs, which industry re-exports; the check reads that file too, so they stay covered, still 0."
 
 [[check]]
 id = "pages-untyped"
