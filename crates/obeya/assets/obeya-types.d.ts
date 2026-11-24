@@ -100,7 +100,9 @@ export type Line = {
   draft?: Draft | null; shaped?: string[]; status?: Status | null; queued?: string | null; after?: number; failed?: boolean;
 };
 
-// The chat's model (obeya-chat.model.js), as its island draws it.
+// The chat's model (obeya-chat.model.js), as its island draws it. A change
+// card (obeya-edit.render.js) shows an edit.
+export type EditCard = { n: number; titleWas: string; title: string; was: string; body: string; state: string; shaped?: string | null };
 export type Hello = { greet: string; login: string; says: string; release: string };
 export type Topic = {
   kind: string; n: number | null; epic: boolean; title: string; cid: string; helper: string; pinned: boolean;
@@ -116,7 +118,7 @@ export type LineView = {
   seq: number; who: string; key: number | string; day?: string; try?: { url: string; host: string } | null;
   html: string; text: string; files?: { name: string; size: number; kind: string }[]; queued?: string;
   adds?: { n: number; point: string; shaped: string | null };
-  edit?: { n: number; titleWas: string; title: string; was: string; body: string; state: string; shaped: string | null };
+  edit?: EditCard;
   status?: { cls: string; from: string | null; to: string | null; says: string | null }; failed?: boolean;
   choices?: { offer: boolean; chosen: string | null; items: { id: string; label: string; enabled: boolean; why: string | null; busy: boolean }[] };
   press?: { label: string; busy: boolean; off: boolean }; draft?: DraftCard;
