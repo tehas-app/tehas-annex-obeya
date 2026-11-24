@@ -7,7 +7,7 @@ import { meaning, why } from "./obeya-answers.js";
 import { DOWN } from "./obeya-text.js";
 
 /** @typedef {import("./obeya-answers.js").Why} Why */
-/** @import { Reply } from "./obeya-types" */
+/** @import { Reply, TicketPress } from "./obeya-types" */
 /** @template [A=unknown] @typedef {{ ok: true, body: A } | { ok: false, why: Why, said: string, body: unknown }} Answer */
 
 const ASK = { credentials: /** @type {RequestCredentials} */ ("same-origin"), headers: { accept: "application/json" } };
@@ -82,16 +82,7 @@ const ticket = (n, rest) => at("/t/" + n + rest);
 /** @param {string} name */
 const command = (name) => at("/commands/" + encodeURIComponent(name));
 
-/**
- * A press on a ticket, in Obeya's terms. `offered` is a press the ticket's
- * view or the helper offered: it goes whole, with any other keys, as the
- * server sends it on (owner's call 2, docs/architecture.md "Found on the way").
- * @typedef {{ kind: "hold", reason: string } | { kind: "reply", text: string } | { kind: "answer", choice: string }
- *   | { kind: "close", reason: string, of: number | null, note: string | null } | { kind: "plan" }
- *   | { kind: "offered", act: { kind: string } & Record<string, unknown> }} Press
- */
-
-/** The body of a press on a ticket. @param {Press} p */
+/** The body of a press on a ticket (TicketPress). @param {TicketPress} p */
 function pressBody(p) {
   switch (p.kind) {
     case "hold": return { kind: p.kind, reason: p.reason };
@@ -138,7 +129,7 @@ export const ask = Object.freeze({
   ticketChat: (n) => go("ticketChat", "GET", ticket(n, "")),
   /** @param {number} n @param {number | null} [offset] */
   sessionPage: (n, offset) => go("sessionPage", "GET", ticket(n, "/session" + (offset == null ? "" : "?offset=" + offset))),
-  /** @param {number} n @param {Press} p */
+  /** @param {number} n @param {TicketPress} p */
   act: (n, p) => go("act", "POST", ticket(n, "/act"), pressBody(p)),
   /** @param {number} n @param {string} text */
   comment: (n, text) => go("comment", "POST", ticket(n, "/comment"), { text, answers_ask: true }),

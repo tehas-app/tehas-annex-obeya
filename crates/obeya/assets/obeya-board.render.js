@@ -4,6 +4,7 @@ import { createEffect, html, isPending } from "./kit/vendor/solid.js";
 import { releases } from "./obeya-data.render.js";
 import { ICON, Mini, epicId, foot, head, icon, press, pressing, skeleton, useModel, viewOn } from "./obeya-parts.render.js";
 import { dropOf, model, refuses } from "./obeya-board.model.js";
+import { inReview, isCurrent, planning } from "./obeya-text.js";
 /** @import { Board, BoardUnit, Card, Col, Press, Shown } from "./obeya-types" */
 
 /** An epic the person opened or folded, by its number: the choice holds while the board is used. @type {Map<string, boolean>} */
@@ -229,13 +230,13 @@ export const mount = viewOn((props, ctx, board) => {
   function card(x, col, u, ui, t) {
     const title = html`<button class="obeya-bc-title" type="button" onClick=${press(() => emit("open-ticket", { n: t.n }))}><span class="obeya-id">${"#" + t.n}</span><span class="obeya-t">${t.title}</span></button>`;
     if (!u) return html`<li class="obeya-board-card obeya-done"><span class="obeya-bc-rank">✓</span><div class="obeya-bc-main">${title}<div class="obeya-bc-meta"><span class="obeya-bc-state">✓ Finished</span></div></div></li>`;
-    const who = u.epic ? "epic #" + u.epic : "#" + t.n;
-    const cls = "obeya-board-card obeya-s-" + t.stage + (t.stage === "review" ? " obeya-almost" : "") + (u.frozen ? " obeya-frozen-card" : "") + (t.from ? " obeya-moved" : "");
+    const who = u.epic ? "epic #" + u.epic : "#" + t.n, ok = inReview(t.stage);
+    const cls = "obeya-board-card obeya-s-" + t.stage + (ok ? " obeya-almost" : "") + (u.frozen ? " obeya-frozen-card" : "") + (t.from ? " obeya-moved" : "");
     const moves = !x.preview;
     return html`<li class=${cls} data-obeya-n=${String(t.n)}
       ref=${(/** @type {HTMLElement} */ li) => { if (moves) holdToDrag(li, (k) => k.closest(".obeya-board-card") === li, mover(u)); }}>
-      <span class="obeya-bc-rank">${String(t.rank)}</span><div class="obeya-bc-main">${title}<div class="obeya-bc-meta"><span class="obeya-bc-state">${t.stage === "review" ? "✓ Ready to merge" : t.words}</span>${t.urgent
-        ? html`<span class="obeya-bc-urgent">Urgent</span>` : null}${t.frozen ? html`<span class="obeya-bc-frozen">${icon(ICON.snow)}${"Frozen while " + (t.stage === "plan" ? "blueprinted" : "built")}</span>` : null}${u.pinned && !u.epic
+      <span class="obeya-bc-rank">${String(t.rank)}</span><div class="obeya-bc-main">${title}<div class="obeya-bc-meta"><span class="obeya-bc-state">${ok ? "✓ Ready to merge" : t.words}</span>${t.urgent
+        ? html`<span class="obeya-bc-urgent">Urgent</span>` : null}${t.frozen ? html`<span class="obeya-bc-frozen">${icon(ICON.snow)}${"Frozen while " + (planning(t.stage) ? "blueprinted" : "built")}</span>` : null}${u.pinned && !u.epic
         ? html`<span class="obeya-bc-from">Pinned to the front</span>` : null}${t.from ? html`<span class="obeya-bc-from">${"from " + t.from}</span>` : null}</div></div>
       <div class="obeya-bc-ctl" hidden=${x.preview}><button class="obeya-bc-btn" type="button" aria-label=${"Move " + who + " up"} disabled=${ui === 0}
         onClick=${press(() => emit("move", { pin: u.pin, to: col.slot, at: ui - 1 }))}>↑</button><button class="obeya-bc-btn" type="button" aria-label=${"Move " + who + " down"} disabled=${ui === col.units.length - 1}
@@ -284,7 +285,7 @@ export const mount = viewOn((props, ctx, board) => {
       return !u.epic ? cards : epic(x, col, u, ui, cards);
     });
     return html`<section class="obeya-board-col" aria-label=${col.title}><div class="obeya-ms-top"><h3>${col.title}</h3><span class="obeya-ms-when">${col.slot}</span><span class="obeya-ms-count">${col.open + " open"}</span></div>
-      <${Mini} segs=${col.segs} cls="obeya-big obeya-ms-bar" />${release(x.presses[col.slot])}${col.slot === "current" ? html`<p class="obeya-board-why" role="status" hidden>${x.patchesOnly}</p>` : null}<ol class="obeya-board-list" data-obeya-slot=${col.slot}
+      <${Mini} segs=${col.segs} cls="obeya-big obeya-ms-bar" />${release(x.presses[col.slot])}${isCurrent(col.slot) ? html`<p class="obeya-board-why" role="status" hidden>${x.patchesOnly}</p>` : null}<ol class="obeya-board-list" data-obeya-slot=${col.slot}
         onScroll=${(/** @type {Event} */ e) => { scrolled[ci] = /** @type {HTMLElement} */ (e.currentTarget).scrollTop; }}>${units}${col.units.length ? null : html`<li class="obeya-board-empty">Drop a ticket here</li>`}${col.done.length
           ? [html`<li class="obeya-board-sep">${"Finished · " + col.done.length}</li>`, col.done.map((t) => card(x, col, null, 0, t))] : null}</ol></section>`;
   }
