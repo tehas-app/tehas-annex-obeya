@@ -541,10 +541,10 @@ id = "adapters-inward"
 rule = "R8"
 what = "the adapters (industry, gateway, memory) name no module of the program, nor lib.rs's program items (the clock, randomness, the keys, the secrets, scrubbed)"
 standard = "rust-inward"
-only = ["industry", "gateway", "memory", "answers", "asks", "plain", "decide", "model", "Fut"]
+only = ["industry", "gateway", "memory", "answers", "asks", "outcomes", "plain", "decide", "model", "Fut"]
 files = ["crates/obeya/src/industry.rs", "crates/obeya/src/industry/**", "crates/obeya/src/gateway.rs", "crates/obeya/src/gateway/**", "crates/obeya/src/memory.rs", "crates/obeya/src/memory/**"]
 max = 6
-why = "Added by O7.1 (branch obeya-v2-o7-1) at today's count. The 2: industry/http.rs:62 (crate::config::authority, O7.2d moves it to origin) and memory.rs:292 (crate::scrubbed, O7.2f hands it to VipuneMemory::new), to 0. A grouped import wrapped over several lines is counted by adapters-inward-lists. Fork-value correction (shared architecture.py tightening, PM work-a8's ruling, 2026-11-24): the old pattern did not see an adapter reaching the program by a name the denylist did not list. The check now names the standard rust-inward, an allowlist of what an adapter may reach: the industry port and the adapters' own modules (industry, gateway, memory), the answer types (answers, asks, plain), the core (decide), the model port (model) and lib.rs's Fut, the future every port returns. 2 to 6: gateway.rs:25 and industry/http.rs:32 (crate::Secret), memory.rs:19 (crate::related) and memory.rs:20 (crate::store), besides the two before, industry/http.rs:62 (crate::config::authority) and memory.rs:292 (crate::scrubbed). O7.2d and O7.2f take the two before; the four now seen wait for the O7 step that cuts the adapters' crates, which names what each is handed in their place, to 0. A fork-value correction, not a rise."
+why = "With O7.2a merged: `outcomes` (Down, Fail, Refusal, Why) is in `only`, since O7.2a moved the outcomes beside the answers as port types. Added by O7.1 (branch obeya-v2-o7-1) at today's count. The 2: industry/http.rs:62 (crate::config::authority, O7.2d moves it to origin) and memory.rs:292 (crate::scrubbed, O7.2f hands it to VipuneMemory::new), to 0. A grouped import wrapped over several lines is counted by adapters-inward-lists. Fork-value correction (shared architecture.py tightening, PM work-a8's ruling, 2026-11-24): the old pattern did not see an adapter reaching the program by a name the denylist did not list. The check now names the standard rust-inward, an allowlist of what an adapter may reach: the industry port and the adapters' own modules (industry, gateway, memory), the answer types (answers, asks, plain), the core (decide), the model port (model) and lib.rs's Fut, the future every port returns. 2 to 6: gateway.rs:25 and industry/http.rs:32 (crate::Secret), memory.rs:19 (crate::related) and memory.rs:20 (crate::store), besides the two before, industry/http.rs:62 (crate::config::authority) and memory.rs:292 (crate::scrubbed). O7.2d and O7.2f take the two before; the four now seen wait for the O7 step that cuts the adapters' crates, which names what each is handed in their place, to 0. A fork-value correction, not a rise."
 
 [[check]]
 id = "adapters-inward-lists"
@@ -564,11 +564,11 @@ id = "port-to-adapter"
 rule = "R8"
 what = "a port does not reach its adapters: adapters depend on the port, never the other way"
 standard = "rust-inward"
-only = ["industry", "answers", "asks", "plain", "decide", "Fut"]
+only = ["industry", "answers", "asks", "outcomes", "plain", "decide", "Fut"]
 never = ["industry::http", "industry::read"]
 files = ["crates/obeya/src/industry.rs"]
 max = 4
-why = "Added by the shared architecture.py tightening (PM work-a8's ruling, 2026-11-24) at today's count, a fork-value correction: no check saw the port reach its adapters before. The 4: industry.rs:20 and 21 (pub mod http; pub mod read;) and 23 and 24 (pub use http::HttpIndustry; pub use read::{KEY_REFUSED, NOT_READER};). O7's crate cut, the port in a crate of its own and its adapters outside it, takes it to 0."
+why = "With O7.2a merged: `outcomes` (Down, Fail, Refusal, Why) is in `only`, since O7.2a moved the outcomes beside the answers as port types. Added by the shared architecture.py tightening (PM work-a8's ruling, 2026-11-24) at today's count, a fork-value correction: no check saw the port reach its adapters before. The 4: industry.rs:20 and 21 (pub mod http; pub mod read;) and 23 and 24 (pub use http::HttpIndustry; pub use read::{KEY_REFUSED, NOT_READER};). O7's crate cut, the port in a crate of its own and its adapters outside it, takes it to 0."
 
 [[check]]
 id = "program-fixture"
