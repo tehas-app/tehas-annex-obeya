@@ -1413,6 +1413,9 @@ impl State {
             "assistant": {"on": false, "thinking": false},
             "progress": Self::progress(n, i, now), "text": self.body_of(n, i), "walk": {"may_withdraw": false, "may_change": true},
             "millwright": self.millwright(n), "preview": Self::preview(n, i), "pending": null,
+            // Industry 2.0 (#1715): true only when a ticket's closing pull
+            // requests could not be read whole; the fixture reads them all.
+            "changes_unread": false,
         });
         if n == BLUEPRINTED
             && let Some(a) = &self.asked
