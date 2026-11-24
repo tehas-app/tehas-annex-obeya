@@ -463,7 +463,7 @@ same pull request, and the lead tells tehas-e2e first. It is not part of
 v1.0.0-alpha.1, and it lands before the beta ("Temporary rises").
 
 The e2e run at the alpha.1 candidate: tehas-e2e #45 ran green at Obeya
-03641eb against tehas ae1e5baae and industry fe3f786, through these
+03641eb against tehas ae1e5ba and industry fe3f786, through these
 paths: `cargo test --locked`, 23 passed, 0 failed, 0 ignored.
 
 ## Knowledge map
@@ -593,7 +593,8 @@ at a written floor for the alpha alone. Measured at O7.8.
 
 The final grade at 03641eb read these 87 signatures as a widespread
 break: 87 across 11 files. So the floor is written per file, each with
-the same end. Measured at 03641eb with `untyped-signatures`' own count.
+its end: 85 end with R4 before the beta, and 2 stay (`answers::read`,
+the parse, and the gateway's `call`, the model port's floor). Measured at 03641eb with `untyped-signatures`' own count.
 
 | File | Signatures | What they carry | Ends |
 | --- | --- | --- | --- |
@@ -812,7 +813,7 @@ that holds `Value`. With the answer types in `obeya-core` (see
 | Item | Where | Counted by | Why it is there |
 | --- | --- | --- | --- |
 | `answers::read<T>(&Value)` | `crates/core/src/answers.rs:41` | `untyped-signatures` | The one parse of industry's answers, beside the types it fills. The adapter (`crates/adapters/src/industry/read.rs`) calls it |
-| `Verbatim(Value)`, `Verbatim::as_json` | `answers.rs:818`, `946` | `untyped-fields`, `untyped-signatures` | Industry's document as it came, for the shell's readers by key (the floor under "Ports") |
+| `Verbatim(Value)`, `Verbatim::as_json` | `answers.rs:818`, `956` | `untyped-fields`, `untyped-signatures` | Industry's document as it came, for the shell's readers by key (the floor under "Ports") |
 | `FlowEvent.rest` | `answers.rs:789` | `untyped-fields` | The rest of a flow event as industry gave it, passed through whole to the debug page |
 | `AsCame(Value)`, `AsCame::of`, `AsCame::as_json` | `crates/core/src/asks.rs:14`, `17`, `22` | `untyped-fields`, `untyped-signatures` | Requests passed on as they came (the floor under "Ports") |
 | `Refusal::new`'s body | `crates/core/src/outcomes.rs:104-105` | none | `json!` builds the body of a refusal the fixture and the fakes play; it is kept as a `Verbatim` |
@@ -1003,8 +1004,8 @@ beside them.
   name keeps tehas's `MarkName` rule: ASCII letters, digits, `-_:./`
   and space, 1 to 50 characters. Industry's adapter leaves any other
   name out. So a label outside that rule is not shown in `labels` on
-  industry's `tickets` and `releases` answers, and Obeya's board and
-  ticket do not show it. Industry writes this as its own departure for
+  industry's `tickets` and `releases` answers and does not count for
+  `urgent`, and Obeya's board and ticket do not show it. Industry writes this as its own departure for
   alpha.1.
 - End: industry 2.1, or sooner once tehas's ports carry a label's raw
   name for display (tehas #3231).
@@ -1036,20 +1037,26 @@ the store's code does not change in DRY-R6b.
 #### Departure: a filed draft's writes after industry filed it
 
 After industry files a draft, `file` (`crates/obeya/src/web/api.rs`)
-writes four things and drops a failure of each with `let _ =`: the
+makes five writes and reports a failure of none. Four drop it with
+`let _ =`: the
 draft with its filed mark (`set_draft`, `:1052`), the chat's filed
 number (`set_filed`, `:1053`), the watches on the ticket and its
 sub-tickets (`app.stores.watch`, `:1054` and `:1056`), and the note
 that says it was filed (`app.append(.., Speaker::Note, ..)`,
-`:1062-1069`). The person is answered as filed. If the filed mark
+`:1062-1069`). The fifth, the draft line's data (`app.update_line`,
+`:1058-1061`), is dropped inside `App::update_line`
+(`crates/obeya/src/web.rs:1206`), which sends the line only when
+`set_line_data` worked. The person is answered as filed. If the filed mark
 failed, the draft can show as unfiled, and File can be pressed again.
 
 - Why it is safe: a second press sends the same draft id,
   `o<the first 8 hex of the login's key><cid>` (`:1008`), and
   industry keys a filing by factory, login and draft id
-  (`wizard_api::file`, `store.filed(factory, login, draft)`), so it
-  answers the second press with the same ticket and files nothing
-  twice. Industry's tests hold it, in
+  (`wizard_api::file`, `store.filed(factory, login, draft)`). Once the
+  first filing is recorded, a second press is answered with the same
+  ticket; while the first may still be on its way, it is answered 409
+  ("The last press may still be filing this ticket"). Either way
+  nothing is filed twice. Industry's tests hold it, in
   `crates/workshop/tests/it/obeya_routes.rs` at fe3f786:
   `sub_tickets_filed_into_an_epic_join_its_parts_in_its_release`
   ("Pressed again, nothing is filed twice", `:2172`) and
@@ -1094,7 +1101,8 @@ End: before the beta, if a proxy ever answers so.
 #### Departures (R4: a gateway answer with no usage is charged 4000)
 
 R4 asks that what does not read is refused, not given a default. The
-gateway's reader (`read`, `crates/adapters/src/gateway.rs:141-153`)
+gateway's reader (`read`, `crates/adapters/src/gateway.rs:142-173`, the
+default at `:153`)
 charges a readable model answer that carries no usage block, or a usage
 of 0, a fixed `USAGE_MISSING`, 4000 tokens (`:31-33`), against the
 person's limit for the day. It is a default, not a refusal. It fails
@@ -1179,7 +1187,8 @@ as it stands there:
 
 So eight things are frozen, each written out in its section below, with
 where the code and the tests hold it. The final grade at 03641eb found
-two more terms that Obeya keeps and the list did not name: industry's
+two more terms that Obeya keeps and neither the plan's list nor these
+eight named: industry's
 sign-in hand-off and the page addresses. They are frozen too, ten in
 all:
 
@@ -1193,7 +1202,7 @@ all:
 | The stores' schema | The stores' schema | `crates/store/src/lib.rs`; `tests/it/store.rs` |
 | The library paths tehas-e2e reads Obeya through, and the e2e face that keeps them | The library paths tehas-e2e reads | `src/lib.rs`, `src/industry.rs` (the face, `facade`); `tests/it/e2e_seam.rs` |
 | `GET /health` | `GET /health` | the route in `src/web.rs:617`; `tests/it/web.rs:48`, `tests/it/robust.rs:602`; the oracle's `signin-built.js:108` waits on it |
-| Industry's sign-in hand-off, `<landing>/auth/frame` and its message | Industry's sign-in hand-off | `assets/obeya-signin.js:61-81` (`signIn`); the oracle's `signin-built.js:167` |
+| Industry's sign-in hand-off, `<landing>/auth/frame` and its message | Industry's sign-in hand-off | `assets/obeya-signin.js:61-81` (`signIn`); the oracle's `signin-built.js:166-167` |
 | The page addresses `/f/<f>/`, `/f/<f>/c/<cid>`, `/f/<f>/t/<n>` | The page addresses | the routes in `src/web.rs:618-636`; `tests/it/web.rs`; `assets/obeya-route.js` and `assets/test/route.test.mjs` |
 
 A chat line (D31) and an answer by a plugin (D34) are written below too:
