@@ -32,7 +32,9 @@
 //                       is on, and with "debug-nofile", the same for a
 //                       person who may not file it as an issue (D17); with
 //                       "labels-only", of a factory kept by labels alone,
-//                       with no press on a ticket and no releases (D25)
+//                       with no press on a ticket and no releases (D25); with
+//                       "search-unread", of a search of the person's chats
+//                       that cannot be read
 //   p.reload()          reload the page at its address, once it is drawn
 //   p.back(), p.forward() the browser's buttons
 //
@@ -1719,6 +1721,21 @@ scenario("search: tickets and one's own chats, by meaning too", async (p, check)
   const both = await p.search("dark"), heads = p.all("#obeya-results .obeya-res-head").map((h) => h.textContent);
   check("one's own chats list above the tickets", heads.length === 2 && /^In your chats/.test(heads[0]) && /^Tickets/.test(heads[1])
     && both.length > 1 && !both[0].querySelector(".obeya-num") && !!both[both.length - 1].querySelector(".obeya-num"));
+});
+
+scenario("a search that cannot be read says so, never nothing found", async (p, check) => {
+  await p.drawn();
+  const none = await p.search("zzqx");
+  check("a search with no hits says nothing was found", none.length === 0 && /^Nothing found for/.test(p.d.querySelector("#obeya-results .obeya-res-none")?.textContent || ""));
+  await p.goto("/", "search-unread");
+  const down = await p.search("track"), line = p.all("#obeya-results p");
+  check("one plain line in place of the hits", down.length === 0 && line.length === 1 && line[0].textContent === "Search cannot be read just now.");
+  check("not that nothing was found", !/Nothing found/.test(p.d.getElementById("obeya-results").textContent));
+  for (const where of ["chats", "tickets"]) {
+    await p.goto("/?list=search&in=" + where + "&q=track", "search-unread");
+    const said = await p.until(() => p.d.getElementById("obeya-list").open && p.d.querySelector("#obeya-list-body .obeya-list-none")?.textContent === "Search cannot be read just now.");
+    check("the list of a search " + (where === "chats" ? "in one's chats" : "in tickets") + " says so too, not that nothing matches", !!said && !p.all("#obeya-list-body tbody tr").length);
+  }
 });
 
 scenario("removing and clearing reach the search too", async (p, check) => {

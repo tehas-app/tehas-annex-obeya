@@ -271,9 +271,16 @@ async fn memory_that_never_answers_keeps_the_line_and_fails_the_removal() {
         .call(Method::GET, &format!("{F}/chats/{cid}"), None, Some(&alice))
         .await;
     assert!(chat.body.to_string().contains("Is dark mode on track"));
-    // The page shows a search that cannot be read as nothing found until
-    // it can say so (docs/architecture.md, found on the way).
-    assert_eq!(found(&w, &alice, "track").await, 0);
+    // A search that cannot be read is named, never nothing found.
+    let r = w
+        .call(
+            Method::GET,
+            &format!("{F}/search?q=track"),
+            None,
+            Some(&alice),
+        )
+        .await;
+    assert_eq!(r.status, 503, "{}", r.body);
     let r = w
         .call(
             Method::DELETE,
@@ -302,9 +309,16 @@ async fn memory_that_answers_unreadably_fails_the_clearing() {
     let alice = w.sign_in("alice").await;
     said(&w, &alice, "Is dark mode on track").await;
     w.memory.play(MemoryPlay::Unreadable);
-    // The page shows a search that cannot be read as nothing found until
-    // it can say so (docs/architecture.md, found on the way).
-    assert_eq!(found(&w, &alice, "track").await, 0);
+    // A search that cannot be read is named, never nothing found.
+    let r = w
+        .call(
+            Method::GET,
+            &format!("{F}/search?q=track"),
+            None,
+            Some(&alice),
+        )
+        .await;
+    assert_eq!(r.status, 503, "{}", r.body);
     let r = w
         .call(
             Method::POST,
@@ -351,6 +365,67 @@ async fn a_helper_is_told_a_failed_memory_cannot_be_searched() {
         results[0]
     );
     assert!(!results[0].contains("found"), "{}", results[0]);
+}
+
+#[tokio::test]
+async fn a_page_search_that_cannot_be_read_is_never_nothing_found() {
+    let w = World::new();
+    let alice = w.sign_in("alice").await;
+    said(&w, &alice, "Is dark mode on track").await;
+    let empty = w
+        .call(
+            Method::GET,
+            &format!("{F}/search?q=zzqx"),
+            None,
+            Some(&alice),
+        )
+        .await;
+    assert_eq!(empty.status, 200, "{}", empty.body);
+    assert_eq!(empty.body["messages"], json!([]), "{}", empty.body);
+    w.memory.play(MemoryPlay::Never);
+    let down = w
+        .call(
+            Method::GET,
+            &format!("{F}/search?q=track"),
+            None,
+            Some(&alice),
+        )
+        .await;
+    assert_eq!(down.status, 503, "{}", down.body);
+    assert_eq!(down.body["error"], "Search cannot be read just now.");
+    assert!(down.body.get("messages").is_none(), "{}", down.body);
+}
+
+#[tokio::test]
+async fn a_helper_search_that_finds_nothing_is_not_a_failure() {
+    let w = World::new();
+    let alice = w.sign_in("alice").await;
+    said(&w, &alice, "Is dark mode on track").await;
+    let r = w
+        .call(
+            Method::POST,
+            &format!("{F}/chats"),
+            Some(json!({})),
+            Some(&alice),
+        )
+        .await;
+    let next = r.body["chat"]["cid"].as_str().unwrap().to_owned();
+    let v = r.body["chat"]["version"].clone();
+    w.model
+        .push(calls("", &[("search_memory", json!({"words": "zzqx"}))]));
+    w.model.says("Nothing was said of it.");
+    w.call(
+        Method::POST,
+        &format!("{F}/chats/{next}/say"),
+        Some(json!({"text": "what did I say", "version": v})),
+        Some(&alice),
+    )
+    .await;
+    w.app.settled().await;
+    let asked = w.model.asked.lock().unwrap();
+    let results = results(asked.last().unwrap());
+    assert!(results[0].contains("\"found\":[]"), "{}", results[0]);
+    assert!(!results[0].contains("cannot be searched"), "{}", results[0]);
 }
 
 #[tokio::test]
