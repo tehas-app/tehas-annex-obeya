@@ -124,6 +124,54 @@ fn err(e: impl std::fmt::Display) -> String {
     format!("the store failed: {e}")
 }
 
+/// Why a read of the store gave no answer. A read that fails says so, and
+/// is never taken for an empty answer (AGENTS rule 4).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StoreFail {
+    /// Another writer held the file past the busy wait.
+    Busy,
+    /// The file is damaged, or is not a database.
+    Corrupt,
+    /// Any other failure: the read gave nothing that can be trusted.
+    Unreadable,
+}
+
+impl StoreFail {
+    /// The named outcome of a database error.
+    pub fn of(e: &rusqlite::Error) -> StoreFail {
+        use rusqlite::ErrorCode;
+        match e.sqlite_error_code() {
+            Some(ErrorCode::DatabaseBusy | ErrorCode::DatabaseLocked) => StoreFail::Busy,
+            Some(ErrorCode::DatabaseCorrupt | ErrorCode::NotADatabase) => StoreFail::Corrupt,
+            _ => StoreFail::Unreadable,
+        }
+    }
+}
+
+impl std::fmt::Display for StoreFail {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            StoreFail::Busy => "the store failed: it is busy",
+            StoreFail::Corrupt => "the store failed: it is damaged",
+            StoreFail::Unreadable => "the store failed: it cannot be read",
+        })
+    }
+}
+
+impl From<StoreFail> for String {
+    fn from(f: StoreFail) -> String {
+        f.to_string()
+    }
+}
+
+/// A read of the shared file, its failure named.
+fn read_shared<T>(
+    m: &Mutex<Connection>,
+    f: impl FnOnce(&Connection) -> rusqlite::Result<T>,
+) -> Result<T, StoreFail> {
+    f(&lock(m)).map_err(|e| StoreFail::of(&e))
+}
+
 /// A database at `path`: the file made 0600 first, then WAL, a busy wait,
 /// foreign keys and secure delete, then its schema brought to `steps.len()`.
 fn open(path: &Path, steps: &[Step]) -> Result<Connection, OpenError> {
@@ -885,14 +933,13 @@ impl Stores {
     }
 
     /// The login of a file key, for a person who has been here.
-    pub(crate) fn login_of(&self, key: &str) -> Option<String> {
-        lock(&self.shared)
-            .query_row("SELECT login FROM people WHERE key = ?1", [key], |r| {
+    pub(crate) fn login_of(&self, key: &str) -> Result<Option<String>, StoreFail> {
+        read_shared(&self.shared, |db| {
+            db.query_row("SELECT login FROM people WHERE key = ?1", [key], |r| {
                 r.get(0)
             })
             .optional()
-            .ok()
-            .flatten()
+        })
     }
 
     pub fn watch(&self, login: &str, factory: &str, issue: u64, cid: &str) -> Result<(), String> {
@@ -906,31 +953,25 @@ impl Stores {
     }
 
     /// The chats about `issue`: (file key, chat id).
-    pub fn watchers(&self, factory: &str, issue: u64) -> Vec<(String, String)> {
-        let db = lock(&self.shared);
-        let Ok(mut s) = db.prepare("SELECT key, cid FROM watch WHERE factory = ?1 AND issue = ?2")
-        else {
-            return Vec::new();
-        };
-        s.query_map(params![factory, i(issue)], |r| Ok((r.get(0)?, r.get(1)?)))
-            .map(|rows| rows.filter_map(Result::ok).collect())
-            .unwrap_or_default()
+    pub fn watchers(&self, factory: &str, issue: u64) -> Result<Vec<(String, String)>, StoreFail> {
+        read_shared(&self.shared, |db| {
+            db.prepare("SELECT key, cid FROM watch WHERE factory = ?1 AND issue = ?2")?
+                .query_map(params![factory, i(issue)], |r| Ok((r.get(0)?, r.get(1)?)))?
+                .collect()
+        })
     }
 
     /// The tickets `login` has a chat about in `factory`.
-    pub(crate) fn watched(&self, login: &str, factory: &str) -> BTreeSet<u64> {
-        let db = lock(&self.shared);
-        let Ok(mut s) = db.prepare("SELECT issue FROM watch WHERE key = ?1 AND factory = ?2")
-        else {
-            return BTreeSet::new();
-        };
-        s.query_map(params![key_of(login), factory], |r| r.get::<_, i64>(0))
-            .map(|rows| {
-                rows.filter_map(Result::ok)
-                    .filter_map(|n| u64::try_from(n).ok())
-                    .collect()
-            })
-            .unwrap_or_default()
+    pub(crate) fn watched(&self, login: &str, factory: &str) -> Result<BTreeSet<u64>, StoreFail> {
+        let issues: Vec<i64> = read_shared(&self.shared, |db| {
+            db.prepare("SELECT issue FROM watch WHERE key = ?1 AND factory = ?2")?
+                .query_map(params![key_of(login), factory], |r| r.get::<_, i64>(0))?
+                .collect()
+        })?;
+        Ok(issues
+            .into_iter()
+            .filter_map(|n| u64::try_from(n).ok())
+            .collect())
     }
 
     fn unwatch(&self, login: &str, cid: Option<&str>) -> Result<(), String> {
@@ -948,25 +989,21 @@ impl Stores {
 
     /// The commands shared in `factory`. They carry nothing of their
     /// authors' own chats (AGENTS rule 3).
-    pub fn shared_commands(&self, factory: &str) -> Vec<Command> {
-        let db = lock(&self.shared);
-        let Ok(mut s) =
-            db.prepare("SELECT name, text, by FROM commands WHERE factory = ?1 ORDER BY at")
-        else {
-            return Vec::new();
-        };
-        s.query_map([factory], |r| {
-            Ok(Command {
-                name: r.get(0)?,
-                text: r.get(1)?,
-                by: Some(r.get(2)?),
-                cid: None,
-                shared: true,
-                builtin: false,
-            })
+    pub fn shared_commands(&self, factory: &str) -> Result<Vec<Command>, StoreFail> {
+        read_shared(&self.shared, |db| {
+            db.prepare("SELECT name, text, by FROM commands WHERE factory = ?1 ORDER BY at")?
+                .query_map([factory], |r| {
+                    Ok(Command {
+                        name: r.get(0)?,
+                        text: r.get(1)?,
+                        by: Some(r.get(2)?),
+                        cid: None,
+                        shared: true,
+                        builtin: false,
+                    })
+                })?
+                .collect()
         })
-        .map(|rows| rows.filter_map(Result::ok).collect())
-        .unwrap_or_default()
     }
 
     /// Shares a command, or stops sharing it when `text` is None. The chat
@@ -1019,14 +1056,12 @@ impl Stores {
     }
 
     /// Who has been here, as (key, login).
-    pub(crate) fn people(&self) -> Vec<(String, String)> {
-        let db = lock(&self.shared);
-        let Ok(mut s) = db.prepare("SELECT key, login FROM people") else {
-            return Vec::new();
-        };
-        s.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
-            .map(|rows| rows.filter_map(Result::ok).collect())
-            .unwrap_or_default()
+    pub(crate) fn people(&self) -> Result<Vec<(String, String)>, StoreFail> {
+        read_shared(&self.shared, |db| {
+            db.prepare("SELECT key, login FROM people")?
+                .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+                .collect()
+        })
     }
 }
 
@@ -1116,13 +1151,21 @@ fn i(n: u64) -> i64 {
 
 impl Person {
     /// The person's database, for one statement or transaction. The memory
-    /// index lives here too.
-    pub fn with<T>(
-        &self,
-        f: impl FnOnce(&mut Connection) -> rusqlite::Result<T>,
-    ) -> Result<T, String> {
+    /// index lives here too. It stays inside the store: everything else asks
+    /// by method.
+    fn with<T>(&self, f: impl FnOnce(&mut Connection) -> rusqlite::Result<T>) -> Result<T, String> {
         let mut db = lock(&self.conn);
         f(&mut db).map_err(err)
+    }
+
+    /// Whether this connection deletes for real and holds foreign keys, as
+    /// (secure delete, foreign keys): both are set per connection, so only
+    /// the store can say.
+    pub fn safeguards(&self) -> Result<(bool, bool), String> {
+        self.with(|db| {
+            let on = |p: &str| db.query_row(&format!("PRAGMA {p}"), [], |r| r.get::<_, i64>(0));
+            Ok((on("secure_delete")? == 1, on("foreign_keys")? == 1))
+        })
     }
 
     /// Where the person's other files live (attachments, a vipune store).

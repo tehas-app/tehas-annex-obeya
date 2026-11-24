@@ -429,13 +429,15 @@ fn commands(app: &App, login: &str, f: &str) -> Vec<Value> {
     if let Ok(p) = app.stores.person(login) {
         out.extend(p.commands(f).unwrap_or_default().iter().map(Command::json));
     }
-    out.extend(
-        app.stores
-            .shared_commands(f)
-            .iter()
-            .filter(|c| c.by.as_deref() != Some(login))
-            .map(Command::json),
-    );
+    match app.stores.shared_commands(f) {
+        Ok(shared) => out.extend(
+            shared
+                .iter()
+                .filter(|c| c.by.as_deref() != Some(login))
+                .map(Command::json),
+        ),
+        Err(e) => eprintln!("tehas-obeya: commands: {e}"),
+    }
     out
 }
 
