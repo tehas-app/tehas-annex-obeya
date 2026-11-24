@@ -7,6 +7,7 @@ use http_body_util::BodyExt as _;
 use hyper::Method;
 use obeya::answers::{self as a, Answered, View};
 use obeya::asks::{self as k, Press};
+use obeya::config::Factory;
 use obeya::fixture::{self, FixtureIndustry, FixtureModel, World as Sample};
 use obeya::industry::{Down, Fail, Industry, On, Refusal, Why};
 use obeya::memory::LocalMemory;
@@ -32,7 +33,9 @@ impl Fx {
         let dir = TestDir::new();
         let stores: Arc<dyn Store> = Arc::new(SqliteStore::open(dir.path()).unwrap());
         let mut s = site();
-        s.factories = [(fixture::FACTORY.to_owned(), None)].into_iter().collect();
+        s.factories = [(fixture::FACTORY.to_owned(), Factory { dashboard: None })]
+            .into_iter()
+            .collect();
         let app = Arc::new(
             App::new(
                 s,
