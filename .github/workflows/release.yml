@@ -55,7 +55,16 @@ jobs:
           [ "v$version" = "$TAG" ] || { echo "crates/obeya is $version, the tag is $TAG" >&2; exit 1; }
           echo "DIST=$RUNNER_TEMP/dist" >>"$GITHUB_ENV"
       - name: the vendored tehas files are the release's
-        run: python3 scripts/tehas.py check --again
+        run: |
+          # An alpha may carry the tehas files unsigned, from one exact commit
+          # on tehas's v2 branch, checked against that commit fetched again
+          # (the owner, 2026-11-24). A beta, a release candidate or a final
+          # needs a signed tehas release.
+          if [[ $TAG =~ -alpha\.[0-9]+$ ]] && grep -qx unsigned vendor/tehas/MANIFEST; then
+            python3 scripts/tehas.py check --branch --again
+          else
+            python3 scripts/tehas.py check --again
+          fi
       - name: minisign and zig at pinned versions
         run: |
           # minisign 0.12 and zig 0.14.1, checked against their hashes, as
