@@ -361,11 +361,11 @@ otherwise.
 | Headers `x-industry-obeya`, `x-industry-session`; `Host` is the landing's authority | industry | `src/industry/http.rs` (`KEY_HEADER`, `SESSION_HEADER`, the request) since O4.9 | `src/web.rs` reads `industry::http::KEY_HEADER` on the inbound bridge call; `src/config.rs:73,162` document the landing's origin and `authority` as a `Host` header | `industry-headers` | done (O4) |
 | What industry's statuses mean (400, 401, 403, 404, 409, 413, 5xx, 504) | industry | `src/industry/read.rs`: the status table maps them to `Down`, `Why` and the named answers; the stream's refusal too (`stream_refused`), since O4.9 | none since O4.7. At the fork 26 places, a `match` counted once: web/api.rs 15, web/chat.rs 6, web.rs 3, turn.rs 2 | `industry-statuses` | done (O4) |
 | Industry's sentences `KEY_REFUSED`, `NOT_READER`, `NO_RELEASES` | industry | `src/industry/read.rs` | none since O2.1. At the fork `NO_RELEASES` at `src/web/api.rs:384`, compared at 424, and `src/fixture.rs:206` | `industry-sentences` | done (O4, O2) |
-| Industry's answer shapes (N1 to N13, R1 to R6, D17, skills) | industry | `src/answers.rs`, typed, tested on 51 samples at industry 9e2458b0 | the ticket view read raw by key: tools.rs 11, turn.rs 3, web/chat.rs 2; none in decide or web.rs (O6.5 typed `millwright_news`; O6.10 moved `others_pressed`'s, `took`'s and `progress_facts`' reading, and web.rs's done test, into `Verbatim::presses`, `finished` and `progress`, at the edge, tested on industry's samples); the releases answer read untyped in `Places::from_releases` and `tickets_from` (`src/decide.rs:224,265`); parsed to check and then used raw at tools.rs:356, web/api.rs:458-463,717,1278, web/chat.rs:471,600,817,946; the session piece untyped (`src/decide.rs:2153`); the flow events read by key in `src/debug.rs:175-247` | `untyped-signatures`, `untyped-fields` | O4, O6 |
+| Industry's answer shapes (N1 to N13, R1 to R6, D17, skills) | industry | `src/answers.rs`, typed, tested on 51 samples at industry 9e2458b0 | the ticket view read raw by key: tools.rs 11, turn.rs 3, web/chat.rs 2; none in decide or web.rs (O6.5 typed `millwright_news`; O6.10 moved `others_pressed`'s, `took`'s and `progress_facts`' reading, and web.rs's done test, into `Verbatim::presses`, `finished` and `progress`, at the edge, tested on industry's samples); the releases answer and the list read typed by `decide::releases::Places::from_releases` and `decide::tickets::tickets_from` since O4.4; industry's sentences in a view and an answer made plain by `Verbatim::plain_view` and `plain_answer` (O6.11), so `view[` is 0 in the core; parsed to check and then used raw at tools.rs:356, web/api.rs:458-463,717,1278, web/chat.rs:471,600,817,946; the session piece typed as `decide::console::Shown` since O6.9; the flow events read by key in `src/debug.rs:175-247` | `untyped-signatures`, `untyped-fields` | O4, O6 |
 | Industry's releases and view as the page reads them (passed through at `src/web/api.rs:234,715-722`) | industry | `src/answers.rs` | releases fields (`.slots`, `.units`, `pin.issue/epic`, `.basis`): 39 lines in 10 JS files; view fields (`.millwright`, `.logbook`, `.pending`, `.progress.stages/detail`, `.question.answers` since AP, D26): 13 lines in 5; `roll.auto` is `Roll::auto`, required (no-compat item 6) | none | O4 decides, O8 |
 | Industry's request bodies (take, text, change, move, apply, prepare, release, comment, file, report, close, an answer) | industry | `src/industry/http.rs`, from the requests of `src/asks.rs`, since O4.9 | none written elsewhere since O4.7; what goes as it came is kept as `asks::AsCame` (a press other than an answer or a reply, a move's `pin` and the chat's `to`, an apply's `basis`: the owner's calls under "Found on the way") | none | done (O4) |
 | Industry's stream: `event:`/`data:` framing, the hint kinds | industry | `src/industry/http.rs` (framing, the event limit), `src/industry/read.rs` (`hint`, the kinds as `answers::Hint`), `answers::HINTS` (the kinds' words) | none since O4.8: `src/web/chat.rs` matches `Hint`; `chat` is `Hint::Other` | none | done (O4) |
-| Industry's word sets: state kinds, release slots, board stages | industry | none; `answers.rs` types them as `String` | state kinds: decide.rs 39, fixture.rs 32, tools.rs 6, web/chat.rs 5, plain.rs 4, web/api.rs 2, web.rs 2, bridge.rs 2, turn.rs 1; slots `current/next/backlog`: tools.rs 9, fixture.rs 8, decide.rs 7, web/chat.rs 4, web/api.rs 1; quoted in 7 JS modules | none | O4 (enums in answers.rs), O6 |
+| Industry's word sets: state kinds, release slots, board stages | industry | the state kinds: `decide::state`, the one owner outside the fixture since O6.3 (`state_words`, `stage`, `kind_of`, `is_held`, `waits_on`; `state-words` 0); the slots: `decide::releases` (D8); `answers.rs` types them as `String` | at the fork, state kinds: decide.rs 39, fixture.rs 32, tools.rs 6, web/chat.rs 5, plain.rs 4, web/api.rs 2, web.rs 2, bridge.rs 2, turn.rs 1; slots `current/next/backlog`: tools.rs 9, fixture.rs 8, decide.rs 7, web/chat.rs 4, web/api.rs 1; quoted in 7 JS modules | `state-words` | done in Rust (O6.3); O4 (enums in answers.rs) |
 | Industry's sign-in hand-off `<landing>/auth/frame` | industry's landing | `assets/obeya-signin.js` | none | `industry-in-pages` | none |
 | The gateway's chat wire (messages, roles, `tool_calls`, `tool_call_id`, an answer's `choices[0]`, `finish_reason`, `usage.total_tokens`) | gateway | `src/gateway.rs`: private wire structs write the request from the port's `Message`, and `read` reads the answer | none since O5.9; the fixture is counted. At the fork `gateway-wire` counted 43: 10 the wire in turn.rs and 7 in `FixtureModel` (`role` and `tool_call_id`); 26 a line's or an answer's `"choices"`, which the narrowed pattern no longer counts. The tests name the wire only in the contract tests on the recorded samples (`tests/it/gateway_samples.rs`, `tests/it/gateway_port.rs`; `tests-gateway-wire`) | `gateway-wire`, `tests-gateway-wire` | done (O5) |
 | The gateway's tool wire (`type: function`, `function`, `arguments`, `parameters`, `properties`, `additionalProperties`, `minItems`, `maxItems`) | gateway | `src/gateway.rs`: the wire structs write a call and a tool's schema from the port's `ToolCall` and `ToolSpec` | none since O5.5; the fixture is counted. At the fork 6: tools.rs 4, turn.rs 2, and the test model read `t["function"]["name"]` | `gateway-tools-wire` | done (O5) |
@@ -400,6 +400,8 @@ otherwise.
 | Helper tool names | `src/tools.rs`, the `Tool` enum (`Tool::ALL`, its names, `Tool::parse`; `Name::Unknown` for a name Obeya does not know) | the prompts (`src/system-*.md`), prompt craft; `FixtureModel` calls a `Tool` (`src/fixture.rs`, `call`). At the fork: tools.rs 29 lines, fixture.rs 20 | `tool-names` | done (O5) |
 | The prompt's sentences | `src/turn.rs` (`INTRO`, `CATCH_UP_ASK`, `ABOUT`, `FROZEN_WHILE`, `TICKET_DATA`, `NOTE_LEAD`, `SESSION_IS_OPEN`) and `src/decide.rs` (`FROM_THE_PLUGIN`), as consts | `FixtureModel` compares with the consts. At the fork it parsed 13 back, written again | `prompt-sentences` | done (O5) |
 | Stage words and names | `decide::state::Stage` (`WORDS`, `name`; the stage filter in `src/tools.rs` reads `Stage::WORDS` since O6.3) | the page's copy in `assets/obeya-text.js` (`STAGES`, `CHANGE`), which obeya-route.js's stage ids and obeya-progress.js's names read since O8.14; `test/words.test.mjs` holds them equal to `Stage::WORDS` and `Stage::name` | none | done (O8.14) |
+| Waiting sentences ("A question waits for an answer", "Stopped, waiting for a person", "Ready for your go-ahead") | `decide::state::Wait` (`text`, `waits_on`) since O6.3 | none: `decide::needs` and `bridge::note_of` ask `waits_on`; at the fork written twice, `needs` and `bridge.rs:52-53` | none | done (O6.3) |
+| Limit names (the page's `limit` words for a refused message) | `src/web/api.rs` `limit_word`, beside its one caller, since O6.7 | none in Rust; two are `config.json` keys (see that row) | none | done (O6.7), the keys O7 |
 | Press kinds and labels; close reasons; the note limit; input limits; chat id and ticket number forms | `src/decide.rs`; since O6.6 the chat id and ticket number forms in `decide::refs` and the command names in `decide::commands`; since O6.7 the input limits in `decide::limits` and the comment limit in `decide::logbook`; since O6.8 the press kinds in `asks::PressKind::WORDS`, the close reasons in `asks::CloseReason::WORDS`, the labels in `decide::presses` and the note limit in `decide::closing` | the page writes them again (obeya-text.js, obeya-fit.js, obeya-acts.render.js, obeya-composer.render.js, obeya-mega.render.js, obeya.html, obeya-markdown.js, obeya-route.js); since O8.14 `test/words.test.mjs` reads the Rust constants by name and holds the copies equal (the press kinds, labels and close reasons, the message, reply, note and file limits, the pin cap, the chat id form, a ticket number in an address). Three have drifted and are held at today's values for the owner, under "Found on the way": the command name's 32 characters, the chat id at `obeya-markdown.js:24`, a leading zero at `obeya-acts.render.js:614` | none | done (O8.14), the drifts the owner's |
 | Offer rules (one point, one change, three proposals) | `src/tools.rs`, mixed with I/O: `run`, `propose_press`, `propose_move`, `propose_text`, `propose_change`, `draft_ticket` (`tools.rs:257,481-770,870-919`) | none | none | O5 |
 | The release cap of ten and Auto release | industry's `queue` crate (AGENTS rule 5) | `src/fixture.rs:31,996-1071` plays it; the page's words at `obeya-board.model.js:12-13`, `obeya-tour.js:42` | none | O2 |
@@ -437,7 +439,7 @@ The industry port's written floor, with its reason (the end of O4):
 | `Value` in a signature | Where | Why | Goes |
 | --- | --- | --- | --- |
 | `answers::read` | answers.rs | the adapter's own parsing | stays |
-| `Verbatim::as_json` | answers.rs | the page and the core readers that still read industry's document by key | O6, O8 |
+| `Verbatim::as_json` | answers.rs | the shell's readers that still read industry's document by key: the page's view of a ticket (`web/chat.rs` `with_stage`), the turn's brief and the tools' results. No core reader since O6.11: the core reads no `Value` (`core-untyped` 0), and the view's lenient readers (`plain_view`, `plain_answer`, `finished`, `progress`, `presses`) are methods of `Verbatim`, the owner's call 1 | O8 |
 | `AsCame::of`, `AsCame::as_json` | asks.rs | requests passed on as they came, the owner's calls 2 to 5 (an answer no longer, since AP) | with those calls |
 
 The model port's written floor, with its reason:
@@ -475,6 +477,52 @@ reads only `assets/**/*.js`, so it does not count them, and did not when
 they were continuation lines of the typedef in obeya-store.js. They are
 the next step's too, and no count will show them going.
 
+### The core's modules
+
+The core after O6 (O6.3 to O6.11): `decide.rs` holds its `//!` and one
+`pub mod` line per module and nothing else (`decide-root` 0). Each module
+says in its first `//!` line what it knows, stays pure (`core-effects`),
+reads and builds no `Value` (`core-untyped` 0), and names industry's
+types on one `use` line at most (`core-inward`). Paths are under
+`crates/obeya/src/`. The public items are counted as the `public-items`
+report counts them, methods included.
+
+| Module | What it knows | Decisions | Public items |
+| --- | --- | --- | --- |
+| `decide/state.rs` | Industry's state words and what Obeya makes of them: the stage, the frozen work, what a ticket waits on. The one owner of the state words outside the fixture | D22, D28, D32 | 24: `Stage` (`ALL`, `WORDS`, `word`, `name`, `parse`), `stage`, `OTHER_MAX`, `other_stage`, `PHASE_PREFIX`, `kind_of`, `phase_name`, `own_frozen`, `frozen_now`, `stage_name`, `state_words`, `said`, `is_ready`, `blueprint_open`, `frozen_while`, `is_held`, `Wait` (`text`), `waits_on` |
+| `decide/tickets.rs` | Obeya's ticket row from industry's list, frozen work marked on it, and where a ready ticket can be tried | A13, A22 | 6: `Ticket`, `Hold`, `tickets_from`, `PREVIEW_UP`, `TryIt`, `try_it` |
+| `decide/releases.rs` | Where a ticket sits among industry's releases, and the slot words | D8 | 4: `Places` (`from_releases`, `of`), `epic_refused` |
+| `decide/news.rs` | What a chat is told about its tickets, each thing once | A16, A22 | 8: `changes`, `ready_said`, `previews_up`, `Told`, `told_since_ready`, `tell_try`, `Acted`, `millwright_news` |
+| `decide/refs.rs` | Chat ids and ticket numbers, and where text names them | | 6: `chat_id`, `is_chat_id`, `ticket_number`, `chat_refs`, `ticket_refs`, `exact_only` |
+| `decide/naming.rs` | A chat's helper's name and its title | | 3: `FLORA`, `helper_name`, `title_from` |
+| `decide/search.rs` | Finding by words and by meaning (with `related.rs`) | | 5: `Subject`, `better_chat`, `Found`, `search_tickets`, `snippet` |
+| `decide/commands.rs` | A person's commands: the built-in ones, names and definitions | | 4: `BUILTIN`, `is_command_name`, `command_of`, `definition` |
+| `decide/needs.rs` | What needs the person, the rows under "Needs you" | | 3: `Need`, `ChatFacts`, `needs` |
+| `decide/choices.rs` | Where a helper's choice stands, and a press on it | | 5: `LineFacts`, `ChoiceNow`, `choice_now`, `ChoicePress`, `choice_press` |
+| `decide/limits.rs` | What a person may send, and how much is listed | | 9: `WINDOW_MS`, `DAY_MS`, `PINS_MAX`, `FILE_BYTES`, `CHATS_LISTED`, `Refusal` (`text`), `may_send`, `may_call` |
+| `decide/logbook.rs` | A chat as one comment on the ticket, within industry's limit | | 3: `COMMENT_BYTES`, `comment_fits`, `logbook` |
+| `decide/presses.rs` | Presses on a ticket: their words and labels, a press that waits, the helper's names for them | D5, D16, D26 | 13: `speaks_of_press`, `press_words`, `press_label`, `REPLY`, `SENT_ALREADY`, `Waiting`, `same_press`, `waits_already`, `pending_said`, `stale_said`, `PENDING_STALE_MS`, `own_names`, `frozen_refuses` |
+| `decide/closing.rs` | Closing a ticket: what the page sent, held to industry's shape | D15 | 6: `CLOSE_NOTE_CHARS`, `Field`, `Asked`, `close_request`, `close_words`, `close_said` |
+| `decide/blueprint.rs` | The blueprint's question and session | D16 | 8: `UPDATE_ISSUE`, `END_SESSION`, `OWN_TURN`, `reply_of`, `own_words`, `own_turn`, `Pressed`, `others_pressed` |
+| `decide/text.rs` | A ticket's text: a point agreed in a chat, a change of the whole, and when it stays as it is | A13 | 16: `session_text`, `ADD_TO_TICKET`, `POINT_CHARS`, `ENDS_GO_AHEAD`, `says_go_ahead`, `says_go_ahead_for`, `point_of`, `text_frozen`, `CHANGE_TICKET`, `CHANGE_ENDS_GO_AHEAD`, `CHANGE_CHARS`, `Edit`, `edit_of`, `text_base`, `text_stale`, `not_yours` |
+| `decide/filing.rs` | A draft's shape and what filing it says | D11 | 10: `SUBS_MAX`, `Shape`, `draft_shape`, `listed`, `Filing` (`joined`, `first`, `note`, `said`, `place`) |
+| `decide/frozen.rs` | Frozen work: where it stands and how long it takes yet | A13, D6 | 9: `ESTIMATE_FLOOR_HOURS`, `ESTIMATE_PAST_MAX`, `FROZEN_CANNOT`, `Estimate`, `estimate`, `estimate_said`, `Progress`, `progress_said`, `kept_said` |
+| `decide/skills.rs` | Plugin skills in a turn | D14 | 10: `SKILL_BYTES`, `FROM_THE_PLUGIN`, `FROM_A_PLUGIN`, `Shaping` (`shaped`, `keep`), `skills_hold`, `shaping`, `SHAPED_STAYS`, `shaped_refused` |
+| `decide/console.rs` | A piece of a ticket's session console, checked and cleaned | | 3: `SESSION_PIECE_MAX`, `Shown`, `session_piece` |
+| `plain.rs` | Industry's sentences in Obeya's words, the meaning kept. The walkers of a view and an answer are `Verbatim::plain_view` and `plain_answer` in answers.rs since O6.11 | D32 | 3: `sentence`, `unlabelled`, `says` |
+| `bridge.rs` | The bridge fragment: what industry merges into the public host bridge, from the tickets as last read | | 10: `NOTES_MAX`, `NOTE_CHARS`, `NOTES_FRESH_MS`, `notes_fresh`, `rfc3339`, `note_of`, `Fragment`, `MenuItem`, `Note`, `fragment` |
+| `related.rs` | Search by meaning, the small way: a word's stem and the words that mean the same | | 2: `stem`, `expand` |
+
+#### Departures (R5)
+
+Three surfaces outside the core are still grouped by kind, not by
+knowledge, and are large: `store.rs` (104 public items), `answers.rs` (99,
+`Verbatim`'s lenient readers among them) and `lib.rs` (31, helpers of
+several kinds). O6 leaves them as they are; O7's cut into crates takes
+them up. The moves of O6 changed their callers in the same pull request
+instead of a literal "expand then contract", with no glob re-exports, so
+no pass-through stands.
+
 ### Found on the way
 
 Not refactoring: each changes what happens, so each is the owner's call
@@ -506,12 +554,18 @@ before a step takes it.
 
 Breaks the graders found that the map above did not list:
 
-- **R8:** the core reads industry's answer types: `decide.rs` uses
-  `crate::answers` (`read`, `ReleasesAnswer`, `Pin`, `Tickets`,
+- **R8:** the core reads industry's answer types. At the grade, `decide.rs`
+  used `crate::answers` (`read`, `ReleasesAnswer`, `Pin`, `Tickets`,
   `Preview`, `Pending`, `Skills`) at 225, 237, 269, 270, 361, 1194, 1201,
-  2008 and 2025. `core-inward` now counts them (9). O4 makes these
-  the port's own types, in Obeya's terms. O6 moves the core off `read`
-  and `Value`, and O7 puts the types in a crate the core may depend on.
+  2008 and 2025 (9). Since O6.11 the core reads no `read` and no `Value`,
+  and 5 lines are left for O7, one `use` line in each module that needs
+  them: `decide/tickets.rs:10` (`Preview`, `Tickets`),
+  `decide/releases.rs:6` (`Pin`, `ReleasesAnswer`), `decide/console.rs:5`
+  (`Console`) and `decide/skills.rs:3` (`Skill`, `Skills`), which
+  `core-inward` counts (4), and `decide/closing.rs:4` (`asks::Close`,
+  `CloseReason`), which it does not, since `asks` names requests in
+  Obeya's terms. The design counted 6 before O6.8 took `Pending` off
+  presses. O7 puts these types in a crate the core may depend on.
 - **R4:** the `lenient` fields in `answers.rs`, under "Found on the way".
 
 ### Owners to settle
