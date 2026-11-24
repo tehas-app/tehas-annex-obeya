@@ -2,7 +2,7 @@
 
 Date: 2026-11-18, kept current since. Status: the architecture of Obeya
 as built for v1.0.0-alpha.1, at the tip of `refactor/coding-standard-v2`
-(graded at 03641eb, "Grades"). It began as a proposal for the owner;
+(graded "adopting" at 03641eb, the final grade before alpha.1). It began as a proposal for the owner;
 the decisions are in `decisions.md` and the details in
 `specs/2026-11-18-obeya.md`. What is not yet as the rubric asks is
 written here as a departure or a floor, each with its cause and an end
@@ -779,8 +779,10 @@ What each adapter does, and the test that holds it:
 
 One read still falls back rather than failing: a ticket list whose
 releases cannot be read lists the tickets with no release places
-(`App::refresh`, web.rs), as the list itself was read. Left as found;
-changing it would change what a person sees.
+(`App::refresh`, `crates/obeya/src/web.rs:938`), as the list itself was
+read. Left as found; changing it would change what a person sees. End:
+before the beta, the owner's call: the list says its places could not be
+read, or this is written as a departure that stays.
 
 Three more stay as they are, none an empty answer. The chat's version
 read again after a write falls back to the version the write made
@@ -1145,7 +1147,7 @@ Every end is before the beta.
 | `crates/obeya/src/tools.rs:230`, `:902` | the point limit, "at most 500 characters", against `decide::text::POINT_CHARS` (`crates/core/src/decide/text.rs:18`) | the tool's text and refusal were written as text | both built from `POINT_CHARS` |
 | `crates/obeya/src/web/api.rs:1193` (a file's name), `:1516` (a search); `crates/obeya/assets/obeya-route.js:46` (the search in an address), `:55` (a list's filter) | the limit 200 on a file name and on a search, with no owner; the page copies the search limit | each was written where it is used | a constant for each in `decide::limits`, and `words.test.mjs` holds the page's copies equal |
 | `crates/obeya/src/main.rs:32`, `:34`, `:40` | the usage text restates `GATEWAY_KEY_FILE` and `OBEYA_KEY` (`crates/obeya/src/secrets.rs:9`, `:6`) and the fixture's address `FIXTURE_LISTEN` (`main.rs:45`) | the usage is one `&str` constant, and a constant cannot be formatted into it | the usage is built from the constants, or a test holds the text equal to them |
-| `crates/obeya/build.rs:264-275` | the kit's file list, copied (the knowledge map's row for the kit lists the copy). No check reads `build.rs`: every Rust check's files are `crates/*/src/**` | `build.rs` sits beside `src`, outside the globs | the checks that read Rust also read `crates/*/build.rs`, and the list is read from the kit's `MANIFEST` |
+| `crates/obeya/build.rs:264-275` | the kit's file list, copied (the knowledge map's row for the kit lists the copy). No check reads `build.rs`: the Rust checks' files are `crates/*/src/**` and, for some, `crates/obeya/tests/it/**`; none names `build.rs` | `build.rs` sits beside `src`, outside the globs | the checks that read Rust also read `crates/*/build.rs`, and the list is read from the kit's `MANIFEST` |
 
 **R2: what a port leaves out.**
 
@@ -1160,7 +1162,7 @@ Every end is before the beta.
   row "Debug record kinds" in "Departures (R1: words with no owner
   yet)"), and its data typed.
 - Randomness is called directly, with no port: `random` and `random_id`
-  (`crates/obeya/src/lib.rs:41-55`) read `ring`'s system source for
+  (`crates/obeya/src/lib.rs:41-54`) read `ring`'s system source for
   session ids. Cause: a session id must come from a secure source, and
   nothing so far needed a test to pin one. End: before the beta, a
   `Random` port in obeya-port that the system source answers and a test
@@ -1176,14 +1178,15 @@ Every end is before the beta.
 **R5: deep modules.**
 
 - What lib.rs still holds. `crates/obeya/src/lib.rs` keeps helpers of three kinds: `same`,
-  a secret's compare (`:34-38`); `random` and `random_id` (`:41-55`);
-  and `escape`, HTML text (`:58-70`). It also re-exports six items of
+  a secret's compare (`:34-38`); `random` and `random_id` (`:41-54`);
+  and `escape`, HTML text (`:57-70`). It also re-exports six items of
   the private `secrets` module (`:30`, `mod secrets;` at `:22`) for
-  `main.rs`. The R5 departure above said its helpers went; most did,
+  `main.rs` and `tests/it`. The R5 departure above said its helpers went; most did,
   these did not. Cause: O7.2f and O7.2g moved the secrets and the clock
   and left these. End: before the beta, `same` goes to `secrets`,
   `escape` to `web`, the random helpers behind the R2 port above, and
-  `main.rs` names `secrets` by its own path.
+  `secrets` is public, so `main.rs` and `tests/it` name it by its own
+  path.
 - `crates/obeya/src/fixture.rs` is 3991 lines in one file. Cause: it is
   one sample world for the oracle and the tests, and O2.1 typed it to
   the ports without splitting it. End: before the beta, it splits by
@@ -1208,9 +1211,12 @@ Every end is before the beta.
 
 - Two page tests set a bare `document` on `globalThis` before they
   import the module: `crates/obeya/assets/test/data.test.mjs:8` and
-  `crates/obeya/assets/test/routes.test.mjs:12`. Cause: those modules
-  read `document` when they load. End: before the beta, they read it
-  from the page context (`P.d`) when called, and the stubs go.
+  `crates/obeya/assets/test/routes.test.mjs:12`. Cause:
+  `obeya-data.render.js` reads `document` when it loads, and
+  `obeya-routes.js` reads the factory from `globalThis.document` on
+  each call (`at`, `obeya-routes.js:35`). End: before the beta, both
+  take the document, or the factory, from the page context (`P.d`)
+  they are given, and the stubs go.
 - `gateway-imports` allows `crates/obeya/tests/it/privacy.rs`
   (`architecture.toml:156`), which builds a `Gateway` to write the
   bytes each round would send the model (`sent`, `:17-27`), so the
@@ -1246,7 +1252,7 @@ before a step takes it.
 | `src/web/api.rs:277-284` | A move's `pin` is checked only as an object and sent on; industry refuses an off-shape one in its words. O4 keeps it through `asks::AsCame`. |
 | `src/web/api.rs:247` | Apply sends the page's `basis` as it came, text or not. O4 keeps it through `asks::AsCame`. |
 | `src/web/chat.rs:1229-1240` | The chat's move sends the stored offer's `pin` and `to` unchecked, and takes a 2xx not of the move's shape as moved. O4 keeps both. |
-| `src/web/chat.rs:441-446` | The status line reads the releases board from industry's body whatever its status. O4 keeps it through `Refusal::reads_as`. |
+| `crates/obeya/src/web/chat.rs:452` | The status line reads the releases board from industry's body whatever its status. O4 keeps it through `Refusal::reads_as` (`crates/core/src/outcomes.rs:132`), and `Refusal` carries industry's raw status and body. End: R6's pass, before the beta, with the owner's answer: a refusal is not read as a board, and `Refusal` keeps its `Why` alone. |
 | `src/main.rs:300-359` (`serve_fixture`), `src/web.rs:697-729` (`bridge`) | `serve --fixture` builds its `App` with no Obeya key (`App::new(.., None)`), so the bridge refuses everyone with 401, whatever header they send. It is not new with DRY-R1 (#190): #190 added `with_bridge_header` and called it in `serve_real` alone (`main.rs:278`), but the bridge answered `None => false` before #190 and at the fork (a38547a3) too. The fixture has no bridge to show, and no test or scenario reads it. Giving the fixture a key would change what it serves. |
 | `assets/obeya-acts.render.js` `chatCall` | A press about the chat in view (a line's press, a choice, the draft split, filed or kept) takes a request that could not be made as answered: no word is shown and the chat is not read again, while a refusal or a server that is down says why. O8.5a kept it, reading the answer's status 0; O8.5b keeps it without the status, through the why `unanswered` that obeya-answers.js gives a request that could not be made. Whether it should say why instead is the owner's call. |
 
