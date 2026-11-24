@@ -27,11 +27,10 @@ use crate::store::{
 use crate::tools::{self, NOT_SHARED};
 use crate::turn::{self, Mode};
 
-pub const ASK_KIND: &str =
-    "Is this an idea for something new or better, or is something not working?";
-pub const IDEA: &str = "An idea for something new or better";
-pub const PROBLEM: &str = "Something isn't working";
-pub const START: &str = "Start a new ticket";
+const ASK_KIND: &str = "Is this an idea for something new or better, or is something not working?";
+const IDEA: &str = "An idea for something new or better";
+const PROBLEM: &str = "Something isn't working";
+pub(crate) const START: &str = "Start a new ticket";
 
 /// A helper line with choices: a question (`offer` false) or buttons that
 /// may be left (`offer` true).
@@ -126,7 +125,7 @@ fn subject(app: &App, factory: &str, c: &crate::store::Chat) -> Option<String> {
 
 /// Answers the person's line `seq` with `text`: by Obeya's own rules where
 /// one fits, else with a helper turn. Whether a decision is now open.
-pub(super) async fn respond(
+pub(crate) async fn respond(
     app: Arc<App>,
     login: String,
     factory: String,
@@ -425,7 +424,7 @@ async fn status(app: &Arc<App>, login: &str, factory: &str) -> String {
 
 /// Tells the millwright's actions on ticket `n` in `login`'s chat about it,
 /// each once.
-pub(super) fn tell_millwright(
+pub(crate) fn tell_millwright(
     app: &App,
     login: &str,
     factory: &str,
@@ -484,7 +483,7 @@ fn tell_millwright_in(
 /// in every chat that follows it. The millwright acts without a press, so
 /// a person learns of it in their chats, not only when they open the
 /// ticket.
-pub(super) async fn millwright_round(app: &Arc<App>, factory: &str, session: &str, n: u64) {
+pub(crate) async fn millwright_round(app: &Arc<App>, factory: &str, session: &str, n: u64) {
     let watching = app.stores.watchers(factory, n);
     if watching.is_empty() {
         return;
@@ -521,7 +520,7 @@ pub(super) async fn millwright_round(app: &Arc<App>, factory: &str, session: &st
 /// The page's view of a ticket from industry: its answer with Obeya's
 /// stage and frozen added, and where to try it in place of the preview:
 /// whenever its preview is up, at any stage (D40).
-pub(super) fn with_stage(app: &App, factory: &str, n: u64, view: &Value) -> Value {
+pub(crate) fn with_stage(app: &App, factory: &str, n: u64, view: &Value) -> Value {
     let mut v = view.clone();
     crate::plain::view(&mut v);
     let kind = decide::state::kind_of(
@@ -550,7 +549,7 @@ pub(super) fn with_stage(app: &App, factory: &str, n: u64, view: &Value) -> Valu
 /// A person's press on ticket `n`, made now through industry's own press
 /// route, in a task of its own so a closed page cannot cut it short. The
 /// sentence said, and the ticket's view after it.
-pub(super) async fn press(
+pub(crate) async fn press(
     app: &Arc<App>,
     who: &Who,
     factory: &str,
@@ -703,7 +702,7 @@ const NOT_OFFERED: &str = "That answer is not one the question offers now.";
 const NOT_SENT: &str = "That answer could not be sent.";
 /// What an answer says when the factory did not say in time whether it
 /// has it, or the connection was lost after it went out (D26).
-pub(crate) const MAY_BE_SENT: &str = "The factory did not say in time whether it has the answer. The ticket shows it on its next look.";
+const MAY_BE_SENT: &str = "The factory did not say in time whether it has the answer. The ticket shows it on its next look.";
 
 /// The answer labelled `label` on ticket `n`, as the page and the helper's
 /// offers show it, sent as the word the question offers for that label,
@@ -767,7 +766,7 @@ fn ticket_changed(app: &App, factory: &str, n: u64) {
 /// which asked first: never from a helper's line. It goes out held to
 /// industry's shape, as the person. Industry's sentence, in Obeya's words,
 /// and the ticket's view after it.
-pub(super) async fn close(
+pub(crate) async fn close(
     app: &Arc<App>,
     who: &Who,
     factory: &str,
@@ -867,7 +866,7 @@ fn pressed(
 /// cannot cut it short. Refused while the ticket or its epic is frozen
 /// (A13). The note it leaves names no words of the point: those are on
 /// the ticket now, and in the line that offered it.
-pub(super) async fn add_text(
+async fn add_text(
     app: &Arc<App>,
     who: &Who,
     factory: &str,
@@ -1068,11 +1067,11 @@ async fn change_text(
 }
 
 /// What a press on a choice says when the choice is not open.
-pub(super) const CLOSED: &str = "That choice is no longer open.";
+pub(crate) const CLOSED: &str = "That choice is no longer open.";
 
 /// The choice `choice` in line `seq` is one the line offers and may be
 /// pressed, whether or not it is chosen yet: that is the claim's to say.
-pub(super) fn choosable(
+pub(crate) fn choosable(
     p: &crate::store::Person,
     cid: &str,
     seq: u64,
@@ -1095,7 +1094,7 @@ pub(super) fn choosable(
 /// What the person chose in `line`, claimed and marked chosen already,
 /// done: a reply goes to the helper, a press is made, a move is asked of
 /// industry. Where the page goes next, if anywhere.
-pub(super) async fn choose(
+pub(crate) async fn choose(
     app: &Arc<App>,
     who: &Who,
     factory: &str,
@@ -1379,7 +1378,7 @@ fn tell_status(
 /// it, which comes to the top, marked unread. A ticket ready to merge says
 /// where to try it, when its preview is up (A22). A ticket chat with
 /// requests kept while it was frozen gets them answered.
-pub(super) fn status_change(app: &Arc<App>, factory: &str, n: u64, from: &str, to: &str) {
+pub(crate) fn status_change(app: &Arc<App>, factory: &str, n: u64, from: &str, to: &str) {
     let by = if app.pressed_lately(factory, n) {
         "person"
     } else {
@@ -1488,7 +1487,7 @@ fn catch_up(app: &Arc<App>, factory: &str, at: (&str, &Person, &str)) {
 /// Ticket `n` stayed ready to merge and its preview came up, or moved to a
 /// new address: a line in each chat about it that was not told this
 /// address since the ticket became ready (A22).
-pub(super) fn preview_up(app: &Arc<App>, factory: &str, n: u64, link: &decide::tickets::TryIt) {
+pub(crate) fn preview_up(app: &Arc<App>, factory: &str, n: u64, link: &decide::tickets::TryIt) {
     let title = app.ticket(factory, n).map(|t| t.title).unwrap_or_default();
     for (login, p, cid, direct) in chats_about(app, factory, n) {
         let lines: Vec<crate::store::Status> = p
@@ -1602,7 +1601,7 @@ async fn hint(app: &Arc<App>, factory: &str, login: &str, session: &str, h: Hint
 
 /// Industry's stream for one factory and person, while the person has a
 /// page open: each hint read again and passed on.
-pub(super) async fn upstream(app: &Arc<App>, factory: &str, login: &str) {
+pub(crate) async fn upstream(app: &Arc<App>, factory: &str, login: &str) {
     let mut backoff = Duration::from_secs(1);
     loop {
         if app.hub.listening(login) == 0 {
@@ -1658,7 +1657,7 @@ pub(super) async fn upstream(app: &Arc<App>, factory: &str, login: &str) {
 
 /// What the helper says once a draft is filed: where the tickets are, and
 /// a blueprint to ask for.
-pub(super) fn filed(
+pub(crate) fn filed(
     app: &Arc<App>,
     login: &str,
     factory: &str,
