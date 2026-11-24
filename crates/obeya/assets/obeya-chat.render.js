@@ -8,7 +8,7 @@ import { Errored, For, Loading, createEffect, createSignal, html, latest, untrac
 import { ICON, attachment, debugPress, epicId, face, frozen, icon, input, line, md, num, part, press, pressing, skeleton, useModel, viewOn } from "./obeya-parts.render.js";
 import { usePage } from "./obeya-page.state.js";
 import { busy, copier, copy } from "./obeya-kit.js";
-import { DOWN, isEpic, isWizard } from "./obeya-text.js";
+import { DOWN, asks, closing, isEpic, isWizard } from "./obeya-text.js";
 import { model, presses as pressesOf, progress as progressOf } from "./obeya-chat.model.js";
 import { view } from "./obeya-data.render.js";
 import { viewOf } from "./obeya-answers.js";
@@ -98,7 +98,7 @@ export const mount = viewOn((props, ctx, host) => {
   const pressRow = (x) => {
     if (!x) return null;
     /** One of industry's presses; Hold, Reply and Close ask in a dialog of their own. @param {Act} a */
-    const act = (a) => btn("obeya-btn" + (a.primary ? " obeya-primary" : ""), a.label, (a.kind === "hold" || a.kind === "reply" || a.kind === "close" ? press : pressing)(() => emit("act", { n: x.n, action: a.kind === "close" ? { kind: a.kind, reasons: a.reasons } : { kind: a.kind } })), { disabled: !a.enabled, busy: a.busy, title: a.why });
+    const act = (a) => btn("obeya-btn" + (a.primary ? " obeya-primary" : ""), a.label, (asks(a) ? press : pressing)(() => emit("act", { n: x.n, action: closing(a) ? { kind: a.kind, reasons: a.reasons } : { kind: a.kind } })), { disabled: !a.enabled, busy: a.busy, title: a.why });
     if (x.epic) {
       return [prio(x), x.plan ? btn("obeya-btn", "Ask for a blueprint", pressing(() => emit("plan-epic", { n: x.n })), { disabled: !x.plan.parts.length, busy: x.plan.busy, title: x.plan.why }) : null,
         x.front != null ? btn("obeya-btn", "Move to the front", pressing(() => emit("move", { n: x.n, epic: true, to: x.release, at: x.front })), { busy: x.moving }) : null,

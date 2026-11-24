@@ -4,7 +4,7 @@
 //! the factory acts, and the helper keeps to all of it.
 
 use hyper::Method;
-use obeya_core::asks::PressKind;
+use obeya_core::asks::Press;
 use obeya_core::outcomes::{Refusal, Why};
 use obeya_core::{answers, decide};
 use serde_json::{Value, json};
@@ -268,7 +268,9 @@ async fn a_reply_is_offered_only_in_the_persons_own_words_and_sends_them_once_pr
     let act = w.industry.calls(&Ask::Press(457));
     assert_eq!(
         act[0].sent,
-        Sent::as_came(PressKind::Reply, json!({"kind": "reply", "text": mine}))
+        Sent::Press(Press::Reply {
+            text: mine.to_owned()
+        })
     );
 }
 
@@ -461,10 +463,9 @@ async fn a_reply_press_sends_trimmed_words_and_says_once_that_it_waits() {
     assert_eq!(r.status, 200, "{}", r.text);
     assert_eq!(
         w.industry.calls(&Ask::Press(457))[0].sent,
-        Sent::as_came(
-            PressKind::Reply,
-            json!({"kind": "reply", "text": "By eye."})
-        )
+        Sent::Press(Press::Reply {
+            text: "By eye.".to_owned()
+        })
     );
     w.app.settled().await;
     let lines = w

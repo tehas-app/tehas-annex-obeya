@@ -246,7 +246,7 @@ fn every_answer_reads_as_its_type() {
     // A person who may not read the factory: industry's words, which the
     // client knows it by.
     let (_, b) = sample("error.reader.json");
-    assert_eq!(b["error"], read::NOT_READER);
+    assert_eq!(b["error"], industry::read::NOT_READER);
     let c: answers::Commented = answers::read(&body("comment.json")).unwrap();
     assert!(!c.url.is_empty());
     // A point added to a ticket's text, and its refusal while frozen (A13).
@@ -2288,20 +2288,6 @@ async fn each_named_method_sends_todays_bytes() {
             },
         )
         .await;
-    want.push((
-        "POST",
-        f("ticket/434/act"),
-        true,
-        Some(json!({"kind": "reply", "text": text})),
-    ));
-    // Held for tehas#2782: press_sent sends the reply as it came, built as
-    // at the fork.
-    let reply = json!({"kind": "reply", "text": text});
-    let press = Press::AsCame {
-        kind: PressKind::Reply,
-        act: AsCame::of(&reply),
-    };
-    let _ = i.press(ON, 434, &press).await;
     want.push((
         "POST",
         f("ticket/434/act"),

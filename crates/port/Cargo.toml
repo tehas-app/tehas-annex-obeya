@@ -1,6 +1,5 @@
 [package]
 name = "obeya-port"
-version = "0.6.7"
 description = "tehas-obeya's ports: industry, the model and memory in Obeya's terms"
 edition.workspace = true
 rust-version.workspace = true
@@ -11,7 +10,7 @@ publish.workspace = true
 path = "src/lib.rs"
 
 [dependencies]
-obeya-core = { path = "../core", version = "0.6.7" }
+obeya-core = { path = "../core" }
 serde_json.workspace = true
 tokio = { workspace = true, features = ["sync"] }
 

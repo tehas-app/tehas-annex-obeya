@@ -20,8 +20,8 @@ http-body-util.workspace = true
 hyper.workspace = true
 hyper-rustls.workspace = true
 hyper-util.workspace = true
-obeya-core = { path = "../core", version = "0.6.7" }
-obeya-port = { path = "../port", version = "0.6.7" }
+obeya-core = { path = "../core" }
+obeya-port = { path = "../port" }
 ring.workspace = true
 rusqlite.workspace = true
 serde.workspace = true

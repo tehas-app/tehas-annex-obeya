@@ -26,30 +26,6 @@ fn down(_: String) -> Fail {
     Fail::Down
 }
 
-/// The store's row as memory's own, and back: the store names nothing of
-/// memory's, and the port nothing of the store's.
-fn doc_of(r: Remembered) -> Doc {
-    Doc {
-        factory: r.factory,
-        cid: r.cid,
-        seq: r.seq,
-        at: r.at,
-        who: r.who,
-        text: r.text,
-    }
-}
-
-fn remembered_of(d: &Doc) -> Remembered {
-    Remembered {
-        factory: d.factory.clone(),
-        cid: d.cid.clone(),
-        seq: d.seq,
-        at: d.at,
-        who: d.who.clone(),
-        text: d.text.clone(),
-    }
-}
-
 /// The words of a query FTS5 can take: letters and digits only, each
 /// quoted, so nothing a person types is read as FTS syntax.
 fn terms(words: &str) -> Vec<String> {
@@ -77,6 +53,31 @@ fn any_word(words: &[String]) -> String {
         .map(|w| format!("\"{w}\""))
         .collect::<Vec<_>>()
         .join(" OR ")
+}
+
+/// The store's row as memory's own, and back: the store names nothing of
+/// memory's. Plain functions, not `From`, so the port's `Doc` and the
+/// store's row meet only here, in the adapters.
+fn doc_of(r: Remembered) -> Doc {
+    Doc {
+        factory: r.factory,
+        cid: r.cid,
+        seq: r.seq,
+        at: r.at,
+        who: r.who,
+        text: r.text,
+    }
+}
+
+fn remembered_of(d: &Doc) -> Remembered {
+    Remembered {
+        factory: d.factory.clone(),
+        cid: d.cid.clone(),
+        seq: d.seq,
+        at: d.at,
+        who: d.who.clone(),
+        text: d.text.clone(),
+    }
 }
 
 pub struct LocalMemory {
