@@ -1102,7 +1102,7 @@ impl App {
     }
 
     /// What needs the person on `factory`, from the tickets as last read.
-    pub(crate) fn needs(&self, login: &str, factory: &str) -> Vec<decide::Need> {
+    pub(crate) fn needs(&self, login: &str, factory: &str) -> Vec<decide::needs::Need> {
         let tickets = self.tickets_of(factory);
         let watched = self.stores.watched(login, factory);
         let Ok(p) = self.stores.person(login) else {
@@ -1118,10 +1118,10 @@ impl App {
                 )
             })
             .collect();
-        let facts: Vec<decide::ChatFacts> = chats
+        let facts: Vec<decide::needs::ChatFacts> = chats
             .iter()
             .zip(&lines)
-            .map(|(c, (_, open))| decide::ChatFacts {
+            .map(|(c, (_, open))| decide::needs::ChatFacts {
                 cid: &c.cid,
                 title: c.title.as_deref().unwrap_or("A new chat"),
                 open_choice: *open,
@@ -1129,7 +1129,7 @@ impl App {
                 at: c.at,
             })
             .collect();
-        decide::needs(login, &tickets, &watched, &facts)
+        decide::needs::needs(login, &tickets, &watched, &facts)
     }
 
     pub(crate) fn send_needs(&self, login: &str, factory: &str) {
