@@ -1658,10 +1658,10 @@ scenario("mentions, commands and privacy", async (p, check) => {
   await p.drawn();
   p.type("/ch");
   check("slash autocompletes a shared command with its source", await p.until(() => !!p.byText(".obeya-ac-row", "/check") && !!p.byText(".obeya-ac-row", "from @bobby")));
-  p.type("see #j1");
-  check("another person's chat is never suggested", !p.byText(".obeya-ac-row", "#j1i2j3123"));
-  await p.say("Compare with #j1i2j3123 and #432");
-  await p.reply("Compare with #j1i2j3123");
+  p.type("see #bq");
+  check("another person's chat is never suggested", !p.byText(".obeya-ac-row", "#bq7k4m9x2"));
+  await p.say("Compare with #bq7k4m9x2 and #432");
+  await p.reply("Compare with #bq7k4m9x2");
   const notShared = await p.find(".obeya-say.obeya-bot .obeya-md", "Chats are one-to-one");
   check("another person's chat is not shared", !!notShared && notShared.textContent.trim() === "Chats are one-to-one, so that chat is not shared here.");
   check("never says whose chat it is", !!notShared && !/bobby/.test(notShared.textContent));
@@ -1669,16 +1669,21 @@ scenario("mentions, commands and privacy", async (p, check) => {
   await p.reply("Compare with #zz9zz9zz9");
   const none = await p.until(() => p.all(".obeya-say.obeya-bot .obeya-md").find((m) => m !== notShared && /one-to-one/.test(m.textContent)));
   check("a chat that is not there reads the same, so it never says whether one exists", !!none && none.textContent.trim() === notShared.textContent.trim());
+  await p.say("Compare with #hello1234");
+  const plain = await p.reply("Compare with #hello1234");
+  check("text that cannot be a chat id is not a mention", !!plain && !/one-to-one/.test(plain.textContent));
   check("offers to take a related ticket to its chat", !!await p.find(".obeya-choice", "Start a chat about #432"));
   await p.say("/define weekly: Summarise the week");
   await p.reply("/define weekly");
   await p.say("/commands");
   check("a defined command is listed", !!await p.find(".obeya-cmd-row", "/weekly"));
+  const name = await p.one('.obeya-cmd-form input[aria-label="Command name"]');
+  check("a command's name takes at most 32 characters, as the server does", !!name && name.maxLength === 32);
 });
 
 scenario("a shared command names who made it, never the chat it was made in", async (p, check) => {
   await p.drawn();
-  const chatless = (el) => !!el && el.textContent.includes("from @bobby") && !/chat #|j1i2j3123/.test(el.textContent);
+  const chatless = (el) => !!el && el.textContent.includes("from @bobby") && !/chat #|bq7k4m9x2/.test(el.textContent);
   p.type("/ch");
   check("the suggestion says who made it, and no chat", chatless(await p.find(".obeya-ac-row", "/check")));
   await p.say("/check");

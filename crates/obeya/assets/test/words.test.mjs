@@ -8,6 +8,7 @@ import { readFileSync } from "node:fs";
 import { CHANGE, CLOSE_AS, PRESS, STAGES } from "../obeya-text.js";
 import { CHAT_ID, STAGE_IDS, parse } from "../obeya-route.js";
 import { FIRST, rest } from "../obeya-fit.js";
+import { render } from "../obeya-markdown.js";
 
 const HERE = new URL("../", import.meta.url);
 /** @param {string} path under crates/obeya */
@@ -104,21 +105,43 @@ test("a ticket number in an address is decide::refs::ticket_number's", () => {
   for (const t of ["/t/0", "/t/0123", "/t/1234567890"]) assert.deepEqual(parse(t).chat, { cid: "" }, t);
 });
 
-// For the owner (docs/architecture.md, "Found on the way"): three copies have
-// drifted from the server. They are held here at today's values, not fixed,
-// so a fix on either side is a choice made in this file too.
-test("the drifted copies, at today's values", () => {
-  // A command's name: the server takes at most 32 characters; the page's
-  // checks (the Commands form, saveCommand, a command in a message)
-  // set no length.
-  assert.match(commands, /s\.len\(\) <= 32/);
-  assert.match(page("obeya-commands.render.js"), /pattern="\[a-z\]\[a-z0-9-\]\*"/);
-  assert.match(page("obeya-acts.render.js"), /!\/\^\[a-z\]\[a-z0-9-\]\*\$\/\.test\(x\.name\)/);
-  // A chat named in a message (obeya-markdown.js): any nine lowercase
-  // letters and digits with a letter, as decide::refs::chat_refs reads a
-  // mention, not the id form is_chat_id holds (no i, l, o, 0 or 1).
-  assert.match(page("obeya-markdown.js"), /#\(\(\?=\[0-9\]\*\[a-z\]\)\[a-z0-9\]\{9\}\)/);
-  // A closing's "Duplicate of" (obeya-acts.render.js): a number with a
-  // leading zero is read, which ticket_number refuses.
+test("a command's name is as long as decide::commands takes", () => {
+  const most = rustConst(commands, "NAME_CHARS");
+  assert.match(commands, /s\.len\(\) <= NAME_CHARS/, "is_command_name reads NAME_CHARS");
+  assert.equal(+one(page("obeya-commands.render.js"), /aria-label="Command name" pattern="\[a-z\]\[a-z0-9-\]\*" maxlength="(\d+)"/, "the Commands form's name")[1], most);
+  assert.equal(+one(page("obeya-acts.render.js"), /!\/\^\[a-z\]\[a-z0-9-\]\{0,(\d+)\}\$\/\.test\(x\.name\)/, "saveCommand's check")[1] + 1, most);
+});
+
+test("a command in a message chips as decide::commands::command_of reads it", () => {
+  // command_of reads a name of any length; the 32 is for saving one.
+  const of = one(commands, /pub fn command_of[\s\S]*?\n\}/, "command_of")[0];
+  assert.match(of, /!\(c\.is_ascii_lowercase\(\) \|\| c\.is_ascii_digit\(\) \|\| c == '-'\)/, "command_of's name characters");
+  assert.match(of, /name\.bytes\(\)\.next\(\)\.is_some_and\(\|c\| c\.is_ascii_lowercase\(\)\)/, "command_of asks for a first letter");
+  assert.doesNotMatch(of, /NAME_CHARS|name\.len\(\)|\.take\(/, "command_of has no length cap");
+  one(page("obeya-markdown.js"), /t\.match\(\/\^\\\/\(\[a-z\]\[a-z0-9-\]\*\)\(\?=\\s\|\$\)\/\)/, "a command in a message");
+  /** @param {string} name */
+  const cmd = (name) => render("/" + name + " now", { cmd: true }).includes("obeya-cmd-chip");
+  assert.ok(cmd("a".repeat(rustConst(commands, "NAME_CHARS") + 1)) && cmd("a-9") && !cmd("9a") && !cmd("A"));
+});
+
+test("a chat named in a message links as decide::refs::chat_refs mentions it", () => {
+  // The same samples as tests/it/decide/refs.rs reads: one form for a
+  // mention and a link, is_chat_id's.
+  assert.match(refs, /if is_chat_id\(&word\) && !out\.contains\(&word\)/, "chat_refs reads is_chat_id");
+  /** @type {{ text: string, chats: string[] }[]} */
+  const samples = JSON.parse(source("tests/chat-ref-samples.json"));
+  assert.ok(samples.length >= 5);
+  const any = { chat: () => ({ helper: "Mustikka", title: "A chat" }) };
+  for (const { text, chats } of samples) {
+    const linked = [...render(text, any).matchAll(/href="\/c\/([^"]*)"/g)].map((m) => m[1]);
+    assert.deepEqual([...new Set(linked)], chats, text);
+  }
+});
+
+// A closing's "Duplicate of" is a field read kindly ("0123" is #123), while
+// a ticket number in an address is read strictly (decide::refs::ticket_number
+// refuses a leading zero): two inputs, each with its own rule (the PM's
+// ruling, 2026-11-24). This pins the field's reading.
+test("a duplicate's number is read kindly from what is typed", () => {
   assert.match(page("obeya-acts.render.js"), /const dupOf = \(v\) => \{ const m = \/\^\\s\*#\?\(\\d\{1,9\}\)\\b\//);
 });

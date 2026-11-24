@@ -35,7 +35,30 @@ fn refs_in_a_message() {
     );
     assert_eq!(
         decide::refs::chat_refs("Compare with #j1i2j3123 and Kissankello#k7m2q9x4a and #432"),
-        vec!["j1i2j3123".to_owned(), "k7m2q9x4a".to_owned()]
+        vec!["k7m2q9x4a".to_owned()]
     );
     assert!(decide::refs::chat_refs("#123456789").is_empty());
+    assert!(decide::refs::chat_refs("#hello1234").is_empty());
+}
+
+/// The samples the page's link reads too (assets/test/words.test.mjs): a
+/// mention and a link take one form, `is_chat_id`'s.
+#[test]
+fn mentions_are_the_samples_the_page_links() {
+    let samples: Vec<serde_json::Value> =
+        serde_json::from_str(include_str!("../../chat-ref-samples.json")).unwrap();
+    assert!(samples.len() >= 5);
+    for s in samples {
+        let text = s["text"].as_str().unwrap();
+        let chats: Vec<String> = s["chats"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|c| c.as_str().unwrap().to_owned())
+            .collect();
+        assert_eq!(decide::refs::chat_refs(text), chats, "{text}");
+        for c in &chats {
+            assert!(decide::refs::is_chat_id(c), "{c}");
+        }
+    }
 }
