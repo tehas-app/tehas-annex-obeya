@@ -6,7 +6,7 @@ owner's (AGENTS.md, rule 7).
 
 ## What a release is
 
-A tag `vX.Y.Z`, or an alpha `vX.Y.Z-alpha.N`, runs `.github/workflows/release.yml`. An alpha is published as a pre-release, so it is never the latest release. Only the PM cuts the trio's alpha tags. It runs the gate
+A tag `vX.Y.Z`, or an alpha `vX.Y.Z-alpha.N`, runs `.github/workflows/release.yml`. An alpha is published as a pre-release, so it is never the latest release. Only the PM cuts the trio's alpha tags. An alpha may carry the vendored tehas files unsigned, from one exact commit on tehas's v2 branch, checked against that commit fetched again (`scripts/tehas.py check --branch --again`); a beta, a release candidate or a final needs a signed tehas release (the owner, 2026-11-24). It runs the gate
 (`check.yml`), checks that the tag is the version in `crates/obeya/Cargo.toml`,
 pulls the vendored tehas release again and compares, builds `tehas-obeya`
 static (musl) for x86_64 and aarch64, packs and signs each, and publishes
