@@ -391,6 +391,7 @@ dependencies = [
  "hyper-rustls",
  "hyper-util",
  "obeya-core",
+ "obeya-store",
  "ring",
  "rusqlite",
  "serde",
@@ -404,6 +405,16 @@ name = "obeya-core"
 version = "0.6.7"
 dependencies = [
  "ring",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "obeya-store"
+version = "0.6.7"
+dependencies = [
+ "obeya-core",
+ "rusqlite",
  "serde",
  "serde_json",
 ]

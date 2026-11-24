@@ -12,14 +12,14 @@ use serde_json::{Value, json};
 
 use crate::industry::On;
 use crate::model::{Failure, Message, Shown};
-use crate::store::{
-    Action, ChatKind, Choice, Choices, EditState, LineData, Press, Speaker, StoreFail,
-};
 use crate::tools::{self, Ctx, Left, Offer};
 use crate::web::App;
 use obeya_core::answers::Verbatim;
 use obeya_core::decide;
 use obeya_core::outcomes::Fail;
+use obeya_store::{
+    Action, ChatKind, Choice, Choices, EditState, LineData, Press, Speaker, StoreFail,
+};
 
 const SYSTEM_WIZARD: &str = include_str!("system-wizard.md");
 const SYSTEM_TICKET: &str = include_str!("system-ticket.md");
@@ -88,7 +88,7 @@ fn failed_data() -> LineData {
 
 /// Marks every turn a restart cut short as failed, with the line a failed
 /// turn leaves, so no chat stays busy. How many it marked.
-pub fn recover(stores: &dyn crate::store::Store, now: i64) -> Result<usize, String> {
+pub fn recover(stores: &dyn obeya_store::Store, now: i64) -> Result<usize, String> {
     let data = failed_data();
     let mut n = 0;
     for (_, login) in stores.people()? {
@@ -104,10 +104,10 @@ pub fn recover(stores: &dyn crate::store::Store, now: i64) -> Result<usize, Stri
 /// which the debug output keeps for each turn (D17).
 fn system(
     app: &App,
-    p: &crate::store::Person,
+    p: &obeya_store::Person,
     login: &str,
     factory: &str,
-    chat: &crate::store::Chat,
+    chat: &obeya_store::Chat,
     view: Option<&Verbatim>,
     shaping: &decide::skills::Shaping,
 ) -> Result<(String, Option<Value>), StoreFail> {
@@ -258,7 +258,7 @@ fn fit(value: &Value, room: usize) -> Option<Value> {
     None
 }
 
-fn message_of(line: &crate::store::Line) -> Option<Message> {
+fn message_of(line: &obeya_store::Line) -> Option<Message> {
     let data = &line.data;
     if data.failed {
         return None;

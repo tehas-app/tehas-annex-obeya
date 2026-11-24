@@ -15,10 +15,6 @@ use serde_json::{Value, json};
 use super::{App, Out, Who, error};
 use crate::industry::On;
 use crate::live::News;
-use crate::store::{
-    Act, Action, ChatKind, Choice, Choices, EditState, Internal, Line, LineData, Person, Pressed,
-    Queued, Speaker, Status,
-};
 use crate::tools::{self, NOT_SHARED};
 use crate::turn::{self, Mode};
 use obeya_core::answers::{self, Board, Hint, RefillHint, ReleasesAnswer, Ticket, Verbatim};
@@ -29,6 +25,10 @@ use obeya_core::decide::news;
 use obeya_core::decide::releases::Slot;
 use obeya_core::decide::state::Stage;
 use obeya_core::outcomes::{Down, Fail, Why};
+use obeya_store::{
+    Act, Action, ChatKind, Choice, Choices, EditState, Internal, Line, LineData, Person, Pressed,
+    Queued, Speaker, Status,
+};
 
 /// What the helper says when the person's own store cannot be read: never
 /// an empty chat, "not shared" or "no such command".
@@ -116,7 +116,7 @@ fn ask_kind(app: &App, login: &str, factory: &str, cid: &str) -> bool {
 }
 
 /// What a chat is about, for finding a better one.
-fn subject(app: &App, factory: &str, c: &crate::store::Chat) -> Option<String> {
+fn subject(app: &App, factory: &str, c: &obeya_store::Chat) -> Option<String> {
     match c.ticket.filter(|_| c.kind != ChatKind::Wizard) {
         Some(n) => {
             let t = app.ticket(factory, n);
@@ -342,7 +342,7 @@ async fn command(
                 let Ok(p) = app.stores.person(login) else {
                     return false;
                 };
-                let c = crate::store::Command {
+                let c = obeya_store::Command {
                     name: n.to_owned(),
                     text: text.to_owned(),
                     by: Some(login.to_owned()),
@@ -1164,7 +1164,7 @@ pub(super) const CLOSED: &str = "That choice is no longer open.";
 /// The choice `choice` in line `seq` is one the line offers and may be
 /// pressed, whether or not it is chosen yet: that is the claim's to say.
 pub(super) fn choosable(
-    p: &crate::store::Person,
+    p: &obeya_store::Person,
     cid: &str,
     seq: u64,
     choice: &str,
@@ -1194,7 +1194,7 @@ pub(super) async fn choose(
     who: &Who,
     factory: &str,
     cid: &str,
-    line: crate::store::Line,
+    line: obeya_store::Line,
     choice: &str,
 ) -> Result<Value, Response<Out>> {
     let login = who.login.as_str();
@@ -1617,7 +1617,7 @@ pub(super) fn preview_up(app: &Arc<App>, factory: &str, n: u64, link: &decide::t
                 continue;
             }
         };
-        let lines: Vec<crate::store::Status> = lines
+        let lines: Vec<obeya_store::Status> = lines
             .into_iter()
             .filter(|l| l.who == Speaker::Status)
             .filter_map(|l| l.data.status)

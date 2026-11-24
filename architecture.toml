@@ -348,10 +348,10 @@ rule = "R1"
 what = "a chat's kind words (wizard, ticket, epic) are compared and written only in the store, which owns the chat"
 pattern = '\bkind\s*(==|!=)\s*"(wizard|ticket|epic)"|make_chat\([^)]*"(wizard|ticket|epic)"|"(wizard|ticket|epic)"\.to_owned\(\)|\bis_epic \{ "epic" \}'
 files = ["crates/*/src/**/*.rs"]
-allowed = ["crates/obeya/src/store.rs"]
+allowed = ["crates/store/src/**"]
 comment = "//"
 max = 0
-why = "O7.1 (branch obeya-v2-o7-1) widened files from crates/obeya/src/**/*.rs to crates/*/src/**/*.rs, so code that O7 moves into its own crates stays counted; one crate today, so the count does not move."
+why = "O7.1 (branch obeya-v2-o7-1) widened files from crates/obeya/src/**/*.rs to crates/*/src/**/*.rs, so code that O7 moves into its own crates stays counted; one crate today, so the count does not move. O7.6 (branch obeya-v2-o7-6) moved store.rs to crates/store/src/lib.rs, the obeya-store crate, as the O7 re-plan of 2026-11-24 says; the allowed path follows it. Still 0."
 
 [[check]]
 id = "chat-kinds-pages"
@@ -381,10 +381,10 @@ rule = "R1"
 what = "the stores' tables are named in SQL, and rusqlite is used, only in the store"
 pattern = '\brusqlite\b|\b(FROM|INTO|UPDATE|TABLE|JOIN)\s+(people|watch|commands|chats|lines|memory|anchors|recent|uses|files|toured|records)\b'
 files = ["crates/*/src/**/*.rs"]
-allowed = ["crates/obeya/src/store.rs"]
+allowed = ["crates/store/src/**"]
 comment = "//"
 max = 0
-why = "The map at the fork (O1): memory.rs reads and writes the memory index and reads chats through Person::with, which hands out the connection. Step O7 puts memory and the store in crates of their own, and memory asks the store by method. O6.12 (branch obeya-v2-o6-12) has memory ask the store by method, 7 to 0: Person::remember, recall, remembered, forget and forget_all hold the memory index's SQL (memory.rs's use of rusqlite, its INSERT INTO memory with the check on chats, two SELECT FROM memory and two DELETE FROM memory went). O7.1 (branch obeya-v2-o7-1) widened files from crates/obeya/src/**/*.rs to crates/*/src/**/*.rs, so code that O7 moves into its own crates stays counted; one crate today, so the count does not move."
+why = "The map at the fork (O1): memory.rs reads and writes the memory index and reads chats through Person::with, which hands out the connection. Step O7 puts memory and the store in crates of their own, and memory asks the store by method. O6.12 (branch obeya-v2-o6-12) has memory ask the store by method, 7 to 0: Person::remember, recall, remembered, forget and forget_all hold the memory index's SQL (memory.rs's use of rusqlite, its INSERT INTO memory with the check on chats, two SELECT FROM memory and two DELETE FROM memory went). O7.1 (branch obeya-v2-o7-1) widened files from crates/obeya/src/**/*.rs to crates/*/src/**/*.rs, so code that O7 moves into its own crates stays counted; one crate today, so the count does not move. O7.6 (branch obeya-v2-o7-6) moved store.rs to crates/store/src/lib.rs, the obeya-store crate, as the O7 re-plan of 2026-11-24 says; the allowed path follows it, and the program has rusqlite only as a dev-dependency, for the contract test. Still 0."
 
 [[check]]
 id = "tests-store-sql"
@@ -522,12 +522,12 @@ why = "Added by O7.1 (branch obeya-v2-o7-1) at today's count, so nothing more ti
 [[check]]
 id = "store-inward"
 rule = "R8"
-what = "the store, which O7 puts in obeya-store over the core, names no module of Obeya but decide, and of lib.rs only hex, sha256 and now_ms"
+what = "obeya-store reaches only its crate root (a module it is later split into is named here); another crate of Obeya it reaches only by its Cargo.toml, which crate-store holds to obeya-core"
 standard = "rust-inward"
-only = ["store", "decide", "hex", "sha256", "now_ms"]
-files = ["crates/obeya/src/store.rs", "crates/obeya/src/store/**"]
+only = ["crate"]
+files = ["crates/store/src/**"]
 max = 0
-why = "Added by O7.1 (branch obeya-v2-o7-1) at today's count, 0: store.rs names decide (Stage, TryIt, the choice rules), crate::hex, crate::sha256 and crate::now_ms alone, which obeya-store may reach or is handed (O7.2g). Holds it there until O7.6 moves the store. The shared architecture.py tightening (PM work-a8's ruling, 2026-11-24) names the standard rust-inward in place of the pattern, with the same allowlist, the store itself added (store, decide, hex, sha256, now_ms). It still counts 0."
+why = "Added by O7.1 (branch obeya-v2-o7-1) at today's count, 0: store.rs names decide (Stage, TryIt, the choice rules), crate::hex, crate::sha256 and crate::now_ms alone, which obeya-store may reach or is handed (O7.2g). Holds it there until O7.6 moves the store. The shared architecture.py tightening (PM work-a8's ruling, 2026-11-24) names the standard rust-inward in place of the pattern, with the same allowlist, the store itself added (store, decide, hex, sha256, now_ms). It still counts 0. O7.6 (branch obeya-v2-o7-6) moved store.rs to crates/store/src/lib.rs, the obeya-store crate, as the O7 re-plan of 2026-11-24 says; the check now holds every file of that crate to its own root (its unit tests reach it by super::*), as core-inward holds obeya-core. The store names decide and digest as obeya_core::, which crate-store allows, and is handed its clock (O7.2g). Still 0."
 
 [[check]]
 id = "adapters-inward"
@@ -536,8 +536,8 @@ what = "the adapters (industry, gateway, memory) name no module of the program, 
 standard = "rust-inward"
 only = ["industry", "gateway", "memory", "answers", "asks", "outcomes", "origin", "plain", "decide", "model", "Fut"]
 files = ["crates/obeya/src/industry.rs", "crates/obeya/src/industry/**", "crates/obeya/src/gateway.rs", "crates/obeya/src/gateway/**", "crates/obeya/src/memory.rs", "crates/obeya/src/memory/**"]
-max = 3
-why = "O7.2d and O7.2f (branch obeya-v2-o7-2d), merged with the tightened checks: 6 to 4. http.rs reads crate::origin::authority, and `origin` is in `only`: the O7 design puts it in the port crate (O7.5) beside `Fut`, so an adapter may reach it; VipuneMemory::new takes the scrub from main.rs, so memory.rs no longer names crate::scrubbed. The 4 left: crate::Secret (gateway.rs:25, industry/http.rs:32), which O7.5 moves into the port, and crate::related and crate::store (memory.rs:19, 20), which O7.6 and O7.7 settle. With O7.2a merged: `outcomes` (Down, Fail, Refusal, Why) is in `only`, since O7.2a moved the outcomes beside the answers as port types. Added by O7.1 (branch obeya-v2-o7-1) at today's count. The 2: industry/http.rs:62 (crate::config::authority, O7.2d moves it to origin) and memory.rs:292 (crate::scrubbed, O7.2f hands it to VipuneMemory::new), to 0. A grouped import wrapped over several lines is counted by adapters-inward-lists. Fork-value correction (shared architecture.py tightening, PM work-a8's ruling, 2026-11-24): the old pattern did not see an adapter reaching the program by a name the denylist did not list. The check now names the standard rust-inward, an allowlist of what an adapter may reach: the industry port and the adapters' own modules (industry, gateway, memory), the answer types (answers, asks, plain), the core (decide), the model port (model) and lib.rs's Fut, the future every port returns. 2 to 6: gateway.rs:25 and industry/http.rs:32 (crate::Secret), memory.rs:19 (crate::related) and memory.rs:20 (crate::store), besides the two before, industry/http.rs:62 (crate::config::authority) and memory.rs:292 (crate::scrubbed). O7.2d and O7.2f take the two before; the four now seen wait for the O7 step that cuts the adapters' crates, which names what each is handed in their place, to 0. A fork-value correction, not a rise. O7.4 (branch obeya-v2-o7-4): memory.rs names obeya_core::related, another crate, so 4 to 3: crate::Secret twice and crate::store are left."
+max = 2
+why = "O7.2d and O7.2f (branch obeya-v2-o7-2d), merged with the tightened checks: 6 to 4. http.rs reads crate::origin::authority, and `origin` is in `only`: the O7 design puts it in the port crate (O7.5) beside `Fut`, so an adapter may reach it; VipuneMemory::new takes the scrub from main.rs, so memory.rs no longer names crate::scrubbed. The 4 left: crate::Secret (gateway.rs:25, industry/http.rs:32), which O7.5 moves into the port, and crate::related and crate::store (memory.rs:19, 20), which O7.6 and O7.7 settle. With O7.2a merged: `outcomes` (Down, Fail, Refusal, Why) is in `only`, since O7.2a moved the outcomes beside the answers as port types. Added by O7.1 (branch obeya-v2-o7-1) at today's count. The 2: industry/http.rs:62 (crate::config::authority, O7.2d moves it to origin) and memory.rs:292 (crate::scrubbed, O7.2f hands it to VipuneMemory::new), to 0. A grouped import wrapped over several lines is counted by adapters-inward-lists. Fork-value correction (shared architecture.py tightening, PM work-a8's ruling, 2026-11-24): the old pattern did not see an adapter reaching the program by a name the denylist did not list. The check now names the standard rust-inward, an allowlist of what an adapter may reach: the industry port and the adapters' own modules (industry, gateway, memory), the answer types (answers, asks, plain), the core (decide), the model port (model) and lib.rs's Fut, the future every port returns. 2 to 6: gateway.rs:25 and industry/http.rs:32 (crate::Secret), memory.rs:19 (crate::related) and memory.rs:20 (crate::store), besides the two before, industry/http.rs:62 (crate::config::authority) and memory.rs:292 (crate::scrubbed). O7.2d and O7.2f take the two before; the four now seen wait for the O7 step that cuts the adapters' crates, which names what each is handed in their place, to 0. A fork-value correction, not a rise. O7.4 (branch obeya-v2-o7-4): memory.rs names obeya_core::related, another crate, so 4 to 3: crate::Secret twice and crate::store are left. O7.6 (branch obeya-v2-o7-6): memory.rs names obeya_store, another crate, in place of crate::store, so 3 to 2: crate::Secret twice is left, which O7.5 takes. Whichever of O7.5 and O7.6 lands second re-measures, to 0."
 [[check]]
 id = "adapters-inward-lists"
 rule = "R8"
@@ -571,6 +571,16 @@ only = ["serde", "serde_json", "ring"]
 files = ["crates/core/Cargo.toml"]
 max = 0
 why = "Added by O7.4 (branch obeya-v2-o7-4) at 0, as the O7 re-plan of 2026-11-24 says: the core is the bottom of the crate graph, so it reaches no other crate of Obeya and holds no effect by its dependencies. ring is for digest::sha256; core-effects keeps ring::rand out of the code."
+
+[[check]]
+id = "crate-store"
+rule = "R8"
+what = "obeya-store depends on obeya-core, rusqlite, serde and serde_json alone: no port, no adapter, no runtime, no network"
+standard = "cargo-deps"
+only = ["obeya-core", "rusqlite", "serde", "serde_json"]
+files = ["crates/store/Cargo.toml"]
+max = 0
+why = "Added by O7.6 (branch obeya-v2-o7-6) at 0, as the O7 re-plan of 2026-11-24 says: the store sits over the core alone, beside the port, and the adapters and the program sit over it."
 
 [[check]]
 id = "facade"
@@ -686,10 +696,10 @@ rule = "R8"
 what = "only the store holds a person's database connection: no other source passes a closure to the store's with or read"
 pattern = '\.(with|read)\(\s*(move\s*)?\|'
 files = ["crates/*/src/**/*.rs"]
-allowed = ["crates/obeya/src/store.rs", "crates/obeya/src/store/**"]
+allowed = ["crates/store/src/**"]
 comment = "//"
 max = 0
-why = "Added by O7.1 (branch obeya-v2-o7-1) at today's count, 0: O6.12 and O6.13 moved memory's SQL behind the store's own methods, so the 5 the O7 design counted at 11179cc (memory.rs) had gone. Person::with and Person::read are private to store.rs, so the compiler keeps other sources off them today; this check is the backstop that holds every src outside the store off a connection closure if they ever become pub (tests/it reaches the database through its own Raw trait)."
+why = "Added by O7.1 (branch obeya-v2-o7-1) at today's count, 0: O6.12 and O6.13 moved memory's SQL behind the store's own methods, so the 5 the O7 design counted at 11179cc (memory.rs) had gone. Person::with and Person::read are private to store.rs, so the compiler keeps other sources off them today; this check is the backstop that holds every src outside the store off a connection closure if they ever become pub (tests/it reaches the database through its own Raw trait). O7.6 (branch obeya-v2-o7-6) moved store.rs to crates/store/src/lib.rs, the obeya-store crate, as the O7 re-plan of 2026-11-24 says; the allowed path follows it; Person::with and Person::read stay private to the crate. Still 0."
 
 [[check]]
 id = "config-keys"

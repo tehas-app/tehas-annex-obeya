@@ -18,8 +18,6 @@ use crate::industry::read::{self, NO_RELEASES};
 use crate::industry::{Industry, On};
 use crate::memory::Memory;
 use crate::model::{Answer, Args, Failure, Message, Model, ToolCall, ToolSpec};
-use crate::store::Store;
-use crate::store::{Action, ChatKind, Choice, Choices, Draft, Filed, LineData, Speaker};
 use crate::tools::Tool;
 use crate::turn;
 use crate::web::Fixture;
@@ -36,6 +34,8 @@ use obeya_core::decide;
 use obeya_core::decide::releases::Slot;
 use obeya_core::decide::state::Kind;
 use obeya_core::outcomes::{Down, Fail};
+use obeya_store::Store;
+use obeya_store::{Action, ChatKind, Choice, Choices, Draft, Filed, LineData, Speaker};
 
 pub const FACTORY: &str = "acme-web";
 pub const LOGIN: &str = "alice";
@@ -3861,7 +3861,7 @@ pub fn seed(
     ] {
         p.opened(FACTORY, n, h(hours))?;
     }
-    let standup = crate::store::Command {
+    let standup = obeya_store::Command {
         name: "standup".to_owned(),
         text: "Summarise what finished, what started and what is stuck since yesterday.".to_owned(),
         by: Some(LOGIN.to_owned()),

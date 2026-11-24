@@ -9,11 +9,11 @@ use obeya::config::Factory;
 use obeya::fixture::{self, FixtureIndustry, FixtureModel, World as Sample};
 use obeya::industry::{Industry, On};
 use obeya::memory::LocalMemory;
-use obeya::store::{SqliteStore, Store};
 use obeya::web::App;
 use obeya_core::answers::{self as a, Answered, View};
 use obeya_core::asks::{self as k, Press};
 use obeya_core::outcomes::{Down, Fail, Refusal, Why};
+use obeya_store::{SqliteStore, Store};
 use serde_json::{Value, json};
 
 use crate::common::{NOW, TestDir, site};

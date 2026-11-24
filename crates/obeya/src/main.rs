@@ -17,9 +17,9 @@ use obeya::gateway::Gateway;
 use obeya::industry::HttpIndustry;
 use obeya::memory::{LocalMemory, Memory, VipuneMemory};
 use obeya::model::Model;
-use obeya::store::{SqliteStore, Store};
 use obeya::web::App;
 use obeya::{GATEWAY_KEY_FILE, Secret};
+use obeya_store::{SqliteStore, Store};
 
 const USAGE: &str = "usage: tehas-obeya serve --config FILE --state DIR --secrets DIR
        tehas-obeya serve --fixture --state DIR [--listen ADDR]

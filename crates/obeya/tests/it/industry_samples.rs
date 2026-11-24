@@ -23,7 +23,6 @@ use hyper_util::rt::TokioIo;
 use obeya::fixture::{FixtureIndustry, World as FixtureWorld};
 use obeya::industry::{self, HttpIndustry, Industry, On, read};
 use obeya::memory::LocalMemory;
-use obeya::store::{SqliteStore, Store};
 use obeya::web::App;
 use obeya::{Secret, config};
 use obeya_core::answers::{self, Access, Board, Comment, Console, Hint, ReleasesAnswer};
@@ -36,6 +35,7 @@ use obeya_core::decide::closing::{self, Field};
 use obeya_core::decide::releases::Slot;
 use obeya_core::decide::{self, releases::Places, state::Stage};
 use obeya_core::outcomes::{Down, Fail, Refusal, Why};
+use obeya_store::{SqliteStore, Store};
 use serde_json::{Value, json};
 use tokio::net::TcpListener;
 
@@ -2242,7 +2242,7 @@ async fn each_named_method_sends_todays_bytes() {
         want.push(("POST", f("releases/move"), true, Some(today)));
     }
     // web/chat.rs, choose: the stored offer's pin and release, as they came.
-    let (pin, to) = (obeya::store::Pin::Epic(405), "next".to_owned());
+    let (pin, to) = (obeya_store::Pin::Epic(405), "next".to_owned());
     let ask = MoveAsk {
         pin: AsCame::of(&json!(pin)),
         to: Place::AsCame(AsCame::of(&json!(to))),
@@ -2313,7 +2313,7 @@ async fn each_named_method_sends_todays_bytes() {
     };
     let _ = i.press(ON, 431, &press).await;
     want.push(("POST", f("ticket/431/act"), true, Some(page.clone())));
-    let mut offer = obeya::store::Act::of("answer");
+    let mut offer = obeya_store::Act::of("answer");
     offer.choice = Some("Per account".to_owned());
     let press = Press::AsCame {
         kind: PressKind::Answer,

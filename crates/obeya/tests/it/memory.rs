@@ -8,7 +8,7 @@ use hyper::Method;
 use serde_json::json;
 
 use obeya::memory::{Doc, Fail, LocalMemory, Memory, VipuneMemory};
-use obeya::store::{Chat, SqliteStore, Store, StoreFail};
+use obeya_store::{Chat, SqliteStore, Store, StoreFail};
 
 use crate::common::{FakeStore, MemoryPlay, StorePlay, TestDir, World, calls, results};
 
@@ -45,7 +45,7 @@ fn chat(cid: &str) -> Chat {
         factory: "acme".to_owned(),
         helper: "Puolukka".to_owned(),
         title: None,
-        kind: obeya::store::ChatKind::Wizard,
+        kind: obeya_store::ChatKind::Wizard,
         ticket: None,
         draft: None,
         kept: false,

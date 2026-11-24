@@ -28,7 +28,6 @@ pub mod model;
 pub mod origin;
 mod secrets;
 pub mod session;
-pub mod store;
 pub mod tools;
 pub mod turn;
 pub mod web;

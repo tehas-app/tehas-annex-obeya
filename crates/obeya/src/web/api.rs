@@ -18,9 +18,6 @@ use super::{App, Out, Who, error, json_reply, ok, sign_in};
 use crate::config::Limits;
 use crate::industry::On;
 use crate::live::{ChannelBody, KEEP_OPEN, News};
-use crate::store::{
-    Chat, ChatKind, Claim, Command, File, Filed, LineData, Speaker, Stale, Summary,
-};
 use crate::turn::{self, Mode};
 use obeya_core::answers::{Answered, Board, Comment, ReleasesAnswer, SlotWord, Ticket};
 use obeya_core::asks::{
@@ -29,6 +26,7 @@ use obeya_core::asks::{
 use obeya_core::decide;
 use obeya_core::decide::releases::Slot;
 use obeya_core::outcomes::{Down, Fail, Refusal, Why};
+use obeya_store::{Chat, ChatKind, Claim, Command, File, Filed, LineData, Speaker, Stale, Summary};
 
 const KEEP_ALIVE: Duration = Duration::from_secs(15);
 const STREAM_LIFE: Duration = Duration::from_secs(600);
@@ -481,7 +479,7 @@ async fn state(app: &Arc<App>, who: &Who, f: &str, st: &crate::session::Standing
     }))
 }
 
-fn fresh_cid(p: &crate::store::Person) -> Result<String, String> {
+fn fresh_cid(p: &obeya_store::Person) -> Result<String, String> {
     for _ in 0..16 {
         let bytes = crate::random::<36>()?;
         let mut it = bytes.into_iter();
@@ -542,7 +540,7 @@ fn new_chat(app: &Arc<App>, who: &Who, f: &str) -> R {
 
 /// A chat with its lines; lines that cannot be read fail the answer, never
 /// an empty chat.
-fn chat_json(app: &App, p: &crate::store::Person, login: &str, c: &Chat) -> R {
+fn chat_json(app: &App, p: &obeya_store::Person, login: &str, c: &Chat) -> R {
     let Ok(lines) = p.lines(&c.cid) else {
         return store_failed();
     };
@@ -551,7 +549,7 @@ fn chat_json(app: &App, p: &crate::store::Person, login: &str, c: &Chat) -> R {
 
 /// The person's chat `cid` here: another person's is never found, and a
 /// store that cannot be read says so instead of the chat not being here.
-fn own(app: &App, who: &Who, f: &str, cid: &str) -> Result<(Arc<crate::store::Person>, Chat), R> {
+fn own(app: &App, who: &Who, f: &str, cid: &str) -> Result<(Arc<obeya_store::Person>, Chat), R> {
     if !decide::refs::is_chat_id(cid) {
         return Err(not_here());
     }
@@ -851,7 +849,7 @@ async fn press_line(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Value)
 }
 
 /// The draft line of a chat: the last one with a draft card.
-fn draft_line(p: &crate::store::Person, cid: &str) -> Option<crate::store::Line> {
+fn draft_line(p: &obeya_store::Person, cid: &str) -> Option<obeya_store::Line> {
     p.lines(cid)
         .ok()?
         .into_iter()
@@ -904,7 +902,7 @@ fn draft(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Value) -> R {
 
 /// What is asked of industry to file draft `d`: the sub-tickets left on,
 /// when it is split, and none otherwise. `draft` is its id at industry.
-fn file_ask(d: &crate::store::Draft, draft: String) -> FileAsk {
+fn file_ask(d: &obeya_store::Draft, draft: String) -> FileAsk {
     let subs = if d.split {
         d.subs
             .iter()
@@ -964,7 +962,7 @@ async fn file(
     }
     let ask = file_ask(
         &d,
-        format!("o{}{}", &crate::store::key_of(&who.login)[..8], cid),
+        format!("o{}{}", &obeya_store::key_of(&who.login)[..8], cid),
     );
     let task = {
         let app = Arc::clone(app);
@@ -1165,7 +1163,7 @@ fn upload(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Value) -> R {
 }
 
 /// The chat as one comment, as the person posts it to the ticket.
-fn as_comment(login: &str, c: &Chat, lines: &[crate::store::Line]) -> String {
+fn as_comment(login: &str, c: &Chat, lines: &[obeya_store::Line]) -> String {
     let said: Vec<(String, String)> = lines
         .iter()
         .filter_map(|l| {
@@ -1287,7 +1285,7 @@ async fn comment(app: &Arc<App>, who: &Who, f: &str, n: u64, body: &Value) -> R 
 }
 
 /// A chat of the viewer's with its lines and records.
-type Kept = (Chat, Vec<crate::store::Line>, Vec<crate::store::Record>);
+type Kept = (Chat, Vec<obeya_store::Line>, Vec<obeya_store::Record>);
 
 /// Ticket `n`'s debug output (D17): industry's flow of it merged with
 /// Obeya's record of the viewer's own chats about it, in its forms, and

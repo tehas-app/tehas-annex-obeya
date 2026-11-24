@@ -29,7 +29,6 @@ use crate::live::{Hub, News};
 use crate::memory::{Hit, Memory};
 use crate::model::Model;
 use crate::session::{Sessions, Standing};
-use crate::store::{Chat, Draft, Line, LineData, Speaker, Store, Summary};
 use crate::{Fut, Secret, assets};
 use obeya_core::answers::{
     self, Access, Answered, Applied, Board, Changed, Closed, Comment, Console, Filed, Flow, Hint,
@@ -42,6 +41,7 @@ use obeya_core::asks::{
 use obeya_core::bridge;
 use obeya_core::decide::{self, tickets::Ticket};
 use obeya_core::outcomes::{Down, Fail, Why};
+use obeya_store::{Chat, Draft, Line, LineData, Speaker, Store, Summary};
 
 pub type Out = BoxBody<Bytes, Infallible>;
 

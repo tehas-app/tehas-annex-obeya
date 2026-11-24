@@ -16,8 +16,8 @@ use std::time::Duration;
 
 use serde_json::Value;
 
-use crate::store::{Remembered, Store};
 use obeya_core::related;
+use obeya_store::{Remembered, Store};
 
 pub trait Memory: Send + Sync {
     fn add(&self, login: &str, doc: &Doc) -> Result<(), Fail>;

@@ -14,7 +14,6 @@ use obeya::config::{self, Config, Factory, Limits, MemoryKind, WorkshopReach};
 use obeya::industry::{Industry, On, read};
 use obeya::memory::{self, Doc, Hit, LocalMemory, Memory};
 use obeya::model::{Answer, Args, Failure, Message, Model, ToolCall, ToolSpec};
-use obeya::store::{Cleared, Command, Person, SqliteStore, Store, StoreFail};
 use obeya::web::App;
 use obeya_core::answers::{
     Access, Answered, Applied, AskWaits, Board, Changed, Closed, Comment, Console, Filed, Flow,
@@ -26,6 +25,7 @@ use obeya_core::asks::{
     ReleaseKind, ReportAsk,
 };
 use obeya_core::outcomes::{Down, Fail};
+use obeya_store::{Cleared, Command, Person, SqliteStore, Store, StoreFail};
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
 
