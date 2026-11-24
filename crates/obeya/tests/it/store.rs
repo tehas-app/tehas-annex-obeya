@@ -81,6 +81,40 @@ pub(crate) fn garble_commands(stores: &dyn Store, login: &str, factory: &str) {
         .unwrap();
 }
 
+/// A failure play: one of `login`'s recently opened tickets in `factory`
+/// has a row that cannot be read.
+pub(crate) fn garble_recent(stores: &dyn Store, login: &str, factory: &str) {
+    raw(&stores.person(login).unwrap())
+        .execute(
+            "INSERT INTO recent (factory, issue, at) VALUES (?1, 431, 'soon')",
+            [factory],
+        )
+        .unwrap();
+}
+
+/// A failure play: file `id` of chat `cid` in `login`'s file has a row
+/// that cannot be read.
+pub(crate) fn garble_file(stores: &dyn Store, login: &str, cid: &str, id: &str) {
+    raw(&stores.person(login).unwrap())
+        .execute(
+            "INSERT INTO files (id, cid, name, kind, size, at) VALUES (?1, ?2, 'a.txt', 'text/plain', 'big', 1)",
+            [id, cid],
+        )
+        .unwrap();
+}
+
+/// A failure play: chat `cid` in `login`'s file is pinned under an id that
+/// cannot be read, so the person's pins cannot be read.
+pub(crate) fn garble_pin(stores: &dyn Store, login: &str, cid: &str) {
+    let db = raw(&stores.person(login).unwrap());
+    db.execute_batch("PRAGMA foreign_keys = OFF").unwrap();
+    db.execute(
+        "UPDATE chats SET cid = X'00', pinned_at = 1 WHERE cid = ?1",
+        [cid],
+    )
+    .unwrap();
+}
+
 /// A failure play: `login`'s file has lost its count of uses.
 pub(crate) fn lose_uses(stores: &dyn Store, login: &str) {
     raw(&stores.person(login).unwrap())

@@ -173,20 +173,19 @@ fn clear(app: &Arc<App>, who: &Who, body: &Value) -> R {
     if body["confirm"] != json!("clear") {
         return bad("Clearing needs its confirmation.");
     }
-    let gone: Vec<(String, String)> = app
-        .config
-        .factories
-        .keys()
-        .flat_map(|f| {
-            app.stores
-                .person(&who.login)
-                .ok()
-                .and_then(|p| p.chats(f).ok())
-                .unwrap_or_default()
-                .into_iter()
-                .map(|c| (c.factory, c.cid))
-        })
-        .collect();
+    // The chats the pages are told are gone; chats that cannot be read
+    // stop the clearing before anything is removed.
+    let mut gone: Vec<(String, String)> = Vec::new();
+    for f in app.config.factories.keys() {
+        let chats = app
+            .stores
+            .person(&who.login)
+            .and_then(|p| p.chats(f).map_err(String::from));
+        match chats {
+            Ok(chats) => gone.extend(chats.into_iter().map(|c| (c.factory, c.cid))),
+            Err(_) => return store_failed(),
+        }
+    }
     let Ok(out) = app.stores.clear(&who.login) else {
         return store_failed();
     };
@@ -416,7 +415,10 @@ fn on<'a>(who: &'a Who, f: &'a str) -> On<'a> {
     }
 }
 
-fn commands(app: &App, login: &str, f: &str) -> Vec<Value> {
+/// The commands the person may call in `f`: none when their own cannot be
+/// read, never only the built-in ones. Shared ones that cannot be read are
+/// left out, and the server logs it.
+fn commands(app: &App, login: &str, f: &str) -> Option<Vec<Value>> {
     let mut out: Vec<Value> = decide::commands::BUILTIN
         .iter()
         .map(|(n, t)| {
@@ -431,9 +433,12 @@ fn commands(app: &App, login: &str, f: &str) -> Vec<Value> {
             .json()
         })
         .collect();
-    if let Ok(p) = app.stores.person(login) {
-        out.extend(p.commands(f).unwrap_or_default().iter().map(Command::json));
-    }
+    let own = app
+        .stores
+        .person(login)
+        .and_then(|p| p.commands(f).map_err(String::from))
+        .ok()?;
+    out.extend(own.iter().map(Command::json));
     match app.stores.shared_commands(f) {
         Ok(shared) => out.extend(
             shared
@@ -443,7 +448,7 @@ fn commands(app: &App, login: &str, f: &str) -> Vec<Value> {
         ),
         Err(e) => eprintln!("tehas-obeya: commands: {e}"),
     }
-    out
+    Some(out)
 }
 
 async fn state(app: &Arc<App>, who: &Who, f: &str, st: &crate::session::Standing) -> R {
@@ -453,30 +458,40 @@ async fn state(app: &Arc<App>, who: &Who, f: &str, st: &crate::session::Standing
     let Ok(p) = app.stores.person(&who.login) else {
         return store_failed();
     };
-    let chats: Vec<Summary> = p
-        .chats(f)
-        .unwrap_or_default()
+    // What cannot be read fails the state, never an empty list.
+    let Ok(chats) = p.chats(f) else {
+        return store_failed();
+    };
+    let Some(chats) = chats
         .iter()
         .take(decide::limits::CHATS_LISTED)
         .map(|c| app.summary(&who.login, c))
-        .collect();
-    let (tasks, milestones) = p.anchors(f).unwrap_or_default();
-    let recent: Vec<Value> = p
-        .recent(f)
-        .unwrap_or_default()
+        .collect::<Option<Vec<Summary>>>()
+    else {
+        return store_failed();
+    };
+    let (Ok((tasks, milestones)), Ok(recent), Ok(pins)) = (p.anchors(f), p.recent(f), p.pins(f))
+    else {
+        return store_failed();
+    };
+    let recent: Vec<Value> = recent
         .into_iter()
         .map(|(n, at)| json!({"n": n, "at": at}))
         .collect();
+    let (Some(needs), Some(commands)) = (app.needs(&who.login, f), commands(app, &who.login, f))
+    else {
+        return store_failed();
+    };
     ok(&json!({
         "login": who.login, "factory": f, "attachments": app.config.obeya.attachments, "canFile": st.can_file,
         "experimental": app.experimental(),
         "readable": readable,
-        "chats": chats, "pins": p.pins(f).unwrap_or_default(),
+        "chats": chats, "pins": pins,
         "anchors": {"tasks": tasks, "milestones": milestones}, "recent": recent,
         // A mark that cannot be read offers no tour: it is never pressed on
         // a person twice.
         "toured": p.toured().unwrap_or(true),
-        "needs": app.needs(&who.login, f), "commands": commands(app, &who.login, f),
+        "needs": needs, "commands": commands,
     }))
 }
 
@@ -519,12 +534,25 @@ fn new_chat(app: &Arc<App>, who: &Who, f: &str) -> R {
     let Ok(p) = app.stores.person(&who.login) else {
         return store_failed();
     };
-    // The blank chat already there is the new one.
-    let blank = p.chats(f).unwrap_or_default().into_iter().find(|c| {
-        c.kind == ChatKind::Wizard
-            && c.title.is_none()
-            && p.lines(&c.cid).is_ok_and(|l| l.is_empty())
-    });
+    // The blank chat already there is the new one; chats that cannot be
+    // read make none beside them.
+    let Ok(chats) = p.chats(f) else {
+        return store_failed();
+    };
+    let mut blank = None;
+    for c in chats {
+        if c.kind != ChatKind::Wizard || c.title.is_some() {
+            continue;
+        }
+        match p.lines(&c.cid) {
+            Ok(l) if l.is_empty() => {
+                blank = Some(c);
+                break;
+            }
+            Ok(_) => {}
+            Err(_) => return store_failed(),
+        }
+    }
     let c = match blank {
         Some(c) => c,
         None => match make_chat(app, &who.login, f, ChatKind::Wizard, None, None) {
@@ -533,19 +561,19 @@ fn new_chat(app: &Arc<App>, who: &Who, f: &str) -> R {
         },
     };
     app.send_chat(&who.login, f, &c.cid);
-    json_reply(
-        StatusCode::CREATED,
-        &json!({"chat": app.summary(&who.login, &c)}),
-    )
+    let Some(chat) = app.summary(&who.login, &c) else {
+        return store_failed();
+    };
+    json_reply(StatusCode::CREATED, &json!({"chat": chat}))
 }
 
 /// A chat with its lines; lines that cannot be read fail the answer, never
 /// an empty chat.
 fn chat_json(app: &App, p: &crate::store::Person, login: &str, c: &Chat) -> R {
-    let Ok(lines) = p.lines(&c.cid) else {
+    let (Ok(lines), Some(chat)) = (p.lines(&c.cid), app.summary(login, c)) else {
         return store_failed();
     };
-    ok(&json!({"chat": app.summary(login, c), "lines": lines, "busy": app.busy(login, &c.cid)}))
+    ok(&json!({"chat": chat, "lines": lines, "busy": app.busy(login, &c.cid)}))
 }
 
 /// The person's chat `cid` here: another person's is never found, and a
@@ -700,7 +728,9 @@ async fn say(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Value) -> R {
         Ok(Err(Stale::Gone)) => return not_here(),
         Err(_) => return store_failed(),
     }
-    let files = p.files(cid, &ids).unwrap_or_default();
+    let Ok(files) = p.files(cid, &ids) else {
+        return store_failed();
+    };
     if files.len() != ids.len() {
         return not_here();
     }
@@ -827,8 +857,10 @@ async fn press_line(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Value)
     let Some(seq) = body["seq"].as_u64() else {
         return bad("A press names its line.");
     };
-    let Ok(Some(line)) = p.line(cid, seq) else {
-        return not_here();
+    let line = match p.line(cid, seq) {
+        Ok(Some(l)) => l,
+        Ok(None) => return not_here(),
+        Err(_) => return store_failed(),
     };
     let Some(press) = line.data.press else {
         return error(StatusCode::CONFLICT, "There is no press in that line.");
@@ -849,13 +881,17 @@ async fn press_line(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Value)
     }
 }
 
-/// The draft line of a chat: the last one with a draft card.
+/// The draft line of a chat: the last one with a draft card. Lines that
+/// cannot be read give none, and the server logs it: the draft itself is
+/// kept, and its card shows it when the chat is read again.
 fn draft_line(p: &crate::store::Person, cid: &str) -> Option<crate::store::Line> {
-    p.lines(cid)
-        .ok()?
-        .into_iter()
-        .rev()
-        .find(|l| l.data.draft.is_some())
+    match p.lines(cid) {
+        Ok(lines) => lines.into_iter().rev().find(|l| l.data.draft.is_some()),
+        Err(e) => {
+            eprintln!("tehas-obeya: chat {cid}: {e}");
+            None
+        }
+    }
 }
 
 fn draft(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Value) -> R {
@@ -1077,7 +1113,10 @@ fn pin(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Value) -> R {
         Err(r) => return r,
     };
     let on = body["on"].as_bool().unwrap_or(false);
-    let pins = p.pins(f).unwrap_or_default();
+    // Pins that cannot be read are never none: a sixth never goes through.
+    let Ok(pins) = p.pins(f) else {
+        return store_failed();
+    };
     if on && c.pinned_at.is_none() {
         if pins.len() >= decide::limits::PINS_MAX {
             return error(StatusCode::CONFLICT, super::PINS_FULL);
@@ -1087,7 +1126,10 @@ fn pin(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Value) -> R {
         let _ = p.set_pinned(cid, None);
     }
     app.send_chat(&who.login, f, cid);
-    ok(&json!({"pins": p.pins(f).unwrap_or_default()}))
+    match p.pins(f) {
+        Ok(pins) => ok(&json!({"pins": pins})),
+        Err(_) => store_failed(),
+    }
 }
 
 fn read(app: &Arc<App>, who: &Who, f: &str, cid: &str) -> R {
@@ -1196,7 +1238,10 @@ async fn remove(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Value) -> 
                 "Only a chat about a ticket can be added to its logbook.",
             );
         };
-        let lines = p.lines(cid).unwrap_or_default();
+        // Lines that cannot be read post no logbook entry, never an empty one.
+        let Ok(lines) = p.lines(cid) else {
+            return store_failed();
+        };
         let text = as_comment(&who.login, &c, &lines);
         // Where the millwright asks, the logbook entry is its answer only
         // when the person has said so (A15).
@@ -1256,11 +1301,14 @@ async fn comment(app: &Arc<App>, who: &Who, f: &str, n: u64, body: &Value) -> R 
     };
     match app.industry.comment(on, n, &ask).await {
         Ok(Comment::Posted(c)) => {
-            if let Ok(Some(chat)) = app
+            let about = app
                 .stores
                 .person(&who.login)
-                .and_then(|p| p.chat_about(f, n).map_err(String::from))
-            {
+                .and_then(|p| p.chat_about(f, n).map_err(String::from));
+            if let Err(e) = &about {
+                eprintln!("tehas-obeya: a chat about #{n}: {e}");
+            }
+            if let Ok(Some(chat)) = about {
                 let _ = app.append(
                     &who.login,
                     f,
@@ -1516,11 +1564,10 @@ fn add_command(app: &Arc<App>, who: &Who, f: &str, body: &Value) -> R {
     let Ok(p) = app.stores.person(&who.login) else {
         return store_failed();
     };
-    if p.commands(f)
-        .unwrap_or_default()
-        .iter()
-        .any(|c| c.name == name)
-    {
+    let Ok(own) = p.commands(f) else {
+        return store_failed();
+    };
+    if own.iter().any(|c| c.name == name) {
         return error(
             StatusCode::CONFLICT,
             "You have a command of that name already.",
@@ -1552,12 +1599,10 @@ fn share_command(app: &Arc<App>, who: &Who, f: &str, name: &str, body: &Value) -
     let Ok(p) = app.stores.person(&who.login) else {
         return store_failed();
     };
-    let Some(mut c) = p
-        .commands(f)
-        .unwrap_or_default()
-        .into_iter()
-        .find(|c| c.name == name)
-    else {
+    let Ok(own) = p.commands(f) else {
+        return store_failed();
+    };
+    let Some(mut c) = own.into_iter().find(|c| c.name == name) else {
         return error(
             StatusCode::NOT_FOUND,
             "There is no command of yours by that name.",
@@ -1664,7 +1709,12 @@ fn live(app: &Arc<App>, who: &Who, f: &str) -> R {
                             if tx.send(v.frame()).await.is_err() {
                                 break;
                             }
-                            News::NeedsChanged { needs }.frame()
+                            // Needs that cannot be read are not sent: the
+                            // page keeps the last it heard.
+                            match needs {
+                                Some(needs) => News::NeedsChanged { needs }.frame(),
+                                None => continue,
+                            }
                         } else {
                             v.frame()
                         }
