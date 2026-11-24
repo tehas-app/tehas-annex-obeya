@@ -660,11 +660,23 @@ fn sources(dir: &std::path::Path, out: &mut Vec<(String, String)>) {
 
 #[test]
 fn logs_carry_no_message_text_login_or_session() {
+    // Every crate of the workspace, so code that moves out of this one
+    // stays scanned.
+    let crates = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .unwrap();
     let mut files = Vec::new();
-    sources(
-        &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src"),
-        &mut files,
-    );
+    let mut read = 0;
+    for e in std::fs::read_dir(crates).unwrap() {
+        let src = e.unwrap().path().join("src");
+        if src.is_dir() {
+            let before = files.len();
+            sources(&src, &mut files);
+            assert!(files.len() > before, "{}: no source read", src.display());
+            read += 1;
+        }
+    }
+    assert!(read > 0, "the scan read a crate");
     // Names that hold what a person wrote, who they are, or a secret.
     let forbidden = [
         "login", "who", "text", "line", "lines", "body", "messages", "session", "sessions",
