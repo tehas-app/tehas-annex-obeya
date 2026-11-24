@@ -1067,6 +1067,58 @@ async fn a_person_store_that_cannot_be_opened_is_never_an_empty_chat() {
 }
 
 #[tokio::test]
+async fn a_chat_that_cannot_be_read_is_never_a_chat_not_here() {
+    let (w, c) = signed_in().await;
+    let (cid, _) = new_chat(&w, &c).await;
+    w.app.settled().await;
+    crate::store::garble_chat(w.app.stores.as_ref(), "alice", &cid);
+    let r = w
+        .call(Method::GET, &format!("{F}/chats/{cid}"), None, Some(&c))
+        .await;
+    assert_eq!(r.status, 500, "{}", r.body);
+}
+
+#[tokio::test]
+async fn lines_that_cannot_be_read_are_never_an_empty_chat() {
+    let (w, c) = signed_in().await;
+    let (cid, v) = new_chat(&w, &c).await;
+    w.model.says("It is on track.");
+    w.call(
+        Method::POST,
+        &format!("{F}/chats/{cid}/say"),
+        Some(json!({"text": "Is dark mode on track", "version": v})),
+        Some(&c),
+    )
+    .await;
+    w.app.settled().await;
+    crate::store::garble_lines(w.app.stores.as_ref(), "alice", &cid);
+    let r = w
+        .call(Method::GET, &format!("{F}/chats/{cid}"), None, Some(&c))
+        .await;
+    assert_eq!(r.status, 500, "{}", r.body);
+}
+
+#[tokio::test]
+async fn a_ticket_chat_that_cannot_be_read_is_not_made_again() {
+    let (w, c) = signed_in().await;
+    let r = w
+        .call(Method::GET, &format!("{F}/t/431"), None, Some(&c))
+        .await;
+    assert_eq!(r.status, 200, "{}", r.text);
+    let cid = r.body["chat"]["cid"].as_str().unwrap().to_owned();
+    w.app.settled().await;
+    let stores = w.app.stores.as_ref();
+    let kept = crate::store::chats_kept(stores, "alice");
+    crate::store::garble_chat(stores, "alice", &cid);
+    let r = w
+        .call(Method::GET, &format!("{F}/t/431"), None, Some(&c))
+        .await;
+    assert_eq!(r.status, 500, "{}", r.body);
+    w.app.settled().await;
+    assert_eq!(crate::store::chats_kept(stores, "alice"), kept);
+}
+
+#[tokio::test]
 async fn commands_are_made_shared_and_removed() {
     let (w, c) = signed_in().await;
     let r = w

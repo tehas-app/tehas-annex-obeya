@@ -54,6 +54,29 @@ pub(crate) fn break_lines(stores: &dyn Store, login: &str) {
         .unwrap();
 }
 
+/// A failure play: chat `cid` in `login`'s file has a row that cannot be
+/// read, while new chats can still be kept beside it.
+pub(crate) fn garble_chat(stores: &dyn Store, login: &str, cid: &str) {
+    raw(&stores.person(login).unwrap())
+        .execute("UPDATE chats SET at = 'soon' WHERE cid = ?1", [cid])
+        .unwrap();
+}
+
+/// A failure play: the lines of chat `cid` in `login`'s file cannot be
+/// read.
+pub(crate) fn garble_lines(stores: &dyn Store, login: &str, cid: &str) {
+    raw(&stores.person(login).unwrap())
+        .execute("UPDATE lines SET at = 'soon' WHERE cid = ?1", [cid])
+        .unwrap();
+}
+
+/// How many chats `login`'s file keeps, whether they read or not.
+pub(crate) fn chats_kept(stores: &dyn Store, login: &str) -> i64 {
+    raw(&stores.person(login).unwrap())
+        .query_row("SELECT count(*) FROM chats", [], |r| r.get(0))
+        .unwrap()
+}
+
 /// A failure play: `login`'s file takes everything but a use.
 pub(crate) fn refuse_uses(stores: &dyn Store, login: &str) {
     raw(&stores.person(login).unwrap())
