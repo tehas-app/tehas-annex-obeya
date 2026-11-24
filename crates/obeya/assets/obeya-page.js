@@ -12,7 +12,7 @@ import { again, each, follow, land, live, peek, person, releases, tickets, view,
 import { ask, onSignIn, shell } from "./obeya-routes.js";
 import { CHAT_ID, at, baseOf, href, order } from "./obeya-route.js";
 import { chatTitle, isWizard, repoName } from "./obeya-text.js";
-import { usePage } from "./obeya-page.state.js";
+import { KEPT, usePage } from "./obeya-page.state.js";
 import { LIVE, islandEvent } from "./obeya-events.js";
 import "./obeya-topbar.js";
 import "./obeya-side.js";
@@ -20,7 +20,7 @@ import "./obeya-chat.js";
 
 /** @typedef {import("./obeya-store.js").Person} State */
 /** @typedef {import("./obeya-route.js").Route} Route */
-/** @typedef {"push" | "replace"} Mode */
+/** @typedef {"push" | "replace"} Mode @import { Hits } from "./obeya-types" */
 
 /** The islands loaded on first use, by the part of the state that shows them. */
 const LATER = {
@@ -44,9 +44,8 @@ const cols = () => import("./obeya-columns.js");
 function start({ window: w, document: d }) {
   const sh = shell(d), body = d.body, f = sh.factory, base = baseOf(f), landing = sh.landing;
   use(d, sh.css);
-  // The page store holds the person's state. The controller lands each
-  // write at once, so what it reads next is what it wrote; inside a
-  // press's action the writes are held until the action ends.
+  // The page store holds the person's state. Each write lands at once, so
+  // the next read is what was written; a press's action holds them to its end.
   const page = usePage();
   /** @returns {State} */
   const S = () => page.state;
@@ -58,10 +57,8 @@ function start({ window: w, document: d }) {
   /** @type {(() => void) | null} */
   let stopCols = null;
   set({ factory: f, base, version: sh.version, attachments: sh.attachments });
-  // Whether the person put the logbook away is this browser's, kept by
-  // obeya-columns.js; read before the first view draws, so it does not show
-  // for a moment.
-  try { set({ logHidden: w.localStorage.getItem("obeya-log-hidden") === "1" }); } catch (_) { /* shown */ }
+  // Read before the first view draws, so the logbook put away never shows.
+  try { set({ logHidden: w.localStorage.getItem(KEPT.logHidden) === "1" }); } catch (_) { /* shown */ }
   onSignIn(() => signedOut(""));
   /** A ticket as /tickets last said it. @param {number | null | undefined} n */
   const ticketNow = (n) => ((peek(tickets()) || {}).tickets || []).find((t) => t.n === n) || null;
@@ -234,7 +231,7 @@ function start({ window: w, document: d }) {
   async function searchFor(q) {
     const a = await ask.search(q);
     if (!a.ok) return { tickets: [], messages: [] };
-    const b = /** @type {{ tickets?: unknown[], messages?: unknown[] }} */ (a.body);
+    const b = /** @type {Partial<Hits>} */ (a.body);
     return { tickets: b.tickets || [], messages: b.messages || [] };
   }
   /** @param {string} q @param {boolean} [now] */
@@ -391,7 +388,7 @@ function start({ window: w, document: d }) {
   const hear = () => acts().then((m) => { if (!heard && alive) { heard = true; listen(m.events(P)); } });
 
   /** @type {import("./obeya-types").Page} */
-  const P = { w, d, body, f, S, set, setCur, page, ask, landing, toast, write, modal, ticketNow, releasesNow: () => peek(releases()), planning: null, peers: null, here: new Map(), there: new Map(), endLive: () => endLive(), boot: () => boot(),
+  const P = { w, d, body, f, S, set, kept: KEPT, setCur, page, ask, landing, toast, write, modal, ticketNow, releasesNow: () => peek(releases()), planning: null, peers: null, here: new Map(), there: new Map(), endLive: () => endLive(), boot: () => boot(),
     signedOut, loadState, loadTickets, loadReleases, loadView, upsertChat, openChat, openTicket, openSheet, openList, closeList, newChat, closeSheet, reloadChat,
     gone, query, clearSearch };
 

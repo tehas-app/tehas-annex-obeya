@@ -4,7 +4,7 @@
 
 import type { approveOf, model, pressOf } from "./obeya-board.model.js";
 import type { presses, progress } from "./obeya-chat.model.js";
-import type { usePage } from "./obeya-page.state.js";
+import type { KEPT, usePage } from "./obeya-page.state.js";
 import type { ask } from "./obeya-routes.js";
 import type { windows } from "./obeya-events.js";
 import type { Feed } from "./kit/feed.js";
@@ -96,13 +96,6 @@ export type Line = {
   draft?: Draft | null; shaped?: string[]; status?: Status | null; queued?: string | null; after?: number; failed?: boolean;
 };
 
-// The chat's reading of a ticket's view: what its progress takes. The rest
-// of the view is read where it is drawn.
-export type ChatView = {
-  issue?: number; stage?: string; frozen?: boolean; progress?: unknown;
-  millwright?: { ask?: { question: string; options?: string[]; answers?: boolean } | null };
-};
-
 // The chat's model (obeya-chat.model.js), as its island draws it.
 export type Hello = { greet: string; login: string; says: string; release: string };
 export type Topic = {
@@ -144,7 +137,7 @@ export type Item = { k: string; day: string; v?: undefined } | { k: string; v: L
 export type Ticket = {
   n: number; title: string; url: string; author: string; stage: string; kind: string; says: string; urgent: boolean;
   frozen: boolean; pinned: boolean; epic: number | null; isEpic: boolean; parts: number[];
-  release: string | null; hold: any; asked: boolean; tryIt?: { url: string; host: string } | null; labels?: string[];
+  release: string | null; hold: unknown; asked: boolean; tryIt?: { url: string; host: string } | null; labels?: string[];
 };
 export type Offered = { kind: string } & Record<string, unknown>;
 
@@ -166,7 +159,7 @@ type Mode = "push" | "replace";
 export type Page = {
   w: Window & typeof globalThis; d: Document; body: HTMLElement; f: string; landing: string;
   S: () => Person; set: (p: Partial<Person>) => void; setCur: (p: Partial<Open>) => void;
-  page: ReturnType<typeof usePage>; ask: typeof ask;
+  page: ReturnType<typeof usePage>; ask: typeof ask; kept: typeof KEPT;
   toast: (text: string, act?: { label: string; fn: () => void }) => void; write: (mode: Mode) => void;
   modal: (dlg: HTMLDialogElement) => void;
   ticketNow: (n: number | null | undefined) => Ticket | null;
@@ -195,13 +188,13 @@ export type State = {
   login: string; factory: string; base: string; version: string; attachments: boolean; canFile: boolean; experimental?: boolean;
   phase: string; error: string; skew: number;
   chats: Chat[]; pins: string[]; anchors: { tasks: boolean; milestones: boolean }; toured: boolean;
-  recent: { n: number; at: number }[]; needs: any[]; commands: any[];
-  tickets: Ticket[] | null; readable: boolean; releases: Releases | null; releasesError?: string; noReleases?: string; view?: any; down?: boolean;
+  recent: { n: number; at: number }[]; needs: Need[]; commands: Command[];
+  tickets: Ticket[] | null; readable: boolean; releases: Releases | null; releasesError?: string; noReleases?: string; view?: TicketView | null; down?: boolean;
   cur: Open; mega: string | null; tab: string;
   sheet: { kind: string; plan?: Planned | null; want?: boolean; save?: string } | null;
-  list: import("./obeya-route.js").ListRoute | null; listQ: string; listHits: any;
-  q: string; hits: any; searching: boolean; folded: boolean;
-  busy: Record<string, boolean>; uploads: any[]; prefill?: { text: string; k: number } | null;
+  list: import("./obeya-route.js").ListRoute | null; listQ: string; listHits: Hits | null;
+  q: string; hits: Hits | null; searching: boolean; folded: boolean;
+  busy: Record<string, boolean>; uploads: Upload[]; prefill?: { text: string; k: number } | null;
   logHidden: boolean;
 };
 export type Person = Omit<State, "busy" | "tickets" | "readable" | "releases" | "releasesError" | "noReleases" | "view" | "down">;
@@ -225,3 +218,39 @@ export type ReleasesFed = (Releases & { down?: undefined; none?: undefined; erro
 export type Fed<D> = Omit<Feed, "data" | "put"> & { readonly data: () => D | undefined; readonly put: (value: D) => void };
 export type TicketsFeed = Fed<TicketsFed>;
 export type ReleasesFeed = Fed<ReleasesFed>;
+
+// What needs the person, a ticket's or a chat's reminder, as
+// src/decide/needs.rs sends it; a slash command, a file of the box's tray,
+// and what a search found (src/store.rs and the page API's /state and
+// /search).
+export type TicketNeed = { kind: string; n: number; text: string; cid?: undefined; at?: undefined };
+export type ChatNeed = { kind: string; cid: string; text: string; at: number; n?: undefined };
+export type Need = TicketNeed | ChatNeed;
+export type Command = { name: string; text: string; builtin?: boolean; by?: string | null; cid?: string | null; shared?: boolean };
+export type Upload = { key: string; name: string; size: number; id: string | null };
+export type MessageHit = { cid: string; seq: number; who: string; title: string; at: number; snippet: string; related?: boolean };
+export type TicketHit = { n: number; title: string; stage: string; release: string | null; pull?: number | null; related?: boolean };
+export type Related = { related: boolean };
+export type Hits = { tickets: TicketHit[]; messages: MessageHit[] };
+
+// Industry's view of a ticket as the page reads it (src/answers.rs, `View`,
+// with the stage, frozen and the preview the server adds). Each part is
+// read as it may come: a part that does not read draws nothing.
+export type ProgressPart = {
+  kind: string; text?: string; pre?: string; post?: string; value?: unknown; href?: string;
+  issues?: number[]; more?: number; count?: number; at?: number; limit?: number; seconds?: number; minutes?: number;
+};
+export type ViewStage = { key: string; name: string; mark: string; fact?: { text: string } | null };
+export type Detail = { at?: number | null; tone: string; rows?: ProgressPart[][]; ticks?: { at: number; total: number } | null };
+export type ViewProgress = { stages?: ViewStage[]; detail?: Detail | null };
+export type AnswerWord = { label: string; choice: string };
+export type ViewAction = { kind: string; text?: string; enabled?: boolean; why?: string | null; reasons?: unknown };
+export type Entry = { at: number; kind: string; who?: string; text?: string; reason?: unknown; of?: unknown };
+export type TicketView = {
+  issue: number; title?: string; url?: string; stage?: string; frozen?: boolean; text?: string;
+  state?: { kind: string; says: string } | null; actions?: ViewAction[]; logbook?: Entry[];
+  question?: { answers?: unknown[]; why?: string | null } | null;
+  pending?: { kind: string; stale?: boolean; choice?: unknown } | null;
+  progress?: ViewProgress | null; tryIt?: unknown;
+  millwright?: { ask?: { question: string; options?: string[]; answers?: boolean } | null; acts?: { what: string }[] } | null;
+};

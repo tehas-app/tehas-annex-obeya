@@ -1,10 +1,9 @@
 // The page's columns on a wide screen: the handles that resize the side and
 // the logbook, and the logbook put away and brought back. The widths and
-// whether the logbook is put away are this browser's own, kept in it.
+// whether the logbook is put away are this browser's own, kept in it by
+// the page's keys (P.kept).
 // Loaded once the first view is drawn. No library.
 
-/** Where the choice to put the logbook away is kept; obeya-page.js reads it. */
-const HIDDEN = "obeya-log-hidden";
 /** The logbook's margins, outside the width of its box. */
 const LOG_EDGE = 36;
 /** What the chat keeps at least, beside the side and the logbook. */
@@ -52,7 +51,7 @@ export function hideLog(P, hide) {
     ghost.append(...[...log.children].map((c) => c.cloneNode(true)));
   }
   const before = track();
-  try { if (hide) w.localStorage.setItem(HIDDEN, "1"); else w.localStorage.removeItem(HIDDEN); } catch (_) { /* kept for this page only */ }
+  try { if (hide) w.localStorage.setItem(P.kept.logHidden, "1"); else w.localStorage.removeItem(P.kept.logHidden); } catch (_) { /* kept for this page only */ }
   P.set({ logHidden: hide });
   if (still) return;
   const ease = "cubic-bezier(.4, 0, .2, 1)", ms = hide ? 900 : 650;
@@ -99,7 +98,7 @@ export function columns(P) {
     now: () => (/** @type {HTMLElement} */ ($("obeya-side"))).getBoundingClientRect().width, at: (x, box) => x - box.left });
   if (log) sides.push({ handle: log, prop: "--log-w", min: 280, max: 760, grow: { ArrowLeft: 1, ArrowRight: -1 },
     now: () => (/** @type {HTMLElement} */ ($("obeya-log"))).getBoundingClientRect().width + LOG_EDGE, at: (x, box) => box.right - x });
-  const key = (/** @type {Side} */ s) => "obeya-col-" + s.prop;
+  const key = (/** @type {Side} */ s) => P.kept.col + s.prop;
   /** @param {Side} s @param {number} want @param {boolean} keep */
   const set = (s, want, keep) => {
     const v = width(want, s.min, s.max, page.getBoundingClientRect().width - CHAT_MIN);
