@@ -5174,7 +5174,7 @@ function chipify(root) {
     const first = k === 0 && n === root.querySelector("p, li, h3, h4, blockquote")?.firstChild;
     for (const part of n.nodeValue.split(/((?:[A-ZÄÖ][a-zäö]+)?#(?=[0-9]*[a-z])[abcdefghjkmnpqrstuvwxyz23456789]{9}\b|#\d{2,6}\b|^\/[a-z][a-z0-9-]*)/)) {
       if (!part) continue;
-      const cm = part.match(/^(?:[A-ZÄÖ][a-zäö]+)?#((?=[0-9]*[a-z])[abcdefghjkmnpqrstuvwxyz23456789]{9})$/), tm = part.match(/^#(\d{2,6})$/), cmd = first && part.match(/^\/([a-z][a-z0-9-]{0,31})$/);
+      const cm = part.match(/^(?:[A-ZÄÖ][a-zäö]+)?#((?=[0-9]*[a-z])[abcdefghjkmnpqrstuvwxyz23456789]{9})$/), tm = part.match(/^#(\d{2,6})$/), cmd = first && part.match(/^\/([a-z][a-z0-9-]*)$/);
       if (cm && findChat(cm[1]) && findChat(cm[1]).mine) {
         const f2 = findChat(cm[1]);
         const b = refLink("obeya-ref-chip obeya-joined", null, { chat: chatRoute(f2.c) || { cid: cm[1] } }, () => openRef(cm[1]));

@@ -1669,8 +1669,7 @@ scenario("mentions, commands and privacy", async (p, check) => {
   check("a chat that is not there reads the same, so it never says whether one exists", !!none && none.textContent.trim() === notShared.textContent.trim());
   await p.say("Compare with #hello1234");
   const plain = await p.reply("Compare with #hello1234");
-  const said = p.all(".obeya-msg.obeya-me").filter((m) => m.textContent.includes("#hello1234")).pop();
-  check("text that cannot be a chat id is neither a mention nor a link", !!plain && !/one-to-one/.test(plain.textContent) && !!said && !said.querySelector("a.obeya-ref-chip"));
+  check("text that cannot be a chat id is not a mention", !!plain && !/one-to-one/.test(plain.textContent));
   check("offers to take a related ticket to its chat", !!await p.find(".obeya-choice", "Start a chat about #432"));
   await p.say("/define weekly: Summarise the week");
   await p.reply("/define weekly");

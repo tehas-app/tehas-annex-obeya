@@ -110,10 +110,18 @@ test("a command's name is as long as decide::commands takes", () => {
   assert.match(commands, /s\.len\(\) <= NAME_CHARS/, "is_command_name reads NAME_CHARS");
   assert.equal(+one(page("obeya-commands.render.js"), /aria-label="Command name" pattern="\[a-z\]\[a-z0-9-\]\*" maxlength="(\d+)"/, "the Commands form's name")[1], most);
   assert.equal(+one(page("obeya-acts.render.js"), /!\/\^\[a-z\]\[a-z0-9-\]\{0,(\d+)\}\$\/\.test\(x\.name\)/, "saveCommand's check")[1] + 1, most);
-  assert.equal(+one(page("obeya-markdown.js"), /t\.match\(\/\^\\\/\(\[a-z\]\[a-z0-9-\]\{0,(\d+)\}\)/, "a command in a message")[1] + 1, most);
+});
+
+test("a command in a message chips as decide::commands::command_of reads it", () => {
+  // command_of reads a name of any length; the 32 is for saving one.
+  const of = one(commands, /pub fn command_of[\s\S]*?\n\}/, "command_of")[0];
+  assert.match(of, /!\(c\.is_ascii_lowercase\(\) \|\| c\.is_ascii_digit\(\) \|\| c == '-'\)/, "command_of's name characters");
+  assert.match(of, /name\.bytes\(\)\.next\(\)\.is_some_and\(\|c\| c\.is_ascii_lowercase\(\)\)/, "command_of asks for a first letter");
+  assert.doesNotMatch(of, /NAME_CHARS|name\.len\(\)|\.take\(/, "command_of has no length cap");
+  one(page("obeya-markdown.js"), /t\.match\(\/\^\\\/\(\[a-z\]\[a-z0-9-\]\*\)\(\?=\\s\|\$\)\/\)/, "a command in a message");
   /** @param {string} name */
   const cmd = (name) => render("/" + name + " now", { cmd: true }).includes("obeya-cmd-chip");
-  assert.ok(cmd("a".repeat(most)) && !cmd("a".repeat(most + 1)));
+  assert.ok(cmd("a".repeat(rustConst(commands, "NAME_CHARS") + 1)) && cmd("a-9") && !cmd("9a") && !cmd("A"));
 });
 
 test("a chat named in a message links as decide::refs::chat_refs mentions it", () => {

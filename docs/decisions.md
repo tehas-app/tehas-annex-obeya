@@ -1677,9 +1677,11 @@ found, the dialog says the ticket is not open here.
   `CHAT_ID_CHARS` (no i, l, o, 0 or 1) with a letter, so text that cannot
   be a chat id, such as `#hello1234`, is neither a mention nor a link, and
   the helper says nothing of it. A command's name takes at most 32
-  characters on the page as in `decide::commands`: the Commands form's
-  field takes no more, and the page's checks and a command in a message
-  read no longer name. A closing's "Duplicate of" still reads a leading
+  characters when it is saved, as in `decide::commands`: the Commands
+  form's field takes no more, and the page's checks save no longer name.
+  A command in a message is read at any length on the page, as
+  `command_of` reads it, so the page chips what the server answers as a
+  command. A closing's "Duplicate of" still reads a leading
   zero: a field read kindly and a ticket number in an address are two
   inputs with their own rules. The page's copies are held by
   `test/words.test.mjs`, the mention and the link by one list of samples,

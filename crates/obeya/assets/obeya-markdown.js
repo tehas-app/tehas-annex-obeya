@@ -63,7 +63,7 @@ export function render(text, o = {}) {
   const lead = (t) => {
     if (!first) return inline(t, o);
     first = false;
-    const m = o.cmd && t.match(/^\/([a-z][a-z0-9-]{0,31})(?=\s|$)/);
+    const m = o.cmd && t.match(/^\/([a-z][a-z0-9-]*)(?=\s|$)/);
     return m ? '<span class="obeya-cmd-chip">' + m[0] + "</span>" + inline(t.slice(m[0].length), o) : inline(t, o);
   };
   for (let i = 0; i < lines.length;) {
