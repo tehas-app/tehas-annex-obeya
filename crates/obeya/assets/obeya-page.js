@@ -229,7 +229,7 @@ function start({ window: w, document: d }) {
   /** @param {string} q */
   async function searchFor(q) {
     const a = await ask.search(q);
-    if (!a.ok) return { tickets: [], messages: [] };
+    if (!a.ok) return { tickets: [], messages: [], down: true };
     const b = /** @type {Partial<Hits>} */ (a.body);
     return { tickets: b.tickets || [], messages: b.messages || [] };
   }

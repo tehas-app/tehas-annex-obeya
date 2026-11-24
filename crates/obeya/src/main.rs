@@ -344,7 +344,10 @@ async fn serve_fixture(state: PathBuf, listen: String, gateway: Option<RealModel
         limits: config::Limits::default(),
         factories: [(fixture::FACTORY.to_owned(), None)].into_iter().collect(),
     };
-    let memory = Arc::new(LocalMemory::new(Arc::clone(&stores)));
+    let memory = Arc::new(fixture::FixtureMemory {
+        inner: LocalMemory::new(Arc::clone(&stores)),
+        world: Arc::clone(&world),
+    });
     let app = Arc::new(
         App::new(
             site,

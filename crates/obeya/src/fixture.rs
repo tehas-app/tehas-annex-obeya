@@ -5,7 +5,7 @@
 //! reachable in a real Obeya.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
@@ -1505,6 +1505,9 @@ pub struct World {
     /// The last answer given to the port: its status and its body's bytes,
     /// as industry would send them.
     last: Mutex<Option<(u16, Vec<u8>)>>,
+    /// Whether the person's chats cannot be searched in this world, as when
+    /// memory fails (`{"search": "unread"}`).
+    search_down: AtomicBool,
 }
 
 impl Default for World {
@@ -1520,7 +1523,13 @@ impl World {
             events: broadcast::channel(64).0,
             generation: AtomicU64::new(0),
             last: Mutex::new(None),
+            search_down: AtomicBool::new(false),
         }
+    }
+
+    /// Whether a search of the person's chats fails in this world.
+    pub fn set_search_down(&self, down: bool) {
+        self.search_down.store(down, Ordering::Relaxed);
     }
 
     fn lock(&self) -> MutexGuard<'_, State> {
@@ -3796,3 +3805,42 @@ pub fn seed(app: &Arc<App>, first: bool) -> Result<(), String> {
 const OTHER: &str = "bobby";
 pub const OTHER_CHAT: &str = "bq7k4m9x2";
 pub const OTHER_SAID: &str = "Bobby's own question about the check that paused #431";
+
+/// The fixture's memory: the local one, whose search by words fails while
+/// the world says the person's chats cannot be searched, so the page's
+/// unreadable search can be seen.
+pub struct FixtureMemory {
+    pub inner: crate::memory::LocalMemory,
+    pub world: Arc<World>,
+}
+
+impl crate::memory::Memory for FixtureMemory {
+    fn add(&self, login: &str, doc: &crate::memory::Doc) -> Result<(), crate::memory::Fail> {
+        self.inner.add(login, doc)
+    }
+    fn search_words(
+        &self,
+        login: &str,
+        words: &str,
+        limit: usize,
+    ) -> Result<Vec<crate::memory::Hit>, crate::memory::Fail> {
+        if self.world.search_down.load(Ordering::Relaxed) {
+            return Err(crate::memory::Fail::Unreadable);
+        }
+        self.inner.search_words(login, words, limit)
+    }
+    fn search_meaning(
+        &self,
+        login: &str,
+        words: &str,
+        limit: usize,
+    ) -> Result<Vec<crate::memory::Hit>, crate::memory::Fail> {
+        self.inner.search_meaning(login, words, limit)
+    }
+    fn remove(&self, login: &str, factory: &str, cid: &str) -> Result<(), crate::memory::Fail> {
+        self.inner.remove(login, factory, cid)
+    }
+    fn clear(&self, login: &str) -> Result<(), crate::memory::Fail> {
+        self.inner.clear(login)
+    }
+}

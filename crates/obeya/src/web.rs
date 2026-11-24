@@ -625,7 +625,8 @@ impl App {
                 // on a ticket and no releases (D25);
                 // `{"experimental": "on"}`: the debug output and its filing
                 // (D17), with `"report": "none"` for a person who may not
-                // file.
+                // file; `{"search": "unread"}`: a search of the person's
+                // chats that cannot be read.
                 let b = serde_json::from_slice::<Value>(&raw).unwrap_or(Value::Null);
                 let rolling = match b["roll"].as_str() {
                     Some("prepare") => fixture::Rolling::On,
@@ -653,6 +654,7 @@ impl App {
                 self.reset(sample, b["person"] == "first-sign-in").await;
                 if let Some(w) = &self.fixture {
                     w.set_debug(b["experimental"] == "on", b["report"] != "none");
+                    w.set_search_down(b["search"] == "unread");
                 }
                 ok(&json!({"reset": true}))
             }

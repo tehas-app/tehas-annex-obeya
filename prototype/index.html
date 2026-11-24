@@ -4022,6 +4022,7 @@ function drawList() {
     return (typeof x === "number" ? x - y : String(x).localeCompare(String(y))) * sortDir;
   });
   const body = $("obeya-list-body"); body.replaceChildren();
+  if (spec.down) { body.append(el("p", "obeya-list-none", spec.down)); return; }
   if (!rows.length) { body.append(el("p", "obeya-list-none", "Nothing matches that filter.")); return; }
   const table = el("table"), head = el("tr");
   for (const c of spec.cols) {
@@ -5580,11 +5581,15 @@ function hitRow(where, whereCls, snip, go) {
   b.append(w, snip); b.addEventListener("click", go);
   return b;
 }
+// A search that cannot be read (?sample=search-unread) says so in place of
+// the hits, never that nothing was found.
+const SEARCH_UNREAD_SAMPLE = new URLSearchParams(location.search).get("sample") === "search-unread";
 function drawSearch() {
   const word = q.value.trim().toLowerCase(), res = $("obeya-results");
   res.hidden = !word;
   if (!word) return;
   res.replaceChildren();
+  if (SEARCH_UNREAD_SAMPLE) { res.append(el("p", "obeya-res-none", "Search cannot be read just now.")); return; }
   const { epics, msgs } = searchAll(word);
   if (!epics.length && !msgs.length) { res.append(el("p", "obeya-res-none", "Nothing found for \u201c" + q.value.trim() + "\u201d. Try another word.")); return; }
   if (msgs.length) {
@@ -5610,15 +5615,16 @@ function drawSearch() {
 }
 // "View all" of a search: the lines in one's chats, or the tickets found.
 function searchList(words, where) {
-  const word = words.toLowerCase(), { epics, msgs } = searchAll(word);
+  const word = words.toLowerCase(), { epics, msgs } = SEARCH_UNREAD_SAMPLE ? { epics: [], msgs: [] } : searchAll(word);
+  const down = SEARCH_UNREAD_SAMPLE ? "Search cannot be read just now." : "";
   if (where === "chats") return showList({ kind: "search", in: "chats", words }, {
-    title: "\u201c" + words + "\u201d in your chats", sub: msgs.length + " messages, newest first", sort: "at",
+    title: "\u201c" + words + "\u201d in your chats", sub: msgs.length + " messages, newest first", sort: "at", down,
     cols: [{ key: "text", label: "Message" }, { key: "who", label: "From" }, { key: "chat", label: "Chat" }, { key: "at", label: "When", cls: "obeya-n" }],
     rows: msgs.map((r) => ({ text: r.text, open: () => openAt(r.c, r.m),
       cells: { text: marked(r.text, r.near || word), who: r.mine ? AT : "Helper", chat: chatTitle(r.c), at: ago(r.c.at) },
       sort: { text: r.text, who: r.mine ? "a" : "b", chat: chatTitle(r.c), at: r.c.at } })),
   });
-  showList({ kind: "search", in: "tickets", words }, { title: "\u201c" + words + "\u201d in tickets", sub: epics.length + " tickets", sort: "n", cols: ticketCols, rows: ticketRows(epics.map((x) => x.n)) });
+  showList({ kind: "search", in: "tickets", words }, { title: "\u201c" + words + "\u201d in tickets", sub: epics.length + " tickets", sort: "n", down, cols: ticketCols, rows: ticketRows(epics.map((x) => x.n)) });
 }
 // Searching shows while the words settle, then the results.
 let searchTimer = null;
