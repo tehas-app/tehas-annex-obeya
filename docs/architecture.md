@@ -539,7 +539,7 @@ before a step takes it.
 | `src/industry/read.rs` `hint_of` | An event whose data is not JSON is a hint that names nothing (a `ticket` hint without its ticket, a `refill` passed over), not an unreadable one. |
 | `src/web/api.rs:1630` | Events the page's stream lags behind on are skipped, and the page is not told. |
 | `src/store.rs:416-549,572,594-596` | Database errors become empty answers, an unparsable draft becomes none and unparsable line data `{}`: unreadable is guessed. O3 kept this as it was. Since O3 a line's data that is JSON but does not read as `LineData` is kept whole and unread (sent to the page and written back as stored, its fields read as absent, a field set on it wins over the stored key, and a frozen request is not kept on such a line), and a draft that does not read as `Draft` is none. |
-| `src/web/api.rs` `search` | Since O6.13b `search_messages` answers None when the store or the search by words fails, and the helper is told the chats cannot be searched. A search by meaning that fails leaves out only the related hits, and the server logs it. The page's search still shows it as nothing found, and the server logs it: the page has no way to show an unreadable search yet, which is a change a person sees and a page change. |
+| `src/web/api.rs` `search` | Since O6.13b `search_messages` answers None when the store or the search by words fails, and the helper is told the chats cannot be searched. A search by meaning that fails leaves out only the related hits, and the server logs it. Since O6.13c the page API answers a failed search with a named failure (503, "Search cannot be read just now."), and the page shows that one line in place of the hits, in the search box and in the list of a search, never nothing found. Tests hold a failure and a truly empty search apart at the tool answer, the page API and the page's model. |
 | `src/web/api.rs:1592-1650` | Plausible: a page's live stream keeps the factory's broadcast for up to ten minutes after the person loses read access; it checks only that the session lives. |
 | `src/web/chat.rs:346-352`, `src/store.rs:505-539` | Plausible: a shared command carries its author's chat id to other people, and clearing history keeps it. |
 | `src/answers.rs:74-76`, `src/web/api.rs:99` | `/obeya/serves` is typed and faked but never called; `/api/me` has no page caller. |
@@ -844,7 +844,7 @@ with this.
 
 Every check is at or below its fork value, and so is every max. The
 three reports are not checks and have no max, but grew: `public-items`
-580 at the fork, 677 at the tip; `page-exports` 200 at the fork, 215 at
+580 at the fork, 679 at the tip; `page-exports` 200 at the fork, 215 at
 the tip; `core-surface` 172 at the fork, 186 at the tip (O6.3: the six
 new items of `decide::state` and its module line, less `urgent`, which
 went to the fixture; O6.4: the module lines of `decide::tickets` and
@@ -908,7 +908,7 @@ crate's own tests.
 The visibility pass, part 2 (VIS2), took the core the same way, after
 O6.9 to O6.11 had moved its items: `decide.rs`, `decide/`, `plain.rs`
 and `bridge.rs` went from 189 to 184 (`core-surface` 191 to 186, with
-`related.rs`'s 2), and `public-items` from 682 to 677. Five items no
+`related.rs`'s 2), and `public-items` from 682 to 677 (684 to 679 with O6.13c merged in). Five items no
 one else names are now private: `state::OTHER_MAX`, `tickets::Hold`,
 `bridge::NOTES_MAX`, `bridge::NOTE_CHARS` and `bridge::note_of`. Fourteen
 that were `pub` and only the crate names are now `pub(crate)` (among

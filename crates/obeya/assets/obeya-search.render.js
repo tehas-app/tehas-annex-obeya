@@ -1,18 +1,16 @@
-// Draws the search box's results; a click outside folds them. The page
-// reads the box itself, so words typed before this has loaded count: the
-// box, its icon and its key stay the nodes the page put there.
+// Draws the search results; a click outside folds them. The page reads the
+// box itself, so words typed before this loads count: the box, its icon and
+// its key stay the nodes the page put there.
 import { createEffect, html, onCleanup } from "./kit/vendor/solid.js";
 import { press, useModel, viewOn } from "./obeya-parts.render.js";
 import { model } from "./obeya-search.model.js";
 /** @import { Group, Hit, Search } from "./obeya-types" */
 
-export const mount = viewOn((props, ctx, host) => {
-  const { emit } = ctx;
+export const mount = viewOn((props, { emit, first }, host) => {
   const m = useModel(model, props);
-  const kept = ctx.first.filter((n) => !(n instanceof Element && n.id === "obeya-results"));
+  const kept = first.filter((n) => !(n instanceof Element && n.id === "obeya-results"));
   const q = /** @type {HTMLInputElement | undefined} */ (kept.find((n) => n instanceof Element && n.id === "obeya-q"));
-  /** @type {HTMLElement | null} */
-  let res = null;
+  let res = /** @type {HTMLElement | null} */ (null);
   /** @param {MouseEvent} e */
   const outside = (e) => { if (res && !res.hidden && !host.contains(/** @type {Node} */ (e.target))) emit("fold"); };
   document.addEventListener("click", outside);
@@ -30,7 +28,7 @@ export const mount = viewOn((props, ctx, host) => {
   const draw = (x) => {
     if (!x.open) return null;
     if (x.searching) return html`<p class="obeya-searching">Searching…</p>`;
-    if (!x.tickets.length && !x.messages.length) return html`<p class="obeya-res-none">${"Nothing found for “" + x.q + "”. Try another word."}</p>`;
+    if (!x.tickets.length && !x.messages.length) return html`<p class="obeya-res-none">${x.down ? "Search cannot be read just now." : "Nothing found for “" + x.q + "”. Try another word."}</p>`;
     return x.groups.map(group);
   };
   createEffect(() => m().q, (text) => { if (q && q.value.trim() !== text && document.activeElement !== q) q.value = text; });
