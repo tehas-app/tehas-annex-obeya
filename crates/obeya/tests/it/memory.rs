@@ -8,9 +8,9 @@ use hyper::Method;
 use serde_json::json;
 
 use obeya::memory::{Doc, Fail, LocalMemory, Memory, VipuneMemory};
-use obeya::store::{Chat, SqliteStore, Store};
+use obeya::store::{Chat, SqliteStore, Store, StoreFail};
 
-use crate::common::{MemoryPlay, TestDir, World, calls, results};
+use crate::common::{FakeStore, MemoryPlay, StorePlay, TestDir, World, calls, results};
 
 const F: &str = "/api/f/acme";
 
@@ -102,6 +102,31 @@ fn words_then_meaning_and_never_another_login() {
     assert!(m.search_meaning("alice", "#431", 10).unwrap().is_empty());
     // FTS syntax in what a person types is only words.
     assert!(m.search_words("alice", "slow\" OR text:*", 10).is_ok());
+}
+
+/// The local index over a store that cannot be opened answers a failure,
+/// once and never as no hits: the adapter does not retry (R6).
+#[test]
+fn local_memory_over_a_store_that_fails_is_a_failure_never_no_hits() {
+    let dir = TestDir::new();
+    let s = FakeStore::new(SqliteStore::open(&dir.path().join("state")).unwrap());
+    s.play(StorePlay::Person(StoreFail::Unreadable));
+    let s = Arc::new(s);
+    let m = LocalMemory::new(s.clone());
+    let opened = || s.opened.load(Ordering::SeqCst);
+    assert_eq!(
+        m.add("alice", &doc("aaaaaaaa1", 1, "kept")),
+        Err(Fail::Down)
+    );
+    assert_eq!(opened(), 1);
+    assert!(m.search_words("alice", "kept", 10).is_err());
+    assert_eq!(opened(), 2);
+    assert!(m.search_meaning("alice", "kept", 10).is_err());
+    assert_eq!(opened(), 3);
+    assert!(m.remove("alice", "acme", "aaaaaaaa1").is_err());
+    assert_eq!(opened(), 4);
+    assert!(m.clear("alice").is_err());
+    assert_eq!(opened(), 5);
 }
 
 #[test]

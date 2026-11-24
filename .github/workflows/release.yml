@@ -4,7 +4,8 @@
 # the assets of the tag its settings pin and checks them with the public
 # half of that key, which the owner keeps in the settings repository.
 #
-# Assets of a release vX.Y.Z, for ARCH x86_64 and aarch64:
+# Assets of a release vX.Y.Z (or an alpha vX.Y.Z-alpha.N, published as a
+# pre-release), for ARCH x86_64 and aarch64:
 #   tehas-obeya-vX.Y.Z-linux-ARCH.tar.gz          tehas-obeya, alone, at the top
 #   tehas-obeya-vX.Y.Z-linux-ARCH.tar.gz.sha256   its hash, for sha256sum -c
 #   tehas-obeya-vX.Y.Z-linux-ARCH.tar.gz.minisig  its signature
@@ -19,7 +20,8 @@
 name: release
 on:
   push:
-    tags: ['v[0-9]+.[0-9]+.[0-9]+']
+    # A release vX.Y.Z, or an alpha vX.Y.Z-alpha.N (the owner, 2026-11-24).
+    tags: ['v[0-9]+.[0-9]+.[0-9]+', 'v[0-9]+.[0-9]+.[0-9]+-alpha.[0-9]+']
 permissions:
   contents: read
 defaults:
@@ -48,7 +50,7 @@ jobs:
           persist-credentials: false
       - name: the tag is the program's version
         run: |
-          [[ $TAG =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "not a release tag: $TAG" >&2; exit 1; }
+          [[ $TAG =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-alpha\.[0-9]+)?$ ]] || { echo "not a release tag: $TAG" >&2; exit 1; }
           version=$(sed -n 's/^version = "\(.*\)"$/\1/p' crates/obeya/Cargo.toml | head -1)
           [ "v$version" = "$TAG" ] || { echo "crates/obeya is $version, the tag is $TAG" >&2; exit 1; }
           echo "DIST=$RUNNER_TEMP/dist" >>"$GITHUB_ENV"
@@ -112,7 +114,9 @@ jobs:
         run: |
           api=https://api.github.com/repos/$REPO
           auth=(-H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json")
-          body=$(jq -n --arg tag "$TAG" '{tag_name: $tag, name: $tag, draft: true, generate_release_notes: true}')
+          # An alpha is published as a pre-release, so it is never the latest.
+          pre=false; [[ $TAG == *-alpha.* ]] && pre=true
+          body=$(jq -n --arg tag "$TAG" --argjson pre "$pre" '{tag_name: $tag, name: $tag, draft: true, prerelease: $pre, generate_release_notes: true}')
           # A draft until every asset is on it, so no one downloads a
           # release that is missing its signature.
           release=$(curl -fsS "${auth[@]}" -X POST "$api/releases" -d "$body") || {
