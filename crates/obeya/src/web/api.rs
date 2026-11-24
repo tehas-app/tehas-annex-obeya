@@ -707,7 +707,10 @@ async fn say(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Value) -> R {
         .filter_map(|v| v.as_str().map(str::to_owned))
         .collect();
     let now = app.now();
-    let recent = p.uses_since("message", now - decide::limits::WINDOW_MS);
+    // A count that cannot be read is more than any limit, as before.
+    let recent = p
+        .uses_since("message", now - decide::limits::WINDOW_MS)
+        .unwrap_or(u64::MAX);
     if let Err(r) = decide::limits::may_send(
         app.site.limits.messages_per_10_minutes,
         recent,
@@ -1287,7 +1290,7 @@ async fn comment(app: &Arc<App>, who: &Who, f: &str, n: u64, body: &Value) -> R 
             if let Ok(Some(chat)) = app
                 .stores
                 .person(&who.login)
-                .and_then(|p| p.chat_about(f, n))
+                .and_then(|p| p.chat_about(f, n).map_err(String::from))
             {
                 let _ = app.append(
                     &who.login,

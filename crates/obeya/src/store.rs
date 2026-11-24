@@ -1194,6 +1194,13 @@ impl Person {
         f(&mut db).map_err(err)
     }
 
+    /// A read of the person's database, its failure named, so a caller can
+    /// tell a failure from an empty answer.
+    fn read<T>(&self, f: impl FnOnce(&mut Connection) -> rusqlite::Result<T>) -> Result<T, StoreFail> {
+        let mut db = lock(&self.conn);
+        f(&mut db).map_err(|e| StoreFail::of(&e))
+    }
+
     /// Whether this connection deletes for real and holds foreign keys, as
     /// (secure delete, foreign keys): both are set per connection, so only
     /// the store can say.
@@ -1270,8 +1277,8 @@ impl Person {
         self.with(|db| db.execute("DELETE FROM memory", []).map(drop))
     }
 
-    pub fn chats(&self, factory: &str) -> Result<Vec<Chat>, String> {
-        self.with(|db| {
+    pub fn chats(&self, factory: &str) -> Result<Vec<Chat>, StoreFail> {
+        self.read(|db| {
             let mut s = db.prepare(&format!(
                 "SELECT {CHAT_COLUMNS} FROM chats WHERE factory = ?1 ORDER BY at DESC, rowid DESC"
             ))?;
@@ -1280,8 +1287,8 @@ impl Person {
         })
     }
 
-    pub fn chat(&self, factory: &str, cid: &str) -> Result<Option<Chat>, String> {
-        self.with(|db| {
+    pub fn chat(&self, factory: &str, cid: &str) -> Result<Option<Chat>, StoreFail> {
+        self.read(|db| {
             db.query_row(
                 &format!("SELECT {CHAT_COLUMNS} FROM chats WHERE factory = ?1 AND cid = ?2"),
                 params![factory, cid],
@@ -1292,8 +1299,8 @@ impl Person {
     }
 
     /// The person's chat about ticket or epic `n`.
-    pub(crate) fn chat_about(&self, factory: &str, n: u64) -> Result<Option<Chat>, String> {
-        self.with(|db| {
+    pub(crate) fn chat_about(&self, factory: &str, n: u64) -> Result<Option<Chat>, StoreFail> {
+        self.read(|db| {
             db.query_row(
                 &format!(
                     "SELECT {CHAT_COLUMNS} FROM chats WHERE factory = ?1 AND ticket = ?2
@@ -1307,8 +1314,8 @@ impl Person {
     }
 
     /// Whether a chat id is taken in any of the person's factories.
-    pub(crate) fn has_cid(&self, cid: &str) -> Result<bool, String> {
-        self.with(|db| {
+    pub(crate) fn has_cid(&self, cid: &str) -> Result<bool, StoreFail> {
+        self.read(|db| {
             db.prepare("SELECT 1 FROM chats WHERE cid = ?1")?
                 .exists([cid])
         })
@@ -1339,8 +1346,8 @@ impl Person {
         })
     }
 
-    pub fn lines(&self, cid: &str) -> Result<Vec<Line>, String> {
-        self.with(|db| {
+    pub fn lines(&self, cid: &str) -> Result<Vec<Line>, StoreFail> {
+        self.read(|db| {
             let mut s = db.prepare(
                 "SELECT seq, at, who, text, data FROM lines WHERE cid = ?1 ORDER BY seq",
             )?;
@@ -1349,8 +1356,8 @@ impl Person {
         })
     }
 
-    pub fn line(&self, cid: &str, seq: u64) -> Result<Option<Line>, String> {
-        self.with(|db| {
+    pub fn line(&self, cid: &str, seq: u64) -> Result<Option<Line>, StoreFail> {
+        self.read(|db| {
             db.query_row(
                 "SELECT seq, at, who, text, data FROM lines WHERE cid = ?1 AND seq = ?2",
                 params![cid, i(seq)],
@@ -1493,8 +1500,8 @@ impl Person {
     }
 
     /// The chats with a turn under way, as the file says.
-    pub fn turns_under_way(&self) -> Result<Vec<String>, String> {
-        self.with(|db| {
+    pub fn turns_under_way(&self) -> Result<Vec<String>, StoreFail> {
+        self.read(|db| {
             let mut s = db.prepare("SELECT cid FROM chats WHERE waiting > 0 ORDER BY cid")?;
             let rows = s.query_map([], |r| r.get(0))?;
             rows.collect()
@@ -1733,8 +1740,8 @@ impl Person {
     }
 
     /// The records of chat `cid`, oldest first.
-    pub fn records(&self, cid: &str) -> Result<Vec<Record>, String> {
-        self.with(|db| {
+    pub fn records(&self, cid: &str) -> Result<Vec<Record>, StoreFail> {
+        self.read(|db| {
             let mut s =
                 db.prepare("SELECT at, kind, data FROM records WHERE cid = ?1 ORDER BY at, rowid")?;
             let rows = s.query_map([cid], |r| {
@@ -1751,8 +1758,8 @@ impl Person {
         })
     }
 
-    pub fn anchors(&self, factory: &str) -> Result<(bool, bool), String> {
-        self.with(|db| {
+    pub fn anchors(&self, factory: &str) -> Result<(bool, bool), StoreFail> {
+        self.read(|db| {
             db.query_row(
                 "SELECT tasks, milestones FROM anchors WHERE factory = ?1",
                 [factory],
@@ -1775,8 +1782,8 @@ impl Person {
     }
 
     /// Whether the tour was offered to the person.
-    pub fn toured(&self) -> Result<bool, String> {
-        self.with(|db| db.query_row("SELECT EXISTS (SELECT 1 FROM toured)", [], |r| r.get(0)))
+    pub fn toured(&self) -> Result<bool, StoreFail> {
+        self.read(|db| db.query_row("SELECT EXISTS (SELECT 1 FROM toured)", [], |r| r.get(0)))
     }
 
     /// Marks the tour offered at `at`, or, with `None`, not yet offered.
@@ -1791,8 +1798,8 @@ impl Person {
     }
 
     /// Recently opened tickets, newest first, at most 50.
-    pub fn recent(&self, factory: &str) -> Result<Vec<(u64, i64)>, String> {
-        self.with(|db| {
+    pub fn recent(&self, factory: &str) -> Result<Vec<(u64, i64)>, StoreFail> {
+        self.read(|db| {
             let mut s = db.prepare(
                 "SELECT issue, at FROM recent WHERE factory = ?1 ORDER BY at DESC LIMIT 50",
             )?;
@@ -1820,9 +1827,9 @@ impl Person {
     }
 
     /// The person's own commands in `factory`.
-    pub fn commands(&self, factory: &str) -> Result<Vec<Command>, String> {
+    pub fn commands(&self, factory: &str) -> Result<Vec<Command>, StoreFail> {
         let login = self.login.clone();
-        self.with(|db| {
+        self.read(|db| {
             let mut s = db.prepare(
                 "SELECT name, text, shared, cid FROM commands WHERE factory = ?1 ORDER BY at",
             )?;
@@ -1880,17 +1887,17 @@ impl Person {
         self.with(|db| db.execute("DELETE FROM uses", []).map(drop))
     }
 
-    /// The sum of `what` since `since`. A count that cannot be read is more
-    /// than any limit, never 0.
-    pub fn uses_since(&self, what: &str, since: i64) -> u64 {
-        self.with(|db| {
+    /// The sum of `what` since `since`. A count that cannot be read is a
+    /// failure, never 0: the caller decides what it means.
+    pub fn uses_since(&self, what: &str, since: i64) -> Result<u64, StoreFail> {
+        self.read(|db| {
             db.query_row(
                 "SELECT COALESCE(SUM(amount), 0) FROM uses WHERE what = ?1 AND at >= ?2",
                 params![what, since],
                 |r| r.get::<_, i64>(0),
             )
         })
-        .map_or(u64::MAX, |n| u64::try_from(n).unwrap_or(u64::MAX))
+        .map(|n| u64::try_from(n).unwrap_or(u64::MAX))
     }
 
     /// Keeps an attachment: its bytes in the person's folder, its row here.
@@ -1929,10 +1936,10 @@ impl Person {
     }
 
     /// Files of one chat by id, as a line lists them.
-    pub fn files(&self, cid: &str, ids: &[String]) -> Result<Vec<File>, String> {
+    pub fn files(&self, cid: &str, ids: &[String]) -> Result<Vec<File>, StoreFail> {
         let mut out = Vec::new();
         for id in ids {
-            let row = self.with(|db| {
+            let row = self.read(|db| {
                 db.query_row(
                     "SELECT id, name, kind, size FROM files WHERE cid = ?1 AND id = ?2",
                     params![cid, id],
