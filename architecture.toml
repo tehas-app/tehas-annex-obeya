@@ -381,8 +381,8 @@ pattern = '\brusqlite\b|\b(FROM|INTO|UPDATE|TABLE|JOIN)\s+(people|watch|commands
 files = ["crates/obeya/src/**/*.rs"]
 allowed = ["crates/obeya/src/store.rs"]
 comment = "//"
-max = 7
-why = "The map at the fork (O1): memory.rs reads and writes the memory index and reads chats through Person::with, which hands out the connection. Step O7 puts memory and the store in crates of their own, and memory asks the store by method."
+max = 0
+why = "The map at the fork (O1): memory.rs reads and writes the memory index and reads chats through Person::with, which hands out the connection. Step O7 puts memory and the store in crates of their own, and memory asks the store by method. O6.12 (branch obeya-v2-o6-12) has memory ask the store by method, 7 to 0: Person::remember, recall, remembered, forget and forget_all hold the memory index's SQL (memory.rs's use of rusqlite, its INSERT INTO memory with the check on chats, two SELECT FROM memory and two DELETE FROM memory went)."
 
 [[check]]
 id = "shell-clock"
