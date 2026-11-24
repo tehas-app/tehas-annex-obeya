@@ -110,15 +110,22 @@ fn local_memory_over_a_store_that_fails_is_a_failure_never_no_hits() {
     let dir = TestDir::new();
     let s = FakeStore::new(SqliteStore::open(&dir.path().join("state")).unwrap());
     s.play(StorePlay::Person(StoreFail::Unreadable));
-    let m = LocalMemory::new(Arc::new(s));
+    let s = Arc::new(s);
+    let m = LocalMemory::new(s.clone());
+    let opened = || s.opened.load(Ordering::SeqCst);
     assert_eq!(
         m.add("alice", &doc("aaaaaaaa1", 1, "kept")),
         Err(Fail::Down)
     );
+    assert_eq!(opened(), 1);
     assert!(m.search_words("alice", "kept", 10).is_err());
+    assert_eq!(opened(), 2);
     assert!(m.search_meaning("alice", "kept", 10).is_err());
+    assert_eq!(opened(), 3);
     assert!(m.remove("alice", "acme", "aaaaaaaa1").is_err());
+    assert_eq!(opened(), 4);
     assert!(m.clear("alice").is_err());
+    assert_eq!(opened(), 5);
 }
 
 #[test]

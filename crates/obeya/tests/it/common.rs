@@ -705,6 +705,8 @@ pub enum StorePlay {
 pub struct FakeStore {
     real: SqliteStore,
     play: Mutex<Option<StorePlay>>,
+    /// How many times a person's own store was asked for, failed or not.
+    pub opened: AtomicUsize,
 }
 
 impl FakeStore {
@@ -712,6 +714,7 @@ impl FakeStore {
         FakeStore {
             real,
             play: Mutex::new(None),
+            opened: AtomicUsize::new(0),
         }
     }
 
@@ -736,6 +739,7 @@ impl FakeStore {
 
 impl Store for FakeStore {
     fn person(&self, login: &str) -> Result<Arc<Person>, String> {
+        self.opened.fetch_add(1, Ordering::SeqCst);
         self.own()?;
         self.real.person(login)
     }
