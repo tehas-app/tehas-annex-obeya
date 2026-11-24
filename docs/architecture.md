@@ -740,7 +740,7 @@ What each adapter does, and the test that holds it:
 
 | Adapter | On a failure | Held by |
 | --- | --- | --- |
-| Industry's `HttpIndustry` (`crates/adapters/src/industry/http.rs`) | answers `Fail` (`Down`, `Refused`, `Unreadable`) once; an ask with no answer in 60 seconds is `Down::Unheard` (skills: 10 seconds, then `Down::Unreachable`), asked once | `an_industry_that_never_answers_is_out_of_reach_in_a_minute` and `a_renamed_or_missing_field_is_unreadable_not_empty` (`tests/it/industry_samples.rs`); through the app, `a_failed_tickets_read_is_unreadable_never_empty_and_nothing_is_retried` (`tests/it/web.rs`): the page API answers 502 and the sentence, never an empty list, asks industry once per read, and sends an unheard comment once |
+| Industry's `HttpIndustry` (`crates/adapters/src/industry/http.rs`) | answers `Fail` (`Down`, `Refused`, `Unreadable`) once; since F2 a yes whose bytes are not JSON is `Unreadable`, never an empty document, and a no whose body is not JSON keeps its status and says nothing; an ask with no answer in 60 seconds is `Down::Unheard` (skills: 10 seconds, then `Down::Unreachable`), asked once | `an_industry_that_never_answers_is_out_of_reach_in_a_minute` and `a_renamed_or_missing_field_is_unreadable_not_empty` (`tests/it/industry_samples.rs`); `an_unreadable_yes_is_a_failure_never_an_empty_answer` (`tests/it/robust.rs`), against a truly empty `{}`; through the app, `a_failed_tickets_read_is_unreadable_never_empty_and_nothing_is_retried` (`tests/it/web.rs`): the page API answers 502 and the sentence, never an empty list, asks industry once per read, and sends an unheard comment once |
 | The gateway, `Gateway` (`crates/adapters/src/gateway.rs`) | answers `Failure::Busy` (429, 503), `Failure::Unreadable` (a 200 whose body cannot be read whole, is not JSON, or has no first choice with a message; since F3, never an empty answer) or `Failure::Other` (any other status, out of reach, or no answer in 120 seconds) once; the turn stops with its line, which offers to try again as the person's press, and counts an unreadable answer's tokens: its usage when it has one, and an unreadable answer with no usage is charged the request's max_tokens, the most it could have cost in output | `busy_is_429_and_503_and_any_other_failure_is_other`, `a_gateway_that_never_answers_fails_in_two_minutes`, `an_answer_too_long_or_cut_short_is_unreadable`, `an_unreadable_answer_with_no_usage_charges_the_requests_max_tokens` (through the gateway and then the app's daily limit) and `an_unreadable_answer_is_a_failure_charged_its_usage_or_the_requests_max_tokens` (`tests/it/gateway_port.rs`), which also hold that each failure was asked once; through the app with `Script`'s plays, `a_busy_model_says_it_is_busy_and_offers_to_try_again`, `a_model_that_times_out_fails_the_turn_once` and `an_unreadable_answer_fails_the_turn_and_is_counted` (`tests/it/turn.rs`) |
 | Memory's `VipuneMemory` (`crates/adapters/src/memory.rs`) | names why a run came to nothing (`memory::Fail`: `Down`, `Refused`, `Unreadable`), never no hits | `vipune_outcomes_are_named_and_never_read_as_no_hits` (`tests/it/memory.rs`) |
 | Memory's `LocalMemory` (`crates/adapters/src/memory.rs`) | answers the store's failure as `memory::Fail`; a search that cannot be read is said so on the page and to the helper | `local_memory_over_a_store_that_fails_is_a_failure_never_no_hits` (`tests/it/memory.rs`, over `FakeStore`); through the app with `FakeMemory`, `memory_that_never_answers_keeps_the_line_and_fails_the_removal`, `memory_that_answers_unreadably_fails_the_clearing`, `a_page_search_that_cannot_be_read_is_never_nothing_found` and `a_helper_is_told_a_failed_memory_cannot_be_searched` (`tests/it/memory.rs`) |
@@ -985,6 +985,36 @@ changes neither. End: a step after alpha.1 and before the beta (Obeya
 1.0.0-beta.1): the store's writes and its `String` reads (`Person::pins`,
 `recall`, `remembered`) answer `StoreFail`. O7.6 stays a pure move, and
 the store's code does not change in DRY-R6b.
+
+#### Departure: two reads of Obeya's own JSON that do not fail
+
+The dry grade's "unreadable becomes empty" names two more places. F2
+fixed industry's reader and the page's reads; these two stay, by the
+lead's ruling.
+
+A stored line's data that does not read (`LineData::of`,
+`crates/store/src/lib.rs:536`) is one of two cases:
+
+- Data that is not a JSON object reads as a line with no data. `unread()`
+  does not flag it, and it is lost if the line is written again.
+- A JSON object that does not read as `LineData` is kept whole in `rest`.
+  It is shown as stored, and `unread()` flags it, so a caller can tell.
+
+Either way it is Obeya's own stored line data, written in the frozen
+stored JSON shape, so data that does not read comes only from damage.
+Cause: changing how stored rows read is a change to the stored JSON
+contract. End: the step where the store's reads and writes answer
+`StoreFail`, before the beta.
+
+A press's 2xx whose body is not JSON is read as done with no details,
+not as unreadable (`call`, `crates/obeya/assets/obeya-routes.js:53-58`).
+This holds for presses alone, every method but GET. A read (GET: a chat,
+a ticket's chat, a session page, the debug view, a search) whose 2xx is
+not JSON is unreadable since F2, never an empty answer. These are Obeya's
+own page API answers, all JSON from Obeya's server, so a 2xx that is not
+JSON can only come from something between the page and Obeya. Cause: a
+press that happened did happen, and showing it as failed would mislead.
+End: before the beta, if a proxy ever answers so.
 
 ### Found on the way
 

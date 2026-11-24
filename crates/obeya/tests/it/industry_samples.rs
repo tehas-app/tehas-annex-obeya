@@ -369,7 +369,8 @@ fn a_ticket_in_a_plugins_phase_reads_by_its_name_and_frozen() {
     assert!(state.own_frozen());
     // What a person reads names no label: only `state.phase` still has it.
     let mut d =
-        obeya_core::answers::Verbatim::parse(body("ticket.phase.json").to_string().as_bytes());
+        obeya_core::answers::Verbatim::parse(body("ticket.phase.json").to_string().as_bytes())
+            .expect("JSON");
     d.plain_view();
     let v = d.as_json();
     let text = v.to_string();

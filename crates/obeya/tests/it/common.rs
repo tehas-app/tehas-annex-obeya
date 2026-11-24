@@ -176,7 +176,7 @@ fn doc<T: DeserializeOwned>(v: &Value) -> Result<T, Fail> {
 
 /// The document whole, as the port keeps it beside what it read.
 fn whole(v: &Value) -> Verbatim {
-    Verbatim::parse(&serde_json::to_vec(v).unwrap())
+    Verbatim::parse(&serde_json::to_vec(v).unwrap()).expect("JSON")
 }
 
 fn answered<T: DeserializeOwned>(v: &Value) -> Result<Answered<T>, Fail> {

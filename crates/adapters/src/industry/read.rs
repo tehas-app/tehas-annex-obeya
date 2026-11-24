@@ -31,10 +31,15 @@ enum Caller {
 }
 
 /// The status table, for every route: industry's document on a yes, the
-/// outcome on anything else.
+/// outcome on anything else. A yes that is not JSON is `Fail::Unreadable`;
+/// a no that is not JSON is still the no, saying nothing.
 fn table(caller: Caller, status: u16, bytes: &[u8]) -> Result<Verbatim, Fail> {
     let doc = Verbatim::parse(bytes);
-    let said = doc.said().map(str::to_owned);
+    let said = doc
+        .as_ref()
+        .ok()
+        .and_then(Verbatim::said)
+        .map(str::to_owned);
     if status == 401 && caller != Caller::Nobody {
         // Obeya's own key refused is no reason to sign the person out:
         // signing in again would not mend it.
@@ -48,7 +53,7 @@ fn table(caller: Caller, status: u16, bytes: &[u8]) -> Result<Verbatim, Fail> {
         return Err(Fail::Down(Down::NotReader));
     }
     if status == 200 || status == 201 {
-        return Ok(doc);
+        return doc;
     }
     let why = match status {
         400 => Why::Invalid,
@@ -61,7 +66,8 @@ fn table(caller: Caller, status: u16, bytes: &[u8]) -> Result<Verbatim, Fail> {
         s if s >= 500 => Why::Failed,
         _ => Why::Other,
     };
-    Err(Fail::Refused(Refusal::answered(why, said, status, doc)))
+    let body = doc.unwrap_or_else(|_| Verbatim::of_no(None));
+    Err(Fail::Refused(Refusal::answered(why, said, status, body)))
 }
 
 /// A yes read as `T`, or unreadable: never guessed.
@@ -281,13 +287,17 @@ fn event(bytes: &[u8]) -> Option<(String, String)> {
 /// names nothing; a kind Obeya does not act on is `Other`.
 pub fn hint_of(kind: &str, data: &[u8]) -> Hint {
     let raw = data;
-    let data = Verbatim::parse(data);
+    let data = Verbatim::parse(data).ok();
     match kind {
         "tickets" => Hint::Tickets,
         "queue" => Hint::Queue,
         "releases" => Hint::Releases,
-        "ticket" => Hint::Ticket(data.read::<TicketHint>().map(|t| t.issue)),
-        "refill" => Hint::Refill(data.read::<RefillHint>()),
+        "ticket" => Hint::Ticket(
+            data.as_ref()
+                .and_then(Verbatim::read::<TicketHint>)
+                .map(|t| t.issue),
+        ),
+        "refill" => Hint::Refill(data.as_ref().and_then(Verbatim::read::<RefillHint>)),
         "signed_out" => Hint::SignedOut,
         k => match (FACTORY_EVENTS.iter().find(|n| **n == k), envelope(raw)) {
             (Some(name), Some(envelope)) => Hint::Factory { name, envelope },

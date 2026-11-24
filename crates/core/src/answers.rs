@@ -818,12 +818,22 @@ pub struct Reported {
 pub struct Verbatim(Value);
 
 impl Verbatim {
-    /// The document in `bytes`: industry's JSON, or `{}` when it is not
-    /// JSON, as every answer has been read.
-    pub fn parse(bytes: &[u8]) -> Verbatim {
-        Verbatim(
-            serde_json::from_slice(bytes).unwrap_or_else(|_| Value::Object(Default::default())),
-        )
+    /// The document in `bytes`, industry's JSON. Bytes that are not JSON
+    /// are `Fail::Unreadable`: never read as an empty answer.
+    pub fn parse(bytes: &[u8]) -> Result<Verbatim, Fail> {
+        serde_json::from_slice(bytes)
+            .map(Verbatim)
+            .map_err(|_| Fail::Unreadable)
+    }
+
+    /// The body of a no as Obeya writes it: industry's sentence, when there
+    /// is one, or nothing. Only a no carries a body Obeya wrote: a yes that
+    /// cannot be read is `Fail::Unreadable`.
+    pub fn of_no(said: Option<&str>) -> Verbatim {
+        Verbatim(match said {
+            Some(s) => serde_json::json!({ "error": s }),
+            None => Value::Object(Default::default()),
+        })
     }
 
     /// The document read as `T`, or None.
