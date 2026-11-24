@@ -8,7 +8,6 @@ use obeya::industry::HttpIndustry;
 use obeya::industry::read::NOT_READER;
 use obeya::memory::LocalMemory;
 use obeya::session::Standing;
-use obeya::store::{SqliteStore, Store};
 use obeya::web::App;
 use obeya_core::asks::{
     ApplyAsk, AsCame, ChangeAsk, Close, CloseReason, CommentAsk, FileAsk, MoveAsk, Place, Press,
@@ -17,6 +16,7 @@ use obeya_core::asks::{
 use obeya_core::decide::releases::Slot;
 use obeya_core::outcomes::{Down, Fail};
 use obeya_port::industry::{Industry, On};
+use obeya_store::{SqliteStore, Store};
 use serde_json::{Value, json};
 
 use crate::common::{KEY, NOW, Script, TestDir, site};

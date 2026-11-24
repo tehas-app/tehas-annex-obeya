@@ -22,8 +22,8 @@ hyper-rustls.workspace = true
 hyper-util.workspace = true
 obeya-core = { path = "../core" }
 obeya-port = { path = "../port" }
+obeya-store = { path = "../store" }
 ring.workspace = true
-rusqlite.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tokio = { workspace = true, features = ["fs", "io-util", "macros", "net", "process", "rt", "rt-multi-thread", "signal", "sync", "time"] }
@@ -35,5 +35,7 @@ sha2.workspace = true
 workspace = true
 
 [dev-dependencies]
+# The contract test reads and writes the stores' files beside the store.
+rusqlite.workspace = true
 # The clock paused in tests that wait on a time limit.
 tokio = { workspace = true, features = ["test-util"] }

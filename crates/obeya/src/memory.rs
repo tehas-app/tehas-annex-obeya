@@ -16,9 +16,9 @@ use std::time::Duration;
 
 use serde_json::Value;
 
-use crate::store::{Remembered, Store};
 use obeya_core::related;
 use obeya_port::memory::{Doc, Fail, Hit, Memory};
+use obeya_store::{Remembered, Store};
 
 /// The store's own failures are memory's index out of reach. The store
 /// names its outcomes in O6.13.

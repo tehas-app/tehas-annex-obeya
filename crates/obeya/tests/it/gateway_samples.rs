@@ -42,11 +42,11 @@ use hyper::{Method, Request, Response};
 use hyper_util::rt::TokioIo;
 use obeya::gateway::Gateway;
 use obeya::memory::LocalMemory;
-use obeya::store::{ChatKind, SqliteStore};
 use obeya::tools;
 use obeya::web::App;
 use obeya_core::decide;
 use obeya_port::Secret;
+use obeya_store::{ChatKind, SqliteStore};
 use serde_json::{Value, json};
 use tokio::net::TcpListener;
 

@@ -55,6 +55,7 @@ fn the_root_is_virtual_and_lists_every_member() {
     assert!(members.contains(&"crates/obeya".to_owned()), "{members:?}");
     assert!(members.contains(&"crates/core".to_owned()), "{members:?}");
     assert!(members.contains(&"crates/port".to_owned()), "{members:?}");
+    assert!(members.contains(&"crates/store".to_owned()), "{members:?}");
     for m in &members {
         assert!(!m.contains('*'), "{m}: members are named, not globbed");
     }

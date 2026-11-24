@@ -17,11 +17,11 @@ use obeya::fixture::{self, FixtureIndustry, FixtureModel, World};
 use obeya::gateway::Gateway;
 use obeya::industry::HttpIndustry;
 use obeya::memory::{LocalMemory, VipuneMemory};
-use obeya::store::{SqliteStore, Store};
 use obeya::web::App;
 use obeya_port::Secret;
 use obeya_port::memory::Memory;
 use obeya_port::model::Model;
+use obeya_store::{SqliteStore, Store};
 
 const USAGE: &str = "usage: tehas-obeya serve --config FILE --state DIR --secrets DIR
        tehas-obeya serve --fixture --state DIR [--listen ADDR]

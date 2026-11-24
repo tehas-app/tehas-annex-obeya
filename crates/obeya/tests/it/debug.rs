@@ -10,9 +10,9 @@ use obeya::config::Factory;
 use obeya::debug;
 use obeya::fixture::{self, FixtureIndustry, FixtureModel, World as Sample};
 use obeya::memory::LocalMemory;
-use obeya::store::{Line, Speaker, SqliteStore, Store};
 use obeya::web::App;
 use obeya_core::answers::{self, Flow};
+use obeya_store::{Line, Speaker, SqliteStore, Store};
 use serde_json::{Value, json};
 
 use crate::common::{TestDir, site};
@@ -563,12 +563,12 @@ fn clearing_ones_history_clears_the_records() {
     let dir = TestDir::new();
     let stores = SqliteStore::open(dir.path(), obeya::clock::now_ms).unwrap();
     let p = stores.person("alice").unwrap();
-    let c = obeya::store::Chat {
+    let c = obeya_store::Chat {
         cid: "s6jm98q59".into(),
         factory: "acme".into(),
         helper: "Mustikka".into(),
         title: None,
-        kind: obeya::store::ChatKind::Ticket,
+        kind: obeya_store::ChatKind::Ticket,
         ticket: Some(431),
         draft: None,
         kept: false,

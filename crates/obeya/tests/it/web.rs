@@ -1,10 +1,10 @@
 use hyper::Method;
-use obeya::store::StoreFail;
 use obeya_core::asks::{
     ApplyAsk, AsCame, Close, CloseReason, CommentAsk, MoveAsk, Place, PressKind,
 };
 use obeya_core::decide::releases::Slot;
 use obeya_core::outcomes::{Down, Refusal, Why};
+use obeya_store::StoreFail;
 use serde_json::{Value, json};
 
 use crate::common::{Ask, KEY, Sent, StorePlay, World, calls, results};
@@ -1610,12 +1610,12 @@ async fn a_stream_says_nothing_more_once_its_session_ends() {
         "acme",
         obeya::live::News::LineAdded {
             cid: "k7m2q9x4a".to_owned(),
-            line: Box::new(obeya::store::Line {
+            line: Box::new(obeya_store::Line {
                 seq: 1,
                 at: 0,
-                who: obeya::store::Speaker::Helper,
+                who: obeya_store::Speaker::Helper,
                 text: "private words".to_owned(),
-                data: obeya::store::LineData::default(),
+                data: obeya_store::LineData::default(),
             }),
         },
     );

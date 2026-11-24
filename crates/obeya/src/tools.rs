@@ -11,9 +11,6 @@ use std::collections::BTreeSet;
 use serde::Serialize;
 use serde_json::{Value, json};
 
-use crate::store::{
-    Act, Action, Adds, ChatKind, Draft, Edit, EditState, Pin, Queued, Shaped, Speaker, Sub,
-};
 use crate::web::App;
 use obeya_core::asks::PressKind;
 use obeya_core::decide::blueprint::Pressed;
@@ -23,6 +20,9 @@ use obeya_core::decide::{self, tickets::Ticket};
 use obeya_core::outcomes::Fail;
 use obeya_port::industry::On;
 use obeya_port::model::{Args, Fields, Param, ToolSpec};
+use obeya_store::{
+    Act, Action, Adds, ChatKind, Draft, Edit, EditState, Pin, Queued, Shaped, Speaker, Sub,
+};
 
 /// The most proposals one turn makes.
 const PROPOSALS_MAX: usize = 3;
@@ -473,22 +473,22 @@ pub(crate) async fn run(ctx: &Ctx<'_>, left: &mut Left, name: &Name, args: &Args
 struct Unread;
 
 /// The person's own store, or that it cannot be read.
-fn person(ctx: &Ctx<'_>) -> Result<std::sync::Arc<crate::store::Person>, Unread> {
+fn person(ctx: &Ctx<'_>) -> Result<std::sync::Arc<obeya_store::Person>, Unread> {
     ctx.app.stores.person(ctx.login).map_err(|_| Unread)
 }
 
 /// One of the person's chats, None when it is not theirs here, or the
 /// answer that it cannot be read.
-fn chat_of(ctx: &Ctx<'_>, cid: &str) -> Result<Option<crate::store::Chat>, Unread> {
+fn chat_of(ctx: &Ctx<'_>, cid: &str) -> Result<Option<obeya_store::Chat>, Unread> {
     person(ctx)?.chat(ctx.factory, cid).map_err(|_| Unread)
 }
 
-fn this_chat(ctx: &Ctx<'_>) -> Result<Option<crate::store::Chat>, Unread> {
+fn this_chat(ctx: &Ctx<'_>) -> Result<Option<obeya_store::Chat>, Unread> {
     chat_of(ctx, ctx.cid)
 }
 
 /// The lines of this chat, or the answer that they cannot be read.
-fn these_lines(ctx: &Ctx<'_>) -> Result<Vec<crate::store::Line>, Unread> {
+fn these_lines(ctx: &Ctx<'_>) -> Result<Vec<obeya_store::Line>, Unread> {
     person(ctx)?.lines(ctx.cid).map_err(|_| Unread)
 }
 

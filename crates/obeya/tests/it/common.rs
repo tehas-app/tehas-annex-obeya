@@ -12,7 +12,6 @@ use hyper::{Method, Request};
 use obeya::config::{self, Config, Factory, Limits, MemoryKind, WorkshopReach};
 use obeya::industry::read;
 use obeya::memory::LocalMemory;
-use obeya::store::{Cleared, Command, Person, SqliteStore, Store, StoreFail};
 use obeya::web::App;
 use obeya_core::answers::{
     Access, Answered, Applied, AskWaits, Board, Changed, Closed, Comment, Commented, Console,
@@ -28,6 +27,7 @@ use obeya_port::Fut;
 use obeya_port::industry::{Industry, On};
 use obeya_port::memory::{self, Doc, Hit, Memory};
 use obeya_port::model::{Answer, Args, Failure, Message, Model, ToolCall, ToolSpec};
+use obeya_store::{Cleared, Command, Person, SqliteStore, Store, StoreFail};
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 use tokio::sync::mpsc;

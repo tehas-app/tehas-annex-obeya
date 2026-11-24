@@ -1,8 +1,8 @@
 use std::os::unix::fs::PermissionsExt as _;
 use std::time::{Duration, Instant};
 
-use obeya::store::{
-    self, Action, Chat, Choices, Draft, Line, LineData, PERSON_VERSION, Person, Queued, Rest,
+use obeya_store::{
+    Action, Chat, Choices, Draft, Line, LineData, PERSON_VERSION, Person, Queued, Rest,
     SHARED_VERSION, Speaker, SqliteStore, Stale, Store, StoreFail,
 };
 
@@ -217,7 +217,7 @@ fn chat(cid: &str, factory: &str) -> Chat {
         factory: factory.to_owned(),
         helper: "Puolukka".to_owned(),
         title: None,
-        kind: obeya::store::ChatKind::Wizard,
+        kind: obeya_store::ChatKind::Wizard,
         ticket: None,
         draft: None,
         kept: false,
@@ -231,8 +231,8 @@ fn chat(cid: &str, factory: &str) -> Chat {
 
 #[test]
 fn a_login_is_never_in_a_file_name() {
-    assert_eq!(store::key_of("Alice"), store::key_of("alice"));
-    assert_eq!(store::key_of("alice").len(), 32);
+    assert_eq!(obeya_store::key_of("Alice"), obeya_store::key_of("alice"));
+    assert_eq!(obeya_store::key_of("alice").len(), 32);
     let dir = TestDir::new();
     let s = SqliteStore::open(&dir.path().join("state"), obeya::clock::now_ms).unwrap();
     s.person("alice").unwrap();
@@ -241,7 +241,7 @@ fn a_login_is_never_in_a_file_name() {
         .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
         .collect();
     assert!(names.iter().all(|n| !n.contains("alice")), "{names:?}");
-    assert!(names.contains(&format!("{}.db", store::key_of("alice"))));
+    assert!(names.contains(&format!("{}.db", obeya_store::key_of("alice"))));
 }
 
 #[test]
@@ -255,7 +255,7 @@ fn files_are_the_owners_alone() {
     assert_eq!(mode(&root.join("people")), 0o700);
     assert_eq!(mode(&root.join("obeya.db")), 0o600);
     assert_eq!(
-        mode(&root.join(format!("people/{}.db", store::key_of("alice")))),
+        mode(&root.join(format!("people/{}.db", obeya_store::key_of("alice")))),
         0o600
     );
     let p = s.person("alice").unwrap();
@@ -357,7 +357,7 @@ fn clearing_keeps_anchors_commands_and_the_tour() {
     p.opened("acme", 431, 1).unwrap();
     p.set_anchors("acme", true, false).unwrap();
     p.set_toured(Some(1)).unwrap();
-    let cmd = store::Command {
+    let cmd = obeya_store::Command {
         name: "weekly".into(),
         text: "t".into(),
         by: Some("alice".into()),
@@ -681,7 +681,7 @@ fn user_version(path: &std::path::Path) -> i64 {
 
 fn person_file(root: &std::path::Path, login: &str) -> std::path::PathBuf {
     root.join("people")
-        .join(format!("{}.db", obeya::store::key_of(login)))
+        .join(format!("{}.db", obeya_store::key_of(login)))
 }
 
 #[test]
