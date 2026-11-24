@@ -472,11 +472,9 @@ the floor. The kit's own `any` (a stream event's and a feed's data, a
 CustomEvent's detail) reach Obeya's modules only where a named type takes
 them.
 
-`State`'s `needs`, `commands`, `hits`, `listHits`, `uploads` and `view`,
-and `Ticket`'s `hold`, are `any` in `assets/obeya-types.d.ts`. The check
-reads only `assets/**/*.js`, so it does not count them, and did not when
-they were continuation lines of the typedef in obeya-store.js. They are
-the next step's too, and no count will show them going.
+`State`'s and `Ticket`'s fields in `assets/obeya-types.d.ts` are typed
+too (`Ticket`'s `hold` is `unknown`), and the check reads that file, so 0
+covers them.
 
 ### Found on the way
 

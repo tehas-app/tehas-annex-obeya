@@ -374,13 +374,16 @@ export type Later = typeof import("./obeya-acts.render.js");
 export type LaterHeard = Heard<LaterSays>;
 
 // The live stream's events as the server writes them (src/live.rs, News),
-// by kind, and /state's body (obeya-page.state.js, took).
+// by kind, and /state's body (obeya-page.state.js, took). A factory's event
+// is written as its envelope, with no kind, and reaches every listener of
+// the stream too (obeya-data.render.js, live); only factory() raises it.
 type L = typeof LIVE;
 export type Live =
   | { kind: L["opened"]; at?: unknown } | { kind: L["chatChanged"]; chat: Chat } | { kind: L["lineAdded"]; cid: string; line: Line }
   | { kind: L["chatRemoved"]; cid: string } | { kind: L["needsChanged"]; needs?: Need[] | null }
   | { kind: L["turnEnded"]; cid: string; decision?: boolean } | { kind: L["ticketsChanged"]; tickets?: Ticket[] | null; generatedAt?: string | null }
-  | { kind: L["releasesChanged"] } | { kind: L["ticketChanged"]; n: number } | { kind: L["sessionEnded"]; error?: string };
+  | { kind: L["releasesChanged"] } | { kind: L["ticketChanged"]; n: number } | { kind: L["sessionEnded"]; error?: string }
+  | (import("./kit/events.js").Envelope & { kind?: undefined });
 export type LiveEvent = { data: Live };
 export type StateBody = Partial<Pick<Person, "login" | "canFile" | "attachments" | "experimental" | "chats" | "pins" | "anchors" | "toured" | "recent" | "needs" | "commands">>;
 // The chat a route of the page API opened, with its lines.
