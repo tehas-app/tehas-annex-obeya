@@ -287,3 +287,6 @@ export type Mega = (MegaHead & { which: string | null; ready: false })
   | (MegaHead & { which: "milestones"; ready: true; lead: string; none?: string;
     cols: { slot: string; title: string; segs: (string | number)[][]; done: number; total: number; rows: (MegaRow & { stage: string; words: string })[] }[] })
   | (MegaHead & { which: "pins"; ready: true; cards: PinCard[] });
+
+// The toast element obeya-page.js defines.
+export type Toast = HTMLElement & { say: (text: string, act?: { label: string; fn: () => void }) => void };

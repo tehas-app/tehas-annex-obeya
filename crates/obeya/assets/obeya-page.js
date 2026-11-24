@@ -65,9 +65,9 @@ function start({ window: w, document: d }) {
   onSignIn(() => signedOut(""));
   /** A ticket as /tickets last said it. @param {number | null | undefined} n */
   const ticketNow = (n) => ((peek(tickets()) || {}).tickets || []).find((t) => t.n === n) || null;
-  const toastEl = /** @type {any} */ (d.querySelector("obeya-toast"));
+  const toastEl = /** @type {import("./obeya-types").Toast | null} */ (d.querySelector("obeya-toast"));
   /** @param {string} text @param {{ label: string, fn: () => void }} [act] */
-  const toast = (text, act) => toastEl && toastEl.say(text, act);
+  const toast = (text, act) => { if (toastEl) toastEl.say(text, act); };
   /** @param {string} id */
   const $ = (id) => /** @type {HTMLElement} */ (d.getElementById(id));
   const sheetDlg = /** @type {HTMLDialogElement} */ ($("obeya-sheet")), listDlg = /** @type {HTMLDialogElement} */ ($("obeya-list"));
@@ -574,14 +574,14 @@ function start({ window: w, document: d }) {
 function defineToast(w) {
   if (w.customElements.get("obeya-toast")) return;
   w.customElements.define("obeya-toast", class extends w.HTMLElement {
+    /** @type {number | undefined} */ timer;
     /** @param {string} text @param {{ label: string, fn: () => void }} [act] */
     say(text, act) {
-      const t = /** @type {any} */ (this);
       this.replaceChildren(text);
       this.hidden = false;
       if (act) this.append(button("obeya-toast-act", act.label, () => { this.hidden = true; act.fn(); }));
-      w.clearTimeout(t.timer);
-      t.timer = w.setTimeout(() => { this.hidden = true; }, act ? 6000 : 3500);
+      w.clearTimeout(this.timer);
+      this.timer = w.setTimeout(() => { this.hidden = true; }, act ? 6000 : 3500);
     }
   });
 }
