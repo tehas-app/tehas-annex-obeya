@@ -703,7 +703,7 @@ impl App {
             return not_found();
         };
         let given = headers
-            .get(crate::industry::http::KEY_HEADER)
+            .get(crate::industry::KEY_HEADER)
             .map(HeaderValue::as_bytes)
             .unwrap_or_default();
         let admitted = match &self.key {
