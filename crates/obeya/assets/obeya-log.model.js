@@ -1,11 +1,11 @@
-// The logbook's model: the issue of the chat's filed ticket as the tracker
-// has it, from industry's view of it: its state and who opened it, its
-// text, then its comments in order. Text comes rendered by the one Markdown
-// renderer. Pure.
+// The logbook's model: the filed ticket's issue, from industry's view: its
+// state and opener, its text, then its comments in order, rendered by the
+// one Markdown renderer. Pure.
 import { render } from "./obeya-markdown.js";
 import { ago, closeWordsOf, closedOf, isWizard, stageName, tryIt, words } from "./obeya-text.js";
 import { refs, ticketOf } from "./obeya-store.js";
 import { chatAt } from "./obeya-route.js";
+/** @import { Entry } from "./obeya-types" */
 
 /** @type {Record<string, string>} */
 const PILL = { ship: "done", build: "run", plan: "run", stop: "ask", review: "wait" };
@@ -23,10 +23,10 @@ export function logOf(s) {
 /**
  * A closing in the logbook: who closed it, as what, and the ticket a
  * duplicate duplicates, which opens here.
- * @param {import("./obeya-store.js").State} s @param {any} e @param {number} now
+ * @param {import("./obeya-store.js").State} s @param {Entry} e @param {number} now
  */
 function closing(s, e, now) {
-  const of = e.reason === "duplicate" && Number.isInteger(e.of) && e.of > 0 ? e.of : null;
+  const of = e.reason === "duplicate" && typeof e.of === "number" && Number.isInteger(e.of) && e.of > 0 ? e.of : null;
   return { closed: true, who: e.who || "", bot: /\[bot\]$/.test(e.who || ""), at: ago(e.at, now), as: closeWordsOf(e).as, dup: of ? { n: of, href: chatAt(s.base, { n: of }) } : null };
 }
 
@@ -38,7 +38,7 @@ export function model(s, _p, now) {
   /** @type {any} */
   const m = { open: true, n, url: (v && v.url) || (t && t.url) || "", loading: !v, down: !!s.down };
   if (!v) return m;
-  const stage = v.stage || (t && t.stage) || "queue", log = /** @type {any[]} */ (v.logbook || []);
+  const stage = v.stage || (t && t.stage) || "queue", log = v.logbook || [];
   const opened = log.find((e) => e.kind === "opened");
   // A closing (D15): its pill names how.
   const closed = closedOf(v);

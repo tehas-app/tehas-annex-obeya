@@ -4,7 +4,7 @@ import { render } from "./obeya-markdown.js";
 import { CHANGE, DOWN, aboutTicket, closeReasons, closedOf, closedStages, fileLabel, isEpic, isWizard, minor, ms, planOf, shapedWith, ticketPresses, tryIt } from "./obeya-text.js";
 import { refs, ticketOf } from "./obeya-store.js";
 import { stages } from "./obeya-progress.js";
-/** @import { ChatModel, ChatView, LineView, Slot } from "./obeya-types" */
+/** @import { ChatModel, LineView, Slot, TicketView } from "./obeya-types" */
 
 export { refs, stages };
 
@@ -20,8 +20,8 @@ function day(at, now) {
 
 /**
  * A ticket chat's progress: the ticket's stages, a frozen ticket's band and
- * the millwright's ask, from industry's view of it once that is read.
- * @param {import("./obeya-store.js").State} s @param {ChatView | null} v the view, or null
+ * the millwright's ask, from industry's view once read.
+ * @param {import("./obeya-store.js").State} s @param {TicketView | null} v the view, or null
  */
 export function progress(s, v) {
   const cur = s.cur, c = cur.chat, n = cur.n || (c && !isWizard(c) ? c.ticket : null), tk = ticketOf(s, n);
@@ -97,7 +97,7 @@ function epicPresses(s, n) {
   // Close, from industry's view of the epic once it is read (D15).
   const v = s.view && s.view.issue === n ? s.view : null, a = v && (v.actions || []).find((/** @type {{ kind: string }} */ x) => x.kind === "close"), reasons = closeReasons(a);
   return { n, epic: /** @type {const} */ (true), frozen: !!u.frozen, release: col.slot, front: ui > 0 ? 0 : null,
-    close: reasons ? { kind: "close", label: "Close epic", enabled: a.enabled !== false, why: a.why || null, busy: !!s.busy["act:" + n + ":close"], reasons } : null,
+    close: a && reasons ? { kind: "close", label: "Close epic", enabled: a.enabled !== false, why: a.why || null, busy: !!s.busy["act:" + n + ":close"], reasons } : null,
     plan: t ? { ...planOf(t, (k) => ticketOf(s, k)), busy: !!s.busy["epicplan:" + n] } : null,
     releases: releaseChoices(s).filter((r) => r.slot !== "current" || col.slot === "current"), moving: !!s.busy["move:" + n] };
 }

@@ -27,22 +27,22 @@ export function model(s, _p, now) {
   const t = ticketOf(s, n), v = s.view && s.view.issue === n ? s.view : null;
   /** @type {any} */
   const m = { open: true, n, epic: !!(t && t.isEpic) || (c ? isEpic(c) || !!c.joined : false), title: (v && v.title) || (t && t.title) || (c && c.title) || "#" + n, loading: !v || !s.readable, down: s.down || !s.readable };
-  if (m.loading) return m;
+  if (m.loading || !v) return m;
   // The view's own word on frozen, read with its state, before an older row's.
   const stage = v.stage || (t && t.stage) || "queue", frozen = "frozen" in v ? !!v.frozen : !!(t && t.frozen);
   const ps = ticketPresses(v, n, frozen, s.busy);
-  const link = ((v.progress && v.progress.detail && v.progress.detail.rows) || []).flat().find((/** @type {any} */ p) => p.kind === "link");
+  const link = ((v.progress && v.progress.detail && v.progress.detail.rows) || []).flat().find((p) => p.kind === "link");
   // A closed ticket (D15) has left the line: its stages have no current
   // one, no place in line and no fact, and its view no detail.
   const closed = closedOf(v);
   Object.assign(m, {
     url: v.url || (t && t.url) || "", pill: closed ? "done" : PILL[stage] || "go", says: closed ? closed.says : t ? words(t) : (v.state && v.state.says) || stageName(stage), author: t ? t.author : "",
     html: render(v.text || "", R), stages: m.epic ? null : closed ? closedStages(stages(v, stage)) : stages(v, stage).map((x, i) => ({ ...x, small: v.progress && v.progress.stages && v.progress.stages[i] && v.progress.stages[i].fact ? v.progress.stages[i].fact.text : x.small })),
-    detail: !closed && v.progress && v.progress.detail ? { tone: v.progress.detail.tone, rows: (v.progress.detail.rows || []).map((/** @type {any[]} */ row) => row.map((p) => (p.kind === "since" ? { kind: "since", pre: p.pre, minutes: Math.max(1, Math.round((now / 1000 - p.at) / 60)) } : p))), ticks: v.progress.detail.ticks || null } : null,
+    detail: !closed && v.progress && v.progress.detail ? { tone: v.progress.detail.tone, rows: (v.progress.detail.rows || []).map((row) => row.map((p) => (p.kind === "since" ? { kind: "since", pre: p.pre, minutes: Math.max(1, Math.round((now / 1000 - Number(p.at)) / 60)) } : p))), ticks: v.progress.detail.ticks || null } : null,
     frozen: frozen ? (stage === "plan" ? "planned" : stage === "build" ? "built" : "epic") : null,
     actions: m.epic ? null : ps.actions, question: ps.question, stale: m.epic ? null : ps.stale,
     ask: v.millwright && v.millwright.ask ? { question: v.millwright.ask.question, options: v.millwright.ask.answers ? v.millwright.ask.options || [] : [] } : null,
-    acts: v.millwright && v.millwright.acts ? v.millwright.acts.map((/** @type {any} */ a) => a.what) : [],
+    acts: v.millwright && v.millwright.acts ? v.millwright.acts.map((a) => a.what) : [],
     pr: stage === "review" && link ? link.href : null,
     tryIt: stage !== "ship" ? tryIt(v.tryIt || (t && t.tryIt)) : null,
     release: stage !== "ship" && t && t.release && !m.epic ? t.release : null,
@@ -54,7 +54,7 @@ export function model(s, _p, now) {
     ships: t && t.epic && t.release ? { epic: t.epic, in: minor((((s.releases || {}).slots || []).find((x) => x.slot === t.release) || {}).title || t.release) } : null,
     releases: ((s.releases || {}).slots || []).filter((x) => x.title).map((x) => ({ slot: x.slot, label: minor(x.title) + " (" + x.slot + ")" })),
     parts: (t && t.parts && t.parts.length ? t.parts : []).map((k) => { const p = ticketOf(s, k); return { n: k, title: p ? p.title : "", stage: p ? p.stage : "queue", words: p ? words(p) : "" }; }),
-    comments: (v.logbook || []).filter((/** @type {any} */ e) => e.kind !== "opened" && e.kind !== "closed").map((/** @type {any} */ e) => ({ who: e.who || "", at: ago(e.at, now), html: render(e.text || "", R), bot: /\[bot\]$/.test(e.who || "") })),
+    comments: (v.logbook || []).filter((e) => e.kind !== "opened" && e.kind !== "closed").map((e) => ({ who: e.who || "", at: ago(e.at, now), html: render(e.text || "", R), bot: /\[bot\]$/.test(e.who || "") })),
   });
   return m;
 }

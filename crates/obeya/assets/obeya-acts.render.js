@@ -130,7 +130,7 @@ const sending = action(function* (/** @type {Page} */ P, /** @type {string} */ t
   const s = P.S(), last = Math.max(0, ...s.cur.lines.map((l) => l.seq));
   shown()[1]((d) => { d.lines.push({ seq: 0, at: Date.now() + s.skew, who: "person", text, queued: null, after: last }); });
   mark("say");
-  const files = s.uploads.filter((u) => u.id).map((u) => u.id);
+  const files = s.uploads.flatMap((u) => (u.id ? [u.id] : []));
   page().actions.patch({ uploads: [] });
   const c = yield* ensureChat(P);
   if (!c) throw new Refused("");
