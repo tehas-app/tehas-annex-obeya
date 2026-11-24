@@ -9,7 +9,7 @@ mod chat;
 pub(crate) use api::make_chat_as as make_chat_for_seed;
 pub(crate) use chat::newest_press;
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{HashMap, HashSet};
 use std::convert::Infallible;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -32,7 +32,7 @@ use crate::answers::{
 use crate::asks::{
     ApplyAsk, ChangeAsk, Close, CommentAsk, FileAsk, MoveAsk, Press, ReleaseKind, ReportAsk,
 };
-use crate::config::Limits;
+use crate::config::Config;
 use crate::decide::{self, tickets::Ticket};
 use crate::industry::{Down, Fail, Industry, On, Why};
 use crate::live::{Hub, News};
@@ -63,22 +63,6 @@ const NOT_HERE: &str = "This chat is not here.";
 pub const STALE: &str = "This chat changed in another window. It is shown as it is now.";
 const PINS_FULL: &str = "Five chats are pinned. Unpin one first.";
 
-/// What the page and the API are told about this Obeya.
-#[derive(Clone, Debug)]
-pub struct Site {
-    /// Obeya's own origin, `[obeya] url`.
-    pub url: String,
-    /// The landing site's origin, where sign-in comes from.
-    pub landing: String,
-    pub version: String,
-    pub attachments: bool,
-    /// `[obeya] experimental`: the debug output and its filing (D17).
-    pub experimental: bool,
-    pub limits: Limits,
-    /// Each factory, and the one origin that may frame its pages.
-    pub factories: BTreeMap<String, Option<String>>,
-}
-
 /// The factory's tickets as Obeya last read them.
 #[derive(Clone, Debug)]
 struct Cache {
@@ -107,7 +91,9 @@ impl std::fmt::Debug for Who {
 }
 
 pub struct App {
-    pub site: Site,
+    /// The parsed `config.json`: what the page and the API are told about
+    /// this Obeya.
+    pub config: Config,
     pub industry: Arc<dyn Industry>,
     pub model: Arc<dyn Model>,
     pub memory: Arc<dyn Memory>,
@@ -443,7 +429,7 @@ fn cookie(headers: &HeaderMap, name: &str) -> Option<String> {
 
 impl App {
     pub fn new(
-        site: Site,
+        config: Config,
         industry: Arc<dyn Industry>,
         model: Arc<dyn Model>,
         memory: Arc<dyn Memory>,
@@ -452,7 +438,7 @@ impl App {
     ) -> App {
         let sessions = Arc::new(Sessions::default());
         App {
-            site,
+            config,
             industry: Arc::new(Ending {
                 inner: industry,
                 sessions: Arc::clone(&sessions),
@@ -500,7 +486,7 @@ impl App {
     pub(crate) fn experimental(&self) -> bool {
         match &self.fixture {
             Some(w) => w.experimental(),
-            None => self.site.experimental,
+            None => self.config.obeya.experimental,
         }
     }
 
@@ -590,7 +576,7 @@ impl App {
         };
         let r = match (&method, s.as_slice()) {
             (&Method::GET, ["health"]) => reply(StatusCode::OK, "text/plain; charset=utf-8", "ok"),
-            (&Method::GET, ["f", f]) if self.site.factories.contains_key(*f) => {
+            (&Method::GET, ["f", f]) if self.config.factories.contains_key(*f) => {
                 let mut r = reply(
                     StatusCode::PERMANENT_REDIRECT,
                     "text/plain; charset=utf-8",
@@ -676,7 +662,7 @@ impl App {
         well_formed: bool,
         headers: &HeaderMap,
     ) -> Response<Out> {
-        let Some(dashboard) = self.site.factories.get(factory) else {
+        let Some(named) = self.config.factories.get(factory) else {
             return page_missing(NO_OBEYA);
         };
         if !well_formed {
@@ -695,11 +681,11 @@ impl App {
         }
         let html = assets::shell(
             factory,
-            &self.site.landing,
-            &self.site.version,
-            self.site.attachments,
+            &self.config.workshop.landing,
+            &self.config.industry_version,
+            self.config.obeya.attachments,
         );
-        let ancestors = dashboard.as_deref().unwrap_or("'none'");
+        let ancestors = named.dashboard.as_deref().unwrap_or("'none'");
         let policy = format!(
             "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; \
              font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; \
@@ -727,7 +713,7 @@ impl App {
         if !admitted {
             return error(StatusCode::UNAUTHORIZED, "Obeya's key is missing or wrong.");
         }
-        if !self.site.factories.contains_key(factory) {
+        if !self.config.factories.contains_key(factory) {
             return error(StatusCode::NOT_FOUND, NO_OBEYA);
         }
         let watched = self.hub.watching(factory) > 0;
@@ -739,7 +725,7 @@ impl App {
             .map(|c| c.list.as_slice());
         ok(&bridge::fragment(
             factory,
-            &self.site.url,
+            &self.config.obeya.url,
             self.now(),
             tickets,
         ))
@@ -783,14 +769,14 @@ impl App {
                 let host = headers.get(header::HOST).and_then(|v| v.to_str().ok());
                 origin.is_some() && origin.map(str::to_owned) == host.map(|h| format!("http://{h}"))
             }
-            None => origin == Some(self.site.url.as_str()),
+            None => origin == Some(self.config.obeya.url.as_str()),
         }
     }
 
     /// The session cookie that holds `id`.
     fn cookie(&self, id: &str, max_age: Option<u32>) -> String {
         let age = max_age.map_or(String::new(), |a| format!("; Max-Age={a}"));
-        if self.site.url.starts_with("https://") {
+        if self.config.obeya.url.starts_with("https://") {
             format!("{SECURE_COOKIE}={id}; Path=/; HttpOnly; SameSite=Lax; Secure{age}")
         } else {
             format!("{COOKIE}={id}; Path=/; HttpOnly; SameSite=Lax{age}")
@@ -799,7 +785,7 @@ impl App {
 
     /// What `who` may do on `factory`, from industry, kept a minute.
     async fn standing(&self, who: &Who, factory: &str) -> Result<Standing, Response<Out>> {
-        if !self.site.factories.contains_key(factory) {
+        if !self.config.factories.contains_key(factory) {
             return Err(error(StatusCode::NOT_FOUND, NO_OBEYA));
         }
         let now = self.now();
