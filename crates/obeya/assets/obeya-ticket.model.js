@@ -10,7 +10,7 @@ import { stages } from "./obeya-progress.js";
 /** @type {Record<string, string>} */
 const PILL = { done: "done", ship: "done", build: "run", plan: "run", stop: "ask", review: "wait", idea: "wait", queue: "go" };
 
-/** @param {import("./obeya-store.js").State} s @param {DOMStringMap} _p @param {number} now @returns {TicketModel} */
+/** @param {import("./obeya-store.js").State} s @param {unknown} _p @param {number} now @returns {TicketModel} */
 export function model(s, _p, now) {
   if (!s.sheet || s.sheet.kind !== "ticket") return { open: false };
   const c = s.cur.chat, R = refs(s);

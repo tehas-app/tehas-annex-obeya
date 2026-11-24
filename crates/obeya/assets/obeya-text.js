@@ -1,5 +1,5 @@
 // Obeya's short wording: stage names, ages, a chat's title and kind. Pure.
-/** @import { AnswerWord, Entry, TicketView, ViewAction } from "./obeya-types" */
+/** @import { AnswerWord, Command, Entry, Ticket, TicketView, Tried, TryAt, ViewAction } from "./obeya-types" */
 
 /** The stages in order, with the names Tasks gives them. */
 export const STAGES = [["idea", "Idea"], ["queue", "Queued"], ["plan", "Blueprint"], ["build", "Running"], ["review", "In review"], ["stop", "Stopped"], ["ship", "Merged"]];
@@ -159,16 +159,16 @@ export function segs(ts) {
 }
 
 /**
- * Where to try a change (A22), as the server gives it: only an absolute http
- * or https address, else no link.
- * @param {any} t @returns {{ url: string, host: string } | null}
+ * Where to try a change (A22): only an absolute http or https address,
+ * else no link.
+ * @param {Tried} t @returns {TryAt | null}
  */
 export function tryIt(t) {
   if (!t || typeof t.url !== "string" || typeof t.host !== "string" || !t.host) return null;
   try { return /^https?:$/.test(new URL(t.url).protocol) ? { url: t.url, host: t.host } : null; } catch { return null; }
 }
 
-/** Where a command comes from. @param {any} c @param {string} login */
+/** Where a command comes from. @param {Command} c @param {string} login */
 export const source = (c, login) => (c.builtin ? "built in" : !c.by || c.by === login ? (c.shared ? "yours, shared" : "yours") : "from @" + c.by);
 
 /**
@@ -200,7 +200,7 @@ export function leftOut(c) {
  * order, and why the others are left out. Not started is in line, not
  * frozen, not held and not finished. A ticket that cannot be read is left
  * out and said so, never guessed. `why` says why there is nothing to ask.
- * @param {{ n: number, parts: number[] }} epic @param {(n: number) => any} of a ticket by its number
+ * @param {{ n: number, parts: number[] }} epic @param {(n: number) => Ticket | null} of a ticket by its number
  * @returns {{ parts: number[], left: string, why: string | null }}
  */
 export function planOf(epic, of) {

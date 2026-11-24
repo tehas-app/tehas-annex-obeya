@@ -17,12 +17,12 @@ import { render as markdown } from "./obeya-markdown.js";
 import { note } from "./obeya-change.js";
 import { windows } from "./obeya-events.js";
 
-/** @import { Acts, Approve, Chat, LineChoice, NewChat, Offered, Page, Pin, Marked, Planned, Ticket, Told } from "./obeya-types" */
+/** @import { Acts, Approve, Chat, LaterHeard, LineChoice, NewChat, Offered, Page, Pin, Marked, Planned, Ticket, Told } from "./obeya-types" */
 
 /**
  * What the islands loaded later say, by event, as the page hears the first
  * view's: "<islands>:<verb>".
- * @param {Page} P @returns {Record<string, (x: any) => any>}
+ * @param {Page} P @returns {LaterHeard}
  */
 export function events(P) {
   const { S, set } = P;
@@ -54,7 +54,7 @@ export function events(P) {
     "list:sort": (x) => { const l = S().list; if (l) { set({ list: { ...l, sort: x.sort, dir: x.dir } }); P.write("replace"); } },
     "list:filter": (x) => { const l = S().list; if (l) { set({ list: { ...l, filter: x.filter.trim() || undefined } }); P.write("replace"); } },
     // Leaving a list by a row keeps the list's address in the history, for back.
-    "list:open": (x) => { set({ list: null }); if (x.cid) P.openChat(x.cid, x.seq || null); else P.openTicket(x.n); },
+    "list:open": (x) => { set({ list: null }); if (x.n == null) P.openChat(x.cid, x.seq || null); else P.openTicket(x.n); },
     "search:fold": () => { if (!S().folded) { set({ folded: true }); P.write("replace"); } },
     "search:open-at": (x) => { P.clearSearch(); P.openChat(x.cid, x.seq); },
     "search:list": (x) => { const q = S().q; P.clearSearch(); P.openList({ kind: "search", in: x.in }, q); },
