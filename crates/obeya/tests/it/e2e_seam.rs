@@ -28,6 +28,7 @@ fn the_items_tehas_e2e_reads_keep_their_paths_and_shapes() {
         factory: "f",
     };
 
+    let _: fn(u16, &[u8]) -> Result<Tickets, Fail> = industry::read::tickets;
     let _ = industry::read::ticket;
     let _: fn(&Value) -> Option<Tickets> = answers::read::<Tickets>;
     let _: fn(&Value) -> Option<View> = answers::read::<View>;
@@ -51,6 +52,11 @@ fn the_items_tehas_e2e_reads_keep_their_paths_and_shapes() {
         &a.read.state
     }
     let _ = view;
+    // The issue numbers e2e matches on: a listed row's and the view's.
+    fn issues(t: &Tickets, v: &View) -> (Vec<u64>, u64) {
+        (t.tickets.iter().map(|r| r.issue).collect(), v.issue)
+    }
+    let _ = issues;
 
     fn shape(t: &Ticket) -> (u64, &str, Option<Stage>, bool) {
         (t.n, t.kind.as_str(), t.stage, t.frozen)
