@@ -289,8 +289,10 @@ async fn command(
                 .needs(login, factory)
                 .into_iter()
                 .filter_map(|n| match n {
-                    decide::Need::Ticket { n, text, .. } => Some(format!("- **#{n}**: {text}")),
-                    decide::Need::Chat { .. } => None,
+                    decide::needs::Need::Ticket { n, text, .. } => {
+                        Some(format!("- **#{n}**: {text}"))
+                    }
+                    decide::needs::Need::Chat { .. } => None,
                 })
                 .collect();
             if needs.is_empty() {

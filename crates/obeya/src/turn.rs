@@ -401,8 +401,8 @@ pub async fn run(app: Arc<App>, login: String, factory: String, cid: String, mod
             tools::schemas_for(chat.kind)
         };
         let now = app.now();
-        let used = p.uses_since("tokens", now - decide::DAY_MS);
-        if let Err(r) = decide::may_call(app.site.limits.tokens_per_person_per_day, used) {
+        let used = p.uses_since("tokens", now - decide::limits::DAY_MS);
+        if let Err(r) = decide::limits::may_call(app.site.limits.tokens_per_person_per_day, used) {
             failed = Some((r.text(), false));
             break;
         }

@@ -1,11 +1,11 @@
 //! The tests of decide's choices: where a helper's choice stands, and a
 //! press on it.
 
-use obeya::decide;
+use obeya::decide::choices;
 
 #[test]
 fn a_choice_stands_open_until_chosen_or_replaced() {
-    use decide::{ChoiceNow, LineFacts, choice_now};
+    use choices::{ChoiceNow, LineFacts, choice_now};
     let line = |seq, who: &str, choices, chosen| LineFacts {
         seq,
         person: who == "person",
@@ -45,7 +45,7 @@ fn a_choice_stands_open_until_chosen_or_replaced() {
 
 #[test]
 fn a_press_on_a_choice_depends_on_the_choice_not_the_whole_chat() {
-    use decide::{ChoiceNow as N, ChoicePress as P, choice_press};
+    use choices::{ChoiceNow as N, ChoicePress as P, choice_press};
     // An open choice goes ahead whatever version the page saw: the line
     // that brought it, or the chat marked read, may not have reached the
     // page yet.
