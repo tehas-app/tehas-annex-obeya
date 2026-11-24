@@ -23,7 +23,7 @@ export function fitRow(line, tries = 600) {
   }
   if (line.dataset.obeyaFit) return;
   line.dataset.obeyaFit = "1";
-  const d = line.ownerDocument, w = /** @type {any} */ (d.defaultView);
+  const d = line.ownerDocument, w = /** @type {Window & typeof globalThis} */ (d.defaultView);
   const wrap = d.createElement("span"), more = d.createElement("button"), menu = d.createElement("div");
   wrap.className = "obeya-more";
   more.type = "button";
@@ -40,7 +40,7 @@ export function fitRow(line, tries = 600) {
   const pop = typeof menu.showPopover === "function";
   if (pop) {
     menu.setAttribute("popover", "");
-    menu.addEventListener("toggle", (e) => more.setAttribute("aria-expanded", String(/** @type {any} */ (e).newState === "open")));
+    menu.addEventListener("toggle", (e) => more.setAttribute("aria-expanded", String(/** @type {ToggleEvent} */ (e).newState === "open")));
   } else menu.hidden = true;
   wrap.append(more, menu);
   const shut = () => { if (pop) menu.hidePopover(); else { menu.hidden = true; more.setAttribute("aria-expanded", "false"); } };
