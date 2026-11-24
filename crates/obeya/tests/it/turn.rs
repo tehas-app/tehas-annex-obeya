@@ -90,6 +90,16 @@ async fn a_frozen_ticket_gets_no_hold_button() {
     let c = w.sign_in("alice").await;
     w.call(Method::GET, &format!("{F}/tickets"), None, Some(&c))
         .await;
+    // #431's view as industry answers it: a retry it allows.
+    w.industry.set(
+        Ask::Ticket(431),
+        crate::common::view(
+            431,
+            "needs_person",
+            "Stopped, needs a person",
+            json!([{"kind": "retry", "enabled": true}]),
+        ),
+    );
     w.model.push(calls(
         "",
         &[
@@ -124,6 +134,16 @@ async fn a_hold_the_helper_proposes_shows_every_word_it_posts() {
     let c = w.sign_in("alice").await;
     w.call(Method::GET, &format!("{F}/tickets"), None, Some(&c))
         .await;
+    // #457's view as industry answers it: a hold it allows.
+    w.industry.set(
+        Ask::Ticket(457),
+        crate::common::view(
+            457,
+            "queued",
+            "Waiting its turn",
+            json!([{"kind": "hold", "enabled": true}]),
+        ),
+    );
     w.model.push(calls(
         "",
         &[(
