@@ -2,7 +2,7 @@
 // or the chat's draft before it is filed. Text comes rendered by the one
 // Markdown renderer. Pure.
 import { render } from "./obeya-markdown.js";
-import { ago, closedOf, closedStages, fileLabel, isEpic, isWizard, minor, shapedWith, stageName, ticketPresses, tryIt, words } from "./obeya-text.js";
+import { ago, closedOf, closedStages, fileLabel, frozenAs, inReview, isEpic, isWizard, minor, shapedWith, shipped, stageName, ticketPresses, tryIt, words } from "./obeya-text.js";
 import { refs, ticketOf } from "./obeya-store.js";
 import { stages } from "./obeya-progress.js";
 /** @import { TicketModel } from "./obeya-types" */
@@ -39,13 +39,13 @@ export function model(s, _p, now) {
     url: v.url || (t && t.url) || "", pill: closed ? "done" : PILL[stage] || "go", says: closed ? closed.says : t ? words(t) : (v.state && v.state.says) || stageName(stage), author: t ? t.author : "",
     html: render(v.text || "", R), stages: m.epic ? null : closed ? closedStages(stages(v, stage)) : stages(v, stage).map((x, i) => ({ ...x, small: v.progress && v.progress.stages && v.progress.stages[i] && v.progress.stages[i].fact ? v.progress.stages[i].fact.text : x.small })),
     detail: !closed && v.progress && v.progress.detail ? { tone: v.progress.detail.tone, rows: (v.progress.detail.rows || []).map((row) => row.map((p) => (p.kind === "since" ? { kind: "since", pre: p.pre, minutes: Math.max(1, Math.round((now / 1000 - Number(p.at)) / 60)) } : p))), ticks: v.progress.detail.ticks || null } : null,
-    frozen: frozen ? (stage === "plan" ? "planned" : stage === "build" ? "built" : "epic") : null,
+    frozen: frozen ? frozenAs(stage) : null,
     actions: m.epic ? null : ps.actions, question: ps.question, stale: m.epic ? null : ps.stale,
     ask: v.millwright && v.millwright.ask ? { question: v.millwright.ask.question, options: v.millwright.ask.answers ? v.millwright.ask.options || [] : [] } : null,
     acts: v.millwright && v.millwright.acts ? v.millwright.acts.map((a) => a.what) : [],
-    pr: stage === "review" && link ? link.href : null,
-    tryIt: stage !== "ship" ? tryIt(v.tryIt || (t && t.tryIt)) : null,
-    release: stage !== "ship" && t && t.release && !m.epic ? t.release : null,
+    pr: inReview(stage) && link ? link.href : null,
+    tryIt: !shipped(stage) ? tryIt(v.tryIt || (t && t.tryIt)) : null,
+    release: !shipped(stage) && t && t.release && !m.epic ? t.release : null,
     // A ticket in a release can be found on the board; one in an epic ships
     // with its epic, so it has no release of its own to choose.
     inRelease: !!(t && t.release),

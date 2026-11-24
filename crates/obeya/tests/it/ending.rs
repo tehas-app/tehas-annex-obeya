@@ -4,7 +4,8 @@
 
 use std::sync::Arc;
 
-use obeya::industry::{HttpIndustry, Industry, NOT_READER, On};
+use obeya::industry::read::NOT_READER;
+use obeya::industry::{HttpIndustry, Industry, On};
 use obeya::memory::LocalMemory;
 use obeya::session::Standing;
 use obeya::web::App;

@@ -2,7 +2,7 @@
 // state and opener, its text, then its comments in order, rendered by the
 // one Markdown renderer. Pure.
 import { render } from "./obeya-markdown.js";
-import { ago, closeWordsOf, closedOf, isWizard, stageName, tryIt, words } from "./obeya-text.js";
+import { ago, closeWordsOf, closedOf, isWizard, shipped, stageName, tryIt, words } from "./obeya-text.js";
 import { refs, ticketOf } from "./obeya-store.js";
 import { chatAt } from "./obeya-route.js";
 /** @import { Entry, LogComment, LogHead, LogModel } from "./obeya-types" */
@@ -47,7 +47,7 @@ export function model(s, _p, now) {
     by: (opened && opened.who) || (t && t.author) || "", at: opened && opened.at ? ago(opened.at, now) : "",
     labels: (t && Array.isArray(t.labels) ? t.labels : []).filter((l) => typeof l === "string" && l),
     // The pull request's preview while it serves, under the logbook.
-    preview: stage !== "ship" ? tryIt(v.tryIt || (t && t.tryIt)) : null,
+    preview: !shipped(stage) ? tryIt(v.tryIt || (t && t.tryIt)) : null,
     html: render(v.text || "", R),
     comments: log.filter((e) => e.kind !== "opened").map((e) => e.kind === "closed" ? closing(s, e, now)
       : { who: e.who || "", bot: /\[bot\]$/.test(e.who || ""), at: ago(e.at, now), html: render(e.text || "", R) }),

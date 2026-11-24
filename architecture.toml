@@ -467,6 +467,17 @@ comment = "//"
 max = 0
 why = "Added by O8.1 at today's count: the live stream's readers compare its kinds, obeya-page.js 7 and obeya-page.state.js 5. Only the live words count, so the log entries' kinds (obeya-log.model.js, obeya-text.js) do not. O8.6 (branch obeya-v2-o8-6) has them compare LIVE in obeya-events.js, to 0, and the stream's opening event sets the clock in the data module's bridge, not in the store."
 
+[[check]]
+id = "page-words"
+rule = "R1"
+what = "the pages compare the stage, slot and press-kind words only in obeya-text.js, whose helpers (shipped, working, frozenAs, isCurrent, isNext, closing, asks and the rest) read them; obeya-routes.js alone writes a press's body by its kind"
+pattern = '\bstage\s*(===|!==)\s*"(idea|queue|plan|build|review|stop|ship)"|(===|!==)\s*"(idea|queue|plan|build|review|ship|current|next|backlog)"|"(idea|queue|plan|build|review|stop|ship|current|next|backlog)"\s*(===|!==)|(?<!\bl\.)\bkind\s*(===|!==)\s*"(start|retry|top|hold|release|refine|answer|reply|close)"|\bcase "(idea|queue|plan|build|review|stop|ship|current|next|backlog|start|retry|top|hold|release|refine|answer|reply|close)"'
+files = ["crates/obeya/assets/**/*.js"]
+allowed = ["crates/obeya/assets/obeya-text.js", "crates/obeya/assets/obeya-routes.js", "crates/obeya/assets/test/**"]
+comment = "//"
+max = 0
+why = "Added by DRY-R1 item 1 (branch v2/oA) at 0, from the dry-run grade's R1 item (the overseer's grade at 532f53f): 47 lines outside the two allowed files compared these words as literals on the base (board.model 9, chat.model 9, mega.model 5, acts.render 4, board.render 4, ticket.model 4, topbar.model 2, chat.render 1, composer.model 1, fit 1, log.model 1, ticket.render 1). They call obeya-text.js now, or, in obeya-fit.js, name the press by its kind in the order lists as FIRST and LAST already do. obeya-routes.js is allowed: the page's one client writes each press's body by its kind (the switch in pressBody), the wire's edge, as it alone writes the routes (page-api-routes). Words that are not stages, slots or presses are not counted: a list's kind (l.kind, where release names a list), a progress mark (done, stop), the releases plan's finished, a sheet's kind. The words as data (a default stage, the slot lists in board.model, list.model and route.js) are not comparisons and are not counted."
+
 # R1: the contract's names stay in their owners (docs/architecture.md, "Contract").
 
 [[check]]
@@ -554,8 +565,8 @@ standard = "rust-inward"
 only = ["industry", "answers", "asks", "outcomes", "plain", "decide", "Fut"]
 never = ["industry::http", "industry::read"]
 files = ["crates/obeya/src/industry.rs"]
-max = 4
-why = "With O7.2a merged: `outcomes` (Down, Fail, Refusal, Why) is in `only`, since O7.2a moved the outcomes beside the answers as port types. Added by the shared architecture.py tightening (PM work-a8's ruling, 2026-11-24) at today's count, a fork-value correction: no check saw the port reach its adapters before. The 4: industry.rs:20 and 21 (pub mod http; pub mod read;) and 23 and 24 (pub use http::HttpIndustry; pub use read::{KEY_REFUSED, NOT_READER};). O7's crate cut, the port in a crate of its own and its adapters outside it, takes it to 0."
+max = 3
+why = "O7.3 (branch obeya-v2-o7-3), 4 to 3: industry.rs no longer re-exports read's KEY_REFUSED and NOT_READER; the two tests that named them (tests/it/ending.rs, industry_samples.rs) name industry::read:: directly. The 3 left: pub mod http; pub mod read; and pub use http::HttpIndustry (a tehas-e2e path). With O7.2a merged: `outcomes` (Down, Fail, Refusal, Why) is in `only`, since O7.2a moved the outcomes beside the answers as port types. Added by the shared architecture.py tightening (PM work-a8's ruling, 2026-11-24) at today's count, a fork-value correction: no check saw the port reach its adapters before. The 4: industry.rs:20 and 21 (pub mod http; pub mod read;) and 23 and 24 (pub use http::HttpIndustry; pub use read::{KEY_REFUSED, NOT_READER};). O7's crate cut, the port in a crate of its own and its adapters outside it, takes it to 0."
 
 [[check]]
 id = "crate-core"
