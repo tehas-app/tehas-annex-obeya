@@ -4,8 +4,10 @@
 // the page goes on. Pure.
 import { DOWN } from "./obeya-text.js";
 
-/** The sentence an answer gives for itself, or DOWN. @param {any} body */
-export const why = (body) => (body && typeof body.error === "string" ? body.error : DOWN);
+/** @import { Body, ReleasesFed, TicketsFed } from "./obeya-types" */
+
+/** The sentence an answer gives for itself, or DOWN. @param {unknown} body */
+export const why = (body) => { const e = /** @type {Body} */ (body)?.error; return typeof e === "string" ? e : DOWN; };
 
 /** An answer that says the factory cannot be read now. @param {unknown} body */
 export const unreadable = (body) => ({ down: true, error: why(body) });
@@ -16,13 +18,13 @@ export const unreadable = (body) => ({ down: true, error: why(body) });
  * 404 is unreadable.
  * @param {unknown} body
  */
-export const noReleases = (body) => (/** @type {{ planned?: unknown } | null} */ (body)?.planned === false ? { none: why(body) } : unreadable(body));
+export const noReleases = (body) => (/** @type {Body} */ (body)?.planned === false ? { none: why(body) } : unreadable(body));
 
 /**
  * Every status from 400 to 599, each read by `fn` from the body: what does
  * not answer 2xx is shown in place, as the page did before the feeds, never
  * thrown into an island. A 401 asks for a sign-in all the same (the feed's meta).
- * @param {(body: any) => any} fn
+ * @param {(body: unknown) => unknown} fn
  */
 const failing = (fn) => Object.fromEntries(Array.from({ length: 200 }, (_, i) => [400 + i, fn]));
 
@@ -41,11 +43,11 @@ export const VIEW = failing(unreadable);
  * cannot be read now, the releases with the sentence for when they are
  * not there, and `noReleases`, industry's sentence when the factory plans
  * none: an empty plan, not a factory that cannot be read.
- * @param {any} tickets @param {any} releases
+ * @param {TicketsFed | null | undefined} tickets @param {ReleasesFed | null | undefined} releases
  */
 export function factory(tickets, releases) {
   const t = tickets && !tickets.down ? tickets.tickets || [] : null;
-  const r = releases || {};
+  const r = releases || { none: "" };
   return {
     tickets: t,
     readable: !!tickets && !tickets.down,

@@ -400,7 +400,7 @@ otherwise.
 | Helper tool names | `src/tools.rs`, the `Tool` enum (`Tool::ALL`, its names, `Tool::parse`; `Name::Unknown` for a name Obeya does not know) | the prompts (`src/system-*.md`), prompt craft; `FixtureModel` calls a `Tool` (`src/fixture.rs`, `call`). At the fork: tools.rs 29 lines, fixture.rs 20 | `tool-names` | done (O5) |
 | The prompt's sentences | `src/turn.rs` (`INTRO`, `CATCH_UP_ASK`, `ABOUT`, `FROZEN_WHILE`, `TICKET_DATA`, `NOTE_LEAD`, `SESSION_IS_OPEN`) and `src/decide.rs` (`FROM_THE_PLUGIN`), as consts | `FixtureModel` compares with the consts. At the fork it parsed 13 back, written again | `prompt-sentences` | done (O5) |
 | Stage words and names | `decide::state::Stage` (`WORDS`, `name`; the stage filter in `src/tools.rs` reads `Stage::WORDS` since O6.3) | the names again in `assets/obeya-text.js`, `obeya-progress.js` | none | O8 |
-| Press kinds and labels; close reasons; the note limit; input limits; chat id and ticket number forms | `src/decide.rs`; since O6.6 the chat id and ticket number forms in `decide::refs` and the command names in `decide::commands`; since O6.7 the input limits in `decide::limits` and the comment limit in `decide::logbook` | the page writes them again (obeya-text.js, obeya-fit.js, obeya-acts.render.js, obeya-composer.render.js, obeya-markdown.js, obeya-route.js), and some have drifted: the command name's 32 characters, the chat id at `obeya-markdown.js:23`, a leading zero at `obeya-acts.render.js:613` | none | O8 |
+| Press kinds and labels; close reasons; the note limit; input limits; chat id and ticket number forms | `src/decide.rs`; since O6.6 the chat id and ticket number forms in `decide::refs` and the command names in `decide::commands`; since O6.7 the input limits in `decide::limits` and the comment limit in `decide::logbook`; since O6.8 the press kinds in `asks::PressKind::WORDS`, the close reasons in `asks::CloseReason::WORDS`, the labels in `decide::presses` and the note limit in `decide::closing` | the page writes them again (obeya-text.js, obeya-fit.js, obeya-acts.render.js, obeya-composer.render.js, obeya-markdown.js, obeya-route.js), and some have drifted: the command name's 32 characters, the chat id at `obeya-markdown.js:23`, a leading zero at `obeya-acts.render.js:613` | none | O8 |
 | Offer rules (one point, one change, three proposals) | `src/tools.rs`, mixed with I/O: `run`, `propose_press`, `propose_move`, `propose_text`, `propose_change`, `draft_ticket` (`tools.rs:257,481-770,870-919`) | none | none | O5 |
 | The release cap of ten and Auto release | industry's `queue` crate (AGENTS rule 5) | `src/fixture.rs:31,996-1071` plays it; the page's words at `obeya-board.model.js:12-13`, `obeya-tour.js:42` | none | O2 |
 
@@ -424,8 +424,8 @@ otherwise.
 | The host bridge out (`bridge::fragment`, `src/bridge.rs:60`) | `fragment`, `notes_fresh`, `note_of` | `src/web.rs:555-586` | pure; `fragment.json` sample | yes | returns `Value`; bridge.rs 1 signature | O6 |
 | The fixture's control (`World`, `src/fixture.rs:1317`, via `App::fixture()`) | `reset`, `set_state`, `choice_time`, and more | called from web.rs, web/api.rs, web/chat.rs:1014, main.rs | it is the fake | no; the shell depends on it (R7, R8) | `World::filed() -> Vec<Value>` | O2, O7 |
 | The page files (`src/assets.rs`) | `find`, `href`, `shell`, `live` | `build.rs`; the filesystem in live mode | none | yes | none | none |
-| The page's client (the asks, `ask.<name>` in `assets/obeya-routes.js` since O8.3, handed on as `P.ask` since O8.4; the client under them, `call`, private to the module since O8.5b) | each ask answers `{ok: true, body}` or `{ok: false, why, said, body}`; `why` is `unanswered` for a request that could not be made | the kit's `press` | `assets/test/routes.test.mjs` and `data.test.mjs` fake `fetch` | no | `body: any` from `call`; every caller branches on `ok` and `why` since O8.5b | O8 (O8.13) |
-| The page's feeds (`person`, `tickets`, `releases`, `view(n)`) | kit feeds with the accept maps of `obeya-answers.js`, which read the answer's body as obeya-routes.js's `bodies` parses it (O8.12) | the kit's `feed` | `data.test.mjs`, `answers.test.mjs` | yes | `data: any`; releases and view are industry's JSON | O4, O8 |
+| The page's client (the asks, `ask.<name>` in `assets/obeya-routes.js` since O8.3, handed on as `P.ask` since O8.4; the client under them, `call`, private to the module since O8.5b) | each ask answers `{ok: true, body}` or `{ok: false, why, said, body}`; `why` is `unanswered` for a request that could not be made | the kit's `press` | `assets/test/routes.test.mjs` and `data.test.mjs` fake `fetch` | no | `body: unknown` from `call` since O8.13e; every caller branches on `ok` and `why` since O8.5b | O8 (O8.13) |
+| The page's feeds (`person`, `tickets`, `releases`, `view(n)`) | kit feeds with the accept maps of `obeya-answers.js`, which read the answer's body as obeya-routes.js's `bodies` parses it (O8.12) | the kit's `feed` | `data.test.mjs`, `answers.test.mjs` | yes | tickets and releases typed once where they are made (`TicketsFeed`, `ReleasesFeed` in `assets/obeya-types.d.ts`, O8.13e); person and view still `data: any`; releases and view are industry's JSON | O4, O8 |
 | The page's live stream (`live`, `obeya-data.render.js:83`) | `live(on, out)`, `out` given the why of the status that ended it (O8.5b) | the kit's `stream` | `data.test.mjs`, `events.test.mjs` | yes | `e.data: any`; the readers compare its kinds through `LIVE` (`live-kinds-pages`), and the bridge sets the clock from the opening event (O8.6); proposed for O8: `live(out)` the one bridge from the stream to page events; over SSE since O8.8 | O8 (O8.6, O8.8, O8.9) |
 | The sign-in hand-off (`signIn`, `assets/obeya-signin.js:60`) | `signIn(w, landing, trade)` | `window.open`, `postMessage` | the oracle's `signin-built.js` | yes | `card(P: any)` | none |
 | The page context `P` (`assets/obeya-page.js:393-396`) and island events (`emit`) | every helper of the page, typed `any`; `emit(verb, detail)` | the controller; the kit's `island` | `events.test.mjs` for the events | yes | `any` throughout; the island key in `assets/obeya-events.js` (`islandEvent`, `page-events`) since O8.6; proposed for O8: a `Page` typedef | O8 (O8.6, O8.13) |
@@ -458,6 +458,22 @@ clock, storage, timer or randomness, and import no outer module
 | Ambient read | Where | Why | Goes |
 | --- | --- | --- | --- |
 | `getTimezoneOffset`, `toLocaleDateString`, `getHours` | `assets/obeya-chat.model.js:15,17,111` | the browser's zone and locale, so a day and an hour are the person's own | stays |
+
+The pages' types' written floor, with its reason (`pages-untyped`,
+O8.13e): 0. The check counts only Obeya's own modules. `assets/kit` is the
+tehas kit as vendored (`vendor/tehas`), which git tracks as one symlink;
+the check lists files with git, cannot open the link as a file and skips
+it, so the kit's own `data: any` at the feed edge is outside the count (in
+tehas, O8.15). All 105 left after O8.13e are Obeya's own: the person's and
+a ticket's view's feeds (`View`), the live stream's events (the `Events`
+detail map), the models' outputs drawn by their renders, and the page
+context's own helpers. They are the next step's, to 0.
+
+`State`'s `needs`, `commands`, `hits`, `listHits`, `uploads` and `view`,
+and `Ticket`'s `hold`, are `any` in `assets/obeya-types.d.ts`. The check
+reads only `assets/**/*.js`, so it does not count them, and did not when
+they were continuation lines of the typedef in obeya-store.js. They are
+the next step's too, and no count will show them going.
 
 ### Found on the way
 
@@ -671,7 +687,7 @@ ticket view's `chat`. The rules for 1.x:
 - It is never the person's act. Obeya shows a press as sent only from
   industry's `pending` and its own notes of the person's presses, and
   counts a chat item's press by another login as someone else's
-  (`decide::others_pressed`). No "you", no own styling, no "Sent".
+  (`decide::blueprint::others_pressed`). No "you", no own styling, no "Sent".
 - The question's presses stay open after it, so the person can answer
   again.
 - "Answered by <plugin>" is not drawn in 1.x.
@@ -736,7 +752,7 @@ with this.
 | `tests-gateway-wire` | R7 | 14 | 0 | 0 |
 | `prompt-sentences` | R1 | 13 | 0 | 0 |
 | `tool-names` | R1 | 20 | 0 | 0 |
-| `untyped-signatures` | R4 | 151 | 97 | 97 |
+| `untyped-signatures` | R4 | 151 | 96 | 96 |
 | `untyped-fields` | R4 | 12 | 2 | 2 |
 | `industry-port-untyped` | R4 | 5 | 0 | 0 |
 | `pages-untyped` | R4 | 228 | 224 | 224 |
@@ -759,14 +775,14 @@ with this.
 | `cli-flags` | R1 | 0 | 0 | 0 |
 | `exit-codes` | R1 | 0 | 0 | 0 |
 | `bridge-fragment` | R1 | 0 | 0 | 0 |
-| `core-untyped` | R4 | 49 | 40 | 40 |
-| `decide-root` | R5 | 163 | 86 | 86 |
+| `core-untyped` | R4 | 49 | 37 | 37 |
+| `decide-root` | R5 | 163 | 54 | 54 |
 | `state-words` | R1 | 43 | 0 | 0 |
 
 Every check is at or below its fork value, and so is every max. The
 three reports are not checks and have no max, but grew: `public-items`
-580 at the fork, 759 at the tip; `page-exports` 200 at the fork, 215 at
-the tip; `core-surface` 172 at the fork, 190 at the tip (O6.3: the six
+580 at the fork, 762 at the tip; `page-exports` 200 at the fork, 215 at
+the tip; `core-surface` 172 at the fork, 191 at the tip (O6.3: the six
 new items of `decide::state` and its module line, less `urgent`, which
 went to the fixture; O6.4: the module lines of `decide::tickets` and
 `decide::releases` and `releases::where_said`, less `mark_frozen` and
@@ -776,7 +792,11 @@ went to the fixture; O6.4: the module lines of `decide::tickets` and
 `news::Acted`, the millwright's action in Obeya's words; O6.7: the
 module lines of `needs`, `choices`, `limits` and `logbook`, less
 `RECENT_MAX`, `Refusal::name`, which went to web/api.rs, and
-`MESSAGE_CHARS` and `FILES_PER_MESSAGE`, now private, so no change).
+`MESSAGE_CHARS` and `FILES_PER_MESSAGE`, now private, so no change;
+O6.8: the module lines of `presses`, `closing` and `blueprint`, and
+`closing::Field` and `closing::Asked`, less `PRESS_KINDS`,
+`CLOSE_REASONS` and `SENT_WAITING`, which went, and `REPLY_MAX`, now
+private).
 
 To measure again, from the owner's checkout:
 
@@ -809,8 +829,8 @@ No check's count at the tip, and no max, is above its fork value
 work between the fork and O6 added the items and lines before the
 checks existed (the Idea stage, D22, the answer press, D26, the unknown
 states, D28, the phase names, D32, and O4.8). O6.3 took them to 156 and
-0, O6.4 took `decide-root` to 144, O6.6 to 118, O6.5 to 111 and O6.7
-to 86. `decide-root` falls with each move of O6, to 0 at O6.9.
+0, O6.4 took `decide-root` to 144, O6.6 to 118, O6.5 to 111, O6.7
+to 86 and O6.8 to 54. `decide-root` falls with each move of O6, to 0 at O6.9.
 
 Counts raised on the way and since lowered, such
 as `untyped-signatures` (O5.2, O4.1) and `core-inward` (O4.4), are in

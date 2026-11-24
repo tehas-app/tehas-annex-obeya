@@ -7,6 +7,7 @@ import type { presses, progress } from "./obeya-chat.model.js";
 import type { usePage } from "./obeya-page.state.js";
 import type { ask } from "./obeya-routes.js";
 import type { windows } from "./obeya-events.js";
+import type { Feed } from "./kit/feed.js";
 
 // A chat as the page lists it (obeya-store.js names it Chat for the models).
 export type Chat = {
@@ -140,7 +141,11 @@ export type Act = {
 export type Item = { k: string; day: string; v?: undefined } | { k: string; v: LineView; day?: undefined };
 
 // A ticket as /tickets lists it, and a press on it as offered.
-export type Ticket = import("./obeya-store.js").Ticket;
+export type Ticket = {
+  n: number; title: string; url: string; author: string; stage: string; kind: string; says: string; urgent: boolean;
+  frozen: boolean; pinned: boolean; epic: number | null; isEpic: boolean; parts: number[];
+  release: string | null; hold: any; asked: boolean; tryIt?: { url: string; host: string } | null; labels?: string[];
+};
 export type Offered = { kind: string } & Record<string, unknown>;
 
 // What a ticket's view says of the planner's presses, to count them.
@@ -157,16 +162,15 @@ export type LineChoice = { seq: number; choice: string };
 
 // The page's context (obeya-page.js, `P`): what the parts loaded later
 // (the presses, the tour, the dialogs) read and ask through.
-type Person = import("./obeya-store.js").Person;
 type Mode = "push" | "replace";
 export type Page = {
   w: Window & typeof globalThis; d: Document; body: HTMLElement; f: string; landing: string;
-  S: () => Person; set: (p: Partial<Person>) => void; setCur: (p: Partial<import("./obeya-store.js").Open>) => void;
+  S: () => Person; set: (p: Partial<Person>) => void; setCur: (p: Partial<Open>) => void;
   page: ReturnType<typeof usePage>; ask: typeof ask;
   toast: (text: string, act?: { label: string; fn: () => void }) => void; write: (mode: Mode) => void;
   modal: (dlg: HTMLDialogElement) => void;
-  ticketNow: (n: number | null | undefined) => import("./obeya-store.js").Ticket | null;
-  releasesNow: () => Releases | null;
+  ticketNow: (n: number | null | undefined) => Ticket | null;
+  releasesNow: () => ReleasesFed | null | undefined;
   planning: ReturnType<typeof ask.plan> | null; peers: ReturnType<typeof windows>;
   here: Map<string, number>; there: Map<string, number>;
   endLive: () => void; boot: () => Promise<void>; signedOut: (text: string) => void;
@@ -179,3 +183,45 @@ export type Page = {
   newChat: (mode?: Mode) => void; reloadChat: () => Promise<void>; gone: (cid: string) => void;
   query: (q: string, now?: boolean) => void; clearSearch: () => void;
 };
+
+// What the models take (obeya-store.js): the chat in view, the person's
+// state with the factory's tickets and releases put in, and the person's
+// part alone.
+export type Open = {
+  cid: string | null; n: number | null; chat: Chat | null; lines: Line[]; missing: boolean;
+  loading: boolean; found: number | null; ref?: import("./obeya-route.js").ChatRef;
+};
+export type State = {
+  login: string; factory: string; base: string; version: string; attachments: boolean; canFile: boolean; experimental?: boolean;
+  phase: string; error: string; skew: number;
+  chats: Chat[]; pins: string[]; anchors: { tasks: boolean; milestones: boolean }; toured: boolean;
+  recent: { n: number; at: number }[]; needs: any[]; commands: any[];
+  tickets: Ticket[] | null; readable: boolean; releases: Releases | null; releasesError?: string; noReleases?: string; view?: any; down?: boolean;
+  cur: Open; mega: string | null; tab: string;
+  sheet: { kind: string; plan?: Planned | null; want?: boolean; save?: string } | null;
+  list: import("./obeya-route.js").ListRoute | null; listQ: string; listHits: any;
+  q: string; hits: any; searching: boolean; folded: boolean;
+  busy: Record<string, boolean>; uploads: any[]; prefill?: { text: string; k: number } | null;
+  logHidden: boolean;
+};
+export type Person = Omit<State, "busy" | "tickets" | "readable" | "releases" | "releasesError" | "noReleases" | "view" | "down">;
+
+// What the feeds of /tickets and /releases hold (obeya-data.render.js, typed
+// once where each feed is made), as obeya-answers.js reads the statuses: a
+// body that cannot be read now is `down` with the server's sentence, and
+// the releases of a factory that plans none are `none`, its sentence, and
+// releases not read yet are industry's 2xx `error` alone
+// (tests/industry-samples/releases.unread.json).
+export type Body = { error?: unknown; planned?: unknown } | null;
+// What a route of the page API answered (obeya-routes.js, call).
+export type Reply = { status: number; body: unknown };
+// What the live stream's refusal holds (kit/stream.js, error()).
+export type Refused = { data?: Body } | null;
+type Unreadable = { down: true; error: string; tickets?: undefined; slots?: undefined; basis?: undefined; none?: undefined };
+export type TicketsFed = { tickets?: Ticket[]; generatedAt?: string | null; down?: undefined; error?: undefined } | Unreadable;
+export type ReleasesFed = (Releases & { down?: undefined; none?: undefined; error?: undefined })
+  | { slots?: undefined; basis?: undefined; none: string; down?: undefined; error?: undefined }
+  | { error: string; slots?: undefined; basis?: undefined; none?: undefined; down?: undefined } | Unreadable;
+export type Fed<D> = Omit<Feed, "data" | "put"> & { readonly data: () => D | undefined; readonly put: (value: D) => void };
+export type TicketsFeed = Fed<TicketsFed>;
+export type ReleasesFeed = Fed<ReleasesFed>;
