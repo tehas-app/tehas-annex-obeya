@@ -4,6 +4,7 @@
 import { createEffect, html, onCleanup } from "./kit/vendor/solid.js";
 import { press, useModel, viewOn } from "./obeya-parts.render.js";
 import { model } from "./obeya-search.model.js";
+/** @import { Group, Hit, Search } from "./obeya-types" */
 
 export const mount = viewOn((props, ctx, host) => {
   const { emit } = ctx;
@@ -16,16 +17,16 @@ export const mount = viewOn((props, ctx, host) => {
   const outside = (e) => { if (res && !res.hidden && !host.contains(/** @type {Node} */ (e.target))) emit("fold"); };
   document.addEventListener("click", outside);
   onCleanup(() => document.removeEventListener("click", outside));
-  /** @param {any} x */
-  const go = (x) => (x.n ? emit("open-ticket", { n: x.n }) : emit("open-at", { cid: x.cid, seq: x.seq }));
-  /** @param {{ title: string, hits: any[], kind: string }} g */
+  /** @param {Hit} x */
+  const go = (x) => ("n" in x ? emit("open-ticket", { n: x.n }) : emit("open-at", { cid: x.cid, seq: x.seq }));
+  /** @param {Group} g */
   const group = (g) => !g.hits.length ? null : [
     html`<div class="obeya-res-head">${g.title}<span>${String(g.hits.length)}</span></div>`,
-    g.hits.slice(0, 7).map((x) => html`<button class=${"obeya-hit " + x.cls} type="button" onClick=${press(() => go(x))}><span class="obeya-where"><span class="obeya-dot"></span><b>${x.where}</b></span><span class="obeya-snip">${x.n
+    g.hits.slice(0, 7).map((x) => html`<button class=${"obeya-hit " + x.cls} type="button" onClick=${press(() => go(x))}><span class="obeya-where"><span class="obeya-dot"></span><b>${x.where}</b></span><span class="obeya-snip">${"n" in x
       ? html`<span class="obeya-num">${"#" + x.n}</span>` : null}<span>${x.snip[0]}${x.snip[1] ? html`<mark>${x.snip[1]}</mark>` : null}${x.snip[2]}</span>${x.related ? html`<span class="obeya-near-tag">related</span>` : null}</span></button>`),
     g.hits.length > 7 ? html`<button class="obeya-all" type="button" onClick=${press(() => emit("list", { in: g.kind }))}>${"View all " + g.hits.length}</button>` : null,
   ];
-  /** @param {any} x */
+  /** @param {Search} x */
   const draw = (x) => {
     if (!x.open) return null;
     if (x.searching) return html`<p class="obeya-searching">Searching…</p>`;
