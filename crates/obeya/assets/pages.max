@@ -374,12 +374,12 @@
 # after are typed by where they come from, so no cast is needed: the first
 # view, the total and the presses are lowered to what they measure.
 library solid 123689
-page obeya 215963 59699
-total obeya 409581 111409
+page obeya 215939 59699
+total obeya 409409 111409
 lazy account 4507
 lazy acts 40413
 lazy board 46344
-lazy columns 8828
+lazy columns 8761
 lazy commands 5058
 lazy debug 9196
 lazy dock 10231
@@ -387,7 +387,7 @@ lazy edit 5141
 lazy kit/events 2913
 lazy draft 5753
 lazy list 15918
-lazy log 17970
+lazy log 17889
 lazy mega 15456
 lazy preview 3639
 lazy prioritize 3086
@@ -400,10 +400,10 @@ island account 2963
 island board 34640
 island chat 33990
 island commands 3465
-island composer 10506
+island composer 10501
 island dock 3237
 island list 10520
-island log 11608
+island log 11527
 island mega 9626
 island search 5225
 island side 7499
