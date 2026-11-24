@@ -1,6 +1,6 @@
 //! The tests of decide's search: finding by words and by meaning.
 
-use obeya::decide::{self, search::Subject};
+use obeya_core::decide::{self, search::Subject};
 
 use crate::common::tickets;
 

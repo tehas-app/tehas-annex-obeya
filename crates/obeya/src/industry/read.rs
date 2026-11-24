@@ -5,13 +5,13 @@
 
 use serde::de::DeserializeOwned;
 
-use super::{Down, Fail, Refusal, Why};
-use crate::answers::{
+use obeya_core::answers::{
     Access, Answered, Applied, AskWaits, Board, Changed, Closed, Comment, Commented, Console,
     FACTORY_EVENTS, Filed, Flow, Hint, Me, Placed, Planned, RefillHint, ReleasePressed,
     ReleasesAnswer, ReportCan, Reported, SignedOut, Skills, Standing, Taken, TextAdded, Ticket,
     TicketHint, Tickets, Verbatim, View,
 };
+use obeya_core::outcomes::{Down, Fail, Refusal, Why};
 
 /// Industry's answer when Obeya's key is missing or wrong.
 pub const KEY_REFUSED: &str = "Obeya's key is missing or wrong";

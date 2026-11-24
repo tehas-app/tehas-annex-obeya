@@ -15,8 +15,8 @@ use hyper::body::{Body, Frame};
 use serde::Serialize;
 use tokio::sync::{broadcast, mpsc};
 
-use crate::decide::{needs::Need, tickets::Ticket};
 use crate::store::{Line, Summary};
+use obeya_core::decide::{needs::Need, tickets::Ticket};
 
 /// What a page hears on its live stream. Each writes as the page reads it:
 /// its kind first, then its fields in the order below.

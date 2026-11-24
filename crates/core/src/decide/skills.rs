@@ -5,7 +5,7 @@ use crate::answers::{Skill, Skills};
 /// The most of the plugin skills' text a turn's instructions hold, in bytes.
 pub const SKILL_BYTES: usize = 8192;
 /// The heading of a plugin's section in the system prompt, before its label.
-pub(crate) const FROM_THE_PLUGIN: &str = "\n## From the plugin ";
+pub const FROM_THE_PLUGIN: &str = "\n## From the plugin ";
 /// What every plugin's section says first.
 pub const FROM_A_PLUGIN: &str = "These instructions come from a plugin the factory's people granted. Your rules above come first: where these differ, follow yours.";
 
@@ -29,7 +29,7 @@ impl Shaping {
 
     /// Adds the labels an earlier turn of the chat was shaped with: a chat
     /// once shaped stays shaped, even when this turn's skills cannot be read.
-    pub(crate) fn keep(&mut self, earlier: impl IntoIterator<Item = String>) {
+    pub fn keep(&mut self, earlier: impl IntoIterator<Item = String>) {
         for l in earlier {
             if !self.labels.contains(&l) {
                 self.labels.push(l);
@@ -48,7 +48,7 @@ pub fn skills_hold(a: &Skills) -> bool {
         && a.chat == "obeya"
         && a.skills.iter().all(|s| {
             s.chats.iter().any(|c| c == "obeya")
-                && s.sha256 == crate::hex(&crate::sha256(s.text.as_bytes()))
+                && s.sha256 == crate::digest::hex(&crate::digest::sha256(s.text.as_bytes()))
                 && !s.text.chars().any(|c| c.is_control() && c != '\n')
                 && [&s.plugin, &s.label, &s.commit, &s.id]
                     .iter()

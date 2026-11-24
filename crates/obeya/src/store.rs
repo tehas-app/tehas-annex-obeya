@@ -112,8 +112,8 @@ const USES_KEPT_MS: i64 = 2 * 86_400_000;
 /// The file key of a login: the first 32 hex digits of SHA-256 of the
 /// lower-cased login.
 pub fn key_of(login: &str) -> String {
-    let digest = crate::sha256(login.to_lowercase().as_bytes());
-    crate::hex(&digest)[..32].to_owned()
+    let digest = obeya_core::digest::sha256(login.to_lowercase().as_bytes());
+    obeya_core::digest::hex(&digest)[..32].to_owned()
 }
 
 fn lock(m: &Mutex<Connection>) -> MutexGuard<'_, Connection> {
@@ -761,15 +761,15 @@ pub struct Pressed {
 #[serde(rename_all = "camelCase")]
 pub struct Status {
     pub n: u64,
-    pub from: Option<crate::decide::state::Stage>,
-    pub to: Option<crate::decide::state::Stage>,
+    pub from: Option<obeya_core::decide::state::Stage>,
+    pub to: Option<obeya_core::decide::state::Stage>,
     pub by: String,
     pub from_name: String,
     pub to_name: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub says: Option<String>,
     #[serde(default, rename = "try", skip_serializing_if = "Option::is_none")]
-    pub try_it: Option<crate::decide::tickets::TryIt>,
+    pub try_it: Option<obeya_core::decide::tickets::TryIt>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub preview_up: Option<bool>,
 }
@@ -1343,14 +1343,14 @@ impl Person {
         title: Option<String>,
         at: i64,
     ) -> Result<Chat, String> {
-        if !crate::decide::refs::is_chat_id(cid) || self.has_cid(cid)? {
+        if !obeya_core::decide::refs::is_chat_id(cid) || self.has_cid(cid)? {
             return Err("that chat id cannot be used".to_owned());
         }
         let cid = cid.to_owned();
         let chats = self.chats(factory)?;
         let used: Vec<&str> = chats.iter().map(|c| c.helper.as_str()).collect();
         let c = Chat {
-            helper: crate::decide::naming::helper_name(&cid, &used).to_owned(),
+            helper: obeya_core::decide::naming::helper_name(&cid, &used).to_owned(),
             cid,
             factory: factory.to_owned(),
             title,
@@ -1637,20 +1637,22 @@ impl Person {
                 let rows = s.query_map([cid], line_of)?;
                 rows.collect::<rusqlite::Result<_>>()?
             };
-            let facts: Vec<crate::decide::choices::LineFacts> = lines
+            let facts: Vec<obeya_core::decide::choices::LineFacts> = lines
                 .iter()
-                .map(|l| crate::decide::choices::LineFacts {
+                .map(|l| obeya_core::decide::choices::LineFacts {
                     seq: l.seq,
                     person: l.who == Speaker::Person,
                     choices: l.data.choices.is_some(),
                     chosen: l.data.choices.as_ref().is_some_and(|c| c.chosen.is_some()),
                 })
                 .collect();
-            let at = crate::decide::choices::choice_now(&facts, seq);
-            match crate::decide::choices::choice_press(seen, now, at) {
-                crate::decide::choices::ChoicePress::Go => {}
-                crate::decide::choices::ChoicePress::Closed => return Ok(Err(Claim::Closed)),
-                crate::decide::choices::ChoicePress::Stale => return Ok(Err(Claim::Stale(now))),
+            let at = obeya_core::decide::choices::choice_now(&facts, seq);
+            match obeya_core::decide::choices::choice_press(seen, now, at) {
+                obeya_core::decide::choices::ChoicePress::Go => {}
+                obeya_core::decide::choices::ChoicePress::Closed => return Ok(Err(Claim::Closed)),
+                obeya_core::decide::choices::ChoicePress::Stale => {
+                    return Ok(Err(Claim::Stale(now)));
+                }
             }
             let Some(mut line) = lines.into_iter().find(|l| l.seq == seq) else {
                 return Ok(Err(Claim::Closed));

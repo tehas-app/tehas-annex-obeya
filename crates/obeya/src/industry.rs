@@ -6,12 +6,12 @@
 use tokio::sync::mpsc;
 
 use crate::Fut;
-use crate::answers::{
+use obeya_core::answers::{
     Access, Answered, Applied, Board, Changed, Closed, Comment, Console, Filed, Flow, Hint, Me,
     Placed, Planned, ReleasePressed, ReportCan, Reported, SignedOut, Skills, Taken, TextAdded,
     Ticket, Tickets, View,
 };
-use crate::asks::{
+use obeya_core::asks::{
     ApplyAsk, ChangeAsk, Close, CommentAsk, FileAsk, MoveAsk, Press, ReleaseKind, ReportAsk,
 };
 
@@ -20,7 +20,8 @@ pub mod read;
 
 pub use http::HttpIndustry;
 
-pub use crate::outcomes::{Down, Fail, Refusal, Why};
+use obeya_core::outcomes::Down;
+pub use obeya_core::outcomes::Fail;
 
 /// Who asks, and about which factory: the person's frame session at
 /// industry and the factory's name. Every factory call carries both.

@@ -19,7 +19,7 @@ impl AsCame {
     }
 
     /// For the industry adapter and the fixture alone.
-    pub(crate) fn as_json(&self) -> &Value {
+    pub fn as_json(&self) -> &Value {
         &self.0
     }
 }
@@ -253,10 +253,10 @@ pub struct ReportAsk {
 impl ReportAsk {
     /// The longest title of a debug output filed as an issue (D17), in
     /// characters, as industry takes it.
-    pub(crate) const TITLE_MAX: usize = 200;
+    pub const TITLE_MAX: usize = 200;
     /// What a person says in each of the two answers of a filing, at most,
     /// in characters.
-    pub(crate) const SAID_MAX: usize = 4000;
+    pub const SAID_MAX: usize = 4000;
     /// The most a debug output filed may be, in bytes.
-    pub(crate) const OUTPUT_MAX: usize = 2 << 20;
+    pub const OUTPUT_MAX: usize = 2 << 20;
 }

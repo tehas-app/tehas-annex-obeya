@@ -1,6 +1,6 @@
 //! The tests of decide's limits: what a person may send.
 
-use obeya::decide::limits::{self, Refusal};
+use obeya_core::decide::limits::{self, Refusal};
 
 #[test]
 fn limits() {

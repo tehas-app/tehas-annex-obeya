@@ -2,9 +2,9 @@
 //! ticket does, shown first and made by the person's press.
 
 use hyper::Method;
-use obeya::asks::ChangeAsk;
-use obeya::decide;
-use obeya::industry::{Refusal, Why};
+use obeya_core::asks::ChangeAsk;
+use obeya_core::decide;
+use obeya_core::outcomes::{Refusal, Why};
 use serde_json::{Value, json};
 
 use obeya::model::Message;

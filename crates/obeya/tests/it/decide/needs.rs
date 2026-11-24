@@ -2,7 +2,7 @@
 
 use std::collections::BTreeSet;
 
-use obeya::decide::needs::{self, ChatFacts, Need};
+use obeya_core::decide::needs::{self, ChatFacts, Need};
 
 use crate::common::tickets;
 

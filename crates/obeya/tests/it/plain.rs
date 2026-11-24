@@ -1,8 +1,8 @@
-//! Industry's sentences in Obeya's words (`obeya::plain`): no tracker named,
+//! Industry's sentences in Obeya's words (`obeya_core::plain`): no tracker named,
 //! no timing given, the meaning kept.
 
-use obeya::answers::Verbatim;
-use obeya::plain;
+use obeya_core::answers::Verbatim;
+use obeya_core::plain;
 use serde_json::{Value, json};
 
 /// The document as industry sends it.

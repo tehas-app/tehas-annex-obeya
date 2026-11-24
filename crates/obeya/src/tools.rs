@@ -11,17 +11,18 @@ use std::collections::BTreeSet;
 use serde::Serialize;
 use serde_json::{Value, json};
 
-use crate::asks::PressKind;
-use crate::decide::blueprint::Pressed;
-use crate::decide::releases::Slot;
-use crate::decide::state::Stage;
-use crate::decide::{self, tickets::Ticket};
-use crate::industry::{Fail, On};
+use crate::industry::On;
 use crate::model::{Args, Fields, Param, ToolSpec};
 use crate::store::{
     Act, Action, Adds, ChatKind, Draft, Edit, EditState, Pin, Queued, Shaped, Speaker, Sub,
 };
 use crate::web::App;
+use obeya_core::asks::PressKind;
+use obeya_core::decide::blueprint::Pressed;
+use obeya_core::decide::releases::Slot;
+use obeya_core::decide::state::Stage;
+use obeya_core::decide::{self, tickets::Ticket};
+use obeya_core::outcomes::Fail;
 
 /// The most proposals one turn makes.
 const PROPOSALS_MAX: usize = 3;
@@ -529,7 +530,7 @@ async fn read_ticket(ctx: &Ctx<'_>, args: &Args) -> Value {
         .industry
         .ticket(on, n)
         .await
-        .and_then(crate::answers::Ticket::read)
+        .and_then(obeya_core::answers::Ticket::read)
     {
         Ok(mut a) => {
             a.doc.plain_view();
@@ -545,7 +546,7 @@ async fn read_ticket(ctx: &Ctx<'_>, args: &Args) -> Value {
                         .collect()
                 })
                 .unwrap_or_default();
-            let q = crate::answers::read::<crate::answers::Question>(&v["question"]);
+            let q = obeya_core::answers::read::<obeya_core::answers::Question>(&v["question"]);
             read(json!({"ticket": {
                 "number": n, "title": v["title"], "says": v["state"]["says"], "kind": v["state"]["kind"],
                 "stage": decide::state::stage(v["state"]["kind"].as_str().unwrap_or("")),
@@ -617,7 +618,7 @@ fn read_chat(ctx: &Ctx<'_>, args: &Args) -> Value {
 /// and what to say of it (D16). An answer is named by its label (D26).
 /// Null when none waits.
 pub fn pending_json(view: &Value) -> Value {
-    let Some(v) = crate::answers::read::<crate::answers::View>(view) else {
+    let Some(v) = obeya_core::answers::read::<obeya_core::answers::View>(view) else {
         return Value::Null;
     };
     let Some(w) = v.waiting() else {
@@ -642,7 +643,7 @@ pub(crate) struct Asked<'a> {
 }
 
 impl<'a> Asked<'a> {
-    pub(crate) fn of(q: &'a crate::answers::Question) -> Asked<'a> {
+    pub(crate) fn of(q: &'a obeya_core::answers::Question) -> Asked<'a> {
         Asked {
             choices: q.offered().map(|(l, _)| l).collect(),
             why: q.why.as_deref(),
@@ -655,10 +656,10 @@ impl<'a> Asked<'a> {
 /// drafted blueprint, when it offers the answer that updates the issue.
 /// Null otherwise.
 pub(crate) fn blueprint_json(view: &Value) -> Value {
-    let q = crate::answers::read::<crate::answers::Question>(&view["question"]);
+    let q = obeya_core::answers::read::<obeya_core::answers::Question>(&view["question"]);
     let Some(update) = q
         .as_ref()
-        .and_then(|q| q.label_of(&crate::asks::Choice::Update.word()))
+        .and_then(|q| q.label_of(&obeya_core::asks::Choice::Update.word()))
     else {
         return Value::Null;
     };
@@ -778,9 +779,9 @@ async fn propose_press(ctx: &Ctx<'_>, left: &mut Left, args: &Args) -> Value {
     // An answer is one the question offers, by its label word for word,
     // read now, never the helper's own words (D26).
     if kind == "answer" {
-        let asked = view
-            .as_ref()
-            .and_then(|v| crate::answers::read::<crate::answers::Question>(&v["question"]));
+        let asked = view.as_ref().and_then(|v| {
+            obeya_core::answers::read::<obeya_core::answers::Question>(&v["question"])
+        });
         if !asked.is_some_and(|q| choice.is_some_and(|c| q.choice_of(c).is_some())) {
             return refused("give one of the question's choices word for word");
         }
@@ -792,7 +793,7 @@ async fn propose_press(ctx: &Ctx<'_>, left: &mut Left, args: &Args) -> Value {
             .and_then(|l| l.iter().find(|x| x["kind"] == json!(kind)))
     {
         enabled = rule["enabled"].as_bool().unwrap_or(false);
-        why = rule["why"].as_str().map(crate::plain::sentence);
+        why = rule["why"].as_str().map(obeya_core::plain::sentence);
     }
     left.offers.push(Offer {
         label: decide::presses::press_label(
@@ -953,7 +954,7 @@ async fn propose_change(ctx: &Ctx<'_>, left: &mut Left, args: &Args) -> Value {
         .industry
         .ticket(on, n)
         .await
-        .and_then(crate::answers::Ticket::read)
+        .and_then(obeya_core::answers::Ticket::read)
     {
         Ok(a) => a.read,
         Err(Fail::Down(_)) => return refused("the factory's records cannot be reached just now"),

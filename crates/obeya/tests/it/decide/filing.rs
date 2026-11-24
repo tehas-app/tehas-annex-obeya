@@ -1,7 +1,7 @@
 //! The tests of decide's filing: a draft's shape and what filing it says (D11).
 
-use obeya::decide;
-use obeya::decide::releases::Slot;
+use obeya_core::decide;
+use obeya_core::decide::releases::Slot;
 
 #[test]
 fn names_are_listed_as_a_sentence_lists_them() {

@@ -10,21 +10,22 @@ use bytes::Bytes;
 use http_body_util::{BodyExt as _, Full};
 use hyper::{Method, Request};
 use obeya::Fut;
-use obeya::answers::{
-    Access, Answered, Applied, AskWaits, Board, Changed, Closed, Comment, Commented, Console,
-    Filed, Flow, Hint, Me, Placed, Planned, ReleasePressed, ReleasesAnswer, ReportCan, Reported,
-    SignedOut, Skills, Standing, Taken, TextAdded, Ticket, Tickets, Verbatim, View,
-};
-use obeya::asks::{
-    ApplyAsk, AsCame, ChangeAsk, Close, CommentAsk, FileAsk, MoveAsk, Press, PressKind,
-    ReleaseKind, ReportAsk,
-};
 use obeya::config::{self, Config, Factory, Limits, MemoryKind, WorkshopReach};
-use obeya::industry::{Down, Fail, Industry, On, Refusal, Why, read};
+use obeya::industry::{Industry, On, read};
 use obeya::memory::{self, Doc, Hit, LocalMemory, Memory};
 use obeya::model::{Answer, Args, Failure, Message, Model, ToolCall, ToolSpec};
 use obeya::store::{Cleared, Command, Person, SqliteStore, Store, StoreFail};
 use obeya::web::App;
+use obeya_core::answers::{
+    Access, Answered, Applied, AskWaits, Board, Changed, Closed, Comment, Commented, Console,
+    Filed, Flow, Hint, Me, Placed, Planned, ReleasePressed, ReleasesAnswer, ReportCan, Reported,
+    SignedOut, Skills, Standing, Taken, TextAdded, Ticket, Tickets, Verbatim, View,
+};
+use obeya_core::asks::{
+    ApplyAsk, AsCame, ChangeAsk, Close, CommentAsk, FileAsk, MoveAsk, Press, PressKind,
+    ReleaseKind, ReportAsk,
+};
+use obeya_core::outcomes::{Down, Fail, Refusal, Why};
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
@@ -893,15 +894,15 @@ pub fn releases() -> Value {
 }
 
 /// Where each of [`TICKETS`] is, from [`RELEASES`].
-pub fn places() -> obeya::decide::releases::Places {
+pub fn places() -> obeya_core::decide::releases::Places {
     places_in(&releases())
 }
 
 /// The places in industry's R1 answer `v` as the port reads it; none when
 /// it does not read.
-pub fn places_in(v: &Value) -> obeya::decide::releases::Places {
-    obeya::answers::read(v)
-        .map(|r| obeya::decide::releases::Places::from_releases(&r))
+pub fn places_in(v: &Value) -> obeya_core::decide::releases::Places {
+    obeya_core::answers::read(v)
+        .map(|r| obeya_core::decide::releases::Places::from_releases(&r))
         .unwrap_or_default()
 }
 
@@ -909,9 +910,9 @@ pub fn places_in(v: &Value) -> obeya::decide::releases::Places {
 /// when it does not read as N3.
 pub fn tickets_in(
     v: &Value,
-    places: &obeya::decide::releases::Places,
-) -> Option<(Vec<obeya::decide::tickets::Ticket>, Option<String>)> {
-    obeya::answers::read(v).map(|t| obeya::decide::tickets::tickets_from(&t, places))
+    places: &obeya_core::decide::releases::Places,
+) -> Option<(Vec<obeya_core::decide::tickets::Ticket>, Option<String>)> {
+    obeya_core::answers::read(v).map(|t| obeya_core::decide::tickets::tickets_from(&t, places))
 }
 
 /// Industry as every test starts it: a sign-in, alice's standing in acme

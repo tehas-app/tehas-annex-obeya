@@ -1,7 +1,7 @@
 //! The tests of decide's state: industry's state words and what Obeya makes
 //! of them.
 
-use obeya::decide::{self, state::Stage};
+use obeya_core::decide::{self, state::Stage};
 use serde_json::json;
 
 #[test]

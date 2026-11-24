@@ -1,7 +1,7 @@
 //! The tests of decide's tickets: Obeya's ticket row from industry's list,
 //! and where a ready ticket can be tried.
 
-use obeya::decide::{self, state::Stage};
+use obeya_core::decide::{self, state::Stage};
 use serde_json::json;
 
 use crate::common::tickets;
@@ -26,8 +26,8 @@ fn tickets_read_from_industry_with_frozen_epics() {
     assert!(crate::common::tickets_in(&json!({"no": 1}), &crate::common::places()).is_none());
 }
 
-pub(super) fn preview(url: Option<&str>, state: &str) -> obeya::answers::Preview {
-    obeya::answers::Preview {
+pub(super) fn preview(url: Option<&str>, state: &str) -> obeya_core::answers::Preview {
+    obeya_core::answers::Preview {
         url: url.map(str::to_owned),
         state: state.to_owned(),
     }

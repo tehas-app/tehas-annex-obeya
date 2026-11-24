@@ -4,9 +4,9 @@
 //! the factory acts, and the helper keeps to all of it.
 
 use hyper::Method;
-use obeya::asks::Press;
-use obeya::industry::{Refusal, Why};
-use obeya::{answers, decide};
+use obeya_core::asks::Press;
+use obeya_core::outcomes::{Refusal, Why};
+use obeya_core::{answers, decide};
 use serde_json::{Value, json};
 
 use crate::common::{Ask, Sent, World, calls};

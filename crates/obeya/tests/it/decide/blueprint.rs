@@ -1,6 +1,6 @@
 //! The tests of decide's blueprint: the blueprint's question and session (D16).
 
-use obeya::decide::blueprint::{self, Pressed};
+use obeya_core::decide::blueprint::{self, Pressed};
 
 #[test]
 fn the_turn_the_persons_own_press_started_is_theirs() {

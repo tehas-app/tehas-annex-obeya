@@ -6,6 +6,7 @@ mod common;
 mod blueprint;
 mod bridge;
 mod config;
+mod crates;
 mod debug;
 mod decide;
 mod e2e_seam;

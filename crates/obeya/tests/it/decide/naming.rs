@@ -1,6 +1,6 @@
 //! The tests of decide's naming: a chat's helper's name and its title.
 
-use obeya::decide;
+use obeya_core::decide;
 
 #[test]
 fn helper_names_are_a_pure_pick_avoiding_used_ones() {

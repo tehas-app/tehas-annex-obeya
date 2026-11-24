@@ -15,7 +15,7 @@ pub fn session_text(n: u64) -> String {
 /// The press that adds a point agreed in a chat to a ticket's text.
 pub const ADD_TO_TICKET: &str = "Add to the ticket";
 /// The most characters a point has, as industry takes it.
-pub(crate) const POINT_CHARS: usize = 500;
+pub const POINT_CHARS: usize = 500;
 /// What the helper says when it offers the press: a text change ends a
 /// go-ahead, as the factory treats one.
 pub const ENDS_GO_AHEAD: &str =
@@ -108,7 +108,7 @@ pub fn edit_of(
 /// What a change was made from, to tell later whether the text changed
 /// since: the SHA-256 of the title and the text, in hex.
 pub fn text_base(title: &str, text: &str) -> String {
-    crate::hex(&crate::sha256(
+    crate::digest::hex(&crate::digest::sha256(
         format!("{}\n{}", title.trim(), text.trim()).as_bytes(),
     ))
 }

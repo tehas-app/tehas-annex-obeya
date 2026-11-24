@@ -14,20 +14,8 @@ use serde_json::{Value, json};
 use tokio::sync::{broadcast, mpsc};
 
 use crate::Fut;
-use crate::answers::{
-    self, Access, Answered, Applied, Board, Changed, Comment, Console, Flow, Hint, Me, Placed,
-    Planned, ReleasePressed, ReportCan, Reported, SignedOut, Skills, Taken, TextAdded, Ticket,
-    Tickets, View,
-};
-use crate::asks::{
-    ApplyAsk, ChangeAsk, Close, CloseReason, CommentAsk, FileAsk, MoveAsk, Place, Press,
-    ReleaseKind, ReportAsk,
-};
-use crate::decide;
-use crate::decide::releases::Slot;
-use crate::decide::state::Kind;
 use crate::industry::read::{self, NO_RELEASES};
-use crate::industry::{Down, Fail, Industry, On};
+use crate::industry::{Industry, On};
 use crate::memory::Memory;
 use crate::model::{Answer, Args, Failure, Message, Model, ToolCall, ToolSpec};
 use crate::store::Store;
@@ -35,6 +23,19 @@ use crate::store::{Action, ChatKind, Choice, Choices, Draft, Filed, LineData, Sp
 use crate::tools::Tool;
 use crate::turn;
 use crate::web::Fixture;
+use obeya_core::answers::{
+    self, Access, Answered, Applied, Board, Changed, Comment, Console, Flow, Hint, Me, Placed,
+    Planned, ReleasePressed, ReportCan, Reported, SignedOut, Skills, Taken, TextAdded, Ticket,
+    Tickets, View,
+};
+use obeya_core::asks::{
+    ApplyAsk, ChangeAsk, Close, CloseReason, CommentAsk, FileAsk, MoveAsk, Place, Press,
+    ReleaseKind, ReportAsk,
+};
+use obeya_core::decide;
+use obeya_core::decide::releases::Slot;
+use obeya_core::decide::state::Kind;
+use obeya_core::outcomes::{Down, Fail};
 
 pub const FACTORY: &str = "acme-web";
 pub const LOGIN: &str = "alice";
@@ -576,7 +577,7 @@ fn sample_skills() -> Value {
     let skill = |id: &str, about: &str, text: &str| {
         json!({"plugin": "specs", "label": "Spec interview", "commit": "0123456789abcdef0123456789abcdef01234567",
                "id": id, "about": about, "chats": ["obeya"], "text": text,
-               "sha256": crate::hex(&crate::sha256(text.as_bytes()))})
+               "sha256": obeya_core::digest::hex(&obeya_core::digest::sha256(text.as_bytes()))})
     };
     json!({"api": 1, "chat": "obeya", "skills": [
         skill("grill", "Interview the person until the ticket has no open decision",
@@ -712,7 +713,7 @@ impl State {
     fn flow(&self, n: u64, now_ms: i64) -> Option<Value> {
         let i = self.items.get(&n)?;
         let v = self.view(n, now_ms)?;
-        let secs = |at: i64| crate::bridge::rfc3339(at * 1000);
+        let secs = |at: i64| obeya_core::bridge::rfc3339(at * 1000);
         let now = now_ms / 1000;
         let mut events: Vec<Value> =
             vec![json!({"at": secs(now - 40 * 3600), "who": Self::author(n),
@@ -1008,7 +1009,7 @@ impl State {
                 .map(|(n, i)| (n, i.state.clone()))
                 .collect::<Vec<_>>()
         );
-        crate::hex(&crate::sha256(text.as_bytes()))[..16].to_owned()
+        obeya_core::digest::hex(&obeya_core::digest::sha256(text.as_bytes()))[..16].to_owned()
     }
 
     fn board(&self) -> Value {
@@ -1116,7 +1117,7 @@ impl State {
             return json!({"mode": "off", "state": "off", "at": null, "why": ROLL_OFF, "auto": false});
         }
         if self.pending == Some(kind) {
-            let at = self.prepared_at.map(crate::bridge::rfc3339);
+            let at = self.prepared_at.map(obeya_core::bridge::rfc3339);
             return json!({"mode": "prepare", "state": "prepared", "at": at, "why": null, "auto": self.auto});
         }
         let why = if self.pending.is_some() {
@@ -1578,7 +1579,7 @@ impl World {
 
     /// A press on ticket `n` that industry answered, kept for its flow.
     fn pressed(&self, n: u64, press: &Value, answer: &Said) {
-        let at = crate::bridge::rfc3339(self.now());
+        let at = obeya_core::bridge::rfc3339(self.now());
         let kind = press_kind(press["kind"].as_str(), press.get("by").is_some());
         let words = match (kind, press["choice"].as_str()) {
             ("answer", Some(c)) => format!("{LOGIN} answered: {c}"),

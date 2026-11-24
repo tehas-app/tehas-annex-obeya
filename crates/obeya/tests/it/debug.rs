@@ -6,13 +6,13 @@ use std::time::Duration;
 
 use http_body_util::BodyExt as _;
 use hyper::Method;
-use obeya::answers::{self, Flow};
 use obeya::config::Factory;
 use obeya::debug;
 use obeya::fixture::{self, FixtureIndustry, FixtureModel, World as Sample};
 use obeya::memory::LocalMemory;
 use obeya::store::{Line, Speaker, SqliteStore, Store};
 use obeya::web::App;
+use obeya_core::answers::{self, Flow};
 use serde_json::{Value, json};
 
 use crate::common::{TestDir, site};
@@ -96,7 +96,7 @@ fn industrys_sample_reads_and_the_report_answers_too() {
 #[test]
 fn the_events_are_merged_oldest_first_with_their_time_and_who() {
     assert_eq!(
-        obeya::bridge::rfc3339(ms("2026-11-20T10:00:00Z")),
+        obeya_core::bridge::rfc3339(ms("2026-11-20T10:00:00Z")),
         "2026-11-20T10:00:00Z"
     );
     let flow: Flow = answers::read(&industry_sample()).unwrap();

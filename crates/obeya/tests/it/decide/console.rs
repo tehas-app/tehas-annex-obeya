@@ -1,7 +1,7 @@
 //! The tests of decide's console: a piece of a ticket's session console,
 //! checked and cleaned.
 
-use obeya::decide;
+use obeya_core::decide;
 
 #[test]
 fn a_session_piece_is_checked_and_cleaned() {
@@ -9,7 +9,7 @@ fn a_session_piece_is_checked_and_cleaned() {
     // As the port reads industry's answer: a shape that does not read as
     // a console is none, as a piece that does not hold.
     let piece = |v: serde_json::Value| {
-        obeya::answers::read::<obeya::answers::Console>(&v)
+        obeya_core::answers::read::<obeya_core::answers::Console>(&v)
             .and_then(|c| decide::console::session_piece(&c))
             .map(|s| json!(s))
     };

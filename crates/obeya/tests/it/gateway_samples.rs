@@ -44,7 +44,8 @@ use obeya::gateway::Gateway;
 use obeya::memory::LocalMemory;
 use obeya::store::{ChatKind, SqliteStore};
 use obeya::web::App;
-use obeya::{Secret, decide, tools};
+use obeya::{Secret, tools};
+use obeya_core::decide;
 use serde_json::{Value, json};
 use tokio::net::TcpListener;
 
@@ -112,7 +113,7 @@ fn the_manifest_names_the_commit_and_every_sample_whole() {
     let mut named = BTreeSet::new();
     for l in lines {
         let (sum, name) = l.split_once("  ").expect("sum  name");
-        let got = obeya::hex(&obeya::sha256(text(name).as_bytes()));
+        let got = obeya_core::digest::hex(&obeya_core::digest::sha256(text(name).as_bytes()));
         assert_eq!(got, sum, "{name} was changed after it was recorded");
         named.insert(name.to_owned());
     }
@@ -589,7 +590,7 @@ async fn a_shaped_turn_asks_as_before() {
         json!({"api": 1, "chat": "obeya", "skills": [
             {"plugin": "specs", "label": "Spec interview", "commit": "0123456789abcdef0123456789abcdef01234567",
              "id": "grill", "about": "Interview", "chats": ["obeya"], "text": grill,
-             "sha256": obeya::hex(&obeya::sha256(grill.as_bytes()))}]}),
+             "sha256": obeya_core::digest::hex(&obeya_core::digest::sha256(grill.as_bytes()))}]}),
     );
     room.shows(
         415,

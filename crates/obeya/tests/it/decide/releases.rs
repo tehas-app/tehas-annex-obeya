@@ -1,7 +1,7 @@
 //! The tests of decide's releases: where a ticket sits among the releases.
 
-use obeya::decide;
-use obeya::decide::releases::Slot;
+use obeya_core::decide;
+use obeya_core::decide::releases::Slot;
 use serde_json::{Value, json};
 
 #[test]
@@ -60,7 +60,7 @@ fn the_places_are_industrys_three_releases_and_no_live_one() {
 
 #[test]
 fn a_slot_word_obeya_does_not_plan_with_is_kept_as_it_came() {
-    use obeya::answers::SlotWord;
+    use obeya_core::answers::SlotWord;
     for slot in Slot::ALL {
         assert_eq!(SlotWord::from(slot.word().to_owned()), SlotWord::Plan(slot));
         assert_eq!(Slot::of(slot.word()), Some(slot));
