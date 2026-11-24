@@ -901,7 +901,37 @@ the two limit keys in `decide.rs`'s refusal names, and the fixture's
 `"factories"` in industry's `serves` answer, a word the fixture no
 longer writes since it answers the port.
 
-Every check is at or below its fork value, and so is every max. The
+The shared checks, tightened (ARCH-TIGHTEN, PM work-a8's ruling,
+2026-11-24). `scripts/architecture.py` gained standard patterns, the
+same bytes in tehas, industry and Obeya, and the checks below name one
+in place of their own pattern. They now see what the old patterns did
+not, so their fork values and maxes move. These are fork-value
+corrections, not rises: the code did not change, the reading did.
+Measured at the fork a38547a3 by the method above, with this change's
+script and `architecture.toml`; the old fork values are the table's, which the old script still gives. The
+table above keeps its old numbers for these checks; the ones here
+replace them.
+
+| Check | Rule | Old fork | New fork | Old max | New max | Why it moved |
+| --- | --- | --- | --- | --- | --- | --- |
+| `untyped-signatures` | R4 | 151 | 154 | 84 | 87 | a signature past the `;` of `[Vec<u64>; 3]`, where the old `end` stopped: three in fixture.rs |
+| `untyped-fields` | R4 | 12 | 13 | 2 | 8 | newtypes, tuple structs, `pub(crate)` and type aliases over `Value`; at the fork, store.rs's `Record` alias |
+| `core-inward` | R8 | 9 | 11 | 4 | 7 | an allowlist now: `crate::hex` and `crate::sha256` from the core, and `crate::asks`, which came later |
+| `adapters-inward` | R8 | 2 | 6 | 2 | 6 | an allowlist now: `crate::Secret` in gateway.rs and the industry adapter, `crate::related` and `crate::store` in memory.rs |
+| `port-to-adapter` | R8 | none | 2 | none | 4 | new: the industry port declaring and re-exporting its adapters, `http` and `read` |
+| `public-items` (report) | R5 | 580 | 582 | | | `pub use`: web.rs's two at the fork; at the tip those and industry.rs's two re-exports, 688 to 692 |
+
+`port-to-adapter` is the one check above its fork value. At the fork
+the industry port and its adapter were one file, `industry.rs`, so the
+port had no adapter module to reach: its 2 there are the adapter's own
+reach to `crate::Secret` and `crate::config`, which `adapters-inward`
+counts too. O4.1 and O4.9 split the adapter out into `industry/read.rs`
+and `industry/http.rs`, and the 4 today are the port's module lines and
+re-exports of the two. O7's crate cut takes it to 0. `types-inward`,
+`store-inward` and `page-models-inward` now name a standard too, and
+count the same; `core-surface` lists the same 195. No other check moved.
+
+Every other check is at or below its fork value, and so is every other max. The
 three reports are not checks and have no max, but grew: `public-items`
 580 at the fork, 687 at the tip; `page-exports` 200 at the fork, 216 at
 the tip; `core-surface` 172 at the fork, 195 at the tip, all measured at
