@@ -578,8 +578,8 @@ standard = "rust-inward"
 only = ["industry", "answers", "asks", "outcomes", "plain", "decide", "Fut"]
 never = ["industry::http", "industry::read"]
 files = ["crates/obeya/src/industry.rs"]
-max = 4
-why = "With O7.2a merged: `outcomes` (Down, Fail, Refusal, Why) is in `only`, since O7.2a moved the outcomes beside the answers as port types. Added by the shared architecture.py tightening (PM work-a8's ruling, 2026-11-24) at today's count, a fork-value correction: no check saw the port reach its adapters before. The 4: industry.rs:20 and 21 (pub mod http; pub mod read;) and 23 and 24 (pub use http::HttpIndustry; pub use read::{KEY_REFUSED, NOT_READER};). O7's crate cut, the port in a crate of its own and its adapters outside it, takes it to 0."
+max = 3
+why = "O7.3 (branch obeya-v2-o7-3), 4 to 3: industry.rs no longer re-exports read's KEY_REFUSED and NOT_READER; the two tests that named them (tests/it/ending.rs, industry_samples.rs) name industry::read:: directly. The 3 left: pub mod http; pub mod read; and pub use http::HttpIndustry (a tehas-e2e path). With O7.2a merged: `outcomes` (Down, Fail, Refusal, Why) is in `only`, since O7.2a moved the outcomes beside the answers as port types. Added by the shared architecture.py tightening (PM work-a8's ruling, 2026-11-24) at today's count, a fork-value correction: no check saw the port reach its adapters before. The 4: industry.rs:20 and 21 (pub mod http; pub mod read;) and 23 and 24 (pub use http::HttpIndustry; pub use read::{KEY_REFUSED, NOT_READER};). O7's crate cut, the port in a crate of its own and its adapters outside it, takes it to 0."
 
 [[check]]
 id = "program-fixture"
