@@ -1,6 +1,5 @@
 [package]
 name = "obeya-core"
-version = "0.6.7"
 description = "tehas-obeya's core: industry's answers and asks as types, and the pure decisions"
 edition.workspace = true
 rust-version.workspace = true
