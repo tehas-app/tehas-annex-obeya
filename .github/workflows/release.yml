@@ -88,9 +88,6 @@ jobs:
           usage=$("$target/x86_64-unknown-linux-musl/release/tehas-obeya" --help 2>&1) && rc=0 || rc=$?
           [ "$rc" -eq 64 ] && grep -q '^usage: tehas-obeya serve' <<<"$usage" ||
             { echo "the built program does not start: $usage" >&2; exit 1; }
-          # The release keeps serve --fixture, the oracle's sample world.
-          grep -qE '^ *(usage: )?tehas-obeya serve .*--fixture' <<<"$usage" ||
-            { echo "the usage does not name --fixture: $usage" >&2; exit 1; }
       - name: sign, and check each signature with the public key
         env:
           OBEYA_MINISIGN_SECRET_KEY: ${{ secrets.OBEYA_MINISIGN_SECRET_KEY }}

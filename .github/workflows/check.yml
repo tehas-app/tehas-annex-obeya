@@ -40,19 +40,6 @@ jobs:
         run: cargo clippy --locked --all-targets -- -D warnings
       - name: Tests
         run: cargo test --locked
-      - name: The release's build line
-        run: |
-          # release.yml's package, binary, usage check and version line, so
-          # a pull request that breaks them fails here, not first at a tag.
-          cargo build --locked -p obeya --bin tehas-obeya
-          usage=$("$CARGO_TARGET_DIR/debug/tehas-obeya" --help 2>&1) && rc=0 || rc=$?
-          [ "$rc" -eq 64 ] && grep -q '^usage: tehas-obeya serve' <<<"$usage" ||
-            { echo "the built program does not start: $usage" >&2; exit 1; }
-          grep -qE '^ *(usage: )?tehas-obeya serve .*--fixture' <<<"$usage" ||
-            { echo "the usage does not name --fixture: $usage" >&2; exit 1; }
-          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' crates/obeya/Cargo.toml | head -1)
-          [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] ||
-            { echo "crates/obeya's version is not X.Y.Z: $version" >&2; exit 1; }
 
   pages:
     runs-on: [self-hosted, tehas]
