@@ -309,10 +309,10 @@ why = "Added by O6.2 at today's count (the O6 design counted 167 at 11179cc; the
 [[check]]
 id = "state-words"
 rule = "R1"
-what = "industry's state words are matched in decide/state.rs alone; the fixture speaks them as industry does"
-pattern = '"(queued|waits|blocked|held|not_ready|in_review|planning|running|refreshing|needs_person|question|done)"\s*(if\b.*?)?(=>|\|)|(==|!=|\|)\s*"(queued|waits|blocked|held|not_ready|in_review|planning|running|refreshing|needs_person|question|done)"|\b(stage|stage_name|state_words|said|own_frozen|is_ready|blueprint_open|frozen_while)\("(queued|waits|blocked|held|not_ready|in_review|planning|running|refreshing|needs_person|question|done)"'
+what = "industry's state words are matched in decide/state.rs alone, as its Kind; the fixture writes them as industry does and matches the Kind"
+pattern = '"(queued|waits|blocked|held|not_ready|in_review|planning|running|refreshing|needs_person|question|done|phase)"\s*(if\b.*?)?(=>|\|)|(==|!=|\|)\s*"(queued|waits|blocked|held|not_ready|in_review|planning|running|refreshing|needs_person|question|done|phase)"|\b(stage|stage_name|state_words|said|own_frozen|is_ready|blueprint_open|frozen_while)\("(queued|waits|blocked|held|not_ready|in_review|planning|running|refreshing|needs_person|question|done|phase)"'
 files = ["crates/obeya/src/**/*.rs"]
-allowed = ["crates/obeya/src/decide/state.rs", "crates/obeya/src/fixture.rs", "crates/obeya/src/fixture/**"]
+allowed = ["crates/obeya/src/decide/state.rs"]
 comment = "//"
 max = 0
 why = "Added by O6.2 at today's count: decide.rs 37, web/chat.rs 4, bridge.rs 2, plain.rs 2. It matches comparisons, match arms (a guard between the word and the arrow included, as in needs) and calls with a word, so JSON keys such as \"waits\" and \"question\" in the shell are not counted. O6.3 (branch obeya-v2-o6-3) took it to 0: the words are matched in decide/state.rs (Stage::WORDS, Stage::name, is_held, waits_on and the rest), urgent went to the fixture, and the callers ask state."

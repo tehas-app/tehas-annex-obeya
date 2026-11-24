@@ -24,6 +24,7 @@ use crate::asks::{
     ReleaseKind, ReportAsk,
 };
 use crate::decide;
+use crate::decide::state::Kind;
 use crate::industry::read::{self, NO_RELEASES};
 use crate::industry::{Down, Fail, Industry, On};
 use crate::model::{Answer, Args, Failure, Message, Model, ToolCall, ToolSpec};
@@ -192,7 +193,7 @@ pub fn urgent(kind: &str, labels: &[String]) -> bool {
     let problem = labels
         .iter()
         .any(|l| l.eq_ignore_ascii_case("bug") || l.eq_ignore_ascii_case("urgent"));
-    problem || matches!(kind, "needs_person" | "question")
+    problem || matches!(Kind::of(kind), Kind::NeedsPerson | Kind::Question)
 }
 
 /// A ticket's title from what a person said.
@@ -278,15 +279,15 @@ pub fn asks(text: &str) -> bool {
 }
 
 fn says(kind: &str) -> &'static str {
-    match kind {
-        "planning" => "Drawing the blueprint",
-        "running" => "Being worked on",
-        "in_review" => "Waiting for a merge",
-        "needs_person" => "Stopped, needs a person",
-        "question" => "Waiting on an answer",
-        "not_ready" => "Not assigned",
-        "done" => "Done",
-        "phase" => "In tehas:p-audit-review",
+    match Kind::of(kind) {
+        Kind::Planning => "Drawing the blueprint",
+        Kind::Running => "Being worked on",
+        Kind::InReview => "Waiting for a merge",
+        Kind::NeedsPerson => "Stopped, needs a person",
+        Kind::Question => "Waiting on an answer",
+        Kind::NotReady => "Not assigned",
+        Kind::Done => "Done",
+        Kind::Phase => "In tehas:p-audit-review",
         _ => "Waiting its turn",
     }
 }
@@ -303,7 +304,7 @@ struct StateOf {
 
 /// Industry's `state` for `kind`.
 fn state_of(kind: &'static str) -> StateOf {
-    let phase = (kind == "phase").then_some(PHASE_LABEL);
+    let phase = (Kind::of(kind) == Kind::Phase).then_some(PHASE_LABEL);
     StateOf {
         kind,
         says: says(kind),
@@ -322,15 +323,15 @@ fn busy(state: &str) -> bool {
 /// Obeya's kind for a prototype state, as it reads industry's.
 fn obeya_kind(state: &str) -> String {
     let kind = kind_of(state);
-    decide::state::kind_of(kind, (kind == "phase").then_some(PHASE_LABEL))
+    decide::state::kind_of(kind, (Kind::of(kind) == Kind::Phase).then_some(PHASE_LABEL))
 }
 
 fn tone(kind: &str) -> &'static str {
-    match kind {
-        "planning" | "running" | "refreshing" | "phase" => "run",
-        "question" | "needs_person" => "ask",
-        "held" | "waits" | "blocked" | "in_review" => "wait",
-        "queued" => "go",
+    match Kind::of(kind) {
+        Kind::Planning | Kind::Running | Kind::Refreshing | Kind::Phase => "run",
+        Kind::Question | Kind::NeedsPerson => "ask",
+        Kind::Held | Kind::Waits | Kind::Blocked | Kind::InReview => "wait",
+        Kind::Queued => "go",
         _ => "idle",
     }
 }
@@ -3160,14 +3161,14 @@ impl FixtureModel {
         let ticket_chat = !wizard && !system.contains(&format!("{}epic #", turn::ABOUT));
         if ticket_chat && let Some(n) = about {
             // Its own work: being built, or its blueprint drawn; not its epic's.
-            let frozen_while = |kind| {
+            let frozen_while = |kind: Kind| {
                 system.contains(&format!(
                     "{}{}",
                     turn::FROZEN_WHILE,
-                    decide::state::frozen_while(kind)
+                    decide::state::frozen_while(kind.word())
                 ))
             };
-            if frozen_while("running") || frozen_while("planning") {
+            if frozen_while(Kind::Running) || frozen_while(Kind::Planning) {
                 if asks(u) {
                     return done(
                         String::new(),
