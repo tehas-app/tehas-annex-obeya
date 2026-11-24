@@ -1,7 +1,7 @@
 //! The tests of decide's text: a ticket's text: a point agreed in a chat, a
 //! change of the whole, and when it stays as it is.
 
-use obeya::decide;
+use obeya_core::decide;
 
 #[test]
 fn a_point_for_the_text_is_one_line_of_at_most_500_characters() {

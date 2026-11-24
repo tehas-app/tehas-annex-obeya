@@ -1,7 +1,7 @@
 //! The tests of decide's choices: where a helper's choice stands, and a
 //! press on it.
 
-use obeya::decide::choices;
+use obeya_core::decide::choices;
 
 #[test]
 fn a_choice_stands_open_until_chosen_or_replaced() {

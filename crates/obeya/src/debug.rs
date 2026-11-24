@@ -7,10 +7,10 @@
 
 use serde_json::{Map, Value, json};
 
-use crate::answers::Flow;
-use crate::bridge::rfc3339;
 use crate::mask::{mask_secrets, mask_value};
 use crate::store::{Line, Record, Speaker};
+use obeya_core::answers::Flow;
+use obeya_core::bridge::rfc3339;
 
 /// One of the viewer's chats about the ticket: its name as a mention gives
 /// it (`Mustikka#s6jm98q59`), its helper's name, its lines and its records.

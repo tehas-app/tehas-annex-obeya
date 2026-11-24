@@ -14,14 +14,10 @@
 use std::future::Future;
 use std::pin::Pin;
 
-pub mod answers;
-pub mod asks;
 pub mod assets;
-pub mod bridge;
 pub mod clock;
 pub mod config;
 pub mod debug;
-pub mod decide;
 pub mod fixture;
 pub mod gateway;
 pub mod industry;
@@ -30,9 +26,6 @@ pub mod mask;
 pub mod memory;
 pub mod model;
 pub mod origin;
-pub mod outcomes;
-pub mod plain;
-pub mod related;
 mod secrets;
 pub mod session;
 pub mod store;
@@ -40,6 +33,7 @@ pub mod tools;
 pub mod turn;
 pub mod web;
 
+pub use obeya_core::{answers, decide};
 pub use secrets::{GATEWAY_KEY_FILE, KEY_MIN, OBEYA_KEY, group_secret, obeya_key, scrubbed};
 
 /// A future a trait object can hand back.
@@ -59,28 +53,10 @@ impl Secret {
     }
 }
 
-/// `bytes` as lowercase hex.
-pub fn hex(bytes: &[u8]) -> String {
-    const DIGITS: &[u8; 16] = b"0123456789abcdef";
-    let mut s = String::with_capacity(bytes.len() * 2);
-    for b in bytes {
-        s.push(char::from(DIGITS[usize::from(b >> 4)]));
-        s.push(char::from(DIGITS[usize::from(b & 0xf)]));
-    }
-    s
-}
-
-/// SHA-256 of `bytes`.
-pub fn sha256(bytes: &[u8]) -> Vec<u8> {
-    ring::digest::digest(&ring::digest::SHA256, bytes)
-        .as_ref()
-        .to_vec()
-}
-
 /// Whether two secrets are equal, in a time that says neither where they
 /// differ nor how long either is: their hashes are compared, every byte.
 fn same(a: &[u8], b: &[u8]) -> bool {
-    let (a, b) = (sha256(a), sha256(b));
+    let (a, b) = (obeya_core::digest::sha256(a), obeya_core::digest::sha256(b));
     let diff = a.iter().zip(&b).fold(0u8, |acc, (x, y)| acc | (x ^ y));
     std::hint::black_box(diff) == 0
 }

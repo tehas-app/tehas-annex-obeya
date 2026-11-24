@@ -1,7 +1,7 @@
 //! The tests of decide's closing: closing a ticket (D15).
 
-use obeya::asks::{Close, CloseReason, PressKind};
-use obeya::decide::closing::{self, Asked, Field};
+use obeya_core::asks::{Close, CloseReason, PressKind};
+use obeya_core::decide::closing::{self, Asked, Field};
 
 #[test]
 fn a_close_is_held_to_industrys_shape_before_it_goes_out() {

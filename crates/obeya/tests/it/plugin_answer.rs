@@ -6,8 +6,8 @@
 //! open to the person.
 
 use hyper::Method;
-use obeya::asks::{AnswerAsk, Choice, Press};
-use obeya::{answers, decide};
+use obeya_core::asks::{AnswerAsk, Choice, Press};
+use obeya_core::{answers, decide};
 use serde_json::{Value, json};
 
 use crate::common::{Ask, Sent, World};

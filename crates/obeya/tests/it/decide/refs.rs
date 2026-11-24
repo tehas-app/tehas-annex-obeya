@@ -1,7 +1,7 @@
 //! The tests of decide's refs: chat ids and ticket numbers, and where text
 //! names them.
 
-use obeya::decide;
+use obeya_core::decide;
 
 #[test]
 fn chat_ids_have_a_letter_and_no_look_alikes() {

@@ -13,14 +13,7 @@ use hyper::{Response, StatusCode};
 use serde_json::{Value, json};
 
 use super::{App, Out, Who, error};
-use crate::answers::{self, Board, Hint, RefillHint, ReleasesAnswer, Ticket, Verbatim};
-use crate::asks::{AnswerAsk, AsCame, ChangeAsk, MoveAsk, Place, Press, PressKind};
-use crate::decide;
-use crate::decide::closing::{Asked, Field};
-use crate::decide::news;
-use crate::decide::releases::Slot;
-use crate::decide::state::Stage;
-use crate::industry::{Down, Fail, On, Why};
+use crate::industry::On;
 use crate::live::News;
 use crate::store::{
     Act, Action, ChatKind, Choice, Choices, EditState, Internal, Line, LineData, Person, Pressed,
@@ -28,6 +21,14 @@ use crate::store::{
 };
 use crate::tools::{self, NOT_SHARED};
 use crate::turn::{self, Mode};
+use obeya_core::answers::{self, Board, Hint, RefillHint, ReleasesAnswer, Ticket, Verbatim};
+use obeya_core::asks::{AnswerAsk, AsCame, ChangeAsk, MoveAsk, Place, Press, PressKind};
+use obeya_core::decide;
+use obeya_core::decide::closing::{Asked, Field};
+use obeya_core::decide::news;
+use obeya_core::decide::releases::Slot;
+use obeya_core::decide::state::Stage;
+use obeya_core::outcomes::{Down, Fail, Why};
 
 /// What the helper says when the person's own store cannot be read: never
 /// an empty chat, "not shared" or "no such command".
@@ -450,7 +451,7 @@ async fn status(app: &Arc<App>, login: &str, factory: &str) -> String {
     let Some(slot) = r.slots.iter().find(|x| x.slot.plan() == Some(Slot::Next)) else {
         return unread;
     };
-    let tickets: Vec<&crate::answers::BoardTicket> =
+    let tickets: Vec<&obeya_core::answers::BoardTicket> =
         slot.units.iter().flat_map(|u| &u.tickets).collect();
     let done = tickets.iter().filter(|t| t.stage == "finished").count();
     let title = slot.title.as_deref().unwrap_or("The next release");
@@ -592,7 +593,9 @@ pub(super) fn with_stage(app: &App, factory: &str, n: u64, view: Verbatim) -> Va
         v["state"]["phase"].as_str(),
     );
     if let Some(o) = v.as_object_mut() {
-        let preview = o.remove("preview").and_then(|p| crate::answers::read(&p));
+        let preview = o
+            .remove("preview")
+            .and_then(|p| obeya_core::answers::read(&p));
         let link = decide::tickets::try_it(preview.as_ref());
         o.insert("tryIt".to_owned(), json!(link));
     }
@@ -879,7 +882,7 @@ pub(super) async fn close(
         ),
         None,
     );
-    let said = crate::plain::sentence(&decide::closing::close_said(&closed.said));
+    let said = obeya_core::plain::sentence(&decide::closing::close_said(&closed.said));
     Ok((said, with_stage(app, factory, n, closed.view.doc)))
 }
 

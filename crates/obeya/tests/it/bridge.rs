@@ -1,4 +1,4 @@
-use obeya::bridge;
+use obeya_core::bridge;
 
 use crate::common::tickets;
 

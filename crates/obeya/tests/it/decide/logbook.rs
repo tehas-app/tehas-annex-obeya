@@ -1,6 +1,6 @@
 //! The tests of decide's logbook: a chat as one comment on the ticket.
 
-use obeya::decide::logbook;
+use obeya_core::decide::logbook;
 
 #[test]
 fn a_logbook_comment_always_fits_and_keeps_the_newest_lines() {

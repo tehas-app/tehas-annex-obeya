@@ -832,7 +832,7 @@ impl Verbatim {
     }
 
     /// Industry's own sentence in it, when it gave one.
-    pub(crate) fn said(&self) -> Option<&str> {
+    pub fn said(&self) -> Option<&str> {
         self.0["error"].as_str()
     }
 
@@ -913,7 +913,7 @@ impl Verbatim {
     /// both presses off and says they cannot be read, never on (D24). A roll
     /// that does not read, or does not hang together, is left out of its
     /// offer: the page then says nothing of it, never that it rolls (D13).
-    pub(crate) fn plain_presses(&mut self) {
+    pub fn plain_presses(&mut self) {
         let body = &mut self.0;
         if let Some(b) = body.as_object_mut() {
             let r = b.entry("release").or_insert(Value::Null);
@@ -1039,7 +1039,7 @@ impl Verbatim {
     /// `said`. The sentence and the document without it; None when `said`
     /// is not text, or not there. Whether the rest reads as a view is
     /// `industry::read::close`'s.
-    pub(crate) fn closed(&self) -> Option<(String, Verbatim)> {
+    pub fn closed(&self) -> Option<(String, Verbatim)> {
         let mut view = self.0.clone();
         match view.as_object_mut()?.remove("said") {
             Some(Value::String(said)) => Some((said, Verbatim(view))),

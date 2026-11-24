@@ -5,14 +5,15 @@ use std::time::Duration;
 
 use http_body_util::BodyExt as _;
 use hyper::Method;
-use obeya::answers::{self as a, Answered, View};
-use obeya::asks::{self as k, Press};
 use obeya::config::Factory;
 use obeya::fixture::{self, FixtureIndustry, FixtureModel, World as Sample};
-use obeya::industry::{Down, Fail, Industry, On, Refusal, Why};
+use obeya::industry::{Industry, On};
 use obeya::memory::LocalMemory;
 use obeya::store::{SqliteStore, Store};
 use obeya::web::App;
+use obeya_core::answers::{self as a, Answered, View};
+use obeya_core::asks::{self as k, Press};
+use obeya_core::outcomes::{Down, Fail, Refusal, Why};
 use serde_json::{Value, json};
 
 use crate::common::{NOW, TestDir, site};
@@ -759,7 +760,8 @@ async fn a_release_is_prepared_then_released_in_two_presses() {
     let b = board().await;
     let mut release = b["release"].clone();
     assert!(
-        obeya::answers::read::<obeya::answers::Offers>(&release).is_some_and(|o| o.sound()),
+        obeya_core::answers::read::<obeya_core::answers::Offers>(&release)
+            .is_some_and(|o| o.sound()),
         "{release}"
     );
     // Next has open tickets: the minor is off and says why; the patch is on.
@@ -1155,8 +1157,8 @@ async fn the_blueprint_sample_takes_an_answer_by_its_word_and_posts_nothing() {
     let v = blueprinted(&fx).await;
     assert_eq!(v["state"]["kind"], "question");
     let both = json!([
-        {"label": obeya::decide::blueprint::UPDATE_ISSUE, "choice": "update"},
-        {"label": obeya::decide::blueprint::END_SESSION, "choice": "end"}
+        {"label": obeya_core::decide::blueprint::UPDATE_ISSUE, "choice": "update"},
+        {"label": obeya_core::decide::blueprint::END_SESSION, "choice": "end"}
     ]);
     assert_eq!(v["question"]["answers"], both);
     assert!(
@@ -1172,7 +1174,7 @@ async fn the_blueprint_sample_takes_an_answer_by_its_word_and_posts_nothing() {
     assert!(v["pending"].is_null());
     assert!(notes(&fx, fixture::BLUEPRINTED).await.is_empty());
     // The page sends the label; industry is sent its word.
-    let end = json!({"kind": "answer", "choice": obeya::decide::blueprint::END_SESSION});
+    let end = json!({"kind": "answer", "choice": obeya_core::decide::blueprint::END_SESSION});
     let (status, got) = press(&fx, end.clone()).await;
     assert_eq!(status, 200, "{got}");
     let v = &got["view"];
@@ -1199,11 +1201,11 @@ async fn the_blueprint_sample_takes_an_answer_by_its_word_and_posts_nothing() {
     // The same press again is refused in industry's words.
     let (status, again) = press(&fx, end).await;
     assert_eq!(status, 409);
-    assert_eq!(again["error"], obeya::decide::presses::SENT_ALREADY);
+    assert_eq!(again["error"], obeya_core::decide::presses::SENT_ALREADY);
     // The other answer is sent, and replaces the one that waits.
     let (status, other) = press(
         &fx,
-        json!({"kind": "answer", "choice": obeya::decide::blueprint::UPDATE_ISSUE}),
+        json!({"kind": "answer", "choice": obeya_core::decide::blueprint::UPDATE_ISSUE}),
     )
     .await;
     assert_eq!(status, 200, "{other}");
@@ -1380,11 +1382,11 @@ async fn an_answer_the_factory_may_have_taken_says_so_and_notes_nothing() {
             || {
                 Fail::Refused(Refusal::new(
                     Why::Conflict,
-                    Some(obeya::decide::presses::SENT_ALREADY),
+                    Some(obeya_core::decide::presses::SENT_ALREADY),
                 ))
             },
             409,
-            obeya::decide::presses::SENT_ALREADY,
+            obeya_core::decide::presses::SENT_ALREADY,
         ),
     ];
     for (outcome, status, said) in outcomes {
@@ -1401,7 +1403,7 @@ async fn an_answer_the_factory_may_have_taken_says_so_and_notes_nothing() {
         .await;
         let (got, body) = press(
             &fx,
-            json!({"kind": "answer", "choice": obeya::decide::blueprint::UPDATE_ISSUE}),
+            json!({"kind": "answer", "choice": obeya_core::decide::blueprint::UPDATE_ISSUE}),
         )
         .await;
         assert_eq!((got, body["error"].as_str()), (status, Some(said)));
@@ -1434,7 +1436,7 @@ async fn the_blueprint_sample_posts_a_reply_and_its_turn_starts_later() {
     assert_eq!(v["pending"]["kind"], "reply");
     let (status, again) = press(&fx, json!({"kind": "reply", "text": "And by hand."})).await;
     assert_eq!(status, 409);
-    assert_eq!(again["error"], obeya::decide::presses::SENT_ALREADY);
+    assert_eq!(again["error"], obeya_core::decide::presses::SENT_ALREADY);
     // Elsewhere no question of the planner waits for a reply.
     let (status, none) = fx
         .call(

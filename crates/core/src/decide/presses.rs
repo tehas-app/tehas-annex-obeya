@@ -80,7 +80,7 @@ pub struct Waiting<'a> {
 /// the same kind, and for an answer the same label. Another answer is not
 /// the same press: it replaces the one that waits. A second reply is the
 /// same press, since the factory reads only the newest one.
-pub(crate) fn same_press(waiting: &Waiting<'_>, kind: &str, choice: Option<&str>) -> bool {
+pub fn same_press(waiting: &Waiting<'_>, kind: &str, choice: Option<&str>) -> bool {
     waiting.kind == kind
         && (kind != "answer" || (waiting.label.is_some() && waiting.label == choice))
 }
@@ -123,7 +123,7 @@ pub fn stale_said(kind: &str, choice: Option<&str>) -> String {
 }
 
 /// How long industry keeps a press pending before it is stale: 30 minutes.
-pub(crate) const PENDING_STALE_MS: i64 = 30 * 60_000;
+pub const PENDING_STALE_MS: i64 = 30 * 60_000;
 
 /// The words a helper's answer must not use, with the button's own name
 /// for them: the press that has a blueprint drawn is "Ask for a blueprint".

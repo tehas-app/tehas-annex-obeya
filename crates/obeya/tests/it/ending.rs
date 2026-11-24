@@ -4,16 +4,17 @@
 
 use std::sync::Arc;
 
-use obeya::asks::{
-    ApplyAsk, AsCame, ChangeAsk, Close, CloseReason, CommentAsk, FileAsk, MoveAsk, Place, Press,
-    ReleaseKind, ReportAsk,
-};
-use obeya::decide::releases::Slot;
-use obeya::industry::{Down, Fail, HttpIndustry, Industry, NOT_READER, On};
+use obeya::industry::{HttpIndustry, Industry, NOT_READER, On};
 use obeya::memory::LocalMemory;
 use obeya::session::Standing;
 use obeya::store::{SqliteStore, Store};
 use obeya::web::App;
+use obeya_core::asks::{
+    ApplyAsk, AsCame, ChangeAsk, Close, CloseReason, CommentAsk, FileAsk, MoveAsk, Place, Press,
+    ReleaseKind, ReportAsk,
+};
+use obeya_core::decide::releases::Slot;
+use obeya_core::outcomes::{Down, Fail};
 use serde_json::{Value, json};
 
 use crate::common::{KEY, NOW, Script, TestDir, site};

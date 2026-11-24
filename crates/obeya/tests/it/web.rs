@@ -1,8 +1,10 @@
 use hyper::Method;
-use obeya::asks::{ApplyAsk, AsCame, Close, CloseReason, CommentAsk, MoveAsk, Place, PressKind};
-use obeya::decide::releases::Slot;
-use obeya::industry::{Down, Refusal, Why};
 use obeya::store::StoreFail;
+use obeya_core::asks::{
+    ApplyAsk, AsCame, Close, CloseReason, CommentAsk, MoveAsk, Place, PressKind,
+};
+use obeya_core::decide::releases::Slot;
+use obeya_core::outcomes::{Down, Refusal, Why};
 use serde_json::{Value, json};
 
 use crate::common::{Ask, KEY, Sent, StorePlay, World, calls, results};
@@ -700,7 +702,7 @@ async fn a_frozen_ticket_is_not_held_and_its_comments_wait() {
     let got = chat(&w, &c, &cid).await;
     w.model.push(calls("", &[("keep_for_later", json!({}))]));
     w.model
-        .says(&obeya::decide::frozen::kept_said(440, "running"));
+        .says(&obeya_core::decide::frozen::kept_said(440, "running"));
     let r = w
         .call(
             Method::POST,
@@ -1455,7 +1457,7 @@ async fn the_bridge_leaves_out_notes_nobody_has_read_lately() {
     // Nobody has the factory open and nothing read it again: the notes
     // could be out of date, so none is shown.
     w.clock.fetch_add(
-        obeya::bridge::NOTES_FRESH_MS + 1,
+        obeya_core::bridge::NOTES_FRESH_MS + 1,
         std::sync::atomic::Ordering::SeqCst,
     );
     assert_eq!(notes().await, 0);
@@ -1466,7 +1468,7 @@ async fn the_bridge_leaves_out_notes_nobody_has_read_lately() {
 
 #[test]
 fn notes_are_fresh_while_watched_or_lately_read() {
-    use obeya::bridge::{NOTES_FRESH_MS, notes_fresh};
+    use obeya_core::bridge::{NOTES_FRESH_MS, notes_fresh};
     assert!(notes_fresh(0, false));
     assert!(notes_fresh(NOTES_FRESH_MS, false));
     assert!(!notes_fresh(NOTES_FRESH_MS + 1, false));
@@ -1744,7 +1746,7 @@ async fn a_stream_ends_once_industry_says_the_person_may_not_read() {
 
 #[tokio::test]
 async fn industrys_hints_reach_the_page_each_by_its_kind() {
-    use obeya::answers::{Hint, RefillHint};
+    use obeya_core::answers::{Hint, RefillHint};
     let (w, c) = signed_in().await;
     // Alice has a chat about #431, so a refill that moves it is told there.
     w.model.says("It waits for a person.");

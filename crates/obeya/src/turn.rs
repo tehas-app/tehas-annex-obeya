@@ -10,15 +10,16 @@ use std::sync::Arc;
 
 use serde_json::{Value, json};
 
-use crate::answers::Verbatim;
-use crate::decide;
-use crate::industry::{Fail, On};
+use crate::industry::On;
 use crate::model::{Failure, Message, Shown};
 use crate::store::{
     Action, ChatKind, Choice, Choices, EditState, LineData, Press, Speaker, StoreFail,
 };
 use crate::tools::{self, Ctx, Left, Offer};
 use crate::web::App;
+use obeya_core::answers::Verbatim;
+use obeya_core::decide;
+use obeya_core::outcomes::Fail;
 
 const SYSTEM_WIZARD: &str = include_str!("system-wizard.md");
 const SYSTEM_TICKET: &str = include_str!("system-ticket.md");
@@ -162,7 +163,7 @@ fn system(
         }
         if let Some(doc) = view {
             let v = doc.as_json();
-            let q = crate::answers::read::<crate::answers::Question>(&v["question"]);
+            let q = obeya_core::answers::read::<obeya_core::answers::Question>(&v["question"]);
             let mut brief = json!({"says": v["state"]["says"], "text": v["text"], "actions": v["actions"],
                                    "question": q.as_ref().map(tools::Asked::of), "millwright": v["millwright"]});
             if let Some(t) = app.ticket(factory, n)

@@ -16,8 +16,8 @@ use std::time::Duration;
 
 use serde_json::Value;
 
-use crate::related;
 use crate::store::{Remembered, Store};
+use obeya_core::related;
 
 pub trait Memory: Send + Sync {
     fn add(&self, login: &str, doc: &Doc) -> Result<(), Fail>;
@@ -164,7 +164,7 @@ impl LocalMemory {
         Ok(docs
             .into_iter()
             .map(|d| Hit {
-                snippet: crate::decide::search::snippet(&d.text, word),
+                snippet: obeya_core::decide::search::snippet(&d.text, word),
                 factory: d.factory,
                 cid: d.cid,
                 seq: d.seq,
@@ -176,7 +176,7 @@ impl LocalMemory {
     }
 
     fn related_words(words: &str) -> Vec<String> {
-        if crate::decide::refs::exact_only(words) {
+        if obeya_core::decide::refs::exact_only(words) {
             return Vec::new();
         }
         let mut out: Vec<String> = Vec::new();
@@ -422,7 +422,7 @@ impl Memory for VipuneMemory {
     }
 
     fn search_meaning(&self, login: &str, words: &str, limit: usize) -> Result<Vec<Hit>, Fail> {
-        if crate::decide::refs::exact_only(words) || words.trim().is_empty() {
+        if obeya_core::decide::refs::exact_only(words) || words.trim().is_empty() {
             return Ok(Vec::new());
         }
         let exact: Vec<(String, u64)> = self
@@ -466,7 +466,7 @@ impl Memory for VipuneMemory {
                 seq,
                 at,
                 who,
-                snippet: crate::decide::search::snippet(&text, &first),
+                snippet: obeya_core::decide::search::snippet(&text, &first),
                 related: true,
             });
         }

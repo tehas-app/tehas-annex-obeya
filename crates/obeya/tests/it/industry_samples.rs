@@ -20,20 +20,22 @@ use hyper::server::conn::http1;
 use hyper::service::service_fn;
 use hyper::{Method, Request, Response};
 use hyper_util::rt::TokioIo;
-use obeya::answers::{self, Access, Board, Comment, Console, Hint, ReleasesAnswer};
-use obeya::asks::{
-    AnswerAsk, ApplyAsk, AsCame, ChangeAsk, Choice, Close, CloseReason, CommentAsk, FileAsk,
-    MoveAsk, Place, Press, PressKind, ReleaseKind, ReportAsk, SubAsk,
-};
-use obeya::decide::closing::{self, Field};
-use obeya::decide::releases::Slot;
-use obeya::decide::{self, releases::Places, state::Stage};
 use obeya::fixture::{FixtureIndustry, World as FixtureWorld};
-use obeya::industry::{self, Down, Fail, HttpIndustry, Industry, On, Refusal, Why, read};
+use obeya::industry::{self, HttpIndustry, Industry, On, read};
 use obeya::memory::LocalMemory;
 use obeya::store::{SqliteStore, Store};
 use obeya::web::App;
-use obeya::{Secret, bridge, config};
+use obeya::{Secret, config};
+use obeya_core::answers::{self, Access, Board, Comment, Console, Hint, ReleasesAnswer};
+use obeya_core::asks::{
+    AnswerAsk, ApplyAsk, AsCame, ChangeAsk, Choice, Close, CloseReason, CommentAsk, FileAsk,
+    MoveAsk, Place, Press, PressKind, ReleaseKind, ReportAsk, SubAsk,
+};
+use obeya_core::bridge;
+use obeya_core::decide::closing::{self, Field};
+use obeya_core::decide::releases::Slot;
+use obeya_core::decide::{self, releases::Places, state::Stage};
+use obeya_core::outcomes::{Down, Fail, Refusal, Why};
 use serde_json::{Value, json};
 use tokio::net::TcpListener;
 
@@ -77,7 +79,7 @@ fn the_manifest_names_industrys_commit_and_every_sample_whole() {
     let mut named = BTreeSet::new();
     for l in lines {
         let (sum, name) = l.split_once("  ").expect("sum  name");
-        let got = obeya::hex(&obeya::sha256(text(name).as_bytes()));
+        let got = obeya_core::digest::hex(&obeya_core::digest::sha256(text(name).as_bytes()));
         assert_eq!(got, sum, "{name} was changed after it was copied");
         named.insert(name.to_owned());
     }
@@ -364,7 +366,8 @@ fn a_ticket_in_a_plugins_phase_reads_by_its_name_and_frozen() {
     assert_eq!(state.stage_name(), "audit-review");
     assert!(state.own_frozen());
     // What a person reads names no label: only `state.phase` still has it.
-    let mut d = obeya::answers::Verbatim::parse(body("ticket.phase.json").to_string().as_bytes());
+    let mut d =
+        obeya_core::answers::Verbatim::parse(body("ticket.phase.json").to_string().as_bytes());
     d.plain_view();
     let v = d.as_json();
     let text = v.to_string();
@@ -2956,7 +2959,7 @@ fn an_answer_with_a_field_added_later_still_reads() {
 /// neither or both of `issue` and `epic` does not read.
 #[test]
 fn a_pin_names_exactly_one_unit() {
-    use obeya::answers::Pin;
+    use obeya_core::answers::Pin;
     let pin = |v: Value| serde_json::from_value::<Pin>(v);
     assert_eq!(
         pin(json!({"issue": 7, "later": true})).unwrap(),

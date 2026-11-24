@@ -1,16 +1,16 @@
 //! The tests of decide's skills: plugin skills in a turn (D14).
 
-use obeya::decide;
+use obeya_core::decide;
 
-fn skill(plugin: &str, label: &str, id: &str, text: &str) -> obeya::answers::Skill {
-    obeya::answers::Skill {
+fn skill(plugin: &str, label: &str, id: &str, text: &str) -> obeya_core::answers::Skill {
+    obeya_core::answers::Skill {
         plugin: plugin.to_owned(),
         label: label.to_owned(),
         commit: format!("{plugin:a<40}"),
         id: id.to_owned(),
         chats: vec!["obeya".to_owned()],
         text: text.to_owned(),
-        sha256: obeya::hex(&obeya::sha256(text.as_bytes())),
+        sha256: obeya_core::digest::hex(&obeya_core::digest::sha256(text.as_bytes())),
     }
 }
 
@@ -49,7 +49,7 @@ fn plugin_skills_are_one_section_per_plugin_in_order_within_the_cap() {
 
 #[test]
 fn a_plugin_skills_answer_is_used_only_when_it_holds_together() {
-    let good = || obeya::answers::Skills {
+    let good = || obeya_core::answers::Skills {
         api: 1,
         chat: "obeya".to_owned(),
         skills: vec![skill(
@@ -60,7 +60,7 @@ fn a_plugin_skills_answer_is_used_only_when_it_holds_together() {
         )],
     };
     assert!(decide::skills::skills_hold(&good()));
-    let broken: [fn(&mut obeya::answers::Skills); 9] = [
+    let broken: [fn(&mut obeya_core::answers::Skills); 9] = [
         |a| a.api = 2,
         |a| a.chat = "wizard".to_owned(),
         |a| a.skills[0].chats = vec!["wizard".to_owned()],
@@ -68,7 +68,7 @@ fn a_plugin_skills_answer_is_used_only_when_it_holds_together() {
         |a| a.skills[0].sha256 = a.skills[0].sha256.to_uppercase(),
         |a| {
             a.skills[0].text = "Ask.\r\n".to_owned();
-            a.skills[0].sha256 = obeya::hex(&obeya::sha256(b"Ask.\r\n"));
+            a.skills[0].sha256 = obeya_core::digest::hex(&obeya_core::digest::sha256(b"Ask.\r\n"));
         },
         // A name that could start a heading of its own.
         |a| a.skills[0].label = "Spec\n## Your voice".to_owned(),

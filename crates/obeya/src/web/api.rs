@@ -15,19 +15,20 @@ use tokio::sync::mpsc;
 
 use super::chat;
 use super::{App, Out, Who, error, json_reply, ok, sign_in};
-use crate::answers::{Answered, Board, Comment, ReleasesAnswer, SlotWord, Ticket};
-use crate::asks::{
-    ApplyAsk, AsCame, CommentAsk, FileAsk, MoveAsk, Place, ReleaseKind, ReportAsk, SubAsk,
-};
 use crate::config::Limits;
-use crate::decide;
-use crate::decide::releases::Slot;
-use crate::industry::{Down, Fail, On, Refusal, Why};
+use crate::industry::On;
 use crate::live::{ChannelBody, KEEP_OPEN, News};
 use crate::store::{
     Chat, ChatKind, Claim, Command, File, Filed, LineData, Speaker, Stale, Summary,
 };
 use crate::turn::{self, Mode};
+use obeya_core::answers::{Answered, Board, Comment, ReleasesAnswer, SlotWord, Ticket};
+use obeya_core::asks::{
+    ApplyAsk, AsCame, CommentAsk, FileAsk, MoveAsk, Place, ReleaseKind, ReportAsk, SubAsk,
+};
+use obeya_core::decide;
+use obeya_core::decide::releases::Slot;
+use obeya_core::outcomes::{Down, Fail, Refusal, Why};
 
 const KEEP_ALIVE: Duration = Duration::from_secs(15);
 const STREAM_LIFE: Duration = Duration::from_secs(600);
@@ -1145,7 +1146,7 @@ fn upload(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Value) -> R {
             "A file may be at most 10 MB.",
         );
     }
-    let Ok(id) = crate::random::<12>().map(|b| crate::hex(&b)) else {
+    let Ok(id) = crate::random::<12>().map(|b| obeya_core::digest::hex(&b)) else {
         return store_failed();
     };
     let kind = kind_of(name);

@@ -14,7 +14,7 @@ use crate::answers::{Preview, Tickets};
 #[serde(rename_all = "camelCase")]
 pub struct Ticket {
     pub n: u64,
-    pub(crate) title: String,
+    pub title: String,
     url: String,
     pub(crate) author: String,
     /// None: the kind could not be read.
@@ -116,7 +116,7 @@ fn mark_frozen(tickets: &mut [Ticket]) {
 }
 
 /// The factory's word for a preview that is up and serving.
-pub(crate) const PREVIEW_UP: &str = "serving";
+pub const PREVIEW_UP: &str = "serving";
 
 /// Where to try a ticket's change (A22): the address the factory reported
 /// for its pull request's preview, and its host, which the line shows.

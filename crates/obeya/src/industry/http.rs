@@ -20,16 +20,17 @@ use hyper_util::rt::TokioExecutor;
 use serde_json::json;
 use tokio::sync::mpsc;
 
-use super::{Down, Fail, Industry, On, read};
-use crate::answers::{
+use super::{Industry, On, read};
+use crate::{Fut, Secret};
+use obeya_core::answers::{
     Access, Answered, Applied, Board, Changed, Closed, Comment, Console, Filed, Flow, Hint, Me,
     Placed, Planned, ReleasePressed, ReportCan, Reported, SignedOut, Skills, Taken, TextAdded,
     Ticket, Tickets, View,
 };
-use crate::asks::{
+use obeya_core::asks::{
     ApplyAsk, ChangeAsk, Close, CommentAsk, FileAsk, MoveAsk, Place, Press, ReleaseKind, ReportAsk,
 };
-use crate::{Fut, Secret};
+use obeya_core::outcomes::{Down, Fail};
 
 /// The header that carries Obeya's key, both ways: on every call Obeya
 /// makes to industry, and on industry's calls to Obeya's bridge, whose

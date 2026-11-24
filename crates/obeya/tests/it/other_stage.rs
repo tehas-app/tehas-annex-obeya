@@ -7,8 +7,8 @@
 //! unreadable.
 
 use hyper::Method;
-use obeya::bridge;
-use obeya::decide::{self, state::Stage};
+use obeya_core::bridge;
+use obeya_core::decide::{self, state::Stage};
 use serde_json::{Value, json};
 
 use crate::common::{Ask, World, calls, results};

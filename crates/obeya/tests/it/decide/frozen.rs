@@ -1,8 +1,8 @@
 //! The tests of decide's frozen: frozen work: where it stands and how long
 //! it takes yet.
 
-use obeya::decide;
-use obeya::decide::frozen::Progress;
+use obeya_core::decide;
+use obeya_core::decide::frozen::Progress;
 
 const SAMPLE: [i64; 6] = [7800, 9900, 11220, 12600, 16800, 19200];
 

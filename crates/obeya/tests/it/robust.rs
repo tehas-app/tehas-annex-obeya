@@ -8,10 +8,10 @@ use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
 use hyper::Method;
-use obeya::asks::{AsCame, MoveAsk, Place, ReleaseKind};
-use obeya::decide::releases::Slot;
-use obeya::industry::{Down, Refusal, Why};
 use obeya::store::{Chat, Draft, LineData, Speaker, SqliteStore, Store};
+use obeya_core::asks::{AsCame, MoveAsk, Place, ReleaseKind};
+use obeya_core::decide::releases::Slot;
+use obeya_core::outcomes::{Down, Refusal, Why};
 use serde_json::{Value, json};
 
 use crate::common::{self, Ask, NOW, Sent, TestDir, URL, World, site};

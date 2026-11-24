@@ -1,8 +1,8 @@
 //! The tests of decide's presses: presses on a ticket: their words and
 //! labels, a press that waits (D16), the helper's names for them.
 
-use obeya::asks::PressKind;
-use obeya::decide::{blueprint, presses};
+use obeya_core::asks::PressKind;
+use obeya_core::decide::{blueprint, presses};
 
 #[test]
 fn words() {
@@ -23,7 +23,7 @@ fn words() {
 
 #[test]
 fn an_answer_speaks_of_a_press_only_by_a_button_or_a_named_press() {
-    use obeya::decide::presses::speaks_of_press;
+    use obeya_core::decide::presses::speaks_of_press;
     for yes in [
         "Press \"Lift the hold\" to put #431 back in the line.",
         "Press Refine to have #94 rewritten.",

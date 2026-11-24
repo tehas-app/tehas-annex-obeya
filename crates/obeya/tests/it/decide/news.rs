@@ -3,7 +3,7 @@
 
 use std::collections::BTreeSet;
 
-use obeya::decide::{self, news};
+use obeya_core::decide::{self, news};
 
 use super::tickets::link;
 use crate::common::tickets;

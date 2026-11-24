@@ -1,6 +1,6 @@
 //! The tests of decide's commands: a person's commands.
 
-use obeya::decide;
+use obeya_core::decide;
 
 #[test]
 fn commands() {

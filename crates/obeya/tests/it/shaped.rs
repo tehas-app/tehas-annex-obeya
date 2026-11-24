@@ -3,9 +3,9 @@
 //! text with "Shaped with <label>" or is refused.
 
 use hyper::Method;
-use obeya::asks::{AnswerAsk, Choice, CommentAsk, Press};
-use obeya::decide;
-use obeya::industry::{Down, Refusal, Why};
+use obeya_core::asks::{AnswerAsk, Choice, CommentAsk, Press};
+use obeya_core::decide;
+use obeya_core::outcomes::{Down, Refusal, Why};
 use serde_json::{Value, json};
 
 use crate::common::{Ask, FakeIndustry, Sent, World, calls, results};
@@ -17,7 +17,7 @@ fn skills() -> Value {
     json!({"api": 1, "chat": "obeya", "skills": [
         {"plugin": "specs", "label": "Spec interview", "commit": "0123456789abcdef0123456789abcdef01234567",
          "id": "grill", "about": "Interview", "chats": ["obeya"], "text": GRILL,
-         "sha256": obeya::hex(&obeya::sha256(GRILL.as_bytes()))}]})
+         "sha256": obeya_core::digest::hex(&obeya_core::digest::sha256(GRILL.as_bytes()))}]})
 }
 
 /// Signed in, with the tickets read and the factory's plugin skills set.
