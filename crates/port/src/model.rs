@@ -211,6 +211,11 @@ pub struct Answer {
 pub enum Failure {
     /// The model is busy: trying again later may help.
     Busy,
+    /// The model answered, and the answer cannot be read. It was asked,
+    /// so it costs `tokens`, never nothing.
+    Unreadable { tokens: u64 },
+    /// No answer: the model could not be reached, refused, or did not
+    /// answer in time.
     Other,
 }
 

@@ -15,7 +15,12 @@ use obeya_port::Secret;
 use obeya_port::model::{
     Answer, Args, Failure, Fields, Message, Model, Param, Shown, ToolCall, ToolSpec,
 };
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::Duration;
+
 use serde_json::{Value, json};
+use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio::net::TcpListener;
 
 use crate::common::URL;
@@ -259,30 +264,84 @@ async fn busy_is_429_and_503_and_any_other_failure_is_other() {
     assert_eq!(away.ask(&messages, &[]).await, Err(Failure::Other));
 }
 
+/// No answer within two minutes is `Other`, asked once.
+#[tokio::test(start_paused = true)]
+async fn a_gateway_that_never_answers_fails_in_two_minutes() {
+    let limit = Duration::from_secs(120);
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let asked = Arc::new(AtomicUsize::new(0));
+    let count = asked.clone();
+    tokio::spawn(async move {
+        while let Ok((mut conn, _)) = listener.accept().await {
+            count.fetch_add(1, Ordering::SeqCst);
+            // Reads the ask and holds the connection, never answering.
+            tokio::spawn(async move {
+                let mut buf = [0u8; 4096];
+                while matches!(conn.read(&mut buf).await, Ok(n) if n > 0) {}
+            });
+        }
+    });
+    let g = Gateway::new(
+        &format!("http://{addr}"),
+        POOL,
+        Secret::new(GATEWAY_KEY),
+        MODEL,
+    )
+    .unwrap();
+    let from = tokio::time::Instant::now();
+    let got = tokio::time::timeout(
+        limit + Duration::from_secs(1),
+        g.ask(&[Message::User("Hello".to_owned())], &[]),
+    )
+    .await;
+    assert_eq!(got, Ok(Err(Failure::Other)));
+    assert!(from.elapsed() >= limit, "{:?}", from.elapsed());
+    // Asked once: the adapter does not retry (R6).
+    assert_eq!(asked.load(Ordering::SeqCst), 1);
+}
+
+/// A 200 whose body cannot be read whole is unreadable, never an empty
+/// answer, and costs what a missing count costs: over a mebibyte, or cut
+/// short.
 #[tokio::test]
-async fn an_answer_over_a_mebibyte_is_an_empty_answer() {
+async fn an_answer_too_long_or_cut_short_is_unreadable() {
+    let unreadable = Err(Failure::Unreadable {
+        tokens: gateway::USAGE_MISSING,
+    });
+    let messages = [Message::User("Hello".to_owned())];
     let ear = Ear::default();
     let g = gateway(&ear).await;
     let (_, small) = says("x");
     let big = small.replace("\"x\"", &format!("\"{}\"", "x".repeat(1 << 20)));
     ear.answer((200, big));
-    let a = g
-        .ask(&[Message::User("Hello".to_owned())], &[])
-        .await
-        .unwrap();
-    assert_eq!(a, empty());
+    assert_eq!(g.ask(&messages, &[]).await, unreadable);
+    assert_eq!(ear.heard().len(), 1);
+
+    // A server that promises more than it sends, then closes.
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        let (mut conn, _) = listener.accept().await.unwrap();
+        let mut buf = [0u8; 4096];
+        let _ = conn.read(&mut buf).await;
+        let head =
+            "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: 1000\r\n\r\n";
+        conn.write_all(head.as_bytes()).await.unwrap();
+        conn.write_all(br#"{"choices": [{"mess"#).await.unwrap();
+        conn.shutdown().await.unwrap();
+    });
+    let cut = Gateway::new(
+        &format!("http://{addr}"),
+        POOL,
+        Secret::new(GATEWAY_KEY),
+        MODEL,
+    )
+    .unwrap();
+    assert_eq!(cut.ask(&messages, &[]).await, unreadable);
 }
 
 // ------------------------------------------- an answer's edges, read
-
-fn empty() -> Answer {
-    Answer {
-        text: None,
-        calls: vec![],
-        tokens: gateway::USAGE_MISSING,
-        cut: false,
-    }
-}
 
 fn answer_of(message: Value, finish: &str, usage: Value) -> Vec<u8> {
     json!({"choices": [{"message": message, "finish_reason": finish}], "usage": usage})
@@ -296,15 +355,50 @@ fn calls_of(calls: Value) -> Vec<ToolCall> {
         "tool_calls",
         json!({"total_tokens": 7}),
     ))
+    .unwrap()
     .calls
 }
 
 #[test]
-fn an_unreadable_answer_is_empty_and_costs_what_a_missing_count_costs() {
+fn an_unreadable_answer_is_a_failure_and_costs_what_a_missing_count_costs() {
     assert_eq!(gateway::USAGE_MISSING, 4000);
-    for bytes in [&b"not json"[..], b"", b"{}", b"[]", br#"{"choices": []}"#] {
-        assert_eq!(gateway::read(bytes), empty(), "{bytes:?}");
+    let unreadable = |tokens| Err(Failure::Unreadable { tokens });
+    for bytes in [
+        &b"not json"[..],
+        b"",
+        b"{}",
+        b"[]",
+        br#"{"choices": []}"#,
+        br#"{"choices": [{"message": "Hi", "finish_reason": "stop"}]}"#,
+    ] {
+        assert_eq!(gateway::read(bytes), unreadable(4000), "{bytes:?}");
     }
+    // A count that can be read is what it costs.
+    assert_eq!(
+        gateway::read(br#"{"choices": [], "usage": {"total_tokens": 9}}"#),
+        unreadable(9)
+    );
+    // A message with nothing in it is read: an answer that says nothing.
+    assert_eq!(
+        gateway::read(&answer_of(json!({}), "stop", json!({}))),
+        Ok(Answer {
+            text: None,
+            calls: vec![],
+            tokens: 4000,
+            cut: false,
+        })
+    );
+}
+
+/// Through the port: a 200 that is not JSON is unreadable, asked once.
+#[tokio::test]
+async fn a_200_that_is_not_json_is_unreadable_through_the_port() {
+    let ear = Ear::default();
+    let g = gateway(&ear).await;
+    ear.answer((200, "<html>not json</html>".to_owned()));
+    let got = g.ask(&[Message::User("Hello".to_owned())], &[]).await;
+    assert_eq!(got, Err(Failure::Unreadable { tokens: 4000 }));
+    assert_eq!(ear.heard().len(), 1);
 }
 
 #[test]
@@ -316,11 +410,11 @@ fn a_count_of_zero_or_none_counts_as_missing() {
         json!({"total_tokens": "12"}),
         json!({"total_tokens": -3}),
     ] {
-        let a = gateway::read(&answer_of(message.clone(), "stop", usage.clone()));
+        let a = gateway::read(&answer_of(message.clone(), "stop", usage.clone())).unwrap();
         assert_eq!(a.tokens, 4000, "{usage}");
         assert_eq!(a.text.as_deref(), Some("Hi"));
     }
-    let a = gateway::read(&answer_of(message, "stop", json!({"total_tokens": 12})));
+    let a = gateway::read(&answer_of(message, "stop", json!({"total_tokens": 12}))).unwrap();
     assert_eq!(a.tokens, 12);
 }
 
@@ -334,12 +428,16 @@ fn an_answer_that_did_not_finish_is_cut() {
         ("length", true),
         ("content_filter", true),
     ] {
-        let a = gateway::read(&answer_of(words.clone(), finish, usage.clone()));
+        let a = gateway::read(&answer_of(words.clone(), finish, usage.clone())).unwrap();
         assert_eq!(a.cut, cut, "{finish}");
     }
     // Nothing said is not cut: there is nothing to keep.
     let nothing = json!({"role": "assistant", "content": null});
-    assert!(!gateway::read(&answer_of(nothing, "length", usage)).cut);
+    assert!(
+        !gateway::read(&answer_of(nothing, "length", usage))
+            .unwrap()
+            .cut
+    );
 }
 
 #[test]
