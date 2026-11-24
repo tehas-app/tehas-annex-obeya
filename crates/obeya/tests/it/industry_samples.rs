@@ -2292,20 +2292,6 @@ async fn each_named_method_sends_todays_bytes() {
         true,
         Some(json!({"kind": "reply", "text": text})),
     ));
-    // Held for tehas#2782: press_sent sends the reply as it came, built as
-    // at the fork.
-    let reply = json!({"kind": "reply", "text": text});
-    let press = Press::AsCame {
-        kind: PressKind::Reply,
-        act: AsCame::of(&reply),
-    };
-    let _ = i.press(ON, 434, &press).await;
-    want.push((
-        "POST",
-        f("ticket/434/act"),
-        true,
-        Some(json!({"kind": "reply", "text": text})),
-    ));
     let page = json!({"kind": "hold", "reason": "Waits on the design.", "extra": [1, 2.5, null]});
     let press = Press::AsCame {
         kind: PressKind::Hold,

@@ -6,7 +6,7 @@ Rules for agents working in this repository.
 
 Tehas obeya: a factory's big room. A person sits in, asks how the work
 stands, talks it through, and decides where it goes. It is a pluggable piece
-of tehas (the factory, `tehas-app/tehas`) and tehas-industry (which runs
+of tehas (the factory, `tehas-app/tehas-factory`) and tehas-industry (which runs
 several factories, `tehas-app/tehas-industry`). Start a session with
 `docs/handover.md`.
 

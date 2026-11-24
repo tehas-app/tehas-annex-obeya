@@ -8,7 +8,7 @@
     scripts/tehas.py pull-branch <commit>
     scripts/tehas.py check --branch [--again]
 
-`pull` downloads the release tarball of tehas-app/tehas at <tag>, checks its
+`pull` downloads the release tarball of tehas-app/tehas-factory at <tag>, checks its
 SHA-256 and its minisign signature (trusted comment "tehas <tag> <file>"),
 takes the files Obeya needs and writes them to vendor/tehas/ with a MANIFEST
 in tehas-industry's format (`cargo xtask tehas pull`), so one parser reads
@@ -52,7 +52,7 @@ import sys
 import tarfile
 import tempfile
 
-REPO = "tehas-app/tehas"
+REPO = "tehas-app/tehas-factory"
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 VENDOR = os.path.join(ROOT, "vendor", "tehas")
 MANIFEST = "MANIFEST"
