@@ -530,8 +530,8 @@ pub(super) async fn millwright_round(app: &Arc<App>, factory: &str, session: &st
 /// The page's view of a ticket from industry: its answer with Obeya's
 /// stage and frozen added, and where to try it in place of the preview:
 /// whenever its preview is up, at any stage (D40).
-pub(super) fn with_stage(app: &App, factory: &str, n: u64, view: &Verbatim) -> Value {
-    let mut plain = view.clone();
+pub(super) fn with_stage(app: &App, factory: &str, n: u64, view: Verbatim) -> Value {
+    let mut plain = view;
     plain.plain_view();
     let mut v = plain.as_json().clone();
     let kind = decide::state::kind_of(
@@ -703,7 +703,7 @@ async fn press_sent(
         ..LineData::default()
     };
     pressed(app, who, factory, n, (&said, data, waits), here);
-    Ok((said, with_stage(app, factory, n, &answer.doc)))
+    Ok((said, with_stage(app, factory, n, answer.doc)))
 }
 
 /// What an answer's label is refused with when the question does not
@@ -827,7 +827,7 @@ pub(super) async fn close(
         None,
     );
     let said = crate::plain::sentence(&decide::closing::close_said(&closed.said));
-    Ok((said, with_stage(app, factory, n, &closed.view.doc)))
+    Ok((said, with_stage(app, factory, n, closed.view.doc)))
 }
 
 /// Industry's no to a press or a close, in its words where it gave them.
