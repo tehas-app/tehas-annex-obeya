@@ -1183,10 +1183,7 @@ impl App {
                 text: line.text.clone(),
             };
             if let Err(e) = self.memory.add(login, &doc) {
-                eprintln!(
-                    "tehas-obeya: memory: {}",
-                    e.split(':').next().unwrap_or("failed")
-                );
+                eprintln!("tehas-obeya: memory: {e}");
             }
         }
         self.hub.to_person(
