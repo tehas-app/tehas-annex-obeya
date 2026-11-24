@@ -2,7 +2,7 @@
 // ones first in each, the ones that mean the same "related". Pure.
 import { chatKind, short, stageKey, words } from "./obeya-text.js";
 import { ticketOf } from "./obeya-store.js";
-/** @import { Related } from "./obeya-types" */
+/** @import { Related, State } from "./obeya-types" */
 
 /** The words around a match. @param {string} text @param {string} word */
 export function mark(text, word) {
@@ -12,10 +12,10 @@ export function mark(text, word) {
   return [(from ? "..." : "") + text.slice(from, at), text.slice(at, at + word.length), text.slice(at + word.length, to) + (to < text.length ? "..." : "")];
 }
 
-/** A release's title by its word, as the board names it. @param {import("./obeya-store.js").State} s @param {string | null} word */
+/** A release's title by its word, as the board names it. @param {State} s @param {string | null} word */
 export const releaseTitle = (s, word) => (((s.releases || {}).slots || []).find((x) => x.slot === word) || {}).title || word || "No release";
 
-/** @param {import("./obeya-store.js").State} s @param {DOMStringMap} _p @param {number} now */
+/** @param {State} s @param {unknown} _p @param {number} now */
 export function model(s, _p, now) {
   const h = s.hits, q = s.q;
   /** @template {Related} H @param {H[]} xs exact ones first, as found */

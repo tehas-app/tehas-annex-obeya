@@ -1,5 +1,5 @@
-// Draws the account menu, a native popover. The page draws its button,
-// which stays the node the page put there.
+// Draws the account menu, a native popover. Its button stays the node
+// the page put there.
 import { createSignal, html } from "./kit/vendor/solid.js";
 import { ICON, icon, useModel, viewOn } from "./obeya-parts.render.js";
 import { model } from "./obeya-account.model.js";
@@ -12,7 +12,7 @@ export const mount = viewOn((props, ctx) => {
   const { emit } = ctx;
   const m = useModel(model, props);
   const user = ctx.first.filter((n) => n instanceof Element && n.id === "obeya-user");
-  const [pop, setPop] = createSignal(/** @type {any} */ (null));
+  const [pop, setPop] = createSignal(/** @type {HTMLElement | null} */ (null));
   /** @param {string} ic @param {string} text @param {string} verb */
   const item = (ic, text, verb) => html`<button class="obeya-up-item" type="button" role="menuitem" onClick=${(/** @type {MouseEvent} */ e) => {
     e.stopPropagation();
@@ -21,7 +21,7 @@ export const mount = viewOn((props, ctx) => {
     emit(verb);
   }}>${icon(ic)}${text}</button>`;
   return html`${user}<div class="obeya-user-pop" id="obeya-user-pop" role="menu" popover ref=${(/** @type {HTMLElement} */ e) => setPop(() => e)}
-    onToggle=${(/** @type {any} */ e) => { for (const u of user) /** @type {Element} */ (u).setAttribute("aria-expanded", String(e.newState === "open")); }}>
+    onToggle=${(/** @type {ToggleEvent} */ e) => { for (const u of user) /** @type {Element} */ (u).setAttribute("aria-expanded", String(e.newState === "open")); }}>
     <div class="obeya-up-head"><i class="obeya-up-av">${() => m().login.slice(0, 1).toUpperCase()}</i><div><b>${() => "@" + m().login}</b><small>Signed in</small></div></div>
     ${item(SLASH, "Commands…", "commands")}${item(TOUR, "Take the tour", "tour")}${item(ICON.bin, "Clear my history…", "clear")}
     <p class="obeya-up-note">${() => m().chats + " chats and " + m().recent + " recently opened tickets"}</p><hr />${item(BYE, "Sign out", "signout")}</div>`;
