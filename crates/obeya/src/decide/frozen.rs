@@ -8,7 +8,7 @@ use super::text::text_frozen;
 /// The fewest hours an estimate says (D6).
 pub const ESTIMATE_FLOOR_HOURS: u64 = 3;
 /// The most finished tickets an estimate goes by.
-pub const ESTIMATE_PAST_MAX: usize = 10;
+pub(crate) const ESTIMATE_PAST_MAX: usize = 10;
 /// What a frozen ticket's chat keeps saying.
 pub const FROZEN_CANNOT: &str =
     "It cannot be paused or pulled from the production line until the work is done.";

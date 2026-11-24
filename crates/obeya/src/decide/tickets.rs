@@ -14,21 +14,21 @@ use crate::answers::{Preview, Tickets};
 #[serde(rename_all = "camelCase")]
 pub struct Ticket {
     pub n: u64,
-    pub title: String,
-    pub url: String,
-    pub author: String,
+    pub(crate) title: String,
+    url: String,
+    pub(crate) author: String,
     /// None: the kind could not be read.
     pub stage: Option<state::Stage>,
     pub kind: String,
     pub says: String,
     pub urgent: bool,
     pub frozen: bool,
-    pub pinned: bool,
+    pinned: bool,
     pub epic: Option<u64>,
     pub is_epic: bool,
     pub parts: Vec<u64>,
     pub release: Option<String>,
-    pub hold: Option<Hold>,
+    hold: Option<Hold>,
     pub asked: bool,
     /// Where to try the change, while its pull request's preview is up.
     pub try_it: Option<TryIt>,
@@ -41,8 +41,8 @@ pub struct Ticket {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Hold {
-    pub reason: String,
+struct Hold {
+    reason: String,
 }
 
 /// Obeya's tickets from industry's N3 answer, and when industry read them,
@@ -116,7 +116,7 @@ fn mark_frozen(tickets: &mut [Ticket]) {
 }
 
 /// The factory's word for a preview that is up and serving.
-pub const PREVIEW_UP: &str = "serving";
+pub(crate) const PREVIEW_UP: &str = "serving";
 
 /// Where to try a ticket's change (A22): the address the factory reported
 /// for its pull request's preview, and its host, which the line shows.

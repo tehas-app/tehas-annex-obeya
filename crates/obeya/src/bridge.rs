@@ -9,8 +9,8 @@ use serde::Serialize;
 use crate::decide::state::{Wait, waits_on};
 use crate::decide::tickets::Ticket;
 
-pub const NOTES_MAX: usize = 200;
-pub const NOTE_CHARS: usize = 60;
+const NOTES_MAX: usize = 200;
+const NOTE_CHARS: usize = 60;
 /// How old, in milliseconds, Obeya's read of the tickets may be for its
 /// notes to go on the bridge while no page of the factory is open.
 pub const NOTES_FRESH_MS: i64 = 5 * 60_000;
@@ -48,7 +48,7 @@ pub fn rfc3339(ms: i64) -> String {
 }
 
 /// The note a ticket's state gives, if any.
-pub fn note_of(t: &Ticket) -> Option<&'static str> {
+fn note_of(t: &Ticket) -> Option<&'static str> {
     match waits_on(&t.kind) {
         Some(w @ (Wait::Answer | Wait::Person)) => Some(w.text()),
         _ => None,
@@ -60,8 +60,8 @@ pub fn note_of(t: &Ticket) -> Option<&'static str> {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Fragment {
     pub fragment: u8,
-    pub factory: String,
-    pub time: String,
+    factory: String,
+    time: String,
     pub menu: Vec<MenuItem>,
     #[serde(rename = "ticketNotes")]
     pub ticket_notes: Vec<Note>,
@@ -70,8 +70,8 @@ pub struct Fragment {
 /// A place on the factory's menu.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct MenuItem {
-    pub id: &'static str,
-    pub label: &'static str,
+    id: &'static str,
+    label: &'static str,
     pub url: String,
     pub open: &'static str,
 }

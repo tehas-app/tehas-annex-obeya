@@ -148,7 +148,7 @@ pub fn stage(kind: &str) -> Option<Stage> {
 }
 
 /// The longest state word shown as a stage's name.
-pub const OTHER_MAX: usize = 40;
+const OTHER_MAX: usize = 40;
 
 /// The word a ticket's stage is named by when Obeya has no stage for its
 /// kind (D28): a phase a plugin adds, as industry sent it. None for a kind
@@ -171,7 +171,7 @@ fn is_word(s: &str) -> bool {
 }
 
 /// How tehas labels a plugin's phase: `tehas:p-<name>`.
-pub const PHASE_PREFIX: &str = "tehas:p-";
+pub(crate) const PHASE_PREFIX: &str = "tehas:p-";
 
 /// Obeya's kind for industry's `state` (D32): a plugin's phase, kind
 /// `phase`, is its label in `state.phase` when that is `tehas:p-<name>` with
