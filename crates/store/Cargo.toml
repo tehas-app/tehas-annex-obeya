@@ -1,0 +1,19 @@
+[package]
+name = "obeya-store"
+description = "tehas-obeya's stores: who has been here, and each person's own chats, lines and memory index, in SQLite"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+path = "src/lib.rs"
+
+[dependencies]
+obeya-core = { path = "../core" }
+rusqlite.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true

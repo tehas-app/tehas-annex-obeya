@@ -1,10 +1,10 @@
 use hyper::Method;
-use obeya::store::StoreFail;
 use obeya_core::asks::{
     ApplyAsk, AsCame, Close, CloseReason, CommentAsk, MoveAsk, Place, PressKind,
 };
 use obeya_core::decide::releases::Slot;
 use obeya_core::outcomes::{Down, Refusal, Why};
+use obeya_store::StoreFail;
 use serde_json::{Value, json};
 
 use crate::common::{Ask, KEY, Sent, StorePlay, World, calls, results};
@@ -1610,12 +1610,12 @@ async fn a_stream_says_nothing_more_once_its_session_ends() {
         "acme",
         obeya::live::News::LineAdded {
             cid: "k7m2q9x4a".to_owned(),
-            line: Box::new(obeya::store::Line {
+            line: Box::new(obeya_store::Line {
                 seq: 1,
                 at: 0,
-                who: obeya::store::Speaker::Helper,
+                who: obeya_store::Speaker::Helper,
                 text: "private words".to_owned(),
-                data: obeya::store::LineData::default(),
+                data: obeya_store::LineData::default(),
             }),
         },
     );
@@ -2811,4 +2811,281 @@ async fn a_turn_whose_lines_cannot_be_read_stops_before_the_model() {
 #[tokio::test]
 async fn a_turn_whose_lines_read_asks_the_model() {
     assert!(turn_with(false).await);
+}
+
+/// The status of the person's state, and its body.
+async fn state(w: &World, c: &str) -> (u16, Value) {
+    let r = w
+        .call(Method::GET, &format!("{F}/state"), None, Some(c))
+        .await;
+    (r.status, r.body)
+}
+
+#[tokio::test]
+async fn a_state_with_nothing_kept_is_empty_lists() {
+    let (w, c) = signed_in().await;
+    let (status, body) = state(&w, &c).await;
+    assert_eq!(status, 200, "{body}");
+    for k in ["chats", "pins", "recent"] {
+        assert_eq!(body[k], json!([]), "{k}");
+    }
+}
+
+#[tokio::test]
+async fn chats_that_cannot_be_read_fail_the_state_never_an_empty_list() {
+    let (w, c) = signed_in().await;
+    let (cid, _) = new_chat(&w, &c).await;
+    w.app.settled().await;
+    crate::store::garble_chat(w.app.stores.as_ref(), "alice", &cid);
+    let (status, body) = state(&w, &c).await;
+    assert_eq!(status, 500, "{body}");
+}
+
+#[tokio::test]
+async fn lines_that_cannot_be_read_fail_the_state_never_a_chat_with_no_question() {
+    let (w, c) = signed_in().await;
+    let (cid, v) = new_chat(&w, &c).await;
+    w.model.says("It is on track.");
+    w.call(
+        Method::POST,
+        &format!("{F}/chats/{cid}/say"),
+        Some(json!({"text": "Is dark mode on track", "version": v})),
+        Some(&c),
+    )
+    .await;
+    w.app.settled().await;
+    crate::store::garble_lines(w.app.stores.as_ref(), "alice", &cid);
+    let (status, body) = state(&w, &c).await;
+    assert_eq!(status, 500, "{body}");
+}
+
+#[tokio::test]
+async fn recent_tickets_that_cannot_be_read_fail_the_state() {
+    let (w, c) = signed_in().await;
+    crate::store::garble_recent(w.app.stores.as_ref(), "alice", "acme");
+    let (status, body) = state(&w, &c).await;
+    assert_eq!(status, 500, "{body}");
+}
+
+#[tokio::test]
+async fn shared_commands_that_cannot_be_read_fail_the_state() {
+    let (w, c) = signed_in().await;
+    crate::store::break_shared_commands(&w.dir.path().join("state"));
+    let (status, body) = state(&w, &c).await;
+    assert_eq!(status, 500, "{body}");
+}
+
+#[tokio::test]
+async fn own_commands_that_cannot_be_read_fail_the_state_and_are_never_missing() {
+    let (w, c) = signed_in().await;
+    crate::store::garble_commands(w.app.stores.as_ref(), "alice", "acme");
+    let (status, body) = state(&w, &c).await;
+    assert_eq!(status, 500, "{body}");
+    let made = w
+        .call(
+            Method::POST,
+            &format!("{F}/commands"),
+            Some(json!({"name": "weekly", "text": "Sum up the week."})),
+            Some(&c),
+        )
+        .await;
+    assert_eq!(made.status, 500, "{}", made.text);
+    let shared = w
+        .call(
+            Method::PATCH,
+            &format!("{F}/commands/weekly"),
+            Some(json!({"shared": true})),
+            Some(&c),
+        )
+        .await;
+    assert_eq!(shared.status, 500, "{}", shared.text);
+}
+
+#[tokio::test]
+async fn a_command_not_kept_is_not_there() {
+    let (w, c) = signed_in().await;
+    let r = w
+        .call(
+            Method::PATCH,
+            &format!("{F}/commands/weekly"),
+            Some(json!({"shared": true})),
+            Some(&c),
+        )
+        .await;
+    assert_eq!(r.status, 404, "{}", r.text);
+}
+
+#[tokio::test]
+async fn needs_that_cannot_be_read_fail_the_state_and_are_said_so() {
+    let (w, c) = signed_in().await;
+    let (cid, v) = new_chat(&w, &c).await;
+    w.store.play(StorePlay::Shared(StoreFail::Busy));
+    let (status, body) = state(&w, &c).await;
+    assert_eq!(status, 500, "{body}");
+    w.call(
+        Method::POST,
+        &format!("{F}/chats/{cid}/say"),
+        Some(json!({"text": "/needs", "version": v})),
+        Some(&c),
+    )
+    .await;
+    w.app.settled().await;
+    let got = chat(&w, &c, &cid).await.to_string();
+    assert!(
+        got.contains("What needs you cannot be read just now. Try again soon."),
+        "{got}"
+    );
+    assert!(!got.contains("Nothing needs you"), "{got}");
+}
+
+#[tokio::test]
+async fn clearing_chats_that_cannot_be_read_removes_nothing() {
+    let (w, c) = signed_in().await;
+    let empty = w
+        .call(
+            Method::POST,
+            "/api/history/clear",
+            Some(json!({"confirm": "clear"})),
+            Some(&c),
+        )
+        .await;
+    assert_eq!(empty.status, 200, "{}", empty.text);
+    assert_eq!(empty.body["removed"]["chats"], 0);
+    let (cid, _) = new_chat(&w, &c).await;
+    w.app.settled().await;
+    let stores = w.app.stores.as_ref();
+    crate::store::garble_chat(stores, "alice", &cid);
+    let r = w
+        .call(
+            Method::POST,
+            "/api/history/clear",
+            Some(json!({"confirm": "clear"})),
+            Some(&c),
+        )
+        .await;
+    assert_eq!(r.status, 500, "{}", r.text);
+    assert_eq!(crate::store::chats_kept(stores, "alice"), 1);
+}
+
+#[tokio::test]
+async fn a_new_chat_beside_chats_that_cannot_be_read_is_not_made() {
+    let (w, c) = signed_in().await;
+    // An untitled chat with lines: a command leaves it untitled.
+    let (cid, v) = new_chat(&w, &c).await;
+    w.call(
+        Method::POST,
+        &format!("{F}/chats/{cid}/say"),
+        Some(json!({"text": "/needs", "version": v})),
+        Some(&c),
+    )
+    .await;
+    w.app.settled().await;
+    let stores = w.app.stores.as_ref();
+    assert_eq!(chat(&w, &c, &cid).await["chat"]["title"], Value::Null);
+    crate::store::garble_lines(stores, "alice", &cid);
+    let r = w
+        .call(
+            Method::POST,
+            &format!("{F}/chats"),
+            Some(json!({})),
+            Some(&c),
+        )
+        .await;
+    assert_eq!(r.status, 500, "{}", r.text);
+    assert_eq!(crate::store::chats_kept(stores, "alice"), 1);
+}
+
+#[tokio::test]
+async fn a_file_that_cannot_be_read_is_never_a_file_not_here() {
+    let (w, c) = signed_in().await;
+    let (cid, _) = new_chat(&w, &c).await;
+    crate::store::garble_file(w.app.stores.as_ref(), "alice", &cid, "f1");
+    for (id, want) in [("f2", 404), ("f1", 500)] {
+        let v = chat(&w, &c, &cid).await["chat"]["version"].clone();
+        let r = w
+            .call(
+                Method::POST,
+                &format!("{F}/chats/{cid}/say"),
+                Some(json!({"text": "see this", "files": [id], "version": v})),
+                Some(&c),
+            )
+            .await;
+        assert_eq!(r.status, want, "{id}: {}", r.text);
+    }
+}
+
+#[tokio::test]
+async fn a_line_that_cannot_be_read_is_never_a_line_not_here() {
+    let (w, c) = signed_in().await;
+    let (cid, v) = new_chat(&w, &c).await;
+    w.model.says("ok");
+    w.call(
+        Method::POST,
+        &format!("{F}/chats/{cid}/say"),
+        Some(json!({"text": "words here", "version": v})),
+        Some(&c),
+    )
+    .await;
+    w.app.settled().await;
+    let v = chat(&w, &c, &cid).await["chat"]["version"].clone();
+    let press = format!("{F}/chats/{cid}/press");
+    let at = |seq: u64| Some(json!({"seq": seq, "version": v}));
+    let r = w.call(Method::POST, &press, at(99), Some(&c)).await;
+    assert_eq!(r.status, 404, "{}", r.text);
+    crate::store::garble_lines(w.app.stores.as_ref(), "alice", &cid);
+    let r = w.call(Method::POST, &press, at(1), Some(&c)).await;
+    assert_eq!(r.status, 500, "{}", r.text);
+}
+
+#[tokio::test]
+async fn pins_that_cannot_be_read_are_never_none() {
+    let (w, c) = signed_in().await;
+    let mut cids = Vec::new();
+    for _ in 0..2 {
+        let (cid, v) = new_chat(&w, &c).await;
+        w.model.says("ok");
+        w.call(
+            Method::POST,
+            &format!("{F}/chats/{cid}/say"),
+            Some(json!({"text": "words here", "version": v})),
+            Some(&c),
+        )
+        .await;
+        w.app.settled().await;
+        cids.push(cid);
+    }
+    let pin = format!("{F}/chats/{}/pin", cids[0]);
+    let none = w
+        .call(Method::POST, &pin, Some(json!({"on": false})), Some(&c))
+        .await;
+    assert_eq!((none.status, none.body["pins"].clone()), (200, json!([])));
+    crate::store::garble_pin(w.app.stores.as_ref(), "alice", &cids[1]);
+    let r = w
+        .call(Method::POST, &pin, Some(json!({"on": true})), Some(&c))
+        .await;
+    assert_eq!(r.status, 500, "{}", r.text);
+}
+
+#[tokio::test]
+async fn a_logbook_entry_of_lines_that_cannot_be_read_is_not_posted() {
+    let (w, c) = signed_in().await;
+    let r = w
+        .call(Method::GET, &format!("{F}/t/431"), None, Some(&c))
+        .await;
+    assert_eq!(r.status, 200, "{}", r.text);
+    let cid = r.body["chat"]["cid"].as_str().unwrap().to_owned();
+    w.app.settled().await;
+    let stores = w.app.stores.as_ref();
+    crate::store::garble_lines(stores, "alice", &cid);
+    let r = w
+        .call(
+            Method::DELETE,
+            &format!("{F}/chats/{cid}"),
+            Some(json!({"log": true})),
+            Some(&c),
+        )
+        .await;
+    assert_eq!(r.status, 500, "{}", r.text);
+    assert!(w.industry.calls(&Ask::Comment(431)).is_empty());
+    assert_eq!(crate::store::chats_kept(stores, "alice"), 1);
 }

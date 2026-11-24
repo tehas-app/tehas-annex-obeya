@@ -51,7 +51,7 @@ CREATE TABLE IF NOT EXISTS files (id TEXT PRIMARY KEY, cid TEXT NOT NULL REFEREN
 ";
 
 /// One record of a chat's debug output (D17): when (ms), its kind, its data.
-pub(crate) type Record = (i64, String, Value);
+pub type Record = (i64, String, Value);
 
 /// The schema version of the shared file and of each person's file, kept
 /// in SQLite's `user_version`. A file at a higher version was written by a
@@ -344,7 +344,7 @@ pub struct Summary {
 
 impl Chat {
     /// The chat as the pages list it.
-    pub(crate) fn summary(&self, busy: bool, waiting: bool) -> Summary {
+    pub fn summary(&self, busy: bool, waiting: bool) -> Summary {
         Summary {
             cid: self.cid.clone(),
             helper: self.helper.clone(),
@@ -606,7 +606,7 @@ pub struct Choice {
 
 impl Choice {
     /// The `i`th choice of a line (from 0), open to press.
-    pub(crate) fn new(i: usize, label: &str, action: Action) -> Choice {
+    pub fn new(i: usize, label: &str, action: Action) -> Choice {
         Choice {
             id: format!("c{}", i + 1),
             label: label.to_owned(),
@@ -727,7 +727,7 @@ pub enum EditState {
 }
 
 impl EditState {
-    pub(crate) fn as_str(self) -> &'static str {
+    pub fn as_str(self) -> &'static str {
         match self {
             EditState::Open => "open",
             EditState::Replaced => "replaced",
@@ -838,7 +838,7 @@ pub enum Stale {
 
 /// Why a choice was not taken.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Claim {
+pub enum Claim {
     /// The chat changed since the caller saw it, in a way that touches the
     /// choice; the version now.
     Stale(u32),
@@ -860,7 +860,7 @@ pub struct Command {
 }
 
 impl Command {
-    pub(crate) fn json(&self) -> Value {
+    pub fn json(&self) -> Value {
         json!({"name": self.name, "text": self.text, "by": self.by, "cid": self.cid,
                "shared": self.shared, "builtin": self.builtin})
     }
@@ -1309,7 +1309,7 @@ impl Person {
     }
 
     /// The person's chat about ticket or epic `n`.
-    pub(crate) fn chat_about(&self, factory: &str, n: u64) -> Result<Option<Chat>, StoreFail> {
+    pub fn chat_about(&self, factory: &str, n: u64) -> Result<Option<Chat>, StoreFail> {
         self.read(|db| {
             db.query_row(
                 &format!(
@@ -1324,7 +1324,7 @@ impl Person {
     }
 
     /// Whether a chat id is taken in any of the person's factories.
-    pub(crate) fn has_cid(&self, cid: &str) -> Result<bool, StoreFail> {
+    pub fn has_cid(&self, cid: &str) -> Result<bool, StoreFail> {
         self.read(|db| {
             db.prepare("SELECT 1 FROM chats WHERE cid = ?1")?
                 .exists([cid])
@@ -1334,7 +1334,7 @@ impl Person {
     /// A new chat of `kind` with the id `cid`, which no chat of the
     /// person's has yet, made at `at` (ms), with a helper whose name none
     /// of the person's chats in `factory` uses yet, while any is free.
-    pub(crate) fn make_chat(
+    pub fn make_chat(
         &self,
         factory: &str,
         cid: &str,
@@ -1526,7 +1526,7 @@ impl Person {
 
     /// A turn starts in the chat: kept in the file, so a restart that cuts
     /// it short can say so. Not a change the page draws, so no new version.
-    pub(crate) fn turn_started(&self, cid: &str) -> Result<(), String> {
+    pub fn turn_started(&self, cid: &str) -> Result<(), String> {
         self.with(|db| {
             db.execute(
                 "UPDATE chats SET waiting = waiting + 1 WHERE cid = ?1",
@@ -1536,7 +1536,7 @@ impl Person {
         })
     }
 
-    pub(crate) fn turn_ended(&self, cid: &str) -> Result<(), String> {
+    pub fn turn_ended(&self, cid: &str) -> Result<(), String> {
         self.with(|db| {
             db.execute(
                 "UPDATE chats SET waiting = MAX(waiting - 1, 0) WHERE cid = ?1",
@@ -1557,7 +1557,7 @@ impl Person {
 
     /// Ends every turn under way with one line `(who, text, data)` each,
     /// marked unread, in one transaction. The chats it ended.
-    pub(crate) fn cut_turns(
+    pub fn cut_turns(
         &self,
         at: i64,
         line: (Speaker, &str, &LineData),
@@ -1613,7 +1613,7 @@ impl Person {
     /// `decide::choices::choice_press` on the version the caller saw and the chat as
     /// it is. Checked and marked in one transaction, so two presses never
     /// both take it. The line as marked and the chat's new version.
-    pub(crate) fn claim_choice(
+    pub fn claim_choice(
         &self,
         cid: &str,
         seen: u32,
@@ -1687,15 +1687,15 @@ impl Person {
         })
     }
 
-    pub(crate) fn set_title(&self, cid: &str, title: &str) -> Result<u32, String> {
+    pub fn set_title(&self, cid: &str, title: &str) -> Result<u32, String> {
         self.set(cid, "title", &title)
     }
 
-    pub(crate) fn set_unread(&self, cid: &str, unread: Option<&str>) -> Result<u32, String> {
+    pub fn set_unread(&self, cid: &str, unread: Option<&str>) -> Result<u32, String> {
         self.set(cid, "unread", &unread)
     }
 
-    pub(crate) fn set_draft(&self, cid: &str, draft: Option<&Draft>) -> Result<u32, String> {
+    pub fn set_draft(&self, cid: &str, draft: Option<&Draft>) -> Result<u32, String> {
         self.set(cid, "draft", &draft.map(|d| json!(d).to_string()))
     }
 
@@ -1703,16 +1703,16 @@ impl Person {
         self.set(cid, "kept", &i64::from(kept))
     }
 
-    pub(crate) fn set_filed(&self, cid: &str, n: u64) -> Result<u32, String> {
+    pub fn set_filed(&self, cid: &str, n: u64) -> Result<u32, String> {
         self.set(cid, "filed", &i(n))
     }
 
-    pub(crate) fn set_pinned(&self, cid: &str, at: Option<i64>) -> Result<u32, String> {
+    pub fn set_pinned(&self, cid: &str, at: Option<i64>) -> Result<u32, String> {
         self.set(cid, "pinned_at", &at)
     }
 
     /// Pinned chats of `factory`, in pin order.
-    pub(crate) fn pins(&self, factory: &str) -> Result<Vec<String>, String> {
+    pub fn pins(&self, factory: &str) -> Result<Vec<String>, String> {
         self.with(|db| {
             let mut s = db.prepare(
                 "SELECT cid FROM chats WHERE factory = ?1 AND pinned_at IS NOT NULL ORDER BY pinned_at",
@@ -1908,7 +1908,7 @@ impl Person {
         })
     }
 
-    pub(crate) fn remove_command(&self, factory: &str, name: &str) -> Result<bool, String> {
+    pub fn remove_command(&self, factory: &str, name: &str) -> Result<bool, String> {
         self.with(|db| {
             db.execute(
                 "DELETE FROM commands WHERE factory = ?1 AND name = ?2",
@@ -1932,7 +1932,7 @@ impl Person {
 
     /// Forgets every use, so the limits count from now. Only the fixture's
     /// reset does this.
-    pub(crate) fn forget_uses(&self) -> Result<(), String> {
+    pub fn forget_uses(&self) -> Result<(), String> {
         self.with(|db| db.execute("DELETE FROM uses", []).map(drop))
     }
 

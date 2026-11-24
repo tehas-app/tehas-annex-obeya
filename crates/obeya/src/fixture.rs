@@ -13,13 +13,7 @@ use serde::Serialize;
 use serde_json::{Value, json};
 use tokio::sync::{broadcast, mpsc};
 
-use crate::Fut;
 use crate::industry::read::{self, NO_RELEASES};
-use crate::industry::{Industry, On};
-use crate::memory::Memory;
-use crate::model::{Answer, Args, Failure, Message, Model, ToolCall, ToolSpec};
-use crate::store::Store;
-use crate::store::{Action, ChatKind, Choice, Choices, Draft, Filed, LineData, Speaker};
 use crate::tools::Tool;
 use crate::turn;
 use crate::web::Fixture;
@@ -36,6 +30,12 @@ use obeya_core::decide;
 use obeya_core::decide::releases::Slot;
 use obeya_core::decide::state::Kind;
 use obeya_core::outcomes::{Down, Fail};
+use obeya_port::Fut;
+use obeya_port::industry::{Industry, On};
+use obeya_port::memory::Memory;
+use obeya_port::model::{Answer, Args, Failure, Message, Model, ToolCall, ToolSpec};
+use obeya_store::Store;
+use obeya_store::{Action, ChatKind, Choice, Choices, Draft, Filed, LineData, Speaker};
 
 pub const FACTORY: &str = "acme-web";
 pub const LOGIN: &str = "alice";
@@ -3629,7 +3629,7 @@ pub fn seed(
                 memory
                     .add(
                         LOGIN,
-                        &crate::memory::Doc {
+                        &obeya_port::memory::Doc {
                             factory: FACTORY.to_owned(),
                             cid: cid.to_owned(),
                             seq: l.seq,
@@ -3861,7 +3861,7 @@ pub fn seed(
     ] {
         p.opened(FACTORY, n, h(hours))?;
     }
-    let standup = crate::store::Command {
+    let standup = obeya_store::Command {
         name: "standup".to_owned(),
         text: "Summarise what finished, what started and what is stuck since yesterday.".to_owned(),
         by: Some(LOGIN.to_owned()),
@@ -3950,8 +3950,12 @@ pub struct FixtureMemory {
     pub world: Arc<World>,
 }
 
-impl crate::memory::Memory for FixtureMemory {
-    fn add(&self, login: &str, doc: &crate::memory::Doc) -> Result<(), crate::memory::Fail> {
+impl Memory for FixtureMemory {
+    fn add(
+        &self,
+        login: &str,
+        doc: &obeya_port::memory::Doc,
+    ) -> Result<(), obeya_port::memory::Fail> {
         self.inner.add(login, doc)
     }
     fn search_words(
@@ -3959,9 +3963,9 @@ impl crate::memory::Memory for FixtureMemory {
         login: &str,
         words: &str,
         limit: usize,
-    ) -> Result<Vec<crate::memory::Hit>, crate::memory::Fail> {
+    ) -> Result<Vec<obeya_port::memory::Hit>, obeya_port::memory::Fail> {
         if self.world.search_down.load(Ordering::Relaxed) {
-            return Err(crate::memory::Fail::Unreadable);
+            return Err(obeya_port::memory::Fail::Unreadable);
         }
         self.inner.search_words(login, words, limit)
     }
@@ -3970,13 +3974,18 @@ impl crate::memory::Memory for FixtureMemory {
         login: &str,
         words: &str,
         limit: usize,
-    ) -> Result<Vec<crate::memory::Hit>, crate::memory::Fail> {
+    ) -> Result<Vec<obeya_port::memory::Hit>, obeya_port::memory::Fail> {
         self.inner.search_meaning(login, words, limit)
     }
-    fn remove(&self, login: &str, factory: &str, cid: &str) -> Result<(), crate::memory::Fail> {
+    fn remove(
+        &self,
+        login: &str,
+        factory: &str,
+        cid: &str,
+    ) -> Result<(), obeya_port::memory::Fail> {
         self.inner.remove(login, factory, cid)
     }
-    fn clear(&self, login: &str) -> Result<(), crate::memory::Fail> {
+    fn clear(&self, login: &str) -> Result<(), obeya_port::memory::Fail> {
         self.inner.clear(login)
     }
 }

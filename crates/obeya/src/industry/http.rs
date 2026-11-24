@@ -20,8 +20,7 @@ use hyper_util::rt::TokioExecutor;
 use serde_json::json;
 use tokio::sync::mpsc;
 
-use super::{Industry, On, read};
-use crate::{Fut, Secret};
+use super::read;
 use obeya_core::answers::{
     Access, Answered, Applied, Board, Changed, Closed, Comment, Console, Filed, Flow, Hint, Me,
     Placed, Planned, ReleasePressed, ReportCan, Reported, SignedOut, Skills, Taken, TextAdded,
@@ -31,6 +30,8 @@ use obeya_core::asks::{
     ApplyAsk, ChangeAsk, Close, CommentAsk, FileAsk, MoveAsk, Place, Press, ReleaseKind, ReportAsk,
 };
 use obeya_core::outcomes::{Down, Fail};
+use obeya_port::industry::{Industry, On};
+use obeya_port::{Fut, Secret};
 
 /// The header that carries Obeya's key, both ways: on every call Obeya
 /// makes to industry, and on industry's calls to Obeya's bridge, whose
@@ -63,7 +64,7 @@ impl HttpIndustry {
     /// Industry at `base` (`http://10.0.3.1`), as the landing site at origin
     /// `landing`, with Obeya's key.
     pub fn new(base: &str, landing: &str, key: Secret) -> Result<HttpIndustry, String> {
-        let host = crate::origin::authority(landing)
+        let host = obeya_port::origin::authority(landing)
             .and_then(|a| HeaderValue::from_str(a).ok())
             .ok_or("the landing site is not an origin")?;
         let mut http = HttpConnector::new();

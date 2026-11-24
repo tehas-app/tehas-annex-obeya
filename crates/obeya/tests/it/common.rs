@@ -9,23 +9,26 @@ use std::sync::{Arc, Mutex};
 use bytes::Bytes;
 use http_body_util::{BodyExt as _, Full};
 use hyper::{Method, Request};
-use obeya::Fut;
 use obeya::config::{self, Config, Factory, Limits, MemoryKind, WorkshopReach};
-use obeya::industry::{Industry, On, read};
-use obeya::memory::{self, Doc, Hit, LocalMemory, Memory};
-use obeya::model::{Answer, Args, Failure, Message, Model, ToolCall, ToolSpec};
-use obeya::store::{Cleared, Command, Person, SqliteStore, Store, StoreFail};
+use obeya::industry::read;
+use obeya::memory::LocalMemory;
 use obeya::web::App;
 use obeya_core::answers::{
-    Access, Answered, Applied, AskWaits, Board, Changed, Closed, Comment, Console, Filed, Flow,
-    Hint, Me, Placed, Planned, ReleasePressed, ReportCan, Reported, SignedOut, Skills, Taken,
-    TextAdded, Ticket, Tickets, View,
+    Access, Answered, Applied, AskWaits, Board, Changed, Closed, Comment, Commented, Console,
+    Filed, Flow, Hint, Me, Placed, Planned, ReleasePressed, ReleasesAnswer, ReportCan, Reported,
+    SignedOut, Skills, Standing, Taken, TextAdded, Ticket, Tickets, Verbatim, View,
 };
 use obeya_core::asks::{
     ApplyAsk, AsCame, ChangeAsk, Close, CommentAsk, FileAsk, MoveAsk, Press, PressKind,
     ReleaseKind, ReportAsk,
 };
-use obeya_core::outcomes::{Down, Fail};
+use obeya_core::outcomes::{Down, Fail, Refusal, Why};
+use obeya_port::Fut;
+use obeya_port::industry::{Industry, On};
+use obeya_port::memory::{self, Doc, Hit, Memory};
+use obeya_port::model::{Answer, Args, Failure, Message, Model, ToolCall, ToolSpec};
+use obeya_store::{Cleared, Command, Person, SqliteStore, Store, StoreFail};
+use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
 
@@ -137,7 +140,7 @@ pub struct Seen {
 /// An answer as a test sets it: by outcome, never by status.
 #[derive(Clone)]
 enum Given {
-    /// Industry's yes with this document, read by the method's decoder.
+    /// Industry's yes with this document, read as the port's type.
     Doc(Value),
     Fail(Fail),
     NotPlanned,
@@ -146,18 +149,75 @@ enum Given {
     AskWaits(AskWaits),
 }
 
-/// Industry's 404 for an ask no test set.
-const NOT_SET: &[u8] = br#"{"error":"not set"}"#;
+/// The fake's answer to an ask no test set: industry's no for a route it
+/// does not know, as the port names it.
+fn not_set() -> Fail {
+    Fail::Refused(Refusal::new(Why::Missing, Some("not set")))
+}
 
-/// The answer to an ask as the method's own decoder reads it: what is set
-/// for it, or, unset, industry's 404.
-fn answer<T>(g: Option<Given>, decode: fn(u16, &[u8]) -> Result<T, Fail>) -> Result<T, Fail> {
+/// The answer to an ask: what is set for it, a document made into the
+/// method's port type by `make`, or, unset, `not_set`. The fake reads no
+/// status and no bytes: industry's wire is read by the adapter alone, and
+/// held on the recorded samples (`industry_samples.rs`).
+fn answer<T>(g: Option<Given>, make: fn(&Value) -> Result<T, Fail>) -> Result<T, Fail> {
     match g {
-        None => decode(404, NOT_SET),
-        Some(Given::Doc(v)) => decode(200, &serde_json::to_vec(&v).unwrap()),
+        None => Err(not_set()),
+        Some(Given::Doc(v)) => make(&v),
         Some(Given::Fail(f)) => Err(f),
         Some(_) => panic!("not an answer of this ask"),
     }
+}
+
+/// A document as the port's type `T`: a document that is not one is
+/// `Unreadable`, as the port says of any answer it cannot read.
+fn doc<T: DeserializeOwned>(v: &Value) -> Result<T, Fail> {
+    T::deserialize(v).map_err(|_| Fail::Unreadable)
+}
+
+/// The document whole, as the port keeps it beside what it read.
+fn whole(v: &Value) -> Verbatim {
+    Verbatim::parse(&serde_json::to_vec(v).unwrap())
+}
+
+fn answered<T: DeserializeOwned>(v: &Value) -> Result<Answered<T>, Fail> {
+    Ok(Answered {
+        read: doc(v)?,
+        doc: whole(v),
+    })
+}
+
+fn granted(v: &Value) -> Result<Access, Fail> {
+    doc::<Standing>(v).map(Access::Granted)
+}
+
+fn board(v: &Value) -> Result<Board, Fail> {
+    answered::<ReleasesAnswer>(v).map(Board::Read)
+}
+
+/// Any document is a ticket's answer; its view is there when it reads as
+/// one.
+fn ticket(v: &Value) -> Result<Ticket, Fail> {
+    Ok(Ticket {
+        view: doc::<View>(v).ok(),
+        doc: whole(v),
+    })
+}
+
+/// A close's document is the view with industry's sentence beside it as
+/// `said`, which is text, or it is unreadable.
+fn closed(v: &Value) -> Result<Closed, Fail> {
+    let mut view = v.clone();
+    let Some(Value::String(said)) = view.as_object_mut().and_then(|o| o.remove("said")) else {
+        return Err(Fail::Unreadable);
+    };
+    Ok(Closed {
+        said,
+        view: answered(&view)?,
+    })
+}
+
+fn posted(v: &Value) -> Result<Comment, Fail> {
+    doc::<Commented>(v).map(Comment::Posted)
 }
 
 /// Industry as the tests set it: an answer per ask, set by outcome on
@@ -182,9 +242,9 @@ impl FakeIndustry {
         self.given.lock().unwrap().insert((factory, ask), g);
     }
 
-    /// Industry's yes with document `doc`, on factory "acme": read by the
-    /// method's decoder at 200, so a malformed `doc` is `Unreadable` as
-    /// with the real industry.
+    /// Industry's yes with document `doc`, on factory "acme": made into
+    /// the method's port type, so a malformed `doc` is `Unreadable`, as
+    /// the port says of an answer it cannot read.
     pub fn set(&self, ask: Ask, doc: Value) {
         self.give(None, ask, Given::Doc(doc));
     }
@@ -275,24 +335,19 @@ impl Industry for FakeIndustry {
                 code: code.to_owned(),
                 verifier: verifier.to_owned(),
             };
-            answer(self.hear(Ask::Take, None, None, sent), read::take)
+            answer(self.hear(Ask::Take, None, None, sent), doc)
         })
     }
 
     fn me<'a>(&'a self, session: &'a str) -> Fut<'a, Result<Me, Fail>> {
-        Box::pin(async move {
-            answer(
-                self.hear(Ask::Me, Some(session), None, Sent::Nothing),
-                read::me,
-            )
-        })
+        Box::pin(async move { answer(self.hear(Ask::Me, Some(session), None, Sent::Nothing), doc) })
     }
 
     fn sign_out<'a>(&'a self, session: &'a str) -> Fut<'a, Result<SignedOut, Fail>> {
         Box::pin(async move {
             answer(
                 self.hear(Ask::SignOut, Some(session), None, Sent::Nothing),
-                read::sign_out,
+                doc,
             )
         })
     }
@@ -301,15 +356,14 @@ impl Industry for FakeIndustry {
         Box::pin(async move {
             match self.hear_on(Ask::Access, on, Sent::Nothing) {
                 Some(Given::Hidden) => Ok(Access::Hidden),
-                g => answer(g, read::access),
+                None => Ok(Access::NotServed),
+                g => answer(g, granted),
             }
         })
     }
 
     fn tickets<'a>(&'a self, on: On<'a>) -> Fut<'a, Result<Tickets, Fail>> {
-        Box::pin(
-            async move { answer(self.hear_on(Ask::Tickets, on, Sent::Nothing), read::tickets) },
-        )
+        Box::pin(async move { answer(self.hear_on(Ask::Tickets, on, Sent::Nothing), doc) })
     }
 
     fn releases<'a>(&'a self, on: On<'a>) -> Fut<'a, Result<Board, Fail>> {
@@ -318,18 +372,13 @@ impl Industry for FakeIndustry {
                 Some(Given::NotPlanned) => Ok(Board::NotPlanned {
                     said: read::NO_RELEASES.to_owned(),
                 }),
-                g => answer(g, read::releases),
+                g => answer(g, board),
             }
         })
     }
 
     fn ticket<'a>(&'a self, on: On<'a>, n: u64) -> Fut<'a, Result<Ticket, Fail>> {
-        Box::pin(async move {
-            answer(
-                self.hear_on(Ask::Ticket(n), on, Sent::Nothing),
-                read::ticket,
-            )
-        })
+        Box::pin(async move { answer(self.hear_on(Ask::Ticket(n), on, Sent::Nothing), ticket) })
     }
 
     fn console<'a>(
@@ -338,33 +387,25 @@ impl Industry for FakeIndustry {
         n: u64,
         offset: Option<u64>,
     ) -> Fut<'a, Result<Console, Fail>> {
-        Box::pin(async move {
-            answer(
-                self.hear_on(Ask::Console(n), on, Sent::Offset(offset)),
-                read::console,
-            )
-        })
+        Box::pin(
+            async move { answer(self.hear_on(Ask::Console(n), on, Sent::Offset(offset)), doc) },
+        )
     }
 
     fn flow<'a>(&'a self, on: On<'a>, n: u64) -> Fut<'a, Result<Flow, Fail>> {
-        Box::pin(async move { answer(self.hear_on(Ask::Flow(n), on, Sent::Nothing), read::flow) })
+        Box::pin(async move { answer(self.hear_on(Ask::Flow(n), on, Sent::Nothing), doc) })
     }
 
     fn may_report<'a>(&'a self, on: On<'a>) -> Fut<'a, Result<ReportCan, Fail>> {
-        Box::pin(async move {
-            answer(
-                self.hear_on(Ask::MayReport, on, Sent::Nothing),
-                read::may_report,
-            )
-        })
+        Box::pin(async move { answer(self.hear_on(Ask::MayReport, on, Sent::Nothing), doc) })
     }
 
     fn skills<'a>(&'a self, on: On<'a>) -> Fut<'a, Result<Skills, Fail>> {
-        Box::pin(async move { answer(self.hear_on(Ask::Skills, on, Sent::Nothing), read::skills) })
+        Box::pin(async move { answer(self.hear_on(Ask::Skills, on, Sent::Nothing), doc) })
     }
 
     fn plan<'a>(&'a self, on: On<'a>) -> Fut<'a, Result<Answered<Planned>, Fail>> {
-        Box::pin(async move { answer(self.hear_on(Ask::Plan, on, Sent::Nothing), read::plan) })
+        Box::pin(async move { answer(self.hear_on(Ask::Plan, on, Sent::Nothing), answered) })
     }
 
     fn apply<'a>(
@@ -375,7 +416,7 @@ impl Industry for FakeIndustry {
         Box::pin(async move {
             answer(
                 self.hear_on(Ask::Apply, on, Sent::Apply(ask.clone())),
-                read::apply,
+                answered,
             )
         })
     }
@@ -388,7 +429,7 @@ impl Industry for FakeIndustry {
         Box::pin(async move {
             answer(
                 self.hear_on(Ask::Move, on, Sent::Move(ask.clone())),
-                read::move_unit,
+                answered,
             )
         })
     }
@@ -398,12 +439,7 @@ impl Industry for FakeIndustry {
         on: On<'a>,
         kind: ReleaseKind,
     ) -> Fut<'a, Result<Answered<ReleasePressed>, Fail>> {
-        Box::pin(async move {
-            answer(
-                self.hear_on(Ask::Prepare, on, Sent::Kind(kind)),
-                read::release_pressed,
-            )
-        })
+        Box::pin(async move { answer(self.hear_on(Ask::Prepare, on, Sent::Kind(kind)), answered) })
     }
 
     fn release<'a>(
@@ -411,12 +447,7 @@ impl Industry for FakeIndustry {
         on: On<'a>,
         kind: ReleaseKind,
     ) -> Fut<'a, Result<Answered<ReleasePressed>, Fail>> {
-        Box::pin(async move {
-            answer(
-                self.hear_on(Ask::Release, on, Sent::Kind(kind)),
-                read::release_pressed,
-            )
-        })
+        Box::pin(async move { answer(self.hear_on(Ask::Release, on, Sent::Kind(kind)), answered) })
     }
 
     fn press<'a>(
@@ -428,7 +459,7 @@ impl Industry for FakeIndustry {
         Box::pin(async move {
             answer(
                 self.hear_on(Ask::Press(n), on, Sent::Press(press.clone())),
-                read::press,
+                answered,
             )
         })
     }
@@ -437,7 +468,7 @@ impl Industry for FakeIndustry {
         Box::pin(async move {
             answer(
                 self.hear_on(Ask::Close(n), on, Sent::Close(close.clone())),
-                read::close,
+                closed,
             )
         })
     }
@@ -451,7 +482,7 @@ impl Industry for FakeIndustry {
         Box::pin(async move {
             answer(
                 self.hear_on(Ask::AddPoint(n), on, Sent::Point(point.to_owned())),
-                read::add_point,
+                doc,
             )
         })
     }
@@ -465,7 +496,7 @@ impl Industry for FakeIndustry {
         Box::pin(async move {
             answer(
                 self.hear_on(Ask::Change(n), on, Sent::Change(ask.clone())),
-                read::change,
+                doc,
             )
         })
     }
@@ -479,25 +510,20 @@ impl Industry for FakeIndustry {
         Box::pin(async move {
             match self.hear_on(Ask::Comment(n), on, Sent::Comment(ask.clone())) {
                 Some(Given::AskWaits(w)) => Ok(Comment::AskWaits(w)),
-                g => answer(g, read::comment),
+                g => answer(g, posted),
             }
         })
     }
 
     fn file<'a>(&'a self, on: On<'a>, ask: &'a FileAsk) -> Fut<'a, Result<Filed, Fail>> {
-        Box::pin(async move {
-            answer(
-                self.hear_on(Ask::File, on, Sent::File(ask.clone())),
-                read::file,
-            )
-        })
+        Box::pin(async move { answer(self.hear_on(Ask::File, on, Sent::File(ask.clone())), doc) })
     }
 
     fn report<'a>(&'a self, on: On<'a>, ask: &'a ReportAsk) -> Fut<'a, Result<Reported, Fail>> {
         Box::pin(async move {
             answer(
                 self.hear_on(Ask::Report, on, Sent::Report(ask.clone())),
-                read::report,
+                doc,
             )
         })
     }
@@ -932,7 +958,7 @@ impl World {
             model.clone(),
             memory.clone(),
             stores,
-            Some(obeya::Secret::new(KEY)),
+            Some(obeya_port::Secret::new(KEY)),
         )
         .with_bridge_header(obeya::industry::http::KEY_HEADER)
         .with_clock(move || c.load(Ordering::SeqCst));

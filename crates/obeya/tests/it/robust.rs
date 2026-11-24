@@ -8,10 +8,10 @@ use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
 use hyper::Method;
-use obeya::store::{Chat, Draft, LineData, Speaker, SqliteStore, Store};
 use obeya_core::asks::{AsCame, MoveAsk, Place, ReleaseKind};
 use obeya_core::decide::releases::Slot;
 use obeya_core::outcomes::{Down, Refusal, Why};
+use obeya_store::{Chat, Draft, LineData, Speaker, SqliteStore, Store};
 use serde_json::{Value, json};
 
 use crate::common::{self, Ask, NOW, Sent, TestDir, URL, World, site};
@@ -27,7 +27,7 @@ fn chat(cid: &str) -> Chat {
         factory: "acme".to_owned(),
         helper: "Puolukka".to_owned(),
         title: None,
-        kind: obeya::store::ChatKind::Wizard,
+        kind: obeya_store::ChatKind::Wizard,
         ticket: None,
         draft: None,
         kept: false,

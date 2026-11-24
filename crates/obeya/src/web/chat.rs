@@ -13,12 +13,7 @@ use hyper::{Response, StatusCode};
 use serde_json::{Value, json};
 
 use super::{App, Out, Who, error};
-use crate::industry::On;
 use crate::live::News;
-use crate::store::{
-    Act, Action, ChatKind, Choice, Choices, EditState, Internal, Line, LineData, Person, Pressed,
-    Queued, Speaker, Status,
-};
 use crate::tools::{self, NOT_SHARED};
 use crate::turn::{self, Mode};
 use obeya_core::answers::{self, Board, Hint, RefillHint, ReleasesAnswer, Ticket, Verbatim};
@@ -29,10 +24,19 @@ use obeya_core::decide::news;
 use obeya_core::decide::releases::Slot;
 use obeya_core::decide::state::Stage;
 use obeya_core::outcomes::{Down, Fail, Why};
+use obeya_port::industry::On;
+use obeya_store::{
+    Act, Action, ChatKind, Choice, Choices, EditState, Internal, Line, LineData, Person, Pressed,
+    Queued, Speaker, Status,
+};
 
 /// What the helper says when the person's own store cannot be read: never
 /// an empty chat, "not shared" or "no such command".
 const CHATS_UNREAD: &str = "Your chats cannot be read just now. Try again soon.";
+
+/// What /needs says when the chats or the tickets the person follows cannot
+/// be read: never "Nothing needs you".
+const NEEDS_UNREAD: &str = "What needs you cannot be read just now. Try again soon.";
 
 /// A press whose store cannot be read: a failure the page shows, never
 /// "gone".
@@ -116,7 +120,7 @@ fn ask_kind(app: &App, login: &str, factory: &str, cid: &str) -> bool {
 }
 
 /// What a chat is about, for finding a better one.
-fn subject(app: &App, factory: &str, c: &crate::store::Chat) -> Option<String> {
+fn subject(app: &App, factory: &str, c: &obeya_store::Chat) -> Option<String> {
     match c.ticket.filter(|_| c.kind != ChatKind::Wizard) {
         Some(n) => {
             let t = app.ticket(factory, n);
@@ -317,8 +321,11 @@ async fn command(
     match name {
         "new" => return ask_kind(app, login, factory, cid),
         "needs" => {
-            let needs: Vec<String> = app
-                .needs(login, factory)
+            let Some(needs) = app.needs(login, factory) else {
+                say(NEEDS_UNREAD);
+                return false;
+            };
+            let needs: Vec<String> = needs
                 .into_iter()
                 .filter_map(|n| match n {
                     decide::needs::Need::Ticket { n, text, .. } => {
@@ -342,7 +349,7 @@ async fn command(
                 let Ok(p) = app.stores.person(login) else {
                     return false;
                 };
-                let c = crate::store::Command {
+                let c = obeya_store::Command {
                     name: n.to_owned(),
                     text: text.to_owned(),
                     by: Some(login.to_owned()),
@@ -646,7 +653,7 @@ pub(super) async fn press(
         }
     };
     if let Ok(p) = app.stores.person(&who.login) {
-        let about = ticket_chat(&p, factory, n);
+        let about = ticket_chat(app, &who.login, factory, n);
         if let Some(cid) = here.map(str::to_owned).or(about) {
             let mut data = json!({"n": n, "press": act});
             if let (Some(d), Value::Object(a)) = (data.as_object_mut(), answer) {
@@ -670,9 +677,9 @@ async fn press_sent(
     let Some(press_kind) = PressKind::of(&kind) else {
         return Err(error(StatusCode::BAD_REQUEST, "That is not a press."));
     };
-    // A reply carries the person's words, and only them, as it went before
-    // the port; an answer goes by its word, read below (D26); any other
-    // press goes as it came (owner's call 2).
+    // A reply carries the person's words, and only them, and the adapter
+    // writes its body; an answer goes by its word, read below (D26); any
+    // other press goes as it came (owner's call 2).
     let choice = match press_kind {
         PressKind::Answer => act["choice"].as_str().map(str::to_owned),
         _ => None,
@@ -685,11 +692,7 @@ async fn press_sent(
                     "A reply to the planner is 1 to 4000 characters.",
                 ));
             };
-            let reply = json!({"kind": "reply", "text": text});
-            Some(Press::AsCame {
-                kind: press_kind,
-                act: AsCame::of(&reply),
-            })
+            Some(Press::Reply { text })
         }
         PressKind::Answer => None,
         _ => Some(Press::AsCame {
@@ -915,19 +918,17 @@ fn pressed(
     here: Option<&str>,
 ) {
     app.note_press(factory, n);
-    if let Ok(p) = app.stores.person(&who.login) {
-        let about = ticket_chat(&p, factory, n);
-        let mut chats: Vec<String> = about.into_iter().collect();
-        if let Some(h) = here
-            && !chats.iter().any(|c| c == h)
-        {
-            chats.push(h.to_owned());
-        }
-        for c in chats {
-            let _ = app.append(&who.login, factory, &c, Speaker::Note, said, data.clone());
-            if let Some(w) = &waits {
-                note(app, &who.login, factory, &c, w);
-            }
+    let about = ticket_chat(app, &who.login, factory, n);
+    let mut chats: Vec<String> = about.into_iter().collect();
+    if let Some(h) = here
+        && !chats.iter().any(|c| c == h)
+    {
+        chats.push(h.to_owned());
+    }
+    for c in chats {
+        let _ = app.append(&who.login, factory, &c, Speaker::Note, said, data.clone());
+        if let Some(w) = &waits {
+            note(app, &who.login, factory, &c, w);
         }
     }
     ticket_changed(app, factory, n);
@@ -1011,8 +1012,7 @@ async fn add_text(
     }
     let said = format!("@{} added a point to #{n}'s text", who.login);
     let mut chats = vec![cid.to_owned()];
-    if let Ok(p) = app.stores.person(&who.login)
-        && let Some(c) = ticket_chat(&p, factory, n)
+    if let Some(c) = ticket_chat(app, &who.login, factory, n)
         && c != cid
     {
         chats.push(c);
@@ -1133,8 +1133,7 @@ async fn change_text(
     mark(EditState::Made);
     let said = format!("@{} changed #{n}'s text", who.login);
     let mut chats = vec![cid.to_owned()];
-    if let Ok(p) = app.stores.person(&who.login)
-        && let Some(c) = ticket_chat(&p, factory, n)
+    if let Some(c) = ticket_chat(app, &who.login, factory, n)
         && c != cid
     {
         chats.push(c);
@@ -1146,10 +1145,15 @@ async fn change_text(
     Ok(())
 }
 
-/// The chat about ticket `n`, if the person has one. One that cannot be read
-/// is logged and read as none: the note it would get is not the answer.
-fn ticket_chat(p: &Person, factory: &str, n: u64) -> Option<String> {
-    match p.chat_about(factory, n) {
+/// The chat about ticket `n`, if the person has one. One that cannot be read,
+/// or a store that cannot be opened, is logged and read as none: the note it
+/// would get is not the answer.
+fn ticket_chat(app: &App, login: &str, factory: &str, n: u64) -> Option<String> {
+    let about = app
+        .stores
+        .person(login)
+        .and_then(|p| p.chat_about(factory, n).map_err(String::from));
+    match about {
         Ok(c) => c.map(|c| c.cid),
         Err(e) => {
             eprintln!("tehas-obeya: a chat about #{n}: {e}");
@@ -1164,7 +1168,7 @@ pub(super) const CLOSED: &str = "That choice is no longer open.";
 /// The choice `choice` in line `seq` is one the line offers and may be
 /// pressed, whether or not it is chosen yet: that is the claim's to say.
 pub(super) fn choosable(
-    p: &crate::store::Person,
+    p: &obeya_store::Person,
     cid: &str,
     seq: u64,
     choice: &str,
@@ -1194,7 +1198,7 @@ pub(super) async fn choose(
     who: &Who,
     factory: &str,
     cid: &str,
-    line: crate::store::Line,
+    line: obeya_store::Line,
     choice: &str,
 ) -> Result<Value, Response<Out>> {
     let login = who.login.as_str();
@@ -1617,7 +1621,7 @@ pub(super) fn preview_up(app: &Arc<App>, factory: &str, n: u64, link: &decide::t
                 continue;
             }
         };
-        let lines: Vec<crate::store::Status> = lines
+        let lines: Vec<obeya_store::Status> = lines
             .into_iter()
             .filter(|l| l.who == Speaker::Status)
             .filter_map(|l| l.data.status)

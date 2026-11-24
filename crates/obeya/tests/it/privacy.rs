@@ -4,8 +4,8 @@
 use hyper::Method;
 use serde_json::json;
 
-use obeya::Secret;
 use obeya::gateway::Gateway;
+use obeya_port::Secret;
 
 use crate::common::{KEY, World, calls, results};
 
