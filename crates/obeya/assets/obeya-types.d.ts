@@ -290,3 +290,19 @@ export type Mega = (MegaHead & { which: string | null; ready: false })
 
 // The toast element obeya-page.js defines.
 export type Toast = HTMLElement & { say: (text: string, act?: { label: string; fn: () => void }) => void };
+
+// A piece of a ticket's session, its debug output and the issue filed from
+// it, as the page API's /session, /debug and /report answer.
+export type SessionPiece = { run?: string; text?: string; next?: unknown; live?: boolean };
+export type DebugOut = {
+  text: string; flow: string; markdown?: string; jsonl?: string; title?: string;
+  report?: { can?: boolean; repo?: string; private?: boolean } | null;
+};
+export type Filed = { number?: number; url: string; repo?: string };
+
+// A step of the tour (obeya-tour.js): its title and words; `at`, the places
+// it points at, the first one on the page and drawn (none: the card sits in
+// the middle); `show`, what to open first. A part with `side` opens the side
+// on a narrow screen.
+export type TourStep = { title: string; text: string; at?: string[]; show?: { mega?: string; board?: boolean; menu?: boolean } };
+export type TourPart = { key: string; name: string; side?: boolean; steps: TourStep[] };
