@@ -31,6 +31,9 @@ use crate::asks::{
 };
 use crate::{Fut, Secret};
 
+/// The header that carries Obeya's key, both ways: on every call Obeya
+/// makes to industry, and on industry's calls to Obeya's bridge, whose
+/// name `main` hands the program with `App::with_bridge_header`.
 pub const KEY_HEADER: &str = "x-industry-obeya";
 pub const SESSION_HEADER: &str = "x-industry-session";
 /// Filing and presses wait on the tracker through industry.

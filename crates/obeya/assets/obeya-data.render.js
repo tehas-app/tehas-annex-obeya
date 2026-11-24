@@ -8,7 +8,7 @@ import { createEffect, createOptimisticStore, createRoot, flush, untrack } from 
 import { feed } from "./kit/feed.js";
 import { stream } from "./kit/stream.js";
 import { shared } from "./kit/state.js";
-import { RELEASES, STATE, TICKETS, VIEW, meaning } from "./obeya-answers.js";
+import { RELEASES, STATE, TICKETS, VIEW, meaning, refused, signedOut } from "./obeya-answers.js";
 import { DOWN } from "./obeya-text.js";
 import { PATH, bodies, signInNeeded } from "./obeya-routes.js";
 import { usePage } from "./obeya-page.state.js";
@@ -22,7 +22,7 @@ const ASK = { credentials: /** @type {RequestCredentials} */ ("same-origin"), he
 /** @param {string} path @param {Record<number, (b: unknown) => unknown>} [accept] @returns {Feed} */
 const source = (path, accept) => shared("obeya:" + path, () => {
   const f = feed(path, accept ? { ...ASK, accept: bodies(accept) } : ASK);
-  createEffect(() => f.meta()?.status === 401, (out) => { if (out) signInNeeded(); });
+  createEffect(() => signedOut(f.meta()?.status), (out) => { if (out) signInNeeded(); });
   return f;
 });
 
@@ -67,10 +67,9 @@ const mark = (f) => ({ m: f.meta(), e: f.error() });
  */
 export const again = async (f) => { await f.refresh(); };
 
-/** A 4xx ends the live stream for good; the kit would ask again. Defined once: it is part of the stream's key. @param {number} status */
-const refused = (status) => status >= 400 && status < 500;
 // After the server ends the stream it is asked for again at once, as the
 // page's own client did; after a failure the kit backs off from 1 s to 30 s.
+// A 4xx ends it for good (`end`, one function: part of its key).
 const LIVE = { format: /** @type {"sse"} */ ("sse"), credentials: ASK.credentials, headers: { accept: "text/event-stream" }, end: refused, ended: 0 };
 
 /** The stream's opening event carries the server's time: the page's clock is set by it. @param {{ data: { kind?: string, at?: unknown } }} event */

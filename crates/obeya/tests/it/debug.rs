@@ -314,7 +314,8 @@ struct Fx {
 impl Fx {
     fn new() -> Fx {
         let dir = TestDir::new();
-        let stores: Arc<dyn Store> = Arc::new(SqliteStore::open(dir.path()).unwrap());
+        let stores: Arc<dyn Store> =
+            Arc::new(SqliteStore::open(dir.path(), obeya::clock::now_ms).unwrap());
         let world = Arc::new(Sample::new());
         let mut s = site();
         s.factories = [(fixture::FACTORY.to_owned(), Factory { dashboard: None })]
@@ -560,7 +561,7 @@ async fn filing_shows_only_to_who_may_and_sends_the_output_masked() {
 #[test]
 fn clearing_ones_history_clears_the_records() {
     let dir = TestDir::new();
-    let stores = SqliteStore::open(dir.path()).unwrap();
+    let stores = SqliteStore::open(dir.path(), obeya::clock::now_ms).unwrap();
     let p = stores.person("alice").unwrap();
     let c = obeya::store::Chat {
         cid: "s6jm98q59".into(),

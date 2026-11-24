@@ -42,7 +42,7 @@ impl TestDir {
         let p = std::env::temp_dir().join(format!(
             "obeya-test-{}-{n}-{}",
             std::process::id(),
-            obeya::now_ms()
+            obeya::clock::now_ms()
         ));
         std::fs::create_dir_all(&p).unwrap();
         TestDir(p)
@@ -917,7 +917,7 @@ impl World {
     pub fn with_site(site: Config) -> World {
         let dir = TestDir::new();
         let store = Arc::new(FakeStore::new(
-            SqliteStore::open(&dir.path().join("state")).unwrap(),
+            SqliteStore::open(&dir.path().join("state"), obeya::clock::now_ms).unwrap(),
         ));
         let stores: Arc<dyn Store> = store.clone();
         let industry = signed_in_industry();
@@ -933,6 +933,7 @@ impl World {
             stores,
             Some(obeya::Secret::new(KEY)),
         )
+        .with_bridge_header(obeya::industry::http::KEY_HEADER)
         .with_clock(move || c.load(Ordering::SeqCst));
         World {
             app: Arc::new(app),
