@@ -104,7 +104,7 @@ fn system(
     login: &str,
     factory: &str,
     chat: &crate::store::Chat,
-    view: Option<&Value>,
+    view: Option<&Verbatim>,
     shaping: &decide::skills::Shaping,
 ) -> (String, Option<Value>) {
     let mut given = None;
@@ -157,7 +157,8 @@ fn system(
                 out.push_str(&format!("Its tickets: {}.\n", parts.join("; ")));
             }
         }
-        if let Some(v) = view {
+        if let Some(doc) = view {
+            let v = doc.as_json();
             let q = crate::answers::read::<crate::answers::Question>(&v["question"]);
             let mut brief = json!({"says": v["state"]["says"], "text": v["text"], "actions": v["actions"],
                                    "question": q.as_ref().map(tools::Asked::of), "millwright": v["millwright"]});
@@ -166,7 +167,7 @@ fn system(
             {
                 brief["frozen"] = json!(decide::frozen::FROZEN_CANNOT);
                 if decide::state::own_frozen(&t.kind) {
-                    brief["progress"] = decide::frozen::progress_facts(v).json();
+                    brief["progress"] = json!(doc.progress());
                 }
             }
             // D16: a press that waits for the factory, the drafted blueprint
@@ -190,8 +191,8 @@ fn system(
                 newest
                     .as_ref()
                     .map(|(k, c, at)| (k.as_str(), c.as_deref(), *at)),
-                decide::frozen::progress_facts(v).since,
-                &decide::blueprint::others_pressed(v, login),
+                doc.progress().since,
+                &decide::blueprint::others_pressed(&doc.presses(), login),
             ) {
                 brief["turn"] = json!({"started_by": "the person's own press", "say": decide::blueprint::OWN_TURN});
             }
@@ -335,14 +336,7 @@ pub(crate) async fn run(
         }
     };
     let (view, mut shaping) = tokio::join!(view, shaping(&app, session.as_deref(), &factory));
-    let (prompt, given) = system(
-        &app,
-        &login,
-        &factory,
-        &chat,
-        view.as_ref().map(Verbatim::as_json),
-        &shaping,
-    );
+    let (prompt, given) = system(&app, &login, &factory, &chat, view.as_ref(), &shaping);
     // What the helper was given of the ticket at this turn, kept only while
     // the debug output is on (D17), so a reply can be read with what it saw.
     if app.experimental()

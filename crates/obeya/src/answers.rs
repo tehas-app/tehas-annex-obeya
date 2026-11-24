@@ -12,6 +12,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::asks::Choice;
+use crate::decide::blueprint::Pressed;
+use crate::decide::frozen::Progress;
 use crate::industry::Fail;
 
 /// A field that must be there, null or not: serde would read a missing
@@ -859,6 +861,93 @@ impl Verbatim {
         &self.0
     }
 
+    /// The ticket finished, when its view says it is done: None when it is
+    /// not, or does not say.
+    pub fn finished(&self) -> Option<Finished> {
+        let kind = self.0["state"]["kind"].as_str()?;
+        if crate::decide::state::stage(kind) != Some(crate::decide::state::Stage::Ship) {
+            return None;
+        }
+        let spans: Vec<i64> = self.0["progress"]["detail"]["rows"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_array)
+            .flatten()
+            .filter(|p| p["kind"] == "took")
+            .filter_map(|p| p["seconds"].as_i64())
+            .collect();
+        Some(Finished {
+            took: (!spans.is_empty()).then(|| spans.iter().sum()),
+        })
+    }
+
+    /// The facts of industry's progress box: what it is doing, the step,
+    /// the turn, the round and since when. What cannot be read stays None.
+    pub fn progress(&self) -> Progress {
+        let d = &self.0["progress"]["detail"];
+        let parts: Vec<&Value> = d["rows"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_array)
+            .flatten()
+            .collect();
+        let first = d["rows"][0].as_array();
+        let doing = first
+            .into_iter()
+            .flatten()
+            .find(|p| p["kind"] == "what")
+            .and_then(|p| p["text"].as_str())
+            .map(str::trim)
+            .filter(|t| !t.is_empty())
+            .map(str::to_owned);
+        let step = match (
+            small(d["ticks"]["at"].as_u64()),
+            small(d["ticks"]["total"].as_u64()),
+        ) {
+            (Some(at), Some(total)) if at >= 1 && at <= total => Some((at, total)),
+            _ => None,
+        };
+        let turn = parts
+            .iter()
+            .find(|p| p["kind"] == "value" && p["pre"] == "turn ")
+            .and_then(|p| p["value"].as_str())
+            .and_then(|v| v.trim().parse().ok());
+        let round = parts
+            .iter()
+            .find(|p| p["kind"] == "round")
+            .and_then(|p| Some((small(p["at"].as_u64())?, small(p["limit"].as_u64()))));
+        let since = parts
+            .iter()
+            .find(|p| p["kind"] == "since")
+            .and_then(|p| p["at"].as_i64());
+        Progress {
+            doing,
+            step,
+            turn,
+            round,
+            since,
+        }
+    }
+
+    /// Everyone's presses in a ticket's chat, as industry lists them there,
+    /// each with an integer time.
+    pub fn presses(&self) -> Vec<Pressed> {
+        self.0["chat"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|r| r["kind"] == "press")
+            .filter_map(|r| {
+                Some(Pressed {
+                    who: r["who"].as_str().map(str::to_owned),
+                    at: r["at"].as_i64()?,
+                })
+            })
+            .collect()
+    }
+
     /// A close's answer (D15), as industry sends it: the ticket's view
     /// after it, with industry's sentence beside the view's own fields as
     /// `said`. The sentence and the document without it; None when `said`
@@ -871,6 +960,18 @@ impl Verbatim {
             _ => None,
         }
     }
+}
+
+/// A small count in a view, or None.
+fn small(x: Option<u64>) -> Option<u32> {
+    x.and_then(|x| u32::try_from(x).ok())
+}
+
+/// A finished ticket: how long its work took, planning plus production,
+/// in seconds, when its view says.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Finished {
+    pub took: Option<i64>,
 }
 
 /// An answer read as `T`, with industry's document as it came.

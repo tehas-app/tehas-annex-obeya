@@ -917,16 +917,18 @@ impl App {
             let span = match known {
                 Some(s) => s,
                 None => match self.industry.ticket(On { session, factory }, n).await {
-                    // Read by key, whether or not it reads as a view.
-                    Ok(t) if t.doc.as_json()["state"]["kind"] == json!("done") => {
-                        let s = decide::frozen::took(t.doc.as_json());
-                        self.took
-                            .lock()
-                            .unwrap_or_else(|e| e.into_inner())
-                            .insert(key, s);
-                        s
-                    }
-                    _ => None,
+                    // Read as it came, whether or not it reads as a view.
+                    Ok(t) => match t.doc.finished() {
+                        Some(f) => {
+                            self.took
+                                .lock()
+                                .unwrap_or_else(|e| e.into_inner())
+                                .insert(key, f.took);
+                            f.took
+                        }
+                        None => None,
+                    },
+                    Err(_) => None,
                 },
             };
             out.extend(span);
