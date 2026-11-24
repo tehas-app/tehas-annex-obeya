@@ -52,6 +52,10 @@ fn the_root_is_virtual_and_lists_every_member() {
         "every member builds by default"
     );
     let members = members();
+    assert!(
+        members.contains(&"crates/adapters".to_owned()),
+        "{members:?}"
+    );
     assert!(members.contains(&"crates/obeya".to_owned()), "{members:?}");
     assert!(members.contains(&"crates/core".to_owned()), "{members:?}");
     assert!(members.contains(&"crates/port".to_owned()), "{members:?}");

@@ -4,11 +4,11 @@
 
 use std::sync::Arc;
 
-use obeya::industry::HttpIndustry;
-use obeya::industry::read::NOT_READER;
-use obeya::memory::LocalMemory;
 use obeya::session::Standing;
 use obeya::web::App;
+use obeya_adapters::industry::http::HttpIndustry;
+use obeya_adapters::industry::read::NOT_READER;
+use obeya_adapters::memory::LocalMemory;
 use obeya_core::asks::{
     ApplyAsk, AsCame, ChangeAsk, Close, CloseReason, CommentAsk, FileAsk, MoveAsk, Place, Press,
     ReleaseKind, ReportAsk,

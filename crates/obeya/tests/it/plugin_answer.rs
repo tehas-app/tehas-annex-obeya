@@ -79,7 +79,7 @@ fn an_answer_by_a_plugin_reads_with_its_unknown_how_and_fields() {
     assert_eq!(v.question.as_ref().unwrap().answers.len(), 2);
     // Read as a library caller reads it.
     let bytes = serde_json::to_vec(&answered_by_a_plugin()).unwrap();
-    let t = obeya::industry::read::ticket(200, &bytes).expect("reads");
+    let t = obeya_adapters::industry::read::ticket(200, &bytes).expect("reads");
     assert!(t.view.is_some());
 }
 
@@ -89,7 +89,7 @@ fn an_answer_by_a_plugin_is_never_the_persons_press() {
     // The bot's press is someone else's, for every person.
     assert_eq!(
         decide::blueprint::others_pressed(
-            &obeya::industry::read::ticket(200, &serde_json::to_vec(&v).unwrap())
+            &obeya_adapters::industry::read::ticket(200, &serde_json::to_vec(&v).unwrap())
                 .unwrap()
                 .doc
                 .presses(),

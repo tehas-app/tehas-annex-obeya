@@ -22,9 +22,9 @@ use hyper::{Method, Request, Response};
 use hyper_util::rt::TokioIo;
 use obeya::config;
 use obeya::fixture::{FixtureIndustry, World as FixtureWorld};
-use obeya::industry::{self, HttpIndustry, read};
-use obeya::memory::LocalMemory;
 use obeya::web::App;
+use obeya_adapters::industry::{self, http::HttpIndustry, read};
+use obeya_adapters::memory::LocalMemory;
 use obeya_core::answers::{self, Access, Board, Comment, Console, Hint, ReleasesAnswer};
 use obeya_core::asks::{
     AnswerAsk, ApplyAsk, AsCame, ChangeAsk, Choice, Close, CloseReason, CommentAsk, FileAsk,

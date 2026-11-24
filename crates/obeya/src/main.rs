@@ -14,10 +14,10 @@ use std::time::Duration;
 use obeya::GATEWAY_KEY_FILE;
 use obeya::config::{self, Config, MemoryKind};
 use obeya::fixture::{self, FixtureIndustry, FixtureModel, World};
-use obeya::gateway::Gateway;
-use obeya::industry::HttpIndustry;
-use obeya::memory::{LocalMemory, VipuneMemory};
 use obeya::web::App;
+use obeya_adapters::gateway::Gateway;
+use obeya_adapters::industry::http::HttpIndustry;
+use obeya_adapters::memory::{LocalMemory, VipuneMemory};
 use obeya_port::Secret;
 use obeya_port::memory::Memory;
 use obeya_port::model::Model;
@@ -275,7 +275,7 @@ async fn serve_real(config: PathBuf, state: PathBuf, secrets: PathBuf) -> ExitCo
             stores,
             Some(Secret::new(r.obeya_key)),
         )
-        .with_bridge_header(obeya::industry::http::KEY_HEADER),
+        .with_bridge_header(obeya_adapters::industry::http::KEY_HEADER),
     );
     let listener = match bind(&listen.to_string()).await {
         Ok(l) => l,
