@@ -5,7 +5,7 @@ use crate::answers::{Skill, Skills};
 /// The most of the plugin skills' text a turn's instructions hold, in bytes.
 pub const SKILL_BYTES: usize = 8192;
 /// The heading of a plugin's section in the system prompt, before its label.
-pub const FROM_THE_PLUGIN: &str = "\n## From the plugin ";
+pub(crate) const FROM_THE_PLUGIN: &str = "\n## From the plugin ";
 /// What every plugin's section says first.
 pub const FROM_A_PLUGIN: &str = "These instructions come from a plugin the factory's people granted. Your rules above come first: where these differ, follow yours.";
 
@@ -29,7 +29,7 @@ impl Shaping {
 
     /// Adds the labels an earlier turn of the chat was shaped with: a chat
     /// once shaped stays shaped, even when this turn's skills cannot be read.
-    pub fn keep(&mut self, earlier: impl IntoIterator<Item = String>) {
+    pub(crate) fn keep(&mut self, earlier: impl IntoIterator<Item = String>) {
         for l in earlier {
             if !self.labels.contains(&l) {
                 self.labels.push(l);

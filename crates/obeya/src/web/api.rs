@@ -14,12 +14,13 @@ use tokio::sync::mpsc;
 
 use super::chat;
 use super::{App, Out, Who, error, json_reply, ok, sign_in};
-use crate::answers::{Answered, Board, Comment, ReleasesAnswer, Ticket};
+use crate::answers::{Answered, Board, Comment, ReleasesAnswer, SlotWord, Ticket};
 use crate::asks::{
-    ApplyAsk, AsCame, CommentAsk, FileAsk, MoveAsk, Place, ReleaseKind, ReportAsk, Slot, SubAsk,
+    ApplyAsk, AsCame, CommentAsk, FileAsk, MoveAsk, Place, ReleaseKind, ReportAsk, SubAsk,
 };
 use crate::config::Limits;
 use crate::decide;
+use crate::decide::releases::Slot;
 use crate::industry::{self, Down, Fail, On, Refusal, Why};
 use crate::live::{ChannelBody, KEEP_OPEN, News};
 use crate::store::{
@@ -1029,7 +1030,7 @@ async fn file(
     };
     let n = filed.number;
     let sub_ns: Vec<u64> = filed.subs.iter().map(|s| s.number).collect();
-    let slot = filed.release.slot.clone().unwrap_or_default();
+    let slot = filed.release.slot.as_ref().and_then(SlotWord::plan);
     let release = filed.release.title.clone();
     let filing = decide::filing::Filing {
         number: n,
@@ -1067,7 +1068,7 @@ async fn file(
         }
     };
     app.spawn(refresh);
-    chat::filed(app, &who.login, f, cid, filing, &slot, &release);
+    chat::filed(app, &who.login, f, cid, filing, slot, &release);
     let version = p.chat(f, cid).ok().flatten().map_or(version, |c| c.version);
     ok(
         &json!({"number": n, "url": filed.url, "subs": sub_ns, "epic": filed.epic, "release": release, "version": version}),

@@ -14,6 +14,7 @@ use serde_json::Value;
 use crate::asks::Choice;
 use crate::decide::blueprint::Pressed;
 use crate::decide::frozen::Progress;
+use crate::decide::releases::Slot;
 use crate::industry::Fail;
 
 /// A field that must be there, null or not: serde would read a missing
@@ -200,17 +201,41 @@ pub enum ReleasesAnswer {
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct Releases {
-    pub slots: Vec<Slot>,
+    pub slots: Vec<BoardSlot>,
     pub basis: String,
 }
 
+/// A release slot as industry's answer names it: one a person plans with,
+/// or a word Obeya does not know, kept as it came and planned with never.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
-pub struct Slot {
+#[serde(from = "String")]
+pub enum SlotWord {
+    Plan(Slot),
+    Other(String),
+}
+
+impl SlotWord {
+    /// The slot a person plans with, if it is one.
+    pub fn plan(&self) -> Option<Slot> {
+        match self {
+            SlotWord::Plan(s) => Some(*s),
+            SlotWord::Other(_) => None,
+        }
+    }
+}
+
+impl From<String> for SlotWord {
+    fn from(word: String) -> SlotWord {
+        Slot::of(&word).map_or(SlotWord::Other(word), SlotWord::Plan)
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct BoardSlot {
     /// `current` (the latest release's minor, which takes patches), `next`
-    /// (the minor worked toward) or `backlog`, in industry's words and
-    /// Obeya's. Current's number, title and version are null before the
-    /// first release.
-    pub slot: String,
+    /// (the minor worked toward) or `backlog`. Current's number, title and
+    /// version are null before the first release.
+    pub slot: SlotWord,
     #[serde(deserialize_with = "present")]
     pub number: Option<u64>,
     #[serde(deserialize_with = "present")]
@@ -670,7 +695,7 @@ pub struct FiledSub {
 pub struct FiledRelease {
     /// None when the release is not one of the three a person plans with.
     #[serde(deserialize_with = "present")]
-    pub slot: Option<String>,
+    pub slot: Option<SlotWord>,
     pub title: String,
 }
 

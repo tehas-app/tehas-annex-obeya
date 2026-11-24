@@ -4,6 +4,8 @@
 use serde::Serialize;
 use serde_json::Value;
 
+use crate::decide::releases::Slot;
+
 /// A value Obeya passes on as it came, unread, because it does not check
 /// it today. Each use is an owner's call (`docs/architecture.md`, "Found on
 /// the way").
@@ -19,31 +21,6 @@ impl AsCame {
     /// For the industry adapter and the fixture alone.
     pub(crate) fn as_json(&self) -> &Value {
         &self.0
-    }
-}
-
-/// A release a person plans with: the latest release's minor, which takes
-/// patches, the minor worked toward, or the backlog.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Slot {
-    Current,
-    Next,
-    Backlog,
-}
-
-impl Slot {
-    pub fn word(self) -> &'static str {
-        match self {
-            Slot::Current => "current",
-            Slot::Next => "next",
-            Slot::Backlog => "backlog",
-        }
-    }
-
-    pub fn of(word: &str) -> Option<Slot> {
-        [Slot::Current, Slot::Next, Slot::Backlog]
-            .into_iter()
-            .find(|s| s.word() == word)
     }
 }
 

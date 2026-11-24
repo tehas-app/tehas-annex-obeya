@@ -6,8 +6,9 @@ use std::sync::Arc;
 
 use obeya::asks::{
     ApplyAsk, AsCame, ChangeAsk, Close, CloseReason, CommentAsk, FileAsk, MoveAsk, Place, Press,
-    ReleaseKind, ReportAsk, Slot,
+    ReleaseKind, ReportAsk,
 };
+use obeya::decide::releases::Slot;
 use obeya::industry::{Down, Fail, HttpIndustry, Industry, NOT_READER, On};
 use obeya::memory::LocalMemory;
 use obeya::session::Standing;

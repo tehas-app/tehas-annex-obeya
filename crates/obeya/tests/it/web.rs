@@ -1,7 +1,6 @@
 use hyper::Method;
-use obeya::asks::{
-    ApplyAsk, AsCame, Close, CloseReason, CommentAsk, MoveAsk, Place, PressKind, Slot,
-};
+use obeya::asks::{ApplyAsk, AsCame, Close, CloseReason, CommentAsk, MoveAsk, Place, PressKind};
+use obeya::decide::releases::Slot;
 use obeya::industry::{Down, Refusal, Why};
 use obeya::store::StoreFail;
 use serde_json::{Value, json};

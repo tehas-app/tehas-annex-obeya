@@ -1,6 +1,6 @@
 //! A draft's shape and what filing it says (D11).
 
-use super::releases;
+use super::releases::{self, Slot};
 
 /// The most sub-tickets one draft holds.
 pub const SUBS_MAX: usize = 10;
@@ -129,7 +129,7 @@ impl Filing<'_> {
 
     /// Where it went, as the helper says it. `epic_title` is None when the
     /// epic's title cannot be read; the epic is still named.
-    pub fn place(&self, slot: &str, release: &str, epic_title: Option<&str>) -> String {
+    pub fn place(&self, slot: Option<Slot>, release: &str, epic_title: Option<&str>) -> String {
         match (self.epic, slot) {
             (Some(e), _) => {
                 let who = if self.subs.len() > 1 {

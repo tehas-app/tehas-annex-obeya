@@ -8,7 +8,8 @@ use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
 use hyper::Method;
-use obeya::asks::{AsCame, MoveAsk, Place, ReleaseKind, Slot};
+use obeya::asks::{AsCame, MoveAsk, Place, ReleaseKind};
+use obeya::decide::releases::Slot;
 use obeya::industry::{Down, Refusal, Why};
 use obeya::store::{Chat, Draft, LineData, Speaker, SqliteStore, Store};
 use serde_json::{Value, json};

@@ -1,33 +1,34 @@
 //! The tests of decide's releases: where a ticket sits among the releases.
 
 use obeya::decide;
+use obeya::decide::releases::Slot;
 use serde_json::{Value, json};
 
 #[test]
 fn an_epic_never_goes_into_the_current_release() {
     assert_eq!(
-        decide::releases::epic_refused(Some(415), Some("next"), "current").as_deref(),
+        decide::releases::epic_refused(Some(415), Some(Slot::Next), Slot::Current).as_deref(),
         Some(
             "Epic #415 goes to the next release or later: the current release takes bugs and chores only."
         )
     );
-    assert!(decide::releases::epic_refused(Some(415), None, "current").is_some());
+    assert!(decide::releases::epic_refused(Some(415), None, Slot::Current).is_some());
     // One already there moves within it or out; elsewhere an epic goes anywhere.
     assert_eq!(
-        decide::releases::epic_refused(Some(415), Some("current"), "current"),
+        decide::releases::epic_refused(Some(415), Some(Slot::Current), Slot::Current),
         None
     );
     assert_eq!(
-        decide::releases::epic_refused(Some(415), Some("current"), "next"),
+        decide::releases::epic_refused(Some(415), Some(Slot::Current), Slot::Next),
         None
     );
     assert_eq!(
-        decide::releases::epic_refused(Some(415), Some("backlog"), "next"),
+        decide::releases::epic_refused(Some(415), Some(Slot::Backlog), Slot::Next),
         None
     );
     // A loose ticket keeps current.
     assert_eq!(
-        decide::releases::epic_refused(None, Some("next"), "current"),
+        decide::releases::epic_refused(None, Some(Slot::Next), Slot::Current),
         None
     );
 }
@@ -43,9 +44,9 @@ fn the_places_are_industrys_three_releases_and_no_live_one() {
         {"slot": "backlog", "number": 7, "title": "0.10 Kirkas Kettu", "version": "0.10", "open": 0, "cap": null, "units": []}],
         "basis": "b", "generatedAt": "2026-11-19T12:00:00Z"});
     let places = crate::common::places_in(&r);
-    assert_eq!(places.of(1, Some("0.8.1")).as_deref(), Some("current"));
-    assert_eq!(places.of(1, Some("0.9.0")).as_deref(), Some("next"));
-    assert_eq!(places.of(1, Some("0.10.0")).as_deref(), Some("backlog"));
+    assert_eq!(places.of(1, Some("0.8.1")), Some(Slot::Current));
+    assert_eq!(places.of(1, Some("0.9.0")), Some(Slot::Next));
+    assert_eq!(places.of(1, Some("0.10.0")), Some(Slot::Backlog));
     assert_eq!(places.of(1, Some("0.7.0")), None);
     // Before the first release current has no version, and still reads.
     let mut first = r.clone();
@@ -53,6 +54,18 @@ fn the_places_are_industrys_three_releases_and_no_live_one() {
     first["slots"][0]["title"] = Value::Null;
     first["slots"][0]["version"] = Value::Null;
     let places = crate::common::places_in(&first);
-    assert_eq!(places.of(1, Some("0.9.0")).as_deref(), Some("next"));
+    assert_eq!(places.of(1, Some("0.9.0")), Some(Slot::Next));
     assert_eq!(places.of(1, Some("0.8.0")), None);
+}
+
+#[test]
+fn a_slot_word_obeya_does_not_plan_with_is_kept_as_it_came() {
+    use obeya::answers::SlotWord;
+    for slot in Slot::ALL {
+        assert_eq!(SlotWord::from(slot.word().to_owned()), SlotWord::Plan(slot));
+        assert_eq!(Slot::of(slot.word()), Some(slot));
+    }
+    let live = SlotWord::from("live".to_owned());
+    assert_eq!(live, SlotWord::Other("live".to_owned()));
+    assert_eq!(live.plan(), None);
 }

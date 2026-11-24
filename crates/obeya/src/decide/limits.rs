@@ -1,12 +1,12 @@
 //! What a person may send, and how much is listed.
 
 const MESSAGE_CHARS: usize = 4000;
-pub const WINDOW_MS: i64 = 600_000;
+pub(crate) const WINDOW_MS: i64 = 600_000;
 pub const DAY_MS: i64 = 86_400_000;
-pub const PINS_MAX: usize = 5;
-pub const FILE_BYTES: usize = 10 << 20;
+pub(crate) const PINS_MAX: usize = 5;
+pub(crate) const FILE_BYTES: usize = 10 << 20;
 const FILES_PER_MESSAGE: usize = 5;
-pub const CHATS_LISTED: usize = 200;
+pub(crate) const CHATS_LISTED: usize = 200;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Refusal {
