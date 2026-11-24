@@ -1,11 +1,11 @@
 // Markdown as Obeya shows it (A21): what people type and what the helper
-// answers. Everything is escaped first, so no markup gets in; then code
-// blocks, lists, quotes, headings and paragraphs, then inline code, strong,
-// em and links. Inline code and links are set aside first, so nothing in
-// them is formatted. A known ticket number and one's own chat id become
-// links to their addresses. With `links: false` a link is shown as the text
-// written, as a reply a plugin shaped is (D14). Pure: lookups are passed in.
-import { chatAt } from "./obeya-route.js";
+// answers. Everything is escaped first, so no markup gets in; then the
+// blocks, then inline code, strong, em and links, inline code and links set
+// aside first, so nothing in them is formatted. A known ticket number and
+// one's own chat id, in the address's form, link to their addresses. With
+// `links: false` a link is shown as the text written, as a reply a plugin
+// shaped is (D14). Pure: lookups are passed in.
+import { CHAT_ID, chatAt } from "./obeya-route.js";
 
 /**
  * @typedef {{
@@ -21,7 +21,7 @@ import { chatAt } from "./obeya-route.js";
 export const esc = (t) => t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
 const SET = "\u0000";
-const CHAT = /(^|[^\w#&])(?:([A-ZÄÖ][a-zäö]+))?#((?=[0-9]*[a-z])[a-z0-9]{9})(?![\w-])/g;
+const CHAT = new RegExp("(^|[^\\w#&])(?:([A-ZÄÖ][a-zäö]+))?#(" + CHAT_ID.source.slice(1, -1) + ")(?![\\w-])", "g");
 const TICKET = /(^|[^\w#&])#([1-9]\d{0,8})(?![\w-])/g;
 
 /** @param {string} t @param {Refs} o */
@@ -63,7 +63,7 @@ export function render(text, o = {}) {
   const lead = (t) => {
     if (!first) return inline(t, o);
     first = false;
-    const m = o.cmd && t.match(/^\/([a-z][a-z0-9-]*)(?=\s|$)/);
+    const m = o.cmd && t.match(/^\/([a-z][a-z0-9-]{0,31})(?=\s|$)/);
     return m ? '<span class="obeya-cmd-chip">' + m[0] + "</span>" + inline(t.slice(m[0].length), o) : inline(t, o);
   };
   for (let i = 0; i < lines.length;) {

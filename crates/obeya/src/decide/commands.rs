@@ -10,11 +10,14 @@ pub const BUILTIN: [(&str, &str); 6] = [
     ("commands", "See and manage commands"),
 ];
 
+/// The longest a command's name may be; the page's fields take the same.
+const NAME_CHARS: usize = 32;
+
 /// A command's name: lowercase letters, digits and dashes, a letter first,
-/// and not a built-in one.
+/// at most `NAME_CHARS` long, and not a built-in one.
 pub fn is_command_name(s: &str) -> bool {
     let mut b = s.bytes();
-    s.len() <= 32
+    s.len() <= NAME_CHARS
         && b.next().is_some_and(|c| c.is_ascii_lowercase())
         && b.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-')
         && !BUILTIN.iter().any(|(n, _)| *n == s)

@@ -470,8 +470,8 @@ export const anchor = action(function* (/** @type {Page} */ P, /** @type {string
 /** A new command of the person's. */
 export const saveCommand = action(function* (/** @type {Page} */ P, /** @type {{ name: string, text: string, shared?: boolean }} */ x) {
   mark("cmd:new");
-  if (!/^[a-z][a-z0-9-]*$/.test(x.name) || P.S().commands.some((c) => c.builtin && c.name === x.name)) {
-    // Long enough for the form to be drawn busy, then as it was.
+  if (!/^[a-z][a-z0-9-]{0,31}$/.test(x.name) || P.S().commands.some((c) => c.builtin && c.name === x.name)) {
+    // Long enough to draw the form busy, then as it was.
     yield Promise.resolve();
     P.toast("Use lowercase letters, digits and dashes, and a name not built in.");
     return;

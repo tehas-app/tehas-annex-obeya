@@ -478,7 +478,7 @@ async fn a_chat_about_another_persons_id_and_a_ticket() {
     fx.call(
         Method::POST,
         &format!("{F}/chats/{cid}/say"),
-        Some(json!({"text": "Compare with #j1i2j3123 and #432", "version": c["chat"]["version"]})),
+        Some(json!({"text": "Compare with #bq7k4m9x2 and #432", "version": c["chat"]["version"]})),
     )
     .await;
     fx.app.settled().await;
