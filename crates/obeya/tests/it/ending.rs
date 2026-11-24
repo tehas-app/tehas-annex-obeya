@@ -166,7 +166,8 @@ async fn ask(i: &dyn Industry, name: &str, session: &str) -> Option<Down> {
 async fn app(status: u16, body: Value, dir: &TestDir) -> App {
     let industry: HttpIndustry =
         crate::industry_samples::saying(status, body.to_string().as_bytes()).await;
-    let stores: Arc<dyn Store> = Arc::new(SqliteStore::open(&dir.path().join("state")).unwrap());
+    let stores: Arc<dyn Store> =
+        Arc::new(SqliteStore::open(&dir.path().join("state"), obeya::clock::now_ms).unwrap());
     let memory = Arc::new(LocalMemory::new(Arc::clone(&stores)));
     App::new(
         site(),

@@ -27,7 +27,8 @@ fn doc(cid: &str, seq: u64, text: &str) -> Doc {
 
 /// The stores, with the chats the tests remember lines of.
 fn stores(dir: &TestDir) -> Arc<dyn Store> {
-    let s: Arc<dyn Store> = Arc::new(SqliteStore::open(&dir.path().join("state")).unwrap());
+    let s: Arc<dyn Store> =
+        Arc::new(SqliteStore::open(&dir.path().join("state"), obeya::clock::now_ms).unwrap());
     for (login, cid) in [
         ("alice", "aaaaaaaa1"),
         ("alice", "aaaaaaaa2"),

@@ -205,11 +205,11 @@ fn ready(config: &std::path::Path, secrets: &std::path::Path) -> Result<Ready, V
 /// short marked as failed, so no chat stays busy. A store a newer Obeya
 /// wrote is a setting to fix (78), not a fault.
 fn open_stores(state: &std::path::Path) -> Result<Arc<dyn Store>, ExitCode> {
-    let stores = SqliteStore::open(state).map_err(|e| {
+    let stores = SqliteStore::open(state, obeya::clock::now_ms).map_err(|e| {
         eprintln!("tehas-obeya: {e}");
         ExitCode::from(if e.newer { 78 } else { 1 })
     })?;
-    match obeya::turn::recover(&stores, obeya::now_ms()) {
+    match obeya::turn::recover(&stores, obeya::clock::now_ms()) {
         Ok(0) => {}
         Ok(n) => eprintln!("tehas-obeya: {n} turns cut short by a restart are marked failed"),
         Err(e) => {

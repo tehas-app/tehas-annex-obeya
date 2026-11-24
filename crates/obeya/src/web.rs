@@ -448,7 +448,7 @@ impl App {
             stores,
             sessions,
             hub: Hub::default(),
-            clock: Box::new(crate::now_ms),
+            clock: Box::new(crate::clock::now_ms),
             tickets: Mutex::new(HashMap::new()),
             pending: Mutex::new(HashMap::new()),
             turn_locks: Mutex::new(HashMap::new()),

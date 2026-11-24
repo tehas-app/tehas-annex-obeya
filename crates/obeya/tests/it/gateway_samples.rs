@@ -269,7 +269,8 @@ impl Room {
         let base = stand_in(ear.clone()).await;
         let model = Gateway::new(&base, POOL, Secret::new(GATEWAY_KEY), MODEL).unwrap();
         let dir = TestDir::new();
-        let stores = Arc::new(SqliteStore::open(&dir.path().join("state")).unwrap());
+        let stores =
+            Arc::new(SqliteStore::open(&dir.path().join("state"), obeya::clock::now_ms).unwrap());
         let industry = signed_in_industry();
         let clock = Arc::new(AtomicI64::new(NOW));
         let c = Arc::clone(&clock);

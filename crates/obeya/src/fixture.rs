@@ -707,11 +707,11 @@ impl State {
     /// label that made it ready, its comments whole, the presses made, the
     /// factory's turn while it plans or builds, and the state it is in now.
     /// Oldest first.
-    fn flow(&self, n: u64) -> Option<Value> {
+    fn flow(&self, n: u64, now_ms: i64) -> Option<Value> {
         let i = self.items.get(&n)?;
-        let v = self.view(n)?;
+        let v = self.view(n, now_ms)?;
         let secs = |at: i64| crate::bridge::rfc3339(at * 1000);
-        let now = crate::now_ms() / 1000;
+        let now = now_ms / 1000;
         let mut events: Vec<Value> =
             vec![json!({"at": secs(now - 40 * 3600), "who": Self::author(n),
             "kind": "label", "action": "added", "label": "tehas:ready"})];
@@ -797,9 +797,8 @@ impl State {
     /// Where the work stands, as industry's view has it, for a ticket ready
     /// to merge: its stages and the link to its pull request. Other stages
     /// leave it to the page.
-    fn progress(n: u64, i: &Item) -> Value {
+    fn progress(n: u64, i: &Item, now: i64) -> Value {
         let stage = |key: &str, name: &str, mark: &str, fact: &str| json!({"key": key, "name": name, "mark": mark, "fact": {"text": fact}});
-        let now = crate::now_ms() / 1000;
         let stages = |marks: [&str; 6], facts: [&str; 6]| -> Vec<Value> {
             [
                 ("idea", "Idea"),
@@ -1294,7 +1293,7 @@ impl State {
         }
     }
 
-    fn view(&self, n: u64) -> Option<Value> {
+    fn view(&self, n: u64, now_ms: i64) -> Option<Value> {
         let i = self.items.get(&n)?;
         let kind = kind_of(&i.state);
         let frozen = decide::state::own_frozen(&obeya_kind(&i.state));
@@ -1368,7 +1367,7 @@ impl State {
             ],
             _ => vec![],
         };
-        let now = crate::now_ms() / 1000;
+        let now = now_ms / 1000;
         // Industry's logbook starts with the issue as it was opened, by whom.
         let opened = json!({"id": "opened", "at": now - 40 * 3600, "who": Self::author(n), "kind": "opened",
                             "text": i.title, "more": 0, "url": format!("https://example.com/acme/acme-web/issues/{n}")});
@@ -1410,13 +1409,13 @@ impl State {
             "lock": if frozen && closed.is_none() { json!("The factory is working on it. Comments wait until it stops.") } else { Value::Null },
             "waits": null, "question": question, "stop": null, "actions": actions, "chat": [], "logbook": logbook,
             "assistant": {"on": false, "thinking": false},
-            "progress": Self::progress(n, i), "text": self.body_of(n, i), "walk": {"may_withdraw": false, "may_change": true},
+            "progress": Self::progress(n, i, now), "text": self.body_of(n, i), "walk": {"may_withdraw": false, "may_change": true},
             "millwright": self.millwright(n), "preview": Self::preview(n, i), "pending": null,
         });
         if n == BLUEPRINTED
             && let Some(a) = &self.asked
         {
-            Self::blueprinted(&mut v, a, &i.state, now);
+            Self::blueprinted(&mut v, a, &i.state, now_ms);
         }
         Some(v)
     }
@@ -1426,7 +1425,8 @@ impl State {
     /// Reply to the planner while it waits; the question and the person's
     /// replies among its comments; the press the factory has not acted on
     /// yet.
-    fn blueprinted(v: &mut Value, a: &Asked, state: &str, now: i64) {
+    fn blueprinted(v: &mut Value, a: &Asked, state: &str, now_ms: i64) {
+        let now = now_ms / 1000;
         let rule = |k: &str, text: &str, enabled: bool, why: Option<&str>| json!({"kind": k, "text": text, "enabled": enabled, "why": why});
         let asks = state == "ask";
         v["question"] = if asks {
@@ -1472,7 +1472,7 @@ impl State {
             }
         }
         if let Some((kind, choice, at)) = &a.pending {
-            let stale = crate::now_ms() - at >= decide::presses::PENDING_STALE_MS;
+            let stale = now_ms - at >= decide::presses::PENDING_STALE_MS;
             v["pending"] = json!({"kind": kind, "choice": choice, "by": LOGIN, "at": at / 1000, "stale": stale});
         }
         // The turn a reply started began when the factory took it up.
@@ -1510,6 +1510,8 @@ pub struct World {
     /// Whether the person's chats cannot be searched in this world, as when
     /// memory fails (`{"search": "unread"}`).
     search_down: AtomicBool,
+    /// The world's time in milliseconds, as App's clock.
+    clock: Box<dyn Fn() -> i64 + Send + Sync>,
 }
 
 impl Default for World {
@@ -1526,7 +1528,12 @@ impl World {
             generation: AtomicU64::new(0),
             last: Mutex::new(None),
             search_down: AtomicBool::new(false),
+            clock: Box::new(crate::clock::now_ms),
         }
+    }
+
+    fn now(&self) -> i64 {
+        (self.clock)()
     }
 
     /// Whether a search of the person's chats fails in this world.
@@ -1568,7 +1575,7 @@ impl World {
 
     /// A press on ticket `n` that industry answered, kept for its flow.
     fn pressed(&self, n: u64, press: &Value, answer: &Said) {
-        let at = crate::bridge::rfc3339(crate::now_ms());
+        let at = crate::bridge::rfc3339(self.now());
         let kind = press_kind(press["kind"].as_str(), press.get("by").is_some());
         let words = match (kind, press["choice"].as_str()) {
             ("answer", Some(c)) => format!("{LOGIN} answered: {c}"),
@@ -1667,7 +1674,7 @@ impl World {
                 && let Some(a) = s.asked.as_mut()
             {
                 a.pending = None;
-                a.turn_at = (state == "plan").then(|| crate::now_ms() / 1000);
+                a.turn_at = (state == "plan").then(|| self.now() / 1000);
             }
             changed
         };
@@ -1705,7 +1712,7 @@ impl World {
     /// Either waits as pending until the factory acts, and the same press
     /// again meanwhile is refused. None when the sample is off.
     fn blueprint_act(self: &Arc<Self>, kind: &str, body: &Value) -> Option<Said> {
-        let now = crate::now_ms();
+        let now = self.now();
         let refuse = |why: &str| Some(reply(409, json!({"error": why})));
         {
             let mut s = self.lock();
@@ -1754,7 +1761,10 @@ impl World {
             });
         }
         self.tell(Hint::Ticket(Some(BLUEPRINTED)));
-        let mut v = self.lock().view(BLUEPRINTED).unwrap_or_else(|| json!({}));
+        let mut v = self
+            .lock()
+            .view(BLUEPRINTED, self.now())
+            .unwrap_or_else(|| json!({}));
         v["said"] = json!(if kind == "reply" {
             "Your reply is sent to the planner. It reads it on its next turn."
         } else {
@@ -1819,7 +1829,7 @@ impl World {
                     json!({"error": "Only a duplicate names another ticket."}),
                 );
             };
-            let at = crate::now_ms() / 1000;
+            let at = self.now() / 1000;
             s.closed.insert(
                 n,
                 Closed {
@@ -1846,7 +1856,7 @@ impl World {
         self.tell(Hint::Tickets);
         self.tell(Hint::Releases);
         // Industry's answer is the view, with its sentence beside it.
-        let mut view = self.lock().view(n).unwrap_or_else(|| json!({}));
+        let mut view = self.lock().view(n, self.now()).unwrap_or_else(|| json!({}));
         view["said"] = json!(said);
         reply(200, view)
     }
@@ -1970,7 +1980,7 @@ impl World {
     // D17: industry answers these for anyone; the fixture's world says
     // whether Obeya shows them.
     async fn flow(&self, n: u64) -> Said {
-        match self.lock().flow(n) {
+        match self.lock().flow(n, self.now()) {
             Some(v) => reply(200, v),
             None => reply(404, json!({"error": "There is no such ticket here."})),
         }
@@ -2072,7 +2082,7 @@ impl World {
                 }
                 s.pending = Some(kind);
                 s.auto = false;
-                s.prepared_at = Some(crate::now_ms());
+                s.prepared_at = Some(self.now());
                 json!({"ok": true, "said": format!("The release of {version} is prepared."),
                        "version": version, "pull": State::bump()})
             } else {
@@ -2250,7 +2260,7 @@ impl World {
     }
 
     async fn ticket(&self, n: u64) -> Said {
-        match self.lock().view(n) {
+        match self.lock().view(n, self.now()) {
             Some(v) => reply(200, v),
             None => reply(404, json!({"error": "There is nothing here by that name."})),
         }
@@ -2320,7 +2330,7 @@ impl World {
                 );
             }
             if kind == "answer" && n != BLUEPRINTED {
-                let view = w.lock().view(n).unwrap_or_default();
+                let view = w.lock().view(n, w.now()).unwrap_or_default();
                 let offered = view["question"]["answers"]
                     .as_array()
                     .is_some_and(|l| l.iter().any(|x| x["choice"] == body["choice"]));
@@ -2380,7 +2390,7 @@ impl World {
             if let Some(next) = next {
                 w.later(n, next);
             }
-            let mut v = w.lock().view(n).unwrap_or_else(|| json!({}));
+            let mut v = w.lock().view(n, w.now()).unwrap_or_else(|| json!({}));
             if kind == "answer" {
                 v["said"] = json!(ANSWER_SENT);
             }
@@ -3512,7 +3522,7 @@ pub fn seed(app: &Arc<App>, first: bool) -> Result<(), String> {
     app.memory.clear(LOGIN).map_err(|e| e.to_string())?;
     p.forget_uses()?;
     p.set_anchors(FACTORY, false, false)?;
-    let now = crate::now_ms();
+    let now = app.now();
     p.set_toured((!first).then_some(now))?;
     let h = |hours: i64| now - hours * 3_600_000;
     let world = app.fixture().cloned().ok_or("not a fixture")?;

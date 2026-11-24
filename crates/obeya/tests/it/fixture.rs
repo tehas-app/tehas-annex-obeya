@@ -31,7 +31,8 @@ impl Fx {
     /// The fixture world with `industry` in place of its own.
     fn with(industry: Arc<dyn Industry>, world: Arc<Sample>) -> Fx {
         let dir = TestDir::new();
-        let stores: Arc<dyn Store> = Arc::new(SqliteStore::open(dir.path()).unwrap());
+        let stores: Arc<dyn Store> =
+            Arc::new(SqliteStore::open(dir.path(), obeya::clock::now_ms).unwrap());
         let mut s = site();
         s.factories = [(fixture::FACTORY.to_owned(), Factory { dashboard: None })]
             .into_iter()
@@ -585,7 +586,7 @@ async fn the_sample_chats_keep_the_prototypes_ids_and_lines() {
 async fn reset_forgets_the_message_limit() {
     let fx = Fx::new();
     let p = fx.app.stores.person(fixture::LOGIN).unwrap();
-    p.used("message", 30, obeya::now_ms()).unwrap();
+    p.used("message", 30, obeya::clock::now_ms()).unwrap();
     assert_eq!(p.uses_since("message", 0), Ok(30));
     fx.call(Method::POST, "/fixture/reset", None).await;
     assert_eq!(p.uses_since("message", 0), Ok(0));
