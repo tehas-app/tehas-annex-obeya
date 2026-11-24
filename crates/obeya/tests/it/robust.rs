@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 use hyper::Method;
 use obeya::asks::{AsCame, MoveAsk, Place, ReleaseKind, Slot};
 use obeya::industry::{Down, Refusal, Why};
-use obeya::store::{Chat, Draft, LineData, Speaker, Stores};
+use obeya::store::{Chat, Draft, LineData, Speaker, SqliteStore, Store};
 use serde_json::{Value, json};
 
 use crate::common::{self, Ask, NOW, Sent, TestDir, URL, World, site};
@@ -68,7 +68,7 @@ async fn lines(w: &World, c: &str, cid: &str) -> Vec<Value> {
 #[test]
 fn a_turns_lines_and_draft_are_kept_all_or_none() {
     let dir = TestDir::new();
-    let s = Stores::open(dir.path()).unwrap();
+    let s = SqliteStore::open(dir.path()).unwrap();
     let p = s.person("alice").unwrap();
     p.add_chat(&chat("k7m2q9x4a")).unwrap();
     p.append(
@@ -135,7 +135,7 @@ async fn half_a_turn_is_never_stored() {
     let w = World::new();
     let c = w.sign_in("alice").await;
     let (cid, v) = new_chat(&w, &c).await;
-    break_lines(&w.app.stores, "alice");
+    break_lines(w.app.stores.as_ref(), "alice");
     // The helper drafts a ticket and answers with a line that cannot be
     // kept: neither the answer nor the draft is stored.
     w.model.push(crate::common::calls(
@@ -192,7 +192,7 @@ async fn a_turn_in_flight_is_marked_failed_on_start() {
     assert_eq!(p.turns_under_way().unwrap(), vec![cid.clone()]);
 
     // Obeya restarts while the turn waits: the same files, opened again.
-    let again = Stores::open(&w.dir.path().join("state")).unwrap();
+    let again = SqliteStore::open(&w.dir.path().join("state")).unwrap();
     assert_eq!(obeya::turn::recover(&again, NOW + 5).unwrap(), 1);
     let p2 = again.person("alice").unwrap();
     assert!(p2.turns_under_way().unwrap().is_empty());
@@ -234,7 +234,7 @@ async fn a_finished_turn_leaves_nothing_under_way() {
     w.app.settled().await;
     let p = w.app.stores.person("alice").unwrap();
     assert!(p.turns_under_way().unwrap().is_empty());
-    assert_eq!(obeya::turn::recover(&w.app.stores, NOW).unwrap(), 0);
+    assert_eq!(obeya::turn::recover(w.app.stores.as_ref(), NOW).unwrap(), 0);
 }
 
 #[tokio::test]
@@ -268,7 +268,7 @@ async fn a_line_of_an_unknown_kind_reaches_the_page_and_the_next_turn() {
     let c = w.sign_in("alice").await;
     let (cid, v) = new_chat(&w, &c).await;
     later_line(
-        &w.app.stores,
+        w.app.stores.as_ref(),
         "alice",
         &cid,
         r#"{"blocks":[{"type":"chart","series":[1,2]}]}"#,
@@ -693,7 +693,7 @@ async fn search_answers_quickly_for_two_thousand_chats() {
     let w = World::new();
     let c = w.sign_in("alice").await;
     // 2000 chats of six lines each, written in one go.
-    many_chats(&w.app.stores, "alice", 2000);
+    many_chats(w.app.stores.as_ref(), "alice", 2000);
     let ask = |q: &'static str| {
         let w = &w;
         let c = c.clone();

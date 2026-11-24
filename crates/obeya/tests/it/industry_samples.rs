@@ -30,7 +30,7 @@ use obeya::decide::{self, releases::Places, state::Stage};
 use obeya::fixture::{FixtureIndustry, World as FixtureWorld};
 use obeya::industry::{self, Down, Fail, HttpIndustry, Industry, On, Refusal, Why, read};
 use obeya::memory::LocalMemory;
-use obeya::store::Stores;
+use obeya::store::{SqliteStore, Store};
 use obeya::web::{App, Site};
 use obeya::{Secret, bridge, config};
 use serde_json::{Value, json};
@@ -508,7 +508,7 @@ fn each_envelope_of_the_stream_is_passed_on_as_it_came() {
 async fn each_envelope_reaches_the_page_byte_for_byte() {
     let base = serve(Arc::default(), Plays::Envelopes).await;
     let dir = TestDir::new();
-    let stores = Arc::new(Stores::open(&dir.path().join("state")).unwrap());
+    let stores: Arc<dyn Store> = Arc::new(SqliteStore::open(&dir.path().join("state")).unwrap());
     let app = Arc::new(App::new(
         site(),
         Arc::new(HttpIndustry::new(&base, LANDING, Secret::new(KEY)).unwrap()),
@@ -979,7 +979,7 @@ async fn obeya_works_on_industrys_answers_end_to_end() {
     let heard: Heard = Arc::default();
     let base = stand_in(Arc::clone(&heard)).await;
     let dir = TestDir::new();
-    let stores = Arc::new(Stores::open(&dir.path().join("state")).unwrap());
+    let stores: Arc<dyn Store> = Arc::new(SqliteStore::open(&dir.path().join("state")).unwrap());
     let app = Arc::new(App::new(
         site(),
         Arc::new(HttpIndustry::new(&base, LANDING, Secret::new(KEY)).unwrap()),
@@ -1146,7 +1146,7 @@ async fn a_point_for_the_text_reaches_industry_end_to_end() {
     let heard: Heard = Arc::default();
     let base = stand_in(Arc::clone(&heard)).await;
     let dir = TestDir::new();
-    let stores = Arc::new(Stores::open(&dir.path().join("state")).unwrap());
+    let stores: Arc<dyn Store> = Arc::new(SqliteStore::open(&dir.path().join("state")).unwrap());
     let model = Arc::new(Script::default());
     for n in [432, 433] {
         let offer = crate::common::calls(
