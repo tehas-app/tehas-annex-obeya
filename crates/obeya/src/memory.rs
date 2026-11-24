@@ -17,7 +17,7 @@ use std::time::Duration;
 use serde_json::Value;
 
 use crate::related;
-use crate::store::Stores;
+use crate::store::{Remembered, Stores};
 
 pub trait Memory: Send + Sync {
     fn add(&self, login: &str, doc: &Doc) -> Result<(), Fail>;
@@ -66,6 +66,34 @@ pub struct Doc {
     pub at: i64,
     pub who: String,
     pub text: String,
+}
+
+/// The store's row as memory's own, and back: the store names nothing of
+/// memory's.
+impl From<Remembered> for Doc {
+    fn from(r: Remembered) -> Doc {
+        Doc {
+            factory: r.factory,
+            cid: r.cid,
+            seq: r.seq,
+            at: r.at,
+            who: r.who,
+            text: r.text,
+        }
+    }
+}
+
+impl From<&Doc> for Remembered {
+    fn from(d: &Doc) -> Remembered {
+        Remembered {
+            factory: d.factory.clone(),
+            cid: d.cid.clone(),
+            seq: d.seq,
+            at: d.at,
+            who: d.who.clone(),
+            text: d.text.clone(),
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -170,7 +198,7 @@ impl Memory for LocalMemory {
         }
         self.stores
             .person(login)
-            .and_then(|p| p.remember(doc))
+            .and_then(|p| p.remember(&Remembered::from(doc)))
             .map_err(down)
     }
 
@@ -343,25 +371,32 @@ impl VipuneMemory {
     }
 
     /// The person's vipune store dropped and made again from the local
-    /// index, which no longer holds what was removed. Every line is offered
-    /// again; the first that did not go in is the outcome.
+    /// index, which no longer holds what was removed. The outcome is the
+    /// removal's: once the store is dropped, nothing removed is left in
+    /// it (AGENTS rule 3). A line that did not go back in misses only
+    /// meaning, as a missed add does, and is logged, not made the
+    /// removal's failure.
     fn refill(&self, login: &str) -> Result<(), Fail> {
         let root = self.root(login)?;
         if root.exists() {
             std::fs::remove_dir_all(&root).map_err(|_| Fail::Down)?;
         }
-        let docs = self
+        let rows = self
             .stores
             .person(login)
             .and_then(|p| p.remembered())
             .map_err(down)?;
-        let mut out = Ok(());
-        for d in docs {
-            let text = Self::tagged(&d);
-            let added = self.run(login, ADD, &text).map(drop);
-            out = out.and(added);
+        let mut missed = None;
+        for r in rows {
+            let text = Self::tagged(&Doc::from(r));
+            if let Err(e) = self.run(login, ADD, &text) {
+                missed.get_or_insert(e);
+            }
         }
-        out
+        if let Some(e) = missed {
+            eprintln!("tehas-obeya: memory: refilling meaning: {e}");
+        }
+        Ok(())
     }
 }
 

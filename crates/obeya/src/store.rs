@@ -20,8 +20,6 @@ use rusqlite::{Connection, OptionalExtension as _, params};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
-use crate::memory::Doc;
-
 const SHARED_SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS people (key TEXT PRIMARY KEY, login TEXT NOT NULL, seen INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS watch (key TEXT NOT NULL, factory TEXT NOT NULL, issue INTEGER NOT NULL,
@@ -1088,8 +1086,21 @@ fn line_of(r: &rusqlite::Row) -> rusqlite::Result<Line> {
     })
 }
 
-fn doc_of(r: &rusqlite::Row) -> rusqlite::Result<Doc> {
-    Ok(Doc {
+/// A line of the person's memory index, as the store keeps it. Memory maps
+/// it to and from its own `Doc` and `Hit`, so the store names nothing of
+/// memory's.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Remembered {
+    pub factory: String,
+    pub cid: String,
+    pub seq: u64,
+    pub at: i64,
+    pub who: String,
+    pub text: String,
+}
+
+fn remembered_of(r: &rusqlite::Row) -> rusqlite::Result<Remembered> {
+    Ok(Remembered {
         factory: r.get(0)?,
         cid: r.get(1)?,
         seq: u64::try_from(r.get::<_, i64>(2)?).unwrap_or(0),
@@ -1122,7 +1133,7 @@ impl Person {
     /// Keeps `doc` in the memory index, only while its chat is there: a
     /// line kept just before its chat was removed is not remembered after
     /// the removal (AGENTS rule 3).
-    pub fn remember(&self, doc: &Doc) -> Result<(), String> {
+    pub fn remember(&self, doc: &Remembered) -> Result<(), String> {
         self.with(|db| {
             db.execute(
                 "INSERT INTO memory (text, factory, cid, seq, at, who)
@@ -1143,23 +1154,23 @@ impl Person {
 
     /// The lines of the memory index that FTS5's `expr` matches, best
     /// first, at most `limit`.
-    pub fn recall(&self, expr: &str, limit: usize) -> Result<Vec<Doc>, String> {
+    pub fn recall(&self, expr: &str, limit: usize) -> Result<Vec<Remembered>, String> {
         let limit = i64::try_from(limit).unwrap_or(50);
         self.with(|db| {
             let mut s = db.prepare(
                 "SELECT factory, cid, seq, at, who, text FROM memory WHERE memory MATCH ?1
                  ORDER BY rank LIMIT ?2",
             )?;
-            let rows = s.query_map(params![expr, limit], doc_of)?;
+            let rows = s.query_map(params![expr, limit], remembered_of)?;
             rows.collect()
         })
     }
 
     /// Every line of the memory index.
-    pub fn remembered(&self) -> Result<Vec<Doc>, String> {
+    pub fn remembered(&self) -> Result<Vec<Remembered>, String> {
         self.with(|db| {
             let mut s = db.prepare("SELECT factory, cid, seq, at, who, text FROM memory")?;
-            let rows = s.query_map([], doc_of)?;
+            let rows = s.query_map([], remembered_of)?;
             rows.collect()
         })
     }
