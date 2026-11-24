@@ -186,7 +186,7 @@ pub fn sentence(s: &str) -> String {
 /// `s` with a plugin's phase named without tehas's prefix (D32): "In
 /// audit-review" for industry's "In tehas:p-audit-review". The label is a
 /// code name, not the person's to read.
-pub fn unlabelled(s: &str) -> String {
+pub(crate) fn unlabelled(s: &str) -> String {
     s.replace(crate::decide::state::PHASE_PREFIX, "")
 }
 
