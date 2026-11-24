@@ -223,10 +223,10 @@ mode = "spans"
 start = '\bfn\s+\w+'
 end = '[{;]'
 pattern = '\bValue\b'
-files = ["crates/obeya/src/industry.rs"]
+files = ["crates/obeya/src/industry.rs", "crates/obeya/src/outcomes.rs"]
 comment = "//"
 max = 0
-why = "O4.9 (branch obeya-v2-o4-9), the floor at the end of O4: the trait's call and events went, and the adapter moved to src/industry/http.rs, so the port's file holds the trait, On and the outcomes, with no Value. It stays at 0."
+why = "O4.9 (branch obeya-v2-o4-9), the floor at the end of O4: the trait's call and events went, and the adapter moved to src/industry/http.rs, so the port's file holds the trait, On and the outcomes, with no Value. It stays at 0. O7.2a (branch obeya-v2-o7-2a): the outcomes (Down, Fail, Refusal, Why) moved beside the answers into src/outcomes.rs, which industry re-exports; the check reads that file too, so they stay covered, still 0."
 
 [[check]]
 id = "pages-untyped"
@@ -620,8 +620,8 @@ pattern = '\bindustry::(read|http)\b|\bindustry::\{[^}]*\b(read|http)\b|\bHttpIn
 files = ["crates/*/src/**/*.rs"]
 allowed = ["crates/obeya/src/industry.rs", "crates/obeya/src/industry/**", "crates/obeya/src/gateway.rs", "crates/obeya/src/gateway/**", "crates/obeya/src/memory.rs", "crates/obeya/src/memory/**", "crates/obeya/src/main.rs", "crates/obeya/src/fixture.rs", "crates/obeya/src/fixture/**"]
 comment = "//"
-max = 2
-why = "Added by O7.1 (branch obeya-v2-o7-1) at today's count. industry.rs is allowed: it is the adapters' module root and re-exports HttpIndustry, a library path tehas-e2e uses. The 2: web/api.rs:239 (industry::read::NO_RELEASES, O7.2b answers with Board::NotPlanned's sentence) and web.rs:706 (crate::industry::http::KEY_HEADER, which the O7 design at 11179cc did not count and no O7 step names yet; it must go before O7.7 moves http.rs), to 0. A grouped import (use crate::industry::{read, ...}; or use crate::{gateway, ...};) is counted at its use line, so read:: or http:: after it is still seen there. A grouped import wrapped over several lines is counted by program-adapters-lists."
+max = 1
+why = "O7.2b (branch obeya-v2-o7-2a), merged with O7.1: 2 to 1, web/api.rs answers Board::NotPlanned with its sentence and no longer names industry::read::NO_RELEASES. Added by O7.1 (branch obeya-v2-o7-1) at today's count. industry.rs is allowed: it is the adapters' module root and re-exports HttpIndustry, a library path tehas-e2e uses. The 2: web/api.rs:239 (industry::read::NO_RELEASES, O7.2b answers with Board::NotPlanned's sentence) and web.rs:706 (crate::industry::http::KEY_HEADER, which the O7 design at 11179cc did not count and no O7 step names yet; it must go before O7.7 moves http.rs), to 0. A grouped import (use crate::industry::{read, ...}; or use crate::{gateway, ...};) is counted at its use line, so read:: or http:: after it is still seen there. A grouped import wrapped over several lines is counted by program-adapters-lists."
 
 [[check]]
 id = "program-adapters-lists"
