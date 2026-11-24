@@ -785,7 +785,7 @@ with this.
 
 Every check is at or below its fork value, and so is every max. The
 three reports are not checks and have no max, but grew: `public-items`
-580 at the fork, 688 at the tip; `page-exports` 200 at the fork, 215 at
+580 at the fork, 690 at the tip; `page-exports` 200 at the fork, 215 at
 the tip; `core-surface` 172 at the fork, 190 at the tip (O6.3: the six
 new items of `decide::state` and its module line, less `urgent`, which
 went to the fixture; O6.4: the module lines of `decide::tickets` and
