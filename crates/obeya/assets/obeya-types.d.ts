@@ -8,6 +8,9 @@ import type { KEPT, usePage } from "./obeya-page.state.js";
 import type { ask } from "./obeya-routes.js";
 import type { windows } from "./obeya-events.js";
 import type { Feed } from "./kit/feed.js";
+import type { model as commands } from "./obeya-commands.model.js";
+import type { model as dock } from "./obeya-dock.model.js";
+import type { model as search, mark } from "./obeya-search.model.js";
 
 // A chat as the page lists it (obeya-store.js names it Chat for the models).
 export type Chat = {
@@ -254,3 +257,36 @@ export type TicketView = {
   progress?: ViewProgress | null; tryIt?: unknown;
   millwright?: { ask?: { question: string; options?: string[]; answers?: boolean } | null; acts?: { what: string }[] } | null;
 };
+
+// What the renders draw, as their models give it (each *.model.js): a
+// closed view is `Shut`.
+export type Shut = { open: false };
+export type Dock = ReturnType<typeof dock>;
+export type Search = ReturnType<typeof search>;
+export type Group = Search["groups"][number];
+export type Hit = Group["hits"][number];
+export type Commands = ReturnType<typeof commands>;
+export type ListCol = { key: string; label: string; cls?: string; dir?: string };
+export type Cell = string | number | { tag: string; cls: string } | { mark: ReturnType<typeof mark> };
+export type Opens = { n: number } | { cid: string; seq?: number };
+export type ListRow = { cells: Record<string, Cell>; sort: Record<string, string | number>; text: string; current?: boolean; open: Opens };
+export type Extra = (t: Ticket) => Pick<ListRow, "cells" | "sort">;
+export type ListModel = (Shut & { title?: undefined; sub?: undefined; filter?: undefined }) | ListShown;
+export type ListShown = {
+  open: true; down: boolean; ready: boolean; title: string; sub: string; filter: string; sort: string; dir: string;
+  cols: ListCol[]; rows: { cells: Cell[]; current: boolean; open: Opens }[];
+};
+type MegaHead = { anchors: State["anchors"]; down: boolean };
+type MegaRow = { n: number; title: string };
+export type PinCard = {
+  cid: string; kind: string; cls: string; n: number | null | undefined; epic: boolean; chip: string; title: string; name: string;
+  state: string; when: string; unread: boolean; current: boolean;
+};
+export type Mega = (MegaHead & { which: string | null; ready: false })
+  | (MegaHead & { which: "tasks"; ready: true; open: number; toward: string; cols: { k: string; name: string; about: string; n: number; rows: (MegaRow & { w: string })[] }[] })
+  | (MegaHead & { which: "milestones"; ready: true; lead: string; none?: string;
+    cols: { slot: string; title: string; segs: (string | number)[][]; done: number; total: number; rows: (MegaRow & { stage: string; words: string })[] }[] })
+  | (MegaHead & { which: "pins"; ready: true; cards: PinCard[] });
+
+// The toast element obeya-page.js defines.
+export type Toast = HTMLElement & { say: (text: string, act?: { label: string; fn: () => void }) => void };

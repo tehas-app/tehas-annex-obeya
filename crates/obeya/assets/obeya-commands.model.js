@@ -1,7 +1,7 @@
 // The Commands view's model. Pure.
 import { source } from "./obeya-text.js";
 
-/** @param {import("./obeya-store.js").State} s */
+/** @param {import("./obeya-types").State} s */
 export function model(s) {
   if (!s.sheet || s.sheet.kind !== "commands") return { open: false };
   return {
