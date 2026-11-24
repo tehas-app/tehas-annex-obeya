@@ -352,3 +352,37 @@ async fn a_helper_is_told_a_failed_memory_cannot_be_searched() {
     );
     assert!(!results[0].contains("found"), "{}", results[0]);
 }
+
+#[tokio::test]
+async fn a_search_by_meaning_that_fails_keeps_the_words_found() {
+    let w = World::new();
+    let alice = w.sign_in("alice").await;
+    said(&w, &alice, "Is dark mode on track").await;
+    let r = w
+        .call(
+            Method::POST,
+            &format!("{F}/chats"),
+            Some(json!({})),
+            Some(&alice),
+        )
+        .await;
+    let next = r.body["chat"]["cid"].as_str().unwrap().to_owned();
+    let v = r.body["chat"]["version"].clone();
+    w.memory.play(MemoryPlay::MeaningDown);
+    assert_eq!(found(&w, &alice, "track").await, 2);
+    w.model
+        .push(calls("", &[("search_memory", json!({"words": "track"}))]));
+    w.model.says("You asked about dark mode.");
+    w.call(
+        Method::POST,
+        &format!("{F}/chats/{next}/say"),
+        Some(json!({"text": "what did I say", "version": v})),
+        Some(&alice),
+    )
+    .await;
+    w.app.settled().await;
+    let asked = w.model.asked.lock().unwrap();
+    let results = results(asked.last().unwrap());
+    assert!(results[0].contains("dark mode"), "{}", results[0]);
+    assert!(!results[0].contains("cannot be searched"), "{}", results[0]);
+}

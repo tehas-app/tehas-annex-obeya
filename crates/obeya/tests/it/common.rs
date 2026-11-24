@@ -608,6 +608,9 @@ pub enum MemoryPlay {
     Late(std::time::Duration),
     /// Memory answers in a shape it cannot read.
     Unreadable,
+    /// The search by meaning is down, as when vipune cannot be started;
+    /// every other call answers.
+    MeaningDown,
 }
 
 /// The person's memory as the tests set it: the local index on the test's
@@ -636,13 +639,13 @@ impl FakeMemory {
     fn hear(&self) -> Result<(), memory::Fail> {
         self.heard.fetch_add(1, Ordering::SeqCst);
         match *self.play.lock().unwrap() {
-            None => Ok(()),
             Some(MemoryPlay::Never) => Err(memory::Fail::Down),
             Some(MemoryPlay::Late(wait)) => {
                 std::thread::sleep(wait);
                 Ok(())
             }
             Some(MemoryPlay::Unreadable) => Err(memory::Fail::Unreadable),
+            Some(MemoryPlay::MeaningDown) | None => Ok(()),
         }
     }
 }
@@ -670,6 +673,9 @@ impl Memory for FakeMemory {
         limit: usize,
     ) -> Result<Vec<Hit>, memory::Fail> {
         self.hear()?;
+        if matches!(*self.play.lock().unwrap(), Some(MemoryPlay::MeaningDown)) {
+            return Err(memory::Fail::Down);
+        }
         self.local.search_meaning(login, words, limit)
     }
 

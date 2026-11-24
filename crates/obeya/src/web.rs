@@ -1268,7 +1268,9 @@ impl App {
 
     /// The person's messages that a search finds in `factory`: by words,
     /// then by meaning, marked related. Only chats that are still there.
-    /// None when the store or memory cannot be read: never nothing found.
+    /// None when the store or the search by words cannot be read: never
+    /// nothing found. A search by meaning that fails leaves out only the
+    /// related hits, since the words were found without it.
     pub(crate) fn search_messages(
         &self,
         login: &str,
@@ -1279,7 +1281,13 @@ impl App {
         let p = self.stores.person(login).ok()?;
         let mut out: Vec<Hit> = Vec::new();
         let exact = self.memory.search_words(login, words, limit * 2).ok()?;
-        let near = self.memory.search_meaning(login, words, limit * 2).ok()?;
+        let near = self
+            .memory
+            .search_meaning(login, words, limit * 2)
+            .unwrap_or_else(|e| {
+                eprintln!("tehas-obeya: memory: {e}");
+                Vec::new()
+            });
         let mut alive: HashMap<String, bool> = HashMap::new();
         for h in exact.into_iter().chain(near) {
             if h.factory != factory || out.iter().any(|o| o.cid == h.cid && o.seq == h.seq) {
