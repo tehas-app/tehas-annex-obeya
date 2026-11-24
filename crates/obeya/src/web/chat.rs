@@ -13,7 +13,7 @@ use hyper::{Response, StatusCode};
 use serde_json::{Value, json};
 
 use super::{App, Out, Who, error};
-use crate::answers::{self, Board, Hint, RefillHint, ReleasesAnswer, Ticket};
+use crate::answers::{self, Board, Hint, RefillHint, ReleasesAnswer, Ticket, Verbatim};
 use crate::asks::{AnswerAsk, AsCame, ChangeAsk, MoveAsk, Place, Press, PressKind};
 use crate::decide;
 use crate::decide::closing::{Asked, Field};
@@ -530,9 +530,10 @@ pub(super) async fn millwright_round(app: &Arc<App>, factory: &str, session: &st
 /// The page's view of a ticket from industry: its answer with Obeya's
 /// stage and frozen added, and where to try it in place of the preview:
 /// whenever its preview is up, at any stage (D40).
-pub(super) fn with_stage(app: &App, factory: &str, n: u64, view: &Value) -> Value {
-    let mut v = view.clone();
-    crate::plain::view(&mut v);
+pub(super) fn with_stage(app: &App, factory: &str, n: u64, view: &Verbatim) -> Value {
+    let mut plain = view.clone();
+    plain.plain_view();
+    let mut v = plain.as_json().clone();
     let kind = decide::state::kind_of(
         v["state"]["kind"].as_str().unwrap_or(""),
         v["state"]["phase"].as_str(),
@@ -702,7 +703,7 @@ async fn press_sent(
         ..LineData::default()
     };
     pressed(app, who, factory, n, (&said, data, waits), here);
-    Ok((said, with_stage(app, factory, n, answer.doc.as_json())))
+    Ok((said, with_stage(app, factory, n, &answer.doc)))
 }
 
 /// What an answer's label is refused with when the question does not
@@ -826,7 +827,7 @@ pub(super) async fn close(
         None,
     );
     let said = crate::plain::sentence(&decide::closing::close_said(&closed.said));
-    Ok((said, with_stage(app, factory, n, closed.view.doc.as_json())))
+    Ok((said, with_stage(app, factory, n, &closed.view.doc)))
 }
 
 /// Industry's no to a press or a close, in its words where it gave them.

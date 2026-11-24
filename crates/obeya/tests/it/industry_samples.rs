@@ -361,8 +361,9 @@ fn a_ticket_in_a_plugins_phase_reads_by_its_name_and_frozen() {
     assert_eq!(state.stage_name(), "audit-review");
     assert!(state.own_frozen());
     // What a person reads names no label: only `state.phase` still has it.
-    let mut v = body("ticket.phase.json");
-    obeya::plain::view(&mut v);
+    let mut d = obeya::answers::Verbatim::parse(body("ticket.phase.json").to_string().as_bytes());
+    d.plain_view();
+    let v = d.as_json();
     let text = v.to_string();
     assert_eq!(text.matches("tehas:p-").count(), 1, "{text}");
     assert_eq!(v["state"]["says"], "In audit-review.");
