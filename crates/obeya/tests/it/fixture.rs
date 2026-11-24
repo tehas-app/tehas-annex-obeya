@@ -583,9 +583,9 @@ async fn reset_forgets_the_message_limit() {
     let fx = Fx::new();
     let p = fx.app.stores.person(fixture::LOGIN).unwrap();
     p.used("message", 30, obeya::now_ms()).unwrap();
-    assert_eq!(p.uses_since("message", 0), 30);
+    assert_eq!(p.uses_since("message", 0), Ok(30));
     fx.call(Method::POST, "/fixture/reset", None).await;
-    assert_eq!(p.uses_since("message", 0), 0);
+    assert_eq!(p.uses_since("message", 0), Ok(0));
 }
 
 #[tokio::test]
