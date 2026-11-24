@@ -11,6 +11,7 @@ import type { Feed } from "./kit/feed.js";
 import type { model as commands } from "./obeya-commands.model.js";
 import type { model as dock } from "./obeya-dock.model.js";
 import type { model as search, mark } from "./obeya-search.model.js";
+import type { ticketPresses } from "./obeya-text.js";
 
 // A chat as the page lists it (obeya-store.js names it Chat for the models).
 export type Chat = {
@@ -306,3 +307,25 @@ export type Filed = { number?: number; url: string; repo?: string };
 // on a narrow screen.
 export type TourStep = { title: string; text: string; at?: string[]; show?: { mega?: string; board?: boolean; menu?: boolean } };
 export type TourPart = { key: string; name: string; side?: boolean; steps: TourStep[] };
+
+// The ticket view's model (obeya-ticket.model.js): closed, waiting for the
+// view, a draft not filed yet, or the ticket shown.
+type Presses = ReturnType<typeof ticketPresses>;
+export type Stage = { key: string; name: string; mark: string; small: string };
+export type TicketLoading = { open: true; loading: true; draft?: undefined; title: string } & ({ n?: undefined; epic?: undefined; down?: undefined } | { n: number; epic: boolean; down: boolean });
+export type TicketDraft = {
+  open: true; draft: true; loading?: undefined; n?: undefined; epic?: undefined; seq: number; title: string; kind: string[]; login: string;
+  html: string; subs: { title: string; on: boolean }[] | null; file: string | null; shaped: string | null; busy: boolean; can: boolean;
+};
+export type TicketShown = {
+  open: true; loading: false; draft?: undefined; n: number; epic: boolean; title: string; down: boolean;
+  url: string; pill: string; says: string; author: string; html: string; stages: Stage[] | null;
+  detail: { tone: string; rows: ProgressPart[][]; ticks: { at: number; total: number } | null } | null;
+  frozen: string | null; actions: Presses["actions"] | null; question: Presses["question"]; stale: string | null;
+  ask: { question: string; options: string[] } | null; acts: string[]; pr: string | null | undefined;
+  tryIt: { url: string; host: string } | null; release: string | null; inRelease: boolean; debug: boolean;
+  ships: { epic: number; in: string } | null; releases: { slot: string; label: string }[];
+  parts: { n: number; title: string; stage: string; words: string }[]; comments: { who: string; at: string; html: string; bot: boolean }[];
+};
+export type TicketAct = Presses["actions"][number];
+export type TicketModel = Shut | TicketLoading | TicketDraft | TicketShown;
