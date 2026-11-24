@@ -35,6 +35,24 @@ test("a factory that cannot be read now has no tickets and says so", () => {
   assert.equal(factory(null, UNREAD.body).releasesError, UNREAD.body.error);
 });
 
+test("a 2xx without its tickets is unreadable, never an empty board", () => {
+  const empty = factory({ tickets: [], generatedAt: null }, null);
+  assert.deepEqual([empty.tickets, empty.readable], [[], true]);
+  for (const body of [{}, { generatedAt: null }, { tickets: null }, { tickets: "none" }]) {
+    const f = factory(/** @type {any} */ (body), null);
+    assert.deepEqual([f.tickets, f.readable], [null, false], JSON.stringify(body));
+  }
+});
+
+test("a 2xx without its slots is unreadable, never empty", () => {
+  const empty = { slots: [], basis: "b" };
+  assert.deepEqual([factory(null, empty).releases, factory(null, empty).releasesError], [empty, ""]);
+  for (const body of [{}, { basis: "b" }, { slots: null }, { slots: "none" }]) {
+    const f = factory(null, /** @type {any} */ (body));
+    assert.deepEqual([f.releases, f.releasesError], [null, DOWN], JSON.stringify(body));
+  }
+});
+
 test("a ticket's view, or nothing to show when it cannot be read", () => {
   assert.deepEqual(viewOf({ title: "x" }, 7), { view: { title: "x", issue: 7 }, down: false });
   assert.deepEqual(viewOf(VIEW[404]({}), 7), { view: null, down: true });
