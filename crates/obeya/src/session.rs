@@ -100,19 +100,19 @@ impl Sessions {
         alive
     }
 
-    pub fn end(&self, id: &str) -> Option<Session> {
+    pub(crate) fn end(&self, id: &str) -> Option<Session> {
         self.lock().remove(id)
     }
 
     /// Ends every session holding industry's session `industry`: industry
     /// said it is over.
-    pub fn end_industry(&self, industry: &str) {
+    pub(crate) fn end_industry(&self, industry: &str) {
         self.lock().retain(|_, s| s.industry != industry);
     }
 
     /// A live industry session of `login`, for work done in the background
     /// for them (a turn after a ticket changed).
-    pub fn any_of(&self, login: &str, now: i64) -> Option<String> {
+    pub(crate) fn any_of(&self, login: &str, now: i64) -> Option<String> {
         self.lock()
             .values()
             .filter(|s| s.login == login && now - s.last < IDLE_MS)
@@ -122,7 +122,7 @@ impl Sessions {
 
     /// What industry said about the session's standing on `factory`, while
     /// fresh.
-    pub fn standing(&self, id: &str, factory: &str, now: i64) -> Option<Standing> {
+    pub(crate) fn standing(&self, id: &str, factory: &str, now: i64) -> Option<Standing> {
         let map = self.lock();
         let (at, st) = map.get(id)?.standing.get(factory)?;
         (now - at < WHO_MS).then(|| st.clone())
@@ -138,7 +138,7 @@ impl Sessions {
     /// Forgets what industry said about `factory` for every session holding
     /// industry's session `industry`: industry has since refused it a read
     /// of the factory, so the next page asks again.
-    pub fn forget_standing(&self, industry: &str, factory: &str) {
+    pub(crate) fn forget_standing(&self, industry: &str, factory: &str) {
         for s in self.lock().values_mut().filter(|s| s.industry == industry) {
             s.standing.remove(factory);
         }

@@ -22,14 +22,14 @@ use crate::store::{
 use crate::web::App;
 
 /// The most proposals one turn makes.
-pub const PROPOSALS_MAX: usize = 3;
+const PROPOSALS_MAX: usize = 3;
 const CHOICE_CHARS: usize = 60;
 const LIST_MAX: usize = 40;
 const CHAT_LINES: usize = 24;
-pub const NOT_SHARED: &str = "Chats are one-to-one, so that chat is not shared here.";
+pub(crate) const NOT_SHARED: &str = "Chats are one-to-one, so that chat is not shared here.";
 
 /// What a turn is about, and who it is for.
-pub struct Ctx<'a> {
+pub(crate) struct Ctx<'a> {
     pub app: &'a App,
     pub login: &'a str,
     pub factory: &'a str,
@@ -42,7 +42,7 @@ pub struct Ctx<'a> {
 
 /// A button the helper offers; the person presses it, or not.
 #[derive(Clone, Debug, PartialEq)]
-pub struct Offer {
+pub(crate) struct Offer {
     pub label: String,
     pub action: Action,
     pub enabled: bool,
@@ -51,7 +51,7 @@ pub struct Offer {
 
 /// What the tools left for the end of the turn.
 #[derive(Default)]
-pub struct Left {
+pub(crate) struct Left {
     pub offers: Vec<Offer>,
     pub choices: Option<Vec<String>>,
     pub drafted: Option<Draft>,
@@ -65,7 +65,7 @@ pub struct Left {
 
 /// The helper's tools, in the order they are offered.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum Tool {
+pub(crate) enum Tool {
     ReadTicket,
     ListTickets,
     SearchMemory,
@@ -85,13 +85,13 @@ pub enum Tool {
 /// A call's tool: one Obeya has, or a name it does not know, kept as the
 /// model wrote it so the round can answer that there is no such tool.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Name {
+pub(crate) enum Name {
     Tool(Tool),
     Unknown(String),
 }
 
 impl Tool {
-    pub const ALL: [Tool; 14] = [
+    const ALL: [Tool; 14] = [
         Tool::ReadTicket,
         Tool::ListTickets,
         Tool::SearchMemory,
@@ -109,7 +109,7 @@ impl Tool {
     ];
 
     /// The name on the wire and in the prompts.
-    pub fn name(self) -> &'static str {
+    pub(crate) fn name(self) -> &'static str {
         match self {
             Tool::ReadTicket => "read_ticket",
             Tool::ListTickets => "list_tickets",
@@ -128,7 +128,7 @@ impl Tool {
         }
     }
 
-    pub fn parse(name: &str) -> Name {
+    pub(crate) fn parse(name: &str) -> Name {
         Tool::ALL
             .into_iter()
             .find(|t| t.name() == name)
@@ -384,7 +384,7 @@ fn ticket_json(t: &Ticket) -> Value {
 }
 
 /// Runs one tool call. Never fails: a problem is the result.
-pub async fn run(ctx: &Ctx<'_>, left: &mut Left, name: &Name, args: &Args) -> Value {
+pub(crate) async fn run(ctx: &Ctx<'_>, left: &mut Left, name: &Name, args: &Args) -> Value {
     let kind = this_chat(ctx).map_or(ChatKind::Wizard, |c| c.kind);
     let tool = match *name {
         Name::Tool(t) if !fits(kind, t) => return refused("that tool is not for this chat"),
@@ -603,13 +603,13 @@ pub fn pending_json(view: &Value) -> Value {
 /// answers it offers, which an answer is offered by, and why none may be
 /// sent now, if so (D26).
 #[derive(Serialize)]
-pub struct Asked<'a> {
+pub(crate) struct Asked<'a> {
     choices: Vec<&'a str>,
     why: Option<&'a str>,
 }
 
 impl<'a> Asked<'a> {
-    pub fn of(q: &'a crate::answers::Question) -> Asked<'a> {
+    pub(crate) fn of(q: &'a crate::answers::Question) -> Asked<'a> {
         Asked {
             choices: q.offered().map(|(l, _)| l).collect(),
             why: q.why.as_deref(),
@@ -621,7 +621,7 @@ impl<'a> Asked<'a> {
 /// the helper: the factory's newest question on the ticket, which holds the
 /// drafted blueprint, when it offers the answer that updates the issue.
 /// Null otherwise.
-pub fn blueprint_json(view: &Value) -> Value {
+pub(crate) fn blueprint_json(view: &Value) -> Value {
     let q = crate::answers::read::<crate::answers::Question>(&view["question"]);
     let Some(update) = q
         .as_ref()
@@ -1002,7 +1002,7 @@ async fn read_progress(ctx: &Ctx<'_>, args: &Args) -> Value {
 /// Whether the turn of the blueprint running on ticket `n` was started by
 /// the person's own press, by the presses noted in this chat and everyone's
 /// presses in its `view`.
-pub fn own_turn(ctx: &Ctx<'_>, n: u64, kind: &str, since: Option<i64>, view: &Value) -> bool {
+fn own_turn(ctx: &Ctx<'_>, n: u64, kind: &str, since: Option<i64>, view: &Value) -> bool {
     let lines = ctx
         .app
         .stores
@@ -1114,7 +1114,7 @@ fn draft_ticket(ctx: &Ctx<'_>, left: &mut Left, args: &Args) -> Value {
 }
 
 /// Tickets named in a text that the factory has, each once.
-pub fn known_refs(app: &App, factory: &str, text: &str) -> Vec<u64> {
+pub(crate) fn known_refs(app: &App, factory: &str, text: &str) -> Vec<u64> {
     let have: BTreeSet<u64> = app.tickets_of(factory).iter().map(|t| t.n).collect();
     decide::refs::ticket_refs(text)
         .into_iter()

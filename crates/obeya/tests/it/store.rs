@@ -766,13 +766,7 @@ fn a_shared_read_that_fails_is_unreadable_not_empty() {
         .execute_batch("DROP TABLE watch; DROP TABLE commands; DROP TABLE people;")
         .unwrap();
     assert_eq!(s.watchers("acme", 431), Err(StoreFail::Unreadable));
-    assert_eq!(s.watched("alice", "acme"), Err(StoreFail::Unreadable));
     assert_eq!(s.shared_commands("acme"), Err(StoreFail::Unreadable));
-    assert_eq!(s.people(), Err(StoreFail::Unreadable));
-    assert_eq!(
-        s.login_of(&store::key_of("alice")),
-        Err(StoreFail::Unreadable)
-    );
 }
 
 /// A file another writer holds past the busy wait is Busy, and a damaged

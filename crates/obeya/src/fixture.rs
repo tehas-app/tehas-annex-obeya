@@ -472,7 +472,7 @@ struct Closed {
 }
 
 /// The one repository a debug output is filed in, as industry names it.
-pub const REPORT_REPO: &str = "tehas-app/tehas-obeya";
+const REPORT_REPO: &str = "tehas-app/tehas-obeya";
 
 /// The plugin skills the sample factory serves (D14): none, the sample
 /// plugin, or an industry that cannot read them, which answers 503.
@@ -1445,12 +1445,12 @@ impl World {
         self.state.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    pub fn login(&self) -> &'static str {
+    pub(crate) fn login(&self) -> &'static str {
         LOGIN
     }
 
     /// Whether the debug output is on in this world (D17).
-    pub fn experimental(&self) -> bool {
+    pub(crate) fn experimental(&self) -> bool {
         self.lock().experimental
     }
 
@@ -1501,7 +1501,7 @@ impl World {
         ));
     }
 
-    pub fn choice_time(&self) -> Duration {
+    pub(crate) fn choice_time(&self) -> Duration {
         CHOICE
     }
 
@@ -1557,7 +1557,7 @@ impl World {
     }
 
     /// Sets a ticket's state, as the factory would, and says so.
-    pub fn set_state(&self, n: u64, state: &str) {
+    fn set_state(&self, n: u64, state: &str) {
         let changed = {
             let mut s = self.lock();
             let changed = match s.items.get_mut(&n) {
@@ -1585,7 +1585,7 @@ impl World {
     }
 
     /// The sample news, counted from the first live connection after a reset.
-    pub fn news_start(self: &Arc<Self>, _app: &Arc<App>) {
+    pub(crate) fn news_start(self: &Arc<Self>, _app: &Arc<App>) {
         let g = {
             let mut s = self.lock();
             if s.news {
@@ -1758,7 +1758,7 @@ impl World {
         reply(200, view)
     }
 
-    pub fn title(&self, n: u64) -> Option<String> {
+    fn title(&self, n: u64) -> Option<String> {
         self.lock().items.get(&n).map(|i| i.title.clone())
     }
 
@@ -3711,6 +3711,6 @@ pub fn seed(app: &Arc<App>, first: bool) -> Result<(), String> {
 
 /// The other person of the fixture, their chat about #431, and their words
 /// in it.
-pub const OTHER: &str = "bobby";
+const OTHER: &str = "bobby";
 pub const OTHER_CHAT: &str = "bq7k4m9x2";
 pub const OTHER_SAID: &str = "Bobby's own question about the check that paused #431";

@@ -71,7 +71,7 @@ pub enum News {
 
 impl News {
     /// The event's name, the kind it is written with.
-    pub fn name(&self) -> &'static str {
+    fn name(&self) -> &'static str {
         match self {
             News::Opened { .. } => "hello",
             News::ChatChanged { .. } => "chat",
@@ -91,7 +91,7 @@ impl News {
     /// by `name`, its data the JSON above on one line, as JSON escapes
     /// every newline. No `id`, as nothing is replayed, and no `retry`, as
     /// the page keeps its own waits.
-    pub fn frame(&self) -> Bytes {
+    pub(crate) fn frame(&self) -> Bytes {
         if let News::Factory { name, envelope } = self {
             return Bytes::from(format!("event: {name}\ndata: {envelope}\n\n"));
         }
@@ -103,11 +103,11 @@ impl News {
 
 /// What keeps the live stream open while nothing happens: a comment, which
 /// a reader of server-sent events skips.
-pub const KEEP_OPEN: &[u8] = b": \n\n";
+pub(crate) const KEEP_OPEN: &[u8] = b": \n\n";
 
 /// One event for a person's pages, with the factory it belongs to.
 #[derive(Clone, Debug)]
-pub struct Event {
+pub(crate) struct Event {
     pub factory: String,
     pub news: News,
 }
@@ -148,7 +148,7 @@ impl Hub {
         let _ = self.factory(factory).send(news);
     }
 
-    pub fn listen_person(&self, login: &str) -> broadcast::Receiver<Event> {
+    pub(crate) fn listen_person(&self, login: &str) -> broadcast::Receiver<Event> {
         self.person(login).subscribe()
     }
 
@@ -157,19 +157,19 @@ impl Hub {
     }
 
     /// How many pages are open on `factory`.
-    pub fn watching(&self, factory: &str) -> usize {
+    pub(crate) fn watching(&self, factory: &str) -> usize {
         self.factory(factory).receiver_count()
     }
 
     /// How many pages of `login` are listening.
-    pub fn listening(&self, login: &str) -> usize {
+    pub(crate) fn listening(&self, login: &str) -> usize {
         self.person(login).receiver_count()
     }
 }
 
 /// A response body fed from a channel: each message one chunk, the end of
 /// the channel the end of the body.
-pub struct ChannelBody(pub mpsc::Receiver<Bytes>);
+pub(crate) struct ChannelBody(pub mpsc::Receiver<Bytes>);
 
 impl Body for ChannelBody {
     type Data = Bytes;

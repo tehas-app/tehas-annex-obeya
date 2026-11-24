@@ -497,7 +497,7 @@ fn fresh_cid(p: &crate::store::Person) -> Result<String, String> {
 
 /// A new chat of `kind`, with a helper whose name none of the person's
 /// chats here uses yet, while any is free.
-pub(crate) fn make_chat(
+fn make_chat(
     app: &App,
     login: &str,
     f: &str,

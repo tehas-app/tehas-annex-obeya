@@ -34,7 +34,7 @@ pub struct Output {
 }
 
 /// The output's title, which the filing form starts from.
-pub fn title(factory: &str, n: u64) -> String {
+fn title(factory: &str, n: u64) -> String {
     format!("Debug output of {factory} #{n}")
 }
 
@@ -110,7 +110,7 @@ fn event(at_ms: i64, who: &str, kind: &str, mut rest: Map<String, Value>) -> Val
 /// first. Times are RFC 3339 to the second in UTC, so they sort as text;
 /// events of the same second keep industry's before Obeya's, each in its
 /// own order. Every string masked.
-pub fn merge(flow: &Flow, own: Vec<Value>) -> Vec<Value> {
+fn merge(flow: &Flow, own: Vec<Value>) -> Vec<Value> {
     let mut all: Vec<Value> = flow
         .events
         .iter()
@@ -162,7 +162,7 @@ fn below(text: &str) -> String {
 
 /// One event as lines of text: its time, who, what, and what it holds
 /// below it, verbatim.
-pub fn line(e: &Value) -> String {
+fn line(e: &Value) -> String {
     let at = e["at"].as_str().unwrap_or("");
     let who = e["who"].as_str().unwrap_or("factory");
     let kind = e["kind"].as_str().unwrap_or("");
