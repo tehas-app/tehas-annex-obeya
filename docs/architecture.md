@@ -359,18 +359,25 @@ virtual workspace. It names every member and has no `default-members`.
 ### The edges Cargo enforces
 
 A crate names only the crates its manifest lists, so the compiler
-refuses every other path. The edges point inward (R8):
+refuses a path into any other crate. Cargo holds the edges between the
+crates, and they point inward (R8). A path inside one crate, `crate::`
+and its modules, Cargo does not see: a check holds each crate's own
+paths.
 
 - `obeya-core` lists no crate of Obeya. The decisions cannot reach the
   `Industry` trait, the store, an adapter or the program, nor tokio,
-  hyper or rusqlite. `core-inward` is 0 by construction.
+  hyper or rusqlite. Inside the crate, `core-inward` holds its files to
+  its own modules.
 - `obeya-port` and `obeya-store` list the core alone. A port cannot
-  reach its adapters, so `port-to-adapter` is 0 by construction. The
-  store cannot reach a port, an adapter or the program. The two do not
-  see each other.
+  reach the adapters' crate, and the store cannot reach a port, an
+  adapter or the program. The two do not see each other. Inside them,
+  `port-to-adapter` holds the port to its own modules, never
+  `industry::http` or `industry::read`, and `store-inward` holds the
+  store to its root.
 - `obeya-adapters` lists the core, the port and the store, never the
-  program. An adapter cannot reach the shell, so `adapters-inward` is 0
-  by construction.
+  program. An adapter cannot reach the shell. Inside the crate,
+  `adapters-inward` and `adapters-inward-lists` hold its files to its
+  own modules.
 - `obeya` lists all four. It is the composition root: `main.rs` builds
   the adapters and hands them to the shell as ports.
 
@@ -645,8 +652,9 @@ The core after O6 (O6.3 to O6.11): `decide.rs` holds its `//!` and one
 `pub mod` line per module and nothing else (`decide-root` 0). Each module
 says in its first `//!` line what it knows, stays pure (`core-effects`),
 reads and builds no `Value` (`core-untyped` 0), and reaches only the
-core's own modules (`core-inward` 0, since O7.4 by construction: the
-core is `obeya-core`, see "Crates"). Paths are under `crates/core/src/`
+core's own modules (`core-inward` 0). Since O7.4 the core is
+`obeya-core`: Cargo keeps it from every other crate of Obeya, and
+`core-inward` holds its paths inside the crate (see "Crates"). Paths are under `crates/core/src/`
 since O7.4. The public items are counted as the `public-items`
 report counts them (its pattern, `pub`, `pub(crate)` and `pub(super)`
 items, methods included, fields not), recounted at 532f53f1. Since the
@@ -1019,7 +1027,8 @@ Breaks the graders found that the map above did not list:
   `CloseReason`), which it does not, since `asks` names requests in
   Obeya's terms. The design counted 6 before O6.8 took `Pending` off
   presses. Closed by O7.4: the answer types are in the core's own crate,
-  `obeya-core`, and `core-inward` is 0 by construction ("Crates").
+  `obeya-core`, which Cargo keeps from the rest of Obeya, and
+  `core-inward` holds the paths inside it at 0 ("Crates").
 - **R4:** the `lenient` fields in `answers.rs`, under "Found on the way".
 
 ### Owners to settle
