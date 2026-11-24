@@ -782,8 +782,8 @@ with this.
 
 Every check is at or below its fork value, and so is every max. The
 three reports are not checks and have no max, but grew: `public-items`
-580 at the fork, 674 at the tip; `page-exports` 200 at the fork, 215 at
-the tip; `core-surface` 172 at the fork, 190 at the tip (O6.3: the six
+580 at the fork, 686 at the tip; `page-exports` 200 at the fork, 215 at
+the tip; `core-surface` 172 at the fork, 192 at the tip (O6.3: the six
 new items of `decide::state` and its module line, less `urgent`, which
 went to the fixture; O6.4: the module lines of `decide::tickets` and
 `decide::releases` and `releases::where_said`, less `mark_frozen` and
@@ -797,7 +797,11 @@ module lines of `needs`, `choices`, `limits` and `logbook`, less
 O6.8: the module lines of `presses`, `closing` and `blueprint`, and
 `closing::Field` and `closing::Asked`, less `PRESS_KINDS`,
 `CLOSE_REASONS` and `SENT_WAITING`, which went, and `REPLY_MAX`, now
-private; VIS1: `related::GROUPS`, now private).
+private; VIS1: `related::GROUPS`, now private; O6.9: the module lines of
+`text`, `filing`, `frozen`, `skills` and `console`, and `console::Shown`,
+and `short_title`, `append_agreed` and `asks`, which went to the fixture
+and stay public there, and `AGREED`, which went there and is now
+private, so `public-items` rose by 5 and `core-surface` by 2).
 
 The visibility pass, part 1 (VIS1), took `public-items` from 762 to
 674. In every module but `decide.rs`, `decide/`, `plain.rs` and
@@ -835,7 +839,8 @@ left, 94 items, has these causes:
 Of the 484 items outside the core, 99 are `pub(crate)` and 15
 `pub(super)`; the rest are named by the binary, `tests/it` or the
 crate's own tests. Part 2 of the pass, after O6.9 to O6.11 move them, takes the core's 188 the same way
-(`decide.rs` 69, `decide/` 107, `bridge.rs` 7, `plain.rs` 5), keeping
+(`decide.rs` 69, `decide/` 107, `bridge.rs` 7, `plain.rs` 5; after O6.9,
+190: `decide.rs` 20, `decide/` 158), keeping
 what tehas-e2e uses: `decide::releases::Places`,
 `decide::state::{Stage, stage_name, other_stage}` and
 `decide::tickets::{Ticket, tickets_from}`.

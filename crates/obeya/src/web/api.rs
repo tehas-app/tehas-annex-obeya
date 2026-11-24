@@ -650,7 +650,7 @@ async fn session_log(app: &Arc<App>, who: &Who, f: &str, n: u64, q: Option<&str>
         factory: f,
     };
     match app.industry.console(on, n, offset).await {
-        Ok(c) => match decide::session_piece(&c) {
+        Ok(c) => match decide::console::session_piece(&c) {
             Some(p) => ok(&p),
             None => error(StatusCode::BAD_GATEWAY, super::DOWN),
         },
@@ -1014,7 +1014,7 @@ async fn file(
     let sub_ns: Vec<u64> = filed.subs.iter().map(|s| s.number).collect();
     let slot = filed.release.slot.clone().unwrap_or_default();
     let release = filed.release.title.clone();
-    let filing = decide::Filing {
+    let filing = decide::filing::Filing {
         number: n,
         subs: &sub_ns,
         epic: filed.epic,
@@ -1188,7 +1188,7 @@ fn as_comment(login: &str, c: &Chat, lines: &[crate::store::Line]) -> String {
             };
             // D14: on the ticket a shaped answer's links would be live.
             if l.data.shaped.is_some() {
-                return Some((who, decide::SHAPED_STAYS.to_owned()));
+                return Some((who, decide::skills::SHAPED_STAYS.to_owned()));
             }
             Some((who, l.text.clone()))
         })

@@ -376,12 +376,12 @@ async fn while_the_session_is_open_the_text_is_not_changed_from_the_chat() {
     let (_, got) = say(&w, &c, "It should count per account").await;
     let r = results(&w);
     for x in &r {
-        assert_eq!(x["error"], decide::session_text(457), "{x}");
+        assert_eq!(x["error"], decide::text::session_text(457), "{x}");
     }
     assert!(
         labels(&last_helper(&got))
             .iter()
-            .all(|l| l != decide::ADD_TO_TICKET && l != decide::CHANGE_TICKET)
+            .all(|l| l != decide::text::ADD_TO_TICKET && l != decide::text::CHANGE_TICKET)
     );
     assert!(w.industry.calls(&Ask::AddPoint(457)).is_empty());
     let system = system_of_last(&w);
@@ -409,7 +409,7 @@ async fn a_point_offered_before_the_session_opened_is_not_written_during_it() {
     w.model.says("Press Add to the ticket.");
     let (cid, got) = say(&w, &c, "It should count per account").await;
     let line = last_helper(&got);
-    assert_eq!(labels(&line)[0], decide::ADD_TO_TICKET);
+    assert_eq!(labels(&line)[0], decide::text::ADD_TO_TICKET);
     // Then the blueprint's question opened the session.
     w.industry.set(Ask::Tickets, listed("question"));
     w.clock

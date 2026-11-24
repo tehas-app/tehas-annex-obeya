@@ -665,7 +665,8 @@ async fn a_frozen_ticket_is_not_held_and_its_comments_wait() {
     w.app.settled().await;
     let got = chat(&w, &c, &cid).await;
     w.model.push(calls("", &[("keep_for_later", json!({}))]));
-    w.model.says(&obeya::decide::kept_said(440, "running"));
+    w.model
+        .says(&obeya::decide::frozen::kept_said(440, "running"));
     let r = w
         .call(
             Method::POST,

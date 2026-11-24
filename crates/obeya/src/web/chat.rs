@@ -897,7 +897,7 @@ async fn add_text(
     point: &str,
     cid: &str,
 ) -> Result<(), Response<Out>> {
-    let Some(point) = decide::point_of(point) else {
+    let Some(point) = decide::text::point_of(point) else {
         return Err(error(
             StatusCode::BAD_REQUEST,
             "A point is one or two sentences.",
@@ -910,14 +910,14 @@ async fn add_text(
     {
         return Err(error(
             StatusCode::CONFLICT,
-            &decide::text_frozen(n, &t.kind),
+            &decide::text::text_frozen(n, &t.kind),
         ));
     }
     // The planner does not read the text again during its session (D16).
     if let Some(t) = app.ticket(factory, n)
         && decide::state::blueprint_open(&t.kind)
     {
-        return Err(error(StatusCode::CONFLICT, &decide::session_text(n)));
+        return Err(error(StatusCode::CONFLICT, &decide::text::session_text(n)));
     }
     let task = {
         let app = Arc::clone(app);
@@ -1000,14 +1000,14 @@ async fn change_text(
     {
         return Err(error(
             StatusCode::CONFLICT,
-            &decide::text_frozen(n, &t.kind),
+            &decide::text::text_frozen(n, &t.kind),
         ));
     }
     // The planner does not read the text again during its session (D16).
     if let Some(t) = app.ticket(factory, n)
         && decide::state::blueprint_open(&t.kind)
     {
-        return Err(error(StatusCode::CONFLICT, &decide::session_text(n)));
+        return Err(error(StatusCode::CONFLICT, &decide::text::session_text(n)));
     }
     let on = On {
         session: &who.industry,
@@ -1027,11 +1027,11 @@ async fn change_text(
         }
     };
     if !view.walk.may_change {
-        return Err(error(StatusCode::FORBIDDEN, &decide::not_yours(n)));
+        return Err(error(StatusCode::FORBIDDEN, &decide::text::not_yours(n)));
     }
-    if decide::text_base(&view.title, &view.text) != *base {
+    if decide::text::text_base(&view.title, &view.text) != *base {
         mark(EditState::Stale);
-        return Err(error(StatusCode::CONFLICT, &decide::text_stale(n)));
+        return Err(error(StatusCode::CONFLICT, &decide::text::text_stale(n)));
     }
     let task = {
         let app = Arc::clone(app);
@@ -1055,7 +1055,7 @@ async fn change_text(
         Ok(_) => {}
         Err(Fail::Down(d)) => return Err(app.down(who, d)),
         Err(Fail::Refused(r)) if r.why == Why::Forbidden => {
-            return Err(error(StatusCode::FORBIDDEN, &decide::not_yours(n)));
+            return Err(error(StatusCode::FORBIDDEN, &decide::text::not_yours(n)));
         }
         Err(Fail::Refused(r)) if matches!(r.why, Why::Invalid | Why::Conflict) => {
             return Err(error(
@@ -1581,7 +1581,7 @@ fn refill(app: &Arc<App>, factory: &str, r: &RefillHint) {
         } else {
             format!(", {release},")
         },
-        decide::listed(&named)
+        decide::filing::listed(&named)
     );
     let mut told = BTreeSet::new();
     for n in tickets {
@@ -1702,7 +1702,7 @@ pub(super) fn filed(
     login: &str,
     factory: &str,
     cid: &str,
-    filing: decide::Filing<'_>,
+    filing: decide::filing::Filing<'_>,
     slot: &str,
     release: &str,
 ) {
@@ -1714,7 +1714,7 @@ pub(super) fn filed(
     let delay = app.delay();
     app.work(login, factory, cid, async move {
         tokio::time::sleep(delay).await;
-        let filing = decide::Filing {
+        let filing = decide::filing::Filing {
             number,
             subs: &subs,
             epic,
