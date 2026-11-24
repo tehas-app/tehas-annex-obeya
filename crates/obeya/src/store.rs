@@ -1327,7 +1327,7 @@ impl Person {
     /// A new chat of `kind` with the id `cid`, which no chat of the
     /// person's has yet, made at `at` (ms), with a helper whose name none
     /// of the person's chats in `factory` uses yet, while any is free.
-    pub fn make_chat(
+    pub(crate) fn make_chat(
         &self,
         factory: &str,
         cid: &str,
