@@ -5,6 +5,7 @@
 //! the API and the bridge fragment.
 
 use std::collections::BTreeMap;
+use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::Arc;
@@ -17,7 +18,7 @@ use obeya::industry::HttpIndustry;
 use obeya::memory::{LocalMemory, Memory, VipuneMemory};
 use obeya::model::Model;
 use obeya::store::{SqliteStore, Store};
-use obeya::web::{App, Site};
+use obeya::web::App;
 use obeya::{GATEWAY_KEY_FILE, KEY_MIN, OBEYA_KEY, Secret};
 
 const USAGE: &str = "usage: tehas-obeya serve --config FILE --state DIR --secrets DIR
@@ -272,28 +273,16 @@ async fn serve_real(config: PathBuf, state: PathBuf, secrets: PathBuf) -> ExitCo
             PathBuf::from("vipune"),
         )),
     };
-    let site = Site {
-        url: o.url.clone(),
-        landing: c.workshop.landing.clone(),
-        version: c.industry_version.clone(),
-        attachments: o.attachments,
-        experimental: o.experimental,
-        limits: o.limits,
-        factories: c
-            .factories
-            .iter()
-            .map(|(n, f)| (n.clone(), f.dashboard.clone()))
-            .collect(),
-    };
+    let listen = o.listen;
     let app = Arc::new(App::new(
-        site,
+        r.config,
         Arc::new(industry),
         Arc::new(model),
         memory,
         stores,
         Some(Secret::new(r.obeya_key)),
     ));
-    let listener = match bind(&o.listen.to_string()).await {
+    let listener = match bind(&listen.to_string()).await {
         Ok(l) => l,
         Err(code) => return code,
     };
@@ -301,9 +290,51 @@ async fn serve_real(config: PathBuf, state: PathBuf, secrets: PathBuf) -> ExitCo
     ExitCode::SUCCESS
 }
 
+/// The fixture's own config, as `config.json` would name it: the world's
+/// one factory, served where it was bound. Its model is the fixture's, or
+/// the gateway `--gateway` names.
+fn fixture_config(at: &str, bound: Option<SocketAddr>, gateway: Option<&RealModel>) -> Config {
+    let (gateway_url, pool, model) = gateway.map_or_else(
+        || {
+            (
+                "http://gateway.example.org".to_owned(),
+                "fixture".to_owned(),
+                "fixture".to_owned(),
+            )
+        },
+        |g| (g.url.clone(), g.pool.clone(), g.model.clone()),
+    );
+    Config {
+        obeya: config::Obeya {
+            listen: bound.unwrap_or_else(|| SocketAddr::from(([127, 0, 0, 1], 0))),
+            url: format!("http://{at}"),
+            model,
+            pool,
+            limits: config::Limits::default(),
+            attachments: true,
+            memory: MemoryKind::Local,
+            // The fixture's own setting is its world's: off until a reset
+            // turns it on (`POST /fixture/reset {"experimental": "on"}`).
+            experimental: false,
+        },
+        gateway_url,
+        workshop: config::WorkshopReach {
+            url: "http://industry.example.org".to_owned(),
+            landing: "http://industry.example.org".to_owned(),
+        },
+        industry_version: "0.36.1".to_owned(),
+        factories: [(
+            fixture::FACTORY.to_owned(),
+            config::Factory { dashboard: None },
+        )]
+        .into_iter()
+        .collect(),
+    }
+}
+
 async fn serve_fixture(state: PathBuf, listen: String, gateway: Option<RealModel>) -> ExitCode {
     let world = Arc::new(World::new());
-    let model: Arc<dyn Model> = match gateway {
+    let model: Arc<dyn Model> = match &gateway {
         None => Arc::new(FixtureModel(Arc::clone(&world))),
         Some(g) => {
             let made = obeya::group_secret(&g.secrets.join(GATEWAY_KEY_FILE))
@@ -332,25 +363,16 @@ async fn serve_fixture(state: PathBuf, listen: String, gateway: Option<RealModel
         Ok(l) => l,
         Err(code) => return code,
     };
-    let at = listener.local_addr().map_or(listen, |a| a.to_string());
-    let site = Site {
-        url: format!("http://{at}"),
-        landing: "http://industry.example.org".to_owned(),
-        version: "0.36.1".to_owned(),
-        attachments: true,
-        // The fixture's own setting is its world's: off until a reset turns
-        // it on (`POST /fixture/reset {"experimental": "on"}`).
-        experimental: false,
-        limits: config::Limits::default(),
-        factories: [(fixture::FACTORY.to_owned(), None)].into_iter().collect(),
-    };
+    let bound = listener.local_addr().ok();
+    let at = bound.map_or(listen, |a| a.to_string());
+    let config = fixture_config(&at, bound, gateway.as_ref());
     let memory = Arc::new(fixture::FixtureMemory {
         inner: LocalMemory::new(Arc::clone(&stores)),
         world: Arc::clone(&world),
     });
     let app = Arc::new(
         App::new(
-            site,
+            config,
             Arc::new(FixtureIndustry(Arc::clone(&world))),
             model,
             memory,

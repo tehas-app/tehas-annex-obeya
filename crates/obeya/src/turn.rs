@@ -417,7 +417,9 @@ pub(crate) async fn run(
             failed = Some((FAILED, true));
             break;
         };
-        if let Err(r) = decide::limits::may_call(app.site.limits.tokens_per_person_per_day, used) {
+        if let Err(r) =
+            decide::limits::may_call(app.config.obeya.limits.tokens_per_person_per_day, used)
+        {
             failed = Some((r.text(), false));
             break;
         }
