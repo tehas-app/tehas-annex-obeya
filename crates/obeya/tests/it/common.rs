@@ -19,12 +19,12 @@ use obeya::asks::{
     ApplyAsk, AsCame, ChangeAsk, Close, CommentAsk, FileAsk, MoveAsk, Press, PressKind,
     ReleaseKind, ReportAsk,
 };
-use obeya::config::Limits;
+use obeya::config::{self, Config, Factory, Limits, MemoryKind, WorkshopReach};
 use obeya::industry::{Down, Fail, Industry, On, read};
 use obeya::memory::{self, Doc, Hit, LocalMemory, Memory};
 use obeya::model::{Answer, Args, Failure, Message, Model, ToolCall, ToolSpec};
 use obeya::store::{Cleared, Command, Person, SqliteStore, Store, StoreFail};
-use obeya::web::{App, Site};
+use obeya::web::App;
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
 
@@ -804,20 +804,31 @@ pub struct World {
     pub dir: TestDir,
 }
 
-pub fn site() -> Site {
-    Site {
-        url: URL.to_owned(),
-        landing: "http://industry.example.org".to_owned(),
-        version: "0.36.1".to_owned(),
-        attachments: true,
-        experimental: false,
-        limits: Limits::default(),
+/// The config of the Obeya the tests serve, as `config.json` names it.
+pub fn site() -> Config {
+    let factory = |dashboard: Option<&str>| Factory {
+        dashboard: dashboard.map(str::to_owned),
+    };
+    Config {
+        obeya: config::Obeya {
+            listen: "127.0.0.1:8766".parse().unwrap(),
+            url: URL.to_owned(),
+            model: "fixture".to_owned(),
+            pool: "fixture".to_owned(),
+            limits: Limits::default(),
+            attachments: true,
+            memory: MemoryKind::Local,
+            experimental: false,
+        },
+        gateway_url: "http://gateway.example.org".to_owned(),
+        workshop: WorkshopReach {
+            url: "http://industry.example.org".to_owned(),
+            landing: "http://industry.example.org".to_owned(),
+        },
+        industry_version: "0.36.1".to_owned(),
         factories: [
-            (
-                "acme".to_owned(),
-                Some("http://acme.example.org".to_owned()),
-            ),
-            ("beta".to_owned(), None),
+            ("acme".to_owned(), factory(Some("http://acme.example.org"))),
+            ("beta".to_owned(), factory(None)),
         ]
         .into_iter()
         .collect(),
@@ -898,8 +909,8 @@ impl World {
         World::with_site(site())
     }
 
-    /// An Obeya with `site` instead of the usual one.
-    pub fn with_site(site: Site) -> World {
+    /// An Obeya with `site` instead of the usual config.
+    pub fn with_site(site: Config) -> World {
         let dir = TestDir::new();
         let store = Arc::new(FakeStore::new(
             SqliteStore::open(&dir.path().join("state")).unwrap(),

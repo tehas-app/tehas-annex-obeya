@@ -32,7 +32,7 @@ use obeya::fixture::{FixtureIndustry, World as FixtureWorld};
 use obeya::industry::{self, Down, Fail, HttpIndustry, Industry, On, Refusal, Why, read};
 use obeya::memory::LocalMemory;
 use obeya::store::{SqliteStore, Store};
-use obeya::web::{App, Site};
+use obeya::web::App;
 use obeya::{Secret, bridge, config};
 use serde_json::{Value, json};
 use tokio::net::TcpListener;
@@ -929,18 +929,15 @@ async fn obeyas_client_reads_industrys_answers_over_http() {
     assert!(sessioned[1..].iter().all(|s| *s));
 }
 
-fn site() -> Site {
-    Site {
-        url: "http://obeya.example.org".to_owned(),
-        landing: LANDING.to_owned(),
-        version: "0.36.1".to_owned(),
-        attachments: false,
-        experimental: false,
-        limits: obeya::config::Limits::default(),
-        factories: [(FACTORY.to_owned(), None), ("acme-api".to_owned(), None)]
-            .into_iter()
-            .collect(),
-    }
+fn site() -> config::Config {
+    let mut s = crate::common::site();
+    s.workshop.landing = LANDING.to_owned();
+    s.obeya.attachments = false;
+    s.factories = [FACTORY, "acme-api"]
+        .map(|f| (f.to_owned(), config::Factory { dashboard: None }))
+        .into_iter()
+        .collect();
+    s
 }
 
 async fn call(
