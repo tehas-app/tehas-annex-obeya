@@ -195,13 +195,16 @@ async fn a_shaped_point_for_the_text_is_shown_whole_with_the_label() {
         line["adds"],
         json!({"n": 457, "point": "Keep the first load under one second.", "shaped": ["Spec interview"]})
     );
-    assert_eq!(line["choices"]["items"][0]["label"], decide::ADD_TO_TICKET);
+    assert_eq!(
+        line["choices"]["items"][0]["label"],
+        decide::text::ADD_TO_TICKET
+    );
 }
 
 #[tokio::test]
 async fn a_shaped_turn_offers_no_hold() {
     let (w, c) = shaped().await;
-    let why = decide::shaped_refused(457, &["Spec interview".to_owned()]);
+    let why = decide::skills::shaped_refused(457, &["Spec interview".to_owned()]);
     assert_eq!(
         why,
         "Holding #457 would post its reason on the ticket in one press, without saying it was shaped with Spec interview, so it is not offered here. Hold it from the actions under the box, with a reason of your own."
@@ -326,7 +329,7 @@ async fn a_shaped_answer_never_goes_to_the_logbook() {
     let Sent::Comment(CommentAsk { text, .. }) = &posted[0].sent else {
         panic!("a comment: {:?}", posted[0].sent)
     };
-    assert!(text.contains(decide::SHAPED_STAYS), "{text}");
+    assert!(text.contains(decide::skills::SHAPED_STAYS), "{text}");
     assert!(!text.contains("x.test"), "{text}");
 }
 
@@ -390,7 +393,10 @@ async fn a_chat_once_shaped_stays_shaped_when_its_skills_cannot_be_read() {
         .collect();
     assert_eq!(
         errors,
-        [decide::shaped_refused(457, &["Spec interview".to_owned()])]
+        [decide::skills::shaped_refused(
+            457,
+            &["Spec interview".to_owned()]
+        )]
     );
     let lines = w
         .call(Method::GET, &format!("{F}/chats/{cid}"), None, Some(&c))

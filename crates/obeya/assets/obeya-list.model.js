@@ -1,5 +1,5 @@
-// The list's model: what a "View all" lists, sorted and filtered as its
-// address says. Times sort by age, so ascending is the newest first. Pure.
+// The list's model: what a "View all" lists, sorted and filtered by its
+// address. Times sort by age: ascending is newest first. Pure.
 import { STAGES, ago, chatKind, chatState, chatTitle, stageKey, stageName, stageNameOf, words } from "./obeya-text.js";
 import { ticketOf } from "./obeya-store.js";
 import { mark, releaseTitle } from "./obeya-search.model.js";
@@ -47,7 +47,7 @@ export function spec(s, now) {
   if (l.kind === "needs") {
     const nd = needs(s);
     /** @type {Row[]} */
-    const left = nd.filter((x) => x.cid).map((x) => { const c = s.chats.find((k) => k.cid === x.cid), title = c ? chatTitle(c) : "A chat";
+    const left = nd.flatMap((x) => x.cid ? [x] : []).map((x) => { const c = s.chats.find((k) => k.cid === x.cid), title = c ? chatTitle(c) : "A chat";
       return { text: title + " " + x.text, open: { cid: x.cid }, cells: { n: "", title, stage: "", epic: "", rel: "", state: x.text, at: ago(x.at, now) }, sort: { n: 0, title, stage: 9, epic: "~", rel: 9, state: x.text, at: now - x.at } }; });
     const tk = nd.filter((x) => !x.cid).map((x) => ({ x, t: ticketOf(s, x.n) })).filter((y) => y.t);
     return { title: "Needs you", sub: nd.length + " things, waiting longest first", ready: !!s.tickets,
