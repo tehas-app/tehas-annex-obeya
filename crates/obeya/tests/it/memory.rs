@@ -109,7 +109,8 @@ fn words_then_meaning_and_never_another_login() {
 #[test]
 fn local_memory_over_a_store_that_fails_is_a_failure_never_no_hits() {
     let dir = TestDir::new();
-    let s = FakeStore::new(SqliteStore::open(&dir.path().join("state")).unwrap());
+    let s =
+        FakeStore::new(SqliteStore::open(&dir.path().join("state"), obeya::clock::now_ms).unwrap());
     s.play(StorePlay::Person(StoreFail::Unreadable));
     let s = Arc::new(s);
     let m = LocalMemory::new(s.clone());
