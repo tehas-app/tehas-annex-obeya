@@ -11,6 +11,7 @@ use std::collections::BTreeSet;
 use serde::Serialize;
 use serde_json::{Value, json};
 
+use crate::asks::PressKind;
 use crate::decide::state::Stage;
 use crate::decide::{self, tickets::Ticket};
 use crate::industry::{Fail, On};
@@ -183,7 +184,7 @@ fn spec(tool: Tool) -> ToolSpec {
             "Offer the person a press on a ticket as a button. Nothing happens unless they press it.",
             vec![
                 ("number", Param::Number),
-                ("kind", Param::one_of(&decide::PRESS_KINDS)),
+                ("kind", Param::one_of(&PressKind::WORDS)),
                 (
                     "reason",
                     Param::about(
@@ -590,9 +591,9 @@ pub fn pending_json(view: &Value) -> Value {
         return Value::Null;
     };
     let say = if w.stale {
-        decide::stale_said(w.kind, w.label)
+        decide::presses::stale_said(w.kind, w.label)
     } else {
-        decide::pending_said(w.kind, w.label)
+        decide::presses::pending_said(w.kind, w.label)
     };
     json!({"kind": w.kind, "choice": w.label, "stale": w.stale, "say": say,
            "rule": if w.stale { "it may be offered again" } else { "never offer this press again while it waits" }})
@@ -660,13 +661,13 @@ async fn propose_press(ctx: &Ctx<'_>, left: &mut Left, args: &Args) -> Value {
         return refused("give a ticket number");
     };
     let kind = args.text("kind").unwrap_or("");
-    if !decide::PRESS_KINDS.contains(&kind) {
+    if PressKind::of(kind).is_none() {
         return refused("that is not a press");
     }
     let Some(t) = ctx.app.ticket(ctx.factory, n) else {
         return refused("that ticket is not one of the factory's open tickets");
     };
-    if t.frozen && decide::frozen_refuses(kind) {
+    if t.frozen && decide::presses::frozen_refuses(kind) {
         return refused(
             "the ticket is frozen while it or its epic is being blueprinted or built, so it is not held",
         );
@@ -699,14 +700,14 @@ async fn propose_press(ctx: &Ctx<'_>, left: &mut Left, args: &Args) -> Value {
     }
     // A reply sends the person's own words to the planner, quoted from what
     // they wrote here, never the helper's.
-    let words = args.text("words").and_then(decide::reply_of);
+    let words = args.text("words").and_then(decide::blueprint::reply_of);
     if kind == "reply" {
         let Some(w) = &words else {
             return refused("a reply to the planner needs the person's own words");
         };
         let said = person_said(ctx);
         let said: Vec<&str> = said.iter().map(String::as_str).collect();
-        if !decide::own_words(w, &said) {
+        if !decide::blueprint::own_words(w, &said) {
             return refused(
                 "a reply to the planner carries only the person's own words, quoted as they wrote them in this chat",
             );
@@ -738,9 +739,9 @@ async fn propose_press(ctx: &Ctx<'_>, left: &mut Left, args: &Args) -> Value {
     // A press the factory has not acted on yet is not offered again (D16).
     let read = got.as_ref().and_then(|t| t.view.as_ref());
     let waiting = read.and_then(|v| v.waiting());
-    if decide::waits_already(waiting.as_ref(), kind, choice.filter(|_| kind == "answer")) {
-        let what = decide::pending_said(kind, choice.filter(|_| kind == "answer"));
-        return json!({"error": format!("{} {what}", decide::SENT_ALREADY),
+    if decide::presses::waits_already(waiting.as_ref(), kind, choice.filter(|_| kind == "answer")) {
+        let what = decide::presses::pending_said(kind, choice.filter(|_| kind == "answer"));
+        return json!({"error": format!("{} {what}", decide::presses::SENT_ALREADY),
                       "say": what, "next": "say it is sent and waits for the factory; offer nothing for it"});
     }
     // An answer is one the question offers, by its label word for word,
@@ -763,7 +764,7 @@ async fn propose_press(ctx: &Ctx<'_>, left: &mut Left, args: &Args) -> Value {
         why = rule["why"].as_str().map(crate::plain::sentence);
     }
     left.offers.push(Offer {
-        label: decide::press_label(
+        label: decide::presses::press_label(
             kind,
             match kind {
                 "hold" => action.reason.as_deref(),
@@ -991,7 +992,7 @@ async fn read_progress(ctx: &Ctx<'_>, args: &Args) -> Value {
     // The person's own press started this turn: said as such, never put on
     // anyone else.
     if own_turn(ctx, n, &t.kind, p.since, view) {
-        say = format!("{} {say}", decide::OWN_TURN);
+        say = format!("{} {say}", decide::blueprint::OWN_TURN);
         out["started_by"] = json!("the person's own press");
     }
     out["say"] = json!(say);
@@ -1010,13 +1011,13 @@ fn own_turn(ctx: &Ctx<'_>, n: u64, kind: &str, since: Option<i64>, view: &Value)
         .and_then(|p| p.lines(ctx.cid).ok())
         .unwrap_or_default();
     let newest = crate::web::newest_press(&lines, n);
-    decide::own_turn(
+    decide::blueprint::own_turn(
         kind,
         newest
             .as_ref()
             .map(|(k, c, at)| (k.as_str(), c.as_deref(), *at)),
         since,
-        &decide::others_pressed(view, ctx.login),
+        &decide::blueprint::others_pressed(view, ctx.login),
     )
 }
 

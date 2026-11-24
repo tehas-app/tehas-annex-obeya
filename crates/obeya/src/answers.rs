@@ -470,13 +470,13 @@ pub struct View {
 impl View {
     /// The press that waits for the factory, with an answer's word read
     /// back as the label the question shows for it (D26).
-    pub fn waiting(&self) -> Option<crate::decide::Waiting<'_>> {
+    pub fn waiting(&self) -> Option<crate::decide::presses::Waiting<'_>> {
         let p = self.pending.as_ref()?;
         let label = p
             .choice
             .as_deref()
             .and_then(|w| self.question.as_ref()?.label_of(w));
-        Some(crate::decide::Waiting {
+        Some(crate::decide::presses::Waiting {
             kind: &p.kind,
             label,
             stale: p.stale,

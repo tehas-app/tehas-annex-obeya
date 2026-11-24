@@ -1041,7 +1041,7 @@ found, the dialog says the ticket is not open here.
     only while its view says so and no reopening follows its last
     closing; a closing is never kept on a guess.
   - Obeya's server holds the request to industry's shape before it goes
-    out (`decide::close_request`): a known reason, `of` only and always
+    out (`decide::closing::close_request`): a known reason, `of` only and always
     for a duplicate and never the ticket itself, a note of at most 2000
     characters, nothing else. Industry refuses the same ("Only a duplicate
     names another ticket.", "A note is at most 2000 characters.") and
