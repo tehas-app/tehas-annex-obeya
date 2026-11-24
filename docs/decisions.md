@@ -1706,8 +1706,8 @@ found, the dialog says the ticket is not open here.
   names the crates. The release stays one binary, `tehas-obeya`, built
   from `-p obeya`. Nothing a person sees changes. The re-plan of
   2026-11-24, in `docs/plans/2026-11-22-o6-o8.md` ("O7 re-planned,
-  2026-11-24"), with the order of its pull requests; it awaits the PM's
-  nod.
+  2026-11-24"), with the order of its pull requests. The PM (work-a8, as
+  chief) gave the go on 2026-11-24; the face's removal is out of alpha.1.
 
 ## Open, for the owner
 
