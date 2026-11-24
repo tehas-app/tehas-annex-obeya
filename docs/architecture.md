@@ -1335,6 +1335,15 @@ since O7.4, was `crates/obeya/src/`, with `digest.rs` in `lib.rs`;
 `core-inward` and `core-effects` read every file of `obeya-core`, which
 at the fork were `answers.rs`, `decide.rs`, `plain.rs`, `bridge.rs` and
 `related.rs` (`asks.rs` and `outcomes.rs` came later).
+A check whose files are the program crate's glob,
+`crates/obeya/src/**/*.rs` (`face-only-e2e`, `face-only-e2e-lists`,
+`program-adapters-crate`), reads at the fork only the files that stayed
+in the program: `assets.rs`, `config.rs`, `debug.rs`, `fixture.rs`,
+`lib.rs`, `live.rs`, `main.rs`, `mask.rs`, `session.rs`, `tools.rs`,
+`turn.rs`, `web.rs` and `web/`. The answer types, `decide.rs`,
+`bridge.rs`, `plain.rs`, `related.rs`, `store.rs`, `gateway.rs`,
+`memory.rs` and `industry.rs` are in the other crates today, where
+these checks do not look, so they are left out.
 `assets/obeya-events.js` (O8.6), `assets/obeya-types.d.ts` (O8.13a), the
 contract tests `tests/it/gateway_port.rs` (O5.2) and
 `tests/it/gateway_samples.rs` (O5.1), `crates/port/src/model.rs` (O5.2)
@@ -1419,8 +1428,8 @@ review compares each count with this.
 | `fixture-adapters` | R8 | 0 | 0 | 0 |
 | `inner-crates-effects` | R3 | 1 | 0 | 0 |
 | `facade` | R9 | 0 | 5 | 5 |
-| `face-only-e2e` | R9 | 79 | 0 | 0 |
-| `face-only-e2e-lists` | R9 | 9 | 0 | 0 |
+| `face-only-e2e` | R9 | 58 | 0 | 0 |
+| `face-only-e2e-lists` | R9 | 8 | 0 | 0 |
 | `program-fixture` | R8 | 16 | 0 | 0 |
 | `program-fixture-lists` | R8 | 1 | 0 | 0 |
 | `fixture-web` | R8 | 3 | 0 | 0 |
@@ -1487,9 +1496,13 @@ fork. `inner-crates-effects` 1: the root's workspace tokio named every
 feature (`Cargo.toml:24`); since O7.5 it names none, and each member
 names its own. `fixture-adapters` and `program-adapters-crate` 0: one
 crate, no adapters' crate to name. `facade` 0: one crate, no face.
-`face-only-e2e` 79 and `face-only-e2e-lists` 9: at the fork `answers`,
+`face-only-e2e` 58 and `face-only-e2e-lists` 8: at the fork `answers`,
 `decide`, `Secret` and the `industry` items were the one crate's, and
-every path to them reads as a path through the face today (73 and 1 by
+every path to them from a file that stayed in the program reads as a
+path through the face today. Read over every fork file, as the table
+had them before O7.8's review, they were 79 and 9: the other 21 and 1
+are in `decide.rs`, `bridge.rs`, `store.rs`, `memory.rs` and
+`gateway.rs`, whose code is in the other crates now (52 and 1 by
 O7.4's pattern; O7.5 added `Secret`, `Industry` and `On`, and O7.7
 `HttpIndustry`, `read` and `http`). O7.4 to O7.7 rewrote Obeya's own
 paths to the crates'.
@@ -1642,7 +1655,8 @@ git -C /mnt/bulk/work/tehas-obeya worktree add --detach /mnt/bulk/work/wt/obeya-
 cd /mnt/bulk/work/wt/obeya-v2-fork-a385
 git show origin/refactor/coding-standard-v2:scripts/architecture.py > scripts/architecture.py
 git show origin/refactor/coding-standard-v2:architecture.toml > architecture.toml
-sed -i -e 's#"crates/adapters/src/industry/http.rs"#"crates/obeya/src/industry.rs"#g' \
+sed -i -e 's#"crates/obeya/src/\*\*/\*\.rs"#"crates/obeya/src/assets.rs", "crates/obeya/src/config.rs", "crates/obeya/src/debug.rs", "crates/obeya/src/fixture.rs", "crates/obeya/src/lib.rs", "crates/obeya/src/live.rs", "crates/obeya/src/main.rs", "crates/obeya/src/mask.rs", "crates/obeya/src/session.rs", "crates/obeya/src/tools.rs", "crates/obeya/src/turn.rs", "crates/obeya/src/web.rs", "crates/obeya/src/web/**/*.rs"#g' \
+  -e 's#"crates/adapters/src/industry/http.rs"#"crates/obeya/src/industry.rs"#g' \
   -e 's#"crates/adapters/src/industry/read.rs"#"crates/obeya/src/industry.rs"#g' \
   -e 's#"crates/adapters/src/gateway.rs"#"crates/obeya/src/gateway.rs"#g' \
   -e 's#"crates/adapters/src/\*\*"#"crates/obeya/src/industry.rs", "crates/obeya/src/gateway.rs", "crates/obeya/src/memory.rs"#g' \
