@@ -518,6 +518,82 @@ comment = "//"
 max = 0
 why = "O7.1 (branch obeya-v2-o7-1) widened files from crates/obeya/src/**/*.rs to crates/*/src/**/*.rs, so code that O7 moves into its own crates stays counted; one crate today, so the count does not move."
 
+# R8: O7's crates (docs/plans/2026-11-22-o6-o8.md, O7). Ratchets added
+# before anything moves, so no new edge blocks the cut while the rest runs.
+
+[[check]]
+id = "types-inward"
+rule = "R8"
+what = "the answer types (answers, asks, plain), which O7 puts in obeya-types under the core, name no other module of Obeya than each other"
+pattern = 'crate::(?!(answers|asks|plain)\b)'
+files = ["crates/obeya/src/answers.rs", "crates/obeya/src/answers/**", "crates/obeya/src/asks.rs", "crates/obeya/src/asks/**", "crates/obeya/src/plain.rs", "crates/obeya/src/plain/**"]
+comment = "//"
+max = 14
+why = "Added by O7.1 (branch obeya-v2-o7-1) at today's count, so nothing more ties the types to the core or the adapters while O6 and O7.2 run. The O7 design counted 1 at 11179cc (answers.rs:14); O6 since moved readings of the answers into answers.rs that call decide. The 14: answers.rs:15, 16, 17 (decide's Pressed, Progress, Slot), 18 (industry::Fail), 500 and 506 (decide::presses::Waiting), 540, 546, 552, 845 and 954 (decide::state); asks.rs:7 (decide::releases::Slot); plain.rs:8 and 190 (decide::state's is_held and PHASE_PREFIX). O7.2a takes industry::Fail, 14 to 13. The 13 to decide are the types-core cycle O7.3 cannot cut: the step before O7.3 moves those state words and types to the types side, or the readings to decide, to 0."
+
+[[check]]
+id = "store-inward"
+rule = "R8"
+what = "the store, which O7 puts in obeya-store over the core, names no module of Obeya but decide, and of lib.rs only hex, sha256 and now_ms"
+pattern = 'crate::(?!(decide|hex|sha256|now_ms)\b)'
+files = ["crates/obeya/src/store.rs", "crates/obeya/src/store/**"]
+comment = "//"
+max = 0
+why = "Added by O7.1 (branch obeya-v2-o7-1) at today's count, 0: store.rs names decide (Stage, TryIt, the choice rules), crate::hex, crate::sha256 and crate::now_ms alone, which obeya-store may reach or is handed (O7.2g). Holds it there until O7.6 moves the store."
+
+[[check]]
+id = "adapters-inward"
+rule = "R8"
+what = "the adapters (industry, gateway, memory) name no module of the program, nor lib.rs's program items (the clock, randomness, the keys, the secrets, scrubbed)"
+pattern = 'crate::(\{[^}]*\b)?(web|fixture|turn|tools|session|live|config|assets|debug|mask|now_ms|same|random|random_id|escape|group_secret|scrubbed|OBEYA_KEY|GATEWAY_KEY_FILE|KEY_MIN)\b'
+files = ["crates/obeya/src/industry.rs", "crates/obeya/src/industry/**", "crates/obeya/src/gateway.rs", "crates/obeya/src/gateway/**", "crates/obeya/src/memory.rs", "crates/obeya/src/memory/**"]
+comment = "//"
+max = 2
+why = "Added by O7.1 (branch obeya-v2-o7-1) at today's count. The 2: industry/http.rs:62 (crate::config::authority, O7.2d moves it to origin) and memory.rs:292 (crate::scrubbed, O7.2f hands it to VipuneMemory::new), to 0."
+
+[[check]]
+id = "program-fixture"
+rule = "R8"
+what = "the sample world of serve --fixture is named only by itself and by main.rs, which composes it"
+pattern = '\bfixture::|crate::\{[^}]*\bfixture\b'
+files = ["crates/*/src/**/*.rs"]
+allowed = ["crates/obeya/src/fixture.rs", "crates/obeya/src/fixture/**", "crates/obeya/src/main.rs"]
+comment = "//"
+max = 16
+why = "Added by O7.1 (branch obeya-v2-o7-1) at today's count. The 16, all in web.rs: 43 (the use line), 129 (App's World), 488 (with_fixture), 507 (App::fixture), 632 to 634, 637 to 639 and 642 to 644 (the reset words Rolling, Plugins, Blueprint), 646 (Sample), 748 (reset) and 752 (seed). O7.2h puts web::Fixture between them and moves the reset words into fixture.rs, to 0."
+
+[[check]]
+id = "fixture-web"
+rule = "R8"
+what = "the fixture names nothing of web but the Fixture hook it implements"
+pattern = 'crate::web::(?!Fixture\b)|crate::\{[^}]*\bweb\b'
+files = ["crates/obeya/src/fixture.rs", "crates/obeya/src/fixture/**"]
+comment = "//"
+max = 3
+why = "Added by O7.1 (branch obeya-v2-o7-1) at today's count. The 3 in fixture.rs: 35 (use crate::web::App), 3543 and 3786 (web::make_chat_for_seed). O7.2h seeds through the store (Person::make_chat) and drops App, to 0."
+
+[[check]]
+id = "program-adapters"
+rule = "R8"
+what = "the adapters' own items (industry::read, industry::http, HttpIndustry, gateway, LocalMemory, VipuneMemory) are named only in the adapters, in main.rs, which composes them, and in the fixture"
+pattern = '\bindustry::(read|http)\b|\bHttpIndustry\b|\bgateway::|\bLocalMemory\b|\bVipuneMemory\b'
+files = ["crates/*/src/**/*.rs"]
+allowed = ["crates/obeya/src/industry.rs", "crates/obeya/src/industry/**", "crates/obeya/src/gateway.rs", "crates/obeya/src/gateway/**", "crates/obeya/src/memory.rs", "crates/obeya/src/memory/**", "crates/obeya/src/main.rs", "crates/obeya/src/fixture.rs", "crates/obeya/src/fixture/**"]
+comment = "//"
+max = 2
+why = "Added by O7.1 (branch obeya-v2-o7-1) at today's count. industry.rs is allowed: it is the adapters' module root and re-exports HttpIndustry, a library path tehas-e2e uses. The 2: web/api.rs:238 (industry::read::NO_RELEASES, O7.2b answers with Board::NotPlanned's sentence) and web.rs:720 (crate::industry::http::KEY_HEADER, which the O7 design at 11179cc did not count and no O7 step names yet; it must go before O7.7 moves http.rs), to 0."
+
+[[check]]
+id = "store-connection"
+rule = "R8"
+what = "only the store holds a person's database connection: no other source passes a closure to the store's with or read"
+pattern = '\.(with|read)\(\s*(move\s*)?\|'
+files = ["crates/*/src/**/*.rs"]
+allowed = ["crates/obeya/src/store.rs", "crates/obeya/src/store/**"]
+comment = "//"
+max = 0
+why = "Added by O7.1 (branch obeya-v2-o7-1) at today's count, 0: O6.12 and O6.13 moved memory's SQL behind the store's own methods, so the 5 the O7 design counted at 11179cc (memory.rs) had gone. Person::with and Person::read stay pub for the tests that break a store on purpose; this holds every src outside the store off them."
+
 # R5: reported for review, not checked.
 
 [[report]]
