@@ -5,8 +5,6 @@
 //! passes through here first, keeping its meaning. Pure: no network, clock
 //! or files.
 
-use serde_json::Value;
-
 use crate::decide::state::is_held;
 
 /// Sentences industry is known to write, each with Obeya's. Matched whole.
@@ -199,70 +197,5 @@ pub fn says(kind: &str, says: &str) -> String {
         says.to_owned()
     } else {
         sentence(says)
-    }
-}
-
-/// An optional sentence at `v[key]`, in Obeya's words.
-fn at(v: &mut Value, key: &str) {
-    if let Some(s) = v.get(key).and_then(Value::as_str) {
-        let plain = sentence(s);
-        v[key] = Value::from(plain);
-    }
-}
-
-/// The sentences of a ticket view that are industry's (N6, N7 act):
-/// what the state says, the lock, why a press is greyed out, why a
-/// question cannot be answered, what it waits on. A person's words, as the
-/// logbook, the ticket's text and a hold's reason, are never changed.
-pub fn view(v: &mut Value) {
-    if let Some(state) = v
-        .get_mut("state")
-        .filter(|s| !is_held(s["kind"].as_str().unwrap_or("")))
-    {
-        at(state, "says");
-    }
-    at(v, "lock");
-    if let Some(q) = v.get_mut("question").filter(|q| q.is_object()) {
-        at(q, "why");
-    }
-    if let Some(w) = v.get_mut("waits").filter(|w| w.is_object()) {
-        at(w, "text");
-    }
-    if let Some(list) = v.get_mut("actions").and_then(Value::as_array_mut) {
-        for a in list {
-            at(a, "why");
-        }
-    }
-    // The progress line's facts name a plugin's phase by its label.
-    let unlabel = |text: Option<&mut Value>| {
-        if let Some(text) = text
-            && let Some(t) = text
-                .as_str()
-                .filter(|t| t.contains(crate::decide::state::PHASE_PREFIX))
-        {
-            *text = Value::from(unlabelled(t));
-        }
-    };
-    let Some(p) = v.get_mut("progress") else {
-        return;
-    };
-    if let Some(list) = p.get_mut("stages").and_then(Value::as_array_mut) {
-        for s in list {
-            unlabel(s.get_mut("fact").and_then(|f| f.get_mut("text")));
-        }
-    }
-    let rows = p.get_mut("detail").and_then(|d| d.get_mut("rows"));
-    for r in rows.and_then(Value::as_array_mut).into_iter().flatten() {
-        for c in r.as_array_mut().into_iter().flatten() {
-            unlabel(c.get_mut("text"));
-        }
-    }
-}
-
-/// An answer's `said` and `error`, in Obeya's words.
-pub fn answer(v: &mut Value) {
-    if v.is_object() {
-        at(v, "said");
-        at(v, "error");
     }
 }

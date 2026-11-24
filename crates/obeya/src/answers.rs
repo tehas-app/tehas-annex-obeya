@@ -795,7 +795,7 @@ pub struct Verbatim(Value);
 impl Verbatim {
     /// The document in `bytes`: industry's JSON, or `{}` when it is not
     /// JSON, as every answer has been read.
-    pub(crate) fn parse(bytes: &[u8]) -> Verbatim {
+    pub fn parse(bytes: &[u8]) -> Verbatim {
         Verbatim(
             serde_json::from_slice(bytes).unwrap_or_else(|_| Value::Object(Default::default())),
         )
@@ -811,14 +811,75 @@ impl Verbatim {
         self.0["error"].as_str()
     }
 
-    /// Industry's sentences in a ticket's view, in Obeya's words.
-    pub(crate) fn plain_view(&mut self) {
-        crate::plain::view(&mut self.0);
+    /// The sentences of a ticket view that are industry's (N6, N7 act),
+    /// in Obeya's words: what the state says, the lock, why a press is
+    /// greyed out, why a question cannot be answered, what it waits on. A
+    /// person's words, as the logbook, the ticket's text and a hold's
+    /// reason, are never changed.
+    pub fn plain_view(&mut self) {
+        use crate::decide::state::{PHASE_PREFIX, is_held};
+        use crate::plain::{sentence, unlabelled};
+        // An optional sentence at `v[key]`, in Obeya's words.
+        let at = |v: &mut Value, key: &str| {
+            if let Some(s) = v.get(key).and_then(Value::as_str) {
+                let plain = sentence(s);
+                v[key] = Value::from(plain);
+            }
+        };
+        let v = &mut self.0;
+        if let Some(state) = v
+            .get_mut("state")
+            .filter(|s| !is_held(s["kind"].as_str().unwrap_or("")))
+        {
+            at(state, "says");
+        }
+        at(v, "lock");
+        if let Some(q) = v.get_mut("question").filter(|q| q.is_object()) {
+            at(q, "why");
+        }
+        if let Some(w) = v.get_mut("waits").filter(|w| w.is_object()) {
+            at(w, "text");
+        }
+        if let Some(list) = v.get_mut("actions").and_then(Value::as_array_mut) {
+            for a in list {
+                at(a, "why");
+            }
+        }
+        // The progress line's facts name a plugin's phase by its label.
+        let unlabel = |text: Option<&mut Value>| {
+            if let Some(text) = text
+                && let Some(t) = text.as_str().filter(|t| t.contains(PHASE_PREFIX))
+            {
+                *text = Value::from(unlabelled(t));
+            }
+        };
+        let Some(p) = v.get_mut("progress") else {
+            return;
+        };
+        if let Some(list) = p.get_mut("stages").and_then(Value::as_array_mut) {
+            for s in list {
+                unlabel(s.get_mut("fact").and_then(|f| f.get_mut("text")));
+            }
+        }
+        let rows = p.get_mut("detail").and_then(|d| d.get_mut("rows"));
+        for r in rows.and_then(Value::as_array_mut).into_iter().flatten() {
+            for c in r.as_array_mut().into_iter().flatten() {
+                unlabel(c.get_mut("text"));
+            }
+        }
     }
 
     /// An answer's `said` and `error`, in Obeya's words.
-    pub(crate) fn plain_answer(&mut self) {
-        crate::plain::answer(&mut self.0);
+    pub fn plain_answer(&mut self) {
+        let v = &mut self.0;
+        if v.is_object() {
+            for key in ["said", "error"] {
+                if let Some(s) = v.get(key).and_then(Value::as_str) {
+                    let plain = crate::plain::sentence(s);
+                    v[key] = Value::from(plain);
+                }
+            }
+        }
     }
 
     /// The release presses of a releases answer as the page may read them
