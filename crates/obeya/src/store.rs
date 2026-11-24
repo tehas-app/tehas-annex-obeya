@@ -270,6 +270,8 @@ pub struct SqliteStore {
     root: PathBuf,
     shared: Mutex<Connection>,
     people: Mutex<HashMap<String, Arc<Person>>>,
+    /// Stamps when a person was last seen, in milliseconds.
+    clock: Box<dyn Fn() -> i64 + Send + Sync>,
 }
 
 /// One chat's row.
@@ -910,8 +912,12 @@ pub trait Store: Send + Sync {
 impl SqliteStore {
     /// The stores under `root`, made 0700. Every file is brought to this
     /// Obeya's schema now, so a store a newer Obeya wrote stops it before it
-    /// serves a page, not on some person's first visit.
-    pub fn open(root: &Path) -> Result<SqliteStore, OpenError> {
+    /// serves a page, not on some person's first visit. `clock` gives the
+    /// time in milliseconds.
+    pub fn open(
+        root: &Path,
+        clock: impl Fn() -> i64 + Send + Sync + 'static,
+    ) -> Result<SqliteStore, OpenError> {
         dir(root)?;
         let people = root.join("people");
         dir(&people)?;
@@ -934,6 +940,7 @@ impl SqliteStore {
             root: root.to_owned(),
             shared: Mutex::new(shared),
             people: Mutex::new(HashMap::new()),
+            clock: Box::new(clock),
         })
     }
 
@@ -974,7 +981,7 @@ impl Store for SqliteStore {
             .execute(
                 "INSERT INTO people (key, login, seen) VALUES (?1, ?2, ?3)
                  ON CONFLICT (key) DO UPDATE SET seen = excluded.seen",
-                params![key, login, crate::now_ms()],
+                params![key, login, (self.clock)()],
             )
             .map_err(err)?;
         people.insert(key, Arc::clone(&p));

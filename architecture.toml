@@ -406,13 +406,13 @@ why = "O6.13 (branch obeya-v2-o6-13) made Person::with private, so no test is ha
 [[check]]
 id = "shell-clock"
 rule = "R3"
-what = "the shell takes the time from App's clock, which tests set; only the composition root (main.rs) and the clock itself (lib.rs's now_ms) read the wall clock"
+what = "the shell takes the time from a clock it is handed (App's, the store's, the fixture world's), which tests can set; only the composition root (main.rs) and the clock itself (clock.rs's now_ms) read the wall clock"
 pattern = '\bnow_ms\(\)|SystemTime::now|UNIX_EPOCH'
 files = ["crates/*/src/**/*.rs"]
-allowed = ["crates/obeya/src/lib.rs", "crates/obeya/src/main.rs"]
+allowed = ["crates/obeya/src/clock.rs", "crates/obeya/src/main.rs"]
 comment = "//"
-max = 12
-why = "The map at the fork (O1): store.rs:403 stamps people.seen and web/api.rs:370 stamps the tour. Step O3, which changes the store's interface, passes the time in. The ratchet pull request (obeya-v2-ratchet) counts the fixture: it reads the wall clock on 10 lines (fixture.rs 536 to 2941) for its world's stamps; step O2 gives the fixture App's clock, and O3 the store's two. O7.1 (branch obeya-v2-o7-1) widened files from crates/obeya/src/**/*.rs to crates/*/src/**/*.rs, so code that O7 moves into its own crates stays counted; one crate today, so the count does not move."
+max = 0
+why = "The map at the fork (O1): store.rs:403 stamps people.seen and web/api.rs:370 stamps the tour. Step O3, which changes the store's interface, passes the time in. The ratchet pull request (obeya-v2-ratchet) counts the fixture: it reads the wall clock on 10 lines (fixture.rs 536 to 2941) for its world's stamps; step O2 gives the fixture App's clock, and O3 the store's two. O7.1 (branch obeya-v2-o7-1) widened files from crates/obeya/src/**/*.rs to crates/*/src/**/*.rs, so code that O7 moves into its own crates stays counted; one crate today, so the count does not move. O7.2g (branch obeya-v2-o7-2e) took it from 12 to 0: now_ms moved from lib.rs to clock.rs, which is allowed in lib.rs's place; SqliteStore::open takes the clock, which stamps people.seen; the fixture's World keeps a clock that defaults to clock::now_ms and that World::with_clock replaces, as App::with_clock, and its State is handed the time; the tour's stamp in web/api.rs and the fixture's seed take app.now()."
 
 [[check]]
 id = "page-statuses"

@@ -369,7 +369,7 @@ async fn factory(
         (&Method::POST, ["toured"]) => match app
             .stores
             .person(&who.login)
-            .and_then(|p| p.set_toured(Some(crate::now_ms())))
+            .and_then(|p| p.set_toured(Some(app.now())))
         {
             Ok(()) => ok(&json!({"toured": true})),
             Err(_) => store_failed(),
