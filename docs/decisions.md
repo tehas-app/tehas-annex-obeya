@@ -736,8 +736,8 @@ whose sub-tickets joined an epic is about the epic.
     taking longer than tickets usually do. Never a time of day, a date or
     "about". What has run is counted from the start of the step or the
     turn, which industry sends, so the estimate errs long. This amends the
-    voice's "no timings" for this one sentence (`decide::estimate`,
-    `decide::estimate_said`).
+    voice's "no timings" for this one sentence (`decide::frozen::estimate`,
+    `decide::frozen::estimate_said`).
   - **Change the ticket.** In a ticket's chat the helper answers what the
     ticket does from its text, quoting it, and says what the text does not
     say. When the person wants what the ticket does changed, removed or
@@ -868,7 +868,7 @@ found, the dialog says the ticket is not open here.
     all ("File 5 tickets"). Nothing is filed until the person presses it;
     a change asked in the chat rewrites the whole draft.
   - The draft tool takes the sub-tickets in the same call. Obeya's server
-    holds a draft to its shape, a pure rule (`decide::draft_shape`): a
+    holds a draft to its shape, a pure rule (`decide::filing::draft_shape`): a
     problem is never split, one part alone is the ticket itself, at most
     ten parts, and each part names its What and its Done when; a draft
     that does not hold is refused with why, so the helper writes it again.

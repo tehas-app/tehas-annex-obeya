@@ -892,7 +892,7 @@ impl App {
     }
 
     /// The planning plus production seconds of the factory's last finished
-    /// tickets, newest last, at most [`decide::ESTIMATE_PAST_MAX`]: the
+    /// tickets, newest last, at most [`decide::frozen::ESTIMATE_PAST_MAX`]: the
     /// highest numbers stand for the newest. Factory data only, read as
     /// `session`; a view that cannot be read is left out and read again
     /// next time.
@@ -904,7 +904,7 @@ impl App {
             .map(|t| t.n)
             .collect();
         done.sort_unstable_by(|a, b| b.cmp(a));
-        done.truncate(decide::ESTIMATE_PAST_MAX);
+        done.truncate(decide::frozen::ESTIMATE_PAST_MAX);
         let mut out = Vec::new();
         for n in done {
             let key = (factory.to_owned(), n);
@@ -919,7 +919,7 @@ impl App {
                 None => match self.industry.ticket(On { session, factory }, n).await {
                     // Read by key, whether or not it reads as a view.
                     Ok(t) if t.doc.as_json()["state"]["kind"] == json!("done") => {
-                        let s = decide::took(t.doc.as_json());
+                        let s = decide::frozen::took(t.doc.as_json());
                         self.took
                             .lock()
                             .unwrap_or_else(|e| e.into_inner())

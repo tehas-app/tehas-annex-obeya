@@ -558,7 +558,8 @@ async fn a_catch_up_asks_as_before() {
         None,
         json!([call("k1", "keep_for_later", &json!({}))]),
     ));
-    room.ear.answer(says(&decide::kept_said(418, "question")));
+    room.ear
+        .answer(says(&decide::frozen::kept_said(418, "question")));
     room.say(&cid, "Change it so it counts per account").await;
     let mut t = tickets();
     for row in t["tickets"].as_array_mut().unwrap() {

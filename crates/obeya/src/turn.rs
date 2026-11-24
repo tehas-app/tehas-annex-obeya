@@ -105,7 +105,7 @@ fn system(
     factory: &str,
     chat: &crate::store::Chat,
     view: Option<&Value>,
-    shaping: &decide::Shaping,
+    shaping: &decide::skills::Shaping,
 ) -> (String, Option<Value>) {
     let mut given = None;
     let base = if chat.kind == ChatKind::Wizard {
@@ -164,9 +164,9 @@ fn system(
             if let Some(t) = app.ticket(factory, n)
                 && t.frozen
             {
-                brief["frozen"] = json!(decide::FROZEN_CANNOT);
+                brief["frozen"] = json!(decide::frozen::FROZEN_CANNOT);
                 if decide::state::own_frozen(&t.kind) {
-                    brief["progress"] = decide::progress_facts(v).json();
+                    brief["progress"] = decide::frozen::progress_facts(v).json();
                 }
             }
             // D16: a press that waits for the factory, the drafted blueprint
@@ -190,7 +190,7 @@ fn system(
                 newest
                     .as_ref()
                     .map(|(k, c, at)| (k.as_str(), c.as_deref(), *at)),
-                decide::progress_facts(v).since,
+                decide::frozen::progress_facts(v).since,
                 &decide::blueprint::others_pressed(v, login),
             ) {
                 brief["turn"] = json!({"started_by": "the person's own press", "say": decide::blueprint::OWN_TURN});
@@ -480,24 +480,24 @@ pub(crate) async fn run(
 
 /// The plugin skills for this turn. Any failure means none: one line in the
 /// log, and the turn runs.
-async fn shaping(app: &App, session: Option<&str>, factory: &str) -> decide::Shaping {
+async fn shaping(app: &App, session: Option<&str>, factory: &str) -> decide::skills::Shaping {
     let Some(s) = session else {
-        return decide::Shaping::default();
+        return decide::skills::Shaping::default();
     };
     let on = On {
         session: s,
         factory,
     };
     let why = match app.industry.skills(on).await {
-        Ok(k) if decide::skills_hold(&k) => {
-            return decide::shaping(&k.skills, decide::SKILL_BYTES);
+        Ok(k) if decide::skills::skills_hold(&k) => {
+            return decide::skills::shaping(&k.skills, decide::skills::SKILL_BYTES);
         }
         Ok(_) | Err(Fail::Unreadable) => "did not read".to_owned(),
         Err(Fail::Refused(r)) => r.to_string(),
         Err(Fail::Down(_)) => "could not be reached".to_owned(),
     };
     eprintln!("tehas-obeya: the plugin skills of {factory} {why}; this turn runs without them");
-    decide::Shaping::default()
+    decide::skills::Shaping::default()
 }
 
 /// Leaves the line of a turn that could not answer: a note when trying
@@ -542,7 +542,7 @@ fn write(
     reply: Option<String>,
     left: Left,
     failed: Option<(&str, bool)>,
-    shaping: &decide::Shaping,
+    shaping: &decide::skills::Shaping,
 ) -> bool {
     if let Some((why, retry)) = failed {
         could_not(app, login, factory, cid, why, retry);
@@ -555,10 +555,10 @@ fn write(
         text = format!("{CATCH_UP}:\n\n{text}");
     }
     if left.adds.is_some() {
-        text = decide::says_go_ahead(&text);
+        text = decide::text::says_go_ahead(&text);
     }
     if left.edit.is_some() {
-        text = decide::says_go_ahead_for(&text, decide::CHANGE_ENDS_GO_AHEAD);
+        text = decide::text::says_go_ahead_for(&text, decide::text::CHANGE_ENDS_GO_AHEAD);
     }
     if text.chars().count() > REPLY_CHARS {
         text = format!(
