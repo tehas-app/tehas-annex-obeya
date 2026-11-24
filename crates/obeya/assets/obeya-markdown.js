@@ -2,9 +2,9 @@
 // answers. Everything is escaped first, so no markup gets in; then the
 // blocks, then inline code, strong, em and links, inline code and links set
 // aside first, so nothing in them is formatted. A known ticket number and
-// one's own chat id, in the address's form, link to their addresses. With
-// `links: false` a link is shown as the text written, as a reply a plugin
-// shaped is (D14). Pure: lookups are passed in.
+// one's own chat id, in the address's form, become links. With `links:
+// false` a link is shown as the text written, as a reply a plugin shaped is
+// (D14). Pure: lookups are passed in.
 import { CHAT_ID, chatAt } from "./obeya-route.js";
 
 /**
