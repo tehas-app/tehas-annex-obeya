@@ -988,25 +988,33 @@ the store's code does not change in DRY-R6b.
 
 #### Departure: two reads of Obeya's own JSON that do not fail
 
-The dry grade's "unreadable becomes empty" names two more places. F2 fixed
-industry's reader; these two stay, by the lead's ruling.
+The dry grade's "unreadable becomes empty" names two more places. F2
+fixed industry's reader and the page's reads; these two stay, by the
+lead's ruling.
 
-A stored line's data that does not read is shown as a line with no data,
-not as unreadable (`LineData::of`, `crates/store/src/lib.rs:536`). This is
-not a wrong answer. It reads Obeya's own stored line data, written in the
-frozen stored JSON shape, so data that does not parse comes only from
-damage. Nothing is lost: the map is kept whole in `rest`, and `unread()`
-tells callers. Cause: changing how stored rows read is a change to the
-stored JSON contract. End: the step where the store's reads and writes
-answer `StoreFail`, before the beta.
+A stored line's data that does not read (`LineData::of`,
+`crates/store/src/lib.rs:536`) is one of two cases:
 
-A 2xx whose body is not JSON is read as done with no details, not as
-unreadable (`call`, `crates/obeya/assets/obeya-routes.js:56-59`). These
-are Obeya's own page API answers, all JSON from Obeya's server. The
-comment there keeps a 2xx's status on purpose: a press that happened did
-happen. A 2xx that is not JSON can only come from something between the
-page and Obeya. Cause: the press's effect is real, and showing it as
-failed would mislead. End: before the beta, if a proxy ever answers so.
+- Data that is not a JSON object reads as a line with no data. `unread()`
+  does not flag it, and it is lost if the line is written again.
+- A JSON object that does not read as `LineData` is kept whole in `rest`.
+  It is shown as stored, and `unread()` flags it, so a caller can tell.
+
+Either way it is Obeya's own stored line data, written in the frozen
+stored JSON shape, so data that does not read comes only from damage.
+Cause: changing how stored rows read is a change to the stored JSON
+contract. End: the step where the store's reads and writes answer
+`StoreFail`, before the beta.
+
+A press's 2xx whose body is not JSON is read as done with no details,
+not as unreadable (`call`, `crates/obeya/assets/obeya-routes.js:53-58`).
+This holds for presses alone, every method but GET. A read (GET: a chat,
+a ticket's chat, a session page, the debug view, a search) whose 2xx is
+not JSON is unreadable since F2, never an empty answer. These are Obeya's
+own page API answers, all JSON from Obeya's server, so a 2xx that is not
+JSON can only come from something between the page and Obeya. Cause: a
+press that happened did happen, and showing it as failed would mislead.
+End: before the beta, if a proxy ever answers so.
 
 ### Found on the way
 
