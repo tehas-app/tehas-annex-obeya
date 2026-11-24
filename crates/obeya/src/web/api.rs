@@ -415,9 +415,9 @@ fn on<'a>(who: &'a Who, f: &'a str) -> On<'a> {
     }
 }
 
-/// The commands the person may call in `f`: none when their own cannot be
-/// read, never only the built-in ones. Shared ones that cannot be read are
-/// left out, and the server logs it.
+/// The commands the person may call in `f`: none, and the server logs why,
+/// when their own or the shared ones cannot be read, never only part of
+/// them.
 fn commands(app: &App, login: &str, f: &str) -> Option<Vec<Value>> {
     let mut out: Vec<Value> = decide::commands::BUILTIN
         .iter()
@@ -446,7 +446,10 @@ fn commands(app: &App, login: &str, f: &str) -> Option<Vec<Value>> {
                 .filter(|c| c.by.as_deref() != Some(login))
                 .map(Command::json),
         ),
-        Err(e) => eprintln!("tehas-obeya: commands: {e}"),
+        Err(e) => {
+            eprintln!("tehas-obeya: commands: {e}");
+            return None;
+        }
     }
     Some(out)
 }

@@ -2866,6 +2866,14 @@ async fn recent_tickets_that_cannot_be_read_fail_the_state() {
 }
 
 #[tokio::test]
+async fn shared_commands_that_cannot_be_read_fail_the_state() {
+    let (w, c) = signed_in().await;
+    crate::store::break_shared_commands(&w.dir.path().join("state"));
+    let (status, body) = state(&w, &c).await;
+    assert_eq!(status, 500, "{body}");
+}
+
+#[tokio::test]
 async fn own_commands_that_cannot_be_read_fail_the_state_and_are_never_missing() {
     let (w, c) = signed_in().await;
     crate::store::garble_commands(w.app.stores.as_ref(), "alice", "acme");
