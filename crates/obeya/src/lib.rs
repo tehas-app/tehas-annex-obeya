@@ -31,35 +31,17 @@ pub mod model;
 pub mod origin;
 pub mod plain;
 pub mod related;
+mod secrets;
 pub mod session;
 pub mod store;
 pub mod tools;
 pub mod turn;
 pub mod web;
 
+pub use secrets::{GATEWAY_KEY_FILE, KEY_MIN, OBEYA_KEY, group_secret, obeya_key, scrubbed};
+
 /// A future a trait object can hand back.
 pub type Fut<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
-
-/// The variable that holds industry's key for Obeya. Read from the
-/// environment only, never from a file or a command line.
-pub const OBEYA_KEY: &str = "INDUSTRY_OBEYA_KEY";
-
-/// The gateway key Obeya uses: the millwright's, as the wizard does.
-pub const GATEWAY_KEY_FILE: &str = "INDUSTRY_GATEWAY_KEY_MILLWRIGHT";
-
-/// The shortest key industry writes.
-pub const KEY_MIN: usize = 32;
-
-/// `cmd` without any of industry's keys in its environment.
-fn scrubbed(cmd: &mut std::process::Command) -> &mut std::process::Command {
-    for (name, _) in std::env::vars_os() {
-        let Some(name) = name.to_str() else { continue };
-        if name.starts_with("INDUSTRY_") && name.contains("KEY") {
-            cmd.env_remove(name);
-        }
-    }
-    cmd.env_remove(OBEYA_KEY)
-}
 
 /// A key. No `Debug` and no `Display`, so it does not reach a log by
 /// accident.
@@ -138,24 +120,4 @@ fn escape(s: &str) -> String {
         }
     }
     out
-}
-
-/// A key's file a service reads through its group: mode 600, or 640 and
-/// root's, and not empty. The error names the file, never what is in it.
-pub fn group_secret(path: &std::path::Path) -> Result<String, String> {
-    use std::os::unix::fs::{MetadataExt as _, PermissionsExt as _};
-    let at = path.display();
-    let meta = std::fs::metadata(path).map_err(|e| format!("{at}: {e}"))?;
-    let (mode, uid) = (meta.permissions().mode(), meta.uid());
-    if !(mode & 0o077 == 0 || (uid == 0 && mode & 0o037 == 0)) {
-        return Err(format!(
-            "{at}: a secret's file must be mode 600, or 640 and root's"
-        ));
-    }
-    let text = std::fs::read_to_string(path).map_err(|e| format!("{at}: {e}"))?;
-    let value = text.trim();
-    if value.is_empty() {
-        return Err(format!("{at}: empty"));
-    }
-    Ok(value.to_owned())
 }

@@ -164,7 +164,7 @@ fn vipune_keeps_a_store_per_person_and_forgets_by_refilling() {
     let bin = dir.path().join("vipune");
     write_exe(&bin, VIPUNE);
     let s = stores(&dir);
-    let m = VipuneMemory::new(Arc::clone(&s), bin);
+    let m = VipuneMemory::new(Arc::clone(&s), bin, obeya::scrubbed);
     m.add("alice", &doc("aaaaaaaa1", 1, "the console is sluggish"))
         .unwrap();
     m.add("alice", &doc("aaaaaaaa2", 1, "dark colours"))
@@ -206,13 +206,13 @@ fn vipune_outcomes_are_named_and_never_read_as_no_hits() {
     write_exe(&garbles, VIPUNE_GARBLES);
     let line = doc("aaaaaaaa1", 1, "the console is sluggish");
 
-    let m = VipuneMemory::new(Arc::clone(&s), dir.path().join("missing"));
+    let m = VipuneMemory::new(Arc::clone(&s), dir.path().join("missing"), obeya::scrubbed);
     assert_eq!(m.add("alice", &line), Err(Fail::Down));
     assert_eq!(m.search_meaning("alice", "slow", 10), Err(Fail::Down));
     // The words went into the local index all the same.
     assert_eq!(m.search_words("alice", "console", 10).unwrap().len(), 1);
 
-    let m = VipuneMemory::new(Arc::clone(&s), refuses);
+    let m = VipuneMemory::new(Arc::clone(&s), refuses, obeya::scrubbed);
     assert_eq!(m.add("alice", &line), Err(Fail::Refused));
     assert_eq!(m.search_meaning("alice", "slow", 10), Err(Fail::Refused));
     // The removal is done once the store is dropped: a line that did not
@@ -220,7 +220,7 @@ fn vipune_outcomes_are_named_and_never_read_as_no_hits() {
     assert_eq!(m.remove("alice", "acme", "aaaaaaaa2"), Ok(()));
     assert!(!m.search_words("alice", "console", 10).unwrap().is_empty());
 
-    let m = VipuneMemory::new(Arc::clone(&s), garbles);
+    let m = VipuneMemory::new(Arc::clone(&s), garbles, obeya::scrubbed);
     assert_eq!(m.add("alice", &line), Ok(()));
     assert_eq!(m.search_meaning("alice", "slow", 10), Err(Fail::Unreadable));
 }
