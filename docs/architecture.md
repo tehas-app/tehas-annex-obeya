@@ -381,7 +381,7 @@ move, the frozen list, is written out under "Contract" below.
 | The memory store: the FTS5 index; vipune's command line and environment | vipune | `src/memory.rs` | the index is created in `store.rs` and its rows removed twice: `SqliteStore`'s `Store::remove_chat` and `clear` (`store.rs`), then `Memory::remove` and `clear`; the program name is chosen at `src/main.rs:272` | `store-sql` | O7 |
 | The host bridge: `GET /bridge/<f>.json`, the fragment's fields, the note sentences | industry's workshop | `src/bridge.rs` (fields), `src/web.rs:613,715-746` (route, key) | the note sentences written once since O6.3, in `decide::state::Wait::text` (`src/decide/state.rs:312-313`), at the fork again at `src/decide.rs:715-716`; `rfc3339` lives in bridge.rs and is used by debug.rs and fixture.rs | `bridge-fragment` | O6 |
 | The page API's routes, and what its statuses mean | Obeya's pages | `src/web/api.rs:75-381`; on the page, since O8.3, `assets/obeya-routes.js` (the client, `PATH` for the feeds and the stream, an ask for each route), the statuses read in `MEANS` and `meaning` in `assets/obeya-answers.js`; `assets/test/routes.test.mjs` holds the asks equal to the router both ways (`GET /api/me` the one exception) | none since O8.5b: every caller asks by name (the controller and the lazy parts since O8.4, the chat's presses since O8.5a, the board's, the commands' and the account's since O8.5b), `P.call` and `P.api` are gone, and the client is private to obeya-routes.js; no raw status compares outside the data and routes modules (the live stream's end reads the why the data module gives); the kit's I/O only in the data and routes modules | `page-api-routes`, `page-statuses`, `page-requests` | none |
-| The page's addresses `/f/<f>/`, `/c/<cid>`, `/t/<n>` | Obeya's pages | `src/web.rs:593-612`; on the page `assets/obeya-route.js` since O8.10: `baseOf` the `/f/<f>` base, `chatAt` a chat's or a ticket's own address under it, and the routes after it | `/f/{f}/` also at `src/main.rs:367`, `src/bridge.rs:111`; in JS none since O8.10. At the fork 4: obeya-markdown.js 2, obeya-log.model.js 1, and obeya-page.js 1, which built the `/f/` base | `page-addresses` | done on the page (O8.10) |
+| The page's addresses `/f/<f>/`, `/c/<cid>`, `/t/<n>` | Obeya's pages | `src/web.rs:593-611`; on the page `assets/obeya-route.js` since O8.10: `baseOf` the `/f/<f>` base, `chatAt` a chat's or a ticket's own address under it, and the routes after it | `/f/{f}/` also at `src/main.rs:367`, `src/bridge.rs:111`; in JS none since O8.10. At the fork 4: obeya-markdown.js 2, obeya-log.model.js 1, and obeya-page.js 1, which built the `/f/` base | `page-addresses` | done on the page (O8.10) |
 | The live stream `/api/f/<f>/live`, server-sent events since O8.8 (named by kind, the data the same JSON with `kind`, D29), its event kinds | Obeya's pages | `src/live.rs` on the server since O8.7: `News`, one variant a kind, written kind first with today's bytes (a test pins each), `News::name`, and `News::frame`, the event as the stream writes it; on the page `assets/obeya-events.js` (`LIVE`) since O8.6, today's words keyed by `News`'s variants; proposed for O8: `LIVE` held equal to `News::name` by a test, on the kit's names (tehas#2878) | at the fork 24 writes: web/api.rs 10 (one a search hit of the same form), web/chat.rs 8, web.rs 6; since O8.7 none outside live.rs, and the check counts 2, the search hit and `src/fixture.rs`'s ticket state, each a kind of the same form; read by kind in `assets/obeya-page.js` 7 and `obeya-page.state.js` 5 (O8.1), through `LIVE` since O8.6, which the check counts 0; `refill` had no reader and is not sent since O8.7 (D27) | `live-event-kinds`, `live-kinds-pages` | O8 (O8.6 to O8.9) |
 | The shell's `data-obeya-*` attributes | Obeya's pages | `src/assets.rs:101`, `assets/obeya.html`; on the page `shell(d)` in `assets/obeya-routes.js` since O8.12, read once for each document, which the routes' paths, obeya-page.js and, through `use(d, css)`, obeya-kit.js's stylesheet links read | `FALLBACK_SHELL` (`src/assets.rs:90-106`); at the fork the factory read twice (`obeya-routes.js`, `at`, and `obeya-page.js:45`) and the CSS map parsed in obeya-kit.js; on the page none since O8.12 | `pages-json-parse` (the CSS map) | O8; done on the page (O8.12) |
 | The kit (`vendor/tehas` at tehas's `refactor/coding-standard-v2` 3722c46b, unsigned; `host/fun/kit`, linked as `assets/kit`) | tehas | `vendor/tehas/MANIFEST`, written by `scripts/tehas.py` | its file list again in `build.rs:264-275`, `src/assets.rs:295-305`, `scripts/tehas.py:60-67` | none | O8 (the kit of tehas-factory) |
@@ -393,7 +393,7 @@ move, the frozen list, is written out under "Contract" below.
 
 | Piece | Owner, or proposed owner | Known elsewhere | Check | Step |
 | --- | --- | --- | --- | --- |
-| A chat line's data (choices, press, pressed, edit, status, queued, shaped, internal, failed, adds) | the store, as one `Line` type: `Line.data: LineData` since O3 (`src/store.rs:390`), at the fork `Value` | at the fork `data["..."]`: turn.rs 15, web/chat.rs 11, web/api.rs 6, store.rs 4, debug.rs 4, tools.rs 2, decide.rs 1, web.rs 1; choice items built at turn.rs:54,517,537,548 and web/chat.rs:29 at the fork, at turn.rs:611 now; JS models and renders | none | O3 |
+| A chat line's data (choices, press, pressed, edit, status, queued, shaped, internal, failed, adds) | the store, as one `Line` type: `Line.data: LineData` since O3 (`src/store.rs:390`), at the fork `Value` | at the fork `data["..."]`: turn.rs 15, web/chat.rs 11, web/api.rs 6, store.rs 4, debug.rs 4, tools.rs 2, decide.rs 1, web.rs 1; choice items built at turn.rs:54,517,537,548 and web/chat.rs:29 at the fork; now by `store::Choice::new` (`src/store.rs:607`), called at turn.rs:81,591,614,618 and web/chat.rs:63; JS models and renders | none | O3 |
 | A chat's kind words (wizard, ticket, epic) | the store (`Chat.kind: String`); on the page `assets/obeya-text.js` since O8.11: `isWizard`, `isEpic` and `aboutTicket`, which `chatKind`, `chatTitle` and `chatState` read too | At the fork, Rust 18: compared web/chat.rs 5, web/api.rs 5, turn.rs 3, tools.rs 2; written web/api.rs 2 (`web/api.rs:612,672`), tools.rs 1 (`tools.rs:241`). JS 36 in 11 modules: obeya-chat.model.js 11, obeya-side.model.js 5, obeya-chat.render.js 4, obeya-page.js 4, obeya-acts.render.js 3, obeya-composer.model.js 3, obeya-ticket.model.js 2, one each in obeya-account.model.js, obeya-log.model.js, obeya-mega.model.js, obeya-ticket.render.js. In JS none since O8.11 | `chat-kinds`, `chat-kinds-pages` | O3; done on the page (O8.11) |
 | A line's speaker words (person, helper, note, status; any other kept as `Speaker::Other`, D31) | the store | compared at web/chat.rs 3, tools.rs 2, decide.rs 1, web.rs 1; mapped to roles at debug.rs:50-54, turn.rs:268-292, web/api.rs:1205,1491 | none | O3 |
 | The draft card, and its `joined` rule | the store (`Chat.draft: Option<Value>`) | `joined` at `store.rs:801-805` and `decide/filing.rs:69-71` | none | O3 |
@@ -426,7 +426,7 @@ move, the frozen list, is written out under "Contract" below.
 | Sessions (`src/session.rs:43`) | `start`, `get`, `alive`, `end`, standing | in memory | not needed | yes | none | none |
 | The clock (`App.clock`, `src/web.rs:117,494`) and randomness (`src/lib.rs:104-124`) | `now()`; `random`, `random_id` | `SystemTime`; ring | the clock is set in tests; randomness is not | yes | none | O3 (the clock's bypasses) |
 | The config (`config::load`, `src/config.rs:85,195`) | `load`, `problems` | serde from the file | industry's sample `config.json` | yes | none | none |
-| Secrets (`src/lib.rs:141-160`, `src/main.rs:179-192`) | `group_secret`, the environment | `std::fs`, `std::env` | tests write files with modes | yes | none | O7 |
+| Secrets (`src/lib.rs:142-160`, `src/main.rs:179-192`) | `group_secret`, the environment | `std::fs`, `std::env` | tests write files with modes | yes | none | O7 |
 | The host bridge out (`bridge::fragment`, `src/bridge.rs:88`) | `fragment`, `notes_fresh`, `note_of` | `src/web.rs:715-746` | pure; `fragment.json` sample | yes | none: returns `bridge::Fragment`, written by Serialize in the sample's order and checked byte for byte against `fragment.json` | done (O6.11) |
 | The fixture's control (`World`, `src/fixture.rs:1503`, via `App::fixture()`) | `reset`, `set_state`, `choice_time`, and more | called from web.rs, web/api.rs, web/chat.rs:1212, main.rs | it is the fake | no; the shell depends on it (R7, R8) | `World::filed() -> Vec<Value>` | O2, O7 |
 | The page files (`src/assets.rs`) | `find`, `href`, `shell`, `live` | `build.rs`; the filesystem in live mode | none | yes | none | none |
@@ -840,10 +840,11 @@ either, so the fork's `decide.rs` counts there.
 the adapter as well as the port. A fork value is the fork's code read
 by today's patterns and allowed lists, so it moves when a check
 changes. Measured with f50718b's checks, this table had
-`prompt-sentences` 13, `pages-untyped` 228 and `state-words` 43; O6.9
-moved `prompt-sentences`' allowed owner to `decide/skills.rs`, O8.13f
-widened `pages-untyped`'s pattern, and O6.14a added the kind `phase` to
-`state-words`. The Tip and Max columns are the branch at 532f53f1. Every check in
+`prompt-sentences` 13 and `pages-untyped` 228, and with O6.2's
+(8b5cae2), which added it, `state-words` 43; O6.9 moved
+`prompt-sentences`' allowed owner to `decide/skills.rs`, O8.13f widened
+`pages-untyped`'s pattern, and O6.14a added the kind `phase` to
+`state-words` and took the fixture off its allowed list. The Tip and Max columns are the branch at 532f53f1. Every check in
 `architecture.toml` has a row. The final review compares each count
 with this.
 
@@ -1024,7 +1025,8 @@ allowed file is missing: `industry-routes` 10, `industry-calls` 33,
 
 No check's count at the tip, and no max, is above its fork value
 (measured at 532f53f1). O6.2 added `decide-root` at 175 and
-`state-words` at 45, above their fork values of 163 and 43, since the
+`state-words` at 45, above their fork values of 163 and 43 (by O6.2's
+checks; 54 by today's), since the
 work between the fork and O6 added the items and lines before the
 checks existed (the Idea stage, D22, the answer press, D26, the unknown
 states, D28, the phase names, D32, and O4.8). O6.3 took them to 156 and
