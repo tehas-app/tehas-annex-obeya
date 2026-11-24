@@ -1,10 +1,140 @@
 use std::os::unix::fs::PermissionsExt as _;
+use std::time::{Duration, Instant};
 
 use obeya::store::{
-    self, Action, Chat, Choices, Draft, Line, LineData, Queued, Rest, Speaker, Stale, Stores,
+    self, Action, Chat, Choices, Draft, Line, LineData, PERSON_VERSION, Person, Queued, Rest,
+    SHARED_VERSION, Speaker, Stale, StoreFail, Stores,
 };
 
 use crate::common::TestDir;
+
+// The adapter's contract test is the one place a test reads or writes the
+// stores' files as SQL. It opens them beside the store's own connection;
+// other tests ask for a failure play or an old file by name below.
+
+/// A person's file, opened beside the store's own connection.
+fn raw(p: &Person) -> rusqlite::Connection {
+    let c = rusqlite::Connection::open(p.root().with_extension("db")).unwrap();
+    c.busy_timeout(Duration::from_secs(5)).unwrap();
+    c
+}
+
+/// The shared file under `root`, opened beside the store's own connection.
+fn raw_shared(root: &std::path::Path) -> rusqlite::Connection {
+    let c = rusqlite::Connection::open(root.join("obeya.db")).unwrap();
+    c.busy_timeout(Duration::from_secs(5)).unwrap();
+    c
+}
+
+/// SQL on a person's file, for the contract tests below.
+trait Raw {
+    fn with<T>(
+        &self,
+        f: impl FnOnce(&mut rusqlite::Connection) -> rusqlite::Result<T>,
+    ) -> rusqlite::Result<T>;
+}
+
+impl Raw for Person {
+    fn with<T>(
+        &self,
+        f: impl FnOnce(&mut rusqlite::Connection) -> rusqlite::Result<T>,
+    ) -> rusqlite::Result<T> {
+        f(&mut raw(self))
+    }
+}
+
+/// A failure play: lines whose text is `boom` cannot be kept in `login`'s
+/// file.
+pub(crate) fn break_lines(stores: &Stores, login: &str) {
+    raw(&stores.person(login).unwrap())
+        .execute_batch(
+            "CREATE TRIGGER boom BEFORE INSERT ON lines WHEN NEW.text = 'boom'
+             BEGIN SELECT RAISE(ABORT, 'boom'); END;",
+        )
+        .unwrap();
+}
+
+/// A failure play: `login`'s file takes everything but a use.
+pub(crate) fn refuse_uses(stores: &Stores, login: &str) {
+    raw(&stores.person(login).unwrap())
+        .execute_batch(
+            "CREATE TRIGGER uses_full BEFORE INSERT ON uses BEGIN SELECT RAISE(FAIL, 'full'); END;",
+        )
+        .unwrap();
+}
+
+/// A line kept by a later Obeya: a kind and fields this one does not know.
+pub(crate) fn later_line(stores: &Stores, login: &str, cid: &str, data: &str) {
+    raw(&stores.person(login).unwrap())
+        .execute(
+            "INSERT INTO lines (cid, seq, at, who, text, data) VALUES (?1, 1, 5, 'card', 'Two builds this week.', ?2)",
+            [cid, data],
+        )
+        .unwrap();
+}
+
+/// `n` chats of six lines each in `login`'s file, each line in the memory
+/// index too, written in one go.
+pub(crate) fn many_chats(stores: &Stores, login: &str, n: i64) {
+    let mut db = raw(&stores.person(login).unwrap());
+    let tx = db.transaction().unwrap();
+    for i in 0..n {
+        let cid = format!("c{i:08}");
+        tx.execute(
+            "INSERT INTO chats (cid, factory, helper, title, kind, at) VALUES (?1, 'acme', 'Puolukka', ?2, 'wizard', ?3)",
+            rusqlite::params![cid, format!("Chat {i} about the footer"), i],
+        )
+        .unwrap();
+        for seq in 1..=6_i64 {
+            let (who, text) = if seq % 2 == 1 {
+                (
+                    "person",
+                    format!(
+                        "How do the rate limits work for release {i}, and the footer on phones? Item {seq}."
+                    ),
+                )
+            } else {
+                (
+                    "helper",
+                    format!(
+                        "The limits count messages per person; ticket {} waits for a plan. Step {seq}.",
+                        400 + i % 60
+                    ),
+                )
+            };
+            tx.execute(
+                "INSERT INTO lines (cid, seq, at, who, text) VALUES (?1, ?2, ?3, ?4, ?5)",
+                rusqlite::params![cid, seq, i, who, text],
+            )
+            .unwrap();
+            tx.execute(
+                "INSERT INTO memory (text, factory, cid, seq, at, who) VALUES (?1, 'acme', ?2, ?3, ?4, ?5)",
+                rusqlite::params![text, cid, seq, i, who],
+            )
+            .unwrap();
+        }
+    }
+    tx.commit().unwrap();
+}
+
+/// A failure play: the shared file's commands cannot be read.
+pub(crate) fn break_shared_commands(root: &std::path::Path) {
+    raw_shared(root)
+        .execute_batch("DROP TABLE commands;")
+        .unwrap();
+}
+
+/// The chat alice's shared command `check` was made in, as the shared file
+/// keeps it.
+pub(crate) fn shared_cid(root: &std::path::Path) -> Option<String> {
+    raw_shared(root)
+        .query_row(
+            "SELECT cid FROM commands WHERE by = 'alice' AND name = 'check'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap()
+}
 
 fn chat(cid: &str, factory: &str) -> Chat {
     Chat {
@@ -54,14 +184,7 @@ fn files_are_the_owners_alone() {
         0o600
     );
     let p = s.person("alice").unwrap();
-    let on: i64 = p
-        .with(|db| db.query_row("PRAGMA secure_delete", [], |r| r.get(0)))
-        .unwrap();
-    assert_eq!(on, 1);
-    let fk: i64 = p
-        .with(|db| db.query_row("PRAGMA foreign_keys", [], |r| r.get(0)))
-        .unwrap();
-    assert_eq!(fk, 1);
+    assert_eq!(p.safeguards().unwrap(), (true, true));
 }
 
 #[test]
@@ -133,7 +256,7 @@ fn removing_a_chat_takes_everything_of_it() {
         .with(|db| db.query_row("SELECT COUNT(*) FROM memory", [], |r| r.get(0)))
         .unwrap();
     assert_eq!(left, 0);
-    assert!(s.watchers("acme", 431).is_empty());
+    assert!(s.watchers("acme", 431).unwrap().is_empty());
     assert!(p.files("k7m2q9x4a", &["f1".to_owned()]).unwrap().is_empty());
 }
 
@@ -469,5 +592,203 @@ fn a_chat_of_an_unknown_kind_does_not_read_and_a_line_of_one_does() {
     assert_eq!(
         back.as_deref(),
         Some(r#"{"queued":"waiting","blocks":[{"type":"table"}]}"#)
+    );
+}
+
+// ----------------------------------------------------- the schema's steps
+
+fn user_version(path: &std::path::Path) -> i64 {
+    rusqlite::Connection::open(path)
+        .unwrap()
+        .query_row("PRAGMA user_version", [], |r| r.get(0))
+        .unwrap()
+}
+
+fn person_file(root: &std::path::Path, login: &str) -> std::path::PathBuf {
+    root.join("people")
+        .join(format!("{}.db", obeya::store::key_of(login)))
+}
+
+#[test]
+fn a_new_store_is_at_this_obeyas_schema() {
+    let dir = TestDir::new();
+    let s = Stores::open(dir.path()).unwrap();
+    s.person("alice").unwrap();
+    drop(s);
+    assert_eq!(user_version(&dir.path().join("obeya.db")), SHARED_VERSION);
+    assert_eq!(
+        user_version(&person_file(dir.path(), "alice")),
+        PERSON_VERSION
+    );
+}
+
+#[test]
+fn an_older_store_moves_forward_on_start() {
+    let dir = TestDir::new();
+    std::fs::create_dir_all(dir.path().join("people")).unwrap();
+    // A person's file as it was before the version was kept: version 0,
+    // and no `kept` column.
+    let path = person_file(dir.path(), "alice");
+    let old = rusqlite::Connection::open(&path).unwrap();
+    old.execute_batch(
+        "CREATE TABLE chats (cid TEXT PRIMARY KEY, factory TEXT NOT NULL, helper TEXT NOT NULL,
+           title TEXT, kind TEXT NOT NULL, ticket INTEGER, draft TEXT, filed INTEGER, pinned_at INTEGER,
+           unread TEXT, waiting INTEGER NOT NULL DEFAULT 0, at INTEGER NOT NULL, version INTEGER NOT NULL DEFAULT 1);
+         INSERT INTO chats (cid, factory, helper, kind, at) VALUES ('k7m2q9x4a', 'acme', 'Puolukka', 'wizard', 5);",
+    )
+    .unwrap();
+    drop(old);
+    let s = Stores::open(dir.path()).unwrap();
+    // Moved forward on start, before anyone asked for the person.
+    assert_eq!(user_version(&path), PERSON_VERSION);
+    let p = s.person("alice").unwrap();
+    let c = p.chat("acme", "k7m2q9x4a").unwrap().unwrap();
+    assert!(!c.kept);
+    p.set_kept("k7m2q9x4a", true).unwrap();
+}
+
+#[test]
+fn a_failed_migration_leaves_the_file_as_it_was() {
+    let dir = TestDir::new();
+    std::fs::create_dir_all(dir.path().join("people")).unwrap();
+    let path = person_file(dir.path(), "alice");
+    let old = rusqlite::Connection::open(&path).unwrap();
+    // A table where the schema wants an index of the same name: the step
+    // fails part way.
+    old.execute_batch("CREATE TABLE uses_at (x INTEGER);")
+        .unwrap();
+    drop(old);
+    let e = Stores::open(dir.path()).err().unwrap();
+    assert!(!e.newer);
+    let db = rusqlite::Connection::open(&path).unwrap();
+    let tables: i64 = db
+        .query_row(
+            "SELECT COUNT(*) FROM sqlite_master WHERE name IN ('chats', 'lines', 'memory')",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(tables, 0, "nothing of the step stays");
+    assert_eq!(user_version(&path), 0);
+}
+
+#[test]
+fn a_store_a_newer_obeya_wrote_is_refused() {
+    for which in ["shared", "person"] {
+        let dir = TestDir::new();
+        let s = Stores::open(dir.path()).unwrap();
+        s.person("alice").unwrap();
+        drop(s);
+        let path = if which == "shared" {
+            dir.path().join("obeya.db")
+        } else {
+            person_file(dir.path(), "alice")
+        };
+        rusqlite::Connection::open(&path)
+            .unwrap()
+            .pragma_update(None, "user_version", 99)
+            .unwrap();
+        let e = Stores::open(dir.path()).err().unwrap();
+        assert!(e.newer, "{which}: {e}");
+        assert!(e.why.contains("newer"), "{e}");
+        assert!(!e.why.contains("alice"), "no login in the message: {e}");
+        // Left as it was.
+        assert_eq!(user_version(&path), 99);
+    }
+}
+
+#[test]
+fn a_store_a_newer_obeya_wrote_stops_the_program_with_78() {
+    let dir = TestDir::new();
+    let state = dir.path().join("state");
+    drop(Stores::open(&state).unwrap());
+    rusqlite::Connection::open(state.join("obeya.db"))
+        .unwrap()
+        .pragma_update(None, "user_version", 99)
+        .unwrap();
+    let mut child = std::process::Command::new(env!("CARGO_BIN_EXE_tehas-obeya"))
+        .args([
+            "serve",
+            "--fixture",
+            "--state",
+            state.to_str().unwrap(),
+            "--listen",
+            "127.0.0.1:0",
+        ])
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let started = Instant::now();
+    let status = loop {
+        if let Some(s) = child.try_wait().unwrap() {
+            break s;
+        }
+        if started.elapsed() > Duration::from_secs(20) {
+            let _ = child.kill();
+            panic!("it served a store a newer Obeya wrote");
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    assert_eq!(status.code(), Some(78));
+    let mut err = String::new();
+    std::io::Read::read_to_string(&mut child.stderr.take().unwrap(), &mut err).unwrap();
+    assert!(err.contains("newer"), "{err}");
+}
+
+#[test]
+fn a_shared_store_an_older_obeya_wrote_keeps_no_chat_once_opened() {
+    let dir = TestDir::new();
+    let s = Stores::open(dir.path()).unwrap();
+    s.share_command("acme", "check", "alice", Some("Check what merged."), 1)
+        .unwrap();
+    drop(s);
+    // As an Obeya before 0.6.4 left it: the chat the command was made in
+    // kept beside it.
+    raw_shared(dir.path())
+        .execute("UPDATE commands SET cid = 'j1i2j3123'", [])
+        .unwrap();
+    let s = Stores::open(dir.path()).unwrap();
+    let cid: Option<String> = raw_shared(dir.path())
+        .query_row("SELECT cid FROM commands", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(cid, None);
+    let shared = s.shared_commands("acme").unwrap();
+    assert_eq!(shared.len(), 1);
+    assert_eq!(shared[0].by.as_deref(), Some("alice"));
+}
+
+// ------------------------------------------------- reads that fail say so
+
+/// A shared read whose table cannot be read is Unreadable, never empty.
+#[test]
+fn a_shared_read_that_fails_is_unreadable_not_empty() {
+    let dir = TestDir::new();
+    let s = Stores::open(dir.path()).unwrap();
+    s.person("alice").unwrap();
+    s.watch("alice", "acme", 431, "k7m2q9x4a").unwrap();
+    s.share_command("acme", "check", "alice", Some("Check what merged."), 1)
+        .unwrap();
+    raw_shared(dir.path())
+        .execute_batch("DROP TABLE watch; DROP TABLE commands; DROP TABLE people;")
+        .unwrap();
+    assert_eq!(s.watchers("acme", 431), Err(StoreFail::Unreadable));
+    assert_eq!(s.shared_commands("acme"), Err(StoreFail::Unreadable));
+}
+
+/// A file another writer holds past the busy wait is Busy, and a damaged
+/// one is Corrupt: each read names which.
+#[test]
+fn a_busy_or_damaged_file_is_named() {
+    use rusqlite::ffi::{self, Error};
+    let of = |code| StoreFail::of(&rusqlite::Error::SqliteFailure(Error::new(code), None));
+    assert_eq!(of(ffi::SQLITE_BUSY), StoreFail::Busy);
+    assert_eq!(of(ffi::SQLITE_LOCKED), StoreFail::Busy);
+    assert_eq!(of(ffi::SQLITE_CORRUPT), StoreFail::Corrupt);
+    assert_eq!(of(ffi::SQLITE_NOTADB), StoreFail::Corrupt);
+    assert_eq!(of(ffi::SQLITE_ERROR), StoreFail::Unreadable);
+    assert_eq!(
+        StoreFail::of(&rusqlite::Error::QueryReturnedNoRows),
+        StoreFail::Unreadable
     );
 }

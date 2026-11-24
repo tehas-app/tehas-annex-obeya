@@ -88,7 +88,7 @@ fn failed_data() -> LineData {
 pub fn recover(stores: &crate::store::Stores, now: i64) -> Result<usize, String> {
     let data = failed_data();
     let mut n = 0;
-    for (_, login) in stores.people() {
+    for (_, login) in stores.people()? {
         n += stores
             .person(&login)?
             .cut_turns(now, (Speaker::Helper, FAILED, &data))?
