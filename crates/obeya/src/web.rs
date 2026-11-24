@@ -112,6 +112,9 @@ pub struct App {
     upstreams: Mutex<HashSet<(String, String)>>,
     tasks: Arc<AtomicUsize>,
     key: Option<Secret>,
+    /// The header industry's calls to the bridge carry the key in. Without
+    /// it the bridge admits no one.
+    bridge_header: Option<&'static str>,
     fixture: Option<Arc<fixture::World>>,
     /// How long a canned helper takes, in the fixture.
     delay: Duration,
@@ -448,7 +451,7 @@ impl App {
             stores,
             sessions,
             hub: Hub::default(),
-            clock: Box::new(crate::now_ms),
+            clock: Box::new(crate::clock::now_ms),
             tickets: Mutex::new(HashMap::new()),
             pending: Mutex::new(HashMap::new()),
             turn_locks: Mutex::new(HashMap::new()),
@@ -458,6 +461,7 @@ impl App {
             upstreams: Mutex::new(HashSet::new()),
             tasks: Arc::new(AtomicUsize::new(0)),
             key,
+            bridge_header: None,
             fixture: None,
             delay: Duration::ZERO,
         }
@@ -466,6 +470,13 @@ impl App {
     /// The same with another clock, in milliseconds. For tests.
     pub fn with_clock(mut self, f: impl Fn() -> i64 + Send + Sync + 'static) -> App {
         self.clock = Box::new(f);
+        self
+    }
+
+    /// The header the bridge reads the key from, named by the composer so
+    /// the program does not know industry's wire.
+    pub fn with_bridge_header(mut self, name: &'static str) -> App {
+        self.bridge_header = Some(name);
         self
     }
 
@@ -702,8 +713,9 @@ impl App {
         let Some(factory) = file.strip_suffix(".json") else {
             return not_found();
         };
-        let given = headers
-            .get(crate::industry::http::KEY_HEADER)
+        let given = self
+            .bridge_header
+            .and_then(|name| headers.get(name))
             .map(HeaderValue::as_bytes)
             .unwrap_or_default();
         let admitted = match &self.key {

@@ -15,7 +15,7 @@ use obeya::store::{SqliteStore, Store};
 use obeya::web::App;
 use serde_json::{Value, json};
 
-use crate::common::{TestDir, site};
+use crate::common::{NOW, TestDir, site};
 
 struct Fx {
     app: Arc<App>,
@@ -30,8 +30,14 @@ impl Fx {
 
     /// The fixture world with `industry` in place of its own.
     fn with(industry: Arc<dyn Industry>, world: Arc<Sample>) -> Fx {
+        Fx::at(industry, world, obeya::clock::now_ms)
+    }
+
+    /// As `with`, with App and its seed on `clock`.
+    fn at(industry: Arc<dyn Industry>, world: Arc<Sample>, clock: fn() -> i64) -> Fx {
         let dir = TestDir::new();
-        let stores: Arc<dyn Store> = Arc::new(SqliteStore::open(dir.path()).unwrap());
+        let stores: Arc<dyn Store> =
+            Arc::new(SqliteStore::open(dir.path(), obeya::clock::now_ms).unwrap());
         let mut s = site();
         s.factories = [(fixture::FACTORY.to_owned(), Factory { dashboard: None })]
             .into_iter()
@@ -45,6 +51,7 @@ impl Fx {
                 stores,
                 None,
             )
+            .with_clock(clock)
             .with_fixture(world, Duration::from_millis(10)),
         );
         fixture::seed(&app, false).unwrap();
@@ -585,10 +592,20 @@ async fn the_sample_chats_keep_the_prototypes_ids_and_lines() {
 async fn reset_forgets_the_message_limit() {
     let fx = Fx::new();
     let p = fx.app.stores.person(fixture::LOGIN).unwrap();
-    p.used("message", 30, obeya::now_ms()).unwrap();
+    p.used("message", 30, obeya::clock::now_ms()).unwrap();
     assert_eq!(p.uses_since("message", 0), Ok(30));
     fx.call(Method::POST, "/fixture/reset", None).await;
     assert_eq!(p.uses_since("message", 0), Ok(0));
+}
+
+#[tokio::test]
+async fn the_world_and_the_seed_take_the_clock_they_are_handed() {
+    let world = Arc::new(Sample::new().with_clock(|| NOW));
+    let fx = Fx::at(Arc::new(FixtureIndustry(Arc::clone(&world))), world, || NOW);
+    let (_, v) = fx.call(Method::GET, &format!("{F}/t/435/view"), None).await;
+    // Industry's logbook opens the issue 40 hours before the world's now.
+    assert_eq!(v["logbook"][0]["kind"], "opened");
+    assert_eq!(v["logbook"][0]["at"], NOW / 1000 - 40 * 3600);
 }
 
 #[tokio::test]

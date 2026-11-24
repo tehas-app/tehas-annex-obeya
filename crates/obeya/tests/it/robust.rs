@@ -69,7 +69,7 @@ async fn lines(w: &World, c: &str, cid: &str) -> Vec<Value> {
 #[test]
 fn a_turns_lines_and_draft_are_kept_all_or_none() {
     let dir = TestDir::new();
-    let s = SqliteStore::open(dir.path()).unwrap();
+    let s = SqliteStore::open(dir.path(), obeya::clock::now_ms).unwrap();
     let p = s.person("alice").unwrap();
     p.add_chat(&chat("k7m2q9x4a")).unwrap();
     p.append(
@@ -193,7 +193,7 @@ async fn a_turn_in_flight_is_marked_failed_on_start() {
     assert_eq!(p.turns_under_way().unwrap(), vec![cid.clone()]);
 
     // Obeya restarts while the turn waits: the same files, opened again.
-    let again = SqliteStore::open(&w.dir.path().join("state")).unwrap();
+    let again = SqliteStore::open(&w.dir.path().join("state"), obeya::clock::now_ms).unwrap();
     assert_eq!(obeya::turn::recover(&again, NOW + 5).unwrap(), 1);
     let p2 = again.person("alice").unwrap();
     assert!(p2.turns_under_way().unwrap().is_empty());

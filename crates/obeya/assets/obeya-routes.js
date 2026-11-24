@@ -3,7 +3,7 @@
 // name and branches on the answer's why, which MEANS in obeya-answers.js
 // reads from the status; no caller reads the status itself.
 import { press } from "./kit/press.js";
-import { meaning, why } from "./obeya-answers.js";
+import { answered, meaning, signedOut, why } from "./obeya-answers.js";
 import { DOWN } from "./obeya-text.js";
 
 /** @typedef {import("./obeya-answers.js").Why} Why */
@@ -61,7 +61,7 @@ async function call(method, path, body) {
     const err = /** @type {{ status?: unknown, data?: unknown }} */ (e);
     a = typeof err.status === "number" ? { status: err.status, body: err.data && typeof err.data === "object" ? err.data : {} } : { status: 0, body: { error: DOWN } };
   }
-  if (a.status === 401) signIn();
+  if (signedOut(a.status)) signIn();
   return a;
 }
 
@@ -72,7 +72,7 @@ async function call(method, path, body) {
  */
 async function go(name, method, path, body) {
   const { status, body: b } = await call(method, path, body);
-  return status >= 200 && status < 300 ? { ok: true, body: b } : { ok: false, why: meaning(name, status), said: why(b), body: b };
+  return answered(status) ? { ok: true, body: b } : { ok: false, why: meaning(name, status), said: why(b), body: b };
 }
 
 /** @param {string} cid @param {string} rest */

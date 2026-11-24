@@ -22,8 +22,7 @@ export const noReleases = (body) => (/** @type {Body} */ (body)?.planned === fal
 
 /**
  * Every status from 400 to 599, each read by `fn` from the body: what does
- * not answer 2xx is shown in place, as the page did before the feeds, never
- * thrown into an island. A 401 asks for a sign-in all the same (the feed's meta).
+ * not answer 2xx is shown in place, never thrown into an island. A 401 asks for a sign-in all the same (the feed's meta).
  * @param {(body: unknown) => unknown} fn
  */
 const failing = (fn) => Object.fromEntries(Array.from({ length: 200 }, (_, i) => [400 + i, fn]));
@@ -42,7 +41,7 @@ export const VIEW = failing(unreadable);
  * `tickets` null while none were read, `readable` false when the factory
  * cannot be read now, the releases with the sentence for when they are
  * not there, and `noReleases`, industry's sentence when the factory plans
- * none: an empty plan, not a factory that cannot be read.
+ * none.
  * @param {TicketsFed | null | undefined} tickets @param {ReleasesFed | null | undefined} releases
  */
 export function factory(tickets, releases) {
@@ -70,7 +69,6 @@ export const viewOf = (v, n) => (v && !v.down ? { view: { ...v, issue: v.issue |
  * What a status means for each ask of the page API (obeya-routes.js), past
  * the rule for all: 2xx is an answer, 401 a sign-in, any other 4xx refused,
  * a request that could not be made (status 0) unanswered, the rest down.
- * Each row is what the callers tell apart today.
  * @type {Record<string, Record<number, Why>>}
  */
 export const MEANS = {
@@ -82,8 +80,15 @@ export const MEANS = {
   search: {}, anchors: {}, toured: {}, addCommand: {}, shareCommand: {}, removeCommand: {},
 };
 
+/** @param {number} status */
+export const answered = (status) => status >= 200 && status < 300;
+/** @param {number} [status] */
+export const signedOut = (status) => status === 401;
+/** @param {number} status */
+export const refused = (status) => status >= 400 && status < 500;
+
 /**
  * The why of a status that is not 2xx, for the ask `name`.
  * @param {string} name @param {number} status @returns {Why}
  */
-export const meaning = (name, status) => (status === 401 ? "sign-in" : status === 0 ? "unanswered" : (MEANS[name] || {})[status] || (status >= 400 && status < 500 ? "refused" : "down"));
+export const meaning = (name, status) => (signedOut(status) ? "sign-in" : status === 0 ? "unanswered" : (MEANS[name] || {})[status] || (refused(status) ? "refused" : "down"));

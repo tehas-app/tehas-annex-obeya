@@ -714,7 +714,7 @@ async fn propose_press(ctx: &Ctx<'_>, left: &mut Left, args: &Args) -> Value {
     let mut action = Act::of(kind);
     if kind == "hold" {
         let reason = args.text("reason").unwrap_or("").trim();
-        if reason.is_empty() || reason.chars().count() > 300 {
+        if reason.is_empty() || reason.chars().count() > decide::limits::HOLD_REASON_CHARS {
             return refused("a hold needs a reason of one line");
         }
         action.reason = Some(reason.to_owned());

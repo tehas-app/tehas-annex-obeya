@@ -40,7 +40,7 @@ test "$(grep -c '"enum": \["idea", "queue", "plan", "build", "review", "stop", "
     { echo "the stage filter is not the one change" >&2; exit 1; }
 
 it="$out/obeya/crates/obeya/tests/it"
-sed -e 's/use obeya::store::{ChatKind, SqliteStore};/use obeya::store::Stores;/' -e 's/SqliteStore::open/Stores::open/' \
+sed -e 's/use obeya::store::{ChatKind, SqliteStore};/use obeya::store::Stores;/' -e 's/SqliteStore::open(\(.*\), obeya::clock::now_ms)/Stores::open(\1)/' -e 's/SqliteStore::open/Stores::open/' \
     -e 's/\[ChatKind::Wizard, ChatKind::Ticket, ChatKind::Epic\]/["wizard", "ticket", "epic"]/' \
     "$repo/crates/obeya/tests/it/gateway_samples.rs" >"$it/gateway_samples.rs"
 ! grep -n 'ChatKind' "$it/gateway_samples.rs" || { echo "ChatKind is still named" >&2; exit 1; }
