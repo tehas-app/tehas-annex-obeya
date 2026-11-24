@@ -66,7 +66,9 @@ pub fn tickets_from(read: &Tickets, places: &Places) -> (Vec<Ticket>, Option<Str
             epic: r.epic.map(|p| p.epic),
             is_epic: r.is_epic,
             parts: r.parts,
-            release: places.of(r.issue, r.release.as_deref()),
+            release: places
+                .of(r.issue, r.release.as_deref())
+                .map(|s| s.word().to_owned()),
             hold: r.hold.map(|h| Hold { reason: h.reason }),
             asked: r.asked,
             try_it: try_it(r.preview.as_ref()),

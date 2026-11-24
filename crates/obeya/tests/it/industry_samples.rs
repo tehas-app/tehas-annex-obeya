@@ -23,9 +23,10 @@ use hyper_util::rt::TokioIo;
 use obeya::answers::{self, Access, Board, Comment, Console, Hint, ReleasesAnswer};
 use obeya::asks::{
     AnswerAsk, ApplyAsk, AsCame, ChangeAsk, Choice, Close, CloseReason, CommentAsk, FileAsk,
-    MoveAsk, Place, Press, PressKind, ReleaseKind, ReportAsk, Slot, SubAsk,
+    MoveAsk, Place, Press, PressKind, ReleaseKind, ReportAsk, SubAsk,
 };
 use obeya::decide::closing::{self, Field};
+use obeya::decide::releases::Slot;
 use obeya::decide::{self, releases::Places, state::Stage};
 use obeya::fixture::{FixtureIndustry, World as FixtureWorld};
 use obeya::industry::{self, Down, Fail, HttpIndustry, Industry, On, Refusal, Why, read};
@@ -128,9 +129,9 @@ fn every_answer_reads_as_its_type() {
         board
             .slots
             .iter()
-            .map(|s| s.slot.as_str())
+            .map(|s| s.slot.plan())
             .collect::<Vec<_>>(),
-        ["current", "next", "backlog"]
+        Slot::ALL.map(Some)
     );
     let stages: BTreeSet<&str> = board
         .slots
@@ -259,14 +260,14 @@ fn every_answer_reads_as_its_type() {
     let f: answers::Filed = answers::read(&body("file.json")).unwrap();
     assert_eq!(f.subs.len(), 2);
     assert_eq!(f.epic, Some(f.number));
-    assert_eq!(f.release.slot.as_deref(), Some("next"));
+    assert_eq!(f.release.slot, Some(answers::SlotWord::Plan(Slot::Next)));
     let f: answers::Filed = answers::read(&body("file.problem.json")).unwrap();
     assert!(f.subs.is_empty());
     assert_eq!(f.epic, None);
     let mut no_epic = body("file.problem.json");
     no_epic.as_object_mut().unwrap().remove("epic");
     assert!(answers::read::<answers::Filed>(&no_epic).is_none());
-    assert_eq!(f.release.slot.as_deref(), Some("backlog"));
+    assert_eq!(f.release.slot, Some(answers::SlotWord::Plan(Slot::Backlog)));
     assert!(body("queue.json")["order"].is_object());
 }
 

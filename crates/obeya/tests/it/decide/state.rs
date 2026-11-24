@@ -154,3 +154,40 @@ fn a_ticket_waits_on_an_answer_a_person_or_a_go_ahead() {
     assert_eq!(Wait::Person.text(), "Stopped, waiting for a person");
     assert_eq!(Wait::GoAhead.text(), "Ready for your go-ahead");
 }
+
+#[test]
+fn a_state_kind_keeps_its_word() {
+    use decide::state::Kind;
+    for word in [
+        "queued",
+        "waits",
+        "blocked",
+        "held",
+        "not_ready",
+        "in_review",
+        "planning",
+        "running",
+        "refreshing",
+        "needs_person",
+        "question",
+        "done",
+        "phase",
+    ] {
+        let k = Kind::of(word);
+        assert!(!matches!(k, Kind::Other(_) | Kind::Plugin(_)), "{word}");
+        assert_eq!(k.word(), word);
+    }
+    // A plugin's phase and an unknown word are kept as they came (D28, D32).
+    assert_eq!(
+        Kind::of("tehas:p-audit-review"),
+        Kind::Plugin("tehas:p-audit-review".to_owned())
+    );
+    assert_eq!(
+        Kind::of("tehas:p-audit-review").word(),
+        "tehas:p-audit-review"
+    );
+    for word in ["triage", "", "HELD", "tehas:p-"] {
+        assert_eq!(Kind::of(word), Kind::Other(word.to_owned()), "{word}");
+        assert_eq!(Kind::of(word).word(), word);
+    }
+}

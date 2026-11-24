@@ -24,6 +24,8 @@ use crate::asks::{
     ReleaseKind, ReportAsk,
 };
 use crate::decide;
+use crate::decide::releases::Slot;
+use crate::decide::state::Kind;
 use crate::industry::read::{self, NO_RELEASES};
 use crate::industry::{Down, Fail, Industry, On};
 use crate::model::{Answer, Args, Failure, Message, Model, ToolCall, ToolSpec};
@@ -139,10 +141,10 @@ const EPICS: [(usize, u64, &str, &[u64]); 9] = [
 
 /// The prototype's releases: current, the latest release, which takes
 /// patches; next, the minor the factory works toward; and the backlog.
-const RELEASES: [(&str, &str, &str, u64); 3] = [
-    ("current", "0.8 Hiljainen Hirvi", "0.8", 4),
-    ("next", "0.9 Ripeä Ilves", "0.9", 5),
-    ("backlog", "0.10 Kirkas Kettu", "0.10", 7),
+const RELEASES: [(Slot, &str, &str, u64); 3] = [
+    (Slot::Current, "0.8 Hiljainen Hirvi", "0.8", 4),
+    (Slot::Next, "0.9 Ripeä Ilves", "0.9", 5),
+    (Slot::Backlog, "0.10 Kirkas Kettu", "0.10", 7),
 ];
 
 /// The patches in the current release: the prototype's `PATCHES`, a bug and
@@ -192,7 +194,7 @@ pub fn urgent(kind: &str, labels: &[String]) -> bool {
     let problem = labels
         .iter()
         .any(|l| l.eq_ignore_ascii_case("bug") || l.eq_ignore_ascii_case("urgent"));
-    problem || matches!(kind, "needs_person" | "question")
+    problem || matches!(Kind::of(kind), Kind::NeedsPerson | Kind::Question)
 }
 
 /// A ticket's title from what a person said.
@@ -278,15 +280,15 @@ pub fn asks(text: &str) -> bool {
 }
 
 fn says(kind: &str) -> &'static str {
-    match kind {
-        "planning" => "Drawing the blueprint",
-        "running" => "Being worked on",
-        "in_review" => "Waiting for a merge",
-        "needs_person" => "Stopped, needs a person",
-        "question" => "Waiting on an answer",
-        "not_ready" => "Not assigned",
-        "done" => "Done",
-        "phase" => "In tehas:p-audit-review",
+    match Kind::of(kind) {
+        Kind::Planning => "Drawing the blueprint",
+        Kind::Running => "Being worked on",
+        Kind::InReview => "Waiting for a merge",
+        Kind::NeedsPerson => "Stopped, needs a person",
+        Kind::Question => "Waiting on an answer",
+        Kind::NotReady => "Not assigned",
+        Kind::Done => "Done",
+        Kind::Phase => "In tehas:p-audit-review",
         _ => "Waiting its turn",
     }
 }
@@ -303,7 +305,7 @@ struct StateOf {
 
 /// Industry's `state` for `kind`.
 fn state_of(kind: &'static str) -> StateOf {
-    let phase = (kind == "phase").then_some(PHASE_LABEL);
+    let phase = (Kind::of(kind) == Kind::Phase).then_some(PHASE_LABEL);
     StateOf {
         kind,
         says: says(kind),
@@ -322,15 +324,15 @@ fn busy(state: &str) -> bool {
 /// Obeya's kind for a prototype state, as it reads industry's.
 fn obeya_kind(state: &str) -> String {
     let kind = kind_of(state);
-    decide::state::kind_of(kind, (kind == "phase").then_some(PHASE_LABEL))
+    decide::state::kind_of(kind, (Kind::of(kind) == Kind::Phase).then_some(PHASE_LABEL))
 }
 
 fn tone(kind: &str) -> &'static str {
-    match kind {
-        "planning" | "running" | "refreshing" | "phase" => "run",
-        "question" | "needs_person" => "ask",
-        "held" | "waits" | "blocked" | "in_review" => "wait",
-        "queued" => "go",
+    match Kind::of(kind) {
+        Kind::Planning | Kind::Running | Kind::Refreshing | Kind::Phase => "run",
+        Kind::Question | Kind::NeedsPerson => "ask",
+        Kind::Held | Kind::Waits | Kind::Blocked | Kind::InReview => "wait",
+        Kind::Queued => "go",
         _ => "idle",
     }
 }
@@ -1015,7 +1017,7 @@ impl State {
             .enumerate()
             .map(|(k, (slot, title, version, number))| {
                 let open = self.order[k].iter().filter(|n| self.stage_of(**n) != "finished").count();
-                json!({"slot": slot, "number": number, "title": title, "version": version, "open": open,
+                json!({"slot": slot.word(), "number": number, "title": title, "version": version, "open": open,
                        "cap": if k == NEXT { json!(CAP) } else { Value::Null }, "units": units[k]})
             })
             .collect();
@@ -1260,7 +1262,7 @@ impl State {
                     } else {
                         json!({"epic": g})
                     };
-                    moves.push(json!({"pin": pin, "from": RELEASES[from].0, "to": RELEASES[k].0,
+                    moves.push(json!({"pin": pin, "from": RELEASES[from].0.word(), "to": RELEASES[k].0.word(),
                                       "tickets": count, "urgent": list.iter().any(|m| self.group(*m) == g && self.urgent(*m))}));
                 }
             }
@@ -2176,11 +2178,11 @@ impl World {
                 .as_u64()
                 .or_else(|| body["pin"]["epic"].as_u64())
                 .unwrap_or(0);
-            let to = match body["to"].as_str() {
-                Some("current") => 0,
-                Some("next") => 1,
-                Some("backlog") => 2,
-                _ => {
+            let to = match body["to"].as_str().and_then(Slot::of) {
+                Some(Slot::Current) => 0,
+                Some(Slot::Next) => 1,
+                Some(Slot::Backlog) => 2,
+                None => {
                     return reply(
                         400,
                         json!({"error": "a release is current, next or backlog"}),
@@ -2578,7 +2580,7 @@ impl World {
         reply(
             200,
             json!({"number": n, "url": format!("https://example.com/acme/acme-web/issues/{n}"),
-                          "subs": subs_json, "epic": epic, "release": {"slot": RELEASES[slot].0, "title": title}}),
+                          "subs": subs_json, "epic": epic, "release": {"slot": RELEASES[slot].0.word(), "title": title}}),
         )
     }
 }
@@ -3160,14 +3162,14 @@ impl FixtureModel {
         let ticket_chat = !wizard && !system.contains(&format!("{}epic #", turn::ABOUT));
         if ticket_chat && let Some(n) = about {
             // Its own work: being built, or its blueprint drawn; not its epic's.
-            let frozen_while = |kind| {
+            let frozen_while = |kind: Kind| {
                 system.contains(&format!(
                     "{}{}",
                     turn::FROZEN_WHILE,
-                    decide::state::frozen_while(kind)
+                    decide::state::frozen_while(kind.word())
                 ))
             };
-            if frozen_while("running") || frozen_while("planning") {
+            if frozen_while(Kind::Running) || frozen_while(Kind::Planning) {
                 if asks(u) {
                     return done(
                         String::new(),

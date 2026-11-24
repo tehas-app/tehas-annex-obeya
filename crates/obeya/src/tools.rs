@@ -13,6 +13,7 @@ use serde_json::{Value, json};
 
 use crate::asks::PressKind;
 use crate::decide::blueprint::Pressed;
+use crate::decide::releases::Slot;
 use crate::decide::state::Stage;
 use crate::decide::{self, tickets::Ticket};
 use crate::industry::{Fail, On};
@@ -165,7 +166,7 @@ fn spec(tool: Tool) -> ToolSpec {
                 (
                     "release",
                     Param::Text {
-                        one_of: Some(&["current", "next", "backlog"]),
+                        one_of: Some(&Slot::WORDS),
                         about: Some(
                             "current: the latest release, which takes patches. next: the release the factory works toward. backlog: the rest.",
                         ),
@@ -214,7 +215,7 @@ fn spec(tool: Tool) -> ToolSpec {
             "Offer the person a button that moves a ticket, with its whole epic, to another release: current, the latest release, for a patch; next, the release the factory works toward; or the backlog.",
             vec![
                 ("number", Param::Number),
-                ("to", Param::one_of(&["current", "next", "backlog"])),
+                ("to", Param::one_of(&Slot::WORDS)),
             ],
             &["number", "to"],
         ),
@@ -816,10 +817,9 @@ fn propose_move(ctx: &Ctx<'_>, left: &mut Left, args: &Args) -> Value {
     let Some(n) = number(args) else {
         return refused("give a ticket number");
     };
-    let to = args.text("to").unwrap_or("");
-    if !matches!(to, "current" | "next" | "backlog") {
+    let Some(to) = args.text("to").and_then(Slot::of) else {
         return refused("a release is current, next or backlog");
-    }
+    };
     let Some(t) = ctx.app.ticket(ctx.factory, n) else {
         return refused("that ticket is not one of the factory's open tickets");
     };
@@ -835,19 +835,21 @@ fn propose_move(ctx: &Ctx<'_>, left: &mut Left, args: &Args) -> Value {
         Pin::Epic(e) => Some(e),
         Pin::Issue(_) => None,
     };
-    if let Some(why) = decide::releases::epic_refused(epic, t.release.as_deref(), to) {
+    if let Some(why) =
+        decide::releases::epic_refused(epic, t.release.as_deref().and_then(Slot::of), to)
+    {
         return refused(&why);
     }
     let label = match to {
-        "current" => "Move it to the current release, as a patch",
-        "next" => "Move it to the next release",
-        _ => "Move it to the backlog",
+        Slot::Current => "Move it to the current release, as a patch",
+        Slot::Next => "Move it to the next release",
+        Slot::Backlog => "Move it to the backlog",
     };
     left.offers.push(Offer {
         label: label.to_owned(),
         action: Action::Move {
             pin,
-            to: to.to_owned(),
+            to: to.word().to_owned(),
             n,
         },
         enabled: true,
