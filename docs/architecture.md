@@ -784,17 +784,28 @@ store's own business (O3), not part of the schema frozen here.
 
 Each check's count at the fork, a38547a3 (v0.6.3, where the v2 branch
 left main), measured with the branch tip's `scripts/architecture.py`
-and `architecture.toml` (f50718b, #137). A file allowed today that came
+and `architecture.toml` (532f53f1, #174). A file allowed today that came
 later is read at its fork-era path, so each check counts the same code:
 `src/industry/http.rs` (O4.9) and `src/industry/read.rs` (O4.1) are
 `src/industry.rs`, and `assets/obeya-routes.js` (O8.3) is
-`assets/obeya-data.render.js`. `assets/obeya-events.js` (O8.6) and the
-contract tests `tests/it/gateway_port.rs` (O5.2) and
-`tests/it/gateway_samples.rs` (O5.1) are new code with no fork-era file,
-and the core's directories (`decide/`, `plain/`, `bridge/`, `related/`)
-did not exist, so those entries match nothing at the fork.
+`assets/obeya-data.render.js`. `assets/obeya-events.js` (O8.6),
+`assets/obeya-types.d.ts` (O8.13a) and the contract tests
+`tests/it/gateway_port.rs` (O5.2) and `tests/it/gateway_samples.rs`
+(O5.1) are new code with no fork-era file, and the core's directories
+(`decide/`, `plain/`, `bridge/`, `related/`) did not exist, so those
+entries match nothing at the fork. An owner allowed in `decide/`
+(`decide/state.rs` for `state-words`, `decide/releases.rs` for
+`slot-words`, `decide/skills.rs` for `prompt-sentences`) did not exist
+either, so the fork's `decide.rs` counts there.
 `industry-port-untyped` reads `src/industry.rs`, which at the fork held
-the adapter as well as the port. The final review compares each count
+the adapter as well as the port. A fork value is the fork's code read
+by today's patterns and allowed lists, so it moves when a check
+changes. Measured with f50718b's checks, this table had
+`prompt-sentences` 13, `pages-untyped` 228 and `state-words` 43; O6.9
+moved `prompt-sentences`' allowed owner to `decide/skills.rs`, O8.13f
+widened `pages-untyped`'s pattern, and O6.14a added the kind `phase` to
+`state-words`. The Tip and Max columns are the branch at 532f53f1. Every check in
+`architecture.toml` has a row. The final review compares each count
 with this.
 
 | Check | Rule | Fork | Tip | Max |
@@ -813,21 +824,26 @@ with this.
 | `gateway-route` | R1 | 0 | 0 | 0 |
 | `gateway-imports` | R2 | 5 | 0 | 0 |
 | `tests-gateway-wire` | R7 | 14 | 0 | 0 |
-| `prompt-sentences` | R1 | 13 | 0 | 0 |
+| `prompt-sentences` | R1 | 14 | 0 | 0 |
 | `tool-names` | R1 | 20 | 0 | 0 |
-| `untyped-signatures` | R4 | 151 | 89 | 89 |
+| `untyped-signatures` | R4 | 151 | 84 | 84 |
 | `untyped-fields` | R4 | 12 | 2 | 2 |
 | `industry-port-untyped` | R4 | 5 | 0 | 0 |
-| `pages-untyped` | R4 | 228 | 224 | 224 |
-| `pages-json-parse` | R4 | 2 | 2 | 2 |
+| `pages-untyped` | R4 | 236 | 0 | 0 |
+| `pages-json-parse` | R4 | 2 | 0 | 0 |
 | `core-effects` | R3 | 0 | 0 | 0 |
-| `core-inward` | R8 | 9 | 5 | 5 |
+| `core-inward` | R8 | 9 | 4 | 4 |
+| `core-untyped` | R4 | 49 | 0 | 0 |
+| `decide-root` | R5 | 163 | 0 | 0 |
+| `state-words` | R1 | 54 | 0 | 0 |
+| `slot-words` | R1 | 22 | 0 | 0 |
 | `page-api-routes` | R1 | 30 | 0 | 0 |
 | `page-addresses` | R1 | 4 | 0 | 0 |
 | `chat-kinds` | R1 | 18 | 0 | 0 |
 | `chat-kinds-pages` | R1 | 36 | 0 | 0 |
 | `live-event-kinds` | R1 | 25 | 2 | 2 |
 | `store-sql` | R1 | 7 | 0 | 0 |
+| `tests-store-sql` | R7 | 15 | 0 | 0 |
 | `shell-clock` | R3 | 12 | 12 | 12 |
 | `page-statuses` | R4 | 35 | 0 | 0 |
 | `page-requests` | R2 | 0 | 0 | 0 |
@@ -838,14 +854,12 @@ with this.
 | `cli-flags` | R1 | 0 | 0 | 0 |
 | `exit-codes` | R1 | 0 | 0 | 0 |
 | `bridge-fragment` | R1 | 0 | 0 | 0 |
-| `core-untyped` | R4 | 49 | 16 | 16 |
-| `decide-root` | R5 | 163 | 54 | 54 |
-| `state-words` | R1 | 43 | 0 | 0 |
 
 Every check is at or below its fork value, and so is every max. The
 three reports are not checks and have no max, but grew: `public-items`
-580 at the fork, 679 at the tip; `page-exports` 200 at the fork, 215 at
-the tip; `core-surface` 172 at the fork, 186 at the tip (O6.3: the six
+580 at the fork, 687 at the tip; `page-exports` 200 at the fork, 216 at
+the tip; `core-surface` 172 at the fork, 195 at the tip, all measured at
+532f53f1 (O6.3: the six
 new items of `decide::state` and its module line, less `urgent`, which
 went to the fixture; O6.4: the module lines of `decide::tickets` and
 `decide::releases` and `releases::where_said`, less `mark_frozen` and
@@ -866,7 +880,12 @@ and stay public there, and `AGREED`, which went there and is now
 private, so `public-items` rose by 5 and `core-surface` by 2; O6.10: `blueprint::Pressed`, less `took`, `progress_facts` and `Progress::json`, which went into `answers.rs` as `Verbatim::finished`, `progress` and `presses`, with `answers::Finished`, so `core-surface` fell by 2 and `public-items` rose by 2; VIS2:
 `state::OTHER_MAX`, `tickets::Hold`, `bridge::NOTES_MAX`,
 `bridge::NOTE_CHARS` and `bridge::note_of`, now private, so both fell
-by 5).
+by 5; O8.14: one page export, so `page-exports` rose 215 to 216;
+O6.14a: `decide::state::Kind` with its `of`, `word` and `stage`, 23 to
+27, and `decide::releases::Slot` with its `ALL`, `WORDS`, `word` and
+`of`, 5 to 10, so `core-surface` rose by 9, `asks.rs` 36 to 33 and
+`answers.rs` 99 to 101 (`SlotWord` and its `plan`; its `Slot` is now
+`BoardSlot`), so `public-items` rose by 8).
 
 The visibility pass, part 1 (VIS1), took `public-items` from 762 to
 674. In every module but `decide.rs`, `decide/`, `plain.rs` and
