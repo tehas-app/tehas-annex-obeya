@@ -430,6 +430,16 @@ pub(crate) async fn run(
                 failed = Some((BUSY, true));
                 break;
             }
+            Err(Failure::Unreadable { tokens }) => {
+                // An answer that cannot be read was still a call: it is
+                // counted, so the day's limit never fails open. The turn
+                // fails whether or not the count is kept.
+                if p.used("tokens", tokens, app.now()).is_err() {
+                    eprintln!("tehas-obeya: an unreadable answer could not be counted");
+                }
+                failed = Some((FAILED, true));
+                break;
+            }
             Err(Failure::Other) => {
                 failed = Some((FAILED, true));
                 break;
