@@ -14,18 +14,48 @@ use std::process::Stdio;
 use std::sync::Arc;
 use std::time::Duration;
 
-use rusqlite::params;
 use serde_json::Value;
 
 use crate::related;
-use crate::store::Stores;
+use crate::store::{Remembered, Stores};
 
 pub trait Memory: Send + Sync {
-    fn add(&self, login: &str, doc: &Doc) -> Result<(), String>;
-    fn search_words(&self, login: &str, words: &str, limit: usize) -> Result<Vec<Hit>, String>;
-    fn search_meaning(&self, login: &str, words: &str, limit: usize) -> Result<Vec<Hit>, String>;
-    fn remove(&self, login: &str, factory: &str, cid: &str) -> Result<(), String>;
-    fn clear(&self, login: &str) -> Result<(), String>;
+    fn add(&self, login: &str, doc: &Doc) -> Result<(), Fail>;
+    fn search_words(&self, login: &str, words: &str, limit: usize) -> Result<Vec<Hit>, Fail>;
+    fn search_meaning(&self, login: &str, words: &str, limit: usize) -> Result<Vec<Hit>, Fail>;
+    fn remove(&self, login: &str, factory: &str, cid: &str) -> Result<(), Fail>;
+    fn clear(&self, login: &str) -> Result<(), Fail>;
+}
+
+/// Why a call to memory came to nothing, as on the industry port.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Fail {
+    /// The index or `vipune` could not be reached, or did not answer in
+    /// time.
+    Down,
+    /// `vipune` answered, and said no: it ended without success.
+    Refused,
+    /// `vipune` answered in a shape memory cannot read: never read as no
+    /// hits.
+    Unreadable,
+}
+
+impl std::fmt::Display for Fail {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Fail::Down => "down",
+            Fail::Refused => "refused",
+            Fail::Unreadable => "unreadable",
+        })
+    }
+}
+
+impl std::error::Error for Fail {}
+
+/// The store's own failures are memory's index out of reach. The store
+/// names its outcomes in O6.13.
+fn down(_: String) -> Fail {
+    Fail::Down
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -36,6 +66,34 @@ pub struct Doc {
     pub at: i64,
     pub who: String,
     pub text: String,
+}
+
+/// The store's row as memory's own, and back: the store names nothing of
+/// memory's.
+impl From<Remembered> for Doc {
+    fn from(r: Remembered) -> Doc {
+        Doc {
+            factory: r.factory,
+            cid: r.cid,
+            seq: r.seq,
+            at: r.at,
+            who: r.who,
+            text: r.text,
+        }
+    }
+}
+
+impl From<&Doc> for Remembered {
+    fn from(d: &Doc) -> Remembered {
+        Remembered {
+            factory: d.factory.clone(),
+            cid: d.cid.clone(),
+            seq: d.seq,
+            at: d.at,
+            who: d.who.clone(),
+            text: d.text.clone(),
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -94,38 +152,24 @@ impl LocalMemory {
         limit: usize,
         word: &str,
         related: bool,
-    ) -> Result<Vec<Hit>, String> {
+    ) -> Result<Vec<Hit>, Fail> {
         if expr.is_empty() {
             return Ok(Vec::new());
         }
-        let p = self.stores.person(login)?;
-        let limit = i64::try_from(limit).unwrap_or(50);
-        let rows: Vec<(String, String, i64, i64, String, String)> = p.with(|db| {
-            let mut s = db.prepare(
-                "SELECT factory, cid, seq, at, who, text FROM memory WHERE memory MATCH ?1
-                 ORDER BY rank LIMIT ?2",
-            )?;
-            let rows = s.query_map(params![expr, limit], |r| {
-                Ok((
-                    r.get(0)?,
-                    r.get(1)?,
-                    r.get(2)?,
-                    r.get(3)?,
-                    r.get(4)?,
-                    r.get(5)?,
-                ))
-            })?;
-            rows.collect()
-        })?;
-        Ok(rows
+        let docs = self
+            .stores
+            .person(login)
+            .and_then(|p| p.recall(expr, limit))
+            .map_err(down)?;
+        Ok(docs
             .into_iter()
-            .map(|(factory, cid, seq, at, who, text)| Hit {
-                factory,
-                cid,
-                seq: u64::try_from(seq).unwrap_or(0),
-                at,
-                who,
-                snippet: crate::decide::search::snippet(&text, word),
+            .map(|d| Hit {
+                snippet: crate::decide::search::snippet(&d.text, word),
+                factory: d.factory,
+                cid: d.cid,
+                seq: d.seq,
+                at: d.at,
+                who: d.who,
                 related,
             })
             .collect())
@@ -148,38 +192,23 @@ impl LocalMemory {
 }
 
 impl Memory for LocalMemory {
-    fn add(&self, login: &str, doc: &Doc) -> Result<(), String> {
+    fn add(&self, login: &str, doc: &Doc) -> Result<(), Fail> {
         if doc.text.trim().is_empty() {
             return Ok(());
         }
-        let p = self.stores.person(login)?;
-        // Only while the chat is there: a line kept just before its chat
-        // was removed is not remembered after the removal (AGENTS rule 3).
-        p.with(|db| {
-            db.execute(
-                "INSERT INTO memory (text, factory, cid, seq, at, who)
-                 SELECT ?1, ?2, ?3, ?4, ?5, ?6
-                 WHERE EXISTS (SELECT 1 FROM chats WHERE factory = ?2 AND cid = ?3)",
-                params![
-                    doc.text,
-                    doc.factory,
-                    doc.cid,
-                    i64::try_from(doc.seq).unwrap_or(0),
-                    doc.at,
-                    doc.who
-                ],
-            )
-            .map(drop)
-        })
+        self.stores
+            .person(login)
+            .and_then(|p| p.remember(&Remembered::from(doc)))
+            .map_err(down)
     }
 
-    fn search_words(&self, login: &str, words: &str, limit: usize) -> Result<Vec<Hit>, String> {
+    fn search_words(&self, login: &str, words: &str, limit: usize) -> Result<Vec<Hit>, Fail> {
         let t = terms(words);
         let first = t.first().cloned().unwrap_or_default();
         self.query(login, &all_prefixes(&t), limit, &first, false)
     }
 
-    fn search_meaning(&self, login: &str, words: &str, limit: usize) -> Result<Vec<Hit>, String> {
+    fn search_meaning(&self, login: &str, words: &str, limit: usize) -> Result<Vec<Hit>, Fail> {
         let near = Self::related_words(words);
         let exact: Vec<(String, u64)> = self
             .search_words(login, words, limit * 4)?
@@ -200,20 +229,18 @@ impl Memory for LocalMemory {
         Ok(out)
     }
 
-    fn remove(&self, login: &str, factory: &str, cid: &str) -> Result<(), String> {
-        let p = self.stores.person(login)?;
-        p.with(|db| {
-            db.execute(
-                "DELETE FROM memory WHERE factory = ?1 AND cid = ?2",
-                params![factory, cid],
-            )
-            .map(drop)
-        })
+    fn remove(&self, login: &str, factory: &str, cid: &str) -> Result<(), Fail> {
+        self.stores
+            .person(login)
+            .and_then(|p| p.forget(factory, cid))
+            .map_err(down)
     }
 
-    fn clear(&self, login: &str) -> Result<(), String> {
-        let p = self.stores.person(login)?;
-        p.with(|db| db.execute("DELETE FROM memory", []).map(drop))
+    fn clear(&self, login: &str) -> Result<(), Fail> {
+        self.stores
+            .person(login)
+            .and_then(|p| p.forget_all())
+            .map_err(down)
     }
 }
 
@@ -244,16 +271,23 @@ impl VipuneMemory {
         }
     }
 
-    fn root(&self, login: &str) -> Result<PathBuf, String> {
-        Ok(self.stores.person(login)?.root().join("vipune"))
+    fn root(&self, login: &str) -> Result<PathBuf, Fail> {
+        Ok(self
+            .stores
+            .person(login)
+            .map_err(down)?
+            .root()
+            .join("vipune"))
     }
 
     /// Runs `vipune` with `args`, which name no words of the person's, and
     /// gives it `input` on standard input. What it printed, if it ended well
-    /// in time.
-    fn run(&self, login: &str, args: &[&str], input: &str) -> Option<Vec<u8>> {
-        let root = self.root(login).ok()?;
-        std::fs::create_dir_all(&root).ok()?;
+    /// in time: `Down` when it did not start or answer in time, `Refused`
+    /// when it ended without success, `Unreadable` when it printed more
+    /// than memory reads.
+    fn run(&self, login: &str, args: &[&str], input: &str) -> Result<Vec<u8>, Fail> {
+        let root = self.root(login)?;
+        std::fs::create_dir_all(&root).map_err(|_| Fail::Down)?;
         let mut cmd = std::process::Command::new(&self.bin);
         crate::scrubbed(&mut cmd)
             .env("HOME", &root)
@@ -264,13 +298,13 @@ impl VipuneMemory {
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null());
-        let mut child = cmd.spawn().ok()?;
+        let mut child = cmd.spawn().map_err(|_| Fail::Down)?;
         // Written and read beside the wait, so neither pipe fills and holds
         // the child; dropping the input closes it, which ends what it reads.
-        let mut stdin = child.stdin.take()?;
+        let mut stdin = child.stdin.take().ok_or(Fail::Down)?;
         let input = input.as_bytes().to_vec();
         std::thread::spawn(move || std::io::Write::write_all(&mut stdin, &input));
-        let pipe = child.stdout.take()?;
+        let pipe = child.stdout.take().ok_or(Fail::Down)?;
         let reader = std::thread::spawn(move || {
             let mut out = Vec::new();
             std::io::Read::read_to_end(
@@ -286,8 +320,17 @@ impl VipuneMemory {
         loop {
             match child.try_wait() {
                 Ok(Some(status)) => {
-                    let out = reader.join().ok()?.ok()?;
-                    return (status.success() && out.len() <= VIPUNE_OUT_MAX).then_some(out);
+                    let out = reader
+                        .join()
+                        .map_err(|_| Fail::Down)?
+                        .map_err(|_| Fail::Down)?;
+                    return if !status.success() {
+                        Err(Fail::Refused)
+                    } else if out.len() > VIPUNE_OUT_MAX {
+                        Err(Fail::Unreadable)
+                    } else {
+                        Ok(out)
+                    };
                 }
                 Ok(None) if started.elapsed() < VIPUNE_TIMEOUT => {
                     std::thread::sleep(Duration::from_millis(10));
@@ -295,7 +338,7 @@ impl VipuneMemory {
                 _ => {
                     let _ = child.kill();
                     let _ = child.wait();
-                    return None;
+                    return Err(Fail::Down);
                 }
             }
         }
@@ -328,49 +371,49 @@ impl VipuneMemory {
     }
 
     /// The person's vipune store dropped and made again from the local
-    /// index, which no longer holds what was removed.
-    fn refill(&self, login: &str) -> Result<(), String> {
+    /// index, which no longer holds what was removed. The outcome is the
+    /// removal's: once the store is dropped, nothing removed is left in
+    /// it (AGENTS rule 3). A line that did not go back in misses only
+    /// meaning, as a missed add does, and is logged, not made the
+    /// removal's failure.
+    fn refill(&self, login: &str) -> Result<(), Fail> {
         let root = self.root(login)?;
         if root.exists() {
-            std::fs::remove_dir_all(&root).map_err(|e| format!("vipune store: {:?}", e.kind()))?;
+            std::fs::remove_dir_all(&root).map_err(|_| Fail::Down)?;
         }
-        let p = self.stores.person(login)?;
-        let docs: Vec<Doc> = p.with(|db| {
-            let mut s = db.prepare("SELECT factory, cid, seq, at, who, text FROM memory")?;
-            let rows = s.query_map([], |r| {
-                Ok(Doc {
-                    factory: r.get(0)?,
-                    cid: r.get(1)?,
-                    seq: u64::try_from(r.get::<_, i64>(2)?).unwrap_or(0),
-                    at: r.get(3)?,
-                    who: r.get(4)?,
-                    text: r.get(5)?,
-                })
-            })?;
-            rows.collect()
-        })?;
-        for d in docs {
-            let text = Self::tagged(&d);
-            self.run(login, ADD, &text);
+        let rows = self
+            .stores
+            .person(login)
+            .and_then(|p| p.remembered())
+            .map_err(down)?;
+        let mut missed = None;
+        for r in rows {
+            let text = Self::tagged(&Doc::from(r));
+            if let Err(e) = self.run(login, ADD, &text) {
+                missed.get_or_insert(e);
+            }
+        }
+        if let Some(e) = missed {
+            eprintln!("tehas-obeya: memory: refilling meaning: {e}");
         }
         Ok(())
     }
 }
 
 impl Memory for VipuneMemory {
-    fn add(&self, login: &str, doc: &Doc) -> Result<(), String> {
+    fn add(&self, login: &str, doc: &Doc) -> Result<(), Fail> {
         self.local.add(login, doc)?;
         let text = Self::tagged(doc);
-        // Without vipune the words are still found; meaning is then empty.
-        self.run(login, ADD, &text);
-        Ok(())
+        // Without vipune the words are still found, as they went into the
+        // local index first; the outcome says meaning missed the line.
+        self.run(login, ADD, &text).map(drop)
     }
 
-    fn search_words(&self, login: &str, words: &str, limit: usize) -> Result<Vec<Hit>, String> {
+    fn search_words(&self, login: &str, words: &str, limit: usize) -> Result<Vec<Hit>, Fail> {
         self.local.search_words(login, words, limit)
     }
 
-    fn search_meaning(&self, login: &str, words: &str, limit: usize) -> Result<Vec<Hit>, String> {
+    fn search_meaning(&self, login: &str, words: &str, limit: usize) -> Result<Vec<Hit>, Fail> {
         if crate::decide::refs::exact_only(words) || words.trim().is_empty() {
             return Ok(Vec::new());
         }
@@ -381,7 +424,7 @@ impl Memory for VipuneMemory {
             .map(|h| (h.cid, h.seq))
             .collect();
         let n = limit.to_string();
-        let Some(out) = self.run(
+        let out = self.run(
             login,
             &[
                 "search",
@@ -395,13 +438,12 @@ impl Memory for VipuneMemory {
                 "-",
             ],
             words,
-        ) else {
-            return Ok(Vec::new());
-        };
-        let v: Value = serde_json::from_slice(&out).unwrap_or(Value::Null);
+        )?;
+        let v: Value = serde_json::from_slice(&out).map_err(|_| Fail::Unreadable)?;
+        let results = v["results"].as_array().ok_or(Fail::Unreadable)?;
         let first = terms(words).first().cloned().unwrap_or_default();
         let mut hits = Vec::new();
-        for r in v["results"].as_array().into_iter().flatten() {
+        for r in results {
             let Some((factory, cid, seq, at, who, text)) =
                 r["content"].as_str().and_then(Self::untag)
             else {
@@ -424,12 +466,12 @@ impl Memory for VipuneMemory {
         Ok(hits)
     }
 
-    fn remove(&self, login: &str, factory: &str, cid: &str) -> Result<(), String> {
+    fn remove(&self, login: &str, factory: &str, cid: &str) -> Result<(), Fail> {
         self.local.remove(login, factory, cid)?;
         self.refill(login)
     }
 
-    fn clear(&self, login: &str) -> Result<(), String> {
+    fn clear(&self, login: &str) -> Result<(), Fail> {
         self.local.clear(login)?;
         self.refill(login)
     }

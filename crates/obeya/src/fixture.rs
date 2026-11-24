@@ -3416,7 +3416,7 @@ pub fn seed(app: &Arc<App>, first: bool) -> Result<(), String> {
         app.stores.share_command(FACTORY, &c.name, LOGIN, None, 0)?;
     }
     app.stores.clear(LOGIN)?;
-    app.memory.clear(LOGIN)?;
+    app.memory.clear(LOGIN).map_err(|e| e.to_string())?;
     p.forget_uses()?;
     p.set_anchors(FACTORY, false, false)?;
     let now = crate::now_ms();
@@ -3429,17 +3429,19 @@ pub fn seed(app: &Arc<App>, first: bool) -> Result<(), String> {
         |cid: &str, at: i64, who: Speaker, text: &str, data: LineData| -> Result<(), String> {
             let (l, _) = p.append(cid, at, who.clone(), text, data)?;
             if who != Speaker::Status {
-                app.memory.add(
-                    LOGIN,
-                    &crate::memory::Doc {
-                        factory: FACTORY.to_owned(),
-                        cid: cid.to_owned(),
-                        seq: l.seq,
-                        at,
-                        who: who.as_str().to_owned(),
-                        text: text.to_owned(),
-                    },
-                )?;
+                app.memory
+                    .add(
+                        LOGIN,
+                        &crate::memory::Doc {
+                            factory: FACTORY.to_owned(),
+                            cid: cid.to_owned(),
+                            seq: l.seq,
+                            at,
+                            who: who.as_str().to_owned(),
+                            text: text.to_owned(),
+                        },
+                    )
+                    .map_err(|e| e.to_string())?;
             }
             Ok(())
         };
