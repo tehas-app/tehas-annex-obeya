@@ -391,7 +391,7 @@ fn ticket_json(t: &Ticket) -> Value {
 pub(crate) async fn run(ctx: &Ctx<'_>, left: &mut Left, name: &Name, args: &Args) -> Value {
     let kind = match this_chat(ctx) {
         Ok(c) => c.map_or(ChatKind::Wizard, |c| c.kind),
-        Err(unread) => return unread,
+        Err(Unread) => return refused(CHATS_UNREAD),
     };
     let tool = match *name {
         Name::Tool(t) if !fits(kind, t) => return refused("that tool is not for this chat"),
@@ -441,7 +441,7 @@ pub(crate) async fn run(ctx: &Ctx<'_>, left: &mut Left, name: &Name, args: &Args
         Tool::PointToChat => {
             let cid = args.text("cid").unwrap_or("");
             match own_chat(ctx, cid) {
-                Err(unread) => unread,
+                Err(Unread) => refused(CHATS_UNREAD),
                 Ok(Some(title)) if cid != ctx.cid => {
                     left.offers.push(Offer {
                         label: "Continue there".to_owned(),
@@ -466,42 +466,39 @@ pub(crate) async fn run(ctx: &Ctx<'_>, left: &mut Left, name: &Name, args: &Args
     }
 }
 
-/// The person's own store, or the answer that it cannot be read.
-fn person(ctx: &Ctx<'_>) -> Result<std::sync::Arc<crate::store::Person>, Value> {
-    ctx.app
-        .stores
-        .person(ctx.login)
-        .map_err(|_| refused(CHATS_UNREAD))
+/// The person's own store or one of its reads failed: the tool says the
+/// chats cannot be read, never that they are empty.
+struct Unread;
+
+/// The person's own store, or that it cannot be read.
+fn person(ctx: &Ctx<'_>) -> Result<std::sync::Arc<crate::store::Person>, Unread> {
+    ctx.app.stores.person(ctx.login).map_err(|_| Unread)
 }
 
 /// One of the person's chats, None when it is not theirs here, or the
 /// answer that it cannot be read.
-fn chat_of(ctx: &Ctx<'_>, cid: &str) -> Result<Option<crate::store::Chat>, Value> {
-    person(ctx)?
-        .chat(ctx.factory, cid)
-        .map_err(|_| refused(CHATS_UNREAD))
+fn chat_of(ctx: &Ctx<'_>, cid: &str) -> Result<Option<crate::store::Chat>, Unread> {
+    person(ctx)?.chat(ctx.factory, cid).map_err(|_| Unread)
 }
 
-fn this_chat(ctx: &Ctx<'_>) -> Result<Option<crate::store::Chat>, Value> {
+fn this_chat(ctx: &Ctx<'_>) -> Result<Option<crate::store::Chat>, Unread> {
     chat_of(ctx, ctx.cid)
 }
 
 /// The lines of this chat, or the answer that they cannot be read.
-fn these_lines(ctx: &Ctx<'_>) -> Result<Vec<crate::store::Line>, Value> {
-    person(ctx)?
-        .lines(ctx.cid)
-        .map_err(|_| refused(CHATS_UNREAD))
+fn these_lines(ctx: &Ctx<'_>) -> Result<Vec<crate::store::Line>, Unread> {
+    person(ctx)?.lines(ctx.cid).map_err(|_| Unread)
 }
 
 /// Whether ticket `t` is this chat's to change: its own ticket, or a ticket
 /// of its epic.
-fn here(ctx: &Ctx<'_>, t: &Ticket) -> Result<bool, Value> {
+fn here(ctx: &Ctx<'_>, t: &Ticket) -> Result<bool, Unread> {
     Ok(this_chat(ctx)?
         .and_then(|c| c.ticket)
         .is_some_and(|a| a == t.n || t.epic == Some(a)))
 }
 
-fn own_chat(ctx: &Ctx<'_>, cid: &str) -> Result<Option<String>, Value> {
+fn own_chat(ctx: &Ctx<'_>, cid: &str) -> Result<Option<String>, Unread> {
     Ok(chat_of(ctx, cid)?.map(|c| c.title.unwrap_or_else(|| "a new chat".to_owned())))
 }
 
@@ -597,7 +594,7 @@ fn read_chat(ctx: &Ctx<'_>, args: &Args) -> Value {
     let cid = args.text("cid").unwrap_or("");
     let p = match person(ctx) {
         Ok(p) => p,
-        Err(unread) => return unread,
+        Err(Unread) => return refused(CHATS_UNREAD),
     };
     let c = match p.chat(ctx.factory, cid) {
         Ok(Some(c)) => c,
@@ -675,7 +672,7 @@ pub(crate) fn blueprint_json(view: &Value) -> Value {
 }
 
 /// What the person wrote in this chat, for a reply to the planner.
-fn person_said(ctx: &Ctx<'_>) -> Result<Vec<String>, Value> {
+fn person_said(ctx: &Ctx<'_>) -> Result<Vec<String>, Unread> {
     Ok(these_lines(ctx)?
         .into_iter()
         .filter(|l| l.who == Speaker::Person)
@@ -737,7 +734,7 @@ async fn propose_press(ctx: &Ctx<'_>, left: &mut Left, args: &Args) -> Value {
         };
         let said = match person_said(ctx) {
             Ok(said) => said,
-            Err(unread) => return unread,
+            Err(Unread) => return refused(CHATS_UNREAD),
         };
         let said: Vec<&str> = said.iter().map(String::as_str).collect();
         if !decide::blueprint::own_words(w, &said) {
@@ -881,7 +878,7 @@ fn propose_text(ctx: &Ctx<'_>, left: &mut Left, args: &Args) -> Value {
                 "only this chat's ticket, or a ticket of its epic, takes a point from it",
             );
         }
-        Err(unread) => return unread,
+        Err(Unread) => return refused(CHATS_UNREAD),
     }
     if t.frozen {
         return refused(&decide::text::text_frozen(n, &t.kind));
@@ -932,7 +929,7 @@ async fn propose_change(ctx: &Ctx<'_>, left: &mut Left, args: &Args) -> Value {
         Ok(false) => {
             return refused("only this chat's ticket, or a ticket of its epic, is changed from it");
         }
-        Err(unread) => return unread,
+        Err(Unread) => return refused(CHATS_UNREAD),
     }
     if t.frozen {
         return json!({"error": decide::text::text_frozen(n, &t.kind),
@@ -1036,7 +1033,7 @@ async fn read_progress(ctx: &Ctx<'_>, args: &Args) -> Value {
     // anyone else.
     let own = match own_turn(ctx, n, &t.kind, p.since, &got.doc.presses()) {
         Ok(own) => own,
-        Err(unread) => return unread,
+        Err(Unread) => return refused(CHATS_UNREAD),
     };
     if own {
         say = format!("{} {say}", decide::blueprint::OWN_TURN);
@@ -1055,7 +1052,7 @@ fn own_turn(
     kind: &str,
     since: Option<i64>,
     presses: &[Pressed],
-) -> Result<bool, Value> {
+) -> Result<bool, Unread> {
     let lines = these_lines(ctx)?;
     let newest = crate::web::newest_press(&lines, n);
     Ok(decide::blueprint::own_turn(
@@ -1074,7 +1071,7 @@ fn keep_for_later(ctx: &Ctx<'_>) -> Value {
     const ONLY: &str = "only while the work on this ticket goes on";
     let chat = match this_chat(ctx) {
         Ok(chat) => chat.filter(|c| c.kind == ChatKind::Ticket),
-        Err(unread) => return unread,
+        Err(Unread) => return refused(CHATS_UNREAD),
     };
     let Some(chat) = chat else {
         return refused(ONLY);
@@ -1087,7 +1084,7 @@ fn keep_for_later(ctx: &Ctx<'_>) -> Value {
     }
     let lines = match these_lines(ctx) {
         Ok(lines) => lines,
-        Err(unread) => return unread,
+        Err(Unread) => return refused(CHATS_UNREAD),
     };
     let Some(mut l) = lines.into_iter().rev().find(|l| l.who == Speaker::Person) else {
         return refused("there is nothing to keep");
