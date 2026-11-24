@@ -79,12 +79,14 @@ test("the input limits are the server's", () => {
   const reply = rustConst(source("src/decide/blueprint.rs"), "REPLY_MAX");
   const note = rustConst(source("src/decide/closing.rs"), "CLOSE_NOTE_CHARS");
   const file = rustConst(source("src/decide/limits.rs"), "FILE_BYTES");
+  const pins = rustConst(source("src/decide/limits.rs"), "PINS_MAX");
   const composer = page("obeya-composer.render.js"), acts = page("obeya-acts.render.js");
   assert.equal(+one(page("obeya.html"), /id="obeya-box"[^>]*maxlength="(\d+)"/, "the shell's box")[1], message);
   assert.equal(+one(composer, /id="obeya-box"[^>]*maxlength="(\d+)"/, "the box")[1], message);
   assert.equal(number(one(composer, /f\.size > ([\d\s*<_]+)\)/, "the file limit")[1]), file);
   assert.equal(+one(acts, /"Your answer to its open points", required: true, minLength: 1, maxLength: (\d+)/, "the reply's limit")[1], reply);
   assert.equal(+one(acts, /const NOTE_MAX = (\d+);/, "the note's limit")[1], note);
+  assert.equal(+one(page("obeya-mega.render.js"), /" of (\d+) pinned\./, "the pin cap")[1], pins);
 });
 
 test("the chat id form is decide::refs's", () => {
