@@ -8,7 +8,7 @@ import { pageStore } from "./kit/state.js";
 import { LIVE } from "./obeya-events.js";
 
 /** @typedef {import("./obeya-store.js").Person} State */
-/** @typedef {import("./obeya-store.js").Chat} Chat */
+/** @typedef {import("./obeya-store.js").Chat} Chat @import { Upload } from "./obeya-types" */
 
 /** The state before /state is read. @returns {State} */
 export const blank = () => ({
@@ -58,11 +58,11 @@ export const usePage = pageStore("obeya-page", {
         if (c) upsert(d, { ...c, version });
       });
     },
-    /** A file of the box's tray, added, uploaded (with its id) or taken out. @param {{ key: string, name?: string, size?: number, id?: string | null }} u @param {boolean} [out] */
+    /** A file of the box's tray, added, uploaded (with its id) or taken out. @param {Partial<Upload> & { key: string }} u @param {boolean} [out] */
     upload(u, out) {
       set((d) => {
         const here = d.uploads.some((x) => x.key === u.key);
-        d.uploads = out ? d.uploads.filter((x) => x.key !== u.key) : here ? d.uploads.map((x) => (x.key === u.key ? { ...x, ...u } : x)) : d.uploads.concat([{ id: null, ...u }]);
+        d.uploads = out ? d.uploads.filter((x) => x.key !== u.key) : here ? d.uploads.map((x) => (x.key === u.key ? { ...x, ...u } : x)) : d.uploads.concat([{ id: null, name: "", size: 0, ...u }]);
       });
     },
     /** What /state said. @param {any} b */
