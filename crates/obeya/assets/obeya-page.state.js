@@ -1,14 +1,15 @@
-// The person's state as the page knows it, one tehas kit page store
-// (kit/state.js): what /state and the live stream said, and what is open.
-// The factory's tickets, its releases and a ticket's view are not here:
-// they are the kit's feeds (obeya-data.render.js). Islands read the store
-// reactively; it is written only through its actions, by the page's
-// controller and by the live stream.
+// The person's state, one kit page store (kit/state.js): what /state and
+// the live stream said, and what is open; the tickets, releases and a
+// ticket's view are the kit's feeds (obeya-data.render.js). Islands read it
+// reactively; only its actions write it. The keys this browser keeps too.
 import { pageStore } from "./kit/state.js";
 import { LIVE } from "./obeya-events.js";
 
 /** @typedef {import("./obeya-store.js").Person} State */
 /** @typedef {import("./obeya-store.js").Chat} Chat @import { Upload } from "./obeya-types" */
+
+/** This browser's own keys; a draft's and a column's are prefixes. */
+export const KEPT = { logHidden: "obeya-log-hidden", folded: "obeya-preview-folded", draft: "obeya-draft:", col: "obeya-col-" };
 
 /** The state before /state is read. @returns {State} */
 export const blank = () => ({
@@ -51,7 +52,7 @@ export const usePage = pageStore("obeya-page", {
         d.cur = { ...d.cur, lines: i >= 0 ? lines.map((x, k) => (k === i ? l : x)) : lines.concat([l]) };
       });
     },
-    /** A chat's version, as the server's last answer about it gave it. @param {string} cid @param {number} version */
+    /** A chat's version, by the server's last answer. @param {string} cid @param {number} version */
     version(cid, version) {
       set((d) => {
         const c = d.chats.find((x) => x.cid === cid);
@@ -85,8 +86,8 @@ export const usePage = pageStore("obeya-page", {
       });
     },
     /**
-     * What the live stream says that is the person's state: a chat, a line
-     * in the chat in view, a chat gone, what needs them.
+     * The live stream's news of the person: a chat, a line in view, a chat
+     * gone, what needs them.
      * @param {{ data: any }} event
      */
     live({ data: e }) {
