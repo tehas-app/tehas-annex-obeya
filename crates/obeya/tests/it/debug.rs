@@ -7,6 +7,7 @@ use std::time::Duration;
 use http_body_util::BodyExt as _;
 use hyper::Method;
 use obeya::answers::{self, Flow};
+use obeya::config::Factory;
 use obeya::debug;
 use obeya::fixture::{self, FixtureIndustry, FixtureModel, World as Sample};
 use obeya::memory::LocalMemory;
@@ -316,7 +317,9 @@ impl Fx {
         let stores: Arc<dyn Store> = Arc::new(SqliteStore::open(dir.path()).unwrap());
         let world = Arc::new(Sample::new());
         let mut s = site();
-        s.factories = [(fixture::FACTORY.to_owned(), None)].into_iter().collect();
+        s.factories = [(fixture::FACTORY.to_owned(), Factory { dashboard: None })]
+            .into_iter()
+            .collect();
         let app = Arc::new(
             App::new(
                 s,
