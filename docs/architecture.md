@@ -1,9 +1,12 @@
 # How Obeya plugs into tehas and industry
 
-Date: 2026-11-18. Status: proposal for the owner, with the decisions in
-`decisions.md` and the details in `specs/2026-11-18-obeya.md`. Built on
-branches in tehas, tehas-industry and here, none merged yet
-(`handover.md`). Where an assumption (A1 to A22) or a call made while
+Date: 2026-11-18, kept current since. Status: the architecture of Obeya
+as built for v1.0.0-alpha.1, at the tip of `refactor/coding-standard-v2`
+(graded at 03641eb, "Grades"). It began as a proposal for the owner;
+the decisions are in `decisions.md` and the details in
+`specs/2026-11-18-obeya.md`. What is not yet as the rubric asks is
+written here as a departure or a floor, each with its cause and an end
+before the beta. Where an assumption (A1 to A22) or a call made while
 building (B1 to B19, both in `decisions.md`) changed this page, it is
 named.
 
@@ -731,10 +734,12 @@ several kinds). O6 left them as they were, and O7's cut into crates took
 them up. At O7.8: `answers.rs` is in `obeya-core` (101), beside the
 decisions that read it ("Crates", "Why the answer types are in the
 core"); `store.rs` is the whole of `obeya-store` (96), the stores and
-nothing else; and `lib.rs` is 15, as its helpers went to `secrets`
-(O7.2f), `clock` (O7.2g), `digest` in the core (O7.4), and `Secret` and
-`Fut` in the port (O7.5). `answers.rs` (101 public items, 1186 lines)
-and the store (96, 2091 lines in one file) stay large. What each holds is
+nothing else; and `lib.rs` is 15, as most of its helpers went to
+`secrets` (O7.2f), `clock` (O7.2g), `digest` in the core (O7.4), and
+`Secret` and `Fut` in the port (O7.5). Not all went: see "Departures from the
+final grade", R5, below. At 03641eb `answers.rs` has 102 public
+items and 1196 lines (F2 added one; `public-items` 708 in all), and the
+store 96 items and 2091 lines in one file. Both stay large. What each holds is
 one kind of knowledge, and the visibility passes keep public only what
 another crate, `tests/it` or tehas-e2e names.
 
@@ -943,6 +948,11 @@ obeya-store, one adapter on another, and `crate-adapters` allows it.
   terms, which `SqliteStore` answers and memory's adapter takes; then
   `crate-adapters` drops obeya-store.
 
+It follows that the tests' `FakeStore` (`crates/obeya/tests/it/common.rs:756`)
+is a real `SqliteStore` on a temporary folder that fails where a test
+sets it, not a fake of a trait (R7). It ends with the same step: the
+narrow port gets a fake of its own.
+
 #### Departures (R3: decisions in the shell)
 
 R3 asks for the decisions in the pure core. These places outside it
@@ -1028,7 +1038,9 @@ through memory's `Fail`). Cause: O6.13 named the reads that became
 empty answers first. A write that is the person's press
 already stops its caller on a failure, which says "Something went wrong
 on Obeya's side. Try again soon."; a write beside the answer (a title,
-a mark, a watch) is dropped, as at the fork. Naming the write's outcome
+a mark, a watch) is dropped, as at the fork. One of them is the debug
+record of a sent press (`let _ = p.record(.., "sent", ..)`,
+`crates/obeya/src/web/chat.rs:662`), dropped with no report. Naming the write's outcome
 changes neither. End: a step after alpha.1 and before the beta (Obeya
 1.0.0-beta.1): the store's writes and its `String` reads (`Person::pins`,
 `recall`, `remembered`) answer `StoreFail`. O7.6 stays a pure move, and
@@ -1116,6 +1128,102 @@ is charged the request's `max_tokens` instead.
 - End: before the beta. The owner rules whether such an answer stays
   charged a fixed amount, written as a departure that stays, or is read
   as unreadable.
+
+#### Departures from the final grade (R1, R2, R5, R6, R7)
+
+The final grade at 03641eb named these breaks, which no departure above
+wrote. Each is measured again at the head, with its cause and its end.
+Every end is before the beta.
+
+**R1: knowledge with two owners.**
+
+| Where | What is written twice | Cause | End, before the beta |
+| --- | --- | --- | --- |
+| `crates/obeya/src/fixture.rs:179-191` (`kind_of`), `:1411` | industry's state kinds (`planning`, `running`, `in_review`, `needs_person`, `done`, `question`, `not_ready`, `queued`, `phase`), written as values in the fixture. `state-words` does not count them: its pattern sees a word before `=>` or `\|`, after `==`, `!=` or `\|`, or as the argument of a few named functions (`stage`, `said` and others), not a word after `=>` (`kind_of`) or given to `state_of` (`:1411`) | the fixture writes industry's answers as industry does, and O6.3 and O6.14a moved only the matches to `decide::state::Kind` | the fixture writes each kind through `Kind`'s word, and `state-words` counts a word in a value too |
+| `crates/obeya/src/web/api.rs:1430`, `:1434`, `:1437` | the report's limits as numbers in the refusal sentences ("1 to 200 characters", "at most 4000 characters"), against `ReportAsk::TITLE_MAX` and `SAID_MAX` (`crates/core/src/asks.rs:256`, `:259`) | the sentences were written before the limits were named | the sentences are built from the two constants |
+| `crates/obeya/assets/obeya-debug.js:65`, `:67`, `:69` | the report form's `maxLength` 200 and 4000, not held equal to the server's | `test/words.test.mjs` (O8.14) holds other limits equal, not these | `words.test.mjs` reads `TITLE_MAX` and `SAID_MAX` and holds the form's limits equal |
+| `crates/obeya/src/tools.rs:230`, `:902` | the point limit, "at most 500 characters", against `decide::text::POINT_CHARS` (`crates/core/src/decide/text.rs:18`) | the tool's text and refusal were written as text | both built from `POINT_CHARS` |
+| `crates/obeya/src/web/api.rs:1193` (a file's name), `:1516` (a search); `crates/obeya/assets/obeya-route.js:46` (the search in an address), `:55` (a list's filter) | the limit 200 on a file name and on a search, with no owner; the page copies the search limit | each was written where it is used | a constant for each in `decide::limits`, and `words.test.mjs` holds the page's copies equal |
+| `crates/obeya/src/main.rs:32`, `:34`, `:40` | the usage text restates `GATEWAY_KEY_FILE` and `OBEYA_KEY` (`crates/obeya/src/secrets.rs:9`, `:6`) and the fixture's address `FIXTURE_LISTEN` (`main.rs:45`) | the usage is one `&str` constant, and a constant cannot be formatted into it | the usage is built from the constants, or a test holds the text equal to them |
+| `crates/obeya/build.rs:264-275` | the kit's file list, copied (the knowledge map's row for the kit lists the copy). No check reads `build.rs`: every Rust check's files are `crates/*/src/**` | `build.rs` sits beside `src`, outside the globs | the checks that read Rust also read `crates/*/build.rs`, and the list is read from the kit's `MANIFEST` |
+
+**R2: what a port leaves out.**
+
+- `obeya_store::Record` (`crates/store/src/lib.rs:54`) is
+  `(i64, String, Value)`. `untyped-fields` counts the alias, in the
+  alpha.1 floor, but a field, alias or signature that carries a
+  `Record` (`crates/obeya/src/debug.rs:21`, `crates/obeya/src/web/api.rs:1355`,
+  `Person::records` at `crates/store/src/lib.rs:1792`) names no `Value`,
+  so neither check counts it. Cause: the alias was named
+  for the debug records (D17) before the check existed. End: R4's pass,
+  before the beta: `Record` becomes a type with its kind as an enum (the
+  row "Debug record kinds" in "Departures (R1: words with no owner
+  yet)"), and its data typed.
+- Randomness is called directly, with no port: `random` and `random_id`
+  (`crates/obeya/src/lib.rs:41-55`) read `ring`'s system source for
+  session ids. Cause: a session id must come from a secure source, and
+  nothing so far needed a test to pin one. End: before the beta, a
+  `Random` port in obeya-port that the system source answers and a test
+  can fake, or the owner's call to write it as a departure that stays.
+- `crates/port/src/origin.rs:1-15` parses an origin (`authority`,
+  `host`) in the port crate, a URL's form in Obeya's terms' crate.
+  Cause: the config's check (`crates/obeya/src/config.rs:13`) and
+  industry's adapter (`crates/adapters/src/industry/http.rs:67`) must
+  read an origin the same way, and the port was the one crate both
+  reach. End: before the beta, it moves to obeya-adapters, which the
+  program crate also reaches, so the port holds no parsing.
+
+**R5: deep modules.**
+
+- What lib.rs still holds. `crates/obeya/src/lib.rs` keeps helpers of three kinds: `same`,
+  a secret's compare (`:34-38`); `random` and `random_id` (`:41-55`);
+  and `escape`, HTML text (`:58-70`). It also re-exports six items of
+  the private `secrets` module (`:30`, `mod secrets;` at `:22`) for
+  `main.rs`. The R5 departure above said its helpers went; most did,
+  these did not. Cause: O7.2f and O7.2g moved the secrets and the clock
+  and left these. End: before the beta, `same` goes to `secrets`,
+  `escape` to `web`, the random helpers behind the R2 port above, and
+  `main.rs` names `secrets` by its own path.
+- `crates/obeya/src/fixture.rs` is 3991 lines in one file. Cause: it is
+  one sample world for the oracle and the tests, and O2.1 typed it to
+  the ports without splitting it. End: before the beta, it splits by
+  what it holds: the world's tickets and views, the releases, the
+  presses and the model's canned answers.
+
+**R6: failures the fakes cannot play.**
+
+- `FakeIndustry::hints` (`crates/obeya/tests/it/common.rs:531-538`)
+  always answers a stream; it cannot answer `Down`. So no test drives a
+  stream that is down or refused through the app. Cause: the stream's
+  fake was written for the hints it carries (O4.8), and the failures
+  were tested at the adapter. End: before the beta, a play that makes
+  `hints` answer `Down`, and a test that the page is told.
+- `FakeMemory` has no play for `memory::Fail::Refused`: `MemoryPlay`
+  (`crates/obeya/tests/it/common.rs:654-665`) plays `Never`, `Late`,
+  `Unreadable` and `MeaningDown`. Cause: vipune's refusals were tested
+  at the adapter, on stand-in programs. End: before the beta, a
+  `Refused` play and a test through the app that says it.
+
+**R7: the tests' own seams.**
+
+- Two page tests set a bare `document` on `globalThis` before they
+  import the module: `crates/obeya/assets/test/data.test.mjs:8` and
+  `crates/obeya/assets/test/routes.test.mjs:12`. Cause: those modules
+  read `document` when they load. End: before the beta, they read it
+  from the page context (`P.d`) when called, and the stubs go.
+- `gateway-imports` allows `crates/obeya/tests/it/privacy.rs`
+  (`architecture.toml:156`), which builds a `Gateway` to write the
+  bytes each round would send the model (`sent`, `:17-27`), so the
+  privacy checks search what leaves Obeya. And `tests-gateway-wire`
+  (`architecture.toml:165`) counts `role`, `tool_calls`,
+  `tool_call_id`, `function` and `arguments`, but not `finish_reason`,
+  `total_tokens` or `["choices"][0]`, which the production check
+  `gateway-wire` (`:121`) counts. Cause: each was set when its tests
+  moved to the ports (O5), and privacy's checks were kept whole. End:
+  before the beta, privacy's checks read the bytes from a stand-in
+  gateway server, as the contract tests do, so `privacy.rs` leaves
+  `allowed`; and `tests-gateway-wire` counts the production check's
+  fields too.
 
 ### Found on the way
 
