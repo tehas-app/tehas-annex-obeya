@@ -61,12 +61,7 @@ fn table(caller: Caller, status: u16, bytes: &[u8]) -> Result<Verbatim, Fail> {
         s if s >= 500 => Why::Failed,
         _ => Why::Other,
     };
-    Err(Fail::Refused(Refusal {
-        why,
-        said,
-        status,
-        body: doc,
-    }))
+    Err(Fail::Refused(Refusal::answered(why, said, status, doc)))
 }
 
 /// A yes read as `T`, or unreadable: never guessed.
@@ -131,11 +126,11 @@ pub fn tickets(status: u16, bytes: &[u8]) -> Result<Tickets, Fail> {
 pub fn releases(status: u16, bytes: &[u8]) -> Result<Board, Fail> {
     match answered::<ReleasesAnswer>(Caller::Factory, status, bytes) {
         Ok(a) => Ok(Board::Read(a)),
-        Err(Fail::Refused(r))
-            if r.why == Why::Missing && r.said.as_deref() == Some(NO_RELEASES) =>
-        {
-            Ok(Board::NotPlanned)
-        }
+        Err(Fail::Refused(Refusal {
+            why: Why::Missing,
+            said: Some(said),
+            ..
+        })) if said == NO_RELEASES => Ok(Board::NotPlanned { said }),
         Err(f) => Err(f),
     }
 }
@@ -217,7 +212,7 @@ pub fn change(status: u16, bytes: &[u8]) -> Result<Changed, Fail> {
 pub fn comment(status: u16, bytes: &[u8]) -> Result<Comment, Fail> {
     match factory::<Commented>(status, bytes) {
         Ok(c) => Ok(Comment::Posted(c)),
-        Err(Fail::Refused(r)) if r.why == Why::Conflict => match r.body.read::<AskWaits>() {
+        Err(Fail::Refused(r)) if r.why == Why::Conflict => match r.reads_as::<AskWaits>() {
             Some(w) => Ok(Comment::AskWaits(w)),
             None => Err(Fail::Refused(r)),
         },

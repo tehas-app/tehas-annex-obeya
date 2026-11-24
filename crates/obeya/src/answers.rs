@@ -15,7 +15,7 @@ use crate::asks::Choice;
 use crate::decide::blueprint::Pressed;
 use crate::decide::frozen::Progress;
 use crate::decide::releases::Slot;
-use crate::industry::Fail;
+use crate::outcomes::Fail;
 
 /// A field that must be there, null or not: serde would read a missing
 /// `Option` as None, which would take a renamed field for an empty one.
@@ -1096,8 +1096,9 @@ pub enum Board {
     /// The board, or industry's sentence that it is not read yet.
     Read(Answered<ReleasesAnswer>),
     /// A factory that plans no releases: its milestones kept by hand, or
-    /// none. The page reads it as an empty plan.
-    NotPlanned,
+    /// none. The page reads it as an empty plan. `said` is industry's
+    /// sentence, passed on as it came.
+    NotPlanned { said: String },
 }
 
 /// `GET /obeya/who?factory=<f>`.
