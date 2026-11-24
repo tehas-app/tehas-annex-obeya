@@ -35,10 +35,10 @@ fn asking(pending: Value) -> Value {
         "Waiting on an answer",
         json!([{"kind": "reply", "text": "Reply to the planner", "enabled": true, "why": null}]),
     );
-    v["question"] = json!({"answers": [{"label": decide::UPDATE_ISSUE, "choice": "update"},
-                                       {"label": decide::END_SESSION, "choice": "end"}], "why": null});
+    v["question"] = json!({"answers": [{"label": decide::blueprint::UPDATE_ISSUE, "choice": "update"},
+                                       {"label": decide::blueprint::END_SESSION, "choice": "end"}], "why": null});
     v["logbook"] = json!([{"who": "tehas", "kind": "question", "text": format!(
-        "Blueprint, turn 1.\n\n1. Count per account.\n\n- {}\n- {}", decide::UPDATE_ISSUE, decide::END_SESSION)}]);
+        "Blueprint, turn 1.\n\n1. Count per account.\n\n- {}\n- {}", decide::blueprint::UPDATE_ISSUE, decide::blueprint::END_SESSION)}]);
     v["pending"] = pending;
     v
 }
@@ -157,49 +157,54 @@ fn industrys_answers_to_the_new_presses_read_with_their_pending_press() {
         q.offered().map(|(l, c)| (l, c.word())).collect::<Vec<_>>(),
         [
             ("Adopt all", "option:1".to_owned()),
-            (decide::UPDATE_ISSUE, "update".to_owned()),
-            (decide::END_SESSION, "end".to_owned())
+            (decide::blueprint::UPDATE_ISSUE, "update".to_owned()),
+            (decide::blueprint::END_SESSION, "end".to_owned())
         ]
     );
     let w = v.waiting().unwrap();
     assert_eq!(w.label, Some("Adopt all"));
-    assert!(decide::waits_already(Some(&w), "answer", Some("Adopt all")));
-    assert!(!decide::waits_already(
+    assert!(decide::presses::waits_already(
         Some(&w),
         "answer",
-        Some(decide::UPDATE_ISSUE)
+        Some("Adopt all")
+    ));
+    assert!(!decide::presses::waits_already(
+        Some(&w),
+        "answer",
+        Some(decide::blueprint::UPDATE_ISSUE)
     ));
     // A word the question no longer offers has no label: never guessed.
     let mut gone = a["body"].clone();
-    gone["question"]["answers"] = json!([{"label": decide::END_SESSION, "choice": "end"}]);
+    gone["question"]["answers"] =
+        json!([{"label": decide::blueprint::END_SESSION, "choice": "end"}]);
     let v2: answers::View = answers::read(&gone).unwrap();
     assert_eq!(v2.waiting().unwrap().label, None);
     // A label without a word Obeya can send is not offered.
-    gone["question"]["answers"] = json!([{"label": "Adopt all", "choice": "adopt"}, {"label": decide::END_SESSION, "choice": "end"}]);
+    gone["question"]["answers"] = json!([{"label": "Adopt all", "choice": "adopt"}, {"label": decide::blueprint::END_SESSION, "choice": "end"}]);
     let q: answers::Question = answers::read(&gone["question"]).unwrap();
     assert_eq!(q.choice_of("Adopt all"), None);
     assert_eq!(q.label_of("adopt"), None);
     assert_eq!(
-        q.choice_of(decide::END_SESSION)
+        q.choice_of(decide::blueprint::END_SESSION)
             .map(|c| c.word())
             .as_deref(),
         Some("end")
     );
     // A question without its answers, or an answer without its word, does
     // not read.
-    gone["question"] = json!({"choices": [decide::END_SESSION], "why": null});
+    gone["question"] = json!({"choices": [decide::blueprint::END_SESSION], "why": null});
     assert!(answers::read::<answers::View>(&gone).is_none());
-    gone["question"] = json!({"answers": [{"label": decide::END_SESSION}], "why": null});
+    gone["question"] = json!({"answers": [{"label": decide::blueprint::END_SESSION}], "why": null});
     assert!(answers::read::<answers::View>(&gone).is_none());
     let r = sample(ACT_REPLY);
     let v: answers::View = answers::read(&r["body"]).expect("a reply's view");
     let p = v.pending.expect("the reply waits");
     assert_eq!((p.kind.as_str(), p.choice), ("reply", None));
     assert!(v.actions.iter().any(|a| a.kind == "reply" && a.enabled));
-    assert_eq!(r["body"]["actions"][5]["text"], decide::REPLY);
+    assert_eq!(r["body"]["actions"][5]["text"], decide::presses::REPLY);
     let x = sample(ACT_PENDING_REFUSED);
     assert_eq!(x["status"], 409);
-    assert_eq!(x["body"]["error"], decide::SENT_ALREADY);
+    assert_eq!(x["body"]["error"], decide::presses::SENT_ALREADY);
     // A view without its pending does not read; a pending that does not
     // read is none, and the view still reads.
     let mut old = a["body"].clone();
@@ -298,11 +303,11 @@ async fn a_press_that_waits_for_the_factory_is_not_offered_again_until_it_is_sta
         &[
             (
                 "propose_press",
-                json!({"number": 457, "kind": "answer", "choice": decide::END_SESSION}),
+                json!({"number": 457, "kind": "answer", "choice": decide::blueprint::END_SESSION}),
             ),
             (
                 "propose_press",
-                json!({"number": 457, "kind": "answer", "choice": decide::UPDATE_ISSUE}),
+                json!({"number": 457, "kind": "answer", "choice": decide::blueprint::UPDATE_ISSUE}),
             ),
         ],
     ));
@@ -313,18 +318,18 @@ async fn a_press_that_waits_for_the_factory_is_not_offered_again_until_it_is_sta
         r[0]["error"]
             .as_str()
             .unwrap()
-            .starts_with(decide::SENT_ALREADY),
+            .starts_with(decide::presses::SENT_ALREADY),
         "{}",
         r[0]
     );
     assert_eq!(
         r[0]["say"],
-        decide::pending_said("answer", Some(decide::END_SESSION))
+        decide::presses::pending_said("answer", Some(decide::blueprint::END_SESSION))
     );
     assert_eq!(r[1]["proposed"], true);
     assert_eq!(
         labels(&last_helper(&got)),
-        [decide::UPDATE_ISSUE, "Not now"]
+        [decide::blueprint::UPDATE_ISSUE, "Not now"]
     );
     // The briefing says it waits, and that it is never offered again.
     let system = system_of_last(&w);
@@ -339,13 +344,16 @@ async fn a_press_that_waits_for_the_factory_is_not_offered_again_until_it_is_sta
         "",
         &[(
             "propose_press",
-            json!({"number": 457, "kind": "answer", "choice": decide::END_SESSION}),
+            json!({"number": 457, "kind": "answer", "choice": decide::blueprint::END_SESSION}),
         )],
     ));
     w.model.says("");
     say(&w, &c, "End the planning session").await;
     assert_eq!(results(&w)[0]["proposed"], true);
-    assert!(system_of_last(&w).contains(&decide::stale_said("answer", Some(decide::END_SESSION))));
+    assert!(system_of_last(&w).contains(&decide::presses::stale_said(
+        "answer",
+        Some(decide::blueprint::END_SESSION)
+    )));
 }
 
 #[tokio::test]
@@ -481,7 +489,7 @@ async fn a_reply_press_sends_trimmed_words_and_says_once_that_it_waits() {
     // The same press again while it waits: industry's words, as a conflict.
     w.industry.fail(
         Ask::Press(457),
-        Refusal::new(Why::Conflict, Some(decide::SENT_ALREADY)),
+        Refusal::new(Why::Conflict, Some(decide::presses::SENT_ALREADY)),
     );
     let r = w
         .call(
@@ -492,7 +500,7 @@ async fn a_reply_press_sends_trimmed_words_and_says_once_that_it_waits() {
         )
         .await;
     assert_eq!(r.status, 409);
-    assert_eq!(r.body["error"], decide::SENT_ALREADY);
+    assert_eq!(r.body["error"], decide::presses::SENT_ALREADY);
 }
 
 #[tokio::test]
@@ -533,7 +541,7 @@ async fn the_turn_the_persons_reply_started_is_said_to_be_theirs() {
         system.contains("\"started_by\":\"the person's own press\""),
         "{system}"
     );
-    assert!(system.contains(decide::OWN_TURN));
+    assert!(system.contains(decide::blueprint::OWN_TURN));
     assert!(system.contains("Never say that the factory's maintainer"));
 }
 

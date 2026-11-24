@@ -1,15 +1,16 @@
 //! The tests of decide's closing: closing a ticket (D15).
 
-use obeya::asks::{Close, CloseReason};
-use obeya::decide;
-use serde_json::{Value, json};
+use obeya::asks::{Close, CloseReason, PressKind};
+use obeya::decide::closing::{self, Asked, Field};
 
 #[test]
 fn a_close_is_held_to_industrys_shape_before_it_goes_out() {
-    let ok = |v: Value| decide::close_request(446, &v);
+    let ok = |reason, note, of| closing::close_request(446, &Asked { reason, note, of });
     assert_eq!(
         ok(
-            json!({"kind": "close", "reason": "completed", "note": "  Done in #445.  ", "extra": 1})
+            Some("completed"),
+            Field::Is("  Done in #445.  "),
+            Field::Missing
         ),
         Ok(Close {
             reason: CloseReason::Completed,
@@ -17,9 +18,9 @@ fn a_close_is_held_to_industrys_shape_before_it_goes_out() {
             note: Some("Done in #445.".to_owned()),
         })
     );
-    // An empty note is none, and so is a null one.
+    // An empty note is none, and so is a missing one.
     assert_eq!(
-        ok(json!({"kind": "close", "reason": "not_planned", "note": "   ", "of": null})),
+        ok(Some("not_planned"), Field::Is("   "), Field::Missing),
         Ok(Close {
             reason: CloseReason::NotPlanned,
             of: None,
@@ -27,71 +28,77 @@ fn a_close_is_held_to_industrys_shape_before_it_goes_out() {
         })
     );
     assert_eq!(
-        ok(json!({"kind": "close", "reason": "duplicate", "of": 432})),
+        ok(Some("duplicate"), Field::Missing, Field::Is(432)),
         Ok(Close {
             reason: CloseReason::Duplicate,
             of: Some(432),
             note: None,
         })
     );
-    for (bad, why) in [
+    let choose = "Choose how it is closed: done, not planned or a duplicate.";
+    let name = "Name the ticket it duplicates.";
+    for (reason, note, of, why) in [
+        (None, Field::Missing, Field::Missing, choose),
+        (Some("wontfix"), Field::Missing, Field::Missing, choose),
+        (Some("duplicate"), Field::Missing, Field::Missing, name),
+        // "#432", a negative or a fraction is not a ticket's number.
+        (Some("duplicate"), Field::Missing, Field::Other, name),
+        (Some("duplicate"), Field::Missing, Field::Is(0), name),
         (
-            json!({"kind": "close"}),
-            "Choose how it is closed: done, not planned or a duplicate.",
-        ),
-        (
-            json!({"kind": "close", "reason": "wontfix"}),
-            "Choose how it is closed: done, not planned or a duplicate.",
-        ),
-        (
-            json!({"kind": "close", "reason": "duplicate"}),
-            "Name the ticket it duplicates.",
-        ),
-        (
-            json!({"kind": "close", "reason": "duplicate", "of": "#432"}),
-            "Name the ticket it duplicates.",
-        ),
-        (
-            json!({"kind": "close", "reason": "duplicate", "of": 0}),
-            "Name the ticket it duplicates.",
-        ),
-        (
-            json!({"kind": "close", "reason": "duplicate", "of": 446}),
+            Some("duplicate"),
+            Field::Missing,
+            Field::Is(446),
             "#446 cannot duplicate itself.",
         ),
         (
-            json!({"kind": "close", "reason": "completed", "of": 432}),
+            Some("completed"),
+            Field::Missing,
+            Field::Is(432),
             "Only a duplicate names another ticket.",
         ),
         (
-            json!({"kind": "close", "reason": "completed", "note": 5}),
+            Some("completed"),
+            Field::Missing,
+            Field::Other,
+            "Only a duplicate names another ticket.",
+        ),
+        (
+            Some("completed"),
+            Field::Other,
+            Field::Missing,
             "A note is text.",
         ),
     ] {
-        assert_eq!(ok(bad.clone()), Err(why.to_owned()), "{bad}");
+        assert_eq!(
+            ok(reason, note, of),
+            Err(why.to_owned()),
+            "{reason:?} {note:?} {of:?}"
+        );
     }
-    let long = "x".repeat(decide::CLOSE_NOTE_CHARS);
-    assert!(ok(json!({"reason": "completed", "note": long})).is_ok());
+    let long = "x".repeat(closing::CLOSE_NOTE_CHARS);
+    assert!(ok(Some("completed"), Field::Is(&long), Field::Missing).is_ok());
+    let longer = format!("{long}x");
     assert_eq!(
-        ok(json!({"reason": "completed", "note": format!("{long}x")})),
+        ok(Some("completed"), Field::Is(&longer), Field::Missing),
         Err("A note is at most 2000 characters.".to_owned())
     );
     // Characters are counted, not bytes.
-    assert!(ok(json!({"reason": "completed", "note": "ä".repeat(2000)})).is_ok());
-    assert_eq!(decide::close_words("completed", None), "done");
-    assert_eq!(decide::close_words("not_planned", None), "not planned");
+    let wide = "ä".repeat(2000);
+    assert!(ok(Some("completed"), Field::Is(&wide), Field::Missing).is_ok());
+    assert_eq!(closing::close_words("completed", None), "done");
+    assert_eq!(closing::close_words("not_planned", None), "not planned");
     assert_eq!(
-        decide::close_words("duplicate", Some(432)),
+        closing::close_words("duplicate", Some(432)),
         "a duplicate of #432"
     );
     assert_eq!(
-        decide::close_said("#433 is closed as completed. Its pull request #512 stays open."),
+        closing::close_said("#433 is closed as completed. Its pull request #512 stays open."),
         "#433 is closed as done. Its pull request #512 stays open."
     );
     assert_eq!(
-        decide::close_said("#433 is closed as not planned."),
+        closing::close_said("#433 is closed as not planned."),
         "#433 is closed as not planned."
     );
     // The helper never offers a close: it is not among its presses.
-    assert!(!decide::PRESS_KINDS.contains(&"close"));
+    assert!(PressKind::of("close").is_none());
 }
