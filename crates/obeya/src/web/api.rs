@@ -9,6 +9,7 @@ use std::time::Duration;
 use bytes::Bytes;
 use hyper::header::{self, HeaderMap, HeaderValue};
 use hyper::{Method, Response, StatusCode};
+use serde::Serialize;
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
 
@@ -1455,6 +1456,30 @@ fn comment_refused(r: &Refusal) -> R {
     }
 }
 
+/// A search hit as the page reads it, named by its kind: a ticket of the
+/// factory's or a message of the person's own chats. Not a live event.
+#[derive(Serialize)]
+#[serde(tag = "kind", rename_all = "lowercase")]
+enum Hit<'a> {
+    Ticket {
+        n: u64,
+        title: &'a str,
+        stage: Option<decide::state::Stage>,
+        release: Option<&'a str>,
+        related: bool,
+        pull: Option<u64>,
+    },
+    Message {
+        cid: String,
+        seq: u64,
+        title: String,
+        who: String,
+        snippet: String,
+        at: i64,
+        related: bool,
+    },
+}
+
 fn search(app: &Arc<App>, who: &Who, f: &str, q: Option<&str>) -> R {
     let words = super::query(q, "q").unwrap_or_default();
     let words = words.trim();
@@ -1462,15 +1487,19 @@ fn search(app: &Arc<App>, who: &Who, f: &str, q: Option<&str>) -> R {
         return ok(&json!({"tickets": [], "messages": []}));
     }
     let tickets = app.tickets_of(f);
-    let hits: Vec<Value> = decide::search::search_tickets(words, &tickets)
+    let hits: Vec<Hit> = decide::search::search_tickets(words, &tickets)
         .into_iter()
         .take(SEARCH_MAX)
         .filter_map(|h| {
             let t = tickets.iter().find(|t| t.n == h.n)?;
-            Some(
-                json!({"kind": "ticket", "n": t.n, "title": t.title, "stage": t.stage,
-                        "release": t.release, "related": h.related, "pull": h.pull}),
-            )
+            Some(Hit::Ticket {
+                n: t.n,
+                title: &t.title,
+                stage: t.stage,
+                release: t.release.as_deref(),
+                related: h.related,
+                pull: h.pull,
+            })
         })
         .collect();
     let Ok(p) = app.stores.person(&who.login) else {
@@ -1482,7 +1511,7 @@ fn search(app: &Arc<App>, who: &Who, f: &str, q: Option<&str>) -> R {
         eprintln!("tehas-obeya: search: the person's chats cannot be read");
         return error(StatusCode::SERVICE_UNAVAILABLE, SEARCH_UNREAD);
     };
-    let mut messages: Vec<Value> = Vec::new();
+    let mut messages: Vec<Hit> = Vec::new();
     for h in found {
         let c = match p.chat(f, &h.cid) {
             Ok(Some(c)) => c,
@@ -1494,9 +1523,15 @@ fn search(app: &Arc<App>, who: &Who, f: &str, q: Option<&str>) -> R {
             "helper" => c.helper.clone(),
             _ => "a note".to_owned(),
         };
-        messages.push(json!({"kind": "message", "cid": h.cid, "seq": h.seq,
-                    "title": c.title.unwrap_or_else(|| "A new chat".to_owned()),
-                    "who": by, "snippet": h.snippet, "at": h.at, "related": h.related}));
+        messages.push(Hit::Message {
+            cid: h.cid,
+            seq: h.seq,
+            title: c.title.unwrap_or_else(|| "A new chat".to_owned()),
+            who: by,
+            snippet: h.snippet,
+            at: h.at,
+            related: h.related,
+        });
     }
     ok(&json!({"tickets": hits, "messages": messages}))
 }
