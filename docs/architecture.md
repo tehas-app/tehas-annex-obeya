@@ -469,13 +469,14 @@ it, so the kit's own `data: any` at the feed edge is outside the count (in
 tehas, O8.15). All 105 left after O8.13e are Obeya's own: the person's and
 a ticket's view's feeds (`View`), the live stream's events (the `Events`
 detail map), the models' outputs drawn by their renders, and the page
-context's own helpers. They are the next step's, to 0.
+context's own helpers. O8.13f to O8.13i typed them all: the count is 0,
+the floor. The kit's own `any` (a stream event's and a feed's data, a
+CustomEvent's detail) reach Obeya's modules only where a named type takes
+them.
 
-`State`'s `needs`, `commands`, `hits`, `listHits`, `uploads` and `view`,
-and `Ticket`'s `hold`, are `any` in `assets/obeya-types.d.ts`. The check
-reads only `assets/**/*.js`, so it does not count them, and did not when
-they were continuation lines of the typedef in obeya-store.js. They are
-the next step's too, and no count will show them going.
+`State`'s and `Ticket`'s fields in `assets/obeya-types.d.ts` are typed
+too (`Ticket`'s `hold` is `unknown`), and the check reads that file, so 0
+covers them.
 
 ### The core's modules
 

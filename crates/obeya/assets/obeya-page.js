@@ -20,7 +20,7 @@ import "./obeya-chat.js";
 
 /** @typedef {import("./obeya-store.js").Person} State */
 /** @typedef {import("./obeya-route.js").Route} Route */
-/** @typedef {"push" | "replace"} Mode @import { Hits } from "./obeya-types" */
+/** @typedef {"push" | "replace"} Mode @import { Chat, FirstHeard, Hits, Later, LaterHeard, LiveEvent, Opened } from "./obeya-types" */
 
 /** The islands loaded on first use, by the part of the state that shows them. */
 const LATER = {
@@ -125,9 +125,8 @@ function start({ window: w, document: d }) {
   }
 
   // ---- Asking again ----
-  // The feeds answer the islands; after a press or a change on the live
-  // stream they are asked again. A view read for the first time is asked by
-  // making its feed.
+  // After a press or a live change the feeds are asked again; a view read
+  // the first time, by making its feed.
   const loadState = () => person().refresh();
   const loadTickets = () => tickets().refresh();
   const loadReleases = () => releases().refresh();
@@ -137,14 +136,14 @@ function start({ window: w, document: d }) {
   const loadView = (n) => { if (viewed.has(n)) view(n).refresh(); else { viewed.add(n); view(n); } };
 
   // ---- Chats ----
-  /** A chat's answer from the server, into the chat in view. @param {any} b @param {number | null} found */
-  function takeChat(b, found) {
-    const c = b.chat;
+  /** A chat's answer from the server, into the chat in view. @param {unknown} a @param {number | null} found */
+  function takeChat(a, found) {
+    const b = /** @type {Opened} */ (a), c = b.chat;
     page.actions.chat(c);
     setCur({ cid: c.cid, n: !isWizard(c) ? c.ticket : null, chat: c, lines: b.lines || [], loading: false, missing: false, found });
     if (c.unread) markRead(c.cid);
   }
-  /** @param {any} c */
+  /** @param {Chat} c */
   function upsertChat(c) {
     page.actions.chat(c);
     land();
@@ -206,7 +205,7 @@ function start({ window: w, document: d }) {
     if (S().cur.cid === cid) newChat("replace");
   }
   // ---- Views over the chat ----
-  /** @param {string} kind @param {any} [plan] */
+  /** @param {string} kind @param {true | null} [plan] */
   function openSheet(kind, plan = null) {
     set({ sheet: { kind, plan: null, want: plan === true, save: "idle" }, mega: null });
     write("push");
@@ -261,7 +260,7 @@ function start({ window: w, document: d }) {
   // The stream's events land in the page store through its action; what
   // the page does beyond the store is heard here: the views it asks again,
   // the lines that say what changed and who did it.
-  /** @param {{ data: any }} event */
+  /** @param {LiveEvent} event */
   async function news({ data: e }) {
     // The store's own write of this event first.
     land();
@@ -319,13 +318,12 @@ function start({ window: w, document: d }) {
   }
 
   // ---- What the islands say ----
-  /** @param {(m: typeof import("./obeya-acts.render.js"), x: any) => any} fn @returns {(x: any) => Promise<any>} */
-  const later = (fn) => async (x) => fn(await acts(), x);
+  /** @template X @param {(m: Later, x: X) => unknown} fn */
+  const later = (fn) => async (/** @type {X} */ x) => fn(await acts(), x);
   /**
-   * What the first view's islands say, by event: "<islands>:<verb>", the
-   * islands that say it separated by spaces. The islands loaded later are
-   * heard by obeya-acts.js, which loads with them.
-   * @type {Record<string, (x: any) => void>}
+   * What the first view's islands say, by event: "<islands>:<verb>" (the
+   * types' FirstSays). The later ones are heard by obeya-acts.render.js.
+   * @type {FirstHeard}
    */
   const on = {
     "topbar:menu": (x) => {
@@ -370,7 +368,7 @@ function start({ window: w, document: d }) {
   };
   /** @type {(() => void)[]} */
   const handlers = [];
-  /** @template T @param {Record<string, (x: any) => T>} map */
+  /** @param {FirstHeard | LaterHeard} map */
   function listen(map) {
     for (const [key, fn] of Object.entries(map)) {
       const [names, verb] = key.split(":");

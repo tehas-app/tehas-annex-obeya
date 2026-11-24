@@ -13,7 +13,7 @@ import { factory } from "./obeya-answers.js";
 import { busy, copier } from "./obeya-kit.js";
 import { DOWN, sizeOf } from "./obeya-text.js";
 
-/** @typedef {import("./obeya-store.js").State} State */
+/** @typedef {import("./obeya-store.js").State} State @import { Props } from "./kit/island.js" */
 
 /**
  * What the models take: the page store, the presses on their way and the
@@ -41,7 +41,7 @@ export function input(st) {
  * props and the page's clock (with the server's skew), drawn again only
  * when it changes.
  * @template M
- * @param {(s: State, props: any, now: number) => M} model @param {any} props
+ * @param {(s: State, props: Props, now: number) => M} model @param {Props} props
  * @returns {() => M}
  */
 export function useModel(model, props) {
@@ -58,7 +58,7 @@ export const part = (fn) => createMemo(fn, { equals: (a, b) => JSON.stringify(a)
  * <Loading>, which shows `fallback` (the server's HTML, unless another is
  * given) until the feeds it reads have answered, inside <Errored>, which
  * says the factory cannot be read now, with a press to ask again.
- * @param {(props: any, ctx: import("./kit/island.js").Ctx, host: HTMLElement) => unknown} component
+ * @param {(props: Props, ctx: import("./kit/island.js").Ctx, host: HTMLElement) => unknown} component
  * @param {(ctx: import("./kit/island.js").Ctx) => unknown} [fallback]
  * @returns {(host: HTMLElement, ctx: import("./kit/island.js").Ctx) => import("./kit/island.js").Handle}
  */

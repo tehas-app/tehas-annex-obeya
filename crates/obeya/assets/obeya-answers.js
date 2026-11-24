@@ -4,7 +4,7 @@
 // the page goes on. Pure.
 import { DOWN } from "./obeya-text.js";
 
-/** @import { Body, ReleasesFed, TicketsFed } from "./obeya-types" */
+/** @import { Body, ReleasesFed, TicketsFed, ViewFed } from "./obeya-types" */
 
 /** The sentence an answer gives for itself, or DOWN. @param {unknown} body */
 export const why = (body) => { const e = /** @type {Body} */ (body)?.error; return typeof e === "string" ? e : DOWN; };
@@ -60,7 +60,7 @@ export function factory(tickets, releases) {
 /**
  * A ticket's view as the models take it, or null with `down` when it
  * cannot be read now.
- * @param {any} v @param {number} n
+ * @param {ViewFed | null | undefined} v @param {number} n
  */
 export const viewOf = (v, n) => (v && !v.down ? { view: { ...v, issue: v.issue || n }, down: false } : { view: null, down: true });
 
