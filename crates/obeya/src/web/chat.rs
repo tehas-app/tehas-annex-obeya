@@ -442,7 +442,7 @@ async fn status(app: &Arc<App>, login: &str, factory: &str) -> String {
     let board = match app.industry.releases(on).await {
         Ok(Board::Read(a)) => Some(a.read),
         Err(Fail::Refused(r)) => r.reads_as::<ReleasesAnswer>(),
-        Ok(Board::NotPlanned) | Err(_) => None,
+        Ok(Board::NotPlanned { .. }) | Err(_) => None,
     };
     let Some(ReleasesAnswer::Board(r)) = board else {
         return unread;
