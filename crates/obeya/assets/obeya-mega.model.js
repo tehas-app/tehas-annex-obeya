@@ -1,5 +1,5 @@
 // The mega menus' model: three rows a column, "View all" for the rest. Pure.
-import { STAGES, chatKind, chatState, chatTitle, currentSays, isEpic, isWizard, segs, short, stageKey, stageNameOf, words } from "./obeya-text.js";
+import { STAGES, chatKind, chatState, chatTitle, currentSays, isCurrent, isEpic, isNext, isWizard, segs, shipped, short, stageKey, stageNameOf, words } from "./obeya-text.js";
 import { ticketOf } from "./obeya-store.js";
 /** @import { Chat, Mega, Slot, State } from "./obeya-types" */
 
@@ -12,7 +12,7 @@ export function inRelease(s, slot) {
   /** @type {number[]} */
   const ns = (slot.units || []).flatMap((u) => u.tickets.map((t) => t.issue));
   const ts = ns.map((n) => ticketOf(s, n) || { n, title: "", stage: "queue", kind: "" });
-  return ts.filter((t) => t.stage !== "ship").concat(ts.filter((t) => t.stage === "ship"));
+  return ts.filter((t) => !shipped(t.stage)).concat(ts.filter((t) => shipped(t.stage)));
 }
 
 /** @param {State} s @param {unknown} _p @param {number} now @returns {Mega} */
@@ -28,17 +28,17 @@ export function model(s, _p, now) {
       const here = ts.filter((t) => stageKey(t) === k);
       return { k, name, about: ABOUT[k], n: here.length, rows: here.slice(0, ROWS).map((t) => ({ n: t.n, title: t.title, w: k === "other" ? stageNameOf(t) : "" })) };
     });
-    const next = slots.find((x) => x.slot === "next");
-    return { which, ready: true, anchors, down, open: ts.filter((t) => t.stage !== "ship").length, toward: next ? next.title || "" : "", cols };
+    const next = slots.find((x) => isNext(x.slot));
+    return { which, ready: true, anchors, down, open: ts.filter((t) => !shipped(t.stage)).length, toward: next ? next.title || "" : "", cols };
   }
   if (which === "milestones" && s.noReleases) return { which, ready: true, anchors, down, lead: "Below, the releases and the tickets in each.", cols: [], none: s.noReleases };
   if (which === "milestones" && s.tickets && s.releases) {
     const cols = slots.map((x) => {
       const here = inRelease(s, x), sg = segs(here);
-      return { slot: x.slot, title: x.title || (x.slot === "current" ? "No release yet" : "Cannot read this release"), segs: sg.map(([c, n]) => [c, n]), done: sg[0][1], total: here.length,
+      return { slot: x.slot, title: x.title || (isCurrent(x.slot) ? "No release yet" : "Cannot read this release"), segs: sg.map(([c, n]) => [c, n]), done: sg[0][1], total: here.length,
         rows: here.slice(0, ROWS).map((t) => ({ n: t.n, title: t.title, stage: t.stage, words: words(t) })) };
     });
-    const cur = slots.find((x) => x.slot === "current");
+    const cur = slots.find((x) => isCurrent(x.slot));
     return { which, ready: true, anchors, down, lead: currentSays(cur && cur.title) + "Below, the releases and the tickets in each.", cols };
   }
   if (which === "pins") {

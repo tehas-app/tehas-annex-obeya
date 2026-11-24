@@ -1,13 +1,13 @@
 // The message box's model: what it asks for, and what autocomplete offers.
 // Another person's chat is never offered: only the person's own are here.
-import { aboutTicket, chatTitle, isWizard, source, words } from "./obeya-text.js";
+import { aboutTicket, chatTitle, isWizard, source, words, working } from "./obeya-text.js";
 import { ticketOf } from "./obeya-store.js";
 
 /** @param {import("./obeya-store.js").State} s */
 export function model(s) {
   const c = s.cur.chat, n = c && !isWizard(c) ? c.ticket : s.cur.n, t = ticketOf(s, n);
   return {
-    placeholder: n ? (t && t.frozen && (t.stage === "plan" || t.stage === "build") && c && aboutTicket(c) ? "Ask how the work on #" + n + " is going" : "Ask anything about #" + n) : "Tell me what you need, in your own words",
+    placeholder: n ? (t && t.frozen && working(t.stage) && c && aboutTicket(c) ? "Ask how the work on #" + n + " is going" : "Ask anything about #" + n) : "Tell me what you need, in your own words",
     key: s.factory + ":" + (s.cur.cid || (n ? "t" + n : "new")),
     attachments: s.attachments,
     commands: s.commands.map((x) => ({ name: x.name, text: x.text, src: source(x, s.login) })),

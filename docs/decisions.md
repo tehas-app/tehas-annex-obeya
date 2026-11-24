@@ -1690,6 +1690,24 @@ found, the dialog says the ticket is not open here.
   `bq7k4m9x2`. The PM's ruling on the three drifts O8.14 recorded,
   2026-11-24; the prototype and the built Obeya show it the same, in the
   scenario "mentions, commands and privacy".
+- D36. Obeya's crate cut is five crates, with the answer types in the
+  core: obeya-core (answers, asks, plain, outcomes, decide, related,
+  bridge, the digest), obeya-port (the industry trait and `On`, model,
+  memory's port, origin, `Fut`, `Secret`), obeya-store (the store),
+  obeya-adapters (industry's http and read, the gateway, memory's local
+  and vipune halves) and obeya (the program: web, turn, tools, the
+  fixture, main.rs, the tests). The six-crate design put the types below
+  the core, but answers, asks and plain read decide's words and decide
+  reads them back, so the types sit with the rules they use. tehas-e2e's
+  paths stay valid through a face of five lines, `pub use obeya_` lines in
+  lib.rs and industry.rs only, held by a `facade` check that allows
+  exactly those lines and a `face-only-e2e` check that keeps Obeya's own
+  code and tests off them; a later PR takes the face away once tehas-e2e
+  names the crates. The release stays one binary, `tehas-obeya`, built
+  from `-p obeya`. Nothing a person sees changes. The re-plan of
+  2026-11-24, in `docs/plans/2026-11-22-o6-o8.md` ("O7 re-planned,
+  2026-11-24"), with the order of its pull requests. The PM (work-a8, as
+  chief) gave the go on 2026-11-24; the face's removal is out of alpha.1.
 
 ## Open, for the owner
 

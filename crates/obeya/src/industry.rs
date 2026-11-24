@@ -19,7 +19,6 @@ pub mod http;
 pub mod read;
 
 pub use http::HttpIndustry;
-pub use read::{KEY_REFUSED, NOT_READER};
 
 use obeya_core::outcomes::Down;
 pub use obeya_core::outcomes::Fail;

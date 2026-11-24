@@ -68,34 +68,6 @@ pub struct Doc {
     pub text: String,
 }
 
-/// The store's row as memory's own, and back: the store names nothing of
-/// memory's.
-impl From<Remembered> for Doc {
-    fn from(r: Remembered) -> Doc {
-        Doc {
-            factory: r.factory,
-            cid: r.cid,
-            seq: r.seq,
-            at: r.at,
-            who: r.who,
-            text: r.text,
-        }
-    }
-}
-
-impl From<&Doc> for Remembered {
-    fn from(d: &Doc) -> Remembered {
-        Remembered {
-            factory: d.factory.clone(),
-            cid: d.cid.clone(),
-            seq: d.seq,
-            at: d.at,
-            who: d.who.clone(),
-            text: d.text.clone(),
-        }
-    }
-}
-
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Hit {
     pub factory: String,
@@ -134,6 +106,31 @@ fn any_word(words: &[String]) -> String {
         .map(|w| format!("\"{w}\""))
         .collect::<Vec<_>>()
         .join(" OR ")
+}
+
+/// The store's row as memory's own, and back: the store names nothing of
+/// memory's. Plain functions, not `From`, so the port's `Doc` and the
+/// store's row meet only here, in the adapters.
+fn doc_of(r: Remembered) -> Doc {
+    Doc {
+        factory: r.factory,
+        cid: r.cid,
+        seq: r.seq,
+        at: r.at,
+        who: r.who,
+        text: r.text,
+    }
+}
+
+fn remembered_of(d: &Doc) -> Remembered {
+    Remembered {
+        factory: d.factory.clone(),
+        cid: d.cid.clone(),
+        seq: d.seq,
+        at: d.at,
+        who: d.who.clone(),
+        text: d.text.clone(),
+    }
 }
 
 pub struct LocalMemory {
@@ -198,7 +195,7 @@ impl Memory for LocalMemory {
         }
         self.stores
             .person(login)
-            .and_then(|p| p.remember(&Remembered::from(doc)))
+            .and_then(|p| p.remember(&remembered_of(doc)))
             .map_err(down)
     }
 
@@ -396,7 +393,7 @@ impl VipuneMemory {
             .map_err(down)?;
         let mut missed = None;
         for r in rows {
-            let text = Self::tagged(&Doc::from(r));
+            let text = Self::tagged(&doc_of(r));
             if let Err(e) = self.run(login, ADD, &text) {
                 missed.get_or_insert(e);
             }

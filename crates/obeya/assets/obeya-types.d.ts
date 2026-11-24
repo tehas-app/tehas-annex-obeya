@@ -413,3 +413,17 @@ export type LogOpen = (LogHead & { loading: true }) | LogShown;
 export type LogModel = Shut | LogOpen;
 export type LogTop = { n: number; url: string };
 export type LogMeta = { down: true; pill?: undefined } | Pick<LogShown, "pill" | "says" | "by" | "at" | "labels"> & { down?: undefined } | null;
+/** A word's test, made by obeya-text.js, which alone compares the stage, slot and press words. */
+export type Is = (w: string) => (s?: string | null) => boolean;
+export type IsKind = (k: string) => (a: { kind: string }) => boolean;
+/**
+ * A press on a ticket, in Obeya's terms (obeya-routes.js writes its body).
+ * `offered` is a press the ticket's view or the helper offered: it goes
+ * whole, with any other keys, as the server sends it on (owner's call 2,
+ * docs/architecture.md "Found on the way").
+ */
+export type TicketPress = { kind: "hold"; reason: string } | { kind: "reply"; text: string } | { kind: "answer"; choice: string }
+  | { kind: "close"; reason: string; of: number | null; note: string | null } | { kind: "plan" }
+  | { kind: "offered"; act: Offered };
+/** A chat as obeya-text.js names it. */
+export type ChatLike = { cid: string; helper: string; title: string | null; kind: string; ticket: number | null; draft: string; filed: number | null; joined?: boolean };
