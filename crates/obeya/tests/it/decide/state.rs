@@ -86,7 +86,7 @@ fn a_session_is_open_while_the_blueprint_is_drawn_or_its_question_waits() {
         assert!(!decide::state::blueprint_open(k), "{k}");
     }
     assert_eq!(
-        decide::session_text(443),
+        decide::text::session_text(443),
         "#443's blueprint session is open, and the planner does not read the ticket's text again until it ends, so a change to the text reaches only a later refine or build. Reply to the planner sends it your words instead."
     );
 }

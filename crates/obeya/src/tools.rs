@@ -37,7 +37,7 @@ pub struct Ctx<'a> {
     /// The person's industry session, when one is live.
     pub session: Option<String>,
     /// The plugin skills in this turn's instructions (D14).
-    pub shaping: &'a decide::Shaping,
+    pub shaping: &'a decide::skills::Shaping,
 }
 
 /// A button the helper offers; the person presses it, or not.
@@ -281,7 +281,7 @@ fn spec(tool: Tool) -> ToolSpec {
                             ],
                             required: &["title", "body"],
                         },
-                        max: Some(decide::SUBS_MAX),
+                        max: Some(decide::filing::SUBS_MAX),
                         about: Some(
                             "For an idea of several separable parts: its tasks, two or more, in the order they are built. The draft is then an epic of them. Leave it out for one piece of work.",
                         ),
@@ -681,7 +681,7 @@ async fn propose_press(ctx: &Ctx<'_>, left: &mut Left, args: &Args) -> Value {
     // D14: a hold posts its reason in one press, with no label to say what
     // shaped it.
     if ctx.shaping.shaped() && kind == "hold" {
-        return refused(&decide::shaped_refused(n, &ctx.shaping.labels));
+        return refused(&decide::skills::shaped_refused(n, &ctx.shaping.labels));
     }
     let mut action = Act::of(kind);
     if kind == "hold" {
@@ -845,18 +845,18 @@ fn propose_text(ctx: &Ctx<'_>, left: &mut Left, args: &Args) -> Value {
         return refused("only this chat's ticket, or a ticket of its epic, takes a point from it");
     }
     if t.frozen {
-        return refused(&decide::text_frozen(n, &t.kind));
+        return refused(&decide::text::text_frozen(n, &t.kind));
     }
     // The planner reads the text only when its session begins (D16).
     if decide::state::blueprint_open(&t.kind) {
-        return json!({"error": decide::session_text(n),
+        return json!({"error": decide::text::session_text(n),
                       "next": "when the person asked to answer the planner, offer their own words with propose_press, kind reply"});
     }
-    let Some(point) = args.text("point").and_then(decide::point_of) else {
+    let Some(point) = args.text("point").and_then(decide::text::point_of) else {
         return refused("give the point as one or two plain sentences of at most 500 characters");
     };
     left.offers.push(Offer {
-        label: decide::ADD_TO_TICKET.to_owned(),
+        label: decide::text::ADD_TO_TICKET.to_owned(),
         action: Action::Text {
             n,
             point: point.clone(),
@@ -869,7 +869,7 @@ fn propose_text(ctx: &Ctx<'_>, left: &mut Left, args: &Args) -> Value {
         point,
         shaped: ctx.shaping.shaped().then(|| ctx.shaping.labels.clone()),
     });
-    json!({"proposed": true, "say": decide::ENDS_GO_AHEAD})
+    json!({"proposed": true, "say": decide::text::ENDS_GO_AHEAD})
 }
 
 /// The ticket's whole text with a change, offered as a press and shown as
@@ -892,11 +892,11 @@ async fn propose_change(ctx: &Ctx<'_>, left: &mut Left, args: &Args) -> Value {
         return refused("only this chat's ticket, or a ticket of its epic, is changed from it");
     }
     if t.frozen {
-        return json!({"error": decide::text_frozen(n, &t.kind),
+        return json!({"error": decide::text::text_frozen(n, &t.kind),
                       "next": "keep the request for when that work is done, with keep_for_later"});
     }
     if decide::state::blueprint_open(&t.kind) {
-        return json!({"error": decide::session_text(n),
+        return json!({"error": decide::text::session_text(n),
                       "next": "when the person asked to answer the planner, offer their own words with propose_press, kind reply"});
     }
     let Some(session) = &ctx.session else {
@@ -918,9 +918,9 @@ async fn propose_change(ctx: &Ctx<'_>, left: &mut Left, args: &Args) -> Value {
         Err(_) => return refused("that ticket could not be read"),
     };
     if !view.walk.may_change {
-        return refused(&decide::not_yours(n));
+        return refused(&decide::text::not_yours(n));
     }
-    let edit = match decide::edit_of(
+    let edit = match decide::text::edit_of(
         &view.title,
         &view.text,
         args.text("title"),
@@ -930,14 +930,14 @@ async fn propose_change(ctx: &Ctx<'_>, left: &mut Left, args: &Args) -> Value {
         Err(why) => return refused(why),
     };
     left.offers.push(Offer {
-        label: decide::CHANGE_TICKET.to_owned(),
+        label: decide::text::CHANGE_TICKET.to_owned(),
         action: Action::Change { n },
         enabled: true,
         why: None,
     });
     left.edit = Some(Edit {
         n,
-        base: decide::text_base(&view.title, &view.text),
+        base: decide::text::text_base(&view.title, &view.text),
         title_was: view.title,
         title: edit.title,
         was: view.text,
@@ -945,7 +945,7 @@ async fn propose_change(ctx: &Ctx<'_>, left: &mut Left, args: &Args) -> Value {
         state: EditState::Open,
         shaped: ctx.shaping.shaped().then(|| ctx.shaping.labels.clone()),
     });
-    json!({"proposed": true, "say": decide::CHANGE_ENDS_GO_AHEAD})
+    json!({"proposed": true, "say": decide::text::CHANGE_ENDS_GO_AHEAD})
 }
 
 /// Where the work on a ticket being blueprinted or built stands, with the
@@ -974,20 +974,20 @@ async fn read_progress(ctx: &Ctx<'_>, args: &Args) -> Value {
         Err(_) => return refused("that ticket could not be read"),
     };
     let view = got.doc.as_json();
-    let p = decide::progress_facts(view);
+    let p = decide::frozen::progress_facts(view);
     let past = ctx.app.past_durations(ctx.factory, session).await;
     // From when the step or turn began: shorter than the whole run, so the
     // estimate errs long.
     let elapsed = p.since.map(|s| ctx.app.now() / 1000 - s);
-    let e = decide::estimate(&past, elapsed, p.step);
+    let e = decide::frozen::estimate(&past, elapsed, p.step);
     let mut out = read(
         json!({"number": n, "says": view["state"]["says"], "progress": p.json(),
-                              "cannot": decide::FROZEN_CANNOT, "estimate": e}),
+                              "cannot": decide::frozen::FROZEN_CANNOT, "estimate": e}),
     );
     let mut say = format!(
         "{} {}",
-        decide::progress_said(n, &t.kind, &p),
-        decide::estimate_said(&e)
+        decide::frozen::progress_said(n, &t.kind, &p),
+        decide::frozen::estimate_said(&e)
     );
     // The person's own press started this turn: said as such, never put on
     // anyone else.
@@ -1048,7 +1048,7 @@ fn keep_for_later(ctx: &Ctx<'_>) -> Value {
         l.data.queued = Some(Queued::Waiting);
         ctx.app.update_line(ctx.login, ctx.factory, ctx.cid, &l);
     }
-    json!({"kept": true, "say": decide::kept_said(t.n, &t.kind)})
+    json!({"kept": true, "say": decide::frozen::kept_said(t.n, &t.kind)})
 }
 
 fn draft_ticket(ctx: &Ctx<'_>, left: &mut Left, args: &Args) -> Value {
@@ -1077,7 +1077,7 @@ fn draft_ticket(ctx: &Ctx<'_>, left: &mut Left, args: &Args) -> Value {
         }
         parts.push((t, b));
     }
-    let shape = match decide::draft_shape(kind, &parts) {
+    let shape = match decide::filing::draft_shape(kind, &parts) {
         Ok(s) => s,
         Err(why) => return refused(why),
     };
@@ -1108,8 +1108,10 @@ fn draft_ticket(ctx: &Ctx<'_>, left: &mut Left, args: &Args) -> Value {
         }),
     });
     match shape {
-        decide::Shape::One => json!({"drafted": true, "as": "one ticket"}),
-        decide::Shape::Epic(n) => json!({"drafted": true, "as": format!("an epic of {n} tickets")}),
+        decide::filing::Shape::One => json!({"drafted": true, "as": "one ticket"}),
+        decide::filing::Shape::Epic(n) => {
+            json!({"drafted": true, "as": format!("an epic of {n} tickets")})
+        }
     }
 }
 

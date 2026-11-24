@@ -195,6 +195,88 @@ pub fn urgent(kind: &str, labels: &[String]) -> bool {
     problem || matches!(kind, "needs_person" | "question")
 }
 
+/// A ticket's title from what a person said.
+pub fn short_title(text: &str) -> String {
+    let one: String = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    if one.chars().count() > 60 {
+        format!("{}...", one.chars().take(57).collect::<String>())
+    } else {
+        one
+    }
+}
+
+/// The heading the points go under, in the ticket's text.
+pub const AGREED: &str = "Agreed in the chat";
+
+/// A ticket's text with `point` added as a bullet under "## Agreed in the
+/// chat": at the end of that section when the heading is there, outside
+/// code blocks, else under a new heading at the end. Nothing else changes.
+/// Industry does this for a real ticket; the fixture does it with this.
+pub fn append_agreed(body: &str, point: &str) -> String {
+    let heading = format!("## {AGREED}");
+    let bullet = format!("- {point}");
+    let lines: Vec<&str> = body.lines().collect();
+    let mut fence = false;
+    let mut at = None;
+    for (i, l) in lines.iter().enumerate() {
+        if l.trim_start().starts_with("```") {
+            fence = !fence;
+            continue;
+        }
+        if fence {
+            continue;
+        }
+        match at {
+            None if l.trim_end() == heading => at = Some((i, lines.len())),
+            Some((h, _)) if l.starts_with("# ") || l.starts_with("## ") => {
+                at = Some((h, i));
+                break;
+            }
+            _ => {}
+        }
+    }
+    let Some((h, end)) = at else {
+        let kept = body.trim_end();
+        return if kept.is_empty() {
+            format!("{heading}\n\n{bullet}\n")
+        } else {
+            format!("{kept}\n\n{heading}\n\n{bullet}\n")
+        };
+    };
+    // After the section's last line with words, before any blank lines.
+    let last = (h + 1..end)
+        .rev()
+        .find(|i| !lines[*i].trim().is_empty())
+        .unwrap_or(h);
+    let mut out: Vec<String> = lines[..=last].iter().map(|l| (*l).to_owned()).collect();
+    if last == h {
+        out.push(String::new());
+    }
+    out.push(bullet);
+    out.extend(lines[last + 1..].iter().map(|l| (*l).to_owned()));
+    let mut text = out.join("\n");
+    text.push('\n');
+    text
+}
+
+/// Whether a line asks something: it ends in a question mark or starts
+/// with a question word.
+pub fn asks(text: &str) -> bool {
+    let t = text.trim();
+    if t.ends_with('?') {
+        return true;
+    }
+    let first = t
+        .split(|c: char| !c.is_alphanumeric())
+        .next()
+        .unwrap_or("")
+        .to_lowercase();
+    matches!(
+        first.as_str(),
+        "how" | "when" | "what" | "where" | "why" | "is" | "will" | "can" | "does" | "who"
+    )
+}
+
 fn says(kind: &str) -> &'static str {
     match kind {
         "planning" => "Drawing the blueprint",
@@ -1196,7 +1278,7 @@ impl State {
             .get(&n)
             .into_iter()
             .flatten()
-            .fold(base, |b, p| decide::append_agreed(&b, p))
+            .fold(base, |b, p| append_agreed(&b, p))
     }
 
     fn base_body(&self, n: u64, i: &Item) -> String {
@@ -2303,7 +2385,7 @@ impl World {
         let body = json!({"append": point});
         tokio::time::sleep(PRESS).await;
         let point = body["append"].as_str().unwrap_or("").trim();
-        if point.is_empty() || point.chars().count() > decide::POINT_CHARS {
+        if point.is_empty() || point.chars().count() > decide::text::POINT_CHARS {
             return reply(
                 400,
                 json!({"error": "A point is one or two sentences, at most 500 characters."}),
@@ -2884,7 +2966,7 @@ fn first_draft(text: &str) -> Option<(&'static str, String, Vec<String>)> {
     let parts = if problem || parts.len() < 2 {
         Vec::new()
     } else {
-        parts.into_iter().take(decide::SUBS_MAX).collect()
+        parts.into_iter().take(decide::filing::SUBS_MAX).collect()
     };
     let kind = if problem { "problem" } else { "idea" };
     Some((kind, head.trim().trim_end_matches('.').to_owned(), parts))
@@ -2913,7 +2995,7 @@ impl FixtureModel {
         };
         let system = messages.first().map(Message::text).unwrap_or("");
         // A turn the sample plugin shapes (D14).
-        let shaped = system.contains(decide::FROM_THE_PLUGIN);
+        let shaped = system.contains(decide::skills::FROM_THE_PLUGIN);
         // A second round, after the tools ran: the same words again, or,
         // when the point for the text was refused, why; in a shaped turn,
         // also why a press was refused.
@@ -3077,7 +3159,7 @@ impl FixtureModel {
                 ))
             };
             if frozen_while("running") || frozen_while("planning") {
-                if decide::asks(u) {
+                if asks(u) {
                     return done(
                         String::new(),
                         vec![call(Tool::ReadProgress, json!({"number": n}))],
@@ -3122,7 +3204,7 @@ impl FixtureModel {
                 }
                 if u.split(|c: char| !c.is_alphanumeric())
                     .any(|w| w.eq_ignore_ascii_case("should"))
-                    && let Some(point) = decide::point_of(u)
+                    && let Some(point) = decide::text::point_of(u)
                 {
                     return done(
                         String::new(),
@@ -3160,7 +3242,7 @@ impl FixtureModel {
                 return done(
                     format!(
                         "This changes #{n}'s text as shown. Press {} to make the change; nothing is written before.",
-                        decide::CHANGE_TICKET
+                        decide::text::CHANGE_TICKET
                     ),
                     vec![call(
                         Tool::ProposeChange,
@@ -3175,7 +3257,7 @@ impl FixtureModel {
             && let Some(n) = about
             && u.split(|c: char| !c.is_alphanumeric())
                 .any(|w| w.eq_ignore_ascii_case("should"))
-            && let Some(point) = decide::point_of(u)
+            && let Some(point) = decide::text::point_of(u)
         {
             let point = if point.ends_with(['.', '?', '!']) {
                 point
@@ -3185,9 +3267,9 @@ impl FixtureModel {
             return done(
                 format!(
                     "That is not in #{n}'s text yet, so a refine would not see it. Press {} to add it under {}. {}",
-                    decide::ADD_TO_TICKET,
-                    decide::AGREED,
-                    decide::ENDS_GO_AHEAD
+                    decide::text::ADD_TO_TICKET,
+                    AGREED,
+                    decide::text::ENDS_GO_AHEAD
                 ),
                 vec![call(
                     Tool::ProposeText,
@@ -3197,7 +3279,7 @@ impl FixtureModel {
         }
         if ticket_chat
             && let Some(n) = about
-            && decide::asks(u)
+            && asks(u)
         {
             return done(text_answer(n, &brief_text(system)), vec![]);
         }
@@ -3281,7 +3363,7 @@ impl FixtureModel {
             }
             let mut args = json!({
                 "kind": if is_problem { "problem" } else { "idea" },
-                "title": decide::short_title(&said),
+                "title": short_title(&said),
                 "body": format!("What: {said}.\n\n{DRAFT_DONE}"),
                 "subs": subs,
             });
@@ -3306,7 +3388,7 @@ impl FixtureModel {
             }
             let args = json!({
                 "kind": kind,
-                "title": decide::short_title(&title),
+                "title": short_title(&title),
                 "body": format!("What: {}.\n\n{DRAFT_DONE}", u.trim_end_matches('.')),
                 "subs": subs_json(&parts),
             });

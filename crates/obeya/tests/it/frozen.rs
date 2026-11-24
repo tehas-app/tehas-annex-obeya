@@ -129,7 +129,7 @@ async fn a_change_to_what_a_ticket_does_is_shown_first_and_made_by_the_press() {
         line["text"]
             .as_str()
             .unwrap()
-            .ends_with(decide::CHANGE_ENDS_GO_AHEAD)
+            .ends_with(decide::text::CHANGE_ENDS_GO_AHEAD)
     );
     let labels: Vec<&str> = line["choices"]["items"]
         .as_array()
@@ -186,7 +186,7 @@ async fn a_change_on_text_that_changed_since_is_refused() {
     );
     let r = choose(&w, &c, &cid, &got["lines"][0]["seq"], json!({})).await;
     assert_eq!(r.status, 409, "{}", r.text);
-    assert_eq!(r.body["error"], decide::text_stale(457));
+    assert_eq!(r.body["error"], decide::text::text_stale(457));
     assert!(w.industry.calls(&Ask::Change(457)).is_empty());
     let got = chat(&w, &c, &cid).await;
     assert_eq!(got["lines"][0]["edit"]["state"], "stale");
@@ -205,7 +205,7 @@ async fn industrys_refusal_of_a_change_is_said_plainly() {
     let (cid, got) = proposed(&w, &c).await;
     let r = choose(&w, &c, &cid, &got["lines"][0]["seq"], json!({})).await;
     assert_eq!(r.status, 403, "{}", r.text);
-    assert_eq!(r.body["error"], decide::not_yours(457));
+    assert_eq!(r.body["error"], decide::text::not_yours(457));
     w.industry.fail(
         Ask::Change(457),
         Refusal::new(Why::Conflict, Some("the issue is closed on GitHub")),
@@ -243,7 +243,7 @@ async fn a_later_proposal_replaces_the_open_one() {
 async fn a_change_is_refused_where_it_does_not_belong() {
     let (w, c) = signed_in().await;
     w.industry.set(Ask::Ticket(457), view_457(TEXT, true));
-    let long = "x".repeat(decide::CHANGE_CHARS + 1);
+    let long = "x".repeat(decide::text::CHANGE_CHARS + 1);
     w.model.push(calls(
         "",
         &[
@@ -282,8 +282,8 @@ async fn a_change_is_refused_where_it_does_not_belong() {
             "only this chat's ticket, or a ticket of its epic, is changed from it".to_owned(),
             "that is the text as it is".to_owned(),
             "the text is too long".to_owned(),
-            decide::text_frozen(440, "running"),
-            decide::not_yours(431),
+            decide::text::text_frozen(440, "running"),
+            decide::text::not_yours(431),
         ]
     );
 }
@@ -374,7 +374,7 @@ async fn a_question_about_work_being_built_is_answered_with_an_estimate() {
         json!({"atLeastHours": 5, "from": 6, "longerThanUsual": false})
     );
     assert_eq!(p["progress"]["step"], json!({"at": 6, "total": 11}));
-    assert_eq!(p["cannot"], decide::FROZEN_CANNOT);
+    assert_eq!(p["cannot"], decide::frozen::FROZEN_CANNOT);
     assert_eq!(
         p["say"],
         "#440 is being built: writing the code, at step 6 of 11. It cannot be paused or pulled from the production line until the work is done. Going by the last 6 finished tickets, it takes at least 5 hours more. It may take longer."
@@ -386,7 +386,7 @@ async fn a_question_about_work_being_built_is_answered_with_an_estimate() {
     // The brief says it cannot be paused, and where it stands.
     let asked = w.model.asked.lock().unwrap().clone();
     let system = asked[0][0].text();
-    assert!(system.contains(decide::FROZEN_CANNOT));
+    assert!(system.contains(decide::frozen::FROZEN_CANNOT));
     assert!(system.contains("Writing the code"));
     assert!(got["lines"][0]["text"] == "It is being built.");
     // A finished ticket's span is read once.
@@ -460,7 +460,7 @@ async fn a_line_kept_while_the_epic_was_frozen_is_answered_when_it_ends() {
     w.model.says("It waits for the epic.");
     let (cid, _) = open(&w, &c, 418).await;
     w.model.push(calls("", &[("keep_for_later", json!({}))]));
-    w.model.says(&decide::kept_said(418, "question"));
+    w.model.says(&decide::frozen::kept_said(418, "question"));
     say(&w, &c, &cid, "Change it so it counts per account").await;
     let got = chat(&w, &c, &cid).await;
     let lines = got["lines"].as_array().unwrap();
@@ -518,7 +518,7 @@ async fn a_part_whose_work_ends_waits_for_the_rest_of_its_epic() {
     w.model.says("It is being built.");
     let (cid, _) = open(&w, &c, 418).await;
     w.model.push(calls("", &[("keep_for_later", json!({}))]));
-    w.model.says(&decide::kept_said(418, "running"));
+    w.model.says(&decide::frozen::kept_said(418, "running"));
     say(&w, &c, &cid, "Change it so it counts per account").await;
     let waiting = |got: &Value| {
         got["lines"]

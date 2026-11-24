@@ -21,29 +21,29 @@ fn plugin_skills_are_one_section_per_plugin_in_order_within_the_cap() {
         skill("docs", "Docs", "find", "Find."),
         skill("specs", "Spec interview", "spec", "Write."),
     ];
-    let s = decide::shaping(&list, decide::SKILL_BYTES);
+    let s = decide::skills::shaping(&list, decide::skills::SKILL_BYTES);
     assert_eq!(
         s.section,
         format!(
             "\n## From the plugin Spec interview (specs at specsaaaaaaa)\n\n{0}\n\nAsk.\n\nWrite.\n\n## From the plugin Docs (docs at docsaaaaaaaa)\n\n{0}\n\nFind.\n",
-            decide::FROM_A_PLUGIN
+            decide::skills::FROM_A_PLUGIN
         )
     );
     assert_eq!(s.labels, ["Spec interview", "Docs"]);
     assert_eq!(s.skills[1], format!("docs@{:a<40}:find", "docs"));
     assert!(s.shaped());
     // The first skill that does not fit ends the list; none is cut.
-    let s = decide::shaping(&list, 9);
+    let s = decide::skills::shaping(&list, 9);
     assert_eq!(s.skills.len(), 2);
     assert!(!s.section.contains("Write."));
-    let s = decide::shaping(&list, 3);
-    assert_eq!(s, decide::Shaping::default());
+    let s = decide::skills::shaping(&list, 3);
+    assert_eq!(s, decide::skills::Shaping::default());
     assert!(!s.shaped());
     // Exactly at the cap still fits.
-    assert_eq!(decide::shaping(&list[..1], 4).skills.len(), 1);
+    assert_eq!(decide::skills::shaping(&list[..1], 4).skills.len(), 1);
     assert_eq!(
-        decide::shaping(&[], decide::SKILL_BYTES),
-        decide::Shaping::default()
+        decide::skills::shaping(&[], decide::skills::SKILL_BYTES),
+        decide::skills::Shaping::default()
     );
 }
 
@@ -59,7 +59,7 @@ fn a_plugin_skills_answer_is_used_only_when_it_holds_together() {
             "## Ask\n\nOne at a time.\n",
         )],
     };
-    assert!(decide::skills_hold(&good()));
+    assert!(decide::skills::skills_hold(&good()));
     let broken: [fn(&mut obeya::answers::Skills); 9] = [
         |a| a.api = 2,
         |a| a.chat = "wizard".to_owned(),
@@ -78,9 +78,9 @@ fn a_plugin_skills_answer_is_used_only_when_it_holds_together() {
     for (i, f) in broken.iter().enumerate() {
         let mut a = good();
         f(&mut a);
-        assert!(!decide::skills_hold(&a), "case {i}");
+        assert!(!decide::skills::skills_hold(&a), "case {i}");
     }
     let mut empty = good();
     empty.skills.clear();
-    assert!(decide::skills_hold(&empty));
+    assert!(decide::skills::skills_hold(&empty));
 }
