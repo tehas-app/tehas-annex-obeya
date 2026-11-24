@@ -347,8 +347,8 @@ owner's go-ahead.
 
 ## Open, for the owner
 
-- `serve --fixture` in the released binary (before O7).
-- The crate cut of O7, once O6 shows the modules.
+- `serve --fixture` in the released binary: it stays (owner, 2026-11-22).
+- The crate cut of O7: decided in the owner's absence by the PM, as chief, 2026-11-24 (docs/plans/2026-11-22-o6-o8.md, "Decided, 2026-11-24"); the owner may reverse it.
 
 ## Log
 
@@ -479,3 +479,4 @@ of main, each grade.
 | 2026-11-24 | The owner, through the PM (work-a8): trio tagging is back on, as alphas only. The first trio tags are alphas (Obeya v1.0.0-alpha.N), cut by the PM alone, not before the plans' code and major parts are in (about Dec 3 to 5); an alpha needs no polish; a release candidate or final needs a new word from the owner; a tag before the PM's go is a critical fault. Step 5 says so; it replaces the earlier row's "no tag for now". Docs only | branch obeya-v2-tag-back |
 | 2026-11-24 | O7.1's CI lines, kept: the owner said yes in the lead's session to check.yml's "release's build line" and release.yml's --fixture check (CI workflows are gate files), with the version check widened to accept an alpha, X.Y.Z-alpha.N, since the trio's first tags are alphas. CI only | branch obeya-v2-ci-alpha |
 | 2026-11-24 | ARCH-TIGHTEN: the shared architecture checks, tightened (PM work-a8's ruling, overseer tehas-docs-0d's draft). `scripts/architecture.py` (sha256 1b590df5) and `scripts/architecture_test.py` (fae15bd2, 40 tests to 65) copied byte for byte, the same bytes as in tehas and industry: a check may name a `standard` pattern in place of its own. `architecture.toml` moves `untyped-signatures`, `untyped-fields`, `core-inward`, `types-inward`, `store-inward`, `adapters-inward`, `page-models-inward` and the `public-items` and `core-surface` reports to the standards, and adds `port-to-adapter` (R8: the industry port does not reach its adapters). Newly visible counts are fork-value corrections, not rises, measured at 8dbafba: `untyped-signatures` 84 to 87, `untyped-fields` 2 to 8, `core-inward` 4 to 7, `adapters-inward` 2 to 6, `port-to-adapter` new at 4, `public-items` 688 to 692; `types-inward` 14, `store-inward` 0, `page-models-inward` 0 (with `obeya-types` in its `only`) and `core-surface` 195 unchanged, and no other check moved. Fork values at a38547a3: 151 to 154, 12 to 13, 9 to 11, 2 to 6, `port-to-adapter` 2, `public-items` 580 to 582 (docs/architecture.md, Fork values). `program-adapters` stays beside `port-to-adapter`: no line is counted by both. |
+| 2026-11-24 | O7's go: the PM (work-a8, as chief, at the owner's stop point) gave the go for O7.3 to O7.8 on the two recommendations: the turn and the tools keep taking `App` in the program crate, and the fixture stays a module of it behind `web::Fixture`, with `serve --fixture` kept. Written as "Decided, 2026-11-24" in docs/plans/2026-11-22-o6-o8.md and as R8's reading in docs/architecture-rubric.md. Docs only | branch obeya-v2-o7-rulings |
