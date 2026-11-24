@@ -1,10 +1,18 @@
 use std::os::unix::fs::PermissionsExt as _;
 use std::sync::Arc;
 
-use obeya::memory::{Doc, LocalMemory, Memory, VipuneMemory};
+use std::sync::atomic::Ordering;
+use std::time::Duration;
+
+use hyper::Method;
+use serde_json::json;
+
+use obeya::memory::{Doc, Fail, LocalMemory, Memory, VipuneMemory};
 use obeya::store::{Chat, Stores};
 
-use crate::common::TestDir;
+use crate::common::{MemoryPlay, TestDir, World};
+
+const F: &str = "/api/f/acme";
 
 fn doc(cid: &str, seq: u64, text: &str) -> Doc {
     Doc {
@@ -57,12 +65,8 @@ fn a_line_of_a_chat_that_is_gone_is_not_remembered() {
     m.add("alice", &doc("aaaaaaaa1", 3, "kept as it went"))
         .unwrap();
     m.add("alice", &doc("aaaaaaaa2", 1, "kept here")).unwrap();
-    let left: i64 = s
-        .person("alice")
-        .unwrap()
-        .with(|db| db.query_row("SELECT COUNT(*) FROM memory", [], |r| r.get(0)))
-        .unwrap();
-    assert_eq!(left, 1);
+    let left = s.person("alice").unwrap().remembered().unwrap();
+    assert_eq!(left.len(), 1);
 }
 
 #[test]
@@ -186,4 +190,128 @@ fn vipune_keeps_a_store_per_person_and_forgets_by_refilling() {
     assert!(!kept.contains("sluggish") && kept.contains("dark colours"));
     m.clear("alice").unwrap();
     assert!(!root.join("kept").exists());
+}
+
+/// A `vipune` that ends without success, or prints what is not its JSON.
+const VIPUNE_REFUSES: &str = "#!/bin/sh\ncat > /dev/null\nexit 1\n";
+const VIPUNE_GARBLES: &str = "#!/bin/sh\ncat > /dev/null\nprintf 'not json'\n";
+
+#[test]
+fn vipune_outcomes_are_named_and_never_read_as_no_hits() {
+    let dir = TestDir::new();
+    let s = stores(&dir);
+    let refuses = dir.path().join("refuses");
+    write_exe(&refuses, VIPUNE_REFUSES);
+    let garbles = dir.path().join("garbles");
+    write_exe(&garbles, VIPUNE_GARBLES);
+    let line = doc("aaaaaaaa1", 1, "the console is sluggish");
+
+    let m = VipuneMemory::new(Arc::clone(&s), dir.path().join("missing"));
+    assert_eq!(m.add("alice", &line), Err(Fail::Down));
+    assert_eq!(m.search_meaning("alice", "slow", 10), Err(Fail::Down));
+    // The words went into the local index all the same.
+    assert_eq!(m.search_words("alice", "console", 10).unwrap().len(), 1);
+
+    let m = VipuneMemory::new(Arc::clone(&s), refuses);
+    assert_eq!(m.add("alice", &line), Err(Fail::Refused));
+    assert_eq!(m.search_meaning("alice", "slow", 10), Err(Fail::Refused));
+    // The removal is done once the store is dropped: a line that did not
+    // go back in misses only meaning, and the removal still went through.
+    assert_eq!(m.remove("alice", "acme", "aaaaaaaa2"), Ok(()));
+    assert!(!m.search_words("alice", "console", 10).unwrap().is_empty());
+
+    let m = VipuneMemory::new(Arc::clone(&s), garbles);
+    assert_eq!(m.add("alice", &line), Ok(()));
+    assert_eq!(m.search_meaning("alice", "slow", 10), Err(Fail::Unreadable));
+}
+
+/// Alice's chat with one line of hers and the helper's answer; its id.
+async fn said(w: &World, cookie: &str, text: &str) -> String {
+    let r = w
+        .call(
+            Method::POST,
+            &format!("{F}/chats"),
+            Some(json!({})),
+            Some(cookie),
+        )
+        .await;
+    let cid = r.body["chat"]["cid"].as_str().unwrap().to_owned();
+    let v = r.body["chat"]["version"].clone();
+    w.model.says("It is on track for 0.9.");
+    w.call(
+        Method::POST,
+        &format!("{F}/chats/{cid}/say"),
+        Some(json!({"text": text, "version": v})),
+        Some(cookie),
+    )
+    .await;
+    w.app.settled().await;
+    cid
+}
+
+async fn found(w: &World, cookie: &str, q: &str) -> usize {
+    let r = w
+        .call(
+            Method::GET,
+            &format!("{F}/search?q={q}"),
+            None,
+            Some(cookie),
+        )
+        .await;
+    r.body["messages"].as_array().unwrap().len()
+}
+
+#[tokio::test]
+async fn memory_that_never_answers_keeps_the_line_and_fails_the_removal() {
+    let w = World::new();
+    let alice = w.sign_in("alice").await;
+    w.memory.play(MemoryPlay::Never);
+    let cid = said(&w, &alice, "Is dark mode on track").await;
+    let chat = w
+        .call(Method::GET, &format!("{F}/chats/{cid}"), None, Some(&alice))
+        .await;
+    assert!(chat.body.to_string().contains("Is dark mode on track"));
+    // A known defect, held as it is until O6.13: the search shows a failed
+    // memory as nothing found (docs/architecture.md, found on the way).
+    assert_eq!(found(&w, &alice, "track").await, 0);
+    let r = w
+        .call(
+            Method::DELETE,
+            &format!("{F}/chats/{cid}"),
+            Some(json!({})),
+            Some(&alice),
+        )
+        .await;
+    assert_eq!(r.status, 500);
+}
+
+#[tokio::test]
+async fn memory_that_answers_late_still_finds_the_lines() {
+    let w = World::new();
+    let alice = w.sign_in("alice").await;
+    w.memory.play(MemoryPlay::Late(Duration::from_millis(20)));
+    said(&w, &alice, "Is dark mode on track").await;
+    let before = w.memory.heard.load(Ordering::SeqCst);
+    assert_eq!(found(&w, &alice, "track").await, 2);
+    assert!(w.memory.heard.load(Ordering::SeqCst) > before);
+}
+
+#[tokio::test]
+async fn memory_that_answers_unreadably_fails_the_clearing() {
+    let w = World::new();
+    let alice = w.sign_in("alice").await;
+    said(&w, &alice, "Is dark mode on track").await;
+    w.memory.play(MemoryPlay::Unreadable);
+    // A known defect, held as it is until O6.13: the search shows a failed
+    // memory as nothing found (docs/architecture.md, found on the way).
+    assert_eq!(found(&w, &alice, "track").await, 0);
+    let r = w
+        .call(
+            Method::POST,
+            "/api/history/clear",
+            Some(json!({"confirm": "clear"})),
+            Some(&alice),
+        )
+        .await;
+    assert_eq!(r.status, 500);
 }
