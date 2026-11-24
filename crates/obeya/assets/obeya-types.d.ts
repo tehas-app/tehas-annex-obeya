@@ -219,11 +219,14 @@ export type Fed<D> = Omit<Feed, "data" | "put"> & { readonly data: () => D | und
 export type TicketsFeed = Fed<TicketsFed>;
 export type ReleasesFeed = Fed<ReleasesFed>;
 
-// What needs the person (a chat's reminder, or a ticket's), a slash
-// command, a file of the box's tray, and what a search found
-// (src/store.rs and the page API's /state and /search).
-export type Need = { cid?: string | null; n?: number; kind?: string; text: string; at: number };
-export type Command = { name: string; text: string; builtin?: boolean; by?: string | null; shared?: boolean };
+// What needs the person, a ticket's or a chat's reminder, as
+// src/decide/needs.rs sends it; a slash command, a file of the box's tray,
+// and what a search found (src/store.rs and the page API's /state and
+// /search).
+export type TicketNeed = { kind: string; n: number; text: string; cid?: undefined; at?: undefined };
+export type ChatNeed = { kind: string; cid: string; text: string; at: number; n?: undefined };
+export type Need = TicketNeed | ChatNeed;
+export type Command = { name: string; text: string; builtin?: boolean; by?: string | null; cid?: string | null; shared?: boolean };
 export type Upload = { key: string; name: string; size: number; id: string | null };
 export type MessageHit = { cid: string; seq: number; who: string; title: string; at: number; snippet: string; related?: boolean };
 export type TicketHit = { n: number; title: string; stage: string; release: string | null; pull?: number | null; related?: boolean };

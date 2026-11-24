@@ -95,7 +95,7 @@ function epicPresses(s, n) {
   if (!col) return null;
   const ui = col.units.findIndex((u) => u.pin && u.pin.epic === n), u = col.units[ui], t = ticketOf(s, n);
   // Close, from industry's view of the epic once it is read (D15).
-  const v = s.view && s.view.issue === n ? s.view : null, a = v && (v.actions || []).find((/** @type {{ kind: string }} */ x) => x.kind === "close"), reasons = closeReasons(a);
+  const v = s.view && s.view.issue === n ? s.view : null, a = v && (v.actions || []).find((x) => x.kind === "close"), reasons = closeReasons(a);
   return { n, epic: /** @type {const} */ (true), frozen: !!u.frozen, release: col.slot, front: ui > 0 ? 0 : null,
     close: a && reasons ? { kind: "close", label: "Close epic", enabled: a.enabled !== false, why: a.why || null, busy: !!s.busy["act:" + n + ":close"], reasons } : null,
     plan: t ? { ...planOf(t, (k) => ticketOf(s, k)), busy: !!s.busy["epicplan:" + n] } : null,
