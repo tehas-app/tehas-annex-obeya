@@ -1671,6 +1671,24 @@ found, the dialog says the ticket is not open here.
   relayed by the trio, 2026-11-23; the prototype and the built Obeya show
   it the same.
 
+- D35. A chat named in a message and a command's name each take one form,
+  the server's. A mention (`decide::refs::chat_refs`) and the page's link
+  read only a chat id's own form, `is_chat_id`'s: nine of
+  `CHAT_ID_CHARS` (no i, l, o, 0 or 1) with a letter, so text that cannot
+  be a chat id, such as `#hello1234`, is neither a mention nor a link, and
+  the helper says nothing of it. A command's name takes at most 32
+  characters on the page as in `decide::commands`: the Commands form's
+  field takes no more, and the page's checks and a command in a message
+  read no longer name. A closing's "Duplicate of" still reads a leading
+  zero: a field read kindly and a ticket number in an address are two
+  inputs with their own rules. The page's copies are held by
+  `test/words.test.mjs`, the mention and the link by one list of samples,
+  `tests/chat-ref-samples.json`, which the Rust and node tests both read.
+  The prototype's other person's chat takes the fixture's id,
+  `bq7k4m9x2`. The PM's ruling on the three drifts O8.14 recorded,
+  2026-11-24; the prototype and the built Obeya show it the same, in the
+  scenario "mentions, commands and privacy".
+
 ## Open, for the owner
 
 Found while building; each needs the owner's word. The handover gives a
