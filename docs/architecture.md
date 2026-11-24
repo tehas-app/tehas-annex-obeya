@@ -486,12 +486,17 @@ says in its first `//!` line what it knows, stays pure (`core-effects`),
 reads and builds no `Value` (`core-untyped` 0), and names industry's
 types on one `use` line at most (`core-inward`). Paths are under
 `crates/obeya/src/`. The public items are counted as the `public-items`
-report counts them, methods included.
+report counts them, methods included. Since the visibility pass, part 2
+(VIS2), an item no other module, the binary, `tests/it` or tehas-e2e
+names is private; of the 184 left, 14 that only the crate names are
+`pub(crate)` and `releases::where_said` is `pub(super)`, and the other
+169 are the 20 module lines and items that the binary, `tests/it` (the decisions'
+own tests, AGENTS rule 5) or tehas-e2e names.
 
 | Module | What it knows | Decisions | Public items |
 | --- | --- | --- | --- |
-| `decide/state.rs` | Industry's state words and what Obeya makes of them: the stage, the frozen work, what a ticket waits on. The one owner of the state words outside the fixture | D22, D28, D32 | 24: `Stage` (`ALL`, `WORDS`, `word`, `name`, `parse`), `stage`, `OTHER_MAX`, `other_stage`, `PHASE_PREFIX`, `kind_of`, `phase_name`, `own_frozen`, `frozen_now`, `stage_name`, `state_words`, `said`, `is_ready`, `blueprint_open`, `frozen_while`, `is_held`, `Wait` (`text`), `waits_on` |
-| `decide/tickets.rs` | Obeya's ticket row from industry's list, frozen work marked on it, and where a ready ticket can be tried | A13, A22 | 6: `Ticket`, `Hold`, `tickets_from`, `PREVIEW_UP`, `TryIt`, `try_it` |
+| `decide/state.rs` | Industry's state words and what Obeya makes of them: the stage, the frozen work, what a ticket waits on. The one owner of the state words outside the fixture | D22, D28, D32 | 23: `Stage` (`ALL`, `WORDS`, `word`, `name`, `parse`), `stage`, `other_stage`, `PHASE_PREFIX`, `kind_of`, `phase_name`, `own_frozen`, `frozen_now`, `stage_name`, `state_words`, `said`, `is_ready`, `blueprint_open`, `frozen_while`, `is_held`, `Wait` (`text`), `waits_on` |
+| `decide/tickets.rs` | Obeya's ticket row from industry's list, frozen work marked on it, and where a ready ticket can be tried | A13, A22 | 5: `Ticket`, `tickets_from`, `PREVIEW_UP`, `TryIt`, `try_it` |
 | `decide/releases.rs` | Where a ticket sits among industry's releases, and the slot words | D8 | 5: `Places` (`from_releases`, `of`), `epic_refused`, `where_said` |
 | `decide/news.rs` | What a chat is told about its tickets, each thing once | A16, A22 | 8: `changes`, `ready_said`, `previews_up`, `Told`, `told_since_ready`, `tell_try`, `Acted`, `millwright_news` |
 | `decide/refs.rs` | Chat ids and ticket numbers, and where text names them | | 6: `chat_id`, `is_chat_id`, `ticket_number`, `chat_refs`, `ticket_refs`, `exact_only` |
@@ -511,7 +516,7 @@ report counts them, methods included.
 | `decide/skills.rs` | Plugin skills in a turn | D14 | 10: `SKILL_BYTES`, `FROM_THE_PLUGIN`, `FROM_A_PLUGIN`, `Shaping` (`shaped`, `keep`), `skills_hold`, `shaping`, `SHAPED_STAYS`, `shaped_refused` |
 | `decide/console.rs` | A piece of a ticket's session console, checked and cleaned | | 3: `SESSION_PIECE_MAX`, `Shown`, `session_piece` |
 | `plain.rs` | Industry's sentences in Obeya's words, the meaning kept. The walkers of a view and an answer are `Verbatim::plain_view` and `plain_answer` in answers.rs since O6.11 | D32 | 3: `sentence`, `unlabelled`, `says` |
-| `bridge.rs` | The bridge fragment: what industry merges into the public host bridge, from the tickets as last read | | 10: `NOTES_MAX`, `NOTE_CHARS`, `NOTES_FRESH_MS`, `notes_fresh`, `rfc3339`, `note_of`, `Fragment`, `MenuItem`, `Note`, `fragment` |
+| `bridge.rs` | The bridge fragment: what industry merges into the public host bridge, from the tickets as last read | | 7: `NOTES_FRESH_MS`, `notes_fresh`, `rfc3339`, `Fragment`, `MenuItem`, `Note`, `fragment` |
 | `related.rs` | Search by meaning, the small way: a word's stem and the words that mean the same | | 2: `stem`, `expand` |
 
 #### Departures (R5)
@@ -837,8 +842,8 @@ with this.
 
 Every check is at or below its fork value, and so is every max. The
 three reports are not checks and have no max, but grew: `public-items`
-580 at the fork, 690 at the tip; `page-exports` 200 at the fork, 215 at
-the tip; `core-surface` 172 at the fork, 190 at the tip (O6.3: the six
+580 at the fork, 679 at the tip; `page-exports` 200 at the fork, 215 at
+the tip; `core-surface` 172 at the fork, 186 at the tip (O6.3: the six
 new items of `decide::state` and its module line, less `urgent`, which
 went to the fixture; O6.4: the module lines of `decide::tickets` and
 `decide::releases` and `releases::where_said`, less `mark_frozen` and
@@ -856,7 +861,10 @@ private; VIS1: `related::GROUPS`, now private; O6.9: the module lines of
 `text`, `filing`, `frozen`, `skills` and `console`, and `console::Shown`,
 and `short_title`, `append_agreed` and `asks`, which went to the fixture
 and stay public there, and `AGREED`, which went there and is now
-private, so `public-items` rose by 5 and `core-surface` by 2; O6.10: `blueprint::Pressed`, less `took`, `progress_facts` and `Progress::json`, which went into `answers.rs` as `Verbatim::finished`, `progress` and `presses`, with `answers::Finished`, so `core-surface` fell by 2 and `public-items` rose by 2).
+private, so `public-items` rose by 5 and `core-surface` by 2; O6.10: `blueprint::Pressed`, less `took`, `progress_facts` and `Progress::json`, which went into `answers.rs` as `Verbatim::finished`, `progress` and `presses`, with `answers::Finished`, so `core-surface` fell by 2 and `public-items` rose by 2; VIS2:
+`state::OTHER_MAX`, `tickets::Hold`, `bridge::NOTES_MAX`,
+`bridge::NOTE_CHARS` and `bridge::note_of`, now private, so both fell
+by 5).
 
 The visibility pass, part 1 (VIS1), took `public-items` from 762 to
 674. In every module but `decide.rs`, `decide/`, `plain.rs` and
@@ -893,12 +901,31 @@ left, 94 items, has these causes:
 
 Of the 484 items outside the core, 99 are `pub(crate)` and 15
 `pub(super)`; the rest are named by the binary, `tests/it` or the
-crate's own tests. Part 2 of the pass, after O6.9 to O6.11 move them, takes the core's 188 the same way
-(`decide.rs` 69, `decide/` 107, `bridge.rs` 7, `plain.rs` 5; after O6.9,
-190: `decide.rs` 20, `decide/` 158), keeping
-what tehas-e2e uses: `decide::releases::Places`,
+crate's own tests.
+
+The visibility pass, part 2 (VIS2), took the core the same way, after
+O6.9 to O6.11 had moved its items: `decide.rs`, `decide/`, `plain.rs`
+and `bridge.rs` went from 189 to 184 (`core-surface` 191 to 186, with
+`related.rs`'s 2), and `public-items` from 682 to 677 (684 to 679 with O6.13c merged in). Five items no
+one else names are now private: `state::OTHER_MAX`, `tickets::Hold`,
+`bridge::NOTES_MAX`, `bridge::NOTE_CHARS` and `bridge::note_of`. Fourteen
+that were `pub` and only the crate names are now `pub(crate)` (among
+them `BUILTIN`, `PINS_MAX`, `PHASE_PREFIX`, `PREVIEW_UP`,
+`presses::same_press`, `Shaping::keep` and `plain::unlabelled`), which
+the report still counts, and so are `Ticket`'s `title` and `author`; eight fields that only
+serde or their own module reads are private (the fragment's `factory`
+and `time`, `MenuItem`'s `id` and `label`, `Ticket`'s `url`, `pinned`
+and `hold`, and `Hold`'s `reason`). What
+tehas-e2e uses stays public: `decide::releases::Places`,
 `decide::state::{Stage, stage_name, other_stage}` and
-`decide::tickets::{Ticket, tickets_from}`.
+`decide::tickets::{Ticket, tickets_from}` with `Ticket`'s `n`, `kind`,
+`stage` and `frozen`, each held by `tests/it/e2e_seam.rs`. The core's growth left, 169 at the fork to 184, is the
+module lines of the split (20 in `decide.rs`, where the fork had one
+file) and the named types the new modules hand over (`closing::Field`
+and `Asked`, `console::Shown`, `blueprint::Pressed`, `news::Acted`),
+which `tests/it` names in the decisions' own tests (AGENTS rule 5): a
+pure decision is reached directly there, so its inputs and outputs stay
+`pub`.
 
 `page-exports` grew from 200 to 215 by modules that name what the pages
 share, so that one module owns each kind of word (O8): `obeya-routes.js`
