@@ -1855,7 +1855,7 @@ async fn each_named_method_reads_industrys_samples() {
         (p.run.as_str(), p.offset, p.next, p.size),
         ("work-406-2", 0, 212, Some(212))
     );
-    assert!(decide::session_piece(&Console::Piece(p)).is_some());
+    assert!(decide::console::session_piece(&Console::Piece(p)).is_some());
 
     let a = playing("plan.json").await.plan(ON).await.unwrap();
     assert_eq!((a.read.moved, a.doc.as_json()), (1, &body("plan.json")));
@@ -2080,7 +2080,7 @@ async fn each_named_method_reads_industrys_samples() {
     assert_eq!((f.subs.len(), f.epic), (0, None));
 
     let k = playing("skills.json").await.skills(ON).await.unwrap();
-    assert!(decide::skills_hold(&k));
+    assert!(decide::skills::skills_hold(&k));
     // A 404 is a refusal like any other, in industry's words.
     let r = playing("skills.missing.json").await.skills(ON).await;
     assert_eq!(why(r), Why::Missing);

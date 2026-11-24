@@ -939,7 +939,7 @@ pub enum Comment {
     AskWaits(AskWaits),
 }
 
-/// `GET ticket/<n>/session[?offset=<o>]`, as `decide::session_piece` takes
+/// `GET ticket/<n>/session[?offset=<o>]`, as `decide::console::session_piece` takes
 /// it. Its checks (a run of 1 to 100 bytes, `next >= offset`, at most
 /// 64 KiB of text, control characters out) stay in the core.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
@@ -963,7 +963,7 @@ pub struct Piece {
     pub next: u64,
     pub text: String,
     /// Always there; one that is not a whole number reads as none (then
-    /// `next`), as `decide::session_piece` reads it.
+    /// `next`), as `decide::console::session_piece` reads it.
     #[serde(deserialize_with = "lenient_u64")]
     pub size: Option<u64>,
 }

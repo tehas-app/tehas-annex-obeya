@@ -5,18 +5,21 @@ use obeya::decide;
 #[test]
 fn names_are_listed_as_a_sentence_lists_them() {
     let n = |xs: &[&str]| xs.iter().map(|x| (*x).to_owned()).collect::<Vec<_>>();
-    assert_eq!(decide::listed(&n(&[])), "");
-    assert_eq!(decide::listed(&n(&["#450"])), "#450");
-    assert_eq!(decide::listed(&n(&["#450", "#452"])), "#450 and #452");
+    assert_eq!(decide::filing::listed(&n(&[])), "");
+    assert_eq!(decide::filing::listed(&n(&["#450"])), "#450");
     assert_eq!(
-        decide::listed(&n(&["#450", "#452", "#453"])),
+        decide::filing::listed(&n(&["#450", "#452"])),
+        "#450 and #452"
+    );
+    assert_eq!(
+        decide::filing::listed(&n(&["#450", "#452", "#453"])),
         "#450, #452 and #453"
     );
 }
 
 #[test]
 fn filing_says_what_was_filed_and_where_as_the_prototype() {
-    let one = decide::Filing {
+    let one = decide::filing::Filing {
         number: 442,
         subs: &[],
         epic: None,
@@ -39,7 +42,7 @@ fn filing_says_what_was_filed_and_where_as_the_prototype() {
     assert!(one.place("live", "0.8", None).contains("could not be read"));
     assert!(one.place("", "", None).contains("could not be read"));
 
-    let parent = decide::Filing {
+    let parent = decide::filing::Filing {
         number: 442,
         subs: &[443, 444],
         epic: None,
@@ -52,7 +55,7 @@ fn filing_says_what_was_filed_and_where_as_the_prototype() {
     assert!(parent.said().contains("with 2 sub-tickets under it"));
 
     // Sub-tickets filed into an epic join it; no parent is filed.
-    let joined = decide::Filing {
+    let joined = decide::filing::Filing {
         number: 405,
         subs: &[42, 43],
         epic: Some(405),
@@ -73,7 +76,7 @@ fn filing_says_what_was_filed_and_where_as_the_prototype() {
     );
 
     // One sub-ticket joining an epic reads as one, as the prototype has it.
-    let one = decide::Filing {
+    let one = decide::filing::Filing {
         number: 405,
         subs: &[42],
         epic: Some(405),
@@ -91,7 +94,7 @@ fn filing_says_what_was_filed_and_where_as_the_prototype() {
         "It is part of epic **#405 Search**, in **0.11**. An epic ships as one."
     );
 
-    let into = decide::Filing {
+    let into = decide::filing::Filing {
         number: 446,
         subs: &[],
         epic: Some(415),
@@ -106,28 +109,29 @@ fn filing_says_what_was_filed_and_where_as_the_prototype() {
 
 #[test]
 fn a_large_idea_is_an_epic_of_its_parts_and_a_small_one_one_ticket() {
-    use decide::Shape;
+    use decide::filing::Shape;
     let part = "## What\n\nThe box.\n\n## Done when\n\n- It finds a ticket by its title.";
     let bold = "**What:** the index.\n**Done when:** a search answers at once.";
-    assert_eq!(decide::draft_shape("idea", &[]), Ok(Shape::One));
-    assert_eq!(decide::draft_shape("problem", &[]), Ok(Shape::One));
+    assert_eq!(decide::filing::draft_shape("idea", &[]), Ok(Shape::One));
+    assert_eq!(decide::filing::draft_shape("problem", &[]), Ok(Shape::One));
     assert_eq!(
-        decide::draft_shape("idea", &[("Box", part), ("Index", bold), ("Rank", part)]),
+        decide::filing::draft_shape("idea", &[("Box", part), ("Index", bold), ("Rank", part)]),
         Ok(Shape::Epic(3))
     );
     // A problem is never split, and one part alone is the ticket itself.
-    assert!(decide::draft_shape("problem", &[("A", part), ("B", part)]).is_err());
-    assert!(decide::draft_shape("idea", &[("A", part)]).is_err());
+    assert!(decide::filing::draft_shape("problem", &[("A", part), ("B", part)]).is_err());
+    assert!(decide::filing::draft_shape("idea", &[("A", part)]).is_err());
     // Each part says what it is and when it is done.
-    assert!(decide::draft_shape("idea", &[("A", part), ("B", "")]).is_err());
-    assert!(decide::draft_shape("idea", &[("A", part), ("B", "## What\n\nIt.")]).is_err());
+    assert!(decide::filing::draft_shape("idea", &[("A", part), ("B", "")]).is_err());
+    assert!(decide::filing::draft_shape("idea", &[("A", part), ("B", "## What\n\nIt.")]).is_err());
     assert!(
-        decide::draft_shape("idea", &[("A", part), ("B", "Whatever.\n\nDone whenever.")]).is_err()
+        decide::filing::draft_shape("idea", &[("A", part), ("B", "Whatever.\n\nDone whenever.")])
+            .is_err()
     );
-    let many = vec![("A", part); decide::SUBS_MAX + 1];
-    assert!(decide::draft_shape("idea", &many).is_err());
+    let many = vec![("A", part); decide::filing::SUBS_MAX + 1];
+    assert!(decide::filing::draft_shape("idea", &many).is_err());
     assert_eq!(
-        decide::draft_shape("idea", &many[..decide::SUBS_MAX]),
-        Ok(Shape::Epic(decide::SUBS_MAX))
+        decide::filing::draft_shape("idea", &many[..decide::filing::SUBS_MAX]),
+        Ok(Shape::Epic(decide::filing::SUBS_MAX))
     );
 }

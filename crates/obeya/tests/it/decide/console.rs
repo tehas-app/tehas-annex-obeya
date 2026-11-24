@@ -9,7 +9,9 @@ fn a_session_piece_is_checked_and_cleaned() {
     // As the port reads industry's answer: a shape that does not read as
     // a console is none, as a piece that does not hold.
     let piece = |v: serde_json::Value| {
-        obeya::answers::read::<obeya::answers::Console>(&v).and_then(|c| decide::session_piece(&c))
+        obeya::answers::read::<obeya::answers::Console>(&v)
+            .and_then(|c| decide::console::session_piece(&c))
+            .map(|s| json!(s))
     };
     assert_eq!(piece(json!({"run": null})), Some(json!({"run": null})));
     let p = piece(
@@ -30,7 +32,7 @@ fn a_session_piece_is_checked_and_cleaned() {
     assert!(piece(json!({"text": "x"})).is_none());
     // Industry 2.0 always says the size; a piece without it does not read.
     assert!(piece(json!({"run": "w", "live": true, "offset": 0, "next": 0, "text": ""})).is_none());
-    let big = "x".repeat(decide::SESSION_PIECE_MAX + 1);
+    let big = "x".repeat(decide::console::SESSION_PIECE_MAX + 1);
     assert!(
         piece(json!({"run": "w", "live": true, "offset": 0, "next": 1, "size": 1, "text": big}))
             .is_none()
