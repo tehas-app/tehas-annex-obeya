@@ -59,7 +59,7 @@ impl HttpIndustry {
     /// Industry at `base` (`http://10.0.3.1`), as the landing site at origin
     /// `landing`, with Obeya's key.
     pub fn new(base: &str, landing: &str, key: Secret) -> Result<HttpIndustry, String> {
-        let host = crate::config::authority(landing)
+        let host = crate::origin::authority(landing)
             .and_then(|a| HeaderValue::from_str(a).ok())
             .ok_or("the landing site is not an origin")?;
         let mut http = HttpConnector::new();

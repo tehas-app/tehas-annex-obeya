@@ -250,8 +250,8 @@ why = "Added by the ratchet pull request (obeya-v2-ratchet), at today's count: o
 [[check]]
 id = "core-effects"
 rule = "R3"
-what = "the core (decide, plain, bridge, related, and any module under them) uses no network, clock, randomness, file, process or environment, nor lib.rs's helpers that do (now_ms, random, random_id, group_secret, scrubbed)"
-pattern = '\b(tokio|hyper|rusqlite|ring::rand|std::fs|std::net|std::process|std::env|SystemTime|Instant::now|now_ms\(\))|\b(now_ms|random|random_id|group_secret|scrubbed)\b\s*(::\s*<[^>]*>\s*)?\(|crate::(\{[^}]*\b)?(now_ms|random|random_id|group_secret|scrubbed)\b'
+what = "the core (decide, plain, bridge, related, and any module under them) uses no network, clock, randomness, file, process or environment, nor lib.rs's helpers that do (now_ms, random, random_id) or secrets.rs's (group_secret, scrubbed, obeya_key), by any path"
+pattern = '\b(tokio|hyper|rusqlite|ring::rand|std::fs|std::net|std::process|std::env|SystemTime|Instant::now|now_ms\(\))|\b(now_ms|random|random_id|group_secret|scrubbed|obeya_key)\b\s*(::\s*<[^>]*>\s*)?\(|crate::(secrets\b|(\{[^}]*\b)?(now_ms|random|random_id|group_secret|scrubbed|obeya_key|secrets)\b)'
 files = [
   "crates/obeya/src/decide.rs", "crates/obeya/src/decide/**",
   "crates/obeya/src/plain.rs", "crates/obeya/src/plain/**",
@@ -260,7 +260,7 @@ files = [
 ]
 comment = "//"
 max = 0
-why = "The ratchet pull request (obeya-v2-ratchet) widens the check to the core's directories, so a split decide/ (O6) stays covered, and to lib.rs's helpers that reach the clock, randomness, files or the environment (now_ms, random, random_id, group_secret, scrubbed); the core uses only the pure hex and sha256. Still 0."
+why = "The ratchet pull request (obeya-v2-ratchet) widens the check to the core's directories, so a split decide/ (O6) stays covered, and to lib.rs's helpers that reach the clock, randomness, files or the environment (now_ms, random, random_id, group_secret, scrubbed); the core uses only the pure hex and sha256. Still 0. O7.2d (branch obeya-v2-o7-2d) moved group_secret and scrubbed into src/secrets.rs with the new obeya_key (O7.2f), so the pattern counts `crate::secrets` itself, a list naming it, and obeya_key, called or imported; still 0."
 
 [[check]]
 id = "core-inward"
@@ -541,10 +541,10 @@ id = "adapters-inward"
 rule = "R8"
 what = "the adapters (industry, gateway, memory) name no module of the program, nor lib.rs's program items (the clock, randomness, the keys, the secrets, scrubbed)"
 standard = "rust-inward"
-only = ["industry", "gateway", "memory", "answers", "asks", "outcomes", "plain", "decide", "model", "Fut"]
+only = ["industry", "gateway", "memory", "answers", "asks", "outcomes", "origin", "plain", "decide", "model", "Fut"]
 files = ["crates/obeya/src/industry.rs", "crates/obeya/src/industry/**", "crates/obeya/src/gateway.rs", "crates/obeya/src/gateway/**", "crates/obeya/src/memory.rs", "crates/obeya/src/memory/**"]
-max = 6
-why = "With O7.2a merged: `outcomes` (Down, Fail, Refusal, Why) is in `only`, since O7.2a moved the outcomes beside the answers as port types. Added by O7.1 (branch obeya-v2-o7-1) at today's count. The 2: industry/http.rs:62 (crate::config::authority, O7.2d moves it to origin) and memory.rs:292 (crate::scrubbed, O7.2f hands it to VipuneMemory::new), to 0. A grouped import wrapped over several lines is counted by adapters-inward-lists. Fork-value correction (shared architecture.py tightening, PM work-a8's ruling, 2026-11-24): the old pattern did not see an adapter reaching the program by a name the denylist did not list. The check now names the standard rust-inward, an allowlist of what an adapter may reach: the industry port and the adapters' own modules (industry, gateway, memory), the answer types (answers, asks, plain), the core (decide), the model port (model) and lib.rs's Fut, the future every port returns. 2 to 6: gateway.rs:25 and industry/http.rs:32 (crate::Secret), memory.rs:19 (crate::related) and memory.rs:20 (crate::store), besides the two before, industry/http.rs:62 (crate::config::authority) and memory.rs:292 (crate::scrubbed). O7.2d and O7.2f take the two before; the four now seen wait for the O7 step that cuts the adapters' crates, which names what each is handed in their place, to 0. A fork-value correction, not a rise."
+max = 4
+why = "O7.2d and O7.2f (branch obeya-v2-o7-2d), merged with the tightened checks: 6 to 4. http.rs reads crate::origin::authority, and `origin` is in `only`: the O7 design puts it in the port crate (O7.5) beside `Fut`, so an adapter may reach it; VipuneMemory::new takes the scrub from main.rs, so memory.rs no longer names crate::scrubbed. The 4 left: crate::Secret (gateway.rs:25, industry/http.rs:32), which O7.5 moves into the port, and crate::related and crate::store (memory.rs:19, 20), which O7.6 and O7.7 settle. With O7.2a merged: `outcomes` (Down, Fail, Refusal, Why) is in `only`, since O7.2a moved the outcomes beside the answers as port types. Added by O7.1 (branch obeya-v2-o7-1) at today's count. The 2: industry/http.rs:62 (crate::config::authority, O7.2d moves it to origin) and memory.rs:292 (crate::scrubbed, O7.2f hands it to VipuneMemory::new), to 0. A grouped import wrapped over several lines is counted by adapters-inward-lists. Fork-value correction (shared architecture.py tightening, PM work-a8's ruling, 2026-11-24): the old pattern did not see an adapter reaching the program by a name the denylist did not list. The check now names the standard rust-inward, an allowlist of what an adapter may reach: the industry port and the adapters' own modules (industry, gateway, memory), the answer types (answers, asks, plain), the core (decide), the model port (model) and lib.rs's Fut, the future every port returns. 2 to 6: gateway.rs:25 and industry/http.rs:32 (crate::Secret), memory.rs:19 (crate::related) and memory.rs:20 (crate::store), besides the two before, industry/http.rs:62 (crate::config::authority) and memory.rs:292 (crate::scrubbed). O7.2d and O7.2f take the two before; the four now seen wait for the O7 step that cuts the adapters' crates, which names what each is handed in their place, to 0. A fork-value correction, not a rise."
 
 [[check]]
 id = "adapters-inward-lists"
@@ -553,11 +553,11 @@ what = "the adapters import no module of the program, nor lib.rs's program items
 mode = "spans"
 start = '\buse\s+crate::\{'
 end = ';'
-pattern = '\b(web|fixture|turn|tools|session|live|config|assets|debug|mask|now_ms|same|random|random_id|escape|group_secret|scrubbed|OBEYA_KEY|GATEWAY_KEY_FILE|KEY_MIN)\b'
+pattern = '\b(web|fixture|turn|tools|session|live|config|assets|debug|mask|now_ms|same|random|random_id|escape|secrets|group_secret|scrubbed|obeya_key|OBEYA_KEY|GATEWAY_KEY_FILE|KEY_MIN)\b'
 files = ["crates/obeya/src/industry.rs", "crates/obeya/src/industry/**", "crates/obeya/src/gateway.rs", "crates/obeya/src/gateway/**", "crates/obeya/src/memory.rs", "crates/obeya/src/memory/**"]
 comment = "//"
 max = 0
-why = "Added by O7.1 (branch obeya-v2-o7-1) at today's count, 0: adapters-inward reads one line at a time, so a list rustfmt wraps would hide its names from it. A one-line list is counted by both checks."
+why = "Added by O7.1 (branch obeya-v2-o7-1) at today's count, 0: adapters-inward reads one line at a time, so a list rustfmt wraps would hide its names from it. A one-line list is counted by both checks. O7.2d adds secrets and obeya_key to its names, as adapters-inward's; still 0."
 
 [[check]]
 id = "port-to-adapter"
