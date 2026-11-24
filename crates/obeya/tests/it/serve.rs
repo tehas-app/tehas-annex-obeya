@@ -5,6 +5,7 @@ use std::os::unix::fs::PermissionsExt as _;
 use std::os::unix::process::ExitStatusExt as _;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Stdio};
+use std::sync::mpsc::{self, RecvTimeoutError};
 use std::time::{Duration, Instant};
 
 use crate::common::{KEY, TestDir, good_config};
@@ -280,6 +281,17 @@ fn a_failure_that_is_not_a_setting_is_1() {
     }
 }
 
+/// A child that is killed and waited for when the test leaves, so a
+/// failed assert does not leave a fixture serving.
+struct Killed(Child);
+
+impl Drop for Killed {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
 /// Exit 0 is "done", and a serve is never done by itself: it serves until
 /// it is stopped, and a stop is the signal's, with no exit code (no signal
 /// is handled, so `ExitCode::SUCCESS` after `serve` is not reached). A
@@ -288,25 +300,37 @@ fn a_failure_that_is_not_a_setting_is_1() {
 fn a_serve_runs_until_it_is_stopped_and_the_stop_is_the_signals() {
     let dir = TestDir::new();
     let state: PathBuf = dir.path().join("state");
-    let mut child = serve_fixture(&state, "127.0.0.1:0");
-    let mut err = BufReader::new(child.stderr.take().unwrap());
-    let mut line = String::new();
-    let started = Instant::now();
-    while !line.contains("the fixture serves http://") {
-        line.clear();
-        if err.read_line(&mut line).unwrap() == 0 || started.elapsed() > Duration::from_secs(20) {
-            let _ = child.kill();
-            panic!("the fixture did not start: {line}");
+    let mut child = Killed(serve_fixture(&state, "127.0.0.1:0"));
+    // A read blocks, so stderr is read on a thread and the deadline is
+    // kept here, where a start that stalls still fails.
+    let err = BufReader::new(child.0.stderr.take().unwrap());
+    let (lines, said) = mpsc::channel();
+    std::thread::spawn(move || {
+        for line in err.lines() {
+            let Ok(line) = line else { break };
+            if lines.send(line).is_err() {
+                break;
+            }
+        }
+    });
+    let deadline = Instant::now() + Duration::from_secs(20);
+    loop {
+        let left = deadline.saturating_duration_since(Instant::now());
+        match said.recv_timeout(left) {
+            Ok(line) if line.contains("the fixture serves http://") => break,
+            Ok(_) => {}
+            Err(RecvTimeoutError::Timeout) => panic!("the fixture did not start in 20 s"),
+            Err(RecvTimeoutError::Disconnected) => panic!("the fixture ended before it served"),
         }
     }
     std::thread::sleep(Duration::from_millis(200));
-    assert!(child.try_wait().unwrap().is_none(), "it ended by itself");
+    assert!(child.0.try_wait().unwrap().is_none(), "it ended by itself");
     let killed = Command::new("kill")
-        .args(["-TERM", &child.id().to_string()])
+        .args(["-TERM", &child.0.id().to_string()])
         .status()
         .unwrap();
     assert!(killed.success());
-    let status = child.wait().unwrap();
+    let status = child.0.wait().unwrap();
     assert_eq!(status.code(), None, "{status}");
     assert_eq!(status.signal(), Some(15), "{status}");
 }
