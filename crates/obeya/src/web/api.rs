@@ -29,6 +29,8 @@ use crate::turn::{self, Mode};
 const KEEP_ALIVE: Duration = Duration::from_secs(15);
 const STREAM_LIFE: Duration = Duration::from_secs(600);
 const SEARCH_MAX: usize = 50;
+/// A search of the person's chats that cannot be read, as the page shows it.
+const SEARCH_UNREAD: &str = "Search cannot be read just now.";
 
 type R = Response<Out>;
 
@@ -1472,27 +1474,28 @@ fn search(app: &Arc<App>, who: &Who, f: &str, q: Option<&str>) -> R {
     let Ok(p) = app.stores.person(&who.login) else {
         return store_failed();
     };
-    // The page shows a search that cannot be read as nothing found until
-    // it can say so; the failure is logged, never guessed into hits.
-    let found = app.search_messages(&who.login, f, words, SEARCH_MAX);
-    if found.is_none() {
+    // A search that cannot be read is named, never answered as nothing
+    // found: the page says so in place of the hits.
+    let Some(found) = app.search_messages(&who.login, f, words, SEARCH_MAX) else {
         eprintln!("tehas-obeya: search: the person's chats cannot be read");
+        return error(StatusCode::SERVICE_UNAVAILABLE, SEARCH_UNREAD);
+    };
+    let mut messages: Vec<Value> = Vec::new();
+    for h in found {
+        let c = match p.chat(f, &h.cid) {
+            Ok(Some(c)) => c,
+            Ok(None) => continue,
+            Err(_) => return error(StatusCode::SERVICE_UNAVAILABLE, SEARCH_UNREAD),
+        };
+        let by = match h.who.as_str() {
+            "person" => format!("@{}", who.login),
+            "helper" => c.helper.clone(),
+            _ => "a note".to_owned(),
+        };
+        messages.push(json!({"kind": "message", "cid": h.cid, "seq": h.seq,
+                    "title": c.title.unwrap_or_else(|| "A new chat".to_owned()),
+                    "who": by, "snippet": h.snippet, "at": h.at, "related": h.related}));
     }
-    let messages: Vec<Value> = found
-        .unwrap_or_default()
-        .into_iter()
-        .filter_map(|h| {
-            let c = p.chat(f, &h.cid).ok()??;
-            let by = match h.who.as_str() {
-                "person" => format!("@{}", who.login),
-                "helper" => c.helper.clone(),
-                _ => "a note".to_owned(),
-            };
-            Some(json!({"kind": "message", "cid": h.cid, "seq": h.seq,
-                        "title": c.title.unwrap_or_else(|| "A new chat".to_owned()),
-                        "who": by, "snippet": h.snippet, "at": h.at, "related": h.related}))
-        })
-        .collect();
     ok(&json!({"tickets": hits, "messages": messages}))
 }
 
