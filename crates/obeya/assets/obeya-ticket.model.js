@@ -5,11 +5,12 @@ import { render } from "./obeya-markdown.js";
 import { ago, closedOf, closedStages, fileLabel, isEpic, isWizard, minor, shapedWith, stageName, ticketPresses, tryIt, words } from "./obeya-text.js";
 import { refs, ticketOf } from "./obeya-store.js";
 import { stages } from "./obeya-progress.js";
+/** @import { TicketModel } from "./obeya-types" */
 
 /** @type {Record<string, string>} */
 const PILL = { done: "done", ship: "done", build: "run", plan: "run", stop: "ask", review: "wait", idea: "wait", queue: "go" };
 
-/** @param {import("./obeya-store.js").State} s @param {DOMStringMap} _p @param {number} now */
+/** @param {import("./obeya-store.js").State} s @param {DOMStringMap} _p @param {number} now @returns {TicketModel} */
 export function model(s, _p, now) {
   if (!s.sheet || s.sheet.kind !== "ticket") return { open: false };
   const c = s.cur.chat, R = refs(s);
@@ -25,9 +26,8 @@ export function model(s, _p, now) {
       file: shaped ? null : fileLabel(d.epic, on), shaped, busy: !!(c && s.busy["file:" + c.cid]), can: s.canFile && s.readable };
   }
   const t = ticketOf(s, n), v = s.view && s.view.issue === n ? s.view : null;
-  /** @type {any} */
-  const m = { open: true, n, epic: !!(t && t.isEpic) || (c ? isEpic(c) || !!c.joined : false), title: (v && v.title) || (t && t.title) || (c && c.title) || "#" + n, loading: !v || !s.readable, down: s.down || !s.readable };
-  if (m.loading || !v) return m;
+  const m = { open: /** @type {const} */ (true), n, epic: !!(t && t.isEpic) || (c ? isEpic(c) || !!c.joined : false), title: (v && v.title) || (t && t.title) || (c && c.title) || "#" + n, down: !!s.down || !s.readable };
+  if (!v || !s.readable) return { ...m, loading: true };
   // The view's own word on frozen, read with its state, before an older row's.
   const stage = v.stage || (t && t.stage) || "queue", frozen = "frozen" in v ? !!v.frozen : !!(t && t.frozen);
   const ps = ticketPresses(v, n, frozen, s.busy);
@@ -35,7 +35,7 @@ export function model(s, _p, now) {
   // A closed ticket (D15) has left the line: its stages have no current
   // one, no place in line and no fact, and its view no detail.
   const closed = closedOf(v);
-  Object.assign(m, {
+  return { ...m, loading: false,
     url: v.url || (t && t.url) || "", pill: closed ? "done" : PILL[stage] || "go", says: closed ? closed.says : t ? words(t) : (v.state && v.state.says) || stageName(stage), author: t ? t.author : "",
     html: render(v.text || "", R), stages: m.epic ? null : closed ? closedStages(stages(v, stage)) : stages(v, stage).map((x, i) => ({ ...x, small: v.progress && v.progress.stages && v.progress.stages[i] && v.progress.stages[i].fact ? v.progress.stages[i].fact.text : x.small })),
     detail: !closed && v.progress && v.progress.detail ? { tone: v.progress.detail.tone, rows: (v.progress.detail.rows || []).map((row) => row.map((p) => (p.kind === "since" ? { kind: "since", pre: p.pre, minutes: Math.max(1, Math.round((now / 1000 - Number(p.at)) / 60)) } : p))), ticks: v.progress.detail.ticks || null } : null,
@@ -55,6 +55,5 @@ export function model(s, _p, now) {
     releases: ((s.releases || {}).slots || []).filter((x) => x.title).map((x) => ({ slot: x.slot, label: minor(x.title) + " (" + x.slot + ")" })),
     parts: (t && t.parts && t.parts.length ? t.parts : []).map((k) => { const p = ticketOf(s, k); return { n: k, title: p ? p.title : "", stage: p ? p.stage : "queue", words: p ? words(p) : "" }; }),
     comments: (v.logbook || []).filter((e) => e.kind !== "opened" && e.kind !== "closed").map((e) => ({ who: e.who || "", at: ago(e.at, now), html: render(e.text || "", R), bot: /\[bot\]$/.test(e.who || "") })),
-  });
-  return m;
+  };
 }

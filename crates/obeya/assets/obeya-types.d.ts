@@ -11,6 +11,7 @@ import type { Feed } from "./kit/feed.js";
 import type { model as commands } from "./obeya-commands.model.js";
 import type { model as dock } from "./obeya-dock.model.js";
 import type { model as search, mark } from "./obeya-search.model.js";
+import type { ticketPresses } from "./obeya-text.js";
 
 // A chat as the page lists it (obeya-store.js names it Chat for the models).
 export type Chat = {
@@ -99,7 +100,9 @@ export type Line = {
   draft?: Draft | null; shaped?: string[]; status?: Status | null; queued?: string | null; after?: number; failed?: boolean;
 };
 
-// The chat's model (obeya-chat.model.js), as its island draws it.
+// The chat's model (obeya-chat.model.js), as its island draws it. A change
+// card (obeya-edit.render.js) shows an edit.
+export type EditCard = { n: number; titleWas: string; title: string; was: string; body: string; state: string; shaped?: string | null };
 export type Hello = { greet: string; login: string; says: string; release: string };
 export type Topic = {
   kind: string; n: number | null; epic: boolean; title: string; cid: string; helper: string; pinned: boolean;
@@ -115,7 +118,7 @@ export type LineView = {
   seq: number; who: string; key: number | string; day?: string; try?: { url: string; host: string } | null;
   html: string; text: string; files?: { name: string; size: number; kind: string }[]; queued?: string;
   adds?: { n: number; point: string; shaped: string | null };
-  edit?: { n: number; titleWas: string; title: string; was: string; body: string; state: string; shaped: string | null };
+  edit?: EditCard;
   status?: { cls: string; from: string | null; to: string | null; says: string | null }; failed?: boolean;
   choices?: { offer: boolean; chosen: string | null; items: { id: string; label: string; enabled: boolean; why: string | null; busy: boolean }[] };
   press?: { label: string; busy: boolean; off: boolean }; draft?: DraftCard;
@@ -290,3 +293,41 @@ export type Mega = (MegaHead & { which: string | null; ready: false })
 
 // The toast element obeya-page.js defines.
 export type Toast = HTMLElement & { say: (text: string, act?: { label: string; fn: () => void }) => void };
+
+// A piece of a ticket's session, its debug output and the issue filed from
+// it, as the page API's /session, /debug and /report answer.
+export type SessionPiece = { run?: string; text?: string; next?: unknown; live?: boolean };
+export type DebugOut = {
+  text: string; flow: string; markdown?: string; jsonl?: string; title?: string;
+  report?: { can?: boolean; repo?: string; private?: boolean } | null;
+};
+export type Filed = { number?: number; url: string; repo?: string };
+
+// A step of the tour (obeya-tour.js): its title and words; `at`, the places
+// it points at, the first one on the page and drawn (none: the card sits in
+// the middle); `show`, what to open first. A part with `side` opens the side
+// on a narrow screen.
+export type TourStep = { title: string; text: string; at?: string[]; show?: { mega?: string; board?: boolean; menu?: boolean } };
+export type TourPart = { key: string; name: string; side?: boolean; steps: TourStep[] };
+
+// The ticket view's model (obeya-ticket.model.js): closed, waiting for the
+// view, a draft not filed yet, or the ticket shown.
+type Presses = ReturnType<typeof ticketPresses>;
+export type Stage = { key: string; name: string; mark: string; small: string };
+export type TicketLoading = { open: true; loading: true; draft?: undefined; title: string } & ({ n?: undefined; epic?: undefined; down?: undefined } | { n: number; epic: boolean; down: boolean });
+export type TicketDraft = {
+  open: true; draft: true; loading?: undefined; n?: undefined; epic?: undefined; seq: number; title: string; kind: string[]; login: string;
+  html: string; subs: { title: string; on: boolean }[] | null; file: string | null; shaped: string | null; busy: boolean; can: boolean;
+};
+export type TicketShown = {
+  open: true; loading: false; draft?: undefined; n: number; epic: boolean; title: string; down: boolean;
+  url: string; pill: string; says: string; author: string; html: string; stages: Stage[] | null;
+  detail: { tone: string; rows: ProgressPart[][]; ticks: { at: number; total: number } | null } | null;
+  frozen: string | null; actions: Presses["actions"] | null; question: Presses["question"]; stale: string | null;
+  ask: { question: string; options: string[] } | null; acts: string[]; pr: string | null | undefined;
+  tryIt: { url: string; host: string } | null; release: string | null; inRelease: boolean; debug: boolean;
+  ships: { epic: number; in: string } | null; releases: { slot: string; label: string }[];
+  parts: { n: number; title: string; stage: string; words: string }[]; comments: { who: string; at: string; html: string; bot: boolean }[];
+};
+export type TicketAct = Presses["actions"][number];
+export type TicketModel = Shut | TicketLoading | TicketDraft | TicketShown;
