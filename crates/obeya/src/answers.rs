@@ -376,7 +376,7 @@ pub enum RollState {
 impl Roll {
     /// Whether it hangs together: only a factory that rolls has a state
     /// other than off, and one that waits says why.
-    pub fn sound(&self) -> bool {
+    fn sound(&self) -> bool {
         (self.state == RollState::Off || self.mode == RollMode::Prepare)
             && (self.state != RollState::Waiting || self.why.is_some())
     }
@@ -793,7 +793,7 @@ pub struct Verbatim(Value);
 impl Verbatim {
     /// The document in `bytes`: industry's JSON, or `{}` when it is not
     /// JSON, as every answer has been read.
-    pub fn parse(bytes: &[u8]) -> Verbatim {
+    pub(crate) fn parse(bytes: &[u8]) -> Verbatim {
         Verbatim(
             serde_json::from_slice(bytes).unwrap_or_else(|_| Value::Object(Default::default())),
         )
@@ -805,17 +805,17 @@ impl Verbatim {
     }
 
     /// Industry's own sentence in it, when it gave one.
-    pub fn said(&self) -> Option<&str> {
+    pub(crate) fn said(&self) -> Option<&str> {
         self.0["error"].as_str()
     }
 
     /// Industry's sentences in a ticket's view, in Obeya's words.
-    pub fn plain_view(&mut self) {
+    pub(crate) fn plain_view(&mut self) {
         crate::plain::view(&mut self.0);
     }
 
     /// An answer's `said` and `error`, in Obeya's words.
-    pub fn plain_answer(&mut self) {
+    pub(crate) fn plain_answer(&mut self) {
         crate::plain::answer(&mut self.0);
     }
 
@@ -825,7 +825,7 @@ impl Verbatim {
     /// both presses off and says they cannot be read, never on (D24). A roll
     /// that does not read, or does not hang together, is left out of its
     /// offer: the page then says nothing of it, never that it rolls (D13).
-    pub fn plain_presses(&mut self) {
+    pub(crate) fn plain_presses(&mut self) {
         let body = &mut self.0;
         if let Some(b) = body.as_object_mut() {
             let r = b.entry("release").or_insert(Value::Null);

@@ -8,13 +8,13 @@ use std::ops::Range;
 use serde_json::Value;
 
 /// What stands where a secret was.
-pub const HIDDEN: &str = "[hidden]";
+const HIDDEN: &str = "[hidden]";
 
 /// Every string in `v`, its keys left as they are, masked by
 /// [`mask_secrets`], and the value of a field whose name names a secret
 /// (`{"token": "..."}`) hidden whole when it is a string, number or
 /// boolean: the rules on text never see a field's name.
-pub fn mask_value(v: &mut Value) {
+pub(crate) fn mask_value(v: &mut Value) {
     match v {
         Value::String(s) => *s = mask_secrets(s),
         Value::Array(items) => items.iter_mut().for_each(mask_value),
@@ -67,7 +67,7 @@ const NAMES: &[&str] = &[
 /// line: the value of a name that names a secret (`TOKEN=...`, `"password":
 /// "..."`, `--token ...`), an `Authorization` header's whole value, what
 /// follows `Bearer`, a password in an address, and known token shapes.
-pub fn mask_secrets(text: &str) -> String {
+pub(crate) fn mask_secrets(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     for (i, line) in text.split('\n').enumerate() {
         if i > 0 {

@@ -23,32 +23,32 @@ const SYSTEM_TICKET: &str = include_str!("system-ticket.md");
 /// The persona and the decided tone, the same for every helper (the spec's
 /// section 8, "The persona").
 const SYSTEM_VOICE: &str = include_str!("system-voice.md");
-pub const TOOL_ROUNDS: usize = 3;
+const TOOL_ROUNDS: usize = 3;
 
 /// Said in the person's place when a ticket chat is just made.
-pub const INTRO: &str = "(Obeya, not the person: the person just opened this chat. Say in one to three sentences where it stands and what can be done next, and offer what fits.)";
+pub(crate) const INTRO: &str = "(Obeya, not the person: the person just opened this chat. Say in one to three sentences where it stands and what can be done next, and offer what fits.)";
 /// Sent back with an answer that speaks of a button no tool offered.
 const PHANTOM: &str = "(Obeya, not the person: your answer speaks of a button to press, but no button was offered, so the person sees none. Call the tool that offers it, if it fits, and answer again; or answer again without speaking of a button.)";
-pub const TOOLS_PER_ROUND: usize = 3;
-pub const REPLY_CHARS: usize = 2000;
+const TOOLS_PER_ROUND: usize = 3;
+const REPLY_CHARS: usize = 2000;
 const LINES_GIVEN: usize = 24;
 const OTHER_CHATS: usize = 30;
 const RESULT_BYTES: usize = 24_000;
 
 /// How the system prompt names a ticket chat's ticket: then `ticket #<n>.`
 /// or `epic #<n>.`
-pub const ABOUT: &str = "This chat is about ";
+pub(crate) const ABOUT: &str = "This chat is about ";
 /// Before `decide::state::frozen_while` in the ticket's line of the system prompt.
-pub const FROZEN_WHILE: &str = " It is frozen while ";
+pub(crate) const FROZEN_WHILE: &str = " It is frozen while ";
 /// Before the ticket's brief, as JSON, on its own line of the system prompt.
-pub const TICKET_DATA: &str = "The ticket now, as data: ";
+pub(crate) const TICKET_DATA: &str = "The ticket now, as data: ";
 /// Before a note's text, said in the person's place; a closing bracket
 /// after it.
-pub const NOTE_LEAD: &str = "(A note in the chat, not from the person: ";
+pub(crate) const NOTE_LEAD: &str = "(A note in the chat, not from the person: ";
 
 /// What starts a turn.
 #[derive(Clone, Debug, PartialEq)]
-pub enum Mode {
+pub(crate) enum Mode {
     /// The person's last line asks something.
     Message,
     /// A ticket chat was just made: say where the ticket stands.
@@ -63,15 +63,15 @@ pub const CATCH_UP: &str = "What you asked while it was frozen";
 pub const CATCH_UP_ASK: &str = "(Obeya, not the person: the work is done, so the ticket is no longer frozen. Answer these requests the person made while it was frozen together, starting with \"What you asked while it was frozen\": ";
 /// What the helper is told while a blueprint session is open (D16): its
 /// first sentence, which survives any cut of the brief, and the rest.
-pub const SESSION_IS_OPEN: &str = "A blueprint session is open.";
+pub(crate) const SESSION_IS_OPEN: &str = "A blueprint session is open.";
 const SESSION_OPEN: &str = "The planner read the ticket's text when it began and does not read it again until it ends, so a point or a change for the text reaches only a later refine or build. The person's words reach the planner only by Reply to the planner.";
-pub const BUSY: &str = "The helper is busy just now. Try again in a moment.";
+const BUSY: &str = "The helper is busy just now. Try again in a moment.";
 pub const FAILED: &str = "The helper could not answer just now. Try again soon.";
-pub const TRY_AGAIN: &str = "Try again";
+const TRY_AGAIN: &str = "Try again";
 
 /// The line a turn that could not answer leaves: it says so and offers to
 /// try again. Marked `failed`, so a later turn is not given it as an answer.
-pub fn failed_data() -> LineData {
+fn failed_data() -> LineData {
     LineData {
         failed: true,
         choices: Some(Choices {
@@ -228,7 +228,7 @@ fn system(
 }
 
 /// `value` in at most `room` bytes of JSON, its long texts cut, or None.
-pub fn fit(value: &Value, room: usize) -> Option<Value> {
+fn fit(value: &Value, room: usize) -> Option<Value> {
     if value.to_string().len() <= room {
         return Some(value.clone());
     }
@@ -299,7 +299,13 @@ fn message_of(line: &crate::store::Line) -> Option<Message> {
 
 /// Runs one turn and writes what it left: a reply, choices, a draft card,
 /// or a note saying it could not answer. Whether a decision is now open.
-pub async fn run(app: Arc<App>, login: String, factory: String, cid: String, mode: Mode) -> bool {
+pub(crate) async fn run(
+    app: Arc<App>,
+    login: String,
+    factory: String,
+    cid: String,
+    mode: Mode,
+) -> bool {
     let lock = app.turn_lock(&login, &cid);
     let _held = lock.lock().await;
     let Ok(p) = app.stores.person(&login) else {
