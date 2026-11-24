@@ -36,8 +36,9 @@ pub fn ticket_number(s: &str) -> Option<u64> {
 }
 
 /// The chat ids a message mentions as `#k7m2q9x4a` or `Name#k7m2q9x4a`,
-/// each once, in order. Any nine letters and digits with a letter, so a
-/// mention of someone else's chat is seen too, and refused.
+/// each once, in order. Only the id form, as the page links it, so text
+/// that cannot be a chat id is not a mention; a mention of someone else's
+/// chat is seen too, and refused.
 pub fn chat_refs(text: &str) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     for (at, _) in text.match_indices('#') {
@@ -46,13 +47,7 @@ pub fn chat_refs(text: &str) -> Vec<String> {
             .chars()
             .take_while(char::is_ascii_alphanumeric)
             .collect();
-        if word.len() == CHAT_ID_LEN
-            && word
-                .bytes()
-                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
-            && word.bytes().any(|b| b.is_ascii_lowercase())
-            && !out.contains(&word)
-        {
+        if is_chat_id(&word) && !out.contains(&word) {
             out.push(word);
         }
     }

@@ -1837,11 +1837,11 @@ function refLink(cls, text, route, go) {
 function linkify(root) {
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
   const hits = [];
-  for (let n = walker.nextNode(); n; n = walker.nextNode()) if (/#(\d{2,6}|(?=[0-9]*[a-z])[a-z0-9]{9})\b/.test(n.nodeValue) && !n.parentElement.closest("button, a")) hits.push(n);
+  for (let n = walker.nextNode(); n; n = walker.nextNode()) if (/#(\d{2,6}|(?=[0-9]*[a-z])[abcdefghjkmnpqrstuvwxyz23456789]{9})\b/.test(n.nodeValue) && !n.parentElement.closest("button, a")) hits.push(n);
   for (const n of hits) {
     const frag = document.createDocumentFragment();
-    for (const part of n.nodeValue.split(/(#\d{2,6}\b|(?:[A-ZÄÖ][a-zäö]+)?#(?=[0-9]*[a-z])[a-z0-9]{9}\b)/)) {
-      const tm = part.match(/^#(\d{2,6})$/), cm = part.match(/^(?:[A-ZÄÖ][a-zäö]+)?#((?=[0-9]*[a-z])[a-z0-9]{9})$/);
+    for (const part of n.nodeValue.split(/(#\d{2,6}\b|(?:[A-ZÄÖ][a-zäö]+)?#(?=[0-9]*[a-z])[abcdefghjkmnpqrstuvwxyz23456789]{9}\b)/)) {
+      const tm = part.match(/^#(\d{2,6})$/), cm = part.match(/^(?:[A-ZÄÖ][a-zäö]+)?#((?=[0-9]*[a-z])[abcdefghjkmnpqrstuvwxyz23456789]{9})$/);
       if (tm && TICKETS[+tm[1]]) {
         const b = refLink("obeya-t-link", part, { chat: { n: +tm[1] } }, () => pick({ n: +tm[1], title: TICKETS[+tm[1]][0] }));
         b.title = TICKETS[+tm[1]][0] + ", " + words(TICKETS[+tm[1]][1]);
@@ -5120,7 +5120,7 @@ $("obeya-newchat").addEventListener("click", () => startChat());
 // ---- Messages with mentions and files ----
 // A message is set as text; #123 and #k7m2q9x4a become links to a ticket or
 // a chat, and files show under it.
-const CHAT_REF = /#((?=[0-9]*[a-z])[a-z0-9]{9})\b/g, TICKET_REF = /#(\d{2,6})\b/g;
+const CHAT_REF = /#((?=[0-9]*[a-z])[abcdefghjkmnpqrstuvwxyz23456789]{9})\b/g, TICKET_REF = /#(\d{2,6})\b/g;
 function chatRefs(text) { return [...new Set([...text.matchAll(CHAT_REF)].map((m) => m[1]))]; }
 function ticketRefs(text) { return [...new Set([...text.matchAll(TICKET_REF)].map((m) => +m[1]))].filter((n) => TICKETS[n]); }
 function findChat(cid) {
@@ -5173,9 +5173,9 @@ function chipify(root) {
   hits.forEach((n, k) => {
     const frag = document.createDocumentFragment();
     const first = k === 0 && n === root.querySelector("p, li, h3, h4, blockquote")?.firstChild;
-    for (const part of n.nodeValue.split(/((?:[A-ZÄÖ][a-zäö]+)?#(?=[0-9]*[a-z])[a-z0-9]{9}\b|#\d{2,6}\b|^\/[a-z][a-z0-9-]*)/)) {
+    for (const part of n.nodeValue.split(/((?:[A-ZÄÖ][a-zäö]+)?#(?=[0-9]*[a-z])[abcdefghjkmnpqrstuvwxyz23456789]{9}\b|#\d{2,6}\b|^\/[a-z][a-z0-9-]*)/)) {
       if (!part) continue;
-      const cm = part.match(/^(?:[A-ZÄÖ][a-zäö]+)?#((?=[0-9]*[a-z])[a-z0-9]{9})$/), tm = part.match(/^#(\d{2,6})$/), cmd = first && part.match(/^\/([a-z][a-z0-9-]*)$/);
+      const cm = part.match(/^(?:[A-ZÄÖ][a-zäö]+)?#((?=[0-9]*[a-z])[abcdefghjkmnpqrstuvwxyz23456789]{9})$/), tm = part.match(/^#(\d{2,6})$/), cmd = first && part.match(/^\/([a-z][a-z0-9-]*)$/);
       if (cm && findChat(cm[1]) && findChat(cm[1]).mine) {
         const f2 = findChat(cm[1]);
         const b = refLink("obeya-ref-chip obeya-joined", null, { chat: chatRoute(f2.c) || { cid: cm[1] } }, () => openRef(cm[1]));
@@ -5233,7 +5233,7 @@ function openRef(cid) {
 // person's chat is never shown or read; its id appears only as where a
 // shared command came from.
 const SHARED = [
-  { cid: "j1i2j3123", bot: "Kurjenpolvi", by: "bobby", title: "a chat of @bobby's" },
+  { cid: "bq7k4m9x2", bot: "Kurjenpolvi", by: "bobby", title: "a chat of @bobby's" },
   { cid: "p4k8w2m6r", bot: "Horsma", by: "sam", title: "a chat of @sam's" },
 ];
 
@@ -5359,7 +5359,7 @@ function COMMAND_ANSWERS(name) {
   return "";
 }
 function defineFromChat(c, arg) {
-  const m = (arg || "").match(/^([a-z][a-z0-9-]*)\s*:\s*(.+)$/s);
+  const m = (arg || "").match(/^([a-z][a-z0-9-]{0,31})\s*:\s*(.+)$/s);
   if (!m) return think((c) => bot("<p>Write it as <b>/define name: what it does</b>, or use /commands.</p>", c));
   saveCommand({ name: m[1], text: m[2].trim(), by: LOGIN, cid: c.cid, shared: false });
   think((c) => { bot("<p>Saved <b>/" + m[1] + "</b>. Only you can use it for now.</p>", c); choices([["Share it with the team", () => { const x = COMMANDS.find((k) => k.name === m[1] && k.by === LOGIN); if (x) x.shared = true; note(AT + " shared /" + m[1], c); }]], true, c); });
@@ -5398,7 +5398,7 @@ function showCommands() {
   }
   draw();
   const form = el("form", "obeya-cmd-form");
-  const nm = el("input"); nm.placeholder = "name, like weekly"; nm.setAttribute("aria-label", "Command name"); nm.pattern = "[a-z][a-z0-9-]*"; nm.required = true;
+  const nm = el("input"); nm.placeholder = "name, like weekly"; nm.setAttribute("aria-label", "Command name"); nm.pattern = "[a-z][a-z0-9-]*"; nm.maxLength = 32; nm.required = true;
   const tx = el("textarea"); tx.placeholder = "What it does, as you would ask it in a chat"; tx.setAttribute("aria-label", "What the command does"); tx.required = true; tx.rows = 2;
   const shl = el("label", "obeya-cmd-share"); const cb = el("input"); cb.type = "checkbox"; shl.append(cb, " Share with the team");
   const save = el("button", "obeya-btn obeya-primary", "Save command"); save.type = "submit";
@@ -5406,7 +5406,7 @@ function showCommands() {
   form.addEventListener("submit", (e) => {
     e.preventDefault();
     const name = nm.value.trim().toLowerCase();
-    if (!/^[a-z][a-z0-9-]*$/.test(name) || BUILTIN.some((b) => b.name === name)) { toast("Use lowercase letters, digits and dashes, and a name not built in."); return; }
+    if (!/^[a-z][a-z0-9-]{0,31}$/.test(name) || BUILTIN.some((b) => b.name === name)) { toast("Use lowercase letters, digits and dashes, and a name not built in."); return; }
     busyThen(save, "Saving\u2026", LAG.mid, () => { saveCommand({ name, text: tx.value.trim(), by: LOGIN, cid: current ? current.cid : null, shared: cb.checked }); nm.value = ""; tx.value = ""; cb.checked = false; draw(); toast("Saved /" + name + "."); });
   });
   body.append(list, form);
