@@ -95,7 +95,7 @@ pub fn load(path: &Path) -> Result<Config, Vec<String>> {
 }
 
 /// A name that can be a DNS label.
-pub fn is_name(s: &str) -> bool {
+fn is_name(s: &str) -> bool {
     !s.is_empty()
         && s.len() <= 63
         && s.bytes()
@@ -105,7 +105,7 @@ pub fn is_name(s: &str) -> bool {
 }
 
 /// A model id, as industry's settings name one.
-pub fn is_model(s: &str) -> bool {
+fn is_model(s: &str) -> bool {
     !s.is_empty()
         && s.len() <= 200
         && s.bytes()
@@ -167,7 +167,7 @@ pub fn authority(origin: &str) -> Option<&str> {
 }
 
 /// The host of an origin, without its scheme and port.
-pub fn host(origin: &str) -> &str {
+fn host(origin: &str) -> &str {
     let rest = origin.split_once("://").map_or(origin, |(_, r)| r);
     rest.split(':').next().unwrap_or(rest)
 }

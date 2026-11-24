@@ -86,7 +86,7 @@ impl Args {
     }
 
     /// A whole number at or above zero.
-    pub fn number(&self, key: &str) -> Option<u64> {
+    pub(crate) fn number(&self, key: &str) -> Option<u64> {
         self.0.get(key).and_then(Value::as_u64)
     }
 
@@ -95,7 +95,7 @@ impl Args {
     }
 
     /// The texts of a list; what is not text is left out.
-    pub fn texts(&self, key: &str) -> Vec<&str> {
+    pub(crate) fn texts(&self, key: &str) -> Vec<&str> {
         self.0
             .get(key)
             .and_then(Value::as_array)
@@ -107,7 +107,7 @@ impl Args {
 
     /// The objects of a list, each as arguments; a non-object is one with
     /// no fields, so it is refused, not skipped.
-    pub fn items(&self, key: &str) -> Vec<Args> {
+    pub(crate) fn items(&self, key: &str) -> Vec<Args> {
         self.0
             .get(key)
             .and_then(Value::as_array)
@@ -170,7 +170,7 @@ pub enum Param {
 
 impl Param {
     /// Any text.
-    pub const fn text() -> Param {
+    pub(crate) const fn text() -> Param {
         Param::Text {
             one_of: None,
             about: None,
@@ -178,7 +178,7 @@ impl Param {
     }
 
     /// Any text, described.
-    pub const fn about(about: &'static str) -> Param {
+    pub(crate) const fn about(about: &'static str) -> Param {
         Param::Text {
             one_of: None,
             about: Some(about),
@@ -186,7 +186,7 @@ impl Param {
     }
 
     /// One of `words`.
-    pub const fn one_of(words: &'static [&'static str]) -> Param {
+    pub(crate) const fn one_of(words: &'static [&'static str]) -> Param {
         Param::Text {
             one_of: Some(words),
             about: None,

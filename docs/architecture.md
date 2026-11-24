@@ -785,8 +785,8 @@ with this.
 
 Every check is at or below its fork value, and so is every max. The
 three reports are not checks and have no max, but grew: `public-items`
-580 at the fork, 762 at the tip; `page-exports` 200 at the fork, 215 at
-the tip; `core-surface` 172 at the fork, 191 at the tip (O6.3: the six
+580 at the fork, 674 at the tip; `page-exports` 200 at the fork, 215 at
+the tip; `core-surface` 172 at the fork, 190 at the tip (O6.3: the six
 new items of `decide::state` and its module line, less `urgent`, which
 went to the fixture; O6.4: the module lines of `decide::tickets` and
 `decide::releases` and `releases::where_said`, less `mark_frozen` and
@@ -800,7 +800,58 @@ module lines of `needs`, `choices`, `limits` and `logbook`, less
 O6.8: the module lines of `presses`, `closing` and `blueprint`, and
 `closing::Field` and `closing::Asked`, less `PRESS_KINDS`,
 `CLOSE_REASONS` and `SENT_WAITING`, which went, and `REPLY_MAX`, now
-private).
+private; VIS1: `related::GROUPS`, now private).
+
+The visibility pass, part 1 (VIS1), took `public-items` from 762 to
+674. In every module but `decide.rs`, `decide/`, `plain.rs` and
+`bridge.rs`, an item no other module, the binary, `tests/it` or
+tehas-e2e uses is now private, 87 of them (64 were `pub`, 23
+`pub(crate)` or `pub(super)`), and 93 that were `pub` and only the
+crate uses are now `pub(crate)`, which the report still counts. An
+item already `pub(super)` stayed so, and `chat::START` went from `pub`
+to `pub(super)`. `Stores::touch`, which nothing called, went. The
+compiler found the users: each item was narrowed, and kept wider only
+where a build of the library, the binary and the tests needed it. What
+`tests/it/e2e_seam.rs` holds for tehas-e2e is unchanged. The growth
+left, 94 items, has these causes:
+
+- Ports with named outcomes, where the fork passed `Value` and
+  statuses (O4, O5): `asks.rs`, Obeya's asks of industry in its own
+  types, is new with 36, among them `PressKind::WORDS` and
+  `CloseReason::WORDS`, which `tests/it` names; the industry port and
+  its adapter, one file of 19 at the fork, are now 46 (`industry.rs`
+  11, `industry/read.rs` 30, `industry/http.rs` 5); `model.rs`, the
+  model port's types, is new with 22.
+- Strict reading: `answers.rs` 69 to 95, the types industry's answers
+  are read into, which the store, the tools, the web layer, the tests
+  and tehas-e2e all name.
+- `store.rs` 71 to 96: the store's methods, called from `web/` and the
+  turn and by the store's tests in `tests/it`, so they stay `pub`.
+- The core split (O6.2 to O6.8): `decide.rs`, `decide/`, `plain.rs`
+  and `bridge.rs`, 169 at the fork, are 188, the module lines and the
+  items of the new files.
+- Less elsewhere: `web.rs` 67 to 23, `web/chat.rs` 19 to 15, and a few
+  in `lib.rs`, `config.rs`, `debug.rs`, `fixture.rs`, `gateway.rs`,
+  `assets.rs` and others; `tools.rs` (+4) and `live.rs` (+3) grew by
+  the named answers they hand over.
+
+Of the 484 items outside the core, 99 are `pub(crate)` and 15
+`pub(super)`; the rest are named by the binary, `tests/it` or the
+crate's own tests. Part 2 of the pass, after O6.9 to O6.11 move them, takes the core's 188 the same way
+(`decide.rs` 69, `decide/` 107, `bridge.rs` 7, `plain.rs` 5), keeping
+what tehas-e2e uses: `decide::releases::Places`,
+`decide::state::{Stage, stage_name, other_stage}` and
+`decide::tickets::{Ticket, tickets_from}`.
+
+`page-exports` grew from 200 to 215 by modules that name what the pages
+share, so that one module owns each kind of word (O8): `obeya-routes.js`
+is new with 6 (the addresses, the sign-in and the bodies, of which
+`api`, `call`, `said` and `onSignIn` left `obeya-data.render.js`, now
+14 with `envelopes`); `obeya-events.js` is new with 3 (the live events);
+`obeya-text.js` 33 to 39 (the stage, phase and kind words the pages
+read, `ordinal` gone); `obeya-route.js` 6 to 8 (`baseOf`, `chatAt`);
+`obeya-answers.js` 9 to 11 (`meaning`, `MEANS`); `obeya-board.model.js`
+12 to 11. This pass changes no page; the pages lane narrows them.
 
 To measure again, from the owner's checkout:
 

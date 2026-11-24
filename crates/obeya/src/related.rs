@@ -4,7 +4,7 @@
 //! was said with other words.
 
 /// Groups of words that mean about the same, as people ask about work.
-pub const GROUPS: [&[&str]; 9] = [
+const GROUPS: [&[&str]; 9] = [
     &[
         "slow",
         "fast",

@@ -50,7 +50,7 @@ pub const GATEWAY_KEY_FILE: &str = "INDUSTRY_GATEWAY_KEY_MILLWRIGHT";
 pub const KEY_MIN: usize = 32;
 
 /// `cmd` without any of industry's keys in its environment.
-pub fn scrubbed(cmd: &mut std::process::Command) -> &mut std::process::Command {
+fn scrubbed(cmd: &mut std::process::Command) -> &mut std::process::Command {
     for (name, _) in std::env::vars_os() {
         let Some(name) = name.to_str() else { continue };
         if name.starts_with("INDUSTRY_") && name.contains("KEY") {
@@ -69,7 +69,7 @@ impl Secret {
         Secret(s.into())
     }
 
-    pub fn text(&self) -> &str {
+    fn text(&self) -> &str {
         &self.0
     }
 }
@@ -94,7 +94,7 @@ pub fn sha256(bytes: &[u8]) -> Vec<u8> {
 
 /// Whether two secrets are equal, in a time that says neither where they
 /// differ nor how long either is: their hashes are compared, every byte.
-pub fn same(a: &[u8], b: &[u8]) -> bool {
+fn same(a: &[u8], b: &[u8]) -> bool {
     let (a, b) = (sha256(a), sha256(b));
     let diff = a.iter().zip(&b).fold(0u8, |acc, (x, y)| acc | (x ^ y));
     std::hint::black_box(diff) == 0
@@ -108,7 +108,7 @@ pub fn now_ms() -> i64 {
 }
 
 /// `N` random bytes from the system's secure source.
-pub fn random<const N: usize>() -> Result<[u8; N], String> {
+fn random<const N: usize>() -> Result<[u8; N], String> {
     use ring::rand::SecureRandom as _;
     let mut bytes = [0u8; N];
     ring::rand::SystemRandom::new()
@@ -118,13 +118,13 @@ pub fn random<const N: usize>() -> Result<[u8; N], String> {
 }
 
 /// 32 random bytes as base64url: a session id nobody can guess.
-pub fn random_id() -> Result<String, String> {
+fn random_id() -> Result<String, String> {
     use base64::Engine as _;
     random::<32>().map(|b| base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(b))
 }
 
 /// `s` as HTML text, safe in an element and in a quoted attribute.
-pub fn escape(s: &str) -> String {
+fn escape(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     for c in s.chars() {
         match c {
