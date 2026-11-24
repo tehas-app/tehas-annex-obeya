@@ -917,7 +917,7 @@ impl App {
             let span = match known {
                 Some(s) => s,
                 None => match self.industry.ticket(On { session, factory }, n).await {
-                    // Read by key, whether or not it reads as a view.
+                    // Read as it came, whether or not it reads as a view.
                     Ok(t) => match t.doc.finished() {
                         Some(f) => {
                             self.took

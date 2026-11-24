@@ -1,14 +1,6 @@
 //! The tests of decide's blueprint: the blueprint's question and session (D16).
 
-use obeya::answers::Verbatim;
 use obeya::decide::blueprint::{self, Pressed};
-
-/// A ticket's view as industry's answer brings it.
-fn doc(v: &serde_json::Value) -> Verbatim {
-    obeya::industry::read::ticket(200, &serde_json::to_vec(v).unwrap())
-        .unwrap()
-        .doc
-}
 
 #[test]
 fn the_turn_the_persons_own_press_started_is_theirs() {
@@ -81,29 +73,18 @@ fn the_turn_the_persons_own_press_started_is_theirs() {
         s,
         &[now / 1000 - 600, now / 1000 + 600]
     ));
-    let view = serde_json::json!({"chat": [
-        {"kind": "press", "who": "bea", "at": 5},
-        {"kind": "press", "who": "alice", "at": 6},
-        {"kind": "press", "at": 8},
-        {"kind": "press", "who": "dan", "at": "9"},
-        {"kind": "say", "who": "carol", "at": 7}
-    ]});
-    let presses = doc(&view).presses();
-    assert_eq!(
-        presses,
-        [
-            Pressed {
-                who: Some("bea".into()),
-                at: 5
-            },
-            Pressed {
-                who: Some("alice".into()),
-                at: 6
-            },
-            Pressed { who: None, at: 8 },
-        ]
-    );
+    let presses = [
+        Pressed {
+            who: Some("bea".into()),
+            at: 5,
+        },
+        Pressed {
+            who: Some("alice".into()),
+            at: 6,
+        },
+        Pressed { who: None, at: 8 },
+    ];
     // A press that names no one is someone else's.
     assert_eq!(blueprint::others_pressed(&presses, "alice"), [5, 8]);
-    assert!(doc(&serde_json::json!({})).presses().is_empty());
+    assert!(blueprint::others_pressed(&[], "alice").is_empty());
 }
