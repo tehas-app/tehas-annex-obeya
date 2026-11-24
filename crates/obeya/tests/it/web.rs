@@ -2930,7 +2930,7 @@ async fn needs_that_cannot_be_read_fail_the_state_and_are_said_so() {
     w.app.settled().await;
     let got = chat(&w, &c, &cid).await.to_string();
     assert!(
-        got.contains("Your chats cannot be read just now. Try again soon."),
+        got.contains("What needs you cannot be read just now. Try again soon."),
         "{got}"
     );
     assert!(!got.contains("Nothing needs you"), "{got}");
@@ -2968,10 +2968,19 @@ async fn clearing_chats_that_cannot_be_read_removes_nothing() {
 #[tokio::test]
 async fn a_new_chat_beside_chats_that_cannot_be_read_is_not_made() {
     let (w, c) = signed_in().await;
-    let (cid, _) = new_chat(&w, &c).await;
+    // An untitled chat with lines: a command leaves it untitled.
+    let (cid, v) = new_chat(&w, &c).await;
+    w.call(
+        Method::POST,
+        &format!("{F}/chats/{cid}/say"),
+        Some(json!({"text": "/needs", "version": v})),
+        Some(&c),
+    )
+    .await;
     w.app.settled().await;
     let stores = w.app.stores.as_ref();
-    crate::store::garble_chat(stores, "alice", &cid);
+    assert_eq!(chat(&w, &c, &cid).await["chat"]["title"], Value::Null);
+    crate::store::garble_lines(stores, "alice", &cid);
     let r = w
         .call(
             Method::POST,

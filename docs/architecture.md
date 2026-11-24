@@ -560,37 +560,43 @@ What each adapter does, and the test that holds it:
 | The gateway, `Gateway` (`src/gateway.rs`) | answers `Failure::Busy` (429, 503) or `Failure::Other` once; the turn stops with its line, which offers to try again as the person's press | `busy_is_429_and_503_and_any_other_failure_is_other` (`tests/it/gateway_port.rs`), which also holds that each failure was asked once |
 | Memory's `VipuneMemory` (`src/memory.rs`) | names why a run came to nothing (`memory::Fail`: `Down`, `Refused`, `Unreadable`), never no hits | `vipune_outcomes_are_named_and_never_read_as_no_hits` (`tests/it/memory.rs`) |
 | Memory's `LocalMemory` (`src/memory.rs`) | answers the store's failure as `memory::Fail`; a search that cannot be read is said so on the page and to the helper | `local_memory_over_a_store_that_fails_is_a_failure_never_no_hits` (`tests/it/memory.rs`, over `FakeStore`); through the app with `FakeMemory`, `memory_that_never_answers_keeps_the_line_and_fails_the_removal`, `memory_that_answers_unreadably_fails_the_clearing`, `a_page_search_that_cannot_be_read_is_never_nothing_found` and `a_helper_is_told_a_failed_memory_cannot_be_searched` (`tests/it/memory.rs`) |
-| The store, `SqliteStore` (`src/store.rs`) | its reads answer `StoreFail` (`Busy`, `Corrupt`, `Unreadable`) once; its writes, and the opening of a person's store, answer `String` once (the departure below); either way its callers say the failure, never an empty answer: since DRY-R6b the page API's handlers in web/api.rs and web.rs too (the state, the clearing, a new chat, a message's files, a line's press, the pins, a logbook entry, the commands, own and shared, the needs), and news that cannot be read is not sent and is logged | `a_shared_read_that_fails_is_unreadable_not_empty` and `a_busy_or_damaged_file_is_named` (`tests/it/store.rs`); through the app, `an_unreadable_shared_store_is_said_so`, `a_person_store_that_cannot_be_opened_is_never_an_empty_chat` and `lines_that_cannot_be_read_are_never_an_empty_chat` (`tests/it/web.rs`), and since DRY-R6b a failure against a truly empty answer for each handler: `a_state_with_nothing_kept_is_empty_lists` against `chats_that_cannot_be_read_fail_the_state_never_an_empty_list`, `lines_that_cannot_be_read_fail_the_state_never_a_chat_with_no_question`, `recent_tickets_that_cannot_be_read_fail_the_state`, `shared_commands_that_cannot_be_read_fail_the_state`, `own_commands_that_cannot_be_read_fail_the_state_and_are_never_missing` (with `a_command_not_kept_is_not_there`) and `needs_that_cannot_be_read_fail_the_state_and_are_said_so`; `clearing_chats_that_cannot_be_read_removes_nothing`, `a_new_chat_beside_chats_that_cannot_be_read_is_not_made`, `a_file_that_cannot_be_read_is_never_a_file_not_here`, `a_line_that_cannot_be_read_is_never_a_line_not_here`, `pins_that_cannot_be_read_are_never_none` and `a_logbook_entry_of_lines_that_cannot_be_read_is_not_posted` (`tests/it/web.rs`) |
+| The store, `SqliteStore` (`src/store.rs`) | its reads answer `StoreFail` (`Busy`, `Corrupt`, `Unreadable`) once; its writes, and the opening of a person's store, answer `String` once (the departure below); either way its callers say the failure, never an empty answer: since DRY-R6b the page API's handlers in web/api.rs and web.rs too (the state, the clearing, a new chat, a message's files, a line's press, the pins, a logbook entry, the commands, own and shared, the needs), and news that cannot be read is not sent and is logged | `a_shared_read_that_fails_is_unreadable_not_empty` and `a_busy_or_damaged_file_is_named` (`tests/it/store.rs`); through the app, `an_unreadable_shared_store_is_said_so`, `a_person_store_that_cannot_be_opened_is_never_an_empty_chat` and `lines_that_cannot_be_read_are_never_an_empty_chat` (`tests/it/web.rs`), and since DRY-R6b a failure against a truly empty answer for each handler: `a_state_with_nothing_kept_is_empty_lists` against `chats_that_cannot_be_read_fail_the_state_never_an_empty_list`, `lines_that_cannot_be_read_fail_the_state_never_a_chat_with_no_question`, `recent_tickets_that_cannot_be_read_fail_the_state`, `shared_commands_that_cannot_be_read_fail_the_state`, `own_commands_that_cannot_be_read_fail_the_state_and_are_never_missing` (with `a_command_not_kept_is_not_there`) and `needs_that_cannot_be_read_fail_the_state_and_are_said_so`; `clearing_chats_that_cannot_be_read_removes_nothing`, `a_new_chat_beside_chats_that_cannot_be_read_is_not_made` (an untitled chat whose lines cannot be read), `a_file_that_cannot_be_read_is_never_a_file_not_here`, `a_line_that_cannot_be_read_is_never_a_line_not_here`, `pins_that_cannot_be_read_are_never_none` and `a_logbook_entry_of_lines_that_cannot_be_read_is_not_posted` (`tests/it/web.rs`) |
 
 One read still falls back rather than failing: a ticket list whose
 releases cannot be read lists the tickets with no release places
 (`App::refresh`, web.rs), as the list itself was read. Left as found;
 changing it would change what a person sees.
 
-Two more stay as they are, neither an empty answer. The chat's version
+Three more stay as they are, none an empty answer. The chat's version
 read again after a write falls back to the version the write made
-(web/api.rs: `say`, `choose`, `press_line`, `draft`, `keep`, `file`); a
-stale version is caught by the next write's check. Whether the tour was
+(web/api.rs: `say`, where it is the version plus one, `choose`,
+`press_line`, `draft`, `keep`, `file`); a stale version is caught by the
+next write's check. A ticket's chat read again after it is made falls
+back to the chat as made (`ticket_chat`, web/api.rs). Whether the tour was
 offered falls back to offered (`toured`), an offer never pressed on a
 person twice. Shared commands that cannot be read fail the state, as
 every other part of it does since DRY-R6b, and running one says it cannot
 be read (O6.13).
 
-#### Departure: the store's writes answer `String`
+#### Departure: the store's writes, and three reads, answer `String`
 
-The store's reads answer `StoreFail`, but its writes do not: the
-`Store` trait's `person`, `watch`, `share_command`, `remove_chat` and
-`clear` (`src/store.rs:883-907`) and every write of `Person`, through
-`Person::with` (`src/store.rs:1199`), answer `String`, the database's
-own words. Cause: O6.13 named the reads first, as their failures were
-the ones that became empty answers. A write that is the person's press
+Most of the store's reads answer `StoreFail`, but not all, and its
+writes do not. The `Store` trait's writes `watch`, `share_command`,
+`remove_chat` and `clear`, and `person`, which opens a person's store
+(`src/store.rs:883-907`); every write of `Person`, through
+`Person::with` (`src/store.rs:1199`); and three of `Person`'s reads,
+`pins` (`src/store.rs:1713`), `recall` (`:1253`) and `remembered`
+(`:1266`), answer `String`, the database's own words. Their callers
+still say the failure (`pins` since DRY-R6b; `recall` and `remembered`
+through memory's `Fail`). Cause: O6.13 named the reads that became
+empty answers first. A write that is the person's press
 already stops its caller on a failure, which says "Something went wrong
 on Obeya's side. Try again soon."; a write beside the answer (a title,
 a mark, a watch) is dropped, as at the fork. Naming the write's outcome
-changes neither, so it waits for the store's own crate. End:
-O7.6, which moves the store into a crate of its own, makes the writes
-answer `StoreFail` there, before the beta (Obeya 1.0.0-beta.1); the
-store's code does not change before then.
+changes neither. End: a step after alpha.1 and before the beta (Obeya
+1.0.0-beta.1): the store's writes and its `String` reads (`Person::pins`,
+`recall`, `remembered`) answer `StoreFail`. O7.6 stays a pure move, and
+the store's code does not change in DRY-R6b.
 
 ### Found on the way
 

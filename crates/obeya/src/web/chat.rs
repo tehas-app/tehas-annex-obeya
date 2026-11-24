@@ -33,6 +33,10 @@ use crate::turn::{self, Mode};
 /// an empty chat, "not shared" or "no such command".
 const CHATS_UNREAD: &str = "Your chats cannot be read just now. Try again soon.";
 
+/// What /needs says when the chats or the tickets the person follows cannot
+/// be read: never "Nothing needs you".
+const NEEDS_UNREAD: &str = "What needs you cannot be read just now. Try again soon.";
+
 /// A press whose store cannot be read: a failure the page shows, never
 /// "gone".
 fn store_failed() -> Response<Out> {
@@ -317,7 +321,7 @@ async fn command(
         "new" => return ask_kind(app, login, factory, cid),
         "needs" => {
             let Some(needs) = app.needs(login, factory) else {
-                say(CHATS_UNREAD);
+                say(NEEDS_UNREAD);
                 return false;
             };
             let needs: Vec<String> = needs

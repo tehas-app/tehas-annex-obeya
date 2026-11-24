@@ -556,6 +556,8 @@ fn new_chat(app: &Arc<App>, who: &Who, f: &str) -> R {
             Err(_) => return store_failed(),
         }
     }
+    // A chat made whose summary then cannot be read is kept, and answers
+    // the failure; the next read of the chats shows it.
     let c = match blank {
         Some(c) => c,
         None => match make_chat(app, &who.login, f, ChatKind::Wizard, None, None) {
@@ -725,17 +727,19 @@ async fn say(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Value) -> R {
         };
         return json_reply(status, &json!({"error": r.text(), "limit": limit_word(r)}));
     }
-    match p.bump(cid, version) {
-        Ok(Ok(_)) => {}
-        Ok(Err(Stale::Changed(v))) => return stale(v),
-        Ok(Err(Stale::Gone)) => return not_here(),
-        Err(_) => return store_failed(),
-    }
+    // The files are read before the version moves, so a failure leaves
+    // the chat as it was for a try again.
     let Ok(files) = p.files(cid, &ids) else {
         return store_failed();
     };
     if files.len() != ids.len() {
         return not_here();
+    }
+    match p.bump(cid, version) {
+        Ok(Ok(_)) => {}
+        Ok(Err(Stale::Changed(v))) => return stale(v),
+        Ok(Err(Stale::Gone)) => return not_here(),
+        Err(_) => return store_failed(),
     }
     // A message that cannot be counted is not sent, as a call to the model
     // that cannot be counted ends the turn: the limit fails closed.
@@ -1116,11 +1120,12 @@ fn pin(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Value) -> R {
         Err(r) => return r,
     };
     let on = body["on"].as_bool().unwrap_or(false);
-    // Pins that cannot be read are never none: a sixth never goes through.
-    let Ok(pins) = p.pins(f) else {
-        return store_failed();
-    };
     if on && c.pinned_at.is_none() {
+        // Pins that cannot be read are never none: a sixth never goes
+        // through.
+        let Ok(pins) = p.pins(f) else {
+            return store_failed();
+        };
         if pins.len() >= decide::limits::PINS_MAX {
             return error(StatusCode::CONFLICT, super::PINS_FULL);
         }
@@ -1716,7 +1721,7 @@ fn live(app: &Arc<App>, who: &Who, f: &str) -> R {
                             // page keeps the last it heard.
                             match needs {
                                 Some(needs) => News::NeedsChanged { needs }.frame(),
-                                None => continue,
+                                None => Bytes::new(),
                             }
                         } else {
                             v.frame()
