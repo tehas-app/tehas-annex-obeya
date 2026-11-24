@@ -610,6 +610,7 @@ one.
 | GET | `/obeya/who`, `/obeya/who?factory=<f>` | | v0.1.0 |
 | POST | `/obeya/signout` | `{}` | v0.1.0 |
 | GET | `/obeya/f/<f>/events` | the stream: `event:` and `data:` lines; kinds `queue`, `tickets`, `releases`, `ticket`, `chat`, `refill`, `signed_out` | v0.1.0 |
+| GET | `/obeya/f/<f>/events`, the factory's events | on the same stream, industry 2.0's nine event envelopes, each under its name, its data one line of a JSON object: `cycle.started`, `cycle.parked`, `question.asked`, `cycle.ended`, `change.offered`, `factory.limit-changed`, `ticket.acted`, `ticket.closed`, `change.merged`. Obeya passes one on to the person's pages as it came and passes over any other (`answers::FACTORY_EVENTS`, `industry::read::hint_of`, D30) | 1.0.0: O8.9 (ce29a30), recorded in the samples at industry e305947 (a47431b, #143) |
 | GET | `/obeya/f/<f>/tickets` | | v0.1.0 |
 | GET | `/obeya/f/<f>/releases` | | v0.1.0 |
 | POST | `/obeya/f/<f>/releases/plan` | `{}` | v0.1.0 |
