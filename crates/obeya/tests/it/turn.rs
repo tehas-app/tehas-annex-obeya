@@ -3,7 +3,7 @@ use obeya_core::asks::{AsCame, MoveAsk, Place};
 use obeya_port::model::{Answer, Message};
 use serde_json::json;
 
-use crate::common::{Ask, Sent, World, calls, results, says};
+use crate::common::{Ask, ModelPlay, Sent, World, calls, results, says};
 
 const F: &str = "/api/f/acme";
 
@@ -248,6 +248,66 @@ async fn an_empty_answer_is_a_failed_turn_too() {
     let l = lines(&w, &c, &cid).await;
     assert_eq!(l.len(), 2);
     assert_eq!(l[1]["failed"], true);
+}
+
+/// The last line of chat `cid`, after the person's message: one line, a
+/// failure that offers to try again.
+async fn failed_line(w: &World, c: &str, cid: &str) -> serde_json::Value {
+    let l = lines(w, c, cid).await;
+    assert_eq!(l.len(), 2, "{l:?}");
+    let last = l[1].clone();
+    assert_eq!(last["who"], "helper");
+    assert_eq!(last["failed"], true);
+    assert_eq!(last["choices"]["items"][0]["label"], "Try again");
+    last
+}
+
+#[tokio::test]
+async fn a_busy_model_says_it_is_busy_and_offers_to_try_again() {
+    let w = World::new();
+    let c = w.sign_in("alice").await;
+    w.model.fails(ModelPlay::Busy);
+    let cid = chat_with(&w, &c, "Hello there").await;
+    let last = failed_line(&w, &c, &cid).await;
+    assert_eq!(
+        last["text"],
+        "The helper is busy just now. Try again in a moment."
+    );
+    // Asked once: nothing is retried behind the person's back.
+    assert_eq!(w.model.asked.lock().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn a_model_that_times_out_fails_the_turn_once() {
+    let w = World::new();
+    let c = w.sign_in("alice").await;
+    w.model.fails(ModelPlay::TimedOut);
+    w.model.says("Never said.");
+    let cid = chat_with(&w, &c, "Hello there").await;
+    let last = failed_line(&w, &c, &cid).await;
+    assert_eq!(last["text"], obeya::turn::FAILED);
+    assert_eq!(w.model.asked.lock().unwrap().len(), 1);
+}
+
+/// An answer that cannot be read fails the turn, never reads as an empty
+/// answer, and is counted: here it costs the day's tokens, so the next
+/// message is not sent to the model.
+#[tokio::test]
+async fn an_unreadable_answer_fails_the_turn_and_is_counted() {
+    let w = World::new();
+    let c = w.sign_in("alice").await;
+    w.model.fails(ModelPlay::Unreadable { tokens: 2_000_000 });
+    let cid = chat_with(&w, &c, "First words").await;
+    let last = failed_line(&w, &c, &cid).await;
+    assert_eq!(last["text"], obeya::turn::FAILED);
+    w.model.says("Never said.");
+    let cid = chat_with(&w, &c, "Second words").await;
+    let l = lines(&w, &c, &cid).await;
+    assert_eq!(
+        l.last().unwrap()["text"],
+        "The helper has done all it can for you today. It is back tomorrow."
+    );
+    assert_eq!(w.model.asked.lock().unwrap().len(), 1);
 }
 
 #[tokio::test]
