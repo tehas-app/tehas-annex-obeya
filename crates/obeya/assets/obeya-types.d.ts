@@ -6,7 +6,7 @@ import type { approveOf, model, pressOf } from "./obeya-board.model.js";
 import type { presses, progress } from "./obeya-chat.model.js";
 import type { KEPT, usePage } from "./obeya-page.state.js";
 import type { ask } from "./obeya-routes.js";
-import type { windows } from "./obeya-events.js";
+import type { LIVE, windows } from "./obeya-events.js";
 import type { Feed } from "./kit/feed.js";
 import type { model as commands } from "./obeya-commands.model.js";
 import type { model as dock } from "./obeya-dock.model.js";
@@ -271,7 +271,7 @@ export type Hit = Group["hits"][number];
 export type Commands = ReturnType<typeof commands>;
 export type ListCol = { key: string; label: string; cls?: string; dir?: string };
 export type Cell = string | number | { tag: string; cls: string } | { mark: ReturnType<typeof mark> };
-export type Opens = { n: number } | { cid: string; seq?: number };
+export type Opens = { n: number; cid?: undefined; seq?: undefined } | { cid: string; seq?: number; n?: undefined };
 export type ListRow = { cells: Record<string, Cell>; sort: Record<string, string | number>; text: string; current?: boolean; open: Opens };
 export type Extra = (t: Ticket) => Pick<ListRow, "cells" | "sort">;
 export type ListModel = (Shut & { title?: undefined; sub?: undefined; filter?: undefined }) | ListShown;
@@ -331,3 +331,59 @@ export type TicketShown = {
 };
 export type TicketAct = Presses["actions"][number];
 export type TicketModel = Shut | TicketLoading | TicketDraft | TicketShown;
+
+// What the islands say, by event ("<islands>:<verb>"), as the page hears
+// it: the first view's (obeya-page.js) and the islands' loaded later
+// (obeya-acts.render.js, events). A verb that says nothing has `Nil`.
+type Nil = Record<never, never>;
+type N = { n: number };
+type Cid = { cid: string };
+type Text = { text: string };
+type Pinned = { cid: string; on: boolean };
+type Said = N & Text;
+type Acted = N & { action: Offered };
+export type Heard<M> = { [K in keyof M]: (x: M[K]) => unknown };
+export type FirstSays = {
+  "topbar:menu": { which: string | null; key?: boolean };
+  "side:open-ticket": N; "side:open-chat": Cid; "side:list": import("./obeya-route.js").ListRoute;
+  "side chat:pin": Pinned; "side chat:remove": Cid; "side chat:new-chat": Nil; "side:tab": { tab: string };
+  "chat:start": Text; "composer:send": Text; "composer:wait": Nil; "composer:too-big": { name: string };
+  "composer:detach": { key: string }; "composer:attach": { key: string; name: string; size: number; data: string };
+  "chat:choose": LineChoice; "chat:press": { seq: number }; "chat:draft": { seq: number; split: boolean; subs: boolean[] };
+  "chat:file": Nil; "chat:keep": Nil; "chat:change": Nil; "chat:view-ticket": Nil;
+  "chat:copied": { ok: boolean; ref: string }; "chat:answer": Said;
+  "chat ticket:prioritize": N & { epic?: boolean }; "chat ticket:session": N; "chat ticket:debug": N;
+  "chat:act": Acted; "chat:plan-epic": N; "chat:move": N & { epic?: boolean; to: string; at: number };
+  "chat:log-show": Nil; "log:hide": Nil;
+};
+export type LaterSays = {
+  "dock:menu": { which: string | null }; "mega:close": Nil; "mega board ticket:open-ticket": N; "search:open-ticket": N;
+  "mega:open-chat": Cid; "mega dock:list": import("./obeya-route.js").ListRoute; "mega:board": Nil; "mega:pin": Pinned;
+  "ticket:file": Nil; "ticket:change": Nil; "ticket board commands:close": Nil; "ticket:answer": Said;
+  "ticket:act": Acted; "ticket:move": N & { to: string };
+  "board:propose": Nil; "board:cancel": Nil; "board:apply": Nil; "board:move": { pin: Pin; to: string; at: number };
+  "board:prepare": { kind: string; name: string; version: string }; "board:approve": Approve;
+  "list:close": Nil; "list:sort": { sort: string; dir: string }; "list:filter": { filter: string }; "list:open": Opens;
+  "search:fold": Nil; "search:open-at": { cid: string; seq: number }; "search:list": { in: string };
+  "dock mega:anchor": { which: string; on: boolean }; "commands:save": { name: string; text: string; shared?: boolean };
+  "commands:share": { name: string; shared: boolean }; "commands:delete": { name: string };
+  "account:commands": Nil; "account:tour": Nil; "account:clear": Nil; "account:signout": Nil;
+};
+export type FirstHeard = Heard<FirstSays>;
+export type Later = typeof import("./obeya-acts.render.js");
+export type LaterHeard = Heard<LaterSays>;
+
+// The live stream's events as the server writes them (src/live.rs, News),
+// by kind, and /state's body (obeya-page.state.js, took).
+type L = typeof LIVE;
+export type Live =
+  | { kind: L["opened"]; at?: unknown } | { kind: L["chatChanged"]; chat: Chat } | { kind: L["lineAdded"]; cid: string; line: Line }
+  | { kind: L["chatRemoved"]; cid: string } | { kind: L["needsChanged"]; needs?: Need[] | null }
+  | { kind: L["turnEnded"]; cid: string; decision?: boolean } | { kind: L["ticketsChanged"]; tickets?: Ticket[] | null; generatedAt?: string | null }
+  | { kind: L["releasesChanged"] } | { kind: L["ticketChanged"]; n: number } | { kind: L["sessionEnded"]; error?: string };
+export type LiveEvent = { data: Live };
+export type StateBody = Partial<Pick<Person, "login" | "canFile" | "attachments" | "experimental" | "chats" | "pins" | "anchors" | "toured" | "recent" | "needs" | "commands">>;
+// The chat a route of the page API opened, with its lines.
+export type Opened = { chat: Chat; lines?: Line[] };
+// A ticket's view as its feed holds it (obeya-answers.js, viewOf).
+export type ViewFed = (Omit<TicketView, "issue"> & { issue?: number; down?: undefined }) | Unreadable;

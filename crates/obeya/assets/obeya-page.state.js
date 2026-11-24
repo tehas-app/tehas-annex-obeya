@@ -6,7 +6,7 @@ import { pageStore } from "./kit/state.js";
 import { LIVE } from "./obeya-events.js";
 
 /** @typedef {import("./obeya-store.js").Person} State */
-/** @typedef {import("./obeya-store.js").Chat} Chat @import { Upload } from "./obeya-types" */
+/** @typedef {import("./obeya-store.js").Chat} Chat @import { LiveEvent, StateBody, Upload } from "./obeya-types" */
 
 /** This browser's own keys; a draft's and a column's are prefixes. */
 export const KEPT = { logHidden: "obeya-log-hidden", folded: "obeya-preview-folded", draft: "obeya-draft:", col: "obeya-col-" };
@@ -66,7 +66,7 @@ export const usePage = pageStore("obeya-page", {
         d.uploads = out ? d.uploads.filter((x) => x.key !== u.key) : here ? d.uploads.map((x) => (x.key === u.key ? { ...x, ...u } : x)) : d.uploads.concat([{ id: null, name: "", size: 0, ...u }]);
       });
     },
-    /** What /state said. @param {any} b */
+    /** What /state said. @param {StateBody} b */
     took(b) {
       set((d) => {
         Object.assign(d, { login: b.login, canFile: b.canFile !== false, attachments: !!b.attachments, experimental: b.experimental === true, chats: sortChats(b.chats || []), pins: b.pins || [],
@@ -88,7 +88,7 @@ export const usePage = pageStore("obeya-page", {
     /**
      * The live stream's news of the person: a chat, a line in view, a chat
      * gone, what needs them.
-     * @param {{ data: any }} event
+     * @param {LiveEvent} event
      */
     live({ data: e }) {
       set((d) => {
