@@ -29,6 +29,7 @@ pub mod mask;
 pub mod memory;
 pub mod model;
 pub mod origin;
+pub mod outcomes;
 pub mod plain;
 pub mod related;
 mod secrets;
