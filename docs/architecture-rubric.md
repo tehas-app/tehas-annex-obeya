@@ -97,6 +97,11 @@ other way. Where a repository has more than one crate, the crate graph
 enforces it; in one crate, the module rule is checked by a test.
 *From:* the dependency rule of ports and adapters.
 *Checked:* `cargo metadata` (crates) or a grep of `use` lines (modules).
+*Reading, for Obeya (2026-11-24, the PM's ruling at the owner's stop
+point, open to the owner):* R8 constrains the core and the adapters. A
+module of the program crate, such as Obeya's turn and tools, may depend
+on the program's own state (`App`); that is not a break. The fixture is
+a module of the program crate, held by its own checks, not a crate.
 
 **R9. Contracts change by expand, then contract.** Must. A new term goes
 in beside the old one in a minor release, callers move to it, and the

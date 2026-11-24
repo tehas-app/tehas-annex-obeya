@@ -32,6 +32,11 @@ left=$(cd "$tmp/dist" && printf '%s ' *)
 [ "$left" = "tehas-obeya-v0.0.1-linux-aarch64.tar.gz tehas-obeya-v0.0.1-linux-aarch64.tar.gz.sha256 tehas-obeya-v0.0.1-linux-x86_64.tar.gz tehas-obeya-v0.0.1-linux-x86_64.tar.gz.sha256 " ] ||
   fail "the packs are not the four files of a release: $left"
 
+"$root/scripts/pack-release.sh" v0.0.1-alpha.2 "$tmp/alpha" x86_64 "$tmp/program" >/dev/null ||
+  fail "an alpha tag is refused"
+if "$root/scripts/pack-release.sh" v0.0.1-rc.1 "$tmp/y" x86_64 "$tmp/program" 2>/dev/null; then
+  fail "a release candidate tag is taken"
+fi
 if "$root/scripts/pack-release.sh" 0.0.1 "$tmp/y" x86_64 "$tmp/program" 2>/dev/null; then
   fail "a tag without v was packed"
 fi

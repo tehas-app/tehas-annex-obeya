@@ -51,8 +51,9 @@ jobs:
           grep -qE '^ *(usage: )?tehas-obeya serve .*--fixture' <<<"$usage" ||
             { echo "the usage does not name --fixture: $usage" >&2; exit 1; }
           version=$(sed -n 's/^version = "\(.*\)"$/\1/p' crates/obeya/Cargo.toml | head -1)
-          [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] ||
-            { echo "crates/obeya's version is not X.Y.Z: $version" >&2; exit 1; }
+          # X.Y.Z, or an alpha X.Y.Z-alpha.N (the trio's first tags are alphas).
+          [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+(-alpha\.[0-9]+)?$ ]] ||
+            { echo "crates/obeya's version is not X.Y.Z or X.Y.Z-alpha.N: $version" >&2; exit 1; }
 
   pages:
     runs-on: [self-hosted, tehas]
