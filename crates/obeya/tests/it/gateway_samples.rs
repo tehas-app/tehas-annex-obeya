@@ -43,9 +43,10 @@ use hyper_util::rt::TokioIo;
 use obeya::gateway::Gateway;
 use obeya::memory::LocalMemory;
 use obeya::store::{ChatKind, SqliteStore};
+use obeya::tools;
 use obeya::web::App;
-use obeya::{Secret, tools};
 use obeya_core::decide;
+use obeya_port::Secret;
 use serde_json::{Value, json};
 use tokio::net::TcpListener;
 
@@ -614,7 +615,7 @@ fn every_tool_is_written_as_before() {
 /// A tool set as the gateway is sent it: the `tools` of a request that
 /// asks nothing else, cut from its bytes. record.sh writes v0.6.3's own
 /// in its place, the set as JSON.
-fn sent(tools: Vec<obeya::model::ToolSpec>) -> String {
+fn sent(tools: Vec<obeya_port::model::ToolSpec>) -> String {
     let g = Gateway::new("http://127.0.0.1:1/", POOL, Secret::new(GATEWAY_KEY), MODEL).unwrap();
     let body = String::from_utf8(g.request(&[], &tools)).unwrap();
     let (_, set) = body.split_once(",\"tools\":").unwrap();

@@ -16,7 +16,6 @@ use tokio::sync::mpsc;
 use super::chat;
 use super::{App, Out, Who, error, json_reply, ok, sign_in};
 use crate::config::Limits;
-use crate::industry::On;
 use crate::live::{ChannelBody, KEEP_OPEN, News};
 use crate::store::{
     Chat, ChatKind, Claim, Command, File, Filed, LineData, Speaker, Stale, Summary,
@@ -29,6 +28,7 @@ use obeya_core::asks::{
 use obeya_core::decide;
 use obeya_core::decide::releases::Slot;
 use obeya_core::outcomes::{Down, Fail, Refusal, Why};
+use obeya_port::industry::On;
 
 const KEEP_ALIVE: Duration = Duration::from_secs(15);
 const STREAM_LIFE: Duration = Duration::from_secs(600);

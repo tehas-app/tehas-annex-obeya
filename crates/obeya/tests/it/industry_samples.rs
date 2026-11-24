@@ -20,12 +20,12 @@ use hyper::server::conn::http1;
 use hyper::service::service_fn;
 use hyper::{Method, Request, Response};
 use hyper_util::rt::TokioIo;
+use obeya::config;
 use obeya::fixture::{FixtureIndustry, World as FixtureWorld};
-use obeya::industry::{self, HttpIndustry, Industry, On, read};
+use obeya::industry::{self, HttpIndustry, read};
 use obeya::memory::LocalMemory;
 use obeya::store::{SqliteStore, Store};
 use obeya::web::App;
-use obeya::{Secret, config};
 use obeya_core::answers::{self, Access, Board, Comment, Console, Hint, ReleasesAnswer};
 use obeya_core::asks::{
     AnswerAsk, ApplyAsk, AsCame, ChangeAsk, Choice, Close, CloseReason, CommentAsk, FileAsk,
@@ -36,6 +36,8 @@ use obeya_core::decide::closing::{self, Field};
 use obeya_core::decide::releases::Slot;
 use obeya_core::decide::{self, releases::Places, state::Stage};
 use obeya_core::outcomes::{Down, Fail, Refusal, Why};
+use obeya_port::Secret;
+use obeya_port::industry::{Industry, On};
 use serde_json::{Value, json};
 use tokio::net::TcpListener;
 

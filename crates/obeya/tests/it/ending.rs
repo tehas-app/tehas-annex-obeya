@@ -4,8 +4,8 @@
 
 use std::sync::Arc;
 
+use obeya::industry::HttpIndustry;
 use obeya::industry::read::NOT_READER;
-use obeya::industry::{HttpIndustry, Industry, On};
 use obeya::memory::LocalMemory;
 use obeya::session::Standing;
 use obeya::store::{SqliteStore, Store};
@@ -16,6 +16,7 @@ use obeya_core::asks::{
 };
 use obeya_core::decide::releases::Slot;
 use obeya_core::outcomes::{Down, Fail};
+use obeya_port::industry::{Industry, On};
 use serde_json::{Value, json};
 
 use crate::common::{KEY, NOW, Script, TestDir, site};
@@ -177,7 +178,7 @@ async fn app(status: u16, body: Value, dir: &TestDir) -> App {
         Arc::new(Script::default()),
         memory,
         stores,
-        Some(obeya::Secret::new(KEY)),
+        Some(obeya_port::Secret::new(KEY)),
     )
 }
 

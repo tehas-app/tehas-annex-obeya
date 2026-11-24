@@ -4,7 +4,7 @@
 //! count, each kept small. A failure carries no words, so a server's text
 //! has no way to a person or to the model.
 //!
-//! The request is written from Obeya's own types (`crate::model`) by
+//! The request is written from Obeya's own types (`obeya_port::model`) by
 //! private wire structs, whose field order is the wire's (serde_json keeps
 //! it).
 
@@ -21,8 +21,8 @@ use serde::Serialize;
 use serde::ser::{SerializeMap as _, Serializer};
 use serde_json::Value;
 
-use crate::model::{Answer, Args, Failure, Fields, Message, Model, Param, ToolCall, ToolSpec};
-use crate::{Fut, Secret};
+use obeya_port::model::{Answer, Args, Failure, Fields, Message, Model, Param, ToolCall, ToolSpec};
+use obeya_port::{Fut, Secret};
 
 const TIMEOUT: Duration = Duration::from_secs(120);
 const ANSWER_MAX: usize = 1 << 20;
@@ -373,7 +373,7 @@ mod tests {
     use serde_json::json;
 
     use super::*;
-    use crate::model::Shown;
+    use obeya_port::model::Shown;
 
     /// `m` as the wire writes it, against the bytes turn.rs wrote with
     /// `json!` for the same message before O5.5, as the samples in
