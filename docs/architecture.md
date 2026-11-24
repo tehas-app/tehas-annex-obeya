@@ -610,7 +610,7 @@ one.
 | GET | `/obeya/who`, `/obeya/who?factory=<f>` | | v0.1.0 |
 | POST | `/obeya/signout` | `{}` | v0.1.0 |
 | GET | `/obeya/f/<f>/events` | the stream: `event:` and `data:` lines; kinds `queue`, `tickets`, `releases`, `ticket`, `chat`, `refill`, `signed_out` | v0.1.0 |
-| GET | `/obeya/f/<f>/events`, the factory's events | on the same stream, industry 2.0's nine event envelopes, each under its name, its data one line of a JSON object: `cycle.started`, `cycle.parked`, `question.asked`, `cycle.ended`, `change.offered`, `factory.limit-changed`, `ticket.acted`, `ticket.closed`, `change.merged`. Obeya passes one on to the person's pages as it came and passes over any other (`answers::FACTORY_EVENTS`, `industry::read::hint_of`, D30) | 1.0.0: O8.9 (ce29a30), recorded in the samples at industry e305947 (a47431b, #143) |
+| GET | `/obeya/f/<f>/events`, the factory's events | on the same stream, industry 2.0's nine event envelopes, each under its name, its data one line of a JSON object: `cycle.started`, `cycle.parked`, `question.asked`, `cycle.ended`, `change.offered`, `factory.limit-changed`, `ticket.acted`, `ticket.closed`, `change.merged`. Obeya passes one on to the person's pages as it came and passes over any other (`answers::FACTORY_EVENTS`, `industry::read::hint_of`, D30) | not yet released: on this branch since O8.9 (ce29a30), recorded in the samples at industry e305947 (a47431b, #143); first in v1.0.0 |
 | GET | `/obeya/f/<f>/tickets` | | v0.1.0 |
 | GET | `/obeya/f/<f>/releases` | | v0.1.0 |
 | POST | `/obeya/f/<f>/releases/plan` | `{}` | v0.1.0 |
@@ -653,7 +653,7 @@ stage of D22 (the owner, 2026-11-22).
 
 ### `config.json`
 
-Written by industry; every table refuses unknown keys (`src/config.rs:14-81`).
+Written by industry; every table refuses unknown keys (`src/config.rs:13-82`).
 
 | Key | Type | First in |
 | --- | --- | --- |
@@ -684,7 +684,7 @@ Written by industry; every table refuses unknown keys (`src/config.rs:14-81`).
 
 First in v0.1.0. `GET /bridge/<factory>.json` with Obeya's key in
 `x-industry-obeya`; 401 without it, 404 for a factory not served
-(`src/web.rs:555-586`).
+(the route at `src/web.rs:613`, `fn bridge` at `src/web.rs:715-746`).
 
 ```
 {"fragment": 1, "factory": "<f>", "time": "<RFC 3339>",
@@ -695,7 +695,8 @@ First in v0.1.0. `GET /bridge/<factory>.json` with Obeya's key in
 At most 200 notes of 60 characters, sent only from a read of the tickets
 under 5 minutes old or while a page of the factory is open. The notes
 are "A question waits for an answer" and "Stopped, waiting for a person"
-(`src/bridge.rs:10-77`).
+(the limits, `Fragment`, `MenuItem`, `Note` and `fragment` at
+`src/bridge.rs:12-116`; the notes' words at `src/decide/state.rs:312-313`).
 
 ### A chat line
 
@@ -769,7 +770,9 @@ Under `--state`: `obeya.db`, shared, and `people/<key>.db` per person,
 `<key>` the first 32 hex of the SHA-256 of the lower-cased login;
 attached files at `people/<key>/files/<id>`. Folders 0700, files 0600.
 The version is SQLite's `user_version`; a file at a higher version is
-refused with exit 78 (`src/store.rs:18-86`).
+refused with exit 78 (the versions and steps at `src/store.rs:59-87`,
+the refusal at `src/store.rs:226-234`, the exit code at
+`src/main.rs:209`).
 
 | File | Version | Tables | First in |
 | --- | --- | --- | --- |
