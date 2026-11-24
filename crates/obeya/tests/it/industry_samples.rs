@@ -25,6 +25,7 @@ use obeya::asks::{
     AnswerAsk, ApplyAsk, AsCame, ChangeAsk, Choice, Close, CloseReason, CommentAsk, FileAsk,
     MoveAsk, Place, Press, PressKind, ReleaseKind, ReportAsk, Slot, SubAsk,
 };
+use obeya::decide::closing::{self, Field};
 use obeya::decide::{self, releases::Places, state::Stage};
 use obeya::fixture::{FixtureIndustry, World as FixtureWorld};
 use obeya::industry::{self, Down, Fail, HttpIndustry, Industry, On, Refusal, Why, read};
@@ -173,7 +174,7 @@ fn every_answer_reads_as_its_type() {
         assert!(decide::state::stage(&v.state.kind).is_some(), "{name}");
         for a in &v.actions {
             assert!(
-                decide::PRESS_KINDS.contains(&a.kind.as_str()) || a.kind == "close",
+                PressKind::of(&a.kind).is_some() || a.kind == "close",
                 "{name}: a press Obeya knows: {}",
                 a.kind
             );
@@ -228,7 +229,7 @@ fn every_answer_reads_as_its_type() {
         let last = b["actions"].as_array().unwrap().last().unwrap().clone();
         assert_eq!(last["kind"], "close", "{name}");
         assert_eq!(last["text"], "Close", "{name}");
-        assert_eq!(last["reasons"], json!(decide::CLOSE_REASONS), "{name}");
+        assert_eq!(last["reasons"], json!(CloseReason::WORDS), "{name}");
     }
     let v: answers::View = answers::read(&body("ticket.json")).unwrap();
     let ask = v.millwright.ask.expect("an open ask");
@@ -1677,15 +1678,12 @@ fn not_planned() -> Close {
 
 #[test]
 fn the_asks_words_are_decides() {
-    assert_eq!(PressKind::ALL.map(PressKind::word), decide::PRESS_KINDS);
-    for w in decide::PRESS_KINDS {
+    assert_eq!(PressKind::ALL.map(PressKind::word), PressKind::WORDS);
+    for w in PressKind::WORDS {
         assert_eq!(PressKind::of(w).map(PressKind::word), Some(w));
     }
-    assert_eq!(
-        CloseReason::ALL.map(CloseReason::word),
-        decide::CLOSE_REASONS
-    );
-    for w in decide::CLOSE_REASONS {
+    assert_eq!(CloseReason::ALL.map(CloseReason::word), CloseReason::WORDS);
+    for w in CloseReason::WORDS {
         assert_eq!(CloseReason::of(w).map(CloseReason::word), Some(w));
     }
     for w in ["current", "next", "backlog"] {
@@ -1953,7 +1951,7 @@ async fn each_named_method_reads_industrys_samples() {
                 .question
                 .as_ref()
                 .unwrap()
-                .choice_of(decide::END_SESSION),
+                .choice_of(decide::blueprint::END_SESSION),
             Some(Choice::End)
         );
     }
@@ -2147,7 +2145,7 @@ async fn the_hints_are_obeyas_kinds() {
 /// What each named method sends is what its caller sends today, byte for
 /// byte: method, path and query, `Host`, the key, the session, the content
 /// type and the body. Each `json!` below is copied from its caller at the
-/// fork (web/api.rs, web/chat.rs, decide::close_request), with the inputs
+/// fork (web/api.rs, web/chat.rs, decide::closing::close_request), with the inputs
 /// the page or the helper gives it.
 #[tokio::test]
 async fn each_named_method_sends_todays_bytes() {
@@ -2335,11 +2333,15 @@ async fn each_named_method_sends_todays_bytes() {
             Some(json!({"issue": 434, "choice": word, "by": "janit"})),
         ));
     }
-    // decide::close_request, its checked request, and the bytes it sent
+    // decide::closing::close_request, its checked request, and the bytes it sent
     // at the fork.
-    for (act, close, today) in [
+    for (asked, close, today) in [
         (
-            json!({"reason": "duplicate", "of": 431, "note": "  Same as #431. "}),
+            closing::Asked {
+                reason: Some("duplicate"),
+                note: Field::Is("  Same as #431. "),
+                of: Field::Is(431),
+            },
             Close {
                 reason: CloseReason::Duplicate,
                 of: Some(431),
@@ -2348,12 +2350,20 @@ async fn each_named_method_sends_todays_bytes() {
             json!({"kind": "close", "reason": "duplicate", "of": 431, "note": "Same as #431."}),
         ),
         (
-            json!({"reason": "not_planned"}),
+            closing::Asked {
+                reason: Some("not_planned"),
+                note: Field::Missing,
+                of: Field::Missing,
+            },
             not_planned(),
             json!({"kind": "close", "reason": "not_planned"}),
         ),
         (
-            json!({"reason": "completed", "note": "Done in #512."}),
+            closing::Asked {
+                reason: Some("completed"),
+                note: Field::Is("Done in #512."),
+                of: Field::Missing,
+            },
             Close {
                 reason: CloseReason::Completed,
                 of: None,
@@ -2362,7 +2372,7 @@ async fn each_named_method_sends_todays_bytes() {
             json!({"kind": "close", "reason": "completed", "note": "Done in #512."}),
         ),
     ] {
-        assert_eq!(decide::close_request(433, &act), Ok(close.clone()));
+        assert_eq!(closing::close_request(433, &asked), Ok(close.clone()));
         let _ = i.close(ON, 433, &close).await;
         want.push(("POST", f("ticket/433/act"), true, Some(today)));
     }

@@ -16,6 +16,7 @@ use super::{App, Out, Who, error};
 use crate::answers::{self, Board, Hint, RefillHint, ReleasesAnswer, Ticket};
 use crate::asks::{AnswerAsk, AsCame, ChangeAsk, MoveAsk, Place, Press, PressKind};
 use crate::decide;
+use crate::decide::closing::{Asked, Field};
 use crate::decide::news;
 use crate::decide::state::Stage;
 use crate::industry::{Down, Fail, On, Why};
@@ -613,7 +614,7 @@ async fn press_sent(
     };
     let press = match press_kind {
         PressKind::Reply => {
-            let Some(text) = act["text"].as_str().and_then(decide::reply_of) else {
+            let Some(text) = act["text"].as_str().and_then(decide::blueprint::reply_of) else {
                 return Err(error(
                     StatusCode::BAD_REQUEST,
                     "A reply to the planner is 1 to 4000 characters.",
@@ -633,7 +634,7 @@ async fn press_sent(
     };
     if let Some(t) = app.ticket(factory, n)
         && t.frozen
-        && decide::frozen_refuses(&kind)
+        && decide::presses::frozen_refuses(&kind)
     {
         return Err(error(
             StatusCode::CONFLICT,
@@ -674,15 +675,15 @@ async fn press_sent(
         _ => format!(
             "@{} pressed {} on #{n}",
             who.login,
-            decide::press_words(&kind)
+            decide::presses::press_words(&kind)
         ),
     };
     // The press waits for the factory's next look: said once, quietly (D16).
     let waits = answer
         .read
         .waiting()
-        .filter(|w| !w.stale && decide::same_press(w, &kind, choice.as_deref()))
-        .map(|_| decide::pending_said(&kind, choice.as_deref()));
+        .filter(|w| !w.stale && decide::presses::same_press(w, &kind, choice.as_deref()))
+        .map(|_| decide::presses::pending_said(&kind, choice.as_deref()));
     let data = LineData {
         pressed: Some(Pressed {
             n,
@@ -774,8 +775,21 @@ pub(super) async fn close(
     n: u64,
     act: &Value,
 ) -> Result<(String, Value), Response<Out>> {
-    let ask = decide::close_request(n, act).map_err(|why| error(StatusCode::BAD_REQUEST, &why))?;
-    let words = decide::close_words(ask.reason.word(), ask.of);
+    let asked = Asked {
+        reason: act["reason"].as_str(),
+        note: match &act["note"] {
+            Value::Null => Field::Missing,
+            Value::String(t) => Field::Is(t.as_str()),
+            _ => Field::Other,
+        },
+        of: match &act["of"] {
+            Value::Null => Field::Missing,
+            of => of.as_u64().map_or(Field::Other, Field::Is),
+        },
+    };
+    let ask = decide::closing::close_request(n, &asked)
+        .map_err(|why| error(StatusCode::BAD_REQUEST, &why))?;
+    let words = decide::closing::close_words(ask.reason.word(), ask.of);
     let task = {
         let app = Arc::clone(app);
         let (session, factory) = (who.industry.clone(), factory.to_owned());
@@ -803,7 +817,7 @@ pub(super) async fn close(
         ),
         None,
     );
-    let said = crate::plain::sentence(&decide::close_said(&closed.said));
+    let said = crate::plain::sentence(&decide::closing::close_said(&closed.said));
     Ok((said, with_stage(app, factory, n, closed.view.doc.as_json())))
 }
 
