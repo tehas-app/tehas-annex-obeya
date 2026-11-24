@@ -14,7 +14,9 @@ use crate::answers::Verbatim;
 use crate::decide;
 use crate::industry::{Fail, On};
 use crate::model::{Failure, Message, Shown};
-use crate::store::{Action, ChatKind, Choice, Choices, EditState, LineData, Press, Speaker};
+use crate::store::{
+    Action, ChatKind, Choice, Choices, EditState, LineData, Press, Speaker, StoreFail,
+};
 use crate::tools::{self, Ctx, Left, Offer};
 use crate::web::App;
 
@@ -101,12 +103,13 @@ pub fn recover(stores: &dyn crate::store::Store, now: i64) -> Result<usize, Stri
 /// which the debug output keeps for each turn (D17).
 fn system(
     app: &App,
+    p: &crate::store::Person,
     login: &str,
     factory: &str,
     chat: &crate::store::Chat,
     view: Option<&Verbatim>,
     shaping: &decide::skills::Shaping,
-) -> (String, Option<Value>) {
+) -> Result<(String, Option<Value>), StoreFail> {
     let mut given = None;
     let base = if chat.kind == ChatKind::Wizard {
         SYSTEM_WIZARD
@@ -179,12 +182,7 @@ fn system(
             if decide::state::blueprint_open(kind) {
                 brief["session"] = json!(format!("{SESSION_IS_OPEN} {SESSION_OPEN}"));
             }
-            let lines = app
-                .stores
-                .person(login)
-                .ok()
-                .and_then(|p| p.lines(&chat.cid).ok())
-                .unwrap_or_default();
+            let lines = p.lines(&chat.cid)?;
             let newest = crate::web::newest_press(&lines, n);
             if decide::blueprint::own_turn(
                 kind,
@@ -203,10 +201,9 @@ fn system(
             }
         }
     }
-    if let Ok(p) = app.stores.person(login) {
+    {
         let others: Vec<String> = p
-            .chats(factory)
-            .unwrap_or_default()
+            .chats(factory)?
             .into_iter()
             .filter(|c| c.cid != chat.cid)
             .take(OTHER_CHATS)
@@ -225,7 +222,7 @@ fn system(
             out.push('\n');
         }
     }
-    (out, given)
+    Ok((out, given))
 }
 
 /// `value` in at most `room` bytes of JSON, its long texts cut, or None.
@@ -309,11 +306,19 @@ pub(crate) async fn run(
 ) -> bool {
     let lock = app.turn_lock(&login, &cid);
     let _held = lock.lock().await;
+    // A store that cannot be read stops the turn with its plain sentence;
+    // a chat that is gone ends it quietly, as before.
     let Ok(p) = app.stores.person(&login) else {
+        could_not(&app, &login, &factory, &cid, FAILED, true);
         return false;
     };
-    let Ok(Some(chat)) = p.chat(&factory, &cid) else {
-        return false;
+    let chat = match p.chat(&factory, &cid) {
+        Ok(Some(chat)) => chat,
+        Ok(None) => return false,
+        Err(_) => {
+            could_not(&app, &login, &factory, &cid, FAILED, true);
+            return false;
+        }
     };
     let session = app.session_of(&login);
     let view = async {
@@ -336,7 +341,11 @@ pub(crate) async fn run(
         }
     };
     let (view, mut shaping) = tokio::join!(view, shaping(&app, session.as_deref(), &factory));
-    let (prompt, given) = system(&app, &login, &factory, &chat, view.as_ref(), &shaping);
+    let Ok((prompt, given)) = system(&app, &p, &login, &factory, &chat, view.as_ref(), &shaping)
+    else {
+        could_not(&app, &login, &factory, &cid, FAILED, true);
+        return false;
+    };
     // What the helper was given of the ticket at this turn, kept only while
     // the debug output is on (D17), so a reply can be read with what it saw.
     if app.experimental()
@@ -353,7 +362,10 @@ pub(crate) async fn run(
         );
     }
     let mut messages = vec![Message::System(prompt)];
-    let lines = p.lines(&cid).unwrap_or_default();
+    let Ok(lines) = p.lines(&cid) else {
+        could_not(&app, &login, &factory, &cid, FAILED, true);
+        return false;
+    };
     // A chat once shaped stays shaped: its earlier lines and its draft may
     // hold a plugin's words, whatever this turn's skills read.
     let draft = chat
@@ -400,7 +412,11 @@ pub(crate) async fn run(
             tools::schemas_for(chat.kind)
         };
         let now = app.now();
-        let used = p.uses_since("tokens", now - decide::limits::DAY_MS);
+        // Uses that cannot be counted end the turn, never count as none.
+        let Ok(used) = p.uses_since("tokens", now - decide::limits::DAY_MS) else {
+            failed = Some((FAILED, true));
+            break;
+        };
         if let Err(r) =
             decide::limits::may_call(app.config.obeya.limits.tokens_per_person_per_day, used)
         {
@@ -513,7 +529,15 @@ fn replace_edits(app: &App, login: &str, factory: &str, cid: &str, n: u64, befor
     let Ok(p) = app.stores.person(login) else {
         return;
     };
-    for mut l in p.lines(cid).unwrap_or_default() {
+    // Lines that cannot be read are logged, never read as no lines.
+    let lines = match p.lines(cid) {
+        Ok(lines) => lines,
+        Err(e) => {
+            eprintln!("tehas-obeya: the open changes could not be replaced: {e}");
+            return;
+        }
+    };
+    for mut l in lines {
         let seq = l.seq;
         let Some(e) = l.data.edit.as_mut() else {
             continue;
@@ -623,12 +647,19 @@ fn write(
     }
     // A draft names a chat that has no name of its own yet.
     let title = left.drafted.as_ref().and_then(|d| {
-        let untitled = app
+        // A chat that cannot be read keeps the name it has: it is logged,
+        // never read as a chat with no name.
+        let untitled = match app
             .stores
             .person(login)
-            .ok()
-            .and_then(|p| p.chat(factory, cid).ok().flatten())
-            .is_some_and(|c| c.title.as_deref().is_none_or(|t| t == "New ticket"));
+            .and_then(|p| Ok(p.chat(factory, cid)?))
+        {
+            Ok(c) => c.is_some_and(|c| c.title.as_deref().is_none_or(|t| t == "New ticket")),
+            Err(e) => {
+                eprintln!("tehas-obeya: the chat's name could not be read: {e}");
+                false
+            }
+        };
         untitled.then(|| decide::naming::title_from(&d.title))
     });
     if let Some(d) = &left.drafted {
