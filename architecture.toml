@@ -78,6 +78,7 @@ files = ["crates/obeya/assets/**/*.js"]
 allowed = ["crates/obeya/assets/obeya-signin.js"]
 comment = "//"
 max = 0
+why = "Added by O1 (#44) at 0, the count at the fork. The pages ask Obeya's own page API, never industry; the one industry address a page knows is the landing's sign-in hand-off, /auth/frame, which obeya-signin.js alone opens (signIn). O7.8 (branch obeya-v2-o7-8) wrote this why, which the check lacked; the count and the scope do not change. Still 0."
 
 [[check]]
 id = "fixture-routes"
