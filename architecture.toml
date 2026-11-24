@@ -549,7 +549,20 @@ pattern = 'crate::(\{[^}]*\b)?(web|fixture|turn|tools|session|live|config|assets
 files = ["crates/obeya/src/industry.rs", "crates/obeya/src/industry/**", "crates/obeya/src/gateway.rs", "crates/obeya/src/gateway/**", "crates/obeya/src/memory.rs", "crates/obeya/src/memory/**"]
 comment = "//"
 max = 2
-why = "Added by O7.1 (branch obeya-v2-o7-1) at today's count. The 2: industry/http.rs:62 (crate::config::authority, O7.2d moves it to origin) and memory.rs:292 (crate::scrubbed, O7.2f hands it to VipuneMemory::new), to 0."
+why = "Added by O7.1 (branch obeya-v2-o7-1) at today's count. The 2: industry/http.rs:62 (crate::config::authority, O7.2d moves it to origin) and memory.rs:292 (crate::scrubbed, O7.2f hands it to VipuneMemory::new), to 0. A grouped import wrapped over several lines is counted by adapters-inward-lists."
+
+[[check]]
+id = "adapters-inward-lists"
+rule = "R8"
+what = "the adapters import no module of the program, nor lib.rs's program items, in a `use crate::{...};` list, read whole when rustfmt wraps it over several lines"
+mode = "spans"
+start = '\buse\s+crate::\{'
+end = ';'
+pattern = '\b(web|fixture|turn|tools|session|live|config|assets|debug|mask|now_ms|same|random|random_id|escape|group_secret|scrubbed|OBEYA_KEY|GATEWAY_KEY_FILE|KEY_MIN)\b'
+files = ["crates/obeya/src/industry.rs", "crates/obeya/src/industry/**", "crates/obeya/src/gateway.rs", "crates/obeya/src/gateway/**", "crates/obeya/src/memory.rs", "crates/obeya/src/memory/**"]
+comment = "//"
+max = 0
+why = "Added by O7.1 (branch obeya-v2-o7-1) at today's count, 0: adapters-inward reads one line at a time, so a list rustfmt wraps would hide its names from it. A one-line list is counted by both checks."
 
 [[check]]
 id = "program-fixture"
@@ -560,28 +573,69 @@ files = ["crates/*/src/**/*.rs"]
 allowed = ["crates/obeya/src/fixture.rs", "crates/obeya/src/fixture/**", "crates/obeya/src/main.rs"]
 comment = "//"
 max = 16
-why = "Added by O7.1 (branch obeya-v2-o7-1) at today's count. The 16, all in web.rs: 43 (the use line), 129 (App's World), 488 (with_fixture), 507 (App::fixture), 632 to 634, 637 to 639 and 642 to 644 (the reset words Rolling, Plugins, Blueprint), 646 (Sample), 748 (reset) and 752 (seed). O7.2h puts web::Fixture between them and moves the reset words into fixture.rs, to 0."
+why = "Added by O7.1 (branch obeya-v2-o7-1) at today's count. The 16, all in web.rs: 43 (the use line), 115 (App's World), 474 (with_fixture), 493 (App::fixture), 618 to 620, 623 to 625 and 628 to 630 (the reset words Rolling, Plugins, Blueprint), 632 (Sample), 734 (reset) and 738 (seed). O7.2h puts web::Fixture between them and moves the reset words into fixture.rs, to 0. A grouped import wrapped over several lines is counted by program-fixture-lists."
+
+[[check]]
+id = "program-fixture-lists"
+rule = "R8"
+what = "no program module but main.rs imports the fixture in a `use crate::{...};` list, read whole when rustfmt wraps it over several lines"
+mode = "spans"
+start = '\buse\s+crate::\{'
+end = ';'
+pattern = '\bfixture\b'
+files = ["crates/*/src/**/*.rs"]
+allowed = ["crates/obeya/src/fixture.rs", "crates/obeya/src/fixture/**", "crates/obeya/src/main.rs"]
+comment = "//"
+max = 1
+why = "Added by O7.1 (branch obeya-v2-o7-1) at today's count: program-fixture reads one line at a time, so a list rustfmt wraps would hide the fixture from it. The 1 is web.rs:43, which program-fixture counts too; O7.2h, to 0."
 
 [[check]]
 id = "fixture-web"
 rule = "R8"
 what = "the fixture names nothing of web but the Fixture hook it implements"
-pattern = 'crate::web::(?!Fixture\b)|crate::\{[^}]*\bweb\b'
+pattern = 'crate::web\b(?!::Fixture\b)|crate::\{[^}]*\bweb\b|\bsuper::web\b(?!::Fixture\b)'
 files = ["crates/obeya/src/fixture.rs", "crates/obeya/src/fixture/**"]
 comment = "//"
 max = 3
-why = "Added by O7.1 (branch obeya-v2-o7-1) at today's count. The 3 in fixture.rs: 35 (use crate::web::App), 3543 and 3786 (web::make_chat_for_seed). O7.2h seeds through the store (Person::make_chat) and drops App, to 0."
+why = "Added by O7.1 (branch obeya-v2-o7-1) at today's count. The 3 in fixture.rs: 35 (use crate::web::App), 3543 and 3786 (web::make_chat_for_seed). O7.2h seeds through the store (Person::make_chat) and drops App, to 0. It counts the module itself (use crate::web; or super::web), so web::App after such an import is still seen at the import. A grouped import wrapped over several lines is counted by fixture-web-lists."
+
+[[check]]
+id = "fixture-web-lists"
+rule = "R8"
+what = "the fixture imports nothing of web but the Fixture hook in a `use crate::{...};` or `use super::{...};` list, read whole when rustfmt wraps it over several lines"
+mode = "spans"
+start = '\buse\s+(crate|super)::\{'
+end = ';'
+pattern = '\bweb\b(?!::Fixture\b)'
+files = ["crates/obeya/src/fixture.rs", "crates/obeya/src/fixture/**"]
+comment = "//"
+max = 0
+why = "Added by O7.1 (branch obeya-v2-o7-1) at today's count, 0: fixture-web reads one line at a time, so a list rustfmt wraps would hide web from it."
 
 [[check]]
 id = "program-adapters"
 rule = "R8"
 what = "the adapters' own items (industry::read, industry::http, HttpIndustry, gateway, LocalMemory, VipuneMemory) are named only in the adapters, in main.rs, which composes them, and in the fixture"
-pattern = '\bindustry::(read|http)\b|\bHttpIndustry\b|\bgateway::|\bLocalMemory\b|\bVipuneMemory\b'
+pattern = '\bindustry::(read|http)\b|\bindustry::\{[^}]*\b(read|http)\b|\bHttpIndustry\b|\bgateway::|crate::\{[^}]*\bgateway\b|\bLocalMemory\b|\bVipuneMemory\b'
 files = ["crates/*/src/**/*.rs"]
 allowed = ["crates/obeya/src/industry.rs", "crates/obeya/src/industry/**", "crates/obeya/src/gateway.rs", "crates/obeya/src/gateway/**", "crates/obeya/src/memory.rs", "crates/obeya/src/memory/**", "crates/obeya/src/main.rs", "crates/obeya/src/fixture.rs", "crates/obeya/src/fixture/**"]
 comment = "//"
 max = 2
-why = "Added by O7.1 (branch obeya-v2-o7-1) at today's count. industry.rs is allowed: it is the adapters' module root and re-exports HttpIndustry, a library path tehas-e2e uses. The 2: web/api.rs:238 (industry::read::NO_RELEASES, O7.2b answers with Board::NotPlanned's sentence) and web.rs:720 (crate::industry::http::KEY_HEADER, which the O7 design at 11179cc did not count and no O7 step names yet; it must go before O7.7 moves http.rs), to 0."
+why = "Added by O7.1 (branch obeya-v2-o7-1) at today's count. industry.rs is allowed: it is the adapters' module root and re-exports HttpIndustry, a library path tehas-e2e uses. The 2: web/api.rs:239 (industry::read::NO_RELEASES, O7.2b answers with Board::NotPlanned's sentence) and web.rs:706 (crate::industry::http::KEY_HEADER, which the O7 design at 11179cc did not count and no O7 step names yet; it must go before O7.7 moves http.rs), to 0. A grouped import (use crate::industry::{read, ...}; or use crate::{gateway, ...};) is counted at its use line, so read:: or http:: after it is still seen there. A grouped import wrapped over several lines is counted by program-adapters-lists."
+
+[[check]]
+id = "program-adapters-lists"
+rule = "R8"
+what = "no program module imports the adapters' read, http or gateway in a `use crate::{...};` or `use crate::industry::{...};` list, read whole when rustfmt wraps it over several lines"
+mode = "spans"
+start = '\buse\s+crate::(industry::)?\{'
+end = ';'
+pattern = '\b(read|http|gateway|HttpIndustry|LocalMemory|VipuneMemory)\b'
+files = ["crates/*/src/**/*.rs"]
+allowed = ["crates/obeya/src/industry.rs", "crates/obeya/src/industry/**", "crates/obeya/src/gateway.rs", "crates/obeya/src/gateway/**", "crates/obeya/src/memory.rs", "crates/obeya/src/memory/**", "crates/obeya/src/main.rs", "crates/obeya/src/fixture.rs", "crates/obeya/src/fixture/**"]
+comment = "//"
+max = 0
+why = "Added by O7.1 (branch obeya-v2-o7-1) at today's count, 0: program-adapters reads one line at a time, so a list rustfmt wraps would hide the adapters' modules from it."
 
 [[check]]
 id = "store-connection"
@@ -592,18 +646,18 @@ files = ["crates/*/src/**/*.rs"]
 allowed = ["crates/obeya/src/store.rs", "crates/obeya/src/store/**"]
 comment = "//"
 max = 0
-why = "Added by O7.1 (branch obeya-v2-o7-1) at today's count, 0: O6.12 and O6.13 moved memory's SQL behind the store's own methods, so the 5 the O7 design counted at 11179cc (memory.rs) had gone. Person::with and Person::read stay pub for the tests that break a store on purpose; this holds every src outside the store off them."
+why = "Added by O7.1 (branch obeya-v2-o7-1) at today's count, 0: O6.12 and O6.13 moved memory's SQL behind the store's own methods, so the 5 the O7 design counted at 11179cc (memory.rs) had gone. Person::with and Person::read are private to store.rs, so the compiler keeps other sources off them today; this check is the backstop that holds every src outside the store off a connection closure if they ever become pub (tests/it reaches the database through its own Raw trait)."
 
 [[check]]
 id = "config-keys"
 rule = "R1"
 what = "config.json's keys are named only in config.rs: no other module writes a key that is the config's alone as a string, or restates the config's fields in a struct of its own; the program reads the parsed config::Config"
 pattern = '"(gateway_url|industry_version|messages_per_10_minutes|tokens_per_person_per_day|workshop|factories|dashboard|landing|listen)"|\bpub\s+(gateway_url|industry_version|workshop|landing|attachments|experimental|limits|dashboard)\s*:'
-files = ["crates/obeya/src/**/*.rs"]
+files = ["crates/*/src/**/*.rs"]
 allowed = ["crates/obeya/src/config.rs"]
 comment = "//"
 max = 0
-why = "Added by O6.14b (branch obeya-v2-o6-14b) at 0. Before it the pattern counted 6: web::Site restated landing, attachments, experimental and limits (src/web.rs), copied field by field in main.rs, and web/api.rs limit_word wrote messages_per_10_minutes and tokens_per_person_per_day again. App holds config::Config since, the fixture builds its own Config in main.rs, and the refusal reads Limits::MESSAGES and Limits::TOKENS, which a test holds equal to the keys. The restated fields are the config's own, not url, version or factories, which other types name for other things."
+why = "Added by O6.14b (branch obeya-v2-o6-14b) at 0. Before it the pattern counted 6: web::Site restated landing, attachments, experimental and limits (src/web.rs), copied field by field in main.rs, and web/api.rs limit_word wrote messages_per_10_minutes and tokens_per_person_per_day again. App holds config::Config since, the fixture builds its own Config in main.rs, and the refusal reads Limits::MESSAGES and Limits::TOKENS, which a test holds equal to the keys. The restated fields are the config's own, not url, version or factories, which other types name for other things. O7.1 (branch obeya-v2-o7-1) widened files from crates/obeya/src/**/*.rs to crates/*/src/**/*.rs, so code that O7 moves into its own crates stays counted; one crate today, so the count does not move."
 
 # R5: reported for review, not checked.
 
