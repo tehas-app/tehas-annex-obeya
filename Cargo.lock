@@ -388,8 +388,8 @@ dependencies = [
  "flate2",
  "http-body-util",
  "hyper",
- "hyper-rustls",
  "hyper-util",
+ "obeya-adapters",
  "obeya-core",
  "obeya-port",
  "obeya-store",
@@ -398,6 +398,23 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
+ "tokio",
+]
+
+[[package]]
+name = "obeya-adapters"
+version = "0.0.0"
+dependencies = [
+ "bytes",
+ "http-body-util",
+ "hyper",
+ "hyper-rustls",
+ "hyper-util",
+ "obeya-core",
+ "obeya-port",
+ "obeya-store",
+ "serde",
+ "serde_json",
  "tokio",
 ]
 

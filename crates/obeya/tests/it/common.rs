@@ -10,9 +10,9 @@ use bytes::Bytes;
 use http_body_util::{BodyExt as _, Full};
 use hyper::{Method, Request};
 use obeya::config::{self, Config, Factory, Limits, MemoryKind, WorkshopReach};
-use obeya::industry::read;
-use obeya::memory::LocalMemory;
 use obeya::web::App;
+use obeya_adapters::industry::read;
+use obeya_adapters::memory::LocalMemory;
 use obeya_core::answers::{
     Access, Answered, Applied, AskWaits, Board, Changed, Closed, Comment, Commented, Console,
     Filed, Flow, Hint, Me, Placed, Planned, ReleasePressed, ReleasesAnswer, ReportCan, Reported,
@@ -960,7 +960,7 @@ impl World {
             stores,
             Some(obeya_port::Secret::new(KEY)),
         )
-        .with_bridge_header(obeya::industry::http::KEY_HEADER)
+        .with_bridge_header(obeya_adapters::industry::http::KEY_HEADER)
         .with_clock(move || c.load(Ordering::SeqCst));
         World {
             app: Arc::new(app),

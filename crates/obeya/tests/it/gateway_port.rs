@@ -10,7 +10,7 @@
 //! live apart from `gateway_samples.rs`: `tests/gateway-samples/record.sh`
 //! builds that file on the recorded commit, and this one stays out of it.
 
-use obeya::gateway::{self, Gateway};
+use obeya_adapters::gateway::{self, Gateway};
 use obeya_port::Secret;
 use obeya_port::model::{
     Answer, Args, Failure, Fields, Message, Model, Param, Shown, ToolCall, ToolSpec,
