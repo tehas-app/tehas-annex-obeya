@@ -171,7 +171,7 @@ fn clear(app: &Arc<App>, who: &Who, body: &Value) -> R {
         return bad("Clearing needs its confirmation.");
     }
     let gone: Vec<(String, String)> = app
-        .site
+        .config
         .factories
         .keys()
         .flat_map(|f| {
@@ -199,7 +199,7 @@ fn clear(app: &Arc<App>, who: &Who, body: &Value) -> R {
             },
         );
     }
-    for f in app.site.factories.keys() {
+    for f in app.config.factories.keys() {
         app.send_needs(&who.login, f);
     }
     ok(
@@ -465,7 +465,7 @@ async fn state(app: &Arc<App>, who: &Who, f: &str, st: &crate::session::Standing
         .map(|(n, at)| json!({"n": n, "at": at}))
         .collect();
     ok(&json!({
-        "login": who.login, "factory": f, "attachments": app.site.attachments, "canFile": st.can_file,
+        "login": who.login, "factory": f, "attachments": app.config.obeya.attachments, "canFile": st.can_file,
         "experimental": app.experimental(),
         "readable": readable,
         "chats": chats, "pins": p.pins(f).unwrap_or_default(),
@@ -711,7 +711,7 @@ async fn say(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Value) -> R {
     let now = app.now();
     let recent = p.uses_since("message", now - decide::limits::WINDOW_MS);
     if let Err(r) = decide::limits::may_send(
-        app.site.limits.messages_per_10_minutes,
+        app.config.obeya.limits.messages_per_10_minutes,
         recent,
         text.chars().count(),
         ids.len(),
@@ -1152,7 +1152,7 @@ fn kind_of(name: &str) -> &'static str {
 }
 
 fn upload(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Value) -> R {
-    if !app.site.attachments {
+    if !app.config.obeya.attachments {
         return error(StatusCode::NOT_FOUND, "Attachments are off here.");
     }
     let (p, _) = match own(app, who, f, cid) {

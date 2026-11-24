@@ -501,7 +501,7 @@ async fn every_write_checks_the_origin_is_obeyas_own() {
 #[tokio::test]
 async fn over_https_the_cookie_is_secure_and_host_only() {
     let mut s = site();
-    s.url = "https://obeya.example.org".to_owned();
+    s.obeya.url = "https://obeya.example.org".to_owned();
     let w = World::with_site(s);
     let r = w
         .call_with(
