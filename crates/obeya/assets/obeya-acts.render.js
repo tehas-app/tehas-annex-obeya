@@ -12,12 +12,12 @@ import { button, css, el } from "./obeya-kit.js";
 import { again, peek, presses, releases, shown, tickets, view } from "./obeya-data.render.js";
 import { why as saidIn } from "./obeya-answers.js";
 import { usePage } from "./obeya-page.state.js";
-import { CLOSE_AS, DOWN, aboutTicket, chatTitle, isEpic, isWizard, planOf, planSaid, stageNameOf } from "./obeya-text.js";
+import { CLOSE_AS, DOWN, aboutTicket, chatTitle, closing, holding, isEpic, isWizard, planOf, planSaid, replying, shipped, stageNameOf } from "./obeya-text.js";
 import { render as markdown } from "./obeya-markdown.js";
 import { note } from "./obeya-change.js";
 import { windows } from "./obeya-events.js";
 
-/** @import { Acts, Approve, Chat, LaterHeard, LineChoice, NewChat, Offered, Page, Pin, Marked, Planned, Ticket, Told } from "./obeya-types" */
+/** @import { Acts, Approve, Chat, LaterHeard, LineChoice, NewChat, Offered, Page, Pin, Marked, Planned, Ticket, TicketPress, Told } from "./obeya-types" */
 
 /**
  * What the islands loaded later say, by event, as the page hears the first
@@ -53,7 +53,7 @@ export function events(P) {
     "list:close": () => P.closeList(),
     "list:sort": (x) => { const l = S().list; if (l) { set({ list: { ...l, sort: x.sort, dir: x.dir } }); P.write("replace"); } },
     "list:filter": (x) => { const l = S().list; if (l) { set({ list: { ...l, filter: x.filter.trim() || undefined } }); P.write("replace"); } },
-    // Leaving a list by a row keeps the list's address in the history, for back.
+    // Leaving a list by a row keeps its address in the history, for back.
     "list:open": (x) => { set({ list: null }); if (x.n == null) P.openChat(x.cid, x.seq || null); else P.openTicket(x.n); },
     "search:fold": () => { if (!S().folded) { set({ folded: true }); P.write("replace"); } },
     "search:open-at": (x) => { P.clearSearch(); P.openChat(x.cid, x.seq); },
@@ -301,7 +301,7 @@ export const shift = action(function* (/** @type {Page} */ P, /** @type {Pin} */
 });
 
 /** A press on a ticket, as industry's ticket page makes it. */
-const acting = action(function* (/** @type {Page} */ P, /** @type {number} */ n, /** @type {import("./obeya-routes.js").Press} */ p) {
+const acting = action(function* (/** @type {Page} */ P, /** @type {number} */ n, /** @type {TicketPress} */ p) {
   /** @type {Marked} */
   const act = p.kind === "offered" ? p.act : p;
   pressed(P, "t:" + n);
@@ -317,9 +317,9 @@ const acting = action(function* (/** @type {Page} */ P, /** @type {number} */ n,
 
 /** @param {Page} P @param {number} n @param {Offered} action */
 export async function act(P, n, action) {
-  if (action.kind === "hold" && !action.reason) return askHold(P, n);
-  if (action.kind === "reply" && !action.text) return askReply(P, n);
-  if (action.kind === "close") return askClose(P, n, /** @type {string[]} */ (action.reasons || []));
+  if (holding(action) && !action.reason) return askHold(P, n);
+  if (replying(action) && !action.text) return askReply(P, n);
+  if (closing(action)) return askClose(P, n, /** @type {string[]} */ (action.reasons || []));
   const a = await acting(P, n, { kind: "offered", act: action });
   if (!a.ok) return P.toast(a.said);
   P.closeSheet();
@@ -622,7 +622,7 @@ function dupMatches(P, n, typed) {
   const w = typed.trim().toLowerCase().replace(/^#/, "");
   /** @type {Ticket[]} */
   const open = peek(tickets())?.tickets || [];
-  return open.filter((t) => t.n !== n && !t.isEpic && t.stage !== "ship")
+  return open.filter((t) => t.n !== n && !t.isEpic && !shipped(t.stage))
     .filter((t) => !w || String(t.n).startsWith(w) || w.split(/\s+/).every((x) => t.title.toLowerCase().includes(x))).slice(0, 8);
 }
 

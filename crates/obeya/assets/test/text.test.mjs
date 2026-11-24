@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { CHANGE, SENT, STAGES, aboutTicket, ago, chatKind, chatState, chatTitle, fileLabel, isEpic, isWizard, minor, ms, repoName, segs, short, sizeOf, ticketPresses, words } from "../obeya-text.js";
+import { CHANGE, SENT, STAGES, aboutTicket, ago, asks, chatKind, chatState, chatTitle, closing, fileLabel, frozenAs, holding, inReview, isCurrent, isEpic, isNext, isWizard, minor, ms, planning, replying, repoName, segs, shipped, short, sizeOf, ticketPresses, words, working } from "../obeya-text.js";
 
 const H = 3600e3;
 
@@ -123,4 +123,19 @@ test("a press the factory has not acted on reads as sent on its own button, unti
   p = ticketPresses({ actions, question: null }, 443, true, {});
   assert.equal(p.question, null);
   assert.equal(p.actions.find((a) => a.kind === "hold").enabled, false);
+});
+
+test("the stage, slot and press words are read here, each by its word alone", () => {
+  for (const [k] of STAGES) {
+    assert.equal(shipped(k), k === "ship", k);
+    assert.equal(inReview(k), k === "review", k);
+    assert.equal(planning(k), k === "plan", k);
+    assert.equal(working(k), k === "plan" || k === "build", k);
+  }
+  assert.deepEqual(["plan", "build", "queue", "other"].map(frozenAs), ["planned", "built", "epic", "epic"]);
+  for (const f of [shipped, inReview, planning, working, isCurrent, isNext]) assert.equal(f(undefined), false);
+  assert.deepEqual(["current", "next", "backlog", null].map((x) => [isCurrent(x), isNext(x)]), [[true, false], [false, true], [false, false], [false, false]]);
+  const kinds = ["hold", "reply", "close", "release", "start", "retry", "top", "plan", "refine", "answer"];
+  assert.deepEqual(kinds.filter((kind) => asks({ kind })), ["hold", "reply", "close"]);
+  assert.deepEqual([closing, holding, replying].map((f) => kinds.filter((kind) => f({ kind }))), [["close"], ["hold"], ["reply"]]);
 });

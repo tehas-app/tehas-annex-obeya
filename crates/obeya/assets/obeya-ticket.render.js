@@ -5,7 +5,7 @@ import { view } from "./obeya-data.render.js";
 import { viewOf } from "./obeya-answers.js";
 import { debugPress, epicId, foot, frozen, head, icon, line, md, num, part as memo, press, pressing, skeleton, useModel, viewOn } from "./obeya-parts.render.js";
 import { PRIO } from "./obeya-prioritize.js";
-import { DOWN, isWizard } from "./obeya-text.js";
+import { DOWN, asks, closing, isWizard } from "./obeya-text.js";
 import { model } from "./obeya-ticket.model.js";
 import { FIRST, fitRow, ofKinds, rest } from "./obeya-fit.js";
 /** @import { ProgressPart, TicketAct, TicketModel, TicketShown } from "./obeya-types" */
@@ -70,7 +70,7 @@ export const mount = viewOn((props, ctx, host) => {
     const actions = !x.actions ? null : (() => {
       const url = x.tryIt && x.tryIt.url;
       /** @param {TicketAct} a */
-      const act = (a) => btn("obeya-btn" + (a.primary ? " obeya-primary" : ""), a.label, (a.kind === "hold" || a.kind === "reply" || a.kind === "close" ? press : pressing)(() => emit("act", { n: x.n, action: a.kind === "close" ? { kind: a.kind, reasons: a.reasons } : { kind: a.kind } })), { disabled: !a.enabled, busy: a.busy, title: a.why });
+      const act = (a) => btn("obeya-btn" + (a.primary ? " obeya-primary" : ""), a.label, (asks(a) ? press : pressing)(() => emit("act", { n: x.n, action: closing(a) ? { kind: a.kind, reasons: a.reasons } : { kind: a.kind } })), { disabled: !a.enabled, busy: a.busy, title: a.why });
       const row = [
         x.inRelease ? html`<button class="obeya-btn obeya-prio-btn" type="button" onClick=${press(() => emit("prioritize", { n: x.n }))}>${icon(PRIO)}Prioritize</button>` : null,
         ofKinds(x.actions, FIRST).map(act),
