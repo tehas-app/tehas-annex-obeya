@@ -51,7 +51,7 @@ On 2026-11-22, in the session these documents come from:
   draw on (section 10).
 - Ticking a box in a comment no longer changes a ticket's state. A
   comment may still record the open questions. Where work pauses for a
-  reason, the question is asked in words (tehas-app/tehas#2782).
+  reason, the question is asked in words (tehas-app/tehas-factory#2782).
 
 Everything else here is proposed.
 
@@ -464,7 +464,7 @@ Rules for using them:
 
 ### 7. Answers without boxes
 
-Once tehas-app/tehas#2782 lands, an answer press calls industry, which
+Once tehas-app/tehas-factory#2782 lands, an answer press calls industry, which
 calls the factory's answer verb. `system-ticket.md` loses "an answer
 ticks one". Until then answer presses stay as they are.
 
@@ -589,7 +589,7 @@ Who reads it:
 Each is proposed there as an issue of its own (rule 2).
 
 - **tehas:** an answer through the factory API and no tick boxes
-  (tehas-app/tehas#2782, filed). The stop's kind, evidence line and
+  (tehas-app/tehas-factory#2782, filed). The stop's kind, evidence line and
   repeat count readable by a program, if not already in `tehas history`
   and `tehas status`.
 - **tehas-industry** (filed on 2026-11-22 as tehas-industry#1573, the
