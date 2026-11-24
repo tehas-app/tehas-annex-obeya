@@ -236,19 +236,19 @@ pub fn report(status: u16, bytes: &[u8]) -> Result<Reported, Fail> {
 // ------------------------------------------------- the stream
 
 /// Whether industry's answer to the stream is the stream.
-pub fn stream_opened(status: u16) -> bool {
+pub(crate) fn stream_opened(status: u16) -> bool {
     status == 200
 }
 
 /// Whether a refused stream's body says why, so it is read.
-pub fn stream_says_why(status: u16) -> bool {
+pub(crate) fn stream_says_why(status: u16) -> bool {
     status == 401 || status == 403
 }
 
 /// Why industry refused the stream, from its status and, for a 401 or a
 /// 403, its body: a lost sign-in, a factory the person may not read, or
 /// out of reach.
-pub fn stream_refused(status: u16, bytes: &[u8]) -> Down {
+pub(crate) fn stream_refused(status: u16, bytes: &[u8]) -> Down {
     match table(Caller::Factory, status, bytes) {
         Err(Fail::Down(d)) => d,
         _ => Down::Unreachable,

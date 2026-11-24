@@ -28,11 +28,10 @@ use crate::store::{
 use crate::tools::{self, NOT_SHARED};
 use crate::turn::{self, Mode};
 
-pub const ASK_KIND: &str =
-    "Is this an idea for something new or better, or is something not working?";
-pub const IDEA: &str = "An idea for something new or better";
-pub const PROBLEM: &str = "Something isn't working";
-pub const START: &str = "Start a new ticket";
+const ASK_KIND: &str = "Is this an idea for something new or better, or is something not working?";
+const IDEA: &str = "An idea for something new or better";
+const PROBLEM: &str = "Something isn't working";
+pub(super) const START: &str = "Start a new ticket";
 
 /// A helper line with choices: a question (`offer` false) or buttons that
 /// may be left (`offer` true).
@@ -704,7 +703,7 @@ const NOT_OFFERED: &str = "That answer is not one the question offers now.";
 const NOT_SENT: &str = "That answer could not be sent.";
 /// What an answer says when the factory did not say in time whether it
 /// has it, or the connection was lost after it went out (D26).
-pub(crate) const MAY_BE_SENT: &str = "The factory did not say in time whether it has the answer. The ticket shows it on its next look.";
+const MAY_BE_SENT: &str = "The factory did not say in time whether it has the answer. The ticket shows it on its next look.";
 
 /// The answer labelled `label` on ticket `n`, as the page and the helper's
 /// offers show it, sent as the word the question offers for that label,
@@ -881,7 +880,7 @@ fn pressed(
 /// cannot cut it short. Refused while the ticket or its epic is frozen
 /// (A13). The note it leaves names no words of the point: those are on
 /// the ticket now, and in the line that offered it.
-pub(super) async fn add_text(
+async fn add_text(
     app: &Arc<App>,
     who: &Who,
     factory: &str,

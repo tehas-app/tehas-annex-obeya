@@ -46,13 +46,13 @@ pub fn set_live() {
 }
 
 /// Whether the pages are read live from their sources.
-pub fn live() -> bool {
+pub(crate) fn live() -> bool {
     LIVE.get().is_some()
 }
 
 /// The bytes to serve for a file: as built, or as its source is now when
 /// the pages are live. A source that cannot be read serves the built bytes.
-pub fn bytes_now(a: &Asset) -> std::borrow::Cow<'static, [u8]> {
+pub(crate) fn bytes_now(a: &Asset) -> std::borrow::Cow<'static, [u8]> {
     read(a, live())
 }
 
@@ -66,7 +66,7 @@ fn read(a: &Asset, live: bool) -> std::borrow::Cow<'static, [u8]> {
 
 /// With live pages, a script or style added since the build, read from the
 /// page folder this program was built from: its bytes and its kind.
-pub fn new_file(path: &str) -> Option<(Vec<u8>, &'static str)> {
+pub(crate) fn new_file(path: &str) -> Option<(Vec<u8>, &'static str)> {
     if !live()
         || path
             .split('/')
@@ -107,7 +107,7 @@ const FALLBACK_SHELL: &str = "<!doctype html>
 
 /// A file by the path asked for under `/assets/`, and whether that path
 /// was the hashed one, which never changes.
-pub fn find(path: &str) -> Option<(&'static Asset, bool)> {
+pub(crate) fn find(path: &str) -> Option<(&'static Asset, bool)> {
     FILES.iter().find_map(|a| {
         if a.hashed == Some(path) {
             Some((a, true))
@@ -120,7 +120,7 @@ pub fn find(path: &str) -> Option<(&'static Asset, bool)> {
 }
 
 /// The path a file is served at.
-pub fn href(name: &str) -> String {
+fn href(name: &str) -> String {
     match FILES.iter().find(|a| a.path == name) {
         Some(a) => format!("/assets/{}", a.hashed.unwrap_or(a.path)),
         None => format!("/assets/{name}"),
@@ -137,7 +137,7 @@ fn scripts() -> impl Iterator<Item = &'static Asset> {
 const STYLES: [&str; 3] = ["theme-beesknees26.css", "business.css", "obeya.css"];
 
 /// Each later part's stylesheet by name, to its hashed path, as JSON.
-pub fn css_map() -> String {
+fn css_map() -> String {
     let map: serde_json::Map<String, serde_json::Value> = FILES
         .iter()
         .filter(|a| a.kind.starts_with("text/css") && !STYLES.contains(&a.path))
@@ -152,7 +152,7 @@ pub fn css_map() -> String {
 }
 
 /// The page shell for `factory`.
-pub fn shell(factory: &str, landing: &str, version: &str, attachments: bool) -> String {
+pub(crate) fn shell(factory: &str, landing: &str, version: &str, attachments: bool) -> String {
     fill(&template(live()), factory, landing, version, attachments)
 }
 
