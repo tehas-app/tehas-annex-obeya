@@ -52,9 +52,9 @@ impl Fx {
                 None,
             )
             .with_clock(clock)
-            .with_fixture(world, Duration::from_millis(10)),
+            .with_fixture(Arc::clone(&world), Duration::from_millis(10)),
         );
-        fixture::seed(&app, false).unwrap();
+        fixture::seed(&world, &*app.stores, &*app.memory, false, app.now()).unwrap();
         Fx { app, _dir: dir }
     }
 

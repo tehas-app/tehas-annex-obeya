@@ -209,13 +209,15 @@ fn every_answer_reads_as_its_type() {
         };
         assert_eq!(stages[0]["mark"], idea, "{name}");
     }
+    // A Go press answers with the ticket after the press (industry #1715):
+    // assigned, in line.
     let go = body("act.json");
-    assert_eq!(go["state"]["kind"], "not_ready");
+    assert_eq!(go["state"]["kind"], "queued");
     assert_eq!(
-        decide::state::stage("not_ready"),
-        Some(decide::state::Stage::Idea)
+        decide::state::stage("queued"),
+        Some(decide::state::Stage::Queue)
     );
-    assert_eq!(go["progress"]["detail"]["at"], 0);
+    assert_eq!(go["progress"]["detail"]["at"], 1);
     // A close (D15): the view with industry's sentence beside it, and its
     // press last among the actions with the ways it takes.
     let closed =

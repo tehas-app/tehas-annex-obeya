@@ -28,11 +28,13 @@ use crate::decide::releases::Slot;
 use crate::decide::state::Kind;
 use crate::industry::read::{self, NO_RELEASES};
 use crate::industry::{Down, Fail, Industry, On};
+use crate::memory::Memory;
 use crate::model::{Answer, Args, Failure, Message, Model, ToolCall, ToolSpec};
+use crate::store::Store;
 use crate::store::{Action, ChatKind, Choice, Choices, Draft, Filed, LineData, Speaker};
 use crate::tools::Tool;
 use crate::turn;
-use crate::web::App;
+use crate::web::Fixture;
 
 pub const FACTORY: &str = "acme-web";
 pub const LOGIN: &str = "alice";
@@ -1411,6 +1413,9 @@ impl State {
             "assistant": {"on": false, "thinking": false},
             "progress": Self::progress(n, i, now), "text": self.body_of(n, i), "walk": {"may_withdraw": false, "may_change": true},
             "millwright": self.millwright(n), "preview": Self::preview(n, i), "pending": null,
+            // Industry 2.0 (#1715): true only when a ticket's closing pull
+            // requests could not be read whole; the fixture reads them all.
+            "changes_unread": false,
         });
         if n == BLUEPRINTED
             && let Some(a) = &self.asked
@@ -1552,15 +1557,6 @@ impl World {
         self.state.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    pub(crate) fn login(&self) -> &'static str {
-        LOGIN
-    }
-
-    /// Whether the debug output is on in this world (D17).
-    pub(crate) fn experimental(&self) -> bool {
-        self.lock().experimental
-    }
-
     /// Turns the debug output on or off, and whether the person may file it.
     pub fn set_debug(&self, on: bool, reporter: bool) {
         let mut s = self.lock();
@@ -1606,10 +1602,6 @@ impl World {
             json!({"at": at, "who": LOGIN, "kind": "press", "press_kind": null,
             "choice": null, "words": words, "wrote": wrote, "refused": refused}),
         ));
-    }
-
-    pub(crate) fn choice_time(&self) -> Duration {
-        CHOICE
     }
 
     /// A fresh world: the sample data again, and nothing scheduled, playing
@@ -1688,27 +1680,6 @@ impl World {
         if changed {
             self.tell(Hint::Ticket(Some(n)));
             self.tell(Hint::Tickets);
-        }
-    }
-
-    /// The sample news, counted from the first live connection after a reset.
-    pub(crate) fn news_start(self: &Arc<Self>, _app: &Arc<App>) {
-        let g = {
-            let mut s = self.lock();
-            if s.news {
-                return;
-            }
-            s.news = true;
-            s.generation
-        };
-        for (at, n, state) in NEWS {
-            let world = Arc::clone(self);
-            tokio::spawn(async move {
-                tokio::time::sleep(Duration::from_millis(at)).await;
-                if world.lock().generation == g {
-                    world.set_state(n, state);
-                }
-            });
         }
     }
 
@@ -1882,6 +1853,117 @@ impl World {
             .get(&n)
             .map(|i| i.parts.clone())
             .unwrap_or_default()
+    }
+}
+
+/// The sample as the oracle asks for it in `POST /fixture/reset`'s body:
+/// `{"releases": "none"}`, a factory that plans no releases; `{"person":
+/// "first-sign-in"}`, a person not yet offered the tour; `{"presses":
+/// "unread"}`, a board answer that leaves the release presses out (D24);
+/// `{"roll": "prepare"}`, releases that roll on their own, and `{"roll":
+/// "prepared"}`, one prepared on its own a while ago (D13); `{"skills":
+/// "plugin"}`, a factory with the sample plugin, and `"down"`, one whose
+/// plugins cannot be read (D14); `{"kept": "labels"}`, a factory kept by
+/// labels alone, with no press on a ticket and no releases (D25); `{"blueprint":
+/// "on"}` and `"stale"`, the planner's question (D16);
+/// `{"experimental": "on"}`, the debug output and its filing (D17), with
+/// `"report": "none"` for a person who may not file; `{"search": "unread"}`,
+/// a search of the person's chats that cannot be read. A body that cannot
+/// be read is the plain sample.
+struct ResetAsk {
+    sample: Sample,
+    first: bool,
+    debug: bool,
+    reporter: bool,
+    search_down: bool,
+}
+
+impl ResetAsk {
+    fn of(raw: &[u8]) -> ResetAsk {
+        let b = serde_json::from_slice::<Value>(raw).unwrap_or(Value::Null);
+        let rolling = match b["roll"].as_str() {
+            Some("prepare") => Rolling::On,
+            Some("prepared") => Rolling::Rolled,
+            _ => Rolling::Off,
+        };
+        let plugins = match b["skills"].as_str() {
+            Some("plugin") => Plugins::Sample,
+            Some("down") => Plugins::Down,
+            _ => Plugins::None,
+        };
+        let blueprint = match b["blueprint"].as_str() {
+            Some("on") => Blueprint::On,
+            Some("stale") => Blueprint::Stale,
+            _ => Blueprint::Off,
+        };
+        ResetAsk {
+            sample: Sample {
+                unplanned: b["releases"] == "none",
+                presses: b["presses"] != "unread",
+                managed: b["kept"] != "labels",
+                rolling,
+                plugins,
+                blueprint,
+            },
+            first: b["person"] == "first-sign-in",
+            debug: b["experimental"] == "on",
+            reporter: b["report"] != "none",
+            search_down: b["search"] == "unread",
+        }
+    }
+}
+
+impl Fixture for World {
+    fn login(&self) -> &str {
+        LOGIN
+    }
+
+    fn experimental(&self) -> bool {
+        self.lock().experimental
+    }
+
+    fn choice_time(&self) -> Duration {
+        CHOICE
+    }
+
+    fn news_start(self: Arc<Self>) {
+        let g = {
+            let mut s = self.lock();
+            if s.news {
+                return;
+            }
+            s.news = true;
+            s.generation
+        };
+        for (at, n, state) in NEWS {
+            let world = Arc::clone(&self);
+            tokio::spawn(async move {
+                tokio::time::sleep(Duration::from_millis(at)).await;
+                if world.lock().generation == g {
+                    world.set_state(n, state);
+                }
+            });
+        }
+    }
+
+    /// The debug and search settings are set ahead of the seed, which
+    /// reads neither.
+    fn reset_from(&self, asked: &[u8], now: i64) -> bool {
+        let a = ResetAsk::of(asked);
+        self.reset(a.sample, now);
+        self.set_debug(a.debug, a.reporter);
+        self.set_search_down(a.search_down);
+        a.first
+    }
+
+    fn seed(
+        &self,
+        stores: &dyn Store,
+        memory: &dyn Memory,
+        first: bool,
+        now: i64,
+    ) -> Result<(), String> {
+        seed(self, stores, memory, first, now)
     }
 }
 
@@ -3519,27 +3601,31 @@ fn asked(items: Vec<Choice>, chosen: Option<&str>) -> LineData {
 }
 
 /// The tour was offered already, unless `first`: a first sign-in.
-pub fn seed(app: &Arc<App>, first: bool) -> Result<(), String> {
-    let p = app.stores.person(LOGIN)?;
+pub fn seed(
+    world: &World,
+    stores: &dyn Store,
+    memory: &dyn Memory,
+    first: bool,
+    now: i64,
+) -> Result<(), String> {
+    let p = stores.person(LOGIN)?;
     for c in p.commands(FACTORY)? {
         p.remove_command(FACTORY, &c.name)?;
-        app.stores.share_command(FACTORY, &c.name, LOGIN, None, 0)?;
+        stores.share_command(FACTORY, &c.name, LOGIN, None, 0)?;
     }
-    app.stores.clear(LOGIN)?;
-    app.memory.clear(LOGIN).map_err(|e| e.to_string())?;
+    stores.clear(LOGIN)?;
+    memory.clear(LOGIN).map_err(|e| e.to_string())?;
     p.forget_uses()?;
     p.set_anchors(FACTORY, false, false)?;
-    let now = app.now();
     p.set_toured((!first).then_some(now))?;
     let h = |hours: i64| now - hours * 3_600_000;
-    let world = app.fixture().cloned().ok_or("not a fixture")?;
     let title = |n: u64| world.title(n).unwrap_or_default();
 
     let line =
         |cid: &str, at: i64, who: Speaker, text: &str, data: LineData| -> Result<(), String> {
             let (l, _) = p.append(cid, at, who.clone(), text, data)?;
             if who != Speaker::Status {
-                app.memory
+                memory
                     .add(
                         LOGIN,
                         &crate::memory::Doc {
@@ -3557,7 +3643,7 @@ pub fn seed(app: &Arc<App>, first: bool) -> Result<(), String> {
         };
     // The prototype's chat ids, so an address to one holds across resets.
     let chat = |cid: &str, kind: ChatKind, ticket: Option<u64>, t: Option<String>| {
-        crate::web::make_chat_for_seed(app, LOGIN, FACTORY, cid, kind, ticket, t)
+        p.make_chat(FACTORY, cid, kind, ticket, t, now)
     };
     let ask_kind = "Is this an idea for something new or better, or is something not working?";
     let idea = "An idea for something new or better";
@@ -3613,7 +3699,7 @@ pub fn seed(app: &Arc<App>, first: bool) -> Result<(), String> {
                 LineData::default(),
             )?;
             p.set_filed(&c.cid, n)?;
-            app.stores.watch(LOGIN, FACTORY, n, &c.cid)?;
+            stores.watch(LOGIN, FACTORY, n, &c.cid)?;
         }
     }
 
@@ -3672,7 +3758,7 @@ pub fn seed(app: &Arc<App>, first: bool) -> Result<(), String> {
     };
     p.set_draft(&c.cid, Some(&d))?;
     p.set_filed(&c.cid, 436)?;
-    app.stores.watch(LOGIN, FACTORY, 436, &c.cid)?;
+    stores.watch(LOGIN, FACTORY, 436, &c.cid)?;
 
     // A ticket's chat opens with the helper's word on it, as a new one does.
     let c = chat("dk4m6de2h", ChatKind::Epic, Some(421), Some(title(421)))?;
@@ -3698,7 +3784,7 @@ pub fn seed(app: &Arc<App>, first: bool) -> Result<(), String> {
         LineData::default(),
     )?;
     for n in [421, 422, 423, 424] {
-        app.stores.watch(LOGIN, FACTORY, n, &c.cid)?;
+        stores.watch(LOGIN, FACTORY, n, &c.cid)?;
     }
     p.set_pinned(&c.cid, Some(now - 2))?;
 
@@ -3724,7 +3810,7 @@ pub fn seed(app: &Arc<App>, first: bool) -> Result<(), String> {
         SEEDED_427,
         LineData::default(),
     )?;
-    app.stores.watch(LOGIN, FACTORY, 427, &c.cid)?;
+    stores.watch(LOGIN, FACTORY, 427, &c.cid)?;
     p.set_pinned(&c.cid, Some(now - 1))?;
 
     let c = chat(
@@ -3783,14 +3869,14 @@ pub fn seed(app: &Arc<App>, first: bool) -> Result<(), String> {
         builtin: false,
     };
     p.save_command(FACTORY, &standup, now)?;
-    app.stores.share_command(
+    stores.share_command(
         FACTORY,
         "check",
         "bobby",
         Some("Check what merged since the last release for anything that could break, and summarise it."),
         now,
     )?;
-    app.stores.share_command(
+    stores.share_command(
         FACTORY,
         "risks",
         "sam",
@@ -3799,17 +3885,17 @@ pub fn seed(app: &Arc<App>, first: bool) -> Result<(), String> {
     )?;
     // Another person's own chat about #431, which alice's debug output
     // never shows (D17, AGENTS rule 3).
-    app.stores.clear(OTHER)?;
-    let c = crate::web::make_chat_for_seed(
-        app,
-        OTHER,
+    stores.clear(OTHER)?;
+    let other = stores.person(OTHER)?;
+    let c = other.make_chat(
         FACTORY,
         OTHER_CHAT,
         ChatKind::Ticket,
         Some(431),
         Some(title(431)),
+        now,
     )?;
-    app.stores.person(OTHER)?.append(
+    other.append(
         &c.cid,
         h(5),
         Speaker::Person,
@@ -3824,6 +3910,36 @@ pub fn seed(app: &Arc<App>, first: bool) -> Result<(), String> {
 const OTHER: &str = "bobby";
 pub const OTHER_CHAT: &str = "bq7k4m9x2";
 pub const OTHER_SAID: &str = "Bobby's own question about the check that paused #431";
+
+/// The fixture's own config, as `config.json` would name it: the world's
+/// one factory, served at `at`, bound to `bound` (any free local port when
+/// none), on the fixture's own model.
+pub fn site(at: &str, bound: Option<std::net::SocketAddr>) -> crate::config::Config {
+    use crate::config;
+    config::Config {
+        obeya: config::Obeya {
+            listen: bound.unwrap_or_else(|| std::net::SocketAddr::from(([127, 0, 0, 1], 0))),
+            url: format!("http://{at}"),
+            model: "fixture".to_owned(),
+            pool: "fixture".to_owned(),
+            limits: config::Limits::default(),
+            attachments: true,
+            memory: config::MemoryKind::Local,
+            // The fixture's own setting is its world's: off until a reset
+            // turns it on (`POST /fixture/reset {"experimental": "on"}`).
+            experimental: false,
+        },
+        gateway_url: "http://gateway.example.org".to_owned(),
+        workshop: config::WorkshopReach {
+            url: "http://industry.example.org".to_owned(),
+            landing: "http://industry.example.org".to_owned(),
+        },
+        industry_version: "0.36.1".to_owned(),
+        factories: [(FACTORY.to_owned(), config::Factory { dashboard: None })]
+            .into_iter()
+            .collect(),
+    }
+}
 
 /// The fixture's memory: the local one, whose search by words fails while
 /// the world says the person's chats cannot be searched, so the page's

@@ -512,43 +512,7 @@ fn make_chat(
 ) -> Result<Chat, String> {
     let p = app.stores.person(login)?;
     let cid = fresh_cid(&p)?;
-    make_chat_as(app, login, f, &cid, kind, ticket, title)
-}
-
-/// A new chat with the id `cid`, which no chat of the person's has yet.
-pub(crate) fn make_chat_as(
-    app: &App,
-    login: &str,
-    f: &str,
-    cid: &str,
-    kind: ChatKind,
-    ticket: Option<u64>,
-    title: Option<String>,
-) -> Result<Chat, String> {
-    let p = app.stores.person(login)?;
-    if !decide::refs::is_chat_id(cid) || p.has_cid(cid)? {
-        return Err("that chat id cannot be used".to_owned());
-    }
-    let cid = cid.to_owned();
-    let chats = p.chats(f)?;
-    let used: Vec<&str> = chats.iter().map(|c| c.helper.as_str()).collect();
-    let c = Chat {
-        helper: decide::naming::helper_name(&cid, &used).to_owned(),
-        cid,
-        factory: f.to_owned(),
-        title,
-        kind,
-        ticket,
-        draft: None,
-        kept: false,
-        filed: None,
-        pinned_at: None,
-        unread: None,
-        at: app.now(),
-        version: 1,
-    };
-    p.add_chat(&c)?;
-    Ok(c)
+    p.make_chat(f, &cid, kind, ticket, title, app.now())
 }
 
 fn new_chat(app: &Arc<App>, who: &Who, f: &str) -> R {
@@ -1639,7 +1603,7 @@ fn live(app: &Arc<App>, who: &Who, f: &str) -> R {
     let mut facts = app.hub.listen_factory(f);
     app.upstream(f, &who.login);
     if let Some(w) = app.fixture() {
-        w.news_start(app);
+        Arc::clone(w).news_start();
     }
     let app2 = Arc::clone(app);
     let (who2, f2) = (who.clone(), f.to_owned());
