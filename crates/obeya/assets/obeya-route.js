@@ -2,6 +2,7 @@
 // The path names the chat, the query what is open over it. The served page
 // has its routes under /f/<factory>; the prototype, a static file, carries
 // the same route after "#". Pure: no window, no clock.
+import { STAGES } from "./obeya-text.js";
 
 /** @typedef {{ cid?: string, n?: number }} ChatRef */
 /** @typedef {{ kind: string, stage?: string, release?: string, in?: string, sort?: string, dir?: string, filter?: string }} ListRoute */
@@ -9,7 +10,7 @@
 
 const VIEWS = ["ticket", "milestones", "commands"];
 const KINDS = ["chats", "recent", "needs", "tasks", "stage", "release", "search"];
-export const STAGE_IDS = ["idea", "queue", "plan", "build", "review", "stop", "ship", "other"];
+export const STAGE_IDS = STAGES.map(([k]) => k).concat("other");
 const RELEASES = ["current", "next", "backlog", "all"];
 /** Nine of these, at least one a letter, so an id never reads as a number. */
 export const CHAT_ID = /^(?=[0-9]*[a-z])[abcdefghjkmnpqrstuvwxyz23456789]{9}$/;

@@ -1100,7 +1100,14 @@ impl App {
     /// What needs the person on `factory`, from the tickets as last read.
     fn needs(&self, login: &str, factory: &str) -> Vec<decide::needs::Need> {
         let tickets = self.tickets_of(factory);
-        let watched = self.stores.watched(login, factory);
+        // Needs that cannot be read are not guessed from part of them.
+        let watched = match self.stores.watched(login, factory) {
+            Ok(w) => w,
+            Err(e) => {
+                eprintln!("tehas-obeya: needs: {e}");
+                return Vec::new();
+            }
+        };
         let Ok(p) = self.stores.person(login) else {
             return Vec::new();
         };

@@ -4,15 +4,13 @@
 // With comments below, a long text is held to half the column, with a
 // press to read it all, so the comments stay in sight.
 import { Errored, Loading, html, latest, onCleanup, untrack } from "./kit/vendor/solid.js";
-import { usePage } from "./obeya-page.state.js";
+import { KEPT, usePage } from "./obeya-page.state.js";
 import { view } from "./obeya-data.render.js";
 import { viewOf } from "./obeya-answers.js";
 import { ICON, icon, md, part, press, skeleton, useModel, viewOn } from "./obeya-parts.render.js";
 import { DOWN } from "./obeya-text.js";
 import { logOf, model } from "./obeya-log.model.js";
 
-/** Where this browser keeps the preview folded away (D42). */
-const FOLDED = "obeya-preview-folded";
 const OUT = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M9 2.5h4.5V7M13.5 2.5 7.5 8.5M12 9.5v3.5a.5.5 0 0 1-.5.5h-8a.5.5 0 0 1-.5-.5v-8a.5.5 0 0 1 .5-.5H7" stroke="currentColor" stroke-width="1.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 const MORE = "Show the whole ticket";
 
@@ -59,14 +57,14 @@ export const mount = viewOn((props, ctx) => {
     // The heading folds the picture up and unfolds it down; this browser
     // keeps the choice, one for every ticket (D42).
     let folded = false;
-    try { folded = window.localStorage.getItem(FOLDED) === "1"; } catch (_) { /* open */ }
+    try { folded = window.localStorage.getItem(KEPT.folded) === "1"; } catch (_) { /* open */ }
     const fold = (/** @type {Event} */ e) => {
       const b = /** @type {HTMLElement} */ (e.currentTarget), pv = /** @type {HTMLElement} */ (b.closest(".obeya-log-pv"));
       folded = !folded;
       pv.classList.toggle("obeya-folded", folded);
       b.setAttribute("aria-expanded", String(!folded));
       /** @type {HTMLElement} */ (pv.querySelector(".obeya-log-pv-body")).toggleAttribute("inert", folded);
-      try { if (folded) window.localStorage.setItem(FOLDED, "1"); else window.localStorage.removeItem(FOLDED); } catch (_) { /* kept for this page only */ }
+      try { if (folded) window.localStorage.setItem(KEPT.folded, "1"); else window.localStorage.removeItem(KEPT.folded); } catch (_) { /* kept for this page only */ }
     };
     return html`<section class=${"obeya-log-pv" + (folded ? " obeya-folded" : "")} aria-label=${"Preview of #" + n}><div class="obeya-log-pv-head"><h3><button class="obeya-log-pv-fold" type="button" aria-expanded=${String(!folded)} aria-controls="obeya-log-pv-body" onClick=${fold}>Preview</button></h3><button class="obeya-log-pv-big" type="button"
     onClick=${big}>Enlarge</button></div><div class="obeya-log-pv-body" id="obeya-log-pv-body" inert=${folded}><div><div class="obeya-log-pv-wrap"><div class="obeya-pv-stage obeya-log-pv-stage" ref=${(/** @type {HTMLElement} */ st) => {

@@ -6,9 +6,8 @@ use serde_json::json;
 
 use obeya::Secret;
 use obeya::gateway::Gateway;
-use obeya::store::Stores;
 
-use crate::common::{KEY, TestDir, World, calls, results};
+use crate::common::{KEY, World, calls, results};
 
 const F: &str = "/api/f/acme";
 
@@ -377,39 +376,8 @@ async fn a_shared_command_says_nothing_of_its_authors_chat() {
     assert!(!got.text.contains(&cid), "{}", got.text);
 }
 
-#[test]
-fn a_shared_store_an_older_obeya_wrote_keeps_no_chat_once_opened() {
-    let dir = TestDir::new();
-    let s = Stores::open(dir.path()).unwrap();
-    s.share_command("acme", "check", "alice", Some("Check what merged."), 1)
-        .unwrap();
-    drop(s);
-    // As an Obeya before 0.6.4 left it: the chat the command was made in
-    // kept beside it.
-    let path = dir.path().join("obeya.db");
-    rusqlite::Connection::open(&path)
-        .unwrap()
-        .execute("UPDATE commands SET cid = 'j1i2j3123'", [])
-        .unwrap();
-    let s = Stores::open(dir.path()).unwrap();
-    let cid: Option<String> = rusqlite::Connection::open(&path)
-        .unwrap()
-        .query_row("SELECT cid FROM commands", [], |r| r.get(0))
-        .unwrap();
-    assert_eq!(cid, None);
-    let shared = s.shared_commands("acme");
-    assert_eq!(shared.len(), 1);
-    assert_eq!(shared[0].by.as_deref(), Some("alice"));
-}
-
 fn shared_cid(w: &World) -> Option<String> {
-    let db = rusqlite::Connection::open(w.dir.path().join("state").join("obeya.db")).unwrap();
-    db.query_row(
-        "SELECT cid FROM commands WHERE by = 'alice' AND name = 'check'",
-        [],
-        |r| r.get(0),
-    )
-    .unwrap()
+    crate::store::shared_cid(&w.dir.path().join("state"))
 }
 
 #[tokio::test]

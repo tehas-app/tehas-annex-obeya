@@ -4,7 +4,7 @@
 
 import type { approveOf, model, pressOf } from "./obeya-board.model.js";
 import type { presses, progress } from "./obeya-chat.model.js";
-import type { usePage } from "./obeya-page.state.js";
+import type { KEPT, usePage } from "./obeya-page.state.js";
 import type { ask } from "./obeya-routes.js";
 import type { windows } from "./obeya-events.js";
 import type { Feed } from "./kit/feed.js";
@@ -162,7 +162,7 @@ type Mode = "push" | "replace";
 export type Page = {
   w: Window & typeof globalThis; d: Document; body: HTMLElement; f: string; landing: string;
   S: () => Person; set: (p: Partial<Person>) => void; setCur: (p: Partial<Open>) => void;
-  page: ReturnType<typeof usePage>; ask: typeof ask;
+  page: ReturnType<typeof usePage>; ask: typeof ask; kept: typeof KEPT;
   toast: (text: string, act?: { label: string; fn: () => void }) => void; write: (mode: Mode) => void;
   modal: (dlg: HTMLDialogElement) => void;
   ticketNow: (n: number | null | undefined) => Ticket | null;
