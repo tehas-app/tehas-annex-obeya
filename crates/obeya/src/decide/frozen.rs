@@ -1,7 +1,6 @@
 //! Frozen work (A13, D6): where it stands and how long it takes yet.
 
-use serde::Serialize;
-use serde_json::{Value, json};
+use serde::{Serialize, Serializer};
 
 use super::state;
 use super::text::text_frozen;
@@ -93,95 +92,41 @@ pub fn estimate_said(e: &Estimate) -> String {
     format!("{lead} It may take longer.")
 }
 
-/// How long a finished ticket's work took, planning plus production, in
-/// seconds, from industry's view of it. None when it is not finished or the
-/// view does not say.
-pub fn took(view: &Value) -> Option<i64> {
-    if view["state"]["kind"] != json!("done") {
-        return None;
-    }
-    let spans: Vec<i64> = view["progress"]["detail"]["rows"]
-        .as_array()?
-        .iter()
-        .filter_map(Value::as_array)
-        .flatten()
-        .filter(|p| p["kind"] == json!("took"))
-        .filter_map(|p| p["seconds"].as_i64())
-        .collect();
-    (!spans.is_empty()).then(|| spans.iter().sum())
-}
-
 /// Where the work on a ticket stands, as industry's view says it. What
 /// cannot be read stays None, never guessed.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+/// Given to the helper as `doing`, `step`, `turn` and `round`, in that
+/// order, each null when it cannot be read; `since` stays out.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
 pub struct Progress {
     pub doing: Option<String>,
+    #[serde(serialize_with = "step_said")]
     pub step: Option<(u32, u32)>,
     pub turn: Option<u32>,
+    #[serde(serialize_with = "round_said")]
     pub round: Option<(u32, Option<u32>)>,
     /// When the step or the turn began, in seconds since the epoch.
+    #[serde(skip)]
     pub since: Option<i64>,
 }
 
-impl Progress {
-    pub fn json(&self) -> Value {
-        json!({
-            "doing": self.doing,
-            "step": self.step.map(|(at, total)| json!({"at": at, "total": total})),
-            "turn": self.turn,
-            "round": self.round.map(|(at, limit)| json!({"at": at, "limit": limit})),
-        })
-    }
+#[derive(Serialize)]
+struct Step {
+    at: u32,
+    total: u32,
 }
 
-fn small(v: &Value) -> Option<u32> {
-    v.as_u64().and_then(|x| u32::try_from(x).ok())
+#[derive(Serialize)]
+struct Round {
+    at: u32,
+    limit: Option<u32>,
 }
 
-/// The facts of industry's progress box: what it is doing, the step, the
-/// turn, the round and since when.
-pub fn progress_facts(view: &Value) -> Progress {
-    let d = &view["progress"]["detail"];
-    let parts: Vec<&Value> = d["rows"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(Value::as_array)
-        .flatten()
-        .collect();
-    let first = d["rows"][0].as_array();
-    let doing = first
-        .into_iter()
-        .flatten()
-        .find(|p| p["kind"] == json!("what"))
-        .and_then(|p| p["text"].as_str())
-        .map(str::trim)
-        .filter(|t| !t.is_empty())
-        .map(str::to_owned);
-    let step = match (small(&d["ticks"]["at"]), small(&d["ticks"]["total"])) {
-        (Some(at), Some(total)) if at >= 1 && at <= total => Some((at, total)),
-        _ => None,
-    };
-    let turn = parts
-        .iter()
-        .find(|p| p["kind"] == json!("value") && p["pre"] == json!("turn "))
-        .and_then(|p| p["value"].as_str())
-        .and_then(|v| v.trim().parse().ok());
-    let round = parts
-        .iter()
-        .find(|p| p["kind"] == json!("round"))
-        .and_then(|p| Some((small(&p["at"])?, small(&p["limit"]))));
-    let since = parts
-        .iter()
-        .find(|p| p["kind"] == json!("since"))
-        .and_then(|p| p["at"].as_i64());
-    Progress {
-        doing,
-        step,
-        turn,
-        round,
-        since,
-    }
+fn step_said<S: Serializer>(step: &Option<(u32, u32)>, s: S) -> Result<S::Ok, S::Error> {
+    step.map(|(at, total)| Step { at, total }).serialize(s)
+}
+
+fn round_said<S: Serializer>(round: &Option<(u32, Option<u32>)>, s: S) -> Result<S::Ok, S::Error> {
+    round.map(|(at, limit)| Round { at, limit }).serialize(s)
 }
 
 /// Where frozen ticket `n` stands, in one or two sentences, ending with
