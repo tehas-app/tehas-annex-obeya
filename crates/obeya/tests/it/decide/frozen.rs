@@ -2,7 +2,7 @@
 //! it takes yet.
 
 use obeya::decide;
-use serde_json::json;
+use obeya::decide::frozen::Progress;
 
 const SAMPLE: [i64; 6] = [7800, 9900, 11220, 12600, 16800, 19200];
 
@@ -115,31 +115,14 @@ fn the_estimate_in_words() {
 }
 
 #[test]
-fn a_finished_tickets_span_is_read_from_its_view() {
-    let rows = json!([[{"kind": "what", "text": "Shipped"}],
-                      [{"kind": "took", "pre": "planning ", "seconds": 2460}, {"kind": "took", "pre": "production ", "seconds": 8760}, {"kind": "tokens", "count": 9}]]);
-    let done = json!({"state": {"kind": "done"}, "progress": {"detail": {"rows": rows}}});
-    assert_eq!(decide::frozen::took(&done), Some(11220));
-    let running = json!({"state": {"kind": "running"}, "progress": {"detail": {"rows": rows}}});
-    assert_eq!(decide::frozen::took(&running), None);
-    let none = json!({"state": {"kind": "done"}, "progress": {"detail": {"rows": [[{"kind": "what", "text": "Shipped"}]]}}});
-    assert_eq!(decide::frozen::took(&none), None);
-    assert_eq!(
-        decide::frozen::took(&json!({"state": {"kind": "done"}, "progress": null})),
-        None
-    );
-}
-
-#[test]
-fn where_the_work_stands_is_read_never_guessed() {
-    let v = json!({"progress": {"detail": {"ticks": {"at": 6, "total": 11}, "rows": [[
-        {"kind": "what", "text": "Writing the code"}, {"kind": "round", "at": 2, "limit": 3, "stopped": false},
-        {"kind": "since", "pre": "this step ", "at": 1_799_998_920}]]}}});
-    let p = decide::frozen::progress_facts(&v);
-    assert_eq!(p.doing.as_deref(), Some("Writing the code"));
-    assert_eq!(p.step, Some((6, 11)));
-    assert_eq!(p.round, Some((2, Some(3))));
-    assert_eq!(p.since, Some(1_799_998_920));
+fn where_the_work_stands_is_said_from_what_was_read() {
+    let p = Progress {
+        doing: Some("Writing the code".into()),
+        step: Some((6, 11)),
+        round: Some((2, Some(3))),
+        since: Some(1_799_998_920),
+        ..Progress::default()
+    };
     assert_eq!(
         decide::frozen::progress_said(440, "running", &p),
         format!(
@@ -147,22 +130,14 @@ fn where_the_work_stands_is_read_never_guessed() {
             decide::frozen::FROZEN_CANNOT
         )
     );
-    let plan = json!({"progress": {"detail": {"ticks": null, "rows": [[
-        {"kind": "what", "text": "Drafting the plan"}, {"kind": "value", "pre": "turn ", "value": "2", "post": ""}]]}}});
-    let p = decide::frozen::progress_facts(&plan);
-    assert_eq!((p.turn, p.step), (Some(2), None));
+    let p = Progress {
+        doing: Some("Drafting the plan".into()),
+        turn: Some(2),
+        ..Progress::default()
+    };
     assert!(
         decide::frozen::progress_said(429, "planning", &p)
             .starts_with("#429's blueprint is being drawn, on turn 2.")
-    );
-    assert_eq!(
-        decide::frozen::progress_facts(&json!({"progress": null})),
-        decide::frozen::Progress::default()
-    );
-    let odd = json!({"progress": {"detail": {"ticks": {"at": 12, "total": 11}, "rows": [[{"kind": "what", "text": " "}]]}}});
-    assert_eq!(
-        decide::frozen::progress_facts(&odd),
-        decide::frozen::Progress::default()
     );
 }
 

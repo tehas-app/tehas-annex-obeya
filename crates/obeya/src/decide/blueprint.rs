@@ -93,16 +93,20 @@ pub fn own_turn(
     state::stage(kind) == Some(state::Stage::Plan) && starts && near && !between
 }
 
-/// When anyone other than `login` pressed on a ticket (s), from the chat
-/// of its view: industry lists everyone's presses there.
-pub fn others_pressed(view: &serde_json::Value, login: &str) -> Vec<i64> {
-    view["chat"]
-        .as_array()
-        .map(|rows| {
-            rows.iter()
-                .filter(|r| r["kind"] == "press" && r["who"].as_str() != Some(login))
-                .filter_map(|r| r["at"].as_i64())
-                .collect()
-        })
-        .unwrap_or_default()
+/// A press on a ticket, as its view's chat lists it: who pressed, when
+/// it says, and when (s).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Pressed {
+    pub who: Option<String>,
+    pub at: i64,
+}
+
+/// When anyone other than `login` pressed on a ticket (s), from everyone's
+/// presses in its view. A press that names no one is someone else's.
+pub fn others_pressed(presses: &[Pressed], login: &str) -> Vec<i64> {
+    presses
+        .iter()
+        .filter(|p| p.who.as_deref() != Some(login))
+        .map(|p| p.at)
+        .collect()
 }

@@ -12,6 +12,7 @@ use serde::Serialize;
 use serde_json::{Value, json};
 
 use crate::asks::PressKind;
+use crate::decide::blueprint::Pressed;
 use crate::decide::state::Stage;
 use crate::decide::{self, tickets::Ticket};
 use crate::industry::{Fail, On};
@@ -976,14 +977,14 @@ async fn read_progress(ctx: &Ctx<'_>, args: &Args) -> Value {
         Err(_) => return refused("that ticket could not be read"),
     };
     let view = got.doc.as_json();
-    let p = decide::frozen::progress_facts(view);
+    let p = got.doc.progress();
     let past = ctx.app.past_durations(ctx.factory, session).await;
     // From when the step or turn began: shorter than the whole run, so the
     // estimate errs long.
     let elapsed = p.since.map(|s| ctx.app.now() / 1000 - s);
     let e = decide::frozen::estimate(&past, elapsed, p.step);
     let mut out = read(
-        json!({"number": n, "says": view["state"]["says"], "progress": p.json(),
+        json!({"number": n, "says": view["state"]["says"], "progress": p,
                               "cannot": decide::frozen::FROZEN_CANNOT, "estimate": e}),
     );
     let mut say = format!(
@@ -993,7 +994,7 @@ async fn read_progress(ctx: &Ctx<'_>, args: &Args) -> Value {
     );
     // The person's own press started this turn: said as such, never put on
     // anyone else.
-    if own_turn(ctx, n, &t.kind, p.since, view) {
+    if own_turn(ctx, n, &t.kind, p.since, &got.doc.presses()) {
         say = format!("{} {say}", decide::blueprint::OWN_TURN);
         out["started_by"] = json!("the person's own press");
     }
@@ -1003,8 +1004,8 @@ async fn read_progress(ctx: &Ctx<'_>, args: &Args) -> Value {
 
 /// Whether the turn of the blueprint running on ticket `n` was started by
 /// the person's own press, by the presses noted in this chat and everyone's
-/// presses in its `view`.
-fn own_turn(ctx: &Ctx<'_>, n: u64, kind: &str, since: Option<i64>, view: &Value) -> bool {
+/// `presses` on the ticket.
+fn own_turn(ctx: &Ctx<'_>, n: u64, kind: &str, since: Option<i64>, presses: &[Pressed]) -> bool {
     let lines = ctx
         .app
         .stores
@@ -1019,7 +1020,7 @@ fn own_turn(ctx: &Ctx<'_>, n: u64, kind: &str, since: Option<i64>, view: &Value)
             .as_ref()
             .map(|(k, c, at)| (k.as_str(), c.as_deref(), *at)),
         since,
-        &decide::blueprint::others_pressed(view, ctx.login),
+        &decide::blueprint::others_pressed(presses, ctx.login),
     )
 }
 
