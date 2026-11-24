@@ -570,30 +570,33 @@ fn new_chat(app: &Arc<App>, who: &Who, f: &str) -> R {
     )
 }
 
-fn chat_json(app: &App, login: &str, c: &Chat) -> Value {
-    let lines = app
-        .stores
-        .person(login)
-        .ok()
-        .and_then(|p| p.lines(&c.cid).ok())
-        .unwrap_or_default();
-    json!({"chat": app.summary(login, c), "lines": lines, "busy": app.busy(login, &c.cid)})
+/// A chat with its lines; lines that cannot be read fail the answer, never
+/// an empty chat.
+fn chat_json(app: &App, p: &crate::store::Person, login: &str, c: &Chat) -> R {
+    let Ok(lines) = p.lines(&c.cid) else {
+        return store_failed();
+    };
+    ok(&json!({"chat": app.summary(login, c), "lines": lines, "busy": app.busy(login, &c.cid)}))
 }
 
-/// The person's chat `cid` here, or None: another person's is never found.
-fn own(app: &App, who: &Who, f: &str, cid: &str) -> Option<(Arc<crate::store::Person>, Chat)> {
+/// The person's chat `cid` here: another person's is never found, and a
+/// store that cannot be read says so instead of the chat not being here.
+fn own(app: &App, who: &Who, f: &str, cid: &str) -> Result<(Arc<crate::store::Person>, Chat), R> {
     if !decide::refs::is_chat_id(cid) {
-        return None;
+        return Err(not_here());
     }
-    let p = app.stores.person(&who.login).ok()?;
-    let c = p.chat(f, cid).ok()??;
-    Some((p, c))
+    let p = app.stores.person(&who.login).map_err(|_| store_failed())?;
+    match p.chat(f, cid) {
+        Ok(Some(c)) => Ok((p, c)),
+        Ok(None) => Err(not_here()),
+        Err(_) => Err(store_failed()),
+    }
 }
 
 fn chat_view(app: &Arc<App>, who: &Who, f: &str, cid: &str) -> R {
     match own(app, who, f, cid) {
-        Some((_, c)) => ok(&chat_json(app, &who.login, &c)),
-        None => not_here(),
+        Ok((p, c)) => chat_json(app, &p, &who.login, &c),
+        Err(r) => r,
     }
 }
 
@@ -602,8 +605,11 @@ async fn ticket_chat(app: &Arc<App>, who: &Who, f: &str, n: u64) -> R {
         return store_failed();
     };
     let _ = p.opened(f, n, app.now());
-    if let Ok(Some(c)) = p.chat_about(f, n) {
-        return ok(&chat_json(app, &who.login, &c));
+    match p.chat_about(f, n) {
+        Ok(Some(c)) => return chat_json(app, &p, &who.login, &c),
+        Ok(None) => {}
+        // A chat that cannot be read is not made again beside it.
+        Err(_) => return store_failed(),
     }
     let known = match app.ticket(f, n) {
         Some(t) => Some(t),
@@ -636,7 +642,7 @@ async fn ticket_chat(app: &Arc<App>, who: &Who, f: &str, n: u64) -> R {
         turn::run(app2, login, f2, cid, Mode::Intro).await
     });
     let c = p.chat(f, &c.cid).ok().flatten().unwrap_or(c);
-    ok(&chat_json(app, &who.login, &c))
+    chat_json(app, &p, &who.login, &c)
 }
 
 /// The console of the work on ticket `n`, a piece at a time, as industry
@@ -681,8 +687,9 @@ async fn view(app: &Arc<App>, who: &Who, f: &str, n: u64) -> R {
 }
 
 async fn say(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Value) -> R {
-    let Some((p, c)) = own(app, who, f, cid) else {
-        return not_here();
+    let (p, c) = match own(app, who, f, cid) {
+        Ok(x) => x,
+        Err(r) => return r,
     };
     // Whether the ticket is frozen is read, not guessed from an empty cache.
     if c.kind == ChatKind::Ticket {
@@ -803,8 +810,9 @@ fn limit_word(r: decide::limits::Refusal) -> &'static str {
 }
 
 async fn choose(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Value) -> R {
-    let Some((p, _)) = own(app, who, f, cid) else {
-        return not_here();
+    let (p, _) = match own(app, who, f, cid) {
+        Ok(x) => x,
+        Err(r) => return r,
     };
     let version = match version_of(body) {
         Ok(v) => v,
@@ -836,8 +844,9 @@ async fn choose(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Value) -> 
 }
 
 async fn press_line(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Value) -> R {
-    let Some((p, _)) = own(app, who, f, cid) else {
-        return not_here();
+    let (p, _) = match own(app, who, f, cid) {
+        Ok(x) => x,
+        Err(r) => return r,
     };
     let version = match version_of(body) {
         Ok(v) => v,
@@ -878,8 +887,9 @@ fn draft_line(p: &crate::store::Person, cid: &str) -> Option<crate::store::Line>
 }
 
 fn draft(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Value) -> R {
-    let Some((p, c)) = own(app, who, f, cid) else {
-        return not_here();
+    let (p, c) = match own(app, who, f, cid) {
+        Ok(x) => x,
+        Err(r) => return r,
     };
     let version = match version_of(body) {
         Ok(v) => v,
@@ -952,8 +962,9 @@ async fn file(
     body: &Value,
     st: &crate::session::Standing,
 ) -> R {
-    let Some((p, c)) = own(app, who, f, cid) else {
-        return not_here();
+    let (p, c) = match own(app, who, f, cid) {
+        Ok(x) => x,
+        Err(r) => return r,
     };
     let version = match version_of(body) {
         Ok(v) => v,
@@ -1058,8 +1069,9 @@ async fn file(
 }
 
 fn keep(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Value) -> R {
-    let Some((p, c)) = own(app, who, f, cid) else {
-        return not_here();
+    let (p, c) = match own(app, who, f, cid) {
+        Ok(x) => x,
+        Err(r) => return r,
     };
     let version = match version_of(body) {
         Ok(v) => v,
@@ -1088,8 +1100,9 @@ fn keep(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Value) -> R {
 }
 
 fn pin(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Value) -> R {
-    let Some((p, c)) = own(app, who, f, cid) else {
-        return not_here();
+    let (p, c) = match own(app, who, f, cid) {
+        Ok(x) => x,
+        Err(r) => return r,
     };
     let on = body["on"].as_bool().unwrap_or(false);
     let pins = p.pins(f).unwrap_or_default();
@@ -1106,8 +1119,9 @@ fn pin(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Value) -> R {
 }
 
 fn read(app: &Arc<App>, who: &Who, f: &str, cid: &str) -> R {
-    let Some((p, c)) = own(app, who, f, cid) else {
-        return not_here();
+    let (p, c) = match own(app, who, f, cid) {
+        Ok(x) => x,
+        Err(r) => return r,
     };
     if c.unread.is_some() {
         let _ = p.set_unread(cid, None);
@@ -1139,8 +1153,9 @@ fn upload(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Value) -> R {
     if !app.site.attachments {
         return error(StatusCode::NOT_FOUND, "Attachments are off here.");
     }
-    let Some((p, _)) = own(app, who, f, cid) else {
-        return not_here();
+    let (p, _) = match own(app, who, f, cid) {
+        Ok(x) => x,
+        Err(r) => return r,
     };
     let name = body["name"].as_str().unwrap_or("").trim();
     if name.is_empty() || name.chars().count() > 200 || name.contains(['/', '\\', '\n']) {
@@ -1197,8 +1212,9 @@ fn as_comment(login: &str, c: &Chat, lines: &[crate::store::Line]) -> String {
 }
 
 async fn remove(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Value) -> R {
-    let Some((p, c)) = own(app, who, f, cid) else {
-        return not_here();
+    let (p, c) = match own(app, who, f, cid) {
+        Ok(x) => x,
+        Err(r) => return r,
     };
     let mut logged = Value::Null;
     if body["log"] == json!(true) {
@@ -1453,8 +1469,14 @@ fn search(app: &Arc<App>, who: &Who, f: &str, q: Option<&str>) -> R {
     let Ok(p) = app.stores.person(&who.login) else {
         return store_failed();
     };
-    let messages: Vec<Value> = app
-        .search_messages(&who.login, f, words, SEARCH_MAX)
+    // The page shows a search that cannot be read as nothing found until
+    // it can say so; the failure is logged, never guessed into hits.
+    let found = app.search_messages(&who.login, f, words, SEARCH_MAX);
+    if found.is_none() {
+        eprintln!("tehas-obeya: search: the person's chats cannot be read");
+    }
+    let messages: Vec<Value> = found
+        .unwrap_or_default()
         .into_iter()
         .filter_map(|h| {
             let c = p.chat(f, &h.cid).ok()??;

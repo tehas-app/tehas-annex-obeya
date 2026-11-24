@@ -3,7 +3,7 @@ use std::time::{Duration, Instant};
 
 use obeya::store::{
     self, Action, Chat, Choices, Draft, Line, LineData, PERSON_VERSION, Person, Queued, Rest,
-    SHARED_VERSION, Speaker, Stale, StoreFail, Stores,
+    SHARED_VERSION, Speaker, SqliteStore, Stale, Store, StoreFail,
 };
 
 use crate::common::TestDir;
@@ -45,7 +45,7 @@ impl Raw for Person {
 
 /// A failure play: lines whose text is `boom` cannot be kept in `login`'s
 /// file.
-pub(crate) fn break_lines(stores: &Stores, login: &str) {
+pub(crate) fn break_lines(stores: &dyn Store, login: &str) {
     raw(&stores.person(login).unwrap())
         .execute_batch(
             "CREATE TRIGGER boom BEFORE INSERT ON lines WHEN NEW.text = 'boom'
@@ -54,8 +54,31 @@ pub(crate) fn break_lines(stores: &Stores, login: &str) {
         .unwrap();
 }
 
+/// A failure play: chat `cid` in `login`'s file has a row that cannot be
+/// read, while new chats can still be kept beside it.
+pub(crate) fn garble_chat(stores: &dyn Store, login: &str, cid: &str) {
+    raw(&stores.person(login).unwrap())
+        .execute("UPDATE chats SET at = 'soon' WHERE cid = ?1", [cid])
+        .unwrap();
+}
+
+/// A failure play: the lines of chat `cid` in `login`'s file cannot be
+/// read.
+pub(crate) fn garble_lines(stores: &dyn Store, login: &str, cid: &str) {
+    raw(&stores.person(login).unwrap())
+        .execute("UPDATE lines SET at = 'soon' WHERE cid = ?1", [cid])
+        .unwrap();
+}
+
+/// How many chats `login`'s file keeps, whether they read or not.
+pub(crate) fn chats_kept(stores: &dyn Store, login: &str) -> i64 {
+    raw(&stores.person(login).unwrap())
+        .query_row("SELECT count(*) FROM chats", [], |r| r.get(0))
+        .unwrap()
+}
+
 /// A failure play: `login`'s file takes everything but a use.
-pub(crate) fn refuse_uses(stores: &Stores, login: &str) {
+pub(crate) fn refuse_uses(stores: &dyn Store, login: &str) {
     raw(&stores.person(login).unwrap())
         .execute_batch(
             "CREATE TRIGGER uses_full BEFORE INSERT ON uses BEGIN SELECT RAISE(FAIL, 'full'); END;",
@@ -64,7 +87,7 @@ pub(crate) fn refuse_uses(stores: &Stores, login: &str) {
 }
 
 /// A line kept by a later Obeya: a kind and fields this one does not know.
-pub(crate) fn later_line(stores: &Stores, login: &str, cid: &str, data: &str) {
+pub(crate) fn later_line(stores: &dyn Store, login: &str, cid: &str, data: &str) {
     raw(&stores.person(login).unwrap())
         .execute(
             "INSERT INTO lines (cid, seq, at, who, text, data) VALUES (?1, 1, 5, 'card', 'Two builds this week.', ?2)",
@@ -75,7 +98,7 @@ pub(crate) fn later_line(stores: &Stores, login: &str, cid: &str, data: &str) {
 
 /// `n` chats of six lines each in `login`'s file, each line in the memory
 /// index too, written in one go.
-pub(crate) fn many_chats(stores: &Stores, login: &str, n: i64) {
+pub(crate) fn many_chats(stores: &dyn Store, login: &str, n: i64) {
     let mut db = raw(&stores.person(login).unwrap());
     let tx = db.transaction().unwrap();
     for i in 0..n {
@@ -159,7 +182,7 @@ fn a_login_is_never_in_a_file_name() {
     assert_eq!(store::key_of("Alice"), store::key_of("alice"));
     assert_eq!(store::key_of("alice").len(), 32);
     let dir = TestDir::new();
-    let s = Stores::open(&dir.path().join("state")).unwrap();
+    let s = SqliteStore::open(&dir.path().join("state")).unwrap();
     s.person("alice").unwrap();
     let names: Vec<String> = std::fs::read_dir(dir.path().join("state/people"))
         .unwrap()
@@ -173,7 +196,7 @@ fn a_login_is_never_in_a_file_name() {
 fn files_are_the_owners_alone() {
     let dir = TestDir::new();
     let root = dir.path().join("state");
-    let s = Stores::open(&root).unwrap();
+    let s = SqliteStore::open(&root).unwrap();
     s.person("alice").unwrap();
     let mode = |p: &std::path::Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
     assert_eq!(mode(&root), 0o700);
@@ -190,7 +213,7 @@ fn files_are_the_owners_alone() {
 #[test]
 fn lines_versions_and_stale_writes() {
     let dir = TestDir::new();
-    let s = Stores::open(dir.path()).unwrap();
+    let s = SqliteStore::open(dir.path()).unwrap();
     let p = s.person("alice").unwrap();
     p.add_chat(&chat("k7m2q9x4a", "acme")).unwrap();
     let (l, v) = p
@@ -233,7 +256,7 @@ fn lines_versions_and_stale_writes() {
 #[test]
 fn removing_a_chat_takes_everything_of_it() {
     let dir = TestDir::new();
-    let s = Stores::open(dir.path()).unwrap();
+    let s = SqliteStore::open(dir.path()).unwrap();
     let p = s.person("alice").unwrap();
     p.add_chat(&chat("k7m2q9x4a", "acme")).unwrap();
     p.append(
@@ -263,7 +286,7 @@ fn removing_a_chat_takes_everything_of_it() {
 #[test]
 fn clearing_keeps_anchors_commands_and_the_tour() {
     let dir = TestDir::new();
-    let s = Stores::open(dir.path()).unwrap();
+    let s = SqliteStore::open(dir.path()).unwrap();
     let p = s.person("alice").unwrap();
     let mut c = chat("k7m2q9x4a", "acme");
     c.pinned_at = Some(1);
@@ -303,7 +326,7 @@ fn clearing_keeps_anchors_commands_and_the_tour() {
 #[test]
 fn the_tour_is_offered_once_per_person() {
     let dir = TestDir::new();
-    let s = Stores::open(dir.path()).unwrap();
+    let s = SqliteStore::open(dir.path()).unwrap();
     let p = s.person("alice").unwrap();
     assert!(!p.toured().unwrap());
     p.set_toured(Some(5)).unwrap();
@@ -317,7 +340,7 @@ fn the_tour_is_offered_once_per_person() {
 #[test]
 fn recent_tickets_keep_fifty() {
     let dir = TestDir::new();
-    let s = Stores::open(dir.path()).unwrap();
+    let s = SqliteStore::open(dir.path()).unwrap();
     let p = s.person("alice").unwrap();
     for n in 1..=60 {
         p.opened("acme", n, i64::try_from(n).unwrap()).unwrap();
@@ -346,7 +369,7 @@ fn on_disk(dir: &std::path::Path, word: &[u8]) -> Vec<String> {
 #[test]
 fn removed_words_are_not_left_in_any_file() {
     let dir = TestDir::new();
-    let s = Stores::open(dir.path()).unwrap();
+    let s = SqliteStore::open(dir.path()).unwrap();
     let p = s.person("alice").unwrap();
     for (cid, word) in [
         ("k7m2q9x4a", "quixoticzebrafish"),
@@ -379,7 +402,7 @@ fn removed_words_are_not_left_in_any_file() {
 /// back.
 fn stored_again(data: Option<&str>) -> (Line, Option<String>) {
     let dir = TestDir::new();
-    let s = Stores::open(dir.path()).unwrap();
+    let s = SqliteStore::open(dir.path()).unwrap();
     let p = s.person("alice").unwrap();
     p.add_chat(&chat("k7m2q9x4a", "acme")).unwrap();
     p.with(|db| {
@@ -479,7 +502,7 @@ fn what_does_not_read_is_kept_as_it_was() {
     }
     // A field set on data that did not read is what is stored.
     let dir = TestDir::new();
-    let s = Stores::open(dir.path()).unwrap();
+    let s = SqliteStore::open(dir.path()).unwrap();
     let p = s.person("alice").unwrap();
     p.add_chat(&chat("k7m2q9x4a", "acme")).unwrap();
     p.with(|db| {
@@ -548,7 +571,7 @@ fn a_line_is_sent_to_the_page_as_it_was_stored() {
 #[test]
 fn a_chat_of_an_unknown_kind_does_not_read_and_a_line_of_one_does() {
     let dir = TestDir::new();
-    let s = Stores::open(dir.path()).unwrap();
+    let s = SqliteStore::open(dir.path()).unwrap();
     let p = s.person("alice").unwrap();
     p.add_chat(&chat("k7m2q9x4a", "acme")).unwrap();
     let data = r#"{"blocks":[{"type":"chart","series":[1,2]}],"later":{"x":1}}"#;
@@ -612,7 +635,7 @@ fn person_file(root: &std::path::Path, login: &str) -> std::path::PathBuf {
 #[test]
 fn a_new_store_is_at_this_obeyas_schema() {
     let dir = TestDir::new();
-    let s = Stores::open(dir.path()).unwrap();
+    let s = SqliteStore::open(dir.path()).unwrap();
     s.person("alice").unwrap();
     drop(s);
     assert_eq!(user_version(&dir.path().join("obeya.db")), SHARED_VERSION);
@@ -638,7 +661,7 @@ fn an_older_store_moves_forward_on_start() {
     )
     .unwrap();
     drop(old);
-    let s = Stores::open(dir.path()).unwrap();
+    let s = SqliteStore::open(dir.path()).unwrap();
     // Moved forward on start, before anyone asked for the person.
     assert_eq!(user_version(&path), PERSON_VERSION);
     let p = s.person("alice").unwrap();
@@ -658,7 +681,7 @@ fn a_failed_migration_leaves_the_file_as_it_was() {
     old.execute_batch("CREATE TABLE uses_at (x INTEGER);")
         .unwrap();
     drop(old);
-    let e = Stores::open(dir.path()).err().unwrap();
+    let e = SqliteStore::open(dir.path()).err().unwrap();
     assert!(!e.newer);
     let db = rusqlite::Connection::open(&path).unwrap();
     let tables: i64 = db
@@ -676,7 +699,7 @@ fn a_failed_migration_leaves_the_file_as_it_was() {
 fn a_store_a_newer_obeya_wrote_is_refused() {
     for which in ["shared", "person"] {
         let dir = TestDir::new();
-        let s = Stores::open(dir.path()).unwrap();
+        let s = SqliteStore::open(dir.path()).unwrap();
         s.person("alice").unwrap();
         drop(s);
         let path = if which == "shared" {
@@ -688,7 +711,7 @@ fn a_store_a_newer_obeya_wrote_is_refused() {
             .unwrap()
             .pragma_update(None, "user_version", 99)
             .unwrap();
-        let e = Stores::open(dir.path()).err().unwrap();
+        let e = SqliteStore::open(dir.path()).err().unwrap();
         assert!(e.newer, "{which}: {e}");
         assert!(e.why.contains("newer"), "{e}");
         assert!(!e.why.contains("alice"), "no login in the message: {e}");
@@ -701,7 +724,7 @@ fn a_store_a_newer_obeya_wrote_is_refused() {
 fn a_store_a_newer_obeya_wrote_stops_the_program_with_78() {
     let dir = TestDir::new();
     let state = dir.path().join("state");
-    drop(Stores::open(&state).unwrap());
+    drop(SqliteStore::open(&state).unwrap());
     rusqlite::Connection::open(state.join("obeya.db"))
         .unwrap()
         .pragma_update(None, "user_version", 99)
@@ -739,7 +762,7 @@ fn a_store_a_newer_obeya_wrote_stops_the_program_with_78() {
 #[test]
 fn a_shared_store_an_older_obeya_wrote_keeps_no_chat_once_opened() {
     let dir = TestDir::new();
-    let s = Stores::open(dir.path()).unwrap();
+    let s = SqliteStore::open(dir.path()).unwrap();
     s.share_command("acme", "check", "alice", Some("Check what merged."), 1)
         .unwrap();
     drop(s);
@@ -748,7 +771,7 @@ fn a_shared_store_an_older_obeya_wrote_keeps_no_chat_once_opened() {
     raw_shared(dir.path())
         .execute("UPDATE commands SET cid = 'j1i2j3123'", [])
         .unwrap();
-    let s = Stores::open(dir.path()).unwrap();
+    let s = SqliteStore::open(dir.path()).unwrap();
     let cid: Option<String> = raw_shared(dir.path())
         .query_row("SELECT cid FROM commands", [], |r| r.get(0))
         .unwrap();
@@ -764,7 +787,7 @@ fn a_shared_store_an_older_obeya_wrote_keeps_no_chat_once_opened() {
 #[test]
 fn a_shared_read_that_fails_is_unreadable_not_empty() {
     let dir = TestDir::new();
-    let s = Stores::open(dir.path()).unwrap();
+    let s = SqliteStore::open(dir.path()).unwrap();
     s.person("alice").unwrap();
     s.watch("alice", "acme", 431, "k7m2q9x4a").unwrap();
     s.share_command("acme", "check", "alice", Some("Check what merged."), 1)
