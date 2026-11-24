@@ -1,8 +1,9 @@
 // A ticket's stages, as the chat and the ticket view draw them
 // (obeya-parts.render.js). Pure.
+import { CHANGE } from "./obeya-text.js";
 
 const KEYS = ["idea", "line", "plan", "prod", "review", "ship"];
-const NAMES = ["Idea", "In line", "Blueprint", "Production", "Review", "Shipped"];
+const NAMES = "idea queue plan build review ship".split(" ").map((k) => CHANGE[k]);
 /** @type {Record<string, string[]>} */
 const MARKS = { idea: ["now"], queue: ["done", "now"], plan: ["done", "done", "now"], build: ["done", "done", "done", "now"], review: ["done", "done", "done", "done", "wait"], stop: ["done", "done", "done", "stop"], ship: ["done", "done", "done", "done", "done", "done"] };
 

@@ -44,9 +44,8 @@ const cols = () => import("./obeya-columns.js");
 function start({ window: w, document: d }) {
   const sh = shell(d), body = d.body, f = sh.factory, base = baseOf(f), landing = sh.landing;
   use(d, sh.css);
-  // The page store holds the person's state. The controller lands each
-  // write at once, so what it reads next is what it wrote; inside a
-  // press's action the writes are held until the action ends.
+  // The page store holds the person's state. Each write lands at once, so
+  // the next read is what was written; a press's action holds them to its end.
   const page = usePage();
   /** @returns {State} */
   const S = () => page.state;
