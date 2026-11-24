@@ -2,7 +2,6 @@
 // it keeps what it last showed, as the dialog closes over it.
 import { createEffect, html } from "./kit/vendor/solid.js";
 import { part, press, skeleton, useModel, viewOn } from "./obeya-parts.render.js";
-import { DOWN } from "./obeya-text.js";
 import { model } from "./obeya-list.model.js";
 /** @import { ListModel, ListShown } from "./obeya-types" */
 
@@ -19,7 +18,7 @@ export const mount = viewOn((props, ctx) => {
       onKeyDown=${(/** @type {KeyboardEvent} */ e) => { if (e.key === "Enter") emit("open", r.open); }}>${r.cells.map((v, i) =>
         html`<td class=${x.cols[i].cls || null}>${typeof v != "object" ? String(v) : "tag" in v ? html`<span class=${"obeya-tag " + v.cls}>${v.tag}</span>` : [v.mark[0], v.mark[1] ? html`<mark>${v.mark[1]}</mark>` : null, v.mark[2]]}</td>`)}</tr>`)}</tbody></table>`;
   /** @param {ListModel} x */
-  const body = (x) => !x.open ? null : x.down ? html`<p class="obeya-list-none">${DOWN}</p>` : !x.ready ? skeleton(8, "obeya-list-skel")
+  const body = (x) => !x.open ? null : x.down ? html`<p class="obeya-list-none">${x.down}</p>` : !x.ready ? skeleton(8, "obeya-list-skel")
     : !x.rows.length ? html`<p class="obeya-list-none">Nothing matches that filter.</p>` : table(x);
   createEffect(() => m().filter, (f) => { if (filter && f !== undefined && filter.value !== f) filter.value = f; });
   return html`<div class="obeya-list-head">

@@ -85,6 +85,22 @@ test("search: one's own chats list above the tickets, exact ones first in each",
   assert.deepEqual(m.groups[1].hits.map((x) => [x.n, x.related]), [[2, false], [1, true]]);
 });
 
+test("search: a search that cannot be read is never nothing found", () => {
+  const none = search(state({ q: "wizard", hits: { tickets: [], messages: [] } }), {}, NOW);
+  assert.equal(none.down, false);
+  assert.equal(none.searching, false);
+  const down = search(state({ q: "wizard", hits: { tickets: [], messages: [], down: true } }), {}, NOW);
+  assert.equal(down.down, true);
+  assert.deepEqual([down.messages, down.tickets], [[], []]);
+  assert.equal(search(state({ q: "wizard", hits: null, searching: true }), {}, NOW).down, false);
+  const lost = { tickets: [], messages: [], down: true };
+  for (const where of ["chats", "tickets"]) {
+    const l = list(state({ tickets: [], listQ: "wizard", listHits: lost, list: { kind: "search", in: where } }), {}, NOW);
+    assert.equal(l.down, "Search cannot be read just now.", where);
+  }
+  assert.equal(list(state({ tickets: [], listQ: "wizard", listHits: { tickets: [], messages: [] }, list: { kind: "search", in: "chats" } }), {}, NOW).down, "");
+});
+
 test("composer: commands with their source, and only one's own chats", () => {
   const m = composer(state());
   assert.equal(m.placeholder, "Tell me what you need, in your own words");
