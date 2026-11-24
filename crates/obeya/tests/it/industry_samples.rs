@@ -2779,12 +2779,15 @@ async fn industrys_limits_hold_at_the_named_methods() {
 #[tokio::test(start_paused = true)]
 async fn an_industry_that_never_answers_is_out_of_reach_in_a_minute() {
     let limit = Duration::from_secs(60);
-    let base = serve(Arc::default(), Plays::Never).await;
+    let heard: Heard = Arc::default();
+    let base = serve(heard.clone(), Plays::Never).await;
     let i = HttpIndustry::new(&base, LANDING, Secret::new(KEY)).unwrap();
     let from = tokio::time::Instant::now();
     let me = tokio::time::timeout(limit + Duration::from_secs(1), i.me("s")).await;
     assert_eq!(me, Ok(Err(Fail::Down(Down::Unheard))));
     assert!(from.elapsed() >= limit, "{:?}", from.elapsed());
+    // Asked once: the adapter does not retry (R6).
+    assert_eq!(heard.lock().unwrap().len(), 1);
     let from = tokio::time::Instant::now();
     let hints = tokio::time::timeout(limit + Duration::from_secs(1), i.hints(ON)).await;
     assert!(

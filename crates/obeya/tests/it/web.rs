@@ -395,6 +395,40 @@ async fn industry_down_or_signed_out() {
     );
 }
 
+/// The adapters do not retry (R6): a failed read of the tickets is said
+/// as unreadable, never as an empty list, and asked once; a write that
+/// went unheard is sent once, never again.
+#[tokio::test]
+async fn a_failed_tickets_read_is_unreadable_never_empty_and_nothing_is_retried() {
+    let (w, c) = signed_in().await;
+    let down = "Obeya cannot reach the factory's records just now. Try again soon.";
+    for play in ["unreachable", "unheard", "not its shape"] {
+        match play {
+            "unreachable" => w.industry.fail(Ask::Tickets, Down::Unreachable),
+            "unheard" => w.industry.fail(Ask::Tickets, Down::Unheard),
+            _ => w.industry.set(Ask::Tickets, json!({"tickets": "none"})),
+        }
+        let before = w.industry.calls(&Ask::Tickets).len();
+        let r = w
+            .call(Method::GET, &format!("{F}/tickets"), None, Some(&c))
+            .await;
+        assert_eq!((r.status, &r.body["error"]), (502, &json!(down)), "{play}");
+        assert!(r.body.get("tickets").is_none(), "{play}: {}", r.text);
+        assert_eq!(w.industry.calls(&Ask::Tickets).len(), before + 1, "{play}");
+    }
+    w.industry.fail(Ask::Comment(418), Down::Unheard);
+    let r = w
+        .call(
+            Method::POST,
+            &format!("{F}/t/418/comment"),
+            Some(json!({"text": "per account"})),
+            Some(&c),
+        )
+        .await;
+    assert_eq!(r.status, 502, "{}", r.text);
+    assert_eq!(w.industry.calls(&Ask::Comment(418)).len(), 1);
+}
+
 #[tokio::test]
 async fn a_factory_that_plans_no_releases_is_told_so_not_that_it_is_down() {
     let (w, c) = signed_in().await;
