@@ -155,8 +155,8 @@ fn the_list_and_the_bridge_keep_the_ticket() {
     let now = 1_795_003_200_000;
     let with = bridge::fragment("acme", "http://o", now, Some(&list));
     let without = bridge::fragment("acme", "http://o", now, Some(&before));
-    assert_eq!(with.to_string(), without.to_string());
-    assert_eq!(with["ticketNotes"].as_array().unwrap().len(), 2);
+    assert_eq!(with, without);
+    assert_eq!(with.ticket_notes.len(), 2);
 }
 
 #[tokio::test]
