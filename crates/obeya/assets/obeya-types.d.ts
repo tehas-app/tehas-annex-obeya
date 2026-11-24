@@ -396,3 +396,14 @@ export type TryAt = { url: string; host: string };
 export type Focused = (HTMLElement & Partial<Pick<HTMLInputElement, "selectionStart" | "selectionEnd" | "setSelectionRange">>) | null;
 export type KeptCtx = import("./kit/island.js").Ctx & { had?: Focused };
 export type Kept = { mount: (host: HTMLElement, ctx: KeptCtx) => import("./kit/island.js").Handle };
+
+// The logbook's model (obeya-log.model.js): closed, waiting for the view,
+// or the issue shown with its comments; a closing names who and as what.
+export type LogComment = { closed: true; who: string; bot: boolean; at: string; as: string | null; dup: { n: number; href: string } | null; html?: undefined }
+  | { closed?: undefined; who: string; bot: boolean; at: string; html: string; as?: undefined; dup?: undefined };
+export type LogHead = { open: true; n: number; url: string; loading: boolean; down: boolean };
+export type LogShown = LogHead & { loading: false; pill: string; says: string; by: string; at: string; labels: string[]; preview: TryAt | null; html: string; comments: LogComment[] };
+export type LogOpen = (LogHead & { loading: true }) | LogShown;
+export type LogModel = Shut | LogOpen;
+export type LogTop = { n: number; url: string };
+export type LogMeta = { down: true; pill?: undefined } | Pick<LogShown, "pill" | "says" | "by" | "at" | "labels"> & { down?: undefined } | null;
