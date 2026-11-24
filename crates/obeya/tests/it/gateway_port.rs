@@ -15,10 +15,17 @@ use obeya_port::Secret;
 use obeya_port::model::{
     Answer, Args, Failure, Fields, Message, Model, Param, Shown, ToolCall, ToolSpec,
 };
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::Duration;
+
+use hyper::Method;
+use obeya_store::Store as _;
 use serde_json::{Value, json};
+use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio::net::TcpListener;
 
-use crate::common::URL;
+use crate::common::{ModelPlay, URL, World, site};
 use crate::gateway_samples::{Ear, GATEWAY_KEY, MODEL, POOL, call, says, stand_in, text};
 
 /// `s` for the life of the test, as a tool spec holds its words.
@@ -259,30 +266,153 @@ async fn busy_is_429_and_503_and_any_other_failure_is_other() {
     assert_eq!(away.ask(&messages, &[]).await, Err(Failure::Other));
 }
 
+/// No answer within two minutes is `Other`, asked once.
+#[tokio::test(start_paused = true)]
+async fn a_gateway_that_never_answers_fails_in_two_minutes() {
+    let limit = Duration::from_secs(120);
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let asked = Arc::new(AtomicUsize::new(0));
+    let count = asked.clone();
+    tokio::spawn(async move {
+        while let Ok((mut conn, _)) = listener.accept().await {
+            count.fetch_add(1, Ordering::SeqCst);
+            // Reads the ask and holds the connection, never answering.
+            tokio::spawn(async move {
+                let mut buf = [0u8; 4096];
+                while matches!(conn.read(&mut buf).await, Ok(n) if n > 0) {}
+            });
+        }
+    });
+    let g = Gateway::new(
+        &format!("http://{addr}"),
+        POOL,
+        Secret::new(GATEWAY_KEY),
+        MODEL,
+    )
+    .unwrap();
+    let from = tokio::time::Instant::now();
+    let got = tokio::time::timeout(
+        limit + Duration::from_secs(1),
+        g.ask(&[Message::User("Hello".to_owned())], &[]),
+    )
+    .await;
+    assert_eq!(got, Ok(Err(Failure::Other)));
+    assert!(from.elapsed() >= limit, "{:?}", from.elapsed());
+    // Asked once: the adapter does not retry (R6).
+    assert_eq!(asked.load(Ordering::SeqCst), 1);
+}
+
+/// The `max_tokens` of the request `g` sends for `messages`.
+fn max_tokens_of(g: &Gateway, messages: &[Message]) -> u64 {
+    let sent: Value = serde_json::from_slice(&g.request(messages, &[])).unwrap();
+    sent["max_tokens"].as_u64().unwrap()
+}
+
+/// A 200 whose body cannot be read whole is unreadable, never an empty
+/// answer, and with no usage to read is charged the request's max_tokens:
+/// over a mebibyte, or cut short.
 #[tokio::test]
-async fn an_answer_over_a_mebibyte_is_an_empty_answer() {
+async fn an_answer_too_long_or_cut_short_is_unreadable() {
+    let messages = [Message::User("Hello".to_owned())];
     let ear = Ear::default();
     let g = gateway(&ear).await;
+    let unreadable = Err(Failure::Unreadable {
+        tokens: max_tokens_of(&g, &messages),
+    });
     let (_, small) = says("x");
     let big = small.replace("\"x\"", &format!("\"{}\"", "x".repeat(1 << 20)));
     ear.answer((200, big));
-    let a = g
-        .ask(&[Message::User("Hello".to_owned())], &[])
-        .await
-        .unwrap();
-    assert_eq!(a, empty());
+    assert_eq!(g.ask(&messages, &[]).await, unreadable);
+    assert_eq!(ear.heard().len(), 1);
+
+    // A server that promises more than it sends, then closes.
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        let (mut conn, _) = listener.accept().await.unwrap();
+        let mut buf = [0u8; 4096];
+        let _ = conn.read(&mut buf).await;
+        let head =
+            "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: 1000\r\n\r\n";
+        conn.write_all(head.as_bytes()).await.unwrap();
+        conn.write_all(br#"{"choices": [{"mess"#).await.unwrap();
+        conn.shutdown().await.unwrap();
+    });
+    let cut = Gateway::new(
+        &format!("http://{addr}"),
+        POOL,
+        Secret::new(GATEWAY_KEY),
+        MODEL,
+    )
+    .unwrap();
+    assert_eq!(cut.ask(&messages, &[]).await, unreadable);
+}
+
+/// An unreadable 200 with no usage charges exactly the request's
+/// max_tokens against the person's day: the gateway answers that charge,
+/// and a turn that meets it counts it, so a day whose limit is that many
+/// tokens is then spent.
+#[tokio::test]
+async fn an_unreadable_answer_with_no_usage_charges_the_requests_max_tokens() {
+    let messages = [Message::User("Hello".to_owned())];
+    let ear = Ear::default();
+    let g = gateway(&ear).await;
+    ear.answer((200, "<html>not json</html>".to_owned()));
+    let got = g.ask(&messages, &[]).await;
+    let heard = ear.heard();
+    assert_eq!(heard.len(), 1, "asked once");
+    let sent: Value = serde_json::from_slice(&heard[0].body).unwrap();
+    let max = sent["max_tokens"].as_u64().unwrap();
+    assert_eq!(got, Err(Failure::Unreadable { tokens: max }));
+
+    // Through the app, the day's limit set to exactly that charge.
+    let mut config = site();
+    config.obeya.limits.tokens_per_person_per_day = max;
+    let w = World::with_site(config);
+    let c = w.sign_in("alice").await;
+    w.model.fails(ModelPlay::Unreadable { tokens: max });
+    w.model.says("Never said.");
+    let say = |text: &'static str| {
+        let (w, c) = (&w, &c);
+        async move {
+            let r = w
+                .call(Method::POST, "/api/f/acme/chats", Some(json!({})), Some(c))
+                .await;
+            let cid = r.body["chat"]["cid"].as_str().unwrap().to_owned();
+            let v = r.body["chat"]["version"].clone();
+            w.call(
+                Method::POST,
+                &format!("/api/f/acme/chats/{cid}/say"),
+                Some(json!({"text": text, "version": v})),
+                Some(c),
+            )
+            .await;
+            w.app.settled().await;
+            w.call(
+                Method::GET,
+                &format!("/api/f/acme/chats/{cid}"),
+                None,
+                Some(c),
+            )
+            .await
+            .body["lines"]
+                .clone()
+        }
+    };
+    let lines = say("First words").await;
+    assert_eq!(lines[1]["text"], obeya::turn::FAILED);
+    let p = w.store.person("alice").unwrap();
+    assert_eq!(p.uses_since("tokens", 0), Ok(max));
+    let lines = say("Second words").await;
+    assert_eq!(
+        lines[1]["text"],
+        "The helper has done all it can for you today. It is back tomorrow."
+    );
+    assert_eq!(w.model.asked.lock().unwrap().len(), 1);
 }
 
 // ------------------------------------------- an answer's edges, read
-
-fn empty() -> Answer {
-    Answer {
-        text: None,
-        calls: vec![],
-        tokens: gateway::USAGE_MISSING,
-        cut: false,
-    }
-}
 
 fn answer_of(message: Value, finish: &str, usage: Value) -> Vec<u8> {
     json!({"choices": [{"message": message, "finish_reason": finish}], "usage": usage})
@@ -291,20 +421,53 @@ fn answer_of(message: Value, finish: &str, usage: Value) -> Vec<u8> {
 }
 
 fn calls_of(calls: Value) -> Vec<ToolCall> {
-    gateway::read(&answer_of(
-        json!({"role": "assistant", "content": null, "tool_calls": calls}),
-        "tool_calls",
-        json!({"total_tokens": 7}),
-    ))
+    gateway::read(
+        &answer_of(
+            json!({"role": "assistant", "content": null, "tool_calls": calls}),
+            "tool_calls",
+            json!({"total_tokens": 7}),
+        ),
+        ASKED,
+    )
+    .unwrap()
     .calls
 }
 
+/// What a test's request asked for at most; any number the adapter could
+/// send.
+const ASKED: u64 = 1234;
+
 #[test]
-fn an_unreadable_answer_is_empty_and_costs_what_a_missing_count_costs() {
+fn an_unreadable_answer_is_a_failure_charged_its_usage_or_the_requests_max_tokens() {
     assert_eq!(gateway::USAGE_MISSING, 4000);
-    for bytes in [&b"not json"[..], b"", b"{}", b"[]", br#"{"choices": []}"#] {
-        assert_eq!(gateway::read(bytes), empty(), "{bytes:?}");
+    let unreadable = |tokens| Err(Failure::Unreadable { tokens });
+    for bytes in [
+        &b"not json"[..],
+        b"",
+        b"{}",
+        b"[]",
+        br#"{"choices": []}"#,
+        br#"{"choices": [{"message": "Hi", "finish_reason": "stop"}]}"#,
+        br#"{"choices": [], "usage": {"total_tokens": 0}}"#,
+    ] {
+        assert_eq!(gateway::read(bytes, ASKED), unreadable(ASKED), "{bytes:?}");
     }
+    // A usage that can be read is what it costs.
+    assert_eq!(
+        gateway::read(br#"{"choices": [], "usage": {"total_tokens": 9}}"#, ASKED),
+        unreadable(9)
+    );
+    // A message with nothing in it is read: an answer that says nothing,
+    // with no usage, costs what a missing count costs.
+    assert_eq!(
+        gateway::read(&answer_of(json!({}), "stop", json!({})), ASKED),
+        Ok(Answer {
+            text: None,
+            calls: vec![],
+            tokens: 4000,
+            cut: false,
+        })
+    );
 }
 
 #[test]
@@ -316,11 +479,15 @@ fn a_count_of_zero_or_none_counts_as_missing() {
         json!({"total_tokens": "12"}),
         json!({"total_tokens": -3}),
     ] {
-        let a = gateway::read(&answer_of(message.clone(), "stop", usage.clone()));
+        let a = gateway::read(&answer_of(message.clone(), "stop", usage.clone()), ASKED).unwrap();
         assert_eq!(a.tokens, 4000, "{usage}");
         assert_eq!(a.text.as_deref(), Some("Hi"));
     }
-    let a = gateway::read(&answer_of(message, "stop", json!({"total_tokens": 12})));
+    let a = gateway::read(
+        &answer_of(message, "stop", json!({"total_tokens": 12})),
+        ASKED,
+    )
+    .unwrap();
     assert_eq!(a.tokens, 12);
 }
 
@@ -334,12 +501,16 @@ fn an_answer_that_did_not_finish_is_cut() {
         ("length", true),
         ("content_filter", true),
     ] {
-        let a = gateway::read(&answer_of(words.clone(), finish, usage.clone()));
+        let a = gateway::read(&answer_of(words.clone(), finish, usage.clone()), ASKED).unwrap();
         assert_eq!(a.cut, cut, "{finish}");
     }
     // Nothing said is not cut: there is nothing to keep.
     let nothing = json!({"role": "assistant", "content": null});
-    assert!(!gateway::read(&answer_of(nothing, "length", usage)).cut);
+    assert!(
+        !gateway::read(&answer_of(nothing, "length", usage), ASKED)
+            .unwrap()
+            .cut
+    );
 }
 
 #[test]

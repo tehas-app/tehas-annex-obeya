@@ -3,7 +3,6 @@
 //! industry's reader share them without either naming the other.
 
 use serde::de::DeserializeOwned;
-use serde_json::json;
 
 use crate::answers::Verbatim;
 
@@ -100,15 +99,12 @@ impl Refusal {
             Why::Late => 504,
             Why::Other => 418,
         };
-        let body = match said {
-            Some(s) => json!({ "error": s }),
-            None => json!({}),
-        };
+        let body = Verbatim::of_no(said);
         Refusal {
             why,
             said: said.map(str::to_owned),
             status,
-            body: Verbatim::parse(body.to_string().as_bytes()),
+            body,
         }
     }
 

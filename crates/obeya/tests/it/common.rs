@@ -176,7 +176,7 @@ fn doc<T: DeserializeOwned>(v: &Value) -> Result<T, Fail> {
 
 /// The document whole, as the port keeps it beside what it read.
 fn whole(v: &Value) -> Verbatim {
-    Verbatim::parse(&serde_json::to_vec(v).unwrap())
+    Verbatim::parse(&serde_json::to_vec(v).unwrap()).expect("JSON")
 }
 
 fn answered<T: DeserializeOwned>(v: &Value) -> Result<Answered<T>, Fail> {
@@ -538,11 +538,23 @@ impl Industry for FakeIndustry {
     }
 }
 
+/// How [`Script`] fails one ask, as the gateway would.
+#[derive(Clone, Copy, Debug)]
+pub enum ModelPlay {
+    /// The model is busy (the gateway's 429 or 503).
+    Busy,
+    /// The model takes the ask and never answers: the gateway's own wait
+    /// runs out, so the ask is `Failure::Other`.
+    TimedOut,
+    /// The model answers, and its answer cannot be read; it costs `tokens`.
+    Unreadable { tokens: u64 },
+}
+
 /// A model that answers from a queue, and keeps what it was asked: each
-/// round's messages and the tools on offer.
+/// round's messages and the tools on offer. A queue run dry fails the ask.
 #[derive(Default)]
 pub struct Script {
-    answers: Mutex<VecDeque<Answer>>,
+    answers: Mutex<VecDeque<Result<Answer, Failure>>>,
     /// When set, every call waits for it first: a turn held in flight.
     pub gate: Mutex<Option<Arc<tokio::sync::Notify>>>,
     pub asked: Mutex<Vec<Vec<Message>>>,
@@ -551,7 +563,17 @@ pub struct Script {
 
 impl Script {
     pub fn push(&self, a: Answer) {
-        self.answers.lock().unwrap().push_back(a);
+        self.answers.lock().unwrap().push_back(Ok(a));
+    }
+
+    /// The next ask fails as `p` plays it.
+    pub fn fails(&self, p: ModelPlay) {
+        let f = match p {
+            ModelPlay::Busy => Failure::Busy,
+            ModelPlay::TimedOut => Failure::Other,
+            ModelPlay::Unreadable { tokens } => Failure::Unreadable { tokens },
+        };
+        self.answers.lock().unwrap().push_back(Err(f));
     }
 
     pub fn says(&self, text: &str) {
@@ -622,7 +644,7 @@ impl Model for Script {
                 .lock()
                 .unwrap()
                 .pop_front()
-                .ok_or(Failure::Other)
+                .unwrap_or(Err(Failure::Other))
         })
     }
 }

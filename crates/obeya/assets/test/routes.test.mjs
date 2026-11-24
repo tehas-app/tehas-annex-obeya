@@ -177,9 +177,22 @@ test("a 401 asks for a sign-in, from an ask or a feed", async () => {
   onSignIn(() => {});
 });
 
-test("a 2xx whose body is not JSON is an answer, with an empty body", async () => {
+test("a press's 2xx whose body is not JSON is done, with an empty body", async () => {
   answer = () => new Response("ok", { status: 200 });
   assert.deepEqual(await ask.toured(), { ok: true, body: {} });
+});
+
+test("a read's 2xx whose body is not JSON is unreadable, never an empty answer", async () => {
+  const reads = [() => ask.chat("c1"), () => ask.ticketChat(431), () => ask.sessionPage(431), () => ask.debug(431), () => ask.search("x")];
+  for (const text of ["", "ok", "<html>Bad gateway</html>", '{"chat"', "null", "7"]) {
+    answer = () => new Response(text, { status: 200 });
+    for (const read of reads) assert.deepEqual(await read(), { ok: false, why: "down", said: DOWN, body: {} }, text);
+  }
+  // Truly empty: JSON that holds nothing is an answer.
+  answer = () => new Response("{}", { status: 200 });
+  for (const read of reads) assert.deepEqual(await read(), { ok: true, body: {} });
+  answer = () => new Response("[]", { status: 200 });
+  assert.deepEqual(await ask.search("x"), { ok: true, body: [] });
 });
 
 test("the shell's settings are read once for each document, from its body", () => {

@@ -8,9 +8,10 @@ use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
 use hyper::Method;
+use obeya_core::answers::Verbatim;
 use obeya_core::asks::{AsCame, MoveAsk, Place, ReleaseKind};
 use obeya_core::decide::releases::Slot;
-use obeya_core::outcomes::{Down, Refusal, Why};
+use obeya_core::outcomes::{Down, Fail, Refusal, Why};
 use obeya_store::{Chat, Draft, LineData, Speaker, SqliteStore, Store};
 use serde_json::{Value, json};
 
@@ -62,6 +63,40 @@ async fn lines(w: &World, c: &str, cid: &str) -> Vec<Value> {
         .as_array()
         .unwrap()
         .clone()
+}
+
+// ---------------------------------------------------------------- industry's bytes
+
+/// A yes whose bytes are not JSON is a failure, never an empty answer: an
+/// empty body, a cut-short document and a proxy's page each fail as
+/// unreadable, while a truly empty document is industry's answer, read as
+/// it came. A no whose body cannot be read is still the no.
+#[test]
+fn an_unreadable_yes_is_a_failure_never_an_empty_answer() {
+    use obeya_adapters::industry::read;
+    let unreadable: [&[u8]; 4] = [
+        b"",
+        b"{\"api\": 2, \"issue\"",
+        b"<html>Bad gateway</html>",
+        b"\xff",
+    ];
+    for bytes in unreadable {
+        let shown = String::from_utf8_lossy(bytes);
+        assert_eq!(Verbatim::parse(bytes), Err(Fail::Unreadable), "{shown}");
+        assert_eq!(read::ticket(200, bytes), Err(Fail::Unreadable), "{shown}");
+        assert_eq!(read::ticket(201, bytes), Err(Fail::Unreadable), "{shown}");
+        assert_eq!(read::me(200, bytes), Err(Fail::Unreadable), "{shown}");
+    }
+    // Truly empty: JSON that holds nothing is an answer, not a failure.
+    let empty = Verbatim::parse(b"{}").expect("JSON");
+    assert_eq!(empty.as_json(), &json!({}));
+    let t = read::ticket(200, b"{}").expect("an empty document reads");
+    assert_eq!((t.view, t.doc), (None, empty));
+    // A no keeps its status when its body is not JSON, and says nothing.
+    match read::ticket(503, b"<html>Bad gateway</html>") {
+        Err(Fail::Refused(r)) => assert_eq!((r.why, r.said), (Why::Failed, None)),
+        other => panic!("{other:?}"),
+    }
 }
 
 // ---------------------------------------------------------------- turns

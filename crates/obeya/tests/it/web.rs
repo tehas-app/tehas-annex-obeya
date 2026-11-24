@@ -3066,6 +3066,108 @@ async fn pins_that_cannot_be_read_are_never_none() {
     assert_eq!(r.status, 500, "{}", r.text);
 }
 
+/// A pin and an unpin held, then the same presses on a file that takes
+/// no pin: each failed write is said, never answered as if it held.
+#[tokio::test]
+async fn a_pin_that_cannot_be_kept_is_never_answered_as_held() {
+    let (w, c) = signed_in().await;
+    let mut cids = Vec::new();
+    for _ in 0..2 {
+        let (cid, v) = new_chat(&w, &c).await;
+        w.model.says("ok");
+        w.call(
+            Method::POST,
+            &format!("{F}/chats/{cid}/say"),
+            Some(json!({"text": "words here", "version": v})),
+            Some(&c),
+        )
+        .await;
+        w.app.settled().await;
+        cids.push(cid);
+    }
+    let (a, b) = (&cids[0], &cids[1]);
+    let press = |cid: &str, on: bool| {
+        let path = format!("{F}/chats/{cid}/pin");
+        let w = &w;
+        let c = &c;
+        async move {
+            w.call(Method::POST, &path, Some(json!({"on": on})), Some(c))
+                .await
+        }
+    };
+    let held = press(a, true).await;
+    assert_eq!((held.status, held.body["pins"].clone()), (200, json!([a])));
+    crate::store::refuse_marks(w.app.stores.as_ref(), "alice");
+    let unpin = press(a, false).await;
+    let pin = press(b, true).await;
+    for r in [unpin, pin] {
+        assert_eq!(
+            (r.status, r.body["error"].as_str()),
+            (
+                500,
+                Some("Something went wrong on Obeya's side. Try again soon.")
+            ),
+            "{}",
+            r.text
+        );
+    }
+}
+
+/// Keeping a chat's draft on a file that takes it, or that refuses `play`;
+/// the press's status and whether the chat says it was kept.
+async fn keep_with(play: Option<fn(&dyn obeya_store::Store, &str)>) -> (u16, bool) {
+    let (w, c) = signed_in().await;
+    let (cid, v) = new_chat(&w, &c).await;
+    w.model.push(calls(
+        "A draft.",
+        &[(
+            "draft_ticket",
+            json!({"kind": "idea", "title": "Search box", "body": "## What\n\nIt.\n\n## Done when\n\n- It works."}),
+        )],
+    ));
+    w.model.says("A draft.");
+    w.call(
+        Method::POST,
+        &format!("{F}/chats/{cid}/say"),
+        Some(json!({"text": "A search box", "version": v})),
+        Some(&c),
+    )
+    .await;
+    w.app.settled().await;
+    let got = chat(&w, &c, &cid).await;
+    assert_eq!(got["chat"]["draft"], "open", "{got}");
+    if let Some(play) = play {
+        play(w.app.stores.as_ref(), "alice");
+    }
+    let r = w
+        .call(
+            Method::POST,
+            &format!("{F}/chats/{cid}/draft/keep"),
+            Some(json!({"version": version(&got)})),
+            Some(&c),
+        )
+        .await;
+    w.app.settled().await;
+    let said = chat(&w, &c, &cid)
+        .await
+        .to_string()
+        .contains("Kept as a draft.");
+    (r.status, said)
+}
+
+#[tokio::test]
+async fn a_draft_that_cannot_be_kept_is_never_answered_as_kept() {
+    assert_eq!(keep_with(None).await, (200, true));
+    assert_eq!(
+        keep_with(Some(crate::store::refuse_marks)).await,
+        (500, false)
+    );
+    assert_eq!(
+        keep_with(Some(crate::store::refuse_notes)).await,
+        (500, false)
+    );
+}
+
 #[tokio::test]
 async fn a_logbook_entry_of_lines_that_cannot_be_read_is_not_posted() {
     let (w, c) = signed_in().await;

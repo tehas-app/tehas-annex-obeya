@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 
 /// The document as industry sends it.
 fn doc(v: &Value) -> Verbatim {
-    Verbatim::parse(v.to_string().as_bytes())
+    Verbatim::parse(v.to_string().as_bytes()).expect("JSON")
 }
 
 #[test]
