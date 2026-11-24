@@ -33,11 +33,11 @@ function number(e) {
 /** A Rust constant's value, by name. @param {string} text @param {string} name */
 const rustConst = (text, name) => number(one(text, new RegExp("\\bconst " + name + ": \\w+ = ([^;]+);"), name)[1]);
 
-const state = source("src/decide/state.rs");
-const asks = source("src/asks.rs");
-const presses = source("src/decide/presses.rs");
-const refs = source("src/decide/refs.rs");
-const commands = source("src/decide/commands.rs");
+const state = source("../core/src/decide/state.rs");
+const asks = source("../core/src/asks.rs");
+const presses = source("../core/src/decide/presses.rs");
+const refs = source("../core/src/decide/refs.rs");
+const commands = source("../core/src/decide/commands.rs");
 
 test("the stage words are decide::state::Stage::WORDS, in order", () => {
   const rust = words(one(state, /const WORDS: \[&'static str; 7\] =\s*(\[[^\]]*\])/, "Stage::WORDS")[1]);
@@ -76,12 +76,12 @@ test("the ways to close are asks::CloseReason::WORDS", () => {
 });
 
 test("the input limits are the server's", () => {
-  const message = rustConst(source("src/decide/limits.rs"), "MESSAGE_CHARS");
-  const reply = rustConst(source("src/decide/blueprint.rs"), "REPLY_MAX");
-  const note = rustConst(source("src/decide/closing.rs"), "CLOSE_NOTE_CHARS");
-  const file = rustConst(source("src/decide/limits.rs"), "FILE_BYTES");
-  const pins = rustConst(source("src/decide/limits.rs"), "PINS_MAX");
-  const hold = rustConst(source("src/decide/limits.rs"), "HOLD_REASON_CHARS");
+  const message = rustConst(source("../core/src/decide/limits.rs"), "MESSAGE_CHARS");
+  const reply = rustConst(source("../core/src/decide/blueprint.rs"), "REPLY_MAX");
+  const note = rustConst(source("../core/src/decide/closing.rs"), "CLOSE_NOTE_CHARS");
+  const file = rustConst(source("../core/src/decide/limits.rs"), "FILE_BYTES");
+  const pins = rustConst(source("../core/src/decide/limits.rs"), "PINS_MAX");
+  const hold = rustConst(source("../core/src/decide/limits.rs"), "HOLD_REASON_CHARS");
   const composer = page("obeya-composer.render.js"), acts = page("obeya-acts.render.js");
   assert.equal(+one(page("obeya.html"), /id="obeya-box"[^>]*maxlength="(\d+)"/, "the shell's box")[1], message);
   assert.equal(+one(composer, /id="obeya-box"[^>]*maxlength="(\d+)"/, "the box")[1], message);
