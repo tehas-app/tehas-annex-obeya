@@ -107,7 +107,7 @@ test("a ticket number in an address is decide::refs::ticket_number's", () => {
 // so a fix on either side is a choice made in this file too.
 test("the drifted copies, at today's values", () => {
   // A command's name: the server takes at most 32 characters; the page's
-  // checks (the Commands form, the define press, a command in a message)
+  // checks (the Commands form, saveCommand, a command in a message)
   // set no length.
   assert.match(commands, /s\.len\(\) <= 32/);
   assert.match(page("obeya-commands.render.js"), /pattern="\[a-z\]\[a-z0-9-\]\*"/);
