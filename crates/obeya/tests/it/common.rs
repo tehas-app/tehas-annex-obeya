@@ -929,6 +929,7 @@ impl World {
             stores,
             Some(obeya::Secret::new(KEY)),
         )
+        .with_bridge_header(obeya::industry::http::KEY_HEADER)
         .with_clock(move || c.load(Ordering::SeqCst));
         World {
             app: Arc::new(app),

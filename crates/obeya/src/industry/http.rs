@@ -20,7 +20,7 @@ use hyper_util::rt::TokioExecutor;
 use serde_json::json;
 use tokio::sync::mpsc;
 
-use super::{Down, Fail, Industry, KEY_HEADER, On, read};
+use super::{Down, Fail, Industry, On, read};
 use crate::answers::{
     Access, Answered, Applied, Board, Changed, Closed, Comment, Console, Filed, Flow, Hint, Me,
     Placed, Planned, ReleasePressed, ReportCan, Reported, SignedOut, Skills, Taken, TextAdded,
@@ -31,6 +31,10 @@ use crate::asks::{
 };
 use crate::{Fut, Secret};
 
+/// The header that carries Obeya's key, both ways: on every call Obeya
+/// makes to industry, and on industry's calls to Obeya's bridge, whose
+/// name `main` hands the program with `App::with_bridge_header`.
+pub const KEY_HEADER: &str = "x-industry-obeya";
 pub const SESSION_HEADER: &str = "x-industry-session";
 /// Filing and presses wait on the tracker through industry.
 const TIMEOUT: Duration = Duration::from_secs(60);

@@ -776,7 +776,7 @@ async fn answer(
             .map(str::to_owned)
     };
     let host = header("host").unwrap_or_default();
-    let keyed = header(industry::KEY_HEADER).as_deref() == Some(KEY);
+    let keyed = header(industry::http::KEY_HEADER).as_deref() == Some(KEY);
     let session = req.headers().contains_key(industry::http::SESSION_HEADER);
     let content_type = header("content-type");
     let body = req

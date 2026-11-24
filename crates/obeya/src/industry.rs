@@ -23,10 +23,6 @@ pub use read::{KEY_REFUSED, NOT_READER};
 
 pub use crate::outcomes::{Down, Fail, Refusal, Why};
 
-/// The header that carries Obeya's key, both ways: on every call Obeya
-/// makes to industry, and on industry's calls to Obeya's bridge.
-pub const KEY_HEADER: &str = "x-industry-obeya";
-
 /// Who asks, and about which factory: the person's frame session at
 /// industry and the factory's name. Every factory call carries both.
 #[derive(Clone, Copy, Debug)]
