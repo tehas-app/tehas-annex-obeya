@@ -39,17 +39,17 @@ export const VIEW = failing(unreadable);
 /**
  * What the models take from the answers of /tickets and /releases:
  * `tickets` null while none were read, `readable` false when the factory
- * cannot be read now, the releases with the sentence for when they are
- * not there, and `noReleases`, industry's sentence when the factory plans
- * none.
+ * cannot be read now or has no list, the releases with the sentence
+ * for when they are not there, and `noReleases`, industry's sentence when
+ * the factory plans none.
  * @param {TicketsFed | null | undefined} tickets @param {ReleasesFed | null | undefined} releases
  */
 export function factory(tickets, releases) {
-  const t = tickets && !tickets.down ? tickets.tickets || [] : null;
+  const t = tickets && Array.isArray(tickets.tickets) ? tickets.tickets : null;
   const r = releases || { none: "" };
   return {
     tickets: t,
-    readable: !!tickets && !tickets.down,
+    readable: !!t,
     releases: r.slots ? r : null,
     releasesError: r.slots || r.none ? "" : r.down ? DOWN : r.error || "The releases are not made yet.",
     noReleases: r.none || "",

@@ -429,3 +429,94 @@ async fn a_second_answer_that_still_speaks_of_a_button_is_kept() {
 fn the_catch_up_ask_names_the_answers_opening() {
     assert!(obeya::turn::CATCH_UP_ASK.ends_with(&format!("\"{}\": ", obeya::turn::CATCH_UP)));
 }
+
+/// The helper proposes a hold and a move to the top of #457, its view read
+/// as industry answers it, or failing with `fail`: what the tools answered
+/// and the labels the chat offers.
+async fn propose_with(
+    fail: Option<obeya_core::outcomes::Fail>,
+) -> (Vec<serde_json::Value>, Vec<String>) {
+    let w = World::new();
+    let c = w.sign_in("alice").await;
+    w.call(Method::GET, &format!("{F}/tickets"), None, Some(&c))
+        .await;
+    match fail {
+        Some(f) => w.industry.fail(Ask::Ticket(457), f),
+        None => w.industry.set(
+            Ask::Ticket(457),
+            crate::common::view(
+                457,
+                "queued",
+                "Waiting its turn",
+                json!([{"kind": "hold", "enabled": true}, {"kind": "top", "enabled": true}]),
+            ),
+        ),
+    }
+    w.model.push(calls(
+        "",
+        &[
+            (
+                "propose_press",
+                json!({"number": 457, "kind": "hold", "reason": "Wait for the copy"}),
+            ),
+            ("propose_press", json!({"number": 457, "kind": "top"})),
+        ],
+    ));
+    w.model.says("Here is what fits.");
+    let cid = chat_with(&w, &c, "What about the console load").await;
+    let asked = w.model.asked.lock().unwrap().clone();
+    let told = results(&asked[1])
+        .iter()
+        .map(|r| serde_json::from_str(r).unwrap())
+        .collect();
+    let l = lines(&w, &c, &cid).await;
+    let labels = l.last().unwrap()["choices"]["items"]
+        .as_array()
+        .map(|items| {
+            items
+                .iter()
+                .map(|i| i["label"].as_str().unwrap().to_owned())
+                .collect()
+        })
+        .unwrap_or_default();
+    (told, labels)
+}
+
+#[tokio::test]
+async fn a_press_on_a_ticket_that_cannot_be_read_is_never_offered_unchecked() {
+    let (told, labels) = propose_with(None).await;
+    for t in &told {
+        assert_eq!(
+            (&t["proposed"], &t["enabled"]),
+            (&json!(true), &json!(true)),
+            "{told:?}"
+        );
+    }
+    assert!(labels.iter().any(|l| l.starts_with("Hold")), "{labels:?}");
+    assert!(
+        labels.iter().any(|l| l == "Move to the front"),
+        "{labels:?}"
+    );
+    for (fail, said) in [
+        (
+            obeya_core::outcomes::Down::Unreachable.into(),
+            "the factory's records cannot be reached just now",
+        ),
+        (
+            obeya_core::outcomes::Fail::Unreadable,
+            "that ticket could not be read",
+        ),
+    ] {
+        let (told, labels) = propose_with(Some(fail)).await;
+        assert_eq!(told.len(), 2, "{told:?}");
+        for t in &told {
+            assert_eq!(t["error"], said, "{told:?}");
+        }
+        assert!(
+            !labels
+                .iter()
+                .any(|l| l.starts_with("Hold") || l == "Move to the front"),
+            "{labels:?}"
+        );
+    }
+}
