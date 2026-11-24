@@ -352,13 +352,19 @@ async fn command(
                 let src = if c.shared { "yours, shared" } else { "yours" };
                 (c.text, src.to_owned())
             });
-            let found = found.or_else(|| {
-                app.stores
-                    .shared_commands(factory)
-                    .into_iter()
-                    .find(|c| c.name == name && c.by.as_deref() != Some(login))
-                    .map(|c| (c.text, format!("from @{}", c.by.unwrap_or_default())))
-            });
+            let found = match found {
+                Some(f) => Some(f),
+                None => match app.stores.shared_commands(factory) {
+                    Ok(shared) => shared
+                        .into_iter()
+                        .find(|c| c.name == name && c.by.as_deref() != Some(login))
+                        .map(|c| (c.text, format!("from @{}", c.by.unwrap_or_default()))),
+                    Err(e) => {
+                        eprintln!("tehas-obeya: commands: {e}");
+                        None
+                    }
+                },
+            };
             let Some((text, src)) = found else {
                 say(&format!(
                     "There is no command /{name}. Type / to see them, or define it with /define."
@@ -486,7 +492,13 @@ fn tell_millwright_in(
 /// a person learns of it in their chats, not only when they open the
 /// ticket.
 pub(super) async fn millwright_round(app: &Arc<App>, factory: &str, session: &str, n: u64) {
-    let watching = app.stores.watchers(factory, n);
+    let watching = match app.stores.watchers(factory, n) {
+        Ok(w) => w,
+        Err(e) => {
+            eprintln!("tehas-obeya: millwright: {e}");
+            return;
+        }
+    };
     if watching.is_empty() {
         return;
     }
@@ -499,7 +511,7 @@ pub(super) async fn millwright_round(app: &Arc<App>, factory: &str, session: &st
         if !seen.insert((key.clone(), cid.clone())) {
             continue;
         }
-        let Some(login) = app.stores.login_of(&key) else {
+        let Some(login) = login_of(app, &key) else {
             continue;
         };
         let direct = app
@@ -1328,16 +1340,33 @@ pub(super) async fn choose(
     Ok(go)
 }
 
+/// The chats about ticket `n`. A notice goes only where the store says it
+/// goes: one that cannot be read reaches no chat, and the failure is logged.
+fn watchers(app: &App, factory: &str, n: u64) -> Vec<(String, String)> {
+    app.stores.watchers(factory, n).unwrap_or_else(|e| {
+        eprintln!("tehas-obeya: watchers: {e}");
+        Vec::new()
+    })
+}
+
+/// The login of a file key; one that cannot be read is logged.
+fn login_of(app: &App, key: &str) -> Option<String> {
+    app.stores.login_of(key).unwrap_or_else(|e| {
+        eprintln!("tehas-obeya: people: {e}");
+        None
+    })
+}
+
 /// Each chat about ticket `n`, once each: the person's login, their store
 /// and the chat's id, and whether it is the ticket's own chat.
 fn chats_about(app: &App, factory: &str, n: u64) -> Vec<(String, Arc<Person>, String, bool)> {
     let mut seen = BTreeSet::new();
     let mut out = Vec::new();
-    for (key, cid) in app.stores.watchers(factory, n) {
+    for (key, cid) in watchers(app, factory, n) {
         if !seen.insert((key.clone(), cid.clone())) {
             continue;
         }
-        let Some(login) = app.stores.login_of(&key) else {
+        let Some(login) = login_of(app, &key) else {
             continue;
         };
         let Ok(p) = app.stores.person(&login) else {
@@ -1560,11 +1589,11 @@ fn refill(app: &Arc<App>, factory: &str, r: &RefillHint) {
     );
     let mut told = BTreeSet::new();
     for n in tickets {
-        for (key, cid) in app.stores.watchers(factory, *n) {
+        for (key, cid) in watchers(app, factory, *n) {
             if !told.insert((key.clone(), cid.clone())) {
                 continue;
             }
-            if let Some(login) = app.stores.login_of(&key) {
+            if let Some(login) = login_of(app, &key) {
                 note(app, &login, factory, &cid, &text);
             }
         }

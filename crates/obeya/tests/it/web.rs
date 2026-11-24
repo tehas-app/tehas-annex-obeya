@@ -973,16 +973,7 @@ async fn a_message_that_cannot_be_counted_is_not_sent() {
     let (w, c) = signed_in().await;
     let (cid, v) = new_chat(&w, &c).await;
     // The person's store takes everything but a use.
-    w.app
-        .stores
-        .person("alice")
-        .unwrap()
-        .with(|db| {
-            db.execute_batch(
-                "CREATE TRIGGER uses_full BEFORE INSERT ON uses BEGIN SELECT RAISE(FAIL, 'full'); END;",
-            )
-        })
-        .unwrap();
+    crate::store::refuse_uses(&w.app.stores, "alice");
     w.model.says("It should not be asked.");
     let r = w
         .call(
