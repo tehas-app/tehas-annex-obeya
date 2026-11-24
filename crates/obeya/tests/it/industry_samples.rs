@@ -20,11 +20,11 @@ use hyper::server::conn::http1;
 use hyper::service::service_fn;
 use hyper::{Method, Request, Response};
 use hyper_util::rt::TokioIo;
+use obeya::config;
 use obeya::fixture::{FixtureIndustry, World as FixtureWorld};
-use obeya::industry::{self, HttpIndustry, Industry, On, read};
+use obeya::industry::{self, HttpIndustry, read};
 use obeya::memory::LocalMemory;
 use obeya::web::App;
-use obeya::{Secret, config};
 use obeya_core::answers::{self, Access, Board, Comment, Console, Hint, ReleasesAnswer};
 use obeya_core::asks::{
     AnswerAsk, ApplyAsk, AsCame, ChangeAsk, Choice, Close, CloseReason, CommentAsk, FileAsk,
@@ -35,6 +35,8 @@ use obeya_core::decide::closing::{self, Field};
 use obeya_core::decide::releases::Slot;
 use obeya_core::decide::{self, releases::Places, state::Stage};
 use obeya_core::outcomes::{Down, Fail, Refusal, Why};
+use obeya_port::Secret;
+use obeya_port::industry::{Industry, On};
 use obeya_store::{SqliteStore, Store};
 use serde_json::{Value, json};
 use tokio::net::TcpListener;
@@ -2286,20 +2288,6 @@ async fn each_named_method_sends_todays_bytes() {
             },
         )
         .await;
-    want.push((
-        "POST",
-        f("ticket/434/act"),
-        true,
-        Some(json!({"kind": "reply", "text": text})),
-    ));
-    // Held for tehas#2782: press_sent sends the reply as it came, built as
-    // at the fork.
-    let reply = json!({"kind": "reply", "text": text});
-    let press = Press::AsCame {
-        kind: PressKind::Reply,
-        act: AsCame::of(&reply),
-    };
-    let _ = i.press(ON, 434, &press).await;
     want.push((
         "POST",
         f("ticket/434/act"),

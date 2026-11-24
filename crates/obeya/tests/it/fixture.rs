@@ -7,12 +7,12 @@ use http_body_util::BodyExt as _;
 use hyper::Method;
 use obeya::config::Factory;
 use obeya::fixture::{self, FixtureIndustry, FixtureModel, World as Sample};
-use obeya::industry::{Industry, On};
 use obeya::memory::LocalMemory;
 use obeya::web::App;
 use obeya_core::answers::{self as a, Answered, View};
 use obeya_core::asks::{self as k, Press};
 use obeya_core::outcomes::{Down, Fail, Refusal, Why};
+use obeya_port::industry::{Industry, On};
 use obeya_store::{SqliteStore, Store};
 use serde_json::{Value, json};
 
@@ -1250,7 +1250,7 @@ async fn the_blueprint_sample_takes_an_answer_by_its_word_and_posts_nothing() {
 /// other ask goes to the fixture, which answers the port's methods alone.
 struct Answering(FixtureIndustry, fn() -> Fail);
 
-type Asked<'a, T> = obeya::Fut<'a, Result<T, Fail>>;
+type Asked<'a, T> = obeya_port::Fut<'a, Result<T, Fail>>;
 
 impl Industry for Answering {
     fn take<'a>(&'a self, code: &'a str, verifier: &'a str) -> Asked<'a, a::Taken> {
@@ -1300,7 +1300,7 @@ impl Industry for Answering {
     fn hints<'a>(
         &'a self,
         on: On<'a>,
-    ) -> obeya::Fut<'a, Result<tokio::sync::mpsc::Receiver<a::Hint>, Down>> {
+    ) -> obeya_port::Fut<'a, Result<tokio::sync::mpsc::Receiver<a::Hint>, Down>> {
         self.0.hints(on)
     }
 

@@ -10,13 +10,13 @@ use std::sync::Arc;
 
 use serde_json::{Value, json};
 
-use crate::industry::On;
-use crate::model::{Failure, Message, Shown};
 use crate::tools::{self, Ctx, Left, Offer};
 use crate::web::App;
 use obeya_core::answers::Verbatim;
 use obeya_core::decide;
 use obeya_core::outcomes::Fail;
+use obeya_port::industry::On;
+use obeya_port::model::{Failure, Message, Shown};
 use obeya_store::{
     Action, ChatKind, Choice, Choices, EditState, LineData, Press, Speaker, StoreFail,
 };

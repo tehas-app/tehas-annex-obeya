@@ -11,8 +11,6 @@ use std::collections::BTreeSet;
 use serde::Serialize;
 use serde_json::{Value, json};
 
-use crate::industry::On;
-use crate::model::{Args, Fields, Param, ToolSpec};
 use crate::web::App;
 use obeya_core::asks::PressKind;
 use obeya_core::decide::blueprint::Pressed;
@@ -20,6 +18,8 @@ use obeya_core::decide::releases::Slot;
 use obeya_core::decide::state::Stage;
 use obeya_core::decide::{self, tickets::Ticket};
 use obeya_core::outcomes::Fail;
+use obeya_port::industry::On;
+use obeya_port::model::{Args, Fields, Param, ToolSpec};
 use obeya_store::{
     Act, Action, Adds, ChatKind, Draft, Edit, EditState, Pin, Queued, Shaped, Speaker, Sub,
 };

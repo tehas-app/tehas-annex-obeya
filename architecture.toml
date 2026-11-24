@@ -213,15 +213,15 @@ why = "The baseline at f9df0c64: the industry and gateway answers and the live h
 [[check]]
 id = "industry-port-untyped"
 rule = "R4"
-what = "no serde_json Value in a signature of the industry port (src/industry.rs): the port speaks Obeya's types and the answers' types alone"
+what = "no serde_json Value in a signature of the industry port (obeya-port's src/industry.rs): the port speaks Obeya's types and the answers' types alone"
 mode = "spans"
 start = '\bfn\s+\w+'
 end = '[{;]'
 pattern = '\bValue\b'
-files = ["crates/obeya/src/industry.rs", "crates/core/src/outcomes.rs"]
+files = ["crates/port/src/industry.rs", "crates/core/src/outcomes.rs"]
 comment = "//"
 max = 0
-why = "O4.9 (branch obeya-v2-o4-9), the floor at the end of O4: the trait's call and events went, and the adapter moved to src/industry/http.rs, so the port's file holds the trait, On and the outcomes, with no Value. It stays at 0. O7.2a (branch obeya-v2-o7-2a): the outcomes (Down, Fail, Refusal, Why) moved beside the answers into src/outcomes.rs, which industry re-exports; the check reads that file too, so they stay covered, still 0. O7.4 (branch obeya-v2-o7-4) moved the core and the answer types into obeya-core by git mv, so the paths that named them now name crates/core/src: the same files, the same count."
+why = "O4.9 (branch obeya-v2-o4-9), the floor at the end of O4: the trait's call and events went, and the adapter moved to src/industry/http.rs, so the port's file holds the trait, On and the outcomes, with no Value. It stays at 0. O7.2a (branch obeya-v2-o7-2a): the outcomes (Down, Fail, Refusal, Why) moved beside the answers into src/outcomes.rs, which industry re-exports; the check reads that file too, so they stay covered, still 0. O7.4 (branch obeya-v2-o7-4) moved the core and the answer types into obeya-core by git mv, so the paths that named them now name crates/core/src: the same files, the same count. O7.5 (branch obeya-v2-o7-5) moved the port, the trait and On, to obeya-port: the check follows it to crates/port/src/industry.rs, still 0."
 
 [[check]]
 id = "pages-untyped"
@@ -540,10 +540,10 @@ id = "adapters-inward"
 rule = "R8"
 what = "the adapters (industry, gateway, memory) name no module of the program, nor lib.rs's program items (the clock, randomness, the keys, the secrets, scrubbed)"
 standard = "rust-inward"
-only = ["industry", "gateway", "memory", "answers", "asks", "outcomes", "origin", "plain", "decide", "model", "Fut"]
+only = ["industry", "gateway", "memory"]
 files = ["crates/obeya/src/industry.rs", "crates/obeya/src/industry/**", "crates/obeya/src/gateway.rs", "crates/obeya/src/gateway/**", "crates/obeya/src/memory.rs", "crates/obeya/src/memory/**"]
-max = 2
-why = "O7.2d and O7.2f (branch obeya-v2-o7-2d), merged with the tightened checks: 6 to 4. http.rs reads crate::origin::authority, and `origin` is in `only`: the O7 design puts it in the port crate (O7.5) beside `Fut`, so an adapter may reach it; VipuneMemory::new takes the scrub from main.rs, so memory.rs no longer names crate::scrubbed. The 4 left: crate::Secret (gateway.rs:25, industry/http.rs:32), which O7.5 moves into the port, and crate::related and crate::store (memory.rs:19, 20), which O7.6 and O7.7 settle. With O7.2a merged: `outcomes` (Down, Fail, Refusal, Why) is in `only`, since O7.2a moved the outcomes beside the answers as port types. Added by O7.1 (branch obeya-v2-o7-1) at today's count. The 2: industry/http.rs:62 (crate::config::authority, O7.2d moves it to origin) and memory.rs:292 (crate::scrubbed, O7.2f hands it to VipuneMemory::new), to 0. A grouped import wrapped over several lines is counted by adapters-inward-lists. Fork-value correction (shared architecture.py tightening, PM work-a8's ruling, 2026-11-24): the old pattern did not see an adapter reaching the program by a name the denylist did not list. The check now names the standard rust-inward, an allowlist of what an adapter may reach: the industry port and the adapters' own modules (industry, gateway, memory), the answer types (answers, asks, plain), the core (decide), the model port (model) and lib.rs's Fut, the future every port returns. 2 to 6: gateway.rs:25 and industry/http.rs:32 (crate::Secret), memory.rs:19 (crate::related) and memory.rs:20 (crate::store), besides the two before, industry/http.rs:62 (crate::config::authority) and memory.rs:292 (crate::scrubbed). O7.2d and O7.2f take the two before; the four now seen wait for the O7 step that cuts the adapters' crates, which names what each is handed in their place, to 0. A fork-value correction, not a rise. O7.4 (branch obeya-v2-o7-4): memory.rs:20 now names `use obeya_core::related;`, a path to another crate, which rust-inward does not resolve, so 4 to 3. The edge is out of the check's sight, not removed: the adapter still depends on related. Until O7.6 and O7.7 settle memory's adapter half, the crate graph holds the direction: crate-core keeps obeya-core from naming any Obeya crate, so the edge can only point from the program into the core. Left: crate::Secret twice and crate::store. O7.6 (branch obeya-v2-o7-6): memory.rs names obeya_store, another crate, in place of crate::store, so 3 to 2. That edge, too, is out of sight, not removed, and is one the re-plan allows (obeya-adapters sits over obeya-store); crate-store keeps the store from naming an adapter. Left: crate::Secret twice, which O7.5 takes. Whichever of O7.5 and O7.6 lands second re-measures, to 0."
+max = 0
+why = "O7.2d and O7.2f (branch obeya-v2-o7-2d), merged with the tightened checks: 6 to 4. http.rs reads crate::origin::authority, and `origin` is in `only`: the O7 design puts it in the port crate (O7.5) beside `Fut`, so an adapter may reach it; VipuneMemory::new takes the scrub from main.rs, so memory.rs no longer names crate::scrubbed. The 4 left: crate::Secret (gateway.rs:25, industry/http.rs:32), which O7.5 moves into the port, and crate::related and crate::store (memory.rs:19, 20), which O7.6 and O7.7 settle. With O7.2a merged: `outcomes` (Down, Fail, Refusal, Why) is in `only`, since O7.2a moved the outcomes beside the answers as port types. Added by O7.1 (branch obeya-v2-o7-1) at today's count. The 2: industry/http.rs:62 (crate::config::authority, O7.2d moves it to origin) and memory.rs:292 (crate::scrubbed, O7.2f hands it to VipuneMemory::new), to 0. A grouped import wrapped over several lines is counted by adapters-inward-lists. Fork-value correction (shared architecture.py tightening, PM work-a8's ruling, 2026-11-24): the old pattern did not see an adapter reaching the program by a name the denylist did not list. The check now names the standard rust-inward, an allowlist of what an adapter may reach: the industry port and the adapters' own modules (industry, gateway, memory), the answer types (answers, asks, plain), the core (decide), the model port (model) and lib.rs's Fut, the future every port returns. 2 to 6: gateway.rs:25 and industry/http.rs:32 (crate::Secret), memory.rs:19 (crate::related) and memory.rs:20 (crate::store), besides the two before, industry/http.rs:62 (crate::config::authority) and memory.rs:292 (crate::scrubbed). O7.2d and O7.2f take the two before; the four now seen wait for the O7 step that cuts the adapters' crates, which names what each is handed in their place, to 0. A fork-value correction, not a rise. O7.4 (branch obeya-v2-o7-4): memory.rs:20 now names `use obeya_core::related;`, a path to another crate, which rust-inward does not resolve, so 4 to 3. The edge is out of the check's sight, not removed: the adapter still depends on related. Until O7.6 and O7.7 settle memory's adapter half, the crate graph holds the direction: crate-core keeps obeya-core from naming any Obeya crate, so the edge can only point from the program into the core. Left: crate::Secret twice and crate::store. O7.5 (branch obeya-v2-o7-5) moved Secret, Fut, origin and the model and memory ports to obeya-port, which the adapters name by the crate (obeya_port::Secret at gateway.rs and industry/http.rs), 3 to 1: crate::store (memory.rs:19) is left, for O7.6 and O7.7. Like obeya_core, obeya_port is another crate, so rust-inward does not see its paths; crate-port's cargo-deps holds the direction (the port names no adapter crate). `only` drops answers, asks, outcomes, plain, decide (obeya-core's since O7.4), origin, model and Fut (obeya-port's now): no module of those names is left in the program, so only the adapters' own modules stay allowed. O7.6 (branch obeya-v2-o7-6), merged with O7.5: memory.rs names obeya_store, another crate, in place of crate::store, so 1 to 0, as the re-plan says (O7.5 3 to 1, O7.6 1 to 0). That edge is out of sight, not removed, and is one the re-plan allows (obeya-adapters sits over obeya-store); crate-store keeps the store from naming an adapter."
 [[check]]
 id = "adapters-inward-lists"
 rule = "R8"
@@ -560,13 +560,13 @@ why = "Added by O7.1 (branch obeya-v2-o7-1) at today's count, 0: adapters-inward
 [[check]]
 id = "port-to-adapter"
 rule = "R8"
-what = "a port does not reach its adapters: adapters depend on the port, never the other way"
+what = "a port does not reach its adapters: adapters depend on the port, never the other way; obeya-port reaches only its own modules"
 standard = "rust-inward"
-only = ["industry", "answers", "asks", "outcomes", "plain", "decide", "Fut"]
+only = ["industry", "memory", "model", "origin", "Fut", "Secret"]
 never = ["industry::http", "industry::read"]
-files = ["crates/obeya/src/industry.rs"]
-max = 3
-why = "O7.3 (branch obeya-v2-o7-3), 4 to 3: industry.rs no longer re-exports read's KEY_REFUSED and NOT_READER; the two tests that named them (tests/it/ending.rs, industry_samples.rs) name industry::read:: directly. The 3 left: pub mod http; pub mod read; and pub use http::HttpIndustry (a tehas-e2e path). With O7.2a merged: `outcomes` (Down, Fail, Refusal, Why) is in `only`, since O7.2a moved the outcomes beside the answers as port types. Added by the shared architecture.py tightening (PM work-a8's ruling, 2026-11-24) at today's count, a fork-value correction: no check saw the port reach its adapters before. The 4: industry.rs:20 and 21 (pub mod http; pub mod read;) and 23 and 24 (pub use http::HttpIndustry; pub use read::{KEY_REFUSED, NOT_READER};). O7's crate cut, the port in a crate of its own and its adapters outside it, takes it to 0."
+files = ["crates/port/src/**"]
+max = 0
+why = "O7.3 (branch obeya-v2-o7-3), 4 to 3: industry.rs no longer re-exports read's KEY_REFUSED and NOT_READER; the two tests that named them (tests/it/ending.rs, industry_samples.rs) name industry::read:: directly. The 3 left: pub mod http; pub mod read; and pub use http::HttpIndustry (a tehas-e2e path). With O7.2a merged: `outcomes` (Down, Fail, Refusal, Why) is in `only`, since O7.2a moved the outcomes beside the answers as port types. Added by the shared architecture.py tightening (PM work-a8's ruling, 2026-11-24) at today's count, a fork-value correction: no check saw the port reach its adapters before. The 4: industry.rs:20 and 21 (pub mod http; pub mod read;) and 23 and 24 (pub use http::HttpIndustry; pub use read::{KEY_REFUSED, NOT_READER};). O7's crate cut, the port in a crate of its own and its adapters outside it, takes it to 0. O7.5 (branch obeya-v2-o7-5) cut the port into obeya-port (crates/port): industry.rs there holds the trait and On alone, and the program's crates/obeya/src/industry.rs is the adapters' module root and tehas-e2e's face. The check follows the port to every file of obeya-port, with its own modules as the allowlist; 3 to 0. crate-port holds that obeya-port depends on no adapter crate."
 
 [[check]]
 id = "crate-core"
@@ -589,25 +589,45 @@ max = 0
 why = "Added by O7.6 (branch obeya-v2-o7-6) at 0, as the O7 re-plan of 2026-11-24 says: the store sits over the core alone, beside the port, and the adapters and the program sit over it."
 
 [[check]]
+id = "crate-port"
+rule = "R8"
+what = "obeya-port depends on obeya-core, serde_json and tokio alone: no adapter, store or program crate, no network, no store"
+standard = "cargo-deps"
+only = ["obeya-core", "serde_json", "tokio"]
+files = ["crates/port/Cargo.toml"]
+max = 0
+why = "Added by O7.5 (branch obeya-v2-o7-5) at 0, as the O7 re-plan of 2026-11-24 says: the port sits on the core, and the adapters and the program on it. serde_json is the model port's (Args, Param's schema words); tokio is mpsc's Receiver of the industry port's hints, its sync feature alone (inner-crates-effects). The re-plan's serde is left out: nothing in the port derives or names it."
+
+[[check]]
+id = "inner-crates-effects"
+rule = "R3"
+what = "the inner crates (obeya-core, obeya-port) take no tokio feature but sync: no runtime, timer, file, network or process by their dependencies; the root's workspace tokio names no feature, so a member that inherits it does not get them all"
+pattern = '^\s*tokio\s*=.*\bfeatures\b(?!\s*=\s*\[\s*"sync"\s*\])'
+files = ["Cargo.toml", "crates/core/Cargo.toml", "crates/port/Cargo.toml"]
+comment = "#"
+max = 0
+why = "Added by O7.5 (branch obeya-v2-o7-5) at 0, as the O7 re-plan of 2026-11-24 says. The root's tokio names no feature since O7.3 (#196): crates/obeya lists today's set itself and its dev-dependencies keep test-util, and obeya-port asks for sync alone."
+
+[[check]]
 id = "facade"
 rule = "R9"
 what = "the e2e face: Obeya's crates re-export another crate of Obeya only on the face's lines, which keep tehas-e2e's paths valid while the crates split"
 pattern = '^\s*pub use obeya_'
 files = ["crates/*/src/**/*.rs"]
 comment = "//"
-max = 2
-why = "Added by O7.4 (branch obeya-v2-o7-4) at 2, as the O7 re-plan of 2026-11-24 says (R9, expand then contract): lib.rs's `pub use obeya_core::{answers, decide};` and industry.rs's `pub use obeya_core::outcomes::Fail;`, the paths tehas-e2e uses (tests/it/e2e_seam.rs holds them, unchanged). O7.5 and O7.7 raise it to 4 and 5 with a why each; one later pull request takes it to 0 once tehas-e2e names the crates."
+max = 4
+why = "Added by O7.4 (branch obeya-v2-o7-4) at 2, as the O7 re-plan of 2026-11-24 says (R9, expand then contract): lib.rs's `pub use obeya_core::{answers, decide};` and industry.rs's `pub use obeya_core::outcomes::Fail;`, the paths tehas-e2e uses (tests/it/e2e_seam.rs holds them, unchanged). O7.5 and O7.7 raise it to 4 and 5 with a why each; one later pull request takes it to 0 once tehas-e2e names the crates. O7.5 (branch obeya-v2-o7-5) raised it 2 to 4, as the re-plan says: lib.rs's `pub use obeya_port::Secret;` and industry.rs's `pub use obeya_port::industry::{Industry, On};`, tehas-e2e's paths obeya::Secret and obeya::industry::{Industry, On} (tests/it/e2e_seam.rs, unchanged). Obeya's own code and tests name obeya_port directly (face-only-e2e)."
 
 [[check]]
 id = "face-only-e2e"
 rule = "R9"
-what = "Obeya's own code and tests do not go through the e2e face: they name obeya_core's modules and outcomes::Fail by the crate, never as crate::answers, obeya::decide or industry::Fail"
-pattern = '\b(crate|obeya)::(answers|decide)\b|\b(crate|obeya)::industry::(\{[^}]*\b)?Fail\b|\bsuper::(\{[^}]*\b)?Fail\b'
+what = "Obeya's own code and tests do not go through the e2e face: they name obeya_core's modules and outcomes::Fail, and obeya_port's Secret, Industry and On, by the crate, never as crate::answers, obeya::decide, industry::Fail, obeya::Secret or industry::On"
+pattern = '\b(crate|obeya)::(answers|decide|Secret)\b|\b(crate|obeya)::industry::(\{[^}]*\b)?(Fail|Industry|On)\b|\bsuper::(\{[^}]*\b)?(Fail|Industry|On)\b'
 files = ["crates/obeya/src/**/*.rs", "crates/obeya/tests/it/**/*.rs"]
 allowed = ["crates/obeya/src/lib.rs", "crates/obeya/src/industry.rs", "crates/obeya/tests/it/e2e_seam.rs"]
 comment = "//"
 max = 0
-why = "Added by O7.4 (branch obeya-v2-o7-4) at 0, as the O7 re-plan of 2026-11-24 says: the face is tehas-e2e's alone, so taking it away later moves no line of Obeya's own. A grouped import wrapped over several lines is counted by face-only-e2e-lists."
+why = "Added by O7.4 (branch obeya-v2-o7-4) at 0, as the O7 re-plan of 2026-11-24 says: the face is tehas-e2e's alone, so taking it away later moves no line of Obeya's own. A grouped import wrapped over several lines is counted by face-only-e2e-lists. O7.5 (branch obeya-v2-o7-5) adds the face's new names, Secret, Industry and On, a new scope: still 0, as the program and its tests name obeya_port::Secret and obeya_port::industry::{Industry, On}."
 
 [[check]]
 id = "face-only-e2e-lists"
@@ -616,12 +636,12 @@ what = "Obeya's own code and tests import nothing of the e2e face in a `use crat
 mode = "spans"
 start = '\buse\s+(crate|obeya|super)::(industry::)?\{'
 end = ';'
-pattern = '\b(answers|decide|Fail)\b'
+pattern = '\b(answers|decide|Fail|Secret|Industry|On)\b'
 files = ["crates/obeya/src/**/*.rs", "crates/obeya/tests/it/**/*.rs"]
 allowed = ["crates/obeya/src/lib.rs", "crates/obeya/src/industry.rs", "crates/obeya/tests/it/e2e_seam.rs"]
 comment = "//"
 max = 0
-why = "Added by O7.4 (branch obeya-v2-o7-4) at 0, the twin of face-only-e2e: that check reads one line at a time, so a list rustfmt wraps would hide its names from it."
+why = "Added by O7.4 (branch obeya-v2-o7-4) at 0, the twin of face-only-e2e: that check reads one line at a time, so a list rustfmt wraps would hide its names from it. O7.5 (branch obeya-v2-o7-5) adds Secret, Industry and On, as face-only-e2e's; still 0."
 
 [[check]]
 id = "program-fixture"

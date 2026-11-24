@@ -7,7 +7,7 @@ use obeya_core::decide;
 use obeya_core::outcomes::{Refusal, Why};
 use serde_json::{Value, json};
 
-use obeya::model::Message;
+use obeya_port::model::Message;
 
 use crate::common::{Ask, NOW, Sent, World, calls};
 

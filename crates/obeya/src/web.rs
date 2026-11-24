@@ -23,13 +23,10 @@ use hyper::{Method, Request, Response, StatusCode};
 use serde_json::json;
 use tokio::sync::mpsc;
 
+use crate::assets;
 use crate::config::Config;
-use crate::industry::{Industry, On};
 use crate::live::{Hub, News};
-use crate::memory::{Hit, Memory};
-use crate::model::Model;
 use crate::session::{Sessions, Standing};
-use crate::{Fut, Secret, assets};
 use obeya_core::answers::{
     self, Access, Answered, Applied, Board, Changed, Closed, Comment, Console, Filed, Flow, Hint,
     Me, Placed, Planned, ReleasePressed, ReportCan, Reported, SignedOut, Skills, Taken, TextAdded,
@@ -41,6 +38,10 @@ use obeya_core::asks::{
 use obeya_core::bridge;
 use obeya_core::decide::{self, tickets::Ticket};
 use obeya_core::outcomes::{Down, Fail, Why};
+use obeya_port::industry::{Industry, On};
+use obeya_port::memory::{Hit, Memory};
+use obeya_port::model::Model;
+use obeya_port::{Fut, Secret};
 use obeya_store::{Chat, Draft, Line, LineData, Speaker, Store, Summary};
 
 pub type Out = BoxBody<Bytes, Infallible>;
@@ -1058,61 +1059,68 @@ impl App {
         }
     }
 
-    /// The page's view of one chat.
-    fn summary(&self, login: &str, c: &Chat) -> Summary {
-        let waiting = self
+    /// The page's view of one chat. None, and the server logs why, when
+    /// its lines cannot be read: never a chat with no open question.
+    fn summary(&self, login: &str, c: &Chat) -> Option<Summary> {
+        let lines = self
             .stores
             .person(login)
-            .ok()
-            .and_then(|p| p.lines(&c.cid).ok())
-            .is_some_and(|l| open_choice(&l));
-        c.summary(self.busy(login, &c.cid), waiting)
+            .and_then(|p| p.lines(&c.cid).map_err(String::from));
+        match lines {
+            Ok(l) => Some(c.summary(self.busy(login, &c.cid), open_choice(&l))),
+            Err(e) => {
+                eprintln!("tehas-obeya: chat {}: {e}", c.cid);
+                None
+            }
+        }
     }
 
-    /// Tells the person's pages that a chat changed.
+    /// Tells the person's pages that a chat changed. A chat that cannot be
+    /// read is not told; the server logs why.
     fn send_chat(&self, login: &str, factory: &str, cid: &str) {
-        let Ok(p) = self.stores.person(login) else {
-            return;
-        };
-        if let Ok(Some(c)) = p.chat(factory, cid) {
-            self.hub.to_person(
-                login,
-                factory,
-                News::ChatChanged {
-                    chat: self.summary(login, &c),
-                },
-            );
+        let chat = self
+            .stores
+            .person(login)
+            .and_then(|p| p.chat(factory, cid).map_err(String::from));
+        match chat {
+            Ok(Some(c)) => {
+                if let Some(chat) = self.summary(login, &c) {
+                    self.hub
+                        .to_person(login, factory, News::ChatChanged { chat });
+                }
+            }
+            Ok(None) => {}
+            Err(e) => eprintln!("tehas-obeya: chat {cid}: {e}"),
         }
     }
 
     /// What needs the person on `factory`, from the tickets as last read.
-    fn needs(&self, login: &str, factory: &str) -> Vec<decide::needs::Need> {
+    /// None, and the server logs why, when the person's chats or watches
+    /// cannot be read: needs are never guessed from part of them, and never
+    /// nothing.
+    fn needs(&self, login: &str, factory: &str) -> Option<Vec<decide::needs::Need>> {
         let tickets = self.tickets_of(factory);
-        // Needs that cannot be read are not guessed from part of them.
-        let watched = match self.stores.watched(login, factory) {
-            Ok(w) => w,
+        let read = || -> Result<_, String> {
+            let watched = self.stores.watched(login, factory)?;
+            let p = self.stores.person(login)?;
+            let chats = p.chats(factory)?;
+            let open = chats
+                .iter()
+                .map(|c| p.lines(&c.cid).map(|l| open_choice(&l)))
+                .collect::<Result<Vec<bool>, _>>()?;
+            Ok((watched, chats, open))
+        };
+        let (watched, chats, open) = match read() {
+            Ok(r) => r,
             Err(e) => {
                 eprintln!("tehas-obeya: needs: {e}");
-                return Vec::new();
+                return None;
             }
         };
-        let Ok(p) = self.stores.person(login) else {
-            return Vec::new();
-        };
-        let chats = p.chats(factory).unwrap_or_default();
-        let lines: Vec<(String, bool)> = chats
-            .iter()
-            .map(|c| {
-                (
-                    c.cid.clone(),
-                    p.lines(&c.cid).is_ok_and(|l| open_choice(&l)),
-                )
-            })
-            .collect();
         let facts: Vec<decide::needs::ChatFacts> = chats
             .iter()
-            .zip(&lines)
-            .map(|(c, (_, open))| decide::needs::ChatFacts {
+            .zip(&open)
+            .map(|(c, open)| decide::needs::ChatFacts {
                 cid: &c.cid,
                 title: c.title.as_deref().unwrap_or("A new chat"),
                 open_choice: *open,
@@ -1120,13 +1128,16 @@ impl App {
                 at: c.at,
             })
             .collect();
-        decide::needs::needs(login, &tickets, &watched, &facts)
+        Some(decide::needs::needs(login, &tickets, &watched, &facts))
     }
 
+    /// Tells the person's pages what needs them; needs that cannot be read
+    /// are not told, so the pages keep the last they heard.
     fn send_needs(&self, login: &str, factory: &str) {
-        let needs = self.needs(login, factory);
-        self.hub
-            .to_person(login, factory, News::NeedsChanged { needs });
+        if let Some(needs) = self.needs(login, factory) {
+            self.hub
+                .to_person(login, factory, News::NeedsChanged { needs });
+        }
     }
 
     /// A line at the end of one of `login`'s chats: kept, remembered, and
@@ -1169,7 +1180,7 @@ impl App {
     /// A kept line remembered for search and sent to the person's pages.
     fn kept(&self, login: &str, factory: &str, cid: &str, line: &Line) {
         if line.who != Speaker::Status {
-            let doc = crate::memory::Doc {
+            let doc = obeya_port::memory::Doc {
                 factory: factory.to_owned(),
                 cid: cid.to_owned(),
                 seq: line.seq,
