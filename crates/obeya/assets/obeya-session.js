@@ -1,7 +1,7 @@
 // A ticket's session: the console of what the factory's agent does, in a
-// dialog, read a piece at a time through industry. It opens on the latest piece and follows the end while the work runs, until
-// the person scrolls up. Text only: it is never read as markup. Loaded on
-// first use.
+// dialog, read a piece at a time through industry. It opens on the latest
+// piece and follows the end while the work runs, until the person scrolls
+// up. Text only: it is never read as markup. Loaded on first use.
 import { DOWN } from "./obeya-text.js";
 /** @import { Page, SessionPiece } from "./obeya-types" */
 
