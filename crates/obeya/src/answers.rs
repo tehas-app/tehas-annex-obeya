@@ -15,7 +15,7 @@ use crate::asks::Choice;
 use crate::decide::blueprint::Pressed;
 use crate::decide::frozen::Progress;
 use crate::decide::releases::Slot;
-use crate::industry::Fail;
+use crate::outcomes::Fail;
 
 /// A field that must be there, null or not: serde would read a missing
 /// `Option` as None, which would take a renamed field for an empty one.
