@@ -1,7 +1,7 @@
 // The chat's model: its header, the ticket's progress and each line as it
 // is drawn, Markdown already rendered (escaped) by the one renderer. Pure.
 import { render } from "./obeya-markdown.js";
-import { CHANGE, DOWN, aboutTicket, closeReasons, closedOf, closedStages, fileLabel, isEpic, isWizard, minor, ms, planOf, shapedWith, ticketPresses, tryIt } from "./obeya-text.js";
+import { CHANGE, DOWN, aboutTicket, closeReasons, closedOf, closedStages, closing, fileLabel, frozenAs, inReview, isCurrent, isEpic, isNext, isWizard, minor, ms, planOf, shapedWith, shipped, ticketPresses, tryIt, working } from "./obeya-text.js";
 import { refs, ticketOf } from "./obeya-store.js";
 import { stages } from "./obeya-progress.js";
 /** @import { ChatModel, LineView, Slot, TicketView } from "./obeya-types" */
@@ -35,7 +35,7 @@ export function progress(s, v) {
   const k = mine && mine.millwright && mine.millwright.ask;
   // The view's own word on frozen, read with its state, before an older row's.
   const fz = mine && "frozen" in mine ? !!mine.frozen : tk.frozen, stage = (mine && mine.stage) || tk.stage;
-  return { n: tk.n, stages: stages(mine, tk.stage), frozen: fz ? (stage === "plan" ? "planned" : stage === "build" ? "built" : "epic") : null,
+  return { n: tk.n, stages: stages(mine, tk.stage), frozen: fz ? frozenAs(stage) : null,
     stale: mine ? ticketPresses(mine, tk.n, fz, s.busy).stale : null,
     // Options only where the comment would count (B10).
     ask: k ? { question: k.question, options: (k.answers ? k.options || [] : []).map((/** @type {string} */ o) => ({ text: o, busy: !!s.busy["answer:" + tk.n], off: !s.readable })) } : null };
@@ -62,11 +62,11 @@ export function presses(s) {
   const link = ((v.progress && v.progress.detail && v.progress.detail.rows) || []).flat().find((/** @type {{ kind?: string, href?: string }} */ p) => p.kind === "link");
   const ps = ticketPresses(v, n, frozen, s.busy);
   return {
-    n, frozen: frozen ? (stage === "plan" ? "planned" : stage === "build" ? "built" : "epic") : null,
+    n, frozen: frozen ? frozenAs(stage) : null,
     actions: ps.actions, question: ps.question,
-    pr: stage === "review" && link ? link.href : null,
-    tryIt: stage !== "ship" ? tryIt(v.tryIt || (t && t.tryIt)) : null,
-    release: stage !== "ship" && t && t.release ? t.release : null,
+    pr: inReview(stage) && link ? link.href : null,
+    tryIt: !shipped(stage) ? tryIt(v.tryIt || (t && t.tryIt)) : null,
+    release: !shipped(stage) && t && t.release ? t.release : null,
     // A ticket in a release can be found on the board; one in an epic ships
     // with its epic, so it has no release of its own to choose.
     inRelease: !!(t && t.release),
@@ -95,11 +95,11 @@ function epicPresses(s, n) {
   if (!col) return null;
   const ui = col.units.findIndex((u) => u.pin && u.pin.epic === n), u = col.units[ui], t = ticketOf(s, n);
   // Close, from industry's view of the epic once it is read (D15).
-  const v = s.view && s.view.issue === n ? s.view : null, a = v && (v.actions || []).find((x) => x.kind === "close"), reasons = closeReasons(a);
+  const v = s.view && s.view.issue === n ? s.view : null, a = v && (v.actions || []).find(closing), reasons = closeReasons(a);
   return { n, epic: /** @type {const} */ (true), frozen: !!u.frozen, release: col.slot, front: ui > 0 ? 0 : null,
     close: a && reasons ? { kind: "close", label: "Close epic", enabled: a.enabled !== false, why: a.why || null, busy: !!s.busy["act:" + n + ":close"], reasons } : null,
     plan: t ? { ...planOf(t, (k) => ticketOf(s, k)), busy: !!s.busy["epicplan:" + n] } : null,
-    releases: releaseChoices(s).filter((r) => r.slot !== "current" || col.slot === "current"), moving: !!s.busy["move:" + n] };
+    releases: releaseChoices(s).filter((r) => !isCurrent(r.slot) || isCurrent(col.slot)), moving: !!s.busy["move:" + n] };
 }
 
 /** @param {import("./obeya-store.js").State} s @param {unknown} _p @param {number} now */
@@ -109,8 +109,8 @@ export function model(s, _p, now) {
   const m = { mode: cur.missing ? "missing" : cur.loading && !cur.lines.length ? "loading" : !c && !cur.lines.length ? "hello" : "chat", busy: !!(c && c.busy) || !!s.busy["say"], found: cur.found,
     cid: cur.cid || "", helper: c ? c.helper : "", progress: null, progressOf: null, lines: [] };
   if (m.mode === "hello") {
-    const h = new Date(now - s.skew).getHours(), n = s.needs.length, w = (s.tickets || []).filter((t) => t.stage === "build" || t.stage === "plan").length;
-    const next = s.releases?.slots.find((x) => x.slot === "next");
+    const h = new Date(now - s.skew).getHours(), n = s.needs.length, w = (s.tickets || []).filter((t) => working(t.stage)).length;
+    const next = s.releases?.slots.find((x) => isNext(x.slot));
     m.hello = {
       greet: h < 12 ? "Good morning" : h < 18 ? "Good afternoon" : "Good evening", login: s.login,
       says: (n ? (NUM[n] || n) + (n === 1 ? " thing needs" : " things need") : "Nothing needs") + " you, and " + (w ? (NUM[w] || w).toString().toLowerCase() + (w === 1 ? " ticket is" : " tickets are") : "no ticket is") + " being worked on.",
