@@ -590,7 +590,7 @@ fn obeyas_fragment_is_the_one_industry_takes_whole() {
         1_795_003_200_000,
         Some(&list),
     );
-    assert_eq!(got, want);
+    assert_eq!(serde_json::to_value(&got).unwrap(), want);
     // As bytes too: a `Value` compares its keys in any order, and the
     // sample is read in its own order.
     let bytes = serde_json::to_string(&want).unwrap();
