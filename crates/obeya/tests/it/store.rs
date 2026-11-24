@@ -70,6 +70,24 @@ pub(crate) fn garble_lines(stores: &dyn Store, login: &str, cid: &str) {
         .unwrap();
 }
 
+/// A failure play: one of `login`'s own commands in `factory` has a row
+/// that cannot be read.
+pub(crate) fn garble_commands(stores: &dyn Store, login: &str, factory: &str) {
+    raw(&stores.person(login).unwrap())
+        .execute(
+            "INSERT INTO commands (factory, name, text, shared, cid, at) VALUES (?1, 'weekly', 'x', 'yes', NULL, 1)",
+            [factory],
+        )
+        .unwrap();
+}
+
+/// A failure play: `login`'s file has lost its count of uses.
+pub(crate) fn lose_uses(stores: &dyn Store, login: &str) {
+    raw(&stores.person(login).unwrap())
+        .execute_batch("DROP TABLE uses")
+        .unwrap();
+}
+
 /// How many chats `login`'s file keeps, whether they read or not.
 pub(crate) fn chats_kept(stores: &dyn Store, login: &str) -> i64 {
     raw(&stores.person(login).unwrap())
@@ -813,5 +831,28 @@ fn a_busy_or_damaged_file_is_named() {
     assert_eq!(
         StoreFail::of(&rusqlite::Error::QueryReturnedNoRows),
         StoreFail::Unreadable
+    );
+}
+
+#[test]
+fn uses_that_cannot_be_counted_are_a_failure_never_none() {
+    let dir = TestDir::new();
+    let stores = SqliteStore::open(dir.path()).unwrap();
+    let p = stores.person("alice").unwrap();
+    assert_eq!(p.uses_since("tokens", 0), Ok(0));
+    lose_uses(&stores, "alice");
+    assert_eq!(p.uses_since("tokens", 0), Err(StoreFail::Unreadable));
+}
+
+#[test]
+fn own_commands_that_cannot_be_read_are_a_failure_never_none() {
+    let dir = TestDir::new();
+    let stores = SqliteStore::open(dir.path()).unwrap();
+    let p = stores.person("alice").unwrap();
+    assert_eq!(p.commands("acme").map(|c| c.len()), Ok(0));
+    garble_commands(&stores, "alice", "acme");
+    assert_eq!(
+        p.commands("acme").map(|c| c.len()),
+        Err(StoreFail::Unreadable)
     );
 }
