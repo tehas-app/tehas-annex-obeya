@@ -1,5 +1,5 @@
-// Search's model: the person's own chats, then the tickets that match; exact
-// ones first in each, the ones that mean the same "related". Pure.
+// Search's model: the person's own chats, then the tickets that match, exact
+// ones first, those meaning the same "related". Pure.
 import { chatKind, short, stageKey, words } from "./obeya-text.js";
 import { ticketOf } from "./obeya-store.js";
 /** @import { Related, State } from "./obeya-types" */
@@ -26,7 +26,7 @@ export function model(s, _p, now) {
   })) : [];
   const tickets = h ? exactFirst(h.tickets.map((t) => ({ n: t.n, cls: "obeya-s-" + stageKey(t), where: releaseTitle(s, t.release) + " · " + words(ticketOf(s, t.n) || t) + (t.pull ? " · pull request #" + t.pull : ""), snip: mark(t.title, q), related: !!t.related }))) : [];
   return {
-    q, open: !!q && !s.folded, searching: s.searching || !h, messages, tickets,
+    q, open: !!q && !s.folded, searching: s.searching || !h, down: !!h?.down, messages, tickets,
     groups: [{ title: "In your chats", kind: "chats", hits: messages }, { title: "Tickets", kind: "tickets", hits: tickets }],
   };
 }

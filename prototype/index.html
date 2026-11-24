@@ -5580,11 +5580,15 @@ function hitRow(where, whereCls, snip, go) {
   b.append(w, snip); b.addEventListener("click", go);
   return b;
 }
+// A search that cannot be read (?sample=search-unread) says so in place of
+// the hits, never that nothing was found.
+const SEARCH_UNREAD_SAMPLE = new URLSearchParams(location.search).get("sample") === "search-unread";
 function drawSearch() {
   const word = q.value.trim().toLowerCase(), res = $("obeya-results");
   res.hidden = !word;
   if (!word) return;
   res.replaceChildren();
+  if (SEARCH_UNREAD_SAMPLE) { res.append(el("p", "obeya-res-none", "Search cannot be read just now.")); return; }
   const { epics, msgs } = searchAll(word);
   if (!epics.length && !msgs.length) { res.append(el("p", "obeya-res-none", "Nothing found for \u201c" + q.value.trim() + "\u201d. Try another word.")); return; }
   if (msgs.length) {

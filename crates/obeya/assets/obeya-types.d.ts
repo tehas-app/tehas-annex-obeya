@@ -234,7 +234,8 @@ export type Upload = { key: string; name: string; size: number; id: string | nul
 export type MessageHit = { cid: string; seq: number; who: string; title: string; at: number; snippet: string; related?: boolean };
 export type TicketHit = { n: number; title: string; stage: string; release: string | null; pull?: number | null; related?: boolean };
 export type Related = { related: boolean };
-export type Hits = { tickets: TicketHit[]; messages: MessageHit[] };
+// `down`: the search could not be read, never nothing found.
+export type Hits = { tickets: TicketHit[]; messages: MessageHit[]; down?: boolean };
 
 // Industry's view of a ticket as the page reads it (src/answers.rs, `View`,
 // with the stage, frozen and the preview the server adds). Each part is
