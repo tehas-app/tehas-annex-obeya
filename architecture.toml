@@ -255,8 +255,8 @@ why = "Added by the ratchet pull request (obeya-v2-ratchet), at today's count: o
 [[check]]
 id = "core-effects"
 rule = "R3"
-what = "the core (decide, plain, bridge, related, and any module under them) uses no network, clock, randomness, file, process or environment, nor lib.rs's helpers that do (now_ms, random, random_id, group_secret, scrubbed)"
-pattern = '\b(tokio|hyper|rusqlite|ring::rand|std::fs|std::net|std::process|std::env|SystemTime|Instant::now|now_ms\(\))|\b(now_ms|random|random_id|group_secret|scrubbed)\b\s*(::\s*<[^>]*>\s*)?\(|crate::(\{[^}]*\b)?(now_ms|random|random_id|group_secret|scrubbed)\b'
+what = "the core (decide, plain, bridge, related, and any module under them) uses no network, clock, randomness, file, process or environment, nor lib.rs's helpers that do (now_ms, random, random_id) or secrets.rs's (group_secret, scrubbed, obeya_key), by any path"
+pattern = '\b(tokio|hyper|rusqlite|ring::rand|std::fs|std::net|std::process|std::env|SystemTime|Instant::now|now_ms\(\))|\b(now_ms|random|random_id|group_secret|scrubbed|obeya_key)\b\s*(::\s*<[^>]*>\s*)?\(|crate::(secrets\b|(\{[^}]*\b)?(now_ms|random|random_id|group_secret|scrubbed|obeya_key|secrets)\b)'
 files = [
   "crates/obeya/src/decide.rs", "crates/obeya/src/decide/**",
   "crates/obeya/src/plain.rs", "crates/obeya/src/plain/**",
@@ -265,7 +265,7 @@ files = [
 ]
 comment = "//"
 max = 0
-why = "The ratchet pull request (obeya-v2-ratchet) widens the check to the core's directories, so a split decide/ (O6) stays covered, and to lib.rs's helpers that reach the clock, randomness, files or the environment (now_ms, random, random_id, group_secret, scrubbed); the core uses only the pure hex and sha256. Still 0."
+why = "The ratchet pull request (obeya-v2-ratchet) widens the check to the core's directories, so a split decide/ (O6) stays covered, and to lib.rs's helpers that reach the clock, randomness, files or the environment (now_ms, random, random_id, group_secret, scrubbed); the core uses only the pure hex and sha256. Still 0. O7.2d (branch obeya-v2-o7-2d) moved group_secret and scrubbed into src/secrets.rs with the new obeya_key (O7.2f), so the pattern counts `crate::secrets` itself, a list naming it, and obeya_key, called or imported; still 0."
 
 [[check]]
 id = "core-inward"
@@ -545,11 +545,11 @@ why = "Added by O7.1 (branch obeya-v2-o7-1) at today's count, 0: store.rs names 
 id = "adapters-inward"
 rule = "R8"
 what = "the adapters (industry, gateway, memory) name no module of the program, nor lib.rs's program items (the clock, randomness, the keys, the secrets, scrubbed)"
-pattern = 'crate::(\{[^}]*\b)?(web|fixture|turn|tools|session|live|config|assets|debug|mask|now_ms|same|random|random_id|escape|group_secret|scrubbed|OBEYA_KEY|GATEWAY_KEY_FILE|KEY_MIN)\b'
+pattern = 'crate::(\{[^}]*\b)?(web|fixture|turn|tools|session|live|config|assets|debug|mask|now_ms|same|random|random_id|escape|secrets|group_secret|scrubbed|obeya_key|OBEYA_KEY|GATEWAY_KEY_FILE|KEY_MIN)\b'
 files = ["crates/obeya/src/industry.rs", "crates/obeya/src/industry/**", "crates/obeya/src/gateway.rs", "crates/obeya/src/gateway/**", "crates/obeya/src/memory.rs", "crates/obeya/src/memory/**"]
 comment = "//"
-max = 2
-why = "Added by O7.1 (branch obeya-v2-o7-1) at today's count. The 2: industry/http.rs:62 (crate::config::authority, O7.2d moves it to origin) and memory.rs:292 (crate::scrubbed, O7.2f hands it to VipuneMemory::new), to 0. A grouped import wrapped over several lines is counted by adapters-inward-lists."
+max = 0
+why = "Added by O7.1 (branch obeya-v2-o7-1) at today's count, 2: industry/http.rs:62 (crate::config::authority) and memory.rs:292 (crate::scrubbed). O7.2d (branch obeya-v2-o7-2d) took both, to 0: http.rs reads crate::origin::authority, and VipuneMemory::new takes the scrub from main.rs (O7.2f); the pattern also names the secrets module and obeya_key, which now hold the keys. A grouped import wrapped over several lines is counted by adapters-inward-lists."
 
 [[check]]
 id = "adapters-inward-lists"
@@ -558,11 +558,11 @@ what = "the adapters import no module of the program, nor lib.rs's program items
 mode = "spans"
 start = '\buse\s+crate::\{'
 end = ';'
-pattern = '\b(web|fixture|turn|tools|session|live|config|assets|debug|mask|now_ms|same|random|random_id|escape|group_secret|scrubbed|OBEYA_KEY|GATEWAY_KEY_FILE|KEY_MIN)\b'
+pattern = '\b(web|fixture|turn|tools|session|live|config|assets|debug|mask|now_ms|same|random|random_id|escape|secrets|group_secret|scrubbed|obeya_key|OBEYA_KEY|GATEWAY_KEY_FILE|KEY_MIN)\b'
 files = ["crates/obeya/src/industry.rs", "crates/obeya/src/industry/**", "crates/obeya/src/gateway.rs", "crates/obeya/src/gateway/**", "crates/obeya/src/memory.rs", "crates/obeya/src/memory/**"]
 comment = "//"
 max = 0
-why = "Added by O7.1 (branch obeya-v2-o7-1) at today's count, 0: adapters-inward reads one line at a time, so a list rustfmt wraps would hide its names from it. A one-line list is counted by both checks."
+why = "Added by O7.1 (branch obeya-v2-o7-1) at today's count, 0: adapters-inward reads one line at a time, so a list rustfmt wraps would hide its names from it. A one-line list is counted by both checks. O7.2d adds secrets and obeya_key to its names, as adapters-inward's; still 0."
 
 [[check]]
 id = "program-fixture"

@@ -9,7 +9,7 @@ pub fn authority(origin: &str) -> Option<&str> {
 }
 
 /// The host of an origin, without its scheme and port.
-pub fn host(origin: &str) -> &str {
+pub(crate) fn host(origin: &str) -> &str {
     let rest = origin.split_once("://").map_or(origin, |(_, r)| r);
     rest.split(':').next().unwrap_or(rest)
 }
