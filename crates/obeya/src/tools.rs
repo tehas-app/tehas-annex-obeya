@@ -30,7 +30,7 @@ const CHAT_LINES: usize = 24;
 pub(crate) const NOT_SHARED: &str = "Chats are one-to-one, so that chat is not shared here.";
 /// A tool's answer when the person's own store cannot be read: never an
 /// empty chat or "not here".
-pub(crate) const CHATS_UNREAD: &str = "the person's chats cannot be read just now";
+const CHATS_UNREAD: &str = "the person's chats cannot be read just now";
 
 /// What a turn is about, and who it is for.
 pub(crate) struct Ctx<'a> {

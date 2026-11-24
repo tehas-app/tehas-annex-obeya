@@ -198,19 +198,27 @@ pub(super) async fn respond(
         .filter(|n| chat.ticket != Some(*n))
         .take(2)
         .collect();
-    if !refs.is_empty() {
-        let mut items: Vec<(String, Action)> = Vec::new();
-        for n in &refs {
-            match p.chat_about(&factory, *n) {
-                Ok(Some(have)) if have.cid != cid => items.push((
-                    format!("Send this to the #{n} chat"),
-                    Action::Sendto { cid: have.cid, seq },
-                )),
-                _ => items.push((format!("Start a chat about #{n}"), Action::Open { n: *n })),
+    // A ticket whose chat cannot be read gets no offer: "Start a chat" would
+    // be wrong if the person has one.
+    let mut offered: Vec<u64> = Vec::new();
+    let mut items: Vec<(String, Action)> = Vec::new();
+    for n in &refs {
+        match p.chat_about(&factory, *n) {
+            Ok(Some(have)) if have.cid != cid => items.push((
+                format!("Send this to the #{n} chat"),
+                Action::Sendto { cid: have.cid, seq },
+            )),
+            Ok(_) => items.push((format!("Start a chat about #{n}"), Action::Open { n: *n })),
+            Err(e) => {
+                eprintln!("tehas-obeya: a chat about #{n}: {e}");
+                continue;
             }
         }
-        let named: Vec<String> = refs.iter().map(|n| format!("#{n}")).collect();
-        let whose = if refs.len() == 1 {
+        offered.push(*n);
+    }
+    if !offered.is_empty() {
+        let named: Vec<String> = offered.iter().map(|n| format!("#{n}")).collect();
+        let whose = if offered.len() == 1 {
             "its own chat"
         } else {
             "their own chats"
@@ -469,8 +477,13 @@ pub(super) fn tell_millwright(
     let Ok(p) = app.stores.person(login) else {
         return;
     };
-    let Ok(Some(c)) = p.chat_about(factory, n) else {
-        return;
+    let c = match p.chat_about(factory, n) {
+        Ok(Some(c)) => c,
+        Ok(None) => return,
+        Err(e) => {
+            eprintln!("tehas-obeya: the millwright's notes: {e}");
+            return;
+        }
     };
     tell_millwright_in(app, login, factory, &c.cid, None, acts);
 }
@@ -629,7 +642,7 @@ pub(super) async fn press(
         }
     };
     if let Ok(p) = app.stores.person(&who.login) {
-        let about = p.chat_about(factory, n).ok().flatten().map(|c| c.cid);
+        let about = ticket_chat(&p, factory, n);
         if let Some(cid) = here.map(str::to_owned).or(about) {
             let mut data = json!({"n": n, "press": act});
             if let (Some(d), Value::Object(a)) = (data.as_object_mut(), answer) {
@@ -899,7 +912,7 @@ fn pressed(
 ) {
     app.note_press(factory, n);
     if let Ok(p) = app.stores.person(&who.login) {
-        let about = p.chat_about(factory, n).ok().flatten().map(|c| c.cid);
+        let about = ticket_chat(&p, factory, n);
         let mut chats: Vec<String> = about.into_iter().collect();
         if let Some(h) = here
             && !chats.iter().any(|c| c == h)
@@ -995,10 +1008,10 @@ async fn add_text(
     let said = format!("@{} added a point to #{n}'s text", who.login);
     let mut chats = vec![cid.to_owned()];
     if let Ok(p) = app.stores.person(&who.login)
-        && let Ok(Some(c)) = p.chat_about(factory, n)
-        && c.cid != cid
+        && let Some(c) = ticket_chat(&p, factory, n)
+        && c != cid
     {
-        chats.push(c.cid);
+        chats.push(c);
     }
     for c in chats {
         note(app, &who.login, factory, &c, &said);
@@ -1117,16 +1130,28 @@ async fn change_text(
     let said = format!("@{} changed #{n}'s text", who.login);
     let mut chats = vec![cid.to_owned()];
     if let Ok(p) = app.stores.person(&who.login)
-        && let Ok(Some(c)) = p.chat_about(factory, n)
-        && c.cid != cid
+        && let Some(c) = ticket_chat(&p, factory, n)
+        && c != cid
     {
-        chats.push(c.cid);
+        chats.push(c);
     }
     for c in chats {
         note(app, &who.login, factory, &c, &said);
     }
     app.hub.to_factory(factory, News::TicketChanged { n });
     Ok(())
+}
+
+/// The chat about ticket `n`, if the person has one. One that cannot be read
+/// is logged and read as none: the note it would get is not the answer.
+fn ticket_chat(p: &Person, factory: &str, n: u64) -> Option<String> {
+    match p.chat_about(factory, n) {
+        Ok(c) => c.map(|c| c.cid),
+        Err(e) => {
+            eprintln!("tehas-obeya: a chat about #{n}: {e}");
+            None
+        }
+    }
 }
 
 /// What a press on a choice says when the choice is not open.
