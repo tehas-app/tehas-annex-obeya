@@ -351,7 +351,8 @@ check names the check in `architecture.toml`. "Step" is the plan step
 that moves the break. Paths are under `crates/obeya/` unless they say
 otherwise. A source line given for where something is now was checked
 against the code at 532f53f1; a line marked "at the fork" is at
-a38547a3, and the code there has since moved or gone.
+a38547a3, and the code there has since moved or gone. What does not
+move, the frozen list, is written out under "Contract" below.
 
 ### Outside names
 
@@ -592,10 +593,36 @@ a time helper, not the bridge.
 
 ## Contract
 
-What v1.0.0 freezes: the list under "Contracts that do not move" in the
-plan. Each is frozen in the form it has at v0.6.3, the fork. "First in"
-is the first release that had it, from the tags. A change to any of
-these is the owner's, and goes in parallel steps (R9).
+What v1.0.0 freezes. The plan states it under "Contracts that do not
+move", in its section "What must keep passing", and this is that list
+as it stands there:
+
+> The `/obeya/*` routes Obeya calls are industry's; this work changes
+> how Obeya calls them inside, never what it sends or expects. The same
+> for the gateway's wire, `config.json`, the `tehas-obeya serve` command
+> line and exit codes, the bridge fragment and the stores' schema. If a
+> step seems to need one of these to change, stop and ask the owner.
+
+So six things are frozen, each written out in its section below, with
+where the code and the tests hold it:
+
+| Frozen | Section below | Held by |
+| --- | --- | --- |
+| Industry's `/obeya/*` routes: what Obeya sends and what it expects | Industry's `/obeya/*` routes, as Obeya calls them | `src/industry/http.rs`, `src/asks.rs`, `src/answers.rs`; the samples in `tests/industry-samples/`, read by `tests/it/industry_samples.rs` |
+| The gateway's wire | The gateway's wire | `src/gateway.rs`, the tools in `src/tools.rs`; the samples in `tests/gateway-samples/`, read by `tests/it/gateway_samples.rs` and `tests/it/gateway_port.rs` |
+| `config.json` | `config.json` | `src/config.rs`; `tests/it/config.rs` on industry's sample |
+| The `tehas-obeya serve` command line and exit codes | The `tehas-obeya serve` command line and exit codes | `src/main.rs`; `tests/it/serve.rs` |
+| The bridge fragment | The bridge fragment | `src/bridge.rs`, the route in `src/web.rs`; `tests/industry-samples/fragment.json`, read by `tests/it/industry_samples.rs` |
+| The stores' schema | The stores' schema | `src/store.rs`; `tests/it/store.rs` |
+
+A chat line (D31) and an answer by a plugin (D34) are written below too:
+rules for what a later Obeya or a plugin may add, decided since the
+plan. Each frozen term is frozen in the form it has at v0.6.3, the
+fork. "First in" is the first release that had it, from the tags. A
+change to any of these is the owner's, and goes in parallel steps (R9).
+The plan, `docs/plans/2026-11-21-coding-standard-v2.md`, says more
+about how the work keeps them, under "What must keep passing" and step
+O1.
 
 ### Industry's `/obeya/*` routes, as Obeya calls them
 
