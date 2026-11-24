@@ -238,8 +238,11 @@ async fn busy_is_429_and_503_and_any_other_failure_is_other() {
     ] {
         // The server's words, the key among them, go nowhere.
         ear.answer((status, json!({"error": GATEWAY_KEY}).to_string()));
+        let before = ear.heard().len();
         let got = g.ask(&messages, &[]).await;
         assert_eq!(got, Err(want), "{status}");
+        // Asked once: the adapter does not retry (R6).
+        assert_eq!(ear.heard().len(), before + 1, "{status}");
         assert!(!format!("{got:?}").contains(GATEWAY_KEY));
     }
     // A gateway that cannot be reached.

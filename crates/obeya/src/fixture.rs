@@ -1406,7 +1406,7 @@ impl State {
         let mut v = json!({
             "factory": FACTORY, "issue": n, "title": i.title,
             "url": format!("https://example.com/acme/acme-web/issues/{n}"), "you": LOGIN, "managed": !self.labels_only,
-            "state": if closed.is_some() { json!({"kind": "done", "says": says("done"), "tone": tone("done")}) } else { json!(state_of(kind)) },
+            "state": state_of(if closed.is_some() { "done" } else { kind }),
             "lock": if frozen && closed.is_none() { json!("The factory is working on it. Comments wait until it stops.") } else { Value::Null },
             "waits": null, "question": question, "stop": null, "actions": actions, "chat": [], "logbook": logbook,
             "assistant": {"on": false, "thinking": false},
