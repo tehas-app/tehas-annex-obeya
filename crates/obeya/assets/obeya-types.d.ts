@@ -92,7 +92,7 @@ export type Draft = {
   kind: string; title: string; body: string; epic: number | null; split: boolean; filed: unknown;
   subs: { title: string; on: boolean; body: string }[]; shaped?: { labels?: unknown } | null;
 };
-export type Status = { from: string | null; to: string | null; fromName?: string; toName?: string; says?: string | null; try?: unknown };
+export type Status = { from: string | null; to: string | null; fromName?: string; toName?: string; says?: string | null; try?: Tried };
 export type Line = {
   seq: number; at: number; who: string; text: string; files?: { name: string; size: number; kind: string }[];
   choices?: Choices | null; press?: { label: string; n: number } | null; adds?: { n: number; point: string };
@@ -257,7 +257,7 @@ export type TicketView = {
   state?: { kind: string; says: string } | null; actions?: ViewAction[]; logbook?: Entry[];
   question?: { answers?: unknown[]; why?: string | null } | null;
   pending?: { kind: string; stale?: boolean; choice?: unknown } | null;
-  progress?: ViewProgress | null; tryIt?: unknown;
+  progress?: ViewProgress | null; tryIt?: Tried;
   millwright?: { ask?: { question: string; options?: string[]; answers?: boolean } | null; acts?: { what: string }[] } | null;
 };
 
@@ -387,3 +387,12 @@ export type StateBody = Partial<Pick<Person, "login" | "canFile" | "attachments"
 export type Opened = { chat: Chat; lines?: Line[] };
 // A ticket's view as its feed holds it (obeya-answers.js, viewOf).
 export type ViewFed = (Omit<TicketView, "issue"> & { issue?: number; down?: undefined }) | Unreadable;
+// Where to try a change, as the server gives it, each part checked by
+// obeya-text.js's tryIt before it is a link.
+export type Tried = { url?: unknown; host?: unknown } | null | undefined;
+export type TryAt = { url: string; host: string };
+// The node that had focus as an island mounts (obeya-kit.js, keepFocus): a
+// field keeps its caret.
+export type Focused = (HTMLElement & Partial<Pick<HTMLInputElement, "selectionStart" | "selectionEnd" | "setSelectionRange">>) | null;
+export type KeptCtx = import("./kit/island.js").Ctx & { had?: Focused };
+export type Kept = { mount: (host: HTMLElement, ctx: KeptCtx) => import("./kit/island.js").Handle };
