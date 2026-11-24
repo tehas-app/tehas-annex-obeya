@@ -20,6 +20,8 @@ use rusqlite::{Connection, OptionalExtension as _, params};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
+use crate::memory::Doc;
+
 const SHARED_SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS people (key TEXT PRIMARY KEY, login TEXT NOT NULL, seen INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS watch (key TEXT NOT NULL, factory TEXT NOT NULL, issue INTEGER NOT NULL,
@@ -1086,6 +1088,17 @@ fn line_of(r: &rusqlite::Row) -> rusqlite::Result<Line> {
     })
 }
 
+fn doc_of(r: &rusqlite::Row) -> rusqlite::Result<Doc> {
+    Ok(Doc {
+        factory: r.get(0)?,
+        cid: r.get(1)?,
+        seq: u64::try_from(r.get::<_, i64>(2)?).unwrap_or(0),
+        at: r.get(3)?,
+        who: r.get(4)?,
+        text: r.get(5)?,
+    })
+}
+
 fn i(n: u64) -> i64 {
     i64::try_from(n).unwrap_or(i64::MAX)
 }
@@ -1104,6 +1117,67 @@ impl Person {
     /// Where the person's other files live (attachments, a vipune store).
     pub fn root(&self) -> &Path {
         &self.root
+    }
+
+    /// Keeps `doc` in the memory index, only while its chat is there: a
+    /// line kept just before its chat was removed is not remembered after
+    /// the removal (AGENTS rule 3).
+    pub fn remember(&self, doc: &Doc) -> Result<(), String> {
+        self.with(|db| {
+            db.execute(
+                "INSERT INTO memory (text, factory, cid, seq, at, who)
+                 SELECT ?1, ?2, ?3, ?4, ?5, ?6
+                 WHERE EXISTS (SELECT 1 FROM chats WHERE factory = ?2 AND cid = ?3)",
+                params![
+                    doc.text,
+                    doc.factory,
+                    doc.cid,
+                    i64::try_from(doc.seq).unwrap_or(0),
+                    doc.at,
+                    doc.who
+                ],
+            )
+            .map(drop)
+        })
+    }
+
+    /// The lines of the memory index that FTS5's `expr` matches, best
+    /// first, at most `limit`.
+    pub fn recall(&self, expr: &str, limit: usize) -> Result<Vec<Doc>, String> {
+        let limit = i64::try_from(limit).unwrap_or(50);
+        self.with(|db| {
+            let mut s = db.prepare(
+                "SELECT factory, cid, seq, at, who, text FROM memory WHERE memory MATCH ?1
+                 ORDER BY rank LIMIT ?2",
+            )?;
+            let rows = s.query_map(params![expr, limit], doc_of)?;
+            rows.collect()
+        })
+    }
+
+    /// Every line of the memory index.
+    pub fn remembered(&self) -> Result<Vec<Doc>, String> {
+        self.with(|db| {
+            let mut s = db.prepare("SELECT factory, cid, seq, at, who, text FROM memory")?;
+            let rows = s.query_map([], doc_of)?;
+            rows.collect()
+        })
+    }
+
+    /// The memory index without chat `cid` of `factory`.
+    pub fn forget(&self, factory: &str, cid: &str) -> Result<(), String> {
+        self.with(|db| {
+            db.execute(
+                "DELETE FROM memory WHERE factory = ?1 AND cid = ?2",
+                params![factory, cid],
+            )
+            .map(drop)
+        })
+    }
+
+    /// The memory index emptied.
+    pub fn forget_all(&self) -> Result<(), String> {
+        self.with(|db| db.execute("DELETE FROM memory", []).map(drop))
     }
 
     pub fn chats(&self, factory: &str) -> Result<Vec<Chat>, String> {
