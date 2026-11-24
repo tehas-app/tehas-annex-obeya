@@ -10,6 +10,8 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
+use crate::origin::{authority, host};
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Config {
@@ -163,19 +165,6 @@ fn has_default_port(s: &str) -> bool {
         (scheme, rest.rsplit_once(':').map(|(_, p)| p)),
         ("http", Some("80")) | ("https", Some("443"))
     )
-}
-
-/// The host and port of an origin, as a `Host` header names it.
-pub fn authority(origin: &str) -> Option<&str> {
-    let (scheme, rest) = origin.split_once("://")?;
-    (matches!(scheme, "http" | "https") && !rest.is_empty() && !rest.contains(['/', '?', '#', '@']))
-        .then_some(rest)
-}
-
-/// The host of an origin, without its scheme and port.
-fn host(origin: &str) -> &str {
-    let rest = origin.split_once("://").map_or(origin, |(_, r)| r);
-    rest.split(':').next().unwrap_or(rest)
 }
 
 /// `X.Y.Z`, numbers only, or a pre-release of it: `X.Y.Z-beta.N` or
