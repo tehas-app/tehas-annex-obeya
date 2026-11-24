@@ -7,6 +7,8 @@ pub(crate) const PINS_MAX: usize = 5;
 pub(crate) const FILE_BYTES: usize = 10 << 20;
 const FILES_PER_MESSAGE: usize = 5;
 pub(crate) const CHATS_LISTED: usize = 200;
+/// A hold's reason, posted on the ticket: one line, 1 to this many characters.
+pub(crate) const HOLD_REASON_CHARS: usize = 300;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Refusal {

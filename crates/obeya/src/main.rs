@@ -264,14 +264,17 @@ async fn serve_real(config: PathBuf, state: PathBuf, secrets: PathBuf) -> ExitCo
         )),
     };
     let listen = o.listen;
-    let app = Arc::new(App::new(
-        r.config,
-        Arc::new(industry),
-        Arc::new(model),
-        memory,
-        stores,
-        Some(Secret::new(r.obeya_key)),
-    ));
+    let app = Arc::new(
+        App::new(
+            r.config,
+            Arc::new(industry),
+            Arc::new(model),
+            memory,
+            stores,
+            Some(Secret::new(r.obeya_key)),
+        )
+        .with_bridge_header(obeya::industry::http::KEY_HEADER),
+    );
     let listener = match bind(&listen.to_string()).await {
         Ok(l) => l,
         Err(code) => return code,
