@@ -196,24 +196,19 @@ why = "Added by O5.3 (tools as ToolSpec, and the Tool enum), at 20: FixtureModel
 id = "untyped-signatures"
 rule = "R4"
 what = "no serde_json Value in a function's signature"
-mode = "spans"
-start = '\bfn\s+\w+'
-end = '[{;]'
-pattern = '\bValue\b'
+standard = "rust-untyped-signature"
 files = ["crates/*/src/**/*.rs"]
-comment = "//"
-max = 84
-why = "The baseline at f9df0c64, 106. #38 (v0.6.2) added 17: debug.rs 8, tools.rs 3, web/chat.rs 2, one each in decide, mask, store and web/api. The ratchet pull request (obeya-v2-ratchet) counts the fixture, 28: FixtureIndustry builds industry's answers and reads its bodies as Value, and FixtureModel reads the messages; step O2 makes both answer the typed ports. O3 typed the chat line, 151 to 137; store.rs keeps 4, two of them its own JSON column (Line::page, LineData::value) and the debug records. O5.2 (the model port's types beside the old) raised it 137 to 139: the temporary converters gateway::v1::messages and gateway::v1::tools hand the old Model::ask its Vec<Value> while the turn moves to the port's types; O5.9 (the model port's contract) removes gateway::v1 and lowers it by both. O5.3 made the tools the port's ToolSpec, 139 to 132: tools.rs's function, object, schemas, draft_schema, choices_schema, schemas_for and last_schemas. O4.1 adds 3, 132 to 135, the industry port's written floor (docs/plans/2026-11-21-o4-o5-ports.md): answers.rs Verbatim::as_json, for the readers that still read industry's document by key, which O6 and O8 type; asks.rs AsCame::of and AsCame::as_json, the requests passed on as they came (the owner's calls 2 to 5). The pull requests after it in O4 lower the count: O4.4 by 2, O4.5 by 4, O4.6 by 2, O4.8 by 1, O4.9 by 6. O5.4 gave the helper tools the port's Args, 135 to 134: tools.rs's number; run and the tool functions still return Value, a later port's. O5.5 made the turn's messages the port's Message, 134 to 133: turn.rs's message_of. O4.4 (branch obeya-v2-o4-4) typed decide's Places::from_releases (ReleasesAnswer) and tickets_from (Tickets), 133 to 131. O5.6 gave the trait the port's types, 131 to 127: gateway.rs's Model::ask, Gateway's ask and post, and FixtureModel's ask; gateway.rs keeps call, the adapter's lenient reading of an answer, the written floor. O5.7 made FixtureModel read the port's Message, 127 to 125: fixture.rs's content and FixtureModel::answer. O4.5 (branch obeya-v2-o4-5) merged answers::release_presses and web/api.rs presses_plain into Verbatim::plain_presses, 125 to 123, and asked the five release writes by name (plan, apply, move_unit, prepare, release), so pass and readable went, 123 to 121. O4.6 (branch obeya-v2-o4-6) asked the presses and the close by name, 121 to 119: web/chat.rs act_on went, and answers::closed went into Verbatim::closed, read by industry::read::close; decide::close_request returns asks::Close and keeps the page's act as Value until O8. O5.9 (the model port's contract) removed gateway::v1, 119 to 117: v1::messages and v1::tools; the contract tests compare the bytes Gateway::request writes. O4.8 (branch obeya-v2-o4-8) typed industry's stream, 117 to 115: web/chat.rs refill takes the RefillHint, and the fixture's World::tell the HintKind, beyond the plan's 1. O2.1 (branch obeya-v2-o2-1) made FixtureIndustry answer the port's methods, 115 to 114: its answer(method, path, body) went; the World methods take the port's asks and answer a private Said. O8.7 (branch obeya-v2-o8-7) typed a chat as the pages list it, store::Summary, 114 to 113: web.rs App::summary. O8.7 then gave the live hub the event type, live::News, 113 to 109: live.rs Hub::to_person, to_factory, listen_factory and factory. O8.7 had the releases answer written by Serialize, so json_reply and ok take what serialises, 109 to 107: web.rs json_reply and ok; releases_reply no longer reads Verbatim::as_json. O4.9 (branch obeya-v2-o4-9) made the industry port's contract, 107 to 100: industry.rs's trait call, not_reader, HttpIndustry's request (its body now the text written) and call, and the helper post; web.rs Ending's call; and fixture.rs FixtureIndustry's call, which the plan's 6 did not count (it came with O2.1). O6.5 (branch obeya-v2-o6-5) gave decide::news::millwright_news the millwright's actions as news::Acted, 100 to 97: millwright_news, and web/chat.rs tell_millwright and tell_millwright_in, which take industry's acts from the strict view. O6.8 (branch obeya-v2-o6-8) gave decide::closing::close_request the page's close as closing::Asked, read at the edge in web/chat.rs close, 97 to 96. O6.9 (branch obeya-v2-o6-9) gave decide::console::session_piece the page's piece as console::Shown, 96 to 95; took, progress_facts and Progress::json moved to decide/frozen.rs as they are, until O6.10. O6.10 (branch obeya-v2-o6-10) read the ticket view at the edge, 95 to 89: decide::frozen's took, small, progress_facts and Progress::json, decide::blueprint::others_pressed (now &[Pressed]) and tools::own_turn (now &[Pressed]) went; answers.rs's small takes Option<u64>, so it is not counted; turn::system takes Option<&Verbatim> but still returns Value, counted as before. O6.13b (branch obeya-v2-o6-13b): chat_json answers the response, not a Value, 89 to 88. O6.11 (branch obeya-v2-o6-11) typed plain and bridge, 88 to 84: plain.rs's at, view and answer went into Verbatim::plain_view and plain_answer (a local closure, no new signature), and bridge::fragment returns Fragment; web/chat.rs with_stage takes the Verbatim by value, so the view is copied once, but still returns Value, counted as before. O7.1 (branch obeya-v2-o7-1) widened files from crates/obeya/src/**/*.rs to crates/*/src/**/*.rs, so code that O7 moves into its own crates stays counted; one crate today, so the count does not move."
+max = 87
+why = "The baseline at f9df0c64, 106. #38 (v0.6.2) added 17: debug.rs 8, tools.rs 3, web/chat.rs 2, one each in decide, mask, store and web/api. The ratchet pull request (obeya-v2-ratchet) counts the fixture, 28: FixtureIndustry builds industry's answers and reads its bodies as Value, and FixtureModel reads the messages; step O2 makes both answer the typed ports. O3 typed the chat line, 151 to 137; store.rs keeps 4, two of them its own JSON column (Line::page, LineData::value) and the debug records. O5.2 (the model port's types beside the old) raised it 137 to 139: the temporary converters gateway::v1::messages and gateway::v1::tools hand the old Model::ask its Vec<Value> while the turn moves to the port's types; O5.9 (the model port's contract) removes gateway::v1 and lowers it by both. O5.3 made the tools the port's ToolSpec, 139 to 132: tools.rs's function, object, schemas, draft_schema, choices_schema, schemas_for and last_schemas. O4.1 adds 3, 132 to 135, the industry port's written floor (docs/plans/2026-11-21-o4-o5-ports.md): answers.rs Verbatim::as_json, for the readers that still read industry's document by key, which O6 and O8 type; asks.rs AsCame::of and AsCame::as_json, the requests passed on as they came (the owner's calls 2 to 5). The pull requests after it in O4 lower the count: O4.4 by 2, O4.5 by 4, O4.6 by 2, O4.8 by 1, O4.9 by 6. O5.4 gave the helper tools the port's Args, 135 to 134: tools.rs's number; run and the tool functions still return Value, a later port's. O5.5 made the turn's messages the port's Message, 134 to 133: turn.rs's message_of. O4.4 (branch obeya-v2-o4-4) typed decide's Places::from_releases (ReleasesAnswer) and tickets_from (Tickets), 133 to 131. O5.6 gave the trait the port's types, 131 to 127: gateway.rs's Model::ask, Gateway's ask and post, and FixtureModel's ask; gateway.rs keeps call, the adapter's lenient reading of an answer, the written floor. O5.7 made FixtureModel read the port's Message, 127 to 125: fixture.rs's content and FixtureModel::answer. O4.5 (branch obeya-v2-o4-5) merged answers::release_presses and web/api.rs presses_plain into Verbatim::plain_presses, 125 to 123, and asked the five release writes by name (plan, apply, move_unit, prepare, release), so pass and readable went, 123 to 121. O4.6 (branch obeya-v2-o4-6) asked the presses and the close by name, 121 to 119: web/chat.rs act_on went, and answers::closed went into Verbatim::closed, read by industry::read::close; decide::close_request returns asks::Close and keeps the page's act as Value until O8. O5.9 (the model port's contract) removed gateway::v1, 119 to 117: v1::messages and v1::tools; the contract tests compare the bytes Gateway::request writes. O4.8 (branch obeya-v2-o4-8) typed industry's stream, 117 to 115: web/chat.rs refill takes the RefillHint, and the fixture's World::tell the HintKind, beyond the plan's 1. O2.1 (branch obeya-v2-o2-1) made FixtureIndustry answer the port's methods, 115 to 114: its answer(method, path, body) went; the World methods take the port's asks and answer a private Said. O8.7 (branch obeya-v2-o8-7) typed a chat as the pages list it, store::Summary, 114 to 113: web.rs App::summary. O8.7 then gave the live hub the event type, live::News, 113 to 109: live.rs Hub::to_person, to_factory, listen_factory and factory. O8.7 had the releases answer written by Serialize, so json_reply and ok take what serialises, 109 to 107: web.rs json_reply and ok; releases_reply no longer reads Verbatim::as_json. O4.9 (branch obeya-v2-o4-9) made the industry port's contract, 107 to 100: industry.rs's trait call, not_reader, HttpIndustry's request (its body now the text written) and call, and the helper post; web.rs Ending's call; and fixture.rs FixtureIndustry's call, which the plan's 6 did not count (it came with O2.1). O6.5 (branch obeya-v2-o6-5) gave decide::news::millwright_news the millwright's actions as news::Acted, 100 to 97: millwright_news, and web/chat.rs tell_millwright and tell_millwright_in, which take industry's acts from the strict view. O6.8 (branch obeya-v2-o6-8) gave decide::closing::close_request the page's close as closing::Asked, read at the edge in web/chat.rs close, 97 to 96. O6.9 (branch obeya-v2-o6-9) gave decide::console::session_piece the page's piece as console::Shown, 96 to 95; took, progress_facts and Progress::json moved to decide/frozen.rs as they are, until O6.10. O6.10 (branch obeya-v2-o6-10) read the ticket view at the edge, 95 to 89: decide::frozen's took, small, progress_facts and Progress::json, decide::blueprint::others_pressed (now &[Pressed]) and tools::own_turn (now &[Pressed]) went; answers.rs's small takes Option<u64>, so it is not counted; turn::system takes Option<&Verbatim> but still returns Value, counted as before. O6.13b (branch obeya-v2-o6-13b): chat_json answers the response, not a Value, 89 to 88. O6.11 (branch obeya-v2-o6-11) typed plain and bridge, 88 to 84: plain.rs's at, view and answer went into Verbatim::plain_view and plain_answer (a local closure, no new signature), and bridge::fragment returns Fragment; web/chat.rs with_stage takes the Verbatim by value, so the view is copied once, but still returns Value, counted as before. O7.1 (branch obeya-v2-o7-1) widened files from crates/obeya/src/**/*.rs to crates/*/src/**/*.rs, so code that O7 moves into its own crates stays counted; one crate today, so the count does not move. Fork-value correction (shared architecture.py tightening, PM work-a8's ruling, 2026-11-24): the old pattern did not see a signature past the ; in an array type, as its end stopped at [Vec<u64>; 3]. The check now names the standard rust-untyped-signature in place of its pattern, mode, start, end and comment, 84 to 87: fixture.rs:945 (plan_units), 965 (units) and 1243. A fork-value correction, not a rise; the plan lowers it with the rest."
 
 [[check]]
 id = "untyped-fields"
 rule = "R4"
 what = "no serde_json Value in a public field of a type"
-pattern = '^\s*pub\s+\w+\s*:.*\bValue\b'
+standard = "rust-untyped-field"
 files = ["crates/*/src/**/*.rs"]
-comment = "//"
-max = 2
-why = "The baseline at f9df0c64: the industry and gateway answers and the live hints carry Value. #38 (v0.6.2) added two: debug.rs events and answers.rs rest. The ratchet pull request (obeya-v2-ratchet) counts the fixture too; it has no public Value field today, and step O2 keeps it so. O3 typed the chat line, its draft and a tool's offer, 12 to 6: industry.rs 2, answers.rs, debug.rs, gateway.rs and live.rs 1 each. O5.6 took the old Call and its args from gateway.rs, 6 to 5. O4.8 (branch obeya-v2-o4-8) gave industry::Hint its data as the text it came as, which read::hint_of reads, 5 to 4. O8.7 (branch obeya-v2-o8-7) gave the live hub's Event its News, 4 to 3: live.rs Event.value. Step O4 types the rest. O4.9 (branch obeya-v2-o4-9) removed industry::Answer, 3 to 2: Answer.body. O7.1 (branch obeya-v2-o7-1) widened files from crates/obeya/src/**/*.rs to crates/*/src/**/*.rs, so code that O7 moves into its own crates stays counted; one crate today, so the count does not move."
+max = 8
+why = "The baseline at f9df0c64: the industry and gateway answers and the live hints carry Value. #38 (v0.6.2) added two: debug.rs events and answers.rs rest. The ratchet pull request (obeya-v2-ratchet) counts the fixture too; it has no public Value field today, and step O2 keeps it so. O3 typed the chat line, its draft and a tool's offer, 12 to 6: industry.rs 2, answers.rs, debug.rs, gateway.rs and live.rs 1 each. O5.6 took the old Call and its args from gateway.rs, 6 to 5. O4.8 (branch obeya-v2-o4-8) gave industry::Hint its data as the text it came as, which read::hint_of reads, 5 to 4. O8.7 (branch obeya-v2-o8-7) gave the live hub's Event its News, 4 to 3: live.rs Event.value. Step O4 types the rest. O4.9 (branch obeya-v2-o4-9) removed industry::Answer, 3 to 2: Answer.body. O7.1 (branch obeya-v2-o7-1) widened files from crates/obeya/src/**/*.rs to crates/*/src/**/*.rs, so code that O7 moves into its own crates stays counted; one crate today, so the count does not move. Fork-value correction (shared architecture.py tightening, PM work-a8's ruling, 2026-11-24): the old pattern did not see a newtype, a tuple struct, a private tuple field or a type alias over Value, nor pub(crate). The check now names the standard rust-untyped-field, 2 to 8: answers.rs:818 (Verbatim), asks.rs:14 (AsCame), fixture.rs:1901 (Said), model.rs:77 (Args), store.rs:54 (Record, pub(crate) type) and store.rs:524 (Rest). The two before stay: answers.rs:789 rest and debug.rs:33 events. A fork-value correction, not a rise; step O4 and the fixture's typing lower it."
 
 [[check]]
 id = "industry-port-untyped"
@@ -271,16 +266,16 @@ why = "The ratchet pull request (obeya-v2-ratchet) widens the check to the core'
 id = "core-inward"
 rule = "R8"
 what = "the core (decide, plain, bridge, related, and any module under them) uses no module of the shell or the adapters, industry's answer types (answers) among them"
-pattern = 'crate::(\{[^}]*\b)?(web|industry|gateway|answers|store|fixture|turn|tools|session|live|memory|config|assets|debug|mask)\b'
+standard = "rust-inward"
+only = ["decide", "plain", "bridge", "related"]
 files = [
   "crates/obeya/src/decide.rs", "crates/obeya/src/decide/**",
   "crates/obeya/src/plain.rs", "crates/obeya/src/plain/**",
   "crates/obeya/src/bridge.rs", "crates/obeya/src/bridge/**",
   "crates/obeya/src/related.rs", "crates/obeya/src/related/**",
 ]
-comment = "//"
-max = 4
-why = "The ratchet pull request (obeya-v2-ratchet) widens the check to crate::answers, debug and mask, and to the core's directories, so a split decide/ (O6) stays covered. The 9 are decide.rs's uses of industry's answer types (read, ReleasesAnswer, Pin, Tickets, Preview, Pending, Skills, Skill) at 225, 237, 269, 270, 361, 1194, 1201, 2008 and 2025, the R8 break found by the O1 grade. Step O4 makes them the port's own types in Obeya's terms, O6 moves the core off read and Value, and O7 puts the types in a crate the core may depend on. O4.4 (branch obeya-v2-o4-4) raised it 9 to 10: decide::session_piece takes the port's Console, as the O4 design has it (docs/plans/2026-11-21-o4-o5-ports.md), named once, in decide.rs's use of crate::answers::Console; Places::from_releases and tickets_from take ReleasesAnswer and Tickets on the lines that read them before, so they add none. Step O7 lowers it, with the answer types in a crate the core may depend on. AP (the answer press on industry 2.0, D26) lowered it 10 to 8: decide::same_press and waits_already take decide::Waiting, the press that waits in a person's words, in place of answers::Pending. O6.4 (branch obeya-v2-o6-4) lowered it 8 to 5: decide/tickets.rs and decide/releases.rs each name industry's answer types on one use line (Preview, Tickets; Pin, ReleasesAnswer) in place of five inline paths. The five left: decide.rs's use of Console and its two inline Skills and Skill paths, and those two use lines. O6.9 (branch obeya-v2-o6-9) moved Console's use line to decide/console.rs and named Skills and Skill on one use line in decide/skills.rs, 5 to 4: one use crate::answers line each in tickets, releases, skills and console. The design's 6 counted news's Act and presses' Pending, which went before (news::Acted, decide::Waiting). Step O7's crate graph takes it to 0."
+max = 7
+why = "The ratchet pull request (obeya-v2-ratchet) widens the check to crate::answers, debug and mask, and to the core's directories, so a split decide/ (O6) stays covered. The 9 are decide.rs's uses of industry's answer types (read, ReleasesAnswer, Pin, Tickets, Preview, Pending, Skills, Skill) at 225, 237, 269, 270, 361, 1194, 1201, 2008 and 2025, the R8 break found by the O1 grade. Step O4 makes them the port's own types in Obeya's terms, O6 moves the core off read and Value, and O7 puts the types in a crate the core may depend on. O4.4 (branch obeya-v2-o4-4) raised it 9 to 10: decide::session_piece takes the port's Console, as the O4 design has it (docs/plans/2026-11-21-o4-o5-ports.md), named once, in decide.rs's use of crate::answers::Console; Places::from_releases and tickets_from take ReleasesAnswer and Tickets on the lines that read them before, so they add none. Step O7 lowers it, with the answer types in a crate the core may depend on. AP (the answer press on industry 2.0, D26) lowered it 10 to 8: decide::same_press and waits_already take decide::Waiting, the press that waits in a person's words, in place of answers::Pending. O6.4 (branch obeya-v2-o6-4) lowered it 8 to 5: decide/tickets.rs and decide/releases.rs each name industry's answer types on one use line (Preview, Tickets; Pin, ReleasesAnswer) in place of five inline paths. The five left: decide.rs's use of Console and its two inline Skills and Skill paths, and those two use lines. O6.9 (branch obeya-v2-o6-9) moved Console's use line to decide/console.rs and named Skills and Skill on one use line in decide/skills.rs, 5 to 4: one use crate::answers line each in tickets, releases, skills and console. The design's 6 counted news's Act and presses' Pending, which went before (news::Acted, decide::Waiting). Step O7's crate graph takes it to 0. Fork-value correction (shared architecture.py tightening, PM work-a8's ruling, 2026-11-24): the old pattern did not see a path to a crate root item, nor crate::asks, as it was a denylist of module names. The check now names the standard rust-inward with only the core's own modules, 4 to 7: decide/closing.rs:4 (crate::asks), decide/skills.rs:51 and decide/text.rs:111 (crate::hex and crate::sha256, lib.rs's helpers). O7's crate graph takes the answer types and the two helpers where the core may reach them, to 0."
 
 [[check]]
 id = "core-untyped"
@@ -455,11 +450,11 @@ why = "Added by O8.1. A floor, not a step's work: obeya-chat.model.js reads the 
 id = "page-models-inward"
 rule = "R8"
 what = "the models and the pure helpers import no kit, render, data, page, routes or events module"
-pattern = 'from "\./(kit/|obeya-[a-z-]+\.render\.js|obeya-data|obeya-page|obeya-kit\.js|obeya-routes|obeya-events)'
+standard = "js-inward"
+only = ["crates/obeya/assets/*.model.js", "crates/obeya/assets/obeya-text.js", "crates/obeya/assets/obeya-store.js", "crates/obeya/assets/obeya-route.js", "crates/obeya/assets/obeya-markdown.js", "crates/obeya/assets/obeya-progress.js", "crates/obeya/assets/obeya-change.js", "crates/obeya/assets/obeya-answers.js", "crates/obeya/assets/obeya-types"]
 files = ["crates/obeya/assets/*.model.js", "crates/obeya/assets/obeya-text.js", "crates/obeya/assets/obeya-store.js", "crates/obeya/assets/obeya-route.js", "crates/obeya/assets/obeya-markdown.js", "crates/obeya/assets/obeya-progress.js", "crates/obeya/assets/obeya-change.js", "crates/obeya/assets/obeya-answers.js"]
-comment = "//"
 max = 0
-why = "Added by O8.1 at today's count, over the same files as page-models-pure: the models and their helpers import none of the outer modules, and obeya-routes.js and obeya-events.js (O8.3, O8.6) are named before they exist."
+why = "Added by O8.1 at today's count, over the same files as page-models-pure: the models and their helpers import none of the outer modules, and obeya-routes.js and obeya-events.js (O8.3, O8.6) are named before they exist. The shared architecture.py tightening (PM work-a8's ruling, 2026-11-24) names the standard js-inward, an allowlist of the files the models and helpers may import: the check's own files, and obeya-types, whose JSDoc type imports the old pattern did not read. It still counts 0."
 
 [[check]]
 id = "page-events"
@@ -525,31 +520,31 @@ why = "O7.1 (branch obeya-v2-o7-1) widened files from crates/obeya/src/**/*.rs t
 id = "types-inward"
 rule = "R8"
 what = "the answer types (answers, asks, plain), which O7 puts in obeya-types under the core, name no other module of Obeya than each other"
-pattern = 'crate::(?!(answers|asks|plain)\b)'
+standard = "rust-inward"
+only = ["answers", "asks", "plain"]
 files = ["crates/obeya/src/answers.rs", "crates/obeya/src/answers/**", "crates/obeya/src/asks.rs", "crates/obeya/src/asks/**", "crates/obeya/src/plain.rs", "crates/obeya/src/plain/**"]
-comment = "//"
 max = 14
-why = "Added by O7.1 (branch obeya-v2-o7-1) at today's count, so nothing more ties the types to the core or the adapters while O6 and O7.2 run. The O7 design counted 1 at 11179cc (answers.rs:14); O6 since moved readings of the answers into answers.rs that call decide. The 14: answers.rs:15, 16, 17 (decide's Pressed, Progress, Slot), 18 (industry::Fail), 500 and 506 (decide::presses::Waiting), 540, 546, 552, 845 and 954 (decide::state); asks.rs:7 (decide::releases::Slot); plain.rs:8 and 190 (decide::state's is_held and PHASE_PREFIX). O7.2a takes industry::Fail, 14 to 13. The 13 to decide are the types-core cycle O7.3 cannot cut: the step before O7.3 moves those state words and types to the types side, or the readings to decide, to 0."
+why = "Added by O7.1 (branch obeya-v2-o7-1) at today's count, so nothing more ties the types to the core or the adapters while O6 and O7.2 run. The O7 design counted 1 at 11179cc (answers.rs:14); O6 since moved readings of the answers into answers.rs that call decide. The 14: answers.rs:15, 16, 17 (decide's Pressed, Progress, Slot), 18 (industry::Fail), 500 and 506 (decide::presses::Waiting), 540, 546, 552, 845 and 954 (decide::state); asks.rs:7 (decide::releases::Slot); plain.rs:8 and 190 (decide::state's is_held and PHASE_PREFIX). O7.2a takes industry::Fail, 14 to 13. The 13 to decide are the types-core cycle O7.3 cannot cut: the step before O7.3 moves those state words and types to the types side, or the readings to decide, to 0. The shared architecture.py tightening (PM work-a8's ruling, 2026-11-24) names the standard rust-inward in place of the pattern, with the same allowlist: answers, asks and plain. It counts the same 14 lines."
 
 [[check]]
 id = "store-inward"
 rule = "R8"
 what = "the store, which O7 puts in obeya-store over the core, names no module of Obeya but decide, and of lib.rs only hex, sha256 and now_ms"
-pattern = 'crate::(?!(decide|hex|sha256|now_ms)\b)'
+standard = "rust-inward"
+only = ["store", "decide", "hex", "sha256", "now_ms"]
 files = ["crates/obeya/src/store.rs", "crates/obeya/src/store/**"]
-comment = "//"
 max = 0
-why = "Added by O7.1 (branch obeya-v2-o7-1) at today's count, 0: store.rs names decide (Stage, TryIt, the choice rules), crate::hex, crate::sha256 and crate::now_ms alone, which obeya-store may reach or is handed (O7.2g). Holds it there until O7.6 moves the store."
+why = "Added by O7.1 (branch obeya-v2-o7-1) at today's count, 0: store.rs names decide (Stage, TryIt, the choice rules), crate::hex, crate::sha256 and crate::now_ms alone, which obeya-store may reach or is handed (O7.2g). Holds it there until O7.6 moves the store. The shared architecture.py tightening (PM work-a8's ruling, 2026-11-24) names the standard rust-inward in place of the pattern, with the same allowlist, the store itself added (store, decide, hex, sha256, now_ms). It still counts 0."
 
 [[check]]
 id = "adapters-inward"
 rule = "R8"
 what = "the adapters (industry, gateway, memory) name no module of the program, nor lib.rs's program items (the clock, randomness, the keys, the secrets, scrubbed)"
-pattern = 'crate::(\{[^}]*\b)?(web|fixture|turn|tools|session|live|config|assets|debug|mask|now_ms|same|random|random_id|escape|group_secret|scrubbed|OBEYA_KEY|GATEWAY_KEY_FILE|KEY_MIN)\b'
+standard = "rust-inward"
+only = ["industry", "gateway", "memory", "answers", "asks", "plain", "decide", "model", "Fut"]
 files = ["crates/obeya/src/industry.rs", "crates/obeya/src/industry/**", "crates/obeya/src/gateway.rs", "crates/obeya/src/gateway/**", "crates/obeya/src/memory.rs", "crates/obeya/src/memory/**"]
-comment = "//"
-max = 2
-why = "Added by O7.1 (branch obeya-v2-o7-1) at today's count. The 2: industry/http.rs:62 (crate::config::authority, O7.2d moves it to origin) and memory.rs:292 (crate::scrubbed, O7.2f hands it to VipuneMemory::new), to 0. A grouped import wrapped over several lines is counted by adapters-inward-lists."
+max = 6
+why = "Added by O7.1 (branch obeya-v2-o7-1) at today's count. The 2: industry/http.rs:62 (crate::config::authority, O7.2d moves it to origin) and memory.rs:292 (crate::scrubbed, O7.2f hands it to VipuneMemory::new), to 0. A grouped import wrapped over several lines is counted by adapters-inward-lists. Fork-value correction (shared architecture.py tightening, PM work-a8's ruling, 2026-11-24): the old pattern did not see an adapter reaching the program by a name the denylist did not list. The check now names the standard rust-inward, an allowlist of what an adapter may reach: the industry port and the adapters' own modules (industry, gateway, memory), the answer types (answers, asks, plain), the core (decide), the model port (model) and lib.rs's Fut, the future every port returns. 2 to 6: gateway.rs:25 and industry/http.rs:32 (crate::Secret), memory.rs:19 (crate::related) and memory.rs:20 (crate::store), besides the two before, industry/http.rs:62 (crate::config::authority) and memory.rs:292 (crate::scrubbed). O7.2d and O7.2f take the two before; the four now seen wait for the O7 step that cuts the adapters' crates, which names what each is handed in their place, to 0. A fork-value correction, not a rise."
 
 [[check]]
 id = "adapters-inward-lists"
@@ -563,6 +558,17 @@ files = ["crates/obeya/src/industry.rs", "crates/obeya/src/industry/**", "crates
 comment = "//"
 max = 0
 why = "Added by O7.1 (branch obeya-v2-o7-1) at today's count, 0: adapters-inward reads one line at a time, so a list rustfmt wraps would hide its names from it. A one-line list is counted by both checks."
+
+[[check]]
+id = "port-to-adapter"
+rule = "R8"
+what = "a port does not reach its adapters: adapters depend on the port, never the other way"
+standard = "rust-inward"
+only = ["industry", "answers", "asks", "plain", "decide", "Fut"]
+never = ["industry::http", "industry::read"]
+files = ["crates/obeya/src/industry.rs"]
+max = 4
+why = "Added by the shared architecture.py tightening (PM work-a8's ruling, 2026-11-24) at today's count, a fork-value correction: no check saw the port reach its adapters before. The 4: industry.rs:20 and 21 (pub mod http; pub mod read;) and 23 and 24 (pub use http::HttpIndustry; pub use read::{KEY_REFUSED, NOT_READER};). O7's crate cut, the port in a crate of its own and its adapters outside it, takes it to 0."
 
 [[check]]
 id = "program-fixture"
@@ -621,7 +627,7 @@ files = ["crates/*/src/**/*.rs"]
 allowed = ["crates/obeya/src/industry.rs", "crates/obeya/src/industry/**", "crates/obeya/src/gateway.rs", "crates/obeya/src/gateway/**", "crates/obeya/src/memory.rs", "crates/obeya/src/memory/**", "crates/obeya/src/main.rs", "crates/obeya/src/fixture.rs", "crates/obeya/src/fixture/**"]
 comment = "//"
 max = 2
-why = "Added by O7.1 (branch obeya-v2-o7-1) at today's count. industry.rs is allowed: it is the adapters' module root and re-exports HttpIndustry, a library path tehas-e2e uses. The 2: web/api.rs:239 (industry::read::NO_RELEASES, O7.2b answers with Board::NotPlanned's sentence) and web.rs:706 (crate::industry::http::KEY_HEADER, which the O7 design at 11179cc did not count and no O7 step names yet; it must go before O7.7 moves http.rs), to 0. A grouped import (use crate::industry::{read, ...}; or use crate::{gateway, ...};) is counted at its use line, so read:: or http:: after it is still seen there. A grouped import wrapped over several lines is counted by program-adapters-lists."
+why = "Added by O7.1 (branch obeya-v2-o7-1) at today's count. industry.rs is allowed: it is the adapters' module root and re-exports HttpIndustry, a library path tehas-e2e uses. The 2: web/api.rs:239 (industry::read::NO_RELEASES, O7.2b answers with Board::NotPlanned's sentence) and web.rs:706 (crate::industry::http::KEY_HEADER, which the O7 design at 11179cc did not count and no O7 step names yet; it must go before O7.7 moves http.rs), to 0. A grouped import (use crate::industry::{read, ...}; or use crate::{gateway, ...};) is counted at its use line, so read:: or http:: after it is still seen there. A grouped import wrapped over several lines is counted by program-adapters-lists. Kept beside port-to-adapter (the shared architecture.py tightening, PM work-a8's ruling, 2026-11-24): the two count different lines. This one counts the program naming an adapter (web.rs:706, web/api.rs:239); port-to-adapter counts the port's own module, industry.rs, which this check allows, declaring and re-exporting its adapters (industry.rs:20, 21, 23, 24). No line is in both, so neither folds into the other."
 
 [[check]]
 id = "program-adapters-lists"
@@ -665,11 +671,10 @@ why = "Added by O6.14b (branch obeya-v2-o6-14b) at 0. Before it the pattern coun
 id = "public-items"
 rule = "R5"
 what = "public items per module, pub(crate) and pub(super) among them; a module whose surface grows faster than what it hides is a question in review"
-pattern = '^\s*pub(\s*\([^)]*\))?\s+(async\s+)?(fn|struct|enum|trait|const|static|type|mod)\b'
+standard = "rust-public-item"
 files = ["crates/*/src/**/*.rs"]
-comment = "//"
 top = 8
-why = "Counts pub(crate) and pub(super) too, since #46: a crate-wide item is surface between modules, and O7's crates turn it into a crate's surface. O7.1 (branch obeya-v2-o7-1) widened files from crates/obeya/src/**/*.rs to crates/*/src/**/*.rs, so code that O7 moves into its own crates stays counted; one crate today, so the count does not move."
+why = "Counts pub(crate) and pub(super) too, since #46: a crate-wide item is surface between modules, and O7's crates turn it into a crate's surface. O7.1 (branch obeya-v2-o7-1) widened files from crates/obeya/src/**/*.rs to crates/*/src/**/*.rs, so code that O7 moves into its own crates stays counted; one crate today, so the count does not move. The shared architecture.py tightening (PM work-a8's ruling, 2026-11-24) names the standard rust-public-item, which counts pub use too, 688 to 692: industry.rs:23 and 24, web.rs:9 and 10."
 
 [[report]]
 id = "page-exports"
@@ -685,13 +690,12 @@ top = 8
 id = "core-surface"
 rule = "R5"
 what = "public items per core module, pub(crate) and pub(super) among them, every module listed"
-pattern = '^\s*pub(\s*\([^)]*\))?\s+(async\s+)?(fn|struct|enum|trait|const|static|type|mod)\b'
+standard = "rust-public-item"
 files = [
   "crates/obeya/src/decide.rs", "crates/obeya/src/decide/**",
   "crates/obeya/src/plain.rs", "crates/obeya/src/plain/**",
   "crates/obeya/src/bridge.rs", "crates/obeya/src/bridge/**",
   "crates/obeya/src/related.rs", "crates/obeya/src/related/**",
 ]
-comment = "//"
 top = 30
-why = "Added by O6.2: the core alone, so the surface of each module decide splits into is read in review as O6 moves it (docs/plans/2026-11-22-o6-o8.md)."
+why = "Added by O6.2: the core alone, so the surface of each module decide splits into is read in review as O6 moves it (docs/plans/2026-11-22-o6-o8.md). The shared architecture.py tightening (PM work-a8's ruling, 2026-11-24) names the standard rust-public-item, which counts pub use too; the core has none, so it lists the same 195."
