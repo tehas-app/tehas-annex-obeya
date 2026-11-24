@@ -274,10 +274,12 @@ export type ListCol = { key: string; label: string; cls?: string; dir?: string }
 export type Cell = string | number | { tag: string; cls: string } | { mark: ReturnType<typeof mark> };
 export type Opens = { n: number } | { cid: string; seq?: number };
 export type ListRow = { cells: Record<string, Cell>; sort: Record<string, string | number>; text: string; current?: boolean; open: Opens };
+/** What a list shows before it is filtered and sorted; `down` is the line in place of the rows. */
+export type ListSpec = { title: string; sub: string; ready: boolean; down?: string; cols: ListCol[]; rows: ListRow[] };
 export type Extra = (t: Ticket) => Pick<ListRow, "cells" | "sort">;
 export type ListModel = (Shut & { title?: undefined; sub?: undefined; filter?: undefined }) | ListShown;
 export type ListShown = {
-  open: true; down: boolean; ready: boolean; title: string; sub: string; filter: string; sort: string; dir: string;
+  open: true; down: string; ready: boolean; title: string; sub: string; filter: string; sort: string; dir: string;
   cols: ListCol[]; rows: { cells: Cell[]; current: boolean; open: Opens }[];
 };
 type MegaHead = { anchors: State["anchors"]; down: boolean };

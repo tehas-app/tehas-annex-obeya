@@ -1726,6 +1726,11 @@ scenario("a search that cannot be read says so, never nothing found", async (p, 
   const down = await p.search("track"), line = p.all("#obeya-results p");
   check("one plain line in place of the hits", down.length === 0 && line.length === 1 && line[0].textContent === "Search cannot be read just now.");
   check("not that nothing was found", !/Nothing found/.test(p.d.getElementById("obeya-results").textContent));
+  for (const where of ["chats", "tickets"]) {
+    await p.goto("/?list=search&in=" + where + "&q=track", "search-unread");
+    const said = await p.until(() => p.d.getElementById("obeya-list").open && p.d.querySelector("#obeya-list-body .obeya-list-none")?.textContent === "Search cannot be read just now.");
+    check("the list of a search " + (where === "chats" ? "in one's chats" : "in tickets") + " says so too, not that nothing matches", !!said && !p.all("#obeya-list-body tbody tr").length);
+  }
 });
 
 scenario("removing and clearing reach the search too", async (p, check) => {
