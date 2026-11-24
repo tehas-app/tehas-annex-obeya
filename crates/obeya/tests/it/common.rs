@@ -21,7 +21,7 @@ use obeya::asks::{
 };
 use obeya::config::Limits;
 use obeya::industry::{Down, Fail, Industry, On, read};
-use obeya::memory::LocalMemory;
+use obeya::memory::{self, Doc, Hit, LocalMemory, Memory};
 use obeya::model::{Answer, Args, Failure, Message, Model, ToolCall, ToolSpec};
 use obeya::store::Stores;
 use obeya::web::{App, Site};
@@ -598,10 +598,97 @@ impl Model for Script {
     }
 }
 
+/// How [`FakeMemory`] fails, as `FakeIndustry` sets a failure per ask.
+#[derive(Clone, Copy, Debug)]
+pub enum MemoryPlay {
+    /// Memory never answers: the adapter's own wait runs out, so the call
+    /// is `Down`.
+    Never,
+    /// Memory answers, as it would, after the wait.
+    Late(std::time::Duration),
+    /// Memory answers in a shape it cannot read.
+    Unreadable,
+}
+
+/// The person's memory as the tests set it: the local index on the test's
+/// stores, unless a play is set, which every call then plays.
+pub struct FakeMemory {
+    local: LocalMemory,
+    play: Mutex<Option<MemoryPlay>>,
+    /// How many calls memory heard.
+    pub heard: AtomicUsize,
+}
+
+impl FakeMemory {
+    pub fn new(stores: Arc<Stores>) -> FakeMemory {
+        FakeMemory {
+            local: LocalMemory::new(stores),
+            play: Mutex::new(None),
+            heard: AtomicUsize::new(0),
+        }
+    }
+
+    pub fn play(&self, p: MemoryPlay) {
+        *self.play.lock().unwrap() = Some(p);
+    }
+
+    /// What the play does before the local index answers.
+    fn hear(&self) -> Result<(), memory::Fail> {
+        self.heard.fetch_add(1, Ordering::SeqCst);
+        match *self.play.lock().unwrap() {
+            None => Ok(()),
+            Some(MemoryPlay::Never) => Err(memory::Fail::Down),
+            Some(MemoryPlay::Late(wait)) => {
+                std::thread::sleep(wait);
+                Ok(())
+            }
+            Some(MemoryPlay::Unreadable) => Err(memory::Fail::Unreadable),
+        }
+    }
+}
+
+impl Memory for FakeMemory {
+    fn add(&self, login: &str, doc: &Doc) -> Result<(), memory::Fail> {
+        self.hear()?;
+        self.local.add(login, doc)
+    }
+
+    fn search_words(
+        &self,
+        login: &str,
+        words: &str,
+        limit: usize,
+    ) -> Result<Vec<Hit>, memory::Fail> {
+        self.hear()?;
+        self.local.search_words(login, words, limit)
+    }
+
+    fn search_meaning(
+        &self,
+        login: &str,
+        words: &str,
+        limit: usize,
+    ) -> Result<Vec<Hit>, memory::Fail> {
+        self.hear()?;
+        self.local.search_meaning(login, words, limit)
+    }
+
+    fn remove(&self, login: &str, factory: &str, cid: &str) -> Result<(), memory::Fail> {
+        self.hear()?;
+        self.local.remove(login, factory, cid)
+    }
+
+    fn clear(&self, login: &str) -> Result<(), memory::Fail> {
+        self.hear()?;
+        self.local.clear(login)
+    }
+}
+
 #[allow(dead_code)]
 pub struct World {
     pub app: Arc<App>,
     pub industry: Arc<FakeIndustry>,
+    pub memory: Arc<FakeMemory>,
     pub model: Arc<Script>,
     pub clock: Arc<AtomicI64>,
     pub dir: TestDir,
@@ -709,12 +796,12 @@ impl World {
         let model = Arc::new(Script::default());
         let clock = Arc::new(AtomicI64::new(NOW));
         let c = Arc::clone(&clock);
-        let memory = Arc::new(LocalMemory::new(Arc::clone(&stores)));
+        let memory = Arc::new(FakeMemory::new(Arc::clone(&stores)));
         let app = App::new(
             site,
             industry.clone(),
             model.clone(),
-            memory,
+            memory.clone(),
             stores,
             Some(obeya::Secret::new(KEY)),
         )
@@ -722,6 +809,7 @@ impl World {
         World {
             app: Arc::new(app),
             industry,
+            memory,
             model,
             clock,
             dir,
