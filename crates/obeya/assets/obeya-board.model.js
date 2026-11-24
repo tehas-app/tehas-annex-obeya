@@ -2,7 +2,7 @@
 // patches), next (the one worked toward) and the backlog in the factory's
 // order, an epic framed as one, the finished last; with a plan, the plan's
 // board and what it moves. Pure.
-import { DOWN, PATCHES_ONLY, ago, currentSays, minor, phaseName, segs, stageKey, words } from "./obeya-text.js";
+import { DOWN, PATCHES_ONLY, ago, currentSays, isCurrent, minor, phaseName, segs, shipped, stageKey, words, working } from "./obeya-text.js";
 import { ticketOf } from "./obeya-store.js";
 /** @import { Board, Card, Offer, Offers, Pin, Roll, Source, Unit } from "./obeya-types" */
 
@@ -36,8 +36,8 @@ export function landing(from, slot, before) {
  * @param {Board} x @param {string} key @param {string} slot
  */
 export function refuses(x, key, slot) {
-  if (slot !== "current" || !key.startsWith("e") || !x.cols) return false;
-  const cur = x.cols.find((c) => c.slot === "current");
+  if (!isCurrent(slot) || !key.startsWith("e") || !x.cols) return false;
+  const cur = x.cols.find((c) => isCurrent(c.slot));
   return !(cur && cur.units.some((u) => u.key === key));
 }
 
@@ -165,9 +165,9 @@ export function model(s, _props, now = 0) {
   const shown = {};
   for (const x of slots) for (const u of x.units) shown[pinKey(u.pin)] = u;
   const named = (/** @type {string} */ slot) => slots.find((x) => x.slot === slot)?.title || null;
-  const title = (/** @type {string} */ slot) => named(slot) || (slot === "current" ? "No release yet" : slot);
+  const title = (/** @type {string} */ slot) => named(slot) || (isCurrent(slot) ? "No release yet" : slot);
   // Before the first release there is no current release to move to.
-  const releases = SLOTS.filter((x) => named(x) || x !== "current").map((x) => ({ slot: x, label: minor(title(x)) }));
+  const releases = SLOTS.filter((x) => named(x) || !isCurrent(x)).map((x) => ({ slot: x, label: minor(title(x)) }));
   let rank = 0;
   const cols = SLOTS.map((slot) => {
     /** @type {Source[]} */
@@ -179,16 +179,16 @@ export function model(s, _props, now = 0) {
       const head = shown[pinKey(u.pin)] || u, epic = u.pin.epic || null, frozen = !!head.frozen;
       const tickets = u.tickets.map((x) => {
         const t = ticketOf(s, x.issue), stage = t ? stageKey(t) : x.stage === "finished" ? "ship" : "queue";
-        return { n: x.issue, title: t ? t.title : x.title || "", stage, words: t ? words(t) : "", urgent: !!x.urgent, frozen: !!(t && t.frozen && (stage === "plan" || stage === "build" || !!phaseName(t.kind))),
+        return { n: x.issue, title: t ? t.title : x.title || "", stage, words: t ? words(t) : "", urgent: !!x.urgent, frozen: !!(t && t.frozen && (working(stage) || !!phaseName(t.kind))),
           from: plan && was[x.issue] !== slot ? minor(title(was[x.issue] || "")) : null };
       });
-      done.push(...tickets.filter((t) => t.stage === "ship"));
-      return { pin: u.pin, key: pinKey(u.pin), epic, title: head.title || "", frozen, pinned: !!head.pinned, all: tickets.length, fin: tickets.filter((t) => t.stage === "ship").length,
-        cards: tickets.filter((t) => t.stage !== "ship").map((t) => ({ ...t, rank: ++rank })) };
+      done.push(...tickets.filter((t) => shipped(t.stage)));
+      return { pin: u.pin, key: pinKey(u.pin), epic, title: head.title || "", frozen, pinned: !!head.pinned, all: tickets.length, fin: tickets.filter((t) => shipped(t.stage)).length,
+        cards: tickets.filter((t) => !shipped(t.stage)).map((t) => ({ ...t, rank: ++rank })) };
     }).filter((u) => u.cards.length);
     const all = [...units.flatMap((u) => u.cards), ...done];
     // An epic's release is never current unless it is there (D8).
-    return { slot, title: title(slot), open: rank, segs: segs(all).map(([c, n]) => [c, n]), units, done, epicReleases: slot === "current" ? releases : releases.filter((r) => r.slot !== "current") };
+    return { slot, title: title(slot), open: rank, segs: segs(all).map(([c, n]) => [c, n]), units, done, epicReleases: isCurrent(slot) ? releases : releases.filter((r) => !isCurrent(r.slot)) };
   });
   return {
     open: true, cols, save: s.sheet.save || "idle", patchesOnly: PATCHES_ONLY,

@@ -1,5 +1,5 @@
 // Obeya's short wording: stage names, ages, a chat's title and kind. Pure.
-/** @import { AnswerWord, Command, Entry, Ticket, TicketView, Tried, TryAt, ViewAction } from "./obeya-types" */
+/** @import { AnswerWord, ChatLike, Command, Entry, Is, IsKind, Ticket, TicketView, Tried, TryAt, ViewAction } from "./obeya-types" */
 
 /** The stages in order, with the names Tasks gives them. */
 export const STAGES = [["idea", "Idea"], ["queue", "Queued"], ["plan", "Blueprint"], ["build", "Running"], ["review", "In review"], ["stop", "Stopped"], ["ship", "Merged"]];
@@ -38,7 +38,7 @@ export function closeWordsOf(e) {
  * @param {TicketView | null} v industry's view of the ticket, or null
  */
 export function closedOf(v) {
-  if (!v || !(v.stage === "ship" || (v.state && v.state.kind === "done"))) return null;
+  if (!v || !(shipped(v.stage) || (v.state && v.state.kind === "done"))) return null;
   const log = Array.isArray(v.logbook) ? v.logbook : [];
   const e = [...log].reverse().find((x) => x && (x.kind === "closed" || x.kind === "reopened"));
   return e && e.kind === "closed" ? closeWordsOf(e) : null;
@@ -76,6 +76,25 @@ export const otherWord = (t) => (t.stage || typeof t.kind !== "string" ? null : 
 export const stageKey = (t) => (STAGES.some(([k]) => k === t.stage) ? /** @type {string} */ (t.stage) : "other");
 /** A ticket's stage as a list names it: an unknown one by its word. @param {{ stage: string | null, kind?: string }} t */
 export const stageNameOf = (t) => (stageKey(t) !== "other" ? stageName(stageKey(t)) : otherWord(t) || "Unreadable");
+// The stage, slot and press words are compared here alone.
+/** @type {Is} */
+const is = (w) => (s) => s === w;
+/** @type {IsKind} */
+const kind = (k) => (a) => a.kind === k;
+export const shipped = is("ship");
+export const inReview = is("review");
+export const planning = is("plan");
+/** @param {string} [s] */
+export const working = (s) => planning(s) || s === "build";
+/** @param {string} s */
+export const frozenAs = (s) => (planning(s) ? "planned" : s === "build" ? "built" : "epic");
+export const isCurrent = is("current");
+export const isNext = is("next");
+export const closing = kind("close");
+export const holding = kind("hold");
+export const replying = kind("reply");
+/** A press that asks for words first. @param {{ kind: string }} a */
+export const asks = (a) => holding(a) || replying(a) || closing(a);
 
 /** How a ticket stands, in a few words. @param {{ stage: string | null, kind?: string }} t */
 export function words(t) {
@@ -116,8 +135,6 @@ export const currentSays = (current) => (current ? "Current release: " + current
 
 /** @param {number} b */
 export const sizeOf = (b) => (b < 1024 ? b + " B" : b < 1048576 ? Math.round(b / 1024) + " KB" : (b / 1048576).toFixed(1) + " MB");
-
-/** @typedef {{ cid: string, helper: string, title: string | null, kind: string, ticket: number | null, draft: string, filed: number | null, joined?: boolean }} ChatLike */
 
 /** A chat that shapes a new ticket, not yet about one. @param {{ kind: string }} c */
 export const isWizard = (c) => c.kind === "wizard";
@@ -210,7 +227,7 @@ export function planOf(epic, of) {
   for (const k of all) {
     const t = of(k);
     if (!t) c.unread++;
-    else if (t.stage === "ship") c.finished++;
+    else if (shipped(t.stage)) c.finished++;
     else if (t.stage !== "queue") c.further++;
     else if (t.hold) c.held++;
     // A ticket frozen only by its epic's work still waits in line: it is asked too (D9).
@@ -258,11 +275,11 @@ const sentWhat = (kind, label) => (kind === "answer" ? (label ? "the answer “"
 export function ticketPresses(v, n, frozen, busy) {
   const p = v.pending && typeof v.pending.kind === "string" ? v.pending : null, waits = !!p && !p.stale;
   // Close (D15) is offered only with the ways industry lists, all known.
-  const actions = (v.actions || []).filter((a) => PRESS[a.kind] && (a.kind !== "close" || closeReasons(a))).map((a) => {
+  const actions = (v.actions || []).filter((a) => PRESS[a.kind] && (!closing(a) || closeReasons(a))).map((a) => {
     const sent = waits && p.kind === a.kind;
     return { kind: a.kind, label: sent ? SENT : PRESS[a.kind], primary: a.kind === "retry" || a.kind === "start", sent,
       enabled: !sent && a.enabled !== false && !(frozen && FROZEN_OFF.includes(a.kind)), why: sent ? null : a.why || null, busy: !!busy["act:" + n + ":" + a.kind],
-      reasons: a.kind === "close" ? closeReasons(a) : null };
+      reasons: closing(a) ? closeReasons(a) : null };
   });
   const q = v.question, answers = ((q && q.answers) || []).filter(readsAnswer);
   const w = p && p.kind === "answer" && answers.find((a) => a.choice === p.choice), label = w ? w.label : null;
