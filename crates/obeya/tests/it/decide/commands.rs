@@ -19,4 +19,6 @@ fn commands() {
     assert!(decide::commands::is_command_name("weekly-2"));
     assert!(!decide::commands::is_command_name("new"));
     assert!(!decide::commands::is_command_name("2x"));
+    assert!(decide::commands::is_command_name(&"a".repeat(32)));
+    assert!(!decide::commands::is_command_name(&"a".repeat(33)));
 }
