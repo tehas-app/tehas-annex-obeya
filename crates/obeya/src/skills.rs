@@ -241,7 +241,7 @@ impl Facts {
         let mut facts = Facts::default();
         if let Some(state) = Val::read(Fact::State, &view.state.kind) {
             facts.0.insert(Fact::State, state);
-            let held = if view.state.kind == "held" {
+            let held = if crate::decide::state::is_held(&view.state.kind) {
                 Val::Yes
             } else {
                 Val::No

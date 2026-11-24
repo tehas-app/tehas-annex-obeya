@@ -526,7 +526,7 @@ fn every_act_and_open_has_one_name_and_fixed_words() {
     assert_eq!(Act::Top.label(), Some("Move to the front"));
     assert_eq!(Open::Close.label(), Some("Close the ticket..."));
     // The presses industry takes are acts by the same names.
-    for kind in obeya::decide::PRESS_KINDS {
+    for kind in obeya::asks::PressKind::WORDS {
         assert!(Act::of(kind).is_some(), "{kind}");
     }
 }
