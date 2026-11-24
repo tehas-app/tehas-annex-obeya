@@ -921,8 +921,8 @@ and `time`, `MenuItem`'s `id` and `label`, `Ticket`'s `url`, `pinned`
 and `hold`, and `Hold`'s `reason`). What
 tehas-e2e uses stays public: `decide::releases::Places`,
 `decide::state::{Stage, stage_name, other_stage}` and
-`decide::tickets::{Ticket, tickets_from}` with `Ticket`'s `n`, `kind`
-and `stage`. The core's growth left, 169 at the fork to 184, is the
+`decide::tickets::{Ticket, tickets_from}` with `Ticket`'s `n`, `kind`,
+`stage` and `frozen`, each held by `tests/it/e2e_seam.rs`. The core's growth left, 169 at the fork to 184, is the
 module lines of the split (20 in `decide.rs`, where the fork had one
 file) and the named types the new modules hand over (`closing::Field`
 and `Asked`, `console::Shown`, `blueprint::Pressed`, `news::Acted`),

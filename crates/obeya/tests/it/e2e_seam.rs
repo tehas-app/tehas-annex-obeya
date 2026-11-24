@@ -52,8 +52,8 @@ fn the_items_tehas_e2e_reads_keep_their_paths_and_shapes() {
     }
     let _ = view;
 
-    fn shape(t: &Ticket) -> (u64, &str, Option<Stage>) {
-        (t.n, t.kind.as_str(), t.stage)
+    fn shape(t: &Ticket) -> (u64, &str, Option<Stage>, bool) {
+        (t.n, t.kind.as_str(), t.stage, t.frozen)
     }
     let _ = shape;
 }
