@@ -992,7 +992,7 @@ O6.14a: `decide::state::Kind` with its `of`, `word` and `stage`, 23 to
 `answers.rs` 99 to 101 (`SlotWord` and its `plan`; its `Slot` is now
 `BoardSlot`), so `public-items` rose by 8; O7.2g: the module line of
 `clock`, where `now_ms` went from lib.rs, and `World::with_clock`, so
-`public-items` rose by 2, 695 to 697).
+`public-items` rose by 2, 700 to 702).
 
 The visibility pass, part 1 (VIS1), took `public-items` from 762 to
 674. In every module but `decide.rs`, `decide/`, `plain.rs` and
