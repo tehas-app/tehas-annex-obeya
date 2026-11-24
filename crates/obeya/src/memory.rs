@@ -260,14 +260,22 @@ pub struct VipuneMemory {
     local: LocalMemory,
     stores: Arc<dyn Store>,
     bin: PathBuf,
+    /// Clears the child's environment of industry's keys: the program's
+    /// own scrub, handed in.
+    scrub: fn(&mut std::process::Command) -> &mut std::process::Command,
 }
 
 impl VipuneMemory {
-    pub fn new(stores: Arc<dyn Store>, bin: PathBuf) -> VipuneMemory {
+    pub fn new(
+        stores: Arc<dyn Store>,
+        bin: PathBuf,
+        scrub: fn(&mut std::process::Command) -> &mut std::process::Command,
+    ) -> VipuneMemory {
         VipuneMemory {
             local: LocalMemory::new(Arc::clone(&stores)),
             stores,
             bin,
+            scrub,
         }
     }
 
@@ -289,7 +297,7 @@ impl VipuneMemory {
         let root = self.root(login)?;
         std::fs::create_dir_all(&root).map_err(|_| Fail::Down)?;
         let mut cmd = std::process::Command::new(&self.bin);
-        crate::scrubbed(&mut cmd)
+        (self.scrub)(&mut cmd)
             .env("HOME", &root)
             .env("XDG_DATA_HOME", root.join("data"))
             .env("XDG_CONFIG_HOME", root.join("config"))

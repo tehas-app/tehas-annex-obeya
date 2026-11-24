@@ -19,7 +19,7 @@ use obeya::memory::{LocalMemory, Memory, VipuneMemory};
 use obeya::model::Model;
 use obeya::store::{SqliteStore, Store};
 use obeya::web::App;
-use obeya::{GATEWAY_KEY_FILE, KEY_MIN, OBEYA_KEY, Secret};
+use obeya::{GATEWAY_KEY_FILE, Secret};
 
 const USAGE: &str = "usage: tehas-obeya serve --config FILE --state DIR --secrets DIR
        tehas-obeya serve --fixture --state DIR [--listen ADDR]
@@ -177,20 +177,9 @@ fn ready(config: &std::path::Path, secrets: &std::path::Path) -> Result<Ready, V
     let gateway_key = obeya::group_secret(&secrets.join(GATEWAY_KEY_FILE))
         .map_err(|e| problems.push(e))
         .unwrap_or_default();
-    // From the environment only, as industry gives it: never a file or an argument.
-    let obeya_key = match std::env::var(OBEYA_KEY).map(|k| k.trim().to_owned()) {
-        Ok(k) if k.chars().count() >= KEY_MIN && !k.contains(char::is_whitespace) => k,
-        Ok(k) if !k.is_empty() => {
-            problems.push(format!(
-                "{OBEYA_KEY} is not one word of {KEY_MIN} characters or more"
-            ));
-            String::new()
-        }
-        _ => {
-            problems.push(format!("{OBEYA_KEY} is not set"));
-            String::new()
-        }
-    };
+    let obeya_key = obeya::obeya_key()
+        .map_err(|e| problems.push(e))
+        .unwrap_or_default();
     match config {
         Some(config) if problems.is_empty() => Ok(Ready {
             config,
@@ -271,6 +260,7 @@ async fn serve_real(config: PathBuf, state: PathBuf, secrets: PathBuf) -> ExitCo
         MemoryKind::Vipune => Arc::new(VipuneMemory::new(
             Arc::clone(&stores),
             PathBuf::from("vipune"),
+            obeya::scrubbed,
         )),
     };
     let listen = o.listen;
