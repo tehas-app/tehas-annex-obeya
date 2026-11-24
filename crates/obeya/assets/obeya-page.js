@@ -20,7 +20,7 @@ import "./obeya-chat.js";
 
 /** @typedef {import("./obeya-store.js").Person} State */
 /** @typedef {import("./obeya-route.js").Route} Route */
-/** @typedef {"push" | "replace"} Mode */
+/** @typedef {"push" | "replace"} Mode @import { Hits } from "./obeya-types" */
 
 /** The islands loaded on first use, by the part of the state that shows them. */
 const LATER = {
@@ -234,7 +234,7 @@ function start({ window: w, document: d }) {
   async function searchFor(q) {
     const a = await ask.search(q);
     if (!a.ok) return { tickets: [], messages: [] };
-    const b = /** @type {{ tickets?: unknown[], messages?: unknown[] }} */ (a.body);
+    const b = /** @type {Partial<Hits>} */ (a.body);
     return { tickets: b.tickets || [], messages: b.messages || [] };
   }
   /** @param {string} q @param {boolean} [now] */
