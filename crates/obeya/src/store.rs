@@ -1324,6 +1324,43 @@ impl Person {
         })
     }
 
+    /// A new chat of `kind` with the id `cid`, which no chat of the
+    /// person's has yet, made at `at` (ms), with a helper whose name none
+    /// of the person's chats in `factory` uses yet, while any is free.
+    pub fn make_chat(
+        &self,
+        factory: &str,
+        cid: &str,
+        kind: ChatKind,
+        ticket: Option<u64>,
+        title: Option<String>,
+        at: i64,
+    ) -> Result<Chat, String> {
+        if !crate::decide::refs::is_chat_id(cid) || self.has_cid(cid)? {
+            return Err("that chat id cannot be used".to_owned());
+        }
+        let cid = cid.to_owned();
+        let chats = self.chats(factory)?;
+        let used: Vec<&str> = chats.iter().map(|c| c.helper.as_str()).collect();
+        let c = Chat {
+            helper: crate::decide::naming::helper_name(&cid, &used).to_owned(),
+            cid,
+            factory: factory.to_owned(),
+            title,
+            kind,
+            ticket,
+            draft: None,
+            kept: false,
+            filed: None,
+            pinned_at: None,
+            unread: None,
+            at,
+            version: 1,
+        };
+        self.add_chat(&c)?;
+        Ok(c)
+    }
+
     pub fn add_chat(&self, c: &Chat) -> Result<(), String> {
         self.with(|db| {
             db.execute(

@@ -411,8 +411,8 @@ pattern = '\bnow_ms\(\)|SystemTime::now|UNIX_EPOCH'
 files = ["crates/*/src/**/*.rs"]
 allowed = ["crates/obeya/src/lib.rs", "crates/obeya/src/main.rs"]
 comment = "//"
-max = 12
-why = "The map at the fork (O1): store.rs:403 stamps people.seen and web/api.rs:370 stamps the tour. Step O3, which changes the store's interface, passes the time in. The ratchet pull request (obeya-v2-ratchet) counts the fixture: it reads the wall clock on 10 lines (fixture.rs 536 to 2941) for its world's stamps; step O2 gives the fixture App's clock, and O3 the store's two. O7.1 (branch obeya-v2-o7-1) widened files from crates/obeya/src/**/*.rs to crates/*/src/**/*.rs, so code that O7 moves into its own crates stays counted; one crate today, so the count does not move."
+max = 11
+why = "O7.2h (branch obeya-v2-o7-2h): 12 to 11, the fixture's seed takes its time from the caller (the reset route's App::now(), main.rs's app.now()) and no longer reads the wall clock. The map at the fork (O1): store.rs:403 stamps people.seen and web/api.rs:370 stamps the tour. Step O3, which changes the store's interface, passes the time in. The ratchet pull request (obeya-v2-ratchet) counts the fixture: it reads the wall clock on 10 lines (fixture.rs 536 to 2941) for its world's stamps; step O2 gives the fixture App's clock, and O3 the store's two. O7.1 (branch obeya-v2-o7-1) widened files from crates/obeya/src/**/*.rs to crates/*/src/**/*.rs, so code that O7 moves into its own crates stays counted; one crate today, so the count does not move."
 
 [[check]]
 id = "page-statuses"
@@ -578,8 +578,8 @@ pattern = '\bfixture::|crate::\{[^}]*\bfixture\b'
 files = ["crates/*/src/**/*.rs"]
 allowed = ["crates/obeya/src/fixture.rs", "crates/obeya/src/fixture/**", "crates/obeya/src/main.rs"]
 comment = "//"
-max = 16
-why = "Added by O7.1 (branch obeya-v2-o7-1) at today's count. The 16, all in web.rs: 43 (the use line), 115 (App's World), 474 (with_fixture), 493 (App::fixture), 618 to 620, 623 to 625 and 628 to 630 (the reset words Rolling, Plugins, Blueprint), 632 (Sample), 734 (reset) and 738 (seed). O7.2h puts web::Fixture between them and moves the reset words into fixture.rs, to 0. A grouped import wrapped over several lines is counted by program-fixture-lists."
+max = 0
+why = "O7.2h (branch obeya-v2-o7-2h): 16 to 0. The program reaches the fixture through web::Fixture alone (App holds an Arc<dyn Fixture>); the reset words moved into fixture.rs (ResetAsk), and the route calls Fixture::reset_from and Fixture::seed. Added by O7.1 (branch obeya-v2-o7-1) at today's count. The 16, all in web.rs: 43 (the use line), 115 (App's World), 474 (with_fixture), 493 (App::fixture), 618 to 620, 623 to 625 and 628 to 630 (the reset words Rolling, Plugins, Blueprint), 632 (Sample), 734 (reset) and 738 (seed). O7.2h puts web::Fixture between them and moves the reset words into fixture.rs, to 0. A grouped import wrapped over several lines is counted by program-fixture-lists."
 
 [[check]]
 id = "program-fixture-lists"
@@ -592,8 +592,8 @@ pattern = '\bfixture\b'
 files = ["crates/*/src/**/*.rs"]
 allowed = ["crates/obeya/src/fixture.rs", "crates/obeya/src/fixture/**", "crates/obeya/src/main.rs"]
 comment = "//"
-max = 1
-why = "Added by O7.1 (branch obeya-v2-o7-1) at today's count: program-fixture reads one line at a time, so a list rustfmt wraps would hide the fixture from it. The 1 is web.rs:43, which program-fixture counts too; O7.2h, to 0."
+max = 0
+why = "O7.2h (branch obeya-v2-o7-2h): 1 to 0, web.rs imports no fixture. Added by O7.1 (branch obeya-v2-o7-1) at today's count: program-fixture reads one line at a time, so a list rustfmt wraps would hide the fixture from it. The 1 is web.rs:43, which program-fixture counts too; O7.2h, to 0."
 
 [[check]]
 id = "fixture-web"
@@ -602,8 +602,8 @@ what = "the fixture names nothing of web but the Fixture hook it implements"
 pattern = 'crate::web\b(?!::Fixture\b)|crate::\{[^}]*\bweb\b|\bsuper::web\b(?!::Fixture\b)'
 files = ["crates/obeya/src/fixture.rs", "crates/obeya/src/fixture/**"]
 comment = "//"
-max = 3
-why = "Added by O7.1 (branch obeya-v2-o7-1) at today's count. The 3 in fixture.rs: 35 (use crate::web::App), 3543 and 3786 (web::make_chat_for_seed). O7.2h seeds through the store (Person::make_chat) and drops App, to 0. It counts the module itself (use crate::web; or super::web), so web::App after such an import is still seen at the import. A grouped import wrapped over several lines is counted by fixture-web-lists."
+max = 0
+why = "O7.2h (branch obeya-v2-o7-2h): 3 to 0. The fixture names web::Fixture alone: seed(world, stores, memory, first, now) makes its chats with Person::make_chat, so web::make_chat_for_seed and use crate::web::App went, and news_start takes no App. Added by O7.1 (branch obeya-v2-o7-1) at today's count. The 3 in fixture.rs: 35 (use crate::web::App), 3543 and 3786 (web::make_chat_for_seed). O7.2h seeds through the store (Person::make_chat) and drops App, to 0. It counts the module itself (use crate::web; or super::web), so web::App after such an import is still seen at the import. A grouped import wrapped over several lines is counted by fixture-web-lists."
 
 [[check]]
 id = "fixture-web-lists"

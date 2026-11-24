@@ -6,7 +6,6 @@
 mod api;
 mod chat;
 
-pub(crate) use api::make_chat_as as make_chat_for_seed;
 pub(crate) use chat::newest_press;
 
 use std::collections::{HashMap, HashSet};
@@ -21,7 +20,7 @@ use http_body_util::{BodyExt as _, Full, Limited};
 use hyper::body::Body;
 use hyper::header::{self, HeaderMap, HeaderValue};
 use hyper::{Method, Request, Response, StatusCode};
-use serde_json::{Value, json};
+use serde_json::json;
 use tokio::sync::mpsc;
 
 use crate::answers::{
@@ -40,9 +39,35 @@ use crate::memory::{Hit, Memory};
 use crate::model::Model;
 use crate::session::{Sessions, Standing};
 use crate::store::{Chat, Draft, Line, LineData, Speaker, Store, Summary};
-use crate::{Fut, Secret, assets, bridge, fixture};
+use crate::{Fut, Secret, assets, bridge};
 
 pub type Out = BoxBody<Bytes, Infallible>;
+
+/// The sample world `serve --fixture` runs on, as the program sees it. The
+/// fixture implements it; the program names nothing else of the fixture.
+pub trait Fixture: Send + Sync {
+    /// The one person, signed in everywhere.
+    fn login(&self) -> &str;
+    /// Whether the debug output is on in this world (D17).
+    fn experimental(&self) -> bool;
+    /// How long a chosen answer takes to go on.
+    fn choice_time(&self) -> Duration;
+    /// The sample news, counted from the first live connection after a
+    /// reset.
+    fn news_start(self: Arc<Self>);
+    /// A reset as the oracle asks for it: the world set from the route's
+    /// body, its debug and search settings too, `now` (ms) being when.
+    /// True for a first sign-in.
+    fn reset_from(&self, asked: &[u8], now: i64) -> bool;
+    /// The person's store and memory as the prototype seeds them.
+    fn seed(
+        &self,
+        stores: &dyn Store,
+        memory: &dyn Memory,
+        first: bool,
+        now: i64,
+    ) -> Result<(), String>;
+}
 
 const BODY_MAX: usize = 64 << 10;
 /// An attachment of 10 MB, as base64, with room for the JSON around it.
@@ -112,7 +137,7 @@ pub struct App {
     upstreams: Mutex<HashSet<(String, String)>>,
     tasks: Arc<AtomicUsize>,
     key: Option<Secret>,
-    fixture: Option<Arc<fixture::World>>,
+    fixture: Option<Arc<dyn Fixture>>,
     /// How long a canned helper takes, in the fixture.
     delay: Duration,
 }
@@ -471,7 +496,7 @@ impl App {
 
     /// The fixture's Obeya: everyone is its person, signed in, and canned
     /// helpers take `delay`.
-    pub fn with_fixture(mut self, world: Arc<fixture::World>, delay: Duration) -> App {
+    pub fn with_fixture(mut self, world: Arc<impl Fixture + 'static>, delay: Duration) -> App {
         self.fixture = Some(world);
         self.delay = delay;
         self
@@ -490,7 +515,7 @@ impl App {
         }
     }
 
-    pub(crate) fn fixture(&self) -> Option<&Arc<fixture::World>> {
+    pub(crate) fn fixture(&self) -> Option<&Arc<dyn Fixture>> {
         self.fixture.as_ref()
     }
 
@@ -598,50 +623,7 @@ impl App {
             (&Method::GET, ["assets", rest @ ..]) => return asset(&rest.join("/"), &headers),
             (&Method::GET, ["bridge", file]) => self.bridge(file, &headers),
             (&Method::POST, ["fixture", "reset"]) if self.fixture.is_some() => {
-                // `{"releases": "none"}`: a factory that plans no releases;
-                // `{"person": "first-sign-in"}`: a person not yet offered
-                // the tour; `{"presses": "unread"}`: a board answer that
-                // leaves the release presses out (D24); `{"roll":
-                // "prepare"}`: releases that roll on their own, and
-                // `{"roll": "prepared"}`, one prepared on its own a while
-                // ago (D13); `{"skills":
-                // "plugin"}`: a factory with the sample plugin, and `"down"`,
-                // one whose plugins cannot be read (D14); `{"kept":
-                // "labels"}`: a factory kept by labels alone, with no press
-                // on a ticket and no releases (D25);
-                // `{"experimental": "on"}`: the debug output and its filing
-                // (D17), with `"report": "none"` for a person who may not
-                // file; `{"search": "unread"}`: a search of the person's
-                // chats that cannot be read.
-                let b = serde_json::from_slice::<Value>(&raw).unwrap_or(Value::Null);
-                let rolling = match b["roll"].as_str() {
-                    Some("prepare") => fixture::Rolling::On,
-                    Some("prepared") => fixture::Rolling::Rolled,
-                    _ => fixture::Rolling::Off,
-                };
-                let plugins = match b["skills"].as_str() {
-                    Some("plugin") => fixture::Plugins::Sample,
-                    Some("down") => fixture::Plugins::Down,
-                    _ => fixture::Plugins::None,
-                };
-                let blueprint = match b["blueprint"].as_str() {
-                    Some("on") => fixture::Blueprint::On,
-                    Some("stale") => fixture::Blueprint::Stale,
-                    _ => fixture::Blueprint::Off,
-                };
-                let sample = fixture::Sample {
-                    unplanned: b["releases"] == "none",
-                    presses: b["presses"] != "unread",
-                    managed: b["kept"] != "labels",
-                    rolling,
-                    plugins,
-                    blueprint,
-                };
-                self.reset(sample, b["person"] == "first-sign-in").await;
-                if let Some(w) = &self.fixture {
-                    w.set_debug(b["experimental"] == "on", b["report"] != "none");
-                    w.set_search_down(b["search"] == "unread");
-                }
+                self.reset(&raw);
                 ok(&json!({"reset": true}))
             }
             (_, ["api", rest @ ..]) => {
@@ -731,11 +713,13 @@ impl App {
         ))
     }
 
-    async fn reset(self: &Arc<Self>, sample: fixture::Sample, first: bool) {
+    /// The fixture's world reset as `asked`, what it changed forgotten,
+    /// and the person's store seeded again.
+    fn reset(&self, asked: &[u8]) {
         if let Some(world) = &self.fixture {
-            world.reset(sample, self.now());
+            let first = world.reset_from(asked, self.now());
             self.forget();
-            let _ = fixture::seed(self, first);
+            let _ = world.seed(&*self.stores, &*self.memory, first, self.now());
         }
     }
 

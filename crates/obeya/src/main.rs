@@ -280,46 +280,16 @@ async fn serve_real(config: PathBuf, state: PathBuf, secrets: PathBuf) -> ExitCo
     ExitCode::SUCCESS
 }
 
-/// The fixture's own config, as `config.json` would name it: the world's
-/// one factory, served where it was bound. Its model is the fixture's, or
-/// the gateway `--gateway` names.
+/// The fixture's own config, served where it was bound. Its model is the
+/// fixture's, or the gateway `--gateway` names.
 fn fixture_config(at: &str, bound: Option<SocketAddr>, gateway: Option<&RealModel>) -> Config {
-    let (gateway_url, pool, model) = gateway.map_or_else(
-        || {
-            (
-                "http://gateway.example.org".to_owned(),
-                "fixture".to_owned(),
-                "fixture".to_owned(),
-            )
-        },
-        |g| (g.url.clone(), g.pool.clone(), g.model.clone()),
-    );
-    Config {
-        obeya: config::Obeya {
-            listen: bound.unwrap_or_else(|| SocketAddr::from(([127, 0, 0, 1], 0))),
-            url: format!("http://{at}"),
-            model,
-            pool,
-            limits: config::Limits::default(),
-            attachments: true,
-            memory: MemoryKind::Local,
-            // The fixture's own setting is its world's: off until a reset
-            // turns it on (`POST /fixture/reset {"experimental": "on"}`).
-            experimental: false,
-        },
-        gateway_url,
-        workshop: config::WorkshopReach {
-            url: "http://industry.example.org".to_owned(),
-            landing: "http://industry.example.org".to_owned(),
-        },
-        industry_version: "0.36.1".to_owned(),
-        factories: [(
-            fixture::FACTORY.to_owned(),
-            config::Factory { dashboard: None },
-        )]
-        .into_iter()
-        .collect(),
+    let mut config = fixture::site(at, bound);
+    if let Some(g) = gateway {
+        config.gateway_url.clone_from(&g.url);
+        config.obeya.pool.clone_from(&g.pool);
+        config.obeya.model.clone_from(&g.model);
     }
+    config
 }
 
 async fn serve_fixture(state: PathBuf, listen: String, gateway: Option<RealModel>) -> ExitCode {
@@ -369,9 +339,9 @@ async fn serve_fixture(state: PathBuf, listen: String, gateway: Option<RealModel
             stores,
             None,
         )
-        .with_fixture(world, FIXTURE_DELAY),
+        .with_fixture(Arc::clone(&world), FIXTURE_DELAY),
     );
-    if let Err(e) = fixture::seed(&app, false) {
+    if let Err(e) = fixture::seed(&world, &*app.stores, &*app.memory, false, app.now()) {
         eprintln!("tehas-obeya: the fixture could not be seeded: {e}");
         return ExitCode::from(1);
     }
