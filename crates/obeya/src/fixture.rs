@@ -1510,7 +1510,8 @@ pub struct World {
     /// Whether the person's chats cannot be searched in this world, as when
     /// memory fails (`{"search": "unread"}`).
     search_down: AtomicBool,
-    /// The world's time in milliseconds, as App's clock.
+    /// The world's time in milliseconds: the wall clock, or the one
+    /// `with_clock` hands it, so tests can set it beside App's.
     clock: Box<dyn Fn() -> i64 + Send + Sync>,
 }
 
@@ -1530,6 +1531,12 @@ impl World {
             search_down: AtomicBool::new(false),
             clock: Box::new(crate::clock::now_ms),
         }
+    }
+
+    /// The world with `f` as its clock, as `App::with_clock`.
+    pub fn with_clock(mut self, f: impl Fn() -> i64 + Send + Sync + 'static) -> World {
+        self.clock = Box::new(f);
+        self
     }
 
     fn now(&self) -> i64 {
