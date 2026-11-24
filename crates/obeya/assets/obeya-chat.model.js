@@ -102,7 +102,7 @@ function epicPresses(s, n) {
     releases: releaseChoices(s).filter((r) => r.slot !== "current" || col.slot === "current"), moving: !!s.busy["move:" + n] };
 }
 
-/** @param {import("./obeya-store.js").State} s @param {DOMStringMap} _p @param {number} now */
+/** @param {import("./obeya-store.js").State} s @param {unknown} _p @param {number} now */
 export function model(s, _p, now) {
   const cur = s.cur, c = cur.chat, R = refs(s), tk = ticketOf(s, cur.n || (c && !isWizard(c) ? c.ticket : null));
   /** @type {ChatModel} */

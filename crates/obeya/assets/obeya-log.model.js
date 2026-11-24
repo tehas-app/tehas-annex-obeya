@@ -30,7 +30,7 @@ function closing(s, e, now) {
   return { closed: true, who: e.who || "", bot: /\[bot\]$/.test(e.who || ""), at: ago(e.at, now), as: closeWordsOf(e).as, dup: of ? { n: of, href: chatAt(s.base, { n: of }) } : null };
 }
 
-/** @param {import("./obeya-store.js").State} s @param {DOMStringMap} _p @param {number} now @returns {LogModel} */
+/** @param {import("./obeya-store.js").State} s @param {unknown} _p @param {number} now @returns {LogModel} */
 export function model(s, _p, now) {
   const n = logOf(s);
   if (!n || s.logHidden) return { open: false };
