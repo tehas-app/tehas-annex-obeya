@@ -1196,7 +1196,10 @@ impl Person {
 
     /// A read of the person's database, its failure named, so a caller can
     /// tell a failure from an empty answer.
-    fn read<T>(&self, f: impl FnOnce(&mut Connection) -> rusqlite::Result<T>) -> Result<T, StoreFail> {
+    fn read<T>(
+        &self,
+        f: impl FnOnce(&mut Connection) -> rusqlite::Result<T>,
+    ) -> Result<T, StoreFail> {
         let mut db = lock(&self.conn);
         f(&mut db).map_err(|e| StoreFail::of(&e))
     }
