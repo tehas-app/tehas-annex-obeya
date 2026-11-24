@@ -1,6 +1,6 @@
 use hyper::Method;
-use obeya::model::{Answer, Message};
 use obeya_core::asks::{AsCame, MoveAsk, Place};
+use obeya_port::model::{Answer, Message};
 use serde_json::json;
 
 use crate::common::{Ask, Sent, World, calls, results, says};

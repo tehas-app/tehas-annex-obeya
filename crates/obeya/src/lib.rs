@@ -11,9 +11,6 @@
 // is, so it rides in the Err of a Result however large it is.
 #![allow(clippy::result_large_err)]
 
-use std::future::Future;
-use std::pin::Pin;
-
 pub mod assets;
 pub mod clock;
 pub mod config;
@@ -24,8 +21,6 @@ pub mod industry;
 pub mod live;
 pub mod mask;
 pub mod memory;
-pub mod model;
-pub mod origin;
 mod secrets;
 pub mod session;
 pub mod store;
@@ -34,24 +29,8 @@ pub mod turn;
 pub mod web;
 
 pub use obeya_core::{answers, decide};
+pub use obeya_port::Secret;
 pub use secrets::{GATEWAY_KEY_FILE, KEY_MIN, OBEYA_KEY, group_secret, obeya_key, scrubbed};
-
-/// A future a trait object can hand back.
-pub type Fut<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
-
-/// A key. No `Debug` and no `Display`, so it does not reach a log by
-/// accident.
-pub struct Secret(String);
-
-impl Secret {
-    pub fn new(s: impl Into<String>) -> Secret {
-        Secret(s.into())
-    }
-
-    fn text(&self) -> &str {
-        &self.0
-    }
-}
 
 /// Whether two secrets are equal, in a time that says neither where they
 /// differ nor how long either is: their hashes are compared, every byte.

@@ -9,11 +9,9 @@ use std::sync::{Arc, Mutex};
 use bytes::Bytes;
 use http_body_util::{BodyExt as _, Full};
 use hyper::{Method, Request};
-use obeya::Fut;
 use obeya::config::{self, Config, Factory, Limits, MemoryKind, WorkshopReach};
-use obeya::industry::{Industry, On, read};
-use obeya::memory::{self, Doc, Hit, LocalMemory, Memory};
-use obeya::model::{Answer, Args, Failure, Message, Model, ToolCall, ToolSpec};
+use obeya::industry::read;
+use obeya::memory::LocalMemory;
 use obeya::store::{Cleared, Command, Person, SqliteStore, Store, StoreFail};
 use obeya::web::App;
 use obeya_core::answers::{
@@ -26,6 +24,10 @@ use obeya_core::asks::{
     ReleaseKind, ReportAsk,
 };
 use obeya_core::outcomes::{Down, Fail};
+use obeya_port::Fut;
+use obeya_port::industry::{Industry, On};
+use obeya_port::memory::{self, Doc, Hit, Memory};
+use obeya_port::model::{Answer, Args, Failure, Message, Model, ToolCall, ToolSpec};
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
 
@@ -932,7 +934,7 @@ impl World {
             model.clone(),
             memory.clone(),
             stores,
-            Some(obeya::Secret::new(KEY)),
+            Some(obeya_port::Secret::new(KEY)),
         )
         .with_bridge_header(obeya::industry::http::KEY_HEADER)
         .with_clock(move || c.load(Ordering::SeqCst));

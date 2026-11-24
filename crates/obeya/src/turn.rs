@@ -10,8 +10,6 @@ use std::sync::Arc;
 
 use serde_json::{Value, json};
 
-use crate::industry::On;
-use crate::model::{Failure, Message, Shown};
 use crate::store::{
     Action, ChatKind, Choice, Choices, EditState, LineData, Press, Speaker, StoreFail,
 };
@@ -20,6 +18,8 @@ use crate::web::App;
 use obeya_core::answers::Verbatim;
 use obeya_core::decide;
 use obeya_core::outcomes::Fail;
+use obeya_port::industry::On;
+use obeya_port::model::{Failure, Message, Shown};
 
 const SYSTEM_WIZARD: &str = include_str!("system-wizard.md");
 const SYSTEM_TICKET: &str = include_str!("system-ticket.md");

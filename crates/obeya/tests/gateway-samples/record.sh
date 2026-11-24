@@ -6,8 +6,8 @@
 # The commit is unpacked into <directory>/obeya. tests/it/gateway_samples.rs
 # is put in from the checked-out branch with what that commit needs: the
 # crates' paths as that commit's one crate wrote them (obeya_core::digest's
-# hex and sha256 were obeya's own, and obeya_core's modules obeya's), the
-# chat's kind as a word ("wizard", "ticket", "epic") where the branch has
+# hex and sha256 were obeya's own, and obeya_core's and obeya_port's modules
+# obeya's), the chat's kind as a word ("wizard", "ticket", "epic") where the branch has
 # ChatKind, a tool set written as JSON where the branch writes the port's
 # ToolSpec through the gateway, and common::signed_in_industry, the fake
 # industry's start that came later, written out. The samples land in
@@ -42,11 +42,12 @@ test "$(grep -c '"enum": \["idea", "queue", "plan", "build", "review", "stop", "
     { echo "the stage filter is not the one change" >&2; exit 1; }
 
 it="$out/obeya/crates/obeya/tests/it"
-sed -e 's/obeya_core::digest::/obeya::/g' -e 's/obeya_core::/obeya::/g' \
+sed -e 's/obeya_core::digest::/obeya::/g' -e 's/obeya_core::/obeya::/g' -e 's/obeya_port::/obeya::/g' \
     -e 's/use obeya::store::{ChatKind, SqliteStore};/use obeya::store::Stores;/' -e 's/SqliteStore::open(\(.*\), obeya::clock::now_ms)/Stores::open(\1)/' -e 's/SqliteStore::open/Stores::open/' \
     -e 's/\[ChatKind::Wizard, ChatKind::Ticket, ChatKind::Epic\]/["wizard", "ticket", "epic"]/' \
     "$repo/crates/obeya/tests/it/gateway_samples.rs" >"$it/gateway_samples.rs"
 ! grep -n 'obeya_core' "$it/gateway_samples.rs" || { echo "obeya_core is still named" >&2; exit 1; }
+! grep -n 'obeya_port' "$it/gateway_samples.rs" || { echo "obeya_port is still named" >&2; exit 1; }
 ! grep -n 'ChatKind' "$it/gateway_samples.rs" || { echo "ChatKind is still named" >&2; exit 1; }
 # The tool sets as v0.6.3 hands them out, JSON, in place of the port's.
 awk '/^\/\/\/ A tool set as the gateway is sent it/ { skip = 1;

@@ -18,39 +18,7 @@ use serde_json::Value;
 
 use crate::store::{Remembered, Store};
 use obeya_core::related;
-
-pub trait Memory: Send + Sync {
-    fn add(&self, login: &str, doc: &Doc) -> Result<(), Fail>;
-    fn search_words(&self, login: &str, words: &str, limit: usize) -> Result<Vec<Hit>, Fail>;
-    fn search_meaning(&self, login: &str, words: &str, limit: usize) -> Result<Vec<Hit>, Fail>;
-    fn remove(&self, login: &str, factory: &str, cid: &str) -> Result<(), Fail>;
-    fn clear(&self, login: &str) -> Result<(), Fail>;
-}
-
-/// Why a call to memory came to nothing, as on the industry port.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Fail {
-    /// The index or `vipune` could not be reached, or did not answer in
-    /// time.
-    Down,
-    /// `vipune` answered, and said no: it ended without success.
-    Refused,
-    /// `vipune` answered in a shape memory cannot read: never read as no
-    /// hits.
-    Unreadable,
-}
-
-impl std::fmt::Display for Fail {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(match self {
-            Fail::Down => "down",
-            Fail::Refused => "refused",
-            Fail::Unreadable => "unreadable",
-        })
-    }
-}
-
-impl std::error::Error for Fail {}
+use obeya_port::memory::{Doc, Fail, Hit, Memory};
 
 /// The store's own failures are memory's index out of reach. The store
 /// names its outcomes in O6.13.
@@ -58,53 +26,28 @@ fn down(_: String) -> Fail {
     Fail::Down
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Doc {
-    pub factory: String,
-    pub cid: String,
-    pub seq: u64,
-    pub at: i64,
-    pub who: String,
-    pub text: String,
-}
-
 /// The store's row as memory's own, and back: the store names nothing of
-/// memory's.
-impl From<Remembered> for Doc {
-    fn from(r: Remembered) -> Doc {
-        Doc {
-            factory: r.factory,
-            cid: r.cid,
-            seq: r.seq,
-            at: r.at,
-            who: r.who,
-            text: r.text,
-        }
+/// memory's, and the port nothing of the store's.
+fn doc_of(r: Remembered) -> Doc {
+    Doc {
+        factory: r.factory,
+        cid: r.cid,
+        seq: r.seq,
+        at: r.at,
+        who: r.who,
+        text: r.text,
     }
 }
 
-impl From<&Doc> for Remembered {
-    fn from(d: &Doc) -> Remembered {
-        Remembered {
-            factory: d.factory.clone(),
-            cid: d.cid.clone(),
-            seq: d.seq,
-            at: d.at,
-            who: d.who.clone(),
-            text: d.text.clone(),
-        }
+fn remembered_of(d: &Doc) -> Remembered {
+    Remembered {
+        factory: d.factory.clone(),
+        cid: d.cid.clone(),
+        seq: d.seq,
+        at: d.at,
+        who: d.who.clone(),
+        text: d.text.clone(),
     }
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Hit {
-    pub factory: String,
-    pub cid: String,
-    pub seq: u64,
-    pub at: i64,
-    pub who: String,
-    pub snippet: String,
-    pub related: bool,
 }
 
 /// The words of a query FTS5 can take: letters and digits only, each
@@ -198,7 +141,7 @@ impl Memory for LocalMemory {
         }
         self.stores
             .person(login)
-            .and_then(|p| p.remember(&Remembered::from(doc)))
+            .and_then(|p| p.remember(&remembered_of(doc)))
             .map_err(down)
     }
 
@@ -396,7 +339,7 @@ impl VipuneMemory {
             .map_err(down)?;
         let mut missed = None;
         for r in rows {
-            let text = Self::tagged(&Doc::from(r));
+            let text = Self::tagged(&doc_of(r));
             if let Err(e) = self.run(login, ADD, &text) {
                 missed.get_or_insert(e);
             }

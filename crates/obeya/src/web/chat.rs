@@ -13,7 +13,6 @@ use hyper::{Response, StatusCode};
 use serde_json::{Value, json};
 
 use super::{App, Out, Who, error};
-use crate::industry::On;
 use crate::live::News;
 use crate::store::{
     Act, Action, ChatKind, Choice, Choices, EditState, Internal, Line, LineData, Person, Pressed,
@@ -29,6 +28,7 @@ use obeya_core::decide::news;
 use obeya_core::decide::releases::Slot;
 use obeya_core::decide::state::Stage;
 use obeya_core::outcomes::{Down, Fail, Why};
+use obeya_port::industry::On;
 
 /// What the helper says when the person's own store cannot be read: never
 /// an empty chat, "not shared" or "no such command".
