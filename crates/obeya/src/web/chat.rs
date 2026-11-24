@@ -28,6 +28,16 @@ use crate::store::{
 use crate::tools::{self, NOT_SHARED};
 use crate::turn::{self, Mode};
 
+/// What the helper says when the person's own store cannot be read: never
+/// an empty chat, "not shared" or "no such command".
+const CHATS_UNREAD: &str = "Your chats cannot be read just now. Try again soon.";
+
+/// A press whose store cannot be read: a failure the page shows, never
+/// "gone".
+fn store_failed() -> Response<Out> {
+    error(StatusCode::INTERNAL_SERVER_ERROR, super::WENT_WRONG)
+}
+
 const ASK_KIND: &str = "Is this an idea for something new or better, or is something not working?";
 const IDEA: &str = "An idea for something new or better";
 const PROBLEM: &str = "Something isn't working";
@@ -136,10 +146,16 @@ pub(super) async fn respond(
 ) -> bool {
     tokio::time::sleep(app.delay()).await;
     let Ok(p) = app.stores.person(&login) else {
+        helper(&app, &login, &factory, &cid, CHATS_UNREAD, vec![], false);
         return false;
     };
-    let Ok(Some(chat)) = p.chat(&factory, &cid) else {
-        return false;
+    let chat = match p.chat(&factory, &cid) {
+        Ok(Some(chat)) => chat,
+        Ok(None) => return false,
+        Err(_) => {
+            helper(&app, &login, &factory, &cid, CHATS_UNREAD, vec![], false);
+            return false;
+        }
     };
     let text = text.trim().to_owned();
     if chat.kind == ChatKind::Wizard && text == START {
@@ -167,8 +183,12 @@ pub(super) async fn respond(
                 app.send_chat(&login, &factory, &other.cid);
                 own.push(r);
             }
-            _ => {
+            Ok(None) => {
                 helper(&app, &login, &factory, &cid, NOT_SHARED, vec![], false);
+                wrote = true;
+            }
+            Err(_) => {
+                helper(&app, &login, &factory, &cid, CHATS_UNREAD, vec![], false);
                 wrote = true;
             }
         }
@@ -215,9 +235,11 @@ pub(super) async fn respond(
         return false;
     }
     if !wrote && own.is_empty() {
-        let lines = p.lines(&cid).unwrap_or_default();
+        let (Ok(lines), Ok(chats)) = (p.lines(&cid), p.chats(&factory)) else {
+            helper(&app, &login, &factory, &cid, CHATS_UNREAD, vec![], false);
+            return false;
+        };
         if !mid_question(&lines) {
-            let chats = p.chats(&factory).unwrap_or_default();
             // A new chat named by this very message is about nothing yet.
             let fresh = chat.kind == ChatKind::Wizard && lines.len() <= 1;
             let texts: Vec<(String, String)> = chats
@@ -346,7 +368,10 @@ async fn command(
             let Ok(p) = app.stores.person(login) else {
                 return false;
             };
-            let own = p.commands(factory).unwrap_or_default();
+            let Ok(own) = p.commands(factory) else {
+                say(CHATS_UNREAD);
+                return false;
+            };
             let found = own.into_iter().find(|c| c.name == name).map(|c| {
                 let src = if c.shared { "yours, shared" } else { "yours" };
                 (c.text, src.to_owned())
@@ -463,9 +488,16 @@ fn tell_millwright_in(
     let Ok(p) = app.stores.person(login) else {
         return;
     };
-    let told: std::collections::BTreeSet<String> = p
-        .lines(cid)
-        .unwrap_or_default()
+    // Lines that cannot be read are logged: read as none, every act would
+    // be told again.
+    let lines = match p.lines(cid) {
+        Ok(lines) => lines,
+        Err(e) => {
+            eprintln!("tehas-obeya: the millwright's notes: {e}");
+            return;
+        }
+    };
+    let told: std::collections::BTreeSet<String> = lines
         .iter()
         .filter_map(|l| l.data.internal.as_ref().map(|i| i.millwright.clone()))
         .collect();
@@ -510,12 +542,19 @@ pub(super) async fn millwright_round(app: &Arc<App>, factory: &str, session: &st
         let Some(login) = login_of(app, &key) else {
             continue;
         };
-        let direct = app
+        // A chat that cannot be read is logged and not told, as a notice
+        // to the chats about a ticket is.
+        let direct = match app
             .stores
             .person(&login)
-            .ok()
-            .and_then(|p| p.chat(factory, &cid).ok().flatten())
-            .is_some_and(|c| c.kind == ChatKind::Ticket && c.ticket == Some(n));
+            .and_then(|p| Ok(p.chat(factory, &cid)?))
+        {
+            Ok(c) => c.is_some_and(|c| c.kind == ChatKind::Ticket && c.ticket == Some(n)),
+            Err(e) => {
+                eprintln!("tehas-obeya: the millwright's notes: {e}");
+                continue;
+            }
+        };
         tell_millwright_in(
             app,
             &login,
@@ -1101,7 +1140,10 @@ pub(super) fn choosable(
     choice: &str,
 ) -> Result<(), Response<Out>> {
     let gone = || error(StatusCode::CONFLICT, CLOSED);
-    let line = p.line(cid, seq).ok().flatten().ok_or_else(gone)?;
+    let line = p
+        .line(cid, seq)
+        .map_err(|_| store_failed())?
+        .ok_or_else(gone)?;
     let it = line
         .data
         .choices
@@ -1196,16 +1238,17 @@ pub(super) async fn choose(
         Action::Open { n } => go = json!({"ticket": n}),
         Action::Continue { cid: other, seq } => {
             let other = other.as_str();
-            let Ok(Some(there)) = p.chat(factory, other) else {
+            let there = p.chat(factory, other).map_err(|_| store_failed())?;
+            let here = p.chat(factory, cid).map_err(|_| store_failed())?;
+            let (Some(there), Some(here)) = (there, here) else {
                 return Err(gone());
             };
-            let Ok(Some(here)) = p.chat(factory, cid) else {
-                return Err(gone());
-            };
-            let moved = seq
-                .and_then(|s| p.line(cid, s).ok().flatten())
-                .map(|l| l.text)
-                .unwrap_or_default();
+            let moved = match seq {
+                Some(s) => p.line(cid, s).map_err(|_| store_failed())?,
+                None => None,
+            }
+            .map(|l| l.text)
+            .unwrap_or_default();
             note(
                 app,
                 login,
@@ -1252,14 +1295,13 @@ pub(super) async fn choose(
         }
         Action::Sendto { cid: other, seq } => {
             let other = other.as_str();
-            let Ok(Some(_)) = p.chat(factory, other) else {
+            let Some(there) = p.chat(factory, other).map_err(|_| store_failed())? else {
                 return Err(gone());
             };
-            let here = p.chat(factory, cid).ok().flatten();
+            let here = p.chat(factory, cid).map_err(|_| store_failed())?;
             let text = p
                 .line(cid, seq)
-                .ok()
-                .flatten()
+                .map_err(|_| store_failed())?
                 .map(|l| l.text)
                 .unwrap_or_default();
             let from = here
@@ -1284,12 +1326,7 @@ pub(super) async fn choose(
             }
             let _ = p.set_unread(other, Some("a message"));
             app.send_chat(login, factory, other);
-            let n = app
-                .stores
-                .person(login)
-                .ok()
-                .and_then(|p| p.chat(factory, other).ok().flatten())
-                .and_then(|c| c.ticket);
+            let n = there.ticket;
             note(
                 app,
                 login,
@@ -1300,7 +1337,7 @@ pub(super) async fn choose(
         }
         Action::Share { name } => {
             let name = name.as_str();
-            let own = p.commands(factory).unwrap_or_default();
+            let own = p.commands(factory).map_err(|_| store_failed())?;
             if let Some(mut c) = own.into_iter().find(|c| c.name == name) {
                 c.shared = true;
                 let _ = p.save_command(factory, &c, app.now());
@@ -1368,8 +1405,14 @@ fn chats_about(app: &App, factory: &str, n: u64) -> Vec<(String, Arc<Person>, St
         let Ok(p) = app.stores.person(&login) else {
             continue;
         };
-        let Ok(Some(chat)) = p.chat(factory, &cid) else {
-            continue;
+        let chat = match p.chat(factory, &cid) {
+            Ok(Some(chat)) => chat,
+            Ok(None) => continue,
+            // Logged and not told, never read as a chat that is gone.
+            Err(e) => {
+                eprintln!("tehas-obeya: a chat about #{n}: {e}");
+                continue;
+            }
         };
         let direct = chat.kind == ChatKind::Ticket && chat.ticket == Some(n);
         out.push((login, p, cid, direct));
@@ -1501,9 +1544,14 @@ pub(super) fn status_change(app: &Arc<App>, factory: &str, n: u64, from: &str, t
 /// by one turn, once the ticket is no longer frozen.
 fn catch_up(app: &Arc<App>, factory: &str, at: (&str, &Person, &str)) {
     let (login, p, cid) = at;
-    let kept: Vec<Line> = p
-        .lines(cid)
-        .unwrap_or_default()
+    let lines = match p.lines(cid) {
+        Ok(lines) => lines,
+        Err(e) => {
+            eprintln!("tehas-obeya: what was kept for later: {e}");
+            return;
+        }
+    };
+    let kept: Vec<Line> = lines
         .into_iter()
         .filter(|l| l.data.queued == Some(Queued::Waiting))
         .collect();
@@ -1530,9 +1578,16 @@ fn catch_up(app: &Arc<App>, factory: &str, at: (&str, &Person, &str)) {
 pub(super) fn preview_up(app: &Arc<App>, factory: &str, n: u64, link: &decide::tickets::TryIt) {
     let title = app.ticket(factory, n).map(|t| t.title).unwrap_or_default();
     for (login, p, cid, direct) in chats_about(app, factory, n) {
-        let lines: Vec<crate::store::Status> = p
-            .lines(&cid)
-            .unwrap_or_default()
+        // Lines that cannot be read are logged and not told: read as none,
+        // the address would be told again.
+        let lines = match p.lines(&cid) {
+            Ok(lines) => lines,
+            Err(e) => {
+                eprintln!("tehas-obeya: a chat about #{n}: {e}");
+                continue;
+            }
+        };
+        let lines: Vec<crate::store::Status> = lines
             .into_iter()
             .filter(|l| l.who == Speaker::Status)
             .filter_map(|l| l.data.status)
