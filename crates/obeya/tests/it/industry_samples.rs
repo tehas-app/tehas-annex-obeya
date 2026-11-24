@@ -1299,7 +1299,7 @@ fn viewed(t: &answers::Ticket) -> &'static str {
 fn boarded(b: &Board) -> &'static str {
     match b {
         Board::Read(_) => "read",
-        Board::NotPlanned => "not planned",
+        Board::NotPlanned { .. } => "not planned",
     }
 }
 
@@ -2714,7 +2714,12 @@ fn statuses_read_by_name() {
     // A factory that plans no releases is an empty plan when the board is
     // read; a press on its releases is no Obeya there.
     let none = json!({"error": read::NO_RELEASES}).to_string();
-    assert_eq!(read::releases(404, none.as_bytes()), Ok(Board::NotPlanned));
+    assert_eq!(
+        read::releases(404, none.as_bytes()),
+        Ok(Board::NotPlanned {
+            said: read::NO_RELEASES.to_owned()
+        })
+    );
     assert_eq!(why(read::plan(404, none.as_bytes())), Why::Missing);
     assert_eq!(
         why(read::release_pressed(404, none.as_bytes())),

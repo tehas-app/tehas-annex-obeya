@@ -58,7 +58,7 @@ pub struct Refusal {
     body: Verbatim,
 }
 
-/// The kinds of no Obeya tells apart. Only `industry::read` maps statuses
+/// The kinds of no Obeya tells apart. Only industry's reader maps statuses
 /// to them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Why {
@@ -113,7 +113,7 @@ impl Refusal {
     }
 
     /// A refusal as industry gave it: its status and its body as they
-    /// came. Only `industry::read` builds one this way.
+    /// came. Only industry's reader builds one this way.
     pub fn answered(why: Why, said: Option<String>, status: u16, body: Verbatim) -> Refusal {
         Refusal {
             why,

@@ -20,7 +20,7 @@ use crate::asks::{
 };
 use crate::decide;
 use crate::decide::releases::Slot;
-use crate::industry::{self, Down, Fail, On, Refusal, Why};
+use crate::industry::{Down, Fail, On, Refusal, Why};
 use crate::live::{ChannelBody, KEEP_OPEN, News};
 use crate::store::{
     Chat, ChatKind, Claim, Command, File, Filed, LineData, Speaker, Stale, Summary,
@@ -233,9 +233,9 @@ async fn factory(
             // A factory that plans no releases, its milestones kept by hand or
             // none at all: the page reads it as an empty plan, not as a
             // factory it cannot reach.
-            Ok(Board::NotPlanned) => json_reply(
+            Ok(Board::NotPlanned { said }) => json_reply(
                 StatusCode::NOT_FOUND,
-                &json!({"error": industry::read::NO_RELEASES, "planned": false}),
+                &json!({"error": said, "planned": false}),
             ),
             Err(e) => releases_reply::<ReleasesAnswer>(app, who, Err(e)),
         },

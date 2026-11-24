@@ -126,11 +126,11 @@ pub fn tickets(status: u16, bytes: &[u8]) -> Result<Tickets, Fail> {
 pub fn releases(status: u16, bytes: &[u8]) -> Result<Board, Fail> {
     match answered::<ReleasesAnswer>(Caller::Factory, status, bytes) {
         Ok(a) => Ok(Board::Read(a)),
-        Err(Fail::Refused(r))
-            if r.why == Why::Missing && r.said.as_deref() == Some(NO_RELEASES) =>
-        {
-            Ok(Board::NotPlanned)
-        }
+        Err(Fail::Refused(Refusal {
+            why: Why::Missing,
+            said: Some(said),
+            ..
+        })) if said == NO_RELEASES => Ok(Board::NotPlanned { said }),
         Err(f) => Err(f),
     }
 }
