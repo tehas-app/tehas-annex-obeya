@@ -927,6 +927,23 @@ decide, or read time, in the shell:
   `decide` that takes the ticket as read. The `Instant` stays: a
   duration is not the time a decision reads.
 
+#### Departures (R9: exit 0 is never reached)
+
+The Contract names exit 0, "done". A serve is never done by itself: it
+runs until a signal ends it. `App::serve` (`src/web.rs:565`) loops
+forever, no signal is handled, and the `ExitCode::SUCCESS` after it in
+`src/main.rs` (`:285`, `:358`) is never reached. A stop ends the process
+by the signal, with no exit code. `tests/it/serve.rs`
+(`a_serve_runs_until_it_is_stopped_and_the_stop_is_the_signals`) pins
+it.
+
+- Cause: the `serve` command line and its exit codes are a frozen
+  contract. A graceful stop on SIGTERM that exits 0 changes how
+  industry's unit sees the process stop, so it is not a refactoring.
+- End: the owner's call, before the beta (the plan's "Open, for the
+  owner"). A yes adds the graceful stop and changes that test to exit
+  0; a no writes this departure as one that stays.
+
 #### Known gap: a ticket industry cannot read (industry #1736)
 
 Not a departure of Obeya's, but a gap another part causes, written here
@@ -1140,7 +1157,7 @@ Written by industry; every table refuses unknown keys (`src/config.rs:16-89`, a 
 | The fixture on a real model | `[--gateway URL --pool NAME --model ID --secrets DIR] [--live]` | v0.4.0 |
 | Industry's key | `INDUSTRY_OBEYA_KEY` in the environment, at least 32 characters, one word | v0.1.0 |
 | The gateway key | the file `INDUSTRY_GATEWAY_KEY_MILLWRIGHT` in `--secrets`, mode 600, or 640 and root's | v0.1.0 |
-| Exit codes | 0 done; 1 failed; 64 bad argument; 78 a setting or secret missing or wrong, or a store written by a newer Obeya | v0.1.0 |
+| Exit codes | 0 done (never reached today: a serve runs until a signal ends it, see below); 1 failed; 64 bad argument; 78 a setting or secret missing or wrong, or a store written by a newer Obeya | v0.1.0 |
 
 The exit codes as `src/main.rs` gives them (its usage at `:42`), each
 pinned in `tests/it/serve.rs`. 78: `ready` refuses a setting or secret
@@ -1153,8 +1170,9 @@ recovery that fails, a listen address that cannot be bound (`bind`,
 is "done", and a serve is never done by itself: `App::serve` loops until
 the process is stopped, no signal is handled, and a stop is the
 signal's, with no exit code, so the `ExitCode::SUCCESS` after it
-(`:285`, `:358`) is not reached. A graceful stop that exits 0 would
-change that test on purpose.
+(`:285`, `:358`) is not reached. This is a departure, "Departures (R9:
+exit 0 is never reached)", and whether a graceful stop on SIGTERM exits
+0 is the owner's call before the beta.
 
 ### The bridge fragment
 
