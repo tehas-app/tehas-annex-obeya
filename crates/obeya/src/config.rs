@@ -48,6 +48,12 @@ pub struct Limits {
     pub tokens_per_person_per_day: u64,
 }
 
+impl Limits {
+    /// The keys' names, which a refused message names its limit by.
+    pub const MESSAGES: &'static str = "messages_per_10_minutes";
+    pub const TOKENS: &'static str = "tokens_per_person_per_day";
+}
+
 impl Default for Limits {
     fn default() -> Limits {
         Limits {

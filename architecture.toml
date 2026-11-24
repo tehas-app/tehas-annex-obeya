@@ -594,6 +594,17 @@ comment = "//"
 max = 0
 why = "Added by O7.1 (branch obeya-v2-o7-1) at today's count, 0: O6.12 and O6.13 moved memory's SQL behind the store's own methods, so the 5 the O7 design counted at 11179cc (memory.rs) had gone. Person::with and Person::read stay pub for the tests that break a store on purpose; this holds every src outside the store off them."
 
+[[check]]
+id = "config-keys"
+rule = "R1"
+what = "config.json's keys are named only in config.rs: no other module writes a key that is the config's alone as a string, or restates the config's fields in a struct of its own; the program reads the parsed config::Config"
+pattern = '"(gateway_url|industry_version|messages_per_10_minutes|tokens_per_person_per_day|workshop|factories|dashboard|landing|listen)"|\bpub\s+(gateway_url|industry_version|workshop|landing|attachments|experimental|limits|dashboard)\s*:'
+files = ["crates/obeya/src/**/*.rs"]
+allowed = ["crates/obeya/src/config.rs"]
+comment = "//"
+max = 0
+why = "Added by O6.14b (branch obeya-v2-o6-14b) at 0. Before it the pattern counted 6: web::Site restated landing, attachments, experimental and limits (src/web.rs), copied field by field in main.rs, and web/api.rs limit_word wrote messages_per_10_minutes and tokens_per_person_per_day again. App holds config::Config since, the fixture builds its own Config in main.rs, and the refusal reads Limits::MESSAGES and Limits::TOKENS, which a test holds equal to the keys. The restated fields are the config's own, not url, version or factories, which other types name for other things."
+
 # R5: reported for review, not checked.
 
 [[report]]

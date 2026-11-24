@@ -7,7 +7,7 @@ use crate::answers::{Pin, ReleasesAnswer};
 
 /// A release a person plans with: the latest release's minor, which takes
 /// patches, the minor worked toward, or the backlog.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Slot {
     Current,
     Next,
