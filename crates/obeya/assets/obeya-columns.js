@@ -3,6 +3,7 @@
 // whether the logbook is put away are this browser's own, kept in it by
 // the page's keys (P.kept).
 // Loaded once the first view is drawn. No library.
+/** @import { Page } from "./obeya-types" */
 
 /** The logbook's margins, outside the width of its box. */
 const LOG_EDGE = 36;
@@ -34,10 +35,10 @@ export const fold = (box, to) => [
  * slowly; brought back, the chat narrows to make room. The theme turns CSS
  * transitions off, so this runs on the Web Animations API, and not at all
  * where motion is reduced or the screen is too narrow for the column.
- * @param {any} P the page (obeya-page.js) @param {boolean} hide
+ * @param {Page} P the page (obeya-page.js) @param {boolean} hide
  */
 export function hideLog(P, hide) {
-  const w = /** @type {Window & typeof globalThis} */ (P.w), d = /** @type {Document} */ (P.d);
+  const w = P.w, d = P.d;
   const page = /** @type {HTMLElement} */ (d.querySelector(".obeya-page")), log = /** @type {HTMLElement} */ (d.getElementById("obeya-log"));
   const from = page.classList.contains("obeya-has-log") ? log.getBoundingClientRect() : null;
   const still = w.matchMedia("(prefers-reduced-motion: reduce)").matches || w.innerWidth < 1200;
@@ -83,10 +84,10 @@ export function hideLog(P, hide) {
  * The handles between the columns: drag, or focus and use the arrow keys
  * (Shift for a bigger step); a double click puts the column back to its
  * width. The logbook's handle dragged far to the right puts it away.
- * @param {any} P the page (obeya-page.js) @returns {() => void} what stops them
+ * @param {Page} P the page (obeya-page.js) @returns {() => void} what stops them
  */
 export function columns(P) {
-  const w = /** @type {Window & typeof globalThis} */ (P.w), d = /** @type {Document} */ (P.d);
+  const w = P.w, d = P.d;
   const page = /** @type {HTMLElement | null} */ (d.querySelector(".obeya-page"));
   const $ = (/** @type {string} */ id) => /** @type {HTMLElement | null} */ (d.getElementById(id));
   /** @typedef {{ handle: HTMLElement, prop: string, min: number, max: number, now: () => number, at: (x: number, box: DOMRect) => number, grow: Record<string, number> }} Side */
@@ -108,7 +109,7 @@ export function columns(P) {
   };
   /** @type {(() => void)[]} */
   const offs = [];
-  /** @param {EventTarget} t @param {string} type @param {(e: any) => void} fn */
+  /** @template {keyof HTMLElementEventMap} K @param {HTMLElement} t @param {K} type @param {(e: HTMLElementEventMap[K]) => void} fn */
   const on = (t, type, fn) => { t.addEventListener(type, fn); offs.push(() => t.removeEventListener(type, fn)); };
   for (const s of sides) {
     s.handle.setAttribute("aria-valuemin", String(s.min));
@@ -116,7 +117,7 @@ export function columns(P) {
     try { const v = Number(w.localStorage.getItem(key(s))); if (v) page.style.setProperty(s.prop, v + "px"); } catch (_) { /* the default width */ }
     // No text is selected while a handle is dragged.
     on(s.handle, "mousedown", (e) => e.preventDefault());
-    on(s.handle, "pointerdown", (/** @type {PointerEvent} */ e) => {
+    on(s.handle, "pointerdown", (e) => {
       e.preventDefault();
       w.getSelection()?.removeAllRanges();
       s.handle.setPointerCapture(e.pointerId);
@@ -140,7 +141,7 @@ export function columns(P) {
       s.handle.addEventListener("pointerup", up, { once: true });
       s.handle.addEventListener("pointercancel", up, { once: true });
     });
-    on(s.handle, "keydown", (/** @type {KeyboardEvent} */ e) => {
+    on(s.handle, "keydown", (e) => {
       if (!(e.key in s.grow)) return;
       e.preventDefault();
       set(s, s.now() + s.grow[e.key] * (e.shiftKey ? 64 : 16), true);

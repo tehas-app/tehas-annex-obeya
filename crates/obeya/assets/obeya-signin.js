@@ -1,10 +1,11 @@
 // Signing in (the spec, section 4): the landing site's sign-in opens in a
 // pop-up with the challenge of a verifier only this page holds, and the
-// one-use code it posts back, from that origin and that pop-up alone, is
-// traded for a session with the verifier. SHA-256 is computed here, since
-// crypto.subtle is missing on a page served over plain http, as industry's
-// wizard page does. Loaded when the page is signed out.
+// one-use code it posts back, from that origin and pop-up alone, is
+// traded for a session with the verifier. SHA-256 is computed here, as in
+// industry's wizard: crypto.subtle is missing on a page served over plain
+// http. Loaded when signed out.
 import { button, el, face } from "./obeya-kit.js";
+/** @import { Page } from "./obeya-types" */
 
 /** @type {number[]} */
 const K = [];
@@ -82,7 +83,7 @@ export function signIn(w, landing, trade) {
 /**
  * The card that asks for a sign-in, over the page; it keeps the address, and
  * the page starts again behind it once the session is there.
- * @param {any} P the page's context @param {string} text the server's sentence
+ * @param {Page} P @param {string} text the server's sentence
  */
 export function card(P, text) {
   const box = el("div", "obeya-signed-out"), inner = el("div"), msg = el("p");

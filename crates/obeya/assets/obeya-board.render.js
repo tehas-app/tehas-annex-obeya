@@ -23,6 +23,8 @@ const unswallow = () => {
   window.removeEventListener("pointerdown", unswallow, true);
   window.removeEventListener("keydown", unswallow, true);
 };
+/** A listener on the window, on or off. @template {keyof WindowEventMap} K @param {K} k @param {(e: WindowEventMap[K]) => void} f */
+const hearing = (k, f) => (/** @type {boolean} */ add) => add ? window.addEventListener(k, f, true) : window.removeEventListener(k, f, true);
 /** @param {Event} e */
 const eatOnce = (e) => { unswallow(); eat(e); };
 /**
@@ -59,9 +61,9 @@ function scroller(at) {
  * only then does it follow the pointer. A press let go or moved more than
  * SLOP before that is a press or a scroll, never a move. Letting go drops
  * it where the board shows; Escape, a cancelled or lost pointer, a mouse let
- * go outside the window or a new drawing of the board puts it back. A
- * completed hold is not also a click. HTML5 drag and drop is not used: a
- * browser starts its own drag after a few pixels, before the hold is done.
+ * go outside the window or a new drawing of the board puts it back. HTML5
+ * drag and drop is not used: a browser starts its own drag after a few
+ * pixels, before the hold is done.
  * @param {HTMLElement} node @param {(t: Element) => boolean} own
  * @param {{ lift: () => void, over: (x: number, y: number) => void, drop: () => void, end: () => void }} on
  */
@@ -77,7 +79,7 @@ function holdToDrag(node, own, on) {
   /** @param {boolean} drop */
   const end = (drop) => {
     stop();
-    for (const [t, f] of hear) window.removeEventListener(t, f, true);
+    for (const h of hear) h(false);
     if (active === me) active = null;
     node.classList.remove("obeya-holding", "obeya-armed", "obeya-dragging");
     if (!armed) return;
@@ -104,7 +106,7 @@ function holdToDrag(node, own, on) {
       ghost = /** @type {HTMLElement} */ (node.cloneNode(true));
       // A copied <select> shows its first choice, not the one chosen.
       const sels = node.querySelectorAll("select");
-      ghost.querySelectorAll("select").forEach((s, i) => { /** @type {HTMLSelectElement} */ (s).value = /** @type {HTMLSelectElement} */ (sels[i]).value; });
+      ghost.querySelectorAll("select").forEach((s, i) => { s.value = /** @type {HTMLSelectElement} */ (sels[i]).value; });
       ghost.classList.remove("obeya-armed", "obeya-found");
       ghost.classList.add("obeya-ghost");
       ghost.inert = true;
@@ -129,9 +131,8 @@ function holdToDrag(node, own, on) {
     on.over(x, y);
     roll = requestAnimationFrame(scroll);
   };
-  /** @type {[string, (e: any) => void][]} */
   const hear = [
-    ["pointermove", (/** @type {PointerEvent} */ e) => {
+    hearing("pointermove", (e) => {
       if (e.pointerId !== id) return;
       // A mouse let go outside the window comes back with no button down.
       if (!node.isConnected || (e.pointerType === "mouse" && !e.buttons)) return end(false);
@@ -140,12 +141,12 @@ function holdToDrag(node, own, on) {
       if (!armed) return;
       follow();
       if (!roll) roll = requestAnimationFrame(scroll);
-    }],
-    ["pointerup", (/** @type {PointerEvent} */ e) => { if (e.pointerId === id) end(true); }],
-    ["pointercancel", (/** @type {PointerEvent} */ e) => { if (e.pointerId === id) end(false); }],
-    ["lostpointercapture", (/** @type {PointerEvent} */ e) => { if (e.pointerId === id && e.target === node) end(false); }],
-    ["blur", (/** @type {FocusEvent} */ e) => { if (e.target === window) end(false); }],
-    ["keydown", (/** @type {KeyboardEvent} */ e) => { if (e.key !== "Escape") return; if (armed) { e.preventDefault(); e.stopImmediatePropagation(); } end(false); }],
+    }),
+    hearing("pointerup", (e) => { if (e.pointerId === id) end(true); }),
+    hearing("pointercancel", (e) => { if (e.pointerId === id) end(false); }),
+    hearing("lostpointercapture", (e) => { if (e.pointerId === id && e.target === node) end(false); }),
+    hearing("blur", (e) => { if (e.target === window) end(false); }),
+    hearing("keydown", (e) => { if (e.key !== "Escape") return; if (armed) { e.preventDefault(); e.stopImmediatePropagation(); } end(false); }),
   ];
   node.addEventListener("pointerdown", (e) => {
     const t = /** @type {Element} */ (e.target);
@@ -155,7 +156,7 @@ function holdToDrag(node, own, on) {
     active?.end(false);
     active = me;
     id = e.pointerId; kind = e.pointerType; x0 = x = e.clientX; y0 = y = e.clientY;
-    for (const [k, f] of hear) window.addEventListener(k, f, true);
+    for (const h of hear) h(true);
     node.classList.add("obeya-holding");
     if (!window.matchMedia("(prefers-reduced-motion: reduce)").matches) wig = node.animate(WIGGLE, { duration: 240, iterations: Infinity, easing: "ease-in-out", delay: 150 });
     timer = window.setTimeout(lift, HOLD);
