@@ -73,7 +73,7 @@ async fn lines(w: &World, c: &str, cid: &str) -> Vec<Value> {
 /// it came. A no whose body cannot be read is still the no.
 #[test]
 fn an_unreadable_yes_is_a_failure_never_an_empty_answer() {
-    use obeya::industry::read;
+    use obeya_adapters::industry::read;
     let unreadable: [&[u8]; 4] = [
         b"",
         b"{\"api\": 2, \"issue\"",
