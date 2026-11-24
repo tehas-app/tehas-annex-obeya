@@ -18,6 +18,7 @@ use crate::answers::{Answered, Board, Comment, ReleasesAnswer, Ticket};
 use crate::asks::{
     ApplyAsk, AsCame, CommentAsk, FileAsk, MoveAsk, Place, ReleaseKind, ReportAsk, Slot, SubAsk,
 };
+use crate::config::Limits;
 use crate::decide;
 use crate::industry::{self, Down, Fail, On, Refusal, Why};
 use crate::live::{ChannelBody, KEEP_OPEN, News};
@@ -799,14 +800,14 @@ async fn say(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Value) -> R {
     )
 }
 
-/// The limit a refused message speaks of, by its name in the site's
-/// limits, for the page.
+/// The limit a refused message speaks of, by its key in `config.json`
+/// where it has one, for the page.
 fn limit_word(r: decide::limits::Refusal) -> &'static str {
     match r {
         decide::limits::Refusal::Empty => "empty",
         decide::limits::Refusal::TooLong => "message_chars",
-        decide::limits::Refusal::Rate => "messages_per_10_minutes",
-        decide::limits::Refusal::Tokens => "tokens_per_person_per_day",
+        decide::limits::Refusal::Rate => Limits::MESSAGES,
+        decide::limits::Refusal::Tokens => Limits::TOKENS,
         decide::limits::Refusal::Files => "files_per_message",
     }
 }

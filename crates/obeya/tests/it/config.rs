@@ -15,6 +15,14 @@ fn a_good_config_has_no_problem() {
 }
 
 #[test]
+fn the_limits_names_are_the_keys() {
+    let v = serde_json::to_value(config::Limits::default()).unwrap();
+    let mut keys: Vec<&str> = v.as_object().unwrap().keys().map(String::as_str).collect();
+    keys.sort_unstable();
+    assert_eq!(keys, [config::Limits::MESSAGES, config::Limits::TOKENS]);
+}
+
+#[test]
 fn attachments_and_memory_may_be_left_out() {
     let mut v = good_config();
     v["obeya"].as_object_mut().unwrap().remove("attachments");
