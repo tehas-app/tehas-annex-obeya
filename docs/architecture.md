@@ -399,7 +399,7 @@ move, the frozen list, is written out under "Contract" below.
 | The draft card, and its `joined` rule | the store (`Chat.draft: Option<Value>`) | `joined` at `store.rs:801-805` and `decide/filing.rs:69-71` | none | O3 |
 | Debug record kinds (`given`, `sent`) | the store | `pub(crate) type Record = (i64, String, Value)` (`store.rs:54`) hides `Value` from `untyped-signatures`; read in debug.rs, web/api.rs | none | O3 |
 | Use kinds (`message`, `tokens`) | the store | turn.rs:416,436; web/api.rs:715,743 | none | O3 |
-| The time | `App::now()` (`src/web.rs:494`) | `crate::now_ms()` at `store.rs:977`, `web/api.rs:370`; 10 in fixture.rs | `shell-clock` | O3, O2 |
+| The time | `App::now()` (`src/web.rs:480`); the wall clock in `src/clock.rs` (`now_ms`) since O7.2g, read there and in main.rs only | at the fork `crate::now_ms()` at `store.rs:977`, `web/api.rs:370` and 10 in fixture.rs; none since O7.2g: `SqliteStore::open(root, clock)` is handed the clock that stamps `people.seen`, the fixture's `World` keeps a clock that defaults to `clock::now_ms` and hands its `State` the time, and the tour's stamp and the fixture's seed take `app.now()` | `shell-clock` | done (O7.2g) |
 | Helper tool names | `src/tools.rs`, the `Tool` enum (`Tool::ALL`, its names, `Tool::parse`; `Name::Unknown` for a name Obeya does not know) | the prompts (`src/system-*.md`), prompt craft; `FixtureModel` calls a `Tool` (`src/fixture.rs`, `call`). At the fork: tools.rs 29 lines, fixture.rs 20 | `tool-names` | done (O5) |
 | The prompt's sentences | `src/turn.rs` (`INTRO`, `CATCH_UP_ASK`, `ABOUT`, `FROZEN_WHILE`, `TICKET_DATA`, `NOTE_LEAD`, `SESSION_IS_OPEN`) and `src/decide.rs` (`FROM_THE_PLUGIN`), as consts | `FixtureModel` compares with the consts. At the fork it parsed 13 back, written again | `prompt-sentences` | done (O5) |
 | Stage words and names | `decide::state::Stage` (`WORDS`, `name`; the stage filter in `src/tools.rs` reads `Stage::WORDS` since O6.3) | the page's copy in `assets/obeya-text.js` (`STAGES`, `CHANGE`), which obeya-route.js's stage ids and obeya-progress.js's names read since O8.14; `test/words.test.mjs` holds them equal to `Stage::WORDS` and `Stage::name` | none | done (O8.14) |
@@ -424,7 +424,7 @@ move, the frozen list, is written out under "Contract" below.
 | The page API, inbound (`App::handle`, `src/web.rs:565`; `api::route`, `src/web/api.rs:75`) | `handle(Request) -> Response` | hyper | tests call `App::handle` | yes | request bodies read by key; web/api.rs 23 signatures, web.rs 6, web/chat.rs 13 | O3, O4 |
 | The turn's context (`crate::web::App` in turn.rs and tools.rs) | `append`, `ticket`, `stores`, `industry`, `model`, and more | `src/web.rs` | none | no; the turn depends on the shell (R8) | `append(.., Value)`, `append_all`; turn.rs 5 signatures | O7 |
 | Sessions (`src/session.rs:43`) | `start`, `get`, `alive`, `end`, standing | in memory | not needed | yes | none | none |
-| The clock (`App.clock`, `src/web.rs:117,494`) and randomness (`src/lib.rs:104-124`) | `now()`; `random`, `random_id` | `SystemTime`; ring | the clock is set in tests; randomness is not | yes | none | O3 (the clock's bypasses) |
+| The clock (`App.clock`, `src/web.rs:103,480`; the store's, `SqliteStore::open(root, clock)`; the fixture world's) and randomness (`src/lib.rs`) | `now()`; `random`, `random_id` | `SystemTime` in `src/clock.rs`; ring | the clock is set in tests; randomness is not | yes | none | done for the clock (O7.2g: no bypass left) |
 | The config (`config::load`, `src/config.rs:85,195`) | `load`, `problems` | serde from the file | industry's sample `config.json` | yes | none | none |
 | Secrets (`src/lib.rs:142-160`, `src/main.rs:179-192`) | `group_secret`, the environment | `std::fs`, `std::env` | tests write files with modes | yes | none | O7 |
 | The host bridge out (`bridge::fragment`, `src/bridge.rs:88`) | `fragment`, `notes_fresh`, `note_of` | `src/web.rs:715-746` | pure; `fragment.json` sample | yes | none: returns `bridge::Fragment`, written by Serialize in the sample's order and checked byte for byte against `fragment.json` | done (O6.11) |
@@ -884,7 +884,7 @@ with this.
 | `live-event-kinds` | R1 | 25 | 2 | 2 |
 | `store-sql` | R1 | 7 | 0 | 0 |
 | `tests-store-sql` | R7 | 15 | 0 | 0 |
-| `shell-clock` | R3 | 12 | 12 | 12 |
+| `shell-clock` | R3 | 12 | 0 | 0 |
 | `page-statuses` | R4 | 35 | 0 | 0 |
 | `page-requests` | R2 | 0 | 0 | 0 |
 | `page-models-pure` | R3 | 3 | 3 | 3 |
@@ -961,7 +961,9 @@ O6.14a: `decide::state::Kind` with its `of`, `word` and `stage`, 23 to
 27, and `decide::releases::Slot` with its `ALL`, `WORDS`, `word` and
 `of`, 5 to 10, so `core-surface` rose by 9, `asks.rs` 36 to 33 and
 `answers.rs` 99 to 101 (`SlotWord` and its `plan`; its `Slot` is now
-`BoardSlot`), so `public-items` rose by 8).
+`BoardSlot`), so `public-items` rose by 8; O7.2g: the module line of
+`clock`, where `now_ms` went from lib.rs, so `public-items` rose by
+1, 695 to 696).
 
 The visibility pass, part 1 (VIS1), took `public-items` from 762 to
 674. In every module but `decide.rs`, `decide/`, `plain.rs` and
