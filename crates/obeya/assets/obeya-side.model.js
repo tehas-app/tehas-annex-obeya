@@ -5,13 +5,14 @@ import { ticketOf } from "./obeya-store.js";
 
 export const SHOWN = 7;
 
-/** The chats the side lists: named, about a ticket, or the one in view. @param {import("./obeya-store.js").State} s */
+/** @import { State } from "./obeya-types" */
+/** The chats the side lists: named, about a ticket, or the one in view. @param {State} s */
 export const listed = (s) => s.chats.filter((c) => c.title || !isWizard(c) || c.cid === s.cur.cid);
 
-/** What needs the person, but a reminder of the chat in view. @param {import("./obeya-store.js").State} s */
+/** What needs the person, but a reminder of the chat in view. @param {State} s */
 export const needs = (s) => s.needs.filter((x) => !x.cid || x.cid !== s.cur.cid);
 
-/** @param {import("./obeya-store.js").State} s @param {unknown} _p @param {number} now */
+/** @param {State} s @param {unknown} _p @param {number} now */
 export function model(s, _p, now) {
   const cur = s.cur, nd = needs(s), ch = listed(s);
   const recent = s.recent.map((r) => ({ r, t: ticketOf(s, r.n) })).filter((x) => x.t);

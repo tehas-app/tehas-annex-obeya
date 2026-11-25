@@ -479,6 +479,28 @@ comment = "//"
 max = 0
 why = "Added by DRY-R1 item 1 (branch v2/oA) at 0, from the dry-run grade's R1 item (the overseer's grade at 532f53f): 47 lines outside the two allowed files compared these words as literals on the base (board.model 9, chat.model 9, mega.model 5, acts.render 4, board.render 4, ticket.model 4, topbar.model 2, chat.render 1, composer.model 1, fit 1, log.model 1, ticket.render 1). They call obeya-text.js now, or, in obeya-fit.js, name the press by its kind in the order lists as FIRST and LAST already do. obeya-routes.js is allowed: the page's one client writes each press's body by its kind (the switch in pressBody), the wire's edge, as it alone writes the routes (page-api-routes). Words that are not stages, slots or presses are not counted: a list's kind (l.kind, where release names a list), a progress mark (done, stop), the releases plan's finished, a sheet's kind. The words as data (a default stage, the slot lists in board.model, list.model and route.js) are not comparisons and are not counted."
 
+[[check]]
+id = "industry-fields-pages"
+rule = "R1"
+what = "the pages read industry's fields (the releases' slots, units, pin and basis; a view's millwright, logbook, pending, progress and question) only in obeya-answers.js, whose readers give the models Obeya's names, typed in obeya-types.d.ts"
+pattern = '\.(slots|units|basis|millwright|logbook|pending)\b|\bpin\.(issue|epic)\b|\.progress\.(stages|detail)\b|\.question\.answers\b|\b(v|view)\.(progress|question)\b'
+files = ["crates/obeya/assets/**/*.js"]
+allowed = ["crates/obeya/assets/obeya-answers.js", "crates/obeya/assets/test/**"]
+comment = "//"
+max = 0
+why = "Added by OB-13a (branch ob-13a) at 0, from docs/architecture.md \"Departures (R1: words with no owner yet)\", row 8. On the base (8eae06c) 50 lines outside obeya-answers.js read these fields: board.model 11, chat.model 8, ticket.model 8, acts.render 6, board.render 5, text 3, topbar.model 3, mega.model 2, dock.model 1, log.model 1, progress 1, search.model 1. The releases now reach the models through factory's releasesOf (places, each place's work, a unit's key and epic, asOf), an Auto release plan through plannedOf, a pin written or named through pinOf and pinNumber, and a ticket's view through viewOf (log, ask, acts, sent, stages, detail, answers, answersWhy); the board's columns name their units work, as the places do. The types say the rest: a page shape in obeya-types.d.ts has none of industry's fields, so tsc refuses a read of one on it. The pattern counts the forms that are industry's alone: the six words that are no page name, a pin read into, a view's progress or question read off it (v, view) or into (stages, detail, answers). A bare progress, question or pin is also a page name (the chat's progress, a press's question, a chat's pin) and is not counted."
+
+[[check]]
+id = "log-kinds-pages"
+rule = "R1"
+what = "the pages compare a logbook entry's kind (opened, closed, reopened) only in obeya-text.js, whose opened and closed read it"
+pattern = '\bkind\s*(===|!==)\s*"(opened|closed|reopened)"'
+files = ["crates/obeya/assets/**/*.js"]
+allowed = ["crates/obeya/assets/obeya-text.js", "crates/obeya/assets/test/**"]
+comment = "//"
+max = 0
+why = "Added by OB-13a (branch ob-13a) at 0, from docs/architecture.md \"Departures (R1: words with no owner yet)\", row 1, its page half. On the base (8eae06c) 3 lines outside obeya-text.js compared them: log.model 2, ticket.model 1. They call obeya-text.js's opened and closed now, as the stage words are read (page-words). The kind type in obeya-core is OB-13b's."
+
 # R1: the contract's names stay in their owners (docs/architecture.md, "Contract").
 
 [[check]]
