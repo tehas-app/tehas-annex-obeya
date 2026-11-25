@@ -12,8 +12,9 @@ assumptions, listed under "Assumed, for the owner to confirm" at the end.
   (`tehas-logotype.svg`). It had "OBEYA" as a product tag in small capitals
   beside them; the owner took it out on 2026-11-20. The page title is
   "Tehas obeya". Obeya vendors the tehas files itself,
-  by a pull step with a manifest, pinned at v1.0.0-beta.7, the newest stable
-  release with the logotype (assumed, A20); never by hand.
+  by a pull step with a manifest, never by hand. On this branch the pin is
+  one commit of tehas's `refactor/coding-standard-v2`, unsigned, until
+  tehas 2.0.0 at the trio (A20, D23).
   Obeya is the Toyota "big room" where people see how the
   work stands, talk it through and decide where it goes. It sits beside
   yokoten, from the same vocabulary.
@@ -397,11 +398,14 @@ and the prototype. The spec gives the reason for each.
   markers, never by login. Obeya never hides or reverses them.
 - A17. The switch per factory is `[workshop] obeya = true`, overridable in
   a factory's own settings, as the wizard's is.
-- A18. Until tehas has menu items that open a page of their own, the Obeya
-  item opens in the dock, which shows "Open in a full page".
+- A18. The Obeya item opens a page of its own: the bridge sends it with
+  `open: "page"`, which tehas 2.0's menu items take. Should Obeya be shown
+  in a frame all the same, it shows "Open in a full page".
 - A19. Bridge notes link through the workshop to `/f/<f>/t/<n>`, and come
   from ticket state only.
-- A20. The look: vendored tehas files at v1.0.0-beta.7; `obeya-` in front of
+- A20. The look: vendored tehas files, the kit as pinned on this branch
+  (tehas's `refactor/coding-standard-v2`, unsigned, until tehas 2.0.0 at
+  the trio, D23); `obeya-` in front of
   every class, id, data attribute and custom property Obeya adds; the
   prototype and the oracle renamed in the same pull request; cascade
   layers.
@@ -428,10 +432,10 @@ and the prototype. The spec gives the reason for each.
   `previews` in `tehas status --json` (tehas#2507, merged); until then the
   line says only "#431 is ready to merge."
 
-- The vendored tehas files move to v1.0.0-beta.7, the release koala's
-  factories run, for tehas's new wordmark (tehas#2494); the pull step takes
-  tehas's signed prerelease tags. The prototype's inline wordmark is the
-  same file. Owner, 2026-11-19.
+- The vendored tehas files carry tehas's new wordmark (tehas#2494); the
+  prototype's inline wordmark is the same file. Owner, 2026-11-19. They
+  were pinned to tehas's betas then; Obeya 1.0 wears tehas 2.0's, as
+  pinned on this branch until the trio (D23).
 
 ## As built, for the owner to confirm
 
@@ -732,8 +736,8 @@ whose sub-tickets joined an epic is about the epic.
     taking longer than tickets usually do. Never a time of day, a date or
     "about". What has run is counted from the start of the step or the
     turn, which industry sends, so the estimate errs long. This amends the
-    voice's "no timings" for this one sentence (`decide::estimate`,
-    `decide::estimate_said`).
+    voice's "no timings" for this one sentence (`decide::frozen::estimate`,
+    `decide::frozen::estimate_said`).
   - **Change the ticket.** In a ticket's chat the helper answers what the
     ticket does from its text, quoting it, and says what the text does not
     say. When the person wants what the ticket does changed, removed or
@@ -765,8 +769,8 @@ following, and "Jump to the latest" starts it again. When the work ends, the
 dialog says so and keeps the last session. Industry hides secrets and
 removes control characters, and Obeya removes control characters again and
 binds the text only as text. The view only reads: work in progress is never
-pulled from the production line. An industry without the route answers it
-as not found, and the dialog says the ticket is not open here.
+pulled from the production line. When industry answers the read as not
+found, the dialog says the ticket is not open here.
 
 - D8. An epic never goes into the current release. Current takes patches
   only, bugs and chores; an epic is new work for a release to come. The
@@ -836,11 +840,10 @@ as not found, and the dialog says the ticket is not open here.
     button shows it is busy, and so does the press on the board; then
     industry's sentence shows, and the board is read again. A refusal
     shows industry's sentence.
-  - An industry before the presses sends no `release`: both presses are
-    there and off, with "This factory cannot make releases from here yet."
-    A `release` that does not read, or does not hang together, is off with
-    "The release presses cannot be read now.", never on: Obeya's server
-    passes it on as null, and the page checks it again.
+  - A board answer without `release`, or with one that does not read or
+    does not hang together, has both presses there and off with "The
+    release presses cannot be read now.", never on: Obeya's server passes
+    it on as null, and the page checks it again (D24).
 
 - D11. The helper sizes a request itself and drafts it in one go, so
   planning takes less back and forth. The owner's call, 2026-11-21: "make
@@ -865,7 +868,7 @@ as not found, and the dialog says the ticket is not open here.
     all ("File 5 tickets"). Nothing is filed until the person presses it;
     a change asked in the chat rewrites the whole draft.
   - The draft tool takes the sub-tickets in the same call. Obeya's server
-    holds a draft to its shape, a pure rule (`decide::draft_shape`): a
+    holds a draft to its shape, a pure rule (`decide::filing::draft_shape`): a
     problem is never split, one part alone is the ticket itself, at most
     ten parts, and each part names its What and its Done when; a draft
     that does not hold is refused with why, so the helper writes it again.
@@ -903,9 +906,10 @@ as not found, and the dialog says the ticket is not open here.
     Due: "Done. The version bump is prepared on the next pass." Prepared:
     "Prepared on its own 12 min ago. Approve it to release.", by the page's
     clock from `at`, without the time when `at` does not read.
-  - A factory that does not roll says nothing of it, nor does an industry
-    before the roll. Industry's why when roll is off names a setting, not
-    something the person can act on here, so it is not shown either.
+  - A factory that does not roll says nothing of it. An offer without its
+    roll does not read (D33). Industry's why when roll is off names a
+    setting, not something the person can act on here, so it is not shown
+    either.
   - The Approve dialog of a bump prepared on its own says so once, under the
     version: "The version bump was prepared on its own 12 min ago, once
     the release was done."
@@ -938,9 +942,9 @@ as not found, and the dialog says the ticket is not open here.
   person (`GET /obeya/f/<f>/skills`), sending nothing more than every call
   sends. The answer is used only when it holds together: API 1, for
   Obeya's chat, each skill granted for it, its sha256 its text's, and no
-  control character but a newline. Otherwise, and on a 503 or a slow
-  answer, there are none, in one log line, and the turn runs; an industry
-  without the route (404) has none, quietly. They go into the helper's instructions after
+  control character but a newline. Otherwise, and on any refusal (a 404
+  among them, D33) or a slow answer, there are none, in one log line, and
+  the turn runs. They go into the helper's instructions after
   Obeya's own rules, which come first, and before the chat's data: one
   section per plugin, headed with its label, its name and its pin, at most
   8192 bytes of skill text, the first skill that does not fit leaving the
@@ -984,7 +988,8 @@ as not found, and the dialog says the ticket is not open here.
   ...}`). It lists the press last among a ticket's actions as `{"kind":
   "close", "text": "Close", "enabled", "why", "reasons": [...]}`, and
   answers 200 with the ticket's view and its sentence beside it as
-  `said`, or 409 with its refusal. As the person it posts one comment:
+  `said`, or 409 with its refusal. An answer without `said` does not read
+  (D33). As the person it posts one comment:
   "Duplicate of #m." first for a duplicate, then the note, then "<login>
   closed this as completed." ("as not planned", "as a duplicate of #m").
   The fixture plays it the same way.
@@ -993,9 +998,10 @@ as not found, and the dialog says the ticket is not open here.
     ticket view. It is a plain press; the danger look is for the press
     that closes. It is offered only when industry lists `close` among the
     actions with the ways it takes (`reasons`); a list that does not read
-    offers none, and an industry without it offers none. Off, it says
-    industry's why as its title: "#440 is being worked on. It can be closed
-    once that ends.", "Epic #415 has 3 open tickets. Close them first." An
+    offers none, and a factory kept by labels alone, for which industry
+    lists none, offers none (D25). Off, it says industry's why as its
+    title: "#440 is being worked on. It can be closed once that ends.",
+    "Epic #415 has 3 open tickets. Close them first." An
     epic's ticket view has no presses (D9), so Close epic is only in its
     chat.
   - It opens a dialog of its own, "Close #n": "Close it as" with Done, Not
@@ -1035,7 +1041,7 @@ as not found, and the dialog says the ticket is not open here.
     only while its view says so and no reopening follows its last
     closing; a closing is never kept on a guess.
   - Obeya's server holds the request to industry's shape before it goes
-    out (`decide::close_request`): a known reason, `of` only and always
+    out (`decide::closing::close_request`): a known reason, `of` only and always
     for a duplicate and never the ticket itself, a note of at most 2000
     characters, nothing else. Industry refuses the same ("Only a duplicate
     names another ticket.", "A note is at most 2000 characters.") and
@@ -1046,6 +1052,8 @@ as not found, and the dialog says the ticket is not open here.
 - D16. A blueprint's question is answered by a tick, a reply goes to the
   planner in the person's own words, and a press waits as pending until
   the factory acts. From tehas-obeya#33 and industry's #1526, 2026-11-21.
+  D26 supersedes its tick parts: an answer goes by the factory's answer
+  verb, by its word, and no box is ticked anywhere.
   Industry's answer press now ticks the box in the factory's newest plan
   question, as the person, and posts no comment, so "End this planning
   session" ends the session with no new turn. The view's choices are the
@@ -1091,7 +1099,7 @@ as not found, and the dialog says the ticket is not open here.
     only: the prototype keeps one record of each ticket, so its list and
     its view never disagree. The Rust and page model tests cover it.
   The prototype shows it in `?sample=blueprint`, #443 with its drafted
-  blueprint and tehas's two boxes, its strip at Blueprint waiting on the
+  blueprint and tehas's two answers (two boxes before D26), its strip at Blueprint waiting on the
   person, and `?sample=blueprint-stale`, with a reply sent long ago; the
   fixture plays both, and leaves out industry's disabled Start, as the
   prototype's row does (`/fixture/reset` with
@@ -1202,6 +1210,166 @@ as not found, and the dialog says the ticket is not open here.
     own chats and the tickets. "View all" for more than seven rooms comes
     with the build. Nothing from a room goes into the host bridge.
 
+- D19. The industry port is one method per thing Obeya asks of industry,
+  not a relay. Step O4 of coding standard v2
+  (`docs/plans/2026-11-21-coding-standard-v2.md`), 2026-11-21. Chosen by
+  a panel of three fresh judges, as the plan asks; the owner's calls it
+  leaves are in `docs/architecture.md`, "Found on the way". The design in
+  full, with every call site, is `docs/plans/2026-11-21-o4-o5-ports.md`.
+  - **The choice.** `Industry` has 24 named methods: take, me, sign out,
+    access, tickets, releases, a ticket, its console, its flow, may
+    report, skills, hints, plan, apply, move, prepare, release, press,
+    close, a point, a change, a comment, filing, a report. Each takes
+    Obeya's request types and answers the types of `answers.rs` or a few
+    named outcomes: `Fail` (`Down`, `Refused(Refusal { why, said })`,
+    `Unreadable`), and each route's own answers (`Board::NotPlanned`,
+    `Access::NotServed` and `Hidden`, `Comment::AskWaits`, skills as
+    `Option`). `HttpIndustry` alone knows routes, headers, bodies and
+    limits; pure decoders in `industry/read.rs` alone read statuses and
+    industry's sentences. The pass-through at `web/api.rs:388` becomes the
+    six release methods and one page-side mapper, `releases_reply`.
+  - **The forms weighed.** Named methods (o4-named); named methods with
+    one typed relay for the page's board, answering checked bytes
+    (o4-relay); named methods by least change, with shared decoders and
+    the callers' own parameters (o4-third). The plan's question, named
+    methods or a relay inside the adapter, is answered by the first and
+    the third against the second.
+  - **The scores.** Each judge scored R1, R2, R4, R6, R7 and churn out of
+    10 (a higher churn score is less churn). o4-named 48, 47 and 48
+    (143); o4-third 47, 46 and 48 (141); o4-relay 42, 36 and 39 (117).
+    Named won 3 of 3, narrowly over third: the third judge's sums tie the
+    two, and each judge chose named for its order of pull requests.
+  - **The reasons.** Named best meets O4's wording: one method per ask,
+    one route each, the answer's type fixed by the method, so the compiler
+    pairs a request with its answer (R2). Its fakes are set by document
+    or outcome, never by status or path (R7). Its order is the only safe
+    one besides relay's: `App::new` always wraps the industry in `Ending`
+    (`web.rs:300`), so `Ending` must forward every named method before any
+    fake overrides one, or the fakes' answers are bypassed and the oracle
+    on the built Obeya fails. Third put those forwards last. Relay keeps
+    two ways to read the releases, moves the page's words and the stage
+    into the adapter, and is the pass-through R5 names as a fault.
+  - **The grafts.** From o4-third: the `Verbatim` newtype, serialize-only
+    and opaque, with `plain_view`, `plain_answer` and `plain_presses`
+    (which merges `answers::release_presses` and `web/api.rs`
+    `presses_plain` into one owner), and one listed `as_json` floor;
+    `asks.rs` as plain request types, the adapter alone writing the
+    body's field names, in today's key order; shared pure decoders from
+    `(status, bytes)` to the typed outcome, used by the adapter, the
+    fixture and the fake, so the fixture's answers pass the same reading
+    as industry's; word-set enums at the request edge (`Slot`,
+    `ReleaseKind`, `CloseReason`, each tied to `decide`'s
+    words by a test); the "a field dropped is unreadable" and "statuses
+    by name" contract tests; the check `industry-port-untyped`. From
+    o4-relay: `PressKind`, beside third's word-set enums; the rule that
+    keeps `Down::NotReader` to a person's call on
+    a factory route (`Route::is_factorys()`), so `access` answers a 403
+    as `Access::Hidden` and `Ending` forgets no standing it keeps today;
+    the fixture's unplanned world spelled out (GET releases is
+    `Board::NotPlanned`, a POST on `releases/*` is `Refused(Missing)`,
+    the page's `NO_OBEYA`, as `pass` gives it now); the raw-bytes body
+    test; the fake's path fallback while the tests move. Named's
+    `Shown<T>` is renamed `Answered<T>`, so it does not meet D20's `Shown`.
+  - **What it keeps.** Nothing a person sees changes; every request goes
+    byte for byte. Behaviour on malformed input stays as today, through
+    types that say so: `Ticket { view: Option<View>, doc }` for the four
+    lenient readers; `asks::AsCame` for a press, a pin, a basis and the
+    chat's stored move, passed on as they came; `Refusal::reads_as` for
+    the status line's board. Each is an owner's call, not changed in O4.
+    Industry's missing samples (debug, report can, report, the
+    no-releases 404, a skills 404) are asked of tehas-industry, not made
+    up.
+  - **The order** (R9: expand, move the callers by area, the fakes,
+    contract), each its own pull request, with the counts it lowers:
+    1. Expand: the port as provided methods over today's `call`, the
+       decoders, the contract tests. None lower; `untyped-signatures` up
+       3, with a `why`.
+    2. `Ending` forwards every method. None.
+    3. The person's asks: `industry-calls` 28 to 24, `industry-statuses`
+       26 to 22.
+    4. The reads: calls 24 to 9, `industry-rests` 26 to 15, statuses 22
+       to 17.
+    5. The pass-through: `industry-routes` 2 to 1, rests 15 to 6,
+       statuses 17 to 11, `industry-sentences` 1 to 0, calls 9 to 8.
+    6. The presses and writes: calls 8 to 1, rests 6 to 0, statuses 11
+       to 1. Then filing, after O3's `Draft`: calls and statuses to 0.
+    7. The stream typed: `untyped-fields` 12 to 11.
+    8. The fixture at the port: `fixture-routes` 25 to 0.
+    9. The fake at the port, in two: `tests-industry-paths` 115 to 0.
+    10. Contract: `call` and its helpers go; `industry-routes` 1 to 0,
+        `untyped-fields` 11 to 10, `industry-port-untyped` in at 0.
+
+- D20. The model port takes a turn's messages and the tools as Obeya's
+  types. Step O5 of coding standard v2, 2026-11-21, chosen by a panel of
+  three fresh judges as D19 was. The design in full is
+  `docs/plans/2026-11-21-o4-o5-ports.md`.
+  - **The choice.** A port module, `model.rs`:
+    `Model::ask(&[Message], &[ToolSpec]) -> Result<Answer, Failure>`, with
+    `Message` (system, user, assistant with its calls, a tool's result),
+    `ToolCall`, `Args` (the model's untrusted arguments behind a private
+    map, read as the tools read them today), `ToolSpec`, `Fields` and
+    `Param`. gateway.rs alone writes the gateway's JSON, from private wire
+    structs, and reads its answer. The prompt's words stay in turn.rs.
+  - **The forms weighed.** Shape A (o5-a): the callers build typed
+    messages and tool specs, and the adapter writes the wire. Shape B
+    (o5-b): the port takes the turn's whole context in Obeya's terms (the
+    system prompt's parts, the chat's lines, a cue, the rounds), and a
+    new `prompt.rs` owns every word.
+  - **The scores.** R1, R2, R4, R6, R7 and churn, out of 10. o5-a 43, 44
+    and 43 (130); o5-b 44, 43 and 40 (127). A won 3 of 3. The sums are
+    close, and the first judge's favours B by one; each judge chose A for
+    its lower risk.
+  - **The reasons.** A is the plan's O5 as written and changes little
+    outside gateway.rs, turn.rs and tools.rs. Its account of the wire is
+    right: `preserve_order` is on (`Cargo.toml:22`), so serde's field
+    order writes today's bytes. B is the cleaner port for R1 and R2, but
+    rests on a false premise (sorted keys), so its byte-for-byte promise
+    breaks; it rewrites the system prompt's builder and the fixture's
+    reading of the prompt, the code riskiest for the oracle, and lets
+    `Value` cross its port.
+  - **The grafts, from o5-b.** The `Tool` enum with `name` and `parse`,
+    and `Name::Unknown` for a name the model makes up, inside O5 rather
+    than after it; it lives in tools.rs, which owns the tools, and a new
+    check `tool-names` (R1) holds the names there. A `Shown` newtype for a
+    tool's result in `Message::Tool`. The wider set of recorded request
+    cases (wizard, ticket, a round with four calls and the fourth
+    refused, an unknown name, string and object arguments, a result cut
+    as too long, the nudge, intro, catch-up, shaped), and a test that the
+    turn asks what v0.6.3 asked, through `App::handle` and a `Gateway` on
+    a stand-in. The privacy tests search the bytes `Gateway::request`
+    writes, what would leave Obeya, not a hand-made concatenation of the
+    messages. The prompt's sentences the fixture reads back become consts
+    of turn.rs and decide.rs, and a new check `prompt-sentences` (R1) holds
+    them there: 13 in fixture.rs when added, 0 once the fixture compares
+    with the consts. The words stay in turn.rs; B's `prompt.rs` waits
+    until O3 types the line.
+  - **The wire byte for byte.** `draft_ticket.subs` writes `maxItems`
+    before `description` and `items`; `offer_choices.choices` writes
+    `items` before `maxItems`. The gateway's wire does not move, so the
+    bytes are kept: `Param::Objects` carries `max_first`, set only for
+    `subs`, and the tools are compared byte for byte. A's proposal to swap
+    the keys is not taken.
+  - **The order**, each its own pull request: 1. the samples and the
+    contract tests, recorded from v0.6.3's code (new checks
+    `gateway-imports` at 5, `tests-gateway-wire` at 14 and
+    `prompt-sentences` at 13); 2. the port's
+    types beside the old, with temporary converters; 3. the tools as
+    `ToolSpec` and `Tool` (`gateway-tools-wire` 6 to 2, `tool-names` in
+    at 20); 4. arguments as `Args`; 5. the turn's messages as `Message`
+    (`gateway-wire` 29 to 19, `gateway-tools-wire` 2 to 0); 6. the trait
+    in Obeya's terms (`untyped-fields` down 1, `gateway-imports` 5 to 2);
+    7. the fixture's model at the port (`tool-names` 20 to 0,
+    `prompt-sentences` 13 to 0,
+    `gateway-imports` 2 to 1); 8. the tests' model at the port
+    (`tests-gateway-wire` 14 to 0, `gateway-imports` 1 to 0); 9. contract:
+    the converters go, the `gateway-wire` pattern is narrowed to the
+    wire's own names (of the 19 hits left, 15 are a chat line's
+    `"choices"`, O3's, 3 the `offer_choices` tool's own parameter, O5's,
+    and 1 industry's `question.choices`, O6's) and
+    the fixture leaves its allowed list: `gateway-wire` 0.
+    `untyped-signatures` falls by 12 over the nine. The gateway's answer
+    samples are asked of tehas-industry.
+
 - D21. A shared command carries nothing of its maker's own chats. Others
   see who made it ("from @bobby"), in the suggestions, the Commands view
   and the note when it runs, and never the chat it was made in: a chat id
@@ -1256,6 +1424,291 @@ as not found, and the dialog says the ticket is not open here.
   ready to merge shows its preview at the foot of the logbook" checks
   it.
 
+- D22. A ticket's progress line starts with an Idea stage: the ticket in
+  development, before it is in line. Then come In line, Blueprint,
+  Production, Review and Shipped, six stages in the chat, the ticket view
+  and a closed ticket's line alike. Idea replaces the Prototype stage and
+  its `skip` mark, and nothing in Obeya is called Prototype: tehas 2.0
+  parks the Protolab, its prototype uploads, to bring back later (tehas
+  step T14, tehas-obeya#80). Idea is now until the ticket is in line, and
+  done after, with no note under it. A ticket not ready yet, industry's
+  `not_ready`, waiting for its go-ahead, is at Idea: the stage `idea`,
+  first in Tasks, the lists and the stage bars, in the colour of a wait on
+  a person until tehas has a colour of its own for it. Every other ticket
+  the prototype and the fixture show is in line or later, so its Idea is
+  done. A closed ticket's stages are all to do, Idea among them (this
+  updates D15). Industry sends the stage with the key `idea`
+  (tehas-industry#1577, merged as 7c1eadec). The owner's call,
+  2026-11-22; the prototype and the built Obeya show it the same. The
+  helper's ticket list filters by `idea` too, the first of its stage
+  words (the owner, 2026-11-22, in O5.9).
+
+- D23. Obeya 1.0 runs only with industry 2.0 and tehas 2.0, and keeps no
+  compatibility with an older industry, tehas or gateway. Configs written
+  for an earlier Obeya load as they are. The docs name the tehas kit as it
+  is pinned on this branch: one commit of tehas's
+  `refactor/coding-standard-v2`, unsigned, which moves to tehas's signed
+  v2.0.0 tag at the trio, and never tehas's 1.x betas or releases. The
+  Obeya menu item opens a page of its own (`open: "page"`, A18), which
+  tehas 2.0 takes. The owner's call, 2026-11-22; nothing a person sees
+  changes with it, so the prototype and its scenarios stay as they are.
+  The levers kept for older industry go in their own pull requests.
+
+- D24. Industry always offers the release presses on the board's answer,
+  so an answer without `release` is one that does not read: both presses
+  are there and off with "The release presses cannot be read now.", as a
+  `release` that does not read is (D10, AGENTS rule 4). There is no
+  longer an industry before the presses, and no "This factory cannot make
+  releases from here yet.". It follows the owner's call of 2026-11-22
+  that Obeya 1.0 runs only with industry 2.0 and tehas 2.0, which sends
+  the board's `release` or refuses. The prototype's sample of an industry
+  before the presses, its scenario and the fixture's are replaced by a
+  board answer that leaves them out, shown as unreadable in the prototype
+  and the built Obeya alike.
+
+- D25. The sample of a factory without Close is a factory kept by labels
+  alone, and it shows one as industry 2.0 does. Obeya 1.0 runs only with
+  industry 2.0, so there is no industry before closing any more. Industry
+  2.0 lists no `close` only for a factory whose tickets it does not
+  manage, and for that factory it lists no press on a ticket at all,
+  refuses each one but a log with "This factory's tickets are kept on
+  GitHub alone. Change it there." (Obeya says "in the tracker"), and keeps
+  no milestones, so it plans no releases. So on such a factory a ticket
+  offers no Prioritize, Hold, Move to the front, release, Lift the hold,
+  answer, Approve, Try again or Close; only its preview and its pull
+  request, which are not industry's presses, and the debug output where it
+  is on. The board says "This factory plans no releases." The prototype's
+  `?sample=labels-only`, the fixture's `POST /fixture/reset {"kept":
+  "labels"}` (its tickets and views with `managed` false, no actions, no
+  question, a 409 for each press and a 404 for the releases) and the
+  scenario "a factory kept by labels alone offers no press on a ticket"
+  show it, in place of "an industry without Close offers no press"
+  (`?sample=no-close`, `{"close": "none"}`), which kept every other press.
+  Industry records no sample of such a factory yet; the fixture's answers
+  are checked against industry's shapes and its sentence, and a recorded
+  sample is for industry to add. The owner's call on no backwards
+  compatibility, 2026-11-22; the prototype and the built Obeya show it the
+  same.
+
+- D26. A question is answered through the factory's answer verb, never a
+  tick (tehas-obeya#61, tehas#2782, industry#1580). Industry's view lists
+  a question's answers as `{label, choice}`; Obeya shows each by its label
+  and sends `{issue, choice, by}`, the choice the word the question lists
+  beside that label, read fresh from the ticket when the answer is sent,
+  and `by` the person signed in. A word is never made from a label or a
+  place in the list, and a label without a word Obeya can send is not
+  offered. The page and the helper's offers name an answer by its label;
+  a label the question does not offer now is refused in Obeya's words.
+  `pending.choice` is the word, read back as its label wherever a person
+  sees it. While an answer waits, its own button reads "Sent, waiting for
+  the factory" and is off, and the other answer stays on: pressed, it is
+  sent and replaces the one that waits, as tehas takes it. No box is
+  ticked anywhere: the sample's question shows its answers as plain text
+  until tehas's own words for it come, the flow has no tick, and the
+  debug output no edit of a ticked box. Industry's statuses: a 400 is
+  Obeya's own sentence, "That answer could not be sent."; a 504, or a
+  connection lost after the answer went out, may mean it is recorded, so
+  the page says "The factory did not say in time whether it has the
+  answer. The ticket shows it on its next look.", with no note that it was
+  answered and no line that it waits, the ticket read again, and never
+  "try again". 403 and 409 are industry's own words, as for any press,
+  and 502 and 503 say industry cannot be reached. Reply to the planner and
+  a stopped ticket's Try again stay as they are; a stop's own answers
+  (retry, retry-text, park) and an answer in words wait for a later round.
+  The owner's call, 2026-11-22; the prototype and the built Obeya show it
+  the same.
+
+- D27. The page's live stream carries no `refill` event. No page read
+  one: a refill reaches the person as the note in each chat about a
+  ticket it moved, sent as that chat's `line` and `chat`, and the board
+  reads the releases again on industry's own `releases` hint. Industry's
+  `refill` hint is read and told in the chats as before (A10, B4); only
+  the page event goes. Nothing a person sees changes. Recommended in the
+  O8 design (`docs/plans/2026-11-22-o6-o8.md`, O8.7), which the owner
+  counts as answered, 2026-11-22; the prototype has no live stream.
+
+- D28. A ticket in a state Obeya does not know is kept and shown, never
+  dropped or hidden. In tehas 2.1 a plugin may add phases to a ticket's
+  flow, and industry sends each as a state word of its own. Obeya has no
+  stage for such a word, so it guesses none: the ticket is listed under
+  Other, a group that shows in Tasks, the dock and the lists only while
+  such a ticket is open, after the known stages, and its stage is named by
+  the word as it came ("spec-review"). It reads "at spec-review" where a
+  ticket's state is said in a few words (a card on the board, the list's
+  Status, the helper's brief), and a move into or between such phases is
+  told in the ticket's chats as "#457 is now at spec-review.". Its
+  progress line has no stage current or ticked. It is counted among the
+  open tickets, a stage filter of the helper's list passes over it, and
+  the bridge's fragment notes it as it notes any ticket that is neither a
+  question nor a stop: not at all. Fail closed still holds (AGENTS rule
+  4): a word is 1 to 40 letters, digits, spaces and `-_:.`, starting with
+  a letter or digit; anything else is shown as unreadable. The prototype's
+  `?sample=plugin` and the fixture's `{"skills": "plugin"}` put #457 in
+  the sample plugin's phase `spec-review`, and the scenario "a ticket in a
+  stage Obeya does not know is kept and shown under Other" shows it. The
+  owner's call, relayed by the trio, 2026-11-23; the prototype and the
+  built Obeya show it the same.
+
+- D29. The page's live stream is server-sent events (`text/event-stream`)
+  in place of JSON lines. Each event is named by its kind, and its one
+  `data` line is the JSON it carried before, `kind` and all, byte for
+  byte, so the page's readers are unchanged. A comment keeps it open in
+  place of a blank line. No event has an `id`, as nothing is replayed
+  after a reconnect, and none a `retry`, as the page keeps its own waits.
+  The page reads it through the kit's own SSE reader, and the stream's
+  names move to the rule's in a later step. Nothing a person sees
+  changes. Recommended in the O8 design (`docs/plans/2026-11-22-o6-o8.md`,
+  O8.8), which the owner counts as answered, 2026-11-22; the prototype
+  has no live stream.
+
+- D30. Only the factory's events are `tehas:` events on the page, and
+  Obeya's own live kinds keep their words. tehas settled in #2878 that
+  `tehas:` is only for the names in `api/events.txt`, the kit's `names`,
+  and that a consumer's own page events use its own namespace,
+  `obeya-<element>:<verb>`. So the O8 design's provisional `tehas:` names
+  for Obeya's own kinds (`chat.changed`, `line.added` and the rest) are
+  dropped: hello, chat, line, gone, needs, done, tickets, releases, ticket
+  and signed_out stay the internal wire between Obeya's server and its
+  page, are not renamed, and are not dispatched as `tehas:` events.
+  Industry's stream carries each factory event as its envelope
+  (industry#1608). Obeya's server passes one on to the person's own pages
+  under its name, its data the envelope as it came, when the name is one
+  of the kit's and the envelope is one line of a JSON object, and passes
+  over anything else. The page hands it to the kit's `raise`; one the kit
+  refuses, or one named other than its envelope's event, is dropped,
+  never guessed or rewritten, and only counted, with nothing shown.
+  O8.15's rename to the kit's names applies only to factory events.
+  Nothing a person sees changes. tehas's ruling in #2878, relayed by the
+  trio, 2026-11-23; the prototype has no live stream.
+
+- D31. A chat line's `text` is its full fallback, and a line Obeya does
+  not know is drawn as its text. From 2.1 a plugin adds rich chat parts
+  as typed `blocks` in a line's data, which the host draws with its own
+  components, so no plugin code runs on Obeya's origin; 1.x may carry
+  `blocks` and draws none. A line of a kind the page does not know, or
+  with fields it does not know, `blocks` among them, is drawn as its
+  text, as a helper's turn, and the page does not fail. The server does
+  the same for anything from industry or a store: such a line is read,
+  stored and passed on as it came, never refused or dropped. Before
+  this, the page already drew such a line as its text and the store kept
+  unknown data keys, but a line whose `who` the store did not know made
+  the whole chat unreadable; it is now kept as its word. Fail closed
+  still holds for settings (AGENTS rule 4): `config.json` refuses unknown
+  keys. The contract is under "A chat line" in `docs/architecture.md`.
+  The sample chat "Can tickets have due dates?" ends with such a line in
+  the prototype and the fixture, and the scenario "a chat line of an
+  unknown kind, with blocks, is drawn as its text" shows it. The owner's
+  requirement for 1.0, relayed by the trio, 2026-11-23.
+
+- D32. A plugin's phase is named by its label without tehas's prefix, and
+  the ticket in it is frozen as its own work under way. Industry sends a
+  ticket in a plugin's phase as `state.kind` "phase" with its label in
+  `state.phase`, `tehas:p-<name>`, on the ticket list's rows and on the
+  ticket's answer (industry#1641). Obeya reads `state.phase` as an
+  optional field. When the kind is "phase" and the label is `tehas:p-`
+  followed by a short word (D28's rule), the stage is that word, the
+  prefix dropped ("audit-review" for `tehas:p-audit-review`), under Other
+  as D28 shows it, and the ticket is frozen as when it is built: a
+  plugin's phase is the factory working on it. A phase with no readable
+  label is the stage "phase", not frozen, never guessed, and the `says`
+  sentence is never parsed for one. Industry's own pages show the full
+  label; Obeya keeps the code name out of what a person reads, so the
+  prefix is also dropped from industry's sentences and the progress
+  line's facts. A state word of its own (D28) is still named as it came.
+  For a caller of `industry::read::ticket`, `ViewState::stage_name` and
+  `ViewState::own_frozen` say the same. The prototype's `?sample=plugin`
+  and the fixture's `{"skills": "plugin"}` put #457 in
+  `tehas:p-audit-review`, and the scenario "a ticket in a stage Obeya does
+  not know is kept and shown under Other" shows it named and frozen. This
+  amends D28's sample word. The owner's call, relayed by the trio,
+  2026-11-23; tehas-e2e expects "audit-review"; the prototype and the
+  built Obeya show it the same.
+
+
+- D33. Obeya reads only industry 2.0's answers, so a field industry 2.0
+  always sends is required, and an answer without it does not read, as
+  any answer that does not read (AGENTS rule 4); it is never taken for an
+  older industry's. A ticket row's `pulls` and `preview`, a release
+  offer's `roll`, a ticket view's `pending` and a console piece's `size`
+  are each always there, null where there is none, and one left out makes
+  the list, the board's presses, the view or the piece unreadable. One
+  that is there and does not read is read as before: a preview, a roll or
+  a pending as none, a size as the piece's `next`. A close's answer
+  carries industry's sentence as `said`, which is text: the view alone is
+  unreadable, and Obeya's own "#n is closed as ..." no longer stands in
+  for it. A plan applied and a move say industry's `said`, which their
+  answers require, with no sentence of the page's in its place. The
+  plugin skills' 404 is a refusal like any other ("Obeya is not on for
+  that factory"), not a factory without skills: the turn runs without
+  them, with the one log line any refusal leaves (D14). What a factory
+  without a feature sends is unchanged: a factory that does not roll
+  sends a roll that is off, and one kept by labels alone no close (D25).
+  The fixture and the samples already send every such field, so no page
+  reads differently. The owner's call on no backwards compatibility,
+  2026-11-22 (D23); nothing a person sees changes, so the prototype and
+  its scenarios stay as they are.
+
+- D34. An answer by a plugin is read and drawn by its text, never as the
+  person's own act, and the question stays open to the person. In tehas
+  2.1 a plugin may answer a question: the factory's bot posts it, and the
+  answer record carries `how` "plugin", `by` the bot's login and a new
+  optional `plugin` (its name and commit). It reaches Obeya through
+  industry's `/obeya/*` answers as a logbook entry and a chat item of the
+  ticket's view (industry#1645). Obeya types no `how`: a logbook entry is
+  read for its `who`, `kind` and `text`, a chat item is passed on as it
+  came, and fields or kinds it does not know (`how`, `by`, `plugin`, and
+  `blocks` per D31) are passed over, never refused, dropped or shown as
+  unreadable. Such an answer is drawn by its `text`, as a comment by `by`,
+  the bot's login, in the logbook. It is never shown as the person's: no
+  "you", no own styling, no "Sent" on the person's presses, which come
+  only from industry's pending press and Obeya's own notes. The
+  question's presses stay open, so the person can answer again. "Answered
+  by <plugin>" is not drawn; that is 1.1. The contract is under "An
+  answer by a plugin" in `docs/architecture.md`. The fixture's and the
+  prototype's `?sample=plugin` add such an answer to #418's logbook, and
+  the scenario "an answer by a plugin is drawn by its text, and the
+  question stays open to the person" shows it. The owner's decision,
+  relayed by the trio, 2026-11-23; the prototype and the built Obeya show
+  it the same.
+
+- D35. A chat named in a message and a command's name each take one form,
+  the server's. A mention (`decide::refs::chat_refs`) and the page's link
+  read only a chat id's own form, `is_chat_id`'s: nine of
+  `CHAT_ID_CHARS` (no i, l, o, 0 or 1) with a letter, so text that cannot
+  be a chat id, such as `#hello1234`, is neither a mention nor a link, and
+  the helper says nothing of it. A command's name takes at most 32
+  characters when it is saved, as in `decide::commands`: the Commands
+  form's field takes no more, and the page's checks save no longer name.
+  A command in a message is read at any length on the page, as
+  `command_of` reads it, so the page chips what the server answers as a
+  command. A closing's "Duplicate of" still reads a leading
+  zero: a field read kindly and a ticket number in an address are two
+  inputs with their own rules. The page's copies are held by
+  `test/words.test.mjs`, the mention and the link by one list of samples,
+  `tests/chat-ref-samples.json`, which the Rust and node tests both read.
+  The prototype's other person's chat takes the fixture's id,
+  `bq7k4m9x2`. The PM's ruling on the three drifts O8.14 recorded,
+  2026-11-24; the prototype and the built Obeya show it the same, in the
+  scenario "mentions, commands and privacy".
+- D36. Obeya's crate cut is five crates, with the answer types in the
+  core: obeya-core (answers, asks, plain, outcomes, decide, related,
+  bridge, the digest), obeya-port (the industry trait and `On`, model,
+  memory's port, origin, `Fut`, `Secret`), obeya-store (the store),
+  obeya-adapters (industry's http and read, the gateway, memory's local
+  and vipune halves) and obeya (the program: web, turn, tools, the
+  fixture, main.rs, the tests). The six-crate design put the types below
+  the core, but answers, asks and plain read decide's words and decide
+  reads them back, so the types sit with the rules they use. tehas-e2e's
+  paths stay valid through a face of five lines, `pub use obeya_` lines in
+  lib.rs and industry.rs only, held by a `facade` check that allows
+  exactly those lines and a `face-only-e2e` check that keeps Obeya's own
+  code and tests off them; a later PR takes the face away once tehas-e2e
+  names the crates. The release stays one binary, `tehas-obeya`, built
+  from `-p obeya`. Nothing a person sees changes. The re-plan of
+  2026-11-24, in `docs/plans/2026-11-22-o6-o8.md` ("O7 re-planned,
+  2026-11-24"), with the order of its pull requests. The PM (work-a8, as
+  chief) gave the go on 2026-11-24; the face's removal is out of alpha.1.
+
 ## Open, for the owner
 
 Found while building; each needs the owner's word. The handover gives a
@@ -1289,8 +1742,8 @@ recommendation for each.
   closing, with the state reason, and the duplicate's target, and a
   reopening as `{"kind": "reopened", "who", "at"}`, so a ticket reopened
   is not shown closed). Industry answers a close with the view and
-  `said` beside it (tehas-industry#1521); Obeya reads a bare view too, and
-  then says its own sentence.
+  `said` beside it (tehas-industry#1521); a bare view does not read
+  (D33).
 - **For the owner, D6.** Whether very long estimates say days past 48
   hours (recommended: hours always, for now); whether a change may be
   offered on a ticket already in review (industry allows it; recommended:

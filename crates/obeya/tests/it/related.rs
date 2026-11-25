@@ -1,4 +1,4 @@
-use obeya::related;
+use obeya_core::related;
 
 #[test]
 fn slow_means_fast_and_load_too() {

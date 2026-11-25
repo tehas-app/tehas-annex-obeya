@@ -6,9 +6,9 @@
 export const FIRST = ["hold", "plan", "refine", "top"];
 /** Industry's presses of `kinds`, in that order. @template {{ kind: string }} T @param {T[]} xs @param {string[]} kinds @returns {T[]} */
 export const ofKinds = (xs, kinds) => kinds.flatMap((k) => xs.filter((a) => a.kind === k));
-const LAST = ["release", "start", "retry"];
+const LAST = ["release", "start", "retry"], END = ["close"];
 /** Industry's presses not among the first, the decisive ones last, and Close last of all (D15). @template {{ kind: string }} T @param {T[]} xs @returns {T[]} */
-export const rest = (xs) => ofKinds(xs, LAST).concat(xs.filter((a) => !FIRST.includes(a.kind) && !LAST.includes(a.kind) && a.kind !== "close"), ofKinds(xs, ["close"]));
+export const rest = (xs) => ofKinds(xs, LAST).concat(xs.filter((a) => ![...FIRST, ...LAST, ...END].includes(a.kind)), ofKinds(xs, END));
 
 let seq = 0;
 
@@ -23,7 +23,7 @@ export function fitRow(line, tries = 600) {
   }
   if (line.dataset.obeyaFit) return;
   line.dataset.obeyaFit = "1";
-  const d = line.ownerDocument, w = /** @type {any} */ (d.defaultView);
+  const d = line.ownerDocument, w = /** @type {Window & typeof globalThis} */ (d.defaultView);
   const wrap = d.createElement("span"), more = d.createElement("button"), menu = d.createElement("div");
   wrap.className = "obeya-more";
   more.type = "button";
@@ -40,7 +40,7 @@ export function fitRow(line, tries = 600) {
   const pop = typeof menu.showPopover === "function";
   if (pop) {
     menu.setAttribute("popover", "");
-    menu.addEventListener("toggle", (e) => more.setAttribute("aria-expanded", String(/** @type {any} */ (e).newState === "open")));
+    menu.addEventListener("toggle", (e) => more.setAttribute("aria-expanded", String(/** @type {ToggleEvent} */ (e).newState === "open")));
   } else menu.hidden = true;
   wrap.append(more, menu);
   const shut = () => { if (pop) menu.hidePopover(); else { menu.hidden = true; more.setAttribute("aria-expanded", "false"); } };

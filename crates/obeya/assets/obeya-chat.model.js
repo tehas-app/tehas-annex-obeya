@@ -1,9 +1,10 @@
 // The chat's model: its header, the ticket's progress and each line as it
 // is drawn, Markdown already rendered (escaped) by the one renderer. Pure.
 import { render } from "./obeya-markdown.js";
-import { CHANGE, DOWN, closeReasons, closedOf, closedStages, fileLabel, minor, ms, planOf, shapedWith, ticketPresses, tryIt } from "./obeya-text.js";
+import { CHANGE, DOWN, aboutTicket, closeReasons, closedOf, closedStages, closing, fileLabel, frozenAs, inReview, isCurrent, isEpic, isNext, isWizard, minor, ms, planOf, shapedWith, shipped, ticketPresses, tryIt, working } from "./obeya-text.js";
 import { refs, ticketOf } from "./obeya-store.js";
 import { stages } from "./obeya-progress.js";
+/** @import { ChatModel, LineView, Slot, TicketView } from "./obeya-types" */
 
 export { refs, stages };
 
@@ -19,12 +20,12 @@ function day(at, now) {
 
 /**
  * A ticket chat's progress: the ticket's stages, a frozen ticket's band and
- * the millwright's ask, from industry's view of it once that is read.
- * @param {import("./obeya-store.js").State} s @param {any} v the view, or null
+ * the millwright's ask, from industry's view once read.
+ * @param {import("./obeya-store.js").State} s @param {TicketView | null} v the view, or null
  */
 export function progress(s, v) {
-  const cur = s.cur, c = cur.chat, n = cur.n || (c && c.kind !== "wizard" ? c.ticket : null), tk = ticketOf(s, n);
-  if (!n || !c || c.kind !== "ticket") return null;
+  const cur = s.cur, c = cur.chat, n = cur.n || (c && !isWizard(c) ? c.ticket : null), tk = ticketOf(s, n);
+  if (!n || !c || !aboutTicket(c)) return null;
   const mine = v && v.issue === n ? v : null;
   // A closed ticket (D15) has left the open list; its stages show with none
   // current, from its view, read or being read.
@@ -34,7 +35,7 @@ export function progress(s, v) {
   const k = mine && mine.millwright && mine.millwright.ask;
   // The view's own word on frozen, read with its state, before an older row's.
   const fz = mine && "frozen" in mine ? !!mine.frozen : tk.frozen, stage = (mine && mine.stage) || tk.stage;
-  return { n: tk.n, stages: stages(mine, tk.stage), frozen: fz ? (stage === "plan" ? "planned" : stage === "build" ? "built" : "epic") : null,
+  return { n: tk.n, stages: stages(mine, tk.stage), frozen: fz ? frozenAs(stage) : null,
     stale: mine ? ticketPresses(mine, tk.n, fz, s.busy).stale : null,
     // Options only where the comment would count (B10).
     ask: k ? { question: k.question, options: (k.answers ? k.options || [] : []).map((/** @type {string} */ o) => ({ text: o, busy: !!s.busy["answer:" + tk.n], off: !s.readable })) } : null };
@@ -51,25 +52,25 @@ export function progress(s, v) {
  * @param {import("./obeya-store.js").State} s
  */
 export function presses(s) {
-  const c = s.cur.chat, n = c ? (c.kind === "wizard" ? c.filed : c.ticket) : s.cur.n;
+  const c = s.cur.chat, n = c ? (isWizard(c) ? c.filed : c.ticket) : s.cur.n;
   if (!n || !s.readable) return null;
   const t = ticketOf(s, n), v = s.view && s.view.issue === n ? s.view : null;
-  if ((t && t.isEpic) || (c && (c.kind === "epic" || c.joined))) return epicPresses(s, n);
+  if ((t && t.isEpic) || (c && (isEpic(c) || c.joined))) return epicPresses(s, n);
   if (!v) return null;
   // The view's own word on frozen, read with its state, before an older row's.
   const stage = v.stage || (t && t.stage) || "queue", frozen = "frozen" in v ? !!v.frozen : !!(t && t.frozen);
-  const link = ((v.progress && v.progress.detail && v.progress.detail.rows) || []).flat().find((/** @type {any} */ p) => p.kind === "link");
+  const link = ((v.progress && v.progress.detail && v.progress.detail.rows) || []).flat().find((/** @type {{ kind?: string, href?: string }} */ p) => p.kind === "link");
   const ps = ticketPresses(v, n, frozen, s.busy);
   return {
-    n, frozen: frozen ? (stage === "plan" ? "planned" : stage === "build" ? "built" : "epic") : null,
+    n, frozen: frozen ? frozenAs(stage) : null,
     actions: ps.actions, question: ps.question,
-    pr: stage === "review" && link ? link.href : null,
-    tryIt: stage !== "ship" ? tryIt(v.tryIt || (t && t.tryIt)) : null,
-    release: stage !== "ship" && t && t.release ? t.release : null,
+    pr: inReview(stage) && link ? link.href : null,
+    tryIt: !shipped(stage) ? tryIt(v.tryIt || (t && t.tryIt)) : null,
+    release: !shipped(stage) && t && t.release ? t.release : null,
     // A ticket in a release can be found on the board; one in an epic ships
     // with its epic, so it has no release of its own to choose.
     inRelease: !!(t && t.release),
-    ships: t && t.epic && t.release ? { epic: t.epic, in: minor((((s.releases || {}).slots || []).find((/** @type {any} */ x) => x.slot === t.release) || {}).title || t.release) } : null,
+    ships: t && t.epic && t.release ? { epic: t.epic, in: minor((s.releases?.slots.find((x) => x.slot === t.release) || { title: null }).title || t.release) } : null,
     releases: releaseChoices(s), moving: !!s.busy["move:" + n],
     // The ticket's debug output, only where the setting is on (D17).
     debug: !!s.experimental,
@@ -77,7 +78,7 @@ export function presses(s) {
 }
 
 /** The releases a ticket or an epic can be moved to. @param {import("./obeya-store.js").State} s */
-const releaseChoices = (s) => ((s.releases || {}).slots || []).filter((/** @type {any} */ x) => x.title).map((/** @type {any} */ x) => ({ slot: x.slot, label: minor(x.title) + " (" + x.slot + ")" }));
+const releaseChoices = (s) => (s.releases?.slots || []).filter((x) => x.title).map((x) => ({ slot: x.slot, label: minor(x.title) + " (" + x.slot + ")" }));
 
 /**
  * An epic's own presses, as its head on Milestones has them: its release,
@@ -88,28 +89,28 @@ const releaseChoices = (s) => ((s.releases || {}).slots || []).filter((/** @type
  * @param {import("./obeya-store.js").State} s @param {number} n
  */
 function epicPresses(s, n) {
-  /** @type {any[]} */
-  const slots = (s.releases || {}).slots || [];
-  const col = slots.find((x) => (x.units || []).some((/** @type {any} */ u) => u.pin && u.pin.epic === n));
+  /** @type {Slot[]} */
+  const slots = s.releases?.slots || [];
+  const col = slots.find((x) => (x.units || []).some((u) => u.pin && u.pin.epic === n));
   if (!col) return null;
-  const ui = col.units.findIndex((/** @type {any} */ u) => u.pin && u.pin.epic === n), u = col.units[ui], t = ticketOf(s, n);
+  const ui = col.units.findIndex((u) => u.pin && u.pin.epic === n), u = col.units[ui], t = ticketOf(s, n);
   // Close, from industry's view of the epic once it is read (D15).
-  const v = s.view && s.view.issue === n ? s.view : null, a = v && (v.actions || []).find((/** @type {any} */ x) => x.kind === "close"), reasons = closeReasons(a);
-  return { n, epic: true, frozen: !!u.frozen, release: col.slot, front: ui > 0 ? 0 : null,
-    close: reasons ? { kind: "close", label: "Close epic", enabled: a.enabled !== false, why: a.why || null, busy: !!s.busy["act:" + n + ":close"], reasons } : null,
+  const v = s.view && s.view.issue === n ? s.view : null, a = v && (v.actions || []).find(closing), reasons = closeReasons(a);
+  return { n, epic: /** @type {const} */ (true), frozen: !!u.frozen, release: col.slot, front: ui > 0 ? 0 : null,
+    close: a && reasons ? { kind: "close", label: "Close epic", enabled: a.enabled !== false, why: a.why || null, busy: !!s.busy["act:" + n + ":close"], reasons } : null,
     plan: t ? { ...planOf(t, (k) => ticketOf(s, k)), busy: !!s.busy["epicplan:" + n] } : null,
-    releases: releaseChoices(s).filter((/** @type {any} */ r) => r.slot !== "current" || col.slot === "current"), moving: !!s.busy["move:" + n] };
+    releases: releaseChoices(s).filter((r) => !isCurrent(r.slot) || isCurrent(col.slot)), moving: !!s.busy["move:" + n] };
 }
 
-/** @param {import("./obeya-store.js").State} s @param {DOMStringMap} _p @param {number} now */
+/** @param {import("./obeya-store.js").State} s @param {unknown} _p @param {number} now */
 export function model(s, _p, now) {
-  const cur = s.cur, c = cur.chat, R = refs(s), tk = ticketOf(s, cur.n || (c && c.kind !== "wizard" ? c.ticket : null));
-  /** @type {any} */
+  const cur = s.cur, c = cur.chat, R = refs(s), tk = ticketOf(s, cur.n || (c && !isWizard(c) ? c.ticket : null));
+  /** @type {ChatModel} */
   const m = { mode: cur.missing ? "missing" : cur.loading && !cur.lines.length ? "loading" : !c && !cur.lines.length ? "hello" : "chat", busy: !!(c && c.busy) || !!s.busy["say"], found: cur.found,
-    cid: cur.cid || "", helper: c ? c.helper : "" };
+    cid: cur.cid || "", helper: c ? c.helper : "", progress: null, progressOf: null, lines: [] };
   if (m.mode === "hello") {
-    const h = new Date(now - s.skew).getHours(), n = s.needs.length, w = (s.tickets || []).filter((t) => t.stage === "build" || t.stage === "plan").length;
-    const next = ((s.releases || {}).slots || []).find((/** @type {any} */ x) => x.slot === "next");
+    const h = new Date(now - s.skew).getHours(), n = s.needs.length, w = (s.tickets || []).filter((t) => working(t.stage)).length;
+    const next = s.releases?.slots.find((x) => isNext(x.slot));
     m.hello = {
       greet: h < 12 ? "Good morning" : h < 18 ? "Good afternoon" : "Good evening", login: s.login,
       says: (n ? (NUM[n] || n) + (n === 1 ? " thing needs" : " things need") : "Nothing needs") + " you, and " + (w ? (NUM[w] || w).toString().toLowerCase() + (w === 1 ? " ticket is" : " tickets are") : "no ticket is") + " being worked on.",
@@ -120,23 +121,23 @@ export function model(s, _p, now) {
     const draft = c.draft === "open" || c.draft === "kept";
     // The filed ticket the chat is about: its id leads the title, and its
     // logbook stands beside the chat.
-    const filed = c.kind === "wizard" ? c.filed : c.ticket, ft = ticketOf(s, filed);
-    m.topic = { kind: c.kind, n: filed, epic: c.kind === "epic", title: c.title || (tk ? tk.title : "New chat"), cid: c.cid, helper: c.helper, pinned: c.pinned,
-      open: c.kind !== "wizard" || draft || !!c.filed, opens: c.kind === "epic" || c.joined ? "Open the epic" : c.kind === "ticket" || c.filed ? "Open the ticket" : "Open the draft",
-      when: day(c.at, now), own: c.kind !== "wizard" || !!c.title, busyPin: !!s.busy["pin:" + c.cid],
+    const filed = isWizard(c) ? c.filed : c.ticket, ft = ticketOf(s, filed);
+    m.topic = { kind: c.kind, n: filed, epic: isEpic(c), title: c.title || (tk ? tk.title : "New chat"), cid: c.cid, helper: c.helper, pinned: c.pinned,
+      open: !isWizard(c) || draft || !!c.filed, opens: isEpic(c) || c.joined ? "Open the epic" : aboutTicket(c) || c.filed ? "Open the ticket" : "Open the draft",
+      when: day(c.at, now), own: !isWizard(c) || !!c.title, busyPin: !!s.busy["pin:" + c.cid],
       // A ticket in a release can be prioritized on Milestones; an epic is moved whole there.
-      prio: ft && !ft.isEpic && ft.release && c.kind !== "epic" && !c.joined ? ft.n : null,
+      prio: ft && !ft.isEpic && ft.release && !isEpic(c) && !c.joined ? ft.n : null,
       logShow: !!filed && !!s.logHidden };
   }
   m.progress = progress(s, null);
   // The ticket the progress is about, kept once a closed ticket has left the
   // open list (D15): its view, read below, still shows its stages.
-  m.progressOf = m.progress ? m.progress.n : c && c.kind === "ticket" ? cur.n || c.ticket || null : null;
+  m.progressOf = m.progress ? m.progress.n : c && aboutTicket(c) ? cur.n || c.ticket || null : null;
   const lastDraft = Math.max(0, ...cur.lines.filter((l) => l.draft).map((l) => l.seq));
   let prev = "";
   m.lines = cur.lines.map((l) => {
-    /** @type {any} */
-    const v = { seq: l.seq, who: l.who, key: l.seq || "p" + cur.lines.indexOf(l) };
+    /** @type {LineView} */
+    const v = { seq: l.seq, who: l.who, key: l.seq || "p" + cur.lines.indexOf(l), html: "", text: l.text };
     const d = l.at ? day(l.at, now) : "Today";
     if (prev && d !== prev) v.day = d;
     prev = d;
@@ -149,7 +150,6 @@ export function model(s, _p, now) {
     const shaped = shapedWith(l.shaped), RL = shaped ? { ...R, links: false } : R;
     if (l.who === "note") v.html = render(l.text, R).replace(/^<p>|<\/p>$/g, "");
     else v.html = render(text, l.who === "status" ? {} : { ...RL, cmd: l.who === "person" });
-    v.text = l.text;
     if (l.files && l.files.length) v.files = l.files.map((f) => ({ name: f.name, size: f.size, kind: f.kind }));
     if (l.queued) v.queued = l.queued;
     if (l.adds) v.adds = { n: l.adds.n, point: l.adds.point, shaped };
@@ -158,18 +158,18 @@ export function model(s, _p, now) {
     const shut = !!l.edit && l.edit.state !== "open";
     // Each end named as the server names its state ("Waits on you" for a
     // question), and where it stands now in the factory's own words.
-    if (l.status) v.status = { cls: "obeya-s-" + l.status.to, from: l.status.fromName || CHANGE[l.status.from] || l.status.from, to: l.status.toName || CHANGE[l.status.to] || l.status.to, says: l.status.says || null };
+    if (l.status) v.status = { cls: "obeya-s-" + l.status.to, from: l.status.fromName || (l.status.from && CHANGE[l.status.from]) || l.status.from, to: l.status.toName || (l.status.to && CHANGE[l.status.to]) || l.status.to, says: l.status.says || null };
     const ch = l.choices, failed = !!l.failed;
     if (failed) v.failed = true;
     // A press goes to industry, so none is offered while the factory cannot
     // be read; trying a failed turn again asks only the helper.
     const off = !!(ch && ch.offer) && !failed && !s.readable;
     if (ch && ch.items && ch.items.length && !shut) {
-      v.choices = { offer: !!ch.offer, chosen: ch.chosen, items: ch.items.map((/** @type {any} */ it) => ({ id: it.id, label: it.label, enabled: it.enabled !== false && !ch.chosen && !!c && !off, why: off ? DOWN : it.why || null, busy: !!s.busy["choose:" + l.seq + ":" + it.id] })) };
+      v.choices = { offer: !!ch.offer, chosen: ch.chosen, items: ch.items.map((it) => ({ id: it.id, label: it.label, enabled: it.enabled !== false && !ch.chosen && !!c && !off, why: off ? DOWN : it.why || null, busy: !!s.busy["choose:" + l.seq + ":" + it.id] })) };
     } else if (l.press && !ch) v.press = { label: l.press.label, busy: !!s.busy["press:" + l.seq], off: !s.readable };
     if (l.draft && l.seq === lastDraft && c && c.draft === "open" && !l.draft.filed) {
-      const dr = l.draft, on = dr.split ? dr.subs.filter((/** @type {any} */ x) => x.on).length : 0, by = shapedWith(dr.shaped && dr.shaped.labels), DR = by ? { ...R, links: false } : R;
-      v.draft = { bug: dr.kind === "problem", title: dr.title, html: render(dr.body || "", DR), epic: dr.epic, split: dr.split, subs: dr.subs.map((/** @type {any} */ x) => ({ title: x.title, on: x.on, html: x.body ? render(x.body, DR) : "" })), shaped: by,
+      const dr = l.draft, on = dr.split ? dr.subs.filter((x) => x.on).length : 0, by = shapedWith(dr.shaped && dr.shaped.labels), DR = by ? { ...R, links: false } : R;
+      v.draft = { bug: dr.kind === "problem", title: dr.title, html: render(dr.body || "", DR), epic: dr.epic, split: dr.split, subs: dr.subs.map((x) => ({ title: x.title, on: x.on, html: x.body ? render(x.body, DR) : "" })), shaped: by,
         file: fileLabel(dr.epic, on), login: s.login, busy: !!s.busy["file:" + c.cid], keeping: !!s.busy["keep:" + c.cid], can: s.canFile && s.readable, down: !s.readable };
     }
     return v;

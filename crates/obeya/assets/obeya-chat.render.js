@@ -8,7 +8,7 @@ import { Errored, For, Loading, createEffect, createSignal, html, latest, untrac
 import { ICON, attachment, debugPress, epicId, face, frozen, icon, input, line, md, num, part, press, pressing, skeleton, useModel, viewOn } from "./obeya-parts.render.js";
 import { usePage } from "./obeya-page.state.js";
 import { busy, copier, copy } from "./obeya-kit.js";
-import { DOWN } from "./obeya-text.js";
+import { DOWN, asks, closing, isEpic, isWizard } from "./obeya-text.js";
 import { model, presses as pressesOf, progress as progressOf } from "./obeya-chat.model.js";
 import { view } from "./obeya-data.render.js";
 import { viewOf } from "./obeya-answers.js";
@@ -16,6 +16,7 @@ import { FIRST, fitRow, ofKinds, rest } from "./obeya-fit.js";
 // The box is defined once the chat is drawn, so it is drawn once, where the
 // chat keeps it.
 import "./obeya-composer.js";
+/** @import { Act, Hello, Item, LineView, Progress, Row, Topic } from "./obeya-types" */
 
 const STARTS = [["obeya-s-plan", '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 4v12M4 10h12" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>', "Start a new ticket", "Describe an idea or a problem; it is written up with you."],
   ["obeya-s-stop", ICON.bell, "What needs me?", "Decisions and approvals waiting for you."],
@@ -26,7 +27,6 @@ export const mount = viewOn((props, ctx, host) => {
   const { emit } = ctx;
   const m = useModel(model, props);
   const composer = ctx.first.filter((n) => n.nodeName === "OBEYA-COMPOSER");
-  /** @type {[() => typeof import("./obeya-draft.render.js") | null, (v: any) => any]} */
   const [drafts, setDrafts] = createSignal(/** @type {typeof import("./obeya-draft.render.js") | null} */ (null));
   const [edits, setEdits] = createSignal(/** @type {typeof import("./obeya-edit.render.js") | null} */ (null));
   const [said, setSaid] = createSignal("");
@@ -34,7 +34,7 @@ export const mount = viewOn((props, ctx, host) => {
   let stream = null;
   let near = true;
 
-  /** The greeting of a new chat: the person by login, what needs them, and three ways to start. @param {any} h */
+  /** The greeting of a new chat: the person by login, what needs them, and three ways to start. @param {Hello} h */
   const hello = (h) => html`<div class="obeya-hello">${face("obeya-hello-face")}<h1>${h.greet + ", "}<span class="obeya-mention">${"@" + h.login}</span><span class="obeya-period">.</span></h1><p>${h.says}</p>
     <div class="obeya-starts">${STARTS.map(([cls, ic, title, sub]) => html`<button class=${"obeya-start " + cls} type="button" onClick=${press(() => emit("start", { text: title || h.release }))}><span class="obeya-ic">${icon(ic)}</span><b>${title || h.release}</b><small>${sub}</small></button>`)}</div></div>`;
 
@@ -42,16 +42,16 @@ export const mount = viewOn((props, ctx, host) => {
    * The header: the title on its own line, the filed ticket's id leading
    * it, and the chat's presses as icons in the window's corner; under it
    * the chat's kind, and the helper's name and id to copy.
-   * @param {any} t @param {string} mode
+   * @param {Topic | undefined} t @param {string} mode
    */
   const topic = (t, mode) => {
     if (!t) {
       return [html`<div class="obeya-topic-top"><h2 class="obeya-topic-title">${mode === "missing" ? "This chat is not here" : "New chat"}</h2></div>`,
         html`<div class="obeya-topic-what">${mode === "missing" ? null : html`<span class="obeya-tag obeya-k-wizard">New</span>`}</div>`];
     }
-    const what = t.kind === "wizard"
+    const what = isWizard(t)
       ? [html`<span class="obeya-tag obeya-k-wizard">New</span>`, html`<small>${t.when}</small>`]
-      : html`<span class=${"obeya-tag obeya-k-" + t.kind}>${t.kind === "epic" ? "Epic" : "Ticket"}</span>`;
+      : html`<span class=${"obeya-tag obeya-k-" + t.kind}>${isEpic(t) ? "Epic" : "Ticket"}</span>`;
     const title = [t.n ? [num(t.n, t.epic, "obeya-num"), " "] : null, t.title];
     const ref = t.helper + "#" + t.cid;
     /** A press in the corner, named on hover. @param {string} cls @param {string} label @param {string} svg @param {() => void} fn @param {string} [name] */
@@ -70,12 +70,12 @@ export const mount = viewOn((props, ctx, host) => {
     ];
   };
 
-  /** The ticket's progress, with a frozen ticket's band and the millwright's ask. @param {any} p */
+  /** The ticket's progress, with a frozen ticket's band and the millwright's ask. @param {Progress | null} p */
   const progress = (p) => !p ? null : [
     html`<div class="obeya-progress-in obeya-compact">${line(p.stages)}<button class="obeya-progress-more" type="button" onClick=${press(() => emit("view-ticket"))}>Details</button></div>`,
-    html`<div class="obeya-t-actions" hidden=${!p.frozen && !p.ask && !p.stale}>${p.frozen ? frozen(p.n, p.frozen, "here") : null}${p.stale ? html`<p class="obeya-pending">${p.stale}</p>` : null}${p.ask ? [
+    html`<div class="obeya-t-actions" hidden=${!p.frozen && !p.ask && !p.stale}>${p.frozen ? frozen(p.n, p.frozen, "here", () => emit("session", { n: p.n })) : null}${p.stale ? html`<p class="obeya-pending">${p.stale}</p>` : null}${p.ask ? [
       html`<p class="obeya-ask">${"The millwright asks: " + p.ask.question}</p>`,
-      p.ask.options.map((/** @type {any} */ o) => html`<button class="obeya-btn" type="button" aria-busy=${o.busy ? "true" : null} disabled=${o.busy || o.off} title=${o.off ? DOWN : null}
+      p.ask.options.map((o) => html`<button class="obeya-btn" type="button" aria-busy=${o.busy ? "true" : null} disabled=${o.busy || o.off} title=${o.off ? DOWN : null}
         onClick=${pressing(() => emit("answer", { n: p.n, text: o.text }))}>${o.text}</button>`),
     ] : null}</div>`,
   ];
@@ -84,21 +84,21 @@ export const mount = viewOn((props, ctx, host) => {
   const btn = (cls, text, fn, o = {}) => html`<button class=${cls} type="button" disabled=${!!(o.disabled || o.busy)} aria-busy=${o.busy ? "true" : null} title=${o.title || null} onClick=${fn}>${text}</button>`;
   /** @param {string} href @param {string} cls @param {string} text */
   const out = (href, cls, text) => html`<a class=${cls} href=${href} target="_blank" rel="noopener noreferrer">${text}</a>`;
-  /** @param {any} x @param {string} label */
+  /** @param {Row} x @param {string} label */
   const release = (x, label) => html`<label class="obeya-t-rel-l">Release <select class="obeya-t-rel" aria-label=${label} disabled=${x.moving} aria-busy=${x.moving ? "true" : null}
-    onChange=${(/** @type {Event} */ e) => emit("move", { n: x.n, epic: !!x.epic, to: /** @type {HTMLSelectElement} */ (e.currentTarget).value, at: -1 })}>${x.releases.map((/** @type {any} */ r) =>
+    onChange=${(/** @type {Event} */ e) => emit("move", { n: x.n, epic: !!x.epic, to: /** @type {HTMLSelectElement} */ (e.currentTarget).value, at: -1 })}>${x.releases.map((r) =>
       html`<option value=${r.slot} selected=${r.slot === x.release}>${r.label}</option>`)}</select></label>`;
-  /** @param {any} x */
+  /** @param {Row} x */
   const prio = (x) => html`<button class="obeya-btn obeya-prio-btn" type="button" onClick=${press(() => emit("prioritize", { n: x.n, epic: !!x.epic }))}>${icon(ICON.prio)}Prioritize</button>`;
   /**
    * The presses of what the chat is about, under the box: a ticket's as the
    * ticket view had them, or an epic's as its head on Milestones has them.
-   * @param {any} x
+   * @param {Row | null} x
    */
   const pressRow = (x) => {
     if (!x) return null;
-    /** One of industry's presses; Hold, Reply and Close ask in a dialog of their own. @param {any} a */
-    const act = (a) => btn("obeya-btn" + (a.primary ? " obeya-primary" : ""), a.label, (a.kind === "hold" || a.kind === "reply" || a.kind === "close" ? press : pressing)(() => emit("act", { n: x.n, action: a.kind === "close" ? { kind: a.kind, reasons: a.reasons } : { kind: a.kind } })), { disabled: !a.enabled, busy: a.busy, title: a.why });
+    /** One of industry's presses; Hold, Reply and Close ask in a dialog of their own. @param {Act} a */
+    const act = (a) => btn("obeya-btn" + (a.primary ? " obeya-primary" : ""), a.label, (asks(a) ? press : pressing)(() => emit("act", { n: x.n, action: closing(a) ? { kind: a.kind, reasons: a.reasons } : { kind: a.kind } })), { disabled: !a.enabled, busy: a.busy, title: a.why });
     if (x.epic) {
       return [prio(x), x.plan ? btn("obeya-btn", "Ask for a blueprint", pressing(() => emit("plan-epic", { n: x.n })), { disabled: !x.plan.parts.length, busy: x.plan.busy, title: x.plan.why }) : null,
         x.front != null ? btn("obeya-btn", "Move to the front", pressing(() => emit("move", { n: x.n, epic: true, to: x.release, at: x.front })), { busy: x.moving }) : null,
@@ -110,42 +110,42 @@ export const mount = viewOn((props, ctx, host) => {
       // A ticket in an epic says which release it ships in at the foot of
       // the chat's head instead (ships, below), not among the presses.
       x.release && x.ships ? null : x.release ? release(x, "Release of #" + x.n) : null,
-      x.tryIt ? html`<button class="obeya-btn obeya-try" type="button" onClick=${press(() => { import("./obeya-preview.js").then((m) => m.openPreview(x.tryIt.url, x.n)); })}>Open preview</button>` : null,
+      x.tryIt ? html`<button class="obeya-btn obeya-try" type="button" onClick=${press(() => { import("./obeya-preview.js").then((m) => m.openPreview(/** @type {{ url: string }} */ (x.tryIt).url, x.n)); })}>Open preview</button>` : null,
       x.pr ? out(x.pr, "obeya-btn", "Open the pull request") : null,
-      (x.question || []).map((/** @type {any} */ q) => btn("obeya-btn obeya-primary", q.label, pressing(() => emit("act", { n: x.n, action: { kind: "answer", choice: q.choice } })), { disabled: q.sent || !!q.why, busy: q.busy, title: q.why })),
+      (x.question || []).map((q) => btn("obeya-btn obeya-primary", q.label, pressing(() => emit("act", { n: x.n, action: { kind: "answer", choice: q.choice } })), { disabled: q.sent || !!q.why, busy: q.busy, title: q.why })),
       rest(x.actions).map(act),
-      x.debug ? debugPress(x.n) : null,
+      x.debug ? debugPress(() => emit("debug", { n: x.n })) : null,
     ];
   };
 
-  /** One line, as it is now. @param {any} v */
+  /** One line, as it is now. @param {LineView} v */
   function row(v) {
-    if (v.who === "note") { const n = md(v.html, "obeya-note"); n.dataset.obeyaSeq = v.seq; return n; }
+    if (v.who === "note") { const n = md(v.html, "obeya-note"); n.dataset.obeyaSeq = String(v.seq); return n; }
     if (v.who === "person") {
       return html`<div class=${"obeya-msg obeya-me" + (v.queued === "waiting" ? " obeya-queued" : "")} data-obeya-seq=${v.seq || null}>${md(v.html, "obeya-md", true)}${v.files
-        ? html`<div class="obeya-att-grid">${v.files.map((/** @type {any} */ f) => html`<div class="obeya-att">${attachment(f.name, f.size)}</div>`)}</div>` : null}${v.queued
+        ? html`<div class="obeya-att-grid">${v.files.map((f) => html`<div class="obeya-att">${attachment(f.name, f.size)}</div>`)}</div>` : null}${v.queued
         ? html`<span class="obeya-q-mark">${v.queued === "waiting" ? "Answered when the work is done" : "Answered"}</span>` : null}${copyOf(v.text)}</div>`;
     }
-    const text = v.text ? md(v.html, "obeya-md", true) : null;
-    if (text && v.try) {
+    const text = v.text ? md(v.html, "obeya-md", true) : null, tried = v.try, ed = v.edit, ch = v.choices, dr = v.draft;
+    if (text && tried) {
       const ps = text.querySelectorAll("p"), at = ps[ps.length - 1] || text;
-      at.append(" Try it: ", /** @type {Node} */ (html`<a class="obeya-try" href=${v.try.url} target="_blank" rel="noopener noreferrer" onClick=${(/** @type {MouseEvent} */ e) => {
+      at.append(" Try it: ", /** @type {Node} */ (html`<a class="obeya-try" href=${tried.url} target="_blank" rel="noopener noreferrer" onClick=${(/** @type {MouseEvent} */ e) => {
         // A plain press opens the preview here; a modified one opens a tab.
         if (e.button || e.metaKey || e.ctrlKey || e.shiftKey) return;
         e.preventDefault();
-        import("./obeya-preview.js").then((m) => m.openPreview(v.try.url));
-      }}>${v.try.host}</a>`));
+        import("./obeya-preview.js").then((m) => m.openPreview(tried.url));
+      }}>${tried.host}</a>`));
     }
     return html`<div class="obeya-turn" data-obeya-seq=${v.seq}><div class="obeya-say obeya-bot">${face("obeya-face")}<div class=${"obeya-msg" + (v.failed ? " obeya-failed" : "")}>${v.status
       ? html`<span class=${"obeya-change " + v.status.cls}><span class="obeya-dot"></span><s>${v.status.from}</s>${"→ " + v.status.to}${v.status.says ? html`<small class="obeya-says">${v.status.says}</small>` : null}</span>` : null}${text}${v.adds
-      ? html`<div class="obeya-md obeya-adds">${v.adds.shaped ? html`<p class="obeya-shaped">${v.adds.shaped}</p>` : null}<p>${"Adds to #" + v.adds.n + "'s text, under “Agreed in the chat”:"}</p><blockquote>${v.adds.point}</blockquote></div>` : null}${v.edit ? () => {
+      ? html`<div class="obeya-md obeya-adds">${v.adds.shaped ? html`<p class="obeya-shaped">${v.adds.shaped}</p>` : null}<p>${"Adds to #" + v.adds.n + "'s text, under “Agreed in the chat”:"}</p><blockquote>${v.adds.point}</blockquote></div>` : null}${ed ? () => {
         const d = edits();
-        if (d) return d.edit(v.edit, emit);
+        if (d) return d.edit(ed, emit);
         import("./obeya-edit.render.js").then(setEdits);
         return skeleton(3);
-      } : null}${copyOf(v.status ? "" : v.text)}</div></div>${v.choices
-      ? html`<div class=${"obeya-choices" + (v.choices.offer ? " obeya-offer" : "")}>${v.choices.items.map((/** @type {any} */ it) =>
-        html`<button class=${"obeya-choice" + (v.choices.offer ? " obeya-press" : "") + (v.choices.chosen === it.id ? " obeya-chosen" : "")} type="button" disabled=${!it.enabled || it.busy}
+      } : null}${copyOf(v.status ? "" : v.text)}</div></div>${ch
+      ? html`<div class=${"obeya-choices" + (ch.offer ? " obeya-offer" : "")}>${ch.items.map((it) =>
+        html`<button class=${"obeya-choice" + (ch.offer ? " obeya-press" : "") + (ch.chosen === it.id ? " obeya-chosen" : "")} type="button" disabled=${!it.enabled || it.busy}
           aria-busy=${it.busy ? "true" : null} title=${it.why} onClick=${press((e) => {
             const b = /** @type {HTMLElement} */ (e.currentTarget);
             for (const x of /** @type {HTMLElement} */ (b.parentElement).querySelectorAll("button")) /** @type {HTMLButtonElement} */ (x).disabled = true;
@@ -153,9 +153,9 @@ export const mount = viewOn((props, ctx, host) => {
             emit("choose", { seq: v.seq, choice: it.id });
           })}>${it.label}</button>`)}</div>`
       : v.press ? html`<div class="obeya-choices obeya-offer"><button class="obeya-choice obeya-press" type="button" aria-busy=${v.press.busy ? "true" : null} disabled=${v.press.busy || v.press.off}
-          title=${v.press.off ? DOWN : null} onClick=${pressing(() => emit("press", { seq: v.seq }))}>${v.press.label}</button></div>` : null}${v.draft ? () => {
+          title=${v.press.off ? DOWN : null} onClick=${pressing(() => emit("press", { seq: v.seq }))}>${v.press.label}</button></div>` : null}${dr ? () => {
         const d = drafts();
-        if (d) return d.draft(v.seq, v.draft, emit);
+        if (d) return d.draft(v.seq, dr, emit);
         import("./obeya-draft.render.js").then(setDrafts);
         return skeleton(3);
       } : null}</div>`;
@@ -164,10 +164,10 @@ export const mount = viewOn((props, ctx, host) => {
   const copyOf = (text) => (text ? copier("obeya-msg-copy", "Copy this message", () => text) : null);
 
   // Each line once for what it shows; a day's mark before the first line of a day.
-  const items = part(() => m().lines.flatMap((/** @type {any} */ v) => (v.day ? [{ k: "d" + v.key, day: v.day }, { k: String(v.key), v }] : [{ k: String(v.key), v }])));
-  const lines = html`<${For} each=${items} keyed=${(/** @type {any} */ x) => JSON.stringify(x)}>${(/** @type {() => any} */ x) => {
+  const items = part(() => m().lines.flatMap((v) => /** @type {Item[]} */ (v.day ? [{ k: "d" + v.key, day: v.day }, { k: String(v.key), v }] : [{ k: String(v.key), v }])));
+  const lines = html`<${For} each=${items} keyed=${(/** @type {Item} */ x) => JSON.stringify(x)}>${(/** @type {() => Item} */ x) => {
     const it = x();
-    return it.day ? html`<div class="obeya-day">${it.day}</div>` : row(it.v);
+    return it.v ? row(it.v) : html`<div class="obeya-day">${it.day}</div>`;
   }}<//>`;
 
   /** @type {Set<string>} */
@@ -176,7 +176,7 @@ export const mount = viewOn((props, ctx, host) => {
   createEffect(() => ({ items: items(), mode: m().mode, cid: m().cid, found: m().found, helper: m().helper }), (now) => {
     const fresh = now.mode !== was.mode || now.mode !== "chat" || now.cid !== was.cid;
     let added = false;
-    const keys = new Set(now.items.map((/** @type {any} */ x) => x.k));
+    const keys = new Set(now.items.map((x) => x.k));
     for (const x of now.items) {
       if (shown.has(x.k) || fresh) continue;
       added = true;
@@ -220,8 +220,8 @@ export const mount = viewOn((props, ctx, host) => {
    * from industry's view of it, or an epic ("e"), from the releases.
    */
   const about = part(() => {
-    const s = page.state, c = s.cur.chat, n = c ? (c.kind === "wizard" ? c.filed : c.ticket) : s.cur.n;
-    return n ? ((c && (c.kind === "epic" || c.joined)) ? "e" : "t") + n : null;
+    const s = page.state, c = s.cur.chat, n = c ? (isWizard(c) ? c.filed : c.ticket) : s.cur.n;
+    return n ? ((c && (isEpic(c) || c.joined)) ? "e" : "t") + n : null;
   });
   const epicRow = useModel((s) => pressesOf(s), props);
   /**
@@ -233,8 +233,8 @@ export const mount = viewOn((props, ctx, host) => {
     const v = view(n);
     const pr = part(() => pressesOf({ ...input(page.state), ...viewOf(latest(() => v.data()), n) }));
     return html`<${Errored} fallback=${() => null}><${Loading} fallback=${null}>${() => {
-      const x = /** @type {any} */ (pr());
-      return x && x.release && x.ships ? html`<span class="obeya-topic-ships">Ships with epic ${epicId(x.ships.epic)}${" in " + x.ships.in}</span>` : null;
+      const x = /** @type {Row | null} */ (pr());
+      return x && !x.epic && x.release && x.ships ? html`<span class="obeya-topic-ships">Ships with epic ${epicId(x.ships.epic)}${" in " + x.ships.in}</span>` : null;
     }}<//><//>`;
   };
   const ships = () => { const a = about(); return untrack(() => (a && a[0] === "t" ? shipsOf(+a.slice(1)) : null)); };
@@ -270,7 +270,7 @@ export const mount = viewOn((props, ctx, host) => {
     <div class="obeya-stream" id="obeya-stream" ref=${(/** @type {HTMLElement} */ e) => { stream = e; }}
       onScroll=${(/** @type {Event} */ e) => { const s = /** @type {HTMLElement} */ (e.currentTarget); near = s.scrollHeight - s.scrollTop - s.clientHeight < 80; }}>${() =>
       mode() === "loading" ? skeleton(4, "obeya-tall")
-      : html`<div class="obeya-inner">${mode() === "hello" ? () => (greeting() ? hello(greeting()) : null)
+      : html`<div class="obeya-inner">${mode() === "hello" ? () => { const g = greeting(); return g ? hello(g) : null; }
         : mode() === "missing" ? html`<div class="obeya-note">This chat is not here. <a href="./" onClick=${(/** @type {Event} */ e) => { e.preventDefault(); emit("new-chat"); }}>Start a new chat</a></div>`
         : lines}</div>`}</div>
     <p class="obeya-sr" id="obeya-said" aria-live="polite">${said}</p>

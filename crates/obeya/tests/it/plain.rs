@@ -1,8 +1,14 @@
-//! Industry's sentences in Obeya's words (`obeya::plain`): no tracker named,
+//! Industry's sentences in Obeya's words (`obeya_core::plain`): no tracker named,
 //! no timing given, the meaning kept.
 
-use obeya::plain;
-use serde_json::json;
+use obeya_core::answers::Verbatim;
+use obeya_core::plain;
+use serde_json::{Value, json};
+
+/// The document as industry sends it.
+fn doc(v: &Value) -> Verbatim {
+    Verbatim::parse(v.to_string().as_bytes()).expect("JSON")
+}
 
 #[test]
 fn sentences_industry_is_known_to_write_have_obeyas_own() {
@@ -100,16 +106,18 @@ fn a_plain_sentence_comes_back_as_it_is() {
 
 #[test]
 fn a_view_changes_industrys_sentences_and_no_persons_words() {
-    let mut v = json!({
+    let v = json!({
         "state": {"kind": "refreshing", "says": "Its pull request is being refreshed", "tone": "wait"},
         "lock": "Nothing can be added for 5 minutes.",
-        "question": {"choices": ["A"], "why": "Kept on GitHub alone."},
+        "question": {"answers": [{"label": "A", "choice": "option:1"}], "why": "Kept on GitHub alone."},
         "waits": {"on": [1], "text": "Waits on #1"},
         "actions": [{"kind": "hold", "enabled": false, "why": "Try again in a minute."}],
         "logbook": [{"who": "bea", "text": "See it on GitHub in 5 minutes."}],
         "text": "Open it on GitHub.",
     });
-    plain::view(&mut v);
+    let mut d = doc(&v);
+    d.plain_view();
+    let v = d.as_json();
     assert_eq!(v["state"]["says"], "Its change is being refreshed.");
     assert_eq!(v["lock"], "Nothing can be added.");
     assert_eq!(v["question"]["why"], "Kept in the tracker alone.");
@@ -118,9 +126,13 @@ fn a_view_changes_industrys_sentences_and_no_persons_words() {
     assert_eq!(v["logbook"][0]["text"], "See it on GitHub in 5 minutes.");
     assert_eq!(v["text"], "Open it on GitHub.");
     // A hold's reason is the person's, in what the state says.
-    let mut held = json!({"state": {"kind": "held", "says": "Held: back in a minute, on GitHub"}});
-    plain::view(&mut held);
-    assert_eq!(held["state"]["says"], "Held: back in a minute, on GitHub");
+    let mut held =
+        doc(&json!({"state": {"kind": "held", "says": "Held: back in a minute, on GitHub"}}));
+    held.plain_view();
+    assert_eq!(
+        held.as_json()["state"]["says"],
+        "Held: back in a minute, on GitHub"
+    );
     assert_eq!(
         plain::says("held", "Held: back in a minute"),
         "Held: back in a minute"
@@ -129,7 +141,7 @@ fn a_view_changes_industrys_sentences_and_no_persons_words() {
         plain::says("refreshing", "Its pull request is being refreshed"),
         "Its change is being refreshed."
     );
-    let mut a = json!({"ok": true, "said": "Moved on GitHub."});
-    plain::answer(&mut a);
-    assert_eq!(a["said"], "Moved in the tracker.");
+    let mut a = doc(&json!({"ok": true, "said": "Moved on GitHub."}));
+    a.plain_answer();
+    assert_eq!(a.as_json()["said"], "Moved in the tracker.");
 }

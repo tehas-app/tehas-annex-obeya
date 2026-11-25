@@ -1,7 +1,7 @@
 //! What the tests share: a folder that goes away, a fake industry, a
 //! scripted model, and an Obeya built on them, called without a socket.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{BTreeSet, HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicI64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -9,13 +9,26 @@ use std::sync::{Arc, Mutex};
 use bytes::Bytes;
 use http_body_util::{BodyExt as _, Full};
 use hyper::{Method, Request};
-use obeya::Fut;
-use obeya::config::Limits;
-use obeya::gateway::{Answer, Call, Failure, Model};
-use obeya::industry::{Answer as Reply, Down, Hint, Industry};
-use obeya::memory::LocalMemory;
-use obeya::store::Stores;
-use obeya::web::{App, Site};
+use obeya::config::{self, Config, Factory, Limits, MemoryKind, WorkshopReach};
+use obeya::web::App;
+use obeya_adapters::industry::read;
+use obeya_adapters::memory::LocalMemory;
+use obeya_core::answers::{
+    Access, Answered, Applied, AskWaits, Board, Changed, Closed, Comment, Commented, Console,
+    Filed, Flow, Hint, Me, Placed, Planned, ReleasePressed, ReleasesAnswer, ReportCan, Reported,
+    SignedOut, Skills, Standing, Taken, TextAdded, Ticket, Tickets, Verbatim, View,
+};
+use obeya_core::asks::{
+    ApplyAsk, AsCame, ChangeAsk, Close, CommentAsk, FileAsk, MoveAsk, Press, PressKind,
+    ReleaseKind, ReportAsk,
+};
+use obeya_core::outcomes::{Down, Fail, Refusal, Why};
+use obeya_port::Fut;
+use obeya_port::industry::{Industry, On};
+use obeya_port::memory::{self, Doc, Hit, Memory};
+use obeya_port::model::{Answer, Args, Failure, Message, Model, ToolCall, ToolSpec};
+use obeya_store::{Cleared, Command, Person, SqliteStore, Store, StoreFail};
+use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
 
@@ -33,7 +46,7 @@ impl TestDir {
         let p = std::env::temp_dir().join(format!(
             "obeya-test-{}-{n}-{}",
             std::process::id(),
-            obeya::now_ms()
+            obeya::clock::now_ms()
         ));
         std::fs::create_dir_all(&p).unwrap();
         TestDir(p)
@@ -50,21 +63,169 @@ impl Drop for TestDir {
     }
 }
 
-/// One call industry was asked.
-#[derive(Clone, Debug)]
-#[allow(dead_code)]
-pub struct Seen {
-    pub method: Method,
-    pub path: String,
-    pub session: Option<String>,
-    pub body: Option<Value>,
+/// One ask, as the tests name it.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum Ask {
+    Take,
+    Me,
+    SignOut,
+    Access,
+    Tickets,
+    Releases,
+    Ticket(u64),
+    Console(u64),
+    Flow(u64),
+    MayReport,
+    Skills,
+    Plan,
+    Apply,
+    Move,
+    Prepare,
+    Release,
+    Press(u64),
+    Close(u64),
+    AddPoint(u64),
+    Change(u64),
+    Comment(u64),
+    File,
+    Report,
 }
 
-/// Industry as the tests set it: an answer per method and path (without
-/// the query), and every call kept.
+impl Ask {
+    /// Asked about a factory, not about the person alone.
+    fn of_factory(&self) -> bool {
+        !matches!(self, Ask::Take | Ask::Me | Ask::SignOut)
+    }
+}
+
+/// What a call carried, typed. The wire bytes for each are asserted once,
+/// in the contract tests.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Sent {
+    Nothing,
+    Code { code: String, verifier: String },
+    Offset(Option<u64>),
+    Apply(ApplyAsk),
+    Move(MoveAsk),
+    Kind(ReleaseKind),
+    Press(Press),
+    Close(Close),
+    Point(String),
+    Change(ChangeAsk),
+    Comment(CommentAsk),
+    File(FileAsk),
+    Report(ReportAsk),
+}
+
+impl Sent {
+    /// A press as the page or the helper's offer gave it: its checked
+    /// kind, and the act whole.
+    pub fn as_came(kind: PressKind, act: Value) -> Sent {
+        Sent::Press(Press::AsCame {
+            kind,
+            act: AsCame::of(&act),
+        })
+    }
+}
+
+/// One ask industry heard.
+#[derive(Clone, Debug)]
+pub struct Seen {
+    pub ask: Ask,
+    pub session: Option<String>,
+    pub factory: Option<String>,
+    pub sent: Sent,
+}
+
+/// An answer as a test sets it: by outcome, never by status.
+#[derive(Clone)]
+enum Given {
+    /// Industry's yes with this document, read as the port's type.
+    Doc(Value),
+    Fail(Fail),
+    NotPlanned,
+    Hidden,
+    /// A comment's answer: the millwright waits on this ask.
+    AskWaits(AskWaits),
+}
+
+/// The fake's answer to an ask no test set: industry's no for a route it
+/// does not know, as the port names it.
+fn not_set() -> Fail {
+    Fail::Refused(Refusal::new(Why::Missing, Some("not set")))
+}
+
+/// The answer to an ask: what is set for it, a document made into the
+/// method's port type by `make`, or, unset, `not_set`. The fake reads no
+/// status and no bytes: industry's wire is read by the adapter alone, and
+/// held on the recorded samples (`industry_samples.rs`).
+fn answer<T>(g: Option<Given>, make: fn(&Value) -> Result<T, Fail>) -> Result<T, Fail> {
+    match g {
+        None => Err(not_set()),
+        Some(Given::Doc(v)) => make(&v),
+        Some(Given::Fail(f)) => Err(f),
+        Some(_) => panic!("not an answer of this ask"),
+    }
+}
+
+/// A document as the port's type `T`: a document that is not one is
+/// `Unreadable`, as the port says of any answer it cannot read.
+fn doc<T: DeserializeOwned>(v: &Value) -> Result<T, Fail> {
+    T::deserialize(v).map_err(|_| Fail::Unreadable)
+}
+
+/// The document whole, as the port keeps it beside what it read.
+fn whole(v: &Value) -> Verbatim {
+    Verbatim::parse(&serde_json::to_vec(v).unwrap()).expect("JSON")
+}
+
+fn answered<T: DeserializeOwned>(v: &Value) -> Result<Answered<T>, Fail> {
+    Ok(Answered {
+        read: doc(v)?,
+        doc: whole(v),
+    })
+}
+
+fn granted(v: &Value) -> Result<Access, Fail> {
+    doc::<Standing>(v).map(Access::Granted)
+}
+
+fn board(v: &Value) -> Result<Board, Fail> {
+    answered::<ReleasesAnswer>(v).map(Board::Read)
+}
+
+/// Any document is a ticket's answer; its view is there when it reads as
+/// one.
+fn ticket(v: &Value) -> Result<Ticket, Fail> {
+    Ok(Ticket {
+        view: doc::<View>(v).ok(),
+        doc: whole(v),
+    })
+}
+
+/// A close's document is the view with industry's sentence beside it as
+/// `said`, which is text, or it is unreadable.
+fn closed(v: &Value) -> Result<Closed, Fail> {
+    let mut view = v.clone();
+    let Some(Value::String(said)) = view.as_object_mut().and_then(|o| o.remove("said")) else {
+        return Err(Fail::Unreadable);
+    };
+    Ok(Closed {
+        said,
+        view: answered(&view)?,
+    })
+}
+
+fn posted(v: &Value) -> Result<Comment, Fail> {
+    doc::<Commented>(v).map(Comment::Posted)
+}
+
+/// Industry as the tests set it: an answer per ask, set by outcome on
+/// factory "acme" unless a test names another, and every ask kept. An ask
+/// not set answers as industry's 404.
 #[derive(Default)]
 pub struct FakeIndustry {
-    answers: Mutex<HashMap<(String, String), Result<Reply, Down>>>,
+    given: Mutex<HashMap<(Option<String>, Ask), Given>>,
     pub seen: Mutex<Vec<Seen>>,
     /// One sender per open upstream stream.
     hints: Mutex<Vec<mpsc::Sender<Hint>>>,
@@ -73,77 +234,301 @@ pub struct FakeIndustry {
 }
 
 impl FakeIndustry {
-    pub fn set(&self, method: Method, path: &str, status: u16, body: Value) {
-        self.answers.lock().unwrap().insert(
-            (method.to_string(), path.to_owned()),
-            Ok(Reply { status, body }),
-        );
+    fn give(&self, factory: Option<&str>, ask: Ask, g: Given) {
+        let factory = match factory {
+            Some(f) => Some(f.to_owned()),
+            None => ask.of_factory().then(|| "acme".to_owned()),
+        };
+        self.given.lock().unwrap().insert((factory, ask), g);
     }
 
-    pub fn fail(&self, method: Method, path: &str, d: Down) {
-        self.answers
-            .lock()
-            .unwrap()
-            .insert((method.to_string(), path.to_owned()), Err(d));
+    /// Industry's yes with document `doc`, on factory "acme": made into
+    /// the method's port type, so a malformed `doc` is `Unreadable`, as
+    /// the port says of an answer it cannot read.
+    pub fn set(&self, ask: Ask, doc: Value) {
+        self.give(None, ask, Given::Doc(doc));
     }
 
-    pub fn calls(&self, path: &str) -> Vec<Seen> {
+    pub fn set_on(&self, factory: &str, ask: Ask, doc: Value) {
+        self.give(Some(factory), ask, Given::Doc(doc));
+    }
+
+    /// A no: `Down::..`, or `Refusal::new(why, said)`.
+    pub fn fail(&self, ask: Ask, f: impl Into<Fail>) {
+        self.give(None, ask, Given::Fail(f.into()));
+    }
+
+    pub fn fail_on(&self, factory: &str, ask: Ask, f: impl Into<Fail>) {
+        self.give(Some(factory), ask, Given::Fail(f.into()));
+    }
+
+    /// Factory "acme" plans no releases.
+    pub fn not_planned(&self) {
+        self.give(None, Ask::Releases, Given::NotPlanned);
+    }
+
+    /// The tracker hides `factory` from the person.
+    pub fn hidden(&self, factory: &str) {
+        self.give(Some(factory), Ask::Access, Given::Hidden);
+    }
+
+    /// A comment on ticket `n` is not posted: the millwright waits on the
+    /// ask in `doc`, which the comment would be taken as answering.
+    pub fn ask_waits(&self, n: u64, doc: Value) {
+        let w = serde_json::from_value(doc).expect("an ask that waits");
+        self.give(None, Ask::Comment(n), Given::AskWaits(w));
+    }
+
+    /// Each time `ask` was asked, on any factory.
+    pub fn calls(&self, ask: &Ask) -> Vec<Seen> {
         self.seen
             .lock()
             .unwrap()
             .iter()
-            .filter(|s| s.path.split('?').next() == Some(path))
+            .filter(|s| s.ask == *ask)
             .cloned()
             .collect()
     }
 
-    #[allow(dead_code)]
-    pub async fn hint(&self, kind: &str, data: Value) {
+    /// A count that grows with every ask industry hears.
+    pub fn asked(&self) -> usize {
+        self.seen.lock().unwrap().len()
+    }
+
+    pub async fn hint(&self, h: Hint) {
         let all = self.hints.lock().unwrap().clone();
         for tx in all {
-            let _ = tx
-                .send(Hint {
-                    kind: kind.to_owned(),
-                    data: data.clone(),
-                })
-                .await;
+            let _ = tx.send(h.clone()).await;
         }
+    }
+
+    /// Keeps the ask, and gives what is set for it, if anything is.
+    fn hear(
+        &self,
+        ask: Ask,
+        session: Option<&str>,
+        factory: Option<&str>,
+        sent: Sent,
+    ) -> Option<Given> {
+        self.seen.lock().unwrap().push(Seen {
+            ask: ask.clone(),
+            session: session.map(str::to_owned),
+            factory: factory.map(str::to_owned),
+            sent,
+        });
+        self.given
+            .lock()
+            .unwrap()
+            .get(&(factory.map(str::to_owned), ask))
+            .cloned()
+    }
+
+    fn hear_on(&self, ask: Ask, on: On<'_>, sent: Sent) -> Option<Given> {
+        self.hear(ask, Some(on.session), Some(on.factory), sent)
     }
 }
 
 impl Industry for FakeIndustry {
-    fn call<'a>(
-        &'a self,
-        method: Method,
-        path: &'a str,
-        session: Option<&'a str>,
-        body: Option<Value>,
-    ) -> Fut<'a, Result<Reply, Down>> {
+    fn take<'a>(&'a self, code: &'a str, verifier: &'a str) -> Fut<'a, Result<Taken, Fail>> {
         Box::pin(async move {
-            self.seen.lock().unwrap().push(Seen {
-                method: method.clone(),
-                path: path.to_owned(),
-                session: session.map(str::to_owned),
-                body: body.clone(),
-            });
-            let bare = path.split('?').next().unwrap_or(path);
-            let answers = self.answers.lock().unwrap();
-            answers
-                .get(&(method.to_string(), path.to_owned()))
-                .or_else(|| answers.get(&(method.to_string(), bare.to_owned())))
-                .cloned()
-                .unwrap_or(Ok(Reply {
-                    status: 404,
-                    body: json!({"error": "not set"}),
-                }))
+            let sent = Sent::Code {
+                code: code.to_owned(),
+                verifier: verifier.to_owned(),
+            };
+            answer(self.hear(Ask::Take, None, None, sent), doc)
         })
     }
 
-    fn events<'a>(
+    fn me<'a>(&'a self, session: &'a str) -> Fut<'a, Result<Me, Fail>> {
+        Box::pin(async move { answer(self.hear(Ask::Me, Some(session), None, Sent::Nothing), doc) })
+    }
+
+    fn sign_out<'a>(&'a self, session: &'a str) -> Fut<'a, Result<SignedOut, Fail>> {
+        Box::pin(async move {
+            answer(
+                self.hear(Ask::SignOut, Some(session), None, Sent::Nothing),
+                doc,
+            )
+        })
+    }
+
+    fn access<'a>(&'a self, on: On<'a>) -> Fut<'a, Result<Access, Fail>> {
+        Box::pin(async move {
+            match self.hear_on(Ask::Access, on, Sent::Nothing) {
+                Some(Given::Hidden) => Ok(Access::Hidden),
+                None => Ok(Access::NotServed),
+                g => answer(g, granted),
+            }
+        })
+    }
+
+    fn tickets<'a>(&'a self, on: On<'a>) -> Fut<'a, Result<Tickets, Fail>> {
+        Box::pin(async move { answer(self.hear_on(Ask::Tickets, on, Sent::Nothing), doc) })
+    }
+
+    fn releases<'a>(&'a self, on: On<'a>) -> Fut<'a, Result<Board, Fail>> {
+        Box::pin(async move {
+            match self.hear_on(Ask::Releases, on, Sent::Nothing) {
+                Some(Given::NotPlanned) => Ok(Board::NotPlanned {
+                    said: read::NO_RELEASES.to_owned(),
+                }),
+                g => answer(g, board),
+            }
+        })
+    }
+
+    fn ticket<'a>(&'a self, on: On<'a>, n: u64) -> Fut<'a, Result<Ticket, Fail>> {
+        Box::pin(async move { answer(self.hear_on(Ask::Ticket(n), on, Sent::Nothing), ticket) })
+    }
+
+    fn console<'a>(
         &'a self,
-        _session: &'a str,
-        _factory: &'a str,
-    ) -> Fut<'a, Result<mpsc::Receiver<Hint>, Down>> {
+        on: On<'a>,
+        n: u64,
+        offset: Option<u64>,
+    ) -> Fut<'a, Result<Console, Fail>> {
+        Box::pin(
+            async move { answer(self.hear_on(Ask::Console(n), on, Sent::Offset(offset)), doc) },
+        )
+    }
+
+    fn flow<'a>(&'a self, on: On<'a>, n: u64) -> Fut<'a, Result<Flow, Fail>> {
+        Box::pin(async move { answer(self.hear_on(Ask::Flow(n), on, Sent::Nothing), doc) })
+    }
+
+    fn may_report<'a>(&'a self, on: On<'a>) -> Fut<'a, Result<ReportCan, Fail>> {
+        Box::pin(async move { answer(self.hear_on(Ask::MayReport, on, Sent::Nothing), doc) })
+    }
+
+    fn skills<'a>(&'a self, on: On<'a>) -> Fut<'a, Result<Skills, Fail>> {
+        Box::pin(async move { answer(self.hear_on(Ask::Skills, on, Sent::Nothing), doc) })
+    }
+
+    fn plan<'a>(&'a self, on: On<'a>) -> Fut<'a, Result<Answered<Planned>, Fail>> {
+        Box::pin(async move { answer(self.hear_on(Ask::Plan, on, Sent::Nothing), answered) })
+    }
+
+    fn apply<'a>(
+        &'a self,
+        on: On<'a>,
+        ask: &'a ApplyAsk,
+    ) -> Fut<'a, Result<Answered<Applied>, Fail>> {
+        Box::pin(async move {
+            answer(
+                self.hear_on(Ask::Apply, on, Sent::Apply(ask.clone())),
+                answered,
+            )
+        })
+    }
+
+    fn move_unit<'a>(
+        &'a self,
+        on: On<'a>,
+        ask: &'a MoveAsk,
+    ) -> Fut<'a, Result<Answered<Placed>, Fail>> {
+        Box::pin(async move {
+            answer(
+                self.hear_on(Ask::Move, on, Sent::Move(ask.clone())),
+                answered,
+            )
+        })
+    }
+
+    fn prepare<'a>(
+        &'a self,
+        on: On<'a>,
+        kind: ReleaseKind,
+    ) -> Fut<'a, Result<Answered<ReleasePressed>, Fail>> {
+        Box::pin(async move { answer(self.hear_on(Ask::Prepare, on, Sent::Kind(kind)), answered) })
+    }
+
+    fn release<'a>(
+        &'a self,
+        on: On<'a>,
+        kind: ReleaseKind,
+    ) -> Fut<'a, Result<Answered<ReleasePressed>, Fail>> {
+        Box::pin(async move { answer(self.hear_on(Ask::Release, on, Sent::Kind(kind)), answered) })
+    }
+
+    fn press<'a>(
+        &'a self,
+        on: On<'a>,
+        n: u64,
+        press: &'a Press,
+    ) -> Fut<'a, Result<Answered<View>, Fail>> {
+        Box::pin(async move {
+            answer(
+                self.hear_on(Ask::Press(n), on, Sent::Press(press.clone())),
+                answered,
+            )
+        })
+    }
+
+    fn close<'a>(&'a self, on: On<'a>, n: u64, close: &'a Close) -> Fut<'a, Result<Closed, Fail>> {
+        Box::pin(async move {
+            answer(
+                self.hear_on(Ask::Close(n), on, Sent::Close(close.clone())),
+                closed,
+            )
+        })
+    }
+
+    fn add_point<'a>(
+        &'a self,
+        on: On<'a>,
+        n: u64,
+        point: &'a str,
+    ) -> Fut<'a, Result<TextAdded, Fail>> {
+        Box::pin(async move {
+            answer(
+                self.hear_on(Ask::AddPoint(n), on, Sent::Point(point.to_owned())),
+                doc,
+            )
+        })
+    }
+
+    fn change<'a>(
+        &'a self,
+        on: On<'a>,
+        n: u64,
+        ask: &'a ChangeAsk,
+    ) -> Fut<'a, Result<Changed, Fail>> {
+        Box::pin(async move {
+            answer(
+                self.hear_on(Ask::Change(n), on, Sent::Change(ask.clone())),
+                doc,
+            )
+        })
+    }
+
+    fn comment<'a>(
+        &'a self,
+        on: On<'a>,
+        n: u64,
+        ask: &'a CommentAsk,
+    ) -> Fut<'a, Result<Comment, Fail>> {
+        Box::pin(async move {
+            match self.hear_on(Ask::Comment(n), on, Sent::Comment(ask.clone())) {
+                Some(Given::AskWaits(w)) => Ok(Comment::AskWaits(w)),
+                g => answer(g, posted),
+            }
+        })
+    }
+
+    fn file<'a>(&'a self, on: On<'a>, ask: &'a FileAsk) -> Fut<'a, Result<Filed, Fail>> {
+        Box::pin(async move { answer(self.hear_on(Ask::File, on, Sent::File(ask.clone())), doc) })
+    }
+
+    fn report<'a>(&'a self, on: On<'a>, ask: &'a ReportAsk) -> Fut<'a, Result<Reported, Fail>> {
+        Box::pin(async move {
+            answer(
+                self.hear_on(Ask::Report, on, Sent::Report(ask.clone())),
+                doc,
+            )
+        })
+    }
+
+    fn hints<'a>(&'a self, _on: On<'a>) -> Fut<'a, Result<mpsc::Receiver<Hint>, Down>> {
         Box::pin(async move {
             self.streams.fetch_add(1, Ordering::SeqCst);
             let (tx, rx) = mpsc::channel(16);
@@ -153,24 +538,67 @@ impl Industry for FakeIndustry {
     }
 }
 
-/// A model that answers from a queue, and keeps what it was asked.
+/// How [`Script`] fails one ask, as the gateway would.
+#[derive(Clone, Copy, Debug)]
+pub enum ModelPlay {
+    /// The model is busy (the gateway's 429 or 503).
+    Busy,
+    /// The model takes the ask and never answers: the gateway's own wait
+    /// runs out, so the ask is `Failure::Other`.
+    TimedOut,
+    /// The model answers, and its answer cannot be read; it costs `tokens`.
+    Unreadable { tokens: u64 },
+}
+
+/// A model that answers from a queue, and keeps what it was asked: each
+/// round's messages and the tools on offer. A queue run dry fails the ask.
 #[derive(Default)]
 pub struct Script {
-    answers: Mutex<VecDeque<Answer>>,
+    answers: Mutex<VecDeque<Result<Answer, Failure>>>,
     /// When set, every call waits for it first: a turn held in flight.
     pub gate: Mutex<Option<Arc<tokio::sync::Notify>>>,
-    pub asked: Mutex<Vec<Vec<Value>>>,
-    pub offered: Mutex<Vec<Vec<String>>>,
+    pub asked: Mutex<Vec<Vec<Message>>>,
+    pub tools: Mutex<Vec<Vec<ToolSpec>>>,
 }
 
 impl Script {
     pub fn push(&self, a: Answer) {
-        self.answers.lock().unwrap().push_back(a);
+        self.answers.lock().unwrap().push_back(Ok(a));
+    }
+
+    /// The next ask fails as `p` plays it.
+    pub fn fails(&self, p: ModelPlay) {
+        let f = match p {
+            ModelPlay::Busy => Failure::Busy,
+            ModelPlay::TimedOut => Failure::Other,
+            ModelPlay::Unreadable { tokens } => Failure::Unreadable { tokens },
+        };
+        self.answers.lock().unwrap().push_back(Err(f));
     }
 
     pub fn says(&self, text: &str) {
         self.push(says(text));
     }
+
+    /// The names of the tools on offer, round by round.
+    pub fn offered(&self) -> Vec<Vec<&'static str>> {
+        let tools = self.tools.lock().unwrap();
+        tools
+            .iter()
+            .map(|round| round.iter().map(|t| t.name).collect())
+            .collect()
+    }
+}
+
+/// The tools' results in `round`, in the order the model reads them.
+pub fn results(round: &[Message]) -> Vec<&str> {
+    round
+        .iter()
+        .filter_map(|m| match m {
+            Message::Tool { result, .. } => Some(result.as_str()),
+            _ => None,
+        })
+        .collect()
 }
 
 pub fn says(text: &str) -> Answer {
@@ -188,10 +616,10 @@ pub fn calls(text: &str, list: &[(&str, Value)]) -> Answer {
         calls: list
             .iter()
             .enumerate()
-            .map(|(i, (name, args))| Call {
+            .map(|(i, (name, args))| ToolCall {
                 id: format!("c{i}"),
                 name: (*name).to_owned(),
-                args: args.clone(),
+                args: Args::parse(&args.to_string()),
             })
             .collect(),
         tokens: 10,
@@ -202,8 +630,8 @@ pub fn calls(text: &str, list: &[(&str, Value)]) -> Answer {
 impl Model for Script {
     fn ask<'a>(
         &'a self,
-        messages: &'a [Value],
-        tools: &'a [Value],
+        messages: &'a [Message],
+        tools: &'a [ToolSpec],
     ) -> Fut<'a, Result<Answer, Failure>> {
         Box::pin(async move {
             let gate = self.gate.lock().unwrap().clone();
@@ -211,18 +639,210 @@ impl Model for Script {
                 g.notified().await;
             }
             self.asked.lock().unwrap().push(messages.to_vec());
-            self.offered.lock().unwrap().push(
-                tools
-                    .iter()
-                    .filter_map(|t| t["function"]["name"].as_str().map(str::to_owned))
-                    .collect(),
-            );
+            self.tools.lock().unwrap().push(tools.to_vec());
             self.answers
                 .lock()
                 .unwrap()
                 .pop_front()
-                .ok_or(Failure::Other)
+                .unwrap_or(Err(Failure::Other))
         })
+    }
+}
+
+/// How [`FakeMemory`] fails, as `FakeIndustry` sets a failure per ask.
+#[derive(Clone, Copy, Debug)]
+pub enum MemoryPlay {
+    /// Memory never answers: the adapter's own wait runs out, so the call
+    /// is `Down`.
+    Never,
+    /// Memory answers, as it would, after the wait.
+    Late(std::time::Duration),
+    /// Memory answers in a shape it cannot read.
+    Unreadable,
+    /// The search by meaning is down, as when vipune cannot be started;
+    /// every other call answers.
+    MeaningDown,
+}
+
+/// The person's memory as the tests set it: the local index on the test's
+/// stores, unless a play is set, which every call then plays.
+pub struct FakeMemory {
+    local: LocalMemory,
+    play: Mutex<Option<MemoryPlay>>,
+    /// How many calls memory heard.
+    pub heard: AtomicUsize,
+}
+
+impl FakeMemory {
+    pub fn new(stores: Arc<dyn Store>) -> FakeMemory {
+        FakeMemory {
+            local: LocalMemory::new(stores),
+            play: Mutex::new(None),
+            heard: AtomicUsize::new(0),
+        }
+    }
+
+    pub fn play(&self, p: MemoryPlay) {
+        *self.play.lock().unwrap() = Some(p);
+    }
+
+    /// What the play does before the local index answers.
+    fn hear(&self) -> Result<(), memory::Fail> {
+        self.heard.fetch_add(1, Ordering::SeqCst);
+        match *self.play.lock().unwrap() {
+            Some(MemoryPlay::Never) => Err(memory::Fail::Down),
+            Some(MemoryPlay::Late(wait)) => {
+                std::thread::sleep(wait);
+                Ok(())
+            }
+            Some(MemoryPlay::Unreadable) => Err(memory::Fail::Unreadable),
+            Some(MemoryPlay::MeaningDown) | None => Ok(()),
+        }
+    }
+}
+
+impl Memory for FakeMemory {
+    fn add(&self, login: &str, doc: &Doc) -> Result<(), memory::Fail> {
+        self.hear()?;
+        self.local.add(login, doc)
+    }
+
+    fn search_words(
+        &self,
+        login: &str,
+        words: &str,
+        limit: usize,
+    ) -> Result<Vec<Hit>, memory::Fail> {
+        self.hear()?;
+        self.local.search_words(login, words, limit)
+    }
+
+    fn search_meaning(
+        &self,
+        login: &str,
+        words: &str,
+        limit: usize,
+    ) -> Result<Vec<Hit>, memory::Fail> {
+        self.hear()?;
+        if matches!(*self.play.lock().unwrap(), Some(MemoryPlay::MeaningDown)) {
+            return Err(memory::Fail::Down);
+        }
+        self.local.search_meaning(login, words, limit)
+    }
+
+    fn remove(&self, login: &str, factory: &str, cid: &str) -> Result<(), memory::Fail> {
+        self.hear()?;
+        self.local.remove(login, factory, cid)
+    }
+
+    fn clear(&self, login: &str) -> Result<(), memory::Fail> {
+        self.hear()?;
+        self.local.clear(login)
+    }
+}
+
+/// Which part of the store [`FakeStore`] fails, and how.
+#[derive(Clone, Copy, Debug)]
+pub enum StorePlay {
+    /// The file every person shares fails its reads with this outcome.
+    Shared(StoreFail),
+    /// A person's own store cannot be opened, as when its file is busy,
+    /// broken or not a store.
+    Person(StoreFail),
+}
+
+/// The store as the tests set it: a real store in the test's folder,
+/// unless a play is set, which the part it names then plays.
+pub struct FakeStore {
+    real: SqliteStore,
+    play: Mutex<Option<StorePlay>>,
+    /// How many times a person's own store was asked for, failed or not.
+    pub opened: AtomicUsize,
+}
+
+impl FakeStore {
+    pub fn new(real: SqliteStore) -> FakeStore {
+        FakeStore {
+            real,
+            play: Mutex::new(None),
+            opened: AtomicUsize::new(0),
+        }
+    }
+
+    pub fn play(&self, p: StorePlay) {
+        *self.play.lock().unwrap() = Some(p);
+    }
+
+    fn shared(&self) -> Result<(), StoreFail> {
+        match *self.play.lock().unwrap() {
+            Some(StorePlay::Shared(f)) => Err(f),
+            _ => Ok(()),
+        }
+    }
+
+    fn own(&self) -> Result<(), String> {
+        match *self.play.lock().unwrap() {
+            Some(StorePlay::Person(f)) => Err(f.into()),
+            _ => Ok(()),
+        }
+    }
+}
+
+impl Store for FakeStore {
+    fn person(&self, login: &str) -> Result<Arc<Person>, String> {
+        self.opened.fetch_add(1, Ordering::SeqCst);
+        self.own()?;
+        self.real.person(login)
+    }
+
+    fn login_of(&self, key: &str) -> Result<Option<String>, StoreFail> {
+        self.shared()?;
+        self.real.login_of(key)
+    }
+
+    fn watch(&self, login: &str, factory: &str, issue: u64, cid: &str) -> Result<(), String> {
+        self.real.watch(login, factory, issue, cid)
+    }
+
+    fn watchers(&self, factory: &str, issue: u64) -> Result<Vec<(String, String)>, StoreFail> {
+        self.shared()?;
+        self.real.watchers(factory, issue)
+    }
+
+    fn watched(&self, login: &str, factory: &str) -> Result<BTreeSet<u64>, StoreFail> {
+        self.shared()?;
+        self.real.watched(login, factory)
+    }
+
+    fn shared_commands(&self, factory: &str) -> Result<Vec<Command>, StoreFail> {
+        self.shared()?;
+        self.real.shared_commands(factory)
+    }
+
+    fn share_command(
+        &self,
+        factory: &str,
+        name: &str,
+        by: &str,
+        text: Option<&str>,
+        at: i64,
+    ) -> Result<(), String> {
+        self.real.share_command(factory, name, by, text, at)
+    }
+
+    fn remove_chat(&self, login: &str, factory: &str, cid: &str) -> Result<bool, String> {
+        self.own()?;
+        self.real.remove_chat(login, factory, cid)
+    }
+
+    fn clear(&self, login: &str) -> Result<Cleared, String> {
+        self.own()?;
+        self.real.clear(login)
+    }
+
+    fn people(&self) -> Result<Vec<(String, String)>, StoreFail> {
+        self.shared()?;
+        self.real.people()
     }
 }
 
@@ -230,25 +850,38 @@ impl Model for Script {
 pub struct World {
     pub app: Arc<App>,
     pub industry: Arc<FakeIndustry>,
+    pub memory: Arc<FakeMemory>,
+    pub store: Arc<FakeStore>,
     pub model: Arc<Script>,
     pub clock: Arc<AtomicI64>,
     pub dir: TestDir,
 }
 
-pub fn site() -> Site {
-    Site {
-        url: URL.to_owned(),
-        landing: "http://industry.example.org".to_owned(),
-        version: "0.36.1".to_owned(),
-        attachments: true,
-        experimental: false,
-        limits: Limits::default(),
+/// The config of the Obeya the tests serve, as `config.json` names it.
+pub fn site() -> Config {
+    let factory = |dashboard: Option<&str>| Factory {
+        dashboard: dashboard.map(str::to_owned),
+    };
+    Config {
+        obeya: config::Obeya {
+            listen: "127.0.0.1:8766".parse().unwrap(),
+            url: URL.to_owned(),
+            model: "fixture".to_owned(),
+            pool: "fixture".to_owned(),
+            limits: Limits::default(),
+            attachments: true,
+            memory: MemoryKind::Local,
+            experimental: false,
+        },
+        gateway_url: "http://gateway.example.org".to_owned(),
+        workshop: WorkshopReach {
+            url: "http://industry.example.org".to_owned(),
+            landing: "http://industry.example.org".to_owned(),
+        },
+        industry_version: "0.36.1".to_owned(),
         factories: [
-            (
-                "acme".to_owned(),
-                Some("http://acme.example.org".to_owned()),
-            ),
-            ("beta".to_owned(), None),
+            ("acme".to_owned(), factory(Some("http://acme.example.org"))),
+            ("beta".to_owned(), factory(None)),
         ]
         .into_iter()
         .collect(),
@@ -257,7 +890,7 @@ pub fn site() -> Site {
 
 /// N3 for factory acme, in industry's own shape (its samples are in
 /// `tests/industry-samples/`).
-pub const TICKETS: &str = r#"{"factory": "acme", "managed": true, "generatedAt": "2026-11-18T12:00:00Z", "age": 1, "tickets": [{"issue": 418, "title": "Decide what a limit counts", "url": "u", "author": "alice", "createdAt": 1793781600, "state": {"kind": "question", "says": "Waiting on an answer", "tone": "go"}, "hold": null, "waits": [], "epic": {"epic": 415, "part": 1}, "isEpic": false, "parts": [], "release": "0.9.0", "queue": null, "place": null, "labels": [], "urgent": true, "pinned": false, "asked": true}, {"issue": 415, "title": "Rate limits on the ticket API", "url": "u", "author": "bea", "createdAt": 1793781600, "state": {"kind": "queued", "says": "x", "tone": "go"}, "hold": null, "waits": [], "epic": null, "isEpic": true, "parts": [418, 419], "release": "0.9.0", "queue": null, "place": null, "labels": ["epic"], "urgent": false, "pinned": false, "asked": false}, {"issue": 419, "title": "429 answer with Retry-After", "url": "u", "author": "bea", "createdAt": 1793781600, "state": {"kind": "running", "says": "Being worked on", "tone": "go"}, "hold": null, "waits": [], "epic": {"epic": 415, "part": 2}, "isEpic": false, "parts": [], "release": "0.9.0", "queue": null, "place": null, "labels": [], "urgent": false, "pinned": false, "asked": false}, {"issue": 431, "title": "Index ticket titles and bodies", "url": "u", "author": "bea", "createdAt": 1793781600, "state": {"kind": "needs_person", "says": "Stopped, needs a person", "tone": "go"}, "hold": null, "waits": [], "epic": null, "isEpic": false, "parts": [], "release": "0.10.0", "queue": null, "place": null, "labels": [], "urgent": true, "pinned": false, "asked": false}, {"issue": 440, "title": "Footer overlaps the chat on phones", "url": "u", "author": "alice", "createdAt": 1793781600, "state": {"kind": "running", "says": "Being worked on", "tone": "go"}, "hold": null, "waits": [], "epic": null, "isEpic": false, "parts": [], "release": "0.11.0", "queue": null, "place": null, "labels": [], "urgent": false, "pinned": false, "asked": false}, {"issue": 457, "title": "Faster first load of the console", "url": "u", "author": "bea", "createdAt": 1793781600, "state": {"kind": "queued", "says": "Assigned to be worked on", "tone": "go"}, "hold": null, "waits": [], "epic": null, "isEpic": false, "parts": [], "release": null, "queue": null, "place": null, "labels": [], "urgent": false, "pinned": false, "asked": false}]}"#;
+pub const TICKETS: &str = r#"{"factory": "acme", "managed": true, "generatedAt": "2026-11-18T12:00:00Z", "age": 1, "tickets": [{"issue": 418, "title": "Decide what a limit counts", "url": "u", "author": "alice", "createdAt": 1793781600, "state": {"kind": "question", "says": "Waiting on an answer", "tone": "go"}, "hold": null, "waits": [], "epic": {"epic": 415, "part": 1}, "isEpic": false, "parts": [], "release": "0.9.0", "queue": null, "place": null, "labels": [], "urgent": true, "pinned": false, "asked": true, "pulls": [], "preview": null}, {"issue": 415, "title": "Rate limits on the ticket API", "url": "u", "author": "bea", "createdAt": 1793781600, "state": {"kind": "queued", "says": "x", "tone": "go"}, "hold": null, "waits": [], "epic": null, "isEpic": true, "parts": [418, 419], "release": "0.9.0", "queue": null, "place": null, "labels": ["epic"], "urgent": false, "pinned": false, "asked": false, "pulls": [], "preview": null}, {"issue": 419, "title": "429 answer with Retry-After", "url": "u", "author": "bea", "createdAt": 1793781600, "state": {"kind": "running", "says": "Being worked on", "tone": "go"}, "hold": null, "waits": [], "epic": {"epic": 415, "part": 2}, "isEpic": false, "parts": [], "release": "0.9.0", "queue": null, "place": null, "labels": [], "urgent": false, "pinned": false, "asked": false, "pulls": [], "preview": null}, {"issue": 431, "title": "Index ticket titles and bodies", "url": "u", "author": "bea", "createdAt": 1793781600, "state": {"kind": "needs_person", "says": "Stopped, needs a person", "tone": "go"}, "hold": null, "waits": [], "epic": null, "isEpic": false, "parts": [], "release": "0.10.0", "queue": null, "place": null, "labels": [], "urgent": true, "pinned": false, "asked": false, "pulls": [], "preview": null}, {"issue": 440, "title": "Footer overlaps the chat on phones", "url": "u", "author": "alice", "createdAt": 1793781600, "state": {"kind": "running", "says": "Being worked on", "tone": "go"}, "hold": null, "waits": [], "epic": null, "isEpic": false, "parts": [], "release": "0.11.0", "queue": null, "place": null, "labels": [], "urgent": false, "pinned": false, "asked": false, "pulls": [], "preview": null}, {"issue": 457, "title": "Faster first load of the console", "url": "u", "author": "bea", "createdAt": 1793781600, "state": {"kind": "queued", "says": "Assigned to be worked on", "tone": "go"}, "hold": null, "waits": [], "epic": null, "isEpic": false, "parts": [], "release": null, "queue": null, "place": null, "labels": [], "urgent": false, "pinned": false, "asked": false, "pulls": [], "preview": null}]}"#;
 
 /// R1 for factory acme: where each of [`TICKETS`] is.
 pub const RELEASES: &str = r#"{"slots": [{"slot": "current", "number": 5, "title": "0.9 Ripeä Ilves", "version": "0.9", "open": 2, "cap": null, "units": [{"pin": {"epic": 415}, "title": "Rate limits on the ticket API", "fixed": true, "frozen": true, "urgent": true, "pinned": false, "tickets": [{"issue": 418, "title": "Decide what a limit counts", "stage": "open", "urgent": true, "chosen": false}, {"issue": 419, "title": "429 answer with Retry-After", "stage": "underway", "urgent": false, "chosen": false}]}]}, {"slot": "next", "number": 6, "title": "0.10 Utelias Saukko", "version": "0.10", "open": 1, "cap": 10, "units": [{"pin": {"issue": 431}, "title": "Index ticket titles and bodies", "fixed": false, "frozen": false, "urgent": true, "pinned": false, "tickets": [{"issue": 431, "title": "Index ticket titles and bodies", "stage": "open", "urgent": true, "chosen": false}]}]}, {"slot": "backlog", "number": 7, "title": "0.11 Kirkas Kettu", "version": "0.11", "open": 2, "cap": null, "units": [{"pin": {"issue": 440}, "title": "Footer overlaps the chat on phones", "fixed": true, "frozen": true, "urgent": false, "pinned": false, "tickets": [{"issue": 440, "title": "Footer overlaps the chat on phones", "stage": "underway", "urgent": false, "chosen": false}]}, {"pin": {"issue": 457}, "title": "Faster first load of the console", "fixed": false, "frozen": false, "urgent": false, "pinned": false, "tickets": [{"issue": 457, "title": "Faster first load of the console", "stage": "open", "urgent": false, "chosen": false}]}]}], "basis": "0123456789abcdef", "generatedAt": "2026-11-18T12:00:00Z"}"#;
@@ -276,7 +909,7 @@ pub fn view(issue: u64, kind: &str, says: &str, actions: Value) -> Value {
         "lock": null, "waits": null, "question": null, "actions": actions, "chat": [],
         "assistant": {"on": false, "thinking": false}, "logbook": [], "progress": null,
         "walk": {"may_withdraw": false, "may_change": false}, "text": "",
-        "millwright": {"ask": null, "acts": []},
+        "millwright": {"ask": null, "acts": []}, "pending": null,
     })
 }
 
@@ -285,8 +918,43 @@ pub fn releases() -> Value {
 }
 
 /// Where each of [`TICKETS`] is, from [`RELEASES`].
-pub fn places() -> obeya::decide::Places {
-    obeya::decide::Places::from_releases(&releases())
+pub fn places() -> obeya_core::decide::releases::Places {
+    places_in(&releases())
+}
+
+/// The places in industry's R1 answer `v` as the port reads it; none when
+/// it does not read.
+pub fn places_in(v: &Value) -> obeya_core::decide::releases::Places {
+    obeya_core::answers::read(v)
+        .map(|r| obeya_core::decide::releases::Places::from_releases(&r))
+        .unwrap_or_default()
+}
+
+/// Obeya's tickets in industry's N3 answer `v` as the port reads it; none
+/// when it does not read as N3.
+pub fn tickets_in(
+    v: &Value,
+    places: &obeya_core::decide::releases::Places,
+) -> Option<(Vec<obeya_core::decide::tickets::Ticket>, Option<String>)> {
+    obeya_core::answers::read(v).map(|t| obeya_core::decide::tickets::tickets_from(&t, places))
+}
+
+/// Industry as every test starts it: a sign-in, alice's standing in acme
+/// and beta, and acme's tickets and releases ([`TICKETS`], [`RELEASES`]).
+pub fn signed_in_industry() -> Arc<FakeIndustry> {
+    let industry = Arc::new(FakeIndustry::default());
+    industry.set(Ask::Take, json!({"session": "frame-alice"}));
+    industry.set(Ask::Me, json!({"login": "Alice"}));
+    for f in ["acme", "beta"] {
+        industry.set_on(
+            f,
+            Ask::Access,
+            json!({"login": "alice", "can_read": true, "can_file": true, "visibility": "private", "allowed": true}),
+        );
+    }
+    industry.set(Ask::Tickets, tickets());
+    industry.set(Ask::Releases, releases());
+    industry
 }
 
 impl World {
@@ -294,44 +962,33 @@ impl World {
         World::with_site(site())
     }
 
-    /// An Obeya with `site` instead of the usual one.
-    pub fn with_site(site: Site) -> World {
+    /// An Obeya with `site` instead of the usual config.
+    pub fn with_site(site: Config) -> World {
         let dir = TestDir::new();
-        let stores = Arc::new(Stores::open(&dir.path().join("state")).unwrap());
-        let industry = Arc::new(FakeIndustry::default());
+        let store = Arc::new(FakeStore::new(
+            SqliteStore::open(&dir.path().join("state"), obeya::clock::now_ms).unwrap(),
+        ));
+        let stores: Arc<dyn Store> = store.clone();
+        let industry = signed_in_industry();
         let model = Arc::new(Script::default());
         let clock = Arc::new(AtomicI64::new(NOW));
         let c = Arc::clone(&clock);
-        let memory = Arc::new(LocalMemory::new(Arc::clone(&stores)));
+        let memory = Arc::new(FakeMemory::new(Arc::clone(&stores)));
         let app = App::new(
             site,
             industry.clone(),
             model.clone(),
-            memory,
+            memory.clone(),
             stores,
-            Some(obeya::Secret::new(KEY)),
+            Some(obeya_port::Secret::new(KEY)),
         )
+        .with_bridge_header(obeya_adapters::industry::http::KEY_HEADER)
         .with_clock(move || c.load(Ordering::SeqCst));
-        industry.set(
-            Method::POST,
-            "/obeya/take",
-            200,
-            json!({"session": "frame-alice"}),
-        );
-        industry.set(Method::GET, "/obeya/who", 200, json!({"login": "Alice"}));
-        for f in ["acme", "beta"] {
-            industry.set(
-                Method::GET,
-                &format!("/obeya/who?factory={f}"),
-                200,
-                json!({"login": "alice", "can_read": true, "can_file": true, "visibility": "private", "allowed": true}),
-            );
-        }
-        industry.set(Method::GET, "/obeya/f/acme/tickets", 200, tickets());
-        industry.set(Method::GET, "/obeya/f/acme/releases", 200, releases());
         World {
             app: Arc::new(app),
             industry,
+            memory,
+            store,
             model,
             clock,
             dir,
@@ -340,14 +997,9 @@ impl World {
 
     /// Signs `login` in through the fake industry; their cookie.
     pub async fn sign_in(&self, login: &str) -> String {
-        self.industry.set(
-            Method::POST,
-            "/obeya/take",
-            200,
-            json!({"session": format!("frame-{login}")}),
-        );
         self.industry
-            .set(Method::GET, "/obeya/who", 200, json!({"login": login}));
+            .set(Ask::Take, json!({"session": format!("frame-{login}")}));
+        self.industry.set(Ask::Me, json!({"login": login}));
         let r = self
             .call(
                 Method::POST,
@@ -409,6 +1061,60 @@ impl World {
             body,
             text,
         }
+    }
+}
+
+/// One event of the live stream as a page's reader of server-sent events
+/// hands it on: its name, and its data read as JSON.
+#[derive(Debug)]
+pub struct Heard {
+    pub event: String,
+    pub data: Value,
+}
+
+/// Reads the live stream's server-sent events from its body, a chunk at a
+/// time, as the page does: a field a line, an event at each blank line, a
+/// comment skipped. Only `event` and `data` are written, so any other
+/// field fails the test.
+#[derive(Default)]
+pub struct Frames {
+    rest: String,
+    event: Option<String>,
+    data: Option<String>,
+}
+
+impl Frames {
+    /// The events `chunk` ends, with what came before it.
+    pub fn read(&mut self, chunk: &[u8]) -> Vec<Heard> {
+        self.rest
+            .push_str(std::str::from_utf8(chunk).expect("the stream is UTF-8"));
+        let mut heard = Vec::new();
+        while let Some(at) = self.rest.find('\n') {
+            let line: String = self.rest.drain(..=at).collect();
+            let line = &line[..at];
+            if line.is_empty() {
+                if let Some(data) = self.data.take() {
+                    let event = self.event.take().expect("each event is named");
+                    let data = serde_json::from_str(&data)
+                        .unwrap_or_else(|e| panic!("{event}: data that is not JSON: {e}"));
+                    heard.push(Heard { event, data });
+                }
+                continue;
+            }
+            if line.starts_with(':') {
+                continue;
+            }
+            let (field, value) = line.split_once(": ").unwrap_or((line, ""));
+            match field {
+                "event" => self.event = Some(value.to_owned()),
+                "data" => {
+                    assert!(self.data.is_none(), "an event's data is one line: {line}");
+                    self.data = Some(value.to_owned());
+                }
+                _ => panic!("a field the stream does not write: {line}"),
+            }
+        }
+        heard
     }
 }
 

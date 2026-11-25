@@ -37,9 +37,9 @@ the kit is repinned.
 - `vendor/tehas/` is a development pull of tehas commit
   `e08a1687479ee6b7403577e7e56aa0562000edc0` (`scripts/tehas.py
   pull-dev`), the kit with its feed options, `stream.js`, `press.js` and
-  `request.js`. The gate refuses it on purpose: run `scripts/tehas.py
-  pull v1.1.0` (or the first signed tag that holds kit 1) before this
-  merges or is tagged.
+  `request.js`. The gate refused it on purpose. Since then the kit is
+  pinned on `refactor/coding-standard-v2` to one commit of tehas's branch
+  of the same name, unsigned, until tehas 2.0.0 at the trio (D23).
 - The data follows the kit's contract (B21, round 2): `/state`,
   `/tickets`, `/releases` and a ticket's view are kit feeds
   (`obeya-data.render.js`), the live stream is the kit's stream into the
@@ -242,12 +242,15 @@ Worktree `/mnt/bulk/work/wt/obeya-program`, tip `43fdc9a`. It holds
   stream hints and on a page's reads, tells a ticket that reached the
   ready stage in each chat about it, with the link when its preview
   serves, and a preview that comes up later once per address. The pure
-  rules are in `decide.rs` (`try_it`, `web_host`, `ready_said`,
-  `previews_up`, `told_since_ready`, `tell_try`). The link is industry's
+  rules are in `decide::tickets` (`try_it`, `web_host`) and
+  `decide::news` (`ready_said`, `previews_up`, `told_since_ready`,
+  `tell_try`). The link is industry's
   address only, `http` or `https` as reported; anything else is no link.
   Status lines are now plain words, as in the prototype. The fixture
   gives #424, #435 and #440 the prototype's previews.
-- `scripts/tehas.py` and `vendor/tehas/` at v1.0.0-beta.7 (B2).
+- `scripts/tehas.py` and `vendor/tehas/` (B2), then at a tehas beta; now
+  the kit as pinned on `refactor/coding-standard-v2`, unsigned, until
+  tehas 2.0.0 at the trio (D23).
 - `.github/workflows/check.yml` (the gate) and `release.yml` (signed
   tarballs for x86_64 and aarch64), `docs/releasing.md`.
 - The oracle's built driver (`npm run test:built`), the sign-in check, and

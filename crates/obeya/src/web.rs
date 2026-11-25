@@ -6,10 +6,9 @@
 mod api;
 mod chat;
 
-pub(crate) use api::make_chat_as as make_chat_for_seed;
 pub(crate) use chat::newest_press;
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{HashMap, HashSet};
 use std::convert::Infallible;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -21,56 +20,80 @@ use http_body_util::{BodyExt as _, Full, Limited};
 use hyper::body::Body;
 use hyper::header::{self, HeaderMap, HeaderValue};
 use hyper::{Method, Request, Response, StatusCode};
-use serde_json::{Value, json};
+use serde_json::json;
+use tokio::sync::mpsc;
 
-use crate::config::Limits;
-use crate::decide::{self, Ticket};
-use crate::gateway::Model;
-use crate::industry::{Down, Industry};
-use crate::live::Hub;
-use crate::memory::{Hit, Memory};
+use crate::assets;
+use crate::config::Config;
+use crate::live::{Hub, News};
 use crate::session::{Sessions, Standing};
-use crate::store::{Chat, Line, Stores};
-use crate::{Secret, assets, bridge, fixture};
+use obeya_core::answers::{
+    self, Access, Answered, Applied, Board, Changed, Closed, Comment, Console, Filed, Flow, Hint,
+    Me, Placed, Planned, ReleasePressed, ReportCan, Reported, SignedOut, Skills, Taken, TextAdded,
+    Tickets, View,
+};
+use obeya_core::asks::{
+    ApplyAsk, ChangeAsk, Close, CommentAsk, FileAsk, MoveAsk, Press, ReleaseKind, ReportAsk,
+};
+use obeya_core::bridge;
+use obeya_core::decide::{self, tickets::Ticket};
+use obeya_core::outcomes::{Down, Fail, Why};
+use obeya_port::industry::{Industry, On};
+use obeya_port::memory::{Hit, Memory};
+use obeya_port::model::Model;
+use obeya_port::{Fut, Secret};
+use obeya_store::{Chat, Draft, Line, LineData, Speaker, Store, Summary};
 
 pub type Out = BoxBody<Bytes, Infallible>;
 
-pub const BODY_MAX: usize = 64 << 10;
-/// An attachment of 10 MB, as base64, with room for the JSON around it.
-pub const UPLOAD_MAX: usize = 14 << 20;
-/// A debug output of 2 MiB, escaped as JSON, with the person's words (D17).
-pub const REPORT_MAX: usize = (4 << 20) + (64 << 10);
-pub const COOKIE: &str = "obeya_session";
-pub const SECURE_COOKIE: &str = "__Host-obeya_session";
-
-pub const SIGN_IN: &str = "Sign in to carry on. Your chats are kept.";
-pub const NOT_FROM_PAGE: &str = "This press must come from the page itself.";
-pub const NO_READ: &str = "You cannot read this factory's tickets.";
-pub const NO_OBEYA: &str = "There is no Obeya here.";
-pub const DOWN: &str = "Obeya cannot reach the factory's records just now. Try again soon.";
-pub const NOT_HERE: &str = "This chat is not here.";
-pub const STALE: &str = "This chat changed in another window. It is shown as it is now.";
-pub const PINS_FULL: &str = "Five chats are pinned. Unpin one first.";
-
-/// What the page and the API are told about this Obeya.
-#[derive(Clone, Debug)]
-pub struct Site {
-    /// Obeya's own origin, `[obeya] url`.
-    pub url: String,
-    /// The landing site's origin, where sign-in comes from.
-    pub landing: String,
-    pub version: String,
-    pub attachments: bool,
-    /// `[obeya] experimental`: the debug output and its filing (D17).
-    pub experimental: bool,
-    pub limits: Limits,
-    /// Each factory, and the one origin that may frame its pages.
-    pub factories: BTreeMap<String, Option<String>>,
+/// The sample world `serve --fixture` runs on, as the program sees it. The
+/// fixture implements it; the program names nothing else of the fixture.
+pub trait Fixture: Send + Sync {
+    /// The one person, signed in everywhere.
+    fn login(&self) -> &str;
+    /// Whether the debug output is on in this world (D17).
+    fn experimental(&self) -> bool;
+    /// How long a chosen answer takes to go on.
+    fn choice_time(&self) -> Duration;
+    /// The sample news, counted from the first live connection after a
+    /// reset.
+    fn news_start(self: Arc<Self>);
+    /// A reset as the oracle asks for it: the world set from the route's
+    /// body, its debug and search settings too, `now` (ms) being when.
+    /// True for a first sign-in.
+    fn reset_from(&self, asked: &[u8], now: i64) -> bool;
+    /// The person's store and memory as the prototype seeds them.
+    fn seed(
+        &self,
+        stores: &dyn Store,
+        memory: &dyn Memory,
+        first: bool,
+        now: i64,
+    ) -> Result<(), String>;
 }
+
+const BODY_MAX: usize = 64 << 10;
+/// An attachment of 10 MB, as base64, with room for the JSON around it.
+const UPLOAD_MAX: usize = 14 << 20;
+/// A debug output of 2 MiB, escaped as JSON, with the person's words (D17).
+const REPORT_MAX: usize = (4 << 20) + (64 << 10);
+const COOKIE: &str = "obeya_session";
+const SECURE_COOKIE: &str = "__Host-obeya_session";
+
+const SIGN_IN: &str = "Sign in to carry on. Your chats are kept.";
+
+const WENT_WRONG: &str = "Something went wrong on Obeya's side. Try again soon.";
+const NOT_FROM_PAGE: &str = "This press must come from the page itself.";
+const NO_READ: &str = "You cannot read this factory's tickets.";
+const NO_OBEYA: &str = "There is no Obeya here.";
+const DOWN: &str = "Obeya cannot reach the factory's records just now. Try again soon.";
+const NOT_HERE: &str = "This chat is not here.";
+pub const STALE: &str = "This chat changed in another window. It is shown as it is now.";
+const PINS_FULL: &str = "Five chats are pinned. Unpin one first.";
 
 /// The factory's tickets as Obeya last read them.
 #[derive(Clone, Debug)]
-pub struct Cache {
+struct Cache {
     pub list: Vec<Ticket>,
     pub generated: Option<String>,
     pub at: i64,
@@ -96,11 +119,13 @@ impl std::fmt::Debug for Who {
 }
 
 pub struct App {
-    pub site: Site,
+    /// The parsed `config.json`: what the page and the API are told about
+    /// this Obeya.
+    pub config: Config,
     pub industry: Arc<dyn Industry>,
     pub model: Arc<dyn Model>,
     pub memory: Arc<dyn Memory>,
-    pub stores: Arc<Stores>,
+    pub stores: Arc<dyn Store>,
     pub sessions: Arc<Sessions>,
     pub hub: Hub,
     clock: Box<dyn Fn() -> i64 + Send + Sync>,
@@ -115,7 +140,10 @@ pub struct App {
     upstreams: Mutex<HashSet<(String, String)>>,
     tasks: Arc<AtomicUsize>,
     key: Option<Secret>,
-    fixture: Option<Arc<fixture::World>>,
+    /// The header industry's calls to the bridge carry the key in. Without
+    /// it the bridge admits no one.
+    bridge_header: Option<&'static str>,
+    fixture: Option<Arc<dyn Fixture>>,
     /// How long a canned helper takes, in the fixture.
     delay: Duration,
 }
@@ -129,49 +157,189 @@ struct Ending {
     sessions: Arc<Sessions>,
 }
 
-impl Industry for Ending {
-    fn call<'a>(
-        &'a self,
-        method: Method,
-        path: &'a str,
-        session: Option<&'a str>,
-        body: Option<Value>,
-    ) -> crate::Fut<'a, Result<crate::industry::Answer, Down>> {
-        Box::pin(async move {
-            let r = self.inner.call(method, path, session, body).await;
-            match (&r, session) {
-                (Err(Down::SignIn), Some(s)) => self.sessions.end_industry(s),
-                (Err(Down::NotReader), Some(s)) => {
-                    if let Some(f) = factory_of(path) {
-                        self.sessions.forget_standing(s, f);
-                    }
-                }
-                _ => {}
-            }
-            r
-        })
+impl Ending {
+    /// A lost sign-in ends every session that holds it; a factory the
+    /// person may no longer read forgets their standing on it. Only a
+    /// factory's route says the second, so `factory` is none elsewhere.
+    fn heard(&self, session: &str, factory: Option<&str>, d: Down) {
+        match (d, factory) {
+            (Down::SignIn, _) => self.sessions.end_industry(session),
+            (Down::NotReader, Some(f)) => self.sessions.forget_standing(session, f),
+            _ => {}
+        }
     }
 
-    fn events<'a>(
-        &'a self,
-        session: &'a str,
-        factory: &'a str,
-    ) -> crate::Fut<'a, Result<tokio::sync::mpsc::Receiver<crate::industry::Hint>, Down>> {
-        Box::pin(async move {
-            let r = self.inner.events(session, factory).await;
-            match &r {
-                Err(Down::SignIn) => self.sessions.end_industry(session),
-                Err(Down::NotReader) => self.sessions.forget_standing(session, factory),
-                _ => {}
-            }
-            r
-        })
+    /// The answer of a factory's method, watched.
+    fn watch<T>(&self, on: On<'_>, r: Result<T, Fail>) -> Result<T, Fail> {
+        if let Err(Fail::Down(d)) = &r {
+            self.heard(on.session, Some(on.factory), *d);
+        }
+        r
+    }
+
+    /// The answer of a person's method, watched for the sign-in alone.
+    fn watch_person<T>(&self, session: &str, r: Result<T, Fail>) -> Result<T, Fail> {
+        if let Err(Fail::Down(d)) = &r {
+            self.heard(session, None, *d);
+        }
+        r
     }
 }
 
-/// The factory a route of industry's is about: `/obeya/f/<f>/...`.
-fn factory_of(path: &str) -> Option<&str> {
-    path.strip_prefix("/obeya/f/")?.split('/').next()
+// Every method forwards to the inner industry, watched.
+impl Industry for Ending {
+    // ---- the person
+
+    fn take<'a>(&'a self, code: &'a str, verifier: &'a str) -> Fut<'a, Result<Taken, Fail>> {
+        // No session yet, so nothing to end.
+        self.inner.take(code, verifier)
+    }
+
+    fn me<'a>(&'a self, session: &'a str) -> Fut<'a, Result<Me, Fail>> {
+        Box::pin(async move { self.watch_person(session, self.inner.me(session).await) })
+    }
+
+    fn sign_out<'a>(&'a self, session: &'a str) -> Fut<'a, Result<SignedOut, Fail>> {
+        Box::pin(async move { self.watch_person(session, self.inner.sign_out(session).await) })
+    }
+
+    fn access<'a>(&'a self, on: On<'a>) -> Fut<'a, Result<Access, Fail>> {
+        // Not a factory's route: a 403 there is an answer, not a lost reader.
+        Box::pin(async move { self.watch_person(on.session, self.inner.access(on).await) })
+    }
+
+    // ---- the factory's records
+
+    fn tickets<'a>(&'a self, on: On<'a>) -> Fut<'a, Result<Tickets, Fail>> {
+        Box::pin(async move { self.watch(on, self.inner.tickets(on).await) })
+    }
+
+    fn releases<'a>(&'a self, on: On<'a>) -> Fut<'a, Result<Board, Fail>> {
+        Box::pin(async move { self.watch(on, self.inner.releases(on).await) })
+    }
+
+    fn ticket<'a>(&'a self, on: On<'a>, n: u64) -> Fut<'a, Result<answers::Ticket, Fail>> {
+        Box::pin(async move { self.watch(on, self.inner.ticket(on, n).await) })
+    }
+
+    fn console<'a>(
+        &'a self,
+        on: On<'a>,
+        n: u64,
+        offset: Option<u64>,
+    ) -> Fut<'a, Result<Console, Fail>> {
+        Box::pin(async move { self.watch(on, self.inner.console(on, n, offset).await) })
+    }
+
+    fn flow<'a>(&'a self, on: On<'a>, n: u64) -> Fut<'a, Result<Flow, Fail>> {
+        Box::pin(async move { self.watch(on, self.inner.flow(on, n).await) })
+    }
+
+    fn may_report<'a>(&'a self, on: On<'a>) -> Fut<'a, Result<ReportCan, Fail>> {
+        Box::pin(async move { self.watch(on, self.inner.may_report(on).await) })
+    }
+
+    fn skills<'a>(&'a self, on: On<'a>) -> Fut<'a, Result<Skills, Fail>> {
+        Box::pin(async move { self.watch(on, self.inner.skills(on).await) })
+    }
+
+    fn hints<'a>(&'a self, on: On<'a>) -> Fut<'a, Result<mpsc::Receiver<Hint>, Down>> {
+        Box::pin(async move {
+            let r = self.inner.hints(on).await;
+            if let Err(d) = &r {
+                self.heard(on.session, Some(on.factory), *d);
+            }
+            r
+        })
+    }
+
+    // ---- the releases
+
+    fn plan<'a>(&'a self, on: On<'a>) -> Fut<'a, Result<Answered<Planned>, Fail>> {
+        Box::pin(async move { self.watch(on, self.inner.plan(on).await) })
+    }
+
+    fn apply<'a>(
+        &'a self,
+        on: On<'a>,
+        ask: &'a ApplyAsk,
+    ) -> Fut<'a, Result<Answered<Applied>, Fail>> {
+        Box::pin(async move { self.watch(on, self.inner.apply(on, ask).await) })
+    }
+
+    fn move_unit<'a>(
+        &'a self,
+        on: On<'a>,
+        ask: &'a MoveAsk,
+    ) -> Fut<'a, Result<Answered<Placed>, Fail>> {
+        Box::pin(async move { self.watch(on, self.inner.move_unit(on, ask).await) })
+    }
+
+    fn prepare<'a>(
+        &'a self,
+        on: On<'a>,
+        kind: ReleaseKind,
+    ) -> Fut<'a, Result<Answered<ReleasePressed>, Fail>> {
+        Box::pin(async move { self.watch(on, self.inner.prepare(on, kind).await) })
+    }
+
+    fn release<'a>(
+        &'a self,
+        on: On<'a>,
+        kind: ReleaseKind,
+    ) -> Fut<'a, Result<Answered<ReleasePressed>, Fail>> {
+        Box::pin(async move { self.watch(on, self.inner.release(on, kind).await) })
+    }
+
+    // ---- a ticket
+
+    fn press<'a>(
+        &'a self,
+        on: On<'a>,
+        n: u64,
+        press: &'a Press,
+    ) -> Fut<'a, Result<Answered<View>, Fail>> {
+        Box::pin(async move { self.watch(on, self.inner.press(on, n, press).await) })
+    }
+
+    fn close<'a>(&'a self, on: On<'a>, n: u64, close: &'a Close) -> Fut<'a, Result<Closed, Fail>> {
+        Box::pin(async move { self.watch(on, self.inner.close(on, n, close).await) })
+    }
+
+    fn add_point<'a>(
+        &'a self,
+        on: On<'a>,
+        n: u64,
+        point: &'a str,
+    ) -> Fut<'a, Result<TextAdded, Fail>> {
+        Box::pin(async move { self.watch(on, self.inner.add_point(on, n, point).await) })
+    }
+
+    fn change<'a>(
+        &'a self,
+        on: On<'a>,
+        n: u64,
+        ask: &'a ChangeAsk,
+    ) -> Fut<'a, Result<Changed, Fail>> {
+        Box::pin(async move { self.watch(on, self.inner.change(on, n, ask).await) })
+    }
+
+    fn comment<'a>(
+        &'a self,
+        on: On<'a>,
+        n: u64,
+        ask: &'a CommentAsk,
+    ) -> Fut<'a, Result<Comment, Fail>> {
+        Box::pin(async move { self.watch(on, self.inner.comment(on, n, ask).await) })
+    }
+
+    fn file<'a>(&'a self, on: On<'a>, ask: &'a FileAsk) -> Fut<'a, Result<Filed, Fail>> {
+        Box::pin(async move { self.watch(on, self.inner.file(on, ask).await) })
+    }
+
+    fn report<'a>(&'a self, on: On<'a>, ask: &'a ReportAsk) -> Fut<'a, Result<Reported, Fail>> {
+        Box::pin(async move { self.watch(on, self.inner.report(on, ask).await) })
+    }
 }
 
 /// Counts a background task while it runs, even through a panic.
@@ -198,11 +366,11 @@ fn kit(mut r: Response<Out>) -> Response<Out> {
     r
 }
 
-pub fn body(bytes: impl Into<Bytes>) -> Out {
+fn body(bytes: impl Into<Bytes>) -> Out {
     Full::new(bytes.into()).map_err(|e| match e {}).boxed()
 }
 
-pub fn reply(status: StatusCode, kind: &'static str, b: impl Into<Bytes>) -> Response<Out> {
+fn reply(status: StatusCode, kind: &'static str, b: impl Into<Bytes>) -> Response<Out> {
     let mut r = Response::new(body(b));
     *r.status_mut() = status;
     r.headers_mut()
@@ -210,26 +378,31 @@ pub fn reply(status: StatusCode, kind: &'static str, b: impl Into<Bytes>) -> Res
     r
 }
 
-pub fn json_reply(status: StatusCode, v: &Value) -> Response<Out> {
-    reply(status, "application/json", v.to_string())
+fn json_reply<T: serde::Serialize + ?Sized>(status: StatusCode, v: &T) -> Response<Out> {
+    match serde_json::to_string(v) {
+        Ok(text) => reply(status, "application/json", text),
+        // Not seen: what Obeya answers is JSON already, or plain fields.
+        // Half an answer is never sent.
+        Err(_) => error(StatusCode::INTERNAL_SERVER_ERROR, WENT_WRONG),
+    }
 }
 
-pub fn ok(v: &Value) -> Response<Out> {
+fn ok<T: serde::Serialize + ?Sized>(v: &T) -> Response<Out> {
     json_reply(StatusCode::OK, v)
 }
 
-pub fn error(status: StatusCode, why: &str) -> Response<Out> {
+fn error(status: StatusCode, why: &str) -> Response<Out> {
     json_reply(status, &json!({"error": why}))
 }
 
-pub fn sign_in() -> Response<Out> {
+fn sign_in() -> Response<Out> {
     json_reply(
         StatusCode::UNAUTHORIZED,
         &json!({"error": SIGN_IN, "sign_in": true}),
     )
 }
 
-pub fn not_found() -> Response<Out> {
+fn not_found() -> Response<Out> {
     reply(
         StatusCode::NOT_FOUND,
         "text/plain; charset=utf-8",
@@ -242,7 +415,7 @@ fn segments(path: &str) -> Vec<&str> {
 }
 
 /// One query parameter, percent-decoded.
-pub fn query(q: Option<&str>, name: &str) -> Option<String> {
+fn query(q: Option<&str>, name: &str) -> Option<String> {
     q?.split('&').find_map(|pair| {
         let (k, v) = pair.split_once('=').unwrap_or((pair, ""));
         (k == name).then(|| percent_decode(v))
@@ -287,16 +460,16 @@ fn cookie(headers: &HeaderMap, name: &str) -> Option<String> {
 
 impl App {
     pub fn new(
-        site: Site,
+        config: Config,
         industry: Arc<dyn Industry>,
         model: Arc<dyn Model>,
         memory: Arc<dyn Memory>,
-        stores: Arc<Stores>,
+        stores: Arc<dyn Store>,
         key: Option<Secret>,
     ) -> App {
         let sessions = Arc::new(Sessions::default());
         App {
-            site,
+            config,
             industry: Arc::new(Ending {
                 inner: industry,
                 sessions: Arc::clone(&sessions),
@@ -306,7 +479,7 @@ impl App {
             stores,
             sessions,
             hub: Hub::default(),
-            clock: Box::new(crate::now_ms),
+            clock: Box::new(crate::clock::now_ms),
             tickets: Mutex::new(HashMap::new()),
             pending: Mutex::new(HashMap::new()),
             turn_locks: Mutex::new(HashMap::new()),
@@ -316,6 +489,7 @@ impl App {
             upstreams: Mutex::new(HashSet::new()),
             tasks: Arc::new(AtomicUsize::new(0)),
             key,
+            bridge_header: None,
             fixture: None,
             delay: Duration::ZERO,
         }
@@ -327,9 +501,16 @@ impl App {
         self
     }
 
+    /// The header the bridge reads the key from, named by the composer so
+    /// the program does not know industry's wire.
+    pub fn with_bridge_header(mut self, name: &'static str) -> App {
+        self.bridge_header = Some(name);
+        self
+    }
+
     /// The fixture's Obeya: everyone is its person, signed in, and canned
     /// helpers take `delay`.
-    pub fn with_fixture(mut self, world: Arc<fixture::World>, delay: Duration) -> App {
+    pub fn with_fixture(mut self, world: Arc<impl Fixture + 'static>, delay: Duration) -> App {
         self.fixture = Some(world);
         self.delay = delay;
         self
@@ -341,19 +522,19 @@ impl App {
 
     /// Whether the experimental parts are on (D17): `[obeya] experimental`,
     /// or in the fixture, its world's.
-    pub fn experimental(&self) -> bool {
+    pub(crate) fn experimental(&self) -> bool {
         match &self.fixture {
             Some(w) => w.experimental(),
-            None => self.site.experimental,
+            None => self.config.obeya.experimental,
         }
     }
 
-    pub(crate) fn fixture(&self) -> Option<&Arc<fixture::World>> {
+    pub(crate) fn fixture(&self) -> Option<&Arc<dyn Fixture>> {
         self.fixture.as_ref()
     }
 
     /// Runs `fut` in the background, counted for [`App::settled`].
-    pub fn spawn(self: &Arc<Self>, fut: impl Future<Output = ()> + Send + 'static) {
+    fn spawn(self: &Arc<Self>, fut: impl Future<Output = ()> + Send + 'static) {
         self.tasks.fetch_add(1, Ordering::SeqCst);
         let guard = Running(Arc::clone(&self.tasks));
         tokio::spawn(async move {
@@ -370,7 +551,7 @@ impl App {
     }
 
     /// Forgets what the fixture changes: tickets read, turns, presses.
-    pub(crate) fn forget(&self) {
+    fn forget(&self) {
         self.tickets
             .lock()
             .unwrap_or_else(|e| e.into_inner())
@@ -434,7 +615,7 @@ impl App {
         };
         let r = match (&method, s.as_slice()) {
             (&Method::GET, ["health"]) => reply(StatusCode::OK, "text/plain; charset=utf-8", "ok"),
-            (&Method::GET, ["f", f]) if self.site.factories.contains_key(*f) => {
+            (&Method::GET, ["f", f]) if self.config.factories.contains_key(*f) => {
                 let mut r = reply(
                     StatusCode::PERMANENT_REDIRECT,
                     "text/plain; charset=utf-8",
@@ -447,55 +628,16 @@ impl App {
             }
             (&Method::GET, ["f", f, ""]) => self.page(f, true, &headers).await,
             (&Method::GET, ["f", f, "c", cid]) => {
-                self.page(f, decide::is_chat_id(cid), &headers).await
+                self.page(f, decide::refs::is_chat_id(cid), &headers).await
             }
             (&Method::GET, ["f", f, "t", n]) => {
-                self.page(f, decide::ticket_number(n).is_some(), &headers)
+                self.page(f, decide::refs::ticket_number(n).is_some(), &headers)
                     .await
             }
             (&Method::GET, ["assets", rest @ ..]) => return asset(&rest.join("/"), &headers),
             (&Method::GET, ["bridge", file]) => self.bridge(file, &headers),
             (&Method::POST, ["fixture", "reset"]) if self.fixture.is_some() => {
-                // `{"releases": "none"}`: a factory that plans no releases;
-                // `{"person": "first-sign-in"}`: a person not yet offered
-                // the tour; `{"presses": "none"}`: an industry before the
-                // release presses (D10); `{"roll": "prepare"}`: releases
-                // that roll on their own, and `{"roll": "prepared"}`, one
-                // prepared on its own a while ago (D13); `{"skills":
-                // "plugin"}`: a factory with the sample plugin, and `"down"`,
-                // one whose plugins cannot be read (D14); `{"close":
-                // "none"}`: an industry before closing a ticket (D15);
-                // `{"experimental": "on"}`: the debug output and its filing
-                // (D17), with `"report": "none"` for a person who may not
-                // file.
-                let b = serde_json::from_slice::<Value>(&raw).unwrap_or(Value::Null);
-                let rolling = match b["roll"].as_str() {
-                    Some("prepare") => fixture::Rolling::On,
-                    Some("prepared") => fixture::Rolling::Rolled,
-                    _ => fixture::Rolling::Off,
-                };
-                let plugins = match b["skills"].as_str() {
-                    Some("plugin") => fixture::Plugins::Sample,
-                    Some("down") => fixture::Plugins::Down,
-                    _ => fixture::Plugins::None,
-                };
-                let blueprint = match b["blueprint"].as_str() {
-                    Some("on") => fixture::Blueprint::On,
-                    Some("stale") => fixture::Blueprint::Stale,
-                    _ => fixture::Blueprint::Off,
-                };
-                let sample = fixture::Sample {
-                    unplanned: b["releases"] == "none",
-                    presses: b["presses"] != "none",
-                    close: b["close"] != "none",
-                    rolling,
-                    plugins,
-                    blueprint,
-                };
-                self.reset(sample, b["person"] == "first-sign-in").await;
-                if let Some(w) = &self.fixture {
-                    w.set_debug(b["experimental"] == "on", b["report"] != "none");
-                }
+                self.reset(&raw);
                 ok(&json!({"reset": true}))
             }
             (_, ["api", rest @ ..]) => {
@@ -516,7 +658,7 @@ impl App {
         well_formed: bool,
         headers: &HeaderMap,
     ) -> Response<Out> {
-        let Some(dashboard) = self.site.factories.get(factory) else {
+        let Some(named) = self.config.factories.get(factory) else {
             return page_missing(NO_OBEYA);
         };
         if !well_formed {
@@ -535,11 +677,11 @@ impl App {
         }
         let html = assets::shell(
             factory,
-            &self.site.landing,
-            &self.site.version,
-            self.site.attachments,
+            &self.config.workshop.landing,
+            &self.config.industry_version,
+            self.config.obeya.attachments,
         );
-        let ancestors = dashboard.as_deref().unwrap_or("'none'");
+        let ancestors = named.dashboard.as_deref().unwrap_or("'none'");
         let policy = format!(
             "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; \
              font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; \
@@ -556,8 +698,9 @@ impl App {
         let Some(factory) = file.strip_suffix(".json") else {
             return not_found();
         };
-        let given = headers
-            .get(crate::industry::KEY_HEADER)
+        let given = self
+            .bridge_header
+            .and_then(|name| headers.get(name))
             .map(HeaderValue::as_bytes)
             .unwrap_or_default();
         let admitted = match &self.key {
@@ -567,7 +710,7 @@ impl App {
         if !admitted {
             return error(StatusCode::UNAUTHORIZED, "Obeya's key is missing or wrong.");
         }
-        if !self.site.factories.contains_key(factory) {
+        if !self.config.factories.contains_key(factory) {
             return error(StatusCode::NOT_FOUND, NO_OBEYA);
         }
         let watched = self.hub.watching(factory) > 0;
@@ -579,24 +722,26 @@ impl App {
             .map(|c| c.list.as_slice());
         ok(&bridge::fragment(
             factory,
-            &self.site.url,
+            &self.config.obeya.url,
             self.now(),
             tickets,
         ))
     }
 
-    async fn reset(self: &Arc<Self>, sample: fixture::Sample, first: bool) {
+    /// The fixture's world reset as `asked`, what it changed forgotten,
+    /// and the person's store seeded again.
+    fn reset(&self, asked: &[u8]) {
         if let Some(world) = &self.fixture {
-            world.reset(sample, self.now());
+            let first = world.reset_from(asked, self.now());
             self.forget();
-            let _ = fixture::seed(self, first);
+            let _ = world.seed(&*self.stores, &*self.memory, first, self.now());
         }
     }
 
     // ------------------------------------------------------------ people
 
     /// The person a request is from, or the answer to give instead.
-    pub(crate) fn who(&self, headers: &HeaderMap) -> Result<Who, Response<Out>> {
+    fn who(&self, headers: &HeaderMap) -> Result<Who, Response<Out>> {
         if let Some(w) = &self.fixture {
             return Ok(Who {
                 login: w.login().to_owned(),
@@ -616,21 +761,21 @@ impl App {
     }
 
     /// Whether a write comes from Obeya's own page.
-    pub(crate) fn is_from_page(&self, headers: &HeaderMap) -> bool {
+    fn is_from_page(&self, headers: &HeaderMap) -> bool {
         let origin = headers.get(header::ORIGIN).and_then(|v| v.to_str().ok());
         match &self.fixture {
             Some(_) => {
                 let host = headers.get(header::HOST).and_then(|v| v.to_str().ok());
                 origin.is_some() && origin.map(str::to_owned) == host.map(|h| format!("http://{h}"))
             }
-            None => origin == Some(self.site.url.as_str()),
+            None => origin == Some(self.config.obeya.url.as_str()),
         }
     }
 
     /// The session cookie that holds `id`.
-    pub(crate) fn cookie(&self, id: &str, max_age: Option<u32>) -> String {
+    fn cookie(&self, id: &str, max_age: Option<u32>) -> String {
         let age = max_age.map_or(String::new(), |a| format!("; Max-Age={a}"));
-        if self.site.url.starts_with("https://") {
+        if self.config.obeya.url.starts_with("https://") {
             format!("{SECURE_COOKIE}={id}; Path=/; HttpOnly; SameSite=Lax; Secure{age}")
         } else {
             format!("{COOKIE}={id}; Path=/; HttpOnly; SameSite=Lax{age}")
@@ -638,12 +783,8 @@ impl App {
     }
 
     /// What `who` may do on `factory`, from industry, kept a minute.
-    pub(crate) async fn standing(
-        &self,
-        who: &Who,
-        factory: &str,
-    ) -> Result<Standing, Response<Out>> {
-        if !self.site.factories.contains_key(factory) {
+    async fn standing(&self, who: &Who, factory: &str) -> Result<Standing, Response<Out>> {
+        if !self.config.factories.contains_key(factory) {
             return Err(error(StatusCode::NOT_FOUND, NO_OBEYA));
         }
         let now = self.now();
@@ -654,28 +795,30 @@ impl App {
         // the person's own chats stay readable and writable; the factory's
         // records stay unreadable, as every read of them still goes to
         // industry. A person it never answered for is not let in.
-        let a = match crate::industry::who(&*self.industry, &who.industry, Some(factory)).await {
-            Ok(a) if a.status >= 500 => return self.last_standing(who, factory),
-            Ok(a) => a,
-            Err(Down::Unreachable) => return self.last_standing(who, factory),
-            Err(d) => return Err(self.down(who, d)),
+        let on = On {
+            session: &who.industry,
+            factory,
         };
-        if a.status == 404 {
-            return Err(error(StatusCode::NOT_FOUND, NO_OBEYA));
-        }
-        // The tracker would not let the person see the repository: they
-        // may not read it.
-        if a.status == 403 {
-            self.sessions.forget_standing(&who.industry, factory);
-            return Err(error(StatusCode::FORBIDDEN, NO_READ));
-        }
-        // An answer that cannot be read lets no one in.
-        let Some(read) = a
-            .ok()
-            .then(|| crate::answers::read::<crate::answers::Standing>(&a.body))
-            .flatten()
-        else {
-            return Err(error(StatusCode::BAD_GATEWAY, DOWN));
+        let read = match self.industry.access(on).await {
+            Ok(Access::Granted(read)) => read,
+            Err(Fail::Refused(r)) if matches!(r.why, Why::Failed | Why::Late) => {
+                return self.last_standing(who, factory);
+            }
+            Err(Fail::Down(Down::Unreachable | Down::Unheard)) => {
+                return self.last_standing(who, factory);
+            }
+            Err(Fail::Down(d)) => return Err(self.down(who, d)),
+            Ok(Access::NotServed) => return Err(error(StatusCode::NOT_FOUND, NO_OBEYA)),
+            // The tracker would not let the person see the repository: they
+            // may not read it.
+            Ok(Access::Hidden) => {
+                self.sessions.forget_standing(&who.industry, factory);
+                return Err(error(StatusCode::FORBIDDEN, NO_READ));
+            }
+            // An answer that cannot be read lets no one in.
+            Err(Fail::Unreadable | Fail::Refused(_)) => {
+                return Err(error(StatusCode::BAD_GATEWAY, DOWN));
+            }
         };
         let st = Standing {
             can_read: read.can_read,
@@ -696,19 +839,19 @@ impl App {
 
     /// The answer to a call industry did not answer: sign in again, or
     /// try again soon.
-    pub(crate) fn down(&self, who: &Who, d: Down) -> Response<Out> {
+    fn down(&self, who: &Who, d: Down) -> Response<Out> {
         match d {
             Down::SignIn => {
                 self.sessions.end_industry(&who.industry);
                 sign_in()
             }
-            Down::Unreachable => error(StatusCode::BAD_GATEWAY, DOWN),
+            Down::Unreachable | Down::Unheard => error(StatusCode::BAD_GATEWAY, DOWN),
             Down::NotReader => error(StatusCode::FORBIDDEN, NO_READ),
         }
     }
 
     /// A live industry session of `login`, for work in the background.
-    pub fn session_of(&self, login: &str) -> Option<String> {
+    pub(crate) fn session_of(&self, login: &str) -> Option<String> {
         if self.fixture.is_some() {
             return Some("fixture".to_owned());
         }
@@ -718,7 +861,7 @@ impl App {
     // ----------------------------------------------------------- tickets
 
     /// The factory's tickets as last read.
-    pub fn tickets_of(&self, factory: &str) -> Vec<Ticket> {
+    pub(crate) fn tickets_of(&self, factory: &str) -> Vec<Ticket> {
         self.tickets
             .lock()
             .unwrap_or_else(|e| e.into_inner())
@@ -727,7 +870,7 @@ impl App {
             .unwrap_or_default()
     }
 
-    pub fn ticket(&self, factory: &str, n: u64) -> Option<Ticket> {
+    pub(crate) fn ticket(&self, factory: &str, n: u64) -> Option<Ticket> {
         self.tickets
             .lock()
             .unwrap_or_else(|e| e.into_inner())
@@ -736,19 +879,19 @@ impl App {
     }
 
     /// The planning plus production seconds of the factory's last finished
-    /// tickets, newest last, at most [`decide::ESTIMATE_PAST_MAX`]: the
+    /// tickets, newest last, at most [`decide::frozen::ESTIMATE_PAST_MAX`]: the
     /// highest numbers stand for the newest. Factory data only, read as
     /// `session`; a view that cannot be read is left out and read again
     /// next time.
-    pub async fn past_durations(&self, factory: &str, session: &str) -> Vec<i64> {
+    pub(crate) async fn past_durations(&self, factory: &str, session: &str) -> Vec<i64> {
         let mut done: Vec<u64> = self
             .tickets_of(factory)
             .iter()
-            .filter(|t| !t.is_epic && t.stage == Some(decide::Stage::Ship))
+            .filter(|t| !t.is_epic && t.stage == Some(decide::state::Stage::Ship))
             .map(|t| t.n)
             .collect();
         done.sort_unstable_by(|a, b| b.cmp(a));
-        done.truncate(decide::ESTIMATE_PAST_MAX);
+        done.truncate(decide::frozen::ESTIMATE_PAST_MAX);
         let mut out = Vec::new();
         for n in done {
             let key = (factory.to_owned(), n);
@@ -760,23 +903,19 @@ impl App {
                 .copied();
             let span = match known {
                 Some(s) => s,
-                None => match crate::industry::get(
-                    &*self.industry,
-                    session,
-                    factory,
-                    &format!("ticket/{n}"),
-                )
-                .await
-                {
-                    Ok(a) if a.ok() && a.body["state"]["kind"] == json!("done") => {
-                        let s = decide::took(&a.body);
-                        self.took
-                            .lock()
-                            .unwrap_or_else(|e| e.into_inner())
-                            .insert(key, s);
-                        s
-                    }
-                    _ => None,
+                None => match self.industry.ticket(On { session, factory }, n).await {
+                    // Read as it came, whether or not it reads as a view.
+                    Ok(t) => match t.doc.finished() {
+                        Some(f) => {
+                            self.took
+                                .lock()
+                                .unwrap_or_else(|e| e.into_inner())
+                                .insert(key, f.took);
+                            f.took
+                        }
+                        None => None,
+                    },
+                    Err(_) => None,
                 },
             };
             out.extend(span);
@@ -796,24 +935,23 @@ impl App {
     /// Reads the factory's tickets from industry as `session`, keeps them,
     /// and tells what changed: the pages, the chats about a ticket whose
     /// stage moved, and those about a ready ticket whose preview came up.
-    pub async fn refresh(self: &Arc<Self>, factory: &str, session: &str) -> Result<Cache, Down> {
+    async fn refresh(self: &Arc<Self>, factory: &str, session: &str) -> Result<Cache, Down> {
         // Where each ticket is comes from the releases: the list names only
         // the version of its milestone.
-        let (a, r) = tokio::join!(
-            crate::industry::get(&*self.industry, session, factory, "tickets"),
-            crate::industry::get(&*self.industry, session, factory, "releases"),
-        );
-        let a = a?;
-        if !a.ok() {
-            return Err(Down::Unreachable);
-        }
-        let places = match r {
-            Ok(r) if r.ok() => decide::Places::from_releases(&r.body),
-            Err(d @ (Down::SignIn | Down::NotReader)) => return Err(d),
-            _ => decide::Places::default(),
+        let on = On { session, factory };
+        let (a, r) = tokio::join!(self.industry.tickets(on), self.industry.releases(on));
+        // A list that is not N3's shape, or any no, is industry not answering.
+        let a = match a {
+            Ok(a) => a,
+            Err(Fail::Down(d)) => return Err(d),
+            Err(_) => return Err(Down::Unreachable),
         };
-        let (list, generated) =
-            decide::tickets_from(&a.body, &places).map_err(|_| Down::Unreachable)?;
+        let places = match r {
+            Ok(Board::Read(r)) => decide::releases::Places::from_releases(&r.read),
+            Err(Fail::Down(d @ (Down::SignIn | Down::NotReader))) => return Err(d),
+            _ => decide::releases::Places::default(),
+        };
+        let (list, generated) = decide::tickets::tickets_from(&a, &places);
         let fresh = Cache {
             list,
             generated,
@@ -823,10 +961,10 @@ impl App {
             let mut cache = self.tickets.lock().unwrap_or_else(|e| e.into_inner());
             let old = cache.get(factory);
             let changes = old
-                .map(|o| decide::changes(&o.list, &fresh.list))
+                .map(|o| decide::news::changes(&o.list, &fresh.list))
                 .unwrap_or_default();
             let previews = old
-                .map(|o| decide::previews_up(&o.list, &fresh.list))
+                .map(|o| decide::news::previews_up(&o.list, &fresh.list))
                 .unwrap_or_default();
             let changed = old.is_none_or(|o| o.list != fresh.list);
             cache.insert(factory.to_owned(), fresh.clone());
@@ -835,7 +973,10 @@ impl App {
         if changed {
             self.hub.to_factory(
                 factory,
-                json!({"kind": "tickets", "tickets": fresh.list, "generatedAt": fresh.generated}),
+                News::TicketsChanged {
+                    tickets: fresh.list.clone(),
+                    generated_at: fresh.generated.clone(),
+                },
             );
         }
         for (n, from, to) in changes {
@@ -857,7 +998,7 @@ impl App {
     }
 
     /// The tickets, read again when older than `max_age` milliseconds.
-    pub(crate) async fn tickets_fresh(
+    async fn tickets_fresh(
         self: &Arc<Self>,
         factory: &str,
         session: &str,
@@ -872,7 +1013,7 @@ impl App {
         self.refresh(factory, session).await
     }
 
-    pub(crate) fn note_press(&self, factory: &str, n: u64) {
+    fn note_press(&self, factory: &str, n: u64) {
         self.pressed
             .lock()
             .unwrap_or_else(|e| e.into_inner())
@@ -881,7 +1022,7 @@ impl App {
 
     /// Whether a person pressed on `n` in the last minute, so a change now
     /// is theirs.
-    pub(crate) fn pressed_lately(&self, factory: &str, n: u64) -> bool {
+    fn pressed_lately(&self, factory: &str, n: u64) -> bool {
         self.pressed
             .lock()
             .unwrap_or_else(|e| e.into_inner())
@@ -895,12 +1036,12 @@ impl App {
         format!("{login}/{cid}")
     }
 
-    pub fn turn_lock(&self, login: &str, cid: &str) -> Arc<tokio::sync::Mutex<()>> {
+    pub(crate) fn turn_lock(&self, login: &str, cid: &str) -> Arc<tokio::sync::Mutex<()>> {
         let mut map = self.turn_locks.lock().unwrap_or_else(|e| e.into_inner());
         Arc::clone(map.entry(Self::key(login, cid)).or_default())
     }
 
-    pub(crate) fn busy(&self, login: &str, cid: &str) -> bool {
+    fn busy(&self, login: &str, cid: &str) -> bool {
         self.pending
             .lock()
             .unwrap_or_else(|e| e.into_inner())
@@ -918,57 +1059,68 @@ impl App {
         }
     }
 
-    /// The page's view of one chat.
-    pub(crate) fn summary(&self, login: &str, c: &Chat) -> Value {
-        let waiting = self
+    /// The page's view of one chat. None, and the server logs why, when
+    /// its lines cannot be read: never a chat with no open question.
+    fn summary(&self, login: &str, c: &Chat) -> Option<Summary> {
+        let lines = self
             .stores
             .person(login)
-            .ok()
-            .and_then(|p| p.lines(&c.cid).ok())
-            .is_some_and(|l| open_choice(&l));
-        json!({
-            "cid": c.cid, "helper": c.helper, "title": c.title, "kind": c.kind, "ticket": c.ticket,
-            "draft": c.draft_state(), "filed": c.filed, "joined": c.joined(), "pinned": c.pinned_at.is_some(),
-            "unread": c.unread, "busy": self.busy(login, &c.cid), "waiting": waiting,
-            "at": c.at, "version": c.version,
-        })
+            .and_then(|p| p.lines(&c.cid).map_err(String::from));
+        match lines {
+            Ok(l) => Some(c.summary(self.busy(login, &c.cid), open_choice(&l))),
+            Err(e) => {
+                eprintln!("tehas-obeya: chat {}: {e}", c.cid);
+                None
+            }
+        }
     }
 
-    /// Tells the person's pages that a chat changed.
-    pub(crate) fn send_chat(&self, login: &str, factory: &str, cid: &str) {
-        let Ok(p) = self.stores.person(login) else {
-            return;
-        };
-        if let Ok(Some(c)) = p.chat(factory, cid) {
-            self.hub.to_person(
-                login,
-                factory,
-                json!({"kind": "chat", "chat": self.summary(login, &c)}),
-            );
+    /// Tells the person's pages that a chat changed. A chat that cannot be
+    /// read is not told; the server logs why.
+    fn send_chat(&self, login: &str, factory: &str, cid: &str) {
+        let chat = self
+            .stores
+            .person(login)
+            .and_then(|p| p.chat(factory, cid).map_err(String::from));
+        match chat {
+            Ok(Some(c)) => {
+                if let Some(chat) = self.summary(login, &c) {
+                    self.hub
+                        .to_person(login, factory, News::ChatChanged { chat });
+                }
+            }
+            Ok(None) => {}
+            Err(e) => eprintln!("tehas-obeya: chat {cid}: {e}"),
         }
     }
 
     /// What needs the person on `factory`, from the tickets as last read.
-    pub(crate) fn needs(&self, login: &str, factory: &str) -> Vec<decide::Need> {
+    /// None, and the server logs why, when the person's chats or watches
+    /// cannot be read: needs are never guessed from part of them, and never
+    /// nothing.
+    fn needs(&self, login: &str, factory: &str) -> Option<Vec<decide::needs::Need>> {
         let tickets = self.tickets_of(factory);
-        let watched = self.stores.watched(login, factory);
-        let Ok(p) = self.stores.person(login) else {
-            return Vec::new();
+        let read = || -> Result<_, String> {
+            let watched = self.stores.watched(login, factory)?;
+            let p = self.stores.person(login)?;
+            let chats = p.chats(factory)?;
+            let open = chats
+                .iter()
+                .map(|c| p.lines(&c.cid).map(|l| open_choice(&l)))
+                .collect::<Result<Vec<bool>, _>>()?;
+            Ok((watched, chats, open))
         };
-        let chats = p.chats(factory).unwrap_or_default();
-        let lines: Vec<(String, bool)> = chats
+        let (watched, chats, open) = match read() {
+            Ok(r) => r,
+            Err(e) => {
+                eprintln!("tehas-obeya: needs: {e}");
+                return None;
+            }
+        };
+        let facts: Vec<decide::needs::ChatFacts> = chats
             .iter()
-            .map(|c| {
-                (
-                    c.cid.clone(),
-                    p.lines(&c.cid).is_ok_and(|l| open_choice(&l)),
-                )
-            })
-            .collect();
-        let facts: Vec<decide::ChatFacts> = chats
-            .iter()
-            .zip(&lines)
-            .map(|(c, (_, open))| decide::ChatFacts {
+            .zip(&open)
+            .map(|(c, open)| decide::needs::ChatFacts {
                 cid: &c.cid,
                 title: c.title.as_deref().unwrap_or("A new chat"),
                 open_choice: *open,
@@ -976,25 +1128,28 @@ impl App {
                 at: c.at,
             })
             .collect();
-        decide::needs(login, &tickets, &watched, &facts)
+        Some(decide::needs::needs(login, &tickets, &watched, &facts))
     }
 
-    pub(crate) fn send_needs(&self, login: &str, factory: &str) {
-        let needs = self.needs(login, factory);
-        self.hub
-            .to_person(login, factory, json!({"kind": "needs", "needs": needs}));
+    /// Tells the person's pages what needs them; needs that cannot be read
+    /// are not told, so the pages keep the last they heard.
+    fn send_needs(&self, login: &str, factory: &str) {
+        if let Some(needs) = self.needs(login, factory) {
+            self.hub
+                .to_person(login, factory, News::NeedsChanged { needs });
+        }
     }
 
     /// A line at the end of one of `login`'s chats: kept, remembered, and
     /// sent to their pages.
-    pub fn append(
+    pub(crate) fn append(
         &self,
         login: &str,
         factory: &str,
         cid: &str,
-        who: &str,
+        who: Speaker,
         text: &str,
-        data: Value,
+        data: LineData,
     ) -> Result<Line, String> {
         let p = self.stores.person(login)?;
         let (line, _) = p.append(cid, self.now(), who, text, data)?;
@@ -1005,13 +1160,13 @@ impl App {
 
     /// Lines at the end of one of `login`'s chats, and the draft they show,
     /// kept all or none, then remembered and sent to their pages.
-    pub fn append_all(
+    pub(crate) fn append_all(
         &self,
         login: &str,
         factory: &str,
         cid: &str,
-        lines: &[(&str, &str, Value)],
-        draft: Option<(&Value, Option<&str>)>,
+        lines: &[(Speaker, &str, LineData)],
+        draft: Option<(&Draft, Option<&str>)>,
     ) -> Result<Vec<Line>, String> {
         let p = self.stores.person(login)?;
         let kept = p.append_all(cid, self.now(), lines, draft)?;
@@ -1024,26 +1179,26 @@ impl App {
 
     /// A kept line remembered for search and sent to the person's pages.
     fn kept(&self, login: &str, factory: &str, cid: &str, line: &Line) {
-        if line.who != "status" {
-            let doc = crate::memory::Doc {
+        if line.who != Speaker::Status {
+            let doc = obeya_port::memory::Doc {
                 factory: factory.to_owned(),
                 cid: cid.to_owned(),
                 seq: line.seq,
                 at: line.at,
-                who: line.who.clone(),
+                who: line.who.as_str().to_owned(),
                 text: line.text.clone(),
             };
             if let Err(e) = self.memory.add(login, &doc) {
-                eprintln!(
-                    "tehas-obeya: memory: {}",
-                    e.split(':').next().unwrap_or("failed")
-                );
+                eprintln!("tehas-obeya: memory: {e}");
             }
         }
         self.hub.to_person(
             login,
             factory,
-            json!({"kind": "line", "cid": cid, "line": line.json()}),
+            News::LineAdded {
+                cid: cid.to_owned(),
+                line: Box::new(line.clone()),
+            },
         );
     }
 
@@ -1058,18 +1213,21 @@ impl App {
     }
 
     /// A line as kept now, and its chat, sent to the person's pages.
-    pub(crate) fn send_line(&self, login: &str, factory: &str, cid: &str, line: &Line) {
+    fn send_line(&self, login: &str, factory: &str, cid: &str, line: &Line) {
         self.hub.to_person(
             login,
             factory,
-            json!({"kind": "line", "cid": cid, "line": line.json()}),
+            News::LineAdded {
+                cid: cid.to_owned(),
+                line: Box::new(line.clone()),
+            },
         );
         self.send_chat(login, factory, cid);
     }
 
     /// Runs helper work for a chat in the background: the chat shows it is
     /// busy, and when it is done it is marked unread, and the pages hear.
-    pub(crate) fn work<F>(self: &Arc<Self>, login: &str, factory: &str, cid: &str, fut: F)
+    fn work<F>(self: &Arc<Self>, login: &str, factory: &str, cid: &str, fut: F)
     where
         F: Future<Output = bool> + Send + 'static,
     {
@@ -1096,7 +1254,10 @@ impl App {
                 app.hub.to_person(
                     &login,
                     &factory,
-                    json!({"kind": "done", "cid": cid, "decision": decision}),
+                    News::TurnEnded {
+                        cid: cid.clone(),
+                        decision,
+                    },
                 );
             }
             app.send_chat(&login, &factory, &cid);
@@ -1106,44 +1267,50 @@ impl App {
 
     /// The person's messages that a search finds in `factory`: by words,
     /// then by meaning, marked related. Only chats that are still there.
-    pub fn search_messages(
+    /// None when the store or the search by words cannot be read: never
+    /// nothing found. A search by meaning that fails leaves out only the
+    /// related hits, since the words were found without it.
+    pub(crate) fn search_messages(
         &self,
         login: &str,
         factory: &str,
         words: &str,
         limit: usize,
-    ) -> Vec<Hit> {
-        let Ok(p) = self.stores.person(login) else {
-            return Vec::new();
-        };
+    ) -> Option<Vec<Hit>> {
+        let p = self.stores.person(login).ok()?;
         let mut out: Vec<Hit> = Vec::new();
-        let exact = self
-            .memory
-            .search_words(login, words, limit * 2)
-            .unwrap_or_default();
+        let exact = self.memory.search_words(login, words, limit * 2).ok()?;
         let near = self
             .memory
             .search_meaning(login, words, limit * 2)
-            .unwrap_or_default();
+            .unwrap_or_else(|e| {
+                eprintln!("tehas-obeya: memory: {e}");
+                Vec::new()
+            });
         let mut alive: HashMap<String, bool> = HashMap::new();
         for h in exact.into_iter().chain(near) {
             if h.factory != factory || out.iter().any(|o| o.cid == h.cid && o.seq == h.seq) {
                 continue;
             }
-            let here = *alive
-                .entry(h.cid.clone())
-                .or_insert_with(|| p.chat(factory, &h.cid).ok().flatten().is_some());
+            let here = match alive.get(&h.cid) {
+                Some(here) => *here,
+                None => {
+                    let here = p.chat(factory, &h.cid).ok()?.is_some();
+                    alive.insert(h.cid.clone(), here);
+                    here
+                }
+            };
             if here {
                 out.push(h);
             }
         }
         out.truncate(limit);
-        out
+        Some(out)
     }
 
     /// Keeps one upstream stream from industry for `factory` and `login`
     /// while the person has a page open, and turns its hints into reads.
-    pub(crate) fn upstream(self: &Arc<Self>, factory: &str, login: &str) {
+    fn upstream(self: &Arc<Self>, factory: &str, login: &str) {
         let k = (factory.to_owned(), login.to_owned());
         {
             let mut ups = self.upstreams.lock().unwrap_or_else(|e| e.into_inner());
@@ -1161,31 +1328,31 @@ impl App {
         });
     }
 
-    pub(crate) fn filing_start(&self, key: &str) -> bool {
+    fn filing_start(&self, key: &str) -> bool {
         self.filing
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .insert(key.to_owned())
     }
 
-    pub(crate) fn filing_end(&self, key: &str) {
+    fn filing_end(&self, key: &str) {
         self.filing
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .remove(key);
     }
 
-    pub(crate) fn delay(&self) -> Duration {
+    fn delay(&self) -> Duration {
         self.delay
     }
 }
 
 /// Whether the helper's last question in a chat is still open.
-pub fn open_choice(lines: &[Line]) -> bool {
+fn open_choice(lines: &[Line]) -> bool {
     lines
         .iter()
         .rev()
-        .find(|l| l.data["choices"].is_object())
+        .find(|l| l.data.choices.is_some())
         .is_some_and(Line::open_question)
 }
 

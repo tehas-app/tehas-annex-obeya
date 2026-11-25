@@ -286,6 +286,22 @@
 # the kit is typed now, with JSDoc in its modules, so the first view grows
 # by 7315 bytes of script and the total by the same, all of it the kit's
 # own files under vendor/tehas. Obeya's own code is unchanged.
+# Raised again, for the owner to confirm, for the answer press of industry
+# 2.0 (D26): a question's answers read by label with the word each sends,
+# a label without its word not offered, and the answer that waits found by
+# its word while the others stay on. The first view and the total by 170
+# bytes of script, in obeya-text.js.
+# Raised again, for the owner to confirm, with the review of D26: the page
+# offers only the words Obeya can send, as Obeya reads them. The first
+# view and the total by 193 bytes of script, in obeya-text.js.
+# Raised again, for the owner to confirm, for the page API named in one
+# module (coding standard v2, O8.3): obeya-routes.js holds the client, the
+# feeds' and the stream's paths and an ask for each route of Obeya's
+# server, and obeya-answers.js what each ask's statuses mean. The data
+# module imports it, so the first view grows by 9034 bytes of script and
+# the total by 8883, while no caller asks by name yet. Nothing a person
+# sees changes. The callers moving onto the asks (O8.4 to O8.5b) drop the
+# paths and status reads they write today.
 # Raised again, for the owner to confirm, for the tour that stands out more
 # (D41): its stylesheet grows by 814 bytes (the green border, the pulse, the
 # glow, the close button) and its script by 167, all loaded with the tour.
@@ -294,38 +310,108 @@
 # (the fold, the button over the picture, the address line, their styles),
 # the preview's by 236, and the first view's style by 81 for the green
 # outline. The first view's script is 40 bytes smaller.
+# Raised again, for the owner to confirm, for a ticket in a stage Obeya does
+# not know (D28): a plugin's phase is kept and shown, under an Other group
+# that shows only while such a ticket is open, its stage named by its word
+# as it came. The first view by 1014 bytes of script (obeya-text.js's three
+# small helpers and their notes, the presses' change line and the top bar's
+# count), the total by 1375; the dock by 361, the list by 130, the mega
+# menus by 289 and search by 79, as are their islands (dock 81, list 51,
+# mega 289, search 79).
+# Raised again, for the owner to confirm, for the kit pulled at tehas
+# 2f4e8701 (T11.7): the kit's new events.js is served with the kit, so the
+# total grows by its 2913 bytes. No page loads it yet (O8.9 does), so the
+# first view does not move.
+# Raised again, for the owner to confirm, for the factory's events on the
+# page (O8.9, D30): the live stream hands each factory event industry sends
+# to the kit's raise, and counts a refused one. The first view and the
+# total by 1249 bytes of script, in obeya-data.render.js. The kit's
+# events.js is a new line, loaded with the first factory event, so the
+# first view does not carry its 2913 bytes.
+# Raised again, for the owner to confirm, for the page's event names in one
+# module (coding standard v2, O8.6): obeya-events.js holds the live stream's
+# kinds, the islands' event names and the channel between the person's own
+# windows, and the readers name the kinds through it. The first view grows
+# by 2028 bytes of script and the total by 1811; the chat's island by 61
+# and the ticket's by 64, as the frozen band, Debug output and Prioritize
+# are now said by the island that draws them. Nothing a person sees
+# changes. The acts, Prioritize and the ticket's part are smaller.
+# Merged after O8.9, the data module's two listeners share one comment, so
+# the first view and the total are each 5 bytes under the two raises added.
+# Raised again, for the owner to confirm, for the page's addresses through
+# obeya-route.js (coding standard v2, O8.10): the factory's base and a
+# chat's or a ticket's own address are built there, and the Markdown links
+# and the logbook's duplicate link ask it. The first view grows by 322
+# bytes of script and the total by 371; the logbook's part and island by
+# 49 each. Nothing a person sees changes.
+# Raised again, for the owner to confirm, for one reading of a chat's kind
+# (coding standard v2, O8.11): obeya-text.js's isWizard, isEpic and
+# aboutTicket, which the models, the controller and the render files ask.
+# The first view grows by 208 bytes of script and the total by 264; the
+# parts by 2 to 37 bytes each, account by 37 for its new import, and the
+# islands by 2 to 37. Nothing a person sees changes.
+# Raised again, for the owner to confirm, for a plugin's phase by its name
+# (D32): a ticket in tehas:p-audit-review is listed under Other as
+# "audit-review", the label's prefix dropped where obeya-text.js names the
+# stage, and its card on the board is frozen, as built. The first view by
+# 368 bytes of script, the total by 402, the board by 34.
+# Raised again, for the owner to confirm, for the shell read once and JSON
+# at the edge (coding standard v2, O8.12): obeya-routes.js's `shell(d)`,
+# which reads the shell's data attributes once for each document, and
+# `bodies`, which hands the feeds' readers the answer's body parsed, so
+# obeya-answers.js and obeya-kit.js parse no JSON. The first view and the
+# total each grow by 894 bytes of script. Nothing a person sees changes.
+# The board's types (coding standard v2, O8.13a) are declared in
+# obeya-types.d.ts, which is never served, and named with @import, so the
+# first view, the total and the board are lowered to what they measure;
+# dock, mega and the top bar too, which read the releases with `?.`.
+# The board's guards (O8.13a2) share one string-or-null check, so the
+# total, the board and its island are lowered to what they measure.
+# The chat's types (O8.13b) are declared there too: the first view, the
+# total, the draft card, the chat and the box are lowered to what they
+# measure.
+# The acts' types (O8.13c) are declared there too, and told's before and
+# after are typed by where they come from, so no cast is needed: the first
+# view, the total and the presses are lowered to what they measure.
+# The stage, slot and press words compared in obeya-text.js alone
+# (DRY-R1 item 1), the ticket press's and ChatLike's types moved to
+# obeya-types.d.ts: the first view and the total are lowered by what this
+# change takes off them (47 and 68 bytes), the presses, the ticket view,
+# the chat, the box and the top bar to what they measure. The board, the
+# dock, the log and the mega menu grow inside their lines.
 library solid 123689
-page obeya 202875 59618
-total obeya 394962 111328
-lazy account 4470
-lazy acts 41616
-lazy board 46555
-lazy columns 8828
-lazy commands 5058
-lazy debug 9298
-lazy dock 9931
+page obeya 215884 59699
+total obeya 409341 111409
+lazy account 4507
+lazy acts 40405
+lazy board 46344
+lazy columns 8761
+lazy commands 5053
+lazy debug 9196
+lazy dock 10231
 lazy edit 5141
-lazy draft 5813
-lazy list 15807
-lazy log 17919
-lazy mega 15209
+lazy kit/events 2913
+lazy draft 5753
+lazy list 15918
+lazy log 17889
+lazy mega 15456
 lazy preview 3639
-lazy prioritize 3241
-lazy session 3873
-lazy search 7933
-lazy signin 5335
-lazy ticket 25708
-lazy tour 17878
-island account 2926
-island board 34851
-island chat 33967
-island commands 3465
-island composer 10533
-island dock 3175
-island list 10469
-island log 11557
-island mega 9379
-island search 5165
-island side 7612
-island ticket 17746
-island topbar 3635
+lazy prioritize 3086
+lazy session 3798
+lazy search 7993
+lazy signin 5301
+lazy ticket 24801
+lazy tour 17835
+island account 2963
+island board 34640
+island chat 33803
+island commands 3460
+island composer 10483
+island dock 3237
+island list 10520
+island log 11527
+island mega 9626
+island search 5225
+island side 7499
+island ticket 16994
+island topbar 3599

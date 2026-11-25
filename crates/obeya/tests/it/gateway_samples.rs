@@ -1,0 +1,623 @@
+//! The gateway's wire as Obeya writes and reads it, held on samples
+//! recorded from Obeya's own code at the commit its `MANIFEST` names
+//! (`tests/gateway-samples/`). A turn runs through `App::handle` on the
+//! fake industry, with the real gateway client pointed at a stand-in
+//! server that keeps each request's body and answers from a script. Each
+//! body equals its sample byte for byte, but for a chat's random id and
+//! the helper's name that follows from it, written as the chat's place in
+//! the test: what is compared is what is sent. The tools are held here
+//! too. The route, the key, the busy statuses and the edges of reading an
+//! answer are held in `gateway_port.rs`, since they ask the adapter
+//! through the model port, which v0.6.3 does not have.
+//!
+//! The gateway's answers are industry's, and they are not recorded yet.
+//! Until they are, the answers here are written by hand.
+//!
+//! The samples are the oracle the later steps are held to: v0.6.3's
+//! bytes with the one change to its tool set the `MANIFEST` names, the
+//! list_tickets tool's stage filter offering idea (the owner,
+//! 2026-11-22). So they are recorded on that commit only, never on a
+//! branch that is being checked against them.
+//! `tests/gateway-samples/record.sh` does it: it unpacks the commit the
+//! `MANIFEST` names into a directory of its own, makes that one change
+//! to the commit's own tool set, puts this file in with the few changes
+//! that commit needs (the chat's kind as a word, a tool set written as
+//! JSON in place of `sent`, the fake industry's start written out), runs
+//! the tests with `OBEYA_RECORD_GATEWAY_SAMPLES` set to that directory,
+//! and compares what they wrote with the `MANIFEST`. While recording,
+//! [`holds`] writes there and nowhere else.
+
+use std::collections::{BTreeSet, VecDeque};
+use std::convert::Infallible;
+use std::path::Path;
+use std::sync::atomic::{AtomicI64, Ordering};
+use std::sync::{Arc, Mutex};
+
+use bytes::Bytes;
+use http_body_util::{BodyExt as _, Full};
+use hyper::body::Incoming;
+use hyper::server::conn::http1;
+use hyper::service::service_fn;
+use hyper::{Method, Request, Response};
+use hyper_util::rt::TokioIo;
+use obeya::tools;
+use obeya::web::App;
+use obeya_adapters::gateway::Gateway;
+use obeya_adapters::memory::LocalMemory;
+use obeya_core::decide;
+use obeya_port::Secret;
+use obeya_store::{ChatKind, SqliteStore};
+use serde_json::{Value, json};
+use tokio::net::TcpListener;
+
+use crate::common::{
+    Ask, FakeIndustry, KEY, NOW, TestDir, URL, signed_in_industry, site, tickets, view,
+};
+
+const DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/gateway-samples");
+const RECORD: &str = "OBEYA_RECORD_GATEWAY_SAMPLES";
+const F: &str = "/api/f/acme";
+pub(crate) const POOL: &str = "main";
+pub(crate) const MODEL: &str = "a-model-for-the-samples";
+pub(crate) const GATEWAY_KEY: &str = "gateway-key-of-the-millwright-0123456789abcdef";
+const TEXT: &str = "## What\n\nFaster first load.\n\n## Done when\n\nIt is fast.";
+const CHANGED: &str = "## What\n\nFaster first load.\n\n## Done when\n\nIt loads in one second.";
+
+pub(crate) fn text(name: &str) -> String {
+    std::fs::read_to_string(Path::new(DIR).join(name)).unwrap_or_else(|e| panic!("{name}: {e}"))
+}
+
+/// Where a recording goes: the directory `OBEYA_RECORD_GATEWAY_SAMPLES`
+/// names. Never the samples' own, so a run cannot make its own bytes the
+/// oracle.
+fn recording() -> Option<std::path::PathBuf> {
+    let out = std::path::PathBuf::from(std::env::var_os(RECORD)?);
+    std::fs::create_dir_all(&out).unwrap();
+    let ours = Path::new(DIR).canonicalize().ok();
+    assert!(
+        out.canonicalize().ok() != ours,
+        "{RECORD} names the samples' own directory; record into another one with record.sh"
+    );
+    Some(out)
+}
+
+/// `got`, one request a line, equals the sample `name`; or, while
+/// recording, is written to the recording's directory.
+fn holds(name: &str, got: &[String]) {
+    let mut whole = got.join("\n");
+    whole.push('\n');
+    if let Some(out) = recording() {
+        std::fs::write(out.join(name), whole).unwrap();
+        return;
+    }
+    let want = text(name);
+    let want: Vec<&str> = want.lines().collect();
+    assert_eq!(got.len(), want.len(), "{name}: how many requests");
+    for (i, (g, w)) in got.iter().zip(want).enumerate() {
+        assert!(
+            g == w,
+            "{name}: request {} differs from its sample\n got: {g}\nwant: {w}",
+            i + 1
+        );
+    }
+}
+
+#[test]
+fn the_manifest_names_the_commit_and_every_sample_whole() {
+    let manifest = text("MANIFEST");
+    let mut lines = manifest.lines().filter(|l| !l.starts_with('#'));
+    let commit = lines
+        .next()
+        .and_then(|l| l.strip_prefix("obeya "))
+        .expect("the commit the samples came from");
+    assert_eq!(commit.len(), 40, "a whole commit: {commit}");
+    let mut named = BTreeSet::new();
+    for l in lines {
+        let (sum, name) = l.split_once("  ").expect("sum  name");
+        let got = obeya_core::digest::hex(&obeya_core::digest::sha256(text(name).as_bytes()));
+        assert_eq!(got, sum, "{name} was changed after it was recorded");
+        named.insert(name.to_owned());
+    }
+    let there: BTreeSet<String> = std::fs::read_dir(DIR)
+        .unwrap()
+        .filter_map(|e| e.ok()?.file_name().into_string().ok())
+        .filter(|n| n.ends_with(".jsonl"))
+        .collect();
+    assert_eq!(there, named, "every sample is in the manifest, and no more");
+}
+
+// ------------------------------------------------- the stand-in gateway
+
+/// One request the stand-in heard.
+#[derive(Clone, Debug)]
+pub(crate) struct Heard {
+    pub(crate) method: String,
+    pub(crate) path: String,
+    pub(crate) auth: Option<String>,
+    pub(crate) kind: Option<String>,
+    pub(crate) body: Vec<u8>,
+}
+
+/// The stand-in's script: a status and a body per request, in order. A
+/// request past the end is answered 500.
+type Script = Arc<Mutex<VecDeque<(u16, String)>>>;
+
+#[derive(Clone, Default)]
+pub(crate) struct Ear {
+    heard: Arc<Mutex<Vec<Heard>>>,
+    script: Script,
+}
+
+impl Ear {
+    pub(crate) fn answer(&self, reply: (u16, String)) {
+        self.script.lock().unwrap().push_back(reply);
+    }
+
+    pub(crate) fn heard(&self) -> Vec<Heard> {
+        self.heard.lock().unwrap().clone()
+    }
+
+    fn left(&self) -> usize {
+        self.script.lock().unwrap().len()
+    }
+}
+
+async fn hear(req: Request<Incoming>, ear: Ear) -> Result<Response<Full<Bytes>>, Infallible> {
+    let header = |name: &str| {
+        req.headers()
+            .get(name)
+            .and_then(|h| h.to_str().ok())
+            .map(str::to_owned)
+    };
+    let (auth, kind) = (header("authorization"), header("content-type"));
+    let method = req.method().to_string();
+    let path = req.uri().path().to_owned();
+    let body = req
+        .into_body()
+        .collect()
+        .await
+        .map(|b| b.to_bytes().to_vec())
+        .unwrap_or_default();
+    ear.heard.lock().unwrap().push(Heard {
+        method,
+        path,
+        auth,
+        kind,
+        body,
+    });
+    let (status, body) = ear
+        .script
+        .lock()
+        .unwrap()
+        .pop_front()
+        .unwrap_or((500, "{}".to_owned()));
+    Ok(Response::builder()
+        .status(status)
+        .header("content-type", "application/json")
+        .body(Full::new(Bytes::from(body)))
+        .unwrap())
+}
+
+/// The stand-in gateway; its address.
+pub(crate) async fn stand_in(ear: Ear) -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        loop {
+            let Ok((stream, _)) = listener.accept().await else {
+                return;
+            };
+            let ear = ear.clone();
+            tokio::spawn(async move {
+                let svc = service_fn(move |req| hear(req, ear.clone()));
+                let _ = http1::Builder::new()
+                    .serve_connection(TokioIo::new(stream), svc)
+                    .await;
+            });
+        }
+    });
+    format!("http://{addr}")
+}
+
+/// An answer of words alone, as the gateway sends it.
+pub(crate) fn says(text: &str) -> (u16, String) {
+    says_costing(text, 10)
+}
+
+fn says_costing(text: &str, tokens: u64) -> (u16, String) {
+    let body = json!({
+        "choices": [{"message": {"role": "assistant", "content": text}, "finish_reason": "stop"}],
+        "usage": {"total_tokens": tokens},
+    });
+    (200, body.to_string())
+}
+
+/// An answer that calls `calls`, each `{id, type, function}` as the wire
+/// has it, with `text` or no words.
+fn calling(text: Option<&str>, calls: Value) -> (u16, String) {
+    let body = json!({
+        "choices": [{"message": {"role": "assistant", "content": text, "tool_calls": calls},
+                     "finish_reason": "tool_calls"}],
+        "usage": {"total_tokens": 10},
+    });
+    (200, body.to_string())
+}
+
+/// One call on the wire, its arguments as JSON text.
+pub(crate) fn call(id: &str, name: &str, args: &Value) -> Value {
+    json!({"id": id, "type": "function", "function": {"name": name, "arguments": args.to_string()}})
+}
+
+// --------------------------------------------- an Obeya on the stand-in
+
+/// An Obeya on the fake industry and the real gateway client, pointed at
+/// the stand-in.
+struct Room {
+    app: Arc<App>,
+    industry: Arc<FakeIndustry>,
+    ear: Ear,
+    clock: Arc<AtomicI64>,
+    cookie: Mutex<String>,
+    /// The chats made, in order, so their random ids and the helpers'
+    /// names that follow from them read the same in every run.
+    chats: Mutex<Vec<String>>,
+    _dir: TestDir,
+}
+
+impl Room {
+    /// Alice signed in, and the factory's tickets read.
+    async fn new() -> Room {
+        let ear = Ear::default();
+        let base = stand_in(ear.clone()).await;
+        let model = Gateway::new(&base, POOL, Secret::new(GATEWAY_KEY), MODEL).unwrap();
+        let dir = TestDir::new();
+        let stores =
+            Arc::new(SqliteStore::open(&dir.path().join("state"), obeya::clock::now_ms).unwrap());
+        let industry = signed_in_industry();
+        let clock = Arc::new(AtomicI64::new(NOW));
+        let c = Arc::clone(&clock);
+        let memory = Arc::new(LocalMemory::new(stores.clone()));
+        let app = App::new(
+            site(),
+            industry.clone(),
+            Arc::new(model),
+            memory,
+            stores,
+            Some(Secret::new(KEY)),
+        )
+        .with_clock(move || c.load(Ordering::SeqCst));
+        let room = Room {
+            app: Arc::new(app),
+            industry,
+            ear,
+            clock,
+            cookie: Mutex::new(String::new()),
+            chats: Mutex::new(Vec::new()),
+            _dir: dir,
+        };
+        room.sign_in().await;
+        let r = room.call(Method::GET, &format!("{F}/tickets"), None).await;
+        assert_eq!(r.0, 200, "{}", r.1);
+        room
+    }
+
+    async fn sign_in(&self) {
+        // The samples were recorded as "alice", as she signs in here.
+        self.industry.set(Ask::Me, json!({"login": "alice"}));
+        let r = self
+            .call(
+                Method::POST,
+                "/api/session",
+                Some(json!({"code": "abc", "verifier": "v".repeat(43)})),
+            )
+            .await;
+        assert_eq!(r.0, 200, "{}", r.1);
+        let cookie = r.2.unwrap();
+        *self.cookie.lock().unwrap() = cookie.split(';').next().unwrap().to_owned();
+    }
+
+    /// The status, the body and any cookie set.
+    async fn call(
+        &self,
+        method: Method,
+        path: &str,
+        body: Option<Value>,
+    ) -> (u16, Value, Option<String>) {
+        let mut req = Request::builder()
+            .method(method)
+            .uri(path)
+            .header("host", "obeya.example.org")
+            .header("origin", URL);
+        let cookie = self.cookie.lock().unwrap().clone();
+        if !cookie.is_empty() {
+            req = req.header("cookie", cookie);
+        }
+        let b = body.map(|b| b.to_string()).unwrap_or_default();
+        let r = Arc::clone(&self.app)
+            .handle(req.body(Full::new(Bytes::from(b))).unwrap())
+            .await;
+        let status = r.status().as_u16();
+        let cookie = r
+            .headers()
+            .get("set-cookie")
+            .and_then(|c| c.to_str().ok())
+            .map(str::to_owned);
+        let bytes = r.into_body().collect().await.unwrap().to_bytes();
+        let body = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
+        (status, body, cookie)
+    }
+
+    /// Industry answers ticket `n` with `view`.
+    fn shows(&self, n: u64, view: Value) {
+        self.industry.set(Ask::Ticket(n), view);
+    }
+
+    fn made(&self, cid: &str) {
+        let mut chats = self.chats.lock().unwrap();
+        if !chats.iter().any(|c| c == cid) {
+            chats.push(cid.to_owned());
+        }
+    }
+
+    /// Opens the chat about ticket `n`; its intro runs to its end.
+    async fn open(&self, n: u64) -> String {
+        let r = self.call(Method::GET, &format!("{F}/t/{n}"), None).await;
+        assert_eq!(r.0, 200, "{}", r.1);
+        let cid = r.1["chat"]["cid"].as_str().unwrap().to_owned();
+        self.made(&cid);
+        self.app.settled().await;
+        cid
+    }
+
+    /// A new chat of the wizard's, where the person says `text`.
+    async fn wizard(&self, text: &str) -> String {
+        let r = self
+            .call(Method::POST, &format!("{F}/chats"), Some(json!({})))
+            .await;
+        assert_eq!(r.0, 201, "{}", r.1);
+        let cid = r.1["chat"]["cid"].as_str().unwrap().to_owned();
+        self.made(&cid);
+        self.say(&cid, text).await;
+        cid
+    }
+
+    /// The person says `text` in chat `cid`; the turn runs to its end.
+    async fn say(&self, cid: &str, text: &str) {
+        let got = self
+            .call(Method::GET, &format!("{F}/chats/{cid}"), None)
+            .await;
+        let version = got.1["chat"]["version"].clone();
+        let r = self
+            .call(
+                Method::POST,
+                &format!("{F}/chats/{cid}/say"),
+                Some(json!({"text": text, "version": version})),
+            )
+            .await;
+        assert_eq!(r.0, 202, "{}", r.1);
+        self.app.settled().await;
+    }
+
+    /// Every request's body so far, as text, each chat's id and its
+    /// helper's name written as the chat's place in [`Room::chats`].
+    fn bodies(&self) -> Vec<String> {
+        assert_eq!(self.ear.left(), 0, "every scripted answer was asked for");
+        let person = self.app.stores.person("alice").unwrap();
+        let mut names: Vec<(String, String)> = Vec::new();
+        for (i, cid) in self.chats.lock().unwrap().iter().enumerate() {
+            let chat = person.chat("acme", cid).unwrap().unwrap();
+            names.push((cid.clone(), format!("<chat {}>", i + 1)));
+            names.push((chat.helper, format!("<helper {}>", i + 1)));
+        }
+        self.ear
+            .heard()
+            .into_iter()
+            .map(|h| {
+                let mut body = String::from_utf8(h.body).unwrap();
+                for (from, to) in &names {
+                    body = body.replace(from.as_str(), to);
+                }
+                body
+            })
+            .collect()
+    }
+}
+
+/// Industry's view of #457, which the person may change.
+fn view_457(actions: Value) -> Value {
+    let mut v = view(457, "queued", "Assigned to be worked on", actions);
+    v["title"] = json!("Faster first load of the console");
+    v["text"] = json!(TEXT);
+    v["walk"]["may_change"] = json!(true);
+    v
+}
+
+// ------------------------------------------- the turn asks as it asked
+
+#[tokio::test]
+async fn a_wizards_turn_asks_as_before() {
+    // The wizard's rules, the person's other chats, a first line and the
+    // wizard's whole tool set; then a draft, shown in the next turn.
+    let room = Room::new().await;
+    room.ear.answer(says("#457 waits in the backlog."));
+    room.open(457).await;
+    room.ear.answer(calling(
+        Some("Here is a draft."),
+        json!([call("d1", "draft_ticket", &json!({"kind": "idea", "title": "Export the release notes",
+                                                  "body": "## What\n\nRelease notes as a file.\n\n## Done when\n\nThey download."}))]),
+    ));
+    room.ear
+        .answer(says("Here is a draft. File it when it reads right."));
+    let cid = room.wizard("A way to export the release notes").await;
+    room.ear.answer(says("Noted."));
+    room.say(&cid, "Make it a weekly digest").await;
+    holds("wizard.jsonl", &room.bodies());
+}
+
+#[tokio::test]
+async fn a_tickets_turn_asks_as_before() {
+    // A ticket's row and the brief; a helper's lines with a change and
+    // with choices; a note; and a failed line, which is left out.
+    let room = Room::new().await;
+    room.shows(457, view_457(json!([])));
+    room.ear.answer(calling(
+        None,
+        json!([call(
+            "e1",
+            "propose_change",
+            &json!({"number": 457, "body": CHANGED})
+        )]),
+    ));
+    room.ear.answer(says(
+        "Press Change the ticket to have it load in one second.",
+    ));
+    let cid = room.open(457).await;
+    room.ear.answer(calling(
+        None,
+        json!([call(
+            "o1",
+            "offer_choices",
+            &json!({"choices": ["Keep it", "Drop it"]})
+        )]),
+    ));
+    room.ear.answer(says("Which do you want?"));
+    room.say(&cid, "Is there anything to decide").await;
+    // An answer that spends the day's tokens: the next line is a note.
+    room.ear
+        .answer(says_costing("It is kept as it is.", 2_000_000));
+    room.say(&cid, "Keep it").await;
+    room.say(&cid, "One more thing").await;
+    // A day on, the session has ended too.
+    room.clock
+        .fetch_add(decide::limits::DAY_MS + 1, Ordering::SeqCst);
+    room.sign_in().await;
+    room.ear.answer((503, "{}".to_owned()));
+    room.say(&cid, "And now").await;
+    room.ear.answer(says("It waits in the backlog."));
+    room.say(&cid, "Where does it stand").await;
+    holds("ticket.jsonl", &room.bodies());
+}
+
+#[tokio::test]
+async fn a_second_round_asks_as_before() {
+    // No words and four calls: arguments as text and as an object, a
+    // number written as 1.0, a call with no id and a name no tool has, a
+    // result too long, and a fourth call refused. Then the last round's
+    // tools.
+    let room = Room::new().await;
+    let many: Vec<Value> = (0..3000)
+        .map(|i| json!({"kind": format!("act{i}"), "enabled": true, "why": null}))
+        .collect();
+    room.shows(457, view_457(json!(many)));
+    room.ear.answer(calling(
+        None,
+        json!([
+            {"id": "r1", "type": "function", "function": {"name": "list_tickets", "arguments": "{\"words\": \"console\", \"limit\": 1.0}"}},
+            {"id": "r2", "type": "function", "function": {"name": "read_ticket", "arguments": {"number": 457}}},
+            {"type": "function", "function": {"name": "open_the_door", "arguments": "{}"}},
+            call("r4", "offer_choices", &json!({"choices": ["Yes"]})),
+        ]),
+    ));
+    room.ear.answer(calling(
+        Some("Looking further."),
+        json!([call("r5", "list_tickets", &json!({}))]),
+    ));
+    room.ear.answer(says("Two tickets wait."));
+    room.wizard("What is in the backlog").await;
+    holds("round.jsonl", &room.bodies());
+}
+
+#[tokio::test]
+async fn an_answer_sent_back_asks_as_before() {
+    let room = Room::new().await;
+    room.ear.answer(says(
+        "Press \"Lift the hold\" to put #431 back in the line.",
+    ));
+    room.ear
+        .answer(says("#431 waits for a person to lift its hold."));
+    room.wizard("What about 431").await;
+    holds("sent-back.jsonl", &room.bodies());
+}
+
+#[tokio::test]
+async fn an_intro_asks_as_before() {
+    // #418 is frozen by its epic, in the current release.
+    let room = Room::new().await;
+    room.shows(
+        418,
+        view(418, "question", "Waiting on an answer", json!([])),
+    );
+    room.ear.answer(says("#418 waits on an answer."));
+    room.open(418).await;
+    holds("intro.jsonl", &room.bodies());
+}
+
+#[tokio::test]
+async fn a_catch_up_asks_as_before() {
+    let room = Room::new().await;
+    room.ear.answer(says("It waits for the epic."));
+    let cid = room.open(418).await;
+    room.ear.answer(calling(
+        None,
+        json!([call("k1", "keep_for_later", &json!({}))]),
+    ));
+    room.ear
+        .answer(says(&decide::frozen::kept_said(418, "question")));
+    room.say(&cid, "Change it so it counts per account").await;
+    let mut t = tickets();
+    for row in t["tickets"].as_array_mut().unwrap() {
+        if row["issue"] == 419 {
+            row["state"]["kind"] = json!("in_review");
+        }
+    }
+    room.industry.set(Ask::Tickets, t);
+    room.ear.answer(says(
+        "What you asked while it was frozen: it counts per account.",
+    ));
+    let r = room.call(Method::GET, &format!("{F}/tickets"), None).await;
+    assert_eq!(r.0, 200, "{}", r.1);
+    room.app.settled().await;
+    holds("catch-up.jsonl", &room.bodies());
+}
+
+#[tokio::test]
+async fn a_shaped_turn_asks_as_before() {
+    // The plugin's section between Obeya's rules and the chat's data, in
+    // an epic's chat with its tickets.
+    let room = Room::new().await;
+    let grill = "## Interview until nothing is assumed\n\nAsk one question at a time.";
+    room.industry.set(
+        Ask::Skills,
+        json!({"api": 1, "chat": "obeya", "skills": [
+            {"plugin": "specs", "label": "Spec interview", "commit": "0123456789abcdef0123456789abcdef01234567",
+             "id": "grill", "about": "Interview", "chats": ["obeya"], "text": grill,
+             "sha256": obeya_core::digest::hex(&obeya_core::digest::sha256(grill.as_bytes()))}]}),
+    );
+    room.shows(
+        415,
+        view(415, "queued", "Assigned to be worked on", json!([])),
+    );
+    room.ear.answer(says("The epic waits for its two tickets."));
+    room.open(415).await;
+    holds("shaped.jsonl", &room.bodies());
+}
+
+#[test]
+fn every_tool_is_written_as_before() {
+    let mut sets = vec![sent(tools::schemas())];
+    for kind in [ChatKind::Wizard, ChatKind::Ticket, ChatKind::Epic] {
+        sets.push(sent(tools::schemas_for(kind)));
+        sets.push(sent(tools::last_schemas(kind)));
+    }
+    holds("tools.jsonl", &sets);
+}
+
+/// A tool set as the gateway is sent it: the `tools` of a request that
+/// asks nothing else, cut from its bytes. record.sh writes v0.6.3's own
+/// in its place, the set as JSON.
+fn sent(tools: Vec<obeya_port::model::ToolSpec>) -> String {
+    let g = Gateway::new("http://127.0.0.1:1/", POOL, Secret::new(GATEWAY_KEY), MODEL).unwrap();
+    let body = String::from_utf8(g.request(&[], &tools)).unwrap();
+    let (_, set) = body.split_once(",\"tools\":").unwrap();
+    set.strip_suffix('}').unwrap().to_owned()
+}

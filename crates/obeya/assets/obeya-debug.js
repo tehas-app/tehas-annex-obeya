@@ -1,10 +1,10 @@
-// A ticket's debug output (D17), where the installation turns it on: the
-// ticket's flow and the person's own chats about it, as plain text in a
-// dialog, to copy or download, and to file as an issue in Obeya's own
-// repository for someone who may. The server builds the text; the page
-// only shows it, and never as markup. Loaded on first use.
+// A ticket's debug output (D17), where turned on: its flow and the person's
+// own chats about it, as plain text in a dialog, to copy, download or file
+// as an issue in Obeya's own repository for someone who may. The server
+// builds the text; the page shows it, never as markup. Loaded on first use.
 import { busy, button, copy, css, el } from "./obeya-kit.js";
 import { DOWN } from "./obeya-text.js";
+/** @import { DebugOut, Filed, Page } from "./obeya-types" */
 
 /** A link that saves `text` as a file named `name`. @param {string} cls @param {string} label @param {string} name @param {string} type */
 function download(cls, label, name, type) {
@@ -24,11 +24,10 @@ function labelled(label, field) {
 
 /**
  * Opens the debug output of ticket `n`.
- * @param {any} P the page's context: call, api, f, d @param {number} n
+ * @param {Page} P @param {number} n
  */
 export function openDebug(P, n) {
   css("obeya-debug");
-  const d = /** @type {Document} */ (P.d);
   const dlg = el("dialog", "obeya-sheet obeya-wide obeya-debug");
   dlg.setAttribute("aria-labelledby", "obeya-debug-title");
   const head = el("div", "obeya-sheet-head"), hd = el("div");
@@ -54,7 +53,7 @@ export function openDebug(P, n) {
   const md = download("obeya-debug-md", "Download Markdown", P.f + "-" + n + "-debug.md", "text/markdown");
   const jl = download("obeya-debug-jsonl", "Download JSON Lines", P.f + "-" + n + "-debug.jsonl", "application/jsonl");
   const fileBtn = button("obeya-btn obeya-debug-file", "File as a GitHub ticket", () => openForm());
-  // Shown only to someone the tracker says may file there: hidden, not off.
+  // Shown only to someone the tracker lets file there: hidden, not off.
   fileBtn.hidden = true;
   const acts = el("div", "obeya-debug-acts");
   acts.append(cp, md, jl, fileBtn);
@@ -95,13 +94,13 @@ export function openDebug(P, n) {
   const said = el("p", "obeya-debug-said");
   said.setAttribute("role", "status");
   dlg.append(head, text, acts, form, confirm, said);
-  d.body.append(dlg);
+  P.d.body.append(dlg);
   dlg.addEventListener("click", (e) => { if (e.target === dlg) dlg.close(); });
   dlg.addEventListener("close", () => dlg.remove());
 
-  /** @type {any} */
+  /** @type {DebugOut | null} */
   let out = null;
-  const repo = () => (out && out.report && out.report.repo) || "";
+  const repo = () => out?.report?.repo || "";
 
   function openForm() {
     acts.hidden = true; said.textContent = ""; form.hidden = false;
@@ -109,7 +108,7 @@ export function openDebug(P, n) {
   }
   form.addEventListener("submit", (e) => {
     e.preventDefault();
-    if (!title.value.trim() || !expected.value.trim()) return;
+    if (!out?.report || !title.value.trim() || !expected.value.trim()) return;
     shown.textContent = repo() + (out.report.private ? " is private: only people with access to it can read the issue." : " is public: anyone can read the issue.");
     withChat.textContent = chat.checked ? "Your chat log goes in with the ticket's flow." : "Your chat log is left out: only the ticket's flow goes in.";
     body.value = chat.checked ? out.text : out.flow;
@@ -120,14 +119,14 @@ export function openDebug(P, n) {
   async function file() {
     busy(go, true);
     said.setAttribute("role", "status"); said.textContent = "Filing…";
-    const a = await P.call("POST", P.api + "/t/" + n + "/report", { title: title.value.trim(), expected: expected.value.trim(), instead: instead.value.trim(), body: body.value });
+    const a = await P.ask.report(n, { title: title.value.trim(), expected: expected.value.trim(), instead: instead.value.trim(), body: body.value });
     busy(go, false);
-    if (a.status !== 200) {
+    if (!a.ok) {
       said.setAttribute("role", "alert");
-      said.textContent = (a.body && a.body.error) || DOWN;
+      said.textContent = a.said || DOWN;
       return;
     }
-    const b = a.body || {};
+    const b = /** @type {Filed} */ (a.body || {});
     confirm.hidden = true; acts.hidden = false; fileBtn.hidden = true;
     const link = el("a", "obeya-debug-link", "Open issue #" + b.number);
     link.href = b.url; link.target = "_blank"; link.rel = "noopener noreferrer";
@@ -136,10 +135,10 @@ export function openDebug(P, n) {
 
   dlg.showModal();
   (async () => {
-    const a = await P.call("GET", P.api + "/t/" + n + "/debug");
+    const a = await P.ask.debug(n);
     text.removeAttribute("aria-busy");
-    if (a.status !== 200) { state.textContent = a.status === 404 ? "This ticket is not here." : DOWN; return; }
-    out = a.body || {};
+    if (!a.ok) { state.textContent = a.why === "missing" ? "This ticket is not here." : DOWN; return; }
+    out = /** @type {DebugOut} */ (a.body || {});
     text.value = out.text || "";
     state.textContent = "As it was read, oldest first. Only your own chats are in it.";
     cp.disabled = false;

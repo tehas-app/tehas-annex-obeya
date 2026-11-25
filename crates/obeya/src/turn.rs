@@ -10,29 +10,48 @@ use std::sync::Arc;
 
 use serde_json::{Value, json};
 
-use crate::decide;
-use crate::gateway::Failure;
 use crate::tools::{self, Ctx, Left, Offer};
 use crate::web::App;
+use obeya_core::answers::Verbatim;
+use obeya_core::decide;
+use obeya_core::outcomes::Fail;
+use obeya_port::industry::On;
+use obeya_port::model::{Failure, Message, Shown};
+use obeya_store::{
+    Action, ChatKind, Choice, Choices, EditState, LineData, Press, Speaker, StoreFail,
+};
 
 const SYSTEM_WIZARD: &str = include_str!("system-wizard.md");
 const SYSTEM_TICKET: &str = include_str!("system-ticket.md");
 /// The persona and the decided tone, the same for every helper (the spec's
 /// section 8, "The persona").
 const SYSTEM_VOICE: &str = include_str!("system-voice.md");
-pub const TOOL_ROUNDS: usize = 3;
+const TOOL_ROUNDS: usize = 3;
 
+/// Said in the person's place when a ticket chat is just made.
+pub(crate) const INTRO: &str = "(Obeya, not the person: the person just opened this chat. Say in one to three sentences where it stands and what can be done next, and offer what fits.)";
 /// Sent back with an answer that speaks of a button no tool offered.
 const PHANTOM: &str = "(Obeya, not the person: your answer speaks of a button to press, but no button was offered, so the person sees none. Call the tool that offers it, if it fits, and answer again; or answer again without speaking of a button.)";
-pub const TOOLS_PER_ROUND: usize = 3;
-pub const REPLY_CHARS: usize = 2000;
+const TOOLS_PER_ROUND: usize = 3;
+const REPLY_CHARS: usize = 2000;
 const LINES_GIVEN: usize = 24;
 const OTHER_CHATS: usize = 30;
 const RESULT_BYTES: usize = 24_000;
 
+/// How the system prompt names a ticket chat's ticket: then `ticket #<n>.`
+/// or `epic #<n>.`
+pub(crate) const ABOUT: &str = "This chat is about ";
+/// Before `decide::state::frozen_while` in the ticket's line of the system prompt.
+pub(crate) const FROZEN_WHILE: &str = " It is frozen while ";
+/// Before the ticket's brief, as JSON, on its own line of the system prompt.
+pub(crate) const TICKET_DATA: &str = "The ticket now, as data: ";
+/// Before a note's text, said in the person's place; a closing bracket
+/// after it.
+pub(crate) const NOTE_LEAD: &str = "(A note in the chat, not from the person: ";
+
 /// What starts a turn.
 #[derive(Clone, Debug, PartialEq)]
-pub enum Mode {
+pub(crate) enum Mode {
     /// The person's last line asks something.
     Message,
     /// A ticket chat was just made: say where the ticket stands.
@@ -42,28 +61,40 @@ pub enum Mode {
 }
 
 pub const CATCH_UP: &str = "What you asked while it was frozen";
-/// What the helper is told while a blueprint session is open (D16).
-const SESSION_OPEN: &str = "A blueprint session is open. The planner read the ticket's text when it began and does not read it again until it ends, so a point or a change for the text reaches only a later refine or build. The person's words reach the planner only by Reply to the planner.";
-pub const BUSY: &str = "The helper is busy just now. Try again in a moment.";
+/// Said in the person's place when the ticket is no longer frozen, before
+/// the requests kept meanwhile, as JSON, and a closing bracket.
+pub const CATCH_UP_ASK: &str = "(Obeya, not the person: the work is done, so the ticket is no longer frozen. Answer these requests the person made while it was frozen together, starting with \"What you asked while it was frozen\": ";
+/// What the helper is told while a blueprint session is open (D16): its
+/// first sentence, which survives any cut of the brief, and the rest.
+pub(crate) const SESSION_IS_OPEN: &str = "A blueprint session is open.";
+const SESSION_OPEN: &str = "The planner read the ticket's text when it began and does not read it again until it ends, so a point or a change for the text reaches only a later refine or build. The person's words reach the planner only by Reply to the planner.";
+const BUSY: &str = "The helper is busy just now. Try again in a moment.";
 pub const FAILED: &str = "The helper could not answer just now. Try again soon.";
-pub const TRY_AGAIN: &str = "Try again";
+const TRY_AGAIN: &str = "Try again";
 
 /// The line a turn that could not answer leaves: it says so and offers to
 /// try again. Marked `failed`, so a later turn is not given it as an answer.
-pub fn failed_data() -> Value {
-    json!({"failed": true, "choices": {"offer": true, "chosen": null, "items": [
-        {"id": "c1", "label": TRY_AGAIN, "enabled": true, "why": null, "action": {"kind": "again"}}]}})
+fn failed_data() -> LineData {
+    LineData {
+        failed: true,
+        choices: Some(Choices {
+            offer: true,
+            items: vec![Choice::new(0, TRY_AGAIN, Action::Again)],
+            chosen: None,
+        }),
+        ..LineData::default()
+    }
 }
 
 /// Marks every turn a restart cut short as failed, with the line a failed
 /// turn leaves, so no chat stays busy. How many it marked.
-pub fn recover(stores: &crate::store::Stores, now: i64) -> Result<usize, String> {
+pub fn recover(stores: &dyn obeya_store::Store, now: i64) -> Result<usize, String> {
     let data = failed_data();
     let mut n = 0;
-    for (_, login) in stores.people() {
+    for (_, login) in stores.people()? {
         n += stores
             .person(&login)?
-            .cut_turns(now, ("helper", FAILED, &data))?
+            .cut_turns(now, (Speaker::Helper, FAILED, &data))?
             .len();
     }
     Ok(n)
@@ -73,14 +104,15 @@ pub fn recover(stores: &crate::store::Stores, now: i64) -> Result<usize, String>
 /// which the debug output keeps for each turn (D17).
 fn system(
     app: &App,
+    p: &obeya_store::Person,
     login: &str,
     factory: &str,
-    chat: &crate::store::Chat,
-    view: Option<&Value>,
-    shaping: &decide::Shaping,
-) -> (String, Option<Value>) {
+    chat: &obeya_store::Chat,
+    view: Option<&Verbatim>,
+    shaping: &decide::skills::Shaping,
+) -> Result<(String, Option<Value>), StoreFail> {
     let mut given = None;
-    let base = if chat.kind == "wizard" {
+    let base = if chat.kind == ChatKind::Wizard {
         SYSTEM_WIZARD
     } else {
         SYSTEM_TICKET
@@ -94,20 +126,20 @@ fn system(
         chat.helper, chat.cid
     ));
     if let Some(n) = chat.ticket {
-        let what = if chat.kind == "epic" {
+        let what = if chat.kind == ChatKind::Epic {
             "epic"
         } else {
             "ticket"
         };
-        out.push_str(&format!("This chat is about {what} #{n}.\n"));
+        out.push_str(&format!("{ABOUT}{what} #{n}.\n"));
         if let Some(t) = app.ticket(factory, n) {
             out.push_str(&format!(
                 "Its title: {}. It stands: {}. Release: {}.{}\n",
                 t.title,
-                decide::state_words(&t.kind),
+                decide::state::state_words(&t.kind),
                 t.release.as_deref().unwrap_or("not known"),
                 if t.frozen {
-                    format!(" It is frozen while {}.", decide::frozen_while(&t.kind))
+                    format!("{FROZEN_WHILE}{}.", decide::state::frozen_while(&t.kind))
                 } else {
                     String::new()
                 }
@@ -117,20 +149,29 @@ fn system(
                     .parts
                     .iter()
                     .filter_map(|p| app.ticket(factory, *p))
-                    .map(|p| format!("#{} {} ({})", p.n, p.title, decide::state_words(&p.kind)))
+                    .map(|p| {
+                        format!(
+                            "#{} {} ({})",
+                            p.n,
+                            p.title,
+                            decide::state::state_words(&p.kind)
+                        )
+                    })
                     .collect();
                 out.push_str(&format!("Its tickets: {}.\n", parts.join("; ")));
             }
         }
-        if let Some(v) = view {
+        if let Some(doc) = view {
+            let v = doc.as_json();
+            let q = obeya_core::answers::read::<obeya_core::answers::Question>(&v["question"]);
             let mut brief = json!({"says": v["state"]["says"], "text": v["text"], "actions": v["actions"],
-                                   "question": v["question"], "millwright": v["millwright"]});
+                                   "question": q.as_ref().map(tools::Asked::of), "millwright": v["millwright"]});
             if let Some(t) = app.ticket(factory, n)
                 && t.frozen
             {
-                brief["frozen"] = json!(decide::FROZEN_CANNOT);
-                if decide::own_frozen(&t.kind) {
-                    brief["progress"] = decide::progress_facts(v).json();
+                brief["frozen"] = json!(decide::frozen::FROZEN_CANNOT);
+                if decide::state::own_frozen(&t.kind) {
+                    brief["progress"] = json!(doc.progress());
                 }
             }
             // D16: a press that waits for the factory, the drafted blueprint
@@ -139,38 +180,31 @@ fn system(
             brief["pending"] = tools::pending_json(v);
             brief["blueprint"] = tools::blueprint_json(v);
             let kind = v["state"]["kind"].as_str().unwrap_or("");
-            if decide::blueprint_open(kind) {
-                brief["session"] = json!(SESSION_OPEN);
+            if decide::state::blueprint_open(kind) {
+                brief["session"] = json!(format!("{SESSION_IS_OPEN} {SESSION_OPEN}"));
             }
-            let lines = app
-                .stores
-                .person(login)
-                .ok()
-                .and_then(|p| p.lines(&chat.cid).ok())
-                .unwrap_or_default();
+            let lines = p.lines(&chat.cid)?;
             let newest = crate::web::newest_press(&lines, n);
-            if decide::own_turn(
+            if decide::blueprint::own_turn(
                 kind,
                 newest
                     .as_ref()
                     .map(|(k, c, at)| (k.as_str(), c.as_deref(), *at)),
-                decide::progress_facts(v).since,
-                &decide::others_pressed(v, login),
+                doc.progress().since,
+                &decide::blueprint::others_pressed(&doc.presses(), login),
             ) {
-                brief["turn"] =
-                    json!({"started_by": "the person's own press", "say": decide::OWN_TURN});
+                brief["turn"] = json!({"started_by": "the person's own press", "say": decide::blueprint::OWN_TURN});
             }
             brief["untrusted"] = json!(true);
             if let Some(b) = crate::turn::fit(&brief, 8000) {
-                out.push_str(&format!("The ticket now, as data: {b}\n"));
+                out.push_str(&format!("{TICKET_DATA}{b}\n"));
                 given = Some(b);
             }
         }
     }
-    if let Ok(p) = app.stores.person(login) {
+    {
         let others: Vec<String> = p
-            .chats(factory)
-            .unwrap_or_default()
+            .chats(factory)?
             .into_iter()
             .filter(|c| c.cid != chat.cid)
             .take(OTHER_CHATS)
@@ -189,11 +223,11 @@ fn system(
             out.push('\n');
         }
     }
-    (out, given)
+    Ok((out, given))
 }
 
 /// `value` in at most `room` bytes of JSON, its long texts cut, or None.
-pub fn fit(value: &Value, room: usize) -> Option<Value> {
+fn fit(value: &Value, room: usize) -> Option<Value> {
     if value.to_string().len() <= room {
         return Some(value.clone());
     }
@@ -224,71 +258,95 @@ pub fn fit(value: &Value, room: usize) -> Option<Value> {
     None
 }
 
-fn message_of(line: &crate::store::Line) -> Option<Value> {
-    if line.data["failed"] == json!(true) {
+fn message_of(line: &obeya_store::Line) -> Option<Message> {
+    let data = &line.data;
+    if data.failed {
         return None;
     }
-    if line.text.trim().is_empty() && line.data["draft"].is_null() {
+    if line.text.trim().is_empty() && data.draft.is_none() {
         return None;
     }
-    Some(match line.who.as_str() {
-        "person" => json!({"role": "user", "content": line.text}),
-        "helper" => {
+    Some(match line.who {
+        Speaker::Person => Message::User(line.text.clone()),
+        Speaker::Helper => {
             let mut text = line.text.clone();
-            if let Some(items) = line.data["choices"]["items"].as_array() {
-                let labels: Vec<&str> = items.iter().filter_map(|i| i["label"].as_str()).collect();
+            if let Some(c) = &data.choices {
+                let labels: Vec<&str> = c.items.iter().map(|i| i.label.as_str()).collect();
                 text.push_str(&format!("\n(Choices offered: {})", labels.join(" / ")));
             }
-            if !line.data["draft"].is_null() {
-                text.push_str(&format!("\n(The draft shown: {})", line.data["draft"]));
+            if let Some(d) = &data.draft {
+                text.push_str(&format!("\n(The draft shown: {})", json!(d)));
             }
-            if let Some(e) = line.data["edit"].as_object() {
+            if let Some(e) = &data.edit {
                 text.push_str(&format!(
                     "\n(The change shown to #{}, now {}: {})",
-                    e.get("n").cloned().unwrap_or_default(),
-                    e.get("state").and_then(Value::as_str).unwrap_or(""),
-                    e.get("body").cloned().unwrap_or_default()
+                    e.n,
+                    e.state.as_str(),
+                    json!(e.body)
                 ));
             }
-            json!({"role": "assistant", "content": text})
+            Message::Assistant {
+                text: Some(text),
+                calls: vec![],
+            }
         }
-        _ => {
-            json!({"role": "user", "content": format!("(A note in the chat, not from the person: {})", line.text)})
+        Speaker::Note | Speaker::Status | Speaker::Other(_) => {
+            Message::User(format!("{NOTE_LEAD}{})", line.text))
         }
     })
 }
 
 /// Runs one turn and writes what it left: a reply, choices, a draft card,
 /// or a note saying it could not answer. Whether a decision is now open.
-pub async fn run(app: Arc<App>, login: String, factory: String, cid: String, mode: Mode) -> bool {
+pub(crate) async fn run(
+    app: Arc<App>,
+    login: String,
+    factory: String,
+    cid: String,
+    mode: Mode,
+) -> bool {
     let lock = app.turn_lock(&login, &cid);
     let _held = lock.lock().await;
+    // A store that cannot be read stops the turn with its plain sentence;
+    // a chat that is gone ends it quietly, as before.
     let Ok(p) = app.stores.person(&login) else {
+        could_not(&app, &login, &factory, &cid, FAILED, true);
         return false;
     };
-    let Ok(Some(chat)) = p.chat(&factory, &cid) else {
-        return false;
+    let chat = match p.chat(&factory, &cid) {
+        Ok(Some(chat)) => chat,
+        Ok(None) => return false,
+        Err(_) => {
+            could_not(&app, &login, &factory, &cid, FAILED, true);
+            return false;
+        }
     };
     let session = app.session_of(&login);
     let view = async {
         match (chat.ticket, &session) {
-            (Some(n), Some(s)) if chat.kind != "wizard" => {
-                match crate::industry::get(&*app.industry, s, &factory, &format!("ticket/{n}"))
-                    .await
-                {
-                    Ok(a) if a.ok() => {
-                        let mut v = a.body;
-                        crate::plain::view(&mut v);
-                        Some(v)
+            (Some(n), Some(s)) if chat.kind != ChatKind::Wizard => {
+                let on = On {
+                    session: s,
+                    factory: &factory,
+                };
+                // Any yes is given, whether or not it reads as a view.
+                match app.industry.ticket(on, n).await {
+                    Ok(mut t) => {
+                        t.doc.plain_view();
+                        Some(t.doc)
                     }
-                    _ => None,
+                    Err(_) => None,
                 }
             }
             _ => None,
         }
     };
     let (view, mut shaping) = tokio::join!(view, shaping(&app, session.as_deref(), &factory));
-    let (prompt, given) = system(&app, &login, &factory, &chat, view.as_ref(), &shaping);
+    let Ok((prompt, given)) = system(&app, &p, &login, &factory, &chat, view.as_ref(), &shaping)
+    else {
+        could_not(&app, &login, &factory, &cid, FAILED, true);
+        return false;
+    };
     // What the helper was given of the ticket at this turn, kept only while
     // the debug output is on (D17), so a reply can be read with what it saw.
     if app.experimental()
@@ -304,30 +362,34 @@ pub async fn run(app: Arc<App>, login: String, factory: String, cid: String, mod
             &json!({"n": n, "row": row, "state": state}),
         );
     }
-    let mut messages = vec![json!({"role": "system", "content": prompt})];
-    let lines = p.lines(&cid).unwrap_or_default();
+    let mut messages = vec![Message::System(prompt)];
+    let Ok(lines) = p.lines(&cid) else {
+        could_not(&app, &login, &factory, &cid, FAILED, true);
+        return false;
+    };
     // A chat once shaped stays shaped: its earlier lines and its draft may
     // hold a plugin's words, whatever this turn's skills read.
-    let draft = chat.draft.as_ref().map(|d| &d["shaped"]["labels"]);
+    let draft = chat
+        .draft
+        .as_ref()
+        .and_then(|d| d.shaped.as_ref())
+        .map(|s| s.labels.clone());
     shaping.keep(
         lines
             .iter()
-            .map(|l| &l.data["shaped"])
+            .filter_map(|l| l.data.shaped.clone())
             .chain(draft)
-            .filter_map(Value::as_array)
-            .flatten()
-            .filter_map(Value::as_str)
-            .map(str::to_owned),
+            .flatten(),
     );
     let from = lines.len().saturating_sub(LINES_GIVEN);
     messages.extend(lines[from..].iter().filter_map(message_of));
     match &mode {
         Mode::Message => {}
-        Mode::Intro => messages.push(json!({"role": "user", "content":
-            "(Obeya, not the person: the person just opened this chat. Say in one to three sentences where it stands and what can be done next, and offer what fits.)"})),
-        Mode::CatchUp(kept) => messages.push(json!({"role": "user", "content": format!(
-            "(Obeya, not the person: the work is done, so the ticket is no longer frozen. Answer these requests the person made while it was frozen together, starting with \"{CATCH_UP}\": {})",
-            serde_json::to_string(kept).unwrap_or_default())})),
+        Mode::Intro => messages.push(Message::User(INTRO.to_owned())),
+        Mode::CatchUp(kept) => messages.push(Message::User(format!(
+            "{CATCH_UP_ASK}{})",
+            serde_json::to_string(kept).unwrap_or_default()
+        ))),
     }
     let ctx = Ctx {
         app: &app,
@@ -346,13 +408,19 @@ pub async fn run(app: Arc<App>, login: String, factory: String, cid: String, mod
     for round in 0..TOOL_ROUNDS {
         let last = round + 1 == TOOL_ROUNDS;
         let offered = if last {
-            tools::last_schemas(&chat.kind)
+            tools::last_schemas(chat.kind)
         } else {
-            tools::schemas_for(&chat.kind)
+            tools::schemas_for(chat.kind)
         };
         let now = app.now();
-        let used = p.uses_since("tokens", now - decide::DAY_MS);
-        if let Err(r) = decide::may_call(app.site.limits.tokens_per_person_per_day, used) {
+        // Uses that cannot be counted end the turn, never count as none.
+        let Ok(used) = p.uses_since("tokens", now - decide::limits::DAY_MS) else {
+            failed = Some((FAILED, true));
+            break;
+        };
+        if let Err(r) =
+            decide::limits::may_call(app.config.obeya.limits.tokens_per_person_per_day, used)
+        {
             failed = Some((r.text(), false));
             break;
         }
@@ -360,6 +428,16 @@ pub async fn run(app: Arc<App>, login: String, factory: String, cid: String, mod
             Ok(a) => a,
             Err(Failure::Busy) => {
                 failed = Some((BUSY, true));
+                break;
+            }
+            Err(Failure::Unreadable { tokens }) => {
+                // An answer that cannot be read was still a call: it is
+                // counted, so the day's limit never fails open. The turn
+                // fails whether or not the count is kept.
+                if p.used("tokens", tokens, app.now()).is_err() {
+                    eprintln!("tehas-obeya: an unreadable answer could not be counted");
+                }
+                failed = Some((FAILED, true));
                 break;
             }
             Err(Failure::Other) => {
@@ -382,35 +460,36 @@ pub async fn run(app: Arc<App>, login: String, factory: String, cid: String, mod
                 && !nudged
                 && left.offers.is_empty()
                 && left.choices.is_none()
-                && reply.as_deref().is_some_and(decide::speaks_of_press)
+                && reply
+                    .as_deref()
+                    .is_some_and(decide::presses::speaks_of_press)
             {
                 nudged = true;
-                messages.push(json!({"role": "assistant", "content": reply.take()}));
-                messages.push(json!({"role": "user", "content": PHANTOM}));
+                messages.push(Message::Assistant {
+                    text: reply.take(),
+                    calls: vec![],
+                });
+                messages.push(Message::User(PHANTOM.to_owned()));
                 continue;
             }
             break;
         }
-        let calls: Vec<Value> = answer
-            .calls
-            .iter()
-            .map(|c| {
-                json!({"id": c.id, "type": "function",
-                            "function": {"name": c.name, "arguments": c.args.to_string()}})
-            })
-            .collect();
-        messages.push(json!({"role": "assistant", "content": answer.text, "tool_calls": calls}));
+        messages.push(Message::Assistant {
+            text: answer.text.clone(),
+            calls: answer.calls.clone(),
+        });
         for (i, c) in answer.calls.iter().enumerate() {
             let result = if i >= TOOLS_PER_ROUND {
                 json!({"error": "three tools a round are enough"})
             } else {
-                tools::run(&ctx, &mut left, &c.name, &c.args).await
+                tools::run(&ctx, &mut left, &tools::Tool::parse(&c.name), &c.args).await
             };
             let content = fit(&result, RESULT_BYTES)
                 .unwrap_or_else(|| json!({"error": "the result was too long"}));
-            messages.push(
-                json!({"role": "tool", "tool_call_id": c.id, "content": content.to_string()}),
-            );
+            messages.push(Message::Tool {
+                call: c.id.clone(),
+                result: Shown::new(content.to_string()),
+            });
         }
         reply = answer.text.filter(|t| !t.trim().is_empty());
         if last {
@@ -423,34 +502,34 @@ pub async fn run(app: Arc<App>, login: String, factory: String, cid: String, mod
 }
 
 /// The plugin skills for this turn. Any failure means none: one line in the
-/// log, and the turn runs. An industry without the route (404) has none,
-/// quietly.
-async fn shaping(app: &App, session: Option<&str>, factory: &str) -> decide::Shaping {
+/// log, and the turn runs.
+async fn shaping(app: &App, session: Option<&str>, factory: &str) -> decide::skills::Shaping {
     let Some(s) = session else {
-        return decide::Shaping::default();
+        return decide::skills::Shaping::default();
     };
-    let why = match crate::industry::skills(&*app.industry, s, factory).await {
-        Ok(a) if a.ok() => match crate::answers::read::<crate::answers::Skills>(&a.body) {
-            Some(k) if decide::skills_hold(&k) => {
-                return decide::shaping(&k.skills, decide::SKILL_BYTES);
-            }
-            _ => "did not read".to_owned(),
-        },
-        Ok(a) if a.status == 404 => return decide::Shaping::default(),
-        Ok(a) => format!("answered {}", a.status),
-        Err(_) => "could not be reached".to_owned(),
+    let on = On {
+        session: s,
+        factory,
+    };
+    let why = match app.industry.skills(on).await {
+        Ok(k) if decide::skills::skills_hold(&k) => {
+            return decide::skills::shaping(&k.skills, decide::skills::SKILL_BYTES);
+        }
+        Ok(_) | Err(Fail::Unreadable) => "did not read".to_owned(),
+        Err(Fail::Refused(r)) => r.to_string(),
+        Err(Fail::Down(_)) => "could not be reached".to_owned(),
     };
     eprintln!("tehas-obeya: the plugin skills of {factory} {why}; this turn runs without them");
-    decide::Shaping::default()
+    decide::skills::Shaping::default()
 }
 
 /// Leaves the line of a turn that could not answer: a note when trying
 /// again cannot help, else the line that offers it.
 fn could_not(app: &App, login: &str, factory: &str, cid: &str, why: &str, retry: bool) {
     let (who, data) = if retry {
-        ("helper", failed_data())
+        (Speaker::Helper, failed_data())
     } else {
-        ("note", json!({}))
+        (Speaker::Note, LineData::default())
     };
     let _ = app.append(login, factory, cid, who, why, data);
 }
@@ -461,12 +540,21 @@ fn replace_edits(app: &App, login: &str, factory: &str, cid: &str, n: u64, befor
     let Ok(p) = app.stores.person(login) else {
         return;
     };
-    for mut l in p.lines(cid).unwrap_or_default() {
-        if l.seq < before
-            && l.data["edit"]["state"] == json!("open")
-            && l.data["edit"]["n"] == json!(n)
-        {
-            l.data["edit"]["state"] = json!("replaced");
+    // Lines that cannot be read are logged, never read as no lines.
+    let lines = match p.lines(cid) {
+        Ok(lines) => lines,
+        Err(e) => {
+            eprintln!("tehas-obeya: the open changes could not be replaced: {e}");
+            return;
+        }
+    };
+    for mut l in lines {
+        let seq = l.seq;
+        let Some(e) = l.data.edit.as_mut() else {
+            continue;
+        };
+        if seq < before && e.state == EditState::Open && e.n == n {
+            e.state = EditState::Replaced;
             app.update_line(login, factory, cid, &l);
         }
     }
@@ -485,23 +573,23 @@ fn write(
     reply: Option<String>,
     left: Left,
     failed: Option<(&str, bool)>,
-    shaping: &decide::Shaping,
+    shaping: &decide::skills::Shaping,
 ) -> bool {
     if let Some((why, retry)) = failed {
         could_not(app, login, factory, cid, why, retry);
         return false;
     }
-    let mut text = decide::own_names(&reply.unwrap_or_default());
+    let mut text = decide::presses::own_names(&reply.unwrap_or_default());
     if let Mode::CatchUp(_) = mode
         && !text.contains(CATCH_UP)
     {
         text = format!("{CATCH_UP}:\n\n{text}");
     }
     if left.adds.is_some() {
-        text = decide::says_go_ahead(&text);
+        text = decide::text::says_go_ahead(&text);
     }
     if left.edit.is_some() {
-        text = decide::says_go_ahead_for(&text, decide::CHANGE_ENDS_GO_AHEAD);
+        text = decide::text::says_go_ahead_for(&text, decide::text::CHANGE_ENDS_GO_AHEAD);
     }
     if text.chars().count() > REPLY_CHARS {
         text = format!(
@@ -509,21 +597,21 @@ fn write(
             text.chars().take(REPLY_CHARS).collect::<String>()
         );
     }
-    let mut items: Vec<Value> = Vec::new();
+    let mut items: Vec<Choice> = Vec::new();
     let mut offer = false;
     if let Some(choices) = &left.choices {
         for c in choices {
-            items.push(
-                json!({"id": format!("c{}", items.len() + 1), "label": c, "enabled": true,
-                              "why": null, "action": {"kind": "reply"}}),
-            );
+            items.push(Choice::new(items.len(), c, Action::Reply));
         }
     }
-    let press = left
-        .offers
-        .iter()
-        .find(|o| o.action["kind"] == json!("press"))
-        .map(|o| json!({"action": o.action["act"], "label": o.label, "n": o.action["n"]}));
+    let press = left.offers.iter().find_map(|o| match &o.action {
+        Action::Press { n, act } => Some(Press {
+            action: act.clone(),
+            label: o.label.clone(),
+            n: *n,
+        }),
+        _ => None,
+    });
     if !left.offers.is_empty() {
         offer = left.choices.is_none();
         for Offer {
@@ -533,62 +621,64 @@ fn write(
             why,
         } in &left.offers
         {
-            items.push(
-                json!({"id": format!("c{}", items.len() + 1), "label": label,
-                              "enabled": enabled, "why": why, "action": action}),
-            );
+            items.push(Choice {
+                enabled: *enabled,
+                why: why.clone(),
+                ..Choice::new(items.len(), label, action.clone())
+            });
         }
-        if offer
-            && !left
-                .offers
-                .iter()
-                .any(|o| o.action["kind"] == json!("keep"))
-        {
-            items.push(
-                json!({"id": format!("c{}", items.len() + 1), "label": "Not now",
-                              "enabled": true, "why": null, "action": {"kind": "reply"}}),
-            );
+        if offer && !left.offers.iter().any(|o| o.action == Action::Keep) {
+            items.push(Choice::new(items.len(), "Not now", Action::Reply));
         }
     }
-    let mut data = json!({});
+    let mut data = LineData::default();
     if !items.is_empty() {
-        data["choices"] = json!({"offer": offer, "items": items, "chosen": null});
+        data.choices = Some(Choices {
+            offer,
+            items: items.clone(),
+            chosen: None,
+        });
     }
-    if let Some(p) = press {
-        data["press"] = p;
-    }
-    if let Some(a) = &left.adds {
-        data["adds"] = a.clone();
-    }
-    if let Some(e) = &left.edit {
-        data["edit"] = e.clone();
-    }
+    data.press = press;
+    data.adds.clone_from(&left.adds);
+    data.edit.clone_from(&left.edit);
     // A shaped reply: the page shows its links as text, and the logbook
     // leaves it out (D14).
     if shaping.shaped() {
-        data["shaped"] = json!(shaping.labels);
+        data.shaped = Some(shaping.labels.clone());
     }
     let decision = !items.is_empty() && !offer;
     if text.trim().is_empty() && items.is_empty() && left.drafted.is_none() {
         could_not(app, login, factory, cid, FAILED, true);
         return false;
     }
-    let mut lines: Vec<(&str, &str, Value)> = Vec::new();
+    let mut lines: Vec<(Speaker, &str, LineData)> = Vec::new();
     if !text.trim().is_empty() || !items.is_empty() {
-        lines.push(("helper", &text, data));
+        lines.push((Speaker::Helper, &text, data));
     }
     // A draft names a chat that has no name of its own yet.
     let title = left.drafted.as_ref().and_then(|d| {
-        let untitled = app
+        // A chat that cannot be read keeps the name it has: it is logged,
+        // never read as a chat with no name.
+        let untitled = match app
             .stores
             .person(login)
-            .ok()
-            .and_then(|p| p.chat(factory, cid).ok().flatten())
-            .is_some_and(|c| c.title.as_deref().is_none_or(|t| t == "New ticket"));
-        untitled.then(|| decide::title_from(d["title"].as_str().unwrap_or("")))
+            .and_then(|p| Ok(p.chat(factory, cid)?))
+        {
+            Ok(c) => c.is_some_and(|c| c.title.as_deref().is_none_or(|t| t == "New ticket")),
+            Err(e) => {
+                eprintln!("tehas-obeya: the chat's name could not be read: {e}");
+                false
+            }
+        };
+        untitled.then(|| decide::naming::title_from(&d.title))
     });
     if let Some(d) = &left.drafted {
-        lines.push(("helper", "", json!({"draft": d})));
+        let card = LineData {
+            draft: Some(d.clone()),
+            ..LineData::default()
+        };
+        lines.push((Speaker::Helper, "", card));
     }
     let draft = left.drafted.as_ref().map(|d| (d, title.as_deref()));
     let Ok(kept) = app.append_all(login, factory, cid, &lines, draft) else {
@@ -596,7 +686,7 @@ fn write(
         return false;
     };
     // Only once the new change is kept: else the earlier one stays open.
-    let edited = left.edit.as_ref().and_then(|e| e["n"].as_u64());
+    let edited = left.edit.as_ref().map(|e| e.n);
     if let (Some(n), Some(first)) = (edited, kept.first()) {
         replace_edits(app, login, factory, cid, n, first.seq);
     }

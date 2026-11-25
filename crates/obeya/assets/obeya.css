@@ -16,6 +16,7 @@
   :focus-visible { outline: var(--focus); outline-offset: 2px }
   code { font: 0.92em var(--font-code); background: var(--surface-quiet); border: var(--edge) solid var(--rule); border-radius: 4px; padding: 0 5px }
   .obeya-num { font: 500 12px var(--font-code); color: var(--text-cool); white-space: nowrap }
+  .obeya-s-idea { --obeya-c: var(--stage-review); --obeya-c-soft: var(--stage-review-soft) }
   .obeya-s-queue { --obeya-c: var(--stage-line); --obeya-c-soft: var(--stage-line-soft) }
   .obeya-s-plan { --obeya-c: var(--stage-proto); --obeya-c-soft: var(--stage-proto-soft) }
   .obeya-s-build { --obeya-c: var(--stage-build); --obeya-c-soft: var(--stage-build-soft) }
@@ -257,6 +258,7 @@
   .obeya-line { display: flex; align-items: flex-start }
   .obeya-sn { --obeya-c: var(--stage-line); --obeya-c-soft: var(--stage-line-soft); flex: 1; display: flex; flex-direction: column; align-items: center; position: relative; min-width: 0; text-align: center }
   .obeya-sn.obeya-proto { --obeya-c: var(--stage-proto); --obeya-c-soft: var(--stage-proto-soft) }
+  .obeya-sn.obeya-idea { --obeya-c: var(--stage-review); --obeya-c-soft: var(--stage-review-soft) }
   .obeya-sn.obeya-plan { --obeya-c: var(--stage-proto); --obeya-c-soft: var(--stage-proto-soft) }
   .obeya-sn.obeya-prod { --obeya-c: var(--stage-build); --obeya-c-soft: var(--stage-build-soft) }
   .obeya-sn.obeya-review { --obeya-c: var(--stage-review); --obeya-c-soft: var(--stage-review-soft) }
@@ -271,10 +273,9 @@
   .obeya-sn.obeya-stop .obeya-ring { background: var(--stage-stop); border-color: var(--stage-stop); box-shadow: 0 0 0 5px var(--stage-stop-soft) }
   .obeya-sn.obeya-wait .obeya-ring { border-color: var(--stage-review); background: var(--stage-review-soft); box-shadow: 0 0 0 5px var(--stage-review-soft) }
   .obeya-sn.obeya-wait .obeya-ring::after { content: ""; width: 8px; height: 8px; border-radius: 2px; background: var(--stage-review) }
-  .obeya-sn.obeya-skip .obeya-ring { border-style: dashed }
   .obeya-sn b { font-size: 12px; font-weight: 600; margin-top: 8px; white-space: nowrap }
   .obeya-sn small { font-size: 11px; color: var(--text-quiet); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100% }
-  .obeya-sn.obeya-skip b, .obeya-sn.obeya-skip small, .obeya-sn.obeya-todo b { color: var(--text-faint); font-weight: 500 }
+  .obeya-sn.obeya-todo b { color: var(--text-faint); font-weight: 500 }
   .obeya-sn.obeya-stop b { color: var(--stage-stop) }
   .obeya-sn.obeya-wait b { color: var(--stage-review) }
   @media (max-width: 700px) {

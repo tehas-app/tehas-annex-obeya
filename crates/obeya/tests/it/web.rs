@@ -1,8 +1,13 @@
 use hyper::Method;
-use obeya::industry::Down;
+use obeya_core::asks::{
+    ApplyAsk, AsCame, Close, CloseReason, CommentAsk, MoveAsk, Place, PressKind,
+};
+use obeya_core::decide::releases::Slot;
+use obeya_core::outcomes::{Down, Refusal, Why};
+use obeya_store::StoreFail;
 use serde_json::{Value, json};
 
-use crate::common::{KEY, World, calls};
+use crate::common::{Ask, KEY, Sent, StorePlay, World, calls, results};
 
 const F: &str = "/api/f/acme";
 
@@ -113,14 +118,8 @@ async fn health_and_pages() {
 #[tokio::test]
 async fn sign_in_keeps_a_host_only_cookie() {
     let w = World::new();
-    w.industry.set(
-        Method::POST,
-        "/obeya/take",
-        200,
-        json!({"session": "frame-1"}),
-    );
-    w.industry
-        .set(Method::GET, "/obeya/who", 200, json!({"login": "Alice"}));
+    w.industry.set(Ask::Take, json!({"session": "frame-1"}));
+    w.industry.set(Ask::Me, json!({"login": "Alice"}));
     let r = w
         .call(
             Method::POST,
@@ -138,10 +137,13 @@ async fn sign_in_keeps_a_host_only_cookie() {
             && cookie.contains("SameSite=Lax")
     );
     assert!(!cookie.contains("Domain"));
-    let take = w.industry.calls("/obeya/take");
+    let take = w.industry.calls(&Ask::Take);
     assert_eq!(
-        take[0].body.as_ref().unwrap()["verifier"],
-        json!("v".repeat(43))
+        take[0].sent,
+        Sent::Code {
+            code: "abc".to_owned(),
+            verifier: "v".repeat(43)
+        }
     );
     let c = cookie.split(';').next().unwrap();
     assert_eq!(
@@ -158,7 +160,7 @@ async fn sign_in_keeps_a_host_only_cookie() {
             .unwrap()
             .contains("Max-Age=0")
     );
-    assert_eq!(w.industry.calls("/obeya/signout").len(), 1);
+    assert_eq!(w.industry.calls(&Ask::SignOut).len(), 1);
     assert_eq!(
         w.call(Method::GET, "/api/me", None, Some(c)).await.status,
         401
@@ -177,8 +179,8 @@ async fn a_bad_code_or_verifier_is_sign_in_again() {
         )
         .await;
     assert_eq!((short.status, &short.body["sign_in"]), (401, &json!(true)));
-    assert!(w.industry.calls("/obeya/take").is_empty());
-    w.industry.set(Method::POST, "/obeya/take", 401, json!({}));
+    assert!(w.industry.calls(&Ask::Take).is_empty());
+    w.industry.fail(Ask::Take, Refusal::new(Why::Denied, None));
     let r = w
         .call(
             Method::POST,
@@ -188,8 +190,7 @@ async fn a_bad_code_or_verifier_is_sign_in_again() {
         )
         .await;
     assert_eq!(r.status, 401);
-    w.industry
-        .fail(Method::POST, "/obeya/take", Down::Unreachable);
+    w.industry.fail(Ask::Take, Down::Unreachable);
     let r = w
         .call(
             Method::POST,
@@ -265,10 +266,9 @@ async fn industry_decides_who_reads_a_factory() {
         (r.status, r.body["error"].as_str().unwrap()),
         (404, "There is no Obeya here.")
     );
-    w.industry.set(
-        Method::GET,
-        "/obeya/who?factory=beta",
-        200,
+    w.industry.set_on(
+        "beta",
+        Ask::Access,
         json!({"login": "alice", "can_read": false, "can_file": false,
                "visibility": "private", "allowed": false}),
     );
@@ -301,28 +301,22 @@ async fn an_answer_about_reading_that_cannot_be_read_lets_no_one_in() {
                "visibility": "private", "allowed": true}),
         json!([]),
     ] {
-        w.industry
-            .set(Method::GET, "/obeya/who?factory=beta", 200, answer.clone());
+        w.industry.set_on("beta", Ask::Access, answer.clone());
         for path in ["/f/beta/", "/api/f/beta/state"] {
             let r = w.call(Method::GET, path, None, Some(&c)).await;
             assert_eq!(r.status, 502, "{answer} {path}");
         }
     }
     // The tracker hides the repository from them: they may not read it.
-    w.industry.set(
-        Method::GET,
-        "/obeya/who?factory=beta",
-        403,
-        json!({"error": "GitHub does not let you read acme/beta"}),
-    );
+    w.industry.hidden("beta");
     let r = w.call(Method::GET, "/f/beta/", None, Some(&c)).await;
     assert_eq!(r.status, 403);
     assert!(!r.text.contains("GitHub"));
     // Before a sign-in the page is the sign-in alone, and asks nothing.
-    let before = w.industry.seen.lock().unwrap().len();
+    let before = w.industry.asked();
     let r = w.call(Method::GET, "/f/beta/", None, None).await;
     assert_eq!(r.status, 200);
-    assert_eq!(w.industry.seen.lock().unwrap().len(), before);
+    assert_eq!(w.industry.asked(), before);
 }
 
 #[tokio::test]
@@ -333,8 +327,7 @@ async fn a_tracker_that_no_longer_takes_the_sign_in_ends_the_session_wherever_it
         .await;
     assert_eq!(r.status, 200, "{}", r.text);
     // A read the page does not wait on: the tickets behind the state.
-    w.industry
-        .fail(Method::GET, "/obeya/f/acme/tickets", Down::SignIn);
+    w.industry.fail(Ask::Tickets, Down::SignIn);
     w.clock
         .fetch_add(20_000, std::sync::atomic::Ordering::SeqCst);
     let _ = w
@@ -354,16 +347,15 @@ async fn a_factory_industry_will_not_let_the_person_read_is_not_theirs_to_read()
     assert_eq!(r.status, 200, "{}", r.text);
     let asked = |w: &World| {
         w.industry
-            .calls("/obeya/who")
+            .calls(&Ask::Access)
             .iter()
-            .filter(|s| s.path == "/obeya/who?factory=acme")
+            .filter(|s| s.factory.as_deref() == Some("acme"))
             .count()
     };
     let before = asked(&w);
     // Industry refuses a read of the factory: the tracker hides it from the
     // person since Obeya last asked.
-    w.industry
-        .fail(Method::GET, "/obeya/f/acme/ticket/431", Down::NotReader);
+    w.industry.fail(Ask::Ticket(431), Down::NotReader);
     let r = w
         .call(Method::GET, &format!("{F}/t/431/view"), None, Some(&c))
         .await;
@@ -384,8 +376,7 @@ async fn a_factory_industry_will_not_let_the_person_read_is_not_theirs_to_read()
 #[tokio::test]
 async fn industry_down_or_signed_out() {
     let (w, c) = signed_in().await;
-    w.industry
-        .fail(Method::GET, "/obeya/who?factory=acme", Down::Unreachable);
+    w.industry.fail(Ask::Access, Down::Unreachable);
     let r = w
         .call(Method::GET, &format!("{F}/state"), None, Some(&c))
         .await;
@@ -394,8 +385,7 @@ async fn industry_down_or_signed_out() {
         r.body["error"],
         "Obeya cannot reach the factory's records just now. Try again soon."
     );
-    w.industry
-        .fail(Method::GET, "/obeya/who?factory=acme", Down::SignIn);
+    w.industry.fail(Ask::Access, Down::SignIn);
     let r = w
         .call(Method::GET, &format!("{F}/state"), None, Some(&c))
         .await;
@@ -407,15 +397,44 @@ async fn industry_down_or_signed_out() {
     );
 }
 
+/// The adapters do not retry (R6): a failed read of the tickets is said
+/// as unreadable, never as an empty list, and asked once; a write that
+/// went unheard is sent once, never again.
+#[tokio::test]
+async fn a_failed_tickets_read_is_unreadable_never_empty_and_nothing_is_retried() {
+    let (w, c) = signed_in().await;
+    let down = "Obeya cannot reach the factory's records just now. Try again soon.";
+    for play in ["unreachable", "unheard", "not its shape"] {
+        match play {
+            "unreachable" => w.industry.fail(Ask::Tickets, Down::Unreachable),
+            "unheard" => w.industry.fail(Ask::Tickets, Down::Unheard),
+            _ => w.industry.set(Ask::Tickets, json!({"tickets": "none"})),
+        }
+        let before = w.industry.calls(&Ask::Tickets).len();
+        let r = w
+            .call(Method::GET, &format!("{F}/tickets"), None, Some(&c))
+            .await;
+        assert_eq!((r.status, &r.body["error"]), (502, &json!(down)), "{play}");
+        assert!(r.body.get("tickets").is_none(), "{play}: {}", r.text);
+        assert_eq!(w.industry.calls(&Ask::Tickets).len(), before + 1, "{play}");
+    }
+    w.industry.fail(Ask::Comment(418), Down::Unheard);
+    let r = w
+        .call(
+            Method::POST,
+            &format!("{F}/t/418/comment"),
+            Some(json!({"text": "per account"})),
+            Some(&c),
+        )
+        .await;
+    assert_eq!(r.status, 502, "{}", r.text);
+    assert_eq!(w.industry.calls(&Ask::Comment(418)).len(), 1);
+}
+
 #[tokio::test]
 async fn a_factory_that_plans_no_releases_is_told_so_not_that_it_is_down() {
     let (w, c) = signed_in().await;
-    w.industry.set(
-        Method::GET,
-        "/obeya/f/acme/releases",
-        404,
-        json!({"error": "This factory plans no releases."}),
-    );
+    w.industry.not_planned();
     let r = w
         .call(Method::GET, &format!("{F}/releases"), None, Some(&c))
         .await;
@@ -426,11 +445,9 @@ async fn a_factory_that_plans_no_releases_is_told_so_not_that_it_is_down() {
     );
     // Another 404 of the releases, such as Obeya not on for the factory, is
     // not an empty plan.
-    w.industry.set(
-        Method::GET,
-        "/obeya/f/acme/releases",
-        404,
-        json!({"error": "Obeya is not on for that factory"}),
+    w.industry.fail(
+        Ask::Releases,
+        Refusal::new(Why::Missing, Some("Obeya is not on for that factory")),
     );
     let r = w
         .call(Method::GET, &format!("{F}/releases"), None, Some(&c))
@@ -438,11 +455,9 @@ async fn a_factory_that_plans_no_releases_is_told_so_not_that_it_is_down() {
     assert_eq!(r.status, 404);
     assert_eq!(r.body, json!({"error": "There is no Obeya here."}));
     // A press on the releases that industry does not find is still not here.
-    w.industry.set(
-        Method::POST,
-        "/obeya/f/acme/releases/plan",
-        404,
-        json!({"error": "This factory plans no releases."}),
+    w.industry.fail(
+        Ask::Plan,
+        Refusal::new(Why::Missing, Some("This factory plans no releases.")),
     );
     let r = w
         .call(
@@ -480,9 +495,7 @@ async fn state_holds_chats_needs_and_commands() {
     assert_eq!(tickets.body["tickets"].as_array().unwrap().len(), 6);
     assert_eq!(tickets.body["generatedAt"], "2026-11-18T12:00:00Z");
     assert_eq!(
-        w.industry.calls("/obeya/f/acme/tickets")[0]
-            .session
-            .as_deref(),
+        w.industry.calls(&Ask::Tickets)[0].session.as_deref(),
         Some("frame-alice")
     );
 }
@@ -590,15 +603,11 @@ async fn a_ticket_chat_is_made_on_first_open_and_presses_go_to_industry() {
     let (w, c) = signed_in().await;
     let retry = json!([{"kind": "retry", "text": "Try again", "enabled": true, "why": null}]);
     w.industry.set(
-        Method::GET,
-        "/obeya/f/acme/ticket/431",
-        200,
+        Ask::Ticket(431),
         crate::common::view(431, "needs_person", "Stopped", retry.clone()),
     );
     w.industry.set(
-        Method::POST,
-        "/obeya/f/acme/ticket/431/act",
-        200,
+        Ask::Press(431),
         crate::common::view(431, "needs_person", "Stopped", retry),
     );
     w.model.push(calls(
@@ -634,8 +643,11 @@ async fn a_ticket_chat_is_made_on_first_open_and_presses_go_to_industry() {
         .await;
     assert_eq!(r.status, 200, "{}", r.text);
     assert_eq!(r.body["said"], "@alice pressed try again on #431");
-    let act = w.industry.calls("/obeya/f/acme/ticket/431/act");
-    assert_eq!(act[0].body, Some(json!({"kind": "retry"})));
+    let act = w.industry.calls(&Ask::Press(431));
+    assert_eq!(
+        act[0].sent,
+        Sent::as_came(PressKind::Retry, json!({"kind": "retry"}))
+    );
     assert_eq!(act[0].session.as_deref(), Some("frame-alice"));
     let state = w
         .call(Method::GET, &format!("{F}/state"), None, Some(&c))
@@ -663,7 +675,7 @@ async fn a_frozen_ticket_is_not_held_and_its_comments_wait() {
         .await;
     assert_eq!(r.status, 409);
     assert!(r.body["error"].as_str().unwrap().contains("frozen"));
-    assert!(w.industry.calls("/obeya/f/acme/ticket/440/act").is_empty());
+    assert!(w.industry.calls(&Ask::Press(440)).is_empty());
     // Its place is still the person's to choose (D5): the move goes to industry.
     w.call(
         Method::POST,
@@ -673,8 +685,13 @@ async fn a_frozen_ticket_is_not_held_and_its_comments_wait() {
     )
     .await;
     assert_eq!(
-        w.industry.calls("/obeya/f/acme/releases/move")[0].body,
-        Some(json!({"pin": {"issue": 440}, "to": "next", "at": 0}))
+        w.industry.calls(&Ask::Move)[0].sent,
+        Sent::Move(MoveAsk {
+            pin: AsCame::of(&json!({"issue": 440})),
+            to: Place::Slot(Slot::Next),
+            at: Some(0),
+            basis: None,
+        })
     );
     w.model.says("It is being built.");
     let r = w
@@ -684,7 +701,8 @@ async fn a_frozen_ticket_is_not_held_and_its_comments_wait() {
     w.app.settled().await;
     let got = chat(&w, &c, &cid).await;
     w.model.push(calls("", &[("keep_for_later", json!({}))]));
-    w.model.says(&obeya::decide::kept_said(440, "running"));
+    w.model
+        .says(&obeya_core::decide::frozen::kept_said(440, "running"));
     let r = w
         .call(
             Method::POST,
@@ -718,7 +736,7 @@ async fn a_frozen_ticket_is_not_held_and_its_comments_wait() {
             row["state"]["kind"] = json!("in_review");
         }
     }
-    w.industry.set(Method::GET, "/obeya/f/acme/tickets", 200, t);
+    w.industry.set(Ask::Tickets, t);
     w.model
         .says("What you asked while it was frozen: the footer stays small.");
     w.call(Method::GET, &format!("{F}/tickets"), None, Some(&c))
@@ -736,10 +754,7 @@ async fn a_frozen_ticket_is_not_held_and_its_comments_wait() {
             .starts_with("What you asked while it was frozen")
     );
     let asked = w.model.asked.lock().unwrap();
-    let last = asked.last().unwrap().last().unwrap()["content"]
-        .as_str()
-        .unwrap()
-        .to_owned();
+    let last = asked.last().unwrap().last().unwrap().text().to_owned();
     assert!(last.contains("Keep the footer small"));
 }
 
@@ -785,7 +800,7 @@ async fn a_draft_is_filed_with_the_ticked_sub_tickets() {
         .await;
     assert_eq!(r.status, 200, "{}", r.text);
     assert_eq!(r.body["draft"]["subs"][1]["on"], false);
-    w.industry.set(Method::POST, "/obeya/f/acme/file", 200, json!({"number": 442, "url": "u",
+    w.industry.set(Ask::File, json!({"number": 442, "url": "u",
         "subs": [{"number": 443, "url": "u"}, {"number": 444, "url": "u"}], "epic": null, "release": {"slot": "backlog", "title": "0.11 Kirkas Kettu"}}));
     let v = r.body["version"].as_u64().unwrap();
     let r = w
@@ -799,10 +814,12 @@ async fn a_draft_is_filed_with_the_ticked_sub_tickets() {
     assert_eq!(r.status, 200, "{}", r.text);
     assert_eq!(r.body["number"], 442);
     assert_eq!(r.body["subs"], json!([443, 444]));
-    let filed = w.industry.calls("/obeya/f/acme/file");
-    let body = filed[0].body.as_ref().unwrap();
-    assert_eq!(body["subs"].as_array().unwrap().len(), 2);
-    assert_eq!(body["kind"], "idea");
+    let filed = w.industry.calls(&Ask::File);
+    let Sent::File(f) = &filed[0].sent else {
+        panic!("a filing: {:?}", filed[0].sent)
+    };
+    assert_eq!(f.subs.len(), 2);
+    assert_eq!(f.kind, "idea");
     w.app.settled().await;
     let got = chat(&w, &c, &cid).await;
     let texts: Vec<&str> = got["lines"]
@@ -859,9 +876,7 @@ async fn sub_tickets_filed_into_an_epic_join_it_with_no_parent() {
     w.app.settled().await;
     let got = chat(&w, &c, &cid).await;
     w.industry.set(
-        Method::POST,
-        "/obeya/f/acme/file",
-        200,
+        Ask::File,
         json!({"number": 415, "url": "u",
         "subs": [{"number": 446, "url": "u"}, {"number": 447, "url": "u"}], "epic": 415,
         "release": {"slot": "current", "title": "0.9 Ripeä Ilves"}}),
@@ -876,8 +891,11 @@ async fn sub_tickets_filed_into_an_epic_join_it_with_no_parent() {
         .await;
     assert_eq!(r.status, 200, "{}", r.text);
     assert_eq!(r.body["epic"], 415);
-    let filed = w.industry.calls("/obeya/f/acme/file");
-    assert_eq!(filed[0].body.as_ref().unwrap()["epic"], 415);
+    let filed = w.industry.calls(&Ask::File);
+    let Sent::File(f) = &filed[0].sent else {
+        panic!("a filing: {:?}", filed[0].sent)
+    };
+    assert_eq!(f.epic, Some(415));
     w.app.settled().await;
     let got = chat(&w, &c, &cid).await;
     let lines = got["lines"].as_array().unwrap();
@@ -898,8 +916,7 @@ async fn sub_tickets_filed_into_an_epic_join_it_with_no_parent() {
     assert_eq!(got["chat"]["joined"], true);
     // The plan is asked for on the first new sub-ticket, not on the epic.
     let at = lines.iter().position(|l| !l["choices"].is_null()).unwrap();
-    w.industry
-        .set(Method::POST, "/obeya/f/acme/ticket/446/act", 200, json!({}));
+    w.industry.set(Ask::Press(446), json!({}));
     w.call(
         Method::POST,
         &format!("{F}/chats/{cid}/choose"),
@@ -908,8 +925,8 @@ async fn sub_tickets_filed_into_an_epic_join_it_with_no_parent() {
     )
     .await;
     w.app.settled().await;
-    assert_eq!(w.industry.calls("/obeya/f/acme/ticket/446/act").len(), 1);
-    assert!(w.industry.calls("/obeya/f/acme/ticket/415/act").is_empty());
+    assert_eq!(w.industry.calls(&Ask::Press(446)).len(), 1);
+    assert!(w.industry.calls(&Ask::Press(415)).is_empty());
 }
 
 #[tokio::test]
@@ -993,16 +1010,7 @@ async fn a_message_that_cannot_be_counted_is_not_sent() {
     let (w, c) = signed_in().await;
     let (cid, v) = new_chat(&w, &c).await;
     // The person's store takes everything but a use.
-    w.app
-        .stores
-        .person("alice")
-        .unwrap()
-        .with(|db| {
-            db.execute_batch(
-                "CREATE TRIGGER uses_full BEFORE INSERT ON uses BEGIN SELECT RAISE(FAIL, 'full'); END;",
-            )
-        })
-        .unwrap();
+    crate::store::refuse_uses(w.app.stores.as_ref(), "alice");
     w.model.says("It should not be asked.");
     let r = w
         .call(
@@ -1021,6 +1029,128 @@ async fn a_message_that_cannot_be_counted_is_not_sent() {
     let got = chat(&w, &c, &cid).await;
     assert!(!got.to_string().contains("uncounted words"), "{got}");
     assert!(!got.to_string().contains("should not be asked"), "{got}");
+}
+
+#[tokio::test]
+async fn a_shared_command_that_cannot_be_read_is_not_called_missing() {
+    let (w, c) = signed_in().await;
+    let (cid, v) = new_chat(&w, &c).await;
+    crate::store::break_shared_commands(&w.dir.path().join("state"));
+    w.call(
+        Method::POST,
+        &format!("{F}/chats/{cid}/say"),
+        Some(json!({"text": "/weekly", "version": v})),
+        Some(&c),
+    )
+    .await;
+    w.app.settled().await;
+    let got = chat(&w, &c, &cid).await;
+    assert!(
+        got.to_string()
+            .contains("The shared commands cannot be read just now. Try again soon."),
+        "{got}"
+    );
+    assert!(!got.to_string().contains("There is no command"), "{got}");
+}
+
+/// A shared command list the store fails to read, by `fail`, is said so.
+async fn shared_commands_fail_as(fail: StoreFail) {
+    let (w, c) = signed_in().await;
+    let (cid, v) = new_chat(&w, &c).await;
+    w.store.play(StorePlay::Shared(fail));
+    w.call(
+        Method::POST,
+        &format!("{F}/chats/{cid}/say"),
+        Some(json!({"text": "/weekly", "version": v})),
+        Some(&c),
+    )
+    .await;
+    w.app.settled().await;
+    let got = chat(&w, &c, &cid).await;
+    assert!(
+        got.to_string()
+            .contains("The shared commands cannot be read just now. Try again soon."),
+        "{got}"
+    );
+    assert!(!got.to_string().contains("There is no command"), "{got}");
+}
+
+#[tokio::test]
+async fn a_busy_shared_store_is_said_so() {
+    shared_commands_fail_as(StoreFail::Busy).await;
+}
+
+#[tokio::test]
+async fn a_corrupt_shared_store_is_said_so() {
+    shared_commands_fail_as(StoreFail::Corrupt).await;
+}
+
+#[tokio::test]
+async fn an_unreadable_shared_store_is_said_so() {
+    shared_commands_fail_as(StoreFail::Unreadable).await;
+}
+
+#[tokio::test]
+async fn a_person_store_that_cannot_be_opened_is_never_an_empty_chat() {
+    let (w, c) = signed_in().await;
+    let (cid, _) = new_chat(&w, &c).await;
+    w.store.play(StorePlay::Person(StoreFail::Corrupt));
+    let r = w
+        .call(Method::GET, &format!("{F}/chats/{cid}"), None, Some(&c))
+        .await;
+    assert_eq!(r.status, 500, "{}", r.body);
+}
+
+#[tokio::test]
+async fn a_chat_that_cannot_be_read_is_never_a_chat_not_here() {
+    let (w, c) = signed_in().await;
+    let (cid, _) = new_chat(&w, &c).await;
+    w.app.settled().await;
+    crate::store::garble_chat(w.app.stores.as_ref(), "alice", &cid);
+    let r = w
+        .call(Method::GET, &format!("{F}/chats/{cid}"), None, Some(&c))
+        .await;
+    assert_eq!(r.status, 500, "{}", r.body);
+}
+
+#[tokio::test]
+async fn lines_that_cannot_be_read_are_never_an_empty_chat() {
+    let (w, c) = signed_in().await;
+    let (cid, v) = new_chat(&w, &c).await;
+    w.model.says("It is on track.");
+    w.call(
+        Method::POST,
+        &format!("{F}/chats/{cid}/say"),
+        Some(json!({"text": "Is dark mode on track", "version": v})),
+        Some(&c),
+    )
+    .await;
+    w.app.settled().await;
+    crate::store::garble_lines(w.app.stores.as_ref(), "alice", &cid);
+    let r = w
+        .call(Method::GET, &format!("{F}/chats/{cid}"), None, Some(&c))
+        .await;
+    assert_eq!(r.status, 500, "{}", r.body);
+}
+
+#[tokio::test]
+async fn a_ticket_chat_that_cannot_be_read_is_not_made_again() {
+    let (w, c) = signed_in().await;
+    let r = w
+        .call(Method::GET, &format!("{F}/t/431"), None, Some(&c))
+        .await;
+    assert_eq!(r.status, 200, "{}", r.text);
+    let cid = r.body["chat"]["cid"].as_str().unwrap().to_owned();
+    w.app.settled().await;
+    let stores = w.app.stores.as_ref();
+    let kept = crate::store::chats_kept(stores, "alice");
+    crate::store::garble_chat(stores, "alice", &cid);
+    let r = w
+        .call(Method::GET, &format!("{F}/t/431"), None, Some(&c))
+        .await;
+    assert_eq!(r.status, 500, "{}", r.body);
+    w.app.settled().await;
+    assert_eq!(crate::store::chats_kept(stores, "alice"), kept);
 }
 
 #[tokio::test]
@@ -1156,7 +1286,7 @@ async fn status_tells_how_the_next_release_stands() {
 #[tokio::test]
 async fn a_comment_on_an_open_ask_is_held_back() {
     let (w, c) = signed_in().await;
-    w.industry.set(Method::POST, "/obeya/f/acme/ticket/418/comment", 409,
+    w.industry.ask_waits(418,
         json!({"error": "The millwright waits for an answer here. This comment will be taken as your answer.", "ask": {"question": "Per account?", "options": ["Yes", "No"]}}));
     let r = w
         .call(
@@ -1174,12 +1304,8 @@ async fn a_comment_on_an_open_ask_is_held_back() {
             .unwrap()
             .starts_with("The millwright waits for an answer here.")
     );
-    w.industry.set(
-        Method::POST,
-        "/obeya/f/acme/ticket/418/comment",
-        200,
-        json!({"url": "https://t/418#c"}),
-    );
+    w.industry
+        .set(Ask::Comment(418), json!({"url": "https://t/418#c"}));
     let r = w
         .call(
             Method::POST,
@@ -1189,18 +1315,22 @@ async fn a_comment_on_an_open_ask_is_held_back() {
         )
         .await;
     assert_eq!(r.body["url"], "https://t/418#c");
-    let sent = w.industry.calls("/obeya/f/acme/ticket/418/comment");
-    assert_eq!(sent[1].body.as_ref().unwrap()["answers_ask"], true);
+    let sent = w.industry.calls(&Ask::Comment(418));
+    assert_eq!(
+        sent[1].sent,
+        Sent::Comment(CommentAsk {
+            text: "per account".to_owned(),
+            answers_ask: true
+        })
+    );
 }
 
 #[tokio::test]
 async fn a_comment_industry_does_not_take_says_why_and_is_not_industry_down() {
     let (w, c) = signed_in().await;
-    w.industry.set(
-        Method::POST,
-        "/obeya/f/acme/ticket/418/comment",
-        400,
-        json!({"error": "That is too long for one comment."}),
+    w.industry.fail(
+        Ask::Comment(418),
+        Refusal::new(Why::Invalid, Some("That is too long for one comment.")),
     );
     let r = w
         .call(
@@ -1214,11 +1344,9 @@ async fn a_comment_industry_does_not_take_says_why_and_is_not_industry_down() {
         (r.status, r.body["error"].as_str().unwrap()),
         (409, "That is too long for one comment.")
     );
-    w.industry.set(
-        Method::POST,
-        "/obeya/f/acme/ticket/418/comment",
-        404,
-        json!({"error": "There is nothing here by that name."}),
+    w.industry.fail(
+        Ask::Comment(418),
+        Refusal::new(Why::Missing, Some("There is nothing here by that name.")),
     );
     let r = w
         .call(
@@ -1230,7 +1358,7 @@ async fn a_comment_industry_does_not_take_says_why_and_is_not_industry_down() {
         .await;
     assert_eq!(r.status, 404);
     // Too big for industry's request is refused here, before it is sent.
-    let calls = w.industry.calls("/obeya/f/acme/ticket/418/comment").len();
+    let calls = w.industry.calls(&Ask::Comment(418)).len();
     let r = w
         .call(
             Method::POST,
@@ -1240,19 +1368,14 @@ async fn a_comment_industry_does_not_take_says_why_and_is_not_industry_down() {
         )
         .await;
     assert_eq!(r.status, 400);
-    assert_eq!(
-        w.industry.calls("/obeya/f/acme/ticket/418/comment").len(),
-        calls
-    );
+    assert_eq!(w.industry.calls(&Ask::Comment(418)).len(), calls);
 }
 
 #[tokio::test]
 async fn releases_pass_through_with_industrys_reasons() {
     let (w, c) = signed_in().await;
     w.industry.set(
-        Method::GET,
-        "/obeya/f/acme/releases",
-        200,
+        Ask::Releases,
         json!({"error": "The releases are not made yet."}),
     );
     let r = w
@@ -1262,11 +1385,12 @@ async fn releases_pass_through_with_industrys_reasons() {
         (r.status, r.body["error"].as_str().unwrap()),
         (200, "The releases are not made yet.")
     );
-    w.industry.set(
-        Method::POST,
-        "/obeya/f/acme/releases/apply",
-        409,
-        json!({"error": "The releases changed since the plan. Propose it again."}),
+    w.industry.fail(
+        Ask::Apply,
+        Refusal::new(
+            Why::Conflict,
+            Some("The releases changed since the plan. Propose it again."),
+        ),
     );
     let r = w
         .call(
@@ -1279,8 +1403,10 @@ async fn releases_pass_through_with_industrys_reasons() {
     assert_eq!(r.status, 409);
     assert_eq!(r.body["stale"], true);
     assert_eq!(
-        w.industry.calls("/obeya/f/acme/releases/apply")[0].body,
-        Some(json!({"basis": "x"}))
+        w.industry.calls(&Ask::Apply)[0].sent,
+        Sent::Apply(ApplyAsk {
+            basis: AsCame::of(&json!("x"))
+        })
     );
 }
 
@@ -1331,7 +1457,7 @@ async fn the_bridge_leaves_out_notes_nobody_has_read_lately() {
     // Nobody has the factory open and nothing read it again: the notes
     // could be out of date, so none is shown.
     w.clock.fetch_add(
-        obeya::bridge::NOTES_FRESH_MS + 1,
+        obeya_core::bridge::NOTES_FRESH_MS + 1,
         std::sync::atomic::Ordering::SeqCst,
     );
     assert_eq!(notes().await, 0);
@@ -1342,7 +1468,7 @@ async fn the_bridge_leaves_out_notes_nobody_has_read_lately() {
 
 #[test]
 fn notes_are_fresh_while_watched_or_lately_read() {
-    use obeya::bridge::{NOTES_FRESH_MS, notes_fresh};
+    use obeya_core::bridge::{NOTES_FRESH_MS, notes_fresh};
     assert!(notes_fresh(0, false));
     assert!(notes_fresh(NOTES_FRESH_MS, false));
     assert!(!notes_fresh(NOTES_FRESH_MS + 1, false));
@@ -1360,11 +1486,14 @@ async fn the_live_stream_says_hello_first() {
         .body(http_body_util::Full::new(bytes::Bytes::new()))
         .unwrap();
     let r = std::sync::Arc::clone(&w.app).handle(req).await;
-    assert_eq!(r.headers()["content-type"], "application/x-ndjson");
+    assert_eq!(r.headers()["content-type"], "text/event-stream");
     let mut body = r.into_body();
+    let mut frames = crate::common::Frames::default();
     let first = body.frame().await.unwrap().unwrap().into_data().unwrap();
-    let v: Value = serde_json::from_slice(&first).unwrap();
-    assert_eq!(v["kind"], "hello");
+    let hello = frames.read(&first);
+    assert_eq!(hello.len(), 1, "{hello:?}");
+    assert_eq!(hello[0].event, "hello");
+    assert_eq!(hello[0].data["kind"], "hello");
     // A line in one of the person's chats comes over it.
     let (cid, v) = new_chat(&w, &c).await;
     w.model.says("Hello there.");
@@ -1383,12 +1512,10 @@ async fn the_live_stream_says_hello_first() {
             break;
         };
         if let Ok(d) = frame.into_data() {
-            for l in String::from_utf8_lossy(&d)
-                .lines()
-                .filter(|l| !l.trim().is_empty())
-            {
-                let v: Value = serde_json::from_str(l).unwrap();
-                kinds.push(v["kind"].as_str().unwrap_or("").to_owned());
+            for e in frames.read(&d) {
+                // The data keeps its kind, the event's name.
+                assert_eq!(e.data["kind"], e.event.as_str(), "{e:?}");
+                kinds.push(e.event);
             }
         }
         if kinds.iter().any(|k| k == "done") {
@@ -1423,7 +1550,7 @@ async fn a_status_line_reaches_the_chats_about_a_ticket() {
             row["state"]["kind"] = json!("running");
         }
     }
-    w.industry.set(Method::GET, "/obeya/f/acme/tickets", 200, t);
+    w.industry.set(Ask::Tickets, t);
     w.call(Method::GET, &format!("{F}/tickets"), None, Some(&c))
         .await;
     let got = chat(&w, &c, &cid).await;
@@ -1471,8 +1598,9 @@ async fn a_stream_says_nothing_more_once_its_session_ends() {
         .body(http_body_util::Full::new(bytes::Bytes::new()))
         .unwrap();
     let mut body = std::sync::Arc::clone(&w.app).handle(req).await.into_body();
+    let mut frames = crate::common::Frames::default();
     let first = body.frame().await.unwrap().unwrap().into_data().unwrap();
-    assert!(String::from_utf8_lossy(&first).contains("hello"));
+    assert_eq!(frames.read(&first)[0].event, "hello");
     let r = w
         .call(Method::POST, "/api/signout", Some(json!({})), Some(&c))
         .await;
@@ -1480,22 +1608,40 @@ async fn a_stream_says_nothing_more_once_its_session_ends() {
     w.app.hub.to_person(
         "alice",
         "acme",
-        json!({"kind": "line", "cid": "k7m2q9x4a", "line": {"text": "private words"}}),
+        obeya::live::News::LineAdded {
+            cid: "k7m2q9x4a".to_owned(),
+            line: Box::new(obeya_store::Line {
+                seq: 1,
+                at: 0,
+                who: obeya_store::Speaker::Helper,
+                text: "private words".to_owned(),
+                data: obeya_store::LineData::default(),
+            }),
+        },
     );
     let mut said = String::new();
+    let mut events = Vec::new();
     while let Ok(Some(Ok(frame))) =
         tokio::time::timeout(std::time::Duration::from_secs(2), body.frame()).await
     {
         if let Ok(d) = frame.into_data() {
             said.push_str(&String::from_utf8_lossy(&d));
+            events.extend(frames.read(&d).into_iter().map(|e| e.event));
         }
     }
     assert!(!said.contains("private words"), "{said}");
-    assert!(said.contains("signed_out"), "{said}");
+    assert_eq!(events, ["signed_out"], "{said}");
+}
+
+/// A live stream of `w`'s factory acme, and the one reader of its events,
+/// so what one chunk leaves unfinished the next one ends.
+struct Live {
+    body: obeya::web::Out,
+    frames: crate::common::Frames,
 }
 
 /// A live stream of `w`'s factory acme for cookie `c`, past its hello.
-async fn stream(w: &World, c: &str) -> obeya::web::Out {
+async fn stream(w: &World, c: &str) -> Live {
     use http_body_util::BodyExt as _;
     let req = hyper::Request::builder()
         .uri(format!("{F}/live"))
@@ -1504,22 +1650,34 @@ async fn stream(w: &World, c: &str) -> obeya::web::Out {
         .unwrap();
     let r = std::sync::Arc::clone(&w.app).handle(req).await;
     assert_eq!(r.status(), 200);
-    let mut body = r.into_body();
-    let first = body.frame().await.unwrap().unwrap().into_data().unwrap();
-    assert!(String::from_utf8_lossy(&first).contains("hello"));
-    body
+    let mut live = Live {
+        body: r.into_body(),
+        frames: crate::common::Frames::default(),
+    };
+    let first = live
+        .body
+        .frame()
+        .await
+        .unwrap()
+        .unwrap()
+        .into_data()
+        .unwrap();
+    let hello = live.frames.read(&first);
+    assert_eq!(hello.len(), 1, "{hello:?}");
+    assert_eq!(hello[0].event, "hello");
+    live
 }
 
-/// What the stream says until it ends or is quiet for a second; and
+/// The events the stream says until it ends or is quiet for a second; and
 /// whether it ended.
-async fn heard(body: &mut obeya::web::Out) -> (String, bool) {
+async fn heard(live: &mut Live) -> (Vec<crate::common::Heard>, bool) {
     use http_body_util::BodyExt as _;
-    let mut said = String::new();
+    let mut said = Vec::new();
     loop {
-        match tokio::time::timeout(std::time::Duration::from_secs(1), body.frame()).await {
+        match tokio::time::timeout(std::time::Duration::from_secs(1), live.body.frame()).await {
             Ok(Some(Ok(frame))) => {
                 if let Ok(d) = frame.into_data() {
-                    said.push_str(&String::from_utf8_lossy(&d));
+                    said.extend(live.frames.read(&d));
                 }
             }
             Ok(_) => return (said, true),
@@ -1528,29 +1686,33 @@ async fn heard(body: &mut obeya::web::Out) -> (String, bool) {
     }
 }
 
+/// Whether `said` has the event `event` about ticket `n`.
+fn about(said: &[crate::common::Heard], event: &str, n: u64) -> bool {
+    said.iter().any(|e| e.event == event && e.data["n"] == n)
+}
+
 #[tokio::test]
 async fn a_stream_says_nothing_more_of_a_factory_once_industry_refuses_a_read() {
     let (w, c) = signed_in().await;
     let mut body = stream(&w, &c).await;
     w.app
         .hub
-        .to_factory("acme", json!({"kind": "news", "text": "first words"}));
+        .to_factory("acme", obeya::live::News::TicketChanged { n: 901 });
     let (said, ended) = heard(&mut body).await;
-    assert!(said.contains("first words") && !ended, "{said}");
+    assert!(about(&said, "ticket", 901) && !ended, "{said:?}");
     // The tracker hides the repository from alice now: industry refuses
     // her a read of the factory on the next thing she opens.
-    w.industry
-        .fail(Method::GET, "/obeya/f/acme/ticket/431", Down::NotReader);
+    w.industry.fail(Ask::Ticket(431), Down::NotReader);
     let r = w
         .call(Method::GET, &format!("{F}/t/431/view"), None, Some(&c))
         .await;
     assert_ne!(r.status, 200, "{}", r.text);
     w.app
         .hub
-        .to_factory("acme", json!({"kind": "news", "text": "later words"}));
+        .to_factory("acme", obeya::live::News::TicketChanged { n: 902 });
     let (said, ended) = heard(&mut body).await;
-    assert!(!said.contains("later words"), "{said}");
-    assert!(ended, "{said}");
+    assert!(!said.iter().any(|e| e.data["n"] == 902), "{said:?}");
+    assert!(ended, "{said:?}");
 }
 
 #[tokio::test]
@@ -1562,31 +1724,84 @@ async fn a_stream_ends_once_industry_says_the_person_may_not_read() {
         obeya::session::WHO_MS + 1,
         std::sync::atomic::Ordering::SeqCst,
     );
-    w.industry.set(
-        Method::GET,
-        "/obeya/who?factory=acme",
-        403,
-        json!({"error": "not yours"}),
-    );
+    w.industry.hidden("acme");
     let r = w
         .call(Method::GET, &format!("{F}/state"), None, Some(&c))
         .await;
     assert_eq!(r.status, 403, "{}", r.text);
     w.app
         .hub
-        .to_factory("acme", json!({"kind": "news", "text": "later words"}));
+        .to_factory("acme", obeya::live::News::TicketChanged { n: 902 });
     let (said, ended) = heard(&mut body).await;
-    assert!(!said.contains("later words"), "{said}");
-    assert!(ended, "{said}");
+    assert!(!said.iter().any(|e| e.data["n"] == 902), "{said:?}");
+    assert!(ended, "{said:?}");
     // Industry out of reach after does not let the old answer back in.
-    w.industry
-        .fail(Method::GET, "/obeya/who", Down::Unreachable);
-    w.industry
-        .fail(Method::GET, "/obeya/who?factory=acme", Down::Unreachable);
+    w.industry.fail(Ask::Me, Down::Unreachable);
+    w.industry.fail(Ask::Access, Down::Unreachable);
     let r = w
         .call(Method::GET, &format!("{F}/state"), None, Some(&c))
         .await;
     assert_ne!(r.status, 200, "{}", r.text);
+}
+
+#[tokio::test]
+async fn industrys_hints_reach_the_page_each_by_its_kind() {
+    use obeya_core::answers::{Hint, RefillHint};
+    let (w, c) = signed_in().await;
+    // Alice has a chat about #431, so a refill that moves it is told there.
+    w.model.says("It waits for a person.");
+    let r = w
+        .call(Method::GET, &format!("{F}/t/431"), None, Some(&c))
+        .await;
+    assert_eq!(r.status, 200, "{}", r.text);
+    let mut body = stream(&w, &c).await;
+    while w.industry.streams.load(std::sync::atomic::Ordering::SeqCst) == 0 {
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    w.industry.hint(Hint::Releases).await;
+    w.industry.hint(Hint::Ticket(Some(431))).await;
+    // What does not read, and a kind Obeya does not act on, are passed over.
+    w.industry.hint(Hint::Refill(None)).await;
+    w.industry.hint(Hint::Other).await;
+    let envelope = r#"{"api":1,"source":"acme","when":"after","key":"2026-11-18T11:50:00Z","at":"2026-11-18T11:50:00Z","event":"factory.limit-changed","data":{"state":"none"}}"#;
+    w.industry
+        .hint(Hint::Factory {
+            name: "factory.limit-changed",
+            envelope: envelope.to_owned(),
+        })
+        .await;
+    w.industry
+        .hint(Hint::Refill(Some(RefillHint {
+            release: "0.11 Next".to_owned(),
+            tickets: vec![431],
+        })))
+        .await;
+    let (said, _) = heard(&mut body).await;
+    assert!(said.iter().any(|e| e.event == "releases"), "{said:?}");
+    assert!(about(&said, "ticket", 431), "{said:?}");
+    // A factory event reaches the person's page once, under its name, its
+    // data the envelope as industry sent it.
+    let limits: Vec<_> = said
+        .iter()
+        .filter(|e| e.event == "factory.limit-changed")
+        .collect();
+    assert_eq!(limits.len(), 1, "{said:?}");
+    assert_eq!(limits[0].data.to_string(), envelope);
+    // A refill is told in the chats about the tickets it moved, and is no
+    // event of its own: no page reads one (D27).
+    assert!(!said.iter().any(|e| e.event == "refill"), "{said:?}");
+    let refilled = |e: &&crate::common::Heard| {
+        e.event == "line"
+            && e.data["line"]["text"].as_str().is_some_and(|t| {
+                t.starts_with("The next release, 0.11 Next, was filled from the backlog with #431")
+            })
+    };
+    assert_eq!(said.iter().filter(refilled).count(), 1, "{said:?}");
+    // Industry says the session is over: the page is told to sign in.
+    w.industry.hint(Hint::SignedOut).await;
+    let (said, _) = heard(&mut body).await;
+    let last = said.last().map(|e| e.event.as_str());
+    assert_eq!(last, Some("signed_out"), "{said:?}");
 }
 
 #[tokio::test]
@@ -1603,15 +1818,14 @@ async fn the_millwrights_action_reaches_the_chat_without_opening_the_ticket() {
     let mut v = crate::common::view(431, "running", "Being built", json!([]));
     v["millwright"]["acts"] =
         json!([{"what": "The millwright asked the factory to try again.", "at": 1_799_999_000}]);
-    w.industry
-        .set(Method::GET, "/obeya/f/acme/ticket/431", 200, v);
+    w.industry.set(Ask::Ticket(431), v);
     let mut t = crate::common::tickets();
     for row in t["tickets"].as_array_mut().unwrap() {
         if row["issue"] == 431 {
             row["state"]["kind"] = json!("running");
         }
     }
-    w.industry.set(Method::GET, "/obeya/f/acme/tickets", 200, t);
+    w.industry.set(Ask::Tickets, t);
     w.call(Method::GET, &format!("{F}/tickets"), None, Some(&c))
         .await;
     w.app.settled().await;
@@ -1664,7 +1878,7 @@ async fn a_ticket_ready_to_merge_says_where_to_try_it() {
                 row["preview"] = preview.clone();
             }
         }
-        w.industry.set(Method::GET, "/obeya/f/acme/tickets", 200, t);
+        w.industry.set(Ask::Tickets, t);
     };
     let statuses = |got: &Value| -> Vec<Value> {
         got["lines"]
@@ -1749,8 +1963,7 @@ async fn a_ticket_ready_to_merge_says_where_to_try_it() {
     // The ticket view says where to try it while it is ready.
     let mut v = crate::common::view(440, "in_review", "Waiting for a merge", json!([]));
     v["preview"] = serving("https://uat-471.acme.tehas/");
-    w.industry
-        .set(Method::GET, "/obeya/f/acme/ticket/440", 200, v);
+    w.industry.set(Ask::Ticket(440), v);
     let r = w
         .call(Method::GET, &format!("{F}/t/440/view"), None, Some(&c))
         .await;
@@ -1804,7 +2017,8 @@ async fn a_choice_pressed_the_moment_its_line_lands_is_taken() {
         .body(http_body_util::Full::new(bytes::Bytes::new()))
         .unwrap();
     let mut body = std::sync::Arc::clone(&w.app).handle(req).await.into_body();
-    body.frame().await.unwrap().unwrap();
+    let mut frames = crate::common::Frames::default();
+    frames.read(&body.frame().await.unwrap().unwrap().into_data().unwrap());
     let (cid, v) = new_chat(&w, &c).await;
     w.model.says("What should it do?");
     w.call(
@@ -1823,15 +2037,11 @@ async fn a_choice_pressed_the_moment_its_line_lands_is_taken() {
         tokio::time::timeout(std::time::Duration::from_secs(5), body.frame()).await
     {
         let Ok(d) = frame.into_data() else { continue };
-        for l in String::from_utf8_lossy(&d)
-            .lines()
-            .filter(|l| !l.trim().is_empty())
-        {
-            let e: Value = serde_json::from_str(l).unwrap();
-            if e["kind"] == "chat" && e["chat"]["cid"] == json!(cid) {
+        for crate::common::Heard { event, data: e } in frames.read(&d) {
+            if event == "chat" && e["chat"]["cid"] == json!(cid) {
                 known = e["chat"]["version"].as_u64().unwrap();
             }
-            if e["kind"] == "line" && e["line"]["choices"].is_object() {
+            if event == "line" && e["line"]["choices"].is_object() {
                 let seq = e["line"]["seq"].as_u64().unwrap();
                 let r = w
                     .call(
@@ -1991,9 +2201,7 @@ async fn a_point_agreed_in_the_chat_goes_into_the_text_only_by_the_press() {
     w.call(Method::GET, &format!("{F}/tickets"), None, Some(&c))
         .await;
     w.industry.set(
-        Method::POST,
-        "/obeya/f/acme/ticket/457/text",
-        200,
+        Ask::AddPoint(457),
         json!({"ok": true, "url": "https://tracker.example/acme/issues/457"}),
     );
     let (cid, got) = offered_text(&w, &c, 457, "  Keep the first load\n under one second.  ").await;
@@ -2014,15 +2222,9 @@ async fn a_point_agreed_in_the_chat_goes_into_the_text_only_by_the_press() {
     assert!(line["choices"]["items"][0].get("action").is_none());
     // The helper's turn was told what to say of a go-ahead.
     let asked = w.model.asked.lock().unwrap().clone();
-    let tool = asked[1].iter().find(|m| m["role"] == "tool").unwrap();
-    assert!(
-        tool["content"]
-            .as_str()
-            .unwrap()
-            .contains("ends any earlier go-ahead")
-    );
+    assert!(results(&asked[1])[0].contains("ends any earlier go-ahead"));
     // Nothing is written before the press.
-    assert!(w.industry.calls("/obeya/f/acme/ticket/457/text").is_empty());
+    assert!(w.industry.calls(&Ask::AddPoint(457)).is_empty());
     let r = w
         .call(
             Method::POST,
@@ -2032,11 +2234,11 @@ async fn a_point_agreed_in_the_chat_goes_into_the_text_only_by_the_press() {
         )
         .await;
     assert_eq!(r.status, 202, "{}", r.text);
-    let sent = w.industry.calls("/obeya/f/acme/ticket/457/text");
+    let sent = w.industry.calls(&Ask::AddPoint(457));
     assert_eq!(sent.len(), 1);
     assert_eq!(
-        sent[0].body,
-        Some(json!({"append": "Keep the first load under one second."}))
+        sent[0].sent,
+        Sent::Point("Keep the first load under one second.".to_owned())
     );
     assert_eq!(sent[0].session.as_deref(), Some("frame-alice"));
     let got = chat(&w, &c, &cid).await;
@@ -2055,11 +2257,9 @@ async fn industrys_refusal_of_a_point_is_said_in_plain_words() {
     let (w, c) = signed_in().await;
     w.call(Method::GET, &format!("{F}/tickets"), None, Some(&c))
         .await;
-    w.industry.set(
-        Method::POST,
-        "/obeya/f/acme/ticket/431/text",
-        409,
-        json!({"error": "#431 is closed on GitHub."}),
+    w.industry.fail(
+        Ask::AddPoint(431),
+        Refusal::new(Why::Conflict, Some("#431 is closed on GitHub.")),
     );
     let (cid, got) = offered_text(&w, &c, 431, "Index the comments too.").await;
     let r = w
@@ -2103,8 +2303,7 @@ async fn a_frozen_ticket_keeps_its_text() {
     let cid = r.body["chat"]["cid"].as_str().unwrap().to_owned();
     w.app.settled().await;
     let asked = w.model.asked.lock().unwrap().clone();
-    let tool = asked[1].iter().find(|m| m["role"] == "tool").unwrap();
-    let v: Value = serde_json::from_str(tool["content"].as_str().unwrap()).unwrap();
+    let v: Value = serde_json::from_str(results(&asked[1])[0]).unwrap();
     assert_eq!(
         v["error"],
         "#418 is frozen while its epic is being worked on, so its text stays as it is until that ends."
@@ -2122,7 +2321,7 @@ async fn a_frozen_ticket_keeps_its_text() {
             x["state"]["kind"] = json!("planning");
         }
     }
-    w.industry.set(Method::GET, "/obeya/f/acme/tickets", 200, t);
+    w.industry.set(Ask::Tickets, t);
     w.call(Method::GET, &format!("{F}/tickets"), None, Some(&c))
         .await;
     let r = w
@@ -2138,7 +2337,7 @@ async fn a_frozen_ticket_keeps_its_text() {
         r.body["error"],
         "#457 is frozen while its blueprint is drawn, so its text stays as it is until that ends."
     );
-    assert!(w.industry.calls("/obeya/f/acme/ticket/457/text").is_empty());
+    assert!(w.industry.calls(&Ask::AddPoint(457)).is_empty());
 }
 
 #[tokio::test]
@@ -2175,10 +2374,9 @@ async fn a_point_goes_only_to_the_chats_own_ticket_and_once_an_answer() {
     w.app.settled().await;
     let asked = w.model.asked.lock().unwrap().clone();
     let results = |round: usize| -> Vec<Value> {
-        asked[round]
-            .iter()
-            .filter(|m| m["role"] == "tool")
-            .map(|m| serde_json::from_str(m["content"].as_str().unwrap()).unwrap())
+        results(&asked[round])
+            .into_iter()
+            .map(|r| serde_json::from_str(r).unwrap())
             .collect()
     };
     let first = results(1);
@@ -2198,12 +2396,11 @@ async fn a_point_goes_only_to_the_chats_own_ticket_and_once_an_answer() {
 #[tokio::test]
 async fn a_close_goes_to_industry_held_to_its_shape_and_says_industrys_sentence() {
     let (w, c) = signed_in().await;
-    let path = "/obeya/f/acme/ticket/457/act";
     let closed = crate::common::view(457, "done", "Done", json!([]));
     // Industry's answer: the view, with its sentence beside it.
     let mut said = closed.clone();
     said["said"] = json!("#457 is closed as not planned.");
-    w.industry.set(Method::POST, path, 200, said);
+    w.industry.set(Ask::Close(457), said);
     let r = w
         .call(
             Method::POST,
@@ -2217,14 +2414,19 @@ async fn a_close_goes_to_industry_held_to_its_shape_and_says_industrys_sentence(
     assert_eq!(r.body["view"]["issue"], 457);
     assert_eq!(r.body["view"]["stage"], "ship");
     assert!(r.body["view"].get("said").is_none());
-    let sent = w.industry.calls(path);
+    let sent = w.industry.calls(&Ask::Close(457));
     assert_eq!(
-        sent[0].body,
-        Some(json!({"kind": "close", "reason": "not_planned", "note": "Not needed now."}))
+        sent[0].sent,
+        Sent::Close(Close {
+            reason: CloseReason::NotPlanned,
+            of: None,
+            note: Some("Not needed now.".to_owned())
+        })
     );
     assert_eq!(sent[0].session.as_deref(), Some("frame-alice"));
-    // An industry that answers with the view alone: Obeya's own sentence.
-    w.industry.set(Method::POST, path, 200, closed);
+    // The view without industry's sentence is unreadable, never Obeya's
+    // own sentence in its place.
+    w.industry.set(Ask::Close(457), closed.clone());
     let r = w
         .call(
             Method::POST,
@@ -2233,8 +2435,7 @@ async fn a_close_goes_to_industry_held_to_its_shape_and_says_industrys_sentence(
             Some(&c),
         )
         .await;
-    assert_eq!(r.status, 200, "{}", r.text);
-    assert_eq!(r.body["said"], "#457 is closed as a duplicate of #431.");
+    assert_eq!(r.status, 502, "{}", r.text);
     // A request that does not hold is refused here, and never sent.
     for (bad, why) in [
         (
@@ -2255,13 +2456,15 @@ async fn a_close_goes_to_industry_held_to_its_shape_and_says_industrys_sentence(
             .await;
         assert_eq!((r.status, r.body["error"].as_str()), (400, Some(why)));
     }
-    assert_eq!(w.industry.calls(path).len(), 2);
+    assert_eq!(w.industry.calls(&Ask::Close(457)).len(), 2);
+    assert!(w.industry.calls(&Ask::Press(457)).is_empty());
     // Industry's refusal, in its words.
-    w.industry.set(
-        Method::POST,
-        path,
-        409,
-        json!({"error": "Epic #415 has 3 open tickets. Close them first."}),
+    w.industry.fail(
+        Ask::Close(457),
+        Refusal::new(
+            Why::Conflict,
+            Some("Epic #415 has 3 open tickets. Close them first."),
+        ),
     );
     let r = w
         .call(
@@ -2284,8 +2487,13 @@ async fn a_close_goes_to_industry_held_to_its_shape_and_says_industrys_sentence(
             v["said"] = json!(5);
             v
         },
+        {
+            let mut v = closed.clone();
+            v["said"] = Value::Null;
+            v
+        },
     ] {
-        w.industry.set(Method::POST, path, 200, junk.clone());
+        w.industry.set(Ask::Close(457), junk.clone());
         let r = w
             .call(
                 Method::POST,
@@ -2298,13 +2506,159 @@ async fn a_close_goes_to_industry_held_to_its_shape_and_says_industrys_sentence(
     }
 }
 
+/// Every close the page asks that does not hold, refused here in the
+/// person's words and never sent: the checks run reason, note, then the
+/// ticket it duplicates, and the first that fails is said.
+#[tokio::test]
+async fn each_close_that_does_not_hold_is_refused_with_its_own_sentence() {
+    let (w, c) = signed_in().await;
+    let reason = "Choose how it is closed: done, not planned or a duplicate.";
+    let name = "Name the ticket it duplicates.";
+    for (bad, why) in [
+        (json!({"kind": "close"}), reason),
+        (json!({"kind": "close", "reason": "wontfix"}), reason),
+        (json!({"kind": "close", "reason": null, "note": 5}), reason),
+        (
+            json!({"kind": "close", "reason": "completed", "note": 5}),
+            "A note is text.",
+        ),
+        (
+            json!({"kind": "close", "reason": "duplicate", "note": ["x"], "of": 0}),
+            "A note is text.",
+        ),
+        (
+            json!({"kind": "close", "reason": "not_planned", "note": "x".repeat(2001)}),
+            "A note is at most 2000 characters.",
+        ),
+        (json!({"kind": "close", "reason": "duplicate"}), name),
+        (
+            json!({"kind": "close", "reason": "duplicate", "of": null}),
+            name,
+        ),
+        (
+            json!({"kind": "close", "reason": "duplicate", "of": 0}),
+            name,
+        ),
+        (
+            json!({"kind": "close", "reason": "duplicate", "of": 431.0}),
+            name,
+        ),
+        (
+            json!({"kind": "close", "reason": "duplicate", "of": 431.5}),
+            name,
+        ),
+        (
+            json!({"kind": "close", "reason": "duplicate", "of": -431}),
+            name,
+        ),
+        (
+            json!({"kind": "close", "reason": "duplicate", "of": "431"}),
+            name,
+        ),
+        (
+            json!({"kind": "close", "reason": "duplicate", "of": 457}),
+            "#457 cannot duplicate itself.",
+        ),
+        (
+            json!({"kind": "close", "reason": "completed", "of": 431}),
+            "Only a duplicate names another ticket.",
+        ),
+        (
+            json!({"kind": "close", "reason": "not_planned", "of": "431"}),
+            "Only a duplicate names another ticket.",
+        ),
+    ] {
+        let r = w
+            .call(
+                Method::POST,
+                &format!("{F}/t/457/act"),
+                Some(bad.clone()),
+                Some(&c),
+            )
+            .await;
+        assert_eq!(
+            (r.status, r.body["error"].as_str()),
+            (400, Some(why)),
+            "{bad}"
+        );
+    }
+    assert!(w.industry.calls(&Ask::Close(457)).is_empty());
+    assert!(w.industry.calls(&Ask::Press(457)).is_empty());
+}
+
+/// The console of a ticket's work as the page reads it, as bytes: nothing
+/// to show, and a piece checked and cleaned. A piece's size is never less
+/// than where the next piece starts, and when industry's size does not
+/// read, the size is where the next piece starts.
+#[tokio::test]
+async fn the_console_the_page_reads_is_written_key_by_key_in_order() {
+    let (w, c) = signed_in().await;
+    w.industry.set(Ask::Console(440), json!({"run": null}));
+    let r = w
+        .call(Method::GET, &format!("{F}/t/440/session"), None, Some(&c))
+        .await;
+    assert_eq!((r.status, r.text.as_str()), (200, r#"{"run":null}"#));
+    w.industry.set(
+        Ask::Console(440),
+        json!({"text": "ok\u{1b}[31m red\tx\n", "size": 15, "next": 20, "offset": 10,
+            "live": true, "run": "work-440-2"}),
+    );
+    let r = w
+        .call(
+            Method::GET,
+            &format!("{F}/t/440/session?offset=10"),
+            None,
+            Some(&c),
+        )
+        .await;
+    assert_eq!(
+        (r.status, r.text.as_str()),
+        (
+            200,
+            r#"{"run":"work-440-2","live":true,"offset":10,"next":20,"size":20,"text":"ok[31m red\tx\n"}"#
+        )
+    );
+    w.industry.set(
+        Ask::Console(440),
+        json!({"run": "work-440-2", "live": false, "offset": 20, "next": 32, "size": "32",
+            "text": "test result: ok"}),
+    );
+    let r = w
+        .call(
+            Method::GET,
+            &format!("{F}/t/440/session?offset=20"),
+            None,
+            Some(&c),
+        )
+        .await;
+    assert_eq!(
+        (r.status, r.text.as_str()),
+        (
+            200,
+            r#"{"run":"work-440-2","live":false,"offset":20,"next":32,"size":32,"text":"test result: ok"}"#
+        )
+    );
+    let sent: Vec<Sent> = w
+        .industry
+        .calls(&Ask::Console(440))
+        .into_iter()
+        .map(|s| s.sent)
+        .collect();
+    assert_eq!(
+        sent,
+        [
+            Sent::Offset(None),
+            Sent::Offset(Some(10)),
+            Sent::Offset(Some(20))
+        ]
+    );
+}
+
 #[tokio::test]
 async fn the_helper_cannot_offer_a_close() {
     let (w, c) = signed_in().await;
     w.industry.set(
-        Method::GET,
-        "/obeya/f/acme/ticket/431",
-        200,
+        Ask::Ticket(431),
         crate::common::view(431, "needs_person", "Stopped", json!([])),
     );
     w.model.push(calls(
@@ -2326,4 +2680,514 @@ async fn the_helper_cannot_offer_a_close() {
             .all(|l| l["press"].is_null() && l["choices"].is_null()),
         "{got}"
     );
+}
+
+#[tokio::test]
+async fn own_commands_that_cannot_be_read_are_never_no_such_command() {
+    let (w, c) = signed_in().await;
+    let (cid, v) = new_chat(&w, &c).await;
+    crate::store::garble_commands(w.app.stores.as_ref(), "alice", "acme");
+    w.call(
+        Method::POST,
+        &format!("{F}/chats/{cid}/say"),
+        Some(json!({"text": "/weekly", "version": v})),
+        Some(&c),
+    )
+    .await;
+    w.app.settled().await;
+    let got = chat(&w, &c, &cid).await.to_string();
+    assert!(got.contains("Your chats cannot be read just now."), "{got}");
+    assert!(!got.contains("There is no command"), "{got}");
+}
+
+#[tokio::test]
+async fn no_own_command_is_still_no_such_command() {
+    let (w, c) = signed_in().await;
+    let (cid, v) = new_chat(&w, &c).await;
+    w.call(
+        Method::POST,
+        &format!("{F}/chats/{cid}/say"),
+        Some(json!({"text": "/weekly", "version": v})),
+        Some(&c),
+    )
+    .await;
+    w.app.settled().await;
+    let got = chat(&w, &c, &cid).await.to_string();
+    assert!(got.contains("There is no command"), "{got}");
+    assert!(!got.contains("cannot be read just now"), "{got}");
+}
+
+/// The helper's `read_chat` of a chat, its lines garbled first or not:
+/// what the tool answered.
+async fn read_chat_with(garbled: bool) -> String {
+    let (w, c) = signed_in().await;
+    let (cid, v) = new_chat(&w, &c).await;
+    w.model.says("It is on track.");
+    w.call(
+        Method::POST,
+        &format!("{F}/chats/{cid}/say"),
+        Some(json!({"text": "Is dark mode on track", "version": v})),
+        Some(&c),
+    )
+    .await;
+    w.app.settled().await;
+    if garbled {
+        crate::store::garble_lines(w.app.stores.as_ref(), "alice", &cid);
+    }
+    let (next, v) = new_chat(&w, &c).await;
+    w.model
+        .push(calls("", &[("read_chat", json!({"cid": cid}))]));
+    w.model.says("Read.");
+    w.call(
+        Method::POST,
+        &format!("{F}/chats/{next}/say"),
+        Some(json!({"text": "what did I say", "version": v})),
+        Some(&c),
+    )
+    .await;
+    w.app.settled().await;
+    let asked = w.model.asked.lock().unwrap();
+    results(asked.last().unwrap())[0].to_owned()
+}
+
+#[tokio::test]
+async fn a_helper_reading_a_chat_that_cannot_be_read_is_told_so() {
+    let got = read_chat_with(true).await;
+    assert!(
+        got.contains("the person's chats cannot be read just now"),
+        "{got}"
+    );
+    assert!(!got.contains("\"lines\""), "{got}");
+    assert!(!got.contains("Chats are one-to-one"), "{got}");
+}
+
+#[tokio::test]
+async fn a_helper_reading_a_chat_that_reads_gets_its_lines() {
+    let got = read_chat_with(false).await;
+    assert!(got.contains("on track"), "{got}");
+    assert!(!got.contains("cannot be read"), "{got}");
+}
+
+/// A message in chat `cid` that names another chat goes straight to a
+/// turn; with the chat's lines garbled first or not. Whether the model was
+/// asked.
+async fn turn_with(garbled: bool) -> bool {
+    let (w, c) = signed_in().await;
+    let (other, _) = new_chat(&w, &c).await;
+    let (cid, v) = new_chat(&w, &c).await;
+    w.model.says("It is on track.");
+    w.call(
+        Method::POST,
+        &format!("{F}/chats/{cid}/say"),
+        Some(json!({"text": "Is dark mode on track", "version": v})),
+        Some(&c),
+    )
+    .await;
+    w.app.settled().await;
+    let v = chat(&w, &c, &cid).await["chat"]["version"].clone();
+    assert!(v.is_u64(), "{v}");
+    if garbled {
+        crate::store::garble_lines(w.app.stores.as_ref(), "alice", &cid);
+    }
+    let before = w.model.asked.lock().unwrap().len();
+    w.model.says("Noted.");
+    w.call(
+        Method::POST,
+        &format!("{F}/chats/{cid}/say"),
+        Some(json!({"text": format!("as in #{other}"), "version": v})),
+        Some(&c),
+    )
+    .await;
+    w.app.settled().await;
+    let after = w.model.asked.lock().unwrap().len();
+    after > before
+}
+
+#[tokio::test]
+async fn a_turn_whose_lines_cannot_be_read_stops_before_the_model() {
+    assert!(!turn_with(true).await);
+}
+
+#[tokio::test]
+async fn a_turn_whose_lines_read_asks_the_model() {
+    assert!(turn_with(false).await);
+}
+
+/// The status of the person's state, and its body.
+async fn state(w: &World, c: &str) -> (u16, Value) {
+    let r = w
+        .call(Method::GET, &format!("{F}/state"), None, Some(c))
+        .await;
+    (r.status, r.body)
+}
+
+#[tokio::test]
+async fn a_state_with_nothing_kept_is_empty_lists() {
+    let (w, c) = signed_in().await;
+    let (status, body) = state(&w, &c).await;
+    assert_eq!(status, 200, "{body}");
+    for k in ["chats", "pins", "recent"] {
+        assert_eq!(body[k], json!([]), "{k}");
+    }
+}
+
+#[tokio::test]
+async fn chats_that_cannot_be_read_fail_the_state_never_an_empty_list() {
+    let (w, c) = signed_in().await;
+    let (cid, _) = new_chat(&w, &c).await;
+    w.app.settled().await;
+    crate::store::garble_chat(w.app.stores.as_ref(), "alice", &cid);
+    let (status, body) = state(&w, &c).await;
+    assert_eq!(status, 500, "{body}");
+}
+
+#[tokio::test]
+async fn lines_that_cannot_be_read_fail_the_state_never_a_chat_with_no_question() {
+    let (w, c) = signed_in().await;
+    let (cid, v) = new_chat(&w, &c).await;
+    w.model.says("It is on track.");
+    w.call(
+        Method::POST,
+        &format!("{F}/chats/{cid}/say"),
+        Some(json!({"text": "Is dark mode on track", "version": v})),
+        Some(&c),
+    )
+    .await;
+    w.app.settled().await;
+    crate::store::garble_lines(w.app.stores.as_ref(), "alice", &cid);
+    let (status, body) = state(&w, &c).await;
+    assert_eq!(status, 500, "{body}");
+}
+
+#[tokio::test]
+async fn recent_tickets_that_cannot_be_read_fail_the_state() {
+    let (w, c) = signed_in().await;
+    crate::store::garble_recent(w.app.stores.as_ref(), "alice", "acme");
+    let (status, body) = state(&w, &c).await;
+    assert_eq!(status, 500, "{body}");
+}
+
+#[tokio::test]
+async fn shared_commands_that_cannot_be_read_fail_the_state() {
+    let (w, c) = signed_in().await;
+    crate::store::break_shared_commands(&w.dir.path().join("state"));
+    let (status, body) = state(&w, &c).await;
+    assert_eq!(status, 500, "{body}");
+}
+
+#[tokio::test]
+async fn own_commands_that_cannot_be_read_fail_the_state_and_are_never_missing() {
+    let (w, c) = signed_in().await;
+    crate::store::garble_commands(w.app.stores.as_ref(), "alice", "acme");
+    let (status, body) = state(&w, &c).await;
+    assert_eq!(status, 500, "{body}");
+    let made = w
+        .call(
+            Method::POST,
+            &format!("{F}/commands"),
+            Some(json!({"name": "weekly", "text": "Sum up the week."})),
+            Some(&c),
+        )
+        .await;
+    assert_eq!(made.status, 500, "{}", made.text);
+    let shared = w
+        .call(
+            Method::PATCH,
+            &format!("{F}/commands/weekly"),
+            Some(json!({"shared": true})),
+            Some(&c),
+        )
+        .await;
+    assert_eq!(shared.status, 500, "{}", shared.text);
+}
+
+#[tokio::test]
+async fn a_command_not_kept_is_not_there() {
+    let (w, c) = signed_in().await;
+    let r = w
+        .call(
+            Method::PATCH,
+            &format!("{F}/commands/weekly"),
+            Some(json!({"shared": true})),
+            Some(&c),
+        )
+        .await;
+    assert_eq!(r.status, 404, "{}", r.text);
+}
+
+#[tokio::test]
+async fn needs_that_cannot_be_read_fail_the_state_and_are_said_so() {
+    let (w, c) = signed_in().await;
+    let (cid, v) = new_chat(&w, &c).await;
+    w.store.play(StorePlay::Shared(StoreFail::Busy));
+    let (status, body) = state(&w, &c).await;
+    assert_eq!(status, 500, "{body}");
+    w.call(
+        Method::POST,
+        &format!("{F}/chats/{cid}/say"),
+        Some(json!({"text": "/needs", "version": v})),
+        Some(&c),
+    )
+    .await;
+    w.app.settled().await;
+    let got = chat(&w, &c, &cid).await.to_string();
+    assert!(
+        got.contains("What needs you cannot be read just now. Try again soon."),
+        "{got}"
+    );
+    assert!(!got.contains("Nothing needs you"), "{got}");
+}
+
+#[tokio::test]
+async fn clearing_chats_that_cannot_be_read_removes_nothing() {
+    let (w, c) = signed_in().await;
+    let empty = w
+        .call(
+            Method::POST,
+            "/api/history/clear",
+            Some(json!({"confirm": "clear"})),
+            Some(&c),
+        )
+        .await;
+    assert_eq!(empty.status, 200, "{}", empty.text);
+    assert_eq!(empty.body["removed"]["chats"], 0);
+    let (cid, _) = new_chat(&w, &c).await;
+    w.app.settled().await;
+    let stores = w.app.stores.as_ref();
+    crate::store::garble_chat(stores, "alice", &cid);
+    let r = w
+        .call(
+            Method::POST,
+            "/api/history/clear",
+            Some(json!({"confirm": "clear"})),
+            Some(&c),
+        )
+        .await;
+    assert_eq!(r.status, 500, "{}", r.text);
+    assert_eq!(crate::store::chats_kept(stores, "alice"), 1);
+}
+
+#[tokio::test]
+async fn a_new_chat_beside_chats_that_cannot_be_read_is_not_made() {
+    let (w, c) = signed_in().await;
+    // An untitled chat with lines: a command leaves it untitled.
+    let (cid, v) = new_chat(&w, &c).await;
+    w.call(
+        Method::POST,
+        &format!("{F}/chats/{cid}/say"),
+        Some(json!({"text": "/needs", "version": v})),
+        Some(&c),
+    )
+    .await;
+    w.app.settled().await;
+    let stores = w.app.stores.as_ref();
+    assert_eq!(chat(&w, &c, &cid).await["chat"]["title"], Value::Null);
+    crate::store::garble_lines(stores, "alice", &cid);
+    let r = w
+        .call(
+            Method::POST,
+            &format!("{F}/chats"),
+            Some(json!({})),
+            Some(&c),
+        )
+        .await;
+    assert_eq!(r.status, 500, "{}", r.text);
+    assert_eq!(crate::store::chats_kept(stores, "alice"), 1);
+}
+
+#[tokio::test]
+async fn a_file_that_cannot_be_read_is_never_a_file_not_here() {
+    let (w, c) = signed_in().await;
+    let (cid, _) = new_chat(&w, &c).await;
+    crate::store::garble_file(w.app.stores.as_ref(), "alice", &cid, "f1");
+    for (id, want) in [("f2", 404), ("f1", 500)] {
+        let v = chat(&w, &c, &cid).await["chat"]["version"].clone();
+        let r = w
+            .call(
+                Method::POST,
+                &format!("{F}/chats/{cid}/say"),
+                Some(json!({"text": "see this", "files": [id], "version": v})),
+                Some(&c),
+            )
+            .await;
+        assert_eq!(r.status, want, "{id}: {}", r.text);
+    }
+}
+
+#[tokio::test]
+async fn a_line_that_cannot_be_read_is_never_a_line_not_here() {
+    let (w, c) = signed_in().await;
+    let (cid, v) = new_chat(&w, &c).await;
+    w.model.says("ok");
+    w.call(
+        Method::POST,
+        &format!("{F}/chats/{cid}/say"),
+        Some(json!({"text": "words here", "version": v})),
+        Some(&c),
+    )
+    .await;
+    w.app.settled().await;
+    let v = chat(&w, &c, &cid).await["chat"]["version"].clone();
+    let press = format!("{F}/chats/{cid}/press");
+    let at = |seq: u64| Some(json!({"seq": seq, "version": v}));
+    let r = w.call(Method::POST, &press, at(99), Some(&c)).await;
+    assert_eq!(r.status, 404, "{}", r.text);
+    crate::store::garble_lines(w.app.stores.as_ref(), "alice", &cid);
+    let r = w.call(Method::POST, &press, at(1), Some(&c)).await;
+    assert_eq!(r.status, 500, "{}", r.text);
+}
+
+#[tokio::test]
+async fn pins_that_cannot_be_read_are_never_none() {
+    let (w, c) = signed_in().await;
+    let mut cids = Vec::new();
+    for _ in 0..2 {
+        let (cid, v) = new_chat(&w, &c).await;
+        w.model.says("ok");
+        w.call(
+            Method::POST,
+            &format!("{F}/chats/{cid}/say"),
+            Some(json!({"text": "words here", "version": v})),
+            Some(&c),
+        )
+        .await;
+        w.app.settled().await;
+        cids.push(cid);
+    }
+    let pin = format!("{F}/chats/{}/pin", cids[0]);
+    let none = w
+        .call(Method::POST, &pin, Some(json!({"on": false})), Some(&c))
+        .await;
+    assert_eq!((none.status, none.body["pins"].clone()), (200, json!([])));
+    crate::store::garble_pin(w.app.stores.as_ref(), "alice", &cids[1]);
+    let r = w
+        .call(Method::POST, &pin, Some(json!({"on": true})), Some(&c))
+        .await;
+    assert_eq!(r.status, 500, "{}", r.text);
+}
+
+/// A pin and an unpin held, then the same presses on a file that takes
+/// no pin: each failed write is said, never answered as if it held.
+#[tokio::test]
+async fn a_pin_that_cannot_be_kept_is_never_answered_as_held() {
+    let (w, c) = signed_in().await;
+    let mut cids = Vec::new();
+    for _ in 0..2 {
+        let (cid, v) = new_chat(&w, &c).await;
+        w.model.says("ok");
+        w.call(
+            Method::POST,
+            &format!("{F}/chats/{cid}/say"),
+            Some(json!({"text": "words here", "version": v})),
+            Some(&c),
+        )
+        .await;
+        w.app.settled().await;
+        cids.push(cid);
+    }
+    let (a, b) = (&cids[0], &cids[1]);
+    let press = |cid: &str, on: bool| {
+        let path = format!("{F}/chats/{cid}/pin");
+        let w = &w;
+        let c = &c;
+        async move {
+            w.call(Method::POST, &path, Some(json!({"on": on})), Some(c))
+                .await
+        }
+    };
+    let held = press(a, true).await;
+    assert_eq!((held.status, held.body["pins"].clone()), (200, json!([a])));
+    crate::store::refuse_marks(w.app.stores.as_ref(), "alice");
+    let unpin = press(a, false).await;
+    let pin = press(b, true).await;
+    for r in [unpin, pin] {
+        assert_eq!(
+            (r.status, r.body["error"].as_str()),
+            (
+                500,
+                Some("Something went wrong on Obeya's side. Try again soon.")
+            ),
+            "{}",
+            r.text
+        );
+    }
+}
+
+/// Keeping a chat's draft on a file that takes it, or that refuses `play`;
+/// the press's status and whether the chat says it was kept.
+async fn keep_with(play: Option<fn(&dyn obeya_store::Store, &str)>) -> (u16, bool) {
+    let (w, c) = signed_in().await;
+    let (cid, v) = new_chat(&w, &c).await;
+    w.model.push(calls(
+        "A draft.",
+        &[(
+            "draft_ticket",
+            json!({"kind": "idea", "title": "Search box", "body": "## What\n\nIt.\n\n## Done when\n\n- It works."}),
+        )],
+    ));
+    w.model.says("A draft.");
+    w.call(
+        Method::POST,
+        &format!("{F}/chats/{cid}/say"),
+        Some(json!({"text": "A search box", "version": v})),
+        Some(&c),
+    )
+    .await;
+    w.app.settled().await;
+    let got = chat(&w, &c, &cid).await;
+    assert_eq!(got["chat"]["draft"], "open", "{got}");
+    if let Some(play) = play {
+        play(w.app.stores.as_ref(), "alice");
+    }
+    let r = w
+        .call(
+            Method::POST,
+            &format!("{F}/chats/{cid}/draft/keep"),
+            Some(json!({"version": version(&got)})),
+            Some(&c),
+        )
+        .await;
+    w.app.settled().await;
+    let said = chat(&w, &c, &cid)
+        .await
+        .to_string()
+        .contains("Kept as a draft.");
+    (r.status, said)
+}
+
+#[tokio::test]
+async fn a_draft_that_cannot_be_kept_is_never_answered_as_kept() {
+    assert_eq!(keep_with(None).await, (200, true));
+    assert_eq!(
+        keep_with(Some(crate::store::refuse_marks)).await,
+        (500, false)
+    );
+    assert_eq!(
+        keep_with(Some(crate::store::refuse_notes)).await,
+        (500, false)
+    );
+}
+
+#[tokio::test]
+async fn a_logbook_entry_of_lines_that_cannot_be_read_is_not_posted() {
+    let (w, c) = signed_in().await;
+    let r = w
+        .call(Method::GET, &format!("{F}/t/431"), None, Some(&c))
+        .await;
+    assert_eq!(r.status, 200, "{}", r.text);
+    let cid = r.body["chat"]["cid"].as_str().unwrap().to_owned();
+    w.app.settled().await;
+    let stores = w.app.stores.as_ref();
+    crate::store::garble_lines(stores, "alice", &cid);
+    let r = w
+        .call(
+            Method::DELETE,
+            &format!("{F}/chats/{cid}"),
+            Some(json!({"log": true})),
+            Some(&c),
+        )
+        .await;
+    assert_eq!(r.status, 500, "{}", r.text);
+    assert!(w.industry.calls(&Ask::Comment(431)).is_empty());
+    assert_eq!(crate::store::chats_kept(stores, "alice"), 1);
 }

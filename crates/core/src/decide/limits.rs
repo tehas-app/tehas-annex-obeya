@@ -1,0 +1,62 @@
+//! What a person may send, and how much is listed.
+
+const MESSAGE_CHARS: usize = 4000;
+pub const WINDOW_MS: i64 = 600_000;
+pub const DAY_MS: i64 = 86_400_000;
+pub const PINS_MAX: usize = 5;
+pub const FILE_BYTES: usize = 10 << 20;
+const FILES_PER_MESSAGE: usize = 5;
+pub const CHATS_LISTED: usize = 200;
+/// A hold's reason, posted on the ticket: one line, 1 to this many characters.
+pub const HOLD_REASON_CHARS: usize = 300;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Refusal {
+    Empty,
+    TooLong,
+    Rate,
+    Tokens,
+    Files,
+}
+
+impl Refusal {
+    pub fn text(self) -> &'static str {
+        match self {
+            Refusal::Empty => "Write something first.",
+            Refusal::TooLong => "That message is too long. Keep it under 4000 characters.",
+            Refusal::Rate => {
+                "That is a lot of messages in a short time. Wait a while, then send it."
+            }
+            Refusal::Tokens => "The helper has done all it can for you today. It is back tomorrow.",
+            Refusal::Files => "At most five files go with one message.",
+        }
+    }
+}
+
+/// Whether a message of `chars` characters with `files` files may be sent
+/// by a person who sent `recent` messages in the last ten minutes.
+pub fn may_send(limit: u32, recent: u64, chars: usize, files: usize) -> Result<(), Refusal> {
+    if chars == 0 && files == 0 {
+        return Err(Refusal::Empty);
+    }
+    if chars > MESSAGE_CHARS {
+        return Err(Refusal::TooLong);
+    }
+    if files > FILES_PER_MESSAGE {
+        return Err(Refusal::Files);
+    }
+    if recent >= u64::from(limit) {
+        return Err(Refusal::Rate);
+    }
+    Ok(())
+}
+
+/// Whether a model call may start for a person who used `used` tokens
+/// today.
+pub fn may_call(limit: u64, used: u64) -> Result<(), Refusal> {
+    if used >= limit {
+        Err(Refusal::Tokens)
+    } else {
+        Ok(())
+    }
+}

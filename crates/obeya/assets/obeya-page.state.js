@@ -1,13 +1,15 @@
-// The person's state as the page knows it, one tehas kit page store
-// (kit/state.js): what /state and the live stream said, and what is open.
-// The factory's tickets, its releases and a ticket's view are not here:
-// they are the kit's feeds (obeya-data.render.js). Islands read the store
-// reactively; it is written only through its actions, by the page's
-// controller and by the live stream.
+// The person's state, one kit page store (kit/state.js): what /state and
+// the live stream said, and what is open; the tickets, releases and a
+// ticket's view are the kit's feeds (obeya-data.render.js). Islands read it
+// reactively; only its actions write it. The keys this browser keeps too.
 import { pageStore } from "./kit/state.js";
+import { LIVE } from "./obeya-events.js";
 
 /** @typedef {import("./obeya-store.js").Person} State */
-/** @typedef {import("./obeya-store.js").Chat} Chat */
+/** @typedef {import("./obeya-store.js").Chat} Chat @import { LiveEvent, StateBody, Upload } from "./obeya-types" */
+
+/** This browser's own keys; a draft's and a column's are prefixes. */
+export const KEPT = { logHidden: "obeya-log-hidden", folded: "obeya-preview-folded", draft: "obeya-draft:", col: "obeya-col-" };
 
 /** The state before /state is read. @returns {State} */
 export const blank = () => ({
@@ -50,27 +52,29 @@ export const usePage = pageStore("obeya-page", {
         d.cur = { ...d.cur, lines: i >= 0 ? lines.map((x, k) => (k === i ? l : x)) : lines.concat([l]) };
       });
     },
-    /** A chat's version, as the server's last answer about it gave it. @param {string} cid @param {number} version */
+    /** A chat's version, by the server's last answer. @param {string} cid @param {number} version */
     version(cid, version) {
       set((d) => {
         const c = d.chats.find((x) => x.cid === cid);
         if (c) upsert(d, { ...c, version });
       });
     },
-    /** A file of the box's tray, added, uploaded (with its id) or taken out. @param {{ key: string, name?: string, size?: number, id?: string | null }} u @param {boolean} [out] */
+    /** A file of the box's tray, added, uploaded (with its id) or taken out. @param {Partial<Upload> & { key: string }} u @param {boolean} [out] */
     upload(u, out) {
       set((d) => {
         const here = d.uploads.some((x) => x.key === u.key);
-        d.uploads = out ? d.uploads.filter((x) => x.key !== u.key) : here ? d.uploads.map((x) => (x.key === u.key ? { ...x, ...u } : x)) : d.uploads.concat([{ id: null, ...u }]);
+        d.uploads = out ? d.uploads.filter((x) => x.key !== u.key) : here ? d.uploads.map((x) => (x.key === u.key ? { ...x, ...u } : x)) : d.uploads.concat([{ id: null, name: "", size: 0, ...u }]);
       });
     },
-    /** What /state said. @param {any} b */
+    /** What /state said. @param {StateBody} b */
     took(b) {
       set((d) => {
         Object.assign(d, { login: b.login, canFile: b.canFile !== false, attachments: !!b.attachments, experimental: b.experimental === true, chats: sortChats(b.chats || []), pins: b.pins || [],
           anchors: b.anchors || d.anchors, toured: b.toured !== false, recent: b.recent || [], needs: b.needs || [], commands: b.commands || [], phase: "ready" });
       });
     },
+    /** The server's clock less the page's, in ms, as the live stream opened. @param {number} skew */
+    clock(skew) { set((d) => { d.skew = skew; }); },
     /** A chat as the server says it now. @param {Chat} c */
     chat(c) { set((d) => { upsert(d, c); }); },
     /** A chat removed here or in another window. @param {string} cid */
@@ -82,22 +86,21 @@ export const usePage = pageStore("obeya-page", {
       });
     },
     /**
-     * What the live stream says that is the person's state: the clock, a
-     * chat, a line in the chat in view, a chat gone, what needs them.
-     * @param {{ data: any }} event
+     * The live stream's news of the person: a chat, a line in view, a chat
+     * gone, what needs them.
+     * @param {LiveEvent} event
      */
     live({ data: e }) {
       set((d) => {
-        if (e.kind === "hello" && typeof e.at === "number") d.skew = e.at - Date.now();
-        else if (e.kind === "chat") upsert(d, e.chat);
-        else if (e.kind === "line" && e.cid === d.cur.cid) {
+        if (e.kind === LIVE.chatChanged) upsert(d, e.chat);
+        else if (e.kind === LIVE.lineAdded && e.cid === d.cur.cid) {
           const l = e.line, lines = d.cur.lines, i = lines.findIndex((x) => x.seq === l.seq);
           d.cur = { ...d.cur, lines: i >= 0 ? lines.map((x, k) => (k === i ? l : x)) : lines.concat([l]) };
-        } else if (e.kind === "gone") {
+        } else if (e.kind === LIVE.chatRemoved) {
           d.chats = d.chats.filter((c) => c.cid !== e.cid);
           d.pins = d.pins.filter((p) => p !== e.cid);
           d.needs = d.needs.filter((x) => x.cid !== e.cid);
-        } else if (e.kind === "needs") d.needs = e.needs || [];
+        } else if (e.kind === LIVE.needsChanged) d.needs = e.needs || [];
       });
     },
   }),

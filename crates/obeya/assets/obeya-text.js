@@ -1,30 +1,31 @@
 // Obeya's short wording: stage names, ages, a chat's title and kind. Pure.
+/** @import { AnswerWord, ChatLike, Command, Entry, Is, IsKind, Ticket, TicketView, Tried, TryAt, ViewAction } from "./obeya-types" */
 
 /** The stages in order, with the names Tasks gives them. */
-export const STAGES = [["queue", "Queued"], ["plan", "Blueprint"], ["build", "Running"], ["review", "In review"], ["stop", "Stopped"], ["ship", "Merged"]];
+export const STAGES = [["idea", "Idea"], ["queue", "Queued"], ["plan", "Blueprint"], ["build", "Running"], ["review", "In review"], ["stop", "Stopped"], ["ship", "Merged"]];
 /** A stage as a status change names it. @type {Record<string, string>} */
-export const CHANGE = { queue: "In line", plan: "Blueprint", build: "Production", review: "Review", stop: "Paused", ship: "Shipped" };
+export const CHANGE = { idea: "Idea", queue: "In line", plan: "Blueprint", build: "Production", review: "Review", stop: "Paused", ship: "Shipped" };
 /** @type {Record<string, string>} */
-const WORDS = { ship: "finished", build: "in progress", plan: "being blueprinted", queue: "waiting its turn", review: "being reviewed", stop: "paused" };
+const WORDS = { idea: "not in line yet", ship: "finished", build: "in progress", plan: "being blueprinted", queue: "waiting its turn", review: "being reviewed", stop: "paused" };
 
 /** The ways to close a ticket (D15): the tracker's word, the dialog's label, and how it reads after "closed as". */
 export const CLOSE_AS = [["completed", "Done", "done"], ["not_planned", "Not planned", "not planned"], ["duplicate", "Duplicate", "a duplicate"]];
 /**
  * The ways industry lists a close as taking, or null when the list does not
  * read: a close is never offered on a guess.
- * @param {any} a an action of industry's view
+ * @param {ViewAction | null | undefined} a an action of industry's view
  * @returns {string[] | null}
  */
 export function closeReasons(a) {
   const r = a && Array.isArray(a.reasons) ? a.reasons : null;
-  return r && r.length && new Set(r).size === r.length && r.every((/** @type {any} */ x) => CLOSE_AS.some(([k]) => k === x)) ? r : null;
+  return r && r.length && new Set(r).size === r.length && r.every((/** @type {unknown} */ x) => CLOSE_AS.some(([k]) => k === x)) ? r : null;
 }
 
 /**
  * How a closing entry reads: the pill's words, which name how when industry
  * says, and how it reads after "closed as". A way industry does not name is
  * not guessed.
- * @param {any} e a logbook entry of kind "closed"
+ * @param {Entry} e a logbook entry of kind "closed"
  */
 export function closeWordsOf(e) {
   const as = CLOSE_AS.find(([k]) => k === e.reason);
@@ -32,13 +33,12 @@ export function closeWordsOf(e) {
 }
 
 /**
- * A ticket's closing, or null: only while the view itself says the ticket
- * is closed, and only from its last closing that no reopening followed. A
- * ticket reopened is in the line again, whatever its logbook once said.
- * @param {any} v industry's view of the ticket, or null
+ * A ticket's closing, or null: only while the view says it is closed, and
+ * from its last closing no reopening followed.
+ * @param {TicketView | null} v industry's view of the ticket, or null
  */
 export function closedOf(v) {
-  if (!v || !(v.stage === "ship" || (v.state && v.state.kind === "done"))) return null;
+  if (!v || !(shipped(v.stage) || (v.state && v.state.kind === "done"))) return null;
   const log = Array.isArray(v.logbook) ? v.logbook : [];
   const e = [...log].reverse().find((x) => x && (x.kind === "closed" || x.kind === "reopened"));
   return e && e.kind === "closed" ? closeWordsOf(e) : null;
@@ -49,19 +49,59 @@ export function closedOf(v) {
  * fact, and none is ticked, Shipped least of all: closing is not shipping.
  * @param {{ key: string, name: string, mark: string, small: string }[]} list
  */
-export const closedStages = (list) => list.map((x) => ({ key: x.key, name: x.name.replace(/, paused$/, ""), mark: x.mark === "skip" ? "skip" : "todo", small: "" }));
+export const closedStages = (list) => list.map((x) => ({ key: x.key, name: x.name.replace(/, paused$/, ""), mark: "todo", small: "" }));
 
 /** What shows in place of tickets and releases industry cannot give now. */
 export const DOWN = "Cannot read the factory now.";
 
 /** @param {string} stage */
-export const stageName = (stage) => (STAGES.find(([k]) => k === stage) || ["", stage])[1];
+export const stageName = (stage) => (stage === "other" ? "Other" : (STAGES.find(([k]) => k === stage) || ["", stage])[1]);
 
-/** How a ticket stands, in a few words. @param {{ stage: string, kind?: string }} t */
+/** @param {string} w */
+const isWord = (w) => /^[\p{L}\p{N}][\p{L}\p{N} _:.-]{0,39}$/u.test(w);
+/**
+ * A plugin's phase's name (D32): its label without tehas's prefix, when that
+ * is a short word, else null. A ticket in one is frozen, as built.
+ * @param {string | undefined} kind
+ */
+export const phaseName = (kind) => (kind && kind.startsWith("tehas:p-") && isWord(kind.slice(8)) ? kind.slice(8) : null);
+/**
+ * A stage Obeya does not know (D28): a plugin's phase by its name, or a
+ * state word as it came, when it is a short word
+ * (decide::state::other_stage's rule), else null: unreadable.
+ * @param {{ stage: string | null, kind?: string }} t
+ */
+export const otherWord = (t) => (t.stage || typeof t.kind !== "string" ? null : phaseName(t.kind) || (isWord(t.kind) ? t.kind : null));
+/** The group a ticket is listed in: its stage, or "other" for one Obeya has no stage for. @param {{ stage: string | null }} t */
+export const stageKey = (t) => (STAGES.some(([k]) => k === t.stage) ? /** @type {string} */ (t.stage) : "other");
+/** A ticket's stage as a list names it: an unknown one by its word. @param {{ stage: string | null, kind?: string }} t */
+export const stageNameOf = (t) => (stageKey(t) !== "other" ? stageName(stageKey(t)) : otherWord(t) || "Unreadable");
+// The stage, slot and press words are compared here alone.
+/** @type {Is} */
+const is = (w) => (s) => s === w;
+/** @type {IsKind} */
+const kind = (k) => (a) => a.kind === k;
+export const shipped = is("ship");
+export const inReview = is("review");
+export const planning = is("plan");
+/** @param {string} [s] */
+export const working = (s) => planning(s) || s === "build";
+/** @param {string} s */
+export const frozenAs = (s) => (planning(s) ? "planned" : s === "build" ? "built" : "epic");
+export const isCurrent = is("current");
+export const isNext = is("next");
+export const closing = kind("close");
+export const holding = kind("hold");
+export const replying = kind("reply");
+/** A press that asks for words first. @param {{ kind: string }} a */
+export const asks = (a) => holding(a) || replying(a) || closing(a);
+
+/** How a ticket stands, in a few words. @param {{ stage: string | null, kind?: string }} t */
 export function words(t) {
   if (t.kind === "not_ready") return "waiting for your go-ahead";
   if (t.kind === "question") return "waiting on you";
-  return WORDS[t.stage] || "open";
+  const w = otherWord(t);
+  return (t.stage && WORDS[t.stage]) || (w ? "at " + w : "open");
 }
 
 /** Milliseconds from a time in seconds or milliseconds. @param {number} at */
@@ -96,18 +136,25 @@ export const currentSays = (current) => (current ? "Current release: " + current
 /** @param {number} b */
 export const sizeOf = (b) => (b < 1024 ? b + " B" : b < 1048576 ? Math.round(b / 1024) + " KB" : (b / 1048576).toFixed(1) + " MB");
 
-/** @typedef {{ cid: string, helper: string, title: string | null, kind: string, ticket: number | null, draft: string, filed: number | null, joined?: boolean }} ChatLike */
+/** A chat that shapes a new ticket, not yet about one. @param {{ kind: string }} c */
+export const isWizard = (c) => c.kind === "wizard";
 
-/** @param {ChatLike} c */
-export const chatTitle = (c) => (c.kind !== "wizard" && c.ticket ? "#" + c.ticket + " " : "") + (c.title || "New chat");
+/** A chat about an epic. @param {{ kind: string }} c */
+export const isEpic = (c) => c.kind === "epic";
+
+/** A chat about one ticket, not an epic. @param {{ kind: string }} c */
+export const aboutTicket = (c) => c.kind === "ticket";
+
+/** A chat no longer listed reads as a new one. @param {ChatLike | undefined} c */
+export const chatTitle = (c) => (c && !isWizard(c) && c.ticket ? "#" + c.ticket + " " : "") + ((c && c.title) || "New chat");
 
 /** @param {ChatLike} c @returns {[string, string]} */
-export const chatKind = (c) => (c.kind === "epic" ? ["Epic", "obeya-k-epic"] : c.kind === "ticket" ? ["Ticket", "obeya-k-ticket"] : ["New ticket", "obeya-k-wizard"]);
+export const chatKind = (c) => (isEpic(c) ? ["Epic", "obeya-k-epic"] : aboutTicket(c) ? ["Ticket", "obeya-k-ticket"] : ["New ticket", "obeya-k-wizard"]);
 
 /** @param {ChatLike & { waiting?: boolean }} c */
 export function chatState(c) {
   if (c.waiting) return "Waiting on your choice";
-  if (c.kind !== "wizard") return c.kind === "epic" ? "About an epic" : "About a ticket";
+  if (!isWizard(c)) return isEpic(c) ? "About an epic" : "About a ticket";
   return c.filed ? (c.joined ? "Filed into #" : "Filed #") + c.filed : c.draft === "kept" ? "Draft kept" : c.title ? "In progress" : "New chat";
 }
 
@@ -125,24 +172,21 @@ export function segs(ts) {
   /** @param {string[]} st */
   const by = (st) => ts.filter((t) => st.includes(t.stage)).length;
   return [["obeya-s-ship", by(["ship"]), "finished"], ["obeya-s-build", by(["plan", "build", "review"]), "in progress"],
-    ["obeya-s-queue", by(["queue"]), "in line"], ["obeya-s-stop", by(["stop"]), "waiting on someone"]];
+    ["obeya-s-queue", by(["queue"]), "in line"], ["obeya-s-stop", by(["stop", "idea"]), "waiting on someone"]];
 }
 
 /**
- * Where to try a change (A22), as the server gives it: only an absolute http
- * or https address, else no link.
- * @param {any} t @returns {{ url: string, host: string } | null}
+ * Where to try a change (A22): only an absolute http or https address,
+ * else no link.
+ * @param {Tried} t @returns {TryAt | null}
  */
 export function tryIt(t) {
   if (!t || typeof t.url !== "string" || typeof t.host !== "string" || !t.host) return null;
   try { return /^https?:$/.test(new URL(t.url).protocol) ? { url: t.url, host: t.host } : null; } catch { return null; }
 }
 
-/** Where a command comes from. @param {any} c @param {string} login */
+/** Where a command comes from. @param {Command} c @param {string} login */
 export const source = (c, login) => (c.builtin ? "built in" : !c.by || c.by === login ? (c.shared ? "yours, shared" : "yours") : "from @" + c.by);
-
-/** "1st", "2nd", "11th". @param {number} k */
-export const ordinal = (k) => k + (k % 10 === 1 && k % 100 !== 11 ? "st" : k % 10 === 2 && k % 100 !== 12 ? "nd" : k % 10 === 3 && k % 100 !== 13 ? "rd" : "th");
 
 /**
  * The repository a ticket's address names: the path's second part, as in
@@ -173,7 +217,7 @@ export function leftOut(c) {
  * order, and why the others are left out. Not started is in line, not
  * frozen, not held and not finished. A ticket that cannot be read is left
  * out and said so, never guessed. `why` says why there is nothing to ask.
- * @param {{ n: number, parts: number[] }} epic @param {(n: number) => any} of a ticket by its number
+ * @param {{ n: number, parts: number[] }} epic @param {(n: number) => Ticket | null} of a ticket by its number
  * @returns {{ parts: number[], left: string, why: string | null }}
  */
 export function planOf(epic, of) {
@@ -183,7 +227,7 @@ export function planOf(epic, of) {
   for (const k of all) {
     const t = of(k);
     if (!t) c.unread++;
-    else if (t.stage === "ship") c.finished++;
+    else if (shipped(t.stage)) c.finished++;
     else if (t.stage !== "queue") c.further++;
     else if (t.hold) c.held++;
     // A ticket frozen only by its epic's work still waits in line: it is asked too (D9).
@@ -211,34 +255,37 @@ const FROZEN_OFF = ["hold", "release"];
 /** What a press the factory has not acted on yet reads on its own button (D16). */
 export const SENT = "Sent, waiting for the factory";
 
-/** What a press names when it says what was sent. @param {string} kind @param {string | null} [choice] */
-const sentWhat = (kind, choice) => (kind === "answer" && choice ? "the answer “" + choice + "”" : kind === "reply" ? "your reply to the planner" : PRESS[kind] || "the press");
+/** An answer's word Obeya can send, as Choice::of reads it. @param {unknown} w */
+const sendable = (w) => w === "update" || w === "end" || /^option:[1-9]\d{0,9}$/.test(String(w)) && +String(w).slice(7) < 2 ** 32;
+
+/** An answer that reads. @param {unknown} a @returns {a is AnswerWord} */
+const readsAnswer = (a) => !!a && typeof a === "object" && "label" in a && typeof a.label === "string" && "choice" in a && sendable(a.choice);
+
+/** What a press names when it says what was sent. @param {string} kind @param {string | null} [label] */
+const sentWhat = (kind, label) => (kind === "answer" ? (label ? "the answer “" + label + "”" : "your answer") : kind === "reply" ? "your reply to the planner" : PRESS[kind] || "the press");
 
 /**
- * A ticket's presses from industry's view of it, under the chat's box and in
- * its view alike: industry's own, by its enabled flag, with a hold and its
- * lifting off while frozen; the question's boxes; and the press the factory
- * has not acted on yet (D16), which reads SENT on its own button and is off
- * until the factory acts. Its box is kept when a tick took it out of the
- * question. A stale one is on again, and says plainly the factory has not
- * acted on it yet.
- * @param {any} v the view @param {number} n @param {boolean} frozen @param {Record<string, boolean>} busy
+ * A ticket's presses from industry's view, under the chat's box and in its
+ * view: industry's own by its enabled flag, a hold and its lifting off while
+ * frozen; the answers by label, each with its word (D26); and the press the
+ * factory has not acted on (D16), SENT and off until it acts. A stale one is
+ * on again, and says so.
+ * @param {TicketView} v the view @param {number} n @param {boolean} frozen @param {Record<string, boolean>} busy
  */
 export function ticketPresses(v, n, frozen, busy) {
   const p = v.pending && typeof v.pending.kind === "string" ? v.pending : null, waits = !!p && !p.stale;
   // Close (D15) is offered only with the ways industry lists, all known.
-  const actions = (v.actions || []).filter((/** @type {any} */ a) => PRESS[a.kind] && (a.kind !== "close" || closeReasons(a))).map((/** @type {any} */ a) => {
+  const actions = (v.actions || []).filter((a) => PRESS[a.kind] && (!closing(a) || closeReasons(a))).map((a) => {
     const sent = waits && p.kind === a.kind;
     return { kind: a.kind, label: sent ? SENT : PRESS[a.kind], primary: a.kind === "retry" || a.kind === "start", sent,
       enabled: !sent && a.enabled !== false && !(frozen && FROZEN_OFF.includes(a.kind)), why: sent ? null : a.why || null, busy: !!busy["act:" + n + ":" + a.kind],
-      reasons: a.kind === "close" ? closeReasons(a) : null };
+      reasons: closing(a) ? closeReasons(a) : null };
   });
-  /** @type {string[]} */
-  const boxes = v.question && v.question.choices ? v.question.choices.slice() : [];
-  if (p && p.kind === "answer" && p.choice && !boxes.includes(p.choice)) boxes.push(p.choice);
-  const question = v.question || boxes.length ? boxes.map((q) => {
-    const sent = waits && p.kind === "answer" && p.choice === q;
-    return { label: sent ? SENT : q, choice: q, sent, busy: !!busy["act:" + n + ":answer:" + q], why: sent ? null : (v.question && v.question.why) || null };
+  const q = v.question, answers = ((q && q.answers) || []).filter(readsAnswer);
+  const w = p && p.kind === "answer" && answers.find((a) => a.choice === p.choice), label = w ? w.label : null;
+  const question = q ? answers.map((a) => {
+    const sent = waits && label === a.label;
+    return { label: sent ? SENT : a.label, choice: a.label, sent, busy: !!busy["act:" + n + ":answer:" + a.label], why: sent ? null : q.why || null };
   }) : null;
-  return { actions, question, stale: p && p.stale ? "The factory has not acted on " + sentWhat(p.kind, p.choice) + " yet. It can be sent again." : null };
+  return { actions, question, stale: p && p.stale ? "The factory has not acted on " + sentWhat(p.kind, label) + " yet. It can be sent again." : null };
 }

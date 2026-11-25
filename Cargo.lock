@@ -381,21 +381,69 @@ dependencies = [
 
 [[package]]
 name = "obeya"
-version = "0.6.7"
+version = "1.0.0-alpha.1"
 dependencies = [
  "base64",
  "bytes",
  "flate2",
  "http-body-util",
  "hyper",
- "hyper-rustls",
  "hyper-util",
+ "obeya-adapters",
+ "obeya-core",
+ "obeya-port",
+ "obeya-store",
  "ring",
  "rusqlite",
  "serde",
  "serde_json",
  "sha2",
  "tokio",
+]
+
+[[package]]
+name = "obeya-adapters"
+version = "0.0.0"
+dependencies = [
+ "bytes",
+ "http-body-util",
+ "hyper",
+ "hyper-rustls",
+ "hyper-util",
+ "obeya-core",
+ "obeya-port",
+ "obeya-store",
+ "serde",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
+name = "obeya-core"
+version = "0.0.0"
+dependencies = [
+ "ring",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "obeya-port"
+version = "0.0.0"
+dependencies = [
+ "obeya-core",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
+name = "obeya-store"
+version = "0.0.0"
+dependencies = [
+ "obeya-core",
+ "rusqlite",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

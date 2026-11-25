@@ -5,19 +5,23 @@
 //! the API and the bridge fragment.
 
 use std::collections::BTreeMap;
+use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::Duration;
 
+use obeya::GATEWAY_KEY_FILE;
 use obeya::config::{self, Config, MemoryKind};
 use obeya::fixture::{self, FixtureIndustry, FixtureModel, World};
-use obeya::gateway::{Gateway, Model};
-use obeya::industry::HttpIndustry;
-use obeya::memory::{LocalMemory, Memory, VipuneMemory};
-use obeya::store::Stores;
-use obeya::web::{App, Site};
-use obeya::{GATEWAY_KEY_FILE, KEY_MIN, OBEYA_KEY, Secret};
+use obeya::web::App;
+use obeya_adapters::gateway::Gateway;
+use obeya_adapters::industry::http::HttpIndustry;
+use obeya_adapters::memory::{LocalMemory, VipuneMemory};
+use obeya_port::Secret;
+use obeya_port::memory::Memory;
+use obeya_port::model::Model;
+use obeya_store::{SqliteStore, Store};
 
 const USAGE: &str = "usage: tehas-obeya serve --config FILE --state DIR --secrets DIR
        tehas-obeya serve --fixture --state DIR [--listen ADDR]
@@ -175,20 +179,9 @@ fn ready(config: &std::path::Path, secrets: &std::path::Path) -> Result<Ready, V
     let gateway_key = obeya::group_secret(&secrets.join(GATEWAY_KEY_FILE))
         .map_err(|e| problems.push(e))
         .unwrap_or_default();
-    // From the environment only, as industry gives it: never a file or an argument.
-    let obeya_key = match std::env::var(OBEYA_KEY).map(|k| k.trim().to_owned()) {
-        Ok(k) if k.chars().count() >= KEY_MIN && !k.contains(char::is_whitespace) => k,
-        Ok(k) if !k.is_empty() => {
-            problems.push(format!(
-                "{OBEYA_KEY} is not one word of {KEY_MIN} characters or more"
-            ));
-            String::new()
-        }
-        _ => {
-            problems.push(format!("{OBEYA_KEY} is not set"));
-            String::new()
-        }
-    };
+    let obeya_key = obeya::obeya_key()
+        .map_err(|e| problems.push(e))
+        .unwrap_or_default();
     match config {
         Some(config) if problems.is_empty() => Ok(Ready {
             config,
@@ -202,12 +195,12 @@ fn ready(config: &std::path::Path, secrets: &std::path::Path) -> Result<Ready, V
 /// The stores, brought to this Obeya's schema, with any turn a restart cut
 /// short marked as failed, so no chat stays busy. A store a newer Obeya
 /// wrote is a setting to fix (78), not a fault.
-fn open_stores(state: &std::path::Path) -> Result<Arc<Stores>, ExitCode> {
-    let stores = Stores::open(state).map(Arc::new).map_err(|e| {
+fn open_stores(state: &std::path::Path) -> Result<Arc<dyn Store>, ExitCode> {
+    let stores = SqliteStore::open(state, obeya::clock::now_ms).map_err(|e| {
         eprintln!("tehas-obeya: {e}");
         ExitCode::from(if e.newer { 78 } else { 1 })
     })?;
-    match obeya::turn::recover(&stores, obeya::now_ms()) {
+    match obeya::turn::recover(&stores, obeya::clock::now_ms()) {
         Ok(0) => {}
         Ok(n) => eprintln!("tehas-obeya: {n} turns cut short by a restart are marked failed"),
         Err(e) => {
@@ -215,7 +208,7 @@ fn open_stores(state: &std::path::Path) -> Result<Arc<Stores>, ExitCode> {
             return Err(ExitCode::from(1));
         }
     }
-    Ok(stores)
+    Ok(Arc::new(stores))
 }
 
 async fn bind(listen: &str) -> Result<tokio::net::TcpListener, ExitCode> {
@@ -269,30 +262,22 @@ async fn serve_real(config: PathBuf, state: PathBuf, secrets: PathBuf) -> ExitCo
         MemoryKind::Vipune => Arc::new(VipuneMemory::new(
             Arc::clone(&stores),
             PathBuf::from("vipune"),
+            obeya::scrubbed,
         )),
     };
-    let site = Site {
-        url: o.url.clone(),
-        landing: c.workshop.landing.clone(),
-        version: c.industry_version.clone(),
-        attachments: o.attachments,
-        experimental: o.experimental,
-        limits: o.limits,
-        factories: c
-            .factories
-            .iter()
-            .map(|(n, f)| (n.clone(), f.dashboard.clone()))
-            .collect(),
-    };
-    let app = Arc::new(App::new(
-        site,
-        Arc::new(industry),
-        Arc::new(model),
-        memory,
-        stores,
-        Some(Secret::new(r.obeya_key)),
-    ));
-    let listener = match bind(&o.listen.to_string()).await {
+    let listen = o.listen;
+    let app = Arc::new(
+        App::new(
+            r.config,
+            Arc::new(industry),
+            Arc::new(model),
+            memory,
+            stores,
+            Some(Secret::new(r.obeya_key)),
+        )
+        .with_bridge_header(obeya_adapters::industry::http::KEY_HEADER),
+    );
+    let listener = match bind(&listen.to_string()).await {
         Ok(l) => l,
         Err(code) => return code,
     };
@@ -300,9 +285,21 @@ async fn serve_real(config: PathBuf, state: PathBuf, secrets: PathBuf) -> ExitCo
     ExitCode::SUCCESS
 }
 
+/// The fixture's own config, served where it was bound. Its model is the
+/// fixture's, or the gateway `--gateway` names.
+fn fixture_config(at: &str, bound: Option<SocketAddr>, gateway: Option<&RealModel>) -> Config {
+    let mut config = fixture::site(at, bound);
+    if let Some(g) = gateway {
+        config.gateway_url.clone_from(&g.url);
+        config.obeya.pool.clone_from(&g.pool);
+        config.obeya.model.clone_from(&g.model);
+    }
+    config
+}
+
 async fn serve_fixture(state: PathBuf, listen: String, gateway: Option<RealModel>) -> ExitCode {
     let world = Arc::new(World::new());
-    let model: Arc<dyn Model> = match gateway {
+    let model: Arc<dyn Model> = match &gateway {
         None => Arc::new(FixtureModel(Arc::clone(&world))),
         Some(g) => {
             let made = obeya::group_secret(&g.secrets.join(GATEWAY_KEY_FILE))
@@ -331,31 +328,25 @@ async fn serve_fixture(state: PathBuf, listen: String, gateway: Option<RealModel
         Ok(l) => l,
         Err(code) => return code,
     };
-    let at = listener.local_addr().map_or(listen, |a| a.to_string());
-    let site = Site {
-        url: format!("http://{at}"),
-        landing: "http://industry.example.org".to_owned(),
-        version: "0.36.1".to_owned(),
-        attachments: true,
-        // The fixture's own setting is its world's: off until a reset turns
-        // it on (`POST /fixture/reset {"experimental": "on"}`).
-        experimental: false,
-        limits: config::Limits::default(),
-        factories: [(fixture::FACTORY.to_owned(), None)].into_iter().collect(),
-    };
-    let memory = Arc::new(LocalMemory::new(Arc::clone(&stores)));
+    let bound = listener.local_addr().ok();
+    let at = bound.map_or(listen, |a| a.to_string());
+    let config = fixture_config(&at, bound, gateway.as_ref());
+    let memory = Arc::new(fixture::FixtureMemory {
+        inner: LocalMemory::new(Arc::clone(&stores)),
+        world: Arc::clone(&world),
+    });
     let app = Arc::new(
         App::new(
-            site,
+            config,
             Arc::new(FixtureIndustry(Arc::clone(&world))),
             model,
             memory,
             stores,
             None,
         )
-        .with_fixture(world, FIXTURE_DELAY),
+        .with_fixture(Arc::clone(&world), FIXTURE_DELAY),
     );
-    if let Err(e) = fixture::seed(&app, false) {
+    if let Err(e) = fixture::seed(&world, &*app.stores, &*app.memory, false, app.now()) {
         eprintln!("tehas-obeya: the fixture could not be seeded: {e}");
         return ExitCode::from(1);
     }

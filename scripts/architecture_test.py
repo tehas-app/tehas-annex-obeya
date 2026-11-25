@@ -37,6 +37,7 @@ end = '[{{;]'
 pattern = '\\bValue\\b'
 files = ["src/**/*.rs"]
 max = {untyped}
+why = "the page's handler, until step 3"
 
 [[report]]
 id = "pub"
@@ -47,7 +48,7 @@ files = ["src/**"]
 '''
 
 
-def config(routes=1, untyped=1, why=""):
+def config(routes=1, untyped=1, why="the page, until step 4"):
     return CONFIG.format(routes=routes, untyped=untyped, why=f'why = "{why}"' if why else "")
 
 
@@ -113,6 +114,36 @@ class Checks(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("Set max = 0", out)
 
+    def test_a_max_above_0_needs_a_why(self):
+        r = base_repo(why="")
+        code, out = r.run()
+        self.assertEqual(code, 1)
+        self.assertIn("routes (R1): max is 1 with no why", out)
+        self.assertIn("| `routes` | R1 |  | 1 | 1 | no why |", out)
+
+    def test_a_blank_why_is_no_why(self):
+        r = Repo()
+        r.write(".tehas/coding-standard", "v2\n")
+        r.write("architecture.toml", config().replace('why = "the page, until step 4"', 'why = "  "'))
+        r.write("src/adapter.rs", 'fn get() { call("/api/a") }\n')
+        r.write("src/web.rs", 'fn page(v: Value) { call("/api/c") }\n')
+        code, out = r.run()
+        self.assertEqual(code, 1)
+        self.assertIn("routes (R1): max is 1 with no why", out)
+
+    def test_a_max_of_0_needs_no_why(self):
+        r = base_repo(routes=0, untyped=0, why="")
+        r.write("src/web.rs", "fn page() {}\n")
+        code, out = r.run()
+        self.assertEqual(code, 0, out)
+
+    def test_no_why_fails_with_base_too(self):
+        r = base_repo(why="")
+        r.commit()
+        code, out = r.run("--base", "main")
+        self.assertEqual(code, 1)
+        self.assertIn("routes (R1): max is 1 with no why", out)
+
     def test_allowed_files_and_comment_lines_are_not_counted(self):
         r = base_repo(routes=1)
         code, out = r.run()
@@ -163,6 +194,107 @@ class Base(unittest.TestCase):
         r.commit()
         r.write("architecture.toml", config(routes=2, why="the legacy page, until step 5"))
         r.write("src/core.rs", 'fn x() { call("/api/d") }\n')
+        code, out = r.run("--base", "main")
+        self.assertEqual(code, 0, out)
+        self.assertIn("| `routes` | R1 | 1 | 2 | 2 | holds |", out)
+
+    def test_a_wider_scope_without_a_new_why_fails(self):
+        r = base_repo()
+        r.commit()
+        r.write("architecture.toml", config().replace('allowed = ["src/adapter.rs"]\n', ""))
+        code, out = r.run("--base", "main", "--force")
+        self.assertEqual(code, 1)
+        self.assertIn("routes (R1): allowed changed from the base without a new why", out)
+        self.assertIn("rescoped", out)
+
+    def test_a_changed_pattern_and_files_without_a_new_why_fails(self):
+        r = base_repo()
+        r.commit()
+        r.write("architecture.toml", config().replace("pattern = '/api/'", "pattern = '/api/c'")
+                .replace('files = ["src/**/*.rs"]\nallowed', 'files = ["src/*.rs"]\nallowed'))
+        code, out = r.run("--base", "main")
+        self.assertEqual(code, 1)
+        self.assertIn("routes (R1): files, pattern changed from the base without a new why", out)
+
+    def test_a_changed_start_end_and_comment_need_a_new_why(self):
+        r = base_repo()
+        r.commit()
+        text = (config().replace("end = '[{;]'", "end = '[{]'").replace('comment = "//"', 'comment = "#"')
+                .replace("start = '\\bfn\\s+\\w+'", "start = '\\bfn\\b'"))
+        r.write("architecture.toml", text)
+        code, out = r.run("--base", "main")
+        self.assertEqual(code, 1)
+        self.assertIn("routes (R1): comment changed from the base without a new why", out)
+        self.assertIn("untyped (R4): end, start changed from the base without a new why", out)
+
+    def test_a_changed_mode_needs_a_new_why(self):
+        r = base_repo()
+        r.commit()
+        r.write("architecture.toml", config().replace('mode = "spans"\n', 'mode = "lines"\n')
+                .replace("start = '\\bfn\\s+\\w+'\n", "").replace("end = '[{;]'\n", ""))
+        code, out = r.run("--base", "main")
+        self.assertEqual(code, 1)
+        self.assertIn("untyped (R4): end, mode, start changed from the base without a new why", out)
+
+    def test_a_narrowed_scope_at_max_0_without_a_why_fails(self):
+        r = base_repo()
+        r.commit()
+        r.write("architecture.toml", config(routes=0, why="").replace("pattern = '/api/'", "pattern = '/api/zzz'"))
+        code, out = r.run("--base", "main")
+        self.assertEqual(code, 1)
+        self.assertIn("routes (R1): pattern changed from the base without a new why", out)
+        self.assertIn("| `routes` | R1 | 1 | 0 | 0 | rescoped |", out)
+
+    def test_a_removed_report_fails(self):
+        r = base_repo()
+        r.commit()
+        r.write("architecture.toml", config().split("[[report]]")[0])
+        code, out = r.run("--base", "main")
+        self.assertEqual(code, 1)
+        self.assertIn("pub (R5): the report is in the base and gone here", out)
+
+    def test_a_narrowed_report_needs_a_new_why(self):
+        r = base_repo()
+        r.commit()
+        r.write("architecture.toml", config().replace("pattern = '^pub '", "pattern = '^pub fn '"))
+        code, out = r.run("--base", "main")
+        self.assertEqual(code, 1)
+        self.assertIn("pub (R5): pattern changed from the base without a new why", out)
+
+    def test_a_lowered_top_needs_a_new_why(self):
+        r = base_repo()
+        r.commit()
+        r.write("architecture.toml", config().replace('files = ["src/**"]\n', 'files = ["src/**"]\ntop = 3\n'))
+        code, out = r.run("--base", "main")
+        self.assertEqual(code, 1)
+        self.assertIn("pub (R5): top changed from the base without a new why", out)
+
+    def test_a_rescoped_report_with_a_why_holds(self):
+        r = base_repo()
+        r.commit()
+        r.write("architecture.toml", config().replace("pattern = '^pub '", "pattern = '^pub fn '") + 'why = "functions only, as the types are counted elsewhere"\n')
+        code, out = r.run("--base", "main")
+        self.assertEqual(code, 0, out)
+
+    def test_a_report_top_written_at_its_default_is_not_a_change(self):
+        r = base_repo()
+        r.commit()
+        r.write("architecture.toml", config() + "top = 10\n")
+        code, out = r.run("--base", "main")
+        self.assertEqual(code, 0, out)
+
+    def test_a_key_written_at_its_default_is_not_a_change(self):
+        r = base_repo()
+        r.commit()
+        r.write("architecture.toml", config().replace('id = "routes"\n', 'id = "routes"\nmode = "lines"\n'))
+        code, out = r.run("--base", "main")
+        self.assertEqual(code, 0, out)
+
+    def test_a_changed_scope_with_a_new_why_holds(self):
+        r = base_repo()
+        r.commit()
+        r.write("architecture.toml", config(routes=2, why="the adapter counted too, until step 4")
+                .replace('allowed = ["src/adapter.rs"]\n', ""))
         code, out = r.run("--base", "main")
         self.assertEqual(code, 0, out)
         self.assertIn("| `routes` | R1 | 1 | 2 | 2 | holds |", out)
@@ -268,6 +400,292 @@ class Globs(unittest.TestCase):
         self.assertTrue(g.match("src/web/api.rs"))
         self.assertFalse(g.match("src/a.rsx"))
         self.assertFalse(architecture.glob_re("src/*.rs").match("src/web/api.rs"))
+
+
+def hits(entry, files):
+    """count() on in-memory files: {path: text}."""
+    base = {"id": "x", "rule": "R4", "what": "x", "files": ["**"], "max": 0}
+    return [(p, n) for p, n, _ in architecture.count({**base, **entry}, sorted(files), files.get)]
+
+
+class Standards(unittest.TestCase):
+    """The standard patterns catch what the 2026-11-24 dry-run grade of
+    tehas-obeya found the repositories' own patterns let through."""
+
+    def test_untyped_fields_behind_newtypes_aliases_and_narrow_pub(self):
+        src = "\n".join([
+            "pub struct AsCame(Value);",              # 1 a newtype, its field private
+            "pub(crate) struct Doc(pub Value);",      # 2
+            "pub type Raw = serde_json::Value;",       # 3 an alias
+            "type Map = BTreeMap<String, Value>;",     # 4
+            "pub struct S {",
+            "    pub(crate) basis: Value,",            # 6 pub(crate)
+            "    pub(super) pin: Option<Value>,",      # 7
+            "    pub doc: Verbatim,",                  # a typed field
+            "    private: Value,",                     # private to the module
+            "}",
+            "pub enum Place {",
+            "    AsCame(Value),",                      # 12 a tuple variant
+            "    Typed(Ticket),",
+            "}",
+            "let v = Value::Null;",                    # a path into Value
+            "// pub x: Value,",                        # a comment
+        ])
+        self.assertEqual(hits({"standard": "rust-untyped-field"}, {"src/a.rs": src}),
+                         [("src/a.rs", n) for n in (1, 2, 3, 4, 6, 7, 12)])
+
+    def test_untyped_signatures_whatever_their_qualifiers(self):
+        src = "\n".join([
+            "pub(crate) async fn a(v: &Value) {}",     # 1
+            "pub(super) const fn b() -> u8 { 0 }",
+            "unsafe fn c(",                            # 3 across lines
+            "    v: Option<Value>,",
+            ") -> u8 {",
+            "fn d() { Value::Null; }",                 # a body is not a signature
+            "    fn e(&self) -> Value;",               # 7 a trait method
+        ])
+        self.assertEqual(hits({"standard": "rust-untyped-signature"}, {"src/a.rs": src}),
+                         [("src/a.rs", n) for n in (1, 3, 7)])
+
+    def test_public_items_count_re_exports(self):
+        src = "pub use crate::web::Site;\npub(crate) use x::*;\npub fn f() {}\npub(crate) mod m;\nuse y::Z;\nfn g() {}\n"
+        self.assertEqual(hits({"standard": "rust-public-item"}, {"src/a.rs": src}),
+                         [("src/a.rs", n) for n in (1, 2, 3, 4)])
+
+    def test_rust_inward_is_an_allowlist_through_super_groups_and_lines(self):
+        files = {"crates/o/src/decide/x.rs": "\n".join([
+            "use super::state::Stage;",               # decide::state: allowed
+            "use super::super::web::Site;",           # 2 web, through super::super
+            "use crate::{plain::Plain, web};",        # 3 grouped
+            "use crate::{",                           # 4 across lines
+            "    plain::Line,",
+            "    store::Store,",
+            "};",
+            "use std::fs;",                           # another crate
+            "fn f() { crate::decide::y::g(); crate::live::push(); }",  # 9
+            "use crate::plain::secret::Key;",        # 10 never
+            "// use crate::web;",
+        ])}
+        entry = {"standard": "rust-inward", "only": ["decide", "plain"], "never": ["plain::secret"]}
+        self.assertEqual(hits(entry, files), [("crates/o/src/decide/x.rs", n) for n in (2, 3, 4, 9, 10)])
+
+    def test_rust_inward_reads_super_from_an_inline_module(self):
+        files = {"src/decide.rs": "\n".join([
+            "pub fn f() {}",
+            "mod inner { }",
+            "#[cfg(test)]",
+            "mod tests {",
+            "    use super::f;",                       # decide::f: allowed
+            "    use super::super::web;",              # 6 web
+            "    fn g() { let s = \"}\"; }",
+            "}",
+            "use super::web::Site;",                  # 9 web, from decide
+        ])}
+        entry = {"standard": "rust-inward", "only": ["decide"]}
+        self.assertEqual(hits(entry, files), [("src/decide.rs", 6), ("src/decide.rs", 9)])
+
+    def test_rust_inward_catches_a_port_that_reaches_its_adapter(self):
+        files = {"crates/o/src/industry.rs": "mod http;\npub mod read;\npub use http::HttpIndustry;\nuse crate::answers::Ticket;\n"}
+        entry = {"standard": "rust-inward", "only": ["answers", "industry"], "never": ["industry::http", "industry::read"]}
+        self.assertEqual(hits(entry, files), [("crates/o/src/industry.rs", n) for n in (1, 2, 3)])
+
+    def test_js_inward_is_an_allowlist_of_files(self):
+        files = {"a/x.model.js": "\n".join([
+            'import { t } from "./obeya-text.js";',
+            'import {',
+            '  board,',
+            '} from "./obeya-board.js";',            # 4
+            'const k = await import("./kit/k.js");',  # 5
+            'import "./obeya-route.js";',
+            'import { h } from "preact";',            # a package
+        ])}
+        entry = {"standard": "js-inward", "only": ["a/obeya-text.js", "a/obeya-route.js", "a/*.model.js"]}
+        self.assertEqual(hits(entry, files), [("a/x.model.js", 4), ("a/x.model.js", 5)])
+
+    def test_cargo_deps_is_an_allowlist_by_package(self):
+        files = {"c/Cargo.toml": "\n".join([
+            "[package]",
+            'name = "core"',
+            "[dependencies]",
+            'serde = "1"',
+            'net = { path = "../net" }',               # 5
+            'web2 = { package = "web", path = "../web" }',  # 6 by its package
+            "[target.'cfg(unix)'.dependencies]",
+            'libc = "0.2"',                            # 8
+            "[dev-dependencies]",
+            'testing = { path = "../testing" }',
+        ])}
+        entry = {"standard": "cargo-deps", "only": ["serde", "web2"]}
+        self.assertEqual(hits(entry, files), [("c/Cargo.toml", n) for n in (5, 6, 8)])
+
+    def test_a_standard_cannot_be_narrowed_or_mixed(self):
+        for extra, said in (
+            ({"pattern": "x", "standard": "rust-public-item"}, "exactly one of pattern and standard"),
+            ({}, "exactly one of pattern and standard"),
+            ({"standard": "rust-public-item", "mode": "spans", "start": "a", "end": "b"}, "mode is fixed by the standard"),
+            ({"standard": "rust-inward"}, "needs only"),
+            ({"standard": "rust-public-item", "only": ["a"]}, "only is for the standards"),
+            ({"pattern": "x", "never": ["a"]}, "only and never need a standard"),
+            ({"standard": "rust-nothing"}, "standard must be one of"),
+        ):
+            c = {"id": "c", "rule": "R4", "what": "w", "files": ["**"], "max": 0, **extra}
+            with self.assertRaises(architecture.ConfigError) as e:
+                architecture.parse(_toml(c), "t")
+            self.assertIn(said, str(e.exception), extra)
+
+    def test_changing_only_is_a_rescope_that_needs_a_new_why(self):
+        r = Repo()
+        r.write(".tehas/coding-standard", "v2\n")
+        toml = 'version = 1\n[[check]]\nid = "in"\nrule = "R8"\nwhat = "inward"\nstandard = "rust-inward"\nonly = [{only}]\nfiles = ["src/decide/**"]\nmax = 0\nwhy = "the core"\n'
+        r.write("architecture.toml", toml.format(only='"decide"'))
+        r.write("src/decide/a.rs", "use crate::decide::b;\n")
+        r.commit()
+        r.write("architecture.toml", toml.format(only='"decide", "web"'))
+        code, out = r.run("--base", "main")
+        self.assertEqual(code, 1)
+        self.assertIn("in (R8): only changed from the base without a new why", out)
+
+
+class StandardsReviewed(unittest.TestCase):
+    """What the independent review of the draft found (2026-11-24)."""
+
+    def test_a_use_tree_with_a_comment_or_raw_ident_ends(self):
+        files = {"src/core.rs": "use crate::{\n  core::a, // note\n  web::b, /* x */\n};\nuse crate::r#web::c;\n"}
+        self.assertEqual(hits({"standard": "rust-inward", "only": ["core"]}, files), [("src/core.rs", 1), ("src/core.rs", 5)])
+
+    def test_a_glob_of_the_root_is_the_root(self):
+        files = {"src/core.rs": "use crate::*;\nuse super::*;\nfn f() { crate::core::g(); }\n"}
+        self.assertEqual(hits({"standard": "rust-inward", "only": ["core"]}, files), [("src/core.rs", 1), ("src/core.rs", 2)])
+        self.assertEqual(hits({"standard": "rust-inward", "only": ["core", "crate"]}, files), [])
+
+    def test_braces_in_comments_and_strings_do_not_move_modules(self):
+        files = {"src/core/x.rs": 'mod t {\n    let a = 1; // {\n    let b = "{\n    {";\n    /* { */\n}\nfn f() { super::y::g(); }\n'}
+        self.assertEqual(hits({"standard": "rust-inward", "only": ["core::x"]}, files), [("src/core/x.rs", 7)])
+
+    def test_the_crate_reached_by_its_own_name(self):
+        files = {"crates/my-lib/src/main.rs": "use my_lib::web::x;\nuse std::fs;\n",
+                 "crates/my-lib/tests/it.rs": "use my_lib::core::y;\nmod common;\nuse common::z;\n"}
+        self.assertEqual(hits({"standard": "rust-inward", "only": ["core", "common"]}, files),
+                         [("crates/my-lib/src/main.rs", 1)])
+
+    def test_enum_variants_wrapped_aliases_and_one_line_structs(self):
+        src = "\n".join([
+            "pub enum E {",
+            "    Foo { v: Value },",                     # 2 a struct variant
+            "    Bar {",                                 # 3
+            "        w: Value,",
+            "    },",
+            "    Baz(HashMap<String, Value>), // x",     # 6
+            "    Qux(",                                  # 7
+            "        Value,",
+            "    ),",
+            "    Typed(u8),",
+            "}",
+            "type J =",                                  # 12
+            "    Value;",
+            "pub struct S { pub v: Value }",            # 14
+            "struct P { v: Value }",                    # private
+            "pub x: u8, // not a Value",
+        ])
+        self.assertEqual(hits({"standard": "rust-untyped-field"}, {"src/a.rs": src}),
+                         [("src/a.rs", n) for n in (2, 3, 6, 7, 12, 14)])
+
+    def test_signatures_past_const_generics_and_inside_one_line_impls(self):
+        src = "fn f(x: S<{1}>, v: Value) {}\nimpl X { fn g(v: Value) {} }\nfn h(a: [u8; 3], v: Value) {}\n"
+        self.assertEqual(hits({"standard": "rust-untyped-signature"}, {"src/a.rs": src}),
+                         [("src/a.rs", n) for n in (1, 2, 3)])
+
+    def test_public_items_with_attributes_macros_and_extern_crates(self):
+        src = '#[cfg(x)] pub fn f() {}\n#[macro_export]\nmacro_rules! m { () => {} }\npub extern crate serde;\n// pub fn g() {}\nlet s = "pub fn h";\n'
+        self.assertEqual(hits({"standard": "rust-public-item"}, {"src/a.rs": src}),
+                         [("src/a.rs", n) for n in (1, 2, 4)])
+
+    def test_js_require_templates_dots_and_split_lines(self):
+        files = {"a/b/m.js": "\n".join([
+            'const x = require("../ui/b.js");',     # 1
+            'const y = await import(`../ui/c.js`);', # 2
+            'import d from "..";',                  # 3
+            'export * from',                        # 4
+            '  "./e.js";',
+            '/* import z from "./z.js" */',
+            '// import w from "./w.js";',
+            'import ok from "./ok.js";',
+        ])}
+        self.assertEqual(hits({"standard": "js-inward", "only": ["a/b/ok.js"]}, files),
+                         [("a/b/m.js", n) for n in (1, 2, 3, 4)])
+
+    def test_odd_configs_are_refused_not_crashes(self):
+        c = {"id": "c", "rule": "R4", "what": "w", "files": ["**"], "max": 0, "standard": ["x"]}
+        with self.assertRaises(architecture.ConfigError):
+            architecture.parse(_toml(c), "t")
+        files = {"c/Cargo.toml": 'target = 3\ndependencies = "x"\n'}
+        self.assertEqual(hits({"standard": "cargo-deps", "only": ["serde"]}, files), [])
+
+
+class StandardsReviewedAgain(unittest.TestCase):
+    """What the second review of the draft found (2026-11-24)."""
+
+    def test_js_slash_star_in_a_string_hides_no_import(self):
+        files = {"web/a.js": 'const g = "src/**/*.js";\nimport x from "../ui/b.js";\nconst u = "http://x/*";\nimport y from "../ui/c.js";\n/* c */\n/** doc */\n'}
+        self.assertEqual(hits({"standard": "js-inward", "only": ["web/**"]}, files), [("web/a.js", 2), ("web/a.js", 4)])
+
+    def test_js_a_directory_and_a_computed_specifier(self):
+        files = {"web/core/a.js": 'import i from "./";\nimport j from ".";\nconst m = await import(`../ui/${n}.js`);\n'}
+        self.assertEqual(hits({"standard": "js-inward", "only": ["web/core/**"]}, files), [("web/core/a.js", 3)])
+
+    def test_nested_crates_take_their_own_root(self):
+        self.assertEqual(architecture.rust_crate("examples/demo/src/main.rs"), ("demo", []))
+        self.assertEqual(architecture.rust_crate("tests/fixtures/p/src/lib.rs"), ("p", []))
+        self.assertEqual(architecture.rust_crate("crates/foo/tests/it/main.rs"), ("foo", []))
+        self.assertEqual(architecture.rust_crate("crates/foo/tests/it/common.rs"), ("foo", ["common"]))
+        self.assertEqual(architecture.rust_crate("crates/foo/src/a/mod.rs"), ("foo", ["a"]))
+
+    def test_the_crate_by_its_package_name_and_dollar_crate(self):
+        files = {"crates/foo/Cargo.toml": '[package]\nname = "tehas-foo"\n',
+                 "crates/foo/tests/it.rs": "use tehas_foo::web::a;\n",
+                 "crates/foo/src/core.rs": "macro_rules! m { () => { $crate::web::g() } }\nfn f() { use crate::{web::b}; }\n"}
+        entry = {"standard": "rust-inward", "only": ["core"], "files": ["**/*.rs"]}
+        self.assertEqual(hits(entry, files), [("crates/foo/src/core.rs", 1), ("crates/foo/src/core.rs", 2), ("crates/foo/tests/it.rs", 1)])
+
+    def test_fields_wrapped_generic_and_late_braced(self):
+        src = "\n".join([
+            "pub struct A {",
+            "    pub v: HashMap<",                       # 2 wrapped
+            "        String,",
+            "        Value,",
+            "    >,",
+            "}",
+            "pub struct S { pub a: u8, b: Value }",     # private b: not counted
+            "pub struct T<X: Into<Vec<u8>>>(Value);",   # 8 nested generics
+            "pub type J<X = Vec<u8>> = Value;",         # 9
+            "pub enum E<X>",
+            "where X: Clone",
+            "{",
+            "    W(Value),",                             # 13
+            "}",
+        ])
+        self.assertEqual(hits({"standard": "rust-untyped-field"}, {"src/a.rs": src}),
+                         [("src/a.rs", n) for n in (2, 8, 9, 13)])
+
+    def test_every_fn_on_a_line_and_macro_export_with_args(self):
+        sig = "trait T { fn f(&self) -> u8; fn g(&self, v: Value); }\n"
+        self.assertEqual(hits({"standard": "rust-untyped-signature"}, {"src/a.rs": sig}), [("src/a.rs", 1)])
+        sig2 = "trait T { fn f(&self) -> u8; }\n"
+        self.assertEqual(hits({"standard": "rust-untyped-signature"}, {"src/a.rs": sig2}), [])
+        pubs = "#[macro_export(local_inner_macros)]\nmacro_rules! m { () => {} }\n"
+        self.assertEqual(hits({"standard": "rust-public-item"}, {"src/a.rs": pubs}), [("src/a.rs", 1)])
+
+
+def _toml(c):
+    def v(x):
+        if isinstance(x, list):
+            return "[" + ", ".join(v(i) for i in x) + "]"
+        if isinstance(x, bool):
+            return "true" if x else "false"
+        if isinstance(x, int):
+            return str(x)
+        return "'" + x + "'"
+    return "version = 1\n[[check]]\n" + "".join(f"{k} = {v(x)}\n" for k, x in c.items())
 
 
 if __name__ == "__main__":

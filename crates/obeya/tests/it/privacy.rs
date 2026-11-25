@@ -4,11 +4,26 @@
 use hyper::Method;
 use serde_json::json;
 
-use obeya::store::Stores;
+use obeya_adapters::gateway::Gateway;
+use obeya_port::Secret;
 
-use crate::common::{KEY, TestDir, World, calls};
+use crate::common::{KEY, World, calls, results};
 
 const F: &str = "/api/f/acme";
+
+/// What each round the model was asked would send, as the gateway writes
+/// it: the privacy checks search what leaves Obeya, not the test's view of
+/// it.
+fn sent(w: &World) -> Vec<String> {
+    let g = Gateway::new("http://127.0.0.1:1/", "main", Secret::new("k"), "a-model").unwrap();
+    let asked = w.model.asked.lock().unwrap();
+    let tools = w.model.tools.lock().unwrap();
+    asked
+        .iter()
+        .zip(tools.iter())
+        .map(|(m, t)| String::from_utf8(g.request(m, t)).unwrap())
+        .collect()
+}
 
 async fn alices_chat(w: &World, c: &str, text: &str) -> String {
     let r = w
@@ -130,10 +145,11 @@ async fn a_mention_of_another_persons_chat_says_nothing_of_it() {
         .await;
     assert_eq!(got.body["lines"][1]["text"].as_str().unwrap(), said);
     // No model was asked for either, so nothing of it went anywhere.
-    assert!(w.model.asked.lock().unwrap().iter().all(|m| {
-        !m.iter()
-            .any(|x| x.to_string().contains("Secret plans") && x.to_string().contains("bob"))
-    }));
+    assert!(
+        sent(&w)
+            .iter()
+            .all(|r| !(r.contains("Secret plans") && r.contains("bob")))
+    );
 }
 
 #[tokio::test]
@@ -196,13 +212,7 @@ async fn a_removed_chat_is_gone_from_search_and_turns() {
     .await;
     w.app.settled().await;
     let asked = w.model.asked.lock().unwrap();
-    let results: Vec<String> = asked
-        .last()
-        .unwrap()
-        .iter()
-        .filter(|m| m["role"] == "tool")
-        .map(|m| m["content"].as_str().unwrap().to_owned())
-        .collect();
+    let results = results(asked.last().unwrap());
     assert!(results[0].contains("Chats are one-to-one"));
     assert!(!results[1].contains("on track"), "{}", results[1]);
 }
@@ -274,9 +284,7 @@ async fn a_turn_sees_only_the_persons_own_chats() {
     alices_chat(&w, &bob, "Bob's private worry").await;
     let alice = w.sign_in("alice").await;
     alices_chat(&w, &alice, "Alice asks about limits").await;
-    let asked = w.model.asked.lock().unwrap();
-    let alices = asked.last().unwrap();
-    let all: String = alices.iter().map(|m| m.to_string()).collect();
+    let all = sent(&w).pop().unwrap();
     assert!(all.contains("Alice asks about limits"));
     assert!(!all.contains("private worry"));
 }
@@ -368,39 +376,8 @@ async fn a_shared_command_says_nothing_of_its_authors_chat() {
     assert!(!got.text.contains(&cid), "{}", got.text);
 }
 
-#[test]
-fn a_shared_store_an_older_obeya_wrote_keeps_no_chat_once_opened() {
-    let dir = TestDir::new();
-    let s = Stores::open(dir.path()).unwrap();
-    s.share_command("acme", "check", "alice", Some("Check what merged."), 1)
-        .unwrap();
-    drop(s);
-    // As an Obeya before 0.6.4 left it: the chat the command was made in
-    // kept beside it.
-    let path = dir.path().join("obeya.db");
-    rusqlite::Connection::open(&path)
-        .unwrap()
-        .execute("UPDATE commands SET cid = 'j1i2j3123'", [])
-        .unwrap();
-    let s = Stores::open(dir.path()).unwrap();
-    let cid: Option<String> = rusqlite::Connection::open(&path)
-        .unwrap()
-        .query_row("SELECT cid FROM commands", [], |r| r.get(0))
-        .unwrap();
-    assert_eq!(cid, None);
-    let shared = s.shared_commands("acme");
-    assert_eq!(shared.len(), 1);
-    assert_eq!(shared[0].by.as_deref(), Some("alice"));
-}
-
 fn shared_cid(w: &World) -> Option<String> {
-    let db = rusqlite::Connection::open(w.dir.path().join("state").join("obeya.db")).unwrap();
-    db.query_row(
-        "SELECT cid FROM commands WHERE by = 'alice' AND name = 'check'",
-        [],
-        |r| r.get(0),
-    )
-    .unwrap()
+    crate::store::shared_cid(&w.dir.path().join("state"))
 }
 
 #[tokio::test]

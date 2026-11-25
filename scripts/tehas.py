@@ -5,8 +5,10 @@
     scripts/tehas.py check [--again]
     scripts/tehas.py pull-dev <tehas checkout> <commit>
     scripts/tehas.py check --dev
+    scripts/tehas.py pull-branch <commit>
+    scripts/tehas.py check --branch [--again]
 
-`pull` downloads the release tarball of tehas-app/tehas at <tag>, checks its
+`pull` downloads the release tarball of tehas-app/tehas-factory at <tag>, checks its
 SHA-256 and its minisign signature (trusted comment "tehas <tag> <file>"),
 takes the files Obeya needs and writes them to vendor/tehas/ with a MANIFEST
 in tehas-industry's format (`cargo xtask tehas pull`), so one parser reads
@@ -24,6 +26,17 @@ and writes a MANIFEST whose first line is `dev <sha>`. `check` refuses such
 a MANIFEST, so the gate fails until the folder is pulled again from a signed
 tag; `check --dev` compares the folder with it.
 
+`pull-branch` is for Obeya's refactor/coding-standard-v2 branch only, while
+nothing is tagged from the v2 branches until tehas 2.0.0, tehas-industry
+2.0.0 and Obeya 1.0.0 are tagged together. It takes the files of one commit
+on tehas's refactor/coding-standard-v2, named by its full sha, fetched from
+GitHub, and refuses a commit the branch does not reach. Its MANIFEST names
+the branch, the commit and `unsigned`. `check` refuses it; `check --branch`
+compares the folder with it, and with --again fetches the branch again and
+checks that it still reaches the commit and that the files are the same.
+The workflow passes --branch only on Obeya's v2 branch, so the branch cannot
+reach main with this pin: at the trio it moves to tehas's signed v2.0.0 tag.
+
 Needs python3, curl, git and openssl 3 (for Ed25519). Nothing here takes a
 token; the release is public.
 """
@@ -39,7 +52,7 @@ import sys
 import tarfile
 import tempfile
 
-REPO = "tehas-app/tehas"
+REPO = "tehas-app/tehas-factory"
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 VENDOR = os.path.join(ROOT, "vendor", "tehas")
 MANIFEST = "MANIFEST"
@@ -47,12 +60,15 @@ KEY = "host/release/minisign.pub"
 RELEASE_FILES = [
     KEY,
     "host/fun/theme-beesknees26.css",
-    "host/fun/business.css",
+    "host/fun/pages.css",
     "host/fun/favicon.svg",
     "host/fun/tehas-logotype.svg",
     "host/fun/IBMPlex-OFL.txt",
 ]
 KIT = "host/fun/kit/"
+BRANCH = "refactor/coding-standard-v2"
+# Where `pull-branch` fetches from; the tests point it at a local repository.
+GIT_URL = os.environ.get("TEHAS_GIT_URL") or f"https://github.com/{REPO}"
 HEAD = (
     "# The tehas files Obeya wears, at one tehas release, written by\n"
     "# `scripts/tehas.py pull <tag>`. Never edit this folder by hand:\n"
@@ -63,6 +79,12 @@ DEV_HEAD = (
     "# NOT A RELEASE. The tehas files Obeya wears, from one commit of a\n"
     "# tehas checkout, written by `scripts/tehas.py pull-dev`. The gate\n"
     "# refuses this MANIFEST: pull a signed tag before this merges.\n"
+)
+BRANCH_HEAD = (
+    "# NOT A RELEASE, and unsigned. The tehas files Obeya wears, from one\n"
+    "# commit on tehas's refactor/coding-standard-v2, written by\n"
+    "# `scripts/tehas.py pull-branch <commit>`, for Obeya's v2 branch only.\n"
+    "# At the trio it moves to tehas's signed v2.0.0 tag.\n"
 )
 
 
@@ -198,13 +220,15 @@ def render(tag, commit, release, files):
 
 
 def parse(text):
-    m = {"dev": None, "tag": None, "commit": None, "release": None, "files": {}}
+    m = {"dev": None, "branch": None, "unsigned": False, "tag": None, "commit": None, "release": None, "files": {}}
     for line in text.splitlines():
         if not line or line.startswith("#"):
             continue
         w = line.split(" ")
-        if w[0] in ("dev", "tag", "commit") and len(w) == 2:
+        if w[0] in ("dev", "branch", "tag", "commit") and len(w) == 2:
             m[w[0]] = w[1]
+        elif w == ["unsigned"]:
+            m["unsigned"] = True
         elif w[0] == "release" and len(w) == 3:
             m["release"] = w[2]
         elif w[0] == "file" and len(w) == 3:
@@ -215,6 +239,11 @@ def parse(text):
         check_sha(m["dev"])
         if m["tag"] or m["release"] or m["commit"] != m["dev"]:
             fail(f"{MANIFEST}: a dev MANIFEST names its commit twice and no tag or release")
+        return m
+    if m["branch"] or m["unsigned"]:
+        if m["branch"] != BRANCH or not m["unsigned"] or m["tag"] or m["release"] or not m["commit"]:
+            fail(f"{MANIFEST}: a branch MANIFEST names {BRANCH}, its commit and unsigned, and no tag or release")
+        check_sha(m["commit"])
         return m
     for k in ("tag", "commit", "release"):
         if not m[k]:
@@ -316,16 +345,45 @@ def pull_dev(checkout, commit):
                            capture_output=True, text=True)
     if found.returncode != 0 or found.stdout.strip() != commit:
         fail(f"{checkout} has no commit {commit}")
-    files = {}
-    for path in git(checkout, "ls-tree", "-r", "--name-only", "-z", commit, "--", "host/").decode().split("\0"):
-        if path and wanted(path):
-            files[path] = git(checkout, "cat-file", "blob", f"{commit}:{path}")
-    complete(f"commit {commit}", files)
+    files = commit_files(checkout, commit)
     out = f"dev {commit}\n" + DEV_HEAD + f"commit {commit}\n"
     for path in sorted(files):
         out += f"file {sha256(files[path])} {path}\n"
     write(files, out)
     print(f"vendor/tehas: {len(files)} files from commit {commit[:12]}, NOT A RELEASE: repin to a signed tag")
+
+
+def commit_files(checkout, commit):
+    files = {}
+    for path in git(checkout, "ls-tree", "-r", "--name-only", "-z", commit, "--", "host/").decode().split("\0"):
+        if path and wanted(path):
+            files[path] = git(checkout, "cat-file", "blob", f"{commit}:{path}")
+    complete(f"commit {commit}", files)
+    return files
+
+
+def branch_files(commit):
+    """The files of one commit that tehas's v2 branch reaches, fetched now."""
+    check_sha(commit)
+    with tempfile.TemporaryDirectory() as tmp:
+        git(tmp, "init", "-q", "--bare")
+        # Blobs come only for the files read, so this stays small.
+        git(tmp, "fetch", "-q", "--filter=blob:none", GIT_URL, f"refs/heads/{BRANCH}:refs/heads/tip")
+        # A commit the branch does not reach is not fetched, so either test fails it.
+        found = subprocess.run(["git", "-C", tmp, "cat-file", "-e", commit + "^{commit}"], capture_output=True)
+        reach = subprocess.run(["git", "-C", tmp, "merge-base", "--is-ancestor", commit, "tip"], capture_output=True)
+        if found.returncode != 0 or reach.returncode != 0:
+            fail(f"tehas's {BRANCH} does not reach {commit}")
+        return commit_files(tmp, commit)
+
+
+def pull_branch(commit):
+    files = branch_files(commit)
+    out = BRANCH_HEAD + f"branch {BRANCH}\ncommit {commit}\nunsigned\n"
+    for path in sorted(files):
+        out += f"file {sha256(files[path])} {path}\n"
+    write(files, out)
+    print(f"vendor/tehas: {len(files)} files from tehas's {BRANCH} at {commit[:12]}, unsigned, NOT A RELEASE")
 
 
 def differences(want, have, tag):
@@ -339,7 +397,7 @@ def differences(want, have, tag):
     return out
 
 
-def check(again, dev=False):
+def check(again, dev=False, branch=False):
     path = os.path.join(VENDOR, MANIFEST)
     if not os.path.isfile(path):
         fail("vendor/tehas has no MANIFEST: run scripts/tehas.py pull <tag>")
@@ -350,6 +408,22 @@ def check(again, dev=False):
              "run scripts/tehas.py pull <tag> with a signed tag that holds it")
     if dev and not m["dev"]:
         fail("vendor/tehas is a release pull: run scripts/tehas.py check")
+    if m["branch"] and not branch:
+        fail(f"vendor/tehas is an unsigned pull of tehas's {BRANCH} at {m['commit']}, not a signed release: "
+             "run scripts/tehas.py pull <tag> with tehas's signed tag")
+    if branch and not m["branch"]:
+        fail("vendor/tehas is not a branch pull: run scripts/tehas.py check")
+    if branch:
+        where = f"tehas's {BRANCH} at {m['commit'][:12]}"
+        problems = differences(m["files"], read_folder(), where)
+        if again and not problems:
+            problems = differences({p: sha256(d) for p, d in branch_files(m["commit"]).items()}, read_folder(), where)
+        for p in problems:
+            print("tehas: " + p, file=sys.stderr)
+        if problems:
+            sys.exit(1)
+        print(f"vendor/tehas matches {where}, unsigned, NOT A RELEASE")
+        return
     if dev:
         problems = differences(m["files"], read_folder(), "commit " + m["dev"][:12])
         for p in problems:
@@ -383,6 +457,10 @@ def main(args):
         pull_dev(args[1], args[2])
     elif args == ["check", "--dev"]:
         check(False, dev=True)
+    elif args[:1] == ["pull-branch"] and len(args) == 2:
+        pull_branch(args[1])
+    elif args in (["check", "--branch"], ["check", "--branch", "--again"]):
+        check(len(args) == 3, branch=True)
     else:
         print(__doc__.split("\n\n")[1], file=sys.stderr)
         sys.exit(64)

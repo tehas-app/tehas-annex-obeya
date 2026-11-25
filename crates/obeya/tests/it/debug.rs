@@ -6,12 +6,13 @@ use std::time::Duration;
 
 use http_body_util::BodyExt as _;
 use hyper::Method;
-use obeya::answers::{self, Flow};
+use obeya::config::Factory;
 use obeya::debug;
 use obeya::fixture::{self, FixtureIndustry, FixtureModel, World as Sample};
-use obeya::memory::LocalMemory;
-use obeya::store::{Line, Stores};
 use obeya::web::App;
+use obeya_adapters::memory::LocalMemory;
+use obeya_core::answers::{self, Flow};
+use obeya_store::{Line, Speaker, SqliteStore, Store};
 use serde_json::{Value, json};
 
 use crate::common::{TestDir, site};
@@ -28,15 +29,13 @@ fn industry_sample() -> Value {
          "says": "janit added tehas:ready", "read_from": "person"},
         {"at": "2026-11-20T10:02:00Z", "who": "acme-bot", "kind": "comment", "id": 101,
          "url": "https://github.example/acme/acme-web/issues/431#issuecomment-101",
-         "body": "**The question**\n\n- [ ] Per account\n- [x] Per address", "by_bot": true},
+         "body": "**The question**\n\n- Per account\n- Per address", "by_bot": true},
         {"at": "2026-11-20T10:02:30Z", "who": null, "kind": "factory", "from": "factory_sessions",
          "plan_line": {"id": "plan-431-1", "issue": 431, "kind": "plan", "turn": 1, "outcome": "finished",
                        "startedAt": "2026-11-20T10:02:30Z", "endedAt": "2026-11-20T10:04:00Z"},
          "turn": 1, "started": "2026-11-20T10:02:30Z", "ended": "2026-11-20T10:04:00Z", "input": null},
         {"at": "2026-11-20T10:03:00Z", "who": null, "kind": "state", "from": "Queued", "to": "Question",
          "says": "The factory asked a question", "read_from": "factory"},
-        {"at": "2026-11-20T10:05:00Z", "who": "janit", "kind": "edit", "comment_id": 101, "editor": "janit",
-         "ticked": ["Per address"], "from": "history"},
         {"at": "2026-11-20T10:06:00Z", "who": "janit", "kind": "press", "press_kind": null, "choice": null,
          "words": "janit answered: Per address",
          "wrote": {"what": "comment", "url": "https://github.example/acme/acme-web/issues/431#issuecomment-103"},
@@ -62,13 +61,14 @@ fn ms(at: &str) -> i64 {
     base + (m * 60 + s) * 1000
 }
 
-fn line(seq: u64, at: &str, who: &str, text: &str, data: Value) -> Line {
+/// A line as the store reads it, its data as stored.
+fn line(seq: u64, at: &str, who: Speaker, text: &str, data: Value) -> Line {
     Line {
         seq,
         at: ms(at),
-        who: who.to_owned(),
+        who,
         text: text.to_owned(),
-        data,
+        data: serde_json::from_value(data).unwrap(),
     }
 }
 
@@ -77,7 +77,7 @@ fn industrys_sample_reads_and_the_report_answers_too() {
     let flow: Flow = answers::read(&industry_sample()).unwrap();
     assert_eq!(
         (flow.issue, flow.events.len(), flow.capped),
-        (431, 10, false)
+        (431, 9, false)
     );
     assert_eq!(flow.events[3].who, None);
     let can = answers::read::<answers::ReportCan>(
@@ -96,7 +96,7 @@ fn industrys_sample_reads_and_the_report_answers_too() {
 #[test]
 fn the_events_are_merged_oldest_first_with_their_time_and_who() {
     assert_eq!(
-        obeya::bridge::rfc3339(ms("2026-11-20T10:00:00Z")),
+        obeya_core::bridge::rfc3339(ms("2026-11-20T10:00:00Z")),
         "2026-11-20T10:00:00Z"
     );
     let flow: Flow = answers::read(&industry_sample()).unwrap();
@@ -105,24 +105,25 @@ fn the_events_are_merged_oldest_first_with_their_time_and_who() {
         line(
             1,
             "2026-11-20T10:04:30Z",
-            "person",
+            Speaker::Person,
             &format!("Is it answered? My token is {ghp}"),
             json!({"files": [{"id": "f1", "name": "shot.png", "kind": "image", "size": 1234, "data": "AAAA"}]}),
         ),
         line(
             2,
             "2026-11-20T10:05:30Z",
-            "helper",
+            Speaker::Helper,
             "Answer it here.",
             json!({"choices": {"offer": false, "chosen": "c2", "items": [
-                 {"id": "c1", "label": "Per account"}, {"id": "c2", "label": "Per address"}]}}),
+                 {"id": "c1", "label": "Per account", "enabled": true, "why": null, "action": {"kind": "reply"}},
+                 {"id": "c2", "label": "Per address", "enabled": true, "why": null, "action": {"kind": "reply"}}]}}),
         ),
         line(
             3,
             "2026-11-20T10:06:00Z",
-            "note",
+            Speaker::Note,
             "@janit answered Per address on #431",
-            json!({"pressed": {"n": 431}}),
+            json!({"pressed": {"n": 431, "kind": "answer", "choice": "Per address", "at": 1}}),
         ),
     ];
     let records = vec![
@@ -154,10 +155,10 @@ fn the_events_are_merged_oldest_first_with_their_time_and_who() {
     sorted.sort();
     assert_eq!(ats, sorted, "oldest first");
     // The person's message comes between the factory's first turn and the
-    // edit, as the clock had it.
+    // press, as the clock had it.
     let at = |kind: &str| out.events.iter().position(|e| e["kind"] == kind).unwrap();
     assert!(
-        at("factory") < at("message") && at("message") < at("given") && at("given") < at("edit")
+        at("factory") < at("message") && at("message") < at("given") && at("given") < at("press")
     );
     // Industry's press, then Obeya's note and its record, all in one second.
     assert!(at("press") < at("note") && at("note") < at("sent"));
@@ -313,10 +314,13 @@ struct Fx {
 impl Fx {
     fn new() -> Fx {
         let dir = TestDir::new();
-        let stores = Arc::new(Stores::open(dir.path()).unwrap());
+        let stores: Arc<dyn Store> =
+            Arc::new(SqliteStore::open(dir.path(), obeya::clock::now_ms).unwrap());
         let world = Arc::new(Sample::new());
         let mut s = site();
-        s.factories = [(fixture::FACTORY.to_owned(), None)].into_iter().collect();
+        s.factories = [(fixture::FACTORY.to_owned(), Factory { dashboard: None })]
+            .into_iter()
+            .collect();
         let app = Arc::new(
             App::new(
                 s,
@@ -328,7 +332,7 @@ impl Fx {
             )
             .with_fixture(Arc::clone(&world), Duration::from_millis(10)),
         );
-        fixture::seed(&app, false).unwrap();
+        fixture::seed(&world, &*app.stores, &*app.memory, false, app.now()).unwrap();
         Fx {
             app,
             world,
@@ -557,14 +561,14 @@ async fn filing_shows_only_to_who_may_and_sends_the_output_masked() {
 #[test]
 fn clearing_ones_history_clears_the_records() {
     let dir = TestDir::new();
-    let stores = Stores::open(dir.path()).unwrap();
+    let stores = SqliteStore::open(dir.path(), obeya::clock::now_ms).unwrap();
     let p = stores.person("alice").unwrap();
-    let c = obeya::store::Chat {
+    let c = obeya_store::Chat {
         cid: "s6jm98q59".into(),
         factory: "acme".into(),
         helper: "Mustikka".into(),
         title: None,
-        kind: "ticket".into(),
+        kind: obeya_store::ChatKind::Ticket,
         ticket: Some(431),
         draft: None,
         kept: false,

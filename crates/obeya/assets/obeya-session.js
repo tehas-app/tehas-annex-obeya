@@ -1,9 +1,9 @@
-// The session of the work on a ticket: the console of what the factory's
-// agent does, in a dialog, read a piece at a time through industry. It
-// opens on the latest piece and follows the end while the work runs, until
-// the person scrolls up. Text only: it is never read as markup. Loaded on
-// first use.
+// A ticket's session: the console of what the factory's agent does, in a
+// dialog, read a piece at a time through industry. It opens on the latest
+// piece and follows the end while the work runs, until the person scrolls
+// up. Text only: it is never read as markup. Loaded on first use.
 import { DOWN } from "./obeya-text.js";
+/** @import { Page, SessionPiece } from "./obeya-types" */
 
 /** How often a live session is read again, in ms. */
 const EVERY = 2000;
@@ -20,10 +20,10 @@ const el = (d, tag, cls, text) => {
 
 /**
  * Opens the session of ticket `n`.
- * @param {any} P the page's context: call, api, d, w @param {number} n
+ * @param {Page} P @param {number} n
  */
 export function openSession(P, n) {
-  const d = /** @type {Document} */ (P.d), w = /** @type {Window} */ (P.w);
+  const d = P.d, w = P.w;
   const dlg = /** @type {HTMLDialogElement} */ (el(d, "dialog", "obeya-sheet obeya-wide obeya-session"));
   dlg.setAttribute("aria-labelledby", "obeya-session-title");
   const head = el(d, "div", "obeya-sheet-head"), hd = el(d, "div");
@@ -53,11 +53,11 @@ export function openSession(P, n) {
 
   async function read() {
     if (!open) return;
-    const a = await P.call("GET", P.api + "/t/" + n + "/session" + (next == null ? "" : "?offset=" + next));
+    const a = await P.ask.sessionPage(n, next);
     if (!open) return;
     log.removeAttribute("aria-busy");
-    if (a.status !== 200) { state.textContent = a.status === 404 ? "This ticket is not open here." : DOWN; return; }
-    const b = a.body || {};
+    if (!a.ok) { state.textContent = a.why === "missing" ? "This ticket is not open here." : DOWN; return; }
+    const b = /** @type {SessionPiece} */ (a.body || {});
     if (!b.run) { state.textContent = "Nothing is being worked on for #" + n + " now."; return; }
     // A new run started: its console starts afresh, from its latest piece.
     if (run && b.run !== run && next != null) { run = b.run; next = null; log.textContent = ""; return read(); }

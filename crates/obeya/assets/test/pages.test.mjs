@@ -24,10 +24,10 @@ import { join, dirname, posix } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const HERE = join(dirname(fileURLToPath(import.meta.url)), "..");
-const BUSINESS = join(HERE, "..", "..", "..", "vendor", "tehas", "host", "fun", "business.css");
+const PAGES = join(HERE, "..", "..", "..", "vendor", "tehas", "host", "fun", "pages.css");
 
-/** The dashboard's rules the first view takes, from business.rules, which build.rs serves too. */
-export const SHARED = readFileSync(join(HERE, "business.rules"), "utf8").split("\n").map((l) => l.trim()).filter((l) => l && !l.startsWith("#"));
+/** The dashboard's rules the first view takes, from pages.rules, which build.rs serves too as business.css. */
+export const SHARED = readFileSync(join(HERE, "pages.rules"), "utf8").split("\n").map((l) => l.trim()).filter((l) => l && !l.startsWith("#"));
 
 /** @param {string} name */
 const bytes = (name) => readFileSync(join(HERE, name)).length;
@@ -106,7 +106,7 @@ function rules(css) {
 export function picked() {
   const seen = new Set();
   let body = "";
-  for (const r of rules(readFileSync(BUSINESS, "utf8"))) {
+  for (const r of rules(readFileSync(PAGES, "utf8"))) {
     const head = r.slice(0, r.indexOf("{")).split(/\s+/).filter(Boolean).join(" ");
     if (!SHARED.includes(head)) continue;
     if (seen.has(head)) throw new Error(head + ": two rules");
@@ -114,7 +114,7 @@ export function picked() {
     body += r.trim() + "\n";
   }
   const missing = SHARED.filter((s) => !seen.has(s));
-  if (missing.length) throw new Error("business.css has no rule for " + missing.join(" | "));
+  if (missing.length) throw new Error("pages.css has no rule for " + missing.join(" | "));
   return "@layer theme, base, kit, page;\n@layer base {\n" + body + "\n}\n";
 }
 
@@ -353,15 +353,12 @@ test("the kit is as its MANIFEST says, every file listed", () => {
   assert.deepEqual(kitFiles().filter((f) => f !== "kit/MANIFEST").map((f) => f.slice(4)), listed.map((l) => l[3]).sort());
 });
 
-test("the kit's types name what the kit exports", () => {
-  // An overload is one name.
-  const types = (/** @type {string} */ f) => [...new Set([...readFileSync(join(HERE, "test", "types", f), "utf8").matchAll(/^export (?:function|const|class) (\w+)/gm)].map((m) => m[1]))].sort();
+test("the kit's Solid types name what its library exports", () => {
+  // tsc reads the kit's modules and their JSDoc as they are; the bundle it
+  // cannot read, so its .d.ts must name the same exports. An overload is one name.
+  const types = [...new Set([...readFileSync(join(HERE, "kit", "vendor", "solid.d.ts"), "utf8").matchAll(/^export (?:function|const|class) (\w+)/gm)].map((m) => m[1]))].sort();
   const lib = text(LIBRARY).match(/export\{([^}]*)\}/);
   assert.ok(lib, "the library has one export list");
   assert.deepEqual(lib[1].split(",").map((x) => x.split(" as ").pop().trim()).sort(), [...EXPORTS].sort());
-  assert.deepEqual(types("kit/vendor/solid.d.ts"), [...EXPORTS].sort());
-  for (const f of ["island", "feed", "state", "parts", "stream", "press", "request"]) {
-    const js = [...code("kit/" + f + ".js").matchAll(/^export (?:async )?(?:function|const|class) (\w+)/gm)].map((m) => m[1]).sort();
-    assert.deepEqual(types("kit/" + f + ".d.ts"), js, f);
-  }
+  assert.deepEqual(types, [...EXPORTS].sort());
 });

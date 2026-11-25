@@ -8,16 +8,9 @@
 // the tour changes with it, here and in the prototype's TOUR; the oracle's
 // tour scenario fails while a step points at nothing. Loaded on first use.
 import { button, css, el } from "./obeya-kit.js";
+/** @import { Page, Person, TourPart, TourStep } from "./obeya-types" */
 
-/**
- * A step: its title and words; `at`, the places it points at, the first one
- * on the page and drawn (none: the card sits in the middle); `show`, what to
- * open first. A part with `side` opens the side on a narrow screen.
- * @typedef {{ title: string, text: string, at?: string[], show?: { mega?: string, board?: boolean, menu?: boolean } }} Step
- * @typedef {{ key: string, name: string, side?: boolean, steps: Step[] }} Part
- */
-
-/** @type {Part[]} */
+/** @type {TourPart[]} */
 export const TOUR = [
   { key: "start", name: "Obeya", steps: [
     { title: "A tour of Obeya", text: "Obeya is the factory's big room. Here you see how the work stands, talk it through with your helper, and decide where it goes. The tour shows each part of the page in turn. It changes nothing, and you can leave it at any point or pick a part above." },
@@ -53,8 +46,8 @@ export const TOUR = [
 ];
 const STEPS = TOUR.flatMap((part, pi) => part.steps.map((step, k) => ({ ...step, part, pi, k })));
 
-/** @type {any} */
-let P = null;
+/** @type {Page} */
+let P;
 /** @type {HTMLDialogElement | null} */
 let dlg = null;
 /** @type {number | null} */
@@ -68,7 +61,7 @@ const opened = { sheet: false, side: false };
 
 /**
  * Opens the tour at its start. `first`: on a first sign-in, by the page.
- * @param {any} page what the page gives the parts loaded later
+ * @param {Page} page what the page gives the parts loaded later
  * @param {boolean} [first]
  */
 export async function tour(page, first = false) {
@@ -93,7 +86,7 @@ export async function tour(page, first = false) {
     });
   }
   // Offered once: the person's store keeps that it was.
-  if (!P.S().toured) { P.set({ toured: true }); P.call("POST", P.api + "/toured", {}).catch(() => {}); }
+  if (!P.S().toured) { P.set({ toured: true }); P.ask.toured(); }
   back = first ? /** @type {HTMLElement} */ (d.getElementById("obeya-box")) : /** @type {HTMLElement} */ (d.getElementById("obeya-user"));
   at = 0;
   dlg.showModal();
@@ -116,18 +109,18 @@ function go(i) { if (at != null && i >= 0 && i < STEPS.length) { at = i; draw();
 
 /**
  * What a step shows, opened through the page's store without writing the
- * address. @param {NonNullable<Step["show"]>} s @param {Part | null} part
+ * address. @param {NonNullable<TourStep["show"]>} s @param {TourPart | null} part
  */
 function show(s, part) {
   const S = P.S(), d = P.d;
-  /** @type {Record<string, any>} */
+  /** @type {Partial<Person>} */
   const p = {};
   if ((S.mega || null) !== (s.mega || null)) p.mega = s.mega || null;
   if (s.board && !(S.sheet && S.sheet.kind === "milestones")) { p.sheet = { kind: "milestones", plan: null, want: false, save: "idle" }; opened.sheet = true; }
   else if (!s.board && opened.sheet) { opened.sheet = false; if (S.sheet && S.sheet.kind === "milestones") p.sheet = null; }
   if (Object.keys(p).length) P.set(p);
   if (p.sheet) P.loadReleases();
-  const pop = /** @type {any} */ (d.getElementById("obeya-user-pop"));
+  const pop = d.getElementById("obeya-user-pop");
   if (pop && pop.showPopover) {
     const open = popped(pop);
     if (s.menu && !open) pop.showPopover(); else if (!s.menu && open) pop.hidePopover();
@@ -192,7 +185,7 @@ function draw() {
 function place(once) {
   if (at == null || !dlg) return;
   const step = STEPS[at], d = P.d, w = P.w;
-  const found = (step.at || []).map((s) => d.querySelector(s)).filter(Boolean);
+  const found = (step.at || []).map((s) => d.querySelector(s)).filter((x) => x != null);
   const t = found.find((x) => x.getClientRects().length && x.getBoundingClientRect().width > 0);
   dlg.dataset.obeyaPoints = !step.at ? "none" : found.length ? "yes" : "no";
   dlg.classList.toggle("obeya-tour-free", !t);

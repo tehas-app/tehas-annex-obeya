@@ -6,7 +6,7 @@ owner's (AGENTS.md, rule 7).
 
 ## What a release is
 
-A tag `vX.Y.Z` runs `.github/workflows/release.yml`. It runs the gate
+A tag `vX.Y.Z`, or an alpha `vX.Y.Z-alpha.N`, runs `.github/workflows/release.yml`. An alpha is published as a pre-release, so it is never the latest release. Only the PM cuts the trio's alpha tags. An alpha may carry the vendored tehas files unsigned, from one exact commit on tehas's v2 branch, checked against that commit fetched again (`scripts/tehas.py check --branch --again`); a beta, a release candidate or a final needs a signed tehas release (the owner, 2026-11-24). It runs the gate
 (`check.yml`), checks that the tag is the version in `crates/obeya/Cargo.toml`,
 pulls the vendored tehas release again and compares, builds `tehas-obeya`
 static (musl) for x86_64 and aarch64, packs and signs each, and publishes
@@ -116,10 +116,24 @@ writes it:
   line is `dev <sha>`. `check` and `check --again` refuse it, so the gate
   fails and nothing with it merges or is tagged; `check --dev` compares
   the folder with it. Pull a signed tag before the branch merges.
-  `scripts/tehas_test.py` checks all three, with no network.
+- `scripts/tehas.py pull-branch <commit>` is for Obeya's
+  `refactor/coding-standard-v2` only, while nothing is tagged from the v2
+  branches until tehas 2.0.0, tehas-industry 2.0.0 and Obeya 1.0.0 are
+  tagged together. It fetches tehas's `refactor/coding-standard-v2` from
+  GitHub, refuses a commit the branch does not reach, and takes the same
+  files from that commit, named by its full sha. Its MANIFEST names
+  `branch refactor/coding-standard-v2`, the `commit` and `unsigned`.
+  `check` refuses it; `check --branch` compares the folder with it, and
+  `check --branch --again` fetches the branch again and compares. The
+  gate takes it only on a pull request into Obeya's v2 branch, so a pull
+  request into main fails until the folder is pulled from a signed tag:
+  at the trio, tehas's v2.0.0. Pull again whenever tehas's kit changes on
+  its branch.
+  `scripts/tehas_test.py` checks all four, with no network.
 
-A pull takes the theme, the business rules, the logo and logotype, the
-fonts, tehas's key and the front-end kit (`host/fun/kit/`, tehas
+A pull takes the theme, the business rules (`host/fun/pages.css`, of which
+the build serves the rules `assets/pages.rules` names as `business.css`),
+the logo and logotype, the fonts, tehas's key and the front-end kit (`host/fun/kit/`, tehas
 `host/docs/frontend.md`), which must match its own MANIFEST.
 
 The build stops when a vendored file the pages need is missing, so no

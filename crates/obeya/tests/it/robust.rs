@@ -8,11 +8,15 @@ use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
 use hyper::Method;
-use obeya::industry::Down;
-use obeya::store::{Chat, PERSON_VERSION, SHARED_VERSION, Stores};
+use obeya_core::answers::Verbatim;
+use obeya_core::asks::{AsCame, MoveAsk, Place, ReleaseKind};
+use obeya_core::decide::releases::Slot;
+use obeya_core::outcomes::{Down, Fail, Refusal, Why};
+use obeya_store::{Chat, Draft, LineData, Speaker, SqliteStore, Store};
 use serde_json::{Value, json};
 
-use crate::common::{self, NOW, TestDir, URL, World, site};
+use crate::common::{self, Ask, NOW, Sent, TestDir, URL, World, site};
+use crate::store::{break_lines, later_line, many_chats};
 
 const F: &str = "/api/f/acme";
 const NOT_FROM_PAGE: &str = "This press must come from the page itself.";
@@ -24,7 +28,7 @@ fn chat(cid: &str) -> Chat {
         factory: "acme".to_owned(),
         helper: "Puolukka".to_owned(),
         title: None,
-        kind: "wizard".to_owned(),
+        kind: obeya_store::ChatKind::Wizard,
         ticket: None,
         draft: None,
         kept: false,
@@ -34,18 +38,6 @@ fn chat(cid: &str) -> Chat {
         at: 1,
         version: 1,
     }
-}
-
-fn user_version(path: &std::path::Path) -> i64 {
-    rusqlite::Connection::open(path)
-        .unwrap()
-        .query_row("PRAGMA user_version", [], |r| r.get(0))
-        .unwrap()
-}
-
-fn person_file(root: &std::path::Path, login: &str) -> std::path::PathBuf {
-    root.join("people")
-        .join(format!("{}.db", obeya::store::key_of(login)))
 }
 
 async fn new_chat(w: &World, c: &str) -> (String, Value) {
@@ -73,166 +65,76 @@ async fn lines(w: &World, c: &str, cid: &str) -> Vec<Value> {
         .clone()
 }
 
-// ------------------------------------------------------------ the store
+// ---------------------------------------------------------------- industry's bytes
 
+/// A yes whose bytes are not JSON is a failure, never an empty answer: an
+/// empty body, a cut-short document and a proxy's page each fail as
+/// unreadable, while a truly empty document is industry's answer, read as
+/// it came. A no whose body cannot be read is still the no.
 #[test]
-fn a_new_store_is_at_this_obeyas_schema() {
-    let dir = TestDir::new();
-    let s = Stores::open(dir.path()).unwrap();
-    s.person("alice").unwrap();
-    drop(s);
-    assert_eq!(user_version(&dir.path().join("obeya.db")), SHARED_VERSION);
-    assert_eq!(
-        user_version(&person_file(dir.path(), "alice")),
-        PERSON_VERSION
-    );
-}
-
-#[test]
-fn an_older_store_moves_forward_on_start() {
-    let dir = TestDir::new();
-    std::fs::create_dir_all(dir.path().join("people")).unwrap();
-    // A person's file as it was before the version was kept: version 0,
-    // and no `kept` column.
-    let path = person_file(dir.path(), "alice");
-    let old = rusqlite::Connection::open(&path).unwrap();
-    old.execute_batch(
-        "CREATE TABLE chats (cid TEXT PRIMARY KEY, factory TEXT NOT NULL, helper TEXT NOT NULL,
-           title TEXT, kind TEXT NOT NULL, ticket INTEGER, draft TEXT, filed INTEGER, pinned_at INTEGER,
-           unread TEXT, waiting INTEGER NOT NULL DEFAULT 0, at INTEGER NOT NULL, version INTEGER NOT NULL DEFAULT 1);
-         INSERT INTO chats (cid, factory, helper, kind, at) VALUES ('k7m2q9x4a', 'acme', 'Puolukka', 'wizard', 5);",
-    )
-    .unwrap();
-    drop(old);
-    let s = Stores::open(dir.path()).unwrap();
-    // Moved forward on start, before anyone asked for the person.
-    assert_eq!(user_version(&path), PERSON_VERSION);
-    let p = s.person("alice").unwrap();
-    let c = p.chat("acme", "k7m2q9x4a").unwrap().unwrap();
-    assert!(!c.kept);
-    p.set_kept("k7m2q9x4a", true).unwrap();
-}
-
-#[test]
-fn a_failed_migration_leaves_the_file_as_it_was() {
-    let dir = TestDir::new();
-    std::fs::create_dir_all(dir.path().join("people")).unwrap();
-    let path = person_file(dir.path(), "alice");
-    let old = rusqlite::Connection::open(&path).unwrap();
-    // A table where the schema wants an index of the same name: the step
-    // fails part way.
-    old.execute_batch("CREATE TABLE uses_at (x INTEGER);")
-        .unwrap();
-    drop(old);
-    let e = Stores::open(dir.path()).err().unwrap();
-    assert!(!e.newer);
-    let db = rusqlite::Connection::open(&path).unwrap();
-    let tables: i64 = db
-        .query_row(
-            "SELECT COUNT(*) FROM sqlite_master WHERE name IN ('chats', 'lines', 'memory')",
-            [],
-            |r| r.get(0),
-        )
-        .unwrap();
-    assert_eq!(tables, 0, "nothing of the step stays");
-    assert_eq!(user_version(&path), 0);
-}
-
-#[test]
-fn a_store_a_newer_obeya_wrote_is_refused() {
-    for which in ["shared", "person"] {
-        let dir = TestDir::new();
-        let s = Stores::open(dir.path()).unwrap();
-        s.person("alice").unwrap();
-        drop(s);
-        let path = if which == "shared" {
-            dir.path().join("obeya.db")
-        } else {
-            person_file(dir.path(), "alice")
-        };
-        rusqlite::Connection::open(&path)
-            .unwrap()
-            .pragma_update(None, "user_version", 99)
-            .unwrap();
-        let e = Stores::open(dir.path()).err().unwrap();
-        assert!(e.newer, "{which}: {e}");
-        assert!(e.why.contains("newer"), "{e}");
-        assert!(!e.why.contains("alice"), "no login in the message: {e}");
-        // Left as it was.
-        assert_eq!(user_version(&path), 99);
+fn an_unreadable_yes_is_a_failure_never_an_empty_answer() {
+    use obeya_adapters::industry::read;
+    let unreadable: [&[u8]; 4] = [
+        b"",
+        b"{\"api\": 2, \"issue\"",
+        b"<html>Bad gateway</html>",
+        b"\xff",
+    ];
+    for bytes in unreadable {
+        let shown = String::from_utf8_lossy(bytes);
+        assert_eq!(Verbatim::parse(bytes), Err(Fail::Unreadable), "{shown}");
+        assert_eq!(read::ticket(200, bytes), Err(Fail::Unreadable), "{shown}");
+        assert_eq!(read::ticket(201, bytes), Err(Fail::Unreadable), "{shown}");
+        assert_eq!(read::me(200, bytes), Err(Fail::Unreadable), "{shown}");
     }
-}
-
-#[test]
-fn a_store_a_newer_obeya_wrote_stops_the_program_with_78() {
-    let dir = TestDir::new();
-    let state = dir.path().join("state");
-    drop(Stores::open(&state).unwrap());
-    rusqlite::Connection::open(state.join("obeya.db"))
-        .unwrap()
-        .pragma_update(None, "user_version", 99)
-        .unwrap();
-    let mut child = std::process::Command::new(env!("CARGO_BIN_EXE_tehas-obeya"))
-        .args([
-            "serve",
-            "--fixture",
-            "--state",
-            state.to_str().unwrap(),
-            "--listen",
-            "127.0.0.1:0",
-        ])
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::piped())
-        .spawn()
-        .unwrap();
-    let started = Instant::now();
-    let status = loop {
-        if let Some(s) = child.try_wait().unwrap() {
-            break s;
-        }
-        if started.elapsed() > Duration::from_secs(20) {
-            let _ = child.kill();
-            panic!("it served a store a newer Obeya wrote");
-        }
-        std::thread::sleep(Duration::from_millis(20));
-    };
-    assert_eq!(status.code(), Some(78));
-    let mut err = String::new();
-    std::io::Read::read_to_string(&mut child.stderr.take().unwrap(), &mut err).unwrap();
-    assert!(err.contains("newer"), "{err}");
+    // Truly empty: JSON that holds nothing is an answer, not a failure.
+    let empty = Verbatim::parse(b"{}").expect("JSON");
+    assert_eq!(empty.as_json(), &json!({}));
+    let t = read::ticket(200, b"{}").expect("an empty document reads");
+    assert_eq!((t.view, t.doc), (None, empty));
+    // A no keeps its status when its body is not JSON, and says nothing.
+    match read::ticket(503, b"<html>Bad gateway</html>") {
+        Err(Fail::Refused(r)) => assert_eq!((r.why, r.said), (Why::Failed, None)),
+        other => panic!("{other:?}"),
+    }
 }
 
 // ---------------------------------------------------------------- turns
 
-/// Lines whose text is `boom` cannot be kept in `login`'s file.
-fn break_lines(stores: &Stores, login: &str) {
-    stores
-        .person(login)
-        .unwrap()
-        .with(|db| {
-            db.execute_batch(
-                "CREATE TEMP TRIGGER boom BEFORE INSERT ON lines WHEN NEW.text = 'boom'
-                 BEGIN SELECT RAISE(ABORT, 'boom'); END;",
-            )
-        })
-        .unwrap();
-}
-
 #[test]
 fn a_turns_lines_and_draft_are_kept_all_or_none() {
     let dir = TestDir::new();
-    let s = Stores::open(dir.path()).unwrap();
+    let s = SqliteStore::open(dir.path(), obeya::clock::now_ms).unwrap();
     let p = s.person("alice").unwrap();
     p.add_chat(&chat("k7m2q9x4a")).unwrap();
-    p.append("k7m2q9x4a", 2, "person", "hello", json!({}))
-        .unwrap();
+    p.append(
+        "k7m2q9x4a",
+        2,
+        Speaker::Person,
+        "hello",
+        LineData::default(),
+    )
+    .unwrap();
     break_lines(&s, "alice");
-    let draft = json!({"kind": "idea", "title": "A title"});
+    let draft = Draft {
+        kind: "idea".into(),
+        title: "A title".into(),
+        body: String::new(),
+        epic: None,
+        split: false,
+        subs: vec![],
+        filed: None,
+        shaped: None,
+    };
+    let none = LineData::default;
     let before = p.chat("acme", "k7m2q9x4a").unwrap().unwrap();
     let r = p.append_all(
         "k7m2q9x4a",
         3,
-        &[("helper", "fine", json!({})), ("helper", "boom", json!({}))],
+        &[
+            (Speaker::Helper, "fine", none()),
+            (Speaker::Helper, "boom", none()),
+        ],
         Some((&draft, Some("A title"))),
     );
     assert!(r.is_err());
@@ -243,8 +145,15 @@ fn a_turns_lines_and_draft_are_kept_all_or_none() {
             "k7m2q9x4a",
             3,
             &[
-                ("helper", "fine", json!({})),
-                ("helper", "", json!({"draft": draft})),
+                (Speaker::Helper, "fine", none()),
+                (
+                    Speaker::Helper,
+                    "",
+                    LineData {
+                        draft: Some(draft.clone()),
+                        ..none()
+                    },
+                ),
             ],
             Some((&draft, Some("A title"))),
         )
@@ -262,7 +171,7 @@ async fn half_a_turn_is_never_stored() {
     let w = World::new();
     let c = w.sign_in("alice").await;
     let (cid, v) = new_chat(&w, &c).await;
-    break_lines(&w.app.stores, "alice");
+    break_lines(w.app.stores.as_ref(), "alice");
     // The helper drafts a ticket and answers with a line that cannot be
     // kept: neither the answer nor the draft is stored.
     w.model.push(crate::common::calls(
@@ -319,7 +228,7 @@ async fn a_turn_in_flight_is_marked_failed_on_start() {
     assert_eq!(p.turns_under_way().unwrap(), vec![cid.clone()]);
 
     // Obeya restarts while the turn waits: the same files, opened again.
-    let again = Stores::open(&w.dir.path().join("state")).unwrap();
+    let again = SqliteStore::open(&w.dir.path().join("state"), obeya::clock::now_ms).unwrap();
     assert_eq!(obeya::turn::recover(&again, NOW + 5).unwrap(), 1);
     let p2 = again.person("alice").unwrap();
     assert!(p2.turns_under_way().unwrap().is_empty());
@@ -330,8 +239,14 @@ async fn a_turn_in_flight_is_marked_failed_on_start() {
         (l[1].who.as_str(), l[1].text.as_str()),
         ("helper", obeya::turn::FAILED)
     );
-    assert_eq!(l[1].data["failed"], true);
-    assert_eq!(l[1].data["choices"]["items"][0]["label"], "Try again");
+    assert!(l[1].data.failed);
+    assert_eq!(
+        l[1].data
+            .choices
+            .as_ref()
+            .map(|c| c.items[0].label.as_str()),
+        Some("Try again")
+    );
     let row = p2.chat("acme", &cid).unwrap().unwrap();
     assert_eq!(row.unread.as_deref(), Some("a reply"));
     // Nothing more to mark the next time.
@@ -355,7 +270,7 @@ async fn a_finished_turn_leaves_nothing_under_way() {
     w.app.settled().await;
     let p = w.app.stores.person("alice").unwrap();
     assert!(p.turns_under_way().unwrap().is_empty());
-    assert_eq!(obeya::turn::recover(&w.app.stores, NOW).unwrap(), 0);
+    assert_eq!(obeya::turn::recover(w.app.stores.as_ref(), NOW).unwrap(), 0);
 }
 
 #[tokio::test]
@@ -379,6 +294,48 @@ async fn the_gateway_out_of_reach_keeps_the_message_and_offers_try_again() {
     assert_eq!(l.len(), 2);
 }
 
+/// A line of a kind this Obeya does not know, with fields it does not know,
+/// `blocks` among them, as a later Obeya may store: the chat still reads, the
+/// page is sent the line as it was stored, and the next turn is given its
+/// text (D31).
+#[tokio::test]
+async fn a_line_of_an_unknown_kind_reaches_the_page_and_the_next_turn() {
+    let w = World::new();
+    let c = w.sign_in("alice").await;
+    let (cid, v) = new_chat(&w, &c).await;
+    later_line(
+        w.app.stores.as_ref(),
+        "alice",
+        &cid,
+        r#"{"blocks":[{"type":"chart","series":[1,2]}]}"#,
+    );
+    let l = lines(&w, &c, &cid).await;
+    assert_eq!(
+        l,
+        vec![
+            json!({"seq": 1, "at": 5, "who": "card", "text": "Two builds this week.",
+                    "blocks": [{"type": "chart", "series": [1, 2]}]})
+        ]
+    );
+    w.model.says("Both passed.");
+    let r = w
+        .call(
+            Method::POST,
+            &format!("{F}/chats/{cid}/say"),
+            Some(json!({"text": "Did they pass", "version": v})),
+            Some(&c),
+        )
+        .await;
+    assert_eq!(r.status, 202, "{}", r.text);
+    w.app.settled().await;
+    let asked = format!("{:?}", w.model.asked.lock().unwrap());
+    assert!(asked.contains("Two builds this week."), "{asked}");
+    let l = lines(&w, &c, &cid).await;
+    assert_eq!(l.len(), 3);
+    assert_eq!(l[0]["blocks"][0]["type"], "chart");
+    assert_eq!(l[2]["text"], "Both passed.");
+}
+
 // ------------------------------------------------------- industry down
 
 #[tokio::test]
@@ -392,25 +349,11 @@ async fn industry_out_of_reach_keeps_chats_and_refuses_presses() {
     let (cid, v) = new_chat(&w, &c).await;
     // Past the minute industry's answer is kept, and industry is gone.
     w.clock.fetch_add(120_000, Ordering::SeqCst);
-    for path in [
-        "/obeya/who?factory=acme",
-        "/obeya/f/acme/tickets",
-        "/obeya/f/acme/releases",
-        "/obeya/f/acme/ticket/431",
-        "/obeya/f/acme/ticket/431/view",
-    ] {
-        w.industry.fail(Method::GET, path, Down::Unreachable);
+    for ask in [Ask::Access, Ask::Tickets, Ask::Releases, Ask::Ticket(431)] {
+        w.industry.fail(ask, Down::Unreachable);
     }
-    w.industry.fail(
-        Method::POST,
-        "/obeya/f/acme/ticket/431/act",
-        Down::Unreachable,
-    );
-    w.industry.fail(
-        Method::POST,
-        "/obeya/f/acme/releases/apply",
-        Down::Unreachable,
-    );
+    w.industry.fail(Ask::Press(431), Down::Unreachable);
+    w.industry.fail(Ask::Apply, Down::Unreachable);
 
     // The page and the person's chats: readable.
     assert_eq!(
@@ -481,8 +424,7 @@ async fn industry_out_of_reach_keeps_chats_and_refuses_presses() {
 async fn industry_out_of_reach_lets_in_no_one_it_never_answered_for() {
     let w = World::new();
     let c = w.sign_in("alice").await;
-    w.industry
-        .fail(Method::GET, "/obeya/who?factory=acme", Down::Unreachable);
+    w.industry.fail(Ask::Access, Down::Unreachable);
     let r = w
         .call(Method::GET, &format!("{F}/state"), None, Some(&c))
         .await;
@@ -492,10 +434,9 @@ async fn industry_out_of_reach_lets_in_no_one_it_never_answered_for() {
         502
     );
     // Nor one industry has since said may not read it.
-    w.industry.set(
-        Method::GET,
-        "/obeya/who?factory=beta",
-        200,
+    w.industry.set_on(
+        "beta",
+        Ask::Access,
         json!({"login": "alice", "can_read": false, "can_file": false, "visibility": "private", "allowed": false}),
     );
     let r = w
@@ -503,8 +444,7 @@ async fn industry_out_of_reach_lets_in_no_one_it_never_answered_for() {
         .await;
     assert_eq!(r.status, 403);
     w.clock.fetch_add(120_000, Ordering::SeqCst);
-    w.industry
-        .fail(Method::GET, "/obeya/who?factory=beta", Down::Unreachable);
+    w.industry.fail_on("beta", Ask::Access, Down::Unreachable);
     let r = w
         .call(Method::GET, "/api/f/beta/state", None, Some(&c))
         .await;
@@ -567,7 +507,7 @@ async fn every_write_checks_the_origin_is_obeyas_own() {
         Some("http://obeya.example.org.evil.example"),
         Some("http://obeya.example.org/"),
     ];
-    let asked = w.industry.seen.lock().unwrap().len();
+    let asked = w.industry.asked();
     for (m, path, body) in &writes {
         for o in origins {
             let r = w
@@ -581,7 +521,7 @@ async fn every_write_checks_the_origin_is_obeyas_own() {
         }
     }
     assert_eq!(
-        w.industry.seen.lock().unwrap().len(),
+        w.industry.asked(),
         asked,
         "a refused write asks industry nothing"
     );
@@ -597,7 +537,7 @@ async fn every_write_checks_the_origin_is_obeyas_own() {
 #[tokio::test]
 async fn over_https_the_cookie_is_secure_and_host_only() {
     let mut s = site();
-    s.url = "https://obeya.example.org".to_owned();
+    s.obeya.url = "https://obeya.example.org".to_owned();
     let w = World::with_site(s);
     let r = w
         .call_with(
@@ -755,11 +695,23 @@ fn sources(dir: &std::path::Path, out: &mut Vec<(String, String)>) {
 
 #[test]
 fn logs_carry_no_message_text_login_or_session() {
+    // Every crate of the workspace, so code that moves out of this one
+    // stays scanned.
+    let crates = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .unwrap();
     let mut files = Vec::new();
-    sources(
-        &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src"),
-        &mut files,
-    );
+    let mut read = 0;
+    for e in std::fs::read_dir(crates).unwrap() {
+        let src = e.unwrap().path().join("src");
+        if src.is_dir() {
+            let before = files.len();
+            sources(&src, &mut files);
+            assert!(files.len() > before, "{}: no source read", src.display());
+            read += 1;
+        }
+    }
+    assert!(read > 0, "the scan read a crate");
     // Names that hold what a person wrote, who they are, or a secret.
     let forbidden = [
         "login", "who", "text", "line", "lines", "body", "messages", "session", "sessions",
@@ -788,35 +740,8 @@ fn logs_carry_no_message_text_login_or_session() {
 async fn search_answers_quickly_for_two_thousand_chats() {
     let w = World::new();
     let c = w.sign_in("alice").await;
-    let p = w.app.stores.person("alice").unwrap();
     // 2000 chats of six lines each, written in one go.
-    p.with(|db| {
-        let tx = db.transaction()?;
-        for i in 0..2000_i64 {
-            let cid = format!("c{i:08}");
-            tx.execute(
-                "INSERT INTO chats (cid, factory, helper, title, kind, at) VALUES (?1, 'acme', 'Puolukka', ?2, 'wizard', ?3)",
-                rusqlite::params![cid, format!("Chat {i} about the footer"), i],
-            )?;
-            for seq in 1..=6_i64 {
-                let (who, text) = if seq % 2 == 1 {
-                    ("person", format!("How do the rate limits work for release {i}, and the footer on phones? Item {seq}."))
-                } else {
-                    ("helper", format!("The limits count messages per person; ticket {} waits for a plan. Step {seq}.", 400 + i % 60))
-                };
-                tx.execute(
-                    "INSERT INTO lines (cid, seq, at, who, text) VALUES (?1, ?2, ?3, ?4, ?5)",
-                    rusqlite::params![cid, seq, i, who, text],
-                )?;
-                tx.execute(
-                    "INSERT INTO memory (text, factory, cid, seq, at, who) VALUES (?1, 'acme', ?2, ?3, ?4, ?5)",
-                    rusqlite::params![text, cid, seq, i, who],
-                )?;
-            }
-        }
-        tx.commit()
-    })
-    .unwrap();
+    many_chats(w.app.stores.as_ref(), "alice", 2000);
     let ask = |q: &'static str| {
         let w = &w;
         let c = c.clone();
@@ -891,9 +816,7 @@ async fn a_drag_names_the_board_it_was_made_on_and_is_not_replayed() {
     let w = World::new();
     let c = w.sign_in("alice").await;
     w.industry.set(
-        Method::POST,
-        "/obeya/f/acme/releases/move",
-        200,
+        Ask::Move,
         json!({"ok": true, "said": "#431 is in the next release."}),
     );
     let r = w
@@ -907,18 +830,24 @@ async fn a_drag_names_the_board_it_was_made_on_and_is_not_replayed() {
         )
         .await;
     assert_eq!(r.status, 200, "{}", r.text);
-    let seen = w.industry.calls("/obeya/f/acme/releases/move");
+    let seen = w.industry.calls(&Ask::Move);
     assert_eq!(
-        seen.last().unwrap().body,
-        Some(json!({"pin": {"issue": 431}, "to": "next", "at": 1, "basis": "0123456789abcdef"}))
+        seen.last().unwrap().sent,
+        Sent::Move(MoveAsk {
+            pin: AsCame::of(&json!({"issue": 431})),
+            to: Place::Slot(Slot::Next),
+            at: Some(1),
+            basis: Some("0123456789abcdef".to_owned()),
+        })
     );
     // Someone else moved first: industry refuses, and the page is told
     // plainly and that the board is stale.
-    w.industry.set(
-        Method::POST,
-        "/obeya/f/acme/releases/move",
-        409,
-        json!({"error": "The releases changed since you last looked. Look at them again, and move it once more."}),
+    w.industry.fail(
+        Ask::Move,
+        Refusal::new(
+            Why::Conflict,
+            Some("The releases changed since you last looked. Look at them again, and move it once more."),
+        ),
     );
     let r = w
         .call(
@@ -949,11 +878,15 @@ fn offers_prepared() -> Value {
                   "release": {"can": true, "why": null},
                   "pull": {"number": 77, "url": "https://github.com/acme/acme-web/pull/77"},
                   "changes": [{"issue": 440, "title": "feat: dark mode", "kind": "feature"}],
-                  "notes": null, "uat": {"url": null, "state": "building"}},
+                  "notes": null, "uat": {"url": null, "state": "building"},
+                  "roll": {"mode": "off", "state": "off", "at": null,
+                           "why": "A person prepares each release: rolling forward is off.", "auto": false}},
         "patch": {"version": "0.10.1", "state": "none",
                   "prepare": {"can": false, "why": "A version bump waits to be released."},
                   "release": {"can": false, "why": "Another version bump waits to be released."},
-                  "pull": null, "changes": [], "notes": null, "uat": null}
+                  "pull": null, "changes": [], "notes": null, "uat": null,
+                  "roll": {"mode": "off", "state": "off", "at": null,
+                           "why": "A person prepares each release: rolling forward is off.", "auto": false}}
     })
 }
 
@@ -969,8 +902,7 @@ async fn the_release_presses_read_whole_or_not_at_all() {
         b
     };
     let read = |b: Value| {
-        w.industry
-            .set(Method::GET, "/obeya/f/acme/releases", 200, b);
+        w.industry.set(Ask::Releases, b);
         async {
             w.call(Method::GET, &format!("{F}/releases"), None, Some(&c))
                 .await
@@ -980,13 +912,12 @@ async fn the_release_presses_read_whole_or_not_at_all() {
     let r = read(board(Some(offers_prepared()))).await;
     assert_eq!(r.status, 200, "{}", r.text);
     assert_eq!(r.body["release"], offers_prepared());
-    // An industry before the presses: none, and the board still reads.
+    // Left out, malformed, or not hanging together: null, so the page shows
+    // the presses off and unreadable, never on (D24). The board still reads.
     let r = read(board(None)).await;
     assert_eq!(r.status, 200);
-    assert!(r.body.get("release").is_none());
+    assert!(r.body["release"].is_null(), "{}", r.text);
     assert!(r.body["slots"].is_array());
-    // Malformed, or not hanging together: null, so the page shows the
-    // presses off, never on. The board still reads.
     let mut no_kind = offers_prepared();
     no_kind["patch"]["state"] = json!("pending");
     let mut no_pull = offers_prepared();
@@ -1019,14 +950,14 @@ fn offers_rolling() -> Value {
                   "release": {"can": false, "why": "Prepare the release first."},
                   "pull": null, "changes": [], "notes": null,
                   "roll": {"mode": "prepare", "state": "waiting", "at": "2026-11-18T11:06:40Z",
-                           "why": "#407 is closed, but pull request #77 for it is still open."},
+                           "why": "#407 is closed, but pull request #77 for it is still open.", "auto": false},
                   "uat": null},
         "patch": {"version": "0.10.1", "state": "none",
                   "prepare": {"can": true, "why": null},
                   "release": {"can": false, "why": "Prepare the release first."},
                   "pull": null, "changes": [], "notes": null,
                   "roll": {"mode": "prepare", "state": "waiting", "at": null,
-                           "why": "Nothing is closed since the latest release."},
+                           "why": "Nothing is closed since the latest release.", "auto": false},
                   "uat": null}
     })
 }
@@ -1038,8 +969,7 @@ async fn a_release_roll_reads_whole_or_is_left_out_never_on() {
     let read = |release: Value| {
         let mut b = common::releases();
         b["release"] = release;
-        w.industry
-            .set(Method::GET, "/obeya/f/acme/releases", 200, b);
+        w.industry.set(Ask::Releases, b);
         async {
             w.call(Method::GET, &format!("{F}/releases"), None, Some(&c))
                 .await
@@ -1060,12 +990,16 @@ async fn a_release_roll_reads_whole_or_is_left_out_never_on() {
     };
     for bad in [
         json!("prepare"),
-        json!({"mode": "release", "state": "due", "at": null, "why": null}),
-        json!({"mode": "prepare", "state": "ready", "at": null, "why": null}),
-        json!({"mode": "off", "state": "prepared", "at": null, "why": null}),
-        json!({"mode": "prepare", "state": "waiting", "at": null, "why": null}),
-        json!({"mode": "prepare", "state": "due", "why": null}),
-        json!({"mode": "prepare", "state": "due", "at": 5, "why": null}),
+        json!({"mode": "release", "state": "due", "at": null, "why": null, "auto": false}),
+        json!({"mode": "prepare", "state": "ready", "at": null, "why": null, "auto": false}),
+        json!({"mode": "off", "state": "prepared", "at": null, "why": null, "auto": false}),
+        json!({"mode": "prepare", "state": "waiting", "at": null, "why": null, "auto": false}),
+        json!({"mode": "prepare", "state": "due", "why": null, "auto": false}),
+        json!({"mode": "prepare", "state": "due", "at": 5, "why": null, "auto": false}),
+        // Industry 2.0 says on every roll whether it prepared the bump.
+        json!({"mode": "prepare", "state": "prepared", "at": null, "why": null}),
+        json!({"mode": "prepare", "state": "prepared", "at": null, "why": null, "auto": "yes"}),
+        json!({"mode": "prepare", "state": "prepared", "at": null, "why": null, "auto": null}),
     ] {
         let r = read(roll(bad.clone())).await;
         assert_eq!(r.status, 200, "{bad}");
@@ -1077,24 +1011,24 @@ async fn a_release_roll_reads_whole_or_is_left_out_never_on() {
         assert_eq!(r.body["release"]["minor"]["prepare"]["can"], true, "{bad}");
         assert_eq!(r.body["release"]["patch"], offers_rolling()["patch"]);
     }
-    // An industry before the roll: the presses read without it.
-    let mut before = offers_prepared();
-    assert!(before["minor"].get("roll").is_none());
-    before["patch"].as_object_mut().unwrap().remove("roll");
-    let r = read(before.clone()).await;
-    assert_eq!(r.body["release"], before);
+    // An offer without its roll does not read: the presses cannot be read
+    // now, never "both on" (D24).
+    let mut left_out = offers_prepared();
+    left_out["patch"].as_object_mut().unwrap().remove("roll");
+    let r = read(left_out).await;
+    assert_eq!(r.body["release"], Value::Null);
 }
 
 #[tokio::test]
 async fn an_automatic_bump_that_gained_a_ticket_is_refused_in_industrys_words() {
     let w = World::new();
     let c = w.sign_in("alice").await;
-    let path = "/obeya/f/acme/releases/release";
-    w.industry.set(
-        Method::POST,
-        path,
-        409,
-        json!({"error": "0.11 gained a ticket since the bump was prepared. The bump is closed."}),
+    w.industry.fail(
+        Ask::Release,
+        Refusal::new(
+            Why::Conflict,
+            Some("0.11 gained a ticket since the bump was prepared. The bump is closed."),
+        ),
     );
     let r = w
         .call(
@@ -1115,12 +1049,9 @@ async fn an_automatic_bump_that_gained_a_ticket_is_refused_in_industrys_words() 
 async fn a_release_press_goes_to_industry_as_the_person_and_names_only_its_kind() {
     let w = World::new();
     let c = w.sign_in("alice").await;
-    for step in ["prepare", "release"] {
-        let path = format!("/obeya/f/acme/releases/{step}");
+    for (step, ask) in [("prepare", Ask::Prepare), ("release", Ask::Release)] {
         w.industry.set(
-            Method::POST,
-            &path,
-            200,
+            ask.clone(),
             json!({"ok": true, "said": "The release of 0.10.1 is prepared.", "version": "0.10.1",
                    "pull": {"number": 77, "url": "https://example.com/acme/acme-web/pull/77"}}),
         );
@@ -1134,8 +1065,8 @@ async fn a_release_press_goes_to_industry_as_the_person_and_names_only_its_kind(
             .await;
         assert_eq!(r.status, 200, "{}", r.text);
         assert_eq!(r.body["version"], "0.10.1");
-        let seen = w.industry.calls(&path);
-        assert_eq!(seen.last().unwrap().body, Some(json!({"kind": "patch"})));
+        let seen = w.industry.calls(&ask);
+        assert_eq!(seen.last().unwrap().sent, Sent::Kind(ReleaseKind::Patch));
         // A kind industry does not make is refused here.
         let r = w
             .call(
@@ -1146,13 +1077,11 @@ async fn a_release_press_goes_to_industry_as_the_person_and_names_only_its_kind(
             )
             .await;
         assert_eq!(r.status, 400);
-        assert_eq!(w.industry.calls(&path).len(), 1);
+        assert_eq!(w.industry.calls(&ask).len(), 1);
         // Industry's refusal, in its words.
-        w.industry.set(
-            Method::POST,
-            &path,
-            409,
-            json!({"error": "Prepare the release first."}),
+        w.industry.fail(
+            ask.clone(),
+            Refusal::new(Why::Conflict, Some("Prepare the release first.")),
         );
         let r = w
             .call(
@@ -1167,8 +1096,7 @@ async fn a_release_press_goes_to_industry_as_the_person_and_names_only_its_kind(
             (409, Some("Prepare the release first."))
         );
         // An answer not of the route's shape is unreadable.
-        w.industry
-            .set(Method::POST, &path, 200, json!({"ok": true}));
+        w.industry.set(ask, json!({"ok": true}));
         let r = w
             .call(
                 Method::POST,

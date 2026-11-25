@@ -13,7 +13,7 @@ import { factory } from "./obeya-answers.js";
 import { busy, copier } from "./obeya-kit.js";
 import { DOWN, sizeOf } from "./obeya-text.js";
 
-/** @typedef {import("./obeya-store.js").State} State */
+/** @typedef {import("./obeya-store.js").State} State @import { Props } from "./kit/island.js" */
 
 /**
  * What the models take: the page store, the presses on their way and the
@@ -41,7 +41,7 @@ export function input(st) {
  * props and the page's clock (with the server's skew), drawn again only
  * when it changes.
  * @template M
- * @param {(s: State, props: any, now: number) => M} model @param {any} props
+ * @param {(s: State, props: Props, now: number) => M} model @param {Props} props
  * @returns {() => M}
  */
 export function useModel(model, props) {
@@ -58,9 +58,9 @@ export const part = (fn) => createMemo(fn, { equals: (a, b) => JSON.stringify(a)
  * <Loading>, which shows `fallback` (the server's HTML, unless another is
  * given) until the feeds it reads have answered, inside <Errored>, which
  * says the factory cannot be read now, with a press to ask again.
- * @param {(props: any, ctx: import("./kit/island.js").Ctx, host: HTMLElement) => unknown} component
+ * @param {(props: Props, ctx: import("./kit/island.js").Ctx, host: HTMLElement) => unknown} component
  * @param {(ctx: import("./kit/island.js").Ctx) => unknown} [fallback]
- * @returns {(host: HTMLElement, ctx: import("./kit/island.js").Ctx) => { update: (props: any) => void, unmount: () => void }}
+ * @returns {(host: HTMLElement, ctx: import("./kit/island.js").Ctx) => import("./kit/island.js").Handle}
  */
 export const viewOn = (component, fallback = (ctx) => ctx.first) => (host, ctx) => view((props, c) =>
   html`<${Errored} fallback=${(/** @type {unknown} */ _e, /** @type {() => void} */ reset) => html`<div class="obeya-failed" role="alert"><p class="obeya-empty">${DOWN}</p><button class="obeya-btn" type="button"
@@ -147,14 +147,14 @@ export function inner(cls, label, fn, content, title, pressed) {
 export const line = (stages) => html`<div class="obeya-line">${stages.map((x) =>
   html`<div class=${"obeya-sn obeya-" + x.key + " obeya-" + x.mark}><span class="obeya-ring">${x.mark === "done" ? "✓" : x.mark === "stop" ? "!" : ""}</span><b>${x.name}</b><small>${x.small || " "}</small></div>`)}</div>`;
 
-/** The band a frozen ticket shows (D6). @param {number} n @param {string} word "planned", "built" or "epic" @param {string} where where to ask */
-export const frozen = (n, word, where) =>
+/** The band a frozen ticket shows (D6). @param {number} n @param {string} word "planned", "built" or "epic" @param {string} where where to ask @param {() => void} session opens View session */
+export const frozen = (n, word, where, session) =>
   html`<div class="obeya-frozen">${icon(ICON.snow)}<p><b>${"#" + n + " is frozen while " + (word === "epic" ? "its epic is being worked on." : word === "planned" ? "its blueprint is drawn." : "it is being " + word + ".")}</b>${" It cannot be paused or held until the work is done. Ask " + where + " how it is going; a change you ask for is kept and answered when the work is done."}</p>${word === "epic" ? null : html`<button class="obeya-btn obeya-session-btn" type="button"
-    onClick=${press(() => document.dispatchEvent(new CustomEvent("obeya-session:open", { detail: { n } })))}>View session</button>`}</div>`;
+    onClick=${press(session)}>View session</button>`}</div>`;
 
-/** Debug output, the last of a ticket's presses (D17): it opens its dialog. @param {number} n */
-export const debugPress = (n) => html`<button class="obeya-btn obeya-debug-btn" type="button"
-  onClick=${press(() => document.dispatchEvent(new CustomEvent("obeya-debug:open", { detail: { n } })))}>Debug output</button>`;
+/** Debug output, the last of a ticket's presses (D17): it opens its dialog. @param {() => void} open */
+export const debugPress = (open) => html`<button class="obeya-btn obeya-debug-btn" type="button"
+  onClick=${press(open)}>Debug output</button>`;
 
 /**
  * The head every view in the sheet has: a title, a line under it, the

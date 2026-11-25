@@ -10,6 +10,8 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
+use obeya_port::origin::{authority, host};
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Config {
@@ -46,6 +48,12 @@ pub struct Obeya {
 pub struct Limits {
     pub messages_per_10_minutes: u32,
     pub tokens_per_person_per_day: u64,
+}
+
+impl Limits {
+    /// The keys' names, which a refused message names its limit by.
+    pub const MESSAGES: &'static str = "messages_per_10_minutes";
+    pub const TOKENS: &'static str = "tokens_per_person_per_day";
 }
 
 impl Default for Limits {
@@ -95,7 +103,7 @@ pub fn load(path: &Path) -> Result<Config, Vec<String>> {
 }
 
 /// A name that can be a DNS label.
-pub fn is_name(s: &str) -> bool {
+fn is_name(s: &str) -> bool {
     !s.is_empty()
         && s.len() <= 63
         && s.bytes()
@@ -105,7 +113,7 @@ pub fn is_name(s: &str) -> bool {
 }
 
 /// A model id, as industry's settings name one.
-pub fn is_model(s: &str) -> bool {
+fn is_model(s: &str) -> bool {
     !s.is_empty()
         && s.len() <= 200
         && s.bytes()
@@ -157,19 +165,6 @@ fn has_default_port(s: &str) -> bool {
         (scheme, rest.rsplit_once(':').map(|(_, p)| p)),
         ("http", Some("80")) | ("https", Some("443"))
     )
-}
-
-/// The host and port of an origin, as a `Host` header names it.
-pub fn authority(origin: &str) -> Option<&str> {
-    let (scheme, rest) = origin.split_once("://")?;
-    (matches!(scheme, "http" | "https") && !rest.is_empty() && !rest.contains(['/', '?', '#', '@']))
-        .then_some(rest)
-}
-
-/// The host of an origin, without its scheme and port.
-pub fn host(origin: &str) -> &str {
-    let rest = origin.split_once("://").map_or(origin, |(_, r)| r);
-    rest.split(':').next().unwrap_or(rest)
 }
 
 /// `X.Y.Z`, numbers only, or a pre-release of it: `X.Y.Z-beta.N` or

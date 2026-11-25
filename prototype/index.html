@@ -52,6 +52,7 @@ button { font: inherit; color: inherit; }
 code { font: 0.92em var(--font-code); background: var(--surface-quiet); border: var(--edge) solid var(--rule); border-radius: 4px; padding: 0 5px; }
 .obeya-num { font: 500 12px var(--font-code); color: var(--text-cool); white-space: nowrap; }
 
+.obeya-s-idea { --obeya-c: var(--stage-review); --obeya-c-soft: var(--stage-review-soft); }
 .obeya-s-queue { --obeya-c: var(--stage-line); --obeya-c-soft: var(--stage-line-soft); }
 .obeya-s-plan { --obeya-c: var(--stage-proto); --obeya-c-soft: var(--stage-proto-soft); }
 .obeya-s-build { --obeya-c: var(--stage-build); --obeya-c-soft: var(--stage-build-soft); }
@@ -462,6 +463,7 @@ dialog.obeya-list::backdrop { background: rgb(15 21 18 / 0.35); }
 .obeya-line { display: flex; align-items: flex-start; }
 .obeya-sn { --obeya-c: var(--stage-line); --obeya-c-soft: var(--stage-line-soft); flex: 1; display: flex; flex-direction: column; align-items: center; position: relative; min-width: 0; text-align: center; }
 .obeya-sn.obeya-proto { --obeya-c: var(--stage-proto); --obeya-c-soft: var(--stage-proto-soft); }
+.obeya-sn.obeya-idea { --obeya-c: var(--stage-review); --obeya-c-soft: var(--stage-review-soft); }
 .obeya-sn.obeya-plan { --obeya-c: var(--stage-proto); --obeya-c-soft: var(--stage-proto-soft); }
 .obeya-sn.obeya-prod { --obeya-c: var(--stage-build); --obeya-c-soft: var(--stage-build-soft); }
 .obeya-sn.obeya-review { --obeya-c: var(--stage-review); --obeya-c-soft: var(--stage-review-soft); }
@@ -476,10 +478,9 @@ dialog.obeya-list::backdrop { background: rgb(15 21 18 / 0.35); }
 .obeya-sn.obeya-stop .obeya-ring { background: var(--stage-stop); border-color: var(--stage-stop); box-shadow: 0 0 0 5px var(--stage-stop-soft); }
 .obeya-sn.obeya-wait .obeya-ring { border-color: var(--stage-review); background: var(--stage-review-soft); box-shadow: 0 0 0 5px var(--stage-review-soft); }
 .obeya-sn.obeya-wait .obeya-ring::after { content: ""; width: 8px; height: 8px; border-radius: 2px; background: var(--stage-review); }
-.obeya-sn.obeya-skip .obeya-ring { border-style: dashed; }
 .obeya-sn b { font-size: 12px; font-weight: 600; margin-top: 8px; white-space: nowrap; }
 .obeya-sn small { font-size: 11px; color: var(--text-quiet); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
-.obeya-sn.obeya-skip b, .obeya-sn.obeya-skip small, .obeya-sn.obeya-todo b { color: var(--text-faint); font-weight: 500; }
+.obeya-sn.obeya-todo b { color: var(--text-faint); font-weight: 500; }
 .obeya-sn.obeya-stop b { color: var(--stage-stop); }
 .obeya-sn.obeya-wait b { color: var(--stage-review); }
 .obeya-detail { --obeya-c: var(--stage-line); --obeya-c-soft: var(--stage-line-soft); margin-top: 16px; padding: 12px 16px; border-radius: 14px; background: var(--obeya-c-soft); border: 1.5px solid color-mix(in srgb, var(--obeya-c) 40%, transparent); display: grid; gap: 8px; }
@@ -723,7 +724,7 @@ dialog.obeya-confirm .obeya-confirm-note { padding: 10px 14px; border-radius: 12
 .obeya-mega-actions { display: flex; gap: 8px; }
 a.obeya-btn { text-decoration: none; color: var(--text); }
 .obeya-mega-grid { display: grid; gap: 14px; }
-.obeya-mega-grid.obeya-cols-6 { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+.obeya-mega-grid.obeya-cols-7 { grid-template-columns: repeat(7, minmax(0, 1fr)); }
 .obeya-mega-grid.obeya-cols-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .obeya-mega-grid.obeya-cols-cards { grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); }
 .obeya-mega-col { display: flex; flex-direction: column; gap: 2px; min-width: 0; padding: 14px 10px 10px; border-radius: 16px; background: color-mix(in srgb, var(--obeya-c-soft, var(--surface-quiet)) 70%, var(--surface)); }
@@ -758,8 +759,8 @@ a.obeya-btn { text-decoration: none; color: var(--text); }
 .obeya-pin-card .obeya-unpin { position: absolute; top: 10px; right: 10px; width: 20px; height: 20px; display: grid; place-items: center; border-radius: 50%; font-size: 14px; color: var(--text-faint); }
 .obeya-pin-card .obeya-unpin:hover { background: var(--stage-stop-soft); color: var(--stage-stop); }
 @media (hover: hover) { .obeya-pin-card .obeya-unpin { visibility: hidden; } .obeya-pin-card:hover .obeya-unpin, .obeya-pin-card:focus-within .obeya-unpin { visibility: visible; } }
-@media (max-width: 1100px) { .obeya-mega-grid.obeya-cols-6 { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
-@media (max-width: 700px) { .obeya-mega { left: 10px; right: 10px; padding: 18px 14px; } .obeya-mega-grid.obeya-cols-6, .obeya-mega-grid.obeya-cols-3 { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 1100px) { .obeya-mega-grid.obeya-cols-7 { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+@media (max-width: 700px) { .obeya-mega { left: 10px; right: 10px; padding: 18px 14px; } .obeya-mega-grid.obeya-cols-7, .obeya-mega-grid.obeya-cols-3 { grid-template-columns: minmax(0, 1fr); } }
 /* Anchored menus: a slim band under the bar, one row each. */
 .obeya-dock { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 8px 28px; padding: 10px 28px; background: var(--surface); border-bottom: var(--edge) solid var(--rule); }
 .obeya-dock-row { display: flex; align-items: center; gap: 14px; min-width: 0; }
@@ -1454,7 +1455,12 @@ const PATCHES = [406, 407, 440];
 // its milestones are kept by hand, or it has none. Industry says so, and
 // the board and the Milestones menu say it in industry's words, not that
 // the factory cannot be read (decision B23).
-const NO_RELEASES = new URLSearchParams(location.search).get("sample") === "no-releases" ? "This factory plans no releases." : "";
+// The sample of a factory whose tickets are kept by labels alone
+// (?sample=labels-only, D25), as industry shows one: it keeps no
+// milestones, so it plans no releases; no ticket has a release, and no
+// press on a ticket is offered, since industry lists none and refuses each.
+const LABELS_ONLY = new URLSearchParams(location.search).get("sample") === "labels-only";
+const NO_RELEASES = new URLSearchParams(location.search).get("sample") === "no-releases" || LABELS_ONLY ? "This factory plans no releases." : "";
 const ORDER = EPICS.map(([, , list], k) => (k === 0 ? PATCHES.slice() : []).concat(list.flatMap((ep) => ep.parts)));
 // The samples of a factory whose releases roll forward on their own (D13):
 // ?sample=rolling rolls; ?sample=rolled also has its patch prepared on its
@@ -1495,7 +1501,7 @@ function closeRefused(n, epic) {
   }
   return null;
 }
-const isFrozen = (n) => !!TICKETS[n] && ["plan", "build"].includes(TICKETS[n][1]);
+const isFrozen = (n) => !!TICKETS[n] && (["plan", "build"].includes(TICKETS[n][1]) || PHASES.has(TICKETS[n][1]));
 const frozenWord = (n) => TICKETS[n][1] === "plan" ? "planned" : "built";
 // What the frozen work is, as "frozen while ..." ends, and as a sentence starts.
 const frozenWhile = (n) => TICKETS[n][1] === "plan" ? "its blueprint is drawn" : "it is being built";
@@ -1513,7 +1519,7 @@ function autoPlan(order, stateOf, urgent, groupOf, cap) {
   const [cur, next, backlog] = [0, 1, 2];
   const movable = order.slice(next).flat();
   // An epic with any part under way or finished stays where it is, whole.
-  const fixedGroup = new Set(movable.filter((n) => ["plan", "build", "review", "ship"].includes(stateOf(n))).map(groupOf));
+  const fixedGroup = new Set(movable.filter((n) => ["plan", "build", "review", "ship"].includes(stateOf(n)) || PHASES.has(stateOf(n))).map(groupOf));
   const fixed = order.map((l) => l.filter((n) => fixedGroup.has(groupOf(n))));
   // The rest move as units: a ticket, or an epic's tickets together, in the order they stand.
   const units = [], byKey = new Map();
@@ -1542,15 +1548,26 @@ const groupOf = (n) => { const [ep] = epicOf(n); return ep ? "e" + ep.n : "t" + 
 function relIndex(n) { return ORDER.findIndex((l) => l.includes(+n)); }
 function autoRelease(n) { if (relIndex(n) < 0) ORDER[AUTO].push(+n); }
 Object.keys(TICKETS).forEach(autoRelease);
+if (LABELS_ONLY) ORDER.forEach((l) => l.splice(0));
 function epicOf(n) {
   const ri = relIndex(n), rel = ri < 0 ? RELEASES[AUTO].name : RELEASES[ri].name;
   for (const [, , list] of EPICS) for (const ep of list) if (ep.parts.includes(+n)) return [ep, rel];
   return [null, rel];
 }
 const STAGES = [
-  ["queue", "obeya-s-queue", "Queued"], ["plan", "obeya-s-plan", "Blueprint"], ["build", "obeya-s-build", "Running"],
+  ["idea", "obeya-s-idea", "Idea"], ["queue", "obeya-s-queue", "Queued"], ["plan", "obeya-s-plan", "Blueprint"], ["build", "obeya-s-build", "Running"],
   ["review", "obeya-s-review", "In review"], ["stop", "obeya-s-stop", "Stopped"], ["ship", "obeya-s-ship", "Merged"],
 ];
+// A stage Obeya does not know (D28): a plugin may add phases to a ticket's
+// flow (named by the phase's name, D32), or industry may send a state word
+// of its own. The ticket is kept and shown, under Other, which shows only
+// while such a ticket is open, and its stage is named by that word.
+const OTHER = ["other", "obeya-s-other", "Other"];
+const knownStage = (id) => STAGES.some(([k]) => k === id);
+const stageKey = (st) => (knownStage(stageOf(st)) ? stageOf(st) : "other");
+const stageName = (st) => (knownStage(stageOf(st)) ? STAGES.find(([k]) => k === stageOf(st))[2] : st);
+const stageIndex = (id) => STAGES.concat([OTHER]).findIndex(([k]) => k === id);
+const stagesShown = () => (inStage("other").length ? STAGES.concat([OTHER]) : STAGES);
 let attention = [
   { n: 418, kind: "ask", text: "A quick decision on rate limits" },
   { n: 431, kind: "stop", text: "A paused ticket to look at" },
@@ -1599,9 +1616,16 @@ const FIRST_SIGN_IN = new URLSearchParams(location.search).get("sample") === "fi
 // shows its whole text and says it was shaped; a hold's reason, posted in one
 // press, is not offered; a link in its answer is shown as the text written.
 const SHAPED = new URLSearchParams(location.search).get("sample") === "plugin" ? "Shaped with Spec interview" : "";
+// The same factory's plugin adds a phase to a ticket's flow (D28, D32): #457
+// is in it. Industry sends it as the kind phase with its label,
+// tehas:p-audit-review, and Obeya names it without tehas's prefix. A
+// plugin's phase is the factory working on the ticket, so it is frozen.
+const PHASES = new Set(SHAPED ? ["audit-review"] : []);
+if (SHAPED) TICKETS[457][1] = "audit-review";
 // The samples of a drafted blueprint whose question waits (?sample=blueprint,
-// D16): #443's blueprint session is open, with tehas's two boxes. An answer
-// ticks its box and posts nothing; Reply to the planner posts the person's
+// D16, D26): #443's blueprint session is open, with tehas's two answers. An
+// answer is sent by its word and posts nothing, and the other answer stays
+// on and replaces it while it waits; Reply to the planner posts the person's
 // words, and the factory starts a turn on it a little later. A press waits
 // as pending until the factory acts, and is not made again meanwhile.
 // ?sample=blueprint-stale also has a reply sent long ago, not acted on yet.
@@ -1610,13 +1634,13 @@ const BP_N = 443, UPDATE_ISSUE = "Update this issue", END_SESSION = "End this pl
 const SENT = "Sent, waiting for the factory", SENT_ALREADY = "That is sent already. The factory acts on it at its next look.";
 const OWN_TURN = "Your answer started a new turn of the blueprint; it ends when that turn ends.";
 const BP = BP_SAMPLE === "blueprint" || BP_SAMPLE === "blueprint-stale"
-  ? { ticked: null, replies: BP_SAMPLE === "blueprint-stale" ? ["Show nothing for the factory."] : [], pending: BP_SAMPLE === "blueprint-stale" ? { kind: "reply", choice: null, stale: true } : null, own: false }
+  ? { replies: BP_SAMPLE === "blueprint-stale" ? ["Show nothing for the factory."] : [], pending: BP_SAMPLE === "blueprint-stale" ? { kind: "reply", choice: null, stale: true } : null, own: false }
   : null;
 if (BP) TICKETS[BP_N][1] = "ask";
-// The question's comment, as tehas writes it (fixture::bp_question).
-function bpQuestion(ticked) {
-  const b = (c) => (ticked === c ? "x" : " ");
-  return "Blueprint, turn 1: show who opened each ticket.\n\n1. Show the login of the person who opened the ticket under its title.\n2. Link the login to that person's page on the tracker.\n\nOpen point: should a ticket the factory opened itself show the factory's name, or nothing?\n\n- [" + b(UPDATE_ISSUE) + "] " + UPDATE_ISSUE + "\n- [" + b(END_SESSION) + "] " + END_SESSION + "\n\nTick one box, or reply in a comment.";
+// The question's comment, as tehas writes it (fixture::bp_question), its
+// answers as plain text (D26).
+function bpQuestion() {
+  return "Blueprint, turn 1: show who opened each ticket.\n\n1. Show the login of the person who opened the ticket under its title.\n2. Link the login to that person's page on the tracker.\n\nOpen point: should a ticket the factory opened itself show the factory's name, or nothing?\n\n- " + UPDATE_ISSUE + "\n- " + END_SESSION + "\n\nAnswer with one of these, or reply in a comment.";
 }
 const bpOpen = (n) => !!BP && n === BP_N && TICKETS[n][1] === "ask";
 const sentWhat = (p) => (p.kind === "answer" ? "the answer \u201c" + p.choice + "\u201d" : "your reply to the planner");
@@ -1625,14 +1649,14 @@ const staleSaid = (p) => "The factory has not acted on " + sentWhat(p) + " yet. 
 const waits = (kind, choice) => !!BP && !!BP.pending && !BP.pending.stale && BP.pending.kind === kind && (kind !== "answer" || BP.pending.choice === choice);
 const sessionText = (n) => "#" + n + "'s blueprint session is open, and the planner does not read the ticket's text again until it ends, so a change to the text reaches only a later refine or build. " + REPLY + " sends it your words instead.";
 // A press on #443's question, as industry makes it: refused while the same
-// press waits; an answer ticks its box, a reply posts the words. The chat
-// notes it, and says once, quietly, that it waits for the factory.
+// press waits; an answer is sent by its word and replaces another that
+// waits (D26), a reply posts the words. The chat notes it, and says once,
+// quietly, that it waits for the factory.
 function bpPress(kind, choiceOrText, c) {
   const n = BP_N;
   if (waits(kind, kind === "answer" ? choiceOrText : null)) { toast(SENT_ALREADY); return false; }
   if (kind === "answer") {
-    if (BP.ticked) { toast("The question is answered already."); return false; }
-    BP.ticked = choiceOrText; BP.pending = { kind, choice: choiceOrText, stale: false };
+    BP.pending = { kind, choice: choiceOrText, stale: false };
     note(AT + " answered " + choiceOrText + " on #" + n, c);
   } else {
     BP.replies.push(choiceOrText); BP.pending = { kind, choice: null, stale: false };
@@ -1644,7 +1668,7 @@ function bpPress(kind, choiceOrText, c) {
   return true;
 }
 // A hold posts its reason in one press, with no label to say what shaped it,
-// so a shaped turn does not offer one (decide::shaped_refused). An answer is
+// so a shaped turn does not offer one (decide::skills::shaped_refused). An answer is
 // one of the question's own choices, word for word, so it is offered.
 const shapedRefused = (n) => "Holding #" + n + " would post its reason on the ticket in one press, without saying it was shaped with Spec interview, so it is not offered here. Hold it from the actions under the box, with a reason of your own.";
 const SHAPED_SAID = SHAPED ? " It is written as a specification, as [the spec guide](https://example.org/spec-guide) asks." : "";
@@ -1703,8 +1727,8 @@ function face(cls) {
   const u = document.createElementNS("http://www.w3.org/2000/svg", "use"); u.setAttribute("href", "#obeya-face");
   s.append(u); return s;
 }
-const stageOf = (s) => ({ ask: "stop", approve: "review" }[s] || s);
-const words = (s) => ({ ship: "finished", build: "in progress", plan: "being blueprinted", queue: "waiting its turn", review: "being reviewed", stop: "paused", ask: "waiting on you", approve: "waiting for your go-ahead" }[s]);
+const stageOf = (s) => ({ ask: "stop", approve: "idea" }[s] || s);
+const words = (s) => ({ ship: "finished", build: "in progress", plan: "being blueprinted", queue: "waiting its turn", review: "being reviewed", stop: "paused", ask: "waiting on you", approve: "waiting for your go-ahead" }[s] || "at " + s);
 const isBug = (k) => k.startsWith("Something isn");
 
 // Chats. Each keeps its own conversation, so leaving one and coming back
@@ -1813,11 +1837,11 @@ function refLink(cls, text, route, go) {
 function linkify(root) {
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
   const hits = [];
-  for (let n = walker.nextNode(); n; n = walker.nextNode()) if (/#(\d{2,6}|(?=[0-9]*[a-z])[a-z0-9]{9})\b/.test(n.nodeValue) && !n.parentElement.closest("button, a")) hits.push(n);
+  for (let n = walker.nextNode(); n; n = walker.nextNode()) if (/#(\d{2,6}|(?=[0-9]*[a-z])[abcdefghjkmnpqrstuvwxyz23456789]{9})\b/.test(n.nodeValue) && !n.parentElement.closest("button, a")) hits.push(n);
   for (const n of hits) {
     const frag = document.createDocumentFragment();
-    for (const part of n.nodeValue.split(/(#\d{2,6}\b|(?:[A-ZÄÖ][a-zäö]+)?#(?=[0-9]*[a-z])[a-z0-9]{9}\b)/)) {
-      const tm = part.match(/^#(\d{2,6})$/), cm = part.match(/^(?:[A-ZÄÖ][a-zäö]+)?#((?=[0-9]*[a-z])[a-z0-9]{9})$/);
+    for (const part of n.nodeValue.split(/(#\d{2,6}\b|(?:[A-ZÄÖ][a-zäö]+)?#(?=[0-9]*[a-z])[abcdefghjkmnpqrstuvwxyz23456789]{9}\b)/)) {
+      const tm = part.match(/^#(\d{2,6})$/), cm = part.match(/^(?:[A-ZÄÖ][a-zäö]+)?#((?=[0-9]*[a-z])[abcdefghjkmnpqrstuvwxyz23456789]{9})$/);
       if (tm && TICKETS[+tm[1]]) {
         const b = refLink("obeya-t-link", part, { chat: { n: +tm[1] } }, () => pick({ n: +tm[1], title: TICKETS[+tm[1]][0] }));
         b.title = TICKETS[+tm[1]][0] + ", " + words(TICKETS[+tm[1]][1]);
@@ -2027,26 +2051,28 @@ function toast(text, action) {
 
 // The progress panel. Stages and words are the ticket page's
 // (progress.rs STAGES), said the console's way. Sample states only.
-const PSTAGES = [["proto", "Prototype"], ["line", "In line"], ["plan", "Blueprint"], ["prod", "Production"], ["review", "Review"], ["ship", "Shipped"]];
+const PSTAGES = [["idea", "Idea"], ["line", "In line"], ["plan", "Blueprint"], ["prod", "Production"], ["review", "Review"], ["ship", "Shipped"]];
 function progressOf(n, st) {
+  // A stage Obeya does not know (D28): none of its own is current or ticked.
+  if (stageKey(st) === "other") return { marks: [], smalls: [], kind: "other", lines: [] };
   const ahead = Object.keys(TICKETS).filter((k) => TICKETS[k][1] === "queue" && +k < n).length;
   const place = ahead + 1, nth = place + (place === 1 ? "st" : place === 2 ? "nd" : place === 3 ? "rd" : "th");
   switch (st) {
-    case "queue": return { marks: ["skip", "now"], smalls: ["none", nth + " in line"], kind: "line",
+    case "queue": return { marks: ["done", "now"], smalls: ["", nth + " in line"], kind: "line",
       lines: [["<span class=obeya-what>" + nth + " in line</span>", ahead ? "it starts when a lane is free and " + ahead + " ahead of it have started" : "it starts as soon as a lane is free"]] };
-    case "approve": return { marks: ["skip", "wait"], smalls: ["none", "waits on " + AT], kind: "review",
+    case "approve": return { marks: ["now"], smalls: ["waits on " + AT], kind: "idea",
       lines: [["<span class=obeya-what>Ready for your go-ahead</span>", "it starts once <b>" + AT + "</b> approves it"]] };
-    case "plan": return { marks: ["skip", "done", "now"], smalls: ["none", "", "turn 2"], kind: "plan",
+    case "plan": return { marks: ["done", "done", "now"], smalls: ["", "", "turn 2"], kind: "plan",
       lines: [["<span class=obeya-what>Drawing the blueprint</span>", "turn <b>2</b>", "this turn <b>12 min</b>"]] };
-    case "ask": return { marks: ["skip", "done", "wait"], smalls: ["none", "", "waits on " + AT], kind: "review",
+    case "ask": return { marks: ["done", "done", "wait"], smalls: ["", "", "waits on " + AT], kind: "review",
       lines: [["<span class=obeya-what>Waiting on an answer</span>", "the blueprint has one question for <b>" + AT + "</b>, in the chat below"]] };
-    case "build": return { marks: ["skip", "done", "done", "now"], smalls: ["none", "", "3 turns", "step 6 of 11"], kind: "prod", ticks: [11, 6],
+    case "build": return { marks: ["done", "done", "done", "now"], smalls: ["", "", "3 turns", "step 6 of 11"], kind: "prod", ticks: [11, 6],
       lines: [["<span class=obeya-what>Writing the code</span>", "step <b>6 of 11</b>", "this step <b>18 min</b>"]] };
-    case "review": return { marks: ["skip", "done", "done", "done", "wait"], smalls: ["none", "", "2 turns", "11 steps", "waits on a person"], kind: "review",
+    case "review": return { marks: ["done", "done", "done", "done", "wait"], smalls: ["", "", "2 turns", "11 steps", "waits on a person"], kind: "review",
       lines: [["<span class=obeya-what>Ready for review</span>", "a person reviews and merges it", "pull request <b>#461</b>"]] };
-    case "stop": return { marks: ["skip", "done", "done", "stop"], smalls: ["none", "", "3 turns", "paused at step 10 of 11"], kind: "stop",
+    case "stop": return { marks: ["done", "done", "done", "stop"], smalls: ["", "", "3 turns", "paused at step 10 of 11"], kind: "stop",
       lines: [["<span class=obeya-what>Paused while checking the work</span>", "<b>1 h</b> ago"], ["one check took longer than allowed. Nothing is broken; try again from the chat."]] };
-    default: return { marks: ["skip", "done", "done", "done", "done", "done"], smalls: ["none", "", "2 turns", "11 steps", "merged", "today 14:05"], kind: "ship",
+    default: return { marks: ["done", "done", "done", "done", "done", "done"], smalls: ["", "", "2 turns", "11 steps", "merged", "today 14:05"], kind: "ship",
       lines: [["<span class=obeya-what>Shipped</span>", "in <b>0.9 Ripeä Ilves</b>"], ["blueprint <b>41 min</b>", "production <b>2 h 26 min</b>"]] };
   }
 }
@@ -2423,7 +2449,7 @@ function ticketActions(n, c, row, inSheet) {
   }
   // Hold asks why in a dialog of its own; work in progress is never held.
   // A held ticket offers to lift the hold instead, among the decisive ones.
-  if (st !== "ship" && !HELD.has(n)) {
+  if (st !== "ship" && !HELD.has(n) && !LABELS_ONLY) {
     const hb = el("button", "obeya-btn", "Hold"); hb.type = "button";
     if (isFrozen(n)) { hb.disabled = true; hb.title = "Work in progress is never pulled from the production line."; }
     hb.addEventListener("click", () => askHold(n, c));
@@ -2460,23 +2486,25 @@ function ticketActions(n, c, row, inSheet) {
   if (st === "review") {
     const pr = el("a", "obeya-btn", "Open the pull request"); pr.href = REPO.replace("/issues/", "/pull/") + (n + 30); pr.target = "_blank"; pr.rel = "noopener"; row.append(pr);
   }
-  if (st !== "ship" && HELD.has(n)) press("Lift the hold", () => { HELD.delete(n); done("Release"); });
-  if (st === "ask" && BP && n === BP_N) {
-    // The question's unticked boxes, and the one ticked while it waits for
-    // the factory, which reads SENT and is off until the factory acts.
-    const boxes = BP.ticked ? [] : [UPDATE_ISSUE, END_SESSION];
-    if (BP.pending && BP.pending.kind === "answer" && !boxes.includes(BP.pending.choice)) boxes.push(BP.pending.choice);
-    for (const q of boxes) {
-      const b = press(waits("answer", q) ? SENT : q, () => bpPress("answer", q, c), true);
-      b.disabled = waits("answer", q);
-    }
-    const rb = el("button", "obeya-btn", waits("reply") ? SENT : REPLY); rb.type = "button"; rb.disabled = waits("reply");
-    rb.addEventListener("click", () => askReply(n, c));
-    row.append(rb);
-  } else if (st === "ask") press("Answer the question", () => { const a = ABOUT[n]; if (a) { bot(a[0], c); choices(a[1].filter(([, k]) => k != null).map(([l]) => [l, (l2) => done("answered " + l2, "plan")]), true, c); } }, true);
-  if (st === "approve") press("Approve", () => done("Approve", "queue"), true);
-  if (st === "stop") press("Try again", () => done("Try again", "build"), true);
-  if (st !== "ship" && isOpen(n)) row.append(closePress(n, c, null));
+  // The decisive presses are industry's, and a factory kept by labels
+  // alone has none (D25).
+  if (!LABELS_ONLY) {
+    if (st !== "ship" && HELD.has(n)) press("Lift the hold", () => { HELD.delete(n); done("Release"); });
+    if (st === "ask" && BP && n === BP_N) {
+      // The question's answers (D26): the one that waits for the factory reads
+      // SENT and is off until the factory acts; the other stays on.
+      for (const q of [UPDATE_ISSUE, END_SESSION]) {
+        const b = press(waits("answer", q) ? SENT : q, () => bpPress("answer", q, c), true);
+        b.disabled = waits("answer", q);
+      }
+      const rb = el("button", "obeya-btn", waits("reply") ? SENT : REPLY); rb.type = "button"; rb.disabled = waits("reply");
+      rb.addEventListener("click", () => askReply(n, c));
+      row.append(rb);
+    } else if (st === "ask") press("Answer the question", () => { const a = ABOUT[n]; if (a) { bot(a[0], c); choices(a[1].filter(([, k]) => k != null).map(([l]) => [l, (l2) => done("answered " + l2, "plan")]), true, c); } }, true);
+    if (st === "approve") press("Approve", () => done("Approve", "queue"), true);
+    if (st === "stop") press("Try again", () => done("Try again", "build"), true);
+    if (st !== "ship" && isOpen(n)) row.append(closePress(n, c, null));
+  }
   // The ticket's debug output, last, only where the setting is on (D17).
   if (DEBUG) {
     const db = el("button", "obeya-btn obeya-debug-btn", "Debug output"); db.type = "button";
@@ -2487,10 +2515,8 @@ function ticketActions(n, c, row, inSheet) {
 }
 // Close, the last of the presses (D15): offered only where industry lists
 // it, off with its reason while the work is under way or an epic has open
-// tickets. An industry without it offers none (?sample=no-close).
-const NO_CLOSE = new URLSearchParams(location.search).get("sample") === "no-close";
+// tickets.
 function closePress(n, c, epic) {
-  if (NO_CLOSE) return document.createTextNode("");
   const b = el("button", "obeya-btn", epic ? "Close epic" : "Close ticket"); b.type = "button";
   const why = closeRefused(n, epic);
   if (why) { b.disabled = true; b.title = why; }
@@ -2741,10 +2767,10 @@ function progressNode(n, full) {
   // A closed ticket (D15) has left the line: no stage is current or ticked,
   // Shipped least of all, and nothing has a place in line or a fact.
   const pr0 = progressOf(n, TICKETS[n][1]);
-  const pr = CLOSED.has(+n) ? { marks: pr0.marks.map((m) => (m === "skip" ? "skip" : "todo")), smalls: [], kind: pr0.kind, lines: [], ticks: null } : pr0;
+  const pr = CLOSED.has(+n) ? { marks: pr0.marks.map(() => "todo"), smalls: [], kind: pr0.kind, lines: [], ticks: null } : pr0;
   const inner = el("div", "obeya-progress-in obeya-compact");
   const line = el("div", "obeya-line");
-  const at = Math.max(...pr.marks.map((m, i) => (m === "skip" || m === "todo" ? -1 : i)));
+  const at = Math.max(...pr.marks.map((m, i) => (m === "todo" ? -1 : i)));
   PSTAGES.forEach(([key, name], i) => {
     const m = pr.marks[i] || "todo";
     const sn = el("div", "obeya-sn obeya-" + key + " obeya-" + m);
@@ -3056,6 +3082,9 @@ const COMMENTS = {
   425: [["bea", "", 76, "Checked the numbers: no visits to the old wizard in two months. Good to remove."], ["tehas", "factory", 70, "Ready to start. Waiting for a go-ahead."]],
   427: [["tehas", "factory", 20, "Plan agreed. Building in 11 steps."], ["alice", "", 18, "Thanks! Please keep the answers for a day at most."]],
 };
+// The sample plugin answered #418's question as the factory's bot (D34): its
+// answer is drawn by its text, and the question stays open to the person.
+if (SHAPED) COMMENTS[418] = COMMENTS[418].concat([["tehas", "factory", 10, "Per account."]]);
 function ticketOf(c) {
   if ((c.topic && c.topic.epic) || joinedEpic(c)) {
     const ep = joinedEpic(c) || c.topic;
@@ -3070,7 +3099,7 @@ function ticketOf(c) {
     const subNums = c.ticket && c.ticket.subNums && c.ticket.subNums.length ? c.ticket.subNums : null;
     return { kind: ["Ticket", "obeya-k-ticket"], n, title, filed: true, state: known ? known[1] : null, parts: subNums, partsLabel: "Sub-tickets",
       text: withAgreed(n, EDITED[n] ? linesHtml(EDITED[n]) : BODIES[n] || (c.ticket ? draftText(c.ticket) : "<h4>What</h4><p>" + title + ".</p><h4>Done when</h4><p>It works the way it is described here.</p>")),
-      comments: (BP && n === BP_N ? [["tehas", "factory", 2, bpQuestion(BP.ticked)], ...BP.replies.map((r) => [LOGIN, "", 0, r])]
+      comments: (BP && n === BP_N ? [["tehas", "factory", 2, bpQuestion()], ...BP.replies.map((r) => [LOGIN, "", 0, r])]
         : COMMENTS[n] || (c.topic ? [] : [["tehas", "factory", Math.max(1, c.at - 1), "Filed. It waits for a plan."]])).concat(closingNote(n)),
       by: c.topic ? (n % 2 ? "bea" : "alice") : LOGIN, at: c.topic ? age(n) + 40 : c.at };
   }
@@ -3446,7 +3475,7 @@ function leaveSheet() {
   sheetView = null; sheetFor = null; proposal = null;
   sheet.close();
 }
-function clsOfStage(st) { return "obeya-s-" + stageOf(st); }
+function clsOfStage(st) { return "obeya-s-" + stageKey(st); }
 // The tracker numbers tickets and epics from one count: a new one takes the
 // next number nothing has.
 let nextNumber = 442;
@@ -3550,7 +3579,7 @@ function offerText(c, text) {
 }
 
 // ---- Frozen work: where it is, how long (D6) ----
-// A copy of decide::estimate: at least N whole hours, never under 3, from
+// A copy of decide::frozen::estimate: at least N whole hours, never under 3, from
 // the upper quartile of up to ten finished tickets' planning plus
 // production time, less what has run, or the share of steps left if more.
 const PAST = [7800, 9900, 11220, 12600, 16800, 19200];
@@ -3748,6 +3777,8 @@ function seedChats() {
     me(kind === "ask" ? title : "Start a new ticket", o);
     bot(kind === "ask" ? "<p>Not yet. It can be written up as an idea for the team.</p>" : "<p>Is this an idea for something new or better, or is something not working?</p>", o);
     if (filed) note(AT + " filed #" + filed, o);
+    // A line of a kind a later plugin adds, with blocks: drawn as its text (D31).
+    if (kind === "ask") bot("Open tickets by stage: 3 in line, 2 being built, 2 in review.", o);
   }
   let c = newChat({ cid: "wk7r3p2tm", title: "Weekly report by email", topic: null, named: true, filed: 436, when: "Last week", at: 190,
     ticket: { title: "Weekly report by email", text: "A short email every Friday with what merged that week" } });
@@ -3952,10 +3983,10 @@ function allRecent() {
   showList({ kind: "recent" }, { title: "Tickets you opened", sub: mine.length + " tickets, the latest first", sort: "t", dir: -1,
     cols: [{ key: "n", label: "#", cls: "obeya-num" }, { key: "title", label: "Ticket" }, { key: "stage", label: "Stage" }, { key: "rel", label: "Release" }, { key: "t", label: "Opened", cls: "obeya-n", dir: -1 }],
     rows: mine.map(({ n, t }) => {
-      const [title, st] = TICKETS[n], id = stageOf(st), name = STAGES.find(([k]) => k === id)[2];
+      const [title, st] = TICKETS[n], id = stageKey(st), name = stageName(st);
       return { text: n + " " + title + " " + name, current: isCurrent(n, false), open: () => pick({ n, title }),
         cells: { n: "#" + n, title, stage: tagNode(name, "obeya-s-" + id), rel: epicOf(n)[1], t: since(t) === "just now" ? "just now" : since(t) + " ago" },
-        sort: { n, title, stage: STAGES.findIndex(([k]) => k === id), rel: epicOf(n)[1], t } };
+        sort: { n, title, stage: stageIndex(id), rel: epicOf(n)[1], t } };
     }) });
 }
 
@@ -3991,6 +4022,7 @@ function drawList() {
     return (typeof x === "number" ? x - y : String(x).localeCompare(String(y))) * sortDir;
   });
   const body = $("obeya-list-body"); body.replaceChildren();
+  if (spec.down) { body.append(el("p", "obeya-list-none", spec.down)); return; }
   if (!rows.length) { body.append(el("p", "obeya-list-none", "Nothing matches that filter.")); return; }
   const table = el("table"), head = el("tr");
   for (const c of spec.cols) {
@@ -4053,7 +4085,7 @@ function ticketRows(ns) {
 const ticketCols = [{ key: "n", label: "#", cls: "obeya-num" }, { key: "title", label: "Ticket" }, { key: "epic", label: "Epic" },
   { key: "rel", label: "Release" }, { key: "state", label: "Status" }, { key: "at", label: "Since", cls: "obeya-n", dir: -1 }];
 function allStage(id) {
-  const name = STAGES.find(([k]) => k === id)[2], ns = inStage(id);
+  const name = STAGES.concat([OTHER]).find(([k]) => k === id)[2], ns = inStage(id);
   showList({ kind: "stage", stage: id }, { title: name, sub: ns.length + " tickets, waiting longest first", sort: "at", dir: -1, cols: ticketCols, rows: ticketRows(ns) });
 }
 function allAttention() {
@@ -4068,8 +4100,8 @@ function allAttention() {
 // menu. Lists in it stay short, and "View all" opens the sortable list.
 let mega = null;
 const MEGA_ROWS = 3;
-function inStage(id) { return Object.keys(TICKETS).filter((n) => isOpen(n) && stageOf(TICKETS[n][1]) === id); }
-const STAGE_ABOUT = { queue: "Waiting for a free lane", plan: "A blueprint is being drawn", build: "Being built right now", review: "Waiting for a person to merge", stop: "Paused, needs a look", ship: "Finished in this release" };
+function inStage(id) { return Object.keys(TICKETS).filter((n) => isOpen(n) && stageKey(TICKETS[n][1]) === id); }
+const STAGE_ABOUT = { idea: "Not in line yet", queue: "Waiting for a free lane", plan: "A blueprint is being drawn", build: "Being built right now", review: "Waiting for a person to merge", stop: "Paused, needs a look", ship: "Finished in this release", other: "A stage of this factory's own" };
 
 // The buttons. Closed, Tasks and Milestones each show a thin bar in the
 // stage colours, so they say how things stand without being opened.
@@ -4085,7 +4117,7 @@ function releaseSegs(parts) {
 }
 function drawPipe() {
   const counts = STAGES.map(([id]) => inStage(id).length);
-  const open = counts.slice(0, 5).reduce((a, b) => a + b, 0);
+  const open = counts.slice(0, 6).reduce((a, b) => a + b, 0) + inStage("other").length;
   const t = $("obeya-tasks-btn"); t.replaceChildren();
   t.append(el("span", "obeya-nl", "Tasks"), miniBar(STAGES.map(([, cls], i) => [cls, counts[i]])), el("span", "obeya-total", String(open)), el("span", "obeya-caret", "▾"));
   t.setAttribute("aria-label", "Tasks, " + open + " open");
@@ -4126,8 +4158,8 @@ function drawMega() {
   if (megaReady !== mega) {
     // A moment of placeholders while the menu's content is read.
     box.style.top = $("obeya-tasks-btn").closest("header").getBoundingClientRect().bottom + 10 + "px";
-    const which = mega, grid = el("div", "obeya-mega-grid " + (which === "tasks" ? "obeya-cols-6" : which === "milestones" ? "obeya-cols-3" : "obeya-cols-cards"));
-    for (let i = 0; i < (which === "tasks" ? 6 : 3); i++) { const col = el("div", "obeya-mega-col"); col.append(skeleton(4)); grid.append(col); }
+    const which = mega, grid = el("div", "obeya-mega-grid " + (which === "tasks" ? "obeya-cols-7" : which === "milestones" ? "obeya-cols-3" : "obeya-cols-cards"));
+    for (let i = 0; i < (which === "tasks" ? 7 : 3); i++) { const col = el("div", "obeya-mega-col"); col.append(skeleton(4)); grid.append(col); }
     box.replaceChildren(skeleton(1, "obeya-head-skel"), grid);
     setTimeout(() => { if (mega === which) { megaReady = which; drawMega(); } }, 350);
     return;
@@ -4141,10 +4173,10 @@ function drawMega() {
 }
 
 function megaTasks(box) {
-  const open = STAGES.slice(0, 5).reduce((a, [id]) => a + inStage(id).length, 0);
+  const open = stagesShown().filter(([id]) => id !== "ship").reduce((a, [id]) => a + inStage(id).length, 0);
   box.append(megaHead("Tasks", open + " open tickets, toward " + EPICS[0][0] + ". Pick one to talk about it.", [anchorButton("tasks"), megaButton("View all tasks", allTasks)]));
-  const grid = el("div", "obeya-mega-grid obeya-cols-6");
-  for (const [id, cls, name] of STAGES) {
+  const grid = el("div", "obeya-mega-grid obeya-cols-7");
+  for (const [id, cls, name] of stagesShown()) {
     const ns = inStage(id);
     const col = el("section", "obeya-mega-col " + cls);
     const h = el("div", "obeya-col-head"); h.append(el("span", "obeya-dot"), el("b", null, name), el("span", "obeya-col-n", String(ns.length)));
@@ -4153,6 +4185,7 @@ function megaTasks(box) {
     for (const n of ns.slice(0, MEGA_ROWS)) {
       const r = el("button", "obeya-mega-row"); r.type = "button"; r.title = TICKETS[n][0];
       r.append(el("span", "obeya-id", "#" + n), el("span", "obeya-t", TICKETS[n][0]));
+      if (id === "other") r.append(el("span", "obeya-m", stageName(TICKETS[n][1])));
       r.addEventListener("click", () => { mega = null; drawMega(); pick({ n: +n, title: TICKETS[n][0] }); });
       col.append(r);
     }
@@ -4484,10 +4517,10 @@ const epicTakes = (k, from) => k !== 0 || from === 0;
 // presses, both the person's and each asked first: Prepare opens the
 // version bump, and then the same press reads Approve, which opens the
 // bump, its changelog and its UAT preview, with the press that merges it.
-// Industry offers them on the board's answer (tehas-industry#1504); the
-// sample of an industry before them (?sample=no-release-press) sends none.
-const NO_PRESSES_SAMPLE = new URLSearchParams(location.search).get("sample") === "no-release-press";
-const NO_PRESSES = "This factory cannot make releases from here yet.";
+// Industry offers them on the board's answer (tehas-industry#1504), always:
+// an answer without them is one that does not read (D24). The sample of
+// such an answer (?sample=presses-unread) leaves them out.
+const PRESSES_UNREAD_SAMPLE = new URLSearchParams(location.search).get("sample") === "presses-unread";
 const PRESSES_UNREAD = "The release presses cannot be read now.";
 // Sample: the kind whose version bump is open, and the patches made since 0.8.0.
 const REL = { pending: null, patches: 0, busy: null, auto: false, at: null };
@@ -4514,7 +4547,7 @@ function offerOf(kind) {
       : ORDER[1].filter((n) => TICKETS[n][1] === "ship").map((n) => ({ issue: n, title: TICKETS[n][0], kind: "feature" })),
     notes: prepared && kind === "patch" ? PATCH_NOTES : null, roll: rollOf(kind), uat: prepared ? { url: BUMP_UAT, state: "serving" } : null };
 }
-const offers = () => NO_PRESSES_SAMPLE ? undefined : { minor: offerOf("minor"), patch: offerOf("patch") };
+const offers = () => PRESSES_UNREAD_SAMPLE ? undefined : { minor: offerOf("minor"), patch: offerOf("patch") };
 // The release roll as industry sends it on each offer (tehas-industry#1512):
 // off unless the factory rolls; else prepared while its bump is open, due
 // once nothing keeps it back, or waiting with why, in industry's words.
@@ -4571,7 +4604,7 @@ const webUrl = (u) => { try { return typeof u === "string" && /^https?:$/.test(n
 // never taken as on (D13).
 const ROLL_STATES = ["off", "waiting", "due", "prepared"];
 const soundRoll = (r) => !!r && typeof r === "object" && ["off", "prepare"].includes(r.mode) && ROLL_STATES.includes(r.state) && (r.at === null || typeof r.at === "string")
-  && (r.why === null || typeof r.why === "string") && (r.state === "off" || r.mode === "prepare") && (r.state !== "waiting" || !!r.why);
+  && (r.why === null || typeof r.why === "string") && (r.state === "off" || r.mode === "prepare") && (r.state !== "waiting" || !!r.why) && typeof r.auto === "boolean";
 // The built page's ago(): minutes, hours, then days.
 function agoAt(at, now) {
   const m = Math.round((now - at) / 60000);
@@ -4592,18 +4625,18 @@ function rollSays(o, why, now) {
   if (r.state === "waiting") return "Rolls on its own once it is done" + (r.why === why ? "." : ": " + r.why);
   if (r.state === "due" && o.state === "none") return "Done. The version bump is prepared on the next pass.";
   // Industry says whether the roll prepared it; a person's own bump is not "on its own".
-  if (r.state === "prepared" && o.state === "prepared" && r.auto !== false) return "Prepared on its own" + rollAgo(r, now) + ". Approve it to release.";
+  if (r.state === "prepared" && o.state === "prepared" && r.auto === true) return "Prepared on its own" + rollAgo(r, now) + ". Approve it to release.";
   return null;
 }
 function pressOf(rel, kind, busy, now = Date.now()) {
   const word = kind === "minor" ? "release" : "patch", o = rel && typeof rel === "object" ? rel[kind] : null;
-  if (!soundOffer(o)) return { kind, label: "Prepare " + word, on: false, busy: false, why: rel === undefined ? NO_PRESSES : PRESSES_UNREAD, roll: null, approve: null };
+  if (!soundOffer(o)) return { kind, label: "Prepare " + word, on: false, busy: false, why: PRESSES_UNREAD, roll: null, approve: null };
   const v = o.version ? (kind === "minor" ? o.version.split(".").slice(0, 2).join(".") : o.version) : "";
   const prepared = o.state === "prepared", name = word + (v ? " " + v : ""), on = prepared || o.prepare.can, why = on ? null : o.prepare.why;
   return { kind, label: (prepared ? "Approve " : "Prepare ") + name, name, version: o.version || v, on: on && !busy, busy, why, roll: rollSays(o, why, now), approve: prepared ? approveOf(o, kind, name, now) : null };
 }
 function approveOf(o, kind, name, now = Date.now()) {
-  const r = o.roll, auto = soundRoll(r) && r.mode === "prepare" && r.state === "prepared" && r.auto !== false ? "The version bump was prepared on its own" + rollAgo(r, now) + ", once the release was done." : null;
+  const r = o.roll, auto = soundRoll(r) && r.mode === "prepare" && r.state === "prepared" && r.auto === true ? "The version bump was prepared on its own" + rollAgo(r, now) + ", once the release was done." : null;
   const groups = GROUPS.map(([k, label]) => ({ label, lines: o.changes.filter((c) => (GROUPS.some(([g]) => g === c.kind) ? c.kind : "other") === k).map((c) => ({ n: c.issue, title: c.title })) })).filter((g) => g.lines.length);
   const url = o.uat ? webUrl(o.uat.url) : null, state = o.uat ? String(o.uat.state) : "";
   return { kind, title: "Approve " + name, version: o.version, pull: { number: o.pull.number, url: webUrl(o.pull.url) }, groups, notes: o.notes || null,
@@ -4885,10 +4918,10 @@ function allReleaseTickets(only) {
   RELEASES.forEach(({ name: rel }, ri) => {
     if (only != null && ri !== only) return;
     for (const n of ORDER[ri]) {
-      const [title, st] = TICKETS[n], id = stageOf(st), name = STAGES.find(([k]) => k === id)[2];
+      const [title, st] = TICKETS[n], id = stageKey(st), name = stageName(st);
       rows.push({ text: n + " " + title + " " + rel + " " + name, current: isCurrent(n, false), open: () => pick({ n, title }),
         cells: { n: "#" + n, title, rel, stage: tagNode(name, "obeya-s-" + id), at: ago(age(n)) },
-        sort: { n, title, rel: ri, stage: STAGES.findIndex(([k]) => k === id), at: age(n) } });
+        sort: { n, title, rel: ri, stage: stageIndex(id), at: age(n) } });
     }
   });
   showList({ kind: "release", release: only == null ? "all" : RELEASES[only].when }, { title: only == null ? "Tickets by release" : RELEASES[only].name, sub: rows.length + " tickets" + (only == null ? ", in release order" : ""),
@@ -4986,15 +5019,14 @@ function drawDock() {
 
 // Every ticket, in the sortable list
 function allTasks() {
-  const order = Object.fromEntries(STAGES.map(([id], i) => [id, i]));
   const ns = Object.keys(TICKETS).filter(isOpen);
   showList({ kind: "tasks" }, { title: "All tasks", sub: ns.length + " tickets, by stage", sort: "stage",
     cols: [{ key: "n", label: "#", cls: "obeya-num" }, { key: "title", label: "Ticket" }, { key: "stage", label: "Stage" }, { key: "epic", label: "Epic" }, { key: "rel", label: "Release" }, { key: "at", label: "Since", cls: "obeya-n", dir: -1 }],
     rows: ns.map((n) => {
-      const [ep, rel] = epicOf(n), [title, st] = TICKETS[n], id = stageOf(st), name = STAGES.find(([k]) => k === id)[2];
+      const [ep, rel] = epicOf(n), [title, st] = TICKETS[n], id = stageKey(st), name = stageName(st);
       return { text: n + " " + title + " " + name + " " + (ep ? ep.title : "") + " " + rel, current: isCurrent(+n, false), open: () => pick({ n: +n, title }),
         cells: { n: "#" + n, title, stage: tagNode(name, "obeya-s-" + id), epic: ep ? ep.title : "On its own", rel, at: ago(age(n)) },
-        sort: { n: +n, title, stage: order[id], epic: ep ? ep.title : "~", rel, at: age(n) } };
+        sort: { n: +n, title, stage: stageIndex(id), epic: ep ? ep.title : "~", rel, at: age(n) } };
     }) });
 }
 
@@ -5059,7 +5091,6 @@ $("obeya-compose").addEventListener("submit", (e) => {
       // ticket, it is filed by its answer, never said to be missing (D16).
       const answer = (q, said) => {
         if (waits("answer", q)) return bot("<p>" + pendingSaid(BP.pending) + "</p>", c);
-        if (BP.ticked) return bot("<p>The question is answered already.</p>", c);
         bot("<p>" + said + "</p>", c);
         choices([[q, () => { bpPress("answer", q, c); drawPresses(); }], ["Not now", (l) => { me(l, c); think((c) => bot("<p>It stays as it is.</p>", c)); }]], true, c);
       };
@@ -5089,7 +5120,7 @@ $("obeya-newchat").addEventListener("click", () => startChat());
 // ---- Messages with mentions and files ----
 // A message is set as text; #123 and #k7m2q9x4a become links to a ticket or
 // a chat, and files show under it.
-const CHAT_REF = /#((?=[0-9]*[a-z])[a-z0-9]{9})\b/g, TICKET_REF = /#(\d{2,6})\b/g;
+const CHAT_REF = /#((?=[0-9]*[a-z])[abcdefghjkmnpqrstuvwxyz23456789]{9})\b/g, TICKET_REF = /#(\d{2,6})\b/g;
 function chatRefs(text) { return [...new Set([...text.matchAll(CHAT_REF)].map((m) => m[1]))]; }
 function ticketRefs(text) { return [...new Set([...text.matchAll(TICKET_REF)].map((m) => +m[1]))].filter((n) => TICKETS[n]); }
 function findChat(cid) {
@@ -5142,9 +5173,9 @@ function chipify(root) {
   hits.forEach((n, k) => {
     const frag = document.createDocumentFragment();
     const first = k === 0 && n === root.querySelector("p, li, h3, h4, blockquote")?.firstChild;
-    for (const part of n.nodeValue.split(/((?:[A-ZÄÖ][a-zäö]+)?#(?=[0-9]*[a-z])[a-z0-9]{9}\b|#\d{2,6}\b|^\/[a-z][a-z0-9-]*)/)) {
+    for (const part of n.nodeValue.split(/((?:[A-ZÄÖ][a-zäö]+)?#(?=[0-9]*[a-z])[abcdefghjkmnpqrstuvwxyz23456789]{9}\b|#\d{2,6}\b|^\/[a-z][a-z0-9-]*)/)) {
       if (!part) continue;
-      const cm = part.match(/^(?:[A-ZÄÖ][a-zäö]+)?#((?=[0-9]*[a-z])[a-z0-9]{9})$/), tm = part.match(/^#(\d{2,6})$/), cmd = first && part.match(/^\/([a-z][a-z0-9-]*)$/);
+      const cm = part.match(/^(?:[A-ZÄÖ][a-zäö]+)?#((?=[0-9]*[a-z])[abcdefghjkmnpqrstuvwxyz23456789]{9})$/), tm = part.match(/^#(\d{2,6})$/), cmd = first && part.match(/^\/([a-z][a-z0-9-]*)$/);
       if (cm && findChat(cm[1]) && findChat(cm[1]).mine) {
         const f2 = findChat(cm[1]);
         const b = refLink("obeya-ref-chip obeya-joined", null, { chat: chatRoute(f2.c) || { cid: cm[1] } }, () => openRef(cm[1]));
@@ -5202,7 +5233,7 @@ function openRef(cid) {
 // person's chat is never shown or read; its id appears only as where a
 // shared command came from.
 const SHARED = [
-  { cid: "j1i2j3123", bot: "Kurjenpolvi", by: "bobby", title: "a chat of @bobby's" },
+  { cid: "bq7k4m9x2", bot: "Kurjenpolvi", by: "bobby", title: "a chat of @bobby's" },
   { cid: "p4k8w2m6r", bot: "Horsma", by: "sam", title: "a chat of @sam's" },
 ];
 
@@ -5328,7 +5359,7 @@ function COMMAND_ANSWERS(name) {
   return "";
 }
 function defineFromChat(c, arg) {
-  const m = (arg || "").match(/^([a-z][a-z0-9-]*)\s*:\s*(.+)$/s);
+  const m = (arg || "").match(/^([a-z][a-z0-9-]{0,31})\s*:\s*(.+)$/s);
   if (!m) return think((c) => bot("<p>Write it as <b>/define name: what it does</b>, or use /commands.</p>", c));
   saveCommand({ name: m[1], text: m[2].trim(), by: LOGIN, cid: c.cid, shared: false });
   think((c) => { bot("<p>Saved <b>/" + m[1] + "</b>. Only you can use it for now.</p>", c); choices([["Share it with the team", () => { const x = COMMANDS.find((k) => k.name === m[1] && k.by === LOGIN); if (x) x.shared = true; note(AT + " shared /" + m[1], c); }]], true, c); });
@@ -5367,7 +5398,7 @@ function showCommands() {
   }
   draw();
   const form = el("form", "obeya-cmd-form");
-  const nm = el("input"); nm.placeholder = "name, like weekly"; nm.setAttribute("aria-label", "Command name"); nm.pattern = "[a-z][a-z0-9-]*"; nm.required = true;
+  const nm = el("input"); nm.placeholder = "name, like weekly"; nm.setAttribute("aria-label", "Command name"); nm.pattern = "[a-z][a-z0-9-]*"; nm.maxLength = 32; nm.required = true;
   const tx = el("textarea"); tx.placeholder = "What it does, as you would ask it in a chat"; tx.setAttribute("aria-label", "What the command does"); tx.required = true; tx.rows = 2;
   const shl = el("label", "obeya-cmd-share"); const cb = el("input"); cb.type = "checkbox"; shl.append(cb, " Share with the team");
   const save = el("button", "obeya-btn obeya-primary", "Save command"); save.type = "submit";
@@ -5375,7 +5406,7 @@ function showCommands() {
   form.addEventListener("submit", (e) => {
     e.preventDefault();
     const name = nm.value.trim().toLowerCase();
-    if (!/^[a-z][a-z0-9-]*$/.test(name) || BUILTIN.some((b) => b.name === name)) { toast("Use lowercase letters, digits and dashes, and a name not built in."); return; }
+    if (!/^[a-z][a-z0-9-]{0,31}$/.test(name) || BUILTIN.some((b) => b.name === name)) { toast("Use lowercase letters, digits and dashes, and a name not built in."); return; }
     busyThen(save, "Saving\u2026", LAG.mid, () => { saveCommand({ name, text: tx.value.trim(), by: LOGIN, cid: current ? current.cid : null, shared: cb.checked }); nm.value = ""; tx.value = ""; cb.checked = false; draw(); toast("Saved /" + name + "."); });
   });
   body.append(list, form);
@@ -5550,11 +5581,15 @@ function hitRow(where, whereCls, snip, go) {
   b.append(w, snip); b.addEventListener("click", go);
   return b;
 }
+// A search that cannot be read (?sample=search-unread) says so in place of
+// the hits, never that nothing was found.
+const SEARCH_UNREAD_SAMPLE = new URLSearchParams(location.search).get("sample") === "search-unread";
 function drawSearch() {
   const word = q.value.trim().toLowerCase(), res = $("obeya-results");
   res.hidden = !word;
   if (!word) return;
   res.replaceChildren();
+  if (SEARCH_UNREAD_SAMPLE) { res.append(el("p", "obeya-res-none", "Search cannot be read just now.")); return; }
   const { epics, msgs } = searchAll(word);
   if (!epics.length && !msgs.length) { res.append(el("p", "obeya-res-none", "Nothing found for \u201c" + q.value.trim() + "\u201d. Try another word.")); return; }
   if (msgs.length) {
@@ -5580,15 +5615,16 @@ function drawSearch() {
 }
 // "View all" of a search: the lines in one's chats, or the tickets found.
 function searchList(words, where) {
-  const word = words.toLowerCase(), { epics, msgs } = searchAll(word);
+  const word = words.toLowerCase(), { epics, msgs } = SEARCH_UNREAD_SAMPLE ? { epics: [], msgs: [] } : searchAll(word);
+  const down = SEARCH_UNREAD_SAMPLE ? "Search cannot be read just now." : "";
   if (where === "chats") return showList({ kind: "search", in: "chats", words }, {
-    title: "\u201c" + words + "\u201d in your chats", sub: msgs.length + " messages, newest first", sort: "at",
+    title: "\u201c" + words + "\u201d in your chats", sub: msgs.length + " messages, newest first", sort: "at", down,
     cols: [{ key: "text", label: "Message" }, { key: "who", label: "From" }, { key: "chat", label: "Chat" }, { key: "at", label: "When", cls: "obeya-n" }],
     rows: msgs.map((r) => ({ text: r.text, open: () => openAt(r.c, r.m),
       cells: { text: marked(r.text, r.near || word), who: r.mine ? AT : "Helper", chat: chatTitle(r.c), at: ago(r.c.at) },
       sort: { text: r.text, who: r.mine ? "a" : "b", chat: chatTitle(r.c), at: r.c.at } })),
   });
-  showList({ kind: "search", in: "tickets", words }, { title: "\u201c" + words + "\u201d in tickets", sub: epics.length + " tickets", sort: "n", cols: ticketCols, rows: ticketRows(epics.map((x) => x.n)) });
+  showList({ kind: "search", in: "tickets", words }, { title: "\u201c" + words + "\u201d in tickets", sub: epics.length + " tickets", sort: "n", down, cols: ticketCols, rows: ticketRows(epics.map((x) => x.n)) });
 }
 // Searching shows while the words settle, then the results.
 let searchTimer = null;
@@ -6070,7 +6106,7 @@ function seedRooms() {
 // have no address: a reload never reopens a question that removes something.
 const VIEWS = ["ticket", "milestones", "commands"];
 const LIST_KINDS = ["chats", "recent", "needs", "tasks", "stage", "release", "search"];
-const STAGE_IDS = ["queue", "plan", "build", "review", "stop", "ship"];
+const STAGE_IDS = ["queue", "plan", "build", "review", "stop", "ship", "other"];
 const RELEASE_WORDS = ["current", "next", "backlog", "all"];
 function parseRoute(text) {
   const r = { chat: null, view: null, plan: false, list: null, q: "", m: null };

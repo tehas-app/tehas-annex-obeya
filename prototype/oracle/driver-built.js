@@ -19,21 +19,24 @@ export const name = "built";
 /**
  * A fresh fixture world; with `sample` "first-sign-in", of a person not yet
  * offered the tour; with "no-releases", of a factory that plans no
- * releases; with "no-release-press", of an industry before the release
- * presses; with "rolling", of a factory whose releases roll on their own,
+ * releases; with "presses-unread", of a board answer that leaves the
+ * release presses out (D24); with "rolling", of a factory whose releases roll on their own,
  * and with "rolled", one whose patch was prepared on its own; with
- * "plugin", of a factory whose plugin shapes the chat; with "blueprint",
+ * "plugin", of a factory whose plugin shapes the chat and adds the phase
+ * #457 is in (D28); with "blueprint",
  * of #443's drafted blueprint whose question waits, and with
  * "blueprint-stale", the same with a reply not acted on for long (D16);
  * with "debug", of an installation with the debug output on, and with
  * "debug-nofile", the same for someone who may not file it (D17); with
- * "no-close", of an industry before closing a ticket (D15).
+ * "labels-only", of a factory kept by labels alone, with no press on a
+ * ticket and no releases (D25); with "search-unread", of a search of the
+ * person's chats that cannot be read.
  * @param {string} [sample]
  */
 async function fresh(sample) {
   const body = sample === "no-releases" ? JSON.stringify({ releases: "none" })
     : sample === "first-sign-in" ? JSON.stringify({ person: "first-sign-in" })
-    : sample === "no-release-press" ? JSON.stringify({ presses: "none" })
+    : sample === "presses-unread" ? JSON.stringify({ presses: "unread" })
     : sample === "rolling" ? JSON.stringify({ roll: "prepare" })
     : sample === "rolled" ? JSON.stringify({ roll: "prepared" })
     : sample === "plugin" ? JSON.stringify({ skills: "plugin" })
@@ -41,7 +44,8 @@ async function fresh(sample) {
     : sample === "blueprint-stale" ? JSON.stringify({ blueprint: "stale" })
     : sample === "debug" ? JSON.stringify({ experimental: "on" })
     : sample === "debug-nofile" ? JSON.stringify({ experimental: "on", report: "none" })
-    : sample === "no-close" ? JSON.stringify({ close: "none" }) : undefined;
+    : sample === "labels-only" ? JSON.stringify({ kept: "labels" })
+    : sample === "search-unread" ? JSON.stringify({ search: "unread" }) : undefined;
   const reset = await fetchHere(SERVER + "/fixture/reset", { method: "POST", headers: { origin: SERVER }, body });
   if (!reset.ok) throw new Error("the fixture would not reset: " + reset.status);
 }
@@ -58,10 +62,13 @@ export async function load(route = "/") {
   // and when the last call came back or the live stream last said something.
   let out = 0, heard = Date.now();
   const get = async (url, init = {}) => {
-    const live = /x-ndjson/.test(String((init.headers || {}).accept || ""));
+    // The live stream is known by its address, so a change of its framing
+    // does not count it as a call still out; the accept test is the fallback.
+    const at = new URL(url, SERVER);
+    const live = at.pathname.endsWith("/live") || /x-ndjson/.test(String((init.headers || {}).accept || ""));
     if (!live) out++;
     try {
-      const r = await fetchHere(new URL(url, SERVER), { ...init, headers: { ...(init.headers || {}), origin: SERVER } });
+      const r = await fetchHere(at, { ...init, headers: { ...(init.headers || {}), origin: SERVER } });
       if (!live || !r.body) {
         await r.clone().arrayBuffer().catch(() => {});
         return r;

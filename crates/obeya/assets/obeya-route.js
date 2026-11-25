@@ -2,6 +2,7 @@
 // The path names the chat, the query what is open over it. The served page
 // has its routes under /f/<factory>; the prototype, a static file, carries
 // the same route after "#". Pure: no window, no clock.
+import { STAGES } from "./obeya-text.js";
 
 /** @typedef {{ cid?: string, n?: number }} ChatRef */
 /** @typedef {{ kind: string, stage?: string, release?: string, in?: string, sort?: string, dir?: string, filter?: string }} ListRoute */
@@ -9,7 +10,7 @@
 
 const VIEWS = ["ticket", "milestones", "commands"];
 const KINDS = ["chats", "recent", "needs", "tasks", "stage", "release", "search"];
-export const STAGE_IDS = ["queue", "plan", "build", "review", "stop", "ship"];
+export const STAGE_IDS = STAGES.map(([k]) => k).concat("other");
 const RELEASES = ["current", "next", "backlog", "all"];
 /** Nine of these, at least one a letter, so an id never reads as a number. */
 export const CHAT_ID = /^(?=[0-9]*[a-z])[abcdefghjkmnpqrstuvwxyz23456789]{9}$/;
@@ -80,10 +81,16 @@ export function order(l) {
     : k === "release" ? [l.release !== "all" ? "stage" : "rel", "asc"] : [k === "stage" ? "n" : "stage", "asc"];
 }
 
+/** The served page's base: "/f/acme-web". @param {string} f */
+export const baseOf = (f) => "/f/" + f;
+
+/** A chat's or a ticket's own address under `base`. @param {string} base @param {ChatRef} c */
+export const chatAt = (base, c) => base + (c.n ? "/t/" + c.n : "/c/" + c.cid);
+
 /** @param {Route} r @returns {string} */
 export function href(r) {
   const c = r.chat;
-  const path = !c ? "/" : c.n ? "/t/" + c.n : "/c/" + c.cid;
+  const path = !c ? "/" : chatAt("", c);
   /** @type {string[]} */
   const qs = [];
   /** @param {string} k @param {string | null | undefined} v */
