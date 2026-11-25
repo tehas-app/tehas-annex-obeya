@@ -10,14 +10,11 @@ import { stream } from "./kit/stream.js";
 import { shared } from "./kit/state.js";
 import { RELEASES, STATE, TICKETS, VIEW, meaning, refused, signedOut } from "./obeya-answers.js";
 import { DOWN } from "./obeya-text.js";
-import { PATH, bodies, signInNeeded } from "./obeya-routes.js";
+import { ASK, PATH, bodies, signInNeeded } from "./obeya-routes.js";
 import { usePage } from "./obeya-page.state.js";
 import { LIVE as KIND } from "./obeya-events.js";
 
 /** @typedef {ReturnType<typeof feed>} Feed @import { Fed, Line, LiveEvent, Optimistic, Refused, ReleasesFeed, StateBody, TicketsFeed } from "./obeya-types" */
-
-const HEADERS = { accept: "application/json" };
-const ASK = { credentials: /** @type {RequestCredentials} */ ("same-origin"), headers: HEADERS };
 
 /** @param {string} path @param {Record<number, (b: unknown) => unknown>} [accept] @returns {Feed} */
 const source = (path, accept) => shared("obeya:" + path, () => {
