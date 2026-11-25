@@ -203,6 +203,13 @@ async fn gateway(ear: &Ear) -> Gateway {
     Gateway::new(&format!("{base}/"), POOL, Secret::new(GATEWAY_KEY), MODEL).unwrap()
 }
 
+/// The adapter on a stand-in that hears what it is sent, as the model
+/// port: the privacy checks (`privacy.rs`) read the bytes that leave Obeya
+/// from the stand-in, as the tests here do.
+pub(crate) async fn on_stand_in(ear: &Ear) -> Arc<dyn Model> {
+    Arc::new(gateway(ear).await)
+}
+
 #[tokio::test]
 async fn the_gateway_is_called_as_the_contract_says() {
     let ear = Ear::default();
