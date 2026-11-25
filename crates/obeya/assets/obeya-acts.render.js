@@ -123,8 +123,8 @@ function* ensureChat(P) {
 class Refused extends Error {}
 
 /**
- * The person's message: shown at once, then sent, a stale version sent once
- * more; the server's line takes its place.
+ * The person's message: shown at once, then sent, once more if stale; the
+ * server's line takes its place.
  */
 const sending = action(function* (/** @type {Page} */ P, /** @type {string} */ text) {
   const s = P.S(), last = Math.max(0, ...s.cur.lines.map((l) => l.seq));
@@ -143,7 +143,7 @@ const sending = action(function* (/** @type {Page} */ P, /** @type {string} */ t
       if (a.body.version) page().actions.version(c.cid, a.body.version);
       return;
     }
-    if (a.why === "stale" && a.body.stale) { version = a.body.version; page().actions.version(c.cid, version); continue; }
+    if (a.why === "stale" && a.body.stale) { version = a.body.version; page().actions.version(c.cid, version); if (!i) continue; P.reloadChat(); }
     page().actions.chat({ ...c, busy: false });
     throw new Refused(a.said);
   }
