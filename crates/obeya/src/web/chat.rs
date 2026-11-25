@@ -73,11 +73,12 @@ fn helper(
             chosen: None,
         });
     }
-    let _ = app.append(login, factory, cid, Speaker::Helper, text, data);
+    let said = app.append(login, factory, cid, Speaker::Helper, text, data);
+    app.unkept(cid, "a helper's line", said);
 }
 
 fn note(app: &App, login: &str, factory: &str, cid: &str, text: &str) {
-    let _ = app.append(
+    let said = app.append(
         login,
         factory,
         cid,
@@ -85,6 +86,7 @@ fn note(app: &App, login: &str, factory: &str, cid: &str, text: &str) {
         text,
         LineData::default(),
     );
+    app.unkept(cid, "a note", said);
 }
 
 /// The press a note in a chat records, newest first among `lines`, on
@@ -185,7 +187,8 @@ pub(super) async fn respond(
                     &other.cid,
                     &format!("Mentioned in {} #{} by @{login}", chat.helper, cid),
                 );
-                let _ = p.set_unread(&other.cid, Some("mentioned"));
+                let mark = p.set_unread(&other.cid, Some("mentioned"));
+                app.unkept(&other.cid, "the unread mark of a mention", mark);
                 app.send_chat(&login, &factory, &other.cid);
                 own.push(r);
             }
@@ -539,7 +542,8 @@ fn tell_millwright_in(
             Some(n) => format!("#{n}: {text}"),
             None => text,
         };
-        let _ = app.append(login, factory, cid, Speaker::Note, &text, data);
+        let said = app.append(login, factory, cid, Speaker::Note, &text, data);
+        app.unkept(cid, "a note of the millwright's", said);
     }
 }
 
@@ -569,7 +573,7 @@ pub(super) async fn millwright_round(app: &Arc<App>, factory: &str, session: &st
         let direct = match app
             .stores
             .person(&login)
-            .and_then(|p| Ok(p.chat(factory, &cid)?))
+            .and_then(|p| p.chat(factory, &cid))
         {
             Ok(c) => c.is_some_and(|c| c.kind == ChatKind::Ticket && c.ticket == Some(n)),
             Err(e) => {
@@ -652,15 +656,17 @@ pub(super) async fn press(
             )
         }
     };
-    if let Ok(p) = app.stores.person(&who.login) {
-        let about = ticket_chat(app, &who.login, factory, n);
-        if let Some(cid) = here.map(str::to_owned).or(about) {
-            let mut data = json!({"n": n, "press": act});
-            if let (Some(d), Value::Object(a)) = (data.as_object_mut(), answer) {
-                d.extend(a);
-            }
-            let _ = p.record(&cid, app.now(), "sent", &data);
+    let about = ticket_chat(app, &who.login, factory, n);
+    if let Some(cid) = here.map(str::to_owned).or(about) {
+        let mut data = json!({"n": n, "press": act});
+        if let (Some(d), Value::Object(a)) = (data.as_object_mut(), answer) {
+            d.extend(a);
         }
+        let kept = app
+            .stores
+            .person(&who.login)
+            .and_then(|p| p.record(&cid, app.now(), "sent", &data));
+        app.unkept(&cid, "the record of a press sent", kept);
     }
     back
 }
@@ -926,7 +932,8 @@ fn pressed(
         chats.push(h.to_owned());
     }
     for c in chats {
-        let _ = app.append(&who.login, factory, &c, Speaker::Note, said, data.clone());
+        let kept = app.append(&who.login, factory, &c, Speaker::Note, said, data.clone());
+        app.unkept(&c, "the note of a press", kept);
         if let Some(w) = &waits {
             note(app, &who.login, factory, &c, w);
         }
@@ -1152,7 +1159,7 @@ fn ticket_chat(app: &App, login: &str, factory: &str, n: u64) -> Option<String> 
     let about = app
         .stores
         .person(login)
-        .and_then(|p| p.chat_about(factory, n).map_err(String::from));
+        .and_then(|p| p.chat_about(factory, n));
     match about {
         Ok(c) => c.map(|c| c.cid),
         Err(e) => {
@@ -1298,14 +1305,15 @@ pub(super) async fn choose(
                 &format!("Continued here from {} #{}", here.helper, here.cid),
             );
             if !moved.is_empty() {
-                let _ = app.append(
+                app.append(
                     login,
                     factory,
                     other,
                     Speaker::Person,
                     &moved,
                     LineData::default(),
-                );
+                )
+                .map_err(|_| store_failed())?;
             }
             let app2 = Arc::clone(app);
             let (l, f, c) = (login.to_owned(), factory.to_owned(), other.to_owned());
@@ -1349,16 +1357,18 @@ pub(super) async fn choose(
                 &format!("@{login} sent a message here from {from}"),
             );
             if !text.is_empty() {
-                let _ = app.append(
+                app.append(
                     login,
                     factory,
                     other,
                     Speaker::Person,
                     &text,
                     LineData::default(),
-                );
+                )
+                .map_err(|_| store_failed())?;
             }
-            let _ = p.set_unread(other, Some("a message"));
+            let mark = p.set_unread(other, Some("a message"));
+            app.unkept(other, "the unread mark of a message sent", mark);
             app.send_chat(login, factory, other);
             let n = there.ticket;
             note(
@@ -1373,11 +1383,14 @@ pub(super) async fn choose(
             let name = name.as_str();
             let own = p.commands(factory).map_err(|_| store_failed())?;
             if let Some(mut c) = own.into_iter().find(|c| c.name == name) {
+                // Said to be shared only once it is: the team's copy
+                // first, then the person's own mark of it.
+                app.stores
+                    .share_command(factory, name, login, Some(&c.text), app.now())
+                    .map_err(|_| store_failed())?;
                 c.shared = true;
-                let _ = p.save_command(factory, &c, app.now());
-                let _ = app
-                    .stores
-                    .share_command(factory, name, login, Some(&c.text), app.now());
+                p.save_command(factory, &c, app.now())
+                    .map_err(|_| store_failed())?;
                 note(
                     app,
                     login,
@@ -1393,7 +1406,8 @@ pub(super) async fn choose(
                 shaped: line.data.shaped.clone(),
                 ..LineData::default()
             };
-            let _ = app.append(login, factory, cid, Speaker::Person, &label, said);
+            app.append(login, factory, cid, Speaker::Person, &label, said)
+                .map_err(|_| store_failed())?;
             let app2 = Arc::clone(app);
             let (l, f, c) = (login.to_owned(), factory.to_owned(), cid.to_owned());
             let delay = app.delay();
@@ -1485,7 +1499,7 @@ fn tell_status(
     {
         return false;
     }
-    let _ = p.set_unread(cid, Some(unread));
+    app.unkept(cid, "its unread mark", p.set_unread(cid, Some(unread)));
     app.send_chat(login, factory, cid);
     app.send_needs(login, factory);
     true

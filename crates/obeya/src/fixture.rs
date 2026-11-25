@@ -3644,7 +3644,8 @@ pub fn seed(
         };
     // The prototype's chat ids, so an address to one holds across resets.
     let chat = |cid: &str, kind: ChatKind, ticket: Option<u64>, t: Option<String>| {
-        p.make_chat(FACTORY, cid, kind, ticket, t, now)
+        p.make_chat(FACTORY, cid, kind, ticket, t, now)?
+            .ok_or_else(|| format!("the chat id {cid} cannot be used"))
     };
     let ask_kind = "Is this an idea for something new or better, or is something not working?";
     let idea = "An idea for something new or better";
@@ -3888,14 +3889,16 @@ pub fn seed(
     // never shows (D17, AGENTS rule 3).
     stores.clear(OTHER)?;
     let other = stores.person(OTHER)?;
-    let c = other.make_chat(
-        FACTORY,
-        OTHER_CHAT,
-        ChatKind::Ticket,
-        Some(431),
-        Some(title(431)),
-        now,
-    )?;
+    let c = other
+        .make_chat(
+            FACTORY,
+            OTHER_CHAT,
+            ChatKind::Ticket,
+            Some(431),
+            Some(title(431)),
+            now,
+        )?
+        .ok_or_else(|| format!("the chat id {OTHER_CHAT} cannot be used"))?;
     other.append(
         &c.cid,
         h(5),
