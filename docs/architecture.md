@@ -956,18 +956,18 @@ server's answer on as it came. No live key is asked for.
 
 vipune has no recorded samples, and in 1.0 that stays (the chief's
 ruling Q6, 2026-11-25). `VipuneMemory`'s tests run on stand-in `vipune`
-programs written in the test (`tests/it/memory.rs:226-330`), not on
+programs written in the test (`tests/it/memory.rs:226-334`), not on
 recorded output of a vipune build. No 1.0 install runs `VipuneMemory`,
 so there is no 1.0 output of it to record. The config refuses
 `obeya.memory = "vipune"` (`src/config.rs:214-217`, in `problems`,
 which `config::load` runs at `src/config.rs:97`). `serve_real` stops
-with exit 78 on any problem (`src/main.rs:227-235`) before it opens the
-stores or builds a memory (`src/main.rs:261-271`). The fixture builds
-`LocalMemory` alone (`src/main.rs:340`). Lines checked at 94cfe509.
+with exit 78 on any problem (`src/main.rs:261-269`) before it opens the
+stores or builds a memory (`src/main.rs:295-306`). The fixture builds
+`LocalMemory` alone (`src/main.rs:378`). Lines checked at dbdb3d3.
 
 - Cause: the config refuses vipune in 1.0, so the adapter cannot run
   in a 1.0 install, and the checks have no vipune build to record
-  from. A live model needs a key, which R7g does not ask for.
+  from.
 - Check: `every_problem_is_listed_at_once` (`tests/it/config.rs:52-89`)
   sets `obeya.memory = "vipune"` (line 60) and fails unless the config
   refuses it (line 75). While it passes, `VipuneMemory` cannot run in a
