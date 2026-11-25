@@ -19,6 +19,7 @@ pub mod fixture;
 pub mod industry;
 pub mod live;
 pub mod mask;
+pub mod random;
 mod secrets;
 pub mod session;
 pub mod tools;
@@ -37,20 +38,18 @@ fn same(a: &[u8], b: &[u8]) -> bool {
     std::hint::black_box(diff) == 0
 }
 
-/// `N` random bytes from the system's secure source.
-fn random<const N: usize>() -> Result<[u8; N], String> {
-    use ring::rand::SecureRandom as _;
+/// `N` random bytes from the secure source `from`.
+fn random<const N: usize>(from: &dyn obeya_port::random::Random) -> Result<[u8; N], String> {
     let mut bytes = [0u8; N];
-    ring::rand::SystemRandom::new()
-        .fill(&mut bytes)
-        .map_err(|_| "the system random source failed".to_owned())?;
+    from.fill(&mut bytes)
+        .map_err(|_| "the secure random source failed".to_owned())?;
     Ok(bytes)
 }
 
-/// 32 random bytes as base64url: a session id nobody can guess.
-fn random_id() -> Result<String, String> {
+/// 32 random bytes from `from` as base64url: a session id nobody can guess.
+fn random_id(from: &dyn obeya_port::random::Random) -> Result<String, String> {
     use base64::Engine as _;
-    random::<32>().map(|b| base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(b))
+    random::<32>(from).map(|b| base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(b))
 }
 
 /// `s` as HTML text, safe in an element and in a quoted attribute.

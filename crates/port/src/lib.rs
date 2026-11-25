@@ -1,7 +1,8 @@
-//! tehas-obeya's ports: what Obeya asks of industry, the model and a
-//! person's memory, in Obeya's terms, with the future each call hands back,
-//! a key and an origin's parts. The adapters and the program are above it;
-//! the answer types and the pure decisions are obeya-core's, below it.
+//! tehas-obeya's ports: what Obeya asks of industry, the model, a person's
+//! memory and the secure random source, in Obeya's terms, with the future
+//! each call hands back and a key. The port holds no parsing. The adapters
+//! and the program are above it; the answer types and the pure decisions
+//! are obeya-core's, below it.
 
 use std::future::Future;
 use std::pin::Pin;
@@ -9,7 +10,7 @@ use std::pin::Pin;
 pub mod industry;
 pub mod memory;
 pub mod model;
-pub mod origin;
+pub mod random;
 
 /// A future a trait object can hand back.
 pub type Fut<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
