@@ -6,13 +6,16 @@
 #
 # Each signature's trusted comment is "tehas-obeya <tag> <file>", which
 # tehas-industry's `industry obeya create` checks, so a signed file of
-# another tag or of another product is refused. The secret key file has no
-# password (minisign -G -W). Needs minisign on PATH.
+# another tag or of another product is refused. The key's password is read
+# from OBEYA_MINISIGN_PASSWORD in the environment, never from an argument;
+# without it only a key with no password signs (the release workflow always
+# gives one).
+# Needs minisign on PATH.
 #
 # Exit: 0 signed, 64 a bad argument, 1 a failure.
 set -euo pipefail
 
-[ $# -eq 4 ] || { sed -n '2,12p' "$0" >&2; exit 64; }
+[ $# -eq 4 ] || { sed -n '2,15p' "$0" >&2; exit 64; }
 tag=$1 dist=$2 secret=$3 public=$4
 # shellcheck source=scripts/release-version.sh
 . "$(dirname "$(readlink -f "$0")")/release-version.sh"
@@ -24,7 +27,10 @@ tarballs=("$dist"/tehas-obeya-"$tag"-linux-*.tar.gz)
 [ ${#tarballs[@]} -gt 0 ] || { echo "no tarball of $tag in $dist" >&2; exit 1; }
 for f in "${tarballs[@]}"; do
   name=$(basename "$f")
-  minisign -S -s "$secret" -m "$f" -t "tehas-obeya $tag $name" </dev/null >/dev/null
+  # minisign reads the password, if any, on standard input; with none it
+  # reads an empty one, which only a key without a password takes.
+  if [ -n "${OBEYA_MINISIGN_PASSWORD:-}" ]; then printf '%s\n' "$OBEYA_MINISIGN_PASSWORD"; fi |
+    minisign -S -s "$secret" -m "$f" -t "tehas-obeya $tag $name" >/dev/null
   minisign -V -p "$public" -m "$f" | grep -qx "Trusted comment: tehas-obeya $tag $name" ||
     { echo "$name: the signature does not hold with $public" >&2; exit 1; }
   echo "signed $name"
