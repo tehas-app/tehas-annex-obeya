@@ -6,9 +6,10 @@
 #
 # Each signature's trusted comment is "tehas-obeya <tag> <file>", which
 # tehas-industry's `industry obeya create` checks, so a signed file of
-# another tag or of another product is refused. If the secret key has a
-# password, it is read from OBEYA_MINISIGN_PASSWORD in the environment, never
-# from an argument; without it the key must have none (minisign -G -W).
+# another tag or of another product is refused. The key's password is read
+# from OBEYA_MINISIGN_PASSWORD in the environment, never from an argument;
+# without it only a key with no password signs (the release workflow always
+# gives one).
 # Needs minisign on PATH.
 #
 # Exit: 0 signed, 64 a bad argument, 1 a failure.
@@ -17,7 +18,7 @@ set -euo pipefail
 [ $# -eq 4 ] || { sed -n '2,12p' "$0" >&2; exit 64; }
 tag=$1 dist=$2 secret=$3 public=$4
 # shellcheck source=scripts/release-version.sh
-. "$(dirname "$0")/release-version.sh"
+. "$(dirname "$(readlink -f "$0")")/release-version.sh"
 release_tag "$tag" || { echo "not a release tag: $tag" >&2; exit 64; }
 [ -s "$secret" ] || { echo "no secret key in $secret" >&2; exit 1; }
 [ -s "$public" ] || { echo "no public key in $public" >&2; exit 1; }

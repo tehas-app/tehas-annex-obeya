@@ -17,7 +17,7 @@ set -euo pipefail
 [ $# -eq 4 ] || { sed -n '2,14p' "$0" >&2; exit 64; }
 tag=$1 dist=$2 arch=$3 program=$4
 # shellcheck source=scripts/release-version.sh
-. "$(dirname "$0")/release-version.sh"
+. "$(dirname "$(readlink -f "$0")")/release-version.sh"
 release_tag "$tag" || { echo "not a release tag: $tag" >&2; exit 64; }
 case $arch in x86_64 | aarch64) ;; *) echo "not an architecture: $arch" >&2; exit 64 ;; esac
 [ -f "$program" ] || { echo "no program at $program" >&2; exit 1; }

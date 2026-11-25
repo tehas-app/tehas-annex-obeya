@@ -23,6 +23,20 @@ release_version 1.0.0-beta.1 || fail "1.0.0-beta.1 is not taken as a version"
 if release_version v1.0.0; then fail "a version is taken with its v"; fi
 { prerelease v1.0.0-beta.1 && prerelease 1.0.0-alpha.2; } || fail "an alpha or a beta is not a pre-release"
 if prerelease v1.0.0; then fail "a final is taken as a pre-release"; fi
+[ "$(cd "$root" && crate_version)" = "$(sed -n 's/^version = "\(.*\)"$/\1/p' "$root/crates/obeya/Cargo.toml" | head -1)" ] ||
+  fail "crate_version does not read crates/obeya's version"
+# Which tehas check runs: an alpha's kit, or one on the v2 branch, may be
+# unsigned; a beta's or a final's never.
+vendored() (
+  python3() { echo "$*"; }
+  cd "$(mktemp -d)" && mkdir -p vendor/tehas && echo "$1" >vendor/tehas/MANIFEST && shift
+  check_vendored "$@"
+)
+[ "$(vendored unsigned 1.0.0-alpha.1 "" --again)" = "scripts/tehas.py check --branch --again" ] || fail "an alpha's unsigned kit is not checked by its commit"
+[ "$(vendored unsigned 1.0.0-beta.1 "")" = "scripts/tehas.py check" ] || fail "a beta's unsigned kit is let through"
+[ "$(vendored unsigned 1.0.0 main)" = "scripts/tehas.py check" ] || fail "a final's unsigned kit is let through"
+[ "$(vendored unsigned 1.0.0 refactor/coding-standard-v2)" = "scripts/tehas.py check --branch" ] || fail "the v2 branch's kit is not checked by its commit"
+[ "$(vendored "release v2.0.0" 1.0.0-alpha.1 "")" = "scripts/tehas.py check" ] || fail "an alpha's signed kit is not checked as signed"
 
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT

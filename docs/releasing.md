@@ -44,36 +44,34 @@ public half for step 3. By hand:
 1. Make the key pair, on a machine of your own, with minisign 0.12:
 
    ```
-   minisign -G -W -p obeya-minisign.pub -s obeya-minisign.key
+   minisign -G -p obeya-minisign.pub -s obeya-minisign.key
    ```
 
-   `-W` leaves the secret key without a password. A key may have one: the
-   workflow then reads it from the secret `OBEYA_MINISIGN_PASSWORD`, in the
-   same environment, and never from a command line; without that secret
-   the key must have none. Keep
+   It asks for the key's password twice. A release needs one: the workflow
+   reads it from the secret `OBEYA_MINISIGN_PASSWORD` and gives it to
+   minisign on standard input, never on a command line. A key made without
+   one (`-W`, before 2026-11-25) gets one with `minisign -C -s
+   obeya-minisign.key`; its public half does not change. Keep
    `obeya-minisign.key` where you keep other secrets, and never in a
    repository.
 
-2. Store both halves in tehas-obeya's settings on GitHub. The secret goes in
-   the environment `release` and nowhere else. Make the environment first,
-   in the repository's settings: deployments from the tag rule `v*` only, no
-   branch rule, and a required reviewer where the plan offers one. The
-   release job then reaches the key only in a run of a `v*` tag, after the
-   reviewer approves it. The secret goes in from a file on standard input,
-   so it is never on a command line:
+2. Store the key, its password and the public half in tehas-obeya's
+   settings on GitHub. The key goes in from a file on standard input and the
+   password is typed at gh's prompt, so neither is on a command line:
 
    ```
-   gh secret set OBEYA_MINISIGN_SECRET_KEY --repo tehas-app/tehas-obeya --env release < obeya-minisign.key
+   gh secret set OBEYA_MINISIGN_SECRET_KEY --repo tehas-app/tehas-obeya < obeya-minisign.key
+   gh secret set OBEYA_MINISIGN_PASSWORD --repo tehas-app/tehas-obeya
    gh variable set OBEYA_MINISIGN_PUBLIC_KEY --repo tehas-app/tehas-obeya < obeya-minisign.pub
    ```
 
-   A repository secret of the same name would still reach every workflow,
-   on any branch, so none may be left: after a move from an older setup,
-   `gh secret delete OBEYA_MINISIGN_SECRET_KEY --repo tehas-app/tehas-obeya`.
+   Only the release workflow names the two secrets. They are repository
+   secrets: on this plan a private repository has no environment secrets,
+   so the password is what keeps a copy of the key file alone from signing.
 
    The secret is the whole key file. The variable is the whole public key
    file, two lines; the workflow checks every signature with it before it
-   publishes. A release without either stops before it signs.
+   publishes. A release without any of the three stops before it signs.
 
 3. Put the public half in industry's settings repository, as
    tehas-industry's `deploy/README.md` ("Obeya") says: commit

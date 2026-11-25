@@ -8,6 +8,7 @@
 # again, as globs, since GitHub reads nothing else there.
 
 release_stage='-(alpha|beta)\.[0-9]+'
+alpha_stage='-alpha\.[0-9]+'
 
 # Whether $1 is a release version, with no v.
 release_version() { [[ $1 =~ ^[0-9]+\.[0-9]+\.[0-9]+($release_stage)?$ ]]; }
@@ -25,12 +26,12 @@ crate_version() { sed -n 's/^version = "\(.*\)"$/\1/p' crates/obeya/Cargo.toml |
 # check_vendored VERSION BASE [OPTION...]: check the vendored tehas files with
 # scripts/tehas.py, passing on OPTION (--again). An alpha, or a pull request
 # whose base BASE is the v2 branch, may carry them unsigned from one tehas
-# commit (the owner, 2026-11-24); a beta, a release candidate or a final
-# needs a signed tehas release.
+# commit (the owner, 2026-11-24); a beta or a final needs a signed tehas
+# release.
 check_vendored() {
   local version=$1 base=$2
   shift 2
-  if { [ "$base" = refactor/coding-standard-v2 ] || [[ $version =~ -alpha\.[0-9]+$ ]]; } &&
+  if { [ "$base" = refactor/coding-standard-v2 ] || [[ $version =~ $alpha_stage$ ]]; } &&
     grep -qx unsigned vendor/tehas/MANIFEST; then
     python3 scripts/tehas.py check --branch "$@"
   else
