@@ -6,7 +6,7 @@ import { press } from "./kit/press.js";
 import { answered, meaning, signedOut, why } from "./obeya-answers.js";
 import { DOWN } from "./obeya-text.js";
 
-/** @typedef {import("./obeya-answers.js").Why} Why */
+/** @typedef {import("./obeya-types").Why} Why */
 /** @import { Reply, TicketPress } from "./obeya-types" */
 /** @template [A=unknown] @typedef {{ ok: true, body: A } | { ok: false, why: Why, said: string, body: unknown }} Answer */
 

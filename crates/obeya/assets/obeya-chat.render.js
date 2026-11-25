@@ -203,6 +203,8 @@ export const mount = viewOn((props, ctx, host) => {
   const t = part(() => ({ topic: m().topic, mode: m().mode === "missing" ? "missing" : "" }));
   const p = part(() => m().progress || null);
   const pn = part(() => m().progressOf || null);
+  /** @param {number} n */
+  const seen = (n) => { const v = view(n); return () => viewOf(latest(() => v.data()), n); };
   /**
    * The progress of ticket `n` with industry's view of it, under a boundary
    * of its own: the chat does not wait for the view, and the stages show
@@ -210,8 +212,8 @@ export const mount = viewOn((props, ctx, host) => {
    * @param {number} n
    */
   const viewed = (n) => {
-    const v = view(n);
-    const pv = part(() => progressOf(input(page.state), viewOf(latest(() => v.data()), n).view));
+    const v = seen(n);
+    const pv = part(() => progressOf(input(page.state), v().view));
     const row = () => progress(untrack(p));
     return html`<${Errored} fallback=${row}><${Loading} fallback=${row}>${() => progress(pv())}<//><//>`;
   };
@@ -230,8 +232,8 @@ export const mount = viewOn((props, ctx, host) => {
    * @param {number} n
    */
   const shipsOf = (n) => {
-    const v = view(n);
-    const pr = part(() => pressesOf({ ...input(page.state), ...viewOf(latest(() => v.data()), n) }));
+    const v = seen(n);
+    const pr = part(() => pressesOf({ ...input(page.state), ...v() }));
     return html`<${Errored} fallback=${() => null}><${Loading} fallback=${null}>${() => {
       const x = /** @type {Row | null} */ (pr());
       return x && !x.epic && x.release && x.ships ? html`<span class="obeya-topic-ships">Ships with epic ${epicId(x.ships.epic)}${" in " + x.ships.in}</span>` : null;
@@ -244,8 +246,8 @@ export const mount = viewOn((props, ctx, host) => {
    * @param {number} n
    */
   const ticketRow = (n) => {
-    const v = view(n);
-    const pr = part(() => pressesOf({ ...input(page.state), ...viewOf(latest(() => v.data()), n) }));
+    const v = seen(n);
+    const pr = part(() => pressesOf({ ...input(page.state), ...v() }));
     return html`<${Errored} fallback=${() => null}><${Loading} fallback=${null}>${() => pressRow(pr())}<//><//>`;
   };
   /**
@@ -254,8 +256,8 @@ export const mount = viewOn((props, ctx, host) => {
    * @param {number} n
    */
   const epicRowOf = (n) => {
-    const v = view(n);
-    const pr = part(() => pressesOf({ ...input(page.state), ...viewOf(latest(() => v.data()), n) }));
+    const v = seen(n);
+    const pr = part(() => pressesOf({ ...input(page.state), ...v() }));
     const plain = () => pressRow(epicRow());
     return html`<${Errored} fallback=${plain}><${Loading} fallback=${plain}>${() => pressRow(pr())}<//><//>`;
   };

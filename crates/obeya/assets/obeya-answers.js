@@ -1,10 +1,8 @@
-// What the page's sources answer, read into what the models take. A status
-// that means "nothing" or "cannot be read now" is data, not an error
-// (tehas kit feeds, `accept`), so a view says so in place and the rest of
-// the page goes on. Pure.
+// What the page's sources answer, read into what the models take
+// (obeya-types.d.ts). Pure.
 import { DOWN } from "./obeya-text.js";
 
-/** @import { Body, ReleasesFed, TicketsFed, ViewFed } from "./obeya-types" */
+/** @import { Body, Pin, Planned, PlannedAnswer, Releases, ReleasesAnswer, ReleasesFed, Sent, TicketsFed, TicketView, ViewAnswer, ViewFed, Why, Work } from "./obeya-types" */
 
 /** The sentence an answer gives for itself, or DOWN. @param {unknown} body */
 export const why = (body) => { const e = /** @type {Body} */ (body)?.error; return typeof e === "string" ? e : DOWN; };
@@ -12,19 +10,10 @@ export const why = (body) => { const e = /** @type {Body} */ (body)?.error; retu
 /** An answer that says the factory cannot be read now. @param {unknown} body */
 export const unreadable = (body) => ({ down: true, error: why(body) });
 
-/**
- * Industry's 404 for a factory that plans no releases, as Obeya passes it
- * on (`planned: false`): an empty plan with industry's sentence. Any other
- * 404 is unreadable.
- * @param {unknown} body
- */
+/** Industry's 404 for a factory that plans no releases (`planned: false`), else unreadable. @param {unknown} body */
 export const noReleases = (body) => (/** @type {Body} */ (body)?.planned === false ? { none: why(body) } : unreadable(body));
 
-/**
- * Every status from 400 to 599, each read by `fn` from the body: what does
- * not answer 2xx is shown in place, never thrown into an island. A 401 asks for a sign-in all the same (the feed's meta).
- * @param {(body: unknown) => unknown} fn
- */
+/** Every status from 400 to 599, read by `fn`: shown in place, never thrown into an island. @param {(body: unknown) => unknown} fn */
 const failing = (fn) => Object.fromEntries(Array.from({ length: 200 }, (_, i) => [400 + i, fn]));
 
 /** The statuses of /state that are data: a 401 is a sign-in, the rest the server's sentence. */
@@ -36,40 +25,43 @@ export const RELEASES = { ...failing(unreadable), 404: noReleases };
 /** The statuses of a ticket's view that are data. */
 export const VIEW = failing(unreadable);
 
-/**
- * What the models take from /tickets and /releases: `tickets` null, and
- * `readable` false, until a list is read; the releases once their slots
- * are, else the sentence for why not; and `noReleases`, industry's
- * sentence when the factory plans none.
- * @param {TicketsFed | null | undefined} tickets @param {ReleasesFed | null | undefined} releases
- */
+/** @param {number} n @param {boolean} [epic] @returns {Pin} */
+export const pinOf = (n, epic = false) => (epic ? { epic: n } : { issue: n });
+/** @param {Pin} pin */
+export const pinNumber = (pin) => pin.epic || pin.issue || 0;
+/** @template {{ pin: Pin }} U @param {U} u @returns {U & Work} */
+const workOf = (u) => { const e = u.pin.epic || null; return { ...u, key: e ? "e" + e : "t" + u.pin.issue, epic: e }; };
+/** @param {ReleasesAnswer} r @returns {Releases} */
+const releasesOf = (r) => ({ places: r.slots.map(({ units, ...x }) => ({ ...x, work: units.map(workOf) })), asOf: r.basis, release: r.release });
+/** @param {PlannedAnswer} p @returns {Planned} */
+export const plannedOf = (p) => ({ board: Object.fromEntries(Object.entries(p.plan.board).map(([k, us]) => [k, us.map(workOf)])), asOf: p.plan.basis, moved: p.moved, urgent: p.urgent });
+
+/** What the models take from /tickets and /releases (State). @param {TicketsFed | null | undefined} tickets @param {ReleasesFed | null | undefined} releases */
 export function factory(tickets, releases) {
   const t = tickets && Array.isArray(tickets.tickets) ? tickets.tickets : null;
   const r = releases || { none: "" }, s = Array.isArray(r.slots);
   return {
     tickets: t,
     readable: !!t,
-    releases: s ? r : null,
+    releases: s ? releasesOf(/** @type {ReleasesAnswer} */ (r)) : null,
     releasesError: s || r.none ? "" : r.down || (releases && !r.error) ? DOWN : r.error || "The releases are not made yet.",
     noReleases: r.none || "",
   };
 }
 
-/**
- * A ticket's view as the models take it, or null with `down` when it
- * cannot be read now.
- * @param {ViewFed | null | undefined} v @param {number} n
- */
-export const viewOf = (v, n) => (v && !v.down ? { view: { ...v, issue: v.issue || n }, down: false } : { view: null, down: true });
+/** @param {ViewAnswer} v @param {number} n @returns {TicketView} */
+function readView(v, n) {
+  const { millwright: w, logbook: l, pending: p, progress: g, question: q, ...rest } = v, k = w && w.ask;
+  return { ...rest, issue: v.issue || n, log: Array.isArray(l) ? l : [],
+    ask: k ? { question: k.question, options: k.answers ? k.options || [] : [] } : null, acts: w && Array.isArray(w.acts) ? w.acts.map((a) => a.what) : [],
+    sent: p && typeof p.kind === "string" ? /** @type {Sent} */ (p) : null, stages: g && Array.isArray(g.stages) ? g.stages : null, detail: (g && g.detail) || null,
+    answers: q ? q.answers || [] : null, answersWhy: (q && q.why) || null };
+}
 
-/** @typedef {"missing" | "stale" | "refused" | "too-big" | "down" | "unanswered" | "sign-in"} Why */
+/** A ticket's view as the models take it, or null with `down`. @param {ViewFed | null | undefined} v @param {number} n */
+export const viewOf = (v, n) => (v && !v.down ? { view: readView(v, n), down: false } : { view: null, down: true });
 
-/**
- * What a status means for each ask of the page API (obeya-routes.js), past
- * the rule for all: 2xx is an answer, 401 a sign-in, any other 4xx refused,
- * a request that could not be made (status 0) unanswered, the rest down.
- * @type {Record<string, Record<number, Why>>}
- */
+/** What a status means for each ask of the page API, past the rule for all (Why). @type {Record<string, Record<number, Why>>} */
 export const MEANS = {
   signIn: {}, signOut: {}, clearHistory: {},
   newChat: {}, chat: { 404: "missing" }, removeChat: { 409: "refused" }, say: { 409: "stale" }, choose: {}, pressLine: {}, draft: {},
