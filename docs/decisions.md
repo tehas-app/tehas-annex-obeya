@@ -12,9 +12,9 @@ assumptions, listed under "Assumed, for the owner to confirm" at the end.
   (`tehas-logotype.svg`). It had "OBEYA" as a product tag in small capitals
   beside them; the owner took it out on 2026-11-20. The page title is
   "Tehas obeya". Obeya vendors the tehas files itself,
-  by a pull step with a manifest, never by hand. On this branch the pin is
-  one commit of tehas's `refactor/coding-standard-v2`, unsigned, until
-  tehas 2.0.0 at the trio (A20, D23).
+  by a pull step with a manifest, never by hand. Since OB-22 the pin is
+  tehas's signed v2.0.0-alpha.1, and each beta takes tehas's newest signed
+  tag (A20, D23; before OB-22, one unsigned commit of tehas's v2 branch).
   Obeya is the Toyota "big room" where people see how the
   work stands, talk it through and decide where it goes. It sits beside
   yokoten, from the same vocabulary.
@@ -404,8 +404,8 @@ and the prototype. The spec gives the reason for each.
 - A19. Bridge notes link through the workshop to `/f/<f>/t/<n>`, and come
   from ticket state only.
 - A20. The look: vendored tehas files, the kit as pinned on this branch
-  (tehas's `refactor/coding-standard-v2`, unsigned, until tehas 2.0.0 at
-  the trio, D23); `obeya-` in front of
+  (since OB-22 tehas's signed v2.0.0-alpha.1, then tehas's newest signed
+  tag at each beta, D23); `obeya-` in front of
   every class, id, data attribute and custom property Obeya adds; the
   prototype and the oracle renamed in the same pull request; cascade
   layers.
@@ -1453,6 +1453,11 @@ found, the dialog says the ticket is not open here.
   tehas 2.0 takes. The owner's call, 2026-11-22; nothing a person sees
   changes with it, so the prototype and its scenarios stay as they are.
   The levers kept for older industry go in their own pull requests.
+  Amended 2026-11-25 (chief ruling Q3; OB-22): the kit is pinned to
+  tehas's signed v2.0.0-alpha.1, pulled with `scripts/tehas.py pull`, from
+  OB-22 on, so Obeya's v1.0.0-beta.1 carries it; each later Obeya beta pulls tehas's newest
+  signed tag, and the final takes v2.0.0 (OB-35). The pin on one unsigned
+  commit above is the history.
 
 - D24. Industry always offers the release presses on the board's answer,
   so an answer without `release` is one that does not read: both presses
