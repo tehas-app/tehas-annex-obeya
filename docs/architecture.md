@@ -224,11 +224,18 @@ only that way.
   its search index in the same step.
 - Memory first, then the store, for both (OB-69). `remove` and `clear`
   (`crates/obeya/src/web/api.rs`) ask memory to forget before the store
-  removes. If memory refuses, the error is answered and nothing changes:
-  the chat stays and a retry works. If memory forgets and the store then
-  fails, the store's failure is answered, saying the lines are gone from
-  search. Forgetting first is the safe side of hard rule 3. `ChatRemoved`
-  goes out only once the store has removed. The clearing still reads the
+  removes. If memory refuses, the error is answered and the chat stays,
+  so a retry works. With `LocalMemory` nothing changes, as its removal is
+  one statement. With `VipuneMemory` a refusal of its refill comes after
+  the local index has forgotten the lines, so the chat stays but its
+  words may no longer be found. If memory forgets and the store then fails, the store's
+  failure is answered, saying the lines are gone from search. Forgetting
+  first is the safe side of hard rule 3. `ChatRemoved` goes out only once
+  the store has removed. The store says a removal it committed apart from
+  a step after the commit (the watch rows, the checkpoint, the vacuum):
+  it answers `Removal { done, after }`, and a failure only for a removal
+  that did not happen. An `after` failure is logged, and the chat or the
+  history counts as removed, so the pages hear it is gone. The clearing still reads the
   chat list first, so the pages can be told, and chats that cannot be
   read stop it before anything is removed. Decided by work-69 as chief,
   2026-11-25, for the owner's review.
@@ -1335,7 +1342,7 @@ both failures.
   "Search cannot be read just now.", never nothing found, and that the
   helper is told memory cannot be searched.
 
-The two plays showed two failures that are not yet said right. Both were
+The two plays showed two failures that were not said right. Both were
 open, and no test pinned what they did. Decided by work-69 as chief,
 2026-11-25, for the owner's review. OB-69 ended the second.
 
