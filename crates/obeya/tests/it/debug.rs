@@ -454,6 +454,7 @@ async fn the_output_holds_the_viewers_own_chat_and_never_anothers_or_a_secret() 
             .stores
             .remove_chat("alice", fixture::FACTORY, &cid)
             .unwrap()
+            .done
     );
     assert_eq!(p.records(&cid).unwrap(), Vec::new());
 }
