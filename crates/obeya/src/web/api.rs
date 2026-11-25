@@ -189,12 +189,14 @@ fn clear(app: &Arc<App>, who: &Who, body: &Body) -> R {
             Err(_) => return store_failed(),
         }
     }
-    let Ok(out) = app.stores.clear(&who.login) else {
-        return store_failed();
-    };
+    // Memory first: a refusal leaves everything as it was, and a store
+    // that fails after it leaves nothing that search still finds.
     if app.memory.clear(&who.login).is_err() {
         return store_failed();
     }
+    let Ok(out) = app.stores.clear(&who.login) else {
+        return error(StatusCode::INTERNAL_SERVER_ERROR, super::HISTORY_FORGOTTEN);
+    };
     for (f, cid) in &gone {
         app.hub.to_person(
             &who.login,
@@ -1322,13 +1324,15 @@ async fn remove(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Body) -> R
             Err(Fail::Down(d)) => return app.down(who, d),
         }
     }
+    // Memory first, as in `clear`; the pages hear the chat is gone only
+    // once the store has removed it.
+    if app.memory.remove(&who.login, f, cid).is_err() {
+        return store_failed();
+    }
     match app.stores.remove_chat(&who.login, f, cid) {
         Ok(true) => {}
         Ok(false) => return not_here(),
-        Err(_) => return store_failed(),
-    }
-    if app.memory.remove(&who.login, f, cid).is_err() {
-        return store_failed();
+        Err(_) => return error(StatusCode::INTERNAL_SERVER_ERROR, super::CHAT_FORGOTTEN),
     }
     app.hub.to_person(
         &who.login,

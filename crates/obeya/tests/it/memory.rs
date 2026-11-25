@@ -619,3 +619,130 @@ async fn memory_that_refuses_is_said_so_never_nothing_found() {
     );
     assert!(!results[0].contains("found"), "{}", results[0]);
 }
+
+/// Asks to remove chat `cid`, with no logbook entry.
+async fn remove(w: &World, cookie: &str, cid: &str) -> crate::common::Got {
+    w.call(
+        Method::DELETE,
+        &format!("{F}/chats/{cid}"),
+        Some(json!({"log": false, "answers_ask": false})),
+        Some(cookie),
+    )
+    .await
+}
+
+async fn clear(w: &World, cookie: &str) -> crate::common::Got {
+    w.call(
+        Method::POST,
+        "/api/history/clear",
+        Some(json!({"confirm": "clear"})),
+        Some(cookie),
+    )
+    .await
+}
+
+/// Whether the person's pages heard that chat `cid` is gone.
+async fn heard_gone(live: &mut crate::web::Live, cid: &str) -> bool {
+    let (said, _) = crate::web::heard(live).await;
+    said.iter()
+        .any(|e| e.event == "gone" && e.data["cid"] == cid)
+}
+
+async fn still_reads(w: &World, cookie: &str, cid: &str) -> bool {
+    let r = w
+        .call(Method::GET, &format!("{F}/chats/{cid}"), None, Some(cookie))
+        .await;
+    r.status == 200 && r.body.to_string().contains("Is dark mode on track")
+}
+
+#[tokio::test]
+async fn memory_that_refuses_a_removal_leaves_the_chat_and_a_retry_removes_it() {
+    let w = World::new();
+    let alice = w.sign_in("alice").await;
+    let cid = said(&w, &alice, "Is dark mode on track").await;
+    let mut live = crate::web::stream(&w, &alice).await;
+    w.memory.play(MemoryPlay::Refused);
+    let r = remove(&w, &alice, &cid).await;
+    assert_eq!(r.status, 500, "{}", r.body);
+    assert_eq!(
+        r.body["error"],
+        "Something went wrong on Obeya's side. Try again soon."
+    );
+    assert!(!heard_gone(&mut live, &cid).await);
+    w.memory.answers();
+    assert!(still_reads(&w, &alice, &cid).await);
+    assert_eq!(found(&w, &alice, "track").await, 2);
+    let r = remove(&w, &alice, &cid).await;
+    assert_eq!(r.status, 200, "{}", r.body);
+    assert!(heard_gone(&mut live, &cid).await);
+    assert_eq!(found(&w, &alice, "track").await, 0);
+}
+
+#[tokio::test]
+async fn a_store_that_fails_a_removal_after_memory_says_the_lines_are_gone() {
+    let w = World::new();
+    let alice = w.sign_in("alice").await;
+    let cid = said(&w, &alice, "Is dark mode on track").await;
+    let mut live = crate::web::stream(&w, &alice).await;
+    w.store.play(StorePlay::Removal(StoreFail::Unwritable));
+    let r = remove(&w, &alice, &cid).await;
+    assert_eq!(r.status, 500, "{}", r.body);
+    assert_eq!(
+        r.body["error"],
+        "This chat is gone from search, but it could not be removed. Try again soon."
+    );
+    assert!(!heard_gone(&mut live, &cid).await);
+    assert_eq!(found(&w, &alice, "track").await, 0);
+    assert!(still_reads(&w, &alice, &cid).await);
+    w.store.answers();
+    let r = remove(&w, &alice, &cid).await;
+    assert_eq!(r.status, 200, "{}", r.body);
+    assert!(heard_gone(&mut live, &cid).await);
+}
+
+#[tokio::test]
+async fn memory_that_refuses_the_clearing_leaves_the_history_and_a_retry_clears_it() {
+    let w = World::new();
+    let alice = w.sign_in("alice").await;
+    let cid = said(&w, &alice, "Is dark mode on track").await;
+    let mut live = crate::web::stream(&w, &alice).await;
+    w.memory.play(MemoryPlay::Refused);
+    let r = clear(&w, &alice).await;
+    assert_eq!(r.status, 500, "{}", r.body);
+    assert_eq!(
+        r.body["error"],
+        "Something went wrong on Obeya's side. Try again soon."
+    );
+    assert!(!heard_gone(&mut live, &cid).await);
+    w.memory.answers();
+    assert!(still_reads(&w, &alice, &cid).await);
+    assert_eq!(found(&w, &alice, "track").await, 2);
+    let r = clear(&w, &alice).await;
+    assert_eq!(r.status, 200, "{}", r.body);
+    assert_eq!(r.body["removed"]["chats"], 1);
+    assert!(heard_gone(&mut live, &cid).await);
+    assert_eq!(found(&w, &alice, "track").await, 0);
+}
+
+#[tokio::test]
+async fn a_store_that_fails_the_clearing_after_memory_says_the_lines_are_gone() {
+    let w = World::new();
+    let alice = w.sign_in("alice").await;
+    let cid = said(&w, &alice, "Is dark mode on track").await;
+    let mut live = crate::web::stream(&w, &alice).await;
+    w.store.play(StorePlay::Removal(StoreFail::Unwritable));
+    let r = clear(&w, &alice).await;
+    assert_eq!(r.status, 500, "{}", r.body);
+    assert_eq!(
+        r.body["error"],
+        "Your history is gone from search, but it could not be cleared. Try again soon."
+    );
+    assert!(!heard_gone(&mut live, &cid).await);
+    assert_eq!(found(&w, &alice, "track").await, 0);
+    assert!(still_reads(&w, &alice, &cid).await);
+    w.store.answers();
+    let r = clear(&w, &alice).await;
+    assert_eq!(r.status, 200, "{}", r.body);
+    assert_eq!(r.body["removed"]["chats"], 1);
+    assert!(heard_gone(&mut live, &cid).await);
+}

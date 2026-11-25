@@ -700,6 +700,11 @@ impl FakeMemory {
         *self.play.lock().unwrap() = Some(p);
     }
 
+    /// Memory answers again, as the local index does.
+    pub fn answers(&self) {
+        *self.play.lock().unwrap() = None;
+    }
+
     /// What the play does before the local index answers.
     fn hear(&self) -> Result<(), memory::Fail> {
         self.heard.fetch_add(1, Ordering::SeqCst);
@@ -764,6 +769,9 @@ pub enum StorePlay {
     /// A person's own store cannot be opened, as when its file is busy,
     /// broken or not a store.
     Person(StoreFail),
+    /// The removal of a chat and the clearing of a history fail with this
+    /// outcome; every read, and memory's index, still answer.
+    Removal(StoreFail),
 }
 
 /// The store as the tests set it: a real store in the test's folder,
@@ -788,6 +796,11 @@ impl FakeStore {
         *self.play.lock().unwrap() = Some(p);
     }
 
+    /// The store answers again, as the real one does.
+    pub fn answers(&self) {
+        *self.play.lock().unwrap() = None;
+    }
+
     fn shared(&self) -> Result<(), StoreFail> {
         match *self.play.lock().unwrap() {
             Some(StorePlay::Shared(f)) => Err(f),
@@ -799,6 +812,14 @@ impl FakeStore {
         match *self.play.lock().unwrap() {
             Some(StorePlay::Person(f)) => Err(f),
             _ => Ok(()),
+        }
+    }
+
+    fn removal(&self) -> Result<(), StoreFail> {
+        let play = *self.play.lock().unwrap();
+        match play {
+            Some(StorePlay::Removal(f)) => Err(f),
+            _ => self.own(),
         }
     }
 }
@@ -880,12 +901,12 @@ impl Store for FakeStore {
     }
 
     fn remove_chat(&self, login: &str, factory: &str, cid: &str) -> Result<bool, StoreFail> {
-        self.own()?;
+        self.removal()?;
         self.real.remove_chat(login, factory, cid)
     }
 
     fn clear(&self, login: &str) -> Result<Cleared, StoreFail> {
-        self.own()?;
+        self.removal()?;
         self.real.clear(login)
     }
 
