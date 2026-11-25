@@ -1,15 +1,16 @@
 //! What Obeya asks industry to do, as types. The adapter writes them as
 //! industry's bodies; nothing here knows a field name.
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::decide::releases::Slot;
 
 /// A value Obeya passes on as it came, unread, because it does not check
 /// it today. Each use is an owner's call (`docs/architecture.md`, "Found on
-/// the way").
-#[derive(Clone, Debug, PartialEq, Serialize)]
+/// the way"). Read from the page's request as it came too, and null
+/// where the request left it out.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct AsCame(Value);
 

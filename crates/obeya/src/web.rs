@@ -5,6 +5,7 @@
 
 mod api;
 mod chat;
+mod requests;
 
 pub(crate) use chat::newest_press;
 

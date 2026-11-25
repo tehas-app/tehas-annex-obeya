@@ -415,7 +415,7 @@ async fn an_unreadable_answer_with_no_usage_charges_the_requests_max_tokens() {
             w.call(
                 Method::POST,
                 &format!("/api/f/acme/chats/{cid}/say"),
-                Some(json!({"text": text, "version": v})),
+                Some(json!({"text": text, "files": [], "version": v})),
                 Some(c),
             )
             .await;

@@ -392,7 +392,7 @@ impl Room {
             .call(
                 Method::POST,
                 &format!("{F}/chats/{cid}/say"),
-                Some(json!({"text": text, "version": version})),
+                Some(json!({"text": text, "files": [], "version": version})),
             )
             .await;
         assert_eq!(r.0, 202, "{}", r.1);
