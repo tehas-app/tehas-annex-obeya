@@ -1,7 +1,7 @@
 # Architecture review
 
 The questions every pull request is reviewed against, once the
-repository's `.tehas/coding-standard` says `v2`, one per rule of the
+repository's `.tehas/repository.toml` says `[standard] version = "v2"`, one per rule of the
 architecture method (tehas-docs, wiki/decisions/architecture-method.md,
 section 9.1). The same in every repository; this repository's own
 departures are in `docs/architecture.md` once it has one.

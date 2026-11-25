@@ -90,9 +90,10 @@ The owner's method for changing the interface, in three steps:
 
 ## Coding standard
 
-`.tehas/coding-standard` says which standard this repository follows. It
-says `v1` until the refactoring on `refactor/coding-standard-v2` is done
-(`docs/plans/2026-11-21-coding-standard-v2.md`); then `v2`, the
+`.tehas/repository.toml`, its `[standard]` table's `version`, says which
+standard this repository follows. It said `v1` until the refactoring on
+`refactor/coding-standard-v2` was done
+(`docs/plans/2026-11-21-coding-standard-v2.md`); it says `v2`, the
 architecture method (tehas-docs, `wiki/decisions/architecture-method.md`).
 v2 is about where knowledge lives, not the code style, which stays as
 "Style" says. The rules in short:
