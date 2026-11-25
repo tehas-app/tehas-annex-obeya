@@ -357,7 +357,7 @@ virtual workspace. It names every member and has no `default-members`.
 | `obeya-port` (`crates/port`) | The ports in Obeya's terms: the `Industry` trait and `On`; the model port (`model`); memory's port (`Memory`, `memory::Fail`, `Doc`, `Hit`) and, since OB-15, memory's narrow store port (`memory::Index`, `Find`); since OB-61 the secure random source (`random`: `Random`, `random::Failed`); `Fut`; `Secret` | core | serde_json, tokio (`sync` alone, for the hints' receiver) | O7.5 |
 | `obeya-store` (`crates/store`) | The stores: `store.rs` as the crate's `lib.rs` (`Store`, `Person`, `SqliteStore`, the schema); since OB-15 `SqliteStore` answers memory's `Index` | core, port (since OB-15) | rusqlite, serde, serde_json | O7.6 |
 | `obeya-adapters` (`crates/adapters`) | The suppliers: `industry::{http, read}` (`HttpIndustry`), `gateway` (`Gateway`), memory's `LocalMemory` and `VipuneMemory`; since OB-61 `origin` (`authority`, `host`), the one reading of an origin, which industry's adapter and the config's check share | core, port (the store until OB-15) | bytes, http-body-util, hyper, hyper-rustls, hyper-util, serde, serde_json, tokio (`rt`, `sync`, `time`) | O7.7 |
-| `obeya` (`crates/obeya`) | The program: `web/**`, `turn`, `tools`, `fixture`, `session`, `live`, `config`, `debug`, `mask`, `assets` with `build.rs`, `secrets`, `clock`, `random` (`random::System`, the `Random` port's answer from `ring`'s system source, since OB-61, and since OB-62a the helpers `random::bytes` and `random::id`); `main.rs` and the one binary, `tehas-obeya`; `tests/it`; the e2e face | all four | as before O7, less what moved; rusqlite a dev-dependency since O7.6, for the store's contract test | v0.6.3, the same name and path |
+| `obeya` (`crates/obeya`) | The program: `web/**`, `turn`, `tools`, `fixture`, `session`, `live`, `config`, `debug`, `mask`, `assets` with `build.rs`, `html` (`html::escape`, since OB-74b), `secrets`, `clock`, `random` (`random::System`, the `Random` port's answer from `ring`'s system source, since OB-61, and since OB-62a the helpers `random::bytes` and `random::id`); `main.rs` and the one binary, `tehas-obeya`; `tests/it`; the e2e face | all four | as before O7, less what moved; rusqlite a dev-dependency since O7.6, for the store's contract test | v0.6.3, the same name and path |
 
 ### The edges Cargo enforces
 
@@ -438,8 +438,8 @@ Obeya's own code does not go through it.
 
 | Line | File | Keeps | Since |
 | --- | --- | --- | --- |
-| `pub use obeya_core::{answers, decide};` | `crates/obeya/src/lib.rs:29` | `obeya::answers::*`, `obeya::decide::*` | O7.4 |
-| `pub use obeya_port::Secret;` | `crates/obeya/src/lib.rs:30` | `obeya::Secret` | O7.5 |
+| `pub use obeya_core::{answers, decide};` | `crates/obeya/src/lib.rs:30` | `obeya::answers::*`, `obeya::decide::*` | O7.4 |
+| `pub use obeya_port::Secret;` | `crates/obeya/src/lib.rs:31` | `obeya::Secret` | O7.5 |
 | `pub use obeya_adapters::industry::{http::HttpIndustry, read};` | `crates/obeya/src/industry.rs:6` | `obeya::industry::HttpIndustry`, `obeya::industry::read::{ticket, tickets}` | O7.7 |
 | `pub use obeya_core::outcomes::Fail;` | `crates/obeya/src/industry.rs:7` | `obeya::industry::Fail` | O7.4 |
 | `pub use obeya_port::industry::{Industry, On};` | `crates/obeya/src/industry.rs:8` | `obeya::industry::{Industry, On}` | O7.5 |
@@ -634,8 +634,9 @@ is closed since OB-10a, and the second stands:
   which `decide::closing` checks as sent). The 33 reads by key at
   03641eb (34 on 33 lines at 8eae06c, the report's three keys among
   them) and chat.rs's 6 on the press are gone. Obeya's pages are the
-  only client: `assets/test/bodies.test.mjs` holds
-  `assets/test/page-bodies.json` to what the pages' own asks send, and
+  only client: `assets/test/bodies.test.mjs` runs each of the pages'
+  own asks with arguments the test picks, not from the real call sites,
+  and holds `assets/test/page-bodies.json` to what they send, and
   `every_body_the_pages_send_reads_as_its_request` (`web/requests.rs`)
   reads each through its route's type; `tests/it/requests.rs` has one
   test a route that an off-shape body is a 400 and changes nothing.
@@ -954,15 +955,28 @@ enough for R7's gateway half (the chief's ruling R7g, 2026-11-25):
 Obeya's contract is the gateway's wire, and the gateway passes the model
 server's answer on as it came. No live key is asked for.
 
-vipune has no recorded samples: `VipuneMemory`'s tests run
-on stand-in `vipune` programs written in the test
-(`tests/it/memory.rs:150-228`), not on recorded output of a vipune
-build.
+vipune has no recorded samples, and in 1.0 that stays (the chief's
+ruling Q6, 2026-11-25). `VipuneMemory`'s tests run on stand-in `vipune`
+programs written in the test (`tests/it/memory.rs:226-334`), not on
+recorded output of a vipune build. No 1.0 install runs `VipuneMemory`,
+so there is no 1.0 output of it to record. The config refuses
+`obeya.memory = "vipune"` (`src/config.rs:214-217`, in `problems`,
+which `config::load` runs at `src/config.rs:97`). `serve_real` stops
+with exit 78 on any problem (`src/main.rs:261-269`) before it opens the
+stores or builds a memory (`src/main.rs:295-306`). The fixture builds
+`LocalMemory` alone (`src/main.rs:378`). Lines checked at dbdb3d3.
 
-- Cause: recording needs a vipune build, which the branch's checks do
-  not have; a live model needs a key, which R7g does not ask for.
-- End: vipune's recorded output, before the beta. The gateway's half
-  is ended by the recorded answers above.
+- Cause: the config refuses vipune in 1.0, so the adapter cannot run
+  in a 1.0 install, and the checks have no vipune build to record
+  from.
+- Check: `every_problem_is_listed_at_once` (`tests/it/config.rs:52-89`)
+  sets `obeya.memory = "vipune"` (line 60) and fails unless the config
+  refuses it (line 75). While it passes, `VipuneMemory` cannot run in a
+  1.0 install.
+- End: the step that turns the setting on, the vipune memory adapter
+  behind a setting (backlog, OB-55). That step lifts the refusal, and
+  its tests then run on vipune's recorded output. It has no date. The
+  gateway's half is ended by the recorded answers above.
 
 #### Departures (R1: words with no owner yet)
 
@@ -1299,11 +1313,12 @@ Every end is before the beta.
   `Random` port since OB-61; and `escape`, HTML text. It also re-exported
   six items of the private `secrets` module for `main.rs` and `tests/it`.
   Cause: O7.2f and O7.2g moved the secrets and the clock and left these.
-  Ended by OB-62a: `same` is `secrets::same`, `escape` is `web::escape`,
+  Ended by OB-62a: `same` is `secrets::same`, `escape` is `web::escape`
+  (since OB-74b `html::escape`, the one escape assets.rs and web.rs share),
   the random helpers are `random::bytes` and `random::id` beside
   `random::System`, and `secrets` is public, so `main.rs` and `tests/it`
   name `obeya::secrets::*`. lib.rs holds module lines and the face's two
-  lines (`:29-30`) alone, no helper. tehas-e2e named none of what moved
+  lines (`:30-31`) alone, no helper. tehas-e2e named none of what moved
   (`tests/it/e2e_seam.rs`).
 - `crates/obeya/src/fixture.rs` is 3991 lines in one file. Cause: it is
   one sample world for the oracle and the tests, and O2.1 typed it to
@@ -1396,8 +1411,8 @@ before a step takes it.
 | `crates/core/src/answers.rs:32,127,361,493,1155` | Found by the O1 grade (R4): `preview`, `roll` and `pending` parse with `lenient`, so a field that does not parse becomes none instead of being refused. Since NC-A (D33) each must be there, as a console piece's `size` must, and a left-out one is unreadable; one that is there and does not parse is still none (a `size`, the piece's `next`). End: R4, before the beta (the floors under "Ports"). |
 | at the fork `src/turn.rs:276-284`, `src/tools.rs:547-557`, `src/tools.rs:784-795`, `src/web.rs:762-775` | Four readers use a 2xx answer of `ticket/<n>` without checking it reads as a view: unreadable is read by key. O4 keeps them through `answers::Ticket` (D19). |
 | `src/web/chat.rs:695-698` | A press other than a reply goes to industry as it came, with any other keys and values. O4 keeps it through `asks::Press::AsCame`. Since AP (D26) an answer no longer does: it goes as `asks::Press::Answer`, `{issue, choice, by}`, its word read from the ticket's question. Since DRY-R6b a reply goes as `asks::Press::Reply`, the person's words alone, and the adapter writes its body (`{kind, text}`, the same bytes as before); the other presses still go as they came. |
-| `src/web/requests.rs:75-87` (`MoveBody`, since OB-10a; `src/web/api.rs:277-284` before) | A move's `pin` is checked only as an object and sent on; industry refuses an off-shape one in its words. O4 keeps it through `asks::AsCame`. |
-| `src/web/requests.rs:60-62` (`ApplyBody`, since OB-10a; `src/web/api.rs:243-244` before) | Apply sends the page's `basis` as it came, text or not. O4 keeps it through `asks::AsCame`. |
+| `src/web/requests.rs:75-81` (`MoveBody`, since OB-10a; `src/web/api.rs:277-284` before) | A move's `pin` is checked only as an object and sent on; industry refuses an off-shape one in its words. O4 keeps it through `asks::AsCame`. |
+| `src/web/requests.rs:60-63` (`ApplyBody`, since OB-10a; `src/web/api.rs:243-244` before) | Apply sends the page's `basis` as it came, text or not. O4 keeps it through `asks::AsCame`. |
 | `src/web/chat.rs:1229-1240` | The chat's move sends the stored offer's `pin` and `to` unchecked, and takes a 2xx not of the move's shape as moved. O4 keeps both. |
 | `crates/obeya/src/web/chat.rs:452` | The status line reads the releases board from industry's body whatever its status. O4 keeps it through `Refusal::reads_as` (`crates/core/src/outcomes.rs:132`), and `Refusal` carries industry's raw status and body. End: R6's pass, before the beta, with the owner's answer: a refusal is not read as a board, and `Refusal` keeps its `Why` alone. |
 | `src/main.rs:300-359` (`serve_fixture`), `src/web.rs:697-729` (`bridge`) | `serve --fixture` builds its `App` with no Obeya key (`App::new(.., None)`), so the bridge refuses everyone with 401, whatever header they send. It is not new with DRY-R1 (#190): #190 added `with_bridge_header` and called it in `serve_real` alone (`main.rs:278`), but the bridge answered `None => false` before #190 and at the fork (a38547a3) too. The fixture has no bridge to show, and no test or scenario reads it. Giving the fixture a key would change what it serves. |
@@ -1462,9 +1477,9 @@ all:
 | The bridge fragment | The bridge fragment | `crates/core/src/bridge.rs`, the route in `src/web.rs`; `tests/industry-samples/fragment.json`, read by `tests/it/industry_samples.rs` |
 | The stores' schema | The stores' schema | `crates/store/src/lib.rs`; `tests/it/store.rs` |
 | The library paths tehas-e2e reads Obeya through, and the e2e face that keeps them | The library paths tehas-e2e reads | `src/lib.rs`, `src/industry.rs` (the face, `facade`); `tests/it/e2e_seam.rs` |
-| `GET /health` | `GET /health` | the route in `src/web.rs:617`; `tests/it/web.rs:48`, `tests/it/robust.rs:602`; the oracle's `signin-built.js:107` waits on it |
+| `GET /health` | `GET /health` | the route in `src/web.rs:746`; `tests/it/web.rs:48`, `tests/it/robust.rs:698`; the oracle's `signin-built.js:107` waits on it |
 | Industry's sign-in hand-off, `<landing>/auth/frame` and its message | Industry's sign-in hand-off | `assets/obeya-signin.js:61-81` (`signIn`); the oracle's `signin-built.js:168-169` |
-| The page addresses `/f/<f>/`, `/f/<f>/c/<cid>`, `/f/<f>/t/<n>` | The page addresses | the routes in `src/web.rs:618-636`; `tests/it/web.rs`; `assets/obeya-route.js` and `assets/test/route.test.mjs` |
+| The page addresses `/f/<f>/`, `/f/<f>/c/<cid>`, `/f/<f>/t/<n>` | The page addresses | the routes in `src/web.rs:747-764`; `tests/it/web.rs`; `assets/obeya-route.js` and `assets/test/route.test.mjs` |
 
 A chat line (D31) and an answer by a plugin (D34) are written below too:
 rules for what a later Obeya or a plugin may add, decided since the
@@ -1550,7 +1565,7 @@ Written by industry; every table refuses unknown keys (`src/config.rs:16-89`, a 
 | `obeya.model`, `obeya.pool` | names | v0.1.0 |
 | `obeya.limits.messages_per_10_minutes`, `obeya.limits.tokens_per_person_per_day` | numbers above 0 | v0.1.0 |
 | `obeya.attachments` | bool, default false | v0.1.0 |
-| `obeya.memory` | `local` (`vipune` refused until built), default `local` | v0.1.0 |
+| `obeya.memory` | `local` (`vipune` refused in 1.0: Departures (R7)), default `local` | v0.1.0 |
 | `obeya.experimental` | bool, default false | v0.6.2 |
 | `gateway_url` | http(s) URL | v0.1.0 |
 | `workshop.url`, `workshop.landing` | URL; origin | v0.1.0 |
