@@ -6,8 +6,10 @@
 #
 # Each signature's trusted comment is "tehas-obeya <tag> <file>", which
 # tehas-industry's `industry obeya create` checks, so a signed file of
-# another tag or of another product is refused. The secret key file has no
-# password (minisign -G -W). Needs minisign on PATH.
+# another tag or of another product is refused. If the secret key has a
+# password, it is read from OBEYA_MINISIGN_PASSWORD in the environment, never
+# from an argument; without it the key must have none (minisign -G -W).
+# Needs minisign on PATH.
 #
 # Exit: 0 signed, 64 a bad argument, 1 a failure.
 set -euo pipefail
@@ -22,7 +24,11 @@ tarballs=("$dist"/tehas-obeya-"$tag"-linux-*.tar.gz)
 [ ${#tarballs[@]} -gt 0 ] || { echo "no tarball of $tag in $dist" >&2; exit 1; }
 for f in "${tarballs[@]}"; do
   name=$(basename "$f")
-  minisign -S -s "$secret" -m "$f" -t "tehas-obeya $tag $name" </dev/null >/dev/null
+  if [ -n "${OBEYA_MINISIGN_PASSWORD:-}" ]; then
+    printf '%s\n' "$OBEYA_MINISIGN_PASSWORD" | minisign -S -s "$secret" -m "$f" -t "tehas-obeya $tag $name" >/dev/null
+  else
+    minisign -S -s "$secret" -m "$f" -t "tehas-obeya $tag $name" </dev/null >/dev/null
+  fi
   minisign -V -p "$public" -m "$f" | grep -qx "Trusted comment: tehas-obeya $tag $name" ||
     { echo "$name: the signature does not hold with $public" >&2; exit 1; }
   echo "signed $name"

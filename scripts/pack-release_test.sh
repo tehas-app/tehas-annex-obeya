@@ -58,7 +58,7 @@ fi
 
 if command -v minisign >/dev/null; then
   minisign -G -W -f -p "$tmp/key.pub" -s "$tmp/key.sec" >/dev/null
-  "$root/scripts/sign-release.sh" v0.0.1 "$tmp/dist" "$tmp/key.sec" "$tmp/key.pub" >/dev/null
+  env -u OBEYA_MINISIGN_PASSWORD "$root/scripts/sign-release.sh" v0.0.1 "$tmp/dist" "$tmp/key.sec" "$tmp/key.pub" >/dev/null
   for arch in x86_64 aarch64; do
     name=tehas-obeya-v0.0.1-linux-$arch.tar.gz
     minisign -V -p "$tmp/key.pub" -m "$tmp/dist/$name" | grep -qx "Trusted comment: tehas-obeya v0.0.1 $name" ||
@@ -67,6 +67,17 @@ if command -v minisign >/dev/null; then
   minisign -G -W -f -p "$tmp/other.pub" -s "$tmp/other.sec" >/dev/null
   if "$root/scripts/sign-release.sh" v0.0.1 "$tmp/dist" "$tmp/key.sec" "$tmp/other.pub" >/dev/null 2>&1; then
     fail "a signature was taken as good with another public key"
+  fi
+  # A key with a password signs with it from the environment, and never
+  # without it or with another.
+  printf 'test-pass\ntest-pass\n' | minisign -G -f -p "$tmp/pw.pub" -s "$tmp/pw.sec" >/dev/null 2>&1
+  OBEYA_MINISIGN_PASSWORD=test-pass "$root/scripts/sign-release.sh" v0.0.1-alpha.2 "$tmp/alpha" "$tmp/pw.sec" "$tmp/pw.pub" >/dev/null ||
+    fail "a key with a password did not sign with it"
+  if OBEYA_MINISIGN_PASSWORD=wrong "$root/scripts/sign-release.sh" v0.0.1-alpha.2 "$tmp/alpha" "$tmp/pw.sec" "$tmp/pw.pub" >/dev/null 2>&1; then
+    fail "a key signed with a wrong password"
+  fi
+  if env -u OBEYA_MINISIGN_PASSWORD "$root/scripts/sign-release.sh" v0.0.1-alpha.2 "$tmp/alpha" "$tmp/pw.sec" "$tmp/pw.pub" >/dev/null 2>&1; then
+    fail "a key with a password signed without it"
   fi
   echo "pack-release: packs and signatures hold"
 else

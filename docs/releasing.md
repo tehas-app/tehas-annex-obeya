@@ -47,8 +47,10 @@ public half for step 3. By hand:
    minisign -G -W -p obeya-minisign.pub -s obeya-minisign.key
    ```
 
-   `-W` leaves the secret key without a password, as the workflow signs
-   without asking for one (industry's release does the same). Keep
+   `-W` leaves the secret key without a password. A key may have one: the
+   workflow then reads it from the secret `OBEYA_MINISIGN_PASSWORD`, in the
+   same environment, and never from a command line; without that secret
+   the key must have none. Keep
    `obeya-minisign.key` where you keep other secrets, and never in a
    repository.
 
