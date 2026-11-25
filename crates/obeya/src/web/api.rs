@@ -158,7 +158,7 @@ async fn session(app: &Arc<App>, body: &Body) -> R {
         Ok(_) | Err(_) => return sign_in(),
     };
     let login = login.to_lowercase();
-    let Ok(id) = app.sessions.start(&login, frame, app.now()) else {
+    let Ok(id) = app.sessions.start(app.random(), &login, frame, app.now()) else {
         return store_failed();
     };
     with_cookie(ok(&json!({"login": login})), &app.cookie(&id, None))
@@ -501,9 +501,9 @@ async fn state(app: &Arc<App>, who: &Who, f: &str, st: &crate::session::Standing
     }))
 }
 
-fn fresh_cid(p: &obeya_store::Person) -> Result<String, String> {
+fn fresh_cid(app: &App, p: &obeya_store::Person) -> Result<String, String> {
     for _ in 0..16 {
-        let bytes = crate::random::<36>()?;
+        let bytes = crate::random::bytes::<36>(app.random())?;
         let mut it = bytes.into_iter();
         let cid = decide::refs::chat_id(|| {
             let b: [u8; 4] = [
@@ -532,7 +532,7 @@ fn make_chat(
     title: Option<String>,
 ) -> Result<Chat, String> {
     let p = app.stores.person(login)?;
-    let cid = fresh_cid(&p)?;
+    let cid = fresh_cid(app, &p)?;
     p.make_chat(f, &cid, kind, ticket, title, app.now())?
         .ok_or_else(|| "a fresh chat id was taken".to_owned())
 }
@@ -1240,7 +1240,8 @@ fn upload(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Body) -> R {
             "A file may be at most 10 MB.",
         );
     }
-    let Ok(id) = crate::random::<12>().map(|b| obeya_core::digest::hex(&b)) else {
+    let Ok(id) = crate::random::bytes::<12>(app.random()).map(|b| obeya_core::digest::hex(&b))
+    else {
         return store_failed();
     };
     let kind = kind_of(name);

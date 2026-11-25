@@ -15,13 +15,12 @@ import http from "node:http";
 import net from "node:net";
 import path from "node:path";
 import { JSDOM, VirtualConsole } from "jsdom";
-import { until } from "./poll.js";
+import { until, untilAsync } from "./poll.js";
 import { binary, scratch, run } from "./serve-built.js";
 import { fetchHere as fetch, pageFor, shut } from "./page.js";
 
 const fails = [];
 const check = (what, ok) => { console.log((ok ? "ok   " : "FAIL ") + what); if (!ok) fails.push(what); };
-const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const b64url = (b) => Buffer.from(b).toString("base64url");
 
 /** A port no one listens on now. */
@@ -104,22 +103,25 @@ fs.writeFileSync(path.join(dir, "config.json"), JSON.stringify({
 const bin = binary();
 run(bin, ["serve", "--config", path.join(dir, "config.json"), "--state", path.join(dir, "state"), "--secrets", path.join(dir, "secrets")],
   /$^/, { ...process.env, INDUSTRY_OBEYA_KEY: key }).catch((e) => { console.error(e.message); process.exit(1); });
-for (let i = 0; i < 100; i++) {
-  try { if ((await fetch(OBEYA + "/health")).ok) break; } catch (_) { /* not up yet */ }
-  await wait(50);
-}
+// Up once it answers its health; the poll's deadline, not a count of tries.
+await untilAsync(async () => { try { return (await fetch(OBEYA + "/health")).ok; } catch (_) { return false; /* not up yet */ } });
 
 // ---- The page, in jsdom, with a browser's cookie and origin ----
 
 let cookie = "";
 const setCookies = [];
+/** The page's calls still out, for a check that a message started none. */
+let out = 0;
 const get = async (url, init = {}) => {
   const headers = { ...(init.headers || {}), origin: OBEYA };
   if (cookie) headers.cookie = cookie;
-  const r = await fetch(new URL(url, OBEYA), { ...init, headers });
-  const set = r.headers.get("set-cookie");
-  if (set) { setCookies.push(set); cookie = set.split(";")[0]; if (/=;|=$/.test(cookie)) cookie = ""; }
-  return r;
+  out++;
+  try {
+    const r = await fetch(new URL(url, OBEYA), { ...init, headers });
+    const set = r.headers.get("set-cookie");
+    if (set) { setCookies.push(set); cookie = set.split(";")[0]; if (/=;|=$/.test(cookie)) cookie = ""; }
+    return r;
+  } finally { out--; }
 };
 const errors = [];
 let dom = null, page = null, opened = null;
@@ -169,7 +171,10 @@ try {
 
   post("http://127.0.0.1:1", popup, { code: "code-1" });
   post(landing, {}, { code: "code-1" });
-  await wait(300);
+  // A code taken would be a call from the page: it starts within a task of
+  // the message, and is answered before the page has nothing out.
+  await new Promise((r) => setTimeout(r, 0));
+  check("the page's calls after the messages are answered", await until(() => out === 0));
   check("a code from another origin or window is not taken", seen.take.length === 0);
 
   post(landing, popup, { code: "code-1" });
@@ -185,8 +190,8 @@ try {
   check("a reload keeps the session", await until(() => !d().querySelector(".obeya-signed-out") && /, @alice\.$/.test(d().querySelector(".obeya-hello h1").textContent)));
   check("the foot names industry's release", d().querySelector("body > .foot").textContent === "tehas industry v0.36.1");
 
-  const out = await get("/api/signout", { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
-  check("signing out ends industry's session too", out.status === 200 && seen.signout === 1);
+  const left = await get("/api/signout", { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
+  check("signing out ends industry's session too", left.status === 200 && seen.signout === 1);
   const after = await get("/api/f/acme-web/state");
   const said = await after.json();
   check("after it the page's calls ask for a sign-in", after.status === 401 && said.sign_in === true);

@@ -190,7 +190,7 @@ export const mount = viewOn((props, ctx, board) => {
    */
   const unitAt = (col, c) => {
     const n = /** @type {HTMLElement} */ (c.matches(".obeya-board-card") ? c : c.querySelector(".obeya-board-card"))?.dataset.obeyaN;
-    return col.units.find((u) => u.cards.some((t) => String(t.n) === n));
+    return col.work.find((u) => u.cards.some((t) => String(t.n) === n));
   };
   /**
    * Shows where a lifted card or epic would land: before the unit whose
@@ -213,7 +213,7 @@ export const mount = viewOn((props, ctx, board) => {
     const all = /** @type {HTMLElement[]} */ ([...list.children]).filter((c) => c.matches(".obeya-board-group, .obeya-board-card:not(.obeya-done)") && unitAt(col, c)?.key !== lifted);
     const i = all.findIndex((c) => y < c.getBoundingClientRect().top + c.offsetHeight / 2);
     if (i < 0) list.classList.add("obeya-drop-end"); else all[i].classList.add("obeya-drop-before");
-    aim = { slot: col.slot, before: i < 0 ? col.units.length : col.units.indexOf(/** @type {BoardUnit} */ (unitAt(col, all[i]))) };
+    aim = { slot: col.slot, before: i < 0 ? col.work.length : col.work.indexOf(/** @type {BoardUnit} */ (unitAt(col, all[i]))) };
   };
   /**
    * What a card or an epic does when held, moved and let go. Where it is
@@ -239,7 +239,7 @@ export const mount = viewOn((props, ctx, board) => {
         ? html`<span class="obeya-bc-urgent">Urgent</span>` : null}${t.frozen ? html`<span class="obeya-bc-frozen">${icon(ICON.snow)}${"Frozen while " + (planning(t.stage) ? "blueprinted" : "built")}</span>` : null}${u.pinned && !u.epic
         ? html`<span class="obeya-bc-from">Pinned to the front</span>` : null}${t.from ? html`<span class="obeya-bc-from">${"from " + t.from}</span>` : null}</div></div>
       <div class="obeya-bc-ctl" hidden=${x.preview}><button class="obeya-bc-btn" type="button" aria-label=${"Move " + who + " up"} disabled=${ui === 0}
-        onClick=${press(() => emit("move", { pin: u.pin, to: col.slot, at: ui - 1 }))}>↑</button><button class="obeya-bc-btn" type="button" aria-label=${"Move " + who + " down"} disabled=${ui === col.units.length - 1}
+        onClick=${press(() => emit("move", { pin: u.pin, to: col.slot, at: ui - 1 }))}>↑</button><button class="obeya-bc-btn" type="button" aria-label=${"Move " + who + " down"} disabled=${ui === col.work.length - 1}
         onClick=${press(() => emit("move", { pin: u.pin, to: col.slot, at: ui + 1 }))}>↓</button>${u.epic ? null : rel(x, col, u, "obeya-bc-rel", "Release of #" + t.n)}</div></li>`;
   }
   /**
@@ -280,13 +280,13 @@ export const mount = viewOn((props, ctx, board) => {
       ? (p.approve ? "Releasing…" : "Preparing…") : p.label}</button>${p.why ? html`<p class="obeya-ms-release-why">${p.why}</p>` : null}${p.roll ? html`<p class="obeya-ms-roll">${p.roll}</p>` : null}</div>`;
   /** @param {Shown} x @param {Col} col @param {number} ci */
   function column(x, col, ci) {
-    const units = col.units.map((u, ui) => {
+    const units = col.work.map((u, ui) => {
       const cards = u.cards.map((t) => card(x, col, u, ui, t));
       return !u.epic ? cards : epic(x, col, u, ui, cards);
     });
     return html`<section class="obeya-board-col" aria-label=${col.title}><div class="obeya-ms-top"><h3>${col.title}</h3><span class="obeya-ms-when">${col.slot}</span><span class="obeya-ms-count">${col.open + " open"}</span></div>
       <${Mini} segs=${col.segs} cls="obeya-big obeya-ms-bar" />${release(x.presses[col.slot])}${isCurrent(col.slot) ? html`<p class="obeya-board-why" role="status" hidden>${x.patchesOnly}</p>` : null}<ol class="obeya-board-list" data-obeya-slot=${col.slot}
-        onScroll=${(/** @type {Event} */ e) => { scrolled[ci] = /** @type {HTMLElement} */ (e.currentTarget).scrollTop; }}>${units}${col.units.length ? null : html`<li class="obeya-board-empty">Drop a ticket here</li>`}${col.done.length
+        onScroll=${(/** @type {Event} */ e) => { scrolled[ci] = /** @type {HTMLElement} */ (e.currentTarget).scrollTop; }}>${units}${col.work.length ? null : html`<li class="obeya-board-empty">Drop a ticket here</li>`}${col.done.length
           ? [html`<li class="obeya-board-sep">${"Finished · " + col.done.length}</li>`, col.done.map((t) => card(x, col, null, 0, t))] : null}</ol></section>`;
   }
   /** @param {Board} x */

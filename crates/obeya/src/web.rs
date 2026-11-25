@@ -42,10 +42,60 @@ use obeya_core::outcomes::{Down, Fail, Why};
 use obeya_port::industry::{Industry, On};
 use obeya_port::memory::{Hit, Memory};
 use obeya_port::model::Model;
+use obeya_port::random::Random;
 use obeya_port::{Fut, Secret};
 use obeya_store::{Chat, Draft, Line, LineData, Speaker, Store, Summary};
 
 pub type Out = BoxBody<Bytes, Infallible>;
+
+/// A response as served: a live stream's body ends when the stop comes,
+/// since a page's stream never ends by itself; any other is as it was.
+struct Cut {
+    body: Out,
+    stop: Option<Fut<'static, ()>>,
+}
+
+impl Cut {
+    fn live(r: Response<Out>, mut stopped: tokio::sync::watch::Receiver<bool>) -> Response<Self> {
+        let streams = r
+            .headers()
+            .get(header::CONTENT_TYPE)
+            .is_some_and(|v| v.as_bytes() == b"text/event-stream");
+        r.map(|body| Self {
+            body,
+            stop: streams.then(|| -> Fut<'static, ()> {
+                Box::pin(async move {
+                    let _ = stopped.wait_for(|s| *s).await;
+                })
+            }),
+        })
+    }
+}
+
+impl Body for Cut {
+    type Data = Bytes;
+    type Error = Infallible;
+
+    fn poll_frame(
+        mut self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<Option<Result<hyper::body::Frame<Bytes>, Infallible>>> {
+        if let Some(stop) = self.stop.as_mut()
+            && stop.as_mut().poll(cx).is_ready()
+        {
+            return std::task::Poll::Ready(None);
+        }
+        std::pin::Pin::new(&mut self.body).poll_frame(cx)
+    }
+
+    fn is_end_stream(&self) -> bool {
+        self.body.is_end_stream()
+    }
+
+    fn size_hint(&self) -> hyper::body::SizeHint {
+        self.body.size_hint()
+    }
+}
 
 /// The sample world `serve --fixture` runs on, as the program sees it. The
 /// fixture implements it; the program names nothing else of the fixture.
@@ -130,6 +180,8 @@ pub struct App {
     pub sessions: Arc<Sessions>,
     pub hub: Hub,
     clock: Box<dyn Fn() -> i64 + Send + Sync>,
+    /// The secure source of session, chat and file ids.
+    random: Arc<dyn Random>,
     /// Where the server's log lines go: stderr, or a test's list.
     log: Box<dyn Fn(std::fmt::Arguments<'_>) + Send + Sync>,
     tickets: Mutex<HashMap<String, Cache>>,
@@ -483,6 +535,7 @@ impl App {
             sessions,
             hub: Hub::default(),
             clock: Box::new(crate::clock::now_ms),
+            random: Arc::new(crate::random::System),
             log: Box::new(|said| eprintln!("{said}")),
             tickets: Mutex::new(HashMap::new()),
             pending: Mutex::new(HashMap::new()),
@@ -502,6 +555,12 @@ impl App {
     /// The same with another clock, in milliseconds. For tests.
     pub fn with_clock(mut self, f: impl Fn() -> i64 + Send + Sync + 'static) -> App {
         self.clock = Box::new(f);
+        self
+    }
+
+    /// The same with another secure source. For tests, to pin an id.
+    pub fn with_random(mut self, from: Arc<dyn Random>) -> App {
+        self.random = from;
         self
     }
 
@@ -546,6 +605,11 @@ impl App {
         (self.clock)()
     }
 
+    /// The secure source ids are made from.
+    pub fn random(&self) -> &dyn Random {
+        &*self.random
+    }
+
     /// Whether the experimental parts are on (D17): `[obeya] experimental`,
     /// or in the fixture, its world's.
     pub(crate) fn experimental(&self) -> bool {
@@ -569,7 +633,7 @@ impl App {
         });
     }
 
-    /// Waits until no background task runs. For tests.
+    /// Waits until no background task runs: for the stop, and for tests.
     pub async fn settled(&self) {
         while self.tasks.load(Ordering::SeqCst) > 0 {
             tokio::time::sleep(Duration::from_millis(5)).await;
@@ -588,28 +652,67 @@ impl App {
             .clear();
     }
 
-    pub async fn serve(self: Arc<Self>, listener: tokio::net::TcpListener) {
+    /// Serves until `stop` comes, then stops gracefully: the live streams
+    /// end at once, the other open requests and the background work
+    /// ([`App::spawn`]) are let finish within one `grace`, and it returns,
+    /// whether they did or not.
+    pub async fn serve(
+        self: Arc<Self>,
+        listener: tokio::net::TcpListener,
+        stop: impl Future<Output = ()>,
+        grace: Duration,
+    ) {
+        let (stopping, stopped) = tokio::sync::watch::channel(false);
+        // The open connections; those left at the end of the grace are cut
+        // when the set is dropped.
+        let mut conns = tokio::task::JoinSet::new();
+        tokio::pin!(stop);
         loop {
-            let Ok((stream, _)) = listener.accept().await else {
+            // The stop first: nothing is accepted once it has come.
+            let accepted = tokio::select! {
+                biased;
+                () = &mut stop => break,
+                Some(_) = conns.join_next(), if !conns.is_empty() => continue,
+                a = listener.accept() => a,
+            };
+            let Ok((stream, _)) = accepted else {
                 tokio::time::sleep(Duration::from_millis(50)).await;
                 continue;
             };
             let app = Arc::clone(&self);
-            tokio::spawn(async move {
+            let mut ending = stopped.clone();
+            let stopped = stopped.clone();
+            conns.spawn(async move {
                 let io = hyper_util::rt::TokioIo::new(stream);
                 let service = hyper::service::service_fn(move |req| {
                     let app = Arc::clone(&app);
-                    async move { Ok::<_, Infallible>(app.handle(req).await) }
+                    let stopped = stopped.clone();
+                    async move { Ok::<_, Infallible>(Cut::live(app.handle(req).await, stopped)) }
                 });
                 // A client that never finishes its headers is let go.
-                let _ = hyper::server::conn::http1::Builder::new()
+                let conn = hyper::server::conn::http1::Builder::new()
                     .timer(hyper_util::rt::TokioTimer::new())
                     .header_read_timeout(Duration::from_secs(30))
                     .keep_alive(true)
-                    .serve_connection(io, service)
-                    .await;
+                    .serve_connection(io, service);
+                tokio::pin!(conn);
+                tokio::select! {
+                    _ = &mut conn => {}
+                    () = async { let _ = ending.wait_for(|s| *s).await; } => {
+                        conn.as_mut().graceful_shutdown();
+                        let _ = conn.await;
+                    }
+                }
             });
         }
+        drop(listener);
+        let _ = stopping.send(true);
+        // One deadline for both: requests first, since one may start work.
+        let ended = async {
+            while conns.join_next().await.is_some() {}
+            self.settled().await;
+        };
+        let _ = tokio::time::timeout(grace, ended).await;
     }
 
     /// Answers one request.
@@ -730,7 +833,7 @@ impl App {
             .map(HeaderValue::as_bytes)
             .unwrap_or_default();
         let admitted = match &self.key {
-            Some(k) => !given.is_empty() && crate::same(given, k.text().as_bytes()),
+            Some(k) => !given.is_empty() && crate::secrets::same(given, k.text().as_bytes()),
             None => false,
         };
         if !admitted {
@@ -1406,7 +1509,7 @@ fn page_said(status: StatusCode, why: &str) -> Response<Out> {
     let html = format!(
         "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>Tehas obeya</title></head>\
          <body><p>{}</p></body></html>",
-        crate::escape(why)
+        escape(why)
     );
     let mut r = reply(status, "text/html; charset=utf-8", html);
     r.headers_mut().insert(
@@ -1507,4 +1610,20 @@ fn asset(path: &str, headers: &HeaderMap) -> Response<Out> {
         h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-cache"));
     }
     r
+}
+
+/// `s` as HTML text, safe in an element and in a quoted attribute.
+pub(crate) fn escape(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for c in s.chars() {
+        match c {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '"' => out.push_str("&quot;"),
+            '\'' => out.push_str("&#39;"),
+            c => out.push(c),
+        }
+    }
+    out
 }
