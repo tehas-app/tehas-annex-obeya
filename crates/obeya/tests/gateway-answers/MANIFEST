@@ -1,0 +1,10 @@
+# What industry's gateway answers a caller, copied by refresh.sh. Do not edit.
+industry f96d45dd916377655328a663236f72796093fb78
+2c5100c7ff0addb1a2cc3a034e24290b9b137eec7ee4c27bee246f8e41d222e5  gateway.429.json
+f4b7dfef4d25b436b9678289ffe0ff6de40139bb8cc2026984eb7638c88a4cd8  gateway.503.json
+f385e49df6b081dbff3111ea6febaedc5a6309b116020ab32e29114f3245c174  gateway.503.relayed.json
+d4f93655fdc37ba2ca639f85f67a8512b1e48e2c0e6d8543b191ae7802f8a961  gateway.length.json
+7d1293b646bca5be9518cf857d880f83ea6bc281294be0094b628f07f38dfc6a  gateway.no-usage.json
+cf4c464b6aaba861047e414303a00b37a735af06c199ff3406f4596e114d7430  gateway.stop.json
+ef3b119cb9d3e02da913bd4647ebbcbb2538ede1198e9251cf60c4bc741362a0  gateway.tools.object.json
+19f616dbf227fe8d13981918072b7c664475718a2b5adca222fe4018e174e2cf  gateway.tools.string.json
