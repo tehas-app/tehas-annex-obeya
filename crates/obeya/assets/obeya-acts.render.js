@@ -284,10 +284,11 @@ export async function move(P, pin, to, at) {
   pressed(P, "releases", "t:" + n);
   saving(P, "saving");
   const a = await sent(() => P.ask.moveUnit(pin, to, at < 0 ? (slot ? slot.work.length : 0) : at, P.releasesNow()?.asOf));
-  if (!a.ok) { saving(P, "idle"); P.toast(a.said); return P.loadReleases(); }
+  if (!a.ok) { saving(P, "idle"); P.toast(a.said); await P.loadReleases(); return false; }
   await Promise.all([again(releases()), again(tickets())]);
   saving(P, "saved");
   P.toast(a.body.said);
+  return true;
 }
 
 /**
@@ -296,8 +297,11 @@ export async function move(P, pin, to, at) {
  */
 export const shift = action(function* (/** @type {Page} */ P, /** @type {Pin} */ pin, /** @type {string} */ to, /** @type {number} */ at) {
   mark("move:" + pinNumber(pin));
-  yield move(P, pin, to, at);
+  if (yield move(P, pin, to, at)) toChat(P, pinNumber(pin));
 });
+
+/** The view closes on the ticket's chat. @param {Page} P @param {number} n */
+const toChat = (P, n) => { P.closeSheet(); if (P.S().cur.n !== n) P.openTicket(n); };
 
 /** A press on a ticket, as industry's ticket page makes it. */
 const acting = action(function* (/** @type {Page} */ P, /** @type {number} */ n, /** @type {TicketPress} */ p) {
@@ -321,8 +325,7 @@ export async function act(P, n, action) {
   if (closing(action)) return askClose(P, n, /** @type {string[]} */ (action.reasons || []));
   const a = await acting(P, n, { kind: "offered", act: action });
   if (!a.ok) return P.toast(a.said);
-  P.closeSheet();
-  if (P.S().cur.n !== n) P.openTicket(n);
+  toChat(P, n);
 }
 
 /**
@@ -595,8 +598,7 @@ function askReply(P, n) {
       return;
     }
     dlg.close();
-    P.closeSheet();
-    if (P.S().cur.n !== n) P.openTicket(n);
+    toChat(P, n);
   });
   dlg.replaceChildren(f);
   P.modal(dlg);
@@ -700,9 +702,8 @@ function askClose(P, n, reasons) {
       releases().refresh();
       /** @type {HTMLDialogElement} */ (P.d.getElementById("obeya-confirm")).close();
       dlg.close();
-      P.closeSheet();
       P.toast(a.body.said);
-      if (P.S().cur.n !== n) P.openTicket(n);
+      toChat(P, n);
       // The press that opened the dialog goes with the close, so focus goes
       // to the chat's box rather than to the page.
       P.w.setTimeout(() => /** @type {HTMLElement | null} */ (P.d.getElementById("obeya-box"))?.focus(), 0);

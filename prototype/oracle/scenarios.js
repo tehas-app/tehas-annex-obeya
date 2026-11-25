@@ -1222,6 +1222,25 @@ scenario("a release chosen in the ticket view is busy until the move is made, as
     await p.until(() => inCol(p, "next", 455) && last()?.dataset.obeyaN === "455"));
 });
 
+scenario("a release chosen in the ticket view closes the view on the ticket's chat, as a press there does", async (p, check) => {
+  const sheet = () => p.d.getElementById("obeya-sheet");
+  await p.goto("/t/455");
+  await p.press(".obeya-topic-open");
+  const sel = await p.until(() => p.d.querySelector('#obeya-sheet .obeya-sheet-pin select[aria-label="Release of #455"]'));
+  check("the ticket view is open, with its address", !!sel && sheet().open && p.route() === "/t/455?view=ticket");
+  const to = sel && [...sel.options].find((o) => !o.selected && /^0\.9/.test(o.textContent));
+  await p.quiet();
+  sel.value = to.value;
+  sel.dispatchEvent(new p.w.Event("change", { bubbles: true }));
+  check("once moved, the view closes on the ticket's chat", await p.until(() => !sheet().open && p.route() === "/t/455"
+    && /^0\.9/.test(p.d.querySelector('#obeya-presses select[aria-label="Release of #455"]')?.selectedOptions[0]?.textContent || "")));
+  check("the focus is not left in the closed view", !sheet().contains(p.d.activeElement));
+  // The view's address is replaced, as its close button does: back does not
+  // open it again.
+  await traverse(p, p.back);
+  check("so back does not open it again", p.route() === "/t/455" && !sheet().open);
+});
+
 // ---- Closing a ticket (D15) ----
 
 /** The Close dialog, once open. @param {any} p */
