@@ -10,8 +10,9 @@
 //! answer are held in `gateway_port.rs`, since they ask the adapter
 //! through the model port, which v0.6.3 does not have.
 //!
-//! The gateway's answers are industry's, and they are not recorded yet.
-//! Until they are, the answers here are written by hand.
+//! The gateway's answers are industry's, recorded in
+//! `tests/gateway-answers/` and read in `gateway_port.rs`. The turns here
+//! need answers in words of their own, so those are written by hand.
 //!
 //! The samples are the oracle the later steps are held to: v0.6.3's
 //! bytes with the one change to its tool set the `MANIFEST` names, the
@@ -220,7 +221,7 @@ pub(crate) async fn stand_in(ear: Ear) -> String {
 }
 
 /// An answer of words alone, as the gateway sends it.
-pub(crate) fn says(text: &str) -> (u16, String) {
+fn says(text: &str) -> (u16, String) {
     says_costing(text, 10)
 }
 
