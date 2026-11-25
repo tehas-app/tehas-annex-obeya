@@ -381,10 +381,38 @@ class Standard(unittest.TestCase):
         code, out = self.breaking('[standard]\nversion = "v2"\n\n[platform]\nos = "linux"').run()
         self.assertEqual(code, 1, out)
 
-    def test_a_file_without_the_table_names_no_standard(self):
-        code, out = self.breaking('[platform]\nos = "linux"').run()
-        self.assertEqual(code, 0, out)
-        self.assertIn("is not set (no [standard] version in .tehas/repository.toml)", out)
+    def test_a_file_without_the_table_is_refused(self):
+        for text in ['[platform]\nos = "linux"', '[Standard]\nversion = "v2"', '[standards]\nversion = "v2"', 'version = "v2"\n[x]', "# empty\n[x]"]:
+            with self.subTest(text=text):
+                code, out = self.breaking(text).run()
+                self.assertEqual(code, 2, out)
+                self.assertIn("no [standard] table", out)
+
+    def test_an_empty_file_is_refused(self):
+        r = self.breaking(None)
+        r.write(".tehas/repository.toml", "")
+        code, out = r.run()
+        self.assertEqual(code, 2, out)
+        self.assertIn("no [standard] table", out)
+
+    def test_a_version_that_is_not_a_string_is_refused(self):
+        code, out = self.breaking("[standard]\nversion = 2").run()
+        self.assertEqual(code, 2)
+        self.assertIn("the version must be a string", out)
+
+    def test_a_minor_needs_a_later_script(self):
+        code, out = self.breaking("v2.1").run()
+        self.assertEqual(code, 2)
+        self.assertIn("standard v2.1 is newer than this script", out)
+
+    def test_a_file_that_is_not_utf8_is_refused(self):
+        r = self.breaking(None)
+        os.makedirs(os.path.join(r.root, ".tehas"), exist_ok=True)
+        with open(os.path.join(r.root, ".tehas/repository.toml"), "wb") as f:
+            f.write(b"[standard]\nversion = \"\xff\"\n")
+        code, out = r.run()
+        self.assertEqual(code, 2, out)
+        self.assertIn("not UTF-8", out)
 
     def test_bad_toml_is_refused(self):
         code, out = self.breaking("[standard\nversion = v2").run()

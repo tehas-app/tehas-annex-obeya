@@ -58,7 +58,8 @@ the check's `comment` prefix are skipped.
 
 The repository says which standard it follows in `.tehas/repository.toml`,
 table `[standard]`, key `version` (before v2 the one line of
-`.tehas/coding-standard`, read only for `v1`): `v1` (the code as it was, before its
+`.tehas/coding-standard`, read only for `v1`): `v1` (the code as it was,
+before its
 first refactoring runs) or `v2` (the architecture method as the wiki page defines it; a
 later standard, v3 or more, comes with the version of this script that
 enforces it, and this one refuses it). The checks are
@@ -854,7 +855,8 @@ def standard(root):
     This script owns that table only: an unknown key in it is refused, other
     tables are left to their owners. The old one-line `.tehas/coding-standard`
     is read only for `v1`; both at once is refused."""
-    new = os.path.exists(os.path.join(root, STANDARD_FILE))
+    new_path = os.path.join(root, STANDARD_FILE)
+    new = os.path.exists(new_path)
     old = os.path.exists(os.path.join(root, OLD_STANDARD_FILE))
     if new and old:
         raise ConfigError(f"{OLD_STANDARD_FILE} and {STANDARD_FILE} are both here; keep {STANDARD_FILE} alone")
@@ -867,33 +869,46 @@ def standard(root):
     if not new:
         return None
     try:
-        with open(os.path.join(root, STANDARD_FILE), encoding="utf-8") as f:
+        with open(new_path, encoding="utf-8") as f:
             doc = tomllib.loads(f.read())
+    except UnicodeDecodeError:
+        raise ConfigError(f"{STANDARD_FILE}: not UTF-8")
     except tomllib.TOMLDecodeError as e:
         raise ConfigError(f"{STANDARD_FILE}: not valid TOML: {e}")
     table = doc.get("standard")
     if table is None:
-        return None
+        # Fail closed: a file that exists names its standard. A near miss
+        # ([Standard], [standards], a top-level version) must not read as
+        # "no standard" and switch the checks off.
+        raise ConfigError(f"{STANDARD_FILE}: no [standard] table; write [standard] version = \"{ENFORCED}\" "
+                          f"(a repository that names no standard has no {STANDARD_FILE})")
     if not isinstance(table, dict):
         raise ConfigError(f"{STANDARD_FILE}: [standard] must be a table")
     extra = sorted(set(table) - STANDARD_KEYS)
     if extra:
         raise ConfigError(f"{STANDARD_FILE}: [standard] has keys this script does not know: {', '.join(extra)}")
     if "version" not in table:
-        raise ConfigError(f"{STANDARD_FILE}: [standard] has no version; write one of {', '.join(sorted(STANDARDS))}")
+        raise ConfigError(f"{STANDARD_FILE}: [standard] has no version; write one of {known()}")
     return checked_version(table["version"], STANDARD_FILE)
 
 
 def old_standard(root):
     """The first line of the old `.tehas/coding-standard` that is not empty and
     not a `#` comment."""
-    with open(os.path.join(root, OLD_STANDARD_FILE), encoding="utf-8") as f:
-        text = f.read()
+    try:
+        with open(os.path.join(root, OLD_STANDARD_FILE), encoding="utf-8") as f:
+            text = f.read()
+    except UnicodeDecodeError:
+        raise ConfigError(f"{OLD_STANDARD_FILE}: not UTF-8")
     for line in text.splitlines():
         line = line.strip()
         if line and not line.startswith("#"):
             return checked_version(line, OLD_STANDARD_FILE)
-    raise ConfigError(f"{OLD_STANDARD_FILE}: empty; write one of {', '.join(sorted(STANDARDS))}")
+    raise ConfigError(f"{OLD_STANDARD_FILE}: empty; write one of {known()}")
+
+
+def known():
+    return ", ".join(sorted(STANDARDS))
 
 
 def checked_version(value, name):
@@ -901,9 +916,9 @@ def checked_version(value, name):
         raise ConfigError(f"{name}: the version must be a string such as \"v2\"")
     if re.fullmatch(r"v[1-9][0-9]*(\.[0-9]+)?", value) and value not in STANDARDS:
         raise ConfigError(f"{name}: standard {value} is newer than this script, "
-                          f"which knows {', '.join(sorted(STANDARDS))}; take the architecture.py that defines {value}")
+                          f"which knows {known()}; take the architecture.py that defines {value}")
     if value not in STANDARDS:
-        raise ConfigError(f"{name}: {value!r} is not a standard; write one of {', '.join(sorted(STANDARDS))}")
+        raise ConfigError(f"{name}: {value!r} is not a standard; write one of {known()}")
     return value
 
 
