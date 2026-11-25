@@ -582,12 +582,12 @@ why = "Added by O7.4 (branch obeya-v2-o7-4) at 0, as the O7 re-plan of 2026-11-2
 [[check]]
 id = "crate-store"
 rule = "R8"
-what = "obeya-store depends on obeya-core, rusqlite, serde and serde_json alone: no port, no adapter, no runtime, no network"
+what = "obeya-store depends on obeya-core, obeya-port, rusqlite, serde and serde_json alone: no adapter, no runtime, no network"
 standard = "cargo-deps"
-only = ["obeya-core", "rusqlite", "serde", "serde_json"]
+only = ["obeya-core", "obeya-port", "rusqlite", "serde", "serde_json"]
 files = ["crates/store/Cargo.toml"]
 max = 0
-why = "Added by O7.6 (branch obeya-v2-o7-6) at 0, as the O7 re-plan of 2026-11-24 says: the store sits over the core alone, beside the port, and the adapters and the program sit over it."
+why = "Added by O7.6 (branch obeya-v2-o7-6) at 0, as the O7 re-plan of 2026-11-24 says: the store sits over the core alone, beside the port, and the adapters and the program sit over it. OB-15 (branch ob-15-store-port) adds obeya-port to `only`, still 0: the store answers memory's narrow port (obeya_port::memory::Index), as the departure \"R2, R8: the store port lives with its adapter\" ends it, so the store sits on the port as the adapters do, and the port names no store (crate-port). An adapter on an inner crate, pointing inward (R8)."
 
 [[check]]
 id = "crate-port"
@@ -602,12 +602,12 @@ why = "Added by O7.5 (branch obeya-v2-o7-5) at 0, as the O7 re-plan of 2026-11-2
 [[check]]
 id = "crate-adapters"
 rule = "R8"
-what = "obeya-adapters depends on obeya-core, obeya-port, obeya-store, the HTTP client stack, serde, serde_json and tokio alone: never on the program"
+what = "obeya-adapters depends on obeya-core, obeya-port, the HTTP client stack, serde, serde_json and tokio alone: never on the store or the program"
 standard = "cargo-deps"
-only = ["bytes", "http-body-util", "hyper", "hyper-rustls", "hyper-util", "obeya-core", "obeya-port", "obeya-store", "serde", "serde_json", "tokio"]
+only = ["bytes", "http-body-util", "hyper", "hyper-rustls", "hyper-util", "obeya-core", "obeya-port", "serde", "serde_json", "tokio"]
 files = ["crates/adapters/Cargo.toml"]
 max = 0
-why = "Added by O7.7 (branch obeya-v2-o7-7) at 0, as the O7 re-plan of 2026-11-24 says: the adapters sit on the core, the port and the store, and the program composes them. The HTTP stack (bytes, http-body-util, hyper, hyper-rustls, hyper-util) is industry's and the gateway's client; tokio is their time limits, the hints' channel and the stream's task (rt, sync, time); the store is LocalMemory's index."
+why = "Added by O7.7 (branch obeya-v2-o7-7) at 0, as the O7 re-plan of 2026-11-24 says: the adapters sit on the core, the port and the store, and the program composes them. The HTTP stack (bytes, http-body-util, hyper, hyper-rustls, hyper-util) is industry's and the gateway's client; tokio is their time limits, the hints' channel and the stream's task (rt, sync, time); the store is LocalMemory's index. OB-15 (branch ob-15-store-port) drops obeya-store from `only`, still 0, as the departure \"R2, R8: the store port lives with its adapter\" ends it: memory's adapters take memory's narrow port (obeya_port::memory::Index), which the store answers, so no adapter sits on another."
 
 [[check]]
 id = "fixture-adapters"

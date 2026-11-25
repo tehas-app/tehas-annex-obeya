@@ -48,7 +48,7 @@ impl Fx {
                 s,
                 industry,
                 Arc::new(FixtureModel(Arc::clone(&world))),
-                Arc::new(LocalMemory::new(Arc::clone(&stores))),
+                Arc::new(LocalMemory::new(stores.clone())),
                 stores,
                 None,
             )
