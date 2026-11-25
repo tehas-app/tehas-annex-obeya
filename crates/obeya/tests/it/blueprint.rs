@@ -86,7 +86,7 @@ async fn say(w: &World, c: &str, text: &str) -> (String, Value) {
         .call(
             Method::POST,
             &format!("{F}/chats/{cid}/say"),
-            Some(json!({"text": text, "version": v})),
+            Some(json!({"text": text, "files": [], "version": v})),
             Some(c),
         )
         .await;
@@ -532,7 +532,7 @@ async fn the_turn_the_persons_reply_started_is_said_to_be_theirs() {
     w.call(
         Method::POST,
         &format!("{F}/chats/{cid}/say"),
-        Some(json!({"text": "Why is it running?", "version": ver})),
+        Some(json!({"text": "Why is it running?", "files": [], "version": ver})),
         Some(&c),
     )
     .await;

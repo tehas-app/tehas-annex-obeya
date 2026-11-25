@@ -367,7 +367,7 @@ impl Fx {
         self.call(
             Method::POST,
             &format!("{F}/chats/{cid}/say"),
-            Some(json!({"text": text, "version": got["chat"]["version"]})),
+            Some(json!({"text": text, "files": [], "version": got["chat"]["version"]})),
         )
         .await;
         self.app.settled().await;
