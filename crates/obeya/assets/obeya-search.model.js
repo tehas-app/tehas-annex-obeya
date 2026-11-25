@@ -22,7 +22,7 @@ export function model(s, _p, now) {
   const exactFirst = (xs) => xs.filter((x) => !x.related).concat(xs.filter((x) => x.related));
   const messages = h ? exactFirst(h.messages.map((x) => {
     const c = s.chats.find((k) => k.cid === x.cid);
-    return { cid: x.cid, seq: x.seq, cls: c ? chatKind(c)[1] : "obeya-k-wizard", where: (x.who === "person" ? "@" + s.login : "Helper") + " in " + x.title + " · " + short(x.at, now), snip: mark(x.snippet, q), related: !!x.related };
+    return { cid: x.cid, seq: x.seq, cls: c ? chatKind(c)[1] : "obeya-k-wizard", where: x.who + " in " + x.title + " · " + short(x.at, now), snip: mark(x.snippet, q), related: !!x.related };
   })) : [];
   const tickets = h ? exactFirst(h.tickets.map((t) => ({ n: t.n, cls: "obeya-s-" + stageKey(t), where: releaseTitle(s, t.release) + " · " + words(ticketOf(s, t.n) || t) + (t.pull ? " · pull request #" + t.pull : ""), snip: mark(t.title, q), related: !!t.related }))) : [];
   return {
