@@ -1743,7 +1743,9 @@ async fn hint(app: &Arc<App>, factory: &str, login: &str, session: &str, h: Hint
 }
 
 /// Industry's stream for one factory and person, while the person has a
-/// page open: each hint read again and passed on.
+/// page open: each hint read again and passed on. While it cannot be
+/// reached it is asked again, each wait twice the last, and the person's
+/// pages are told so before the first wait and again once it opens.
 pub(super) async fn upstream(app: &Arc<App>, factory: &str, login: &str) {
     let mut backoff = Duration::from_secs(1);
     loop {
@@ -1768,11 +1770,13 @@ pub(super) async fn upstream(app: &Arc<App>, factory: &str, login: &str) {
             // is passed on, and their pages find out on their next read.
             Err(Down::NotReader) => return,
             Err(Down::Unreachable | Down::Unheard) => {
+                app.reach(factory, login, false);
                 tokio::time::sleep(backoff).await;
                 backoff = (backoff * 2).min(Duration::from_secs(30));
             }
             Ok(mut rx) => {
                 backoff = Duration::from_secs(1);
+                app.reach(factory, login, true);
                 let _ = app.refresh(factory, &session).await;
                 loop {
                     tokio::select! {

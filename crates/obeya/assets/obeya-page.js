@@ -20,7 +20,7 @@ import "./obeya-chat.js";
 
 /** @typedef {import("./obeya-store.js").Person} State */
 /** @typedef {import("./obeya-route.js").Route} Route */
-/** @typedef {"push" | "replace"} Mode @import { Chat, FirstHeard, Hits, Later, LaterHeard, LiveEvent, Opened } from "./obeya-types" */
+/** @typedef {"push" | "replace"} Mode @import { Chat, FirstHeard, Hits, Later, LaterHeard, LiveEvent, Note, Opened } from "./obeya-types" */
 
 /** The islands loaded on first use, by the part of the state that shows them. */
 const LATER = {
@@ -63,8 +63,8 @@ function start({ window: w, document: d }) {
   /** A ticket as /tickets last said it. @param {number | null | undefined} n */
   const ticketNow = (n) => ((peek(tickets()) || {}).tickets || []).find((t) => t.n === n) || null;
   const toastEl = /** @type {import("./obeya-types").Toast | null} */ (d.querySelector("obeya-toast"));
-  /** @param {string} text @param {{ label: string, fn: () => void }} [act] */
-  const toast = (text, act) => { if (toastEl) toastEl.say(text, act); };
+  /** @param {string} text @param {Note} [act] */
+  const toast = (text, act) => toastEl?.say(text, act);
   /** @param {string} id */
   const $ = (id) => /** @type {HTMLElement} */ (d.getElementById(id));
   const sheetDlg = /** @type {HTMLDialogElement} */ ($("obeya-sheet")), listDlg = /** @type {HTMLDialogElement} */ ($("obeya-list"));
@@ -286,6 +286,7 @@ function start({ window: w, document: d }) {
       await again(view(e.n));
       if (alive) (await acts()).told(P, e.n, was, peek(view(e.n)), "view");
     } else if (e.kind === LIVE.sessionEnded) signedOut(e.error || "");
+    else if (e.kind === LIVE.reach) toast(e.error, null);
   }
   function startLive() {
     endLive();
@@ -570,13 +571,13 @@ function defineToast(w) {
   if (w.customElements.get("obeya-toast")) return;
   w.customElements.define("obeya-toast", class extends w.HTMLElement {
     /** @type {number | undefined} */ timer;
-    /** @param {string} text @param {{ label: string, fn: () => void }} [act] */
+    /** @param {string} text @param {Note} [act] */
     say(text, act) {
       this.replaceChildren(text);
-      this.hidden = false;
+      this.hidden = !text;
       if (act) this.append(button("obeya-toast-act", act.label, () => { this.hidden = true; act.fn(); }));
       w.clearTimeout(this.timer);
-      this.timer = w.setTimeout(() => { this.hidden = true; }, act ? 6000 : 3500);
+      if (act !== null) this.timer = w.setTimeout(() => { this.hidden = true; }, act ? 6000 : 3500);
     }
   });
 }

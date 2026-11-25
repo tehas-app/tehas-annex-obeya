@@ -1677,7 +1677,7 @@ fn remove_command(app: &Arc<App>, who: &Who, f: &str, name: &str) -> R {
 /// it open, and an end after ten minutes, when the page connects again.
 fn live(app: &Arc<App>, who: &Who, f: &str) -> R {
     let (tx, rx) = mpsc::channel::<Bytes>(64);
-    let mut mine = app.hub.listen_person(&who.login);
+    let (mut mine, reach) = app.listen(f, &who.login);
     let mut facts = app.hub.listen_factory(f);
     app.upstream(f, &who.login);
     if let Some(w) = app.fixture() {
@@ -1690,6 +1690,11 @@ fn live(app: &Arc<App>, who: &Who, f: &str) -> R {
             .send(News::Opened { at: app2.now() }.frame())
             .await
             .is_err()
+        {
+            return;
+        }
+        if let Some(r) = reach
+            && tx.send(r.frame()).await.is_err()
         {
             return;
         }

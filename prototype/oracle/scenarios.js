@@ -1784,7 +1784,7 @@ scenario("a search that cannot be read says so, never nothing found", async (p, 
 // The page is told when industry's stream is out of reach (OB-68): the note
 // a refused stream shows, with the reason, until events flow again. The note
 // stays past a passing note's time, so its going is the stream coming back.
-designed("industry's stream out of reach shows the page is not live, until it is back", async (p, check) => {
+scenario("industry's stream out of reach shows the page is not live, until it is back", async (p, check) => {
   const reason = "Industry cannot be reached; trying again.";
   const note = () => p.all(".obeya-toast").find((t) => !t.hidden && t.textContent === reason);
   const start = Date.now();

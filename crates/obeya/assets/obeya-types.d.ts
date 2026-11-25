@@ -166,7 +166,7 @@ export type Page = {
   w: Window & typeof globalThis; d: Document; body: HTMLElement; f: string; landing: string;
   S: () => Person; set: (p: Partial<Person>) => void; setCur: (p: Partial<Open>) => void;
   page: ReturnType<typeof usePage>; ask: typeof ask; kept: typeof KEPT;
-  toast: (text: string, act?: { label: string; fn: () => void }) => void; write: (mode: Mode) => void;
+  toast: (text: string, act?: Note) => void; write: (mode: Mode) => void;
   modal: (dlg: HTMLDialogElement) => void;
   ticketNow: (n: number | null | undefined) => Ticket | null;
   releasesNow: () => ReleasesFed | null | undefined;
@@ -294,8 +294,11 @@ export type Mega = (MegaHead & { which: string | null; ready: false })
     cols: { slot: string; title: string; segs: (string | number)[][]; done: number; total: number; rows: (MegaRow & { stage: string; words: string })[] }[] })
   | (MegaHead & { which: "pins"; ready: true; cards: PinCard[] });
 
-// The toast element obeya-page.js defines.
-export type Toast = HTMLElement & { say: (text: string, act?: { label: string; fn: () => void }) => void };
+// The toast element obeya-page.js defines. A note's one press, or null for
+// a note that stays until the next one, as the live stream's reason while
+// industry is out of reach; an empty note hides it.
+export type Note = { label: string; fn: () => void } | null;
+export type Toast = HTMLElement & { say: (text: string, act?: Note) => void };
 
 // A piece of a ticket's session, its debug output and the issue filed from
 // it, as the page API's /session, /debug and /report answer.
@@ -386,6 +389,7 @@ export type Live =
   | { kind: L["chatRemoved"]; cid: string } | { kind: L["needsChanged"]; needs?: Need[] | null }
   | { kind: L["turnEnded"]; cid: string; decision?: boolean } | { kind: L["ticketsChanged"]; tickets?: Ticket[] | null; generatedAt?: string | null }
   | { kind: L["releasesChanged"] } | { kind: L["ticketChanged"]; n: number } | { kind: L["sessionEnded"]; error?: string }
+  | { kind: L["reach"]; error: string }
   | (import("./kit/events.js").Envelope & { kind?: undefined });
 export type LiveEvent = { data: Live };
 export type StateBody = Partial<Pick<Person, "login" | "canFile" | "attachments" | "experimental" | "chats" | "pins" | "anchors" | "toured" | "recent" | "needs" | "commands">>;

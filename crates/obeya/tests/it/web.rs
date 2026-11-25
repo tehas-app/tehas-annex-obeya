@@ -3377,3 +3377,103 @@ async fn industrys_stream_that_ends_the_session_tells_the_page_to_sign_in() {
     assert_eq!(last, Some("signed_out"), "{said:?}");
     assert!(ended, "{said:?}");
 }
+
+/// What a page shows while industry's stream cannot be reached.
+const UNREACHABLE: &str = "Industry cannot be reached; trying again.";
+
+/// The events the stream says, read as they come, up to and with the first
+/// that `until` holds for. Not told within ten seconds is a failure.
+async fn told(
+    live: &mut Live,
+    until: impl Fn(&crate::common::Heard) -> bool,
+) -> Vec<crate::common::Heard> {
+    use http_body_util::BodyExt as _;
+    let end = tokio::time::Instant::now() + std::time::Duration::from_secs(10);
+    let mut said = Vec::new();
+    loop {
+        let Ok(Some(Ok(frame))) = tokio::time::timeout_at(end, live.body.frame()).await else {
+            panic!("not told, or the stream ended: {said:?}");
+        };
+        if let Ok(d) = frame.into_data() {
+            let new = live.frames.read(&d);
+            let done = new.iter().any(&until);
+            said.extend(new);
+            if done {
+                return said;
+            }
+        }
+    }
+}
+
+/// What the stream said of industry's reach, in order.
+fn reaches(said: &[crate::common::Heard]) -> Vec<String> {
+    said.iter()
+        .filter(|e| e.event == "reach")
+        .map(|e| e.data["error"].as_str().unwrap_or("?").to_owned())
+        .collect()
+}
+
+/// Waits until industry has been asked for its stream `n` times.
+async fn asked(w: &World, n: usize) {
+    while w.industry.streams.load(std::sync::atomic::Ordering::SeqCst) < n {
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+}
+
+/// Industry's stream out of reach (OB-68): the page is told before the
+/// first wait, not again on each retry, and once more when it is back; its
+/// stream stays open throughout.
+#[tokio::test]
+async fn industrys_stream_out_of_reach_tells_the_page_once_and_again_once_back() {
+    let (w, c) = signed_in().await;
+    w.industry.hints_answer(Some(Down::Unreachable));
+    let mut live = stream(&w, &c).await;
+    let start = tokio::time::Instant::now();
+    let mut said = told(&mut live, |e| e.event == "reach").await;
+    assert!(
+        start.elapsed() < std::time::Duration::from_secs(1),
+        "{said:?}"
+    );
+    // The third ask comes once the second was refused.
+    asked(&w, 3).await;
+    w.industry.hints_answer(None);
+    said.extend(told(&mut live, |e| e.event == "reach" && e.data["error"] == "").await);
+    assert_eq!(reaches(&said), [UNREACHABLE, ""], "{said:?}");
+}
+
+/// A stream industry cannot answer is told as one it cannot reach.
+#[tokio::test]
+async fn industrys_stream_unheard_tells_the_page_as_out_of_reach() {
+    let (w, c) = signed_in().await;
+    w.industry.hints_answer(Some(Down::Unheard));
+    let mut live = stream(&w, &c).await;
+    let mut said = told(&mut live, |e| e.event == "reach").await;
+    w.industry.hints_answer(None);
+    said.extend(told(&mut live, |e| e.event == "reach" && e.data["error"] == "").await);
+    assert_eq!(reaches(&said), [UNREACHABLE, ""], "{said:?}");
+}
+
+/// A page opened while industry's stream is out of reach is told so right
+/// after its hello, as its stream was told before it opened; one opened
+/// once it is back is told that, so a page that missed the change while it
+/// reconnected shows the truth. Each open page is told the change once.
+#[tokio::test]
+async fn a_page_opened_after_industrys_stream_went_out_of_reach_is_told_after_its_hello() {
+    let (w, c) = signed_in().await;
+    w.industry.hints_answer(Some(Down::Unreachable));
+    let mut first = stream(&w, &c).await;
+    let one = told(&mut first, |e| e.event == "reach").await;
+    let mut second = stream(&w, &c).await;
+    let mut two = told(&mut second, |e| e.event == "reach").await;
+    assert_eq!(two.len(), 1, "the first after hello: {two:?}");
+    w.industry.hints_answer(None);
+    let mut one = one;
+    one.extend(told(&mut first, |e| e.event == "reach" && e.data["error"] == "").await);
+    two.extend(told(&mut second, |e| e.event == "reach" && e.data["error"] == "").await);
+    assert_eq!(reaches(&one), [UNREACHABLE, ""], "{one:?}");
+    assert_eq!(reaches(&two), [UNREACHABLE, ""], "{two:?}");
+    let mut third = stream(&w, &c).await;
+    let three = told(&mut third, |e| e.event == "reach").await;
+    assert_eq!(reaches(&three), [""], "{three:?}");
+    assert_eq!(three.len(), 1, "the first after hello: {three:?}");
+}

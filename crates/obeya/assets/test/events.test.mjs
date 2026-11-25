@@ -79,3 +79,12 @@ test("a press told to the person's other windows is heard there by its key", asy
   peers.close();
   assert.deepEqual([made[0].name, made[0].sent, heard, made[0].closed], ["obeya-presses:acme-web", ["t:431"], ["releases"], true]);
 });
+
+test("the live stream's kinds are the ones the server writes, reach among them", async () => {
+  const { LIVE } = await import("../obeya-events.js");
+  const live = readFileSync(join(HERE, "..", "src", "live.rs"), "utf8");
+  const names = live.slice(live.indexOf("fn name(&self)"), live.indexOf("fn frame(&self)"));
+  const server = [...names.matchAll(/News::\w+ \{? ?(?:\.\. )?\}? ?=> "([a-z_]+)"/g)].map((m) => m[1]);
+  assert.deepEqual([...Object.values(LIVE)].sort(), server.sort());
+  assert.equal(LIVE.reach, "reach");
+});

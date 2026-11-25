@@ -25,7 +25,7 @@ use tokio::sync::mpsc;
 
 use crate::assets;
 use crate::config::Config;
-use crate::live::{Hub, News};
+use crate::live::{Event, Hub, News};
 use crate::session::{Sessions, Standing};
 use obeya_core::answers::{
     self, Access, Answered, Applied, Board, Changed, Closed, Comment, Console, Filed, Flow, Hint,
@@ -81,6 +81,8 @@ const COOKIE: &str = "obeya_session";
 const SECURE_COOKIE: &str = "__Host-obeya_session";
 
 const SIGN_IN: &str = "Sign in to carry on. Your chats are kept.";
+/// What a page shows while industry's stream cannot be reached.
+const UNREACHABLE: &str = "Industry cannot be reached; trying again.";
 
 const WENT_WRONG: &str = "Something went wrong on Obeya's side. Try again soon.";
 const NOT_FROM_PAGE: &str = "This press must come from the page itself.";
@@ -140,6 +142,9 @@ pub struct App {
     took: Mutex<HashMap<(String, u64), Option<i64>>>,
     filing: Mutex<HashSet<String>>,
     upstreams: Mutex<HashSet<(String, String)>>,
+    /// Whether industry's stream is out of reach, by factory and person,
+    /// once it has been: what a page opened since is told after its hello.
+    reach: Mutex<HashMap<(String, String), bool>>,
     tasks: Arc<AtomicUsize>,
     key: Option<Secret>,
     /// The header industry's calls to the bridge carry the key in. Without
@@ -490,6 +495,7 @@ impl App {
             took: Mutex::new(HashMap::new()),
             filing: Mutex::new(HashSet::new()),
             upstreams: Mutex::new(HashSet::new()),
+            reach: Mutex::new(HashMap::new()),
             tasks: Arc::new(AtomicUsize::new(0)),
             key,
             bridge_header: None,
@@ -1358,6 +1364,39 @@ impl App {
                 .unwrap_or_else(|e| e.into_inner())
                 .remove(&k);
         });
+    }
+
+    /// Tells `login`'s pages on `factory` that industry's stream went out of
+    /// reach, or came back, once on each change and not on every retry. The
+    /// pages are told under the lock that `listen` takes, so a page opening
+    /// meanwhile hears the change once: in its hello's wake or as it happens.
+    fn reach(&self, factory: &str, login: &str, up: bool) {
+        let mut map = self.reach.lock().unwrap_or_else(|e| e.into_inner());
+        let k = (factory.to_owned(), login.to_owned());
+        let away = map.get(&k).copied().unwrap_or(false);
+        if away == up {
+            map.insert(k, !up);
+            let error = if up { "" } else { UNREACHABLE };
+            self.hub.to_person(login, factory, News::Reach { error });
+        }
+    }
+
+    /// The person's events from now, and what a page opening now is told of
+    /// industry's stream after its hello: nothing if it has never been out
+    /// of reach, else whether it is now.
+    fn listen(
+        &self,
+        factory: &str,
+        login: &str,
+    ) -> (tokio::sync::broadcast::Receiver<Event>, Option<News>) {
+        let map = self.reach.lock().unwrap_or_else(|e| e.into_inner());
+        let mine = self.hub.listen_person(login);
+        let told = map
+            .get(&(factory.to_owned(), login.to_owned()))
+            .map(|&away| News::Reach {
+                error: if away { UNREACHABLE } else { "" },
+            });
+        (mine, told)
     }
 
     fn filing_start(&self, key: &str) -> bool {

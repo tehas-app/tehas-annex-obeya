@@ -59,6 +59,10 @@ pub enum News {
     /// The session ended, with the sentence to show; the stream ends.
     #[serde(rename = "signed_out")]
     SessionEnded { error: &'static str },
+    /// Whether industry's stream for the person's factory can be reached:
+    /// the sentence to show while it cannot, and "" once it is back.
+    #[serde(rename = "reach")]
+    Reach { error: &'static str },
     /// A factory event from industry's stream, under its name, its envelope
     /// the data as it came. The page hands it to the kit's `raise`. It is
     /// none of Obeya's own kinds, so `frame` writes it, not serde.
@@ -83,6 +87,7 @@ impl News {
             News::ReleasesChanged => "releases",
             News::TicketChanged { .. } => "ticket",
             News::SessionEnded { .. } => "signed_out",
+            News::Reach { .. } => "reach",
             News::Factory { name, .. } => name,
         }
     }
@@ -243,6 +248,7 @@ mod tests {
         let generated = Some("2026-11-23T10:00:00Z".to_owned());
         let (cid, n, decision, at) = ("k7m2q9x4a", 431_u64, true, 1_700_000_000_000_i64);
         let sign_in = "Sign in to carry on. Your chats are kept.";
+        let away = "Industry cannot be reached; trying again.";
         let today = [
             (
                 News::Opened { at },
@@ -324,6 +330,16 @@ mod tests {
                 json!({"kind": "signed_out", "error": sign_in}),
                 r#"{"kind":"signed_out","error":"Sign in to carry on. Your chats are kept."}"#,
             ),
+            (
+                News::Reach { error: away },
+                json!({"kind": "reach", "error": away}),
+                r#"{"kind":"reach","error":"Industry cannot be reached; trying again."}"#,
+            ),
+            (
+                News::Reach { error: "" },
+                json!({"kind": "reach", "error": ""}),
+                r#"{"kind":"reach","error":""}"#,
+            ),
         ];
         for (news, was, bytes) in &today {
             assert_eq!(written(news), was.to_string(), "{}", news.name());
@@ -332,7 +348,7 @@ mod tests {
             let frame = format!("event: {}\ndata: {bytes}\n\n", news.name());
             assert_eq!(news.frame(), frame.as_bytes(), "{}", news.name());
         }
-        assert_eq!(today.len(), 10, "one row per kind of News");
+        assert_eq!(today.len(), 12, "one row per kind of News, two for reach");
     }
 
     /// A factory event is written under its own name, its data the
