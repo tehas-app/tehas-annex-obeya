@@ -853,7 +853,9 @@ for (const vp of VIEWPORTS) {
       }), fits);
       check(`${vp.name}: the Close dialog fits the screen, with Duplicate of and its suggestions (${JSON.stringify(look)})`, fits(look));
       await dup.fill("");
-      await dlg.locator("button[type=submit]").click(); await frame(p);
+      // Nothing may be asked: read once the press has had its answer, if
+      // it asked for one, and anything it drew has ended.
+      await dlg.locator("button[type=submit]").click(); await quiet(); await still(p);
       const held = await p.evaluate(() => ({ invalid: !!document.querySelector("dialog#obeya-closing .obeya-close-dup input:invalid"), asked: /** @type {HTMLDialogElement} */ (document.getElementById("obeya-confirm")).open }));
       check(`${vp.name}: with no ticket named the browser says so and nothing is asked (${JSON.stringify(held)})`, held.invalid && !held.asked);
       await dup.fill("#432"); await dlg.locator("button[type=submit]").click();
@@ -879,7 +881,12 @@ for (const vp of VIEWPORTS) {
       check(`${vp.name}: arrowing to Duplicate keeps focus on the ways (${way})`, way === "duplicate");
       await p.keyboard.press("Enter");
       const caught = (/** @type {any} */ stuck) => !stuck.asked && !!stuck.at;
-      const stuck = await till(() => p.evaluate(() => ({ asked: /** @type {HTMLDialogElement} */ (document.getElementById("obeya-confirm")).open, at: document.activeElement?.matches(".obeya-close-dup input") })), caught);
+      const stuckNow = () => p.evaluate(() => ({ asked: /** @type {HTMLDialogElement} */ (document.getElementById("obeya-confirm")).open, at: document.activeElement?.matches(".obeya-close-dup input") }));
+      // Focus comes first; whether anything is asked is read once the press
+      // has had its answer and what it drew has ended.
+      await till(stuckNow, (s) => !!s.at);
+      await quiet(); await still(p);
+      const stuck = await stuckNow();
       check(`${vp.name}: an empty Duplicate of takes focus and asks nothing (${JSON.stringify(stuck)})`, caught(stuck));
       await p.keyboard.down("Shift"); await p.keyboard.press("Tab"); await p.keyboard.up("Shift");
       await p.keyboard.press("ArrowUp"); await p.keyboard.press("ArrowUp"); await frame(p);

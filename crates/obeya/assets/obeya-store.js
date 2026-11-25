@@ -1,7 +1,4 @@
-// The shape of what the models take, and the lookups they make in it. Pure:
-// the person's state is a page store (obeya-page.state.js), the factory's
-// tickets and releases are feeds (obeya-data.render.js), and the islands
-// put them together (obeya-parts.render.js).
+// The lookups the models make in what they take (obeya-types.d.ts, State). Pure.
 
 /**
  * @typedef {import("./obeya-types").Chat} Chat
@@ -14,6 +11,10 @@
 
 /** One ticket by number, from the tickets as last read. @param {State} s @param {number | null | undefined} n */
 export const ticketOf = (s, n) => (s.tickets || []).find((t) => t.n === n) || null;
+/** @param {State} s */
+export const places = (s) => s.releases?.places || [];
+/** @param {State} s @param {string | null | undefined} w */
+export const placeOf = (s, w) => places(s).find((x) => x.slot === w);
 
 /** The lookups Markdown links with. @param {State} s */
 export function refs(s) {

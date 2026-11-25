@@ -24,30 +24,44 @@ export type Chat = {
 // (src/answers.rs, `Releases` and `plain_presses`). The release presses are
 // null when they do not read; each kind is left as it came, for the board's
 // model to read again (soundOffer), as a press is never taken as on.
+// Industry's fields are read in obeya-answers.js alone (releasesOf).
 export type Pin = { issue?: number | null; epic?: number | null };
-export type Unit = {
+export type WorkAnswer = {
   pin: Pin; title: string; fixed: boolean; frozen: boolean; urgent: boolean; pinned: boolean;
   tickets: { issue: number; title: string; stage: string; urgent: boolean; chosen: boolean }[];
 };
-export type Slot = {
+export type SlotAnswer = {
   slot: string; number: number | null; title: string | null; version: string | null;
-  open: number; cap: number | null; units: Unit[];
+  open: number; cap: number | null; units: WorkAnswer[];
 };
 export type Offers = { minor: unknown; patch: unknown } | null;
-export type Releases = { slots: Slot[]; basis: string; release: Offers };
+export type ReleasesAnswer = { slots: SlotAnswer[]; basis: string; release: Offers };
+
+// The releases as the page reads them (obeya-answers.js, releasesOf): each
+// release's place with its work, a ticket on its own or an epic, in the
+// factory's order; `asOf` is the board they were read from, which a move
+// or an apply names. A unit's pin goes back as it came; `key` names it
+// ("e<n>" for an epic, "t<n>" for a ticket), and `epic` is its epic's
+// number, else null.
+export type Work = { pin: Pin; key: string; epic: number | null };
+export type Unit = Omit<WorkAnswer, "pin"> & Work;
+export type Slot = Omit<SlotAnswer, "units"> & { work: Unit[] };
+export type Releases = { places: Slot[]; asOf: string; release: Offers };
 
 // An Auto release plan (src/answers.rs, `Planned`): the board it makes and
-// how much moves.
+// how much moves, as industry answers it and as the page reads it
+// (obeya-answers.js, plannedOf).
 export type PlanUnit = { pin: Pin; tickets: { issue: number; stage: string; urgent: boolean }[] };
-export type Planned = {
+export type PlannedAnswer = {
   plan: { board: Record<string, PlanUnit[]>; moves: unknown[]; basis: string };
   moved: number; urgent: number;
 };
+export type Planned = { board: Record<string, (Omit<PlanUnit, "pin"> & Work)[]>; asOf: string; moved: number; urgent: number };
 
 // The board's model. A unit as the board or a plan gives it: a plan's has
 // no title or marks.
-export type Source = {
-  pin: Pin; title?: string; frozen?: boolean; pinned?: boolean;
+export type Source = Work & {
+  title?: string; frozen?: boolean; pinned?: boolean;
   tickets: { issue: number; title?: string; stage: string; urgent: boolean }[];
 };
 // A ticket's card. One not finished has its place in the factory's order.
@@ -64,7 +78,7 @@ export type Approve = ReturnType<typeof approveOf>;
 export type Shown = Omit<Extract<Board, { cols: unknown[] }>, "presses"> & { presses: Partial<Record<string, Press>> };
 export type Col = Shown["cols"][number];
 // A ticket on its own or an epic, as the board draws it.
-export type BoardUnit = Col["units"][number];
+export type BoardUnit = Col["work"][number];
 
 // A release kind as industry offers it, once it reads whole (soundOffer),
 // and its release roll (soundRoll, D13).
@@ -148,7 +162,7 @@ export type Ticket = {
 export type Offered = { kind: string } & Record<string, unknown>;
 
 // What a ticket's view says of the planner's presses, to count them.
-export type Acts = { millwright?: { acts?: unknown[] } | null };
+export type Acts = { acts: string[] };
 
 // The note when the open view changed: a row, a view or the board, each
 // with its own before and after.
@@ -169,7 +183,7 @@ export type Page = {
   toast: (text: string, act?: Note) => void; write: (mode: Mode) => void;
   modal: (dlg: HTMLDialogElement) => void;
   ticketNow: (n: number | null | undefined) => Ticket | null;
-  releasesNow: () => ReleasesFed | null | undefined;
+  releasesNow: () => Releases | null;
   planning: ReturnType<typeof ask.plan> | null; peers: ReturnType<typeof windows>;
   here: Map<string, number>; there: Map<string, number>;
   endLive: () => void; boot: () => Promise<void>; signedOut: (text: string) => void;
@@ -190,6 +204,16 @@ export type Open = {
   cid: string | null; n: number | null; chat: Chat | null; lines: Line[]; missing: boolean;
   loading: boolean; found: number | null; ref?: import("./obeya-route.js").ChatRef;
 };
+// What the models take (obeya-store.js names it State): the person's state
+// is a page store (obeya-page.state.js), the factory's tickets and releases
+// are feeds (obeya-data.render.js), and the islands put them together
+// (obeya-parts.render.js, input). From /tickets and /releases (obeya-answers.js,
+// factory): `tickets` null, and `readable` false, until a list is read;
+// `releases` once their slots are, else `releasesError`, the sentence for
+// why not; and `noReleases`, industry's sentence when the factory plans
+// none (its 404 with `planned: false`; any other 404 is unreadable). A
+// ticket's `view` is null with `down` when it cannot be read now. A 401 of
+// a feed asks for a sign-in all the same (the feed's meta).
 export type State = {
   login: string; factory: string; base: string; version: string; attachments: boolean; canFile: boolean; experimental?: boolean;
   phase: string; error: string; skew: number;
@@ -212,15 +236,22 @@ export type Person = Omit<State, "busy" | "tickets" | "readable" | "releases" | 
 // releases not read yet are industry's 2xx `error` alone
 // (tests/industry-samples/releases.unread.json).
 export type Body = { error?: unknown; planned?: unknown } | null;
+// What a status that is not 2xx means (obeya-answers.js, MEANS and
+// meaning). Past what MEANS says for an ask of the page API
+// (obeya-routes.js): 401 a sign-in, any other 4xx refused, a request that
+// could not be made (status 0) unanswered, the rest down.
+export type Why = "missing" | "stale" | "refused" | "too-big" | "down" | "unanswered" | "sign-in";
 // What a route of the page API answered (obeya-routes.js, call).
 export type Reply = { status: number; body: unknown };
 // What the live stream's refusal holds (kit/stream.js, error()).
 export type Refused = { data?: Body } | null;
 type Unreadable = { down: true; error: string; tickets?: undefined; slots?: undefined; basis?: undefined; none?: undefined };
 export type TicketsFed = { tickets?: Ticket[]; generatedAt?: string | null; down?: undefined; error?: undefined } | Unreadable;
-export type ReleasesFed = (Releases & { down?: undefined; none?: undefined; error?: undefined })
+export type ReleasesFed = (ReleasesAnswer & { down?: undefined; none?: undefined; error?: undefined })
   | { slots?: undefined; basis?: undefined; none: string; down?: undefined; error?: undefined }
   | { error: string; slots?: undefined; basis?: undefined; none?: undefined; down?: undefined } | Unreadable;
+// An optimistic store and its writer (obeya-data.render.js, presses and shown).
+export type Optimistic<T> = [T, (fn: (d: T) => void) => void];
 export type Fed<D> = Omit<Feed, "data" | "put"> & { readonly data: () => D | undefined; readonly put: (value: D) => void };
 export type TicketsFeed = Fed<TicketsFed>;
 export type ReleasesFeed = Fed<ReleasesFed>;
@@ -240,9 +271,10 @@ export type Related = { related: boolean };
 // `down`: the search could not be read, never nothing found.
 export type Hits = { tickets: TicketHit[]; messages: MessageHit[]; down?: boolean };
 
-// Industry's view of a ticket as the page reads it (src/answers.rs, `View`,
-// with the stage, frozen and the preview the server adds). Each part is
-// read as it may come: a part that does not read draws nothing.
+// Industry's view of a ticket as the server passes it on (src/answers.rs,
+// `View`, with the stage, frozen and the preview the server adds). Each
+// part is read as it may come: a part that does not read draws nothing.
+// Industry's fields are read in obeya-answers.js alone (viewOf).
 export type ProgressPart = {
   kind: string; text?: string; pre?: string; post?: string; value?: unknown; href?: string;
   issues?: number[]; more?: number; count?: number; at?: number; limit?: number; seconds?: number; minutes?: number;
@@ -253,13 +285,26 @@ export type ViewProgress = { stages?: ViewStage[]; detail?: Detail | null };
 export type AnswerWord = { label: string; choice: string };
 export type ViewAction = { kind: string; text?: string; enabled?: boolean; why?: string | null; reasons?: unknown };
 export type Entry = { at: number; kind: string; who?: string; text?: string; reason?: unknown; of?: unknown };
-export type TicketView = {
+export type Sent = { kind: string; stale?: boolean; choice?: unknown };
+type ViewBase = {
   issue: number; title?: string; url?: string; stage?: string; frozen?: boolean; text?: string;
-  state?: { kind: string; says: string } | null; actions?: ViewAction[]; logbook?: Entry[];
+  state?: { kind: string; says: string } | null; actions?: ViewAction[]; tryIt?: Tried;
+};
+export type ViewAnswer = Omit<ViewBase, "issue"> & {
+  issue?: number; logbook?: Entry[];
   question?: { answers?: unknown[]; why?: string | null } | null;
-  pending?: { kind: string; stale?: boolean; choice?: unknown } | null;
-  progress?: ViewProgress | null; tryIt?: Tried;
+  pending?: { kind?: unknown; stale?: boolean; choice?: unknown } | null;
+  progress?: ViewProgress | null;
   millwright?: { ask?: { question: string; options?: string[]; answers?: boolean } | null; acts?: { what: string }[] } | null;
+};
+// The view as the page reads it (obeya-answers.js, viewOf): its logbook;
+// the millwright's open ask, with options only where a comment would
+// answer it, and what it did; the press the factory has not acted on; its
+// progress's stages and detail; and the answers it asks for (null when it
+// asks for none), with why they are off.
+export type TicketView = ViewBase & {
+  log: Entry[]; ask: { question: string; options: string[] } | null; acts: string[]; sent: Sent | null;
+  stages: ViewStage[] | null; detail: Detail | null; answers: unknown[] | null; answersWhy: string | null;
 };
 
 // What the renders draw, as their models give it (each *.model.js): a
@@ -396,7 +441,7 @@ export type StateBody = Partial<Pick<Person, "login" | "canFile" | "attachments"
 // The chat a route of the page API opened, with its lines.
 export type Opened = { chat: Chat; lines?: Line[] };
 // A ticket's view as its feed holds it (obeya-answers.js, viewOf).
-export type ViewFed = (Omit<TicketView, "issue"> & { issue?: number; down?: undefined }) | Unreadable;
+export type ViewFed = (ViewAnswer & { down?: undefined }) | Unreadable;
 // Where to try a change, as the server gives it, each part checked by
 // obeya-text.js's tryIt before it is a link.
 export type Tried = { url?: unknown; host?: unknown } | null | undefined;

@@ -62,7 +62,7 @@
 // it first.
 
 import { DEADLINE } from "./poll.js";
-import { HOLD, LAG, REACH, newsAt } from "./product.js";
+import { HOLD, LAG, REACH, TOUR_SHEET, newsAt } from "./product.js";
 
 /** @type {{ name: string, run: (p: any, check: (what: string, ok: boolean) => void) => Promise<void>, built?: boolean }[]} */
 export const scenarios = [];
@@ -702,30 +702,49 @@ const task = () => new Promise((r) => setTimeout(r, 0));
  */
 const pastHold = (p) => p.wait(HOLD);
 /**
- * Whether `node` lifts: once it has, or a new drawing took it away, or the
- * deadline after a hold has passed.
+ * Whether `node` has lifted once its hold is over. `end` is made with the
+ * press, before any wait: HOLD from then, just after the page's own hold
+ * timer, set first and as long, which fires first however slow the
+ * machine. A card that lifts on time has lifted by then; one whose hold
+ * started again on a move, or never ends, has not.
  */
-const lifts = async (p, node) => {
-  await p.until(() => node.classList.contains("obeya-armed") || !node.isConnected, HOLD + DEADLINE);
+const lifts = async (p, node, end = p.wait(HOLD)) => {
+  await end;
   return node.classList.contains("obeya-armed");
 };
 /**
+ * Moments in a hold, as fractions of HOLD from now: made with the press,
+ * each comes in its place in the hold, before the hold's own timer, however
+ * slow the machine, since timers fire in the order they are due.
+ */
+const inHold = (...at) => at.map((f) => new Promise((r) => setTimeout(r, HOLD * f)));
+/**
  * Presses `node` at `from` while the hand wanders by a few pixels, then
  * moves over `list` and lets go there, each event in a task of its own as
- * a browser sends them. Held, it waits for the card to lift; quick, it
- * moves on after a fifth of the hold, a real press that is still too short.
+ * a browser sends them. Held, the wandering is spread over the hold and the
+ * card must have lifted when the hold is over; quick, the press wanders
+ * for a sixth of the hold and moves off after a fifth, a real press that is
+ * still too short. Every moment is set with the press, on the page's clock.
  * Says whether it lifted.
  */
 async function holdAndDrop(p, node, list, held = true, from = node.querySelector(".obeya-bc-rank, summary b")) {
   under(p, list);
   pointer(p, from, "pointerdown", 10, 10);
-  // Set with the press, so it ends before the page's hold however slow the
-  // machine: a window for a lift that must not come.
-  const short = held ? null : p.wait(HOLD / 5);
-  for (const [dx, dy] of [[3, 2], [7, -2], [2, 5], [8, 4], [-3, 6]]) { await task(); pointer(p, from, "pointermove", 10 + dx, 10 + dy); }
-  const lifted = held ? await lifts(p, node) : (await short, node.classList.contains("obeya-armed"));
-  for (const [x, y] of [[60, 120], [200, 400]]) { await task(); pointer(p, node, "pointermove", x, y); }
-  await task();
+  const end = held ? p.wait(HOLD) : null;
+  const wander = held ? inHold(0.15, 0.3, 0.45, 0.6, 0.75) : inHold(0.03, 0.06, 0.09, 0.12, 0.15);
+  const off = held ? [] : inHold(0.2, 0.21, 0.22, 0.23);
+  for (const [i, [dx, dy]] of [[3, 2], [7, -2], [2, 5], [8, 4], [-3, 6]].entries()) { await wander[i]; pointer(p, from, "pointermove", 10 + dx, 10 + dy); }
+  let lifted;
+  if (held) {
+    lifted = await lifts(p, node, end);
+    for (const [x, y] of [[60, 120], [200, 400]]) { await task(); pointer(p, node, "pointermove", x, y); }
+    await task();
+  } else {
+    await off[0];
+    lifted = node.classList.contains("obeya-armed");
+    for (const [i, [x, y]] of [[60, 120], [200, 400]].entries()) { await off[i + 1]; pointer(p, node, "pointermove", x, y); }
+    await off[3];
+  }
   pointer(p, node, "pointerup", 200, 400);
   return lifted;
 }
@@ -856,11 +875,12 @@ scenario("a card or an epic drags only after a held press", async (p, check) => 
   pointer(p, held.querySelector(".obeya-bc-title"), "pointerdown", 10, 10, 1);
   pointer(p, moved.querySelector(".obeya-bc-rank"), "pointerdown", 10, 10, 2);
   pointer(p, moved.querySelector(".obeya-bc-rank"), "pointermove", 30, 10, 2);
+  const end = p.wait(HOLD), [wandered] = inHold(0.3);
   check("a held card wiggles first", held.classList.contains("obeya-holding") && !held.classList.contains("obeya-armed"));
-  await task();
+  await wandered;
   pointer(p, held.querySelector(".obeya-bc-title"), "pointermove", 16, 14, 1);
   check("a hand that wanders a few pixels still holds", held.classList.contains("obeya-holding"));
-  await lifts(p, held);
+  await lifts(p, held, end);
   check("then it lifts", held.classList.contains("obeya-armed") && !held.classList.contains("obeya-holding"));
   check("a press that moved does not arm", !moved.classList.contains("obeya-armed") && !moved.classList.contains("obeya-holding"));
   check("nothing on the board drags the browser's way", !p.d.querySelector("#obeya-sheet [draggable=\"true\"]"));
@@ -878,8 +898,9 @@ scenario("a card or an epic drags only after a held press", async (p, check) => 
   const card = cardOf(p, 455), target = list("next");
   under(p, target);
   pointer(p, card.querySelector(".obeya-bc-rank"), "pointerdown", 10, 10);
-  for (const [dx, dy] of [[3, 2], [7, -2], [2, 5], [8, 4]]) { await task(); pointer(p, card.querySelector(".obeya-bc-rank"), "pointermove", 10 + dx, 10 + dy); }
-  await lifts(p, card);
+  const cardEnd = p.wait(HOLD), wander = inHold(0.15, 0.3, 0.45, 0.6);
+  for (const [i, [dx, dy]] of [[3, 2], [7, -2], [2, 5], [8, 4]].entries()) { await wander[i]; pointer(p, card.querySelector(".obeya-bc-rank"), "pointermove", 10 + dx, 10 + dy); }
+  await lifts(p, card, cardEnd);
   check("a held card lifts though the hand wandered", card.classList.contains("obeya-armed"));
   pointer(p, card, "pointermove", 200, 400);
   check("then a light copy of it follows the pointer", !!p.d.querySelector("#obeya-sheet .obeya-ghost[data-obeya-n=\"455\"]") && card.classList.contains("obeya-dragging"));
@@ -1000,7 +1021,7 @@ scenario("a hold is not a click, even one that comes later", async (p, check) =>
   check("a click after Escape opens nothing", open() && !cardOf(p, 456).classList.contains("obeya-armed"));
   // A mouse let go outside the window comes back with no button down: the hold ends.
   pointer(p, title(), "pointerdown", 10, 10, 1, { kind: "mouse" });
-  await task();
+  await inHold(0.2)[0];
   pointer(p, title(), "pointermove", 12, 10, 1, { kind: "mouse", buttons: 0 });
   await pastHold(p);
   check("a mouse let go outside the window lifts nothing", !p.d.querySelector("#obeya-sheet .obeya-armed, #obeya-sheet .obeya-holding"));
@@ -1822,10 +1843,18 @@ scenario("removing and clearing reach the search too", async (p, check) => {
 
 scenario("the tour opens once, on a first sign-in", async (p, check) => {
   await p.drawn();
-  // The prototype opens the tour LAG.short after it loads, by a timer set
-  // before this wait's, which fires first; the built page decides as it
-  // draws. Either way, by then it would be open.
-  await p.wait(LAG.short);
+  // A tour offered again would open late: the prototype opens it LAG.short
+  // after it loads, by a timer set before this wait's. The built page
+  // imports its tour module once its state is read, and the module waits up
+  // to TOUR_SHEET for its stylesheet, which jsdom never loads, so it waits
+  // all of it. So the read waits the longer of the two, once the page has
+  // nothing out, and if the module has begun (its stylesheet is linked),
+  // TOUR_SHEET again, by a timer set after the module's, which fires first.
+  // A module slower to load than the window would still be missed: there is
+  // no state that says it will never come.
+  await p.quiet();
+  await p.wait(Math.max(LAG.short, TOUR_SHEET));
+  if (p.d.querySelector('link[data-obeya-css="obeya-tour"]')) await p.wait(TOUR_SHEET);
   check("a person who has had it does not get it again", !p.d.getElementById("obeya-tour").open);
   await p.goto("/", "first-sign-in");
   const tour = p.d.getElementById("obeya-tour");

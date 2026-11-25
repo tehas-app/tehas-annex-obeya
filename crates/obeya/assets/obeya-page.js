@@ -9,6 +9,7 @@
 // the chat, the menus, the dialogs and their presses, loads on first use.
 import { button, el, face, use } from "./obeya-kit.js";
 import { again, each, follow, land, live, peek, person, releases, tickets, view, when } from "./obeya-data.render.js";
+import { factory, pinOf, viewOf } from "./obeya-answers.js";
 import { ask, onSignIn, shell } from "./obeya-routes.js";
 import { CHAT_ID, at, baseOf, href, order } from "./obeya-route.js";
 import { chatTitle, isWizard, repoName } from "./obeya-text.js";
@@ -20,7 +21,7 @@ import "./obeya-chat.js";
 
 /** @typedef {import("./obeya-store.js").Person} State */
 /** @typedef {import("./obeya-route.js").Route} Route */
-/** @typedef {"push" | "replace"} Mode @import { Chat, FirstHeard, Hits, Later, LaterHeard, LiveEvent, Note, Opened } from "./obeya-types" */
+/** @typedef {"push" | "replace"} Mode @import { Chat, FirstHeard, Hits, Later, LaterHeard, LiveEvent, Note, Open, Opened } from "./obeya-types" */
 
 /** The islands loaded on first use, by the part of the state that shows them. */
 const LATER = {
@@ -51,7 +52,7 @@ function start({ window: w, document: d }) {
   const S = () => page.state;
   /** @param {Partial<State>} p */
   const set = (p) => { if (alive) { page.actions.patch(p); land(); } };
-  /** @param {Partial<import("./obeya-store.js").Open>} p */
+  /** @param {Partial<Open>} p */
   const setCur = (p) => { if (alive) { page.actions.cur(p); land(); } };
   let alive = true, endLive = () => {}, applying = false, searchTimer = 0;
   /** @type {(() => void) | null} */
@@ -156,7 +157,7 @@ function start({ window: w, document: d }) {
     if (c && c.unread) { page.actions.chat({ ...c, unread: null }); land(); }
     ask.markRead(cid);
   }
-  /** What is open, and how the address follows it. @param {Partial<import("./obeya-store.js").Open>} cur @param {Mode} mode @param {Partial<State>} [more] */
+  /** What is open, and how the address follows it. @param {Partial<Open>} cur @param {Mode} mode @param {Partial<State>} [more] */
   function show(cur, mode, more) {
     set({ cur: { cid: null, n: null, chat: null, lines: [], missing: false, loading: false, found: null, ...cur }, mega: null, sheet: null, list: null, ...more });
     body.classList.remove("obeya-side-open");
@@ -281,10 +282,10 @@ function start({ window: w, document: d }) {
       await again(releases());
       if (alive && S().sheet?.kind === "milestones") (await acts()).told(P, 0, null, null, "releases");
     } else if (e.kind === LIVE.ticketChanged && e.n === open) {
-      const was = peek(view(e.n));
+      const seen = () => viewOf(peek(view(e.n)), e.n).view, was = seen();
       viewed.add(e.n);
       await again(view(e.n));
-      if (alive) (await acts()).told(P, e.n, was, peek(view(e.n)), "view");
+      if (alive) (await acts()).told(P, e.n, was, seen(), "view");
     } else if (e.kind === LIVE.sessionEnded) signedOut(e.error || "");
     else if (e.kind === LIVE.reach) toast(e.error, null);
   }
@@ -363,7 +364,7 @@ function start({ window: w, document: d }) {
     // The presses under the box, on the ticket or the epic the chat is about.
     "chat:act": later((m, x) => m.act(P, x.n, x.action)),
     "chat:plan-epic": later((m, x) => m.planEpic(P, x.n)),
-    "chat:move": later((m, x) => m.shift(P, x.epic ? { epic: x.n } : { issue: x.n }, x.to, x.at)),
+    "chat:move": later((m, x) => m.shift(P, pinOf(x.n, !!x.epic), x.to, x.at)),
     "chat:log-show": () => { cols().then((m) => m.hideLog(P, false)); },
     "log:hide": () => { cols().then((m) => m.hideLog(P, true)); },
   };
@@ -387,7 +388,7 @@ function start({ window: w, document: d }) {
   const hear = () => acts().then((m) => { if (!heard && alive) { heard = true; listen(m.events(P)); } });
 
   /** @type {import("./obeya-types").Page} */
-  const P = { w, d, body, f, S, set, kept: KEPT, setCur, page, ask, landing, toast, write, modal, ticketNow, releasesNow: () => peek(releases()), planning: null, peers: null, here: new Map(), there: new Map(), endLive: () => endLive(), boot: () => boot(),
+  const P = { w, d, body, f, S, set, kept: KEPT, setCur, page, ask, landing, toast, write, modal, ticketNow, releasesNow: () => factory(null, peek(releases())).releases, planning: null, peers: null, here: new Map(), there: new Map(), endLive: () => endLive(), boot: () => boot(),
     signedOut, loadState, loadTickets, loadReleases, loadView, upsertChat, openChat, openTicket, openSheet, openList, closeList, newChat, closeSheet, reloadChat,
     gone, query, clearSearch };
 

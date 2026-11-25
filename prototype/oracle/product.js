@@ -37,6 +37,18 @@ export const LAG = JSON.parse(read(/const LAG = (\{[^}]*\})/, "its lags").replac
  */
 export const REACH = JSON.parse(read(/const REACH = (\{[^}]*\})/, "how long its stream stays out of reach").replace(/(\w+):/g, "\"$1\":"));
 
+/**
+ * How long the built tour waits for its stylesheet before it opens without
+ * it (ms), from the built tour module. jsdom loads no stylesheet, so there
+ * the tour always waits this long.
+ */
+export const TOUR_SHEET = (() => {
+  const tour = fs.readFileSync(new URL("../../crates/obeya/assets/obeya-tour.js", import.meta.url), "utf8");
+  const ms = Number((/addEventListener\("error", r, \{ once: true \}\); P\.w\.setTimeout\(r, (\d+)\)/.exec(tour) || [])[1]);
+  if (!ms) throw new Error("the built tour no longer says how long it waits for its stylesheet");
+  return ms;
+})();
+
 /** The sample news, as [ms after the start, ticket, stage]. */
 export const NEWS = /** @type {[number, number, string][]} */ (JSON.parse(read(/const NEWS = (\[\[.*?\]\]);/, "its sample news")));
 
