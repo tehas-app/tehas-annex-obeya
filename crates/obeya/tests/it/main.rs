@@ -21,6 +21,7 @@ mod other_stage;
 mod plain;
 mod plugin_answer;
 mod privacy;
+mod random;
 mod related;
 mod robust;
 mod serve;

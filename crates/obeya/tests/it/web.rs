@@ -1754,7 +1754,9 @@ fn who_is_asking_prints_no_session() {
 fn an_open_stream_does_not_keep_a_session_alive() {
     use obeya::session::{IDLE_MS, Sessions};
     let s = Sessions::default();
-    let id = s.start("alice", "frame", 0).unwrap();
+    let id = s
+        .start(&obeya::random::System, "alice", "frame", 0)
+        .unwrap();
     assert!(s.alive(&id, IDLE_MS - 1));
     // Asking whether it is alive did not move its idle clock on.
     assert!(!s.alive(&id, IDLE_MS));
