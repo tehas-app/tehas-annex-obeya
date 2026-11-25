@@ -901,8 +901,8 @@ pub enum Claim {
     Gone,
 }
 
-/// A command, as the page lists it.
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// A command, as the page lists it: written in this order, the page's.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Command {
     pub name: String,
     pub text: String,
@@ -910,13 +910,6 @@ pub struct Command {
     pub cid: Option<String>,
     pub shared: bool,
     pub builtin: bool,
-}
-
-impl Command {
-    pub fn json(&self) -> Value {
-        json!({"name": self.name, "text": self.text, "by": self.by, "cid": self.cid,
-               "shared": self.shared, "builtin": self.builtin})
-    }
 }
 
 /// What clearing a person's history removed.

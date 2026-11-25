@@ -1,0 +1,435 @@
+//! The page API's requests, each read into its route's type (Q13): a body
+//! that does not read is refused with a 400 in the route's words, and
+//! nothing is asked of industry, kept or moved for it. One test a route.
+
+use hyper::Method;
+use serde_json::{Value, json};
+
+use crate::common::{Ask, World};
+
+const F: &str = "/api/f/acme";
+const NOT_READ: &str = "The request does not read as the page sends it.";
+
+async fn signed_in() -> (World, String) {
+    let w = World::new();
+    let c = w.sign_in("alice").await;
+    (w, c)
+}
+
+async fn new_chat(w: &World, c: &str) -> (String, u64) {
+    let r = w
+        .call(
+            Method::POST,
+            &format!("{F}/chats"),
+            Some(json!({})),
+            Some(c),
+        )
+        .await;
+    assert_eq!(r.status, 201, "{}", r.text);
+    let cid = r.body["chat"]["cid"].as_str().unwrap().to_owned();
+    (cid, r.body["chat"]["version"].as_u64().unwrap())
+}
+
+/// Each of `bodies` to `path` is a 400 that says `why`.
+async fn refused(
+    w: &World,
+    c: Option<&str>,
+    method: Method,
+    path: &str,
+    bodies: &[Value],
+    why: &str,
+) {
+    for b in bodies {
+        let r = w.call(method.clone(), path, Some(b.clone()), c).await;
+        assert_eq!(
+            (r.status, r.body["error"].as_str()),
+            (400, Some(why)),
+            "{method} {path} {b}: {}",
+            r.text
+        );
+    }
+}
+
+/// The chat as it is now: its version and how many lines it has.
+async fn as_it_is(w: &World, c: &str, cid: &str) -> (u64, usize) {
+    let r = w
+        .call(Method::GET, &format!("{F}/chats/{cid}"), None, Some(c))
+        .await;
+    assert_eq!(r.status, 200, "{}", r.text);
+    (
+        r.body["chat"]["version"].as_u64().unwrap(),
+        r.body["lines"].as_array().unwrap().len(),
+    )
+}
+
+#[tokio::test]
+async fn a_body_that_is_not_an_object_is_refused_on_every_route() {
+    let (w, c) = signed_in().await;
+    let (cid, _) = new_chat(&w, &c).await;
+    for (method, path) in [
+        (Method::POST, "/api/session".to_owned()),
+        (Method::POST, "/api/history/clear".to_owned()),
+        (Method::POST, format!("{F}/releases/apply")),
+        (Method::POST, format!("{F}/chats/{cid}/say")),
+        (Method::POST, format!("{F}/t/431/act")),
+    ] {
+        for b in [json!([1]), json!("x"), json!(1), json!(null)] {
+            let r = w
+                .call(method.clone(), &path, Some(b.clone()), Some(&c))
+                .await;
+            assert_eq!(
+                (r.status, r.body["error"].as_str()),
+                (400, Some("The request must be a JSON object.")),
+                "{path} {b}"
+            );
+        }
+    }
+    assert!(w.industry.calls(&Ask::Apply).is_empty());
+    assert!(w.industry.calls(&Ask::Press(431)).is_empty());
+}
+
+#[tokio::test]
+async fn a_sign_in_that_does_not_read_is_refused() {
+    let w = World::new();
+    let bodies = [
+        json!({}),
+        json!({"code": "abc"}),
+        json!({"verifier": "v".repeat(43)}),
+        json!({"code": 5, "verifier": "v".repeat(43)}),
+        json!({"code": "abc", "verifier": null}),
+    ];
+    refused(&w, None, Method::POST, "/api/session", &bodies, NOT_READ).await;
+    assert!(w.industry.calls(&Ask::Take).is_empty());
+}
+
+#[tokio::test]
+async fn a_clearing_that_does_not_read_is_refused() {
+    let (w, c) = signed_in().await;
+    let (cid, _) = new_chat(&w, &c).await;
+    let bodies = [
+        json!({}),
+        json!({"confirm": true}),
+        json!({"confirm": "yes"}),
+    ];
+    let why = "Clearing needs its confirmation.";
+    refused(
+        &w,
+        Some(&c),
+        Method::POST,
+        "/api/history/clear",
+        &bodies,
+        why,
+    )
+    .await;
+    assert_eq!(as_it_is(&w, &c, &cid).await.0, 1);
+}
+
+#[tokio::test]
+async fn a_release_press_that_does_not_read_is_refused() {
+    let (w, c) = signed_in().await;
+    let bodies = [json!({}), json!({"kind": 1}), json!({"kind": null})];
+    let why = "A release press names a minor or a patch.";
+    for step in ["prepare", "release"] {
+        let path = format!("{F}/releases/{step}");
+        refused(&w, Some(&c), Method::POST, &path, &bodies, why).await;
+    }
+    assert!(w.industry.calls(&Ask::Prepare).is_empty());
+    assert!(w.industry.calls(&Ask::Release).is_empty());
+}
+
+#[tokio::test]
+async fn a_move_that_does_not_read_is_refused() {
+    let (w, c) = signed_in().await;
+    let bodies = [
+        json!({"to": "next", "at": 0}),
+        json!({"pin": [431], "to": "next", "at": 0}),
+        json!({"pin": {"issue": 431}, "to": 2, "at": 0}),
+        json!({"pin": {"issue": 431}, "to": "next", "at": -1}),
+        json!({"pin": {"issue": 431}, "to": "next", "at": 1.5}),
+        json!({"pin": {"issue": 431}, "to": "next", "at": 0, "basis": 7}),
+    ];
+    let why = "A move names a ticket or an epic and a release.";
+    let path = format!("{F}/releases/move");
+    refused(&w, Some(&c), Method::POST, &path, &bodies, why).await;
+    assert!(w.industry.calls(&Ask::Move).is_empty());
+}
+
+#[tokio::test]
+async fn a_press_on_a_ticket_that_does_not_read_is_refused() {
+    let (w, c) = signed_in().await;
+    let bodies = [
+        json!({}),
+        json!({"kind": 5}),
+        json!({"kind": "answer"}),
+        json!({"kind": "answer", "choice": 1}),
+        json!({"kind": "reply", "text": ["Go on."]}),
+    ];
+    let path = format!("{F}/t/431/act");
+    refused(
+        &w,
+        Some(&c),
+        Method::POST,
+        &path,
+        &bodies,
+        "That is not a press.",
+    )
+    .await;
+    assert!(w.industry.calls(&Ask::Press(431)).is_empty());
+    assert!(w.industry.calls(&Ask::Ticket(431)).is_empty());
+}
+
+#[tokio::test]
+async fn a_close_that_does_not_read_is_refused_with_its_fields_sentence() {
+    let (w, c) = signed_in().await;
+    let path = format!("{F}/t/431/act");
+    let bodies = [json!({"kind": "close", "reason": "completed", "note": 5})];
+    refused(
+        &w,
+        Some(&c),
+        Method::POST,
+        &path,
+        &bodies,
+        "A note is text.",
+    )
+    .await;
+    let bodies = [json!({"kind": "close", "reason": "duplicate", "of": "12"})];
+    let why = "Name the ticket it duplicates.";
+    refused(&w, Some(&c), Method::POST, &path, &bodies, why).await;
+    assert!(w.industry.calls(&Ask::Close(431)).is_empty());
+}
+
+#[tokio::test]
+async fn anchors_that_do_not_read_are_refused() {
+    let (w, c) = signed_in().await;
+    let bodies = [
+        json!({}),
+        json!({"tasks": true}),
+        json!({"tasks": "yes", "milestones": false}),
+    ];
+    let path = format!("{F}/anchors");
+    refused(&w, Some(&c), Method::PUT, &path, &bodies, NOT_READ).await;
+    let state = w
+        .call(Method::GET, &format!("{F}/state"), None, Some(&c))
+        .await;
+    assert_eq!(
+        state.body["anchors"],
+        json!({"tasks": false, "milestones": false})
+    );
+}
+
+#[tokio::test]
+async fn a_message_that_does_not_read_is_refused() {
+    let (w, c) = signed_in().await;
+    let (cid, v) = new_chat(&w, &c).await;
+    let path = format!("{F}/chats/{cid}/say");
+    let why = "The request names no version of the chat.";
+    let bodies = [
+        json!({"text": "hi", "files": []}),
+        json!({"text": "hi", "files": [], "version": "1"}),
+        json!({"text": "hi", "files": [], "version": 4_294_967_296_u64}),
+    ];
+    refused(&w, Some(&c), Method::POST, &path, &bodies, why).await;
+    let bodies = [
+        json!({"text": "hi", "version": v}),
+        json!({"files": [], "version": v}),
+        json!({"text": 5, "files": [], "version": v}),
+        json!({"text": "hi", "files": [7], "version": v}),
+    ];
+    refused(&w, Some(&c), Method::POST, &path, &bodies, NOT_READ).await;
+    assert_eq!(as_it_is(&w, &c, &cid).await, (v, 0));
+}
+
+#[tokio::test]
+async fn a_choice_that_does_not_read_is_refused() {
+    let (w, c) = signed_in().await;
+    let (cid, v) = new_chat(&w, &c).await;
+    let path = format!("{F}/chats/{cid}/choose");
+    let bodies = [
+        json!({"choice": "yes", "version": v}),
+        json!({"seq": 1, "version": v}),
+        json!({"seq": "1", "choice": "yes", "version": v}),
+        json!({"seq": 1, "choice": 2, "version": v}),
+    ];
+    let why = "A choice names its line and its choice.";
+    refused(&w, Some(&c), Method::POST, &path, &bodies, why).await;
+    assert_eq!(as_it_is(&w, &c, &cid).await, (v, 0));
+}
+
+#[tokio::test]
+async fn a_press_in_a_line_that_does_not_read_is_refused() {
+    let (w, c) = signed_in().await;
+    let (cid, v) = new_chat(&w, &c).await;
+    let path = format!("{F}/chats/{cid}/press");
+    let bodies = [json!({"version": v}), json!({"seq": -1, "version": v})];
+    refused(
+        &w,
+        Some(&c),
+        Method::POST,
+        &path,
+        &bodies,
+        "A press names its line.",
+    )
+    .await;
+    assert_eq!(as_it_is(&w, &c, &cid).await, (v, 0));
+}
+
+#[tokio::test]
+async fn a_draft_change_that_does_not_read_is_refused_and_moves_no_version() {
+    let (w, c) = signed_in().await;
+    let (cid, v) = new_chat(&w, &c).await;
+    let path = format!("{F}/chats/{cid}/draft");
+    let bodies = [
+        json!({"split": "yes", "subs": [], "version": v}),
+        json!({"split": true, "subs": [true, 1], "version": v}),
+        json!({"split": true, "subs": {"0": true}, "version": v}),
+    ];
+    refused(&w, Some(&c), Method::PATCH, &path, &bodies, NOT_READ).await;
+    assert_eq!(as_it_is(&w, &c, &cid).await, (v, 0));
+}
+
+#[tokio::test]
+async fn a_filing_or_a_keeping_that_does_not_read_is_refused() {
+    let (w, c) = signed_in().await;
+    let (cid, v) = new_chat(&w, &c).await;
+    let why = "The request names no version of the chat.";
+    let bodies = [json!({}), json!({"version": null}), json!({"version": -1})];
+    for rest in ["draft/file", "draft/keep"] {
+        let path = format!("{F}/chats/{cid}/{rest}");
+        refused(&w, Some(&c), Method::POST, &path, &bodies, why).await;
+    }
+    assert!(w.industry.calls(&Ask::File).is_empty());
+    assert_eq!(as_it_is(&w, &c, &cid).await, (v, 0));
+}
+
+#[tokio::test]
+async fn a_pin_that_does_not_read_is_refused() {
+    let (w, c) = signed_in().await;
+    let (cid, _) = new_chat(&w, &c).await;
+    let path = format!("{F}/chats/{cid}/pin");
+    let bodies = [json!({}), json!({"on": "true"}), json!({"on": 1})];
+    refused(&w, Some(&c), Method::POST, &path, &bodies, NOT_READ).await;
+    let state = w
+        .call(Method::GET, &format!("{F}/state"), None, Some(&c))
+        .await;
+    assert_eq!(state.body["pins"], json!([]));
+}
+
+#[tokio::test]
+async fn a_file_that_does_not_read_is_refused() {
+    let (w, c) = signed_in().await;
+    let (cid, _) = new_chat(&w, &c).await;
+    let path = format!("{F}/chats/{cid}/files");
+    let bodies = [
+        json!({"name": "a.png"}),
+        json!({"data": "AAAA"}),
+        json!({"name": 5, "data": "AAAA"}),
+        json!({"name": "a.png", "data": null}),
+    ];
+    refused(
+        &w,
+        Some(&c),
+        Method::POST,
+        &path,
+        &bodies,
+        "A file needs a plain name.",
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn a_removal_that_does_not_read_is_refused_and_removes_nothing() {
+    let (w, c) = signed_in().await;
+    let (cid, v) = new_chat(&w, &c).await;
+    let path = format!("{F}/chats/{cid}");
+    let bodies = [
+        json!({}),
+        json!({"log": false}),
+        json!({"log": "no", "answers_ask": false}),
+    ];
+    refused(&w, Some(&c), Method::DELETE, &path, &bodies, NOT_READ).await;
+    assert_eq!(as_it_is(&w, &c, &cid).await, (v, 0));
+}
+
+#[tokio::test]
+async fn a_comment_that_does_not_read_is_refused() {
+    let (w, c) = signed_in().await;
+    let path = format!("{F}/t/418/comment");
+    let bodies = [
+        json!({"text": "per account"}),
+        json!({"answers_ask": true}),
+        json!({"text": 5, "answers_ask": true}),
+        json!({"text": "per account", "answers_ask": "yes"}),
+    ];
+    let why = "A comment needs words, and not too many.";
+    refused(&w, Some(&c), Method::POST, &path, &bodies, why).await;
+    assert!(w.industry.calls(&Ask::Comment(418)).is_empty());
+}
+
+#[tokio::test]
+async fn a_report_that_does_not_read_is_refused() {
+    let mut site = crate::common::site();
+    site.obeya.experimental = true;
+    let w = World::with_site(site);
+    let c = w.sign_in("alice").await;
+    let path = format!("{F}/t/431/report");
+    let bodies = [
+        json!({"title": "t", "expected": "a", "body": "out"}),
+        json!({"title": "t", "expected": "a", "instead": 5, "body": "out"}),
+        json!({"title": "t", "expected": "a", "instead": "", "body": null}),
+    ];
+    refused(
+        &w,
+        Some(&c),
+        Method::POST,
+        &path,
+        &bodies,
+        "The debug output is missing.",
+    )
+    .await;
+    assert!(w.industry.calls(&Ask::Report).is_empty());
+}
+
+#[tokio::test]
+async fn a_command_that_does_not_read_is_refused() {
+    let (w, c) = signed_in().await;
+    let path = format!("{F}/commands");
+    let bodies = [
+        json!({"name": "ship"}),
+        json!({"text": "Ship it."}),
+        json!({"name": "ship", "text": "Ship it.", "shared": "yes"}),
+    ];
+    let why = "A command needs what it does, in at most 2000 characters.";
+    refused(&w, Some(&c), Method::POST, &path, &bodies, why).await;
+    let state = w
+        .call(Method::GET, &format!("{F}/state"), None, Some(&c))
+        .await;
+    let own = state.body["commands"].as_array().unwrap();
+    assert!(!own.iter().any(|x| x["name"] == "ship"), "{own:?}");
+}
+
+#[tokio::test]
+async fn a_share_that_does_not_read_is_refused_and_shares_nothing() {
+    let (w, c) = signed_in().await;
+    let r = w
+        .call(
+            Method::POST,
+            &format!("{F}/commands"),
+            Some(json!({"name": "ship", "text": "Ship it."})),
+            Some(&c),
+        )
+        .await;
+    assert_eq!(r.status, 201, "{}", r.text);
+    let path = format!("{F}/commands/ship");
+    let bodies = [json!({}), json!({"shared": "true"})];
+    refused(&w, Some(&c), Method::PATCH, &path, &bodies, NOT_READ).await;
+    let state = w
+        .call(Method::GET, &format!("{F}/state"), None, Some(&c))
+        .await;
+    let cmd = state.body["commands"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|x| x["name"] == "ship")
+        .cloned();
+    assert_eq!(cmd.map(|x| x["shared"].clone()), Some(json!(false)));
+}

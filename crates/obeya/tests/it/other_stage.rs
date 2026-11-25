@@ -259,7 +259,7 @@ async fn the_helper_sees_the_ticket_and_its_word_and_a_filter_passes_it_over() {
         .call(
             Method::POST,
             &format!("{F}/chats/{cid}/say"),
-            Some(json!({"text": "What is in line", "version": v})),
+            Some(json!({"text": "What is in line", "files": [], "version": v})),
             Some(&c),
         )
         .await;

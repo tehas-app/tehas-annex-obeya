@@ -553,7 +553,7 @@ move, the frozen list, is written out under "Contract" below.
 | `Memory` (`crates/port/src/memory.rs:6`) | `add`, `search_words`, `search_meaning`, `remove`, `clear` | `LocalMemory`, `VipuneMemory` (`crates/adapters/src/memory.rs`) | `FakeMemory` (`tests/it/common.rs`, O6.12): the local index, or a failure play (`Never`, `Late`, `Unreadable`) on every call, or `MeaningDown` on the search by meaning alone; `LocalMemory` on a temporary store; fake vipune programs that keep, refuse or garble (`tests/it/memory.rs`) | yes; neither adapter retries (Departures (R6)) | none; since O6.12 the outcomes are `memory::Fail` (`Down`, `Refused`, `Unreadable`), at the fork `String` | done (O6.12; port and adapters in their crates, O7.5, O7.7) |
 | `Store` (`crates/store/src/lib.rs`, obeya-store since O7.6), with `Person` | a narrow trait since O6.13b, over what the shell, a turn and memory ask of the store: `person`, `login_of`, `watch`, `watchers`, `watched`, `shared_commands`, `share_command`, `remove_chat`, `clear`, `people`; 96 public items in obeya-store's lib.rs at O7.8 (95 at 532f53f1; the public-items count, `pub(crate)` among them) | SQLite, `SqliteStore` | `FakeStore` (`tests/it/common.rs`), a real store that plays `StorePlay::Shared(StoreFail)` on the shared file's reads or `StorePlay::Person(StoreFail)` on opening a person's store, with one test per play through the app; the contract test on the real file with its failure plays (`break_lines`, `refuse_uses`, `garble_chat`, `garble_lines`, a dropped table), the garbled rows also played through the app in `tests/it/store.rs` | yes; does not retry (Departures (R6)); `with` is private since O6.13 (`write` since OB-11, beside `read`), the shared reads answer `StoreFail` (`Busy`, `Corrupt`, `Unreadable`), and a chat read that fails answers a failure, never a chat that is not here or has no lines (O6.13b); since O6.13d `Person`'s reads answer `StoreFail` too, and their callers in web/chat.rs, turn.rs and tools.rs say the failure, never an empty answer; since DRY-R6b their callers in web/api.rs and web.rs too; since OB-11 its writes, the opening of a person's store and the reads `pins`, `recall` and `remembered` answer `StoreFail` too (`Unwritable` beside the three, for a write), so its public surface answers no `String` (the better-chat offer alone skips itself on a failure, an offer, not an answer) | lines, drafts, records, files; 4 signatures and 2 fields at O7.8, `Record` and `Rest` (the floors above) | O3; done in O7 (obeya-store, O7.6) |
 | The live hub (`live::Hub`, `src/live.rs`) | `to_person`, `to_factory`, `listen_person`, `listen_factory`, `watching`, `listening` | tokio broadcast; `ChannelBody` | none; tests read the stream through `App::handle` | yes | none since O8.7: `Event` carries `News`; at the fork every event, live.rs 4 signatures, 1 field | done (O8.7) |
-| The page API, inbound (`App::handle`, `src/web.rs:590`; `api::route`, `src/web/api.rs:76`) | `handle(Request) -> Response` | hyper | tests call `App::handle` | yes | request bodies read by key; web/api.rs 19 signatures, web/chat.rs 5, web.rs 0 at O7.8 | O3, O4 |
+| The page API, inbound (`App::handle`, `src/web.rs:590`; `api::route`, `src/web/api.rs:76`) | `handle(Request) -> Response` | hyper | tests call `App::handle` | yes | none since OB-10a: each route reads its body into its own type (`src/web/requests.rs`) and refuses one that does not read with a 400; at O7.8 the bodies were read by key, web/api.rs 19 signatures, web/chat.rs 5, web.rs 0 | O3, O4 |
 | The turn's context (`crate::web::App` in turn.rs and tools.rs) | `append`, `ticket`, `stores`, `industry`, `model`, and more | `src/web.rs` | none | no; the turn depends on the shell (R8) | `append(.., Value)`, `append_all`; turn.rs no signature since OB-10b (3 at O7.8: `system`, `fit`, `cut`), and four `&Value` fields of `Brief` passed through (`says`, `text`, `actions`, `millwright`), on the R4 pass-through list below | kept in the program by the O7 cut (decided 2026-11-22: the turn and the tools take `App`), not a crate seam |
 | Sessions (`src/session.rs:43`) | `start`, `get`, `alive`, `end`, standing | in memory | not needed | yes | none | none |
 | The clock (`App.clock`, `src/web.rs:131,482`; the store's, `SqliteStore::open(root, clock)`; the fixture world's, `World::with_clock`) and randomness (`src/lib.rs:41-55`) | `now()`; `random`, `random_id` | `SystemTime` in `src/clock.rs`; ring | the clock is set in tests; randomness is not | yes | none | done for the clock (O7.2g: no bypass left) |
@@ -591,7 +591,7 @@ at a written floor for the alpha alone. Measured at O7.8.
 
 | Check | Floor | Where | Cause | Ends |
 | --- | --- | --- | --- | --- |
-| `untyped-signatures` | 87 (67 since OB-10b typed `tools.rs` and `turn.rs`) | `crates/obeya/src/`: `fixture.rs` 25, `web/api.rs` 19, `tools.rs` 17 (0 since OB-10b), `debug.rs` 8, `web/chat.rs` 5, `turn.rs` 3 (0 since OB-10b), `mask.rs` 1; `crates/store/src/lib.rs` 4; `crates/core/src/`: `answers.rs` 2, `asks.rs` 2; `crates/adapters/src/gateway.rs` 1 | Typing them collided with the crate moves. The files that hold them are the ones O7.4 to O7.7 moved between crates (`answers` and `asks` to `obeya-core`, `model.rs` to `obeya-port`, `store.rs` to `obeya-store`, `gateway.rs` to `obeya-adapters`) or rewrote for the crates' paths (`fixture.rs`, `web/`, `tools.rs`, `turn.rs`, `debug.rs`). Typing them in the same steps would have put two changes on each line | R4, before the beta |
+| `untyped-signatures` | 87 (67 since OB-10b typed `tools.rs` and `turn.rs`, 42 since OB-10a typed the page API's requests) | `crates/obeya/src/`: `fixture.rs` 25, `web/api.rs` 19 (0 since OB-10a), `tools.rs` 17 (0 since OB-10b), `debug.rs` 8, `web/chat.rs` 5 (0 since OB-10a), `turn.rs` 3 (0 since OB-10b), `mask.rs` 1; `crates/store/src/lib.rs` 4 (3 since OB-10a: `Command` serialises); `crates/core/src/`: `answers.rs` 2, `asks.rs` 2; `crates/adapters/src/gateway.rs` 1 | Typing them collided with the crate moves. The files that hold them are the ones O7.4 to O7.7 moved between crates (`answers` and `asks` to `obeya-core`, `model.rs` to `obeya-port`, `store.rs` to `obeya-store`, `gateway.rs` to `obeya-adapters`) or rewrote for the crates' paths (`fixture.rs`, `web/`, `tools.rs`, `turn.rs`, `debug.rs`). Typing them in the same steps would have put two changes on each line | R4, before the beta |
 | `untyped-fields` | 8 (7 since OB-10b typed `Args`) | `crates/core/src/answers.rs` `FlowEvent.rest` and `Verbatim`; `crates/core/src/asks.rs` `AsCame`; `crates/obeya/src/debug.rs` `Output.events`; `crates/obeya/src/fixture.rs` `Said`; `crates/port/src/model.rs` `Args` (typed by OB-10b); `crates/store/src/lib.rs` `Record` and `Rest` | the same | R4, before the beta |
 
 The final grade at 03641eb read these 87 signatures as a widespread
@@ -602,31 +602,36 @@ the parse, and the gateway's `call`, the model port's floor). Measured at 03641e
 | File | Signatures | What they carry | Ends |
 | --- | --- | --- | --- |
 | `crates/obeya/src/fixture.rs` | 25 | the fixture building industry's answers as JSON (`board`, `view`, `tickets`, `units` and the rest) and reading a press's body | R4, before the beta |
-| `crates/obeya/src/web/api.rs` | 19 | the page API's handlers and helpers that take the request's body as `Value` (`say`, `choose`, `keep`, `pin`, `report`, `version_of`, ...) | R4, before the beta |
+| `crates/obeya/src/web/api.rs` | 19, 0 since OB-10a | the page API's handlers and helpers that took the request's body as `Value` (`say`, `choose`, `keep`, `pin`, `report`, `version_of`, ...), and `commands` | signatures done (OB-10a): each route reads its body as its own type in `web/requests.rs`, and `commands` answers `Command`s |
 | `crates/obeya/src/tools.rs` | 17, 0 since OB-10b | the helper tools' results (`tools::run` and the tool functions), and `pending_json` and `blueprint_json`, which read the view by key | signatures done (OB-10b): `tools::Outcome`; `pending` and `blueprint` take the `Verbatim`. Five fields pass `Value` through (the R4 pass-through list) |
 | `crates/obeya/src/debug.rs` | 8 | the debug view's events, merged and written out (`own_events`, `merge`, `output` and the rest) | R4, before the beta |
-| `crates/obeya/src/web/chat.rs` | 5 | `with_stage` (the ticket view as the page gets it), and `press`, `press_sent`, `close` and `choose`, which take or answer a press as `Value` | R4, before the beta |
-| `crates/store/src/lib.rs` | 4 | `Line::page`, `LineData::value`, `Command::json` and `Person::record` | R4, before the beta |
+| `crates/obeya/src/web/chat.rs` | 5, 0 since OB-10a | `with_stage` (the ticket view as the page gets it), and `press`, `press_sent`, `close` and `choose`, which took or answered a press as `Value` | signatures done (OB-10a): `press` and `press_sent` take `PressAsk`, `close` takes `CloseAsk`, both answer `Done`; `choose` answers `Go`; `with_stage` answers `PageView`, whose field passes the view through (the R4 pass-through list) |
+| `crates/store/src/lib.rs` | 4, 3 since OB-10a | `Line::page`, `LineData::value` and `Person::record`; `Command::json` went in OB-10a, as `Command` serialises in the same order | R4, before the beta |
 | `crates/obeya/src/turn.rs` | 3, 0 since OB-10b | `system` (the turn's brief) and `fit` with its inner `cut`, which cut a value to its room | signatures done (OB-10b): the brief a type, `fit` over what serialises, answering its text. `Brief`'s four `&Value` fields pass through (the R4 pass-through list) |
 | `crates/core/src/answers.rs` | 2 | `answers::read` (the parse, stays) and `Verbatim::as_json` | R4, before the beta, for `as_json`; `read` stays |
 | `crates/core/src/asks.rs` | 2 | `AsCame::of`, `AsCame::as_json` | R4, before the beta, with the owner's calls on what goes as it came |
 | `crates/obeya/src/mask.rs` | 1 | `mask_value`, which masks secrets inside a value | R4, before the beta |
 | `crates/adapters/src/gateway.rs` | 1 | `call`, the adapter's lenient reading of an untrusted answer (the model port's floor, stays) | stays |
 
-Two more R4 gaps stand with the floors, counted by no check:
+Two more R4 gaps stood with the floors, counted by no check; the first
+is closed since OB-10a, and the second stands:
 
-- The page API's requests are read by key, and a missing or wrong-typed
-  field takes a default rather than being refused: 33 `body["..."]`
-  reads on 32 lines of `crates/obeya/src/web/api.rs` (the same at
-  03641eb): `:70`, `:135-136`, `:172`, `:247`, `:258`, `:277-278`,
-  `:284`, `:288`, `:291`, `:325`, `:355-356`, `:703-704`, `:829`,
-  `:863`, `:925`, `:928`, `:1130`, `:1192`, `:1198`, `:1252`, `:1268`,
-  `:1308`, `:1314`, `:1439`, `:1570-1572` and `:1629`; the dry grade at
-  b1b4008 counted about 44 key reads in all forms. Cause: the page API
-  was not a port in the plan's O3 and O4, and its request types would
-  touch every handler beside the crate moves. End: R4, before the
-  beta: each route's request a type, refused as a 400 when it does not
-  read. No read is left to default.
+- The page API's requests, done since OB-10a (Q13, the chief's yes):
+  each route reads its body into its own type in
+  `crates/obeya/src/web/requests.rs` and refuses one that does not read
+  with a 400, in the route's own sentence where it had one, and
+  otherwise "The request does not read as the page sends it." No read
+  is left to default: a key is left out only where its type says what
+  that means (`addCommand`'s `shared`, a move's `at` and `basis`,
+  apply's `basis`, a draft's `split` and `subs`, a close's fields,
+  which `decide::closing` checks as sent). The 33 reads by key at
+  03641eb (34 on 33 lines at 8eae06c, the report's three keys among
+  them) and chat.rs's 6 on the press are gone. Obeya's pages are the
+  only client: `assets/test/bodies.test.mjs` holds
+  `assets/test/page-bodies.json` to what the pages' own asks send, and
+  `every_body_the_pages_send_reads_as_its_request` (`web/requests.rs`)
+  reads each through its route's type; `tests/it/requests.rs` has one
+  test a route that an off-shape body is a 400 and changes nothing.
 - The lenient fields in `crates/core/src/answers.rs` (`preview`, `roll`,
   `pending`, a console piece's `size`: `:32,127,361,493,1155`) and
   `hint_of` (`crates/adapters/src/industry/read.rs:282`), under "Found on
@@ -651,6 +656,7 @@ it is given they are not "met":
 
 | Item | Cause | Why it passes through |
 | --- | --- | --- |
+| `PageView.doc` (`crates/obeya/src/web/chat.rs`, since OB-10a) | the page's view of a ticket is industry's document after `plain_view`, with Obeya's `stage`, `frozen` and `tryIt` added in place; the pages read its fields (the "Industry's releases and view as the page reads them" row) | the page reads the view as industry sends it, in Obeya's words, byte for byte as before |
 | `Viewed.actions` (`crates/obeya/src/tools.rs`) | the view's presses after `plain_view`, which puts each `why` in Obeya's words in the JSON only; `answers::Action` is read, not written | the model reads the presses as industry offers them, with every field industry sends |
 | `Viewed.millwright` (`tools.rs`) | `answers::Millwright` keeps only the open ask and the acts, and is read, not written | the model reads the millwright's whole record as industry sends it |
 | `Viewed.waits` (`tools.rs`) | `answers::View` has no `waits`: what a ticket waits on is industry's, put in Obeya's words in the JSON by `plain_view` | as it came, with no Obeya reading of it |
@@ -901,7 +907,7 @@ places in Rust still compare the raw word:
 | `crates/core/src/decide/presses.rs:83` (`same_press`), `:137` (`frozen_refuses`) | `"answer"`; `"hold"` and `"release"` |
 | `crates/core/src/decide/blueprint.rs:86` (`own_turn`) | `"reply"` and `"answer"` |
 | `crates/obeya/src/web/chat.rs:741-742` (`press_sent`) | `"answer"` and `"reply"`, for what the line says |
-| `crates/obeya/src/web/api.rs:325` (the `act` route) | `body["kind"] == "close"`, to send a close to its own checks |
+| `crates/obeya/src/web/requests.rs` (`TicketAct`, since OB-10a; `web/api.rs:325` before) | the `kind` `"close"` (`CLOSE`), to read a close as its own request |
 
 - Cause: the words arrive as text that is read by key. The tools get
   the model's arguments (`Args`), the page sends `act` bodies, and the

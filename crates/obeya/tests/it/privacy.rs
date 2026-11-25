@@ -40,7 +40,7 @@ async fn alices_chat(w: &World, c: &str, text: &str) -> String {
     w.call(
         Method::POST,
         &format!("{F}/chats/{cid}/say"),
-        Some(json!({"text": text, "version": v})),
+        Some(json!({"text": text, "files": [], "version": v})),
         Some(c),
     )
     .await;
@@ -107,7 +107,7 @@ async fn a_mention_of_another_persons_chat_says_nothing_of_it() {
     w.call(
         Method::POST,
         &format!("{F}/chats/{mine}/say"),
-        Some(json!({"text": format!("What is in #{cid}?"), "version": v})),
+        Some(json!({"text": format!("What is in #{cid}?"), "files": [], "version": v})),
         Some(&bob),
     )
     .await;
@@ -135,7 +135,7 @@ async fn a_mention_of_another_persons_chat_says_nothing_of_it() {
     w.call(
         Method::POST,
         &format!("{F}/chats/{other}/say"),
-        Some(json!({"text": "What is in #zzzzzzzzz?", "version": v})),
+        Some(json!({"text": "What is in #zzzzzzzzz?", "files": [], "version": v})),
         Some(&bob),
     )
     .await;
@@ -170,7 +170,7 @@ async fn a_removed_chat_is_gone_from_search_and_turns() {
         .call(
             Method::DELETE,
             &format!("{F}/chats/{cid}"),
-            Some(json!({})),
+            Some(json!({"log": false, "answers_ask": false})),
             Some(&alice),
         )
         .await;
@@ -206,7 +206,7 @@ async fn a_removed_chat_is_gone_from_search_and_turns() {
     w.call(
         Method::POST,
         &format!("{F}/chats/{next}/say"),
-        Some(json!({"text": "what did I say", "version": v})),
+        Some(json!({"text": "what did I say", "files": [], "version": v})),
         Some(&alice),
     )
     .await;
@@ -300,7 +300,7 @@ async fn say(w: &World, c: &str, cid: &str, text: &str) {
         .call(
             Method::POST,
             &format!("{F}/chats/{cid}/say"),
-            Some(json!({"text": text, "version": v})),
+            Some(json!({"text": text, "files": [], "version": v})),
             Some(c),
         )
         .await;
@@ -421,7 +421,7 @@ async fn removing_a_chat_forgets_it_as_where_a_command_was_made() {
         .call(
             Method::DELETE,
             &format!("{F}/chats/{cid}"),
-            Some(json!({})),
+            Some(json!({"log": false, "answers_ask": false})),
             Some(&alice),
         )
         .await;

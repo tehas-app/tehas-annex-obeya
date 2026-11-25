@@ -217,7 +217,7 @@ async fn the_wizard_splits_an_idea_and_files_it() {
     fx.call(
         Method::POST,
         &format!("{F}/chats/{cid}/say"),
-        Some(json!({"text": "Start a new ticket", "version": c["chat"]["version"]})),
+        Some(json!({"text": "Start a new ticket", "files": [], "version": c["chat"]["version"]})),
     )
     .await;
     fx.app.settled().await;
@@ -246,7 +246,7 @@ async fn the_wizard_splits_an_idea_and_files_it() {
         Method::POST,
         &format!("{F}/chats/{cid}/say"),
         Some(
-            json!({"text": "A search box for finding tickets", "version": got["chat"]["version"]}),
+            json!({"text": "A search box for finding tickets", "files": [], "version": got["chat"]["version"]}),
         ),
     )
     .await;
@@ -309,7 +309,7 @@ async fn first_answer(fx: &Fx, text: &str) -> (String, Value) {
     fx.call(
         Method::POST,
         &format!("{F}/chats/{cid}/say"),
-        Some(json!({"text": text, "version": c["chat"]["version"]})),
+        Some(json!({"text": text, "files": [], "version": c["chat"]["version"]})),
     )
     .await;
     fx.app.settled().await;
@@ -366,7 +366,7 @@ async fn the_wizard_files_sub_tickets_into_an_epic_with_no_parent() {
     fx.call(
         Method::POST,
         &format!("{F}/chats/{cid}/say"),
-        Some(json!({"text": "Start a new ticket", "version": c["chat"]["version"]})),
+        Some(json!({"text": "Start a new ticket", "files": [], "version": c["chat"]["version"]})),
     )
     .await;
     fx.app.settled().await;
@@ -395,7 +395,7 @@ async fn the_wizard_files_sub_tickets_into_an_epic_with_no_parent() {
         Method::POST,
         &format!("{F}/chats/{cid}/say"),
         Some(
-            json!({"text": "A search box for finding tickets", "version": got["chat"]["version"]}),
+            json!({"text": "A search box for finding tickets", "files": [], "version": got["chat"]["version"]}),
         ),
     )
     .await;
@@ -489,7 +489,7 @@ async fn a_chat_about_another_persons_id_and_a_ticket() {
     fx.call(
         Method::POST,
         &format!("{F}/chats/{cid}/say"),
-        Some(json!({"text": "Compare with #bq7k4m9x2 and #432", "version": c["chat"]["version"]})),
+        Some(json!({"text": "Compare with #bq7k4m9x2 and #432", "files": [], "version": c["chat"]["version"]})),
     )
     .await;
     fx.app.settled().await;
@@ -509,7 +509,7 @@ async fn a_message_in_the_wrong_chat_is_pointed_to_the_right_one() {
         .await;
     let cid = c["chat"]["cid"].as_str().unwrap().to_owned();
     fx.call(Method::GET, &format!("{F}/tickets"), None).await;
-    fx.call(Method::POST, &format!("{F}/chats/{cid}/say"), Some(json!({"text": "Can the dark theme charts use softer colours?", "version": c["chat"]["version"]}))).await;
+    fx.call(Method::POST, &format!("{F}/chats/{cid}/say"), Some(json!({"text": "Can the dark theme charts use softer colours?", "files": [], "version": c["chat"]["version"]}))).await;
     fx.app.settled().await;
     let (_, got) = fx
         .call(Method::GET, &format!("{F}/chats/{cid}"), None)
@@ -646,7 +646,7 @@ async fn the_millwrights_ask_holds_a_logbook_entry_until_it_is_the_answer() {
         .call(
             Method::DELETE,
             &format!("{F}/chats/{cid}"),
-            Some(json!({"log": true})),
+            Some(json!({"log": true, "answers_ask": false})),
         )
         .await;
     assert_eq!(status, 409);
@@ -673,7 +673,7 @@ async fn the_millwrights_ask_holds_a_logbook_entry_until_it_is_the_answer() {
         .call(
             Method::POST,
             &format!("{F}/t/435/comment"),
-            Some(json!({"text": "Looks fine to me."})),
+            Some(json!({"text": "Looks fine to me.", "answers_ask": false})),
         )
         .await;
     assert_eq!(status, 409);
@@ -1059,7 +1059,7 @@ async fn first_words(fx: &Fx, sample: Value, text: &str) -> Vec<Value> {
     fx.call(
         Method::POST,
         &format!("{F}/chats/{cid}/say"),
-        Some(json!({"text": text, "version": c["chat"]["version"]})),
+        Some(json!({"text": text, "files": [], "version": c["chat"]["version"]})),
     )
     .await;
     fx.app.settled().await;
@@ -1214,7 +1214,6 @@ async fn the_blueprint_sample_takes_an_answer_by_its_word_and_posts_nothing() {
     for bad in [
         json!({"kind": "answer", "choice": "Adopt all"}),
         json!({"kind": "answer", "choice": "update"}),
-        json!({"kind": "answer"}),
     ] {
         let (status, no) = press(&fx, bad).await;
         assert_eq!(status, 409, "{no}");
@@ -1223,6 +1222,12 @@ async fn the_blueprint_sample_takes_an_answer_by_its_word_and_posts_nothing() {
             "That answer is not one the question offers now."
         );
     }
+    // An answer that names no label is not a press at all.
+    let (status, no) = press(&fx, json!({"kind": "answer"})).await;
+    assert_eq!(
+        (status, no["error"].as_str()),
+        (400, Some("That is not a press."))
+    );
     // The flow has the two answers by their words, and nothing written.
     let on = On {
         session: "fixture",

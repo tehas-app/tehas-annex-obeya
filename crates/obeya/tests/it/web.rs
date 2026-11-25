@@ -423,7 +423,7 @@ async fn a_failed_tickets_read_is_unreadable_never_empty_and_nothing_is_retried(
         .call(
             Method::POST,
             &format!("{F}/t/418/comment"),
-            Some(json!({"text": "per account"})),
+            Some(json!({"text": "per account", "answers_ask": false})),
             Some(&c),
         )
         .await;
@@ -511,7 +511,7 @@ async fn a_message_gets_a_helper_turn_and_versions_guard_writes() {
         .call(
             Method::POST,
             &format!("{F}/chats/{cid}/say"),
-            Some(json!({"text": "Can tickets have due dates", "version": v})),
+            Some(json!({"text": "Can tickets have due dates", "files": [], "version": v})),
             Some(&c),
         )
         .await;
@@ -529,7 +529,7 @@ async fn a_message_gets_a_helper_turn_and_versions_guard_writes() {
         .call(
             Method::POST,
             &format!("{F}/chats/{cid}/say"),
-            Some(json!({"text": "again", "version": v})),
+            Some(json!({"text": "again", "files": [], "version": v})),
             Some(&c),
         )
         .await;
@@ -555,7 +555,7 @@ async fn start_a_new_ticket_asks_idea_or_problem_and_a_choice_answers() {
     w.call(
         Method::POST,
         &format!("{F}/chats/{cid}/say"),
-        Some(json!({"text": "Start a new ticket", "version": v})),
+        Some(json!({"text": "Start a new ticket", "files": [], "version": v})),
         Some(&c),
     )
     .await;
@@ -707,7 +707,7 @@ async fn a_frozen_ticket_is_not_held_and_its_comments_wait() {
         .call(
             Method::POST,
             &format!("{F}/chats/{cid}/say"),
-            Some(json!({"text": "Keep the footer small", "version": version(&got)})),
+            Some(json!({"text": "Keep the footer small", "files": [], "version": version(&got)})),
             Some(&c),
         )
         .await;
@@ -775,7 +775,7 @@ async fn a_draft_is_filed_with_the_ticked_sub_tickets() {
     w.call(
         Method::POST,
         &format!("{F}/chats/{cid}/say"),
-        Some(json!({"text": "A search box", "version": v})),
+        Some(json!({"text": "A search box", "files": [], "version": v})),
         Some(&c),
     )
     .await;
@@ -869,7 +869,7 @@ async fn a_draft_filed_whose_mark_cannot_be_kept_is_answered_as_filed() {
     w.call(
         Method::POST,
         &format!("{F}/chats/{cid}/say"),
-        Some(json!({"text": "A search box", "version": v})),
+        Some(json!({"text": "A search box", "files": [], "version": v})),
         Some(&c),
     )
     .await;
@@ -936,7 +936,7 @@ async fn a_command_the_team_file_cannot_take_is_never_said_shared() {
     w.call(
         Method::POST,
         &format!("{F}/chats/{cid}/say"),
-        Some(json!({"text": "/define standup: Sum up the day.", "version": v})),
+        Some(json!({"text": "/define standup: Sum up the day.", "files": [], "version": v})),
         Some(&c),
     )
     .await;
@@ -1042,7 +1042,7 @@ async fn sub_tickets_filed_into_an_epic_join_it_with_no_parent() {
     w.call(
         Method::POST,
         &format!("{F}/chats/{cid}/say"),
-        Some(json!({"text": "Limits per key", "version": v})),
+        Some(json!({"text": "Limits per key", "files": [], "version": v})),
         Some(&c),
     )
     .await;
@@ -1112,7 +1112,7 @@ async fn five_pins_at_most() {
         w.call(
             Method::POST,
             &format!("{F}/chats/{cid}/say"),
-            Some(json!({"text": "words here", "version": v})),
+            Some(json!({"text": "words here", "files": [], "version": v})),
             Some(&c),
         )
         .await;
@@ -1164,7 +1164,7 @@ async fn the_message_limit_says_which() {
             .call(
                 Method::POST,
                 &format!("{F}/chats/{cid}/say"),
-                Some(json!({"text": format!("m{i}"), "version": v})),
+                Some(json!({"text": format!("m{i}"), "files": [], "version": v})),
                 Some(&c),
             )
             .await;
@@ -1189,7 +1189,7 @@ async fn a_message_that_cannot_be_counted_is_not_sent() {
         .call(
             Method::POST,
             &format!("{F}/chats/{cid}/say"),
-            Some(json!({"text": "uncounted words", "version": v})),
+            Some(json!({"text": "uncounted words", "files": [], "version": v})),
             Some(&c),
         )
         .await;
@@ -1212,7 +1212,7 @@ async fn a_shared_command_that_cannot_be_read_is_not_called_missing() {
     w.call(
         Method::POST,
         &format!("{F}/chats/{cid}/say"),
-        Some(json!({"text": "/weekly", "version": v})),
+        Some(json!({"text": "/weekly", "files": [], "version": v})),
         Some(&c),
     )
     .await;
@@ -1234,7 +1234,7 @@ async fn shared_commands_fail_as(fail: StoreFail) {
     w.call(
         Method::POST,
         &format!("{F}/chats/{cid}/say"),
-        Some(json!({"text": "/weekly", "version": v})),
+        Some(json!({"text": "/weekly", "files": [], "version": v})),
         Some(&c),
     )
     .await;
@@ -1294,7 +1294,7 @@ async fn lines_that_cannot_be_read_are_never_an_empty_chat() {
     w.call(
         Method::POST,
         &format!("{F}/chats/{cid}/say"),
-        Some(json!({"text": "Is dark mode on track", "version": v})),
+        Some(json!({"text": "Is dark mode on track", "files": [], "version": v})),
         Some(&c),
     )
     .await;
@@ -1410,7 +1410,7 @@ async fn define_in_a_chat_saves_a_command() {
     w.call(
         Method::POST,
         &format!("{F}/chats/{cid}/say"),
-        Some(json!({"text": "/define weekly: Summarise the week", "version": v})),
+        Some(json!({"text": "/define weekly: Summarise the week", "files": [], "version": v})),
         Some(&c),
     )
     .await;
@@ -1444,7 +1444,7 @@ async fn status_tells_how_the_next_release_stands() {
     w.call(
         Method::POST,
         &format!("{F}/chats/{cid}/say"),
-        Some(json!({"text": "/status", "version": v})),
+        Some(json!({"text": "/status", "files": [], "version": v})),
         Some(&c),
     )
     .await;
@@ -1465,7 +1465,7 @@ async fn a_comment_on_an_open_ask_is_held_back() {
         .call(
             Method::POST,
             &format!("{F}/t/418/comment"),
-            Some(json!({"text": "per account"})),
+            Some(json!({"text": "per account", "answers_ask": false})),
             Some(&c),
         )
         .await;
@@ -1509,7 +1509,7 @@ async fn a_comment_industry_does_not_take_says_why_and_is_not_industry_down() {
         .call(
             Method::POST,
             &format!("{F}/t/418/comment"),
-            Some(json!({"text": "per account"})),
+            Some(json!({"text": "per account", "answers_ask": false})),
             Some(&c),
         )
         .await;
@@ -1525,7 +1525,7 @@ async fn a_comment_industry_does_not_take_says_why_and_is_not_industry_down() {
         .call(
             Method::POST,
             &format!("{F}/t/418/comment"),
-            Some(json!({"text": "per account"})),
+            Some(json!({"text": "per account", "answers_ask": false})),
             Some(&c),
         )
         .await;
@@ -1536,7 +1536,7 @@ async fn a_comment_industry_does_not_take_says_why_and_is_not_industry_down() {
         .call(
             Method::POST,
             &format!("{F}/t/418/comment"),
-            Some(json!({"text": "\"".repeat(31_000)})),
+            Some(json!({"text": "\"".repeat(31_000), "answers_ask": false})),
             Some(&c),
         )
         .await;
@@ -1673,7 +1673,7 @@ async fn the_live_stream_says_hello_first() {
     w.call(
         Method::POST,
         &format!("{F}/chats/{cid}/say"),
-        Some(json!({"text": "hi", "version": v})),
+        Some(json!({"text": "hi", "files": [], "version": v})),
         Some(&c),
     )
     .await;
@@ -2169,7 +2169,7 @@ async fn asked_idea_or_problem(w: &World, c: &str) -> (String, u64, u64) {
     w.call(
         Method::POST,
         &format!("{F}/chats/{cid}/say"),
-        Some(json!({"text": "Start a new ticket", "version": v})),
+        Some(json!({"text": "Start a new ticket", "files": [], "version": v})),
         Some(c),
     )
     .await;
@@ -2197,7 +2197,7 @@ async fn a_choice_pressed_the_moment_its_line_lands_is_taken() {
     w.call(
         Method::POST,
         &format!("{F}/chats/{cid}/say"),
-        Some(json!({"text": "Start a new ticket", "version": v})),
+        Some(json!({"text": "Start a new ticket", "files": [], "version": v})),
         Some(&c),
     )
     .await;
@@ -2305,7 +2305,7 @@ async fn a_choice_a_newer_turn_replaced_is_refused_as_stale() {
         .call(
             Method::POST,
             &format!("{F}/chats/{cid}/say"),
-            Some(json!({"text": "It is about due dates", "version": v})),
+            Some(json!({"text": "It is about due dates", "files": [], "version": v})),
             Some(&c),
         )
         .await;
@@ -2863,7 +2863,7 @@ async fn own_commands_that_cannot_be_read_are_never_no_such_command() {
     w.call(
         Method::POST,
         &format!("{F}/chats/{cid}/say"),
-        Some(json!({"text": "/weekly", "version": v})),
+        Some(json!({"text": "/weekly", "files": [], "version": v})),
         Some(&c),
     )
     .await;
@@ -2880,7 +2880,7 @@ async fn no_own_command_is_still_no_such_command() {
     w.call(
         Method::POST,
         &format!("{F}/chats/{cid}/say"),
-        Some(json!({"text": "/weekly", "version": v})),
+        Some(json!({"text": "/weekly", "files": [], "version": v})),
         Some(&c),
     )
     .await;
@@ -2899,7 +2899,7 @@ async fn read_chat_with(garbled: bool) -> String {
     w.call(
         Method::POST,
         &format!("{F}/chats/{cid}/say"),
-        Some(json!({"text": "Is dark mode on track", "version": v})),
+        Some(json!({"text": "Is dark mode on track", "files": [], "version": v})),
         Some(&c),
     )
     .await;
@@ -2914,7 +2914,7 @@ async fn read_chat_with(garbled: bool) -> String {
     w.call(
         Method::POST,
         &format!("{F}/chats/{next}/say"),
-        Some(json!({"text": "what did I say", "version": v})),
+        Some(json!({"text": "what did I say", "files": [], "version": v})),
         Some(&c),
     )
     .await;
@@ -2952,7 +2952,7 @@ async fn turn_with(garbled: bool) -> bool {
     w.call(
         Method::POST,
         &format!("{F}/chats/{cid}/say"),
-        Some(json!({"text": "Is dark mode on track", "version": v})),
+        Some(json!({"text": "Is dark mode on track", "files": [], "version": v})),
         Some(&c),
     )
     .await;
@@ -2967,7 +2967,7 @@ async fn turn_with(garbled: bool) -> bool {
     w.call(
         Method::POST,
         &format!("{F}/chats/{cid}/say"),
-        Some(json!({"text": format!("as in #{other}"), "version": v})),
+        Some(json!({"text": format!("as in #{other}"), "files": [], "version": v})),
         Some(&c),
     )
     .await;
@@ -3022,7 +3022,7 @@ async fn lines_that_cannot_be_read_fail_the_state_never_a_chat_with_no_question(
     w.call(
         Method::POST,
         &format!("{F}/chats/{cid}/say"),
-        Some(json!({"text": "Is dark mode on track", "version": v})),
+        Some(json!({"text": "Is dark mode on track", "files": [], "version": v})),
         Some(&c),
     )
     .await;
@@ -3098,7 +3098,7 @@ async fn needs_that_cannot_be_read_fail_the_state_and_are_said_so() {
     w.call(
         Method::POST,
         &format!("{F}/chats/{cid}/say"),
-        Some(json!({"text": "/needs", "version": v})),
+        Some(json!({"text": "/needs", "files": [], "version": v})),
         Some(&c),
     )
     .await;
@@ -3148,7 +3148,7 @@ async fn a_new_chat_beside_chats_that_cannot_be_read_is_not_made() {
     w.call(
         Method::POST,
         &format!("{F}/chats/{cid}/say"),
-        Some(json!({"text": "/needs", "version": v})),
+        Some(json!({"text": "/needs", "files": [], "version": v})),
         Some(&c),
     )
     .await;
@@ -3195,7 +3195,7 @@ async fn a_line_that_cannot_be_read_is_never_a_line_not_here() {
     w.call(
         Method::POST,
         &format!("{F}/chats/{cid}/say"),
-        Some(json!({"text": "words here", "version": v})),
+        Some(json!({"text": "words here", "files": [], "version": v})),
         Some(&c),
     )
     .await;
@@ -3220,7 +3220,7 @@ async fn pins_that_cannot_be_read_are_never_none() {
         w.call(
             Method::POST,
             &format!("{F}/chats/{cid}/say"),
-            Some(json!({"text": "words here", "version": v})),
+            Some(json!({"text": "words here", "files": [], "version": v})),
             Some(&c),
         )
         .await;
@@ -3251,7 +3251,7 @@ async fn a_pin_that_cannot_be_kept_is_never_answered_as_held() {
         w.call(
             Method::POST,
             &format!("{F}/chats/{cid}/say"),
-            Some(json!({"text": "words here", "version": v})),
+            Some(json!({"text": "words here", "files": [], "version": v})),
             Some(&c),
         )
         .await;
@@ -3302,7 +3302,7 @@ async fn keep_with(play: Option<fn(&dyn obeya_store::Store, &str)>) -> (u16, boo
     w.call(
         Method::POST,
         &format!("{F}/chats/{cid}/say"),
-        Some(json!({"text": "A search box", "version": v})),
+        Some(json!({"text": "A search box", "files": [], "version": v})),
         Some(&c),
     )
     .await;
@@ -3356,7 +3356,7 @@ async fn a_logbook_entry_of_lines_that_cannot_be_read_is_not_posted() {
         .call(
             Method::DELETE,
             &format!("{F}/chats/{cid}"),
-            Some(json!({"log": true})),
+            Some(json!({"log": true, "answers_ask": false})),
             Some(&c),
         )
         .await;
