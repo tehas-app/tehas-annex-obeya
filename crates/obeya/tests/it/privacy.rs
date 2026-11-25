@@ -4,24 +4,30 @@
 use hyper::Method;
 use serde_json::json;
 
-use obeya_adapters::gateway::Gateway;
-use obeya_port::Secret;
-
 use crate::common::{KEY, World, calls, results};
+use crate::gateway_port::on_stand_in;
+use crate::gateway_samples::Ear;
 
 const F: &str = "/api/f/acme";
 
-/// What each round the model was asked would send, as the gateway writes
-/// it: the privacy checks search what leaves Obeya, not the test's view of
-/// it.
-fn sent(w: &World) -> Vec<String> {
-    let g = Gateway::new("http://127.0.0.1:1/", "main", Secret::new("k"), "a-model").unwrap();
-    let asked = w.model.asked.lock().unwrap();
-    let tools = w.model.tools.lock().unwrap();
-    asked
-        .iter()
-        .zip(tools.iter())
-        .map(|(m, t)| String::from_utf8(g.request(m, t)).unwrap())
+/// What each round the model was asked sends the gateway, as a stand-in
+/// gateway hears it: the privacy checks search what leaves Obeya, not the
+/// test's view of it.
+async fn sent(w: &World) -> Vec<String> {
+    let ear = Ear::default();
+    let gateway = on_stand_in(&ear).await;
+    let rounds: Vec<_> = {
+        let asked = w.model.asked.lock().unwrap();
+        let tools = w.model.tools.lock().unwrap();
+        asked.iter().cloned().zip(tools.iter().cloned()).collect()
+    };
+    // The stand-in answers each 500; only what it heard is read.
+    for (messages, tools) in &rounds {
+        let _ = gateway.ask(messages, tools).await;
+    }
+    ear.heard()
+        .into_iter()
+        .map(|h| String::from_utf8(h.body).unwrap())
         .collect()
 }
 
@@ -147,6 +153,7 @@ async fn a_mention_of_another_persons_chat_says_nothing_of_it() {
     // No model was asked for either, so nothing of it went anywhere.
     assert!(
         sent(&w)
+            .await
             .iter()
             .all(|r| !(r.contains("Secret plans") && r.contains("bob")))
     );
@@ -284,7 +291,7 @@ async fn a_turn_sees_only_the_persons_own_chats() {
     alices_chat(&w, &bob, "Bob's private worry").await;
     let alice = w.sign_in("alice").await;
     alices_chat(&w, &alice, "Alice asks about limits").await;
-    let all = sent(&w).pop().unwrap();
+    let all = sent(&w).await.pop().unwrap();
     assert!(all.contains("Alice asks about limits"));
     assert!(!all.contains("private worry"));
 }
