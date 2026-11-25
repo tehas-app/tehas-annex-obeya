@@ -374,7 +374,7 @@ export type TicketShown = {
   frozen: string | null; actions: Presses["actions"] | null; question: Presses["question"]; stale: string | null;
   ask: { question: string; options: string[] } | null; acts: string[]; pr: string | null | undefined;
   tryIt: { url: string; host: string } | null; release: string | null; inRelease: boolean; debug: boolean;
-  ships: { epic: number; in: string } | null; releases: { slot: string; label: string }[];
+  ships: { epic: number; in: string } | null; releases: { slot: string; label: string }[]; moving: boolean;
   parts: { n: number; title: string; stage: string; words: string }[]; comments: { who: string; at: string; html: string; bot: boolean }[];
 };
 export type TicketAct = Presses["actions"][number];
@@ -401,14 +401,14 @@ export type FirstSays = {
   "chat:file": Nil; "chat:keep": Nil; "chat:change": Nil; "chat:view-ticket": Nil;
   "chat:copied": { ok: boolean; ref: string }; "chat:answer": Said;
   "chat ticket:prioritize": N & { epic?: boolean }; "chat ticket:session": N; "chat ticket:debug": N;
-  "chat:act": Acted; "chat:plan-epic": N; "chat:move": N & { epic?: boolean; to: string; at: number };
+  "chat:act": Acted; "chat:plan-epic": N; "chat ticket:move": N & { epic?: boolean; to: string; at: number };
   "chat:log-show": Nil; "log:hide": Nil;
 };
 export type LaterSays = {
   "dock:menu": { which: string | null }; "mega:close": Nil; "mega board ticket:open-ticket": N; "search:open-ticket": N;
   "mega:open-chat": Cid; "mega dock:list": import("./obeya-route.js").ListRoute; "mega:board": Nil; "mega:pin": Pinned;
   "ticket:file": Nil; "ticket:change": Nil; "ticket board commands:close": Nil; "ticket:answer": Said;
-  "ticket:act": Acted; "ticket:move": N & { to: string };
+  "ticket:act": Acted;
   "board:propose": Nil; "board:cancel": Nil; "board:apply": Nil; "board:move": { pin: Pin; to: string; at: number };
   "board:prepare": { kind: string; name: string; version: string }; "board:approve": Approve;
   "list:close": Nil; "list:sort": { sort: string; dir: string }; "list:filter": { filter: string }; "list:open": Opens;

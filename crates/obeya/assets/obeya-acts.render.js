@@ -10,7 +10,7 @@
 import { action } from "./kit/vendor/solid.js";
 import { button, css, el } from "./obeya-kit.js";
 import { again, peek, presses, releases, shown, tickets, view } from "./obeya-data.render.js";
-import { pinNumber, pinOf, plannedOf, why as saidIn } from "./obeya-answers.js";
+import { pinNumber, plannedOf, why as saidIn } from "./obeya-answers.js";
 import { usePage } from "./obeya-page.state.js";
 import { CLOSE_AS, DOWN, aboutTicket, chatTitle, closing, holding, isEpic, isWizard, planOf, planSaid, replying, shipped, stageNameOf } from "./obeya-text.js";
 import { render as markdown } from "./obeya-markdown.js";
@@ -43,7 +43,6 @@ export function events(P) {
     "ticket:answer": (x) => answer(P, x.n, x.text),
     // The ticket view keeps its presses too, beside the ones under the box.
     "ticket:act": (x) => act(P, x.n, x.action),
-    "ticket:move": (x) => move(P, pinOf(x.n), x.to, -1),
     "board:propose": () => proposing(P),
     "board:cancel": () => { set({ sheet: { kind: "milestones", plan: null, save: "idle" } }); P.write("replace"); },
     "board:apply": () => apply(P),
@@ -292,8 +291,8 @@ export async function move(P, pin, to, at) {
 }
 
 /**
- * A move pressed under the chat's box: the ticket's or the epic's presses
- * there show it busy until the move ends.
+ * A move pressed under the chat's box or in the ticket view: the release
+ * there shows it busy until the move ends.
  */
 export const shift = action(function* (/** @type {Page} */ P, /** @type {Pin} */ pin, /** @type {string} */ to, /** @type {number} */ at) {
   mark("move:" + pinNumber(pin));
