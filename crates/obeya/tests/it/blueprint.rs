@@ -219,6 +219,22 @@ fn industrys_answers_to_the_new_presses_read_with_their_pending_press() {
     );
 }
 
+#[test]
+fn a_pending_press_whose_kind_names_no_press_is_none_never_an_answer_sent() {
+    let a = sample(ACT_ANSWER);
+    let doc = |body: &Value| answers::Verbatim::parse(body.to_string().as_bytes()).unwrap();
+    // The answer that waits, as industry sends it, is said as waiting.
+    assert!(obeya::tools::pending(&doc(&a["body"])).is_some());
+    // A kind Obeya does not know reads as a pending, but names no press:
+    // nothing waits, and the helper is told of none (hard rule 4).
+    let mut odd = a["body"].clone();
+    odd["pending"]["kind"] = json!("nudge");
+    let v: answers::View = answers::read(&odd).expect("the view still reads");
+    assert_eq!(v.pending.as_ref().map(|p| p.kind.as_str()), Some("nudge"));
+    assert!(v.waiting().is_none());
+    assert!(obeya::tools::pending(&doc(&odd)).is_none());
+}
+
 #[tokio::test]
 async fn a_reply_is_offered_only_in_the_persons_own_words_and_sends_them_once_pressed() {
     let (w, c) = world("question", asking(Value::Null)).await;
