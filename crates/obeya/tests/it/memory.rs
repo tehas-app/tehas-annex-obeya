@@ -310,7 +310,11 @@ fn vipune_outcomes_are_named_and_never_read_as_no_hits() {
     write_exe(&garbles, VIPUNE_GARBLES);
     let line = doc("aaaaaaaa1", 1, "the console is sluggish");
 
-    let m = VipuneMemory::new(s.clone(), dir.path().join("missing"), obeya::secrets::scrubbed);
+    let m = VipuneMemory::new(
+        s.clone(),
+        dir.path().join("missing"),
+        obeya::secrets::scrubbed,
+    );
     assert_eq!(m.add("alice", &line), Err(Fail::Down));
     assert_eq!(m.search_meaning("alice", "slow", 10), Err(Fail::Down));
     // The words went into the local index all the same.
