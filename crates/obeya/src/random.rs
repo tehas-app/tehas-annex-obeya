@@ -14,3 +14,17 @@ impl Random for System {
             .map_err(|_| Failed)
     }
 }
+
+/// `N` random bytes from the secure source `from`.
+pub(crate) fn bytes<const N: usize>(from: &dyn Random) -> Result<[u8; N], String> {
+    let mut bytes = [0u8; N];
+    from.fill(&mut bytes)
+        .map_err(|_| "the secure random source failed".to_owned())?;
+    Ok(bytes)
+}
+
+/// 32 random bytes from `from` as base64url: a session id nobody can guess.
+pub(crate) fn id(from: &dyn Random) -> Result<String, String> {
+    use base64::Engine as _;
+    bytes::<32>(from).map(|b| base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(b))
+}

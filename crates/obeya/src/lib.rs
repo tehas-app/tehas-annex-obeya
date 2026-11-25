@@ -20,7 +20,7 @@ pub mod industry;
 pub mod live;
 pub mod mask;
 pub mod random;
-mod secrets;
+pub mod secrets;
 pub mod session;
 pub mod tools;
 pub mod turn;
@@ -28,42 +28,3 @@ pub mod web;
 
 pub use obeya_core::{answers, decide};
 pub use obeya_port::Secret;
-pub use secrets::{GATEWAY_KEY_FILE, KEY_MIN, OBEYA_KEY, group_secret, obeya_key, scrubbed};
-
-/// Whether two secrets are equal, in a time that says neither where they
-/// differ nor how long either is: their hashes are compared, every byte.
-fn same(a: &[u8], b: &[u8]) -> bool {
-    let (a, b) = (obeya_core::digest::sha256(a), obeya_core::digest::sha256(b));
-    let diff = a.iter().zip(&b).fold(0u8, |acc, (x, y)| acc | (x ^ y));
-    std::hint::black_box(diff) == 0
-}
-
-/// `N` random bytes from the secure source `from`.
-fn random<const N: usize>(from: &dyn obeya_port::random::Random) -> Result<[u8; N], String> {
-    let mut bytes = [0u8; N];
-    from.fill(&mut bytes)
-        .map_err(|_| "the secure random source failed".to_owned())?;
-    Ok(bytes)
-}
-
-/// 32 random bytes from `from` as base64url: a session id nobody can guess.
-fn random_id(from: &dyn obeya_port::random::Random) -> Result<String, String> {
-    use base64::Engine as _;
-    random::<32>(from).map(|b| base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(b))
-}
-
-/// `s` as HTML text, safe in an element and in a quoted attribute.
-fn escape(s: &str) -> String {
-    let mut out = String::with_capacity(s.len());
-    for c in s.chars() {
-        match c {
-            '&' => out.push_str("&amp;"),
-            '<' => out.push_str("&lt;"),
-            '>' => out.push_str("&gt;"),
-            '"' => out.push_str("&quot;"),
-            '\'' => out.push_str("&#39;"),
-            c => out.push(c),
-        }
-    }
-    out
-}
