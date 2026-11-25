@@ -11,7 +11,6 @@ import { action } from "./kit/vendor/solid.js";
 import { button, css, el } from "./obeya-kit.js";
 import { again, peek, presses, releases, shown, tickets, view } from "./obeya-data.render.js";
 import { pinNumber, plannedOf, why as saidIn } from "./obeya-answers.js";
-import { MOVE } from "./obeya-store.js";
 import { usePage } from "./obeya-page.state.js";
 import { CLOSE_AS, DOWN, aboutTicket, chatTitle, closing, holding, isEpic, isWizard, planOf, planSaid, replying, shipped, stageNameOf } from "./obeya-text.js";
 import { render as markdown } from "./obeya-markdown.js";
@@ -296,7 +295,7 @@ export async function move(P, pin, to, at) {
  * there shows it busy until the move ends.
  */
 export const shift = action(function* (/** @type {Page} */ P, /** @type {Pin} */ pin, /** @type {string} */ to, /** @type {number} */ at) {
-  mark(MOVE + pinNumber(pin));
+  mark("move:" + pinNumber(pin));
   yield move(P, pin, to, at);
 });
 

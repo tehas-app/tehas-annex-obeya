@@ -1,10 +1,10 @@
 // The lookups the models make in what they take (obeya-types.d.ts, State). Pure.
-import { minor } from "./obeya-text.js";
 
 /**
  * @typedef {import("./obeya-types").Chat} Chat
  * @typedef {import("./obeya-types").Line} Line
  * @typedef {import("./obeya-types").Ticket} Ticket
+ * @typedef {import("./obeya-types").Open} Open
  * @typedef {import("./obeya-types").State} State
  * @typedef {import("./obeya-types").Person} Person
  */
@@ -15,9 +15,6 @@ export const ticketOf = (s, n) => (s.tickets || []).find((t) => t.n === n) || nu
 export const places = (s) => s.releases?.places || [];
 /** @param {State} s @param {string | null | undefined} w */
 export const placeOf = (s, w) => places(s).find((x) => x.slot === w);
-/** The releases a ticket or an epic can be moved to. @param {State} s */
-export const releaseChoices = (s) => places(s).filter((x) => x.title).map((x) => ({ slot: x.slot, label: minor(x.title) + " (" + x.slot + ")" }));
-export const MOVE = "move:";
 
 /** The lookups Markdown links with. @param {State} s */
 export function refs(s) {

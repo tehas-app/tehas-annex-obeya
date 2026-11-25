@@ -3,7 +3,7 @@
 // Markdown renderer. Pure.
 import { render } from "./obeya-markdown.js";
 import { ago, closed as closedEntry, closedOf, closedStages, fileLabel, frozenAs, inReview, isEpic, isWizard, minor, opened, shapedWith, shipped, stageName, ticketPresses, tryIt, words } from "./obeya-text.js";
-import { MOVE, placeOf, refs, releaseChoices, ticketOf } from "./obeya-store.js";
+import { placeOf, places, refs, ticketOf } from "./obeya-store.js";
 import { stages } from "./obeya-progress.js";
 /** @import { TicketModel } from "./obeya-types" */
 
@@ -51,7 +51,7 @@ export function model(s, _p, now) {
     // The ticket's debug output, only where the setting is on (D17).
     debug: !!s.experimental && !m.epic,
     ships: t && t.epic && t.release ? { epic: t.epic, in: minor(placeOf(s, t.release)?.title || t.release) } : null,
-    releases: releaseChoices(s), moving: !!s.busy[MOVE + n],
+    releases: places(s).filter((x) => x.title).map((x) => ({ slot: x.slot, label: minor(x.title) + " (" + x.slot + ")" })), moving: !!s.busy["move:" + n],
     parts: (t && t.parts && t.parts.length ? t.parts : []).map((k) => { const p = ticketOf(s, k); return { n: k, title: p ? p.title : "", stage: p ? p.stage : "queue", words: p ? words(p) : "" }; }),
     comments: v.log.filter((e) => !opened(e) && !closedEntry(e)).map((e) => ({ who: e.who || "", at: ago(e.at, now), html: render(e.text || "", R), bot: /\[bot\]$/.test(e.who || "") })),
   };

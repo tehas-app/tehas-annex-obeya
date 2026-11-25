@@ -2,9 +2,11 @@
 // is drawn, Markdown already rendered (escaped) by the one renderer. Pure.
 import { render } from "./obeya-markdown.js";
 import { CHANGE, DOWN, aboutTicket, closeReasons, closedOf, closedStages, closing, fileLabel, frozenAs, inReview, isCurrent, isEpic, isNext, isWizard, minor, ms, planOf, shapedWith, shipped, ticketPresses, tryIt, working } from "./obeya-text.js";
-import { MOVE, placeOf, places, refs, releaseChoices, ticketOf } from "./obeya-store.js";
+import { placeOf, places, refs, ticketOf } from "./obeya-store.js";
 import { stages } from "./obeya-progress.js";
 /** @import { ChatModel, LineView, State, TicketView } from "./obeya-types" */
+
+export { refs, stages };
 
 const NUM = ["No", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten"];
 
@@ -69,11 +71,14 @@ export function presses(s) {
     // with its epic, so it has no release of its own to choose.
     inRelease: !!(t && t.release),
     ships: t && t.epic && t.release ? { epic: t.epic, in: minor(placeOf(s, t.release)?.title || t.release) } : null,
-    releases: releaseChoices(s), moving: !!s.busy[MOVE + n],
+    releases: releaseChoices(s), moving: !!s.busy["move:" + n],
     // The ticket's debug output, only where the setting is on (D17).
     debug: !!s.experimental,
   };
 }
+
+/** The releases a ticket or an epic can be moved to. @param {State} s */
+const releaseChoices = (s) => places(s).filter((x) => x.title).map((x) => ({ slot: x.slot, label: minor(x.title) + " (" + x.slot + ")" }));
 
 /**
  * An epic's own presses, as its head on Milestones has them: its release,
@@ -92,7 +97,7 @@ function epicPresses(s, n) {
   return { n, epic: /** @type {const} */ (true), frozen: !!u.frozen, release: col.slot, front: ui > 0 ? 0 : null,
     close: a && reasons ? { kind: "close", label: "Close epic", enabled: a.enabled !== false, why: a.why || null, busy: !!s.busy["act:" + n + ":close"], reasons } : null,
     plan: t ? { ...planOf(t, (k) => ticketOf(s, k)), busy: !!s.busy["epicplan:" + n] } : null,
-    releases: releaseChoices(s).filter((r) => !isCurrent(r.slot) || isCurrent(col.slot)), moving: !!s.busy[MOVE + n] };
+    releases: releaseChoices(s).filter((r) => !isCurrent(r.slot) || isCurrent(col.slot)), moving: !!s.busy["move:" + n] };
 }
 
 /** @param {State} s @param {unknown} _p @param {number} now */
