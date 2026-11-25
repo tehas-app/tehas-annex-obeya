@@ -10,7 +10,7 @@
 import { button, el, face, use } from "./obeya-kit.js";
 import { again, each, follow, land, live, peek, person, releases, tickets, view, when } from "./obeya-data.render.js";
 import { factory, pinOf, viewOf } from "./obeya-answers.js";
-import { ask, onSignIn, shell } from "./obeya-routes.js";
+import { ask, onPage, onSignIn } from "./obeya-routes.js";
 import { CHAT_ID, at, baseOf, href, order } from "./obeya-route.js";
 import { chatTitle, isWizard, repoName } from "./obeya-text.js";
 import { KEPT, usePage } from "./obeya-page.state.js";
@@ -43,7 +43,7 @@ const cols = () => import("./obeya-columns.js");
  * @returns {{ stop: () => void }}
  */
 function start({ window: w, document: d }) {
-  const sh = shell(d), body = d.body, f = sh.factory, base = baseOf(f), landing = sh.landing;
+  const sh = onPage(d), body = d.body, f = sh.factory, base = baseOf(f), landing = sh.landing;
   use(d, sh.css);
   // The page store holds the person's state. Each write lands at once, so
   // the next read is what was written; a press's action holds them to its end.
@@ -363,7 +363,7 @@ function start({ window: w, document: d }) {
     // The presses under the box, on the ticket or the epic the chat is about.
     "chat:act": later((m, x) => m.act(P, x.n, x.action)),
     "chat:plan-epic": later((m, x) => m.planEpic(P, x.n)),
-    "chat:move": later((m, x) => m.shift(P, pinOf(x.n, !!x.epic), x.to, x.at)),
+    "chat ticket:move": later((m, x) => m.shift(P, pinOf(x.n, !!x.epic), x.to, x.at)),
     "chat:log-show": () => { cols().then((m) => m.hideLog(P, false)); },
     "log:hide": () => { cols().then((m) => m.hideLog(P, true)); },
   };

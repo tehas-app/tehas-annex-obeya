@@ -18,6 +18,8 @@ import { rest } from "../obeya-fit.js";
 import { factory, plannedOf, viewOf } from "../obeya-answers.js";
 
 const NOW = 1_800_000_000_000, H = 3600e3;
+/** The person's zone, day and hour, fixed: UTC, a date in its own words, nine in the morning. @type {import("../obeya-types").Local} */
+const Z = { zone: () => 0, date: (t) => "the day of " + t, hour: 9 };
 const T = (n, title, stage, more = {}) => ({ n, title, url: "https://t.test/" + n, author: "bea", stage, kind: "", says: "", urgent: false, frozen: stage === "plan" || stage === "build", pinned: false, epic: null, isEpic: false, parts: [], release: "next", hold: null, asked: false, ...more });
 const tickets = [T(421, "Dark mode for the dashboard", "queue", { isEpic: true, parts: [424, 425] }), T(424, "Charts read in dark", "review", { epic: 421 }), T(425, "Remove the old wizard route", "review", { kind: "not_ready", epic: 421 }),
   T(431, "Index ticket titles", "stop", { release: "next" }), T(440, "Footer overlaps the chat", "build", { release: "current" }), T(409, "Labels", "ship"), T(457, "Faster first load", "queue", { release: "backlog" })];
@@ -142,14 +144,40 @@ test("composer: commands with their source, and only one's own chats", () => {
   assert.equal(fz.placeholder, "Ask how the work on #440 is going");
 });
 
+test("chat: the hour and the day are the person's own, as the page hands them", () => {
+  assert.deepEqual([9, 12, 17, 18, 23].map((hour) => chat(state(), {}, NOW, { ...Z, hour }).hello.greet), ["Good morning", "Good afternoon", "Good afternoon", "Good evening", "Good evening"]);
+  // NOW is 2027-01-15 08:00 UTC. Lines a day apart, then ones before
+  // midnight UTC and the one after it, as each zone sees them.
+  const D = 864e5, mid = NOW - 8 * H;
+  /** @param {(t: number) => number} zone @param {number[]} ats */
+  const days = (zone, ats = [mid - 3 * D, mid - D + H, mid - H, mid + H]) => {
+    const lines = ats.map((at, i) => ({ seq: i + 1, at, who: "helper", text: "x" }));
+    const m = chat(state({ cur: { cid: "c1", n: null, chat: { ...C("c1", "Builds"), at: mid - 3 * D }, lines, missing: false, loading: false, found: null } }), {}, NOW, { ...Z, zone });
+    return { when: m.topic.when, days: m.lines.map((l) => l.day || "") };
+  };
+  /** A zone `east` hours from UTC, in getTimezoneOffset's minutes. @param {number} east */
+  const at = (east) => () => -east * 60;
+  assert.deepEqual(days(at(0)), { when: "the day of " + (mid - 3 * D), days: ["", "Yesterday", "", "Today"] });
+  // Two hours east, the line an hour before midnight UTC is already today.
+  assert.deepEqual(days(at(2)), { when: "the day of " + (mid - 3 * D), days: ["", "Yesterday", "Today", ""] });
+  // Five hours west, the line an hour after midnight UTC is still yesterday,
+  // and the one two days back has its date.
+  assert.deepEqual(days(at(-5)), { when: "the day of " + (mid - 3 * D), days: ["", "the day of " + (mid - D + H), "Yesterday", ""] });
+  // The clocks go forward at midnight UTC, from one hour east to two. A line
+  // at 22:30 UTC is 23:30 local, yesterday, read with its own offset; read
+  // with now's offset it would be 00:30, today.
+  const cut = (/** @type {number} */ t) => (t < mid ? -60 : -120);
+  assert.deepEqual(days(cut, [mid - 3 * D, mid - D + H, mid - 1.5 * H, mid + H]).days, ["", "Yesterday", "", "Today"]);
+});
+
 test("chat: the greeting, then a ticket's progress and its lines", () => {
-  const h = chat(state(), {}, NOW);
+  const h = chat(state(), {}, NOW, Z);
   assert.equal(h.mode, "hello");
   assert.equal(h.hello.says, "Two things need you, and one ticket is being worked on.");
   assert.equal(h.hello.release, "How is 0.9 going?");
   const lines = [{ seq: 1, at: NOW, who: "person", text: "**Hi**" }, { seq: 2, at: NOW, who: "status", text: "Building has started.", status: { n: 431, from: "stop", to: "build", by: "person" } },
     { seq: 3, at: NOW, who: "helper", text: "Pick", choices: { offer: false, chosen: null, items: [{ id: "a", label: "An idea", enabled: true }] } }];
-  const m = chat(state({ cur: { cid: "c1", n: 431, chat: C("c1", "Index ticket titles", "ticket", 431), lines, missing: false, loading: false, found: 3 } }), {}, NOW);
+  const m = chat(state({ cur: { cid: "c1", n: 431, chat: C("c1", "Index ticket titles", "ticket", 431), lines, missing: false, loading: false, found: 3 } }), {}, NOW, Z);
   assert.equal(m.mode, "chat");
   assert.equal(m.progress.stages.length, 6);
   assert.deepEqual([m.progress.stages[0].name, m.progress.stages[0].mark], ["Idea", "done"]);
@@ -158,7 +186,7 @@ test("chat: the greeting, then a ticket's progress and its lines", () => {
   assert.equal(m.progressOf, 431);
   // A ticket closed has left the open list: its progress is still about it,
   // read from its view (D15).
-  const gone = chat(state({ tickets: [], cur: { cid: "c9", n: 999, chat: C("c9", "Gone", "ticket", 999), lines: [], missing: false, loading: false, found: null } }), {}, NOW);
+  const gone = chat(state({ tickets: [], cur: { cid: "c9", n: 999, chat: C("c9", "Gone", "ticket", 999), lines: [], missing: false, loading: false, found: null } }), {}, NOW, Z);
   assert.deepEqual([gone.progress, gone.progressOf], [null, 999]);
   assert.match(m.lines[0].html, /<strong>Hi<\/strong>/);
   assert.equal(m.lines[1].status.to, "Production");
@@ -172,7 +200,7 @@ test("chat: a line of an unknown kind, or with blocks, is drawn as its text (D31
   const blocks = [{ type: "chart", series: [1, 2] }];
   const lines = [{ seq: 1, at: NOW, who: "card", text: "Two **builds** this week.", blocks, later: { x: 1 } },
     { seq: 2, at: NOW, who: "helper", text: "Both passed.", blocks }];
-  const m = chat(state({ cur: { cid: "c1", n: null, chat: C("c1", "Builds"), lines, missing: false, loading: false, found: null } }), {}, NOW);
+  const m = chat(state({ cur: { cid: "c1", n: null, chat: C("c1", "Builds"), lines, missing: false, loading: false, found: null } }), {}, NOW, Z);
   assert.deepEqual(m.lines.map((v) => [v.who, v.text]), [["card", "Two **builds** this week."], ["helper", "Both passed."]]);
   assert.match(m.lines[0].html, /Two <strong>builds<\/strong> this week\./);
   assert.match(m.lines[1].html, /Both passed\./);
@@ -183,7 +211,7 @@ test("chat: a line of an unknown kind, or with blocks, is drawn as its text (D31
 test("chat: a millwright's open ask on the ticket shows its options in the chat (A15)", () => {
   const cur = { cid: "c1", n: 431, chat: C("c1", "Index ticket titles", "ticket", 431), lines: [], missing: false, loading: false, found: null };
   // The chat's own model has no view: the stages show from the ticket's row.
-  const none = chat(state({ cur }), {}, NOW);
+  const none = chat(state({ cur }), {}, NOW, Z);
   assert.equal(none.progress.ask, null);
   assert.deepEqual(none.progress, progress(state({ cur }), null));
   const ask = { question: "Merge or wait?", options: ["Merge", "Wait"], answers: true };
@@ -204,14 +232,14 @@ test("chat: an offer to add a point to the ticket's text shows the point before 
   const items = [{ id: "c1", label: "Add to the ticket", enabled: true }, { id: "c2", label: "Not now", enabled: true }];
   const lines = [{ seq: 6, at: NOW, who: "helper", text: "Press Add to the ticket.", adds: { n: 431, point: "Keep the last words." }, choices: { offer: true, chosen: null, items } }];
   const cur = { cid: "c1", n: 431, chat: C("c1", "Index ticket titles", "ticket", 431), lines, missing: false, loading: false, found: null };
-  const m = chat(state({ cur }), {}, NOW);
+  const m = chat(state({ cur }), {}, NOW, Z);
   assert.deepEqual(m.lines[0].adds, { n: 431, point: "Keep the last words.", shaped: null });
   assert.ok(m.lines[0].choices.offer && m.lines[0].choices.items[0].enabled);
   // The factory cannot be read: the press is off, and the point still shows.
-  const down = chat(state({ cur, readable: false }), {}, NOW);
+  const down = chat(state({ cur, readable: false }), {}, NOW, Z);
   assert.equal(down.lines[0].adds.point, "Keep the last words.");
   assert.ok(!down.lines[0].choices.items[0].enabled);
-  const plain = chat(state({ cur: { ...cur, lines: [{ seq: 7, at: NOW, who: "helper", text: "Done." }] } }), {}, NOW);
+  const plain = chat(state({ cur: { ...cur, lines: [{ seq: 7, at: NOW, who: "helper", text: "Done." }] } }), {}, NOW, Z);
   assert.equal(plain.lines[0].adds, undefined);
 });
 
@@ -221,17 +249,17 @@ test("chat: a turn a plugin shaped names it on every proposal, and its links are
   const lines = [{ seq: 6, at: NOW, who: "helper", text: link, shaped: ["Spec interview"], adds: { n: 431, point: "Keep the last words.", shaped: ["Spec interview"] }, choices: { offer: true, chosen: null, items } },
     { seq: 7, at: NOW, who: "helper", text: link }];
   const cur = { cid: "c1", n: 431, chat: C("c1", "Index ticket titles", "ticket", 431), lines, missing: false, loading: false, found: null };
-  const m = chat(state({ cur }), {}, NOW);
+  const m = chat(state({ cur }), {}, NOW, Z);
   assert.deepEqual(m.lines[0].adds, { n: 431, point: "Keep the last words.", shaped: "Shaped with Spec interview" });
   assert.doesNotMatch(m.lines[0].html, /<a /);
   assert.match(m.lines[0].html, /\[the guide\]\(https:\/\/x\.test\/g\)/);
   assert.match(m.lines[1].html, /<a href="https:\/\/x\.test\/g"/);
-  const edit = chat(state({ cur: { ...cur, lines: [{ seq: 8, at: NOW, who: "helper", text: "Change it.", shaped: ["Spec interview"], edit: { n: 431, titleWas: "a", title: "a", was: "x", body: "y", state: "open" } }] } }), {}, NOW);
+  const edit = chat(state({ cur: { ...cur, lines: [{ seq: 8, at: NOW, who: "helper", text: "Change it.", shaped: ["Spec interview"], edit: { n: 431, titleWas: "a", title: "a", was: "x", body: "y", state: "open" } }] } }), {}, NOW, Z);
   assert.equal(edit.lines[0].edit.shaped, "Shaped with Spec interview");
   // The draft card says it in its head, and its text's links are text too.
   const d = { kind: "idea", title: "Print", body: link, epic: null, split: false, subs: [], filed: null, shaped: { skills: ["specs@0123:grill"], labels: ["Spec interview"] } };
   const w = { cid: "c2", n: null, chat: C("c2", "Print", "wizard", null, { draft: "open" }), lines: [{ seq: 4, at: NOW, who: "helper", text: "", shaped: ["Spec interview"], draft: d }], missing: false, loading: false, found: null };
-  const card = chat(state({ cur: w }), {}, NOW).lines[0].draft;
+  const card = chat(state({ cur: w }), {}, NOW, Z).lines[0].draft;
   assert.equal(card.shaped, "Shaped with Spec interview");
   assert.doesNotMatch(card.html, /<a /);
   // Its ticket view shows no File press: it is filed from the card, whole.
@@ -244,15 +272,15 @@ test("chat: a turn a plugin shaped names it on every proposal, and its links are
 test("chat: the draft card is the latest draft's, while it is open", () => {
   const d = { kind: "idea", title: "Search", body: "What: a box.", epic: null, split: true, subs: [{ title: "a", on: true }, { title: "b", on: true }, { title: "c", on: false }], filed: null };
   const lines = [{ seq: 4, at: NOW, who: "helper", text: "Old", draft: d }, { seq: 5, at: NOW, who: "helper", text: "New", draft: d }];
-  const m = chat(state({ cur: { cid: "c2", n: null, chat: C("c2", "Search", "wizard", null, { draft: "open" }), lines, missing: false, loading: false, found: null } }), {}, NOW);
+  const m = chat(state({ cur: { cid: "c2", n: null, chat: C("c2", "Search", "wizard", null, { draft: "open" }), lines, missing: false, loading: false, found: null } }), {}, NOW, Z);
   assert.equal(m.lines[0].draft, undefined);
   assert.equal(m.lines[1].draft.file, "File 3 tickets");
   // Into an epic, only the ticked sub-tickets are filed.
-  const into = chat(state({ cur: { cid: "c2", n: null, chat: C("c2", "Search", "wizard", null, { draft: "open" }), lines: [{ ...lines[1], draft: { ...d, epic: 430 } }], missing: false, loading: false, found: null } }), {}, NOW);
+  const into = chat(state({ cur: { cid: "c2", n: null, chat: C("c2", "Search", "wizard", null, { draft: "open" }), lines: [{ ...lines[1], draft: { ...d, epic: 430 } }], missing: false, loading: false, found: null } }), {}, NOW, Z);
   assert.equal(into.lines[0].draft.file, "File 2 tickets");
   // Each sub-ticket's What and Done when is drawn under its title (D11).
   const told = { ...d, subs: [{ title: "a", body: "## What\n\nA box.\n\n## Done when\n\n- It finds.", on: true }, { title: "b", on: true }] };
-  const shown = chat(state({ cur: { cid: "c2", n: null, chat: C("c2", "Search", "wizard", null, { draft: "open" }), lines: [{ ...lines[1], draft: told }], missing: false, loading: false, found: null } }), {}, NOW);
+  const shown = chat(state({ cur: { cid: "c2", n: null, chat: C("c2", "Search", "wizard", null, { draft: "open" }), lines: [{ ...lines[1], draft: told }], missing: false, loading: false, found: null } }), {}, NOW, Z);
   const [a, b] = shown.lines[0].draft.subs;
   assert.match(a.html, /What/); assert.match(a.html, /Done when/); assert.match(a.html, /<li>It finds\.<\/li>/);
   assert.equal(b.html, "");
@@ -260,14 +288,14 @@ test("chat: the draft card is the latest draft's, while it is open", () => {
 
 test("chat: sub-tickets filed into an epic make the chat about the epic", () => {
   const joined = C("c3", "Search", "wizard", null, { draft: "filed", filed: 430, joined: true });
-  const m = chat(state({ cur: { cid: "c3", n: null, chat: joined, lines: [], missing: false, loading: false, found: null } }), {}, NOW);
+  const m = chat(state({ cur: { cid: "c3", n: null, chat: joined, lines: [], missing: false, loading: false, found: null } }), {}, NOW, Z);
   assert.equal(m.topic.opens, "Open the epic");
   // A filed draft's title leads with the id it was filed as; an epic is moved whole, never prioritized.
   assert.deepEqual([m.topic.n, m.topic.epic, m.topic.prio], [430, false, null]);
   const s = side(state({ chats: [joined] }), {}, NOW);
   assert.equal(s.chats[0].state, "Filed into #430");
   assert.ok(s.chats[0].epic);
-  const plain = chat(state({ cur: { cid: "c3", n: null, chat: { ...joined, joined: false }, lines: [], missing: false, loading: false, found: null } }), {}, NOW);
+  const plain = chat(state({ cur: { cid: "c3", n: null, chat: { ...joined, joined: false }, lines: [], missing: false, loading: false, found: null } }), {}, NOW, Z);
   assert.equal(plain.topic.opens, "Open the ticket");
 });
 
@@ -460,10 +488,10 @@ test("the factory cannot be read: tickets and releases say so, presses are off, 
   const lines = [{ seq: 1, at: NOW, who: "helper", text: "Hold it?", choices: offer }, { seq: 2, at: NOW, who: "helper", text: "Could not answer.", choices: again, failed: true },
     { seq: 3, at: NOW, who: "helper", text: "Shall I?", choices: reply }];
   const cur = { cid: "sb9x4tk3q", n: null, chat: state().chats[0], lines, missing: false, loading: false, found: null };
-  const m = chat(state({ ...down, cur }), {}, NOW);
+  const m = chat(state({ ...down, cur }), {}, NOW, Z);
   assert.deepEqual(m.lines.map((l) => [l.choices.items[0].enabled, !!l.failed]), [[false, false], [true, true], [true, false]]);
   assert.equal(m.lines[0].choices.items[0].why, "Cannot read the factory now.");
-  const up = chat(state({ cur }), {}, NOW);
+  const up = chat(state({ cur }), {}, NOW, Z);
   assert.deepEqual(up.lines.map((l) => l.choices.items[0].enabled), [true, true, true]);
 });
 
@@ -473,7 +501,7 @@ test("chat and ticket: a ticket ready to merge offers where to try it, only at a
     ready(2, "#424 is ready to merge.", undefined),
     ready(3, "#424 is ready to merge. Try it: x.test", { url: "javascript:alert(1)", host: "x.test" }),
     ready(4, "#424 is ready to merge. Try it: other.test", { url: "https://uat-454.acme.tehas/", host: "uat-454.acme.tehas" })];
-  const m = chat(state({ cur: { cid: "c1", n: 424, chat: C("c1", "Charts read in dark", "ticket", 424), lines, missing: false, loading: false, found: null } }), {}, NOW);
+  const m = chat(state({ cur: { cid: "c1", n: 424, chat: C("c1", "Charts read in dark", "ticket", 424), lines, missing: false, loading: false, found: null } }), {}, NOW, Z);
   assert.deepEqual(m.lines[0].try, { url: "https://uat-454.acme.tehas/", host: "uat-454.acme.tehas" });
   assert.doesNotMatch(m.lines[0].html, /Try it/);
   assert.match(m.lines[0].html, /is ready to merge\.<\/p>$/);
@@ -570,7 +598,7 @@ test("an epic's Ask for a blueprint: its tickets not started, and why the others
 
 test("chat: the head's title leads with the ticket's id, and its corner has Prioritize and the logbook's press", () => {
   const tc = C("t4", "Index ticket titles", "ticket", 431);
-  const open = (c, p = {}) => chat(state({ cur: { cid: c.cid, n: c.ticket, chat: c, lines: [], missing: false, loading: false, found: null }, ...p }), {}, NOW).topic;
+  const open = (c, p = {}) => chat(state({ cur: { cid: c.cid, n: c.ticket, chat: c, lines: [], missing: false, loading: false, found: null }, ...p }), {}, NOW, Z).topic;
   const t = open(tc);
   assert.deepEqual([t.n, t.epic, t.opens, t.prio, t.logShow], [431, false, "Open the ticket", 431, false]);
   // Put away, the logbook comes back by a press in the corner.

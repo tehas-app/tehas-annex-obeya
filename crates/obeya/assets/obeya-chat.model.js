@@ -4,18 +4,18 @@ import { render } from "./obeya-markdown.js";
 import { CHANGE, DOWN, PULLS_UNREAD, aboutTicket, closeReasons, closedOf, closedStages, closing, fileLabel, frozenAs, inReview, isCurrent, isEpic, isNext, isWizard, minor, ms, planOf, shapedWith, shipped, ticketPresses, tryIt, working } from "./obeya-text.js";
 import { placeOf, places, refs, ticketOf } from "./obeya-store.js";
 import { stages } from "./obeya-progress.js";
-/** @import { ChatModel, LineView, State, TicketView } from "./obeya-types" */
+/** @import { ChatModel, LineView, Local, State, TicketView } from "./obeya-types" */
 
 export { refs, stages };
 
 const NUM = ["No", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten"];
 
-/** @param {number} at @param {number} now */
-function day(at, now) {
+/** @param {number} at @param {number} now @param {Local} z */
+function day(at, now, z) {
   /** @param {number} x */
-  const d = (x) => Math.floor((ms(x) - new Date(ms(x)).getTimezoneOffset() * 60000) / 864e5);
+  const d = (x) => Math.floor((ms(x) - z.zone(ms(x)) * 60000) / 864e5);
   const k = d(now) - d(at);
-  return k === 0 ? "Today" : k === 1 ? "Yesterday" : new Date(ms(at)).toLocaleDateString("en-GB", { day: "numeric", month: "long" });
+  return k === 0 ? "Today" : k === 1 ? "Yesterday" : z.date(ms(at));
 }
 
 /**
@@ -42,15 +42,7 @@ export function progress(s, v) {
 }
 
 
-/**
- * The presses of what the chat is about, drawn under the box. For a filed
- * ticket: industry's, its place on Milestones and its release, from
- * industry's view of it (`s.view`) once that is read. For an epic: its
- * own, from the releases. None for a draft or a factory that cannot be
- * read. The frozen band is never among the presses (D5): it is a note over
- * the stream in a ticket's chat, and over the presses in the ticket view.
- * @param {State} s
- */
+/** The presses under the box (Pressed, obeya-types.d.ts). @param {State} s */
 export function presses(s) {
   const c = s.cur.chat, n = c ? (isWizard(c) ? c.filed : c.ticket) : s.cur.n;
   if (!n || !s.readable) return null;
@@ -93,14 +85,14 @@ function epicPresses(s, n) {
     releases: releaseChoices(s).filter((r) => !isCurrent(r.slot) || isCurrent(col.slot)), moving: !!s.busy["move:" + n] };
 }
 
-/** @param {State} s @param {unknown} _p @param {number} now */
-export function model(s, _p, now) {
+/** @param {State} s @param {unknown} _p @param {number} now @param {Local} z */
+export function model(s, _p, now, z) {
   const cur = s.cur, c = cur.chat, R = refs(s), tk = ticketOf(s, cur.n || (c && !isWizard(c) ? c.ticket : null));
   /** @type {ChatModel} */
   const m = { mode: cur.missing ? "missing" : cur.loading && !cur.lines.length ? "loading" : !c && !cur.lines.length ? "hello" : "chat", busy: !!(c && c.busy) || !!s.busy["say"], found: cur.found,
     cid: cur.cid || "", helper: c ? c.helper : "", progress: null, progressOf: null, lines: [] };
   if (m.mode === "hello") {
-    const h = new Date(now - s.skew).getHours(), n = s.needs.length, w = (s.tickets || []).filter((t) => working(t.stage)).length;
+    const h = z.hour, n = s.needs.length, w = (s.tickets || []).filter((t) => working(t.stage)).length;
     const next = places(s).find((x) => isNext(x.slot));
     m.hello = {
       greet: h < 12 ? "Good morning" : h < 18 ? "Good afternoon" : "Good evening", login: s.login,
@@ -115,7 +107,7 @@ export function model(s, _p, now) {
     const filed = isWizard(c) ? c.filed : c.ticket, ft = ticketOf(s, filed);
     m.topic = { kind: c.kind, n: filed, epic: isEpic(c), title: c.title || (tk ? tk.title : "New chat"), cid: c.cid, helper: c.helper, pinned: c.pinned,
       open: !isWizard(c) || draft || !!c.filed, opens: isEpic(c) || c.joined ? "Open the epic" : aboutTicket(c) || c.filed ? "Open the ticket" : "Open the draft",
-      when: day(c.at, now), own: !isWizard(c) || !!c.title, busyPin: !!s.busy["pin:" + c.cid],
+      when: day(c.at, now, z), own: !isWizard(c) || !!c.title, busyPin: !!s.busy["pin:" + c.cid],
       // A ticket in a release can be prioritized on Milestones; an epic is moved whole there.
       prio: ft && !ft.isEpic && ft.release && !isEpic(c) && !c.joined ? ft.n : null,
       logShow: !!filed && !!s.logHidden };
@@ -129,7 +121,7 @@ export function model(s, _p, now) {
   m.lines = cur.lines.map((l) => {
     /** @type {LineView} */
     const v = { seq: l.seq, who: l.who, key: l.seq || "p" + cur.lines.indexOf(l), html: "", text: l.text };
-    const d = l.at ? day(l.at, now) : "Today";
+    const d = l.at ? day(l.at, now, z) : "Today";
     if (prev && d !== prev) v.day = d;
     prev = d;
     // A status line is plain words, as the prototype's. Ready to merge, the
