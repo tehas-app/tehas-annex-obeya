@@ -1595,8 +1595,17 @@ Written by industry; every table refuses unknown keys (`src/config.rs:16-89`, a 
 | `obeya.experimental` | bool, default false | v0.6.2 |
 | `gateway_url` | http(s) URL | v0.1.0 |
 | `workshop.url`, `workshop.landing` | URL; origin | v0.1.0 |
-| `industry_version` | `X.Y.Z`; `-beta.N` and `-rc.N` from v0.5.2 | v0.1.0 |
+| `industry_version` | `X.Y.Z`; `-beta.N` and `-rc.N` from v0.5.2; `-alpha.N` from v1.0.0, additively | v0.1.0 |
 | `factories.<f>.dashboard` | origin or null | v0.1.0 |
+
+`industry_version` takes an industry alpha, `X.Y.Z-alpha.N`, from
+v1.0.0 (decided by the owner, 2026-11-25). Without it Obeya 1.0 would
+stop with 78 against an industry alpha, and its canary would wait for
+industry's beta. It widens a frozen contract additively: every
+`industry_version` an older Obeya took, this one takes too.
+`is_version` (`src/config.rs`) holds one rule for the three stage words,
+`alpha`, `beta` and `rc`: a stage, a dot and a number, nothing after it.
+`tests/it/config.rs` checks that each stage takes and refuses the same.
 
 ### The `tehas-obeya serve` command line and exit codes
 
