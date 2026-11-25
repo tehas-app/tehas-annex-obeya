@@ -4,8 +4,8 @@
 # the assets of the tag its settings pin and checks them with the public
 # half of that key, which the owner keeps in the settings repository.
 #
-# Assets of a release vX.Y.Z (or an alpha vX.Y.Z-alpha.N, published as a
-# pre-release), for ARCH x86_64 and aarch64:
+# Assets of a release vX.Y.Z (or an alpha vX.Y.Z-alpha.N or a beta
+# vX.Y.Z-beta.N, published as a pre-release), for ARCH x86_64 and aarch64:
 #   tehas-obeya-vX.Y.Z-linux-ARCH.tar.gz          tehas-obeya, alone, at the top
 #   tehas-obeya-vX.Y.Z-linux-ARCH.tar.gz.sha256   its hash, for sha256sum -c
 #   tehas-obeya-vX.Y.Z-linux-ARCH.tar.gz.minisig  its signature
@@ -13,15 +13,18 @@
 # Each signature's trusted comment is "tehas-obeya <tag> <file>", which
 # industry checks, so a signed file of another tag or product is refused.
 #
-# Secret: OBEYA_MINISIGN_SECRET_KEY, the whole secret key file (no
-# password). Variable: OBEYA_MINISIGN_PUBLIC_KEY, its public half, the same
-# file the settings repository holds. docs/releasing.md has the owner's
-# one-time steps.
+# Secret, in the environment `release` and nowhere else:
+# OBEYA_MINISIGN_SECRET_KEY, the whole secret key file (no password). The
+# environment takes only tags and waits for a reviewer, so a tag is signed
+# only after a person approves its run. Variable: OBEYA_MINISIGN_PUBLIC_KEY,
+# its public half, the same file the settings repository holds.
+# docs/releasing.md has the owner's one-time steps.
 name: release
 on:
   push:
-    # A release vX.Y.Z, or an alpha vX.Y.Z-alpha.N (the owner, 2026-11-24).
-    tags: ['v[0-9]+.[0-9]+.[0-9]+', 'v[0-9]+.[0-9]+.[0-9]+-alpha.[0-9]+']
+    # A release vX.Y.Z, an alpha vX.Y.Z-alpha.N (the owner, 2026-11-24), or a
+    # beta vX.Y.Z-beta.N (the owner, 2026-11-25).
+    tags: ['v[0-9]+.[0-9]+.[0-9]+', 'v[0-9]+.[0-9]+.[0-9]+-alpha.[0-9]+', 'v[0-9]+.[0-9]+.[0-9]+-beta.[0-9]+']
 permissions:
   contents: read
 defaults:
@@ -39,6 +42,9 @@ jobs:
     # The org's own runner, as the gate and industry's release run: GitHub's
     # hosted runners bill the account, and 0.6.5's release was refused there.
     runs-on: [self-hosted, tehas]
+    # The signing key is the environment's secret, so this job waits for the
+    # environment's reviewer, and a branch can never reach the key.
+    environment: release
     timeout-minutes: 60
     permissions:
       contents: write
@@ -50,7 +56,7 @@ jobs:
           persist-credentials: false
       - name: the tag is the program's version
         run: |
-          [[ $TAG =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-alpha\.[0-9]+)?$ ]] || { echo "not a release tag: $TAG" >&2; exit 1; }
+          [[ $TAG =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-(alpha|beta)\.[0-9]+)?$ ]] || { echo "not a release tag: $TAG" >&2; exit 1; }
           version=$(sed -n 's/^version = "\(.*\)"$/\1/p' crates/obeya/Cargo.toml | head -1)
           [ "v$version" = "$TAG" ] || { echo "crates/obeya is $version, the tag is $TAG" >&2; exit 1; }
           echo "DIST=$RUNNER_TEMP/dist" >>"$GITHUB_ENV"
@@ -123,8 +129,9 @@ jobs:
         run: |
           api=https://api.github.com/repos/$REPO
           auth=(-H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json")
-          # An alpha is published as a pre-release, so it is never the latest.
-          pre=false; [[ $TAG == *-alpha.* ]] && pre=true
+          # An alpha or a beta is published as a pre-release, so it is never
+          # the latest.
+          pre=false; [[ $TAG == *-alpha.* || $TAG == *-beta.* ]] && pre=true
           body=$(jq -n --arg tag "$TAG" --argjson pre "$pre" '{tag_name: $tag, name: $tag, draft: true, prerelease: $pre, generate_release_notes: true}')
           # A draft until every asset is on it, so no one downloads a
           # release that is missing its signature.

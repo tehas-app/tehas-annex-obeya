@@ -35,10 +35,10 @@ mkdir -p "$dir"
 minisign -G -W -p "$pub" -s "$sec" >/dev/null
 chmod 600 "$sec"
 
-gh secret set OBEYA_MINISIGN_SECRET_KEY --repo "$repo" <"$sec"
+gh secret set OBEYA_MINISIGN_SECRET_KEY --repo "$repo" --env release <"$sec"
 gh variable set OBEYA_MINISIGN_PUBLIC_KEY --repo "$repo" <"$pub"
 
-echo "Stored the secret OBEYA_MINISIGN_SECRET_KEY and the variable OBEYA_MINISIGN_PUBLIC_KEY in $repo."
+echo "Stored the secret OBEYA_MINISIGN_SECRET_KEY in the environment release of $repo, and the variable OBEYA_MINISIGN_PUBLIC_KEY in $repo."
 echo "The secret key stays at $sec; keep it with your other secrets."
 echo "Commit this public key to the settings repository as industry/obeya-minisign.pub:"
 echo

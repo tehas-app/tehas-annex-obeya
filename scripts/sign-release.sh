@@ -14,7 +14,7 @@ set -euo pipefail
 
 [ $# -eq 4 ] || { sed -n '2,12p' "$0" >&2; exit 64; }
 tag=$1 dist=$2 secret=$3 public=$4
-[[ $tag =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-alpha\.[0-9]+)?$ ]] || { echo "not a release tag: $tag" >&2; exit 64; }
+[[ $tag =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-(alpha|beta)\.[0-9]+)?$ ]] || { echo "not a release tag: $tag" >&2; exit 64; }
 [ -s "$secret" ] || { echo "no secret key in $secret" >&2; exit 1; }
 [ -s "$public" ] || { echo "no public key in $public" >&2; exit 1; }
 shopt -s nullglob

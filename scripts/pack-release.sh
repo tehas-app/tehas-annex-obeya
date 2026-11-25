@@ -16,7 +16,7 @@ set -euo pipefail
 
 [ $# -eq 4 ] || { sed -n '2,14p' "$0" >&2; exit 64; }
 tag=$1 dist=$2 arch=$3 program=$4
-[[ $tag =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-alpha\.[0-9]+)?$ ]] || { echo "not a release tag: $tag" >&2; exit 64; }
+[[ $tag =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-(alpha|beta)\.[0-9]+)?$ ]] || { echo "not a release tag: $tag" >&2; exit 64; }
 case $arch in x86_64 | aarch64) ;; *) echo "not an architecture: $arch" >&2; exit 64 ;; esac
 [ -f "$program" ] || { echo "no program at $program" >&2; exit 1; }
 

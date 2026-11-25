@@ -34,6 +34,12 @@ left=$(cd "$tmp/dist" && printf '%s ' *)
 
 "$root/scripts/pack-release.sh" v0.0.1-alpha.2 "$tmp/alpha" x86_64 "$tmp/program" >/dev/null ||
   fail "an alpha tag is refused"
+"$root/scripts/pack-release.sh" v0.0.1-beta.1 "$tmp/beta" x86_64 "$tmp/program" >/dev/null ||
+  fail "a beta tag is refused"
+[ -f "$tmp/beta/tehas-obeya-v0.0.1-beta.1-linux-x86_64.tar.gz" ] || fail "a beta tag packs under another name"
+if "$root/scripts/pack-release.sh" v0.0.1-beta "$tmp/y" x86_64 "$tmp/program" 2>/dev/null; then
+  fail "a beta tag without its number was packed"
+fi
 if "$root/scripts/pack-release.sh" v0.0.1-rc.1 "$tmp/y" x86_64 "$tmp/program" 2>/dev/null; then
   fail "a release candidate tag is taken"
 fi
