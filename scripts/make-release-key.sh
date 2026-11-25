@@ -36,8 +36,8 @@ umask 077
 mkdir -p "$dir"
 # The password is asked for twice and compared, then given to minisign and
 # to gh on standard input, so the key and the secret cannot differ.
-read -rsp "The key's password: " password && echo
-read -rsp "The same password again: " again && echo
+IFS= read -rsp "The key's password: " password && echo
+IFS= read -rsp "The same password again: " again && echo
 [ -n "$password" ] || { echo "a release key needs a password" >&2; exit 1; }
 [ "$password" = "$again" ] || { echo "the two passwords differ" >&2; exit 1; }
 printf '%s\n%s\n' "$password" "$password" | minisign -G -p "$pub" -s "$sec" >/dev/null
