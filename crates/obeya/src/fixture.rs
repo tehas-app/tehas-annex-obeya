@@ -76,6 +76,14 @@ const TOOK: [(u64, i64, i64); 6] = [
 /// hopeful date (D6).
 const SEEDED_427: &str = "#427 is being built: writing the code, at step 6 of 11. It cannot be paused or pulled from the production line until the work is done. Going by the last 6 finished tickets, it takes at least 5 hours more. It may take longer.";
 
+/// What industry's sync pass sends when it ends, as its `Change::Queue`
+/// does: read the queue, the tickets and the releases again. A ticket's
+/// state changes only there, and every state is in the releases basis.
+const SYNC_PASS: [Hint; 3] = [Hint::Queue, Hint::Tickets, Hint::Releases];
+
+/// What the fixture sends when the factory takes up a person's press.
+const TAKEN: [Hint; 1] = [Hint::Tickets];
+
 /// The prototype's sample news: when, which ticket, its state then.
 const NEWS: [(u64, u64, &str); 5] = [
     (8000, 427, "review"),
@@ -1656,8 +1664,9 @@ impl World {
         let _ = self.events.send(h);
     }
 
-    /// Sets a ticket's state, as the factory would, and says so.
-    fn set_state(&self, n: u64, state: &str) {
+    /// Sets a ticket's state, as the factory would, and says so: the
+    /// ticket's own hint, then `then`.
+    fn set_state(&self, n: u64, state: &str, then: &[Hint]) {
         let changed = {
             let mut s = self.lock();
             let changed = match s.items.get_mut(&n) {
@@ -1680,7 +1689,9 @@ impl World {
         };
         if changed {
             self.tell(Hint::Ticket(Some(n)));
-            self.tell(Hint::Tickets);
+            for h in then {
+                self.tell(h.clone());
+            }
         }
     }
 
@@ -1735,7 +1746,7 @@ impl World {
             tokio::spawn(async move {
                 tokio::time::sleep(REPLY_TAKEN).await;
                 if world.lock().generation == g {
-                    world.set_state(BLUEPRINTED, "plan");
+                    world.set_state(BLUEPRINTED, "plan", &TAKEN);
                 }
             });
         }
@@ -1758,7 +1769,7 @@ impl World {
         tokio::spawn(async move {
             tokio::time::sleep(MOVES_AFTER).await;
             if world.lock().generation == g {
-                world.set_state(n, state);
+                world.set_state(n, state, &TAKEN);
             }
         });
     }
@@ -1941,7 +1952,7 @@ impl Fixture for World {
             tokio::spawn(async move {
                 tokio::time::sleep(Duration::from_millis(at)).await;
                 if world.lock().generation == g {
-                    world.set_state(n, state);
+                    world.set_state(n, state, &SYNC_PASS);
                 }
             });
         }
