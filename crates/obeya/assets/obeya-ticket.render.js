@@ -3,7 +3,7 @@ import { Errored, Loading, createEffect, html, isPending, latest, untrack } from
 import { usePage } from "./obeya-page.state.js";
 import { view } from "./obeya-data.render.js";
 import { viewOf } from "./obeya-answers.js";
-import { debugPress, epicId, foot, frozen, head, icon, line, md, num, part as memo, press, pressing, skeleton, useModel, viewOn } from "./obeya-parts.render.js";
+import { btn, debugPress, epicId, foot, frozen, head, icon, line, md, num, part as memo, press, pressing, skeleton, useModel, viewOn } from "./obeya-parts.render.js";
 import { PRIO } from "./obeya-prioritize.js";
 import { DOWN, asks, closing, isWizard } from "./obeya-text.js";
 import { model } from "./obeya-ticket.model.js";
@@ -43,8 +43,6 @@ export const mount = viewOn((props, ctx, host) => {
     return s.sheet && s.sheet.kind === "ticket" ? (c ? (isWizard(c) ? c.filed : c.ticket) : s.cur.n) || null : null;
   });
   const close = () => emit("close");
-  /** @param {string} cls @param {string} text @param {(e: MouseEvent) => void} fn @param {{ disabled?: boolean, busy?: boolean, title?: string | null }} [o] */
-  const btn = (cls, text, fn, o = {}) => html`<button class=${cls} type="button" disabled=${!!(o.disabled || o.busy)} aria-busy=${o.busy ? "true" : null} title=${o.title || null} onClick=${fn}>${text}</button>`;
   /** @param {string} title @param {unknown} node */
   const sec = (title, node, cls = "") => html`<section class=${"obeya-sheet-sec" + (cls ? " " + cls : "")}><h3>${title}</h3>${node}</section>`;
   /** @param {TicketModel} x */

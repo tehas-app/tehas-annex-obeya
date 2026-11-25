@@ -5,7 +5,7 @@
 // draft card loads the first time one is drawn. The message box, an island
 // of its own, stays where the page put it.
 import { Errored, For, Loading, createEffect, createSignal, html, latest, untrack } from "./kit/vendor/solid.js";
-import { ICON, attachment, debugPress, epicId, face, frozen, icon, input, line, md, num, part, press, pressing, skeleton, useModel, viewOn } from "./obeya-parts.render.js";
+import { ICON, attachment, btn, debugPress, epicId, face, frozen, icon, input, line, md, num, part, press, pressing, skeleton, useModel, viewOn } from "./obeya-parts.render.js";
 import { usePage } from "./obeya-page.state.js";
 import { busy, copier, copy } from "./obeya-kit.js";
 import { DOWN, asks, closing, isEpic, isWizard } from "./obeya-text.js";
@@ -80,8 +80,6 @@ export const mount = viewOn((props, ctx, host) => {
     ] : null}</div>`,
   ];
 
-  /** @param {string} cls @param {string} text @param {(e: MouseEvent) => void} fn @param {{ disabled?: boolean, busy?: boolean, title?: string | null }} [o] */
-  const btn = (cls, text, fn, o = {}) => html`<button class=${cls} type="button" disabled=${!!(o.disabled || o.busy)} aria-busy=${o.busy ? "true" : null} title=${o.title || null} onClick=${fn}>${text}</button>`;
   /** @param {string} href @param {string} cls @param {string} text */
   const out = (href, cls, text) => html`<a class=${cls} href=${href} target="_blank" rel="noopener noreferrer">${text}</a>`;
   /** @param {Row} x @param {string} label */
