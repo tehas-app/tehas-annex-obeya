@@ -295,7 +295,7 @@ export async function move(P, pin, to, at) {
 
 /**
  * A move pressed under the chat's box or in the ticket view: the release
- * there shows it busy until the move ends, then it ends as a press does.
+ * there is busy until the move ends, then ends as a press does.
  * @type {typeof move}
  */
 export const shift = async (P, pin, to, at) => {
