@@ -78,7 +78,7 @@ test("list: a stage, a release, and every chat by age", () => {
 test("search: marks the match, and names the release and the chat", () => {
   assert.deepEqual(mark("Faster first load of the console", "load"), ["Faster first ", "load", " of the console"]);
   assert.deepEqual(mark("plain", "zzz"), ["plain", "", ""]);
-  const m = search(state({ q: "slow", hits: { tickets: [{ kind: "ticket", n: 457, title: "Faster first load", stage: "queue", release: "backlog", related: true }], messages: [{ kind: "message", cid: "dk4m6de2h", seq: 3, title: "#421 Dark mode", who: "person", snippet: "on track", at: NOW, related: false }] } }), {}, NOW);
+  const m = search(state({ q: "slow", hits: { tickets: [{ kind: "ticket", n: 457, title: "Faster first load", stage: "queue", release: "backlog", related: true }], messages: [{ kind: "message", cid: "dk4m6de2h", seq: 3, title: "#421 Dark mode", who: "@alice", snippet: "on track", at: NOW, related: false }] } }), {}, NOW);
   assert.equal(m.tickets[0].where, "0.10 Kirkas Kettu · waiting its turn");
   assert.ok(m.tickets[0].related);
   assert.match(m.messages[0].where, /^@alice in #421 Dark mode/);
@@ -86,11 +86,31 @@ test("search: marks the match, and names the release and the chat", () => {
 
 test("search: one's own chats list above the tickets, exact ones first in each", () => {
   const T = (n, related) => ({ kind: "ticket", n, title: "Wizard " + n, stage: "queue", release: "backlog", related });
-  const M = (seq, related) => ({ kind: "message", cid: "sb9x4tk3q", seq, title: "Search box for tickets", who: "person", snippet: "the wizard", at: NOW, related });
+  const M = (seq, related) => ({ kind: "message", cid: "sb9x4tk3q", seq, title: "Search box for tickets", who: "@alice", snippet: "the wizard", at: NOW, related });
   const m = search(state({ q: "wizard", hits: { tickets: [T(1, true), T(2, false)], messages: [M(1, true), M(2, false)] } }), {}, NOW);
   assert.deepEqual(m.groups.map((g) => [g.title, g.kind]), [["In your chats", "chats"], ["Tickets", "tickets"]]);
   assert.deepEqual(m.groups[0].hits.map((x) => [x.seq, x.related]), [[2, false], [1, true]]);
   assert.deepEqual(m.groups[1].hits.map((x) => [x.n, x.related]), [[2, false], [1, true]]);
+});
+
+test("search: a hit names who said it as the server words it, in the results and the list", () => {
+  const M = (seq, who) => ({ kind: "message", cid: "dk4m6de2h", seq, title: "#421 Dark mode", who, snippet: "on track", at: NOW, related: false });
+  const hits = { tickets: [], messages: [M(1, "@alice"), M(2, "Lillukka"), M(3, "a note")] };
+  assert.deepEqual(search(state({ q: "track", hits }), {}, NOW).messages.map((x) => x.where.split(" in ")[0]), ["@alice", "Lillukka", "a note"]);
+  const l = list(state({ tickets: [], listQ: "track", listHits: hits, list: { kind: "search", in: "chats", sort: "who" } }), {}, NOW);
+  if (!l.open) throw new Error("the list is open");
+  assert.deepEqual(l.rows.map((r) => r.cells[1]), ["@alice", "a note", "Lillukka"]);
+});
+
+test("search: a hit with no word for who said it shows as unreadable, never undefined", () => {
+  const M = (seq, who) => ({ kind: "message", cid: "dk4m6de2h", seq, title: "#421 Dark mode", ...(who === undefined ? {} : { who }), snippet: "on track", at: NOW, related: false });
+  const hits = { tickets: [], messages: [M(1, undefined), M(2, ""), M(3, null), M(4, 7), M(5, "@alice")] };
+  const said = stageNameOf({ stage: null });
+  assert.equal(said, "Unreadable");
+  assert.deepEqual(search(state({ q: "track", hits }), {}, NOW).messages.map((x) => x.where.split(" in ")[0]), [said, said, said, said, "@alice"]);
+  const l = list(state({ tickets: [], listQ: "track", listHits: hits, list: { kind: "search", in: "chats", sort: "who" } }), {}, NOW);
+  if (!l.open) throw new Error("the list is open");
+  assert.deepEqual(l.rows.map((r) => r.cells[1]), ["@alice", said, said, said, said]);
 });
 
 test("search: a search that cannot be read is never nothing found", () => {

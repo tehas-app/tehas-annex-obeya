@@ -144,6 +144,8 @@ const sending = action(function* (/** @type {Page} */ P, /** @type {string} */ t
     }
     if (a.why === "stale" && a.body.stale) { version = a.body.version; page().actions.version(c.cid, version); continue; }
     page().actions.chat({ ...c, busy: false });
+    // A server that failed may have kept the line: the chat is read again.
+    if (a.why === "down") P.reloadChat();
     throw new Refused(a.said);
   }
 });
