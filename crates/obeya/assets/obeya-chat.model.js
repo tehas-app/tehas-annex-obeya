@@ -80,14 +80,7 @@ export function presses(s) {
 /** The releases a ticket or an epic can be moved to. @param {State} s */
 const releaseChoices = (s) => places(s).filter((x) => x.title).map((x) => ({ slot: x.slot, label: minor(x.title) + " (" + x.slot + ")" }));
 
-/**
- * An epic's own presses, as its head on Milestones has them: its release,
- * the front of that release, and Prioritize; and Ask for a blueprint, for each
- * of its tickets not started (D9). An epic being worked on moves where it
- * is. Its release is never current, which takes patches only, unless it
- * is there already (D8). None for an epic in no release.
- * @param {State} s @param {number} n
- */
+/** An epic's presses (obeya-types.d.ts, EpicRow). @param {State} s @param {number} n */
 function epicPresses(s, n) {
   const col = places(s).find((x) => x.work.some((u) => u.epic === n));
   if (!col) return null;

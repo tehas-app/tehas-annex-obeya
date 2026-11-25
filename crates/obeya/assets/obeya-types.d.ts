@@ -143,6 +143,11 @@ export type ChatModel = {
 };
 // The presses under the box: a ticket's, or an epic's (`epic: true`).
 type Pressed = NonNullable<ReturnType<typeof presses>>;
+// An epic's own presses (epicPresses), as its head on Milestones has them:
+// its release, the front of that release, and Prioritize; and Ask for a
+// blueprint, for each of its tickets not started (D9). An epic being worked
+// on moves where it is. Its release is never current, which takes patches
+// only, unless it is there already (D8). None for an epic in no release.
 export type EpicRow = Extract<Pressed, { epic: true }>;
 export type TicketRow = Omit<Exclude<Pressed, { epic: true }>, "actions"> & { actions: Act[]; epic?: undefined };
 export type Row = EpicRow | TicketRow;
@@ -164,8 +169,9 @@ export type Offered = { kind: string } & Record<string, unknown>;
 // What a ticket's view says of the planner's presses, to count them.
 export type Acts = { acts: string[] };
 
-// The note when the open view changed: a row, a view or the board, each
-// with its own before and after.
+// The open view changed under the person (obeya-acts.render.js, told): a
+// quiet note says what and who. From the ticket's row ("row"), its view
+// ("view"), or the board, each with its own before and after.
 export type Told = (P: Page, n: number, ...a: [Ticket | null, Ticket | null, "row"] | [Acts | null, Acts | null, "view"] | [null, null, "releases"]) => void;
 
 // The new chat's answer, a press as it is marked, and a choice in a line.
@@ -422,6 +428,8 @@ export type LaterSays = {
 };
 export type FirstHeard = Heard<FirstSays>;
 export type Later = typeof import("./obeya-acts.render.js");
+// What the islands loaded later say, by event, as the page hears the first
+// view's: "<islands>:<verb>" (obeya-acts.render.js, events).
 export type LaterHeard = Heard<LaterSays>;
 
 // The live stream's events as the server writes them (src/live.rs, News),
