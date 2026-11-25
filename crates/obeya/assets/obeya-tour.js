@@ -58,6 +58,8 @@ let back = null;
 let seen = null;
 let frame = 0, lifted = false;
 const opened = { sheet: false, side: false };
+/** How long the tour waits for its stylesheet before it opens without it (ms). */
+const SHEET_WAIT = 800;
 
 /**
  * Opens the tour at its start. `first`: on a first sign-in, by the page.
@@ -71,7 +73,7 @@ export async function tour(page, first = false) {
   css("obeya-tour");
   // Drawn once its stylesheet is in, or after a moment without it.
   const l = /** @type {HTMLLinkElement | null} */ (d.querySelector('link[data-obeya-css="obeya-tour"]'));
-  if (l && !l.sheet) await new Promise((r) => { l.addEventListener("load", r, { once: true }); l.addEventListener("error", r, { once: true }); P.w.setTimeout(r, 800); });
+  if (l && !l.sheet) await new Promise((r) => { l.addEventListener("load", r, { once: true }); l.addEventListener("error", r, { once: true }); P.w.setTimeout(r, SHEET_WAIT); });
   if (at != null) return;
   if (!dlg) {
     dlg = /** @type {HTMLDialogElement} */ (d.getElementById("obeya-tour"));
