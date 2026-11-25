@@ -8,10 +8,10 @@ use hyper::Method;
 use serde_json::json;
 
 use obeya_adapters::memory::{LocalMemory, VipuneMemory};
-use obeya_port::memory::{Doc, Fail, Memory};
+use obeya_port::memory::{Doc, Fail, Find, Index, Memory};
 use obeya_store::{Chat, SqliteStore, Store, StoreFail};
 
-use crate::common::{FakeStore, MemoryPlay, StorePlay, TestDir, World, calls, results};
+use crate::common::{FakeIndex, FakeStore, MemoryPlay, StorePlay, TestDir, World, calls, results};
 
 const F: &str = "/api/f/acme";
 
@@ -62,7 +62,7 @@ fn chat(cid: &str) -> Chat {
 fn a_line_of_a_chat_that_is_gone_is_not_remembered() {
     let dir = TestDir::new();
     let s = stores(&dir);
-    let m = LocalMemory::new(Arc::clone(&s));
+    let m = LocalMemory::new(s.clone());
     assert!(s.remove_chat("alice", "acme", "aaaaaaaa1").unwrap());
     m.add("alice", &doc("aaaaaaaa1", 3, "kept as it went"))
         .unwrap();
@@ -131,6 +131,82 @@ fn local_memory_over_a_store_that_fails_is_a_failure_never_no_hits() {
     assert_eq!(opened(), 5);
 }
 
+/// The local index over a fake of its port that fails answers the
+/// failure, once per call and never as no hits: no store is under it, so
+/// the adapter knows the port alone (R2, R7).
+#[test]
+fn local_memory_over_an_index_that_fails_is_a_failure_never_no_hits() {
+    let dir = TestDir::new();
+    let index = Arc::new(FakeIndex::new(dir.path()));
+    let m = LocalMemory::new(index.clone());
+    m.add("alice", &doc("aaaaaaaa1", 1, "kept")).unwrap();
+    index.fail(Fail::Down);
+    let heard = || index.heard.load(Ordering::SeqCst);
+    assert_eq!(heard(), 1);
+    assert_eq!(m.search_words("alice", "kept", 10), Err(Fail::Down));
+    assert_eq!(heard(), 2);
+    assert!(m.search_meaning("alice", "kept", 10).is_err());
+    assert_eq!(heard(), 3);
+    assert_eq!(m.remove("alice", "acme", "aaaaaaaa1"), Err(Fail::Down));
+    assert_eq!(m.clear("alice"), Err(Fail::Down));
+    assert_eq!(heard(), 5);
+}
+
+/// What memory asks of its port is words, by login: never a query of the
+/// store's, never another person's lines.
+#[test]
+fn local_memory_asks_its_port_for_words_by_login() {
+    let dir = TestDir::new();
+    let index = Arc::new(FakeIndex::new(dir.path()));
+    let m = LocalMemory::new(index.clone());
+    m.add("alice", &doc("aaaaaaaa1", 1, "Sign-in feels slow today"))
+        .unwrap();
+    m.add("alice", &doc("aaaaaaaa2", 1, "on track for 0.9"))
+        .unwrap();
+    m.add("bob", &doc("bbbbbbbb1", 1, "slow and quiet"))
+        .unwrap();
+    let hits = m.search_words("alice", "sLo\"*", 10).unwrap();
+    assert_eq!(hits.len(), 1, "{hits:?}");
+    assert_eq!(
+        (hits[0].cid.as_str(), hits[0].related),
+        ("aaaaaaaa1", false)
+    );
+    // Nothing but letters and digits reaches the port: no words, no call.
+    assert!(m.search_words("alice", "\" *", 10).unwrap().is_empty());
+    assert_eq!(index.heard.load(Ordering::SeqCst), 4);
+    m.remove("alice", "acme", "aaaaaaaa1").unwrap();
+    assert!(m.search_words("alice", "slow", 10).unwrap().is_empty());
+    assert_eq!(m.search_words("bob", "slow", 10).unwrap().len(), 1);
+    m.clear("alice").unwrap();
+    assert_eq!(index.kept("alice"), Ok(vec![]));
+}
+
+/// The store answers memory's port in each person's own file: a word with
+/// FTS syntax in it is a word, and a person's file that cannot be opened
+/// is the index down, never no lines.
+#[test]
+fn the_store_answers_memorys_port_with_words_never_fts_syntax() {
+    let dir = TestDir::new();
+    let s = stores(&dir);
+    let m = LocalMemory::new(s.clone());
+    m.add("alice", &doc("aaaaaaaa1", 1, "the console is sluggish"))
+        .unwrap();
+    for word in ["slu\"g", "\"", "text:*", "OR"] {
+        let find = Find::Prefixes(vec![word.to_owned()]);
+        assert_eq!(s.find("alice", &find, 5), Ok(vec![]), "{word}");
+    }
+    let found = s
+        .find("alice", &Find::AnyWord(vec!["console".to_owned()]), 5)
+        .unwrap();
+    assert_eq!(found, vec![doc("aaaaaaaa1", 1, "the console is sluggish")]);
+    assert_eq!(s.home("alice").unwrap(), s.person("alice").unwrap().root());
+    let f =
+        FakeStore::new(SqliteStore::open(&dir.path().join("other"), obeya::clock::now_ms).unwrap());
+    f.play(StorePlay::Person(StoreFail::Corrupt));
+    assert_eq!(f.kept("alice"), Err(Fail::Down));
+    assert_eq!(f.home("alice"), Err(Fail::Down));
+}
+
 #[test]
 fn removal_and_clearing_reach_the_memory() {
     let dir = TestDir::new();
@@ -192,7 +268,7 @@ fn vipune_keeps_a_store_per_person_and_forgets_by_refilling() {
     let bin = dir.path().join("vipune");
     write_exe(&bin, VIPUNE);
     let s = stores(&dir);
-    let m = VipuneMemory::new(Arc::clone(&s), bin, obeya::secrets::scrubbed);
+    let m = VipuneMemory::new(s.clone(), bin, obeya::secrets::scrubbed);
     m.add("alice", &doc("aaaaaaaa1", 1, "the console is sluggish"))
         .unwrap();
     m.add("alice", &doc("aaaaaaaa2", 1, "dark colours"))
@@ -234,17 +310,13 @@ fn vipune_outcomes_are_named_and_never_read_as_no_hits() {
     write_exe(&garbles, VIPUNE_GARBLES);
     let line = doc("aaaaaaaa1", 1, "the console is sluggish");
 
-    let m = VipuneMemory::new(
-        Arc::clone(&s),
-        dir.path().join("missing"),
-        obeya::secrets::scrubbed,
-    );
+    let m = VipuneMemory::new(s.clone(), dir.path().join("missing"), obeya::secrets::scrubbed);
     assert_eq!(m.add("alice", &line), Err(Fail::Down));
     assert_eq!(m.search_meaning("alice", "slow", 10), Err(Fail::Down));
     // The words went into the local index all the same.
     assert_eq!(m.search_words("alice", "console", 10).unwrap().len(), 1);
 
-    let m = VipuneMemory::new(Arc::clone(&s), refuses, obeya::secrets::scrubbed);
+    let m = VipuneMemory::new(s.clone(), refuses, obeya::secrets::scrubbed);
     assert_eq!(m.add("alice", &line), Err(Fail::Refused));
     assert_eq!(m.search_meaning("alice", "slow", 10), Err(Fail::Refused));
     // The removal is done once the store is dropped: a line that did not
@@ -252,7 +324,7 @@ fn vipune_outcomes_are_named_and_never_read_as_no_hits() {
     assert_eq!(m.remove("alice", "acme", "aaaaaaaa2"), Ok(()));
     assert!(!m.search_words("alice", "console", 10).unwrap().is_empty());
 
-    let m = VipuneMemory::new(Arc::clone(&s), garbles, obeya::secrets::scrubbed);
+    let m = VipuneMemory::new(s.clone(), garbles, obeya::secrets::scrubbed);
     assert_eq!(m.add("alice", &line), Ok(()));
     assert_eq!(m.search_meaning("alice", "slow", 10), Err(Fail::Unreadable));
 }
@@ -492,4 +564,54 @@ async fn a_search_by_meaning_that_fails_keeps_the_words_found() {
     let results = results(asked.last().unwrap());
     assert!(results[0].contains("dark mode"), "{}", results[0]);
     assert!(!results[0].contains("cannot be searched"), "{}", results[0]);
+}
+
+#[tokio::test]
+async fn memory_that_refuses_is_said_so_never_nothing_found() {
+    let w = World::new();
+    let alice = w.sign_in("alice").await;
+    said(&w, &alice, "Is dark mode on track").await;
+    let r = w
+        .call(
+            Method::POST,
+            &format!("{F}/chats"),
+            Some(json!({})),
+            Some(&alice),
+        )
+        .await;
+    let next = r.body["chat"]["cid"].as_str().unwrap().to_owned();
+    let v = r.body["chat"]["version"].clone();
+    w.memory.play(MemoryPlay::Refused);
+    let r = w
+        .call(
+            Method::GET,
+            &format!("{F}/search?q=track"),
+            None,
+            Some(&alice),
+        )
+        .await;
+    assert_eq!(r.status, 503, "{}", r.body);
+    assert_eq!(r.body["error"], "Search cannot be read just now.");
+    assert!(r.body.get("messages").is_none(), "{}", r.body);
+    // The helper is told memory cannot be searched, never that it found
+    // nothing.
+    w.model
+        .push(calls("", &[("search_memory", json!({"words": "track"}))]));
+    w.model.says("It cannot be searched now.");
+    w.call(
+        Method::POST,
+        &format!("{F}/chats/{next}/say"),
+        Some(json!({"text": "what did I say", "version": v})),
+        Some(&alice),
+    )
+    .await;
+    w.app.settled().await;
+    let asked = w.model.asked.lock().unwrap();
+    let results = results(asked.last().unwrap());
+    assert!(
+        results[0].contains("cannot be searched just now"),
+        "{}",
+        results[0]
+    );
+    assert!(!results[0].contains("found"), "{}", results[0]);
 }

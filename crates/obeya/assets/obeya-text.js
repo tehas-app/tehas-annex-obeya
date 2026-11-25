@@ -39,9 +39,8 @@ export function closeWordsOf(e) {
  */
 export function closedOf(v) {
   if (!v || !(shipped(v.stage) || (v.state && v.state.kind === "done"))) return null;
-  const log = Array.isArray(v.logbook) ? v.logbook : [];
-  const e = [...log].reverse().find((x) => x && (x.kind === "closed" || x.kind === "reopened"));
-  return e && e.kind === "closed" ? closeWordsOf(e) : null;
+  const e = [...v.log].reverse().find((x) => x && (closed(x) || reopened(x)));
+  return e && closed(e) ? closeWordsOf(e) : null;
 }
 
 /**
@@ -93,6 +92,10 @@ export const isNext = is("next");
 export const closing = kind("close");
 export const holding = kind("hold");
 export const replying = kind("reply");
+// A logbook entry's kinds.
+export const opened = kind("opened");
+export const closed = kind("closed");
+const reopened = kind("reopened");
 /** A press that asks for words first. @param {{ kind: string }} a */
 export const asks = (a) => holding(a) || replying(a) || closing(a);
 
@@ -273,7 +276,7 @@ const sentWhat = (kind, label) => (kind === "answer" ? (label ? "the answer “"
  * @param {TicketView} v the view @param {number} n @param {boolean} frozen @param {Record<string, boolean>} busy
  */
 export function ticketPresses(v, n, frozen, busy) {
-  const p = v.pending && typeof v.pending.kind === "string" ? v.pending : null, waits = !!p && !p.stale;
+  const p = v.sent, waits = !!p && !p.stale;
   // Close (D15) is offered only with the ways industry lists, all known.
   const actions = (v.actions || []).filter((a) => PRESS[a.kind] && (!closing(a) || closeReasons(a))).map((a) => {
     const sent = waits && p.kind === a.kind;
@@ -281,11 +284,11 @@ export function ticketPresses(v, n, frozen, busy) {
       enabled: !sent && a.enabled !== false && !(frozen && FROZEN_OFF.includes(a.kind)), why: sent ? null : a.why || null, busy: !!busy["act:" + n + ":" + a.kind],
       reasons: closing(a) ? closeReasons(a) : null };
   });
-  const q = v.question, answers = ((q && q.answers) || []).filter(readsAnswer);
+  const q = v.answers, answers = (q || []).filter(readsAnswer);
   const w = p && p.kind === "answer" && answers.find((a) => a.choice === p.choice), label = w ? w.label : null;
   const question = q ? answers.map((a) => {
     const sent = waits && label === a.label;
-    return { label: sent ? SENT : a.label, choice: a.label, sent, busy: !!busy["act:" + n + ":answer:" + a.label], why: sent ? null : q.why || null };
+    return { label: sent ? SENT : a.label, choice: a.label, sent, busy: !!busy["act:" + n + ":answer:" + a.label], why: sent ? null : v.answersWhy };
   }) : null;
   return { actions, question, stale: p && p.stale ? "The factory has not acted on " + sentWhat(p.kind, label) + " yet. It can be sent again." : null };
 }

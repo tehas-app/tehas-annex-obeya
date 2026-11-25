@@ -15,6 +15,7 @@ use obeya::config::{self, Config, MemoryKind};
 use obeya::fixture::{self, FixtureIndustry, FixtureModel, World};
 use obeya::secrets::GATEWAY_KEY_FILE;
 use obeya::web::App;
+use obeya::{GATEWAY_KEY_FILE, OBEYA_KEY};
 use obeya_adapters::gateway::Gateway;
 use obeya_adapters::industry::http::HttpIndustry;
 use obeya_adapters::memory::{LocalMemory, VipuneMemory};
@@ -23,24 +24,29 @@ use obeya_port::memory::Memory;
 use obeya_port::model::Model;
 use obeya_store::{SqliteStore, Store};
 
-const USAGE: &str = "usage: tehas-obeya serve --config FILE --state DIR --secrets DIR
+/// The usage, built from the names it states, so it cannot drift from them.
+fn usage() -> String {
+    format!(
+        "usage: tehas-obeya serve --config FILE --state DIR --secrets DIR
        tehas-obeya serve --fixture --state DIR [--listen ADDR]
                          [--gateway URL --pool NAME --model ID --secrets DIR] [--live]
   serve   the Obeya pages, their API and the bridge fragment
           --config   its config.json, written by industry
           --state    where it keeps the people's chats, mode 0700
-          --secrets  the secrets as files: INDUSTRY_GATEWAY_KEY_MILLWRIGHT
+          --secrets  the secrets as files: {GATEWAY_KEY_FILE}
           --fixture  the sample world instead of industry, for the oracle
-          --listen   where the fixture listens (default 0.0.0.0:8766)
+          --listen   where the fixture listens (default {FIXTURE_LISTEN})
           --gateway  with --fixture: the chats and helpers ask this model
                      gateway, in --pool, for --model, with the key in
                      --secrets, instead of the canned answers
           --live     with --fixture: each page file is read from its source
                      on every request, so a reload shows a change unbuilt
-  Industry's key for Obeya is INDUSTRY_OBEYA_KEY in the environment, never
+  Industry's key for Obeya is {OBEYA_KEY} in the environment, never
   on a command line.
 exit: 0 done, 1 failed, 64 bad argument, 78 a setting or secret missing or wrong,
-      or a store written by a newer Obeya";
+      or a store written by a newer Obeya"
+    )
+}
 
 const FIXTURE_LISTEN: &str = "0.0.0.0:8766";
 const FIXTURE_DELAY: Duration = Duration::from_millis(800);
@@ -71,10 +77,10 @@ struct RealModel {
 
 fn parse(args: &[String]) -> Result<Serve, String> {
     let [verb, rest @ ..] = args else {
-        return Err(USAGE.into());
+        return Err(usage());
     };
     if verb != "serve" {
-        return Err(USAGE.into());
+        return Err(usage());
     }
     let mut flags: BTreeMap<&str, &str> = BTreeMap::new();
     let mut fixture = false;
@@ -98,7 +104,7 @@ fn parse(args: &[String]) -> Result<Serve, String> {
             }
             f @ ("--config" | "--state" | "--secrets" | "--listen" | "--gateway" | "--pool"
             | "--model") => f,
-            _ => return Err(USAGE.into()),
+            _ => return Err(usage()),
         };
         let value = it
             .next()
@@ -258,9 +264,9 @@ async fn serve_real(config: PathBuf, state: PathBuf, secrets: PathBuf) -> ExitCo
         Err(code) => return code,
     };
     let memory: Arc<dyn Memory> = match o.memory {
-        MemoryKind::Local => Arc::new(LocalMemory::new(Arc::clone(&stores))),
+        MemoryKind::Local => Arc::new(LocalMemory::new(stores.clone())),
         MemoryKind::Vipune => Arc::new(VipuneMemory::new(
-            Arc::clone(&stores),
+            stores.clone(),
             PathBuf::from("vipune"),
             obeya::secrets::scrubbed,
         )),
@@ -332,7 +338,7 @@ async fn serve_fixture(state: PathBuf, listen: String, gateway: Option<RealModel
     let at = bound.map_or(listen, |a| a.to_string());
     let config = fixture_config(&at, bound, gateway.as_ref());
     let memory = Arc::new(fixture::FixtureMemory {
-        inner: LocalMemory::new(Arc::clone(&stores)),
+        inner: LocalMemory::new(stores.clone()),
         world: Arc::clone(&world),
     });
     let app = Arc::new(

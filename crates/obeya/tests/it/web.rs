@@ -3366,3 +3366,16 @@ async fn a_logbook_entry_of_lines_that_cannot_be_read_is_not_posted() {
     assert!(w.industry.calls(&Ask::Comment(431)).is_empty());
     assert_eq!(crate::store::chats_kept(stores, "alice"), 1);
 }
+
+/// Industry's stream is not opened, as the session is over: the page is
+/// told to sign in, and its stream ends.
+#[tokio::test]
+async fn industrys_stream_that_ends_the_session_tells_the_page_to_sign_in() {
+    let (w, c) = signed_in().await;
+    w.industry.hints_answer(Some(Down::SignIn));
+    let mut body = stream(&w, &c).await;
+    let (said, ended) = heard(&mut body).await;
+    let last = said.last().map(|e| e.event.as_str());
+    assert_eq!(last, Some("signed_out"), "{said:?}");
+    assert!(ended, "{said:?}");
+}

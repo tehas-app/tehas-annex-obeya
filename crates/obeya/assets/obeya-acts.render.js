@@ -10,7 +10,7 @@
 import { action } from "./kit/vendor/solid.js";
 import { button, css, el } from "./obeya-kit.js";
 import { again, peek, presses, releases, shown, tickets, view } from "./obeya-data.render.js";
-import { why as saidIn } from "./obeya-answers.js";
+import { pinNumber, pinOf, plannedOf, why as saidIn } from "./obeya-answers.js";
 import { usePage } from "./obeya-page.state.js";
 import { CLOSE_AS, DOWN, aboutTicket, chatTitle, closing, holding, isEpic, isWizard, planOf, planSaid, replying, shipped, stageNameOf } from "./obeya-text.js";
 import { render as markdown } from "./obeya-markdown.js";
@@ -43,7 +43,7 @@ export function events(P) {
     "ticket:answer": (x) => answer(P, x.n, x.text),
     // The ticket view keeps its presses too, beside the ones under the box.
     "ticket:act": (x) => act(P, x.n, x.action),
-    "ticket:move": (x) => move(P, { issue: x.n }, x.to, -1),
+    "ticket:move": (x) => move(P, pinOf(x.n), x.to, -1),
     "board:propose": () => proposing(P),
     "board:cancel": () => { set({ sheet: { kind: "milestones", plan: null, save: "idle" } }); P.write("replace"); },
     "board:apply": () => apply(P),
@@ -101,7 +101,7 @@ export const told = (P, n, ...[was, now, from]) => {
   /** @param {Ticket} t */
   const row = (t) => ({ stage: stageNameOf(t), release: t.release || null, hold: !!t.hold });
   /** @param {Acts} v */
-  const acts = (v) => ({ acts: ((v.millwright && v.millwright.acts) || []).length });
+  const acts = (v) => ({ acts: v.acts.length });
   const text = from === "releases" ? note({ releases: true, ...who }) : was && now ? note({ n, ...(from === "row" ? { was: row(was), now: row(now) } : { was: acts(was), now: acts(now) }), ...who }) : null;
   if (text) P.toast(text);
 };
@@ -244,7 +244,7 @@ export const propose = action(function* (/** @type {Page} */ P) {
   if (!a.ok || !a.body.plan) {
     if (sh?.want) page().actions.patch({ sheet: { kind: "milestones", plan: null, save: "idle" } });
     P.toast(saidIn(a.body));
-  } else if (sh?.kind === "milestones") page().actions.patch({ sheet: { kind: "milestones", plan: a.body, save: "idle" } });
+  } else if (sh?.kind === "milestones") page().actions.patch({ sheet: { kind: "milestones", plan: plannedOf(a.body), save: "idle" } });
 });
 
 /** @param {Page} P */
@@ -257,7 +257,7 @@ const saving = (P, saved) => { const sh = P.S().sheet; P.set({ sheet: sh ? { ...
 const applying = action(function* (/** @type {Page} */ P, /** @type {Planned} */ plan) {
   pressed(P, "releases");
   mark("apply");
-  return yield P.ask.apply(plan.plan.basis);
+  return yield P.ask.apply(plan.asOf);
 });
 
 /** @param {Page} P */
@@ -280,11 +280,11 @@ export async function apply(P) {
  * @param {Page} P @param {Pin} pin @param {string} to @param {number} at
  */
 export async function move(P, pin, to, at) {
-  const slots = () => P.releasesNow()?.slots || [];
-  const slot = slots().find((x) => x.slot === to), n = pin.issue || pin.epic;
+  const slots = () => P.releasesNow()?.places || [];
+  const slot = slots().find((x) => x.slot === to), n = pinNumber(pin);
   pressed(P, "releases", "t:" + n);
   saving(P, "saving");
-  const a = await sent(() => P.ask.moveUnit(pin, to, at < 0 ? (slot ? slot.units.length : 0) : at, P.releasesNow()?.basis));
+  const a = await sent(() => P.ask.moveUnit(pin, to, at < 0 ? (slot ? slot.work.length : 0) : at, P.releasesNow()?.asOf));
   if (!a.ok) { saving(P, "idle"); P.toast(a.said); return P.loadReleases(); }
   await Promise.all([again(releases()), again(tickets())]);
   saving(P, "saved");
@@ -296,7 +296,7 @@ export async function move(P, pin, to, at) {
  * there show it busy until the move ends.
  */
 export const shift = action(function* (/** @type {Page} */ P, /** @type {Pin} */ pin, /** @type {string} */ to, /** @type {number} */ at) {
-  mark("move:" + (pin.issue || pin.epic));
+  mark("move:" + pinNumber(pin));
   yield move(P, pin, to, at);
 });
 

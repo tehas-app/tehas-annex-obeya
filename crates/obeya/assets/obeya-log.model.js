@@ -2,7 +2,7 @@
 // state and opener, its text, then its comments in order, rendered by the
 // one Markdown renderer. Pure.
 import { render } from "./obeya-markdown.js";
-import { ago, closeWordsOf, closedOf, isWizard, shipped, stageName, tryIt, words } from "./obeya-text.js";
+import { ago, closeWordsOf, closed as closedEntry, closedOf, isWizard, opened, shipped, stageName, tryIt, words } from "./obeya-text.js";
 import { refs, ticketOf } from "./obeya-store.js";
 import { chatAt } from "./obeya-route.js";
 /** @import { Entry, LogComment, LogHead, LogModel } from "./obeya-types" */
@@ -38,18 +38,18 @@ export function model(s, _p, now) {
   /** @type {LogHead} */
   const m = { open: true, n, url: (v && v.url) || (t && t.url) || "", loading: !v, down: !!s.down };
   if (!v) return { ...m, loading: true };
-  const stage = v.stage || (t && t.stage) || "queue", log = v.logbook || [];
-  const opened = log.find((e) => e.kind === "opened");
+  const stage = v.stage || (t && t.stage) || "queue", log = v.log;
+  const first = log.find(opened);
   // A closing (D15): its pill names how.
   const closed = closedOf(v);
   return { ...m, loading: false,
     pill: closed ? "done" : PILL[stage] || "go", says: closed ? closed.says : t ? words(t) : (v.state && v.state.says) || stageName(stage),
-    by: (opened && opened.who) || (t && t.author) || "", at: opened && opened.at ? ago(opened.at, now) : "",
+    by: (first && first.who) || (t && t.author) || "", at: first && first.at ? ago(first.at, now) : "",
     labels: (t && Array.isArray(t.labels) ? t.labels : []).filter((l) => typeof l === "string" && l),
     // The pull request's preview while it serves, under the logbook.
     preview: !shipped(stage) ? tryIt(v.tryIt || (t && t.tryIt)) : null,
     html: render(v.text || "", R),
-    comments: log.filter((e) => e.kind !== "opened").map((e) => e.kind === "closed" ? closing(s, e, now)
+    comments: log.filter((e) => !opened(e)).map((e) => closedEntry(e) ? closing(s, e, now)
       : { who: e.who || "", bot: /\[bot\]$/.test(e.who || ""), at: ago(e.at, now), html: render(e.text || "", R) }),
   };
 }

@@ -68,6 +68,35 @@ fn bad_arguments_are_64() {
     );
 }
 
+/// The usage as it was a written-out constant, byte for byte: built now from
+/// the names it states, it must still say the same.
+const USAGE: &str = "usage: tehas-obeya serve --config FILE --state DIR --secrets DIR
+       tehas-obeya serve --fixture --state DIR [--listen ADDR]
+                         [--gateway URL --pool NAME --model ID --secrets DIR] [--live]
+  serve   the Obeya pages, their API and the bridge fragment
+          --config   its config.json, written by industry
+          --state    where it keeps the people's chats, mode 0700
+          --secrets  the secrets as files: INDUSTRY_GATEWAY_KEY_MILLWRIGHT
+          --fixture  the sample world instead of industry, for the oracle
+          --listen   where the fixture listens (default 0.0.0.0:8766)
+          --gateway  with --fixture: the chats and helpers ask this model
+                     gateway, in --pool, for --model, with the key in
+                     --secrets, instead of the canned answers
+          --live     with --fixture: each page file is read from its source
+                     on every request, so a reload shows a change unbuilt
+  Industry's key for Obeya is INDUSTRY_OBEYA_KEY in the environment, never
+  on a command line.
+exit: 0 done, 1 failed, 64 bad argument, 78 a setting or secret missing or wrong,
+      or a store written by a newer Obeya
+";
+
+#[test]
+fn help_is_64_with_the_same_usage() {
+    for args in [&["--help"][..], &[], &["start"]] {
+        assert_eq!(run(args, None), (64, USAGE.to_owned()), "{args:?}");
+    }
+}
+
 #[test]
 fn every_missing_setting_is_named_and_is_78() {
     let dir = TestDir::new();

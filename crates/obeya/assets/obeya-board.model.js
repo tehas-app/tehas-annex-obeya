@@ -4,7 +4,7 @@
 // board and what it moves. Pure.
 import { DOWN, PATCHES_ONLY, ago, currentSays, isCurrent, minor, phaseName, segs, shipped, stageKey, words, working } from "./obeya-text.js";
 import { ticketOf } from "./obeya-store.js";
-/** @import { Board, Card, Offer, Offers, Pin, Roll, Source, Unit } from "./obeya-types" */
+/** @import { Board, Card, Offer, Offers, Roll, Source, Unit } from "./obeya-types" */
 
 const SLOTS = ["current", "next", "backlog"];
 
@@ -12,9 +12,6 @@ const SLOTS = ["current", "next", "backlog"];
 const autoSays = (urgent) => (urgent ? urgent + " urgent ticket" + (urgent === 1 ? " goes" : "s go") + " first; the" : "The")
   + " rest follow in their order, into the next release while it has room for ten. The current release stays as it is, and so does work under way. Nothing is saved until you apply.";
 const AUTO_TITLE = "Propose a plan for the next release: urgent tickets first, then the rest in their order, up to ten open tickets";
-
-/** @param {Pin} pin */
-export const pinKey = (pin) => (pin.epic ? "e" + pin.epic : "t" + pin.issue);
 
 /**
  * Where a unit let go lands: its place in the column it was dropped on, or
@@ -38,7 +35,7 @@ export function landing(from, slot, before) {
 export function refuses(x, key, slot) {
   if (!isCurrent(slot) || !key.startsWith("e") || !x.cols) return false;
   const cur = x.cols.find((c) => isCurrent(c.slot));
-  return !(cur && cur.units.some((u) => u.key === key));
+  return !(cur && cur.work.some((u) => u.key === key));
 }
 
 /**
@@ -51,9 +48,9 @@ export function refuses(x, key, slot) {
 export function dropOf(x, key, aim) {
   if (!x.cols || x.preview || refuses(x, key, aim.slot)) return null;
   for (const c of x.cols) {
-    const at = c.units.findIndex((u) => u.key === key);
+    const at = c.work.findIndex((u) => u.key === key);
     if (at < 0) continue;
-    const u = c.units[at], to = landing({ slot: c.slot, at }, aim.slot, aim.before);
+    const u = c.work[at], to = landing({ slot: c.slot, at }, aim.slot, aim.before);
     return to == null ? null : { pin: u.pin, to: aim.slot, at: to };
   }
   return null;
@@ -156,14 +153,14 @@ export function model(s, _props, now = 0) {
   if (!s.readable) return { open: true, loading: false, error: DOWN };
   // A factory that plans no releases has an empty board, in industry's words.
   if (s.noReleases) return { open: true, loading: false, error: "", none: s.noReleases };
-  if (!r || !r.slots) return { open: true, loading: !s.releasesError, error: s.releasesError || "" };
-  const slots = r.slots;
+  if (!r) return { open: true, loading: !s.releasesError, error: s.releasesError || "" };
+  const slots = r.places;
   /** @type {Record<string, string>} */
   const was = {};
-  for (const x of slots) for (const u of x.units) for (const t of u.tickets) was[t.issue] = x.slot;
+  for (const x of slots) for (const u of x.work) for (const t of u.tickets) was[t.issue] = x.slot;
   /** @type {Record<string, Unit>} */
   const shown = {};
-  for (const x of slots) for (const u of x.units) shown[pinKey(u.pin)] = u;
+  for (const x of slots) for (const u of x.work) shown[u.key] = u;
   const named = (/** @type {string} */ slot) => slots.find((x) => x.slot === slot)?.title || null;
   const title = (/** @type {string} */ slot) => named(slot) || (isCurrent(slot) ? "No release yet" : slot);
   // Before the first release there is no current release to move to.
@@ -171,24 +168,24 @@ export function model(s, _props, now = 0) {
   let rank = 0;
   const cols = SLOTS.map((slot) => {
     /** @type {Source[]} */
-    const src = plan ? plan.plan.board[slot] || [] : (slots.find((x) => x.slot === slot) || { units: [] }).units;
+    const src = plan ? plan.board[slot] || [] : (slots.find((x) => x.slot === slot) || { work: [] }).work;
     /** @type {Card[]} */
     const done = [];
     rank = 0;
-    const units = src.map((u) => {
-      const head = shown[pinKey(u.pin)] || u, epic = u.pin.epic || null, frozen = !!head.frozen;
+    const work = src.map((u) => {
+      const head = shown[u.key] || u, epic = u.epic, frozen = !!head.frozen;
       const tickets = u.tickets.map((x) => {
         const t = ticketOf(s, x.issue), stage = t ? stageKey(t) : x.stage === "finished" ? "ship" : "queue";
         return { n: x.issue, title: t ? t.title : x.title || "", stage, words: t ? words(t) : "", urgent: !!x.urgent, frozen: !!(t && t.frozen && (working(stage) || !!phaseName(t.kind))),
           from: plan && was[x.issue] !== slot ? minor(title(was[x.issue] || "")) : null };
       });
       done.push(...tickets.filter((t) => shipped(t.stage)));
-      return { pin: u.pin, key: pinKey(u.pin), epic, title: head.title || "", frozen, pinned: !!head.pinned, all: tickets.length, fin: tickets.filter((t) => shipped(t.stage)).length,
+      return { pin: u.pin, key: u.key, epic, title: head.title || "", frozen, pinned: !!head.pinned, all: tickets.length, fin: tickets.filter((t) => shipped(t.stage)).length,
         cards: tickets.filter((t) => !shipped(t.stage)).map((t) => ({ ...t, rank: ++rank })) };
     }).filter((u) => u.cards.length);
-    const all = [...units.flatMap((u) => u.cards), ...done];
+    const all = [...work.flatMap((u) => u.cards), ...done];
     // An epic's release is never current unless it is there (D8).
-    return { slot, title: title(slot), open: rank, segs: segs(all).map(([c, n]) => [c, n]), units, done, epicReleases: isCurrent(slot) ? releases : releases.filter((r) => !isCurrent(r.slot)) };
+    return { slot, title: title(slot), open: rank, segs: segs(all).map(([c, n]) => [c, n]), work, done, epicReleases: isCurrent(slot) ? releases : releases.filter((r) => !isCurrent(r.slot)) };
   });
   return {
     open: true, cols, save: s.sheet.save || "idle", patchesOnly: PATCHES_ONLY,
