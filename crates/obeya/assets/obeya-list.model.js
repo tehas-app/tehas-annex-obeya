@@ -58,7 +58,7 @@ export function spec(s, now) {
     if (l.in === "chats") return { title: "“" + w + "” in your chats", sub: (h ? h.messages.length : 0) + " messages, newest first", ready: !!h, down,
       cols: [{ key: "text", label: "Message" }, { key: "who", label: "From" }, { key: "chat", label: "Chat" }, { key: "at", label: "When", cls: "obeya-n" }],
       rows: (h ? h.messages : []).map((x) => ({ text: x.snippet, open: { cid: x.cid, seq: x.seq },
-        cells: { text: { mark: mark(x.snippet, w) }, who: x.who === "person" ? "@" + s.login : "Helper", chat: x.title, at: ago(x.at, now) },
+        cells: { text: { mark: mark(x.snippet, w) }, who: x.who, chat: x.title, at: ago(x.at, now) },
         sort: { text: x.snippet, who: x.who, chat: x.title, at: now - x.at } })) };
     const found = (h ? h.tickets : []).flatMap((x) => ticketOf(s, x.n) || []);
     return { title: "“" + w + "” in tickets", sub: found.length + " tickets", ready: !!h && !!s.tickets, down, cols: TICKET_COLS, rows: ticketRows(s, found) };

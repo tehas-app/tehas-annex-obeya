@@ -53,7 +53,7 @@ jobs:
           . scripts/release-version.sh
           version=$(crate_version)
           release_version "$version" ||
-            { echo "crates/obeya's version is not X.Y.Z or X.Y.Z-alpha.N: $version" >&2; exit 1; }
+            { echo "crates/obeya's version is not X.Y.Z, X.Y.Z-alpha.N or X.Y.Z-beta.N: $version" >&2; exit 1; }
 
   pages:
     runs-on: [self-hosted, tehas]
