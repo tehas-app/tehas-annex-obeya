@@ -10,7 +10,7 @@ import { DOWN } from "./obeya-text.js";
 /** @import { Reply, TicketPress } from "./obeya-types" */
 /** @template [A=unknown] @typedef {{ ok: true, body: A } | { ok: false, why: Why, said: string, body: unknown }} Answer */
 
-const ASK = { credentials: /** @type {RequestCredentials} */ ("same-origin"), headers: { accept: "application/json" } };
+export const ASK = { credentials: /** @type {RequestCredentials} */ ("same-origin"), headers: { accept: "application/json" } };
 
 /** @type {() => void} */
 let signIn = () => {};
@@ -31,8 +31,11 @@ export const shell = (d) => shells.get(d) || shells.set(d, read(d)).get(d);
 /** A feed's accept map (obeya-answers.js), each handed the body parsed. @param {Record<number, (b: unknown) => unknown>} a */
 export const bodies = (a) => Object.fromEntries(Object.entries(a).map(([k, fn]) => [k, (/** @type {string} */ t) => fn(parse(t))]));
 
+let here = "";
+/** The page on `d`: its shell, and the factory of its asks. @param {Document} d */
+export const onPage = (d) => { const s = shell(d); here = s.factory; return s; };
 /** A path of the factory's: `/api/f/<factory><rest>`. @param {string} rest */
-const at = (rest) => "/api/f/" + (globalThis.document?.body ? shell(globalThis.document).factory : "") + rest;
+const at = (rest) => "/api/f/" + here + rest;
 
 /** The feeds' and the live stream's paths. */
 export const PATH = Object.freeze({
