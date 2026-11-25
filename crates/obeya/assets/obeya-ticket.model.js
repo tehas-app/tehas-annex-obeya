@@ -2,8 +2,8 @@
 // or the chat's draft before it is filed. Text comes rendered by the one
 // Markdown renderer. Pure.
 import { render } from "./obeya-markdown.js";
-import { ago, closedOf, closedStages, fileLabel, frozenAs, inReview, isEpic, isWizard, minor, shapedWith, shipped, stageName, ticketPresses, tryIt, words } from "./obeya-text.js";
-import { refs, ticketOf } from "./obeya-store.js";
+import { ago, closed as closedEntry, closedOf, closedStages, fileLabel, frozenAs, inReview, isEpic, isWizard, minor, opened, shapedWith, shipped, stageName, ticketPresses, tryIt, words } from "./obeya-text.js";
+import { placeOf, places, refs, ticketOf } from "./obeya-store.js";
 import { stages } from "./obeya-progress.js";
 /** @import { TicketModel } from "./obeya-types" */
 
@@ -31,18 +31,17 @@ export function model(s, _p, now) {
   // The view's own word on frozen, read with its state, before an older row's.
   const stage = v.stage || (t && t.stage) || "queue", frozen = "frozen" in v ? !!v.frozen : !!(t && t.frozen);
   const ps = ticketPresses(v, n, frozen, s.busy);
-  const link = ((v.progress && v.progress.detail && v.progress.detail.rows) || []).flat().find((p) => p.kind === "link");
+  const d = v.detail, link = ((d && d.rows) || []).flat().find((p) => p.kind === "link");
   // A closed ticket (D15) has left the line: its stages have no current
   // one, no place in line and no fact, and its view no detail.
   const closed = closedOf(v);
   return { ...m, loading: false,
     url: v.url || (t && t.url) || "", pill: closed ? "done" : PILL[stage] || "go", says: closed ? closed.says : t ? words(t) : (v.state && v.state.says) || stageName(stage), author: t ? t.author : "",
-    html: render(v.text || "", R), stages: m.epic ? null : closed ? closedStages(stages(v, stage)) : stages(v, stage).map((x, i) => ({ ...x, small: v.progress && v.progress.stages && v.progress.stages[i] && v.progress.stages[i].fact ? v.progress.stages[i].fact.text : x.small })),
-    detail: !closed && v.progress && v.progress.detail ? { tone: v.progress.detail.tone, rows: (v.progress.detail.rows || []).map((row) => row.map((p) => (p.kind === "since" ? { kind: "since", pre: p.pre, minutes: Math.max(1, Math.round((now / 1000 - Number(p.at)) / 60)) } : p))), ticks: v.progress.detail.ticks || null } : null,
+    html: render(v.text || "", R), stages: m.epic ? null : closed ? closedStages(stages(v, stage)) : stages(v, stage).map((x, i) => ({ ...x, small: v.stages?.[i]?.fact ? v.stages[i].fact.text : x.small })),
+    detail: !closed && d ? { tone: d.tone, rows: (d.rows || []).map((row) => row.map((p) => (p.kind === "since" ? { kind: "since", pre: p.pre, minutes: Math.max(1, Math.round((now / 1000 - Number(p.at)) / 60)) } : p))), ticks: d.ticks || null } : null,
     frozen: frozen ? frozenAs(stage) : null,
     actions: m.epic ? null : ps.actions, question: ps.question, stale: m.epic ? null : ps.stale,
-    ask: v.millwright && v.millwright.ask ? { question: v.millwright.ask.question, options: v.millwright.ask.answers ? v.millwright.ask.options || [] : [] } : null,
-    acts: v.millwright && v.millwright.acts ? v.millwright.acts.map((a) => a.what) : [],
+    ask: v.ask, acts: v.acts,
     pr: inReview(stage) && link ? link.href : null,
     tryIt: !shipped(stage) ? tryIt(v.tryIt || (t && t.tryIt)) : null,
     release: !shipped(stage) && t && t.release && !m.epic ? t.release : null,
@@ -51,9 +50,9 @@ export function model(s, _p, now) {
     inRelease: !!(t && t.release),
     // The ticket's debug output, only where the setting is on (D17).
     debug: !!s.experimental && !m.epic,
-    ships: t && t.epic && t.release ? { epic: t.epic, in: minor((((s.releases || {}).slots || []).find((x) => x.slot === t.release) || {}).title || t.release) } : null,
-    releases: ((s.releases || {}).slots || []).filter((x) => x.title).map((x) => ({ slot: x.slot, label: minor(x.title) + " (" + x.slot + ")" })),
+    ships: t && t.epic && t.release ? { epic: t.epic, in: minor(placeOf(s, t.release)?.title || t.release) } : null,
+    releases: places(s).filter((x) => x.title).map((x) => ({ slot: x.slot, label: minor(x.title) + " (" + x.slot + ")" })),
     parts: (t && t.parts && t.parts.length ? t.parts : []).map((k) => { const p = ticketOf(s, k); return { n: k, title: p ? p.title : "", stage: p ? p.stage : "queue", words: p ? words(p) : "" }; }),
-    comments: (v.logbook || []).filter((e) => e.kind !== "opened" && e.kind !== "closed").map((e) => ({ who: e.who || "", at: ago(e.at, now), html: render(e.text || "", R), bot: /\[bot\]$/.test(e.who || "") })),
+    comments: v.log.filter((e) => !opened(e) && !closedEntry(e)).map((e) => ({ who: e.who || "", at: ago(e.at, now), html: render(e.text || "", R), bot: /\[bot\]$/.test(e.who || "") })),
   };
 }
