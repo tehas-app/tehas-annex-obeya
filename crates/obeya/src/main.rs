@@ -50,6 +50,9 @@ exit: 0 done, 1 failed, 64 bad argument, 78 a setting or secret missing or wrong
 
 const FIXTURE_LISTEN: &str = "0.0.0.0:8766";
 const FIXTURE_DELAY: Duration = Duration::from_millis(800);
+/// How long a stop lets the open requests finish: well under systemd's
+/// 90 s stop timeout, so the stop ends with Obeya's exit, never a SIGKILL.
+const STOP_GRACE: Duration = Duration::from_secs(10);
 
 #[derive(Debug, PartialEq, Eq)]
 enum Serve {
@@ -303,7 +306,7 @@ async fn serve_real(config: PathBuf, state: PathBuf, secrets: PathBuf) -> ExitCo
         Ok(s) => s,
         Err(code) => return code,
     };
-    app.serve(listener, stop).await;
+    app.serve(listener, stop, STOP_GRACE).await;
     ExitCode::SUCCESS
 }
 
@@ -380,7 +383,7 @@ async fn serve_fixture(state: PathBuf, listen: String, gateway: Option<RealModel
         "tehas-obeya: the fixture serves http://{at}/f/{}/",
         fixture::FACTORY
     );
-    app.serve(listener, stop).await;
+    app.serve(listener, stop, STOP_GRACE).await;
     ExitCode::SUCCESS
 }
 

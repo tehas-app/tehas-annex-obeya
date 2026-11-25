@@ -47,10 +47,6 @@ use obeya_store::{Chat, Draft, Line, LineData, Speaker, Store, Summary};
 
 pub type Out = BoxBody<Bytes, Infallible>;
 
-/// How long a stop lets the open requests finish: well under systemd's
-/// 90 s stop timeout, so the stop ends with Obeya's exit, never a SIGKILL.
-pub(crate) const STOP_GRACE: Duration = Duration::from_secs(10);
-
 /// A response as served: a live stream's body ends when the stop comes,
 /// since a page's stream never ends by itself; any other is as it was.
 struct Cut {
@@ -642,21 +638,23 @@ impl App {
     }
 
     /// Serves until `stop` comes, then stops gracefully: the live streams
-    /// end at once, the other open requests are let finish within
-    /// [`STOP_GRACE`], and it returns, whether they did or not.
+    /// end at once, the other open requests are let finish within `grace`,
+    /// and it returns, whether they did or not.
     pub async fn serve(
         self: Arc<Self>,
         listener: tokio::net::TcpListener,
         stop: impl Future<Output = ()>,
+        grace: Duration,
     ) {
         let (stopping, stopped) = tokio::sync::watch::channel(false);
-        // Each connection holds a sender; the channel closes when the last
-        // one ends.
-        let (open, mut closed) = mpsc::channel::<()>(1);
+        // The open connections; those left at the end of the grace are cut
+        // when the set is dropped.
+        let mut conns = tokio::task::JoinSet::new();
         tokio::pin!(stop);
         loop {
             let accepted = tokio::select! {
                 () = &mut stop => break,
+                Some(_) = conns.join_next(), if !conns.is_empty() => continue,
                 a = listener.accept() => a,
             };
             let Ok((stream, _)) = accepted else {
@@ -664,10 +662,9 @@ impl App {
                 continue;
             };
             let app = Arc::clone(&self);
-            let (open, mut ending) = (open.clone(), stopped.clone());
+            let mut ending = stopped.clone();
             let stopped = stopped.clone();
-            tokio::spawn(async move {
-                let _open = open;
+            conns.spawn(async move {
                 let io = hyper_util::rt::TokioIo::new(stream);
                 let service = hyper::service::service_fn(move |req| {
                     let app = Arc::clone(&app);
@@ -692,8 +689,8 @@ impl App {
         }
         drop(listener);
         let _ = stopping.send(true);
-        drop(open);
-        let _ = tokio::time::timeout(STOP_GRACE, closed.recv()).await;
+        let ended = async { while conns.join_next().await.is_some() {} };
+        let _ = tokio::time::timeout(grace, ended).await;
     }
 
     /// Answers one request.

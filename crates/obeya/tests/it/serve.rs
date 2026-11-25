@@ -478,3 +478,54 @@ fn a_request_open_at_the_stop_is_answered_before_the_exit() {
     let status = exited(&mut child);
     assert_eq!(status.code(), Some(0), "{status}");
 }
+
+/// A request still open when the grace ends is cut, and the serve returns
+/// all the same: however a client holds on, the stop ends well inside
+/// systemd's 90 s. In process, since the program's grace is fixed at 10 s
+/// and its command line is a frozen contract.
+#[tokio::test]
+async fn a_request_still_open_at_the_grace_is_cut_and_the_serve_returns() {
+    use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+    let w = crate::common::World::new();
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let at = listener.local_addr().unwrap();
+    let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
+    let grace = Duration::from_millis(200);
+    let stopped = async {
+        let _ = stopped.await;
+    };
+    let serving = tokio::spawn(std::sync::Arc::clone(&w.app).serve(listener, stopped, grace));
+    let mut conn = tokio::net::TcpStream::connect(at).await.unwrap();
+    // The body is asked for and never sent: the request stays open.
+    conn.write_all(
+        b"POST /health HTTP/1.1\r\nhost: obeya\r\ncontent-length: 2\r\n\
+          expect: 100-continue\r\n\r\n",
+    )
+    .await
+    .unwrap();
+    let mut got = Vec::new();
+    let mut buf = [0u8; 1024];
+    while !String::from_utf8_lossy(&got).contains("100 Continue\r\n\r\n") {
+        let n = tokio::time::timeout(Duration::from_secs(20), conn.read(&mut buf))
+            .await
+            .expect("a 100 Continue within 20 s")
+            .unwrap();
+        assert!(n > 0, "ended before it began");
+        got.extend_from_slice(&buf[..n]);
+    }
+    let asked = Instant::now();
+    stop.send(()).unwrap();
+    tokio::time::timeout(Duration::from_secs(20), serving)
+        .await
+        .expect("the serve returned within 20 s of the stop")
+        .unwrap();
+    let took = asked.elapsed();
+    assert!(took >= grace, "it returned before the grace: {took:?}");
+    // Cut: the connection ends with no answer.
+    let mut rest = Vec::new();
+    tokio::time::timeout(Duration::from_secs(20), conn.read_to_end(&mut rest))
+        .await
+        .expect("the connection ended within 20 s")
+        .unwrap();
+    assert!(rest.is_empty(), "{}", String::from_utf8_lossy(&rest));
+}
