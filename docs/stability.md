@@ -135,7 +135,7 @@ owner, 2026-11-25. OB-66 builds it.
 - Today a row whose read failed is left out of industry's lists (industry
   #1736, f96d45dd9; industry `docs/contract.md:1575`), and 2.1 keeps it
   with `"unread": true` and its last known fields
-  (`docs/architecture.md:1081`).
+  (`docs/architecture.md:1092`).
 - Obeya's `Row` (`crates/core/src/answers.rs:97-129`) has no `unread`,
   and an answer's unknown keys are left out (`answers.rs:4-5`). So,
   until OB-66 lands, such a row reads and its last known fields show as
