@@ -228,17 +228,22 @@ only that way.
   so a retry works. With `LocalMemory` nothing changes, as its removal is
   one statement. With `VipuneMemory` a refusal of its refill comes after
   the local index has forgotten the lines, so the chat stays but its
-  words may no longer be found. If memory forgets and the store then fails, the store's
-  failure is answered, saying the lines are gone from search. Forgetting
-  first is the safe side of hard rule 3. `ChatRemoved` goes out only once
-  the store has removed. The store says a removal it committed apart from
-  a step after the commit (the watch rows, the checkpoint, the vacuum):
-  it answers `Removal { done, after }`, and a failure only for a removal
-  that did not happen. An `after` failure is logged, and the chat or the
-  history counts as removed, so the pages hear it is gone. The clearing still reads the
-  chat list first, so the pages can be told, and chats that cannot be
-  read stop it before anything is removed. Decided by work-69 as chief,
-  2026-11-25, for the owner's review.
+  words may no longer be found. If memory forgets and the store then
+  fails, the store's failure is answered, saying the lines are gone from
+  search. Forgetting first is the safe side of hard rule 3. `ChatRemoved`
+  goes out only once the store has removed. The store says a removal it
+  committed apart from a step after the commit (the watch rows, the
+  checkpoint, the vacuum): it answers `Removal { done, after }`, and a
+  failure only for a removal that did not happen. Where more than one
+  step fails, `after` is the watch rows' failure. An `after` failure is
+  logged, and the chat or the history counts as removed, so the pages
+  hear it is gone. After a failed checkpoint or vacuum, the removed
+  words may stay on disk, in the write-ahead log or in freed pages,
+  until the next checkpoint that succeeds. Search and memory are still
+  clear of them in the same step. The clearing still reads the chat list
+  first, so the pages can be told, and chats that cannot be read stop it
+  before anything is removed. Decided by work-69 as chief, 2026-11-25,
+  for the owner's review.
 
 ### 8. The look
 
