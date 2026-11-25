@@ -46,7 +46,7 @@ export const PATH = Object.freeze({
 
 /**
  * One request to Obeya's server as a kit press, never thrown: 0 and DOWN if
- * not made. A read's 2xx not JSON is unreadable (502); a press's is done.
+ * not made. A 2xx not JSON is unreadable (502), a press's as a read's.
  * @param {string} method @param {string} path @param {unknown} [body]
  * @returns {Promise<Reply>}
  */
@@ -55,7 +55,7 @@ async function call(method, path, body) {
   try {
     const r = await press(path, { ...ASK, method, body, parse: "text" });
     const b = parse(r.data), j = b && typeof b == "object";
-    a = { status: j || method != "GET" ? r.status : 502, body: j ? b : {} };
+    a = { status: j ? r.status : 502, body: j ? b : {} };
   } catch (e) {
     const err = /** @type {{ status?: unknown, data?: unknown }} */ (e);
     a = typeof err.status === "number" ? { status: err.status, body: err.data && typeof err.data === "object" ? err.data : {} } : { status: 0, body: { error: DOWN } };
