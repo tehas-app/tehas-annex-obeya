@@ -19,12 +19,23 @@ function read(re, what) {
 
 /** How long a card is held before it lifts (ms). */
 export const HOLD = Number(read(/const HOLD = (\d+)\b/, "how long a hold takes"));
+
+/**
+ * The number a built page module says in `re`, which fails closed when the
+ * module no longer says it. @param {string} file @param {RegExp} re @param {string} what
+ */
+function readBuilt(file, re, what) {
+  const text = fs.readFileSync(new URL("../../crates/obeya/assets/" + file, import.meta.url), "utf8");
+  const n = Number((re.exec(text) || [])[1]);
+  if (!n) throw new Error("the built " + what + " is unsaid in " + file);
+  return n;
+}
+
 // The waits on a hold take their time from the prototype, so a built board
 // with a hold of its own would pass them unseen: the two must say the same.
 {
-  const board = fs.readFileSync(new URL("../../crates/obeya/assets/obeya-board.render.js", import.meta.url), "utf8");
-  const built = Number((/const HOLD = (\d+)\b/.exec(board) || [])[1]);
-  if (built !== HOLD) throw new Error("the built board's hold (" + (built || "unsaid") + " ms) is not the prototype's (" + HOLD + " ms)");
+  const built = readBuilt("obeya-board.render.js", /const HOLD = (\d+)\b/, "board's hold");
+  if (built !== HOLD) throw new Error("the built board's hold (" + built + " ms) is not the prototype's (" + HOLD + " ms)");
 }
 
 /** The prototype's lags (ms): `short` is how long after loading the tour opens. */
@@ -35,12 +46,7 @@ export const LAG = JSON.parse(read(/const LAG = (\{[^}]*\})/, "its lags").replac
  * it (ms), from the built tour module. jsdom loads no stylesheet, so there
  * the tour always waits this long.
  */
-export const TOUR_SHEET = (() => {
-  const tour = fs.readFileSync(new URL("../../crates/obeya/assets/obeya-tour.js", import.meta.url), "utf8");
-  const ms = Number((/addEventListener\("error", r, \{ once: true \}\); P\.w\.setTimeout\(r, (\d+)\)/.exec(tour) || [])[1]);
-  if (!ms) throw new Error("the built tour no longer says how long it waits for its stylesheet");
-  return ms;
-})();
+export const TOUR_SHEET = readBuilt("obeya-tour.js", /const SHEET_WAIT = (\d+)\b/, "tour's stylesheet wait");
 
 /** The sample news, as [ms after the start, ticket, stage]. */
 export const NEWS = /** @type {[number, number, string][]} */ (JSON.parse(read(/const NEWS = (\[\[.*?\]\]);/, "its sample news")));

@@ -295,18 +295,12 @@ async fn the_stop_lets_a_turn_finish_within_the_grace_and_no_longer() {
             )
             .await;
         assert_eq!(r.status, 202);
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let at = listener.local_addr().unwrap();
         let grace = if finishes {
             Duration::from_secs(20)
         } else {
             Duration::from_millis(200)
         };
-        let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
-        let stopped = async {
-            let _ = stopped.await;
-        };
-        let serving = tokio::spawn(Arc::clone(&w.app).serve(listener, stopped, grace));
+        let (stop, serving, at) = w.serving(grace).await;
         let asked = Instant::now();
         stop.send(()).unwrap();
         // The stop has come once the port refuses.
