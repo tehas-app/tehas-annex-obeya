@@ -14,7 +14,7 @@ import { PATH, bodies, signInNeeded } from "./obeya-routes.js";
 import { usePage } from "./obeya-page.state.js";
 import { LIVE as KIND } from "./obeya-events.js";
 
-/** @typedef {ReturnType<typeof feed>} Feed @import { Fed, LiveEvent, Refused, ReleasesFeed, StateBody, TicketsFeed } from "./obeya-types" */
+/** @typedef {ReturnType<typeof feed>} Feed @import { Fed, Line, LiveEvent, Optimistic, Refused, ReleasesFeed, StateBody, TicketsFeed } from "./obeya-types" */
 
 const HEADERS = { accept: "application/json" };
 const ASK = { credentials: /** @type {RequestCredentials} */ ("same-origin"), headers: HEADERS };
@@ -39,7 +39,7 @@ export const view = (n) => source(PATH.view(n), VIEW);
  * The presses on their way, by key ("say", "pin:<cid>", "act:<n>:<kind>"),
  * written inside a press's action: an optimistic store, so the mark shows
  * at once and goes when the action ends, whatever its end.
- * @returns {[Record<string, boolean>, (fn: (d: Record<string, boolean>) => void) => void]}
+ * @returns {Optimistic<Record<string, boolean>>}
  */
 export const presses = () => shared("obeya:presses", () => createOptimisticStore(/** @type {Record<string, boolean>} */ ({})));
 
@@ -47,9 +47,9 @@ export const presses = () => shared("obeya:presses", () => createOptimisticStore
  * The lines of the chat in view as drawn: the store's, with the person's
  * message shown before the server has it, until the action that sends it
  * ends.
- * @returns {[{ lines: import("./obeya-store.js").Line[] }, (fn: (d: { lines: import("./obeya-store.js").Line[] }) => void) => void]}
+ * @returns {Optimistic<{ lines: Line[] }>}
  */
-export const shown = () => shared("obeya:shown", () => createOptimisticStore(() => ({ lines: usePage().state.cur.lines }), { lines: /** @type {import("./obeya-store.js").Line[]} */ ([]) }));
+export const shown = () => shared("obeya:shown", () => createOptimisticStore(() => ({ lines: usePage().state.cur.lines }), { lines: /** @type {Line[]} */ ([]) }));
 
 /** What a feed holds now, read outside the islands; null before its first answer. @template D @param {Fed<D>} f */
 export function peek(f) {
@@ -111,7 +111,7 @@ function factory({ type, data }) {
  * through the kit. A 4xx ends it, and `out` gets what it means
  * ("sign-in" for a 401) and the server's sentence, read from the refused
  * answer's body.
- * @param {((e: LiveEvent) => void)[]} on @param {(why: import("./obeya-answers.js").Why, text: string) => void} out
+ * @param {((e: LiveEvent) => void)[]} on @param {(why: import("./obeya-types").Why, text: string) => void} out
  * @returns {() => void} closes it
  */
 export function live(on, out) {

@@ -2,9 +2,9 @@
 // is drawn, Markdown already rendered (escaped) by the one renderer. Pure.
 import { render } from "./obeya-markdown.js";
 import { CHANGE, DOWN, aboutTicket, closeReasons, closedOf, closedStages, closing, fileLabel, frozenAs, inReview, isCurrent, isEpic, isNext, isWizard, minor, ms, planOf, shapedWith, shipped, ticketPresses, tryIt, working } from "./obeya-text.js";
-import { refs, ticketOf } from "./obeya-store.js";
+import { placeOf, places, refs, ticketOf } from "./obeya-store.js";
 import { stages } from "./obeya-progress.js";
-/** @import { ChatModel, LineView, Slot, TicketView } from "./obeya-types" */
+/** @import { ChatModel, LineView, State, TicketView } from "./obeya-types" */
 
 export { refs, stages };
 
@@ -21,7 +21,7 @@ function day(at, now) {
 /**
  * A ticket chat's progress: the ticket's stages, a frozen ticket's band and
  * the millwright's ask, from industry's view once read.
- * @param {import("./obeya-store.js").State} s @param {TicketView | null} v the view, or null
+ * @param {State} s @param {TicketView | null} v the view, or null
  */
 export function progress(s, v) {
   const cur = s.cur, c = cur.chat, n = cur.n || (c && !isWizard(c) ? c.ticket : null), tk = ticketOf(s, n);
@@ -32,13 +32,13 @@ export function progress(s, v) {
   const closed = closedOf(mine || (s.view && s.view.issue === n ? s.view : null));
   if (closed) return { n, stages: closedStages(stages(mine, (tk && tk.stage) || "queue")), frozen: null, stale: null, ask: null };
   if (!tk) return null;
-  const k = mine && mine.millwright && mine.millwright.ask;
+  const k = mine && mine.ask;
   // The view's own word on frozen, read with its state, before an older row's.
   const fz = mine && "frozen" in mine ? !!mine.frozen : tk.frozen, stage = (mine && mine.stage) || tk.stage;
   return { n: tk.n, stages: stages(mine, tk.stage), frozen: fz ? frozenAs(stage) : null,
     stale: mine ? ticketPresses(mine, tk.n, fz, s.busy).stale : null,
     // Options only where the comment would count (B10).
-    ask: k ? { question: k.question, options: (k.answers ? k.options || [] : []).map((/** @type {string} */ o) => ({ text: o, busy: !!s.busy["answer:" + tk.n], off: !s.readable })) } : null };
+    ask: k ? { question: k.question, options: k.options.map((o) => ({ text: o, busy: !!s.busy["answer:" + tk.n], off: !s.readable })) } : null };
 }
 
 
@@ -49,7 +49,7 @@ export function progress(s, v) {
  * own, from the releases. None for a draft or a factory that cannot be
  * read. The frozen band is never among the presses (D5): it is a note over
  * the stream in a ticket's chat, and over the presses in the ticket view.
- * @param {import("./obeya-store.js").State} s
+ * @param {State} s
  */
 export function presses(s) {
   const c = s.cur.chat, n = c ? (isWizard(c) ? c.filed : c.ticket) : s.cur.n;
@@ -59,7 +59,7 @@ export function presses(s) {
   if (!v) return null;
   // The view's own word on frozen, read with its state, before an older row's.
   const stage = v.stage || (t && t.stage) || "queue", frozen = "frozen" in v ? !!v.frozen : !!(t && t.frozen);
-  const link = ((v.progress && v.progress.detail && v.progress.detail.rows) || []).flat().find((/** @type {{ kind?: string, href?: string }} */ p) => p.kind === "link");
+  const link = ((v.detail && v.detail.rows) || []).flat().find((p) => p.kind === "link");
   const ps = ticketPresses(v, n, frozen, s.busy);
   return {
     n, frozen: frozen ? frozenAs(stage) : null,
@@ -70,15 +70,15 @@ export function presses(s) {
     // A ticket in a release can be found on the board; one in an epic ships
     // with its epic, so it has no release of its own to choose.
     inRelease: !!(t && t.release),
-    ships: t && t.epic && t.release ? { epic: t.epic, in: minor((s.releases?.slots.find((x) => x.slot === t.release) || { title: null }).title || t.release) } : null,
+    ships: t && t.epic && t.release ? { epic: t.epic, in: minor(placeOf(s, t.release)?.title || t.release) } : null,
     releases: releaseChoices(s), moving: !!s.busy["move:" + n],
     // The ticket's debug output, only where the setting is on (D17).
     debug: !!s.experimental,
   };
 }
 
-/** The releases a ticket or an epic can be moved to. @param {import("./obeya-store.js").State} s */
-const releaseChoices = (s) => (s.releases?.slots || []).filter((x) => x.title).map((x) => ({ slot: x.slot, label: minor(x.title) + " (" + x.slot + ")" }));
+/** The releases a ticket or an epic can be moved to. @param {State} s */
+const releaseChoices = (s) => places(s).filter((x) => x.title).map((x) => ({ slot: x.slot, label: minor(x.title) + " (" + x.slot + ")" }));
 
 /**
  * An epic's own presses, as its head on Milestones has them: its release,
@@ -86,14 +86,12 @@ const releaseChoices = (s) => (s.releases?.slots || []).filter((x) => x.title).m
  * of its tickets not started (D9). An epic being worked on moves where it
  * is. Its release is never current, which takes patches only, unless it
  * is there already (D8). None for an epic in no release.
- * @param {import("./obeya-store.js").State} s @param {number} n
+ * @param {State} s @param {number} n
  */
 function epicPresses(s, n) {
-  /** @type {Slot[]} */
-  const slots = s.releases?.slots || [];
-  const col = slots.find((x) => (x.units || []).some((u) => u.pin && u.pin.epic === n));
+  const col = places(s).find((x) => x.work.some((u) => u.epic === n));
   if (!col) return null;
-  const ui = col.units.findIndex((u) => u.pin && u.pin.epic === n), u = col.units[ui], t = ticketOf(s, n);
+  const ui = col.work.findIndex((u) => u.epic === n), u = col.work[ui], t = ticketOf(s, n);
   // Close, from industry's view of the epic once it is read (D15).
   const v = s.view && s.view.issue === n ? s.view : null, a = v && (v.actions || []).find(closing), reasons = closeReasons(a);
   return { n, epic: /** @type {const} */ (true), frozen: !!u.frozen, release: col.slot, front: ui > 0 ? 0 : null,
@@ -102,7 +100,7 @@ function epicPresses(s, n) {
     releases: releaseChoices(s).filter((r) => !isCurrent(r.slot) || isCurrent(col.slot)), moving: !!s.busy["move:" + n] };
 }
 
-/** @param {import("./obeya-store.js").State} s @param {unknown} _p @param {number} now */
+/** @param {State} s @param {unknown} _p @param {number} now */
 export function model(s, _p, now) {
   const cur = s.cur, c = cur.chat, R = refs(s), tk = ticketOf(s, cur.n || (c && !isWizard(c) ? c.ticket : null));
   /** @type {ChatModel} */
@@ -110,7 +108,7 @@ export function model(s, _p, now) {
     cid: cur.cid || "", helper: c ? c.helper : "", progress: null, progressOf: null, lines: [] };
   if (m.mode === "hello") {
     const h = new Date(now - s.skew).getHours(), n = s.needs.length, w = (s.tickets || []).filter((t) => working(t.stage)).length;
-    const next = s.releases?.slots.find((x) => isNext(x.slot));
+    const next = places(s).find((x) => isNext(x.slot));
     m.hello = {
       greet: h < 12 ? "Good morning" : h < 18 ? "Good afternoon" : "Good evening", login: s.login,
       says: (n ? (NUM[n] || n) + (n === 1 ? " thing needs" : " things need") : "Nothing needs") + " you, and " + (w ? (NUM[w] || w).toString().toLowerCase() + (w === 1 ? " ticket is" : " tickets are") : "no ticket is") + " being worked on.",

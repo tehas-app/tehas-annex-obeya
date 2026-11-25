@@ -1,7 +1,7 @@
 // Search's model: the person's own chats, then the tickets that match, exact
 // ones first, those meaning the same "related". Pure.
 import { chatKind, short, stageKey, words } from "./obeya-text.js";
-import { ticketOf } from "./obeya-store.js";
+import { placeOf, ticketOf } from "./obeya-store.js";
 /** @import { Related, State } from "./obeya-types" */
 
 /** The words around a match. @param {string} text @param {string} word */
@@ -13,7 +13,7 @@ export function mark(text, word) {
 }
 
 /** A release's title by its word, as the board names it. @param {State} s @param {string | null} word */
-export const releaseTitle = (s, word) => (((s.releases || {}).slots || []).find((x) => x.slot === word) || {}).title || word || "No release";
+export const releaseTitle = (s, word) => placeOf(s, word)?.title || word || "No release";
 
 /** @param {State} s @param {unknown} _p @param {number} now */
 export function model(s, _p, now) {

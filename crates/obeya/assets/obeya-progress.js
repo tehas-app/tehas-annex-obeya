@@ -13,10 +13,9 @@ const MARKS = { idea: ["now"], queue: ["done", "now"], plan: ["done", "done", "n
  * @param {TicketView | null | undefined} view @param {string} stage @returns {{ key: string, name: string, mark: string, small: string }[]}
  */
 export function stages(view, stage) {
-  const p = view && view.progress;
-  if (p && Array.isArray(p.stages)) {
-    const at = p.detail ? p.detail.at : null;
-    return p.stages.map((x, i) => ({ key: x.key, name: x.mark === "stop" ? x.name + ", paused" : x.name, mark: x.mark, small: i === at && x.fact ? x.fact.text : "" }));
+  if (view && view.stages) {
+    const at = view.detail ? view.detail.at : null;
+    return view.stages.map((x, i) => ({ key: x.key, name: x.mark === "stop" ? x.name + ", paused" : x.name, mark: x.mark, small: i === at && x.fact ? x.fact.text : "" }));
   }
   const marks = MARKS[stage] || [];
   return KEYS.map((key, i) => ({ key, name: marks[i] === "stop" ? NAMES[i] + ", paused" : NAMES[i], mark: marks[i] || "todo", small: "" }));
