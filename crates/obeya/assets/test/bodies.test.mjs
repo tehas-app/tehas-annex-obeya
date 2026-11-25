@@ -16,9 +16,8 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-globalThis.document = /** @type {any} */ ({ body: { dataset: { obeyaFactory: "acme" } } });
-
-const { ask } = await import("../obeya-routes.js");
+const { ask, onPage } = await import("../obeya-routes.js");
+onPage(/** @type {any} */ ({ body: { dataset: { obeyaFactory: "acme" } } }));
 
 const FILE = join(dirname(fileURLToPath(import.meta.url)), "page-bodies.json");
 
