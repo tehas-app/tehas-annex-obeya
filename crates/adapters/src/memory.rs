@@ -18,11 +18,11 @@ use serde_json::Value;
 
 use obeya_core::related;
 use obeya_port::memory::{Doc, Fail, Hit, Memory};
-use obeya_store::{Remembered, Store};
+use obeya_store::{Remembered, Store, StoreFail};
 
-/// The store's own failures are memory's index out of reach. The store
-/// names its outcomes in O6.13.
-fn down(_: String) -> Fail {
+/// The store's own failures, each named, are memory's index out of reach:
+/// a busy, damaged or unreadable file is no index to search or keep in.
+fn down(_: StoreFail) -> Fail {
     Fail::Down
 }
 

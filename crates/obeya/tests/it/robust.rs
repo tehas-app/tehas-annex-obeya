@@ -645,7 +645,15 @@ async fn the_csp_allows_only_self_and_framing_by_the_factorys_dashboard() {
 /// Every place the program writes a log line, as source text.
 fn log_calls(text: &str) -> Vec<String> {
     let mut out = Vec::new();
-    for mac in ["eprintln!(", "println!(", "eprint!(", "print!(", "dbg!("] {
+    // `warn(` is `App::warn`, where the server's own log lines go.
+    for mac in [
+        "eprintln!(",
+        "println!(",
+        "eprint!(",
+        "print!(",
+        "dbg!(",
+        "warn(",
+    ] {
         let mut from = 0;
         while let Some(i) = text[from..].find(mac) {
             let start = from + i;

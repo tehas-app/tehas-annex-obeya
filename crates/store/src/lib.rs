@@ -92,6 +92,8 @@ pub struct OpenError {
     /// A file was written by a newer Obeya: a setting to fix, not a fault.
     pub newer: bool,
     pub why: String,
+    /// The named outcome, for a person's store opened while Obeya serves.
+    pub fail: StoreFail,
 }
 
 impl std::fmt::Display for OpenError {
@@ -102,7 +104,21 @@ impl std::fmt::Display for OpenError {
 
 impl From<String> for OpenError {
     fn from(why: String) -> OpenError {
-        OpenError { newer: false, why }
+        OpenError {
+            newer: false,
+            why,
+            fail: StoreFail::Unreadable,
+        }
+    }
+}
+
+impl From<rusqlite::Error> for OpenError {
+    fn from(e: rusqlite::Error) -> OpenError {
+        OpenError {
+            newer: false,
+            why: format!("the store failed: {e}"),
+            fail: StoreFail::of(&e),
+        }
     }
 }
 
@@ -120,20 +136,19 @@ fn lock(m: &Mutex<Connection>) -> MutexGuard<'_, Connection> {
     m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-fn err(e: impl std::fmt::Display) -> String {
-    format!("the store failed: {e}")
-}
-
-/// Why a read of the store gave no answer. A read that fails says so, and
-/// is never taken for an empty answer (AGENTS rule 4).
+/// Why the store gave no answer. A read that fails says so, and is never
+/// taken for an empty answer; a write that fails says so, and is never
+/// taken for one kept (AGENTS rule 4).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum StoreFail {
     /// Another writer held the file past the busy wait.
     Busy,
     /// The file is damaged, or is not a database.
     Corrupt,
-    /// Any other failure: the read gave nothing that can be trusted.
+    /// Any other failure of a read: it gave nothing that can be trusted.
     Unreadable,
+    /// Any other failure of a write: nothing of it can be taken as kept.
+    Unwritable,
 }
 
 impl StoreFail {
@@ -146,6 +161,14 @@ impl StoreFail {
             _ => StoreFail::Unreadable,
         }
     }
+
+    /// The named outcome of a database error in a write.
+    fn of_write(e: &rusqlite::Error) -> StoreFail {
+        match StoreFail::of(e) {
+            StoreFail::Unreadable => StoreFail::Unwritable,
+            f => f,
+        }
+    }
 }
 
 impl std::fmt::Display for StoreFail {
@@ -154,6 +177,7 @@ impl std::fmt::Display for StoreFail {
             StoreFail::Busy => "the store failed: it is busy",
             StoreFail::Corrupt => "the store failed: it is damaged",
             StoreFail::Unreadable => "the store failed: it cannot be read",
+            StoreFail::Unwritable => "the store failed: it cannot be written",
         })
     }
 }
@@ -172,6 +196,14 @@ fn read_shared<T>(
     f(&lock(m)).map_err(|e| StoreFail::of(&e))
 }
 
+/// A write to the shared file, its failure named.
+fn write_shared(
+    m: &Mutex<Connection>,
+    f: impl FnOnce(&Connection) -> rusqlite::Result<usize>,
+) -> Result<usize, StoreFail> {
+    f(&lock(m)).map_err(|e| StoreFail::of_write(&e))
+}
+
 /// A database at `path`: the file made 0600 first, then WAL, a busy wait,
 /// foreign keys and secure delete, then its schema brought to `steps.len()`.
 fn open(path: &Path, steps: &[Step]) -> Result<Connection, OpenError> {
@@ -183,11 +215,14 @@ fn open(path: &Path, steps: &[Step]) -> Result<Connection, OpenError> {
         .map_err(|e| format!("{}: {e}", path.display()))?;
     std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))
         .map_err(|e| format!("{}: {e}", path.display()))?;
-    let db = Connection::open(path).map_err(|e| format!("{}: {e}", path.display()))?;
-    db.busy_timeout(Duration::from_secs(5)).map_err(err)?;
-    db.pragma_update(None, "journal_mode", "WAL").map_err(err)?;
-    db.pragma_update(None, "foreign_keys", "ON").map_err(err)?;
-    db.pragma_update(None, "secure_delete", "ON").map_err(err)?;
+    let db = Connection::open(path).map_err(|e| OpenError {
+        why: format!("{}: {e}", path.display()),
+        ..OpenError::from(e)
+    })?;
+    db.busy_timeout(Duration::from_secs(5))?;
+    db.pragma_update(None, "journal_mode", "WAL")?;
+    db.pragma_update(None, "foreign_keys", "ON")?;
+    db.pragma_update(None, "secure_delete", "ON")?;
     let mut db = db;
     migrate(&mut db, path, steps)?;
     Ok(db)
@@ -201,8 +236,7 @@ fn open_person(path: &Path) -> Result<Connection, OpenError> {
     db.execute(
         "INSERT INTO memory (memory, rank) VALUES ('secure-delete', 1)",
         [],
-    )
-    .map_err(err)?;
+    )?;
     Ok(db)
 }
 
@@ -217,12 +251,8 @@ fn checkpoint(db: &Connection) -> rusqlite::Result<()> {
 /// refused.
 fn migrate(db: &mut Connection, path: &Path, steps: &[Step]) -> Result<(), OpenError> {
     let want = i64::try_from(steps.len()).unwrap_or(i64::MAX);
-    let tx = db
-        .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
-        .map_err(err)?;
-    let have: i64 = tx
-        .query_row("PRAGMA user_version", [], |r| r.get(0))
-        .map_err(err)?;
+    let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+    let have: i64 = tx.query_row("PRAGMA user_version", [], |r| r.get(0))?;
     if have > want {
         return Err(OpenError {
             newer: true,
@@ -230,16 +260,17 @@ fn migrate(db: &mut Connection, path: &Path, steps: &[Step]) -> Result<(), OpenE
                 "{}: the store is at schema {have}, newer than this Obeya's {want}; run the newer Obeya",
                 path.display()
             ),
+            fail: StoreFail::Unreadable,
         });
     }
     let from = usize::try_from(have.max(0)).unwrap_or(0);
     for step in &steps[from..] {
-        step(&tx).map_err(err)?;
+        step(&tx)?;
     }
     if have != want {
-        tx.pragma_update(None, "user_version", want).map_err(err)?;
+        tx.pragma_update(None, "user_version", want)?;
     }
-    tx.commit().map_err(err)?;
+    tx.commit()?;
     Ok(())
 }
 
@@ -516,6 +547,11 @@ pub struct LineData {
     /// What the store read and this Obeya does not know, kept as it was.
     #[serde(flatten)]
     pub rest: Rest,
+    /// Stored data that is no JSON object, kept as it was stored. Obeya
+    /// writes only objects, so it comes only from damage: it is never read
+    /// and never sent to the page, and [`LineData::unread`] says so.
+    #[serde(skip)]
+    pub damaged: Option<String>,
 }
 
 /// Stored data this Obeya does not read: keys it does not know, or a line's
@@ -532,10 +568,16 @@ fn is_false(b: &bool) -> bool {
 impl LineData {
     /// Stored data read: as its type, or, when it does not read so, kept
     /// whole as it was, with no field read from it. Data that is not a JSON
-    /// object reads as none, as unreadable data always has.
+    /// object is kept whole too, as damaged, never taken for no data.
     fn of(stored: Option<&str>) -> LineData {
-        let Some(Ok(Value::Object(map))) = stored.map(serde_json::from_str) else {
+        let Some(stored) = stored else {
             return LineData::default();
+        };
+        let Ok(Value::Object(map)) = serde_json::from_str(stored) else {
+            return LineData {
+                damaged: Some(stored.to_owned()),
+                ..LineData::default()
+            };
         };
         serde_json::from_value(Value::Object(map.clone())).unwrap_or_else(|_| LineData {
             rest: Rest(map),
@@ -548,8 +590,9 @@ impl LineData {
     pub fn unread(&self) -> bool {
         // Keys this Obeya does not know always read; what is kept whole
         // did not read once and does not now.
-        !self.rest.0.is_empty()
-            && serde_json::from_value::<LineData>(Value::Object(self.rest.0.clone())).is_err()
+        self.damaged.is_some()
+            || !self.rest.0.is_empty()
+                && serde_json::from_value::<LineData>(Value::Object(self.rest.0.clone())).is_err()
     }
 
     /// The typed fields, then what was kept unread. A field set on data
@@ -557,6 +600,7 @@ impl LineData {
     fn value(&self) -> Value {
         let typed = LineData {
             rest: Rest::default(),
+            damaged: None,
             ..self.clone()
         };
         let Ok(Value::Object(mut out)) = serde_json::to_value(typed) else {
@@ -570,9 +614,18 @@ impl LineData {
         Value::Object(out)
     }
 
+    /// The data as it is written: damaged data as it was stored, while no
+    /// field is set on it; a field set wins over it, as over a key kept.
+    fn written(&self) -> String {
+        match &self.damaged {
+            Some(d) if self.value() == json!({}) => d.clone(),
+            _ => self.value().to_string(),
+        }
+    }
+
     /// The data as stored: none when there is none.
     fn stored(&self) -> Option<String> {
-        (*self != LineData::default()).then(|| self.value().to_string())
+        (*self != LineData::default()).then(|| self.written())
     }
 }
 
@@ -880,11 +933,11 @@ pub struct Cleared {
 /// the tests' `FakeStore` plays its failures.
 pub trait Store: Send + Sync {
     /// The store of `login`, opened on first use.
-    fn person(&self, login: &str) -> Result<Arc<Person>, String>;
+    fn person(&self, login: &str) -> Result<Arc<Person>, StoreFail>;
     /// The login of a file key, for a person who has been here.
     fn login_of(&self, key: &str) -> Result<Option<String>, StoreFail>;
     /// Notes that chat `cid` of `login` is about `issue`.
-    fn watch(&self, login: &str, factory: &str, issue: u64, cid: &str) -> Result<(), String>;
+    fn watch(&self, login: &str, factory: &str, issue: u64, cid: &str) -> Result<(), StoreFail>;
     /// The chats about `issue`: (file key, chat id).
     fn watchers(&self, factory: &str, issue: u64) -> Result<Vec<(String, String)>, StoreFail>;
     /// The tickets `login` has a chat about in `factory`.
@@ -899,12 +952,12 @@ pub trait Store: Send + Sync {
         by: &str,
         text: Option<&str>,
         at: i64,
-    ) -> Result<(), String>;
+    ) -> Result<(), StoreFail>;
     /// Removes one chat of `login` and everything of it. False when it is
     /// not theirs.
-    fn remove_chat(&self, login: &str, factory: &str, cid: &str) -> Result<bool, String>;
+    fn remove_chat(&self, login: &str, factory: &str, cid: &str) -> Result<bool, StoreFail>;
     /// Clears `login`'s history in every factory.
-    fn clear(&self, login: &str) -> Result<Cleared, String>;
+    fn clear(&self, login: &str) -> Result<Cleared, StoreFail>;
     /// Who has been here, as (key, login).
     fn people(&self) -> Result<Vec<(String, String)>, StoreFail>;
 }
@@ -926,9 +979,7 @@ impl SqliteStore {
         // beside it. Nothing reads it now, and no file every person shares
         // keeps it (D21). The column stays, so an older Obeya can still
         // open the file.
-        shared
-            .execute("UPDATE commands SET cid = NULL WHERE cid IS NOT NULL", [])
-            .map_err(err)?;
+        shared.execute("UPDATE commands SET cid = NULL WHERE cid IS NOT NULL", [])?;
         let files = std::fs::read_dir(&people).map_err(|e| format!("{}: {e}", people.display()))?;
         for f in files {
             let path = f.map_err(|e| format!("{}: {e}", people.display()))?.path();
@@ -944,23 +995,21 @@ impl SqliteStore {
         })
     }
 
-    fn unwatch(&self, login: &str, cid: Option<&str>) -> Result<(), String> {
-        let db = lock(&self.shared);
-        match cid {
+    fn unwatch(&self, login: &str, cid: Option<&str>) -> Result<(), StoreFail> {
+        write_shared(&self.shared, |db| match cid {
             Some(cid) => db.execute(
                 "DELETE FROM watch WHERE key = ?1 AND cid = ?2",
                 params![key_of(login), cid],
             ),
             None => db.execute("DELETE FROM watch WHERE key = ?1", [key_of(login)]),
-        }
+        })
         .map(drop)
-        .map_err(err)
     }
 }
 
 impl Store for SqliteStore {
     /// The store of `login`, opened on first use.
-    fn person(&self, login: &str) -> Result<Arc<Person>, String> {
+    fn person(&self, login: &str) -> Result<Arc<Person>, StoreFail> {
         let login = login.to_lowercase();
         let key = key_of(&login);
         let mut people = self.people.lock().unwrap_or_else(|e| e.into_inner());
@@ -968,7 +1017,7 @@ impl Store for SqliteStore {
             return Ok(Arc::clone(p));
         }
         let path = self.root.join("people").join(format!("{key}.db"));
-        let conn = open_person(&path).map_err(|e| e.why)?;
+        let conn = open_person(&path).map_err(|e| e.fail)?;
         let files = self.root.join("people").join(&key).join("files");
         let p = Arc::new(Person {
             key: key.clone(),
@@ -977,13 +1026,13 @@ impl Store for SqliteStore {
             files,
             root: self.root.join("people").join(&key),
         });
-        lock(&self.shared)
-            .execute(
+        write_shared(&self.shared, |db| {
+            db.execute(
                 "INSERT INTO people (key, login, seen) VALUES (?1, ?2, ?3)
                  ON CONFLICT (key) DO UPDATE SET seen = excluded.seen",
                 params![key, login, (self.clock)()],
             )
-            .map_err(err)?;
+        })?;
         people.insert(key, Arc::clone(&p));
         Ok(p)
     }
@@ -998,14 +1047,14 @@ impl Store for SqliteStore {
         })
     }
 
-    fn watch(&self, login: &str, factory: &str, issue: u64, cid: &str) -> Result<(), String> {
-        lock(&self.shared)
-            .execute(
+    fn watch(&self, login: &str, factory: &str, issue: u64, cid: &str) -> Result<(), StoreFail> {
+        write_shared(&self.shared, |db| {
+            db.execute(
                 "INSERT OR IGNORE INTO watch (key, factory, issue, cid) VALUES (?1, ?2, ?3, ?4)",
                 params![key_of(login), factory, i(issue), cid],
             )
-            .map(drop)
-            .map_err(err)
+        })
+        .map(drop)
     }
 
     /// The chats about `issue`: (file key, chat id).
@@ -1058,9 +1107,8 @@ impl Store for SqliteStore {
         by: &str,
         text: Option<&str>,
         at: i64,
-    ) -> Result<(), String> {
-        let db = lock(&self.shared);
-        match text {
+    ) -> Result<(), StoreFail> {
+        write_shared(&self.shared, |db| match text {
             Some(text) => db.execute(
                 "INSERT INTO commands (factory, name, text, by, at) VALUES (?1, ?2, ?3, ?4, ?5)
                  ON CONFLICT (factory, name, by) DO UPDATE SET text = excluded.text",
@@ -1070,15 +1118,14 @@ impl Store for SqliteStore {
                 "DELETE FROM commands WHERE factory = ?1 AND name = ?2 AND by = ?3",
                 params![factory, name, by],
             ),
-        }
+        })
         .map(drop)
-        .map_err(err)
     }
 
     /// Removes one chat of `login` and everything of it: lines, memory
     /// rows, files, pin, draft, the commands' note of it, then its watch
     /// rows. False when it is not theirs.
-    fn remove_chat(&self, login: &str, factory: &str, cid: &str) -> Result<bool, String> {
+    fn remove_chat(&self, login: &str, factory: &str, cid: &str) -> Result<bool, StoreFail> {
         let p = self.person(login)?;
         let gone = p.remove_chat(factory, cid)?;
         if gone {
@@ -1091,7 +1138,7 @@ impl Store for SqliteStore {
     /// pins, recently opened tickets, files and memory, then the watch rows,
     /// then the file is vacuumed. Anchors and own commands stay, without
     /// the chats they were made in.
-    fn clear(&self, login: &str) -> Result<Cleared, String> {
+    fn clear(&self, login: &str) -> Result<Cleared, StoreFail> {
         let p = self.person(login)?;
         let out = p.clear()?;
         self.unwatch(login, None)?;
@@ -1193,12 +1240,15 @@ fn i(n: u64) -> i64 {
 }
 
 impl Person {
-    /// The person's database, for one statement or transaction. The memory
-    /// index lives here too. It stays inside the store: everything else asks
-    /// by method.
-    fn with<T>(&self, f: impl FnOnce(&mut Connection) -> rusqlite::Result<T>) -> Result<T, String> {
+    /// A write to the person's database, one statement or transaction, its
+    /// failure named. The memory index lives here too. It stays inside the
+    /// store: everything else asks by method.
+    fn write<T>(
+        &self,
+        f: impl FnOnce(&mut Connection) -> rusqlite::Result<T>,
+    ) -> Result<T, StoreFail> {
         let mut db = lock(&self.conn);
-        f(&mut db).map_err(err)
+        f(&mut db).map_err(|e| StoreFail::of_write(&e))
     }
 
     /// A read of the person's database, its failure named, so a caller can
@@ -1214,8 +1264,8 @@ impl Person {
     /// Whether this connection deletes for real and holds foreign keys, as
     /// (secure delete, foreign keys): both are set per connection, so only
     /// the store can say.
-    pub fn safeguards(&self) -> Result<(bool, bool), String> {
-        self.with(|db| {
+    pub fn safeguards(&self) -> Result<(bool, bool), StoreFail> {
+        self.read(|db| {
             let on = |p: &str| db.query_row(&format!("PRAGMA {p}"), [], |r| r.get::<_, i64>(0));
             Ok((on("secure_delete")? == 1, on("foreign_keys")? == 1))
         })
@@ -1229,8 +1279,8 @@ impl Person {
     /// Keeps `doc` in the memory index, only while its chat is there: a
     /// line kept just before its chat was removed is not remembered after
     /// the removal (AGENTS rule 3).
-    pub fn remember(&self, doc: &Remembered) -> Result<(), String> {
-        self.with(|db| {
+    pub fn remember(&self, doc: &Remembered) -> Result<(), StoreFail> {
+        self.write(|db| {
             db.execute(
                 "INSERT INTO memory (text, factory, cid, seq, at, who)
                  SELECT ?1, ?2, ?3, ?4, ?5, ?6
@@ -1250,9 +1300,9 @@ impl Person {
 
     /// The lines of the memory index that FTS5's `expr` matches, best
     /// first, at most `limit`.
-    pub fn recall(&self, expr: &str, limit: usize) -> Result<Vec<Remembered>, String> {
+    pub fn recall(&self, expr: &str, limit: usize) -> Result<Vec<Remembered>, StoreFail> {
         let limit = i64::try_from(limit).unwrap_or(50);
-        self.with(|db| {
+        self.read(|db| {
             let mut s = db.prepare(
                 "SELECT factory, cid, seq, at, who, text FROM memory WHERE memory MATCH ?1
                  ORDER BY rank LIMIT ?2",
@@ -1263,8 +1313,8 @@ impl Person {
     }
 
     /// Every line of the memory index.
-    pub fn remembered(&self) -> Result<Vec<Remembered>, String> {
-        self.with(|db| {
+    pub fn remembered(&self) -> Result<Vec<Remembered>, StoreFail> {
+        self.read(|db| {
             let mut s = db.prepare("SELECT factory, cid, seq, at, who, text FROM memory")?;
             let rows = s.query_map([], remembered_of)?;
             rows.collect()
@@ -1272,8 +1322,8 @@ impl Person {
     }
 
     /// The memory index without chat `cid` of `factory`.
-    pub fn forget(&self, factory: &str, cid: &str) -> Result<(), String> {
-        self.with(|db| {
+    pub fn forget(&self, factory: &str, cid: &str) -> Result<(), StoreFail> {
+        self.write(|db| {
             db.execute(
                 "DELETE FROM memory WHERE factory = ?1 AND cid = ?2",
                 params![factory, cid],
@@ -1283,8 +1333,8 @@ impl Person {
     }
 
     /// The memory index emptied.
-    pub fn forget_all(&self) -> Result<(), String> {
-        self.with(|db| db.execute("DELETE FROM memory", []).map(drop))
+    pub fn forget_all(&self) -> Result<(), StoreFail> {
+        self.write(|db| db.execute("DELETE FROM memory", []).map(drop))
     }
 
     pub fn chats(&self, factory: &str) -> Result<Vec<Chat>, StoreFail> {
@@ -1334,6 +1384,7 @@ impl Person {
     /// A new chat of `kind` with the id `cid`, which no chat of the
     /// person's has yet, made at `at` (ms), with a helper whose name none
     /// of the person's chats in `factory` uses yet, while any is free.
+    /// None when `cid` is no chat id or is taken.
     pub fn make_chat(
         &self,
         factory: &str,
@@ -1342,9 +1393,9 @@ impl Person {
         ticket: Option<u64>,
         title: Option<String>,
         at: i64,
-    ) -> Result<Chat, String> {
+    ) -> Result<Option<Chat>, StoreFail> {
         if !obeya_core::decide::refs::is_chat_id(cid) || self.has_cid(cid)? {
-            return Err("that chat id cannot be used".to_owned());
+            return Ok(None);
         }
         let cid = cid.to_owned();
         let chats = self.chats(factory)?;
@@ -1365,11 +1416,11 @@ impl Person {
             version: 1,
         };
         self.add_chat(&c)?;
-        Ok(c)
+        Ok(Some(c))
     }
 
-    pub fn add_chat(&self, c: &Chat) -> Result<(), String> {
-        self.with(|db| {
+    pub fn add_chat(&self, c: &Chat) -> Result<(), StoreFail> {
+        self.write(|db| {
             db.execute(
                 "INSERT INTO chats (cid, factory, helper, title, kind, ticket, draft, filed, pinned_at,
                  unread, at, version, kept) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
@@ -1423,8 +1474,8 @@ impl Person {
         who: Speaker,
         text: &str,
         data: LineData,
-    ) -> Result<(Line, u32), String> {
-        self.with(|db| {
+    ) -> Result<(Line, u32), StoreFail> {
+        self.write(|db| {
             let tx = db.transaction()?;
             let seq: i64 = tx.query_row(
                 "SELECT COALESCE(MAX(seq), 0) + 1 FROM lines WHERE cid = ?1",
@@ -1458,11 +1509,11 @@ impl Person {
     }
 
     /// A line's data replaced, and the chat's version up.
-    pub fn set_line_data(&self, cid: &str, seq: u64, data: &LineData) -> Result<u32, String> {
-        self.with(|db| {
+    pub fn set_line_data(&self, cid: &str, seq: u64, data: &LineData) -> Result<u32, StoreFail> {
+        self.write(|db| {
             db.execute(
                 "UPDATE lines SET data = ?3 WHERE cid = ?1 AND seq = ?2",
-                params![cid, i(seq), data.value().to_string()],
+                params![cid, i(seq), data.written()],
             )?;
             db.execute(
                 "UPDATE chats SET version = version + 1 WHERE cid = ?1",
@@ -1483,8 +1534,8 @@ impl Person {
         at: i64,
         lines: &[(Speaker, &str, LineData)],
         draft: Option<(&Draft, Option<&str>)>,
-    ) -> Result<Vec<Line>, String> {
-        self.with(|db| {
+    ) -> Result<Vec<Line>, StoreFail> {
+        self.write(|db| {
             let tx = db.transaction()?;
             let mut seq: i64 = tx.query_row(
                 "SELECT COALESCE(MAX(seq), 0) FROM lines WHERE cid = ?1",
@@ -1526,8 +1577,8 @@ impl Person {
 
     /// A turn starts in the chat: kept in the file, so a restart that cuts
     /// it short can say so. Not a change the page draws, so no new version.
-    pub fn turn_started(&self, cid: &str) -> Result<(), String> {
-        self.with(|db| {
+    pub fn turn_started(&self, cid: &str) -> Result<(), StoreFail> {
+        self.write(|db| {
             db.execute(
                 "UPDATE chats SET waiting = waiting + 1 WHERE cid = ?1",
                 [cid],
@@ -1536,8 +1587,8 @@ impl Person {
         })
     }
 
-    pub fn turn_ended(&self, cid: &str) -> Result<(), String> {
-        self.with(|db| {
+    pub fn turn_ended(&self, cid: &str) -> Result<(), StoreFail> {
+        self.write(|db| {
             db.execute(
                 "UPDATE chats SET waiting = MAX(waiting - 1, 0) WHERE cid = ?1",
                 [cid],
@@ -1561,9 +1612,9 @@ impl Person {
         &self,
         at: i64,
         line: (Speaker, &str, &LineData),
-    ) -> Result<Vec<String>, String> {
+    ) -> Result<Vec<String>, StoreFail> {
         let (who, text, data) = line;
-        self.with(|db| {
+        self.write(|db| {
             let tx = db.transaction()?;
             let cids: Vec<String> = {
                 let mut s = tx.prepare("SELECT cid FROM chats WHERE waiting > 0 ORDER BY cid")?;
@@ -1574,7 +1625,7 @@ impl Person {
                 tx.execute(
                     "INSERT INTO lines (cid, seq, at, who, text, data) VALUES (?1,
                      (SELECT COALESCE(MAX(seq), 0) + 1 FROM lines WHERE cid = ?1), ?2, ?3, ?4, ?5)",
-                    params![cid, at, who.as_str(), text, data.value().to_string()],
+                    params![cid, at, who.as_str(), text, data.written()],
                 )?;
                 tx.execute(
                     "UPDATE chats SET waiting = 0, unread = 'a reply', at = ?2,
@@ -1588,8 +1639,8 @@ impl Person {
     }
 
     /// The chat's version up, when the caller saw `seen`.
-    pub fn bump(&self, cid: &str, seen: u32) -> Result<Result<u32, Stale>, String> {
-        self.with(|db| {
+    pub fn bump(&self, cid: &str, seen: u32) -> Result<Result<u32, Stale>, StoreFail> {
+        self.write(|db| {
             let now: Option<u32> = db
                 .query_row("SELECT version FROM chats WHERE cid = ?1", [cid], |r| {
                     r.get(0)
@@ -1619,8 +1670,8 @@ impl Person {
         seen: u32,
         seq: u64,
         choice: &str,
-    ) -> Result<Result<(Line, u32), Claim>, String> {
-        self.with(|db| {
+    ) -> Result<Result<(Line, u32), Claim>, StoreFail> {
+        self.write(|db| {
             let tx = db.transaction()?;
             let now: Option<u32> = tx
                 .query_row("SELECT version FROM chats WHERE cid = ?1", [cid], |r| {
@@ -1663,7 +1714,7 @@ impl Person {
             choices.chosen = Some(choice.to_owned());
             tx.execute(
                 "UPDATE lines SET data = ?3 WHERE cid = ?1 AND seq = ?2",
-                params![cid, i(seq), line.data.value().to_string()],
+                params![cid, i(seq), line.data.written()],
             )?;
             tx.execute(
                 "UPDATE chats SET version = version + 1 WHERE cid = ?1",
@@ -1675,8 +1726,8 @@ impl Person {
     }
 
     /// One field of a chat set, and its version up.
-    fn set(&self, cid: &str, column: &str, value: &dyn rusqlite::ToSql) -> Result<u32, String> {
-        self.with(|db| {
+    fn set(&self, cid: &str, column: &str, value: &dyn rusqlite::ToSql) -> Result<u32, StoreFail> {
+        self.write(|db| {
             db.execute(
                 &format!("UPDATE chats SET {column} = ?2, version = version + 1 WHERE cid = ?1"),
                 params![cid, value],
@@ -1687,33 +1738,33 @@ impl Person {
         })
     }
 
-    pub fn set_title(&self, cid: &str, title: &str) -> Result<u32, String> {
+    pub fn set_title(&self, cid: &str, title: &str) -> Result<u32, StoreFail> {
         self.set(cid, "title", &title)
     }
 
-    pub fn set_unread(&self, cid: &str, unread: Option<&str>) -> Result<u32, String> {
+    pub fn set_unread(&self, cid: &str, unread: Option<&str>) -> Result<u32, StoreFail> {
         self.set(cid, "unread", &unread)
     }
 
-    pub fn set_draft(&self, cid: &str, draft: Option<&Draft>) -> Result<u32, String> {
+    pub fn set_draft(&self, cid: &str, draft: Option<&Draft>) -> Result<u32, StoreFail> {
         self.set(cid, "draft", &draft.map(|d| json!(d).to_string()))
     }
 
-    pub fn set_kept(&self, cid: &str, kept: bool) -> Result<u32, String> {
+    pub fn set_kept(&self, cid: &str, kept: bool) -> Result<u32, StoreFail> {
         self.set(cid, "kept", &i64::from(kept))
     }
 
-    pub fn set_filed(&self, cid: &str, n: u64) -> Result<u32, String> {
+    pub fn set_filed(&self, cid: &str, n: u64) -> Result<u32, StoreFail> {
         self.set(cid, "filed", &i(n))
     }
 
-    pub fn set_pinned(&self, cid: &str, at: Option<i64>) -> Result<u32, String> {
+    pub fn set_pinned(&self, cid: &str, at: Option<i64>) -> Result<u32, StoreFail> {
         self.set(cid, "pinned_at", &at)
     }
 
     /// Pinned chats of `factory`, in pin order.
-    pub fn pins(&self, factory: &str) -> Result<Vec<String>, String> {
-        self.with(|db| {
+    pub fn pins(&self, factory: &str) -> Result<Vec<String>, StoreFail> {
+        self.read(|db| {
             let mut s = db.prepare(
                 "SELECT cid FROM chats WHERE factory = ?1 AND pinned_at IS NOT NULL ORDER BY pinned_at",
             )?;
@@ -1722,13 +1773,13 @@ impl Person {
         })
     }
 
-    fn remove_chat(&self, factory: &str, cid: &str) -> Result<bool, String> {
-        let ids: Vec<String> = self.with(|db| {
+    fn remove_chat(&self, factory: &str, cid: &str) -> Result<bool, StoreFail> {
+        let ids: Vec<String> = self.read(|db| {
             let mut s = db.prepare("SELECT id FROM files WHERE cid = ?1")?;
             let rows = s.query_map([cid], |r| r.get(0))?;
             rows.collect()
         })?;
-        let gone = self.with(|db| {
+        let gone = self.write(|db| {
             let tx = db.transaction()?;
             let n = tx.execute(
                 "DELETE FROM chats WHERE factory = ?1 AND cid = ?2",
@@ -1746,8 +1797,8 @@ impl Person {
         Ok(gone)
     }
 
-    fn clear(&self) -> Result<Cleared, String> {
-        let out = self.with(|db| {
+    fn clear(&self) -> Result<Cleared, StoreFail> {
+        let out = self.write(|db| {
             let tx = db.transaction()?;
             let count = |sql: &str| tx.query_row(sql, [], |r| r.get::<_, i64>(0));
             let n = |v: i64| u64::try_from(v).unwrap_or(0);
@@ -1768,7 +1819,7 @@ impl Person {
             tx.commit()?;
             Ok(out)
         })?;
-        self.with(|db| {
+        self.write(|db| {
             db.execute_batch("VACUUM")?;
             checkpoint(db)
         })?;
@@ -1778,8 +1829,8 @@ impl Person {
 
     /// Keeps one record of chat `cid` for its debug output (D17): `kind`
     /// "given" or "sent", at `at` ms.
-    pub fn record(&self, cid: &str, at: i64, kind: &str, data: &Value) -> Result<(), String> {
-        self.with(|db| {
+    pub fn record(&self, cid: &str, at: i64, kind: &str, data: &Value) -> Result<(), StoreFail> {
+        self.write(|db| {
             db.execute(
                 "INSERT INTO records (cid, at, kind, data) VALUES (?1, ?2, ?3, ?4)",
                 params![cid, at, kind, data.to_string()],
@@ -1819,8 +1870,13 @@ impl Person {
         })
     }
 
-    pub fn set_anchors(&self, factory: &str, tasks: bool, milestones: bool) -> Result<(), String> {
-        self.with(|db| {
+    pub fn set_anchors(
+        &self,
+        factory: &str,
+        tasks: bool,
+        milestones: bool,
+    ) -> Result<(), StoreFail> {
+        self.write(|db| {
             db.execute(
                 "INSERT INTO anchors (factory, tasks, milestones) VALUES (?1, ?2, ?3)
                  ON CONFLICT (factory) DO UPDATE SET tasks = excluded.tasks, milestones = excluded.milestones",
@@ -1836,8 +1892,8 @@ impl Person {
     }
 
     /// Marks the tour offered at `at`, or, with `None`, not yet offered.
-    pub fn set_toured(&self, at: Option<i64>) -> Result<(), String> {
-        self.with(|db| {
+    pub fn set_toured(&self, at: Option<i64>) -> Result<(), StoreFail> {
+        self.write(|db| {
             db.execute("DELETE FROM toured", [])?;
             if let Some(at) = at {
                 db.execute("INSERT INTO toured (at) VALUES (?1)", [at])?;
@@ -1859,8 +1915,8 @@ impl Person {
         })
     }
 
-    pub fn opened(&self, factory: &str, issue: u64, at: i64) -> Result<(), String> {
-        self.with(|db| {
+    pub fn opened(&self, factory: &str, issue: u64, at: i64) -> Result<(), StoreFail> {
+        self.write(|db| {
             db.execute(
                 "INSERT INTO recent (factory, issue, at) VALUES (?1, ?2, ?3)
                  ON CONFLICT (factory, issue) DO UPDATE SET at = excluded.at",
@@ -1896,8 +1952,8 @@ impl Person {
         })
     }
 
-    pub fn save_command(&self, factory: &str, c: &Command, at: i64) -> Result<(), String> {
-        self.with(|db| {
+    pub fn save_command(&self, factory: &str, c: &Command, at: i64) -> Result<(), StoreFail> {
+        self.write(|db| {
             db.execute(
                 "INSERT INTO commands (factory, name, text, shared, cid, at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)
                  ON CONFLICT (factory, name) DO UPDATE SET text = excluded.text, shared = excluded.shared,
@@ -1908,8 +1964,8 @@ impl Person {
         })
     }
 
-    pub fn remove_command(&self, factory: &str, name: &str) -> Result<bool, String> {
-        self.with(|db| {
+    pub fn remove_command(&self, factory: &str, name: &str) -> Result<bool, StoreFail> {
+        self.write(|db| {
             db.execute(
                 "DELETE FROM commands WHERE factory = ?1 AND name = ?2",
                 params![factory, name],
@@ -1919,8 +1975,8 @@ impl Person {
     }
 
     /// Records a use (`message` or `tokens`) and forgets old ones.
-    pub fn used(&self, what: &str, amount: u64, at: i64) -> Result<(), String> {
-        self.with(|db| {
+    pub fn used(&self, what: &str, amount: u64, at: i64) -> Result<(), StoreFail> {
+        self.write(|db| {
             db.execute(
                 "INSERT INTO uses (at, what, amount) VALUES (?1, ?2, ?3)",
                 params![at, what, i(amount)],
@@ -1932,8 +1988,8 @@ impl Person {
 
     /// Forgets every use, so the limits count from now. Only the fixture's
     /// reset does this.
-    pub fn forget_uses(&self) -> Result<(), String> {
-        self.with(|db| db.execute("DELETE FROM uses", []).map(drop))
+    pub fn forget_uses(&self) -> Result<(), StoreFail> {
+        self.write(|db| db.execute("DELETE FROM uses", []).map(drop))
     }
 
     /// The sum of `what` since `since`. A count that cannot be read is a
@@ -1958,8 +2014,10 @@ impl Person {
         kind: &str,
         bytes: &[u8],
         at: i64,
-    ) -> Result<(), String> {
-        dir(&self.files)?;
+    ) -> Result<(), StoreFail> {
+        // The bytes are the person's: a folder or file that cannot be made
+        // is a write that failed, whatever the system's reason.
+        dir(&self.files).map_err(|_| StoreFail::Unwritable)?;
         let path = self.files.join(id);
         std::fs::OpenOptions::new()
             .create_new(true)
@@ -1967,8 +2025,8 @@ impl Person {
             .mode(0o600)
             .open(&path)
             .and_then(|mut f| std::io::Write::write_all(&mut f, bytes))
-            .map_err(|e| format!("a file could not be kept: {:?}", e.kind()))?;
-        self.with(|db| {
+            .map_err(|_| StoreFail::Unwritable)?;
+        self.write(|db| {
             db.execute(
                 "INSERT INTO files (id, cid, name, kind, size, at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
                 params![

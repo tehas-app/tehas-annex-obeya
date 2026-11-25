@@ -143,11 +143,39 @@ pub(crate) fn refuse_marks(stores: &dyn Store, login: &str) {
         .unwrap();
 }
 
+/// A failure play: `login`'s file takes everything but a chat's draft or
+/// its filed number.
+pub(crate) fn refuse_filed(stores: &dyn Store, login: &str) {
+    raw(&stores.person(login).unwrap())
+        .execute_batch(
+            "CREATE TRIGGER filed_full BEFORE UPDATE OF draft, filed ON chats BEGIN SELECT RAISE(FAIL, 'full'); END;",
+        )
+        .unwrap();
+}
+
 /// A failure play: `login`'s file takes everything but a note line.
 pub(crate) fn refuse_notes(stores: &dyn Store, login: &str) {
     raw(&stores.person(login).unwrap())
         .execute_batch(
             "CREATE TRIGGER notes_full BEFORE INSERT ON lines WHEN NEW.who = 'note' BEGIN SELECT RAISE(FAIL, 'full'); END;",
+        )
+        .unwrap();
+}
+
+/// A failure play: `login`'s file takes no change to a line's data.
+pub(crate) fn refuse_line_data(stores: &dyn Store, login: &str) {
+    raw(&stores.person(login).unwrap())
+        .execute_batch(
+            "CREATE TRIGGER line_data_full BEFORE UPDATE OF data ON lines BEGIN SELECT RAISE(FAIL, 'full'); END;",
+        )
+        .unwrap();
+}
+
+/// A failure play: `login`'s file keeps no debug record.
+pub(crate) fn refuse_records(stores: &dyn Store, login: &str) {
+    raw(&stores.person(login).unwrap())
+        .execute_batch(
+            "CREATE TRIGGER records_full BEFORE INSERT ON records BEGIN SELECT RAISE(FAIL, 'full'); END;",
         )
         .unwrap();
 }
@@ -568,8 +596,8 @@ fn a_failed_line_reads_and_writes_its_choices_in_one_order() {
 }
 
 /// A key this Obeya does not know is kept; data that does not read is kept
-/// whole and none of it is read; data that is no JSON object is none, as
-/// unreadable data has always been.
+/// whole and none of it is read; data that is no JSON object is kept as
+/// damaged, told apart from no data.
 #[test]
 fn what_does_not_read_is_kept_as_it_was() {
     let (l, back) = stored_again(Some(r#"{"queued":"waiting","later":{"x":1}}"#));
@@ -621,10 +649,40 @@ fn what_does_not_read_is_kept_as_it_was() {
         None,
         "the line still does not read, so its fields read as absent"
     );
-    for unread in [None, Some("{"), Some("[1]"), Some("null")] {
-        let (l, _) = stored_again(unread);
-        assert_eq!(l.data, LineData::default());
+    let (l, back) = stored_again(None);
+    assert_eq!(l.data, LineData::default());
+    assert!(!l.data.unread());
+    assert_eq!(back.as_deref(), Some("{}"));
+    for damaged in ["{", "[1]", "null", "7"] {
+        let (l, back) = stored_again(Some(damaged));
+        assert!(l.data.unread(), "{damaged} is never no data");
+        assert_ne!(l.data, LineData::default());
+        assert_eq!(back.as_deref(), Some(damaged), "kept as it was stored");
+        assert_eq!(
+            serde_json::to_string(&l).unwrap(),
+            r#"{"seq":1,"at":5,"who":"helper","text":"hi"}"#,
+            "never sent to the page"
+        );
     }
+    // A field set on damaged data is what is stored.
+    let (mut l, _) = stored_again(Some("[1]"));
+    l.data.queued = Some(Queued::Waiting);
+    assert!(l.data.unread());
+    let dir = TestDir::new();
+    let s = SqliteStore::open(dir.path(), obeya::clock::now_ms).unwrap();
+    let p = s.person("alice").unwrap();
+    p.add_chat(&chat("k7m2q9x4a", "acme")).unwrap();
+    p.with(|db| {
+        db.execute(
+            "INSERT INTO lines (cid, seq, at, who, text, data) VALUES ('k7m2q9x4a', 1, 5, 'person', 'hi', '[1]')",
+            [],
+        )
+    })
+    .unwrap();
+    p.set_line_data("k7m2q9x4a", 1, &l.data).unwrap();
+    let l = p.line("k7m2q9x4a", 1).unwrap().unwrap();
+    assert_eq!(l.data.queued, Some(Queued::Waiting));
+    assert!(!l.data.unread());
 }
 
 /// The page is sent a line's data beside its own fields, as stored, without
@@ -907,6 +965,110 @@ fn a_busy_or_damaged_file_is_named() {
         StoreFail::of(&rusqlite::Error::QueryReturnedNoRows),
         StoreFail::Unreadable
     );
+}
+
+/// A write that fails names its failure, and is never taken for one kept.
+#[test]
+fn a_write_that_fails_is_named() {
+    let dir = TestDir::new();
+    let s = SqliteStore::open(dir.path(), obeya::clock::now_ms).unwrap();
+    let p = s.person("alice").unwrap();
+    p.add_chat(&chat("k7m2q9x4a", "acme")).unwrap();
+    break_lines(&s, "alice");
+    assert_eq!(
+        p.append("k7m2q9x4a", 5, Speaker::Person, "boom", LineData::default())
+            .map(drop),
+        Err(StoreFail::Unwritable)
+    );
+    assert!(p.lines("k7m2q9x4a").unwrap().is_empty());
+    refuse_marks(&s, "alice");
+    assert_eq!(
+        p.set_pinned("k7m2q9x4a", Some(1)),
+        Err(StoreFail::Unwritable)
+    );
+    raw_shared(dir.path())
+        .execute_batch("DROP TABLE watch; DROP TABLE commands;")
+        .unwrap();
+    assert_eq!(
+        s.watch("alice", "acme", 431, "k7m2q9x4a"),
+        Err(StoreFail::Unwritable)
+    );
+    assert_eq!(
+        s.share_command("acme", "check", "alice", Some("Check."), 1),
+        Err(StoreFail::Unwritable)
+    );
+    assert_eq!(
+        s.remove_chat("alice", "acme", "k7m2q9x4a"),
+        Err(StoreFail::Unwritable),
+        "the chat goes, its watch rows cannot"
+    );
+}
+
+/// A taken chat id makes no chat, and is no failure of the store.
+#[test]
+fn a_chat_id_taken_makes_no_chat() {
+    let dir = TestDir::new();
+    let s = SqliteStore::open(dir.path(), obeya::clock::now_ms).unwrap();
+    let p = s.person("alice").unwrap();
+    let made = p
+        .make_chat(
+            "acme",
+            "k7m2q9x4a",
+            obeya_store::ChatKind::Wizard,
+            None,
+            None,
+            1,
+        )
+        .unwrap();
+    assert_eq!(made.map(|c| c.cid).as_deref(), Some("k7m2q9x4a"));
+    for cid in ["k7m2q9x4a", "not an id"] {
+        assert_eq!(
+            p.make_chat("acme", cid, obeya_store::ChatKind::Wizard, None, None, 2),
+            Ok(None)
+        );
+    }
+}
+
+/// An attachment whose folder cannot be made is a write that failed.
+#[test]
+fn a_file_that_cannot_be_kept_is_named() {
+    let dir = TestDir::new();
+    let s = SqliteStore::open(dir.path(), obeya::clock::now_ms).unwrap();
+    let p = s.person("alice").unwrap();
+    p.add_chat(&chat("k7m2q9x4a", "acme")).unwrap();
+    std::fs::write(p.root(), b"not a folder").unwrap();
+    assert_eq!(
+        p.add_file("k7m2q9x4a", "f1", "a.txt", "text/plain", b"hi", 1),
+        Err(StoreFail::Unwritable)
+    );
+    assert_eq!(p.files("k7m2q9x4a", &["f1".to_owned()]), Ok(vec![]));
+}
+
+/// A person's file that is not a store is Corrupt when it is opened, never
+/// an empty store.
+#[test]
+fn a_person_store_that_is_not_a_store_is_named() {
+    let dir = TestDir::new();
+    let s = SqliteStore::open(dir.path(), obeya::clock::now_ms).unwrap();
+    std::fs::write(person_file(dir.path(), "bob"), [7u8; 4096]).unwrap();
+    assert_eq!(s.person("bob").map(drop), Err(StoreFail::Corrupt));
+}
+
+/// The three reads that answered the database's words name their failure.
+#[test]
+fn pins_and_memory_that_cannot_be_read_are_a_failure_never_none() {
+    let dir = TestDir::new();
+    let s = SqliteStore::open(dir.path(), obeya::clock::now_ms).unwrap();
+    let p = s.person("alice").unwrap();
+    p.add_chat(&chat("k7m2q9x4a", "acme")).unwrap();
+    assert_eq!(p.pins("acme"), Ok(vec![]));
+    assert_eq!(p.remembered(), Ok(vec![]));
+    assert_eq!(p.recall("\"hi\"", 5), Ok(vec![]));
+    garble_pin(&s, "alice", "k7m2q9x4a");
+    assert_eq!(p.pins("acme"), Err(StoreFail::Unreadable));
+    raw(&p).execute_batch("DROP TABLE memory").unwrap();
+    assert_eq!(p.remembered(), Err(StoreFail::Unreadable));
+    assert_eq!(p.recall("\"hi\"", 5), Err(StoreFail::Unreadable));
 }
 
 #[test]

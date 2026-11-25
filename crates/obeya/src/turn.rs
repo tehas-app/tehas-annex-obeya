@@ -391,12 +391,13 @@ pub(crate) async fn run(
         let state = given
             .and_then(|b| serde_json::from_str::<Value>(&b).ok())
             .unwrap_or_else(|| json!({"unread": "The ticket could not be read for this turn."}));
-        let _ = p.record(
+        let kept = p.record(
             &cid,
             app.now(),
             "given",
             &json!({"n": n, "row": row, "state": state}),
         );
+        app.unkept(&cid, "the record of what a turn was given", kept);
     }
     let mut messages = vec![Message::System(prompt)];
     let Ok(lines) = p.lines(&cid) else {
@@ -573,7 +574,8 @@ fn could_not(app: &App, login: &str, factory: &str, cid: &str, why: &str, retry:
     } else {
         (Speaker::Note, LineData::default())
     };
-    let _ = app.append(login, factory, cid, who, why, data);
+    let said = app.append(login, factory, cid, who, why, data);
+    app.unkept(cid, "the line of a turn that could not answer", said);
 }
 
 /// A new change to ticket `n`'s text, kept from line `before` on, replaces
@@ -702,11 +704,7 @@ fn write(
     let title = left.drafted.as_ref().and_then(|d| {
         // A chat that cannot be read keeps the name it has: it is logged,
         // never read as a chat with no name.
-        let untitled = match app
-            .stores
-            .person(login)
-            .and_then(|p| Ok(p.chat(factory, cid)?))
-        {
+        let untitled = match app.stores.person(login).and_then(|p| p.chat(factory, cid)) {
             Ok(c) => c.is_some_and(|c| c.title.as_deref().is_none_or(|t| t == "New ticket")),
             Err(e) => {
                 eprintln!("tehas-obeya: the chat's name could not be read: {e}");
