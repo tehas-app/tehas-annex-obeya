@@ -52,10 +52,16 @@
 //   p.drawn()           once nothing is drawn as loading
 //   p.wait(ms)          a fixed wait, only for what must not happen
 //
+// A wait on the product's own clock (a hold, the tour's lag, the sample
+// news) takes its deadline from the product's constant, in product.js.
+//
 // driver-prototype.js runs them on ../index.html; the built Obeya runs the
 // same scenarios against its own pages. Where the two disagree, the
 // prototype is the reference unless a decision in docs/decisions.md changes
 // it first.
+
+import { DEADLINE } from "./poll.js";
+import { HOLD, LAG, TOUR_SHEET, newsAt } from "./product.js";
 
 /** @type {{ name: string, run: (p: any, check: (what: string, ok: boolean) => void) => Promise<void>, built?: boolean }[]} */
 export const scenarios = [];
@@ -63,6 +69,20 @@ const scenario = (name, run) => scenarios.push({ name, run });
 // A design the prototype shows and the built Obeya has not yet: it runs on
 // the prototype, and the built run lists it as not built, never silently.
 const designed = (name, run) => scenarios.push({ name, run, built: false });
+/**
+ * Goes back or forward with `go` and resolves once the page has had the
+ * history's word of it, and is quiet: for a check of what that step did not
+ * do, which has no state of its own to wait for.
+ */
+async function traverse(p, go) {
+  const w = p.w;
+  let heard = false;
+  w.addEventListener("popstate", () => { heard = true; }, { once: true });
+  go();
+  await p.until(() => heard);
+  await new Promise((r) => setTimeout(r, 0));
+  await p.quiet();
+}
 
 
 // ---- The page ----
@@ -509,7 +529,8 @@ scenario("the news: comments wait for the work, and a ticket ready to merge says
   const unread = (title) => !!row(title)?.classList.contains("obeya-unread");
   // The sample news moves #427 on after about 8 seconds, which brings its
   // chat to the top, and #440 after about 36, which brings this one back.
-  await p.until(() => p.all("#obeya-chats .obeya-row")[0] === row("Footer overlaps the chat on phones") && unread("Footer overlaps") && unread("Wizard keeps answers"), 60000);
+  // The deadline is the news's own moment for #440, and the usual time for a state to show after it.
+  await p.until(() => p.all("#obeya-chats .obeya-row")[0] === row("Footer overlaps the chat on phones") && unread("Footer overlaps") && unread("Wizard keeps answers"), newsAt(440, "review") + DEADLINE);
   check("the chat about a ticket ready to merge comes to the top", p.all("#obeya-chats .obeya-row")[0] === row("Footer overlaps the chat on phones"));
   check("both chats are marked unread", unread("Footer overlaps") && unread("Wizard keeps answers"));
   row("Footer overlaps").click();
@@ -671,19 +692,58 @@ const pointer = (p, node, type, x = 10, y = 10, id = 1, o = {}) => {
 };
 /** Makes `list` what lies under every point, as the browser's hit test would say. */
 const under = (p, list) => { p.d.elementFromPoint = () => list; };
+/** The next task: a browser sends each pointer event in a task of its own. */
+const task = () => new Promise((r) => setTimeout(r, 0));
 /**
- * Presses `node` at `from`, holds it for `hold` ms while the hand wanders
- * by a few pixels, then moves over `list` and lets go there, each event in
- * a task of its own as a browser sends them. Says whether it lifted.
+ * Once the page's hold has had its time: HOLD from now. The page set its
+ * timer of HOLD at the press, before this one, so it fires first however
+ * slow the machine. For a check that a hold did not lift.
  */
-async function holdAndDrop(p, node, list, hold = 1100, from = node.querySelector(".obeya-bc-rank, summary b")) {
+const pastHold = (p) => p.wait(HOLD);
+/**
+ * Whether `node` has lifted once its hold is over. `end` is made with the
+ * press, before any wait: HOLD from then, just after the page's own hold
+ * timer, set first and as long, which fires first however slow the
+ * machine. A card that lifts on time has lifted by then; one whose hold
+ * started again on a move, or never ends, has not.
+ */
+const lifts = async (p, node, end = p.wait(HOLD)) => {
+  await end;
+  return node.classList.contains("obeya-armed");
+};
+/**
+ * Moments in a hold, as fractions of HOLD from now: made with the press,
+ * each comes in its place in the hold, before the hold's own timer, however
+ * slow the machine, since timers fire in the order they are due.
+ */
+const inHold = (...at) => at.map((f) => new Promise((r) => setTimeout(r, HOLD * f)));
+/**
+ * Presses `node` at `from` while the hand wanders by a few pixels, then
+ * moves over `list` and lets go there, each event in a task of its own as
+ * a browser sends them. Held, the wandering is spread over the hold and the
+ * card must have lifted when the hold is over; quick, the press wanders
+ * for a sixth of the hold and moves off after a fifth, a real press that is
+ * still too short. Every moment is set with the press, on the page's clock.
+ * Says whether it lifted.
+ */
+async function holdAndDrop(p, node, list, held = true, from = node.querySelector(".obeya-bc-rank, summary b")) {
   under(p, list);
   pointer(p, from, "pointerdown", 10, 10);
-  for (const [dx, dy] of [[3, 2], [7, -2], [2, 5], [8, 4], [-3, 6]]) { await p.wait(Math.min(150, hold / 6)); pointer(p, from, "pointermove", 10 + dx, 10 + dy); }
-  await p.wait(Math.max(0, hold - 5 * Math.min(150, hold / 6)));
-  const lifted = node.classList.contains("obeya-armed");
-  for (const [x, y] of [[60, 120], [200, 400]]) { await p.wait(20); pointer(p, node, "pointermove", x, y); }
-  await p.wait(20);
+  const end = held ? p.wait(HOLD) : null;
+  const wander = held ? inHold(0.15, 0.3, 0.45, 0.6, 0.75) : inHold(0.03, 0.06, 0.09, 0.12, 0.15);
+  const off = held ? [] : inHold(0.2, 0.21, 0.22, 0.23);
+  for (const [i, [dx, dy]] of [[3, 2], [7, -2], [2, 5], [8, 4], [-3, 6]].entries()) { await wander[i]; pointer(p, from, "pointermove", 10 + dx, 10 + dy); }
+  let lifted;
+  if (held) {
+    lifted = await lifts(p, node, end);
+    for (const [x, y] of [[60, 120], [200, 400]]) { await task(); pointer(p, node, "pointermove", x, y); }
+    await task();
+  } else {
+    await off[0];
+    lifted = node.classList.contains("obeya-armed");
+    for (const [i, [x, y]] of [[60, 120], [200, 400]].entries()) { await off[i + 1]; pointer(p, node, "pointermove", x, y); }
+    await off[3];
+  }
   pointer(p, node, "pointerup", 200, 400);
   return lifted;
 }
@@ -711,8 +771,7 @@ const toasted = (p, n) => p.all(".obeya-toast").some((t) => !t.hidden && t.textC
 async function lift(p, n, y) {
   const c = cardOf(p, n);
   pointer(p, c.querySelector(".obeya-bc-rank"), "pointerdown", 10, 10);
-  await p.wait(1100);
-  const up = c.classList.contains("obeya-armed");
+  const up = await lifts(p, c);
   pointer(p, c, "pointermove", 200, y);
   return up;
 }
@@ -766,11 +825,9 @@ scenario("back and forward go through Milestones and lists", async (p, check) =>
   await p.until(() => p.route() === "/t/455?view=milestones");
   await p.press("#obeya-sheet .obeya-btn", "Done");
   check("Done takes the board out of the address", await p.until(() => p.route() === "/t/455" && !sheet().open));
-  p.back();
-  await p.wait(300);
+  await traverse(p, p.back);
   check("so back does not open it again", p.route() === "/t/455" && !sheet().open);
-  p.forward();
-  await p.wait(300);
+  await traverse(p, p.forward);
   p.d.getElementById("obeya-pins-btn").click();
   await p.press("#obeya-mega .obeya-btn", "View all chats");
   const at = await p.until(() => list().open && p.route().startsWith("/t/455?list=chats") && p.all("#obeya-list-body tbody tr").length > 0 && p.route());
@@ -795,10 +852,12 @@ scenario("epics fold on the board, and the person's choice holds", async (p, che
   const head = foldOf(p, 436).querySelector("summary");
   check("the head has the epic's id, title and that it ships as one", /#436/.test(head.textContent) && /Weekly report by email/.test(head.textContent) && /ships as one/.test(head.textContent));
   check("and how many tickets it folds", head.querySelector(".obeya-bg-count")?.textContent === "2 tickets");
+  // The choice is kept as each details says it toggled, a task after the press.
+  const toggled = [436, 415].map((n) => { const d = foldOf(p, n), was = { heard: false }; d.addEventListener("toggle", () => { was.heard = true; }, { once: true }); return was; });
   head.click();
   foldOf(p, 415).querySelector("summary").click();
   check("a press on the head opens or folds it", foldOf(p, 436).open && !foldOf(p, 415).open);
-  await p.wait(100);
+  await p.until(() => toggled.every((t) => t.heard));
   await p.press("#obeya-sheet .obeya-btn", "Done");
   await p.until(() => !p.d.getElementById("obeya-sheet").open);
   await openBoard(p);
@@ -815,11 +874,12 @@ scenario("a card or an epic drags only after a held press", async (p, check) => 
   pointer(p, held.querySelector(".obeya-bc-title"), "pointerdown", 10, 10, 1);
   pointer(p, moved.querySelector(".obeya-bc-rank"), "pointerdown", 10, 10, 2);
   pointer(p, moved.querySelector(".obeya-bc-rank"), "pointermove", 30, 10, 2);
+  const end = p.wait(HOLD), [wandered] = inHold(0.3);
   check("a held card wiggles first", held.classList.contains("obeya-holding") && !held.classList.contains("obeya-armed"));
-  await p.wait(300);
+  await wandered;
   pointer(p, held.querySelector(".obeya-bc-title"), "pointermove", 16, 14, 1);
   check("a hand that wanders a few pixels still holds", held.classList.contains("obeya-holding"));
-  await p.wait(800);
+  await lifts(p, held, end);
   check("then it lifts", held.classList.contains("obeya-armed") && !held.classList.contains("obeya-holding"));
   check("a press that moved does not arm", !moved.classList.contains("obeya-armed") && !moved.classList.contains("obeya-holding"));
   check("nothing on the board drags the browser's way", !p.d.querySelector("#obeya-sheet [draggable=\"true\"]"));
@@ -829,7 +889,7 @@ scenario("a card or an epic drags only after a held press", async (p, check) => 
   check("a completed hold is not also a click", p.d.getElementById("obeya-sheet").open && p.route() === "/?view=milestones");
   check("let go where it was, it stays", home !== "next" && slotOf(p, 456) === home && !held.classList.contains("obeya-armed"));
   // A quick drag does not move.
-  check("a quick drag does not lift", !await holdAndDrop(p, cardOf(p, 455), list("next"), 200));
+  check("a quick drag does not lift", !await holdAndDrop(p, cardOf(p, 455), list("next"), false));
   await p.quiet();
   await p.wait(300);
   check("and nothing moves", inCol(p, "backlog", 455) && !inCol(p, "next", 455));
@@ -837,8 +897,9 @@ scenario("a card or an epic drags only after a held press", async (p, check) => 
   const card = cardOf(p, 455), target = list("next");
   under(p, target);
   pointer(p, card.querySelector(".obeya-bc-rank"), "pointerdown", 10, 10);
-  for (const [dx, dy] of [[3, 2], [7, -2], [2, 5], [8, 4]]) { await p.wait(150); pointer(p, card.querySelector(".obeya-bc-rank"), "pointermove", 10 + dx, 10 + dy); }
-  await p.wait(600);
+  const cardEnd = p.wait(HOLD), wander = inHold(0.15, 0.3, 0.45, 0.6);
+  for (const [i, [dx, dy]] of [[3, 2], [7, -2], [2, 5], [8, 4]].entries()) { await wander[i]; pointer(p, card.querySelector(".obeya-bc-rank"), "pointermove", 10 + dx, 10 + dy); }
+  await lifts(p, card, cardEnd);
   check("a held card lifts though the hand wandered", card.classList.contains("obeya-armed"));
   pointer(p, card, "pointermove", 200, 400);
   check("then a light copy of it follows the pointer", !!p.d.querySelector("#obeya-sheet .obeya-ghost[data-obeya-n=\"455\"]") && card.classList.contains("obeya-dragging"));
@@ -851,7 +912,7 @@ scenario("a card or an epic drags only after a held press", async (p, check) => 
   const back = cardOf(p, 456);
   under(p, list("next"));
   pointer(p, back.querySelector(".obeya-bc-rank"), "pointerdown", 10, 10);
-  await p.wait(1100);
+  await lifts(p, back);
   pointer(p, back, "pointermove", 200, 400);
   check("a lifted card can be put back", back.classList.contains("obeya-armed") && list("next").classList.contains("obeya-drop-end"));
   p.d.dispatchEvent(new p.w.KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
@@ -862,7 +923,7 @@ scenario("a card or an epic drags only after a held press", async (p, check) => 
   // Held by its head, the whole epic lifts, and moves as one.
   await p.quiet();
   const g = await p.until(() => foldOf(p, 436)?.closest(".obeya-board-group"));
-  check("an epic held by its head lifts", await holdAndDrop(p, g, list("next"), 1100, g.querySelector("summary b")));
+  check("an epic held by its head lifts", await holdAndDrop(p, g, list("next"), true, g.querySelector("summary b")));
   check("and moves with all its tickets", await p.until(() => inCol(p, "next", 437) && inCol(p, "next", 451) && !inCol(p, "backlog", 437)));
 });
 
@@ -904,11 +965,11 @@ scenario("a new drawing of the board ends a hold or a drag, and moves nothing", 
   // Drawn again while held: it never lifts.
   const held = cardOf(p, 456);
   pointer(p, held.querySelector(".obeya-bc-rank"), "pointerdown", 10, 10);
-  await p.wait(200);
+  await task();
   check("drawn again during the hold", await redraw(held) && held.classList.contains("obeya-holding") === false);
   check("the hold ended with it", !p.d.querySelector("#obeya-sheet .obeya-holding, #obeya-sheet .obeya-armed"));
   under(p, list("next"));
-  await p.wait(1100);
+  await pastHold(p);
   await p.quiet();
   // A browser sends the pointer's events to what is under it now.
   pointer(p, cardOf(p, 456), "pointermove", 200, 400);
@@ -942,10 +1003,10 @@ scenario("a hold is not a click, even one that comes later", async (p, check) =>
   // Let go over nothing, and the browser's click comes a task later.
   const c = cardOf(p, 456);
   pointer(p, title(), "pointerdown", 10, 10);
-  await p.wait(1100);
+  await lifts(p, c);
   check("a held card lifts", c.classList.contains("obeya-armed"));
   pointer(p, title(), "pointerup", 10, 10);
-  await p.wait(50);
+  await task();
   title().click();
   await p.wait(300);
   check("a click after a hold opens nothing", open());
@@ -953,15 +1014,15 @@ scenario("a hold is not a click, even one that comes later", async (p, check) =>
   check("a held card lifts again", await lift(p, 456, 400));
   p.d.dispatchEvent(new p.w.KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
   pointer(p, title(), "pointerup", 10, 10);
-  await p.wait(50);
+  await task();
   title().click();
   await p.wait(300);
   check("a click after Escape opens nothing", open() && !cardOf(p, 456).classList.contains("obeya-armed"));
   // A mouse let go outside the window comes back with no button down: the hold ends.
   pointer(p, title(), "pointerdown", 10, 10, 1, { kind: "mouse" });
-  await p.wait(200);
+  await inHold(0.2)[0];
   pointer(p, title(), "pointermove", 12, 10, 1, { kind: "mouse", buttons: 0 });
-  await p.wait(1100);
+  await pastHold(p);
   check("a mouse let go outside the window lifts nothing", !p.d.querySelector("#obeya-sheet .obeya-armed, #obeya-sheet .obeya-holding"));
   // A Ctrl-press is a Mac's menu, never a hold.
   const e = new p.w.MouseEvent("pointerdown", { bubbles: true, cancelable: true, button: 0, buttons: 1, ctrlKey: true, clientX: 10, clientY: 10 });
@@ -1229,6 +1290,7 @@ scenario("closing as a duplicate needs the ticket, and refuses itself", async (p
   check("a number suggests by its digits, never the ticket itself (" + (nums || []).join(", ") + ")", !!nums && nums.every((v) => v.startsWith("#44")) && !nums.some((v) => v.startsWith("#446 ")) && nums.some((v) => v.startsWith("#443 ")));
   fill(p, dup, "");
   submitClose(p, dlg);
+  await p.until(() => dup.validationMessage === "Name the ticket it duplicates.");
   await p.wait(300);
   check("with no ticket named it says so and asks nothing", dup.validationMessage === "Name the ticket it duplicates." && !p.d.getElementById("obeya-confirm").open);
   closeAs(p, dlg, "Done");
@@ -1240,6 +1302,7 @@ scenario("closing as a duplicate needs the ticket, and refuses itself", async (p
   closeAs(p, dlg, "Duplicate");
   fill(p, dup, "#446");
   submitClose(p, dlg);
+  await p.until(() => dup.validationMessage === "#446 cannot duplicate itself.");
   await p.wait(300);
   check("it cannot duplicate itself", dup.validationMessage === "#446 cannot duplicate itself." && !p.d.getElementById("obeya-confirm").open);
   fill(p, dup, "#999");
@@ -1406,7 +1469,7 @@ scenario("an epic never goes into the current release, which takes bugs and chor
   const g = foldOf(p, 436).closest(".obeya-board-group");
   under(p, current);
   pointer(p, g.querySelector("summary b"), "pointerdown", 10, 10);
-  await p.wait(1100);
+  await lifts(p, g);
   check("an epic held by its head lifts", g.classList.contains("obeya-armed"));
   pointer(p, g, "pointermove", 200, 400);
   const copied = p.d.querySelector("#obeya-sheet .obeya-ghost select"), chosen = g.querySelector("select");
@@ -1761,7 +1824,18 @@ scenario("removing and clearing reach the search too", async (p, check) => {
 
 scenario("the tour opens once, on a first sign-in", async (p, check) => {
   await p.drawn();
-  await p.wait(900);
+  // A tour offered again would open late: the prototype opens it LAG.short
+  // after it loads, by a timer set before this wait's. The built page
+  // imports its tour module once its state is read, and the module waits up
+  // to TOUR_SHEET for its stylesheet, which jsdom never loads, so it waits
+  // all of it. So the read waits the longer of the two, once the page has
+  // nothing out, and if the module has begun (its stylesheet is linked),
+  // TOUR_SHEET again, by a timer set after the module's, which fires first.
+  // A module slower to load than the window would still be missed: there is
+  // no state that says it will never come.
+  await p.quiet();
+  await p.wait(Math.max(LAG.short, TOUR_SHEET));
+  if (p.d.querySelector('link[data-obeya-css="obeya-tour"]')) await p.wait(TOUR_SHEET);
   check("a person who has had it does not get it again", !p.d.getElementById("obeya-tour").open);
   await p.goto("/", "first-sign-in");
   const tour = p.d.getElementById("obeya-tour");
@@ -2452,7 +2526,7 @@ designed("rooms run with no one in them", async (p, check) => {
   const btn = p.d.getElementById("obeya-rooms-btn");
   check("no unread room at first", !btn.classList.contains("obeya-unread"));
   // The sample news moves #427 at about eight seconds: #412's helper hears it.
-  check("a change on the line wakes a room no one has open", await p.until(() => btn.classList.contains("obeya-unread"), 20000));
+  check("a change on the line wakes a room no one has open", await p.until(() => btn.classList.contains("obeya-unread"), newsAt(427, "review") + DEADLINE));
   btn.click();
   const row = await p.find("#obeya-rooms-list .obeya-row.obeya-unread", "Ticket wizard");
   check("the room that talked is marked", !!row);
