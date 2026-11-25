@@ -12,6 +12,18 @@ fail() {
   exit 1
 }
 
+# The version forms, as every release script and workflow reads them.
+# shellcheck source=scripts/release-version.sh
+. "$root/scripts/release-version.sh"
+for t in v1.0.0 v1.0.0-alpha.1 v1.0.0-beta.12; do release_tag "$t" || fail "$t is not taken as a release tag"; done
+for t in 1.0.0 v1.0.0-rc.1 v1.0.0-beta v1.0.0-betax.1 v1.0.0-beta.1x v1.0; do
+  if release_tag "$t"; then fail "$t is taken as a release tag"; fi
+done
+release_version 1.0.0-beta.1 || fail "1.0.0-beta.1 is not taken as a version"
+if release_version v1.0.0; then fail "a version is taken with its v"; fi
+{ prerelease v1.0.0-beta.1 && prerelease 1.0.0-alpha.2; } || fail "an alpha or a beta is not a pre-release"
+if prerelease v1.0.0; then fail "a final is taken as a pre-release"; fi
+
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 printf '#!/bin/sh\necho obeya\n' >"$tmp/program"
