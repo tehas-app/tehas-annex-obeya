@@ -845,10 +845,15 @@ will in 1.0:
   as empty (hard rule 4); where it blocks an action, the page says so
   plainly, as above, and the next try is the person's own press. A
   write that fails or goes unheard says so, and is not sent again.
-- Held by: the tests in the table above, each of which asks once and
-  counts it, and through the app
+- Held by: for industry and the gateway, the tests that count how
+  often they ask: `an_industry_that_never_answers_is_out_of_reach_in_a_minute`
+  (`tests/it/industry_samples.rs`), the `tests/it/gateway_port.rs`
+  tests in the table above, and through the app
   `a_failed_tickets_read_is_unreadable_never_empty_and_nothing_is_retried`
-  (`tests/it/web.rs`).
+  (`tests/it/web.rs`), which asks industry once per read and sends an
+  unheard comment once. The memory and store rows hold only that a
+  failure is named and never shown as empty. They count no calls, so a
+  retry added there would not fail a test.
 - Why it is safe: the next stream event or press reads again, so a read
   that failed is read anew without a retry; a failed read is shown
   unreadable, never guessed; and a write is never sent twice.
