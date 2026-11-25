@@ -139,6 +139,12 @@ const NO_READ: &str = "You cannot read this factory's tickets.";
 const NO_OBEYA: &str = "There is no Obeya here.";
 const DOWN: &str = "Obeya cannot reach the factory's records just now. Try again soon.";
 const NOT_HERE: &str = "This chat is not here.";
+/// Memory forgets before the store removes (hard rule 3), so a store that
+/// fails after it leaves the chat or the history kept but no longer found.
+const CHAT_FORGOTTEN: &str =
+    "This chat is gone from search, but it could not be removed. Try again soon.";
+const HISTORY_FORGOTTEN: &str =
+    "Your history is gone from search, but it could not be cleared. Try again soon.";
 pub const STALE: &str = "This chat changed in another window. It is shown as it is now.";
 const PINS_FULL: &str = "Five chats are pinned. Unpin one first.";
 
