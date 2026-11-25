@@ -211,11 +211,16 @@ test("the shell's settings are read once for each document, from its body", () =
 
 test("the page hands the asks its document: they are for its factory, and it gets the shell back", async () => {
   const d = /** @type {any} */ ({ body: { dataset: { obeyaFactory: "beta" } } });
-  assert.equal(onPage(d), shell(d));
-  assert.equal(PATH.state(), "/api/f/beta/state");
-  await ask.newChat();
-  assert.equal(sent[0].url, "/api/f/beta/chats");
-  onPage(/** @type {any} */ ({ body: { dataset: { obeyaFactory: "acme" } } }));
+  try {
+    assert.equal(onPage(d), shell(d));
+    assert.equal(PATH.state(), "/api/f/beta/state");
+    await ask.newChat();
+    assert.equal(sent[0].url, "/api/f/beta/chats");
+  } finally {
+    // Back to the file's factory even when a check fails, so one failure
+    // does not spread to the tests after it.
+    onPage(/** @type {any} */ ({ body: { dataset: { obeyaFactory: "acme" } } }));
+  }
   assert.equal(PATH.state(), F + "/state");
 });
 
