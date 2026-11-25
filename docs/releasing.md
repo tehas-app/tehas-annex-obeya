@@ -6,7 +6,7 @@ owner's (AGENTS.md, rule 7).
 
 ## What a release is
 
-A tag `vX.Y.Z`, or an alpha `vX.Y.Z-alpha.N`, runs `.github/workflows/release.yml`. An alpha is published as a pre-release, so it is never the latest release. Only the PM cuts the trio's alpha tags. An alpha may carry the vendored tehas files unsigned, from one exact commit on tehas's v2 branch, checked against that commit fetched again (`scripts/tehas.py check --branch --again`); a beta, a release candidate or a final needs a signed tehas release (the owner, 2026-11-24). It runs the gate
+A tag `vX.Y.Z`, an alpha `vX.Y.Z-alpha.N` or a beta `vX.Y.Z-beta.N` runs `.github/workflows/release.yml`. An alpha or a beta is published as a pre-release, so it is never the latest release. Only the PM cuts the trio's alpha tags, and only the beta owner its beta tags, under the owner's grant. A release candidate `-rc.N` is refused (the owner, 2026-11-25: no rc stage). An alpha may carry the vendored tehas files unsigned, from one exact commit on tehas's v2 branch, checked against that commit fetched again (`scripts/tehas.py check --branch --again`); a beta or a final needs a signed tehas release (the owner, 2026-11-24). It runs the gate
 (`check.yml`), checks that the tag is the version in `crates/obeya/Cargo.toml`,
 pulls the vendored tehas release again and compares, builds `tehas-obeya`
 static (musl) for x86_64 and aarch64, packs and signs each, and publishes
@@ -44,25 +44,37 @@ public half for step 3. By hand:
 1. Make the key pair, on a machine of your own, with minisign 0.12:
 
    ```
-   minisign -G -W -p obeya-minisign.pub -s obeya-minisign.key
+   minisign -G -p obeya-minisign.pub -s obeya-minisign.key
    ```
 
-   `-W` leaves the secret key without a password, as the workflow signs
-   without asking for one (industry's release does the same). Keep
+   It asks for the key's password twice. A release needs one: the workflow
+   reads it from the secret `OBEYA_MINISIGN_PASSWORD` and gives it to
+   minisign on standard input, never on a command line. A key made without
+   one (`-W`, before 2026-11-25) gets one with `minisign -C -s
+   obeya-minisign.key`; its public half does not change. Keep
    `obeya-minisign.key` where you keep other secrets, and never in a
    repository.
 
-2. Store both halves in tehas-obeya's settings on GitHub. The secret goes in
-   from a file on standard input, so it is never on a command line:
+2. Store the key, its password and the public half in tehas-obeya's
+   settings on GitHub. The key goes in from a file on standard input and the
+   password is typed at gh's prompt, so neither is on a command line:
 
    ```
    gh secret set OBEYA_MINISIGN_SECRET_KEY --repo tehas-app/tehas-obeya < obeya-minisign.key
+   gh secret set OBEYA_MINISIGN_PASSWORD --repo tehas-app/tehas-obeya
    gh variable set OBEYA_MINISIGN_PUBLIC_KEY --repo tehas-app/tehas-obeya < obeya-minisign.pub
    ```
 
+   Only the release workflow names the two secrets, but that is a
+   convention, not a guard: they are repository secrets (on this plan a
+   private repository has no environment secrets), so a workflow pushed by
+   anyone with write access, on any branch, could read both. The password
+   keeps a copy of the key file alone from signing; it does not keep the
+   two from a workflow written to read them.
+
    The secret is the whole key file. The variable is the whole public key
    file, two lines; the workflow checks every signature with it before it
-   publishes. A release without either stops before it signs.
+   publishes. A release without any of the three stops before it signs.
 
 3. Put the public half in industry's settings repository, as
    tehas-industry's `deploy/README.md` ("Obeya") says: commit
