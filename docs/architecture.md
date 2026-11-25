@@ -847,8 +847,12 @@ will in 1.0:
   write that fails or goes unheard says so, and is not sent again.
 - Held by: for industry and the gateway, the tests that count how
   often they ask: `an_industry_that_never_answers_is_out_of_reach_in_a_minute`
-  (`tests/it/industry_samples.rs`), the `tests/it/gateway_port.rs`
-  tests in the table above, and through the app
+  (`tests/it/industry_samples.rs`);
+  `busy_is_429_and_503_and_any_other_failure_is_other`,
+  `a_gateway_that_never_answers_fails_in_two_minutes`,
+  `an_answer_too_long_or_cut_short_is_unreadable` and
+  `an_unreadable_answer_with_no_usage_charges_the_requests_max_tokens`
+  (`tests/it/gateway_port.rs`); and through the app
   `a_failed_tickets_read_is_unreadable_never_empty_and_nothing_is_retried`
   (`tests/it/web.rs`), which asks industry once per read and sends an
   unheard comment once. The memory and store rows hold only that a
