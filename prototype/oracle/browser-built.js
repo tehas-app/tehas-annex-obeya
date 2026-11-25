@@ -9,9 +9,10 @@
 // fixed time, as the scenarios do (poll.js): the page is drawn, its calls
 // are answered, its animations have ended, or the state a check reads has
 // come. A busy machine stretches the page's clock, so a fixed wait races it.
-// The waits on time are the board's hold, whose deadline is the board's own
-// HOLD. Each part runs on its own: one that throws, a Playwright timeout
-// among them, fails by its name and the run goes on.
+// The waits on time are the board's hold, whose deadline is the prototype's
+// HOLD, which the built board's must match (product.js). Each part runs on
+// its own: one that throws, a Playwright timeout among them, fails by its
+// name and the run goes on.
 //
 // Run: npm run test:browser. The browser is OBEYA_BROWSER (a path) when it
 // is set, else playwright's own Chromium if it is installed
@@ -24,6 +25,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { DEADLINE, QUIET, untilAsync } from "./poll.js";
+import { HOLD } from "./product.js";
 import { startFixture } from "./serve-built.js";
 
 // The logotype's shape, from the vendored file the built page serves.
@@ -33,9 +35,6 @@ const LOGOTYPE_RATIO = (() => {
   return w / h;
 })();
 
-// How long the built board's hold takes before a card lifts (ms), from the board itself.
-const HOLD = Number((/const HOLD = (\d+)\b/.exec(fs.readFileSync(new URL("../../crates/obeya/assets/obeya-board.render.js", import.meta.url), "utf8")) || [])[1]);
-if (!HOLD) throw new Error("the built board no longer says how long a hold takes");
 
 const skip = (why) => { console.log("SKIPPED the browser check: " + why); process.exit(0); };
 
@@ -830,7 +829,12 @@ for (const vp of VIEWPORTS) {
   // the ticket with the browser's own validation and suggestions, and
   // "Close #n" asks first, over the dialog.
   await part(`${vp.name}: closing a ticket`, async () => {
-    const { p, wrong, settle } = await open(vp);
+    const { p, wrong, settle, quiet } = await open(vp);
+    // Each close the page asks the server for: closing nothing is asking
+    // for none, whenever its note would be drawn.
+    /** @type {string[]} */
+    const closes = [];
+    p.on("request", (/** @type {any} */ r) => { if (r.method() === "POST" && /"kind":"close"/.test(r.postData() || "")) closes.push(r.url()); });
     await p.goto(base + "/t/446"); await settle();
     await pressIn(p, "#obeya-presses", "Close ticket");
     const dlg = p.locator("dialog#obeya-closing[open]");
@@ -863,8 +867,9 @@ for (const vp of VIEWPORTS) {
       await till(() => count(p, "dialog#obeya-confirm[open]"), (n) => n === 0);
       await p.keyboard.press("Escape");
       await till(() => count(p, "dialog#obeya-closing[open], dialog#obeya-confirm[open]"), (n) => n === 0);
-      check(`${vp.name}: Escape leaves both, and closes nothing`, (await count(p, "dialog#obeya-closing[open], dialog#obeya-confirm[open]")) === 0
-        && (await p.locator(".obeya-note", { hasText: "closed #446" }).count()) === 0);
+      await quiet();
+      check(`${vp.name}: Escape leaves both, and closes nothing (${closes.length} asked)`, (await count(p, "dialog#obeya-closing[open], dialog#obeya-confirm[open]")) === 0
+        && !closes.length && (await p.locator(".obeya-note", { hasText: "closed #446" }).count()) === 0);
       // By keyboard: arrowing through the ways keeps focus on them, and
       // once it is closed focus is somewhere real, not lost to the page.
       await pressIn(p, "#obeya-presses", "Close ticket");

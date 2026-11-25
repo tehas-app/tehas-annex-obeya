@@ -3,7 +3,8 @@
 // LAG.short after a first sign-in, and the sample news that moves tickets on
 // at fixed moments. A wait on one of these takes its deadline from here, so
 // it follows the product when the product's constant changes. The built
-// Obeya keeps the same values (obeya-board.render.js, fixture.rs).
+// Obeya keeps the same values (obeya-board.render.js, fixture.rs), and the
+// hold is checked to be the same here.
 
 import fs from "node:fs";
 
@@ -18,6 +19,13 @@ function read(re, what) {
 
 /** How long a card is held before it lifts (ms). */
 export const HOLD = Number(read(/const HOLD = (\d+)\b/, "how long a hold takes"));
+// The waits on a hold take their time from the prototype, so a built board
+// with a hold of its own would pass them unseen: the two must say the same.
+{
+  const board = fs.readFileSync(new URL("../../crates/obeya/assets/obeya-board.render.js", import.meta.url), "utf8");
+  const built = Number((/const HOLD = (\d+)\b/.exec(board) || [])[1]);
+  if (built !== HOLD) throw new Error("the built board's hold (" + (built || "unsaid") + " ms) is not the prototype's (" + HOLD + " ms)");
+}
 
 /** The prototype's lags (ms): `short` is how long after loading the tour opens. */
 export const LAG = JSON.parse(read(/const LAG = (\{[^}]*\})/, "its lags").replace(/(\w+):/g, "\"$1\":"));

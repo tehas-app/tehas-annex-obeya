@@ -712,13 +712,17 @@ const lifts = async (p, node) => {
  * Presses `node` at `from` while the hand wanders by a few pixels, then
  * moves over `list` and lets go there, each event in a task of its own as
  * a browser sends them. Held, it waits for the card to lift; quick, it
- * moves on at once, well inside the hold. Says whether it lifted.
+ * moves on after a fifth of the hold, a real press that is still too short.
+ * Says whether it lifted.
  */
 async function holdAndDrop(p, node, list, held = true, from = node.querySelector(".obeya-bc-rank, summary b")) {
   under(p, list);
   pointer(p, from, "pointerdown", 10, 10);
+  // Set with the press, so it ends before the page's hold however slow the
+  // machine: a window for a lift that must not come.
+  const short = held ? null : p.wait(HOLD / 5);
   for (const [dx, dy] of [[3, 2], [7, -2], [2, 5], [8, 4], [-3, 6]]) { await task(); pointer(p, from, "pointermove", 10 + dx, 10 + dy); }
-  const lifted = held ? await lifts(p, node) : node.classList.contains("obeya-armed");
+  const lifted = held ? await lifts(p, node) : (await short, node.classList.contains("obeya-armed"));
   for (const [x, y] of [[60, 120], [200, 400]]) { await task(); pointer(p, node, "pointermove", x, y); }
   await task();
   pointer(p, node, "pointerup", 200, 400);

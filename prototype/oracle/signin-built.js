@@ -174,7 +174,7 @@ try {
   // A code taken would be a call from the page: it starts within a task of
   // the message, and is answered before the page has nothing out.
   await new Promise((r) => setTimeout(r, 0));
-  await until(() => out === 0);
+  check("the page's calls after the messages are answered", await until(() => out === 0));
   check("a code from another origin or window is not taken", seen.take.length === 0);
 
   post(landing, popup, { code: "code-1" });
@@ -190,8 +190,8 @@ try {
   check("a reload keeps the session", await until(() => !d().querySelector(".obeya-signed-out") && /, @alice\.$/.test(d().querySelector(".obeya-hello h1").textContent)));
   check("the foot names industry's release", d().querySelector("body > .foot").textContent === "tehas industry v0.36.1");
 
-  const out = await get("/api/signout", { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
-  check("signing out ends industry's session too", out.status === 200 && seen.signout === 1);
+  const left = await get("/api/signout", { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
+  check("signing out ends industry's session too", left.status === 200 && seen.signout === 1);
   const after = await get("/api/f/acme-web/state");
   const said = await after.json();
   check("after it the page's calls ask for a sign-in", after.status === 401 && said.sign_in === true);
