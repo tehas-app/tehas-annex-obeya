@@ -5563,8 +5563,10 @@ function searchAll(word) {
   for (const c of listed()) {
     for (const m of c.inner.querySelectorAll(".obeya-msg, .obeya-note")) {
       const text = msgText(m), t = text.toLowerCase();
-      if (t.includes(word)) msgs.push({ c, m, text, mine: m.classList.contains("obeya-me") });
-      else { const r = related(t); if (r) msgs.push({ c, m, text, mine: m.classList.contains("obeya-me"), near: r }); }
+      // The speaker as the server words it: the person, the helper by name, or a note.
+      const who = m.classList.contains("obeya-me") ? AT : m.classList.contains("obeya-note") ? "a note" : c.bot;
+      if (t.includes(word)) msgs.push({ c, m, text, who });
+      else { const r = related(t); if (r) msgs.push({ c, m, text, who, near: r }); }
     }
   }
   const exactFirst = (a, b) => (a.near ? 1 : 0) - (b.near ? 1 : 0);
@@ -5597,7 +5599,7 @@ function drawSearch() {
     for (const r of msgs.slice(0, SHOWN)) {
       const snip = el("span", "obeya-snip"); snip.append(marked(r.text, r.near || word));
       if (r.near) snip.append(el("span", "obeya-near-tag", "related"));
-      res.append(hitRow((r.mine ? AT : "Helper") + " in " + chatTitle(r.c) + " \u00b7 " + short(r.c.at), chatKind(r.c)[1], snip, () => openAt(r.c, r.m)));
+      res.append(hitRow(r.who + " in " + chatTitle(r.c) + " \u00b7 " + short(r.c.at), chatKind(r.c)[1], snip, () => openAt(r.c, r.m)));
     }
     if (msgs.length > SHOWN) allButton(res, msgs.length, () => searchList(q.value.trim(), "chats"));
   }
@@ -5621,8 +5623,8 @@ function searchList(words, where) {
     title: "\u201c" + words + "\u201d in your chats", sub: msgs.length + " messages, newest first", sort: "at", down,
     cols: [{ key: "text", label: "Message" }, { key: "who", label: "From" }, { key: "chat", label: "Chat" }, { key: "at", label: "When", cls: "obeya-n" }],
     rows: msgs.map((r) => ({ text: r.text, open: () => openAt(r.c, r.m),
-      cells: { text: marked(r.text, r.near || word), who: r.mine ? AT : "Helper", chat: chatTitle(r.c), at: ago(r.c.at) },
-      sort: { text: r.text, who: r.mine ? "a" : "b", chat: chatTitle(r.c), at: r.c.at } })),
+      cells: { text: marked(r.text, r.near || word), who: r.who, chat: chatTitle(r.c), at: ago(r.c.at) },
+      sort: { text: r.text, who: r.who, chat: chatTitle(r.c), at: r.c.at } })),
   });
   showList({ kind: "search", in: "tickets", words }, { title: "\u201c" + words + "\u201d in tickets", sub: epics.length + " tickets", sort: "n", down, cols: ticketCols, rows: ticketRows(epics.map((x) => x.n)) });
 }
