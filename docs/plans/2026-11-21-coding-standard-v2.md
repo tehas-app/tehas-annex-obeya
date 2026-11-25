@@ -72,6 +72,33 @@ release, and the branch forks from that release.
    into `main` is merged with **a merge commit**, not squashed, so the
    steps stay in main's history.
 
+### Alpha grade and beta grade
+
+The owner, 2026-11-25: work is graded by what it does, and every line of
+work has its grade, set by the program manager.
+
+- **Alpha grade** shapes the code. Much of it is replaced by new work
+  soon, so most validation of it is wasted, and it takes the fast lane:
+  - a pull request whose files are all mechanical (docs, plan and log
+    rows, pins, lock files, pure moves, import-only edits, an
+    `architecture.toml` change that only lowers a `max` or drops an
+    allowance) needs green CI, and the lead merges it;
+  - other code needs green CI and the lead's own read of the diff, with
+    no independent review.
+  - Long serial chains go first: one worker each, and a build slot kept
+    free for them whatever the other priorities.
+- **Beta grade** improves the code that alpha work shaped, under the
+  standing rules: an independent review.
+
+At either grade the full review stays for a seam another part reads (`tests/it/e2e_seam.rs`, the adapters, and the events, ports and plugins specs), `scripts/architecture.py`,
+`.tehas/`, an `architecture.toml` change that raises a `max` or adds an
+allowance, an added ignore or skip, and tests removed. Gate files still need
+the owner each time; no count rises; a flake is fixed at its cause. A pull
+request may ask for beta grade on an alpha line (`Grade: beta` in its
+body), never the reverse.
+
+This branch is **beta grade** since v1.0.0-alpha.1 was tagged: the standing rules apply to it.
+
 ### Released as a trio
 
 The owner changed the goal on 2026-11-21 (tehas-docs,
@@ -508,3 +535,4 @@ of main, each grade.
 | 2026-11-24 | The final grade's gaps written down (the grade of v1.0.0-alpha.1's candidate 03641eb, "adopting"; the PM allows the alpha tag at "adopting" if every gap below "met" is a written departure or floor that ends before the beta). Docs only, on 03641eb. docs/architecture.md: R3's departure names apply (`web/api.rs:250`) and the move (`:294`), which decide on Obeya's own reply status; R4's alpha.1 floor written per file (87 signatures in 11 files) and the page API's 33 defaulted reads by line, each ending before the beta; a departure for the gateway's `USAGE_MISSING` (4000 tokens charged for a readable answer with no usage, fails closed); a departure for a filed draft's dropped writes (`web/api.rs:1052-1069`, and the draft line's data through `App::update_line`), safe as industry files a draft id once (its tests named); #1736's labels outside tehas's `MarkName` rule (ends in industry 2.1 or with tehas #3231), and #1736 not yet in industry fe3f786; the Contract gains industry's sign-in hand-off (`/auth/frame`) and the page addresses (ten frozen terms), the plugin answer is first in v1.0.0-alpha.1, and the stored JSON is frozen with the schema, as the departure already said; `facade` 5 a written temporary rise ending at the face's removal before the beta; the e2e run, tehas-e2e #45 green at 03641eb against tehas ae1e5ba and industry fe3f786 (23 passed, 0 failed, 0 ignored). The knowledge map's `Verbatim::as_json` line corrected, 946 to 956. Numbers re-checked by a second reader. No code, no max moves | branch obeya-v2-final-docs |
 | 2026-11-24 | The final grade's gaps, second part (the Obeya lead's ask on #227). docs/architecture.md: "Departures from the final grade (R1, R2, R5, R6, R7)" writes every break the grade left uncovered, each re-measured at the head with a cause and an end before the beta: R1 the fixture's state kinds as values (`fixture.rs:179-191`, `:1411`; `state-words` sees no value after `=>`), the report limits in sentences (`web/api.rs:1430,1434,1437`) and on the page (`obeya-debug.js:65,67,69`), the point limit (`tools.rs:230,902`), the file name and search limits (`web/api.rs:1193,1516`; `obeya-route.js:46,55`), the usage text (`main.rs:32,34,40`), `build.rs` outside every glob (`:264-275`); R2 `Record` hiding `Value`, randomness with no port (`lib.rs:41-55`), origin parsing in the port (`origin.rs:1-15`); R5 lib.rs's three kinds of helpers and its re-export (`lib.rs:22,30,34-70`), fixture.rs's 3991 lines; R6 `FakeIndustry::hints` cannot fail (`common.rs:531-538`), `FakeMemory` has no Refused play (`:654-665`); R7 two page tests' bare `document`, `privacy.rs` in `gateway-imports`' allowed and `tests-gateway-wire` narrower than `gateway-wire`. Covered in part, now named: the debug record write (`web/chat.rs:662`) in the store-writes departure, `FakeStore` in Departures (R2, R8). The R5 departure's counts refreshed (answers.rs 102 items, 1196 lines; `public-items` 708) and its "helpers went" corrected. Two R6 rows the grade read as covered now have an end: the releases fallback (`App::refresh`) and `Refusal::reads_as` (Found on the way, its path now `web/chat.rs:452`). The page's opening says what it is now: the architecture as built for v1.0.0-alpha.1. Numbers re-checked by a second reader. No code, no max moves | branch obeya-v2-final-docs |
 | 2026-11-24 | The alpha's last pull request: crates/obeya's version 1.0.0-alpha.1 (the tag v1.0.0-alpha.1 must equal it; the other crates carry no version of their own), Cargo.lock, and `.tehas/coding-standard` v2, so scripts/architecture.py enforces architecture.toml on every pull request from now on (it passes without --force at this head). Lands last, after the final grade; the PM cuts the tag (alpha only) after the merge into main | branch obeya-v2-alpha-version |
+| 2026-11-25 | Alpha grade and beta grade (owner, 2026-11-25): How the work runs says what each grade takes (the fast lane for alpha grade, the standing rules for beta grade, the seams full at both); this branch is beta grade since v1.0.0-alpha.1 |
