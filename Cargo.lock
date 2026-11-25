@@ -412,7 +412,6 @@ dependencies = [
  "hyper-util",
  "obeya-core",
  "obeya-port",
- "obeya-store",
  "serde",
  "serde_json",
  "tokio",
@@ -441,6 +440,7 @@ name = "obeya-store"
 version = "0.0.0"
 dependencies = [
  "obeya-core",
+ "obeya-port",
  "rusqlite",
  "serde",
  "serde_json",

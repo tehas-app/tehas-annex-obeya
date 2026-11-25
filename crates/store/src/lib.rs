@@ -16,6 +16,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
+use obeya_port::memory::{Doc, Fail, Find, Index};
 use rusqlite::{Connection, OptionalExtension as _, params};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
@@ -921,10 +922,11 @@ pub struct Cleared {
     pub recent: u64,
 }
 
-/// The store as the shell, a turn and memory use it: a person's own
-/// store, and the file every person shares. `SqliteStore` is its adapter;
-/// the tests' `FakeStore` plays its failures.
-pub trait Store: Send + Sync {
+/// The store as the shell and a turn use it: a person's own store, and
+/// the file every person shares. Every store keeps memory's index too,
+/// through memory's port, which is all memory's adapters see of it.
+/// `SqliteStore` is its adapter; the tests' `FakeStore` plays its failures.
+pub trait Store: Index + Send + Sync {
     /// The store of `login`, opened on first use.
     fn person(&self, login: &str) -> Result<Arc<Person>, StoreFail>;
     /// The login of a file key, for a person who has been here.
@@ -1148,6 +1150,49 @@ impl Store for SqliteStore {
     }
 }
 
+/// A store's own failures, each named, are memory's index out of reach: a
+/// busy, damaged or unreadable file is no index to search or keep in.
+fn down(_: StoreFail) -> Fail {
+    Fail::Down
+}
+
+/// Memory's index in each person's own file.
+impl Index for SqliteStore {
+    fn keep(&self, login: &str, doc: &Doc) -> Result<(), Fail> {
+        self.person(login)
+            .and_then(|p| p.remember(doc))
+            .map_err(down)
+    }
+
+    fn find(&self, login: &str, find: &Find, limit: usize) -> Result<Vec<Doc>, Fail> {
+        self.person(login)
+            .and_then(|p| p.recall(&fts_of(find), limit))
+            .map_err(down)
+    }
+
+    fn kept(&self, login: &str) -> Result<Vec<Doc>, Fail> {
+        self.person(login)
+            .and_then(|p| p.remembered())
+            .map_err(down)
+    }
+
+    fn forget(&self, login: &str, factory: &str, cid: &str) -> Result<(), Fail> {
+        self.person(login)
+            .and_then(|p| p.forget(factory, cid))
+            .map_err(down)
+    }
+
+    fn forget_all(&self, login: &str) -> Result<(), Fail> {
+        self.person(login)
+            .and_then(|p| p.forget_all())
+            .map_err(down)
+    }
+
+    fn home(&self, login: &str) -> Result<PathBuf, Fail> {
+        Ok(self.person(login).map_err(down)?.root().to_owned())
+    }
+}
+
 pub struct Person {
     pub key: String,
     pub login: String,
@@ -1204,21 +1249,9 @@ fn line_of(r: &rusqlite::Row) -> rusqlite::Result<Line> {
     })
 }
 
-/// A line of the person's memory index, as the store keeps it. Memory maps
-/// it to and from its own `Doc` and `Hit`, so the store names nothing of
-/// memory's.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Remembered {
-    pub factory: String,
-    pub cid: String,
-    pub seq: u64,
-    pub at: i64,
-    pub who: String,
-    pub text: String,
-}
-
-fn remembered_of(r: &rusqlite::Row) -> rusqlite::Result<Remembered> {
-    Ok(Remembered {
+/// A line of the person's memory index, as memory's port names it.
+fn doc_of(r: &rusqlite::Row) -> rusqlite::Result<Doc> {
+    Ok(Doc {
         factory: r.get(0)?,
         cid: r.get(1)?,
         seq: u64::try_from(r.get::<_, i64>(2)?).unwrap_or(0),
@@ -1226,6 +1259,20 @@ fn remembered_of(r: &rusqlite::Row) -> rusqlite::Result<Remembered> {
         who: r.get(4)?,
         text: r.get(5)?,
     })
+}
+
+/// FTS5's expression for `find`: each word quoted, its quotes doubled, so
+/// no word is read as FTS syntax.
+fn fts_of(find: &Find) -> String {
+    let quoted = |w: &String| format!("\"{}\"", w.replace('"', "\"\""));
+    match find {
+        Find::Prefixes(words) => words
+            .iter()
+            .map(|w| format!("{}*", quoted(w)))
+            .collect::<Vec<_>>()
+            .join(" AND "),
+        Find::AnyWord(words) => words.iter().map(quoted).collect::<Vec<_>>().join(" OR "),
+    }
 }
 
 fn i(n: u64) -> i64 {
@@ -1272,7 +1319,7 @@ impl Person {
     /// Keeps `doc` in the memory index, only while its chat is there: a
     /// line kept just before its chat was removed is not remembered after
     /// the removal (AGENTS rule 3).
-    pub fn remember(&self, doc: &Remembered) -> Result<(), StoreFail> {
+    fn remember(&self, doc: &Doc) -> Result<(), StoreFail> {
         self.write(|db| {
             db.execute(
                 "INSERT INTO memory (text, factory, cid, seq, at, who)
@@ -1293,29 +1340,29 @@ impl Person {
 
     /// The lines of the memory index that FTS5's `expr` matches, best
     /// first, at most `limit`.
-    pub fn recall(&self, expr: &str, limit: usize) -> Result<Vec<Remembered>, StoreFail> {
+    pub fn recall(&self, expr: &str, limit: usize) -> Result<Vec<Doc>, StoreFail> {
         let limit = i64::try_from(limit).unwrap_or(50);
         self.read(|db| {
             let mut s = db.prepare(
                 "SELECT factory, cid, seq, at, who, text FROM memory WHERE memory MATCH ?1
                  ORDER BY rank LIMIT ?2",
             )?;
-            let rows = s.query_map(params![expr, limit], remembered_of)?;
+            let rows = s.query_map(params![expr, limit], doc_of)?;
             rows.collect()
         })
     }
 
     /// Every line of the memory index.
-    pub fn remembered(&self) -> Result<Vec<Remembered>, StoreFail> {
+    pub fn remembered(&self) -> Result<Vec<Doc>, StoreFail> {
         self.read(|db| {
             let mut s = db.prepare("SELECT factory, cid, seq, at, who, text FROM memory")?;
-            let rows = s.query_map([], remembered_of)?;
+            let rows = s.query_map([], doc_of)?;
             rows.collect()
         })
     }
 
     /// The memory index without chat `cid` of `factory`.
-    pub fn forget(&self, factory: &str, cid: &str) -> Result<(), StoreFail> {
+    fn forget(&self, factory: &str, cid: &str) -> Result<(), StoreFail> {
         self.write(|db| {
             db.execute(
                 "DELETE FROM memory WHERE factory = ?1 AND cid = ?2",
@@ -1326,7 +1373,7 @@ impl Person {
     }
 
     /// The memory index emptied.
-    pub fn forget_all(&self) -> Result<(), StoreFail> {
+    fn forget_all(&self) -> Result<(), StoreFail> {
         self.write(|db| db.execute("DELETE FROM memory", []).map(drop))
     }
 
