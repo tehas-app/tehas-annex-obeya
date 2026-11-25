@@ -875,8 +875,9 @@ R6's writes-once rule has one gap, a removal with a logbook entry
   (`tests/it/memory.rs`) holds today's order, so that changing it is
   deliberate. Ruled by tehas-obeya-02, 2026-11-25: no memory of posted
   entries in the process.
-- End: industry's optional client entry id on the comment route, which
-  tehas-obeya-02 is proposing for a 2.x release of tehas. Obeya 1.0 does
+- End: industry's optional client entry id on the comment route,
+  industry proposal IND-P1 (tehas-5b, 2026-11-25), reserved in industry's
+  contract with IND-B77 for a 2.x release of industry. Obeya 1.0 does
   not send it, since a 2.0 that refuses unknown keys would break; it
   comes in with the industry version that lists it.
 
