@@ -349,7 +349,7 @@ async fn said(w: &World, cookie: &str, text: &str) -> String {
     w.call(
         Method::POST,
         &format!("{F}/chats/{cid}/say"),
-        Some(json!({"text": text, "version": v})),
+        Some(json!({"text": text, "files": [], "version": v})),
         Some(cookie),
     )
     .await;
@@ -393,7 +393,7 @@ async fn memory_that_never_answers_keeps_the_line_and_fails_the_removal() {
         .call(
             Method::DELETE,
             &format!("{F}/chats/{cid}"),
-            Some(json!({})),
+            Some(json!({"log": false, "answers_ask": false})),
             Some(&alice),
         )
         .await;
@@ -460,7 +460,7 @@ async fn a_helper_is_told_a_failed_memory_cannot_be_searched() {
     w.call(
         Method::POST,
         &format!("{F}/chats/{next}/say"),
-        Some(json!({"text": "what did I say", "version": v})),
+        Some(json!({"text": "what did I say", "files": [], "version": v})),
         Some(&alice),
     )
     .await;
@@ -525,7 +525,7 @@ async fn a_helper_search_that_finds_nothing_is_not_a_failure() {
     w.call(
         Method::POST,
         &format!("{F}/chats/{next}/say"),
-        Some(json!({"text": "what did I say", "version": v})),
+        Some(json!({"text": "what did I say", "files": [], "version": v})),
         Some(&alice),
     )
     .await;
@@ -559,7 +559,7 @@ async fn a_search_by_meaning_that_fails_keeps_the_words_found() {
     w.call(
         Method::POST,
         &format!("{F}/chats/{next}/say"),
-        Some(json!({"text": "what did I say", "version": v})),
+        Some(json!({"text": "what did I say", "files": [], "version": v})),
         Some(&alice),
     )
     .await;
@@ -605,7 +605,7 @@ async fn memory_that_refuses_is_said_so_never_nothing_found() {
     w.call(
         Method::POST,
         &format!("{F}/chats/{next}/say"),
-        Some(json!({"text": "what did I say", "version": v})),
+        Some(json!({"text": "what did I say", "files": [], "version": v})),
         Some(&alice),
     )
     .await;
