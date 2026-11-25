@@ -9,9 +9,9 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-globalThis.document = /** @type {any} */ ({ body: { dataset: { obeyaFactory: "acme" } } });
-
-const { ask, bodies, onSignIn, PATH, shell, signInNeeded } = await import("../obeya-routes.js");
+const { ask, bodies, onPage, onSignIn, PATH, shell, signInNeeded } = await import("../obeya-routes.js");
+// The page context the asks are given: a shell for factory acme.
+onPage(/** @type {any} */ ({ body: { dataset: { obeyaFactory: "acme" } } }));
 const { MEANS, RELEASES, STATE } = await import("../obeya-answers.js");
 const { DOWN } = await import("../obeya-text.js");
 
@@ -207,6 +207,16 @@ test("the shell's settings are read once for each document, from its body", () =
   d.body.dataset.obeyaFactory = "other";
   assert.equal(shell(d), s);
   assert.deepEqual(shell(/** @type {any} */ ({ body: { dataset: {} } })), { factory: "", landing: "", version: "", attachments: false, css: {} });
+});
+
+test("the page hands the asks its document: they are for its factory, and it gets the shell back", async () => {
+  const d = /** @type {any} */ ({ body: { dataset: { obeyaFactory: "beta" } } });
+  assert.equal(onPage(d), shell(d));
+  assert.equal(PATH.state(), "/api/f/beta/state");
+  await ask.newChat();
+  assert.equal(sent[0].url, "/api/f/beta/chats");
+  onPage(/** @type {any} */ ({ body: { dataset: { obeyaFactory: "acme" } } }));
+  assert.equal(PATH.state(), F + "/state");
 });
 
 test("a feed's readers of the statuses that are data are handed the body parsed, null when it is not JSON", () => {
