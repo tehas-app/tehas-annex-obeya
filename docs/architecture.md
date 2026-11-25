@@ -634,8 +634,9 @@ is closed since OB-10a, and the second stands:
   which `decide::closing` checks as sent). The 33 reads by key at
   03641eb (34 on 33 lines at 8eae06c, the report's three keys among
   them) and chat.rs's 6 on the press are gone. Obeya's pages are the
-  only client: `assets/test/bodies.test.mjs` holds
-  `assets/test/page-bodies.json` to what the pages' own asks send, and
+  only client: `assets/test/bodies.test.mjs` runs each of the pages'
+  own asks with arguments the test picks, not from the real call sites,
+  and holds `assets/test/page-bodies.json` to what they send, and
   `every_body_the_pages_send_reads_as_its_request` (`web/requests.rs`)
   reads each through its route's type; `tests/it/requests.rs` has one
   test a route that an off-shape body is a 400 and changes nothing.
@@ -1405,8 +1406,8 @@ before a step takes it.
 | `crates/core/src/answers.rs:32,127,361,493,1155` | Found by the O1 grade (R4): `preview`, `roll` and `pending` parse with `lenient`, so a field that does not parse becomes none instead of being refused. Since NC-A (D33) each must be there, as a console piece's `size` must, and a left-out one is unreadable; one that is there and does not parse is still none (a `size`, the piece's `next`). End: R4, before the beta (the floors under "Ports"). |
 | at the fork `src/turn.rs:276-284`, `src/tools.rs:547-557`, `src/tools.rs:784-795`, `src/web.rs:762-775` | Four readers use a 2xx answer of `ticket/<n>` without checking it reads as a view: unreadable is read by key. O4 keeps them through `answers::Ticket` (D19). |
 | `src/web/chat.rs:695-698` | A press other than a reply goes to industry as it came, with any other keys and values. O4 keeps it through `asks::Press::AsCame`. Since AP (D26) an answer no longer does: it goes as `asks::Press::Answer`, `{issue, choice, by}`, its word read from the ticket's question. Since DRY-R6b a reply goes as `asks::Press::Reply`, the person's words alone, and the adapter writes its body (`{kind, text}`, the same bytes as before); the other presses still go as they came. |
-| `src/web/requests.rs:75-87` (`MoveBody`, since OB-10a; `src/web/api.rs:277-284` before) | A move's `pin` is checked only as an object and sent on; industry refuses an off-shape one in its words. O4 keeps it through `asks::AsCame`. |
-| `src/web/requests.rs:60-62` (`ApplyBody`, since OB-10a; `src/web/api.rs:243-244` before) | Apply sends the page's `basis` as it came, text or not. O4 keeps it through `asks::AsCame`. |
+| `src/web/requests.rs:75-81` (`MoveBody`, since OB-10a; `src/web/api.rs:277-284` before) | A move's `pin` is checked only as an object and sent on; industry refuses an off-shape one in its words. O4 keeps it through `asks::AsCame`. |
+| `src/web/requests.rs:60-63` (`ApplyBody`, since OB-10a; `src/web/api.rs:243-244` before) | Apply sends the page's `basis` as it came, text or not. O4 keeps it through `asks::AsCame`. |
 | `src/web/chat.rs:1229-1240` | The chat's move sends the stored offer's `pin` and `to` unchecked, and takes a 2xx not of the move's shape as moved. O4 keeps both. |
 | `crates/obeya/src/web/chat.rs:452` | The status line reads the releases board from industry's body whatever its status. O4 keeps it through `Refusal::reads_as` (`crates/core/src/outcomes.rs:132`), and `Refusal` carries industry's raw status and body. End: R6's pass, before the beta, with the owner's answer: a refusal is not read as a board, and `Refusal` keeps its `Why` alone. |
 | `src/main.rs:300-359` (`serve_fixture`), `src/web.rs:697-729` (`bridge`) | `serve --fixture` builds its `App` with no Obeya key (`App::new(.., None)`), so the bridge refuses everyone with 401, whatever header they send. It is not new with DRY-R1 (#190): #190 added `with_bridge_header` and called it in `serve_real` alone (`main.rs:278`), but the bridge answered `None => false` before #190 and at the fork (a38547a3) too. The fixture has no bridge to show, and no test or scenario reads it. Giving the fixture a key would change what it serves. |
