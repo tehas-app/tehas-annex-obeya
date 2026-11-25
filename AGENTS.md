@@ -10,7 +10,7 @@ of tehas (the factory, `tehas-app/tehas-factory`) and tehas-industry (which runs
 several factories, `tehas-app/tehas-industry`). Start a session with
 `docs/handover.md`.
 
-This repository follows tehas-standard v2 (`.tehas/repository.toml`):
+This repository follows tehas-standard v2 (`tehas.toml`):
 https://github.com/tehas-app/tehas-standard/tree/main/v2
 
 ## Hard rules
@@ -93,7 +93,7 @@ The owner's method for changing the interface, in three steps:
 
 ## Coding standard
 
-`.tehas/repository.toml`, its `[standard]` table's `version`, says which
+`tehas.toml`, its `[standard]` table's `version`, says which
 standard this repository follows. It said `v1` until the refactoring on
 `refactor/coding-standard-v2` was done
 (`docs/plans/2026-11-21-coding-standard-v2.md`); it says `v2`, the
