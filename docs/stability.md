@@ -1,13 +1,11 @@
-# Stability statement for 1.0
+# Stability statement for 1.0 (part one)
 
 Date: 2026-11-25. Lane OB-24a of the beta plan. Read at main dbdb3d3.
 Each item below says whether it holds for 1.0 as it stands, or what
 changes and in which lane. What each frozen term is stays written once,
 in `docs/architecture.md` "Contract" (line 1430), and this page does
-not restate it. Part two (OB-24b), below, adds the tenth term, the
-library paths tehas-e2e reads, industry's settled items and the beta's
-decisions. The beta's readiness report (OB-28) carries this statement
-as the beta's.
+not restate it. Part two (OB-24b) adds the tenth term, the library paths
+tehas-e2e reads, and the beta's statement in the readiness report.
 
 Line numbers are at this page's pull request. Lines in other
 repositories name their commit. The sources outside this repository:
@@ -28,7 +26,7 @@ repositories name their commit. The sources outside this repository:
 | --- | --- |
 | Industry's `/obeya/*` routes, as Obeya calls them | Stable. Every route Obeya calls (`crates/adapters/src/industry/http.rs:170-489`) is a public line of industry's surface (item 4). The three sentences Obeya matches (`crates/adapters/src/industry/read.rs:17-22`) are industry's `obeya-sentence` lines 1149-1151, word for word. One change is decided and additive: a ticket row's `unread`, OB-66 (item 6). |
 | The gateway's wire | Stable. The address and key (`crates/adapters/src/gateway.rs:65`, `:92`) are industry's `gateway-route ANY /<pool>/v1/<path>` and `gateway-header authorization` (surface lines 724, 726). Obeya reads 429 and 503 as busy (`gateway.rs:106`). The surface's `gateway-status` lines (728-733) list 503 but not 429, though industry's gateway answers 429 when it has no free slot (`crates/obeya/tests/gateway-answers/gateway.429.json`, recorded at industry f96d45dd). Nothing changes in Obeya. Asked of industry: list 429 or say it is internal. |
-| `config.json` | Stable, with the owner's answer on OB-20: unknown keys stay refused (decided by the owner, 2026-11-25; plan 6a A3, line 734). Each table denies unknown keys (`crates/obeya/src/config.rs:16`, `:27`, `:47`, `:77`, `:86`). One change is decided and additive: OB-45, an industry `-alpha.N` in `industry_version` (the owner accepted it; plan 6a A7, line 738). It has landed: #261, merged at 7884699 (item 11). `is_version` takes `alpha`, `beta` and `rc` under one rule (`config.rs:170-192`), and the test that refused `1.0.0-alpha.1` now takes `2.0.0-alpha.1` (`crates/obeya/tests/it/config.rs:152-157`). |
+| `config.json` | Stable, with the owner's answer on OB-20: unknown keys stay refused (decided by the owner, 2026-11-25; plan 6a A3, line 734). Each table denies unknown keys (`crates/obeya/src/config.rs:16`, `:27`, `:47`, `:77`, `:86`). One change is decided and additive: OB-45, an industry `-alpha.N` in `industry_version` (the owner accepted it; plan 6a A7, line 738). It has not landed: `is_version` takes `beta` and `rc` only (`config.rs:170-188`), a test still refuses `1.0.0-alpha.1` (`crates/obeya/tests/it/config.rs:160`), and no pull request names OB-45. |
 | The `tehas-obeya serve` command line and exit codes | Stable, with one additive change that has landed. The command line is unchanged (`crates/obeya/src/main.rs:46`), and 1, 64 and 78 stand (`main.rs:210`, `:217`, `:267`, `:410`). OB-21: the owner said yes to exit 0 on a graceful SIGTERM stop (plan line 985). PR #243 adds it, merged at dbdb3d3: `served` returns `ExitCode::SUCCESS` after the stop (`main.rs:244-253`), held by `a_serve_runs_until_it_is_stopped_and_a_stop_by_sigterm_is_0` (`crates/obeya/tests/it/serve.rs:419`). The Contract's exit-codes row says so (`docs/architecture.md:1565`). It is additive: 0 was in the Contract and is now reached. |
 | The bridge fragment | Stable. The route and handler are `crates/obeya/src/web.rs:767` and `:826-858`; the limits, 200 notes of 60 characters, `crates/core/src/bridge.rs:12-13`; `Fragment` and `fragment` at `:61` and `:88`. Industry lists `fragment.json` as public (industry `docs/contract.md:287`). |
 | The stores' schema, with the stored JSON | Stable. The shared file is at version 1 and a person's at 3 (`crates/store/src/lib.rs:60-61`, the steps at `:66-88`). A newer file is refused (`:257-266`) with 78 (`crates/obeya/src/main.rs:210`). No beta lane changes the schema or the stored JSON: the rules forbid it. |
@@ -154,120 +152,5 @@ owner, 2026-11-25. OB-66 builds it.
   (industry #1715, industry `docs/contract.md:1544`; in every ticket
   sample, `ticket.json:92`). Obeya's `View` does not read it
   (`answers.rs:475-495`) and its pull requests come from the row's
-  `pulls` (`answers.rs:120`). Verified with tehas-5b (plan 1116): a
-  row's `pulls` is never left out, and on industry 2.0 a ticket whose
-  closing changes did not read whole is not listed as a row at all.
-  Item 13: the case is closed by industry #1781's `left_out` and
-  OB-66's read of it.
-
----
-
-Date: 2026-11-25. Lane OB-24b of the beta plan. Read at this branch's
-head, and at industry's `refactor/coding-standard-v2` at 931237ec.
-The sources this part names beyond part one's:
-
-- The beta plan, `beta-final-tehas-obeya.md`: the owner's delete rule
-  at 917-926, IND-B76 at 1090, OB-80 at 1093, the row gap and its
-  rulings at 1116-1117, the owner's beta decision at 1137-1138,
-  work-6c's rulings at 1141, the owner on vipune at 1143, the `left_out`
-  shape at 1133-1135, IND-B80 at 1146, and OB-66's beta.2 at 1147.
-- industry #1780, merged at 931237ec, and industry's `docs/contract.md`
-  at that head.
-- industry #1781, open at this head (branch `beta/ind-b78-left-out`).
-- Obeya #261, merged at 7884699, and issue #272.
-
-## 7. The Contract is frozen and add-only from beta.1
-
-The owner's beta decision (plan 1137-1138, via work-6c, 2026-11-25):
-beta.1 is tagged when the API is stable, which means the Contract is
-frozen and add-only from beta.1, OB-24a and this part are signed and
-reviewed by work-6c, and OB-45 is in (item 11). work-6c accepted the
-plan (plan 1141). So from beta.1's tag on, nothing a term holds changes.
-A change to a term is only additive, as OB-45, OB-66 and OB-80 are.
-The R4 and store chains no longer gate beta.1: they go on in a beta.N,
-add-only (plan 1138). "Conformant" in the grade applies at the final
-only.
-
-## 8. The tenth term, the library paths tehas-e2e reads
-
-| Term | Statement |
-| --- | --- |
-| The library paths tehas-e2e reads, and the e2e face that keeps them (`docs/architecture.md:1502`) | Trio-internal, frozen at the final only. work-6c ruled it (plan 1141 (1), 2026-11-25): the term is trio-internal, so it is not frozen at beta.1 and freezes only at the final. OB-19 takes the face away (plan 535-544): tehas-e2e names the crates' own paths first, then one Obeya pull request removes the face and moves `tests/it/e2e_seam.rs`. It lands in a beta.N, e2e moved first in the same window. Until OB-19 lands, the face keeps each path at its v0.6.3 place, so a beta holds what the row says either way. The e2e run at the tag attempt is the beta boss's, recorded on the exact sha (plan 1141 (3)). |
-
-## 9. Dropped features: the owner's rule names none for Obeya
-
-The owner's delete rule (plan 917-926, typed 2026-11-25): every dropped
-feature is deleted outright in beta, with the tests that touch it, any
-shim, and its contract and surface rows. It names five items, TF-B50,
-IND-B60, IND-B61, IND-B62 and TF-B51, all tehas's and industry's. It
-names none for Obeya. The owner's beta decision says it plainly: dropped
-features are deleted, and Obeya has none (plan 1138 (b)); work-6c
-accepted it and asked this part to record it (plan 1141 (2)).
-
-One item could have been dropped and was kept by the owner's choice, not
-by omission: the vipune memory. The owner's word (plan 1143): keep
-VipuneMemory in 1.0, switched off; in 1.1 adopt vipune as one shared
-memory for all of Obeya's agents, holding shared, non-personal knowledge
-only (tickets, releases, rooms). A person's own memory stays private,
-and hard rule 3 is unchanged. In 1.0 the setting is refused:
-`obeya.memory = "vipune"` stops the program with 78 before it builds a
-memory (`crates/obeya/src/config.rs:218-221`, the departure under R7 in
-`docs/architecture.md`). The 1.1 work is issue #272, milestone 1.1,
-open at this head; OB-55's vipune part moves there.
-
-## 10. Industry's settled items
-
-| Lane | Statement |
-| --- | --- |
-| IND-B76 | The two asks of item 1 are settled with tehas-5b as an industry lane (plan 1090): `route GET /auth/frame` becomes public from 2.0.0, with a contract row (origin, an S256 challenge, postMessage to exactly that origin, data `{code}`, one-use, traded at `/obeya/take`), and the gateway's pass-through rule goes in: a model server's 429 or 503 comes unchanged, and the gateway never makes one up. It has not landed at 931237ec: the surface lists no `auth/frame` line, and its `gateway-status` lines (728-733) still list 503 and not 429. Both asks stand until it lands, and this page then drops them. |
-| IND-B77 | Landed: industry #1780, merged at 931237ec. The ticket view's `changes_unread` has a recorded sample (`ticket.changes-unread.json`; industry `docs/contract.md:317`). A new section "Reserved for a later 2.x release" (industry `docs/contract.md:499`) fixes the names a later release sends: a row's `unread` on `/tickets`, `/queue` and `/releases` (2.0 never sends it, planned 2.2), a `/tickets` row's `changes_unread` beside its `pulls` (only `/tickets` rows carry pulls, so no such flag on the other two), and IND-P1: an optional client `entry` id on a comment (industry `docs/contract.md:557`), a repeat answered with the first entry, planned 2.2. |
-| IND-B78 | Decided, open at this head: industry #1781 (branch `beta/ind-b78-left-out`; the re-scope at plan 1133). The tickets and releases answers gain a top-level `left_out`, `[{issue, why}]`: a ticket whose read failed (more than five open closing pull requests, or an answer that could not be read) is listed there by number, never also as a row, with industry's words for how the read failed. The key is absent when nothing was left out; `/queue` and its `held[].unread` are as they were. `tickets.left-out.json` and `releases.left-out.json` record it. It ends the silent leaving-out (industry #1736, part one's item 6). Obeya reads it in OB-66 (item 12). |
-| IND-B80 | Decided, with industry (plan 1146): when a milestones pass changes the stored view, it sends a releases-only hint, a correctness fix before industry's own beta.1. It is not at 931237ec yet. Obeya needs no change: the real stream already sends releases with a queue change, and OB-91 makes the fixture's news do the same. |
-
-## 11. OB-45 has landed
-
-Additive and in: #261, merged at 7884699. `industry_version` takes an
-industry `X.Y.Z-alpha.N` as well as `-beta.N` and `-rc.N`, so Obeya 1.0
-runs beside industry 2.0.0-alpha.1 instead of stopping with 78.
-`is_version` holds one rule for the three stage words
-(`crates/obeya/src/config.rs:170-192`); the test that refused
-`1.0.0-alpha.1` now takes `2.0.0-alpha.1` and checks each stage the
-same way (`crates/obeya/tests/it/config.rs:152-157`). The Contract's
-row records it (`docs/architecture.md:1598`).
-
-## 12. Coming as add-only reads in beta.2
-
-Two reads of names industry has fixed (item 10). Neither has landed,
-and both are add-only: Obeya reads new optional keys and nothing that
-reads today changes.
-
-- OB-66 reads `left_out` on `/tickets` and `/releases`. The board says
-  a listed ticket cannot be read, by number, with the words shown as
-  the title on the number (plan 1135: `why` is plain words for a
-  person; `issue` is unique and ordered; a listed ticket is never also
-  a row). A malformed list makes the answer unreadable (hard rule 4).
-  It is beta.2: #1781 did not arrive in beta.1's window and needs a
-  FULL review, so work-6c's beta.1 condition was not met (plan 1147).
-  Samples:
-  `tickets.left-out.json` and `releases.left-out.json`, from tehas-5b.
-- OB-80 reads the ticket view's `changes_unread`, whose sample #1780
-  recorded (item 10). Today a changes read that failed shows as none
-  (hard rule 4, fail open): neither name is read anywhere in
-  `crates/core/src/answers.rs` at this head. It adds the existing
-  unreadable wording only, with the prototype and its scenario in the
-  same pull request (plan 1093). It lands before OB-66.
-
-## 13. Part one's item 6 is closed
-
-The point part one left open, whether a row's `pulls` can be empty with
-no flag, was verified with tehas-5b (plan 1116): a row's `pulls` is
-never left out, and on industry 2.0 a ticket whose closing changes did
-not read whole is not listed as a row at all. So the board cannot today
-tell a failed read from none, while the ticket view can, by its own
-`changes_unread`. work-6c ruled this needs no departure (plan 1117):
-the case is closed by industry #1781's `left_out` (item 10) plus OB-66
-reading it (item 12). A row's `changes_unread` stays reserved for a
-later 2.x (industry `docs/contract.md:514`); the reserved `unread` (the
-same section) stays reserved too. The gap ends when #1781 lands and
-OB-66 reads the list: the board then says which tickets cannot be read,
-instead of leaving them out.
+  `pulls` (`answers.rs:120`). Not verified: whether a row's `pulls` is
+  then empty with no flag.
