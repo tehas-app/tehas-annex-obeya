@@ -1065,6 +1065,16 @@ pub struct Command {
     pub builtin: bool,
 }
 
+/// A removal that was committed: `done` is what it removed, and `after`
+/// a step after the commit that failed (the watch rows, the checkpoint,
+/// the vacuum). The removal stands either way, so a caller tells the
+/// pages it is gone and says the step's failure apart.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Removal<T> {
+    pub done: T,
+    pub after: Option<StoreFail>,
+}
+
 /// What clearing a person's history removed.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Cleared {
@@ -1101,10 +1111,16 @@ pub trait Store: Index + Send + Sync {
         at: i64,
     ) -> Result<(), StoreFail>;
     /// Removes one chat of `login` and everything of it. False when it is
-    /// not theirs.
-    fn remove_chat(&self, login: &str, factory: &str, cid: &str) -> Result<bool, StoreFail>;
-    /// Clears `login`'s history in every factory.
-    fn clear(&self, login: &str) -> Result<Cleared, StoreFail>;
+    /// not theirs. A failure is a removal that did not happen.
+    fn remove_chat(
+        &self,
+        login: &str,
+        factory: &str,
+        cid: &str,
+    ) -> Result<Removal<bool>, StoreFail>;
+    /// Clears `login`'s history in every factory. A failure is a clearing
+    /// that did not happen.
+    fn clear(&self, login: &str) -> Result<Removal<Cleared>, StoreFail>;
     /// Who has been here, as (key, login).
     fn people(&self) -> Result<Vec<(String, String)>, StoreFail>;
 }
@@ -1272,23 +1288,32 @@ impl Store for SqliteStore {
     /// Removes one chat of `login` and everything of it: lines, memory
     /// rows, files, pin, draft, the commands' note of it, then its watch
     /// rows. False when it is not theirs.
-    fn remove_chat(&self, login: &str, factory: &str, cid: &str) -> Result<bool, StoreFail> {
+    fn remove_chat(
+        &self,
+        login: &str,
+        factory: &str,
+        cid: &str,
+    ) -> Result<Removal<bool>, StoreFail> {
         let p = self.person(login)?;
-        let gone = p.remove_chat(factory, cid)?;
-        if gone {
-            self.unwatch(login, Some(cid))?;
+        let mut out = p.remove_chat(factory, cid)?;
+        if out.done
+            && let Err(e) = self.unwatch(login, Some(cid))
+        {
+            out.after.get_or_insert(e);
         }
-        Ok(gone)
+        Ok(out)
     }
 
     /// Clears `login`'s history in every factory: chats, lines, drafts,
     /// pins, recently opened tickets, files and memory, then the watch rows,
     /// then the file is vacuumed. Anchors and own commands stay, without
     /// the chats they were made in.
-    fn clear(&self, login: &str) -> Result<Cleared, StoreFail> {
+    fn clear(&self, login: &str) -> Result<Removal<Cleared>, StoreFail> {
         let p = self.person(login)?;
-        let out = p.clear()?;
-        self.unwatch(login, None)?;
+        let mut out = p.clear()?;
+        if let Err(e) = self.unwatch(login, None) {
+            out.after.get_or_insert(e);
+        }
         Ok(out)
     }
 
@@ -1965,7 +1990,7 @@ impl Person {
         })
     }
 
-    fn remove_chat(&self, factory: &str, cid: &str) -> Result<bool, StoreFail> {
+    fn remove_chat(&self, factory: &str, cid: &str) -> Result<Removal<bool>, StoreFail> {
         let ids: Vec<String> = self.read(|db| {
             let mut s = db.prepare("SELECT id FROM files WHERE cid = ?1")?;
             let rows = s.query_map([cid], |r| r.get(0))?;
@@ -1980,16 +2005,16 @@ impl Person {
             tx.execute("DELETE FROM memory WHERE cid = ?1", [cid])?;
             tx.execute("UPDATE commands SET cid = NULL WHERE cid = ?1", [cid])?;
             tx.commit()?;
-            checkpoint(db)?;
             Ok(n > 0)
         })?;
+        let after = self.write(|db| checkpoint(db)).err();
         for id in ids {
             let _ = std::fs::remove_file(self.files.join(&id));
         }
-        Ok(gone)
+        Ok(Removal { done: gone, after })
     }
 
-    fn clear(&self) -> Result<Cleared, StoreFail> {
+    fn clear(&self) -> Result<Removal<Cleared>, StoreFail> {
         let out = self.write(|db| {
             let tx = db.transaction()?;
             let count = |sql: &str| tx.query_row(sql, [], |r| r.get::<_, i64>(0));
@@ -2011,12 +2036,14 @@ impl Person {
             tx.commit()?;
             Ok(out)
         })?;
-        self.write(|db| {
-            db.execute_batch("VACUUM")?;
-            checkpoint(db)
-        })?;
+        let after = self
+            .write(|db| {
+                db.execute_batch("VACUUM")?;
+                checkpoint(db)
+            })
+            .err();
         let _ = std::fs::remove_dir_all(&self.files);
-        Ok(out)
+        Ok(Removal { done: out, after })
     }
 
     /// Keeps one record of chat `cid` for its debug output (D17), at `at`

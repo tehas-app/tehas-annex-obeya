@@ -222,12 +222,30 @@ only that way.
   Never the team's store, never yokoten.
 - Removing a chat or clearing one's history removes it from the store and
   its search index in the same step.
+- Memory first, then the store, for both (OB-69). `remove` and `clear`
+  (`crates/obeya/src/web/api.rs`) ask memory to forget before the store
+  removes. If memory refuses, the error is answered and the chat stays,
+  so a retry works. With `LocalMemory` nothing changes, as its removal is
+  one statement. With `VipuneMemory` a refusal of its refill comes after
+  the local index has forgotten the lines, so the chat stays but its
+  words may no longer be found. If memory forgets and the store then fails, the store's
+  failure is answered, saying the lines are gone from search. Forgetting
+  first is the safe side of hard rule 3. `ChatRemoved` goes out only once
+  the store has removed. The store says a removal it committed apart from
+  a step after the commit (the watch rows, the checkpoint, the vacuum):
+  it answers `Removal { done, after }`, and a failure only for a removal
+  that did not happen. An `after` failure is logged, and the chat or the
+  history counts as removed, so the pages hear it is gone. The clearing still reads the
+  chat list first, so the pages can be told, and chats that cannot be
+  read stop it before anything is removed. Decided by work-69 as chief,
+  2026-11-25, for the owner's review.
 
 ### 8. The look
 
 - The beesknees26 theme and the logo and logotype come from the pinned
-  tehas kit (A20, D23): on this branch one commit of tehas's
-  `refactor/coding-standard-v2`, unsigned, until tehas 2.0.0 at the trio.
+  tehas kit (A20, D23): since OB-22 tehas-factory's signed release
+  v2.0.0-alpha.1, pulled again at tehas's beta if the kit moved and at
+  its final.
   `scripts/tehas.py` pulls them and writes a manifest in the format
   `cargo xtask tehas pull` uses in tehas-industry (B2). Never edited by
   hand.
@@ -243,10 +261,8 @@ only that way.
   one kit page store (`obeya-page.state.js`) that the islands read and only
   the page's controller (`obeya-page.js`) writes; the controller keeps the
   address, the dialogs, the live stream and the calls to Obeya's server.
-  The kit is pulled with `scripts/tehas.py`. On this branch it is an
-  unsigned pull of one commit on tehas's `refactor/coding-standard-v2`
-  (`pull-branch`), which the gate takes only on a pull request into this
-  branch; at the trio it moves to tehas's signed v2.0.0 tag. The page runs under `script-src 'self'` with no inline script.
+  The kit is pulled with `scripts/tehas.py pull` from tehas's signed
+  v2.0.0-alpha.1 since OB-22. The page runs under `script-src 'self'` with no inline script.
 
 ### 9. Where the pure decisions live
 
@@ -513,13 +529,13 @@ move, the frozen list, is written out under "Contract" below.
 | Environment and secrets: `INDUSTRY_OBEYA_KEY`, the file `INDUSTRY_GATEWAY_KEY_MILLWRIGHT`, the `INDUSTRY_*KEY*` scrub | industry's install | `src/secrets.rs` since O7.2f: the three names, `KEY_MIN`, `scrubbed`, `group_secret` and the key's rule `obeya_key`, named by `obeya::secrets` since OB-62a (re-exported from lib.rs before it); before it split, names in `src/lib.rs:42-61`, rules in `src/main.rs:179-192` | none since O7.2f: `VipuneMemory::new` takes the scrub, handed in by main.rs; before it `src/memory.rs` called `lib::scrubbed` | none | done (O7.2f) |
 | State files: `<state>/obeya.db`, `people/<key>.db`, `people/<key>/files/<id>`, `people/<key>/vipune/` | filesystem | `crates/store/src/lib.rs` | `crates/adapters/src/memory.rs` (`VipuneMemory::root` and `run`) builds the vipune folders from the person's own folder, `Index::home`, which the store answers with `Person::root()` (since OB-15; before it the adapter read `Person::root()` itself); `src/web/api.rs:1000` leans on the key's form for a draft id (checked at 532f53f1) | none | closed at O7: the store is obeya-store (O7.6) and vipune's folder the memory adapter's (O7.7); the two places left are named here |
 | The SQLite stores' tables | SQLite | `crates/store/src/lib.rs` | none since O6.12: memory asks the store by method (`Person::remember`, `recall`, `remembered`, `forget`, `forget_all`), and since OB-15 through memory's port, `Index` (`keep`, `find`, `kept`, `forget`, `forget_all`, `home`), which `SqliteStore` answers with those methods; at the fork 7 in `src/memory.rs` (rusqlite, the memory index, a read of `chats`) through `Person::with`, private to the store since O6.13; the tests' SQL lives in the store's contract test alone (`tests/it/store.rs`), which other tests ask by name for a failure play or an old file | `store-sql`, `tests-store-sql` | done (O6.12, O6.13; obeya-store since O7.6) |
-| The memory store: the FTS5 index; vipune's command line and environment | vipune | `crates/adapters/src/memory.rs`, behind the port in `crates/port/src/memory.rs`; since OB-15 the FTS5 expression is the store's (`fts_of`, `crates/store/src/lib.rs`), built from the port's `Find`, words alone | the index is created in obeya-store (`crates/store/src/lib.rs`) and its rows removed twice: `SqliteStore`'s `Store::remove_chat` and `clear`, then `Memory::remove` and `clear`; the program name is chosen at `src/main.rs:264` | `store-sql` | done (O7.5, O7.6, O7.7: port, store and adapter in their crates) |
+| The memory store: the FTS5 index; vipune's command line and environment | vipune | `crates/adapters/src/memory.rs`, behind the port in `crates/port/src/memory.rs`; since OB-15 the FTS5 expression is the store's (`fts_of`, `crates/store/src/lib.rs`), built from the port's `Find`, words alone | the index is created in obeya-store (`crates/store/src/lib.rs`) and its rows removed twice: `Memory::remove` and `clear`, then `SqliteStore`'s `Store::remove_chat` and `clear` (memory first since OB-69); the program name is chosen at `src/main.rs:264` | `store-sql` | done (O7.5, O7.6, O7.7: port, store and adapter in their crates) |
 | The host bridge: `GET /bridge/<f>.json`, the fragment's fields, the note sentences | industry's workshop | `crates/core/src/bridge.rs` (fields), `src/web.rs:638,697-729` (route, key) | the note sentences written once since O6.3, in `decide::state::Wait::text` (`crates/core/src/decide/state.rs:312-313`), at the fork again at `src/decide.rs:715-716`; `rfc3339` lives in bridge.rs and is used by debug.rs and fixture.rs | `bridge-fragment` | O6 |
 | The page API's routes, and what its statuses mean | Obeya's pages | `src/web/api.rs:78-394`; on the page, since O8.3, `assets/obeya-routes.js` (the client, `PATH` for the feeds and the stream, an ask for each route), the statuses read in `MEANS` and `meaning` in `assets/obeya-answers.js`; `assets/test/routes.test.mjs` holds the asks equal to the router both ways (`GET /api/me` the one exception) | none since O8.5b: every caller asks by name (the controller and the lazy parts since O8.4, the chat's presses since O8.5a, the board's, the commands' and the account's since O8.5b), `P.call` and `P.api` are gone, and the client is private to obeya-routes.js; no raw status compares outside the data and routes modules (the live stream's end reads the why the data module gives); the kit's I/O only in the data and routes modules | `page-api-routes`, `page-statuses`, `page-requests` | none |
 | The page's addresses `/f/<f>/`, `/c/<cid>`, `/t/<n>` | Obeya's pages | `src/web.rs:618-636`; on the page `assets/obeya-route.js` since O8.10: `baseOf` the `/f/<f>` base, `chatAt` a chat's or a ticket's own address under it, and the routes after it | `/f/{f}/` also at `src/main.rs:354`, `crates/core/src/bridge.rs:111`; in JS none since O8.10. At the fork 4: obeya-markdown.js 2, obeya-log.model.js 1, and obeya-page.js 1, which built the `/f/` base | `page-addresses` | done on the page (O8.10) |
-| The live stream `/api/f/<f>/live`, server-sent events since O8.8 (named by kind, the data the same JSON with `kind`, D29), its event kinds | Obeya's pages | `src/live.rs` on the server since O8.7: `News`, one variant a kind, written kind first with today's bytes (a test pins each), `News::name`, and `News::frame`, the event as the stream writes it; on the page `assets/obeya-events.js` (`LIVE`) since O8.6, today's words keyed by `News`'s variants; these are Obeya's own kinds and keep its words (D30); the factory's events go under the kit's names, `answers::FACTORY_EVENTS`, which `tests/it/industry_samples.rs` holds equal to the kit's `names` in `kit/events.js` (api/events.txt), the same at tehas 422328ba (O8.15) | at the fork 24 writes: web/api.rs 10 (one a search hit of the same form), web/chat.rs 8, web.rs 6; since O8.7 none outside live.rs; the 2 the check counted after it, neither a live event, are named by their owners since DRY-R6: the search hits are `Hit` in web/api.rs, and the fixture's closed ticket state is built by `state_of` as every other, so the check counts 0; read by kind in `assets/obeya-page.js` 7 and `obeya-page.state.js` 5 (O8.1), through `LIVE` since O8.6, which the check counts 0; `refill` had no reader and is not sent since O8.7 (D27) | `live-event-kinds`, `live-kinds-pages` | O8 (O8.6 to O8.9) |
+| The live stream `/api/f/<f>/live`, server-sent events since O8.8 (named by kind, the data the same JSON with `kind`, D29), its event kinds | Obeya's pages | `src/live.rs` on the server since O8.7: `News`, one variant a kind, written kind first with today's bytes (a test pins each), `News::name`, and `News::frame`, the event as the stream writes it; on the page `assets/obeya-events.js` (`LIVE`) since O8.6, today's words keyed by `News`'s variants; these are Obeya's own kinds and keep its words (D30); the factory's events go under the kit's names, `answers::FACTORY_EVENTS`, which `tests/it/industry_samples.rs` holds equal to the kit's `names` in `kit/events.js` (api/events.txt), the same at tehas 422328ba (O8.15) and at its signed v2.0.0-alpha.1 (OB-22) | at the fork 24 writes: web/api.rs 10 (one a search hit of the same form), web/chat.rs 8, web.rs 6; since O8.7 none outside live.rs; the 2 the check counted after it, neither a live event, are named by their owners since DRY-R6: the search hits are `Hit` in web/api.rs, and the fixture's closed ticket state is built by `state_of` as every other, so the check counts 0; read by kind in `assets/obeya-page.js` 7 and `obeya-page.state.js` 5 (O8.1), through `LIVE` since O8.6, which the check counts 0; `refill` had no reader and is not sent since O8.7 (D27) | `live-event-kinds`, `live-kinds-pages` | O8 (O8.6 to O8.9) |
 | The shell's `data-obeya-*` attributes | Obeya's pages | `src/assets.rs:101`, `assets/obeya.html`; on the page `shell(d)` in `assets/obeya-routes.js` since O8.12, read once for each document, which the routes' paths, obeya-page.js and, through `use(d, css)`, obeya-kit.js's stylesheet links read | `FALLBACK_SHELL` (`src/assets.rs:90-106`); at the fork the factory read twice (`obeya-routes.js`, `at`, and `obeya-page.js:45`) and the CSS map parsed in obeya-kit.js; on the page none since O8.12 | `pages-json-parse` (the CSS map) | O8; done on the page (O8.12) |
-| The kit (`vendor/tehas` at tehas-factory's `refactor/coding-standard-v2` 422328ba since O8.15, unsigned; `host/fun/kit`, linked as `assets/kit`) | tehas | `vendor/tehas/MANIFEST`, written by `scripts/tehas.py` | its file list again in `src/assets.rs:295-305`, `scripts/tehas.py:60-67`; `build.rs` reads it from the kit's own `MANIFEST` since OB-60b | none | done (O8.15) |
+| The kit (`vendor/tehas` at tehas-factory's signed v2.0.0-alpha.1 since OB-22, before it `refactor/coding-standard-v2` 422328ba unsigned since O8.15; `host/fun/kit`, linked as `assets/kit`) | tehas | `vendor/tehas/MANIFEST`, written by `scripts/tehas.py` | its file list again in `src/assets.rs:295-305`, `scripts/tehas.py:60-67`; `build.rs` reads it from the kit's own `MANIFEST` since OB-60b | none | done (O8.15) |
 | Browser storage keys, `BroadcastChannel obeya-presses:<f>`, page events | browser | the channel and the page's event names in `assets/obeya-events.js` (`windows`, `islandEvent`) since O8.6, and islands speak through the kit's `emit`; since O8.14 the storage keys in `assets/obeya-page.state.js` (`KEPT`), which obeya-page.js, obeya-composer.render.js and obeya-log.render.js import and obeya-columns.js reads from the page (`P.kept`) | before O8.14: `localStorage` 6 lines in obeya-columns.js, obeya-composer.render.js, obeya-page.js; `obeya-log-hidden` in two; none since; the channel, the island key and the forged document events 6 (O8.1): obeya-acts.render.js 2, obeya-parts.render.js 2, obeya-page.js 1, obeya-prioritize.js 1; 0 since O8.6 (View session, Debug output and Prioritize said by the chat and ticket islands) | `page-events` | O8 (O8.6, O8.14) |
 | `GET /health`, `POST /fixture/reset` | the unit, the oracle | the routes in `src/web.rs` (`App::reset`, through `web::Fixture`); the reset's words in `src/fixture.rs` (`ResetAsk`), and the fixture's `config::Config` in `fixture::site` since O7.2h | none since O7.2h: main.rs sets only the `--gateway` model on `fixture::site`'s config. Before it the reset words were read in web.rs and the fixture's config written in main.rs (`fixture_config`) | `program-fixture`, `fixture-web` | done (O7.2h) |
 | Release assets, tehas's release downloads | industry, tehas | `scripts/pack-release.sh`, `scripts/tehas.py` | none | none | none |
@@ -555,7 +571,7 @@ move, the frozen list, is written out under "Contract" below.
 | Helper tools (`tools::run`, `src/tools.rs`) | `run(ctx, left, &Name, &Args) -> Outcome`, `schemas`, `schemas_for`, `last_schemas` (each `Vec<ToolSpec>`) | `src/tools.rs` | none | no | no signature since OB-10b: a result is `tools::Outcome`, the answers each tool gives as types that write the JSON the model read before (at the fork: args, results, schemas, `Offer.action`, three `Left` fields; 26 signatures, 4 fields; 17 signatures at O7.8). Five private fields still hold `Value`, industry's parts passed through as they came: `Viewed.actions`, `Viewed.millwright`, `Viewed.waits`, `ProgressRead.says` and `Blueprint.drafted`, on the R4 pass-through list below, which waits for the PM's yes | signatures done (OB-10b); the five fields wait for the yes |
 | `Index` (`crates/port/src/memory.rs`, since OB-15), memory's narrow store port | `keep`, `find(&Find)`, `kept`, `forget`, `forget_all`, `home`; `Find` is `Prefixes` or `AnyWord`, words, never a query language | `SqliteStore` (`crates/store/src/lib.rs`), in each person's own file, the FTS5 expression its own; the program hands memory's adapters the `Store`, of which `Index` is a supertrait | `FakeIndex` (`tests/it/common.rs`), each person's lines in a list with no store under it, and a failure every call plays once set; `FakeStore` answers it too, behind its `StorePlay::Person` play (`tests/it/memory.rs`) | yes; `memory::Fail::Down` for any failure of the store, which does not retry (Departures (R6)) | none | done (OB-15) |
 | `Memory` (`crates/port/src/memory.rs`) | `add`, `search_words`, `search_meaning`, `remove`, `clear` | `LocalMemory`, `VipuneMemory` (`crates/adapters/src/memory.rs`) | `FakeMemory` (`tests/it/common.rs`, O6.12): the local index, or a failure play (`Never`, `Late`, `Unreadable`, since OB-63 `Refused`) on every call, or `MeaningDown` on the search by meaning alone; `LocalMemory` on a temporary store, and since OB-15 on `FakeIndex`, the narrow port's fake; fake vipune programs that keep, refuse or garble (`tests/it/memory.rs`) | yes; neither adapter retries (Departures (R6)) | none; since O6.12 the outcomes are `memory::Fail` (`Down`, `Refused`, `Unreadable`), at the fork `String` | done (O6.12; port and adapters in their crates, O7.5, O7.7) |
-| `Store` (`crates/store/src/lib.rs`, obeya-store since O7.6), with `Person` | a narrow trait since O6.13b, over what the shell, a turn and memory ask of the store (since OB-15 memory asks through `Index`, the `Store`'s supertrait, alone): `person`, `login_of`, `watch`, `watchers`, `watched`, `shared_commands`, `share_command`, `remove_chat`, `clear`, `people`; 96 public items in obeya-store's lib.rs at O7.8 (95 at 532f53f1; the public-items count, `pub(crate)` among them) | SQLite, `SqliteStore` | `FakeStore` (`tests/it/common.rs`), a real store that plays `StorePlay::Shared(StoreFail)` on the shared file's reads or `StorePlay::Person(StoreFail)` on opening a person's store, with one test per play through the app; the contract test on the real file with its failure plays (`break_lines`, `refuse_uses`, `garble_chat`, `garble_lines`, a dropped table), the garbled rows also played through the app in `tests/it/store.rs` | yes; does not retry (Departures (R6)); `with` is private since O6.13 (`write` since OB-11, beside `read`), the shared reads answer `StoreFail` (`Busy`, `Corrupt`, `Unreadable`), and a chat read that fails answers a failure, never a chat that is not here or has no lines (O6.13b); since O6.13d `Person`'s reads answer `StoreFail` too, and their callers in web/chat.rs, turn.rs and tools.rs say the failure, never an empty answer; since DRY-R6b their callers in web/api.rs and web.rs too; since OB-11 its writes, the opening of a person's store and the reads `pins`, `recall` and `remembered` answer `StoreFail` too (`Unwritable` beside the three, for a write), so its public surface answers no `String` (the better-chat offer alone skips itself on a failure, an offer, not an answer) | lines, drafts, records, files; 4 signatures and 2 fields at O7.8, `Record` and `Rest` (the floors above); since OB-10d + OB-13c none: `Record` is a type, its kind `RecordKind` and its data `RecordData`, and `Rest` passes through (the R4 pass-through list) | O3; done in O7 (obeya-store, O7.6) |
+| `Store` (`crates/store/src/lib.rs`, obeya-store since O7.6), with `Person` | a narrow trait since O6.13b, over what the shell, a turn and memory ask of the store (since OB-15 memory asks through `Index`, the `Store`'s supertrait, alone): `person`, `login_of`, `watch`, `watchers`, `watched`, `shared_commands`, `share_command`, `remove_chat`, `clear`, `people`; 96 public items in obeya-store's lib.rs at O7.8 (95 at 532f53f1; the public-items count, `pub(crate)` among them) | SQLite, `SqliteStore` | `FakeStore` (`tests/it/common.rs`), a real store that plays `StorePlay::Shared(StoreFail)` on the shared file's reads or `StorePlay::Person(StoreFail)` on opening a person's store (since OB-69 `StorePlay::Removal(StoreFail)` on `remove_chat` and `clear` alone), with one test per play through the app; the contract test on the real file with its failure plays (`break_lines`, `refuse_uses`, `garble_chat`, `garble_lines`, a dropped table), the garbled rows also played through the app in `tests/it/store.rs` | yes; does not retry (Departures (R6)); `with` is private since O6.13 (`write` since OB-11, beside `read`), the shared reads answer `StoreFail` (`Busy`, `Corrupt`, `Unreadable`), and a chat read that fails answers a failure, never a chat that is not here or has no lines (O6.13b); since O6.13d `Person`'s reads answer `StoreFail` too, and their callers in web/chat.rs, turn.rs and tools.rs say the failure, never an empty answer; since DRY-R6b their callers in web/api.rs and web.rs too; since OB-11 its writes, the opening of a person's store and the reads `pins`, `recall` and `remembered` answer `StoreFail` too (`Unwritable` beside the three, for a write), so its public surface answers no `String` (the better-chat offer alone skips itself on a failure, an offer, not an answer) | lines, drafts, records, files; 4 signatures and 2 fields at O7.8, `Record` and `Rest` (the floors above); since OB-10d + OB-13c none: `Record` is a type, its kind `RecordKind` and its data `RecordData`, and `Rest` passes through (the R4 pass-through list) | O3; done in O7 (obeya-store, O7.6) |
 | The live hub (`live::Hub`, `src/live.rs`) | `to_person`, `to_factory`, `listen_person`, `listen_factory`, `watching`, `listening` | tokio broadcast; `ChannelBody` | none; tests read the stream through `App::handle` | yes | none since O8.7: `Event` carries `News`; at the fork every event, live.rs 4 signatures, 1 field | done (O8.7) |
 | The page API, inbound (`App::handle`, `src/web.rs:616`; `api::route`, `src/web/api.rs:78`) | `handle(Request) -> Response` | hyper | tests call `App::handle` | yes | none since OB-10a: each route reads its body into its own type (`src/web/requests.rs`) and refuses one that does not read with a 400; at O7.8 the bodies were read by key, web/api.rs 19 signatures, web/chat.rs 5, web.rs 0 | O3, O4 |
 | The turn's context (`crate::web::App` in turn.rs and tools.rs) | `append`, `ticket`, `stores`, `industry`, `model`, and more | `src/web.rs` | none | no; the turn depends on the shell (R8) | `append(.., Value)`, `append_all`; turn.rs no signature since OB-10b (3 at O7.8: `system`, `fit`, `cut`), and four `&Value` fields of `Brief` passed through (`says`, `text`, `actions`, `millwright`), on the R4 pass-through list below | kept in the program by the O7 cut (decided 2026-11-22: the turn and the tools take `App`), not a crate seam |
@@ -686,14 +702,12 @@ counts `Value` there alone. `Verbatim` and `AsCame` are not in its files:
 and `asks.rs`. Widening its files to them would raise its count, so it
 stays as it is.
 
-The page's models' written floor, with its reason (`page-models-pure`,
-O8.1). The models and their pure helpers otherwise read no DOM, network,
-clock, storage, timer or randomness, and import no outer module
-(`page-models-inward`, 0):
-
-| Ambient read | Where | Why | Goes |
-| --- | --- | --- | --- |
-| `getTimezoneOffset`, `toLocaleDateString`, `getHours` | `assets/obeya-chat.model.js:16,18,112` | the browser's zone and locale, so a day and an hour are the person's own | stays |
+The page's models' written floor (`page-models-pure`, O8.1): 0. The
+models and their pure helpers read no DOM, network, clock, storage,
+timer or randomness, and import no outer module (`page-models-inward`,
+0). The person's own zone, day and hour come in as an input, `Local` in
+`assets/obeya-types.d.ts`, which `useModel` (`assets/obeya-parts.render.js`)
+reads from the browser and hands every model with the clock (OB-72).
 
 The pages' types' written floor, with its reason (`pages-untyped`,
 O8.13e): 0. The check counts only Obeya's own modules. `assets/kit` is the
@@ -1350,9 +1364,9 @@ both failures.
   "Search cannot be read just now.", never nothing found, and that the
   helper is told memory cannot be searched.
 
-The two plays showed two failures that are not yet said right. Both are
-open, and no test pins what they do today. Decided by work-69 as chief,
-2026-11-25, for the owner's review.
+The two plays showed two failures that were not said right. Both were
+open, and no test pinned what they did. Decided by work-69 as chief,
+2026-11-25, for the owner's review. OB-69 ended the second.
 
 - Industry's stream out of reach is retried without telling the page.
   In `upstream` (`crates/obeya/src/web/chat.rs`), `Down::Unreachable`
@@ -1361,16 +1375,24 @@ open, and no test pins what they do today. Decided by work-69 as chief,
   open and looks live while nothing reaches it. Cause: the stream was
   written to come back on its own (O4.8), and `News` has no kind for a
   stream that is down. End: OB-68, before the beta.
-- Removing a chat and clearing the history change the store before
-  memory, so a memory refusal leaves them half done. `remove`
-  (`crates/obeya/src/web/api.rs`) removes the chat from the store
-  (`Store::remove_chat`), then
-  asks memory, and on a failure answers 500 with the chat already gone
-  and no `ChatRemoved` sent; `clear` (the same file) clears the store,
-  then memory, the same way. With `VipuneMemory` the lines may still be
-  found by meaning, against hard rule 3. Cause: the store came first
-  when memory could not fail by name (before O6.12). End: OB-69, before
-  the beta.
+- Removing a chat and clearing the history changed the store before
+  memory, so a memory refusal left them half done. `remove`
+  (`crates/obeya/src/web/api.rs`) removed the chat from the store
+  (`Store::remove_chat`), then asked memory, and on a failure answered
+  500 with the chat already gone and no `ChatRemoved` sent; `clear` (the
+  same file) cleared the store, then memory, the same way. With
+  `VipuneMemory` the lines might still be found by meaning, against hard
+  rule 3. Cause: the store came first
+  when memory could not fail by name (before O6.12). Ended by OB-69,
+  decided by work-69 as chief, 2026-11-25, for the owner's review: memory
+  first, then the store (the rule under "7. The person's memory" above).
+  Held by
+  `memory_that_refuses_a_removal_leaves_the_chat_and_a_retry_removes_it`,
+  `a_store_that_fails_a_removal_after_memory_says_the_lines_are_gone`,
+  `memory_that_refuses_the_clearing_leaves_the_history_and_a_retry_clears_it`
+  and `a_store_that_fails_the_clearing_after_memory_says_the_lines_are_gone`
+  (`tests/it/memory.rs`), over `MemoryPlay::Refused` and the new
+  `StorePlay::Removal`.
 
 **R7: the tests' own seams.**
 
@@ -1579,8 +1601,17 @@ Written by industry; every table refuses unknown keys (`src/config.rs:16-89`, a 
 | `obeya.experimental` | bool, default false | v0.6.2 |
 | `gateway_url` | http(s) URL | v0.1.0 |
 | `workshop.url`, `workshop.landing` | URL; origin | v0.1.0 |
-| `industry_version` | `X.Y.Z`; `-beta.N` and `-rc.N` from v0.5.2 | v0.1.0 |
+| `industry_version` | `X.Y.Z`; `-beta.N` and `-rc.N` from v0.5.2; `-alpha.N` from v1.0.0, additively | v0.1.0 |
 | `factories.<f>.dashboard` | origin or null | v0.1.0 |
+
+`industry_version` takes an industry alpha, `X.Y.Z-alpha.N`, from
+v1.0.0 (decided by the owner, 2026-11-25). Without it Obeya 1.0 would
+stop with 78 against an industry alpha, and its canary would wait for
+industry's beta. It widens a frozen contract additively: every
+`industry_version` an older Obeya took, this one takes too.
+`is_version` (`src/config.rs`) holds one rule for the three stage words,
+`alpha`, `beta` and `rc`: a stage, a dot and a number, nothing after it.
+`tests/it/config.rs` checks that each stage takes and refuses the same.
 
 ### The `tehas-obeya serve` command line and exit codes
 
@@ -1902,7 +1933,7 @@ as the table gives it.
 | `shell-clock` | R3 | 12 | 0 | 0 |
 | `page-statuses` | R4 | 38 | 0 | 0 |
 | `page-requests` | R2 | 0 | 0 | 0 |
-| `page-models-pure` | R3 | 3 | 3 | 3 |
+| `page-models-pure` | R3 | 3 | 0 | 0 |
 | `page-models-inward` | R8 | 0 | 0 | 0 |
 | `page-events` | R1 | 6 | 0 | 0 |
 | `live-kinds-pages` | R1 | 12 | 0 | 0 |

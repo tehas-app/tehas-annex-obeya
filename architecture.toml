@@ -477,8 +477,8 @@ what = "the models and the pure helpers read no DOM, network, clock, storage, ti
 pattern = '\b(document|window|globalThis|navigator|localStorage|sessionStorage|location|history)\.|\bfetch\(|Date\.now\(|new Date\(\)|performance\.now|\bset(Timeout|Interval)\(|requestAnimationFrame|Math\.random|crypto\.|getTimezoneOffset|toLocale\w*\(|\.get(Hours|Day|Date)\('
 files = ["crates/obeya/assets/*.model.js", "crates/obeya/assets/obeya-text.js", "crates/obeya/assets/obeya-store.js", "crates/obeya/assets/obeya-route.js", "crates/obeya/assets/obeya-markdown.js", "crates/obeya/assets/obeya-progress.js", "crates/obeya/assets/obeya-change.js", "crates/obeya/assets/obeya-answers.js"]
 comment = "//"
-max = 3
-why = "Added by O8.1. A floor, not a step's work: obeya-chat.model.js reads the browser's zone and locale (getTimezoneOffset, toLocaleDateString, getHours) to show a person's own day and hour, the written floor in docs/architecture.md (Ports, the page's models). Each global is written with its dot, so JSDoc prose does not count."
+max = 0
+why = "Added by O8.1 at 3, a floor: obeya-chat.model.js read the browser's zone and locale (getTimezoneOffset, toLocaleDateString, getHours) to show a person's own day and hour. OB-72 took it to 0: useModel in obeya-parts.render.js reads them and hands every model a Local (obeya-types.d.ts) with the clock. Each global is written with its dot, so JSDoc prose does not count."
 
 [[check]]
 id = "page-models-inward"

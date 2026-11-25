@@ -149,20 +149,26 @@ fn origins_and_urls() {
 }
 
 #[test]
-fn a_beta_or_release_candidate_of_industry_is_a_version() {
+fn an_alpha_beta_or_release_candidate_of_industry_is_a_version() {
+    assert!(config::is_version("2.0.0-alpha.1"));
     assert!(config::is_version("1.0.0-beta.1"));
     assert!(config::is_version("1.0.0-rc.12"));
-    for bad in [
-        "1.0.0-",
-        "1.0.0-beta",
-        "1.0.0-beta.",
-        "1.0.0-beta.x",
-        "1.0.0-alpha.1",
-        "1.0.0-beta.1.2",
-        "1.0-beta.1",
-        "v1.0.0-rc.1",
-        "1.0.0+build.1",
-    ] {
+    // One rule for the three stage words: each takes and refuses the same.
+    for stage in ["alpha", "beta", "rc"] {
+        assert!(config::is_version(&format!("2.0.0-{stage}.1")), "{stage}");
+        assert!(config::is_version(&format!("2.0.0-{stage}.01")), "{stage}");
+        for bad in [
+            format!("2.0.0-{stage}"),
+            format!("2.0.0-{stage}."),
+            format!("2.0.0-{stage}.x"),
+            format!("2.0.0-{stage}.1.2"),
+            format!("2.0-{stage}.1"),
+            format!("v2.0.0-{stage}.1"),
+        ] {
+            assert!(!config::is_version(&bad), "{bad}");
+        }
+    }
+    for bad in ["1.0.0-", "1.0.0-gamma.1", "1.0.0-Alpha.1", "1.0.0+build.1"] {
         assert!(!config::is_version(bad), "{bad}");
     }
 }
