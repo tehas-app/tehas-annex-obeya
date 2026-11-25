@@ -72,10 +72,10 @@ export const mount = viewOn((props, ctx, host) => {
       /** @param {TicketAct} a */
       const act = (a) => btn("obeya-btn" + (a.primary ? " obeya-primary" : ""), a.label, (asks(a) ? press : pressing)(() => emit("act", { n: x.n, action: closing(a) ? { kind: a.kind, reasons: a.reasons } : { kind: a.kind } })), { disabled: !a.enabled, busy: a.busy, title: a.why });
       const row = [
-        x.inRelease ? html`<button class="obeya-btn obeya-prio-btn" type="button" onClick=${press(() => emit("prioritize", { n: x.n }))}>${icon(PRIO)}Prioritize</button>` : null,
+        x.inRelease ? html`<button class="obeya-btn obeya-prio-btn" type="button" onClick=${press(() => emit("prioritize", { n: x.n, epic: !!x.epic }))}>${icon(PRIO)}Prioritize</button>` : null,
         ofKinds(x.actions, FIRST).map(act),
-        x.release && x.ships ? html`<span class="obeya-t-rel-l">Ships with epic ${epicId(x.ships.epic)}${" in " + x.ships.in}</span>` : x.release ? html`<label class="obeya-t-rel-l">Release <select class="obeya-t-rel" aria-label=${"Release of #" + x.n}
-          onChange=${(/** @type {Event} */ e) => emit("move", { n: x.n, to: /** @type {HTMLSelectElement} */ (e.currentTarget).value })}>${x.releases.map((r) =>
+        x.release && x.ships ? html`<span class="obeya-t-rel-l">Ships with epic ${epicId(x.ships.epic)}${" in " + x.ships.in}</span>` : x.release ? html`<label class="obeya-t-rel-l">Release <select class="obeya-t-rel" aria-label=${"Release of #" + x.n} disabled=${x.moving} aria-busy=${x.moving ? "true" : null}
+          onChange=${(/** @type {Event} */ e) => emit("move", { n: x.n, epic: !!x.epic, to: /** @type {HTMLSelectElement} */ (e.currentTarget).value, at: -1 })}>${x.releases.map((r) =>
             html`<option value=${r.slot} selected=${r.slot === x.release}>${r.label}</option>`)}</select></label>` : null,
         url ? html`<button class="obeya-btn obeya-try" type="button" onClick=${press(() => { import("./obeya-preview.js").then((m) => m.openPreview(url, x.n)); })}>Open preview</button>` : null,
         x.pr ? out(x.pr, "obeya-btn", "Open the pull request") : null,
