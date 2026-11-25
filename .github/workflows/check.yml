@@ -53,7 +53,7 @@ jobs:
           . scripts/release-version.sh
           version=$(crate_version)
           release_version "$version" ||
-            { echo "crates/obeya's version is not X.Y.Z or X.Y.Z-alpha.N: $version" >&2; exit 1; }
+            { echo "crates/obeya's version is not X.Y.Z, X.Y.Z-alpha.N or X.Y.Z-beta.N: $version" >&2; exit 1; }
 
   pages:
     runs-on: [self-hosted, tehas]
@@ -89,7 +89,7 @@ jobs:
     # The architecture method's mechanical checks (architecture.toml); on a
     # pull request also against its base, so a limit is not raised without
     # its reason. docs/architecture-review.md has what a reviewer answers.
-    # Enforced only when .tehas/coding-standard says v2; skipped at v1,
+    # Enforced only when tehas.toml names standard v2; skipped at v1,
     # except on pull requests into refactor/coding-standard-v2, the branch
     # that moves the code to v2, where it runs with --force.
     # Pushes to that branch get no run of their own: everything reaches it

@@ -13,7 +13,7 @@ import { factory } from "./obeya-answers.js";
 import { busy, copier } from "./obeya-kit.js";
 import { DOWN, sizeOf } from "./obeya-text.js";
 
-/** @import { Person, State } from "./obeya-types" @import { Ctx, Handle, Props } from "./kit/island.js" */
+/** @import { Model, Person, State } from "./obeya-types" @import { Ctx, Handle, Props } from "./kit/island.js" */
 
 /**
  * What the models take: the page store, the presses on their way and the
@@ -38,15 +38,14 @@ export function input(st) {
 
 /**
  * An island's model, a pure function of what the page knows, the island's
- * props and the page's clock (with the server's skew), drawn again only
- * when it changes.
- * @template M
- * @param {(s: State, props: Props, now: number) => M} model @param {Props} props
- * @returns {() => M}
+ * props, the page's clock (with the server's skew) and the person's zone
+ * (Local), drawn again only when it changes.
+ * @template M @param {Model<M>} model @param {Props} props @returns {() => M}
  */
 export function useModel(model, props) {
   const page = usePage();
-  return part(() => model(input(page.state), props, now() + (page.state.skew || 0)));
+  return part(() => { const t = now(); return model(input(page.state), props, t + (page.state.skew || 0),
+    { zone: (x) => new Date(x).getTimezoneOffset(), date: (x) => new Date(x).toLocaleDateString("en-GB", { day: "numeric", month: "long" }), hour: new Date(t).getHours() }); });
 }
 
 /** A part of a model, changed only when what it holds changes. @template T @param {(prev: T | undefined) => T} fn @returns {() => T} */
