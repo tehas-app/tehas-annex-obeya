@@ -11,7 +11,9 @@ use obeya_adapters::memory::{LocalMemory, VipuneMemory};
 use obeya_port::memory::{Doc, Fail, Find, Index, Memory};
 use obeya_store::{Chat, SqliteStore, Store, StoreFail};
 
-use crate::common::{FakeIndex, FakeStore, MemoryPlay, StorePlay, TestDir, World, calls, results};
+use crate::common::{
+    Ask, FakeIndex, FakeStore, MemoryPlay, StorePlay, TestDir, World, calls, results,
+};
 
 const F: &str = "/api/f/acme";
 
@@ -631,6 +633,17 @@ async fn remove(w: &World, cookie: &str, cid: &str) -> crate::common::Got {
     .await
 }
 
+/// Asks to remove chat `cid`, with a logbook entry.
+async fn remove_logged(w: &World, cookie: &str, cid: &str) -> crate::common::Got {
+    w.call(
+        Method::DELETE,
+        &format!("{F}/chats/{cid}"),
+        Some(json!({"log": true, "answers_ask": false})),
+        Some(cookie),
+    )
+    .await
+}
+
 async fn clear(w: &World, cookie: &str) -> crate::common::Got {
     w.call(
         Method::POST,
@@ -698,6 +711,33 @@ async fn a_store_that_fails_a_removal_after_memory_says_the_lines_are_gone() {
     let r = remove(&w, &alice, &cid).await;
     assert_eq!(r.status, 200, "{}", r.body);
     assert!(heard_gone(&mut live, &cid).await);
+}
+
+/// Today's order, a departure (R6, OB-82): the logbook entry is posted
+/// before memory and the store remove the chat, so a removal retried after
+/// the store failed posts it again. Industry's comment takes no entry id
+/// to dedup on yet; this pins the order so that changing it is deliberate.
+#[tokio::test]
+async fn a_logged_removal_retried_after_the_store_failed_posts_the_entry_twice() {
+    let w = World::new();
+    let alice = w.sign_in("alice").await;
+    let r = w
+        .call(Method::GET, &format!("{F}/t/431"), None, Some(&alice))
+        .await;
+    assert_eq!(r.status, 200, "{}", r.body);
+    let cid = r.body["chat"]["cid"].as_str().unwrap().to_owned();
+    w.app.settled().await;
+    w.industry
+        .set(Ask::Comment(431), json!({"url": "https://t/431#c"}));
+    w.store.play(StorePlay::Removal(StoreFail::Unwritable));
+    let r = remove_logged(&w, &alice, &cid).await;
+    assert_eq!(r.status, 500, "{}", r.body);
+    assert_eq!(w.industry.calls(&Ask::Comment(431)).len(), 1);
+    w.store.answers();
+    let r = remove_logged(&w, &alice, &cid).await;
+    assert_eq!(r.status, 200, "{}", r.body);
+    assert_eq!(r.body["logged"], "https://t/431#c");
+    assert_eq!(w.industry.calls(&Ask::Comment(431)).len(), 2);
 }
 
 #[tokio::test]
