@@ -1,5 +1,6 @@
 //! Industry's keys as Obeya meets them: their names, the rules a key must
-//! meet, a key's file, and the scrub that keeps them from a child process.
+//! meet, a key's file, the scrub that keeps them from a child process, and the
+//! compare that says nothing of them.
 
 /// The variable that holds industry's key for Obeya. Read from the
 /// environment only, never from a file or a command line.
@@ -53,4 +54,12 @@ pub fn group_secret(path: &std::path::Path) -> Result<String, String> {
         return Err(format!("{at}: empty"));
     }
     Ok(value.to_owned())
+}
+
+/// Whether two secrets are equal, in a time that says neither where they
+/// differ nor how long either is: their hashes are compared, every byte.
+pub(crate) fn same(a: &[u8], b: &[u8]) -> bool {
+    let (a, b) = (obeya_core::digest::sha256(a), obeya_core::digest::sha256(b));
+    let diff = a.iter().zip(&b).fold(0u8, |acc, (x, y)| acc | (x ^ y));
+    std::hint::black_box(diff) == 0
 }
