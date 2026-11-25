@@ -566,7 +566,7 @@ move, the frozen list, is written out under "Contract" below.
 | The host bridge out (`bridge::fragment`, `crates/core/src/bridge.rs:88`) | `fragment`, `notes_fresh`, `note_of` | `src/web.rs:697-729` | pure; `fragment.json` sample | yes | none: returns `bridge::Fragment`, written by Serialize in the sample's order and checked byte for byte against `fragment.json` | done (O6.11) |
 | The fixture's control (`web::Fixture`, in `src/web.rs`, since O7.2h) | `login`, `experimental`, `choice_time`, `news_start`, `reset_from(body, now)`, `seed(stores, memory, first, now)`; `App` holds an `Arc<dyn Fixture>` | `World` (`src/fixture.rs`); main.rs and the tests build it and call `fixture::seed` | it is the fake | no; the shell names only the trait (`program-fixture`, `fixture-web`, R7, R8) | `World::filed() -> Vec<Value>` | O2, O7 (done O7.2h) |
 | The page files (`src/assets.rs`) | `find`, `href`, `shell`, `live` | `build.rs`; the filesystem in live mode | none | yes | none | none |
-| The page's client (the asks, `ask.<name>` in `assets/obeya-routes.js` since O8.3, handed on as `P.ask` since O8.4; the client under them, `call`, private to the module since O8.5b) | each ask answers `{ok: true, body}` or `{ok: false, why, said, body}`; `why` is `unanswered` for a request that could not be made | the kit's `press` | `assets/test/routes.test.mjs` and `data.test.mjs` fake `fetch` | no | `body: unknown` from `call` since O8.13e; every caller branches on `ok` and `why` since O8.5b | O8 (O8.13) |
+| The page's client (the asks, `ask.<name>` in `assets/obeya-routes.js` since O8.3, handed on as `P.ask` since O8.4; the client under them, `call`, private to the module since O8.5b) | each ask answers `{ok: true, body}` or `{ok: false, why, said, body}`; `why` is `unanswered` for a request that could not be made, and `down` with DOWN for a 2xx that is not JSON (a press's too since OB-67) | the kit's `press` | `assets/test/routes.test.mjs` and `data.test.mjs` fake `fetch` | no | `body: unknown` from `call` since O8.13e; every caller branches on `ok` and `why` since O8.5b | O8 (O8.13) |
 | The page's feeds (`person`, `tickets`, `releases`, `view(n)`) | kit feeds with the accept maps of `obeya-answers.js`, which read the answer's body as obeya-routes.js's `bodies` parses it (O8.12) | the kit's `feed` | `data.test.mjs`, `answers.test.mjs` | yes | tickets and releases typed once where they are made (`TicketsFeed`, `ReleasesFeed` in `assets/obeya-types.d.ts`, O8.13e); person and view still `data: any`; releases and view are industry's JSON | O4, O8 |
 | The page's live stream (`live`, `obeya-data.render.js:118`) | `live(on, out)`, `out` given the why of the status that ended it (O8.5b) | the kit's `stream` | `data.test.mjs`, `events.test.mjs` | yes | `e.data: any`; the readers compare its kinds through `LIVE` (`live-kinds-pages`), and the bridge sets the clock from the opening event (O8.6); proposed for O8: `live(out)` the one bridge from the stream to page events; over SSE since O8.8 | O8 (O8.6, O8.8, O8.9) |
 | The sign-in hand-off (`signIn`, `assets/obeya-signin.js:61`) | `signIn(w, landing, trade)` | `window.open`, `postMessage` | the oracle's `signin-built.js` | yes | `card(P: any)` | none |
@@ -1199,11 +1199,11 @@ unfiled, and File can be pressed again; that is safe:
   failures is logged once with the chat, the draft shows as unfiled,
   and the second press sends the same draft id.
 
-#### Departure: two reads of Obeya's own JSON that do not fail
+#### Ended: two reads of Obeya's own JSON that did not fail
 
 The dry grade's "unreadable becomes empty" names two more places. F2
 fixed industry's reader and the page's reads; these two stayed, by the
-lead's ruling. The first ended with OB-11; the second stays.
+lead's ruling. The first ended with OB-11, the second with OB-67.
 
 Ended by OB-11: a stored line's data that does not read (`LineData::of`,
 `crates/store/src/lib.rs`) is told apart from no data. It is one of two
@@ -1220,15 +1220,21 @@ The stored JSON's shape does not change: what is written is what was
 stored, or the line's typed fields as always. Held by
 `what_does_not_read_is_kept_as_it_was` (`tests/it/store.rs`).
 
-A press's 2xx whose body is not JSON is read as done with no details,
-not as unreadable (`call`, `crates/obeya/assets/obeya-routes.js:53-58`).
-This holds for presses alone, every method but GET. A read (GET: a chat,
-a ticket's chat, a session page, the debug view, a search) whose 2xx is
-not JSON is unreadable since F2, never an empty answer. These are Obeya's
-own page API answers, all JSON from Obeya's server, so a 2xx that is not
-JSON can only come from something between the page and Obeya. Cause: a
-press that happened did happen, and showing it as failed would mislead.
-End: before the beta, if a proxy ever answers so.
+Ended by OB-67, before the beta. A press's 2xx whose body is not JSON
+(`call`, `crates/obeya/assets/obeya-routes.js:53-65`) was read as done
+with no details. It is now a failure, as a read's has been since F2: a
+502, `down`, with the reason `DOWN` (`obeya-text.js`), "Cannot read the
+factory now.", which the press's caller shows as it shows any failure.
+The existing words are reused, as the first view has no room for new
+ones under `pages.max`. Obeya's server answers every press with JSON, so
+such a 2xx can only come from something between the page and Obeya, and
+the page cannot read whether the press was done; it never claims so.
+A 2xx that does not read is said as DOWN; the press may have been
+done, and the next read shows it (work-69's ruling, 2026-11-25: no
+longer sentence, as it would need 128 bytes of the first view).
+Held by "a press's 2xx whose body is not JSON is a failure, never done"
+(`assets/test/routes.test.mjs`) and the press case in
+`assets/test/data.test.mjs`.
 
 #### Departures (R4: a gateway answer with no usage is charged 4000)
 
@@ -1466,8 +1472,8 @@ all:
 | The bridge fragment | The bridge fragment | `crates/core/src/bridge.rs`, the route in `src/web.rs`; `tests/industry-samples/fragment.json`, read by `tests/it/industry_samples.rs` |
 | The stores' schema | The stores' schema | `crates/store/src/lib.rs`; `tests/it/store.rs` |
 | The library paths tehas-e2e reads Obeya through, and the e2e face that keeps them | The library paths tehas-e2e reads | `src/lib.rs`, `src/industry.rs` (the face, `facade`); `tests/it/e2e_seam.rs` |
-| `GET /health` | `GET /health` | the route in `src/web.rs:617`; `tests/it/web.rs:48`, `tests/it/robust.rs:602`; the oracle's `signin-built.js:108` waits on it |
-| Industry's sign-in hand-off, `<landing>/auth/frame` and its message | Industry's sign-in hand-off | `assets/obeya-signin.js:61-81` (`signIn`); the oracle's `signin-built.js:166-167` |
+| `GET /health` | `GET /health` | the route in `src/web.rs:617`; `tests/it/web.rs:48`, `tests/it/robust.rs:602`; the oracle's `signin-built.js:107` waits on it |
+| Industry's sign-in hand-off, `<landing>/auth/frame` and its message | Industry's sign-in hand-off | `assets/obeya-signin.js:61-81` (`signIn`); the oracle's `signin-built.js:168-169` |
 | The page addresses `/f/<f>/`, `/f/<f>/c/<cid>`, `/f/<f>/t/<n>` | The page addresses | the routes in `src/web.rs:618-636`; `tests/it/web.rs`; `assets/obeya-route.js` and `assets/test/route.test.mjs` |
 
 A chat line (D31) and an answer by a plugin (D34) are written below too:
