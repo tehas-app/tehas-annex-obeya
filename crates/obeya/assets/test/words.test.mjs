@@ -64,7 +64,11 @@ test("the press kinds are asks::PressKind::WORDS", () => {
 
 test("a press's label is decide::presses::press_label's", () => {
   const body = one(presses, /fn press_label\([^)]*\) -> String \{([\s\S]*?)\n\}/, "press_label")[1];
-  const rust = Object.fromEntries([...body.matchAll(/\("(\w+)", _\) => "([^"]*)"\.to_owned\(\)/g)].map((m) => [m[1], m[2]]));
+  // Each arm names its press by PressKind's variant, whose word is its
+  // name in lower case, one of PressKind::WORDS.
+  const kinds = words(one(asks, /const WORDS: \[&'static str; 9\] = (\[[^\]]*\])/, "PressKind::WORDS")[1]);
+  const rust = Object.fromEntries([...body.matchAll(/\(PressKind::(\w+), _\) => "([^"]*)"\.to_owned\(\)/g)].map((m) => [m[1].toLowerCase(), m[2]]));
+  for (const k of Object.keys(rust)) assert.ok(kinds.includes(k), k);
   rust.reply = one(presses, /const REPLY: &str = "([^"]*)";/, "REPLY")[1];
   assert.ok(Object.keys(rust).length >= 8, "press_label's labels are not where this test reads them");
   for (const [k, v] of Object.entries(rust)) assert.equal(PRESS[k], v, k);
