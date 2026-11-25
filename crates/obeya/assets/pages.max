@@ -379,11 +379,15 @@
 # change takes off them (47 and 68 bytes), the presses, the ticket view,
 # the chat, the box and the top bar to what they measure. The board, the
 # dock, the log and the mega menu grow inside their lines.
+# Raised again, for the owner to confirm, for OB-74a: a message the server
+# failed to answer may have been kept, so the chat is read again before the
+# person sends it twice, and a search hit with no word for who said it shows
+# as unreadable. The presses (acts) by 94 bytes, search and its island by 110.
 library solid 123689
 page obeya 215884 59699
 total obeya 409341 111409
 lazy account 4507
-lazy acts 40405
+lazy acts 40499
 lazy board 46344
 lazy columns 8761
 lazy commands 5053
@@ -398,7 +402,7 @@ lazy mega 15456
 lazy preview 3639
 lazy prioritize 3086
 lazy session 3798
-lazy search 7993
+lazy search 8103
 lazy signin 5301
 lazy ticket 24801
 lazy tour 17835
@@ -411,7 +415,7 @@ island dock 3237
 island list 10520
 island log 11527
 island mega 9626
-island search 5225
+island search 5335
 island side 7499
 island ticket 16994
 island topbar 3599
