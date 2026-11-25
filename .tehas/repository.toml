@@ -2,3 +2,9 @@
 # scripts/architecture.py's. See github.com/tehas-app/tehas-standard.
 [standard]
 version = "v2"
+
+# The toolchains this repository builds with, at their allowed majors:
+# rust-toolchain.toml pins Rust, crates/obeya/assets/test/tsc.mjs TypeScript.
+[platform]
+rust = "1.x"
+typescript = "7.x"

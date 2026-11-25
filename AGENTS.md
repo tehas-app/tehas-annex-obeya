@@ -10,6 +10,9 @@ of tehas (the factory, `tehas-app/tehas-factory`) and tehas-industry (which runs
 several factories, `tehas-app/tehas-industry`). Start a session with
 `docs/handover.md`.
 
+This repository follows tehas-standard v2 (`.tehas/repository.toml`):
+https://github.com/tehas-app/tehas-standard/tree/main/v2
+
 ## Hard rules
 
 1. **The prototype is the oracle.** `prototype/index.html` is the reference
