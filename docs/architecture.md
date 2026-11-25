@@ -1069,23 +1069,6 @@ decide, or read time, in the shell:
   read. The `Instant` stays: a duration is not the time a decision
   reads.
 
-#### Departures (R9: exit 0 is never reached)
-
-The Contract names exit 0, "done". A serve is never done by itself: it
-runs until a signal ends it. `App::serve` (`src/web.rs:565`) loops
-forever, no signal is handled, and the `ExitCode::SUCCESS` after it in
-`src/main.rs` (`:285`, `:358`) is never reached. A stop ends the process
-by the signal, with no exit code. `tests/it/serve.rs`
-(`a_serve_runs_until_it_is_stopped_and_the_stop_is_the_signals`) pins
-it.
-
-- Cause: the `serve` command line and its exit codes are a frozen
-  contract. A graceful stop on SIGTERM that exits 0 changes how
-  industry's unit sees the process stop, so it is not a refactoring.
-- End: the owner's call, before the beta (the plan's "Open, for the
-  owner"). A yes adds the graceful stop and changes that test to exit
-  0; a no writes this departure as one that stays.
-
 #### Known gap: a ticket industry cannot read (industry #1736)
 
 Not a departure of Obeya's, but a gap another part causes, written here
@@ -1442,7 +1425,7 @@ all:
 | Industry's `/obeya/*` routes: what Obeya sends and what it expects | Industry's `/obeya/*` routes, as Obeya calls them | `crates/adapters/src/industry/http.rs`, `crates/core/src/asks.rs`, `crates/core/src/answers.rs`; the samples in `tests/industry-samples/`, read by `tests/it/industry_samples.rs` |
 | The gateway's wire | The gateway's wire | `crates/adapters/src/gateway.rs`, the tools in `src/tools.rs`; the samples in `tests/gateway-samples/`, read by `tests/it/gateway_samples.rs` and `tests/it/gateway_port.rs`; the gateway's answers, recorded by industry, in `tests/gateway-answers/`, read by `tests/it/gateway_port.rs` |
 | `config.json` | `config.json` | `src/config.rs`; `tests/it/config.rs` on industry's sample |
-| The `tehas-obeya serve` command line and exit codes | The `tehas-obeya serve` command line and exit codes | `src/main.rs`; `tests/it/serve.rs`: 64 (`bad_arguments_are_64`), 78 for a setting or secret (`every_missing_setting_is_named_and_is_78`, `a_secret_readable_by_others_is_refused_without_its_value`) and for a newer store (`a_store_a_newer_obeya_wrote_is_78`), 1 (`a_failure_that_is_not_a_setting_is_1`), and how a serve ends (`a_serve_runs_until_it_is_stopped_and_the_stop_is_the_signals`) |
+| The `tehas-obeya serve` command line and exit codes | The `tehas-obeya serve` command line and exit codes | `src/main.rs`; `tests/it/serve.rs`: 64 (`bad_arguments_are_64`), 78 for a setting or secret (`every_missing_setting_is_named_and_is_78`, `a_secret_readable_by_others_is_refused_without_its_value`) and for a newer store (`a_store_a_newer_obeya_wrote_is_78`), 1 (`a_failure_that_is_not_a_setting_is_1`), and how a serve ends (`a_serve_runs_until_it_is_stopped_and_a_stop_by_sigterm_is_0`, `an_open_live_stream_does_not_delay_the_stop`, `a_request_open_at_the_stop_is_answered_before_the_exit`) |
 | The bridge fragment | The bridge fragment | `crates/core/src/bridge.rs`, the route in `src/web.rs`; `tests/industry-samples/fragment.json`, read by `tests/it/industry_samples.rs` |
 | The stores' schema | The stores' schema | `crates/store/src/lib.rs`; `tests/it/store.rs` |
 | The library paths tehas-e2e reads Obeya through, and the e2e face that keeps them | The library paths tehas-e2e reads | `src/lib.rs`, `src/industry.rs` (the face, `facade`); `tests/it/e2e_seam.rs` |
@@ -1550,7 +1533,7 @@ Written by industry; every table refuses unknown keys (`src/config.rs:16-89`, a 
 | The fixture on a real model | `[--gateway URL --pool NAME --model ID --secrets DIR] [--live]` | v0.4.0 |
 | Industry's key | `INDUSTRY_OBEYA_KEY` in the environment, at least 32 characters, one word | v0.1.0 |
 | The gateway key | the file `INDUSTRY_GATEWAY_KEY_MILLWRIGHT` in `--secrets`, mode 600, or 640 and root's | v0.1.0 |
-| Exit codes | 0 done (never reached today: a serve runs until a signal ends it, see below); 1 failed; 64 bad argument; 78 a setting or secret missing or wrong, or a store written by a newer Obeya | v0.1.0 |
+| Exit codes | 0 done, which a serve is when SIGTERM stops it (from v1.0.0, see below); 1 failed; 64 bad argument; 78 a setting or secret missing or wrong, or a store written by a newer Obeya | v0.1.0 |
 
 The exit codes as `src/main.rs` gives them (its usage at `:42`), each
 pinned in `tests/it/serve.rs`. 78: `ready` refuses a setting or secret
@@ -1560,12 +1543,18 @@ from `serve` and the fixture alike, the shared file or a person's. 1: a
 store that cannot be opened though no newer Obeya wrote it, a restart's
 recovery that fails, a listen address that cannot be bound (`bind`,
 `:214-219`), or a fixture that cannot be seeded. 64: a bad argument. 0
-is "done", and a serve is never done by itself: `App::serve` loops until
-the process is stopped, no signal is handled, and a stop is the
-signal's, with no exit code, so the `ExitCode::SUCCESS` after it
-(`:285`, `:358`) is not reached. This is a departure, "Departures (R9:
-exit 0 is never reached)", and whether a graceful stop on SIGTERM exits
-0 is the owner's call before the beta.
+is "done", and a serve is done when SIGTERM stops it (decided by the
+owner, 2026-11-25; until v1.0.0 no signal was handled and a stop was the
+signal's, with no exit code). On SIGTERM, `App::serve` (`src/web.rs`)
+takes no more connections, ends the live streams at once (a page's
+stream never ends by itself, so a stop that waited on it would run into
+systemd's 90 s stop timeout and its SIGKILL), lets the other open
+requests finish within `STOP_GRACE`, 10 s, and returns, and `main.rs`
+exits 0. Requests still open at 10 s are cut, and the exit is still 0:
+the Contract names no other code for it. SIGINT is not handled, as
+before. A signal handler that cannot be set is 1, before a page is
+served. Industry's unit sees the stop as a clean exit; nothing in
+industry depends on how Obeya stops (tehas-industry-12).
 
 ### The bridge fragment
 

@@ -22,6 +22,7 @@ use obeya_port::Secret;
 use obeya_port::memory::Memory;
 use obeya_port::model::Model;
 use obeya_store::{SqliteStore, Store};
+use tokio::signal::unix::{SignalKind, signal};
 
 /// The usage, built from the names it states, so it cannot drift from them.
 fn usage() -> String {
@@ -223,6 +224,18 @@ async fn bind(listen: &str) -> Result<tokio::net::TcpListener, ExitCode> {
     })
 }
 
+/// The stop industry's unit sends, SIGTERM, set to be heard before a page
+/// is served. One that cannot be set is a failure that is not a setting.
+fn terminated() -> Result<impl Future<Output = ()>, ExitCode> {
+    let mut term = signal(SignalKind::terminate()).map_err(|e| {
+        eprintln!("tehas-obeya: {e}");
+        ExitCode::from(1)
+    })?;
+    Ok(async move {
+        term.recv().await;
+    })
+}
+
 async fn serve_real(config: PathBuf, state: PathBuf, secrets: PathBuf) -> ExitCode {
     let r = match ready(&config, &secrets) {
         Ok(r) => r,
@@ -286,7 +299,11 @@ async fn serve_real(config: PathBuf, state: PathBuf, secrets: PathBuf) -> ExitCo
         Ok(l) => l,
         Err(code) => return code,
     };
-    app.serve(listener).await;
+    let stop = match terminated() {
+        Ok(s) => s,
+        Err(code) => return code,
+    };
+    app.serve(listener, stop).await;
     ExitCode::SUCCESS
 }
 
@@ -355,11 +372,15 @@ async fn serve_fixture(state: PathBuf, listen: String, gateway: Option<RealModel
         eprintln!("tehas-obeya: the fixture could not be seeded: {e}");
         return ExitCode::from(1);
     }
+    let stop = match terminated() {
+        Ok(s) => s,
+        Err(code) => return code,
+    };
     eprintln!(
         "tehas-obeya: the fixture serves http://{at}/f/{}/",
         fixture::FACTORY
     );
-    app.serve(listener).await;
+    app.serve(listener, stop).await;
     ExitCode::SUCCESS
 }
 
