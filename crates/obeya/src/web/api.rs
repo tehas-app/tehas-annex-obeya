@@ -492,7 +492,7 @@ async fn state(app: &Arc<App>, who: &Who, f: &str, st: &crate::session::Standing
 
 fn fresh_cid(app: &App, p: &obeya_store::Person) -> Result<String, String> {
     for _ in 0..16 {
-        let bytes = crate::random::<36>(app.random())?;
+        let bytes = crate::random::bytes::<36>(app.random())?;
         let mut it = bytes.into_iter();
         let cid = decide::refs::chat_id(|| {
             let b: [u8; 4] = [
@@ -1215,7 +1215,8 @@ fn upload(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Value) -> R {
             "A file may be at most 10 MB.",
         );
     }
-    let Ok(id) = crate::random::<12>(app.random()).map(|b| obeya_core::digest::hex(&b)) else {
+    let Ok(id) = crate::random::bytes::<12>(app.random()).map(|b| obeya_core::digest::hex(&b))
+    else {
         return store_failed();
     };
     let kind = kind_of(name);
