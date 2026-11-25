@@ -1,0 +1,53 @@
+// The product's own timings, read from the prototype, for the few waits
+// that are about time: a hold that lifts after HOLD, the tour that opens
+// LAG.short after a first sign-in, and the sample news that moves tickets on
+// at fixed moments. A wait on one of these takes its deadline from here, so
+// it follows the product when the product's constant changes. The built
+// Obeya keeps the same values (obeya-board.render.js, fixture.rs), and the
+// hold is checked to be the same here.
+
+import fs from "node:fs";
+
+const PAGE = fs.readFileSync(new URL("../index.html", import.meta.url), "utf8");
+
+/** @param {RegExp} re @param {string} what */
+function read(re, what) {
+  const m = re.exec(PAGE);
+  if (!m) throw new Error("the prototype no longer says " + what);
+  return m[1];
+}
+
+/** How long a card is held before it lifts (ms). */
+export const HOLD = Number(read(/const HOLD = (\d+)\b/, "how long a hold takes"));
+// The waits on a hold take their time from the prototype, so a built board
+// with a hold of its own would pass them unseen: the two must say the same.
+{
+  const board = fs.readFileSync(new URL("../../crates/obeya/assets/obeya-board.render.js", import.meta.url), "utf8");
+  const built = Number((/const HOLD = (\d+)\b/.exec(board) || [])[1]);
+  if (built !== HOLD) throw new Error("the built board's hold (" + (built || "unsaid") + " ms) is not the prototype's (" + HOLD + " ms)");
+}
+
+/** The prototype's lags (ms): `short` is how long after loading the tour opens. */
+export const LAG = JSON.parse(read(/const LAG = (\{[^}]*\})/, "its lags").replace(/(\w+):/g, "\"$1\":"));
+
+/**
+ * How long the built tour waits for its stylesheet before it opens without
+ * it (ms), from the built tour module. jsdom loads no stylesheet, so there
+ * the tour always waits this long.
+ */
+export const TOUR_SHEET = (() => {
+  const tour = fs.readFileSync(new URL("../../crates/obeya/assets/obeya-tour.js", import.meta.url), "utf8");
+  const ms = Number((/addEventListener\("error", r, \{ once: true \}\); P\.w\.setTimeout\(r, (\d+)\)/.exec(tour) || [])[1]);
+  if (!ms) throw new Error("the built tour no longer says how long it waits for its stylesheet");
+  return ms;
+})();
+
+/** The sample news, as [ms after the start, ticket, stage]. */
+export const NEWS = /** @type {[number, number, string][]} */ (JSON.parse(read(/const NEWS = (\[\[.*?\]\]);/, "its sample news")));
+
+/** When the sample news moves ticket `n` to `stage` (ms after the start). @param {number} n @param {string} stage */
+export function newsAt(n, stage) {
+  const step = NEWS.find(([, k, s]) => k === n && s === stage);
+  if (!step) throw new Error("the sample news never moves #" + n + " to " + stage);
+  return step[0];
+}
