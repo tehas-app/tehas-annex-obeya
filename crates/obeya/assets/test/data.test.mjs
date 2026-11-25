@@ -92,9 +92,9 @@ test("a status that is not 2xx is shown in place for tickets, never thrown", asy
   assert.deepEqual(t.data(), { down: true, error: "Your account cannot read this factory's repository." });
 });
 
-test("a press is answered when a 2xx body is not JSON, and unanswered when it could not be made", async () => {
+test("a press fails when a 2xx body is not JSON, and is unanswered when it could not be made", async () => {
   routes["/toured"] = () => new Response("ok", { status: 200 });
-  assert.deepEqual(await ask.toured(), { ok: true, body: {} });
+  assert.deepEqual(await ask.toured(), { ok: false, why: "down", said: DOWN, body: {} });
   routes["/toured"] = () => { throw new TypeError("offline"); };
   assert.deepEqual(await ask.toured(), { ok: false, why: "unanswered", said: DOWN, body: { error: DOWN } });
 });

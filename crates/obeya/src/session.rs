@@ -60,7 +60,7 @@ impl Sessions {
         industry: &str,
         now: i64,
     ) -> Result<String, String> {
-        let id = crate::random_id(from)?;
+        let id = crate::random::id(from)?;
         let mut map = self.lock();
         map.retain(|_, s| now - s.last < IDLE_MS);
         if map.len() >= SESSIONS_MAX

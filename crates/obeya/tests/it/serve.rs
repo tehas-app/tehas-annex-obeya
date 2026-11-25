@@ -164,9 +164,12 @@ fn a_secret_readable_by_others_is_refused_without_its_value() {
 /// the variable and the file by these names, and a key is never shorter.
 #[test]
 fn the_secrets_keep_industrys_names() {
-    assert_eq!(obeya::OBEYA_KEY, "INDUSTRY_OBEYA_KEY");
-    assert_eq!(obeya::GATEWAY_KEY_FILE, "INDUSTRY_GATEWAY_KEY_MILLWRIGHT");
-    assert_eq!(obeya::KEY_MIN, 32);
+    assert_eq!(obeya::secrets::OBEYA_KEY, "INDUSTRY_OBEYA_KEY");
+    assert_eq!(
+        obeya::secrets::GATEWAY_KEY_FILE,
+        "INDUSTRY_GATEWAY_KEY_MILLWRIGHT"
+    );
+    assert_eq!(obeya::secrets::KEY_MIN, 32);
 }
 
 /// The scrub removes the Obeya key from a child's environment, even one set
@@ -177,7 +180,7 @@ fn the_scrub_leaves_no_key_of_industrys() {
     let mut cmd = Command::new("env");
     cmd.env("INDUSTRY_OBEYA_KEY", "k")
         .env("INDUSTRY_VERSION", "v");
-    let out = obeya::scrubbed(&mut cmd).output().unwrap();
+    let out = obeya::secrets::scrubbed(&mut cmd).output().unwrap();
     let env = String::from_utf8_lossy(&out.stdout);
     assert!(!env.contains("INDUSTRY_OBEYA_KEY="));
     assert!(env.contains("INDUSTRY_VERSION=v"));

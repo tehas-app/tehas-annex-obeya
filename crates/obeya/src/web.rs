@@ -833,7 +833,7 @@ impl App {
             .map(HeaderValue::as_bytes)
             .unwrap_or_default();
         let admitted = match &self.key {
-            Some(k) => !given.is_empty() && crate::same(given, k.text().as_bytes()),
+            Some(k) => !given.is_empty() && crate::secrets::same(given, k.text().as_bytes()),
             None => false,
         };
         if !admitted {
@@ -1509,7 +1509,7 @@ fn page_said(status: StatusCode, why: &str) -> Response<Out> {
     let html = format!(
         "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>Tehas obeya</title></head>\
          <body><p>{}</p></body></html>",
-        crate::escape(why)
+        escape(why)
     );
     let mut r = reply(status, "text/html; charset=utf-8", html);
     r.headers_mut().insert(
@@ -1610,4 +1610,20 @@ fn asset(path: &str, headers: &HeaderMap) -> Response<Out> {
         h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-cache"));
     }
     r
+}
+
+/// `s` as HTML text, safe in an element and in a quoted attribute.
+pub(crate) fn escape(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for c in s.chars() {
+        match c {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '"' => out.push_str("&quot;"),
+            '\'' => out.push_str("&#39;"),
+            c => out.push(c),
+        }
+    }
+    out
 }
