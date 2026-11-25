@@ -102,6 +102,17 @@ test("search: a hit names who said it as the server words it, in the results and
   assert.deepEqual(l.rows.map((r) => r.cells[1]), ["@alice", "a note", "Lillukka"]);
 });
 
+test("search: a hit with no word for who said it shows as unreadable, never undefined", () => {
+  const M = (seq, who) => ({ kind: "message", cid: "dk4m6de2h", seq, title: "#421 Dark mode", ...(who === undefined ? {} : { who }), snippet: "on track", at: NOW, related: false });
+  const hits = { tickets: [], messages: [M(1, undefined), M(2, ""), M(3, null), M(4, 7), M(5, "@alice")] };
+  const said = stageNameOf({ stage: null });
+  assert.equal(said, "Unreadable");
+  assert.deepEqual(search(state({ q: "track", hits }), {}, NOW).messages.map((x) => x.where.split(" in ")[0]), [said, said, said, said, "@alice"]);
+  const l = list(state({ tickets: [], listQ: "track", listHits: hits, list: { kind: "search", in: "chats", sort: "who" } }), {}, NOW);
+  if (!l.open) throw new Error("the list is open");
+  assert.deepEqual(l.rows.map((r) => r.cells[1]), ["@alice", said, said, said, said]);
+});
+
 test("search: a search that cannot be read is never nothing found", () => {
   const none = search(state({ q: "wizard", hits: { tickets: [], messages: [] } }), {}, NOW);
   assert.equal(none.down, false);
