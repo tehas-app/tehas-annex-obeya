@@ -6,6 +6,8 @@
 # in front. release.yml's tag filter lists the same forms again, as globs,
 # since GitHub reads nothing else there.
 
+# Two names, one value today: the stages a release may have, and the one
+# whose tehas kit may be unsigned. A later stage widens the first only.
 alpha_stage='-alpha\.[0-9]+'
 release_stage=$alpha_stage
 
