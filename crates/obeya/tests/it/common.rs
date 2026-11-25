@@ -25,7 +25,7 @@ use obeya_core::asks::{
 use obeya_core::outcomes::{Down, Fail, Refusal, Why};
 use obeya_port::Fut;
 use obeya_port::industry::{Industry, On};
-use obeya_port::memory::{self, Doc, Hit, Memory};
+use obeya_port::memory::{self, Doc, Find, Hit, Index, Memory};
 use obeya_port::model::{Answer, Args, Failure, Message, Model, ToolCall, ToolSpec};
 use obeya_store::{Cleared, Command, Person, SqliteStore, Store, StoreFail};
 use serde::de::DeserializeOwned;
@@ -688,9 +688,9 @@ pub struct FakeMemory {
 }
 
 impl FakeMemory {
-    pub fn new(stores: Arc<dyn Store>) -> FakeMemory {
+    pub fn new(index: Arc<dyn Index>) -> FakeMemory {
         FakeMemory {
-            local: LocalMemory::new(stores),
+            local: LocalMemory::new(index),
             play: Mutex::new(None),
             heard: AtomicUsize::new(0),
         }
@@ -803,6 +803,40 @@ impl FakeStore {
     }
 }
 
+/// Memory's index in the real store, behind the same play as a person's
+/// own store: it is kept in their file.
+impl Index for FakeStore {
+    fn keep(&self, login: &str, doc: &Doc) -> Result<(), memory::Fail> {
+        self.person(login).map_err(|_| memory::Fail::Down)?;
+        self.real.keep(login, doc)
+    }
+
+    fn find(&self, login: &str, find: &Find, limit: usize) -> Result<Vec<Doc>, memory::Fail> {
+        self.person(login).map_err(|_| memory::Fail::Down)?;
+        self.real.find(login, find, limit)
+    }
+
+    fn kept(&self, login: &str) -> Result<Vec<Doc>, memory::Fail> {
+        self.person(login).map_err(|_| memory::Fail::Down)?;
+        self.real.kept(login)
+    }
+
+    fn forget(&self, login: &str, factory: &str, cid: &str) -> Result<(), memory::Fail> {
+        self.person(login).map_err(|_| memory::Fail::Down)?;
+        self.real.forget(login, factory, cid)
+    }
+
+    fn forget_all(&self, login: &str) -> Result<(), memory::Fail> {
+        self.person(login).map_err(|_| memory::Fail::Down)?;
+        self.real.forget_all(login)
+    }
+
+    fn home(&self, login: &str) -> Result<PathBuf, memory::Fail> {
+        self.person(login).map_err(|_| memory::Fail::Down)?;
+        self.real.home(login)
+    }
+}
+
 impl Store for FakeStore {
     fn person(&self, login: &str) -> Result<Arc<Person>, StoreFail> {
         self.opened.fetch_add(1, Ordering::SeqCst);
@@ -858,6 +892,109 @@ impl Store for FakeStore {
     fn people(&self) -> Result<Vec<(String, String)>, StoreFail> {
         self.shared()?;
         self.real.people()
+    }
+}
+
+/// Memory's index as a fake of its port, with no store under it: each
+/// person's lines in a list, a line's words matched as the port says, and
+/// a failure that every call plays once it is set. It keeps a line of any
+/// chat, as it knows no chats.
+#[derive(Default)]
+pub struct FakeIndex {
+    lines: Mutex<HashMap<String, Vec<Doc>>>,
+    home: PathBuf,
+    fail: Mutex<Option<memory::Fail>>,
+    /// How many calls the index heard, failed or not.
+    pub heard: AtomicUsize,
+}
+
+impl FakeIndex {
+    /// An index whose people's folders are under `home`.
+    pub fn new(home: &Path) -> FakeIndex {
+        FakeIndex {
+            home: home.to_owned(),
+            ..FakeIndex::default()
+        }
+    }
+
+    pub fn fail(&self, f: memory::Fail) {
+        *self.fail.lock().unwrap() = Some(f);
+    }
+
+    fn hear(&self) -> Result<(), memory::Fail> {
+        self.heard.fetch_add(1, Ordering::SeqCst);
+        self.fail.lock().unwrap().map_or(Ok(()), Err)
+    }
+
+    fn words(text: &str) -> Vec<String> {
+        text.split(|c: char| !c.is_alphanumeric())
+            .filter(|w| !w.is_empty())
+            .map(str::to_lowercase)
+            .collect()
+    }
+
+    fn matches(find: &Find, text: &str) -> bool {
+        let have = FakeIndex::words(text);
+        match find {
+            Find::Prefixes(want) => want
+                .iter()
+                .all(|w| have.iter().any(|h| h.starts_with(w.as_str()))),
+            Find::AnyWord(want) => want.iter().any(|w| have.contains(w)),
+        }
+    }
+}
+
+impl Index for FakeIndex {
+    fn keep(&self, login: &str, doc: &Doc) -> Result<(), memory::Fail> {
+        self.hear()?;
+        let mut lines = self.lines.lock().unwrap();
+        lines
+            .entry(login.to_lowercase())
+            .or_default()
+            .push(doc.clone());
+        Ok(())
+    }
+
+    fn find(&self, login: &str, find: &Find, limit: usize) -> Result<Vec<Doc>, memory::Fail> {
+        self.hear()?;
+        let lines = self.lines.lock().unwrap();
+        Ok(lines
+            .get(&login.to_lowercase())
+            .into_iter()
+            .flatten()
+            .filter(|d| FakeIndex::matches(find, &d.text))
+            .take(limit)
+            .cloned()
+            .collect())
+    }
+
+    fn kept(&self, login: &str) -> Result<Vec<Doc>, memory::Fail> {
+        self.hear()?;
+        let lines = self.lines.lock().unwrap();
+        Ok(lines
+            .get(&login.to_lowercase())
+            .cloned()
+            .unwrap_or_default())
+    }
+
+    fn forget(&self, login: &str, factory: &str, cid: &str) -> Result<(), memory::Fail> {
+        self.hear()?;
+        let mut lines = self.lines.lock().unwrap();
+        if let Some(l) = lines.get_mut(&login.to_lowercase()) {
+            l.retain(|d| !(d.factory == factory && d.cid == cid));
+        }
+        Ok(())
+    }
+
+    fn forget_all(&self, login: &str) -> Result<(), memory::Fail> {
+        self.hear()?;
+        self.lines.lock().unwrap().remove(&login.to_lowercase());
+        Ok(())
+    }
+
+    fn home(&self, login: &str) -> Result<PathBuf, memory::Fail> {
+        self.hear()?;
+        Ok(self.home.join(login.to_lowercase()))
     }
 }
 
@@ -990,7 +1127,7 @@ impl World {
         let model = Arc::new(Script::default());
         let clock = Arc::new(AtomicI64::new(NOW));
         let c = Arc::clone(&clock);
-        let memory = Arc::new(FakeMemory::new(Arc::clone(&stores)));
+        let memory = Arc::new(FakeMemory::new(stores.clone()));
         let app = App::new(
             site,
             industry.clone(),
