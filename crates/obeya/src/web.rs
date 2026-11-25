@@ -1359,6 +1359,8 @@ impl App {
         let app = Arc::clone(self);
         tokio::spawn(async move {
             chat::upstream(&app, &k.0, &k.1).await;
+            // Nothing tries again once it has ended, so no page says so.
+            app.reach(&k.0, &k.1, true);
             app.upstreams
                 .lock()
                 .unwrap_or_else(|e| e.into_inner())
@@ -1370,6 +1372,9 @@ impl App {
     /// reach, or came back, once on each change and not on every retry. The
     /// pages are told under the lock that `listen` takes, so a page opening
     /// meanwhile hears the change once: in its hello's wake or as it happens.
+    /// The state is kept once the stream has been out of reach, so a page
+    /// that reconnected and missed the change hears it after its hello; an
+    /// empty reason takes only the standing note away, never a passing one.
     fn reach(&self, factory: &str, login: &str, up: bool) {
         let mut map = self.reach.lock().unwrap_or_else(|e| e.into_inner());
         let k = (factory.to_owned(), login.to_owned());

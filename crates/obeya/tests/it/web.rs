@@ -3453,6 +3453,56 @@ async fn industrys_stream_unheard_tells_the_page_as_out_of_reach() {
     assert_eq!(reaches(&said), [UNREACHABLE, ""], "{said:?}");
 }
 
+/// An ask for industry's stream that goes unanswered is told as out of
+/// reach once the first wait has passed, not after the ask's own minute,
+/// and as back once it opens.
+#[tokio::test]
+async fn industrys_stream_unanswered_tells_the_page_within_the_first_wait() {
+    let (w, c) = signed_in().await;
+    w.industry.hints_hold(true);
+    let mut live = stream(&w, &c).await;
+    let start = tokio::time::Instant::now();
+    let mut said = told(&mut live, |e| e.event == "reach").await;
+    assert!(
+        start.elapsed() < std::time::Duration::from_secs(2),
+        "{said:?}"
+    );
+    w.industry.hints_hold(false);
+    said.extend(told(&mut live, |e| e.event == "reach" && e.data["error"] == "").await);
+    assert_eq!(reaches(&said), [UNREACHABLE, ""], "{said:?}");
+}
+
+/// Once the stream is no longer asked for, as when the person may no
+/// longer read the factory, nothing tries again: the page's own stream
+/// ends, as for any refused read, and the page opened again is told the
+/// reason is gone, never that industry is still being tried.
+#[tokio::test]
+async fn industrys_stream_given_up_after_an_outage_takes_the_reason_away() {
+    use http_body_util::BodyExt as _;
+    let (w, c) = signed_in().await;
+    w.industry.hints_answer(Some(Down::Unreachable));
+    let mut live = stream(&w, &c).await;
+    let mut said = told(&mut live, |e| e.event == "reach").await;
+    w.industry.hints_answer(Some(Down::NotReader));
+    let end = tokio::time::Instant::now() + std::time::Duration::from_secs(10);
+    let ended = loop {
+        match tokio::time::timeout_at(end, live.body.frame()).await {
+            Ok(Some(Ok(frame))) => {
+                if let Ok(d) = frame.into_data() {
+                    said.extend(live.frames.read(&d));
+                }
+            }
+            Ok(_) => break true,
+            Err(_) => break false,
+        }
+    };
+    assert!(ended, "{said:?}");
+    assert_eq!(reaches(&said), [UNREACHABLE], "{said:?}");
+    let mut again = stream(&w, &c).await;
+    let after = told(&mut again, |e| e.event == "reach").await;
+    assert_eq!(reaches(&after), [""], "{after:?}");
+}
+
 /// A page opened while industry's stream is out of reach is told so right
 /// after its hello, as its stream was told before it opened; one opened
 /// once it is back is told that, so a page that missed the change while it

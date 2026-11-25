@@ -19,9 +19,8 @@ import "./obeya-topbar.js";
 import "./obeya-side.js";
 import "./obeya-chat.js";
 
-/** @typedef {import("./obeya-store.js").Person} State */
-/** @typedef {import("./obeya-route.js").Route} Route */
-/** @typedef {"push" | "replace"} Mode @import { Chat, FirstHeard, Hits, Later, LaterHeard, LiveEvent, Note, Open, Opened } from "./obeya-types" */
+/** @import { Person as State } from "./obeya-store.js" @import { ChatRef, ListRoute, Route } from "./obeya-route.js" */
+/** @typedef {"push" | "replace"} Mode @import { Chat, FirstHeard, Hits, Later, LaterHeard, LiveEvent, Note, Open, Opened, Page, Toast } from "./obeya-types" */
 
 /** The islands loaded on first use, by the part of the state that shows them. */
 const LATER = {
@@ -63,7 +62,7 @@ function start({ window: w, document: d }) {
   onSignIn(() => signedOut(""));
   /** A ticket as /tickets last said it. @param {number | null | undefined} n */
   const ticketNow = (n) => ((peek(tickets()) || {}).tickets || []).find((t) => t.n === n) || null;
-  const toastEl = /** @type {import("./obeya-types").Toast | null} */ (d.querySelector("obeya-toast"));
+  const toastEl = /** @type {Toast | null} */ (d.querySelector("obeya-toast"));
   /** @param {string} text @param {Note} [act] */
   const toast = (text, act) => toastEl?.say(text, act);
   /** @param {string} id */
@@ -188,7 +187,7 @@ function start({ window: w, document: d }) {
     if (!a.ok) { setCur({ loading: false }); return toast(a.said); }
     takeChat(a.body, seq);
   }
-  /** @param {import("./obeya-route.js").ChatRef} ref */
+  /** @param {ChatRef} ref */
   function missing(ref) { setCur({ missing: true, loading: false, chat: null, cid: null, n: null, lines: [], ref }); write("replace"); }
   /** @param {Mode} [mode] */
   const newChat = (mode = "push") => show({}, mode);
@@ -217,7 +216,7 @@ function start({ window: w, document: d }) {
   const sheetTicket = () => { const c = S().cur.chat; return c ? (isWizard(c) ? c.filed : c.ticket) : S().cur.n; };
   const logShown = () => !!sheetTicket() && !S().cur.missing && !S().logHidden;
   function closeSheet() { if (!S().sheet) return; set({ sheet: null }); write("replace"); }
-  /** @param {import("./obeya-route.js").ListRoute} l @param {string} [q] @param {Mode} [mode] */
+  /** @param {ListRoute} l @param {string} [q] @param {Mode} [mode] */
   function openList(l, q = "", mode = "push") {
     if (l.kind === "search") { set({ listQ: q, listHits: null }); searchFor(q).then((h) => set({ listHits: h })); }
     const [sort, dir] = order(l);
@@ -291,7 +290,7 @@ function start({ window: w, document: d }) {
   }
   function startLive() {
     endLive();
-    endLive = live([page.actions.live, news], (why, text) => { if (why === "sign-in") signedOut(text); else if (text) toast(text); });
+    endLive = live([page.actions.live, news], (why, text) => { toast("", null); if (why === "sign-in") signedOut(text); else if (text) toast(text); });
   }
 
   // ---- Showing what an address names ----
@@ -387,7 +386,7 @@ function start({ window: w, document: d }) {
   let heard = false;
   const hear = () => acts().then((m) => { if (!heard && alive) { heard = true; listen(m.events(P)); } });
 
-  /** @type {import("./obeya-types").Page} */
+  /** @type {Page} */
   const P = { w, d, body, f, S, set, kept: KEPT, setCur, page, ask, landing, toast, write, modal, ticketNow, releasesNow: () => factory(null, peek(releases())).releases, planning: null, peers: null, here: new Map(), there: new Map(), endLive: () => endLive(), boot: () => boot(),
     signedOut, loadState, loadTickets, loadReleases, loadView, upsertChat, openChat, openTicket, openSheet, openList, closeList, newChat, closeSheet, reloadChat,
     gone, query, clearSearch };
@@ -571,15 +570,17 @@ function start({ window: w, document: d }) {
 function defineToast(w) {
   if (w.customElements.get("obeya-toast")) return;
   w.customElements.define("obeya-toast", class extends w.HTMLElement {
-    /** @type {number | undefined} */ timer;
+    timer = 0; rest = "";
     /** @param {string} text @param {Note} [act] */
     say(text, act) {
+      if (act === null && (this.rest = text, this.timer)) return;
       this.replaceChildren(text);
       this.hidden = !text;
-      if (act) this.append(button("obeya-toast-act", act.label, () => { this.hidden = true; act.fn(); }));
+      if (act) this.append(button("obeya-toast-act", act.label, () => { this.end(); act.fn(); }));
       w.clearTimeout(this.timer);
-      if (act !== null) this.timer = w.setTimeout(() => { this.hidden = true; }, act ? 6000 : 3500);
+      this.timer = act === null ? 0 : w.setTimeout(() => this.end(), act ? 6000 : 3500);
     }
+    end() { w.clearTimeout(this.timer); this.timer = 0; this.say(this.rest, null); }
   });
 }
 

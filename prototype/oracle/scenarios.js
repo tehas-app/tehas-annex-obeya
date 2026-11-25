@@ -1803,18 +1803,24 @@ scenario("a search that cannot be read says so, never nothing found", async (p, 
 });
 
 // The page is told when industry's stream is out of reach (OB-68): the note
-// a refused stream shows, with the reason, until events flow again. The note
-// stays past a passing note's time, so its going is the stream coming back.
+// a refused stream shows, with the reason, within the server's first wait,
+// and until events flow again. A passing note shows over it and gives way
+// to it again, so its going is the stream coming back.
 scenario("industry's stream out of reach shows the page is not live, until it is back", async (p, check) => {
   const reason = "Industry cannot be reached; trying again.";
+  const said = "Asked for a blueprint for 1 ticket of epic #447. 1 is on hold.";
   const note = () => p.all(".obeya-toast").find((t) => !t.hidden && t.textContent === reason);
   const start = Date.now();
-  await p.goto("/", "stream-lost");
+  await p.goto("/t/447", "stream-lost");
+  const drawn = Date.now();
   const shown = await p.until(note);
-  check("the page says it is not live, with the reason, while industry is out of reach", !!shown && Date.now() - start < REACH.out);
+  check("the page says it is not live, with the reason, within the first wait", !!shown && Date.now() - drawn < REACH.backoff);
+  await p.press("#obeya-presses .obeya-btn", "Ask for a blueprint");
+  check("a passing note shows over it", !!await toastSays(p, said));
+  check("and gives way to the reason again, while industry is still out of reach", !!await p.until(note) && Date.now() - start < REACH.out);
   const gone = await p.until(() => !note(), REACH.out + DEADLINE);
   check("it clears by itself once industry is back", gone);
-  check("and not before, as a passing note would", Date.now() - start >= REACH.out);
+  check("and not before", Date.now() - start >= REACH.out);
   await p.goto("/");
   await p.wait(REACH.backoff);
   check("a page whose stream is live says nothing of it", !note());

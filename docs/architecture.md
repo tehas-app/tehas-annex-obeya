@@ -1325,21 +1325,34 @@ today. Decided by work-69 as chief, 2026-11-25, for the owner's review.
   `upstream` (`crates/obeya/src/web/chat.rs`), `Down::Unreachable` and
   `Down::Unheard` still wait and ask again, the wait doubling to 30
   seconds, and the person's pages hear `News::Reach` (kind `reach`) with
-  "Industry cannot be reached; trying again." before the first wait, and
-  with "" once the stream opens again: once on each change, never on a
-  retry (`App::reach`, `crates/obeya/src/web.rs`). The state is kept by
-  factory and person once the stream has been out of reach, and a page
-  opened since is told it right after its hello (`App::listen`, under
-  the same lock as the telling), so a second window, or a page that
-  reconnected and missed the change, shows the truth. The page shows the
-  note a refused stream shows, the toast, with the reason; it stays
-  until the next note, and an empty one hides it. The tests:
+  "Industry cannot be reached; trying again." before the first wait, or
+  once an ask of the stream has gone unanswered for that first wait, and
+  with "" once the stream opens again or `upstream` ends, when nothing
+  tries again: once on each change, never on a retry (`App::reach`,
+  `crates/obeya/src/web.rs`). The state is kept by factory and person
+  once the stream has been out of reach, and a page opened since is told
+  it right after its hello (`App::listen`, under the same lock as the
+  telling), so a second window, or a page that reconnected and missed the
+  change, shows the truth. The page shows the note a refused stream
+  shows, the toast, with the reason, as a standing note: a passing note
+  shows over it and gives way to it again when it ends, and "" takes
+  away only the standing note, never a passing one. A page whose own
+  stream is refused, as once the person may no longer read the factory,
+  drops the reason with it and shows the refusal. A stream that goes
+  silent with no word, as a connection a router drops, ends by TCP
+  keepalive on industry's connections (`crates/adapters/src/industry/http.rs`)
+  and is then asked again and told as above; a stream open and quiet with
+  its connection alive is not told, as industry's stream has no
+  heartbeat to read. The tests:
   `industrys_stream_out_of_reach_tells_the_page_once_and_again_once_back`,
-  `industrys_stream_unheard_tells_the_page_as_out_of_reach` and
+  `industrys_stream_unheard_tells_the_page_as_out_of_reach`,
+  `industrys_stream_unanswered_tells_the_page_within_the_first_wait`,
+  `industrys_stream_given_up_after_an_outage_takes_the_reason_away` and
   `a_page_opened_after_industrys_stream_went_out_of_reach_is_told_after_its_hello`
   (`tests/it/web.rs`); the fixture plays it with `{"lost": ms}`, and the
   oracle's "industry's stream out of reach shows the page is not live,
-  until it is back" runs on both.
+  until it is back" runs on both: the note within the first wait, a
+  passing note over it and the reason again after, and its end.
 - Removing a chat and clearing the history change the store before
   memory, so a memory refusal leaves them half done. `remove`
   (`crates/obeya/src/web/api.rs`) removes the chat from the store

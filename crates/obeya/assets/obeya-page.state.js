@@ -5,8 +5,7 @@
 import { pageStore } from "./kit/state.js";
 import { LIVE } from "./obeya-events.js";
 
-/** @typedef {import("./obeya-store.js").Person} State */
-/** @typedef {import("./obeya-store.js").Chat} Chat @import { LiveEvent, StateBody, Upload } from "./obeya-types" */
+/** @import { Chat, Line, Person as State } from "./obeya-store.js" @import { LiveEvent, StateBody, Upload } from "./obeya-types" */
 
 /** This browser's own keys; a draft's and a column's are prefixes. */
 export const KEPT = { logHidden: "obeya-log-hidden", folded: "obeya-preview-folded", draft: "obeya-draft:", col: "obeya-col-" };
@@ -43,7 +42,7 @@ export const usePage = pageStore("obeya-page", {
     /**
      * A line of chat `cid`, in place of the one with its number or after
      * the last, when that chat is still the one in view.
-     * @param {string} cid @param {import("./obeya-store.js").Line} l
+     * @param {string} cid @param {Line} l
      */
     line(cid, l) {
       set((d) => {

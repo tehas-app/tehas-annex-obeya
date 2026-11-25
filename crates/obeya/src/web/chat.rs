@@ -1742,12 +1742,18 @@ async fn hint(app: &Arc<App>, factory: &str, login: &str, session: &str, h: Hint
     true
 }
 
+/// The first wait before industry's stream is asked again, and how long an
+/// ask of it may go unanswered before the pages are told it is out of reach.
+const FIRST_WAIT: Duration = Duration::from_secs(1);
+
 /// Industry's stream for one factory and person, while the person has a
 /// page open: each hint read again and passed on. While it cannot be
 /// reached it is asked again, each wait twice the last, and the person's
-/// pages are told so before the first wait and again once it opens.
+/// pages are told so before the first wait, or once an ask has gone
+/// unanswered that long, and again once it opens. `App::upstream` tells
+/// them it is back when this ends, as nothing is trying again then.
 pub(super) async fn upstream(app: &Arc<App>, factory: &str, login: &str) {
-    let mut backoff = Duration::from_secs(1);
+    let mut backoff = FIRST_WAIT;
     loop {
         if app.hub.listening(login) == 0 {
             return;
@@ -1760,7 +1766,18 @@ pub(super) async fn upstream(app: &Arc<App>, factory: &str, login: &str) {
             session: &session,
             factory,
         };
-        match app.industry.hints(on).await {
+        // An ask that hangs, as when industry takes the connection and never
+        // answers, is told as out of reach once the first wait has passed.
+        let ask = app.industry.hints(on);
+        tokio::pin!(ask);
+        let answered = tokio::select! {
+            a = &mut ask => a,
+            () = tokio::time::sleep(FIRST_WAIT) => {
+                app.reach(factory, login, false);
+                ask.await
+            }
+        };
+        match answered {
             Err(Down::SignIn) => {
                 app.sessions.end_industry(&session);
                 signed_out(app, login, factory);
@@ -1775,7 +1792,7 @@ pub(super) async fn upstream(app: &Arc<App>, factory: &str, login: &str) {
                 backoff = (backoff * 2).min(Duration::from_secs(30));
             }
             Ok(mut rx) => {
-                backoff = Duration::from_secs(1);
+                backoff = FIRST_WAIT;
                 app.reach(factory, login, true);
                 let _ = app.refresh(factory, &session).await;
                 loop {

@@ -340,8 +340,9 @@ export type Mega = (MegaHead & { which: string | null; ready: false })
   | (MegaHead & { which: "pins"; ready: true; cards: PinCard[] });
 
 // The toast element obeya-page.js defines. A note's one press, or null for
-// a note that stays until the next one, as the live stream's reason while
-// industry is out of reach; an empty note hides it.
+// a standing note, as the live stream's reason while industry is out of
+// reach; an empty one takes it away. A passing note shows over it, and
+// when it ends (`end`, its time or its press) the standing note shows again.
 export type Note = { label: string; fn: () => void } | null;
 export type Toast = HTMLElement & { say: (text: string, act?: Note) => void };
 
