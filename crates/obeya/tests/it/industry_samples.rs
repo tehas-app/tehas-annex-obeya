@@ -1120,7 +1120,7 @@ async fn obeya_works_on_industrys_answers_end_to_end() {
         &app,
         Method::POST,
         &format!("{api}/t/431/comment"),
-        Some(json!({"text": "Per account."})),
+        Some(json!({"text": "Per account.", "answers_ask": false})),
         c,
     )
     .await;
@@ -1130,7 +1130,7 @@ async fn obeya_works_on_industrys_answers_end_to_end() {
         &app,
         Method::POST,
         &format!("{api}/t/432/comment"),
-        Some(json!({"text": "It fails."})),
+        Some(json!({"text": "It fails.", "answers_ask": false})),
         c,
     )
     .await;

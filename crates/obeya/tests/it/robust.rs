@@ -185,7 +185,7 @@ async fn half_a_turn_is_never_stored() {
     w.call(
         Method::POST,
         &format!("{F}/chats/{cid}/say"),
-        Some(json!({"text": "Make the footer quieter", "version": v})),
+        Some(json!({"text": "Make the footer quieter", "files": [], "version": v})),
         Some(&c),
     )
     .await;
@@ -216,7 +216,7 @@ async fn a_turn_in_flight_is_marked_failed_on_start() {
         .call(
             Method::POST,
             &format!("{F}/chats/{cid}/say"),
-            Some(json!({"text": "Where does it stand", "version": v})),
+            Some(json!({"text": "Where does it stand", "files": [], "version": v})),
             Some(&c),
         )
         .await;
@@ -263,7 +263,7 @@ async fn a_finished_turn_leaves_nothing_under_way() {
     w.call(
         Method::POST,
         &format!("{F}/chats/{cid}/say"),
-        Some(json!({"text": "Where does it stand", "version": v})),
+        Some(json!({"text": "Where does it stand", "files": [], "version": v})),
         Some(&c),
     )
     .await;
@@ -282,7 +282,7 @@ async fn the_gateway_out_of_reach_keeps_the_message_and_offers_try_again() {
     w.call(
         Method::POST,
         &format!("{F}/chats/{cid}/say"),
-        Some(json!({"text": "Is the footer fixed", "version": v})),
+        Some(json!({"text": "Is the footer fixed", "files": [], "version": v})),
         Some(&c),
     )
     .await;
@@ -322,7 +322,7 @@ async fn a_line_of_an_unknown_kind_reaches_the_page_and_the_next_turn() {
         .call(
             Method::POST,
             &format!("{F}/chats/{cid}/say"),
-            Some(json!({"text": "Did they pass", "version": v})),
+            Some(json!({"text": "Did they pass", "files": [], "version": v})),
             Some(&c),
         )
         .await;
@@ -378,7 +378,7 @@ async fn industry_out_of_reach_keeps_chats_and_refuses_presses() {
         .call(
             Method::POST,
             &format!("{F}/chats/{cid}/say"),
-            Some(json!({"text": "Note this down", "version": v})),
+            Some(json!({"text": "Note this down", "files": [], "version": v})),
             Some(&c),
         )
         .await;
@@ -474,7 +474,7 @@ async fn every_write_checks_the_origin_is_obeyas_own() {
         (
             Method::POST,
             format!("{F}/chats/{cid}/say"),
-            json!({"text": "hi", "version": 1}),
+            json!({"text": "hi", "files": [], "version": 1}),
         ),
         (
             Method::PUT,
