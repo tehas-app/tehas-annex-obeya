@@ -1567,7 +1567,10 @@ and a serve is done when SIGTERM stops it (decided by the owner,
 2026-11-25; until v1.0.0 no signal was handled and a stop was the
 signal's, with no exit code). `main.rs` sets the handler first, before
 the stores open and a restart's recovery runs, so a SIGTERM while Obeya
-starts is a stop too: the serve then ends at once, with 0. On SIGTERM,
+starts is a stop too: the serve then ends at once, with 0. That path
+has no test: a test would need a hook only to know the handler is set
+before the serve starts, and that seam is not worth it (the beta boss,
+2026-11-25). On SIGTERM,
 `App::serve` (`src/web.rs`) takes no more connections, ends the live
 streams at once (a page's stream never ends by itself, so a stop that
 waited on it would run into systemd's 90 s stop timeout and its
