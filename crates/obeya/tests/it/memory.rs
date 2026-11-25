@@ -525,7 +525,7 @@ async fn memory_that_refuses_is_said_so_never_nothing_found() {
     w.call(
         Method::POST,
         &format!("{F}/chats/{next}/say"),
-        Some(json!({"text": "what did I say", "version": v})),
+        Some(json!({"text": "what did I say", "files": [], "version": v})),
         Some(&alice),
     )
     .await;
