@@ -981,7 +981,8 @@ did. `Store` takes `Index` as a supertrait, so the program hands memory
 the store it has. The store's own row type for the index, `Remembered`,
 is gone: the store keeps the port's `Doc`, and `Person`'s writes to
 the index (`remember`, `forget`, `forget_all`) are private to it, so
-`public-items` goes 708 to 706 with `Index` and `Find` added. `crate-adapters` drops
+`public-items` goes 714 to 712 with `Index` and `Find` added
+(measured against main at 8eae06c, OB-11 and OB-10b in). `crate-adapters` drops
 obeya-store, and `crate-store` lists obeya-port, an edge inward (R8).
 The stores' schema and stored JSON are unchanged.
 
@@ -989,16 +990,42 @@ The tests' narrow port has a fake of its own (R7): `FakeIndex`
 (`crates/obeya/tests/it/common.rs`), each person's lines in a list with
 no store under it, which plays a failure on every call once it is set.
 `FakeStore` answers the port too, behind its `StorePlay::Person` play,
-since the app's memory keeps its index in the same file the shell's
-removals clear (AGENTS rule 3). What stays as it was, and is no
-departure: `FakeStore` stays a real `SqliteStore` that fails where a
-test sets it, for the wide `Store` trait the shell and a turn use. That
-trait is Obeya's own store, no outside system, so R2 asks no port of it;
-its split is R5's (OB-16b). Held by
+by passing each call to the real store under it, since the app's memory
+keeps its index in the same file the shell's removals clear (AGENTS
+rule 3). Held by
 `local_memory_over_an_index_that_fails_is_a_failure_never_no_hits`,
 `local_memory_asks_its_port_for_words_by_login` and
 `the_store_answers_memorys_port_with_words_never_fts_syntax`
 (`tests/it/memory.rs`), with every memory test as before.
+
+#### Departures (R2, R7: the wide store answers its SQLite file)
+
+OB-15 ended the adapter's edge, not every gap the old departure named.
+What is left:
+
+- The wide `Store` trait, which the shell and a turn use, is still in
+  `obeya-store` beside its one adapter, and still answers concrete
+  types: `Store::person` answers `Arc<Person>`, the SQLite file itself.
+  The SQLite stores' tables are an outside system (Outside names), so R2
+  still asks a port in Obeya's terms of what the shell and a turn read
+  through it.
+- `FakeStore` is still a real `SqliteStore` on a temporary folder that
+  fails where a test sets it, not a fake of a trait (R7). The brief's
+  OB-15 item said "the tests' `FakeStore` becomes a fake of that port";
+  what landed is a separate fake of the narrow port, `FakeIndex`, used
+  by the memory tests, while `FakeStore` passes `Index` through to the
+  real store and `World` and every app-level test run memory over it.
+  That reading is the builder's, put to the brief's owner (work-69) on
+  the review list; until it is accepted the item stays open here.
+
+- Cause: OB-15 was cut to memory's index, the one edge that made
+  obeya-adapters depend on obeya-store; the wide trait's reads (chats,
+  lines, debug records, the shared file) were left for the store's split.
+- End: before the beta, with OB-16b, which splits the store by what it
+  keeps behind OB-15's port: each part answers a port in Obeya's terms
+  in place of `Arc<Person>`, and `FakeStore` becomes a fake of those
+  ports. If OB-16b is re-dated under Q2, this departure is re-dated with
+  it, by the same recorded amendment.
 
 #### Departures (R3: decisions in the shell)
 
