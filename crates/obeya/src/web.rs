@@ -129,6 +129,8 @@ pub struct App {
     pub sessions: Arc<Sessions>,
     pub hub: Hub,
     clock: Box<dyn Fn() -> i64 + Send + Sync>,
+    /// Where the server's log lines go: stderr, or a test's list.
+    log: Box<dyn Fn(std::fmt::Arguments<'_>) + Send + Sync>,
     tickets: Mutex<HashMap<String, Cache>>,
     pending: Mutex<HashMap<String, usize>>,
     turn_locks: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
@@ -480,6 +482,7 @@ impl App {
             sessions,
             hub: Hub::default(),
             clock: Box::new(crate::clock::now_ms),
+            log: Box::new(|said| eprintln!("{said}")),
             tickets: Mutex::new(HashMap::new()),
             pending: Mutex::new(HashMap::new()),
             turn_locks: Mutex::new(HashMap::new()),
@@ -499,6 +502,28 @@ impl App {
     pub fn with_clock(mut self, f: impl Fn() -> i64 + Send + Sync + 'static) -> App {
         self.clock = Box::new(f);
         self
+    }
+
+    /// The same with its log lines written to `f`, not stderr. For tests.
+    pub fn with_log(mut self, f: impl Fn(std::fmt::Arguments<'_>) + Send + Sync + 'static) -> App {
+        self.log = Box::new(f);
+        self
+    }
+
+    /// A line in the server's log.
+    fn warn(&self, said: std::fmt::Arguments<'_>) {
+        (self.log)(said);
+    }
+
+    /// A write to chat `cid` beside the answer, which its caller does not
+    /// stop on: a failure is said, never taken for one kept, and never
+    /// tried again.
+    pub(crate) fn unkept<T, E: std::fmt::Display>(&self, cid: &str, what: &str, r: Result<T, E>) {
+        if let Err(e) = r {
+            self.warn(format_args!(
+                "tehas-obeya: chat {cid}: {what} was not kept: {e}"
+            ));
+        }
     }
 
     /// The header the bridge reads the key from, named by the composer so
@@ -1205,7 +1230,7 @@ impl App {
             .and_then(|p| p.set_line_data(cid, line.seq, &line.data))
         {
             Ok(_) => self.send_line(login, factory, cid, line),
-            Err(e) => eprintln!("tehas-obeya: chat {cid}: a change to it was not kept: {e}"),
+            Err(e) => self.unkept(cid, "a change to a line", Err::<(), _>(e)),
         }
     }
 
@@ -1231,23 +1256,33 @@ impl App {
         self.pending_add(login, cid, 1);
         // Kept in the file too, so a restart that cuts the work short says
         // so in the chat instead of leaving it busy.
-        let person = self.stores.person(login).ok();
-        if let Some(p) = &person {
-            let _ = p.turn_started(cid);
-        }
+        let person = match self.stores.person(login) {
+            Ok(p) => {
+                self.unkept(cid, "the mark of a turn started", p.turn_started(cid));
+                Some(p)
+            }
+            Err(e) => {
+                self.unkept(cid, "the mark of a turn started", Err::<(), _>(e));
+                None
+            }
+        };
         self.send_chat(login, factory, cid);
         let app = Arc::clone(self);
         let (login, factory, cid) = (login.to_owned(), factory.to_owned(), cid.to_owned());
         self.spawn(async move {
             let decision = fut.await;
             if let Some(p) = &person {
-                let _ = p.turn_ended(&cid);
+                app.unkept(&cid, "the mark of a turn ended", p.turn_ended(&cid));
             }
             app.pending_add(&login, &cid, -1);
             if !app.busy(&login, &cid) {
-                if let Ok(p) = app.stores.person(&login) {
-                    let _ = p.set_unread(&cid, Some("a reply"));
-                }
+                app.unkept(
+                    &cid,
+                    "the unread mark of a reply",
+                    app.stores
+                        .person(&login)
+                        .and_then(|p| p.set_unread(&cid, Some("a reply"))),
+                );
                 app.hub.to_person(
                     &login,
                     &factory,

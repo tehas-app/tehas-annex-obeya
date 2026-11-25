@@ -26,9 +26,7 @@ use obeya_core::decide;
 use obeya_core::decide::releases::Slot;
 use obeya_core::outcomes::{Down, Fail, Refusal, Why};
 use obeya_port::industry::On;
-use obeya_store::{
-    Chat, ChatKind, Claim, Command, File, Filed, LineData, Speaker, Stale, StoreFail, Summary,
-};
+use obeya_store::{Chat, ChatKind, Claim, Command, File, Filed, LineData, Speaker, Stale, Summary};
 
 const KEEP_ALIVE: Duration = Duration::from_secs(15);
 const STREAM_LIFE: Duration = Duration::from_secs(600);
@@ -601,7 +599,11 @@ async fn ticket_chat(app: &Arc<App>, who: &Who, f: &str, n: u64) -> R {
     let Ok(p) = app.stores.person(&who.login) else {
         return store_failed();
     };
-    let _ = p.opened(f, n, app.now());
+    if let Err(e) = p.opened(f, n, app.now()) {
+        app.warn(format_args!(
+            "tehas-obeya: #{n}: its opening was not kept: {e}"
+        ));
+    }
     match p.chat_about(f, n) {
         Ok(Some(c)) => return chat_json(app, &p, &who.login, &c),
         Ok(None) => {}
@@ -627,9 +629,12 @@ async fn ticket_chat(app: &Arc<App>, who: &Who, f: &str, n: u64) -> R {
         Ok(c) => c,
         Err(_) => return store_failed(),
     };
-    let _ = app.stores.watch(&who.login, f, n, &c.cid);
-    for part in &t.parts {
-        let _ = app.stores.watch(&who.login, f, *part, &c.cid);
+    for m in std::iter::once(n).chain(t.parts.iter().copied()) {
+        app.unkept(
+            &c.cid,
+            &format!("the watch on #{m}"),
+            app.stores.watch(&who.login, f, m, &c.cid),
+        );
     }
     let app2 = Arc::clone(app);
     let (login, f2, cid) = (who.login.clone(), f.to_owned(), c.cid.clone());
@@ -750,9 +755,10 @@ async fn say(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Value) -> R {
         && !text.starts_with('/')
         && text != chat::START
     {
-        let _ = p.set_title(cid, &decide::naming::title_from(&text));
+        let title = p.set_title(cid, &decide::naming::title_from(&text));
+        app.unkept(cid, "its title", title);
     } else if c.kind == ChatKind::Wizard && c.title.is_none() && text == chat::START {
-        let _ = p.set_title(cid, "New ticket");
+        app.unkept(cid, "its title", p.set_title(cid, "New ticket"));
     }
     let line = match app.append(&who.login, f, cid, Speaker::Person, &text, data) {
         Ok(l) => l,
@@ -769,7 +775,7 @@ async fn say(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Value) -> R {
             } else {
                 format!("{n} files")
             };
-            let _ = app2.append(
+            let said = app2.append(
                 &login,
                 &f2,
                 &cid2,
@@ -777,6 +783,7 @@ async fn say(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Value) -> R {
                 &format!("Received {what}. They stay in this chat."),
                 LineData::default(),
             );
+            app2.unkept(&cid2, "the helper's line that the files came", said);
             false
         });
     } else {
@@ -1048,12 +1055,12 @@ async fn file(
     // Industry filed it, so the person is answered as filed whatever these
     // writes do. Each one that fails is said, and none is sent again: a
     // second press files nothing twice (the draft id above).
-    filed_write(cid, "the filed mark", p.set_draft(cid, Some(&d)).map(drop));
-    filed_write(cid, "the ticket's number", p.set_filed(cid, n).map(drop));
+    app.unkept(cid, "filed, but the filed mark", p.set_draft(cid, Some(&d)));
+    app.unkept(cid, "filed, but the ticket's number", p.set_filed(cid, n));
     for t in std::iter::once(n).chain(sub_ns.iter().copied()) {
-        filed_write(
+        app.unkept(
             cid,
-            &format!("the watch on #{t}"),
+            &format!("filed, but the watch on #{t}"),
             app.stores.watch(&who.login, f, t, cid),
         );
     }
@@ -1061,16 +1068,15 @@ async fn file(
         l.data.draft = Some(d);
         app.update_line(&who.login, f, cid, &l);
     }
-    if let Err(e) = app.append(
+    let said = app.append(
         &who.login,
         f,
         cid,
         Speaker::Note,
         &filing.note(&who.login),
         LineData::default(),
-    ) {
-        eprintln!("tehas-obeya: chat {cid}: filed, but the note that says so was not kept: {e}");
-    }
+    );
+    app.unkept(cid, "filed, but the note that says so", said);
     let refresh = {
         let app2 = Arc::clone(app);
         let (session, f2) = (who.industry.clone(), f.to_owned());
@@ -1084,14 +1090,6 @@ async fn file(
     ok(
         &json!({"number": n, "url": filed.url, "subs": sub_ns, "epic": filed.epic, "release": release, "version": version}),
     )
-}
-
-/// A write after industry filed a chat's draft: a failure is said, never
-/// taken for one kept.
-fn filed_write(cid: &str, what: &str, r: Result<(), StoreFail>) {
-    if let Err(e) = r {
-        eprintln!("tehas-obeya: chat {cid}: filed, but {what} was not kept: {e}");
-    }
 }
 
 fn keep(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Value) -> R {
@@ -1168,7 +1166,7 @@ fn read(app: &Arc<App>, who: &Who, f: &str, cid: &str) -> R {
         Err(r) => return r,
     };
     if c.unread.is_some() {
-        let _ = p.set_unread(cid, None);
+        app.unkept(cid, "its read mark", p.set_unread(cid, None));
         app.send_chat(&who.login, f, cid);
     }
     app.send_needs(&who.login, f);
@@ -1339,7 +1337,7 @@ async fn comment(app: &Arc<App>, who: &Who, f: &str, n: u64, body: &Value) -> R 
                 eprintln!("tehas-obeya: a chat about #{n}: {e}");
             }
             if let Ok(Some(chat)) = about {
-                let _ = app.append(
+                let said = app.append(
                     &who.login,
                     f,
                     &chat.cid,
@@ -1347,6 +1345,7 @@ async fn comment(app: &Arc<App>, who: &Who, f: &str, n: u64, body: &Value) -> R 
                     &format!("@{} posted a comment on #{n}", who.login),
                     LineData::default(),
                 );
+                app.unkept(&chat.cid, "the note of a comment posted", said);
             }
             app.hub.to_factory(f, News::TicketChanged { n });
             ok(&json!({"url": c.url}))
@@ -1655,13 +1654,17 @@ fn remove_command(app: &Arc<App>, who: &Who, f: &str, name: &str) -> R {
     let Ok(p) = app.stores.person(&who.login) else {
         return store_failed();
     };
+    // Unshared first: a command the person's file no longer has is never
+    // left shared, and a press that fails can be pressed again.
+    if app
+        .stores
+        .share_command(f, name, &who.login, None, app.now())
+        .is_err()
+    {
+        return store_failed();
+    }
     match p.remove_command(f, name) {
-        Ok(true) => {
-            let _ = app
-                .stores
-                .share_command(f, name, &who.login, None, app.now());
-            ok(&json!({"removed": true}))
-        }
+        Ok(true) => ok(&json!({"removed": true})),
         Ok(false) => error(
             StatusCode::NOT_FOUND,
             "There is no command of yours by that name.",

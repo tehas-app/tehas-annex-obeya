@@ -162,6 +162,24 @@ pub(crate) fn refuse_notes(stores: &dyn Store, login: &str) {
         .unwrap();
 }
 
+/// A failure play: `login`'s file takes no change to a line's data.
+pub(crate) fn refuse_line_data(stores: &dyn Store, login: &str) {
+    raw(&stores.person(login).unwrap())
+        .execute_batch(
+            "CREATE TRIGGER line_data_full BEFORE UPDATE OF data ON lines BEGIN SELECT RAISE(FAIL, 'full'); END;",
+        )
+        .unwrap();
+}
+
+/// A failure play: `login`'s file keeps no debug record.
+pub(crate) fn refuse_records(stores: &dyn Store, login: &str) {
+    raw(&stores.person(login).unwrap())
+        .execute_batch(
+            "CREATE TRIGGER records_full BEFORE INSERT ON records BEGIN SELECT RAISE(FAIL, 'full'); END;",
+        )
+        .unwrap();
+}
+
 /// A failure play: `login`'s file has lost its count of uses.
 pub(crate) fn lose_uses(stores: &dyn Store, login: &str) {
     raw(&stores.person(login).unwrap())
