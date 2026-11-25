@@ -1810,13 +1810,13 @@ async fn a_stream_says_nothing_more_once_its_session_ends() {
 
 /// A live stream of `w`'s factory acme, and the one reader of its events,
 /// so what one chunk leaves unfinished the next one ends.
-struct Live {
+pub(crate) struct Live {
     body: obeya::web::Out,
     frames: crate::common::Frames,
 }
 
 /// A live stream of `w`'s factory acme for cookie `c`, past its hello.
-async fn stream(w: &World, c: &str) -> Live {
+pub(crate) async fn stream(w: &World, c: &str) -> Live {
     use http_body_util::BodyExt as _;
     let req = hyper::Request::builder()
         .uri(format!("{F}/live"))
@@ -1845,7 +1845,7 @@ async fn stream(w: &World, c: &str) -> Live {
 
 /// The events the stream says until it ends or is quiet for a second; and
 /// whether it ended.
-async fn heard(live: &mut Live) -> (Vec<crate::common::Heard>, bool) {
+pub(crate) async fn heard(live: &mut Live) -> (Vec<crate::common::Heard>, bool) {
     use http_body_util::BodyExt as _;
     let mut said = Vec::new();
     loop {

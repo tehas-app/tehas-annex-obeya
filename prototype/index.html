@@ -1714,6 +1714,11 @@ function busyThen(btn, label, ms, fn) {
     fn();
   }, ms);
 }
+// A release chosen is busy and off until the move is made, as a press is.
+function choose(sel, fn) {
+  sel.disabled = true; sel.setAttribute("aria-busy", "true");
+  setTimeout(fn, LAG.short);
+}
 // Placeholder rows while something loads.
 function skeleton(rows, cls) {
   const w = el("div", "obeya-skel-wrap" + (cls ? " " + cls : ""));
@@ -2479,12 +2484,12 @@ function ticketActions(n, c, row, inSheet) {
     } else {
       const sel = el("select", "obeya-t-rel"); sel.setAttribute("aria-label", "Release of #" + n);
       RELEASES.forEach(({ name, when }, k) => { const o = el("option", null, name.split(" ")[0] + " (" + when + ")"); o.value = k; o.selected = k === ri; sel.append(o); });
-      sel.addEventListener("change", () => {
+      sel.addEventListener("change", () => choose(sel, () => {
         const k = +sel.value; closeSheet(); if (current !== c) open(c);
         moveTicket(n, k, null);
         note(AT + " moved #" + n + " to " + RELEASES[k].name.split(" ")[0], c);
         drawPresses();
-      });
+      }));
       const lab = el("label", "obeya-t-rel-l"); lab.append("Release ", sel); row.append(lab);
     }
   }
@@ -2758,12 +2763,12 @@ function epicActions(t, c, row) {
   }
   const sel = el("select", "obeya-t-rel"); sel.setAttribute("aria-label", "Release of epic #" + t.n);
   RELEASES.forEach(({ name, when }, k) => { if (!epicTakes(k, ri)) return; const o = el("option", null, name.split(" ")[0] + " (" + when + ")"); o.value = k; o.selected = k === ri; sel.append(o); });
-  sel.addEventListener("change", () => {
+  sel.addEventListener("change", () => choose(sel, () => {
     const k = +sel.value;
     moveTicket(members[0], k, null);
     note(AT + " moved epic #" + t.n + " to " + RELEASES[k].name.split(" ")[0], c);
     drawPresses();
-  });
+  }));
   const lab = el("label", "obeya-t-rel-l"); lab.append("Release ", sel); row.append(lab);
   if (isOpen(t.n)) row.append(closePress(t.n, c, t));
 }
