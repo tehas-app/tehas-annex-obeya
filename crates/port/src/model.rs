@@ -2,7 +2,7 @@
 //! in Obeya's terms. The gateway's wire is written in gateway.rs alone;
 //! the fixture and the tests answer these types.
 
-use serde_json::{Map, Value};
+use serde_json::Value;
 
 use crate::Fut;
 
@@ -71,56 +71,128 @@ pub struct ToolCall {
 }
 
 /// A call's arguments as the model gave them: an object of named fields,
-/// untrusted. A field missing or of another type reads as absent, so a
-/// tool answers a bad call with its own refusal.
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct Args(Map<String, Value>);
+/// untrusted, each read once into the kinds a tool takes (`Param`'s). A
+/// field missing or of another type reads as absent, so a tool answers a
+/// bad call with its own refusal.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Args {
+    fields: Vec<(String, Arg)>,
+    /// The object as the JSON writer gives it, for the model to be shown
+    /// again.
+    json: String,
+}
+
+/// One field of the arguments, read as the kinds a tool takes (`Param`).
+#[derive(Clone, Debug, PartialEq)]
+enum Arg {
+    /// A whole number at or above zero.
+    Number(u64),
+    Text(String),
+    List(Vec<Item>),
+    /// Any other value: a negative or broken number, a truth value, null,
+    /// an object no tool reads.
+    Other,
+}
+
+/// One item of a list field.
+#[derive(Clone, Debug, PartialEq)]
+enum Item {
+    Text(String),
+    Object(Args),
+    Other,
+}
+
+impl Default for Args {
+    fn default() -> Args {
+        Args {
+            fields: Vec::new(),
+            json: "{}".to_owned(),
+        }
+    }
+}
 
 impl Args {
     /// `text` as arguments: a JSON object, or none at all.
     pub fn parse(text: &str) -> Args {
-        match serde_json::from_str(text) {
-            Ok(Value::Object(fields)) => Args(fields),
-            _ => Args::default(),
-        }
+        let Ok(Value::Object(fields)) = serde_json::from_str(text) else {
+            return Args::default();
+        };
+        let json = serde_json::to_string(&fields).unwrap_or_default();
+        let item = |v| match v {
+            Value::String(s) => Item::Text(s),
+            Value::Object(o) => {
+                Item::Object(Args::parse(&serde_json::to_string(&o).unwrap_or_default()))
+            }
+            _ => Item::Other,
+        };
+        let fields = fields
+            .into_iter()
+            .map(|(k, v)| {
+                let arg = match v {
+                    Value::Number(n) => n.as_u64().map_or(Arg::Other, Arg::Number),
+                    Value::String(s) => Arg::Text(s),
+                    Value::Array(items) => Arg::List(items.into_iter().map(item).collect()),
+                    _ => Arg::Other,
+                };
+                (k, arg)
+            })
+            .collect();
+        Args { fields, json }
+    }
+
+    fn get(&self, key: &str) -> Option<&Arg> {
+        self.fields.iter().find(|(k, _)| k == key).map(|(_, a)| a)
     }
 
     /// A whole number at or above zero.
     pub fn number(&self, key: &str) -> Option<u64> {
-        self.0.get(key).and_then(Value::as_u64)
+        match self.get(key) {
+            Some(Arg::Number(n)) => Some(*n),
+            _ => None,
+        }
     }
 
     pub fn text(&self, key: &str) -> Option<&str> {
-        self.0.get(key).and_then(Value::as_str)
+        match self.get(key) {
+            Some(Arg::Text(t)) => Some(t),
+            _ => None,
+        }
+    }
+
+    fn list(&self, key: &str) -> &[Item] {
+        match self.get(key) {
+            Some(Arg::List(items)) => items,
+            _ => &[],
+        }
     }
 
     /// The texts of a list; what is not text is left out.
     pub fn texts(&self, key: &str) -> Vec<&str> {
-        self.0
-            .get(key)
-            .and_then(Value::as_array)
-            .into_iter()
-            .flatten()
-            .filter_map(Value::as_str)
+        self.list(key)
+            .iter()
+            .filter_map(|a| match a {
+                Item::Text(t) => Some(t.as_str()),
+                _ => None,
+            })
             .collect()
     }
 
     /// The objects of a list, each as arguments; a non-object is one with
     /// no fields, so it is refused, not skipped.
     pub fn items(&self, key: &str) -> Vec<Args> {
-        self.0
-            .get(key)
-            .and_then(Value::as_array)
-            .into_iter()
-            .flatten()
-            .map(|v| v.as_object().cloned().map(Args).unwrap_or_default())
+        self.list(key)
+            .iter()
+            .map(|a| match a {
+                Item::Object(o) => o.clone(),
+                _ => Args::default(),
+            })
             .collect()
     }
 
     /// The arguments as the model is shown them again: the bytes the JSON
     /// writer gives the same object, keys in the order they came.
     pub fn to_json(&self) -> String {
-        serde_json::to_string(&self.0).unwrap_or_default()
+        self.json.clone()
     }
 }
 
@@ -240,6 +312,7 @@ mod tests {
         let subs = a.items("subs");
         assert_eq!(subs.len(), 2);
         assert_eq!(subs[0].text("title"), Some("T"));
+        assert_eq!(subs[0].to_json(), r#"{"title":"T"}"#);
         assert_eq!(subs[1], Args::default());
         assert!(a.items("number").is_empty());
     }

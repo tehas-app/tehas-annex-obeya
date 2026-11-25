@@ -8,6 +8,7 @@
 
 use std::sync::Arc;
 
+use serde::Serialize;
 use serde_json::{Value, json};
 
 use crate::tools::{self, Ctx, Left, Offer};
@@ -110,7 +111,7 @@ fn system(
     chat: &obeya_store::Chat,
     view: Option<&Verbatim>,
     shaping: &decide::skills::Shaping,
-) -> Result<(String, Option<Value>), StoreFail> {
+) -> Result<(String, Option<String>), StoreFail> {
     let mut given = None;
     let base = if chat.kind == ChatKind::Wizard {
         SYSTEM_WIZARD
@@ -164,38 +165,42 @@ fn system(
         if let Some(doc) = view {
             let v = doc.as_json();
             let q = obeya_core::answers::read::<obeya_core::answers::Question>(&v["question"]);
-            let mut brief = json!({"says": v["state"]["says"], "text": v["text"], "actions": v["actions"],
-                                   "question": q.as_ref().map(tools::Asked::of), "millwright": v["millwright"]});
-            if let Some(t) = app.ticket(factory, n)
-                && t.frozen
-            {
-                brief["frozen"] = json!(decide::frozen::FROZEN_CANNOT);
-                if decide::state::own_frozen(&t.kind) {
-                    brief["progress"] = json!(doc.progress());
-                }
-            }
+            let frozen = app.ticket(factory, n).filter(|t| t.frozen);
+            let kind = v["state"]["kind"].as_str().unwrap_or("");
+            let lines = p.lines(&chat.cid)?;
+            let newest = crate::web::newest_press(&lines, n);
             // D16: a press that waits for the factory, the drafted blueprint
             // a question offers to file, an open session, and a turn the
             // person's own press started.
-            brief["pending"] = tools::pending_json(v);
-            brief["blueprint"] = tools::blueprint_json(v);
-            let kind = v["state"]["kind"].as_str().unwrap_or("");
-            if decide::state::blueprint_open(kind) {
-                brief["session"] = json!(format!("{SESSION_IS_OPEN} {SESSION_OPEN}"));
-            }
-            let lines = p.lines(&chat.cid)?;
-            let newest = crate::web::newest_press(&lines, n);
-            if decide::blueprint::own_turn(
-                kind,
-                newest
+            let brief = Brief {
+                says: &v["state"]["says"],
+                text: &v["text"],
+                actions: &v["actions"],
+                question: q.as_ref().map(tools::Asked::of),
+                millwright: &v["millwright"],
+                frozen: frozen.as_ref().map(|_| decide::frozen::FROZEN_CANNOT),
+                progress: frozen
                     .as_ref()
-                    .map(|(k, c, at)| (k.as_str(), c.as_deref(), *at)),
-                doc.progress().since,
-                &decide::blueprint::others_pressed(&doc.presses(), login),
-            ) {
-                brief["turn"] = json!({"started_by": "the person's own press", "say": decide::blueprint::OWN_TURN});
-            }
-            brief["untrusted"] = json!(true);
+                    .filter(|t| decide::state::own_frozen(&t.kind))
+                    .map(|_| doc.progress()),
+                pending: tools::pending(doc),
+                blueprint: tools::blueprint(doc),
+                session: decide::state::blueprint_open(kind)
+                    .then(|| format!("{SESSION_IS_OPEN} {SESSION_OPEN}")),
+                turn: decide::blueprint::own_turn(
+                    kind,
+                    newest
+                        .as_ref()
+                        .map(|(k, c, at)| (k.as_str(), c.as_deref(), *at)),
+                    doc.progress().since,
+                    &decide::blueprint::others_pressed(&doc.presses(), login),
+                )
+                .then_some(OwnTurn {
+                    started_by: "the person's own press",
+                    say: decide::blueprint::OWN_TURN,
+                }),
+                untrusted: true,
+            };
             if let Some(b) = crate::turn::fit(&brief, 8000) {
                 out.push_str(&format!("{TICKET_DATA}{b}\n"));
                 given = Some(b);
@@ -226,32 +231,61 @@ fn system(
     Ok((out, given))
 }
 
-/// `value` in at most `room` bytes of JSON, its long texts cut, or None.
-fn fit(value: &Value, room: usize) -> Option<Value> {
-    if value.to_string().len() <= room {
-        return Some(value.clone());
+/// The ticket as data in the turn's first words: industry's parts as they
+/// came (`Verbatim`), and Obeya's own reading of them.
+#[derive(Serialize)]
+struct Brief<'a> {
+    says: &'a Value,
+    text: &'a Value,
+    actions: &'a Value,
+    question: Option<tools::Asked>,
+    millwright: &'a Value,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    frozen: Option<&'static str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    progress: Option<decide::frozen::Progress>,
+    pending: Option<tools::Pending>,
+    blueprint: Option<tools::Blueprint>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    session: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    turn: Option<OwnTurn>,
+    untrusted: bool,
+}
+
+/// That the person's own press started the turn of the work, and what to
+/// say of it.
+#[derive(Serialize)]
+struct OwnTurn {
+    started_by: &'static str,
+    say: &'static str,
+}
+
+/// `value` as JSON text of at most `room` bytes, its long texts cut, or
+/// None.
+fn fit(value: &impl Serialize, room: usize) -> Option<String> {
+    let whole = serde_json::to_string(value).ok()?;
+    if whole.len() <= room {
+        return Some(whole);
     }
-    fn cut(v: &Value, chars: usize) -> Value {
-        match v {
-            Value::String(s) if s.chars().count() > chars => {
-                json!(format!(
-                    "{}\u{2026}",
-                    s.chars().take(chars).collect::<String>()
-                ))
-            }
-            Value::Array(items) => items.iter().map(|x| cut(x, chars)).collect(),
-            Value::Object(fields) => fields
-                .iter()
-                .map(|(k, x)| (k.clone(), cut(x, chars)))
-                .collect(),
-            other => other.clone(),
-        }
-    }
+    let tree = serde_json::to_value(value).ok()?;
     let mut chars = 2000;
     while chars >= 20 {
-        let c = cut(value, chars);
-        if c.to_string().len() <= room {
-            return Some(c);
+        let mut cut = tree.clone();
+        let mut open = vec![&mut cut];
+        while let Some(v) = open.pop() {
+            match v {
+                Value::String(s) if s.chars().count() > chars => {
+                    *s = format!("{}\u{2026}", s.chars().take(chars).collect::<String>());
+                }
+                Value::Array(items) => open.extend(items.iter_mut()),
+                Value::Object(fields) => open.extend(fields.values_mut()),
+                _ => {}
+            }
+        }
+        let text = cut.to_string();
+        if text.len() <= room {
+            return Some(text);
         }
         chars /= 2;
     }
@@ -353,7 +387,9 @@ pub(crate) async fn run(
         && let Some(n) = chat.ticket
     {
         let row = app.ticket(&factory, n).map(|t| json!(t));
+        // The brief as given, read back from its text.
         let state = given
+            .and_then(|b| serde_json::from_str::<Value>(&b).ok())
             .unwrap_or_else(|| json!({"unread": "The ticket could not be read for this turn."}));
         let kept = p.record(
             &cid,
@@ -481,15 +517,21 @@ pub(crate) async fn run(
         });
         for (i, c) in answer.calls.iter().enumerate() {
             let result = if i >= TOOLS_PER_ROUND {
-                json!({"error": "three tools a round are enough"})
+                tools::Outcome::refused("three tools a round are enough")
             } else {
                 tools::run(&ctx, &mut left, &tools::Tool::parse(&c.name), &c.args).await
             };
             let content = fit(&result, RESULT_BYTES)
-                .unwrap_or_else(|| json!({"error": "the result was too long"}));
+                .or_else(|| {
+                    fit(
+                        &tools::Outcome::refused("the result was too long"),
+                        RESULT_BYTES,
+                    )
+                })
+                .unwrap_or_default();
             messages.push(Message::Tool {
                 call: c.id.clone(),
-                result: Shown::new(content.to_string()),
+                result: Shown::new(content),
             });
         }
         reply = answer.text.filter(|t| !t.trim().is_empty());
@@ -689,4 +731,24 @@ fn write(
         replace_edits(app, login, factory, cid, n, first.seq);
     }
     decision
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_value_that_fits_is_written_whole() {
+        let v = json!({"b": "x", "a": [1, "y"]});
+        assert_eq!(fit(&v, 100).as_deref(), Some(r#"{"b":"x","a":[1,"y"]}"#));
+    }
+
+    #[test]
+    fn a_value_too_long_has_its_long_texts_cut_by_halves_until_it_fits() {
+        let v = json!({"a": "x".repeat(3000), "b": ["y".repeat(3000), 7], "c": {"d": "z"}});
+        let cut = json!({"a": format!("{}\u{2026}", "x".repeat(250)),
+                         "b": [format!("{}\u{2026}", "y".repeat(250)), 7], "c": {"d": "z"}});
+        assert_eq!(fit(&v, 1000), Some(cut.to_string()));
+        assert_eq!(fit(&v, 10), None);
+    }
 }
