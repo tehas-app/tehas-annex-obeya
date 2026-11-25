@@ -523,7 +523,7 @@ async fn each_envelope_reaches_the_page_byte_for_byte() {
         site(),
         Arc::new(HttpIndustry::new(&base, LANDING, Secret::new(KEY)).unwrap()),
         Arc::new(Script::default()),
-        Arc::new(LocalMemory::new(Arc::clone(&stores))),
+        Arc::new(LocalMemory::new(stores.clone())),
         stores,
         Some(Secret::new(KEY)),
     ));
@@ -992,7 +992,7 @@ async fn obeya_works_on_industrys_answers_end_to_end() {
         site(),
         Arc::new(HttpIndustry::new(&base, LANDING, Secret::new(KEY)).unwrap()),
         Arc::new(Script::default()),
-        Arc::new(LocalMemory::new(Arc::clone(&stores))),
+        Arc::new(LocalMemory::new(stores.clone())),
         stores,
         Some(Secret::new(KEY)),
     ));
@@ -1120,7 +1120,7 @@ async fn obeya_works_on_industrys_answers_end_to_end() {
         &app,
         Method::POST,
         &format!("{api}/t/431/comment"),
-        Some(json!({"text": "Per account."})),
+        Some(json!({"text": "Per account.", "answers_ask": false})),
         c,
     )
     .await;
@@ -1130,7 +1130,7 @@ async fn obeya_works_on_industrys_answers_end_to_end() {
         &app,
         Method::POST,
         &format!("{api}/t/432/comment"),
-        Some(json!({"text": "It fails."})),
+        Some(json!({"text": "It fails.", "answers_ask": false})),
         c,
     )
     .await;
@@ -1172,7 +1172,7 @@ async fn a_point_for_the_text_reaches_industry_end_to_end() {
         site(),
         Arc::new(HttpIndustry::new(&base, LANDING, Secret::new(KEY)).unwrap()),
         model,
-        Arc::new(LocalMemory::new(Arc::clone(&stores))),
+        Arc::new(LocalMemory::new(stores.clone())),
         stores,
         Some(Secret::new(KEY)),
     ));

@@ -21,7 +21,7 @@ async fn chat_with(w: &World, c: &str, text: &str) -> String {
     w.call(
         Method::POST,
         &format!("{F}/chats/{cid}/say"),
-        Some(json!({"text": text, "version": v})),
+        Some(json!({"text": text, "files": [], "version": v})),
         Some(c),
     )
     .await;

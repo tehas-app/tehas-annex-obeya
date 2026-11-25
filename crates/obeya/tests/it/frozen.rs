@@ -79,7 +79,7 @@ async fn say(w: &World, c: &str, cid: &str, text: &str) {
         .call(
             Method::POST,
             &format!("{F}/chats/{cid}/say"),
-            Some(json!({"text": text, "version": version(&got)})),
+            Some(json!({"text": text, "files": [], "version": version(&got)})),
             Some(c),
         )
         .await;

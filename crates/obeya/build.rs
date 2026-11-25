@@ -250,6 +250,44 @@ fn vendored_text(vendor: &Path, name: &str) -> String {
     fs::read_to_string(vendor.join(name)).unwrap_or_else(|_| missing(name))
 }
 
+/// The files the kit's own MANIFEST names, so the list has one owner: a
+/// `kit 1` line, then `file <sha256> <bytes> <path>` for each. A MANIFEST
+/// that says anything else stops the build.
+fn kit_files(manifest: &str) -> Vec<String> {
+    let bad = |line: &str| -> ! {
+        panic!(
+            "vendor/tehas: host/fun/kit/MANIFEST has a line it cannot read: {line:?}; \
+             run `scripts/tehas.py check`"
+        )
+    };
+    let mut lines = manifest.lines();
+    match lines.next() {
+        Some("kit 1") => {}
+        line => bad(line.unwrap_or_default()),
+    }
+    let mut names = Vec::new();
+    for line in lines {
+        let parts: Vec<&str> = line.split(' ').collect();
+        let ["file", sha, bytes, name] = parts[..] else {
+            bad(line)
+        };
+        let sha_ok = sha.len() == 64 && sha.bytes().all(|b| b.is_ascii_hexdigit());
+        let bytes_ok = !bytes.is_empty() && bytes.bytes().all(|b| b.is_ascii_digit());
+        // A path inside the kit: no empty, `.` or `..` part, so none from `/`.
+        let name_ok = name
+            .split('/')
+            .all(|p| !p.is_empty() && p != "." && p != "..");
+        if !(sha_ok && bytes_ok && name_ok) {
+            bad(line);
+        }
+        names.push(name.to_owned());
+    }
+    if names.is_empty() {
+        bad("");
+    }
+    names
+}
+
 fn main() {
     let dir = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap_or_default());
     let out_dir = PathBuf::from(std::env::var("OUT_DIR").unwrap_or_default());
@@ -261,20 +299,9 @@ fn main() {
 
     let mut files = Vec::new();
     walk(&assets, &assets, &mut files);
-    for name in [
-        "kit/MANIFEST",
-        "kit/vendor/solid.js",
-        "kit/island.js",
-        "kit/feed.js",
-        "kit/stream.js",
-        "kit/press.js",
-        "kit/request.js",
-        "kit/state.js",
-        "kit/parts.js",
-        "kit/vendor/LICENSES",
-    ] {
-        if !assets.join(name).is_file() {
-            missing(&format!("host/fun/{name}"));
+    for name in kit_files(&vendored_text(&vendor, "kit/MANIFEST")) {
+        if !assets.join("kit").join(&name).is_file() {
+            missing(&format!("host/fun/kit/{name}"));
         }
     }
     {

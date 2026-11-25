@@ -1,6 +1,6 @@
 // The mega menus' model: three rows a column, "View all" for the rest. Pure.
 import { STAGES, chatKind, chatState, chatTitle, currentSays, isCurrent, isEpic, isNext, isWizard, segs, shipped, short, stageKey, stageNameOf, words } from "./obeya-text.js";
-import { ticketOf } from "./obeya-store.js";
+import { places, ticketOf } from "./obeya-store.js";
 /** @import { Chat, Mega, Slot, State } from "./obeya-types" */
 
 const ROWS = 3;
@@ -10,7 +10,7 @@ const ABOUT = { idea: "Not in line yet", queue: "Waiting for a free lane", plan:
 /** The tickets of a release in the factory's order, the finished last. @param {State} s @param {Slot} slot */
 export function inRelease(s, slot) {
   /** @type {number[]} */
-  const ns = (slot.units || []).flatMap((u) => u.tickets.map((t) => t.issue));
+  const ns = slot.work.flatMap((u) => u.tickets.map((t) => t.issue));
   const ts = ns.map((n) => ticketOf(s, n) || { n, title: "", stage: "queue", kind: "" });
   return ts.filter((t) => !shipped(t.stage)).concat(ts.filter((t) => shipped(t.stage)));
 }
@@ -18,7 +18,7 @@ export function inRelease(s, slot) {
 /** @param {State} s @param {unknown} _p @param {number} now @returns {Mega} */
 export function model(s, _p, now) {
   const which = s.mega, ts = s.tickets || [];
-  const slots = s.releases?.slots || [];
+  const slots = places(s);
   const anchors = s.anchors, down = !s.readable && which !== "pins";
   if (down) return { which, ready: false, anchors, down };
   if (which === "tasks" && s.tickets) {

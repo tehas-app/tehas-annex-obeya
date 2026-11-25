@@ -10,8 +10,10 @@ use std::time::Duration;
 
 use http_body_util::BodyExt as _;
 use hyper::{Response, StatusCode};
+use serde::Serialize;
 use serde_json::{Value, json};
 
+use super::requests::{CloseAsk, PressAsk};
 use super::{App, Out, Who, error};
 use crate::live::News;
 use crate::tools::{self, NOT_SHARED};
@@ -19,7 +21,6 @@ use crate::turn::{self, Mode};
 use obeya_core::answers::{self, Board, Hint, RefillHint, ReleasesAnswer, Ticket, Verbatim};
 use obeya_core::asks::{AnswerAsk, AsCame, ChangeAsk, MoveAsk, Place, Press, PressKind};
 use obeya_core::decide;
-use obeya_core::decide::closing::{Asked, Field};
 use obeya_core::decide::news;
 use obeya_core::decide::releases::Slot;
 use obeya_core::decide::state::Stage;
@@ -592,10 +593,55 @@ pub(super) async fn millwright_round(app: &Arc<App>, factory: &str, session: &st
     }
 }
 
+/// The page's view of a ticket: industry's document passed through whole,
+/// in Obeya's words, with Obeya's stage, frozen and `tryIt` added. It is on
+/// R4's pass-through list (`docs/architecture.md`).
+#[derive(Serialize)]
+#[serde(transparent)]
+pub(super) struct PageView {
+    doc: Value,
+}
+
+/// What a press or a close answers the page: the sentence said, and the
+/// ticket's view after it.
+#[derive(Serialize)]
+pub(super) struct Done {
+    pub(super) said: String,
+    pub(super) view: PageView,
+}
+
+/// What a choice answers the page: the chat's version, and where the page
+/// goes next, if anywhere.
+#[derive(Serialize)]
+pub(super) struct Chosen {
+    pub(super) version: u32,
+    pub(super) go: Option<Go>,
+}
+
+/// Where the page goes after a choice: the board's milestones, planned
+/// automatically; a ticket; or another chat.
+#[derive(Serialize)]
+#[serde(untagged)]
+pub(super) enum Go {
+    Plan {
+        view: &'static str,
+        plan: &'static str,
+    },
+    Ticket {
+        ticket: u64,
+    },
+    Chat {
+        cid: String,
+    },
+}
+
+/// What a press that does not read as one is refused with.
+pub(super) const NOT_A_PRESS: &str = "That is not a press.";
+
 /// The page's view of a ticket from industry: its answer with Obeya's
 /// stage and frozen added, and where to try it in place of the preview:
 /// whenever its preview is up, at any stage (D40).
-pub(super) fn with_stage(app: &App, factory: &str, n: u64, view: Verbatim) -> Value {
+pub(super) fn with_stage(app: &App, factory: &str, n: u64, view: Verbatim) -> PageView {
     let mut plain = view;
     plain.plain_view();
     let mut v = plain.as_json().clone();
@@ -621,7 +667,7 @@ pub(super) fn with_stage(app: &App, factory: &str, n: u64, view: Verbatim) -> Va
             decide::state::frozen_now(&kind, listed.as_ref().map(|t| (t.frozen, t.kind.as_str())));
         v["frozen"] = json!(frozen);
     }
-    v
+    PageView { doc: v }
 }
 
 /// A person's press on ticket `n`, made now through industry's own press
@@ -632,9 +678,9 @@ pub(super) async fn press(
     who: &Who,
     factory: &str,
     n: u64,
-    act: &Value,
+    act: &PressAsk,
     here: Option<&str>,
-) -> Result<(String, Value), Response<Out>> {
+) -> Result<Done, Response<Out>> {
     let r = press_sent(app, who, factory, n, act, here).await;
     if !app.experimental() {
         return r;
@@ -658,7 +704,7 @@ pub(super) async fn press(
     };
     let about = ticket_chat(app, &who.login, factory, n);
     if let Some(cid) = here.map(str::to_owned).or(about) {
-        let mut data = json!({"n": n, "press": act});
+        let mut data = json!({"n": n, "press": act.whole});
         if let (Some(d), Value::Object(a)) = (data.as_object_mut(), answer) {
             d.extend(a);
         }
@@ -676,23 +722,23 @@ async fn press_sent(
     who: &Who,
     factory: &str,
     n: u64,
-    act: &Value,
+    act: &PressAsk,
     here: Option<&str>,
-) -> Result<(String, Value), Response<Out>> {
-    let kind = act["kind"].as_str().unwrap_or("").to_owned();
+) -> Result<Done, Response<Out>> {
+    let kind = act.kind.clone();
     let Some(press_kind) = PressKind::of(&kind) else {
-        return Err(error(StatusCode::BAD_REQUEST, "That is not a press."));
+        return Err(error(StatusCode::BAD_REQUEST, NOT_A_PRESS));
     };
     // A reply carries the person's words, and only them, and the adapter
     // writes its body; an answer goes by its word, read below (D26); any
     // other press goes as it came (owner's call 2).
     let choice = match press_kind {
-        PressKind::Answer => act["choice"].as_str().map(str::to_owned),
+        PressKind::Answer => act.choice.clone(),
         _ => None,
     };
     let press = match press_kind {
         PressKind::Reply => {
-            let Some(text) = act["text"].as_str().and_then(decide::blueprint::reply_of) else {
+            let Some(text) = act.text.as_deref().and_then(decide::blueprint::reply_of) else {
                 return Err(error(
                     StatusCode::BAD_REQUEST,
                     "A reply to the planner is 1 to 4000 characters.",
@@ -703,7 +749,7 @@ async fn press_sent(
         PressKind::Answer => None,
         _ => Some(Press::AsCame {
             kind: press_kind,
-            act: AsCame::of(act),
+            act: act.whole.clone(),
         }),
     };
     if let Some(t) = app.ticket(factory, n)
@@ -768,7 +814,8 @@ async fn press_sent(
         ..LineData::default()
     };
     pressed(app, who, factory, n, (&said, data, waits), here);
-    Ok((said, with_stage(app, factory, n, answer.doc)))
+    let view = with_stage(app, factory, n, answer.doc);
+    Ok(Done { said, view })
 }
 
 /// What an answer's label is refused with when the question does not
@@ -847,21 +894,9 @@ pub(super) async fn close(
     who: &Who,
     factory: &str,
     n: u64,
-    act: &Value,
-) -> Result<(String, Value), Response<Out>> {
-    let asked = Asked {
-        reason: act["reason"].as_str(),
-        note: match &act["note"] {
-            Value::Null => Field::Missing,
-            Value::String(t) => Field::Is(t.as_str()),
-            _ => Field::Other,
-        },
-        of: match &act["of"] {
-            Value::Null => Field::Missing,
-            of => of.as_u64().map_or(Field::Other, Field::Is),
-        },
-    };
-    let ask = decide::closing::close_request(n, &asked)
+    act: &CloseAsk,
+) -> Result<Done, Response<Out>> {
+    let ask = decide::closing::close_request(n, &act.asked())
         .map_err(|why| error(StatusCode::BAD_REQUEST, &why))?;
     let words = decide::closing::close_words(ask.reason.word(), ask.of);
     let task = {
@@ -892,7 +927,8 @@ pub(super) async fn close(
         None,
     );
     let said = obeya_core::plain::sentence(&decide::closing::close_said(&closed.said));
-    Ok((said, with_stage(app, factory, n, closed.view.doc)))
+    let view = with_stage(app, factory, n, closed.view.doc);
+    Ok(Done { said, view })
 }
 
 /// Industry's no to a press or a close, in its words where it gave them.
@@ -1207,7 +1243,7 @@ pub(super) async fn choose(
     cid: &str,
     line: obeya_store::Line,
     choice: &str,
-) -> Result<Value, Response<Out>> {
+) -> Result<Option<Go>, Response<Out>> {
     let login = who.login.as_str();
     let p = app
         .stores
@@ -1227,10 +1263,10 @@ pub(super) async fn choose(
         tokio::time::sleep(w.choice_time()).await;
     }
     app.send_line(login, factory, cid, &line);
-    let mut go = Value::Null;
+    let mut go = None;
     match action {
         Action::Press { n, act } => {
-            press(app, who, factory, n, &json!(act), Some(cid)).await?;
+            press(app, who, factory, n, &PressAsk::from(&act), Some(cid)).await?;
         }
         Action::Text { n, point } => {
             add_text(app, who, factory, n, &point, cid).await?;
@@ -1275,8 +1311,13 @@ pub(super) async fn choose(
             );
             app.hub.to_factory(factory, News::ReleasesChanged);
         }
-        Action::Plan => go = json!({"view": "milestones", "plan": "auto"}),
-        Action::Open { n } => go = json!({"ticket": n}),
+        Action::Plan => {
+            go = Some(Go::Plan {
+                view: "milestones",
+                plan: "auto",
+            });
+        }
+        Action::Open { n } => go = Some(Go::Ticket { ticket: n }),
         Action::Continue { cid: other, seq } => {
             let other = other.as_str();
             let there = p.chat(factory, other).map_err(|_| store_failed())?;
@@ -1322,7 +1363,9 @@ pub(super) async fn choose(
                 tokio::time::sleep(delay).await;
                 turn::run(app2, l, f, c, Mode::Message).await
             });
-            go = json!({"cid": other});
+            go = Some(Go::Chat {
+                cid: other.to_owned(),
+            });
         }
         // Keep it here, or try a failed turn again: the helper answers the
         // chat as it stands.

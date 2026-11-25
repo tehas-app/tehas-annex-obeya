@@ -326,7 +326,7 @@ impl Fx {
                 s,
                 Arc::new(FixtureIndustry(Arc::clone(&world))),
                 Arc::new(FixtureModel(Arc::clone(&world))),
-                Arc::new(LocalMemory::new(Arc::clone(&stores))),
+                Arc::new(LocalMemory::new(stores.clone())),
                 stores,
                 None,
             )
@@ -367,7 +367,7 @@ impl Fx {
         self.call(
             Method::POST,
             &format!("{F}/chats/{cid}/say"),
-            Some(json!({"text": text, "version": got["chat"]["version"]})),
+            Some(json!({"text": text, "files": [], "version": got["chat"]["version"]})),
         )
         .await;
         self.app.settled().await;
