@@ -1539,6 +1539,9 @@ The plan, `docs/plans/2026-11-21-coding-standard-v2.md`, says more
 about how the work keeps them, under "What must keep passing" and step
 O1.
 
+This section stays the one owner of what each term is. Whether a term
+holds for 1.0 as it stands is in `docs/stability.md`.
+
 ### Industry's `/obeya/*` routes, as Obeya calls them
 
 Every call carries `x-industry-obeya` (Obeya's key) and, as a person,
