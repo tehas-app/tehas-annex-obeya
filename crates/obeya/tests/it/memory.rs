@@ -489,3 +489,53 @@ async fn a_search_by_meaning_that_fails_keeps_the_words_found() {
     assert!(results[0].contains("dark mode"), "{}", results[0]);
     assert!(!results[0].contains("cannot be searched"), "{}", results[0]);
 }
+
+#[tokio::test]
+async fn memory_that_refuses_is_said_so_never_nothing_found() {
+    let w = World::new();
+    let alice = w.sign_in("alice").await;
+    said(&w, &alice, "Is dark mode on track").await;
+    let r = w
+        .call(
+            Method::POST,
+            &format!("{F}/chats"),
+            Some(json!({})),
+            Some(&alice),
+        )
+        .await;
+    let next = r.body["chat"]["cid"].as_str().unwrap().to_owned();
+    let v = r.body["chat"]["version"].clone();
+    w.memory.play(MemoryPlay::Refused);
+    let r = w
+        .call(
+            Method::GET,
+            &format!("{F}/search?q=track"),
+            None,
+            Some(&alice),
+        )
+        .await;
+    assert_eq!(r.status, 503, "{}", r.body);
+    assert_eq!(r.body["error"], "Search cannot be read just now.");
+    assert!(r.body.get("messages").is_none(), "{}", r.body);
+    // The helper is told memory cannot be searched, never that it found
+    // nothing.
+    w.model
+        .push(calls("", &[("search_memory", json!({"words": "track"}))]));
+    w.model.says("It cannot be searched now.");
+    w.call(
+        Method::POST,
+        &format!("{F}/chats/{next}/say"),
+        Some(json!({"text": "what did I say", "version": v})),
+        Some(&alice),
+    )
+    .await;
+    w.app.settled().await;
+    let asked = w.model.asked.lock().unwrap();
+    let results = results(asked.last().unwrap());
+    assert!(
+        results[0].contains("cannot be searched just now"),
+        "{}",
+        results[0]
+    );
+    assert!(!results[0].contains("found"), "{}", results[0]);
+}
