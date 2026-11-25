@@ -279,6 +279,7 @@ export type ChatNeed = { kind: string; cid: string; text: string; at: number; n?
 export type Need = TicketNeed | ChatNeed;
 export type Command = { name: string; text: string; builtin?: boolean; by?: string | null; cid?: string | null; shared?: boolean };
 export type Upload = { key: string; name: string; size: number; id: string | null };
+// `who` as the server words it: "@login", the helper's name, or "a note".
 export type MessageHit = { cid: string; seq: number; who: string; title: string; at: number; snippet: string; related?: boolean };
 export type TicketHit = { n: number; title: string; stage: string; release: string | null; pull?: number | null; related?: boolean };
 export type Related = { related: boolean };

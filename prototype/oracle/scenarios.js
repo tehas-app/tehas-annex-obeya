@@ -1801,6 +1801,20 @@ scenario("a search that cannot be read says so, never nothing found", async (p, 
   }
 });
 
+scenario("a hit names who said it: the person, the helper by name, or a note", async (p, check) => {
+  await p.press("#obeya-chats .obeya-row", "Dark mode");
+  const bot = (await p.until(() => /Dark mode/.test(p.d.getElementById("obeya-topic").textContent) && p.d.querySelector(".obeya-cw-bot")?.textContent)) || "";
+  const me = "@" + p.d.body.dataset.obeyaLogin, where = (hs) => hs.filter((h) => !h.querySelector(".obeya-num")).map((h) => h.querySelector(".obeya-where")?.textContent || "");
+  const mine = where(await p.search("dark")), helper = where(await p.search("track")), notes = where(await p.search("filed"));
+  check("the person's own line by their login", mine.some((w) => w.startsWith(me + " in Dark mode") || w.startsWith(me + " in #421 Dark mode")));
+  check("the helper's line by the helper's name", !!bot && helper.length > 0 && helper.every((w) => w.startsWith(bot + " in ")));
+  check("a note's line as a note", notes.length > 0 && notes.every((w) => w.startsWith("a note in ")));
+  check("no line is the helper's by default", !mine.concat(helper, notes).some((w) => w.startsWith("Helper ")));
+  await p.goto("/?list=search&in=chats&q=dark");
+  const from = await p.until(() => { const rs = p.all("#obeya-list-body tbody tr"); return p.d.getElementById("obeya-list").open && rs.length ? rs.map((r) => r.cells[1].textContent) : null; });
+  check("the list says the same, From", !!from && from.includes(me) && !from.includes("Helper"));
+});
+
 scenario("removing and clearing reach the search too", async (p, check) => {
   await p.press("#obeya-chats .obeya-row", "Dark mode");
   await p.until(() => /Dark mode/.test(p.d.getElementById("obeya-topic").textContent));
