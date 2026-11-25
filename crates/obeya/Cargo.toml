@@ -1,6 +1,6 @@
 [package]
 name = "obeya"
-version = "0.6.7"
+version = "1.0.0-alpha.1"
 description = "tehas-obeya: a factory's big room, where a person asks, talks and decides"
 edition.workspace = true
 rust-version.workspace = true
