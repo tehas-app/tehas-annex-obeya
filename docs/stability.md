@@ -1,9 +1,9 @@
 # Stability statement for 1.0 (part one)
 
-Date: 2026-11-25. Lane OB-24a of the beta plan. Read at main 94cfe50.
+Date: 2026-11-25. Lane OB-24a of the beta plan. Read at main dbdb3d3.
 Each item below says whether it holds for 1.0 as it stands, or what
 changes and in which lane. What each frozen term is stays written once,
-in `docs/architecture.md` "Contract" (line 1446), and this page does
+in `docs/architecture.md` "Contract" (line 1430), and this page does
 not restate it. Part two (OB-24b) adds the tenth term, the library paths
 tehas-e2e reads, and the beta's statement in the readiness report.
 
@@ -27,12 +27,12 @@ repositories name their commit. The sources outside this repository:
 | Industry's `/obeya/*` routes, as Obeya calls them | Stable. Every route Obeya calls (`crates/adapters/src/industry/http.rs:170-489`) is a public line of industry's surface (item 4). The three sentences Obeya matches (`crates/adapters/src/industry/read.rs:17-22`) are industry's `obeya-sentence` lines 1149-1151, word for word. One change is decided and additive: a ticket row's `unread`, OB-66 (item 6). |
 | The gateway's wire | Stable. The address and key (`crates/adapters/src/gateway.rs:65`, `:92`) are industry's `gateway-route ANY /<pool>/v1/<path>` and `gateway-header authorization` (surface lines 724, 726). Obeya reads 429 and 503 as busy (`gateway.rs:106`). The surface's `gateway-status` lines (728-733) list 503 but not 429, though industry's gateway answers 429 when it has no free slot (`crates/obeya/tests/gateway-answers/gateway.429.json`, recorded at industry f96d45dd). Nothing changes in Obeya. Asked of industry: list 429 or say it is internal. |
 | `config.json` | Stable, with the owner's answer on OB-20: unknown keys stay refused (decided by the owner, 2026-11-25; plan 6a A3, line 734). Each table denies unknown keys (`crates/obeya/src/config.rs:16`, `:27`, `:47`, `:77`, `:86`). One change is decided and additive: OB-45, an industry `-alpha.N` in `industry_version` (the owner accepted it; plan 6a A7, line 738). It has not landed: `is_version` takes `beta` and `rc` only (`config.rs:170-188`), a test still refuses `1.0.0-alpha.1` (`crates/obeya/tests/it/config.rs:160`), and no pull request names OB-45. |
-| The `tehas-obeya serve` command line and exit codes | Stable, with one additive change. The command line is unchanged (`crates/obeya/src/main.rs:45`); 1, 64 and 78 stand (`main.rs:206`, `:213`, `:233`, `:392`). OB-21: the owner said yes to exit 0 on a graceful SIGTERM stop (plan line 985). PR #243 adds it, open at this writing. Until it lands, 0 is not reached (`main.rs:290`, `:363`), as "Departures (R9: exit 0 is never reached)" says (`docs/architecture.md:1081`). |
-| The bridge fragment | Stable. The route and handler are `crates/obeya/src/web.rs:679` and `:738-770`; the limits, 200 notes of 60 characters, `crates/core/src/bridge.rs:12-13`; `Fragment` and `fragment` at `:61` and `:88`. Industry lists `fragment.json` as public (industry `docs/contract.md:287`). |
-| The stores' schema, with the stored JSON | Stable. The shared file is at version 1 and a person's at 3 (`crates/store/src/lib.rs:60-61`, the steps at `:66-88`). A newer file is refused (`:257-266`) with 78 (`crates/obeya/src/main.rs:206`). No beta lane changes the schema or the stored JSON: the rules forbid it. |
-| `GET /health` | Stable. `crates/obeya/src/web.rs:658`: 200, `text/plain; charset=utf-8`, `ok`. |
+| The `tehas-obeya serve` command line and exit codes | Stable, with one additive change that has landed. The command line is unchanged (`crates/obeya/src/main.rs:46`), and 1, 64 and 78 stand (`main.rs:210`, `:217`, `:267`, `:410`). OB-21: the owner said yes to exit 0 on a graceful SIGTERM stop (plan line 985). PR #243 adds it, merged at dbdb3d3: `served` returns `ExitCode::SUCCESS` after the stop (`main.rs:244-253`), held by `a_serve_runs_until_it_is_stopped_and_a_stop_by_sigterm_is_0` (`crates/obeya/tests/it/serve.rs:419`). The Contract's exit-codes row says so (`docs/architecture.md:1565`). It is additive: 0 was in the Contract and is now reached. |
+| The bridge fragment | Stable. The route and handler are `crates/obeya/src/web.rs:767` and `:826-858`; the limits, 200 notes of 60 characters, `crates/core/src/bridge.rs:12-13`; `Fragment` and `fragment` at `:61` and `:88`. Industry lists `fragment.json` as public (industry `docs/contract.md:287`). |
+| The stores' schema, with the stored JSON | Stable. The shared file is at version 1 and a person's at 3 (`crates/store/src/lib.rs:60-61`, the steps at `:66-88`). A newer file is refused (`:257-266`) with 78 (`crates/obeya/src/main.rs:210`). No beta lane changes the schema or the stored JSON: the rules forbid it. |
+| `GET /health` | Stable. `crates/obeya/src/web.rs:746`: 200, `text/plain; charset=utf-8`, `ok`. |
 | Industry's sign-in hand-off | Stable on Obeya's side: `signIn` at `crates/obeya/assets/obeya-signin.js:61-81` opens `<landing>/auth/frame` with `origin` and `challenge` (`:65`). On industry's side the route is not promised: `/auth/frame` is no line of `api/surface-2.0.txt`, and industry's contract makes every page internal (industry `docs/contract.md:135`). Nothing changes in Obeya. Asked of industry: list the hand-off in its surface, or say how 2.x keeps it. |
-| The page addresses | Stable. `crates/obeya/src/web.rs:659-677`: `/f/<f>` (a 308), `/f/<f>/`, `/f/<f>/c/<cid>`, `/f/<f>/t/<n>`. |
+| The page addresses | Stable. `crates/obeya/src/web.rs:747-765`: `/f/<f>` (a 308), `/f/<f>/`, `/f/<f>/c/<cid>`, `/f/<f>/t/<n>`. |
 
 ## 2. D31 to D34, against SPEC revision 4
 
@@ -88,7 +88,7 @@ Stable.
 
 ## 4. Industry's `api/surface-2.0.txt` against Obeya's routes
 
-Stable. Each row of the routes table (`docs/architecture.md:1490`) is a
+Stable. Each row of the routes table (`docs/architecture.md:1474`) is a
 `route` line of the surface:
 
 | Obeya calls | Surface line |
@@ -135,7 +135,7 @@ owner, 2026-11-25. OB-66 builds it.
 - Today a row whose read failed is left out of industry's lists (industry
   #1736, f96d45dd9; industry `docs/contract.md:1575`), and 2.1 keeps it
   with `"unread": true` and its last known fields
-  (`docs/architecture.md:1098`).
+  (`docs/architecture.md:1081`).
 - Obeya's `Row` (`crates/core/src/answers.rs:97-129`) has no `unread`,
   and an answer's unknown keys are left out (`answers.rs:4-5`). So,
   until OB-66 lands, such a row reads and its last known fields show as
