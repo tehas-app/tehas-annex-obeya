@@ -1031,21 +1031,14 @@ beside them.
   with `"unread": true` and its last known fields, and Obeya shows it as
   unreadable (hard rule 4).
 
-#1736 also changes the labels Obeya is given:
+The labels effect #1736 brought has ended: since industry #1746 (industry
+95f5c685) a ticket row's `labels` again lists every label shown, names
+that are not marks among them, so Obeya's board and ticket show them as
+before. `urgent` and the queue still read marks alone. Dropped on
+work-69's word, 2026-11-25.
 
-- Cause: tehas's ports carry a label only as a `Mark`, and a `Mark`'s
-  name keeps tehas's `MarkName` rule: ASCII letters, digits, `-_:./`
-  and space, 1 to 50 characters. Industry's adapter leaves any other
-  name out. So a label outside that rule is not shown in `labels` on
-  industry's `tickets` and `releases` answers and does not count for
-  `urgent`, and Obeya's board and ticket do not show it. Industry writes this as its own departure for
-  alpha.1.
-- End: industry 2.1, or sooner once tehas's ports carry a label's raw
-  name for display (tehas #3231).
-
-At 03641eb, #1736 is an open pull request into industry's
-`refactor/coding-standard-v2`, not in industry fe3f786. Both effects
-start when it lands.
+#1736 has landed in industry (f96d45dd9), so the gap above is live
+until its end.
 
 #### Ended: the store's writes, and three reads, answered `String`
 
