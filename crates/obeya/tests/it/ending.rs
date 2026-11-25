@@ -187,7 +187,10 @@ async fn every_method_ends_a_lost_sign_in_but_the_one_without_a_session() {
     let dir = TestDir::new();
     let app = app(401, json!({"error": "The session is over."}), &dir).await;
     for name in PERSON.iter().chain(FACTORY.iter()) {
-        let id = app.sessions.start("alice", "frame-alice", NOW).unwrap();
+        let id = app
+            .sessions
+            .start(app.random(), "alice", "frame-alice", NOW)
+            .unwrap();
         let heard = ask(&*app.industry, name, "frame-alice").await;
         if *name == "take" {
             assert_eq!(heard, None, "{name}");
@@ -203,7 +206,10 @@ async fn every_method_ends_a_lost_sign_in_but_the_one_without_a_session() {
 async fn every_factory_method_forgets_a_lost_reader_and_the_person_stays() {
     let dir = TestDir::new();
     let app = app(403, json!({ "error": NOT_READER }), &dir).await;
-    let id = app.sessions.start("alice", "frame-alice", NOW).unwrap();
+    let id = app
+        .sessions
+        .start(app.random(), "alice", "frame-alice", NOW)
+        .unwrap();
     let standing = Standing {
         can_read: true,
         can_file: true,

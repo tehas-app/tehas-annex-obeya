@@ -141,7 +141,7 @@ fn origins_and_urls() {
     assert!(config::is_server_url("http://10.0.3.1:8480"));
     assert!(!config::is_server_url("http://u:p@h"));
     assert_eq!(
-        obeya_port::origin::authority("http://industry.tehas:8080"),
+        obeya_adapters::origin::authority("http://industry.tehas:8080"),
         Some("industry.tehas:8080")
     );
     assert!(config::is_version("0.36.1"));

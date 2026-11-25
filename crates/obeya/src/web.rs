@@ -5,6 +5,7 @@
 
 mod api;
 mod chat;
+mod requests;
 
 pub(crate) use chat::newest_press;
 
@@ -41,6 +42,7 @@ use obeya_core::outcomes::{Down, Fail, Why};
 use obeya_port::industry::{Industry, On};
 use obeya_port::memory::{Hit, Memory};
 use obeya_port::model::Model;
+use obeya_port::random::Random;
 use obeya_port::{Fut, Secret};
 use obeya_store::{Chat, Draft, Line, LineData, Speaker, Store, Summary};
 
@@ -129,6 +131,8 @@ pub struct App {
     pub sessions: Arc<Sessions>,
     pub hub: Hub,
     clock: Box<dyn Fn() -> i64 + Send + Sync>,
+    /// The secure source of session, chat and file ids.
+    random: Arc<dyn Random>,
     /// Where the server's log lines go: stderr, or a test's list.
     log: Box<dyn Fn(std::fmt::Arguments<'_>) + Send + Sync>,
     tickets: Mutex<HashMap<String, Cache>>,
@@ -482,6 +486,7 @@ impl App {
             sessions,
             hub: Hub::default(),
             clock: Box::new(crate::clock::now_ms),
+            random: Arc::new(crate::random::System),
             log: Box::new(|said| eprintln!("{said}")),
             tickets: Mutex::new(HashMap::new()),
             pending: Mutex::new(HashMap::new()),
@@ -501,6 +506,12 @@ impl App {
     /// The same with another clock, in milliseconds. For tests.
     pub fn with_clock(mut self, f: impl Fn() -> i64 + Send + Sync + 'static) -> App {
         self.clock = Box::new(f);
+        self
+    }
+
+    /// The same with another secure source. For tests, to pin an id.
+    pub fn with_random(mut self, from: Arc<dyn Random>) -> App {
+        self.random = from;
         self
     }
 
@@ -543,6 +554,11 @@ impl App {
 
     pub fn now(&self) -> i64 {
         (self.clock)()
+    }
+
+    /// The secure source ids are made from.
+    pub fn random(&self) -> &dyn Random {
+        &*self.random
     }
 
     /// Whether the experimental parts are on (D17): `[obeya] experimental`,
