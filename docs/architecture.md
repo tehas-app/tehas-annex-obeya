@@ -1364,27 +1364,34 @@ open, and no test pins what they do today. Decided by work-69 as chief,
 
 **R7: the tests' own seams.**
 
-- Two page tests set a bare `document` on `globalThis` before they
-  import the module: `crates/obeya/assets/test/data.test.mjs:8` and
-  `crates/obeya/assets/test/routes.test.mjs:12`. Cause:
-  `obeya-data.render.js` reads `document` when it loads, and
-  `obeya-routes.js` reads the factory from `globalThis.document` on
-  each call (`at`, `obeya-routes.js:35`). End: before the beta, both
-  take the document, or the factory, from the page context (`P.d`)
-  they are given, and the stubs go.
-- `gateway-imports` allows `crates/obeya/tests/it/privacy.rs`
-  (`architecture.toml:156`), which builds a `Gateway` to write the
-  bytes each round would send the model (`sent`, `:17-27`), so the
-  privacy checks search what leaves Obeya. And `tests-gateway-wire`
-  (`architecture.toml:165`) counts `role`, `tool_calls`,
-  `tool_call_id`, `function` and `arguments`, but not `finish_reason`,
-  `total_tokens` or `["choices"][0]`, which the production check
-  `gateway-wire` (`:121`) counts. Cause: each was set when its tests
-  moved to the ports (O5), and privacy's checks were kept whole. End:
-  before the beta, privacy's checks read the bytes from a stand-in
-  gateway server, as the contract tests do, so `privacy.rs` leaves
-  `allowed`; and `tests-gateway-wire` counts the production check's
-  fields too.
+- Ended by OB-64 for the routes: `obeya-routes.js` asks for the factory
+  of the page it is given. The page hands it its document once, at the
+  start (`onPage(d)`, `obeya-routes.js:36`, called at
+  `obeya-page.js:46`, which takes the shell back from it), and `at`
+  (`:38`) reads that factory, not `globalThis.document`. So
+  `test/routes.test.mjs` and `test/bodies.test.mjs` hand it a shell
+  with `onPage`, and their bare `document` stubs are gone.
+- One page test still sets a bare `document` on `globalThis` before it
+  imports the module: `crates/obeya/assets/test/data.test.mjs:8`.
+  Cause, measured again by OB-64: it is not `obeya-data.render.js` that
+  reads `document` when it loads, but the tehas kit's Solid
+  (`kit/vendor/solid.js`, vendored from tehas), whose `html` template
+  calls `document.createTreeWalker(document, 129)` when the module is
+  imported. Every module that imports the kit (`kit/feed.js`,
+  `kit/stream.js`, `kit/state.js`, so `obeya-page.state.js` and
+  `obeya-data.render.js`) needs a document to load. Obeya does not
+  change the kit (hard rule 2). End: the kit's template reads the
+  document on first use, a change to propose in tehas; then the stub
+  goes.
+- Ended by OB-64 for the gateway: `privacy.rs`'s checks read the bytes
+  each round sends from a stand-in gateway server, as the contract
+  tests do (`sent`, `crates/obeya/tests/it/privacy.rs:16`, through
+  `on_stand_in`, `crates/obeya/tests/it/gateway_port.rs:209`, which
+  hands it the adapter as the model port). So `privacy.rs` names no
+  gateway module and left `gateway-imports`' allowed list. And
+  `tests-gateway-wire` counts `finish_reason`, `total_tokens` and an
+  answer's `["choices"][0]` too, as the production check `gateway-wire`
+  does. Both stay at 0.
 
 ### Found on the way
 
