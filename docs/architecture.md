@@ -683,14 +683,12 @@ counts `Value` there alone. `Verbatim` and `AsCame` are not in its files:
 and `asks.rs`. Widening its files to them would raise its count, so it
 stays as it is.
 
-The page's models' written floor, with its reason (`page-models-pure`,
-O8.1). The models and their pure helpers otherwise read no DOM, network,
-clock, storage, timer or randomness, and import no outer module
-(`page-models-inward`, 0):
-
-| Ambient read | Where | Why | Goes |
-| --- | --- | --- | --- |
-| `getTimezoneOffset`, `toLocaleDateString`, `getHours` | `assets/obeya-chat.model.js:16,18,112` | the browser's zone and locale, so a day and an hour are the person's own | stays |
+The page's models' written floor (`page-models-pure`, O8.1): 0. The
+models and their pure helpers read no DOM, network, clock, storage,
+timer or randomness, and import no outer module (`page-models-inward`,
+0). The person's own zone, day and hour come in as an input, `Local` in
+`assets/obeya-types.d.ts`, which `useModel` (`assets/obeya-parts.render.js`)
+reads from the browser and hands every model with the clock (OB-72).
 
 The pages' types' written floor, with its reason (`pages-untyped`,
 O8.13e): 0. The check counts only Obeya's own modules. `assets/kit` is the
@@ -1865,7 +1863,7 @@ as the table gives it.
 | `shell-clock` | R3 | 12 | 0 | 0 |
 | `page-statuses` | R4 | 38 | 0 | 0 |
 | `page-requests` | R2 | 0 | 0 | 0 |
-| `page-models-pure` | R3 | 3 | 3 | 3 |
+| `page-models-pure` | R3 | 3 | 0 | 0 |
 | `page-models-inward` | R8 | 0 | 0 | 0 |
 | `page-events` | R1 | 6 | 0 | 0 |
 | `live-kinds-pages` | R1 | 12 | 0 | 0 |
