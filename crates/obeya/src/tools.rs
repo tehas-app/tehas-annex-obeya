@@ -34,6 +34,8 @@ pub(crate) const NOT_SHARED: &str = "Chats are one-to-one, so that chat is not s
 /// A tool's answer when the person's own store cannot be read: never an
 /// empty chat or "not here".
 const CHATS_UNREAD: &str = "the person's chats cannot be read just now";
+/// Where every read result says it came from.
+const SOURCE: &str = "obeya";
 /// What the helper does instead of a point or a change while a blueprint
 /// session is open (D16).
 const ANSWER_THE_PLANNER: &str = "when the person asked to answer the planner, offer their own words with propose_press, kind reply";
@@ -484,7 +486,7 @@ struct Read<T> {
 fn read<T>(what: T) -> Read<T> {
     Read {
         what,
-        source: "obeya",
+        source: SOURCE,
         untrusted: true,
     }
 }
@@ -1352,7 +1354,7 @@ async fn read_progress(ctx: &Ctx<'_>, args: &Args) -> What {
         progress: p,
         cannot: decide::frozen::FROZEN_CANNOT,
         estimate: e,
-        source: "obeya",
+        source: SOURCE,
         untrusted: true,
         started_by: own.then_some("the person's own press"),
         say,
@@ -1516,7 +1518,10 @@ mod tests {
 
     #[test]
     fn the_answers_are_written_as_the_model_read_them_before_they_were_typed() {
-        assert_eq!(written(What::refused("no")), json!({"error": "no"}).to_string());
+        assert_eq!(
+            written(What::refused("no")),
+            json!({"error": "no"}).to_string()
+        );
         assert_eq!(
             written(What::Refused(Refused {
                 error: "e".into(),
@@ -1529,7 +1534,10 @@ mod tests {
             written(What::refused_next("e", "n")),
             json!({"error": "e", "next": "n"}).to_string()
         );
-        assert_eq!(written(What::proposed()), json!({"proposed": true}).to_string());
+        assert_eq!(
+            written(What::proposed()),
+            json!({"proposed": true}).to_string()
+        );
         assert_eq!(
             written(What::proposed_saying("s")),
             json!({"proposed": true, "say": "s"}).to_string()
@@ -1542,7 +1550,10 @@ mod tests {
             }),
             json!({"proposed": true, "enabled": false}).to_string()
         );
-        assert_eq!(written(What::offered(None)), json!({"offered": true}).to_string());
+        assert_eq!(
+            written(What::offered(None)),
+            json!({"offered": true}).to_string()
+        );
         assert_eq!(
             written(What::offered(Some("t".into()))),
             json!({"offered": true, "title": "t"}).to_string()
