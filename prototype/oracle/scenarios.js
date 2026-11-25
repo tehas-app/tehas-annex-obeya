@@ -1192,6 +1192,36 @@ scenario("frozen work is the person's to move and prioritize; its hold stays off
   check("an epic being worked on has its release to choose", !!await p.one('#obeya-presses select[aria-label="Release of epic #412"]') && !!p.byText("#obeya-presses .obeya-btn", "Prioritize"));
 });
 
+scenario("a release chosen in the ticket view is busy until the move is made, as under the box", async (p, check) => {
+  await p.goto("/t/455");
+  await p.press(".obeya-topic-open");
+  const q = () => p.d.querySelector('#obeya-sheet .obeya-sheet-pin select[aria-label="Release of #455"]');
+  const under = () => p.d.querySelector('#obeya-presses select[aria-label="Release of #455"]');
+  const sel = await p.until(q);
+  check("the ticket view has its release, free to choose", !!sel && !sel.disabled && sel.getAttribute("aria-busy") !== "true");
+  const to = sel && [...sel.options].find((o) => !o.selected && /^0\.9/.test(o.textContent));
+  check("and 0.9 among its choices", !!to);
+  await p.quiet();
+  // The busy state is held only while the move is on its way, so it is
+  // caught as it shows rather than polled for.
+  let busy = false;
+  const seen = () => { const s = q(); if (s && s.disabled && s.getAttribute("aria-busy") === "true") busy = true; };
+  const watch = new p.w.MutationObserver(seen);
+  watch.observe(p.d.getElementById("obeya-sheet"), { subtree: true, childList: true, attributes: true, attributeFilter: ["aria-busy", "disabled"] });
+  sel.value = to.value;
+  sel.dispatchEvent(new p.w.Event("change", { bubbles: true }));
+  check("the release shows it is busy and is off while it moves", await p.until(() => busy));
+  watch.disconnect();
+  check("then it is in 0.9, and its release is free again", !!await p.until(() => { const s = under(); return s && !s.disabled && s.getAttribute("aria-busy") !== "true" && /^0\.9/.test(s.selectedOptions[0]?.textContent || ""); }));
+  if (p.d.getElementById("obeya-sheet").open) await p.press("#obeya-sheet .obeya-close");
+  await p.until(() => !p.d.getElementById("obeya-sheet").open);
+  await openBoard(p);
+  // Last of the work not finished: the finished follow the separator.
+  const last = () => { const all = [...col(p, "next").querySelector(".obeya-board-list").children], sep = all.findIndex((e) => e.matches(".obeya-board-sep")); return all[(sep < 0 ? all.length : sep) - 1]; };
+  check("on the board it is last in 0.9, as a release chosen under the box puts it",
+    await p.until(() => inCol(p, "next", 455) && last()?.dataset.obeyaN === "455"));
+});
+
 // ---- Closing a ticket (D15) ----
 
 /** The Close dialog, once open. @param {any} p */
@@ -1799,6 +1829,20 @@ scenario("a search that cannot be read says so, never nothing found", async (p, 
     const said = await p.until(() => p.d.getElementById("obeya-list").open && p.d.querySelector("#obeya-list-body .obeya-list-none")?.textContent === "Search cannot be read just now.");
     check("the list of a search " + (where === "chats" ? "in one's chats" : "in tickets") + " says so too, not that nothing matches", !!said && !p.all("#obeya-list-body tbody tr").length);
   }
+});
+
+scenario("a hit names who said it: the person, the helper by name, or a note", async (p, check) => {
+  await p.press("#obeya-chats .obeya-row", "Dark mode");
+  const bot = (await p.until(() => /Dark mode/.test(p.d.getElementById("obeya-topic").textContent) && p.d.querySelector(".obeya-cw-bot")?.textContent)) || "";
+  const me = "@" + p.d.body.dataset.obeyaLogin, where = (hs) => hs.filter((h) => !h.querySelector(".obeya-num")).map((h) => h.querySelector(".obeya-where")?.textContent || "");
+  const mine = where(await p.search("dark")), helper = where(await p.search("track")), notes = where(await p.search("filed"));
+  check("the person's own line by their login", mine.some((w) => w.startsWith(me + " in Dark mode") || w.startsWith(me + " in #421 Dark mode")));
+  check("the helper's line by the helper's name", !!bot && helper.length > 0 && helper.every((w) => w.startsWith(bot + " in ")));
+  check("a note's line as a note", notes.length > 0 && notes.every((w) => w.startsWith("a note in ")));
+  check("no line is the helper's by default", !mine.concat(helper, notes).some((w) => w.startsWith("Helper ")));
+  await p.goto("/?list=search&in=chats&q=dark");
+  const from = await p.until(() => { const rs = p.all("#obeya-list-body tbody tr"); return p.d.getElementById("obeya-list").open && rs.length ? rs.map((r) => r.cells[1].textContent) : null; });
+  check("the list says the same, From", !!from && from.includes(me) && !from.includes("Helper"));
 });
 
 scenario("removing and clearing reach the search too", async (p, check) => {

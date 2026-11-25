@@ -2,7 +2,7 @@
 // address. Times sort by age: ascending is newest first. Pure.
 import { DOWN, STAGES, ago, chatKind, chatState, chatTitle, stageKey, stageName, stageNameOf, words } from "./obeya-text.js";
 import { ticketOf } from "./obeya-store.js";
-import { mark, releaseTitle } from "./obeya-search.model.js";
+import { mark, releaseTitle, whoOf } from "./obeya-search.model.js";
 import { listed, needs } from "./obeya-side.model.js";
 import { order } from "./obeya-route.js";
 
@@ -57,9 +57,9 @@ export function spec(s, now) {
     const h = s.listHits, w = s.listQ, down = h && h.down ? "Search cannot be read just now." : "";
     if (l.in === "chats") return { title: "“" + w + "” in your chats", sub: (h ? h.messages.length : 0) + " messages, newest first", ready: !!h, down,
       cols: [{ key: "text", label: "Message" }, { key: "who", label: "From" }, { key: "chat", label: "Chat" }, { key: "at", label: "When", cls: "obeya-n" }],
-      rows: (h ? h.messages : []).map((x) => ({ text: x.snippet, open: { cid: x.cid, seq: x.seq },
-        cells: { text: { mark: mark(x.snippet, w) }, who: x.who === "person" ? "@" + s.login : "Helper", chat: x.title, at: ago(x.at, now) },
-        sort: { text: x.snippet, who: x.who, chat: x.title, at: now - x.at } })) };
+      rows: (h ? h.messages : []).map((x) => { const who = whoOf(x); return { text: x.snippet, open: { cid: x.cid, seq: x.seq },
+        cells: { text: { mark: mark(x.snippet, w) }, who, chat: x.title, at: ago(x.at, now) },
+        sort: { text: x.snippet, who, chat: x.title, at: now - x.at } }; }) };
     const found = (h ? h.tickets : []).flatMap((x) => ticketOf(s, x.n) || []);
     return { title: "“" + w + "” in tickets", sub: found.length + " tickets", ready: !!h && !!s.tickets, down, cols: TICKET_COLS, rows: ticketRows(s, found) };
   }
