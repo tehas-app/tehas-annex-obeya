@@ -7,8 +7,9 @@
 # 2026-11-25: no rc stage). release.yml's tag filter lists the same forms
 # again, as globs, since GitHub reads nothing else there.
 
-release_stage='-(alpha|beta)\.[0-9]+'
+# The stages a release may have, and the one whose tehas kit may be unsigned.
 alpha_stage='-alpha\.[0-9]+'
+release_stage='-(alpha|beta)\.[0-9]+'
 
 # Whether $1 is a release version, with no v.
 release_version() { [[ $1 =~ ^[0-9]+\.[0-9]+\.[0-9]+($release_stage)?$ ]]; }

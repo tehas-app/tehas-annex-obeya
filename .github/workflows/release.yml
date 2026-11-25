@@ -123,6 +123,8 @@ jobs:
         run: |
           api=https://api.github.com/repos/$REPO
           auth=(-H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json")
+          # An alpha or a beta is published as a pre-release, so it is never
+          # the latest.
           . scripts/release-version.sh
           pre=false; prerelease "$TAG" && pre=true
           body=$(jq -n --arg tag "$TAG" --argjson pre "$pre" '{tag_name: $tag, name: $tag, draft: true, prerelease: $pre, generate_release_notes: true}')

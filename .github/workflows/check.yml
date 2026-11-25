@@ -131,13 +131,15 @@ jobs:
           BASE_REF: ${{ github.base_ref }}
         run: |
           . scripts/release-version.sh
-          check_vendored "$(crate_version)" "$BASE_REF"
+          version=$(crate_version)
+          check_vendored "$version" "$BASE_REF"
       - name: The MANIFEST matches the signed tehas release, or the tehas commit, it names
         env:
           BASE_REF: ${{ github.base_ref }}
         run: |
           . scripts/release-version.sh
-          check_vendored "$(crate_version)" "$BASE_REF" --again
+          version=$(crate_version)
+          check_vendored "$version" "$BASE_REF" --again
       - name: minisign at a pinned version, as the release takes it
         run: |
           curl -fsSL -o "$RUNNER_TEMP/minisign.tar.gz" \
