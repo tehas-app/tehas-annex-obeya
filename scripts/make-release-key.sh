@@ -11,8 +11,9 @@
 # is never on a command line or in a log. Refuses to overwrite a key that is
 # already there.
 #
-# Needs minisign 0.12 and gh signed in with rights to set the repository's
-# secrets. Exit: 0 done, 1 a step failed, 64 bad use.
+# Needs minisign 0.12, the environment `release` (docs/releasing.md, step 2),
+# and gh signed in with rights to set its secrets and the repository's
+# variables. Exit: 0 done, 1 a step failed, 64 bad use.
 set -euo pipefail
 
 repo=tehas-app/tehas-obeya

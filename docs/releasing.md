@@ -55,15 +55,21 @@ public half for step 3. By hand:
    repository.
 
 2. Store both halves in tehas-obeya's settings on GitHub. The secret goes in
-   the environment `release` and nowhere else: that environment takes only
-   `v*` tags and waits for a required reviewer, so the release job reaches
-   the key only after a person approves a tag's run. It goes in from a file
-   on standard input, so it is never on a command line:
+   the environment `release` and nowhere else. Make the environment first,
+   in the repository's settings: deployments from the tag rule `v*` only, no
+   branch rule, and a required reviewer where the plan offers one. The
+   release job then reaches the key only in a run of a `v*` tag, after the
+   reviewer approves it. The secret goes in from a file on standard input,
+   so it is never on a command line:
 
    ```
    gh secret set OBEYA_MINISIGN_SECRET_KEY --repo tehas-app/tehas-obeya --env release < obeya-minisign.key
    gh variable set OBEYA_MINISIGN_PUBLIC_KEY --repo tehas-app/tehas-obeya < obeya-minisign.pub
    ```
+
+   A repository secret of the same name would still reach every workflow,
+   on any branch, so none may be left: after a move from an older setup,
+   `gh secret delete OBEYA_MINISIGN_SECRET_KEY --repo tehas-app/tehas-obeya`.
 
    The secret is the whole key file. The variable is the whole public key
    file, two lines; the workflow checks every signature with it before it

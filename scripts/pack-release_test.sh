@@ -71,12 +71,12 @@ if command -v minisign >/dev/null; then
   # A key with a password signs with it from the environment, and never
   # without it or with another.
   printf 'test-pass\ntest-pass\n' | minisign -G -f -p "$tmp/pw.pub" -s "$tmp/pw.sec" >/dev/null 2>&1
-  OBEYA_MINISIGN_PASSWORD=test-pass "$root/scripts/sign-release.sh" v0.0.1-alpha.2 "$tmp/alpha" "$tmp/pw.sec" "$tmp/pw.pub" >/dev/null ||
+  OBEYA_MINISIGN_PASSWORD=test-pass "$root/scripts/sign-release.sh" v0.0.1-beta.1 "$tmp/beta" "$tmp/pw.sec" "$tmp/pw.pub" >/dev/null ||
     fail "a key with a password did not sign with it"
-  if OBEYA_MINISIGN_PASSWORD=wrong "$root/scripts/sign-release.sh" v0.0.1-alpha.2 "$tmp/alpha" "$tmp/pw.sec" "$tmp/pw.pub" >/dev/null 2>&1; then
+  if OBEYA_MINISIGN_PASSWORD=wrong "$root/scripts/sign-release.sh" v0.0.1-beta.1 "$tmp/beta" "$tmp/pw.sec" "$tmp/pw.pub" >/dev/null 2>&1; then
     fail "a key signed with a wrong password"
   fi
-  if env -u OBEYA_MINISIGN_PASSWORD "$root/scripts/sign-release.sh" v0.0.1-alpha.2 "$tmp/alpha" "$tmp/pw.sec" "$tmp/pw.pub" >/dev/null 2>&1; then
+  if env -u OBEYA_MINISIGN_PASSWORD "$root/scripts/sign-release.sh" v0.0.1-beta.1 "$tmp/beta" "$tmp/pw.sec" "$tmp/pw.pub" >/dev/null 2>&1; then
     fail "a key with a password signed without it"
   fi
   echo "pack-release: packs and signatures hold"

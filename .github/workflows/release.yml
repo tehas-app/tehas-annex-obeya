@@ -43,8 +43,9 @@ jobs:
     # The org's own runner, as the gate and industry's release run: GitHub's
     # hosted runners bill the account, and 0.6.5's release was refused there.
     runs-on: [self-hosted, tehas]
-    # The signing key is the environment's secret, so this job waits for the
-    # environment's reviewer, and a branch can never reach the key.
+    # The signing key is the environment's secret and no repository secret,
+    # so only a run of a v* tag reaches it, after the environment's reviewer
+    # approves (docs/releasing.md, step 2).
     environment: release
     timeout-minutes: 60
     permissions:
