@@ -1,6 +1,7 @@
 //! The program as industry starts it: fail closed before a port is bound.
 
-use std::io::{BufRead as _, BufReader, Read as _};
+use std::io::{BufRead as _, BufReader, Read as _, Write as _};
+use std::net::TcpStream;
 use std::os::unix::fs::PermissionsExt as _;
 use std::os::unix::process::ExitStatusExt as _;
 use std::path::{Path, PathBuf};
@@ -324,15 +325,10 @@ impl Drop for Killed {
     }
 }
 
-/// Exit 0 is "done", and a serve is never done by itself: it serves until
-/// it is stopped, and a stop is the signal's, with no exit code (no signal
-/// is handled, so `ExitCode::SUCCESS` after `serve` is not reached). A
-/// graceful stop that exits 0 changes this test on purpose.
-#[test]
-fn a_serve_runs_until_it_is_stopped_and_the_stop_is_the_signals() {
-    let dir = TestDir::new();
-    let state: PathBuf = dir.path().join("state");
-    let mut child = Killed(serve_fixture(&state, "127.0.0.1:0"));
+/// `serve --fixture` started on a port of the system's, once it says
+/// where it serves: the child and its address.
+fn serving(state: &Path) -> (Killed, String) {
+    let mut child = Killed(serve_fixture(state, "127.0.0.1:0"));
     // A read blocks, so stderr is read on a thread and the deadline is
     // kept here, where a start that stalls still fails.
     let err = BufReader::new(child.0.stderr.take().unwrap());
@@ -349,20 +345,201 @@ fn a_serve_runs_until_it_is_stopped_and_the_stop_is_the_signals() {
     loop {
         let left = deadline.saturating_duration_since(Instant::now());
         match said.recv_timeout(left) {
-            Ok(line) if line.contains("the fixture serves http://") => break,
-            Ok(_) => {}
+            Ok(line) => {
+                if let Some(at) = line.split("the fixture serves http://").nth(1) {
+                    let at = at.split('/').next().unwrap().to_owned();
+                    return (child, at);
+                }
+            }
             Err(RecvTimeoutError::Timeout) => panic!("the fixture did not start in 20 s"),
             Err(RecvTimeoutError::Disconnected) => panic!("the fixture ended before it served"),
         }
     }
-    std::thread::sleep(Duration::from_millis(200));
-    assert!(child.0.try_wait().unwrap().is_none(), "it ended by itself");
+}
+
+/// SIGTERM to `child`.
+fn terminate(child: &Killed) {
     let killed = Command::new("kill")
         .args(["-TERM", &child.0.id().to_string()])
         .status()
         .unwrap();
     assert!(killed.success());
-    let status = child.0.wait().unwrap();
-    assert_eq!(status.code(), None, "{status}");
-    assert_eq!(status.signal(), Some(15), "{status}");
+}
+
+/// Reads from `conn` until what it has read holds `want`, or panics after
+/// 20 s: all it has read.
+fn read_until(conn: &mut TcpStream, want: &str) -> String {
+    conn.set_read_timeout(Some(Duration::from_secs(20)))
+        .unwrap();
+    let mut got = Vec::new();
+    let mut buf = [0u8; 4096];
+    while !String::from_utf8_lossy(&got).contains(want) {
+        let n = conn.read(&mut buf).expect("an answer within 20 s");
+        assert!(
+            n > 0,
+            "ended before {want:?}: {}",
+            String::from_utf8_lossy(&got)
+        );
+        got.extend_from_slice(&buf[..n]);
+    }
+    String::from_utf8_lossy(&got).into_owned()
+}
+
+/// Waits until `at` takes no more connections: the stop has come.
+fn refused(at: &str) {
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while TcpStream::connect(at).is_ok() {
+        assert!(
+            Instant::now() < deadline,
+            "still listening 20 s after the stop"
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+/// The program's end, waited for at most 20 s.
+fn exited(child: &mut Killed) -> ExitStatus {
+    let deadline = Instant::now() + Duration::from_secs(20);
+    loop {
+        if let Some(s) = child.0.try_wait().unwrap() {
+            return s;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "still running 20 s after the stop"
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+/// Exit 0 is "done", and a serve is never done by itself: it serves until
+/// it is stopped. A stop by SIGTERM is graceful and exits 0 (decided by
+/// the owner, 2026-11-25).
+#[test]
+fn a_serve_runs_until_it_is_stopped_and_a_stop_by_sigterm_is_0() {
+    let dir = TestDir::new();
+    let state: PathBuf = dir.path().join("state");
+    let (mut child, at) = serving(&state);
+    // It answers once it serves: it has not ended by itself.
+    let mut conn = TcpStream::connect(&at).unwrap();
+    write!(
+        conn,
+        "GET /health HTTP/1.1\r\nhost: {at}\r\nconnection: close\r\n\r\n"
+    )
+    .unwrap();
+    let answer = read_until(&mut conn, "\r\n\r\nok");
+    assert!(answer.starts_with("HTTP/1.1 200"), "{answer}");
+    assert!(child.0.try_wait().unwrap().is_none(), "it ended by itself");
+    terminate(&child);
+    let status = exited(&mut child);
+    assert_eq!(status.code(), Some(0), "{status}");
+    assert_eq!(status.signal(), None, "{status}");
+}
+
+/// A page's live stream never ends by itself, so the stop ends it at once:
+/// an open stream does not hold the exit to the grace the other requests
+/// have (10 s).
+#[test]
+fn an_open_live_stream_does_not_delay_the_stop() {
+    let dir = TestDir::new();
+    let state: PathBuf = dir.path().join("state");
+    let (mut child, at) = serving(&state);
+    let mut live = TcpStream::connect(&at).unwrap();
+    write!(
+        live,
+        "GET /api/f/{}/live HTTP/1.1\r\nhost: {at}\r\n\r\n",
+        obeya::fixture::FACTORY
+    )
+    .unwrap();
+    let opened = read_until(&mut live, "event: hello");
+    assert!(opened.starts_with("HTTP/1.1 200"), "{opened}");
+    let asked = Instant::now();
+    terminate(&child);
+    let status = exited(&mut child);
+    assert_eq!(status.code(), Some(0), "{status}");
+    let took = asked.elapsed();
+    assert!(took < Duration::from_secs(5), "the stop took {took:?}");
+}
+
+/// A request open when the stop comes is answered in full before the exit,
+/// a second SIGTERM notwithstanding.
+/// `expect: 100-continue` shows the request has begun: the program asks
+/// for the body only once it reads it.
+#[test]
+fn a_request_open_at_the_stop_is_answered_before_the_exit() {
+    let dir = TestDir::new();
+    let state: PathBuf = dir.path().join("state");
+    let (mut child, at) = serving(&state);
+    let mut conn = TcpStream::connect(&at).unwrap();
+    write!(
+        conn,
+        "POST /fixture/reset HTTP/1.1\r\nhost: {at}\r\ncontent-type: application/json\r\n\
+         content-length: 2\r\nexpect: 100-continue\r\n\r\n"
+    )
+    .unwrap();
+    read_until(&mut conn, "100 Continue\r\n\r\n");
+    terminate(&child);
+    refused(&at);
+    // A second SIGTERM is heard and ignored: the stop goes on.
+    terminate(&child);
+    assert!(
+        child.0.try_wait().unwrap().is_none(),
+        "it left a request open"
+    );
+    conn.write_all(b"{}").unwrap();
+    let answer = read_until(&mut conn, "\"reset\":true");
+    assert!(answer.contains("HTTP/1.1 200"), "{answer}");
+    let status = exited(&mut child);
+    assert_eq!(status.code(), Some(0), "{status}");
+}
+
+/// A request still open when the grace ends is cut, and the serve returns
+/// all the same: however a client holds on, the stop ends well inside
+/// systemd's 90 s. In process, since the program's grace is fixed at 10 s
+/// and its command line is a frozen contract.
+#[tokio::test]
+async fn a_request_still_open_at_the_grace_is_cut_and_the_serve_returns() {
+    use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+    let w = crate::common::World::new();
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let at = listener.local_addr().unwrap();
+    let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
+    let grace = Duration::from_millis(200);
+    let stopped = async {
+        let _ = stopped.await;
+    };
+    let serving = tokio::spawn(std::sync::Arc::clone(&w.app).serve(listener, stopped, grace));
+    let mut conn = tokio::net::TcpStream::connect(at).await.unwrap();
+    // The body is asked for and never sent: the request stays open.
+    conn.write_all(
+        b"POST /health HTTP/1.1\r\nhost: obeya\r\ncontent-length: 2\r\n\
+          expect: 100-continue\r\n\r\n",
+    )
+    .await
+    .unwrap();
+    let mut got = Vec::new();
+    let mut buf = [0u8; 1024];
+    while !String::from_utf8_lossy(&got).contains("100 Continue\r\n\r\n") {
+        let n = tokio::time::timeout(Duration::from_secs(20), conn.read(&mut buf))
+            .await
+            .expect("a 100 Continue within 20 s")
+            .unwrap();
+        assert!(n > 0, "ended before it began");
+        got.extend_from_slice(&buf[..n]);
+    }
+    let asked = Instant::now();
+    stop.send(()).unwrap();
+    tokio::time::timeout(Duration::from_secs(20), serving)
+        .await
+        .expect("the serve returned within 20 s of the stop")
+        .unwrap();
+    let took = asked.elapsed();
+    assert!(took >= grace, "it returned before the grace: {took:?}");
+    // Cut: the connection ends with no answer.
+    let mut rest = Vec::new();
+    tokio::time::timeout(Duration::from_secs(20), conn.read_to_end(&mut rest))
+        .await
+        .expect("the connection ended within 20 s")
+        .unwrap();
+    assert!(rest.is_empty(), "{}", String::from_utf8_lossy(&rest));
 }
