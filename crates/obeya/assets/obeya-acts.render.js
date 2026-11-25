@@ -293,14 +293,16 @@ export async function move(P, pin, to, at) {
 
 /**
  * A move pressed under the chat's box or in the ticket view: the release
- * there shows it busy until the move ends.
+ * there shows it busy until the move ends, then it ends as a press does.
+ * @type {typeof move}
  */
-export const shift = action(function* (/** @type {Page} */ P, /** @type {Pin} */ pin, /** @type {string} */ to, /** @type {number} */ at) {
-  mark("move:" + pinNumber(pin));
-  if (yield move(P, pin, to, at)) toChat(P, pinNumber(pin));
-});
+export const shift = async (P, pin, to, at) => {
+  const n = pinNumber(pin), ok = await action(function* () { mark("move:" + n); return yield move(P, pin, to, at); })();
+  if (ok) toChat(P, n);
+  return ok;
+};
 
-/** The view closes on the ticket's chat. @param {Page} P @param {number} n */
+/** @param {Page} P @param {number} n */
 const toChat = (P, n) => { P.closeSheet(); if (P.S().cur.n !== n) P.openTicket(n); };
 
 /** A press on a ticket, as industry's ticket page makes it. */
