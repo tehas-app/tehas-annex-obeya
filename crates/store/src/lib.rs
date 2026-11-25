@@ -16,6 +16,8 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
+use obeya_core::asks::AsCame;
+use obeya_core::decide::tickets::Ticket;
 use obeya_port::memory::{Doc, Fail, Find, Index};
 use rusqlite::{Connection, OptionalExtension as _, params};
 use serde::{Deserialize, Serialize};
@@ -51,8 +53,144 @@ CREATE TABLE IF NOT EXISTS files (id TEXT PRIMARY KEY, cid TEXT NOT NULL REFEREN
   name TEXT NOT NULL, kind TEXT NOT NULL, size INTEGER NOT NULL, at INTEGER NOT NULL);
 ";
 
-/// One record of a chat's debug output (D17): when (ms), its kind, its data.
-pub type Record = (i64, String, Value);
+/// One record of a chat's debug output (D17): when (ms), its kind, and
+/// what it holds. Data that does not read as its kind's, or a kind this
+/// Obeya does not know, is none, so what shows it can say it is unread.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Record {
+    pub at: i64,
+    pub kind: RecordKind,
+    pub data: Option<RecordData>,
+}
+
+/// A debug record's kind (D17): what a turn gave the helper, or a press
+/// as sent. A word this Obeya does not know is kept as it was stored.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum RecordKind {
+    Given,
+    Sent,
+    Other(String),
+}
+
+impl RecordKind {
+    pub const GIVEN: &'static str = "given";
+    pub const SENT: &'static str = "sent";
+
+    pub fn word(&self) -> &str {
+        match self {
+            RecordKind::Given => RecordKind::GIVEN,
+            RecordKind::Sent => RecordKind::SENT,
+            RecordKind::Other(word) => word,
+        }
+    }
+
+    fn of(word: &str) -> RecordKind {
+        match word {
+            RecordKind::GIVEN => RecordKind::Given,
+            RecordKind::SENT => RecordKind::Sent,
+            _ => RecordKind::Other(word.to_owned()),
+        }
+    }
+}
+
+/// What a debug record holds, by its kind. It is stored as its fields.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(untagged)]
+pub enum RecordData {
+    Given(Given),
+    Sent(Sent),
+}
+
+impl RecordData {
+    pub fn kind(&self) -> RecordKind {
+        match self {
+            RecordData::Given(_) => RecordKind::Given,
+            RecordData::Sent(_) => RecordKind::Sent,
+        }
+    }
+
+    /// Stored data read as `kind`'s: none when it does not read so.
+    fn of(kind: &RecordKind, stored: &str) -> Option<RecordData> {
+        match kind {
+            RecordKind::Given => serde_json::from_str(stored).ok().map(RecordData::Given),
+            RecordKind::Sent => serde_json::from_str(stored).ok().map(RecordData::Sent),
+            RecordKind::Other(_) => None,
+        }
+    }
+}
+
+/// What a turn gave the helper of ticket `n` (D17): the ticket's row as
+/// the pages list it, and the brief's state. Both pass through as they
+/// were given, verbatim, as the debug output shows them (R4's
+/// pass-through list in docs/architecture.md).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Given {
+    pub n: u64,
+    #[serde(default)]
+    row: Value,
+    #[serde(default)]
+    state: Value,
+}
+
+/// What a record says in place of a brief that could not be read.
+const BRIEF_UNREAD: &str = "The ticket could not be read for this turn.";
+
+impl Given {
+    /// `row` none: the ticket is not listed. `brief` none, or text that is
+    /// not JSON: the ticket could not be read for the turn, and the record
+    /// says so.
+    pub fn new(n: u64, row: Option<&Ticket>, brief: Option<&str>) -> Given {
+        let state = brief
+            .and_then(|b| serde_json::from_str::<Value>(b).ok())
+            .unwrap_or_else(|| json!({"unread": BRIEF_UNREAD}));
+        Given {
+            n,
+            row: json!(row),
+            state,
+        }
+    }
+}
+
+/// A press sent on ticket `n` (D17): the press as the page sent it, and
+/// what came of it, "accepted" or "refused (409)" with the refusal's
+/// sentence. A refused press always keeps `refused`, null where the
+/// refusal said no sentence, as it has always been stored.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Sent {
+    pub n: u64,
+    pub press: AsCame,
+    pub answer: String,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "kept_as_null"
+    )]
+    pub refused: Option<Option<String>>,
+}
+
+/// A field that is there, if null, as `Some(None)`; one left out is none.
+fn kept_as_null<'de, D: serde::Deserializer<'de>>(
+    d: D,
+) -> Result<Option<Option<String>>, D::Error> {
+    Option::<String>::deserialize(d).map(Some)
+}
+
+/// A use the limits count: a message sent, or the model's tokens. Stored
+/// by its word.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Use {
+    Message,
+    Tokens,
+}
+
+impl Use {
+    fn word(self) -> &'static str {
+        match self {
+            Use::Message => "message",
+            Use::Tokens => "tokens",
+        }
+    }
+}
 
 /// The schema version of the shared file and of each person's file, kept
 /// in SQLite's `user_version`. A file at a higher version was written by a
@@ -424,18 +562,12 @@ pub struct Line {
     pub data: LineData,
 }
 
+/// The line as the page reads it: its data's fields beside its own, as
+/// stored. A choice's action and Obeya's own marks stay here.
 impl Serialize for Line {
     fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
-        self.page().serialize(s)
-    }
-}
-
-impl Line {
-    /// The line as the page reads it: its data's fields beside its own,
-    /// as stored. A choice's action and Obeya's own marks stay here.
-    fn page(&self) -> Value {
         let mut v = json!({"seq": self.seq, "at": self.at, "who": self.who, "text": self.text});
-        if let Value::Object(fields) = self.data.value() {
+        if let Ok(Value::Object(fields)) = serde_json::to_value(&self.data) {
             for (k, field) in &fields {
                 if k == "choices" {
                     let mut c = field.clone();
@@ -452,9 +584,11 @@ impl Line {
                 }
             }
         }
-        v
+        v.serialize(s)
     }
+}
 
+impl Line {
     /// The helper's choices in it, not yet chosen and not an offer.
     pub fn open_question(&self) -> bool {
         self.data
@@ -488,7 +622,9 @@ impl Speaker {
         }
     }
 
-    fn of(word: &str) -> Speaker {
+    /// The speaker a stored word names, as the store and memory's index
+    /// keep it.
+    pub fn of(word: &str) -> Speaker {
         match word {
             "person" => Speaker::Person,
             "helper" => Speaker::Helper,
@@ -506,8 +642,11 @@ impl Serialize for Speaker {
 }
 
 /// What a line carries beside its text. Each field is kept only when it is
-/// there, in this order, as the lines have always been stored.
+/// there, in this order, as the lines have always been stored. It
+/// serialises as it is written: the typed fields, then what was kept
+/// unread, where a field set wins over the same key kept as stored.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(remote = "Self")]
 pub struct LineData {
     /// The line a turn that could not answer leaves: no later turn is
     /// given it as an answer.
@@ -558,9 +697,39 @@ pub struct LineData {
 /// Stored data this Obeya does not read: keys it does not know, or a line's
 /// data that does not read as [`LineData`], kept as stored so that writing
 /// the line again loses nothing and the page is shown it as before.
+/// It passes through as it was stored (R4's pass-through list in
+/// docs/architecture.md).
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(transparent)]
-pub struct Rest(Map<String, Value>);
+pub struct Rest {
+    kept: Map<String, Value>,
+}
+
+impl Serialize for LineData {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        let typed = LineData {
+            rest: Rest::default(),
+            damaged: None,
+            ..self.clone()
+        };
+        let mut out = match LineData::serialize(&typed, serde_json::value::Serializer) {
+            Ok(Value::Object(out)) => out,
+            _ => Map::new(),
+        };
+        for (k, v) in &self.rest.kept {
+            if !out.contains_key(k) {
+                out.insert(k.clone(), v.clone());
+            }
+        }
+        out.serialize(s)
+    }
+}
+
+impl<'de> Deserialize<'de> for LineData {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<LineData, D::Error> {
+        LineData::deserialize(d)
+    }
+}
 
 fn is_false(b: &bool) -> bool {
     !*b
@@ -581,7 +750,7 @@ impl LineData {
             };
         };
         serde_json::from_value(Value::Object(map.clone())).unwrap_or_else(|_| LineData {
-            rest: Rest(map),
+            rest: Rest { kept: map },
             ..LineData::default()
         })
     }
@@ -592,35 +761,18 @@ impl LineData {
         // Keys this Obeya does not know always read; what is kept whole
         // did not read once and does not now.
         self.damaged.is_some()
-            || !self.rest.0.is_empty()
-                && serde_json::from_value::<LineData>(Value::Object(self.rest.0.clone())).is_err()
-    }
-
-    /// The typed fields, then what was kept unread. A field set on data
-    /// that did not read wins over the same key kept as it was stored.
-    fn value(&self) -> Value {
-        let typed = LineData {
-            rest: Rest::default(),
-            damaged: None,
-            ..self.clone()
-        };
-        let Ok(Value::Object(mut out)) = serde_json::to_value(typed) else {
-            return json!({});
-        };
-        for (k, v) in &self.rest.0 {
-            if !out.contains_key(k) {
-                out.insert(k.clone(), v.clone());
-            }
-        }
-        Value::Object(out)
+            || !self.rest.kept.is_empty()
+                && serde_json::from_value::<LineData>(Value::Object(self.rest.kept.clone()))
+                    .is_err()
     }
 
     /// The data as it is written: damaged data as it was stored, while no
     /// field is set on it; a field set wins over it, as over a key kept.
     fn written(&self) -> String {
+        let written = serde_json::to_string(self).unwrap_or_else(|_| "{}".to_owned());
         match &self.damaged {
-            Some(d) if self.value() == json!({}) => d.clone(),
-            _ => self.value().to_string(),
+            Some(d) if written == "{}" => d.clone(),
+            _ => written,
         }
     }
 
@@ -1867,13 +2019,16 @@ impl Person {
         Ok(out)
     }
 
-    /// Keeps one record of chat `cid` for its debug output (D17): `kind`
-    /// "given" or "sent", at `at` ms.
-    pub fn record(&self, cid: &str, at: i64, kind: &str, data: &Value) -> Result<(), StoreFail> {
+    /// Keeps one record of chat `cid` for its debug output (D17), at `at`
+    /// ms, under its kind's word.
+    pub fn record(&self, cid: &str, at: i64, data: &RecordData) -> Result<(), StoreFail> {
+        let Ok(written) = serde_json::to_string(data) else {
+            return Err(StoreFail::Unwritable);
+        };
         self.write(|db| {
             db.execute(
                 "INSERT INTO records (cid, at, kind, data) VALUES (?1, ?2, ?3, ?4)",
-                params![cid, at, kind, data.to_string()],
+                params![cid, at, data.kind().word(), written],
             )
             .map(drop)
         })
@@ -1885,14 +2040,16 @@ impl Person {
             let mut s =
                 db.prepare("SELECT at, kind, data FROM records WHERE cid = ?1 ORDER BY at, rowid")?;
             let rows = s.query_map([cid], |r| {
+                let kind = RecordKind::of(&r.get::<_, String>(1)?);
                 let data: String = r.get(2)?;
-                Ok((
-                    r.get(0)?,
-                    r.get(1)?,
-                    // A row that does not parse is kept as unread, so
-                    // what shows it can say so.
-                    serde_json::from_str(&data).unwrap_or_else(|_| json!({"unread": true})),
-                ))
+                // A row that does not read as its kind's is kept as
+                // unread, so what shows it can say so.
+                let data = RecordData::of(&kind, &data);
+                Ok(Record {
+                    at: r.get(0)?,
+                    kind,
+                    data,
+                })
             })?;
             rows.collect()
         })
@@ -2014,12 +2171,12 @@ impl Person {
         })
     }
 
-    /// Records a use (`message` or `tokens`) and forgets old ones.
-    pub fn used(&self, what: &str, amount: u64, at: i64) -> Result<(), StoreFail> {
+    /// Records a use and forgets old ones.
+    pub fn used(&self, what: Use, amount: u64, at: i64) -> Result<(), StoreFail> {
         self.write(|db| {
             db.execute(
                 "INSERT INTO uses (at, what, amount) VALUES (?1, ?2, ?3)",
-                params![at, what, i(amount)],
+                params![at, what.word(), i(amount)],
             )?;
             db.execute("DELETE FROM uses WHERE at < ?1", [at - USES_KEPT_MS])
                 .map(drop)
@@ -2034,11 +2191,11 @@ impl Person {
 
     /// The sum of `what` since `since`. A count that cannot be read is a
     /// failure, never 0: the caller decides what it means.
-    pub fn uses_since(&self, what: &str, since: i64) -> Result<u64, StoreFail> {
+    pub fn uses_since(&self, what: Use, since: i64) -> Result<u64, StoreFail> {
         self.read(|db| {
             db.query_row(
                 "SELECT COALESCE(SUM(amount), 0) FROM uses WHERE what = ?1 AND at >= ?2",
-                params![what, since],
+                params![what.word(), since],
                 |r| r.get::<_, i64>(0),
             )
         })

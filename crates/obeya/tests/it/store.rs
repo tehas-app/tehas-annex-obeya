@@ -2,8 +2,9 @@ use std::os::unix::fs::PermissionsExt as _;
 use std::time::{Duration, Instant};
 
 use obeya_store::{
-    Action, Chat, Choices, Draft, Line, LineData, PERSON_VERSION, Person, Queued, Rest,
-    SHARED_VERSION, Speaker, SqliteStore, Stale, Store, StoreFail,
+    Action, Chat, Choices, Draft, Given, Line, LineData, PERSON_VERSION, Person, Queued,
+    RecordData, RecordKind, Rest, SHARED_VERSION, Sent, Speaker, SqliteStore, Stale, Store,
+    StoreFail, Use,
 };
 
 use crate::common::TestDir;
@@ -1071,14 +1072,149 @@ fn pins_and_memory_that_cannot_be_read_are_a_failure_never_none() {
     assert_eq!(p.recall("\"hi\"", 5), Err(StoreFail::Unreadable));
 }
 
+/// A debug record is written as it always was (D17): its kind's word in
+/// its column, its fields in their order, the brief and the press as they
+/// came. Rows written before read as their kind's; one that does not, or of
+/// a kind this Obeya does not know, reads as unread, never guessed.
+#[test]
+fn records_are_stored_as_they_always_were() {
+    let dir = TestDir::new();
+    let stores = SqliteStore::open(dir.path(), obeya::clock::now_ms).unwrap();
+    let p = stores.person("alice").unwrap();
+    p.add_chat(&chat("k7m2q9x4a", "acme")).unwrap();
+    let given = RecordData::Given(Given::new(431, None, Some(r#"{"says":"Waits on you"}"#)));
+    let unread = RecordData::Given(Given::new(431, None, Some("not JSON")));
+    let sent = |press: &str, answer: &str, refused: Option<Option<&str>>| {
+        RecordData::Sent(Sent {
+            n: 431,
+            press: obeya_core::asks::AsCame::of(&serde_json::json!({"kind": press})),
+            answer: answer.to_owned(),
+            refused: refused.map(|r| r.map(str::to_owned)),
+        })
+    };
+    let accepted = sent("retry", "accepted", None);
+    let refused = sent(
+        "retry",
+        "refused (409)",
+        Some(Some("That press does not fit now.")),
+    );
+    for (at, data) in [(1, &given), (2, &unread), (3, &accepted), (4, &refused)] {
+        p.record("k7m2q9x4a", at, data).unwrap();
+    }
+    let db = raw(&p);
+    let rows: Vec<(String, String)> = db
+        .prepare("SELECT kind, data FROM records ORDER BY at")
+        .unwrap()
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    let words = |k: &str, d: &str| (k.to_owned(), d.to_owned());
+    assert_eq!(
+        rows,
+        [
+            words(
+                "given",
+                r#"{"n":431,"row":null,"state":{"says":"Waits on you"}}"#
+            ),
+            words(
+                "given",
+                r#"{"n":431,"row":null,"state":{"unread":"The ticket could not be read for this turn."}}"#
+            ),
+            words(
+                "sent",
+                r#"{"n":431,"press":{"kind":"retry"},"answer":"accepted"}"#
+            ),
+            words(
+                "sent",
+                r#"{"n":431,"press":{"kind":"retry"},"answer":"refused (409)","refused":"That press does not fit now."}"#
+            ),
+        ]
+    );
+    // Rows an older Obeya wrote: a refusal with no sentence, a given with
+    // no row; then one that does not read, and a kind not known here.
+    for (at, kind, data) in [
+        (
+            5,
+            "sent",
+            r#"{"n":431,"press":{"kind":"start"},"answer":"refused (502)","refused":null}"#,
+        ),
+        (6, "given", r#"{"n":431,"state":{"says":"x"}}"#),
+        (7, "sent", "not JSON"),
+        (8, "given", r#"{"state":{}}"#),
+        (9, "later", r#"{"n":431}"#),
+    ] {
+        db.execute(
+            "INSERT INTO records (cid, at, kind, data) VALUES ('k7m2q9x4a', ?1, ?2, ?3)",
+            rusqlite::params![at, kind, data],
+        )
+        .unwrap();
+    }
+    let back = p.records("k7m2q9x4a").unwrap();
+    let data: Vec<Option<RecordData>> = back.iter().map(|r| r.data.clone()).collect();
+    assert_eq!(
+        &data[..4],
+        [Some(given), Some(unread), Some(accepted), Some(refused)]
+    );
+    assert_eq!(data[4], Some(sent("start", "refused (502)", Some(None))));
+    // Written again, the refusal with no sentence keeps its null.
+    let again = data[4].clone().unwrap();
+    p.record("k7m2q9x4a", 10, &again).unwrap();
+    let written: String = db
+        .query_row("SELECT data FROM records WHERE at = 10", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(
+        written,
+        r#"{"n":431,"press":{"kind":"start"},"answer":"refused (502)","refused":null}"#
+    );
+    assert!(matches!(&data[5], Some(RecordData::Given(g)) if g.n == 431));
+    assert_eq!(data[6..], [None, None, None]);
+    let kinds: Vec<&str> = back.iter().map(|r| r.kind.word()).collect();
+    assert_eq!(
+        kinds,
+        [
+            "given", "given", "sent", "sent", "sent", "given", "sent", "given", "later"
+        ]
+    );
+    assert_eq!(back[8].kind, RecordKind::Other("later".to_owned()));
+}
+
+/// A use is kept under its word, as it always was, so the uses counted
+/// before count still.
+#[test]
+fn uses_are_stored_under_their_words() {
+    let dir = TestDir::new();
+    let stores = SqliteStore::open(dir.path(), obeya::clock::now_ms).unwrap();
+    let p = stores.person("alice").unwrap();
+    let now = obeya::clock::now_ms();
+    p.used(Use::Message, 1, now).unwrap();
+    p.used(Use::Tokens, 40, now).unwrap();
+    raw(&p)
+        .execute(
+            "INSERT INTO uses (at, what, amount) VALUES (?1, 'tokens', 2)",
+            [now],
+        )
+        .unwrap();
+    let words: Vec<String> = raw(&p)
+        .prepare("SELECT what FROM uses ORDER BY amount")
+        .unwrap()
+        .query_map([], |r| r.get(0))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    assert_eq!(words, ["message", "tokens", "tokens"]);
+    assert_eq!(p.uses_since(Use::Message, 0), Ok(1));
+    assert_eq!(p.uses_since(Use::Tokens, 0), Ok(42));
+}
+
 #[test]
 fn uses_that_cannot_be_counted_are_a_failure_never_none() {
     let dir = TestDir::new();
     let stores = SqliteStore::open(dir.path(), obeya::clock::now_ms).unwrap();
     let p = stores.person("alice").unwrap();
-    assert_eq!(p.uses_since("tokens", 0), Ok(0));
+    assert_eq!(p.uses_since(Use::Tokens, 0), Ok(0));
     lose_uses(&stores, "alice");
-    assert_eq!(p.uses_since("tokens", 0), Err(StoreFail::Unreadable));
+    assert_eq!(p.uses_since(Use::Tokens, 0), Err(StoreFail::Unreadable));
 }
 
 #[test]
