@@ -6,6 +6,15 @@
 //! statuses, and the edges of reading an answer, written from the wire
 //! table in `docs/architecture.md`.
 //!
+//! The gateway's answers are industry's, recorded by the gateway's own
+//! test and copied into `tests/gateway-answers/` with a `MANIFEST` that
+//! names industry's commit (`refresh.sh` there copies them again). Each
+//! is a fake model server's answer as the real gateway sent it on, or the
+//! gateway's own 503. Each is read here through `Gateway`, served by the
+//! stand-in as recorded. Where a recorded answer holds a case, it is used
+//! in place of one written by hand; the edges no recording has (other
+//! statuses, odd fields, limits) stay written here.
+//!
 //! These tests name the port's types, which v0.6.3 does not have, so they
 //! live apart from `gateway_samples.rs`: `tests/gateway-samples/record.sh`
 //! builds that file on the recorded commit, and this one stays out of it.
@@ -15,6 +24,8 @@ use obeya_port::Secret;
 use obeya_port::model::{
     Answer, Args, Failure, Fields, Message, Model, Param, Shown, ToolCall, ToolSpec,
 };
+use std::collections::BTreeSet;
+use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
@@ -26,7 +37,7 @@ use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio::net::TcpListener;
 
 use crate::common::{ModelPlay, URL, World, site};
-use crate::gateway_samples::{Ear, GATEWAY_KEY, MODEL, POOL, call, says, stand_in, text};
+use crate::gateway_samples::{Ear, GATEWAY_KEY, MODEL, POOL, call, stand_in, text};
 
 /// `s` for the life of the test, as a tool spec holds its words.
 fn kept(s: &str) -> &'static str {
@@ -196,11 +207,11 @@ async fn gateway(ear: &Ear) -> Gateway {
 async fn the_gateway_is_called_as_the_contract_says() {
     let ear = Ear::default();
     let g = gateway(&ear).await;
-    ear.answer(says("Hello."));
+    ear.answer(recorded("gateway.stop.json"));
     let messages = [Message::User("Hello".to_owned())];
     let a = g.ask(&messages, &[]).await.unwrap();
-    assert_eq!(a.text.as_deref(), Some("Hello."));
-    assert_eq!(a.tokens, 10);
+    assert_eq!(a.text.as_deref(), Some("Ticket 431 waits for an answer."));
+    assert_eq!(a.tokens, 128);
     let keep = ToolSpec {
         name: "keep_for_later",
         about: "Keep it.",
@@ -208,7 +219,7 @@ async fn the_gateway_is_called_as_the_contract_says() {
     };
     let tool = json!({"type": "function", "function": {"name": "keep_for_later", "description": "Keep it.",
                       "parameters": {"type": "object", "properties": {}, "required": [], "additionalProperties": false}}});
-    ear.answer(says("Kept."));
+    ear.answer(recorded("gateway.stop.json"));
     g.ask(&messages, std::slice::from_ref(&keep)).await.unwrap();
     let heard = ear.heard();
     assert_eq!(heard.len(), 2);
@@ -236,9 +247,27 @@ async fn busy_is_429_and_503_and_any_other_failure_is_other() {
     let ear = Ear::default();
     let g = gateway(&ear).await;
     let messages = [Message::User("Hello".to_owned())];
+    // The busy answers as the gateway gives them: a model server's 429 and
+    // 503 passed on, and its own 503.
+    for name in [
+        "gateway.429.json",
+        "gateway.503.relayed.json",
+        "gateway.503.json",
+    ] {
+        let (status, body) = recorded(name);
+        let words: Value = serde_json::from_str(&body).unwrap();
+        let words = words["error"]["message"].as_str().unwrap().to_owned();
+        ear.answer((status, body));
+        let before = ear.heard().len();
+        let got = g.ask(&messages, &[]).await;
+        assert_eq!(got, Err(Failure::Busy), "{name}");
+        // Asked once: the adapter does not retry (R6).
+        assert_eq!(ear.heard().len(), before + 1, "{name}");
+        // The server's words go nowhere.
+        assert!(!format!("{got:?}").contains(&words), "{name}");
+    }
+    // Statuses no recording has.
     for (status, want) in [
-        (429, Failure::Busy),
-        (503, Failure::Busy),
         (500, Failure::Other),
         (404, Failure::Other),
         (401, Failure::Other),
@@ -320,8 +349,10 @@ async fn an_answer_too_long_or_cut_short_is_unreadable() {
     let unreadable = Err(Failure::Unreadable {
         tokens: max_tokens_of(&g, &messages),
     });
-    let (_, small) = says("x");
-    let big = small.replace("\"x\"", &format!("\"{}\"", "x".repeat(1 << 20)));
+    let (_, small) = recorded("gateway.stop.json");
+    let said = "\"Ticket 431 waits for an answer.\"";
+    assert!(small.contains(said));
+    let big = small.replace(said, &format!("\"{}\"", "x".repeat(1 << 20)));
     ear.answer((200, big));
     assert_eq!(g.ask(&messages, &[]).await, unreadable);
     assert_eq!(ear.heard().len(), 1);
@@ -412,6 +443,135 @@ async fn an_unreadable_answer_with_no_usage_charges_the_requests_max_tokens() {
     assert_eq!(w.model.asked.lock().unwrap().len(), 1);
 }
 
+// ------------------------------------------- industry's recorded answers
+
+const ANSWERS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/gateway-answers");
+
+/// Every recorded answer, by name, as industry's gateway test writes them.
+const RECORDED: [&str; 8] = [
+    "gateway.429.json",
+    "gateway.503.json",
+    "gateway.503.relayed.json",
+    "gateway.length.json",
+    "gateway.no-usage.json",
+    "gateway.stop.json",
+    "gateway.tools.object.json",
+    "gateway.tools.string.json",
+];
+
+fn answer_text(name: &str) -> String {
+    std::fs::read_to_string(Path::new(ANSWERS).join(name)).unwrap_or_else(|e| panic!("{name}: {e}"))
+}
+
+/// A recorded answer as the stand-in serves it: its status, and its body
+/// as the gateway sent it (the sample keeps the body as JSON, in the
+/// order it came).
+fn recorded(name: &str) -> (u16, String) {
+    let v: Value =
+        serde_json::from_str(&answer_text(name)).unwrap_or_else(|e| panic!("{name}: {e}"));
+    let status = u16::try_from(v["status"].as_u64().expect("a status")).unwrap();
+    assert!(v["body"].is_object(), "{name}: a body");
+    (status, v["body"].to_string())
+}
+
+#[test]
+fn the_answers_manifest_names_industrys_commit_and_every_answer_whole() {
+    let manifest = answer_text("MANIFEST");
+    let mut lines = manifest.lines().filter(|l| !l.starts_with('#'));
+    let commit = lines
+        .next()
+        .and_then(|l| l.strip_prefix("industry "))
+        .expect("the industry commit");
+    assert_eq!(commit.len(), 40, "a whole commit: {commit}");
+    let mut named = BTreeSet::new();
+    for l in lines {
+        let (sum, name) = l.split_once("  ").expect("sum  name");
+        let got =
+            obeya_core::digest::hex(&obeya_core::digest::sha256(answer_text(name).as_bytes()));
+        assert_eq!(got, sum, "{name} was changed after it was copied");
+        named.insert(name.to_owned());
+    }
+    let there: BTreeSet<String> = std::fs::read_dir(ANSWERS)
+        .unwrap()
+        .filter_map(|e| e.ok()?.file_name().into_string().ok())
+        .filter(|n| n.ends_with(".json"))
+        .collect();
+    assert_eq!(there, named, "every answer is in the manifest, and no more");
+    let all: BTreeSet<String> = RECORDED.iter().map(|n| (*n).to_owned()).collect();
+    assert_eq!(named, all, "each recorded answer is read below");
+}
+
+/// Each answer industry recorded, served as recorded and read through
+/// `Gateway` with the port's outcome: words, tool calls with their
+/// arguments as text and as an object alike, an answer cut at its
+/// `max_tokens`, one with no usage charged `USAGE_MISSING`, and the busy
+/// statuses.
+#[tokio::test]
+async fn each_recorded_answer_reads_through_the_gateway_as_the_port_says() {
+    let ear = Ear::default();
+    let g = gateway(&ear).await;
+    let messages = [Message::User("Hello".to_owned())];
+    let said = |text: &str, tokens, cut| {
+        Ok(Answer {
+            text: Some(text.to_owned()),
+            calls: vec![],
+            tokens,
+            cut,
+        })
+    };
+    let read_ticket = Ok(Answer {
+        text: None,
+        calls: vec![ToolCall {
+            id: "call-1".to_owned(),
+            name: "read_ticket".to_owned(),
+            args: Args::parse(r#"{"issue":431}"#),
+        }],
+        tokens: 128,
+        cut: false,
+    });
+    let cases = [
+        (
+            "gateway.stop.json",
+            said("Ticket 431 waits for an answer.", 128, false),
+        ),
+        ("gateway.tools.string.json", read_ticket.clone()),
+        ("gateway.tools.object.json", read_ticket),
+        (
+            "gateway.length.json",
+            said("Ticket 431 waits for", 128, true),
+        ),
+        (
+            "gateway.no-usage.json",
+            said(
+                "Ticket 431 waits for an answer.",
+                gateway::USAGE_MISSING,
+                false,
+            ),
+        ),
+        ("gateway.429.json", Err(Failure::Busy)),
+        ("gateway.503.relayed.json", Err(Failure::Busy)),
+        ("gateway.503.json", Err(Failure::Busy)),
+    ];
+    let read: BTreeSet<&str> = cases.iter().map(|(name, _)| *name).collect();
+    assert_eq!(
+        read,
+        RECORDED.into_iter().collect(),
+        "every recorded answer"
+    );
+    for (name, want) in cases {
+        ear.answer(recorded(name));
+        let before = ear.heard().len();
+        let got = g.ask(&messages, &[]).await;
+        assert_eq!(got, want, "{name}");
+        assert_eq!(ear.heard().len(), before + 1, "{name}: asked once");
+        if let Ok(a) = &got {
+            for c in &a.calls {
+                assert_eq!(c.args.number("issue"), Some(431), "{name}");
+            }
+        }
+    }
+}
+
 // ------------------------------------------- an answer's edges, read
 
 fn answer_of(message: Value, finish: &str, usage: Value) -> Vec<u8> {
@@ -483,24 +643,17 @@ fn a_count_of_zero_or_none_counts_as_missing() {
         assert_eq!(a.tokens, 4000, "{usage}");
         assert_eq!(a.text.as_deref(), Some("Hi"));
     }
-    let a = gateway::read(
-        &answer_of(message, "stop", json!({"total_tokens": 12})),
-        ASKED,
-    )
-    .unwrap();
-    assert_eq!(a.tokens, 12);
+    // No usage at all, and a count that reads, are the recorded answers'
+    // (`each_recorded_answer_reads_through_the_gateway_as_the_port_says`).
 }
 
 #[test]
 fn an_answer_that_did_not_finish_is_cut() {
     let words = json!({"role": "assistant", "content": "Half a"});
     let usage = json!({"total_tokens": 7});
-    for (finish, cut) in [
-        ("stop", false),
-        ("tool_calls", false),
-        ("length", true),
-        ("content_filter", true),
-    ] {
+    // `stop`, `tool_calls` and `length` are the recorded answers'
+    // (`each_recorded_answer_reads_through_the_gateway_as_the_port_says`).
+    for (finish, cut) in [("content_filter", true), ("an_unknown_reason", true)] {
         let a = gateway::read(&answer_of(words.clone(), finish, usage.clone()), ASKED).unwrap();
         assert_eq!(a.cut, cut, "{finish}");
     }

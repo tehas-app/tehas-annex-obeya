@@ -894,22 +894,40 @@ places in Rust still compare the raw word:
   they enter, and `decide::presses` takes `PressKind`. A check on the
   raw press words, with `asks.rs` allowed, holds it at 0.
 
-#### Departures (R7: recorded answers for the gateway and vipune)
+#### Departures (R7: recorded answers for vipune, and none against a live model)
 
 R7 asks that the adapters' contract tests run on recorded samples.
 Industry's answers are recorded (`tests/industry-samples/`, from
 industry itself). Obeya's requests to the gateway are recorded too
 (`tests/gateway-samples/`, from v0.6.3, a38547a3, against a stand-in
-server). The gateway's answers have only been written by hand, from the
-wire table. vipune has no recorded samples: `VipuneMemory`'s tests run
+server). The gateway's answers are recorded by industry
+(`tests/gateway-answers/`, copied by its `refresh.sh` with a `MANIFEST`
+naming industry's commit): the gateway's own test
+(`crates/gateway/tests/it/samples.rs` in tehas-industry) runs the real
+gateway on a fake model server and keeps what the gateway sent on, and
+the 503 of a pool with no model server is the gateway's own.
+`tests/it/gateway_port.rs` reads each through `Gateway`: words, tool
+calls with their arguments as text and as an object, an answer cut at
+`length`, one with no usage charged `USAGE_MISSING`, and `Busy` for
+429, a relayed 503 and the gateway's own 503. The hand-written answers
+there stay only for the edges no recording has (other statuses, odd
+fields, limits); the turns in `gateway_samples.rs` keep answers written
+in words of their own.
+
+So the gateway's answers are not recorded against a live model. That is
+enough for R7's gateway half (the chief's ruling R7g, 2026-11-25):
+Obeya's contract is the gateway's wire, and the gateway passes the model
+server's answer on as it came. No live key is asked for.
+
+vipune has no recorded samples: `VipuneMemory`'s tests run
 on stand-in `vipune` programs written in the test
 (`tests/it/memory.rs:150-228`), not on recorded output of a vipune
 build.
 
-- Cause: recording needs a live gateway key and a vipune build, which
-  the branch's checks do not have.
-- End: contract tests on recorded real answers for the gateway and on
-  vipune's recorded output move past alpha.1, and land before the beta.
+- Cause: recording needs a vipune build, which the branch's checks do
+  not have; a live model needs a key, which R7g does not ask for.
+- End: vipune's recorded output, before the beta. The gateway's half
+  is ended by the recorded answers above.
 
 #### Departures (R1: words with no owner yet)
 
@@ -1309,7 +1327,7 @@ all:
 | Frozen | Section below | Held by |
 | --- | --- | --- |
 | Industry's `/obeya/*` routes: what Obeya sends and what it expects | Industry's `/obeya/*` routes, as Obeya calls them | `crates/adapters/src/industry/http.rs`, `crates/core/src/asks.rs`, `crates/core/src/answers.rs`; the samples in `tests/industry-samples/`, read by `tests/it/industry_samples.rs` |
-| The gateway's wire | The gateway's wire | `crates/adapters/src/gateway.rs`, the tools in `src/tools.rs`; the samples in `tests/gateway-samples/`, read by `tests/it/gateway_samples.rs` and `tests/it/gateway_port.rs` |
+| The gateway's wire | The gateway's wire | `crates/adapters/src/gateway.rs`, the tools in `src/tools.rs`; the samples in `tests/gateway-samples/`, read by `tests/it/gateway_samples.rs` and `tests/it/gateway_port.rs`; the gateway's answers, recorded by industry, in `tests/gateway-answers/`, read by `tests/it/gateway_port.rs` |
 | `config.json` | `config.json` | `src/config.rs`; `tests/it/config.rs` on industry's sample |
 | The `tehas-obeya serve` command line and exit codes | The `tehas-obeya serve` command line and exit codes | `src/main.rs`; `tests/it/serve.rs`: 64 (`bad_arguments_are_64`), 78 for a setting or secret (`every_missing_setting_is_named_and_is_78`, `a_secret_readable_by_others_is_refused_without_its_value`) and for a newer store (`a_store_a_newer_obeya_wrote_is_78`), 1 (`a_failure_that_is_not_a_setting_is_1`), and how a serve ends (`a_serve_runs_until_it_is_stopped_and_the_stop_is_the_signals`) |
 | The bridge fragment | The bridge fragment | `crates/core/src/bridge.rs`, the route in `src/web.rs`; `tests/industry-samples/fragment.json`, read by `tests/it/industry_samples.rs` |
@@ -1388,7 +1406,9 @@ The tools Obeya offers, their names, descriptions and parameters, are
 written by `tools.rs` and held byte for byte by the samples in
 `tests/gateway-samples/`, recorded on v0.6.3. One change to the tool set
 since: the stage filter of `list_tickets` offers `idea` first, the Idea
-stage of D22 (the owner, 2026-11-22).
+stage of D22 (the owner, 2026-11-22). The answers and the busy statuses
+are held by industry's recordings in `tests/gateway-answers/`, read
+through `Gateway` by `tests/it/gateway_port.rs`.
 
 ### `config.json`
 
