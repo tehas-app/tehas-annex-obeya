@@ -10,17 +10,23 @@ use bytes::Bytes;
 use hyper::header::{self, HeaderMap, HeaderValue};
 use hyper::{Method, Response, StatusCode};
 use serde::Serialize;
+use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
 
 use super::chat;
+use super::requests::{
+    AddCommandBody, AnchorsBody, ApplyBody, Body, ChooseBody, ClearAsk, CommentBody, DraftBody,
+    MoveBody, PinBody, PressAsk, PressLineBody, ReleaseBody, RemoveBody, ReportBody, SayBody,
+    SessionAsk, ShareBody, TicketAct, UploadBody, Versioned,
+};
 use super::{App, Out, Who, error, json_reply, ok, sign_in};
 use crate::config::Limits;
 use crate::live::{ChannelBody, KEEP_OPEN, News};
 use crate::turn::{self, Mode};
 use obeya_core::answers::{Answered, Board, Comment, ReleasesAnswer, SlotWord, Ticket};
 use obeya_core::asks::{
-    ApplyAsk, AsCame, CommentAsk, FileAsk, MoveAsk, Place, ReleaseKind, ReportAsk, SubAsk,
+    ApplyAsk, CommentAsk, FileAsk, MoveAsk, Place, ReleaseKind, ReportAsk, SubAsk,
 };
 use obeya_core::decide;
 use obeya_core::decide::releases::Slot;
@@ -55,22 +61,18 @@ fn store_failed() -> R {
     error(StatusCode::INTERNAL_SERVER_ERROR, super::WENT_WRONG)
 }
 
-/// The request's body as a JSON object; an empty body is `{}`.
-fn object(raw: &[u8]) -> Result<Value, R> {
-    if raw.is_empty() {
-        return Ok(json!({}));
-    }
-    match serde_json::from_slice::<Value>(raw) {
-        Ok(v @ Value::Object(_)) => Ok(v),
-        _ => Err(bad("The request must be a JSON object.")),
-    }
+/// What a request whose body does not read as its route's says, where the
+/// route has no sentence of its own.
+const NOT_READ: &str = "The request does not read as the page sends it.";
+
+/// The body read as the route's request `T`; one that does not read is
+/// refused with `why`.
+fn asked<T: DeserializeOwned>(body: &Body, why: &str) -> Result<T, R> {
+    body.read().ok_or_else(|| bad(why))
 }
 
-fn version_of(body: &Value) -> Result<u32, R> {
-    body["version"]
-        .as_u64()
-        .and_then(|v| u32::try_from(v).ok())
-        .ok_or_else(|| bad("The request names no version of the chat."))
+fn version_of(body: &Body) -> Result<u32, R> {
+    asked::<Versioned>(body, "The request names no version of the chat.").map(|v| v.version)
 }
 
 pub(super) async fn route(
@@ -89,9 +91,8 @@ pub(super) async fn route(
     if writes && !app.is_from_page(headers) {
         return error(StatusCode::FORBIDDEN, super::NOT_FROM_PAGE);
     }
-    let body = match object(raw) {
-        Ok(b) => b,
-        Err(r) => return r,
+    let Some(body) = Body::of(raw) else {
+        return bad("The request must be a JSON object.");
     };
     if let (&Method::POST, ["session"]) = (method, s.as_slice()) {
         return session(app, &body).await;
@@ -128,12 +129,15 @@ fn unreserved(s: &str) -> bool {
         .all(|b| b.is_ascii_alphanumeric() || b"-._~".contains(&b))
 }
 
-async fn session(app: &Arc<App>, body: &Value) -> R {
+async fn session(app: &Arc<App>, body: &Body) -> R {
     if let Some(w) = app.fixture() {
         return ok(&json!({"login": w.login()}));
     }
-    let code = body["code"].as_str().unwrap_or("");
-    let verifier = body["verifier"].as_str().unwrap_or("");
+    let SessionAsk { code, verifier } = match asked(body, NOT_READ) {
+        Ok(a) => a,
+        Err(r) => return r,
+    };
+    let (code, verifier) = (code.as_str(), verifier.as_str());
     if code.is_empty() || code.len() > 256 || !unreserved(code) {
         return sign_in();
     }
@@ -154,7 +158,7 @@ async fn session(app: &Arc<App>, body: &Value) -> R {
         Ok(_) | Err(_) => return sign_in(),
     };
     let login = login.to_lowercase();
-    let Ok(id) = app.sessions.start(&login, frame, app.now()) else {
+    let Ok(id) = app.sessions.start(app.random(), &login, frame, app.now()) else {
         return store_failed();
     };
     with_cookie(ok(&json!({"login": login})), &app.cookie(&id, None))
@@ -168,8 +172,11 @@ async fn signout(app: &Arc<App>, who: &Who) -> R {
     with_cookie(ok(&json!({"signed_out": true})), &app.cookie("", Some(0)))
 }
 
-fn clear(app: &Arc<App>, who: &Who, body: &Value) -> R {
-    if body["confirm"] != json!("clear") {
+fn clear(app: &Arc<App>, who: &Who, body: &Body) -> R {
+    let confirmed = body
+        .read::<ClearAsk>()
+        .is_some_and(|a| a.confirm == "clear");
+    if !confirmed {
         return bad("Clearing needs its confirmation.");
     }
     // The chats the pages are told are gone; chats that cannot be read
@@ -214,7 +221,7 @@ async fn factory(
     method: &Method,
     rest: &[&str],
     q: Option<&str>,
-    body: &Value,
+    body: &Body,
 ) -> R {
     match (method, rest) {
         (&Method::GET, ["state"]) => state(app, who, f, &st).await,
@@ -240,8 +247,9 @@ async fn factory(
             releases_reply(app, who, app.industry.plan(on(who, f)).await)
         }
         (&Method::POST, ["releases", "apply"]) => {
-            let ask = ApplyAsk {
-                basis: AsCame::of(&body["basis"]),
+            let ask = match asked::<ApplyBody>(body, NOT_READ) {
+                Ok(a) => ApplyAsk { basis: a.basis },
+                Err(r) => return r,
             };
             let r = releases_reply(app, who, app.industry.apply(on(who, f), &ask).await);
             if r.status() == StatusCode::OK {
@@ -252,7 +260,8 @@ async fn factory(
         // The two presses of a release (D10), as the person: neither merges
         // on its own.
         (&Method::POST, ["releases", step @ ("prepare" | "release")]) => {
-            let Some(kind) = body["kind"].as_str().and_then(ReleaseKind::of) else {
+            let kind = body.read::<ReleaseBody>();
+            let Some(kind) = kind.and_then(|b| ReleaseKind::of(&b.kind)) else {
                 return bad("A release press names a minor or a patch.");
             };
             let pressed = if *step == "prepare" {
@@ -271,21 +280,21 @@ async fn factory(
             r
         }
         (&Method::POST, ["releases", "move"]) => {
-            let to = body["to"].as_str().and_then(Slot::of);
-            let Some(to) = to.filter(|_| body["pin"].is_object()) else {
+            let sent = body.read::<MoveBody>();
+            let Some((m, to)) = sent.and_then(|m| Slot::of(&m.to).map(|to| (m, to))) else {
                 return bad("A move names a ticket or an epic and a release.");
             };
             // Frozen work is the person's to move too (D5): industry keeps
             // its work going wherever it is put.
             let ask = MoveAsk {
-                pin: AsCame::of(&body["pin"]),
+                pin: m.pin,
                 to: Place::Slot(to),
                 // No place given is the end of the release, as industry
                 // takes it.
-                at: body["at"].as_u64(),
+                at: m.at,
                 // The board the drag was made on, so a move that lands after
                 // someone else's is refused rather than made elsewhere.
-                basis: body["basis"].as_str().map(str::to_owned),
+                basis: m.basis,
             };
             let r = releases_reply(app, who, app.industry.move_unit(on(who, f), &ask).await);
             if r.status() == StatusCode::OK {
@@ -318,15 +327,19 @@ async fn factory(
             None => super::not_found(),
         },
         (&Method::POST, ["t", n, "act"]) => match decide::refs::ticket_number(n) {
-            // Closing has its own checks, and only the page's dialog sends it.
-            Some(n) if body["kind"] == "close" => match chat::close(app, who, f, n, body).await {
-                Ok((said, view)) => ok(&json!({"said": said, "view": view})),
-                Err(r) => r,
-            },
-            Some(n) => match chat::press(app, who, f, n, body, None).await {
-                Ok((said, view)) => ok(&json!({"said": said, "view": view})),
-                Err(r) => r,
-            },
+            Some(n) => {
+                let done = match asked::<TicketAct>(body, chat::NOT_A_PRESS) {
+                    // Closing has its own checks, and only the page's dialog
+                    // sends it.
+                    Ok(TicketAct::Close(c)) => chat::close(app, who, f, n, &c).await,
+                    Ok(TicketAct::Press(p)) => chat::press(app, who, f, n, &p, None).await,
+                    Err(r) => return r,
+                };
+                match done {
+                    Ok(done) => ok(&done),
+                    Err(r) => r,
+                }
+            }
             None => super::not_found(),
         },
         // The debug output and its filing (D17): with the setting off they
@@ -349,8 +362,10 @@ async fn factory(
         },
         (&Method::GET, ["search"]) => search(app, who, f, q),
         (&Method::PUT, ["anchors"]) => {
-            let tasks = body["tasks"].as_bool().unwrap_or(false);
-            let milestones = body["milestones"].as_bool().unwrap_or(false);
+            let AnchorsBody { tasks, milestones } = match asked(body, NOT_READ) {
+                Ok(a) => a,
+                Err(r) => return r,
+            };
             match app
                 .stores
                 .person(&who.login)
@@ -414,29 +429,25 @@ fn on<'a>(who: &'a Who, f: &'a str) -> On<'a> {
 /// The commands the person may call in `f`: none, and the server logs why,
 /// when their own or the shared ones cannot be read, never only part of
 /// them.
-fn commands(app: &App, login: &str, f: &str) -> Option<Vec<Value>> {
-    let mut out: Vec<Value> = decide::commands::BUILTIN
+fn commands(app: &App, login: &str, f: &str) -> Option<Vec<Command>> {
+    let mut out: Vec<Command> = decide::commands::BUILTIN
         .iter()
-        .map(|(n, t)| {
-            Command {
-                name: (*n).to_owned(),
-                text: (*t).to_owned(),
-                by: None,
-                cid: None,
-                shared: false,
-                builtin: true,
-            }
-            .json()
+        .map(|(n, t)| Command {
+            name: (*n).to_owned(),
+            text: (*t).to_owned(),
+            by: None,
+            cid: None,
+            shared: false,
+            builtin: true,
         })
         .collect();
     let own = app.stores.person(login).and_then(|p| p.commands(f)).ok()?;
-    out.extend(own.iter().map(Command::json));
+    out.extend(own);
     match app.stores.shared_commands(f) {
         Ok(shared) => out.extend(
             shared
-                .iter()
-                .filter(|c| c.by.as_deref() != Some(login))
-                .map(Command::json),
+                .into_iter()
+                .filter(|c| c.by.as_deref() != Some(login)),
         ),
         Err(e) => {
             eprintln!("tehas-obeya: commands: {e}");
@@ -490,9 +501,9 @@ async fn state(app: &Arc<App>, who: &Who, f: &str, st: &crate::session::Standing
     }))
 }
 
-fn fresh_cid(p: &obeya_store::Person) -> Result<String, String> {
+fn fresh_cid(app: &App, p: &obeya_store::Person) -> Result<String, String> {
     for _ in 0..16 {
-        let bytes = crate::random::<36>()?;
+        let bytes = crate::random::bytes::<36>(app.random())?;
         let mut it = bytes.into_iter();
         let cid = decide::refs::chat_id(|| {
             let b: [u8; 4] = [
@@ -521,7 +532,7 @@ fn make_chat(
     title: Option<String>,
 ) -> Result<Chat, String> {
     let p = app.stores.person(login)?;
-    let cid = fresh_cid(&p)?;
+    let cid = fresh_cid(app, &p)?;
     p.make_chat(f, &cid, kind, ticket, title, app.now())?
         .ok_or_else(|| "a fresh chat id was taken".to_owned())
 }
@@ -688,7 +699,7 @@ async fn view(app: &Arc<App>, who: &Who, f: &str, n: u64) -> R {
     }
 }
 
-async fn say(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Value) -> R {
+async fn say(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Body) -> R {
     let (p, c) = match own(app, who, f, cid) {
         Ok(x) => x,
         Err(r) => return r,
@@ -701,13 +712,11 @@ async fn say(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Value) -> R {
         Ok(v) => v,
         Err(r) => return r,
     };
-    let text = body["text"].as_str().unwrap_or("").trim().to_owned();
-    let ids: Vec<String> = body["files"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(|v| v.as_str().map(str::to_owned))
-        .collect();
+    let SayBody { text, files: ids } = match asked(body, NOT_READ) {
+        Ok(a) => a,
+        Err(r) => return r,
+    };
+    let text = text.trim().to_owned();
     let now = app.now();
     // A count that cannot be read is more than any limit, as before.
     let recent = p
@@ -820,7 +829,7 @@ fn limit_word(r: decide::limits::Refusal) -> &'static str {
     }
 }
 
-async fn choose(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Value) -> R {
+async fn choose(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Body) -> R {
     let (p, _) = match own(app, who, f, cid) {
         Ok(x) => x,
         Err(r) => return r,
@@ -829,9 +838,11 @@ async fn choose(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Value) -> 
         Ok(v) => v,
         Err(r) => return r,
     };
-    let (Some(seq), Some(choice)) = (body["seq"].as_u64(), body["choice"].as_str()) else {
-        return bad("A choice names its line and its choice.");
+    let ChooseBody { seq, choice } = match asked(body, "A choice names its line and its choice.") {
+        Ok(a) => a,
+        Err(r) => return r,
     };
+    let choice = choice.as_str();
     if let Err(r) = chat::choosable(&p, cid, seq, choice) {
         return r;
     }
@@ -848,13 +859,13 @@ async fn choose(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Value) -> 
     match chat::choose(app, who, f, cid, line, choice).await {
         Ok(go) => {
             let version = p.chat(f, cid).ok().flatten().map_or(version, |c| c.version);
-            json_reply(StatusCode::ACCEPTED, &json!({"version": version, "go": go}))
+            json_reply(StatusCode::ACCEPTED, &chat::Chosen { version, go })
         }
         Err(r) => r,
     }
 }
 
-async fn press_line(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Value) -> R {
+async fn press_line(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Body) -> R {
     let (p, _) = match own(app, who, f, cid) {
         Ok(x) => x,
         Err(r) => return r,
@@ -863,8 +874,9 @@ async fn press_line(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Value)
         Ok(v) => v,
         Err(r) => return r,
     };
-    let Some(seq) = body["seq"].as_u64() else {
-        return bad("A press names its line.");
+    let PressLineBody { seq } = match asked(body, "A press names its line.") {
+        Ok(a) => a,
+        Err(r) => return r,
     };
     let line = match p.line(cid, seq) {
         Ok(Some(l)) => l,
@@ -881,8 +893,9 @@ async fn press_line(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Value)
         Ok(Err(Stale::Gone)) => return not_here(),
         Err(_) => return store_failed(),
     }
-    match chat::press(app, who, f, n, &json!(press.action), Some(cid)).await {
-        Ok((said, _)) => {
+    let act = PressAsk::from(&press.action);
+    match chat::press(app, who, f, n, &act, Some(cid)).await {
+        Ok(chat::Done { said, .. }) => {
             let version = p.chat(f, cid).ok().flatten().map_or(version, |c| c.version);
             ok(&json!({"version": version, "said": said}))
         }
@@ -903,13 +916,18 @@ fn draft_line(p: &obeya_store::Person, cid: &str) -> Option<obeya_store::Line> {
     }
 }
 
-fn draft(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Value) -> R {
+fn draft(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Body) -> R {
     let (p, c) = match own(app, who, f, cid) {
         Ok(x) => x,
         Err(r) => return r,
     };
     let version = match version_of(body) {
         Ok(v) => v,
+        Err(r) => return r,
+    };
+    // Read before the version moves: a request refused leaves it as it was.
+    let DraftBody { split, subs } = match asked(body, NOT_READ) {
+        Ok(a) => a,
         Err(r) => return r,
     };
     let Some(mut d) = c.draft.clone().filter(|d| d.filed.is_none()) else {
@@ -925,15 +943,11 @@ fn draft(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Value) -> R {
         Err(_) => return store_failed(),
     }
     let has_subs = !d.subs.is_empty();
-    if let Some(split) = body["split"].as_bool() {
+    if let Some(split) = split {
         d.split = split && has_subs;
     }
-    if let Some(flags) = body["subs"].as_array() {
-        for (s, on) in d.subs.iter_mut().zip(flags) {
-            if let Some(on) = on.as_bool() {
-                s.on = on;
-            }
-        }
+    for (s, on) in d.subs.iter_mut().zip(subs.unwrap_or_default()) {
+        s.on = on;
     }
     if p.set_draft(cid, Some(&d)).is_err() {
         return store_failed();
@@ -976,7 +990,7 @@ async fn file(
     who: &Who,
     f: &str,
     cid: &str,
-    body: &Value,
+    body: &Body,
     st: &crate::session::Standing,
 ) -> R {
     let (p, c) = match own(app, who, f, cid) {
@@ -1092,7 +1106,7 @@ async fn file(
     )
 }
 
-fn keep(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Value) -> R {
+fn keep(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Body) -> R {
     let (p, c) = match own(app, who, f, cid) {
         Ok(x) => x,
         Err(r) => return r,
@@ -1132,12 +1146,15 @@ fn keep(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Value) -> R {
     ok(&json!({"version": version}))
 }
 
-fn pin(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Value) -> R {
+fn pin(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Body) -> R {
     let (p, c) = match own(app, who, f, cid) {
         Ok(x) => x,
         Err(r) => return r,
     };
-    let on = body["on"].as_bool().unwrap_or(false);
+    let PinBody { on } = match asked(body, NOT_READ) {
+        Ok(a) => a,
+        Err(r) => return r,
+    };
     if on && c.pinned_at.is_none() {
         // Pins that cannot be read are never none: a sixth never goes
         // through.
@@ -1191,7 +1208,7 @@ fn kind_of(name: &str) -> &'static str {
     }
 }
 
-fn upload(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Value) -> R {
+fn upload(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Body) -> R {
     if !app.config.obeya.attachments {
         return error(StatusCode::NOT_FOUND, "Attachments are off here.");
     }
@@ -1199,13 +1216,21 @@ fn upload(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Value) -> R {
         Ok(x) => x,
         Err(r) => return r,
     };
-    let name = body["name"].as_str().unwrap_or("").trim();
+    let UploadBody { name, data } = match asked(body, NOT_READ) {
+        Ok(a) => a,
+        Err(r) => return r,
+    };
+    let Some(name) = name.given() else {
+        return bad("A file needs a plain name.");
+    };
+    let name = name.trim();
     if name.is_empty() || name.chars().count() > 200 || name.contains(['/', '\\', '\n']) {
         return bad("A file needs a plain name.");
     }
     use base64::Engine as _;
-    let Ok(bytes) =
-        base64::engine::general_purpose::STANDARD.decode(body["data"].as_str().unwrap_or(""))
+    let Some(Ok(bytes)) = data
+        .given()
+        .map(|d| base64::engine::general_purpose::STANDARD.decode(d))
     else {
         return bad("The file did not arrive whole.");
     };
@@ -1215,7 +1240,8 @@ fn upload(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Value) -> R {
             "A file may be at most 10 MB.",
         );
     }
-    let Ok(id) = crate::random::<12>().map(|b| obeya_core::digest::hex(&b)) else {
+    let Ok(id) = crate::random::bytes::<12>(app.random()).map(|b| obeya_core::digest::hex(&b))
+    else {
         return store_failed();
     };
     let kind = kind_of(name);
@@ -1253,13 +1279,17 @@ fn as_comment(login: &str, c: &Chat, lines: &[obeya_store::Line]) -> String {
     decide::logbook::logbook(login, &said)
 }
 
-async fn remove(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Value) -> R {
+async fn remove(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Body) -> R {
     let (p, c) = match own(app, who, f, cid) {
         Ok(x) => x,
         Err(r) => return r,
     };
-    let mut logged = Value::Null;
-    if body["log"] == json!(true) {
+    let RemoveBody { log, answers_ask } = match asked(body, NOT_READ) {
+        Ok(a) => a,
+        Err(r) => return r,
+    };
+    let mut logged = None;
+    if log {
         let Some(n) = c.ticket.filter(|_| c.kind != ChatKind::Wizard) else {
             return error(
                 StatusCode::CONFLICT,
@@ -1273,16 +1303,13 @@ async fn remove(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Value) -> 
         let text = as_comment(&who.login, &c, &lines);
         // Where the millwright asks, the logbook entry is its answer only
         // when the person has said so (A15).
-        let ask = CommentAsk {
-            text,
-            answers_ask: body["answers_ask"] == json!(true),
-        };
+        let ask = CommentAsk { text, answers_ask };
         let on = On {
             session: &who.industry,
             factory: f,
         };
         match app.industry.comment(on, n, &ask).await {
-            Ok(Comment::Posted(c)) => logged = json!(c.url),
+            Ok(Comment::Posted(c)) => logged = Some(c.url),
             Ok(Comment::AskWaits(w)) => {
                 return json_reply(
                     StatusCode::CONFLICT,
@@ -1314,14 +1341,22 @@ async fn remove(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Value) -> 
     ok(&json!({"removed": true, "logged": logged}))
 }
 
-async fn comment(app: &Arc<App>, who: &Who, f: &str, n: u64, body: &Value) -> R {
-    let text = body["text"].as_str().unwrap_or("").trim();
+async fn comment(app: &Arc<App>, who: &Who, f: &str, n: u64, body: &Body) -> R {
+    const SAY: &str = "A comment needs words, and not too many.";
+    let CommentBody { text, answers_ask } = match asked(body, NOT_READ) {
+        Ok(a) => a,
+        Err(r) => return r,
+    };
+    let Some(text) = text.given() else {
+        return bad(SAY);
+    };
+    let text = text.trim();
     if text.is_empty() || !decide::logbook::comment_fits(text) {
-        return bad("A comment needs words, and not too many.");
+        return bad(SAY);
     }
     let ask = CommentAsk {
         text: text.to_owned(),
-        answers_ask: body["answers_ask"] == json!(true),
+        answers_ask,
     };
     let on = On {
         session: &who.industry,
@@ -1433,23 +1468,42 @@ async fn debug_output(app: &Arc<App>, who: &Who, f: &str, n: u64) -> R {
 /// A debug output filed as an issue, as the person, through industry: the
 /// person's two answers first, then the output as the page showed it,
 /// masked again here. Industry asks the tracker again whether they may.
-async fn report(app: &Arc<App>, who: &Who, f: &str, body: &Value) -> R {
-    let text = |k: &str| body[k].as_str().map(str::trim).unwrap_or("");
+async fn report(app: &Arc<App>, who: &Who, f: &str, body: &Body) -> R {
+    let sent = match asked::<ReportBody>(body, NOT_READ) {
+        Ok(a) => a,
+        Err(r) => return r,
+    };
     let chars = |s: &str| s.chars().count();
-    let title = text("title");
+    let Some(title) = sent.title.given() else {
+        return bad("The title must be one line of 1 to 200 characters.");
+    };
+    let title = title.trim();
     if title.is_empty() || chars(title) > ReportAsk::TITLE_MAX || title.contains('\n') {
         return bad("The title must be one line of 1 to 200 characters.");
     }
-    let (expected, instead) = (text("expected"), text("instead"));
+    let Some(expected) = sent.expected.given() else {
+        return bad("Say what you expected, in at most 4000 characters.");
+    };
+    let expected = expected.trim();
     if expected.is_empty() || chars(expected) > ReportAsk::SAID_MAX {
         return bad("Say what you expected, in at most 4000 characters.");
     }
+    // The page always sends what happened instead, empty when the person
+    // left it so: words that are not text are refused in its sentence.
+    let Some(instead) = sent.instead.given() else {
+        return bad("Say what happened instead in at most 4000 characters.");
+    };
+    let instead = instead.trim();
     if chars(instead) > ReportAsk::SAID_MAX {
         return bad("Say what happened instead in at most 4000 characters.");
     }
-    let Some(output) = body["body"].as_str().filter(|o| !o.trim().is_empty()) else {
+    let Some(output) = sent.body.given() else {
         return bad("The debug output is missing.");
     };
+    let output = output.as_str();
+    if output.trim().is_empty() {
+        return bad("The debug output is missing.");
+    }
     if output.len() > ReportAsk::OUTPUT_MAX {
         return bad("The debug output is longer than 2 MiB.");
     }
@@ -1577,18 +1631,29 @@ fn search(app: &Arc<App>, who: &Who, f: &str, q: Option<&str>) -> R {
     ok(&json!({"tickets": hits, "messages": messages}))
 }
 
-fn add_command(app: &Arc<App>, who: &Who, f: &str, body: &Value) -> R {
-    let name = body["name"].as_str().unwrap_or("").trim();
-    let text = body["text"].as_str().unwrap_or("").trim();
-    let shared = body["shared"].as_bool().unwrap_or(false);
-    if !decide::commands::is_command_name(name) {
+fn add_command(app: &Arc<App>, who: &Who, f: &str, body: &Body) -> R {
+    const SAY: &str = "A command needs what it does, in at most 2000 characters.";
+    let AddCommandBody { name, text, shared } = match asked(body, NOT_READ) {
+        Ok(a) => a,
+        Err(r) => return r,
+    };
+    // A name that is not text is refused as a name that does not hold.
+    let Some(name) = name
+        .given()
+        .filter(|n| decide::commands::is_command_name(n.trim()))
+    else {
         return error(
             StatusCode::CONFLICT,
             "Use lowercase letters, digits and dashes, and a name not built in.",
         );
-    }
+    };
+    let name = name.trim();
+    let Some(text) = text.given() else {
+        return bad(SAY);
+    };
+    let text = text.trim();
     if text.is_empty() || text.chars().count() > 2000 {
-        return bad("A command needs what it does, in at most 2000 characters.");
+        return bad(SAY);
     }
     let Ok(p) = app.stores.person(&who.login) else {
         return store_failed();
@@ -1621,10 +1686,10 @@ fn add_command(app: &Arc<App>, who: &Who, f: &str, body: &Value) -> R {
     {
         return store_failed();
     }
-    json_reply(StatusCode::CREATED, &json!({"command": c.json()}))
+    json_reply(StatusCode::CREATED, &json!({"command": c}))
 }
 
-fn share_command(app: &Arc<App>, who: &Who, f: &str, name: &str, body: &Value) -> R {
+fn share_command(app: &Arc<App>, who: &Who, f: &str, name: &str, body: &Body) -> R {
     let Ok(p) = app.stores.person(&who.login) else {
         return store_failed();
     };
@@ -1637,7 +1702,10 @@ fn share_command(app: &Arc<App>, who: &Who, f: &str, name: &str, body: &Value) -
             "There is no command of yours by that name.",
         );
     };
-    c.shared = body["shared"].as_bool().unwrap_or(false);
+    c.shared = match asked::<ShareBody>(body, NOT_READ) {
+        Ok(a) => a.shared,
+        Err(r) => return r,
+    };
     let shared = c.shared.then_some(c.text.as_str());
     if p.save_command(f, &c, app.now()).is_err()
         || app
@@ -1647,7 +1715,7 @@ fn share_command(app: &Arc<App>, who: &Who, f: &str, name: &str, body: &Value) -
     {
         return store_failed();
     }
-    ok(&json!({"command": c.json()}))
+    ok(&json!({"command": c}))
 }
 
 fn remove_command(app: &Arc<App>, who: &Who, f: &str, name: &str) -> R {

@@ -4,8 +4,8 @@
 # the assets of the tag its settings pin and checks them with the public
 # half of that key, which the owner keeps in the settings repository.
 #
-# Assets of a release vX.Y.Z (or an alpha vX.Y.Z-alpha.N, published as a
-# pre-release), for ARCH x86_64 and aarch64:
+# Assets of a release vX.Y.Z (or an alpha vX.Y.Z-alpha.N or a beta
+# vX.Y.Z-beta.N, published as a pre-release), for ARCH x86_64 and aarch64:
 #   tehas-obeya-vX.Y.Z-linux-ARCH.tar.gz          tehas-obeya, alone, at the top
 #   tehas-obeya-vX.Y.Z-linux-ARCH.tar.gz.sha256   its hash, for sha256sum -c
 #   tehas-obeya-vX.Y.Z-linux-ARCH.tar.gz.minisig  its signature
@@ -13,15 +13,17 @@
 # Each signature's trusted comment is "tehas-obeya <tag> <file>", which
 # industry checks, so a signed file of another tag or product is refused.
 #
-# Secret: OBEYA_MINISIGN_SECRET_KEY, the whole secret key file (no
-# password). Variable: OBEYA_MINISIGN_PUBLIC_KEY, its public half, the same
-# file the settings repository holds. docs/releasing.md has the owner's
-# one-time steps.
+# Secrets: OBEYA_MINISIGN_SECRET_KEY, the whole secret key file, and
+# OBEYA_MINISIGN_PASSWORD, its password, both needed. Only this job names
+# them. Variable: OBEYA_MINISIGN_PUBLIC_KEY, the public half, the same file
+# the settings repository holds. docs/releasing.md has the owner's one-time
+# steps.
 name: release
 on:
   push:
-    # A release vX.Y.Z, or an alpha vX.Y.Z-alpha.N (the owner, 2026-11-24).
-    tags: ['v[0-9]+.[0-9]+.[0-9]+', 'v[0-9]+.[0-9]+.[0-9]+-alpha.[0-9]+']
+    # A release vX.Y.Z, an alpha vX.Y.Z-alpha.N (the owner, 2026-11-24), or a
+    # beta vX.Y.Z-beta.N (the owner, 2026-11-25).
+    tags: ['v[0-9]+.[0-9]+.[0-9]+', 'v[0-9]+.[0-9]+.[0-9]+-alpha.[0-9]+', 'v[0-9]+.[0-9]+.[0-9]+-beta.[0-9]+']
 permissions:
   contents: read
 defaults:
@@ -50,21 +52,17 @@ jobs:
           persist-credentials: false
       - name: the tag is the program's version
         run: |
-          [[ $TAG =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-alpha\.[0-9]+)?$ ]] || { echo "not a release tag: $TAG" >&2; exit 1; }
-          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' crates/obeya/Cargo.toml | head -1)
+          . scripts/release-version.sh
+          release_tag "$TAG" || { echo "not a release tag: $TAG" >&2; exit 1; }
+          version=$(crate_version)
           [ "v$version" = "$TAG" ] || { echo "crates/obeya is $version, the tag is $TAG" >&2; exit 1; }
           echo "DIST=$RUNNER_TEMP/dist" >>"$GITHUB_ENV"
       - name: the vendored tehas files are the release's
         run: |
-          # An alpha may carry the tehas files unsigned, from one exact commit
-          # on tehas's v2 branch, checked against that commit fetched again
-          # (the owner, 2026-11-24). A beta, a release candidate or a final
-          # needs a signed tehas release.
-          if [[ $TAG =~ -alpha\.[0-9]+$ ]] && grep -qx unsigned vendor/tehas/MANIFEST; then
-            python3 scripts/tehas.py check --branch --again
-          else
-            python3 scripts/tehas.py check --again
-          fi
+          # Fetched again and compared; an alpha's may be unsigned
+          # (scripts/release-version.sh, check_vendored).
+          . scripts/release-version.sh
+          check_vendored "${TAG#v}" "" --again
       - name: minisign and zig at pinned versions
         run: |
           # minisign 0.12 and zig 0.14.1, checked against their hashes, as
@@ -105,9 +103,11 @@ jobs:
       - name: sign, and check each signature with the public key
         env:
           OBEYA_MINISIGN_SECRET_KEY: ${{ secrets.OBEYA_MINISIGN_SECRET_KEY }}
+          OBEYA_MINISIGN_PASSWORD: ${{ secrets.OBEYA_MINISIGN_PASSWORD }}
           OBEYA_MINISIGN_PUBLIC_KEY: ${{ vars.OBEYA_MINISIGN_PUBLIC_KEY }}
         run: |
           [ -n "$OBEYA_MINISIGN_SECRET_KEY" ] || { echo "the secret OBEYA_MINISIGN_SECRET_KEY is not set" >&2; exit 1; }
+          [ -n "$OBEYA_MINISIGN_PASSWORD" ] || { echo "the secret OBEYA_MINISIGN_PASSWORD is not set" >&2; exit 1; }
           [ -n "$OBEYA_MINISIGN_PUBLIC_KEY" ] || { echo "the variable OBEYA_MINISIGN_PUBLIC_KEY is not set" >&2; exit 1; }
           umask 077
           key=$(mktemp "$RUNNER_TEMP/key.XXXXXX")
@@ -123,8 +123,10 @@ jobs:
         run: |
           api=https://api.github.com/repos/$REPO
           auth=(-H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json")
-          # An alpha is published as a pre-release, so it is never the latest.
-          pre=false; [[ $TAG == *-alpha.* ]] && pre=true
+          # An alpha or a beta is published as a pre-release, so it is never
+          # the latest.
+          . scripts/release-version.sh
+          pre=false; prerelease "$TAG" && pre=true
           body=$(jq -n --arg tag "$TAG" --argjson pre "$pre" '{tag_name: $tag, name: $tag, draft: true, prerelease: $pre, generate_release_notes: true}')
           # A draft until every asset is on it, so no one downloads a
           # release that is missing its signature.

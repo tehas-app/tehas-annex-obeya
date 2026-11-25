@@ -177,9 +177,14 @@ test("a 401 asks for a sign-in, from an ask or a feed", async () => {
   onSignIn(() => {});
 });
 
-test("a press's 2xx whose body is not JSON is done, with an empty body", async () => {
-  answer = () => new Response("ok", { status: 200 });
-  assert.deepEqual(await ask.toured(), { ok: true, body: {} });
+test("a press's 2xx whose body is not JSON is a failure, never done", async () => {
+  const presses = [() => ask.toured(), () => ask.say("c1", "hi", [], 1), () => ask.removeChat("c1", true, false), () => ask.draft("c1", false, [], 1), () => ask.anchors(true, true)];
+  for (const text of ["", "ok", "<html>Bad gateway</html>", '{"said"', "null", "7"]) {
+    answer = () => new Response(text, { status: 200 });
+    for (const run of presses) assert.deepEqual(await run(), { ok: false, why: "down", said: DOWN, body: {} }, text);
+  }
+  answer = () => new Response("{}", { status: 200 });
+  for (const run of presses) assert.deepEqual(await run(), { ok: true, body: {} });
 });
 
 test("a read's 2xx whose body is not JSON is unreadable, never an empty answer", async () => {

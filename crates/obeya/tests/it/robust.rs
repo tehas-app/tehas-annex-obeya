@@ -185,7 +185,7 @@ async fn half_a_turn_is_never_stored() {
     w.call(
         Method::POST,
         &format!("{F}/chats/{cid}/say"),
-        Some(json!({"text": "Make the footer quieter", "version": v})),
+        Some(json!({"text": "Make the footer quieter", "files": [], "version": v})),
         Some(&c),
     )
     .await;
@@ -216,7 +216,7 @@ async fn a_turn_in_flight_is_marked_failed_on_start() {
         .call(
             Method::POST,
             &format!("{F}/chats/{cid}/say"),
-            Some(json!({"text": "Where does it stand", "version": v})),
+            Some(json!({"text": "Where does it stand", "files": [], "version": v})),
             Some(&c),
         )
         .await;
@@ -263,7 +263,7 @@ async fn a_finished_turn_leaves_nothing_under_way() {
     w.call(
         Method::POST,
         &format!("{F}/chats/{cid}/say"),
-        Some(json!({"text": "Where does it stand", "version": v})),
+        Some(json!({"text": "Where does it stand", "files": [], "version": v})),
         Some(&c),
     )
     .await;
@@ -271,6 +271,73 @@ async fn a_finished_turn_leaves_nothing_under_way() {
     let p = w.app.stores.person("alice").unwrap();
     assert!(p.turns_under_way().unwrap().is_empty());
     assert_eq!(obeya::turn::recover(w.app.stores.as_ref(), NOW).unwrap(), 0);
+}
+
+/// The stop waits for the background work within the same grace as the
+/// requests: a reply written in time is kept, and a turn that would
+/// outlast the grace is left under way, the serve returning at the grace
+/// (the next start marks it failed).
+#[tokio::test]
+async fn the_stop_lets_a_turn_finish_within_the_grace_and_no_longer() {
+    for finishes in [true, false] {
+        let w = World::new();
+        let c = w.sign_in("alice").await;
+        let (cid, v) = new_chat(&w, &c).await;
+        let gate = Arc::new(tokio::sync::Notify::new());
+        *w.model.gate.lock().unwrap() = Some(Arc::clone(&gate));
+        w.model.says("It stands well.");
+        let r = w
+            .call(
+                Method::POST,
+                &format!("{F}/chats/{cid}/say"),
+                Some(json!({"text": "Where does it stand", "files": [], "version": v})),
+                Some(&c),
+            )
+            .await;
+        assert_eq!(r.status, 202);
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let at = listener.local_addr().unwrap();
+        let grace = if finishes {
+            Duration::from_secs(20)
+        } else {
+            Duration::from_millis(200)
+        };
+        let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
+        let stopped = async {
+            let _ = stopped.await;
+        };
+        let serving = tokio::spawn(Arc::clone(&w.app).serve(listener, stopped, grace));
+        let asked = Instant::now();
+        stop.send(()).unwrap();
+        // The stop has come once the port refuses.
+        let deadline = Instant::now() + Duration::from_secs(20);
+        while tokio::net::TcpStream::connect(at).await.is_ok() {
+            assert!(
+                Instant::now() < deadline,
+                "still listening 20 s after the stop"
+            );
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        if finishes {
+            assert!(!serving.is_finished(), "it did not wait for the turn");
+            gate.notify_one();
+        }
+        tokio::time::timeout(Duration::from_secs(30), serving)
+            .await
+            .expect("the serve returned within 30 s of the stop")
+            .unwrap();
+        let p = w.app.stores.person("alice").unwrap();
+        if finishes {
+            assert!(p.turns_under_way().unwrap().is_empty());
+            let l = p.lines(&cid).unwrap();
+            assert!(l.iter().any(|l| l.text == "It stands well."), "{l:?}");
+        } else {
+            let took = asked.elapsed();
+            assert!(took >= grace, "it returned before the grace: {took:?}");
+            assert_eq!(p.turns_under_way().unwrap(), vec![cid.clone()]);
+            gate.notify_one();
+        }
+    }
 }
 
 #[tokio::test]
@@ -282,7 +349,7 @@ async fn the_gateway_out_of_reach_keeps_the_message_and_offers_try_again() {
     w.call(
         Method::POST,
         &format!("{F}/chats/{cid}/say"),
-        Some(json!({"text": "Is the footer fixed", "version": v})),
+        Some(json!({"text": "Is the footer fixed", "files": [], "version": v})),
         Some(&c),
     )
     .await;
@@ -322,7 +389,7 @@ async fn a_line_of_an_unknown_kind_reaches_the_page_and_the_next_turn() {
         .call(
             Method::POST,
             &format!("{F}/chats/{cid}/say"),
-            Some(json!({"text": "Did they pass", "version": v})),
+            Some(json!({"text": "Did they pass", "files": [], "version": v})),
             Some(&c),
         )
         .await;
@@ -378,7 +445,7 @@ async fn industry_out_of_reach_keeps_chats_and_refuses_presses() {
         .call(
             Method::POST,
             &format!("{F}/chats/{cid}/say"),
-            Some(json!({"text": "Note this down", "version": v})),
+            Some(json!({"text": "Note this down", "files": [], "version": v})),
             Some(&c),
         )
         .await;
@@ -474,7 +541,7 @@ async fn every_write_checks_the_origin_is_obeyas_own() {
         (
             Method::POST,
             format!("{F}/chats/{cid}/say"),
-            json!({"text": "hi", "version": 1}),
+            json!({"text": "hi", "files": [], "version": 1}),
         ),
         (
             Method::PUT,

@@ -628,11 +628,11 @@ fn the_config_industry_writes_is_one_obeya_starts_with() {
 #[test]
 fn the_program_reads_what_obeya_create_installs() {
     let install = json_of("install.json");
-    assert_eq!(install["key_variable"], obeya::OBEYA_KEY);
+    assert_eq!(install["key_variable"], obeya::secrets::OBEYA_KEY);
     let gateway = install["gateway_key_file"].as_str().unwrap();
     assert_eq!(
         Path::new(gateway).file_name().and_then(|n| n.to_str()),
-        Some(obeya::GATEWAY_KEY_FILE)
+        Some(obeya::secrets::GATEWAY_KEY_FILE)
     );
     assert_eq!(
         Path::new(gateway).parent(),
@@ -647,7 +647,7 @@ fn the_program_reads_what_obeya_create_installs() {
     let dir = TestDir::new();
     let secrets = dir.path().join("secrets");
     std::fs::create_dir_all(&secrets).unwrap();
-    let key = secrets.join(obeya::GATEWAY_KEY_FILE);
+    let key = secrets.join(obeya::secrets::GATEWAY_KEY_FILE);
     std::fs::write(&key, "gwkey-millwright-0123456789abcdefghijklmn\n").unwrap();
     use std::os::unix::fs::PermissionsExt as _;
     std::fs::set_permissions(&key, std::fs::Permissions::from_mode(0o600)).unwrap();
@@ -668,14 +668,14 @@ fn the_program_reads_what_obeya_create_installs() {
     let args: Vec<String> = words.map(ours).collect();
     let out = std::process::Command::new(env!("CARGO_BIN_EXE_tehas-obeya"))
         .args(&args)
-        .env_remove(obeya::OBEYA_KEY)
+        .env_remove(obeya::secrets::OBEYA_KEY)
         .output()
         .unwrap();
     let err = String::from_utf8_lossy(&out.stderr);
     assert_eq!(out.status.code(), Some(78), "{err}");
     let problems: Vec<&str> = err.lines().collect();
     assert_eq!(problems.len(), 1, "the key alone is missing: {err}");
-    assert!(problems[0].contains(obeya::OBEYA_KEY), "{err}");
+    assert!(problems[0].contains(obeya::secrets::OBEYA_KEY), "{err}");
 }
 
 // ------------------------------------------------- over HTTP, end to end
@@ -1120,7 +1120,7 @@ async fn obeya_works_on_industrys_answers_end_to_end() {
         &app,
         Method::POST,
         &format!("{api}/t/431/comment"),
-        Some(json!({"text": "Per account."})),
+        Some(json!({"text": "Per account.", "answers_ask": false})),
         c,
     )
     .await;
@@ -1130,7 +1130,7 @@ async fn obeya_works_on_industrys_answers_end_to_end() {
         &app,
         Method::POST,
         &format!("{api}/t/432/comment"),
-        Some(json!({"text": "It fails."})),
+        Some(json!({"text": "It fails.", "answers_ask": false})),
         c,
     )
     .await;

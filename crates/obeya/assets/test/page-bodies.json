@@ -1,0 +1,260 @@
+[
+ {
+  "name": "signIn",
+  "method": "POST",
+  "path": "/api/session",
+  "body": "{\"code\":\"c0de\",\"verifier\":\"vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv\"}"
+ },
+ {
+  "name": "signOut",
+  "method": "POST",
+  "path": "/api/signout",
+  "body": "{}"
+ },
+ {
+  "name": "clearHistory",
+  "method": "POST",
+  "path": "/api/history/clear",
+  "body": "{\"confirm\":\"clear\"}"
+ },
+ {
+  "name": "newChat",
+  "method": "POST",
+  "path": "/api/f/acme/chats",
+  "body": "{}"
+ },
+ {
+  "name": "removeChat",
+  "method": "DELETE",
+  "path": "/api/f/acme/chats/c1",
+  "body": "{\"log\":false,\"answers_ask\":false}"
+ },
+ {
+  "name": "removeChat",
+  "method": "DELETE",
+  "path": "/api/f/acme/chats/c1",
+  "body": "{\"log\":true,\"answers_ask\":true}"
+ },
+ {
+  "name": "say",
+  "method": "POST",
+  "path": "/api/f/acme/chats/c1/say",
+  "body": "{\"text\":\"hi\",\"files\":[],\"version\":3}"
+ },
+ {
+  "name": "say",
+  "method": "POST",
+  "path": "/api/f/acme/chats/c1/say",
+  "body": "{\"text\":\"\",\"files\":[\"f1\",\"f2\"],\"version\":3}"
+ },
+ {
+  "name": "choose",
+  "method": "POST",
+  "path": "/api/f/acme/chats/c1/choose",
+  "body": "{\"seq\":4,\"choice\":\"yes\",\"version\":3}"
+ },
+ {
+  "name": "pressLine",
+  "method": "POST",
+  "path": "/api/f/acme/chats/c1/press",
+  "body": "{\"seq\":4,\"version\":3}"
+ },
+ {
+  "name": "draft",
+  "method": "PATCH",
+  "path": "/api/f/acme/chats/c1/draft",
+  "body": "{\"split\":true,\"subs\":[true,false],\"version\":3}"
+ },
+ {
+  "name": "draft",
+  "method": "PATCH",
+  "path": "/api/f/acme/chats/c1/draft",
+  "body": "{\"split\":false,\"subs\":[],\"version\":3}"
+ },
+ {
+  "name": "fileDraft",
+  "method": "POST",
+  "path": "/api/f/acme/chats/c1/draft/file",
+  "body": "{\"version\":3}"
+ },
+ {
+  "name": "keepDraft",
+  "method": "POST",
+  "path": "/api/f/acme/chats/c1/draft/keep",
+  "body": "{\"version\":3}"
+ },
+ {
+  "name": "pin",
+  "method": "POST",
+  "path": "/api/f/acme/chats/c1/pin",
+  "body": "{\"on\":true}"
+ },
+ {
+  "name": "pin",
+  "method": "POST",
+  "path": "/api/f/acme/chats/c1/pin",
+  "body": "{\"on\":false}"
+ },
+ {
+  "name": "markRead",
+  "method": "POST",
+  "path": "/api/f/acme/chats/c1/read",
+  "body": "{}"
+ },
+ {
+  "name": "upload",
+  "method": "POST",
+  "path": "/api/f/acme/chats/c1/files",
+  "body": "{\"name\":\"a.png\",\"data\":\"AAAA\"}"
+ },
+ {
+  "name": "upload",
+  "method": "POST",
+  "path": "/api/f/acme/chats/c1/files",
+  "body": "{\"name\":\"empty.txt\",\"data\":\"\"}"
+ },
+ {
+  "name": "act",
+  "method": "POST",
+  "path": "/api/f/acme/t/431/act",
+  "body": "{\"kind\":\"hold\",\"reason\":\"Waiting.\"}"
+ },
+ {
+  "name": "act",
+  "method": "POST",
+  "path": "/api/f/acme/t/431/act",
+  "body": "{\"kind\":\"reply\",\"text\":\"Go on.\"}"
+ },
+ {
+  "name": "act",
+  "method": "POST",
+  "path": "/api/f/acme/t/431/act",
+  "body": "{\"kind\":\"answer\",\"choice\":\"Yes\"}"
+ },
+ {
+  "name": "act",
+  "method": "POST",
+  "path": "/api/f/acme/t/431/act",
+  "body": "{\"kind\":\"close\",\"reason\":\"duplicate\",\"of\":12,\"note\":null}"
+ },
+ {
+  "name": "act",
+  "method": "POST",
+  "path": "/api/f/acme/t/431/act",
+  "body": "{\"kind\":\"close\",\"reason\":\"completed\",\"of\":null,\"note\":\"Done here.\"}"
+ },
+ {
+  "name": "act",
+  "method": "POST",
+  "path": "/api/f/acme/t/431/act",
+  "body": "{\"kind\":\"plan\"}"
+ },
+ {
+  "name": "act",
+  "method": "POST",
+  "path": "/api/f/acme/t/431/act",
+  "body": "{\"kind\":\"start\"}"
+ },
+ {
+  "name": "act",
+  "method": "POST",
+  "path": "/api/f/acme/t/431/act",
+  "body": "{\"kind\":\"top\",\"text\":\"Move to the front\",\"enabled\":true,\"why\":null}"
+ },
+ {
+  "name": "act",
+  "method": "POST",
+  "path": "/api/f/acme/t/431/act",
+  "body": "{\"kind\":\"answer\",\"choice\":\"Yes\"}"
+ },
+ {
+  "name": "comment",
+  "method": "POST",
+  "path": "/api/f/acme/t/431/comment",
+  "body": "{\"text\":\"Yes.\",\"answers_ask\":true}"
+ },
+ {
+  "name": "report",
+  "method": "POST",
+  "path": "/api/f/acme/t/431/report",
+  "body": "{\"title\":\"t\",\"expected\":\"a\",\"instead\":\"\",\"body\":\"out\"}"
+ },
+ {
+  "name": "plan",
+  "method": "POST",
+  "path": "/api/f/acme/releases/plan",
+  "body": "{}"
+ },
+ {
+  "name": "apply",
+  "method": "POST",
+  "path": "/api/f/acme/releases/apply",
+  "body": "{\"basis\":\"b1\"}"
+ },
+ {
+  "name": "apply",
+  "method": "POST",
+  "path": "/api/f/acme/releases/apply",
+  "body": "{}"
+ },
+ {
+  "name": "moveUnit",
+  "method": "POST",
+  "path": "/api/f/acme/releases/move",
+  "body": "{\"pin\":{\"issue\":431},\"to\":\"next\",\"at\":2,\"basis\":\"b1\"}"
+ },
+ {
+  "name": "moveUnit",
+  "method": "POST",
+  "path": "/api/f/acme/releases/move",
+  "body": "{\"pin\":{\"epic\":415,\"issue\":null},\"to\":\"backlog\",\"at\":0}"
+ },
+ {
+  "name": "prepare",
+  "method": "POST",
+  "path": "/api/f/acme/releases/prepare",
+  "body": "{\"kind\":\"minor\"}"
+ },
+ {
+  "name": "release",
+  "method": "POST",
+  "path": "/api/f/acme/releases/release",
+  "body": "{\"kind\":\"patch\"}"
+ },
+ {
+  "name": "anchors",
+  "method": "PUT",
+  "path": "/api/f/acme/anchors",
+  "body": "{\"tasks\":true,\"milestones\":false}"
+ },
+ {
+  "name": "toured",
+  "method": "POST",
+  "path": "/api/f/acme/toured",
+  "body": "{}"
+ },
+ {
+  "name": "addCommand",
+  "method": "POST",
+  "path": "/api/f/acme/commands",
+  "body": "{\"name\":\"ship\",\"text\":\"Ship it.\",\"shared\":true}"
+ },
+ {
+  "name": "addCommand",
+  "method": "POST",
+  "path": "/api/f/acme/commands",
+  "body": "{\"name\":\"ship\",\"text\":\"Ship it.\"}"
+ },
+ {
+  "name": "shareCommand",
+  "method": "PATCH",
+  "path": "/api/f/acme/commands/ship",
+  "body": "{\"shared\":false}"
+ },
+ {
+  "name": "removeCommand",
+  "method": "DELETE",
+  "path": "/api/f/acme/commands/ship",
+  "body": null
+ }
+]

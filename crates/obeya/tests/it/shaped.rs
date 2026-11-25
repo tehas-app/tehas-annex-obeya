@@ -65,7 +65,7 @@ async fn wizard_cid(w: &World, c: &str, text: &str) -> (String, Value) {
     w.call(
         Method::POST,
         &format!("{F}/chats/{cid}/say"),
-        Some(json!({"text": text, "version": v})),
+        Some(json!({"text": text, "files": [], "version": v})),
         Some(c),
     )
     .await;
@@ -320,7 +320,7 @@ async fn a_shaped_answer_never_goes_to_the_logbook() {
         .call(
             Method::DELETE,
             &format!("{F}/chats/{cid}"),
-            Some(json!({"log": true})),
+            Some(json!({"log": true, "answers_ask": false})),
             Some(&c),
         )
         .await;
@@ -356,7 +356,7 @@ async fn a_chat_once_shaped_stays_shaped_when_its_skills_cannot_be_read() {
             w.call(
                 Method::POST,
                 &format!("{F}/chats/{cid}/say"),
-                Some(json!({"text": text, "version": v})),
+                Some(json!({"text": text, "files": [], "version": v})),
                 Some(&c),
             )
             .await;

@@ -6,6 +6,8 @@
 use std::collections::HashMap;
 use std::sync::Mutex;
 
+use obeya_port::random::Random;
+
 /// How long a session lasts unused, in milliseconds.
 pub const IDLE_MS: i64 = 12 * 3_600_000;
 /// How long industry's answer about a factory is kept, in milliseconds.
@@ -50,9 +52,15 @@ impl Sessions {
     }
 
     /// A new session for `login` holding industry's `industry` session; its
-    /// id.
-    pub fn start(&self, login: &str, industry: &str, now: i64) -> Result<String, String> {
-        let id = crate::random_id()?;
+    /// id, from the secure source `from`.
+    pub fn start(
+        &self,
+        from: &dyn Random,
+        login: &str,
+        industry: &str,
+        now: i64,
+    ) -> Result<String, String> {
+        let id = crate::random::id(from)?;
         let mut map = self.lock();
         map.retain(|_, s| now - s.last < IDLE_MS);
         if map.len() >= SESSIONS_MAX
