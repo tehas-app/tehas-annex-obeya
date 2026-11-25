@@ -1216,16 +1216,22 @@ fn upload(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Body) -> R {
         Ok(x) => x,
         Err(r) => return r,
     };
-    let UploadBody { name, data } = match asked(body, "A file needs a plain name.") {
+    let UploadBody { name, data } = match asked(body, NOT_READ) {
         Ok(a) => a,
         Err(r) => return r,
+    };
+    let Some(name) = name.given() else {
+        return bad("A file needs a plain name.");
     };
     let name = name.trim();
     if name.is_empty() || name.chars().count() > 200 || name.contains(['/', '\\', '\n']) {
         return bad("A file needs a plain name.");
     }
     use base64::Engine as _;
-    let Ok(bytes) = base64::engine::general_purpose::STANDARD.decode(data) else {
+    let Some(Ok(bytes)) = data
+        .given()
+        .map(|d| base64::engine::general_purpose::STANDARD.decode(d))
+    else {
         return bad("The file did not arrive whole.");
     };
     if bytes.len() > decide::limits::FILE_BYTES {
@@ -1336,9 +1342,12 @@ async fn remove(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Body) -> R
 
 async fn comment(app: &Arc<App>, who: &Who, f: &str, n: u64, body: &Body) -> R {
     const SAY: &str = "A comment needs words, and not too many.";
-    let CommentBody { text, answers_ask } = match asked(body, SAY) {
+    let CommentBody { text, answers_ask } = match asked(body, NOT_READ) {
         Ok(a) => a,
         Err(r) => return r,
+    };
+    let Some(text) = text.given() else {
+        return bad(SAY);
     };
     let text = text.trim();
     if text.is_empty() || !decide::logbook::comment_fits(text) {
@@ -1459,23 +1468,38 @@ async fn debug_output(app: &Arc<App>, who: &Who, f: &str, n: u64) -> R {
 /// person's two answers first, then the output as the page showed it,
 /// masked again here. Industry asks the tracker again whether they may.
 async fn report(app: &Arc<App>, who: &Who, f: &str, body: &Body) -> R {
-    let sent = match asked::<ReportBody>(body, "The debug output is missing.") {
+    let sent = match asked::<ReportBody>(body, NOT_READ) {
         Ok(a) => a,
         Err(r) => return r,
     };
     let chars = |s: &str| s.chars().count();
-    let title = sent.title.trim();
+    let Some(title) = sent.title.given() else {
+        return bad("The title must be one line of 1 to 200 characters.");
+    };
+    let title = title.trim();
     if title.is_empty() || chars(title) > ReportAsk::TITLE_MAX || title.contains('\n') {
         return bad("The title must be one line of 1 to 200 characters.");
     }
-    let (expected, instead) = (sent.expected.trim(), sent.instead.trim());
+    let Some(expected) = sent.expected.given() else {
+        return bad("Say what you expected, in at most 4000 characters.");
+    };
+    let expected = expected.trim();
     if expected.is_empty() || chars(expected) > ReportAsk::SAID_MAX {
         return bad("Say what you expected, in at most 4000 characters.");
     }
+    // The page always sends what happened instead, empty when the person
+    // left it so: words that are not text are refused in its sentence.
+    let Some(instead) = sent.instead.given() else {
+        return bad("Say what happened instead in at most 4000 characters.");
+    };
+    let instead = instead.trim();
     if chars(instead) > ReportAsk::SAID_MAX {
         return bad("Say what happened instead in at most 4000 characters.");
     }
-    let output = sent.body.as_str();
+    let Some(output) = sent.body.given() else {
+        return bad("The debug output is missing.");
+    };
+    let output = output.as_str();
     if output.trim().is_empty() {
         return bad("The debug output is missing.");
     }
@@ -1608,17 +1632,25 @@ fn search(app: &Arc<App>, who: &Who, f: &str, q: Option<&str>) -> R {
 
 fn add_command(app: &Arc<App>, who: &Who, f: &str, body: &Body) -> R {
     const SAY: &str = "A command needs what it does, in at most 2000 characters.";
-    let AddCommandBody { name, text, shared } = match asked(body, SAY) {
+    let AddCommandBody { name, text, shared } = match asked(body, NOT_READ) {
         Ok(a) => a,
         Err(r) => return r,
     };
-    let (name, text) = (name.trim(), text.trim());
-    if !decide::commands::is_command_name(name) {
+    // A name that is not text is refused as a name that does not hold.
+    let Some(name) = name
+        .given()
+        .filter(|n| decide::commands::is_command_name(n.trim()))
+    else {
         return error(
             StatusCode::CONFLICT,
             "Use lowercase letters, digits and dashes, and a name not built in.",
         );
-    }
+    };
+    let name = name.trim();
+    let Some(text) = text.given() else {
+        return bad(SAY);
+    };
+    let text = text.trim();
     if text.is_empty() || text.chars().count() > 2000 {
         return bad(SAY);
     }

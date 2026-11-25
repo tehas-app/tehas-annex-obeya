@@ -127,11 +127,14 @@ pub(super) struct PinBody {
     pub(super) on: bool,
 }
 
-/// A file sent to a chat: its name and its bytes in base64.
+/// A file sent to a chat: its name and its bytes in base64, each read as
+/// sent, so the route says which of the two does not hold.
 #[derive(Deserialize)]
 pub(super) struct UploadBody {
-    pub(super) name: String,
-    pub(super) data: String,
+    #[serde(default)]
+    pub(super) name: Sent<String>,
+    #[serde(default)]
+    pub(super) data: Sent<String>,
 }
 
 /// A chat removed: whether it goes to its ticket's logbook first, and
@@ -142,27 +145,37 @@ pub(super) struct RemoveBody {
     pub(super) answers_ask: bool,
 }
 
-/// A comment on a ticket, and whether it answers the millwright's ask.
+/// A comment on a ticket, its words read as sent, and whether it answers
+/// the millwright's ask.
 #[derive(Deserialize)]
 pub(super) struct CommentBody {
-    pub(super) text: String,
+    #[serde(default)]
+    pub(super) text: Sent<String>,
     pub(super) answers_ask: bool,
 }
 
 /// A debug output filed as an issue (D17), with the person's two answers.
+/// Each field is read as sent, so the route says which one does not hold.
 #[derive(Deserialize)]
 pub(super) struct ReportBody {
-    pub(super) title: String,
-    pub(super) expected: String,
-    pub(super) instead: String,
-    pub(super) body: String,
+    #[serde(default)]
+    pub(super) title: Sent<String>,
+    #[serde(default)]
+    pub(super) expected: Sent<String>,
+    #[serde(default)]
+    pub(super) instead: Sent<String>,
+    #[serde(default)]
+    pub(super) body: Sent<String>,
 }
 
-/// A command of the person's own; left out, `shared` is not shared.
+/// A command of the person's own, its name and text read as sent so the
+/// route says which one does not hold; left out, `shared` is not shared.
 #[derive(Deserialize)]
 pub(super) struct AddCommandBody {
-    pub(super) name: String,
-    pub(super) text: String,
+    #[serde(default)]
+    pub(super) name: Sent<String>,
+    #[serde(default)]
+    pub(super) text: Sent<String>,
     #[serde(default)]
     pub(super) shared: bool,
 }
@@ -198,14 +211,25 @@ impl<'de> Deserialize<'de> for TicketAct {
     }
 }
 
-/// A field of a close as it was sent: left out or null, of its type, or
-/// of another type. `decide::closing` says what each means.
+/// A field as it was sent: left out or null, of its type, or of another
+/// type. The route, or `decide::closing` for a close, says in the field's
+/// own sentence what each means.
 #[derive(Default)]
 pub(super) enum Sent<T> {
     #[default]
     Missing,
     Is(T),
     Other,
+}
+
+impl<T> Sent<T> {
+    /// The field, when it was sent as its type.
+    pub(super) fn given(self) -> Option<T> {
+        match self {
+            Sent::Is(t) => Some(t),
+            Sent::Missing | Sent::Other => None,
+        }
+    }
 }
 
 impl<'de, T: DeserializeOwned> Deserialize<'de> for Sent<T> {
@@ -276,9 +300,12 @@ struct Answer {
     choice: String,
 }
 
+/// A reply's words as sent: words that are not text are refused in the
+/// reply's own sentence, as words of the wrong length are.
 #[derive(Deserialize)]
 struct Reply {
-    text: String,
+    #[serde(default)]
+    text: Sent<String>,
 }
 
 impl<'de> Deserialize<'de> for PressAsk {
@@ -293,7 +320,7 @@ impl<'de> Deserialize<'de> for PressAsk {
             }
             Some(PressKind::Reply) => {
                 let r: Reply = serde_json::from_value(whole).map_err(D::Error::custom)?;
-                (None, Some(r.text))
+                (None, r.text.given())
             }
             _ => (None, None),
         };
@@ -405,11 +432,22 @@ mod tests {
             r#"{"kind":5}"#,
             r#"{"kind":"answer"}"#,
             r#"{"kind":"answer","choice":2}"#,
+        ] {
+            let b = Body::of(&Bytes::from(off)).expect("an object");
+            assert!(b.read::<TicketAct>().is_none(), "{off}");
+        }
+        // A reply whose words are not text reads with none, so the reply's
+        // own sentence refuses it.
+        for off in [
+            r#"{"kind":"reply"}"#,
             r#"{"kind":"reply","text":null}"#,
             r#"{"kind":"reply","text":["x"]}"#,
         ] {
             let b = Body::of(&Bytes::from(off)).expect("an object");
-            assert!(b.read::<TicketAct>().is_none(), "{off}");
+            let Some(TicketAct::Press(p)) = b.read() else {
+                panic!("{off}: a press");
+            };
+            assert_eq!((p.kind.as_str(), p.text), ("reply", None), "{off}");
         }
     }
 

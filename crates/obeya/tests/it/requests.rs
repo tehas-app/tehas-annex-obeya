@@ -162,7 +162,6 @@ async fn a_press_on_a_ticket_that_does_not_read_is_refused() {
         json!({"kind": 5}),
         json!({"kind": "answer"}),
         json!({"kind": "answer", "choice": 1}),
-        json!({"kind": "reply", "text": ["Go on."]}),
     ];
     let path = format!("{F}/t/431/act");
     refused(
@@ -176,6 +175,20 @@ async fn a_press_on_a_ticket_that_does_not_read_is_refused() {
     .await;
     assert!(w.industry.calls(&Ask::Press(431)).is_empty());
     assert!(w.industry.calls(&Ask::Ticket(431)).is_empty());
+}
+
+#[tokio::test]
+async fn a_reply_whose_words_are_not_text_is_refused_as_a_reply() {
+    let (w, c) = signed_in().await;
+    let bodies = [
+        json!({"kind": "reply"}),
+        json!({"kind": "reply", "text": 5}),
+        json!({"kind": "reply", "text": ["Go on."]}),
+    ];
+    let path = format!("{F}/t/431/act");
+    let why = "A reply to the planner is 1 to 4000 characters.";
+    refused(&w, Some(&c), Method::POST, &path, &bodies, why).await;
+    assert!(w.industry.calls(&Ask::Press(431)).is_empty());
 }
 
 #[tokio::test]
@@ -319,21 +332,16 @@ async fn a_file_that_does_not_read_is_refused() {
     let (w, c) = signed_in().await;
     let (cid, _) = new_chat(&w, &c).await;
     let path = format!("{F}/chats/{cid}/files");
+    let bodies = [json!({"data": "AAAA"}), json!({"name": 5, "data": "AAAA"})];
+    let why = "A file needs a plain name.";
+    refused(&w, Some(&c), Method::POST, &path, &bodies, why).await;
     let bodies = [
         json!({"name": "a.png"}),
-        json!({"data": "AAAA"}),
-        json!({"name": 5, "data": "AAAA"}),
         json!({"name": "a.png", "data": null}),
+        json!({"name": "a.png", "data": 5}),
     ];
-    refused(
-        &w,
-        Some(&c),
-        Method::POST,
-        &path,
-        &bodies,
-        "A file needs a plain name.",
-    )
-    .await;
+    let why = "The file did not arrive whole.";
+    refused(&w, Some(&c), Method::POST, &path, &bodies, why).await;
 }
 
 #[tokio::test]
@@ -355,13 +363,16 @@ async fn a_comment_that_does_not_read_is_refused() {
     let (w, c) = signed_in().await;
     let path = format!("{F}/t/418/comment");
     let bodies = [
-        json!({"text": "per account"}),
         json!({"answers_ask": true}),
         json!({"text": 5, "answers_ask": true}),
-        json!({"text": "per account", "answers_ask": "yes"}),
     ];
     let why = "A comment needs words, and not too many.";
     refused(&w, Some(&c), Method::POST, &path, &bodies, why).await;
+    let bodies = [
+        json!({"text": "per account"}),
+        json!({"text": "per account", "answers_ask": "yes"}),
+    ];
+    refused(&w, Some(&c), Method::POST, &path, &bodies, NOT_READ).await;
     assert!(w.industry.calls(&Ask::Comment(418)).is_empty());
 }
 
@@ -372,20 +383,31 @@ async fn a_report_that_does_not_read_is_refused() {
     let w = World::with_site(site);
     let c = w.sign_in("alice").await;
     let path = format!("{F}/t/431/report");
-    let bodies = [
-        json!({"title": "t", "expected": "a", "body": "out"}),
-        json!({"title": "t", "expected": "a", "instead": 5, "body": "out"}),
-        json!({"title": "t", "expected": "a", "instead": "", "body": null}),
+    let each = [
+        (
+            json!({"expected": "a", "instead": "", "body": "out"}),
+            "The title must be one line of 1 to 200 characters.",
+        ),
+        (
+            json!({"title": "t", "expected": 5, "instead": "", "body": "out"}),
+            "Say what you expected, in at most 4000 characters.",
+        ),
+        (
+            json!({"title": "t", "expected": "a", "body": "out"}),
+            "Say what happened instead in at most 4000 characters.",
+        ),
+        (
+            json!({"title": "t", "expected": "a", "instead": 5, "body": "out"}),
+            "Say what happened instead in at most 4000 characters.",
+        ),
+        (
+            json!({"title": "t", "expected": "a", "instead": "", "body": null}),
+            "The debug output is missing.",
+        ),
     ];
-    refused(
-        &w,
-        Some(&c),
-        Method::POST,
-        &path,
-        &bodies,
-        "The debug output is missing.",
-    )
-    .await;
+    for (b, why) in each {
+        refused(&w, Some(&c), Method::POST, &path, &[b], why).await;
+    }
     assert!(w.industry.calls(&Ask::Report).is_empty());
 }
 
@@ -393,13 +415,24 @@ async fn a_report_that_does_not_read_is_refused() {
 async fn a_command_that_does_not_read_is_refused() {
     let (w, c) = signed_in().await;
     let path = format!("{F}/commands");
-    let bodies = [
-        json!({"name": "ship"}),
-        json!({"text": "Ship it."}),
-        json!({"name": "ship", "text": "Ship it.", "shared": "yes"}),
-    ];
+    let bodies = [json!({"name": "ship"}), json!({"name": "ship", "text": 5})];
     let why = "A command needs what it does, in at most 2000 characters.";
     refused(&w, Some(&c), Method::POST, &path, &bodies, why).await;
+    let shared = json!({"name": "ship", "text": "Ship it.", "shared": "yes"});
+    refused(&w, Some(&c), Method::POST, &path, &[shared], NOT_READ).await;
+    // A name that is not text is refused as a name that does not hold.
+    let name = "Use lowercase letters, digits and dashes, and a name not built in.";
+    for b in [
+        json!({"text": "Ship it."}),
+        json!({"name": 5, "text": "Ship it."}),
+    ] {
+        let r = w.call(Method::POST, &path, Some(b.clone()), Some(&c)).await;
+        assert_eq!(
+            (r.status, r.body["error"].as_str()),
+            (409, Some(name)),
+            "{b}"
+        );
+    }
     let state = w
         .call(Method::GET, &format!("{F}/state"), None, Some(&c))
         .await;
