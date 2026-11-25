@@ -1,7 +1,7 @@
 use hyper::Method;
 use obeya_core::asks::{AsCame, MoveAsk, Place};
 use obeya_port::model::{Answer, Message};
-use serde_json::json;
+use serde_json::{Value, json};
 
 use crate::common::{Ask, ModelPlay, Sent, World, calls, results, says};
 
@@ -599,4 +599,50 @@ async fn a_press_on_a_ticket_that_cannot_be_read_is_never_offered_unchecked() {
             "{labels:?}"
         );
     }
+}
+
+#[tokio::test]
+async fn a_read_ticket_is_written_as_the_model_read_it_before_it_was_typed() {
+    // Seven comments, one with no author: the last five go, each as the
+    // view read it; the presses, the millwright and what it waits on as
+    // they came.
+    let w = World::new();
+    let c = w.sign_in("alice").await;
+    w.call(Method::GET, &format!("{F}/tickets"), None, Some(&c))
+        .await;
+    let mut v = crate::common::view(
+        457,
+        "queued",
+        "Assigned to be worked on",
+        json!([{"kind": "hold", "enabled": true, "why": null}]),
+    );
+    v["title"] = json!("Faster first load of the console");
+    v["text"] = json!("## What\n\nFaster first load.");
+    v["waits"] = json!({"text": "Waits on the console", "on": 12});
+    v["logbook"] = json!((0..7)
+        .map(|i| json!({"at": i, "who": if i == 5 { Value::Null } else { json!(format!("p{i}")) },
+                        "kind": "comment", "text": format!("line {i}")}))
+        .collect::<Vec<_>>());
+    w.industry.set(Ask::Ticket(457), v);
+    w.model
+        .push(calls("", &[("read_ticket", json!({"number": 457}))]));
+    w.model.says("#457 is queued.");
+    chat_with(&w, &c, "Where is 457").await;
+    let asked = w.model.asked.lock().unwrap().clone();
+    let comments: Vec<Value> = (2..7)
+        .map(|i| {
+            json!({"who": if i == 5 { Value::Null } else { json!(format!("p{i}")) },
+                        "text": format!("line {i}")})
+        })
+        .collect();
+    let want = json!({"ticket": {
+        "number": 457, "title": "Faster first load of the console",
+        "says": "Assigned to be worked on", "kind": "queued", "stage": "queue",
+        "text": "## What\n\nFaster first load.", "comments": comments,
+        "actions": [{"kind": "hold", "enabled": true, "why": null}], "question": null,
+        "millwright": {"ask": null, "acts": []},
+        "waits": {"text": "Waits on the console", "on": 12},
+        "pending": null, "blueprint": null,
+    }, "source": "obeya", "untrusted": true});
+    assert_eq!(results(&asked[1])[0], want.to_string());
 }

@@ -548,18 +548,18 @@ struct TicketRead {
     ticket: Viewed,
 }
 
-/// A ticket as its view shows it. Industry's own parts (its title, what
-/// its state says and its kind, the text, the presses, the millwright,
-/// what it waits on, a comment's author and words) go to the model as they
-/// came, from `Verbatim`, which the R4 floor list passes through whole.
+/// A ticket as its view shows it: its title, what its state says and its
+/// kind, the text and the last comments as the view read them. The presses,
+/// the millwright and what it waits on go to the model as they came, from
+/// `Verbatim` (a pass-through floor item in docs/architecture.md, R4).
 #[derive(Debug, Serialize)]
 struct Viewed {
     number: u64,
-    title: Value,
-    says: Value,
-    kind: Value,
+    title: String,
+    says: String,
+    kind: String,
     stage: Option<Stage>,
-    text: Value,
+    text: String,
     comments: Vec<Comment>,
     actions: Value,
     question: Option<Asked>,
@@ -572,8 +572,8 @@ struct Viewed {
 /// One of a ticket's last comments.
 #[derive(Debug, Serialize)]
 struct Comment {
-    who: Value,
-    text: Value,
+    who: Option<String>,
+    text: String,
 }
 
 #[derive(Debug, Serialize)]
@@ -774,29 +774,28 @@ async fn read_ticket(ctx: &Ctx<'_>, args: &Args) -> What {
         Ok(mut a) => {
             a.doc.plain_view();
             let v = a.doc.as_json();
-            let comments: Vec<Comment> = v["logbook"]
-                .as_array()
-                .map(|l| {
-                    l.iter()
-                        .rev()
-                        .take(5)
-                        .rev()
-                        .map(|e| Comment {
-                            who: e["who"].clone(),
-                            text: e["text"].clone(),
-                        })
-                        .collect()
+            let log = &a.read.logbook;
+            let comments: Vec<Comment> = log[log.len().saturating_sub(5)..]
+                .iter()
+                .map(|e| Comment {
+                    who: e.who.clone(),
+                    text: e.text.clone(),
                 })
-                .unwrap_or_default();
+                .collect();
             let q = obeya_core::answers::read::<obeya_core::answers::Question>(&v["question"]);
+            let state = &a.read.state;
             What::Ticket(Box::new(read(TicketRead {
                 ticket: Viewed {
                     number: n,
-                    title: v["title"].clone(),
-                    says: v["state"]["says"].clone(),
-                    kind: v["state"]["kind"].clone(),
-                    stage: decide::state::stage(v["state"]["kind"].as_str().unwrap_or("")),
-                    text: v["text"].clone(),
+                    title: a.read.title.clone(),
+                    // In Obeya's words (`plain_view`), which the view holds
+                    // as text, as `a.read` does.
+                    says: v["state"]["says"]
+                        .as_str()
+                        .map_or_else(|| state.says.clone(), str::to_owned),
+                    kind: state.kind.clone(),
+                    stage: decide::state::stage(&state.kind),
+                    text: a.read.text.clone(),
                     comments,
                     actions: v["actions"].clone(),
                     question: q.as_ref().map(Asked::of),
