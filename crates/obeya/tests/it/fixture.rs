@@ -872,6 +872,34 @@ async fn a_board_answer_without_the_release_presses_reads_as_unreadable() {
 }
 
 #[tokio::test]
+async fn a_ticket_whose_pull_requests_were_not_read_says_so_and_draws_none() {
+    let fx = Fx::new();
+    let link = |v: &Value| {
+        v["progress"]["detail"]["rows"]
+            .to_string()
+            .contains(r#""kind":"link""#)
+    };
+    let (_, v) = fx.call(Method::GET, &format!("{F}/t/424/view"), None).await;
+    assert_eq!(v["changes_unread"], false);
+    assert!(link(&v), "{v}");
+    let (status, _) = fx
+        .call(
+            Method::POST,
+            "/fixture/reset",
+            Some(json!({"changes": "unread"})),
+        )
+        .await;
+    assert_eq!(status, 200);
+    // The page is passed industry's flag, and no pull request is drawn.
+    let (status, v) = fx.call(Method::GET, &format!("{F}/t/424/view"), None).await;
+    assert_eq!(status, 200);
+    assert_eq!(v["changes_unread"], true);
+    assert!(!link(&v), "{v}");
+    let (_, v) = fx.call(Method::GET, &format!("{F}/t/435/view"), None).await;
+    assert_eq!(v["changes_unread"], false);
+}
+
+#[tokio::test]
 async fn a_ticket_is_closed_by_industrys_rules_and_leaves_the_open_list() {
     let fx = Fx::new();
     let close = |n: u64, body: Value| {

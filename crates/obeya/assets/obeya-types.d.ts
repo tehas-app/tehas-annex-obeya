@@ -286,9 +286,11 @@ export type AnswerWord = { label: string; choice: string };
 export type ViewAction = { kind: string; text?: string; enabled?: boolean; why?: string | null; reasons?: unknown };
 export type Entry = { at: number; kind: string; who?: string; text?: string; reason?: unknown; of?: unknown };
 export type Sent = { kind: string; stale?: boolean; choice?: unknown };
+// `changes_unread`: industry could not read the ticket's pull requests, so
+// it sends none (crates/core/src/answers.rs, `View`).
 type ViewBase = {
   issue: number; title?: string; url?: string; stage?: string; frozen?: boolean; text?: string;
-  state?: { kind: string; says: string } | null; actions?: ViewAction[]; tryIt?: Tried;
+  state?: { kind: string; says: string } | null; actions?: ViewAction[]; tryIt?: Tried; changes_unread?: boolean;
 };
 export type ViewAnswer = Omit<ViewBase, "issue"> & {
   issue?: number; logbook?: Entry[];
@@ -371,7 +373,7 @@ export type TicketShown = {
   open: true; loading: false; draft?: undefined; n: number; epic: boolean; title: string; down: boolean;
   url: string; pill: string; says: string; author: string; html: string; stages: Stage[] | null;
   detail: { tone: string; rows: ProgressPart[][]; ticks: { at: number; total: number } | null } | null;
-  frozen: string | null; actions: Presses["actions"] | null; question: Presses["question"]; stale: string | null;
+  frozen: string | null; actions: Presses["actions"] | null; question: Presses["question"]; stale: string | null; pulls: string | null;
   ask: { question: string; options: string[] } | null; acts: string[]; pr: string | null | undefined;
   tryIt: { url: string; host: string } | null; release: string | null; inRelease: boolean; debug: boolean;
   ships: { epic: number; in: string } | null; releases: { slot: string; label: string }[];

@@ -9,6 +9,9 @@ import { stages } from "./obeya-progress.js";
 
 /** @type {Record<string, string>} */
 const PILL = { done: "done", ship: "done", build: "run", plan: "run", stop: "ask", review: "wait", idea: "wait", queue: "go" };
+// Said where the pull requests would be when industry could not read them:
+// it then sends none, which is not that there are none.
+const PULLS_UNREAD = "The pull requests cannot be read now.";
 
 /** @param {import("./obeya-store.js").State} s @param {unknown} _p @param {number} now @returns {TicketModel} */
 export function model(s, _p, now) {
@@ -42,7 +45,7 @@ export function model(s, _p, now) {
     frozen: frozen ? frozenAs(stage) : null,
     actions: m.epic ? null : ps.actions, question: ps.question, stale: m.epic ? null : ps.stale,
     ask: v.ask, acts: v.acts,
-    pr: inReview(stage) && link ? link.href : null,
+    pr: inReview(stage) && link ? link.href : null, pulls: v.changes_unread ? PULLS_UNREAD : null,
     tryIt: !shipped(stage) ? tryIt(v.tryIt || (t && t.tryIt)) : null,
     release: !shipped(stage) && t && t.release && !m.epic ? t.release : null,
     // A ticket in a release can be found on the board; one in an epic ships
