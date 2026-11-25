@@ -13,8 +13,8 @@ use std::time::Duration;
 
 use obeya::config::{self, Config, MemoryKind};
 use obeya::fixture::{self, FixtureIndustry, FixtureModel, World};
+use obeya::secrets::{GATEWAY_KEY_FILE, OBEYA_KEY};
 use obeya::web::App;
-use obeya::{GATEWAY_KEY_FILE, OBEYA_KEY};
 use obeya_adapters::gateway::Gateway;
 use obeya_adapters::industry::http::HttpIndustry;
 use obeya_adapters::memory::{LocalMemory, VipuneMemory};
@@ -181,10 +181,10 @@ struct Ready {
 fn ready(config: &std::path::Path, secrets: &std::path::Path) -> Result<Ready, Vec<String>> {
     let mut problems = Vec::new();
     let config = config::load(config).map_err(|p| problems.extend(p)).ok();
-    let gateway_key = obeya::group_secret(&secrets.join(GATEWAY_KEY_FILE))
+    let gateway_key = obeya::secrets::group_secret(&secrets.join(GATEWAY_KEY_FILE))
         .map_err(|e| problems.push(e))
         .unwrap_or_default();
-    let obeya_key = obeya::obeya_key()
+    let obeya_key = obeya::secrets::obeya_key()
         .map_err(|e| problems.push(e))
         .unwrap_or_default();
     match config {
@@ -267,7 +267,7 @@ async fn serve_real(config: PathBuf, state: PathBuf, secrets: PathBuf) -> ExitCo
         MemoryKind::Vipune => Arc::new(VipuneMemory::new(
             stores.clone(),
             PathBuf::from("vipune"),
-            obeya::scrubbed,
+            obeya::secrets::scrubbed,
         )),
     };
     let listen = o.listen;
@@ -307,7 +307,7 @@ async fn serve_fixture(state: PathBuf, listen: String, gateway: Option<RealModel
     let model: Arc<dyn Model> = match &gateway {
         None => Arc::new(FixtureModel(Arc::clone(&world))),
         Some(g) => {
-            let made = obeya::group_secret(&g.secrets.join(GATEWAY_KEY_FILE))
+            let made = obeya::secrets::group_secret(&g.secrets.join(GATEWAY_KEY_FILE))
                 .and_then(|key| Gateway::new(&g.url, &g.pool, Secret::new(key), &g.model));
             match made {
                 Ok(m) => {
