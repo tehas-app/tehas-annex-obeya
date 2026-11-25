@@ -15,7 +15,7 @@
 # Exit: 0 signed, 64 a bad argument, 1 a failure.
 set -euo pipefail
 
-[ $# -eq 4 ] || { sed -n '2,12p' "$0" >&2; exit 64; }
+[ $# -eq 4 ] || { sed -n '2,15p' "$0" >&2; exit 64; }
 tag=$1 dist=$2 secret=$3 public=$4
 # shellcheck source=scripts/release-version.sh
 . "$(dirname "$(readlink -f "$0")")/release-version.sh"
