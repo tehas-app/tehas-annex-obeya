@@ -854,6 +854,8 @@ pub struct World {
     pub store: Arc<FakeStore>,
     pub model: Arc<Script>,
     pub clock: Arc<AtomicI64>,
+    /// The server's log lines, in order.
+    pub logged: Arc<Mutex<Vec<String>>>,
     pub dir: TestDir,
 }
 
@@ -984,6 +986,12 @@ impl World {
         )
         .with_bridge_header(obeya_adapters::industry::http::KEY_HEADER)
         .with_clock(move || c.load(Ordering::SeqCst));
+        let logged = Arc::new(Mutex::new(Vec::new()));
+        let into = Arc::clone(&logged);
+        let app = app.with_log(move |said| {
+            eprintln!("{said}");
+            into.lock().unwrap().push(said.to_string());
+        });
         World {
             app: Arc::new(app),
             industry,
@@ -991,8 +999,15 @@ impl World {
             store,
             model,
             clock,
+            logged,
             dir,
         }
+    }
+
+    /// The server's log lines that hold `part`.
+    pub fn logged(&self, part: &str) -> Vec<String> {
+        let all = self.logged.lock().unwrap();
+        all.iter().filter(|l| l.contains(part)).cloned().collect()
     }
 
     /// Signs `login` in through the fake industry; their cookie.

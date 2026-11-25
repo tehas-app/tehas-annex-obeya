@@ -851,8 +851,9 @@ async fn a_draft_is_filed_with_the_ticked_sub_tickets() {
 }
 
 /// Industry filed it, so the person is answered as filed even when Obeya
-/// cannot keep the filed mark. The draft then shows as unfiled, and a
-/// second press sends the same draft id, which industry files once.
+/// cannot keep the filed mark, the draft line or the note. Each write not
+/// kept is said in the log. The draft then shows as unfiled, and a second
+/// press sends the same draft id, which industry files once.
 #[tokio::test]
 async fn a_draft_filed_whose_mark_cannot_be_kept_is_answered_as_filed() {
     let (w, c) = signed_in().await;
@@ -876,6 +877,8 @@ async fn a_draft_filed_whose_mark_cannot_be_kept_is_answered_as_filed() {
     let got = chat(&w, &c, &cid).await;
     assert_eq!(got["chat"]["draft"], "open");
     crate::store::refuse_filed(w.app.stores.as_ref(), "alice");
+    crate::store::refuse_line_data(w.app.stores.as_ref(), "alice");
+    crate::store::refuse_notes(w.app.stores.as_ref(), "alice");
     w.industry.set(
         Ask::File,
         json!({"number": 442, "url": "u", "subs": [], "epic": null,
@@ -892,6 +895,15 @@ async fn a_draft_filed_whose_mark_cannot_be_kept_is_answered_as_filed() {
     assert_eq!(r.status, 200, "{}", r.text);
     assert_eq!(r.body["number"], 442);
     w.app.settled().await;
+    for what in [
+        "filed, but the filed mark was not kept",
+        "filed, but the ticket's number was not kept",
+        "a change to a line was not kept",
+        "filed, but the note that says so was not kept",
+    ] {
+        let said = w.logged(&format!("chat {cid}: {what}"));
+        assert_eq!(said.len(), 1, "{what}: {:?}", w.logged.lock().unwrap());
+    }
     let got = chat(&w, &c, &cid).await;
     assert_eq!(got["chat"]["draft"], "open", "the mark was not kept");
     let again = w
@@ -913,6 +925,102 @@ async fn a_draft_filed_whose_mark_cannot_be_kept_is_answered_as_filed() {
         })
         .collect();
     assert_eq!(drafts[0], drafts[1], "the same draft id, filed once");
+}
+
+/// A command is said to be shared only once it is: a team's file that
+/// takes no command answers the press as failed, with no note.
+#[tokio::test]
+async fn a_command_the_team_file_cannot_take_is_never_said_shared() {
+    let (w, c) = signed_in().await;
+    let (cid, v) = new_chat(&w, &c).await;
+    w.call(
+        Method::POST,
+        &format!("{F}/chats/{cid}/say"),
+        Some(json!({"text": "/define standup: Sum up the day.", "version": v})),
+        Some(&c),
+    )
+    .await;
+    w.app.settled().await;
+    let got = chat(&w, &c, &cid).await;
+    let lines = got["lines"].as_array().unwrap();
+    let offer = lines
+        .iter()
+        .find(|l| l["choices"]["items"][0]["label"] == "Share it with the team")
+        .expect("the offer to share");
+    crate::store::break_shared_commands(&w.dir.path().join("state"));
+    let r = w
+        .call(
+            Method::POST,
+            &format!("{F}/chats/{cid}/choose"),
+            Some(json!({"seq": offer["seq"], "choice": "c1", "version": version(&got)})),
+            Some(&c),
+        )
+        .await;
+    assert_eq!(r.status, 500, "{}", r.text);
+    w.app.settled().await;
+    let got = chat(&w, &c, &cid).await;
+    assert!(
+        !got["lines"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|l| l["text"] == "@alice shared /standup"),
+        "{}",
+        got["lines"]
+    );
+    let mine = w
+        .app
+        .stores
+        .person("alice")
+        .unwrap()
+        .commands("acme")
+        .unwrap();
+    assert!(mine.iter().any(|c| c.name == "standup" && !c.shared));
+}
+
+/// A press's debug record (D17) that is not kept is said in the log, and
+/// the press is still answered: industry acted on it.
+#[tokio::test]
+async fn a_press_whose_record_cannot_be_kept_is_logged() {
+    let mut debug = crate::common::site();
+    debug.obeya.experimental = true;
+    let w = World::with_site(debug);
+    let c = w.sign_in("alice").await;
+    let retry = json!([{"kind": "retry", "text": "Try again", "enabled": true, "why": null}]);
+    w.industry.set(
+        Ask::Ticket(431),
+        crate::common::view(431, "needs_person", "Stopped", retry.clone()),
+    );
+    w.industry.set(
+        Ask::Press(431),
+        crate::common::view(431, "needs_person", "Stopped", retry),
+    );
+    w.model.push(calls(
+        "It paused on a check. Trying again is the usual fix.",
+        &[("propose_press", json!({"number": 431, "kind": "retry"}))],
+    ));
+    w.model
+        .says("It paused on a check. Trying again is the usual fix.");
+    let r = w
+        .call(Method::GET, &format!("{F}/t/431"), None, Some(&c))
+        .await;
+    let cid = r.body["chat"]["cid"].as_str().unwrap().to_owned();
+    w.app.settled().await;
+    let got = chat(&w, &c, &cid).await;
+    crate::store::refuse_records(w.app.stores.as_ref(), "alice");
+    let r = w
+        .call(
+            Method::POST,
+            &format!("{F}/chats/{cid}/press"),
+            Some(json!({"seq": 1, "version": version(&got)})),
+            Some(&c),
+        )
+        .await;
+    assert_eq!(r.status, 200, "{}", r.text);
+    let said = w.logged(&format!(
+        "chat {cid}: the record of a press sent was not kept"
+    ));
+    assert_eq!(said.len(), 1, "{:?}", w.logged.lock().unwrap());
 }
 
 #[tokio::test]

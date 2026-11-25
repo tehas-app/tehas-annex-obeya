@@ -1039,22 +1039,40 @@ made); a person's file that cannot be opened is `Busy`, `Corrupt` or
 that is taken or is no chat id, a refusal and not a failure of the
 store. Memory's adapter answers each as `memory::Fail::Down`, as before.
 The callers say the failure as they did (the DRY-R6b tests stay as
-they were). The debug record of a sent press (`crates/obeya/src/web/chat.rs`,
-`press`) and a line's data changed by `App::update_line`
-(`crates/obeya/src/web.rs`) are no longer dropped with no report: a
-failure is logged with the chat, and the line is not sent. Held by
-`a_write_that_fails_is_named`, `a_person_store_that_is_not_a_store_is_named`,
+they were). The store's surface is held by `a_write_that_fails_is_named`,
+`a_person_store_that_is_not_a_store_is_named`,
 `a_file_that_cannot_be_kept_is_named`, `a_chat_id_taken_makes_no_chat`
 and `pins_and_memory_that_cannot_be_read_are_a_failure_never_none`
 (`tests/it/store.rs`).
 
-What stays as it was, and is no departure of the store: a write that is
-the person's press stops its caller on a failure, which says "Something
-went wrong on Obeya's side. Try again soon."; a write beside the answer
-(a title, an unread mark, the watches on opening a ticket's chat) is
-dropped by its caller, as at the fork. Its outcome is named now, so a
-later step reports it without changing the store. No write is retried
-(Departures (R6)).
+No caller drops a write of the store with no report. There are two
+kinds, and no write is retried (Departures (R6)):
+
+- A write that is the person's press stops its caller on a failure,
+  which says "Something went wrong on Obeya's side. Try again soon.":
+  the person's words of a reply, a message continued or sent to another
+  chat (`chat::choose`), and the shared command: sharing one keeps the
+  team's copy first, then the person's mark, and only then says
+  "@login shared /name"; removing one unshares it first, so a command
+  the person no longer has is never left shared (`DELETE /commands/<name>`).
+- A write beside the answer, which its caller does not stop on, goes
+  through `App::unkept`: a failure is logged with the chat and what was
+  not kept, never taken for one kept. These are a chat's title, unread
+  and read marks, the watches on opening a ticket's chat, the opening of
+  a ticket, a turn's started and ended marks (a restart's "cut short"),
+  the helper's and the notes' lines (`helper`, `note`, a press's note, a
+  millwright note, a comment's note, a turn that could not answer), the
+  debug records of a press sent and of what a turn was given, a line's
+  data changed (`App::update_line`, whose line is then not sent), and a
+  filed draft's writes (below).
+
+The log lines go through `App::warn`, which the tests capture
+(`App::with_log`), and `logs_carry_no_message_text_login_or_session`
+scans it as it scans `eprintln!`. Held by
+`a_draft_filed_whose_mark_cannot_be_kept_is_answered_as_filed`,
+`a_press_whose_record_cannot_be_kept_is_logged` and
+`a_command_the_team_file_cannot_take_is_never_said_shared`
+(`tests/it/web.rs`).
 
 #### Ended: a filed draft's writes after industry filed it
 
@@ -1064,8 +1082,7 @@ filed mark (`set_draft`), the chat's filed number (`set_filed`), the
 watches on the ticket and its sub-tickets (`app.stores.watch`), the
 draft line's data (`App::update_line`), and the note that says it was
 filed (`app.append(.., Speaker::Note, ..)`). Each one that fails is
-logged with the chat (`filed_write`, and `App::update_line`'s own
-report), and none is sent again. The person is still answered as filed,
+logged with the chat (`App::unkept`), and none is sent again. The person is still answered as filed,
 because industry filed it. If the filed mark failed, the draft shows as
 unfiled, and File can be pressed again; that is safe:
 
@@ -1085,9 +1102,10 @@ unfiled, and File can be pressed again; that is safe:
   `filing_twice_makes_one_issue` (`:470`).
 - Obeya's side is held by
   `a_draft_filed_whose_mark_cannot_be_kept_is_answered_as_filed`
-  (`tests/it/web.rs`): the filed mark refused, the person is answered
-  as filed, the draft shows as unfiled, and the second press sends the
-  same draft id.
+  (`tests/it/web.rs`): the filed mark, the draft line's data and the
+  note refused, the person is answered as filed, each of the four
+  failures is logged once with the chat, the draft shows as unfiled,
+  and the second press sends the same draft id.
 
 #### Departure: two reads of Obeya's own JSON that do not fail
 

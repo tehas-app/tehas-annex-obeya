@@ -355,12 +355,13 @@ pub(crate) async fn run(
         let row = app.ticket(&factory, n).map(|t| json!(t));
         let state = given
             .unwrap_or_else(|| json!({"unread": "The ticket could not be read for this turn."}));
-        let _ = p.record(
+        let kept = p.record(
             &cid,
             app.now(),
             "given",
             &json!({"n": n, "row": row, "state": state}),
         );
+        app.unkept(&cid, "the record of what a turn was given", kept);
     }
     let mut messages = vec![Message::System(prompt)];
     let Ok(lines) = p.lines(&cid) else {
@@ -531,7 +532,8 @@ fn could_not(app: &App, login: &str, factory: &str, cid: &str, why: &str, retry:
     } else {
         (Speaker::Note, LineData::default())
     };
-    let _ = app.append(login, factory, cid, who, why, data);
+    let said = app.append(login, factory, cid, who, why, data);
+    app.unkept(cid, "the line of a turn that could not answer", said);
 }
 
 /// A new change to ticket `n`'s text, kept from line `before` on, replaces
