@@ -126,17 +126,28 @@ test("composer: commands with their source, and only one's own chats", () => {
 
 test("chat: the hour and the day are the person's own, as the page hands them", () => {
   assert.deepEqual([9, 12, 17, 18, 23].map((hour) => chat(state(), {}, NOW, { ...Z, hour }).hello.greet), ["Good morning", "Good afternoon", "Good afternoon", "Good evening", "Good evening"]);
-  // NOW is 2027-01-15 08:00 UTC. Lines a day apart, then the one before
-  // midnight and the one after it, in UTC and two hours east of it.
+  // NOW is 2027-01-15 08:00 UTC. Lines a day apart, then ones before
+  // midnight UTC and the one after it, as each zone sees them.
   const D = 864e5, mid = NOW - 8 * H;
-  const lines = [mid - 3 * D, mid - D + H, mid - H, mid + H].map((at, i) => ({ seq: i + 1, at, who: "helper", text: "x" }));
-  const days = (/** @type {number} */ east) => {
-    const m = chat(state({ cur: { cid: "c1", n: null, chat: { ...C("c1", "Builds"), at: mid - 3 * D }, lines, missing: false, loading: false, found: null } }), {}, NOW, { ...Z, zone: () => -east * 60 });
+  /** @param {(t: number) => number} zone @param {number[]} ats */
+  const days = (zone, ats = [mid - 3 * D, mid - D + H, mid - H, mid + H]) => {
+    const lines = ats.map((at, i) => ({ seq: i + 1, at, who: "helper", text: "x" }));
+    const m = chat(state({ cur: { cid: "c1", n: null, chat: { ...C("c1", "Builds"), at: mid - 3 * D }, lines, missing: false, loading: false, found: null } }), {}, NOW, { ...Z, zone });
     return { when: m.topic.when, days: m.lines.map((l) => l.day || "") };
   };
-  assert.deepEqual(days(0), { when: "the day of " + (mid - 3 * D), days: ["", "Yesterday", "", "Today"] });
-  // Two hours east, the line an hour before midnight is already today.
-  assert.deepEqual(days(2), { when: "the day of " + (mid - 3 * D), days: ["", "Yesterday", "Today", ""] });
+  /** A zone `east` hours from UTC, in getTimezoneOffset's minutes. @param {number} east */
+  const at = (east) => () => -east * 60;
+  assert.deepEqual(days(at(0)), { when: "the day of " + (mid - 3 * D), days: ["", "Yesterday", "", "Today"] });
+  // Two hours east, the line an hour before midnight UTC is already today.
+  assert.deepEqual(days(at(2)), { when: "the day of " + (mid - 3 * D), days: ["", "Yesterday", "Today", ""] });
+  // Five hours west, the line an hour after midnight UTC is still yesterday,
+  // and the one two days back has its date.
+  assert.deepEqual(days(at(-5)), { when: "the day of " + (mid - 3 * D), days: ["", "the day of " + (mid - D + H), "Yesterday", ""] });
+  // The clocks go forward at midnight UTC, from one hour east to two. A line
+  // at 22:30 UTC is 23:30 local, yesterday, read with its own offset; read
+  // with now's offset it would be 00:30, today.
+  const cut = (/** @type {number} */ t) => (t < mid ? -60 : -120);
+  assert.deepEqual(days(cut, [mid - 3 * D, mid - D + H, mid - 1.5 * H, mid + H]).days, ["", "Yesterday", "", "Today"]);
 });
 
 test("chat: the greeting, then a ticket's progress and its lines", () => {
