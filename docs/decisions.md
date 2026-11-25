@@ -1453,6 +1453,11 @@ found, the dialog says the ticket is not open here.
   tehas 2.0 takes. The owner's call, 2026-11-22; nothing a person sees
   changes with it, so the prototype and its scenarios stay as they are.
   The levers kept for older industry go in their own pull requests.
+  Amended 2026-11-25 (chief ruling Q3; OB-22): the kit is pinned to
+  tehas's signed v2.0.0-alpha.1, pulled with `scripts/tehas.py pull`, from
+  Obeya's v1.0.0-beta.1 on; each later Obeya beta pulls tehas's newest
+  signed tag, and the final takes v2.0.0 (OB-35). The pin on one unsigned
+  commit above is the history.
 
 - D24. Industry always offers the release presses on the board's answer,
   so an answer without `release` is one that does not read: both presses
