@@ -1,10 +1,11 @@
 // The product's own timings, read from the prototype, for the few waits
 // that are about time: a hold that lifts after HOLD, the tour that opens
-// LAG.short after a first sign-in, and the sample news that moves tickets on
-// at fixed moments. A wait on one of these takes its deadline from here, so
-// it follows the product when the product's constant changes. The built
-// Obeya keeps the same values (obeya-board.render.js, fixture.rs), and the
-// hold is checked to be the same here.
+// LAG.short after a first sign-in, industry's stream that comes back after
+// REACH.out, and the sample news that moves tickets on at fixed moments. A
+// wait on one of these takes its deadline from here, so it follows the
+// product when the product's constant changes. The built Obeya keeps the
+// same values (obeya-board.render.js, fixture.rs), and the hold is checked
+// to be the same here.
 
 import fs from "node:fs";
 
@@ -29,6 +30,12 @@ export const HOLD = Number(read(/const HOLD = (\d+)\b/, "how long a hold takes")
 
 /** The prototype's lags (ms): `short` is how long after loading the tour opens. */
 export const LAG = JSON.parse(read(/const LAG = (\{[^}]*\})/, "its lags").replace(/(\w+):/g, "\"$1\":"));
+
+/**
+ * Industry's stream out of reach (ms): `backoff` is the server's first wait
+ * before it asks again, and `out` how long the sample stays out of reach.
+ */
+export const REACH = JSON.parse(read(/const REACH = (\{[^}]*\})/, "how long its stream stays out of reach").replace(/(\w+):/g, "\"$1\":"));
 
 /** The sample news, as [ms after the start, ticket, stage]. */
 export const NEWS = /** @type {[number, number, string][]} */ (JSON.parse(read(/const NEWS = (\[\[.*?\]\]);/, "its sample news")));

@@ -34,7 +34,8 @@
 //                       "labels-only", of a factory kept by labels alone,
 //                       with no press on a ticket and no releases (D25); with
 //                       "search-unread", of a search of the person's chats
-//                       that cannot be read
+//                       that cannot be read; with "stream-lost", of
+//                       industry's stream out of reach for REACH.out
 //   p.reload()          reload the page at its address, once it is drawn
 //   p.back(), p.forward() the browser's buttons
 //
@@ -61,7 +62,7 @@
 // it first.
 
 import { DEADLINE } from "./poll.js";
-import { HOLD, LAG, newsAt } from "./product.js";
+import { HOLD, LAG, REACH, newsAt } from "./product.js";
 
 /** @type {{ name: string, run: (p: any, check: (what: string, ok: boolean) => void) => Promise<void>, built?: boolean }[]} */
 export const scenarios = [];
@@ -1778,6 +1779,24 @@ scenario("a search that cannot be read says so, never nothing found", async (p, 
     const said = await p.until(() => p.d.getElementById("obeya-list").open && p.d.querySelector("#obeya-list-body .obeya-list-none")?.textContent === "Search cannot be read just now.");
     check("the list of a search " + (where === "chats" ? "in one's chats" : "in tickets") + " says so too, not that nothing matches", !!said && !p.all("#obeya-list-body tbody tr").length);
   }
+});
+
+// The page is told when industry's stream is out of reach (OB-68): the note
+// a refused stream shows, with the reason, until events flow again. The note
+// stays past a passing note's time, so its going is the stream coming back.
+designed("industry's stream out of reach shows the page is not live, until it is back", async (p, check) => {
+  const reason = "Industry cannot be reached; trying again.";
+  const note = () => p.all(".obeya-toast").find((t) => !t.hidden && t.textContent === reason);
+  const start = Date.now();
+  await p.goto("/", "stream-lost");
+  const shown = await p.until(note);
+  check("the page says it is not live, with the reason, while industry is out of reach", !!shown && Date.now() - start < REACH.out);
+  const gone = await p.until(() => !note(), REACH.out + DEADLINE);
+  check("it clears by itself once industry is back", gone);
+  check("and not before, as a passing note would", Date.now() - start >= REACH.out);
+  await p.goto("/");
+  await p.wait(REACH.backoff);
+  check("a page whose stream is live says nothing of it", !note());
 });
 
 scenario("removing and clearing reach the search too", async (p, check) => {
