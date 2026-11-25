@@ -8,7 +8,7 @@
 export const DEADLINE = 20000;
 const EVERY = 20;
 /** How long the page must have heard nothing new before a press. */
-const QUIET = 200;
+export const QUIET = 200;
 
 /**
  * Calls `cond` until it gives something truthy, and resolves with that.
@@ -25,6 +25,24 @@ export async function until(cond, ms = DEADLINE) {
   for (;;) {
     let v;
     try { v = cond(); } catch (_) { v = undefined; }
+    if (v || Date.now() >= end) return /** @type {T} */ (v);
+    await new Promise((r) => setTimeout(r, EVERY));
+  }
+}
+
+/**
+ * As `until`, for a `cond` that answers in a promise: a call to a server or
+ * to a browser. A `cond` that rejects counts as not yet.
+ * @template T
+ * @param {() => Promise<T>} cond
+ * @param {number} [ms]
+ * @returns {Promise<T>}
+ */
+export async function untilAsync(cond, ms = DEADLINE) {
+  const end = Date.now() + ms;
+  for (;;) {
+    let v;
+    try { v = await cond(); } catch (_) { v = undefined; }
     if (v || Date.now() >= end) return /** @type {T} */ (v);
     await new Promise((r) => setTimeout(r, EVERY));
   }
@@ -87,7 +105,8 @@ export function waits(p) {
     async search(word) {
       const q = p.d.getElementById("obeya-q");
       q.value = word; q.dispatchEvent(new p.w.Event("input"));
-      await new Promise((r) => setTimeout(r, EVERY)); // the page draws "Searching…" first
+      // The page draws "Searching…" first; results drawn before it are the last words'.
+      await until(() => p.d.getElementById("obeya-results").querySelector(".obeya-searching"));
       await until(() => {
         const res = p.d.getElementById("obeya-results");
         return !res.hidden && res.childElementCount > 0 && !res.querySelector(".obeya-searching");

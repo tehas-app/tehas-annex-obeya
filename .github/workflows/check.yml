@@ -50,9 +50,9 @@ jobs:
             { echo "the built program does not start: $usage" >&2; exit 1; }
           grep -qE '^ *(usage: )?tehas-obeya serve .*--fixture' <<<"$usage" ||
             { echo "the usage does not name --fixture: $usage" >&2; exit 1; }
-          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' crates/obeya/Cargo.toml | head -1)
-          # X.Y.Z, or an alpha X.Y.Z-alpha.N (the trio's first tags are alphas).
-          [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+(-alpha\.[0-9]+)?$ ]] ||
+          . scripts/release-version.sh
+          version=$(crate_version)
+          release_version "$version" ||
             { echo "crates/obeya's version is not X.Y.Z or X.Y.Z-alpha.N: $version" >&2; exit 1; }
 
   pages:
@@ -130,24 +130,16 @@ jobs:
         env:
           BASE_REF: ${{ github.base_ref }}
         run: |
-          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' crates/obeya/Cargo.toml | head -1)
-          if { [ "$BASE_REF" = refactor/coding-standard-v2 ] || [[ $version =~ -alpha\.[0-9]+$ ]]; } &&
-            grep -qx unsigned vendor/tehas/MANIFEST; then
-            python3 scripts/tehas.py check --branch
-          else
-            python3 scripts/tehas.py check
-          fi
+          . scripts/release-version.sh
+          version=$(crate_version)
+          check_vendored "$version" "$BASE_REF"
       - name: The MANIFEST matches the signed tehas release, or the tehas commit, it names
         env:
           BASE_REF: ${{ github.base_ref }}
         run: |
-          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' crates/obeya/Cargo.toml | head -1)
-          if { [ "$BASE_REF" = refactor/coding-standard-v2 ] || [[ $version =~ -alpha\.[0-9]+$ ]]; } &&
-            grep -qx unsigned vendor/tehas/MANIFEST; then
-            python3 scripts/tehas.py check --branch --again
-          else
-            python3 scripts/tehas.py check --again
-          fi
+          . scripts/release-version.sh
+          version=$(crate_version)
+          check_vendored "$version" "$BASE_REF" --again
       - name: minisign at a pinned version, as the release takes it
         run: |
           curl -fsSL -o "$RUNNER_TEMP/minisign.tar.gz" \

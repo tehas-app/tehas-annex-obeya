@@ -173,7 +173,7 @@ fn fill(template: &str, factory: &str, landing: &str, version: &str, attachments
         .map(|a| {
             format!(
                 "<link rel=\"modulepreload\" href=\"{}\">\n",
-                crate::escape(&format!("/assets/{}", a.hashed.unwrap_or(a.path)))
+                crate::web::escape(&format!("/assets/{}", a.hashed.unwrap_or(a.path)))
             )
         })
         .collect();
@@ -183,19 +183,19 @@ fn fill(template: &str, factory: &str, landing: &str, version: &str, attachments
         .map(|n| {
             format!(
                 "<link rel=\"stylesheet\" href=\"{}\">\n",
-                crate::escape(&href(n))
+                crate::web::escape(&href(n))
             )
         })
         .collect();
     let mut out = template
-        .replace("{{factory}}", &crate::escape(factory))
-        .replace("{{landing}}", &crate::escape(landing))
-        .replace("{{version}}", &crate::escape(version))
+        .replace("{{factory}}", &crate::web::escape(factory))
+        .replace("{{landing}}", &crate::web::escape(landing))
+        .replace("{{version}}", &crate::web::escape(version))
         .replace(
             "{{attachments}}",
             if attachments { "true" } else { "false" },
         )
-        .replace("{{css}}", &crate::escape(&css_map()))
+        .replace("{{css}}", &crate::web::escape(&css_map()))
         .replace("{{preloads}}", &preloads)
         .replace("{{styles}}", &styles);
     while let Some(start) = out.find("{{asset:") {
@@ -203,7 +203,7 @@ fn fill(template: &str, factory: &str, landing: &str, version: &str, attachments
             break;
         };
         let name = out[start + 8..start + len].to_owned();
-        out.replace_range(start..start + len + 2, &crate::escape(&href(&name)));
+        out.replace_range(start..start + len + 2, &crate::web::escape(&href(&name)));
     }
     out
 }
@@ -248,7 +248,10 @@ mod tests {
         assert_eq!(board, href("obeya-board.css"));
         assert!(board != "/assets/obeya-board.css");
         assert!(map.get("obeya").is_none() && map.get("business").is_none());
-        assert!(html.contains(&format!("data-obeya-css=\"{}\"", crate::escape(&css_map()))));
+        assert!(html.contains(&format!(
+            "data-obeya-css=\"{}\"",
+            crate::web::escape(&css_map())
+        )));
         assert!(matches!(
             find(board.trim_start_matches("/assets/")),
             Some((_, true))
