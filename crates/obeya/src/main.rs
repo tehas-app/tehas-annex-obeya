@@ -258,9 +258,9 @@ async fn serve_real(config: PathBuf, state: PathBuf, secrets: PathBuf) -> ExitCo
         Err(code) => return code,
     };
     let memory: Arc<dyn Memory> = match o.memory {
-        MemoryKind::Local => Arc::new(LocalMemory::new(Arc::clone(&stores))),
+        MemoryKind::Local => Arc::new(LocalMemory::new(stores.clone())),
         MemoryKind::Vipune => Arc::new(VipuneMemory::new(
-            Arc::clone(&stores),
+            stores.clone(),
             PathBuf::from("vipune"),
             obeya::scrubbed,
         )),
@@ -332,7 +332,7 @@ async fn serve_fixture(state: PathBuf, listen: String, gateway: Option<RealModel
     let at = bound.map_or(listen, |a| a.to_string());
     let config = fixture_config(&at, bound, gateway.as_ref());
     let memory = Arc::new(fixture::FixtureMemory {
-        inner: LocalMemory::new(Arc::clone(&stores)),
+        inner: LocalMemory::new(stores.clone()),
         world: Arc::clone(&world),
     });
     let app = Arc::new(
