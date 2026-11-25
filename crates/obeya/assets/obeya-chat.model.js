@@ -1,7 +1,7 @@
 // The chat's model: its header, the ticket's progress and each line as it
 // is drawn, Markdown already rendered (escaped) by the one renderer. Pure.
 import { render } from "./obeya-markdown.js";
-import { CHANGE, DOWN, aboutTicket, closeReasons, closedOf, closedStages, closing, fileLabel, frozenAs, inReview, isCurrent, isEpic, isNext, isWizard, minor, ms, planOf, shapedWith, shipped, ticketPresses, tryIt, working } from "./obeya-text.js";
+import { CHANGE, DOWN, PULLS_UNREAD, aboutTicket, closeReasons, closedOf, closedStages, closing, fileLabel, frozenAs, inReview, isCurrent, isEpic, isNext, isWizard, minor, ms, planOf, shapedWith, shipped, ticketPresses, tryIt, working } from "./obeya-text.js";
 import { placeOf, places, refs, ticketOf } from "./obeya-store.js";
 import { stages } from "./obeya-progress.js";
 /** @import { ChatModel, LineView, State, TicketView } from "./obeya-types" */
@@ -36,7 +36,7 @@ export function progress(s, v) {
   // The view's own word on frozen, read with its state, before an older row's.
   const fz = mine && "frozen" in mine ? !!mine.frozen : tk.frozen, stage = (mine && mine.stage) || tk.stage;
   return { n: tk.n, stages: stages(mine, tk.stage), frozen: fz ? frozenAs(stage) : null,
-    stale: mine ? ticketPresses(mine, tk.n, fz, s.busy).stale : null,
+    stale: mine ? ticketPresses(mine, tk.n, fz, s.busy).stale : null, pulls: mine?.changes_unread && PULLS_UNREAD,
     // Options only where the comment would count (B10).
     ask: k ? { question: k.question, options: k.options.map((o) => ({ text: o, busy: !!s.busy["answer:" + tk.n], off: !s.readable })) } : null };
 }

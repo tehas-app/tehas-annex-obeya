@@ -396,11 +396,10 @@ fn a_ticket_in_a_plugins_phase_reads_by_its_name_and_frozen() {
 /// with `changes_unread`, and draws none: Obeya reads the flag, so the page
 /// says they cannot be read, never that there are none (OB-80). The other
 /// recorded views say false; absent is false, and a flag that is not a
-/// boolean makes the view unreadable.
+/// boolean makes the view unreadable. The sample is industry's own, of a
+/// ticket in line (tehas-industry#1780).
 #[test]
 fn a_ticket_whose_pull_requests_were_not_read_says_so() {
-    // WAITING: industry records this sample in IND-B77; until it is
-    // vendored here, this test fails on the missing file.
     let name = "ticket.changes-unread.json";
     let bytes = serde_json::to_vec(&body(name)).unwrap();
     let v = read::ticket(200, &bytes)
@@ -408,7 +407,9 @@ fn a_ticket_whose_pull_requests_were_not_read_says_so() {
         .read()
         .expect("a view");
     assert!(v.read.changes_unread);
+    // Its progress stands, with no pull request in it.
     let rows = &v.doc.as_json()["progress"]["detail"]["rows"];
+    assert!(rows.as_array().is_some_and(|r| !r.is_empty()), "{rows}");
     let mut parts = rows
         .as_array()
         .into_iter()

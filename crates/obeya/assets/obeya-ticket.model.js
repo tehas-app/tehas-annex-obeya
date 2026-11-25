@@ -2,16 +2,13 @@
 // or the chat's draft before it is filed. Text comes rendered by the one
 // Markdown renderer. Pure.
 import { render } from "./obeya-markdown.js";
-import { ago, closed as closedEntry, closedOf, closedStages, fileLabel, frozenAs, inReview, isEpic, isWizard, minor, opened, shapedWith, shipped, stageName, ticketPresses, tryIt, words } from "./obeya-text.js";
+import { PULLS_UNREAD, ago, closed as closedEntry, closedOf, closedStages, fileLabel, frozenAs, inReview, isEpic, isWizard, minor, opened, shapedWith, shipped, stageName, ticketPresses, tryIt, words } from "./obeya-text.js";
 import { placeOf, places, refs, ticketOf } from "./obeya-store.js";
 import { stages } from "./obeya-progress.js";
 /** @import { TicketModel } from "./obeya-types" */
 
 /** @type {Record<string, string>} */
 const PILL = { done: "done", ship: "done", build: "run", plan: "run", stop: "ask", review: "wait", idea: "wait", queue: "go" };
-// Said where the pull requests would be when industry could not read them:
-// it then sends none, which is not that there are none.
-const PULLS_UNREAD = "The pull requests cannot be read now.";
 
 /** @param {import("./obeya-store.js").State} s @param {unknown} _p @param {number} now @returns {TicketModel} */
 export function model(s, _p, now) {

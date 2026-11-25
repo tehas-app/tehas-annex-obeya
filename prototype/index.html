@@ -2053,8 +2053,9 @@ function toast(text, action) {
 // (progress.rs STAGES), said the console's way. Sample states only.
 const PSTAGES = [["idea", "Idea"], ["line", "In line"], ["plan", "Blueprint"], ["prod", "Production"], ["review", "Review"], ["ship", "Shipped"]];
 // A ticket whose pull requests industry could not read (its view says
-// changes_unread) draws none, and its ticket view says so where they would
-// be, never that it has none. The sample (?sample=changes-unread) is #424's.
+// changes_unread) draws none, and its chat and its ticket view say so
+// where they would be, never that it has none. The sample
+// (?sample=changes-unread) is #424's.
 const CHANGES_UNREAD_SAMPLE = new URLSearchParams(location.search).get("sample") === "changes-unread";
 const changesUnread = (n) => CHANGES_UNREAD_SAMPLE && +n === 424;
 const PULLS_UNREAD = "The pull requests cannot be read now.";
@@ -2312,6 +2313,7 @@ function chatExtras(n) {
   const row = el("div", "obeya-t-actions");
   if (isFrozen(n)) row.append(frozenBand(n));
   if (BP && n === BP_N && BP.pending && BP.pending.stale) row.append(el("p", "obeya-pending", staleSaid(BP.pending)));
+  if (changesUnread(n)) row.append(el("p", "obeya-pending", PULLS_UNREAD));
   row.hidden = !row.children.length;
   return row;
 }

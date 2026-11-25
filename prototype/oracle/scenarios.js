@@ -1394,16 +1394,24 @@ scenario("a factory kept by labels alone offers no press on a ticket", async (p,
 });
 
 // Industry could not read a ticket's pull requests (its view says
-// changes_unread) and sends none: the ticket view says they cannot be read
-// where they would be, never that it has none (hard rule 4).
+// changes_unread) and sends none: its chat and its ticket view say they
+// cannot be read where they would be, never that it has none (hard rule 4).
 scenario("a ticket whose pull requests could not be read says so, never that it has none", async (p, check) => {
   const said = "The pull requests cannot be read now.";
+  await p.goto("/t/424");
+  check("read, a ticket in review offers its pull request in its chat and says nothing of it",
+    !!await p.find("#obeya-presses a.obeya-btn", "Open the pull request") && !p.byText("#obeya-progress .obeya-pending", said));
   await p.goto("/t/424?view=ticket");
-  check("read, a ticket in review offers its pull request and says nothing of it",
+  check("and so does its ticket view",
     !!await p.find("#obeya-sheet .obeya-sheet-pin .obeya-btn", "Open the pull request") && !p.byText("#obeya-sheet .obeya-pending", said));
+  await p.goto("/t/424", "changes-unread");
+  const inChat = await p.find("#obeya-progress .obeya-pending", said);
+  check("not read, its chat says they cannot be read, under its progress", !!inChat && inChat.textContent === said && !inChat.closest("[hidden]"));
+  check("and its presses offer no pull request, the others standing",
+    !!await p.find("#obeya-presses .obeya-btn", "Open preview") && !p.byText("#obeya-presses a.obeya-btn", "Open the pull request"));
   await p.goto("/t/424?view=ticket", "changes-unread");
   const line = await p.find("#obeya-sheet .obeya-sheet-pin .obeya-pending", said);
-  check("not read, its view says they cannot be read, over its presses", !!line && line.textContent === said && !!line.nextElementSibling?.matches(".obeya-t-actions"));
+  check("its ticket view says so too, over its presses", !!line && line.textContent === said && !!line.nextElementSibling?.matches(".obeya-t-actions"));
   const detail = p.d.querySelector("#obeya-sheet .obeya-sheet-pin .obeya-detail");
   check("and shows no pull request", !p.byText("#obeya-sheet .obeya-btn", "Open the pull request") && !!detail && !/pull request/i.test(detail.textContent));
   check("its other presses stand", !!p.byText("#obeya-sheet .obeya-sheet-pin .obeya-btn", "Open preview"));
