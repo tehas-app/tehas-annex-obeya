@@ -11,8 +11,10 @@
 # is never on a command line or in a log. Refuses to overwrite a key that is
 # already there.
 #
-# Needs minisign 0.12 and gh signed in with rights to set the repository's
-# secrets. Exit: 0 done, 1 a step failed, 64 bad use.
+# It asks for the key's password twice, and gives it to minisign and to gh
+# on standard input, so it is never on a command line. Needs minisign
+# 0.12 and gh signed in with rights to set the repository's secrets and
+# variables. Exit: 0 done, 1 a step failed, 64 bad use.
 set -euo pipefail
 
 repo=tehas-app/tehas-obeya
@@ -32,13 +34,21 @@ fi
 
 umask 077
 mkdir -p "$dir"
-minisign -G -W -p "$pub" -s "$sec" >/dev/null
+# The password is asked for twice and compared, then given to minisign and
+# to gh on standard input, so the key and the secret cannot differ.
+IFS= read -rsp "The key's password: " password && echo
+IFS= read -rsp "The same password again: " again && echo
+[ -n "$password" ] || { echo "a release key needs a password" >&2; exit 1; }
+[ "$password" = "$again" ] || { echo "the two passwords differ" >&2; exit 1; }
+printf '%s\n%s\n' "$password" "$password" | minisign -G -p "$pub" -s "$sec" >/dev/null
 chmod 600 "$sec"
 
 gh secret set OBEYA_MINISIGN_SECRET_KEY --repo "$repo" <"$sec"
+printf '%s' "$password" | gh secret set OBEYA_MINISIGN_PASSWORD --repo "$repo"
+unset password again
 gh variable set OBEYA_MINISIGN_PUBLIC_KEY --repo "$repo" <"$pub"
 
-echo "Stored the secret OBEYA_MINISIGN_SECRET_KEY and the variable OBEYA_MINISIGN_PUBLIC_KEY in $repo."
+echo "Stored the secrets OBEYA_MINISIGN_SECRET_KEY and OBEYA_MINISIGN_PASSWORD and the variable OBEYA_MINISIGN_PUBLIC_KEY in $repo."
 echo "The secret key stays at $sec; keep it with your other secrets."
 echo "Commit this public key to the settings repository as industry/obeya-minisign.pub:"
 echo
