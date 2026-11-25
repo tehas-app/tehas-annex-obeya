@@ -1176,6 +1176,9 @@ The existing words are reused, as the first view has no room for new
 ones under `pages.max`. Obeya's server answers every press with JSON, so
 such a 2xx can only come from something between the page and Obeya, and
 the page cannot read whether the press was done; it never claims so.
+A 2xx that does not read is said as DOWN; the press may have been
+done, and the next read shows it (work-69's ruling, 2026-11-25: no
+longer sentence, as it would need 128 bytes of the first view).
 Held by "a press's 2xx whose body is not JSON is a failure, never done"
 (`assets/test/routes.test.mjs`) and the press case in
 `assets/test/data.test.mjs`.
