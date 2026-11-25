@@ -231,6 +231,8 @@ pub struct FakeIndustry {
     hints: Mutex<Vec<mpsc::Sender<Hint>>>,
     /// How many upstream streams were opened.
     pub streams: AtomicUsize,
+    /// Set, the stream is not opened: each ask for it answers this.
+    hints_down: Mutex<Option<Down>>,
 }
 
 impl FakeIndustry {
@@ -293,6 +295,12 @@ impl FakeIndustry {
     /// A count that grows with every ask industry hears.
     pub fn asked(&self) -> usize {
         self.seen.lock().unwrap().len()
+    }
+
+    /// Industry's stream answers `d` from now on, however often it is
+    /// asked; `None` opens it again.
+    pub fn hints_answer(&self, d: Option<Down>) {
+        *self.hints_down.lock().unwrap() = d;
     }
 
     pub async fn hint(&self, h: Hint) {
@@ -531,6 +539,9 @@ impl Industry for FakeIndustry {
     fn hints<'a>(&'a self, _on: On<'a>) -> Fut<'a, Result<mpsc::Receiver<Hint>, Down>> {
         Box::pin(async move {
             self.streams.fetch_add(1, Ordering::SeqCst);
+            if let Some(d) = *self.hints_down.lock().unwrap() {
+                return Err(d);
+            }
             let (tx, rx) = mpsc::channel(16);
             self.hints.lock().unwrap().push(tx);
             Ok(rx)
@@ -659,6 +670,9 @@ pub enum MemoryPlay {
     Late(std::time::Duration),
     /// Memory answers in a shape it cannot read.
     Unreadable,
+    /// Memory answers, and says no, as vipune does when it ends without
+    /// success.
+    Refused,
     /// The search by meaning is down, as when vipune cannot be started;
     /// every other call answers.
     MeaningDown,
@@ -696,6 +710,7 @@ impl FakeMemory {
                 Ok(())
             }
             Some(MemoryPlay::Unreadable) => Err(memory::Fail::Unreadable),
+            Some(MemoryPlay::Refused) => Err(memory::Fail::Refused),
             Some(MemoryPlay::MeaningDown) | None => Ok(()),
         }
     }
