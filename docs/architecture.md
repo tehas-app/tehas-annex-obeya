@@ -954,15 +954,28 @@ enough for R7's gateway half (the chief's ruling R7g, 2026-11-25):
 Obeya's contract is the gateway's wire, and the gateway passes the model
 server's answer on as it came. No live key is asked for.
 
-vipune has no recorded samples: `VipuneMemory`'s tests run
-on stand-in `vipune` programs written in the test
-(`tests/it/memory.rs:150-228`), not on recorded output of a vipune
-build.
+vipune has no recorded samples, and in 1.0 that stays (the chief's
+ruling Q6, 2026-11-25). `VipuneMemory`'s tests run on stand-in `vipune`
+programs written in the test (`tests/it/memory.rs:226-334`), not on
+recorded output of a vipune build. No 1.0 install runs `VipuneMemory`,
+so there is no 1.0 output of it to record. The config refuses
+`obeya.memory = "vipune"` (`src/config.rs:214-217`, in `problems`,
+which `config::load` runs at `src/config.rs:97`). `serve_real` stops
+with exit 78 on any problem (`src/main.rs:261-269`) before it opens the
+stores or builds a memory (`src/main.rs:295-306`). The fixture builds
+`LocalMemory` alone (`src/main.rs:378`). Lines checked at dbdb3d3.
 
-- Cause: recording needs a vipune build, which the branch's checks do
-  not have; a live model needs a key, which R7g does not ask for.
-- End: vipune's recorded output, before the beta. The gateway's half
-  is ended by the recorded answers above.
+- Cause: the config refuses vipune in 1.0, so the adapter cannot run
+  in a 1.0 install, and the checks have no vipune build to record
+  from.
+- Check: `every_problem_is_listed_at_once` (`tests/it/config.rs:52-89`)
+  sets `obeya.memory = "vipune"` (line 60) and fails unless the config
+  refuses it (line 75). While it passes, `VipuneMemory` cannot run in a
+  1.0 install.
+- End: the step that turns the setting on, the vipune memory adapter
+  behind a setting (backlog, OB-55). That step lifts the refusal, and
+  its tests then run on vipune's recorded output. It has no date. The
+  gateway's half is ended by the recorded answers above.
 
 #### Departures (R1: words with no owner yet)
 
@@ -1543,7 +1556,7 @@ Written by industry; every table refuses unknown keys (`src/config.rs:16-89`, a 
 | `obeya.model`, `obeya.pool` | names | v0.1.0 |
 | `obeya.limits.messages_per_10_minutes`, `obeya.limits.tokens_per_person_per_day` | numbers above 0 | v0.1.0 |
 | `obeya.attachments` | bool, default false | v0.1.0 |
-| `obeya.memory` | `local` (`vipune` refused until built), default `local` | v0.1.0 |
+| `obeya.memory` | `local` (`vipune` refused in 1.0: Departures (R7)), default `local` | v0.1.0 |
 | `obeya.experimental` | bool, default false | v0.6.2 |
 | `gateway_url` | http(s) URL | v0.1.0 |
 | `workshop.url`, `workshop.landing` | URL; origin | v0.1.0 |
