@@ -606,8 +606,33 @@ pub struct Action {
 pub struct Entry {
     #[serde(deserialize_with = "present")]
     pub who: Option<String>,
+    /// Industry's word, kept as it came: a kind Obeya does not name is a
+    /// comment's own, and reads as one. The words Obeya names are
+    /// [`EntryKind`]'s.
     pub kind: String,
     pub text: String,
+}
+
+/// The logbook entry kinds Obeya names: a ticket opened, closed or
+/// reopened, and the factory's question. The page compares them in
+/// obeya-text.js alone.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EntryKind {
+    Opened,
+    Closed,
+    Reopened,
+    Question,
+}
+
+impl EntryKind {
+    pub fn word(self) -> &'static str {
+        match self {
+            EntryKind::Opened => "opened",
+            EntryKind::Closed => "closed",
+            EntryKind::Reopened => "reopened",
+            EntryKind::Question => "question",
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
