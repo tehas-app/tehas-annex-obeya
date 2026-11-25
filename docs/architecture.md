@@ -551,7 +551,7 @@ move, the frozen list, is written out under "Contract" below.
 | `Model` (`crates/port/src/model.rs`, obeya-port since O7.5) | `ask(&[Message], &[ToolSpec]) -> Result<Answer{text, calls: Vec<ToolCall>, tokens, cut}, Failure>`; `Failure` is `Busy`, `Unreadable { tokens }` (since F3: a 200 that cannot be read, counted against the day's tokens: its usage, or with none the request's max_tokens) or `Other`; a call's arguments are `Args`, a result `Shown`. Outside the adapter only `main.rs` names `obeya_adapters::gateway` (to build it), and the contract tests (`gateway-imports`) | `Gateway` (`crates/adapters/src/gateway.rs`) | `FixtureModel` (`src/fixture.rs`, reads the port's `Message` and the prompt's consts); `Script` (`tests/it/common.rs`, keeps each round's `Message`s and `ToolSpec`s, and since F3 plays a failure per ask, `ModelPlay`: `Busy`, `TimedOut`, `Unreadable`); a stand-in gateway on Obeya's own recorded requests (`tests/it/gateway_samples.rs`, `tests/gateway-samples/`), the same samples read back as the port's types (`tests/it/gateway_port.rs`), and `gateway::read` on answers written from the wire table until industry's are recorded | yes; does not retry (Departures (R6)) | gateway.rs 1 signature, `call` (the floor below); none across the port | done (O5) |
 | Helper tools (`tools::run`, `src/tools.rs`) | `run(ctx, left, &Name, &Args) -> Value`, `schemas`, `schemas_for`, `last_schemas` (each `Vec<ToolSpec>`) | `src/tools.rs` | none | no | the results; tools.rs 18 signatures, no public field (at the fork: args, results, schemas, `Offer.action`, three `Left` fields; 26 signatures, 4 fields) | the results, a later port |
 | `Memory` (`crates/port/src/memory.rs:6`) | `add`, `search_words`, `search_meaning`, `remove`, `clear` | `LocalMemory`, `VipuneMemory` (`crates/adapters/src/memory.rs`) | `FakeMemory` (`tests/it/common.rs`, O6.12): the local index, or a failure play (`Never`, `Late`, `Unreadable`) on every call, or `MeaningDown` on the search by meaning alone; `LocalMemory` on a temporary store; fake vipune programs that keep, refuse or garble (`tests/it/memory.rs`) | yes; neither adapter retries (Departures (R6)) | none; since O6.12 the outcomes are `memory::Fail` (`Down`, `Refused`, `Unreadable`), at the fork `String` | done (O6.12; port and adapters in their crates, O7.5, O7.7) |
-| `Store` (`crates/store/src/lib.rs`, obeya-store since O7.6), with `Person` | a narrow trait since O6.13b, over what the shell, a turn and memory ask of the store: `person`, `login_of`, `watch`, `watchers`, `watched`, `shared_commands`, `share_command`, `remove_chat`, `clear`, `people`; 96 public items in obeya-store's lib.rs at O7.8 (95 at 532f53f1; the public-items count, `pub(crate)` among them) | SQLite, `SqliteStore` | `FakeStore` (`tests/it/common.rs`), a real store that plays `StorePlay::Shared(StoreFail)` on the shared file's reads or `StorePlay::Person(StoreFail)` on opening a person's store, with one test per play through the app; the contract test on the real file with its failure plays (`break_lines`, `refuse_uses`, `garble_chat`, `garble_lines`, a dropped table), the garbled rows also played through the app in `tests/it/store.rs` | yes; does not retry (Departures (R6)); `with` is private since O6.13, the shared reads answer `StoreFail` (`Busy`, `Corrupt`, `Unreadable`), and a chat read that fails answers a failure, never a chat that is not here or has no lines (O6.13b); since O6.13d `Person`'s reads answer `StoreFail` too, and their callers in web/chat.rs, turn.rs and tools.rs say the failure, never an empty answer; since DRY-R6b their callers in web/api.rs and web.rs too, and the writes' `String` is a departure (Departures (R6)) (the better-chat offer alone skips itself on a failure, an offer, not an answer) | lines, drafts, records, files; 4 signatures and 2 fields at O7.8, `Record` and `Rest` (the floors above) | O3; done in O7 (obeya-store, O7.6) |
+| `Store` (`crates/store/src/lib.rs`, obeya-store since O7.6), with `Person` | a narrow trait since O6.13b, over what the shell, a turn and memory ask of the store: `person`, `login_of`, `watch`, `watchers`, `watched`, `shared_commands`, `share_command`, `remove_chat`, `clear`, `people`; 96 public items in obeya-store's lib.rs at O7.8 (95 at 532f53f1; the public-items count, `pub(crate)` among them) | SQLite, `SqliteStore` | `FakeStore` (`tests/it/common.rs`), a real store that plays `StorePlay::Shared(StoreFail)` on the shared file's reads or `StorePlay::Person(StoreFail)` on opening a person's store, with one test per play through the app; the contract test on the real file with its failure plays (`break_lines`, `refuse_uses`, `garble_chat`, `garble_lines`, a dropped table), the garbled rows also played through the app in `tests/it/store.rs` | yes; does not retry (Departures (R6)); `with` is private since O6.13 (`write` since OB-11, beside `read`), the shared reads answer `StoreFail` (`Busy`, `Corrupt`, `Unreadable`), and a chat read that fails answers a failure, never a chat that is not here or has no lines (O6.13b); since O6.13d `Person`'s reads answer `StoreFail` too, and their callers in web/chat.rs, turn.rs and tools.rs say the failure, never an empty answer; since DRY-R6b their callers in web/api.rs and web.rs too; since OB-11 its writes, the opening of a person's store and the reads `pins`, `recall` and `remembered` answer `StoreFail` too (`Unwritable` beside the three, for a write), so its public surface answers no `String` (the better-chat offer alone skips itself on a failure, an offer, not an answer) | lines, drafts, records, files; 4 signatures and 2 fields at O7.8, `Record` and `Rest` (the floors above) | O3; done in O7 (obeya-store, O7.6) |
 | The live hub (`live::Hub`, `src/live.rs`) | `to_person`, `to_factory`, `listen_person`, `listen_factory`, `watching`, `listening` | tokio broadcast; `ChannelBody` | none; tests read the stream through `App::handle` | yes | none since O8.7: `Event` carries `News`; at the fork every event, live.rs 4 signatures, 1 field | done (O8.7) |
 | The page API, inbound (`App::handle`, `src/web.rs:590`; `api::route`, `src/web/api.rs:75`) | `handle(Request) -> Response` | hyper | tests call `App::handle` | yes | request bodies read by key; web/api.rs 19 signatures, web/chat.rs 5, web.rs 0 at O7.8 | O3, O4 |
 | The turn's context (`crate::web::App` in turn.rs and tools.rs) | `append`, `ticket`, `stores`, `industry`, `model`, and more | `src/web.rs` | none | no; the turn depends on the shell (R8) | `append(.., Value)`, `append_all`; turn.rs 3 signatures at O7.8 | kept in the program by the O7 cut (decided 2026-11-22: the turn and the tools take `App`), not a crate seam |
@@ -775,7 +775,7 @@ What each adapter does, and the test that holds it:
 | The gateway, `Gateway` (`crates/adapters/src/gateway.rs`) | answers `Failure::Busy` (429, 503), `Failure::Unreadable` (a 200 whose body cannot be read whole, is not JSON, or has no first choice with a message; since F3, never an empty answer) or `Failure::Other` (any other status, out of reach, or no answer in 120 seconds) once; the turn stops with its line, which offers to try again as the person's press, and counts an unreadable answer's tokens: its usage when it has one, and an unreadable answer with no usage is charged the request's max_tokens, the most it could have cost in output | `busy_is_429_and_503_and_any_other_failure_is_other`, `a_gateway_that_never_answers_fails_in_two_minutes`, `an_answer_too_long_or_cut_short_is_unreadable`, `an_unreadable_answer_with_no_usage_charges_the_requests_max_tokens` (through the gateway and then the app's daily limit) and `an_unreadable_answer_is_a_failure_charged_its_usage_or_the_requests_max_tokens` (`tests/it/gateway_port.rs`), which also hold that each failure was asked once; through the app with `Script`'s plays, `a_busy_model_says_it_is_busy_and_offers_to_try_again`, `a_model_that_times_out_fails_the_turn_once` and `an_unreadable_answer_fails_the_turn_and_is_counted` (`tests/it/turn.rs`) |
 | Memory's `VipuneMemory` (`crates/adapters/src/memory.rs`) | names why a run came to nothing (`memory::Fail`: `Down`, `Refused`, `Unreadable`), never no hits | `vipune_outcomes_are_named_and_never_read_as_no_hits` (`tests/it/memory.rs`) |
 | Memory's `LocalMemory` (`crates/adapters/src/memory.rs`) | answers the store's failure as `memory::Fail`; a search that cannot be read is said so on the page and to the helper | `local_memory_over_a_store_that_fails_is_a_failure_never_no_hits` (`tests/it/memory.rs`, over `FakeStore`); through the app with `FakeMemory`, `memory_that_never_answers_keeps_the_line_and_fails_the_removal`, `memory_that_answers_unreadably_fails_the_clearing`, `a_page_search_that_cannot_be_read_is_never_nothing_found` and `a_helper_is_told_a_failed_memory_cannot_be_searched` (`tests/it/memory.rs`) |
-| The store, `SqliteStore` (`crates/store/src/lib.rs`) | its reads answer `StoreFail` (`Busy`, `Corrupt`, `Unreadable`) once; its writes, and the opening of a person's store, answer `String` once (the departure below); either way its callers say the failure, never an empty answer: since DRY-R6b the page API's handlers in web/api.rs and web.rs too (the state, the clearing, a new chat, a message's files, a line's press, the pins, a logbook entry, the commands, own and shared, the needs), and news that cannot be read is not sent and is logged | `a_shared_read_that_fails_is_unreadable_not_empty` and `a_busy_or_damaged_file_is_named` (`tests/it/store.rs`); through the app, `an_unreadable_shared_store_is_said_so`, `a_person_store_that_cannot_be_opened_is_never_an_empty_chat` and `lines_that_cannot_be_read_are_never_an_empty_chat` (`tests/it/web.rs`), and since DRY-R6b a failure against a truly empty answer for each handler: `a_state_with_nothing_kept_is_empty_lists` against `chats_that_cannot_be_read_fail_the_state_never_an_empty_list`, `lines_that_cannot_be_read_fail_the_state_never_a_chat_with_no_question`, `recent_tickets_that_cannot_be_read_fail_the_state`, `shared_commands_that_cannot_be_read_fail_the_state`, `own_commands_that_cannot_be_read_fail_the_state_and_are_never_missing` (with `a_command_not_kept_is_not_there`) and `needs_that_cannot_be_read_fail_the_state_and_are_said_so`; `clearing_chats_that_cannot_be_read_removes_nothing`, `a_new_chat_beside_chats_that_cannot_be_read_is_not_made` (an untitled chat whose lines cannot be read), `a_file_that_cannot_be_read_is_never_a_file_not_here`, `a_line_that_cannot_be_read_is_never_a_line_not_here`, `pins_that_cannot_be_read_are_never_none` and `a_logbook_entry_of_lines_that_cannot_be_read_is_not_posted` (`tests/it/web.rs`); since F4 a press's write held against one that fails, for keeping a draft and for a pin and an unpin: `a_draft_that_cannot_be_kept_is_never_answered_as_kept` and `a_pin_that_cannot_be_kept_is_never_answered_as_held` (`tests/it/web.rs`) |
+| The store, `SqliteStore` (`crates/store/src/lib.rs`) | its reads answer `StoreFail` (`Busy`, `Corrupt`, `Unreadable`) once; since OB-11 its writes answer `StoreFail` (`Busy`, `Corrupt`, `Unwritable`) once, and the opening of a person's store `Busy`, `Corrupt` or `Unreadable`; either way its callers say the failure, never an empty answer: since DRY-R6b the page API's handlers in web/api.rs and web.rs too (the state, the clearing, a new chat, a message's files, a line's press, the pins, a logbook entry, the commands, own and shared, the needs), and news that cannot be read is not sent and is logged | `a_shared_read_that_fails_is_unreadable_not_empty` and `a_busy_or_damaged_file_is_named` (`tests/it/store.rs`), and since OB-11 `a_write_that_fails_is_named` and `a_person_store_that_is_not_a_store_is_named`; through the app, `an_unreadable_shared_store_is_said_so`, `a_person_store_that_cannot_be_opened_is_never_an_empty_chat` and `lines_that_cannot_be_read_are_never_an_empty_chat` (`tests/it/web.rs`), and since DRY-R6b a failure against a truly empty answer for each handler: `a_state_with_nothing_kept_is_empty_lists` against `chats_that_cannot_be_read_fail_the_state_never_an_empty_list`, `lines_that_cannot_be_read_fail_the_state_never_a_chat_with_no_question`, `recent_tickets_that_cannot_be_read_fail_the_state`, `shared_commands_that_cannot_be_read_fail_the_state`, `own_commands_that_cannot_be_read_fail_the_state_and_are_never_missing` (with `a_command_not_kept_is_not_there`) and `needs_that_cannot_be_read_fail_the_state_and_are_said_so`; `clearing_chats_that_cannot_be_read_removes_nothing`, `a_new_chat_beside_chats_that_cannot_be_read_is_not_made` (an untitled chat whose lines cannot be read), `a_file_that_cannot_be_read_is_never_a_file_not_here`, `a_line_that_cannot_be_read_is_never_a_line_not_here`, `pins_that_cannot_be_read_are_never_none` and `a_logbook_entry_of_lines_that_cannot_be_read_is_not_posted` (`tests/it/web.rs`); since F4 a press's write held against one that fails, for keeping a draft and for a pin and an unpin: `a_draft_that_cannot_be_kept_is_never_answered_as_kept` and `a_pin_that_cannot_be_kept_is_never_answered_as_held` (`tests/it/web.rs`) |
 
 One read still falls back rather than failing: a ticket list whose
 releases cannot be read lists the tickets with no release places
@@ -1026,81 +1026,89 @@ At 03641eb, #1736 is an open pull request into industry's
 `refactor/coding-standard-v2`, not in industry fe3f786. Both effects
 start when it lands.
 
-#### Departure: the store's writes, and three reads, answer `String`
+#### Ended: the store's writes, and three reads, answered `String`
 
-Most of the store's reads answer `StoreFail`, but not all, and its
-writes do not. The `Store` trait's writes `watch`, `share_command`,
-`remove_chat` and `clear`, and `person`, which opens a person's store
-(`crates/store/src/lib.rs:883-907`); every write of `Person`, through
-`Person::with` (`crates/store/src/lib.rs:1199`); and three of `Person`'s
-reads, `pins` (`crates/store/src/lib.rs:1715`), `recall` (`:1253`) and
-`remembered` (`:1266`), answer `String`, the database's own words. Their callers
-still say the failure (`pins` since DRY-R6b; `recall` and `remembered`
-through memory's `Fail`). Cause: O6.13 named the reads that became
-empty answers first. A write that is the person's press
-already stops its caller on a failure, which says "Something went wrong
-on Obeya's side. Try again soon."; a write beside the answer (a title,
-a mark, a watch) is dropped, as at the fork. One of them is the debug
-record of a sent press (`let _ = p.record(.., "sent", ..)`,
-`crates/obeya/src/web/chat.rs:662`), dropped with no report. Naming the write's outcome
-changes neither. End: a step after alpha.1 and before the beta (Obeya
-1.0.0-beta.1): the store's writes and its `String` reads (`Person::pins`,
-`recall`, `remembered`) answer `StoreFail`. O7.6 stays a pure move, and
-the store's code does not change in DRY-R6b.
+Ended by OB-11, before the beta. Every write of the store, the opening
+of a person's store, and `Person`'s reads `pins`, `recall` and
+`remembered` (with `safeguards`) answer `StoreFail`, so nothing in the
+store's public surface answers `String`. A write's failure is named by
+`StoreFail::of_write`: `Busy`, `Corrupt`, or `Unwritable` for any other
+(a full disk, a refused row, an attachment's folder that cannot be
+made); a person's file that cannot be opened is `Busy`, `Corrupt` or
+`Unreadable` (`OpenError::fail`). `make_chat` answers none for a chat id
+that is taken or is no chat id, a refusal and not a failure of the
+store. Memory's adapter answers each as `memory::Fail::Down`, as before.
+The callers say the failure as they did (the DRY-R6b tests stay as
+they were). The debug record of a sent press (`crates/obeya/src/web/chat.rs`,
+`press`) and a line's data changed by `App::update_line`
+(`crates/obeya/src/web.rs`) are no longer dropped with no report: a
+failure is logged with the chat, and the line is not sent. Held by
+`a_write_that_fails_is_named`, `a_person_store_that_is_not_a_store_is_named`,
+`a_file_that_cannot_be_kept_is_named`, `a_chat_id_taken_makes_no_chat`
+and `pins_and_memory_that_cannot_be_read_are_a_failure_never_none`
+(`tests/it/store.rs`).
 
-#### Departure: a filed draft's writes after industry filed it
+What stays as it was, and is no departure of the store: a write that is
+the person's press stops its caller on a failure, which says "Something
+went wrong on Obeya's side. Try again soon."; a write beside the answer
+(a title, an unread mark, the watches on opening a ticket's chat) is
+dropped by its caller, as at the fork. Its outcome is named now, so a
+later step reports it without changing the store. No write is retried
+(Departures (R6)).
 
-After industry files a draft, `file` (`crates/obeya/src/web/api.rs`)
-makes five writes and reports a failure of none. Four drop it with
-`let _ =`: the
-draft with its filed mark (`set_draft`, `:1052`), the chat's filed
-number (`set_filed`, `:1053`), the watches on the ticket and its
-sub-tickets (`app.stores.watch`, `:1054` and `:1056`), and the note
-that says it was filed (`app.append(.., Speaker::Note, ..)`,
-`:1062-1069`). The fifth, the draft line's data (`app.update_line`,
-`:1058-1061`), is dropped inside `App::update_line`
-(`crates/obeya/src/web.rs:1206`), which sends the line only when
-`set_line_data` worked. The person is answered as filed. If the filed mark
-failed, the draft can show as unfiled, and File can be pressed again.
+#### Ended: a filed draft's writes after industry filed it
 
-- Why it is safe: a second press sends the same draft id,
-  `o<the first 8 hex of the login's key><cid>` (`:1008`), and
-  industry keys a filing by factory, login and draft id
-  (`wizard_api::file`, `store.filed(factory, login, draft)`). Once the
-  first filing is recorded, a second press is answered with the same
-  ticket; while the first may still be on its way, it is answered 409
-  ("The last press may still be filing this ticket"). Either way
-  nothing is filed twice. Industry's tests hold it, in
-  `crates/workshop/tests/it/obeya_routes.rs` at fe3f786:
+Ended by OB-11, before the beta. After industry files a draft, `file`
+(`crates/obeya/src/web/api.rs`) makes five writes: the draft with its
+filed mark (`set_draft`), the chat's filed number (`set_filed`), the
+watches on the ticket and its sub-tickets (`app.stores.watch`), the
+draft line's data (`App::update_line`), and the note that says it was
+filed (`app.append(.., Speaker::Note, ..)`). Each one that fails is
+logged with the chat (`filed_write`, and `App::update_line`'s own
+report), and none is sent again. The person is still answered as filed,
+because industry filed it. If the filed mark failed, the draft shows as
+unfiled, and File can be pressed again; that is safe:
+
+- A second press sends the same draft id,
+  `o<the first 8 hex of the login's key><cid>`, and industry keys a
+  filing by factory, login and draft id (`wizard_api::file`,
+  `store.filed(factory, login, draft)`). Once the first filing is
+  recorded, a second press is answered with the same ticket; while the
+  first may still be on its way, it is answered 409 ("The last press may
+  still be filing this ticket"). Either way nothing is filed twice.
+  Industry's tests hold it, in `crates/workshop/tests/it/obeya_routes.rs`
+  at fe3f786:
   `sub_tickets_filed_into_an_epic_join_its_parts_in_its_release`
   ("Pressed again, nothing is filed twice", `:2172`) and
   `a_filing_pressed_again_while_the_first_may_be_on_its_way_says_so_plainly`
   (`:2416`); and in `crates/workshop/tests/it/wizard_api.rs`,
   `filing_twice_makes_one_issue` (`:470`).
-- Cause: the same as the departure above: the store's writes answer
-  `String`, and a write beside the answer is dropped, as at the fork.
-- End: the step where the store's writes answer `StoreFail`, before the
-  beta. It reports these writes.
+- Obeya's side is held by
+  `a_draft_filed_whose_mark_cannot_be_kept_is_answered_as_filed`
+  (`tests/it/web.rs`): the filed mark refused, the person is answered
+  as filed, the draft shows as unfiled, and the second press sends the
+  same draft id.
 
 #### Departure: two reads of Obeya's own JSON that do not fail
 
 The dry grade's "unreadable becomes empty" names two more places. F2
-fixed industry's reader and the page's reads; these two stay, by the
-lead's ruling.
+fixed industry's reader and the page's reads; these two stayed, by the
+lead's ruling. The first ended with OB-11; the second stays.
 
-A stored line's data that does not read (`LineData::of`,
-`crates/store/src/lib.rs:536`) is one of two cases:
+Ended by OB-11: a stored line's data that does not read (`LineData::of`,
+`crates/store/src/lib.rs`) is told apart from no data. It is one of two
+cases, and `unread()` flags both:
 
-- Data that is not a JSON object reads as a line with no data. `unread()`
-  does not flag it, and it is lost if the line is written again.
+- Data that is not a JSON object is kept as it was stored, in
+  `LineData.damaged`, which is never read and never sent to the page. It
+  is written back as stored while no field is set on it; a field set on
+  it wins, as over a key kept.
 - A JSON object that does not read as `LineData` is kept whole in `rest`.
-  It is shown as stored, and `unread()` flags it, so a caller can tell.
+  It is shown as stored, as before.
 
-Either way it is Obeya's own stored line data, written in the frozen
-stored JSON shape, so data that does not read comes only from damage.
-Cause: changing how stored rows read is a change to the stored JSON
-contract. End: the step where the store's reads and writes answer
-`StoreFail`, before the beta.
+The stored JSON's shape does not change: what is written is what was
+stored, or the line's typed fields as always. Held by
+`what_does_not_read_is_kept_as_it_was` (`tests/it/store.rs`).
 
 A press's 2xx whose body is not JSON is read as done with no details,
 not as unreadable (`call`, `crates/obeya/assets/obeya-routes.js:53-58`).
@@ -1241,7 +1249,7 @@ before a step takes it.
 | `src/web/api.rs:743` | Done in 0.6.4 (#62): a failed write of the message use stops the message, so the message limit fails closed, as the token count does. At the fork `let _ = p.used("message", 1, now)` dropped the failure (`src/web/api.rs:777`). |
 | `crates/adapters/src/industry/read.rs` `hint_of` | An event whose data is not JSON is a hint that names nothing (a `ticket` hint without its ticket, a `refill` passed over), not an unreadable one. End: R4, before the beta (the floors under "Ports"). |
 | `src/web/api.rs:1653,1672` | Events the page's stream lags behind on are skipped, and the page is not told. |
-| `crates/store/src/lib.rs:536-538,1140`; at the fork `src/store.rs:416-549,572,594-596` | At the fork database errors became empty answers; since O6.13 and O6.13d the store's reads answer `StoreFail` instead (the `Store` port's row). Still: an unparsable draft becomes none (`lib.rs:1140`) and line data that is not a JSON object empty data (`LineData::of`, `lib.rs:536-538`): unreadable is guessed. O3 kept this as it was. Since O3 a line's data that is JSON but does not read as `LineData` is kept whole and unread (sent to the page and written back as stored, its fields read as absent, a field set on it wins over the stored key, and a frozen request is not kept on such a line), and a draft that does not read as `Draft` is none. |
+| `crates/store/src/lib.rs:536-538,1140`; at the fork `src/store.rs:416-549,572,594-596` | At the fork database errors became empty answers; since O6.13 and O6.13d the store's reads answer `StoreFail` instead (the `Store` port's row). Still: an unparsable draft becomes none (`lib.rs:1140`): unreadable is guessed. Line data that is not a JSON object read as empty data (`LineData::of`, `lib.rs:536-538`) until OB-11, which keeps it as damaged and flags it unread. O3 kept this as it was. Since O3 a line's data that is JSON but does not read as `LineData` is kept whole and unread (sent to the page and written back as stored, its fields read as absent, a field set on it wins over the stored key, and a frozen request is not kept on such a line), and a draft that does not read as `Draft` is none. |
 | `src/web/api.rs` `search` | Since O6.13b `search_messages` answers None when the store or the search by words fails, and the helper is told the chats cannot be searched. A search by meaning that fails leaves out only the related hits, and the server logs it. Since O6.13c the page API answers a failed search with a named failure (503, "Search cannot be read just now."), and the page shows that one line in place of the hits, in the search box and in the list of a search, never nothing found. Tests hold a failure and a truly empty search apart at the tool answer, the page API and the page's model. |
 | `src/web/api.rs:1600-1694` (`live`) | Done in 0.6.4 (#62): a page's live stream ends once Obeya is told the person may no longer read the factory. At the fork (`src/web/api.rs:1592-1650`) it kept the factory's broadcast for up to ten minutes after the person lost read access, checking only that the session lived. |
 | at the fork `src/web/chat.rs:346-352`, `src/store.rs:505-539` | Done in 0.6.4 (#62, D21): a shared command keeps no chat, so it no longer carries its author's chat id to other people, and clearing history leaves nothing of it. |
@@ -1614,8 +1622,8 @@ an earlier one wrote. Its shape is the store's own (O3): `LineData`, the
 be added, and a key of a line's data that Obeya does not know is kept
 beside the ones it reads (`LineData.rest`, "A chat line"). No key is
 removed or changed outside parallel steps (R9). "Departure: two reads
-of Obeya's own JSON that do not fail" says how a stored value that does
-not read in this shape is read today.
+of Obeya's own JSON that do not fail" says how a stored line's data that
+does not read in this shape is read today, kept as stored.
 
 ## Fork values
 

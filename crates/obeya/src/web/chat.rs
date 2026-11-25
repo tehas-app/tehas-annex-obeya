@@ -569,7 +569,7 @@ pub(super) async fn millwright_round(app: &Arc<App>, factory: &str, session: &st
         let direct = match app
             .stores
             .person(&login)
-            .and_then(|p| Ok(p.chat(factory, &cid)?))
+            .and_then(|p| p.chat(factory, &cid))
         {
             Ok(c) => c.is_some_and(|c| c.kind == ChatKind::Ticket && c.ticket == Some(n)),
             Err(e) => {
@@ -652,14 +652,18 @@ pub(super) async fn press(
             )
         }
     };
-    if let Ok(p) = app.stores.person(&who.login) {
-        let about = ticket_chat(app, &who.login, factory, n);
-        if let Some(cid) = here.map(str::to_owned).or(about) {
-            let mut data = json!({"n": n, "press": act});
-            if let (Some(d), Value::Object(a)) = (data.as_object_mut(), answer) {
-                d.extend(a);
-            }
-            let _ = p.record(&cid, app.now(), "sent", &data);
+    let about = ticket_chat(app, &who.login, factory, n);
+    if let Some(cid) = here.map(str::to_owned).or(about) {
+        let mut data = json!({"n": n, "press": act});
+        if let (Some(d), Value::Object(a)) = (data.as_object_mut(), answer) {
+            d.extend(a);
+        }
+        let kept = app
+            .stores
+            .person(&who.login)
+            .and_then(|p| p.record(&cid, app.now(), "sent", &data));
+        if let Err(e) = kept {
+            eprintln!("tehas-obeya: chat {cid}: the record of a press sent was not kept: {e}");
         }
     }
     back
@@ -1152,7 +1156,7 @@ fn ticket_chat(app: &App, login: &str, factory: &str, n: u64) -> Option<String> 
     let about = app
         .stores
         .person(login)
-        .and_then(|p| p.chat_about(factory, n).map_err(String::from));
+        .and_then(|p| p.chat_about(factory, n));
     match about {
         Ok(c) => c.map(|c| c.cid),
         Err(e) => {

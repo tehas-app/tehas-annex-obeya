@@ -850,6 +850,71 @@ async fn a_draft_is_filed_with_the_ticked_sub_tickets() {
     assert_eq!(again.status, 409);
 }
 
+/// Industry filed it, so the person is answered as filed even when Obeya
+/// cannot keep the filed mark. The draft then shows as unfiled, and a
+/// second press sends the same draft id, which industry files once.
+#[tokio::test]
+async fn a_draft_filed_whose_mark_cannot_be_kept_is_answered_as_filed() {
+    let (w, c) = signed_in().await;
+    let (cid, v) = new_chat(&w, &c).await;
+    w.model.push(calls(
+        "Here is the draft.",
+        &[(
+            "draft_ticket",
+            json!({"kind": "idea", "title": "Search box", "body": "Find tickets."}),
+        )],
+    ));
+    w.model.says("Here is the draft.");
+    w.call(
+        Method::POST,
+        &format!("{F}/chats/{cid}/say"),
+        Some(json!({"text": "A search box", "version": v})),
+        Some(&c),
+    )
+    .await;
+    w.app.settled().await;
+    let got = chat(&w, &c, &cid).await;
+    assert_eq!(got["chat"]["draft"], "open");
+    crate::store::refuse_filed(w.app.stores.as_ref(), "alice");
+    w.industry.set(
+        Ask::File,
+        json!({"number": 442, "url": "u", "subs": [], "epic": null,
+               "release": {"slot": "backlog", "title": "0.11 Kirkas Kettu"}}),
+    );
+    let r = w
+        .call(
+            Method::POST,
+            &format!("{F}/chats/{cid}/draft/file"),
+            Some(json!({"version": version(&got)})),
+            Some(&c),
+        )
+        .await;
+    assert_eq!(r.status, 200, "{}", r.text);
+    assert_eq!(r.body["number"], 442);
+    w.app.settled().await;
+    let got = chat(&w, &c, &cid).await;
+    assert_eq!(got["chat"]["draft"], "open", "the mark was not kept");
+    let again = w
+        .call(
+            Method::POST,
+            &format!("{F}/chats/{cid}/draft/file"),
+            Some(json!({"version": version(&got)})),
+            Some(&c),
+        )
+        .await;
+    assert_eq!(again.status, 200, "{}", again.text);
+    let filed = w.industry.calls(&Ask::File);
+    assert_eq!(filed.len(), 2);
+    let drafts: Vec<&str> = filed
+        .iter()
+        .map(|f| match &f.sent {
+            Sent::File(f) => f.draft.as_str(),
+            other => panic!("a filing: {other:?}"),
+        })
+        .collect();
+    assert_eq!(drafts[0], drafts[1], "the same draft id, filed once");
+}
+
 #[tokio::test]
 async fn sub_tickets_filed_into_an_epic_join_it_with_no_parent() {
     let (w, c) = signed_in().await;

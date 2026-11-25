@@ -780,16 +780,16 @@ impl FakeStore {
         }
     }
 
-    fn own(&self) -> Result<(), String> {
+    fn own(&self) -> Result<(), StoreFail> {
         match *self.play.lock().unwrap() {
-            Some(StorePlay::Person(f)) => Err(f.into()),
+            Some(StorePlay::Person(f)) => Err(f),
             _ => Ok(()),
         }
     }
 }
 
 impl Store for FakeStore {
-    fn person(&self, login: &str) -> Result<Arc<Person>, String> {
+    fn person(&self, login: &str) -> Result<Arc<Person>, StoreFail> {
         self.opened.fetch_add(1, Ordering::SeqCst);
         self.own()?;
         self.real.person(login)
@@ -800,7 +800,7 @@ impl Store for FakeStore {
         self.real.login_of(key)
     }
 
-    fn watch(&self, login: &str, factory: &str, issue: u64, cid: &str) -> Result<(), String> {
+    fn watch(&self, login: &str, factory: &str, issue: u64, cid: &str) -> Result<(), StoreFail> {
         self.real.watch(login, factory, issue, cid)
     }
 
@@ -826,16 +826,16 @@ impl Store for FakeStore {
         by: &str,
         text: Option<&str>,
         at: i64,
-    ) -> Result<(), String> {
+    ) -> Result<(), StoreFail> {
         self.real.share_command(factory, name, by, text, at)
     }
 
-    fn remove_chat(&self, login: &str, factory: &str, cid: &str) -> Result<bool, String> {
+    fn remove_chat(&self, login: &str, factory: &str, cid: &str) -> Result<bool, StoreFail> {
         self.own()?;
         self.real.remove_chat(login, factory, cid)
     }
 
-    fn clear(&self, login: &str) -> Result<Cleared, String> {
+    fn clear(&self, login: &str) -> Result<Cleared, StoreFail> {
         self.own()?;
         self.real.clear(login)
     }

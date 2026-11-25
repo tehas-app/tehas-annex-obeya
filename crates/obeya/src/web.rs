@@ -1062,10 +1062,7 @@ impl App {
     /// The page's view of one chat. None, and the server logs why, when
     /// its lines cannot be read: never a chat with no open question.
     fn summary(&self, login: &str, c: &Chat) -> Option<Summary> {
-        let lines = self
-            .stores
-            .person(login)
-            .and_then(|p| p.lines(&c.cid).map_err(String::from));
+        let lines = self.stores.person(login).and_then(|p| p.lines(&c.cid));
         match lines {
             Ok(l) => Some(c.summary(self.busy(login, &c.cid), open_choice(&l))),
             Err(e) => {
@@ -1078,10 +1075,7 @@ impl App {
     /// Tells the person's pages that a chat changed. A chat that cannot be
     /// read is not told; the server logs why.
     fn send_chat(&self, login: &str, factory: &str, cid: &str) {
-        let chat = self
-            .stores
-            .person(login)
-            .and_then(|p| p.chat(factory, cid).map_err(String::from));
+        let chat = self.stores.person(login).and_then(|p| p.chat(factory, cid));
         match chat {
             Ok(Some(c)) => {
                 if let Some(chat) = self.summary(login, &c) {
@@ -1204,11 +1198,14 @@ impl App {
 
     /// A line's data changed: kept and sent.
     pub(crate) fn update_line(&self, login: &str, factory: &str, cid: &str, line: &Line) {
-        let Ok(p) = self.stores.person(login) else {
-            return;
-        };
-        if p.set_line_data(cid, line.seq, &line.data).is_ok() {
-            self.send_line(login, factory, cid, line);
+        // A line not kept is not sent, and its failure is said.
+        match self
+            .stores
+            .person(login)
+            .and_then(|p| p.set_line_data(cid, line.seq, &line.data))
+        {
+            Ok(_) => self.send_line(login, factory, cid, line),
+            Err(e) => eprintln!("tehas-obeya: chat {cid}: a change to it was not kept: {e}"),
         }
     }
 

@@ -26,7 +26,9 @@ use obeya_core::decide;
 use obeya_core::decide::releases::Slot;
 use obeya_core::outcomes::{Down, Fail, Refusal, Why};
 use obeya_port::industry::On;
-use obeya_store::{Chat, ChatKind, Claim, Command, File, Filed, LineData, Speaker, Stale, Summary};
+use obeya_store::{
+    Chat, ChatKind, Claim, Command, File, Filed, LineData, Speaker, Stale, StoreFail, Summary,
+};
 
 const KEEP_ALIVE: Duration = Duration::from_secs(15);
 const STREAM_LIFE: Duration = Duration::from_secs(600);
@@ -176,10 +178,7 @@ fn clear(app: &Arc<App>, who: &Who, body: &Value) -> R {
     // stop the clearing before anything is removed.
     let mut gone: Vec<(String, String)> = Vec::new();
     for f in app.config.factories.keys() {
-        let chats = app
-            .stores
-            .person(&who.login)
-            .and_then(|p| p.chats(f).map_err(String::from));
+        let chats = app.stores.person(&who.login).and_then(|p| p.chats(f));
         match chats {
             Ok(chats) => gone.extend(chats.into_iter().map(|c| (c.factory, c.cid))),
             Err(_) => return store_failed(),
@@ -432,11 +431,7 @@ fn commands(app: &App, login: &str, f: &str) -> Option<Vec<Value>> {
             .json()
         })
         .collect();
-    let own = app
-        .stores
-        .person(login)
-        .and_then(|p| p.commands(f).map_err(String::from))
-        .ok()?;
+    let own = app.stores.person(login).and_then(|p| p.commands(f)).ok()?;
     out.extend(own.iter().map(Command::json));
     match app.stores.shared_commands(f) {
         Ok(shared) => out.extend(
@@ -529,7 +524,8 @@ fn make_chat(
 ) -> Result<Chat, String> {
     let p = app.stores.person(login)?;
     let cid = fresh_cid(&p)?;
-    p.make_chat(f, &cid, kind, ticket, title, app.now())
+    p.make_chat(f, &cid, kind, ticket, title, app.now())?
+        .ok_or_else(|| "a fresh chat id was taken".to_owned())
 }
 
 fn new_chat(app: &Arc<App>, who: &Who, f: &str) -> R {
@@ -1049,24 +1045,32 @@ async fn file(
         number: n,
         subs: sub_ns.clone(),
     });
-    let _ = p.set_draft(cid, Some(&d));
-    let _ = p.set_filed(cid, n);
-    let _ = app.stores.watch(&who.login, f, n, cid);
-    for s in &sub_ns {
-        let _ = app.stores.watch(&who.login, f, *s, cid);
+    // Industry filed it, so the person is answered as filed whatever these
+    // writes do. Each one that fails is said, and none is sent again: a
+    // second press files nothing twice (the draft id above).
+    filed_write(cid, "the filed mark", p.set_draft(cid, Some(&d)).map(drop));
+    filed_write(cid, "the ticket's number", p.set_filed(cid, n).map(drop));
+    for t in std::iter::once(n).chain(sub_ns.iter().copied()) {
+        filed_write(
+            cid,
+            &format!("the watch on #{t}"),
+            app.stores.watch(&who.login, f, t, cid),
+        );
     }
     if let Some(mut l) = draft_line(&p, cid) {
         l.data.draft = Some(d);
         app.update_line(&who.login, f, cid, &l);
     }
-    let _ = app.append(
+    if let Err(e) = app.append(
         &who.login,
         f,
         cid,
         Speaker::Note,
         &filing.note(&who.login),
         LineData::default(),
-    );
+    ) {
+        eprintln!("tehas-obeya: chat {cid}: filed, but the note that says so was not kept: {e}");
+    }
     let refresh = {
         let app2 = Arc::clone(app);
         let (session, f2) = (who.industry.clone(), f.to_owned());
@@ -1080,6 +1084,14 @@ async fn file(
     ok(
         &json!({"number": n, "url": filed.url, "subs": sub_ns, "epic": filed.epic, "release": release, "version": version}),
     )
+}
+
+/// A write after industry filed a chat's draft: a failure is said, never
+/// taken for one kept.
+fn filed_write(cid: &str, what: &str, r: Result<(), StoreFail>) {
+    if let Err(e) = r {
+        eprintln!("tehas-obeya: chat {cid}: filed, but {what} was not kept: {e}");
+    }
 }
 
 fn keep(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Value) -> R {
@@ -1322,7 +1334,7 @@ async fn comment(app: &Arc<App>, who: &Who, f: &str, n: u64, body: &Value) -> R 
             let about = app
                 .stores
                 .person(&who.login)
-                .and_then(|p| p.chat_about(f, n).map_err(String::from));
+                .and_then(|p| p.chat_about(f, n));
             if let Err(e) = &about {
                 eprintln!("tehas-obeya: a chat about #{n}: {e}");
             }

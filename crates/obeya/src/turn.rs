@@ -660,11 +660,7 @@ fn write(
     let title = left.drafted.as_ref().and_then(|d| {
         // A chat that cannot be read keeps the name it has: it is logged,
         // never read as a chat with no name.
-        let untitled = match app
-            .stores
-            .person(login)
-            .and_then(|p| Ok(p.chat(factory, cid)?))
-        {
+        let untitled = match app.stores.person(login).and_then(|p| p.chat(factory, cid)) {
             Ok(c) => c.is_some_and(|c| c.title.as_deref().is_none_or(|t| t == "New ticket")),
             Err(e) => {
                 eprintln!("tehas-obeya: the chat's name could not be read: {e}");
