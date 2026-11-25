@@ -227,8 +227,10 @@ async fn bind(listen: &str) -> Result<tokio::net::TcpListener, ExitCode> {
     })
 }
 
-/// The stop industry's unit sends, SIGTERM, set to be heard before a page
-/// is served. One that cannot be set is a failure that is not a setting.
+/// The stop industry's unit sends, SIGTERM, set to be heard before the
+/// stores open, so a stop while Obeya starts is a stop, not a kill. One
+/// that cannot be set is a failure that is not a setting. Once set it stays
+/// set, so a second SIGTERM is heard and ignored.
 fn terminated() -> Result<impl Future<Output = ()>, ExitCode> {
     let mut term = signal(SignalKind::terminate()).map_err(|e| {
         eprintln!("tehas-obeya: {e}");
@@ -239,7 +241,23 @@ fn terminated() -> Result<impl Future<Output = ()>, ExitCode> {
     })
 }
 
-async fn serve_real(config: PathBuf, state: PathBuf, secrets: PathBuf) -> ExitCode {
+/// Serves until `stop`, then stops within `STOP_GRACE`: done, 0. A stop
+/// that came while Obeya started ends the serve at once.
+async fn served(
+    app: Arc<App>,
+    listener: tokio::net::TcpListener,
+    stop: impl Future<Output = ()>,
+) -> ExitCode {
+    app.serve(listener, stop, STOP_GRACE).await;
+    ExitCode::SUCCESS
+}
+
+async fn serve_real(
+    config: PathBuf,
+    state: PathBuf,
+    secrets: PathBuf,
+    stop: impl Future<Output = ()>,
+) -> ExitCode {
     let r = match ready(&config, &secrets) {
         Ok(r) => r,
         Err(problems) => {
@@ -302,12 +320,7 @@ async fn serve_real(config: PathBuf, state: PathBuf, secrets: PathBuf) -> ExitCo
         Ok(l) => l,
         Err(code) => return code,
     };
-    let stop = match terminated() {
-        Ok(s) => s,
-        Err(code) => return code,
-    };
-    app.serve(listener, stop, STOP_GRACE).await;
-    ExitCode::SUCCESS
+    served(app, listener, stop).await
 }
 
 /// The fixture's own config, served where it was bound. Its model is the
@@ -322,7 +335,12 @@ fn fixture_config(at: &str, bound: Option<SocketAddr>, gateway: Option<&RealMode
     config
 }
 
-async fn serve_fixture(state: PathBuf, listen: String, gateway: Option<RealModel>) -> ExitCode {
+async fn serve_fixture(
+    state: PathBuf,
+    listen: String,
+    gateway: Option<RealModel>,
+    stop: impl Future<Output = ()>,
+) -> ExitCode {
     let world = Arc::new(World::new());
     let model: Arc<dyn Model> = match &gateway {
         None => Arc::new(FixtureModel(Arc::clone(&world))),
@@ -375,33 +393,39 @@ async fn serve_fixture(state: PathBuf, listen: String, gateway: Option<RealModel
         eprintln!("tehas-obeya: the fixture could not be seeded: {e}");
         return ExitCode::from(1);
     }
-    let stop = match terminated() {
-        Ok(s) => s,
-        Err(code) => return code,
-    };
     eprintln!(
         "tehas-obeya: the fixture serves http://{at}/f/{}/",
         fixture::FACTORY
     );
-    app.serve(listener, stop, STOP_GRACE).await;
-    ExitCode::SUCCESS
+    served(app, listener, stop).await
 }
 
 #[tokio::main]
 async fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    match parse(&args) {
-        Ok(Serve::Real {
+    let serve = match parse(&args) {
+        Ok(s) => s,
+        Err(e) => {
+            eprintln!("{e}");
+            return ExitCode::from(64);
+        }
+    };
+    let stop = match terminated() {
+        Ok(s) => s,
+        Err(code) => return code,
+    };
+    match serve {
+        Serve::Real {
             config,
             state,
             secrets,
-        }) => serve_real(config, state, secrets).await,
-        Ok(Serve::Fixture {
+        } => serve_real(config, state, secrets, stop).await,
+        Serve::Fixture {
             state,
             listen,
             gateway,
             live,
-        }) => {
+        } => {
             if live {
                 obeya::assets::set_live();
                 eprintln!(
@@ -409,11 +433,7 @@ async fn main() -> ExitCode {
                     env!("CARGO_MANIFEST_DIR")
                 );
             }
-            serve_fixture(state, listen, gateway).await
-        }
-        Err(e) => {
-            eprintln!("{e}");
-            ExitCode::from(64)
+            serve_fixture(state, listen, gateway, stop).await
         }
     }
 }

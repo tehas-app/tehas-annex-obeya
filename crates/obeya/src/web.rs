@@ -633,7 +633,7 @@ impl App {
         });
     }
 
-    /// Waits until no background task runs. For tests.
+    /// Waits until no background task runs: for the stop, and for tests.
     pub async fn settled(&self) {
         while self.tasks.load(Ordering::SeqCst) > 0 {
             tokio::time::sleep(Duration::from_millis(5)).await;
@@ -653,8 +653,9 @@ impl App {
     }
 
     /// Serves until `stop` comes, then stops gracefully: the live streams
-    /// end at once, the other open requests are let finish within `grace`,
-    /// and it returns, whether they did or not.
+    /// end at once, the other open requests and the background work
+    /// ([`App::spawn`]) are let finish within one `grace`, and it returns,
+    /// whether they did or not.
     pub async fn serve(
         self: Arc<Self>,
         listener: tokio::net::TcpListener,
@@ -667,7 +668,9 @@ impl App {
         let mut conns = tokio::task::JoinSet::new();
         tokio::pin!(stop);
         loop {
+            // The stop first: nothing is accepted once it has come.
             let accepted = tokio::select! {
+                biased;
                 () = &mut stop => break,
                 Some(_) = conns.join_next(), if !conns.is_empty() => continue,
                 a = listener.accept() => a,
@@ -704,7 +707,11 @@ impl App {
         }
         drop(listener);
         let _ = stopping.send(true);
-        let ended = async { while conns.join_next().await.is_some() {} };
+        // One deadline for both: requests first, since one may start work.
+        let ended = async {
+            while conns.join_next().await.is_some() {}
+            self.settled().await;
+        };
         let _ = tokio::time::timeout(grace, ended).await;
     }
 

@@ -1444,7 +1444,7 @@ all:
 | Industry's `/obeya/*` routes: what Obeya sends and what it expects | Industry's `/obeya/*` routes, as Obeya calls them | `crates/adapters/src/industry/http.rs`, `crates/core/src/asks.rs`, `crates/core/src/answers.rs`; the samples in `tests/industry-samples/`, read by `tests/it/industry_samples.rs` |
 | The gateway's wire | The gateway's wire | `crates/adapters/src/gateway.rs`, the tools in `src/tools.rs`; the samples in `tests/gateway-samples/`, read by `tests/it/gateway_samples.rs` and `tests/it/gateway_port.rs`; the gateway's answers, recorded by industry, in `tests/gateway-answers/`, read by `tests/it/gateway_port.rs` |
 | `config.json` | `config.json` | `src/config.rs`; `tests/it/config.rs` on industry's sample |
-| The `tehas-obeya serve` command line and exit codes | The `tehas-obeya serve` command line and exit codes | `src/main.rs`; `tests/it/serve.rs`: 64 (`bad_arguments_are_64`), 78 for a setting or secret (`every_missing_setting_is_named_and_is_78`, `a_secret_readable_by_others_is_refused_without_its_value`) and for a newer store (`a_store_a_newer_obeya_wrote_is_78`), 1 (`a_failure_that_is_not_a_setting_is_1`), and how a serve ends (`a_serve_runs_until_it_is_stopped_and_a_stop_by_sigterm_is_0`, `an_open_live_stream_does_not_delay_the_stop`, `a_request_open_at_the_stop_is_answered_before_the_exit`, and in process `a_request_still_open_at_the_grace_is_cut_and_the_serve_returns`) |
+| The `tehas-obeya serve` command line and exit codes | The `tehas-obeya serve` command line and exit codes | `src/main.rs`; `tests/it/serve.rs`: 64 (`bad_arguments_are_64`), 78 for a setting or secret (`every_missing_setting_is_named_and_is_78`, `a_secret_readable_by_others_is_refused_without_its_value`) and for a newer store (`a_store_a_newer_obeya_wrote_is_78`), 1 (`a_failure_that_is_not_a_setting_is_1`), and how a serve ends (`a_serve_runs_until_it_is_stopped_and_a_stop_by_sigterm_is_0`, `an_open_live_stream_does_not_delay_the_stop`, `a_request_open_at_the_stop_is_answered_before_the_exit`, and in process `a_request_still_open_at_the_grace_is_cut_and_the_serve_returns` and `the_stop_lets_a_turn_finish_within_the_grace_and_no_longer` (`tests/it/robust.rs`)) |
 | The bridge fragment | The bridge fragment | `crates/core/src/bridge.rs`, the route in `src/web.rs`; `tests/industry-samples/fragment.json`, read by `tests/it/industry_samples.rs` |
 | The stores' schema | The stores' schema | `crates/store/src/lib.rs`; `tests/it/store.rs` |
 | The library paths tehas-e2e reads Obeya through, and the e2e face that keeps them | The library paths tehas-e2e reads | `src/lib.rs`, `src/industry.rs` (the face, `facade`); `tests/it/e2e_seam.rs` |
@@ -1554,27 +1554,31 @@ Written by industry; every table refuses unknown keys (`src/config.rs:16-89`, a 
 | The gateway key | the file `INDUSTRY_GATEWAY_KEY_MILLWRIGHT` in `--secrets`, mode 600, or 640 and root's | v0.1.0 |
 | Exit codes | 0 done, which a serve is when SIGTERM stops it (from v1.0.0, see below); 1 failed; 64 bad argument; 78 a setting or secret missing or wrong, or a store written by a newer Obeya | v0.1.0 |
 
-The exit codes as `src/main.rs` gives them (its usage at `:42`), each
+The exit codes as `src/main.rs` gives them (its usage at `:28`), each
 pinned in `tests/it/serve.rs`. 78: `ready` refuses a setting or secret
-before anything is made, and `open_stores` (`:198-212`) refuses a store
+before anything is made, and `open_stores` (`:207-221`) refuses a store
 a newer Obeya wrote (`OpenError::newer`, from the store's `migrate`),
 from `serve` and the fixture alike, the shared file or a person's. 1: a
 store that cannot be opened though no newer Obeya wrote it, a restart's
 recovery that fails, a listen address that cannot be bound (`bind`,
-`:214-219`), or a fixture that cannot be seeded. 64: a bad argument. 0
-is "done", and a serve is done when SIGTERM stops it (decided by the
-owner, 2026-11-25; until v1.0.0 no signal was handled and a stop was the
-signal's, with no exit code). On SIGTERM, `App::serve` (`src/web.rs`)
-takes no more connections, ends the live streams at once (a page's
-stream never ends by itself, so a stop that waited on it would run into
-systemd's 90 s stop timeout and its SIGKILL), lets the other open
-requests finish within the grace it is given, and returns, and `main.rs`
-exits 0. `main.rs` gives it `STOP_GRACE`, 10 s. Requests still open at
-the grace are cut, and the exit is still 0: the Contract names no other
-code for it. SIGINT is not handled, as
-before. A signal handler that cannot be set is 1, before a page is
-served. Industry's unit sees the stop as a clean exit; nothing in
-industry depends on how Obeya stops (tehas-industry-12).
+`:223-228`), a fixture that cannot be seeded, or a SIGTERM handler that
+cannot be set (`terminated`, `:234`). 64: a bad argument. 0 is "done",
+and a serve is done when SIGTERM stops it (decided by the owner,
+2026-11-25; until v1.0.0 no signal was handled and a stop was the
+signal's, with no exit code). `main.rs` sets the handler first, before
+the stores open and a restart's recovery runs, so a SIGTERM while Obeya
+starts is a stop too: the serve then ends at once, with 0. On SIGTERM,
+`App::serve` (`src/web.rs`) takes no more connections, ends the live
+streams at once (a page's stream never ends by itself, so a stop that
+waited on it would run into systemd's 90 s stop timeout and its
+SIGKILL), lets the other open requests and the background work (a reply
+being written) finish within the one grace it is given, and returns, and
+`main.rs` exits 0 (`served`). `main.rs` gives it `STOP_GRACE`, 10 s.
+Requests and work still open at the grace are cut, and the exit is still
+0: the Contract names no other code for it. A second SIGTERM is ignored,
+and the stop still ends at the grace. SIGINT is not handled, as before.
+Industry's unit sees the stop as a clean exit; nothing in industry
+depends on how Obeya stops (tehas-industry-12).
 
 ### The bridge fragment
 

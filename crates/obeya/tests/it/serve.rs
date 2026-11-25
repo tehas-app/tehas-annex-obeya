@@ -416,8 +416,16 @@ fn exited(child: &mut Killed) -> ExitStatus {
 fn a_serve_runs_until_it_is_stopped_and_a_stop_by_sigterm_is_0() {
     let dir = TestDir::new();
     let state: PathBuf = dir.path().join("state");
-    let (mut child, _) = serving(&state);
-    std::thread::sleep(Duration::from_millis(200));
+    let (mut child, at) = serving(&state);
+    // It answers once it serves: it has not ended by itself.
+    let mut conn = TcpStream::connect(&at).unwrap();
+    write!(
+        conn,
+        "GET /health HTTP/1.1\r\nhost: {at}\r\nconnection: close\r\n\r\n"
+    )
+    .unwrap();
+    let answer = read_until(&mut conn, "\r\n\r\nok");
+    assert!(answer.starts_with("HTTP/1.1 200"), "{answer}");
     assert!(child.0.try_wait().unwrap().is_none(), "it ended by itself");
     terminate(&child);
     let status = exited(&mut child);
@@ -450,7 +458,8 @@ fn an_open_live_stream_does_not_delay_the_stop() {
     assert!(took < Duration::from_secs(5), "the stop took {took:?}");
 }
 
-/// A request open when the stop comes is answered in full before the exit.
+/// A request open when the stop comes is answered in full before the exit,
+/// a second SIGTERM notwithstanding.
 /// `expect: 100-continue` shows the request has begun: the program asks
 /// for the body only once it reads it.
 #[test]
@@ -468,6 +477,8 @@ fn a_request_open_at_the_stop_is_answered_before_the_exit() {
     read_until(&mut conn, "100 Continue\r\n\r\n");
     terminate(&child);
     refused(&at);
+    // A second SIGTERM is heard and ignored: the stop goes on.
+    terminate(&child);
     assert!(
         child.0.try_wait().unwrap().is_none(),
         "it left a request open"
