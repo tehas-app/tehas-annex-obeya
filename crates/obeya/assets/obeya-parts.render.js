@@ -13,7 +13,7 @@ import { factory } from "./obeya-answers.js";
 import { busy, copier } from "./obeya-kit.js";
 import { DOWN, sizeOf } from "./obeya-text.js";
 
-/** @typedef {import("./obeya-store.js").State} State @import { Props } from "./kit/island.js" */
+/** @import { Person, State } from "./obeya-types" @import { Ctx, Handle, Props } from "./kit/island.js" */
 
 /**
  * What the models take: the page store, the presses on their way and the
@@ -21,7 +21,7 @@ import { DOWN, sizeOf } from "./obeya-text.js";
  * the factory's tickets and releases, read from their feeds only when a
  * model asks for them, so an island waits for no feed it does not show.
  * Read through `latest`, so a feed asked again holds back no store write.
- * @param {import("./obeya-store.js").Person} st @returns {State}
+ * @param {Person} st @returns {State}
  */
 export function input(st) {
   const s = /** @type {State} */ ({ ...st, busy: presses()[0], cur: { ...st.cur, lines: shown()[0].lines } });
@@ -58,9 +58,9 @@ export const part = (fn) => createMemo(fn, { equals: (a, b) => JSON.stringify(a)
  * <Loading>, which shows `fallback` (the server's HTML, unless another is
  * given) until the feeds it reads have answered, inside <Errored>, which
  * says the factory cannot be read now, with a press to ask again.
- * @param {(props: Props, ctx: import("./kit/island.js").Ctx, host: HTMLElement) => unknown} component
- * @param {(ctx: import("./kit/island.js").Ctx) => unknown} [fallback]
- * @returns {(host: HTMLElement, ctx: import("./kit/island.js").Ctx) => import("./kit/island.js").Handle}
+ * @param {(props: Props, ctx: Ctx, host: HTMLElement) => unknown} component
+ * @param {(ctx: Ctx) => unknown} [fallback]
+ * @returns {(host: HTMLElement, ctx: Ctx) => Handle}
  */
 export const viewOn = (component, fallback = (ctx) => ctx.first) => (host, ctx) => view((props, c) =>
   html`<${Errored} fallback=${(/** @type {unknown} */ _e, /** @type {() => void} */ reset) => html`<div class="obeya-failed" role="alert"><p class="obeya-empty">${DOWN}</p><button class="obeya-btn" type="button"
