@@ -25,17 +25,30 @@ const only = args.find((a) => a !== "--built") || "";
 const built = !!process.env.OBEYA_BASE_URL;
 const chosen = scenarios.filter((s) => s.name.includes(only));
 let failed = 0, notBuilt = 0;
+/** The failures of the scenario running now. @type {string[]} */
+let fails = [];
+// A step a scenario did not wait for that fails later is that scenario's
+// failure, by its name, never one that ends the run.
+process.on("unhandledRejection", (e) => { fails.push("threw, unawaited: " + (e instanceof Error ? e.name + ": " + e.message : String(e))); });
 for (const s of chosen) {
   // A design shown in the prototype only: said, not run, on the built Obeya.
   if (built && s.built === false) { notBuilt++; console.log("not built  " + s.name + " (designed in the prototype only)"); continue; }
-  const p = await driver.load("/");
-  const fails = [];
-  const check = (what, ok) => { if (!ok) fails.push(what); };
-  try { await s.run(p, check); } catch (e) { fails.push("threw: " + e.message); }
-  for (const e of p.errors) fails.push("page error: " + e);
-  p.close();
-  failed += fails.length ? 1 : 0;
-  console.log((fails.length ? "FAIL " : "ok   ") + s.name + (fails.length ? "\n       " + fails.join("\n       ") : ""));
+  fails = [];
+  const mine = fails;
+  const check = (what, ok) => { if (!ok) mine.push(what); };
+  let p = null;
+  try {
+    p = await driver.load("/");
+    await s.run(p, check);
+  } catch (e) { mine.push("threw: " + (e instanceof Error ? e.name + ": " + e.message : String(e))); }
+  finally {
+    if (p) {
+      for (const e of p.errors) mine.push("page error: " + e);
+      try { p.close(); } catch (e) { mine.push("would not close: " + e.message); }
+    }
+  }
+  failed += mine.length ? 1 : 0;
+  console.log((mine.length ? "FAIL " : "ok   ") + s.name + (mine.length ? "\n       " + mine.join("\n       ") : ""));
 }
 const ran = chosen.length - notBuilt, rest = notBuilt ? "; " + notBuilt + " designed in the prototype only, not built" : "";
 console.log((failed ? "\n" + failed + " of " + ran + " scenarios failed" : "\nall " + ran + " scenarios pass") + rest);
