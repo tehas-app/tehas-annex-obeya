@@ -1,13 +1,15 @@
 // The person's message (obeya-acts.render.js, say) against a stand-in
 // fetch: a send the server failed may still have kept the line, so the
-// chat is read again before the person can send it twice. The library
+// chat is read again before the person can send it twice. And a release
+// moved (shift): the ticket view closes only once the move is made, and
+// only while the person is still on it. The library
 // reads the document when it loads, so a bare one stands in for it.
 import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 
 globalThis.document = /** @type {any} */ ({ createTreeWalker: () => ({}), createElement: () => ({ content: { textContent: "" }, innerHTML: "" }) });
 
-const { say } = await import("../obeya-acts.render.js");
+const { say, shift } = await import("../obeya-acts.render.js");
 const { ask } = await import("../obeya-routes.js");
 const { resetPage } = await import("../kit/state.js");
 const { usePage } = await import("../obeya-page.state.js");
@@ -63,4 +65,59 @@ test("say: a line the server took is not read again", async () => {
   answer = json(200, { line: { seq: 1, at: 0, who: "person", text: "on track" }, version: 4 });
   await say(P, "on track");
   assert.deepEqual(did, []);
+});
+
+/** A page with #455's chat in view under its ticket view, for a move; or a draft that filed #455. */
+function viewWith(draft = false) {
+  const store = usePage(), c = draft ? { ...CHAT, kind: "wizard", filed: 455 } : { ...CHAT, ticket: 455 };
+  store.actions.patch({ chats: [c], sheet: { kind: "ticket", plan: null, want: false, save: "idle" } });
+  store.actions.cur({ cid: c.cid, n: draft ? null : 455, chat: c, lines: [] });
+  flush();
+  /** @type {string[]} */
+  const did = [];
+  const P = /** @type {any} */ ({
+    S: () => store.state, ask, here: new Map(), releasesNow: () => null,
+    set: (/** @type {any} */ p) => { store.actions.patch(p); flush(); },
+    toast: (/** @type {string} */ t) => did.push("toast: " + t),
+    loadReleases: async () => { did.push("releases read"); },
+    closeSheet: () => did.push("view closed"),
+    openTicket: (/** @type {number} */ n) => did.push("opened #" + n),
+  });
+  return { P, did, store };
+}
+
+test("shift: a move refused, or one the server failed, leaves the ticket view open with its toast", async () => {
+  for (const [a, said] of [[json(409, { error: "The board has changed." }), "The board has changed."], [json(502, {}), DOWN]]) {
+    resetPage();
+    const { P, did, store } = viewWith();
+    answer = /** @type {any} */ (a);
+    await shift(P, { issue: 455 }, "next", -1);
+    assert.deepEqual(did, ["toast: " + said, "releases read"]);
+    assert.equal(store.state.sheet?.kind, "ticket");
+  }
+});
+
+test("shift: a move made closes the ticket view it came from, never pulling back a person who went to another chat", async () => {
+  /** @type {[any, string[]][]} */
+  const cases = [[null, ["toast: Moved.", "view closed"]], [{ cid: "other", n: 421, chat: null, lines: [] }, ["toast: Moved."]]];
+  for (const [away, want] of cases) {
+    resetPage();
+    const { P, did, store } = viewWith();
+    const ok = () => new Response(JSON.stringify({ said: "Moved." }), { status: 200 });
+    // The person opens another chat while the move is on its way.
+    answer = (init) => init?.method !== "POST" || !away ? ok() : /** @type {any} */ (new Promise((r) => setTimeout(() => {
+      store.actions.cur(away);
+      flush();
+      r(ok());
+    }, 0)));
+    await shift(P, { issue: 455 }, "next", -1);
+    assert.deepEqual(did, want);
+  }
+});
+
+test("shift: a move from the ticket view a filed draft opens closes it and stays in the draft", async () => {
+  const { P, did } = viewWith(true);
+  answer = () => new Response(JSON.stringify({ said: "Moved." }), { status: 200 });
+  await shift(P, { issue: 455 }, "next", -1);
+  assert.deepEqual(did, ["toast: Moved.", "view closed"]);
 });

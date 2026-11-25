@@ -286,26 +286,24 @@ export async function move(P, pin, to, at) {
   pressed(P, "releases", "t:" + n);
   saving(P, "saving");
   const a = await sent(() => P.ask.moveUnit(pin, to, at < 0 ? (slot ? slot.work.length : 0) : at, P.releasesNow()?.asOf));
-  if (!a.ok) { saving(P, "idle"); P.toast(a.said); await P.loadReleases(); return false; }
+  if (!a.ok) { saving(P, "idle"); P.toast(a.said); return P.loadReleases(); }
   await Promise.all([again(releases()), again(tickets())]);
   saving(P, "saved");
   P.toast(a.body.said);
-  return true;
 }
 
 /**
  * A move pressed under the chat's box or in the ticket view: the release
- * there is busy until the move ends, then ends as a press does.
+ * there shows it busy until the move ends. Once saved, its view closes if
+ * the person is still on it.
  * @type {typeof move}
  */
 export const shift = async (P, pin, to, at) => {
-  const n = pinNumber(pin), ok = await action(function* () { mark("move:" + n); return yield move(P, pin, to, at); })();
-  if (ok) toChat(P, n);
-  return ok;
+  const cid = P.S().cur.cid;
+  await action(function* () { mark("move:" + pinNumber(pin)); yield move(P, pin, to, at); })();
+  const s = P.S();
+  if (s.sheet?.kind === "ticket" && s.sheet.save === "saved" && s.cur.cid === cid) P.closeSheet();
 };
-
-/** @param {Page} P @param {number} n */
-const toChat = (P, n) => { P.closeSheet(); if (P.S().cur.n !== n) P.openTicket(n); };
 
 /** A press on a ticket, as industry's ticket page makes it. */
 const acting = action(function* (/** @type {Page} */ P, /** @type {number} */ n, /** @type {TicketPress} */ p) {
@@ -329,7 +327,8 @@ export async function act(P, n, action) {
   if (closing(action)) return askClose(P, n, /** @type {string[]} */ (action.reasons || []));
   const a = await acting(P, n, { kind: "offered", act: action });
   if (!a.ok) return P.toast(a.said);
-  toChat(P, n);
+  P.closeSheet();
+  if (P.S().cur.n !== n) P.openTicket(n);
 }
 
 /**
@@ -602,7 +601,8 @@ function askReply(P, n) {
       return;
     }
     dlg.close();
-    toChat(P, n);
+    P.closeSheet();
+    if (P.S().cur.n !== n) P.openTicket(n);
   });
   dlg.replaceChildren(f);
   P.modal(dlg);
@@ -706,8 +706,9 @@ function askClose(P, n, reasons) {
       releases().refresh();
       /** @type {HTMLDialogElement} */ (P.d.getElementById("obeya-confirm")).close();
       dlg.close();
+      P.closeSheet();
       P.toast(a.body.said);
-      toChat(P, n);
+      if (P.S().cur.n !== n) P.openTicket(n);
       // The press that opened the dialog goes with the close, so focus goes
       // to the chat's box rather than to the page.
       P.w.setTimeout(() => /** @type {HTMLElement | null} */ (P.d.getElementById("obeya-box"))?.focus(), 0);
