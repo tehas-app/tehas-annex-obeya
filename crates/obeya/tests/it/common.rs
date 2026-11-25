@@ -1173,6 +1173,26 @@ impl World {
         all.iter().filter(|l| l.contains(part)).cloned().collect()
     }
 
+    /// The world's app serving in process on a free local port, with this
+    /// grace, until the stop is sent: the stop, the serve and its address.
+    pub async fn serving(
+        &self,
+        grace: std::time::Duration,
+    ) -> (
+        tokio::sync::oneshot::Sender<()>,
+        tokio::task::JoinHandle<()>,
+        std::net::SocketAddr,
+    ) {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let at = listener.local_addr().unwrap();
+        let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
+        let stopped = async {
+            let _ = stopped.await;
+        };
+        let serve = tokio::spawn(Arc::clone(&self.app).serve(listener, stopped, grace));
+        (stop, serve, at)
+    }
+
     /// Signs `login` in through the fake industry; their cookie.
     pub async fn sign_in(&self, login: &str) -> String {
         self.industry
