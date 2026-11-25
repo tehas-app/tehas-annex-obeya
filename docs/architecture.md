@@ -354,9 +354,9 @@ virtual workspace. It names every member and has no `default-members`.
 | Crate (dir) | What it holds | Obeya crates it depends on | Outside crates | Since |
 | --- | --- | --- | --- | --- |
 | `obeya-core` (`crates/core`) | Industry's answers and Obeya's asks as types (`answers`, `asks`); industry's sentences in Obeya's words (`plain`); the outcomes of an ask (`outcomes`: `Fail`, `Down`, `Refusal`, `Why`); the pure decisions (`decide` and its 20 modules, `related`, `bridge`); `digest` (`hex`, `sha256`, from lib.rs) | none | serde, serde_json, ring | O7.4 |
-| `obeya-port` (`crates/port`) | The ports in Obeya's terms: the `Industry` trait and `On`; the model port (`model`); memory's port (`Memory`, `memory::Fail`, `Doc`, `Hit`); `origin`; `Fut`; `Secret` | core | serde_json, tokio (`sync` alone, for the hints' receiver) | O7.5 |
-| `obeya-store` (`crates/store`) | The stores: `store.rs` as the crate's `lib.rs` (`Store`, `Person`, `SqliteStore`, the schema) | core | rusqlite, serde, serde_json | O7.6 |
-| `obeya-adapters` (`crates/adapters`) | The suppliers: `industry::{http, read}` (`HttpIndustry`), `gateway` (`Gateway`), memory's `LocalMemory` and `VipuneMemory` | core, port, store | bytes, http-body-util, hyper, hyper-rustls, hyper-util, serde, serde_json, tokio (`rt`, `sync`, `time`) | O7.7 |
+| `obeya-port` (`crates/port`) | The ports in Obeya's terms: the `Industry` trait and `On`; the model port (`model`); memory's port (`Memory`, `memory::Fail`, `Doc`, `Hit`) and, since OB-15, memory's narrow store port (`memory::Index`, `Find`); `origin`; `Fut`; `Secret` | core | serde_json, tokio (`sync` alone, for the hints' receiver) | O7.5 |
+| `obeya-store` (`crates/store`) | The stores: `store.rs` as the crate's `lib.rs` (`Store`, `Person`, `SqliteStore`, the schema); since OB-15 `SqliteStore` answers memory's `Index` | core, port (since OB-15) | rusqlite, serde, serde_json | O7.6 |
+| `obeya-adapters` (`crates/adapters`) | The suppliers: `industry::{http, read}` (`HttpIndustry`), `gateway` (`Gateway`), memory's `LocalMemory` and `VipuneMemory` | core, port (the store until OB-15) | bytes, http-body-util, hyper, hyper-rustls, hyper-util, serde, serde_json, tokio (`rt`, `sync`, `time`) | O7.7 |
 | `obeya` (`crates/obeya`) | The program: `web/**`, `turn`, `tools`, `fixture`, `session`, `live`, `config`, `debug`, `mask`, `assets` with `build.rs`, `secrets`, `clock`; `main.rs` and the one binary, `tehas-obeya`; `tests/it`; the e2e face | all four | as before O7, less what moved; rusqlite a dev-dependency since O7.6, for the store's contract test | v0.6.3, the same name and path |
 
 ### The edges Cargo enforces
@@ -371,14 +371,17 @@ paths.
   `Industry` trait, the store, an adapter or the program, nor tokio,
   hyper or rusqlite. Inside the crate, `core-inward` holds its files to
   its own modules.
-- `obeya-port` and `obeya-store` list the core alone. A port cannot
-  reach the adapters' crate, and the store cannot reach a port, an
-  adapter or the program. The two do not see each other. Inside them,
+- `obeya-port` lists the core alone, and `obeya-store` the core and the
+  port. A port cannot reach the adapters' crate or the store, and the
+  store cannot reach an adapter or the program: it answers memory's
+  narrow port (`memory::Index`, since OB-15). Inside them,
   `port-to-adapter` holds the port to its own modules, never
   `industry::http` or `industry::read`, and `store-inward` holds the
   store to its root.
-- `obeya-adapters` lists the core, the port and the store, never the
-  program. An adapter cannot reach the shell. Inside the crate,
+- `obeya-adapters` lists the core and the port, never the store or the
+  program (since OB-15; the store before it). An adapter cannot reach
+  the shell or another adapter: memory's adapters keep their index
+  through `memory::Index`, which the store answers. Inside the crate,
   `adapters-inward` and `adapters-inward-lists` hold its files to its
   own modules.
 - `obeya` lists all four. It is the composition root: `main.rs` builds
@@ -508,9 +511,9 @@ move, the frozen list, is written out under "Contract" below.
 | `config.json` keys | industry writes it | `src/config.rs`, the one owner since O6.14b, tested on industry's sample: `Config` and its tables, and `Limits::MESSAGES` and `Limits::TOKENS`, the two limit keys' names, held equal to serde's by a test | none since O6.14b: `App` holds the parsed `config::Config` (`App::config`), `main.rs` hands the loaded one over, the fixture builds its own in `fixture::site` (`src/fixture.rs`), and main.rs's `fixture_config` sets only the `--gateway` model on it (O7.2h), and `web/api.rs` `limit_word` reads `Limits::MESSAGES` and `TOKENS`. Before O6.14b `web::Site` restated the fields (`src/web.rs:57-69`), copied field by field at `src/main.rs:274-286`, and `limit_word` wrote two key names again; the check counted 6 then | `config-keys` | done (O6.14b) |
 | The `serve` command line and exit codes | industry's unit | `src/main.rs` | none | `cli-flags`, `exit-codes` | none |
 | Environment and secrets: `INDUSTRY_OBEYA_KEY`, the file `INDUSTRY_GATEWAY_KEY_MILLWRIGHT`, the `INDUSTRY_*KEY*` scrub | industry's install | `src/secrets.rs` since O7.2f: the three names, `KEY_MIN`, `scrubbed`, `group_secret` and the key's rule `obeya_key`, re-exported from lib.rs; before it split, names in `src/lib.rs:42-61`, rules in `src/main.rs:179-192` | none since O7.2f: `VipuneMemory::new` takes the scrub, handed in by main.rs; before it `src/memory.rs` called `lib::scrubbed` | none | done (O7.2f) |
-| State files: `<state>/obeya.db`, `people/<key>.db`, `people/<key>/files/<id>`, `people/<key>/vipune/` | filesystem | `crates/store/src/lib.rs` | `crates/adapters/src/memory.rs:226-233,240-250` (`VipuneMemory::root` and `run`) builds the vipune folders from `Person::root()`; `src/web/api.rs:1000` leans on the key's form for a draft id (checked at 532f53f1) | none | closed at O7: the store is obeya-store (O7.6) and vipune's folder the memory adapter's (O7.7); the two places left are named here |
-| The SQLite stores' tables | SQLite | `crates/store/src/lib.rs` | none since O6.12: memory asks the store by method (`Person::remember`, `recall`, `remembered`, `forget`, `forget_all`); at the fork 7 in `src/memory.rs` (rusqlite, the memory index, a read of `chats`) through `Person::with`, private to the store since O6.13; the tests' SQL lives in the store's contract test alone (`tests/it/store.rs`), which other tests ask by name for a failure play or an old file | `store-sql`, `tests-store-sql` | done (O6.12, O6.13; obeya-store since O7.6) |
-| The memory store: the FTS5 index; vipune's command line and environment | vipune | `crates/adapters/src/memory.rs`, behind the port in `crates/port/src/memory.rs` | the index is created in obeya-store (`crates/store/src/lib.rs`) and its rows removed twice: `SqliteStore`'s `Store::remove_chat` and `clear`, then `Memory::remove` and `clear`; the program name is chosen at `src/main.rs:264` | `store-sql` | done (O7.5, O7.6, O7.7: port, store and adapter in their crates) |
+| State files: `<state>/obeya.db`, `people/<key>.db`, `people/<key>/files/<id>`, `people/<key>/vipune/` | filesystem | `crates/store/src/lib.rs` | `crates/adapters/src/memory.rs` (`VipuneMemory::root` and `run`) builds the vipune folders from the person's own folder, `Index::home`, which the store answers with `Person::root()` (since OB-15; before it the adapter read `Person::root()` itself); `src/web/api.rs:1000` leans on the key's form for a draft id (checked at 532f53f1) | none | closed at O7: the store is obeya-store (O7.6) and vipune's folder the memory adapter's (O7.7); the two places left are named here |
+| The SQLite stores' tables | SQLite | `crates/store/src/lib.rs` | none since O6.12: memory asks the store by method (`Person::remember`, `recall`, `remembered`, `forget`, `forget_all`), and since OB-15 through memory's port, `Index` (`keep`, `find`, `kept`, `forget`, `forget_all`, `home`), which `SqliteStore` answers with those methods; at the fork 7 in `src/memory.rs` (rusqlite, the memory index, a read of `chats`) through `Person::with`, private to the store since O6.13; the tests' SQL lives in the store's contract test alone (`tests/it/store.rs`), which other tests ask by name for a failure play or an old file | `store-sql`, `tests-store-sql` | done (O6.12, O6.13; obeya-store since O7.6) |
+| The memory store: the FTS5 index; vipune's command line and environment | vipune | `crates/adapters/src/memory.rs`, behind the port in `crates/port/src/memory.rs`; since OB-15 the FTS5 expression is the store's (`fts_of`, `crates/store/src/lib.rs`), built from the port's `Find`, words alone | the index is created in obeya-store (`crates/store/src/lib.rs`) and its rows removed twice: `SqliteStore`'s `Store::remove_chat` and `clear`, then `Memory::remove` and `clear`; the program name is chosen at `src/main.rs:264` | `store-sql` | done (O7.5, O7.6, O7.7: port, store and adapter in their crates) |
 | The host bridge: `GET /bridge/<f>.json`, the fragment's fields, the note sentences | industry's workshop | `crates/core/src/bridge.rs` (fields), `src/web.rs:638,697-729` (route, key) | the note sentences written once since O6.3, in `decide::state::Wait::text` (`crates/core/src/decide/state.rs:312-313`), at the fork again at `src/decide.rs:715-716`; `rfc3339` lives in bridge.rs and is used by debug.rs and fixture.rs | `bridge-fragment` | O6 |
 | The page API's routes, and what its statuses mean | Obeya's pages | `src/web/api.rs:76-381`; on the page, since O8.3, `assets/obeya-routes.js` (the client, `PATH` for the feeds and the stream, an ask for each route), the statuses read in `MEANS` and `meaning` in `assets/obeya-answers.js`; `assets/test/routes.test.mjs` holds the asks equal to the router both ways (`GET /api/me` the one exception) | none since O8.5b: every caller asks by name (the controller and the lazy parts since O8.4, the chat's presses since O8.5a, the board's, the commands' and the account's since O8.5b), `P.call` and `P.api` are gone, and the client is private to obeya-routes.js; no raw status compares outside the data and routes modules (the live stream's end reads the why the data module gives); the kit's I/O only in the data and routes modules | `page-api-routes`, `page-statuses`, `page-requests` | none |
 | The page's addresses `/f/<f>/`, `/c/<cid>`, `/t/<n>` | Obeya's pages | `src/web.rs:618-636`; on the page `assets/obeya-route.js` since O8.10: `baseOf` the `/f/<f>` base, `chatAt` a chat's or a ticket's own address under it, and the routes after it | `/f/{f}/` also at `src/main.rs:354`, `crates/core/src/bridge.rs:111`; in JS none since O8.10. At the fork 4: obeya-markdown.js 2, obeya-log.model.js 1, and obeya-page.js 1, which built the `/f/` base | `page-addresses` | done on the page (O8.10) |
@@ -546,12 +549,13 @@ move, the frozen list, is written out under "Contract" below.
 
 | Port | Methods | Adapters | Fake | Obeya's terms | Untyped `Value` across it | Step |
 | --- | --- | --- | --- | --- | --- | --- |
-| `Industry` (`crates/port/src/industry.rs`, obeya-port since O7.5) | one method per ask, 24 since O4.9: `take`, `me`, `sign_out`, `access`; `tickets`, `releases`, `ticket`, `console`, `flow`, `may_report`, `skills`, `hints`; `plan`, `apply`, `move_unit`, `prepare`, `release`; `press`, `close`, `add_point`, `change`, `comment`, `file`, `report`. Each takes `On` and the requests of `crates/core/src/asks.rs`, and answers the types of `crates/core/src/answers.rs` or `Fail` (`Down`, `Refused(Refusal)`, `Unreadable`; in `crates/core/src/outcomes.rs` beside the answers since O7.2a, re-exported by the program's `industry.rs` for tehas-e2e alone, the face); `hints` answers a stream of `Hint` or `Down` | `HttpIndustry` (`crates/adapters/src/industry/http.rs`, reading through `crates/adapters/src/industry/read.rs`); the `Ending` decorator (`src/web.rs`), which forwards each method and watches `On` | `FixtureIndustry` (`src/fixture.rs`, its `World` methods read by `industry::read`, O2.1); `FakeIndustry` (`tests/it/common.rs`, keyed by a test-only `Ask`, O2.2, O2.3); a stand-in server on the samples (`tests/it/industry_samples.rs`) for `HttpIndustry` | yes; does not retry (Departures (R6)) | none in the port's file (`industry-port-untyped` 0); the written floor below | done (O4, O2) |
+| `Industry` (`crates/port/src/industry.rs`, obeya-port since O7.5) | one method per ask, 24 since O4.9: `take`, `me`, `sign_out`, `access`; `tickets`, `releases`, `ticket`, `console`, `flow`, `may_report`, `skills`, `hints`; `plan`, `apply`, `move_unit`, `prepare`, `release`; `press`, `close`, `add_point`, `change`, `comment`, `file`, `report`. Each takes `On` and the requests of `crates/core/src/asks.rs`, and answers the types of `crates/core/src/answers.rs` or `Fail` (`Down`, `Refused(Refusal)`, `Unreadable`; in `crates/core/src/outcomes.rs` beside the answers since O7.2a, re-exported by the program's `industry.rs` for tehas-e2e alone, the face); `hints` answers a stream of `Hint` or `Down` | `HttpIndustry` (`crates/adapters/src/industry/http.rs`, reading through `crates/adapters/src/industry/read.rs`); the `Ending` decorator (`src/web.rs`), which forwards each method and watches `On` | `FixtureIndustry` (`src/fixture.rs`, its `World` methods read by `industry::read`, O2.1); `FakeIndustry` (`tests/it/common.rs`, keyed by a test-only `Ask`, O2.2, O2.3; its stream answers a `Down` since OB-63); a stand-in server on the samples (`tests/it/industry_samples.rs`) for `HttpIndustry` | yes; does not retry (Departures (R6)) | none in the port's file (`industry-port-untyped` 0); the written floor below | done (O4, O2) |
 | Industry's answers (`answers::read<T>(&Value)`) | `read`, `release_presses`, `closed`, `Offers::sound`, `Roll::sound` | serde types | contract tests on the samples | the types are industry's, not Obeya's | `read` takes `&Value`; `FlowEvent.rest`; answers.rs 3 signatures, 1 field | O4 |
-| `Model` (`crates/port/src/model.rs`, obeya-port since O7.5) | `ask(&[Message], &[ToolSpec]) -> Result<Answer{text, calls: Vec<ToolCall>, tokens, cut}, Failure>`; `Failure` is `Busy`, `Unreadable { tokens }` (since F3: a 200 that cannot be read, counted against the day's tokens: its usage, or with none the request's max_tokens) or `Other`; a call's arguments are `Args`, a result `Shown`. Outside the adapter only `main.rs` names `obeya_adapters::gateway` (to build it), and the contract tests (`gateway-imports`) | `Gateway` (`crates/adapters/src/gateway.rs`) | `FixtureModel` (`src/fixture.rs`, reads the port's `Message` and the prompt's consts); `Script` (`tests/it/common.rs`, keeps each round's `Message`s and `ToolSpec`s, and since F3 plays a failure per ask, `ModelPlay`: `Busy`, `TimedOut`, `Unreadable`); a stand-in gateway on Obeya's own recorded requests (`tests/it/gateway_samples.rs`, `tests/gateway-samples/`), the same samples read back as the port's types (`tests/it/gateway_port.rs`), and `gateway::read` on answers written from the wire table until industry's are recorded | yes; does not retry (Departures (R6)) | gateway.rs 1 signature, `call` (the floor below); none across the port | done (O5) |
+| `Model` (`crates/port/src/model.rs`, obeya-port since O7.5) | `ask(&[Message], &[ToolSpec]) -> Result<Answer{text, calls: Vec<ToolCall>, tokens, cut}, Failure>`; `Failure` is `Busy`, `Unreadable { tokens }` (since F3: a 200 that cannot be read, counted against the day's tokens: its usage, or with none the request's max_tokens) or `Other`; a call's arguments are `Args`, a result `Shown`. Outside the adapter only `main.rs` names `obeya_adapters::gateway` (to build it), and the contract tests (`gateway-imports`) | `Gateway` (`crates/adapters/src/gateway.rs`) | `FixtureModel` (`src/fixture.rs`, reads the port's `Message` and the prompt's consts); `Script` (`tests/it/common.rs`, keeps each round's `Message`s and `ToolSpec`s, and since F3 plays a failure per ask, `ModelPlay`: `Busy`, `TimedOut`, `Unreadable`); a stand-in gateway on Obeya's own recorded requests (`tests/it/gateway_samples.rs`, `tests/gateway-samples/`), the same samples read back as the port's types (`tests/it/gateway_port.rs`), the gateway's answers recorded by industry (`tests/gateway-answers/`) read through `Gateway` (`each_recorded_answer_reads_through_the_gateway_as_the_port_says`), and `gateway::read` on hand-written answers for the edges no recording holds (bytes that do not read; a count of zero, text or below zero; a `content_filter` or unknown finish; the limits on calls, ids, names and arguments) | yes; does not retry (Departures (R6)) | gateway.rs 1 signature, `call` (the floor below); none across the port | done (O5) |
 | Helper tools (`tools::run`, `src/tools.rs`) | `run(ctx, left, &Name, &Args) -> Outcome`, `schemas`, `schemas_for`, `last_schemas` (each `Vec<ToolSpec>`) | `src/tools.rs` | none | no | no signature since OB-10b: a result is `tools::Outcome`, the answers each tool gives as types that write the JSON the model read before (at the fork: args, results, schemas, `Offer.action`, three `Left` fields; 26 signatures, 4 fields; 17 signatures at O7.8). Five private fields still hold `Value`, industry's parts passed through as they came: `Viewed.actions`, `Viewed.millwright`, `Viewed.waits`, `ProgressRead.says` and `Blueprint.drafted`, on the R4 pass-through list below, which waits for the PM's yes | signatures done (OB-10b); the five fields wait for the yes |
-| `Memory` (`crates/port/src/memory.rs:6`) | `add`, `search_words`, `search_meaning`, `remove`, `clear` | `LocalMemory`, `VipuneMemory` (`crates/adapters/src/memory.rs`) | `FakeMemory` (`tests/it/common.rs`, O6.12): the local index, or a failure play (`Never`, `Late`, `Unreadable`) on every call, or `MeaningDown` on the search by meaning alone; `LocalMemory` on a temporary store; fake vipune programs that keep, refuse or garble (`tests/it/memory.rs`) | yes; neither adapter retries (Departures (R6)) | none; since O6.12 the outcomes are `memory::Fail` (`Down`, `Refused`, `Unreadable`), at the fork `String` | done (O6.12; port and adapters in their crates, O7.5, O7.7) |
-| `Store` (`crates/store/src/lib.rs`, obeya-store since O7.6), with `Person` | a narrow trait since O6.13b, over what the shell, a turn and memory ask of the store: `person`, `login_of`, `watch`, `watchers`, `watched`, `shared_commands`, `share_command`, `remove_chat`, `clear`, `people`; 96 public items in obeya-store's lib.rs at O7.8 (95 at 532f53f1; the public-items count, `pub(crate)` among them) | SQLite, `SqliteStore` | `FakeStore` (`tests/it/common.rs`), a real store that plays `StorePlay::Shared(StoreFail)` on the shared file's reads or `StorePlay::Person(StoreFail)` on opening a person's store, with one test per play through the app; the contract test on the real file with its failure plays (`break_lines`, `refuse_uses`, `garble_chat`, `garble_lines`, a dropped table), the garbled rows also played through the app in `tests/it/store.rs` | yes; does not retry (Departures (R6)); `with` is private since O6.13 (`write` since OB-11, beside `read`), the shared reads answer `StoreFail` (`Busy`, `Corrupt`, `Unreadable`), and a chat read that fails answers a failure, never a chat that is not here or has no lines (O6.13b); since O6.13d `Person`'s reads answer `StoreFail` too, and their callers in web/chat.rs, turn.rs and tools.rs say the failure, never an empty answer; since DRY-R6b their callers in web/api.rs and web.rs too; since OB-11 its writes, the opening of a person's store and the reads `pins`, `recall` and `remembered` answer `StoreFail` too (`Unwritable` beside the three, for a write), so its public surface answers no `String` (the better-chat offer alone skips itself on a failure, an offer, not an answer) | lines, drafts, records, files; 4 signatures and 2 fields at O7.8, `Record` and `Rest` (the floors above) | O3; done in O7 (obeya-store, O7.6) |
+| `Index` (`crates/port/src/memory.rs`, since OB-15), memory's narrow store port | `keep`, `find(&Find)`, `kept`, `forget`, `forget_all`, `home`; `Find` is `Prefixes` or `AnyWord`, words, never a query language | `SqliteStore` (`crates/store/src/lib.rs`), in each person's own file, the FTS5 expression its own; the program hands memory's adapters the `Store`, of which `Index` is a supertrait | `FakeIndex` (`tests/it/common.rs`), each person's lines in a list with no store under it, and a failure every call plays once set; `FakeStore` answers it too, behind its `StorePlay::Person` play (`tests/it/memory.rs`) | yes; `memory::Fail::Down` for any failure of the store, which does not retry (Departures (R6)) | none | done (OB-15) |
+| `Memory` (`crates/port/src/memory.rs`) | `add`, `search_words`, `search_meaning`, `remove`, `clear` | `LocalMemory`, `VipuneMemory` (`crates/adapters/src/memory.rs`) | `FakeMemory` (`tests/it/common.rs`, O6.12): the local index, or a failure play (`Never`, `Late`, `Unreadable`, since OB-63 `Refused`) on every call, or `MeaningDown` on the search by meaning alone; `LocalMemory` on a temporary store, and since OB-15 on `FakeIndex`, the narrow port's fake; fake vipune programs that keep, refuse or garble (`tests/it/memory.rs`) | yes; neither adapter retries (Departures (R6)) | none; since O6.12 the outcomes are `memory::Fail` (`Down`, `Refused`, `Unreadable`), at the fork `String` | done (O6.12; port and adapters in their crates, O7.5, O7.7) |
+| `Store` (`crates/store/src/lib.rs`, obeya-store since O7.6), with `Person` | a narrow trait since O6.13b, over what the shell, a turn and memory ask of the store (since OB-15 memory asks through `Index`, the `Store`'s supertrait, alone): `person`, `login_of`, `watch`, `watchers`, `watched`, `shared_commands`, `share_command`, `remove_chat`, `clear`, `people`; 96 public items in obeya-store's lib.rs at O7.8 (95 at 532f53f1; the public-items count, `pub(crate)` among them) | SQLite, `SqliteStore` | `FakeStore` (`tests/it/common.rs`), a real store that plays `StorePlay::Shared(StoreFail)` on the shared file's reads or `StorePlay::Person(StoreFail)` on opening a person's store, with one test per play through the app; the contract test on the real file with its failure plays (`break_lines`, `refuse_uses`, `garble_chat`, `garble_lines`, a dropped table), the garbled rows also played through the app in `tests/it/store.rs` | yes; does not retry (Departures (R6)); `with` is private since O6.13 (`write` since OB-11, beside `read`), the shared reads answer `StoreFail` (`Busy`, `Corrupt`, `Unreadable`), and a chat read that fails answers a failure, never a chat that is not here or has no lines (O6.13b); since O6.13d `Person`'s reads answer `StoreFail` too, and their callers in web/chat.rs, turn.rs and tools.rs say the failure, never an empty answer; since DRY-R6b their callers in web/api.rs and web.rs too; since OB-11 its writes, the opening of a person's store and the reads `pins`, `recall` and `remembered` answer `StoreFail` too (`Unwritable` beside the three, for a write), so its public surface answers no `String` (the better-chat offer alone skips itself on a failure, an offer, not an answer) | lines, drafts, records, files; 4 signatures and 2 fields at O7.8, `Record` and `Rest` (the floors above) | O3; done in O7 (obeya-store, O7.6) |
 | The live hub (`live::Hub`, `src/live.rs`) | `to_person`, `to_factory`, `listen_person`, `listen_factory`, `watching`, `listening` | tokio broadcast; `ChannelBody` | none; tests read the stream through `App::handle` | yes | none since O8.7: `Event` carries `News`; at the fork every event, live.rs 4 signatures, 1 field | done (O8.7) |
 | The page API, inbound (`App::handle`, `src/web.rs:590`; `api::route`, `src/web/api.rs:76`) | `handle(Request) -> Response` | hyper | tests call `App::handle` | yes | request bodies read by key; web/api.rs 19 signatures, web/chat.rs 5, web.rs 0 at O7.8 | O3, O4 |
 | The turn's context (`crate::web::App` in turn.rs and tools.rs) | `append`, `ticket`, `stores`, `industry`, `model`, and more | `src/web.rs` | none | no; the turn depends on the shell (R8) | `append(.., Value)`, `append_all`; turn.rs no signature since OB-10b (3 at O7.8: `system`, `fit`, `cut`), and four `&Value` fields of `Brief` passed through (`says`, `text`, `actions`, `millwright`), on the R4 pass-through list below | kept in the program by the O7 cut (decided 2026-11-22: the turn and the tools take `App`), not a crate seam |
@@ -768,7 +772,8 @@ another crate, `tests/it` or tehas-e2e names.
   not the crates'.
 - End: before the beta. The store splits by what it keeps (the shared
   file, a person's chats and lines, memory's index, the debug records)
-  behind the narrow port under "Departures (R2, R8)", and `answers.rs`
+  behind the narrow port of "Ended: the store port lived with its
+  adapter", and `answers.rs`
   by industry's answer (the list, the releases, the view), each with its
   readers. The moves of O6 changed their callers in the same pull request
 instead of a literal "expand then contract", with no glob re-exports, so
@@ -795,7 +800,7 @@ What each adapter does, and the test that holds it:
 | Industry's `HttpIndustry` (`crates/adapters/src/industry/http.rs`) | answers `Fail` (`Down`, `Refused`, `Unreadable`) once; since F2 a yes whose bytes are not JSON is `Unreadable`, never an empty document, and a no whose body is not JSON keeps its status and says nothing; an ask with no answer in 60 seconds is `Down::Unheard` (skills: 10 seconds, then `Down::Unreachable`), asked once | `an_industry_that_never_answers_is_out_of_reach_in_a_minute` and `a_renamed_or_missing_field_is_unreadable_not_empty` (`tests/it/industry_samples.rs`); `an_unreadable_yes_is_a_failure_never_an_empty_answer` (`tests/it/robust.rs`), against a truly empty `{}`; through the app, `a_failed_tickets_read_is_unreadable_never_empty_and_nothing_is_retried` (`tests/it/web.rs`): the page API answers 502 and the sentence, never an empty list, asks industry once per read, and sends an unheard comment once |
 | The gateway, `Gateway` (`crates/adapters/src/gateway.rs`) | answers `Failure::Busy` (429, 503), `Failure::Unreadable` (a 200 whose body cannot be read whole, is not JSON, or has no first choice with a message; since F3, never an empty answer) or `Failure::Other` (any other status, out of reach, or no answer in 120 seconds) once; the turn stops with its line, which offers to try again as the person's press, and counts an unreadable answer's tokens: its usage when it has one, and an unreadable answer with no usage is charged the request's max_tokens, the most it could have cost in output | `busy_is_429_and_503_and_any_other_failure_is_other`, `a_gateway_that_never_answers_fails_in_two_minutes`, `an_answer_too_long_or_cut_short_is_unreadable`, `an_unreadable_answer_with_no_usage_charges_the_requests_max_tokens` (through the gateway and then the app's daily limit) and `an_unreadable_answer_is_a_failure_charged_its_usage_or_the_requests_max_tokens` (`tests/it/gateway_port.rs`), which also hold that each failure was asked once; through the app with `Script`'s plays, `a_busy_model_says_it_is_busy_and_offers_to_try_again`, `a_model_that_times_out_fails_the_turn_once` and `an_unreadable_answer_fails_the_turn_and_is_counted` (`tests/it/turn.rs`) |
 | Memory's `VipuneMemory` (`crates/adapters/src/memory.rs`) | names why a run came to nothing (`memory::Fail`: `Down`, `Refused`, `Unreadable`), never no hits | `vipune_outcomes_are_named_and_never_read_as_no_hits` (`tests/it/memory.rs`) |
-| Memory's `LocalMemory` (`crates/adapters/src/memory.rs`) | answers the store's failure as `memory::Fail`; a search that cannot be read is said so on the page and to the helper | `local_memory_over_a_store_that_fails_is_a_failure_never_no_hits` (`tests/it/memory.rs`, over `FakeStore`); through the app with `FakeMemory`, `memory_that_never_answers_keeps_the_line_and_fails_the_removal`, `memory_that_answers_unreadably_fails_the_clearing`, `a_page_search_that_cannot_be_read_is_never_nothing_found` and `a_helper_is_told_a_failed_memory_cannot_be_searched` (`tests/it/memory.rs`) |
+| Memory's `LocalMemory` (`crates/adapters/src/memory.rs`) | answers its index port's failure, `memory::Fail::Down`, which the store names for any `StoreFail` (since OB-15; before it the adapter did); a search that cannot be read is said so on the page and to the helper | `local_memory_over_a_store_that_fails_is_a_failure_never_no_hits` (`tests/it/memory.rs`, over `FakeStore`), and since OB-15 `local_memory_over_an_index_that_fails_is_a_failure_never_no_hits` (over `FakeIndex`, no store under it) and `the_store_answers_memorys_port_with_words_never_fts_syntax`; through the app with `FakeMemory`, `memory_that_never_answers_keeps_the_line_and_fails_the_removal`, `memory_that_answers_unreadably_fails_the_clearing`, `a_page_search_that_cannot_be_read_is_never_nothing_found` and `a_helper_is_told_a_failed_memory_cannot_be_searched` (`tests/it/memory.rs`) |
 | The store, `SqliteStore` (`crates/store/src/lib.rs`) | its reads answer `StoreFail` (`Busy`, `Corrupt`, `Unreadable`) once; since OB-11 its writes answer `StoreFail` (`Busy`, `Corrupt`, `Unwritable`) once, and the opening of a person's store `Busy`, `Corrupt` or `Unreadable`; either way its callers say the failure, never an empty answer: since DRY-R6b the page API's handlers in web/api.rs and web.rs too (the state, the clearing, a new chat, a message's files, a line's press, the pins, a logbook entry, the commands, own and shared, the needs), and news that cannot be read is not sent and is logged | `a_shared_read_that_fails_is_unreadable_not_empty` and `a_busy_or_damaged_file_is_named` (`tests/it/store.rs`), and since OB-11 `a_write_that_fails_is_named` and `a_person_store_that_is_not_a_store_is_named`; through the app, `an_unreadable_shared_store_is_said_so`, `a_person_store_that_cannot_be_opened_is_never_an_empty_chat` and `lines_that_cannot_be_read_are_never_an_empty_chat` (`tests/it/web.rs`), and since DRY-R6b a failure against a truly empty answer for each handler: `a_state_with_nothing_kept_is_empty_lists` against `chats_that_cannot_be_read_fail_the_state_never_an_empty_list`, `lines_that_cannot_be_read_fail_the_state_never_a_chat_with_no_question`, `recent_tickets_that_cannot_be_read_fail_the_state`, `shared_commands_that_cannot_be_read_fail_the_state`, `own_commands_that_cannot_be_read_fail_the_state_and_are_never_missing` (with `a_command_not_kept_is_not_there`) and `needs_that_cannot_be_read_fail_the_state_and_are_said_so`; `clearing_chats_that_cannot_be_read_removes_nothing`, `a_new_chat_beside_chats_that_cannot_be_read_is_not_made` (an untitled chat whose lines cannot be read), `a_file_that_cannot_be_read_is_never_a_file_not_here`, `a_line_that_cannot_be_read_is_never_a_line_not_here`, `pins_that_cannot_be_read_are_never_none` and `a_logbook_entry_of_lines_that_cannot_be_read_is_not_posted` (`tests/it/web.rs`); since F4 a press's write held against one that fails, for keeping a draft and for a pin and an unpin: `a_draft_that_cannot_be_kept_is_never_answered_as_kept` and `a_pin_that_cannot_be_kept_is_never_answered_as_held` (`tests/it/web.rs`) |
 
 One read still falls back rather than failing: a ticket list whose
@@ -915,22 +920,40 @@ places in Rust still compare the raw word:
   they enter, and `decide::presses` takes `PressKind`. A check on the
   raw press words, with `asks.rs` allowed, holds it at 0.
 
-#### Departures (R7: recorded answers for the gateway and vipune)
+#### Departures (R7: recorded answers for vipune, and none against a live model)
 
 R7 asks that the adapters' contract tests run on recorded samples.
 Industry's answers are recorded (`tests/industry-samples/`, from
 industry itself). Obeya's requests to the gateway are recorded too
 (`tests/gateway-samples/`, from v0.6.3, a38547a3, against a stand-in
-server). The gateway's answers have only been written by hand, from the
-wire table. vipune has no recorded samples: `VipuneMemory`'s tests run
+server). The gateway's answers are recorded by industry
+(`tests/gateway-answers/`, copied by its `refresh.sh` with a `MANIFEST`
+naming industry's commit): the gateway's own test
+(`crates/gateway/tests/it/samples.rs` in tehas-industry) runs the real
+gateway on a fake model server and keeps what the gateway sent on, and
+the 503 of a pool with no model server is the gateway's own.
+`tests/it/gateway_port.rs` reads each through `Gateway`: words, tool
+calls with their arguments as text and as an object, an answer cut at
+`length`, one with no usage charged `USAGE_MISSING`, and `Busy` for
+429, a relayed 503 and the gateway's own 503. The hand-written answers
+there stay only for the edges no recording has (other statuses, odd
+fields, limits); the turns in `gateway_samples.rs` keep answers written
+in words of their own.
+
+So the gateway's answers are not recorded against a live model. That is
+enough for R7's gateway half (the chief's ruling R7g, 2026-11-25):
+Obeya's contract is the gateway's wire, and the gateway passes the model
+server's answer on as it came. No live key is asked for.
+
+vipune has no recorded samples: `VipuneMemory`'s tests run
 on stand-in `vipune` programs written in the test
 (`tests/it/memory.rs:150-228`), not on recorded output of a vipune
 build.
 
-- Cause: recording needs a live gateway key and a vipune build, which
-  the branch's checks do not have.
-- End: contract tests on recorded real answers for the gateway and on
-  vipune's recorded output move past alpha.1, and land before the beta.
+- Cause: recording needs a vipune build, which the branch's checks do
+  not have; a live model needs a key, which R7g does not ask for.
+- End: vipune's recorded output, before the beta. The gateway's half
+  is ended by the recorded answers above.
 
 #### Departures (R1: words with no owner yet)
 
@@ -955,26 +978,72 @@ and ends before the beta.
   the test failing.
 - End: before the beta, each moved to its owner with a check at 0.
 
-#### Departures (R2, R8: the store port lives with its adapter)
+#### Ended: the store port lived with its adapter (R2, R8)
 
-The `Store` port is in `obeya-store`, beside its one adapter,
-`SqliteStore`, and answers concrete types: `Store::person` answers
-`Arc<Person>` (`crates/store/src/lib.rs:883`), and `Person` (`:1111`) is
-the SQLite file itself, with its methods on a rusqlite `Connection`.
-Memory's adapter reads `Person::root()` for vipune's folder
-(`crates/adapters/src/memory.rs:231`). So obeya-adapters depends on
-obeya-store, one adapter on another, and `crate-adapters` allows it.
+Ended by OB-15, before the beta. At alpha.1 the `Store` port was in
+`obeya-store` beside its one adapter, `SqliteStore`, and answered
+concrete types (`Store::person` answers `Arc<Person>`, the SQLite file
+itself); memory's adapter read `Person::root()` for vipune's folder and
+`Person`'s memory methods for its index. So obeya-adapters depended on
+obeya-store, one adapter on another, and `crate-adapters` allowed it.
+Cause: O7.6 moved the store whole, a pure move (R10).
 
-- Cause: O7.6 moved the store whole, a pure move (R10), so the port and
-  its adapter went together.
-- End: before the beta, a narrow store port in obeya-port, in Obeya's
-  terms, which `SqliteStore` answers and memory's adapter takes; then
-  `crate-adapters` drops obeya-store.
+Now memory's adapters take a narrow store port in obeya-port, in
+memory's terms: `obeya_port::memory::Index` (`keep`, `find`, `kept`,
+`forget`, `forget_all`, `home`), answering the port's `Doc` and
+`memory::Fail`. `Find` is words (`Prefixes`, `AnyWord`), never FTS5
+syntax: the store builds its own expression, each word quoted, so the
+query language is the store's alone. `SqliteStore` answers it in each
+person's own file, naming any `StoreFail` `Fail::Down`, as the adapter
+did. `Store` takes `Index` as a supertrait, so the program hands memory
+the store it has. The store's own row type for the index, `Remembered`,
+is gone: the store keeps the port's `Doc`, and `Person`'s writes to
+the index (`remember`, `forget`, `forget_all`) are private to it, so
+`public-items` goes 714 to 712 with `Index` and `Find` added
+(measured against main at 8eae06c, OB-11 and OB-10b in). `crate-adapters` drops
+obeya-store, and `crate-store` lists obeya-port, an edge inward (R8).
+The stores' schema and stored JSON are unchanged.
 
-It follows that the tests' `FakeStore` (`crates/obeya/tests/it/common.rs:756`)
-is a real `SqliteStore` on a temporary folder that fails where a test
-sets it, not a fake of a trait (R7). It ends with the same step: the
-narrow port gets a fake of its own.
+The tests' narrow port has a fake of its own (R7): `FakeIndex`
+(`crates/obeya/tests/it/common.rs`), each person's lines in a list with
+no store under it, which plays a failure on every call once it is set.
+`FakeStore` answers the port too, behind its `StorePlay::Person` play,
+by passing each call to the real store under it, since the app's memory
+keeps its index in the same file the shell's removals clear (AGENTS
+rule 3). Held by
+`local_memory_over_an_index_that_fails_is_a_failure_never_no_hits`,
+`local_memory_asks_its_port_for_words_by_login` and
+`the_store_answers_memorys_port_with_words_never_fts_syntax`
+(`tests/it/memory.rs`), with every memory test as before.
+
+#### Departures (R2, R7: the wide store answers its SQLite file)
+
+OB-15 ended the adapter's edge, not every gap the old departure named.
+What is left:
+
+- The wide `Store` trait, which the shell and a turn use, is still in
+  `obeya-store` beside its one adapter, and still answers concrete
+  types: `Store::person` answers `Arc<Person>`, the SQLite file itself.
+  The SQLite stores' tables are an outside system (Outside names), so R2
+  still asks a port in Obeya's terms of what the shell and a turn read
+  through it.
+- `FakeStore` is still a real `SqliteStore` on a temporary folder that
+  fails where a test sets it, not a fake of a trait (R7). The brief's
+  OB-15 item said "the tests' `FakeStore` becomes a fake of that port";
+  what landed is a separate fake of the narrow port, `FakeIndex`, used
+  by the memory tests, while `FakeStore` passes `Index` through to the
+  real store and `World` and every app-level test run memory over it.
+  That reading is the builder's, put to the brief's owner (work-69) on
+  the review list; until it is accepted the item stays open here.
+
+- Cause: OB-15 was cut to memory's index, the one edge that made
+  obeya-adapters depend on obeya-store; the wide trait's reads (chats,
+  lines, debug records, the shared file) were left for the store's split.
+- End: before the beta, with OB-16b, which splits the store by what it
+  keeps behind OB-15's port: each part answers a port in Obeya's terms
+  in place of `Arc<Person>`, and `FakeStore` becomes a fake of those
+  ports. If OB-16b is re-dated under Q2, this departure is re-dated with
+  it, by the same recorded amendment.
 
 #### Departures (R3: decisions in the shell)
 
@@ -1031,21 +1100,14 @@ beside them.
   with `"unread": true` and its last known fields, and Obeya shows it as
   unreadable (hard rule 4).
 
-#1736 also changes the labels Obeya is given:
+The labels effect #1736 brought has ended: since industry #1746 (industry
+95f5c685) a ticket row's `labels` again lists every label shown, names
+that are not marks among them, so Obeya's board and ticket show them as
+before. `urgent` and the queue still read marks alone. Dropped on
+work-69's word, 2026-11-25.
 
-- Cause: tehas's ports carry a label only as a `Mark`, and a `Mark`'s
-  name keeps tehas's `MarkName` rule: ASCII letters, digits, `-_:./`
-  and space, 1 to 50 characters. Industry's adapter leaves any other
-  name out. So a label outside that rule is not shown in `labels` on
-  industry's `tickets` and `releases` answers and does not count for
-  `urgent`, and Obeya's board and ticket do not show it. Industry writes this as its own departure for
-  alpha.1.
-- End: industry 2.1, or sooner once tehas's ports carry a label's raw
-  name for display (tehas #3231).
-
-At 03641eb, #1736 is an open pull request into industry's
-`refactor/coding-standard-v2`, not in industry fe3f786. Both effects
-start when it lands.
+#1736 has landed in industry (f96d45dd9), so the gap above is live
+until its end.
 
 #### Ended: the store's writes, and three reads, answered `String`
 
@@ -1240,19 +1302,41 @@ Every end is before the beta.
   what it holds: the world's tickets and views, the releases, the
   presses and the model's canned answers.
 
-**R6: failures the fakes cannot play.**
+**R6: failures the fakes cannot play.** Ended by OB-63: the fakes play
+both failures.
 
-- `FakeIndustry::hints` (`crates/obeya/tests/it/common.rs:531-538`)
-  always answers a stream; it cannot answer `Down`. So no test drives a
-  stream that is down or refused through the app. Cause: the stream's
-  fake was written for the hints it carries (O4.8), and the failures
-  were tested at the adapter. End: before the beta, a play that makes
-  `hints` answer `Down`, and a test that the page is told.
-- `FakeMemory` has no play for `memory::Fail::Refused`: `MemoryPlay`
-  (`crates/obeya/tests/it/common.rs:654-665`) plays `Never`, `Late`,
-  `Unreadable` and `MeaningDown`. Cause: vipune's refusals were tested
-  at the adapter, on stand-in programs. End: before the beta, a
-  `Refused` play and a test through the app that says it.
+- `FakeIndustry::hints_answer` (`crates/obeya/tests/it/common.rs`) makes
+  the stream answer a `Down` of the test's choosing, every time it is
+  asked. `industrys_stream_that_ends_the_session_tells_the_page_to_sign_in`
+  (`tests/it/web.rs`) drives `Down::SignIn` through the app: the page
+  hears `signed_out`, and its stream ends.
+- `MemoryPlay::Refused` plays `memory::Fail::Refused` on every call.
+  `memory_that_refuses_is_said_so_never_nothing_found`
+  (`tests/it/memory.rs`) holds that a page search answers 503 and
+  "Search cannot be read just now.", never nothing found, and that the
+  helper is told memory cannot be searched.
+
+The two plays showed two failures that are not yet said right. Both are
+open, and no test pins what they do today. Decided by work-69 as chief,
+2026-11-25, for the owner's review.
+
+- Industry's stream out of reach is retried without telling the page.
+  In `upstream` (`crates/obeya/src/web/chat.rs`), `Down::Unreachable`
+  and `Down::Unheard` wait and ask again, with a wait that doubles to 30
+  seconds, and send the page nothing. The page keeps its stream to Obeya
+  open and looks live while nothing reaches it. Cause: the stream was
+  written to come back on its own (O4.8), and `News` has no kind for a
+  stream that is down. End: OB-68, before the beta.
+- Removing a chat and clearing the history change the store before
+  memory, so a memory refusal leaves them half done. `remove`
+  (`crates/obeya/src/web/api.rs`) removes the chat from the store
+  (`Store::remove_chat`), then
+  asks memory, and on a failure answers 500 with the chat already gone
+  and no `ChatRemoved` sent; `clear` (the same file) clears the store,
+  then memory, the same way. With `VipuneMemory` the lines may still be
+  found by meaning, against hard rule 3. Cause: the store came first
+  when memory could not fail by name (before O6.12). End: OB-69, before
+  the beta.
 
 **R7: the tests' own seams.**
 
@@ -1356,7 +1440,7 @@ all:
 | Frozen | Section below | Held by |
 | --- | --- | --- |
 | Industry's `/obeya/*` routes: what Obeya sends and what it expects | Industry's `/obeya/*` routes, as Obeya calls them | `crates/adapters/src/industry/http.rs`, `crates/core/src/asks.rs`, `crates/core/src/answers.rs`; the samples in `tests/industry-samples/`, read by `tests/it/industry_samples.rs` |
-| The gateway's wire | The gateway's wire | `crates/adapters/src/gateway.rs`, the tools in `src/tools.rs`; the samples in `tests/gateway-samples/`, read by `tests/it/gateway_samples.rs` and `tests/it/gateway_port.rs` |
+| The gateway's wire | The gateway's wire | `crates/adapters/src/gateway.rs`, the tools in `src/tools.rs`; the samples in `tests/gateway-samples/`, read by `tests/it/gateway_samples.rs` and `tests/it/gateway_port.rs`; the gateway's answers, recorded by industry, in `tests/gateway-answers/`, read by `tests/it/gateway_port.rs` |
 | `config.json` | `config.json` | `src/config.rs`; `tests/it/config.rs` on industry's sample |
 | The `tehas-obeya serve` command line and exit codes | The `tehas-obeya serve` command line and exit codes | `src/main.rs`; `tests/it/serve.rs`: 64 (`bad_arguments_are_64`), 78 for a setting or secret (`every_missing_setting_is_named_and_is_78`, `a_secret_readable_by_others_is_refused_without_its_value`) and for a newer store (`a_store_a_newer_obeya_wrote_is_78`), 1 (`a_failure_that_is_not_a_setting_is_1`), and how a serve ends (`a_serve_runs_until_it_is_stopped_and_the_stop_is_the_signals`) |
 | The bridge fragment | The bridge fragment | `crates/core/src/bridge.rs`, the route in `src/web.rs`; `tests/industry-samples/fragment.json`, read by `tests/it/industry_samples.rs` |
@@ -1435,7 +1519,9 @@ The tools Obeya offers, their names, descriptions and parameters, are
 written by `tools.rs` and held byte for byte by the samples in
 `tests/gateway-samples/`, recorded on v0.6.3. One change to the tool set
 since: the stage filter of `list_tickets` offers `idea` first, the Idea
-stage of D22 (the owner, 2026-11-22).
+stage of D22 (the owner, 2026-11-22). The answers and the busy statuses
+are held by industry's recordings in `tests/gateway-answers/`, read
+through `Gateway` by `tests/it/gateway_port.rs`.
 
 ### `config.json`
 
