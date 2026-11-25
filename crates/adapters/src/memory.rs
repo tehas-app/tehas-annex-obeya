@@ -17,17 +17,10 @@ use std::time::Duration;
 use serde_json::Value;
 
 use obeya_core::related;
-use obeya_port::memory::{Doc, Fail, Hit, Memory};
-use obeya_store::{Remembered, Store, StoreFail};
+use obeya_port::memory::{Doc, Fail, Find, Hit, Index, Memory};
 
-/// The store's own failures, each named, are memory's index out of reach:
-/// a busy, damaged or unreadable file is no index to search or keep in.
-fn down(_: StoreFail) -> Fail {
-    Fail::Down
-}
-
-/// The words of a query FTS5 can take: letters and digits only, each
-/// quoted, so nothing a person types is read as FTS syntax.
+/// The words of a query the index takes: letters and digits only, at most
+/// twelve, so what a person types is only words.
 fn terms(words: &str) -> Vec<String> {
     words
         .split(|c: char| !c.is_alphanumeric())
@@ -37,74 +30,28 @@ fn terms(words: &str) -> Vec<String> {
         .collect()
 }
 
-/// Every word as a prefix, all of them.
-fn all_prefixes(words: &[String]) -> String {
-    words
-        .iter()
-        .map(|w| format!("\"{w}\"*"))
-        .collect::<Vec<_>>()
-        .join(" AND ")
-}
-
-/// Any of the words, each whole.
-fn any_word(words: &[String]) -> String {
-    words
-        .iter()
-        .map(|w| format!("\"{w}\""))
-        .collect::<Vec<_>>()
-        .join(" OR ")
-}
-
-/// The store's row as memory's own, and back: the store names nothing of
-/// memory's. Plain functions, not `From`, so the port's `Doc` and the
-/// store's row meet only here, in the adapters.
-fn doc_of(r: Remembered) -> Doc {
-    Doc {
-        factory: r.factory,
-        cid: r.cid,
-        seq: r.seq,
-        at: r.at,
-        who: r.who,
-        text: r.text,
-    }
-}
-
-fn remembered_of(d: &Doc) -> Remembered {
-    Remembered {
-        factory: d.factory.clone(),
-        cid: d.cid.clone(),
-        seq: d.seq,
-        at: d.at,
-        who: d.who.clone(),
-        text: d.text.clone(),
-    }
-}
-
 pub struct LocalMemory {
-    stores: Arc<dyn Store>,
+    index: Arc<dyn Index>,
 }
 
 impl LocalMemory {
-    pub fn new(stores: Arc<dyn Store>) -> LocalMemory {
-        LocalMemory { stores }
+    pub fn new(index: Arc<dyn Index>) -> LocalMemory {
+        LocalMemory { index }
     }
 
     fn query(
         &self,
         login: &str,
-        expr: &str,
+        find: &Find,
         limit: usize,
         word: &str,
         related: bool,
     ) -> Result<Vec<Hit>, Fail> {
-        if expr.is_empty() {
+        let (Find::Prefixes(words) | Find::AnyWord(words)) = find;
+        if words.is_empty() {
             return Ok(Vec::new());
         }
-        let docs = self
-            .stores
-            .person(login)
-            .and_then(|p| p.recall(expr, limit))
-            .map_err(down)?;
+        let docs = self.index.find(login, find, limit)?;
         Ok(docs
             .into_iter()
             .map(|d| Hit {
@@ -140,16 +87,13 @@ impl Memory for LocalMemory {
         if doc.text.trim().is_empty() {
             return Ok(());
         }
-        self.stores
-            .person(login)
-            .and_then(|p| p.remember(&remembered_of(doc)))
-            .map_err(down)
+        self.index.keep(login, doc)
     }
 
     fn search_words(&self, login: &str, words: &str, limit: usize) -> Result<Vec<Hit>, Fail> {
         let t = terms(words);
         let first = t.first().cloned().unwrap_or_default();
-        self.query(login, &all_prefixes(&t), limit, &first, false)
+        self.query(login, &Find::Prefixes(t), limit, &first, false)
     }
 
     fn search_meaning(&self, login: &str, words: &str, limit: usize) -> Result<Vec<Hit>, Fail> {
@@ -161,7 +105,7 @@ impl Memory for LocalMemory {
             .collect();
         let mut out = Vec::new();
         for w in &near {
-            for h in self.query(login, &any_word(std::slice::from_ref(w)), limit, w, true)? {
+            for h in self.query(login, &Find::AnyWord(vec![w.clone()]), limit, w, true)? {
                 let key = (h.cid.clone(), h.seq);
                 if !exact.contains(&key) && !out.iter().any(|o: &Hit| (o.cid.clone(), o.seq) == key)
                 {
@@ -174,17 +118,11 @@ impl Memory for LocalMemory {
     }
 
     fn remove(&self, login: &str, factory: &str, cid: &str) -> Result<(), Fail> {
-        self.stores
-            .person(login)
-            .and_then(|p| p.forget(factory, cid))
-            .map_err(down)
+        self.index.forget(login, factory, cid)
     }
 
     fn clear(&self, login: &str) -> Result<(), Fail> {
-        self.stores
-            .person(login)
-            .and_then(|p| p.forget_all())
-            .map_err(down)
+        self.index.forget_all(login)
     }
 }
 
@@ -202,7 +140,7 @@ const ADD: &[&str] = &["add", "--memory-type", "fact", "-"];
 /// its whole store for the person is dropped and refilled.
 pub struct VipuneMemory {
     local: LocalMemory,
-    stores: Arc<dyn Store>,
+    index: Arc<dyn Index>,
     bin: PathBuf,
     /// Clears the child's environment of industry's keys: the program's
     /// own scrub, handed in.
@@ -211,25 +149,20 @@ pub struct VipuneMemory {
 
 impl VipuneMemory {
     pub fn new(
-        stores: Arc<dyn Store>,
+        index: Arc<dyn Index>,
         bin: PathBuf,
         scrub: fn(&mut std::process::Command) -> &mut std::process::Command,
     ) -> VipuneMemory {
         VipuneMemory {
-            local: LocalMemory::new(Arc::clone(&stores)),
-            stores,
+            local: LocalMemory::new(Arc::clone(&index)),
+            index,
             bin,
             scrub,
         }
     }
 
     fn root(&self, login: &str) -> Result<PathBuf, Fail> {
-        Ok(self
-            .stores
-            .person(login)
-            .map_err(down)?
-            .root()
-            .join("vipune"))
+        Ok(self.index.home(login)?.join("vipune"))
     }
 
     /// Runs `vipune` with `args`, which name no words of the person's, and
@@ -333,14 +266,10 @@ impl VipuneMemory {
         if root.exists() {
             std::fs::remove_dir_all(&root).map_err(|_| Fail::Down)?;
         }
-        let rows = self
-            .stores
-            .person(login)
-            .and_then(|p| p.remembered())
-            .map_err(down)?;
+        let rows = self.index.kept(login)?;
         let mut missed = None;
-        for r in rows {
-            let text = Self::tagged(&doc_of(r));
+        for r in &rows {
+            let text = Self::tagged(r);
             if let Err(e) = self.run(login, ADD, &text) {
                 missed.get_or_insert(e);
             }

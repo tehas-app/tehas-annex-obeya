@@ -523,7 +523,7 @@ async fn each_envelope_reaches_the_page_byte_for_byte() {
         site(),
         Arc::new(HttpIndustry::new(&base, LANDING, Secret::new(KEY)).unwrap()),
         Arc::new(Script::default()),
-        Arc::new(LocalMemory::new(Arc::clone(&stores))),
+        Arc::new(LocalMemory::new(stores.clone())),
         stores,
         Some(Secret::new(KEY)),
     ));
@@ -992,7 +992,7 @@ async fn obeya_works_on_industrys_answers_end_to_end() {
         site(),
         Arc::new(HttpIndustry::new(&base, LANDING, Secret::new(KEY)).unwrap()),
         Arc::new(Script::default()),
-        Arc::new(LocalMemory::new(Arc::clone(&stores))),
+        Arc::new(LocalMemory::new(stores.clone())),
         stores,
         Some(Secret::new(KEY)),
     ));
@@ -1172,7 +1172,7 @@ async fn a_point_for_the_text_reaches_industry_end_to_end() {
         site(),
         Arc::new(HttpIndustry::new(&base, LANDING, Secret::new(KEY)).unwrap()),
         model,
-        Arc::new(LocalMemory::new(Arc::clone(&stores))),
+        Arc::new(LocalMemory::new(stores.clone())),
         stores,
         Some(Secret::new(KEY)),
     ));

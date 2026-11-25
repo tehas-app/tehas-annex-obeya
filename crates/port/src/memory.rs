@@ -1,7 +1,13 @@
 //! A person's memory, as Obeya asks it: what was said in their own chats,
 //! found again by words and by meaning. Every call names the login, and no
 //! call reads across logins. The adapters (a local index, and `vipune` for
-//! meaning) are the program's.
+//! meaning) are obeya-adapters'.
+//!
+//! Memory's adapters keep their index through [`Index`], the narrow store
+//! port: the lines a person's memory holds and the folder of their own,
+//! in memory's terms. The store answers it; the adapters name no store.
+
+use std::path::PathBuf;
 
 pub trait Memory: Send + Sync {
     fn add(&self, login: &str, doc: &Doc) -> Result<(), Fail>;
@@ -9,6 +15,37 @@ pub trait Memory: Send + Sync {
     fn search_meaning(&self, login: &str, words: &str, limit: usize) -> Result<Vec<Hit>, Fail>;
     fn remove(&self, login: &str, factory: &str, cid: &str) -> Result<(), Fail>;
     fn clear(&self, login: &str) -> Result<(), Fail>;
+}
+
+/// The index memory's adapters keep a person's lines in, for words: the
+/// person's own, by login, never read across logins (AGENTS rule 3). A
+/// store answers it, and fails as [`Fail::Down`] when the person's index
+/// cannot be reached or read; it does not retry (R6).
+pub trait Index: Send + Sync {
+    /// Keeps `doc`, only while its chat is there: a line kept just after
+    /// its chat was removed is not kept.
+    fn keep(&self, login: &str, doc: &Doc) -> Result<(), Fail>;
+    /// The lines `find` matches, best first, at most `limit`.
+    fn find(&self, login: &str, find: &Find, limit: usize) -> Result<Vec<Doc>, Fail>;
+    /// Every line kept.
+    fn kept(&self, login: &str) -> Result<Vec<Doc>, Fail>;
+    /// The lines of chat `cid` of `factory` forgotten.
+    fn forget(&self, login: &str, factory: &str, cid: &str) -> Result<(), Fail>;
+    /// Every line forgotten.
+    fn forget_all(&self, login: &str) -> Result<(), Fail>;
+    /// The person's own folder, where an adapter may keep files of its
+    /// own (vipune's store).
+    fn home(&self, login: &str) -> Result<PathBuf, Fail>;
+}
+
+/// What [`Index::find`] looks for: words, never a query language, so
+/// nothing a person types is read as one.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Find {
+    /// Lines with every word, each as the start of a word of the line.
+    Prefixes(Vec<String>),
+    /// Lines with any of the words, each whole.
+    AnyWord(Vec<String>),
 }
 
 /// Why a call to memory came to nothing, as on the industry port.

@@ -11,6 +11,7 @@ path = "src/lib.rs"
 
 [dependencies]
 obeya-core = { path = "../core" }
+obeya-port = { path = "../port" }
 rusqlite.workspace = true
 serde.workspace = true
 serde_json.workspace = true
