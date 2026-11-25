@@ -871,6 +871,58 @@ async fn a_board_answer_without_the_release_presses_reads_as_unreadable() {
     assert!(b["slots"].is_array());
 }
 
+/// The `left_out` sample (OB-66, hand-made until industry's recorded samples
+/// land): the tickets and releases answers leave the tickets out and list
+/// them, in issue order; the plain sample has no list.
+#[tokio::test]
+async fn the_left_out_sample_lists_the_tickets_it_leaves_out() {
+    use obeya::web::Fixture as _;
+    let world = Arc::new(Sample::new());
+    let fx = FixtureIndustry(Arc::clone(&world));
+    let on = On {
+        session: "fixture",
+        factory: fixture::FACTORY,
+    };
+    let want: Vec<(u64, String)> = fixture::LEFT_OUT
+        .iter()
+        .map(|(n, w)| (*n, (*w).to_owned()))
+        .collect();
+    let listed = |u: &[a::LeftOut]| -> Vec<(u64, String)> {
+        u.iter().map(|x| (x.issue, x.why.clone())).collect()
+    };
+    let issues = |b: &a::Releases| -> Vec<u64> {
+        b.slots
+            .iter()
+            .flat_map(|s| &s.units)
+            .flat_map(|u| &u.tickets)
+            .map(|t| t.issue)
+            .collect()
+    };
+    let board = |r: a::Board| match r {
+        a::Board::Read(Answered {
+            read: a::ReleasesAnswer::Board(b),
+            ..
+        }) => b,
+        _ => panic!("the board reads"),
+    };
+    assert!(fx.tickets(on).await.unwrap().left_out.is_empty());
+    let plain = board(fx.releases(on).await.unwrap());
+    assert!(plain.left_out.is_empty());
+    for (n, _) in fixture::LEFT_OUT {
+        assert!(issues(&plain).contains(&n), "#{n} is on the plain board");
+    }
+    world.reset_from(br#"{"tickets": "left-out"}"#, 0);
+    let t = fx.tickets(on).await.unwrap();
+    assert_eq!(listed(&t.left_out), want);
+    let b = board(fx.releases(on).await.unwrap());
+    assert_eq!(listed(&b.left_out), want);
+    // A listed ticket is never also a row, nor on the board.
+    for (n, _) in fixture::LEFT_OUT {
+        assert!(t.tickets.iter().all(|r| r.issue != n), "#{n} is a row");
+        assert!(!issues(&b).contains(&n), "#{n} is on the board");
+    }
+}
+
 #[tokio::test]
 async fn a_ticket_is_closed_by_industrys_rules_and_leaves_the_open_list() {
     let fx = Fx::new();

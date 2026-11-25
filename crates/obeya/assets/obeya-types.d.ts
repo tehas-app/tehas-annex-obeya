@@ -2,7 +2,7 @@
 // .d.ts), so the bytes a type takes reach no browser; a module names them
 // with `@import { ... } from "./obeya-types"`.
 
-import type { approveOf, model, pressOf } from "./obeya-board.model.js";
+import type { approveOf, leftOutOf, model, pressOf } from "./obeya-board.model.js";
 import type { presses, progress } from "./obeya-chat.model.js";
 import type { KEPT, usePage } from "./obeya-page.state.js";
 import type { ask } from "./obeya-routes.js";
@@ -35,7 +35,18 @@ export type SlotAnswer = {
   open: number; cap: number | null; units: WorkAnswer[];
 };
 export type Offers = { minor: unknown; patch: unknown } | null;
-export type ReleasesAnswer = { slots: SlotAnswer[]; basis: string; release: Offers };
+// A ticket industry left out as it could not read it (src/answers.rs,
+// `LeftOut`), in the answer's top-level `left_out`: absent when none was,
+// in issue order, each `why` in Obeya's plain words. The server refuses
+// an answer whose list does not read (OB-66). A row's own `unread` is not
+// read.
+export type LeftOut = { issue: number; why: string };
+// The board's line for them (obeya-board.model.js, leftOutOf), never left
+// out silently: the words before the numbers, then each number in the order
+// sent, linked to its ticket, with industry's why as its title, drawn as
+// text. Null for none.
+export type LeftOutLine = ReturnType<typeof leftOutOf>;
+export type ReleasesAnswer = { slots: SlotAnswer[]; basis: string; release: Offers; left_out?: LeftOut[] };
 
 // The releases as the page reads them (obeya-answers.js, releasesOf): each
 // release's place with its work, a ticket on its own or an epic, in the
@@ -46,7 +57,7 @@ export type ReleasesAnswer = { slots: SlotAnswer[]; basis: string; release: Offe
 export type Work = { pin: Pin; key: string; epic: number | null };
 export type Unit = Omit<WorkAnswer, "pin"> & Work;
 export type Slot = Omit<SlotAnswer, "units"> & { work: Unit[] };
-export type Releases = { places: Slot[]; asOf: string; release: Offers };
+export type Releases = { places: Slot[]; asOf: string; release: Offers; leftOut?: LeftOut[] };
 
 // An Auto release plan (src/answers.rs, `Planned`): the board it makes and
 // how much moves, as industry answers it and as the page reads it

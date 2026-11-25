@@ -1567,6 +1567,7 @@ async fn the_fixture_kept_by_labels_alone_answers_in_industrys_shapes() {
             rolling: obeya::fixture::Rolling::Off,
             plugins: obeya::fixture::Plugins::None,
             blueprint: obeya::fixture::Blueprint::Off,
+            left_out: false,
         },
         0,
     );

@@ -391,7 +391,9 @@ const MOVED_ON: u64 = 440;
 /// refused, and no releases planned; `rolling` says whether its releases
 /// roll on their own; `plugins`, the plugin skills it serves (the sample
 /// plugin also adds the phase #457 is in, D28); `blueprint`, the sample of
-/// a drafted blueprint whose question waits (D16).
+/// a drafted blueprint whose question waits (D16); `left_out`, tickets and
+/// releases answers that leave out the tickets of [`LEFT_OUT`] and list
+/// them in `left_out` (OB-66).
 #[derive(Clone, Copy, Debug)]
 pub struct Sample {
     pub unplanned: bool,
@@ -400,6 +402,22 @@ pub struct Sample {
     pub rolling: Rolling,
     pub plugins: Plugins,
     pub blueprint: Blueprint,
+    pub left_out: bool,
+}
+
+/// The tickets the `left_out` sample's answers leave out, and why, in
+/// industry's short words: hand-made until industry's recorded samples
+/// land. In issue order, as industry sends them.
+pub const LEFT_OUT: [(u64, &str); 2] = [
+    (437, "more than the read takes"),
+    (452, "the code host did not answer"),
+];
+
+/// One of [`LEFT_OUT`] as industry lists it.
+#[derive(Serialize)]
+struct LeftOutRow {
+    issue: u64,
+    why: &'static str,
 }
 
 /// The samples of a ticket whose blueprint is drafted and whose question
@@ -517,6 +535,8 @@ struct State {
     unplanned: bool,
     /// A board answer that leaves the release presses out (D24).
     presses_left_out: bool,
+    /// Answers that leave out [`LEFT_OUT`] and list it in `left_out` (OB-66).
+    left_out: bool,
     /// The kind of release whose version bump is open: "minor" or "patch".
     pending: Option<&'static str>,
     /// The patches released since the sample's 0.8.0.
@@ -662,6 +682,7 @@ impl State {
             bodies: BTreeMap::new(),
             unplanned: false,
             presses_left_out: false,
+            left_out: false,
             pending: None,
             patches: 0,
             rolls: false,
@@ -914,10 +935,30 @@ impl State {
         let rows: Vec<Value> = self
             .items
             .iter()
-            .filter(|(n, _)| !self.closed.contains_key(n))
+            .filter(|(n, _)| !self.closed.contains_key(n) && !self.leaves_out(**n))
             .map(|(n, i)| self.row(*n, i))
             .collect();
-        json!({"factory": FACTORY, "managed": !self.labels_only, "generatedAt": "2026-11-18T12:00:00Z", "age": 0, "tickets": rows})
+        let mut v = json!({"factory": FACTORY, "managed": !self.labels_only, "generatedAt": "2026-11-18T12:00:00Z", "age": 0, "tickets": rows});
+        if let Some(u) = self.left_out_list() {
+            v["left_out"] = json!(u);
+        }
+        v
+    }
+
+    /// Whether the answers leave ticket `n` out, as one industry could not read.
+    fn leaves_out(&self, n: u64) -> bool {
+        self.left_out && LEFT_OUT.iter().any(|(k, _)| *k == n)
+    }
+
+    /// An answer's `left_out` list, when the sample leaves tickets out: the
+    /// key is absent otherwise, as industry sends it.
+    fn left_out_list(&self) -> Option<Vec<LeftOutRow>> {
+        self.left_out.then(|| {
+            LEFT_OUT
+                .iter()
+                .map(|&(issue, why)| LeftOutRow { issue, why })
+                .collect()
+        })
     }
 
     /// The stage as industry's releases name it.
@@ -1013,12 +1054,16 @@ impl State {
     }
 
     fn board(&self) -> Value {
-        let units = self.units(&self.order);
+        let order = self
+            .order
+            .clone()
+            .map(|list| list.into_iter().filter(|n| !self.leaves_out(*n)).collect());
+        let units = self.units(&order);
         let slots: Vec<Value> = RELEASES
             .iter()
             .enumerate()
             .map(|(k, (slot, title, version, number))| {
-                let open = self.order[k].iter().filter(|n| self.stage_of(**n) != "finished").count();
+                let open = order[k].iter().filter(|n| self.stage_of(**n) != "finished").count();
                 json!({"slot": slot.word(), "number": number, "title": title, "version": version, "open": open,
                        "cap": if k == NEXT { json!(CAP) } else { Value::Null }, "units": units[k]})
             })
@@ -1027,6 +1072,9 @@ impl State {
             json!({"slots": slots, "basis": self.basis(), "generatedAt": "2026-11-18T12:00:00Z"});
         if !self.presses_left_out {
             v["release"] = json!({"minor": self.offer("minor"), "patch": self.offer("patch")});
+        }
+        if let Some(u) = self.left_out_list() {
+            v["left_out"] = json!(u);
         }
         v
     }
@@ -1615,6 +1663,7 @@ impl World {
             rolling,
             plugins,
             blueprint,
+            left_out,
         } = sample;
         let g = self.generation.fetch_add(1, Ordering::SeqCst) + 1;
         let mut s = self.lock();
@@ -1624,6 +1673,7 @@ impl World {
         // no releases (D25).
         s.unplanned = unplanned || !managed;
         s.presses_left_out = !presses;
+        s.left_out = left_out;
         s.labels_only = !managed;
         s.rolls = rolling != Rolling::Off;
         if rolling == Rolling::Rolled {
@@ -1867,6 +1917,7 @@ impl World {
 /// plugins cannot be read (D14); `{"kept": "labels"}`, a factory kept by
 /// labels alone, with no press on a ticket and no releases (D25); `{"blueprint":
 /// "on"}` and `"stale"`, the planner's question (D16);
+/// `{"tickets": "left-out"}`, answers that leave tickets out, listed (OB-66);
 /// `{"experimental": "on"}`, the debug output and its filing (D17), with
 /// `"report": "none"` for a person who may not file; `{"search": "unread"}`,
 /// a search of the person's chats that cannot be read. A body that cannot
@@ -1905,6 +1956,7 @@ impl ResetAsk {
                 rolling,
                 plugins,
                 blueprint,
+                left_out: b["tickets"] == "left-out",
             },
             first: b["person"] == "first-sign-in",
             debug: b["experimental"] == "on",

@@ -32,7 +32,7 @@ export const pinNumber = (pin) => pin.epic || pin.issue || 0;
 /** @template {{ pin: Pin }} U @param {U} u @returns {U & Work} */
 const workOf = (u) => { const e = u.pin.epic || null; return { ...u, key: e ? "e" + e : "t" + u.pin.issue, epic: e }; };
 /** @param {ReleasesAnswer} r @returns {Releases} */
-const releasesOf = (r) => ({ places: r.slots.map(({ units, ...x }) => ({ ...x, work: units.map(workOf) })), asOf: r.basis, release: r.release });
+const releasesOf = (r) => ({ places: r.slots.map(({ units, ...x }) => ({ ...x, work: units.map(workOf) })), asOf: r.basis, release: r.release, leftOut: r.left_out });
 /** @param {PlannedAnswer} p @returns {Planned} */
 export const plannedOf = (p) => ({ board: Object.fromEntries(Object.entries(p.plan.board).map(([k, us]) => [k, us.map(workOf)])), asOf: p.plan.basis, moved: p.moved, urgent: p.urgent });
 

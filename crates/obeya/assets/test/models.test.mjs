@@ -5,7 +5,7 @@ import { model as list } from "../obeya-list.model.js";
 import { model as search, mark } from "../obeya-search.model.js";
 import { model as composer, suggest } from "../obeya-composer.model.js";
 import { model as chat, presses, progress, stages } from "../obeya-chat.model.js";
-import { PRESSES_UNREAD, approveOf, dropOf, landing, model as board, pressOf, refuses, rollSays, soundOffer, soundRoll } from "../obeya-board.model.js";
+import { PRESSES_UNREAD, approveOf, dropOf, landing, model as board, pressOf, refuses, rollSays, soundOffer, leftOutOf, soundRoll } from "../obeya-board.model.js";
 import { model as mega } from "../obeya-mega.model.js";
 import { model as topbar } from "../obeya-topbar.model.js";
 import { model as ticket } from "../obeya-ticket.model.js";
@@ -277,6 +277,23 @@ test("board: a factory that plans no releases shows an empty board in industry's
   assert.deepEqual(m, { open: true, loading: false, error: "", none });
   const menu = mega(state({ mega: "milestones", releases: null, noReleases: none }), {}, NOW);
   assert.deepEqual([menu.ready, menu.down, menu.none, menu.cols], [true, false, none, []]);
+});
+
+// Hand-made until industry's recorded samples land (OB-66).
+test("board: the tickets industry could not read are said by number, in the order sent, each linked with its why", () => {
+  const ms = { sheet: { kind: "milestones", plan: null, save: "idle" } };
+  const left = [{ issue: 437, why: "more than the read takes" }, { issue: 452, why: "the code host did not answer" }];
+  const m = board(state({ ...ms, releases: { ...releases, left_out: left } }));
+  assert.deepEqual(m.leftOut, { says: "2 tickets cannot be read now: ", links: [
+    { n: 437, href: "/f/acme-web/t/437", why: "more than the read takes" }, { n: 452, href: "/f/acme-web/t/452", why: "the code host did not answer" }] });
+  assert.equal(m.leftOut.says + m.leftOut.links.map((x) => "#" + x.n).join(", "), "2 tickets cannot be read now: #437, #452");
+  // As sent, never sorted again.
+  assert.deepEqual(leftOutOf([left[1], left[0]], "/f/x").links.map((x) => x.n), [452, 437]);
+  const one = board(state({ ...ms, releases: { ...releases, left_out: [left[0]] } }));
+  assert.equal(one.leftOut.says + one.leftOut.links.map((x) => "#" + x.n).join(", "), "1 ticket cannot be read now: #437");
+  // None left out: no line, whether the list is absent or empty.
+  assert.equal(board(state(ms)).leftOut, null);
+  assert.equal(board(state({ ...ms, releases: { ...releases, left_out: [] } })).leftOut, null);
 });
 
 test("board: epics as one, the finished last, and a plan's moves", () => {

@@ -4,7 +4,8 @@
 // board and what it moves. Pure.
 import { DOWN, PATCHES_ONLY, ago, currentSays, isCurrent, minor, phaseName, segs, shipped, stageKey, words, working } from "./obeya-text.js";
 import { ticketOf } from "./obeya-store.js";
-/** @import { Board, Card, Offer, Offers, Roll, Source, Unit } from "./obeya-types" */
+import { chatAt } from "./obeya-route.js";
+/** @import { Board, Card, LeftOut, Offer, Offers, Roll, Source, Unit } from "./obeya-types" */
 
 const SLOTS = ["current", "next", "backlog"];
 
@@ -58,6 +59,9 @@ export function dropOf(x, key, aim) {
 
 /** Presses left out, or that do not read, are off, never on (D24). */
 export const PRESSES_UNREAD = "The release presses cannot be read now.";
+/** OB-66's line (obeya-types.d.ts, LeftOutLine). @param {LeftOut[]} [l] @param {string} [b] */
+export const leftOutOf = (l, b = "") => (l?.length ? { says: l.length + " ticket" + (l.length > 1 ? "s" : "") + " cannot be read now: ",
+  links: l.map((x) => ({ n: x.issue, href: chatAt(b, { n: x.issue }), why: x.why })) } : null);
 const GROUPS = [["feature", "Features"], ["bug", "Bugs"], ["chore", "Chores"], ["other", "Other"]];
 /** A UAT preview's state, in plain words. @type {Record<string, string>} */
 const UAT_WORDS = { building: "it is being built", starting: "it is starting", pending: "it waits to start", waiting: "it waits to start", queued: "it waits to start", failed: "it failed to start", stopped: "it is stopped" };
@@ -192,7 +196,7 @@ export function model(s, _props, now = 0) {
     lead: currentSays(named("current")) + "Drag tickets to set their order: it is the order the factory works in. An epic moves and ships as one. New tickets join the backlog, " + title("backlog") + ", at the end.",
     planning: !!s.busy.plan, applying: !!s.busy.apply, preview: !!plan, autoTitle: AUTO_TITLE,
     moved: plan ? plan.moved : 0, urgent: plan ? plan.urgent : 0, plan: plan && plan.moved ? autoSays(plan.urgent) : "Nothing would move.",
-    releases,
+    releases, leftOut: leftOutOf(r.leftOut, s.base),
     // The release presses on the heads of next and current (D10).
     presses: { next: pressOf(r.release, "minor", !!s.busy["release:minor"], now), current: pressOf(r.release, "patch", !!s.busy["release:patch"], now) },
   };
