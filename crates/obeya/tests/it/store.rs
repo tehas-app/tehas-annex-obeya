@@ -1133,7 +1133,9 @@ fn records_are_stored_as_they_always_were() {
     let odd = sent_as(
         "close",
         "refused (409)",
-        Some(Some(serde_json::json!({"why": "busy", "codes": [409, 503]}))),
+        Some(Some(
+            serde_json::json!({"why": "busy", "codes": [409, 503]}),
+        )),
     );
     for (at, data) in [
         (1, &given),
@@ -1222,16 +1224,7 @@ fn records_are_stored_as_they_always_were() {
     assert_eq!(
         kinds,
         [
-            "given",
-            "given",
-            "sent",
-            "sent",
-            "sent",
-            "sent",
-            "given",
-            "sent",
-            "given",
-            "later"
+            "given", "given", "sent", "sent", "sent", "sent", "given", "sent", "given", "later"
         ]
     );
     assert_eq!(back[9].kind, RecordKind::Other("later".to_owned()));

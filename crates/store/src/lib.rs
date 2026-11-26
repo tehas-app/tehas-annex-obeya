@@ -170,9 +170,7 @@ pub struct Sent {
 }
 
 /// A field that is there, if null, as `Some(None)`; one left out is none.
-fn kept_as_null<'de, D: serde::Deserializer<'de>>(
-    d: D,
-) -> Result<Option<Option<Value>>, D::Error> {
+fn kept_as_null<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Option<Value>>, D::Error> {
     Option::<Value>::deserialize(d).map(Some)
 }
 
