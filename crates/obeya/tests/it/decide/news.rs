@@ -22,6 +22,18 @@ fn changes_are_only_of_stage_names() {
 }
 
 #[test]
+fn moved_is_of_a_tickets_state_only() {
+    let (before, _) = crate::common::tickets_in(&tickets(), &crate::common::places()).unwrap();
+    let mut now = before.clone();
+    now.iter_mut().find(|t| t.n == 440).unwrap().says = "Stopped".into();
+    let t = now.iter_mut().find(|t| t.n == 419).unwrap();
+    t.frozen = !t.frozen;
+    now.iter_mut().find(|t| t.n == 457).unwrap().title = "Another".into();
+    assert_eq!(news::moved(&before, &now), vec![419, 440]);
+    assert!(news::moved(&[], &now).is_empty());
+}
+
+#[test]
 fn a_ticket_ready_to_merge_says_so_and_where_to_try_it() {
     assert_eq!(
         decide::state::said("in_review", 431, "alice"),
