@@ -28,7 +28,7 @@ use obeya_core::outcomes::{Down, Fail, Why};
 use obeya_port::industry::On;
 use obeya_store::{
     Act, Action, ChatKind, Choice, Choices, EditState, Internal, Line, LineData, Person, Pressed,
-    Queued, Speaker, Status,
+    Queued, RecordData, Sent, Speaker, Status,
 };
 
 /// What the helper says when the person's own store cannot be read: never
@@ -695,8 +695,8 @@ pub(super) async fn press(
         return r;
     }
     // The press as sent and what came of it, for the debug output (D17).
-    let (answer, back) = match r {
-        Ok(ok) => (json!({"answer": "accepted"}), Ok(ok)),
+    let (answer, refused, back) = match r {
+        Ok(ok) => ("accepted".to_owned(), None, Ok(ok)),
         Err(refused) => {
             let (parts, body) = refused.into_parts();
             let bytes = body
@@ -706,21 +706,24 @@ pub(super) async fn press(
                 .unwrap_or_default();
             let said = serde_json::from_slice::<Value>(&bytes).unwrap_or_default();
             (
-                json!({"answer": format!("refused ({})", parts.status.as_u16()), "refused": said["error"]}),
+                format!("refused ({})", parts.status.as_u16()),
+                said.get("error").cloned().map(Some),
                 Err(Response::from_parts(parts, super::body(bytes))),
             )
         }
     };
     let about = ticket_chat(app, &who.login, factory, n);
     if let Some(cid) = here.map(str::to_owned).or(about) {
-        let mut data = json!({"n": n, "press": act.whole});
-        if let (Some(d), Value::Object(a)) = (data.as_object_mut(), answer) {
-            d.extend(a);
-        }
+        let sent = RecordData::Sent(Sent {
+            n,
+            press: act.whole.clone(),
+            answer,
+            refused,
+        });
         let kept = app
             .stores
             .person(&who.login)
-            .and_then(|p| p.record(&cid, app.now(), "sent", &data));
+            .and_then(|p| p.record(&cid, app.now(), &sent));
         app.unkept(&cid, "the record of a press sent", kept);
     }
     back
@@ -1793,38 +1796,86 @@ async fn hint(app: &Arc<App>, factory: &str, login: &str, session: &str, h: Hint
     true
 }
 
+/// The first wait before industry's stream is asked again.
+const FIRST_WAIT: Duration = Duration::from_secs(1);
+
+/// How long an ask of industry's stream may go unanswered before the pages
+/// are told it is out of reach. Longer than the first wait, so industry
+/// slow but well does not flicker the note.
+const HANG: Duration = Duration::from_secs(4);
+
+/// How long industry's stream must stay open before it counts as back: the
+/// pages are told so and the waits begin again. One that opens and drops
+/// at once is asked again after the waits, and tells the pages nothing.
+const STEADY: Duration = Duration::from_secs(10);
+
+/// Why `upstream` ended.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Ended {
+    /// No page of the person listens.
+    Idle,
+    /// For good: the session is over, and the pages were told to sign in.
+    SignedOut,
+    /// For good: the person may no longer read the factory.
+    NotReader,
+}
+
 /// Industry's stream for one factory and person, while the person has a
-/// page open: each hint read again and passed on.
-pub(super) async fn upstream(app: &Arc<App>, factory: &str, login: &str) {
-    let mut backoff = Duration::from_secs(1);
+/// page open: each hint read again and passed on. While it cannot be
+/// reached it is asked again, each wait twice the last, and the person's
+/// pages are told so before the first wait, or once an ask has gone
+/// unanswered for `HANG`, and again once it has stayed open for `STEADY`:
+/// back is told only then, never as this ends. It says why it ended.
+pub(super) async fn upstream(app: &Arc<App>, factory: &str, login: &str) -> Ended {
+    let mut backoff = FIRST_WAIT;
     loop {
         if app.hub.listening(login) == 0 {
-            return;
+            return Ended::Idle;
         }
         let Some(session) = app.session_of(login) else {
             signed_out(app, login, factory);
-            return;
+            return Ended::SignedOut;
         };
         let on = On {
             session: &session,
             factory,
         };
-        match app.industry.hints(on).await {
+        // An ask that hangs, as when industry takes the connection and never
+        // answers, is told as out of reach once `HANG` has passed.
+        let ask = app.industry.hints(on);
+        tokio::pin!(ask);
+        let answered = tokio::select! {
+            a = &mut ask => a,
+            () = tokio::time::sleep(HANG) => {
+                app.reach(factory, login, false);
+                ask.await
+            }
+        };
+        match answered {
             Err(Down::SignIn) => {
                 app.sessions.end_industry(&session);
                 signed_out(app, login, factory);
-                return;
+                return Ended::SignedOut;
             }
             // The person may no longer read the factory: nothing more of it
             // is passed on, and their pages find out on their next read.
-            Err(Down::NotReader) => return,
+            // Each page of theirs asks industry again on its next connect,
+            // and is refused there, rather than let in from a kept standing
+            // to start the next upstream and be refused again.
+            Err(Down::NotReader) => {
+                app.sessions.forget_standing_of(login, factory);
+                return Ended::NotReader;
+            }
             Err(Down::Unreachable | Down::Unheard) => {
+                app.reach(factory, login, false);
                 tokio::time::sleep(backoff).await;
                 backoff = (backoff * 2).min(Duration::from_secs(30));
             }
             Ok(mut rx) => {
-                backoff = Duration::from_secs(1);
                 let _ = app.refresh(factory, &session).await;
+                let steady = tokio::time::sleep(STEADY);
+                tokio::pin!(steady);
+                let mut settled = false;
                 loop {
                     tokio::select! {
                         h = rx.recv() => match h {
@@ -1833,16 +1884,25 @@ pub(super) async fn upstream(app: &Arc<App>, factory: &str, login: &str) {
                                 if !hint(app, factory, login, &session, h).await {
                                     app.sessions.end_industry(&session);
                                     signed_out(app, login, factory);
-                                    return;
+                                    return Ended::SignedOut;
                                 }
                             }
                         },
+                        () = &mut steady, if !settled => {
+                            settled = true;
+                            backoff = FIRST_WAIT;
+                            app.reach(factory, login, true);
+                        }
                         () = tokio::time::sleep(Duration::from_secs(15)) => {
                             if app.hub.listening(login) == 0 {
-                                return;
+                                return Ended::Idle;
                             }
                         }
                     }
+                }
+                if !settled {
+                    tokio::time::sleep(backoff).await;
+                    backoff = (backoff * 2).min(Duration::from_secs(30));
                 }
             }
         }
