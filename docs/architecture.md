@@ -1,7 +1,7 @@
 # How Obeya plugs into tehas and industry
 
 Date: 2026-11-18, kept current since. Status: the architecture of Obeya
-as built for v1.0.0-beta.1 (the API freeze; the Contract is add-only from it), at the tip of `refactor/coding-standard-v2`
+as built for v1.0.0-beta.2 (the Contract add-only since beta.1, the API freeze), at the tip of `refactor/coding-standard-v2`
 (graded "adopting" at 03641eb, the final grade before alpha.1). It began as a proposal for the owner;
 the decisions are in `decisions.md` and the details in
 `specs/2026-11-18-obeya.md`. What is not yet as the rubric asks is
@@ -1001,7 +1001,10 @@ stored offer's and a stored press's kind stay the word, written from
 (`tests/it/industry_samples.rs`).
 
 The check `press-words` (R1) counts the raw words outside `asks.rs` and
-holds them at 0 (63 lines on OB-14's base, 4213cb4).
+holds them at 0 (63 lines on OB-14's base, 4213cb4). `web/requests.rs`
+is allowed: its press and close tests write the body bytes as the wire
+holds them, literals on purpose, so a renamed word fails a test (OB-90);
+nothing else in that file holds a word.
 
 #### Departures (R7: recorded answers for vipune, and none against a live model)
 

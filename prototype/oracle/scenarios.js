@@ -1882,6 +1882,11 @@ scenario("mentions, commands and privacy", async (p, check) => {
   check("a defined command is listed", !!await p.find(".obeya-cmd-row", "/weekly"));
   const name = await p.one('.obeya-cmd-form input[aria-label="Command name"]');
   check("a command's name takes at most 32 characters, as the server does", !!name && name.maxLength === 32);
+  // jsdom reads pattern with the u flag; a browser reads it with v, and drops one that does not compile there.
+  let rule = null;
+  try { rule = new RegExp(`^(?:${name.getAttribute("pattern")})$`, "v"); } catch { rule = null; }
+  check("the form's name rule holds as a browser reads it: weekly and stand-up are taken, Weekly and 1x refused",
+    !!rule && rule.test("weekly") && rule.test("stand-up") && !rule.test("Weekly") && !rule.test("1x"));
 });
 
 scenario("a shared command names who made it, never the chat it was made in", async (p, check) => {
