@@ -460,6 +460,12 @@ fn error(status: StatusCode, why: &str) -> Response<Out> {
     json_reply(status, &json!({"error": why}))
 }
 
+/// A store that cannot be read: a failure the page shows, never
+/// "gone".
+fn store_failed() -> Response<Out> {
+    error(StatusCode::INTERNAL_SERVER_ERROR, WENT_WRONG)
+}
+
 fn sign_in() -> Response<Out> {
     json_reply(
         StatusCode::UNAUTHORIZED,
