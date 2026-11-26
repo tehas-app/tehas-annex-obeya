@@ -1,7 +1,7 @@
 //! The tests of decide's releases: where a ticket sits among the releases.
 
-use obeya_core::decide;
 use obeya_core::answers::Board;
+use obeya_core::decide;
 use obeya_core::decide::releases::{Places, Slot};
 use obeya_core::outcomes::{Down, Fail};
 use serde_json::{Value, json};

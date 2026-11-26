@@ -261,10 +261,10 @@ async fn factory(
     match (method, rest) {
         (&Method::GET, ["state"]) => state(app, who, f, &st).await,
         (&Method::GET, ["tickets"]) => match app.refresh(f, &who.industry).await {
-            Ok(c) => {
-                ok(&json!({"tickets": c.list, "generatedAt": c.generated, "left_out": c.left_out,
-                            "places_unread": c.places_unread}))
-            }
+            Ok(c) => ok(&json!({
+                "tickets": c.list, "generatedAt": c.generated,
+                "left_out": c.left_out, "places_unread": c.places_unread,
+            })),
             Err(d) => app.down(who, d),
         },
         (&Method::GET, ["releases"]) => match app.industry.releases(on(who, f)).await {

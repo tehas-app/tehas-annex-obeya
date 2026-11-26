@@ -437,7 +437,8 @@ async fn a_failed_tickets_read_is_unreadable_never_empty_and_nothing_is_retried(
 #[tokio::test]
 async fn tickets_whose_releases_cannot_be_read_say_their_places_are_unread() {
     let (w, c) = signed_in().await;
-    let tickets = || w.call(Method::GET, &format!("{F}/tickets"), None, Some(&c));
+    let url = format!("{F}/tickets");
+    let tickets = || w.call(Method::GET, &url, None, Some(&c));
     let r = tickets().await;
     assert_eq!((r.status, &r.body["places_unread"]), (200, &json!(false)));
     assert!(

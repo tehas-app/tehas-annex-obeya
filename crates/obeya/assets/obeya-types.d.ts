@@ -301,7 +301,7 @@ export type Why = "missing" | "stale" | "refused" | "too-big" | "down" | "unansw
 export type Reply = { status: number; body: unknown };
 // What the live stream's refusal holds (kit/stream.js, error()).
 export type Refused = { data?: Body } | null;
-type Unreadable = { down: true; error: string; tickets?: undefined; left_out?: undefined; slots?: undefined; basis?: undefined; none?: undefined };
+type Unreadable = { down: true; error: string; tickets?: undefined; left_out?: undefined; places_unread?: undefined; slots?: undefined; basis?: undefined; none?: undefined };
 export type TicketsFed = { tickets?: Ticket[]; generatedAt?: string | null; left_out?: LeftOut[]; places_unread?: boolean; down?: undefined; error?: undefined } | Unreadable;
 export type ReleasesFed = (ReleasesAnswer & { down?: undefined; none?: undefined; error?: undefined })
   | { slots?: undefined; basis?: undefined; none: string; down?: undefined; error?: undefined }

@@ -2317,7 +2317,10 @@ impl World {
             return no;
         }
         if self.releases_down.load(Ordering::Relaxed) {
-            return reply(503, json!({"error": "The releases cannot be read just now."}));
+            return reply(
+                503,
+                json!({"error": "The releases cannot be read just now."}),
+            );
         }
         reply(200, self.lock().board())
     }
