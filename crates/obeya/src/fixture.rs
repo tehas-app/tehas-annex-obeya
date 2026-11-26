@@ -416,9 +416,9 @@ pub const LEFT_OUT: [(u64, &str); 2] = [
 ];
 /// In the same sample, the ticket whose own read failed, so its row and its
 /// ticket on the board say `unread` (industry's reservation, written from
-/// it), and the one whose pull requests read in part (`changes_unread`).
+/// it). [`CHANGES_UNREAD`]'s pull requests read in part there, on its row
+/// and its view (`changes_unread`).
 pub const ROW_UNREAD: u64 = 444;
-pub const ROW_CHANGES_UNREAD: u64 = 424;
 
 /// One of [`LEFT_OUT`] as industry lists it.
 #[derive(Serialize)]
@@ -961,7 +961,7 @@ impl State {
         if self.row_unread(n) {
             row["unread"] = json!(true);
         }
-        if self.left_out && n == ROW_CHANGES_UNREAD {
+        if self.left_out && n == CHANGES_UNREAD {
             row["changes_unread"] = json!(true);
         }
         row
@@ -1740,7 +1740,9 @@ impl World {
         s.unplanned = unplanned || !managed;
         s.presses_left_out = !presses;
         s.left_out = left_out;
-        s.changes_unread = !changes;
+        // Its view says so too: the row and the view read the same pull
+        // requests.
+        s.changes_unread = !changes || left_out;
         s.labels_only = !managed;
         s.rolls = rolling != Rolling::Off;
         if rolling == Rolling::Rolled {

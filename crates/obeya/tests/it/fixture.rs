@@ -927,7 +927,7 @@ async fn the_left_out_sample_lists_the_tickets_it_leaves_out() {
         t.tickets.iter().filter(|r| f(r)).map(|r| r.issue).collect()
     };
     assert_eq!(flagged(|r| r.unread), [fixture::ROW_UNREAD]);
-    assert_eq!(flagged(|r| r.changes_unread), [fixture::ROW_CHANGES_UNREAD]);
+    assert_eq!(flagged(|r| r.changes_unread), [fixture::CHANGES_UNREAD]);
     let unread: Vec<u64> = b
         .slots
         .iter()
