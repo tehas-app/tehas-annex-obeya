@@ -273,11 +273,11 @@ function start({ window: w, document: d }) {
       if (c) toast((e.decision ? "A decision is waiting in " : "Reply in ") + chatTitle(c), { label: "Open", fn: () => openChat(c.cid) });
       if (e.decision) try { w.navigator.vibrate && w.navigator.vibrate([60, 40, 60]); } catch (_) { /* no vibration here */ }
     } else if (e.kind === LIVE.ticketsChanged) {
-      const was = ticketNow(open);
+      const was = ticketNow(open), unread = peek(tickets())?.places_unread;
       // The event carries the list: into the feed, with no second read.
       if (Array.isArray(e.tickets)) { tickets().put({ tickets: e.tickets, generatedAt: e.generatedAt ?? null, left_out: e.left_out, places_unread: e.places_unread }); land(); }
       else await again(tickets());
-      if (open && alive) (await acts()).told(P, open, was, ticketNow(open), "row");
+      if (open && alive) (await acts()).told(P, open, was, ticketNow(open), "row", unread);
     } else if (e.kind === LIVE.releasesChanged) {
       await again(releases());
       if (alive && S().sheet?.kind === "milestones") (await acts()).told(P, 0, null, null, "releases");

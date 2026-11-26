@@ -415,11 +415,18 @@
 # (its island and its part) by their measured 34 bytes each; the list,
 # which shares search's model, costs 34, 10 over its line, raised by those
 # 10; the presses (acts) by its measured 148.
+# Raised for OB-115, a correctness change under the owner's ruling of
+# 2026-11-26: the news that brings the releases back tells no ticket it
+# moved release, hard rule 4; the owner, 2026-11-26. The first view grows by
+# its measured 49 bytes of script (obeya-page.js keeps whether the releases
+# were unreadable before the news and hands it to the note), and the presses
+# (acts) by their measured 109 (told hands it on; the note checks it, and
+# its typedef names it).
 library solid 123689
-page obeya 216899 59699
+page obeya 216948 59699
 total obeya 409341 111409
 lazy account 4507
-lazy acts 41086
+lazy acts 41195
 lazy board 46344
 lazy columns 8761
 lazy commands 5053
