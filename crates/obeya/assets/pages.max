@@ -407,11 +407,12 @@
 # 2026-11-26 (hard rule 1, the prototype greys it too): the "Change the
 # ticket" choice is off while the list marks its ticket or its epic frozen,
 # with the server's refusal as its title (textFrozen in obeya-text.js and
-# editFrozen in obeya-chat.model.js); the owner, 2026-11-26. The first view
-# grows by 899 bytes of script over the base, 216756, and is raised by those
-# 899. The total grows inside its line. Every part line holds.
+# editFrozen in obeya-chat.model.js, which reads the ticket's own list row
+# as the server does); the owner, 2026-11-26. The first view grows by 864
+# bytes of script over the base, 216756, and is raised by those 864. The
+# total grows inside its line. Every part line holds.
 library solid 123689
-page obeya 217655 59699
+page obeya 217620 59699
 total obeya 409341 111409
 lazy account 4507
 lazy acts 40938

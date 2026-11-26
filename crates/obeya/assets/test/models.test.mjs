@@ -255,11 +255,12 @@ test("chat: a change shown first cannot be pressed while the list marks its tick
   assert.deepEqual(go({ cur: cur(440, [line(440)]) }), [["Change the ticket", false, "#440 is frozen while it is being built, so its text stays as it is until that ends."], ["Not now", true, null]]);
   const planned = tickets.map((t) => (t.n === 431 ? { ...t, stage: "plan", frozen: true } : t));
   assert.equal(go({ tickets: planned, cur: cur(431, [line(431)]) })[0][2], "#431 is frozen while its blueprint is drawn, so its text stays as it is until that ends.");
-  // Frozen through its epic, by its row or by the epic's group on the board.
+  // Frozen through its epic: the part's row carries it.
   const byRow = tickets.map((t) => (t.n === 424 ? { ...t, frozen: true } : t));
   assert.deepEqual(go({ tickets: byRow, cur: cur(424, [line(424)]) })[0], ["Change the ticket", false, "#424 is frozen while its epic is being worked on, so its text stays as it is until that ends."]);
+  // The board's epic group alone does not grey it: the server reads only the row.
   const byGroup = { ...releases, slots: releases.slots.map((x) => ({ ...x, units: x.units.map((u) => (u.pin.epic === 421 ? { ...u, frozen: true } : u)) })) };
-  assert.deepEqual(go({ releases: byGroup, cur: cur(424, [line(424)]) })[0], ["Change the ticket", false, "#424 is frozen while its epic is being worked on, so its text stays as it is until that ends."]);
+  assert.deepEqual(go({ releases: byGroup, cur: cur(424, [line(424)]) })[0], ["Change the ticket", true, null]);
   // Another choice of the same name, on a line with no change shown, is left as it came.
   assert.ok(go({ cur: cur(440, [{ ...line(440), edit: undefined }]) })[0][1]);
 });

@@ -85,10 +85,12 @@ function epicPresses(s, n) {
     releases: releaseChoices(s).filter((r) => !isCurrent(r.slot) || isCurrent(col.slot)), moving: !!s.busy["move:" + n] };
 }
 
-/** Why ticket `n`'s text is not changed now, or null. @param {State} s @param {number} n */
+/** Why ticket `n`'s text is not changed now, or null: its list row, as
+ * change_text reads it; a part's row carries its epic's freeze too.
+ * @param {State} s @param {number} n */
 function editFrozen(s, n) {
-  const t = ticketOf(s, n), e = (t && t.epic) || n;
-  return t && t.frozen ? textFrozen(n, t.stage) : places(s).some((x) => x.work.some((u) => u.epic === e && u.frozen)) ? textFrozen(n, "") : null;
+  const t = ticketOf(s, n);
+  return t && t.frozen ? textFrozen(n, t.stage) : null;
 }
 
 /** @param {State} s @param {unknown} _p @param {number} now @param {Local} z */
