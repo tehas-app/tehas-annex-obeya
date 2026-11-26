@@ -1092,7 +1092,7 @@ impl App {
             generated,
             at: self.now(),
         };
-        let (changes, previews, changed) = {
+        let (changes, previews, moved, changed) = {
             let mut cache = self.tickets.lock().unwrap_or_else(|e| e.into_inner());
             let old = cache.get(factory);
             let changes = old
@@ -1101,9 +1101,12 @@ impl App {
             let previews = old
                 .map(|o| decide::news::previews_up(&o.list, &fresh.list))
                 .unwrap_or_default();
+            let moved = old
+                .map(|o| decide::news::moved(&o.list, &fresh.list))
+                .unwrap_or_default();
             let changed = old.is_none_or(|o| o.list != fresh.list);
             cache.insert(factory.to_owned(), fresh.clone());
-            (changes, previews, changed)
+            (changes, previews, moved, changed)
         };
         if changed {
             self.hub.to_factory(
@@ -1113,6 +1116,13 @@ impl App {
                     generated_at: fresh.generated.clone(),
                 },
             );
+        }
+        // Industry's sync pass sends no hint of a ticket, only of the list:
+        // an open view reads its ticket again on this news. After a ticket
+        // hint it is said twice, and the second is needed: the view's freeze
+        // is read from this list, which the first read saw before it moved.
+        for n in moved {
+            self.hub.to_factory(factory, News::TicketChanged { n });
         }
         for (n, from, to) in changes {
             let pressed = self.pressed_lately(factory, n);

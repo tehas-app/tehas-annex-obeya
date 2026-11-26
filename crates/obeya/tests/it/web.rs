@@ -1919,6 +1919,44 @@ async fn a_stream_ends_once_industry_says_the_person_may_not_read() {
     assert_ne!(r.status, 200, "{}", r.text);
 }
 
+/// Industry's sync pass sends the hints of the queue, the tickets and the
+/// releases, never one of a ticket. The tickets hint alone must tell an
+/// open view that its ticket changed.
+#[tokio::test]
+async fn a_tickets_hint_tells_the_view_of_a_ticket_whose_row_changed() {
+    use obeya_core::answers::Hint;
+    let (w, c) = signed_in().await;
+    let mut body = stream(&w, &c).await;
+    while w.industry.streams.load(std::sync::atomic::Ordering::SeqCst) == 0 {
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    // The first read keeps the list; nothing has changed yet.
+    w.industry.hint(Hint::Tickets).await;
+    let (said, _) = heard(&mut body).await;
+    assert!(!said.iter().any(|e| e.event == "ticket"), "{said:?}");
+    // #440 moves, #457 only gets a new title, which its view shows too.
+    let mut t = crate::common::tickets();
+    for row in t["tickets"].as_array_mut().unwrap() {
+        if row["issue"] == 440 {
+            row["state"]["kind"] = json!("in_review");
+            row["state"]["says"] = json!("Ready to merge");
+        }
+        if row["issue"] == 457 {
+            row["title"] = json!("Faster first load");
+        }
+    }
+    w.industry.set(Ask::Tickets, t);
+    w.industry.hint(Hint::Tickets).await;
+    let (said, _) = heard(&mut body).await;
+    assert!(said.iter().any(|e| e.event == "tickets"), "{said:?}");
+    assert!(about(&said, "ticket", 440), "{said:?}");
+    assert!(about(&said, "ticket", 457), "{said:?}");
+    // The same list read again moves nothing.
+    w.industry.hint(Hint::Tickets).await;
+    let (said, _) = heard(&mut body).await;
+    assert!(!said.iter().any(|e| e.event == "ticket"), "{said:?}");
+}
+
 #[tokio::test]
 async fn industrys_hints_reach_the_page_each_by_its_kind() {
     use obeya_core::answers::{Hint, RefillHint};
