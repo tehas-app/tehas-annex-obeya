@@ -75,7 +75,7 @@ export const press = (fn) => (e) => { e.stopPropagation(); fn(e); };
 /** A press that greys out and turns at once, then `fn`. @param {(e: MouseEvent) => void} fn */
 export const pressing = (fn) => press((e) => { busy(/** @type {HTMLElement} */ (e.currentTarget), true); fn(e); });
 
-/** The chat's and the ticket view's press row, busy the way the kit's `busy()` is (D13).
+/** The chat's, the ticket view's and the Commands rows' press row, busy the way the kit's `busy()` is (D13).
  * @param {string} cls @param {string} text @param {(e: MouseEvent) => void} fn @param {{ disabled?: boolean, busy?: boolean, title?: string | null }} [o] */
 export const btn = (cls, text, fn, o = {}) => html`<button class=${cls} type="button" disabled=${!!(o.disabled || o.busy)} aria-busy=${o.busy ? "true" : null} title=${o.title || null} onClick=${fn}>${text}</button>`;
 
