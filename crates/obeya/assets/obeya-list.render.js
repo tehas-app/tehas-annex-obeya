@@ -1,5 +1,5 @@
-// Draws the list: a table whose column heads sort it; a row opens. Closed,
-// it keeps what it last showed, as the dialog closes over it.
+// Draws the list: a table whose column heads sort it; a row opens
+// (obeya-types.d.ts, ListModel).
 import { createEffect, html } from "./kit/vendor/solid.js";
 import { part, press, skeleton, useModel, viewOn } from "./obeya-parts.render.js";
 import { model } from "./obeya-list.model.js";

@@ -2,7 +2,7 @@
 // or the chat's draft before it is filed. Text comes rendered by the one
 // Markdown renderer. Pure.
 import { render } from "./obeya-markdown.js";
-import { ago, closed as closedEntry, closedOf, closedStages, fileLabel, frozenAs, inReview, isEpic, isWizard, minor, opened, shapedWith, shipped, stageName, ticketPresses, tryIt, words } from "./obeya-text.js";
+import { PULLS_UNREAD, ago, closed as closedEntry, closedOf, closedStages, fileLabel, frozenAs, inReview, isEpic, isWizard, minor, opened, shapedWith, shipped, stageName, ticketPresses, tryIt, words } from "./obeya-text.js";
 import { placeOf, places, refs, ticketOf } from "./obeya-store.js";
 import { stages } from "./obeya-progress.js";
 /** @import { TicketModel } from "./obeya-types" */
@@ -42,7 +42,7 @@ export function model(s, _p, now) {
     frozen: frozen ? frozenAs(stage) : null,
     actions: m.epic ? null : ps.actions, question: ps.question, stale: m.epic ? null : ps.stale,
     ask: v.ask, acts: v.acts,
-    pr: inReview(stage) && link ? link.href : null,
+    pr: inReview(stage) && link ? link.href : null, pulls: v.changes_unread ? PULLS_UNREAD : null,
     tryIt: !shipped(stage) ? tryIt(v.tryIt || (t && t.tryIt)) : null,
     release: !shipped(stage) && t && t.release && !m.epic ? t.release : null,
     // A ticket in a release can be found on the board; one in an epic ships
@@ -51,7 +51,7 @@ export function model(s, _p, now) {
     // The ticket's debug output, only where the setting is on (D17).
     debug: !!s.experimental && !m.epic,
     ships: t && t.epic && t.release ? { epic: t.epic, in: minor(placeOf(s, t.release)?.title || t.release) } : null,
-    releases: places(s).filter((x) => x.title).map((x) => ({ slot: x.slot, label: minor(x.title) + " (" + x.slot + ")" })),
+    releases: places(s).filter((x) => x.title).map((x) => ({ slot: x.slot, label: minor(x.title) + " (" + x.slot + ")" })), moving: !!s.busy["move:" + n],
     parts: (t && t.parts && t.parts.length ? t.parts : []).map((k) => { const p = ticketOf(s, k); return { n: k, title: p ? p.title : "", stage: p ? p.stage : "queue", words: p ? words(p) : "" }; }),
     comments: v.log.filter((e) => !opened(e) && !closedEntry(e)).map((e) => ({ who: e.who || "", at: ago(e.at, now), html: render(e.text || "", R), bot: /\[bot\]$/.test(e.who || "") })),
   };

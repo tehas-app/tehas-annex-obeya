@@ -34,7 +34,8 @@
 //                       "labels-only", of a factory kept by labels alone,
 //                       with no press on a ticket and no releases (D25); with
 //                       "search-unread", of a search of the person's chats
-//                       that cannot be read
+//                       that cannot be read; with "changes-unread", of
+//                       #424, whose pull requests industry could not read
 //   p.reload()          reload the page at its address, once it is drawn
 //   p.back(), p.forward() the browser's buttons
 //
@@ -1192,6 +1193,36 @@ scenario("frozen work is the person's to move and prioritize; its hold stays off
   check("an epic being worked on has its release to choose", !!await p.one('#obeya-presses select[aria-label="Release of epic #412"]') && !!p.byText("#obeya-presses .obeya-btn", "Prioritize"));
 });
 
+scenario("a release chosen in the ticket view is busy until the move is made, as under the box", async (p, check) => {
+  await p.goto("/t/455");
+  await p.press(".obeya-topic-open");
+  const q = () => p.d.querySelector('#obeya-sheet .obeya-sheet-pin select[aria-label="Release of #455"]');
+  const under = () => p.d.querySelector('#obeya-presses select[aria-label="Release of #455"]');
+  const sel = await p.until(q);
+  check("the ticket view has its release, free to choose", !!sel && !sel.disabled && sel.getAttribute("aria-busy") !== "true");
+  const to = sel && [...sel.options].find((o) => !o.selected && /^0\.9/.test(o.textContent));
+  check("and 0.9 among its choices", !!to);
+  await p.quiet();
+  // The busy state is held only while the move is on its way, so it is
+  // caught as it shows rather than polled for.
+  let busy = false;
+  const seen = () => { const s = q(); if (s && s.disabled && s.getAttribute("aria-busy") === "true") busy = true; };
+  const watch = new p.w.MutationObserver(seen);
+  watch.observe(p.d.getElementById("obeya-sheet"), { subtree: true, childList: true, attributes: true, attributeFilter: ["aria-busy", "disabled"] });
+  sel.value = to.value;
+  sel.dispatchEvent(new p.w.Event("change", { bubbles: true }));
+  check("the release shows it is busy and is off while it moves", await p.until(() => busy));
+  watch.disconnect();
+  check("then it is in 0.9, and its release is free again", !!await p.until(() => { const s = under(); return s && !s.disabled && s.getAttribute("aria-busy") !== "true" && /^0\.9/.test(s.selectedOptions[0]?.textContent || ""); }));
+  if (p.d.getElementById("obeya-sheet").open) await p.press("#obeya-sheet .obeya-close");
+  await p.until(() => !p.d.getElementById("obeya-sheet").open);
+  await openBoard(p);
+  // Last of the work not finished: the finished follow the separator.
+  const last = () => { const all = [...col(p, "next").querySelector(".obeya-board-list").children], sep = all.findIndex((e) => e.matches(".obeya-board-sep")); return all[(sep < 0 ? all.length : sep) - 1]; };
+  check("on the board it is last in 0.9, as a release chosen under the box puts it",
+    await p.until(() => inCol(p, "next", 455) && last()?.dataset.obeyaN === "455"));
+});
+
 // ---- Closing a ticket (D15) ----
 
 /** The Close dialog, once open. @param {any} p */
@@ -1390,6 +1421,30 @@ scenario("a factory kept by labels alone offers no press on a ticket", async (p,
   await p.press("#obeya-sheet .obeya-close");
   await p.goto("/?view=milestones", "labels-only");
   check("its board says it plans no releases", !!await p.find("#obeya-sheet .obeya-board-none", "This factory plans no releases."));
+});
+
+// Industry could not read a ticket's pull requests (its view says
+// changes_unread) and sends none: its chat and its ticket view say they
+// cannot be read where they would be, never that it has none (hard rule 4).
+scenario("a ticket whose pull requests could not be read says so, never that it has none", async (p, check) => {
+  const said = "The pull requests cannot be read now.";
+  await p.goto("/t/424");
+  check("read, a ticket in review offers its pull request in its chat and says nothing of it",
+    !!await p.find("#obeya-presses a.obeya-btn", "Open the pull request") && !p.byText("#obeya-progress .obeya-pending", said));
+  await p.goto("/t/424?view=ticket");
+  check("and so does its ticket view",
+    !!await p.find("#obeya-sheet .obeya-sheet-pin .obeya-btn", "Open the pull request") && !p.byText("#obeya-sheet .obeya-pending", said));
+  await p.goto("/t/424", "changes-unread");
+  const inChat = await p.find("#obeya-progress .obeya-pending", said);
+  check("not read, its chat says they cannot be read, under its progress", !!inChat && inChat.textContent === said && !inChat.closest("[hidden]"));
+  check("and its presses offer no pull request, the others standing",
+    !!await p.find("#obeya-presses .obeya-btn", "Open preview") && !p.byText("#obeya-presses a.obeya-btn", "Open the pull request"));
+  await p.goto("/t/424?view=ticket", "changes-unread");
+  const line = await p.find("#obeya-sheet .obeya-sheet-pin .obeya-pending", said);
+  check("its ticket view says so too, over its presses", !!line && line.textContent === said && !!line.nextElementSibling?.matches(".obeya-t-actions"));
+  const detail = p.d.querySelector("#obeya-sheet .obeya-sheet-pin .obeya-detail");
+  check("and shows no pull request", !p.byText("#obeya-sheet .obeya-btn", "Open the pull request") && !!detail && !/pull request/i.test(detail.textContent));
+  check("its other presses stand", !!p.byText("#obeya-sheet .obeya-sheet-pin .obeya-btn", "Open preview"));
 });
 
 // ---- Chats ----

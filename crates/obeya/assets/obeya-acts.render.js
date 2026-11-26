@@ -10,7 +10,7 @@
 import { action } from "./kit/vendor/solid.js";
 import { button, css, el } from "./obeya-kit.js";
 import { again, peek, presses, releases, shown, tickets, view } from "./obeya-data.render.js";
-import { pinNumber, pinOf, plannedOf, why as saidIn } from "./obeya-answers.js";
+import { pinNumber, plannedOf, why as saidIn } from "./obeya-answers.js";
 import { usePage } from "./obeya-page.state.js";
 import { CLOSE_AS, DOWN, aboutTicket, chatTitle, closing, holding, isEpic, isWizard, planOf, planSaid, replying, shipped, stageNameOf } from "./obeya-text.js";
 import { render as markdown } from "./obeya-markdown.js";
@@ -19,11 +19,7 @@ import { windows } from "./obeya-events.js";
 
 /** @import { Acts, Approve, Chat, LaterHeard, LineChoice, NewChat, Offered, Page, Pin, Marked, Planned, Ticket, TicketPress, Told } from "./obeya-types" */
 
-/**
- * What the islands loaded later say, by event, as the page hears the first
- * view's: "<islands>:<verb>".
- * @param {Page} P @returns {LaterHeard}
- */
+/** @param {Page} P @returns {LaterHeard} */
 export function events(P) {
   const { S, set } = P;
   // Presses made in the person's other windows, to say who changed a view.
@@ -43,7 +39,6 @@ export function events(P) {
     "ticket:answer": (x) => answer(P, x.n, x.text),
     // The ticket view keeps its presses too, beside the ones under the box.
     "ticket:act": (x) => act(P, x.n, x.action),
-    "ticket:move": (x) => move(P, pinOf(x.n), x.to, -1),
     "board:propose": () => proposing(P),
     "board:cancel": () => { set({ sheet: { kind: "milestones", plan: null, save: "idle" } }); P.write("replace"); },
     "board:apply": () => apply(P),
@@ -91,11 +86,7 @@ const sent = action(function* (/** @type {() => Promise<unknown>} */ go) {
 const mark = (key) => presses()[1]((d) => { d[key] = true; });
 const page = () => usePage();
 
-/**
- * The open view changed under the person: a quiet note says what and who.
- * From the ticket's row ("row"), its view ("view"), or the board.
- * @type {Told}
- */
+/** @type {Told} */
 export const told = (P, n, ...[was, now, from]) => {
   const keys = from === "releases" ? ["releases"] : ["t:" + n, "releases"], who = { here: recent(P.here, keys), there: recent(P.there, keys) };
   /** @param {Ticket} t */
@@ -294,8 +285,8 @@ export async function move(P, pin, to, at) {
 }
 
 /**
- * A move pressed under the chat's box: the ticket's or the epic's presses
- * there show it busy until the move ends.
+ * A move pressed under the chat's box or in the ticket view: the release
+ * there shows it busy until the move ends.
  */
 export const shift = action(function* (/** @type {Page} */ P, /** @type {Pin} */ pin, /** @type {string} */ to, /** @type {number} */ at) {
   mark("move:" + pinNumber(pin));

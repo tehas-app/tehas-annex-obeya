@@ -24,6 +24,8 @@ use hyper::{Method, Request, Response, StatusCode};
 use serde_json::json;
 use tokio::sync::mpsc;
 
+use obeya_core::plain::SIGN_IN;
+
 use crate::assets;
 use crate::config::Config;
 use crate::live::{Hub, News};
@@ -123,15 +125,8 @@ pub trait Fixture: Send + Sync {
     ) -> Result<(), String>;
 }
 
-const BODY_MAX: usize = 64 << 10;
-/// An attachment of 10 MB, as base64, with room for the JSON around it.
-const UPLOAD_MAX: usize = 14 << 20;
-/// A debug output of 2 MiB, escaped as JSON, with the person's words (D17).
-const REPORT_MAX: usize = (4 << 20) + (64 << 10);
 const COOKIE: &str = "obeya_session";
 const SECURE_COOKIE: &str = "__Host-obeya_session";
-
-const SIGN_IN: &str = "Sign in to carry on. Your chats are kept.";
 
 const WENT_WRONG: &str = "Something went wrong on Obeya's side. Try again soon.";
 const NOT_FROM_PAGE: &str = "This press must come from the page itself.";
@@ -139,6 +134,12 @@ const NO_READ: &str = "You cannot read this factory's tickets.";
 const NO_OBEYA: &str = "There is no Obeya here.";
 const DOWN: &str = "Obeya cannot reach the factory's records just now. Try again soon.";
 const NOT_HERE: &str = "This chat is not here.";
+/// Memory forgets before the store removes (hard rule 3), so a store that
+/// fails after it leaves the chat or the history kept but no longer found.
+const CHAT_FORGOTTEN: &str =
+    "This chat is gone from search, but it could not be removed. Try again soon.";
+const HISTORY_FORGOTTEN: &str =
+    "Your history is gone from search, but it could not be cleared. Try again soon.";
 pub const STALE: &str = "This chat changed in another window. It is shown as it is now.";
 const PINS_FULL: &str = "Five chats are pinned. Unpin one first.";
 
@@ -728,12 +729,10 @@ impl App {
         let headers = req.headers().clone();
         let segs: Vec<String> = segments(&path).into_iter().map(str::to_owned).collect();
         let s: Vec<&str> = segs.iter().map(String::as_str).collect();
-        let limit = match s.last() {
-            Some(&"files") => UPLOAD_MAX,
-            Some(&"report") => REPORT_MAX,
-            _ => BODY_MAX,
-        };
-        let raw = match Limited::new(req.into_body(), limit).collect().await {
+        let raw = match Limited::new(req.into_body(), api::body_max(s.last().copied()))
+            .collect()
+            .await
+        {
             Ok(b) => b.to_bytes(),
             Err(_) => {
                 return kit(error(
@@ -1086,7 +1085,7 @@ impl App {
             generated,
             at: self.now(),
         };
-        let (changes, previews, changed) = {
+        let (changes, previews, moved, changed) = {
             let mut cache = self.tickets.lock().unwrap_or_else(|e| e.into_inner());
             let old = cache.get(factory);
             let changes = old
@@ -1095,9 +1094,12 @@ impl App {
             let previews = old
                 .map(|o| decide::news::previews_up(&o.list, &fresh.list))
                 .unwrap_or_default();
+            let moved = old
+                .map(|o| decide::news::moved(&o.list, &fresh.list))
+                .unwrap_or_default();
             let changed = old.is_none_or(|o| o.list != fresh.list);
             cache.insert(factory.to_owned(), fresh.clone());
-            (changes, previews, changed)
+            (changes, previews, moved, changed)
         };
         if changed {
             self.hub.to_factory(
@@ -1107,6 +1109,13 @@ impl App {
                     generated_at: fresh.generated.clone(),
                 },
             );
+        }
+        // Industry's sync pass sends no hint of a ticket, only of the list:
+        // an open view reads its ticket again on this news. After a ticket
+        // hint it is said twice, and the second is needed: the view's freeze
+        // is read from this list, which the first read saw before it moved.
+        for n in moved {
+            self.hub.to_factory(factory, News::TicketChanged { n });
         }
         for (n, from, to) in changes {
             let pressed = self.pressed_lately(factory, n);

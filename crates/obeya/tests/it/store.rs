@@ -3,8 +3,8 @@ use std::time::{Duration, Instant};
 
 use obeya_store::{
     Action, Chat, Choices, Draft, Given, Line, LineData, PERSON_VERSION, Person, Queued,
-    RecordData, RecordKind, Rest, SHARED_VERSION, Sent, Speaker, SqliteStore, Stale, Store,
-    StoreFail, Use,
+    RecordData, RecordKind, Removal, Rest, SHARED_VERSION, Sent, Speaker, SqliteStore, Stale,
+    Store, StoreFail, Use,
 };
 
 use crate::common::TestDir;
@@ -390,8 +390,8 @@ fn removing_a_chat_takes_everything_of_it() {
     p.with(|db| db.execute("INSERT INTO memory (text, factory, cid, seq, at, who) VALUES ('hello', 'acme', 'k7m2q9x4a', 1, 5, 'person')", []))
         .unwrap();
     s.watch("alice", "acme", 431, "k7m2q9x4a").unwrap();
-    assert!(!s.remove_chat("alice", "beta", "k7m2q9x4a").unwrap());
-    assert!(s.remove_chat("alice", "acme", "k7m2q9x4a").unwrap());
+    assert!(!s.remove_chat("alice", "beta", "k7m2q9x4a").unwrap().done);
+    assert!(s.remove_chat("alice", "acme", "k7m2q9x4a").unwrap().done);
     assert!(p.lines("k7m2q9x4a").unwrap().is_empty());
     let left: i64 = p
         .with(|db| db.query_row("SELECT COUNT(*) FROM memory", [], |r| r.get(0)))
@@ -432,7 +432,7 @@ fn clearing_keeps_anchors_commands_and_the_tour() {
         builtin: false,
     };
     p.save_command("acme", &cmd, 1).unwrap();
-    let out = s.clear("alice").unwrap();
+    let out = s.clear("alice").unwrap().done;
     assert_eq!((out.chats, out.drafts, out.pins, out.recent), (2, 1, 1, 1));
     assert!(p.chats("acme").unwrap().is_empty() && p.chats("beta").unwrap().is_empty());
     assert_eq!(p.anchors("acme").unwrap(), (true, false));
@@ -505,7 +505,7 @@ fn removed_words_are_not_left_in_any_file() {
         .unwrap();
     }
     assert!(!on_disk(dir.path(), b"quixoticzebrafish").is_empty());
-    assert!(s.remove_chat("alice", "acme", "k7m2q9x4a").unwrap());
+    assert!(s.remove_chat("alice", "acme", "k7m2q9x4a").unwrap().done);
     assert_eq!(
         on_disk(dir.path(), b"quixoticzebrafish"),
         Vec::<String>::new()
@@ -998,11 +998,34 @@ fn a_write_that_fails_is_named() {
         s.share_command("acme", "check", "alice", Some("Check."), 1),
         Err(StoreFail::Unwritable)
     );
+    // The chat goes, its watch rows cannot: the removal stands, and the
+    // step after it is said apart.
     assert_eq!(
         s.remove_chat("alice", "acme", "k7m2q9x4a"),
-        Err(StoreFail::Unwritable),
-        "the chat goes, its watch rows cannot"
+        Ok(Removal {
+            done: true,
+            after: Some(StoreFail::Unwritable)
+        })
     );
+    assert!(p.chats("acme").unwrap().is_empty());
+}
+
+/// A clearing whose watch rows cannot go stands, and says the step after
+/// it apart; a second clearing finds nothing left.
+#[test]
+fn a_clearing_that_fails_after_its_commit_is_still_done() {
+    let dir = TestDir::new();
+    let s = SqliteStore::open(dir.path(), obeya::clock::now_ms).unwrap();
+    let p = s.person("alice").unwrap();
+    p.add_chat(&chat("k7m2q9x4a", "acme")).unwrap();
+    raw_shared(dir.path())
+        .execute_batch("DROP TABLE watch;")
+        .unwrap();
+    let r = s.clear("alice").unwrap();
+    assert_eq!(r.done.chats, 1);
+    assert_eq!(r.after, Some(StoreFail::Unwritable));
+    assert!(p.chats("acme").unwrap().is_empty());
+    assert_eq!(s.clear("alice").unwrap().done.chats, 0);
 }
 
 /// A taken chat id makes no chat, and is no failure of the store.
