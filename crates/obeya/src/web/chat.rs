@@ -14,7 +14,7 @@ use serde::Serialize;
 use serde_json::{Value, json};
 
 use super::requests::{CloseAsk, PressAsk};
-use super::{App, Out, Who, error};
+use super::{App, Out, Who, error, store_failed};
 use crate::live::News;
 use crate::tools::{self, NOT_SHARED};
 use crate::turn::{self, Mode};
@@ -40,12 +40,6 @@ const CHATS_UNREAD: &str = "Your chats cannot be read just now. Try again soon."
 /// What /needs says when the chats or the tickets the person follows cannot
 /// be read: never "Nothing needs you".
 const NEEDS_UNREAD: &str = "What needs you cannot be read just now. Try again soon.";
-
-/// A press whose store cannot be read: a failure the page shows, never
-/// "gone".
-fn store_failed() -> Response<Out> {
-    error(StatusCode::INTERNAL_SERVER_ERROR, super::WENT_WRONG)
-}
 
 const ASK_KIND: &str = "Is this an idea for something new or better, or is something not working?";
 const IDEA: &str = "An idea for something new or better";

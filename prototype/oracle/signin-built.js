@@ -124,6 +124,9 @@ const get = async (url, init = {}) => {
   } finally { out--; }
 };
 const errors = [];
+// The driver's copy sink, kept for parity so the execCommand stand-in is
+// word for word its own. The sign-in checks read no copies.
+const copied = [];
 let dom = null, page = null, opened = null;
 const popup = { closed: false, close() { this.closed = true; } };
 async function open(url) {
@@ -138,6 +141,14 @@ async function open(url) {
       w.HTMLDialogElement.prototype.close = function () { this.open = false; this.dispatchEvent(new w.Event("close")); };
       w.matchMedia = () => ({ matches: false, addEventListener() {} });
       w.Element.prototype.scrollIntoView = function () {};
+      // No layout here, so nothing to observe.
+      w.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} };
+      w.Element.prototype.animate = function () { const a = { onfinish: null, cancel() {} }; setTimeout(() => a.onfinish && a.onfinish(), 10); return a; };
+      w.document.execCommand = (cmd) => {
+        const f = w.document.querySelector("textarea.obeya-copy-field[readonly]");
+        if (cmd === "copy" && f) copied.push(f.value);
+        return cmd === "copy";
+      };
       w.open = (u, name) => { opened = { url: u, name }; return popup; };
     },
   });

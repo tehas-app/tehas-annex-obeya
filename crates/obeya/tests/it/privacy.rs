@@ -173,14 +173,7 @@ async fn a_removed_chat_is_gone_from_search_and_turns() {
         )
         .await;
     assert_eq!(found.body["messages"].as_array().unwrap().len(), 2);
-    let r = w
-        .call(
-            Method::DELETE,
-            &format!("{F}/chats/{cid}"),
-            Some(json!({"log": false, "answers_ask": false})),
-            Some(&alice),
-        )
-        .await;
+    let r = w.remove_chat(&alice, &cid, false).await;
     assert_eq!(r.body["removed"], true);
     let found = w
         .call(
@@ -238,14 +231,7 @@ async fn clearing_history_removes_everything_personal() {
         )
         .await;
     assert_eq!(r.status, 400);
-    let r = w
-        .call(
-            Method::POST,
-            "/api/history/clear",
-            Some(json!({"confirm": "clear"})),
-            Some(&alice),
-        )
-        .await;
+    let r = w.clear_history(&alice).await;
     assert_eq!(r.body["removed"]["chats"], 1);
     let state = w
         .call(Method::GET, &format!("{F}/state"), None, Some(&alice))
@@ -397,14 +383,7 @@ async fn clearing_history_forgets_the_chats_commands_were_made_in() {
         .call(Method::GET, &format!("{F}/state"), None, Some(&alice))
         .await;
     assert_eq!(own_check(&state.body)["cid"], json!(cid));
-    let r = w
-        .call(
-            Method::POST,
-            "/api/history/clear",
-            Some(json!({"confirm": "clear"})),
-            Some(&alice),
-        )
-        .await;
+    let r = w.clear_history(&alice).await;
     assert_eq!(r.status, 200, "{}", r.text);
     // The command stays, shared, and nothing of the chat is left with it.
     let state = w
@@ -424,14 +403,7 @@ async fn removing_a_chat_forgets_it_as_where_a_command_was_made() {
         .call(Method::GET, &format!("{F}/state"), None, Some(&alice))
         .await;
     assert_eq!(own_check(&state.body)["cid"], json!(cid));
-    let r = w
-        .call(
-            Method::DELETE,
-            &format!("{F}/chats/{cid}"),
-            Some(json!({"log": false, "answers_ask": false})),
-            Some(&alice),
-        )
-        .await;
+    let r = w.remove_chat(&alice, &cid, false).await;
     assert_eq!(r.status, 200, "{}", r.text);
     let state = w
         .call(Method::GET, &format!("{F}/state"), None, Some(&alice))
