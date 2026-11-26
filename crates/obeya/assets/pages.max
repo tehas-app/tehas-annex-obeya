@@ -437,13 +437,14 @@
 # in the room under its line.
 # Raised, a correctness change under the owner's ruling of 2026-11-26:
 # OB-117: the board says the releases cannot be read when only they fail,
-# never that the factory cannot, hard rule 4; the owner, 2026-11-26. The
-# first view does not grow. The board (its part and its island) grows by
-# 26 bytes, inside its lines; the total by the same 26 over its base on
-# OB-109 52006a3, 409402, which had none to spare, and is raised by those 26.
+# never that the factory cannot, and the server's own sentence as it is
+# (releasesSaid), hard rule 4; the owner, 2026-11-26. The first view does
+# not grow. The board (its part and its island) grows by 22 bytes, inside
+# its lines; the total by the same 22 over its base on OB-109 a914cbf,
+# 409583, which had none to spare, and is raised by those 22.
 library solid 123689
 page obeya 217261 59699
-total obeya 409583 111409
+total obeya 409605 111409
 lazy account 4507
 lazy acts 41086
 lazy board 46344

@@ -119,6 +119,11 @@ test("board: releases that cannot be read are said so, the factory only when it 
   }
   assert.equal(board(state({ readable: false, releases: null, releasesError: factory(null, RELEASES[503]({})).releasesError, sheet })).error, "Cannot read the factory now.");
   assert.equal(board(state({ releases: null, releasesError: "", sheet })).loading, true);
+  // The server's own sentence, and releases not made yet, are said as they are.
+  for (const releasesError of [factory(null, { error: "The releases are being rebuilt." }).releasesError, factory(null, null).releasesError]) {
+    assert.ok(releasesError && releasesError !== said);
+    assert.equal(board(state({ releases: null, releasesError, sheet })).error, releasesError);
+  }
 });
 
 test("list: tickets by release whose releases cannot be read say so, never a placeholder or no release (OB-109)", () => {
