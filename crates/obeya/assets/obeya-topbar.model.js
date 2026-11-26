@@ -13,7 +13,7 @@ export function model(s) {
   const pins = s.chats.filter((c) => s.pins.includes(c.cid));
   return {
     counts, open: ts.filter((t) => !shipped(t.stage)).length, read: !!s.tickets,
-    current, toward, tag: current ? minor(current) : no ? "Unreadable" : "–",
+    current, toward, tag: current ? minor(current) : no ? "Unreadable" : "–", word: no ? "" : "Current ",
     title: said || (r ? (current ? "Current release: " + current + ". " : "No release yet. ") : "") + (toward ? "Working on " + toward + ": " + work : ""),
     label: "Milestones. " + (said || (!r ? "Releases not read yet" : current ? "Current release: " + current : "No release yet")),
     pins: pins.length, news: pins.some((c) => c.unread), mega: s.mega,

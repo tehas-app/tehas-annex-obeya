@@ -17,7 +17,7 @@ export const mount = viewOn((props, ctx) => {
       segs=${() => STAGES.map(([k], i) => ["obeya-s-" + k, m().counts[i]])} /><span class="obeya-total">${() => (m().read ? String(m().open) : "–")}</span><span class="obeya-caret">▾</span></button>
     <button class="obeya-nav-btn" id="obeya-milestones" type="button" aria-controls="obeya-mega" aria-expanded=${open("milestones")} onClick=${menu("milestones")}
       title=${() => m().title}
-      aria-label=${() => m().label}><span class="obeya-nl">Milestones</span><span class="obeya-live-tag"><i></i><span class="obeya-lt-word">Current </span>${() => m().tag}</span><span class="obeya-caret">▾</span></button>
+      aria-label=${() => m().label}><span class="obeya-nl">Milestones</span><span class="obeya-live-tag"><i></i><span class="obeya-lt-word">${() => m().word}</span>${() => m().tag}</span><span class="obeya-caret">▾</span></button>
     <button class=${() => "obeya-nav-btn" + (m().news ? " obeya-news" : "")} id="obeya-pins-btn" type="button" aria-controls="obeya-mega" aria-expanded=${open("pins")} onClick=${menu("pins")}
       aria-label=${() => "Pinned chats, " + m().pins + (m().news ? ", with news" : "")}>${icon(ICON.pin)}<span class="obeya-nl">Pinned chats</span><span class="obeya-total">${() => String(m().pins)}</span><span class="obeya-caret">▾</span></button>`;
 });

@@ -1564,6 +1564,8 @@ scenario("tickets by release whose releases cannot be read say so, never a place
     check("the releases of " + release + " cannot be read, and it says so", !!await none());
     check("no placeholder is left waiting for them (" + release + ")", !p.all("#obeya-list-body .obeya-list-skel").length);
     check("no ticket is listed in a release it cannot read (" + release + ")", !p.all("#obeya-list-body tbody tr").length && !p.byText("#obeya-list-body", "No release"));
+    const title = p.d.getElementById("obeya-list-title").textContent;
+    check("its title is plain, never a release it cannot read (" + release + ")", title === (release === "all" ? "Tickets by release" : "Next"));
   }
 });
 
@@ -1576,6 +1578,7 @@ scenario("the Milestones menu and button whose releases cannot be read say so, n
   check("read whole, the button names the current release", await p.until(() => /Current 0\.8/.test(btn().textContent)));
   await p.goto("/", "releases-unread");
   check("the button says its releases cannot be read", !!await p.until(() => btn().getAttribute("aria-label") === "Milestones. " + said && /Unreadable/.test(btn().textContent)));
+  check("it reads Unreadable, never a current one, with the sentence as its title", btn().querySelector(".obeya-live-tag")?.textContent === "Unreadable" && btn().title === said);
   check("and never that they are not read yet", !/not read yet/.test(btn().getAttribute("aria-label") + btn().title));
   btn().click();
   const none = await p.until(() => p.all("#obeya-mega p.obeya-col-none").find((x) => x.textContent === said));
@@ -1890,10 +1893,14 @@ scenario("a factory that plans no releases has an empty board, not one that cann
 scenario("a factory that plans no releases says so in each view, never a placeholder", async (p, check) => {
   const said = "This factory plans no releases.", btn = () => p.d.getElementById("obeya-milestones");
   const none = () => p.until(() => p.all("#obeya-list-body p.obeya-list-none").find((x) => x.textContent === said));
-  await p.goto("/?list=release&release=all", "no-releases");
-  check("tickets by release says the factory plans no releases", !!await none());
-  check("no placeholder is left waiting for releases", !p.all("#obeya-list-body .obeya-list-skel").length);
-  check("no ticket is listed in a release", !p.all("#obeya-list-body tbody tr").length);
+  for (const release of ["all", "next"]) {
+    await p.goto("/?list=release&release=" + release, "no-releases");
+    check("tickets by release says the factory plans no releases (" + release + ")", !!await none());
+    check("no placeholder is left waiting for releases (" + release + ")", !p.all("#obeya-list-body .obeya-list-skel").length);
+    check("no ticket is listed in a release (" + release + ")", !p.all("#obeya-list-body tbody tr").length);
+    const title = p.d.getElementById("obeya-list-title").textContent;
+    check("its title is plain, never a release it does not plan (" + release + ")", title === (release === "all" ? "Tickets by release" : "Next"));
+  }
   check("the button says the factory plans no releases", !!await p.until(() => btn().getAttribute("aria-label") === "Milestones. " + said && btn().title === said));
   check("and names no release, nor says they are not read yet", !/\d\.\d|not read yet/.test(btn().textContent + btn().getAttribute("aria-label")));
   await p.goto("/?list=tasks", "no-releases");
@@ -1952,6 +1959,11 @@ scenario("mentions, commands and privacy", async (p, check) => {
   check("a defined command is listed", !!await p.find(".obeya-cmd-row", "/weekly"));
   const name = await p.one('.obeya-cmd-form input[aria-label="Command name"]');
   check("a command's name takes at most 32 characters, as the server does", !!name && name.maxLength === 32);
+  // jsdom reads pattern with the u flag; a browser reads it with v, and drops one that does not compile there.
+  let rule = null;
+  try { rule = new RegExp(`^(?:${name.getAttribute("pattern")})$`, "v"); } catch { rule = null; }
+  check("the form's name rule holds as a browser reads it: weekly and stand-up are taken, Weekly and 1x refused",
+    !!rule && rule.test("weekly") && rule.test("stand-up") && !rule.test("Weekly") && !rule.test("1x"));
 });
 
 scenario("a shared command names who made it, never the chat it was made in", async (p, check) => {

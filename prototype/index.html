@@ -4180,7 +4180,7 @@ function drawPipe() {
   // Releases that cannot be read are said so, never waited for (OB-109);
   // a factory that plans none says so in industry's words (OB-120).
   const said = RELEASES_UNREAD ? PLACES_UNREAD : NO_RELEASES;
-  const live = el("span", "obeya-live-tag"); live.append(el("i"), el("span", "obeya-lt-word", "Current "), document.createTextNode(RELEASES_UNREAD ? "Unreadable" : NO_RELEASES ? "–" : cur.split(" ")[0]));
+  const live = el("span", "obeya-live-tag"); live.append(el("i"), el("span", "obeya-lt-word", RELEASES_UNREAD ? "" : "Current "), document.createTextNode(RELEASES_UNREAD ? "Unreadable" : NO_RELEASES ? "–" : cur.split(" ")[0]));
   m.append(el("span", "obeya-nl", "Milestones"), live, el("span", "obeya-caret", "▾"));
   m.title = said || "Current release: " + cur + ", released " + RELEASED_AT + ". Working on " + rel + ": " + segs.map(([, n, w]) => n + " " + w).join(", ");
   m.setAttribute("aria-label", "Milestones. " + (said || "Current release: " + cur));
@@ -4987,7 +4987,7 @@ function allReleaseTickets(only) {
         sort: { n, title, rel: ri, stage: stageIndex(id), at: age(n) } });
     }
   });
-  showList({ kind: "release", release: only == null ? "all" : RELEASES[only].when }, { title: only == null ? "Tickets by release" : RELEASES[only].name, sub: down ? "" : rows.length + " tickets" + (only == null ? ", in release order" : ""), down,
+  showList({ kind: "release", release: only == null ? "all" : RELEASES[only].when }, { title: only == null ? "Tickets by release" : down ? RELEASES[only].when[0].toUpperCase() + RELEASES[only].when.slice(1) : RELEASES[only].name, sub: down ? "" : rows.length + " tickets" + (only == null ? ", in release order" : ""), down,
     sort: only == null ? "rel" : "stage", rows,
     cols: [{ key: "n", label: "#", cls: "obeya-num" }, { key: "title", label: "Ticket" }, { key: "rel", label: "Release" }, { key: "stage", label: "Stage" }, { key: "at", label: "Since", cls: "obeya-n", dir: -1 }] });
 }
@@ -5461,7 +5461,7 @@ function showCommands() {
   }
   draw();
   const form = el("form", "obeya-cmd-form");
-  const nm = el("input"); nm.placeholder = "name, like weekly"; nm.setAttribute("aria-label", "Command name"); nm.pattern = "[a-z][a-z0-9-]*"; nm.maxLength = 32; nm.required = true;
+  const nm = el("input"); nm.placeholder = "name, like weekly"; nm.setAttribute("aria-label", "Command name"); nm.pattern = "[a-z]([a-z0-9]|-)*"; nm.maxLength = 32; nm.required = true;
   const tx = el("textarea"); tx.placeholder = "What it does, as you would ask it in a chat"; tx.setAttribute("aria-label", "What the command does"); tx.required = true; tx.rows = 2;
   const shl = el("label", "obeya-cmd-share"); const cb = el("input"); cb.type = "checkbox"; shl.append(cb, " Share with the team");
   const save = el("button", "obeya-btn obeya-primary", "Save command"); save.type = "submit";

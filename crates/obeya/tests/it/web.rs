@@ -3243,28 +3243,14 @@ async fn needs_that_cannot_be_read_fail_the_state_and_are_said_so() {
 #[tokio::test]
 async fn clearing_chats_that_cannot_be_read_removes_nothing() {
     let (w, c) = signed_in().await;
-    let empty = w
-        .call(
-            Method::POST,
-            "/api/history/clear",
-            Some(json!({"confirm": "clear"})),
-            Some(&c),
-        )
-        .await;
+    let empty = w.clear_history(&c).await;
     assert_eq!(empty.status, 200, "{}", empty.text);
     assert_eq!(empty.body["removed"]["chats"], 0);
     let (cid, _) = new_chat(&w, &c).await;
     w.app.settled().await;
     let stores = w.app.stores.as_ref();
     crate::store::garble_chat(stores, "alice", &cid);
-    let r = w
-        .call(
-            Method::POST,
-            "/api/history/clear",
-            Some(json!({"confirm": "clear"})),
-            Some(&c),
-        )
-        .await;
+    let r = w.clear_history(&c).await;
     assert_eq!(r.status, 500, "{}", r.text);
     assert_eq!(crate::store::chats_kept(stores, "alice"), 1);
 }
@@ -3481,14 +3467,7 @@ async fn a_logbook_entry_of_lines_that_cannot_be_read_is_not_posted() {
     w.app.settled().await;
     let stores = w.app.stores.as_ref();
     crate::store::garble_lines(stores, "alice", &cid);
-    let r = w
-        .call(
-            Method::DELETE,
-            &format!("{F}/chats/{cid}"),
-            Some(json!({"log": true, "answers_ask": false})),
-            Some(&c),
-        )
-        .await;
+    let r = w.remove_chat(&c, &cid, true).await;
     assert_eq!(r.status, 500, "{}", r.text);
     assert!(w.industry.calls(&Ask::Comment(431)).is_empty());
     assert_eq!(crate::store::chats_kept(stores, "alice"), 1);

@@ -403,6 +403,11 @@
 # on it; the wait for the save ends when the view is closed or changed. The
 # presses (acts) by 439 bytes; OB-83 costs 676 in all, the rest in the room
 # under the line.
+# Raised for OB-97, a correctness fix under the owner's ruling of
+# 2026-11-26: the Commands form's name pattern is written so that it
+# compiles under the v flag, as a browser reads it, so the browser holds a
+# name to it (it dropped the old one); the same names are taken. Commands
+# and its island by the 3 bytes it costs.
 # Raised, as the owner's ruling of 2026-11-26 allows a needed fail-closed
 # feature: OB-57: a ticket list whose releases cannot be read says so,
 # hard rule 4; the owner, 2026-11-26. The first view grows by 143 bytes of
@@ -414,32 +419,42 @@
 # rule 4; the owner, 2026-11-26. The first view does not grow. The search
 # (its island and its part) by their measured 34 bytes each; the list,
 # which shares search's model, costs 34, 10 over its line, raised by those
-# 10; the presses (acts) by its measured 148.
+# 10; the presses (acts) by its measured 148. Re-measured on v2 977bb49:
+# the same costs (first view +143, acts +148, search and its island +34
+# each, the list 10 over its line).
 # Raised, as the owner's ruling of 2026-11-26 allows a needed fail-closed
 # feature: OB-109: every view that waits on the releases says they cannot
 # be read, never a placeholder that waits for them (Tickets by release, the
 # Milestones menu, the top bar's Milestones), hard rule 4; the owner,
-# 2026-11-26. Measured over the base: the first view grows by 170 bytes
-# (the top bar's model and the one shared sentence in obeya-text.js) and is
-# raised by those 170; the list by 146 (lazy, which had no room, raised by
-# those 146; its island by 63); the menus (mega, its part and its island)
-# by 60 each, raised by 34; the top bar's island by 105, raised by 56; the
-# dock, which reads the top bar's model, by 60, raised by 39. Each rest is
-# in the room under its line.
+# 2026-11-26. Measured over the base: the first view grows by 207 bytes
+# (the top bar's model and render, and the sentence in obeya-text.js) and
+# is raised by those 207; the list by 192 (lazy, which had no room, raised
+# by those 192; its island by 109); the menu (lazy mega and island mega)
+# by 60 each, raised by 34; the top bar's island by 142, raised by 93; the
+# dock, which imports the menu's model, by 60, raised by 39; the total by
+# 459, raised by 61. Each rest is in the room under its line. Re-measured
+# on v2 977bb49: the same costs, the total's base 3 bytes larger.
+# Raised, as the owner's ruling of 2026-11-26 allows a needed fail-closed
+# feature: OB-120: a factory that plans no releases says so in Tickets by
+# release and the top bar's Milestones, in industry's words, never a
+# placeholder, hard rule 4; the owner, 2026-11-26. Measured over OB-109:
+# the first view grows by 26 bytes (the top bar's model), the top bar's
+# island by 26, the list (lazy and island) by 19 each, the total by 45;
+# each line, which had no room, is raised by exactly that.
 library solid 123689
-page obeya 217069 59699
-total obeya 409341 111409
+page obeya 217132 59699
+total obeya 409447 111409
 lazy account 4507
 lazy acts 41086
 lazy board 46344
 lazy columns 8761
-lazy commands 5053
+lazy commands 5056
 lazy debug 9196
 lazy dock 10270
 lazy edit 5141
 lazy kit/events 2913
 lazy draft 5753
-lazy list 16074
+lazy list 16139
 lazy log 17889
 lazy mega 15490
 lazy preview 3639
@@ -452,13 +467,13 @@ lazy tour 17835
 island account 2963
 island board 34640
 island chat 33803
-island commands 3460
+island commands 3463
 island composer 10483
 island dock 3237
-island list 10583
+island list 10648
 island log 11527
 island mega 9660
 island search 5369
 island side 7499
 island ticket 16994
-island topbar 3655
+island topbar 3718
