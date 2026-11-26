@@ -2028,3 +2028,47 @@ async fn a_taken_press_sends_the_ticket_hint() {
     assert_eq!(status, 200, "{got}");
     assert_eq!(hints.try_recv().ok(), Some(a::Hint::Ticket(Some(431))));
 }
+
+/// Industry's change and text routes answer a frozen ticket with one
+/// whole status and body (A13, industry's IND-B84): by the ticket's own
+/// state right after Try again, and by the list for a sibling part of an
+/// epic whose part is being built, in `text.frozen.json`'s words.
+#[tokio::test(start_paused = true)]
+async fn change_and_text_answer_a_frozen_ticket_alike() {
+    let world = Arc::new(Sample::new());
+    let fx = Fx::with(
+        Arc::new(FixtureIndustry(Arc::clone(&world))),
+        Arc::clone(&world),
+    );
+    let i = FixtureIndustry(Arc::clone(&world));
+    let on = On {
+        session: "s",
+        factory: fixture::FACTORY,
+    };
+    let both = async |n: u64| {
+        let _ = i.change(on, n, &ask_431()).await;
+        let change = world.last_answer().unwrap();
+        let _ = i.add_point(on, n, "One more point.").await;
+        let text = world.last_answer().unwrap();
+        assert_eq!(change, text, "#{n}");
+        let body: Value = serde_json::from_slice(&change.1).unwrap();
+        (change.0, body)
+    };
+    let (status, got) = fx
+        .call(
+            Method::POST,
+            &format!("{F}/t/431/act"),
+            Some(json!({"kind": "retry"})),
+        )
+        .await;
+    assert_eq!(status, 200, "{got}");
+    assert_eq!(both(431).await, (409, json!({"error": BUILT_431})));
+    tokio::time::sleep(Duration::from_secs(5)).await;
+    let (status, sample) = crate::industry_samples::sample("text.frozen.json");
+    let words = sample["error"]
+        .as_str()
+        .unwrap()
+        .replace("#406", "#431")
+        .replace("#405", "#430");
+    assert_eq!(both(432).await, (status, json!({"error": words})));
+}
