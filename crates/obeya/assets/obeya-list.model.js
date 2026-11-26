@@ -1,7 +1,7 @@
 // The list's model: what a "View all" lists, sorted and filtered by its
 // address (obeya-types.d.ts, ListSpec). Pure.
 import { DOWN, STAGES, ago, chatKind, chatState, chatTitle, stageKey, stageName, stageNameOf, words } from "./obeya-text.js";
-import { ticketOf } from "./obeya-store.js";
+import { leftOutOf, ticketOf } from "./obeya-store.js";
 import { mark, releaseTitle, whoOf } from "./obeya-search.model.js";
 import { listed, needs } from "./obeya-side.model.js";
 import { order } from "./obeya-route.js";
@@ -80,5 +80,6 @@ export function model(s, _p, now) {
     const x = a.sort[sort], y = b.sort[sort];
     return (typeof x === "number" && typeof y === "number" ? x - y : String(x).localeCompare(String(y))) * k;
   });
-  return { open: true, down: sp.down || (!s.readable && !(l.kind === "chats" || (l.kind === "search" && l.in === "chats")) ? DOWN : ""), ready: sp.ready, title: sp.title, sub: sp.sub, filter: l.filter || "", sort, dir, cols: sp.cols, rows: rows.map((r) => ({ cells: sp.cols.map((c) => r.cells[c.key] ?? ""), current: !!r.current, open: r.open })) };
+  const tk = !(l.kind === "chats" || (l.kind === "search" && l.in === "chats"));
+  return { open: true, down: sp.down || (!s.readable && tk ? DOWN : ""), leftOut: tk ? leftOutOf(s, s.leftOut) : null, ready: sp.ready, title: sp.title, sub: sp.sub, filter: l.filter || "", sort, dir, cols: sp.cols, rows: rows.map((r) => ({ cells: sp.cols.map((c) => r.cells[c.key] ?? ""), current: !!r.current, open: r.open })) };
 }

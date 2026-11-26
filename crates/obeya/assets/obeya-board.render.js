@@ -2,7 +2,7 @@
 // move a ticket or its epic; the board is drawn from its answer.
 import { createEffect, html, isPending } from "./kit/vendor/solid.js";
 import { releases } from "./obeya-data.render.js";
-import { ICON, Mini, epicId, foot, head, icon, press, pressing, skeleton, useModel, viewOn } from "./obeya-parts.render.js";
+import { ICON, Mini, epicId, foot, head, icon, leftOutLine, press, pressing, skeleton, useModel, viewOn } from "./obeya-parts.render.js";
 import { dropOf, model, refuses } from "./obeya-board.model.js";
 import { inReview, isCurrent, planning } from "./obeya-text.js";
 /** @import { Board, BoardUnit, Card, Col, Press, Shown } from "./obeya-types" */
@@ -297,7 +297,7 @@ export const mount = viewOn((props, ctx, board) => {
       onClick=${pressing(() => emit("apply"))}>${x.applying ? "Applying…" : "Apply plan"}</button></div>`;
     const save = html`<span class=${"obeya-off obeya-save-state" + (x.save === "saving" ? " obeya-saving" : "")} id="obeya-board-save">${x.save === "saving" ? "Saving…" : x.save === "saved" ? "✓ All changes saved" : "Changes are saved as you make them."}</span>`;
     return [head("Milestones", x.lead, close, auto),
-      html`<div class="obeya-sheet-body obeya-board-body">${banner}<div class=${"obeya-board-cols" + (x.preview ? " obeya-previewing" : "")}>${x.cols.map((col, ci) => column(x, col, ci))}</div></div>`,
+      html`<div class="obeya-sheet-body obeya-board-body">${banner}${leftOutLine(x.leftOut)}<div class=${"obeya-board-cols" + (x.preview ? " obeya-previewing" : "")}>${x.cols.map((col, ci) => column(x, col, ci))}</div></div>`,
       foot(save, html`<button class="obeya-btn" type="button" onClick=${press(close)}>Done</button>`)];
   };
   // Asked again after a move or a change: the board says it is busy.
