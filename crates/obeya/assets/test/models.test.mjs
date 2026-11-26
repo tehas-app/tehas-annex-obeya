@@ -13,9 +13,10 @@ import { model as dock } from "../obeya-dock.model.js";
 import { model as commands } from "../obeya-commands.model.js";
 import { logOf, model as logbook } from "../obeya-log.model.js";
 import { fold, width } from "../obeya-columns.js";
-import { closeReasons, closedOf, closedStages, otherWord, planOf, planSaid, stageNameOf, words } from "../obeya-text.js";
+import { PULLS_UNREAD, closeReasons, closedOf, closedStages, otherWord, planOf, planSaid, stageNameOf, words } from "../obeya-text.js";
 import { rest } from "../obeya-fit.js";
 import { factory, plannedOf, viewOf } from "../obeya-answers.js";
+import { leftOutOf } from "../obeya-store.js";
 
 const NOW = 1_800_000_000_000, H = 3600e3;
 /** The person's zone, day and hour, fixed: UTC, a date in its own words, nine in the morning. @type {import("../obeya-types").Local} */
@@ -307,6 +308,54 @@ test("board: a factory that plans no releases shows an empty board in industry's
   assert.deepEqual([menu.ready, menu.down, menu.none, menu.cols], [true, false, none, []]);
 });
 
+// Hand-made until industry's recorded samples land (OB-66).
+test("board: the tickets industry could not read are said by number, in the order sent, each linked with its why", () => {
+  const ms = { sheet: { kind: "milestones", plan: null, save: "idle" } };
+  const left = [{ issue: 437, why: "more than the read takes" }, { issue: 452, why: "the code host did not answer" }];
+  const m = board(state({ ...ms, releases: { ...releases, left_out: left } }));
+  assert.deepEqual(m.leftOut, { says: "2 tickets cannot be read now: ", links: [
+    { n: 437, href: "/f/acme-web/t/437", why: "more than the read takes" }, { n: 452, href: "/f/acme-web/t/452", why: "the code host did not answer" }] });
+  assert.equal(m.leftOut.says + m.leftOut.links.map((x) => "#" + x.n).join(", "), "2 tickets cannot be read now: #437, #452");
+  // As sent, never sorted again.
+  assert.deepEqual(leftOutOf(state(), [left[1], left[0]]).links.map((x) => x.n), [452, 437]);
+  const one = board(state({ ...ms, releases: { ...releases, left_out: [left[0]] } }));
+  assert.equal(one.leftOut.says + one.leftOut.links.map((x) => "#" + x.n).join(", "), "1 ticket cannot be read now: #437");
+  // None left out: no line, whether the list is absent or empty.
+  assert.equal(board(state(ms)).leftOut, null);
+  assert.equal(board(state({ ...ms, releases: { ...releases, left_out: [] } })).leftOut, null);
+});
+
+test("list: every list of tickets says those industry could not read, a list of chats does not (OB-66)", () => {
+  const left = [{ issue: 437, why: "more than the read takes" }];
+  const line = { says: "1 ticket cannot be read now: ", links: [{ n: 437, href: "/f/acme-web/t/437", why: "more than the read takes" }] };
+  for (const l of [{ kind: "tasks" }, { kind: "stage", stage: "queue" }, { kind: "recent" }, { kind: "needs" }, { kind: "release", release: "all" }, { kind: "search", in: "tickets" }])
+    assert.deepEqual(list(state({ leftOut: left, list: l, listHits: { tickets: [], messages: [] } }), {}, NOW).leftOut, line, l.kind);
+  assert.equal(list(state({ leftOut: left, list: { kind: "chats" } }), {}, NOW).leftOut, null);
+  assert.equal(list(state({ leftOut: left, list: { kind: "search", in: "chats" }, listHits: { tickets: [], messages: [] } }), {}, NOW).leftOut, null);
+  assert.equal(list(state({ list: { kind: "tasks" } }), {}, NOW).leftOut, null);
+});
+
+test("board: a ticket industry could not read is unreadable, never as last read (OB-66)", () => {
+  const ms = { sheet: { kind: "milestones", plan: null, save: "idle" } };
+  const card = (m, n) => m.cols.flatMap((c) => c.work.flatMap((u) => u.cards)).find((c) => c.n === n);
+  // Its row's own read failed: the row is the one the server reads unreadable.
+  const row = board(state({ ...ms, tickets: tickets.map((t) => (t.n === 431 ? { ...t, stage: null, kind: "", unread: true } : t)) }));
+  assert.deepEqual([card(row, 431).stage, card(row, 431).words, card(row, 431).urgent, card(row, 431).title], ["other", "unreadable", false, "Index ticket titles"]);
+  // The board's own ticket says so.
+  const rel = { ...releases, slots: releases.slots.map((x) => ({ ...x, units: x.units.map((u) => ({ ...u, tickets: u.tickets.map((t) => (t.issue === 431 ? { ...t, unread: true } : t)) })) })) };
+  const b = board(state({ ...ms, releases: rel }));
+  assert.deepEqual([card(b, 431).stage, card(b, 431).words, card(b, 431).urgent], ["other", "unreadable", false]);
+  assert.equal(stageNameOf({ stage: null, kind: "", unread: true }), "Unreadable");
+});
+
+test("chat and ticket view: a row whose pull requests read in part says the rest cannot be read (OB-66)", () => {
+  const ts = tickets.map((t) => (t.n === 424 ? { ...t, changesUnread: true } : t));
+  const c = C("ch4ng3s2x", "Charts", "ticket", 424);
+  const s = state({ tickets: ts, chats: [c], cur: { cid: c.cid, n: 424, chat: c, lines: [], missing: false, loading: false, found: null } });
+  assert.equal(progress(s, null).pulls, PULLS_UNREAD);
+  assert.ok(!progress(state({ chats: [c], cur: { cid: c.cid, n: 424, chat: c, lines: [], missing: false, loading: false, found: null } }), null).pulls);
+});
+
 test("board: epics as one, the finished last, and a plan's moves", () => {
   const m = board(state({ sheet: { kind: "milestones" } }));
   assert.deepEqual(m.cols.map((c) => [c.slot, c.title]), [["current", "0.8 Hiljainen Hirvi"], ["next", "0.9 Ripeä Ilves"], ["backlog", "0.10 Kirkas Kettu"]]);
@@ -525,6 +574,23 @@ test("chat and ticket: a ticket ready to merge offers where to try it, only at a
   assert.equal(presses({ ...s, view: read({ ...view, tryIt: null }) }).tryIt, null);
 });
 
+test("chat and ticket: pull requests industry could not read are said to be unreadable, never none", () => {
+  const view = { issue: 424, title: "Charts read in dark", text: "", stage: "review", frozen: false, actions: [], logbook: [] };
+  const s = state({ sheet: { kind: "ticket" }, cur: { cid: "c1", n: 424, chat: C("c1", "Charts", "ticket", 424), lines: [], missing: false, loading: false, found: null } });
+  const said = (v) => [progress(s, read(v))?.pulls || null, /** @type {any} */ (ticket({ ...s, view: read(v) }, {}, NOW)).pulls];
+  assert.deepEqual(said({ ...view, changes_unread: true }), [PULLS_UNREAD, PULLS_UNREAD]);
+  assert.equal(PULLS_UNREAD, "The pull requests cannot be read now.");
+  for (const v of [view, { ...view, changes_unread: false }]) assert.deepEqual(said(v), [null, null]);
+  // A pull request sent with the flag is never shown: not as a press in the
+  // chat or the ticket view, nor in the view's details (hard rule 4).
+  const link = { kind: "link", href: "https://t.test/pull/454", text: "Pull request #454" };
+  const both = { ...view, progress: { detail: { tone: "review", rows: [[{ kind: "what", text: "Waiting" }], [link]] } } };
+  const shown = (v) => { const t = /** @type {any} */ (ticket({ ...s, view: read(v) }, {}, NOW)); return [presses({ ...s, view: read(v) }).pr, t.pr, t.detail.rows.flat().some((x) => x.kind === "link")]; };
+  assert.deepEqual(shown(both), ["https://t.test/pull/454", "https://t.test/pull/454", true]);
+  assert.deepEqual(shown({ ...both, changes_unread: true }), [null, null, false]);
+  assert.deepEqual(/** @type {any} */ (ticket({ ...s, view: read({ ...both, changes_unread: true }) }, {}, NOW)).detail.rows, [[{ kind: "what", text: "Waiting" }]]);
+});
+
 test("ticket: the list's place to try it stands in until the view is read again (A22)", () => {
   const at = { url: "https://uat-454.acme.tehas/", host: "uat-454.acme.tehas" };
   const view = { issue: 424, title: "Charts read in dark", text: "", stage: "review", frozen: false, actions: [], logbook: [], tryIt: null };
@@ -574,6 +640,8 @@ test("an epic's Ask for a blueprint: its tickets not started, and why the others
   // A part the list does not hold is left out and said so, never guessed.
   assert.equal(planOf({ n: 9, parts: [1, 8, 7] }, of(parts)).left, "1 is not readable now");
   assert.equal(planOf({ n: 9, parts: [8] }, of(parts)).why, "No ticket of epic #9 waits for a blueprint: 1 is not readable now.");
+  // A part industry could not read (OB-66) is not readable now, never further along.
+  assert.equal(planOf({ n: 9, parts: [1, 10] }, of(parts.concat([T(10, "j", null, { kind: "", unread: true })]))).left, "1 is not readable now");
   assert.equal(p.why, null);
   assert.equal(planSaid(9, 2, p.left, []), "Asked for a blueprint for 2 tickets of epic #9. " + p.left + ".");
   assert.equal(planSaid(9, 1, "", [{ n: 7, why: "It is held. Release it first." }]), "Asked for a blueprint for 1 ticket of epic #9. #7 was refused: It is held. Release it first.");

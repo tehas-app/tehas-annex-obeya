@@ -233,6 +233,8 @@ pub struct FakeIndustry {
     pub streams: AtomicUsize,
     /// Set, the stream is not opened: each ask for it answers this.
     hints_down: Mutex<Option<Down>>,
+    /// Set, each ask for the stream waits, unanswered, until it is unset.
+    hints_held: std::sync::atomic::AtomicBool,
 }
 
 impl FakeIndustry {
@@ -301,6 +303,17 @@ impl FakeIndustry {
     /// asked; `None` opens it again.
     pub fn hints_answer(&self, d: Option<Down>) {
         *self.hints_down.lock().unwrap() = d;
+    }
+
+    /// Industry takes each ask for its stream and does not answer it, while
+    /// `held`, as a connection taken and never answered.
+    pub fn hints_hold(&self, held: bool) {
+        self.hints_held.store(held, Ordering::SeqCst);
+    }
+
+    /// Industry ends every stream it has open, as a connection that drops.
+    pub fn hints_end(&self) {
+        self.hints.lock().unwrap().clear();
     }
 
     pub async fn hint(&self, h: Hint) {
@@ -539,6 +552,9 @@ impl Industry for FakeIndustry {
     fn hints<'a>(&'a self, _on: On<'a>) -> Fut<'a, Result<mpsc::Receiver<Hint>, Down>> {
         Box::pin(async move {
             self.streams.fetch_add(1, Ordering::SeqCst);
+            while self.hints_held.load(Ordering::SeqCst) {
+                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            }
             if let Some(d) = *self.hints_down.lock().unwrap() {
                 return Err(d);
             }
@@ -1245,6 +1261,29 @@ impl World {
             .unwrap()
             .to_owned();
         cookie.split(';').next().unwrap().to_owned()
+    }
+
+    /// Asks to remove the person's chat `cid` in factory acme, with a
+    /// logbook entry when `log`.
+    pub async fn remove_chat(&self, cookie: &str, cid: &str, log: bool) -> Got {
+        self.call(
+            Method::DELETE,
+            &format!("/api/f/acme/chats/{cid}"),
+            Some(json!({"log": log, "answers_ask": false})),
+            Some(cookie),
+        )
+        .await
+    }
+
+    /// Asks to clear the person's history, confirmed.
+    pub async fn clear_history(&self, cookie: &str) -> Got {
+        self.call(
+            Method::POST,
+            "/api/history/clear",
+            Some(json!({"confirm": "clear"})),
+            Some(cookie),
+        )
+        .await
     }
 
     pub async fn call(

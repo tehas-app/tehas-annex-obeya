@@ -20,7 +20,7 @@ use super::requests::{
     MoveBody, PinBody, PressAsk, PressLineBody, ReleaseBody, RemoveBody, ReportBody, SayBody,
     SessionAsk, ShareBody, TicketAct, UploadBody, Versioned,
 };
-use super::{App, Out, Who, error, json_reply, ok, sign_in};
+use super::{App, Out, Who, error, json_reply, ok, sign_in, store_failed};
 use crate::config::Limits;
 use crate::live::{ChannelBody, KEEP_OPEN, News};
 use crate::turn::{self, Mode};
@@ -32,7 +32,9 @@ use obeya_core::decide;
 use obeya_core::decide::releases::Slot;
 use obeya_core::outcomes::{Down, Fail, Refusal, Why};
 use obeya_port::industry::On;
-use obeya_store::{Chat, ChatKind, Claim, Command, File, Filed, LineData, Speaker, Stale, Summary};
+use obeya_store::{
+    Chat, ChatKind, Claim, Command, File, Filed, LineData, Speaker, Stale, Summary, Use,
+};
 
 const KEEP_ALIVE: Duration = Duration::from_secs(15);
 const STREAM_LIFE: Duration = Duration::from_secs(600);
@@ -57,10 +59,6 @@ fn stale(version: u32) -> R {
     )
 }
 
-fn store_failed() -> R {
-    error(StatusCode::INTERNAL_SERVER_ERROR, super::WENT_WRONG)
-}
-
 /// What a request whose body does not read as its route's says, where the
 /// route has no sentence of its own.
 const NOT_READ: &str = "The request does not read as the page sends it.";
@@ -74,6 +72,27 @@ fn asked<T: DeserializeOwned>(body: &Body, why: &str) -> Result<T, R> {
 fn version_of(body: &Body) -> Result<u32, R> {
     asked::<Versioned>(body, "The request names no version of the chat.").map(|v| v.version)
 }
+
+/// The most a request's body may be, by the last word of its path: a
+/// file's upload (`chats/<cid>/files`) and a debug output filed as an issue
+/// (`t/<n>/report`) carry more than the other routes, which take
+/// [`BODY_MAX`].
+pub(super) fn body_max(last: Option<&str>) -> usize {
+    match last {
+        Some("files") => UPLOAD_MAX,
+        Some("report") => REPORT_MAX,
+        _ => BODY_MAX,
+    }
+}
+
+/// What any route but the two below takes.
+const BODY_MAX: usize = 64 << 10;
+/// An attachment of [`decide::limits::FILE_BYTES`], as base64 (a third
+/// more), with room for the JSON around it: 14 MiB.
+const UPLOAD_MAX: usize = decide::limits::FILE_BYTES + (4 << 20);
+/// A debug output of [`ReportAsk::OUTPUT_MAX`], escaped as JSON (at most
+/// twice as long), with the person's words (D17).
+const REPORT_MAX: usize = 2 * ReportAsk::OUTPUT_MAX + BODY_MAX;
 
 pub(super) async fn route(
     app: &Arc<App>,
@@ -208,13 +227,7 @@ fn clear(app: &Arc<App>, who: &Who, body: &Body) -> R {
         Err(_) => return error(StatusCode::INTERNAL_SERVER_ERROR, super::HISTORY_FORGOTTEN),
     };
     for (f, cid) in &gone {
-        app.hub.to_person(
-            &who.login,
-            f,
-            News::ChatRemoved {
-                cid: cid.to_owned(),
-            },
-        );
+        chat_gone(app, who, f, cid);
     }
     for f in app.config.factories.keys() {
         app.send_needs(&who.login, f);
@@ -238,12 +251,15 @@ async fn factory(
     match (method, rest) {
         (&Method::GET, ["state"]) => state(app, who, f, &st).await,
         (&Method::GET, ["tickets"]) => match app.refresh(f, &who.industry).await {
-            Ok(c) => ok(&json!({"tickets": c.list, "generatedAt": c.generated})),
+            Ok(c) => {
+                ok(&json!({"tickets": c.list, "generatedAt": c.generated, "left_out": c.left_out}))
+            }
             Err(d) => app.down(who, d),
         },
         (&Method::GET, ["releases"]) => match app.industry.releases(on(who, f)).await {
             Ok(Board::Read(mut a)) => {
                 a.doc.plain_presses();
+                a.doc.plain_left_out();
                 releases_reply(app, who, Ok(a))
             }
             // A factory that plans no releases, its milestones kept by hand or
@@ -732,7 +748,7 @@ async fn say(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Body) -> R {
     let now = app.now();
     // A count that cannot be read is more than any limit, as before.
     let recent = p
-        .uses_since("message", now - decide::limits::WINDOW_MS)
+        .uses_since(Use::Message, now - decide::limits::WINDOW_MS)
         .unwrap_or(u64::MAX);
     if let Err(r) = decide::limits::may_send(
         app.config.obeya.limits.messages_per_10_minutes,
@@ -764,7 +780,7 @@ async fn say(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Body) -> R {
     }
     // A message that cannot be counted is not sent, as a call to the model
     // that cannot be counted ends the turn: the limit fails closed.
-    if p.used("message", 1, now).is_err() {
+    if p.used(Use::Message, 1, now).is_err() {
         return store_failed();
     }
     let mut data = LineData::default();
@@ -1247,10 +1263,11 @@ fn upload(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Body) -> R {
         return bad("The file did not arrive whole.");
     };
     if bytes.len() > decide::limits::FILE_BYTES {
-        return error(
-            StatusCode::PAYLOAD_TOO_LARGE,
-            "A file may be at most 10 MB.",
+        let why = format!(
+            "A file may be at most {} MB.",
+            decide::limits::FILE_BYTES >> 20
         );
+        return error(StatusCode::PAYLOAD_TOO_LARGE, &why);
     }
     let Ok(id) = crate::random::bytes::<12>(app.random()).map(|b| obeya_core::digest::hex(&b))
     else {
@@ -1276,9 +1293,9 @@ fn as_comment(login: &str, c: &Chat, lines: &[obeya_store::Line]) -> String {
     let said: Vec<(String, String)> = lines
         .iter()
         .filter_map(|l| {
-            let who = match l.who.as_str() {
-                "person" => format!("@{login}"),
-                "helper" => c.helper.clone(),
+            let who = match l.who {
+                Speaker::Person => format!("@{login}"),
+                Speaker::Helper => c.helper.clone(),
                 _ => return None,
             };
             // D14: on the ticket a shaped answer's links would be live.
@@ -1350,6 +1367,14 @@ async fn remove(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Body) -> R
         Ok(_) => return not_here(),
         Err(_) => return error(StatusCode::INTERNAL_SERVER_ERROR, super::CHAT_FORGOTTEN),
     }
+    chat_gone(app, who, f, cid);
+    app.send_needs(&who.login, f);
+    ok(&json!({"removed": true, "logged": logged}))
+}
+
+/// Tells the person's pages that a chat is gone; only once the store has
+/// removed it (hard rule 3).
+fn chat_gone(app: &App, who: &Who, f: &str, cid: &str) {
     app.hub.to_person(
         &who.login,
         f,
@@ -1357,8 +1382,6 @@ async fn remove(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Body) -> R
             cid: cid.to_owned(),
         },
     );
-    app.send_needs(&who.login, f);
-    ok(&json!({"removed": true, "logged": logged}))
 }
 
 async fn comment(app: &Arc<App>, who: &Who, f: &str, n: u64, body: &Body) -> R {
@@ -1494,28 +1517,40 @@ async fn report(app: &Arc<App>, who: &Who, f: &str, body: &Body) -> R {
         Err(r) => return r,
     };
     let chars = |s: &str| s.chars().count();
+    let title_why = format!(
+        "The title must be one line of 1 to {} characters.",
+        ReportAsk::TITLE_MAX
+    );
     let Some(title) = sent.title.given() else {
-        return bad("The title must be one line of 1 to 200 characters.");
+        return bad(&title_why);
     };
     let title = title.trim();
     if title.is_empty() || chars(title) > ReportAsk::TITLE_MAX || title.contains('\n') {
-        return bad("The title must be one line of 1 to 200 characters.");
+        return bad(&title_why);
     }
+    let expected_why = format!(
+        "Say what you expected, in at most {} characters.",
+        ReportAsk::SAID_MAX
+    );
     let Some(expected) = sent.expected.given() else {
-        return bad("Say what you expected, in at most 4000 characters.");
+        return bad(&expected_why);
     };
     let expected = expected.trim();
     if expected.is_empty() || chars(expected) > ReportAsk::SAID_MAX {
-        return bad("Say what you expected, in at most 4000 characters.");
+        return bad(&expected_why);
     }
     // The page always sends what happened instead, empty when the person
     // left it so: words that are not text are refused in its sentence.
+    let instead_why = format!(
+        "Say what happened instead in at most {} characters.",
+        ReportAsk::SAID_MAX
+    );
     let Some(instead) = sent.instead.given() else {
-        return bad("Say what happened instead in at most 4000 characters.");
+        return bad(&instead_why);
     };
     let instead = instead.trim();
     if chars(instead) > ReportAsk::SAID_MAX {
-        return bad("Say what happened instead in at most 4000 characters.");
+        return bad(&instead_why);
     }
     let Some(output) = sent.body.given() else {
         return bad("The debug output is missing.");
@@ -1525,7 +1560,11 @@ async fn report(app: &Arc<App>, who: &Who, f: &str, body: &Body) -> R {
         return bad("The debug output is missing.");
     }
     if output.len() > ReportAsk::OUTPUT_MAX {
-        return bad("The debug output is longer than 2 MiB.");
+        let why = format!(
+            "The debug output is longer than {} MiB.",
+            ReportAsk::OUTPUT_MAX >> 20
+        );
+        return bad(&why);
     }
     let m = crate::mask::mask_secrets;
     let ask = ReportAsk {
@@ -1633,9 +1672,9 @@ fn search(app: &Arc<App>, who: &Who, f: &str, q: Option<&str>) -> R {
             Ok(None) => continue,
             Err(_) => return error(StatusCode::SERVICE_UNAVAILABLE, SEARCH_UNREAD),
         };
-        let by = match h.who.as_str() {
-            "person" => format!("@{}", who.login),
-            "helper" => c.helper.clone(),
+        let by = match Speaker::of(&h.who) {
+            Speaker::Person => format!("@{}", who.login),
+            Speaker::Helper => c.helper.clone(),
             _ => "a note".to_owned(),
         };
         messages.push(Hit::Message {
@@ -1652,7 +1691,10 @@ fn search(app: &Arc<App>, who: &Who, f: &str, q: Option<&str>) -> R {
 }
 
 fn add_command(app: &Arc<App>, who: &Who, f: &str, body: &Body) -> R {
-    const SAY: &str = "A command needs what it does, in at most 2000 characters.";
+    let say = format!(
+        "A command needs what it does, in at most {} characters.",
+        decide::commands::TEXT_CHARS
+    );
     let AddCommandBody { name, text, shared } = match asked(body, NOT_READ) {
         Ok(a) => a,
         Err(r) => return r,
@@ -1669,11 +1711,11 @@ fn add_command(app: &Arc<App>, who: &Who, f: &str, body: &Body) -> R {
     };
     let name = name.trim();
     let Some(text) = text.given() else {
-        return bad(SAY);
+        return bad(&say);
     };
     let text = text.trim();
-    if text.is_empty() || text.chars().count() > 2000 {
-        return bad(SAY);
+    if text.is_empty() || text.chars().count() > decide::commands::TEXT_CHARS {
+        return bad(&say);
     }
     let Ok(p) = app.stores.person(&who.login) else {
         return store_failed();
@@ -1765,9 +1807,8 @@ fn remove_command(app: &Arc<App>, who: &Who, f: &str, name: &str) -> R {
 /// it open, and an end after ten minutes, when the page connects again.
 fn live(app: &Arc<App>, who: &Who, f: &str) -> R {
     let (tx, rx) = mpsc::channel::<Bytes>(64);
-    let mut mine = app.hub.listen_person(&who.login);
+    let (mut mine, reach) = app.listen(f, &who.login);
     let mut facts = app.hub.listen_factory(f);
-    app.upstream(f, &who.login);
     if let Some(w) = app.fixture() {
         Arc::clone(w).news_start();
     }
@@ -1778,6 +1819,11 @@ fn live(app: &Arc<App>, who: &Who, f: &str) -> R {
             .send(News::Opened { at: app2.now() }.frame())
             .await
             .is_err()
+        {
+            return;
+        }
+        if let Some(r) = reach
+            && tx.send(r.frame()).await.is_err()
         {
             return;
         }
@@ -1808,6 +1854,9 @@ fn live(app: &Arc<App>, who: &Who, f: &str) -> R {
                 () = tokio::time::sleep_until(end) => break,
                 _ = keep.tick() => Bytes::from_static(KEEP_OPEN),
                 e = mine.recv() => match e {
+                    // The person may no longer read the factory: this
+                    // stream ends now, and the page is refused on its next.
+                    Ok(e) if e.factory == f2 && e.news == News::Refused => break,
                     Ok(e) if e.factory == f2 => {
                         if let News::SessionEnded { .. } = e.news {
                             let _ = tx.send(e.news.frame()).await;
@@ -1816,7 +1865,14 @@ fn live(app: &Arc<App>, who: &Who, f: &str) -> R {
                         e.news.frame()
                     }
                     Ok(_) => continue,
-                    Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
+                    // What was missed may be the change of industry's reach,
+                    // so the page is told how it stands now.
+                    Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {
+                        match app2.reach_now(&f2, &who2.login) {
+                            Some(n) => n.frame(),
+                            None => continue,
+                        }
+                    }
                     Err(_) => break,
                 },
                 v = facts.recv() => match v {

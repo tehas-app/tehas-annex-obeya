@@ -14,7 +14,7 @@ use serde::Serialize;
 use serde_json::{Value, json};
 
 use super::requests::{CloseAsk, PressAsk};
-use super::{App, Out, Who, error};
+use super::{App, Out, Who, error, store_failed};
 use crate::live::News;
 use crate::tools::{self, NOT_SHARED};
 use crate::turn::{self, Mode};
@@ -28,7 +28,7 @@ use obeya_core::outcomes::{Down, Fail, Why};
 use obeya_port::industry::On;
 use obeya_store::{
     Act, Action, ChatKind, Choice, Choices, EditState, Internal, Line, LineData, Person, Pressed,
-    Queued, Speaker, Status,
+    Queued, RecordData, Sent, Speaker, Status,
 };
 
 /// What the helper says when the person's own store cannot be read: never
@@ -38,12 +38,6 @@ const CHATS_UNREAD: &str = "Your chats cannot be read just now. Try again soon."
 /// What /needs says when the chats or the tickets the person follows cannot
 /// be read: never "Nothing needs you".
 const NEEDS_UNREAD: &str = "What needs you cannot be read just now. Try again soon.";
-
-/// A press whose store cannot be read: a failure the page shows, never
-/// "gone".
-fn store_failed() -> Response<Out> {
-    error(StatusCode::INTERNAL_SERVER_ERROR, super::WENT_WRONG)
-}
 
 const ASK_KIND: &str = "Is this an idea for something new or better, or is something not working?";
 const IDEA: &str = "An idea for something new or better";
@@ -92,11 +86,12 @@ fn note(app: &App, login: &str, factory: &str, cid: &str, text: &str) {
 
 /// The press a note in a chat records, newest first among `lines`, on
 /// ticket `n`: its kind, an answer's choice and when (ms).
-pub(crate) fn newest_press(lines: &[Line], n: u64) -> Option<(String, Option<String>, i64)> {
-    lines.iter().rev().find_map(|l| {
+pub(crate) fn newest_press(lines: &[Line], n: u64) -> Option<(PressKind, Option<&str>, i64)> {
+    let p = lines.iter().rev().find_map(|l| {
         let p = l.data.pressed.as_ref()?;
-        (l.who == Speaker::Note && p.n == n).then(|| (p.kind.clone(), p.choice.clone(), p.at))
-    })
+        (l.who == Speaker::Note && p.n == n).then_some(p)
+    })?;
+    Some((PressKind::of(&p.kind)?, p.choice.as_deref(), p.at))
 }
 
 /// The helper's last line asks the person something they answer by typing.
@@ -464,16 +459,24 @@ async fn status(app: &Arc<App>, login: &str, factory: &str) -> String {
     };
     let tickets: Vec<&obeya_core::answers::BoardTicket> =
         slot.units.iter().flat_map(|u| &u.tickets).collect();
-    let done = tickets.iter().filter(|t| t.stage == "finished").count();
+    // A ticket industry could not read (OB-66) is neither finished nor
+    // urgent as it was last read: it is said as one that cannot be read,
+    // with those the answer left out, wherever they are.
+    let read: Vec<_> = tickets.iter().filter(|t| !t.unread).collect();
+    let done = read.iter().filter(|t| t.stage == "finished").count();
     let title = slot.title.as_deref().unwrap_or("The next release");
     let mut out = format!("**{title}**: {done} of {} tickets finished.", tickets.len());
-    let urgent: Vec<String> = tickets
+    let urgent: Vec<String> = read
         .iter()
         .filter(|t| t.urgent && t.stage != "finished")
         .map(|t| format!("#{}", t.issue))
         .collect();
     if !urgent.is_empty() {
         out.push_str(&format!(" Urgent: {}.", urgent.join(", ")));
+    }
+    let unread = tickets.len() - read.len() + r.left_out.len();
+    if unread > 0 {
+        out.push_str(&format!(" {}.", decide::tickets::cannot_be_read(unread)));
     }
     out
 }
@@ -686,8 +689,8 @@ pub(super) async fn press(
         return r;
     }
     // The press as sent and what came of it, for the debug output (D17).
-    let (answer, back) = match r {
-        Ok(ok) => (json!({"answer": "accepted"}), Ok(ok)),
+    let (answer, refused, back) = match r {
+        Ok(ok) => ("accepted".to_owned(), None, Ok(ok)),
         Err(refused) => {
             let (parts, body) = refused.into_parts();
             let bytes = body
@@ -697,21 +700,24 @@ pub(super) async fn press(
                 .unwrap_or_default();
             let said = serde_json::from_slice::<Value>(&bytes).unwrap_or_default();
             (
-                json!({"answer": format!("refused ({})", parts.status.as_u16()), "refused": said["error"]}),
+                format!("refused ({})", parts.status.as_u16()),
+                said.get("error").cloned().map(Some),
                 Err(Response::from_parts(parts, super::body(bytes))),
             )
         }
     };
     let about = ticket_chat(app, &who.login, factory, n);
     if let Some(cid) = here.map(str::to_owned).or(about) {
-        let mut data = json!({"n": n, "press": act.whole});
-        if let (Some(d), Value::Object(a)) = (data.as_object_mut(), answer) {
-            d.extend(a);
-        }
+        let sent = RecordData::Sent(Sent {
+            n,
+            press: act.whole.clone(),
+            answer,
+            refused,
+        });
         let kept = app
             .stores
             .person(&who.login)
-            .and_then(|p| p.record(&cid, app.now(), "sent", &data));
+            .and_then(|p| p.record(&cid, app.now(), &sent));
         app.unkept(&cid, "the record of a press sent", kept);
     }
     back
@@ -725,8 +731,7 @@ async fn press_sent(
     act: &PressAsk,
     here: Option<&str>,
 ) -> Result<Done, Response<Out>> {
-    let kind = act.kind.clone();
-    let Some(press_kind) = PressKind::of(&kind) else {
+    let Some(press_kind) = act.kind else {
         return Err(error(StatusCode::BAD_REQUEST, NOT_A_PRESS));
     };
     // A reply carries the person's words, and only them, and the adapter
@@ -754,7 +759,7 @@ async fn press_sent(
     };
     if let Some(t) = app.ticket(factory, n)
         && t.frozen
-        && decide::presses::frozen_refuses(&kind)
+        && decide::presses::frozen_refuses(press_kind)
     {
         return Err(error(
             StatusCode::CONFLICT,
@@ -789,25 +794,25 @@ async fn press_sent(
             f if answering => answer_refused(app, who, factory, n, f),
             f => press_refused(app, who, f),
         })?;
-    let said = match (kind.as_str(), choice.as_deref()) {
-        ("answer", Some(c)) => format!("@{} answered {c} on #{n}", who.login),
-        ("reply", _) => format!("@{} replied to the planner on #{n}", who.login),
+    let said = match (press_kind, choice.as_deref()) {
+        (PressKind::Answer, Some(c)) => format!("@{} answered {c} on #{n}", who.login),
+        (PressKind::Reply, _) => format!("@{} replied to the planner on #{n}", who.login),
         _ => format!(
             "@{} pressed {} on #{n}",
             who.login,
-            decide::presses::press_words(&kind)
+            decide::presses::press_words(press_kind)
         ),
     };
     // The press waits for the factory's next look: said once, quietly (D16).
     let waits = answer
         .read
         .waiting()
-        .filter(|w| !w.stale && decide::presses::same_press(w, &kind, choice.as_deref()))
-        .map(|_| decide::presses::pending_said(&kind, choice.as_deref()));
+        .filter(|w| !w.stale && decide::presses::same_press(w, press_kind, choice.as_deref()))
+        .map(|_| decide::presses::pending_said(press_kind, choice.as_deref()));
     let data = LineData {
         pressed: Some(Pressed {
             n,
-            kind: kind.clone(),
+            kind: press_kind.word().to_owned(),
             choice,
             at: app.now(),
         }),
@@ -1785,38 +1790,86 @@ async fn hint(app: &Arc<App>, factory: &str, login: &str, session: &str, h: Hint
     true
 }
 
+/// The first wait before industry's stream is asked again.
+const FIRST_WAIT: Duration = Duration::from_secs(1);
+
+/// How long an ask of industry's stream may go unanswered before the pages
+/// are told it is out of reach. Longer than the first wait, so industry
+/// slow but well does not flicker the note.
+const HANG: Duration = Duration::from_secs(4);
+
+/// How long industry's stream must stay open before it counts as back: the
+/// pages are told so and the waits begin again. One that opens and drops
+/// at once is asked again after the waits, and tells the pages nothing.
+const STEADY: Duration = Duration::from_secs(10);
+
+/// Why `upstream` ended.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Ended {
+    /// No page of the person listens.
+    Idle,
+    /// For good: the session is over, and the pages were told to sign in.
+    SignedOut,
+    /// For good: the person may no longer read the factory.
+    NotReader,
+}
+
 /// Industry's stream for one factory and person, while the person has a
-/// page open: each hint read again and passed on.
-pub(super) async fn upstream(app: &Arc<App>, factory: &str, login: &str) {
-    let mut backoff = Duration::from_secs(1);
+/// page open: each hint read again and passed on. While it cannot be
+/// reached it is asked again, each wait twice the last, and the person's
+/// pages are told so before the first wait, or once an ask has gone
+/// unanswered for `HANG`, and again once it has stayed open for `STEADY`:
+/// back is told only then, never as this ends. It says why it ended.
+pub(super) async fn upstream(app: &Arc<App>, factory: &str, login: &str) -> Ended {
+    let mut backoff = FIRST_WAIT;
     loop {
         if app.hub.listening(login) == 0 {
-            return;
+            return Ended::Idle;
         }
         let Some(session) = app.session_of(login) else {
             signed_out(app, login, factory);
-            return;
+            return Ended::SignedOut;
         };
         let on = On {
             session: &session,
             factory,
         };
-        match app.industry.hints(on).await {
+        // An ask that hangs, as when industry takes the connection and never
+        // answers, is told as out of reach once `HANG` has passed.
+        let ask = app.industry.hints(on);
+        tokio::pin!(ask);
+        let answered = tokio::select! {
+            a = &mut ask => a,
+            () = tokio::time::sleep(HANG) => {
+                app.reach(factory, login, false);
+                ask.await
+            }
+        };
+        match answered {
             Err(Down::SignIn) => {
                 app.sessions.end_industry(&session);
                 signed_out(app, login, factory);
-                return;
+                return Ended::SignedOut;
             }
             // The person may no longer read the factory: nothing more of it
             // is passed on, and their pages find out on their next read.
-            Err(Down::NotReader) => return,
+            // Each page of theirs asks industry again on its next connect,
+            // and is refused there, rather than let in from a kept standing
+            // to start the next upstream and be refused again.
+            Err(Down::NotReader) => {
+                app.sessions.forget_standing_of(login, factory);
+                return Ended::NotReader;
+            }
             Err(Down::Unreachable | Down::Unheard) => {
+                app.reach(factory, login, false);
                 tokio::time::sleep(backoff).await;
                 backoff = (backoff * 2).min(Duration::from_secs(30));
             }
             Ok(mut rx) => {
-                backoff = Duration::from_secs(1);
                 let _ = app.refresh(factory, &session).await;
+                let steady = tokio::time::sleep(STEADY);
+                tokio::pin!(steady);
+                let mut settled = false;
                 loop {
                     tokio::select! {
                         h = rx.recv() => match h {
@@ -1825,16 +1878,25 @@ pub(super) async fn upstream(app: &Arc<App>, factory: &str, login: &str) {
                                 if !hint(app, factory, login, &session, h).await {
                                     app.sessions.end_industry(&session);
                                     signed_out(app, login, factory);
-                                    return;
+                                    return Ended::SignedOut;
                                 }
                             }
                         },
+                        () = &mut steady, if !settled => {
+                            settled = true;
+                            backoff = FIRST_WAIT;
+                            app.reach(factory, login, true);
+                        }
                         () = tokio::time::sleep(Duration::from_secs(15)) => {
                             if app.hub.listening(login) == 0 {
-                                return;
+                                return Ended::Idle;
                             }
                         }
                     }
+                }
+                if !settled {
+                    tokio::time::sleep(backoff).await;
+                    backoff = (backoff * 2).min(Duration::from_secs(30));
                 }
             }
         }
@@ -1880,7 +1942,7 @@ pub(super) fn filed(
         let where_ = filing.place(slot, &release, title.as_deref());
         let plan = Action::Press {
             n: filing.first(),
-            act: Act::of("plan"),
+            act: Act::of(PressKind::Plan.word()),
         };
         helper(
             &app2,

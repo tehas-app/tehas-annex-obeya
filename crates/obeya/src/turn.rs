@@ -19,7 +19,8 @@ use obeya_core::outcomes::Fail;
 use obeya_port::industry::On;
 use obeya_port::model::{Failure, Message, Shown};
 use obeya_store::{
-    Action, ChatKind, Choice, Choices, EditState, LineData, Press, Speaker, StoreFail,
+    Action, ChatKind, Choice, Choices, EditState, Given, LineData, Press, RecordData, Speaker,
+    StoreFail, Use,
 };
 
 const SYSTEM_WIZARD: &str = include_str!("system-wizard.md");
@@ -168,7 +169,6 @@ fn system(
             let frozen = app.ticket(factory, n).filter(|t| t.frozen);
             let kind = v["state"]["kind"].as_str().unwrap_or("");
             let lines = p.lines(&chat.cid)?;
-            let newest = crate::web::newest_press(&lines, n);
             // D16: a press that waits for the factory, the drafted blueprint
             // a question offers to file, an open session, and a turn the
             // person's own press started.
@@ -189,9 +189,7 @@ fn system(
                     .then(|| format!("{SESSION_IS_OPEN} {SESSION_OPEN}")),
                 turn: decide::blueprint::own_turn(
                     kind,
-                    newest
-                        .as_ref()
-                        .map(|(k, c, at)| (k.as_str(), c.as_deref(), *at)),
+                    crate::web::newest_press(&lines, n),
                     doc.progress().since,
                     &decide::blueprint::others_pressed(&doc.presses(), login),
                 )
@@ -386,17 +384,9 @@ pub(crate) async fn run(
     if app.experimental()
         && let Some(n) = chat.ticket
     {
-        let row = app.ticket(&factory, n).map(|t| json!(t));
-        // The brief as given, read back from its text.
-        let state = given
-            .and_then(|b| serde_json::from_str::<Value>(&b).ok())
-            .unwrap_or_else(|| json!({"unread": "The ticket could not be read for this turn."}));
-        let kept = p.record(
-            &cid,
-            app.now(),
-            "given",
-            &json!({"n": n, "row": row, "state": state}),
-        );
+        let row = app.ticket(&factory, n);
+        let given = Given::new(n, row.as_ref(), given.as_deref());
+        let kept = p.record(&cid, app.now(), &RecordData::Given(given));
         app.unkept(&cid, "the record of what a turn was given", kept);
     }
     let mut messages = vec![Message::System(prompt)];
@@ -451,7 +441,7 @@ pub(crate) async fn run(
         };
         let now = app.now();
         // Uses that cannot be counted end the turn, never count as none.
-        let Ok(used) = p.uses_since("tokens", now - decide::limits::DAY_MS) else {
+        let Ok(used) = p.uses_since(Use::Tokens, now - decide::limits::DAY_MS) else {
             failed = Some((FAILED, true));
             break;
         };
@@ -471,7 +461,7 @@ pub(crate) async fn run(
                 // An answer that cannot be read was still a call: it is
                 // counted, so the day's limit never fails open. The turn
                 // fails whether or not the count is kept.
-                if p.used("tokens", tokens, app.now()).is_err() {
+                if p.used(Use::Tokens, tokens, app.now()).is_err() {
                     eprintln!("tehas-obeya: an unreadable answer could not be counted");
                 }
                 failed = Some((FAILED, true));
@@ -483,7 +473,7 @@ pub(crate) async fn run(
             }
         };
         // A call that cannot be counted ends the turn.
-        if p.used("tokens", answer.tokens, app.now()).is_err() {
+        if p.used(Use::Tokens, answer.tokens, app.now()).is_err() {
             failed = Some((FAILED, true));
             break;
         }

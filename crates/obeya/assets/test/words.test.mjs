@@ -64,7 +64,11 @@ test("the press kinds are asks::PressKind::WORDS", () => {
 
 test("a press's label is decide::presses::press_label's", () => {
   const body = one(presses, /fn press_label\([^)]*\) -> String \{([\s\S]*?)\n\}/, "press_label")[1];
-  const rust = Object.fromEntries([...body.matchAll(/\("(\w+)", _\) => "([^"]*)"\.to_owned\(\)/g)].map((m) => [m[1], m[2]]));
+  // Each arm names its press by PressKind's variant, whose word is its
+  // name in lower case, one of PressKind::WORDS.
+  const kinds = words(one(asks, /const WORDS: \[&'static str; 9\] = (\[[^\]]*\])/, "PressKind::WORDS")[1]);
+  const rust = Object.fromEntries([...body.matchAll(/\(PressKind::(\w+), _\) => "([^"]*)"\.to_owned\(\)/g)].map((m) => [m[1].toLowerCase(), m[2]]));
+  for (const k of Object.keys(rust)) assert.ok(kinds.includes(k), k);
   rust.reply = one(presses, /const REPLY: &str = "([^"]*)";/, "REPLY")[1];
   assert.ok(Object.keys(rust).length >= 8, "press_label's labels are not where this test reads them");
   for (const [k, v] of Object.entries(rust)) assert.equal(PRESS[k], v, k);
@@ -90,6 +94,18 @@ test("the input limits are the server's", () => {
   assert.equal(+one(acts, /const NOTE_MAX = (\d+);/, "the note's limit")[1], note);
   assert.equal(+one(acts, /placeholder: "Why hold it\?", required: true, maxLength: (\d+)/, "the hold reason's limit")[1], hold);
   assert.equal(+one(page("obeya-mega.render.js"), /" of (\d+) pinned\./, "the pin cap")[1], pins);
+  // The toast for a file too big names the limit in MB, as the server's
+  // refusal does (web/api.rs `upload`, from FILE_BYTES).
+  assert.equal(+one(page("obeya-page.js"), /" is larger than (\d+) MB, so it was not added\."/, "the file toast")[1], file / 2 ** 20);
+});
+
+test("the debug form's limits are ReportAsk's", () => {
+  const debug = page("obeya-debug.js");
+  /** A field's maxLength, by its name. @param {string} name */
+  const field = (name) => +one(debug, new RegExp("\\(" + name + ", \\{ name: \"" + name + "\",[^}]*maxLength: (\\d+)"), name)[1];
+  assert.equal(field("title"), rustConst(asks, "TITLE_MAX"));
+  assert.equal(field("expected"), rustConst(asks, "SAID_MAX"));
+  assert.equal(field("instead"), rustConst(asks, "SAID_MAX"));
 });
 
 test("the chat id form is decide::refs's", () => {
@@ -110,8 +126,22 @@ test("a ticket number in an address is decide::refs::ticket_number's", () => {
 test("a command's name is as long as decide::commands takes", () => {
   const most = rustConst(commands, "NAME_CHARS");
   assert.match(commands, /s\.len\(\) <= NAME_CHARS/, "is_command_name reads NAME_CHARS");
-  assert.equal(+one(page("obeya-commands.render.js"), /aria-label="Command name" pattern="\[a-z\]\[a-z0-9-\]\*" maxlength="(\d+)"/, "the Commands form's name")[1], most);
+  assert.equal(+one(page("obeya-commands.render.js"), /aria-label="Command name" pattern="\[a-z\]\(\[a-z0-9\]\|-\)\*" maxlength="(\d+)"/, "the Commands form's name")[1], most);
   assert.equal(+one(page("obeya-acts.render.js"), /!\/\^\[a-z\]\[a-z0-9-\]\{0,(\d+)\}\$\/\.test\(x\.name\)/, "saveCommand's check")[1] + 1, most);
+});
+
+test("the Commands form's name rule holds in a browser, as the save's does", () => {
+  // A browser reads pattern with the v flag and drops one that does not compile,
+  // and under v a bare dash in a class does not.
+  const p = one(page("obeya-commands.render.js"), /aria-label="Command name" pattern="([^"]+)"/, "the Commands form's name")[1];
+  const form = new RegExp(`^(?:${p})$`, "v");
+  const save = new RegExp(one(page("obeya-acts.render.js"), /!\/(\^\[a-z\][^/]*)\/\.test\(x\.name\)/, "saveCommand's check")[1]);
+  for (const name of ["weekly", "a", "stand-up", "q4-plan2", "a--b", "a-"]) {
+    assert.ok(form.test(name) && save.test(name), `${name} is taken`);
+  }
+  for (const name of ["Weekly", "1x", "-a", "stand up", "weekly!", "ä"]) {
+    assert.ok(!form.test(name) && !save.test(name), `${name} is refused`);
+  }
 });
 
 test("a command in a message chips as decide::commands::command_of reads it", () => {

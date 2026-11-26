@@ -11,7 +11,9 @@ use obeya_adapters::memory::{LocalMemory, VipuneMemory};
 use obeya_port::memory::{Doc, Fail, Find, Index, Memory};
 use obeya_store::{Chat, SqliteStore, Store, StoreFail};
 
-use crate::common::{FakeIndex, FakeStore, MemoryPlay, StorePlay, TestDir, World, calls, results};
+use crate::common::{
+    Ask, FakeIndex, FakeStore, MemoryPlay, StorePlay, TestDir, World, calls, results,
+};
 
 const F: &str = "/api/f/acme";
 
@@ -389,14 +391,7 @@ async fn memory_that_never_answers_keeps_the_line_and_fails_the_removal() {
         )
         .await;
     assert_eq!(r.status, 503, "{}", r.body);
-    let r = w
-        .call(
-            Method::DELETE,
-            &format!("{F}/chats/{cid}"),
-            Some(json!({"log": false, "answers_ask": false})),
-            Some(&alice),
-        )
-        .await;
+    let r = w.remove_chat(&alice, &cid, false).await;
     assert_eq!(r.status, 500);
 }
 
@@ -427,14 +422,7 @@ async fn memory_that_answers_unreadably_fails_the_clearing() {
         )
         .await;
     assert_eq!(r.status, 503, "{}", r.body);
-    let r = w
-        .call(
-            Method::POST,
-            "/api/history/clear",
-            Some(json!({"confirm": "clear"})),
-            Some(&alice),
-        )
-        .await;
+    let r = w.clear_history(&alice).await;
     assert_eq!(r.status, 500);
 }
 
@@ -620,27 +608,6 @@ async fn memory_that_refuses_is_said_so_never_nothing_found() {
     assert!(!results[0].contains("found"), "{}", results[0]);
 }
 
-/// Asks to remove chat `cid`, with no logbook entry.
-async fn remove(w: &World, cookie: &str, cid: &str) -> crate::common::Got {
-    w.call(
-        Method::DELETE,
-        &format!("{F}/chats/{cid}"),
-        Some(json!({"log": false, "answers_ask": false})),
-        Some(cookie),
-    )
-    .await
-}
-
-async fn clear(w: &World, cookie: &str) -> crate::common::Got {
-    w.call(
-        Method::POST,
-        "/api/history/clear",
-        Some(json!({"confirm": "clear"})),
-        Some(cookie),
-    )
-    .await
-}
-
 /// Whether the person's pages heard that chat `cid` is gone.
 async fn heard_gone(live: &mut crate::web::Live, cid: &str) -> bool {
     let (said, _) = crate::web::heard(live).await;
@@ -662,7 +629,7 @@ async fn memory_that_refuses_a_removal_leaves_the_chat_and_a_retry_removes_it() 
     let cid = said(&w, &alice, "Is dark mode on track").await;
     let mut live = crate::web::stream(&w, &alice).await;
     w.memory.play(MemoryPlay::Refused);
-    let r = remove(&w, &alice, &cid).await;
+    let r = w.remove_chat(&alice, &cid, false).await;
     assert_eq!(r.status, 500, "{}", r.body);
     assert_eq!(
         r.body["error"],
@@ -672,7 +639,7 @@ async fn memory_that_refuses_a_removal_leaves_the_chat_and_a_retry_removes_it() 
     w.memory.answers();
     assert!(still_reads(&w, &alice, &cid).await);
     assert_eq!(found(&w, &alice, "track").await, 2);
-    let r = remove(&w, &alice, &cid).await;
+    let r = w.remove_chat(&alice, &cid, false).await;
     assert_eq!(r.status, 200, "{}", r.body);
     assert!(heard_gone(&mut live, &cid).await);
     assert_eq!(found(&w, &alice, "track").await, 0);
@@ -685,7 +652,7 @@ async fn a_store_that_fails_a_removal_after_memory_says_the_lines_are_gone() {
     let cid = said(&w, &alice, "Is dark mode on track").await;
     let mut live = crate::web::stream(&w, &alice).await;
     w.store.play(StorePlay::Removal(StoreFail::Unwritable));
-    let r = remove(&w, &alice, &cid).await;
+    let r = w.remove_chat(&alice, &cid, false).await;
     assert_eq!(r.status, 500, "{}", r.body);
     assert_eq!(
         r.body["error"],
@@ -695,9 +662,36 @@ async fn a_store_that_fails_a_removal_after_memory_says_the_lines_are_gone() {
     assert_eq!(found(&w, &alice, "track").await, 0);
     assert!(still_reads(&w, &alice, &cid).await);
     w.store.answers();
-    let r = remove(&w, &alice, &cid).await;
+    let r = w.remove_chat(&alice, &cid, false).await;
     assert_eq!(r.status, 200, "{}", r.body);
     assert!(heard_gone(&mut live, &cid).await);
+}
+
+/// Today's order, a departure (R6, OB-82): the logbook entry is posted
+/// before memory and the store remove the chat, so a removal retried after
+/// the store failed posts it again. Industry's comment takes no entry id
+/// to dedup on yet; this pins the order so that changing it is deliberate.
+#[tokio::test]
+async fn a_logged_removal_retried_after_the_store_failed_posts_the_entry_twice() {
+    let w = World::new();
+    let alice = w.sign_in("alice").await;
+    let r = w
+        .call(Method::GET, &format!("{F}/t/431"), None, Some(&alice))
+        .await;
+    assert_eq!(r.status, 200, "{}", r.body);
+    let cid = r.body["chat"]["cid"].as_str().unwrap().to_owned();
+    w.app.settled().await;
+    w.industry
+        .set(Ask::Comment(431), json!({"url": "https://t/431#c"}));
+    w.store.play(StorePlay::Removal(StoreFail::Unwritable));
+    let r = w.remove_chat(&alice, &cid, true).await;
+    assert_eq!(r.status, 500, "{}", r.body);
+    assert_eq!(w.industry.calls(&Ask::Comment(431)).len(), 1);
+    w.store.answers();
+    let r = w.remove_chat(&alice, &cid, true).await;
+    assert_eq!(r.status, 200, "{}", r.body);
+    assert_eq!(r.body["logged"], "https://t/431#c");
+    assert_eq!(w.industry.calls(&Ask::Comment(431)).len(), 2);
 }
 
 #[tokio::test]
@@ -707,7 +701,7 @@ async fn memory_that_refuses_the_clearing_leaves_the_history_and_a_retry_clears_
     let cid = said(&w, &alice, "Is dark mode on track").await;
     let mut live = crate::web::stream(&w, &alice).await;
     w.memory.play(MemoryPlay::Refused);
-    let r = clear(&w, &alice).await;
+    let r = w.clear_history(&alice).await;
     assert_eq!(r.status, 500, "{}", r.body);
     assert_eq!(
         r.body["error"],
@@ -717,7 +711,7 @@ async fn memory_that_refuses_the_clearing_leaves_the_history_and_a_retry_clears_
     w.memory.answers();
     assert!(still_reads(&w, &alice, &cid).await);
     assert_eq!(found(&w, &alice, "track").await, 2);
-    let r = clear(&w, &alice).await;
+    let r = w.clear_history(&alice).await;
     assert_eq!(r.status, 200, "{}", r.body);
     assert_eq!(r.body["removed"]["chats"], 1);
     assert!(heard_gone(&mut live, &cid).await);
@@ -731,7 +725,7 @@ async fn a_store_that_fails_the_clearing_after_memory_says_the_lines_are_gone() 
     let cid = said(&w, &alice, "Is dark mode on track").await;
     let mut live = crate::web::stream(&w, &alice).await;
     w.store.play(StorePlay::Removal(StoreFail::Unwritable));
-    let r = clear(&w, &alice).await;
+    let r = w.clear_history(&alice).await;
     assert_eq!(r.status, 500, "{}", r.body);
     assert_eq!(
         r.body["error"],
@@ -741,7 +735,7 @@ async fn a_store_that_fails_the_clearing_after_memory_says_the_lines_are_gone() 
     assert_eq!(found(&w, &alice, "track").await, 0);
     assert!(still_reads(&w, &alice, &cid).await);
     w.store.answers();
-    let r = clear(&w, &alice).await;
+    let r = w.clear_history(&alice).await;
     assert_eq!(r.status, 200, "{}", r.body);
     assert_eq!(r.body["removed"]["chats"], 1);
     assert!(heard_gone(&mut live, &cid).await);
@@ -754,7 +748,7 @@ async fn a_removal_whose_after_step_fails_is_still_a_removal() {
     let cid = said(&w, &alice, "Is dark mode on track").await;
     let mut live = crate::web::stream(&w, &alice).await;
     w.store.play(StorePlay::AfterRemoval(StoreFail::Busy));
-    let r = remove(&w, &alice, &cid).await;
+    let r = w.remove_chat(&alice, &cid, false).await;
     // The chat is gone, so the person is never told it is still there.
     assert_eq!(r.status, 200, "{}", r.body);
     assert_eq!(r.body["removed"], true);
@@ -763,7 +757,7 @@ async fn a_removal_whose_after_step_fails_is_still_a_removal() {
     assert_eq!(found(&w, &alice, "track").await, 0);
     assert_eq!(w.logged(&format!("chat {cid}: removed; after it")).len(), 1);
     // A retry changes nothing and says so.
-    let r = remove(&w, &alice, &cid).await;
+    let r = w.remove_chat(&alice, &cid, false).await;
     assert_eq!(r.status, 404, "{}", r.body);
     assert!(!heard_gone(&mut live, &cid).await);
 }
@@ -775,7 +769,7 @@ async fn a_clearing_whose_after_step_fails_is_still_a_clearing() {
     let cid = said(&w, &alice, "Is dark mode on track").await;
     let mut live = crate::web::stream(&w, &alice).await;
     w.store.play(StorePlay::AfterRemoval(StoreFail::Busy));
-    let r = clear(&w, &alice).await;
+    let r = w.clear_history(&alice).await;
     assert_eq!(r.status, 200, "{}", r.body);
     assert_eq!(r.body["removed"]["chats"], 1);
     assert!(heard_gone(&mut live, &cid).await);
@@ -783,7 +777,7 @@ async fn a_clearing_whose_after_step_fails_is_still_a_clearing() {
     assert_eq!(found(&w, &alice, "track").await, 0);
     assert_eq!(w.logged("a history was cleared; after it").len(), 1);
     // A retry clears nothing more and tells the pages nothing.
-    let r = clear(&w, &alice).await;
+    let r = w.clear_history(&alice).await;
     assert_eq!(r.status, 200, "{}", r.body);
     assert_eq!(r.body["removed"]["chats"], 0);
     assert!(!heard_gone(&mut live, &cid).await);

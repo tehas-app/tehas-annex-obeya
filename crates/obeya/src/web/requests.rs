@@ -12,7 +12,7 @@ use serde::Deserialize;
 use serde::de::{DeserializeOwned, Deserializer, Error as _, IgnoredAny};
 use serde_json::Value;
 
-use obeya_core::asks::{AsCame, PressKind};
+use obeya_core::asks::{AsCame, Close, PressKind};
 use obeya_core::decide::closing::{Asked, Field};
 
 /// The request's body: a JSON object, or nothing, which reads as `{}`.
@@ -192,14 +192,10 @@ pub(super) enum TicketAct {
     Press(PressAsk),
 }
 
-/// The word of a close, which no press shares: only the page's dialog
-/// sends it.
-const CLOSE: &str = "close";
-
 impl<'de> Deserialize<'de> for TicketAct {
     fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
         let whole = Value::deserialize(d)?;
-        if whole.get("kind").and_then(Value::as_str) == Some(CLOSE) {
+        if whole.get("kind").and_then(Value::as_str) == Some(Close::WORD) {
             serde_json::from_value(whole)
                 .map(TicketAct::Close)
                 .map_err(D::Error::custom)
@@ -278,11 +274,12 @@ impl CloseAsk {
     }
 }
 
-/// A press on a ticket: its kind's word, an answer's label, a reply's
-/// words, and the press whole, which any other press sends as it came
-/// (owner's call 2) and the debug record keeps.
+/// A press on a ticket: its kind, an answer's label, a reply's words, and
+/// the press whole, which any other press sends as it came (owner's call 2)
+/// and the debug record keeps. A kind whose word names no press is none,
+/// so the press is refused as no press, with its record kept.
 pub(super) struct PressAsk {
-    pub(super) kind: String,
+    pub(super) kind: Option<PressKind>,
     pub(super) choice: Option<String>,
     pub(super) text: Option<String>,
     pub(super) whole: AsCame,
@@ -313,7 +310,8 @@ impl<'de> Deserialize<'de> for PressAsk {
         let whole = Value::deserialize(d)?;
         let came = AsCame::of(&whole);
         let Kind { kind } = serde_json::from_value(whole.clone()).map_err(D::Error::custom)?;
-        let (choice, text) = match PressKind::of(&kind) {
+        let kind = PressKind::of(&kind);
+        let (choice, text) = match kind {
             Some(PressKind::Answer) => {
                 let a: Answer = serde_json::from_value(whole).map_err(D::Error::custom)?;
                 (Some(a.choice), None)
@@ -337,7 +335,7 @@ impl<'de> Deserialize<'de> for PressAsk {
 impl From<&obeya_store::Act> for PressAsk {
     fn from(act: &obeya_store::Act) -> PressAsk {
         PressAsk {
-            kind: act.kind.clone(),
+            kind: PressKind::of(&act.kind),
             choice: act.choice.clone(),
             text: act.text.clone(),
             whole: AsCame::of(&serde_json::json!(act)),
@@ -417,16 +415,17 @@ mod tests {
 
     #[test]
     fn a_press_reads_its_kind_and_keeps_the_rest_as_it_came() {
-        let raw = Bytes::from(r#"{"kind":"start","extra":{"b":1,"a":2},"text":5}"#);
+        // The press words are written as literals here, not read from
+        // `PressKind::word` (OB-90): the wire is frozen, so a renamed
+        // word must fail a test rather than ride out unnoticed.
+        let sent = r#"{"kind":"start","extra":{"b":1,"a":2},"text":5}"#;
+        let raw = Bytes::from(sent);
         let Some(TicketAct::Press(p)) = Body::of(&raw).and_then(|b| b.read()) else {
             panic!("a press");
         };
-        assert_eq!(p.kind, "start");
+        assert_eq!(p.kind, Some(PressKind::Start));
         assert_eq!(p.text, None);
-        assert_eq!(
-            serde_json::to_string(&p.whole).ok().as_deref(),
-            Some(r#"{"kind":"start","extra":{"b":1,"a":2},"text":5}"#)
-        );
+        assert_eq!(serde_json::to_string(&p.whole).ok().as_deref(), Some(sent));
         for off in [
             r#"{}"#,
             r#"{"kind":5}"#,
@@ -436,6 +435,12 @@ mod tests {
             let b = Body::of(&Bytes::from(off)).expect("an object");
             assert!(b.read::<TicketAct>().is_none(), "{off}");
         }
+        // A word that names no press reads as none, for the route to refuse.
+        let b = Body::of(&Bytes::from(r#"{"kind":"nudge"}"#)).expect("an object");
+        let Some(TicketAct::Press(p)) = b.read() else {
+            panic!("a press of no kind");
+        };
+        assert_eq!(p.kind, None);
         // A reply whose words are not text reads with none, so the reply's
         // own sentence refuses it.
         for off in [
@@ -447,12 +452,13 @@ mod tests {
             let Some(TicketAct::Press(p)) = b.read() else {
                 panic!("{off}: a press");
             };
-            assert_eq!((p.kind.as_str(), p.text), ("reply", None), "{off}");
+            assert_eq!((p.kind, p.text), (Some(PressKind::Reply), None), "{off}");
         }
     }
 
     #[test]
     fn a_close_keeps_each_field_as_sent_for_its_checks() {
+        // The close's word is a literal too, for the same reason (OB-90).
         let raw = Bytes::from(r#"{"kind":"close","reason":5,"note":["x"],"of":"431"}"#);
         let Some(TicketAct::Close(c)) = Body::of(&raw).and_then(|b| b.read()) else {
             panic!("a close");

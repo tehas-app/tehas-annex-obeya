@@ -13,7 +13,7 @@ use obeya_core::answers::{self as a, Answered, View};
 use obeya_core::asks::{self as k, Press};
 use obeya_core::outcomes::{Down, Fail, Refusal, Why};
 use obeya_port::industry::{Industry, On};
-use obeya_store::{SqliteStore, Store};
+use obeya_store::{SqliteStore, Store, Use};
 use serde_json::{Value, json};
 
 use crate::common::{NOW, TestDir, site};
@@ -593,10 +593,10 @@ async fn the_sample_chats_keep_the_prototypes_ids_and_lines() {
 async fn reset_forgets_the_message_limit() {
     let fx = Fx::new();
     let p = fx.app.stores.person(fixture::LOGIN).unwrap();
-    p.used("message", 30, obeya::clock::now_ms()).unwrap();
-    assert_eq!(p.uses_since("message", 0), Ok(30));
+    p.used(Use::Message, 30, obeya::clock::now_ms()).unwrap();
+    assert_eq!(p.uses_since(Use::Message, 0), Ok(30));
     fx.call(Method::POST, "/fixture/reset", None).await;
-    assert_eq!(p.uses_since("message", 0), Ok(0));
+    assert_eq!(p.uses_since(Use::Message, 0), Ok(0));
 }
 
 #[tokio::test]
@@ -722,6 +722,173 @@ async fn an_epic_never_goes_into_the_current_release() {
         )
         .await;
     assert_eq!(status, 200, "{r}");
+}
+
+/// The sample news changes a ticket's state, which is in the releases
+/// basis: the Releases hint goes out with it, and a move made on the board
+/// read again goes through.
+#[tokio::test(start_paused = true)]
+async fn the_news_tells_the_releases_and_a_move_on_the_fresh_basis_goes_through() {
+    use obeya::web::Fixture as _;
+    let world = Arc::new(Sample::new());
+    let fx = Fx::with(
+        Arc::new(FixtureIndustry(Arc::clone(&world))),
+        Arc::clone(&world),
+    );
+    let (_, before) = fx.call(Method::GET, &format!("{F}/releases"), None).await;
+    let on = On {
+        session: "s",
+        factory: fixture::FACTORY,
+    };
+    let mut hints = FixtureIndustry(Arc::clone(&world)).hints(on).await.unwrap();
+    Arc::clone(&world).news_start();
+    // The first news changes #427 eight seconds on.
+    tokio::time::sleep(Duration::from_millis(8100)).await;
+    let mut heard = Vec::new();
+    while let Ok(h) = hints.try_recv() {
+        heard.push(h);
+    }
+    // As industry's sync pass sends it when it ends, and nothing more.
+    assert_eq!(heard, [a::Hint::Queue, a::Hint::Tickets, a::Hint::Releases]);
+    let mv =
+        |basis: &Value| json!({"pin": {"issue": 455}, "to": "current", "at": 0, "basis": basis});
+    let (status, r) = fx
+        .call(
+            Method::POST,
+            &format!("{F}/releases/move"),
+            Some(mv(&before["basis"])),
+        )
+        .await;
+    assert_eq!(status, 409, "{r}");
+    let (_, after) = fx.call(Method::GET, &format!("{F}/releases"), None).await;
+    assert_ne!(after["basis"], before["basis"]);
+    let (status, r) = fx
+        .call(
+            Method::POST,
+            &format!("{F}/releases/move"),
+            Some(mv(&after["basis"])),
+        )
+        .await;
+    assert_eq!(status, 200, "{r}");
+}
+
+/// A person's press sends the ticket's hint alone, and the releases basis
+/// stays as it was.
+#[tokio::test(start_paused = true)]
+async fn a_press_tells_the_ticket_alone_and_leaves_the_basis() {
+    let world = Arc::new(Sample::new());
+    let fx = Fx::with(
+        Arc::new(FixtureIndustry(Arc::clone(&world))),
+        Arc::clone(&world),
+    );
+    fx.call(
+        Method::POST,
+        "/fixture/reset",
+        Some(json!({"blueprint": "on"})),
+    )
+    .await;
+    let (_, before) = fx.call(Method::GET, &format!("{F}/releases"), None).await;
+    let on = On {
+        session: "s",
+        factory: fixture::FACTORY,
+    };
+    let mut hints = FixtureIndustry(Arc::clone(&world)).hints(on).await.unwrap();
+    let (status, got) = press(
+        &fx,
+        json!({"kind": "answer", "choice": obeya_core::decide::blueprint::UPDATE_ISSUE}),
+    )
+    .await;
+    assert_eq!(status, 200, "{got}");
+    tokio::time::sleep(Duration::from_secs(10)).await;
+    let mut heard = Vec::new();
+    while let Ok(h) = hints.try_recv() {
+        heard.push(h);
+    }
+    assert_eq!(heard, [a::Hint::Ticket(Some(fixture::BLUEPRINTED))]);
+    let (_, after) = fx.call(Method::GET, &format!("{F}/releases"), None).await;
+    assert_eq!(after["basis"], before["basis"]);
+}
+
+/// The state a press sets going changes at the end of a sync pass, as in
+/// industry: the press sends the ticket's hint as it is taken, and the
+/// change what the pass sends.
+#[tokio::test(start_paused = true)]
+async fn the_change_a_press_sets_going_tells_what_a_sync_pass_tells() {
+    let world = Arc::new(Sample::new());
+    let fx = Fx::with(
+        Arc::new(FixtureIndustry(Arc::clone(&world))),
+        Arc::clone(&world),
+    );
+    let on = On {
+        session: "s",
+        factory: fixture::FACTORY,
+    };
+    let mut hints = FixtureIndustry(Arc::clone(&world)).hints(on).await.unwrap();
+    let (status, got) = fx
+        .call(
+            Method::POST,
+            &format!("{F}/t/425/act"),
+            Some(json!({"kind": "start"})),
+        )
+        .await;
+    assert_eq!(status, 200, "{got}");
+    tokio::time::sleep(Duration::from_secs(5)).await;
+    let mut heard = Vec::new();
+    while let Ok(h) = hints.try_recv() {
+        heard.push(h);
+    }
+    assert_eq!(
+        heard,
+        [
+            a::Hint::Ticket(Some(425)),
+            a::Hint::Queue,
+            a::Hint::Tickets,
+            a::Hint::Releases
+        ]
+    );
+}
+
+/// The factory takes up the blueprint sample's reply later, and the
+/// ticket's state changes then, at the end of a sync pass: the reply's
+/// press sends the ticket hint, and the take-up what the pass sends.
+#[tokio::test(start_paused = true)]
+async fn the_blueprint_take_up_tells_what_a_sync_pass_tells() {
+    let world = Arc::new(Sample::new());
+    let fx = Fx::with(
+        Arc::new(FixtureIndustry(Arc::clone(&world))),
+        Arc::clone(&world),
+    );
+    fx.call(
+        Method::POST,
+        "/fixture/reset",
+        Some(json!({"blueprint": "on"})),
+    )
+    .await;
+    let (_, before) = fx.call(Method::GET, &format!("{F}/releases"), None).await;
+    let on = On {
+        session: "s",
+        factory: fixture::FACTORY,
+    };
+    let mut hints = FixtureIndustry(Arc::clone(&world)).hints(on).await.unwrap();
+    let (status, got) = press(&fx, json!({"kind": "reply", "text": "By eye."})).await;
+    assert_eq!(status, 200, "{got}");
+    // The reply is taken up eight seconds on.
+    tokio::time::sleep(Duration::from_secs(10)).await;
+    let mut heard = Vec::new();
+    while let Ok(h) = hints.try_recv() {
+        heard.push(h);
+    }
+    assert_eq!(
+        heard,
+        [
+            a::Hint::Ticket(Some(fixture::BLUEPRINTED)),
+            a::Hint::Queue,
+            a::Hint::Tickets,
+            a::Hint::Releases
+        ]
+    );
+    let (_, after) = fx.call(Method::GET, &format!("{F}/releases"), None).await;
+    assert_ne!(after["basis"], before["basis"]);
 }
 
 #[tokio::test]
@@ -869,6 +1036,102 @@ async fn a_board_answer_without_the_release_presses_reads_as_unreadable() {
     // unreadable (D24).
     assert!(b.get("release").is_some_and(Value::is_null), "{b}");
     assert!(b["slots"].is_array());
+}
+
+/// The `left_out` sample (OB-66, hand-made until industry's recorded samples
+/// land): the tickets and releases answers leave the tickets out and list
+/// them, in issue order; the plain sample has no list.
+#[tokio::test]
+async fn the_left_out_sample_lists_the_tickets_it_leaves_out() {
+    use obeya::web::Fixture as _;
+    let world = Arc::new(Sample::new());
+    let fx = FixtureIndustry(Arc::clone(&world));
+    let on = On {
+        session: "fixture",
+        factory: fixture::FACTORY,
+    };
+    let want: Vec<(u64, String)> = fixture::LEFT_OUT
+        .iter()
+        .map(|(n, w)| (*n, (*w).to_owned()))
+        .collect();
+    let listed = |u: &[a::LeftOut]| -> Vec<(u64, String)> {
+        u.iter().map(|x| (x.issue, x.why.clone())).collect()
+    };
+    let issues = |b: &a::Releases| -> Vec<u64> {
+        b.slots
+            .iter()
+            .flat_map(|s| &s.units)
+            .flat_map(|u| &u.tickets)
+            .map(|t| t.issue)
+            .collect()
+    };
+    let board = |r: a::Board| match r {
+        a::Board::Read(Answered {
+            read: a::ReleasesAnswer::Board(b),
+            ..
+        }) => b,
+        _ => panic!("the board reads"),
+    };
+    assert!(fx.tickets(on).await.unwrap().left_out.is_empty());
+    let plain = board(fx.releases(on).await.unwrap());
+    assert!(plain.left_out.is_empty());
+    for (n, _) in fixture::LEFT_OUT {
+        assert!(issues(&plain).contains(&n), "#{n} is on the plain board");
+    }
+    world.reset_from(br#"{"tickets": "left-out"}"#, 0);
+    let t = fx.tickets(on).await.unwrap();
+    assert_eq!(listed(&t.left_out), want);
+    let b = board(fx.releases(on).await.unwrap());
+    assert_eq!(listed(&b.left_out), want);
+    // A listed ticket is never also a row, nor on the board.
+    for (n, _) in fixture::LEFT_OUT {
+        assert!(t.tickets.iter().all(|r| r.issue != n), "#{n} is a row");
+        assert!(!issues(&b).contains(&n), "#{n} is on the board");
+    }
+    // The row flags, written from industry's reservation: one row unread,
+    // on both answers, and one whose pull requests read in part.
+    let flagged = |f: fn(&a::Row) -> bool| -> Vec<u64> {
+        t.tickets.iter().filter(|r| f(r)).map(|r| r.issue).collect()
+    };
+    assert_eq!(flagged(|r| r.unread), [fixture::ROW_UNREAD]);
+    assert_eq!(flagged(|r| r.changes_unread), [fixture::CHANGES_UNREAD]);
+    let unread: Vec<u64> = b
+        .slots
+        .iter()
+        .flat_map(|s| &s.units)
+        .flat_map(|u| &u.tickets)
+        .filter(|x| x.unread)
+        .map(|x| x.issue)
+        .collect();
+    assert_eq!(unread, [fixture::ROW_UNREAD]);
+}
+
+#[tokio::test]
+async fn a_ticket_whose_pull_requests_were_not_read_says_so_and_draws_none() {
+    let fx = Fx::new();
+    let link = |v: &Value| {
+        v["progress"]["detail"]["rows"]
+            .to_string()
+            .contains(r#""kind":"link""#)
+    };
+    let (_, v) = fx.call(Method::GET, &format!("{F}/t/424/view"), None).await;
+    assert_eq!(v["changes_unread"], false);
+    assert!(link(&v), "{v}");
+    let (status, _) = fx
+        .call(
+            Method::POST,
+            "/fixture/reset",
+            Some(json!({"changes": "unread"})),
+        )
+        .await;
+    assert_eq!(status, 200);
+    // The page is passed industry's flag, and no pull request is drawn.
+    let (status, v) = fx.call(Method::GET, &format!("{F}/t/424/view"), None).await;
+    assert_eq!(status, 200);
+    assert_eq!(v["changes_unread"], true);
+    assert!(!link(&v), "{v}");
+    let (_, v) = fx.call(Method::GET, &format!("{F}/t/435/view"), None).await;
+    assert_eq!(v["changes_unread"], false);
 }
 
 #[tokio::test]
@@ -1101,6 +1364,83 @@ async fn the_sample_plugin_shapes_a_turn_and_a_503_means_no_skills() {
                 .any(|l| l["text"].as_str().unwrap().contains("spec-guide"))
         );
     }
+}
+
+/// The typed logbook entry writes its keys where the untyped `json!`
+/// literal wrote them (D34, D15): the plugin's answer on #418 holds its
+/// `how`, `by` and `plugin` between `kind` and `text`, and a closing
+/// holds `reason` and `of` before its `url`. `Serialize` writes flattened
+/// fields last, so the entry writes its map by hand and this holds the
+/// fixture's own answer bytes.
+#[tokio::test]
+async fn the_logbook_entries_keep_their_key_order() {
+    let world = Arc::new(Sample::new().with_clock(|| NOW));
+    let industry = Arc::new(FixtureIndustry(Arc::clone(&world)));
+    let shared: Arc<dyn Industry> = industry.clone();
+    let fx = Fx::at(shared, Arc::clone(&world), || NOW);
+    fx.call(
+        Method::POST,
+        "/fixture/reset",
+        Some(json!({"skills": "plugin"})),
+    )
+    .await;
+    let on = On {
+        session: "s3ss10n",
+        factory: fixture::FACTORY,
+    };
+    industry.ticket(on, 418).await.unwrap();
+    let (_, bytes) = world.last_answer().expect("the fixture answered");
+    let v: Value = serde_json::from_slice(&bytes).unwrap();
+    let log = v["logbook"].as_array().unwrap().clone();
+    let answer = log
+        .iter()
+        .find(|e| e["id"] == "c-plugin")
+        .expect("the sample plugin answered #418");
+    assert_eq!(
+        serde_json::to_string(answer).unwrap(),
+        format!(
+            "{{\"id\":\"c-plugin\",\"at\":{},\"who\":\"tehas\",\"kind\":\"answer\",\
+             \"how\":\"plugin\",\"by\":\"tehas\",\
+             \"plugin\":{{\"name\":\"spec-interview\",\"commit\":\"{}\"}},\
+             \"text\":\"Per account.\",\"more\":0,\
+             \"url\":\"https://example.com/acme/acme-web/issues/418#c-plugin\"}}",
+            NOW / 1000 - 10 * 3600,
+            "5a3c1e0d9b8f7a6e5d4c3b2a1f0e9d8c7b6a5f4e"
+        )
+    );
+    // A closing: the entry it adds, as the fixture sends it. The port is
+    // asked directly and its answer read at once: the page's act route
+    // tells the person's views, and their next read would then be the
+    // world's last answer instead of the close's.
+    industry
+        .close(
+            on,
+            446,
+            &k::Close {
+                reason: k::CloseReason::Duplicate,
+                of: Some(432),
+                note: Some("Same.".to_owned()),
+            },
+        )
+        .await
+        .expect("the fixture closes #446");
+    let (_, bytes) = world.last_answer().expect("the fixture answered the close");
+    let v: Value = serde_json::from_slice(&bytes).unwrap();
+    let closed = v["logbook"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|e| e["id"] == "closed")
+        .expect("the closing entry");
+    assert_eq!(
+        serde_json::to_string(closed).unwrap(),
+        format!(
+            "{{\"id\":\"closed\",\"at\":{},\"who\":\"alice\",\"kind\":\"closed\",\
+             \"text\":\"\",\"more\":0,\"reason\":\"duplicate\",\"of\":432,\
+             \"url\":\"https://example.com/acme/acme-web/issues/446\"}}",
+            NOW / 1000
+        )
+    );
 }
 
 /// The blueprint sample's ticket as Obeya reads it from the fixture.
@@ -1549,4 +1889,265 @@ fn a_question_is_told_from_a_request() {
     ] {
         assert!(!fixture::asks(r), "{r}");
     }
+}
+
+/// Ticket `n`'s kind on the tickets list.
+async fn listed_kind(fx: &Fx, n: u64) -> Value {
+    let (status, list) = fx.call(Method::GET, &format!("{F}/tickets"), None).await;
+    assert_eq!(status, 200, "{list}");
+    list["tickets"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|t| t["n"] == n)
+        .map(|t| t["kind"].clone())
+        .unwrap_or_default()
+}
+
+/// Industry's act answers with the ticket after the press, and the
+/// ticket's own view shows that at once, while the list and the releases
+/// move only at the end of the next sync pass (tehas-industry #1799).
+#[tokio::test(start_paused = true)]
+async fn a_press_shows_its_ticket_after_at_once_and_the_list_at_the_sync_pass() {
+    let fx = Fx::new();
+    assert_eq!(listed_kind(&fx, 425).await, "not_ready");
+    let (_, before) = fx.call(Method::GET, &format!("{F}/releases"), None).await;
+    let (status, got) = fx
+        .call(
+            Method::POST,
+            &format!("{F}/t/425/act"),
+            Some(json!({"kind": "start"})),
+        )
+        .await;
+    assert_eq!(status, 200, "{got}");
+    assert_eq!(got["view"]["state"]["kind"], "queued", "{got}");
+    let (_, view) = fx.call(Method::GET, &format!("{F}/t/425/view"), None).await;
+    assert_eq!(view["state"]["kind"], "queued", "{view}");
+    // The next press reads the ticket's own state too, as industry's act
+    // does: Start, before the pass, does not fit a queued ticket.
+    let (status, again) = fx
+        .call(
+            Method::POST,
+            &format!("{F}/t/425/act"),
+            Some(json!({"kind": "start"})),
+        )
+        .await;
+    assert_eq!(status, 409, "{again}");
+    assert_eq!(listed_kind(&fx, 425).await, "not_ready");
+    let (_, still) = fx.call(Method::GET, &format!("{F}/releases"), None).await;
+    assert_eq!(still["basis"], before["basis"]);
+    tokio::time::sleep(Duration::from_secs(5)).await;
+    let (_, view) = fx.call(Method::GET, &format!("{F}/t/425/view"), None).await;
+    assert_eq!(view["state"]["kind"], "queued", "{view}");
+    assert_eq!(listed_kind(&fx, 425).await, "queued");
+    let (_, after) = fx.call(Method::GET, &format!("{F}/releases"), None).await;
+    assert_ne!(after["basis"], before["basis"]);
+}
+
+/// Industry's no to an ask, by its kind and sentence, or None when the ask
+/// is taken.
+fn refused<T>(r: Result<T, Fail>) -> Option<(Why, Option<String>)> {
+    match r {
+        Ok(_) => None,
+        Err(Fail::Refused(r)) => Some((r.why, r.said)),
+        Err(_) => panic!("not a refusal"),
+    }
+}
+
+/// Industry's 409 with its sentence.
+fn conflict(why: &str) -> Option<(Why, Option<String>)> {
+    Some((Why::Conflict, Some(why.to_owned())))
+}
+
+const BUILT_431: &str = "#431 is being blueprinted or built. Its text can change once that ends.";
+
+fn ask_431() -> k::ChangeAsk {
+    k::ChangeAsk {
+        title: "Index ticket titles and bodies".to_owned(),
+        body: "## What\n\nIndex them.".to_owned(),
+    }
+}
+
+/// Right after Try again, the ticket's own state runs a cycle while the
+/// list still says it stopped: a change and a point are refused at once,
+/// as industry reads the ticket's own state for both after the list.
+#[tokio::test(start_paused = true)]
+async fn right_after_try_again_a_change_and_a_point_are_refused_by_the_own_state() {
+    let world = Arc::new(Sample::new());
+    let fx = Fx::with(
+        Arc::new(FixtureIndustry(Arc::clone(&world))),
+        Arc::clone(&world),
+    );
+    let i = FixtureIndustry(Arc::clone(&world));
+    let on = On {
+        session: "s",
+        factory: fixture::FACTORY,
+    };
+    let (status, got) = fx
+        .call(
+            Method::POST,
+            &format!("{F}/t/431/act"),
+            Some(json!({"kind": "retry"})),
+        )
+        .await;
+    assert_eq!(status, 200, "{got}");
+    assert_eq!(listed_kind(&fx, 431).await, "needs_person");
+    // The status alone: each route's words are for a person, and may
+    // change in industry (industry #1788).
+    let status = |r: Option<(Why, Option<String>)>| r.map(|(why, _)| why);
+    assert_eq!(
+        status(refused(i.change(on, 431, &ask_431()).await)),
+        Some(Why::Conflict)
+    );
+    assert_eq!(
+        status(refused(i.add_point(on, 431, "One more point.").await)),
+        Some(Why::Conflict)
+    );
+}
+
+/// After a cycle ends, the ticket's own state moves at once and the list
+/// at the next sync pass: a change and a point are refused on the stale
+/// list until the pass, as industry checks the synced list first for
+/// both (A13).
+#[tokio::test(start_paused = true)]
+async fn a_change_and_a_point_are_refused_on_a_stale_list_until_the_sync_pass() {
+    let world = Arc::new(Sample::new());
+    let fx = Fx::with(
+        Arc::new(FixtureIndustry(Arc::clone(&world))),
+        Arc::clone(&world),
+    );
+    let i = FixtureIndustry(Arc::clone(&world));
+    let on = On {
+        session: "s",
+        factory: fixture::FACTORY,
+    };
+    let (status, got) = fx
+        .call(
+            Method::POST,
+            &format!("{F}/t/431/act"),
+            Some(json!({"kind": "retry"})),
+        )
+        .await;
+    assert_eq!(status, 200, "{got}");
+    tokio::time::sleep(Duration::from_secs(5)).await;
+    assert_eq!(listed_kind(&fx, 431).await, "running");
+    world.moves(431, "review");
+    assert_eq!(
+        refused(i.add_point(on, 431, "One more point.").await),
+        conflict(BUILT_431)
+    );
+    assert_eq!(
+        refused(i.change(on, 431, &ask_431()).await),
+        conflict(BUILT_431)
+    );
+    tokio::time::sleep(Duration::from_secs(5)).await;
+    assert_eq!(refused(i.add_point(on, 431, "One more point.").await), None);
+    assert_eq!(refused(i.change(on, 431, &ask_431()).await), None);
+}
+
+/// A part of an epic being built keeps the epic's text by the synced
+/// list, in industry's words, for a point and a change alike.
+#[tokio::test(start_paused = true)]
+async fn a_change_or_a_point_on_an_epic_with_a_part_being_built_is_refused_by_the_list() {
+    let world = Arc::new(Sample::new());
+    let fx = Fx::with(
+        Arc::new(FixtureIndustry(Arc::clone(&world))),
+        Arc::clone(&world),
+    );
+    let i = FixtureIndustry(Arc::clone(&world));
+    let on = On {
+        session: "s",
+        factory: fixture::FACTORY,
+    };
+    let (status, got) = fx
+        .call(
+            Method::POST,
+            &format!("{F}/t/431/act"),
+            Some(json!({"kind": "retry"})),
+        )
+        .await;
+    assert_eq!(status, 200, "{got}");
+    tokio::time::sleep(Duration::from_secs(5)).await;
+    assert_eq!(
+        refused(i.add_point(on, 432, "One more point.").await),
+        conflict(
+            "#431, a part of epic #430, is being blueprinted or built. \
+             The epic's tickets keep their text until that ends."
+        )
+    );
+    assert_eq!(
+        refused(i.change(on, 432, &ask_431()).await),
+        conflict(
+            "#431, a part of epic #430, is being blueprinted or built. \
+             The epic's tickets keep their text until that ends."
+        )
+    );
+}
+
+/// Every press industry takes sends the ticket's hint at once, before any
+/// sync pass.
+#[tokio::test(start_paused = true)]
+async fn a_taken_press_sends_the_ticket_hint() {
+    let world = Arc::new(Sample::new());
+    let fx = Fx::with(
+        Arc::new(FixtureIndustry(Arc::clone(&world))),
+        Arc::clone(&world),
+    );
+    let on = On {
+        session: "s",
+        factory: fixture::FACTORY,
+    };
+    let mut hints = FixtureIndustry(Arc::clone(&world)).hints(on).await.unwrap();
+    let (status, got) = fx
+        .call(
+            Method::POST,
+            &format!("{F}/t/431/act"),
+            Some(json!({"kind": "retry"})),
+        )
+        .await;
+    assert_eq!(status, 200, "{got}");
+    assert_eq!(hints.try_recv().ok(), Some(a::Hint::Ticket(Some(431))));
+}
+
+/// Industry's change and text routes answer a ticket frozen by the synced
+/// list with one whole status and body (A13, industry #1816): here a
+/// sibling part of an epic whose part is being built, in
+/// `text.frozen.json`'s words.
+#[tokio::test(start_paused = true)]
+async fn change_and_text_answer_a_ticket_frozen_by_the_list_alike() {
+    let world = Arc::new(Sample::new());
+    let fx = Fx::with(
+        Arc::new(FixtureIndustry(Arc::clone(&world))),
+        Arc::clone(&world),
+    );
+    let i = FixtureIndustry(Arc::clone(&world));
+    let on = On {
+        session: "s",
+        factory: fixture::FACTORY,
+    };
+    let both = async |n: u64| {
+        let _ = i.change(on, n, &ask_431()).await;
+        let change = world.last_answer().unwrap();
+        let _ = i.add_point(on, n, "One more point.").await;
+        let text = world.last_answer().unwrap();
+        assert_eq!(change, text, "#{n}");
+        let body: Value = serde_json::from_slice(&change.1).unwrap();
+        (change.0, body)
+    };
+    let (status, got) = fx
+        .call(
+            Method::POST,
+            &format!("{F}/t/431/act"),
+            Some(json!({"kind": "retry"})),
+        )
+        .await;
+    assert_eq!(status, 200, "{got}");
+    tokio::time::sleep(Duration::from_secs(5)).await;
+    let (status, sample) = crate::industry_samples::sample("text.frozen.json");
+    let words = sample["error"]
+        .as_str()
+        .unwrap()
+        .replace("#406", "#431")
+        .replace("#405", "#430");
+    assert_eq!(both(432).await, (status, json!({"error": words})));
 }
