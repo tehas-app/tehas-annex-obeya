@@ -804,7 +804,7 @@ async fn a_press_tells_the_ticket_alone_and_leaves_the_basis() {
     while let Ok(h) = hints.try_recv() {
         heard.push(h);
     }
-    assert_eq!(heard, [a::Hint::Ticket(Some(fixture::BLUEPRINTED))]);
+    assert_eq!(heard, [a::Hint::Ticket(fixture::BLUEPRINTED)]);
     let (_, after) = fx.call(Method::GET, &format!("{F}/releases"), None).await;
     assert_eq!(after["basis"], before["basis"]);
 }
@@ -840,7 +840,7 @@ async fn the_change_a_press_sets_going_tells_what_a_sync_pass_tells() {
     assert_eq!(
         heard,
         [
-            a::Hint::Ticket(Some(425)),
+            a::Hint::Ticket(425),
             a::Hint::Queue,
             a::Hint::Tickets,
             a::Hint::Releases
@@ -881,7 +881,7 @@ async fn the_blueprint_take_up_tells_what_a_sync_pass_tells() {
     assert_eq!(
         heard,
         [
-            a::Hint::Ticket(Some(fixture::BLUEPRINTED)),
+            a::Hint::Ticket(fixture::BLUEPRINTED),
             a::Hint::Queue,
             a::Hint::Tickets,
             a::Hint::Releases
@@ -2107,7 +2107,7 @@ async fn a_taken_press_sends_the_ticket_hint() {
         )
         .await;
     assert_eq!(status, 200, "{got}");
-    assert_eq!(hints.try_recv().ok(), Some(a::Hint::Ticket(Some(431))));
+    assert_eq!(hints.try_recv().ok(), Some(a::Hint::Ticket(431)));
 }
 
 /// Industry's change and text routes answer a ticket frozen by the synced

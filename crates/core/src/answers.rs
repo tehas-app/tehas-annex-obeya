@@ -27,16 +27,6 @@ where
     Option::<T>::deserialize(d)
 }
 
-/// A field that must be there but may not read: None then, and the rest of
-/// the answer still reads. Missing, it is unreadable as any other field.
-fn lenient<'de, D, T>(d: D) -> Result<Option<T>, D::Error>
-where
-    D: serde::Deserializer<'de>,
-    T: DeserializeOwned,
-{
-    Ok(read(&Value::deserialize(d)?))
-}
-
 /// `value` read as `T`, or None: what cannot be read is unreadable.
 pub fn read<T: DeserializeOwned>(value: &Value) -> Option<T> {
     T::deserialize(value).ok()
@@ -150,9 +140,10 @@ pub struct Row {
     pub pinned: bool,
     pub asked: bool,
     /// The preview of its pull request, as the factory reports it (A22).
-    /// Always there; one that does not read is none: a link to try a
-    /// change is never guessed, and the row still reads.
-    #[serde(deserialize_with = "lenient")]
+    /// Always there; null is none. One that is there and does not read is
+    /// `Fail::Unreadable` with the row (A6, OB-46): the list says it could
+    /// not be read, and no link to try a change is guessed.
+    #[serde(deserialize_with = "present")]
     pub preview: Option<Preview>,
 }
 
@@ -390,8 +381,11 @@ pub struct Offer {
     #[serde(deserialize_with = "present")]
     pub uat: Option<Preview>,
     /// Whether it rolls forward on its own (tehas-industry#1512, D13).
-    /// Always there; one that does not read is none.
-    #[serde(deserialize_with = "lenient")]
+    /// Always there; null is none. One that is there and does not read is
+    /// `Fail::Unreadable` with the answer (A6, OB-46): the page says the
+    /// presses cannot be read, never that they roll or do not. What does
+    /// read but does not hang together is `plain_presses`' to leave out.
+    #[serde(deserialize_with = "present")]
     pub roll: Option<Roll>,
 }
 
@@ -521,9 +515,10 @@ pub struct View {
     pub walk: Walk,
     pub millwright: Millwright,
     /// The press the factory has not acted on yet (D16), null when none
-    /// waits. Always there; one that does not read is none: the press is
-    /// then offered as before, and industry refuses a repeat.
-    #[serde(deserialize_with = "lenient")]
+    /// waits. Always there; one that is there and does not read is
+    /// `Fail::Unreadable` with the view (A6, OB-46): the view is shown as
+    /// unreadable, never a press offered again that may already be sent.
+    #[serde(deserialize_with = "present")]
     pub pending: Option<Pending>,
     /// Industry could not read the pull requests that close the ticket, so
     /// it sends none: the page says they cannot be read, never that there
@@ -848,6 +843,17 @@ impl Default for Fields {
     }
 }
 
+/// How the debug output words one value: a string as it is, null as
+/// "none", anything else as its JSON. `Fields::plain` and `plain_it`
+/// share these words.
+fn said(v: &Value) -> String {
+    match v {
+        Value::Null => "none".to_owned(),
+        Value::String(s) => s.clone(),
+        other => other.to_string(),
+    }
+}
+
 impl Fields {
     /// The text under `name`, when the field is there and a string.
     pub fn text(&self, name: &str) -> Option<&str> {
@@ -857,20 +863,12 @@ impl Fields {
     /// The field under `name` as the debug output says it: a string as it
     /// is, none or missing as "none", anything else as its JSON.
     pub fn plain(&self, name: &str) -> String {
-        match self.val.get(name) {
-            None | Some(Value::Null) => "none".to_owned(),
-            Some(Value::String(s)) => s.clone(),
-            Some(other) => other.to_string(),
-        }
+        self.val.get(name).map_or_else(|| "none".to_owned(), said)
     }
 
     /// This field itself, in the same words.
     pub fn plain_it(&self) -> String {
-        match &self.val {
-            Value::Null => "none".to_owned(),
-            Value::String(s) => s.clone(),
-            other => other.to_string(),
-        }
+        said(&self.val)
     }
 
     /// Whether `name` is there and not null.
@@ -908,7 +906,8 @@ impl Fields {
             .map(|a| a.iter().cloned().map(|val| Fields { val }).collect())
     }
 
-    /// `name` as JSON text, `null` when it is not there.
+    /// `name` as JSON text, `null` when it is not there: as the debug
+    /// output has always printed a value it did not name.
     pub fn json_of(&self, name: &str) -> String {
         self.get(name)
             .map_or_else(|| "null".to_owned(), |v| v.json())
@@ -1494,17 +1493,11 @@ pub struct Piece {
     pub offset: u64,
     pub next: u64,
     pub text: String,
-    /// Always there; one that is not a whole number reads as none (then
-    /// `next`), as `decide::console::session_piece` reads it.
-    #[serde(deserialize_with = "lenient_u64")]
+    /// Always there; null is none, and `session_piece` then says `next`.
+    /// One that is there and is not a whole number is `Fail::Unreadable`
+    /// with the piece (A6, OB-46): a console's line count is not guessed.
+    #[serde(deserialize_with = "present")]
     pub size: Option<u64>,
-}
-
-fn lenient_u64<'de, D>(d: D) -> Result<Option<u64>, D::Error>
-where
-    D: serde::Deserializer<'de>,
-{
-    Ok(Value::deserialize(d)?.as_u64())
 }
 
 /// A hint on industry's stream: something changed, read it again.
@@ -1513,10 +1506,11 @@ pub enum Hint {
     Tickets,
     Queue,
     Releases,
-    /// The ticket it names, when its data reads.
-    Ticket(Option<u64>),
-    /// The refill, when its data reads.
-    Refill(Option<RefillHint>),
+    /// The ticket it names. An event whose data does not read is no hint
+    /// at all (A6, OB-46): Obeya never refreshes for a ticket it guessed.
+    Ticket(u64),
+    /// The refill, as its data read.
+    Refill(RefillHint),
     SignedOut,
     /// A factory event, by its name in `FACTORY_EVENTS`, with its envelope
     /// as the text it came as: one line of JSON, an object.
@@ -1527,4 +1521,110 @@ pub enum Hint {
     /// Any other kind, `chat` among them, passed on and passed over where
     /// it is read, as today.
     Other,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn set_writes_a_field_and_keeps_the_others() {
+        let mut f = Fields::parse(r#"{"b":1,"a":2}"#);
+        f.set("c", &3);
+        assert_eq!(f.json(), r#"{"b":1,"a":2,"c":3}"#);
+        // One that was there keeps its place and takes the new value.
+        f.set("b", &"x");
+        assert_eq!(f.json(), r#"{"b":"x","a":2,"c":3}"#);
+    }
+
+    #[test]
+    fn a_document_that_is_not_an_object_holds_none_and_takes_writes_as_a_new_object() {
+        // `Fields::parse` only ever holds an object; a document that came
+        // from bytes may be anything, and the page passes it through as it
+        // came. A write turns it into an object of its one field: the page
+        // is served what the server can vouch for.
+        let s = Verbatim::parse(r#""as it came""#.as_bytes())
+            .unwrap()
+            .into_fields();
+        assert_eq!(s.json(), r#""as it came""#);
+        assert!(!s.is_object_it());
+        let mut f = Verbatim::parse(b"[1,2]").unwrap().into_fields();
+        assert_eq!(f.json(), "[1,2]", "a list is left as it came");
+        f.drop_keys(&["a"]);
+        assert_eq!(f.json(), "[1,2]", "a named key of a list removes nothing");
+        f.set("tryIt", &true);
+        assert_eq!(f.json(), r#"{"tryIt":true}"#);
+    }
+
+    #[test]
+    fn set_in_writes_only_when_the_outer_field_is_an_object() {
+        let mut f = Fields::parse(r#"{"state":{"kind":"built"},"lock":null,"n":3}"#);
+        f.set_in("state", "kind", &"running");
+        assert_eq!(
+            f.json(),
+            r#"{"state":{"kind":"running"},"lock":null,"n":3}"#
+        );
+        // A null, a number, a string or no field at all: nothing is written
+        // into them, and none is made of them.
+        f.set_in("lock", "kind", &"x");
+        f.set_in("n", "kind", &"x");
+        f.set_in("text", "kind", &"x");
+        f.set_in("missing", "kind", &"x");
+        assert_eq!(
+            f.json(),
+            r#"{"state":{"kind":"running"},"lock":null,"n":3}"#
+        );
+    }
+
+    #[test]
+    fn drop_keys_removes_only_named_fields_of_an_object() {
+        let mut f = Fields::parse(r#"{"preview":1,"a":2,"previewz":3}"#);
+        f.drop_keys(&["preview", "missing"]);
+        // The named keys go, the rest stay with their values: a key of a
+        // like name is never dropped with them.
+        assert_eq!(
+            serde_json::from_str::<serde_json::Map<String, Value>>(&f.json()).unwrap(),
+            serde_json::from_str::<serde_json::Map<String, Value>>(r#"{"a":2,"previewz":3}"#)
+                .unwrap()
+        );
+    }
+
+    #[test]
+    fn a_field_that_must_be_there_fails_the_answer_when_it_does_not_read() {
+        use serde_json::json;
+        let view = |v: Value| read::<View>(&v);
+        let base = json!({
+            "issue": 7, "title": "t", "url": null,
+            "state": {"kind": "built", "says": "Building.", "phase": null},
+            "lock": null, "question": null, "actions": [], "logbook": [],
+            "text": "", "walk": {"may_withdraw": false, "may_change": false},
+            "millwright": {"ask": null, "acts": []}, "pending": null,
+        });
+        assert!(view(base.clone()).is_some(), "the whole view reads");
+        // A state without what it must say is unreadable, never a state
+        // with a blank to say (A6, OB-46).
+        let mut no_says = base.clone();
+        no_says["state"].as_object_mut().unwrap().remove("says");
+        assert!(view(no_says).is_none());
+        let mut says_5 = base.clone();
+        says_5["state"]["says"] = json!(5);
+        assert!(view(says_5).is_none());
+        // A pending that does not read is unreadable with the view: the
+        // press is never offered again on a guess (D16, A6).
+        let mut odd_pending = base.clone();
+        odd_pending["pending"] = json!({"kind": 3});
+        assert!(view(odd_pending).is_none());
+        let mut null_pending = base.clone();
+        null_pending["pending"] = json!(null);
+        assert_eq!(
+            view(null_pending).map(|v| v.pending),
+            Some(None),
+            "null waits nothing"
+        );
+        // A press rule without its enabled does not read: no enabled is
+        // made of it, so no press can be offered from it.
+        let mut rule = base.clone();
+        rule["actions"] = json!([{"kind": crate::asks::PressKind::Hold.word(), "why": null}]);
+        assert!(view(rule).is_none());
+    }
 }

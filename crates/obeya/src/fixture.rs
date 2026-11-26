@@ -1383,10 +1383,9 @@ impl ActBody {
                 ..ActBody::default()
             },
             // A body that is not an object says nothing.
-            Act::Press(Press::AsCame { act, .. }) if act.as_json().is_object() => {
-                serde_json::from_value(act.as_json().clone()).unwrap_or_default()
+            Act::Press(Press::AsCame { act, .. }) => {
+                serde_json::from_value(wire(act)).unwrap_or_default()
             }
-            Act::Press(Press::AsCame { .. }) => ActBody::default(),
             Act::Close(close) => ActBody {
                 kind: text(Close::WORD),
                 reason: text(close.reason.word()),
@@ -3114,7 +3113,7 @@ impl World {
                 format!("#{n} is closed {how}.")
             }
         };
-        self.tell(Hint::Ticket(Some(n)));
+        self.tell(Hint::Ticket(n));
         self.tell(Hint::Tickets);
         self.tell(Hint::Releases);
         // Industry's answer is the view, with its sentence beside it.
@@ -3314,6 +3313,15 @@ impl Said {
         *world.last.lock().unwrap_or_else(|e| e.into_inner()) = Some((self.status, self.bytes));
         answer
     }
+}
+
+/// What an `AsCame` holds, as the wire sees it. Obeya keeps only JSON of
+/// its own making this way, so this cannot fail; were it ever to, null
+/// says there was nothing to act on. The stand-in reads a pass-on the way
+/// industry would, and this is the one place the fixture names a wire
+/// value for one.
+fn wire(v: &obeya_core::asks::AsCame) -> Value {
+    serde_json::to_value(v).unwrap_or(Value::Null)
 }
 
 /// Industry's answer `body`, with `status`.
@@ -3576,7 +3584,7 @@ impl World {
         tokio::time::sleep(PRESS).await;
         let moved = {
             let mut s = self.lock();
-            if ask.basis.as_json().as_str() != Some(s.basis().as_str()) {
+            if wire(&ask.basis).as_str() != Some(s.basis().as_str()) {
                 return refused(
                     409,
                     "The releases changed since the plan was made. Look at the new plan.",
@@ -3613,14 +3621,14 @@ impl World {
                     "The releases changed since you last looked. Look at them again, and move it once more.",
                 );
             }
-            let pin = ask.pin.as_json();
+            let pin = wire(&ask.pin);
             let n = pin["issue"]
                 .as_u64()
                 .or_else(|| pin["epic"].as_u64())
                 .unwrap_or(0);
             let slot = match &ask.to {
                 Place::Slot(s) => Some(*s),
-                Place::AsCame(v) => v.as_json().as_str().and_then(Slot::of),
+                Place::AsCame(v) => wire(v).as_str().and_then(Slot::of),
             };
             let to = match slot {
                 Some(Slot::Current) => 0,
@@ -3809,7 +3817,7 @@ impl World {
         // Industry sends the ticket's hint as it takes a press; a close
         // sends its own with the list's.
         if r.ok() && !closes {
-            w.tell(Hint::Ticket(Some(n)));
+            w.tell(Hint::Ticket(n));
         }
         r
     }
@@ -3830,7 +3838,7 @@ impl World {
             }
             s.points.entry(n).or_default().push(point.to_owned());
         }
-        self.tell(Hint::Ticket(Some(n)));
+        self.tell(Hint::Ticket(n));
         let added = SentAdded {
             ok: true,
             url: format!("https://example.com/acme/acme-web/issues/{n}"),
@@ -3869,7 +3877,7 @@ impl World {
             }
             changed
         };
-        self.tell(Hint::Ticket(Some(n)));
+        self.tell(Hint::Ticket(n));
         self.tell(Hint::Tickets);
         reply(200, &SentChanged { number: n, changed })
     }

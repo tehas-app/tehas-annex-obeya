@@ -11,7 +11,7 @@ use std::collections::BTreeSet;
 use serde::Serialize;
 
 use crate::web::App;
-use obeya_core::answers::{EntryKind, Verbatim};
+use obeya_core::answers::EntryKind;
 use obeya_core::asks::PressKind;
 use obeya_core::decide::blueprint::Pressed;
 use obeya_core::decide::releases::Slot;
@@ -613,7 +613,7 @@ struct ChatLine {
 #[derive(Debug, Serialize)]
 struct ProgressRead {
     number: u64,
-    says: obeya_core::answers::Fields,
+    says: Option<String>,
     progress: decide::frozen::Progress,
     cannot: &'static str,
     estimate: decide::frozen::Estimate,
@@ -785,29 +785,31 @@ async fn read_ticket(ctx: &Ctx<'_>, args: &Args) -> What {
                     text: e.text.clone(),
                 })
                 .collect();
-            let q = v.read_as::<obeya_core::answers::Question>("question");
             let state = &a.read.state;
+            // In Obeya's words, as `plain_view` rewrites the view: what
+            // the state says is industry's own, kept whole for a held one.
+            let says = if decide::state::is_held(&state.kind) {
+                state.says.clone()
+            } else {
+                obeya_core::plain::sentence(&state.says)
+            };
             What::Ticket(Box::new(read(TicketRead {
                 ticket: Viewed {
                     number: n,
                     title: a.read.title.clone(),
-                    // In Obeya's words (`plain_view`), which the view holds
-                    // as text, as `a.read` does.
-                    says: v
-                        .at("state")
-                        .text("says")
-                        .map(str::to_owned)
-                        .unwrap_or_else(|| state.says.clone()),
+                    says,
                     kind: state.kind.clone(),
                     stage: decide::state::stage(&state.kind),
                     text: a.read.text.clone(),
                     comments,
+                    question: a.read.question.as_ref().map(Asked::plain),
+                    // Whole documents Obeya does not read, given to the
+                    // model as industry sent them (the pass-through list).
                     actions: v.at("actions"),
-                    question: q.as_ref().map(Asked::of),
                     millwright: v.at("millwright"),
                     waits: v.at("waits"),
-                    pending: pending(&a.doc),
-                    blueprint: blueprint(&a.doc),
+                    pending: pending(&a.read),
+                    blueprint: blueprint(&a.read),
                 },
             })))
         }
@@ -897,11 +899,9 @@ pub struct Pending {
     rule: &'static str,
 }
 
-/// The press that waits in a ticket's view, when the view reads as one and
-/// a press waits.
-pub fn pending(view: &Verbatim) -> Option<Pending> {
-    let v = view.read::<obeya_core::answers::View>()?;
-    let w = v.waiting()?;
+/// The press that waits in a ticket's view, when a press waits.
+pub fn pending(view: &obeya_core::answers::View) -> Option<Pending> {
+    let w = view.waiting()?;
     let say = if w.stale {
         decide::presses::stale_said(w.kind, w.label)
     } else {
@@ -936,6 +936,15 @@ impl Asked {
             why: q.why.clone(),
         }
     }
+
+    /// As it came, with industry's why in Obeya's words: the view's own
+    /// sentences are plain (`plain_view`), read from the document.
+    pub(crate) fn plain(q: &obeya_core::answers::Question) -> Asked {
+        Asked {
+            choices: q.offered().map(|(l, _)| l.to_owned()).collect(),
+            why: q.why.as_deref().map(obeya_core::plain::sentence),
+        }
+    }
 }
 
 /// The blueprint a planning question offers to make the ticket's text, for
@@ -944,30 +953,29 @@ impl Asked {
 /// The drafted text is industry's, as it came.
 #[derive(Debug, Serialize)]
 pub(crate) struct Blueprint {
-    drafted: Option<obeya_core::answers::Fields>,
+    drafted: Option<String>,
     about: String,
 }
 
 /// The blueprint a ticket's view offers, when it offers one.
-pub(crate) fn blueprint(view: &Verbatim) -> Option<Blueprint> {
-    let view = view.fields();
-    let q = view.read_as::<obeya_core::answers::Question>("question");
-    let update = q
+pub(crate) fn blueprint(view: &obeya_core::answers::View) -> Option<Blueprint> {
+    let update = view
+        .question
         .as_ref()
         .and_then(|q| q.label_of(&obeya_core::asks::Choice::Update.word()))?;
-    let draft = view.array("logbook").and_then(|l| {
-        l.iter()
-            .rev()
-            .find(|e| e.text("kind") == Some(EntryKind::Question.word()))
-            .or_else(|| {
-                l.iter()
-                    .rev()
-                    .find(|e| e.text("kind") != Some(EntryKind::Opened.word()))
-            })
-            .cloned()
-    });
+    let draft = view
+        .logbook
+        .iter()
+        .rev()
+        .find(|e| e.kind == EntryKind::Question.word())
+        .or_else(|| {
+            view.logbook
+                .iter()
+                .rev()
+                .find(|e| e.kind != EntryKind::Opened.word())
+        });
     Some(Blueprint {
-        drafted: draft.map(|e| e.at("text")),
+        drafted: draft.map(|e| e.text.clone()),
         about: format!(
             "The drafted blueprint is the factory's newest comment. The answer \"{update}\" makes it the ticket's text."
         ),
@@ -1048,7 +1056,6 @@ async fn propose_press(ctx: &Ctx<'_>, left: &mut Left, args: &Args) -> What {
     }
     // Checked against what the ticket allows now. A read that fails offers
     // nothing, never a press unchecked (hard rule 4).
-    // Any yes is read by key, whether or not it reads as a view.
     let got = match &ctx.session {
         Some(session) => {
             let on = On {
@@ -1065,15 +1072,23 @@ async fn propose_press(ctx: &Ctx<'_>, left: &mut Left, args: &Args) -> What {
         }
         None => None,
     };
-    let view = got.as_ref().map(|t| t.doc.fields());
+    // The press rules and the question, each read as its own type from the
+    // view. A view that does not read as a whole may still give them; a
+    // press list that does not read refuses the press, never a default.
+    let rules = got.as_ref().and_then(|t| {
+        t.doc
+            .fields()
+            .read_as::<Vec<obeya_core::answers::Action>>("actions")
+    });
+    if got.is_some() && rules.is_none() {
+        return What::refused("that ticket's presses could not be read");
+    }
     // A press as the view lists it among its actions, each read by its word
     // as a PressKind.
     let action_of = |k: PressKind| {
-        view.and_then(|v| v.array("actions")).and_then(|l| {
-            l.iter()
-                .find(|x| x.text("kind").and_then(PressKind::of) == Some(k))
-                .cloned()
-        })
+        rules
+            .as_ref()
+            .and_then(|l| l.iter().find(|x| PressKind::of(&x.kind) == Some(k)))
     };
     if kind == PressKind::Reply && action_of(PressKind::Reply).is_none() {
         return What::refused("no question of the planner waits for a reply");
@@ -1093,16 +1108,27 @@ async fn propose_press(ctx: &Ctx<'_>, left: &mut Left, args: &Args) -> What {
     // An answer is one the question offers, by its label word for word,
     // read now, never the helper's own words (D26).
     if kind == PressKind::Answer {
-        let asked = view.and_then(|v| v.read_as::<obeya_core::answers::Question>("question"));
+        let asked = got.as_ref().and_then(|t| {
+            t.doc
+                .fields()
+                .read_as::<obeya_core::answers::Question>("question")
+        });
         if !asked.is_some_and(|q| choice.is_some_and(|c| q.choice_of(c).is_some())) {
             return What::refused("give one of the question's choices word for word");
         }
     }
-    let (mut enabled, mut why) = (true, None);
-    if let Some(rule) = action_of(kind) {
-        enabled = rule.truthy("enabled");
-        why = rule.text("why").map(obeya_core::plain::sentence);
-    }
+    // The press's own rule, read as `Action`: its enabled and its why, in
+    // Obeya's words. A rule that does not read refused above, as unreadable;
+    // a list that does read and does not name this kind offers the press as
+    // before, enabled, for industry to keep or refuse (as it does with no
+    // session, where there is nothing to check).
+    let (enabled, why) = match action_of(kind) {
+        Some(rule) => (
+            rule.enabled,
+            rule.why.as_deref().map(obeya_core::plain::sentence),
+        ),
+        None => (true, None),
+    };
     left.offers.push(Offer {
         label: decide::presses::press_label(
             kind,
@@ -1358,7 +1384,7 @@ async fn read_progress(ctx: &Ctx<'_>, args: &Args) -> What {
     }
     What::Progress(Box::new(ProgressRead {
         number: n,
-        says: got.doc.fields().at("state").at("says"),
+        says: got.view.as_ref().map(|v| v.state.says.clone()),
         progress: p,
         cannot: decide::frozen::FROZEN_CANNOT,
         estimate: e,
@@ -1591,9 +1617,7 @@ mod tests {
     fn a_progress_read_is_marked_before_what_to_say() {
         let p = ProgressRead {
             number: 7,
-            says: obeya_core::answers::Verbatim::parse(br#""Building""#)
-                .unwrap()
-                .into_fields(),
+            says: Some("Building".into()),
             progress: decide::frozen::Progress::default(),
             cannot: "c",
             estimate: decide::frozen::estimate(&[], None, None),

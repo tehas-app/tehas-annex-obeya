@@ -649,8 +649,12 @@ pub(super) const NOT_A_PRESS: &str = "That is not a press.";
 pub(super) fn with_stage(app: &App, factory: &str, n: u64, view: Verbatim) -> PageView {
     let mut plain = view;
     plain.plain_view();
-    let state = plain.fields().at("state");
-    let kind = decide::state::kind_of(state.text("kind").unwrap_or(""), state.text("phase"));
+    // The state is read as its own type. One that does not read is given
+    // no kind, no stage and no frozen by the server: the page keeps the
+    // list's own words for it, never a stage this server guessed (rule 4).
+    let state = plain
+        .fields()
+        .read_as::<obeya_core::answers::ViewState>("state");
     let mut doc = plain.into_fields();
     // A document that is not an object is passed through as it came.
     if doc.is_object_it() {
@@ -658,14 +662,23 @@ pub(super) fn with_stage(app: &App, factory: &str, n: u64, view: Verbatim) -> Pa
         let link = decide::tickets::try_it(preview.as_ref());
         doc.drop_keys(&["preview"]);
         doc.set("tryIt", &link);
-        // The page names a plugin's phase by Obeya's kind, as on the list.
-        // Written only when the state is there and an object, as before.
-        doc.set_in("state", "kind", &kind);
-        doc.set("stage", &decide::state::stage(&kind));
-        let listed = app.ticket(factory, n);
-        let frozen =
-            decide::state::frozen_now(&kind, listed.as_ref().map(|t| (t.frozen, t.kind.as_str())));
-        doc.set("frozen", &frozen);
+        if let Some(s) = &state {
+            // The page names a plugin's phase by Obeya's kind, as on the list.
+            let kind = s.obeya_kind();
+            doc.set_in("state", "kind", &kind);
+            doc.set("stage", &decide::state::stage(&kind));
+            let listed = app.ticket(factory, n);
+            let frozen = decide::state::frozen_now(
+                &kind,
+                listed.as_ref().map(|t| (t.frozen, t.kind.as_str())),
+            );
+            doc.set("frozen", &frozen);
+        } else {
+            // A state that does not read is said with the one word Obeya
+            // has for an unreadable stage, and gets no stage and no frozen
+            // of the server's making: never a stage guessed (rule 4).
+            doc.set_in("state", "says", &decide::state::stage_name(""));
+        }
     }
     PageView { doc }
 }
@@ -1763,16 +1776,16 @@ async fn hint(app: &Arc<App>, factory: &str, login: &str, session: &str, h: Hint
             }
         }
         Hint::Releases => app.hub.to_factory(factory, News::ReleasesChanged),
+        // A hint only names what its data read as, in the adapter: a
+        // ticket event whose data did not read never became this hint.
         Hint::Ticket(n) => {
-            if let Some(n) = n {
-                app.hub.to_factory(factory, News::TicketChanged { n });
-                millwright_round(app, factory, session, n).await;
-            }
+            app.hub.to_factory(factory, News::TicketChanged { n });
+            millwright_round(app, factory, session, n).await;
             if let Err(Down::SignIn) = app.refresh(factory, session).await {
                 return false;
             }
         }
-        Hint::Refill(Some(r)) => refill(app, factory, &r),
+        Hint::Refill(r) => refill(app, factory, &r),
         Hint::SignedOut => return false,
         // To the person's own pages, as each person's stream from industry
         // carries it once: to the factory's it would come once a person.
@@ -1780,9 +1793,8 @@ async fn hint(app: &Arc<App>, factory: &str, login: &str, session: &str, h: Hint
             app.hub
                 .to_person(login, factory, News::Factory { name, envelope });
         }
-        // A refill that does not read is passed over, never guessed, and
-        // so is a kind Obeya does not act on.
-        Hint::Refill(None) | Hint::Other => {}
+        // A kind Obeya does not act on is passed over.
+        Hint::Other => {}
     }
     true
 }

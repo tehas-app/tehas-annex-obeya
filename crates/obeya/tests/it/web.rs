@@ -661,6 +661,31 @@ async fn a_ticket_chat_is_made_on_first_open_and_presses_go_to_industry() {
 }
 
 #[tokio::test]
+async fn a_state_that_does_not_read_gives_the_page_no_stage_at_all() {
+    // The page is never given a stage the server guessed: a state that
+    // does not read makes the ticket's view unreadable (rule 4, A6,
+    // OB-46), and the page is told so. A whole view whose state reads
+    // gets the stage, the kind and the frozen added, as the test above
+    // this one shows.
+    let (w, c) = signed_in().await;
+    let mut v = crate::common::view(431, "needs_person", "Stopped, needs a person", json!([]));
+    v["state"]["says"] = json!(7);
+    w.industry.set(Ask::Ticket(431), v);
+    let view = w
+        .call(Method::GET, &format!("{F}/t/431/view"), None, Some(&c))
+        .await;
+    assert_eq!(
+        (view.status, view.body["error"].as_str()),
+        (
+            502,
+            Some("Obeya cannot reach the factory's records just now. Try again soon.")
+        ),
+        "{}",
+        view.text
+    );
+}
+
+#[tokio::test]
 async fn a_frozen_ticket_is_not_held_and_its_comments_wait() {
     let (w, c) = signed_in().await;
     w.call(Method::GET, &format!("{F}/tickets"), None, Some(&c))
@@ -2000,9 +2025,9 @@ async fn industrys_hints_reach_the_page_each_by_its_kind() {
         tokio::time::sleep(std::time::Duration::from_millis(10)).await;
     }
     w.industry.hint(Hint::Releases).await;
-    w.industry.hint(Hint::Ticket(Some(431))).await;
-    // What does not read, and a kind Obeya does not act on, are passed over.
-    w.industry.hint(Hint::Refill(None)).await;
+    w.industry.hint(Hint::Ticket(431)).await;
+    // A kind Obeya does not act on is passed over; an event whose data
+    // does not read never became a hint at all (the adapter's own test).
     w.industry.hint(Hint::Other).await;
     let envelope = r#"{"api":1,"source":"acme","when":"after","key":"2026-11-18T11:50:00Z","at":"2026-11-18T11:50:00Z","event":"factory.limit-changed","data":{"state":"none"}}"#;
     w.industry
@@ -2012,10 +2037,10 @@ async fn industrys_hints_reach_the_page_each_by_its_kind() {
         })
         .await;
     w.industry
-        .hint(Hint::Refill(Some(RefillHint {
+        .hint(Hint::Refill(RefillHint {
             release: "0.11 Next".to_owned(),
             tickets: vec![431],
-        })))
+        }))
         .await;
     let (said, _) = heard(&mut body).await;
     assert!(said.iter().any(|e| e.event == "releases"), "{said:?}");
@@ -2829,8 +2854,8 @@ async fn each_close_that_does_not_hold_is_refused_with_its_own_sentence() {
 
 /// The console of a ticket's work as the page reads it, as bytes: nothing
 /// to show, and a piece checked and cleaned. A piece's size is never less
-/// than where the next piece starts, and when industry's size does not
-/// read, the size is where the next piece starts.
+/// than where the next piece starts. A size that does not read makes the
+/// console unreadable, not a silent none (A6, OB-46).
 #[tokio::test]
 async fn the_console_the_page_reads_is_written_key_by_key_in_order() {
     let (w, c) = signed_in().await;
@@ -2861,7 +2886,7 @@ async fn the_console_the_page_reads_is_written_key_by_key_in_order() {
     );
     w.industry.set(
         Ask::Console(440),
-        json!({"run": "work-440-2", "live": false, "offset": 20, "next": 32, "size": "32",
+        json!({"run": "work-440-2", "live": false, "offset": 20, "next": 32, "size": 32,
             "text": "test result: ok"}),
     );
     let r = w
@@ -2879,6 +2904,29 @@ async fn the_console_the_page_reads_is_written_key_by_key_in_order() {
             r#"{"run":"work-440-2","live":false,"offset":20,"next":32,"size":32,"text":"test result: ok"}"#
         )
     );
+    // A size that does not read is no piece: the console is unreadable,
+    // and the page is told so, never given a piece with a size of the
+    // server's making (A6, OB-46).
+    w.industry.set(
+        Ask::Console(440),
+        json!({"run": "work-440-2", "live": false, "offset": 20, "next": 32, "size": "32",
+            "text": "test result: ok"}),
+    );
+    let r = w
+        .call(
+            Method::GET,
+            &format!("{F}/t/440/session?offset=20"),
+            None,
+            Some(&c),
+        )
+        .await;
+    assert_eq!(
+        (r.status, r.body["error"].as_str()),
+        (
+            502,
+            Some("Obeya cannot reach the factory's records just now. Try again soon.")
+        )
+    );
     let sent: Vec<Sent> = w
         .industry
         .calls(&Ask::Console(440))
@@ -2890,6 +2938,7 @@ async fn the_console_the_page_reads_is_written_key_by_key_in_order() {
         [
             Sent::Offset(None),
             Sent::Offset(Some(10)),
+            Sent::Offset(Some(20)),
             Sent::Offset(Some(20))
         ]
     );

@@ -533,7 +533,7 @@ fn each_envelope_of_the_stream_is_passed_on_as_it_came() {
     let mut envelopes = Vec::new();
     for (kind, data) in events_of(&text("events.envelopes.sse")) {
         match read::hint_of(&kind, data.as_bytes()) {
-            Hint::Factory { name, envelope } => {
+            Some(Hint::Factory { name, envelope }) => {
                 assert_eq!(name, kind);
                 assert_eq!(envelope, data, "{name}: as it came");
                 let e: Value = serde_json::from_str(&envelope).unwrap();
@@ -553,10 +553,14 @@ fn each_envelope_of_the_stream_is_passed_on_as_it_came() {
             "factory.limit-changed"
         ]
     );
-    // A name the kit does not list, and an envelope that is not one line
-    // of a JSON object, are passed over: never guessed or rewritten.
+    // A name the kit does not list is passed over; an envelope that is
+    // not one line of a JSON object is no hint: what cannot be read is
+    // never passed on or rewritten (A6, OB-46).
     let one = r#"{"api":1,"event":"cycle.started"}"#;
-    assert_eq!(read::hint_of("cycle.renamed", one.as_bytes()), Hint::Other);
+    assert_eq!(
+        read::hint_of("cycle.renamed", one.as_bytes()),
+        Some(Hint::Other)
+    );
     for bad in [
         "{\"api\":1,\n\"event\":\"cycle.started\"}",
         "[1]",
@@ -565,7 +569,7 @@ fn each_envelope_of_the_stream_is_passed_on_as_it_came() {
     ] {
         assert_eq!(
             read::hint_of("cycle.started", bad.as_bytes()),
-            Hint::Other,
+            None,
             "{bad}"
         );
     }
@@ -578,7 +582,11 @@ fn each_envelope_of_the_stream_is_passed_on_as_it_came() {
 fn the_reserved_plugin_and_annex_subjects_are_passed_over() {
     for kind in ["plugin-x", "annex-x"] {
         let one = format!(r#"{{"api":1,"event":"{kind}"}}"#);
-        assert_eq!(read::hint_of(kind, one.as_bytes()), Hint::Other, "{kind}");
+        assert_eq!(
+            read::hint_of(kind, one.as_bytes()),
+            Some(Hint::Other),
+            "{kind}"
+        );
     }
 }
 
@@ -993,11 +1001,11 @@ async fn obeyas_client_reads_industrys_answers_over_http() {
             hints.as_slice(),
             [
                 Hint::Queue,
-                Hint::Ticket(Some(432)),
+                Hint::Ticket(432),
                 Hint::Queue,
                 Hint::Tickets,
                 Hint::Releases,
-                Hint::Refill(Some(_)),
+                Hint::Refill(_),
                 Hint::SignedOut,
             ]
         ),
@@ -2251,11 +2259,11 @@ async fn the_hints_are_obeyas_kinds() {
             over_http.as_slice(),
             [
                 Hint::Queue,
-                Hint::Ticket(Some(432)),
+                Hint::Ticket(432),
                 Hint::Queue,
                 Hint::Tickets,
                 Hint::Releases,
-                Hint::Refill(Some(r)),
+                Hint::Refill(r),
                 Hint::SignedOut,
             ] if r.tickets == [432] && r.release.starts_with("0.11 ")
         ),
@@ -2269,20 +2277,15 @@ async fn the_hints_are_obeyas_kinds() {
     assert!(a.keyed && a.session && a.body.is_empty());
     // A comment is no hint; a kind Obeya does not act on, `chat` among
     // them, is passed on as one it passes over; data that does not read
-    // names nothing.
+    // makes no hint, and no guess (A6, OB-46).
     assert_eq!(read::hint(b": keep\n\n"), None);
     assert_eq!(
         read::hint(b"event: chat\ndata: {\"issue\": 431}\n\n"),
         Some(Hint::Other)
     );
-    assert_eq!(
-        read::hint(b"event: ticket\ndata: not json\n\n"),
-        Some(Hint::Ticket(None))
-    );
-    assert_eq!(
-        read::hint(b"event: refill\ndata: {}\n\n"),
-        Some(Hint::Refill(None))
-    );
+    assert_eq!(read::hint(b"event: ticket\ndata: not json\n\n"), None);
+    assert_eq!(read::hint(b"event: ticket\ndata: {}\n\n"), None);
+    assert_eq!(read::hint(b"event: refill\ndata: {}\n\n"), None);
 }
 
 /// What each named method sends is what its caller sends today, byte for
@@ -2729,7 +2732,9 @@ fn a_field_dropped_from_a_yes_is_unreadable_not_empty() {
         }
     }
     // A piece of the console without its run is no piece; one with none is
-    // that nothing has a console. A size that does not read is none.
+    // that nothing has a console. A size that does not read makes the whole
+    // console unreadable, never a piece with a silent none for its size
+    // (A6, OB-46).
     assert!(read::console(200, br#"{"live": true}"#).is_err());
     assert_eq!(
         read::console(200, br#"{"run": null}"#),
@@ -2737,10 +2742,10 @@ fn a_field_dropped_from_a_yes_is_unreadable_not_empty() {
     );
     let mut s = body("session.json");
     s["size"] = json!("212");
-    let Ok(Console::Piece(p)) = read::console(200, s.to_string().as_bytes()) else {
-        panic!("a piece")
-    };
-    assert_eq!(p.size, None);
+    assert_eq!(
+        read::console(200, s.to_string().as_bytes()),
+        Err(Fail::Unreadable)
+    );
     // A close's sentence is text, never anything else.
     let mut c = body("act.close.json");
     for said in [json!(7), Value::Null] {
@@ -3049,7 +3054,8 @@ async fn the_plugin_skills_wait_ten_seconds_at_most() {
 
 /// Industry 2.0 always sends these fields inside an answer, so one left out
 /// makes the answer unreadable, never one of an older industry (rule 4).
-/// One that is there and does not read stays as it was read before.
+/// One that is there and does not read is unreadable with it (A6, OB-46),
+/// never a silent none.
 #[test]
 fn a_field_industry_always_sends_left_out_is_unreadable() {
     let tickets = |v: &Value| read::tickets(200, v.to_string().as_bytes());
@@ -3060,7 +3066,11 @@ fn a_field_industry_always_sends_left_out_is_unreadable() {
     }
     let mut t = body("tickets.json");
     t["tickets"][0]["preview"] = json!({"state": 3});
-    assert_eq!(tickets(&t).unwrap().tickets[0].preview, None);
+    assert_eq!(
+        tickets(&t),
+        Err(Fail::Unreadable),
+        "a row whose preview does not read"
+    );
 }
 
 /// A field added inside 2.x: industry's answers only gain optional fields

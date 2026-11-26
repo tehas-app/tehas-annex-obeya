@@ -246,9 +246,10 @@ pub(crate) fn stream_refused(status: u16, bytes: &[u8]) -> Down {
 }
 
 /// One event of industry's stream, its framing taken off, as a hint. A
-/// comment (`: keep`) is none.
+/// comment (`: keep`) is none, and so is an event whose data does not
+/// read: what cannot be read is never acted on (A6, OB-46).
 pub fn hint(bytes: &[u8]) -> Option<Hint> {
-    event(bytes).map(|(kind, data)| hint_of(&kind, data.as_bytes()))
+    event(bytes).and_then(|(kind, data)| hint_of(&kind, data.as_bytes()))
 }
 
 /// One server-sent event's kind and data. A comment (`: keep`) is none.
@@ -272,25 +273,30 @@ fn event(bytes: &[u8]) -> Option<(String, String)> {
     Some((kind, data))
 }
 
-/// A hint of kind `kind` whose data is `data`. Data that does not read
-/// names nothing; a kind Obeya does not act on is `Other`.
-pub fn hint_of(kind: &str, data: &[u8]) -> Hint {
-    let raw = data;
-    let data = Verbatim::parse(data).ok();
+/// A hint of kind `kind` whose data is `data`. A kind whose data Obeya
+/// reads (`ticket`, `refill`) is a hint only when that data reads: an
+/// event whose data does not read is no hint, and Obeya never refreshes
+/// for a ticket or a release it guessed (A6, OB-46). A factory event
+/// without its envelope is no hint either; a kind Obeya does not act on
+/// is `Other`.
+pub fn hint_of(kind: &str, data: &[u8]) -> Option<Hint> {
     match kind {
-        "tickets" => Hint::Tickets,
-        "queue" => Hint::Queue,
-        "releases" => Hint::Releases,
-        "ticket" => Hint::Ticket(
-            data.as_ref()
-                .and_then(Verbatim::read::<TicketHint>)
-                .map(|t| t.issue),
-        ),
-        "refill" => Hint::Refill(data.as_ref().and_then(Verbatim::read::<RefillHint>)),
-        "signed_out" => Hint::SignedOut,
-        k => match (FACTORY_EVENTS.iter().find(|n| **n == k), envelope(raw)) {
-            (Some(name), Some(envelope)) => Hint::Factory { name, envelope },
-            _ => Hint::Other,
+        "tickets" => Some(Hint::Tickets),
+        "queue" => Some(Hint::Queue),
+        "releases" => Some(Hint::Releases),
+        "ticket" => Verbatim::parse(data)
+            .ok()
+            .and_then(|d| d.read::<TicketHint>())
+            .map(|t| Hint::Ticket(t.issue)),
+        "refill" => Verbatim::parse(data)
+            .ok()
+            .and_then(|d| d.read::<RefillHint>())
+            .map(Hint::Refill),
+        "signed_out" => Some(Hint::SignedOut),
+        k => match (FACTORY_EVENTS.iter().find(|n| **n == k), envelope(data)) {
+            (Some(name), Some(envelope)) => Some(Hint::Factory { name, envelope }),
+            (None, _) => Some(Hint::Other),
+            (Some(_), None) => None,
         },
     }
 }

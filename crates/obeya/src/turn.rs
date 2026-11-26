@@ -165,16 +165,24 @@ fn system(
         }
         if let Some(doc) = view {
             let v = doc.fields();
+            // The parts Obeya reads are read as their own types; one that
+            // does not read is null to the model, never a guess.
+            let state = v.read_as::<obeya_core::answers::ViewState>("state");
             let q = v.read_as::<obeya_core::answers::Question>("question");
+            let read = doc.read::<obeya_core::answers::View>();
             let frozen = app.ticket(factory, n).filter(|t| t.frozen);
-            let kind = v.at("state").text("kind").unwrap_or("").to_owned();
+            // A kind that does not read is none: no session is claimed
+            // open, and no turn is said to be whose, never a default kind.
+            let kind = state.as_ref().map(|s| s.kind.clone());
             let lines = p.lines(&chat.cid)?;
             // D16: a press that waits for the factory, the drafted blueprint
             // a question offers to file, an open session, and a turn the
             // person's own press started.
             let brief = Brief {
-                says: v.at("state").at("says"),
-                text: v.at("text"),
+                says: state.map(|s| s.says),
+                text: v.read_as::<String>("text"),
+                // Whole documents Obeya does not read, given to the model
+                // as industry sent them (the pass-through list).
                 actions: v.at("actions"),
                 question: q.as_ref().map(tools::Asked::of),
                 millwright: v.at("millwright"),
@@ -183,19 +191,23 @@ fn system(
                     .as_ref()
                     .filter(|t| decide::state::own_frozen(&t.kind))
                     .map(|_| doc.progress()),
-                pending: tools::pending(doc),
-                blueprint: tools::blueprint(doc),
-                session: decide::state::blueprint_open(&kind)
-                    .then(|| format!("{SESSION_IS_OPEN} {SESSION_OPEN}")),
-                turn: decide::blueprint::own_turn(
-                    &kind,
-                    crate::web::newest_press(&lines, n),
-                    doc.progress().since,
-                    &decide::blueprint::others_pressed(&doc.presses(), login),
-                )
-                .then_some(OwnTurn {
-                    started_by: "the person's own press",
-                    say: decide::blueprint::OWN_TURN,
+                pending: read.as_ref().and_then(tools::pending),
+                blueprint: read.as_ref().and_then(tools::blueprint),
+                session: kind.as_deref().and_then(|k| {
+                    decide::state::blueprint_open(k)
+                        .then(|| format!("{SESSION_IS_OPEN} {SESSION_OPEN}"))
+                }),
+                turn: kind.as_ref().and_then(|k| {
+                    decide::blueprint::own_turn(
+                        k,
+                        crate::web::newest_press(&lines, n),
+                        doc.progress().since,
+                        &decide::blueprint::others_pressed(&doc.presses(), login),
+                    )
+                    .then_some(OwnTurn {
+                        started_by: "the person's own press",
+                        say: decide::blueprint::OWN_TURN,
+                    })
                 }),
                 untrusted: true,
             };
@@ -233,8 +245,8 @@ fn system(
 /// came (`Verbatim`), and Obeya's own reading of them.
 #[derive(Serialize)]
 struct Brief {
-    says: Fields,
-    text: Fields,
+    says: Option<String>,
+    text: Option<String>,
     actions: Fields,
     question: Option<tools::Asked>,
     millwright: Fields,
