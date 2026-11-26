@@ -30,7 +30,8 @@ export const name = "built";
  * "debug-nofile", the same for someone who may not file it (D17); with
  * "labels-only", of a factory kept by labels alone, with no press on a
  * ticket and no releases (D25); with "search-unread", of a search of the
- * person's chats that cannot be read.
+ * person's chats that cannot be read; with "changes-unread", of #424,
+ * whose pull requests industry could not read.
  * @param {string} [sample]
  */
 async function fresh(sample) {
@@ -45,7 +46,8 @@ async function fresh(sample) {
     : sample === "debug" ? JSON.stringify({ experimental: "on" })
     : sample === "debug-nofile" ? JSON.stringify({ experimental: "on", report: "none" })
     : sample === "labels-only" ? JSON.stringify({ kept: "labels" })
-    : sample === "search-unread" ? JSON.stringify({ search: "unread" }) : undefined;
+    : sample === "search-unread" ? JSON.stringify({ search: "unread" })
+    : sample === "changes-unread" ? JSON.stringify({ changes: "unread" }) : undefined;
   const reset = await fetchHere(SERVER + "/fixture/reset", { method: "POST", headers: { origin: SERVER }, body });
   if (!reset.ok) throw new Error("the fixture would not reset: " + reset.status);
 }

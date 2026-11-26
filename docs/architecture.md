@@ -1,7 +1,7 @@
 # How Obeya plugs into tehas and industry
 
 Date: 2026-11-18, kept current since. Status: the architecture of Obeya
-as built for v1.0.0-alpha.1, at the tip of `refactor/coding-standard-v2`
+as built for v1.0.0-beta.1 (the API freeze; the Contract is add-only from it), at the tip of `refactor/coding-standard-v2`
 (graded "adopting" at 03641eb, the final grade before alpha.1). It began as a proposal for the owner;
 the decisions are in `decisions.md` and the details in
 `specs/2026-11-18-obeya.md`. What is not yet as the rubric asks is
@@ -228,23 +228,29 @@ only that way.
   so a retry works. With `LocalMemory` nothing changes, as its removal is
   one statement. With `VipuneMemory` a refusal of its refill comes after
   the local index has forgotten the lines, so the chat stays but its
-  words may no longer be found. If memory forgets and the store then fails, the store's
-  failure is answered, saying the lines are gone from search. Forgetting
-  first is the safe side of hard rule 3. `ChatRemoved` goes out only once
-  the store has removed. The store says a removal it committed apart from
-  a step after the commit (the watch rows, the checkpoint, the vacuum):
-  it answers `Removal { done, after }`, and a failure only for a removal
-  that did not happen. An `after` failure is logged, and the chat or the
-  history counts as removed, so the pages hear it is gone. The clearing still reads the
-  chat list first, so the pages can be told, and chats that cannot be
-  read stop it before anything is removed. Decided by work-69 as chief,
-  2026-11-25, for the owner's review.
+  words may no longer be found. If memory forgets and the store then
+  fails, the store's failure is answered, saying the lines are gone from
+  search. Forgetting first is the safe side of hard rule 3. `ChatRemoved`
+  goes out only once the store has removed. The store says a removal it
+  committed apart from a step after the commit (the watch rows, the
+  checkpoint, the vacuum): it answers `Removal { done, after }`, and a
+  failure only for a removal that did not happen. Where more than one
+  step fails, `after` is the watch rows' failure. An `after` failure is
+  logged, and the chat or the history counts as removed, so the pages
+  hear it is gone. After a failed checkpoint or vacuum, the removed
+  words may stay on disk, in the write-ahead log or in freed pages,
+  until the next checkpoint that succeeds. Search and memory are still
+  clear of them in the same step. The clearing still reads the chat list
+  first, so the pages can be told, and chats that cannot be read stop it
+  before anything is removed. Decided by work-69 as chief, 2026-11-25,
+  for the owner's review.
 
 ### 8. The look
 
 - The beesknees26 theme and the logo and logotype come from the pinned
-  tehas kit (A20, D23): on this branch one commit of tehas's
-  `refactor/coding-standard-v2`, unsigned, until tehas 2.0.0 at the trio.
+  tehas kit (A20, D23): since OB-22 tehas-factory's signed release
+  v2.0.0-alpha.1, pulled again at tehas's beta if the kit moved and at
+  its final.
   `scripts/tehas.py` pulls them and writes a manifest in the format
   `cargo xtask tehas pull` uses in tehas-industry (B2). Never edited by
   hand.
@@ -260,10 +266,8 @@ only that way.
   one kit page store (`obeya-page.state.js`) that the islands read and only
   the page's controller (`obeya-page.js`) writes; the controller keeps the
   address, the dialogs, the live stream and the calls to Obeya's server.
-  The kit is pulled with `scripts/tehas.py`. On this branch it is an
-  unsigned pull of one commit on tehas's `refactor/coding-standard-v2`
-  (`pull-branch`), which the gate takes only on a pull request into this
-  branch; at the trio it moves to tehas's signed v2.0.0 tag. The page runs under `script-src 'self'` with no inline script.
+  The kit is pulled with `scripts/tehas.py pull` from tehas's signed
+  v2.0.0-alpha.1 since OB-22. The page runs under `script-src 'self'` with no inline script.
 
 ### 9. Where the pure decisions live
 
@@ -534,9 +538,9 @@ move, the frozen list, is written out under "Contract" below.
 | The host bridge: `GET /bridge/<f>.json`, the fragment's fields, the note sentences | industry's workshop | `crates/core/src/bridge.rs` (fields), `src/web.rs:638,697-729` (route, key) | the note sentences written once since O6.3, in `decide::state::Wait::text` (`crates/core/src/decide/state.rs:312-313`), at the fork again at `src/decide.rs:715-716`; `rfc3339` lives in bridge.rs and is used by debug.rs and fixture.rs | `bridge-fragment` | O6 |
 | The page API's routes, and what its statuses mean | Obeya's pages | `src/web/api.rs:78-394`; on the page, since O8.3, `assets/obeya-routes.js` (the client, `PATH` for the feeds and the stream, an ask for each route), the statuses read in `MEANS` and `meaning` in `assets/obeya-answers.js`; `assets/test/routes.test.mjs` holds the asks equal to the router both ways (`GET /api/me` the one exception) | none since O8.5b: every caller asks by name (the controller and the lazy parts since O8.4, the chat's presses since O8.5a, the board's, the commands' and the account's since O8.5b), `P.call` and `P.api` are gone, and the client is private to obeya-routes.js; no raw status compares outside the data and routes modules (the live stream's end reads the why the data module gives); the kit's I/O only in the data and routes modules | `page-api-routes`, `page-statuses`, `page-requests` | none |
 | The page's addresses `/f/<f>/`, `/c/<cid>`, `/t/<n>` | Obeya's pages | `src/web.rs:618-636`; on the page `assets/obeya-route.js` since O8.10: `baseOf` the `/f/<f>` base, `chatAt` a chat's or a ticket's own address under it, and the routes after it | `/f/{f}/` also at `src/main.rs:354`, `crates/core/src/bridge.rs:111`; in JS none since O8.10. At the fork 4: obeya-markdown.js 2, obeya-log.model.js 1, and obeya-page.js 1, which built the `/f/` base | `page-addresses` | done on the page (O8.10) |
-| The live stream `/api/f/<f>/live`, server-sent events since O8.8 (named by kind, the data the same JSON with `kind`, D29), its event kinds | Obeya's pages | `src/live.rs` on the server since O8.7: `News`, one variant a kind, written kind first with today's bytes (a test pins each), `News::name`, and `News::frame`, the event as the stream writes it; on the page `assets/obeya-events.js` (`LIVE`) since O8.6, today's words keyed by `News`'s variants; these are Obeya's own kinds and keep its words (D30); the factory's events go under the kit's names, `answers::FACTORY_EVENTS`, which `tests/it/industry_samples.rs` holds equal to the kit's `names` in `kit/events.js` (api/events.txt), the same at tehas 422328ba (O8.15) | at the fork 24 writes: web/api.rs 10 (one a search hit of the same form), web/chat.rs 8, web.rs 6; since O8.7 none outside live.rs; the 2 the check counted after it, neither a live event, are named by their owners since DRY-R6: the search hits are `Hit` in web/api.rs, and the fixture's closed ticket state is built by `state_of` as every other, so the check counts 0; read by kind in `assets/obeya-page.js` 7 and `obeya-page.state.js` 5 (O8.1), through `LIVE` since O8.6, which the check counts 0; `refill` had no reader and is not sent since O8.7 (D27) | `live-event-kinds`, `live-kinds-pages` | O8 (O8.6 to O8.9) |
+| The live stream `/api/f/<f>/live`, server-sent events since O8.8 (named by kind, the data the same JSON with `kind`, D29), its event kinds | Obeya's pages | `src/live.rs` on the server since O8.7: `News`, one variant a kind, written kind first with today's bytes (a test pins each), `News::name`, and `News::frame`, the event as the stream writes it; on the page `assets/obeya-events.js` (`LIVE`) since O8.6, today's words keyed by `News`'s variants; these are Obeya's own kinds and keep its words (D30); the factory's events go under the kit's names, `answers::FACTORY_EVENTS`, which `tests/it/industry_samples.rs` holds equal to the kit's `names` in `kit/events.js` (api/events.txt), the same at tehas 422328ba (O8.15) and at its signed v2.0.0-alpha.1 (OB-22) | at the fork 24 writes: web/api.rs 10 (one a search hit of the same form), web/chat.rs 8, web.rs 6; since O8.7 none outside live.rs; the 2 the check counted after it, neither a live event, are named by their owners since DRY-R6: the search hits are `Hit` in web/api.rs, and the fixture's closed ticket state is built by `state_of` as every other, so the check counts 0; read by kind in `assets/obeya-page.js` 7 and `obeya-page.state.js` 5 (O8.1), through `LIVE` since O8.6, which the check counts 0; `refill` had no reader and is not sent since O8.7 (D27) | `live-event-kinds`, `live-kinds-pages` | O8 (O8.6 to O8.9) |
 | The shell's `data-obeya-*` attributes | Obeya's pages | `src/assets.rs:101`, `assets/obeya.html`; on the page `shell(d)` in `assets/obeya-routes.js` since O8.12, read once for each document, which the routes' paths, obeya-page.js and, through `use(d, css)`, obeya-kit.js's stylesheet links read | `FALLBACK_SHELL` (`src/assets.rs:90-106`); at the fork the factory read twice (`obeya-routes.js`, `at`, and `obeya-page.js:45`) and the CSS map parsed in obeya-kit.js; on the page none since O8.12 | `pages-json-parse` (the CSS map) | O8; done on the page (O8.12) |
-| The kit (`vendor/tehas` at tehas-factory's `refactor/coding-standard-v2` 422328ba since O8.15, unsigned; `host/fun/kit`, linked as `assets/kit`) | tehas | `vendor/tehas/MANIFEST`, written by `scripts/tehas.py` | its file list again in `src/assets.rs:295-305`, `scripts/tehas.py:60-67`; `build.rs` reads it from the kit's own `MANIFEST` since OB-60b | none | done (O8.15) |
+| The kit (`vendor/tehas` at tehas-factory's signed v2.0.0-alpha.1 since OB-22, before it `refactor/coding-standard-v2` 422328ba unsigned since O8.15; `host/fun/kit`, linked as `assets/kit`) | tehas | `vendor/tehas/MANIFEST`, written by `scripts/tehas.py` | its file list again in `src/assets.rs:295-305`, `scripts/tehas.py:60-67`; `build.rs` reads it from the kit's own `MANIFEST` since OB-60b | none | done (O8.15) |
 | Browser storage keys, `BroadcastChannel obeya-presses:<f>`, page events | browser | the channel and the page's event names in `assets/obeya-events.js` (`windows`, `islandEvent`) since O8.6, and islands speak through the kit's `emit`; since O8.14 the storage keys in `assets/obeya-page.state.js` (`KEPT`), which obeya-page.js, obeya-composer.render.js and obeya-log.render.js import and obeya-columns.js reads from the page (`P.kept`) | before O8.14: `localStorage` 6 lines in obeya-columns.js, obeya-composer.render.js, obeya-page.js; `obeya-log-hidden` in two; none since; the channel, the island key and the forged document events 6 (O8.1): obeya-acts.render.js 2, obeya-parts.render.js 2, obeya-page.js 1, obeya-prioritize.js 1; 0 since O8.6 (View session, Debug output and Prioritize said by the chat and ticket islands) | `page-events` | O8 (O8.6, O8.14) |
 | `GET /health`, `POST /fixture/reset` | the unit, the oracle | the routes in `src/web.rs` (`App::reset`, through `web::Fixture`); the reset's words in `src/fixture.rs` (`ResetAsk`), and the fixture's `config::Config` in `fixture::site` since O7.2h | none since O7.2h: main.rs sets only the `--gateway` model on `fixture::site`'s config. Before it the reset words were read in web.rs and the fixture's config written in main.rs (`fixture_config`) | `program-fixture`, `fixture-web` | done (O7.2h) |
 | Release assets, tehas's release downloads | industry, tehas | `scripts/pack-release.sh`, `scripts/tehas.py` | none | none | none |
@@ -559,6 +563,7 @@ move, the frozen list, is written out under "Contract" below.
 | Limit names (the page's `limit` words for a refused message) | `src/web/api.rs` `limit_word`, beside its one caller, since O6.7 | none in Rust; two are `config.json` keys, read from `config::Limits` since O6.14b (see that row) | `config-keys` (the two keys) | done (O6.7, the keys O6.14b) |
 | Press kinds and labels; close reasons; the note limit; input limits; chat id and ticket number forms | `src/decide.rs`; since O6.6 the chat id and ticket number forms in `decide::refs` and the command names in `decide::commands`; since O6.7 the input limits in `decide::limits` and the comment limit in `decide::logbook`; since O6.8 the press kinds in `asks::PressKind::WORDS`, the close reasons in `asks::CloseReason::WORDS`, the labels in `decide::presses` and the note limit in `decide::closing` | the page writes them again (obeya-text.js, obeya-fit.js, obeya-acts.render.js, obeya-composer.render.js, obeya-mega.render.js, obeya.html, obeya-markdown.js, obeya-route.js); since O8.14 `test/words.test.mjs` reads the Rust constants by name and holds the copies equal (the press kinds, labels and close reasons, the message, reply, note and file limits, the pin cap, the chat id form, a ticket number in an address). The three drifts O8.14 found, the PM's ruling (DRIFTS, D35): a command's name takes `decide::commands`' 32 characters on the page too (`NAME_CHARS`); a chat named in a message is a mention and a link only in `is_chat_id`'s form, `chat_refs` and `obeya-markdown.js` (from `CHAT_ID`) held to one list of samples, `tests/chat-ref-samples.json`; a duplicate's leading zero is no drift, the field read kindly and the address two inputs with their own rules | none | done (O8.14, DRIFTS) |
 | The hold reason's limit, 300 characters (a hold's reason is 1 to 300) | `crates/core/src/decide/limits.rs` (`HOLD_REASON_CHARS`) since DRY-R1, read by `propose_press` in `src/tools.rs`; the page's copy is the hold field's `maxLength` in `assets/obeya-acts.render.js`, held equal by `test/words.test.mjs` as the other input limits are | none since DRY-R1. Until then written twice: `src/tools.rs:717` and `assets/obeya-acts.render.js:544`, with no owner and not held equal | none (`words.test.mjs` holds the page's copy) | done (DRY-R1) |
+| A ticket's title and text limits (one line of 1 to 256 characters, a text of at most 20,000), a command's text (2000), a file (10 MB), a debug output filed (2 MiB) and its answers (200, 4000), and each route's body limit | the ticket's in `crates/core/src/decide/text.rs` (`TITLE_CHARS`, `TEXT_CHARS`, `is_title`, `title_refused`), read by `draft_ticket` in `src/tools.rs`, by `edit_of`, and by the fixture's change, which plays industry's rule; the command's in `decide::commands::TEXT_CHARS`; the file's in `decide::limits::FILE_BYTES`; the report's in `asks::ReportAsk` (`TITLE_MAX`, `SAID_MAX`, `OUTPUT_MAX`), read by `report` in `src/web/api.rs` and the fixture's report; each route's body limit in `src/web/api.rs` (`body_max`, beside the routes), the upload's and the report's built from `FILE_BYTES` and `OUTPUT_MAX`. Every refusal sentence is built from its constant since OB-85, with the same bytes | the page's copies: the file toast's "10 MB" in `assets/obeya-page.js` and the debug form's `maxLength`s in `assets/obeya-debug.js`, held equal by `test/words.test.mjs`. Until OB-85 the numbers were written again in the sentences (`src/web/api.rs` and `src/tools.rs`), the title rule three times (`src/tools.rs` twice, `decide/text.rs`) and in the fixture, the command limit as a bare 2000, and the body limits chosen in `src/web.rs` | none (`words.test.mjs` holds the page's copies) | done (OB-85) |
 | Offer rules (one point, one change, three proposals) | `src/tools.rs`, mixed with I/O: `run`, `propose_press`, `propose_move`, `propose_text`, `propose_change`, `draft_ticket` (`tools.rs:27,414,684-991,1104-1166`) | none | none | O5 |
 | The release cap of ten and Auto release | industry's `queue` crate (AGENTS rule 5) | `src/fixture.rs:46,1166-1241` plays it; the page's words at `obeya-board.model.js:12-14`, `obeya-tour.js:35` | none | O2 |
 
@@ -747,7 +752,10 @@ the other 178 are the 20 module lines and items that the binary,
 `tests/it` (the decisions' own tests, AGENTS rule 5) or tehas-e2e names.
 `related.rs` adds 2, so the `core-surface` report reads 195. At O7.8 it
 reads 196: DRY-R1 added `limits::HOLD_REASON_CHARS`, so `decide/limits.rs`
-has 10.
+has 10. OB-85 adds 4, each a limit or a check given its one owner:
+`text::TITLE_CHARS`, `text::is_title`, `text::title_refused` and
+`commands::TEXT_CHARS` (`CHANGE_CHARS` renamed `TEXT_CHARS`, no item
+added), so the report reads 4 more than before it.
 
 | Module | What it knows | Decisions | Public items at 532f53f1 |
 | --- | --- | --- | --- |
@@ -758,7 +766,7 @@ has 10.
 | `decide/refs.rs` | Chat ids and ticket numbers, and where text names them | | 6: `chat_id`, `is_chat_id`, `ticket_number`, `chat_refs`, `ticket_refs`, `exact_only` |
 | `decide/naming.rs` | A chat's helper's name and its title | | 3: `FLORA`, `helper_name`, `title_from` |
 | `decide/search.rs` | Finding by words and by meaning (with `related.rs`) | | 5: `Subject`, `better_chat`, `Found`, `search_tickets`, `snippet` |
-| `decide/commands.rs` | A person's commands: the built-in ones, names and definitions | | 4: `BUILTIN`, `is_command_name`, `command_of`, `definition` |
+| `decide/commands.rs` | A person's commands: the built-in ones, names and definitions | | 5: `BUILTIN`, `TEXT_CHARS`, `is_command_name`, `command_of`, `definition` |
 | `decide/needs.rs` | What needs the person, the rows under "Needs you" | | 3: `Need`, `ChatFacts`, `needs` |
 | `decide/choices.rs` | Where a helper's choice stands, and a press on it | | 5: `LineFacts`, `ChoiceNow`, `choice_now`, `ChoicePress`, `choice_press` |
 | `decide/limits.rs` | What a person may send, and how much is listed | | 9: `WINDOW_MS`, `DAY_MS`, `PINS_MAX`, `FILE_BYTES`, `CHATS_LISTED`, `Refusal` (`text`), `may_send`, `may_call` |
@@ -766,7 +774,7 @@ has 10.
 | `decide/presses.rs` | Presses on a ticket: their words and labels, a press that waits, the helper's names for them | D5, D16, D26 | 13: `speaks_of_press`, `press_words`, `press_label`, `REPLY`, `SENT_ALREADY`, `Waiting`, `same_press`, `waits_already`, `pending_said`, `stale_said`, `PENDING_STALE_MS`, `own_names`, `frozen_refuses` |
 | `decide/closing.rs` | Closing a ticket: what the page sent, held to industry's shape | D15 | 6: `CLOSE_NOTE_CHARS`, `Field`, `Asked`, `close_request`, `close_words`, `close_said` |
 | `decide/blueprint.rs` | The blueprint's question and session | D16 | 8: `UPDATE_ISSUE`, `END_SESSION`, `OWN_TURN`, `reply_of`, `own_words`, `own_turn`, `Pressed`, `others_pressed` |
-| `decide/text.rs` | A ticket's text: a point agreed in a chat, a change of the whole, and when it stays as it is | A13 | 16: `session_text`, `ADD_TO_TICKET`, `POINT_CHARS`, `ENDS_GO_AHEAD`, `says_go_ahead`, `says_go_ahead_for`, `point_of`, `text_frozen`, `CHANGE_TICKET`, `CHANGE_ENDS_GO_AHEAD`, `CHANGE_CHARS`, `Edit`, `edit_of`, `text_base`, `text_stale`, `not_yours` |
+| `decide/text.rs` | A ticket's text: a point agreed in a chat, a change of the whole, and when it stays as it is | A13 | 19: `session_text`, `ADD_TO_TICKET`, `POINT_CHARS`, `ENDS_GO_AHEAD`, `says_go_ahead`, `says_go_ahead_for`, `point_of`, `text_frozen`, `CHANGE_TICKET`, `CHANGE_ENDS_GO_AHEAD`, `TITLE_CHARS`, `TEXT_CHARS` (`CHANGE_CHARS` until OB-85), `is_title`, `title_refused`, `Edit`, `edit_of`, `text_base`, `text_stale`, `not_yours` |
 | `decide/filing.rs` | A draft's shape and what filing it says | D11 | 10: `SUBS_MAX`, `Shape`, `draft_shape`, `listed`, `Filing` (`joined`, `first`, `note`, `said`, `place`) |
 | `decide/frozen.rs` | Frozen work: where it stands and how long it takes yet | A13, D6 | 9: `ESTIMATE_FLOOR_HOURS`, `ESTIMATE_PAST_MAX`, `FROZEN_CANNOT`, `Estimate`, `estimate`, `estimate_said`, `Progress`, `progress_said`, `kept_said` |
 | `decide/skills.rs` | Plugin skills in a turn | D14 | 10: `SKILL_BYTES`, `FROM_THE_PLUGIN`, `FROM_A_PLUGIN`, `Shaping` (`shaped`, `keep`), `skills_hold`, `shaping`, `SHAPED_STAYS`, `shaped_refused` |
@@ -844,20 +852,67 @@ back to the chat as made (`ticket_chat`, web/api.rs). Whether the tour was
 offered falls back to offered (`toured`), an offer never pressed on a
 person twice. Shared commands that cannot be read fail the state, as
 every other part of it does since DRY-R6b, and running one says it cannot
-be read (O6.13).
+be read (O6.13). A part that fails fails the whole state, which fails
+closed and is tested per part (the DRY-R6b tests in the store's row
+above). Named failures for each part are not in 1.0: a stage move to the
+1.1 line, decided by the owner, 2026-11-25 (A5, OB-12).
 
-R6's no-retry has a cause and an end:
+R6's no-retry is a departure that stays, decided by the owner,
+2026-11-25 (A2, OB-44). No adapter retries, a read or a write, and none
+will in 1.0:
 
 - Cause: R6 is a "must" in the rubric, and it asks for retries. Obeya
   does not retry, so a write is never sent twice: a write that went
-  unheard may have been done (D26). A read is not retried because the
-  next stream event or press reads again, and a failed read is shown
-  as unreadable (hard rule 4). The PM ruled for it (work-a8,
-  2026-11-24).
-- End: before the beta. The owner either signs it off as a departure
-  that stays, or asks for retries of the idempotent reads (`GET`s) in
-  `HttpIndustry`. Writes are never retried either way. It is on the
-  owner's list.
+  unheard may have been done (D26). The PM ruled for it (work-a8,
+  2026-11-24), and the owner signed it off.
+- What the person sees: a read that fails is shown as unreadable, never
+  as empty (hard rule 4); where it blocks an action, the page says so
+  plainly, as above, and the next try is the person's own press. A
+  write that fails or goes unheard says so, and is not sent again.
+- Held by: for industry and the gateway, the tests that count how
+  often they ask: `an_industry_that_never_answers_is_out_of_reach_in_a_minute`
+  (`tests/it/industry_samples.rs`);
+  `busy_is_429_and_503_and_any_other_failure_is_other`,
+  `a_gateway_that_never_answers_fails_in_two_minutes`,
+  `an_answer_too_long_or_cut_short_is_unreadable` and
+  `an_unreadable_answer_with_no_usage_charges_the_requests_max_tokens`
+  (`tests/it/gateway_port.rs`); and through the app
+  `a_failed_tickets_read_is_unreadable_never_empty_and_nothing_is_retried`
+  (`tests/it/web.rs`), which asks industry once per read and sends an
+  unheard comment once. The memory and store rows hold only that a
+  failure is named and never shown as empty. They count no calls, so a
+  retry added there would not fail a test.
+- Why it is safe: the next stream event or press reads again, so a read
+  that failed is read anew without a retry; a failed read is shown
+  unreadable, never guessed; and a write is never sent twice.
+
+R6's writes-once rule has one gap, a removal with a logbook entry
+(`remove`, `crates/obeya/src/web/api.rs`, OB-82):
+
+- Cause: the entry is posted to the ticket before memory and the store
+  remove the chat, and industry's `POST .../ticket/<n>/comment` takes no
+  entry id, so it cannot dedup. A removal retried after the post went
+  through and memory or the store then failed posts one more logbook
+  entry. That is a visible duplicate comment, not a privacy leak or a
+  wrong state: hard rule 3 holds, as memory forgets before the store
+  removes (OB-69).
+- Why the order stays: posting first keeps A15's choice. Industry's 409
+  for an open millwright ask posts nothing and comes back while the chat
+  is still there, so the person can choose and press again
+  (`the_millwrights_ask_holds_a_logbook_entry_until_it_is_the_answer`,
+  `tests/it/fixture.rs`: "Still there: nothing is removed while the
+  person chooses"). It also leaves everything as it was
+  when industry is down or refuses, so a retry is clean. Posting last
+  would remove the chat before either answer, and lose the entry.
+  `a_logged_removal_retried_after_the_store_failed_posts_the_entry_twice`
+  (`tests/it/memory.rs`) holds today's order, so that changing it is
+  deliberate. Ruled by tehas-obeya-02, 2026-11-25: no memory of posted
+  entries in the process.
+- End: industry's optional client entry id on the comment route,
+  industry proposal IND-P1 (tehas-5b, 2026-11-25), reserved in industry's
+  contract with IND-B77 for a 2.x release of industry. Obeya 1.0 does
+  not send it, since a 2.0 that refuses unknown keys would break; it
+  comes in with the industry version that lists it.
 
 #### Departures (R4, in obeya-core)
 
@@ -1262,11 +1317,22 @@ default charges more than the answer's output could have cost, and a
 count that cannot be read is never 0. An unreadable answer with no usage
 is charged the request's `max_tokens` instead.
 
+It is a departure that stays, decided by the owner, 2026-11-25 (A9,
+OB-58).
+
 - Cause: the model answered with no usage. The answer itself reads, so
   refusing it would drop a good answer the person waited for.
-- End: before the beta. The owner rules whether such an answer stays
-  charged a fixed amount, written as a departure that stays, or is read
-  as unreadable.
+- What the person sees: the answer, as any other. The day's limit counts
+  4000 for it, more than its output could have cost.
+- Held by: `a_count_of_zero_or_none_counts_as_missing` (no usage, a
+  count of 0, of text or below zero, each charged 4000), the recorded
+  `gateway.no-usage.json` in
+  `each_recorded_answer_reads_through_the_gateway_as_the_port_says`, and
+  `USAGE_MISSING` held at 4000 in
+  `an_unreadable_answer_is_a_failure_charged_its_usage_or_the_requests_max_tokens`
+  (`tests/it/gateway_port.rs`).
+- Why it is safe: it fails closed, since 4000 is more than the 3000 a
+  request may cost in output, and a count that cannot be read is never 0.
 
 #### Departures from the final grade (R1, R2, R5, R6, R7)
 
@@ -1279,8 +1345,12 @@ Every end is before the beta.
 | Where | What is written twice | Cause | End, before the beta |
 | --- | --- | --- | --- |
 | `crates/obeya/src/fixture.rs:179-191` (`kind_of`), `:1411` | industry's state kinds (`planning`, `running`, `in_review`, `needs_person`, `done`, `question`, `not_ready`, `queued`, `phase`), written as values in the fixture. `state-words` does not count them: its pattern sees a word before `=>` or `\|`, after `==`, `!=` or `\|`, or as the argument of a few named functions (`stage`, `said` and others), not a word after `=>` (`kind_of`) or given to `state_of` (`:1411`) | the fixture writes industry's answers as industry does, and O6.3 and O6.14a moved only the matches to `decide::state::Kind` | the fixture writes each kind through `Kind`'s word, and `state-words` counts a word in a value too |
-| `crates/obeya/src/web/api.rs:1430`, `:1434`, `:1437` | the report's limits as numbers in the refusal sentences ("1 to 200 characters", "at most 4000 characters"), against `ReportAsk::TITLE_MAX` and `SAID_MAX` (`crates/core/src/asks.rs:256`, `:259`) | the sentences were written before the limits were named | the sentences are built from the two constants |
-| `crates/obeya/assets/obeya-debug.js:65`, `:67`, `:69` | the report form's `maxLength` 200 and 4000, not held equal to the server's | `test/words.test.mjs` (O8.14) holds other limits equal, not these | `words.test.mjs` reads `TITLE_MAX` and `SAID_MAX` and holds the form's limits equal |
+| `crates/obeya/src/web/api.rs:1430`, `:1434`, `:1437` | the report's limits as numbers in the refusal sentences ("1 to 200 characters", "at most 4000 characters"), against `ReportAsk::TITLE_MAX` and `SAID_MAX` (`crates/core/src/asks.rs:256`, `:259`) | the sentences were written before the limits were named | ended by OB-85: the sentences are built from the two constants, in the same bytes (`a_report_that_does_not_read_is_refused` in `tests/it/requests.rs`), and the fixture's from them too |
+| `crates/obeya/assets/obeya-debug.js:65`, `:67`, `:69` | the report form's `maxLength` 200 and 4000, not held equal to the server's | `test/words.test.mjs` (O8.14) holds other limits equal, not these | ended by OB-85: `words.test.mjs` reads `TITLE_MAX` and `SAID_MAX` and holds the form's limits equal |
+| `crates/obeya/src/tools.rs:1429-1445`, `crates/core/src/decide/text.rs:89`, `crates/obeya/src/fixture.rs:2530` (the dry-run grade at dbdb3d3) | a ticket's title limit, 256, and a draft's text limit, 20,000, as bare numbers in three checks and in the refusal sentences; `CHANGE_CHARS` named the text limit for a change alone | each was written where it is checked | ended by OB-85: `decide::text::TITLE_CHARS` and `TEXT_CHARS` (`CHANGE_CHARS` renamed), one check `is_title`, the sentences built from them in the same bytes (`a_draft_is_refused_past_a_tickets_limits` in `tests/it/frozen.rs`) |
+| `crates/obeya/src/web/api.rs:1635`, `:1655` (the dry-run grade) | a command's text limit, 2000, in the check and the sentence, with no owner | written where it is used | ended by OB-85: `decide::commands::TEXT_CHARS`, the sentence built from it (`a_command_that_does_not_read_is_refused`) |
+| `crates/obeya/src/web/api.rs:1237-1241`, `:1507`; `crates/obeya/assets/obeya-page.js:345` (the dry-run grade) | "10 MB" against `decide::limits::FILE_BYTES` and "2 MiB" against `ReportAsk::OUTPUT_MAX` in the refusals, and "10 MB" in the page's toast | the sentences were written as text | ended by OB-85: both built from the constants (`a_file_or_an_output_over_its_limit_is_refused_in_its_sentence` in `tests/it/requests.rs`), and `words.test.mjs` holds the toast's "10 MB" equal to `FILE_BYTES` |
+| `crates/obeya/src/web.rs:731-735` (the dry-run grade) | the body limit chosen by route words (`files`, `report`) away from the routes, with the upload's and the report's limits written apart from `FILE_BYTES` and `OUTPUT_MAX` | the limit is read before the routes match | ended by OB-85: `body_max` in `src/web/api.rs`, beside the routes, with `UPLOAD_MAX` as `FILE_BYTES` and 4 MiB (14 MiB, as before) and `REPORT_MAX` as twice `OUTPUT_MAX` and `BODY_MAX` (4 MiB and 64 KiB, as before) |
 | `crates/obeya/src/tools.rs:230`, `:902` | the point limit, "at most 500 characters", against `decide::text::POINT_CHARS` (`crates/core/src/decide/text.rs:18`) | the tool's text and refusal were written as text | both built from `POINT_CHARS` |
 | `crates/obeya/src/web/api.rs:1193` (a file's name), `:1516` (a search); `crates/obeya/assets/obeya-route.js:46` (the search in an address), `:55` (a list's filter) | the limit 200 on a file name and on a search, with no owner; the page copies the search limit | each was written where it is used | a constant for each in `decide::limits`, and `words.test.mjs` holds the page's copies equal |
 | `crates/obeya/src/main.rs:32`, `:34`, `:40` | the usage text restates `GATEWAY_KEY_FILE` and `OBEYA_KEY` (`crates/obeya/src/secrets.rs:9`, `:6`) and the fixture's address `FIXTURE_LISTEN` (`main.rs:45`) | the usage is one `&str` constant, and a constant cannot be formatted into it | ended by OB-60b: `usage()` builds the text from the three constants, and `--help` writes the same bytes as before, held by `help_is_64_with_the_same_usage` in `tests/it/serve.rs` |
@@ -1514,6 +1584,9 @@ The plan, `docs/plans/2026-11-21-coding-standard-v2.md`, says more
 about how the work keeps them, under "What must keep passing" and step
 O1.
 
+This section stays the one owner of what each term is. Whether a term
+holds for 1.0 as it stands is in `docs/stability.md`.
+
 ### Industry's `/obeya/*` routes, as Obeya calls them
 
 Every call carries `x-industry-obeya` (Obeya's key) and, as a person,
@@ -1524,7 +1597,9 @@ in `tests/industry-samples/`. Obeya reads 401 as
 and matches the sentences `KEY_REFUSED`, `NOT_READER` and
 `NO_RELEASES`. The samples are copied again as industry moves, with
 `refresh.sh --at <commit>`, and their `MANIFEST` names the commit: last
-at industry e19c62cb (#1731); since e305947 `events.envelopes.sse` has industry 2.0's
+at industry e19c62cb (#1731), and at 931237ec (#1780) for
+`ticket.changes-unread.json`, a ticket view whose pull requests industry could not read
+(`changes_unread`: Obeya says they cannot be read, never that there are none); since e305947 `events.envelopes.sse` has industry 2.0's
 event envelopes (industry #1646). Obeya passes each envelope on to the
 page as it came (D30), and tests that the kit's `raise` accepts every
 one.
@@ -2260,3 +2335,4 @@ can be cut for a grader.
 | 2026-11-21 | 3853a8df (end of O1) | three fresh graders, each on an export with no history or plan | mostly | partial | mostly | partial | partial | partial | partial | mostly | mostly | met | below adopting | Split, lower band where no two agreed. R1 p/m/m, R2 p/m/p, R4 p/m/p, R6 p/m/p, R7 p/m/p, R8 p/m/m, R9 p/m/m; R3 and R5 agreed. R10 met 3 of 3, from the diffs of #42 and #44 and their CI. Pass line 2 of 3 below adopting, 1 adopting: CI skips the test at `v1`, so "the test in CI" did not hold. CI now runs it with `--force` on pull requests into the branch. |
 | 2026-11-23 | f8f681a9 (end of O4, after NC-A) | three fresh graders, each on an export with no history or plan, from a different angle (structure, tests and checks, contract) | partial | mostly | mostly | partial | partial | partial | mostly | mostly | mostly | not graded | adopting | Two of three agreed on every rule: R1 m/p/p, R3 m/m/met, R6 p/p/m; the rest agreed. Up from O1: R2 and R7 to mostly (the industry and model ports with fakes and sample tests). R1 down a band, read more strictly: industry's state and slot words as String across modules, config keys in web::Site, press kinds and limits again in the pages, store-sql 7. Still partial: R4 (untyped-signatures 100, pages-untyped 223), R5 (decide.rs 165 public items, store.rs 101; O6), R6 (memory and the store have no named outcomes or failure fakes). R8 waits on O7's crates. R9's note on the answer press (D26) and the tool filter (D22) changed in place: both land before 1.0.0, the first release of this contract. R10 not graded: an export has no pull requests. Pass line adopting 3 of 3. |
 | 2026-11-24 | 03641eb1 (alpha.1 candidate, after O7 and F2 to F4) | three fresh graders, each on an export with no history or plan, from a different angle (structure, tests and checks, contract), run by the overseer (tehas-docs-1e) with the grade kit | mostly | mostly | mostly | partial | mostly | mostly | mostly | met | mostly | met | adopting | Combined per rule as two of three, else the lower: R1 p/m/m, R8 met/m/met, R9 met/m/m; the rest agreed. Tests 428, pages 125; the architecture test holds (above 0: untyped-signatures 87, untyped-fields 8, page-models-pure 3, facade 5); the Fork values equal the graders' measurement for all 68 checks. Against the dry run at b1b4008: R3 and R9 one band down (the apply and move status decisions, the open facade rise, three Contract terms), R10 one up. The gaps below met are written as departures and floors with an end before the beta (#227). The PM ruled that v1.0.0-alpha.1 may tag at adopting; conformant applies from the beta. The grade is in the grade kit's final-03641eb.md. |
+| 2026-11-26 | f8af134 (v1.0.0-beta.1, the API freeze) | three fresh Opus graders, each on an export with no history or plan, from a different angle (structure, tests and checks, contract), run by the final boss (work-6c) with the grade kit | partial | mostly | mostly | partial | partial | mostly | mostly | met | mostly | mostly | adopting | Lower band per rule; no verifier pass, which the grade file says; confirmed honest by the final boss. The one fail, from all three: the facade rise is open past its "before the beta" end. beta.1 is the API freeze, not a grade gate (the owner's early-beta rule, 2026-11-25); beta.2 ends the facade rise (OB-19), re-dates or ends the expired "before the beta" ends, and brings R1 and R4 to at least mostly. The grade file: work-6c's export at obeya-grade-b1-f8af134. |

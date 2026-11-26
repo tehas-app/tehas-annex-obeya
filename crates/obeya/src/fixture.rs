@@ -77,6 +77,12 @@ const TOOK: [(u64, i64, i64); 6] = [
 /// hopeful date (D6).
 const SEEDED_427: &str = "#427 is being built: writing the code, at step 6 of 11. It cannot be paused or pulled from the production line until the work is done. Going by the last 6 finished tickets, it takes at least 5 hours more. It may take longer.";
 
+/// What industry's sync pass sends when it ends, as its `Change::Queue`
+/// does: read the queue, the tickets and the releases again, and no
+/// ticket's own hint. A ticket's state changes only there, and every state
+/// is in the releases basis.
+const SYNC_PASS: [Hint; 3] = [Hint::Queue, Hint::Tickets, Hint::Releases];
+
 /// The prototype's sample news: when, which ticket, its state then.
 const NEWS: [(u64, u64, &str); 5] = [
     (8000, 427, "review"),
@@ -392,11 +398,14 @@ const MOVED_ON: u64 = 440;
 /// refused, and no releases planned; `rolling` says whether its releases
 /// roll on their own; `plugins`, the plugin skills it serves (the sample
 /// plugin also adds the phase #457 is in, D28); `blueprint`, the sample of
-/// a drafted blueprint whose question waits (D16).
+/// a drafted blueprint whose question waits (D16); without `changes`,
+/// industry could not read [`CHANGES_UNREAD`]'s pull requests and its view
+/// says so, with none drawn.
 #[derive(Clone, Copy, Debug)]
 pub struct Sample {
     pub unplanned: bool,
     pub presses: bool,
+    pub changes: bool,
     pub managed: bool,
     pub rolling: Rolling,
     pub plugins: Plugins,
@@ -417,6 +426,9 @@ pub enum Blueprint {
 /// The blueprint sample's ticket: in an epic none of whose tickets is being
 /// worked on, so it is not frozen while its question waits.
 pub const BLUEPRINTED: u64 = 443;
+/// The ticket in review whose pull requests industry could not read, in
+/// the sample without `changes`: the prototype's `changesUnread`.
+pub const CHANGES_UNREAD: u64 = 424;
 /// The reply the stale sample sent long ago.
 const STALE_REPLY: &str = "Show nothing for the factory.";
 /// How long ago the stale sample's reply was sent (ms).
@@ -572,6 +584,8 @@ struct State {
     /// manage (D25): no actions and no question in a ticket's view, and
     /// every press but a log refused.
     labels_only: bool,
+    /// Whether industry could not read [`CHANGES_UNREAD`]'s pull requests.
+    changes_unread: bool,
     /// The tickets a person closed: the prototype's `CLOSED`.
     closed: BTreeMap<u64, Closed>,
 }
@@ -1527,6 +1541,7 @@ impl State {
             presses: Vec::new(),
             filed: Vec::new(),
             labels_only: false,
+            changes_unread: false,
             closed: BTreeMap::new(),
         }
     }
@@ -2497,10 +2512,19 @@ impl State {
             preview: Self::preview(n, i),
             pending: None,
             // Industry 2.0 (#1715): true only when a ticket's closing pull
-            // requests could not be read whole; the fixture reads them all.
-            changes_unread: false,
+            // requests could not be read whole; the fixture reads them all,
+            // unless the sample says industry could not (OB-80), and then
+            // none is drawn.
+            changes_unread: self.changes_unread && n == CHANGES_UNREAD,
             said: None,
         };
+        if v.changes_unread
+            && let Some(progress) = &mut v.progress
+        {
+            progress.detail.rows.retain(|cells| {
+                !cells.iter().any(|c| matches!(c, SentCell::Link { .. }))
+            });
+        }
         if n == BLUEPRINTED
             && let Some(a) = &self.asked
         {
@@ -2732,6 +2756,7 @@ impl World {
         let Sample {
             unplanned,
             presses,
+            changes,
             managed,
             rolling,
             plugins,
@@ -2745,6 +2770,7 @@ impl World {
         // no releases (D25).
         s.unplanned = unplanned || !managed;
         s.presses_left_out = !presses;
+        s.changes_unread = !changes;
         s.labels_only = !managed;
         s.rolls = rolling != Rolling::Off;
         if rolling == Rolling::Rolled {
@@ -2777,7 +2803,8 @@ impl World {
         let _ = self.events.send(h);
     }
 
-    /// Sets a ticket's state, as the factory would, and says so.
+    /// Sets a ticket's state, as a sync pass in industry would, and says
+    /// what the pass says, whether the news or a press set it going.
     fn set_state(&self, n: u64, state: &str) {
         let changed = {
             let mut s = self.lock();
@@ -2800,8 +2827,9 @@ impl World {
             changed
         };
         if changed {
-            self.tell(Hint::Ticket(Some(n)));
-            self.tell(Hint::Tickets);
+            for h in SYNC_PASS {
+                self.tell(h);
+            }
         }
     }
 
@@ -2974,7 +3002,8 @@ impl World {
 /// `{"releases": "none"}`, a factory that plans no releases; `{"person":
 /// "first-sign-in"}`, a person not yet offered the tour; `{"presses":
 /// "unread"}`, a board answer that leaves the release presses out (D24);
-/// `{"roll": "prepare"}`, releases that roll on their own, and `{"roll":
+/// `{"changes": "unread"}`, a ticket whose pull requests industry could
+/// not read; `{"roll": "prepare"}`, releases that roll on their own, and `{"roll":
 /// "prepared"}`, one prepared on its own a while ago (D13); `{"skills":
 /// "plugin"}`, a factory with the sample plugin, and `"down"`, one whose
 /// plugins cannot be read (D14); `{"kept": "labels"}`, a factory kept by
@@ -3014,6 +3043,7 @@ impl ResetAsk {
             sample: Sample {
                 unplanned: b["releases"] == "none",
                 presses: b["presses"] != "unread",
+                changes: b["changes"] != "unread",
                 managed: b["kept"] != "labels",
                 rolling,
                 plugins,
@@ -3248,15 +3278,17 @@ impl World {
             );
         }
         let title = ask.title.trim();
-        if title.is_empty() || title.chars().count() > 200 || title.contains('\n') {
-            return refused(400, "The title must be one line of 1 to 200 characters.");
+        // Industry's sentences, with the limits ReportAsk holds as industry takes them (OB-85).
+        let (most, said) = (ReportAsk::TITLE_MAX, ReportAsk::SAID_MAX);
+        if title.is_empty() || title.chars().count() > most || title.contains('\n') {
+            return refused(400, format!("The title must be one line of 1 to {most} characters."));
         }
         let expected = ask.expected.trim();
-        if expected.is_empty() || expected.chars().count() > 4000 {
-            return refused(400, "Say what you expected, in at most 4000 characters.");
+        if expected.is_empty() || expected.chars().count() > said {
+            return refused(400, format!("Say what you expected, in at most {said} characters."));
         }
-        if ask.instead.trim().chars().count() > 4000 {
-            return refused(400, "Say what happened instead in at most 4000 characters.");
+        if ask.instead.trim().chars().count() > said {
+            return refused(400, format!("Say what happened instead in at most {said} characters."));
         }
         s.filed.push(ask.clone());
         let number = 900 + s.filed.len() as u64;
@@ -3649,8 +3681,15 @@ impl World {
         tokio::time::sleep(PRESS).await;
         let title = ask.title.trim();
         let text = ask.body.as_str();
-        if title.is_empty() || title.chars().count() > 256 || title.contains('\n') {
-            return refused(400, "A title is one line of 1 to 256 characters.");
+        // Industry's rule and sentence; Obeya's own limit is the same (OB-85).
+        if !decide::text::is_title(title) {
+            return refused(
+                400,
+                format!(
+                    "A title is one line of 1 to {} characters.",
+                    decide::text::TITLE_CHARS
+                ),
+            );
         }
         if text.len() > 60_000 {
             return refused(400, "The text is longer than 60000 bytes.");
