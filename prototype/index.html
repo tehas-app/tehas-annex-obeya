@@ -2511,8 +2511,10 @@ function ticketActions(n, c, row, inSheet) {
     } else {
       const sel = el("select", "obeya-t-rel"); sel.setAttribute("aria-label", "Release of #" + n);
       RELEASES.forEach(({ name, when }, k) => { const o = el("option", null, name.split(" ")[0] + " (" + when + ")"); o.value = k; o.selected = k === ri; sel.append(o); });
+      // Once moved, the ticket view closes, as after a press, but only if the
+      // person is still on it: one who went elsewhere stays there.
       sel.addEventListener("change", () => choose(sel, () => {
-        const k = +sel.value; closeSheet(); if (current !== c) open(c);
+        const k = +sel.value; if (sheetView === "ticket" && current === c) closeSheet();
         moveTicket(n, k, null);
         note(AT + " moved #" + n + " to " + RELEASES[k].name.split(" ")[0], c);
         drawPresses();
