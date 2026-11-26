@@ -1797,23 +1797,25 @@ fn a_refusal_as_the_fakes_play_it() {
         Why::Conflict,
         Some("The releases changed since the plan was made."),
     );
-    assert_eq!(r.to_string(), "answered 409");
+    assert_eq!(r.to_string(), "was refused (Conflict)");
     assert_eq!(
         r.said.as_deref(),
         Some("The releases changed since the plan was made.")
     );
     assert_eq!(
-        r.reads_as::<answers::Refused>().map(|x| x.error),
-        r.said.clone()
+        r.sentence_or("That is not allowed."),
+        "The releases changed since the plan was made."
     );
     let r = Refusal::new(Why::Failed, None);
-    assert_eq!(r.to_string(), "answered 503");
-    assert_eq!(Refusal::new(Why::Late, None).to_string(), "answered 504");
+    assert_eq!(r.to_string(), "was refused (Failed)");
+    assert_eq!(
+        Refusal::new(Why::Late, None).to_string(),
+        "was refused (Late)"
+    );
     assert_eq!(
         r.sentence_or("That is not allowed."),
         "That is not allowed."
     );
-    assert!(r.reads_as::<answers::Refused>().is_none());
     assert_eq!(Fail::from(Down::SignIn), Fail::Down(Down::SignIn));
 }
 
@@ -2710,7 +2712,7 @@ fn statuses_read_by_name() {
             } else {
                 let r = refusal(got);
                 assert_eq!((r.why, r.said.clone()), (want, None), "{name} at {status}");
-                assert_eq!(r.to_string(), format!("answered {status}"), "{name}");
+                assert_eq!(r.to_string(), format!("was refused ({want:?})"), "{name}");
             }
         }
     }
@@ -2809,15 +2811,42 @@ fn statuses_read_by_name() {
         (Why::Conflict, said_in("act.refused.json"))
     );
     assert_eq!(why(read::comment(400, ask.as_bytes())), Why::Invalid);
-    // The status line reads a board from a refusal's body (owner's call 6).
-    let r = refusal(read::releases(
-        503,
-        body("releases.json").to_string().as_bytes(),
-    ));
-    assert!(matches!(
-        r.reads_as::<ReleasesAnswer>(),
-        Some(ReleasesAnswer::Board(_))
-    ));
+}
+
+/// A refusal is not read as a board (the owner's answer A10, hard rule
+/// 4): industry's board under any status but a yes, and each refusal
+/// sample on the releases route, is a `Why` and industry's sentence, and
+/// nothing of the body beside them.
+#[test]
+fn a_refusal_is_not_read_as_a_board() {
+    let board = body("releases.json").to_string();
+    for (status, want) in [
+        (400, Why::Invalid),
+        (404, Why::Missing),
+        (409, Why::Conflict),
+        (500, Why::Failed),
+        (503, Why::Failed),
+        (504, Why::Late),
+        (418, Why::Other),
+    ] {
+        assert_eq!(
+            refusal(read::releases(status, board.as_bytes())),
+            Refusal::new(want, None),
+            "{status}"
+        );
+    }
+    for name in [
+        "error.not-on.json",
+        "act.refused.json",
+        "apply.stale.json",
+        "prepare.refused.json",
+        "release.refused.json",
+    ] {
+        let (status, b) = sample(name);
+        let r = refusal(read::releases(status, b.to_string().as_bytes()));
+        assert_eq!(r.said, said_in(name), "{name}");
+        assert_ne!(r.why, Why::Other, "{name}");
+    }
 }
 
 /// The limits on what industry sends: an answer over 4 MiB, an event over
@@ -2890,7 +2919,6 @@ async fn an_answer_that_may_be_recorded_says_so() {
     .await;
     let r = refusal(i.press(ON, 434, &ask).await);
     assert_eq!(r.why, Why::Late);
-    assert_eq!(r.to_string(), "answered 504");
     assert_eq!(heard.lock().unwrap().len(), 1);
     // A stand-in that reads the ask and closes the connection unanswered.
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();

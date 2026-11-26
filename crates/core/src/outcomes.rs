@@ -2,10 +2,6 @@
 //! answer, and industry's no. Beside the answers, so the answers and
 //! industry's reader share them without either naming the other.
 
-use serde::de::DeserializeOwned;
-
-use crate::answers::Verbatim;
-
 /// Why a call has no answer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Down {
@@ -46,15 +42,12 @@ impl From<Refusal> for Fail {
 }
 
 /// Industry's no: what kind of no, and its own sentence, if it gave one.
+/// Nothing else of the answer is kept: a refusal is never read as a yes's
+/// document (the owner's answer A10, hard rule 4).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Refusal {
     pub why: Why,
     pub said: Option<String>,
-    /// For `Display` alone.
-    status: u16,
-    /// The body as it came, for `reads_as` and for the millwright's ask in
-    /// a comment's 409.
-    body: Verbatim,
 }
 
 /// The kinds of no Obeya tells apart. Only industry's reader maps statuses
@@ -85,37 +78,10 @@ pub enum Why {
 }
 
 impl Refusal {
-    /// A refusal as the fixture and the fakes play it. The status for
-    /// `Display` follows `why`.
     pub fn new(why: Why, said: Option<&str>) -> Refusal {
-        let status = match why {
-            Why::Invalid => 400,
-            Why::Denied => 401,
-            Why::Forbidden => 403,
-            Why::Missing => 404,
-            Why::Conflict => 409,
-            Why::TooLarge => 413,
-            Why::Failed => 503,
-            Why::Late => 504,
-            Why::Other => 418,
-        };
-        let body = Verbatim::of_no(said);
         Refusal {
             why,
             said: said.map(str::to_owned),
-            status,
-            body,
-        }
-    }
-
-    /// A refusal as industry gave it: its status and its body as they
-    /// came. Only industry's reader builds one this way.
-    pub fn answered(why: Why, said: Option<String>, status: u16, body: Verbatim) -> Refusal {
-        Refusal {
-            why,
-            said,
-            status,
-            body,
         }
     }
 
@@ -125,18 +91,11 @@ impl Refusal {
             .as_deref()
             .map_or_else(|| otherwise.to_owned(), crate::plain::sentence)
     }
-
-    /// The refusal's body read as `T`: for the status line, which reads a
-    /// board from any answer whatever its status (owner's call 6), and for
-    /// the millwright's ask in a comment's 409.
-    pub fn reads_as<T: DeserializeOwned>(&self) -> Option<T> {
-        self.body.read()
-    }
 }
 
-/// "answered {status}", as a turn logs a refusal of the plugin skills.
+/// "was refused ({why})", as a turn logs a refusal of the plugin skills.
 impl std::fmt::Display for Refusal {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "answered {}", self.status)
+        write!(f, "was refused ({:?})", self.why)
     }
 }

@@ -1441,15 +1441,7 @@ async fn status_tells_how_the_next_release_stands() {
     // Next is the release worked toward; current only takes patches.
     let (w, c) = signed_in().await;
     let (cid, v) = new_chat(&w, &c).await;
-    w.call(
-        Method::POST,
-        &format!("{F}/chats/{cid}/say"),
-        Some(json!({"text": "/status", "files": [], "version": v})),
-        Some(&c),
-    )
-    .await;
-    w.app.settled().await;
-    let got = chat(&w, &c, &cid).await;
+    let got = status_said(&w, &c, &cid, u64::from(v)).await;
     assert_eq!(
         got["lines"][1]["text"],
         "**0.10 Utelias Saukko**: 0 of 1 tickets finished. Urgent: #431."
@@ -1469,18 +1461,48 @@ async fn status_counts_no_ticket_industry_could_not_read() {
     r["left_out"] = json!([{"issue": 455, "why": "more than the read takes"}]);
     w.industry.set(Ask::Releases, r);
     let (cid, v) = new_chat(&w, &c).await;
-    w.call(
-        Method::POST,
-        &format!("{F}/chats/{cid}/say"),
-        Some(json!({"text": "/status", "files": [], "version": v})),
-        Some(&c),
-    )
-    .await;
-    w.app.settled().await;
-    let got = chat(&w, &c, &cid).await;
+    let got = status_said(&w, &c, &cid, u64::from(v)).await;
     assert_eq!(
         got["lines"][1]["text"],
         "**0.10 Utelias Saukko**: 0 of 1 tickets finished. 2 tickets cannot be read now."
+    );
+}
+
+/// `/status` said in chat `cid` at `version`; the chat after it.
+async fn status_said(w: &World, c: &str, cid: &str, version: u64) -> Value {
+    w.call(
+        Method::POST,
+        &format!("{F}/chats/{cid}/say"),
+        Some(json!({"text": "/status", "files": [], "version": version})),
+        Some(c),
+    )
+    .await;
+    w.app.settled().await;
+    chat(w, c, cid).await
+}
+
+/// A refused read of the releases is said as unread: the board the status
+/// line told before is not told again, and no board is guessed from the
+/// refusal (the owner's answer A10, hard rule 4).
+#[tokio::test]
+async fn status_reads_no_board_from_a_refusal() {
+    let (w, c) = signed_in().await;
+    let (cid, v) = new_chat(&w, &c).await;
+    let got = status_said(&w, &c, &cid, u64::from(v)).await;
+    assert_eq!(
+        got["lines"][1]["text"],
+        "**0.10 Utelias Saukko**: 0 of 1 tickets finished. Urgent: #431."
+    );
+    w.industry.fail(
+        Ask::Releases,
+        Refusal::new(Why::Conflict, Some("The releases changed.")),
+    );
+    let got = status_said(&w, &c, &cid, version(&got)).await;
+    let lines = got["lines"].as_array().unwrap();
+    assert_eq!(lines.len(), 4, "{got}");
+    assert_eq!(
+        lines[3]["text"],
+        "How the next release stands could not be read just now."
     );
 }
 

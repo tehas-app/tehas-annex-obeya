@@ -32,7 +32,8 @@ enum Caller {
 
 /// The status table, for every route: industry's document on a yes, the
 /// outcome on anything else. A yes that is not JSON is `Fail::Unreadable`;
-/// a no that is not JSON is still the no, saying nothing.
+/// a no that is not JSON is still the no, saying nothing. A no keeps its
+/// kind and its sentence alone, so nothing reads it as a yes (A10).
 fn table(caller: Caller, status: u16, bytes: &[u8]) -> Result<Verbatim, Fail> {
     let doc = Verbatim::parse(bytes);
     let said = doc
@@ -66,8 +67,7 @@ fn table(caller: Caller, status: u16, bytes: &[u8]) -> Result<Verbatim, Fail> {
         s if s >= 500 => Why::Failed,
         _ => Why::Other,
     };
-    let body = doc.unwrap_or_else(|_| Verbatim::of_no(None));
-    Err(Fail::Refused(Refusal::answered(why, said, status, body)))
+    Err(Fail::Refused(Refusal { why, said }))
 }
 
 /// A yes read as `T`, or unreadable: never guessed.
@@ -213,15 +213,20 @@ pub fn change(status: u16, bytes: &[u8]) -> Result<Changed, Fail> {
     factory(status, bytes)
 }
 
-/// A 409 that names the millwright's open ask is that ask; any other 409
-/// is a refusal.
+/// A 409 that names the millwright's open ask is that ask, read here from
+/// its bytes, since a refusal keeps none; any other 409 is a refusal.
 pub fn comment(status: u16, bytes: &[u8]) -> Result<Comment, Fail> {
     match factory::<Commented>(status, bytes) {
         Ok(c) => Ok(Comment::Posted(c)),
-        Err(Fail::Refused(r)) if r.why == Why::Conflict => match r.reads_as::<AskWaits>() {
-            Some(w) => Ok(Comment::AskWaits(w)),
-            None => Err(Fail::Refused(r)),
-        },
+        Err(Fail::Refused(r)) if r.why == Why::Conflict => {
+            match Verbatim::parse(bytes)
+                .ok()
+                .and_then(|d| d.read::<AskWaits>())
+            {
+                Some(w) => Ok(Comment::AskWaits(w)),
+                None => Err(Fail::Refused(r)),
+            }
+        }
         Err(f) => Err(f),
     }
 }
