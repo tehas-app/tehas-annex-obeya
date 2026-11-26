@@ -748,16 +748,8 @@ async fn the_news_tells_the_releases_and_a_move_on_the_fresh_basis_goes_through(
     while let Ok(h) = hints.try_recv() {
         heard.push(h);
     }
-    // As industry's sync pass sends it when it ends.
-    assert_eq!(
-        heard,
-        [
-            a::Hint::Ticket(Some(427)),
-            a::Hint::Queue,
-            a::Hint::Tickets,
-            a::Hint::Releases
-        ]
-    );
+    // As industry's sync pass sends it when it ends, and nothing more.
+    assert_eq!(heard, [a::Hint::Queue, a::Hint::Tickets, a::Hint::Releases]);
     let mv =
         |basis: &Value| json!({"pin": {"issue": 455}, "to": "current", "at": 0, "basis": basis});
     let (status, r) = fx
@@ -815,6 +807,37 @@ async fn a_press_tells_the_ticket_alone_and_leaves_the_basis() {
     assert_eq!(heard, [a::Hint::Ticket(Some(fixture::BLUEPRINTED))]);
     let (_, after) = fx.call(Method::GET, &format!("{F}/releases"), None).await;
     assert_eq!(after["basis"], before["basis"]);
+}
+
+/// The state a press sets going changes at the end of a sync pass, as in
+/// industry: the press says nothing on the stream, and the change sends
+/// what the pass sends.
+#[tokio::test(start_paused = true)]
+async fn the_change_a_press_sets_going_tells_what_a_sync_pass_tells() {
+    let world = Arc::new(Sample::new());
+    let fx = Fx::with(
+        Arc::new(FixtureIndustry(Arc::clone(&world))),
+        Arc::clone(&world),
+    );
+    let on = On {
+        session: "s",
+        factory: fixture::FACTORY,
+    };
+    let mut hints = FixtureIndustry(Arc::clone(&world)).hints(on).await.unwrap();
+    let (status, got) = fx
+        .call(
+            Method::POST,
+            &format!("{F}/t/425/act"),
+            Some(json!({"kind": "start"})),
+        )
+        .await;
+    assert_eq!(status, 200, "{got}");
+    tokio::time::sleep(Duration::from_secs(5)).await;
+    let mut heard = Vec::new();
+    while let Ok(h) = hints.try_recv() {
+        heard.push(h);
+    }
+    assert_eq!(heard, [a::Hint::Queue, a::Hint::Tickets, a::Hint::Releases]);
 }
 
 #[tokio::test]
