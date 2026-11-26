@@ -63,6 +63,11 @@ pub enum News {
     /// the sentence to show while it cannot, and "" once it is back.
     #[serde(rename = "reach")]
     Reach { error: &'static str },
+    /// The person may no longer read the factory, and nothing asks
+    /// industry's stream for them any more: each of their streams on it
+    /// ends. Never written; a page sees its stream end and is refused.
+    #[serde(skip)]
+    Refused,
     /// A factory event from industry's stream, under its name, its envelope
     /// the data as it came. The page hands it to the kit's `raise`. It is
     /// none of Obeya's own kinds, so `frame` writes it, not serde.
@@ -88,6 +93,8 @@ impl News {
             News::TicketChanged { .. } => "ticket",
             News::SessionEnded { .. } => "signed_out",
             News::Reach { .. } => "reach",
+            // Never written: the stream ends on it.
+            News::Refused => "",
             News::Factory { name, .. } => name,
         }
     }

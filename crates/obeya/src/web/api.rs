@@ -1853,6 +1853,9 @@ fn live(app: &Arc<App>, who: &Who, f: &str) -> R {
                 () = tokio::time::sleep_until(end) => break,
                 _ = keep.tick() => Bytes::from_static(KEEP_OPEN),
                 e = mine.recv() => match e {
+                    // The person may no longer read the factory: this
+                    // stream ends now, and the page is refused on its next.
+                    Ok(e) if e.factory == f2 && e.news == News::Refused => break,
                     Ok(e) if e.factory == f2 => {
                         if let News::SessionEnded { .. } = e.news {
                             let _ = tx.send(e.news.frame()).await;

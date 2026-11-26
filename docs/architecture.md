@@ -1447,7 +1447,11 @@ second.
   `App::listen` takes to start one, so a page opened meanwhile keeps it
   running, and tells no page anything. One that ends for good, signed out
   or no longer a reader, drops the state, so a page opened later is told
-  nothing of it; one that ends with no page open keeps it as it stands. The state is kept by factory and person
+  nothing of it; one that ends with no page open keeps it as it stands.
+  Signed out, the pages were told so and their streams ended; no longer a
+  reader, the end wakes the person's streams on the factory once with
+  `News::Refused`, an internal kind that is never written, and each ends
+  at once, so the page is refused on its next and drops the reason. The state is kept by factory and person
   once the stream has been out of reach, and a page opened since is told
   it right after its hello (`App::listen`, under the same lock as the
   telling), so a second window, or a page that reconnected and missed the

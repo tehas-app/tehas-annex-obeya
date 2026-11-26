@@ -3544,20 +3544,21 @@ async fn industrys_stream_unanswered_tells_the_page_once_the_hang_has_passed() {
 }
 
 /// Once the stream is no longer asked for, as when the person may no
-/// longer read the factory, nothing tries again: the page's own stream
-/// ends, as for any refused read, by its next keep-alive at the latest, as
-/// the upstream's end tells it nothing, and the page opened again is told
-/// nothing of industry's reach, neither that it is still being tried nor
-/// that it is back.
+/// longer read the factory, nothing tries again: the upstream's end ends
+/// the page's own stream at once, well before its next keep-alive, with
+/// no word of industry's reach, and the page opened again is told nothing
+/// of it, neither that it is still being tried nor that it is back.
 #[tokio::test(start_paused = true)]
 async fn industrys_stream_given_up_after_an_outage_takes_the_reason_away() {
     let (w, c) = signed_in().await;
     w.industry.hints_answer(Some(Down::Unreachable));
     let mut live = stream(&w, &c).await;
     let mut said = told(&mut live, |e| e.event == "reach").await;
+    let before = w.industry.streams.load(std::sync::atomic::Ordering::SeqCst);
     w.industry.hints_answer(Some(Down::NotReader));
-    // One keep-alive (15 s) and a second more.
-    let end = tokio::time::Instant::now() + std::time::Duration::from_secs(16);
+    asked(&w, before + 1).await;
+    // From industry's no, a second: far short of the keep-alive's 15.
+    let end = tokio::time::Instant::now() + std::time::Duration::from_secs(1);
     let (more, stop) = read_to(&mut live, end, |_| false).await;
     said.extend(more);
     assert_eq!(stop, Stop::Ended, "{said:?}");

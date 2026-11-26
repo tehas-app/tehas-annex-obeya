@@ -1481,13 +1481,14 @@ impl App {
         let app = Arc::clone(self);
         tokio::spawn(async move {
             loop {
-                let idle = chat::upstream(&app, &k.0, &k.1).await;
+                let ended = chat::upstream(&app, &k.0, &k.1).await;
                 // Its key goes first, under the reach lock, and no page is
                 // told "back": nothing has reached industry. A page opened
                 // meanwhile keeps it running. One that ends for good drops
                 // the state, so a page opened later is told nothing of it;
                 // one that ends with no page open keeps it, as it stands.
                 let mut map = app.reach.lock().unwrap_or_else(|e| e.into_inner());
+                let idle = ended == chat::Ended::Idle;
                 if idle && app.hub.listening(&k.1) > 0 {
                     continue;
                 }
@@ -1497,6 +1498,12 @@ impl App {
                     .remove(&k);
                 if !idle {
                     map.remove(&k);
+                }
+                // Signed out, the pages were told so and their streams
+                // ended. No longer a reader, they are woken once by the end
+                // itself, so each ends now, not at its next keep-alive.
+                if ended == chat::Ended::NotReader {
+                    app.hub.to_person(&k.1, &k.0, News::Refused);
                 }
                 break;
             }
