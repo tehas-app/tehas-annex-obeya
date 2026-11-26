@@ -51,7 +51,7 @@ pub struct Refusal {
 }
 
 /// The kinds of no Obeya tells apart. Only industry's reader maps statuses
-/// to them.
+/// to them, by `STATUSES`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Why {
     /// 400: the ask is not one industry takes.
@@ -77,11 +77,46 @@ pub enum Why {
     Other,
 }
 
+/// Industry's statuses, one for each kind of no: industry's reader reads a
+/// status into a `Why` by it. A status it does not name is `Failed` at 500
+/// or above, and `Other` below.
+const STATUSES: [(Why, u16); 8] = [
+    (Why::Invalid, 400),
+    (Why::Denied, 401),
+    (Why::Forbidden, 403),
+    (Why::Missing, 404),
+    (Why::Conflict, 409),
+    (Why::TooLarge, 413),
+    (Why::Failed, 503),
+    (Why::Late, 504),
+];
+
+impl Why {
+    fn of_status(status: u16) -> Why {
+        match STATUSES.iter().find(|(_, s)| *s == status) {
+            Some((why, _)) => *why,
+            None if status >= 500 => Why::Failed,
+            None => Why::Other,
+        }
+    }
+}
+
 impl Refusal {
     pub fn new(why: Why, said: Option<&str>) -> Refusal {
         Refusal {
             why,
             said: said.map(str::to_owned),
+        }
+    }
+
+    /// A refusal as industry gave it: the kind of no read from its status,
+    /// and its sentence. Nothing else of the answer is kept (A10). Only
+    /// industry's reader builds one this way, for a status that is no yes,
+    /// and for a 401 only on the one call made with no session.
+    pub fn answered(said: Option<String>, status: u16) -> Refusal {
+        Refusal {
+            why: Why::of_status(status),
+            said,
         }
     }
 
