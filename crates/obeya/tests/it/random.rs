@@ -86,3 +86,14 @@ fn the_system_source_gives_ids_nobody_repeats() {
     assert_ne!(a, b);
     assert!(sessions.get(&a, NOW).is_some() && sessions.get(&b, NOW).is_some());
 }
+
+/// `App::with_random` is a seam for tests: the program keeps the system
+/// source `App::new` holds, so main.rs never hands the app another.
+#[test]
+fn the_program_never_replaces_the_system_source() {
+    let main = include_str!("../../src/main.rs");
+    assert!(
+        !main.contains("with_random"),
+        "main.rs calls App::with_random, which is for tests only"
+    );
+}

@@ -16,6 +16,7 @@ pub mod clock;
 pub mod config;
 pub mod debug;
 pub mod fixture;
+mod html;
 pub mod industry;
 pub mod live;
 pub mod mask;

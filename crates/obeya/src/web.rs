@@ -134,6 +134,12 @@ const NO_READ: &str = "You cannot read this factory's tickets.";
 const NO_OBEYA: &str = "There is no Obeya here.";
 const DOWN: &str = "Obeya cannot reach the factory's records just now. Try again soon.";
 const NOT_HERE: &str = "This chat is not here.";
+/// Memory forgets before the store removes (hard rule 3), so a store that
+/// fails after it leaves the chat or the history kept but no longer found.
+const CHAT_FORGOTTEN: &str =
+    "This chat is gone from search, but it could not be removed. Try again soon.";
+const HISTORY_FORGOTTEN: &str =
+    "Your history is gone from search, but it could not be cleared. Try again soon.";
 pub const STALE: &str = "This chat changed in another window. It is shown as it is now.";
 const PINS_FULL: &str = "Five chats are pinned. Unpin one first.";
 
@@ -1502,7 +1508,7 @@ fn page_said(status: StatusCode, why: &str) -> Response<Out> {
     let html = format!(
         "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>Tehas obeya</title></head>\
          <body><p>{}</p></body></html>",
-        escape(why)
+        crate::html::escape(why)
     );
     let mut r = reply(status, "text/html; charset=utf-8", html);
     r.headers_mut().insert(
@@ -1603,20 +1609,4 @@ fn asset(path: &str, headers: &HeaderMap) -> Response<Out> {
         h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-cache"));
     }
     r
-}
-
-/// `s` as HTML text, safe in an element and in a quoted attribute.
-pub(crate) fn escape(s: &str) -> String {
-    let mut out = String::with_capacity(s.len());
-    for c in s.chars() {
-        match c {
-            '&' => out.push_str("&amp;"),
-            '<' => out.push_str("&lt;"),
-            '>' => out.push_str("&gt;"),
-            '"' => out.push_str("&quot;"),
-            '\'' => out.push_str("&#39;"),
-            c => out.push(c),
-        }
-    }
-    out
 }
