@@ -403,11 +403,17 @@
 # on it; the wait for the save ends when the view is closed or changed. The
 # presses (acts) by 439 bytes; OB-83 costs 676 in all, the rest in the room
 # under the line.
+# Raised for OB-89, a correctness change under the owner's ruling of
+# 2026-11-26 (hard rule 1, as the prototype does): a move writes only its
+# view's save, into the view as it is now, so a view changed, closed or
+# given way while the move was on its way stays as the person left it. The
+# first view by 191 bytes of script (the page store's save action), and
+# the presses (acts) by 117.
 library solid 123689
-page obeya 216756 59699
+page obeya 216947 59699
 total obeya 409341 111409
 lazy account 4507
-lazy acts 40938
+lazy acts 41055
 lazy board 46344
 lazy columns 8761
 lazy commands 5053
