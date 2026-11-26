@@ -92,11 +92,12 @@ fn note(app: &App, login: &str, factory: &str, cid: &str, text: &str) {
 
 /// The press a note in a chat records, newest first among `lines`, on
 /// ticket `n`: its kind, an answer's choice and when (ms).
-pub(crate) fn newest_press(lines: &[Line], n: u64) -> Option<(String, Option<String>, i64)> {
-    lines.iter().rev().find_map(|l| {
+pub(crate) fn newest_press(lines: &[Line], n: u64) -> Option<(PressKind, Option<&str>, i64)> {
+    let p = lines.iter().rev().find_map(|l| {
         let p = l.data.pressed.as_ref()?;
-        (l.who == Speaker::Note && p.n == n).then(|| (p.kind.clone(), p.choice.clone(), p.at))
-    })
+        (l.who == Speaker::Note && p.n == n).then_some(p)
+    })?;
+    Some((PressKind::of(&p.kind)?, p.choice.as_deref(), p.at))
 }
 
 /// The helper's last line asks the person something they answer by typing.
@@ -725,8 +726,7 @@ async fn press_sent(
     act: &PressAsk,
     here: Option<&str>,
 ) -> Result<Done, Response<Out>> {
-    let kind = act.kind.clone();
-    let Some(press_kind) = PressKind::of(&kind) else {
+    let Some(press_kind) = act.kind else {
         return Err(error(StatusCode::BAD_REQUEST, NOT_A_PRESS));
     };
     // A reply carries the person's words, and only them, and the adapter
@@ -754,7 +754,7 @@ async fn press_sent(
     };
     if let Some(t) = app.ticket(factory, n)
         && t.frozen
-        && decide::presses::frozen_refuses(&kind)
+        && decide::presses::frozen_refuses(press_kind)
     {
         return Err(error(
             StatusCode::CONFLICT,
@@ -789,25 +789,25 @@ async fn press_sent(
             f if answering => answer_refused(app, who, factory, n, f),
             f => press_refused(app, who, f),
         })?;
-    let said = match (kind.as_str(), choice.as_deref()) {
-        ("answer", Some(c)) => format!("@{} answered {c} on #{n}", who.login),
-        ("reply", _) => format!("@{} replied to the planner on #{n}", who.login),
+    let said = match (press_kind, choice.as_deref()) {
+        (PressKind::Answer, Some(c)) => format!("@{} answered {c} on #{n}", who.login),
+        (PressKind::Reply, _) => format!("@{} replied to the planner on #{n}", who.login),
         _ => format!(
             "@{} pressed {} on #{n}",
             who.login,
-            decide::presses::press_words(&kind)
+            decide::presses::press_words(press_kind)
         ),
     };
     // The press waits for the factory's next look: said once, quietly (D16).
     let waits = answer
         .read
         .waiting()
-        .filter(|w| !w.stale && decide::presses::same_press(w, &kind, choice.as_deref()))
-        .map(|_| decide::presses::pending_said(&kind, choice.as_deref()));
+        .filter(|w| !w.stale && decide::presses::same_press(w, press_kind, choice.as_deref()))
+        .map(|_| decide::presses::pending_said(press_kind, choice.as_deref()));
     let data = LineData {
         pressed: Some(Pressed {
             n,
-            kind: kind.clone(),
+            kind: press_kind.word().to_owned(),
             choice,
             at: app.now(),
         }),
@@ -1880,7 +1880,7 @@ pub(super) fn filed(
         let where_ = filing.place(slot, &release, title.as_deref());
         let plan = Action::Press {
             n: filing.first(),
-            act: Act::of("plan"),
+            act: Act::of(PressKind::Plan.word()),
         };
         helper(
             &app2,

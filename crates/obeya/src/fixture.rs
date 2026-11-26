@@ -23,7 +23,7 @@ use obeya_core::answers::{
     Tickets, View,
 };
 use obeya_core::asks::{
-    ApplyAsk, ChangeAsk, Close, CloseReason, CommentAsk, FileAsk, MoveAsk, Place, Press,
+    ApplyAsk, ChangeAsk, Close, CloseReason, CommentAsk, FileAsk, MoveAsk, Place, Press, PressKind,
     ReleaseKind, ReportAsk,
 };
 use obeya_core::decide;
@@ -75,6 +75,12 @@ const TOOK: [(u64, i64, i64); 6] = [
 /// The seeded answer about #427: where it stands and the estimate, with no
 /// hopeful date (D6).
 const SEEDED_427: &str = "#427 is being built: writing the code, at step 6 of 11. It cannot be paused or pulled from the production line until the work is done. Going by the last 6 finished tickets, it takes at least 5 hours more. It may take longer.";
+
+/// What industry's sync pass sends when it ends, as its `Change::Queue`
+/// does: read the queue, the tickets and the releases again, and no
+/// ticket's own hint. A ticket's state changes only there, and every state
+/// is in the releases basis.
+const SYNC_PASS: [Hint; 3] = [Hint::Queue, Hint::Tickets, Hint::Releases];
 
 /// The prototype's sample news: when, which ticket, its state then.
 const NEWS: [(u64, u64, &str); 5] = [
@@ -439,14 +445,41 @@ const ANSWER_SENT: &str = "Your answer is sent to the factory. It acts on it at 
 const NOTHING_WAITS: &str =
     "No question waits on this ticket for that answer, or it does not offer that choice.";
 
-/// The kind of a press as industry's act reads it, from its `kind` and
-/// whether it says who it is `by`: an answer is `{issue, choice, by}`
-/// (D26), and may say its kind; any other press says it.
-fn press_kind(kind: Option<&str>, by: bool) -> &str {
-    match kind {
-        Some(k) => k,
-        None if by => "answer",
-        None => "",
+/// What industry's act reads a body as, from its `kind` and whether it
+/// says who it is `by`: an answer is `{issue, choice, by}` (D26), and may
+/// say its kind; any other press says it, and so does a close.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Acted<'a> {
+    Press(PressKind),
+    Close,
+    /// A kind that is neither, as it came; empty when none is said.
+    Other(&'a str),
+}
+
+impl<'a> Acted<'a> {
+    fn of(kind: Option<&'a str>, by: bool) -> Acted<'a> {
+        match kind {
+            Some(Close::WORD) => Acted::Close,
+            Some(k) => PressKind::of(k).map_or(Acted::Other(k), Acted::Press),
+            None if by => Acted::Press(PressKind::Answer),
+            None => Acted::Other(""),
+        }
+    }
+
+    /// The press, when it is one.
+    fn press(self) -> Option<PressKind> {
+        match self {
+            Acted::Press(k) => Some(k),
+            Acted::Close | Acted::Other(_) => None,
+        }
+    }
+
+    fn word(self) -> &'a str {
+        match self {
+            Acted::Press(k) => k.word(),
+            Acted::Close => Close::WORD,
+            Acted::Other(w) => w,
+        }
     }
 }
 
@@ -463,7 +496,7 @@ const BP_ANSWERS: [(&str, &str); 2] = [
 #[derive(Default)]
 struct Asked {
     replies: Vec<String>,
-    pending: Option<(String, Option<String>, i64)>,
+    pending: Option<(PressKind, Option<String>, i64)>,
     turn_at: Option<i64>,
 }
 
@@ -1301,32 +1334,32 @@ impl State {
         let kind = kind_of(&i.state);
         let frozen = decide::state::own_frozen(&obeya_kind(&i.state));
         let mut actions = Vec::new();
-        let rule = |k: &str, text: &str, enabled: bool, why: Option<&str>| json!({"kind": k, "text": text, "enabled": enabled, "why": why});
+        let rule = |k: PressKind, text: &str, enabled: bool, why: Option<&str>| json!({"kind": k.word(), "text": text, "enabled": enabled, "why": why});
         let closed = self.closed.get(&n);
         match if closed.is_some() {
             "closed"
         } else {
             i.state.as_str()
         } {
-            "stop" => actions.push(rule("retry", "Try again", true, None)),
-            "approve" => actions.push(rule("start", "Approve", true, None)),
-            "queue" => actions.push(rule("top", "Move to the front", true, None)),
+            "stop" => actions.push(rule(PressKind::Retry, "Try again", true, None)),
+            "approve" => actions.push(rule(PressKind::Start, "Approve", true, None)),
+            "queue" => actions.push(rule(PressKind::Top, "Move to the front", true, None)),
             _ => {}
         }
         if !i.epic && i.state != "ship" && closed.is_none() {
             let why =
                 frozen.then_some("Work in progress is never pulled from the production line.");
             if self.held.contains_key(&n) {
-                actions.push(rule("release", "Lift the hold", !frozen, why));
+                actions.push(rule(PressKind::Release, "Lift the hold", !frozen, why));
             } else {
-                actions.push(rule("hold", "Hold", !frozen, why));
+                actions.push(rule(PressKind::Hold, "Hold", !frozen, why));
             }
         }
         // Close, last, unless closed already (D15).
         if closed.is_none() && (i.epic || i.state != "ship") {
             let why = self.close_refused(n);
             actions.push(
-                json!({"kind": "close", "text": "Close", "enabled": why.is_none(), "why": why,
+                json!({"kind": Close::WORD, "text": "Close", "enabled": why.is_none(), "why": why,
                                 "reasons": CloseReason::WORDS}),
             );
         }
@@ -1433,7 +1466,7 @@ impl State {
     /// yet.
     fn blueprinted(v: &mut Value, a: &Asked, state: &str, now_ms: i64) {
         let now = now_ms / 1000;
-        let rule = |k: &str, text: &str, enabled: bool, why: Option<&str>| json!({"kind": k, "text": text, "enabled": enabled, "why": why});
+        let rule = |k: PressKind, text: &str, enabled: bool, why: Option<&str>| json!({"kind": k.word(), "text": text, "enabled": enabled, "why": why});
         let asks = state == "ask";
         v["question"] = if asks {
             let answers: Vec<Value> = BP_ANSWERS
@@ -1447,7 +1480,7 @@ impl State {
         // The oracle's row: industry's disabled start is left out, so Reply
         // to the planner keeps its place beside the answers.
         if asks && let Some(list) = v["actions"].as_array_mut() {
-            list.push(rule("reply", decide::presses::REPLY, true, None));
+            list.push(rule(PressKind::Reply, decide::presses::REPLY, true, None));
         }
         // While the question waits, the blueprint stage waits on the person,
         // as the prototype's strip has it, and the box says what it waits for.
@@ -1479,7 +1512,7 @@ impl State {
         }
         if let Some((kind, choice, at)) = &a.pending {
             let stale = now_ms - at >= decide::presses::PENDING_STALE_MS;
-            v["pending"] = json!({"kind": kind, "choice": choice, "by": LOGIN, "at": at / 1000, "stale": stale});
+            v["pending"] = json!({"kind": kind.word(), "choice": choice, "by": LOGIN, "at": at / 1000, "stale": stale});
         }
         // The turn a reply started began when the factory took it up.
         if state == "plan"
@@ -1580,16 +1613,16 @@ impl World {
     /// A press on ticket `n` that industry answered, kept for its flow.
     fn pressed(&self, n: u64, press: &Value, answer: &Said) {
         let at = obeya_core::bridge::rfc3339(self.now());
-        let kind = press_kind(press["kind"].as_str(), press.get("by").is_some());
-        let words = match (kind, press["choice"].as_str()) {
-            ("answer", Some(c)) => format!("{LOGIN} answered: {c}"),
-            ("reply", _) => press["text"].as_str().unwrap_or("").to_owned(),
-            _ => format!("{LOGIN} pressed {kind}"),
+        let kind = Acted::of(press["kind"].as_str(), press.get("by").is_some());
+        let words = match (kind.press(), press["choice"].as_str()) {
+            (Some(PressKind::Answer), Some(c)) => format!("{LOGIN} answered: {c}"),
+            (Some(PressKind::Reply), _) => press["text"].as_str().unwrap_or("").to_owned(),
+            _ => format!("{LOGIN} pressed {}", kind.word()),
         };
         let url = format!("https://example.com/acme/acme-web/issues/{n}");
         let (wrote, refused) = if answer.ok() {
             // An answer writes nothing on the tracker (D26).
-            let wrote = if kind == "answer" {
+            let wrote = if kind.press() == Some(PressKind::Answer) {
                 Value::Null
             } else {
                 json!({"what": "comment", "url": url})
@@ -1646,7 +1679,7 @@ impl World {
             let mut a = Asked::default();
             if blueprint == Blueprint::Stale {
                 a.replies.push(STALE_REPLY.to_owned());
-                a.pending = Some(("reply".to_owned(), None, now - STALE_AGO));
+                a.pending = Some((PressKind::Reply, None, now - STALE_AGO));
             }
             s.asked = Some(a);
         }
@@ -1656,7 +1689,8 @@ impl World {
         let _ = self.events.send(h);
     }
 
-    /// Sets a ticket's state, as the factory would, and says so.
+    /// Sets a ticket's state, as a sync pass in industry would, and says
+    /// what the pass says, whether the news or a press set it going.
     fn set_state(&self, n: u64, state: &str) {
         let changed = {
             let mut s = self.lock();
@@ -1679,8 +1713,9 @@ impl World {
             changed
         };
         if changed {
-            self.tell(Hint::Ticket(Some(n)));
-            self.tell(Hint::Tickets);
+            for h in SYNC_PASS {
+                self.tell(h);
+            }
         }
     }
 
@@ -1690,7 +1725,7 @@ impl World {
     /// person's words, and the factory starts a turn on it a little later.
     /// Either waits as pending until the factory acts, and the same press
     /// again meanwhile is refused. None when the sample is off.
-    fn blueprint_act(self: &Arc<Self>, kind: &str, body: &Value) -> Option<Said> {
+    fn blueprint_act(self: &Arc<Self>, kind: PressKind, body: &Value) -> Option<Said> {
         let now = self.now();
         let refuse = |why: &str| Some(reply(409, json!({"error": why})));
         {
@@ -1698,7 +1733,7 @@ impl World {
             let asks = s.items.get(&BLUEPRINTED).is_some_and(|i| i.state == "ask");
             let a = s.asked.as_mut()?;
             if !asks {
-                return refuse(if kind == "reply" {
+                return refuse(if kind == PressKind::Reply {
                     "No question of the planner waits for a reply."
                 } else {
                     "The question is answered already."
@@ -1707,17 +1742,17 @@ impl World {
             let choice = body["choice"].as_str();
             if let Some((k, c, at)) = &a.pending
                 && now - at < decide::presses::PENDING_STALE_MS
-                && k == kind
-                && (kind != "answer" || c.as_deref() == choice)
+                && *k == kind
+                && (kind != PressKind::Answer || c.as_deref() == choice)
             {
                 return refuse(decide::presses::SENT_ALREADY);
             }
-            if kind == "answer" {
+            if kind == PressKind::Answer {
                 let c = choice.unwrap_or("");
                 if !BP_ANSWERS.iter().any(|(_, word)| *word == c) {
                     return refuse(NOTHING_WAITS);
                 }
-                a.pending = Some(("answer".to_owned(), Some(c.to_owned()), now));
+                a.pending = Some((PressKind::Answer, Some(c.to_owned()), now));
             } else {
                 let Some(text) = body["text"].as_str().and_then(decide::blueprint::reply_of) else {
                     return Some(reply(
@@ -1726,10 +1761,10 @@ impl World {
                     ));
                 };
                 a.replies.push(text);
-                a.pending = Some(("reply".to_owned(), None, now));
+                a.pending = Some((PressKind::Reply, None, now));
             }
         }
-        if kind == "reply" {
+        if kind == PressKind::Reply {
             let g = self.lock().generation;
             let world = Arc::clone(self);
             tokio::spawn(async move {
@@ -1744,7 +1779,7 @@ impl World {
             .lock()
             .view(BLUEPRINTED, self.now())
             .unwrap_or_else(|| json!({}));
-        v["said"] = json!(if kind == "reply" {
+        v["said"] = json!(if kind == PressKind::Reply {
             "Your reply is sent to the planner. It reads it on its next turn."
         } else {
             ANSWER_SENT
@@ -2099,24 +2134,20 @@ impl World {
         }
         let text = |k: &str| body[k].as_str().map(str::trim).unwrap_or("").to_owned();
         let title = text("title");
-        if title.is_empty() || title.chars().count() > 200 || title.contains('\n') {
-            return reply(
-                400,
-                json!({"error": "The title must be one line of 1 to 200 characters."}),
-            );
+        // Industry's sentences, with the limits ReportAsk holds as industry takes them.
+        let (most, said) = (ReportAsk::TITLE_MAX, ReportAsk::SAID_MAX);
+        if title.is_empty() || title.chars().count() > most || title.contains('\n') {
+            let why = format!("The title must be one line of 1 to {most} characters.");
+            return reply(400, json!({"error": why}));
         }
         let expected = text("expected");
-        if expected.is_empty() || expected.chars().count() > 4000 {
-            return reply(
-                400,
-                json!({"error": "Say what you expected, in at most 4000 characters."}),
-            );
+        if expected.is_empty() || expected.chars().count() > said {
+            let why = format!("Say what you expected, in at most {said} characters.");
+            return reply(400, json!({"error": why}));
         }
-        if text("instead").chars().count() > 4000 {
-            return reply(
-                400,
-                json!({"error": "Say what happened instead in at most 4000 characters."}),
-            );
+        if text("instead").chars().count() > said {
+            let why = format!("Say what happened instead in at most {said} characters.");
+            return reply(400, json!({"error": why}));
         }
         if !body["body"].is_string() {
             return reply(400, json!({"error": "The debug output is missing."}));
@@ -2359,13 +2390,15 @@ impl World {
     /// A press or a close on ticket `n`, as industry's act takes it.
     async fn act(self: &Arc<Self>, n: u64, act: Act<'_>) -> Said {
         let body = match act {
-            Act::Press(Press::Reply { text }) => json!({"kind": "reply", "text": text}),
+            Act::Press(Press::Reply { text }) => {
+                json!({"kind": PressKind::Reply.word(), "text": text})
+            }
             Act::Press(Press::Answer(a)) => {
                 json!({"issue": n, "choice": a.choice.word(), "by": a.by})
             }
             Act::Press(Press::AsCame { act, .. }) => act.as_json().clone(),
             Act::Close(close) => {
-                let mut body = json!({"kind": "close", "reason": close.reason.word()});
+                let mut body = json!({"kind": Close::WORD, "reason": close.reason.word()});
                 if let Some(m) = close.of {
                     body["of"] = json!(m);
                 }
@@ -2382,18 +2415,19 @@ impl World {
             let Some(state) = w.state_of(n) else {
                 return reply(404, json!({"error": "There is nothing here by that name."}));
             };
-            let kind = press_kind(body["kind"].as_str(), body.get("by").is_some());
+            let acted = Acted::of(body["kind"].as_str(), body.get("by").is_some());
             // Industry refuses every press on a ticket of a factory
             // kept by labels alone, but a log (D25).
-            if kind != "log" && w.lock().labels_only {
+            if acted != Acted::Other("log") && w.lock().labels_only {
                 return reply(409, json!({"error": LABELS_ONLY}));
             }
-            if kind == "close" {
+            if acted == Acted::Close {
                 return w.closing(n, &state, &body);
             }
+            let kind = acted.press();
             // An answer is {issue, choice, by}, as the person signed
             // in (D26); the old press of a box's label is no press.
-            if kind == "answer" {
+            if kind == Some(PressKind::Answer) {
                 if body["issue"].as_u64() != Some(n)
                     || !body["choice"].is_string()
                     || !body["by"].is_string()
@@ -2408,18 +2442,18 @@ impl World {
                 }
             }
             if n == BLUEPRINTED
-                && matches!(kind, "answer" | "reply")
-                && let Some(r) = w.blueprint_act(kind, &body)
+                && let Some(k @ (PressKind::Answer | PressKind::Reply)) = kind
+                && let Some(r) = w.blueprint_act(k, &body)
             {
                 return r;
             }
-            if kind == "reply" {
+            if kind == Some(PressKind::Reply) {
                 return reply(
                     409,
                     json!({"error": "No question of the planner waits for a reply."}),
                 );
             }
-            if kind == "answer" && n != BLUEPRINTED {
+            if kind == Some(PressKind::Answer) && n != BLUEPRINTED {
                 let view = w.lock().view(n, w.now()).unwrap_or_default();
                 let offered = view["question"]["answers"]
                     .as_array()
@@ -2429,19 +2463,21 @@ impl World {
                 }
             }
             let next = match (kind, state.as_str()) {
-                ("retry", "stop") => Some("build"),
-                ("start", "approve") => Some("queue"),
-                ("answer", "ask") => Some("plan"),
+                (Some(PressKind::Retry), "stop") => Some("build"),
+                (Some(PressKind::Start), "approve") => Some("queue"),
+                (Some(PressKind::Answer), "ask") => Some("plan"),
                 // A plan or a refine, as industry's queue takes them:
                 // only for a ticket not ready or in line, and not held.
-                ("plan" | "refine", _) if w.lock().held.contains_key(&n) => {
+                (Some(PressKind::Plan | PressKind::Refine), _)
+                    if w.lock().held.contains_key(&n) =>
+                {
                     return reply(409, json!({"error": HELD_REFUSED}));
                 }
-                ("plan" | "refine", "queue" | "approve") => None,
-                ("plan" | "refine", now) => {
+                (Some(PressKind::Plan | PressKind::Refine), "queue" | "approve") => None,
+                (Some(PressKind::Plan | PressKind::Refine), now) => {
                     return reply(409, json!({"error": refused_why(now)}));
                 }
-                ("top", _) | ("hold", _) | ("release", _) => None,
+                (Some(PressKind::Top | PressKind::Hold | PressKind::Release), _) => None,
                 _ => {
                     return reply(
                         409,
@@ -2449,20 +2485,20 @@ impl World {
                     );
                 }
             };
-            if kind == "hold" && busy(&state) {
+            if kind == Some(PressKind::Hold) && busy(&state) {
                 return reply(
                     409,
                     json!({"error": "Work in progress is never pulled from the production line."}),
                 );
             }
-            if kind == "hold" {
+            if kind == Some(PressKind::Hold) {
                 let reason = body["reason"].as_str().unwrap_or("").trim().to_owned();
                 w.lock().held.insert(n, reason);
             }
-            if kind == "release" {
+            if kind == Some(PressKind::Release) {
                 w.lock().held.remove(&n);
             }
-            if kind == "top" {
+            if kind == Some(PressKind::Top) {
                 let mut s = w.lock();
                 if let Some(k) = s.slot_of(n) {
                     let g = s.group(n);
@@ -2481,7 +2517,7 @@ impl World {
                 w.later(n, next);
             }
             let mut v = w.lock().view(n, w.now()).unwrap_or_else(|| json!({}));
-            if kind == "answer" {
+            if kind == Some(PressKind::Answer) {
                 v["said"] = json!(ANSWER_SENT);
             }
             reply(200, v)
@@ -2527,11 +2563,13 @@ impl World {
         tokio::time::sleep(PRESS).await;
         let title = body["title"].as_str().unwrap_or("").trim();
         let text = body["body"].as_str().unwrap_or("");
-        if title.is_empty() || title.chars().count() > 256 || title.contains('\n') {
-            return reply(
-                400,
-                json!({"error": "A title is one line of 1 to 256 characters."}),
+        // Industry's rule and sentence; Obeya's own limit is the same.
+        if !decide::text::is_title(title) {
+            let why = format!(
+                "A title is one line of 1 to {} characters.",
+                decide::text::TITLE_CHARS
             );
+            return reply(400, json!({"error": why}));
         }
         if text.len() > 60_000 {
             return reply(
@@ -3614,7 +3652,9 @@ pub fn seed(
         p.remove_command(FACTORY, &c.name)?;
         stores.share_command(FACTORY, &c.name, LOGIN, None, 0)?;
     }
-    stores.clear(LOGIN)?;
+    if let Some(e) = stores.clear(LOGIN)?.after {
+        return Err(e.into());
+    }
     memory.clear(LOGIN).map_err(|e| e.to_string())?;
     p.forget_uses()?;
     p.set_anchors(FACTORY, false, false)?;
@@ -3887,7 +3927,9 @@ pub fn seed(
     )?;
     // Another person's own chat about #431, which alice's debug output
     // never shows (D17, AGENTS rule 3).
-    stores.clear(OTHER)?;
+    if let Some(e) = stores.clear(OTHER)?.after {
+        return Err(e.into());
+    }
     let other = stores.person(OTHER)?;
     let c = other
         .make_chat(

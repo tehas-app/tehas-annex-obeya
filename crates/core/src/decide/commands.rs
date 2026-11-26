@@ -12,6 +12,8 @@ pub const BUILTIN: [(&str, &str); 6] = [
 
 /// The longest a command's name may be; the page's fields take the same.
 const NAME_CHARS: usize = 32;
+/// The most characters of what a command does, as a person saves it.
+pub const TEXT_CHARS: usize = 2000;
 
 /// A command's name: lowercase letters, digits and dashes, a letter first,
 /// at most `NAME_CHARS` long, and not a built-in one.
