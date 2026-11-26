@@ -564,7 +564,7 @@ move, the frozen list, is written out under "Contract" below.
 | Press kinds and labels; close reasons; the note limit; input limits; chat id and ticket number forms | `src/decide.rs`; since O6.6 the chat id and ticket number forms in `decide::refs` and the command names in `decide::commands`; since O6.7 the input limits in `decide::limits` and the comment limit in `decide::logbook`; since O6.8 the press kinds in `asks::PressKind::WORDS`, the close reasons in `asks::CloseReason::WORDS`, the labels in `decide::presses` and the note limit in `decide::closing` | the page writes them again (obeya-text.js, obeya-fit.js, obeya-acts.render.js, obeya-composer.render.js, obeya-mega.render.js, obeya.html, obeya-markdown.js, obeya-route.js); since O8.14 `test/words.test.mjs` reads the Rust constants by name and holds the copies equal (the press kinds, labels and close reasons, the message, reply, note and file limits, the pin cap, the chat id form, a ticket number in an address). The three drifts O8.14 found, the PM's ruling (DRIFTS, D35): a command's name takes `decide::commands`' 32 characters on the page too (`NAME_CHARS`); a chat named in a message is a mention and a link only in `is_chat_id`'s form, `chat_refs` and `obeya-markdown.js` (from `CHAT_ID`) held to one list of samples, `tests/chat-ref-samples.json`; a duplicate's leading zero is no drift, the field read kindly and the address two inputs with their own rules | none | done (O8.14, DRIFTS) |
 | The hold reason's limit, 300 characters (a hold's reason is 1 to 300) | `crates/core/src/decide/limits.rs` (`HOLD_REASON_CHARS`) since DRY-R1, read by `propose_press` in `src/tools.rs`; the page's copy is the hold field's `maxLength` in `assets/obeya-acts.render.js`, held equal by `test/words.test.mjs` as the other input limits are | none since DRY-R1. Until then written twice: `src/tools.rs:717` and `assets/obeya-acts.render.js:544`, with no owner and not held equal | none (`words.test.mjs` holds the page's copy) | done (DRY-R1) |
 | A ticket's title and text limits (one line of 1 to 256 characters, a text of at most 20,000), a command's text (2000), a file (10 MB), a debug output filed (2 MiB) and its answers (200, 4000), and each route's body limit | the ticket's in `crates/core/src/decide/text.rs` (`TITLE_CHARS`, `TEXT_CHARS`, `is_title`, `title_refused`), read by `draft_ticket` in `src/tools.rs`, by `edit_of`, and by the fixture's change, which plays industry's rule; the command's in `decide::commands::TEXT_CHARS`; the file's in `decide::limits::FILE_BYTES`; the report's in `asks::ReportAsk` (`TITLE_MAX`, `SAID_MAX`, `OUTPUT_MAX`), read by `report` in `src/web/api.rs` and the fixture's report; each route's body limit in `src/web/api.rs` (`body_max`, beside the routes), the upload's and the report's built from `FILE_BYTES` and `OUTPUT_MAX`. Every refusal sentence is built from its constant since OB-85, with the same bytes | the page's copies: the file toast's "10 MB" in `assets/obeya-page.js` and the debug form's `maxLength`s in `assets/obeya-debug.js`, held equal by `test/words.test.mjs`. Until OB-85 the numbers were written again in the sentences (`src/web/api.rs` and `src/tools.rs`), the title rule three times (`src/tools.rs` twice, `decide/text.rs`) and in the fixture, the command limit as a bare 2000, and the body limits chosen in `src/web.rs` | none (`words.test.mjs` holds the page's copies) | done (OB-85) |
-| Offer rules (one point, one change, three proposals) | `src/tools.rs`, mixed with I/O: `run`, `propose_press`, `propose_move`, `propose_text`, `propose_change`, `draft_ticket` (`tools.rs:27,414,684-991,1104-1166`) | none | none | O5 |
+| Offer rules (one point, one change, three proposals, a press, a move, a draft's shape) | `crates/core/src/decide/offers.rs` since OB-17, over the ticket and the chat as read; `src/tools.rs` reads and keeps | none since OB-17. Until then in `src/tools.rs`, mixed with I/O: `run`, `propose_press`, `propose_move`, `propose_text`, `propose_change`, `draft_ticket` | none | O5; done (OB-17) |
 | The release cap of ten and Auto release | industry's `queue` crate (AGENTS rule 5) | `src/fixture.rs:46,1166-1241` plays it; the page's words at `obeya-board.model.js:12-14`, `obeya-tour.js:35` | none | O2 |
 
 ### Ports
@@ -1141,29 +1141,43 @@ What is left:
   ports. If OB-16b is re-dated under Q2, this departure is re-dated with
   it, by the same recorded amendment.
 
-#### Departures (R3: decisions in the shell)
+#### Ended: decisions in the shell (R3)
 
-R3 asks for the decisions in the pure core. These places outside it
-decide, or read time, in the shell:
+Ended by OB-17, after beta.1. At alpha.1 these decided in the shell,
+from Obeya's own replies or mixed with I/O: apply, the releases step and
+the move each told the factory's pages from the status of Obeya's own
+reply (`if r.status() == StatusCode::OK`, and 409 for a release); the
+page's shell read the person's standing from the status of the
+`Response` that `standing` answered, and picked the page from it; and the
+offer rules sat in `src/tools.rs`, mixed with the calls that read the
+ticket. Cause: O6 moved what the core already held, and left these as
+found; O5 named the offer rules.
 
-| Where | What |
-| --- | --- |
-| `crates/obeya/src/web/api.rs:250` | apply decides whether the releases changed from Obeya's own reply status (`if r.status() == StatusCode::OK`), and only then tells the factory's pages |
-| `crates/obeya/src/web/api.rs:269-270` | the releases step decides whether the releases changed from Obeya's own reply status (200, or 409 for a release) |
-| `crates/obeya/src/web/api.rs:294` | a move decides the same from Obeya's own reply status (`if r.status() == StatusCode::OK`) |
-| `crates/obeya/src/web.rs:670` | the page's shell (`page`) reads the person's standing from the status of Obeya's own reply (`standing` answers a `Response`), and picks the page from it |
-| `crates/obeya/src/tools.rs:685-991` | the offer rules (one point, one change, three proposals; the map's row "Offer rules"), mixed with the calls that read the ticket |
-| `crates/obeya/src/web/api.rs:1700` | `tokio::time::Instant::now()`, the live stream's end. A monotonic duration for the stream's life, not the wall clock, so `shell-clock` does not count it and no stamp is taken from it |
+Now each is a pure decision in `decide`, with its tests in
+`tests/it/decide/`:
 
-- Cause: each was left as found by O6, which moved what the core
-  already held; the offer rules are mixed with I/O (O5 named them). The
-  final grade at 03641eb found apply (`:250`) and the move (`:294`),
-  which this departure did not name before; they have the same cause.
-- End: R3's pass, before the beta. The reply statuses, apply's and the
-  move's among them, become the named outcome they stand for, and the
-  offer rules move to a module of `decide` that takes the ticket as
-  read. The `Instant` stays: a duration is not the time a decision
-  reads.
+- `decide::releases::changed(Write, &outcome)`: a write changed the
+  releases when industry said yes, or refused a release (an automatic
+  bump may have closed, D13). It reads industry's outcome, before the
+  reply is made; `written` in `src/web/api.rs` tells the pages from it.
+- `decide::standing`: `heard` reads industry's answer on access as a
+  `Heard` (granted, the last standing, hidden, or `Shut` with its
+  reason), and `gate` lets in only a person who may read. `standing` in
+  `src/web.rs` answers `Shut`; the page and the API each say it their own
+  way (`page`, `shut`).
+- `decide::offers`: the offer rules, over the ticket and the chat as
+  read: three proposals (`room`), one point and one change to an answer,
+  the choices, a press as the ticket allows it before and after its view
+  is read (`press_on`, `press_checked`), a move (`move_of`), a point and a
+  change (`point_on`, `change_on`, `change_of`), and a draft's shape
+  (`draft_of`, `takes_parts`). They answer `No`, the reason and what the
+  helper says or does instead; `src/tools.rs` keeps the reads and the
+  writes.
+
+The `tokio::time::Instant::now()` of the live stream's end
+(`crates/obeya/src/web/api.rs:1853`) stays: a monotonic duration for the
+stream's life, not the wall clock, so `shell-clock` does not count it and
+no stamp or decision is taken from it.
 
 #### Ended: a ticket industry could not read (industry #1736)
 
