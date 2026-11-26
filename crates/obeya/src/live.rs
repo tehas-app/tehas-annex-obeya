@@ -246,7 +246,7 @@ mod tests {
         .unwrap();
         let generated = Some("2026-11-23T10:00:00Z".to_owned());
         let (cid, n, decision, at) = ("k7m2q9x4a", 431_u64, true, 1_700_000_000_000_i64);
-        let sign_in = "Sign in to carry on. Your chats are kept.";
+        let sign_in = obeya_core::plain::SIGN_IN;
         let today = [
             (
                 News::Opened { at },

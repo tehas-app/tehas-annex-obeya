@@ -24,6 +24,8 @@ use hyper::{Method, Request, Response, StatusCode};
 use serde_json::json;
 use tokio::sync::mpsc;
 
+use obeya_core::plain::SIGN_IN;
+
 use crate::assets;
 use crate::config::Config;
 use crate::live::{Hub, News};
@@ -125,8 +127,6 @@ pub trait Fixture: Send + Sync {
 
 const COOKIE: &str = "obeya_session";
 const SECURE_COOKIE: &str = "__Host-obeya_session";
-
-const SIGN_IN: &str = "Sign in to carry on. Your chats are kept.";
 
 const WENT_WRONG: &str = "Something went wrong on Obeya's side. Try again soon.";
 const NOT_FROM_PAGE: &str = "This press must come from the page itself.";
