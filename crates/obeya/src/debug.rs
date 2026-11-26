@@ -63,45 +63,10 @@ impl Event {
         self.f.text("kind")
     }
 
-    fn text(&self, k: &str) -> Option<&str> {
-        self.f.text(k)
-    }
-
-    fn plain(&self, k: &str) -> String {
-        self.f.plain(k)
-    }
-
-    /// `k` as JSON text, `null` when it is not there: as the untyped
-    /// output printed a value it did not name.
-    fn json_of(&self, k: &str) -> String {
-        self.f.json_of(k)
-    }
-
-    fn truthy(&self, k: &str) -> bool {
-        self.f.truthy(k)
-    }
-
-    fn present(&self, k: &str) -> bool {
-        self.f.present(k)
-    }
-
-    fn is_object(&self, k: &str) -> bool {
-        self.f.is_object(k)
-    }
-
-    fn array(&self, k: &str) -> Option<Vec<Fields>> {
-        self.f.array(k)
-    }
-
     /// Every string masked, and a field whose name names a secret hidden
     /// whole: the rules the output has always kept, whatever industry did.
     fn mask(&mut self) {
         self.f.mask(&names_secret, HIDDEN, &mask_secrets);
-    }
-
-    /// The event as JSON: the bytes of the JSON Lines form.
-    fn json(&self) -> String {
-        self.f.json()
     }
 }
 
@@ -234,71 +199,75 @@ fn below(text: &str) -> String {
 /// below it, verbatim.
 fn line(e: &Event) -> String {
     let at = e.at().unwrap_or("");
-    let who = e.text("who").unwrap_or("factory");
+    let who = e.f.text("who").unwrap_or("factory");
     let kind = e.kind().unwrap_or("");
-    let chat = e
-        .text("chat")
-        .map(|c| format!(" in {c}"))
-        .unwrap_or_default();
+    let chat =
+        e.f.text("chat")
+            .map(|c| format!(" in {c}"))
+            .unwrap_or_default();
     let mut head = format!("{at} {who} ");
     let mut more: Vec<String> = Vec::new();
     match kind {
-        "label" => head.push_str(&format!("label {} {}", e.plain("action"), e.plain("label"))),
+        "label" => head.push_str(&format!(
+            "label {} {}",
+            e.f.plain("action"),
+            e.f.plain("label")
+        )),
         "state" => {
             head.push_str(&format!(
                 "state from {} to {}, read from {}",
-                e.plain("from"),
-                e.plain("to"),
-                e.plain("read_from")
+                e.f.plain("from"),
+                e.f.plain("to"),
+                e.f.plain("read_from")
             ));
-            if let Some(s) = e.text("says") {
+            if let Some(s) = e.f.text("says") {
                 more.push(s.to_owned());
             }
         }
-        "state_now" => head.push_str(&format!("state now {}", e.plain("state"))),
+        "state_now" => head.push_str(&format!("state now {}", e.f.plain("state"))),
         "comment" => {
             head.push_str(&format!(
                 "comment {}{} {}",
-                e.plain("id"),
-                if e.truthy("by_bot") { " (bot)" } else { "" },
-                e.plain("url")
+                e.f.plain("id"),
+                if e.f.truthy("by_bot") { " (bot)" } else { "" },
+                e.f.plain("url")
             ));
-            more.push(e.plain("body"));
+            more.push(e.f.plain("body"));
         }
         "press" => {
             head.push_str("press");
             for k in ["press_kind", "choice"] {
-                if e.present(k) {
-                    head.push_str(&format!(" {k} {}", e.plain(k)));
+                if e.f.present(k) {
+                    head.push_str(&format!(" {k} {}", e.f.plain(k)));
                 }
             }
-            more.push(e.plain("words"));
-            if e.is_object("wrote")
+            more.push(e.f.plain("words"));
+            if e.f.is_object("wrote")
                 && let Some(w) = e.f.get("wrote")
             {
                 more.push(format!("wrote {} {}", w.plain("what"), w.plain("url")));
             }
-            if e.present("refused") {
-                more.push(format!("refused: {}", e.plain("refused")));
+            if e.f.present("refused") {
+                more.push(format!("refused: {}", e.f.plain("refused")));
             }
         }
         "factory" => {
             head.push_str(&format!(
                 "factory turn {} ({}), started {}, ended {}",
-                e.plain("turn"),
-                e.plain("from"),
-                e.plain("started"),
-                e.plain("ended")
+                e.f.plain("turn"),
+                e.f.plain("from"),
+                e.f.plain("started"),
+                e.f.plain("ended")
             ));
-            if e.present("input") {
-                more.push(format!("input: {}", e.plain("input")));
+            if e.f.present("input") {
+                more.push(format!("input: {}", e.f.plain("input")));
             }
-            more.push(format!("plan line: {}", e.json_of("plan_line")));
+            more.push(format!("plan line: {}", e.f.json_of("plan_line")));
         }
         "message" => {
             head.push_str(&format!("message{chat}"));
-            more.push(e.plain("text"));
-            if let Some(files) = e.array("files") {
+            more.push(e.f.plain("text"));
+            if let Some(files) = e.f.array("files") {
                 for f in files {
                     more.push(format!(
                         "file {} ({} bytes)",
@@ -310,8 +279,8 @@ fn line(e: &Event) -> String {
         }
         "reply" => {
             head.push_str(&format!("reply{chat}"));
-            more.push(e.plain("text"));
-            if let Some(o) = e.array("offered") {
+            more.push(e.f.plain("text"));
+            if let Some(o) = e.f.array("offered") {
                 more.push(format!(
                     "offered: {}",
                     o.iter()
@@ -319,32 +288,32 @@ fn line(e: &Event) -> String {
                         .collect::<Vec<_>>()
                         .join(" / ")
                 ));
-                more.push(format!("chosen: {}", e.plain("chosen")));
+                more.push(format!("chosen: {}", e.f.plain("chosen")));
             }
         }
         "note" | "status" => {
             head.push_str(&format!("{kind}{chat}"));
-            more.push(e.plain("text"));
-            if e.is_object("status") {
-                more.push(format!("status: {}", e.json_of("status")));
+            more.push(e.f.plain("text"));
+            if e.f.is_object("status") {
+                more.push(format!("status: {}", e.f.json_of("status")));
             }
         }
         RecordKind::GIVEN => {
             head.push_str(&format!(
                 "given to the helper{chat}, about #{}",
-                e.plain("n")
+                e.f.plain("n")
             ));
-            more.push(e.json_of("state"));
-            if e.present("row") {
-                more.push(format!("row: {}", e.json_of("row")));
+            more.push(e.f.json_of("state"));
+            if e.f.present("row") {
+                more.push(format!("row: {}", e.f.json_of("row")));
             }
         }
         RecordKind::SENT => {
-            head.push_str(&format!("press sent{chat}, on #{}", e.plain("n")));
-            more.push(e.json_of("press"));
-            more.push(format!("answer: {}", e.plain("answer")));
-            if e.present("refused") {
-                more.push(format!("refused: {}", e.plain("refused")));
+            head.push_str(&format!("press sent{chat}, on #{}", e.f.plain("n")));
+            more.push(e.f.json_of("press"));
+            more.push(format!("answer: {}", e.f.plain("answer")));
+            if e.f.present("refused") {
+                more.push(format!("refused: {}", e.f.plain("refused")));
             }
         }
         _ => {
@@ -355,7 +324,7 @@ fn line(e: &Event) -> String {
         }
     }
     // A record Obeya kept but cannot read now says so, never guessed at.
-    if e.truthy("unread") {
+    if e.f.truthy("unread") {
         more.push("This record could not be read.".to_owned());
     }
     let body: Vec<String> = more
@@ -439,7 +408,7 @@ pub fn output(factory: &str, n: u64, flow: &Flow, own: Vec<Event>, read_at: i64)
         "# {title}\n\n{}\n\n{f}text\n{body}\n{f}\n",
         head.replace('\n', "\n\n")
     );
-    let jsonl: String = events.iter().map(|e| format!("{}\n", e.json())).collect();
+    let jsonl: String = events.iter().map(|e| format!("{}\n", e.f.json())).collect();
     Output {
         title,
         text,
