@@ -1144,10 +1144,11 @@ impl Store for SqliteStore {
     ) -> Result<Removal<bool>, StoreFail> {
         let p = self.person(login)?;
         let mut out = p.remove_chat(factory, cid)?;
+        // Stale watch rows matter more than a checkpoint, so they are said.
         if out.done
             && let Err(e) = self.unwatch(login, Some(cid))
         {
-            out.after.get_or_insert(e);
+            out.after = Some(e);
         }
         Ok(out)
     }
@@ -1160,7 +1161,7 @@ impl Store for SqliteStore {
         let p = self.person(login)?;
         let mut out = p.clear()?;
         if let Err(e) = self.unwatch(login, None) {
-            out.after.get_or_insert(e);
+            out.after = Some(e);
         }
         Ok(out)
     }
@@ -1855,7 +1856,9 @@ impl Person {
             tx.commit()?;
             Ok(n > 0)
         })?;
-        let after = self.write(|db| checkpoint(db)).err();
+        // A removal of nothing has nothing to checkpoint.
+        let after = gone.then(|| self.write(|db| checkpoint(db)).err());
+        let after = after.flatten();
         for id in ids {
             let _ = std::fs::remove_file(self.files.join(&id));
         }
