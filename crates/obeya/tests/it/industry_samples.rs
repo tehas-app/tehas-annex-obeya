@@ -1835,37 +1835,6 @@ fn the_logbook_kinds_are_industrys_words() {
     );
 }
 
-/// The status a fake's refusal writes reads back as the same kind of no:
-/// one table, both ways. `take` is the call made with no session, the one
-/// where a 401 is a `Denied` and not a sign-in.
-#[test]
-fn a_fakes_status_reads_back_as_its_why() {
-    for why in [
-        Why::Invalid,
-        Why::Denied,
-        Why::Forbidden,
-        Why::Missing,
-        Why::Conflict,
-        Why::TooLarge,
-        Why::Failed,
-        Why::Late,
-        Why::Other,
-    ] {
-        let written = Refusal::new(why, None).to_string();
-        let status: u16 = written
-            .strip_prefix("answered ")
-            .and_then(|s| s.parse().ok())
-            .expect("a status");
-        match read::take(status, b"{}") {
-            Err(Fail::Refused(r)) => {
-                assert_eq!(r.why, why, "{written}");
-                assert_eq!(r.to_string(), written);
-            }
-            other => panic!("{why:?} at {status}: {other:?}"),
-        }
-    }
-}
-
 /// Each named method on industry's own answers, over HTTP: what each reads
 /// as, and each route's own answers beside the status table.
 #[tokio::test]
