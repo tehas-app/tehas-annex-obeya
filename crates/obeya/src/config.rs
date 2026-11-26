@@ -167,8 +167,12 @@ fn has_default_port(s: &str) -> bool {
     )
 }
 
-/// `X.Y.Z`, numbers only, or a pre-release of it: `X.Y.Z-beta.N` or
-/// `X.Y.Z-rc.N`, as industry's 1.0 betas and release candidates are named.
+/// The stage words of a pre-release, as industry names its alphas, betas
+/// and release candidates. One rule holds for all three: `<stage>.N`.
+const STAGES: [&str; 3] = ["alpha", "beta", "rc"];
+
+/// `X.Y.Z`, numbers only, or a pre-release of it: `X.Y.Z-<stage>.N` for a
+/// stage in `STAGES`.
 pub fn is_version(s: &str) -> bool {
     let number = |p: &str| !p.is_empty() && p.len() <= 9 && p.bytes().all(|b| b.is_ascii_digit());
     let (base, pre) = match s.split_once('-') {
@@ -180,7 +184,7 @@ pub fn is_version(s: &str) -> bool {
     let pre_ok = match pre {
         None => true,
         Some(p) => match p.split_once('.') {
-            Some(("beta" | "rc", n)) => number(n),
+            Some((stage, n)) => STAGES.contains(&stage) && number(n),
             _ => false,
         },
     };
