@@ -22,14 +22,14 @@ fn changes_are_only_of_stage_names() {
 }
 
 #[test]
-fn moved_is_of_a_tickets_state_only() {
+fn moved_is_of_what_a_tickets_view_shows() {
     let (before, _) = crate::common::tickets_in(&tickets(), &crate::common::places()).unwrap();
     let mut now = before.clone();
     now.iter_mut().find(|t| t.n == 440).unwrap().says = "Stopped".into();
     let t = now.iter_mut().find(|t| t.n == 419).unwrap();
     t.frozen = !t.frozen;
     now.iter_mut().find(|t| t.n == 457).unwrap().title = "Another".into();
-    assert_eq!(news::moved(&before, &now), vec![419, 440]);
+    assert_eq!(news::moved(&before, &now), vec![419, 440, 457]);
     assert!(news::moved(&[], &now).is_empty());
 }
 

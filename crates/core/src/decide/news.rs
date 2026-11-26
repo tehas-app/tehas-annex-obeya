@@ -20,15 +20,16 @@ pub fn changes(before: &[Ticket], now: &[Ticket]) -> Vec<(u64, String, String)> 
         .collect()
 }
 
-/// Tickets whose state, as a view shows it, changed between two reads: its
-/// kind, its words or its freeze. Wider than [`changes`], which is only of
-/// stage names. The first read changes nothing.
+/// Tickets whose view, as the list shows it, changed between two reads:
+/// its title, kind, words or freeze. Wider than [`changes`], which is only
+/// of stage names. The first read changes nothing.
 pub fn moved(before: &[Ticket], now: &[Ticket]) -> Vec<u64> {
     let was: BTreeMap<u64, &Ticket> = before.iter().map(|t| (t.n, t)).collect();
     now.iter()
         .filter(|t| {
-            was.get(&t.n)
-                .is_some_and(|o| (&o.kind, &o.says, o.frozen) != (&t.kind, &t.says, t.frozen))
+            was.get(&t.n).is_some_and(|o| {
+                (&o.title, &o.kind, &o.says, o.frozen) != (&t.title, &t.kind, &t.says, t.frozen)
+            })
         })
         .map(|t| t.n)
         .collect()

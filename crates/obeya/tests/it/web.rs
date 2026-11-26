@@ -1921,9 +1921,9 @@ async fn a_stream_ends_once_industry_says_the_person_may_not_read() {
 
 /// Industry's sync pass sends the hints of the queue, the tickets and the
 /// releases, never one of a ticket. The tickets hint alone must tell an
-/// open view that its ticket moved.
+/// open view that its ticket changed.
 #[tokio::test]
-async fn a_tickets_hint_tells_the_view_of_a_ticket_whose_state_changed() {
+async fn a_tickets_hint_tells_the_view_of_a_ticket_whose_row_changed() {
     use obeya_core::answers::Hint;
     let (w, c) = signed_in().await;
     let mut body = stream(&w, &c).await;
@@ -1934,7 +1934,7 @@ async fn a_tickets_hint_tells_the_view_of_a_ticket_whose_state_changed() {
     w.industry.hint(Hint::Tickets).await;
     let (said, _) = heard(&mut body).await;
     assert!(!said.iter().any(|e| e.event == "ticket"), "{said:?}");
-    // #440 moves, #457 only gets a new title.
+    // #440 moves, #457 only gets a new title, which its view shows too.
     let mut t = crate::common::tickets();
     for row in t["tickets"].as_array_mut().unwrap() {
         if row["issue"] == 440 {
@@ -1950,7 +1950,7 @@ async fn a_tickets_hint_tells_the_view_of_a_ticket_whose_state_changed() {
     let (said, _) = heard(&mut body).await;
     assert!(said.iter().any(|e| e.event == "tickets"), "{said:?}");
     assert!(about(&said, "ticket", 440), "{said:?}");
-    assert!(!about(&said, "ticket", 457), "{said:?}");
+    assert!(about(&said, "ticket", 457), "{said:?}");
     // The same list read again moves nothing.
     w.industry.hint(Hint::Tickets).await;
     let (said, _) = heard(&mut body).await;
