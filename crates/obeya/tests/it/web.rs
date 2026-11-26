@@ -464,6 +464,34 @@ async fn tickets_whose_releases_cannot_be_read_say_their_places_are_unread() {
     assert_eq!(r.body["places_unread"], json!(false));
 }
 
+/// The search's ticket hits say when their releases could not be read, so
+/// a hit's null release is never taken for no release (OB-57, hard rule 4).
+#[tokio::test]
+async fn a_search_whose_releases_cannot_be_read_says_so_beside_its_hits() {
+    let (w, c) = signed_in().await;
+    let tickets = format!("{F}/tickets");
+    let r = w.call(Method::GET, &tickets, None, Some(&c)).await;
+    let n = r.body["tickets"][0]["n"].as_u64().unwrap();
+    let search = format!("{F}/search?q=%23{n}");
+    let found = |b: &Value| {
+        b["tickets"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|t| t["n"] == json!(n))
+            .cloned()
+    };
+    let r = w.call(Method::GET, &search, None, Some(&c)).await;
+    assert_eq!((r.status, &r.body["places_unread"]), (200, &json!(false)));
+    assert!(found(&r.body).is_some(), "{}", r.text);
+    w.industry.fail(Ask::Releases, Down::Unreachable);
+    w.call(Method::GET, &tickets, None, Some(&c)).await;
+    let r = w.call(Method::GET, &search, None, Some(&c)).await;
+    assert_eq!((r.status, &r.body["places_unread"]), (200, &json!(true)));
+    let hit = found(&r.body).unwrap_or_else(|| panic!("{}", r.text));
+    assert!(hit["release"].is_null(), "{}", r.text);
+}
+
 #[tokio::test]
 async fn a_factory_that_plans_no_releases_is_told_so_not_that_it_is_down() {
     let (w, c) = signed_in().await;

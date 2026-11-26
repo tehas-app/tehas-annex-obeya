@@ -29,3 +29,14 @@ test("another person is never named", () => {
     assert.doesNotMatch(t, /@/);
   }
 });
+
+test("releases that cannot be read are no move to another release (OB-57)", () => {
+  // A refresh that cannot read the releases leaves every ticket in none.
+  const lost = { ...was, release: null };
+  assert.equal(note({ n: 440, was, now: lost, unread: true, here: false, there: false }), null);
+  assert.equal(note({ n: 440, was, now: lost, unread: true, here: false, there: true }), null);
+  // What else changed is still said.
+  assert.equal(note({ n: 440, was, now: { ...lost, stage: "In review" }, unread: true, here: false, there: false }), "#440 moved to In review, by the factory.");
+  assert.equal(note({ n: 440, was, now: { ...lost, hold: true }, unread: true, here: false, there: false }), "#440 is on hold, by someone.");
+  assert.equal(note({ n: 440, was, now: lost, here: false, there: false }), "#440 moved to another release, by someone.");
+});

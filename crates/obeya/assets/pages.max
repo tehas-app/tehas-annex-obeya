@@ -408,12 +408,18 @@
 # hard rule 4; the owner, 2026-11-26. The first view grows by 143 bytes of
 # script over the base, 216756, which had none to spare (the page state's
 # placesUnread, read from the tickets answer and the live news). The list's
-# line and its words fit under their own lines.
+# line and its words fit under their own lines. Its fix round, the same
+# ruling: the top search's ticket hits name their release unreadable, and a
+# refresh that loses the releases tells no ticket it moved release, hard
+# rule 4; the owner, 2026-11-26. The first view does not grow. The search
+# (its island and its part) by their measured 34 bytes each; the list,
+# which shares search's model, costs 34, 10 over its line, raised by those
+# 10; the presses (acts) by its measured 148.
 library solid 123689
 page obeya 216899 59699
 total obeya 409341 111409
 lazy account 4507
-lazy acts 40938
+lazy acts 41086
 lazy board 46344
 lazy columns 8761
 lazy commands 5053
@@ -422,13 +428,13 @@ lazy dock 10231
 lazy edit 5141
 lazy kit/events 2913
 lazy draft 5753
-lazy list 15918
+lazy list 15928
 lazy log 17889
 lazy mega 15456
 lazy preview 3639
 lazy prioritize 3086
 lazy session 3798
-lazy search 8103
+lazy search 8137
 lazy signin 5301
 lazy ticket 24801
 lazy tour 17835
@@ -441,7 +447,7 @@ island dock 3237
 island list 10520
 island log 11527
 island mega 9626
-island search 5335
+island search 5369
 island side 7499
 island ticket 16994
 island topbar 3599

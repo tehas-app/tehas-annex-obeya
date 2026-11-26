@@ -838,17 +838,37 @@ What each adapter does, and the test that holds it:
 | Memory's `LocalMemory` (`crates/adapters/src/memory.rs`) | answers its index port's failure, `memory::Fail::Down`, which the store names for any `StoreFail` (since OB-15; before it the adapter did); a search that cannot be read is said so on the page and to the helper | `local_memory_over_a_store_that_fails_is_a_failure_never_no_hits` (`tests/it/memory.rs`, over `FakeStore`), and since OB-15 `local_memory_over_an_index_that_fails_is_a_failure_never_no_hits` (over `FakeIndex`, no store under it) and `the_store_answers_memorys_port_with_words_never_fts_syntax`; through the app with `FakeMemory`, `memory_that_never_answers_keeps_the_line_and_fails_the_removal`, `memory_that_answers_unreadably_fails_the_clearing`, `a_page_search_that_cannot_be_read_is_never_nothing_found` and `a_helper_is_told_a_failed_memory_cannot_be_searched` (`tests/it/memory.rs`) |
 | The store, `SqliteStore` (`crates/store/src/lib.rs`) | its reads answer `StoreFail` (`Busy`, `Corrupt`, `Unreadable`) once; since OB-11 its writes answer `StoreFail` (`Busy`, `Corrupt`, `Unwritable`) once, and the opening of a person's store `Busy`, `Corrupt` or `Unreadable`; either way its callers say the failure, never an empty answer: since DRY-R6b the page API's handlers in web/api.rs and web.rs too (the state, the clearing, a new chat, a message's files, a line's press, the pins, a logbook entry, the commands, own and shared, the needs), and news that cannot be read is not sent and is logged | `a_shared_read_that_fails_is_unreadable_not_empty` and `a_busy_or_damaged_file_is_named` (`tests/it/store.rs`), and since OB-11 `a_write_that_fails_is_named` and `a_person_store_that_is_not_a_store_is_named`; through the app, `an_unreadable_shared_store_is_said_so`, `a_person_store_that_cannot_be_opened_is_never_an_empty_chat` and `lines_that_cannot_be_read_are_never_an_empty_chat` (`tests/it/web.rs`), and since DRY-R6b a failure against a truly empty answer for each handler: `a_state_with_nothing_kept_is_empty_lists` against `chats_that_cannot_be_read_fail_the_state_never_an_empty_list`, `lines_that_cannot_be_read_fail_the_state_never_a_chat_with_no_question`, `recent_tickets_that_cannot_be_read_fail_the_state`, `shared_commands_that_cannot_be_read_fail_the_state`, `own_commands_that_cannot_be_read_fail_the_state_and_are_never_missing` (with `a_command_not_kept_is_not_there`) and `needs_that_cannot_be_read_fail_the_state_and_are_said_so`; `clearing_chats_that_cannot_be_read_removes_nothing`, `a_new_chat_beside_chats_that_cannot_be_read_is_not_made` (an untitled chat whose lines cannot be read), `a_file_that_cannot_be_read_is_never_a_file_not_here`, `a_line_that_cannot_be_read_is_never_a_line_not_here`, `pins_that_cannot_be_read_are_never_none` and `a_logbook_entry_of_lines_that_cannot_be_read_is_not_posted` (`tests/it/web.rs`); since F4 a press's write held against one that fails, for keeping a draft and for a pin and an unpin: `a_draft_that_cannot_be_kept_is_never_answered_as_kept` and `a_pin_that_cannot_be_kept_is_never_answered_as_held` (`tests/it/web.rs`) |
 
-A ticket list whose releases cannot be read no longer falls back to
-tickets with no release places. Ended by OB-57 (A8, decided by the
-owner, 2026-11-25): `decide::releases::Places::read` gives no places when
-the releases fail, `App::refresh` keeps that as `places_unread`, the
-tickets answer and the live news carry it, and every list of tickets
-says "The releases cannot be read now." over its rows, each row's
-release unreadable, never "No release". Held by
-`tickets_whose_releases_cannot_be_read_say_their_places_are_unread`
+A ticket list whose releases cannot be read falls back to tickets with
+no release places. On the page it ends here, by OB-57 (A8, decided by
+the owner, 2026-11-25): `decide::releases::Places::read` gives no places
+when the releases fail, `App::refresh` keeps that as `places_unread`, and
+the tickets answer, the live news and the search's answer carry it. The
+lists of tickets (all tasks, a stage, the tickets one opened, Needs you,
+a search's tickets) say "The releases cannot be read now." over their
+rows, each row's release unreadable, never "No release"; the top
+search's ticket hits name the release unreadable; and a refresh that
+loses the releases tells no ticket "moved to another release"
+(`obeya-change.js`, `note`). Held by
+`tickets_whose_releases_cannot_be_read_say_their_places_are_unread` and
+`a_search_whose_releases_cannot_be_read_says_so_beside_its_hits`
 (`tests/it/web.rs`), `releases_that_cannot_be_read_leave_the_places_unread`
-(`tests/it/decide/releases.rs`) and the oracle's scenario "tickets whose
-releases cannot be read say so, never in no release".
+(`tests/it/decide/releases.rs`), the page's tests in `models.test.mjs`
+and `change.test.mjs`, and the oracle's scenario "tickets whose releases
+cannot be read say so, never in no release". The helper's list tool
+no longer reads a null release as none, ended by OB-108: with the
+releases unread, `list_tickets` (`crates/obeya/src/tools.rs`) tells the
+helper "the releases cannot be read just now" beside the list and each
+ticket's release "cannot be read", and refuses a list by release; a
+ticket read from the list alone says its release the same way; and an
+epic's move to the current release, which `epic_refused` judges by where
+the epic is now (`decide::releases::needs_place`), is refused as unread,
+never with a reason guessed from no release. Held by
+`the_list_tool_says_releases_that_cannot_be_read_never_no_release` and
+`a_move_of_an_epic_whose_release_cannot_be_read_is_refused_as_unread`
+(`tests/it/turn.rs`) and `only_an_epics_move_to_current_needs_its_place`
+(`tests/it/decide/releases.rs`). One stays open. "Tickets by release"
+still lists nothing in place of saying the releases cannot be read:
+OB-109.
 
 Three read fallbacks stay as they are, none an empty answer. The chat's version
 read again after a write falls back to the version the write made

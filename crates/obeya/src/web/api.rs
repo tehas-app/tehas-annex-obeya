@@ -1692,7 +1692,10 @@ fn search(app: &Arc<App>, who: &Who, f: &str, q: Option<&str>) -> R {
             related: h.related,
         });
     }
-    ok(&json!({"tickets": hits, "messages": messages}))
+    // A ticket's release that could not be read is said so beside the
+    // hits, so a null one is not taken for no release (OB-57).
+    let places_unread = app.places_unread_of(f);
+    ok(&json!({"tickets": hits, "messages": messages, "places_unread": places_unread}))
 }
 
 fn add_command(app: &Arc<App>, who: &Who, f: &str, body: &Body) -> R {
