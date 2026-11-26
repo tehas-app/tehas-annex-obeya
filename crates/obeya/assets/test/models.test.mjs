@@ -85,12 +85,14 @@ test("mega and top bar: releases that cannot be read are said so, never waited f
   assert.equal(ms.none, said);
   const b = topbar(state(gone));
   assert.equal(b.tag, "Unreadable");
+  assert.equal(b.word, "");
   assert.equal(b.label, "Milestones. " + said);
   assert.equal(b.title, said);
   // A factory that plans none keeps industry's words; read whole, the releases as before.
   assert.equal(mega(state({ releases: null, noReleases: "None planned.", mega: "milestones" }), {}, NOW).none, "None planned.");
   assert.equal(mega(state({ mega: "milestones" }), {}, NOW).none, undefined);
   assert.equal(topbar(state()).tag, "0.8");
+  assert.equal(topbar(state()).word, "Current ");
 });
 
 test("list: tickets by release whose releases cannot be read say so, never a placeholder or no release (OB-109)", () => {
@@ -102,6 +104,7 @@ test("list: tickets by release whose releases cannot be read say so, never a pla
       assert.equal(m.down, said, release);
       assert.deepEqual(m.rows, [], release);
       assert.equal(m.sub, "", release);
+      assert.equal(m.title, release === "all" ? "Tickets by release" : "Current", release);
     }
   }
   // Read whole, it lists by release as before; unreadable tickets are the factory's words.

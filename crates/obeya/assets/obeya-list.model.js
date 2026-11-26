@@ -64,7 +64,7 @@ export function spec(s, now) {
     // Unread releases place no ticket, and never load forever (OB-109).
     const one = l.release !== "all" ? l.release : null, down = s.readable && (s.placesUnread || s.releasesError) ? PLACES_UNREAD : "";
     const here = ts.filter((t) => !down && (one ? t.release === one : RELS.includes(t.release || "")));
-    return { title: one ? releaseTitle(s, one) : "Tickets by release", sub: down ? "" : here.length + " tickets" + (one ? "" : ", in release order"), ready: !!s.tickets && !!s.releases, down, cols: TICKET_COLS, rows: ticketRows(s, here) };
+    return { title: !one ? "Tickets by release" : down ? one[0].toUpperCase() + one.slice(1) : releaseTitle(s, one), sub: down ? "" : here.length + " tickets" + (one ? "" : ", in release order"), ready: !!s.tickets && !!s.releases, down, cols: TICKET_COLS, rows: ticketRows(s, here) };
   }
   const st = l.kind === "stage" ? l.stage : null, here = st ? ts.filter((t) => stageKey(t) === st) : ts;
   return { title: st ? stageName(st) : "All tasks", sub: here.length + (st ? " tickets" : " tickets, by stage"), ready: !!s.tickets,

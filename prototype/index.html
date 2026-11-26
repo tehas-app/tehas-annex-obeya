@@ -4177,7 +4177,7 @@ function drawPipe() {
   const segs = releaseSegs(ORDER[1]);
   const m = $("obeya-milestones"); m.replaceChildren();
   // Releases that cannot be read are said so, never waited for (OB-109).
-  const live = el("span", "obeya-live-tag"); live.append(el("i"), el("span", "obeya-lt-word", "Current "), document.createTextNode(RELEASES_UNREAD ? "Unreadable" : cur.split(" ")[0]));
+  const live = el("span", "obeya-live-tag"); live.append(el("i"), el("span", "obeya-lt-word", RELEASES_UNREAD ? "" : "Current "), document.createTextNode(RELEASES_UNREAD ? "Unreadable" : cur.split(" ")[0]));
   m.append(el("span", "obeya-nl", "Milestones"), live, el("span", "obeya-caret", "▾"));
   m.title = RELEASES_UNREAD ? PLACES_UNREAD : "Current release: " + cur + ", released " + RELEASED_AT + ". Working on " + rel + ": " + segs.map(([, n, w]) => n + " " + w).join(", ");
   m.setAttribute("aria-label", "Milestones. " + (RELEASES_UNREAD ? PLACES_UNREAD : "Current release: " + cur));
@@ -4986,7 +4986,7 @@ function allReleaseTickets(only) {
         sort: { n, title, rel: ri, stage: stageIndex(id), at: age(n) } });
     }
   });
-  showList({ kind: "release", release: only == null ? "all" : RELEASES[only].when }, { title: only == null ? "Tickets by release" : RELEASES[only].name, sub: RELEASES_UNREAD ? "" : rows.length + " tickets" + (only == null ? ", in release order" : ""), down: RELEASES_UNREAD ? PLACES_UNREAD : "",
+  showList({ kind: "release", release: only == null ? "all" : RELEASES[only].when }, { title: only == null ? "Tickets by release" : RELEASES_UNREAD ? RELEASES[only].when[0].toUpperCase() + RELEASES[only].when.slice(1) : RELEASES[only].name, sub: RELEASES_UNREAD ? "" : rows.length + " tickets" + (only == null ? ", in release order" : ""), down: RELEASES_UNREAD ? PLACES_UNREAD : "",
     sort: only == null ? "rel" : "stage", rows,
     cols: [{ key: "n", label: "#", cls: "obeya-num" }, { key: "title", label: "Ticket" }, { key: "rel", label: "Release" }, { key: "stage", label: "Stage" }, { key: "at", label: "Since", cls: "obeya-n", dir: -1 }] });
 }

@@ -1564,6 +1564,8 @@ scenario("tickets by release whose releases cannot be read say so, never a place
     check("the releases of " + release + " cannot be read, and it says so", !!await none());
     check("no placeholder is left waiting for them (" + release + ")", !p.all("#obeya-list-body .obeya-list-skel").length);
     check("no ticket is listed in a release it cannot read (" + release + ")", !p.all("#obeya-list-body tbody tr").length && !p.byText("#obeya-list-body", "No release"));
+    const title = p.d.getElementById("obeya-list-title").textContent;
+    check("its title is plain, never a release it cannot read (" + release + ")", title === (release === "all" ? "Tickets by release" : "Next"));
   }
 });
 
@@ -1576,6 +1578,7 @@ scenario("the Milestones menu and button whose releases cannot be read say so, n
   check("read whole, the button names the current release", await p.until(() => /Current 0\.8/.test(btn().textContent)));
   await p.goto("/", "releases-unread");
   check("the button says its releases cannot be read", !!await p.until(() => btn().getAttribute("aria-label") === "Milestones. " + said && /Unreadable/.test(btn().textContent)));
+  check("it reads Unreadable, never a current one, with the sentence as its title", btn().querySelector(".obeya-live-tag")?.textContent === "Unreadable" && btn().title === said);
   check("and never that they are not read yet", !/not read yet/.test(btn().getAttribute("aria-label") + btn().title));
   btn().click();
   const none = await p.until(() => p.all("#obeya-mega p.obeya-col-none").find((x) => x.textContent === said));

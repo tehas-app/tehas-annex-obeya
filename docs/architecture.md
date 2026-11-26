@@ -859,11 +859,12 @@ the releases end by OB-109, where before each kept its placeholder for
 releases that never came. "Tickets by release", all of them or one
 release's, while the releases cannot be read (the tickets answer's
 `places_unread`, or the releases' own read failed) says "The releases
-cannot be read now." in place of its rows and lists no ticket
+cannot be read now." in place of its rows and lists no ticket, one
+release's view headed by its slot's own word, such as "Next"
 (`obeya-list.model.js`, `spec`). Once the releases' read failed, the
 Milestones menu says the same in place of its releases
 (`obeya-mega.model.js`), and the top bar's Milestones shows "Unreadable"
-and says the same in its label and title, never that the releases are
+alone and says the same in its label and title, never that the releases are
 not read yet (`obeya-topbar.model.js`). The sentence is written once,
 `PLACES_UNREAD` in `obeya-text.js`. The board's own words are OB-117's.
 Held by the list's, menu's and top bar's tests in `models.test.mjs` and
