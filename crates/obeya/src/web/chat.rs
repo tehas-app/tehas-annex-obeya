@@ -1785,8 +1785,7 @@ async fn hint(app: &Arc<App>, factory: &str, login: &str, session: &str, h: Hint
     true
 }
 
-/// The first wait before industry's stream is asked again, and how long an
-/// ask of it is asked again.
+/// The first wait before industry's stream is asked again.
 const FIRST_WAIT: Duration = Duration::from_secs(1);
 
 /// How long an ask of industry's stream may go unanswered before the pages
@@ -1803,8 +1802,9 @@ const STEADY: Duration = Duration::from_secs(10);
 /// page open: each hint read again and passed on. While it cannot be
 /// reached it is asked again, each wait twice the last, and the person's
 /// pages are told so before the first wait, or once an ask has gone
-/// unanswered for `HANG`, and again once it has stayed open for `STEADY`. `App::upstream` tells
-/// them it is back when this ends, as nothing is trying again then.
+/// unanswered for `HANG`, and again once it has stayed open for `STEADY`.
+/// `App::upstream` tells them it is back when this ends, as nothing is
+/// trying again then.
 pub(super) async fn upstream(app: &Arc<App>, factory: &str, login: &str) {
     let mut backoff = FIRST_WAIT;
     loop {
@@ -1820,7 +1820,7 @@ pub(super) async fn upstream(app: &Arc<App>, factory: &str, login: &str) {
             factory,
         };
         // An ask that hangs, as when industry takes the connection and never
-        // answers, is told as out of reach once the first wait has passed.
+        // answers, is told as out of reach once `HANG` has passed.
         let ask = app.industry.hints(on);
         tokio::pin!(ask);
         let answered = tokio::select! {
