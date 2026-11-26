@@ -1846,6 +1846,23 @@ scenario("a factory that plans no releases has an empty board, not one that cann
   check("the Milestones menu says so too", !!menu && !p.byText("#obeya-mega", "Cannot read the factory"));
 });
 
+// The releases could not be read beside the tickets (OB-57): the board says
+// the factory cannot be read, and shows no release, no column and no ticket,
+// none of them in no release (hard rule 4).
+scenario("a board whose releases cannot be read is unreadable, with no release and no ticket", async (p, check) => {
+  await p.goto("/?view=milestones");
+  check("read whole, the board has its releases", !!await p.one("#obeya-sheet .obeya-board-col .obeya-board-card"));
+  await p.goto("/?view=milestones", "releases-unread");
+  const down = await p.find("#obeya-sheet .obeya-board-body p.obeya-no-comments", "Cannot read the factory now.");
+  const sheet = p.d.getElementById("obeya-sheet");
+  check("the board says the factory cannot be read", !!down && down.textContent === "Cannot read the factory now.");
+  check("in the board's body, under its title", sheet.querySelector("#obeya-sheet-title")?.textContent === "Milestones" && !sheet.querySelector(".obeya-sheet-meta")?.textContent);
+  check("no column, no ticket and nothing to plan", !sheet.querySelector(".obeya-board-col, .obeya-board-card, .obeya-auto, .obeya-sheet-foot"));
+  check("no release number and no ticket in no release", !/\d+\.\d+|#\d+|No release/.test(sheet.textContent));
+  await p.press("#obeya-sheet .obeya-close");
+  check("it closes", !!await p.until(() => !sheet.open));
+});
+
 scenario("a chat that needs a decision keeps running in the background", async (p, check) => {
   await p.press(".obeya-start", "Start a new ticket");
   await p.press(".obeya-choice", "An idea");
