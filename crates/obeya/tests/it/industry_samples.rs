@@ -57,7 +57,7 @@ fn json_of(name: &str) -> Value {
 }
 
 /// A route's sample: its status and its body.
-fn sample(name: &str) -> (u16, Value) {
+pub(crate) fn sample(name: &str) -> (u16, Value) {
     let v = json_of(name);
     let status = u16::try_from(v["status"].as_u64().expect("a status")).unwrap();
     (status, v["body"].clone())
