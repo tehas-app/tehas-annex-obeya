@@ -1,12 +1,16 @@
 #!/usr/bin/env python3
-"""The architecture test: the mechanical checks of the architecture method.
+# Copyright 2026 Jani Tarvainen
+# SPDX-License-Identifier: Apache-2.0
+"""The architecture test: the mechanical checks of tehas-standard v2.
 
-    scripts/architecture.py [--config FILE] [--base REF] [--summary FILE] [--force]
+    scripts/architecture.py [--config FILE] [--base REF] [--summary FILE] [--root DIR] [--force]
 
-The method is one for every codebase of the tehas system (tehas-docs,
-wiki/decisions/architecture-method.md, section 5). This script is the same
-in every repository; what it checks is the repository's own
-`architecture.toml`.
+The rules are tehas-standard v2's coding standard, sections 4 and 5
+(https://github.com/tehas-app/tehas-standard, `v2/coding.md`). This script
+is one file, the same in every repository that follows v2: tehas-standard's
+`tools/architecture.py`, copied byte for byte to `scripts/architecture.py`,
+its sha256 the one in `tools/architecture.py.sha256`. What it checks is the
+repository's own `architecture.toml`.
 
 Each `[[check]]` counts the places a regular expression matches in the
 tracked files it names, outside the files where that knowledge is allowed.
@@ -21,9 +25,9 @@ The count is a ratchet:
 - with `--base REF` (the pull request's base), a `max` raised over the
   base's must come with a `why` that differs from the base's, and so must
   a check whose scope changed: any key that decides what is counted
-  (`pattern`, `files`, `allowed`, `mode`, `start`, `end`, `comment`), whose
-  `why` must also not be empty, even at a `max` of 0. A check that is in
-  the base must still be here.
+  (`pattern`, `standard`, `only`, `never`, `files`, `allowed`, `mode`,
+  `start`, `end`, `comment`), whose `why` must also not be empty, even at
+  a `max` of 0. A check that is in the base must still be here.
 
 A `[[report]]` counts and lists without failing, for what is judged in
 review rather than checked (public items per module, for example). With
@@ -31,8 +35,8 @@ review rather than checked (public items per module, for example). With
 changed (its `top` included) must come with a new, non-empty `why`.
 
 A check (or a report) names its `pattern`, or a `standard`: one of the
-standard patterns below, the same in every repository, so the method's
-common checks read their rules alike everywhere. A standard decides what
+standard patterns below, the same in every repository, so the common
+checks read their rules alike everywhere. A standard decides what
 is counted on its own; a check that names one may not set pattern, mode,
 start, end or comment. The Rust standards read the code without its
 comments and with string contents blanked.
@@ -48,7 +52,8 @@ pub(...) field, an enum variant, a tuple struct or newtype, or an alias)
 and `rust-public-item` (pub and pub(...) items, `pub use` and exported
 macros included).
 
-Apart from the standards, nothing here knows a language or a repository. Modes: `lines` (default)
+Apart from the standards, nothing here knows a language, and nothing knows
+a repository. Modes: `lines` (default)
 counts each line that matches. `spans` counts each span of lines that
 opens on a line matching `start` and closes on the first line matching
 `end` (a function's signature, say: from `fn` to `{` in Rust, from
@@ -56,22 +61,39 @@ opens on a line matching `start` and closes on the first line matching
 text from the `end` match on is left out. Lines whose first characters are
 the check's `comment` prefix are skipped.
 
-The repository says which coding standard it follows in
-`.tehas/coding-standard`, one line: `v1` (the code as it was, before its
-first refactoring runs) or `v2` (the architecture method as the wiki page defines it; a
-later standard, v3 or more, comes with the version of this script that
-enforces it, and this one refuses it). The checks are
-enforced only at `v2`. At `v1`, or with no such file, the test says it is
-skipped and passes; `--force` runs it anyway, to see the counts while the
-refactoring runs. Any other value is refused.
+The repository says which standard it follows in `tehas.toml` at `--root`,
+table `[standard]`: `url`, tehas-standard's, and `version`. Before v2 the
+pointer was the one line of `.tehas/coding-standard`; it is read only for
+`v1`, and the two files are never kept at once. `v1`, or no file, is the
+code as it was before its first refactoring runs: the test says it is
+skipped and passes; `--force` runs it anyway, to see the counts. `v2` is
+enforced. A later standard (`v2.1`, `v3`) comes with the version of this
+script that enforces it, and this one refuses it by name. Any other value,
+a file with no `[standard]` table, an unknown key in it, and a symlink are
+refused. `[platform]` names the toolchains, each at a major v2 allows; the
+other tables of `tehas.toml` have other owners. Both files are read once.
+
+With `--base`, the base must be a commit here, and its files are read by
+their git mode. An adopted standard only goes up: the head may not name a
+lower standard than the base (by the higher of the base's two files, where
+it has both), or none where the base names one, and a `[platform]` the base
+names may not lose a toolchain. A base whose pointer is there but cannot be
+read (not TOML, not UTF-8, a value that is no standard) is not a reason to
+block its repair: the head must then name v2, the highest standard this
+script knows, so nothing can go down, and the summary says the base was
+not compared. A run without `--base` (a push) compares with nothing: the
+pull request's run guards the step, and a workflow that wants the guard on
+a push passes the push's previous commit as `--base`.
 
 Exit codes: 0 every check holds or the test is skipped, 1 a check fails, 2 the configuration or
 the repository cannot be read. Needs python3 (3.11 or later) and git. No
 network.
 """
+# tehas-standard v2
 
 import argparse
 import os
+import stat
 import posixpath
 import re
 import subprocess
@@ -89,23 +111,47 @@ REPORT_REQUIRED = {"id", "rule", "what", "files"}
 # What a standard fixes, so a check that names one cannot narrow it.
 FIXED_BY_STANDARD = {"pattern", "mode", "comment", "start", "end"}
 TOP_KEYS = {"version", "method", "review", "check", "report"}
-STANDARD_FILE = ".tehas/coding-standard"
-STANDARDS = {"v1", "v2"}
-ENFORCED = "v2"
 MODES = {"lines", "spans"}
 RULE = re.compile(r"R([1-9]|10)")
 SHOWN = 20
 
+# The pointer, tehas.toml: this script owns [standard] and, for now,
+# [platform]; other tables have other owners.
+STANDARD_FILE = "tehas.toml"
+OLD_STANDARD_FILE = ".tehas/coding-standard"  # the pointer's name before v2; read only for v1
+STANDARD_KEYS = {"url", "version"}
+STANDARD_URL = "https://github.com/tehas-app/tehas-standard"  # the standard this script checks
+PLATFORM_ALLOWED = {"rust": {"1.x"}, "typescript": {"7.x"}}  # each toolchain's majors at v2
+STANDARDS = {"v1", "v2"}
+ENFORCED = "v2"  # also the highest STANDARDS holds
 
 class ConfigError(Exception):
     pass
 
 
-def git(*args, cwd="."):
-    r = subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True)
+class Unreadable(ConfigError):
+    """A pointer file that is there but says nothing this script can read:
+    not UTF-8, not TOML, or a value that is no standard. At the head it is
+    refused like any ConfigError; at the base it leads to the repair path."""
+
+
+def git_bytes(*args, cwd="."):
+    r = subprocess.run(["git", *args], cwd=cwd, capture_output=True)
     if r.returncode != 0:
-        raise ConfigError(f"git {' '.join(args)}: {r.stderr.strip() or 'failed'}")
+        raise ConfigError(f"git {' '.join(args)}: {r.stderr.decode('utf-8', 'replace').strip() or 'failed'}")
     return r.stdout
+
+
+def git(*args, cwd="."):
+    # surrogateescape: a path that is not UTF-8 still names its file
+    return git_bytes(*args, cwd=cwd).decode("utf-8", "surrogateescape")
+
+
+def decoded(data, name):
+    try:
+        return data.decode("utf-8")
+    except UnicodeDecodeError:
+        raise Unreadable(f"{name}: not UTF-8")
 
 
 def glob_re(pattern):
@@ -264,6 +310,11 @@ PUB = r"pub(\s*\([^)]*\))?\s+"
 ATTRS = r"(#\[[^\]]*\]\s*)*"
 
 
+# Matched in place (`.match(text, i)`), never on a slice, so a long file
+# is read once.
+RAW_STRING = re.compile(r'b?r(#*)"')
+CHAR_LITERAL = re.compile(r"'(\\.[^']*|[^\\'])'")
+
 def rust_code(text):
     """The text with comments removed and the insides of string and character
     literals blanked, line breaks kept: what the Rust standards read, so a
@@ -285,9 +336,9 @@ def rust_code(text):
                     if text[i] == "\n":
                         out.append("\n")
                     i += 1
-        elif (m := re.match(r'b?r(#*)"', text[i:])) and (i == 0 or not (text[i - 1].isalnum() or text[i - 1] == "_")):
+        elif (m := RAW_STRING.match(text, i)) and (i == 0 or not (text[i - 1].isalnum() or text[i - 1] == "_")):
             close = '"' + m.group(1)
-            j = text.find(close, i + m.end())
+            j = text.find(close, m.end())
             j = n if j < 0 else j
             out.append('""' + "\n" * text.count("\n", i, j))
             i = j + len(close)
@@ -297,9 +348,9 @@ def rust_code(text):
                 j += 2 if text[j] == "\\" else 1
             out.append('""' + "\n" * text.count("\n", i, j))
             i = j + 1
-        elif c == "'" and (m := re.match(r"'(\\.[^']*|[^\\'])'", text[i:])):
+        elif c == "'" and (m := CHAR_LITERAL.match(text, i)):
             out.append("''")
-            i += m.end()
+            i = m.end()
         else:
             out.append(c)
             i += 1
@@ -725,43 +776,135 @@ def count(entry, files, read):
         if by_list:
             # shown as written, not as the standard read it
             lines = text.split("\n")
-            hits += [(path, n, (lines[n - 1] if 0 < n <= len(lines) else line).strip())
+            hits += [(path, n, shown((lines[n - 1] if 0 < n <= len(lines) else line).strip()))
                      for n, line in by_list(path, text, entry, read)]
             continue
         for n, line in units(text, entry):
             if pattern.search(line):
-                hits.append((path, n, line.strip()))
+                hits.append((path, n, shown(line.strip())))
     return hits
+
+
 
 
 def tracked(root):
     return [p for p in git("ls-files", "-z", cwd=root).split("\0") if p]
 
 
+def text_of(path, name):
+    """The UTF-8 text of the regular file at `path` (through a symlink), or
+    ConfigError naming `name`: gone, a directory, another kind of file, or
+    not UTF-8."""
+    if os.path.isdir(path):
+        raise ConfigError(f"{name}: a directory, not a file")
+    if not os.path.isfile(path):
+        raise ConfigError(f"{name}: not a regular file")
+    with open(path, "rb") as f:
+        return decoded(f.read(), name)
+
+
 def reader(root):
+    """What the checks count in: a tracked file's text, or None when there is
+    no file to read (gone, a directory). A byte that is not UTF-8 is kept as
+    a surrogate (surrogateescape), so a file is always counted: one bad byte
+    must not hide the matches around it. A file that is there but cannot be
+    read (its permissions, say) is a ConfigError, never "no text"."""
     def read(path):
+        full = os.path.join(root, path)
         try:
-            with open(os.path.join(root, path), encoding="utf-8") as f:
-                return f.read()
-        except (UnicodeDecodeError, FileNotFoundError, IsADirectoryError):
+            mode = os.stat(full).st_mode
+        except (FileNotFoundError, NotADirectoryError):
             return None
+        except OSError as e:
+            # a directory on the way that cannot be searched, say: the file
+            # is there, so it is never counted as empty
+            raise ConfigError(f"{path}: tracked, but cannot be read ({e.strerror or e}); "
+                              f"a file the checks cannot read is never counted as empty")
+        if not stat.S_ISREG(mode):
+            return None
+        try:
+            with open(full, "rb") as f:
+                return f.read().decode("utf-8", "surrogateescape")
+        except OSError as e:
+            raise ConfigError(f"{path}: tracked, but cannot be read ({e.strerror or e}); "
+                              f"a file the checks cannot read is never counted as empty")
     return read
 
 
-def run(root, config_path, base, summary):
+def shown(line):
+    """A counted line as it is printed: a byte that was not UTF-8 shows as
+    U+FFFD, so printing never fails."""
+    return line.encode("utf-8", "surrogateescape").decode("utf-8", "replace")
+
+
+class WorkTree:
+    """The head: the files under --root as they are now."""
+
+    def __init__(self, root):
+        self.root = root
+
+    def where(self, name):
+        return name
+
+    def read(self, name):
+        """The text of `name`, or None when there is no such path. A symlink,
+        at the path or on the way to it, a directory and text that is not
+        UTF-8 are refused, so none of them can hide the standard."""
+        parts = name.split("/")
+        for i in range(1, len(parts)):
+            if os.path.islink(os.path.join(self.root, *parts[:i])):
+                raise ConfigError(f"{name}: a symlink, or under one ({'/'.join(parts[:i])}); write the file itself")
+        path = os.path.join(self.root, name)
+        if os.path.islink(path):
+            raise ConfigError(f"{name}: a symlink; write the file itself")
+        if not os.path.lexists(path):
+            return None
+        return text_of(path, name)
+
+
+class Commit:
+    """The base: the files under --root at a commit, read by their git mode.
+    Every path is relative to --root, for `ls-tree` and `show` alike."""
+
+    def __init__(self, root, ref):
+        self.root, self.ref = root, ref
+
+    def where(self, name):
+        return f"{self.ref}:{name}"
+
+    def read(self, name):
+        """The text of `name` at the commit, or None when it has no such
+        path. Anything but a regular file there, or a symlinked directory on
+        the way, is refused, so it can't hide the base's standard."""
+        parts = name.split("/")
+        for i in range(1, len(parts) + 1):
+            sub = "/".join(parts[:i])
+            entry = git("ls-tree", self.ref, "--", sub, cwd=self.root).strip()
+            if not entry:
+                return None
+            mode = entry.split()[0]
+            if i < len(parts) and mode == "120000":
+                raise ConfigError(f"{self.where(sub)}: a symlink")
+            if i < len(parts) and mode != "040000":
+                return None
+        if mode not in ("100644", "100755"):
+            raise ConfigError(f"{self.where(name)}: not a regular file (mode {mode})")
+        return decoded(git_bytes("show", f"{self.ref}:./{name}", cwd=self.root), self.where(name))
+
+
+def run(root, config_path, base, summary, notes=()):
     with open(os.path.join(root, config_path), encoding="utf-8") as f:
         text = f.read()
     doc = parse(text, config_path)
     files = tracked(root)
     read = reader(root)
-    failures, rows, notes = [], [], []
+    failures, rows, notes = [], [], list(notes)
 
     base_checks = None
     base_reports = None
     if base:
-        try:
-            base_text = git("show", f"{base}:{config_path}", cwd=root)
-        except ConfigError:
+        base_text = Commit(root, base).read(config_path)
+        if base_text is None:
             notes.append(f"The base {base} has no {config_path}; nothing to compare with.")
         else:
             base_doc = parse(base_text, f"{base}:{config_path}")
@@ -827,7 +970,7 @@ def run(root, config_path, base, summary):
         reports.append((r, sum(per.values()), top))
 
     out = ["## Architecture test", ""]
-    out += notes
+    out += [n + "\n" for n in notes]
     out += ["| Check | Rule | Base max | Max | Now | |", "| --- | --- | --- | --- | --- | --- |"]
     out += [f"| `{a}` | {b} | {c} | {d} | {e} | {f} |" for a, b, c, d, e, f in rows]
     for r, total, top in reports:
@@ -837,45 +980,204 @@ def run(root, config_path, base, summary):
         out += ["", f"Review the pull request against the questions in `{doc['review']}`."]
     if failures:
         out += ["", "### What fails", "", "```"] + failures + ["```"]
+    return write(out, summary, 1 if failures else 0)
+
+
+def write(out, summary, code):
     text = "\n".join(out) + "\n"
     print(text)
     if summary:
         with open(summary, "a", encoding="utf-8") as f:
             f.write(text)
-    return 1 if failures else 0
+    return code
 
 
-def standard(root):
-    """The repository's coding standard: `v1`, `v2`, or None with no file.
-    The first line that is not empty and not a `#` comment."""
-    path = os.path.join(root, STANDARD_FILE)
+def pointer(tree, history=False):
+    """(the standard a tree names, its `[platform]` as written), from
+    `tehas.toml` (table `[standard]`: `url`, `version`) and the old one-line
+    `.tehas/coding-standard`, each read once. The standard is None when the
+    tree has neither file.
+
+    At the head (`history` false) the old file is read only for `v1`, and
+    both files at once are refused. The base is history: it may hold the
+    old file saying `v2` (until the move lands), or both files through a
+    commit that skipped the check, so neither rule applies there, and the
+    higher of the two counts."""
+    text, old_text = tree.read(STANDARD_FILE), tree.read(OLD_STANDARD_FILE)
+    if not history and text is not None and old_text is not None:
+        raise ConfigError(f"{OLD_STANDARD_FILE} and {STANDARD_FILE} are both here; keep {STANDARD_FILE} alone")
+    found, doc = [], None
+    if text is not None:
+        doc = parse_toml(text, tree.where(STANDARD_FILE))
+        found.append(standard_in_doc(doc, tree.where(STANDARD_FILE)))
+    if old_text is not None:
+        old = standard_in_line(old_text, tree.where(OLD_STANDARD_FILE))
+        if not history and old != "v1":
+            raise ConfigError(f"{OLD_STANDARD_FILE} says {old}; move it to {STANDARD_FILE} as [standard] "
+                              f"url = \"{STANDARD_URL}\", version = \"{old}\"")
+        found.append(old)
+    return (max(found, key=rank) if found else None), (None if doc is None else doc.get("platform"))
+
+
+def parse_toml(text, name):
     try:
-        with open(path, encoding="utf-8") as f:
-            text = f.read()
-    except FileNotFoundError:
-        return None
+        return tomllib.loads(text)
+    except tomllib.TOMLDecodeError as e:
+        raise Unreadable(f"{name}: not valid TOML: {e}")
+
+
+def verify_base(root, base):
+    """Refuse a --base that is not a commit here: an unfetched ref, a typo, a
+    shallow clone or a --root that is not a repository must never read as
+    "a base with no standard"."""
+    try:
+        git("rev-parse", "--verify", "--quiet", f"{base}^{{commit}}", cwd=root)
+    except ConfigError:
+        raise ConfigError(f"--base {base}: not a commit in {root}; fetch it, or pass a ref that exists")
+
+
+def no_downgrade(base, found, platform):
+    """Adopted standards only go up: refuse a head that names a lower standard
+    than its base, or none where the base names one. The same for
+    `[platform]`: a toolchain the base names may not disappear. `base` is a
+    Commit; `found` and `platform` are the head's. The notes for the summary
+    come back.
+
+    A base whose pointer is there but Unreadable would refuse every pull
+    request, the one that repairs it too. Then the head must name ENFORCED,
+    the highest standard this script knows, so it cannot be lower than
+    whatever the base meant. The base's [platform] is still compared when
+    its file is TOML (only its [standard] is bad); it is not compared only
+    when the file cannot be parsed at all."""
+    try:
+        was, before = pointer(base, history=True)
+    except Unreadable as e:
+        if found != ENFORCED:
+            raise ConfigError(f"{e}; with the base's standard unreadable, this head must name {ENFORCED}, "
+                              f"the highest standard this script knows")
+        parsed, before = base_platform(base)
+        platform_kept(base, before, platform)
+        compared = ("its [platform] is compared" if parsed
+                    else "the base's [platform] is not compared, since its file cannot be parsed")
+        return [f"The base's standard cannot be read ({e}). This head names {ENFORCED}, the highest this "
+                f"script knows, so it is no downgrade; {compared}."]
+    if was is not None and (found is None or rank(found) < rank(was)):
+        raise ConfigError(f"the standard goes down from {was} at {base.ref} to {found or 'none'}; "
+                          f"an adopted standard only goes up")
+    platform_kept(base, before, platform)
+    return []
+
+
+def base_platform(base):
+    """(whether the base's tehas.toml parsed as TOML, its [platform]), for a
+    base whose [standard] is bad."""
+    try:
+        text = base.read(STANDARD_FILE)
+        if text is None:
+            return False, None
+        return True, parse_toml(text, base.where(STANDARD_FILE)).get("platform")
+    except ConfigError:
+        return False, None
+
+
+def platform_kept(base, before, platform):
+    """A toolchain the base declares may not disappear at the head."""
+    after = platform if isinstance(platform, dict) else {}
+    if before is not None and not isinstance(before, dict):
+        # The base declared its toolchains in a shape that has no keys to
+        # compare; the head keeps a [platform] that names them.
+        if not after:
+            raise ConfigError(f"{base.where(STANDARD_FILE)}: [platform] is there (not a table) and this head has "
+                              f"none; a declared toolchain only moves forward: name them in a [platform] table")
+    elif before:
+        gone = sorted(set(before) - set(after))
+        if gone:
+            raise ConfigError(f"[platform] loses {', '.join(gone)} against {base.ref}; "
+                              f"a declared toolchain only moves forward")
+
+
+def rank(version):
+    return tuple(int(n) for n in version[1:].split("."))
+
+
+def standard_in_doc(doc, name):
+    table = doc.get("standard")
+    if table is None:
+        # Fail closed: a file that exists names its standard. A near miss
+        # ([Standard], [standards], a top-level version) must not read as
+        # "no standard" and switch the checks off.
+        raise Unreadable(f"{name}: no [standard] table; write [standard] url = \"{STANDARD_URL}\", "
+                         f"version = \"{ENFORCED}\" (a repository that names no standard has no {STANDARD_FILE})")
+    if not isinstance(table, dict):
+        raise Unreadable(f"{name}: [standard] must be a table")
+    extra = sorted(set(table) - STANDARD_KEYS)
+    if extra:
+        raise Unreadable(f"{name}: [standard] has keys this script does not know: {', '.join(extra)}")
+    if "version" not in table:
+        raise Unreadable(f"{name}: [standard] has no version; write one of {known()}")
+    version = checked_version(table["version"], name)
+    url = table.get("url")
+    if url is None:
+        raise Unreadable(f"{name}: [standard] has no url; write url = \"{STANDARD_URL}\"")
+    if url != STANDARD_URL:
+        raise Unreadable(f"{name}: [standard] url is {url!r}; this script checks {STANDARD_URL} only, "
+                         f"and another standard brings its own script")
+    return version
+
+
+def standard_in_line(text, name):
+    """The first line that is not empty and not a `#` comment."""
     for line in text.splitlines():
         line = line.strip()
         if line and not line.startswith("#"):
-            if re.fullmatch(r"v[1-9][0-9]*", line) and line not in STANDARDS:
-                raise ConfigError(f"{STANDARD_FILE}: coding standard {line} is newer than this script, "
-                                  f"which knows {', '.join(sorted(STANDARDS))}; take the architecture.py that defines {line}")
-            if line not in STANDARDS:
-                raise ConfigError(f"{STANDARD_FILE}: {line!r} is not a coding standard; write one of {', '.join(sorted(STANDARDS))}")
-            return line
-    raise ConfigError(f"{STANDARD_FILE}: empty; write one of {', '.join(sorted(STANDARDS))}")
+            return checked_version(line, name)
+    raise Unreadable(f"{name}: empty; write one of {known()}")
 
 
-def skipped(found, summary):
-    said = f"is {found}" if found else f"is not set ({STANDARD_FILE} is missing)"
-    text = (f"## Architecture test\n\nSkipped: this repository's coding standard {said}. "
-            f"The checks are enforced at {ENFORCED}; write `{ENFORCED}` in `{STANDARD_FILE}` "
-            f"once the first refactoring runs are done. `--force` shows the counts now.\n")
-    print(text)
-    if summary:
-        with open(summary, "a", encoding="utf-8") as f:
-            f.write(text)
-    return 0
+def known():
+    return ", ".join(sorted(STANDARDS))
+
+
+def checked_version(value, name):
+    if not isinstance(value, str):
+        raise Unreadable(f"{name}: the version must be a string such as \"v2\"")
+    if re.fullmatch(r"v[1-9][0-9]*(\.[0-9]+)?", value) and value not in STANDARDS:
+        # Not Unreadable: a base at a later standard is no repair to make,
+        # it asks for that standard's script.
+        raise ConfigError(f"{name}: standard {value} is newer than this script, "
+                          f"which knows {known()}; take the architecture.py that defines {value}")
+    if value not in STANDARDS:
+        raise Unreadable(f"{name}: {value!r} is not a standard; write one of {known()}")
+    return value
+
+
+def check_platform(table):
+    """The head's `[platform]` (None when it has none), checked: the
+    toolchains the repository builds or checks with, each at a major this
+    standard allows."""
+    if table is None:
+        return
+    if not isinstance(table, dict):
+        raise ConfigError(f"{STANDARD_FILE}: [platform] must be a table")
+    for key in sorted(table):
+        allowed = PLATFORM_ALLOWED.get(key)
+        if allowed is None:
+            raise ConfigError(f"{STANDARD_FILE}: [platform] has a key this script does not know: {key} "
+                              f"(it knows {', '.join(sorted(PLATFORM_ALLOWED))})")
+        value = table[key]
+        if not isinstance(value, str) or value not in allowed:
+            raise ConfigError(f"{STANDARD_FILE}: [platform] {key} = {value!r}; this standard allows "
+                              f"{', '.join(sorted(allowed))}")
+
+
+def skipped(found, summary, notes=()):
+    said = f"is {found}" if found else f"is not set (no {STANDARD_FILE})"
+    out = ["## Architecture test", ""] + [n + "\n" for n in notes]
+    out += [f"Skipped: this repository's standard {said}. The checks are enforced at {ENFORCED}. "
+            f"Once the first refactoring runs are done, write this table in `{STANDARD_FILE}`:",
+            "", "```toml", "[standard]", f"url = \"{STANDARD_URL}\"", f"version = \"{ENFORCED}\"", "```",
+            "", "`--force` shows the counts now."]
+    return write(out, summary, 0)
 
 
 def main(argv=None):
@@ -884,13 +1186,18 @@ def main(argv=None):
     ap.add_argument("--base", help="the pull request's base, as a git ref")
     ap.add_argument("--summary", default=os.environ.get("GITHUB_STEP_SUMMARY"), help="a file to append the summary to")
     ap.add_argument("--root", default=".")
-    ap.add_argument("--force", action="store_true", help=f"run the checks below coding standard {ENFORCED}")
+    ap.add_argument("--force", action="store_true", help=f"run the checks below standard {ENFORCED}")
     a = ap.parse_args(argv)
     try:
-        found = standard(a.root)
+        found, platform = pointer(WorkTree(a.root))
+        check_platform(platform)
+        notes = []
+        if a.base:
+            verify_base(a.root, a.base)
+            notes = no_downgrade(Commit(a.root, a.base), found, platform)
         if found != ENFORCED and not a.force:
-            return skipped(found, a.summary)
-        return run(a.root, a.config, a.base, a.summary)
+            return skipped(found, a.summary, notes)
+        return run(a.root, a.config, a.base, a.summary, notes)
     except (ConfigError, OSError) as e:
         print(f"architecture: {e}", file=sys.stderr)
         return 2

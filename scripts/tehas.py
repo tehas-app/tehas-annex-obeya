@@ -35,7 +35,7 @@ the branch, the commit and `unsigned`. `check` refuses it; `check --branch`
 compares the folder with it, and with --again fetches the branch again and
 checks that it still reaches the commit and that the files are the same.
 The workflow passes --branch only on Obeya's v2 branch, so the branch cannot
-reach main with this pin: at the trio it moves to tehas's signed v2.0.0 tag.
+reach main with this pin.
 
 Needs python3, curl, git and openssl 3 (for Ed25519). Nothing here takes a
 token; the release is public.
@@ -84,7 +84,6 @@ BRANCH_HEAD = (
     "# NOT A RELEASE, and unsigned. The tehas files Obeya wears, from one\n"
     "# commit on tehas's refactor/coding-standard-v2, written by\n"
     "# `scripts/tehas.py pull-branch <commit>`, for Obeya's v2 branch only.\n"
-    "# At the trio it moves to tehas's signed v2.0.0 tag.\n"
 )
 
 
