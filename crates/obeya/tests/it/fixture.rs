@@ -1400,16 +1400,25 @@ async fn the_logbook_entries_keep_their_key_order() {
             "5a3c1e0d9b8f7a6e5d4c3b2a1f0e9d8c7b6a5f4e"
         )
     );
-    // A closing: the entry it adds, as the fixture sends it.
-    fx.call(
-        Method::POST,
-        &format!("{F}/t/446/act"),
-        Some(json!({"kind": "close", "reason": "duplicate", "of": 432, "note": "Same."})),
-    )
-    .await;
+    // A closing: the entry it adds, as the fixture sends it. The port is
+    // asked directly and its answer read at once: the page's act route
+    // tells the person's views, and their next read would then be the
+    // world's last answer instead of the close's.
+    industry
+        .close(
+            on,
+            446,
+            &k::Close {
+                reason: k::CloseReason::Duplicate,
+                of: Some(432),
+                note: Some("Same.".to_owned()),
+            },
+        )
+        .await
+        .expect("the fixture closes #446");
     let (_, bytes) = world.last_answer().expect("the fixture answered the close");
     let v: Value = serde_json::from_slice(&bytes).unwrap();
-    let closed = v["view"]["logbook"]
+    let closed = v["logbook"]
         .as_array()
         .unwrap()
         .iter()
