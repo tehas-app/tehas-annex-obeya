@@ -27,7 +27,8 @@ use obeya_core::answers::{
     Ticket, Tickets, View,
 };
 use obeya_core::asks::{
-    ApplyAsk, ChangeAsk, Close, CommentAsk, FileAsk, MoveAsk, Place, Press, ReleaseKind, ReportAsk,
+    ApplyAsk, ChangeAsk, Close, CommentAsk, FileAsk, MoveAsk, Place, Press, PressKind, ReleaseKind,
+    ReportAsk,
 };
 use obeya_core::outcomes::{Down, Fail};
 use obeya_port::industry::{Industry, On};
@@ -404,7 +405,7 @@ impl Industry for HttpIndustry {
         Box::pin(async move {
             let path = at(on, &format!("ticket/{n}/act"));
             let body = match press {
-                Press::Reply { text } => json!({"kind": "reply", "text": text}),
+                Press::Reply { text } => json!({"kind": PressKind::Reply.word(), "text": text}),
                 Press::Answer(a) => json!({"issue": n, "choice": a.choice.word(), "by": a.by}),
                 Press::AsCame { act, .. } => act.as_json().clone(),
             };
@@ -416,7 +417,7 @@ impl Industry for HttpIndustry {
     fn close<'a>(&'a self, on: On<'a>, n: u64, close: &'a Close) -> Fut<'a, Result<Closed, Fail>> {
         Box::pin(async move {
             let path = at(on, &format!("ticket/{n}/act"));
-            let mut body = json!({"kind": "close", "reason": close.reason.word()});
+            let mut body = json!({"kind": Close::WORD, "reason": close.reason.word()});
             if let Some(m) = close.of {
                 body["of"] = json!(m);
             }
