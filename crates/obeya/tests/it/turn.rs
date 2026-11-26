@@ -84,6 +84,38 @@ async fn tool_results_are_marked_untrusted() {
     );
 }
 
+/// The helper is told the tickets industry could not read beside the list,
+/// so it never takes the list as whole (OB-66); with none, as before.
+#[tokio::test]
+async fn the_list_tool_says_the_tickets_industry_left_out() {
+    let w = World::new();
+    let c = w.sign_in("alice").await;
+    let mut t: Value = crate::common::tickets();
+    t["left_out"] = json!([{"issue": 455, "why": "GitHub's answer could not be read"}]);
+    w.industry.set(Ask::Tickets, t);
+    w.call(Method::GET, &format!("{F}/tickets"), None, Some(&c))
+        .await;
+    w.model.push(calls("", &[("list_tickets", json!({}))]));
+    w.model.says("Noted.");
+    chat_with(&w, &c, "What is open").await;
+    let asked = w.model.asked.lock().unwrap().clone();
+    let v: Value = serde_json::from_str(results(&asked[1])[0]).unwrap();
+    assert_eq!(
+        v["left_out"],
+        json!([{"issue": 455, "why": "The tracker's answer could not be read."}])
+    );
+    let w = World::new();
+    let c = w.sign_in("alice").await;
+    w.call(Method::GET, &format!("{F}/tickets"), None, Some(&c))
+        .await;
+    w.model.push(calls("", &[("list_tickets", json!({}))]));
+    w.model.says("Noted.");
+    chat_with(&w, &c, "What is open").await;
+    let asked = w.model.asked.lock().unwrap().clone();
+    let v: Value = serde_json::from_str(results(&asked[1])[0]).unwrap();
+    assert!(v.get("left_out").is_none(), "{v}");
+}
+
 #[tokio::test]
 async fn a_frozen_ticket_gets_no_hold_button() {
     let w = World::new();
