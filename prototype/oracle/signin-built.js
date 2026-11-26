@@ -17,8 +17,8 @@ import path from "node:path";
 import { JSDOM } from "jsdom";
 import { until, untilAsync } from "./poll.js";
 import { binary, scratch, run } from "./serve-built.js";
-import { fetchHere as fetch, pageFor } from "./page.js";
-import { reporter, standIns, tearDown } from "./harness.js";
+import { fetchHere as fetch, pageFor, tearDown } from "./page.js";
+import { reporter, standIns } from "./harness.js";
 
 const fails = [];
 const check = (what, ok) => { console.log((ok ? "ok   " : "FAIL ") + what); if (!ok) fails.push(what); };

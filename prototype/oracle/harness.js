@@ -1,9 +1,9 @@
-// What both built-harness copies share to stand the page up in jsdom (D8):
-// the browser stand-ins jsdom lacks, the one list that gathers jsdom's and
-// the window's errors, and the stop-and-shut of the last page.
+// What all three harness copies share to stand the page up in jsdom (D8):
+// the browser stand-ins jsdom lacks, and the one list that gathers jsdom's
+// and the window's errors. This module imports neither page nor driver, so
+// the prototype harness can use it too.
 
 import { VirtualConsole } from "jsdom";
-import { shut } from "./page.js";
 
 /**
  * The stand-ins for what a browser has and jsdom has not. The driver's copy
@@ -36,11 +36,4 @@ export const reporter = () => {
   const vc = new VirtualConsole();
   vc.on("jsdomError", (e) => errors.push(e.message));
   return { errors, vc, watch: (w) => w.addEventListener("error", (e) => errors.push(e.message)) };
-};
-
-/** Stop the last page and shut its window, as both copies do before a boot.
- * @param {{ stop(): void } | null} page @param {{ window: any } | null} dom */
-export const tearDown = (page, dom) => {
-  if (page) page.stop();
-  if (dom) shut(dom.window);
 };

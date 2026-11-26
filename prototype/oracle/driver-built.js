@@ -9,8 +9,8 @@
 
 import { JSDOM } from "jsdom";
 import { waits } from "./poll.js";
-import { fetchHere, pageFor } from "./page.js";
-import { reporter, standIns, tearDown } from "./harness.js";
+import { fetchHere, pageFor, tearDown } from "./page.js";
+import { reporter, standIns } from "./harness.js";
 
 const SERVER = process.env.OBEYA_BASE_URL.replace(/\/$/, "");
 const BASE = "/f/acme-web";
