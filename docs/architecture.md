@@ -1186,6 +1186,30 @@ work-69's word, 2026-11-25.
 #1736 has landed in industry (f96d45dd9), so the gap above is live
 until its end.
 
+#### Known gap: a millwright act told only on the next read (industry #1798)
+
+Not a departure of Obeya's, but a gap another part causes, written here
+beside the one above.
+
+- Cause: industry's sync pass sent the hints of the queue, the tickets
+  and the releases, never a ticket hint for a ticket whose millwright
+  acts or logbook changed. The acts are read from the issue's comments
+  into the ticket's view (`millwright.acts`). With real industry, an act
+  that moves neither the ticket's stage nor its kind reached a following
+  chat or an open ticket page only on the next read of that ticket.
+  OB-93's ticket-changed news from `App::refresh` does not cover it, as
+  it compares the list's fields, which such an act leaves as they were.
+- End: industry #1798 (IND-B82, 9eb2952f), in industry's 2.0.0 line. A
+  sync pass now sends a ticket hint (`Change::Ticket`) once for each
+  issue whose millwright acts or logbook changed by content, after it
+  forgets that issue's kept read. A ticket the last sync did not read
+  sends none. Obeya already turns a ticket hint into the ticket-changed
+  news and the millwright's round (`hint`, `crates/obeya/src/web/chat.rs`),
+  so Obeya builds nothing.
+
+Against an industry at or after 9eb2952f the gap has ended. Beside an
+industry before it, the gap stays open.
+
 #### Ended: the store's writes, and three reads, answered `String`
 
 Ended by OB-11, before the beta. Every write of the store, the opening
