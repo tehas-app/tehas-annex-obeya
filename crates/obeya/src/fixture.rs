@@ -704,9 +704,8 @@ struct SentEntry {
 impl Serialize for SentEntry {
     fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
         use serde::ser::SerializeMap as _;
-        let n = 7
-            + usize::from(self.answered.is_some()) * 3
-            + usize::from(self.closing.is_some()) * 2;
+        let n =
+            7 + usize::from(self.answered.is_some()) * 3 + usize::from(self.closing.is_some()) * 2;
         let mut m = s.serialize_map(Some(n))?;
         m.serialize_entry("id", &self.id)?;
         m.serialize_entry("at", &self.at)?;
@@ -2521,9 +2520,10 @@ impl State {
         if v.changes_unread
             && let Some(progress) = &mut v.progress
         {
-            progress.detail.rows.retain(|cells| {
-                !cells.iter().any(|c| matches!(c, SentCell::Link { .. }))
-            });
+            progress
+                .detail
+                .rows
+                .retain(|cells| !cells.iter().any(|c| matches!(c, SentCell::Link { .. })));
         }
         if n == BLUEPRINTED
             && let Some(a) = &self.asked
@@ -3281,14 +3281,23 @@ impl World {
         // Industry's sentences, with the limits ReportAsk holds as industry takes them (OB-85).
         let (most, said) = (ReportAsk::TITLE_MAX, ReportAsk::SAID_MAX);
         if title.is_empty() || title.chars().count() > most || title.contains('\n') {
-            return refused(400, format!("The title must be one line of 1 to {most} characters."));
+            return refused(
+                400,
+                format!("The title must be one line of 1 to {most} characters."),
+            );
         }
         let expected = ask.expected.trim();
         if expected.is_empty() || expected.chars().count() > said {
-            return refused(400, format!("Say what you expected, in at most {said} characters."));
+            return refused(
+                400,
+                format!("Say what you expected, in at most {said} characters."),
+            );
         }
         if ask.instead.trim().chars().count() > said {
-            return refused(400, format!("Say what happened instead in at most {said} characters."));
+            return refused(
+                400,
+                format!("Say what happened instead in at most {said} characters."),
+            );
         }
         s.filed.push(ask.clone());
         let number = 900 + s.filed.len() as u64;

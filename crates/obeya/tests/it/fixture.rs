@@ -1300,9 +1300,14 @@ async fn the_sample_plugin_shapes_a_turn_and_a_503_means_no_skills() {
 async fn the_logbook_entries_keep_their_key_order() {
     let world = Arc::new(Sample::new().with_clock(|| NOW));
     let industry = Arc::new(FixtureIndustry(Arc::clone(&world)));
-    let fx = Fx::at(Arc::clone(&industry), Arc::clone(&world), || NOW);
-    fx.call(Method::POST, "/fixture/reset", Some(json!({"skills": "plugin"})))
-        .await;
+    let shared: Arc<dyn Industry> = industry.clone();
+    let fx = Fx::at(shared, Arc::clone(&world), || NOW);
+    fx.call(
+        Method::POST,
+        "/fixture/reset",
+        Some(json!({"skills": "plugin"})),
+    )
+    .await;
     let on = On {
         session: "s3ss10n",
         factory: fixture::FACTORY,
