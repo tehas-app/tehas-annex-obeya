@@ -32,7 +32,9 @@ use obeya_core::decide;
 use obeya_core::decide::releases::Slot;
 use obeya_core::outcomes::{Down, Fail, Refusal, Why};
 use obeya_port::industry::On;
-use obeya_store::{Chat, ChatKind, Claim, Command, File, Filed, LineData, Speaker, Stale, Summary};
+use obeya_store::{
+    Chat, ChatKind, Claim, Command, File, Filed, LineData, Speaker, Stale, Summary, Use,
+};
 
 const KEEP_ALIVE: Duration = Duration::from_secs(15);
 const STREAM_LIFE: Duration = Duration::from_secs(600);
@@ -756,7 +758,7 @@ async fn say(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Body) -> R {
     let now = app.now();
     // A count that cannot be read is more than any limit, as before.
     let recent = p
-        .uses_since("message", now - decide::limits::WINDOW_MS)
+        .uses_since(Use::Message, now - decide::limits::WINDOW_MS)
         .unwrap_or(u64::MAX);
     if let Err(r) = decide::limits::may_send(
         app.config.obeya.limits.messages_per_10_minutes,
@@ -788,7 +790,7 @@ async fn say(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Body) -> R {
     }
     // A message that cannot be counted is not sent, as a call to the model
     // that cannot be counted ends the turn: the limit fails closed.
-    if p.used("message", 1, now).is_err() {
+    if p.used(Use::Message, 1, now).is_err() {
         return store_failed();
     }
     let mut data = LineData::default();
@@ -1301,9 +1303,9 @@ fn as_comment(login: &str, c: &Chat, lines: &[obeya_store::Line]) -> String {
     let said: Vec<(String, String)> = lines
         .iter()
         .filter_map(|l| {
-            let who = match l.who.as_str() {
-                "person" => format!("@{login}"),
-                "helper" => c.helper.clone(),
+            let who = match l.who {
+                Speaker::Person => format!("@{login}"),
+                Speaker::Helper => c.helper.clone(),
                 _ => return None,
             };
             // D14: on the ticket a shaped answer's links would be live.
@@ -1674,9 +1676,9 @@ fn search(app: &Arc<App>, who: &Who, f: &str, q: Option<&str>) -> R {
             Ok(None) => continue,
             Err(_) => return error(StatusCode::SERVICE_UNAVAILABLE, SEARCH_UNREAD),
         };
-        let by = match h.who.as_str() {
-            "person" => format!("@{}", who.login),
-            "helper" => c.helper.clone(),
+        let by = match Speaker::of(&h.who) {
+            Speaker::Person => format!("@{}", who.login),
+            Speaker::Helper => c.helper.clone(),
             _ => "a note".to_owned(),
         };
         messages.push(Hit::Message {
