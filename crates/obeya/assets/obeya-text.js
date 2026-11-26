@@ -78,8 +78,6 @@ export const stageKey = (t) => (STAGES.some(([k]) => k === t.stage) ? /** @type 
 export const UNREADABLE = "Unreadable";
 /** A ticket's stage as a list names it: an unknown one by its word. @param {{ stage: string | null, kind?: string }} t */
 export const stageNameOf = (t) => (stageKey(t) !== "other" ? stageName(stageKey(t)) : otherWord(t) || UNREADABLE);
-/** The rule a command's name follows, in the save and the form (D14). */
-export const CMD_NAME = /^[a-z][a-z0-9-]{0,31}$/;
 // The stage, slot and press words are compared here alone.
 /** @type {Is} */
 const is = (w) => (s) => s === w;

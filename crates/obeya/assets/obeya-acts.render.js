@@ -12,7 +12,7 @@ import { button, css, el } from "./obeya-kit.js";
 import { again, peek, presses, releases, shown, tickets, view } from "./obeya-data.render.js";
 import { pinNumber, plannedOf, why as saidIn } from "./obeya-answers.js";
 import { usePage } from "./obeya-page.state.js";
-import { CMD_NAME, CLOSE_AS, DOWN, aboutTicket, chatTitle, closing, holding, isEpic, isWizard, planOf, planSaid, replying, shipped, stageNameOf } from "./obeya-text.js";
+import { CLOSE_AS, DOWN, aboutTicket, chatTitle, closing, holding, isEpic, isWizard, planOf, planSaid, replying, shipped, stageNameOf } from "./obeya-text.js";
 import { render as markdown } from "./obeya-markdown.js";
 import { note } from "./obeya-change.js";
 import { windows } from "./obeya-events.js";
@@ -463,7 +463,7 @@ export const anchor = action(function* (/** @type {Page} */ P, /** @type {string
 /** A new command of the person's. */
 export const saveCommand = action(function* (/** @type {Page} */ P, /** @type {{ name: string, text: string, shared?: boolean }} */ x) {
   mark("cmd:new");
-  if (!CMD_NAME.test(x.name) || P.S().commands.some((c) => c.builtin && c.name === x.name)) {
+  if (!/^[a-z][a-z0-9-]{0,31}$/.test(x.name) || P.S().commands.some((c) => c.builtin && c.name === x.name)) {
     // Long enough to draw the form busy, then as it was.
     yield Promise.resolve();
     P.toast("Use lowercase letters, digits and dashes, and a name not built in.");

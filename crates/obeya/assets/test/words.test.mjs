@@ -5,7 +5,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { CHANGE, CLOSE_AS, CMD_NAME, PRESS, STAGES, UNREADABLE } from "../obeya-text.js";
+import { CHANGE, CLOSE_AS, PRESS, STAGES, UNREADABLE } from "../obeya-text.js";
 import { CHAT_ID, STAGE_IDS, parse } from "../obeya-route.js";
 import { whoOf } from "../obeya-search.model.js";
 import { FIRST, rest } from "../obeya-fit.js";
@@ -127,14 +127,8 @@ test("a ticket number in an address is decide::refs::ticket_number's", () => {
 test("a command's name is as long as decide::commands takes", () => {
   const most = rustConst(commands, "NAME_CHARS");
   assert.match(commands, /s\.len\(\) <= NAME_CHARS/, "is_command_name reads NAME_CHARS");
-  // The rule is one since OB-75c: the shared CMD_NAME in obeya-text.js,
-  // its bound length and the letter run read against the server's number.
-  assert.match(CMD_NAME.source, /^\^\[a-z\]\[a-z0-9-\]\{0,(\d+)\}\$$/, "CMD_NAME's shape");
-  assert.equal(+CMD_NAME.source.match(/\{0,(\d+)\}/)[1] + 1, most);
-  const form = page("obeya-commands.render.js");
-  assert.match(form, /aria-label="Command name" pattern=\$\{CMD_NAME\.source\} maxlength="(\d+)"/, "the Commands form's name");
-  assert.equal(+form.match(/pattern=\$\{CMD_NAME\.source\} maxlength="(\d+)"/)[1], most);
-  assert.match(page("obeya-acts.render.js"), /CMD_NAME\.test\(x\.name\)/, "saveCommand's check");
+  assert.equal(+one(page("obeya-commands.render.js"), /aria-label="Command name" pattern="\[a-z\]\[a-z0-9-\]\*" maxlength="(\d+)"/, "the Commands form's name")[1], most);
+  assert.equal(+one(page("obeya-acts.render.js"), /!\/\^\[a-z\]\[a-z0-9-\]\{0,(\d+)\}\$\/\.test\(x\.name\)/, "saveCommand's check")[1] + 1, most);
 });
 
 test("a command in a message chips as decide::commands::command_of reads it", () => {
@@ -171,17 +165,12 @@ test("a duplicate's number is read kindly from what is typed", () => {
   assert.match(page("obeya-acts.render.js"), /const dupOf = \(v\) => \{ const m = \/\^\\s\*#\?\(\\d\{1,9\}\)\\b\//);
 });
 
-// OB-75c (survey items D14 and D20): the page's two copies of the command
-// name rule, and its two "Unreadable" words, are each one now. The pins on
-// the two users sit in the length test above; this one holds what the rule
-// takes and refuses, and the form's cap equal to the rule's own bound.
-test("a command's name is one rule, held by the save and the form", () => {
-  assert.ok(CMD_NAME.test("weekly") && CMD_NAME.test("a-1"), "the rule refuses what the page allows");
-  assert.ok(!CMD_NAME.test("Weekly") && !CMD_NAME.test("1x") && !CMD_NAME.test("a".repeat(33)) && !CMD_NAME.test(""), "the rule takes what the page refuses");
-  // One rule, one length: the form's literal cap equals the rule's bound,
-  // so the two cannot drift apart.
-  assert.equal(+page("obeya-commands.render.js").match(/pattern=\$\{CMD_NAME\.source\} maxlength="(\d+)"/)[1],
-    +CMD_NAME.source.match(/\{0,(\d+)\}/)[1] + 1, "the form's cap is the rule's bound");
+// OB-75c (survey item D20): the page's two "Unreadable" words are one now,
+// the word `UNREADABLE` in obeya-text.js, named beside the stage words it
+// stands among. D14's one rule for a command's name waits its own pull
+// request: its shared home is a first-view file, and the beta boss ruled
+// (2026-11-26) that a fold may not raise the page's line to pay for it.
+test("what the page cannot read is named once, as the search and the list name it", () => {
   assert.equal(whoOf({}), UNREADABLE);
   assert.equal(whoOf({ who: "Aino" }), "Aino");
 });
