@@ -27,7 +27,7 @@ use obeya_port::Fut;
 use obeya_port::industry::{Industry, On};
 use obeya_port::memory::{self, Doc, Find, Hit, Index, Memory};
 use obeya_port::model::{Answer, Args, Failure, Message, Model, ToolCall, ToolSpec};
-use obeya_store::{Cleared, Command, Person, SqliteStore, Store, StoreFail};
+use obeya_store::{Cleared, Command, Person, Removal, SqliteStore, Store, StoreFail};
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
@@ -700,6 +700,11 @@ impl FakeMemory {
         *self.play.lock().unwrap() = Some(p);
     }
 
+    /// Memory answers again, as the local index does.
+    pub fn answers(&self) {
+        *self.play.lock().unwrap() = None;
+    }
+
     /// What the play does before the local index answers.
     fn hear(&self) -> Result<(), memory::Fail> {
         self.heard.fetch_add(1, Ordering::SeqCst);
@@ -764,6 +769,12 @@ pub enum StorePlay {
     /// A person's own store cannot be opened, as when its file is busy,
     /// broken or not a store.
     Person(StoreFail),
+    /// The removal of a chat and the clearing of a history fail with this
+    /// outcome; every read, and memory's index, still answer.
+    Removal(StoreFail),
+    /// The removal of a chat and the clearing of a history are committed,
+    /// and a step after the commit fails with this outcome.
+    AfterRemoval(StoreFail),
 }
 
 /// The store as the tests set it: a real store in the test's folder,
@@ -788,6 +799,11 @@ impl FakeStore {
         *self.play.lock().unwrap() = Some(p);
     }
 
+    /// The store answers again, as the real one does.
+    pub fn answers(&self) {
+        *self.play.lock().unwrap() = None;
+    }
+
     fn shared(&self) -> Result<(), StoreFail> {
         match *self.play.lock().unwrap() {
             Some(StorePlay::Shared(f)) => Err(f),
@@ -800,6 +816,24 @@ impl FakeStore {
             Some(StorePlay::Person(f)) => Err(f),
             _ => Ok(()),
         }
+    }
+
+    fn removal(&self) -> Result<(), StoreFail> {
+        let play = *self.play.lock().unwrap();
+        match play {
+            Some(StorePlay::Removal(f)) => Err(f),
+            _ => self.own(),
+        }
+    }
+
+    /// The real removal's outcome, with the step after its commit failed
+    /// when the play says so.
+    fn after<T>(&self, mut r: Removal<T>) -> Removal<T> {
+        let play = *self.play.lock().unwrap();
+        if let Some(StorePlay::AfterRemoval(f)) = play {
+            r.after.get_or_insert(f);
+        }
+        r
     }
 }
 
@@ -879,14 +913,21 @@ impl Store for FakeStore {
         self.real.share_command(factory, name, by, text, at)
     }
 
-    fn remove_chat(&self, login: &str, factory: &str, cid: &str) -> Result<bool, StoreFail> {
-        self.own()?;
-        self.real.remove_chat(login, factory, cid)
+    fn remove_chat(
+        &self,
+        login: &str,
+        factory: &str,
+        cid: &str,
+    ) -> Result<Removal<bool>, StoreFail> {
+        self.removal()?;
+        self.real
+            .remove_chat(login, factory, cid)
+            .map(|r| self.after(r))
     }
 
-    fn clear(&self, login: &str) -> Result<Cleared, StoreFail> {
-        self.own()?;
-        self.real.clear(login)
+    fn clear(&self, login: &str) -> Result<Removal<Cleared>, StoreFail> {
+        self.removal()?;
+        self.real.clear(login).map(|r| self.after(r))
     }
 
     fn people(&self) -> Result<Vec<(String, String)>, StoreFail> {

@@ -208,6 +208,12 @@ pub struct Close {
     pub note: Option<String>,
 }
 
+impl Close {
+    /// The kind a close is sent with, which no press shares: only the
+    /// page's own dialog sends it, after asking first.
+    pub const WORD: &'static str = "close";
+}
+
 /// A ticket's title and text changed.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ChangeAsk {

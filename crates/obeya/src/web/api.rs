@@ -75,6 +75,27 @@ fn version_of(body: &Body) -> Result<u32, R> {
     asked::<Versioned>(body, "The request names no version of the chat.").map(|v| v.version)
 }
 
+/// The most a request's body may be, by the last word of its path: a
+/// file's upload (`chats/<cid>/files`) and a debug output filed as an issue
+/// (`t/<n>/report`) carry more than the other routes, which take
+/// [`BODY_MAX`].
+pub(super) fn body_max(last: Option<&str>) -> usize {
+    match last {
+        Some("files") => UPLOAD_MAX,
+        Some("report") => REPORT_MAX,
+        _ => BODY_MAX,
+    }
+}
+
+/// What any route but the two below takes.
+const BODY_MAX: usize = 64 << 10;
+/// An attachment of [`decide::limits::FILE_BYTES`], as base64 (a third
+/// more), with room for the JSON around it: 14 MiB.
+const UPLOAD_MAX: usize = decide::limits::FILE_BYTES + (4 << 20);
+/// A debug output of [`ReportAsk::OUTPUT_MAX`], escaped as JSON (at most
+/// twice as long), with the person's words (D17).
+const REPORT_MAX: usize = 2 * ReportAsk::OUTPUT_MAX + BODY_MAX;
+
 pub(super) async fn route(
     app: &Arc<App>,
     method: &Method,
@@ -189,12 +210,24 @@ fn clear(app: &Arc<App>, who: &Who, body: &Body) -> R {
             Err(_) => return store_failed(),
         }
     }
-    let Ok(out) = app.stores.clear(&who.login) else {
-        return store_failed();
-    };
+    // Memory first: a refusal leaves everything as it was, and a store
+    // that fails after it leaves nothing that search still finds.
     if app.memory.clear(&who.login).is_err() {
         return store_failed();
     }
+    // A failure is a clearing that did not happen; a step after its commit
+    // that fails is said in the log, and the history is gone all the same.
+    let out = match app.stores.clear(&who.login) {
+        Ok(r) => {
+            if let Some(e) = r.after {
+                app.warn(format_args!(
+                    "tehas-obeya: a history was cleared; after it, {e}"
+                ));
+            }
+            r.done
+        }
+        Err(_) => return error(StatusCode::INTERNAL_SERVER_ERROR, super::HISTORY_FORGOTTEN),
+    };
     for (f, cid) in &gone {
         app.hub.to_person(
             &who.login,
@@ -1235,10 +1268,11 @@ fn upload(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Body) -> R {
         return bad("The file did not arrive whole.");
     };
     if bytes.len() > decide::limits::FILE_BYTES {
-        return error(
-            StatusCode::PAYLOAD_TOO_LARGE,
-            "A file may be at most 10 MB.",
+        let why = format!(
+            "A file may be at most {} MB.",
+            decide::limits::FILE_BYTES >> 20
         );
+        return error(StatusCode::PAYLOAD_TOO_LARGE, &why);
     }
     let Ok(id) = crate::random::bytes::<12>(app.random()).map(|b| obeya_core::digest::hex(&b))
     else {
@@ -1322,13 +1356,21 @@ async fn remove(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Body) -> R
             Err(Fail::Down(d)) => return app.down(who, d),
         }
     }
-    match app.stores.remove_chat(&who.login, f, cid) {
-        Ok(true) => {}
-        Ok(false) => return not_here(),
-        Err(_) => return store_failed(),
-    }
+    // Memory first, as in `clear`; the pages hear the chat is gone only
+    // once the store has removed it.
     if app.memory.remove(&who.login, f, cid).is_err() {
         return store_failed();
+    }
+    match app.stores.remove_chat(&who.login, f, cid) {
+        Ok(r) if r.done => {
+            if let Some(e) = r.after {
+                app.warn(format_args!(
+                    "tehas-obeya: chat {cid}: removed; after it, {e}"
+                ));
+            }
+        }
+        Ok(_) => return not_here(),
+        Err(_) => return error(StatusCode::INTERNAL_SERVER_ERROR, super::CHAT_FORGOTTEN),
     }
     app.hub.to_person(
         &who.login,
@@ -1474,28 +1516,40 @@ async fn report(app: &Arc<App>, who: &Who, f: &str, body: &Body) -> R {
         Err(r) => return r,
     };
     let chars = |s: &str| s.chars().count();
+    let title_why = format!(
+        "The title must be one line of 1 to {} characters.",
+        ReportAsk::TITLE_MAX
+    );
     let Some(title) = sent.title.given() else {
-        return bad("The title must be one line of 1 to 200 characters.");
+        return bad(&title_why);
     };
     let title = title.trim();
     if title.is_empty() || chars(title) > ReportAsk::TITLE_MAX || title.contains('\n') {
-        return bad("The title must be one line of 1 to 200 characters.");
+        return bad(&title_why);
     }
+    let expected_why = format!(
+        "Say what you expected, in at most {} characters.",
+        ReportAsk::SAID_MAX
+    );
     let Some(expected) = sent.expected.given() else {
-        return bad("Say what you expected, in at most 4000 characters.");
+        return bad(&expected_why);
     };
     let expected = expected.trim();
     if expected.is_empty() || chars(expected) > ReportAsk::SAID_MAX {
-        return bad("Say what you expected, in at most 4000 characters.");
+        return bad(&expected_why);
     }
     // The page always sends what happened instead, empty when the person
     // left it so: words that are not text are refused in its sentence.
+    let instead_why = format!(
+        "Say what happened instead in at most {} characters.",
+        ReportAsk::SAID_MAX
+    );
     let Some(instead) = sent.instead.given() else {
-        return bad("Say what happened instead in at most 4000 characters.");
+        return bad(&instead_why);
     };
     let instead = instead.trim();
     if chars(instead) > ReportAsk::SAID_MAX {
-        return bad("Say what happened instead in at most 4000 characters.");
+        return bad(&instead_why);
     }
     let Some(output) = sent.body.given() else {
         return bad("The debug output is missing.");
@@ -1505,7 +1559,11 @@ async fn report(app: &Arc<App>, who: &Who, f: &str, body: &Body) -> R {
         return bad("The debug output is missing.");
     }
     if output.len() > ReportAsk::OUTPUT_MAX {
-        return bad("The debug output is longer than 2 MiB.");
+        let why = format!(
+            "The debug output is longer than {} MiB.",
+            ReportAsk::OUTPUT_MAX >> 20
+        );
+        return bad(&why);
     }
     let m = crate::mask::mask_secrets;
     let ask = ReportAsk {
@@ -1632,7 +1690,10 @@ fn search(app: &Arc<App>, who: &Who, f: &str, q: Option<&str>) -> R {
 }
 
 fn add_command(app: &Arc<App>, who: &Who, f: &str, body: &Body) -> R {
-    const SAY: &str = "A command needs what it does, in at most 2000 characters.";
+    let say = format!(
+        "A command needs what it does, in at most {} characters.",
+        decide::commands::TEXT_CHARS
+    );
     let AddCommandBody { name, text, shared } = match asked(body, NOT_READ) {
         Ok(a) => a,
         Err(r) => return r,
@@ -1649,11 +1710,11 @@ fn add_command(app: &Arc<App>, who: &Who, f: &str, body: &Body) -> R {
     };
     let name = name.trim();
     let Some(text) = text.given() else {
-        return bad(SAY);
+        return bad(&say);
     };
     let text = text.trim();
-    if text.is_empty() || text.chars().count() > 2000 {
-        return bad(SAY);
+    if text.is_empty() || text.chars().count() > decide::commands::TEXT_CHARS {
+        return bad(&say);
     }
     let Ok(p) = app.stores.person(&who.login) else {
         return store_failed();

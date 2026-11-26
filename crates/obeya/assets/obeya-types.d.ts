@@ -8,6 +8,7 @@ import type { KEPT, usePage } from "./obeya-page.state.js";
 import type { ask } from "./obeya-routes.js";
 import type { LIVE, windows } from "./obeya-events.js";
 import type { Feed } from "./kit/feed.js";
+import type { Props } from "./kit/island.js";
 import type { model as commands } from "./obeya-commands.model.js";
 import type { model as dock } from "./obeya-dock.model.js";
 import type { model as search, mark } from "./obeya-search.model.js";
@@ -78,6 +79,27 @@ export type Approve = ReturnType<typeof approveOf>;
 export type Shown = Omit<Extract<Board, { cols: unknown[] }>, "presses"> & { presses: Partial<Record<string, Press>> };
 export type Col = Shown["cols"][number];
 // A ticket on its own or an epic, as the board draws it.
+//
+// Where a unit let go lands (obeya-board.model.js, landing): its place in
+// the column it was dropped on, or null when that is where it already was.
+// `before` is the unit it was let go above, or the column's length for its
+// end. Whether the column `slot` refuses the unit of pin key `key`
+// (refuses): an epic never goes into the current release, which takes
+// patches only, unless it is there already and moves within it (D8). What
+// letting go of a lifted unit asks for (dropOf), read from the board as it
+// is at the drop: the move, or null when the unit is let go where it is, is
+// gone, a plan is shown, or the column refuses it. Frozen work moves too
+// (D5). The unit is found by its pin's key; `aim` is the column it was let
+// go on and the unit it went before.
+//
+// Hold to drag (obeya-board.render.js, holdToDrag), by pointer, the same
+// for a mouse, a pen and a touch: a press held for a second wiggles the
+// ticket or the epic and then lifts it, and only then does it follow the
+// pointer. A press let go or moved more than SLOP before that is a press or
+// a scroll, never a move. Letting go drops it where the board shows;
+// Escape, a cancelled or lost pointer, a mouse let go outside the window or
+// a new drawing of the board puts it back. HTML5 drag and drop is not used:
+// a browser starts its own drag after a few pixels, before the hold is done.
 export type BoardUnit = Col["work"][number];
 
 // A release kind as industry offers it, once it reads whole (soundOffer),
@@ -117,6 +139,13 @@ export type Line = {
 // The chat's model (obeya-chat.model.js), as its island draws it. A change
 // card (obeya-edit.render.js) shows an edit.
 export type EditCard = { n: number; titleWas: string; title: string; was: string; body: string; state: string; shaped?: string | null };
+// The person's own zone, day and hour, which the page hands every model
+// (obeya-parts.render.js, useModel), so the models read no clock or locale:
+// the zone's offset in minutes at an instant, as getTimezoneOffset gives it,
+// an instant's date in words, and the hour on the page's clock.
+export type Local = { zone: (t: number) => number; date: (t: number) => string; hour: number };
+// An island's model, as useModel hands it what it reads.
+export type Model<M> = (s: State, props: Props, now: number, z: Local) => M;
 export type Hello = { greet: string; login: string; says: string; release: string };
 export type Topic = {
   kind: string; n: number | null; epic: boolean; title: string; cid: string; helper: string; pinned: boolean;
@@ -141,7 +170,13 @@ export type ChatModel = {
   mode: "missing" | "loading" | "hello" | "chat"; busy: boolean; found: number | null; cid: string; helper: string;
   hello?: Hello; topic?: Topic; progress: Progress | null; progressOf: number | null; lines: LineView[];
 };
-// The presses under the box: a ticket's, or an epic's (`epic: true`).
+// The presses of what the chat is about, drawn under the box
+// (obeya-chat.model.js, presses): a ticket's, or an epic's (`epic: true`).
+// For a filed ticket: industry's, its place on Milestones and its release,
+// from industry's view of it (`s.view`) once that is read. For an epic: its
+// own, from the releases. None for a draft or a factory that cannot be
+// read. The frozen band is never among the presses (D5): it is a note over
+// the stream in a ticket's chat, and over the presses in the ticket view.
 type Pressed = NonNullable<ReturnType<typeof presses>>;
 // An epic's own presses (epicPresses), as its head on Milestones has them:
 // its release, the front of that release, and Prioritize; and Ask for a
@@ -326,9 +361,13 @@ export type ListCol = { key: string; label: string; cls?: string; dir?: string }
 export type Cell = string | number | { tag: string; cls: string } | { mark: ReturnType<typeof mark> };
 export type Opens = { n: number; cid?: undefined; seq?: undefined } | { cid: string; seq?: number; n?: undefined };
 export type ListRow = { cells: Record<string, Cell>; sort: Record<string, string | number>; text: string; current?: boolean; open: Opens };
-/** What a list shows before it is filtered and sorted; `down` is the line in place of the rows. */
+// What a list shows before it is filtered and sorted (obeya-list.model.js,
+// spec); `down` is the line in place of the rows. Times sort by age:
+// ascending is newest first.
 export type ListSpec = { title: string; sub: string; ready: boolean; down?: string; cols: ListCol[]; rows: ListRow[] };
 export type Extra = (t: Ticket) => Pick<ListRow, "cells" | "sort">;
+// The list drawn (obeya-list.render.js). Closed, it keeps what it last
+// showed, as the dialog closes over it.
 export type ListModel = (Shut & { title?: undefined; sub?: undefined; filter?: undefined }) | ListShown;
 export type ListShown = {
   open: true; down: string; ready: boolean; title: string; sub: string; filter: string; sort: string; dir: string;

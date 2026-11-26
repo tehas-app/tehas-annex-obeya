@@ -1810,13 +1810,13 @@ async fn a_stream_says_nothing_more_once_its_session_ends() {
 
 /// A live stream of `w`'s factory acme, and the one reader of its events,
 /// so what one chunk leaves unfinished the next one ends.
-struct Live {
+pub(crate) struct Live {
     body: obeya::web::Out,
     frames: crate::common::Frames,
 }
 
 /// A live stream of `w`'s factory acme for cookie `c`, past its hello.
-async fn stream(w: &World, c: &str) -> Live {
+pub(crate) async fn stream(w: &World, c: &str) -> Live {
     use http_body_util::BodyExt as _;
     let req = hyper::Request::builder()
         .uri(format!("{F}/live"))
@@ -1845,7 +1845,7 @@ async fn stream(w: &World, c: &str) -> Live {
 
 /// The events the stream says until it ends or is quiet for a second; and
 /// whether it ended.
-async fn heard(live: &mut Live) -> (Vec<crate::common::Heard>, bool) {
+pub(crate) async fn heard(live: &mut Live) -> (Vec<crate::common::Heard>, bool) {
     use http_body_util::BodyExt as _;
     let mut said = Vec::new();
     loop {
@@ -1917,6 +1917,44 @@ async fn a_stream_ends_once_industry_says_the_person_may_not_read() {
         .call(Method::GET, &format!("{F}/state"), None, Some(&c))
         .await;
     assert_ne!(r.status, 200, "{}", r.text);
+}
+
+/// Industry's sync pass sends the hints of the queue, the tickets and the
+/// releases, never one of a ticket. The tickets hint alone must tell an
+/// open view that its ticket changed.
+#[tokio::test]
+async fn a_tickets_hint_tells_the_view_of_a_ticket_whose_row_changed() {
+    use obeya_core::answers::Hint;
+    let (w, c) = signed_in().await;
+    let mut body = stream(&w, &c).await;
+    while w.industry.streams.load(std::sync::atomic::Ordering::SeqCst) == 0 {
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    // The first read keeps the list; nothing has changed yet.
+    w.industry.hint(Hint::Tickets).await;
+    let (said, _) = heard(&mut body).await;
+    assert!(!said.iter().any(|e| e.event == "ticket"), "{said:?}");
+    // #440 moves, #457 only gets a new title, which its view shows too.
+    let mut t = crate::common::tickets();
+    for row in t["tickets"].as_array_mut().unwrap() {
+        if row["issue"] == 440 {
+            row["state"]["kind"] = json!("in_review");
+            row["state"]["says"] = json!("Ready to merge");
+        }
+        if row["issue"] == 457 {
+            row["title"] = json!("Faster first load");
+        }
+    }
+    w.industry.set(Ask::Tickets, t);
+    w.industry.hint(Hint::Tickets).await;
+    let (said, _) = heard(&mut body).await;
+    assert!(said.iter().any(|e| e.event == "tickets"), "{said:?}");
+    assert!(about(&said, "ticket", 440), "{said:?}");
+    assert!(about(&said, "ticket", 457), "{said:?}");
+    // The same list read again moves nothing.
+    w.industry.hint(Hint::Tickets).await;
+    let (said, _) = heard(&mut body).await;
+    assert!(!said.iter().any(|e| e.event == "ticket"), "{said:?}");
 }
 
 #[tokio::test]

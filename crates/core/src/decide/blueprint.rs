@@ -1,6 +1,8 @@
 //! The blueprint's question and session (D16): a reply to the planner in
 //! the person's own words, and whose press started the turn that runs.
 
+use crate::asks::PressKind;
+
 use super::presses::PENDING_STALE_MS;
 use super::state;
 
@@ -76,14 +78,15 @@ pub fn own_words(words: &str, said: &[&str]) -> bool {
 /// be the person's.
 pub fn own_turn(
     kind: &str,
-    newest: Option<(&str, Option<&str>, i64)>,
+    newest: Option<(PressKind, Option<&str>, i64)>,
     since: Option<i64>,
     others: &[i64],
 ) -> bool {
     let (Some((press, choice, at)), Some(s)) = (newest, since) else {
         return false;
     };
-    let starts = press == "reply" || (press == "answer" && choice != Some(END_SESSION));
+    let starts =
+        press == PressKind::Reply || (press == PressKind::Answer && choice != Some(END_SESSION));
     let began = s.saturating_mul(1000);
     let near = at <= began + 60_000 && began - at <= PENDING_STALE_MS;
     // A press in the same second as the person's counts as between.
