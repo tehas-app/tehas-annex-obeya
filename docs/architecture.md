@@ -898,10 +898,10 @@ that holds `Value`. With the answer types in `obeya-core` (see
 | Item | Where | Counted by | Why it is there |
 | --- | --- | --- | --- |
 | `answers::read<T>(&Value)` | `crates/core/src/answers.rs:31` | `untyped-signatures` | The one parse of industry's answers, beside the types it fills. The adapter (`crates/adapters/src/industry/read.rs`) calls it |
-| `AsCame`'s private field | `crates/core/src/asks.rs:15` | `untyped-fields` | Requests passed on as they came (the floor under "Ports"). Its signatures are gone since #316: `of` takes what serialises, and the adapter embeds an `AsCame` whole, being the JSON it holds |
+| `AsCame`'s private field and `AsCame::of` | `crates/core/src/asks.rs:15,23` | `untyped-fields`, `untyped-signatures` | Requests passed on as they came (the floor under "Ports"). `of` takes the `Value` every caller already holds (the beta boss's F8 of 2026-11-26), its silent `unwrap_or(Value::Null)` gone with the generic form; the adapter embeds an `AsCame` whole, being the JSON it holds |
 | `Refusal::new`'s body | `crates/core/src/outcomes.rs:104-105` | none | `json!` builds the body of a refusal the fixture and the fakes play; it is kept as a `Verbatim` |
 
-That is 1 of `untyped-signatures` and 1 of `untyped-fields` here; the floors' two signatures and two fields are completed by `gateway.rs`'s `call` and by `Sent`'s `refused` (the floors under "Ports"); `store/lib.rs`'s `kept_as_null` names what it keeps, its refusal's JSON in the body of the store's own read. A
+That is 2 of `untyped-signatures` here (`read` and `of`) and 1 of `untyped-fields`; the floors' last signature and last field are `gateway.rs`'s `call` and `Sent`'s `refused` (the floors under "Ports"), 3 and 2 in all; `store/lib.rs`'s `kept_as_null<T>`, a generic helper with one caller, names what it keeps, its refusal's JSON in the body of the store's own read. A
 grep, not the compiler, keeps `Value` out of the rest of the core:
 `core-untyped` 0 over `decide`, `plain`, `bridge` and `related`, and
 `types-inward` 0. The decisions take and give types. `AsCame` goes with its cause (the floor under
