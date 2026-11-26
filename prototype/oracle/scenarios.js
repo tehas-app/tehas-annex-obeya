@@ -1903,6 +1903,13 @@ scenario("a factory that plans no releases says so in each view, never a placeho
   }
   check("the button says the factory plans no releases", !!await p.until(() => btn().getAttribute("aria-label") === "Milestones. " + said && btn().title === said));
   check("and names no release, nor says they are not read yet", !/\d\.\d|not read yet/.test(btn().textContent + btn().getAttribute("aria-label")));
+  // A ticket in no release has none to pick, prioritize or move to the front.
+  const row = () => p.d.getElementById("obeya-presses"), picks = () => p.d.querySelector("select.obeya-t-rel, .obeya-prio-btn");
+  await p.goto("/t/455");
+  check("read whole, #455 offers its release", !!await p.until(() => !row().hidden && picks()));
+  await p.goto("/t/455", "no-releases");
+  check("#455 offers no release, Prioritize or Move to the front", !!await p.until(() => !row().hidden && pressNames(row()).length) && !picks() && !p.byText("#obeya-presses", "Move to the front"));
+  check("nor says it ships in a release", !p.d.querySelector(".obeya-t-rel-l, .obeya-topic-ships"));
   await p.goto("/?list=tasks", "no-releases");
   const rows = await p.until(() => { const r = p.all("#obeya-list-body tbody tr"); return r.length ? r : null; });
   const at = rows ? p.all("#obeya-list-body thead th").findIndex((x) => x.textContent === "Release") : -1;

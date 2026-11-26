@@ -1573,9 +1573,11 @@ function autoPlan(order, stateOf, urgent, groupOf, cap) {
 const RELEASE_CAP = 10;
 const groupOf = (n) => { const [ep] = epicOf(n); return ep ? "e" + ep.n : "t" + n; };
 function relIndex(n) { return ORDER.findIndex((l) => l.includes(+n)); }
-function autoRelease(n) { if (relIndex(n) < 0) ORDER[AUTO].push(+n); }
+function autoRelease(n) { if (!NO_RELEASES && relIndex(n) < 0) ORDER[AUTO].push(+n); }
 Object.keys(TICKETS).forEach(autoRelease);
-if (LABELS_ONLY) ORDER.forEach((l) => l.splice(0));
+// A factory that plans no releases puts no ticket in one, as industry
+// shows it: no release to pick, prioritize or move to the front (OB-120).
+if (NO_RELEASES) ORDER.forEach((l) => l.splice(0));
 function epicOf(n) {
   const ri = relIndex(n), rel = ri < 0 ? RELEASES[AUTO].name : RELEASES[ri].name;
   for (const [, , list] of EPICS) for (const ep of list) if (ep.parts.includes(+n)) return [ep, rel];
@@ -3578,8 +3580,8 @@ function fileDraft(c) {
       : t.subNums.length
       ? "<p>Filed as <b>#" + n + "</b>, with " + t.subNums.length + " sub-tickets under it. They are taken in order. Ask for a blueprint?</p>"
       : "<p>Filed as <b>#" + n + "</b>. The next step is a blueprint. Ask for one?</p>", c);
-    bot(joinEpic
-      ? "<p>" + (filedNs.length > 1 ? "They are" : "It is") + " part of epic <b>#" + joinEpic.n + " " + joinEpic.title + "</b>, in <b>" + RELEASES[relIndex(filedNs[0])].name + "</b>. An epic ships as one.</p>"
+    if (joinEpic || !NO_RELEASES) bot(joinEpic
+      ? "<p>" + (filedNs.length > 1 ? "They are" : "It is") + " part of epic <b>#" + joinEpic.n + " " + joinEpic.title + "</b>" + (NO_RELEASES ? "" : ", in <b>" + RELEASES[relIndex(filedNs[0])].name + "</b>") + ". An epic ships as one.</p>"
       : "<p>It is in the backlog, <b>" + RELEASES[AUTO].name + "</b>, at the end. It can be moved in <b>Milestones</b>.</p>", c);
     choices([["Ask for a blueprint", () => note(AT + " asked for a blueprint on #" + first, c)]], true, c);
   });
