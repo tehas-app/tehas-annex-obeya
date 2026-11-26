@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use super::releases::Places;
 use super::state;
-use crate::answers::{Preview, Tickets};
+use crate::answers::{Preview, Row, RowState, Tickets};
 
 /// A ticket as Obeya's pages see it: industry's N3 row in Obeya's words.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -38,6 +38,16 @@ pub struct Ticket {
     /// Its open pull requests, so a search by one's number finds it.
     #[serde(default)]
     pub pulls: Vec<u64>,
+    /// Industry could not read the ticket: it shows as unreadable.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub unread: bool,
+    /// Industry read only some of its pull requests: `pulls` is not all.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub changes_unread: bool,
+}
+
+fn is_false(b: &bool) -> bool {
+    !b
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -55,6 +65,7 @@ pub fn tickets_from(read: &Tickets, places: &Places) -> (Vec<Ticket>, Option<Str
         .iter()
         .filter(|r| r.issue > 0)
         .cloned()
+        .map(last_known)
         .map(|r| Ticket {
             n: r.issue,
             stage: state::stage(&r.state.kind),
@@ -74,6 +85,8 @@ pub fn tickets_from(read: &Tickets, places: &Places) -> (Vec<Ticket>, Option<Str
             try_it: try_it(r.preview.as_ref()),
             labels: r.labels,
             pulls: r.pulls,
+            unread: r.unread,
+            changes_unread: r.changes_unread,
             title: r.title,
             url: r.url.unwrap_or_default(),
             author: r.author.unwrap_or_default().to_lowercase(),
@@ -81,6 +94,33 @@ pub fn tickets_from(read: &Tickets, places: &Places) -> (Vec<Ticket>, Option<Str
         .collect();
     mark_frozen(&mut out);
     (out, read.generated_at.clone())
+}
+
+/// A row whose own read failed, as Obeya may show it: who it is (its
+/// number, title, address, author, epic, parts and release) and nothing of
+/// its state,
+/// which is last known, not current (hard rule 4). Its kind is none, so it is
+/// unreadable.
+fn last_known(r: Row) -> Row {
+    if !r.unread {
+        return r;
+    }
+    Row {
+        state: RowState {
+            kind: String::new(),
+            says: String::new(),
+            phase: None,
+        },
+        hold: None,
+        labels: Vec::new(),
+        pulls: Vec::new(),
+        urgent: false,
+        pinned: false,
+        asked: false,
+        preview: None,
+        changes_unread: false,
+        ..r
+    }
 }
 
 /// Frozen (A13): a ticket being planned or built, and every ticket of its

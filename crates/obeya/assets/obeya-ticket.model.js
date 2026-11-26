@@ -36,13 +36,13 @@ export function model(s, _p, now) {
   // one, no place in line and no fact, and its view no detail.
   const closed = closedOf(v);
   return { ...m, loading: false,
-    url: v.url || (t && t.url) || "", pill: closed ? "done" : PILL[stage] || "go", says: closed ? closed.says : t ? words(t) : (v.state && v.state.says) || stageName(stage), author: t ? t.author : "",
+    url: v.url || (t && t.url) || "", pill: closed ? "done" : PILL[stage] || "go", says: closed ? closed.says : t && !t.unread ? words(t) : (v.state && v.state.says) || stageName(stage), author: t ? t.author : "",
     html: render(v.text || "", R), stages: m.epic ? null : closed ? closedStages(stages(v, stage)) : stages(v, stage).map((x, i) => ({ ...x, small: v.stages?.[i]?.fact ? v.stages[i].fact.text : x.small })),
     detail: !closed && d ? { tone: d.tone, rows: (d.rows || []).map((row) => row.map((p) => (p.kind === "since" ? { kind: "since", pre: p.pre, minutes: Math.max(1, Math.round((now / 1000 - Number(p.at)) / 60)) } : p))), ticks: d.ticks || null } : null,
     frozen: frozen ? frozenAs(stage) : null,
     actions: m.epic ? null : ps.actions, question: ps.question, stale: m.epic ? null : ps.stale,
     ask: v.ask, acts: v.acts,
-    pr: inReview(stage) && link ? link.href : null, pulls: v.changes_unread ? PULLS_UNREAD : null,
+    pr: inReview(stage) && link ? link.href : null, pulls: v.changes_unread || t?.changesUnread ? PULLS_UNREAD : null,
     tryIt: !shipped(stage) ? tryIt(v.tryIt || (t && t.tryIt)) : null,
     release: !shipped(stage) && t && t.release && !m.epic ? t.release : null,
     // A ticket in a release can be found on the board; one in an epic ships

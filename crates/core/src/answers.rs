@@ -136,8 +136,16 @@ pub struct Row {
     #[serde(deserialize_with = "present")]
     pub release: Option<String>,
     pub labels: Vec<String>,
-    /// Its open pull requests.
+    /// Its open pull requests: those read, when `changes_unread`.
     pub pulls: Vec<u64>,
+    /// Reserved by industry for 2.2 (its contract, "Reserved for a later
+    /// 2.x release"), read now: the row's other fields are last known, not
+    /// current. Absent is false; one that is not a boolean fails the answer.
+    #[serde(default)]
+    pub unread: bool,
+    /// Reserved as `unread` is: `pulls` is not the whole list.
+    #[serde(default, rename = "changes_unread")]
+    pub changes_unread: bool,
     pub urgent: bool,
     pub pinned: bool,
     pub asked: bool,
@@ -289,6 +297,9 @@ pub struct BoardTicket {
     pub stage: String,
     pub urgent: bool,
     pub chosen: bool,
+    /// Reserved as a row's `unread` is (Row): last known, not current.
+    #[serde(default)]
+    pub unread: bool,
 }
 
 /// R2 `POST /obeya/f/<f>/releases/plan`.

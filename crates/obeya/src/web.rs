@@ -30,8 +30,8 @@ use crate::live::{Hub, News};
 use crate::session::{Sessions, Standing};
 use obeya_core::answers::{
     self, Access, Answered, Applied, Board, Changed, Closed, Comment, Console, Filed, Flow, Hint,
-    Me, Placed, Planned, ReleasePressed, ReportCan, Reported, SignedOut, Skills, Taken, TextAdded,
-    Tickets, View,
+    LeftOut, Me, Placed, Planned, ReleasePressed, ReportCan, Reported, SignedOut, Skills, Taken,
+    TextAdded, Tickets, View,
 };
 use obeya_core::asks::{
     ApplyAsk, ChangeAsk, Close, CommentAsk, FileAsk, MoveAsk, Press, ReleaseKind, ReportAsk,
@@ -153,6 +153,8 @@ const PINS_FULL: &str = "Five chats are pinned. Unpin one first.";
 struct Cache {
     pub list: Vec<Ticket>,
     pub generated: Option<String>,
+    /// The tickets industry could not read (OB-66), each why plain.
+    pub left_out: Vec<LeftOut>,
     pub at: i64,
 }
 
@@ -1090,6 +1092,7 @@ impl App {
         let fresh = Cache {
             list,
             generated,
+            left_out: a.left_out,
             at: self.now(),
         };
         let (changes, previews, changed) = {
@@ -1101,7 +1104,7 @@ impl App {
             let previews = old
                 .map(|o| decide::news::previews_up(&o.list, &fresh.list))
                 .unwrap_or_default();
-            let changed = old.is_none_or(|o| o.list != fresh.list);
+            let changed = old.is_none_or(|o| o.list != fresh.list || o.left_out != fresh.left_out);
             cache.insert(factory.to_owned(), fresh.clone());
             (changes, previews, changed)
         };
@@ -1111,6 +1114,7 @@ impl App {
                 News::TicketsChanged {
                     tickets: fresh.list.clone(),
                     generated_at: fresh.generated.clone(),
+                    left_out: fresh.left_out.clone(),
                 },
             );
         }

@@ -100,8 +100,9 @@ const reopened = kind("reopened");
 /** A press that asks for words first. @param {{ kind: string }} a */
 export const asks = (a) => holding(a) || replying(a) || closing(a);
 
-/** How a ticket stands, in a few words. @param {{ stage: string | null, kind?: string }} t */
+/** How a ticket stands, in a few words. @param {{ stage: string | null, kind?: string, unread?: boolean }} t */
 export function words(t) {
+  if (t.unread) return "unreadable";
   if (t.kind === "not_ready") return "waiting for your go-ahead";
   if (t.kind === "question") return "waiting on you";
   const w = otherWord(t);

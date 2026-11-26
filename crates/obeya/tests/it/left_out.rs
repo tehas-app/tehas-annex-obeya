@@ -1,34 +1,31 @@
 //! The tickets industry leaves out of N3 and R1 as it could not read them,
-//! the top-level `left_out` list (OB-66). The answers here are hand-made
-//! until industry's recorded samples land, written from the shape agreed
-//! with industry: `left_out: [{issue, why}]`, absent when none was left out. A row's own
-//! `unread` is reserved and not read.
+//! the top-level `left_out: [{issue, why}]` (OB-66), absent when none was.
+//! Read from industry's recorded samples, tickets.left-out.json and
+//! releases.left-out.json (industry 57de3bf2), and from those changed.
 
 use obeya_adapters::industry::read;
 use obeya_core::answers::{Board, LeftOut, ReleasesAnswer, Verbatim};
 use obeya_core::outcomes::Fail;
 use serde_json::{Value, json};
 
-/// A hand-made N3 answer with one row, #440, and `left_out` as given.
-fn tickets(left_out: Option<Value>) -> Value {
-    let mut v = json!({"factory": "acme", "managed": true, "generatedAt": "2026-11-18T12:00:00Z",
-        "tickets": [{"issue": 440, "title": "Footer overlaps the chat on phones", "url": null, "author": null,
-            "state": {"kind": "queue", "says": "In line"}, "hold": null, "epic": null, "isEpic": false,
-            "parts": [], "release": null, "labels": [], "pulls": [], "urgent": false, "pinned": false,
-            "asked": false, "preview": null}]});
+use crate::industry_samples::body;
+
+/// `name`'s answer with `left_out` as given, or left out.
+fn with(name: &str, left_out: Option<Value>) -> Value {
+    let mut v = body(name);
+    v.as_object_mut().unwrap().remove("left_out");
     if let Some(u) = left_out {
         v["left_out"] = u;
     }
     v
 }
 
-/// A hand-made R1 answer with no slots, and `left_out` as given.
+fn tickets(left_out: Option<Value>) -> Value {
+    with("tickets.left-out.json", left_out)
+}
+
 fn releases(left_out: Option<Value>) -> Value {
-    let mut v = json!({"slots": [], "basis": "b1", "release": null});
-    if let Some(u) = left_out {
-        v["left_out"] = u;
-    }
-    v
+    with("releases.left-out.json", left_out)
 }
 
 fn tickets_read(v: &Value) -> Result<Vec<LeftOut>, Fail> {
@@ -59,25 +56,30 @@ fn no_left_out_list_is_none_left_out() {
     assert_eq!(tickets_read(&tickets(Some(json!([])))), Ok(vec![]));
 }
 
+/// Industry's samples: two tickets left out, in issue order, neither a
+/// row nor on the board.
 #[test]
-fn the_left_out_list_reads_in_the_order_sent() {
-    let list = json!([{"issue": 437, "why": "more than the read takes"},
-                      {"issue": 452, "why": "the code host did not answer"}]);
+fn the_samples_list_what_industry_left_out_in_the_order_sent() {
     let want = vec![
-        left(437, "more than the read takes"),
-        left(452, "the code host did not answer"),
+        left(440, "more than the read takes"),
+        left(441, "the code host's answer could not be read"),
     ];
-    assert_eq!(tickets_read(&tickets(Some(list.clone()))), Ok(want.clone()));
-    assert_eq!(releases_read(&releases(Some(list))), Ok(want));
-    // The rows still read beside it.
-    let t = read::tickets(
-        200,
-        tickets(Some(json!([{"issue": 437, "why": "x"}])))
-            .to_string()
-            .as_bytes(),
-    )
-    .unwrap();
-    assert_eq!(t.tickets.len(), 1);
+    let t = read::tickets(200, body("tickets.left-out.json").to_string().as_bytes()).unwrap();
+    assert_eq!(t.left_out, want);
+    assert!(t.tickets.iter().all(|r| r.issue != 440 && r.issue != 441));
+    assert_eq!(
+        releases_read(&body("releases.left-out.json")),
+        Ok(want.clone())
+    );
+    // The answers without the list, as industry 2.0 sends most, leave none out.
+    assert_eq!(tickets_read(&body("tickets.json")), Ok(vec![]));
+    assert_eq!(releases_read(&body("releases.json")), Ok(vec![]));
+    // As sent, never sorted again.
+    let turned = json!([{"issue": 441, "why": "b"}, {"issue": 440, "why": "a"}]);
+    assert_eq!(
+        tickets_read(&tickets(Some(turned))),
+        Ok(vec![left(441, "b"), left(440, "a")])
+    );
 }
 
 /// The why is read in Obeya's words, as every industry sentence Obeya

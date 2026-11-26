@@ -42,6 +42,7 @@ export function factory(tickets, releases) {
   const r = releases || { none: "" }, s = Array.isArray(r.slots);
   return {
     tickets: t,
+    leftOut: tickets?.left_out,
     readable: !!t,
     releases: s ? releasesOf(/** @type {ReleasesAnswer} */ (r)) : null,
     releasesError: s || r.none ? "" : r.down || (releases && !r.error) ? DOWN : r.error || "The releases are not made yet.",

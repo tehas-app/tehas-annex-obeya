@@ -8,10 +8,16 @@ use super::state;
 use super::tickets::{Ticket, TryIt};
 
 /// Tickets whose stage changed between two reads: (number, kind before,
-/// kind now). The first read changes nothing.
+/// kind now). The first read changes nothing, and nor does a read that
+/// failed (`unread`) on either side: its stage is not known.
 pub fn changes(before: &[Ticket], now: &[Ticket]) -> Vec<(u64, String, String)> {
-    let was: BTreeMap<u64, &str> = before.iter().map(|t| (t.n, t.kind.as_str())).collect();
+    let was: BTreeMap<u64, &str> = before
+        .iter()
+        .filter(|t| !t.unread)
+        .map(|t| (t.n, t.kind.as_str()))
+        .collect();
     now.iter()
+        .filter(|t| !t.unread)
         .filter_map(|t| {
             let old = *was.get(&t.n)?;
             (old != t.kind && state::stage_name(old) != state::stage_name(&t.kind))

@@ -26,6 +26,7 @@ mod random;
 mod related;
 mod requests;
 mod robust;
+mod row_flags;
 mod serve;
 mod shaped;
 mod store;

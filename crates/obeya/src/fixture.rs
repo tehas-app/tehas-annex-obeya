@@ -412,7 +412,7 @@ pub struct Sample {
 /// land. In issue order, as industry sends them.
 pub const LEFT_OUT: [(u64, &str); 2] = [
     (437, "more than the read takes"),
-    (452, "the code host did not answer"),
+    (452, "the code host's answer could not be read"),
 ];
 
 /// One of [`LEFT_OUT`] as industry lists it.

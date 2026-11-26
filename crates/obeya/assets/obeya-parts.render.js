@@ -99,6 +99,8 @@ export function icon(svg) {
   return /** @type {Node} */ (t.content.firstChild);
 }
 
+/** OB-66's line, why as each number's title, text (LeftOutLine). @param {import("./obeya-types").LeftOutLine} l */
+export const leftOutLine = (l) => l && html`<p class="obeya-no-comments">${l.says}${l.links.map((k, i) => [i ? ", " : "", html`<a class="obeya-ref-chip obeya-ticket" href=${k.href} title=${k.why}>${"#" + k.n}</a>`])}</p>`;
 /** Placeholder rows while something loads. @param {number} rows @param {string} [cls] */
 export const skeleton = (rows, cls) =>
   html`<div class=${"obeya-skel-wrap" + (cls ? " " + cls : "")} aria-busy="true" aria-label="Loading">${Array.from({ length: rows }, () => html`<div class="obeya-skel"></div>`)}</div>`;
