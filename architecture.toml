@@ -441,11 +441,11 @@ why = "Added by O8.1 at today's count: only obeya-data.render.js imports the kit
 id = "page-models-pure"
 rule = "R3"
 what = "the models and the pure helpers read no DOM, network, clock, storage, timer or randomness"
-pattern = '\b(document|window|globalThis|navigator|localStorage|sessionStorage|location|history)\.|\bfetch\(|Date\.now\(|new Date\(\)|performance\.now|\bset(Timeout|Interval)\(|requestAnimationFrame|Math\.random|crypto\.|getTimezoneOffset|toLocale\w*\(|\.get(Hours|Day|Date)\('
+pattern = '\b(document|window|globalThis|navigator|localStorage|sessionStorage|location|history)\.|\bfetch\(|Date\.(now|parse)\(|new Date\(\)|(?<!new )\bDate\(|\bIntl\.|performance\.now|\bset(Timeout|Interval)\(|requestAnimationFrame|Math\.random|crypto\.|getTimezoneOffset|toLocale\w*\(|\.get(Hours|Day|Date|Month|FullYear|Year|Minutes|Seconds|Milliseconds)\('
 files = ["crates/obeya/assets/*.model.js", "crates/obeya/assets/obeya-text.js", "crates/obeya/assets/obeya-store.js", "crates/obeya/assets/obeya-route.js", "crates/obeya/assets/obeya-markdown.js", "crates/obeya/assets/obeya-progress.js", "crates/obeya/assets/obeya-change.js", "crates/obeya/assets/obeya-answers.js"]
 comment = "//"
-max = 0
-why = "Added by O8.1 at 3, a floor: obeya-chat.model.js read the browser's zone and locale (getTimezoneOffset, toLocaleDateString, getHours) to show a person's own day and hour. OB-72 took it to 0: useModel in obeya-parts.render.js reads them and hands every model a Local (obeya-types.d.ts) with the clock. Each global is written with its dot, so JSDoc prose does not count."
+max = 1
+why = "Added by O8.1 at 3, a floor: obeya-chat.model.js read the browser's zone and locale (getTimezoneOffset, toLocaleDateString, getHours) to show a person's own day and hour. OB-72 took it to 0: useModel in obeya-parts.render.js reads them and hands every model a Local (obeya-types.d.ts) with the clock. Each global is written with its dot, so JSDoc prose does not count. OB-81 widened it to the rest of the clock and the locale: Intl., Date( without new (the clock as a string), Date.parse (a stamp without a zone is read in the browser's zone), and the other local getters (getMonth, getFullYear, getYear, getMinutes, getSeconds, getMilliseconds). new Date(x) still does not count, nor do the getUTC getters. It counts 1, a floor: obeya-board.model.js's rollAgo parses a release's stamp with Date.parse, left to a follow-up lane (R10)."
 
 [[check]]
 id = "page-models-inward"

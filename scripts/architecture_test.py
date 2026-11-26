@@ -6,6 +6,7 @@ network. Run: python3 -I -m unittest discover -s tools -p '*_test.py'"""
 
 import io
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -1216,6 +1217,48 @@ def _toml(c):
             return str(x)
         return "'" + x + "'"
     return "version = 1\n[[check]]\n" + "".join(f"{k} = {v(x)}\n" for k, x in c.items())
+
+
+class PageModelsPure(unittest.TestCase):
+    """The repository's own page-models-pure pattern: each clock and locale
+    read it names is caught, and its near miss is not."""
+
+    @classmethod
+    def setUpClass(cls):
+        path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "architecture.toml")
+        with open(path, "rb") as f:
+            checks = architecture.tomllib.load(f)["check"]
+        cls.pattern = re.compile(next(c for c in checks if c["id"] == "page-models-pure")["pattern"])
+
+    def caught(self, line):
+        return self.pattern.search(line) is not None
+
+    def test_intl_is_caught(self):
+        self.assertTrue(self.caught("const f = new Intl.DateTimeFormat(lang);"))
+        self.assertFalse(self.caught("/** @param {Intl} f */ const internal = intl(x);"))
+
+    def test_date_without_new_is_caught(self):
+        self.assertTrue(self.caught("const today = Date();"))
+        self.assertTrue(self.caught("return String(Date());"))
+        self.assertFalse(self.caught("const d = new Date(at);"))
+        self.assertFalse(self.caught("const day = toDate(at) + getDate;"))
+
+    def test_new_date_without_an_argument_is_still_caught(self):
+        self.assertTrue(self.caught("const d = new Date();"))
+
+    def test_date_parse_is_caught(self):
+        self.assertTrue(self.caught('const t = Date.parse(r.at || "");'))
+        self.assertFalse(self.caught("const t = parse(r.at); const u = r.date.parsed;"))
+
+    def test_the_local_getters_are_caught(self):
+        for g in ("getMonth", "getFullYear", "getYear", "getMinutes", "getSeconds", "getMilliseconds",
+                  "getHours", "getDay", "getDate"):
+            self.assertTrue(self.caught(f"const x = d.{g}();"), g)
+
+    def test_the_utc_getters_and_get_time_are_not(self):
+        for g in ("getUTCMonth", "getUTCFullYear", "getUTCMinutes", "getUTCHours", "getTime"):
+            self.assertFalse(self.caught(f"const x = d.{g}();"), g)
+        self.assertFalse(self.caught("const m = local.month; const y = local.fullYear;"))
 
 
 if __name__ == "__main__":
