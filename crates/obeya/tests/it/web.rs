@@ -1951,8 +1951,7 @@ async fn a_tickets_hint_tells_the_view_of_a_ticket_whose_state_changed() {
     assert!(said.iter().any(|e| e.event == "tickets"), "{said:?}");
     assert!(about(&said, "ticket", 440), "{said:?}");
     assert!(!about(&said, "ticket", 457), "{said:?}");
-    // A ticket hint that arrives as well says it again; the page reads the
-    // view again, which is the same read.
+    // The same list read again moves nothing.
     w.industry.hint(Hint::Tickets).await;
     let (said, _) = heard(&mut body).await;
     assert!(!said.iter().any(|e| e.event == "ticket"), "{said:?}");

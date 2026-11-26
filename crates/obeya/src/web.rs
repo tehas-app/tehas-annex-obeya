@@ -1118,7 +1118,9 @@ impl App {
             );
         }
         // Industry's sync pass sends no hint of a ticket, only of the list:
-        // an open view reads its ticket again on this news.
+        // an open view reads its ticket again on this news. After a ticket
+        // hint it is said twice, and the second is needed: the view's freeze
+        // is read from this list, which the first read saw before it moved.
         for n in moved {
             self.hub.to_factory(factory, News::TicketChanged { n });
         }
