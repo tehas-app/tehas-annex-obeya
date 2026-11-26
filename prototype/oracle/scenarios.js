@@ -38,7 +38,8 @@
 //                       #424, whose pull requests industry could not read;
 //                       with "left-out", of answers that leave #455 and
 //                       #456 out, #444 unread and #424's pull requests read
-//                       in part (OB-66)
+//                       in part (OB-66); with "stream-lost", of industry's
+//                       stream out of reach for REACH.out
 //   p.reload()          reload the page at its address, once it is drawn
 //   p.back(), p.forward() the browser's buttons
 //
@@ -65,7 +66,7 @@
 // it first.
 
 import { DEADLINE } from "./poll.js";
-import { HOLD, LAG, TOUR_SHEET, newsAt } from "./product.js";
+import { HOLD, LAG, REACH, REACH_BUILT, TOUR_SHEET, newsAt } from "./product.js";
 
 /** @type {{ name: string, run: (p: any, check: (what: string, ok: boolean) => void) => Promise<void>, built?: boolean }[]} */
 export const scenarios = [];
@@ -1906,6 +1907,32 @@ scenario("a hit names who said it: the person, the helper by name, or a note", a
   await p.goto("/?list=search&in=chats&q=dark");
   const from = await p.until(() => { const rs = p.all("#obeya-list-body tbody tr"); return p.d.getElementById("obeya-list").open && rs.length ? rs.map((r) => r.cells[1].textContent) : null; });
   check("the list says the same, From", !!from && from.includes(me) && !from.includes("Helper"));
+});
+
+// The page is told when industry's stream is out of reach (OB-68): the note
+// a refused stream shows, with the reason, within the server's first wait,
+// and until events flow again. A passing note shows over it and gives way
+// to it again, so its going is the stream coming back.
+scenario("industry's stream out of reach shows the page is not live, until it is back", async (p, check) => {
+  const reason = "Live updates cannot be reached; trying again.";
+  const said = "Asked for a blueprint for 1 ticket of epic #447. 1 is on hold.";
+  const note = () => p.all(".obeya-toast").find((t) => !t.hidden && t.textContent === reason);
+  const start = Date.now();
+  await p.goto("/t/447", "stream-lost");
+  const drawn = Date.now();
+  const shown = await p.until(note);
+  check("the page says it is not live, with the reason, within the first wait", !!shown && Date.now() - drawn < REACH.backoff);
+  await p.press("#obeya-presses .obeya-btn", "Ask for a blueprint");
+  check("a passing note shows over it", !!await toastSays(p, said));
+  check("and gives way to the reason again, while industry is still out of reach", !!await p.until(note) && Date.now() - start < REACH.out);
+  // The built server says back only once the stream has stayed open, so
+  // its wait follows the built steps; the prototype's is REACH.out.
+  const gone = await p.until(() => !note(), process.env.OBEYA_BASE_URL ? REACH_BUILT.wait : REACH.out + DEADLINE);
+  check("it clears by itself once industry is back", gone);
+  check("and not before", Date.now() - start >= REACH.out);
+  await p.goto("/");
+  await p.wait(REACH.backoff);
+  check("a page whose stream is live says nothing of it", !note());
 });
 
 scenario("removing and clearing reach the search too", async (p, check) => {

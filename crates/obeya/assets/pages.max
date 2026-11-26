@@ -391,8 +391,14 @@
 # unreadable, and the reads of left_out and a row's changes_unread, and the
 # page state's leftOut); 270 of them fit under the line, so it is raised
 # by the 666 left. Every part line holds.
+# Raised, as the same ruling allows: OB-68: industry's stream out of reach
+# told to the page as a standing note, hard rule 4; the owner, 2026-11-26.
+# The first view grows by 206 bytes of script over the base, 216550 (the
+# toast's standing note in obeya-page.js, the hello that clears it, and
+# LIVE.reach in obeya-events.js), and is raised by those 206. Every part
+# line holds.
 library solid 123689
-page obeya 216550 59699
+page obeya 216756 59699
 total obeya 409341 111409
 lazy account 4507
 lazy acts 40499
