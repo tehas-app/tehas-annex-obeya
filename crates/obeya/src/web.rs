@@ -24,6 +24,8 @@ use hyper::{Method, Request, Response, StatusCode};
 use serde_json::json;
 use tokio::sync::mpsc;
 
+use obeya_core::plain::SIGN_IN;
+
 use crate::assets;
 use crate::config::Config;
 use crate::live::{Event, Hub, News};
@@ -126,7 +128,6 @@ pub trait Fixture: Send + Sync {
 const COOKIE: &str = "obeya_session";
 const SECURE_COOKIE: &str = "__Host-obeya_session";
 
-const SIGN_IN: &str = "Sign in to carry on. Your chats are kept.";
 /// What a page shows while industry's stream cannot be reached.
 const UNREACHABLE: &str = "Live updates cannot be reached; trying again.";
 
