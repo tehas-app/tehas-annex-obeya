@@ -418,15 +418,18 @@
 # Raised for OB-115, a correctness change under the owner's ruling of
 # 2026-11-26: the news that brings the releases back tells no ticket it
 # moved release, hard rule 4; the owner, 2026-11-26. The first view grows by
-# its measured 49 bytes of script (obeya-page.js keeps whether the releases
-# were unreadable before the news and hands it to the note), and the presses
-# (acts) by their measured 109 (told hands it on; the note checks it, and
-# its typedef names it).
+# its measured 211 bytes of script (obeya-page.js: rowNews, which holds the
+# news in its order so a test can pin it, reads whether the releases could
+# be read before the news and after it, and hands both to the note; the
+# page's ticketNow moves out of start beside it), and the presses (acts) by
+# their measured 148 (told hands both on, and reads the feed no more; the
+# note checks them, and its typedef names them and the limit: a real move
+# made while the releases are unread is not told).
 library solid 123689
-page obeya 216948 59699
+page obeya 217110 59699
 total obeya 409341 111409
 lazy account 4507
-lazy acts 41195
+lazy acts 41234
 lazy board 46344
 lazy columns 8761
 lazy commands 5053

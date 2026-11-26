@@ -12,7 +12,6 @@ import assert from "node:assert/strict";
 globalThis.document = /** @type {any} */ ({ createTreeWalker: () => ({}), createElement: () => ({ content: { textContent: "" }, innerHTML: "" }) });
 
 const { say, shift, told } = await import("../obeya-acts.render.js");
-const { tickets } = await import("../obeya-data.render.js");
 const { ask } = await import("../obeya-routes.js");
 const { resetPage } = await import("../kit/state.js");
 const { usePage } = await import("../obeya-page.state.js");
@@ -187,12 +186,11 @@ test("told: the news that brings the releases back tells no move, and later move
   const P = /** @type {any} */ ({ here: new Map(), there: new Map(), toast: (/** @type {string} */ t) => did.push(t) });
   const row = (/** @type {any} */ x) => /** @type {any} */ ({ n: 455, stage: "build", release: "current", hold: null, ...x });
   const lost = row({ release: null });
-  // The feed as the news left it: the releases are read again.
-  tickets().put({ tickets: [], places_unread: false });
-  told(P, 455, lost, row({}), "row", true);
+  // Unreadable before the news, read again after it.
+  told(P, 455, lost, row({}), "row", true, false);
   assert.deepEqual(did, []);
-  told(P, 455, lost, row({ hold: { by: "x" } }), "row", true);
-  told(P, 455, lost, row({ stage: "stop" }), "row", true);
-  told(P, 455, row({}), row({ release: "next" }), "row", false);
+  told(P, 455, lost, row({ hold: { by: "x" } }), "row", true, false);
+  told(P, 455, lost, row({ stage: "stop" }), "row", true, false);
+  told(P, 455, row({}), row({ release: "next" }), "row", false, false);
   assert.deepEqual(did, ["#455 is on hold, by someone.", "#455 moved to Stopped, by the factory.", "#455 moved to another release, by someone."]);
 });

@@ -15,7 +15,8 @@
  *   `here`: the person pressed for it in this window; `there`: in another
  *   window of theirs; `releases`: the board the person has open changed;
  *   `unread`: the releases cannot be read, so no release is told (OB-57),
- *   nor as they come back (`wasUnread`, OB-115)
+ *   nor as they come back (`wasUnread`, OB-115); a real move then is
+ *   not told, and the ticket view shows it
  */
 
 /** @param {Change} c @returns {string | null} the line, or nothing to say */
