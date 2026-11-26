@@ -581,6 +581,14 @@ test("chat and ticket: pull requests industry could not read are said to be unre
   assert.deepEqual(said({ ...view, changes_unread: true }), [PULLS_UNREAD, PULLS_UNREAD]);
   assert.equal(PULLS_UNREAD, "The pull requests cannot be read now.");
   for (const v of [view, { ...view, changes_unread: false }]) assert.deepEqual(said(v), [null, null]);
+  // A pull request sent with the flag is never shown: not as a press in the
+  // chat or the ticket view, nor in the view's details (hard rule 4).
+  const link = { kind: "link", href: "https://t.test/pull/454", text: "Pull request #454" };
+  const both = { ...view, progress: { detail: { tone: "review", rows: [[{ kind: "what", text: "Waiting" }], [link]] } } };
+  const shown = (v) => { const t = /** @type {any} */ (ticket({ ...s, view: read(v) }, {}, NOW)); return [presses({ ...s, view: read(v) }).pr, t.pr, t.detail.rows.flat().some((x) => x.kind === "link")]; };
+  assert.deepEqual(shown(both), ["https://t.test/pull/454", "https://t.test/pull/454", true]);
+  assert.deepEqual(shown({ ...both, changes_unread: true }), [null, null, false]);
+  assert.deepEqual(/** @type {any} */ (ticket({ ...s, view: read({ ...both, changes_unread: true }) }, {}, NOW)).detail.rows, [[{ kind: "what", text: "Waiting" }]]);
 });
 
 test("ticket: the list's place to try it stands in until the view is read again (A22)", () => {
