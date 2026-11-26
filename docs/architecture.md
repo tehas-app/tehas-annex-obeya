@@ -852,20 +852,39 @@ back to the chat as made (`ticket_chat`, web/api.rs). Whether the tour was
 offered falls back to offered (`toured`), an offer never pressed on a
 person twice. Shared commands that cannot be read fail the state, as
 every other part of it does since DRY-R6b, and running one says it cannot
-be read (O6.13).
+be read (O6.13). A part that fails fails the whole state, which fails
+closed and is tested per part (the DRY-R6b tests in the store's row
+above). Named failures for each part are not in 1.0: a stage move to the
+1.1 line, decided by the owner, 2026-11-25 (A5, OB-12).
 
-R6's no-retry has a cause and an end:
+R6's no-retry is a departure that stays, decided by the owner,
+2026-11-25 (A2, OB-44). No adapter retries, a read or a write, and none
+will in 1.0:
 
 - Cause: R6 is a "must" in the rubric, and it asks for retries. Obeya
   does not retry, so a write is never sent twice: a write that went
-  unheard may have been done (D26). A read is not retried because the
-  next stream event or press reads again, and a failed read is shown
-  as unreadable (hard rule 4). The PM ruled for it (work-a8,
-  2026-11-24).
-- End: before the beta. The owner either signs it off as a departure
-  that stays, or asks for retries of the idempotent reads (`GET`s) in
-  `HttpIndustry`. Writes are never retried either way. It is on the
-  owner's list.
+  unheard may have been done (D26). The PM ruled for it (work-a8,
+  2026-11-24), and the owner signed it off.
+- What the person sees: a read that fails is shown as unreadable, never
+  as empty (hard rule 4); where it blocks an action, the page says so
+  plainly, as above, and the next try is the person's own press. A
+  write that fails or goes unheard says so, and is not sent again.
+- Held by: for industry and the gateway, the tests that count how
+  often they ask: `an_industry_that_never_answers_is_out_of_reach_in_a_minute`
+  (`tests/it/industry_samples.rs`);
+  `busy_is_429_and_503_and_any_other_failure_is_other`,
+  `a_gateway_that_never_answers_fails_in_two_minutes`,
+  `an_answer_too_long_or_cut_short_is_unreadable` and
+  `an_unreadable_answer_with_no_usage_charges_the_requests_max_tokens`
+  (`tests/it/gateway_port.rs`); and through the app
+  `a_failed_tickets_read_is_unreadable_never_empty_and_nothing_is_retried`
+  (`tests/it/web.rs`), which asks industry once per read and sends an
+  unheard comment once. The memory and store rows hold only that a
+  failure is named and never shown as empty. They count no calls, so a
+  retry added there would not fail a test.
+- Why it is safe: the next stream event or press reads again, so a read
+  that failed is read anew without a retry; a failed read is shown
+  unreadable, never guessed; and a write is never sent twice.
 
 R6's writes-once rule has one gap, a removal with a logbook entry
 (`remove`, `crates/obeya/src/web/api.rs`, OB-82):
@@ -1298,11 +1317,22 @@ default charges more than the answer's output could have cost, and a
 count that cannot be read is never 0. An unreadable answer with no usage
 is charged the request's `max_tokens` instead.
 
+It is a departure that stays, decided by the owner, 2026-11-25 (A9,
+OB-58).
+
 - Cause: the model answered with no usage. The answer itself reads, so
   refusing it would drop a good answer the person waited for.
-- End: before the beta. The owner rules whether such an answer stays
-  charged a fixed amount, written as a departure that stays, or is read
-  as unreadable.
+- What the person sees: the answer, as any other. The day's limit counts
+  4000 for it, more than its output could have cost.
+- Held by: `a_count_of_zero_or_none_counts_as_missing` (no usage, a
+  count of 0, of text or below zero, each charged 4000), the recorded
+  `gateway.no-usage.json` in
+  `each_recorded_answer_reads_through_the_gateway_as_the_port_says`, and
+  `USAGE_MISSING` held at 4000 in
+  `an_unreadable_answer_is_a_failure_charged_its_usage_or_the_requests_max_tokens`
+  (`tests/it/gateway_port.rs`).
+- Why it is safe: it fails closed, since 4000 is more than the 3000 a
+  request may cost in output, and a count that cannot be read is never 0.
 
 #### Departures from the final grade (R1, R2, R5, R6, R7)
 
