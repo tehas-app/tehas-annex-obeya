@@ -275,7 +275,7 @@ export type State = {
   phase: string; error: string; skew: number;
   chats: Chat[]; pins: string[]; anchors: { tasks: boolean; milestones: boolean }; toured: boolean;
   recent: { n: number; at: number }[]; needs: Need[]; commands: Command[];
-  tickets: Ticket[] | null; leftOut?: LeftOut[]; readable: boolean; releases: Releases | null; releasesError?: string; noReleases?: string; view?: TicketView | null; down?: boolean;
+  tickets: Ticket[] | null; leftOut?: LeftOut[]; placesUnread?: boolean; readable: boolean; releases: Releases | null; releasesError?: string; noReleases?: string; view?: TicketView | null; down?: boolean;
   cur: Open; mega: string | null; tab: string;
   sheet: { kind: string; plan?: Planned | null; want?: boolean; save?: string } | null;
   list: import("./obeya-route.js").ListRoute | null; listQ: string; listHits: Hits | null;
@@ -302,7 +302,7 @@ export type Reply = { status: number; body: unknown };
 // What the live stream's refusal holds (kit/stream.js, error()).
 export type Refused = { data?: Body } | null;
 type Unreadable = { down: true; error: string; tickets?: undefined; left_out?: undefined; slots?: undefined; basis?: undefined; none?: undefined };
-export type TicketsFed = { tickets?: Ticket[]; generatedAt?: string | null; left_out?: LeftOut[]; down?: undefined; error?: undefined } | Unreadable;
+export type TicketsFed = { tickets?: Ticket[]; generatedAt?: string | null; left_out?: LeftOut[]; places_unread?: boolean; down?: undefined; error?: undefined } | Unreadable;
 export type ReleasesFed = (ReleasesAnswer & { down?: undefined; none?: undefined; error?: undefined })
   | { slots?: undefined; basis?: undefined; none: string; down?: undefined; error?: undefined }
   | { error: string; slots?: undefined; basis?: undefined; none?: undefined; down?: undefined } | Unreadable;
@@ -387,7 +387,7 @@ export type Extra = (t: Ticket) => Pick<ListRow, "cells" | "sort">;
 // showed, as the dialog closes over it.
 export type ListModel = (Shut & { title?: undefined; sub?: undefined; filter?: undefined }) | ListShown;
 export type ListShown = {
-  open: true; down: string; leftOut: LeftOutLine; ready: boolean; title: string; sub: string; filter: string; sort: string; dir: string;
+  open: true; down: string; leftOut: LeftOutLine; places: string; ready: boolean; title: string; sub: string; filter: string; sort: string; dir: string;
   cols: ListCol[]; rows: { cells: Cell[]; current: boolean; open: Opens }[];
 };
 type MegaHead = { anchors: State["anchors"]; down: boolean };
@@ -494,7 +494,7 @@ type L = typeof LIVE;
 export type Live =
   | { kind: L["opened"]; at?: unknown } | { kind: L["chatChanged"]; chat: Chat } | { kind: L["lineAdded"]; cid: string; line: Line }
   | { kind: L["chatRemoved"]; cid: string } | { kind: L["needsChanged"]; needs?: Need[] | null }
-  | { kind: L["turnEnded"]; cid: string; decision?: boolean } | { kind: L["ticketsChanged"]; tickets?: Ticket[] | null; generatedAt?: string | null; left_out?: LeftOut[] }
+  | { kind: L["turnEnded"]; cid: string; decision?: boolean } | { kind: L["ticketsChanged"]; tickets?: Ticket[] | null; generatedAt?: string | null; left_out?: LeftOut[]; places_unread?: boolean }
   | { kind: L["releasesChanged"] } | { kind: L["ticketChanged"]; n: number } | { kind: L["sessionEnded"]; error?: string }
   | (import("./kit/events.js").Envelope & { kind?: undefined });
 export type LiveEvent = { data: Live };

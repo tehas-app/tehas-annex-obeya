@@ -335,6 +335,20 @@ test("list: every list of tickets says those industry could not read, a list of 
   assert.equal(list(state({ list: { kind: "tasks" } }), {}, NOW).leftOut, null);
 });
 
+test("list: tickets whose releases could not be read say so, and no row is in no release (OB-57)", () => {
+  const said = "The releases cannot be read now.", ts = state().tickets;
+  for (const l of [{ kind: "tasks" }, { kind: "recent" }, { kind: "release", release: "all" }]) {
+    const m = list(state({ placesUnread: true, list: l }), {}, NOW);
+    assert.equal(m.places, said, l.kind);
+    const rel = m.cols.findIndex((c) => c.key === "rel");
+    assert.ok(m.rows.every((r) => r.cells[rel] === "Unreadable"), l.kind);
+  }
+  const all = list(state({ placesUnread: true, list: { kind: "tasks" } }), {}, NOW);
+  assert.equal(all.rows.length, ts.length);
+  assert.equal(list(state({ placesUnread: true, list: { kind: "chats" } }), {}, NOW).places, "");
+  assert.equal(list(state({ list: { kind: "tasks" } }), {}, NOW).places, "");
+});
+
 test("board: a ticket industry could not read is unreadable, never as last read (OB-66)", () => {
   const ms = { sheet: { kind: "milestones", plan: null, save: "idle" } };
   const card = (m, n) => m.cols.flatMap((c) => c.work.flatMap((u) => u.cards)).find((c) => c.n === n);

@@ -11,13 +11,14 @@ import { order } from "./obeya-route.js";
 
 const ORDER = Object.fromEntries(STAGES.concat([["other"]]).map(([k], i) => [k, i]));
 const RELS = ["current", "next", "backlog"];
+const PLACES_UNREAD = "The releases cannot be read now.";
 /** @type {Col[]} */
 const TICKET_COLS = [{ key: "n", label: "#", cls: "obeya-num" }, { key: "title", label: "Ticket" }, { key: "stage", label: "Stage" }, { key: "epic", label: "Epic" }, { key: "rel", label: "Release" }];
 
 /** @param {State} s @param {Ticket[]} ts @param {Extra} [extra] @returns {Row[]} */
 function ticketRows(s, ts, extra) {
   return ts.map((t) => {
-    const ep = t.epic ? ticketOf(s, t.epic) : null, rel = releaseTitle(s, t.release), name = stageNameOf(t);
+    const ep = t.epic ? ticketOf(s, t.epic) : null, rel = s.placesUnread ? "Unreadable" : releaseTitle(s, t.release), name = stageNameOf(t);
     return { text: [t.n, t.title, name, ep ? ep.title : "", rel].join(" "), current: s.cur.n === t.n, open: { n: t.n },
       cells: { n: "#" + t.n, title: t.title, stage: { tag: name, cls: "obeya-s-" + stageKey(t) }, epic: ep ? ep.title : "On its own", rel, ...(extra ? extra(t).cells : {}) },
       sort: { n: t.n, title: t.title, stage: ORDER[stageKey(t)], epic: ep ? ep.title : "~", rel: RELS.indexOf(t.release || "") + 1 || 9, ...(extra ? extra(t).sort : {}) } };
@@ -81,5 +82,5 @@ export function model(s, _p, now) {
     return (typeof x === "number" && typeof y === "number" ? x - y : String(x).localeCompare(String(y))) * k;
   });
   const tk = !(l.kind === "chats" || (l.kind === "search" && l.in === "chats"));
-  return { open: true, down: sp.down || (!s.readable && tk ? DOWN : ""), leftOut: tk ? leftOutOf(s, s.leftOut) : null, ready: sp.ready, title: sp.title, sub: sp.sub, filter: l.filter || "", sort, dir, cols: sp.cols, rows: rows.map((r) => ({ cells: sp.cols.map((c) => r.cells[c.key] ?? ""), current: !!r.current, open: r.open })) };
+  return { open: true, down: sp.down || (!s.readable && tk ? DOWN : ""), leftOut: tk ? leftOutOf(s, s.leftOut) : null, places: tk && s.placesUnread ? PLACES_UNREAD : "", ready: sp.ready, title: sp.title, sub: sp.sub, filter: l.filter || "", sort, dir, cols: sp.cols, rows: rows.map((r) => ({ cells: sp.cols.map((c) => r.cells[c.key] ?? ""), current: !!r.current, open: r.open })) };
 }

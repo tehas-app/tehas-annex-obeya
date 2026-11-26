@@ -1656,6 +1656,9 @@ pub struct World {
     /// Whether the person's chats cannot be searched in this world, as when
     /// memory fails (`{"search": "unread"}`).
     search_down: AtomicBool,
+    /// Whether industry's releases cannot be read in this world, though its
+    /// tickets can (`{"releases": "unread"}`, OB-57).
+    releases_down: AtomicBool,
     /// The world's time in milliseconds: the wall clock, or the one
     /// `with_clock` hands it, so tests can set it beside App's.
     clock: Box<dyn Fn() -> i64 + Send + Sync>,
@@ -1675,6 +1678,7 @@ impl World {
             generation: AtomicU64::new(0),
             last: Mutex::new(None),
             search_down: AtomicBool::new(false),
+            releases_down: AtomicBool::new(false),
             clock: Box::new(crate::clock::now_ms),
         }
     }
@@ -1692,6 +1696,11 @@ impl World {
     /// Whether a search of the person's chats fails in this world.
     pub fn set_search_down(&self, down: bool) {
         self.search_down.store(down, Ordering::Relaxed);
+    }
+
+    /// Whether industry's releases cannot be read in this world.
+    pub fn set_releases_down(&self, down: bool) {
+        self.releases_down.store(down, Ordering::Relaxed);
     }
 
     fn lock(&self) -> MutexGuard<'_, State> {
@@ -2021,14 +2030,16 @@ impl World {
 /// `{"tickets": "left-out"}`, answers that leave tickets out, listed (OB-66);
 /// `{"experimental": "on"}`, the debug output and its filing (D17), with
 /// `"report": "none"` for a person who may not file; `{"search": "unread"}`,
-/// a search of the person's chats that cannot be read. A body that cannot
-/// be read is the plain sample.
+/// a search of the person's chats that cannot be read; `{"releases":
+/// "unread"}`, releases that cannot be read beside tickets that can
+/// (OB-57). A body that cannot be read is the plain sample.
 struct ResetAsk {
     sample: Sample,
     first: bool,
     debug: bool,
     reporter: bool,
     search_down: bool,
+    releases_down: bool,
 }
 
 impl ResetAsk {
@@ -2064,6 +2075,7 @@ impl ResetAsk {
             debug: b["experimental"] == "on",
             reporter: b["report"] != "none",
             search_down: b["search"] == "unread",
+            releases_down: b["releases"] == "unread",
         }
     }
 }
@@ -2101,13 +2113,14 @@ impl Fixture for World {
         }
     }
 
-    /// The debug and search settings are set ahead of the seed, which
-    /// reads neither.
+    /// The debug, search and releases settings are set ahead of the seed,
+    /// which reads none of them.
     fn reset_from(&self, asked: &[u8], now: i64) -> bool {
         let a = ResetAsk::of(asked);
         self.reset(a.sample, now);
         self.set_debug(a.debug, a.reporter);
         self.set_search_down(a.search_down);
+        self.set_releases_down(a.releases_down);
         a.first
     }
 
@@ -2302,6 +2315,9 @@ impl World {
     async fn releases(&self) -> Said {
         if let Some(no) = self.unplanned() {
             return no;
+        }
+        if self.releases_down.load(Ordering::Relaxed) {
+            return reply(503, json!({"error": "The releases cannot be read just now."}));
         }
         reply(200, self.lock().board())
     }

@@ -150,6 +150,9 @@ struct Cache {
     pub generated: Option<String>,
     /// The tickets industry could not read (OB-66), each why plain.
     pub left_out: Vec<LeftOut>,
+    /// Whether the releases could not be read, so no ticket has its place
+    /// (OB-57).
+    pub places_unread: bool,
     pub at: i64,
 }
 
@@ -1086,16 +1089,14 @@ impl App {
             Err(Fail::Down(d)) => return Err(d),
             Err(_) => return Err(Down::Unreachable),
         };
-        let places = match r {
-            Ok(Board::Read(r)) => decide::releases::Places::from_releases(&r.read),
-            Err(Fail::Down(d @ (Down::SignIn | Down::NotReader))) => return Err(d),
-            _ => decide::releases::Places::default(),
-        };
-        let (list, generated) = decide::tickets::tickets_from(&a, &places);
+        let places = decide::releases::Places::read(&r)?;
+        let places_unread = places.is_none();
+        let (list, generated) = decide::tickets::tickets_from(&a, &places.unwrap_or_default());
         let fresh = Cache {
             list,
             generated,
             left_out: a.left_out,
+            places_unread,
             at: self.now(),
         };
         let (changes, previews, moved, changed) = {
@@ -1110,7 +1111,11 @@ impl App {
             let moved = old
                 .map(|o| decide::news::moved(&o.list, &fresh.list))
                 .unwrap_or_default();
-            let changed = old.is_none_or(|o| o.list != fresh.list || o.left_out != fresh.left_out);
+            let changed = old.is_none_or(|o| {
+                o.list != fresh.list
+                    || o.left_out != fresh.left_out
+                    || o.places_unread != fresh.places_unread
+            });
             cache.insert(factory.to_owned(), fresh.clone());
             (changes, previews, moved, changed)
         };
@@ -1121,6 +1126,7 @@ impl App {
                     tickets: fresh.list.clone(),
                     generated_at: fresh.generated.clone(),
                     left_out: fresh.left_out.clone(),
+                    places_unread: fresh.places_unread,
                 },
             );
         }
