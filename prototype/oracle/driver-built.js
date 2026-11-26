@@ -7,9 +7,10 @@
 // Each page gets a fresh copy of the page's modules on its own window's
 // globals (page.js), as the tehas kit's Solid needs.
 
-import { JSDOM, VirtualConsole } from "jsdom";
+import { JSDOM } from "jsdom";
 import { waits } from "./poll.js";
-import { fetchHere, pageFor, shut } from "./page.js";
+import { fetchHere, pageFor } from "./page.js";
+import { reporter, standIns, tearDown } from "./harness.js";
 
 const SERVER = process.env.OBEYA_BASE_URL.replace(/\/$/, "");
 const BASE = "/f/acme-web";
@@ -53,10 +54,8 @@ async function fresh(sample) {
 /** A page at a route ("/", "/t/431?view=ticket") of a fresh fixture world. */
 export async function load(route = "/") {
   await fresh();
-  const errors = [];
+  const { errors, vc, watch } = reporter();
   const copied = [];
-  const vc = new VirtualConsole();
-  vc.on("jsdomError", (e) => errors.push(e.message));
   let dom = null, page = null;
   // What the page has asked and heard, for p.quiet: the calls still out,
   // and when the last call came back or the live stream last said something.
@@ -80,30 +79,16 @@ export async function load(route = "/") {
     }
   };
   const boot = async (url) => {
-    if (page) page.stop();
-    if (dom) shut(dom.window);
+    tearDown(page, dom);
     const html = await (await get(url)).text();
     dom = new JSDOM(html, {
       pretendToBeVisual: true,
       url,
       virtualConsole: vc,
-      beforeParse(w) {
-        w.HTMLDialogElement.prototype.showModal = function () { this.open = true; };
-        w.HTMLDialogElement.prototype.close = function () { this.open = false; this.dispatchEvent(new w.Event("close")); };
-        w.matchMedia = () => ({ matches: false, addEventListener() {} });
-        w.Element.prototype.scrollIntoView = function () {};
-        // No layout here, so nothing to observe.
-        w.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} };
-        w.Element.prototype.animate = function () { const a = { onfinish: null, cancel() {} }; setTimeout(() => a.onfinish && a.onfinish(), 10); return a; };
-        w.document.execCommand = (cmd) => {
-          const f = w.document.querySelector("textarea.obeya-copy-field[readonly]");
-          if (cmd === "copy" && f) copied.push(f.value);
-          return cmd === "copy";
-        };
-      },
+      beforeParse(w) { standIns(w, { copied }); },
     });
     const w = dom.window;
-    w.addEventListener("error", (e) => errors.push(e.message));
+    watch(w);
     const ObeyaPage = await pageFor(w, get);
     page = ObeyaPage.start({ window: w, document: w.document, fetch: get });
   };
@@ -136,7 +121,7 @@ export async function load(route = "/") {
     async reload() { await boot(p.w.location.href); await p.drawn(); },
     back() { p.w.history.back(); },
     forward() { p.w.history.forward(); },
-    close() { if (page) page.stop(); shut(dom.window); },
+    close() { tearDown(page, dom); },
   };
   Object.assign(p, waits(p));
   return p;
