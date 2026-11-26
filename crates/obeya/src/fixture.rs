@@ -331,6 +331,11 @@ fn busy(state: &str) -> bool {
     matches!(state, "plan" | "build" | PHASE)
 }
 
+/// Why industry's `/change` refuses a ticket by its own state, in its
+/// words (its wizard's `change`).
+const OWN_RUNS: &str =
+    "a cycle, a blueprint turn or a refresh runs on it. Change it when that stops.";
+
 /// Why ticket `n`'s own text is not changed while it is planned or built,
 /// in industry's words.
 fn being_built(n: u64) -> String {
@@ -856,27 +861,27 @@ impl State {
 
     /// Why ticket `n`'s text stays as it is (A13), in industry's words, or
     /// None. Industry's `/change` and `/text` both read the synced list
-    /// first: it, or a ticket of its epic, is being planned or built. Then
-    /// the ticket's own state, which a press or a cycle's end moves ahead of
-    /// the list.
-    fn text_frozen(&self, n: u64) -> Option<String> {
+    /// first, with one sentence: it is being planned or built, or a part of
+    /// its epic is. Then the ticket's own state, which a press or a cycle's
+    /// end moves ahead of the list; there each route has its own sentence,
+    /// `own`.
+    fn text_frozen(&self, n: u64, own: impl FnOnce() -> String) -> Option<String> {
         if self.items.get(&n).is_some_and(|i| busy(&i.state)) {
             return Some(being_built(n));
         }
+        // Industry looks among the epic's parts, never at the epic itself.
         let g = self.group(n);
         if let Some((k, _)) = self
             .items
             .iter()
-            .find(|(k, i)| self.group(**k) == g && busy(&i.state))
+            .find(|(_, i)| i.parent == Some(g) && busy(&i.state))
         {
             return Some(format!(
                 "#{k}, a part of epic #{g}, is being blueprinted or built. \
                  The epic's tickets keep their text until that ends."
             ));
         }
-        self.own(n)
-            .is_some_and(|i| busy(&i.state))
-            .then(|| being_built(n))
+        self.own(n).is_some_and(|i| busy(&i.state)).then(own)
     }
 
     fn author(n: u64) -> &'static str {
@@ -1925,7 +1930,8 @@ impl World {
 
     /// Ticket `n` moves to prototype state `state` as industry moves it
     /// after a press or at the end of a cycle: its own cache at once, the
-    /// list and the releases at the next sync pass.
+    /// list and the releases at the next sync pass. Public for the tests
+    /// that end a cycle; `State::moves` is a release move, not this.
     pub fn moves(self: &Arc<Self>, n: u64, state: &'static str) {
         let g = {
             let mut s = self.lock();
@@ -2696,7 +2702,7 @@ impl World {
             if !s.items.contains_key(&n) {
                 return reply(404, json!({"error": "There is nothing here by that name."}));
             }
-            if let Some(why) = s.text_frozen(n) {
+            if let Some(why) = s.text_frozen(n, || being_built(n)) {
                 return reply(409, json!({"error": why}));
             }
             s.points.entry(n).or_default().push(point.to_owned());
@@ -2732,7 +2738,7 @@ impl World {
             if !s.items.contains_key(&n) {
                 return reply(404, json!({"error": "There is nothing here by that name."}));
             }
-            if let Some(why) = s.text_frozen(n) {
+            if let Some(why) = s.text_frozen(n, || OWN_RUNS.to_owned()) {
                 return reply(409, json!({"error": why}));
             }
             let was = s.items.get(&n).map(|i| (i.title.clone(), s.body_of(n, i)));

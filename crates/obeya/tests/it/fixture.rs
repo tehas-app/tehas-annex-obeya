@@ -1915,13 +1915,16 @@ async fn right_after_try_again_a_change_and_a_point_are_refused_by_the_own_state
         .await;
     assert_eq!(status, 200, "{got}");
     assert_eq!(listed_kind(&fx, 431).await, "needs_person");
+    // The status alone: each route's words are for a person, and may
+    // change in industry (industry #1788).
+    let status = |r: Option<(Why, Option<String>)>| r.map(|(why, _)| why);
     assert_eq!(
-        refused(i.change(on, 431, &ask_431()).await),
-        conflict(BUILT_431)
+        status(refused(i.change(on, 431, &ask_431()).await)),
+        Some(Why::Conflict)
     );
     assert_eq!(
-        refused(i.add_point(on, 431, "One more point.").await),
-        conflict(BUILT_431)
+        status(refused(i.add_point(on, 431, "One more point.").await)),
+        Some(Why::Conflict)
     );
 }
 
@@ -2029,12 +2032,12 @@ async fn a_taken_press_sends_the_ticket_hint() {
     assert_eq!(hints.try_recv().ok(), Some(a::Hint::Ticket(Some(431))));
 }
 
-/// Industry's change and text routes answer a frozen ticket with one
-/// whole status and body (A13, industry's IND-B84): by the ticket's own
-/// state right after Try again, and by the list for a sibling part of an
-/// epic whose part is being built, in `text.frozen.json`'s words.
+/// Industry's change and text routes answer a ticket frozen by the synced
+/// list with one whole status and body (A13, industry #1816): here a
+/// sibling part of an epic whose part is being built, in
+/// `text.frozen.json`'s words.
 #[tokio::test(start_paused = true)]
-async fn change_and_text_answer_a_frozen_ticket_alike() {
+async fn change_and_text_answer_a_ticket_frozen_by_the_list_alike() {
     let world = Arc::new(Sample::new());
     let fx = Fx::with(
         Arc::new(FixtureIndustry(Arc::clone(&world))),
@@ -2062,7 +2065,6 @@ async fn change_and_text_answer_a_frozen_ticket_alike() {
         )
         .await;
     assert_eq!(status, 200, "{got}");
-    assert_eq!(both(431).await, (409, json!({"error": BUILT_431})));
     tokio::time::sleep(Duration::from_secs(5)).await;
     let (status, sample) = crate::industry_samples::sample("text.frozen.json");
     let words = sample["error"]
