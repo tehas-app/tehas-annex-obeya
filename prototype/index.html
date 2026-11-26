@@ -1734,9 +1734,13 @@ function busyThen(btn, label, ms, fn) {
   }, ms);
 }
 // A release chosen is busy and off until the move is made, as a press is.
+// Until then it shows the release the ticket is in now, as the built page
+// does: the one chosen shows once the move is made.
 function choose(sel, fn) {
+  const to = +sel.value;
+  for (const o of sel.options) o.selected = o.defaultSelected;
   sel.disabled = true; sel.setAttribute("aria-busy", "true");
-  setTimeout(fn, LAG.short);
+  setTimeout(() => fn(to), LAG.short);
 }
 // Placeholder rows while something loads.
 function skeleton(rows, cls) {
@@ -2510,11 +2514,11 @@ function ticketActions(n, c, row, inSheet) {
       if (inSheet) row.append(ships);
     } else {
       const sel = el("select", "obeya-t-rel"); sel.setAttribute("aria-label", "Release of #" + n);
-      RELEASES.forEach(({ name, when }, k) => { const o = el("option", null, name.split(" ")[0] + " (" + when + ")"); o.value = k; o.selected = k === ri; sel.append(o); });
+      RELEASES.forEach(({ name, when }, k) => { const o = el("option", null, name.split(" ")[0] + " (" + when + ")"); o.value = k; o.defaultSelected = k === ri; sel.append(o); });
       // Once moved, the ticket view closes, as after a press, but only if the
       // person is still on it: one who went elsewhere stays there.
-      sel.addEventListener("change", () => choose(sel, () => {
-        const k = +sel.value; if (sheetView === "ticket" && current === c) closeSheet();
+      sel.addEventListener("change", () => choose(sel, (k) => {
+        if (sheetView === "ticket" && current === c) closeSheet();
         moveTicket(n, k, null);
         note(AT + " moved #" + n + " to " + RELEASES[k].name.split(" ")[0], c);
         drawPresses();
@@ -2791,9 +2795,8 @@ function epicActions(t, c, row) {
     row.append(b);
   }
   const sel = el("select", "obeya-t-rel"); sel.setAttribute("aria-label", "Release of epic #" + t.n);
-  RELEASES.forEach(({ name, when }, k) => { if (!epicTakes(k, ri)) return; const o = el("option", null, name.split(" ")[0] + " (" + when + ")"); o.value = k; o.selected = k === ri; sel.append(o); });
-  sel.addEventListener("change", () => choose(sel, () => {
-    const k = +sel.value;
+  RELEASES.forEach(({ name, when }, k) => { if (!epicTakes(k, ri)) return; const o = el("option", null, name.split(" ")[0] + " (" + when + ")"); o.value = k; o.defaultSelected = k === ri; sel.append(o); });
+  sel.addEventListener("change", () => choose(sel, (k) => {
     moveTicket(members[0], k, null);
     note(AT + " moved epic #" + t.n + " to " + RELEASES[k].name.split(" ")[0], c);
     drawPresses();
