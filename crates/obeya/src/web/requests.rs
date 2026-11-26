@@ -415,31 +415,24 @@ mod tests {
 
     #[test]
     fn a_press_reads_its_kind_and_keeps_the_rest_as_it_came() {
-        // Each body names its press by `PressKind`'s word, as the pages
-        // send it.
-        let (start, answer, reply) = (
-            PressKind::Start.word(),
-            PressKind::Answer.word(),
-            PressKind::Reply.word(),
-        );
-        let sent = format!(r#"{{"kind":"{start}","extra":{{"b":1,"a":2}},"text":5}}"#);
-        let raw = Bytes::from(sent.clone());
+        // The press words are written as literals here, not read from
+        // `PressKind::word` (OB-90): the wire is frozen, so a renamed
+        // word must fail a test rather than ride out unnoticed.
+        let sent = r#"{"kind":"start","extra":{"b":1,"a":2},"text":5}"#;
+        let raw = Bytes::from(sent);
         let Some(TicketAct::Press(p)) = Body::of(&raw).and_then(|b| b.read()) else {
             panic!("a press");
         };
         assert_eq!(p.kind, Some(PressKind::Start));
         assert_eq!(p.text, None);
-        assert_eq!(
-            serde_json::to_string(&p.whole).ok().as_deref(),
-            Some(sent.as_str())
-        );
+        assert_eq!(serde_json::to_string(&p.whole).ok().as_deref(), Some(sent));
         for off in [
-            r#"{}"#.to_owned(),
-            r#"{"kind":5}"#.to_owned(),
-            format!(r#"{{"kind":"{answer}"}}"#),
-            format!(r#"{{"kind":"{answer}","choice":2}}"#),
+            r#"{}"#,
+            r#"{"kind":5}"#,
+            r#"{"kind":"answer"}"#,
+            r#"{"kind":"answer","choice":2}"#,
         ] {
-            let b = Body::of(&Bytes::from(off.clone())).expect("an object");
+            let b = Body::of(&Bytes::from(off)).expect("an object");
             assert!(b.read::<TicketAct>().is_none(), "{off}");
         }
         // A word that names no press reads as none, for the route to refuse.
@@ -451,11 +444,11 @@ mod tests {
         // A reply whose words are not text reads with none, so the reply's
         // own sentence refuses it.
         for off in [
-            format!(r#"{{"kind":"{reply}"}}"#),
-            format!(r#"{{"kind":"{reply}","text":null}}"#),
-            format!(r#"{{"kind":"{reply}","text":["x"]}}"#),
+            r#"{"kind":"reply"}"#,
+            r#"{"kind":"reply","text":null}"#,
+            r#"{"kind":"reply","text":["x"]}"#,
         ] {
-            let b = Body::of(&Bytes::from(off.clone())).expect("an object");
+            let b = Body::of(&Bytes::from(off)).expect("an object");
             let Some(TicketAct::Press(p)) = b.read() else {
                 panic!("{off}: a press");
             };
@@ -465,18 +458,14 @@ mod tests {
 
     #[test]
     fn a_close_keeps_each_field_as_sent_for_its_checks() {
-        let close = Close::WORD;
-        let raw = Bytes::from(format!(
-            r#"{{"kind":"{close}","reason":5,"note":["x"],"of":"431"}}"#
-        ));
+        // The close's word is a literal too, for the same reason (OB-90).
+        let raw = Bytes::from(r#"{"kind":"close","reason":5,"note":["x"],"of":"431"}"#);
         let Some(TicketAct::Close(c)) = Body::of(&raw).and_then(|b| b.read()) else {
             panic!("a close");
         };
         let a = c.asked();
         assert_eq!((a.reason, a.note, a.of), (None, Field::Other, Field::Other));
-        let raw = Bytes::from(format!(
-            r#"{{"kind":"{close}","reason":"duplicate","note":null,"of":431}}"#
-        ));
+        let raw = Bytes::from(r#"{"kind":"close","reason":"duplicate","note":null,"of":431}"#);
         let Some(TicketAct::Close(c)) = Body::of(&raw).and_then(|b| b.read()) else {
             panic!("a close");
         };

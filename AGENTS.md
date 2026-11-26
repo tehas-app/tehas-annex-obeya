@@ -11,7 +11,7 @@ several factories, `tehas-app/tehas-industry`). Start a session with
 `docs/handover.md`.
 
 This repository follows tehas-standard v2 (`tehas.toml`):
-https://github.com/tehas-app/tehas-standard/tree/main/v2
+https://github.com/tehas-app/tehas-standard/tree/v2/v2
 
 ## Hard rules
 
