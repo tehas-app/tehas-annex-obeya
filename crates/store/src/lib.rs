@@ -153,8 +153,9 @@ impl Given {
 
 /// A press sent on ticket `n` (D17): the press as the page sent it, and
 /// what came of it, "accepted" or "refused (409)" with the refusal's
-/// sentence. A refused press always keeps `refused`, null where the
-/// refusal said no sentence, as it has always been stored.
+/// sentence. A refused press always keeps `refused`, verbatim: the
+/// refusal's `error` as it came, a sentence or any other value, and null
+/// where the refusal said no sentence, as it has always been stored.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Sent {
     pub n: u64,
@@ -165,14 +166,14 @@ pub struct Sent {
         skip_serializing_if = "Option::is_none",
         deserialize_with = "kept_as_null"
     )]
-    pub refused: Option<Option<String>>,
+    pub refused: Option<Option<Value>>,
 }
 
 /// A field that is there, if null, as `Some(None)`; one left out is none.
 fn kept_as_null<'de, D: serde::Deserializer<'de>>(
     d: D,
-) -> Result<Option<Option<String>>, D::Error> {
-    Option::<String>::deserialize(d).map(Some)
+) -> Result<Option<Option<Value>>, D::Error> {
+    Option::<Value>::deserialize(d).map(Some)
 }
 
 /// A use the limits count: a message sent, or the model's tokens. Stored

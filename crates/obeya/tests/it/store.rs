@@ -1084,13 +1084,20 @@ fn records_are_stored_as_they_always_were() {
     p.add_chat(&chat("k7m2q9x4a", "acme")).unwrap();
     let given = RecordData::Given(Given::new(431, None, Some(r#"{"says":"Waits on you"}"#)));
     let unread = RecordData::Given(Given::new(431, None, Some("not JSON")));
-    let sent = |press: &str, answer: &str, refused: Option<Option<&str>>| {
+    let sent_as = |press: &str, answer: &str, refused: Option<Option<serde_json::Value>>| {
         RecordData::Sent(Sent {
             n: 431,
             press: obeya_core::asks::AsCame::of(&serde_json::json!({"kind": press})),
             answer: answer.to_owned(),
-            refused: refused.map(|r| r.map(str::to_owned)),
+            refused,
         })
+    };
+    let sent = |press: &str, answer: &str, refused: Option<Option<&str>>| {
+        sent_as(
+            press,
+            answer,
+            refused.map(|r| r.map(serde_json::Value::String)),
+        )
     };
     let accepted = sent("retry", "accepted", None);
     let refused = sent(
@@ -1098,7 +1105,20 @@ fn records_are_stored_as_they_always_were() {
         "refused (409)",
         Some(Some("That press does not fit now.")),
     );
-    for (at, data) in [(1, &given), (2, &unread), (3, &accepted), (4, &refused)] {
+    // A refusal whose `error` is no sentence: the typed record must keep
+    // it verbatim, as the untyped record always did.
+    let odd = sent_as(
+        "close",
+        "refused (409)",
+        Some(Some(serde_json::json!({"why": "busy", "codes": [409, 503]}))),
+    );
+    for (at, data) in [
+        (1, &given),
+        (2, &unread),
+        (3, &accepted),
+        (4, &refused),
+        (5, &odd),
+    ] {
         p.record("k7m2q9x4a", at, data).unwrap();
     }
     let db = raw(&p);
@@ -1129,20 +1149,24 @@ fn records_are_stored_as_they_always_were() {
                 "sent",
                 r#"{"n":431,"press":{"kind":"retry"},"answer":"refused (409)","refused":"That press does not fit now."}"#
             ),
+            words(
+                "sent",
+                r#"{"n":431,"press":{"kind":"close"},"answer":"refused (409)","refused":{"why":"busy","codes":[409,503]}}"#
+            ),
         ]
     );
     // Rows an older Obeya wrote: a refusal with no sentence, a given with
     // no row; then one that does not read, and a kind not known here.
     for (at, kind, data) in [
         (
-            5,
+            6,
             "sent",
             r#"{"n":431,"press":{"kind":"start"},"answer":"refused (502)","refused":null}"#,
         ),
-        (6, "given", r#"{"n":431,"state":{"says":"x"}}"#),
-        (7, "sent", "not JSON"),
-        (8, "given", r#"{"state":{}}"#),
-        (9, "later", r#"{"n":431}"#),
+        (7, "given", r#"{"n":431,"state":{"says":"x"}}"#),
+        (8, "sent", "not JSON"),
+        (9, "given", r#"{"state":{}}"#),
+        (10, "later", r#"{"n":431}"#),
     ] {
         db.execute(
             "INSERT INTO records (cid, at, kind, data) VALUES ('k7m2q9x4a', ?1, ?2, ?3)",
@@ -1156,27 +1180,38 @@ fn records_are_stored_as_they_always_were() {
         &data[..4],
         [Some(given), Some(unread), Some(accepted), Some(refused)]
     );
-    assert_eq!(data[4], Some(sent("start", "refused (502)", Some(None))));
+    // The refusal whose error was no sentence reads back verbatim.
+    assert_eq!(data[4], Some(odd));
+    assert_eq!(data[5], Some(sent("start", "refused (502)", Some(None))));
     // Written again, the refusal with no sentence keeps its null.
-    let again = data[4].clone().unwrap();
-    p.record("k7m2q9x4a", 10, &again).unwrap();
+    let again = data[5].clone().unwrap();
+    p.record("k7m2q9x4a", 11, &again).unwrap();
     let written: String = db
-        .query_row("SELECT data FROM records WHERE at = 10", [], |r| r.get(0))
+        .query_row("SELECT data FROM records WHERE at = 11", [], |r| r.get(0))
         .unwrap();
     assert_eq!(
         written,
         r#"{"n":431,"press":{"kind":"start"},"answer":"refused (502)","refused":null}"#
     );
-    assert!(matches!(&data[5], Some(RecordData::Given(g)) if g.n == 431));
-    assert_eq!(data[6..], [None, None, None]);
+    assert!(matches!(&data[6], Some(RecordData::Given(g)) if g.n == 431));
+    assert_eq!(data[7..], [None, None, None]);
     let kinds: Vec<&str> = back.iter().map(|r| r.kind.word()).collect();
     assert_eq!(
         kinds,
         [
-            "given", "given", "sent", "sent", "sent", "given", "sent", "given", "later"
+            "given",
+            "given",
+            "sent",
+            "sent",
+            "sent",
+            "sent",
+            "given",
+            "sent",
+            "given",
+            "later"
         ]
     );
-    assert_eq!(back[8].kind, RecordKind::Other("later".to_owned()));
+    assert_eq!(back[9].kind, RecordKind::Other("later".to_owned()));
 }
 
 /// A use is kept under its word, as it always was, so the uses counted

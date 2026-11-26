@@ -699,7 +699,7 @@ pub(super) async fn press(
             let said = serde_json::from_slice::<Value>(&bytes).unwrap_or_default();
             (
                 format!("refused ({})", parts.status.as_u16()),
-                Some(said["error"].as_str().map(str::to_owned)),
+                said.get("error").cloned().map(Some),
                 Err(Response::from_parts(parts, super::body(bytes))),
             )
         }
