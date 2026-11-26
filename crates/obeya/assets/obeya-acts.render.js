@@ -134,10 +134,11 @@ const sending = action(function* (/** @type {Page} */ P, /** @type {string} */ t
       if (a.body.version) page().actions.version(c.cid, a.body.version);
       return;
     }
-    if (a.why === "stale" && a.body.stale) { version = a.body.version; page().actions.version(c.cid, version); continue; }
+    if (a.why === "stale" && a.body.stale) { version = a.body.version; page().actions.version(c.cid, version); if (!i) continue; }
     page().actions.chat({ ...c, busy: false });
-    // A server that failed may have kept the line: the chat is read again.
-    if (a.why === "down") P.reloadChat();
+    // A server that failed may have kept the line, and a chat stale twice
+    // has moved on: either way the chat is read again.
+    if (a.why === "down" || a.why === "stale") P.reloadChat();
     throw new Refused(a.said);
   }
 });

@@ -28,7 +28,7 @@ use obeya_core::outcomes::{Down, Fail, Why};
 use obeya_port::industry::On;
 use obeya_store::{
     Act, Action, ChatKind, Choice, Choices, EditState, Internal, Line, LineData, Person, Pressed,
-    Queued, Speaker, Status,
+    Queued, RecordData, Sent, Speaker, Status,
 };
 
 /// What the helper says when the person's own store cannot be read: never
@@ -465,16 +465,24 @@ async fn status(app: &Arc<App>, login: &str, factory: &str) -> String {
     };
     let tickets: Vec<&obeya_core::answers::BoardTicket> =
         slot.units.iter().flat_map(|u| &u.tickets).collect();
-    let done = tickets.iter().filter(|t| t.stage == "finished").count();
+    // A ticket industry could not read (OB-66) is neither finished nor
+    // urgent as it was last read: it is said as one that cannot be read,
+    // with those the answer left out, wherever they are.
+    let read: Vec<_> = tickets.iter().filter(|t| !t.unread).collect();
+    let done = read.iter().filter(|t| t.stage == "finished").count();
     let title = slot.title.as_deref().unwrap_or("The next release");
     let mut out = format!("**{title}**: {done} of {} tickets finished.", tickets.len());
-    let urgent: Vec<String> = tickets
+    let urgent: Vec<String> = read
         .iter()
         .filter(|t| t.urgent && t.stage != "finished")
         .map(|t| format!("#{}", t.issue))
         .collect();
     if !urgent.is_empty() {
         out.push_str(&format!(" Urgent: {}.", urgent.join(", ")));
+    }
+    let unread = tickets.len() - read.len() + r.left_out.len();
+    if unread > 0 {
+        out.push_str(&format!(" {}.", decide::tickets::cannot_be_read(unread)));
     }
     out
 }
@@ -687,8 +695,8 @@ pub(super) async fn press(
         return r;
     }
     // The press as sent and what came of it, for the debug output (D17).
-    let (answer, back) = match r {
-        Ok(ok) => (json!({"answer": "accepted"}), Ok(ok)),
+    let (answer, refused, back) = match r {
+        Ok(ok) => ("accepted".to_owned(), None, Ok(ok)),
         Err(refused) => {
             let (parts, body) = refused.into_parts();
             let bytes = body
@@ -698,21 +706,24 @@ pub(super) async fn press(
                 .unwrap_or_default();
             let said = serde_json::from_slice::<Value>(&bytes).unwrap_or_default();
             (
-                json!({"answer": format!("refused ({})", parts.status.as_u16()), "refused": said["error"]}),
+                format!("refused ({})", parts.status.as_u16()),
+                said.get("error").cloned().map(Some),
                 Err(Response::from_parts(parts, super::body(bytes))),
             )
         }
     };
     let about = ticket_chat(app, &who.login, factory, n);
     if let Some(cid) = here.map(str::to_owned).or(about) {
-        let mut data = json!({"n": n, "press": act.whole});
-        if let (Some(d), Value::Object(a)) = (data.as_object_mut(), answer) {
-            d.extend(a);
-        }
+        let sent = RecordData::Sent(Sent {
+            n,
+            press: act.whole.clone(),
+            answer,
+            refused,
+        });
         let kept = app
             .stores
             .person(&who.login)
-            .and_then(|p| p.record(&cid, app.now(), "sent", &data));
+            .and_then(|p| p.record(&cid, app.now(), &sent));
         app.unkept(&cid, "the record of a press sent", kept);
     }
     back
