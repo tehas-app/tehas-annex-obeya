@@ -243,7 +243,7 @@ async fn a_later_proposal_replaces_the_open_one() {
 async fn a_change_is_refused_where_it_does_not_belong() {
     let (w, c) = signed_in().await;
     w.industry.set(Ask::Ticket(457), view_457(TEXT, true));
-    let long = "x".repeat(decide::text::CHANGE_CHARS + 1);
+    let long = "x".repeat(decide::text::TEXT_CHARS + 1);
     w.model.push(calls(
         "",
         &[
@@ -285,6 +285,68 @@ async fn a_change_is_refused_where_it_does_not_belong() {
             decide::text::text_frozen(440, "running"),
             decide::text::not_yours(431),
         ]
+    );
+}
+
+/// A draft is held to a ticket's limits, `decide::text`'s, and refused
+/// in the same words as before they were built from them.
+#[tokio::test]
+async fn a_draft_is_refused_past_a_tickets_limits() {
+    let (w, c) = signed_in().await;
+    let r = w
+        .call(
+            Method::POST,
+            &format!("{F}/chats"),
+            Some(json!({})),
+            Some(&c),
+        )
+        .await;
+    let cid = r.body["chat"]["cid"].as_str().unwrap().to_owned();
+    let title = "t".repeat(decide::text::TITLE_CHARS);
+    let long = "x".repeat(decide::text::TEXT_CHARS + 1);
+    let draft = |title: &str, body: &str, subs: Value| json!({"kind": "idea", "title": title, "body": body, "subs": subs});
+    let sub = |title: &str, body: &str| json!([{"title": title, "body": body}]);
+    w.model.push(calls(
+        "",
+        &[
+            (
+                "draft_ticket",
+                draft(&format!("{title}t"), "New.", json!([])),
+            ),
+            ("draft_ticket", draft("Two\nlines", "New.", json!([]))),
+            ("draft_ticket", draft(&title, &long, json!([]))),
+        ],
+    ));
+    // Three tools a round: the sub-tickets' in a second.
+    w.model.push(calls(
+        "",
+        &[
+            (
+                "draft_ticket",
+                draft("Box", "New.", sub(&format!("{title}t"), "It.")),
+            ),
+            ("draft_ticket", draft("Box", "New.", sub("Part", &long))),
+        ],
+    ));
+    w.model.says("It stays as it is.");
+    say(&w, &c, &cid, "A search box").await;
+    let errors: Vec<String> = tool_results(&w)
+        .iter()
+        .map(|v| v["error"].as_str().unwrap_or("").to_owned())
+        .collect();
+    assert_eq!(
+        errors,
+        [
+            "give a title of one line, at most 256 characters",
+            "give a title of one line, at most 256 characters",
+            "the body is too long",
+            "give each sub-ticket a title of one line, at most 256 characters",
+            "a sub-ticket's body is too long",
+        ]
+    );
+    assert_eq!(
+        decide::text::title_refused(),
+        "give a title of one line, at most 256 characters"
     );
 }
 

@@ -64,16 +64,22 @@ fn a_change_is_checked_before_it_is_offered() {
     );
     assert_eq!(
         decide::text::edit_of("Title", "Old.", None, "Old. "),
-        Err("that is the text as it is")
+        Err("that is the text as it is".to_owned())
     );
     assert!(decide::text::edit_of("Title", "Old.", Some("Two\nlines"), "New.").is_err());
-    assert!(decide::text::edit_of("Title", "Old.", Some(&"t".repeat(257)), "New.").is_err());
+    assert_eq!(
+        decide::text::edit_of("Title", "Old.", Some(&"t".repeat(257)), "New."),
+        Err("give a title of one line, at most 256 characters".to_owned())
+    );
+    assert!(decide::text::is_title(
+        &"t".repeat(decide::text::TITLE_CHARS)
+    ));
     assert!(
         decide::text::edit_of(
             "Title",
             "Old.",
             None,
-            &"x".repeat(decide::text::CHANGE_CHARS + 1)
+            &"x".repeat(decide::text::TEXT_CHARS + 1)
         )
         .is_err()
     );
