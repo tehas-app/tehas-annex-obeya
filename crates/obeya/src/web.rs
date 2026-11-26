@@ -24,6 +24,8 @@ use hyper::{Method, Request, Response, StatusCode};
 use serde_json::json;
 use tokio::sync::mpsc;
 
+use obeya_core::plain::SIGN_IN;
+
 use crate::assets;
 use crate::config::Config;
 use crate::live::{Hub, News};
@@ -123,15 +125,8 @@ pub trait Fixture: Send + Sync {
     ) -> Result<(), String>;
 }
 
-const BODY_MAX: usize = 64 << 10;
-/// An attachment of 10 MB, as base64, with room for the JSON around it.
-const UPLOAD_MAX: usize = 14 << 20;
-/// A debug output of 2 MiB, escaped as JSON, with the person's words (D17).
-const REPORT_MAX: usize = (4 << 20) + (64 << 10);
 const COOKIE: &str = "obeya_session";
 const SECURE_COOKIE: &str = "__Host-obeya_session";
-
-const SIGN_IN: &str = "Sign in to carry on. Your chats are kept.";
 
 const WENT_WRONG: &str = "Something went wrong on Obeya's side. Try again soon.";
 const NOT_FROM_PAGE: &str = "This press must come from the page itself.";
@@ -734,12 +729,10 @@ impl App {
         let headers = req.headers().clone();
         let segs: Vec<String> = segments(&path).into_iter().map(str::to_owned).collect();
         let s: Vec<&str> = segs.iter().map(String::as_str).collect();
-        let limit = match s.last() {
-            Some(&"files") => UPLOAD_MAX,
-            Some(&"report") => REPORT_MAX,
-            _ => BODY_MAX,
-        };
-        let raw = match Limited::new(req.into_body(), limit).collect().await {
+        let raw = match Limited::new(req.into_body(), api::body_max(s.last().copied()))
+            .collect()
+            .await
+        {
             Ok(b) => b.to_bytes(),
             Err(_) => {
                 return kit(error(
