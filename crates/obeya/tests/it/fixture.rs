@@ -921,6 +921,22 @@ async fn the_left_out_sample_lists_the_tickets_it_leaves_out() {
         assert!(t.tickets.iter().all(|r| r.issue != n), "#{n} is a row");
         assert!(!issues(&b).contains(&n), "#{n} is on the board");
     }
+    // The row flags, written from industry's reservation: one row unread,
+    // on both answers, and one whose pull requests read in part.
+    let flagged = |f: fn(&a::Row) -> bool| -> Vec<u64> {
+        t.tickets.iter().filter(|r| f(r)).map(|r| r.issue).collect()
+    };
+    assert_eq!(flagged(|r| r.unread), [fixture::ROW_UNREAD]);
+    assert_eq!(flagged(|r| r.changes_unread), [fixture::ROW_CHANGES_UNREAD]);
+    let unread: Vec<u64> = b
+        .slots
+        .iter()
+        .flat_map(|s| &s.units)
+        .flat_map(|u| &u.tickets)
+        .filter(|x| x.unread)
+        .map(|x| x.issue)
+        .collect();
+    assert_eq!(unread, [fixture::ROW_UNREAD]);
 }
 
 #[tokio::test]

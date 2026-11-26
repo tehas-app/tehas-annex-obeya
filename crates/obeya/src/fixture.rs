@@ -407,13 +407,18 @@ pub struct Sample {
     pub left_out: bool,
 }
 
-/// The tickets the `left_out` sample's answers leave out, and why, in
-/// industry's short words: hand-made until industry's recorded samples
-/// land. In issue order, as industry sends them.
+/// The tickets the `left_out` sample's answers leave out, and why, in the
+/// words of industry's samples (tickets.left-out.json). In issue order, as
+/// industry sends them. The prototype's `LEFT_OUT`.
 pub const LEFT_OUT: [(u64, &str); 2] = [
-    (437, "more than the read takes"),
-    (452, "the code host's answer could not be read"),
+    (455, "more than the read takes"),
+    (456, "the code host's answer could not be read"),
 ];
+/// In the same sample, the ticket whose own read failed, so its row and its
+/// ticket on the board say `unread` (industry's reservation, written from
+/// it), and the one whose pull requests read in part (`changes_unread`).
+pub const ROW_UNREAD: u64 = 444;
+pub const ROW_CHANGES_UNREAD: u64 = 424;
 
 /// One of [`LEFT_OUT`] as industry lists it.
 #[derive(Serialize)]
@@ -917,7 +922,7 @@ impl State {
                 .map_or(1, |k| k + 1);
             json!({"epic": e, "part": part})
         });
-        json!({
+        let mut row = json!({
             "issue": n, "title": i.title, "url": format!("https://example.com/acme/acme-web/issues/{n}"),
             "author": Self::author(n), "createdAt": 1_793_523_600,
             "state": state_of(kind),
@@ -925,7 +930,19 @@ impl State {
             "release": release, "queue": null, "place": null, "labels": labels,
             "urgent": urgent(kind, &labels_owned), "pinned": false, "asked": n == ASKED && self.asking,
             "pulls": Self::pulls(n, i), "preview": Self::preview(n, i),
-        })
+        });
+        if self.row_unread(n) {
+            row["unread"] = json!(true);
+        }
+        if self.left_out && n == ROW_CHANGES_UNREAD {
+            row["changes_unread"] = json!(true);
+        }
+        row
+    }
+
+    /// Whether ticket `n`'s row says `unread`, in the `left_out` sample.
+    fn row_unread(&self, n: u64) -> bool {
+        self.left_out && n == ROW_UNREAD
     }
 
     /// The open pull requests of ticket `n`: those with a preview, as the
@@ -1028,8 +1045,12 @@ impl State {
                     let tickets: Vec<Value> = members
                         .iter()
                         .map(|m| {
-                            json!({"issue": m, "title": self.items.get(m).map(|i| i.title.clone()),
-                                   "stage": self.stage_of(*m), "urgent": self.urgent(*m), "chosen": false})
+                            let mut t = json!({"issue": m, "title": self.items.get(m).map(|i| i.title.clone()),
+                                   "stage": self.stage_of(*m), "urgent": self.urgent(*m), "chosen": false});
+                            if self.row_unread(*m) {
+                                t["unread"] = json!(true);
+                            }
+                            t
                         })
                         .collect();
                     let pin = if g == *n && self.items.get(n).is_some_and(|i| i.parent.is_none()) {
