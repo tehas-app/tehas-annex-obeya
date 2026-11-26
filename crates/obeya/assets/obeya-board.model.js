@@ -3,7 +3,7 @@
 // order, an epic framed as one, the finished last; with a plan, the plan's
 // board and what it moves. Pure.
 import { DOWN, PATCHES_ONLY, ago, currentSays, isCurrent, minor, phaseName, segs, shipped, stageKey, words, working } from "./obeya-text.js";
-import { ticketOf } from "./obeya-store.js";
+import { leftOutOf, ticketOf } from "./obeya-store.js";
 /** @import { Board, Card, Offer, Offers, Roll, Source, Unit } from "./obeya-types" */
 
 const SLOTS = ["current", "next", "backlog"];
@@ -158,8 +158,9 @@ export function model(s, _props, now = 0) {
     const work = src.map((u) => {
       const head = shown[u.key] || u, epic = u.epic, frozen = !!head.frozen;
       const tickets = u.tickets.map((x) => {
-        const t = ticketOf(s, x.issue), stage = t ? stageKey(t) : x.stage === "finished" ? "ship" : "queue";
-        return { n: x.issue, title: t ? t.title : x.title || "", stage, words: t ? words(t) : "", urgent: !!x.urgent, frozen: !!(t && t.frozen && (working(stage) || !!phaseName(t.kind))),
+        // A ticket industry could not read (OB-66) is unreadable, never as last read.
+        const r = ticketOf(s, x.issue), un = x.unread || r?.unread, t = un ? null : r, stage = un ? "other" : t ? stageKey(t) : x.stage === "finished" ? "ship" : "queue";
+        return { n: x.issue, title: r ? r.title : x.title || "", stage, words: un ? words({ stage, unread: un }) : t ? words(t) : "", urgent: !un && !!x.urgent, frozen: !!(t && t.frozen && (working(stage) || !!phaseName(t.kind))),
           from: plan && was[x.issue] !== slot ? minor(title(was[x.issue] || "")) : null };
       });
       done.push(...tickets.filter((t) => shipped(t.stage)));
@@ -175,7 +176,7 @@ export function model(s, _props, now = 0) {
     lead: currentSays(named("current")) + "Drag tickets to set their order: it is the order the factory works in. An epic moves and ships as one. New tickets join the backlog, " + title("backlog") + ", at the end.",
     planning: !!s.busy.plan, applying: !!s.busy.apply, preview: !!plan, autoTitle: AUTO_TITLE,
     moved: plan ? plan.moved : 0, urgent: plan ? plan.urgent : 0, plan: plan && plan.moved ? autoSays(plan.urgent) : "Nothing would move.",
-    releases,
+    releases, leftOut: leftOutOf(s, r.leftOut),
     // The release presses on the heads of next and current (D10).
     presses: { next: pressOf(r.release, "minor", !!s.busy["release:minor"], now), current: pressOf(r.release, "patch", !!s.busy["release:patch"], now) },
   };
