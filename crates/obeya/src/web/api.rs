@@ -32,7 +32,9 @@ use obeya_core::decide;
 use obeya_core::decide::releases::Slot;
 use obeya_core::outcomes::{Down, Fail, Refusal, Why};
 use obeya_port::industry::On;
-use obeya_store::{Chat, ChatKind, Claim, Command, File, Filed, LineData, Speaker, Stale, Summary};
+use obeya_store::{
+    Chat, ChatKind, Claim, Command, File, Filed, LineData, Speaker, Stale, Summary, Use,
+};
 
 const KEEP_ALIVE: Duration = Duration::from_secs(15);
 const STREAM_LIFE: Duration = Duration::from_secs(600);
@@ -756,7 +758,7 @@ async fn say(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Body) -> R {
     let now = app.now();
     // A count that cannot be read is more than any limit, as before.
     let recent = p
-        .uses_since("message", now - decide::limits::WINDOW_MS)
+        .uses_since(Use::Message, now - decide::limits::WINDOW_MS)
         .unwrap_or(u64::MAX);
     if let Err(r) = decide::limits::may_send(
         app.config.obeya.limits.messages_per_10_minutes,
@@ -788,7 +790,7 @@ async fn say(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Body) -> R {
     }
     // A message that cannot be counted is not sent, as a call to the model
     // that cannot be counted ends the turn: the limit fails closed.
-    if p.used("message", 1, now).is_err() {
+    if p.used(Use::Message, 1, now).is_err() {
         return store_failed();
     }
     let mut data = LineData::default();
@@ -1301,9 +1303,9 @@ fn as_comment(login: &str, c: &Chat, lines: &[obeya_store::Line]) -> String {
     let said: Vec<(String, String)> = lines
         .iter()
         .filter_map(|l| {
-            let who = match l.who.as_str() {
-                "person" => format!("@{login}"),
-                "helper" => c.helper.clone(),
+            let who = match l.who {
+                Speaker::Person => format!("@{login}"),
+                Speaker::Helper => c.helper.clone(),
                 _ => return None,
             };
             // D14: on the ticket a shaped answer's links would be live.
@@ -1674,9 +1676,9 @@ fn search(app: &Arc<App>, who: &Who, f: &str, q: Option<&str>) -> R {
             Ok(None) => continue,
             Err(_) => return error(StatusCode::SERVICE_UNAVAILABLE, SEARCH_UNREAD),
         };
-        let by = match h.who.as_str() {
-            "person" => format!("@{}", who.login),
-            "helper" => c.helper.clone(),
+        let by = match Speaker::of(&h.who) {
+            Speaker::Person => format!("@{}", who.login),
+            Speaker::Helper => c.helper.clone(),
             _ => "a note".to_owned(),
         };
         messages.push(Hit::Message {
@@ -1809,9 +1811,8 @@ fn remove_command(app: &Arc<App>, who: &Who, f: &str, name: &str) -> R {
 /// it open, and an end after ten minutes, when the page connects again.
 fn live(app: &Arc<App>, who: &Who, f: &str) -> R {
     let (tx, rx) = mpsc::channel::<Bytes>(64);
-    let mut mine = app.hub.listen_person(&who.login);
+    let (mut mine, reach) = app.listen(f, &who.login);
     let mut facts = app.hub.listen_factory(f);
-    app.upstream(f, &who.login);
     if let Some(w) = app.fixture() {
         Arc::clone(w).news_start();
     }
@@ -1822,6 +1823,11 @@ fn live(app: &Arc<App>, who: &Who, f: &str) -> R {
             .send(News::Opened { at: app2.now() }.frame())
             .await
             .is_err()
+        {
+            return;
+        }
+        if let Some(r) = reach
+            && tx.send(r.frame()).await.is_err()
         {
             return;
         }
@@ -1852,6 +1858,9 @@ fn live(app: &Arc<App>, who: &Who, f: &str) -> R {
                 () = tokio::time::sleep_until(end) => break,
                 _ = keep.tick() => Bytes::from_static(KEEP_OPEN),
                 e = mine.recv() => match e {
+                    // The person may no longer read the factory: this
+                    // stream ends now, and the page is refused on its next.
+                    Ok(e) if e.factory == f2 && e.news == News::Refused => break,
                     Ok(e) if e.factory == f2 => {
                         if let News::SessionEnded { .. } = e.news {
                             let _ = tx.send(e.news.frame()).await;
@@ -1860,7 +1869,14 @@ fn live(app: &Arc<App>, who: &Who, f: &str) -> R {
                         e.news.frame()
                     }
                     Ok(_) => continue,
-                    Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
+                    // What was missed may be the change of industry's reach,
+                    // so the page is told how it stands now.
+                    Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {
+                        match app2.reach_now(&f2, &who2.login) {
+                            Some(n) => n.frame(),
+                            None => continue,
+                        }
+                    }
                     Err(_) => break,
                 },
                 v = facts.recv() => match v {

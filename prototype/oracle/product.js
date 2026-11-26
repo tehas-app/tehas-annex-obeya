@@ -1,10 +1,11 @@
 // The product's own timings, read from the prototype, for the few waits
 // that are about time: a hold that lifts after HOLD, the tour that opens
-// LAG.short after a first sign-in, and the sample news that moves tickets on
-// at fixed moments. A wait on one of these takes its deadline from here, so
-// it follows the product when the product's constant changes. The built
-// Obeya keeps the same values (obeya-board.render.js, fixture.rs), and the
-// hold is checked to be the same here.
+// LAG.short after a first sign-in, industry's stream that comes back after
+// REACH.out, and the sample news that moves tickets on at fixed moments. A
+// wait on one of these takes its deadline from here, so it follows the
+// product when the product's constant changes. The built Obeya keeps the
+// same values (obeya-board.render.js, fixture.rs), and the hold is checked
+// to be the same here.
 
 import fs from "node:fs";
 
@@ -40,6 +41,41 @@ function readBuilt(file, re, what) {
 
 /** The prototype's lags (ms): `short` is how long after loading the tour opens. */
 export const LAG = JSON.parse(read(/const LAG = (\{[^}]*\})/, "its lags").replace(/(\w+):/g, "\"$1\":"));
+
+/**
+ * Industry's stream out of reach (ms): `backoff` is the server's first wait
+ * before it asks again, and `out` how long the sample stays out of reach.
+ */
+export const REACH = JSON.parse(read(/const REACH = (\{[^}]*\})/, "how long its stream stays out of reach").replace(/(\w+):/g, "\"$1\":"));
+
+/**
+ * The seconds a constant of the built server says in `re`, as ms, which
+ * fails closed when the source no longer says it.
+ * @param {string} file @param {RegExp} re @param {string} what
+ */
+function readServer(file, re, what) {
+  const text = fs.readFileSync(new URL("../../crates/obeya/src/" + file, import.meta.url), "utf8");
+  const n = Number((re.exec(text) || [])[1]);
+  if (!n) throw new Error("the built " + what + " is unsaid in " + file);
+  return n * 1000;
+}
+
+/**
+ * How long the built page waits for industry's stream to come back (ms),
+ * from the built server's own steps (`upstream` in chat.rs): it asks again
+ * after FIRST_WAIT, each wait twice the last up to its cap, until an ask
+ * comes after the fixture's outage of REACH.out; the stream must then stay
+ * open for STEADY, and one more STEADY is the margin. The prototype keeps
+ * its own REACH.out.
+ */
+export const REACH_BUILT = (() => {
+  const first = readServer("web/chat.rs", /const FIRST_WAIT: Duration = Duration::from_secs\((\d+)\)/, "first wait");
+  const steady = readServer("web/chat.rs", /const STEADY: Duration = Duration::from_secs\((\d+)\)/, "steady time");
+  const cap = readServer("web/chat.rs", /backoff = \(backoff \* 2\)\.min\(Duration::from_secs\((\d+)\)\)/, "longest wait");
+  let at = 0, wait = first;
+  while (at < REACH.out) { at += wait; wait = Math.min(wait * 2, cap); }
+  return { clear: at + steady, wait: at + 2 * steady };
+})();
 
 /**
  * How long the built tour waits for its stylesheet before it opens without

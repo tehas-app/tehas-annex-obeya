@@ -2062,16 +2062,23 @@ function removeChat(c, logged) {
   if (current === c) { current = null; startChat("replace"); } else drawSide();
   toast(logged ? "Added to the logbook of #" + logged + ", and the chat is removed." : "The chat is removed.");
 }
-let toastTimer = null;
+let toastTimer = null, toastRest = "";
+// A note with an action of null stands, as the live stream's reason while
+// industry is out of reach; an empty one takes it away. A passing note
+// shows over it, and when it ends the standing note shows again, so the
+// reason stays until the stream is back.
 function toast(text, action) {
-  const t = $("obeya-toast"); t.replaceChildren(document.createTextNode(text)); t.hidden = false;
+  if (action === null && (toastRest = text, toastTimer)) return;
+  const t = $("obeya-toast"); t.replaceChildren(document.createTextNode(text)); t.hidden = !text;
   if (action) {
     const b = el("button", "obeya-toast-act", action.label); b.type = "button";
-    b.addEventListener("click", () => { t.hidden = true; action.fn(); });
+    b.addEventListener("click", () => { toastEnd(); action.fn(); });
     t.append(b);
   }
-  clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.hidden = true; }, action ? 6000 : 3500);
+  clearTimeout(toastTimer);
+  toastTimer = action === null ? null : setTimeout(toastEnd, action ? 6000 : 3500);
 }
+function toastEnd() { clearTimeout(toastTimer); toastTimer = null; toast(toastRest, null); }
 
 // The progress panel. Stages and words are the ticket page's
 // (progress.rs STAGES), said the console's way. Sample states only.
@@ -5852,6 +5859,16 @@ function setState(n, st) {
 // Sample news, a step every little while, so the mockup shows it.
 const NEWS = [[8000, 427, "review"], [16000, 429, "build"], [26000, 424, "ship"], [36000, 440, "review"], [48000, 427, "ship"]];
 for (const [at, n, st] of NEWS) setTimeout(() => setState(n, st), at);
+// Industry's stream out of reach (?sample=stream-lost, OB-68). The server
+// tells the page once when it goes out of reach, before its first wait of
+// REACH.backoff, and once when it is back. Until then the page shows the
+// note a refused stream shows, with the reason, and the note does not fade.
+// The sample stays out of reach for REACH.out, past a passing note's time.
+const REACH = { backoff: 1000, out: 10000 };
+if (new URLSearchParams(location.search).get("sample") === "stream-lost") {
+  toast("Live updates cannot be reached; trying again.", null);
+  setTimeout(() => toast("", null), REACH.out);
+}
 
 // ---- Rooms ----
 // A room is a chat shared by everyone in the factory, where the helpers of
