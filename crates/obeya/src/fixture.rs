@@ -854,28 +854,29 @@ impl State {
         self.items.get(&n).and_then(|i| i.parent).unwrap_or(n)
     }
 
-    /// Why ticket `n`'s text stays as it is (A13) by the synced list, in
-    /// industry's words, or None: it, or a ticket of its epic, is being
-    /// planned or built. Industry's `text_frozen` on its synced view.
+    /// Why ticket `n`'s text stays as it is (A13), in industry's words, or
+    /// None. Industry's `/change` and `/text` both read the synced list
+    /// first: it, or a ticket of its epic, is being planned or built. Then
+    /// the ticket's own state, which a press or a cycle's end moves ahead of
+    /// the list.
     fn text_frozen(&self, n: u64) -> Option<String> {
         if self.items.get(&n).is_some_and(|i| busy(&i.state)) {
             return Some(being_built(n));
         }
         let g = self.group(n);
-        let (k, _) = self
+        if let Some((k, _)) = self
             .items
             .iter()
-            .find(|(k, i)| self.group(**k) == g && busy(&i.state))?;
-        Some(format!(
-            "#{k}, a part of epic #{g}, is being blueprinted or built. \
-             The epic's tickets keep their text until that ends."
-        ))
-    }
-
-    /// Whether a cycle, a blueprint turn or a refresh runs on ticket `n` by
-    /// its own state, as industry's `may_change` reads it.
-    fn own_busy(&self, n: u64) -> bool {
-        self.own(n).is_some_and(|i| busy(&i.state))
+            .find(|(k, i)| self.group(**k) == g && busy(&i.state))
+        {
+            return Some(format!(
+                "#{k}, a part of epic #{g}, is being blueprinted or built. \
+                 The epic's tickets keep their text until that ends."
+            ));
+        }
+        self.own(n)
+            .is_some_and(|i| busy(&i.state))
+            .then(|| being_built(n))
     }
 
     fn author(n: u64) -> &'static str {
@@ -2695,10 +2696,7 @@ impl World {
             if !s.items.contains_key(&n) {
                 return reply(404, json!({"error": "There is nothing here by that name."}));
             }
-            // Industry checks the synced list first, then the ticket's own
-            // state as it appends.
-            let own = s.own_busy(n).then(|| being_built(n));
-            if let Some(why) = s.text_frozen(n).or(own) {
+            if let Some(why) = s.text_frozen(n) {
                 return reply(409, json!({"error": why}));
             }
             s.points.entry(n).or_default().push(point.to_owned());
@@ -2734,13 +2732,8 @@ impl World {
             if !s.items.contains_key(&n) {
                 return reply(404, json!({"error": "There is nothing here by that name."}));
             }
-            // Industry reads only the ticket's own state here, never the
-            // synced list.
-            if s.own_busy(n) {
-                return reply(
-                    409,
-                    json!({"error": "a cycle, a blueprint turn or a refresh runs on it. Change it when that stops."}),
-                );
+            if let Some(why) = s.text_frozen(n) {
+                return reply(409, json!({"error": why}));
             }
             let was = s.items.get(&n).map(|i| (i.title.clone(), s.body_of(n, i)));
             let changed = was.as_ref().is_none_or(|(t, b)| t != title || b != text);

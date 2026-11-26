@@ -1882,8 +1882,6 @@ fn conflict(why: &str) -> Option<(Why, Option<String>)> {
     Some((Why::Conflict, Some(why.to_owned())))
 }
 
-const OWN_BUSY: &str =
-    "a cycle, a blueprint turn or a refresh runs on it. Change it when that stops.";
 const BUILT_431: &str = "#431 is being blueprinted or built. Its text can change once that ends.";
 
 fn ask_431() -> k::ChangeAsk {
@@ -1895,7 +1893,7 @@ fn ask_431() -> k::ChangeAsk {
 
 /// Right after Try again, the ticket's own state runs a cycle while the
 /// list still says it stopped: a change and a point are refused at once,
-/// as industry reads the ticket's own state for both.
+/// as industry reads the ticket's own state for both after the list.
 #[tokio::test(start_paused = true)]
 async fn right_after_try_again_a_change_and_a_point_are_refused_by_the_own_state() {
     let world = Arc::new(Sample::new());
@@ -1919,7 +1917,7 @@ async fn right_after_try_again_a_change_and_a_point_are_refused_by_the_own_state
     assert_eq!(listed_kind(&fx, 431).await, "needs_person");
     assert_eq!(
         refused(i.change(on, 431, &ask_431()).await),
-        conflict(OWN_BUSY)
+        conflict(BUILT_431)
     );
     assert_eq!(
         refused(i.add_point(on, 431, "One more point.").await),
@@ -1928,11 +1926,11 @@ async fn right_after_try_again_a_change_and_a_point_are_refused_by_the_own_state
 }
 
 /// After a cycle ends, the ticket's own state moves at once and the list
-/// at the next sync pass: a change is taken at once, and a point is
-/// refused on the stale list until the pass, as industry checks the
-/// synced list before the ticket's own state.
+/// at the next sync pass: a change and a point are refused on the stale
+/// list until the pass, as industry checks the synced list first for
+/// both (A13).
 #[tokio::test(start_paused = true)]
-async fn a_point_is_refused_on_a_stale_list_until_the_sync_pass() {
+async fn a_change_and_a_point_are_refused_on_a_stale_list_until_the_sync_pass() {
     let world = Arc::new(Sample::new());
     let fx = Fx::with(
         Arc::new(FixtureIndustry(Arc::clone(&world))),
@@ -1958,15 +1956,19 @@ async fn a_point_is_refused_on_a_stale_list_until_the_sync_pass() {
         refused(i.add_point(on, 431, "One more point.").await),
         conflict(BUILT_431)
     );
-    assert_eq!(refused(i.change(on, 431, &ask_431()).await), None);
+    assert_eq!(
+        refused(i.change(on, 431, &ask_431()).await),
+        conflict(BUILT_431)
+    );
     tokio::time::sleep(Duration::from_secs(5)).await;
     assert_eq!(refused(i.add_point(on, 431, "One more point.").await), None);
+    assert_eq!(refused(i.change(on, 431, &ask_431()).await), None);
 }
 
 /// A part of an epic being built keeps the epic's text by the synced
-/// list, in industry's words, while a change reads the ticket's own state.
+/// list, in industry's words, for a point and a change alike.
 #[tokio::test(start_paused = true)]
-async fn a_point_on_an_epic_with_a_part_being_built_is_refused_by_the_list() {
+async fn a_change_or_a_point_on_an_epic_with_a_part_being_built_is_refused_by_the_list() {
     let world = Arc::new(Sample::new());
     let fx = Fx::with(
         Arc::new(FixtureIndustry(Arc::clone(&world))),
@@ -1988,6 +1990,13 @@ async fn a_point_on_an_epic_with_a_part_being_built_is_refused_by_the_list() {
     tokio::time::sleep(Duration::from_secs(5)).await;
     assert_eq!(
         refused(i.add_point(on, 432, "One more point.").await),
+        conflict(
+            "#431, a part of epic #430, is being blueprinted or built. \
+             The epic's tickets keep their text until that ends."
+        )
+    );
+    assert_eq!(
+        refused(i.change(on, 432, &ask_431()).await),
         conflict(
             "#431, a part of epic #430, is being blueprinted or built. \
              The epic's tickets keep their text until that ends."
