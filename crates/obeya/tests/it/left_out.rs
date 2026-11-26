@@ -138,3 +138,21 @@ fn a_malformed_left_out_list_makes_the_answer_unreadable() {
         );
     }
 }
+
+/// Industry lists each ticket once, in order, never also as a row, and
+/// never #0 (its contract, "What an answer left out"). Obeya trusts that, as
+/// it trusts a row's own number: such a list reads as sent, and the page
+/// says each entry it was given. Pinned here so a change to it is a choice.
+#[test]
+fn a_list_against_industrys_promise_reads_as_sent() {
+    let odd = json!([{"issue": 0, "why": "a"}, {"issue": 455, "why": "b"}, {"issue": 455, "why": "c"}, {"issue": 405, "why": "d"}]);
+    assert_eq!(
+        tickets_read(&tickets(Some(odd))),
+        Ok(vec![
+            left(0, "a"),
+            left(455, "b"),
+            left(455, "c"),
+            left(405, "d")
+        ])
+    );
+}

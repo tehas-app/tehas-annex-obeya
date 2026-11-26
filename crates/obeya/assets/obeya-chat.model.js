@@ -36,7 +36,7 @@ export function progress(s, v) {
   // The view's own word on frozen, read with its state, before an older row's.
   const fz = mine && "frozen" in mine ? !!mine.frozen : tk.frozen, stage = (mine && mine.stage) || tk.stage;
   return { n: tk.n, stages: stages(mine, tk.stage), frozen: fz ? frozenAs(stage) : null,
-    stale: mine ? ticketPresses(mine, tk.n, fz, s.busy).stale : null, pulls: (mine?.changes_unread || tk.changesUnread) && PULLS_UNREAD,
+    stale: mine ? ticketPresses(mine, tk.n, fz, s.busy).stale : null, pulls: (mine ? mine.changes_unread : tk.changesUnread) && PULLS_UNREAD,
     // Options only where the comment would count (B10).
     ask: k ? { question: k.question, options: k.options.map((o) => ({ text: o, busy: !!s.busy["answer:" + tk.n], off: !s.readable })) } : null };
 }

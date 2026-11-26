@@ -43,7 +43,7 @@ export type Offers = { minor: unknown; patch: unknown } | null;
 // another thing: that row's read failed (Ticket, WorkAnswer).
 export type LeftOut = { issue: number; why: string };
 // The line for them on the board and in every list of tickets
-// (obeya-store.js, leftOut, which owns its words), never left
+// (obeya-store.js, leftOutOf, which owns its words), never left
 // out silently: the words before the numbers, then each number in the order
 // sent, linked to its ticket, with industry's why as its title, drawn as
 // text. Null for none.

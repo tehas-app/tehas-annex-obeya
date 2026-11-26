@@ -1000,6 +1000,16 @@ impl App {
             .unwrap_or_default()
     }
 
+    /// The tickets industry could not read at the last read (OB-66).
+    pub(crate) fn left_out_of(&self, factory: &str) -> Vec<LeftOut> {
+        self.tickets
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(factory)
+            .map(|c| c.left_out.clone())
+            .unwrap_or_default()
+    }
+
     pub(crate) fn ticket(&self, factory: &str, n: u64) -> Option<Ticket> {
         self.tickets
             .lock()

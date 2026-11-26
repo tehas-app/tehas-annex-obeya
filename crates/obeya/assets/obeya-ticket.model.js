@@ -42,7 +42,7 @@ export function model(s, _p, now) {
     frozen: frozen ? frozenAs(stage) : null,
     actions: m.epic ? null : ps.actions, question: ps.question, stale: m.epic ? null : ps.stale,
     ask: v.ask, acts: v.acts,
-    pr: inReview(stage) && link ? link.href : null, pulls: v.changes_unread || t?.changesUnread ? PULLS_UNREAD : null,
+    pr: inReview(stage) && link ? link.href : null, pulls: v.changes_unread ? PULLS_UNREAD : null,
     tryIt: !shipped(stage) ? tryIt(v.tryIt || (t && t.tryIt)) : null,
     release: !shipped(stage) && t && t.release && !m.epic ? t.release : null,
     // A ticket in a release can be found on the board; one in an epic ships

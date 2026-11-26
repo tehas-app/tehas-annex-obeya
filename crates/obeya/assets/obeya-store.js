@@ -18,7 +18,7 @@ export const places = (s) => s.releases?.places || [];
 export const placeOf = (s, w) => places(s).find((x) => x.slot === w);
 
 /** OB-66 (LeftOutLine). @param {State} s @param {import("./obeya-types").LeftOut[]} [l] */
-export const leftOut = (s, l) => (l?.length ? { says: l.length + " ticket" + (l.length > 1 ? "s" : "") + " cannot be read now: ",
+export const leftOutOf = (s, l) => (l?.length ? { says: l.length + " ticket" + (l.length > 1 ? "s" : "") + " cannot be read now: ",
   links: l.map((x) => ({ n: x.issue, href: chatAt(s.base, { n: x.issue }), why: x.why })) } : null);
 
 /** The lookups Markdown links with. @param {State} s */

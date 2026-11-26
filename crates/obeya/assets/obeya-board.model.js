@@ -3,7 +3,7 @@
 // order, an epic framed as one, the finished last; with a plan, the plan's
 // board and what it moves. Pure.
 import { DOWN, PATCHES_ONLY, ago, currentSays, isCurrent, minor, phaseName, segs, shipped, stageKey, words, working } from "./obeya-text.js";
-import { leftOut, ticketOf } from "./obeya-store.js";
+import { leftOutOf, ticketOf } from "./obeya-store.js";
 /** @import { Board, Card, Offer, Offers, Roll, Source, Unit } from "./obeya-types" */
 
 const SLOTS = ["current", "next", "backlog"];
@@ -176,7 +176,7 @@ export function model(s, _props, now = 0) {
     lead: currentSays(named("current")) + "Drag tickets to set their order: it is the order the factory works in. An epic moves and ships as one. New tickets join the backlog, " + title("backlog") + ", at the end.",
     planning: !!s.busy.plan, applying: !!s.busy.apply, preview: !!plan, autoTitle: AUTO_TITLE,
     moved: plan ? plan.moved : 0, urgent: plan ? plan.urgent : 0, plan: plan && plan.moved ? autoSays(plan.urgent) : "Nothing would move.",
-    releases, leftOut: leftOut(s, r.leftOut),
+    releases, leftOut: leftOutOf(s, r.leftOut),
     // The release presses on the heads of next and current (D10).
     presses: { next: pressOf(r.release, "minor", !!s.busy["release:minor"], now), current: pressOf(r.release, "patch", !!s.busy["release:patch"], now) },
   };

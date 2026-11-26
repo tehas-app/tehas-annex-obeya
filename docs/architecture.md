@@ -1185,7 +1185,15 @@ fail-closed feature.
   its why as the title, drawn as text (hard rule 4). And the row flags
   industry reserves for 2.2 (`unread`, `changes_unread`, in the Contract
   below) are read already: a row whose own read failed shows unreadable,
-  never its last-known state as current, and is told as no stage change.
+  never its last-known state as current. The chat's status counts it as
+  neither finished nor urgent and says how many tickets cannot be read,
+  those left out among them, and the helper's list tool carries
+  `left_out`, so the helper never takes the list as whole.
+- What is not ended: a stage change made during the gap, while a ticket
+  is left out or unread, is still not told in its chat.
+  `decide::news::changes` compares two consecutive reads and passes over
+  a ticket missing or unread on either side, so the change against its
+  last readable stage goes untold.
 - `/queue` still leaves an unread ticket out, `held[].unread` with it,
   but Obeya does not read `/queue`, so nothing of Obeya's shows it.
 
@@ -1651,7 +1659,7 @@ lines 538-590). All are add-only: absent reads as before.
 | Field | On | Sent by | Obeya 1.0 |
 | --- | --- | --- | --- |
 | `left_out: [{issue, why}]` | the top of `/tickets` and `/releases` | industry 2.0 (#1781) | the board and every list of tickets say the numbers, each linked, with `why` (through `plain::sentence`) as its title; absent is none; a list or an entry that does not read makes the answer unreadable |
-| `unread: true` | a `/tickets` row; a ticket of a unit, `slots[].units[].tickets[]`, in `/releases` | reserved, planned for 2.2 (#1780) | the ticket shows unreadable: who it is, none of its last-known state as current, and no stage change told; absent is false; one that is not a boolean makes the answer unreadable |
+| `unread: true` | a `/tickets` row; a ticket of a unit, `slots[].units[].tickets[]`, in `/releases` | reserved, planned for 2.2 (#1780) | the ticket shows unreadable: who it is, none of its last-known state as current, and no stage change told (one across the gap goes untold, as above); absent is false; one that is not a boolean makes the answer unreadable |
 | `unread: true` | `view.loose[]` and `view.epics[].parts[]` in `/queue` | reserved, planned for 2.2 | not read: Obeya does not call `/queue` |
 | `changes_unread: true` | a `/tickets` row | reserved (#1780); 2.0 sends it on the ticket view | the pull requests read are kept, and the chat and the ticket view say the rest cannot be read (OB-80's sentence); absent is false; one that is not a boolean makes the answer unreadable |
 

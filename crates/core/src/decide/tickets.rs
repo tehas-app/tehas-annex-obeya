@@ -158,6 +158,16 @@ fn mark_frozen(tickets: &mut [Ticket]) {
 /// The factory's word for a preview that is up and serving.
 pub const PREVIEW_UP: &str = "serving";
 
+/// How many tickets industry could not read, as Obeya says it where it
+/// counts them (OB-66). The page says the same words before the numbers
+/// (`obeya-store.js`, `leftOutOf`).
+pub fn cannot_be_read(k: usize) -> String {
+    format!(
+        "{k} ticket{} cannot be read now",
+        if k == 1 { "" } else { "s" }
+    )
+}
+
 /// Where to try a ticket's change (A22): the address the factory reported
 /// for its pull request's preview, and its host, which the line shows.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

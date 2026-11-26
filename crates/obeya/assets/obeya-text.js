@@ -231,7 +231,7 @@ export function planOf(epic, of) {
   const parts = [];
   for (const k of all) {
     const t = of(k);
-    if (!t) c.unread++;
+    if (!t || t.unread) c.unread++;
     else if (shipped(t.stage)) c.finished++;
     else if (t.stage !== "queue") c.further++;
     else if (t.hold) c.held++;

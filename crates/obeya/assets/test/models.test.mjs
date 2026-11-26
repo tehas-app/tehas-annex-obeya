@@ -16,7 +16,7 @@ import { fold, width } from "../obeya-columns.js";
 import { PULLS_UNREAD, closeReasons, closedOf, closedStages, otherWord, planOf, planSaid, stageNameOf, words } from "../obeya-text.js";
 import { rest } from "../obeya-fit.js";
 import { factory, plannedOf, viewOf } from "../obeya-answers.js";
-import { leftOut } from "../obeya-store.js";
+import { leftOutOf } from "../obeya-store.js";
 
 const NOW = 1_800_000_000_000, H = 3600e3;
 /** The person's zone, day and hour, fixed: UTC, a date in its own words, nine in the morning. @type {import("../obeya-types").Local} */
@@ -317,7 +317,7 @@ test("board: the tickets industry could not read are said by number, in the orde
     { n: 437, href: "/f/acme-web/t/437", why: "more than the read takes" }, { n: 452, href: "/f/acme-web/t/452", why: "the code host did not answer" }] });
   assert.equal(m.leftOut.says + m.leftOut.links.map((x) => "#" + x.n).join(", "), "2 tickets cannot be read now: #437, #452");
   // As sent, never sorted again.
-  assert.deepEqual(leftOut(state(), [left[1], left[0]]).links.map((x) => x.n), [452, 437]);
+  assert.deepEqual(leftOutOf(state(), [left[1], left[0]]).links.map((x) => x.n), [452, 437]);
   const one = board(state({ ...ms, releases: { ...releases, left_out: [left[0]] } }));
   assert.equal(one.leftOut.says + one.leftOut.links.map((x) => "#" + x.n).join(", "), "1 ticket cannot be read now: #437");
   // None left out: no line, whether the list is absent or empty.
@@ -640,6 +640,8 @@ test("an epic's Ask for a blueprint: its tickets not started, and why the others
   // A part the list does not hold is left out and said so, never guessed.
   assert.equal(planOf({ n: 9, parts: [1, 8, 7] }, of(parts)).left, "1 is not readable now");
   assert.equal(planOf({ n: 9, parts: [8] }, of(parts)).why, "No ticket of epic #9 waits for a blueprint: 1 is not readable now.");
+  // A part industry could not read (OB-66) is not readable now, never further along.
+  assert.equal(planOf({ n: 9, parts: [1, 10] }, of(parts.concat([T(10, "j", null, { kind: "", unread: true })]))).left, "1 is not readable now");
   assert.equal(p.why, null);
   assert.equal(planSaid(9, 2, p.left, []), "Asked for a blueprint for 2 tickets of epic #9. " + p.left + ".");
   assert.equal(planSaid(9, 1, "", [{ n: 7, why: "It is held. Release it first." }]), "Asked for a blueprint for 1 ticket of epic #9. #7 was refused: It is held. Release it first.");
