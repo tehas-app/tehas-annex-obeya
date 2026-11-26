@@ -1802,18 +1802,19 @@ const STEADY: Duration = Duration::from_secs(10);
 /// page open: each hint read again and passed on. While it cannot be
 /// reached it is asked again, each wait twice the last, and the person's
 /// pages are told so before the first wait, or once an ask has gone
-/// unanswered for `HANG`, and again once it has stayed open for `STEADY`.
-/// `App::upstream` tells them it is back when this ends, as nothing is
-/// trying again then.
-pub(super) async fn upstream(app: &Arc<App>, factory: &str, login: &str) {
+/// unanswered for `HANG`, and again once it has stayed open for `STEADY`:
+/// back is told only then, never as this ends. True when it ends because
+/// no page of the person listens; false when it ends for good, as signed
+/// out or no longer a reader.
+pub(super) async fn upstream(app: &Arc<App>, factory: &str, login: &str) -> bool {
     let mut backoff = FIRST_WAIT;
     loop {
         if app.hub.listening(login) == 0 {
-            return;
+            return true;
         }
         let Some(session) = app.session_of(login) else {
             signed_out(app, login, factory);
-            return;
+            return false;
         };
         let on = On {
             session: &session,
@@ -1834,11 +1835,11 @@ pub(super) async fn upstream(app: &Arc<App>, factory: &str, login: &str) {
             Err(Down::SignIn) => {
                 app.sessions.end_industry(&session);
                 signed_out(app, login, factory);
-                return;
+                return false;
             }
             // The person may no longer read the factory: nothing more of it
             // is passed on, and their pages find out on their next read.
-            Err(Down::NotReader) => return,
+            Err(Down::NotReader) => return false,
             Err(Down::Unreachable | Down::Unheard) => {
                 app.reach(factory, login, false);
                 tokio::time::sleep(backoff).await;
@@ -1857,7 +1858,7 @@ pub(super) async fn upstream(app: &Arc<App>, factory: &str, login: &str) {
                                 if !hint(app, factory, login, &session, h).await {
                                     app.sessions.end_industry(&session);
                                     signed_out(app, login, factory);
-                                    return;
+                                    return false;
                                 }
                             }
                         },
@@ -1868,7 +1869,7 @@ pub(super) async fn upstream(app: &Arc<App>, factory: &str, login: &str) {
                         }
                         () = tokio::time::sleep(Duration::from_secs(15)) => {
                             if app.hub.listening(login) == 0 {
-                                return;
+                                return true;
                             }
                         }
                     }

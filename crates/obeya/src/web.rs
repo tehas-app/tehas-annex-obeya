@@ -1458,7 +1458,15 @@ impl App {
 
     /// Keeps one upstream stream from industry for `factory` and `login`
     /// while the person has a page open, and turns its hints into reads.
-    fn upstream(self: &Arc<Self>, factory: &str, login: &str) {
+    /// Called by `listen` with the reach lock held (`_held`), as its end
+    /// takes the same lock: a page that opens as an upstream ends either
+    /// finds it still running or starts the next one.
+    fn upstream(
+        self: &Arc<Self>,
+        _held: &HashMap<(String, String), bool>,
+        factory: &str,
+        login: &str,
+    ) {
         let k = (factory.to_owned(), login.to_owned());
         {
             let mut ups = self.upstreams.lock().unwrap_or_else(|e| e.into_inner());
@@ -1468,13 +1476,26 @@ impl App {
         }
         let app = Arc::clone(self);
         tokio::spawn(async move {
-            chat::upstream(&app, &k.0, &k.1).await;
-            // Nothing tries again once it has ended, so no page says so.
-            app.reach(&k.0, &k.1, true);
-            app.upstreams
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .remove(&k);
+            loop {
+                let idle = chat::upstream(&app, &k.0, &k.1).await;
+                // Its key goes first, under the reach lock, and no page is
+                // told "back": nothing has reached industry. A page opened
+                // meanwhile keeps it running. One that ends for good drops
+                // the state, so a page opened later is told nothing of it;
+                // one that ends with no page open keeps it, as it stands.
+                let mut map = app.reach.lock().unwrap_or_else(|e| e.into_inner());
+                if idle && app.hub.listening(&k.1) > 0 {
+                    continue;
+                }
+                app.upstreams
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .remove(&k);
+                if !idle {
+                    map.remove(&k);
+                }
+                break;
+            }
         });
     }
 
@@ -1503,15 +1524,18 @@ impl App {
 
     /// The person's events from now, and what a page opening now is told of
     /// industry's stream after its hello: nothing if it has never been out
-    /// of reach, else whether it is now.
+    /// of reach, else whether it is now. The person's upstream for the
+    /// factory runs from here on.
     fn listen(
-        &self,
+        self: &Arc<Self>,
         factory: &str,
         login: &str,
     ) -> (tokio::sync::broadcast::Receiver<Event>, Option<News>) {
         let map = self.reach.lock().unwrap_or_else(|e| e.into_inner());
         let mine = self.hub.listen_person(login);
-        (mine, Self::reach_told(&map, factory, login))
+        let told = Self::reach_told(&map, factory, login);
+        self.upstream(&map, factory, login);
+        (mine, told)
     }
 
     /// What the page is told of industry's stream now, if it has ever been

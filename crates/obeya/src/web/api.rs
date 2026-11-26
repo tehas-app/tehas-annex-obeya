@@ -1767,7 +1767,6 @@ fn live(app: &Arc<App>, who: &Who, f: &str) -> R {
     let (tx, rx) = mpsc::channel::<Bytes>(64);
     let (mut mine, reach) = app.listen(f, &who.login);
     let mut facts = app.hub.listen_factory(f);
-    app.upstream(f, &who.login);
     if let Some(w) = app.fixture() {
         Arc::clone(w).news_start();
     }

@@ -3383,28 +3383,58 @@ async fn industrys_stream_that_ends_the_session_tells_the_page_to_sign_in() {
 /// What a page shows while industry's stream cannot be reached.
 const UNREACHABLE: &str = "Live updates cannot be reached; trying again.";
 
-/// The events the stream says, read as they come, up to and with the first
-/// that `until` holds for. Not told within thirty seconds is a failure.
+/// How `read_to` stopped.
+#[derive(Debug, PartialEq)]
+enum Stop {
+    Told,
+    Ended,
+    Quiet,
+}
+
+/// The events the stream says, read as they come, until `end`, up to and
+/// with the first that `until` holds for, or until the stream ends.
+async fn read_to(
+    live: &mut Live,
+    end: tokio::time::Instant,
+    until: impl Fn(&crate::common::Heard) -> bool,
+) -> (Vec<crate::common::Heard>, Stop) {
+    use http_body_util::BodyExt as _;
+    let mut said = Vec::new();
+    loop {
+        match tokio::time::timeout_at(end, live.body.frame()).await {
+            Ok(Some(Ok(frame))) => {
+                if let Ok(d) = frame.into_data() {
+                    let new = live.frames.read(&d);
+                    let done = new.iter().any(&until);
+                    said.extend(new);
+                    if done {
+                        return (said, Stop::Told);
+                    }
+                }
+            }
+            Ok(_) => return (said, Stop::Ended),
+            Err(_) => return (said, Stop::Quiet),
+        }
+    }
+}
+
+/// The events the stream says up to and with the first that `until` holds
+/// for. Not told within thirty seconds is a failure.
 async fn told(
     live: &mut Live,
     until: impl Fn(&crate::common::Heard) -> bool,
 ) -> Vec<crate::common::Heard> {
-    use http_body_util::BodyExt as _;
     let end = tokio::time::Instant::now() + std::time::Duration::from_secs(30);
-    let mut said = Vec::new();
-    loop {
-        let Ok(Some(Ok(frame))) = tokio::time::timeout_at(end, live.body.frame()).await else {
-            panic!("not told, or the stream ended: {said:?}");
-        };
-        if let Ok(d) = frame.into_data() {
-            let new = live.frames.read(&d);
-            let done = new.iter().any(&until);
-            said.extend(new);
-            if done {
-                return said;
-            }
-        }
-    }
+    let (said, stop) = read_to(live, end, until).await;
+    assert_eq!(stop, Stop::Told, "not told: {said:?}");
+    said
+}
+
+/// What the stream says in `span`, as it comes.
+async fn said_in(live: &mut Live, span: std::time::Duration) -> Vec<crate::common::Heard> {
+    read_to(live, tokio::time::Instant::now() + span, |_| false)
+        .await
+        .0
 }
 
 /// What the stream said of industry's reach, in order.
@@ -3477,33 +3507,54 @@ async fn industrys_stream_unanswered_tells_the_page_once_the_hang_has_passed() {
 
 /// Once the stream is no longer asked for, as when the person may no
 /// longer read the factory, nothing tries again: the page's own stream
-/// ends, as for any refused read, and the page opened again is told the
-/// reason is gone, never that industry is still being tried.
+/// ends, as for any refused read, by its next keep-alive at the latest, as
+/// the upstream's end tells it nothing, and the page opened again is told
+/// nothing of industry's reach, neither that it is still being tried nor
+/// that it is back.
 #[tokio::test(start_paused = true)]
 async fn industrys_stream_given_up_after_an_outage_takes_the_reason_away() {
-    use http_body_util::BodyExt as _;
     let (w, c) = signed_in().await;
     w.industry.hints_answer(Some(Down::Unreachable));
     let mut live = stream(&w, &c).await;
     let mut said = told(&mut live, |e| e.event == "reach").await;
     w.industry.hints_answer(Some(Down::NotReader));
-    let end = tokio::time::Instant::now() + std::time::Duration::from_secs(10);
-    let ended = loop {
-        match tokio::time::timeout_at(end, live.body.frame()).await {
-            Ok(Some(Ok(frame))) => {
-                if let Ok(d) = frame.into_data() {
-                    said.extend(live.frames.read(&d));
-                }
-            }
-            Ok(_) => break true,
-            Err(_) => break false,
-        }
-    };
-    assert!(ended, "{said:?}");
+    // One keep-alive (15 s) and a second more.
+    let end = tokio::time::Instant::now() + std::time::Duration::from_secs(16);
+    let (more, stop) = read_to(&mut live, end, |_| false).await;
+    said.extend(more);
+    assert_eq!(stop, Stop::Ended, "{said:?}");
     assert_eq!(reaches(&said), [UNREACHABLE], "{said:?}");
     let mut again = stream(&w, &c).await;
-    let after = told(&mut again, |e| e.event == "reach").await;
-    assert_eq!(reaches(&after), [""], "{after:?}");
+    let after = said_in(&mut again, std::time::Duration::from_secs(10)).await;
+    assert!(reaches(&after).is_empty(), "{after:?}");
+}
+
+/// An upstream that ends never tells "back": nothing has reached industry.
+/// It ends with no page open, and a page opened after it, while industry
+/// is still out of reach, is told so after its hello, not that it is back,
+/// and the next upstream is asked for.
+#[tokio::test(start_paused = true)]
+async fn an_upstream_that_ends_never_tells_the_page_it_is_back() {
+    let (w, c) = signed_in().await;
+    w.industry.hints_answer(Some(Down::Unreachable));
+    let mut live = stream(&w, &c).await;
+    told(&mut live, |e| e.event == "reach").await;
+    drop(live);
+    let before = w.industry.streams.load(std::sync::atomic::Ordering::SeqCst);
+    // Past the longest wait, so the upstream sees no page and ends.
+    tokio::time::sleep(std::time::Duration::from_secs(70)).await;
+    let ended = w.industry.streams.load(std::sync::atomic::Ordering::SeqCst);
+    tokio::time::sleep(std::time::Duration::from_secs(70)).await;
+    assert_eq!(
+        w.industry.streams.load(std::sync::atomic::Ordering::SeqCst),
+        ended,
+        "the upstream ended, asked {} times after the page went",
+        ended - before
+    );
+    let mut again = stream(&w, &c).await;
+    let after = said_in(&mut again, std::time::Duration::from_secs(20)).await;
+    assert_eq!(reaches(&after), [UNREACHABLE], "{after:?}");
+    asked(&w, ended + 1).await;
 }
 
 /// A page opened while industry's stream is out of reach is told so right
@@ -3529,19 +3580,6 @@ async fn a_page_opened_after_industrys_stream_went_out_of_reach_is_told_after_it
     let three = told(&mut third, |e| e.event == "reach").await;
     assert_eq!(reaches(&three), [""], "{three:?}");
     assert_eq!(three.len(), 1, "the first after hello: {three:?}");
-}
-
-/// What the stream says in `span` of quiet, as it comes.
-async fn said_in(live: &mut Live, span: std::time::Duration) -> Vec<crate::common::Heard> {
-    use http_body_util::BodyExt as _;
-    let end = tokio::time::Instant::now() + span;
-    let mut said = Vec::new();
-    while let Ok(Some(Ok(frame))) = tokio::time::timeout_at(end, live.body.frame()).await {
-        if let Ok(d) = frame.into_data() {
-            said.extend(live.frames.read(&d));
-        }
-    }
-    said
 }
 
 /// A stream that opens and drops at once is not told as back, and is asked

@@ -1368,9 +1368,14 @@ second.
   once an ask of the stream has gone unanswered for `HANG` (4 seconds),
   and with "" once the stream has stayed open for `STEADY` (10 seconds,
   when the waits also begin again, so a stream that opens and drops at
-  once is not told and is asked again after the waits) or `upstream`
-  ends, when nothing tries again: once on each change, never on a retry (`App::reach`,
-  `crates/obeya/src/web.rs`). The state is kept by factory and person
+  once is not told and is asked again after the waits): once on each
+  change, never on a retry (`App::reach`, `crates/obeya/src/web.rs`).
+  "Back" is told only then, never as `upstream` ends, as nothing has
+  reached industry: its end takes its key under the reach lock that
+  `App::listen` takes to start one, so a page opened meanwhile keeps it
+  running, and tells no page anything. One that ends for good, signed out
+  or no longer a reader, drops the state, so a page opened later is told
+  nothing of it; one that ends with no page open keeps it as it stands. The state is kept by factory and person
   once the stream has been out of reach, and a page opened since is told
   it right after its hello (`App::listen`, under the same lock as the
   telling), so a second window, or a page that reconnected and missed the
@@ -1392,7 +1397,8 @@ second.
   `a_page_that_lagged_is_told_how_industrys_stream_stands`,
   `industrys_stream_unheard_tells_the_page_as_out_of_reach`,
   `industrys_stream_unanswered_tells_the_page_once_the_hang_has_passed`,
-  `industrys_stream_given_up_after_an_outage_takes_the_reason_away` and
+  `industrys_stream_given_up_after_an_outage_takes_the_reason_away`,
+  `an_upstream_that_ends_never_tells_the_page_it_is_back` and
   `a_page_opened_after_industrys_stream_went_out_of_reach_is_told_after_its_hello`
   (`tests/it/web.rs`); the fixture plays it with `{"lost": ms}`, and the
   oracle's "industry's stream out of reach shows the page is not live,
