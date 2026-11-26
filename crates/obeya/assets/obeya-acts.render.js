@@ -19,11 +19,7 @@ import { windows } from "./obeya-events.js";
 
 /** @import { Acts, Approve, Chat, LaterHeard, LineChoice, NewChat, Offered, Page, Pin, Marked, Planned, Ticket, TicketPress, Told } from "./obeya-types" */
 
-/**
- * What the islands loaded later say, by event, as the page hears the first
- * view's: "<islands>:<verb>".
- * @param {Page} P @returns {LaterHeard}
- */
+/** @param {Page} P @returns {LaterHeard} */
 export function events(P) {
   const { S, set } = P;
   // Presses made in the person's other windows, to say who changed a view.
@@ -90,11 +86,7 @@ const sent = action(function* (/** @type {() => Promise<unknown>} */ go) {
 const mark = (key) => presses()[1]((d) => { d[key] = true; });
 const page = () => usePage();
 
-/**
- * The open view changed under the person: a quiet note says what and who.
- * From the ticket's row ("row"), its view ("view"), or the board.
- * @type {Told}
- */
+/** @type {Told} */
 export const told = (P, n, ...[was, now, from]) => {
   const keys = from === "releases" ? ["releases"] : ["t:" + n, "releases"], who = { here: recent(P.here, keys), there: recent(P.there, keys) };
   /** @param {Ticket} t */

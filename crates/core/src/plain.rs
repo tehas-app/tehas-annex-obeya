@@ -7,6 +7,10 @@
 
 use crate::decide::state::is_held;
 
+/// The words a person sees when their session is gone. The web layer, the
+/// stream and industry's rewrite below all name this one sentence (D18).
+pub const SIGN_IN: &str = "Sign in to carry on. Your chats are kept.";
+
 /// Sentences industry is known to write, each with Obeya's. Matched whole.
 const KNOWN: [(&str, &str); 5] = [
     (
@@ -19,7 +23,7 @@ const KNOWN: [(&str, &str); 5] = [
     ),
     (
         "GitHub does not accept your sign-in. Sign in again.",
-        "Sign in to carry on. Your chats are kept.",
+        SIGN_IN,
     ),
     (
         "The queue has not been read from GitHub yet. Try again in a minute.",

@@ -492,19 +492,27 @@ pub struct View {
     /// then offered as before, and industry refuses a repeat.
     #[serde(deserialize_with = "lenient")]
     pub pending: Option<Pending>,
+    /// Industry could not read the pull requests that close the ticket, so
+    /// it sends none: the page says they cannot be read, never that there
+    /// are none. Absent is false; one that is not a boolean fails the view,
+    /// as any other field does.
+    #[serde(default)]
+    pub changes_unread: bool,
 }
 
 impl View {
     /// The press that waits for the factory, with an answer's word read
-    /// back as the label the question shows for it (D26).
+    /// back as the label the question shows for it (D26). One whose kind
+    /// names no press is none, as a pending that does not read is.
     pub fn waiting(&self) -> Option<crate::decide::presses::Waiting<'_>> {
         let p = self.pending.as_ref()?;
+        let kind = crate::asks::PressKind::of(&p.kind)?;
         let label = p
             .choice
             .as_deref()
             .and_then(|w| self.question.as_ref()?.label_of(w));
         Some(crate::decide::presses::Waiting {
-            kind: &p.kind,
+            kind,
             label,
             stale: p.stale,
         })
