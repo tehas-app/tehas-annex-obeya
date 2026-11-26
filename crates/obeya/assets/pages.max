@@ -403,8 +403,15 @@
 # on it; the wait for the save ends when the view is closed or changed. The
 # presses (acts) by 439 bytes; OB-83 costs 676 in all, the rest in the room
 # under the line.
+# Raised for OB-103, a correctness change under the owner's ruling of
+# 2026-11-26 (hard rule 1, the prototype greys it too): the "Change the
+# ticket" choice is off while the list marks its ticket or its epic frozen,
+# with the server's refusal as its title (textFrozen in obeya-text.js and
+# editFrozen in obeya-chat.model.js); the owner, 2026-11-26. The first view
+# grows by 899 bytes of script over the base, 216756, and is raised by those
+# 899. The total grows inside its line. Every part line holds.
 library solid 123689
-page obeya 216756 59699
+page obeya 217655 59699
 total obeya 409341 111409
 lazy account 4507
 lazy acts 40938

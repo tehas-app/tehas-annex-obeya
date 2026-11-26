@@ -88,6 +88,8 @@ export const planning = is("plan");
 export const working = (s) => planning(s) || s === "build";
 /** @param {string} s */
 export const frozenAs = (s) => (planning(s) ? "planned" : s === "build" ? "built" : "epic");
+/** decide::text::text_frozen. @param {number} n @param {string} s the stage, "" for the epic's */
+export const textFrozen = (n, s) => "#" + n + " is frozen while " + { planned: "its blueprint is drawn", built: "it is being built", epic: "its epic is being worked on" }[frozenAs(s)] + ", so its text stays as it is until that ends.";
 export const isCurrent = is("current");
 export const isNext = is("next");
 export const closing = kind("close");
