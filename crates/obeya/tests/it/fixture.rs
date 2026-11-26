@@ -1805,3 +1805,56 @@ fn a_question_is_told_from_a_request() {
         assert!(!fixture::asks(r), "{r}");
     }
 }
+
+/// Ticket `n`'s kind on the tickets list.
+async fn listed_kind(fx: &Fx, n: u64) -> Value {
+    let (status, list) = fx.call(Method::GET, &format!("{F}/tickets"), None).await;
+    assert_eq!(status, 200, "{list}");
+    list["tickets"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|t| t["n"] == n)
+        .map(|t| t["kind"].clone())
+        .unwrap_or_default()
+}
+
+/// Industry's act answers with the ticket after the press, and the
+/// ticket's own view shows that at once, while the list and the releases
+/// move only at the end of the next sync pass (tehas-industry #1799).
+#[tokio::test(start_paused = true)]
+async fn a_press_shows_its_ticket_after_at_once_and_the_list_at_the_sync_pass() {
+    let fx = Fx::new();
+    assert_eq!(listed_kind(&fx, 425).await, "not_ready");
+    let (_, before) = fx.call(Method::GET, &format!("{F}/releases"), None).await;
+    let (status, got) = fx
+        .call(
+            Method::POST,
+            &format!("{F}/t/425/act"),
+            Some(json!({"kind": "start"})),
+        )
+        .await;
+    assert_eq!(status, 200, "{got}");
+    assert_eq!(got["view"]["state"]["kind"], "queued", "{got}");
+    let (_, view) = fx.call(Method::GET, &format!("{F}/t/425/view"), None).await;
+    assert_eq!(view["state"]["kind"], "queued", "{view}");
+    // The next press reads the ticket's own state too, as industry's act
+    // does: Start, before the pass, does not fit a queued ticket.
+    let (status, again) = fx
+        .call(
+            Method::POST,
+            &format!("{F}/t/425/act"),
+            Some(json!({"kind": "start"})),
+        )
+        .await;
+    assert_eq!(status, 409, "{again}");
+    assert_eq!(listed_kind(&fx, 425).await, "not_ready");
+    let (_, still) = fx.call(Method::GET, &format!("{F}/releases"), None).await;
+    assert_eq!(still["basis"], before["basis"]);
+    tokio::time::sleep(Duration::from_secs(5)).await;
+    let (_, view) = fx.call(Method::GET, &format!("{F}/t/425/view"), None).await;
+    assert_eq!(view["state"]["kind"], "queued", "{view}");
+    assert_eq!(listed_kind(&fx, 425).await, "queued");
+    let (_, after) = fx.call(Method::GET, &format!("{F}/releases"), None).await;
+    assert_ne!(after["basis"], before["basis"]);
+}
