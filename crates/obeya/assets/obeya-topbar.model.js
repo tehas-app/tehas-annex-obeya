@@ -1,13 +1,13 @@
 // The top bar's model: counts per stage, the current release and the one
 // worked toward, and the pins. Pure.
-import { PLACES_UNREAD, STAGES, isNext, minor, segs, shipped } from "./obeya-text.js";
+import { STAGES, isNext, minor, releasesSaid, segs, shipped } from "./obeya-text.js";
 import { placeOf } from "./obeya-store.js";
 
 /** @param {import("./obeya-types").State} s */
 export function model(s) {
   const ts = s.tickets || [];
   const counts = STAGES.map(([k]) => ts.filter((t) => t.stage === k).length);
-  const r = s.releases, no = !r && s.releasesError, said = !r && (no ? PLACES_UNREAD : s.noReleases);
+  const r = s.releases, no = r ? "" : releasesSaid(s.releasesError), said = r ? "" : s.noReleases || no;
   const cur = placeOf(s, "current"), next = placeOf(s, "next"), current = cur?.title || null, toward = next?.title || null;
   const work = segs(ts.filter((t) => isNext(t.release))).map(([, n, w]) => n + " " + w).join(", ");
   const pins = s.chats.filter((c) => s.pins.includes(c.cid));

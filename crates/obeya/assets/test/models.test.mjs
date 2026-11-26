@@ -78,6 +78,22 @@ test("list: a stage, a release, and every chat by age", () => {
   assert.equal(ch.sort, "at");
 });
 
+test("list, mega and top bar: the releases' own sentence passes through unchanged, only a failed read is the unreadable one (OB-109)", () => {
+  const server = factory(null, { error: "Industry is planning the releases." }).releasesError;
+  assert.equal(server, "Industry is planning the releases.");
+  for (const said of [server, "The releases are not made yet."]) {
+    const p = { releases: null, releasesError: said };
+    for (const release of ["all", "next"]) assert.equal(list(state({ ...p, list: { kind: "release", release } }), {}, NOW).down, said, release);
+    assert.equal(mega(state({ ...p, mega: "milestones" }), {}, NOW).none, said);
+    const b = topbar(state(p));
+    assert.equal(b.tag, "Unreadable");
+    assert.equal(b.title, said);
+    assert.equal(b.label, "Milestones. " + said);
+  }
+  // Tickets whose places could not be read are a failed read whatever the releases say.
+  assert.equal(list(state({ placesUnread: true, list: { kind: "release", release: "all" } }), {}, NOW).down, "The releases cannot be read now.");
+});
+
 test("mega and top bar: releases that cannot be read are said so, never waited for (OB-109)", () => {
   const said = "The releases cannot be read now.", gone = { releases: null, releasesError: factory(null, RELEASES[503]({})).releasesError };
   const ms = mega(state({ ...gone, mega: "milestones" }), {}, NOW);
@@ -128,6 +144,14 @@ test("list and top bar: a factory that plans no releases says so in industry's w
   assert.equal(b.title, said);
   // Unreadable tickets are the factory's words, not the plan's.
   assert.equal(list(state({ ...none, tickets: null, readable: false, list: { kind: "release", release: "all" } }), {}, NOW).down, DOWN);
+  // None planned comes first; a failed read cannot be read; the server's own sentence passes through.
+  for (const [releasesError, says] of [[DOWN, "The releases cannot be read now."], ["The releases are not made yet.", "The releases are not made yet."]]) {
+    assert.equal(list(state({ ...none, releasesError, list: { kind: "release", release: "all" } }), {}, NOW).down, said, says);
+    const p = { releases: null, releasesError, noReleases: "" };
+    assert.equal(list(state({ ...p, list: { kind: "release", release: "all" } }), {}, NOW).down, says);
+    assert.equal(topbar(state(p)).label, "Milestones. " + says);
+    assert.equal(topbar(state({ ...p, noReleases: said })).label, "Milestones. " + said);
+  }
 });
 
 test("search: marks the match, and names the release and the chat", () => {

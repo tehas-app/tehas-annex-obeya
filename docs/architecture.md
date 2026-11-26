@@ -866,7 +866,10 @@ Milestones menu says the same in place of its releases
 (`obeya-mega.model.js`), and the top bar's Milestones shows "Unreadable"
 alone and says the same in its label and title, never that the releases are
 not read yet (`obeya-topbar.model.js`). The sentence is written once,
-`PLACES_UNREAD` in `obeya-text.js`. The board's own words are OB-117's.
+`PLACES_UNREAD` in `obeya-text.js`, and `releasesSaid` there reads the
+releases' failure for all three: a failed read is that sentence, while
+the server's own sentence, or "The releases are not made yet.", is shown
+as it came (on the top bar, "Unreadable" with it as the title). The board's own words are OB-117's.
 Held by the list's, menu's and top bar's tests in `models.test.mjs` and
 the oracle's scenarios "tickets by release whose releases cannot be read
 say so, never a placeholder" and "the Milestones menu and button whose

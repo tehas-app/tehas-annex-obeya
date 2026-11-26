@@ -1,6 +1,6 @@
 // The list's model: what a "View all" lists, sorted and filtered by its
 // address (obeya-types.d.ts, ListSpec). Pure.
-import { DOWN, PLACES_UNREAD, STAGES, ago, chatKind, chatState, chatTitle, stageKey, stageName, stageNameOf, words } from "./obeya-text.js";
+import { DOWN, PLACES_UNREAD, STAGES, releasesSaid, ago, chatKind, chatState, chatTitle, stageKey, stageName, stageNameOf, words } from "./obeya-text.js";
 import { leftOutOf, ticketOf } from "./obeya-store.js";
 import { mark, releaseTitle, whoOf } from "./obeya-search.model.js";
 import { listed, needs } from "./obeya-side.model.js";
@@ -62,7 +62,7 @@ export function spec(s, now) {
   }
   if (l.kind === "release") {
     // Unread releases place no ticket, and never load forever (OB-109).
-    const one = l.release !== "all" ? l.release : null, down = !s.readable ? "" : s.placesUnread || s.releasesError ? PLACES_UNREAD : s.noReleases || "";
+    const one = l.release !== "all" ? l.release : null, down = s.readable ? s.noReleases || releasesSaid(s.releasesError) || (s.placesUnread ? PLACES_UNREAD : "") : "";
     const here = ts.filter((t) => !down && (one ? t.release === one : RELS.includes(t.release || "")));
     return { title: !one ? "Tickets by release" : down ? one[0].toUpperCase() + one.slice(1) : releaseTitle(s, one), sub: down ? "" : here.length + " tickets" + (one ? "" : ", in release order"), ready: !!s.tickets && !!s.releases, down, cols: TICKET_COLS, rows: ticketRows(s, here) };
   }
