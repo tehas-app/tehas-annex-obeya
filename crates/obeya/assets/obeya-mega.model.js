@@ -1,5 +1,5 @@
 // The mega menus' model: three rows a column, "View all" for the rest. Pure.
-import { STAGES, chatKind, chatState, chatTitle, currentSays, isCurrent, isEpic, isNext, isWizard, segs, shipped, short, stageKey, stageNameOf, words } from "./obeya-text.js";
+import { PLACES_UNREAD, STAGES, chatKind, chatState, chatTitle, currentSays, isCurrent, isEpic, isNext, isWizard, segs, shipped, short, stageKey, stageNameOf, words } from "./obeya-text.js";
 import { places, ticketOf } from "./obeya-store.js";
 /** @import { Chat, Mega, Slot, State } from "./obeya-types" */
 
@@ -31,7 +31,8 @@ export function model(s, _p, now) {
     const next = slots.find((x) => isNext(x.slot));
     return { which, ready: true, anchors, down, open: ts.filter((t) => !shipped(t.stage)).length, toward: next ? next.title || "" : "", cols };
   }
-  if (which === "milestones" && s.noReleases) return { which, ready: true, anchors, down, lead: "Below, the releases and the tickets in each.", cols: [], none: s.noReleases };
+  const none = s.noReleases || (s.releasesError && PLACES_UNREAD);
+  if (which === "milestones" && none) return { which, ready: true, anchors, down, lead: "Below, the releases and the tickets in each.", cols: [], none };
   if (which === "milestones" && s.tickets && s.releases) {
     const cols = slots.map((x) => {
       const here = inRelease(s, x), sg = segs(here);

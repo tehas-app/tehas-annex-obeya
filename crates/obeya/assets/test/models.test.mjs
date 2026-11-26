@@ -78,6 +78,21 @@ test("list: a stage, a release, and every chat by age", () => {
   assert.equal(ch.sort, "at");
 });
 
+test("mega and top bar: releases that cannot be read are said so, never waited for (OB-109)", () => {
+  const said = "The releases cannot be read now.", gone = { releases: null, releasesError: factory(null, RELEASES[503]({})).releasesError };
+  const ms = mega(state({ ...gone, mega: "milestones" }), {}, NOW);
+  assert.equal(ms.ready, true);
+  assert.equal(ms.none, said);
+  const b = topbar(state(gone));
+  assert.equal(b.tag, "Unreadable");
+  assert.equal(b.label, "Milestones. " + said);
+  assert.equal(b.title, said);
+  // A factory that plans none keeps industry's words; read whole, the releases as before.
+  assert.equal(mega(state({ releases: null, noReleases: "None planned.", mega: "milestones" }), {}, NOW).none, "None planned.");
+  assert.equal(mega(state({ mega: "milestones" }), {}, NOW).none, undefined);
+  assert.equal(topbar(state()).tag, "0.8");
+});
+
 test("list: tickets by release whose releases cannot be read say so, never a placeholder or no release (OB-109)", () => {
   const said = "The releases cannot be read now.", none = factory(null, RELEASES[503]({ error: "The releases cannot be read just now." }));
   for (const release of ["all", "current"]) {

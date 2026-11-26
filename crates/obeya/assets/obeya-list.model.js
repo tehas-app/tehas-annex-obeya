@@ -1,6 +1,6 @@
 // The list's model: what a "View all" lists, sorted and filtered by its
 // address (obeya-types.d.ts, ListSpec). Pure.
-import { DOWN, STAGES, ago, chatKind, chatState, chatTitle, stageKey, stageName, stageNameOf, words } from "./obeya-text.js";
+import { DOWN, PLACES_UNREAD, STAGES, ago, chatKind, chatState, chatTitle, stageKey, stageName, stageNameOf, words } from "./obeya-text.js";
 import { leftOutOf, ticketOf } from "./obeya-store.js";
 import { mark, releaseTitle, whoOf } from "./obeya-search.model.js";
 import { listed, needs } from "./obeya-side.model.js";
@@ -11,7 +11,6 @@ import { order } from "./obeya-route.js";
 
 const ORDER = Object.fromEntries(STAGES.concat([["other"]]).map(([k], i) => [k, i]));
 const RELS = ["current", "next", "backlog"];
-const PLACES_UNREAD = "The releases cannot be read now.";
 /** @type {Col[]} */
 const TICKET_COLS = [{ key: "n", label: "#", cls: "obeya-num" }, { key: "title", label: "Ticket" }, { key: "stage", label: "Stage" }, { key: "epic", label: "Epic" }, { key: "rel", label: "Release" }];
 

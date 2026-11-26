@@ -53,6 +53,7 @@ export const closedStages = (list) => list.map((x) => ({ key: x.key, name: x.nam
 /** What shows in place of tickets and releases industry cannot give now. */
 export const DOWN = "Cannot read the factory now.";
 export const PULLS_UNREAD = "The pull requests cannot be read now.";
+export const PLACES_UNREAD = "The releases cannot be read now.";
 
 /** @param {string} stage */
 export const stageName = (stage) => (stage === "other" ? "Other" : (STAGES.find(([k]) => k === stage) || ["", stage])[1]);

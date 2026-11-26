@@ -4176,10 +4176,11 @@ function drawPipe() {
   const rel = RELEASES[1].name, cur = RELEASES[0].name;
   const segs = releaseSegs(ORDER[1]);
   const m = $("obeya-milestones"); m.replaceChildren();
-  const live = el("span", "obeya-live-tag"); live.append(el("i"), el("span", "obeya-lt-word", "Current "), document.createTextNode(cur.split(" ")[0]));
+  // Releases that cannot be read are said so, never waited for (OB-109).
+  const live = el("span", "obeya-live-tag"); live.append(el("i"), el("span", "obeya-lt-word", "Current "), document.createTextNode(RELEASES_UNREAD ? "Unreadable" : cur.split(" ")[0]));
   m.append(el("span", "obeya-nl", "Milestones"), live, el("span", "obeya-caret", "▾"));
-  m.title = "Current release: " + cur + ", released " + RELEASED_AT + ". Working on " + rel + ": " + segs.map(([, n, w]) => n + " " + w).join(", ");
-  m.setAttribute("aria-label", "Milestones. Current release: " + cur);
+  m.title = RELEASES_UNREAD ? PLACES_UNREAD : "Current release: " + cur + ", released " + RELEASED_AT + ". Working on " + rel + ": " + segs.map(([, n, w]) => n + " " + w).join(", ");
+  m.setAttribute("aria-label", "Milestones. " + (RELEASES_UNREAD ? PLACES_UNREAD : "Current release: " + cur));
   if (mega === "tasks" || mega === "milestones") drawMega();
   if (typeof drawDock === "function") drawDock();
 }
@@ -4256,6 +4257,11 @@ function megaMilestones(box) {
   const open = megaButton("Open the Milestones view", showMilestonesView);
   if (NO_RELEASES) {
     box.append(megaHead("Milestones", "Below, the releases and the tickets in each.", [anchorButton("milestones"), open]), el("p", "obeya-col-none", NO_RELEASES));
+    return;
+  }
+  // Releases that cannot be read are said so, never waited for (OB-109).
+  if (RELEASES_UNREAD) {
+    box.append(megaHead("Milestones", "Below, the releases and the tickets in each.", [anchorButton("milestones"), open, megaButton("View all tickets", () => allReleaseTickets(null), true)]), el("p", "obeya-col-none", PLACES_UNREAD));
     return;
   }
   box.append(megaHead("Milestones", "Current release: " + RELEASES[0].name + ", released " + RELEASED_AT + ", which takes patches. Below, the releases and the tickets in each.",

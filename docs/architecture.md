@@ -854,13 +854,21 @@ loses the releases tells no ticket "moved to another release"
 (`tests/it/web.rs`), `releases_that_cannot_be_read_leave_the_places_unread`
 (`tests/it/decide/releases.rs`), the page's tests in `models.test.mjs`
 and `change.test.mjs`, and the oracle's scenario "tickets whose releases
-cannot be read say so, never in no release". "Tickets by release", all
-of them or one release's, ends by OB-109: while the releases cannot be
-read (the tickets answer's `places_unread`, or the releases' own read
-failed) it says "The releases cannot be read now." in place of its rows
-and lists no ticket, where before it kept its placeholder for releases
-that never came (`obeya-list.model.js`, `spec`). Held by the list's test
-in `models.test.mjs` and the oracle's scenario "tickets by release whose
+cannot be read say so, never in no release". The views that waited on
+the releases end by OB-109, where before each kept its placeholder for
+releases that never came. "Tickets by release", all of them or one
+release's, while the releases cannot be read (the tickets answer's
+`places_unread`, or the releases' own read failed) says "The releases
+cannot be read now." in place of its rows and lists no ticket
+(`obeya-list.model.js`, `spec`). Once the releases' read failed, the
+Milestones menu says the same in place of its releases
+(`obeya-mega.model.js`), and the top bar's Milestones shows "Unreadable"
+and says the same in its label and title, never that the releases are
+not read yet (`obeya-topbar.model.js`). The sentence is written once,
+`PLACES_UNREAD` in `obeya-text.js`. The board's own words are OB-117's.
+Held by the list's, menu's and top bar's tests in `models.test.mjs` and
+the oracle's scenarios "tickets by release whose releases cannot be read
+say so, never a placeholder" and "the Milestones menu and button whose
 releases cannot be read say so, never a placeholder". One stays open.
 The helper's list tool (`list_tickets` in `crates/obeya/src/tools.rs`,
 and `epic_refused` there) still reads a null release as none: OB-108.

@@ -1567,6 +1567,23 @@ scenario("tickets by release whose releases cannot be read say so, never a place
   }
 });
 
+// The Milestones menu and the top bar's Milestones, with releases that
+// cannot be read (OB-109): each says so, never waits on its placeholders
+// or says the releases are not read yet (hard rule 4).
+scenario("the Milestones menu and button whose releases cannot be read say so, never a placeholder", async (p, check) => {
+  const said = "The releases cannot be read now.", btn = () => p.d.getElementById("obeya-milestones");
+  await p.goto("/");
+  check("read whole, the button names the current release", await p.until(() => /Current 0\.8/.test(btn().textContent)));
+  await p.goto("/", "releases-unread");
+  check("the button says its releases cannot be read", !!await p.until(() => btn().getAttribute("aria-label") === "Milestones. " + said && /Unreadable/.test(btn().textContent)));
+  check("and never that they are not read yet", !/not read yet/.test(btn().getAttribute("aria-label") + btn().title));
+  btn().click();
+  const none = await p.until(() => p.all("#obeya-mega p.obeya-col-none").find((x) => x.textContent === said));
+  check("the menu says the releases cannot be read", !!none);
+  check("no placeholder is left waiting for them", !p.all("#obeya-mega .obeya-skel, #obeya-mega .obeya-head-skel").length);
+  check("no release is shown it cannot read", !p.all("#obeya-mega .obeya-rel-col").length);
+});
+
 // ---- Chats ----
 
 scenario("a ticket's actions sit under the message box", async (p, check) => {
