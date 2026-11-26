@@ -3666,7 +3666,9 @@ pub fn seed(
         p.remove_command(FACTORY, &c.name)?;
         stores.share_command(FACTORY, &c.name, LOGIN, None, 0)?;
     }
-    stores.clear(LOGIN)?;
+    if let Some(e) = stores.clear(LOGIN)?.after {
+        return Err(e.into());
+    }
     memory.clear(LOGIN).map_err(|e| e.to_string())?;
     p.forget_uses()?;
     p.set_anchors(FACTORY, false, false)?;
@@ -3939,7 +3941,9 @@ pub fn seed(
     )?;
     // Another person's own chat about #431, which alice's debug output
     // never shows (D17, AGENTS rule 3).
-    stores.clear(OTHER)?;
+    if let Some(e) = stores.clear(OTHER)?.after {
+        return Err(e.into());
+    }
     let other = stores.person(OTHER)?;
     let c = other
         .make_chat(

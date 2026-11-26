@@ -8,6 +8,7 @@ import type { KEPT, usePage } from "./obeya-page.state.js";
 import type { ask } from "./obeya-routes.js";
 import type { LIVE, windows } from "./obeya-events.js";
 import type { Feed } from "./kit/feed.js";
+import type { Props } from "./kit/island.js";
 import type { model as commands } from "./obeya-commands.model.js";
 import type { model as dock } from "./obeya-dock.model.js";
 import type { model as search, mark } from "./obeya-search.model.js";
@@ -128,6 +129,13 @@ export type Line = {
 // The chat's model (obeya-chat.model.js), as its island draws it. A change
 // card (obeya-edit.render.js) shows an edit.
 export type EditCard = { n: number; titleWas: string; title: string; was: string; body: string; state: string; shaped?: string | null };
+// The person's own zone, day and hour, which the page hands every model
+// (obeya-parts.render.js, useModel), so the models read no clock or locale:
+// the zone's offset in minutes at an instant, as getTimezoneOffset gives it,
+// an instant's date in words, and the hour on the page's clock.
+export type Local = { zone: (t: number) => number; date: (t: number) => string; hour: number };
+// An island's model, as useModel hands it what it reads.
+export type Model<M> = (s: State, props: Props, now: number, z: Local) => M;
 export type Hello = { greet: string; login: string; says: string; release: string };
 export type Topic = {
   kind: string; n: number | null; epic: boolean; title: string; cid: string; helper: string; pinned: boolean;
@@ -152,7 +160,13 @@ export type ChatModel = {
   mode: "missing" | "loading" | "hello" | "chat"; busy: boolean; found: number | null; cid: string; helper: string;
   hello?: Hello; topic?: Topic; progress: Progress | null; progressOf: number | null; lines: LineView[];
 };
-// The presses under the box: a ticket's, or an epic's (`epic: true`).
+// The presses of what the chat is about, drawn under the box
+// (obeya-chat.model.js, presses): a ticket's, or an epic's (`epic: true`).
+// For a filed ticket: industry's, its place on Milestones and its release,
+// from industry's view of it (`s.view`) once that is read. For an epic: its
+// own, from the releases. None for a draft or a factory that cannot be
+// read. The frozen band is never among the presses (D5): it is a note over
+// the stream in a ticket's chat, and over the presses in the ticket view.
 type Pressed = NonNullable<ReturnType<typeof presses>>;
 export type EpicRow = Extract<Pressed, { epic: true }>;
 export type TicketRow = Omit<Exclude<Pressed, { epic: true }>, "actions"> & { actions: Act[]; epic?: undefined };
@@ -386,7 +400,7 @@ export type TicketShown = {
   frozen: string | null; actions: Presses["actions"] | null; question: Presses["question"]; stale: string | null;
   ask: { question: string; options: string[] } | null; acts: string[]; pr: string | null | undefined;
   tryIt: { url: string; host: string } | null; release: string | null; inRelease: boolean; debug: boolean;
-  ships: { epic: number; in: string } | null; releases: { slot: string; label: string }[];
+  ships: { epic: number; in: string } | null; releases: { slot: string; label: string }[]; moving: boolean;
   parts: { n: number; title: string; stage: string; words: string }[]; comments: { who: string; at: string; html: string; bot: boolean }[];
 };
 export type TicketAct = Presses["actions"][number];
@@ -413,14 +427,14 @@ export type FirstSays = {
   "chat:file": Nil; "chat:keep": Nil; "chat:change": Nil; "chat:view-ticket": Nil;
   "chat:copied": { ok: boolean; ref: string }; "chat:answer": Said;
   "chat ticket:prioritize": N & { epic?: boolean }; "chat ticket:session": N; "chat ticket:debug": N;
-  "chat:act": Acted; "chat:plan-epic": N; "chat:move": N & { epic?: boolean; to: string; at: number };
+  "chat:act": Acted; "chat:plan-epic": N; "chat ticket:move": N & { epic?: boolean; to: string; at: number };
   "chat:log-show": Nil; "log:hide": Nil;
 };
 export type LaterSays = {
   "dock:menu": { which: string | null }; "mega:close": Nil; "mega board ticket:open-ticket": N; "search:open-ticket": N;
   "mega:open-chat": Cid; "mega dock:list": import("./obeya-route.js").ListRoute; "mega:board": Nil; "mega:pin": Pinned;
   "ticket:file": Nil; "ticket:change": Nil; "ticket board commands:close": Nil; "ticket:answer": Said;
-  "ticket:act": Acted; "ticket:move": N & { to: string };
+  "ticket:act": Acted;
   "board:propose": Nil; "board:cancel": Nil; "board:apply": Nil; "board:move": { pin: Pin; to: string; at: number };
   "board:prepare": { kind: string; name: string; version: string }; "board:approve": Approve;
   "list:close": Nil; "list:sort": { sort: string; dir: string }; "list:filter": { filter: string }; "list:open": Opens;
