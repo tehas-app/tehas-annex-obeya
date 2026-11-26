@@ -78,6 +78,22 @@ test("list: a stage, a release, and every chat by age", () => {
   assert.equal(ch.sort, "at");
 });
 
+test("list, mega and top bar: the releases' own sentence passes through unchanged, only a failed read is the unreadable one (OB-109)", () => {
+  const server = factory(null, { error: "Industry is planning the releases." }).releasesError;
+  assert.equal(server, "Industry is planning the releases.");
+  for (const said of [server, "The releases are not made yet."]) {
+    const p = { releases: null, releasesError: said };
+    for (const release of ["all", "next"]) assert.equal(list(state({ ...p, list: { kind: "release", release } }), {}, NOW).down, said, release);
+    assert.equal(mega(state({ ...p, mega: "milestones" }), {}, NOW).none, said);
+    const b = topbar(state(p));
+    assert.equal(b.tag, "Unreadable");
+    assert.equal(b.title, said);
+    assert.equal(b.label, "Milestones. " + said);
+  }
+  // Tickets whose places could not be read are a failed read whatever the releases say.
+  assert.equal(list(state({ placesUnread: true, list: { kind: "release", release: "all" } }), {}, NOW).down, "The releases cannot be read now.");
+});
+
 test("mega and top bar: releases that cannot be read are said so, never waited for (OB-109)", () => {
   const said = "The releases cannot be read now.", gone = { releases: null, releasesError: factory(null, RELEASES[503]({})).releasesError };
   const ms = mega(state({ ...gone, mega: "milestones" }), {}, NOW);
