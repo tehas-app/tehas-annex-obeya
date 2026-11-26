@@ -61,8 +61,9 @@ export function spec(s, now) {
     return { title: "“" + w + "” in tickets", sub: found.length + " tickets", ready: !!h && !!s.tickets, down, cols: TICKET_COLS, rows: ticketRows(s, found) };
   }
   if (l.kind === "release") {
-    // Unread releases place no ticket, and never load forever (OB-109).
-    const one = l.release !== "all" ? l.release : null, down = s.readable && (s.placesUnread || s.releasesError) ? PLACES_UNREAD : "";
+    // Unread releases place no ticket, and never load forever (OB-109); nor
+    // do none planned, in industry's words (OB-120).
+    const one = l.release !== "all" ? l.release : null, down = !s.readable ? "" : s.placesUnread || s.releasesError ? PLACES_UNREAD : s.noReleases || "";
     const here = ts.filter((t) => !down && (one ? t.release === one : RELS.includes(t.release || "")));
     return { title: one ? releaseTitle(s, one) : "Tickets by release", sub: down ? "" : here.length + " tickets" + (one ? "" : ", in release order"), ready: !!s.tickets && !!s.releases, down, cols: TICKET_COLS, rows: ticketRows(s, here) };
   }

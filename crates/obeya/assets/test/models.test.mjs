@@ -109,6 +109,24 @@ test("list: tickets by release whose releases cannot be read say so, never a pla
   assert.equal(list(state({ tickets: null, readable: false, releases: null, releasesError: none.releasesError, list: { kind: "release", release: "all" } }), {}, NOW).down, DOWN);
 });
 
+test("list and top bar: a factory that plans no releases says so in industry's words, never a placeholder (OB-120)", () => {
+  const said = factory(null, RELEASES[404]({ error: "This factory plans no releases.", planned: false })).noReleases;
+  const none = { releases: null, releasesError: "", noReleases: said };
+  assert.equal(said, "This factory plans no releases.");
+  for (const release of ["all", "current"]) {
+    const m = list(state({ ...none, list: { kind: "release", release } }), {}, NOW);
+    assert.equal(m.down, said, release);
+    assert.deepEqual(m.rows, [], release);
+    assert.equal(m.sub, "", release);
+  }
+  const b = topbar(state(none));
+  assert.equal(b.tag, "–");
+  assert.equal(b.label, "Milestones. " + said);
+  assert.equal(b.title, said);
+  // Unreadable tickets are the factory's words, not the plan's.
+  assert.equal(list(state({ ...none, tickets: null, readable: false, list: { kind: "release", release: "all" } }), {}, NOW).down, DOWN);
+});
+
 test("search: marks the match, and names the release and the chat", () => {
   assert.deepEqual(mark("Faster first load of the console", "load"), ["Faster first ", "load", " of the console"]);
   assert.deepEqual(mark("plain", "zzz"), ["plain", "", ""]);
