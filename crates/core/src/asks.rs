@@ -15,13 +15,13 @@ use crate::decide::releases::Slot;
 pub struct AsCame(Value);
 
 impl AsCame {
-    pub fn of(v: &Value) -> AsCame {
-        AsCame(v.clone())
-    }
-
-    /// For the industry adapter and the fixture alone.
-    pub fn as_json(&self) -> &Value {
-        &self.0
+    /// The value as it came, kept for the pass-on. Every value Obeya
+    /// keeps this way is JSON of its own making (a pin, a press's act, a
+    /// board place), so the writing cannot fail; were it ever to fail,
+    /// null goes, never a half-written value. The adapter embeds an
+    /// `AsCame` whole, being itself the JSON it holds.
+    pub fn of(v: &impl Serialize) -> AsCame {
+        AsCame(serde_json::to_value(v).unwrap_or(Value::Null))
     }
 }
 
