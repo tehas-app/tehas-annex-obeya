@@ -296,10 +296,12 @@ export const shift = async (P, pin, to, at) => {
   const { sheet, cur } = P.S();
   const ok = await action(function* () { mark("move:" + pinNumber(pin)); return yield move(P, pin, to, at); })();
   if (ok && sheet?.kind === "ticket") {
-    // Out of the effect, where the store's writes and reads are in step.
-    const stop = follow(() => P.S().sheet?.save, (v) => v === "saved" && queueMicrotask(() => {
+    // It waits while the view is not saved yet, and ends with the view. The
+    // close is out of the effect, where reads and writes are in step.
+    const stop = follow(() => { const s = P.S().sheet; return s ? s.kind + " " + s.save : ""; }, (v) => (v === "ticket saved" || !v.startsWith("ticket")) && queueMicrotask(() => {
       stop();
-      if (P.S().sheet?.kind === "ticket" && P.S().cur.cid === cur.cid) P.closeSheet();
+      const c = P.S().cur;
+      if (v === "ticket saved" && c.cid === cur.cid && c.n === cur.n) P.closeSheet();
     }));
   }
   return ok;

@@ -160,3 +160,22 @@ test("shift: a move from the ticket view a filed draft opens closes it and stays
   await closed();
   assert.deepEqual(did, ["toast: Moved.", "view closed"]);
 });
+
+test("shift: a view closed before the move is saved ends the wait, so a later view is never closed by it", async () => {
+  const { P, did, store } = viewWith();
+  // The person presses Escape while the move is on its way: the view is
+  // gone when the move writes "saved", so nothing is saved into it.
+  const set = P.set;
+  P.set = (/** @type {any} */ p) => set(p.sheet?.save === "saved" ? { sheet: null } : p);
+  answer = () => new Response(JSON.stringify({ said: "Moved." }), { status: 200 });
+  await shift(P, { issue: 455 }, "next", -1);
+  await closed();
+  // Later, in the same chat: a new ticket view, and a move under the box that writes "saved" into it.
+  did.length = 0;
+  store.actions.patch({ sheet: { kind: "ticket", plan: null, want: false, save: "idle" } });
+  flush();
+  store.actions.patch({ sheet: { kind: "ticket", plan: null, want: false, save: "saved" } });
+  flush();
+  await closed();
+  assert.deepEqual(did, []);
+});
