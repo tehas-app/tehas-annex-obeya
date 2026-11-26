@@ -501,14 +501,8 @@ fn a_request_open_at_the_stop_is_answered_before_the_exit() {
 async fn a_request_still_open_at_the_grace_is_cut_and_the_serve_returns() {
     use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
     let w = crate::common::World::new();
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let at = listener.local_addr().unwrap();
-    let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
     let grace = Duration::from_millis(200);
-    let stopped = async {
-        let _ = stopped.await;
-    };
-    let serving = tokio::spawn(std::sync::Arc::clone(&w.app).serve(listener, stopped, grace));
+    let (stop, serving, at) = w.serving(grace).await;
     let mut conn = tokio::net::TcpStream::connect(at).await.unwrap();
     // The body is asked for and never sent: the request stays open.
     conn.write_all(

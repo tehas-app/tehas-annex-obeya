@@ -168,7 +168,6 @@ fn system(
             let frozen = app.ticket(factory, n).filter(|t| t.frozen);
             let kind = v["state"]["kind"].as_str().unwrap_or("");
             let lines = p.lines(&chat.cid)?;
-            let newest = crate::web::newest_press(&lines, n);
             // D16: a press that waits for the factory, the drafted blueprint
             // a question offers to file, an open session, and a turn the
             // person's own press started.
@@ -189,9 +188,7 @@ fn system(
                     .then(|| format!("{SESSION_IS_OPEN} {SESSION_OPEN}")),
                 turn: decide::blueprint::own_turn(
                     kind,
-                    newest
-                        .as_ref()
-                        .map(|(k, c, at)| (k.as_str(), c.as_deref(), *at)),
+                    crate::web::newest_press(&lines, n),
                     doc.progress().since,
                     &decide::blueprint::others_pressed(&doc.presses(), login),
                 )

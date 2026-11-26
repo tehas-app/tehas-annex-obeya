@@ -62,9 +62,22 @@ pub fn text_frozen(n: u64, kind: &str) -> String {
 pub const CHANGE_TICKET: &str = "Change the ticket";
 /// What the helper says when it offers that press.
 pub const CHANGE_ENDS_GO_AHEAD: &str = "Changing the ticket's text ends any earlier go-ahead.";
-/// The most characters a changed text has: a draft's limit, under
-/// industry's 60,000 bytes.
-pub const CHANGE_CHARS: usize = 20_000;
+/// The most characters a ticket's title has, on one line, as industry
+/// takes it: a draft's, a sub-ticket's and a change's limit.
+pub const TITLE_CHARS: usize = 256;
+/// The most characters a ticket's text has: a draft's, a sub-ticket's and
+/// a change's limit, under industry's 60,000 bytes.
+pub const TEXT_CHARS: usize = 20_000;
+
+/// Whether `title` is one line of 1 to [`TITLE_CHARS`] characters.
+pub fn is_title(title: &str) -> bool {
+    !title.is_empty() && title.chars().count() <= TITLE_CHARS && !title.contains('\n')
+}
+
+/// Why a title is refused, as the helper is told.
+pub fn title_refused() -> String {
+    format!("give a title of one line, at most {TITLE_CHARS} characters")
+}
 
 /// A ticket's title and text as a change would leave them.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -73,31 +86,31 @@ pub struct Edit {
     pub body: String,
 }
 
-/// The change asked for, checked: a title of one line of 1 to 256
-/// characters (the one there when none is given), a text of at most
-/// [`CHANGE_CHARS`], and something that differs from what is there.
+/// The change asked for, checked: a title as [`is_title`] takes it (the
+/// one there when none is given), a text of at most [`TEXT_CHARS`], and
+/// something that differs from what is there.
 pub fn edit_of(
     title_was: &str,
     was: &str,
     title: Option<&str>,
     body: &str,
-) -> Result<Edit, &'static str> {
+) -> Result<Edit, String> {
     let title = title
         .map(str::trim)
         .filter(|t| !t.is_empty())
         .unwrap_or(title_was.trim());
-    if title.is_empty() || title.chars().count() > 256 || title.contains('\n') {
-        return Err("give a title of one line, at most 256 characters");
+    if !is_title(title) {
+        return Err(title_refused());
     }
     let body = body.trim();
     if body.is_empty() {
-        return Err("give the ticket's whole text, with the change");
+        return Err("give the ticket's whole text, with the change".to_owned());
     }
-    if body.chars().count() > CHANGE_CHARS {
-        return Err("the text is too long");
+    if body.chars().count() > TEXT_CHARS {
+        return Err("the text is too long".to_owned());
     }
     if title == title_was.trim() && body == was.trim() {
-        return Err("that is the text as it is");
+        return Err("that is the text as it is".to_owned());
     }
     Ok(Edit {
         title: title.to_owned(),
