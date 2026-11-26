@@ -316,14 +316,7 @@ async fn a_shaped_answer_never_goes_to_the_logbook() {
         Ask::Comment(457),
         json!({"url": "https://tracker.example/acme/issues/457#c1"}),
     );
-    let r = w
-        .call(
-            Method::DELETE,
-            &format!("{F}/chats/{cid}"),
-            Some(json!({"log": true, "answers_ask": false})),
-            Some(&c),
-        )
-        .await;
+    let r = w.remove_chat(&c, &cid, true).await;
     assert_eq!(r.status, 200, "{}", r.text);
     let posted = w.industry.calls(&Ask::Comment(457));
     let Sent::Comment(CommentAsk { text, .. }) = &posted[0].sent else {
