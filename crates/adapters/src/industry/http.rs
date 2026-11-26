@@ -42,6 +42,12 @@ pub const SESSION_HEADER: &str = "x-industry-session";
 /// Filing and presses wait on the tracker through industry.
 const TIMEOUT: Duration = Duration::from_secs(60);
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
+/// TCP keepalive on industry's connections: a connection dropped with no
+/// word, as by a router between, ends after about KEEPALIVE plus three
+/// probes, so industry's stream ends and is asked again rather than staying
+/// open with nothing coming.
+const KEEPALIVE: Duration = Duration::from_secs(15);
+const KEEPALIVE_PROBE: Duration = Duration::from_secs(5);
 const ANSWER_MAX: usize = 4 << 20;
 /// The longest one event of industry's stream may be.
 const EVENT_MAX: usize = 256 << 10;
@@ -70,6 +76,9 @@ impl HttpIndustry {
             .ok_or("the landing site is not an origin")?;
         let mut http = HttpConnector::new();
         http.set_connect_timeout(Some(CONNECT_TIMEOUT));
+        http.set_keepalive(Some(KEEPALIVE));
+        http.set_keepalive_interval(Some(KEEPALIVE_PROBE));
+        http.set_keepalive_retries(Some(3));
         Ok(HttpIndustry {
             client: Client::builder(TokioExecutor::new()).build(http),
             base: base.trim_end_matches('/').to_owned(),

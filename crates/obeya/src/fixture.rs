@@ -6,13 +6,13 @@
 
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
 use serde::Serialize;
 use serde_json::{Value, json};
-use tokio::sync::{broadcast, mpsc};
+use tokio::sync::{broadcast, mpsc, watch};
 
 use crate::tools::Tool;
 use crate::turn;
@@ -329,6 +329,17 @@ fn state_of(kind: &'static str) -> StateOf {
 /// `isFrozen`.
 fn busy(state: &str) -> bool {
     matches!(state, "plan" | "build" | PHASE)
+}
+
+/// Why industry's `/change` refuses a ticket by its own state, in its
+/// words (its wizard's `change`).
+const OWN_RUNS: &str =
+    "a cycle, a blueprint turn or a refresh runs on it. Change it when that stops.";
+
+/// Why ticket `n`'s own text is not changed while it is planned or built,
+/// in industry's words.
+fn being_built(n: u64) -> String {
+    format!("#{n} is being blueprinted or built. Its text can change once that ends.")
 }
 
 /// Obeya's kind for a prototype state, as it reads industry's.
@@ -848,13 +859,29 @@ impl State {
         self.items.get(&n).and_then(|i| i.parent).unwrap_or(n)
     }
 
-    /// A ticket whose text stays as it is (A13): it, or a ticket of its
-    /// epic, is being planned or built.
-    fn text_frozen(&self, n: u64) -> bool {
+    /// Why ticket `n`'s text stays as it is (A13), in industry's words, or
+    /// None. Industry's `/change` and `/text` both read the synced list
+    /// first, with one sentence: it is being planned or built, or a part of
+    /// its epic is. Then the ticket's own state, which a press or a cycle's
+    /// end moves ahead of the list; there each route has its own sentence,
+    /// `own`.
+    fn text_frozen(&self, n: u64, own: impl FnOnce() -> String) -> Option<String> {
+        if self.items.get(&n).is_some_and(|i| busy(&i.state)) {
+            return Some(being_built(n));
+        }
+        // Industry looks among the epic's parts, never at the epic itself.
         let g = self.group(n);
-        self.items
+        if let Some((k, _)) = self
+            .items
             .iter()
-            .any(|(k, i)| self.group(*k) == g && busy(&i.state))
+            .find(|(_, i)| i.parent == Some(g) && busy(&i.state))
+        {
+            return Some(format!(
+                "#{k}, a part of epic #{g}, is being blueprinted or built. \
+                 The epic's tickets keep their text until that ends."
+            ));
+        }
+        self.own(n).is_some_and(|i| busy(&i.state)).then(own)
     }
 
     fn author(n: u64) -> &'static str {
@@ -1656,6 +1683,10 @@ pub struct World {
     /// Whether the person's chats cannot be searched in this world, as when
     /// memory fails (`{"search": "unread"}`).
     search_down: AtomicBool,
+    /// Until when, in the world's milliseconds, industry's stream cannot be
+    /// reached (`{"lost": ms}`); and what ends the stream open at the time.
+    lost_until: AtomicI64,
+    cut: watch::Sender<u64>,
     /// The world's time in milliseconds: the wall clock, or the one
     /// `with_clock` hands it, so tests can set it beside App's.
     clock: Box<dyn Fn() -> i64 + Send + Sync>,
@@ -1675,6 +1706,8 @@ impl World {
             generation: AtomicU64::new(0),
             last: Mutex::new(None),
             search_down: AtomicBool::new(false),
+            lost_until: AtomicI64::new(0),
+            cut: watch::Sender::new(0),
             clock: Box::new(crate::clock::now_ms),
         }
     }
@@ -1692,6 +1725,17 @@ impl World {
     /// Whether a search of the person's chats fails in this world.
     pub fn set_search_down(&self, down: bool) {
         self.search_down.store(down, Ordering::Relaxed);
+    }
+
+    /// Industry's stream out of reach for `ms` from now, by the world's
+    /// clock: the stream open now ends, and every ask of it until then is
+    /// refused. Zero is never.
+    fn lose_stream(&self, ms: i64) {
+        let until = if ms > 0 { self.now() + ms } else { 0 };
+        self.lost_until.store(until, Ordering::Relaxed);
+        if ms > 0 {
+            self.cut.send_modify(|n| *n += 1);
+        }
     }
 
     fn lock(&self) -> MutexGuard<'_, State> {
@@ -1889,7 +1933,6 @@ impl World {
                 }
             });
         }
-        self.tell(Hint::Ticket(Some(BLUEPRINTED)));
         let mut v = self
             .lock()
             .view(BLUEPRINTED, self.now())
@@ -1902,8 +1945,16 @@ impl World {
         Some(reply(200, v))
     }
 
-    fn later(self: &Arc<Self>, n: u64, state: &'static str) {
-        let g = self.lock().generation;
+    /// Ticket `n` moves to prototype state `state` as industry moves it
+    /// after a press or at the end of a cycle: its own cache at once, the
+    /// list and the releases at the next sync pass. Public for the tests
+    /// that end a cycle; `State::moves` is a release move, not this.
+    pub fn moves(self: &Arc<Self>, n: u64, state: &'static str) {
+        let g = {
+            let mut s = self.lock();
+            s.acted.insert(n, state.to_owned());
+            s.generation
+        };
         let world = Arc::clone(self);
         tokio::spawn(async move {
             tokio::time::sleep(MOVES_AFTER).await;
@@ -2021,14 +2072,16 @@ impl World {
 /// `{"tickets": "left-out"}`, answers that leave tickets out, listed (OB-66);
 /// `{"experimental": "on"}`, the debug output and its filing (D17), with
 /// `"report": "none"` for a person who may not file; `{"search": "unread"}`,
-/// a search of the person's chats that cannot be read. A body that cannot
-/// be read is the plain sample.
+/// a search of the person's chats that cannot be read; `{"lost": ms}`,
+/// industry's stream out of reach for that many milliseconds. A body that
+/// cannot be read is the plain sample.
 struct ResetAsk {
     sample: Sample,
     first: bool,
     debug: bool,
     reporter: bool,
     search_down: bool,
+    lost: i64,
 }
 
 impl ResetAsk {
@@ -2064,6 +2117,7 @@ impl ResetAsk {
             debug: b["experimental"] == "on",
             reporter: b["report"] != "none",
             search_down: b["search"] == "unread",
+            lost: b["lost"].as_i64().unwrap_or(0),
         }
     }
 }
@@ -2108,6 +2162,7 @@ impl Fixture for World {
         self.reset(a.sample, now);
         self.set_debug(a.debug, a.reporter);
         self.set_search_down(a.search_down);
+        self.lose_stream(a.lost);
         a.first
     }
 
@@ -2508,6 +2563,7 @@ impl World {
 
     /// A press or a close on ticket `n`, as industry's act takes it.
     async fn act(self: &Arc<Self>, n: u64, act: Act<'_>) -> Said {
+        let closes = matches!(act, Act::Close(_));
         let body = match act {
             Act::Press(Press::Reply { text }) => {
                 json!({"kind": PressKind::Reply.word(), "text": text})
@@ -2633,8 +2689,7 @@ impl World {
                 }
             }
             if let Some(next) = next {
-                w.lock().acted.insert(n, next.to_owned());
-                w.later(n, next);
+                w.moves(n, next);
             }
             let mut v = w.lock().view(n, w.now()).unwrap_or_else(|| json!({}));
             if kind == Some(PressKind::Answer) {
@@ -2645,6 +2700,11 @@ impl World {
         .await;
         // The press as industry keeps it for the ticket's flow (D17).
         w.pressed(n, &pressed, &r);
+        // Industry sends the ticket's hint as it takes a press; a close
+        // sends its own with the list's.
+        if r.ok() && !closes {
+            w.tell(Hint::Ticket(Some(n)));
+        }
         r
     }
 
@@ -2663,11 +2723,8 @@ impl World {
             if !s.items.contains_key(&n) {
                 return reply(404, json!({"error": "There is nothing here by that name."}));
             }
-            if s.text_frozen(n) {
-                return reply(
-                    409,
-                    json!({"error": format!("#{n} is being planned or built, or a part of its epic is. Its text stays as it is until that ends.")}),
-                );
+            if let Some(why) = s.text_frozen(n, || being_built(n)) {
+                return reply(409, json!({"error": why}));
             }
             s.points.entry(n).or_default().push(point.to_owned());
         }
@@ -2702,11 +2759,8 @@ impl World {
             if !s.items.contains_key(&n) {
                 return reply(404, json!({"error": "There is nothing here by that name."}));
             }
-            if s.text_frozen(n) {
-                return reply(
-                    409,
-                    json!({"error": format!("#{n} is being planned or built, or a part of its epic is. Its text stays as it is until that ends.")}),
-                );
+            if let Some(why) = s.text_frozen(n, || OWN_RUNS.to_owned()) {
+                return reply(409, json!({"error": why}));
             }
             let was = s.items.get(&n).map(|i| (i.title.clone(), s.body_of(n, i)));
             let changed = was.as_ref().is_none_or(|(t, b)| t != title || b != text);
@@ -2920,14 +2974,19 @@ impl Industry for FixtureIndustry {
 
     fn hints<'a>(&'a self, on: On<'a>) -> Fut<'a, Result<mpsc::Receiver<Hint>, Down>> {
         Box::pin(async move {
-            if on.factory != FACTORY {
+            if on.factory != FACTORY || self.0.now() < self.0.lost_until.load(Ordering::Relaxed) {
                 return Err(Down::Unreachable);
             }
             let mut rx = self.0.events.subscribe();
+            let mut cut = self.0.cut.subscribe();
             let (tx, out) = mpsc::channel(64);
             tokio::spawn(async move {
                 loop {
-                    match rx.recv().await {
+                    let h = tokio::select! {
+                        h = rx.recv() => h,
+                        _ = cut.changed() => return,
+                    };
+                    match h {
                         Ok(h) => {
                             if tx.send(h).await.is_err() {
                                 return;

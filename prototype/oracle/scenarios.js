@@ -38,7 +38,8 @@
 //                       #424, whose pull requests industry could not read;
 //                       with "left-out", of answers that leave #455 and
 //                       #456 out, #444 unread and #424's pull requests read
-//                       in part (OB-66)
+//                       in part (OB-66); with "stream-lost", of industry's
+//                       stream out of reach for REACH.out
 //   p.reload()          reload the page at its address, once it is drawn
 //   p.back(), p.forward() the browser's buttons
 //
@@ -65,7 +66,7 @@
 // it first.
 
 import { DEADLINE } from "./poll.js";
-import { HOLD, LAG, TOUR_SHEET, newsAt } from "./product.js";
+import { HOLD, LAG, REACH, REACH_BUILT, TOUR_SHEET, newsAt } from "./product.js";
 
 /** @type {{ name: string, run: (p: any, check: (what: string, ok: boolean) => void) => Promise<void>, built?: boolean }[]} */
 export const scenarios = [];
@@ -1196,11 +1197,15 @@ scenario("frozen work is the person's to move and prioritize; its hold stays off
   check("an epic being worked on has its release to choose", !!await p.one('#obeya-presses select[aria-label="Release of epic #412"]') && !!p.byText("#obeya-presses .obeya-btn", "Prioritize"));
 });
 
+/** #455's release in its ticket view, and under the chat's box. @param {any} p */
+const viewRelease = (p) => p.d.querySelector('#obeya-sheet .obeya-sheet-pin select[aria-label="Release of #455"]');
+/** @param {any} p */
+const boxRelease = (p) => p.d.querySelector('#obeya-presses select[aria-label="Release of #455"]');
+
 scenario("a release chosen in the ticket view is busy until the move is made, as under the box", async (p, check) => {
   await p.goto("/t/455");
   await p.press(".obeya-topic-open");
-  const q = () => p.d.querySelector('#obeya-sheet .obeya-sheet-pin select[aria-label="Release of #455"]');
-  const under = () => p.d.querySelector('#obeya-presses select[aria-label="Release of #455"]');
+  const q = () => viewRelease(p), under = () => boxRelease(p);
   const sel = await p.until(q);
   check("the ticket view has its release, free to choose", !!sel && !sel.disabled && sel.getAttribute("aria-busy") !== "true");
   const to = sel && [...sel.options].find((o) => !o.selected && /^0\.9/.test(o.textContent));
@@ -1224,6 +1229,33 @@ scenario("a release chosen in the ticket view is busy until the move is made, as
   const last = () => { const all = [...col(p, "next").querySelector(".obeya-board-list").children], sep = all.findIndex((e) => e.matches(".obeya-board-sep")); return all[(sep < 0 ? all.length : sep) - 1]; };
   check("on the board it is last in 0.9, as a release chosen under the box puts it",
     await p.until(() => inCol(p, "next", 455) && last()?.dataset.obeyaN === "455"));
+});
+
+scenario("a release chosen in the ticket view closes the view on the ticket's chat, as a press there does", async (p, check) => {
+  const sheet = () => p.d.getElementById("obeya-sheet");
+  const q = () => viewRelease(p);
+  await p.goto("/t/455");
+  await p.press(".obeya-topic-open");
+  await p.until(q);
+  // The view may be drawn again as its reads land, so its release is read
+  // once the page is quiet, as a person would choose it.
+  await p.quiet();
+  const sel = q();
+  check("the ticket view is open, with its address", !!sel && sheet().open && p.route() === "/t/455?view=ticket");
+  // Whichever release it is not in now.
+  const to = sel && [...sel.options].find((o) => !o.selected);
+  check("another release to choose", !!to);
+  // Focus is on the release, as a person choosing it has it there.
+  sel.focus();
+  sel.value = to.value;
+  sel.dispatchEvent(new p.w.Event("change", { bubbles: true }));
+  check("once moved, the view closes on the ticket's chat", await p.until(() => !sheet().open && p.route() === "/t/455"
+    && boxRelease(p)?.selectedOptions[0]?.textContent === to.textContent));
+  check("the focus is not left in the closed view", !sheet().contains(p.d.activeElement));
+  // The view's address is replaced, as its close button does: back does not
+  // open it again.
+  await traverse(p, p.back);
+  check("so back does not open it again", p.route() === "/t/455" && !sheet().open);
 });
 
 // ---- Closing a ticket (D15) ----
@@ -1906,6 +1938,32 @@ scenario("a hit names who said it: the person, the helper by name, or a note", a
   await p.goto("/?list=search&in=chats&q=dark");
   const from = await p.until(() => { const rs = p.all("#obeya-list-body tbody tr"); return p.d.getElementById("obeya-list").open && rs.length ? rs.map((r) => r.cells[1].textContent) : null; });
   check("the list says the same, From", !!from && from.includes(me) && !from.includes("Helper"));
+});
+
+// The page is told when industry's stream is out of reach (OB-68): the note
+// a refused stream shows, with the reason, within the server's first wait,
+// and until events flow again. A passing note shows over it and gives way
+// to it again, so its going is the stream coming back.
+scenario("industry's stream out of reach shows the page is not live, until it is back", async (p, check) => {
+  const reason = "Live updates cannot be reached; trying again.";
+  const said = "Asked for a blueprint for 1 ticket of epic #447. 1 is on hold.";
+  const note = () => p.all(".obeya-toast").find((t) => !t.hidden && t.textContent === reason);
+  const start = Date.now();
+  await p.goto("/t/447", "stream-lost");
+  const drawn = Date.now();
+  const shown = await p.until(note);
+  check("the page says it is not live, with the reason, within the first wait", !!shown && Date.now() - drawn < REACH.backoff);
+  await p.press("#obeya-presses .obeya-btn", "Ask for a blueprint");
+  check("a passing note shows over it", !!await toastSays(p, said));
+  check("and gives way to the reason again, while industry is still out of reach", !!await p.until(note) && Date.now() - start < REACH.out);
+  // The built server says back only once the stream has stayed open, so
+  // its wait follows the built steps; the prototype's is REACH.out.
+  const gone = await p.until(() => !note(), process.env.OBEYA_BASE_URL ? REACH_BUILT.wait : REACH.out + DEADLINE);
+  check("it clears by itself once industry is back", gone);
+  check("and not before", Date.now() - start >= REACH.out);
+  await p.goto("/");
+  await p.wait(REACH.backoff);
+  check("a page whose stream is live says nothing of it", !note());
 });
 
 scenario("removing and clearing reach the search too", async (p, check) => {
