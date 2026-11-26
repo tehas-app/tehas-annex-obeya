@@ -1272,6 +1272,13 @@ class PageModelsPure(unittest.TestCase):
                      "return `at ${n}`;", "return `${fmt(at)}`;"):
             self.assertFalse(self.caught(line), line)
 
+    def test_locale_compare_is_caught(self):
+        for line in ("return String(x).localeCompare(String(y));", "return a.title . localeCompare (b.title, \"en\");"):
+            self.assertTrue(self.caught(line), line)
+        for line in ("return z.compare(String(x), String(y));", "// sorted as localeCompare would, by Local's compare",
+                     "const localeCompared = order.compare(a, b);"):
+            self.assertFalse(self.caught(line), line)
+
     def test_date_parse_is_caught(self):
         self.assertTrue(self.caught('const t = Date.parse(r.at || "");'))
         self.assertFalse(self.caught("const t = parse(r.at); const u = r.date.parsed;"))

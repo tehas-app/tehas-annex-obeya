@@ -412,8 +412,16 @@
 # legacy form or an impossible date (never rolled over) is no time, hard
 # rule 4. The first view by 524 bytes of script. The board grows by 110
 # inside its lines.
+# Raised for OB-114, as the owner's ruling of 2026-11-26 allows a needed
+# correctness change: OB-114: the list's model reads no locale, hard rule
+# 5; the owner, 2026-11-26. The list sorted words by localeCompare with no
+# locale, the browser's collation read inside a model. The page builds an
+# Intl.Collator for the person's locale (compare, in obeya-parts.render.js,
+# which the first view loads) and hands its compare to the models in
+# Local. The first view by 138 bytes of script. The total grows by 162,
+# the list and its island by 24 each, inside their lines.
 library solid 123689
-page obeya 217280 59699
+page obeya 217418 59699
 total obeya 409341 111409
 lazy account 4507
 lazy acts 40938
