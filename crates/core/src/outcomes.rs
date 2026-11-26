@@ -58,7 +58,7 @@ pub struct Refusal {
 }
 
 /// The kinds of no Obeya tells apart. Only industry's reader maps statuses
-/// to them.
+/// to them, by `STATUSES`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Why {
     /// 400: the ask is not one industry takes.
@@ -84,35 +84,58 @@ pub enum Why {
     Other,
 }
 
+/// Industry's statuses, one for each kind of no, both ways: industry's
+/// reader reads a status into a `Why` by it, and a refusal the fixture and
+/// the fakes play writes its status from it. A status it does not name is
+/// `Failed` at 500 or above, and `Other` below, which writes 418.
+const STATUSES: [(Why, u16); 8] = [
+    (Why::Invalid, 400),
+    (Why::Denied, 401),
+    (Why::Forbidden, 403),
+    (Why::Missing, 404),
+    (Why::Conflict, 409),
+    (Why::TooLarge, 413),
+    (Why::Failed, 503),
+    (Why::Late, 504),
+];
+
+impl Why {
+    fn of_status(status: u16) -> Why {
+        match STATUSES.iter().find(|(_, s)| *s == status) {
+            Some((why, _)) => *why,
+            None if status >= 500 => Why::Failed,
+            None => Why::Other,
+        }
+    }
+
+    fn status(self) -> u16 {
+        STATUSES
+            .iter()
+            .find(|(w, _)| *w == self)
+            .map_or(418, |(_, s)| *s)
+    }
+}
+
 impl Refusal {
     /// A refusal as the fixture and the fakes play it. The status for
     /// `Display` follows `why`.
     pub fn new(why: Why, said: Option<&str>) -> Refusal {
-        let status = match why {
-            Why::Invalid => 400,
-            Why::Denied => 401,
-            Why::Forbidden => 403,
-            Why::Missing => 404,
-            Why::Conflict => 409,
-            Why::TooLarge => 413,
-            Why::Failed => 503,
-            Why::Late => 504,
-            Why::Other => 418,
-        };
         let body = Verbatim::of_no(said);
         Refusal {
             why,
             said: said.map(str::to_owned),
-            status,
+            status: why.status(),
             body,
         }
     }
 
     /// A refusal as industry gave it: its status and its body as they
-    /// came. Only industry's reader builds one this way.
-    pub fn answered(why: Why, said: Option<String>, status: u16, body: Verbatim) -> Refusal {
+    /// came, the kind of no read from the status. Only industry's reader
+    /// builds one this way, for a status that is no yes, and for a 401
+    /// only on the one call made with no session.
+    pub fn answered(said: Option<String>, status: u16, body: Verbatim) -> Refusal {
         Refusal {
-            why,
+            why: Why::of_status(status),
             said,
             status,
             body,
