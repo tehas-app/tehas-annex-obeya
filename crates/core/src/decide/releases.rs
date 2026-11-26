@@ -4,6 +4,7 @@
 use std::collections::BTreeMap;
 
 use crate::answers::{Pin, ReleasesAnswer};
+use crate::outcomes::{Fail, Why};
 
 /// A release a person plans with: the latest release's minor, which takes
 /// patches, the minor worked toward, or the backlog.
@@ -100,6 +101,27 @@ pub fn epic_refused(epic: Option<u64>, from: Option<Slot>, to: Slot) -> Option<S
             "Epic #{e} goes to the next release or later: the current release takes bugs and chores only."
         )
     })
+}
+
+/// A write a person makes to the releases, as the person (D10, D13).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Write {
+    Apply,
+    Move,
+    Prepare,
+    Release,
+}
+
+/// Whether a write changed the releases, so the factory's pages are told:
+/// read from industry's outcome, never from Obeya's own reply. Industry's
+/// yes changed them. A refused release may still have changed them: an
+/// automatic bump whose release gained a ticket is closed (D13).
+pub fn changed<T>(write: Write, outcome: &Result<T, Fail>) -> bool {
+    match outcome {
+        Ok(_) => true,
+        Err(Fail::Refused(r)) => write == Write::Release && r.why == Why::Conflict,
+        Err(Fail::Down(_) | Fail::Unreadable) => false,
+    }
 }
 
 /// Where a ticket that is not in an epic went, by its release slot, as the

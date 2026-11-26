@@ -16,12 +16,12 @@ pub struct AsCame(Value);
 
 impl AsCame {
     /// The value as it came, kept for the pass-on. Every value Obeya
-    /// keeps this way is JSON of its own making (a pin, a press's act, a
-    /// board place), so the writing cannot fail; were it ever to fail,
-    /// null goes, never a half-written value. The adapter embeds an
-    /// `AsCame` whole, being itself the JSON it holds.
-    pub fn of(v: &impl Serialize) -> AsCame {
-        AsCame(serde_json::to_value(v).unwrap_or(Value::Null))
+    /// keeps this way is already a `Value`: read off the wire, or written
+    /// by `json!` here (a pin, a press's act, a board place). There is
+    /// nothing left to serialise and nothing that can fail. The adapter
+    /// embeds an `AsCame` whole, being itself the JSON it holds.
+    pub fn of(v: Value) -> AsCame {
+        AsCame(v)
     }
 }
 

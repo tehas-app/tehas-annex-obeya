@@ -661,7 +661,7 @@ async fn a_ticket_chat_is_made_on_first_open_and_presses_go_to_industry() {
 }
 
 #[tokio::test]
-async fn a_state_that_does_not_read_gives_the_page_no_stage_at_all() {
+async fn a_state_that_does_not_read_makes_the_ticket_view_unreadable() {
     // The page is never given a stage the server guessed: a state that
     // does not read makes the ticket's view unreadable (rule 4, A6,
     // OB-46), and the page is told so. A whole view whose state reads
@@ -712,7 +712,7 @@ async fn a_frozen_ticket_is_not_held_and_its_comments_wait() {
     assert_eq!(
         w.industry.calls(&Ask::Move)[0].sent,
         Sent::Move(MoveAsk {
-            pin: AsCame::of(&json!({"issue": 440})),
+            pin: AsCame::of(json!({"issue": 440})),
             to: Place::Slot(Slot::Next),
             at: Some(0),
             basis: None,
@@ -1631,7 +1631,7 @@ async fn releases_pass_through_with_industrys_reasons() {
     assert_eq!(
         w.industry.calls(&Ask::Apply)[0].sent,
         Sent::Apply(ApplyAsk {
-            basis: AsCame::of(&json!("x"))
+            basis: AsCame::of(json!("x"))
         })
     );
 }
@@ -3752,6 +3752,76 @@ async fn industrys_stream_that_opens_and_drops_is_not_told_as_back() {
         "{said:?}"
     );
     assert_eq!(reaches(&said), [UNREACHABLE, ""], "{said:?}");
+}
+
+/// A steady stream that then opens and drops at once, again and again, is
+/// told as out of reach once the run has gone on for the hang (4 s), as an
+/// unanswered ask is, though each ask opens it and hears the queue; and as
+/// back once one stays open for `STEADY` (OB-98).
+#[tokio::test(start_paused = true)]
+async fn industrys_stream_that_was_steady_and_then_opens_and_drops_is_told() {
+    let (w, c) = signed_in().await;
+    let mut live = stream(&w, &c).await;
+    asked(&w, 1).await;
+    let mut said = said_in(&mut live, std::time::Duration::from_secs(11)).await;
+    assert!(reaches(&said).is_empty(), "{said:?}");
+    w.industry.hints_flap(true);
+    w.industry.hints_end();
+    let start = tokio::time::Instant::now();
+    said.extend(told(&mut live, |e| e.event == "reach").await);
+    assert!(
+        start.elapsed() >= std::time::Duration::from_secs(4)
+            && start.elapsed() < std::time::Duration::from_secs(5),
+        "after {:?}: {said:?}",
+        start.elapsed()
+    );
+    assert!(w.industry.streams.load(std::sync::atomic::Ordering::SeqCst) >= 4);
+    w.industry.hints_flap(false);
+    said.extend(told(&mut live, |e| e.event == "reach" && e.data["error"] == "").await);
+    assert_eq!(reaches(&said), [UNREACHABLE, ""], "{said:?}");
+}
+
+/// Opens that drop at once, each after a slow read of the tickets, are
+/// told as out of reach all the same: the time open is counted from when
+/// the steady time starts, after the read, not from before it (OB-98).
+#[tokio::test(start_paused = true)]
+async fn industrys_stream_that_opens_and_drops_after_a_slow_read_is_told() {
+    let (w, c) = signed_in().await;
+    let mut live = stream(&w, &c).await;
+    asked(&w, 1).await;
+    let mut said = said_in(&mut live, std::time::Duration::from_secs(11)).await;
+    assert!(reaches(&said).is_empty(), "{said:?}");
+    // Each read takes 6 s: the one as the stream opens and the one for the
+    // queue it sends, 12 s in all, more than `STEADY`, while the time from
+    // the steady time's start to the drop is 6 s, less than it.
+    w.industry.tickets_take(std::time::Duration::from_secs(6));
+    w.industry.hints_flap(true);
+    w.industry.hints_end();
+    said.extend(told(&mut live, |e| e.event == "reach").await);
+    w.industry.tickets_take(std::time::Duration::ZERO);
+    w.industry.hints_flap(false);
+    said.extend(told(&mut live, |e| e.event == "reach" && e.data["error"] == "").await);
+    assert_eq!(reaches(&said), [UNREACHABLE, ""], "{said:?}");
+}
+
+/// One open that drops at once, then a stream that stays, is not told.
+#[tokio::test(start_paused = true)]
+async fn one_drop_of_industrys_stream_then_a_steady_one_is_not_told() {
+    let (w, c) = signed_in().await;
+    let mut live = stream(&w, &c).await;
+    asked(&w, 1).await;
+    let mut said = said_in(&mut live, std::time::Duration::from_secs(11)).await;
+    w.industry.hints_flap(true);
+    w.industry.hints_end();
+    asked(&w, 2).await;
+    w.industry.hints_flap(false);
+    said.extend(said_in(&mut live, std::time::Duration::from_secs(30)).await);
+    assert_eq!(
+        w.industry.streams.load(std::sync::atomic::Ordering::SeqCst),
+        3,
+        "{said:?}"
+    );
+    assert!(reaches(&said).is_empty(), "{said:?}");
 }
 
 /// A page whose stream missed events, as it was slow to read, is told how

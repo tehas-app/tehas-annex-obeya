@@ -645,16 +645,19 @@ pub(super) const NOT_A_PRESS: &str = "That is not a press.";
 
 /// The page's view of a ticket from industry: its answer with Obeya's
 /// stage and frozen added, and where to try it in place of the preview:
-/// whenever its preview is up, at any stage (D40).
-pub(super) fn with_stage(app: &App, factory: &str, n: u64, view: Verbatim) -> PageView {
+/// whenever its preview is up, at any stage (D40). `state` is the very
+/// one the caller read from this answer: an answer that does not read as
+/// a view never reaches here, so the server writes no kind, stage or
+/// frozen of its own guessing (rule 4, the beta boss's F4 of 2026-11-26).
+pub(super) fn with_stage(
+    app: &App,
+    factory: &str,
+    n: u64,
+    state: &obeya_core::answers::ViewState,
+    view: Verbatim,
+) -> PageView {
     let mut plain = view;
     plain.plain_view();
-    // The state is read as its own type. One that does not read is given
-    // no kind, no stage and no frozen by the server: the page keeps the
-    // list's own words for it, never a stage this server guessed (rule 4).
-    let state = plain
-        .fields()
-        .read_as::<obeya_core::answers::ViewState>("state");
     let mut doc = plain.into_fields();
     // A document that is not an object is passed through as it came.
     if doc.is_object_it() {
@@ -662,23 +665,14 @@ pub(super) fn with_stage(app: &App, factory: &str, n: u64, view: Verbatim) -> Pa
         let link = decide::tickets::try_it(preview.as_ref());
         doc.drop_keys(&["preview"]);
         doc.set("tryIt", &link);
-        if let Some(s) = &state {
-            // The page names a plugin's phase by Obeya's kind, as on the list.
-            let kind = s.obeya_kind();
-            doc.set_in("state", "kind", &kind);
-            doc.set("stage", &decide::state::stage(&kind));
-            let listed = app.ticket(factory, n);
-            let frozen = decide::state::frozen_now(
-                &kind,
-                listed.as_ref().map(|t| (t.frozen, t.kind.as_str())),
-            );
-            doc.set("frozen", &frozen);
-        } else {
-            // A state that does not read is said with the one word Obeya
-            // has for an unreadable stage, and gets no stage and no frozen
-            // of the server's making: never a stage guessed (rule 4).
-            doc.set_in("state", "says", &decide::state::stage_name(""));
-        }
+        // The page names a plugin's phase by Obeya's kind, as on the list.
+        let kind = state.obeya_kind();
+        doc.set_in("state", "kind", &kind);
+        doc.set("stage", &decide::state::stage(&kind));
+        let listed = app.ticket(factory, n);
+        let frozen =
+            decide::state::frozen_now(&kind, listed.as_ref().map(|t| (t.frozen, t.kind.as_str())));
+        doc.set("frozen", &frozen);
     }
     PageView { doc }
 }
@@ -829,7 +823,7 @@ async fn press_sent(
         ..LineData::default()
     };
     pressed(app, who, factory, n, (&said, data, waits), here);
-    let view = with_stage(app, factory, n, answer.doc);
+    let view = with_stage(app, factory, n, &answer.read.state, answer.doc);
     Ok(Done { said, view })
 }
 
@@ -942,7 +936,7 @@ pub(super) async fn close(
         None,
     );
     let said = obeya_core::plain::sentence(&decide::closing::close_said(&closed.said));
-    let view = with_stage(app, factory, n, closed.view.doc);
+    let view = with_stage(app, factory, n, &closed.view.read.state, closed.view.doc);
     Ok(Done { said, view })
 }
 
@@ -1292,8 +1286,8 @@ pub(super) async fn choose(
             // The stored offer's pin and slot go as they came, and a yes of
             // any shape is the move made (owner's call 5).
             let ask = MoveAsk {
-                pin: AsCame::of(&json!(pin)),
-                to: Place::AsCame(AsCame::of(&json!(to))),
+                pin: AsCame::of(json!(pin)),
+                to: Place::AsCame(AsCame::of(json!(to))),
                 at: None,
                 basis: None,
             };
@@ -1809,7 +1803,8 @@ const HANG: Duration = Duration::from_secs(4);
 
 /// How long industry's stream must stay open before it counts as back: the
 /// pages are told so and the waits begin again. One that opens and drops
-/// at once is asked again after the waits, and tells the pages nothing.
+/// before that is asked again after the waits, and a run of such ones is
+/// told as out of reach once it has gone on for `HANG` (`decide::reach`).
 const STEADY: Duration = Duration::from_secs(10);
 
 /// Why `upstream` ended.
@@ -1827,10 +1822,14 @@ pub(super) enum Ended {
 /// page open: each hint read again and passed on. While it cannot be
 /// reached it is asked again, each wait twice the last, and the person's
 /// pages are told so before the first wait, or once an ask has gone
-/// unanswered for `HANG`, and again once it has stayed open for `STEADY`:
-/// back is told only then, never as this ends. It says why it ended.
+/// unanswered for `HANG`, or once connections that each dropped before
+/// `STEADY` have gone on for `HANG`, and again once one has stayed open for
+/// `STEADY`: back is told only then, never as this ends. It says why it
+/// ended.
 pub(super) async fn upstream(app: &Arc<App>, factory: &str, login: &str) -> Ended {
     let mut backoff = FIRST_WAIT;
+    let start = tokio::time::Instant::now();
+    let mut drops = decide::reach::Drops::default();
     loop {
         if app.hub.listening(login) == 0 {
             return Ended::Idle;
@@ -1876,11 +1875,23 @@ pub(super) async fn upstream(app: &Arc<App>, factory: &str, login: &str) -> Ende
             }
             Ok(mut rx) => {
                 let _ = app.refresh(factory, &session).await;
+                // One moment for both the steady time and the run of short
+                // ones, so a slow read cannot make a short one steady to
+                // one and not the other.
+                let opened = start.elapsed();
                 let steady = tokio::time::sleep(STEADY);
                 tokio::pin!(steady);
                 let mut settled = false;
                 loop {
                     tokio::select! {
+                        // The steady time first: once it has passed, as
+                        // while a hint was read, it is told before a drop.
+                        biased;
+                        () = &mut steady, if !settled => {
+                            settled = true;
+                            backoff = FIRST_WAIT;
+                            app.reach(factory, login, true);
+                        }
                         h = rx.recv() => match h {
                             None => break,
                             Some(h) => {
@@ -1891,11 +1902,6 @@ pub(super) async fn upstream(app: &Arc<App>, factory: &str, login: &str) -> Ende
                                 }
                             }
                         },
-                        () = &mut steady, if !settled => {
-                            settled = true;
-                            backoff = FIRST_WAIT;
-                            app.reach(factory, login, true);
-                        }
                         () = tokio::time::sleep(Duration::from_secs(15)) => {
                             if app.hub.listening(login) == 0 {
                                 return Ended::Idle;
@@ -1903,13 +1909,33 @@ pub(super) async fn upstream(app: &Arc<App>, factory: &str, login: &str) -> Ende
                         }
                     }
                 }
+                drops = drops.after(opened, start.elapsed(), STEADY);
                 if !settled {
-                    tokio::time::sleep(backoff).await;
+                    let due = drops.due(HANG).map(|d| start + d);
+                    rest(app, factory, login, backoff, due).await;
                     backoff = (backoff * 2).min(Duration::from_secs(30));
                 }
             }
         }
     }
+}
+
+/// The wait of `wait` before industry's stream is asked again. A run of
+/// short connections that falls `due` before it ends is told as out of
+/// reach then, as one already due is at once.
+async fn rest(
+    app: &Arc<App>,
+    factory: &str,
+    login: &str,
+    wait: Duration,
+    due: Option<tokio::time::Instant>,
+) {
+    let end = tokio::time::Instant::now() + wait;
+    if let Some(due) = due.filter(|d| *d < end) {
+        tokio::time::sleep_until(due).await;
+        app.reach(factory, login, false);
+    }
+    tokio::time::sleep_until(end).await;
 }
 
 /// What the helper says once a draft is filed: where the tickets are, and

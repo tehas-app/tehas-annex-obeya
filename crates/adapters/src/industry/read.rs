@@ -246,8 +246,10 @@ pub(crate) fn stream_refused(status: u16, bytes: &[u8]) -> Down {
 }
 
 /// One event of industry's stream, its framing taken off, as a hint. A
-/// comment (`: keep`) is none, and so is an event whose data does not
-/// read: what cannot be read is never acted on (A6, OB-46).
+/// comment (`: keep`) is none, and so is an event whose framing or
+/// envelope does not read: what cannot be read is never acted on
+/// (A6, OB-46). A ticket event whose data does not read is still a hint
+/// to re-read the list (`hint_of`).
 pub fn hint(bytes: &[u8]) -> Option<Hint> {
     event(bytes).and_then(|(kind, data)| hint_of(&kind, data.as_bytes()))
 }
@@ -274,20 +276,25 @@ fn event(bytes: &[u8]) -> Option<(String, String)> {
 }
 
 /// A hint of kind `kind` whose data is `data`. A kind whose data Obeya
-/// reads (`ticket`, `refill`) is a hint only when that data reads: an
-/// event whose data does not read is no hint, and Obeya never refreshes
-/// for a ticket or a release it guessed (A6, OB-46). A factory event
-/// without its envelope is no hint either; a kind Obeya does not act on
-/// is `Other`.
+/// reads (`ticket`, `refill`) is a hint only when that data reads: Obeya
+/// never acts for a ticket or a release it guessed (A6, OB-46). A ticket
+/// event whose data does not read still re-reads the list, as `Tickets`:
+/// the event said something changed, and a list left to stand is the
+/// older lie (the beta boss's F7 of 2026-11-26) — the page is told, and
+/// Obeya claims no ticket number it could not read. A factory event
+/// without its envelope is no hint; a kind Obeya does not act on is
+/// `Other`.
 pub fn hint_of(kind: &str, data: &[u8]) -> Option<Hint> {
     match kind {
         "tickets" => Some(Hint::Tickets),
         "queue" => Some(Hint::Queue),
         "releases" => Some(Hint::Releases),
-        "ticket" => Verbatim::parse(data)
-            .ok()
-            .and_then(|d| d.read::<TicketHint>())
-            .map(|t| Hint::Ticket(t.issue)),
+        "ticket" => Some(
+            Verbatim::parse(data)
+                .ok()
+                .and_then(|d| d.read::<TicketHint>())
+                .map_or(Hint::Tickets, |t| Hint::Ticket(t.issue)),
+        ),
         "refill" => Verbatim::parse(data)
             .ok()
             .and_then(|d| d.read::<RefillHint>())

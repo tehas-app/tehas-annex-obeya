@@ -468,9 +468,9 @@ async fn a_move_the_helper_proposes_goes_to_the_end_of_the_release() {
     assert_eq!(
         sent.last().unwrap().sent,
         Sent::Move(MoveAsk {
-            pin: AsCame::of(&json!({"issue": 457})),
+            pin: AsCame::of(json!({"issue": 457})),
             // The stored offer's word, as it came (owner's call 5).
-            to: Place::AsCame(AsCame::of(&json!("next"))),
+            to: Place::AsCame(AsCame::of(json!("next"))),
             at: None,
             basis: None,
         })
@@ -639,8 +639,9 @@ async fn a_press_on_a_ticket_that_cannot_be_read_is_never_offered_unchecked() {
 #[tokio::test]
 async fn a_press_whose_rule_does_not_read_is_refused_as_unreadable() {
     // A rule without its enabled to read is not a disabled, and no
-    // enabled of the server's making: the press is refused as unreadable,
-    // and no button is offered (rule 4, A6, OB-46).
+    // enabled of the server's making: the view no longer reads whole, so
+    // the press is refused as unreadable, and no button is offered
+    // (rule 4, A6, OB-46).
     let w = World::new();
     let c = w.sign_in("alice").await;
     w.call(Method::GET, &format!("{F}/tickets"), None, Some(&c))
@@ -664,7 +665,7 @@ async fn a_press_whose_rule_does_not_read_is_refused_as_unreadable() {
         .map(|r| serde_json::from_str(r).unwrap())
         .collect();
     assert_eq!(
-        told[0]["error"], "that ticket's presses could not be read",
+        told[0]["error"], "that ticket's view could not be read",
         "{told:?}"
     );
     let l = lines(&w, &c, &cid).await;
@@ -678,8 +679,8 @@ async fn a_press_whose_rule_does_not_read_is_refused_as_unreadable() {
 #[tokio::test]
 async fn an_answer_to_a_question_that_does_not_read_is_refused() {
     // The choices are read as the question's own type: a question that
-    // does not read offers no choice, and the answer is refused, never
-    // matched against a guess (rule 4).
+    // does not read makes the whole view unreadable, and the answer is
+    // refused as unreadable, never matched against a guess (rule 4).
     let w = World::new();
     let c = w.sign_in("alice").await;
     w.call(Method::GET, &format!("{F}/tickets"), None, Some(&c))
@@ -702,7 +703,7 @@ async fn an_answer_to_a_question_that_does_not_read_is_refused() {
         .map(|r| serde_json::from_str(r).unwrap())
         .collect();
     assert_eq!(
-        told[0]["error"], "give one of the question's choices word for word",
+        told[0]["error"], "that ticket's view could not be read",
         "{told:?}"
     );
 }
@@ -712,7 +713,9 @@ async fn a_ticket_part_that_does_not_read_is_null_to_the_model_never_a_guess() {
     // The ticket data of the turn's first words: a state that does not
     // read reaches the model as null says and a null text, and the
     // session and turn it would have carried go with it, never a kind of
-    // the server's making (rule 4).
+    // the server's making (rule 4). The brief marks the view unreadable,
+    // so a null `pending` is never read by the model as "nothing waits"
+    // (the beta boss's F1 of 2026-11-26).
     let w = World::new();
     let c = w.sign_in("alice").await;
     w.call(Method::GET, &format!("{F}/tickets"), None, Some(&c))
@@ -735,6 +738,7 @@ async fn a_ticket_part_that_does_not_read_is_null_to_the_model_never_a_guess() {
         serde_json::from_str(prompt[at + AT.len()..].lines().next().unwrap()).unwrap();
     assert_eq!(brief["says"], Value::Null, "{brief}");
     assert_eq!(brief["text"], Value::Null, "{brief}");
+    assert_eq!(brief["unreadable"], json!(true), "{brief}");
     assert!(
         brief.get("session").is_none() && brief.get("turn").is_none(),
         "{brief}"

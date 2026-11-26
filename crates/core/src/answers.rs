@@ -1168,10 +1168,13 @@ impl Verbatim {
             }
         };
         let v = &mut self.doc.val;
-        if let Some(state) = v
-            .get_mut("state")
-            .filter(|s| !is_held(s["kind"].as_str().unwrap_or("")))
-        {
+        // The state's kind read as text: one that does not read decides
+        // nothing, and its sentence is left as industry sent it.
+        if let Some(state) = v.get_mut("state").filter(|s| {
+            s.get("kind")
+                .and_then(Value::as_str)
+                .is_some_and(|k| !is_held(k))
+        }) {
             at(state, "says");
         }
         at(v, "lock");
@@ -1620,5 +1623,62 @@ mod tests {
         let mut rule = base.clone();
         rule["actions"] = json!([{"kind": crate::asks::PressKind::Hold.word(), "why": null}]);
         assert!(view(rule).is_none());
+    }
+
+    #[test]
+    fn read_as_reads_a_field_as_its_own_type_or_none() {
+        let f = Fields::parse(r#"{"state":{"kind":"built","says":"Building."},"n":3}"#);
+        #[derive(serde::Deserialize, PartialEq, Debug)]
+        struct St {
+            kind: String,
+        }
+        assert_eq!(
+            f.read_as::<St>("state"),
+            Some(St {
+                kind: "built".to_owned()
+            })
+        );
+        // A field that is there and does not read is none, as a missing
+        // one is: the reader says its own unreadable, never a guess.
+        assert_eq!(f.read_as::<St>("n"), None);
+        assert_eq!(f.read_as::<St>("missing"), None);
+    }
+
+    #[test]
+    fn present_asks_only_whether_a_field_is_there_and_not_null() {
+        let f = Fields::parse(r#"{"a":1,"b":null}"#);
+        assert!(f.present("a"));
+        assert!(!f.present("b"), "a null is not there");
+        assert!(!f.present("missing"));
+    }
+
+    #[test]
+    fn mask_hides_named_secrets_whole_and_masks_every_string() {
+        let mut f = Fields::parse(
+            r#"{"token":"abc","port":80,"on":true,"deep":{"token":"x","note":"a Bearer key","keep":{"token":{"object":1}}}}"#,
+        );
+        f.mask(
+            &|k| matches!(k, "token" | "port" | "on"),
+            "[hidden]",
+            &|s| s.replace("Bearer", "[gone]"),
+        );
+        // A secret's string, number and boolean go whole, and only a
+        // secret's; an object under a secret name keeps its place and is
+        // gone deeper into, and every string is masked, secret-named or
+        // not.
+        assert_eq!(
+            f.json(),
+            r#"{"token":"[hidden]","port":"[hidden]","on":"[hidden]","deep":{"token":"[hidden]","note":"a [gone] key","keep":{"token":{"object":1}}}}"#
+        );
+    }
+
+    #[test]
+    fn plain_says_a_field_as_the_debug_output_says_it() {
+        let f = Fields::parse(r#"{"s":"word","n":3,"list":[1],"nul":null}"#);
+        assert_eq!(f.plain("s"), "word", "a string as it is");
+        assert_eq!(f.plain("n"), "3", "a number as its JSON");
+        assert_eq!(f.plain("list"), "[1]", "anything else as its JSON");
+        assert_eq!(f.plain("nul"), "none");
+        assert_eq!(f.plain("missing"), "none");
     }
 }

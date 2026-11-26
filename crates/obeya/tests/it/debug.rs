@@ -143,7 +143,7 @@ fn the_events_are_merged_oldest_first_with_their_time_and_who() {
             kind: RecordKind::Sent,
             data: Some(RecordData::Sent(Sent {
                 n: 431,
-                press: AsCame::of(&json!({"kind": "answer", "choice": "Per address"})),
+                press: AsCame::of(json!({"kind": "answer", "choice": "Per address"})),
                 answer: "accepted".to_owned(),
                 refused: None,
             })),

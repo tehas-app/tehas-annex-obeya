@@ -1460,7 +1460,7 @@ async fn the_fixture_answers_in_industrys_shapes() {
     };
     let (recorded, not_yours, nothing_waits) = (answer(1, &by), answer(1, "bea"), answer(9, &by));
     let stale = ApplyAsk {
-        basis: AsCame::of(&json!("0000")),
+        basis: AsCame::of(json!("0000")),
     };
     let merge = CommentAsk {
         text: "Merge it.".into(),
@@ -1661,7 +1661,7 @@ async fn the_fixture_kept_by_labels_alone_answers_in_industrys_shapes() {
     };
     let retry = Press::AsCame {
         kind: PressKind::Retry,
-        act: AsCame::of(&json!({"kind": "retry"})),
+        act: AsCame::of(json!({"kind": "retry"})),
     };
     let completed = Close {
         reason: CloseReason::Completed,
@@ -1758,7 +1758,7 @@ fn said_in(name: &str) -> Option<String> {
 fn start() -> Press {
     Press::AsCame {
         kind: PressKind::Start,
-        act: AsCame::of(&json!({"kind": "start"})),
+        act: AsCame::of(json!({"kind": "start"})),
     }
 }
 
@@ -2008,7 +2008,7 @@ async fn each_named_method_reads_industrys_samples() {
         (1, body("plan.json").to_string())
     );
     let apply = ApplyAsk {
-        basis: AsCame::of(&json!("b-1")),
+        basis: AsCame::of(json!("b-1")),
     };
     assert!(
         playing("apply.json")
@@ -2025,7 +2025,7 @@ async fn each_named_method_reads_industrys_samples() {
         (Why::Conflict, said_in("apply.stale.json"))
     );
     let to = MoveAsk {
-        pin: AsCame::of(&json!({"issue": 431})),
+        pin: AsCame::of(json!({"issue": 431})),
         to: Place::Slot(Slot::Next),
         at: None,
         basis: None,
@@ -2276,15 +2276,25 @@ async fn the_hints_are_obeyas_kinds() {
     );
     assert!(a.keyed && a.session && a.body.is_empty());
     // A comment is no hint; a kind Obeya does not act on, `chat` among
-    // them, is passed on as one it passes over; data that does not read
-    // makes no hint, and no guess (A6, OB-46).
+    // them, is passed on as one it passes over. A ticket event whose data
+    // does not read still re-reads the list, as `Tickets`: the event said
+    // something changed, and no ticket number is claimed that Obeya could
+    // not read (F7). A refill whose data does not read is no hint: a
+    // release it guessed is worth nothing, unlike a list re-read (A6,
+    // OB-46).
     assert_eq!(read::hint(b": keep\n\n"), None);
     assert_eq!(
         read::hint(b"event: chat\ndata: {\"issue\": 431}\n\n"),
         Some(Hint::Other)
     );
-    assert_eq!(read::hint(b"event: ticket\ndata: not json\n\n"), None);
-    assert_eq!(read::hint(b"event: ticket\ndata: {}\n\n"), None);
+    assert_eq!(
+        read::hint(b"event: ticket\ndata: not json\n\n"),
+        Some(Hint::Tickets)
+    );
+    assert_eq!(
+        read::hint(b"event: ticket\ndata: {}\n\n"),
+        Some(Hint::Tickets)
+    );
     assert_eq!(read::hint(b"event: refill\ndata: {}\n\n"), None);
 }
 
@@ -2346,7 +2356,7 @@ async fn each_named_method_sends_todays_bytes() {
             .apply(
                 ON,
                 &ApplyAsk {
-                    basis: AsCame::of(&body["basis"]),
+                    basis: AsCame::of(body["basis"].clone()),
                 },
             )
             .await;
@@ -2365,7 +2375,7 @@ async fn each_named_method_sends_todays_bytes() {
     ] {
         let to = body["to"].as_str().unwrap_or("");
         let ask = MoveAsk {
-            pin: AsCame::of(&body["pin"]),
+            pin: AsCame::of(body["pin"].clone()),
             to: Place::Slot(Slot::of(to).unwrap()),
             at: body["at"].as_u64(),
             basis: body["basis"].as_str().map(str::to_owned),
@@ -2383,8 +2393,8 @@ async fn each_named_method_sends_todays_bytes() {
     // web/chat.rs, choose: the stored offer's pin and release, as they came.
     let (pin, to) = (obeya_store::Pin::Epic(405), "next".to_owned());
     let ask = MoveAsk {
-        pin: AsCame::of(&json!(pin)),
-        to: Place::AsCame(AsCame::of(&json!(to))),
+        pin: AsCame::of(json!(pin)),
+        to: Place::AsCame(AsCame::of(json!(to))),
         at: None,
         basis: None,
     };
@@ -2434,7 +2444,7 @@ async fn each_named_method_sends_todays_bytes() {
     let page = json!({"kind": "hold", "reason": "Waits on the design.", "extra": [1, 2.5, null]});
     let press = Press::AsCame {
         kind: PressKind::Hold,
-        act: AsCame::of(&page),
+        act: AsCame::of(page.clone()),
     };
     let _ = i.press(ON, 431, &press).await;
     want.push(("POST", f("ticket/431/act"), true, Some(page.clone())));
@@ -2442,7 +2452,7 @@ async fn each_named_method_sends_todays_bytes() {
     offer.choice = Some("Per account".to_owned());
     let press = Press::AsCame {
         kind: PressKind::Answer,
-        act: AsCame::of(&json!(offer)),
+        act: AsCame::of(json!(offer)),
     };
     let _ = i.press(ON, 431, &press).await;
     want.push(("POST", f("ticket/431/act"), true, Some(json!(offer))));
