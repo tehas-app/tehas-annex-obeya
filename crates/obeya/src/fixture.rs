@@ -1685,7 +1685,10 @@ pub struct World {
     search_down: AtomicBool,
     /// Whether industry refuses the releases with a 409 whose body is the
     /// board beside its error (`{"board": "refused"}`, OB-107): a refusal
-    /// that must not be read as a board (A10).
+    /// that must not be read as a board (A10). For `/status` only: the
+    /// built board then reads as unreadable and the tickets have no places,
+    /// which the prototype does not show, so no scenario opens the board
+    /// under it.
     board_refused: AtomicBool,
     /// Until when, in the world's milliseconds, industry's stream cannot be
     /// reached (`{"lost": ms}`); and what ends the stream open at the time.
@@ -2372,6 +2375,9 @@ impl World {
         if let Some(no) = self.unplanned() {
             return no;
         }
+        // A shape made up to test the reader, never one industry sends: its
+        // refusals are `{"error"}` alone, and its read of the releases never
+        // answers 409 with a board.
         if self.board_refused.load(Ordering::Relaxed) {
             let mut no = self.lock().board();
             no["error"] = json!("The releases changed since you last looked.");

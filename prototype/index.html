@@ -2872,7 +2872,9 @@ const release = "<p><b>0.9 Ripeä Ilves</b>: 7 of 13 tickets finished.</p><ul><l
 // that cannot be read, said as such and never counted as finished. The sample
 // of releases refused with the board beside the error (?sample=board-refused,
 // OB-107) is said as unread: a refusal is never read as a board (A10, hard
-// rule 4).
+// rule 4). The sample is for /status only: the built board then reads as
+// unreadable and the tickets have no places, which is not shown here, so no
+// scenario opens the board under it.
 const BOARD_REFUSED = new URLSearchParams(location.search).get("sample") === "board-refused";
 function statusLine() {
   if (BOARD_REFUSED || NO_RELEASES) return "How the next release stands could not be read just now.";

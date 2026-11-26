@@ -1891,7 +1891,7 @@ scenario("/status says how the next release stands, as industry's board has it",
   await p.goto("/", "left-out");
   await p.say("/status");
   const part = await p.reply("/status");
-  check("the tickets that cannot be read are said, never counted as finished", !!part && / 6 of 13 tickets finished\. .* 2 tickets cannot be read now\.$/.test(part.querySelector(".obeya-md").textContent.trim()));
+  check("the tickets that cannot be read are said, never counted as finished", !!part && part.querySelector(".obeya-md").textContent.trim() === "0.9 Ripeä Ilves: 6 of 13 tickets finished. Urgent: #418. 2 tickets cannot be read now.");
 });
 
 // The owner's answer A10 (OB-59): a refusal is said as unread, even when its
