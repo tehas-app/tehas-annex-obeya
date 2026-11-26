@@ -840,6 +840,49 @@ async fn the_change_a_press_sets_going_tells_what_a_sync_pass_tells() {
     assert_eq!(heard, [a::Hint::Queue, a::Hint::Tickets, a::Hint::Releases]);
 }
 
+/// The factory takes up the blueprint sample's reply later, and the
+/// ticket's state changes then, at the end of a sync pass: the reply's
+/// press sends the ticket hint, and the take-up what the pass sends.
+#[tokio::test(start_paused = true)]
+async fn the_blueprint_take_up_tells_what_a_sync_pass_tells() {
+    let world = Arc::new(Sample::new());
+    let fx = Fx::with(
+        Arc::new(FixtureIndustry(Arc::clone(&world))),
+        Arc::clone(&world),
+    );
+    fx.call(
+        Method::POST,
+        "/fixture/reset",
+        Some(json!({"blueprint": "on"})),
+    )
+    .await;
+    let (_, before) = fx.call(Method::GET, &format!("{F}/releases"), None).await;
+    let on = On {
+        session: "s",
+        factory: fixture::FACTORY,
+    };
+    let mut hints = FixtureIndustry(Arc::clone(&world)).hints(on).await.unwrap();
+    let (status, got) = press(&fx, json!({"kind": "reply", "text": "By eye."})).await;
+    assert_eq!(status, 200, "{got}");
+    // The reply is taken up eight seconds on.
+    tokio::time::sleep(Duration::from_secs(10)).await;
+    let mut heard = Vec::new();
+    while let Ok(h) = hints.try_recv() {
+        heard.push(h);
+    }
+    assert_eq!(
+        heard,
+        [
+            a::Hint::Ticket(Some(fixture::BLUEPRINTED)),
+            a::Hint::Queue,
+            a::Hint::Tickets,
+            a::Hint::Releases
+        ]
+    );
+    let (_, after) = fx.call(Method::GET, &format!("{F}/releases"), None).await;
+    assert_ne!(after["basis"], before["basis"]);
+}
+
 #[tokio::test]
 async fn a_plan_is_asked_only_for_a_ticket_not_started() {
     let fx = Fx::new();
