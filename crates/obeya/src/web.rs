@@ -1493,7 +1493,7 @@ impl App {
             map.insert(k, !up);
             // Once on each change, with no person in the line.
             eprintln!(
-                "tehas-obeya: industry's stream for {factory}: {}",
+                "tehas-obeya: live updates for {factory}: {}",
                 if up { "back" } else { "out of reach" }
             );
             let error = if up { "" } else { UNREACHABLE };
