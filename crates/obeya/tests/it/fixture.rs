@@ -1366,6 +1366,83 @@ async fn the_sample_plugin_shapes_a_turn_and_a_503_means_no_skills() {
     }
 }
 
+/// The typed logbook entry writes its keys where the untyped `json!`
+/// literal wrote them (D34, D15): the plugin's answer on #418 holds its
+/// `how`, `by` and `plugin` between `kind` and `text`, and a closing
+/// holds `reason` and `of` before its `url`. `Serialize` writes flattened
+/// fields last, so the entry writes its map by hand and this holds the
+/// fixture's own answer bytes.
+#[tokio::test]
+async fn the_logbook_entries_keep_their_key_order() {
+    let world = Arc::new(Sample::new().with_clock(|| NOW));
+    let industry = Arc::new(FixtureIndustry(Arc::clone(&world)));
+    let shared: Arc<dyn Industry> = industry.clone();
+    let fx = Fx::at(shared, Arc::clone(&world), || NOW);
+    fx.call(
+        Method::POST,
+        "/fixture/reset",
+        Some(json!({"skills": "plugin"})),
+    )
+    .await;
+    let on = On {
+        session: "s3ss10n",
+        factory: fixture::FACTORY,
+    };
+    industry.ticket(on, 418).await.unwrap();
+    let (_, bytes) = world.last_answer().expect("the fixture answered");
+    let v: Value = serde_json::from_slice(&bytes).unwrap();
+    let log = v["logbook"].as_array().unwrap().clone();
+    let answer = log
+        .iter()
+        .find(|e| e["id"] == "c-plugin")
+        .expect("the sample plugin answered #418");
+    assert_eq!(
+        serde_json::to_string(answer).unwrap(),
+        format!(
+            "{{\"id\":\"c-plugin\",\"at\":{},\"who\":\"tehas\",\"kind\":\"answer\",\
+             \"how\":\"plugin\",\"by\":\"tehas\",\
+             \"plugin\":{{\"name\":\"spec-interview\",\"commit\":\"{}\"}},\
+             \"text\":\"Per account.\",\"more\":0,\
+             \"url\":\"https://example.com/acme/acme-web/issues/418#c-plugin\"}}",
+            NOW / 1000 - 10 * 3600,
+            "5a3c1e0d9b8f7a6e5d4c3b2a1f0e9d8c7b6a5f4e"
+        )
+    );
+    // A closing: the entry it adds, as the fixture sends it. The port is
+    // asked directly and its answer read at once: the page's act route
+    // tells the person's views, and their next read would then be the
+    // world's last answer instead of the close's.
+    industry
+        .close(
+            on,
+            446,
+            &k::Close {
+                reason: k::CloseReason::Duplicate,
+                of: Some(432),
+                note: Some("Same.".to_owned()),
+            },
+        )
+        .await
+        .expect("the fixture closes #446");
+    let (_, bytes) = world.last_answer().expect("the fixture answered the close");
+    let v: Value = serde_json::from_slice(&bytes).unwrap();
+    let closed = v["logbook"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|e| e["id"] == "closed")
+        .expect("the closing entry");
+    assert_eq!(
+        serde_json::to_string(closed).unwrap(),
+        format!(
+            "{{\"id\":\"closed\",\"at\":{},\"who\":\"alice\",\"kind\":\"closed\",\
+             \"text\":\"\",\"more\":0,\"reason\":\"duplicate\",\"of\":432,\
+             \"url\":\"https://example.com/acme/acme-web/issues/446\"}}",
+            NOW / 1000
+        )
+    );
+}
+
 /// The blueprint sample's ticket as Obeya reads it from the fixture.
 async fn blueprinted(fx: &Fx) -> Value {
     let (status, v) = fx
