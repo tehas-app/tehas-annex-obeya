@@ -116,6 +116,92 @@ async fn the_list_tool_says_the_tickets_industry_left_out() {
     assert!(v.get("left_out").is_none(), "{v}");
 }
 
+/// What the list tool tells the helper, the tickets read beside releases
+/// that cannot be read when `unread`.
+async fn listed(unread: bool, args: Value) -> Value {
+    let w = World::new();
+    let c = w.sign_in("alice").await;
+    if unread {
+        w.industry
+            .fail(Ask::Releases, obeya_core::outcomes::Down::Unreachable);
+    }
+    w.call(Method::GET, &format!("{F}/tickets"), None, Some(&c))
+        .await;
+    w.model.push(calls("", &[("list_tickets", args)]));
+    w.model.says("Noted.");
+    chat_with(&w, &c, "What is open").await;
+    let asked = w.model.asked.lock().unwrap().clone();
+    serde_json::from_str(results(&asked[1])[0]).unwrap()
+}
+
+/// With the releases unread, the list tool says so and says each ticket's
+/// release cannot be read, never that a ticket is in no release; a list by
+/// release is refused, never an empty one (OB-108, hard rule 4). With the
+/// releases read, nothing of it is said.
+#[tokio::test]
+async fn the_list_tool_says_releases_that_cannot_be_read_never_no_release() {
+    let v = listed(true, json!({})).await;
+    assert_eq!(v["releases"], "the releases cannot be read just now", "{v}");
+    let rows = v["tickets"].as_array().unwrap();
+    assert!(!rows.is_empty(), "{v}");
+    for t in rows {
+        assert_eq!(t["release"], "cannot be read", "{v}");
+    }
+    let v = listed(true, json!({"release": "next"})).await;
+    assert_eq!(v["error"], "the releases cannot be read just now", "{v}");
+    assert!(v.get("tickets").is_none(), "{v}");
+    let v = listed(false, json!({})).await;
+    assert!(v.get("releases").is_none(), "{v}");
+    assert!(
+        v["tickets"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|t| t["release"] != "cannot be read"),
+        "{v}"
+    );
+}
+
+/// An epic's move to the current release is judged by where it is now, so
+/// with the releases unread it is refused as unread, never with a reason
+/// guessed from no release (OB-108, hard rule 4).
+#[tokio::test]
+async fn a_move_of_an_epic_whose_release_cannot_be_read_is_refused_as_unread() {
+    let w = World::new();
+    let c = w.sign_in("alice").await;
+    // #457, queued and not frozen, as an epic of its own.
+    let mut t: Value = crate::common::tickets();
+    for x in t["tickets"].as_array_mut().unwrap() {
+        if x["issue"] == 457 {
+            x["isEpic"] = json!(true);
+        }
+    }
+    w.industry.set(Ask::Tickets, t);
+    w.industry
+        .fail(Ask::Releases, obeya_core::outcomes::Down::Unreachable);
+    w.call(Method::GET, &format!("{F}/tickets"), None, Some(&c))
+        .await;
+    w.model.push(calls(
+        "",
+        &[
+            ("propose_move", json!({"number": 457, "to": "current"})),
+            ("propose_move", json!({"number": 431, "to": "next"})),
+        ],
+    ));
+    w.model.says("Noted.");
+    chat_with(&w, &c, "Move the rate limits").await;
+    let asked = w.model.asked.lock().unwrap().clone();
+    let told: Vec<Value> = results(&asked[1])
+        .iter()
+        .map(|r| serde_json::from_str(r).unwrap())
+        .collect();
+    assert_eq!(
+        told[0]["error"], "the releases cannot be read just now",
+        "{told:?}"
+    );
+    assert_eq!(told[1]["proposed"], true, "{told:?}");
+}
+
 #[tokio::test]
 async fn a_frozen_ticket_gets_no_hold_button() {
     let w = World::new();

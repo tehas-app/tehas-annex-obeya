@@ -95,3 +95,17 @@ fn releases_that_cannot_be_read_leave_the_places_unread() {
         assert!(matches!(Places::read(&Err(Fail::Down(d))), Err(x) if x == d));
     }
 }
+
+/// Only an epic's move to current is judged by where it is now (OB-108),
+/// so only that move waits on releases that can be read.
+#[test]
+fn only_an_epics_move_to_current_needs_its_place() {
+    use decide::releases::needs_place;
+    assert!(needs_place(Some(415), Slot::Current));
+    for to in [Slot::Next, Slot::Backlog] {
+        assert!(!needs_place(Some(415), to));
+    }
+    for to in [Slot::Current, Slot::Next, Slot::Backlog] {
+        assert!(!needs_place(None, to));
+    }
+}

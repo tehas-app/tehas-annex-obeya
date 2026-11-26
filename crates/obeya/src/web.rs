@@ -1020,6 +1020,16 @@ impl App {
             .unwrap_or_default()
     }
 
+    /// Whether the releases could not be read at the last read (OB-57), so
+    /// no ticket's place is known.
+    pub(crate) fn places_unread_of(&self, factory: &str) -> bool {
+        self.tickets
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(factory)
+            .is_some_and(|c| c.places_unread)
+    }
+
     pub(crate) fn ticket(&self, factory: &str, n: u64) -> Option<Ticket> {
         self.tickets
             .lock()
