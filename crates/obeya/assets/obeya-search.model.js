@@ -1,6 +1,6 @@
 // Search's model: the person's own chats, then the tickets that match, exact
 // ones first, those meaning the same "related". Pure.
-import { chatKind, short, stageKey, words } from "./obeya-text.js";
+import { UNREADABLE, chatKind, short, stageKey, words } from "./obeya-text.js";
 import { placeOf, ticketOf } from "./obeya-store.js";
 /** @import { Related, State } from "./obeya-types" */
 
@@ -15,8 +15,8 @@ export function mark(text, word) {
 /** A release's title by its word, as the board names it. @param {State} s @param {string | null} word */
 export const releaseTitle = (s, word) => placeOf(s, word)?.title || word || "No release";
 
-/** Who said a hit, as the server words it, or unreadable as a stage is. @param {{ who?: unknown }} x */
-export const whoOf = (x) => (typeof x.who === "string" && x.who ? x.who : "Unreadable");
+/** Who said a hit, as the server words it (D20). @param {{ who?: unknown }} x */
+export const whoOf = (x) => (typeof x.who === "string" && x.who ? x.who : UNREADABLE);
 
 /** @param {State} s @param {unknown} _p @param {number} now */
 export function model(s, _p, now) {

@@ -5,8 +5,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { CHANGE, CLOSE_AS, PRESS, STAGES } from "../obeya-text.js";
+import { CHANGE, CLOSE_AS, CMD_NAME, PRESS, STAGES, UNREADABLE } from "../obeya-text.js";
 import { CHAT_ID, STAGE_IDS, parse } from "../obeya-route.js";
+import { whoOf } from "../obeya-search.model.js";
 import { FIRST, rest } from "../obeya-fit.js";
 import { render } from "../obeya-markdown.js";
 
@@ -110,8 +111,14 @@ test("a ticket number in an address is decide::refs::ticket_number's", () => {
 test("a command's name is as long as decide::commands takes", () => {
   const most = rustConst(commands, "NAME_CHARS");
   assert.match(commands, /s\.len\(\) <= NAME_CHARS/, "is_command_name reads NAME_CHARS");
-  assert.equal(+one(page("obeya-commands.render.js"), /aria-label="Command name" pattern="\[a-z\]\[a-z0-9-\]\*" maxlength="(\d+)"/, "the Commands form's name")[1], most);
-  assert.equal(+one(page("obeya-acts.render.js"), /!\/\^\[a-z\]\[a-z0-9-\]\{0,(\d+)\}\$\/\.test\(x\.name\)/, "saveCommand's check")[1] + 1, most);
+  // The rule is one since OB-75c: the shared CMD_NAME in obeya-text.js,
+  // its bound length and the letter run read against the server's number.
+  assert.match(CMD_NAME.source, /^\^\[a-z\]\[a-z0-9-\]\{0,(\d+)\}\$$/, "CMD_NAME's shape");
+  assert.equal(+CMD_NAME.source.match(/\{0,(\d+)\}/)[1] + 1, most);
+  const form = page("obeya-commands.render.js");
+  assert.match(form, /aria-label="Command name" pattern=\$\{CMD_NAME\.source\} maxlength="(\d+)"/, "the Commands form's name");
+  assert.equal(+form.match(/pattern=\$\{CMD_NAME\.source\} maxlength="(\d+)"/)[1], most);
+  assert.match(page("obeya-acts.render.js"), /CMD_NAME\.test\(x\.name\)/, "saveCommand's check");
 });
 
 test("a command in a message chips as decide::commands::command_of reads it", () => {
@@ -146,4 +153,30 @@ test("a chat named in a message links as decide::refs::chat_refs mentions it", (
 // ruling, 2026-11-24). This pins the field's reading.
 test("a duplicate's number is read kindly from what is typed", () => {
   assert.match(page("obeya-acts.render.js"), /const dupOf = \(v\) => \{ const m = \/\^\\s\*#\?\(\\d\{1,9\}\)\\b\//);
+});
+
+// OB-75c (survey items D14 and D20): the page's two copies of the command
+// name rule, and its two "Unreadable" words, are each one now. This pins
+// the shared rule to both its users, so neither drifts back.
+test("a command's name is one rule, held by the save and the form", () => {
+  assert.ok(CMD_NAME.test("weekly") && CMD_NAME.test("a-1"), "the rule refuses what the page allows");
+  assert.ok(!CMD_NAME.test("Weekly") && !CMD_NAME.test("1x") && !CMD_NAME.test("a".repeat(33)) && !CMD_NAME.test(""), "the rule takes what the page refuses");
+  assert.match(page("obeya-acts.render.js"), /if \(!CMD_NAME\.test\(x\.name\)/, "the save no longer tests the shared rule");
+  assert.match(page("obeya-commands.render.js"), /pattern=\$\{CMD_NAME\.source\}/, "the form no longer holds the shared rule");
+  assert.equal(whoOf({}), UNREADABLE);
+  assert.equal(whoOf({ who: "Aino" }), "Aino");
+});
+
+// The sign-in card strips the server's kept-line from its head and says it
+// below: together the card's two parts must be the server's sentence, word
+// for word. The sentence is obeya_core::plain::SIGN_IN (OB-75e); it sat in
+// web.rs before, and this reads whichever file holds it today.
+test("the sign-in card's words are the server's sentence", () => {
+  const holders = [source("../core/src/plain.rs"), source("src/web.rs")].filter((t) => /\bconst SIGN_IN:/.test(t));
+  assert.equal(holders.length, 1, "SIGN_IN sits in neither plain.rs nor web.rs, or in both");
+  const server = one(holders[0], /\bconst SIGN_IN: &str = "([^"]+)";/, "SIGN_IN")[1];
+  const card = page("obeya-signin.js");
+  const head = one(card, /\|\| "([^"]+)"\)\.replace/, "the card's head fallback")[1];
+  const kept = one(card, /face\("obeya-hello-face"\), el\("h1", null, head\), el\("p", null, "([^"]+)"\)/, "the card's kept line")[1];
+  assert.equal(server, head + " " + kept);
 });
