@@ -1456,6 +1456,34 @@ async fn status_tells_how_the_next_release_stands() {
     );
 }
 
+/// A ticket industry could not read is neither finished nor urgent as it
+/// was last read: status says it cannot be read, with those the answer left
+/// out (OB-66).
+#[tokio::test]
+async fn status_counts_no_ticket_industry_could_not_read() {
+    let (w, c) = signed_in().await;
+    let mut r = crate::common::releases();
+    let t = &mut r["slots"][1]["units"][0]["tickets"][0];
+    t["stage"] = json!("finished");
+    t["unread"] = json!(true);
+    r["left_out"] = json!([{"issue": 455, "why": "more than the read takes"}]);
+    w.industry.set(Ask::Releases, r);
+    let (cid, v) = new_chat(&w, &c).await;
+    w.call(
+        Method::POST,
+        &format!("{F}/chats/{cid}/say"),
+        Some(json!({"text": "/status", "files": [], "version": v})),
+        Some(&c),
+    )
+    .await;
+    w.app.settled().await;
+    let got = chat(&w, &c, &cid).await;
+    assert_eq!(
+        got["lines"][1]["text"],
+        "**0.10 Utelias Saukko**: 0 of 1 tickets finished. 2 tickets cannot be read now."
+    );
+}
+
 #[tokio::test]
 async fn a_comment_on_an_open_ask_is_held_back() {
     let (w, c) = signed_in().await;

@@ -275,7 +275,7 @@ function start({ window: w, document: d }) {
     } else if (e.kind === LIVE.ticketsChanged) {
       const was = ticketNow(open);
       // The event carries the list: into the feed, with no second read.
-      if (Array.isArray(e.tickets)) { tickets().put({ tickets: e.tickets, generatedAt: e.generatedAt ?? null }); land(); }
+      if (Array.isArray(e.tickets)) { tickets().put({ tickets: e.tickets, generatedAt: e.generatedAt ?? null, left_out: e.left_out }); land(); }
       else await again(tickets());
       if (open && alive) (await acts()).told(P, open, was, ticketNow(open), "row");
     } else if (e.kind === LIVE.releasesChanged) {
