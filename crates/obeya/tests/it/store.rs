@@ -1119,7 +1119,7 @@ fn records_are_stored_as_they_always_were() {
         sent_as(
             press,
             answer,
-            refused.map(|r| r.map(serde_json::Value::String)),
+            refused.map(|r| r.map(str::to_owned).map(serde_json::Value::String)),
         )
     };
     let accepted = sent("retry", "accepted", None);
