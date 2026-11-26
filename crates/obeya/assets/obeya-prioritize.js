@@ -3,9 +3,6 @@
 // quick to find; or at an epic, whose group is unfolded and found so. The page opens the view with its address (`open`, from
 // obeya-page.js); this finds the card once it is drawn.
 
-/** The press's icon: up and down. Trusted constant. */
-export const PRIO = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5 13V3M5 3 2.5 5.5M5 3l2.5 2.5M11 3v10M11 13l-2.5-2.5M11 13l2.5-2.5" stroke="currentColor" stroke-width="1.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>';
-
 /** How long the card stays outlined, and how long the board may take to show it, in ms. */
 const OUTLINE = 3200, FIND = 8000;
 const WIGGLE = [

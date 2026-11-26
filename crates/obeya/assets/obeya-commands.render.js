@@ -1,6 +1,6 @@
 // The Commands view: each command, and a form to add one.
 import { html } from "./kit/vendor/solid.js";
-import { foot, head, press, pressing, useModel, viewOn } from "./obeya-parts.render.js";
+import { btn, foot, head, press, pressing, useModel, viewOn } from "./obeya-parts.render.js";
 import { busy } from "./obeya-kit.js";
 import { CMD_NAME } from "./obeya-text.js";
 import { model } from "./obeya-commands.model.js";
@@ -22,8 +22,8 @@ export const mount = viewOn((props, ctx) => {
     head("Commands", "Type / in any chat to use one. Shared commands show who made them.", close),
     html`<div class="obeya-sheet-body"><div class="obeya-cmd-list">${x.rows.map((c) => html`<div class="obeya-cmd-row"><div class="obeya-cr-main"><b>${"/" + c.name}</b><p>${c.text}</p></div><span
         class=${"obeya-cr-src" + (c.other ? " obeya-other" : "")}>${c.src}</span>${c.own ? [
-        html`<button class="obeya-btn" type="button" disabled=${c.busy} aria-busy=${c.busy ? "true" : null} onClick=${pressing(() => emit("share", { name: c.name, shared: !c.shared }))}>${c.shared ? "Stop sharing" : "Share"}</button>`,
-        html`<button class="obeya-btn" type="button" disabled=${c.busy} aria-busy=${c.busy ? "true" : null} onClick=${pressing(() => emit("delete", { name: c.name }))}>Delete</button>`,
+        btn("obeya-btn", c.shared ? "Stop sharing" : "Share", pressing(() => emit("share", { name: c.name, shared: !c.shared })), { busy: c.busy }),
+        btn("obeya-btn", "Delete", pressing(() => emit("delete", { name: c.name })), { busy: c.busy }),
       ] : null}</div>`)}</div>
       <form class="obeya-cmd-form" onSubmit=${save}><h3>New command</h3><input placeholder="name, like weekly" aria-label="Command name" pattern=${CMD_NAME.source} maxlength="32" required />
         <textarea placeholder="What it does, as you would ask it in a chat" aria-label="What the command does" required rows="2"></textarea>
