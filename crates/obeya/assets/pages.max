@@ -386,13 +386,13 @@
 # Raised for OB-83, a correctness change under the owner's ruling of
 # 2026-11-26: a release chosen in the ticket view closes the view once the
 # move is saved, as the prototype does, and only while the person is still
-# on it. The presses (acts) by 113 bytes; OB-83 costs 434 in all, the rest
+# on it. The presses (acts) by 171 bytes; OB-83 costs 492 in all, the rest
 # in the room OB-87 made.
 library solid 123689
 page obeya 215884 59699
 total obeya 409341 111409
 lazy account 4507
-lazy acts 40612
+lazy acts 40670
 lazy board 46344
 lazy columns 8761
 lazy commands 5053

@@ -295,11 +295,11 @@ export const shift = async (P, pin, to, at) => {
   const { sheet, cur } = P.S();
   const ok = await action(function* () { mark("move:" + pinNumber(pin)); return yield move(P, pin, to, at); })();
   if (ok && sheet?.kind === "ticket") {
-    const stop = follow(() => P.S().sheet?.save, (v) => {
-      if (v !== "saved") return;
+    // Out of the effect, where the store's writes and reads are in step.
+    const stop = follow(() => P.S().sheet?.save, (v) => v === "saved" && queueMicrotask(() => {
+      stop();
       if (P.S().sheet?.kind === "ticket" && P.S().cur.cid === cur.cid) P.closeSheet();
-      queueMicrotask(() => stop());
-    });
+    }));
   }
   return ok;
 };

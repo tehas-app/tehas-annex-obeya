@@ -86,12 +86,16 @@ function viewWith(draft = false) {
   return { P, did, store };
 }
 
+/** Once the close, which waits for the move's writes, has had its turn. */
+const closed = () => new Promise((r) => setTimeout(r));
+
 test("shift: a move refused, or one the server failed, leaves the ticket view open with its toast", async () => {
   for (const [a, said] of [[json(409, { error: "The board has changed." }), "The board has changed."], [json(502, {}), DOWN]]) {
     resetPage();
     const { P, did, store } = viewWith();
     answer = /** @type {any} */ (a);
     await shift(P, { issue: 455 }, "next", -1);
+    await closed();
     assert.deepEqual(did, ["toast: " + said, "releases read"]);
     assert.equal(store.state.sheet?.kind, "ticket");
   }
@@ -111,6 +115,7 @@ test("shift: a move made closes the ticket view it came from, never pulling back
       r(ok());
     }, 0)));
     await shift(P, { issue: 455 }, "next", -1);
+    await closed();
     assert.deepEqual(did, want);
   }
 });
@@ -119,5 +124,6 @@ test("shift: a move from the ticket view a filed draft opens closes it and stays
   const { P, did } = viewWith(true);
   answer = () => new Response(JSON.stringify({ said: "Moved." }), { status: 200 });
   await shift(P, { issue: 455 }, "next", -1);
+  await closed();
   assert.deepEqual(did, ["toast: Moved.", "view closed"]);
 });
