@@ -1645,8 +1645,10 @@ fn search(app: &Arc<App>, who: &Who, f: &str, q: Option<&str>) -> R {
     if words.is_empty() || words.chars().count() > 200 {
         return ok(&json!({"tickets": [], "messages": []}));
     }
-    let tickets = app.tickets_of(f);
-    let hits: Vec<Hit> = decide::search::search_tickets(words, &tickets)
+    // The hits and the releases' flag from one read (OB-118).
+    let cache = app.tickets_read_of(f);
+    let tickets = &cache.list;
+    let hits: Vec<Hit> = decide::search::search_tickets(words, tickets)
         .into_iter()
         .take(SEARCH_MAX)
         .filter_map(|h| {
@@ -1694,7 +1696,7 @@ fn search(app: &Arc<App>, who: &Who, f: &str, q: Option<&str>) -> R {
     }
     // A ticket's release that could not be read is said so beside the
     // hits, so a null one is not taken for no release (OB-57).
-    let places_unread = app.places_unread_of(f);
+    let places_unread = cache.places_unread;
     ok(&json!({"tickets": hits, "messages": messages, "places_unread": places_unread}))
 }
 
