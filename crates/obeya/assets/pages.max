@@ -397,11 +397,17 @@
 # toast's standing note in obeya-page.js, the hello that clears it, and
 # LIVE.reach in obeya-events.js), and is raised by those 206. Every part
 # line holds.
+# Raised for OB-83, a correctness change under the owner's ruling of
+# 2026-11-26: a release chosen in the ticket view closes the view once the
+# move is saved, as the prototype does, and only while the person is still
+# on it; the wait for the save ends when the view is closed or changed. The
+# presses (acts) by 439 bytes; OB-83 costs 676 in all, the rest in the room
+# under the line.
 library solid 123689
 page obeya 216756 59699
 total obeya 409341 111409
 lazy account 4507
-lazy acts 40499
+lazy acts 40938
 lazy board 46344
 lazy columns 8761
 lazy commands 5053
