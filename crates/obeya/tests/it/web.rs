@@ -3726,6 +3726,53 @@ async fn industrys_stream_that_opens_and_drops_is_not_told_as_back() {
     assert_eq!(reaches(&said), [UNREACHABLE, ""], "{said:?}");
 }
 
+/// A steady stream that then opens and drops at once, again and again, is
+/// told as out of reach once the run has gone on for the hang (4 s), as an
+/// unanswered ask is, though each ask opens it and hears the queue; and as
+/// back once one stays open for `STEADY` (OB-98).
+#[tokio::test(start_paused = true)]
+async fn industrys_stream_that_was_steady_and_then_opens_and_drops_is_told() {
+    let (w, c) = signed_in().await;
+    let mut live = stream(&w, &c).await;
+    asked(&w, 1).await;
+    let mut said = said_in(&mut live, std::time::Duration::from_secs(11)).await;
+    assert!(reaches(&said).is_empty(), "{said:?}");
+    w.industry.hints_flap(true);
+    w.industry.hints_end();
+    let start = tokio::time::Instant::now();
+    said.extend(told(&mut live, |e| e.event == "reach").await);
+    assert!(
+        start.elapsed() >= std::time::Duration::from_secs(4)
+            && start.elapsed() < std::time::Duration::from_secs(5),
+        "after {:?}: {said:?}",
+        start.elapsed()
+    );
+    assert!(w.industry.streams.load(std::sync::atomic::Ordering::SeqCst) >= 4);
+    w.industry.hints_flap(false);
+    said.extend(told(&mut live, |e| e.event == "reach" && e.data["error"] == "").await);
+    assert_eq!(reaches(&said), [UNREACHABLE, ""], "{said:?}");
+}
+
+/// One open that drops at once, then a stream that stays, is not told.
+#[tokio::test(start_paused = true)]
+async fn one_drop_of_industrys_stream_then_a_steady_one_is_not_told() {
+    let (w, c) = signed_in().await;
+    let mut live = stream(&w, &c).await;
+    asked(&w, 1).await;
+    let mut said = said_in(&mut live, std::time::Duration::from_secs(11)).await;
+    w.industry.hints_flap(true);
+    w.industry.hints_end();
+    asked(&w, 2).await;
+    w.industry.hints_flap(false);
+    said.extend(said_in(&mut live, std::time::Duration::from_secs(30)).await);
+    assert_eq!(
+        w.industry.streams.load(std::sync::atomic::Ordering::SeqCst),
+        3,
+        "{said:?}"
+    );
+    assert!(reaches(&said).is_empty(), "{said:?}");
+}
+
 /// A page whose stream missed events, as it was slow to read, is told how
 /// industry's stream stands now, not left with what it last heard.
 #[tokio::test(start_paused = true)]

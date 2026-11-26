@@ -235,6 +235,9 @@ pub struct FakeIndustry {
     hints_down: Mutex<Option<Down>>,
     /// Set, each ask for the stream waits, unanswered, until it is unset.
     hints_held: std::sync::atomic::AtomicBool,
+    /// Set, each ask for the stream opens it, sends the queue, as industry
+    /// does on each open, and drops it at once.
+    hints_flap: std::sync::atomic::AtomicBool,
 }
 
 impl FakeIndustry {
@@ -309,6 +312,12 @@ impl FakeIndustry {
     /// `held`, as a connection taken and never answered.
     pub fn hints_hold(&self, held: bool) {
         self.hints_held.store(held, Ordering::SeqCst);
+    }
+
+    /// Industry opens each stream asked for and drops it at once, while
+    /// `flapping`.
+    pub fn hints_flap(&self, flapping: bool) {
+        self.hints_flap.store(flapping, Ordering::SeqCst);
     }
 
     /// Industry ends every stream it has open, as a connection that drops.
@@ -559,6 +568,10 @@ impl Industry for FakeIndustry {
                 return Err(d);
             }
             let (tx, rx) = mpsc::channel(16);
+            if self.hints_flap.load(Ordering::SeqCst) {
+                let _ = tx.try_send(Hint::Queue);
+                return Ok(rx);
+            }
             self.hints.lock().unwrap().push(tx);
             Ok(rx)
         })

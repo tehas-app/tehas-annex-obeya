@@ -1686,6 +1686,10 @@ pub struct World {
     /// Until when, in the world's milliseconds, industry's stream cannot be
     /// reached (`{"lost": ms}`); and what ends the stream open at the time.
     lost_until: AtomicI64,
+    /// Whether, until then, each ask opens the stream, sends the queue as
+    /// industry does on each open, and drops it at once (`"flap": true`,
+    /// OB-98), rather than being refused.
+    flap: AtomicBool,
     cut: watch::Sender<u64>,
     /// The world's time in milliseconds: the wall clock, or the one
     /// `with_clock` hands it, so tests can set it beside App's.
@@ -1707,6 +1711,7 @@ impl World {
             last: Mutex::new(None),
             search_down: AtomicBool::new(false),
             lost_until: AtomicI64::new(0),
+            flap: AtomicBool::new(false),
             cut: watch::Sender::new(0),
             clock: Box::new(crate::clock::now_ms),
         }
@@ -1729,10 +1734,11 @@ impl World {
 
     /// Industry's stream out of reach for `ms` from now, by the world's
     /// clock: the stream open now ends, and every ask of it until then is
-    /// refused. Zero is never.
-    fn lose_stream(&self, ms: i64) {
+    /// refused, or, with `flap`, opened and dropped at once. Zero is never.
+    fn lose_stream(&self, ms: i64, flap: bool) {
         let until = if ms > 0 { self.now() + ms } else { 0 };
         self.lost_until.store(until, Ordering::Relaxed);
+        self.flap.store(flap, Ordering::Relaxed);
         if ms > 0 {
             self.cut.send_modify(|n| *n += 1);
         }
@@ -2073,7 +2079,8 @@ impl World {
 /// `{"experimental": "on"}`, the debug output and its filing (D17), with
 /// `"report": "none"` for a person who may not file; `{"search": "unread"}`,
 /// a search of the person's chats that cannot be read; `{"lost": ms}`,
-/// industry's stream out of reach for that many milliseconds. A body that
+/// industry's stream out of reach for that many milliseconds, with
+/// `"flap": true` one that opens and drops at once meanwhile. A body that
 /// cannot be read is the plain sample.
 struct ResetAsk {
     sample: Sample,
@@ -2082,6 +2089,7 @@ struct ResetAsk {
     reporter: bool,
     search_down: bool,
     lost: i64,
+    flap: bool,
 }
 
 impl ResetAsk {
@@ -2118,6 +2126,7 @@ impl ResetAsk {
             reporter: b["report"] != "none",
             search_down: b["search"] == "unread",
             lost: b["lost"].as_i64().unwrap_or(0),
+            flap: b["flap"] == true,
         }
     }
 }
@@ -2162,7 +2171,7 @@ impl Fixture for World {
         self.reset(a.sample, now);
         self.set_debug(a.debug, a.reporter);
         self.set_search_down(a.search_down);
-        self.lose_stream(a.lost);
+        self.lose_stream(a.lost, a.flap);
         a.first
     }
 
@@ -2974,8 +2983,16 @@ impl Industry for FixtureIndustry {
 
     fn hints<'a>(&'a self, on: On<'a>) -> Fut<'a, Result<mpsc::Receiver<Hint>, Down>> {
         Box::pin(async move {
-            if on.factory != FACTORY || self.0.now() < self.0.lost_until.load(Ordering::Relaxed) {
+            if on.factory != FACTORY {
                 return Err(Down::Unreachable);
+            }
+            if self.0.now() < self.0.lost_until.load(Ordering::Relaxed) {
+                if !self.0.flap.load(Ordering::Relaxed) {
+                    return Err(Down::Unreachable);
+                }
+                let (tx, out) = mpsc::channel(1);
+                let _ = tx.try_send(Hint::Queue);
+                return Ok(out);
             }
             let mut rx = self.0.events.subscribe();
             let mut cut = self.0.cut.subscribe();
