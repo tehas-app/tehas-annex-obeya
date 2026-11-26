@@ -63,3 +63,42 @@ fn the_items_tehas_e2e_reads_keep_their_paths_and_shapes() {
     }
     let _ = shape;
 }
+
+/// The same items at the crates themselves, as tehas-e2e pull request 53
+/// reads them (`obeya_core::`, `obeya_port::`, `obeya_adapters::`), not
+/// through the shell's re-exports. A split inside a crate may not move a
+/// path out from under that test: what it names is pinned here at its own
+/// crate, so the move fails this build first.
+#[test]
+fn the_crates_themselves_keep_the_paths_tehas_e2e_reads() {
+    use std::borrow::Cow;
+
+    use obeya_adapters::industry::http::HttpIndustry;
+    use obeya_core::answers::{Tickets, View};
+    use obeya_core::decide::releases::Places;
+    use obeya_core::decide::state::{self, Stage};
+    use obeya_core::decide::tickets::{self, Ticket};
+    use obeya_core::outcomes::Fail;
+    use obeya_port::industry::{Industry, On};
+
+    let _: fn(&str, &str, obeya_port::Secret) -> Result<HttpIndustry, String> = HttpIndustry::new;
+    let _ = obeya_port::Secret::new("k");
+    let _ = <HttpIndustry as Industry>::take;
+    let _ = <HttpIndustry as Industry>::me;
+    let _ = <HttpIndustry as Industry>::tickets;
+    let _ = <HttpIndustry as Industry>::ticket;
+    let _ = On {
+        session: "s",
+        factory: "f",
+    };
+    let _: fn(u16, &[u8]) -> Result<Tickets, Fail> = obeya_adapters::industry::read::tickets;
+    let _: fn(u16, &[u8]) -> Result<obeya_core::answers::Ticket, Fail> =
+        obeya_adapters::industry::read::ticket;
+    let _: fn(&serde_json::Value) -> Option<Tickets> = obeya_core::answers::read::<Tickets>;
+    let _: fn(&serde_json::Value) -> Option<View> = obeya_core::answers::read::<View>;
+    let _: fn(&Tickets, &Places) -> (Vec<Ticket>, Option<String>) = tickets::tickets_from;
+    let _ = Places::default();
+    let _: fn(&str) -> Cow<'_, str> = state::stage_name;
+    let _: fn(&str) -> Option<&str> = state::other_stage;
+    let _ = Stage::Queue;
+}
