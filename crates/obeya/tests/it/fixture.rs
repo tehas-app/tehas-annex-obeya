@@ -1742,6 +1742,16 @@ async fn a_press_shows_its_ticket_after_at_once_and_the_list_at_the_sync_pass() 
     assert_eq!(got["view"]["state"]["kind"], "queued", "{got}");
     let (_, view) = fx.call(Method::GET, &format!("{F}/t/425/view"), None).await;
     assert_eq!(view["state"]["kind"], "queued", "{view}");
+    // The next press reads the ticket's own state too, as industry's act
+    // does: Approve again, before the pass, does not fit a queued ticket.
+    let (status, again) = fx
+        .call(
+            Method::POST,
+            &format!("{F}/t/425/act"),
+            Some(json!({"kind": "start"})),
+        )
+        .await;
+    assert_eq!(status, 409, "{again}");
     assert_eq!(listed_kind(&fx, 425).await, "not_ready");
     let (_, still) = fx.call(Method::GET, &format!("{F}/releases"), None).await;
     assert_eq!(still["basis"], before["basis"]);
