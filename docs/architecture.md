@@ -1001,7 +1001,10 @@ stored offer's and a stored press's kind stay the word, written from
 (`tests/it/industry_samples.rs`).
 
 The check `press-words` (R1) counts the raw words outside `asks.rs` and
-holds them at 0 (63 lines on OB-14's base, 4213cb4).
+holds them at 0 (63 lines on OB-14's base, 4213cb4). `web/requests.rs`
+is allowed: its press and close tests write the body bytes as the wire
+holds them, literals on purpose, so a renamed word fails a test (OB-90);
+nothing else in that file holds a word.
 
 #### Departures (R7: recorded answers for vipune, and none against a live model)
 
