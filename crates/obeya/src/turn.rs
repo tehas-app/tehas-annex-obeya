@@ -13,7 +13,7 @@ use serde_json::{Value, json};
 
 use crate::tools::{self, Ctx, Left, Offer};
 use crate::web::App;
-use obeya_core::answers::Verbatim;
+use obeya_core::answers::{Fields, Verbatim};
 use obeya_core::decide;
 use obeya_core::outcomes::Fail;
 use obeya_port::industry::On;
@@ -164,20 +164,20 @@ fn system(
             }
         }
         if let Some(doc) = view {
-            let v = doc.as_json();
-            let q = obeya_core::answers::read::<obeya_core::answers::Question>(&v["question"]);
+            let v = doc.fields();
+            let q = v.read_as::<obeya_core::answers::Question>("question");
             let frozen = app.ticket(factory, n).filter(|t| t.frozen);
-            let kind = v["state"]["kind"].as_str().unwrap_or("");
+            let kind = v.at("state").text("kind").unwrap_or("").to_owned();
             let lines = p.lines(&chat.cid)?;
             // D16: a press that waits for the factory, the drafted blueprint
             // a question offers to file, an open session, and a turn the
             // person's own press started.
             let brief = Brief {
-                says: &v["state"]["says"],
-                text: &v["text"],
-                actions: &v["actions"],
+                says: v.at("state").at("says"),
+                text: v.at("text"),
+                actions: v.at("actions"),
                 question: q.as_ref().map(tools::Asked::of),
-                millwright: &v["millwright"],
+                millwright: v.at("millwright"),
                 frozen: frozen.as_ref().map(|_| decide::frozen::FROZEN_CANNOT),
                 progress: frozen
                     .as_ref()
@@ -185,10 +185,10 @@ fn system(
                     .map(|_| doc.progress()),
                 pending: tools::pending(doc),
                 blueprint: tools::blueprint(doc),
-                session: decide::state::blueprint_open(kind)
+                session: decide::state::blueprint_open(&kind)
                     .then(|| format!("{SESSION_IS_OPEN} {SESSION_OPEN}")),
                 turn: decide::blueprint::own_turn(
-                    kind,
+                    &kind,
                     crate::web::newest_press(&lines, n),
                     doc.progress().since,
                     &decide::blueprint::others_pressed(&doc.presses(), login),
@@ -232,12 +232,12 @@ fn system(
 /// The ticket as data in the turn's first words: industry's parts as they
 /// came (`Verbatim`), and Obeya's own reading of them.
 #[derive(Serialize)]
-struct Brief<'a> {
-    says: &'a Value,
-    text: &'a Value,
-    actions: &'a Value,
+struct Brief {
+    says: Fields,
+    text: Fields,
+    actions: Fields,
     question: Option<tools::Asked>,
-    millwright: &'a Value,
+    millwright: Fields,
     #[serde(skip_serializing_if = "Option::is_none")]
     frozen: Option<&'static str>,
     #[serde(skip_serializing_if = "Option::is_none")]

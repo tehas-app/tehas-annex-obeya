@@ -9,7 +9,6 @@
 use std::collections::BTreeSet;
 
 use serde::Serialize;
-use serde_json::Value;
 
 use crate::web::App;
 use obeya_core::answers::{EntryKind, Verbatim};
@@ -554,8 +553,8 @@ struct TicketRead {
 
 /// A ticket as its view shows it: its title, what its state says and its
 /// kind, the text and the last comments as the view read them. The presses,
-/// the millwright and what it waits on go to the model as they came, from
-/// `Verbatim` (a pass-through floor item in docs/architecture.md, R4).
+/// the millwright and what it waits on go to the model as they came, in the
+/// fields of `Verbatim`.
 #[derive(Debug, Serialize)]
 struct Viewed {
     number: u64,
@@ -565,10 +564,10 @@ struct Viewed {
     stage: Option<Stage>,
     text: String,
     comments: Vec<Comment>,
-    actions: Value,
+    actions: obeya_core::answers::Fields,
     question: Option<Asked>,
-    millwright: Value,
-    waits: Value,
+    millwright: obeya_core::answers::Fields,
+    waits: obeya_core::answers::Fields,
     pending: Option<Pending>,
     blueprint: Option<Blueprint>,
 }
@@ -614,7 +613,7 @@ struct ChatLine {
 #[derive(Debug, Serialize)]
 struct ProgressRead {
     number: u64,
-    says: Value,
+    says: obeya_core::answers::Fields,
     progress: decide::frozen::Progress,
     cannot: &'static str,
     estimate: decide::frozen::Estimate,
@@ -777,7 +776,7 @@ async fn read_ticket(ctx: &Ctx<'_>, args: &Args) -> What {
     {
         Ok(mut a) => {
             a.doc.plain_view();
-            let v = a.doc.as_json();
+            let v = a.doc.fields();
             let log = &a.read.logbook;
             let comments: Vec<Comment> = log[log.len().saturating_sub(5)..]
                 .iter()
@@ -786,7 +785,7 @@ async fn read_ticket(ctx: &Ctx<'_>, args: &Args) -> What {
                     text: e.text.clone(),
                 })
                 .collect();
-            let q = obeya_core::answers::read::<obeya_core::answers::Question>(&v["question"]);
+            let q = v.read_as::<obeya_core::answers::Question>("question");
             let state = &a.read.state;
             What::Ticket(Box::new(read(TicketRead {
                 ticket: Viewed {
@@ -794,17 +793,19 @@ async fn read_ticket(ctx: &Ctx<'_>, args: &Args) -> What {
                     title: a.read.title.clone(),
                     // In Obeya's words (`plain_view`), which the view holds
                     // as text, as `a.read` does.
-                    says: v["state"]["says"]
-                        .as_str()
-                        .map_or_else(|| state.says.clone(), str::to_owned),
+                    says: v
+                        .at("state")
+                        .text("says")
+                        .map(str::to_owned)
+                        .unwrap_or_else(|| state.says.clone()),
                     kind: state.kind.clone(),
                     stage: decide::state::stage(&state.kind),
                     text: a.read.text.clone(),
                     comments,
-                    actions: v["actions"].clone(),
+                    actions: v.at("actions"),
                     question: q.as_ref().map(Asked::of),
-                    millwright: v["millwright"].clone(),
-                    waits: v["waits"].clone(),
+                    millwright: v.at("millwright"),
+                    waits: v.at("waits"),
                     pending: pending(&a.doc),
                     blueprint: blueprint(&a.doc),
                 },
@@ -943,29 +944,30 @@ impl Asked {
 /// The drafted text is industry's, as it came.
 #[derive(Debug, Serialize)]
 pub(crate) struct Blueprint {
-    drafted: Option<Value>,
+    drafted: Option<obeya_core::answers::Fields>,
     about: String,
 }
 
 /// The blueprint a ticket's view offers, when it offers one.
 pub(crate) fn blueprint(view: &Verbatim) -> Option<Blueprint> {
-    let view = view.as_json();
-    let q = obeya_core::answers::read::<obeya_core::answers::Question>(&view["question"]);
+    let view = view.fields();
+    let q = view.read_as::<obeya_core::answers::Question>("question");
     let update = q
         .as_ref()
         .and_then(|q| q.label_of(&obeya_core::asks::Choice::Update.word()))?;
-    let draft = view["logbook"].as_array().and_then(|l| {
+    let draft = view.array("logbook").and_then(|l| {
         l.iter()
             .rev()
-            .find(|e| e["kind"] == EntryKind::Question.word())
+            .find(|e| e.text("kind") == Some(EntryKind::Question.word()))
             .or_else(|| {
                 l.iter()
                     .rev()
-                    .find(|e| e["kind"] != EntryKind::Opened.word())
+                    .find(|e| e.text("kind") != Some(EntryKind::Opened.word()))
             })
+            .cloned()
     });
     Some(Blueprint {
-        drafted: draft.map(|e| e["text"].clone()),
+        drafted: draft.map(|e| e.at("text")),
         about: format!(
             "The drafted blueprint is the factory's newest comment. The answer \"{update}\" makes it the ticket's text."
         ),
@@ -1063,13 +1065,14 @@ async fn propose_press(ctx: &Ctx<'_>, left: &mut Left, args: &Args) -> What {
         }
         None => None,
     };
-    let view = got.as_ref().map(|t| t.doc.as_json());
+    let view = got.as_ref().map(|t| t.doc.fields());
     // A press as the view lists it among its actions, each read by its word
     // as a PressKind.
     let action_of = |k: PressKind| {
-        view.and_then(|v| v["actions"].as_array()).and_then(|l| {
+        view.and_then(|v| v.array("actions")).and_then(|l| {
             l.iter()
-                .find(|x| x["kind"].as_str().and_then(PressKind::of) == Some(k))
+                .find(|x| x.text("kind").and_then(PressKind::of) == Some(k))
+                .cloned()
         })
     };
     if kind == PressKind::Reply && action_of(PressKind::Reply).is_none() {
@@ -1090,17 +1093,15 @@ async fn propose_press(ctx: &Ctx<'_>, left: &mut Left, args: &Args) -> What {
     // An answer is one the question offers, by its label word for word,
     // read now, never the helper's own words (D26).
     if kind == PressKind::Answer {
-        let asked = view.as_ref().and_then(|v| {
-            obeya_core::answers::read::<obeya_core::answers::Question>(&v["question"])
-        });
+        let asked = view.and_then(|v| v.read_as::<obeya_core::answers::Question>("question"));
         if !asked.is_some_and(|q| choice.is_some_and(|c| q.choice_of(c).is_some())) {
             return What::refused("give one of the question's choices word for word");
         }
     }
     let (mut enabled, mut why) = (true, None);
     if let Some(rule) = action_of(kind) {
-        enabled = rule["enabled"].as_bool().unwrap_or(false);
-        why = rule["why"].as_str().map(obeya_core::plain::sentence);
+        enabled = rule.truthy("enabled");
+        why = rule.text("why").map(obeya_core::plain::sentence);
     }
     left.offers.push(Offer {
         label: decide::presses::press_label(
@@ -1335,7 +1336,6 @@ async fn read_progress(ctx: &Ctx<'_>, args: &Args) -> What {
         }
         Err(_) => return What::refused("that ticket could not be read"),
     };
-    let view = got.doc.as_json();
     let p = got.doc.progress();
     let past = ctx.app.past_durations(ctx.factory, session).await;
     // From when the step or turn began: shorter than the whole run, so the
@@ -1358,7 +1358,7 @@ async fn read_progress(ctx: &Ctx<'_>, args: &Args) -> What {
     }
     What::Progress(Box::new(ProgressRead {
         number: n,
-        says: view["state"]["says"].clone(),
+        says: got.doc.fields().at("state").at("says"),
         progress: p,
         cannot: decide::frozen::FROZEN_CANNOT,
         estimate: e,
@@ -1591,7 +1591,9 @@ mod tests {
     fn a_progress_read_is_marked_before_what_to_say() {
         let p = ProgressRead {
             number: 7,
-            says: json!("Building"),
+            says: obeya_core::answers::Verbatim::parse(br#""Building""#)
+                .unwrap()
+                .into_fields(),
             progress: decide::frozen::Progress::default(),
             cannot: "c",
             estimate: decide::frozen::estimate(&[], None, None),

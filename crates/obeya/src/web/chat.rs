@@ -18,7 +18,9 @@ use super::{App, Out, Who, error};
 use crate::live::News;
 use crate::tools::{self, NOT_SHARED};
 use crate::turn::{self, Mode};
-use obeya_core::answers::{self, Board, Hint, RefillHint, ReleasesAnswer, Ticket, Verbatim};
+use obeya_core::answers::{
+    self, Board, Fields, Hint, Preview, RefillHint, ReleasesAnswer, Ticket, Verbatim,
+};
 use obeya_core::asks::{AnswerAsk, AsCame, ChangeAsk, MoveAsk, Place, Press, PressKind};
 use obeya_core::decide;
 use obeya_core::decide::news;
@@ -608,7 +610,7 @@ pub(super) async fn millwright_round(app: &Arc<App>, factory: &str, session: &st
 #[derive(Serialize)]
 #[serde(transparent)]
 pub(super) struct PageView {
-    doc: Value,
+    doc: Fields,
 }
 
 /// What a press or a close answers the page: the sentence said, and the
@@ -653,30 +655,28 @@ pub(super) const NOT_A_PRESS: &str = "That is not a press.";
 pub(super) fn with_stage(app: &App, factory: &str, n: u64, view: Verbatim) -> PageView {
     let mut plain = view;
     plain.plain_view();
-    let mut v = plain.as_json().clone();
+    let state = plain.fields().at("state");
     let kind = decide::state::kind_of(
-        v["state"]["kind"].as_str().unwrap_or(""),
-        v["state"]["phase"].as_str(),
+        state.text("kind").unwrap_or(""),
+        state.text("phase"),
     );
-    if let Some(o) = v.as_object_mut() {
-        let preview = o
-            .remove("preview")
-            .and_then(|p| obeya_core::answers::read(&p));
+    let mut doc = plain.into_fields();
+    // A document that is not an object is passed through as it came.
+    if doc.is_object_it() {
+        let preview = doc.read_as::<Preview>("preview");
         let link = decide::tickets::try_it(preview.as_ref());
-        o.insert("tryIt".to_owned(), json!(link));
-    }
-    if v.is_object() {
-        if v["state"].is_object() {
-            // The page names a plugin's phase by Obeya's kind, as on the list.
-            v["state"]["kind"] = json!(kind);
-        }
-        v["stage"] = json!(decide::state::stage(&kind));
+        doc.drop_keys(&["preview"]);
+        doc.set("tryIt", &link);
+        // The page names a plugin's phase by Obeya's kind, as on the list.
+        // Written only when the state is there and an object, as before.
+        doc.set_in("state", "kind", &kind);
+        doc.set("stage", &decide::state::stage(&kind));
         let listed = app.ticket(factory, n);
         let frozen =
             decide::state::frozen_now(&kind, listed.as_ref().map(|t| (t.frozen, t.kind.as_str())));
-        v["frozen"] = json!(frozen);
+        doc.set("frozen", &frozen);
     }
-    PageView { doc: v }
+    PageView { doc }
 }
 
 /// A person's press on ticket `n`, made now through industry's own press

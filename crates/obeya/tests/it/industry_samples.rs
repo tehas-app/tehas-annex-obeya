@@ -230,7 +230,7 @@ fn every_answer_reads_as_its_type() {
         closed.said,
         "#433 is closed as not planned. Its pull request #512 stays open."
     );
-    assert!(closed.view.doc.as_json().get("said").is_none());
+    assert!(closed.view.doc.fields().get("said").is_none());
     for name in ["ticket.json", "act.close.json"] {
         let b = body(name);
         let last = b["actions"].as_array().unwrap().last().unwrap().clone();
@@ -372,11 +372,14 @@ fn a_ticket_in_a_plugins_phase_reads_by_its_name_and_frozen() {
         obeya_core::answers::Verbatim::parse(body("ticket.phase.json").to_string().as_bytes())
             .expect("JSON");
     d.plain_view();
-    let v = d.as_json();
-    let text = v.to_string();
+    let v = d.fields();
+    let text = v.json();
     assert_eq!(text.matches("tehas:p-").count(), 1, "{text}");
-    assert_eq!(v["state"]["says"], "In audit-review.");
-    assert_eq!(v["progress"]["stages"][3]["fact"]["text"], "audit-review");
+    assert_eq!(v.at("state").text("says"), Some("In audit-review."));
+    assert_eq!(
+        v.at("progress").at("stages").item(3).at("fact").text("text"),
+        Some("audit-review")
+    );
     // The ticket list: #436 is kept, under no known stage, and frozen.
     let places = crate::common::places_in(&body("releases.json"));
     let (list, _) = crate::common::tickets_in(&body("tickets.phase.json"), &places).unwrap();
@@ -408,14 +411,14 @@ fn a_ticket_whose_pull_requests_were_not_read_says_so() {
         .expect("a view");
     assert!(v.read.changes_unread);
     // Its progress stands, with no pull request in it.
-    let rows = &v.doc.as_json()["progress"]["detail"]["rows"];
-    assert!(rows.as_array().is_some_and(|r| !r.is_empty()), "{rows}");
+    let rows = v.doc.fields().at("progress").at("detail").at("rows");
+    assert!(rows.items().is_some_and(|r| !r.is_empty()), "{}", rows.json());
     let mut parts = rows
-        .as_array()
+        .items()
         .into_iter()
         .flatten()
-        .flat_map(|r| r.as_array().into_iter().flatten());
-    assert!(parts.all(|p| p["kind"] != "link"), "{rows}");
+        .flat_map(|r| r.items().into_iter().flatten());
+    assert!(parts.all(|p| p.text("kind") != Some("link")), "{}", rows.json());
     for name in [
         "ticket.json",
         "ticket.running.json",
@@ -1943,7 +1946,11 @@ async fn each_named_method_reads_industrys_samples() {
         let Ok(Board::Read(a)) = playing(name).await.releases(ON).await else {
             panic!("{name} is a board");
         };
-        assert_eq!(a.doc.as_json(), &body(name), "{name}: the document whole");
+        assert_eq!(
+            a.doc.fields().json(),
+            body(name).to_string(),
+            "{name}: the document whole"
+        );
         let unread = matches!(a.read, ReleasesAnswer::Unread(_));
         assert_eq!(unread, name == "releases.unread.json", "{name}");
     }
@@ -1954,7 +1961,7 @@ async fn each_named_method_reads_industrys_samples() {
         ("ticket.ready.json", 433),
     ] {
         let t = playing(name).await.ticket(ON, n).await.unwrap();
-        assert_eq!(t.doc.as_json(), &body(name), "{name}");
+        assert_eq!(t.doc.fields().json(), body(name).to_string(), "{name}");
         assert_eq!(t.view.as_ref().map(|v| v.issue), Some(n), "{name}");
         assert_eq!(t.read().unwrap().read.issue, n, "{name}");
     }
@@ -1976,7 +1983,10 @@ async fn each_named_method_reads_industrys_samples() {
     assert!(decide::console::session_piece(&Console::Piece(p)).is_some());
 
     let a = playing("plan.json").await.plan(ON).await.unwrap();
-    assert_eq!((a.read.moved, a.doc.as_json()), (1, &body("plan.json")));
+    assert_eq!(
+        (a.read.moved, a.doc.fields().json()),
+        (1, body("plan.json").to_string())
+    );
     let apply = ApplyAsk {
         basis: AsCame::of(&json!("b-1")),
     };
@@ -2033,7 +2043,10 @@ async fn each_named_method_reads_industrys_samples() {
         .press(ON, 432, &start())
         .await
         .unwrap();
-    assert_eq!((a.read.issue, a.doc.as_json()), (432, &body("act.json")));
+    assert_eq!(
+        (a.read.issue, a.doc.fields().json()),
+        (432, body("act.json").to_string())
+    );
     let r = refusal(
         playing("act.refused.json")
             .await
@@ -2057,7 +2070,7 @@ async fn each_named_method_reads_industrys_samples() {
         ("act.answer.words.json", None),
     ] {
         let a = playing(name).await.press(ON, 434, &ask).await.unwrap();
-        assert_eq!(a.doc.as_json(), &body(name), "{name}");
+        assert_eq!(a.doc.fields().json(), body(name).to_string(), "{name}");
         let w = a.read.waiting().unwrap();
         assert_eq!(
             (w.kind, w.label, w.stale),
@@ -2106,10 +2119,10 @@ async fn each_named_method_reads_industrys_samples() {
         c.said,
         "#433 is closed as not planned. Its pull request #512 stays open."
     );
-    assert!(c.view.doc.as_json().get("said").is_none());
+    assert!(c.view.doc.fields().get("said").is_none());
     let mut want = body("act.close.json");
     want.as_object_mut().unwrap().remove("said");
-    assert_eq!(c.view.doc.as_json(), &want);
+    assert_eq!(c.view.doc.fields().json(), want.to_string());
     // A close answered with the view alone, as any other press, is
     // unreadable: industry 2.0 always says its sentence.
     let c = playing("ticket.json")

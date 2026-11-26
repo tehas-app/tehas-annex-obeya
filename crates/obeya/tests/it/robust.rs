@@ -89,7 +89,7 @@ fn an_unreadable_yes_is_a_failure_never_an_empty_answer() {
     }
     // Truly empty: JSON that holds nothing is an answer, not a failure.
     let empty = Verbatim::parse(b"{}").expect("JSON");
-    assert_eq!(empty.as_json(), &json!({}));
+    assert_eq!(empty.fields().json(), "{}");
     let t = read::ticket(200, b"{}").expect("an empty document reads");
     assert_eq!((t.view, t.doc), (None, empty));
     // A no keeps its status when its body is not JSON, and says nothing.

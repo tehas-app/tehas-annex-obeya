@@ -893,6 +893,13 @@ impl Fields {
         self.val.get(name).cloned().map(|val| Fields { val })
     }
 
+    /// The items of this field itself, when it is an array.
+    pub fn items(&self) -> Option<Vec<Fields>> {
+        self.val
+            .as_array()
+            .map(|a| a.iter().cloned().map(|val| Fields { val }).collect())
+    }
+
     /// The items of `name`, when it is an array.
     pub fn array(&self, name: &str) -> Option<Vec<Fields>> {
         self.val
@@ -947,6 +954,46 @@ impl Fields {
     /// This field as JSON: the bytes the debug output writes.
     pub fn json(&self) -> String {
         self.val.to_string()
+    }
+
+    /// A field holding `null`, as a key missing from an answer reads.
+    pub fn null() -> Fields {
+        Fields { val: Value::Null }
+    }
+
+    /// Whether this field itself is an object.
+    pub fn is_object_it(&self) -> bool {
+        self.val.is_object()
+    }
+
+    /// The `i`-th item of this array, `null` when it is not there.
+    pub fn item(&self, i: usize) -> Fields {
+        Fields {
+            val: self.val.get(i).cloned().unwrap_or(Value::Null),
+        }
+    }
+
+    /// The field under `name`, `null` when it is not there: a key the
+    /// reader does not name holds null, as it did under the brackets.
+    pub fn at(&self, name: &str) -> Fields {
+        Fields {
+            val: self.val.get(name).cloned().unwrap_or(Value::Null),
+        }
+    }
+
+    /// The field under `name` read as `T`, or None: the typed twin of a
+    /// field the answer names.
+    pub fn read_as<T: DeserializeOwned>(&self, name: &str) -> Option<T> {
+        self.val.get(name).and_then(read)
+    }
+
+    /// `inner` of the object under `name`, when both are there: the value
+    /// keeps its place, as it did under the two keys.
+    pub fn set_in(&mut self, name: &str, inner: &str, value: &impl Serialize) {
+        let written = serde_json::to_value(value).unwrap_or(Value::Null);
+        if let Some(Value::Object(outer)) = self.val.get_mut(name) {
+            outer.insert(inner.to_owned(), written);
+        }
     }
 
     /// The fields of a JSON text. Text that is not an object holds none,
@@ -1081,18 +1128,20 @@ pub struct Reported {
 // ------------------------------------------------- answers at the port
 
 /// Industry's JSON of an answer as it came, for the page and the helper to
-/// be shown. Serialize-only and opaque: Obeya's Rust reads the typed twin
-/// beside it. Its edits are the ones Obeya makes before showing it.
+/// be shown. Obeya's Rust reads the typed twin beside it and the fields
+/// within it by name. Its edits are the ones Obeya makes before showing it.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(transparent)]
-pub struct Verbatim(Value);
+pub struct Verbatim {
+    doc: Fields,
+}
 
 impl Verbatim {
     /// The document in `bytes`, industry's JSON. Bytes that are not JSON
     /// are `Fail::Unreadable`: never read as an empty answer.
     pub fn parse(bytes: &[u8]) -> Result<Verbatim, Fail> {
         serde_json::from_slice(bytes)
-            .map(Verbatim)
+            .map(|doc| Verbatim { doc })
             .map_err(|_| Fail::Unreadable)
     }
 
@@ -1100,20 +1149,23 @@ impl Verbatim {
     /// is one, or nothing. Only a no carries a body Obeya wrote: a yes that
     /// cannot be read is `Fail::Unreadable`.
     pub fn of_no(said: Option<&str>) -> Verbatim {
-        Verbatim(match said {
+        let doc = match said {
             Some(s) => serde_json::json!({ "error": s }),
             None => Value::Object(Default::default()),
-        })
+        };
+        Verbatim {
+            doc: Fields { val: doc },
+        }
     }
 
     /// The document read as `T`, or None.
     pub fn read<T: DeserializeOwned>(&self) -> Option<T> {
-        read(&self.0)
+        read(&self.doc.val)
     }
 
     /// Industry's own sentence in it, when it gave one.
     pub fn said(&self) -> Option<&str> {
-        self.0["error"].as_str()
+        self.doc.val["error"].as_str()
     }
 
     /// The sentences of a ticket view that are industry's (N6, N7 act),
@@ -1131,7 +1183,7 @@ impl Verbatim {
                 v[key] = Value::from(plain);
             }
         };
-        let v = &mut self.0;
+        let v = &mut self.doc.val;
         if let Some(state) = v
             .get_mut("state")
             .filter(|s| !is_held(s["kind"].as_str().unwrap_or("")))
@@ -1176,7 +1228,7 @@ impl Verbatim {
 
     /// An answer's `said` and `error`, in Obeya's words.
     pub fn plain_answer(&mut self) {
-        let v = &mut self.0;
+        let v = &mut self.doc.val;
         if v.is_object() {
             for key in ["said", "error"] {
                 if let Some(s) = v.get(key).and_then(Value::as_str) {
@@ -1194,7 +1246,7 @@ impl Verbatim {
     /// that does not read, or does not hang together, is left out of its
     /// offer: the page then says nothing of it, never that it rolls (D13).
     pub fn plain_presses(&mut self) {
-        let body = &mut self.0;
+        let body = &mut self.doc.val;
         if let Some(b) = body.as_object_mut() {
             let r = b.entry("release").or_insert(Value::Null);
             if !read::<Offers>(r).is_some_and(|o| o.sound()) {
@@ -1224,28 +1276,33 @@ impl Verbatim {
     /// words, as `LeftOut` reads it. A list that does not read is left as
     /// it came, for the answer is unreadable then and never passed on.
     pub fn plain_left_out(&mut self) {
-        if let Some(l) = self.0.get("left_out").and_then(read::<Vec<LeftOut>>)
+        if let Some(l) = self.doc.val.get("left_out").and_then(read::<Vec<LeftOut>>)
             && let Ok(v) = serde_json::to_value(l)
         {
-            self.0["left_out"] = v;
+            self.doc.val["left_out"] = v;
         }
     }
 
-    /// The JSON, for the readers that still read it by key. The written
-    /// floor of `untyped-signatures` (`docs/plans/2026-11-21-o4-o5-ports.md`,
-    /// "The readers of `Verbatim::as_json`"), until steps O6 and O8.
-    pub fn as_json(&self) -> &Value {
-        &self.0
+    /// The document's fields, to be read by name and written back as they
+    /// came: what the page and the helper show is the JSON of these.
+    pub fn fields(&self) -> &Fields {
+        &self.doc
+    }
+
+    /// The document's fields, taken: for a view the page will carry on
+    /// writing, the fields kept in the order they came.
+    pub fn into_fields(self) -> Fields {
+        self.doc
     }
 
     /// The ticket finished, when its view says it is done: None when it is
     /// not, or does not say.
     pub fn finished(&self) -> Option<Finished> {
-        let kind = self.0["state"]["kind"].as_str()?;
+        let kind = self.doc.val["state"]["kind"].as_str()?;
         if crate::decide::state::stage(kind) != Some(crate::decide::state::Stage::Ship) {
             return None;
         }
-        let spans: Vec<i64> = self.0["progress"]["detail"]["rows"]
+        let spans: Vec<i64> = self.doc.val["progress"]["detail"]["rows"]
             .as_array()
             .into_iter()
             .flatten()
@@ -1262,7 +1319,7 @@ impl Verbatim {
     /// The facts of industry's progress box: what it is doing, the step,
     /// the turn, the round and since when. What cannot be read stays None.
     pub fn progress(&self) -> Progress {
-        let d = &self.0["progress"]["detail"];
+        let d = &self.doc.val["progress"]["detail"];
         let parts: Vec<&Value> = d["rows"]
             .as_array()
             .into_iter()
@@ -1311,7 +1368,7 @@ impl Verbatim {
     /// Everyone's presses in a ticket's chat, as industry lists them there,
     /// each with an integer time.
     pub fn presses(&self) -> Vec<Pressed> {
-        self.0["chat"]
+        self.doc.val["chat"]
             .as_array()
             .into_iter()
             .flatten()
@@ -1331,9 +1388,9 @@ impl Verbatim {
     /// is not text, or not there. Whether the rest reads as a view is
     /// `industry::read::close`'s.
     pub fn closed(&self) -> Option<(String, Verbatim)> {
-        let mut view = self.0.clone();
+        let mut view = self.doc.val.clone();
         match view.as_object_mut()?.remove("said") {
-            Some(Value::String(said)) => Some((said, Verbatim(view))),
+            Some(Value::String(said)) => Some((said, Verbatim { doc: Fields { val: view } })),
             _ => None,
         }
     }

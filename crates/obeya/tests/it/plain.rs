@@ -117,21 +117,24 @@ fn a_view_changes_industrys_sentences_and_no_persons_words() {
     });
     let mut d = doc(&v);
     d.plain_view();
-    let v = d.as_json();
-    assert_eq!(v["state"]["says"], "Its change is being refreshed.");
-    assert_eq!(v["lock"], "Nothing can be added.");
-    assert_eq!(v["question"]["why"], "Kept in the tracker alone.");
-    assert_eq!(v["waits"]["text"], "Waits on #1");
-    assert_eq!(v["actions"][0]["why"], "Try again later.");
-    assert_eq!(v["logbook"][0]["text"], "See it on GitHub in 5 minutes.");
-    assert_eq!(v["text"], "Open it on GitHub.");
+    let v = d.fields();
+    assert_eq!(v.at("state").text("says"), Some("Its change is being refreshed."));
+    assert_eq!(v.text("lock"), Some("Nothing can be added."));
+    assert_eq!(v.at("question").text("why"), Some("Kept in the tracker alone."));
+    assert_eq!(v.at("waits").text("text"), Some("Waits on #1"));
+    assert_eq!(v.at("actions").item(0).text("why"), Some("Try again later."));
+    assert_eq!(
+        v.at("logbook").item(0).text("text"),
+        Some("See it on GitHub in 5 minutes.")
+    );
+    assert_eq!(v.text("text"), Some("Open it on GitHub."));
     // A hold's reason is the person's, in what the state says.
     let mut held =
         doc(&json!({"state": {"kind": "held", "says": "Held: back in a minute, on GitHub"}}));
     held.plain_view();
     assert_eq!(
-        held.as_json()["state"]["says"],
-        "Held: back in a minute, on GitHub"
+        held.fields().at("state").text("says"),
+        Some("Held: back in a minute, on GitHub")
     );
     assert_eq!(
         plain::says("held", "Held: back in a minute"),
@@ -143,5 +146,5 @@ fn a_view_changes_industrys_sentences_and_no_persons_words() {
     );
     let mut a = doc(&json!({"ok": true, "said": "Moved on GitHub."}));
     a.plain_answer();
-    assert_eq!(a.as_json()["said"], "Moved in the tracker.");
+    assert_eq!(a.fields().text("said"), Some("Moved in the tracker."));
 }
