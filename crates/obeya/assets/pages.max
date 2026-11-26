@@ -403,6 +403,11 @@
 # on it; the wait for the save ends when the view is closed or changed. The
 # presses (acts) by 439 bytes; OB-83 costs 676 in all, the rest in the room
 # under the line.
+# Raised for OB-97, a correctness fix under the owner's ruling of
+# 2026-11-26: the Commands form's name pattern is written so that it
+# compiles under the v flag, as a browser reads it, so the browser holds a
+# name to it (it dropped the old one); the same names are taken. Commands
+# and its island by the 3 bytes it costs.
 # Raised for OB-105, as the owner's ruling of 2026-11-26 allows a needed
 # correctness change: OB-105: the board's model reads no clock or zone, hard
 # rule 5; the owner, 2026-11-26. A release roll's stamp is parsed where the
@@ -411,7 +416,9 @@
 # 3339 stamp whose date and time exist is read: one without its zone, a
 # legacy form or an impossible date (never rolled over) is no time, hard
 # rule 4. The first view by 524 bytes of script. The board grows by 110
-# inside its lines.
+# inside its lines. Re-measured on v2 977bb49: the first view is 524 over
+# v2's 216756, so its line is 217280; the total (634 over v2's 408413) and
+# the board (110 over v2's 45185) grow inside v2's lines, which hold.
 library solid 123689
 page obeya 217280 59699
 total obeya 409341 111409
@@ -419,7 +426,7 @@ lazy account 4507
 lazy acts 40938
 lazy board 46344
 lazy columns 8761
-lazy commands 5053
+lazy commands 5056
 lazy debug 9196
 lazy dock 10231
 lazy edit 5141
@@ -438,7 +445,7 @@ lazy tour 17835
 island account 2963
 island board 34640
 island chat 33803
-island commands 3460
+island commands 3463
 island composer 10483
 island dock 3237
 island list 10520
