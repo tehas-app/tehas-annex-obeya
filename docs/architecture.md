@@ -1168,9 +1168,10 @@ decide, or read time, in the shell:
 Ended by OB-66, with industry #1781 (57de3bf2) and #1780's reservation
 (931237ec). It was a gap another part caused, written here beside the
 departures. Obeya 1.0 reads the reserved row flags now, option (a) of
-A11, decided by the owner, 2026-11-25; the first view grew for it, as
-the owner's ruling of 2026-11-26 on pages.max allows a needed
-fail-closed feature.
+A11, decided by the owner, 2026-11-25; the first view grew for it, by
+its cost, under the owner's ruling of 2026-11-26 on pages.max: a
+needed fail-closed or correctness feature may raise its line by its
+cost, with a why; folds still pay down; no comment mining.
 
 - Cause: industry #1736 (slice 18). A ticket whose read fails is left
   out of industry's `/tickets`, `/queue` and `/releases` answers, so
